@@ -6935,22 +6935,11 @@ The REPL informs the user whenever an update was done successfully by printing t
 When rules of the running specification give way to the update, the lines after it say at which steps, and
 which outputs no rule speaks of there; when none does, nothing more is printed.
 
-An update made of rules leaves an output that it does not name at the value the old rules give it. Where
-the old rule reads another output of the same step, that is the value with the old output, not with the new
-one. With `always (o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = o1[t]:sbf)` running, the update
-`always o1[t]:sbf = 0` leaves `o2` equal to `i2`, and no longer to `o1`. (The line that says which rules hold
-at every step names `o2` there: it means `o2[t] = i2[t]`, which is what the old rules together say of `o2`.)
-To make `o2` follow the new `o1`, say the rule of `o2` again in the update.
+The condition is left out when it is long, or when the rules it is about read or give a value of a type
+such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the line then begins with "At a step where they contradict
+the new rule". What stays of the old rules, also for an output that the update does not name, is under
+[Pointwise revision details](#pointwise-revision-details).
 
-Where the rules cannot be compared this way (see
-[Pointwise revision details](#pointwise-revision-details)), those that share outputs give way together,
-so an update can leave an output free that it does not name; the line says so.
-The condition is left out when it is long, and, with the option `revision-by-rule` off, when the rules it is about
-read or give a value of a type such as `bv[n]`, `int[n]` or `f16` (not `qlt` or `str`); the
-line then begins with "At a step where they contradict the new rule". With the option
-`revision-by-rule` on, the line
-also says when nothing settles what an output is where its rule gives way: a counter that is never to be 2
-(`always o1[t]:bv[2] != {2}`) needs a rule for what comes after 1, or it goes on from any other value.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 For a program that uses Tau as a library, the step that carried the update is then not taken, and
@@ -6968,8 +6957,8 @@ What became of an update has four answers. A program that uses Tau as a library 
 | `refused` | the update is not in force, and nothing changed; the reason says why |
 
 An update given twice is `applied` the first time and `unchanged` the second. `unchanged` is
-answered only where it was proved: updates with bitvector arithmetic are compared as they are written, so
-one that adds nothing can still be `applied`. The reasons of a refusal are:
+answered only where it was proved, so an update that adds nothing and is no rule about a step and the values
+before it can still be `applied`. The reasons of a refusal are:
 
 | reason | the update | example |
 |---|---|---|
@@ -7085,18 +7074,18 @@ constraint `T`.
 
 ### Pointwise revision details
 
-The following is a detailed explanation of the pointwise revision algorithm. Pointwise revision is performed
-at the end of an execution step in which a Tau specification, let's call it `update`, is written
-into the output stream `u`. First, it is checked that `update` is realizable: whatever the inputs are,
-there are outputs at every step that keep it. If there are none, no update is applied.
+An update is taken over at the end of the step in which it is written into `u`, and holds at every step
+after it. It has to have a program from the values the run has played: whatever the inputs will be, there
+are outputs at every step that keep it. If there are none, nothing changes.
 
-**What is played after updates.** There is one running specification, and an update leaves one:
-older updates are not kept beside it. The update holds at every step. How much of the running
-specification stays beside it is told by what the two ask of a step, for its input and the values
-played before, and not by how they are written:
+**What stays.** There is one running specification, and an update leaves one: older updates are not
+kept beside it. How much of the running rules stays beside the update is told by what the two ask of a
+step, for its input and the values played before, and not by how they are written:
 
 1. The outputs fall into the smallest groups that neither the running specification nor the update
-   ties together. A group the update says nothing about plays on as it did.
+   ties together: what each of the two asks says the same, after every past, as one rule for each
+   group. `o1[t] = i2[t] && o8[t] = i2[t]` ties nothing, `o1[t] = o8[t]` ties the two. A group the
+   update says nothing about plays on as it did.
 2. In a group, a step at which the running rules can hold as well comes before every other.
 3. Where there is none, or several, the step comes first after which the fewest outputs have to
    change, counted over this step and all steps to come, whatever the inputs will be. An output
@@ -7111,416 +7100,123 @@ played before, and not by how they are written:
 | `o1[t] = i3[t]` | `o1[t] != 3` | `o1 = i3` wherever `i3` is not 3, and 0, 1 or 2 where it is |
 | `o1[t] = 0` | `i2[t] = 1 -> o1[t] = 1`, then `i2[t] = 1 -> o1[t] = 3` | 3 where `i2` is 1, and 0 elsewhere |
 | `o1[t] = i2[t] && o2[t] = o1[t]` | `o1[t] = 0` | `o1 = 0`, and `o2 = i2`: that is what the rules together say of `o2`. For an `o2` that follows the new `o1`, say `o2[t] = o1[t]` in the update again |
+| `o1[t] = 1 && o2[t] = o1[t-1]` | `o1[t] = 0` | `o1 = 0`, and `o2` is 1 once more and then 0: it follows `o1`, though it was always 1 until now |
 | `o4[t] = 3 && o1[t] != 0` | `o4[t] = o1[t-1]` | `o1 = 3` from the first step on: at the next one nothing has to change |
 | `o1[t] = o1[t-1] + {1}` | `o1[t] != 0` | 1, 2, 3, 1, 2, 3: after 3 every value is a change, and after 1 the next one is the furthest away |
 
 The result is a specification like any other. So what an earlier update took away does not come back by
-itself, and what a rule said beside others is no longer told apart: in the last row `o1 = 3` runs then, and
+itself, and what a rule said beside others is no longer told apart: in the row with `o4`, `o1 = 3` runs then, and
 the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was asked at first. Say in the
 update what is to hold.
 
-This is so for `always` statements about a step and the values before it, also where they ask something
-else at some first steps, as `[t > 0] -> A` and `o1[5] = 1` do. An update of such statements with goals
-`sometimes A` is asked first beside all that its rules leave. Where that has no program, each goal is
-met at the first step at which it can be whatever the inputs, one after the other in the order written, and
-the older rules give way for that step only. With `always o1[t] = 0` running, the update
-`sometimes o1[t] = 1` plays 1 at the next step, and then 0 again. How long a goal waits may change.
+**An update about some steps** is a rule that asks something at these steps only. The running rules give
+way there and hold on: with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` plays 0 once,
+and then 1 again. A rule that reads the step before goes on from the value the update sets, and a rule can
+prepare for a step that it knows of: with `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update
+`o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names, and no rule gives way.
 
-A statement that reads the same fixed step again and again, such as `o1[t] = o1[5]`,
-`(always A) || (always B)`, goals of another kind, and rules that Tau cannot compare this way are revised by
-the steps below. The goals of the update are met there, and older goals stay, one at a time in the order
-written, when they can still be met. A goal of the running specification beside an update that is a rule
-stays where it can be met beside what the rules leave. How much of the old is kept beside a goal may change.
+**Goals.** A goal is a statement that asks for something to come and that no single step breaks:
+`sometimes A`, `always sometimes A`, `always (A -> sometimes B)`, `A U B`. A goal of the running
+specification stays, as a whole, where a program can keep it beside what the update leaves of the rules.
+When not all can stay, they are asked one after the other in the order written. A goal of the update is
+asked first beside all that its rules leave. Where that has no program, each goal `sometimes A` is met
+at the first step at which it can be whatever the inputs, one after the other in the order written, and
+the older rules give way for that step only: with `always o1[t] = 0` running, the update
+`sometimes o1[t] = 1` plays 1 at the next step, and then 0 again. How long a goal waits, and how
+much of the old is kept beside a goal, may change.
 
-The following steps are performed:
+**Other statements.** A choice between statements, as `(always A) || (always B)`, one that reads the same
+fixed step again and again, as `o1[t] = o1[5]`, a rule with a past operator, and rules that Tau cannot
+compare are not told by a step and the values before it. Beside these the run takes the first of the
+following that has a program from the values played:
 
-1) `update` can refer to the steps the run played by using negative numbers in a stream index,
-for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
-writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
-value of the step that wrote the update. The run keeps the values of its last
-`revision-history-steps` steps (32 by default, see [REPL options](#repl-options)), so `k` may
-reach past the lookback of the specification up to that many steps. When the run has no value of
-`o1` at step `t-k`, `t-k` is below 0, or `t-k` is older than the steps the run keeps, no update
-is performed. A time constraint of `update` counts from the same step:
-its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
-step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
-on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
-constraints of the running specification keep their steps. The safety plan and the data game read
-them alike. After replacing all such streams with
-the respective value, it is checked again if `update` is satisfiable given these memory references.
-If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
-2) The running specification is stored as **parts**: the clauses that share an output stream
-form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two parts, although
-the two outputs are equal, and an update of `o1` leaves the rule of `o8`. So is `o8[t] = i2[t]`
-beside `i2[t] != 0 -> o1[t] = 1`. A condition on the step alone around several rules, as in
-`[t > 0] -> (o8[t] = i2[t] && o1[t] = i2[t])`, counts as written before each of them. The rules
-in a branch of `[t = 0] ? ... : ...` stay one part: write one `? :` for each output instead. Only the parts
-that share an output with `update` are revised; the others, among them the definition of `u`, are kept
-unchanged. The clauses of
-`update` that share no output are revisions of their own: `o7[t] = 1 && o8[t] = o5[t-1]` revises the
-rule of `o7` and leaves that of `o5` in force. Parts that share an output with one such group of
-clauses are merged first.
+1. the update with the running statements as they are;
+2. the update at every step, and the running rules at each step where the two have a common answer,
+   `update && ((ex [outputs] update && rules) -> rules)`;
+3. the update alone, with a warning.
 
-3) A part is an ordered list of **alternatives**, strongest first. The run takes the first
-that has a program from the values played, and else the revision operator below. When Tau cannot
-decide whether an alternative has a program, no update is performed: a weaker one does not take its place. Let `aw_update`
-denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
-alternative `A_i` of a part, let `b_i` denote its `G` body.
-The clauses of `update` are tried in order, and the first one that yields a revision is taken.
-Clauses that differ only in what they say about fixed steps are one clause: `(o1[4] = 0 && F A) || (o1[4] = 1 && F A)`
-leaves `o1[4]` open, and a running rule that asks `o1[4] = 1` stays.
-The operands of a union have no order: one that holds together with the running specification is taken
-before one that makes a part of it give way. (Not yet so for a union that the specification itself writes
-out in constants, as `u[t] = {A}:tau | {B}:tau`: there the first operand that yields a revision is taken.) When the
-operand chosen has no program from the values already played, the other operands are asked before
-anything weaker.
-   - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If each step of the alternatives from the step `update` takes effect at meets the clause,
-     whatever was played before, the part stays unchanged. An implication between the formulas is
-     not enough: the part may play another alternative at each step, the steps before may have been
-     played under another specification, a rule that looks back starts later than a clause of
-     `update`, which does not wait, and a run can end where the formulas speak of endless ones. So
-     with `G o1 = 0` running since the last step, `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two
-     steps ago `o1` may have been 1. Nor is an `F` statement that only the first steps of the run
-     met. A clause that is implied and not seen to be is conjoined like any other: the part is longer
-     and means the same.
-     A past counts also when this run has not reached it: with `o1[t]:sbf = 1` running,
-     `o1[t]:sbf = o1[t-1]:sbf` is no repetition, since after a step with `o1 = 0` it asks for 0. It is
-     the newer rule from then on, so an update that sets `o1` to 0 for one step leaves it at 0.
-     Where a later update can take the outputs to a step at which no alternative has a solution and the
-     clause has one, an implied clause is added as the last alternative: with `o1 = 0 && o1[t] = o1[t-1]`
-     in force and `o1[t] = o1[t-1]` sent again, a later `o1 = 1` for one step leaves `o1 = 1`.
-   - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
-     time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
-     with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
-     and `o1 = 1` again from step 2 on. A rule that reads the step before goes on from the value the
-     update sets: with `always ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])` running and
-     `o1[1] = 2`, take the update `always ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])`, written at step 1. Its
-     step 2 is step 4 of the run. From step 2 on the run plays 3, 0, 3, 0, 1: only step 4 breaks the rule.
-     Where a program from the values played keeps `b_i` at every step,
-     the named ones included, `b_i` gives way at none: with
-     `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
-   - An alternative whose new body is `F` is dropped. One that no input sequence lets hold at every
-     step is dropped when it carries `F` statements, or when the update alone asks as much wherever
-     the two have a solution. Otherwise it is played at the steps where it has one: with
-     `always o1[t]:bv[1] = i1[t-1]:bv[1]` and the update `always o1[t] = 1` in force, the update
-     `always (i1[t] != 0 -> o1[t] = 0)` leaves `o1 = 1` wherever `i1[t]` is 0, also after a step where
-     `i1` was 1, although the three can hold together at no two steps in a row. With
-     `always o1[t]:bv[1] = 1` running, the update `always (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)` plays 0 after a 1
-     and 1 after a 0.
-   - Each alternative is played through its executable form, which answers every input from every
-     step it reaches. An alternative that holds only for some input sequences has none; it is played
-     at the steps where it has a solution that also keeps one of the executable alternatives after
-     it able to answer every input, so a step it plays never leaves the part without a solvable
-     alternative. When it and the executable alternatives after it read their own step only, a
-     step leaves nothing the next one reads: it is played with every solution it has at the step,
-     not only those an alternative after it allows (with the updates `o1 = 0 || o1 = 2` and
-     `o1 != 0` of the example below, the second leaves `{1,2,3}`, not `{2}`). Such an
-     alternative with `F` statements (the `F` parts of `update` that each alternative and each
-     guard below carries) is played the same way, by its `G` body, when every executable
-     alternative after it has each of its `F` statements, which they pursue; otherwise it is
-     dropped. With `o1[t]:bv[2] = i3[t]:bv[2]` running, the update `(always o1 != 3) &&
-     (sometimes o1 != 0)` plays `o1 = i3` wherever `i3 != 3`. A middle
-     alternative (neither the first nor the last) made only of `always`
-     statements is played the same way, by its body, when its executable form would add flag
-     streams for its time constraints, which the other alternatives of the part could read under
-     the same names, or when the check of its executable form gives up.
-   - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
-     satisfiable, or a later update can take the outputs to a step at which they have no solution and
-     `aw_update` has one, `update` itself is appended as the last alternative. If in that case `update`
-     has no `G` part, it replaces the whole part instead.
-   - Each alternative keeps its own `F` statements when they remain satisfiable with it.
-   - After the alternatives revised from an alternative `A_i` comes the guard `update` where
-     `A_i` has a solution at the step (`aw_update && ex [outputs of the step] b_i`): where `A_i`
-     is the alternative the part plays but `b_i && aw_update` has no solution, the update alone
-     is played, never an alternative after `A_i` with the update. This makes updates in a row
-     the operator below applied to the running specification each time: with `o1[t]:bv[2] =
-     i3[t]:bv[2]` running and `i3 = 0`, the updates `o1 = 0 || o1 = 2`, `o1 != 0`, `o1 != 2`
-     and `o1 != 3` leave `{0}`, `{1,2,3}`, `{1,3}` and `{1}` for `o1`.
-   - Duplicate alternatives are removed, and so is an alternative no step reaches: a guard
-     after the last conjunction with the update when the update alone is last, every
-     alternative after a guard that is the update alone, and, when every alternative reads its
-     own step only, an alternative whose `ex [outputs]` implies that of an earlier one, and one
-     that the next alternative contains and does not go beyond where it has a solution. So a rule
-     that says what an output is for every input takes the place of the rule before it, and the
-     specification does not grow when a rule is replaced many times. Every
-     other alternative is kept: no option drops a preference tier, since a run without it
-     plays another program.
+When Tau cannot decide whether one of them has a program, none after it is taken and no update is
+performed. The clauses of an `||` in the update are tried in the order written. The operands of a union
+have no order: one that holds together with the running specification comes first. A statement in which
+one temporal operator stands within another is kept or lost as a whole, or revised by a statement of the
+update with the same operator.
 
-Taking the alternatives in order realizes the pointwise revision operator
-`update && ( (ex [outputs] aw_update && aw_spec) -> aw_spec)` at every step, where `aw_spec` is the
-`G` part of the running specification (the alternative the part plays at the step) and `[outputs]`
-are the output streams of the step:
-at a step where the current input lets `update` and the old specification hold together, both are
-executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
-The guard formula itself is never built.
+With the option `revision-by-rule` on (off by default), a specification that defines its outputs one after the
+other, `o2` from `o1` and the steps before, is revised by its rules as they are written instead: the update
+takes the place of the rule of an output it speaks of where they contradict each other, and the rules of
+the others hold on. So in the row above with `o2[t] = o1[t]`, `o2` follows the new `o1`. The run then also
+says when nothing settles what an output is where its rule gives way.
 
-With the option `revision-by-rule` on (off by default), a part with one alternative that defines its
-outputs one after the other is revised rule by rule instead. An output's rule is the conjuncts that
-say what it is given the outputs before it; the last output of the order is one whose conjuncts have
-a solution for it whatever the others are, and the outputs before it are found the same way. In
-`always (o1[t] = i1[t] && ([t > 0] -> o2[t] = (o2[t-1] | o1[t])))`, `o2` is defined from `o1` and not
-the other way round. Each conjunct of `aw_update` speaks of the last output it reads, `x` say, and the
-rule `D` of `x` becomes `B && ((ex x. B && D) -> D)`, with `B` the conjuncts that speak of it. The
-rules of the other outputs stay as they are: they read the new value of `x`, and always have a
-solution. So `always (i2[t] = 1 -> o1[t] = 0)` changes `o1`, and `o2` goes on from what it remembers
-and the new `o1`. Where a rule in conflict reads an output that is itself left several values, `update`
-with the whole part is tried first at the step, as without the option. The parts that are not
-written so (a relation such as `o1[t] < o2[t]`, which has no solution for either output at some values
-of the other, a condition on inputs alone, a goal), and the updates that bind an output through another one or have a goal, are
-revised as above. An update about one step, such as `o1[0] = 0` ("not tomorrow"), is a rule of that step: the same as
-`always ([t = 0] -> o1[t] = 0)`. This depends on how the specification is written, not only
-on its programs: with the rule of `o1` put in the place of `o1` in the rule of `o2`, `o2` no longer
-follows `o1`. The rules are read as they were written, with definitions applied, and a part whose
-written rules are not shown to say what it plays is revised as above.
+**The parts an update does not touch** play on as if there had been none: their rules, time constraints and
+goals read the clock and the values of the run as before. An update that asks nothing new, after every past, leaves all as
+it is. A past counts here also when this run has not reached it: with `o1[t]:sbf = 1` running,
+`o1[t]:sbf = o1[t-1]:sbf` is new, since after a step with `o1 = 0` it asks for 0. So with
+`[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on, a
+counter goes on counting. Without the guard, `this[0]` still holds a start such as `o1[0]:bv[4] = 0`. As an update this is a
+demand on its own first step, `o1[1] = 0`, and the counter starts again.
 
-A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
-counting from the step they did. This is not so when `update` issues again an `F` statement the part
-still waits for, and its body reads an earlier step (`o1[t-1]`), reads a fixed step not yet played,
-or nests a temporal operator: issued at a later step, such a statement is another obligation. The
-part is then rebuilt from the step `update` takes effect at, and the statement counts from there, so
-one witness from that step on meets both.
+**The time of an update.** An update written at step `s` holds from step `s+1` on, which is its step 0: its
+`o1[0]` is `o1[s+1]`, and its `[t > 3]` begins to hold at step `s+5`. The running specification keeps its
+own clock, and the revised one is printed on that clock.
+- `o1[-k]` is the value at step `s+1-k`: `o1[-1]` is the value of the step that wrote the update.
+- A rule that looks back reads the values the run played, and does not wait: `always o1[t] = i1[t-1]` asks
+  `o1[s+1] = i1[s]`, and `always o1[t]:bv[2] != o1[t-1]:bv[2]` asks `o1[s+1] != o1[s]`.
+- An update that starts a sequence of its own needs a guard, as a specification does:
+  `always (([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}) && o1[0]:bv[4] = {5})` counts from
+  `o1[s+1] = {5}`. Without the guard it also asks `o1[s+1] = o1[s] + {1}`, and is refused unless
+  `o1[s] = {4}`.
+- A read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
+  free.
 
-When `U`, `R`, `W`, `S` or `T` occurs in the running specification or in `update`, each alternative is
-revised by a temporal procedure instead. Its `always` clauses with a step formula as body are one body
-`b`, and so are those of `update` (`u`): that part is revised by the operator itself,
-`always (u && ((ex [outputs] b && u) -> b))`. The other clauses of the running specification that are
-satisfiable together with `update` are kept, and the others are revised operator by operator against the
-clause of `update` with the same temporal operator (the invariant side is revised pointwise, and the commitment of
-the running specification is kept when it stays satisfiable). An `always` clause against an update clause that
-reads fixed steps only, such as `o1[0] = 0`, is kept at every other step and is free at the steps the update reads,
-when the result stays satisfiable. If the result is not satisfiable,
-the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
-kept only when the result stays satisfiable; with none kept, `update` alone is taken.
+So an update can have no program although a run started with it has one. After `o1[s] = 0`, the update
+`always (o1[t]:bv[1] = o1[t-1]:bv[1] && o1[t]:bv[1] = 1)` is refused: `o1[s+1]` would have to be 0 and 1.
+So is `always o1[t-1]:bv[1] = 1`, which asks `o1[s] = 1`.
 
-For what the rules above do not cover the pointwise procedure has a known limit: it keeps or drops the
-`G` body of an alternative whole. A body that is `F` with `update` is dropped as one, even when only some
-of its conjuncts conflict, and the conjuncts that `update` admits go with it. Keeping the conjuncts of a body that the update admits is
-not done yet: the operator keeps the running body at a step exactly where it has a solution
-with the update, and drops it whole elsewhere. The temporal procedure does the same with the
-`always` clauses (it joins them into one body), and splits the invariant sides of `U`, `W`, `S`
-(left) and `R`, `T` (right) at their top-level conjunctions, so it keeps or revises each of those
-conjuncts on its own. The commitment side of a running clause that `update` meets with the same
-`U`, `W`, `S`, `R` or `T` operator is not split: it is kept whole when it stays satisfiable, and
-otherwise replaced by that of `update`.
+**Steps without a value.** The run keeps the values of its last `revision-history-steps` steps (32 by
+default, see [REPL options](#repl-options)). A step before step 0 has none, nor has a step before the update of
+a stream new to the run, or a step no longer kept. An update
+that can depend on a comparison that reads such a step is refused, and the warning names the step (see also
+[Lookback initialization](#lookback-initialization)): `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
+`o9[-40]` and `always o3[t]:bv[1] = o9[t-40]:bv[1]` with 32 steps kept.
+- A time constraint starts the rule where its reads exist: `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves
+  `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
+- A star makes the comparison true there, and `!=`, its negation, false: `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is
+  that same update when `i5` is new, and reads `i5[s]` at step `s+1` when the run has it. So does a starred
+  fixed step, `o1[-3*]`. A starred lookback is refused in a value that `u` takes at a later step
+  (`u[t] = i1[t-1]`), and in a union, a complement or a symmetric difference.
+- An input at a step that did not read it can have had any value, and a rule that looks back at it is asked
+  for each of them: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
+  fits them all, the rule asks nothing at that step.
+- To look back further, let the run keep more steps before they are played:
+  `set revision-history-steps 40`, or 0 for all.
 
-An update written at step `s` holds at every step from `s+1` on, and no clause of it waits: a clause
-that looks back reads at `s+1` the values the run played before the update. For example, updating a
-specification in step `s` with `always o1[t] = i1[t-1]` means that `o1[s+1]` is `i1[s]`, and
-`always o1[t]:bv[2] != o1[t-1]:bv[2]` asks `o1[s+1] != o1[s]`. The same holds for the running
-specification: where it holds together with the update, each clause of it is asked at every step from
-`s+1` on, one that looks back included. `t = 0` in the update is step `s+1`, so
-`always ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2])` leaves `o1[s+1]` free. An update that starts a
-sequence of its own needs that guard, as a specification does:
-`always (([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}) && o1[0]:bv[4] = {5})` counts from
-`o1[s+1] = {5}`, while without the guard it also asks `o1[s+1] = o1[s] + {1}`, and is refused unless
-`o1[s] = {4}`.
-A specification, unlike an update, cannot read a stream at a
-fixed position before step 0: `sat`, `run` and the other formula commands refuse `o1[-1]`
-with "the stream position o1[-1]:tau is before step 0, which no run plays".
-Such a read stays in the text of a `:tau` constant, as in an update. A `:tau`
-constant is the set of programs that realize it, the inputs universal and the past before
-step 0 chosen by the program; it is 0 when that set is empty. So when such a constant is decided, whether it is 0 or equal to another, each
-stream it reads before step 0, by a fixed step or by `x[t-k]` at a step before `k`, an input as well as an output, is one value
-the system chooses before the play: the constant is not 0 when some choice of those values
-lets the system win: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` is not 0. Beside an
-uninterpreted constant, the constant is not 0 at the values of it for which some such choice
-wins, whether each value is decided alone or the data game gives the condition on them at once
-(`{ always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf) }:tau` is 0 exactly when `<:c>:sbf != 0`). So two update
-values are equal exactly when they agree for every choice of the values before step 0: the
-value of a constant does not change when an update puts it at a step whose history is any
-of them. A past operator (`O`, `H`, `S`, `T`) is the exception: in a value it starts at step 0, and
-in an update it reads the steps the run played before it (below), so
-`{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau` are equal, and after
-`o1[0] = 1` only the second one asks for 1 again. The safety pipeline and the game read these values alike. A decision on the
-constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, asks about its set of
-programs, as for every term of type tau (see
-[Program-level combination of specifications](#program-level-combination-of-specifications)).
-A specification with semantic operators is anchored at step 0 and refuses a fixed step before it as any specification does
-(see [Lookback initialization](#lookback-initialization)).
+**Past operators.** A past operator in an update (`O`, `H`, `S`, `T`) reads the steps the run played before it, as a
+lookback does, and one of the running specification reads the steps since that began. After
+`i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks `o2 = 1` from its first step on. The run carries the
+value of each past operator of its specification from step to step, so these need no old steps; one of an
+update reads the steps kept. An update is refused when a past operator of it depends on a comparison
+that reads a step without a value, or an input at a step that did not read it. There are two ways to write it: `O([t >= 0] && i2[t-1] = 1)` counts the
+steps from the update on, and in `O(i2[t-1*] = 1)` the star makes the comparison true where its read
+does not exist.
 
-An update is therefore accepted only when it has a program from the values the run played. With
-`o1[s] = 0`, the update `always (o1[t]:bv[1] = o1[t-1]:bv[1] && o1[t]:bv[1] = 1)` has none: `o1[s+1]`
-would have to be `0` and `1`. It is refused, although a run started with it has a program, and so is
-`always o1[t-1]:bv[1] = 1`, which asks `o1[s] = 1` at step `s+1`. The same check decides how much of the
-running specification the first steps keep: when the running specification and the update go together
-from a start of their own but not from the values played, `update` alone follows the alternatives of
-the part and plays at the steps where none of them has a solution. With
-`o1[t]:bv[1] = o1[t-1]:bv[1]` running and `o1[s] = 0`, the update `always o1[t]:bv[1] = 1` gives
-`o1[s+1] = 1`, where the running clause has no solution with it, and both hold from step `s+2` on.
-
-An update is a value of type `tau`, so it can be made of several. With
+**An update is a value of type `tau`,** so it can be made of several. With
 `run always u[t] = i1[t] & i2[t]` two people say what is to hold, and the update is what both say:
 `{ A }:tau & { B }:tau` is the update `A && B`, each statement as if it came alone, whatever the
 other looks back to. When the two contradict each other the value is 0, and there is no update.
 The operands of a union, a complement or a symmetric difference read the steps before the update
 in the same way: `{ always o2[t]:bv[1] = o2[t-1]:bv[1] }:tau | { always o3[t]:bv[1] = 1 }:tau` either
-keeps the value `o2` has when the update comes, or sets `o3`. With `u[t] = i1[t] | i2[t]` and two
-rules that both ask `o1[t] = o1[t-1]`, the update keeps `o1` from the step played last on.
+keeps the value `o2` has when the update comes, or sets `o3`.
 
-What a step before the update reads:
-- a value the run played, while the run still keeps the step (see `revision-history-steps`). An
-  update that can depend on a step no longer kept is refused, for `o1[-40]` as for `o1[t-40]`, and
-  the warning names the step. A guard starts the clause where the steps are kept: with 32 steps
-  kept, `always ([t > 7] -> o3[t]:bv[1] = o1[t-40]:bv[1])`. Or let the run keep as many steps as
-  the update looks back, before the steps are played: `set revision-history-steps 40`, or 0 for all. Not yet so
-  for an update that holds only rules whose time constraint ends below their lookback:
-  `always ([t = 1] -> o2[t]:bv[1] = o3[t-2]:bv[1])` alone performs no update, without a message. Write
-  `[t >= 1]`, or the steps themselves: `o2[1]:bv[1] = o3[-1]:bv[1]`;
-- a step before step 0 does not exist, nor does a step before the update of a stream the run did not
-  have, input or output, nor one before an earlier update brought the stream, nor one the run no
-  longer keeps. An update that can depend on a comparison that reads one is refused, as a
-  specification is (see [Lookback initialization](#lookback-initialization); not yet so for some
-  reads in past operators, see the end of this section). So the update
-  `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is refused, also written with `!=` or beside
-  an alternative (`always (o5[t]:bv[1] = 1 || i5[t-1]:bv[1] = 0)`), and so is
-  `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which reads `o2[-1]` at step 1. A
-  time constraint starts the clause where its reads exist:
-  `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
-  The starred read makes the comparison true there instead (and `!=`, its negation, false):
-  `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is that same update when `i5` is new, and reads `i5[s]` at step
-  `s+1` when the run has it. So does a starred fixed step, `o1[-3*]`. The value is read with the
-  steps the run has when it is read, so a starred lookback is refused in a value that `u` takes at a
-  later step (`u[t] = i1[t-1]`), and in a union, a complement or a symmetric difference of `{ }`
-  constants, as in every `{ }` constant;
-- a read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
-  free, whether the run has `i5` or not, and `(o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)` takes no `o2 = 1`
-  played before the update as its witness. A past operator reads the steps the run played, also beside
-  a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update.
-  An update whose past operator depends on a step without a value is refused too (below, "Past
-  operators in an update");
-- an input at a step the run did not read it, and a step older than those the run keeps, have no
-  value. A rule that looks back at such an input is asked for every value it can have had: after
-  `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output fits them all,
-  the rule asks nothing at that step. An update that names a step
-  the run no longer keeps by a fixed position (`o9[-40]`) is refused, and the message
-  names the step. So is one that can depend on such a step through a lookback, but for a value the
-  running specification itself still looks back to: with the 32 steps a run keeps by default,
-  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is refused, and
-  `always ([t >= 8] -> o3[t]:bv[1] = o9[t-40]:bv[1])`, which leaves `o3` free at its first 8 steps, is
-  not. Or let the run keep at least as many steps as the update looks back, before the steps are played:
-  `set revision-history-steps 40`, or 0 for every step.
-
-Each alternative of a part the revision builds is asked at the first steps with its clauses at each
-step up to the end of its deepest lookback, together with its executable form at that step, so
-a value chosen at `s+1` leaves the next steps a solution. An alternative that holds only for some
-inputs is played where it has a solution at the step, as at every later step. With
-`o1[t]:bv[2] = i3[t]:bv[2]` running and the update `always o1[t]:bv[2] != o1[t-2]:bv[2]` written at
-step `s`, step `s+1` plays `o1 = i3` unless `i3[s+1] = o1[s-1]`, and every step after it plays the
-same way.
-
-A part the revision keeps plays on as if there had been no update: its clauses, its time constraints
-and its goals read the clock and the values of the run as before. An update that every part it
-touches already implies after every past, and that adds no part, leaves the specification as it is, so
-`[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on,
-leaves a counter of it counting. (Without the guard, `this[0]` still holds a start such as
-`o1[0]:bv[4] = 0`. As an update this is a demand on its own first step, `o1[1] = 0`, and the counter
-starts again.) In `run always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
-`always o4[t]:bv[1] = 1` written to `u` at step 2 asks `o4[3] = 1` and `o1[3] != o1[2]`.
-A time constraint of the running specification keeps its step in a part the revision builds as well:
-in `run always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))`, an update
-`always (o3[t]:bv[1] = 0 || o3[t-1]:bv[1] = 0)` written to `u` at step 8 keeps `o3[10] = 1`, so it
-gives `o3[9] = 0`.
-
-A run whose strategy comes from the data game is revised the same way: its game starts from the values
-already played (see the data game above).
-An update of a safety run about new outputs alone leaves every running rule as it is, also when it reads
-steps played before it or has a time constraint.
-
-An update that no clause of a safety run plays, such as a disjunction whose disjunct the
-system must pick by the inputs or a temporal operator nested in another, is handed to the
-data game: when the game of the revised specification is won, the run plays its strategy
-from the revision step on, as a run that started with that specification would. An update
-with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, always goes to the
-data game. When the game refutes every alternative of the revision, it plays `update` itself
-with the parts it does not touch.
-As the game decides a candidate as a whole, it does not take the alternatives of the revision
-step by step: after the conjunction of the running part with the update (played when its game is
-won, a program of the revision), it plays the revision as one formula, the operator above,
-`always (u && ((ex [outputs] b && u) -> b))` with the goals of `update` (first with the running
-goals), `b` and `u` the `always` bodies of the revised part and of the update; only when that game
-is refuted does the update alone follow, with a warning that the revision is unrealizable. The
-operator is built for every clause of `update` the revision is made by, the later ones the game
-reaches when it refutes every candidate of the earlier ones included, whenever both `always` bodies
-are step formulas (no temporal operator inside them). Where the running part holds a choice between
-statements, as an earlier union leaves one, the operator keeps the choice as it is, then takes `b` with
-one side of it after the other, and last gives the choice up. An operator that cannot be built (its
-normalization fails) is no candidate: the report says why, and the other candidates are still
-decided. Nor is it refuted, so the revision is undecided: the update alone, which drops the running
-part at every step, is not played (neither last nor as the revision where the update has no solution
-with the running part), no later clause of `update` is tried, and with no candidate won
-the run says that the updated specification could not be decided. The guards of a revision played step by step
-(see the revision details above) are no candidates here: decided as a whole, "the update where the
-running part has a solution" is the update alone, or one the inputs must keep, and played before
-the operator it would drop the running part at every step. After
-`G(o2[t]:bv[1] = 1)` and an update `always ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o6[t]:bv[1] = 1)`
-on a run of the data game, `o2` is 1 at every step with `i3 = 0`.
-For LTL revisions the game tries a weaker alternative only after refuting
-the stronger one. If it cannot decide, the run stops and reports why.
-
-A specification starts at step 0, and an update holds from the step it takes effect at. A
-past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
-step, as a lookback such as `i1[t-1]` does, and a past operator of the running specification
-reads the steps since that specification started. The revision of the data game reads those
-steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))`
-written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
-`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it.
-
-Past operators in an update: a step before step 0 has no value, nor has a step before the update of a stream new to the run, or
-an input at a step that did not read it. An update is refused when a past operator of it depends on
-a comparison that reads one; the warning names the read, and the run goes on as it was. Written at
-step 1, `G((o2[t] = 1) <-> O(i2[t-1] = 1))` reads `i2[-1]` at step 0. After `i2[0] = 1` that read
-decides nothing, as `O` holds from step 1 on, and the update is made; after `i2[0] = 0` and
-`i2[1] = 0` it decides `o2[2]`, and the update is refused. There are two ways to write it:
-- `O([t >= 0] && i2[t-1] = 1)` counts the steps from the update on, as `t = 0` is the step it takes
-  effect at. So `O([t >= 0] && i9[t] = 1)` is the way to read a new stream `i9`;
-- the star makes a comparison true where its read does not exist, at the steps before the update
-  too, and one that is a negation false: `O(i2[t-1*] = 1)` holds from step 0 on, and
-  `O(i2[t-1*] != 1)`, like `O(!(i2[t-1*] = 1))`, holds once an `i2` other than 1 was played.
-
-A time constraint reads the clock of its formula: an update's clock counts the step it takes effect at as 0, so
-`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
-states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
-step 4 on whichever step a revision is made at. The game counts its steps from the revision step and
-reads each constraint moved onto its clock. A past operator whose
-operand reads the future may be left open by the steps played: after `i2[0] = 1` and `i3 = 0`
-at steps 0 and 1, `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
-`G(i3[t] = 0)` holds at step 2, and the revision is split on that formula, which a later
-revision reads at step 2 again. What the revision then decides reads no step before its own
-through a past operator, so it is decided and played from that step as a specification is from
-step 0, lookbacks or not, with the identities of past operators over future operands that hold
-at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
-stream and step for this, for its last `revision-history-steps` steps only (32 by default), and
-carries the value of each past operator of the running specification forward from step to step,
-so a revision reads those values whatever steps the run no longer keeps. A past operator of
-`update`, or one of the running specification with a future operator in its operands, reads the
-steps kept: a step older than those has a value the run does not know. When the steps kept settle
-the operator, as `i2[3] = 1` settles `O(i2[t] = 1)` from step 3 on, the revision reads it; when its
-value depends on a step no longer kept, as that of `O(i2[t] = 1)` does when only that step had
-`i2 = 1`, no update is performed, and the run says which step it read.
-
-The step that writes an update to `u` does not decide it, since whether an update with a past
-operator has a program depends on the steps before the one it takes effect at: decided from
-step 0, `G((o2[t] = 1) && O(i2[t] = 1))` has none, while after `i2[0] = 1` it asks `o2 = 1`.
-After `i2[0] = 1` and `i3[1] = 1`, the update `G((o2[t] = 1) <-> O((i2[t] = 1) && F(i3[t] = 1)))`
-written at step 2 asks `o2 = 1` from step 3 on; with `i3 = 0` at steps 0 to 2 instead, `o2` at
-step 3 would have to tell whether `i3` is ever 1, and the revision is refused as unsat. So a tau
-value with a past operator that a step reads on a stream whose values flow into `u` (it shares
-an equation with `u`, directly or through other tau streams) is an update the run carries, and so is one
-that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does,
-unless it is 0 or 1 whatever the run played: the step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
-it `F` or `T`, as it makes `x & x'`, and two such values are equal only when their difference
-rewrites to `F`. A value that the specification holds itself is not read so yet: with
-`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau` in the program, `u` shows the
-update, but it is decided from step 0, has no program there, and is not performed, without a
-message. Typed as the value of `i1` in `u[t] = i1[t]` it is performed. Any other tau value is
-data and is decided as a specification is, from step 0:
-with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) && O(i2[t] = 1))`
-on `i1` has no program, and `o1 = 1`.
-
-A run whose strategy comes from the data game plays the LTL
-reduction of each revised candidate. The candidate's witness outputs are numbered past the
-run's own, and like those they are never printed.
+A constant of type `tau` that is no update is decided by itself, from step 0, and each value it reads before step 0 is
+one the program chooses: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` is not 0. A past operator
+starts at step 0 there, so `{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau` are equal, and after
+`o1[0] = 1` only the second one, as an update, asks for 1 again. A value whose stream flows into `u` is
+read as an update and not decided from step 0, when it has a past operator or a goal that a step
+before can meet, as `F (o1[t] != o1[t-1])`. Not so yet for a value that the specification holds itself: with
+`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau`, the update has no program from step 0 and
+is not performed, without a message. Typed as the value of `i1` in `u[t] = i1[t]` it is performed.
+Only in an update and in such a constant can a stream be read at a fixed step before step 0: `sat`,
+`run` and the other commands refuse `o1[-1]` with "the stream position o1[-1]:tau is before step 0, which no run plays".
 
 ## **Reserved symbols**
 

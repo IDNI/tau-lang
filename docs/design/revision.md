@@ -24,13 +24,14 @@ i3 = 3   o1 = 2      they cannot both hold: only the update does
 i3 = 0   o1 = 0      both hold again
 ```
 
-With `phi` the running step formula, `psi` the update and `o` the outputs of the
-step, the revised step formula is
+What stays of rules is told in the next section. For what is no rule about a step and the
+values before it there is the *pointwise revision operator*: with `phi` the running step
+formula, `psi` the update and `o` the outputs of the step, the revised step formula is
 
     psi && ((ex o phi && psi) -> phi)
 
 "Always the update, and the old specification at every step where the two have a
-common answer." This is the *pointwise revision operator*.
+common answer."
 
 ## When rules are updated by a rule
 
@@ -139,11 +140,6 @@ forms with those steps written out. Its own game would start from values of its 
 and ask nothing there, so it is not played once the form that leaves the unread
 input out is refuted: it asks more.
 
-Within a group the running rules and the earlier updates are one body. Where it
-conflicts with the update, only the update plays, not an earlier update with it:
-with `o1 = 0` running, `o1 = 0 || o1 = 2` and then `o1 != 0` leave 1, 2 and 3
-(README, "Pointwise revision details").
-
 **The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
 `o1 = i2` have the normal form `o1 = o8 && o8 = i2`, which is one part, and so can `o8 = i2`
 beside `i2 = 0 || o1 = 1`, written as `o8 = i2 && (o8 = 0 || o1 = 1)`. Which rule gives way does
@@ -172,43 +168,18 @@ update of one can take the other away. Its rules are delayed one by one, each wi
 first steps written out (`delay_alone_for_updates` in [time.md](time.md)). Where they are
 not, such a choice may still be refused.
 
-**A part is a list of alternatives, strongest first**, and each step plays the first
-one that has an answer. The operator is this list: "phi and psi", then "psi where phi
-alone had an answer", then "psi". The formula with the guard is never built. Written
-out, the operator holds `phi` twice, so k updates in a row would hold the first
-specification 2^k times inside one formula, and every step would solve it. Repeated and
-unreachable entries of the list are dropped (`prune_revision`). An entry that can
-hold at single steps but at no run of them is no unreachable one: without it the entry
-after it, "psi where phi alone had an answer", plays there too, and what an earlier update
-asked is lost at a step where all three fit. When all entries read
-only their own step, one that the next entry contains and does not go beyond is dropped
-too, so a rule that is replaced leaves. Without it a rule replaced sixteen times made a
-text of two million characters. With lookbacks an entry is played by its continuation and
-can add something the next one does not; there the list can still grow.
-
-**The update alone stays where a later one can need it.** `o1 = 0` with the update
-`o1[t] = o1[t-1]` never leaves `o1 = 0`, so the entry "the update alone" is reached by no
-step of this run. A later update that sets `o1` to 1 once makes it the entry in force. It
-is dropped only when the entries before it have a solution whatever the steps before were.
-
 **A rule for a step that is over leaves.** `[t = 3] -> o1 = 1` says nothing from step 4
-on, but its text kept the entries apart, and a rule for one step sent again and again more
-than doubled the specification each time. Before a revision each comparison of the clock
-with an earlier step is replaced by its value (`pwr_without_past_constraints`), and
-entries that then read the same are one. The rules of the part as they were written are
+on, and a rule for one step that is sent again and again would make the text longer each
+time. Before a revision each comparison of the clock with an earlier step is replaced by
+its value (`pwr_without_past_constraints`). The rules of the part as they were written are
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
-The game asks for one formula for the list. The list as
-a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
-and when psi was about a step that is played by now it is true, so is the disjunction,
-and phi is gone. The values played are put in first, then the list is written as one
-statement that says which alternative plays (`alternatives_as_one`). A step still to come
-that an alternative names, as every alternative does right after an update about the next
-step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`), or
-the list would stay a disjunction there and the rules in it be lost for good. Where the
-statement cannot be written, the alternatives up to the first one that is met are tried in order. A part
-that still asks something and does not reach the game makes the update refused.
+A step still to come that a rule names, as every rule does right after an update about the
+next step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`).
+As `o1[3] = 1` it would be false for ever once a later update overrules it there, and the rules
+beside it would be lost with it. A part that still asks something and does not reach the
+game makes the update refused.
 
 **Goals the values played rule out.** A part is revised from a start of its own, so a goal stays
 there that no program can meet any more after the values played: with `o2[1] = 0`, the update
@@ -223,8 +194,8 @@ no common run, so "phi and psi" is no alternative, and the rule would be lost. T
 therefore asked at every step but the named ones where the two conflict
 (`pwr_free_where_named`). That alone gives away too much. A run can prepare for a step it
 knows of, and with `o2[t] = o1[t-1]` running it keeps the rule through `o2[2] = 1` by
-playing `o1 = 1` before. So the rule stays whole when it has a program with the update from
-the values played (`alternative_plays_`), and gives way only else. Always freeing it is
+playing `o1 = 1` before. So the game is asked for the whole rule first, and for the one that
+gives way at the named steps only where that is lost. Always freeing it is
 simpler and breaks rules without need; always asking it whole loses them.
 The running rules can name a later step too, as an earlier update leaves it: with
 `o5[2] = 1` and `o8 = i5` in force, `o5 = o8` holds with both at step 2 where i5 is 1, and
@@ -396,15 +367,6 @@ leaves the revision number alone.
   that is over (`o1[t] = o1[t-1] && [t <= 0]`). What it asks is left out only where a
   value it reads is missing (an input never read, a step the run no longer keeps, one
   before step 0), not where it is false.
-- A clause of an alternative that reads only steps before the revision is a condition on
-  that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
-  (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
-  at step 2 only where i1 was 1 at step 1.
-- An update the running rules meet at every step is kept as an alternative after them only
-  where it can still be played when they cannot. That is asked of its first step with the values
-  played, and of the later steps with any values. A specification that is sent to itself,
-  `u[t] = this[t]`, comes back with a later start, `[t <= 2] || ...`, which asks nothing at its first
-  step: with any values there the text grew by one alternative at each step.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
@@ -423,11 +385,6 @@ leaves the revision number alone.
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they
   let the run off a rule by a value it has yet to choose.
-  In a list of alternatives both the alternative and "psi where phi alone had an answer" are
-  written so. With `o1[3] = 1` as given, the second asks for it instead of saying where phi has
-  an answer: with `o1[3] = 1` and then the rule `o1[t] = i1[t-1]` in force, an update of step 4
-  alone made step 3 play 1 against the rule. Written so in the second only, phi is over once
-  step 3 has played another value, while the second still says that it has an answer.
 - That implication is asked of one step: where an alternative holds at a step, and one at
   each step before it that the clause reads, back to where the update takes effect, the
   clause holds there, whatever was played before (`pwr_each_step_meets`). An implication
@@ -445,17 +402,8 @@ leaves the revision number alone.
 
 ## What is missing
 
-- The groups are asked over all values from which a rule can be kept, also those that no
-  program comes to. With `o1 = 1 && o2[t] = o1[t-1]` running, `o2` is always 1, but the two
-  outputs are one group, and the update `o1 = 0` takes `o2` along.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
-- The steps the running rules name are cut as well, which gives a form with more cases. Where
-  that form cannot be decided, the clause is planned again without those steps
-  (`plan_update`), so a rule can give way at more steps than it has to.
-- Beside a goal of the update a body is kept or dropped whole. With `o1 = i2 && o2 = o1`
-  running, such an update with `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although
-  `o2 = o1` would still fit.
 - An update that looks back to an input the run did not read is applied. Its clause is asked
   for every value of it, and not kept at a step where no output fits them all. (A step the run
   no longer keeps is no such value: an update that can depend on one is refused. Its clause was
