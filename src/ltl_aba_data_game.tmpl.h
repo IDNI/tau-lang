@@ -8746,8 +8746,9 @@ result<data_game_verdict> solve_data_game_once(
 				count_solve(true, turn.nodes);
 				if (keep && wins && *wins && !have_strategy && !constants_won)
 					std::swap(known, wins), end->full = true;
-				// codes given up for another reason give up in any table
-				if (wins || !end->full || !formulas) break;
+				// Codes that decline the game do so in any table. A circuit past
+				// its share of a small one, as a sum of floats, can fit a large one.
+				if (wins || !(end->full || end->bounded) || !formulas) break;
 				end.reset();
 				time_budget_handled budget;
 				if (closed) regions.quick_left = data_game_quick_questions;
