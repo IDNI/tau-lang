@@ -3893,6 +3893,59 @@ counter_that_writes_itself_back
 	right o3 0 0 1 0 1
 	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
 
+# At step 1 the text on u asks for 0 at its step 1. Its step 0 leaves the
+# counter alone, so the run counts at step 2 and starts again at step 3.
+counter_that_writes_itself_back_without_self_check
+	flags --ltl-self-check-steps 0
+	right o3 0 0 1 0 1
+	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
+
+# The old value still holds at step 1 alone. The guard on the update
+# opens at the next step.
+one_step_of_a_revised_rule_is_written_as_one_equality
+	right o5 0 0 1
+	right text Updated specification [^\n]*\[t = 1\] ->
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && G(o5[t]:sbf = 0)
+	> G([t > 0] -> o5[t]:sbf = 1)
+	> F
+	> F
+
+# The value read back at step 2 already exists. The clock on u counts
+# the steps of the run, so the update keeps the 1 of step 1.
+star_on_an_update_shows_the_clock_of_the_run
+	right o5 x 1 1 1
+	right text u\[1\] +:= [^\n]*\[run < 1\]
+	right no t__run
+	input i7 x 1 0 0
+	> i0:tau := in console
+	> i7:sbf := in file("i7")
+	> run 4 steps G(u[t] = i0[t])
+	> G(o5[t]:sbf = i7[t]:sbf)
+	> G(o5[t]:sbf = o5[t-1*]:sbf)
+	> F
+	> F
+
+# The first clock reaches 1 at step 3 and the second reaches 2 at step 5.
+# The second rule then takes the 0 of step 3 and the 1 of step 4 in turn.
+two_lookbacks_begin_on_their_own_clocks
+	right o5 x 1 0 0 1 0 1
+	input i7 x 1 0 1 1 1 0
+	input i8 x x 1 1 0 1 1
+	input i9 x x x 1 1 1 1
+	> i0:tau := in console
+	> i7:sbf := in file("i7")
+	> i8:sbf := in file("i8")
+	> i9:sbf := in file("i9")
+	> run 7 steps G(u[t] = i0[t])
+	> G(o5[t]:sbf = i7[t]:sbf)
+	> G([t > 0] && i8[t]:sbf = 1 -> o5[t]:sbf = o5[t-1]:sbf)
+	> G([t > 1] && i9[t]:sbf = 1 -> o5[t]:sbf = o5[t-2]:sbf)
+	> F
+	> F
+	> F
+	> F
+
 # No step has read i3[0], so it can have been 1: o1 is 1 at step 1, whatever i3 was. i3[1] is 1.
 update_that_looks_back_at_an_input_nobody_read
 	right o1 0 1 1
