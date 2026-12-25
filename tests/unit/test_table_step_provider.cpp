@@ -866,8 +866,8 @@ TEST_SUITE("table_step_provider") {
 			"G(! (o1[t]:tau = {T.}:tau) && ! (o1[t]:tau = {F.}:tau) "
 			"&& ! (o2[t]:tau = {T.}:tau) && ! (o2[t]:tau = {F.}:tau) "
 			"&& ! (o1[t]:tau = o2[t]:tau) "
-			"&& ! (o1[t]:tau = o1[t-1]:tau) "
-			"&& ! (o2[t]:tau = o2[t-1]:tau)).";
+			"&& ([t > 0] -> ! (o1[t]:tau = o1[t-1]:tau)) "
+			"&& ([t > 0] -> ! (o2[t]:tau = o2[t-1]:tau))).";
 
 		io_context<node_t> ctx;
 		auto o1 = std::make_shared<vector_output_stream>();
