@@ -2639,12 +2639,24 @@ number_in_a_call_without_a_definition_stays_there
 	right text %[0-9]+: q\(y(:bv\[2\])?\)(:bv\[2\])?\n
 	> n q(y:bv[2]):bv[2]
 
+# A stored entry stands for a formula, never for a term in one.
 call_without_a_definition_in_mnf_is_given_one_later
-	open
 	right T
+	> mnf q(o1[t]:bv[2]):bv[2] = o1[t] + {1}
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1
+
+call_without_a_definition_in_mnf_is_given_one_later_broken
+	right F
+	> mnf q(o1[t]:bv[2]):bv[2] = o1[t]
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1
+
+term_without_a_definition_in_mnf_is_given_one_later
+	right text %2: o1\[t\](:bv\[2\])?\+\{ 1 \}:bv\[2\]\n
 	> mnf q(o1[t]:bv[2]):bv[2]
 	> q(x:bv[2]):bv[2] := x + {1}
-	> valid G %1 = o1[t] + {1}
+	> n %1
 
 number_beside_a_call_with_itself_stays_there
 	right no q\([01]
