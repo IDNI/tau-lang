@@ -13,17 +13,17 @@
 //
 // A finite trace is an infinite one with an output `alive` that holds at its
 // steps and never again. The temporal operators read the steps where it
-// holds, and a comparison is false where it reads a later one (a starred read:
-// true). One that reads d steps ahead is known d steps later, so its clause is
-// read D steps late, D the furthest it reads ahead. D steps after the end
-// every until is false and every weak until true, so that nothing is asked
+// holds. A comparison that reads d steps ahead is known d steps later, so its
+// clause is read D steps late, D the furthest it reads ahead. D steps after the
+// end every until is false and every weak until true, so that nothing is asked
 // of the steps from there on. Every clause starts at the first step, and the
 // steps before k are steps of the trace for a literal that reads k steps back
-// too. What it says there the formula says itself (guard_reads_outside_trace):
-// by a time constraint beside a comparison, which has any value there, and
-// inside a quantifier by one in its scope, where the literal has the value the
-// constraint gives. So a literal is given a value only where it is read late,
-// at the D steps before the trace begins, and never for its lookback.
+// too. What a comparison says at a step that does not exist, past the end or
+// before the first one, the formula says itself (guard_reads_outside_trace): by
+// `alive` at that step or a time constraint beside the comparison, which has any
+// value there, and inside a quantifier by one in its scope, where the literal has
+// the value that gives. So a literal is given a value only where it is read late,
+// at the D steps before the trace begins, and never for the steps it reads.
 //
 // The formulas are nodes of the caller, whose class F gives them a meaning:
 //   using node                       ordered, copied freely
@@ -35,10 +35,8 @@
 //   int  back(node)                  the deepest lookback, -1 when the node
 //                                    reads no step but fixed ones
 //   int  ahead(node)                 the furthest step ahead the literal reads
-//   reading_reach reach(node)        what of that has to be in the trace
 //   node later(node, int d)          the literal read d steps later: x[t] is
-//                                    x[t-d] and [t > n] is [t > n+d], each
-//                                    read plain
+//                                    x[t-d] and [t > n] is [t > n+d]
 //   bool constant(node)              one value for the whole trace: fixed
 //                                    steps alone, or no step at all
 //   node before(int k), at(int k)    the steps before k, and step k alone
@@ -57,11 +55,6 @@ namespace idni::tau_lang {
 
 enum class reading_op { literal, neg, conj, disj, imply, equiv, choice,
 	always, sometimes, until, weak_until, release, since, trigger };
-
-/// The furthest steps a literal reads ahead, 0 for none: of its plain and its
-/// starred reads, steps ahead and fixed steps.
-struct reading_reach { int ahead = 0, ahead_starred = 0, fixed = 0,
-	fixed_starred = 0; };
 
 template <typename F>
 class fixpoint_reading {
@@ -176,19 +169,7 @@ private:
 		return literal(f_.alive(late_), late_, at);
 	}
 	node read_literal(node n, const place& at) {
-		const reading_reach r = finite_ ? f_.reach(n) : reading_reach{};
-		node x = late_ > 0 || finite_ ? f_.later(n, late_) : n;
-		auto inside = [&](int ahead, int fixed) {
-			std::optional<node> e;
-			if (ahead > 0) e = f_.alive(late_ - ahead);
-			if (fixed > 0) e = e ? f_.conj(*e, f_.alive_at(fixed))
-				: f_.alive_at(fixed);
-			return e;
-		};
-		if (const auto e = inside(r.ahead_starred > r.ahead
-			? r.ahead_starred : 0, r.fixed_starred > r.fixed
-			? r.fixed_starred : 0)) x = f_.disj(f_.neg(*e), x);
-		if (const auto e = inside(r.ahead, r.fixed)) x = f_.conj(*e, x);
+		const node x = late_ > 0 ? f_.later(n, late_) : n;
 		const int back = f_.back(n);
 		return back < 0 ? x : literal(x, before_trace(back), at);
 	}

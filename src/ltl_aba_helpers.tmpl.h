@@ -353,8 +353,8 @@ static bool is_data_proposition(tref n) {
 			|| x.child_is(tau::wff_all) || x.child_is(tau::wff_ref);
 	}) && observation_delay<node>(n) == 0
 		&& (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n))
-		// over finite traces a fixed step past 0 may be missing, which
-		// each comparison reads on its own (a negation of one is true)
+		// over finite traces a fixed step past 0 may be missing, where the
+		// guard of a read is true or false: each is read on its own
 		&& !(ltl_finite_decision && reads_outside_trace<node>(n));
 }
 
@@ -1630,25 +1630,17 @@ result<std::string> skeleton_wff_with_testers(
 		const auto p = find_prop<node>(delay_part<node>(n, d), atoms);
 		if (p.empty()) return r.with_error(code::internal_error,
 			"the LTL skeleton has no proposition for a delayed comparison");
-		// A plain read past the end of the trace is strong (false there),
-		// a starred one weak (true there). The front end guards every
-		// such comparison (guard_reads_outside_trace), so this only decides a
-		// comparison the guard already settles; held copies read plainly.
+		// The read is strong, false past the end of the trace. That is what
+		// the hidden stream of the guards says there (guard_reads_outside_trace),
+		// and behind its guard any other comparison has any value.
 		// In an operand of S or T (c.alive) the read is also a transition
 		// of its tester, which holds on every step and is not relativised
 		// to the trace: each step ahead reads the alive proposition itself,
-		// as ltlfilt writes a strong or a weak next, so a value past the
-		// end is false or true there as in the formula part.
-		const auto [strong, weak] = forward_reach<node>(n);
-		const std::string alive = ltl_alive_prop;
-		// as nested_next, with the operator of each step
+		// as ltlfilt writes a strong next, so a value past the end is false
+		// there as in the formula part.
 		std::string read;
-		for (int_t i = 0; i < d; ++i) {
-			const bool strong_next = i < strong || strong >= weak;
-			if (!c.alive) read += strong_next ? "X[!](" : "X(";
-			else if (strong_next) read += "X[!](" + alive + " & ";
-			else read += "X(!" + alive + " | ";
-		}
+		for (int_t i = 0; i < d; ++i) read += c.alive ? "X[!]("
+			+ std::string(ltl_alive_prop) + " & " : "X[!](";
 		read += p;
 		read.append(static_cast<size_t>(d), ')');
 		return r.with_value(step_guarded(body_max_lookback<node>(n), read, c));

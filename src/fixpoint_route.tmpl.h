@@ -305,10 +305,6 @@ class written_formulas {
 			n = tau::get(n)[0].first();
 		return n;
 	}
-	static bool is_quantified(tref n) {
-		return tau::get(n).child_is(tau::wff_ex)
-			|| tau::get(n).child_is(tau::wff_all);
-	}
 	static tref time() { return tau::get(tau::ctnvar, "t"); }
 	tref step(int k) const {
 		return tau::get_num(static_cast<uint64_t>(from_ + k));
@@ -382,26 +378,8 @@ public:
 		return -1;
 	}
 	int ahead(tref n) const { return max_forward_offset<tau_node>(n); }
-	// The comparisons under a quantifier have their guards, and the hidden
-	// stream is one.
-	reading_reach reach(tref n) const {
-		reading_reach r;
-		if (is_quantified(n)) return r;
-		for (tref v : tau::get(n).select_top(
-				is_child<tau_node, tau::io_var>))
-		{
-			if (is_ltl_guard_stream(get_var_name<tau_node>(v))) continue;
-			const bool starred = is_weak_read<tau_node>(v);
-			int& ahead = starred ? r.ahead_starred : r.ahead;
-			int& fixed = starred ? r.fixed_starred : r.fixed;
-			if (is_io_initial<tau_node>(v))
-				fixed = std::max(fixed, get_io_time_point<tau_node>(v));
-			else ahead = std::max(ahead, forward_offset<tau_node>(v));
-		}
-		return r;
-	}
 	tref later(tref n, int d) const {
-		return strip_weak_marks<tau_node>(delay_part<tau_node>(n, d));
+		return delay_part<tau_node>(n, d);
 	}
 	bool constant(tref n) const {
 		return !fixed_literal_steps<tau_node>(n).empty()
@@ -434,10 +412,9 @@ std::optional<int_t> holds_from(tref c) {
 	return n > 0 ? std::optional<int_t>(n) : std::nullopt;
 }
 
-// @p fm over finite traces, ready to be read (fixpoint_reading.h): its
-// comparisons that can read past the end are atomic, and `the trace reaches
-// step k`, which the guards of a fixed read say as F([t >= k]), is the hidden
-// stream at that step.
+// @p fm over finite traces, ready to be read (fixpoint_reading.h): `the trace
+// reaches step k`, which the guards of a fixed read say as F([t >= k]), is the
+// hidden stream at that step.
 template <NodeType node>
 tref ready_for_finite_traces(tref fm, const size_t type) {
 	using tau = tree<node>;
@@ -450,8 +427,7 @@ tref ready_for_finite_traces(tref fm, const size_t type) {
 		if (const auto k = holds_from<node>(
 			tau::get(tau::get(n)[0].first()).first()))
 				m[n] = of.alive_at(*k);
-	if (!m.empty()) fm = rewriter::replace<node>(fm, m);
-	return atomic_comparisons_outside_trace<node>(fm);
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
 // The type of the hidden stream in @p fm, nullopt when the system of @p fm has

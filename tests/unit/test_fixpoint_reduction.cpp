@@ -355,21 +355,12 @@ public:
 		return any_read(formula(n), "read") ? lookback(formula(n)) : -1;
 	}
 	int ahead(int n) const {
-		const reading_reach r = reach(n);
-		return std::max(r.ahead, r.ahead_starred);
-	}
-	reading_reach reach(int n) const {
 		const fm& f = formula(n);
-		reading_reach r;
-		if (f.op == "read") (f.starred ? r.ahead_starred : r.ahead)
-			= std::max(-f.num, 0);
-		if (f.op == "fixed") (f.starred ? r.fixed_starred : r.fixed) = f.num;
-		return r;
+		return f.op == "read" ? std::max(-f.num, 0) : 0;
 	}
 	int later(int n, int d) {
 		auto moved = [d](auto& self, fm f) -> fm {
 			if (f.op == "read" || f.op == "time") f.num += d;
-			f.starred = false;
 			for (fm& x : f.of) x = self(self, x);
 			return f;
 		};
@@ -383,6 +374,22 @@ public:
 	int alive(int d) { return number({ "read", alive_stream, d, {} }); }
 	int alive_at(int k) { return number({ "fixed", alive_stream, k, {} }); }
 };
+
+// Over finite traces the formula says itself what a read of a step past the end
+// is, as Tau writes it into every formula (guard_reads_outside_trace): the plain
+// `p+1` is `(& q+1 p+1)`, false there, and `p+1*` is `(| (! q+1) p+1)`, true. So
+// is a fixed step the trace does not reach.
+fm with_the_end(fm f) {
+	if (f.num < 0 ? f.op == "read" : f.num > 0 && f.op == "fixed") {
+		const fm there{ f.op, written::alive_stream, f.num, {} };
+		if (!std::exchange(f.starred, false))
+			return { "&", 0, 0, { there, f } };
+		return { "|", 0, 0, { fm{ "!", 0, 0, { there } }, f } };
+	}
+	f.starred = false;
+	for (fm& x : f.of) x = with_the_end(x);
+	return f;
+}
 
 // clauses joined by one connective, each asked at its own step
 struct spec {
@@ -452,7 +459,8 @@ struct game {
 		};
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
 		for (const auto& [f, start] : s.clauses)
-			c.of.push_back(asked(reading.asked(w.number(f), start)));
+			c.of.push_back(asked(reading.asked(w.number(finite
+				? with_the_end(f) : f), start)));
 		if (finite) c = { clause::kind::all, -1,
 			{ std::move(c), asked(reading.trace()) } };
 		if (!bits) { solve(c); return; }

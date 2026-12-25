@@ -5596,20 +5596,6 @@ tref where_all_reads_exist(tref fm, bool rewritten = false) {
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
-// How far ahead `part` reads, plainly and weakly: a plain read past the end
-// of a finite trace makes its comparison false, a weak one true.
-template <NodeType node>
-static std::pair<int_t, int_t> forward_reach(tref part) {
-	using tau = tree<node>;
-	int_t strong = 0, weak = 0;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
-		const int_t k = forward_offset<node>(v);
-		(is_weak_read<node>(v) ? weak : strong)
-			= std::max(is_weak_read<node>(v) ? weak : strong, k);
-	}
-	return { strong, weak };
-}
-
 // Adds to @p m each time constraint of @p part with its numbers @p delta later.
 template <NodeType node>
 static void constraints_later(tref part, int_t delta, subtree_map<node, tref>& m) {
