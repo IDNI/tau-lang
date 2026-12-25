@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "finite_regions.h"
+#include "revision_goal.h"
 #include "revision_rule.h"
 #include "revision_rule_bits.h"
 
@@ -267,6 +268,18 @@ std::vector<region> one_by_one(const rule::steps& asks, size_t steps) {
 	return out;
 }
 
+// The steps that stay, and the parts of a rule, for rules as they are written.
+template <typename R>
+auto updated(revision_rule<R> of, const typename revision_rule<R>::steps& older,
+	const typename revision_rule<R>::steps& by, const group& outputs)
+{
+	return of.update(of.lasting(older), of.lasting(by), outputs);
+}
+template <typename R>
+auto parts_of(revision_rule<R>& of, const typename revision_rule<R>::steps& asks) {
+	return of.parts(of.lasting(asks));
+}
+
 } // namespace
 
 TEST_SUITE("a rule updated by a rule") {
@@ -279,7 +292,7 @@ TEST_SUITE("a rule updated by a rule") {
 			const region older = any_rule(t, rng, 4), by = any_rule(t, rng, 3);
 			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
 			const region right = t.stay(older, by);
-			CHECK(rule(t.r).update({ older }, { by }, t.all()) == rule::steps{ right });
+			CHECK(updated(rule(t.r), { older }, { by }, t.all()) == rule::steps{ right });
 			++asked, forced += !t.r.empty(t.r.minus(right, older));
 		}
 		CHECK(asked > 500);
@@ -300,8 +313,8 @@ TEST_SUITE("a rule updated by a rule") {
 			rule of(t.r);
 			if (t.r.empty(of.lasting(by).front().asks)) continue;
 			in_bits b(t);
-			const auto right = of.update(older, by, t.all());
-			const auto now = over_bits(b.r).update(
+			const auto right = updated(of, older, by, t.all());
+			const auto now = updated(over_bits(b.r), 
 				b.steps_of<over_bits::steps>(older),
 				b.steps_of<over_bits::steps>(by), t.all());
 			CHECK(now == b.steps_of<over_bits::steps>(right));
@@ -338,7 +351,7 @@ TEST_SUITE("a rule updated by a rule") {
 		const auto counts = bit_circuits::same(bdd, bits(0),
 			bit_circuits::add(bdd, bits(1), number(1)));
 		const auto not5 = bdd.neg(is(0, 5));
-		const auto now = over_bits(r).update({ counts }, { not5 }, { 0 });
+		const auto now = updated(over_bits(r), { counts }, { not5 }, { 0 });
 		CHECK(now == over_bits::steps{ bdd.disj(bdd.conj(counts, not5),
 			bdd.conj(is(1, 4), is(0, 6))) });
 		CHECK(!r.failed);
@@ -349,7 +362,7 @@ TEST_SUITE("a rule updated by a rule") {
 	TEST_CASE("of equal numbers the steps after decide") {
 		table t(2, 2, 1);
 		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
-		const auto now = rule(t.r).update({ t.r.where([&](size_t p, size_t, size_t y) {
+		const auto now = updated(rule(t.r), { t.r.where([&](size_t p, size_t, size_t y) {
 				return o(y, 1) && (o(p, 0) || o(y, 0)); }) },
 			{ t.r.where([&](size_t, size_t, size_t y) {
 				return !(o(y, 0) && o(y, 1)); }) }, t.all());
@@ -363,7 +376,7 @@ TEST_SUITE("a rule updated by a rule") {
 	TEST_CASE("a tie that a later step decides") {
 		table t(2, 2, 1);
 		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
-		const auto now = rule(t.r).update({ t.r.where([&](size_t p, size_t, size_t y) {
+		const auto now = updated(rule(t.r), { t.r.where([&](size_t p, size_t, size_t y) {
 				return (!o(p, 1) || !o(y, 0)) && (!o(y, 1) || o(p, 0)); }) },
 			{ t.r.where([&](size_t p, size_t, size_t y) {
 				return o(y, 1) || o(p, 1); }) }, t.all());
@@ -378,7 +391,7 @@ TEST_SUITE("a rule updated by a rule") {
 		rule of(t.r);
 		const region by = t.r.where([&](size_t p, size_t x, size_t y) {
 			return p == 2 ? !x && y == 1 : y == x; });
-		const auto now = of.update({ t.r.where([](size_t, size_t, size_t y) {
+		const auto now = updated(of, { t.r.where([](size_t, size_t, size_t y) {
 			return !y; }) }, { by }, t.all());
 		CHECK(now == rule::steps{ by });
 	}
@@ -389,7 +402,7 @@ TEST_SUITE("a rule updated by a rule") {
 		table t(1, 3, 1);
 		const auto zero = t.r.where([](size_t, size_t, size_t y) { return !y; }),
 			other = t.r.where([](size_t, size_t, size_t y) { return y > 0; });
-		const auto now = rule(t.r).update({ zero },
+		const auto now = updated(rule(t.r), { zero },
 			{ { other, 1000000 }, t.r.top() }, { 0 });
 		CHECK(now == rule::steps{ { other, 1000000 }, zero });
 	}
@@ -409,7 +422,7 @@ TEST_SUITE("a rule updated by a rule") {
 			const auto zero = r.where([](size_t, size_t, size_t y) { return !y; }),
 				down = r.where([](size_t p, size_t, size_t y) {
 					return !p || y == p - 1; });
-			CHECK(revision_rule<counted>(r).update({ zero }, { down }, { 0 })
+			CHECK(updated(revision_rule<counted>(r), { zero }, { down }, { 0 })
 				== revision_rule<counted>::steps{ r.where([](size_t p, size_t, size_t y) {
 					return y == (p ? p - 1 : 0); }) });
 			return r.asked;
@@ -427,10 +440,10 @@ TEST_SUITE("a rule updated by a rule") {
 			weaker = r.where([](size_t p, size_t, size_t y) {
 				return p == 2 || y != 2; }),
 			stronger = r.where([](size_t, size_t x, size_t y) { return y == x; });
-		const auto older = rule.parts({ next });
-		CHECK(rule.go_on(older, rule.revised(older, rule.parts({ weaker }))));
+		const auto older = parts_of(rule, { next });
+		CHECK(rule.go_on(older, rule.revised(older, parts_of(rule, { weaker }))));
 		CHECK(rule.go_on(older, rule.revised(older, older)));
-		CHECK(!rule.go_on(older, rule.revised(older, rule.parts({ stronger }))));
+		CHECK(!rule.go_on(older, rule.revised(older, parts_of(rule, { stronger }))));
 	}
 
 	// What an update asks at its first one or three steps only.
@@ -457,7 +470,7 @@ TEST_SUITE("a rule updated by a rule") {
 			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
 			const region right = u.stay(counted(older, older),
 				counted(by, first));
-			const auto now = one_by_one(rule(t.r).update({ older },
+			const auto now = one_by_one(updated(rule(t.r), { older },
 				{ { first, first_steps }, by }, t.all()), first_steps + 1);
 			for (size_t p = 0; p < u.places; ++p) for (size_t x = 0; x < 2; ++x)
 				for (size_t z = 0; z < t.places; ++z) {
@@ -480,7 +493,7 @@ TEST_SUITE("a rule updated by a rule") {
 				first = any_rule(t, rng, 2);
 			if (!any(t.kept(older)) || !any(t.kept(by))) continue;
 			auto after = [&](size_t times) {
-				return rule(t.r).update({ older }, { { first, times }, by },
+				return updated(rule(t.r), { older }, { { first, times }, by },
 					t.all()); };
 			const auto few = after(20), many = after(3000);
 			open += few.size() > 1;
@@ -490,6 +503,21 @@ TEST_SUITE("a rule updated by a rule") {
 			CHECK(at_step(many, 0) == last[0]);
 		}
 		CHECK(open > 100);
+	}
+
+	// o1 = 0, then another value than the one before for so many steps. What the
+	// steps ask comes again after two of them, with more changes to come.
+	TEST_CASE("first steps that come again two by two") {
+		table t(1, 4, 1);
+		const auto zero = t.r.where([](size_t, size_t, size_t y) { return !y; }),
+			other = t.r.where([](size_t p, size_t, size_t y) { return y != p; });
+		auto after = [&](size_t times) {
+			return updated(rule(t.r), { zero }, { { other, times }, t.r.top() },
+				{ 0 }); };
+		const auto last = one_by_one(after(20), 21);
+		const auto many = after(1000000);
+		for (size_t k = 0; k < last.size(); ++k)
+			CHECK(at_step(many, 999980 + k) == last[k]);
 	}
 
 	// A goal is met at the first step at which it can for every input, else never.
@@ -525,7 +553,7 @@ TEST_SUITE("a rule updated by a rule") {
 				met.push_back(std::move(from));
 			}
 			const size_t start = rng() % t.places;
-			const auto now = rule(t.r).once({ asks }, goal, [&](const region& w) {
+			const auto now = rule_meeting_goal(t.r, { asks }, goal, [&](const region& w) {
 				return w[t.at(start, 0, 0)]; });
 			const auto first = std::ranges::find_if(met,
 				[&](const auto& from) { return from[start]; });
@@ -553,7 +581,8 @@ TEST_SUITE("a rule updated by a rule") {
 			const auto w = t.kept(f);
 			if (!any(w)) continue;
 			auto r = t.r;
-			const auto parts = rule(r).parts({ f });
+			rule of(r);
+			const auto parts = parts_of(of, { f });
 			const auto groups = t.groups(f, w);
 			region all = r.top();
 			for (const auto& p : parts) {
@@ -585,10 +614,10 @@ TEST_SUITE("a rule updated by a rule") {
 		const region was0 = t.r.where([](size_t p, size_t, size_t) { return !p; });
 		const rule::steps asks{ was0, t.r.top() };
 		rule of(t.r);
-		const auto parts = of.parts(asks);
+		const auto parts = parts_of(of, asks);
 		REQUIRE(parts.size() == 1);
 		CHECK(parts[0].asks == asks);
-		const auto now = of.revised(of.parts({ t.r.top() }), parts);
+		const auto now = of.revised(parts_of(of, { t.r.top() }), parts);
 		REQUIRE(now.size() == 1);
 		CHECK(of.answered(now[0].asks[0].asks) == was0);
 	}
@@ -601,9 +630,9 @@ TEST_SUITE("a rule updated by a rule") {
 			return !o(p, 0) && (o(y, 0) || o(y, 1)); }),
 			by = t.r.where([&](size_t, size_t, size_t y) { return !o(y, 1); });
 		rule of(t.r);
-		const auto parts = of.parts({ older });
+		const auto parts = parts_of(of, { older });
 		REQUIRE(parts.size() == 2);
-		const auto now = of.revised(parts, of.parts({ by }));
+		const auto now = of.revised(parts, parts_of(of, { by }));
 		REQUIRE(now.size() == 2);
 		// o1 = 0 has nothing to do with the update of o2
 		CHECK(now[0].outputs == group{ 0 });
@@ -615,11 +644,11 @@ TEST_SUITE("a rule updated by a rule") {
 		table t(3, 2, 1);
 		auto o = [&](size_t p, size_t k) { return t.value(p, k); };
 		rule of(t.r);
-		const auto older = of.parts({ t.r.where([&](size_t, size_t, size_t y) {
+		const auto older = parts_of(of, { t.r.where([&](size_t, size_t, size_t y) {
 			return o(y, 0) && o(y, 1) == o(y, 2); }) });
 		REQUIRE(older.size() == 2);
 		// o1 and o2 are not both 1: one of them, or o2 with o3, gives way
-		const auto now = of.revised(older, of.parts({ t.r.where(
+		const auto now = of.revised(older, parts_of(of, { t.r.where(
 			[&](size_t, size_t, size_t y) { return !(o(y, 0) && o(y, 1)); }) }));
 		region both = t.r.top();
 		for (const auto& p : now) both = t.r.conj(both, p.asks[0].asks);
