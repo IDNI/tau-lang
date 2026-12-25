@@ -193,7 +193,7 @@ class Index:
                     hi = 99
             k = m.start() - len(pre) + k
             self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1,
-                lo, hi, ps, k == 0 or t[k - 1] == "\n"))
+                lo, hi, ps, (k == 0 or t[k - 1] == "\n") and not before.endswith("::")))
 
     def spelled(self, param):
         """The type of a declared parameter as `plain` gives it; None where it
