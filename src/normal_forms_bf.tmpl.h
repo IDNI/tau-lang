@@ -389,77 +389,24 @@ result<tref> syntactic_formula_simplification(tref formula) {
 }
 
 /**
- * @brief Comparator for the BDD variable order used during simplification of
- * terms. It is used with std::stable_sort in order to preserve initial order
- * in the found BDD variables.
+ * @brief Comparator for the BDD variable order used to simplify terms: io
+ * variables before all others; among them a fixed step before `t` and `t-n`,
+ * then the earlier step, then inputs before outputs. It is used with
+ * std::stable_sort, so variables that agree in all of this keep the order in
+ * which they were found.
  * @tparam node Type of tree node
  */
 template<NodeType node>
 auto variable_order_for_simplification = [](tref l, tref r) {
-	// Order is: smaller time point first, if equal
-	// constant input < constant output < input < output < other variable
-	// while all variables are ordered by var_order
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::variable));)
-	DBG(assert(tau::get(r).is(tau::variable));)
-	// Reject equal
-	if (tau::get(l) == tau::get(r)) return false;
-	// Non-io variables form a single class ordered *after* every io variable,
-	// as the comment above states ("... < input < output < other variable").
-	// Keep it so: it makes the relation a strict weak ordering, which
-	// std::ranges::stable_sort requires for a specified BDD variable order
-	// (and hence normal form).
-	if (!is_io_var<node>(l)) return false;
-	if (!is_io_var<node>(r)) return true;
-	if (is_io_var<node>(l)) {
-		// Check if r is also stream
-		if (is_io_var<node>(r)) {
-			if (is_io_initial<node>(l)) {
-				if (is_io_initial<node>(r)) {
-					// Both are initial
-					const int_t tl = get_io_time_point<node>(l),
-						tr = get_io_time_point<node>(r);
-					if (tl < tr) {
-						// l is earlier
-						return true;
-					} else if (tl == tr) {
-						// Check input < output
-						if (tau::get(l).is_input_variable()) {
-							if (tau::get(r).is_input_variable()) {
-								// Both input -> compare equal
-								return false;
-							} else return true;
-						} if (tau::get(r).is_input_variable()) {
-							// Same time step, r is input and l is not
-							return false;
-						} else return false;
-					} else return false;
-				} else return true;
-			} else if (is_io_initial<node>(r)) {
-				// r initial but l not
-				return false;
-			} else {
-				// Both are non initial
-				const int_t sl = get_io_var_shift<node>(l),
-					sr = get_io_var_shift<node>(r);
-				if (sl > sr) {
-					// l is earlier
-					return true;
-				} else if (sl == sr) {
-					// Check input < output
-					if (tau::get(l).is_input_variable()) {
-						if (tau::get(r).is_input_variable()) {
-							// Both input -> compare equal
-							return false;
-						} else return true;
-					} if (tau::get(r).is_input_variable()) {
-						// Same time step, r is input and l is not
-						return false;
-					} else return false;
-				} else return false;
-			}
-		} else return false; // unreachable: handled by the guard above
-	} else return false; // unreachable: handled by the guard above
+	const auto key = [](tref v) {
+		DBG(assert(tree<node>::get(v).is(tree<node>::variable));)
+		if (!is_io_var<node>(v)) return std::tuple(true, false, int_t{ 0 }, false);
+		const bool fixed = is_io_initial<node>(v);
+		return std::tuple(false, !fixed, fixed ? get_io_time_point<node>(v)
+						: -get_io_var_shift<node>(v),
+			!tree<node>::get(v).is_input_variable());
+	};
+	return key(l) < key(r);
 };
 
 /// The key atm_formula_order_for_simplification compares: the free io
