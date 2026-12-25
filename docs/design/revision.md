@@ -175,16 +175,11 @@ its value (`pwr_without_past_constraints`). The rules of the part as they were w
 changed with it. A run that starts again (`reset`) plays both from step 0 on: with `[t > 1]`
 left in one of them, a step would ask for a chain of rules that the other breaks at step 1.
 
-The game asks for one formula for the list. The list as
-a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
-and when psi was about a step that is played by now it is true, so is the disjunction,
-and phi is gone. The values played are put in first, then the list is written as one
-statement that says which alternative plays (`alternatives_as_one`). A step still to come
-that an alternative names, as every alternative does right after an update about the next
-step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`), or
-the list would stay a disjunction there and the rules in it be lost for good. Where the
-statement cannot be written, the alternatives up to the first one that is met are tried in order. A part
-that still asks something and does not reach the game makes the update refused.
+A step still to come that a rule names, as every rule does right after an update about the
+next step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`).
+As `o1[3] = 1` it would be false for ever once a later update overrules it there, and the rules
+beside it would be lost with it. A part that still asks something and does not reach the
+game makes the update refused.
 
 **Goals the values played rule out.** A part is revised from a start of its own, so a goal stays
 there that no program can meet any more after the values played: with `o2[1] = 0`, the update

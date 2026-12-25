@@ -216,10 +216,9 @@ TEST_SUITE("far fixed steps: the run side") {
 		REQUIRE(built.has_value());
 		auto& i = built.value();
 		REQUIRE(i.ubt_ctn.size() == 1);
-		REQUIRE(i.ubt_ctn.front().size() == 1);
 		// The stored part has the two pins, the relative body and
 		// the last instance. No step in the middle is materialized.
-		CHECK(io_vars_of(i.ubt_ctn[0][0]->get()).size() <= 6);
+		CHECK(io_vars_of(i.ubt_ctn[0]->get()).size() <= 6);
 		for (int pass = 0; pass < 2; ++pass) {
 			if (pass) REQUIRE(i.reset().has_value());
 			for (int k = 0; k < 3; ++k) {

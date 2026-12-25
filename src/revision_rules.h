@@ -98,29 +98,25 @@ tref steps_condition(tref tv, const int_t from, const int_t* next) {
 }
 
 /**
- * @brief The steps from @p start on at which the running alternatives give way
- * to the update as a whole, and the outputs left free there.
- *
- * At a step the part plays its first alternative that solves, and the update
- * alone where that one has no solution with it. So the rules give way where an
- * alternative solves, no earlier one does, and it has no solution with the
- * update. Nothing is asked of a body with arithmetic, whose elimination can
+ * @brief The steps from @p start on at which the running rules give way to the
+ * update as a whole, and the outputs left free there: where the rules have a
+ * solution, and none with the update. Nothing is asked of a body with arithmetic, whose elimination can
  * take long: `where` is null then.
  * @tparam node Tree node type.
- * @param bodies The always bodies of the alternatives, strongest first.
+ * @param rules The always body of the running rules.
  * @param update The always body of the update, on the clock of the run.
  * @param start The step the update takes effect at.
  * @return What gives way; `rules` is empty when nothing does.
  */
 template <NodeType node>
-result<rules_given_way> rules_given_way_to(const trefs& bodies, tref update,
+result<rules_given_way> rules_given_way_to(tref rules, tref update,
 	const int_t start)
 {
 	using tau = tree<node>;
 	result<rules_given_way> r;
 	rules_given_way g;
 	std::set<std::string> names, bound;
-	for (tref b : bodies) for (tref o : pwr_step_outputs<node>(b))
+	for (tref o : pwr_step_outputs<node>(rules))
 		names.insert(get_var_name<node>(o));
 	auto left_free = [&]() {
 		g.rules = names;
@@ -128,16 +124,14 @@ result<rules_given_way> rules_given_way_to(const trefs& bodies, tref update,
 			std::inserter(g.free, g.free.end()));
 	};
 	if (pwr_contains_arith_content<node>(update)
-		|| std::ranges::any_of(bodies, [](tref b) {
-			return pwr_contains_arith_content<node>(b); }))
+		|| pwr_contains_arith_content<node>(rules))
 	{
 		for (tref o : pwr_step_outputs<node>(update))
 			bound.insert(get_var_name<node>(o));
 		left_free();
 		return r.with_value(std::move(g));
 	}
-	trefs all = bodies;
-	all.push_back(update);
+	const trefs all{ rules, update };
 	const std::set<int_t> stretches = constraint_stretches<node>(all, start);
 	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
 		build_wff_and<node>(all)));
@@ -145,22 +139,15 @@ result<rules_given_way> rules_given_way_to(const trefs& bodies, tref update,
 	tref where = tau::_F();
 	for (auto it = stretches.begin(); it != stretches.end(); ++it) {
 		tref psi = body_in_stretch<node>(update, *it, start);
-		tref lost = tau::_F(), reached = tau::_T();
-		for (tref b : bodies) {
-			tref phi = body_in_stretch<node>(b, *it, start);
-			TAU_TRY(tref solves, pwr_exists_current_outputs<node>(phi));
-			TAU_TRY(tref with, pwr_exists_current_outputs<node>(
-				build_wff_and<node>(phi, psi)));
-			lost = build_wff_or<node>(lost, build_wff_and<node>(reached,
-				build_wff_and<node>(solves,
-					build_wff_neg<node>(with))));
-			reached = build_wff_and<node>(reached,
-				build_wff_neg<node>(solves));
-		}
+		tref phi = body_in_stretch<node>(rules, *it, start);
+		TAU_TRY(tref solves, pwr_exists_current_outputs<node>(phi));
+		TAU_TRY(tref with, pwr_exists_current_outputs<node>(
+			build_wff_and<node>(phi, psi)));
 		// where the update has no solution itself it is not played
 		TAU_TRY(tref plays, pwr_exists_current_outputs<node>(psi));
-		TAU_TRY(lost, normalize_non_temp<node>(
-			build_wff_and<node>(lost, plays)));
+		TAU_TRY(tref lost, normalize_non_temp<node>(build_wff_and<node>(
+			build_wff_and<node>(solves, build_wff_neg<node>(with)),
+			plays)));
 		if (tau::get(lost).equals_F()) { everywhere = false; continue; }
 		somewhere = true;
 		TAU_TRY(tref there, normalize_non_temp<node>(
