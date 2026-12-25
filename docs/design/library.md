@@ -77,6 +77,9 @@ conflicts with it. A declared `tau` parameter gives a bare zero its type even
 when the caller leaves other terms open.
 As at the prompt, `infer_ba_types` types the specification and
 `get_nso_rr` checks the calls before `nso_rr_apply` expands them.
+Decisions collect the free elements and functions of the main formula and
+the bodies it reaches in one list. Normalization and quantifier elimination
+can return a formula with those names still free.
 
 **The bounds are the user's: time and memory.** No hidden bound ends a decision. One that
 turned into "unknown" would make the answer depend on the engine's version. Limits can be

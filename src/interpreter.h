@@ -2420,7 +2420,7 @@ result<bool> has_free_vars(tref fm);
  * (spec_free_variable_names), with the global definitions it calls.
  */
 template <NodeType node>
-std::vector<std::string> spec_free_variables(tref spec);
+specification_variables<node> spec_free_variables(tref spec);
 
 /// Does @p fm read a stream or have a temporal operator? A quantifier in front
 /// of one is decided only for a type with finitely many values.

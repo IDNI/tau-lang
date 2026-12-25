@@ -3527,9 +3527,10 @@ tuples: a tuple as an argument counts as its members.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
 `ex f` applies this f, also when there is a definition of the same name, and is
-refused where f is an element, as below `ex f:bv[2]`. A function that nothing binds is
-one of the unknowns in `solve`. The commands that answer `T` or `F` refuse it, as they
-refuse a free variable.
+refused where f is an element, as below `ex f:bv[2]`. The same rule for free names
+applies to functions and elements. `n` and `qelim` leave them free, `solve` gives
+them values, and a command that decides a formula refuses it and names them all.
+For example, `sat f:bf[1]<tau>(x) = f(f(x))` names both `f` and `x`.
 
 ### Applying a function
 
@@ -3612,13 +3613,20 @@ less than 2, but `{1}:bv[2] & {2}:bv[2]'` is not 0.
 | `valid all f:bf[1]<sbf> ex x f(x) = x` | `F` | the same function has no fixed point |
 | `sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))` | `F` | equal values at 0 and 1 make a constant |
 
-A formula with free variables gives the condition on them. `n` prints it without
-the function:
+A formula with free variables gives the condition on them. `n` and `qelim`
+eliminate the quantified function.
 
 | Command | Result |
 |---|---|
 | `n ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)` | `a:sbf^b' = 0`, that is `b = a'` |
 | `n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)` | `a:sbf^b = 0`, that is `a = b` |
+
+When the function is free, its calls can remain in the answer. For example,
+`n f:bf[1]<sbf>(x) = f(x)` gives `T`, while `qelim ex x:sbf f:bf[1]<sbf>(x) = 0`
+gives the condition `f:bf[1]<sbf>(0) & f(1) = 0`. The first call gives the type
+of `f` for the whole formula. The result can be typed again, given to `solve`
+or preceded by `ex f`. Comparing functions as in `n f:bf[1]<sbf> = g` compares
+their values at every argument.
 
 ### `solve`
 
@@ -3642,8 +3650,8 @@ solution: {
 
 The number of arguments and the algebra are read from the formula, or written, as
 under a quantifier: at an application, `f(0):sbf`, or on the function itself,
-`f:bf[1]<sbf>(0)`. A function of more arguments has its type at an application,
-`f(x, y):sbf`, or where it stands alone, as in `f:bf[2]<sbf> = g`. When nothing
+`f:bf[1]<sbf>(0)`. The same holds for several arguments, as in
+`f(x, y):sbf`, `f:bf[2]<sbf>(x, y)` or `f:bf[2]<sbf> = g`. When nothing
 says the algebra, as in `solve f(0) = 1`, the command is refused and says what to
 write.
 
@@ -5058,11 +5066,11 @@ before `h(x, y)`. In general the head with fewer index variables applies
 and on a tie the one defined first. Neither the order of the definitions nor the order in which the calls of
 a formula are written out has another say in it.
 
-A call that no definition applies to, such as a call of a name with no
-definition, has no meaning. Every command that decides a formula (`sat`,
+Every command that decides a formula (`sat`,
 `unsat`, `valid`, `lgrs`, `realizable`, `unrealizable`,
 `unrealizable_core`, `explain`, `ltl`, `run`, `tau gen` and `tau compile`, and
-the API's decisions, revisions and preferences) refuses it with
+the API's decisions, revisions and preferences) refuses a call that no
+definition or quantifier supplies. For a lone unresolved call the message is
 `unresolved function or predicate symbol: no definition applies to it`,
 naming the call, before it decides anything:
 `realizable G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))` gives that error for
@@ -5076,7 +5084,8 @@ another form, where the call stands as a formula, and where it has an index, a
 fallback or no arguments; any other applied name without a definition is a free
 function there, one of the unknowns. The transformations
 (`normalize`, `qelim` and the normal forms) keep the call as it is, since a
-definition given later may still apply to it.
+definition given later may still apply to it. A function given its own type,
+as in `f:bf[1]<sbf>(x)`, is already a variable.
 
 `normalize` and `qelim` eliminate a quantified element from the arguments of such a
 call. A function is read as a Boolean function of its arguments, which is given by its
@@ -5089,8 +5098,8 @@ So `qelim ex b:sbf g(b) = a` gives `a g(0)' g(1)' | a' g(0) g(1) = 0`: a lies be
 the meet and the join of the two values. In a formula where this is done, every call
 of the function is written so, at the arguments that a quantified element reaches in
 one of them. A call stays as it is, and its quantifier with it, when it is of a
-predicate, which its values at 0 and 1 do not give, of a function of a type with
-arithmetic such as `bv[n]` or without a complement such as `qlt`, or of a function
+predicate, which its values at 0 and 1 do not give, of a call awaiting a definition
+over a type with arithmetic such as `bv[n]` or without a complement such as `qlt`, or of a function
 with quantified elements in more than 6 arguments, or when it has a `fallback`.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
@@ -5629,10 +5638,11 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
-A command that decides or runs a formula refuses a free variable and names it:
+A command that decides or runs a formula refuses free variables and names
+all of them together, including functions. This applies to
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `run`, a spec file, `gen` and `compile`. Bind the variable with a
-quantifier, or write `<:x>` for an uninterpreted constant. In a formula over time
+quantifier. For an element one can also write `<:x>` for an uninterpreted constant. In a formula over time
 `<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
 In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
@@ -5663,9 +5673,9 @@ is left).
 The check reads the formula as written, with the definitions it calls, so a
 variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
 type `tau` is folded when it is parsed: a variable that folding removes there is
-not reported, as it cannot change the answer. The other commands take open
-formulas: `solve` finds values for the free variables, and `n` and the other normal
-forms keep them.
+not reported, as it cannot change the answer. On open formulas `solve` finds
+values for the free variables. `n`, `qelim` and the other normal forms keep
+the remaining elements and functions free.
 
 ### Uninterpreted constants
 

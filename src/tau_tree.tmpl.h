@@ -365,12 +365,29 @@ std::vector<std::string> free_variable_names(tref fm);
  * @brief The names of the free variables (free_variable_names) of the
  * specification @p spec as written: of its main formula, and of the body of
  * each definition the main formula calls, directly or through another
- * definition, less the variables of the definition's head. The definitions
+ * definition, less the variables of the definition's head. An applied
+ * name in term position without a definition counts too. The definitions
  * are those of @p spec (a spec root) and @p defs (head, body).
  */
 template <NodeType node>
 std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
+
+/// Keep one use for the advice when a function is the only free name.
+template <NodeType node>
+struct specification_variables {
+	std::vector<std::string> names;
+	tref function = nullptr;
+	bool empty() const { return names.empty(); }
+};
+
+template <NodeType node>
+specification_variables<node> variables_as_written(tref spec,
+	const std::vector<std::pair<tref, tref>>& defs);
+
+template <NodeType node>
+std::string spec_free_variables_message(const specification_variables<node>& vars,
+	bool formula = false, bool over_time = false, tref written = nullptr);
 
 template <NodeType node>
 std::vector<rr_sig> calls_in(tref n);
@@ -422,15 +439,21 @@ rewriter::rules registered_definitions_called(tref fm,
  */
 inline std::string spec_free_variables_message(
 	const std::vector<std::string>& names, bool formula = false,
-	bool over_time = false)
+	bool over_time = false, bool functions = false)
 {
 	std::string list, uconsts;
 	for (const auto& n : names) {
-		if (!list.empty()) list += ", ", uconsts += ", ";
-		list += n, uconsts += "<:" + n + ">";
+		if (!list.empty()) list += ", ";
+		list += n;
+		if (!functions) {
+			if (!uconsts.empty()) uconsts += ", ";
+			uconsts += "<:" + n + ">";
+		}
 	}
 	const bool one = names.size() == 1;
-	std::string m = formula && over_time
+	std::string m = functions
+		? list + " are free variables. Use ex or all to quantify each element and function."
+		: formula && over_time
 		? list + (one ? " is a free variable: write " : " are free variables: write ")
 			+ uconsts + (one ? " for an uninterpreted constant, which has one "
 				"value for the whole trace, or quantify it"

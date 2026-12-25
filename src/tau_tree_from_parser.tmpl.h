@@ -1430,6 +1430,14 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					DBG(assert(c != nullptr && m_ex(c));)
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
+				// The type before a tuple of arguments belongs to the
+				// function. Keep it on the variable until linking.
+				if (nt == bf_ref && ch.size() > 1 && get(ch[0]).is(var_name)) {
+					tref call = get(ref, build_sym(get(ch[0]).get_string()),
+						get(ref_args, trefs(ch.begin() + 2, ch.end())));
+					x = get(bf_ref, call, get(variable, ch[0], ch[1]));
+					break;
+				}
 				if (nt == tau_parser::ba_constant && !letters_warned
 					&& pretty_printer_charvar)
 				{

@@ -92,12 +92,16 @@ template <NodeType node>
 std::vector<size_t> readable(tref n, const trefs& args, const trefs& outside) {
 	using tau = tree<node>;
 	const ba_type_id type = tau::get(n).get_ba_type();
-	if (!is_read_at_corners<node>(type)) return {};
 	const tref call = tau::get(n)[0].first();
+	// A declared Boolean function is Boolean even over bitvectors.
+	// A later definition of a plain call could use arithmetic.
+	const bool application = second_order::is_application<node>(call);
+	if (application ? !has_corners<node>(type) : !is_read_at_corners<node>(type))
+		return {};
 	for (tref part : tau::get(call).children())
 		if (tau::get(part).is(tau::fp_fallback)) return {};
 	size_t first = 0;
-	if (second_order::is_application<node>(call)) {
+	if (application) {
 		tref f = second_order::applied_variable<node>(call);
 		if (!f || std::ranges::none_of(outside, [f](tref v) {
 			return tau::subtree_equals(v, f); })) return {};

@@ -71,6 +71,9 @@ the corrected formula would be another one than the user believes to have asked.
   question and does not fail.
 - A text that a message shares with a test or with a second place is a constant of
   `messages::`. A changed text changes in one place.
+- A decision names all free elements and functions together, once each. For a
+  single function give its type in the suggested quantifier, or, for a plain
+  call, say how to define the function as well.
 - `typed_text_now` holds the line only while a command reads it. A caller of the library has
   no line, and gets the message without the part that quotes it.
 - A type conflict names the occurrence that brought the two requirements
