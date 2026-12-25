@@ -77,16 +77,16 @@
 = T
 
 > n G(o1[t+1] = i1[t])
-= always o1[t]:tau = i1[t-1]:tau
+= always (o1[t]:tau = i1[t-1]:tau || [t < 1])
 
 > n (o1[t] = 0) U (o1[t+1] = 1)
-= o1[t-1]:tau = 0 U o1[t]:tau = 1
+= (o1[t-1]:tau = 0 || [t < 1]) U (o1[t]:tau = 1 && [t >= 1])
 
 > n G(o1[t+1] = 1)
-= always o1[t]:tau = 1
+= always (o1[t]:tau = 1 || [t < 1])
 
 > n G((o1[t+1] = 1) S (o2[t] = 1))
-= always (o1[t]:tau = 1 S (o2[t-1]:tau = 1 && [t >= 1]))
+= always ([t < 1] || o1[t]:tau = 1 S (o2[t-1]:tau = 1 && [t >= 1]))
 
 > set ltl-semantics finite
 > set ltl-fixpoint-route off
@@ -226,7 +226,7 @@
 = F
 
 > explain G (o1[t]:bv[1] = i1[t+1]:bv[1])
-~ unrealizable core: always o1[t-1]:bv[1] = i1[t]:bv[1]
+~ unrealizable core: always ([t < 1] || o1[t-1]:bv[1] = i1[t]:bv[1])
 
 + explain G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0)
 ~ any inputs: the specification is unsatisfiable
