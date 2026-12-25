@@ -4881,8 +4881,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 			}
 			if (w.has_value()) written = w.value();
 		}
+		tref whole = written;
 		if (spec.main()) {
-			tref whole = written;
 			if (!spec.added_definitions().empty())
 				whole = tau::get(tau::spec, tau::get(tau::definitions,
 					spec.added_definitions()), tau::get(tau::main, written));
@@ -4891,7 +4891,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
 		warn_implicit_always<node>(written, r);
-		if (auto names = spec_free_variables<node>(written); !names.empty())
+		if (auto names = spec_free_variables<node>(whole); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
 		// The values of the uninterpreted constants are chosen from the
