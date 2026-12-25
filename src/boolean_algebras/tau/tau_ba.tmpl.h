@@ -1079,25 +1079,25 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 
 namespace tau_ba_detail {
 
-// Whether @p a and @p b, updates a run carries, are one element as they are
-// written: two expressions with one term, or two literals with one normal form,
-// which is what a step commits (normalize_tau). False says nothing.
+// Whether @p a and @p b are one element as they are written: two expressions
+// with one term, or two literals with one normal form, which is what a step
+// commits (normalize_tau). False says nothing.
 template <typename... BAs>
-static bool same_update_as_written(const tau_ba<BAs...>& a,
-	const tau_ba<BAs...>& b)
-{
+static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
 	using tau = tree<typename tau_ba<BAs...>::node>;
 	const tref ta = element_term_tree(a), tb = element_term_tree(b);
 	if (ta || tb) return ta && tb && tau::subtree_equals(ta, tb)
 		&& a.nso_rr.rec_relations == b.nso_rr.rec_relations;
-	auto na = normalize_tau(tau_ba<BAs...>(a, true));
-	if (!na.has_value())
-		return note_pending_failure(std::move(na)), false;
-	auto nb = normalize_tau(tau_ba<BAs...>(b, true));
-	if (!nb.has_value())
-		return note_pending_failure(std::move(nb)), false;
-	return tau::subtree_equals(element_main(na.value()),
-		element_main(nb.value()));
+	auto form = [](const tau_ba<BAs...>& x) -> tref {
+		auto n = normalize_tau(x);
+		if (n.has_value()) return element_main(n.value());
+		// without a normal form a value is decided another way, an
+		// update of a run is not
+		if (x.run_update) note_pending_failure(std::move(n));
+		return nullptr;
+	};
+	const tref na = form(a), nb = na ? form(b) : nullptr;
+	return nb && tau::subtree_equals(na, nb);
 }
 
 } // namespace tau_ba_detail
@@ -1107,14 +1107,16 @@ requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
-	// As in operator&. Two that are one element have no difference. Inside a run
-	// that has to be seen here (read_with_run): written out as
-	// `(x & y') | (x' & y)` with the start of each statement, as below, it need not
-	// normalize to F. A step compares an update as it was typed with the value it
-	// committed for `u`, its normal form.
+	// Two that are one element have no difference, and that is seen here: written
+	// out as `(x & y') | (x' & y)`, as below, it is a question about all runs of
+	// both, and inside a run (read_with_run), with the start of each statement, it
+	// need not normalize to F. A step compares a program as it was typed with the
+	// value it committed for an output, its normal form.
+	// As in operator&.
 	if (run_update || other.run_update) {
-		if (tau_ba_detail::read_with_run(run_update ? *this : other)
-			&& tau_ba_detail::same_update_as_written(*this, other))
+		const tau_ba<BAs...> a(*this, true), b(other, true);
+		if (tau_ba_detail::read_with_run(a)
+			&& tau_ba_detail::same_as_written(a, b))
 				return tau_ba<BAs...>(tau_ba<BAs...>(tau::_F()), true);
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			+ tau_ba<BAs...>(other, false), true);
@@ -1126,6 +1128,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	if (auto c = tau_ba_detail::written_constant(other))
 		return tau_ba_detail::marked_written_relative(
 			*c ? ~*this : *this, written);
+	if (written_relative == other.written_relative
+		&& tau_ba_detail::same_as_written(*this, other))
+			return tau_ba<BAs...>(tau::_F());
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	tref t;
