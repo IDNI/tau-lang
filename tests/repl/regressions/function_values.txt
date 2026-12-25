@@ -1,0 +1,89 @@
+# A value at 0 has no x1. The two parts of a have to agree.
+qelim_returns_the_two_parts_of_a_free_sbf
+	right ends
+	right text %1: [^\n]*a:sbf\(0\)[^\n]*a\(1\)|%1: [^\n]*a:sbf\(1\)[^\n]*a\(0\)
+	right no %1: [^\n]*(ex |all |(^|[ (])f\(|y@)
+	> qelim ex f:sbf f(0) = a
+
+# The two values can be chosen independently, each without x1.
+qelim_returns_both_independent_sbf_conditions
+	right ends
+	right text %1: [^\n]*a:sbf\(0\)[^\n]*a\(1\)|%1: [^\n]*a:sbf\(1\)[^\n]*a\(0\)
+	right text %1: [^\n]*b:sbf\(0\)[^\n]*b\(1\)|%1: [^\n]*b:sbf\(1\)[^\n]*b\(0\)
+	right no %1: [^\n]*(ex |all |(^|[ (])f\(|y@)
+	> qelim ex f:sbf (f(0) = a && f(1) = b)
+
+# Read that condition back. An element independent of x1 is its own value at 0.
+qelim_reads_the_condition_on_a_free_sbf
+	right T
+	> qelim (ex f:sbf f(0) = a) <-> (a:sbf(0) = a(1))
+
+# The same condition with the quantifier dualized and a disjunction.
+qelim_reads_sbf_parts_under_negation
+	right T
+	> qelim (all f:sbf (f(0) != a || f(1) != b)) <-> !(a:sbf(0) = a(1) && b:sbf(0) = b(1))
+
+# A value at (0,1) is independent of both letters. This also reads the
+# type on a call with several arguments.
+free_sbf_applied_to_two_arguments
+	right T
+	> qelim a:sbf(0,1) = a(0,1)
+
+# The input can be x1, whereas f(1) cannot contain x1.
+applied_sbf_cannot_supply_every_input
+	right F
+	> realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)
+
+# Copying the input works at every step, with f equal to x1.
+applied_sbf_can_copy_an_input
+	right T
+	> realizable always ex f:sbf f(i1[t]:sbf) = o1[t]:sbf
+
+# The complement differs from its argument everywhere.
+shared_function_can_complement_each_input
+	right T
+	> realizable ex f:bf<sbf>[1->1] always (o1[t]:sbf = f(i1[t]:sbf) && o1[t] != i1[t])
+
+# The same first input can be followed by different second inputs.
+shared_function_cannot_predict_an_independent_input
+	right F
+	> realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf
+
+# Two different values of f(0) are impossible even at different steps.
+shared_function_has_one_value_at_zero
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((always o1[t]:bv[1] = f(0)) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1)
+
+# The values of an sbf[1] at zero and one are bits, even across steps.
+shared_bit_function_has_only_bit_coefficients
+	right T
+	> valid all f:sbf[1] always (f(0) = 0 || f(0) = 1)
+
+# g = f works for every tuple, including those with x1 = 1.
+twenty_arguments_can_use_the_same_function
+	right T
+	> valid all f:bf<bv[1]>[20->1] ex g:bf<bv[1]>[20->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20 ((f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = 1 -> g(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = 1) && (g(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = 1 && x1 = 1 -> f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = 1))
+
+# The last argument distinguishes the two points even past the word size.
+sixty_fifth_argument_selects_a_different_value
+	right T
+	> sat ex f:sbf[65] (f(0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0) = 0 && f(0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 1) = 1)
+
+# The value at the all-zero tuple can be 1. The answer has all twenty arguments.
+solve_uses_only_the_named_point_of_a_wide_function
+	right ends
+	right text f\(x1,[^\n]*x20\) :=
+	right no no solution|y@
+	> solve f:bf<sbf>[20->1](0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 1
+
+# The second letter stays in a(0). The two longer calls give its two values.
+solve_keeps_the_unsupplied_letter_of_a_free_element
+	right ends
+	right text a :=
+	right no no solution|y@
+	> solve a:sbf(0) = {x2}:sbf && a(0,0) = 0 && a(0,1) = 1
+
+# Only the outer f is restricted to bits. The inner function can be constant x1.
+shared_bit_function_and_local_function_of_the_same_name
+	right T
+	> valid all f:sbf[1] ((ex f:bf<sbf>[1->1] f(0) = {x1}:sbf) && (always (f(0) = 0 || f(0) = 1)))

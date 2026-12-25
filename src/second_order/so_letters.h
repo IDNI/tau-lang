@@ -12,7 +12,8 @@
  *
  * SPREADING. An element b of B is U_a b_a X^a over the bitstrings a of the
  * letters X = x1 .. xK, with parts b_a in A, and the operations act on each
- * part alone. So an element variable is replaced by its 2^K parts, and `t = 0`
+ * part alone. A free element or stream read has its given parts at the
+ * points of 0 and 1. A bound element has 2^K new variables, and `t = 0`
  * says that all parts are 0. In the part a the letters are the bits of a, and
  * f(t)_a is f(t_a) for one and the same f with coefficients in A. What comes
  * out is decided in B itself.
@@ -42,9 +43,12 @@ struct letter_spread {
 	bool may_keep = true; ///< use the case where nothing spreads
 	unsigned split = 0;   ///< by how many letters the sentence was split
 
-	/// The closed sentence @p phi without functions whose coefficients leave
-	/// letters out, or nullopt when it holds what cannot be split into parts:
-	/// a leaf or an atom that is not read and speaks of what is split.
+	/// A part of a parameter is read back at the same point of its letters.
+	struct projection { tid term; std::vector<bool> bits; };
+	std::map<tid, projection> projections;
+
+	/// The formula @p phi without bound functions whose coefficients leave
+	/// letters out. A binder in an unread term stays for the tree expansion.
 	///
 	/// With @p asked, phi is a formula whose free variables of this algebra are
 	/// these, and it is read below `ex asked`. What comes back is satisfied by
@@ -53,6 +57,9 @@ struct letter_spread {
 		collect(phi);
 		for (vid v : asked) if (g.vars[v].letters) own.insert(v);
 		if (own.empty()) return phi;
+		outside = g.fv(phi);
+		for (vid v : asked) outside.erase(v);
+		if (!outside.empty()) connected_to_functions(phi);
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
 		// one block binds what is asked for: those of type sbf come first
 		const bool below = std::ranges::any_of(asked, [&](vid v) {
@@ -74,23 +81,21 @@ struct letter_spread {
 	/// bitstring of the letters past x1 .. xk.
 	std::vector<vid> parts_for(vid v) {
 		if (!split) return { v };
-		if (own.contains(v)) return own_parts_of(v);
-		const var_info& i = g.vars[v];
-		if (i.bool_coeffs || (!i.fn && !in_terms.contains(v))) return { v };
+		if (!divides(v)) return { v };
 		return parts_of(v);
 	}
 	unsigned letters() const { return K; }
 
 private:
+	varset outside;              // parameters, including reads of streams
+	varset connected;
+	std::set<fid> affected;
 	std::set<vid> own;            // the functions of type sbf
 	unsigned K = 0;
 	bool failed = false;
 	std::map<vid, std::vector<vid>> parts;    // an element or a bf<sbf>
-	std::map<vid, std::vector<vid>> own_parts;// by the bits past its letters
 	std::map<tid, std::vector<tid>> tmemo;
 	std::set<vid> in_terms;       // variables that are elements of B
-
-	size_t width() const { return size_t(1) << K; }
 
 	void collect(fid phi) {
 		g.visit(phi, [&](fid x) {
@@ -103,87 +108,136 @@ private:
 			return true;
 		});
 	}
+	/// Only bound elements and functions carry a split from one atom to
+	/// another. A parameter keeps its value in every other atom.
+	void connected_to_functions(fid phi) {
+		std::map<vid, std::vector<fid>> uses;
+		g.visit(phi, [&](fid x) {
+			if (g.f(x).is_atom()) for (vid v : g.fv(x))
+				if (!outside.contains(v) && !g.vars[v].bool_coeffs)
+					uses[v].push_back(x);
+			return true;
+		});
+		connected = own;
+		std::vector<vid> todo(own.begin(), own.end());
+		while (!todo.empty()) {
+			const vid v = todo.back();
+			todo.pop_back();
+			for (fid x : uses[v]) if (affected.insert(x).second)
+				for (vid w : g.fv(x))
+					if (uses.contains(w) && connected.insert(w).second)
+						todo.push_back(w);
+		}
+	}
+	bool divides(vid v) const {
+		if (!outside.empty() && !connected.contains(v)) return false;
+		return !g.vars[v].bool_coeffs && (g.vars[v].fn || in_terms.contains(v));
+	}
+	bool independent(fid x) const {
+		return !outside.empty() && !affected.contains(x);
+	}
+
 	/// The conditions of the case where nothing spreads; @p inside: below a
 	/// quantifier over B.
 	bool keeps(fid x, bool inside) {
 		const fnode& n = g.f(x);
-		if (n.is_atom()) return no_letters(n.a);
+		if (n.is_atom()) return independent(x) || no_letters(n.a);
 		if (n.k == fk::opaque) return !splits(n.a);
 		// one block may bind both kinds: they commute, those of type sbf first
 		for (vid v : n.vars)
 			if (g.vars[v].letters && (inside || g.vars[v].arity != K))
 				return false;
 		for (vid v : n.vars)
-			if (!g.vars[v].letters && !g.vars[v].bool_coeffs) inside = true;
+			if (!g.vars[v].letters && divides(v)) inside = true;
 		return std::ranges::all_of(n.ch, [&](fid c) { return keeps(c, inside); });
 	}
 	/// Does the opaque atom @p o, which is not read, speak of what is split:
 	/// a function or an element?
 	bool splits(uint32_t o) const {
 		return std::ranges::any_of(g.opaque_fv[o], [&](vid v) {
-			return g.vars[v].fn || in_terms.contains(v); });
+			return divides(v); });
 	}
 	bool no_letters(tid t) {
 		bool ok = true;
 		g.visit(t, [&](tid x) {
 			const tnode& m = g.t(x);
-			if (m.k == tk::leaf) ok = false;
-			if (m.k == tk::cst) for (size_t a = 0; ok && a < width(); ++a)
-				ok = g.C.at_letters(m.a, bits(a)) == m.a;
+			if (m.k == tk::leaf || ((m.k == tk::var || m.k == tk::app)
+				&& outside.contains(m.a) && !g.vars[m.a].bool_coeffs))
+					ok = false;
+			if (ok && m.k == tk::cst)
+				ok = g.C.at_letters(m.a, std::vector<bool>(K)) == m.a;
 			return ok;
 		});
 		return ok;
 	}
-	std::vector<bool> bits(size_t a) const {
-		std::vector<bool> b;
-		for (unsigned i = 0; i < K; ++i) b.push_back((a >> i) & 1);
-		return b;
-	}
-
 	const std::vector<vid>& parts_of(vid v) {
 		auto [it, fresh] = parts.try_emplace(v);
 		if (fresh) {
 			const var_info info = g.vars[v];
-			for (size_t a = 0; a < width(); ++a)
+			const unsigned kept = info.letters ? info.arity : 0;
+			for (point p(K - kept); p; ++p)
 				it->second.push_back(info.fn ? g.new_fn(info.name + "_"
-					+ std::to_string(a), info.arity) : g.fresh(info.name));
+					+ std::to_string(p.index), info.arity) : g.fresh(info.name));
 		}
 		return it->second;
 	}
-	const std::vector<vid>& own_parts_of(vid f) {
-		auto [it, fresh] = own_parts.try_emplace(f);
-		if (fresh) {
-			const var_info info = g.vars[f];
-			for (size_t a = 0; a < (width() >> info.arity); ++a)
-				it->second.push_back(g.new_fn(info.name + "_"
-					+ std::to_string(a), info.arity));
+
+	/// An element whose value comes from outside this block. Its projection
+	/// is fixed, including when the element is the value of a free function.
+	tid project(tid t, const point& p) {
+		const tid x = g.var(g.fresh("part"));
+		projections.emplace(x, projection{ t, p.bits });
+		return x;
+	}
+
+	tid application(vid v, std::vector<tid> args, const point& p) {
+		const auto& f = g.vars[v];
+		if (f.bool_coeffs) return g.app(v, std::move(args));
+		if (!outside.contains(v)) {
+			const auto i = f.letters ? p.tail(f.arity) : p.index;
+			const vid h = parts_of(v)[i];
+			return g.app(h, std::move(args));
 		}
-		return it->second;
+		if (f.letters) {
+			for (size_t i = args.size(); i < K; ++i)
+				args.push_back(p.bits[i] ? g.one() : g.zero());
+			return g.app(v, std::move(args));
+		}
+		return g.table_at(args, [&](const auto& bits) {
+			std::vector<tid> at;
+			for (bool b : bits) at.push_back(b ? g.one() : g.zero());
+			return project(g.app(v, std::move(at)), p);
+		});
 	}
 
 	const std::vector<tid>& term(tid t) {
 		if (auto it = tmemo.find(t); it != tmemo.end()) return it->second;
 		const tnode n = g.t(t);
-		std::vector<std::vector<tid>> ch;
-		for (tid c : n.ch) ch.push_back(term(c));
+		std::vector<const std::vector<tid>*> ch;
+		for (tid c : n.ch) ch.push_back(&term(c));
 		std::vector<tid> r;
-		for (size_t a = 0; a < width(); ++a) switch (n.k) {
+		point p(K);
+		auto at = [&](size_t i) { return (*ch[i])[p.index]; };
+		for (; p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
-		case tk::var: r.push_back(g.var(parts_of(n.a)[a])); break;
-		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, bits(a)))); break;
-		case tk::leaf: failed = true; r.push_back(t); break;
-		case tk::neg: r.push_back(g.neg(ch[0][a])); break;
-		case tk::conj: r.push_back(g.conj(ch[0][a], ch[1][a])); break;
-		case tk::disj: r.push_back(g.disj(ch[0][a], ch[1][a])); break;
-		case tk::xr: r.push_back(g.xr(ch[0][a], ch[1][a])); break;
+		case tk::var:
+			r.push_back(outside.contains(n.a) ? project(t, p)
+				: g.var(parts_of(n.a)[p.index]));
+			break;
+		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, p.bits))); break;
+		case tk::leaf:
+			if (std::ranges::any_of(g.leaf_fv[n.a], [&](vid v) {
+				return !outside.contains(v); })) failed = true;
+			r.push_back(project(t, p));
+			break;
+		case tk::neg: r.push_back(g.neg(at(0))); break;
+		case tk::conj: r.push_back(g.conj(at(0), at(1))); break;
+		case tk::disj: r.push_back(g.disj(at(0), at(1))); break;
+		case tk::xr: r.push_back(g.xr(at(0), at(1))); break;
 		case tk::app: {
 			std::vector<tid> args;
-			for (const auto& c : ch) args.push_back(c[a]);
-			// a copy: the parts are new variables
-			const var_info f = g.vars[n.a];
-			const vid h = f.letters ? own_parts_of(n.a)[a >> f.arity]
-				: f.bool_coeffs ? n.a : parts_of(n.a)[a];
-			r.push_back(g.app(h, std::move(args)));
+			for (const auto* c : ch) args.push_back((*c)[p.index]);
+			r.push_back(application(n.a, std::move(args), p));
 			break;
 		}
 		}
@@ -192,6 +246,7 @@ private:
 	fid formula(fid phi) {
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
+			if (n.is_atom() && independent(x)) return x;
 			if (n.is_atom()) return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj,
 				[&] { std::vector<fid> m;
 					for (tid t : term(n.a)) m.push_back(g.atom(n.k, t));
@@ -200,11 +255,8 @@ private:
 			if (!n.binds()) return g.over(x, self);
 			std::vector<vid> vs;
 			for (vid v : n.vars) {
-				const var_info info = g.vars[v];
-				const bool whole = !info.letters && (info.bool_coeffs
-					|| (!info.fn && !in_terms.contains(v)));
-				if (whole) { vs.push_back(v); continue; }
-				const auto& p = info.letters ? own_parts_of(v) : parts_of(v);
+				if (!divides(v)) { vs.push_back(v); continue; }
+				const auto& p = parts_of(v);
 				vs.insert(vs.end(), p.begin(), p.end());
 			}
 			return g.quant(n.k, vs, self(n.ch[0]));

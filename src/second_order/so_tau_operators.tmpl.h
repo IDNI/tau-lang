@@ -351,7 +351,7 @@ struct operator_translation {
 	}
 	tref variable(vid x) {
 		auto [it, fresh] = variables.try_emplace(x, nullptr);
-		if (fresh) it->second = translation<node>::fresh_variable(names,
+		if (fresh) it->second = fresh_variable<node>(names,
 			C.types[g.vars[x].sort]);
 		return it->second;
 	}

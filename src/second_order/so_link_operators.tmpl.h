@@ -126,27 +126,11 @@ bool holds_operator_value(tref n) {
 template <NodeType node>
 trefs free_operators(tref n) {
 	using tau = tree<node>;
-	auto name = [](tref x) -> std::string {
-		const auto& t = tau::get(x);
-		return t.is(tau::variable) && t.child_is(tau::var_name)
-			? t[0].get_string() : std::string();
-	};
-	trefs out;
-	std::vector<std::string> bound;
-	std::function<void(tref)> read = [&](tref x) {
-		const auto& t = tau::get(x);
-		if (is_operator_call<node>(x) && (t[0].get_string() == apply_in
-			|| t[0].get_string() == apply_out))
-				if (tref h = applied_variable<node>(x);
-					h && std::ranges::find(bound, name(h)) == bound.end())
-						out.push_back(h);
-		const bool binds = t.is(tau::wff_ex) || t.is(tau::wff_all);
-		if (binds) bound.push_back(name(t.first()));
-		for (tref c : t.children()) read(c);
-		if (binds) bound.pop_back();
-	};
-	read(n);
-	return out;
+	return detail::free_heads<node>(n, [](tref x) {
+		if (!is_operator_call<node>(x)) return false;
+		const auto& name = tau::get(x)[0].get_string();
+		return name == apply_in || name == apply_out;
+	}, is_quantifier<node>);
 }
 
 template <NodeType node>
@@ -175,7 +159,11 @@ namespace detail {
 
 /// What both parts of the pass build and read.
 template <NodeType node>
-struct operator_syntax {
+struct operator_syntax : function_syntax<node> {
+	using function_syntax<node>::name_of;
+	using function_syntax<node>::annotation;
+	using function_syntax<node>::text;
+	using function_syntax<node>::type_text;
 	using tau = tree<node>;
 	std::optional<std::string> error;
 	void fail(const std::string& what) { if (!error) error = what; }
@@ -189,32 +177,6 @@ struct operator_syntax {
 	static bool is_operator_type(tref type) {
 		const std::string& s = tau::get(type).get_string();
 		return s == "gh" || s == "lh" || !operator_name(s).empty();
-	}
-	/// The name of a plain variable, or "" for a stream or a constant.
-	static std::string name_of(tref v) {
-		const auto& t = tau::get(v);
-		return t.is(tau::variable) && t.child_is(tau::var_name)
-			? t[0].get_string() : std::string();
-	}
-	/// The `type` node of an annotated variable or application, or nullptr.
-	static tref annotation(tref v) {
-		for (tref c : tau::get(v).children())
-			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
-				return tau::get(c).first();
-		return nullptr;
-	}
-	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
-	/// A type as it is written, `hemi<bv[2],sbf>`.
-	static std::string type_text(tref type) {
-		std::string s = tau::get(type).get_string(), in;
-		if (s == "bf") return TAU_TO_STR(type);
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child())
-				s += "[" + std::to_string(t[0].get_num()) + "]";
-			else if (t.is(tau::type)) in += (in.empty() ? "" : ",") + type_text(c);
-		}
-		return in.empty() ? s : s + "<" + in + ">";
 	}
 	/// The algebras in the type of an operator: none, or two.
 	static trefs algebras_of(tref type) {
@@ -233,7 +195,6 @@ struct operator_syntax {
 		size_t n = 0;
 		tref type = nullptr;   // as it is written, and its base; or nullptr
 		tref base = nullptr;
-		size_t points() const { return size_t(1) << n; }
 	};
 	/// @p type read as the domain or range of the operator called @p name.
 	shape shape_of(const std::string& name, tref type) {
@@ -259,11 +220,6 @@ struct operator_syntax {
 		if (!s.functions) { s.n = 0; return s; }
 		if (!s.n) fail("the type of the operator " + name + " says a function "
 			"without its number of arguments: write it, as in bf<sbf>[1->1]");
-		if (s.n > max_arguments) {
-			fail("a function has at most " + std::to_string(max_arguments)
-				+ " arguments, also in the type of the operator " + name);
-			s.n = 1;
-		}
 		s.base = s.bits ? named_type("sbf") : inner;
 		if (inner && (tau::get(inner).get_string() == "bf"
 			|| (tau::get(inner).get_string() == "sbf" && inner_number(inner))))
@@ -300,7 +256,6 @@ struct operator_syntax {
 		return tau::get(node(tau::type, dict(name)), ch);
 	}
 
-	static bool binds(tref n) { return binds_variable<node>(n); }
 	/// Is there a part of the term @p n that has no value for some of its
 	/// operands under `overflow off`? The mode is not known here.
 	static bool can_lack_value(tref n) {
@@ -445,7 +400,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			|| t.child_is(tau::op_comp)))
 		{
 			trefs ch;
-			const bool binder = base::binds(n);
+			const bool binder = is_logical_or_functional_quant<node>(n);
 			const auto name = binder ? bound.insert(name_of(t.first()))
 				: bound.end();
 			for (tref c : t.children()) ch.push_back(replaced(c));
@@ -496,7 +451,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			std::set<std::string> known;
 			for (tref x : tau::get(head).select_all(is<node, tau::variable>))
 				known.insert(name_of(x));
-			for (tref q : tau::get(body).select_all(base::binds))
+			for (tref q : tau::get(body).select_all(is_logical_or_functional_quant<node>))
 				known.insert(name_of(tau::get(q).first()));
 			return tau::get(body).find_top([&](tref x) {
 				const auto& y = tau::get(x);
@@ -863,7 +818,7 @@ struct axioms : operator_syntax<node> {
 		const auto& t = tau::get(w);
 		if (!t.has_child()) return w;
 		tref v = nullptr;
-		if (base::binds(w)) if (const std::string name = name_of(t.first());
+		if (is_logical_or_functional_quant<node>(w)) if (const std::string name = name_of(t.first());
 			hemis.contains(name))
 		{
 			auto used = [&](const std::string& s) {
@@ -1022,7 +977,7 @@ struct operator_linker : operator_syntax<node> {
 			})) return true;
 			// what the body binds is a function or an operator
 			std::set<std::string> bound;
-			for (tref q : b.select_all(base::binds))
+			for (tref q : b.select_all(is_logical_or_functional_quant<node>))
 				bound.insert(name_of(tau::get(q).first()));
 			for (tref s : b.select_all(is<node, tau::sym>))
 				if (const std::string& c = tau::get(s).get_string();
@@ -1142,13 +1097,6 @@ struct operator_linker : operator_syntax<node> {
 			this->check_scalars(e.name, e.kind, D, C);
 			set_base(e.range, scalar(D, C));
 		}
-		// a table of the others has a value for each pair of points
-		else if (!by_substitution(e) && D.n + C.n > max_arguments) {
-			fail("the functions in the type of the operator " + e.name + " have "
-				+ std::to_string(D.n + C.n) + " arguments together, those it "
-				"takes and those it gives: they are at most "
-				+ std::to_string(max_arguments));
-		}
 	}
 	/// The variables that a quantifier over the operator @p e binds, and what is
 	/// asked of them. Its uses have now supplied any further type information.
@@ -1171,17 +1119,17 @@ struct operator_linker : operator_syntax<node> {
 			return { out, nullptr };
 		}
 		tref says = nullptr;
-		for (size_t b = 0; b < C.points(); ++b) {
+		for (point b(C.n); b; ++b) {
 			trefs pieces;
-			for (size_t a = 0; a < D.points(); ++a) {
-				const std::string name = part(e.name, a, b);
+			for (point a(D.n); a; ++a) {
+				const std::string name = part(e.name, a.index, b.index);
 				if (D.bits) out.push_back(variable(name, values_type(e)));
 				else for (const auto& [suffix, type] : {
 					std::pair{ domain_suffix, D.base },
 					std::pair{ range_suffix, values_type(e) } })
 						out.push_back(variable(name + suffix, type));
 				if (e.kind != "hom" || !D.functions) continue;
-				const std::string u = D.bits ? name : part(e.name, a, b, "u");
+				const std::string u = D.bits ? name : part(e.name, a.index, b.index, "u");
 				if (!D.bits) out.push_back(variable(u, values_type(e)));
 				for (tref x : pieces) says = both(says, make(tau::bf_eq,
 					term(tau::bf_and, x, bf(variable(u))), bit_term(false)));
@@ -1207,21 +1155,21 @@ struct operator_linker : operator_syntax<node> {
 			: term_kernel, D.n, C.n, { bf(variable(part(e.name, 0, 0))), arg },
 			D.bits);
 		trefs table;
-		for (size_t b = 0; b < C.points(); ++b) {
+		for (point b(C.n); b; ++b) {
 			tref all = nullptr;
-			for (size_t a = 0; a < D.points(); ++a) {
-				const std::string name = part(e.name, a, b);
+			for (point a(D.n); a; ++a) {
+				const std::string name = part(e.name, a.index, b.index);
 				tref x = arg;
 				if (D.functions) {
 					trefs at{ arg };
 					for (size_t i = 0; i < D.n; ++i)
-						at.push_back(bit_term(a >> i & 1, D.base));
+						at.push_back(bit_term(a.bits[i], D.base));
 					x = fn::build(term_point, D.n, 0, at, D.bits);
 				}
 				tref y = D.bits ? chosen(x, bf(variable(name)), true)
 					: value_at(e.kind, name, x, values_type(e));
 				if (e.kind == "hom" && D.functions && !D.bits)
-					y = term(tau::bf_and, bf(variable(part(e.name, a, b, "u"))), y);
+					y = term(tau::bf_and, bf(variable(part(e.name, a.index, b.index, "u"))), y);
 				all = all ? term(e.kind == "xhemi" ? tau::bf_xor : tau::bf_or,
 					all, y) : y;
 			}
@@ -1273,13 +1221,6 @@ struct operator_linker : operator_syntax<node> {
 			trefs args{ rec(c.second()) };
 			for (tref g : c[0].children())
 				if (tau::get(g).is(tau::bf)) args.push_back(rec(g));
-			if (args.size() - 1 > max_arguments) {
-				fail("a function has at most " + std::to_string(max_arguments)
-					+ " arguments, and " + text(t) + " puts "
-					+ std::to_string(args.size() - 1) + " functions in their "
-					"place");
-				return t;
-			}
 			return fn::build(term_tuple, args.size() - 1, 0, args);
 		}
 		if (c.child_is(tau::lh_op)) {
@@ -1298,12 +1239,6 @@ struct operator_linker : operator_syntax<node> {
 				return t;
 			}
 			this->check_scalars(name, "lh", D, C);
-			if (D.n + C.n > max_arguments) {
-				fail("the kernel " + name + " takes " + std::to_string(D.n + C.n)
-					+ " arguments: a function has at most "
-					+ std::to_string(max_arguments));
-				return t;
-			}
 			// over 0 and 1 on both sides it is a relation of points: the
 			// linker of functions checks it (operator_term)
 			trefs kernel{ tau::get(tau::source, tau::get(source).get_string()) };

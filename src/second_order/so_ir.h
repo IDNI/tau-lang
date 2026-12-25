@@ -35,6 +35,8 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_IR_H__
 
+#include "so_points.h"
+
 #include <algorithm>
 #include <compare>
 #include <cstdint>
@@ -360,11 +362,26 @@ struct ir {
 			r = conj(r, neg(xr(t[l], s[l])));
 		return r;
 	}
+	template <typename Value>
+	tid table_at(const std::vector<tid>& args, Value value) {
+		auto bit = [&](tid x) -> std::optional<bool> {
+			if (x == zero()) return false;
+			if (x == one()) return true;
+			return {};
+		};
+		auto join = [&](tid x, tid lo, tid hi) {
+			return disj({ conj(neg(x), lo), conj(x, hi) });
+		};
+		return at_corners(args, bit, join, value);
+	}
 	/// The minterm x̄^ā = AND_i x_i^{a_i} for the bitstring @p a (bit i of
 	/// the integer is a_i).
 	tid minterm(const std::vector<tid>& x, uint64_t a) {
 		tid r = one_;
-		for (size_t i = 0; i < x.size(); ++i) r = conj(r, lit(x[i], (a >> i) & 1));
+		for (tid term : x) {
+			r = conj(r, lit(term, a & 1));
+			a >>= 1;
+		}
 		return r;
 	}
 

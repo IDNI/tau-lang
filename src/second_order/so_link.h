@@ -62,8 +62,9 @@
  *                     which is its value at its own letters,
  *                     f({x1}:sbf, .., {xk}:sbf).
  *
- * A quantifier over functions around a temporal operator, function streams
- * and functions passed to definitions are refused.
+ * After inference a function chosen across time becomes its coefficients at
+ * the same quantifier. Function streams and functions passed to definitions
+ * are refused.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
@@ -77,11 +78,6 @@
 #include "../tau_tree.h"
 
 namespace idni::tau_lang::second_order {
-
-/// The most arguments a function may have, those of its values included when
-/// they are functions. It is checked where the function is bound, so that
-/// whether a formula is accepted never depends on how hard it is.
-inline constexpr size_t max_arguments = 16;
 
 inline std::string function_arity(size_t n) {
 	return "[" + std::to_string(n) + "->1]";
