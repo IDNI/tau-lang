@@ -3122,3 +3122,33 @@ goal_that_the_rules_meet_is_not_said
 	> G (o2[t]:bv[1] = 1) && F (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
 	> F
 	> F
+
+# Five updates tie o1 and o2, each at one value of i1: of the two one changes, and the
+# specification grows with what was said and not with the bits of the values.
+update_that_ties_for_one_input_after_another
+	right o1 5 5 5 5 5 5 5
+	right o2 5 4 3 2 1 0 5
+	right no \([0-9][0-9][0-9][0-9][0-9]+ chars\)
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[8] = i2[t]:bv[8]) && G (o2[t]:bv[8] = i2[t]:bv[8])
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])
+	> 5
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {2}:bv[8])
+	> 1
+	> 5
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {3}:bv[8])
+	> 2
+	> 5
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {4}:bv[8])
+	> 3
+	> 5
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {5}:bv[8])
+	> 4
+	> 5
+	> F
+	> 5
+	> 5
+	> F
+	> 6
+	> 5
+	> q
+	> q

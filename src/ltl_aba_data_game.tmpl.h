@@ -577,6 +577,7 @@ struct formula_regions {
 		bool one() const { return asked == shown; }
 		bool operator==(const region& x) const {
 			return asked == x.asked; }
+		bool operator<(const region& x) const { return asked < x.asked; }
 	};
 	using arena = data_arena<node>;
 	const arena& a;

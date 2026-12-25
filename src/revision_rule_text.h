@@ -323,8 +323,10 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	// same in fewer stages. `o[t] != o[t-1]` over two values up to a step at which o is
 	// 1 is one stage as given, and what can be kept of it changes at every step.
 	auto written = [&](const typename rule::steps& asks) {
-		for (const auto& [all, given_as] : { std::pair(&asked, &update),
-			std::pair(&running, &ran) })
+		using said_as = std::pair<const typename rule::steps*,
+			const typename rule::steps*>;
+		for (const auto& [all, given_as] : { said_as(&asked, &update),
+			said_as(&running, &ran) })
 				if (given_as->size() < asks.size() && std::ranges::equal(asks, *all,
 					[&](const auto& x, const auto& y) { return x.asks == y.asks
 						&& (x.times == y.times || &x == &asks.back()); }))
