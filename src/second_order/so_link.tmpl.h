@@ -291,7 +291,42 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 }
 
 template <NodeType node>
-struct linker {
+struct function_syntax {
+	using tau = tree<node>;
+	/// The name of a plain variable, or "" for a stream or a constant.
+	static std::string name_of(tref v) {
+		const auto& t = tau::get(v);
+		return t.is(tau::variable) && t.child_is(tau::var_name)
+			? t[0].get_string() : std::string();
+	}
+	/// The `type` node of an annotated variable or application, or nullptr.
+	static tref annotation(tref v) {
+		for (tref c : tau::get(v).children())
+			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
+				return tau::get(c).first();
+		return nullptr;
+	}
+	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
+	/// A type as it is written, `hemi<bv[2],sbf>`.
+	static std::string type_text(tref type) {
+		std::string s = tau::get(type).get_string(), in;
+		if (s == "bf") return TAU_TO_STR(type);
+		for (tref c : tau::get(type).children()) {
+			const auto& t = tau::get(c);
+			if (t.is(tau::subtype) && t.has_child())
+				s += "[" + std::to_string(t[0].get_num()) + "]";
+			else if (t.is(tau::type)) in += (in.empty() ? "" : ",") + type_text(c);
+		}
+		return in.empty() ? s : s + "<" + in + ">";
+	}
+};
+
+template <NodeType node>
+struct linker : function_syntax<node> {
+	using function_syntax<node>::name_of;
+	using function_syntax<node>::annotation;
+	using function_syntax<node>::text;
+	using function_syntax<node>::type_text;
 	using tau = tree<node>;
 	using dims_t = std::vector<size_t>; // bf<bf<B>[m->1]>[k->1]: k, m; 0 unknown
 
@@ -340,21 +375,6 @@ struct linker {
 			if (it->name == name) return &*it;
 		return nullptr;
 	}
-	/// The name of a plain variable, or "" for a stream or a constant.
-	static std::string name_of(tref v) {
-		const auto& t = tau::get(v);
-		if (!t.is(tau::variable) || !t.has_child() || !t[0].is(tau::var_name))
-			return "";
-		return t[0].get_string();
-	}
-	/// The `type` node of an annotated variable, or nullptr.
-	static tref annotation(tref v) {
-		for (tref c : tau::get(v).children())
-			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
-				return tau::get(c).first();
-		return nullptr;
-	}
-	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
 	static tref rebuilt(tref n, const trefs& ch) {
 		const auto& t = tau::get(n);
 		if (std::ranges::equal(t.get_children(), ch)) return n;
@@ -397,18 +417,6 @@ struct linker {
 		else if (inner && is_function_type(inner))
 			read_bf(inner, dims, base, bits);
 		else base = inner;
-	}
-	/// A type as it is written, `bf<bv[2]>[2->1]`.
-	static std::string type_text(tref type) {
-		std::string s = tau::get(type).get_string();
-		if (s == "bf") return TAU_TO_STR(type);
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child())
-				s += "[" + std::to_string(t[0].get_num()) + "]";
-			else if (t.is(tau::type)) s += "<" + type_text(c) + ">";
-		}
-		return s;
 	}
 	static bool has_parameter(tref type) {
 		for (tref c : tau::get(type).children())

@@ -175,7 +175,11 @@ namespace detail {
 
 /// What both parts of the pass build and read.
 template <NodeType node>
-struct operator_syntax {
+struct operator_syntax : function_syntax<node> {
+	using function_syntax<node>::name_of;
+	using function_syntax<node>::annotation;
+	using function_syntax<node>::text;
+	using function_syntax<node>::type_text;
 	using tau = tree<node>;
 	std::optional<std::string> error;
 	void fail(const std::string& what) { if (!error) error = what; }
@@ -189,32 +193,6 @@ struct operator_syntax {
 	static bool is_operator_type(tref type) {
 		const std::string& s = tau::get(type).get_string();
 		return s == "gh" || s == "lh" || !operator_name(s).empty();
-	}
-	/// The name of a plain variable, or "" for a stream or a constant.
-	static std::string name_of(tref v) {
-		const auto& t = tau::get(v);
-		return t.is(tau::variable) && t.child_is(tau::var_name)
-			? t[0].get_string() : std::string();
-	}
-	/// The `type` node of an annotated variable or application, or nullptr.
-	static tref annotation(tref v) {
-		for (tref c : tau::get(v).children())
-			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
-				return tau::get(c).first();
-		return nullptr;
-	}
-	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
-	/// A type as it is written, `hemi<bv[2],sbf>`.
-	static std::string type_text(tref type) {
-		std::string s = tau::get(type).get_string(), in;
-		if (s == "bf") return TAU_TO_STR(type);
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child())
-				s += "[" + std::to_string(t[0].get_num()) + "]";
-			else if (t.is(tau::type)) in += (in.empty() ? "" : ",") + type_text(c);
-		}
-		return in.empty() ? s : s + "<" + in + ">";
 	}
 	/// The algebras in the type of an operator: none, or two.
 	static trefs algebras_of(tref type) {
