@@ -1772,3 +1772,25 @@ function_with_a_partial_conversion_on_a_small_number
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> n f({3})
+
+# A function and its body have one type. The complement of the sbf
+# top is zero, which the output can take at step zero.
+function_of_a_function_defined_after_it_takes_its_type
+	right T
+	> h() := k()'
+	> k():sbf := 1
+	> sat o1[0]:sbf = h()
+
+# The parameter shares the type of the result. At zero its complement
+# is the sbf top.
+function_of_an_argument_over_a_function_defined_after_it
+	right T
+	> h(x) := k(x)'
+	> k(x:sbf):sbf := x
+	> sat o1[0]:sbf = h(0:sbf)
+
+# Both calls in the chain are functions. The last body fixes the type
+# and the two complements cancel.
+function_chain_typed_from_the_last_body
+	right T
+	> sat f(x) := g(x)'. g(y) := h(y)'. h(z) := z:sbf. f(1:sbf) = 1:sbf

@@ -2299,9 +2299,8 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	return true;
 }
 
-// Type a region in its own mode. An operand can learn its type from
-// a later atom. Repeat with the bindings the walk recorded, then apply
-// the caller's defaults. Only the last round extends the declarations.
+// A later atom can type a name and a later definition can type a call.
+// Keep both kinds of information between rounds, before using defaults.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const subtree_map<node, size_t>& global,
@@ -2337,16 +2336,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// makes progress types at least one more atom or term, so there are at
 	// most as many as the tree has of them (and a fixed count would refuse
 	// a long enough chain that has a solution).
-	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n)) ? 2 : 0;
+	size_t max_rounds = !st.wrapping || (n && (needs_term_types<node>(n)
+		|| tau::get(n).find_top(is<node, tau::rec_relation>))) ? 2 : 0;
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
 		st.pending.reset();
 		st.guards.clear();
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
-		auto syms = symbols;
 		o.use_defaults = false;
-		auto r = infer_ba_types<node>(cur, syms, resolver, o);
+		auto r = infer_ba_types<node>(cur, symbols, resolver, o);
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
 		cur = r.first;
@@ -3394,43 +3393,46 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			available_function_symbols.try_emplace(
 				get_function_signature<node>(ref),
 				untyped_type_id<node>());
-	// The same for a definition whose whole body is a call, `b() := c()`,
-	// when b is a function: c is one too.
+	// A bare call as the body of a definition has the same kind as
+	// its head. Either end of a chain of aliases can settle the kind.
 	std::set<off_signature> heads;
 	{
 		const auto rels = tau::get(n).select_all(
 			is<node, tau::rec_relation>);
-		for (tref rel : rels)
-			if (tref h = unwrap_to_ref<node>(tau::get(rel)[0].get()); h)
-				heads.insert(get_function_signature<node>(h));
-		for (bool grew = true; grew; ) {
-			grew = false;
-			// A call without an index of a family that has one, `h(v)`
-			// for `h[n](x) := g[n](x)`, is the fixed point of that
-			// family (is_functional_ref): called from a term, the
-			// family is one of functions, although its own signature
-			// has an index and that of the call has none. Not so when
-			// `h(x)` has a definition of its own: the call is of it.
-			for (const auto& h : heads) {
-				const off_signature called{ std::get<0>(h), 0,
-					std::get<2>(h) };
-				if (std::get<1>(h) > 0
-					&& available_function_symbols.contains(called)
-					&& !heads.contains(called)
-					&& available_function_symbols.try_emplace(h,
-						untyped_type_id<node>()).second)
-							grew = true;
+		std::map<off_signature, std::vector<off_signature>> links;
+		for (tref rel : rels) {
+			const auto& t = tau::get(rel);
+			tref head = unwrap_to_ref<node>(t.first());
+			if (!head) continue;
+			const auto h = get_function_signature<node>(head);
+			heads.insert(h);
+			if (is_functional_relation<node>(rel, available_function_symbols)) {
+				auto& type = available_function_symbols[h];
+				if (!type) type = get_effective_ba_type<node>(t.first());
 			}
-			for (tref rel : rels) {
-				const auto& t = tau::get(rel);
-				tref head = unwrap_to_ref<node>(t[0].get());
-				tref body = unwrap_to_ref<node>(t[1].get());
-				if (!head || !body || !available_function_symbols.contains(
-					get_function_signature<node>(head))) continue;
-				if (available_function_symbols.try_emplace(
-					get_function_signature<node>(body),
-					untyped_type_id<node>()).second) grew = true;
+			if (tref body = unwrap_to_ref<node>(t[1].get())) {
+				const auto b = get_function_signature<node>(body);
+				links[h].push_back(b);
+				links[b].push_back(h);
 			}
+		}
+		// An unindexed use in a term also identifies the indexed
+		// family as functions, unless it has a definition of its own.
+		for (const auto& h : heads) {
+			const off_signature call{ std::get<0>(h), 0, std::get<2>(h) };
+			if (!heads.contains(call)) links[call].push_back(h);
+		}
+		std::vector<off_signature> todo;
+		for (const auto& [s, _] : links)
+			if (available_function_symbols.contains(s)) todo.push_back(s);
+		while (!todo.empty()) {
+			poll_limits();
+			auto it = links.find(todo.back());
+			todo.pop_back();
+			if (it == links.end()) continue;
+			for (const auto& s : it->second)
+				if (available_function_symbols.try_emplace(s,
+					untyped_type_id<node>()).second) todo.push_back(s);
 		}
 	}
 

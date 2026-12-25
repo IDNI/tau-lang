@@ -2514,8 +2514,11 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 
 	TEST_CASE("a call inside a definition must match the callee's type") {
 		CHECK( !infers_defs("g(x:sbf) := x. f(x:tau) := g(x).") );
+		CHECK( !infers_defs("f(x:tau) := g(x). g(x:sbf) := x.") );
+		CHECK( !infers_defs("f(x:tau) := g(x). g(y) := h(y). h(z:sbf) := z.") );
 		CHECK( !infers_defs("g(x):sbf := x. f(x):tau := g(x).") );
 		CHECK( infers_defs("g(x:sbf) := x. f(x:sbf) := g(x).") );
+		CHECK( infers_defs("f(x:tau) := g(x). g(x:tau) := x = 0.") );
 	}
 
 	TEST_CASE("a binder must agree with a cast operand it binds") {
