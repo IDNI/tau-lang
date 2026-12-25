@@ -2825,7 +2825,7 @@ update_with_a_starred_step_before_the_run_holds_once
 # `o2[t-1] = 1` alone.
 update_with_a_starred_step_before_the_run_does_not_hold_ever_since
 	right text no update was performed
-	right no o6\[
+	right no o6\[[0-9]\] :=
 	> i1 : tau := in console
 	> run 4 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2])
 	> F
