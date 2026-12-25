@@ -1239,6 +1239,26 @@ side_not_played_remembers_a_step_that_the_run_dropped
 	> F
 	> F
 
+# The same with one rule. Its text says the operator twice, and what it remembers is carried for
+# both. i2 was 1 at step 2, and the update of step 5 leaves the rule of o2 as it is.
+rule_with_a_past_operator_remembers_a_step_that_the_run_dropped
+	right o2 x 0 1 1 1 1 1 1
+	right o7 x x x x x x 1 1
+	right no no update was performed
+	input i2 0 0 1 0 0 0 0 0
+	> set revision-history-steps 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)))
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o7[t]:bv[1] = 1)
+	> F
+	> F
+
 # Up to step 4 the run plays what both sides ask, and the first update leaves both open. The second
 # one asks for o2 = 1 where i3 is 1. The side that still knows that i2 was 1 at step 2 asks for that
 # too, and for o5 = 1 with it.

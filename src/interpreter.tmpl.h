@@ -8305,7 +8305,8 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 			return x ? tau::trim(x) : nullptr;
 		}, oldest,
 		[this, anchor, open_way](tref op) -> std::optional<carried_past> {
-			auto it = past_carry_.find({ op, anchor, open_way });
+			auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor,
+				open_way });
 			if (it == past_carry_.end()) return std::nullopt;
 			return it->second.second;
 		}, std::move(guess));
@@ -8328,11 +8329,15 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		default: return false;
 		}
 	};
-	auto is_past = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.has_child()
-			&& (t[0].get_type() == tau::wff_since
-				|| t[0].get_type() == tau::wff_trigger);
+	// the past operators in a formula; one is the same whatever stands beside it
+	auto past_in = [](tref fm) {
+		trefs ops = tau::get(fm).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff) && t.has_child()
+				&& (t[0].get_type() == tau::wff_since
+					|| t[0].get_type() == tau::wff_trigger); });
+		for (tref& op : ops) op = tau::trim_right_sibling(op);
+		return ops;
 	};
 	// the oldest step the run keeps once it drops the steps before, which
 	// it does right after this carry (record_history)
@@ -8347,7 +8352,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		if (!fm || step < anchor || !has_past_operators<node>(fm))
 			continue;
 		trefs ops;
-		for (tref op : tau::get(fm).select_all(is_past))
+		for (tref op : past_in(fm))
 			if (!tau::get(op).find_top(other_temporal)) ops.push_back(op);
 		if (ops.empty()) continue;
 		// what was carried before stays, for an operator not carried
@@ -8370,7 +8375,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		// the reason a carry the budget kept unknown gave @p op, read
 		// from it or from an operator inside it; nullptr when none did
 		auto carried_loss = [&](tref op) -> const carried_past* {
-			trefs within = tau::get(op).select_all(is_past);
+			trefs within = past_in(op);
 			within.push_back(op);
 			for (tref p : within)
 				if (auto it = past_carry_.find({ p, anchor, open_way });
@@ -8405,7 +8410,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		// when met first elsewhere (select_all visits a subtree once)
 		if (std::find(unread.begin(), unread.end(), true) != unread.end())
 			for (size_t i = 0; i < n; ++i)
-				for (tref p : tau::get(values[i].op).select_all(is_past))
+				for (tref p : past_in(values[i].op))
 					for (size_t k = 0; k < n; ++k)
 						if (k != i && values[k].op == p)
 							inside[i].push_back(k);
