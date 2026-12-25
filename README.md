@@ -7132,6 +7132,10 @@ itself, and what a rule said beside others is no longer told apart: in the row w
 the update `o1[t] != 3 && o1[t] != 2` leaves 0 or 1, although `o1[t] != 0` was asked at first. Say in the
 update what is to hold.
 
+A running rule gives way only where the update contradicts it, so it has to be read for that. Where it can no
+longer be read, as a sum that needs more bits than the widest type once `bv-widening` is turned on, the update
+ends with that error and nothing changes, also when the update alone settles the output.
+
 **An update that is a union** goes on with the side for which the least gives way, and keeps to it
 whatever the inputs are. The order of its sides says nothing. Where several sides leave as much, the
 specification keeps them all: `this` is their union, and the next update can still take another one than
@@ -7833,8 +7837,7 @@ may distribute one scope into. Unlimited by default. Has no effect.
 
 * `lgrs-max-vars`: above this many distinct variables, a partition of pure
 bitvector equalities goes to the solver. It is not squeezed per width and
-given a ground solution algebraically (`find_solution`, or
-`find_minimal_solution` in minimum mode), whose Boole expansion is
+given a ground solution algebraically, by a Boole expansion that is
 exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
 

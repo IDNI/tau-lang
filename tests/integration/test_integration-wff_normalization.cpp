@@ -556,8 +556,8 @@ TEST_SUITE("Normalizer complemented constants") {
 // whole scope fail is_bv_solvable_formula, which used to divert it away from
 // the solver and into blasting plus generic Boole decomposition -- hundreds of
 // bv-typed atoms whose BDD leaves are backed by solver terms. Every case below
-// ran for minutes (or never finished) before scope_out_independent_conjuncts
-// lifted such conjuncts out; they now complete in milliseconds. They are
+// ran for minutes (or never finished) before such conjuncts were lifted out;
+// they now complete in milliseconds. They are
 // therefore hang regressions first and value checks second: a regression shows
 // up as the suite timing out, not as a wrong answer.
 TEST_SUITE("Normalizer bv mixed-type") {
@@ -761,11 +761,10 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 	}
 
-	// NZ-6: scope_out_independent_conjuncts drops a binder whose scope never
-	// mentions it.
+	// NZ-6: the normal form drops a binder whose scope never mentions it.
 	TEST_CASE("a vacuous binder is dropped") {
 		tref fm = get_nso_rr("ex x (y = 0).").value().main->get();
-		tref res = scope_out_independent_conjuncts<node_t>(fm);
+		tref res = normalizer<node_t>(fm).value();
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
 		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
@@ -773,11 +772,9 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 
 	// AP-7. A pass must not descend into terms: tau_ba sub-trees carry their
 	// own wff_ex/wff_all over I/O variables, which have to stay intact.
-	// scope_out_independent_conjuncts traversed with no visit_subtree at all,
-	// so is_child_quantifier matched those internal binders and both the
-	// vacuous-binder drop and the conjunct lift rebuilt the enclosing term --
-	// which additionally loses inference-assigned bitwidths on bv-containing
-	// scopes.
+	// A pass that took those internal binders for its own would drop them or
+	// rebuild the enclosing term, which additionally loses inference-assigned
+	// bitwidths on bv-containing scopes.
 	TEST_CASE("a tau_ba constant's internal binders are left intact") {
 		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
 		// Give the constant its internal `always` binder, the shape the
@@ -787,34 +784,42 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		REQUIRE( with_binder != nullptr );
 		const std::string before = tau::get(with_binder).to_str();
 		REQUIRE( before.find("{ always") != std::string::npos );
-		tref res = scope_out_independent_conjuncts<node_t>(with_binder);
+		tref res = normalizer<node_t>(with_binder).value();
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).to_str() == before );
 	}
 
 	TEST_CASE("a vacuous universal binder is dropped too") {
 		tref fm = get_nso_rr("all x (y = 0).").value().main->get();
-		tref res = scope_out_independent_conjuncts<node_t>(fm);
+		tref res = normalizer<node_t>(fm).value();
+		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
 		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
+	// p and q have no definition, so the quantifier over their argument stays.
 	TEST_CASE("an independent conjunct is lifted, a dependent one is not") {
-		tref fm = get_nso_rr("ex x (x y = 0 && z = 0).")
-			.value().main->get();
-		tref res = scope_out_independent_conjuncts<node_t>(fm);
+		tref fm = get_nso_rr("ex x (p(x) && z = 0).").value().main->get();
+		tref res = normalizer<node_t>(fm).value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		// z = 0 is out of the scope, so exactly one binder survives and the
 		// lifted conjunct is a top-level conjunct.
-		trefs conjs = get_cnf_wff_clauses<node_t>(res);
-		CHECK( conjs.size() == 2 );
+		CHECK( tau::get(res).select_all(is_quantifier<node_t>).size() == 1 );
+		CHECK( get_cnf_wff_clauses<node_t>(res).size() == 2 );
+		// here the dependent one holds for x = 0, so only z = 0 is left
+		fm = get_nso_rr("ex x (x y = 0 && z = 0).").value().main->get();
+		res = normalizer<node_t>(fm).value();
+		REQUIRE( res != nullptr );
+		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("nothing is lifted when every conjunct depends on the binder") {
-		tref fm = get_nso_rr("ex x (x y = 0 && x z = 0).")
-			.value().main->get();
-		CHECK( scope_out_independent_conjuncts<node_t>(fm) == fm );
+		tref fm = get_nso_rr("ex x (p(x) && q(x)).").value().main->get();
+		tref res = normalizer<node_t>(fm).value();
+		REQUIRE( res != nullptr );
+		CHECK( tau::get(res).select_all(is_quantifier<node_t>).size() == 1 );
+		CHECK( get_cnf_wff_clauses<node_t>(res).size() == 1 );
 	}
 
 	// `ex x (x + y = 0)` is valid for every y, so closing the free variable
