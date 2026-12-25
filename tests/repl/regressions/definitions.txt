@@ -578,10 +578,9 @@ recurrence_that_exchanges_two_goals
 	> r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)
 	> sat G r(0, 1)
 
-# With o2 = 0 at step 0 every round holds, so F is wrong; a refusal is not.
+# With o2 = 0 at step 0 every round holds.
 recurrence_that_exchanges_arguments_over_a_since
-	right no %[0-9]+: F
-	right ends
+	right T
 	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
 	> r[0](x:bv[1], y:bv[1]) := (o1[t]:bv[1] = 1) || ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0))
 	> sat (always r(1, 0)) && o1[0]:bv[1] = 0
@@ -1301,13 +1300,61 @@ fixed_point_of_a_rule_that_calls_a_later_number
 	> f[0](x:sbf) := T. f[n](x:sbf) := g[2](x). g[n](x:sbf) := F
 	> normalize f(0)
 
-# g[n,0] is !g[n-1,0] by way of g[n,1]. The loop begins at g[1,0], F, and the
-# value before it comes back is T. The search begins at the largest number written.
+# g[n,0] is !g[n-1,0] by way of g[n,1]: F, T, F and so on from g[0,0], so that the last
+# value before F comes back is T. The states are compared from the largest number written on.
 loop_through_a_later_second_index
-	open
 	right T
 	> g[0,1](x:sbf) := T. g[n,1](x:sbf) := g[n-1,0](x). g[n,0](x:sbf) := !g[n,1](x)
 	> normalize g(0) fallback last
+
+# g[<:c>](x) is T, and so is each step. A call at a constant is the same at every index.
+fixed_point_that_calls_a_constant_index
+	right T
+	> g[<:c>](x:sbf) := T
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
+	> normalize f(0)
+
+# Nothing says which of the rules of f the constant stands for.
+recurrence_called_at_a_constant_index
+	open
+	flags --time-limit 3
+	right no limit reached
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
+	> n f[<:c>](0:sbf)
+
+# T, F, F, T, F, T: the first F is followed by another one, so the values go round from
+# step 2 on.
+loop_that_begins_after_its_numbers
+	right F
+	> g[0](x:sbf) := T. g[1](x:sbf) := F. g[2](x:sbf) := F. g[n](x:sbf) := !g[n-1](x)
+	> normalize g(0) fallback first
+
+# 0, 1, 2, 3, 0 and so on from step 0, though numbers up to 3 are written.
+loop_that_begins_before_its_last_number_first
+	right T
+	> g[0](x:bv[2]):bv[2] := {0}. g[1](x:bv[2]):bv[2] := {1}. g[3](x:bv[2]):bv[2] := {3}
+	> g[n](x:bv[2]):bv[2] := g[n-1](x) + {1}
+	> normalize (g({0}:bv[2]):bv[2] fallback first) = {0}:bv[2]
+
+loop_that_begins_before_its_last_number_last
+	right T
+	> g[0](x:bv[2]):bv[2] := {0}. g[1](x:bv[2]):bv[2] := {1}. g[3](x:bv[2]):bv[2] := {3}
+	> g[n](x:bv[2]):bv[2] := g[n-1](x) + {1}
+	> normalize (g({0}:bv[2]):bv[2] fallback last) = {3}:bv[2]
+
+# f is F, T, F, T from step 0 on. h is T, T, T, F, T, F: it goes round from step 2 on, and
+# changes nothing.
+loop_beside_a_call_that_goes_round_later
+	right F
+	> h[0](x:sbf) := T. h[1](x:sbf) := T. h[2](x:sbf) := T. h[n](x:sbf) := !h[n-1](x)
+	> f[0](x:sbf) := F. f[n](x:sbf) := !f[n-1](x) && (h[n-1](x) || !h[n-1](x))
+	> normalize f(0) fallback first
+
+# f[0] calls itself and has no value: the loop begins at step 1, T.
+loop_after_a_step_without_a_value
+	right T
+	> f[0](x:sbf) := f[0](x). f[1](x:sbf) := T. f[n](x:sbf) := !f[n-1](x)
+	> normalize f(0) fallback first
 
 circle_through_a_later_second_index
 	right refused
@@ -1372,11 +1419,75 @@ parameter_repeated_three_times_at_arguments_that_are_never_all_equal
 	> h(x:sbf, x:sbf, x:sbf) := T. h(x:sbf, y:sbf, z:sbf) := F
 	> valid all a !h(a:sbf, 0, 1)
 
+# The second argument is 2, then 3 at every step, however it is written: 2 | 1,
+# 2 | 1 | 1 and so on.
+fixed_point_whose_argument_is_computed_beside_a_repeated_parameter
+	right T
+	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := f[n-1](x, y | x)
+	> f[n](x:bv[2], x:bv[2]) := T
+	> set time-limit 5
+	> valid f({1}:bv[2], {2}:bv[2])
+
+loop_whose_argument_is_computed_beside_a_repeated_parameter
+	right F
+	> f[0](x:bv[2], y:bv[2]) := T. f[n](x:bv[2], y:bv[2]) := !f[n-1](x, y | x)
+	> f[n](x:bv[2], x:bv[2]) := T
+	> set time-limit 5
+	> valid f({1}:bv[2], {2}:bv[2])
+
+# The second argument goes 2, 4, 6, 8. From index 4 on it meets the first above index 0,
+# so four rounds are T and all later ones are F.
+computed_argument_that_meets_the_other_after_three_steps
+	right F
+	> f[0](x:bv[4], y:bv[4]) := T. f[n](x:bv[4], y:bv[4]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[4], x:bv[4]) := F
+	> set time-limit 5
+	> valid f({8}:bv[4], {2}:bv[4])
+
+# 0, 2, 4 and so on up to 254, then 0 again: 128 arguments in turn, and T at each.
+computed_argument_with_a_long_way_round
+	right T
+	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], y:bv[8]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[8], x:bv[8]) := F
+	> set time-limit 60
+	> valid f({3}:bv[8], {0}:bv[8])
+
 # k[n](0) is g[n](1, 1), which is 1.
 repeated_parameter_at_an_argument_that_moves_with_the_step
-	open
 	right T
 	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 1, g(1, 1) = 0, g(0, 1) = 1, 0 and so on: a loop, whose value is 0.
+repeated_parameter_that_two_rules_take_by_turns
+	right F
+	> g[n](x:sbf, x:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := y
+	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 0, h[0] = 0, h[1] = 0, h[2] = 0, h[3] = 1, and g(1, 1) = 1 from then
+# on. That four rounds are 0 says nothing while h can still change.
+repeated_parameter_whose_other_rule_calls_what_still_changes
+	right T
+	> h[0](x:sbf):sbf := 0. h[1](x:sbf):sbf := 0. h[2](x:sbf):sbf := 0. h[n](x:sbf):sbf := 1
+	> g[n](x:sbf, x:sbf):sbf := 1. g[n](x:sbf, y:sbf):sbf := h[n-1](0)
+	> k[0](x:sbf):sbf := 0. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
+	> normalize k(0:sbf) = 1
+
+# The rounds are 0, 1, 2, 3, g(3, 3) = 2, 3, 2 and so on.
+loop_that_a_repeated_parameter_closes
+	right T
+	> g[n](x:bv[2], x:bv[2]):bv[2] := {2}. g[n](x:bv[2], y:bv[2]):bv[2] := x + {1}
+	> k[0](x:bv[2]):bv[2] := x. k[n](x:bv[2]):bv[2] := g[n](k[n-1](x), {3}:bv[2])
+	> normalize (k({0}:bv[2]):bv[2] fallback last) = {3}:bv[2]
+
+# Every round is g[0](1, 1), which is 1. But g hands k[n-1](0) on to itself down to
+# index 0, further behind at each step.
+repeated_parameter_that_hands_a_moving_argument_on
+	open
+	right T
+	> g[0](x:sbf, x:sbf):sbf := 1. g[0](x:sbf, y:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := g[n-1](x, y)
 	> k[0](x:sbf):sbf := 1. k[n](x:sbf):sbf := g[n](k[n-1](x), 1)
 	> normalize k(0:sbf) = 1
 
@@ -1957,3 +2068,33 @@ alternative_of_sometimes_in_a_body_called_beside_always
 	right text Time t occurs outside a temporal operator
 	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
 	> sat q() && G (o3[t]:sbf = 0)
+
+# A call is short for its body, also where its answer falls away. By hand each of these
+# reads a step before step 0, or t outside a temporal operator, and is refused.
+function_equal_to_itself_reads_a_step_before
+	right refused
+	> a():sbf := o1[t-1]:sbf
+	> sat G (a() = a())
+
+relation_or_its_negation_reads_a_step_before
+	right refused
+	> a() := i1[t-1]:sbf = 0
+	> realizable G (a() || !a())
+
+read_a_step_before_behind_two_calls
+	right refused
+	> a() := o1[t-1]:sbf = 0
+	> b(y:sbf) := y = 0 || a()
+	> sat G b(0:sbf)
+
+read_of_t_behind_a_call_that_falls_away
+	right refused
+	> a() := o1[t]:sbf = 0
+	> sat 0:sbf = 0 || a()
+
+# The time constraint covers the read, so it matters at no step.
+guarded_read_behind_a_call_that_falls_away
+	right T
+	> a() := [t > 0] -> o1[t-1]:sbf = 0
+	> b(y:sbf) := y = 0 || a()
+	> sat G b(0:sbf)

@@ -3069,11 +3069,11 @@ side_of_a_union_that_changes_an_output_later
 
 # The counter goes on where i1 is 1, and 5 is left out: 6 is the value from which it can be
 # kept from the 5 the longest. The inputs alone choose the way there, up to 2^32 steps.
+# Step 0 does not read i1.
 counter_of_an_input_that_leaves_out_a_value
 	right o1 0 1 2 2 3 4 6 7 8
 	> run 9 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[32] = {0}:bv[32] && G ([t > 0] -> ((i1[t]:bv[1] = 1 -> o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32]) && (i1[t]:bv[1] = 0 -> o1[t]:bv[32] = o1[t-1]:bv[32])))
 	> F
-	> 1
 	> G (o1[t]:bv[32] != {5}:bv[32])
 	> 1
 	> F

@@ -5187,10 +5187,14 @@ return in that case:
 fp_fallback => "first" | "last" | term | local_spec
 ```
 
-* `first` returns the step at which the loop was detected,
-* `last` returns the step just before it, and
+* `first` returns the value of the first step of the loop,
+* `last` returns the value of its last step, after which the first one comes back, and
 * any term or formula returns that value verbatim (it must have the same type as
   the recurrence relation).
+
+The loop begins at the first step from which the values go round for ever. With
+`g[0](x) := T`, `g[1](x) := F`, `g[2](x) := F` and `g[n](x) := !g[n-1](x)` the steps are
+T, F, F, T, F, T, ..., which go round from step 2 on: `first` is `F` and `last` is `T`.
 
 A fallback reads as far as it can, so inside an atom write the call and its
 fallback in parentheses, `(rotate(x,y,z):sbf fallback last) = 0`: in
