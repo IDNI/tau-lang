@@ -118,8 +118,8 @@ constexpr bool atom(size_t nt) {
 inline constexpr std::string_view expression_commands[] = {
 	"n", "r", "valid", "sat", "unsat", "realizable", "unrealizable",
 	"unrealizable_core", "explain", "solve", "lgrs", "run", "ltl",
-	"normalize", "dnf", "cnf", "pnf", "nnf", "mnf", "qelim",
-	"subformulas", "whatis", "explicit", "explicit_valid"
+	"normalize", "dnf", "cnf", "pnf", "nnf", "mnf", "onf", "qelim",
+	"subformulas", "select", "whatis", "explicit", "explicit_valid"
 };
 
 constexpr size_t longest(const auto& words) {
