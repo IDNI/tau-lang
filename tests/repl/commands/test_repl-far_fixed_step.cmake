@@ -570,5 +570,5 @@ add_multiline_repl_test(far_fixed_step-look_ahead_updated_before_it_starts
 	"Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1"
 	STDIN "run 7 steps G(u[t] = i1[t]) && G(o1[t+4]:bv[1] = 1)\\nF\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|${_run_fail}"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|limit reached|No valid witness|${_far_crash}"
 	REQUIRES ltlsynt bv)

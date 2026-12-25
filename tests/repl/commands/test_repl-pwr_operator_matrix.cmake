@@ -34,7 +34,7 @@ set(_o1_after "o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1")
 # of the refusal is written `[;]`, so that it does not split the pattern.
 function(pwr_unsat name spec update)
 	add_multiline_repl_test(pwr_matrix-${name}
-		"the updated specification is unsat[;] no update was performed.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0"
+		"the update has no program from the values already played[;] no update was performed.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0"
 		STDIN "run 5 steps (always u[t] = i1[t]) && (${spec}).\\nF.\\n${update}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "Error|UNKNOWN|Updated specification" REQUIRES ltlsynt)
 endfunction()
@@ -102,7 +102,8 @@ foreach(_row H_H G_GH)
 		_patterns)
 	set(_partial no)
 	foreach(_pattern IN LISTS _patterns)
-		foreach(_transcript IN ITEMS "the updated specification is unsat"
+		foreach(_transcript IN ITEMS
+			"the update has no program from the values already played"
 			"another reason: no update was performed\no1[2] := 0\no1[3] := 0\no1[4] := 0")
 			if("${_transcript}" MATCHES "${_pattern}")
 				set(_partial yes)

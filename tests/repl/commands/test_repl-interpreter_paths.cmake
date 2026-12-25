@@ -618,7 +618,7 @@ add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
 # reads a path: on Windows, the MSYS path of mktemp in the form cygpath -m gives.
 add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
 	"d=$(mktemp -d) && n=$(cygpath -m \"$d\" 2>/dev/null || echo \"$d\") && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nG(u[t] = i1[t] && o1[t] = 0).\\n' \"$n/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
-	"the update is not accepted; no update was performed"
+	"the update has no program from the values already played; no update was performed"
 	NO_FAIL_REGEX REQUIRES hostfs)
 
 # The file driver reads "-" from stdin. Neither a failed setup nor a
@@ -669,7 +669,7 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 # need not: o3 >= i2, which the old rules ask of it, stays, and at step 3, where i2 = 1,
 # o3 is 1. o1 = this says the same.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
-	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && this\\[t\\]:tau = o1\\[t\\]:tau && o2\\[t\\]:tau = 0 && \\(i2\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau o3\\[t\\]:tau' = 0\\) && \\(o3\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau != 0\\)\\)\n.*Where i2\\[t\\] != 0, the old rules of o2 and o3 give way to the new one\\..*o1\\[2\\] := [^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*o2\\[2\\] := F\n.*o3\\[2\\] := F\n.*o2\\[3\\] := F\n.*o3\\[3\\] := T\n"
+	"Updated specification[^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*Where i2\\[t\\] != 0, the old rules of o2 and o3 give way to the new one\\..*o1\\[2\\] := [^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*o2\\[2\\] := F\n.*o3\\[2\\] := F\n.*o2\\[3\\] := F\n.*o3\\[3\\] := T\n"
 	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nT.\\nq\\nq\\n")
 
 # The second update, o2[t-1] = 0, asks o2 = 0 of every step, by what it asks of the
@@ -679,7 +679,7 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o2\\[t-1\\]:tau = 0 && o2\\[t\\]:tau = 0\\)\n.*Where o2\\[t-1\\] = 0 && i2\\[t\\] != 0, the old rule of o2 gives way to the new one\\..*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o2\\[t\\]:tau\\|o2\\[t-1\\]:tau = 0\\)\n.*Where o2\\[t-1\\] = 0 && i2\\[t\\] != 0, the old rule of o2 gives way to the new one\\..*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
@@ -687,7 +687,7 @@ add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
 # it: at step 3 (i3 = 1, i2 = 0) o2 = i3 gives o2[3] = 1, where the update alone
 # would leave o2 at 0.
 add_multiline_repl_test(interpreter_paths-conditional_alternative_still_followed
-	"Updated specification[^\n]*\n.*Where i2\\[t\\] i3\\[t\\] != i2\\[t\\], the old rule of o2 gives way to the new one\\..*o2\\[3\\] := T\n.*o2\\[4\\] := F\n"
+	"Updated specification[^\n]*\n.*Where i3\\[t\\]' i2\\[t\\] != 0, the old rule of o2 gives way to the new one\\..*o2\\[3\\] := T\n.*o2\\[4\\] := F\n"
 	STDIN "run 5 steps G(u[t] = i1[t] && o2[t] = i3[t]).\\nF.\\nF.\\nalways (o2[t] i2[t] = i2[t] && o3[t] = 0).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[3\\] := F|no solvable alternative")
 

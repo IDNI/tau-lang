@@ -46,8 +46,6 @@ add_multiline_repl_test(revision_by_rule-a_rule_follows_the_new_value
 	"o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n.*o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 1\r?\n"
 	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0 && ([t = 0] -> o2[t]:sbf = 0) && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 1)\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES sbf)
-# Still, o2 is 0 at step 1, where o1 is 1.
-tau_repl_open(revision_by_rule-a_rule_follows_the_new_value)
 
 # A relation over two outputs defines neither: its rules give way together.
 add_multiline_repl_test(revision_by_rule-a_relation_is_revised_as_a_whole
@@ -89,8 +87,6 @@ add_multiline_repl_test(revision_by_rule-an_exception_for_one_step
 	"${_memory_stays}"
 	STDIN "${_on}${_remembers}\\nF\\n1\\no1[0]:sbf = 0\\n${_after_the_exception}"
 	FAIL_REGEX "${_fail}" REQUIRES sbf)
-# Still, o2 is 0 from step 4 on.
-tau_repl_open(revision_by_rule-an_exception_for_one_step)
 # The same exception as a time constraint: the two are one update.
 add_multiline_repl_test(revision_by_rule-an_exception_as_a_time_constraint
 	"${_memory_stays}"
