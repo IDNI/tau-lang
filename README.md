@@ -6767,9 +6767,8 @@ and forward reads (`o1[t+1]`) need no cover. All time variables name the
 same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
 negation `-φ` is a specification of its own: its reads are covered only by
 a guard inside it, and they do not move the start of the statement around
-it. `explicit` writes the starts of `φ` into it as guards, as it does for a
-specification, and a statement that holds `-φ` is guarded, never shifted,
-since a shift would change `φ`.
+it. `explicit -φ` writes the starts of `φ` into it as guards. A specification
+written with `&&&` or `|||` is not rewritten: rewrite each operand on its own.
 
 The command `explicit <spec>` prints a specification with the start that
 the deepest-lookback rule gave each of its statements written into it. Every

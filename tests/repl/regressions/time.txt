@@ -546,9 +546,11 @@ two_goals_by_turns_with_a_strategy_asked_for
 
 # `-` stands at the top; the start of its rule is written into it as a guard.
 explicit_form_of_the_complement_of_a_rule
-	open
 	right text -[^\n]*\[t >
 	> explicit -(G o1[t-1]:bv[1] = 0)
+explicit_form_of_an_intersection_says_what_to_do
+	right text rewrite each operand
+	> explicit (G o1[t-1]:bv[1] = 0) &&& -(G o2[t]:bv[1] = 0)
 
 # No time constraint stands in it, so the rule is moved to step 0.
 explicit_form_of_a_rule_that_looks_back
