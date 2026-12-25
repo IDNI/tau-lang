@@ -51,6 +51,10 @@ struct term_typing_state {
 	bool wrapping = false;
 	/// This round is the last: a term still pending is an error.
 	bool final_round = false;
+	/// A value without a type can still turn out to be signed, and the count
+	/// that shifts it to be a number apart. Set when a round has learned
+	/// nothing more: the value then takes the type of its count.
+	bool unsigned_values = false;
 	/// Terms left untyped in this round.
 	size_t pending = 0;
 	/// The parameter types of the definitions known so far.
@@ -1516,6 +1520,7 @@ struct term_typer {
 			fail(signed_amount_message<node>(k.bf));
 			return false;
 		}
+		if (!t && !st.unsigned_values) return false;
 		if (!reads_signed(t)) {
 			if (find(it.seg) == find(k.seg)) return false;
 			merge(it.seg, k.seg, k.inner);
@@ -2331,22 +2336,27 @@ struct term_typer {
 		}
 	}
 
-	/// The variables' types, for the other atoms of the scope.
+	/// What the variables of the term have learned, for the other atoms of
+	/// the scope: their types, and while a segment has none, that its
+	/// variables have one type, so that what types one of them types all
+	/// (README, Type inference). A family without a width is kept back. In the
+	/// resolver it would stand for a type, and the variable count as typed.
 	void write_back() {
 		if (read_only) return;
+		std::map<size_t, tref> open; // a variable of each segment without a type
 		for (auto& [k, s] : var_keys) {
-			const auto& group = segs[find(s)];
-			if (!group.type || group.zero) continue;
+			const size_t g = find(s), type = segs[g].type;
 			const size_t before = resolver.type_id_of(k);
-			if (before == group.type || type_needs_param<node>(group.type)) continue;
-			auto a = resolver.assign(k, group.type);
-			if (auto nt = std::get_if<size_t>(&a); nt && *nt != before) {
-				if (st.log_learned) st.learned_keys.push_back(k);
-			}
+			if (type && (before == type || type_needs_param<node>(type)))
+				continue;
+			auto a = type ? resolver.assign(k, type)
+				: resolver.merge(open.try_emplace(g, k).first->second, k);
 			if (auto e = std::get_if<inference_error>(&a)) {
 				err = std::move(*e);
 				return;
 			}
+			if (st.log_learned && std::get<size_t>(a) != before)
+				st.learned_keys.push_back(k);
 		}
 	}
 

@@ -2476,6 +2476,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	o.term_state = &st;
 	auto new_round = [&](bool final_round) {
 		st.final_round = final_round;
+		st.unsigned_values |= final_round;
 		st.pending = 0;
 		st.guards.clear();
 	};
@@ -2500,7 +2501,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
 		cur = r.first;
-		if (st.pending == 0 || !progress) break;
+		if (st.pending == 0) break;
+		if (!progress) {
+			if (!st.wrapping || st.unsigned_values) break;
+			st.unsigned_values = true;
+		}
 		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
 			poll_limits();
 			const auto& xt = tau::get(x);
@@ -3555,7 +3560,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	}
 
 	term_typing_state<node> local;
-	local.wrapping = local.final_round = true;
+	local.wrapping = local.final_round = local.unsigned_values = true;
 	auto& state = options.term_state
 		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
 	auto* off = state.wrapping ? nullptr : &state;

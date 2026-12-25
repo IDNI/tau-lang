@@ -1025,3 +1025,38 @@ number_in_an_argument_beside_a_name_typed_later
 	right T
 	> f(x):bv[8] := x
 	> sat ex a ex b:bv[8] ex c ((f(a & {3}) | b) = (bv[8]) (c & {1}) && c = {1}:bv[4])
+
+# README 6422 to 6424: everything in a comparison has one type, so x and y have. x gets eight bits
+# before the inner quantifier is reached, and y with it. x = 0, y = 1, w = 1 is a solution.
+name_beside_a_typed_one_in_a_sum_before_a_quantifier
+	right T
+	> sat ex x ex y (x + {1} = y && x = 0:bv[8] && (ex w w = y))
+
+# README 6452 to 6455, example 4, with a sum in place of a name: a and z have one type, nothing
+# gives it one inside the quantifier, so it is tau, and a = 0:bv[8] is a mismatch.
+names_of_a_sum_have_one_type_when_the_quantifier_ends
+	right refused
+	right text expected :tau, found :bv\[8\]
+	> sat ex a ((ex z a + z = z) && a = 0:bv[8])
+
+# Everything in a comparison has one type, so the last one types them all: x1 = 253, x2 = 254,
+# x3 = 255.
+chain_of_sums_typed_by_its_last_comparison
+	right T
+	> sat ex x1 ex x2 ex x3 ex x4 (x1 + {1} = x2 && x2 + {1} = x3 && x3 + {1} = x4 && x4 = 0:bv[8])
+
+# README 4109 to 4116: the count of an int is a number of its own and may have another width, here
+# four bits beside the eight of x. 4 moved to the right by one place is 2.
+shift_of_a_name_that_is_an_int_by_a_later_comparison
+	right T
+	> sat ex x (x >> {1}:bv[4] = {2} && x = {4}:int[8])
+
+shift_of_a_name_that_is_an_int_by_an_earlier_comparison
+	right T
+	> sat ex x (x = {4}:int[8] && x >> {1}:bv[4] = {2})
+
+# README 4111: the count of a bv[n] is a bv[n] too, so where nothing else says it, the count gives
+# the value its type. 1 moved by two places is 4.
+count_types_the_value_of_a_shift
+	right T
+	> sat ex x (x << {2}:bv[8] = {4} && x != 0)
