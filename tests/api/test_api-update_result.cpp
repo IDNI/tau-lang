@@ -277,8 +277,9 @@ TEST_SUITE("the result of an update") {
 		CHECK(run.output(done.value(), "o5") == "1");
 	}
 
-	// Each rule begins at its own step again. Where both ask, the newer one
-	// decides: o5[t-2] at steps 2, 4 and 5, o5[t-1] at step 1.
+	// Every rule plays from step 0 again, under the clock it was written with.
+	// Where both ask, the newer one decides: o5[t-2] at steps 2, 4 and 5,
+	// o5[t-1] at step 1.
 	TEST_CASE("two rules under clocks of their own play again after a reset") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
