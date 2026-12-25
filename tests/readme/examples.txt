@@ -364,6 +364,9 @@
 > valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0] && o1[t] != o1[t-1]))
 = T
 
+> realizable always (([t >= 1] || i1[t] = 0) && (sometimes o1[t-1] = 1))
+= F
+
 > valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)
 = T
 
@@ -1743,6 +1746,16 @@
 ~ numeric literal is out of range
 
 [Constants]
+> sat f[n]() := T. { f[0]() := F. always f[0]() }:tau != 0
+= F
+
++ sat f[n]() := T. { f[0]() := F. always f[1]() }:tau != 0
+= T
+
+> foo(x:sbf) := x = 1
+> bar(x:sbf) := foo(x)
+> sat foo(x:sbf) := x = 0. { always bar(0:sbf) }:tau != 0
+= T
 
 > n x:bv = 0
 ~ Incomplete type :bv in x:bv = 0. The type needs a parameter, as in bv[8].
@@ -3389,7 +3402,7 @@
 ~ o1[4] := 0
 ~ o4[4] := 1
 
-> run 12 steps always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))
++ run 12 steps always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))
 < F
 < F
 < F
