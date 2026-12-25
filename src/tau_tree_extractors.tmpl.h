@@ -4346,6 +4346,66 @@ static known_steps steps_known(tref n, bool value,
 	return (value ? held.equals_T() : held.equals_F()) ? read : known;
 }
 
+// In a printed answer a plain comparison already asks for the step it
+// reads. Leave its end guard implicit. If a normal form has separated
+// the guard from the comparison, x[k] = x[k] asks for that step alone.
+// The stored formula keeps the guards, even when printed under another
+// trace semantics.
+template <NodeType node>
+tref written_trace_guards(tref fm) {
+	using tau = tree<node>;
+	if (!reads_ltl_guard_stream<node>(fm)) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	auto offset = [](tref v) { return tau::get(io_var_node<node>(v))[1].first(); };
+	auto visible = [](tref v) {
+		return is_child<node, tau::io_var>(v)
+			&& !is_engine_hidden_stream_name(get_var_name<node>(v));
+	};
+	std::map<std::pair<tref, bool>, known_steps> found;
+	auto guard = [](tref n) {
+		return is_atomic_fm<node>(n) && reads_ltl_guard_stream<node>(n);
+	};
+	auto required = [&](tref n, bool value) {
+		return !steps_known<node>(n, value, found).none();
+	};
+	auto implicit = [&](tref n) {
+		const auto& t = tau::get(n);
+		const bool both = t.child_is(tau::wff_and);
+		if (!both && !t.child_is(tau::wff_or)) return n;
+		for (size_t i : { 0, 1 }) {
+			tref g = t[0].child(i), a = t[0].child(1 - i);
+			if (!guard(g) || !is_read_comparison<node>(a)
+				|| is_negated_comparison<node>(a) == both
+				|| !required(g, both)) continue;
+			tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+			if (tau::get(a).find_top([&](tref v) {
+				return visible(v) && tau::subtree_equals(offset(v), at); }))
+					return tau::trim_right_sibling(a);
+		}
+		return n;
+	};
+	fm = post_order<node>(fm).apply_unique(implicit, while_is_formula<node>);
+	subtree_map<node, tref> shown;
+	tref stream = nullptr;
+	for (tref g : tau::get(fm).select_top(guard)) {
+		const bool present = required(g, true);
+		if (!present && !required(g, false)) {
+			// A comparison with other operands keeps them.
+			shown.emplace(g, end_guards_held<node>(g));
+			continue;
+		}
+		if (!stream) stream = tau::get(fm).find_top(visible);
+		tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+		// When only the length remains, the stream's value is arbitrary.
+		tref read = stream ? tau::get(tau::bf, io_var_read_at<node>(stream, at))
+			: build_io_var_at<node>(node::output_variable(),
+				build_var_name<node>("o1"), at, untyped_type_id<node>());
+		shown.emplace(g, present ? tau::build_bf_eq(read, read)
+			: tau::build_bf_neq(read, read));
+	}
+	return shown.empty() ? fm : rewriter::replace<node>(fm, shown);
+}
+
 // The first since or trigger in @p fm with a read of a later step `x[t+k]`
 // inside, nullptr when there is none.
 template <NodeType node>
