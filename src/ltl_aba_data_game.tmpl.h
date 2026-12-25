@@ -1541,10 +1541,11 @@ struct code_side { tref var = nullptr; int constant = -1; tref point = nullptr; 
 // the constants 0 and 1 and the constants of an equality-only type, else
 // nullopt; `equal` tells which. A
 // complement is read off: x' = c is x = c', and x' = y' is x = y; `flip`
-// tells an equality of one variable with the complement of the other.
+// tells an equality of one variable with the complement of the other. With
+// @p any_constant a constant of any type is a side.
 template <NodeType node>
 static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
-	bool& equal, bool& flip)
+	bool& equal, bool& flip, bool any_constant = false)
 {
 	using tau = tree<node>;
 	flip = false;
@@ -1567,7 +1568,8 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 		if ((sides[i].var = var_of(x))) continue;
 		if (x.children_size() != 1) return std::nullopt;
 		if (tau::get(x.first()).is_ba_constant()
-			&& pack_type_is_equality_only<node>(x.get_ba_type()))
+			&& (any_constant || pack_type_is_equality_only<node>(
+				x.get_ba_type())))
 		{
 			sides[i].point = t[0].child(i);
 			continue;
@@ -3737,7 +3739,7 @@ struct code_regions {
 		if (all([](const auto& s) { return s.order; }))
 			return order_comparison(f);
 		bool equal, flip;
-		auto sides = code_equality<node>(f, equal, flip);
+		auto sides = code_equality<node>(f, equal, flip, true);
 		if (!sides) return std::nullopt;
 		auto& [l, rr] = *sides;
 		for (auto* x : { &l, &rr })

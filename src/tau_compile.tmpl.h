@@ -1193,12 +1193,9 @@ result<codegen_result> gen_spec(
 		}
 	}
 	if (!sol) {
-		auto run_r = [&] {
-			const program_takes_table_scope table;
-			return interpreter<Node>::make_interpreter(fm,
-				compile_detail::without_files(
-					*definitions<Node>::instance().get_io_context()));
-		}();
+		auto run_r = interpreter<Node>::make_interpreter(fm,
+			compile_detail::without_files(
+				*definitions<Node>::instance().get_io_context()));
 		if (run_r.has_value()) {
 			const auto& run = run_r.value();
 			compile_detail::add_warnings(warnings, run_r.report());
