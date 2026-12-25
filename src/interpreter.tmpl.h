@@ -7902,7 +7902,9 @@ private:
 		}
 	}
 
-	// The sample of `v` at step `pos`, nullptr when there is none.
+	// The sample of `v` at step `pos`, nullptr when there is none. An input that no
+	// step read takes any value: the rules played did not ask for it. A side of a
+	// union that is not played can ask for one too; such a side does not come here.
 	tref sample_at(tref v, int_t pos) const {
 		if (pos < 0) return nullptr;
 		tref x = sample(v, pos);

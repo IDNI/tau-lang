@@ -203,7 +203,7 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 				if (!std::ranges::all_of(tau::get(c).select_top(
 					is_child<node, tau::io_var>), about_these)) continue;
 				const region said = r.said(c);
-				if (std::ranges::any_of(of_bits, [&](const auto& x) {
+				if (std::ranges::all_of(of_bits, [&](const auto& x) {
 					return r.empty(r.minus(x.asks, said)); })) continue;
 				add(out[rule == &by], c), add(out[2], c);
 			}
