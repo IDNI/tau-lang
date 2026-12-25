@@ -136,6 +136,7 @@ class letters {
 		{ .size = 0, .f = tau::_F(), .clock = false },
 		{ .size = 0, .f = tau::_T(), .clock = false } };
 	int clock_ = -1;
+	bool over_time_ = false; // for a trial of an order alone (fits)
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
 	trefs read_;
@@ -227,7 +228,10 @@ class letters {
 			const int c = x(0);
 			return disj(conj(c, x(1)), conj(neg(c), x(2)));
 		}
-		default: return atom(f);
+		default:
+			if (over_time_ && over_formulas(t)) return fold([&](int a, int b) {
+				return disj(a, b); });
+			return atom(f);
 		}
 	}
 	int equiv(int a, int b) {
@@ -237,16 +241,22 @@ class letters {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
 	}
-	// Whether the table of @p fms has no more than @p most nodes with the predicates
-	// @p read in the order @p order.
+	static bool over_formulas(const tau& t) {
+		return t.has_child()
+			&& std::ranges::all_of(t.get_children(), is<node, tau::wff>); }
+	// Whether what @p fms say together takes no more than @p most nodes with the
+	// predicates @p read in the order @p order. An operator over time counts as what
+	// one of its operands says: a step of the game puts the rules around it together.
 	static bool fits(const trefs& fms, const std::vector<trefs>& read,
 		const std::vector<uint32_t>& order, int_t from, size_t most)
 	{
 		letters l(from, {});
+		l.over_time_ = true;
 		l.functions_.max_nodes = l.functions_.limit = most;
 		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
+		int all = 1;
 		return std::ranges::all_of(fms, [&](tref f) {
-			l.number(f);
+			all = l.conj(all, l.number(f));
 			return !l.functions_.full;
 		});
 	}
@@ -307,27 +317,15 @@ class letters {
 		std::vector<uint32_t> order(read.size());
 		std::iota(order.begin(), order.end(), 0u);
 		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
-		if (close != order) {
-			// the largest formulas of a step
-			trefs steps, todo = fms;
-			while (!todo.empty()) {
-				tref f = todo.back();
-				todo.pop_back();
-				if (!tau::get(f).find_top(is_temporal_quantifier<node>))
-					steps.push_back(f);
-				else for (tref c : tau::get(f)[0].get_children())
-					if (tau::get(c).is(tau::wff)) todo.push_back(c);
-			}
-			// The two take turns with more and more room, so the trials cost a
-			// small multiple of the smaller table.
-			for (size_t most = 1 << 10; ; most *= 2) {
-				if (fits(steps, read, order, from_, most)) break;
-				if (most > data_bdd::max_ids / 2
-					|| fits(steps, read, close, from_, most))
-				{
-					order = close;
-					break;
-				}
+		// The two take turns with more and more room, so the trials cost a small
+		// multiple of the smaller table.
+		if (close != order) for (size_t most = 1 << 10; ; most *= 2) {
+			if (fits(fms, read, order, from_, most)) break;
+			if (most > data_bdd::max_ids / 2
+				|| fits(fms, read, close, from_, most))
+			{
+				order = close;
+				break;
 			}
 		}
 		for (uint32_t v : order) for (tref f : read[v]) number(f);
