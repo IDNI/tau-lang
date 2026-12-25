@@ -92,7 +92,8 @@ add_multiline_repl_test(rules_after_rules-a_rule_in_several_restrictions
 	STDIN "run 3 steps G(u[t] = i1[t]) && G((i2[t]:bv[2] = {1}:bv[2] -> o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> i2[t]:bv[2] != 0)) && G(o2[t]:bv[1] = o1[t]:bv[1])\\nG(i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # A sum that is cut off at 5 and then at 4: o1 is 3, 5 and 4. o2, a copy of the sum, stays the sum
-# that is not cut off, 3 + 4.
+# that is not cut off, 3 + 4. At step 2 it is 5 + 2 when it goes on from the o1 that was played, and
+# 7 + 2 when it goes on as in the runs of the first program: this is not settled, and not asked.
 add_multiline_repl_test(rules_after_rules-two_updates_with_arithmetic
 	"o1\\[1\\] := 5\r?\n.*o2\\[1\\] := 7\r?\n.*o1\\[2\\] := 4\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G([t = 0] -> o1[t]:bv[3] = i2[t]:bv[3]) && G([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + i2[t]:bv[3]) && G(o2[t]:bv[3] = o1[t]:bv[3])\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {5}:bv[3]))\\n{3}\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {4}:bv[3]))\\n{4}\\nF\\n{2}\\nq\\nq\\n"
@@ -164,6 +165,13 @@ rule_updated_by_rules(first_steps_of_an_update
 rule_updated_by_rules(a_million_first_steps
 	"o1\\[1\\] := [{ ]*[123].*o1\\[2\\] := [{ ]*[123].*o1\\[6\\] := [{ ]*[123]"
 	"G (o1[t]:bv[2] = 0)" "G ([t < 1000000] -> o1[t]:bv[2] != 0)")
+# The run has taken a side of the union, and `this` still says the union after an update that says
+# nothing new about another output.
+add_multiline_repl_test(rules_after_rules-an_update_said_again_leaves_the_union
+	"says this already.*o3\\[3\\] := [^\n]*:tau \\| [^\n]*\n.*o3\\[4\\] := [^\n]*:tau \\| "
+	STDIN "run 5 steps G(u[t]:tau = i1[t]:tau) && G(o2[t]:bv[1] = 0) && G(o3[t]:tau = this[t]:tau)\\n{ G(o1[t]:bv[1] = 0) }:tau | { G(o1[t]:bv[1] = 1) }:tau\\nF\\nG(o2[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+
 # Two rules with a time constraint: one is over when the update comes, and one, with the number
 # first, asks for one step to come. The update leaves both as they are.
 add_multiline_repl_test(rules_after_rules-a_time_constraint_that_is_over

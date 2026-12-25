@@ -15501,6 +15501,14 @@ result<bool> interpreter<node>::update(tref update) {
 		}
 		return r;
 	}
+	if (!plan_changes_run(*plan)) {
+		LOG_INFO << "The running specification says this already.\n\n";
+		given_ = std::make_shared<const std::vector<given_statement<node>>>(
+			given_after_(update, false, {}));
+		last_update = update_result::accepted(spec_revision_, false);
+		applied.keep();
+		return r.with_assert_check_value(true);
+	}
 	// A compiled update shows, and is fed back as `this`, as written
 	// (this_as_written): its term stands for the clauses that read its
 	// hidden streams, which only decide realizability and are never shown.
@@ -15672,15 +15680,8 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
-	const bool changes = plan_changes_run(*plan);
 	auto given = std::make_shared<const std::vector<given_statement<node>>>(
-		given_after_(update, changes, term_added ? pending_term_ : htref{}));
-	if (!changes) {
-		given_ = std::move(given);
-		last_update = update_result::accepted(spec_revision_, false);
-		applied.keep();
-		return r.with_assert_check_value(true);
-	}
+		given_after_(update, true, term_added ? pending_term_ : htref{}));
 	// The files of new outputs are held open, and only then emptied,
 	// before anything changes (build_outputs defers them): a file that
 	// cannot be opened leaves the interpreter and every file as they were,
@@ -15781,7 +15782,7 @@ result<bool> interpreter<node>::update(tref update) {
 		print_chosen_constants<node>(brought, constant_order_);
 		constants_ = std::move(plan->constants);
 	}
-	last_update = update_result::accepted(spec_revision_, changes);
+	last_update = update_result::accepted(spec_revision_, true);
 	spec_revision_ = last_update.revision_after;
 	// the streams of the run before this revision
 	std::set<std::string> had;
