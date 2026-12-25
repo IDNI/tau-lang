@@ -12099,7 +12099,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			if (u_body) {
 				TAU_TRY(new_alts, prune_revision(new_alts));
 			}
-			if (u_body) { TAU_TRY(new_alts, prune_revision(new_alts)); }
 		}
 		auto final_alts = r.merge_take(finalize_alternatives(new_alts));
 		if (!final_alts) return r;
