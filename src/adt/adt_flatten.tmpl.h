@@ -129,7 +129,7 @@ std::string adt_flatten_describe_var(tref var_node) {
 	using tau = tree<node>;
 	std::string s = adt_flatten_head_str<node>(tau::get(var_node).first());
 	if (tref mp = adt_flatten_find_child<node>(var_node, tau::member_path); mp)
-		for (tref c : tau::get(mp).get_children())
+		for (tref c : tau::get(mp).children())
 			s += "." + tau::get(c).get_string();
 	return s;
 }
@@ -472,23 +472,9 @@ result<adt_resolution<node>> adt_resolve_term(tref content,
 	return r.with_value(std::move(term));
 }
 
-// Build a flattened member `variable` node named @p name (already the full
-// dotted path, e.g. "p.a"), based on @p head -- the ORIGINAL occurrence's
-// own head node (io_var/var_name/uconst). For an io_var head, the member
-// name replaces the io_var's own var_name while its offset/shift subtree is
-// carried over UNCHANGED, so the flattened member keeps its own place in
-// io_context's inputs/outputs maps (keyed by the SAME construction, see
-// adt_flatten_rewrite_io_def below and adt_stream_component::io_var's
-// comment in io_context.h): `canonize<node>` (ba_types_inference.tmpl.h),
-// used by the interpreter's read()/write() and left untouched by the ADT
-// feature, only ever inspects an io_var's own `var_name` child -- never a
-// sibling `member_path` -- so folding the member name into that `var_name`
-// (rather than keeping the member access as a `member_path` sibling, which
-// is what a non-io occurrence's print form might suggest) is what keeps
-// `p.a`/`p.b` distinguishable to it. The visible cost is cosmetic: this
-// prints as `p.a[t]` (var_name text, then the offset bracket) rather than
-// `p[t].a`. For any other head kind (plain var_name, uconst), this is the
-// ordinary rule-1 rewrite: a fresh bare var_name node.
+// The offset is part of the occurrence. The path goes in the name so
+// stream lookup can distinguish p[t].a from p[t].b after canonization.
+// An uninterpreted constant keeps its namespace and stays a constant.
 template <NodeType node>
 tref adt_flatten_build_flat_var(tref head, const std::string& name,
 		tref base_type, bool with_type)
@@ -497,15 +483,9 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 	tref head_node;
 	if (head && tau::get(head).is(tau::io_var)) {
 		trefs kids = tau::get(head).get_children();
-		trefs new_kids{ tau::build_var_name(name) };
-		for (size_t i = 1; i < kids.size(); ++i) new_kids.push_back(kids[i]);
-		head_node = tau::get(tau::io_var, new_kids);
+		kids.front() = tau::build_var_name(name);
+		head_node = tau::get(tau::io_var, kids);
 	} else if (head && tau::get(head).is(tau::uconst_name)) {
-		// A member of an uninterpreted constant is an uninterpreted
-		// constant: one value for the whole query, a symbol of the
-		// signature. Built as a var_name it became a free variable
-		// `:c.a`, which a game reads step by step. The name keeps the
-		// constant's own, namespace included (`ns:c.a`).
 		head_node = tau::get(tau::uconst_name,
 			name.find(':') != std::string::npos ? name : ":" + name);
 	} else {
@@ -654,47 +634,18 @@ template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		const adt_scope_stack& scopes, io_context<node>* ctx);
 
-// A member path on an uninterpreted constant whose type no scope knows is
-// the printed form of a flattened member of a tuple constant: the printer
-// writes the constant `<:c.a>` as `<:c>.a`, which the grammar reads. It
-// names that same constant again. The same holds for a stream: the printer
-// writes the flattened member `o.a[t]` as `o[t].a` (var_name, on_leave of
-// io_var), which reads back as the stream `o[t]` with a sibling member_path.
-// Left like that, every place that rebuilds or compares a stream from its
-// name and offset alone (canonize<node>, the shifting of offsets, the
-// temporal normalization) drops the path and takes `o[t].a` for `o[t]`.
-// It names the same flattened member stream again, `o.a[t]` (the head's
-// offset kept, adt_flatten_build_flat_var), so that both forms are one
-// stream, at a fixed time and at a relative one. And the same holds for a
-// plain variable: a formula flattened by an earlier command holds the
-// member `x.a` as one variable of that name, and its text, or any formula
-// that names the member without the tuple's type, reads as `x` with a
-// member_path. Left like that, `%1 && x.a:sbf != 0`, for a stored `x:K = 0`,
-// spoke of two variables and was satisfiable, and a definition typed as it
-// was printed, `p(y.a:sbf, y.b:sbf) := ...`, repeated its parameter `y`. Any
-// other @p var_node is returned as is.
+// Where no tuple type reaches, the printed forms x.a, o[t].a and
+// <:c>.a each name a single variable, stream or constant again.
 template <NodeType node>
 tref adt_flatten_fold_uconst_member(tref var_node) {
 	using tau = tree<node>;
+	if (!adt_flatten_find_child<node>(var_node, tau::member_path)) return var_node;
 	tref head = tau::get(var_node).first();
-	const bool is_const = tau::get(head).is(tau::uconst_name);
-	const bool is_stream = tau::get(head).is(tau::io_var);
-	if (!is_const && !is_stream && !tau::get(head).is(tau::var_name))
+	if (!is<node>(head, { tau::uconst_name, tau::io_var, tau::var_name }))
 		return var_node;
-	tref mp = adt_flatten_find_child<node>(var_node, tau::member_path);
-	if (!mp) return var_node;
 	tref typed = adt_flatten_find_child<node>(var_node, tau::typed);
-	std::string name = is_stream
-		? tau::get(tau::get(head).first()).get_string()
-		: tau::get(head).get_string();
-	for (tref c : tau::get(mp).get_children())
-		name += "." + tau::get(c).get_string();
-	if (!is_const)
-		return adt_flatten_build_flat_var<node>(head, name, typed,
-			typed != nullptr);
-	trefs kids{ tau::get(tau::uconst_name, name) };
-	if (typed) kids.push_back(typed);
-	return tau::get(tau::variable, kids);
+	return adt_flatten_build_flat_var<node>(head,
+		adt_flatten_describe_var<node>(var_node), typed, typed != nullptr);
 }
 
 // adt_flatten_fold_uconst_member over every variable of @p spec, for a spec
@@ -771,7 +722,7 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 			it->second.is_binder = true;
 			// Record which member is bound: the other members of the
 			// tuple are free, and must keep their declared type.
-			for (tref c : tau::get(mp).get_children())
+			for (tref c : tau::get(mp).children())
 				it->second.binder_path.push_back(tau::get(c).get_string_id());
 		}
 		return;
@@ -1544,17 +1495,8 @@ tref adt_flatten_rebuild(tref n, const trefs& new_kids, bool changed,
 	return tau::get_typed(t.get_type(), new_kids, ba_type);
 }
 
-// The pairs of a substitution (`s`) or instantiation (`i`) group, match and
-// replacement in turn. A tuple-typed match side (a variable of a tuple type,
-// or a member that is itself a tuple) stands for its members, as it does in
-// an equality: the pair becomes one pair per member, so that
-// `s x:K = 0 [x:K / 1]` means the same as the substitution written member by
-// member. The replacement is 0 or 1, which every member takes, or a
-// variable: a tuple of the same members, or one with no type, whose member
-// of the same path replaces each member. A member access whose head
-// has no type here (`x.a`, against an entry of the history that was
-// flattened earlier) is written as the flattened member is named (`x.a`, see
-// adt_flatten_build_flat_var), so that it can match it.
+// A substitution or instantiation is a sequence of match/replacement
+// pairs. Only a tuple variable on the match side expands a pair.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_subst_group(tref n,
 		const adt_registry<node>& reg, const adt_scope_stack& scopes,
@@ -1564,106 +1506,65 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 	result<tref> r;
 	const auto& t = tau::get(n);
 	const trefs kids = t.get_children();
-	// the `variable` right under a `bf` (an argument as parsed), or null
-	auto var_of = [](tref c) -> tref {
-		const auto& tc = tau::get(c);
-		if (!tc.is(tau::bf) || tc.children_size() != 1) return nullptr;
-		return tau::get(tc.first()).is(tau::variable) ? tc.first() : nullptr;
+	auto content = [](tref c) -> tref {
+		const auto& b = tau::get(c);
+		return b.is(tau::bf) && b.children_size() == 1 ? b.first() : nullptr;
 	};
-	// `x.a` with no type here, as the flattened member `x.a`; null when
-	// @p c is no such member access
-	auto fold = [&reg, &scopes, &var_of](tref c) -> result<tref> {
-		result<tref> r;
-		tref v = var_of(c);
-		if (!v || !adt_flatten_find_child<node>(v, tau::member_path)
-			|| tau::get(tau::get(v).first()).is(tau::uconst_name))
-			return r.with_value(tref{ nullptr });
-		TAU_TRY(adt_resolution<node> res,
-			adt_resolve_var<node>(v, reg, scopes));
-		if (res.kind != adt_resolution<node>::k_not_adt)
-			return r.with_value(tref{ nullptr });
-		tref typed_node = adt_flatten_find_child<node>(v, tau::typed);
-		return r.with_value(tau::get(tau::bf,
-			adt_flatten_build_flat_var<node>(res.head,
-				adt_flatten_describe_var<node>(v), typed_node,
-				typed_node != nullptr)));
+	// A printed member in a pattern keeps the annotation as written,
+	// so it can match the member of an earlier entry of the history.
+	auto plain = [&](tref c, const adt_resolution<node>& term) -> result<tref> {
+		if (term.head && term.kind == adt_resolution<node>::k_not_adt
+			&& !tau::get(term.head).is(tau::uconst_name)) {
+			tref v = content(c);
+			tref folded = adt_flatten_fold_uconst_member<node>(v);
+			if (folded != v) return result<tref>{}.with_value(tau::get(tau::bf, folded));
+		}
+		return adt_flatten_rewrite<node>(c, reg, scopes, ctx);
 	};
-	// a match or replacement that is no tuple, rewritten as any term
-	auto plain = [&](tref c) -> result<tref> {
-		result<tref> r;
-		TAU_TRY(tref f, fold(c));
-		if (!f) { TAU_TRY(f, adt_flatten_rewrite<node>(c, reg, scopes, ctx)); }
-		return r.with_value(f);
-	};
-	auto refuse = [&r](const std::string& msg, tref match, tref with)
-		-> result<tref>
-	{
-		return r.with_error(code::type_error, msg,
-			{{label::name, tau::get(match).to_str()},
-			 {label::value, tau::get(with).to_str()}});
-	};
-	const std::string by_member = "a tuple is replaced member by member: "
-		"replace it by 0, 1 or a variable of its type";
-	const std::string other_members =
-		"a tuple is replaced by a tuple of other members";
+
 	trefs out;
 	bool changed = false;
 	for (size_t i = 0; i + 1 < kids.size(); i += 2) {
 		poll_limits();
 		tref match = kids[i], with = kids[i + 1];
-		tref mv = var_of(match);
-		adt_resolution<node> res;
-		if (mv) { TAU_TRY(res, adt_resolve_var<node>(mv, reg, scopes)); }
-		if (!mv || res.kind != adt_resolution<node>::k_partial) {
-			TAU_TRY(tref fm, plain(match));
-			TAU_TRY(tref fw, plain(with));
+		TAU_TRY(auto a, adt_resolve_term<node>(content(match), reg, scopes));
+		if (a.members.empty()) {
+			TAU_TRY(tref fm, plain(match, a));
+			TAU_TRY(auto b, adt_resolve_term<node>(content(with), reg, scopes));
+			TAU_TRY(tref fw, plain(with, b));
 			changed = changed || fm != match || fw != with;
-			out.push_back(fm), out.push_back(fw);
+			out.push_back(fm);
+			out.push_back(fw);
 			continue;
 		}
+
+		tref value = content(with);
+		TAU_TRY(auto b, adt_resolve_term<node>(value, reg, scopes));
+		auto refuse = [&](const char* msg) {
+			return r.with_error(code::type_error, msg,
+				{{label::name, tau::get(match).to_str()},
+				 {label::value, tau::get(with).to_str()}});
+		};
+		if (!b.members.empty()) {
+			if (!a.matches(b.members))
+				return refuse("a tuple is replaced by a tuple of other members");
+		} else if (b.constant && !tau::get(value).has_child())
+			b.broadcast = with;
+		else if (b.head && b.kind == adt_resolution<node>::k_not_adt
+			&& !tau::get(b.head).is(tau::uconst_name)
+			&& !adt_flatten_find_child<node>(value, tau::typed)
+			&& !adt_flatten_find_child<node>(value, tau::member_path))
+			b.flat_name = adt_flatten_head_str<node>(b.head);
+		else return refuse("a tuple is replaced member by member: "
+			"replace it by 0, 1 or a variable of its type");
+
 		changed = true;
-		// the replacement of each member, in the order of res.members
-		trefs reps;
-		const auto& wc = tau::get(with);
-		tref wcontent = wc.is(tau::bf) && wc.children_size() == 1
-			? wc.first() : nullptr;
-		if (wcontent && (tau::get(wcontent).is(tau::bf_f)
-				|| tau::get(wcontent).is(tau::bf_t))
-			&& !tau::get(wcontent).has_child())
-		{
-			reps.assign(res.members.size(), with);
-		} else if (tref wv = var_of(with); wv) {
-			TAU_TRY(adt_resolution<node> wres,
-				adt_resolve_var<node>(wv, reg, scopes));
-			if (wres.kind == adt_resolution<node>::k_partial) {
-				if (!res.matches(wres.members)) return refuse(other_members, match, with);
-				for (auto m : wres.members) reps.push_back(wres.term(m, true));
-			} else if (wres.kind == adt_resolution<node>::k_not_adt
-				&& !adt_flatten_find_child<node>(wv, tau::typed)
-				&& !adt_flatten_find_child<node>(wv, tau::member_path)
-				&& !tau::get(tau::get(wv).first()).is(tau::uconst_name))
-			{
-				// a variable of no type takes the members' paths
-				// and types
-				const std::string base =
-					adt_flatten_describe_var<node>(wv);
-				for (const auto& m : res.members) {
-					std::string name = base;
-					for (size_t sid : m.path) name += "." + dict(sid);
-					reps.push_back(tau::get(tau::bf,
-						adt_flatten_build_flat_var<node>(wres.head,
-							name, m.base_type, true)));
-				}
-			} else return refuse(by_member, match, with);
-		} else return refuse(by_member, match, with);
-		for (size_t k = 0; k < res.members.size(); ++k) {
-			const auto& m = res.members[k];
-			out.push_back(res.term(m, true));
-			out.push_back(reps[k]);
+		for (auto m : a.members) {
+			out.push_back(a.term(m, true));
+			out.push_back(b.term(m, true));
 		}
 	}
-	if (!changed) return r.with_value(n);
-	return r.with_value(tau::get_typed(t.get_type(), out, t.get_ba_type()));
+	return r.with_value(changed ? tau::get_typed(t.get_type(), out, t.get_ba_type()) : n);
 }
 
 // Generic dispatch: quantifiers and `=`/`!=` are special-cased,
