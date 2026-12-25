@@ -379,7 +379,8 @@ a question without time, and the numbers quantified over time stay in front: `ex
 sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of `sometimes
 (o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits. Nothing is
 written out over the values of a type, and one `always` or several, in any order, give the
-same question. Where a rule says less at an early step, a `sometimes` may hold there and
+same question. A `sometimes` below another one that asks only for a later step is asked
+by itself: `sometimes (sometimes A && [t >= 4])` holds where `sometimes A` does. Where a rule says less at an early step, a `sometimes` may hold there and
 at no late step: a yes to the question is an answer then, a no is not, and the game
 decides. The parts are asked one by one: F where one part is F, also beside one the
 algebra leaves undecided, and T only where all are T. Where a part has a product of two

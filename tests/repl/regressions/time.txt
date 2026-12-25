@@ -1711,3 +1711,13 @@ value_of_the_step_is_one_value
 	> b : bv[1] := in file("b")
 	> o : bv[1] := out console
 	> realizable G ([t >= 1] -> (a[1] = 1 && b[t] = 0 -> o[t] = 1)) && G ([t >= 1] -> (b[t-1] = 0 && a[1] = 0 -> o[t] = 0))
+
+# From step 4 on the inner goal is still to come: it is met at a later step as well.
+sometimes_from_a_step_on_of_a_sometimes
+	right T
+	> sat F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
+
+# o1 and o2 are 1 at two steps, and never at one.
+sometimes_of_two_sometimes_that_never_meet
+	right T
+	> sat (F (F o1[t]:bv[1] = 1 && F o2[t]:bv[1] = 1)) && G (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0)
