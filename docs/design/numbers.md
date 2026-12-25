@@ -88,6 +88,18 @@ bits one: 255 in `bv[8]`, -1 in `int[8]`, a NaN in a float. At `bv` this is an o
 At the new types it cannot be written. On an *input stream* every decimal is the number
 it names, `1` included, since programs send decimals.
 
+## Which solution plain `solve` prints
+
+`solve_paths` leaves equations of an arithmetic type together. Reading `x = t` as an
+assignment first would give every input of `t` left free by the other equations all
+ones. Instead, `solve_arithmetic_partition` substitutes known constants, then chooses
+how to solve what remains. Pure equalities within `lgrs-max-vars` start with all
+bits set. A remaining arithmetic operation calls for the bitvector solver's model.
+
+In two bits `x = {0} + u` reduces to `x = u`, so both get 3. In `x = {0} - u` the
+difference remains and the model gives both 0. There is no general preference for
+zero in arithmetic. In four bits `x + u = {3}` gives `x = 4` and `u = 15`.
+
 ## Floating point
 
 **One implementation of the operations, used three times.** `float_core.h` computes IEEE
