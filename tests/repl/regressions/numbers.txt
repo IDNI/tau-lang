@@ -997,12 +997,10 @@ zero_quotient_in_a_predicate_keeps_its_divisor_condition
 	> q2z(a:bv[2]) := a = {0}:bv[2]
 	> sat ex x:bv[2] (x = 0 && q2z(0 / x))
 
-# Two pairs of one substitution have nothing to do with each other: x becomes a value of sbf,
-# y one of bv[1]. The sum beside them has its own type.
+# Untyped expressions carry the default type tau, so x and y are of type tau before anything
+# is put in for them, and a value of sbf or bv[1] does not fit. The sum beside them changes nothing.
 two_pairs_of_a_substitution_beside_a_sum
-	open
-	right ends
-	right no rejected|Incompatible
+	right text Substitution rejected: the result is not well-typed
 	> s (x = 0 && y = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
 
 # With the two types given in the input there is no default to decide.
