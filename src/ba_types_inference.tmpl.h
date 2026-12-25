@@ -853,27 +853,6 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 	return types.at(canonized) == untyped_type_id<node>();
 }
 
-// A bare call in a predicate's fallback is a formula.
-template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_predicate_fallback(
-		type_scoped_resolver<node>& resolver, tref n,
-		const type_inference_options& options) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// First we update the ba_constant, the variables and bf_t/bf_f in the rr and
-	// close the body scope
-	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (!std::holds_alternative<tref>(updated)) return updated;
-	auto sym = tt(std::get<tref>(updated)) | tau::sym | tt::ref;
-	auto ref_args = tt(std::get<tref>(updated)) | tau::ref_args | tt::ref;
-	auto fallback = tt(std::get<tref>(updated)) | tau::fp_fallback | tt::first | tt::ref;
-	if (is<node, tau::ref>(fallback))
-		fallback = tau::get(tau::wff, tau::get(tau::wff_ref, fallback));
-	fallback = tau::get(tau::fp_fallback, fallback);
-	return tau::get(tau::ref, { sym, ref_args, fallback });
-}
-
 // Rewraps a rec_relation classified as functional: retypes its
 // constants, bf_t/bf_f and variables via update(), strips head/body
 // annotations and any parser-given wff_ref wrapper (see below), wraps
@@ -996,24 +975,6 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 				? tau::get(tau::wff, tau::get(tau::wff_ref, body))
 				: body;
 	return tau::get(tau::rec_relation, { new_head, new_body });
-}
-
-// Rewraps a standalone predicate reference: retypes its variables via
-// update(), then wraps it in wff > wff_ref unless @p parent is already
-// a wff_ref providing that wrapper.
-template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_predicate_ref(
-		type_scoped_resolver<node>& resolver, tref n, tref parent,
-		const type_inference_options& options) {
-	using tau = tree<node>;
-
-	// First we update the variables in the ref
-	auto updated = update<node>(resolver, n, { tau::variable }, options);
-	if (!std::holds_alternative<tref>(updated)) return updated;
-	// Finally, we wrap the new ref accordingly
-	return is<node, tau::wff_ref>(parent)
-		? std::get<tref>(updated)
-		: tau::get(tau::wff, tau::get(tau::wff_ref, std::get<tref>(updated)));
 }
 
 // The parameter types of definitions by signature, one per position, 0
