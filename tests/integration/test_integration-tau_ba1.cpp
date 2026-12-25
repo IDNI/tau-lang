@@ -271,3 +271,91 @@ TEST_SUITE("tau_ba constants: sugar connectives") {
 		CHECK (normalize_and_check(sample, tau::wff_f));
 	}
 }
+
+// The Boolean operators make the implicit `always` of each operand explicit
+// and combine the operands without normalizing them.
+TEST_SUITE("operators: implicit always of the operands") {
+
+	using tau_t = tau_ba<TAU_PACK_BASE_BAS>;
+
+	tref main_of(const tau_t& x) { return x.nso_rr.main->get(); }
+
+	// Both kinds of an element: a set of programs, and a formula.
+	const bool kinds[] = { true, false };
+
+	tau_t of_kind(const tau_t& x, bool program) {
+		return program ? tau_t::lift(x) : x;
+	}
+
+	TEST_CASE("an operator does not normalize its operands") {
+		tau_t x(parse_wff_or_fail("(o1[t] = 0 || o2[t] = 0) && o3[t] = 0"));
+		tau_t y(parse_wff_or_fail(
+			"(always o4[t] = 0) || (sometimes o5[t] = 0)"));
+		CHECK( matches_wff_mod_and_or(main_of(x & y),
+			"(always ((o1[t] = 0 || o2[t] = 0) && o3[t] = 0))"
+			" && ((always o4[t] = 0) || (sometimes o5[t] = 0))") );
+		tau_t a(parse_wff_or_fail("always o1[t] = 0"));
+		tau_t b(parse_wff_or_fail("sometimes o1[t] != 0"));
+		// mains that are each other's negation meet in zero
+		CHECK( is_tau_syntactic_zero(a & b) );
+	}
+
+	// A run compares a constant as it was read with its normal form.
+	TEST_CASE("a formula and its normal form differ by nothing") {
+		tau_t x(spec_or_fail("(always o1[t] = 0)"
+			" && ((always o2[t] = 0) || (sometimes o1[t] != 0))."));
+		auto n = normalize_tau(x);
+		REQUIRE( n.has_value() );
+		CHECK( !tau::subtree_equals(main_of(*n), main_of(x)) );
+		CHECK( is_tau_syntactic_zero(x + *n) );
+		CHECK( is_tau_syntactic_zero(*n + x) );
+		CHECK( !is_tau_syntactic_zero(
+			x + tau_t(spec_or_fail("always o1[t] = 0."))) );
+	}
+
+	TEST_CASE("an operand holding only since is under one always") {
+		tau_t s(parse_wff_or_fail("(o1[t] = 0) S (o2[t] = 0)"));
+		tau_t f(parse_wff_or_fail("sometimes o3[t] = 0"));
+		tref placed = parse_wff_or_fail(
+			"always ((o1[t] = 0) S (o2[t] = 0))");
+		for (bool program : kinds) {
+			CAPTURE( program );
+			const tau_t ks = of_kind(s, program), kf = of_kind(f, program);
+			CHECK( matches_tree_mod_and_or(main_of(~ks),
+				tau::build_wff_neg(placed)) );
+			CHECK( matches_wff_mod_and_or(main_of(ks | kf),
+				"(always ((o1[t] = 0) S (o2[t] = 0)))"
+				" || (sometimes o3[t] = 0)") );
+			CHECK( matches_tree_mod_and_or(main_of(ks + kf),
+				tau::build_wff_xor(placed, main_of(f))) );
+		}
+	}
+
+	TEST_CASE("a bare operand beside a sometimes operand gets its always") {
+		tau_t o(parse_wff_or_fail("o1[t] = 0"));
+		tau_t f(parse_wff_or_fail("sometimes o2[t] = 0"));
+		CHECK( matches_wff_mod_and_or(main_of(o & f),
+			"(always o1[t] = 0) && (sometimes o2[t] = 0)") );
+		for (bool program : kinds) {
+			CAPTURE( program );
+			CHECK( matches_wff_mod_and_or(
+				main_of(of_kind(o, program) | of_kind(f, program)),
+				"(always o1[t] = 0) || (sometimes o2[t] = 0)") );
+		}
+	}
+
+	TEST_CASE("a main without a temporal variable gets no temporal operator") {
+		tau_t x(parse_wff_or_fail("always x = 0"));
+		tau_t y(parse_wff_or_fail("sometimes y = 0"));
+		for (bool program : kinds) {
+			CAPTURE( program );
+			tref n = main_of(~of_kind(x, program));
+			CHECK( !tau::get(n).find_top(is_temporal_quantifier<node_t>) );
+			CHECK( matches_tree_mod_and_or(n,
+				tau::build_wff_neg(parse_wff_or_fail("x = 0"))) );
+		}
+		tref c = main_of(x & y);
+		CHECK( !tau::get(c).find_top(is_temporal_quantifier<node_t>) );
+		CHECK( matches_wff_mod_and_or(c, "x = 0 && y = 0") );
+	}
+}

@@ -1,0 +1,36 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The entry points of the normalizer, the quantifier elimination and the
+// solver for the pack's node, for the platforms where
+// src/test_pack_instances.def holds nothing. The helpers of the tests call
+// them, so without these lines every test TU compiles the whole pipeline
+// again: two thirds of its time and a third of its memory. Every signature is
+// spelled as the function is declared, so it reads the same on every platform.
+//
+// Each line is TAU_TEST_PACK_INST(shard, signature...), expanded by
+// extern_template_test_pack.h and src/instantiate_test_pack_<shard>.cpp. The
+// functions share most of what they call, so one shard holds them all.
+
+TAU_TEST_PACK_INST(1, result<tref> normalizer<test_node_t>(const rr<test_node_t>&))
+TAU_TEST_PACK_INST(1, result<tref> normalizer<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, tref nso_rr_apply<test_node_t>(const rewriter::rule&, const tref&))
+TAU_TEST_PACK_INST(1, tref nso_rr_apply<test_node_t>(const rewriter::rules&, tref))
+TAU_TEST_PACK_INST(1, result<tref> nso_rr_apply<test_node_t>(const rr<test_node_t>&))
+TAU_TEST_PACK_INST(1, result<tref> calculate_all_fixed_points<test_node_t>(const rr<test_node_t>&))
+TAU_TEST_PACK_INST(1, result<tref> normalize<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> normalize_ba<test_node_t>(tref, bool))
+TAU_TEST_PACK_INST(1, result<tref> normalize_non_temp<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> normalize_with_temp_simp<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> pin_written_warm_ups<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> sometimes_as_negated_always<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> syntactic_formula_simplification<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, tref syntactic_path_simplification<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<tref> anti_prenexing::anti_prenex<test_node_t>(tref, const anti_prenexing::keep_functional_fn<test_node_t>&, std::chrono::steady_clock::duration))
+TAU_TEST_PACK_INST(1, result<bool> is_non_temp_nso_satisfiable<test_node_t>(tref))
+TAU_TEST_PACK_INST(1, result<bool> are_nso_equivalent<test_node_t>(tref, tref))
+TAU_TEST_PACK_INST(1, result<bool> is_nso_impl<test_node_t>(tref, tref))
+TAU_TEST_PACK_INST(1, result<bool> are_tau_equivalent<test_node_t>(tref, tref))
+TAU_TEST_PACK_INST(1, result<bool> is_tau_impl<test_node_t>(tref, tref))
+TAU_TEST_PACK_INST(1, result<tref> simp_tau_unsat_valid<test_node_t>(tref, int_t, bool, bool))
+TAU_TEST_PACK_INST(1, result<solution<test_node_t>> solve<test_node_t>(tref, solver_options))
+TAU_TEST_PACK_INST(1, result<std::optional<solution<test_node_t>>> solve<test_node_t>(const equations<test_node_t>&, const solver_options&))

@@ -16,7 +16,7 @@ using namespace idni::tau_lang;
 namespace {
 
 // The nonemptiness verdict of the program-set expression @p term spells,
-// parsed with the hooks off (on, two tau constants fold into one).
+// parsed with the hooks off, so it is compiled as written.
 std::optional<bool> nonempty(const char* term) {
 	tref t = nullptr;
 	{
@@ -790,6 +790,19 @@ TEST_SUITE("semantic operators") {
 		CHECK( nonempty(("(" + lhs + ") & (" + rhs + ")").c_str()) == F );
 		CHECK( api_verdict(api<node_t>::sat("-(" + C + " &&& " + Z
 			+ ") &&& " + C + " &&& " + Z)) == F );
+	}
+
+	// every program meets T and none meets F, so -T is the empty set and
+	// -F the set of every program
+	PS_CASE("the complements of T and F") {
+		CHECK( api_verdict(api<node_t>::realizable("-T")) == F );
+		CHECK( api_verdict(api<node_t>::sat("-T")) == F );
+		CHECK( api_verdict(api<node_t>::unsat("-T")) == T );
+		CHECK( api_verdict(api<node_t>::valid("-T")) == F );
+		CHECK( api_verdict(api<node_t>::realizable("-F")) == T );
+		CHECK( api_verdict(api<node_t>::sat("-F")) == T );
+		CHECK( api_verdict(api<node_t>::unsat("-F")) == F );
+		CHECK( api_verdict(api<node_t>::valid("-F")) == T );
 	}
 
 	// syntactic binds more strongly than semantic: a &&& b && c is

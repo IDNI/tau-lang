@@ -19,8 +19,8 @@ add_repl_test(get_cmd-lists_spec_size_warn_off "get" "spec-size-warn: *0")
 
 # --- bare `get` prints every limit option (covers the limit_printers map) ----
 foreach(opt block-max-splits block-max-rounds ba-decision-pins
-		block-squeeze-cap
-		max-simplify-rounds max-def-passes max-enum-steps max-probe-steps
+		block-squeeze-cap normalize-timeout
+		max-def-passes max-enum-steps max-probe-steps
 		max-rewrite-rounds gc-min-size gc-growth-factor spec-size-warn
 		max-consistency-subsets cache-bound max-cover-products)
 	add_repl_test(get_cmd-all_lists_${opt} "get" "${opt}: ")

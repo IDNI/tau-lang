@@ -343,9 +343,13 @@ add_raw_repl_test(compile_verb-aiger_refuses_wide_streams
 add_raw_repl_test(compile_verb-aiger_refuses_update_stream
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = u[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"does not take the update stream u" NO_FAIL_REGEX REQUIRES hostfs)
-add_raw_repl_test(compile_verb-aiger_refuses_product
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
+add_raw_repl_test(compile_verb-aiger_refuses_wide_sum
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = (bv[1]) ((bv[2]) i1[t]:bv[1] + (bv[2]) i2[t]:bv[1]))\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"takes atoms over bits only" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+# at one bit a product is the conjunction of its factors
+add_raw_repl_test(compile_verb-aiger_takes_product
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"aag [0-9]+ 2 [0-9]+ 1 [0-9]+\n.*i[01] i1\n.*o0 o1" REQUIRES hostfs ltlsynt)
 # -o names the circuit, and a spec from stdin writes a.aag
 add_raw_repl_test(compile_verb-aiger_output_path
 	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/c.aag\" && head -1 \"$d/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"

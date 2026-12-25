@@ -603,25 +603,27 @@ add_repl_test(ltl_features-assume_guarantee_response_realizable
 # The arbiter of five clients, each request served under the assumption that
 # each client lets go infinitely often. One proposition stands for both
 # values of each bv[1] stream, so ltlsynt sees five inputs and five outputs
-# and the verdict takes seconds, well within the timeout. Its strategy has
+# and the verdict takes less than a second. Its strategy has
 # about 145 states. Their one-hot encoding, a left fold of 10,440
 # exclusions, overflowed the stack after the verdict was printed; in binary
 # they take 8 state bits and the encoding fits the bounds that guard the
 # stack (ltl_executable_max_depth, ltl_executable_max_width), so the
 # self-check runs the program of the verdict and finds nothing: no warning
-# that it did not run or stopped, no finding, no crash.
+# that it did not run or stopped, no finding, no crash. The timeout is for
+# that run, which takes 9 s on a fast machine and over 90 s on a slow
+# Windows runner.
 set(_tau_arbiter_self_check_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|self-check did not run|self-check stopped at step|contradicts itself|Segmentation fault|core dumped|Aborted")
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G(!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
-	": T" REQUIRES ltlsynt TIMEOUT 30
+	": T" REQUIRES ltlsynt TIMEOUT 300
 	FAIL_REGEX "${_tau_arbiter_self_check_fail}")
 # The same arbiter with its exclusion written o_a = 0 || o_b = 0: over bv[1]
 # o_a = 0 is the negation of the grants' o_a = 1, and the hybrid split takes
-# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, it took 86 s. Its
-# self-check runs and finds nothing, as above.
+# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, its verdict took
+# 86 s. Its self-check runs and finds nothing, as above.
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spelling
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G((o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
-	": T" REQUIRES ltlsynt TIMEOUT 30
+	": T" REQUIRES ltlsynt TIMEOUT 300
 	FAIL_REGEX "${_tau_arbiter_self_check_fail}")
 # Only the comparison another proposition holds leaves its subformula: of a
 # hundred one-bit streams one is a goal too, and the other 99 comparisons

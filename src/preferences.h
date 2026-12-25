@@ -55,7 +55,9 @@ struct preference_order {
  * preference is dropped when its stream or its value is no single term,
  * when its type conflicts with the spec, when it makes the spec
  * unrealizable, or when its realizability comes back undecided; when the
- * spec is unrealizable already, the report says so instead of either. The
+ * spec is unrealizable already, the report says so instead of either. A
+ * spec that is a set of programs (`-S`, `S1 &&& S2`, `S1 ||| S2`) is a term
+ * and takes no clause: every preference is dropped. The
  * report keeps each dropped preference as a rejected candidate that names
  * it and says why. Runs one realizability check per entry, and one of the
  * spec alone when a candidate is unrealizable or undecided.
@@ -73,6 +75,8 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 	result<tref> r;
 	TAU_LOG_TRACE << "apply_preferences/spec: " << LOG_FM(spec);
 	tref strengthened = spec;
+	// only a formula has a conjunction with the clause of a preference
+	const bool takes_clauses = tau::get(spec).is(tau::wff);
 	// Whether the spec alone is realizable, decided once and only when a
 	// candidate comes back unrealizable or undecided: no preference can be
 	// blamed for that when the spec is unrealizable without any. A spec
@@ -102,6 +106,12 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 			TAU_LOG_DEBUG << "Preference " << named << " dropped: " << why;
 			append_rejected_candidate(r, why, named, std::move(cand));
 		};
+		if (!takes_clauses) {
+			drop("the preference is dropped: the spec is a term (a set "
+				"of programs, say), and only a formula takes a "
+				"preference");
+			continue;
+		}
 		// The clause G(var[t] = value), built from the stream and the
 		// value, each read as one term: a value cannot close the clause
 		// and add one of its own.

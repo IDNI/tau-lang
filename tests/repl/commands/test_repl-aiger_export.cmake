@@ -15,17 +15,18 @@ function(add_aiger_refusal_test name spec term)
 		"takes atoms over bits only [^\n]*\\(value=${term}\\)"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endfunction()
-set(_aiger_product "i1\\[t\\]:bv\\[1\\]\\*i2\\[t\\]:bv\\[1\\]")
-add_aiger_refusal_test(refuses_complement_of_a_product
-	"G(o1[t]:bv[1] = (i1[t]:bv[1] * i2[t]:bv[1])'\\'')" "${_aiger_product}")
-add_aiger_refusal_test(refuses_product_on_the_left
-	"G(i1[t]:bv[1] * i2[t]:bv[1] = o1[t]:bv[1])" "${_aiger_product}")
-add_aiger_refusal_test(refuses_product_beside_an_or
-	"G(o1[t]:bv[1] = (i3[t]:bv[1] | (i1[t]:bv[1] * i2[t]:bv[1])))"
-	"${_aiger_product}")
-add_aiger_refusal_test(refuses_product_in_a_data_subformula
-	"G(F(o1[t]:bv[1] = 1 && o2[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1]))"
-	"${_aiger_product}")
+set(_aiger_sum "(bv[1]) ((bv[2]) i1[t]:bv[1] + (bv[2]) i2[t]:bv[1])")
+set(_aiger_sum_named "\\(bv\\[1\\]\\) \\(\\(bv\\[2\\]\\) i1\\[t\\]:bv\\[1\\]\\+\\(bv\\[2\\]\\) i2\\[t\\]:bv\\[1\\]\\)")
+add_aiger_refusal_test(refuses_complement_of_a_wide_sum
+	"G(o1[t]:bv[1] = (${_aiger_sum})'\\'')" "${_aiger_sum_named}")
+add_aiger_refusal_test(refuses_wide_sum_on_the_left
+	"G(${_aiger_sum} = o1[t]:bv[1])" "${_aiger_sum_named}")
+add_aiger_refusal_test(refuses_wide_sum_beside_an_or
+	"G(o1[t]:bv[1] = (i3[t]:bv[1] | (${_aiger_sum})))"
+	"${_aiger_sum_named}")
+add_aiger_refusal_test(refuses_wide_sum_in_a_data_subformula
+	"G(F(o1[t]:bv[1] = 1 && o2[t]:bv[1] = ${_aiger_sum}))"
+	"${_aiger_sum_named}")
 add_aiger_refusal_test(refuses_uninterpreted_constant
 	"G(o1[t]:bv[1] = <:c>:bv[1])" "<:c>:bv\\[1\\]")
 
@@ -48,8 +49,12 @@ add_raw_repl_test(aiger_export-two_step_history
 if(NOT WIN32 AND NOT EMSCRIPTEN)
 	foreach(_name far_lookback lookback_of_a_million_steps)
 		set(_steps 100000)
+		# ltlsynt takes about 700 bytes of stack for each step, and macOS
+		# gives a process 64 MiB at most
+		if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+			set(_steps 10000)
+		endif()
 		if(_name STREQUAL "lookback_of_a_million_steps")
-			# more stack than macOS gives a process
 			if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 				continue()
 			endif()

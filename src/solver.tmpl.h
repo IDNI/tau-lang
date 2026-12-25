@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SOLVER_TMPL_H__
+#define __IDNI__TAU__SOLVER_TMPL_H__
+
 #include <sstream>
 
 #include "ba_reading.h"
@@ -731,7 +734,8 @@ bool is_minterm_literal(tref n) {
 }
 
 /**
- * @brief Coefficient of a minterm m, given as a term or as m != 0.
+ * @brief Coefficient of a minterm m, given as a term or as m != 0, its
+ * constants merged into one.
  * Remove just the variable literals from the product. A ground factor
  * can retain its operations, in particular a complement of a Tau constant.
  * Taking the constant leaves of that factor would lose the complement.
@@ -743,7 +747,7 @@ tref get_constant(minterm m, size_t type_id) {
 	if (tref term = tt(m) | tau::bf_neq | tau::bf | tt::ref) m = term;
 	trefs factors = get_cnf_bf_clauses<node>(m);
 	std::erase_if(factors, is_minterm_literal<node>);
-	return build_bf_and<node>(factors, type_id);
+	return fuse_constants<node>(build_bf_and<node>(factors, type_id));
 }
 
 /**
@@ -803,8 +807,7 @@ result<tref> minterm_coefficient_value(tref cte) {
 		return t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant);
 	};
 	if (!is_value(cte)) {
-		use_hooks_guard<node> hooks_on(true);
-		cte = tau::reget(cte);
+		cte = fuse_constants<node>(cte);
 		if (!is_value(cte)) {
 			TAU_TRY(cte, solver_reduce<node>(cte));
 			if (!is_value(cte))
@@ -812,9 +815,9 @@ result<tref> minterm_coefficient_value(tref cte) {
 					"the minterm coefficient did not reduce to a constant");
 		}
 	}
-	// The tree operators on two BA constants can wrap a closed expression
-	// directly, bypassing the constant-folding hook. An algebra whose zero
-	// test reads a literal needs that expression evaluated first.
+	// Merging the constants computes their operation and normalizes nothing.
+	// An algebra whose zero test reads a literal needs the value evaluated
+	// first.
 	if (tau::get(cte).child_is(tau::ba_constant)) {
 		TAU_TRY(cte, normalize_ba<node>(cte));
 	}
@@ -842,7 +845,8 @@ result<bool> minterm_is_zero(const tree<node>& product) {
  * Precondition: @p disjoint is already pairwise disjoint in this sense.
  * @param options type_id selects the algebra of the coefficients;
  * splitter_one must be set for splitting a coefficient equal to 1.
- * @return The enlarged system, or nullopt when a required splitter is
+ * @return The enlarged system, or nullopt when the coefficient of @p m is
+ * zero once its constants are merged, or when a required splitter is
  * missing or degenerates to 0: solve_minterm_system then decides by
  * solve_minterms_on_parts, so nullopt here is no answer of its own.
  */
@@ -857,8 +861,13 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 
 	LOG_TRACE << "add_minterm_to_disjoint/disjoint: " << LOG_VAL(disjoint);
 	LOG_TRACE << "add_minterm_to_disjoint/m: " << LOG_FM(m);
+	tref new_m = fuse_constants<node>(m);
+	if (tau::get(new_m).equals_F()) {
+		LOG_DEBUG << "Coefficient is zero once merged, no solution: "
+			<< LOG_FM(m);
+		return r.with_value(std::nullopt);
+	}
 	minterm_system<node> new_disjoint;
-	tref new_m = m;
 
 	for (tref d : disjoint) {
 		auto new_m_exp = get_exponent<node>(new_m);
@@ -969,9 +978,10 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
  * other have pairwise disjoint coefficients, by folding add_minterm_to_disjoint
  * over its elements (preparing Corollary 3.2's construction in
  * solve_minterm_system).
- * @return nullopt when a required splitter is missing or degenerate
- * (propagated from add_minterm_to_disjoint), which asks
- * solve_minterm_system for the search over parts.
+ * @return nullopt when a coefficient is zero once merged or a required
+ * splitter is missing or degenerate (propagated from
+ * add_minterm_to_disjoint), which asks solve_minterm_system for the search
+ * over parts.
  */
 template <NodeType node>
 result<std::optional<minterm_system<node>>> make_minterm_system_disjoint(
@@ -4872,10 +4882,10 @@ static result<tref> bind_solve_captures(tref form) {
 // constant of a point type (a named point is one value everywhere).
 // @p form with each free capture bound by an ex, as a variable named as the
 // capture (a name no variable written can have) of the type of the
-// comparisons that read it, tau when they leave it untyped. A free capture
-// is no variable of the answer (beyond_solution): a solution holds of
-// @p form when some values of its free captures make it hold. A capture
-// read by comparisons of two types stays free.
+// comparisons that read it, the default type when they leave it untyped. A
+// free capture is no variable of the answer (beyond_solution): a solution
+// holds of @p form when some values of its free captures make it hold. A
+// capture read by comparisons of two types stays free.
 template <NodeType node>
 static tref close_free_captures(tref form) {
 	using tau = tree<node>;
@@ -4886,7 +4896,7 @@ static tref close_free_captures(tref form) {
 	{
 		size_t t = find_ba_type<node>(atom);
 		if (!t || t == untyped_type_id<node>())
-			t = tau_type_id<node>();
+			t = default_type_id<node>();
 		for (tref c : tau::get(atom).select_all(is<node, tau::capture>))
 			types[tau::get(c).to_str()].insert(t);
 	}
@@ -5037,3 +5047,5 @@ result<solution<node>> solve(const trefs& forms, solver_options options) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SOLVER_TMPL_H__

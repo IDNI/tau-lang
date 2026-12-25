@@ -295,7 +295,9 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-linux-${{ matrix.name }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 170 }}
+    # The default pack takes 165 min on 4 cores when it starts cold, with no
+    # package of its own in the store and no compiler cache.
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 210 }}
     # The default entry publishes the tau-wheel package, which no other job
     # builds.
     permissions:
@@ -419,7 +421,8 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-linux-devel
       cancel-in-progress: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
+    # A cold start takes about 150 min on 4 cores: the tests begin after 97.
+    timeout-minutes: 210
     permissions:
       contents: read
       packages: write
@@ -654,8 +657,8 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-linux-asan
       cancel-in-progress: true
     runs-on: ubuntu-24.04
-    # A cold build and the suite take about 140 min on 4 cores.
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 240 }}
+    # A cold start takes about 300 min on 4 cores: the tests begin after 217.
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -788,7 +791,8 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-linux-arm64
       cancel-in-progress: true
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 120 }}
+    # A cold start takes about 145 min on 4 cores: the tests begin after 108.
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 210 }}
     permissions:
       contents: read
       packages: write
@@ -906,8 +910,13 @@ jobs:
           ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
+      # The test jobs build without LTO, which moves the parser SDK id. The
+      # package workflows build with it and read their entry from the registry.
       - name: Resolve the store packages
-        run: ./dev preset release-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+        run: |
+          for lto in ON OFF; do
+            ./dev preset release-all --configure-only -DTAU_LTO=$lto -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+          done
 
       # Saved even after a failure, so the next run keeps what did resolve.
       - name: Save the dependency store (~/.tau/store)
@@ -928,7 +937,7 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-macos-x86_64-${{ matrix.shard }}
       cancel-in-progress: true
     runs-on: macos-15-intel
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -1015,7 +1024,7 @@ jobs:
           ccache --zero-stats
           mkdir -p "$CLANG_CRASH_DIAGNOSTICS_DIR"
           ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
-            -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
+            -DTAU_LTO=OFF -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       # The suite above ran the binding under Python 3.14. The same tree runs
@@ -1037,11 +1046,15 @@ jobs:
           && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
-      - name: Collect the compiler crash reports
+      # The system writes a report with the stack trace when the compiler, or a
+      # Spot tool that a test runs, crashes.
+      - name: Collect the crash reports
         if: failure()
         run: |
           d="${{ runner.temp }}/clang-crash"
-          cp ~/Library/Logs/DiagnosticReports/clang* "$d"/ 2>/dev/null || true
+          for p in clang ltlsynt autfilt ltlfilt ltl2tgba; do
+            cp ~/Library/Logs/DiagnosticReports/"$p"* "$d"/ 2>/dev/null || true
+          done
           ls -la "$d"
           for f in "$d"/*.ips "$d"/*.crash; do
             [ -f "$f" ] || continue
@@ -1049,11 +1062,11 @@ jobs:
             cat "$f"
           done
 
-      - name: Upload the compiler crash reproducers
+      - name: Upload the crash reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-x86_64-clang-crash-${{ matrix.shard }}
+          name: macos-x86_64-crash-reports-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
@@ -1115,8 +1128,13 @@ jobs:
           ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
+      # The test jobs build without LTO, which moves the parser SDK id. The
+      # package workflows build with it and read their entry from the registry.
       - name: Resolve the store packages
-        run: ./dev preset release-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+        run: |
+          for lto in ON OFF; do
+            ./dev preset release-all --configure-only -DTAU_LTO=$lto -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+          done
 
       # Saved even after a failure, so the next run keeps what did resolve.
       - name: Save the dependency store (~/.tau/store)
@@ -1129,12 +1147,17 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
-  # A macOS runner compiles a test file in about four core-minutes and links
-  # each suite under LTO in over a minute, so the whole suite after a change
-  # to a header every suite includes takes more than the five hours a job
-  # has. Each architecture runs as two shards of about half the compile and
-  # link each: the unit and API suites, and the integration, algebra and
-  # REPL suites with the bindings. Both build the library and tau.
+  # The whole suite takes more than the six hours a job has after a change to
+  # a header every suite includes: a test file takes four to six core-minutes
+  # on an Intel runner and about two on an arm64 one. Each architecture runs
+  # as two shards of about half the compiles each: the unit and API suites,
+  # and the integration, algebra and REPL suites with the bindings. Both
+  # build the library and tau.
+  #
+  # The jobs build without LTO. Apple clang has no fat LTO objects, so the
+  # library would hold bitcode alone, and the link of each suite and of each
+  # artifact a test compiles would generate its machine code again: over four
+  # core-minutes a link, two hours of an Intel shard.
   macos-arm64:
     name: macOS arm64 · tests (${{ matrix.shard }})
     needs: [guard, macos-arm64-store]
@@ -1142,7 +1165,7 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-macos-arm64-${{ matrix.shard }}
       cancel-in-progress: true
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -1161,8 +1184,10 @@ jobs:
               -DTAU_BUILD_TESTS=OFF -DTAU_BUILD_INTEGRATION=ON
               -DTAU_BUILD_REPL_TESTS=ON
     env:
-      # macos-15 runners are 3-core arm64
-      TAU_BUILD_JOBS: 3
+      # macos-15 runners are 3-core arm64 with 7 GB, about 4 of them free, and
+      # a suite takes up to 2 GB to compile. Beyond that the runner swaps, and
+      # a file of one minute takes twenty.
+      TAU_BUILD_JOBS: 2
       # One test per core. The 7 GB runner shows 3 to 4 GB free or
       # reclaimable at configure time, which the memory rule of
       # cmake/tau-jobs.cmake would give 1 or 2 tests, and the suite takes
@@ -1231,9 +1256,15 @@ jobs:
         run: |
           ccache --zero-stats
           mkdir -p "$CLANG_CRASH_DIAGNOSTICS_DIR"
-          ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
-            -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          build() {
+            ./dev preset ${{ inputs.build_type || 'release' }}-all "$@" \
+              -DTAU_LTO=OFF -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          }
+          # A file of the heavy pool takes 3 to 5 GB to compile, so nothing
+          # compiles beside one.
+          build --target tau_heavy_targets -DTAU_BUILD_JOBS=1
+          build run --keep-cache -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       # The suite above ran the binding under Python 3.14. The same tree runs
       # its tests again under 3.15, rebuilding only the module.
@@ -1254,11 +1285,15 @@ jobs:
           && needs.guard.outputs.cache_push == 'true'
         run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
-      - name: Collect the compiler crash reports
+      # The system writes a report with the stack trace when the compiler, or a
+      # Spot tool that a test runs, crashes.
+      - name: Collect the crash reports
         if: failure()
         run: |
           d="${{ runner.temp }}/clang-crash"
-          cp ~/Library/Logs/DiagnosticReports/clang* "$d"/ 2>/dev/null || true
+          for p in clang ltlsynt autfilt ltlfilt ltl2tgba; do
+            cp ~/Library/Logs/DiagnosticReports/"$p"* "$d"/ 2>/dev/null || true
+          done
           ls -la "$d"
           for f in "$d"/*.ips "$d"/*.crash; do
             [ -f "$f" ] || continue
@@ -1266,11 +1301,11 @@ jobs:
             cat "$f"
           done
 
-      - name: Upload the compiler crash reproducers
+      - name: Upload the crash reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-arm64-clang-crash-${{ matrix.shard }}
+          name: macos-arm64-crash-reports-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
@@ -1379,7 +1414,7 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-windows-msvc
       cancel-in-progress: true
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -1627,7 +1662,7 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-windows-arm64-msvc
       cancel-in-progress: true
     runs-on: windows-11-arm
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -1840,7 +1875,9 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-wasm-node
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
+    # A cold start takes about 275 min on 4 cores: the packages take 39 and
+    # the build about 210.
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write
@@ -1931,8 +1968,9 @@ jobs:
       group: ${{ needs.guard.outputs.group }}-wasm-browser
       cancel-in-progress: true
     runs-on: ubuntu-24.04
-    # The job takes 75-85 min on a fast runner and about 155 min on a slow one.
-    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
+    # With a filled compiler cache the job takes 75-155 min. A cold start
+    # builds the suite of the node job again and the page.
+    timeout-minutes: 360
     permissions:
       contents: read
       packages: write

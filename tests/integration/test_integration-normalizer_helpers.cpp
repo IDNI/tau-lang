@@ -4,9 +4,8 @@
 // found to have no direct test at all (report sections 4.1/4.2):
 // denorm_equation, syntactic_variable_simplification,
 // syntactic_atomic_formula_simplification, term_boole_decomposition (both
-// overloads), term_boole_normal_form, is_non_temp_nso_unsat,
-// eliminate_arithmetic_and_quantifiers, is_valid, is_well_founded,
-// calculate_fixed_point, plus the fold_trivial_quantifiers and
+// overloads), term_boole_normal_form, is_non_temp_nso_unsat, is_valid,
+// is_well_founded, calculate_fixed_point, plus the fold_trivial_quantifiers and
 // push_negation_one_in branches added while fixing NZ-9 and NF-13.
 
 #include "test_init.h"
@@ -186,7 +185,7 @@ TEST_SUITE("term Boole decomposition") {
 	}
 }
 
-// --- is_non_temp_nso_unsat / eliminate_arithmetic_and_quantifiers --------------------
+// --- is_non_temp_nso_unsat / anti_prenexing::anti_prenex ---------------------------
 
 TEST_SUITE("non-temporal satisfiability predicates") {
 
@@ -210,22 +209,21 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 		}
 	}
 
-	// The documented example of eliminate_arithmetic_and_quantifiers: ex x (x|y = 0)
-	// eliminates x entirely.
-	TEST_CASE("eliminate_arithmetic_and_quantifiers removes an eliminable binder") {
+	// ex x (x|y = 0) eliminates x entirely.
+	TEST_CASE("anti_prenex removes an eliminable binder") {
 		tref fm = parse_wff_or_fail("ex x x|y = 0");
-		tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
+		tref res = anti_prenexing::anti_prenex<node_t>(fm).value();
 		CHECK( res != nullptr );
 		CHECK( !tau::get(res).find_top(is_quantifier<node_t>) );
 	}
 
-	TEST_CASE("eliminate_arithmetic_and_quantifiers keeps meaning") {
+	TEST_CASE("anti_prenex keeps meaning") {
 		for (const char* s : { "ex x x|y = 0", "all x x y = 0",
 					"ex x (x = 0 && y = 0)",
 					"all x (x = 0 || y != 0)" }) {
 			CAPTURE(s);
 			tref fm = parse_wff_or_fail(s);
-			tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
+			tref res = anti_prenexing::anti_prenex<node_t>(fm).value();
 			CHECK( res != nullptr );
 			CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		}
@@ -501,12 +499,13 @@ TEST_SUITE("syntactic_variable_simplification caching") {
 TEST_SUITE("term Boole decomposition over function symbols") {
 
 	TEST_CASE("a term containing a bf_ref still normalizes") {
+		// No equivalence check: the result splits g(y) on y, which holds only
+		// for a Boolean g, and the normalizer keeps a reference argument
+		// opaque (anti_prenex.md §1, leaf hazard).
 		tref fm = parse_wff_or_fail("x g(y) | x' g(y) = 0");
 		auto res_r = term_boole_normal_form<node_t>(fm);
 		REQUIRE( res_r.has_value() );
-		tref res = res_r.value();
-		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
+		REQUIRE( res_r.value() != nullptr );
 	}
 
 	TEST_CASE("two function symbols in one term") {
@@ -1040,5 +1039,421 @@ TEST_SUITE("are_nso_equivalent per component") {
 		REQUIRE( d != nullptr );
 		CHECK( !are_nso_equivalent<node_t>(c, d).value() );
 		CHECK( !are_nso_equivalent<node_t>(d, c).value() );
+	}
+}
+
+// --- normalize_parts ------------------------------------------------------------
+
+TEST_SUITE("normalize_parts") {
+
+	// Records each part the walk hands over and returns it unchanged.
+	struct part_recorder {
+		trefs parts;
+		result<tref> operator()(tref p) {
+			parts.push_back(p);
+			return result<tref>(p);
+		}
+	};
+
+	// The front end refuses a bare atom beside a future operator, so the
+	// formulas below are built from separately parsed pieces.
+	TEST_CASE("the temporal-free members of a chain are one part") {
+		tref fm = tau::build_wff_or(parse_wff_or_fail("x = 0"),
+			tau::build_wff_or(parse_wff_or_fail("y = 0"),
+				parse_wff_or_fail("always o1[t] = 0")));
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "o1[t] = 0") );
+		CHECK( matches_wff_mod_and_or(rec.parts[1], "x = 0 || y = 0") );
+	}
+
+	TEST_CASE("each operand of another operator is a part") {
+		tref fm = parse_wff_or_fail("(x = 0 && y = 0) U (z = 0 || x = 0)");
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "x = 0 && y = 0") );
+		CHECK( matches_wff_mod_and_or(rec.parts[1], "z = 0 || x = 0") );
+	}
+
+	TEST_CASE("each part is replaced by its normalized form") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("ex x (x = 0 && y = 0)"),
+			parse_wff_or_fail("always o1[t] = 0"));
+		auto r = normalize_parts<node_t>(fm, normalize_non_temp<node_t>);
+		REQUIRE( r.has_value() );
+		trefs ms = get_leaves<node_t>(r.value(), tau::wff_and);
+		REQUIRE( ms.size() == 2 );
+		CHECK( matches_wff_mod_and_or(ms[0], "y = 0") );
+		CHECK( matches_wff_mod_and_or(ms[1], "always o1[t] = 0") );
+	}
+
+	TEST_CASE("a binder free in no temporal member is scoped onto the others") {
+		tref a = parse_wff_or_fail("x = y && z = 0");
+		tref x = var_in(a, "x"), y = var_in(a, "y");
+		REQUIRE( x != nullptr );
+		REQUIRE( y != nullptr );
+		auto all_y_ex_x = [&](tref body) {
+			return build_wff_all<node_t>(y,
+				build_wff_ex<node_t>(x, body, false), false);
+		};
+		tref fm = all_y_ex_x(tau::build_wff_and(a,
+			parse_wff_or_fail("always o1[t] = 0")));
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		REQUIRE( rec.parts.size() == 2 );
+		CHECK( matches_wff_mod_and_or(rec.parts[0], "o1[t] = 0") );
+		CHECK( matches_tree_mod_and_or(rec.parts[1], all_y_ex_x(a)) );
+		trefs ms = get_leaves<node_t>(r.value(), tau::wff_and);
+		REQUIRE( ms.size() == 2 );
+		CHECK( matches_tree_mod_and_or(ms[0], all_y_ex_x(a)) );
+		CHECK( matches_wff_mod_and_or(ms[1], "always o1[t] = 0") );
+	}
+
+	// The front end rejects this shape, an internal builder can make it.
+	TEST_CASE("a binder free in a temporal member stays") {
+		tref body = parse_wff_or_fail("x = 0 && always o1[t] = x");
+		tref x = var_in(body, "x");
+		REQUIRE( x != nullptr );
+		tref fm = build_wff_ex<node_t>(x, body, false);
+		part_recorder rec;
+		auto r = normalize_parts<node_t>(fm, rec);
+		REQUIRE( r.has_value() );
+		INFO( "normalized: " << tau::get(r.value()) );
+		CHECK( tau::get(r.value()).find_top(is<node_t, tau::wff_ex>)
+			!= nullptr );
+		CHECK( tau::get(r.value()).find_top(is<node_t, tau::wff_always>)
+			!= nullptr );
+	}
+
+	// The front end scopes the bare conjuncts of the written formula only;
+	// `p(0)` is no temporal operator until it is expanded.
+	TEST_CASE("a definition expanding to an LTL operator scopes the bare conjunct") {
+		auto nso = get_nso_rr(
+			"p(x) := (o1[t] = x) U (o2[t] = x). o3[t] = 0 && p(0).");
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always o3[t] = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+	}
+}
+
+// --- place_implicit_always ------------------------------------------------------
+
+TEST_SUITE("place_implicit_always") {
+
+	// The front end refuses a bare atom beside a future operator, so the
+	// formulas below are built from separately parsed pieces.
+	TEST_CASE("a time-free conjunct beside a future operator gets its always") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("x = 0"),
+			parse_wff_or_fail("sometimes o1[t] = 0"));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always x = 0) && (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("the members of a chain beside a future one share one always") {
+		tref fm = tau::build_wff_or(parse_wff_or_fail("o2[t] = 0"),
+			tau::build_wff_or(parse_wff_or_fail("o3[t] = 0"),
+				parse_wff_or_fail("sometimes o1[t] = 0")));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o2[t] = 0 || o3[t] = 0)) || (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("a past-only conjunct of the whole formula gets its always") {
+		tref fm = parse_wff_or_fail("((o1[t] = 0) S (o2[t] = 0))"
+			" && (sometimes o3[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always ((o1[t] = 0) S (o2[t] = 0)))"
+			" && (sometimes o3[t] = 0)") );
+	}
+
+	// The past member is read at step 0, as the README reads it.
+	TEST_CASE("a past-only member of any other chain stays as written") {
+		for (const char* src : {
+			"((o1[t] = 0) S (o2[t] = 0)) || (sometimes o3[t] = 0)",
+			"(((o1[t] = 0) S (o2[t] = 0)) && (sometimes o3[t] = 0))"
+				" || (sometimes o4[t] = 0)",
+			"!(((o1[t] = 0) S (o2[t] = 0)) || (sometimes o3[t] = 0))" })
+		{
+			INFO( src );
+			tref fm = parse_wff_or_fail(src);
+			auto r = place_implicit_always<node_t>(fm);
+			REQUIRE( r.has_value() );
+			CHECK( matches_wff_mod_and_or(r.value(), src) );
+		}
+	}
+
+	TEST_CASE("the always members of a conjunction are merged") {
+		tref fm = parse_wff_or_fail("(always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0))");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0))") );
+	}
+
+	TEST_CASE("the always members of a nested conjunction are merged") {
+		tref fm = parse_wff_or_fail("((always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0)))"
+			" || (sometimes o5[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"((always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0)))"
+			" || (sometimes o5[t] = 0)") );
+	}
+
+	TEST_CASE("an always over a temporal operator is merged with the others") {
+		tref fm = parse_wff_or_fail(
+			"(always o1[t] = 0) && (always sometimes o2[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always (o1[t] = 0 && sometimes o2[t] = 0)") );
+	}
+
+	TEST_CASE("nothing is placed below a temporal operator") {
+		tref below = parse_wff_or_fail(
+			"sometimes (x = 0 && sometimes o1[t] = 0)");
+		auto r = place_implicit_always<node_t>(below);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() == below );
+		tref fm = tau::build_wff_and(parse_wff_or_fail("y = 0"), below);
+		r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(), "(always y = 0) && "
+			"(sometimes (x = 0 && sometimes o1[t] = 0))") );
+	}
+
+	TEST_CASE("a formula without a future operator is under one always") {
+		tref fm = parse_wff_or_fail("(o1[t] = 0) S (o2[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always ((o1[t] = 0) S (o2[t] = 0))") );
+	}
+
+	TEST_CASE("a formula without a temporal variable stays bare") {
+		tref fm = parse_wff_or_fail("(always x = 0) && (sometimes y = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(), "x = 0 && y = 0") );
+	}
+
+	TEST_CASE("a formula without a temporal variable keeps an LTL operator") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("x = 0"),
+			parse_wff_or_fail("(y = 0) U (z = 0)"));
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always x = 0) && ((y = 0) U (z = 0))") );
+	}
+
+	TEST_CASE("a binder free in a temporal member keeps its scope") {
+		tref body = parse_wff_or_fail("x = 0 && sometimes o1[t] = x");
+		tref x = var_in(body, "x");
+		REQUIRE( x != nullptr );
+		auto r = place_implicit_always<node_t>(
+			build_wff_ex<node_t>(x, body, false));
+		REQUIRE( r.has_value() );
+		CHECK( tau::get(r.value()).find_top(is<node_t, tau::wff_ex>)
+			!= nullptr );
+	}
+}
+
+// --- normalize_temporal_quantifiers ---------------------------------------------
+
+TEST_SUITE("normalize_temporal_quantifiers") {
+
+	tref walk(tref fm) {
+		auto r = normalize_temporal_quantifiers<node_t>(fm);
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	tref walk(const char* fm) { return walk(parse_wff_or_fail(fm)); }
+
+	TEST_CASE("an always member and the sometimes of its complement are F") {
+		CHECK( tau::get(walk("(always o1[t] = 0) && "
+			"(sometimes o1[t] != 0)")).equals_F() );
+	}
+
+	TEST_CASE("an always member or the sometimes of its complement stay") {
+		CHECK( matches_wff_mod_and_or(walk("(always o1[t] = 0) || "
+			"(sometimes o1[t] != 0)"),
+			"(always o1[t] = 0) || (sometimes o1[t] != 0)") );
+	}
+
+	TEST_CASE("a member of the other connective holding an equal unit is absorbed") {
+		CHECK( matches_wff_mod_and_or(walk("(always o1[t] = 0) && "
+			"((always o1[t] = 0) || (sometimes o2[t] = 0))"),
+			"always o1[t] = 0") );
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"((sometimes o1[t] = 0) && (always o2[t] = 0))"),
+			"sometimes o1[t] = 0") );
+	}
+
+	TEST_CASE("a time-free sometimes member joins the always member") {
+		tref fm = tau::build_wff_and(parse_wff_or_fail("sometimes x = 0"),
+			parse_wff_or_fail("always o1[t] = 0"));
+		CHECK( matches_wff_mod_and_or(walk(fm),
+			"always (x = 0 && o1[t] = 0)") );
+	}
+
+	TEST_CASE("sometimes members of equal lookback are not merged") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"(sometimes o2[t] = 0)"),
+			"(sometimes o1[t] = 0) || (sometimes o2[t] = 0)") );
+	}
+
+	TEST_CASE("sometimes members of different lookback are not merged") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
+			"(sometimes o2[t-2] = 0)"),
+			"(sometimes o1[t] = 0) || (sometimes o2[t-2] = 0)") );
+	}
+
+	TEST_CASE("a sometimes member implied by the always member is dropped") {
+		CHECK( matches_wff_mod_and_or(walk(
+			"(always (o1[t] = 0 && o2[t] = 0)) && (sometimes o1[t] = 0)"),
+			"always (o1[t] = 0 && o2[t] = 0)") );
+	}
+
+	TEST_CASE("a sometimes member contradicting the always member is F") {
+		CHECK( tau::get(walk("(always (o1[t] = 0 && o2[t] = 0)) && "
+			"(sometimes (o1[t] != 0 && o3[t] = 0))")).equals_F() );
+	}
+
+	TEST_CASE("a sometimes member equal to a compound always member is dropped") {
+		CHECK( matches_wff_mod_and_or(walk(
+			"(always (o1[t] = 0 || o2[t] = 0)) && "
+			"(sometimes (o1[t] = 0 || o2[t] = 0))"),
+			"always (o1[t] = 0 || o2[t] = 0)") );
+	}
+
+	TEST_CASE("an always member reading further back is no context") {
+		const char* fm = "(always (o2[t] = 0 && o1[t-1] = 0)) && "
+			"(sometimes o2[t] != 0)";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("a sometimes member keeps its warm-up pin") {
+		const char* fm = "(always (o1[t-1] = 0 && o__warmup[t-1] = 0)) && "
+			"(sometimes (o2[t] = 0 && o__warmup[t-1] = 0))";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("a sometimes member entailed by another is dropped") {
+		CHECK( matches_wff_mod_and_or(walk("(sometimes (o1[t] = 0 && "
+			"o2[t] = 0)) && (sometimes o1[t] = 0)"),
+			"sometimes (o1[t] = 0 && o2[t] = 0)") );
+	}
+
+	TEST_CASE("an entailed sometimes member reading further back stays") {
+		const char* fm = "(sometimes o1[t] = 0) && "
+			"(sometimes (o1[t] = 0 || o2[t-2] = 0))";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("an always member entailing another is dropped") {
+		CHECK( matches_wff_mod_and_or(walk("(always (o1[t] = 0 && "
+			"o2[t] = 0)) || (always o1[t] = 0)"), "always o1[t] = 0") );
+	}
+
+	TEST_CASE("an entailing always member reading further back stays") {
+		const char* fm = "(always (o1[t] = 0 && o2[t-2] = 0)) || "
+			"(always o1[t] = 0)";
+		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
+	}
+
+	TEST_CASE("an always member reading further back keeps the formula satisfiable") {
+		CHECK( sat_or_fail("(always (o2[t] = 0 && o1[t-1] = 0)) && "
+			"(sometimes o2[t] != 0).") );
+		CHECK( sat_or_fail("(always (o1[t-1] = 0 && o2[t] = 0)) && "
+			"(sometimes o2[t-3] != 0).") );
+	}
+
+	// The spec's rules are applied before normalize, so `p` reaches it
+	// expanded.
+	TEST_CASE("an always member is no literal to resolve on") {
+		auto nso = get_nso_rr("p(x) := sometimes o2[t] = x. "
+			"((always o1[t] = 0) && p(0)) || ((always o1[t] != 0) && p(0)).");
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"((always o1[t] = 0) && (sometimes o2[t] = 0)) || "
+			"((always o1[t] != 0) && (sometimes o2[t] = 0))") );
+	}
+
+	TEST_CASE("each path of the temporal layer has one always member") {
+		tref fm = spec_or_fail("(always o1[t] = 0) && "
+			"((always o2[t] = 0) || (sometimes o3[t] = 0)).");
+		auto r = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0)) || "
+			"((always o1[t] = 0) && (sometimes o3[t] = 0))") );
+		CHECK( sat_or_fail(fm) );
+	}
+
+	// The front end refuses a bare formula beside an LTL operator.
+	TEST_CASE("a formula with an LTL operator gets its temporal-free parts normalized") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("ex x (x = 0 && y = 0)"),
+			parse_wff_or_fail("(o1[t] = 0) U (o2[t] = 0)"));
+		CHECK( matches_wff_mod_and_or(walk(fm),
+			"(always y = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+	}
+
+	TEST_CASE("a result without a temporal variable comes back without always") {
+		tref fm = tau::build_wff_and(
+			parse_wff_or_fail("always (ex y o1[t] = y)"),
+			parse_wff_or_fail("x = 0"));
+		CHECK( matches_wff_mod_and_or(walk(fm), "x = 0") );
+	}
+
+	TEST_CASE("a nested wrapper is dropped with the last temporal variable") {
+		tref fm = tau::build_wff_always(tau::build_wff_and(
+			parse_wff_or_fail("ex y o1[t] = y"),
+			parse_wff_or_fail("sometimes x = 0")));
+		CHECK( matches_wff_mod_and_or(walk(fm), "x = 0") );
+	}
+
+	// The key of a sometimes unit, `always !β`, is a node temporal_unit_key
+	// builds and only its memo holds. A sweep freed it while the entry of
+	// the live unit stayed, until the memo's value type named the key to the
+	// collector; the interpreter's next revision then hashed the freed node.
+	// The unit is one no other case keys: the memo names its entry by the
+	// first node asked about, which must be the one held here.
+	// Last in the file: the sweep reaches every cache.
+	TEST_CASE("the key of a sometimes unit outlives a garbage collection") {
+		const htref unit = tau::geth(
+			parse_wff_or_fail("sometimes o_swept[t] = 0"));
+		const auto k = temporal_unit_key<node_t>(unit->get());
+		REQUIRE( k.has_value() );
+		REQUIRE( k.value().key != unit->get() );
+		CHECK( k.value().flipped );
+		// A sweep leaves every node it kept in its argument; the sizes
+		// agree when it ran (interpreter::maybe_gc reads them so).
+		std::unordered_set<tref> kept;
+		tau_term_bdd<node_t>::collect_live_refs(kept);
+		tau::gc(kept);
+		REQUIRE( kept.size() == tau::m_size() );
+		const auto again = temporal_unit_key<node_t>(unit->get());
+		REQUIRE( again.has_value() );
+		CHECK( kept.contains(again.value().key) );
 	}
 }

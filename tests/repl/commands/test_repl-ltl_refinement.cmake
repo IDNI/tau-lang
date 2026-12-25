@@ -77,15 +77,14 @@ add_repl_test(ltl_refinement-run_lost_strategy_is_unrealizable
 	REQUIRES ltlsynt)
 
 # The k-ary consistency walk is not capped (max-consistency-subsets, set to 1
-# here, is retired): the skeleton forbids o1 != o2, o2 != o3 and o1 != o3 at
+# here, is retired): the skeleton forbids o1 = o2, o2 = o3 and o1 = o3' at
 # once, so ltlsynt finds no strategy in its first round, where the capped walk
 # let it take an edge the oracle refused. The walk forbids a triple of atoms
 # that hold together, so the three comparisons are atoms of their own
-# (ltl-propositions atoms) and each is written as it holds in the triple:
-# written `o1 = o2 || ...`, o1 != o2 is the negation of the atom o1 = o2,
-# and the triple is not one the walk reads.
+# (ltl-propositions atoms), over a type where the normal form writes no
+# complement of one as an equation.
 add_repl_test(ltl_refinement-ltl_forbids_the_triple_in_the_first_round
-	"set max-consistency-subsets 1. set ltl-propositions atoms. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] != o2[t]:bv[1] -> (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
+	"set max-consistency-subsets 1. set ltl-propositions atoms. ltl (G(F(o1[t]:bv[2] = o2[t]:bv[2]))) && (G(o1[t]:bv[2] = o2[t]:bv[2] -> (o2[t]:bv[2] = o3[t]:bv[2] && o1[t]:bv[2] = o3[t]:bv[2]')))"
 	"ABA consistency constraints added \\(1\\):[\r\n]+ +G\\(!\\(p0 && p1 && p2\\)\\).*First round: ltlsynt found no strategy.*UNREALIZABLE"
 	FAIL_REGEX "INFEASIBLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
@@ -315,7 +314,7 @@ if(NOT WIN32)
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_refinement-self_check_draws_unread_inputs
 		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-		"violates always \\(i1\\[t\\]:bv\\[1\\]' != 0 \\|\\| o1"
+		"violates always \\(i1\\[t\\]:bv\\[1\\] = 0 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	# the self-check is part of the command: a run whose interpreter takes
 	# long to build stops at the time limit of the command, which answers

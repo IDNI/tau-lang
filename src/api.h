@@ -23,7 +23,6 @@
 #ifndef __IDNI__TAU__API_H__
 #define __IDNI__TAU__API_H__
 
-#include "heuristics/simplify_options.h"
 #include "interpreter.h"
 #include "program_set.h"
 #include "tau_diagnostics.h"
@@ -179,9 +178,7 @@ struct api {
 	 * @brief Select where the cvc5 solver may be queried (see `solver_site`).
 	 *
 	 * 0 = `eager` (default), 1 = `per_closed_block`,
-	 * 2 = `per_formula`. An out-of-range value clamps to the default. The
-	 * final closed-formula check of `eliminate_arithmetic_and_quantifiers` runs
-	 * under every setting -- it is the "final" site the other two rely on.
+	 * 2 = `per_formula`. An out-of-range value clamps to the default.
 	 */
 	static void set_solver_placement(int site);
 	/**
@@ -234,8 +231,8 @@ struct api {
 	static void set_max_blast_reentry_depth(size_t n);
 	/**
 	 * @brief Operand-set size above which block squeezing declines and the
-	 * general Boole decomposition runs instead; default 64, 0 = unlimited
-	 * (always squeeze).
+	 * general elimination runs instead; default 64, 0 = unlimited (always
+	 * squeeze).
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
@@ -260,11 +257,6 @@ struct api {
 	 * capped. Default 0.
 	 */
 	static void set_max_rewrite_rounds(size_t n);
-	/**
-	 * @brief Cap `bv_ba_custom_simplification` rewrite rounds; 0 =
-	 * unlimited (default). Oscillation is detected regardless.
-	 */
-	static void set_max_simplify_rounds(size_t n);
 	/**
 	 * @brief Tree-node count floor before the interpreter's gc may
 	 * trigger. Default 256, a tuned value rather than a cap; 0 = no floor,
@@ -436,6 +428,14 @@ struct api {
 	 */
 	static void set_compile_build_timeout(size_t seconds);
 	/**
+	 * @brief Seconds one quantifier elimination may take, whoever asks for
+	 * it: a normalization, `qelim` or the API
+	 * (`anti_prenexing::time_limit_sec`). Past it a quantifier left makes
+	 * a normalization answer UNKNOWN, and `qelim` and the API return it
+	 * with a warning. Default 0, 0 = no limit.
+	 */
+	static void set_normalize_timeout(size_t seconds);
+	/**
 	 * @brief Cap on the BDD nodes the syntactic variable simplification
 	 * builds to tell whether a Boolean function depends on a variable
 	 * (`bf_dependence_max_nodes`); past it the question is left open.
@@ -526,9 +526,6 @@ struct api {
 	/// The value set by `set_max_rewrite_rounds`, which has no effect
 	/// (default 0).
 	static size_t get_max_rewrite_rounds();
-	/// The effective bv custom simplification round cap
-	/// (default and 0 = unlimited).
-	static size_t get_max_simplify_rounds();
 	/// The effective interpreter gc's tree-node floor
 	/// (default 256, 0 = no floor).
 	static size_t get_gc_min_size();
@@ -591,6 +588,9 @@ struct api {
 	/// The value of the retired build timeout option of `tau compile`; it
 	/// has no effect (default 0).
 	static size_t get_compile_build_timeout();
+	/// The effective time limit of the quantifier elimination of one
+	/// normalization in seconds (default 0, 0 = no limit).
+	static size_t get_normalize_timeout();
 	/// The effective BDD node cap of the variable-dependence test
 	/// (default 65536, 0 = unlimited).
 	static size_t get_bf_dependence_max_nodes();
@@ -1099,18 +1099,19 @@ struct api {
 	/// @copydoc normalize_formula(const std::string&)
 	static result<htref> normalize_formula(htref fm);
 
-	/// Push quantifiers inward (anti-prenex transformation).
-	/// Distributes ∀/∃ over ∧/∨ to reduce quantifier scope.
+	/// Push quantifiers inward and eliminate what can be eliminated
+	/// (anti-prenex transformation), after simplifying the formula.
 	static result<std::string> anti_prenex(const std::string& fm);
 	/// @copydoc anti_prenex(const std::string&)
 	static result<tref> anti_prenex(tref fm);
 	/// @copydoc anti_prenex(const std::string&)
 	static result<htref> anti_prenex(htref fm);
 
-	/// Eliminate quantifiers by applying anti-prenex followed by
-	/// quantifier resolution. All definitions are applied first and the
-	/// result simplified: simplifying first types the calls, and a typed
-	/// call no longer matches an untyped definition head.
+	/// Push quantifiers inward and eliminate what can be eliminated. All
+	/// definitions are applied first and the result simplified:
+	/// simplifying first types the calls, and a typed call no longer
+	/// matches an untyped definition head. A quantifier left is returned
+	/// in place, with a warning.
 	static result<std::string> eliminate_quantifiers(const std::string& fm);
 	/// @copydoc eliminate_quantifiers(const std::string&)
 	static result<tref> eliminate_quantifiers(tref fm);
@@ -1201,9 +1202,9 @@ struct api {
 	 * programs, `&` the intersection, `|` the union, `^` the symmetric
 	 * difference. The term is a set of programs (`{ {A}:tau } & { {B}:tau
 	 * }'`) or a term over constants of type tau, each read as its set of
-	 * programs. The term is read as written, so it has to be built with
-	 * the construction hooks off (use_hooks_guard), which otherwise fold
-	 * two tau constants into one and read the operators of formulas.
+	 * programs. The construction hooks leave the Boolean operations of
+	 * constants spelled and apply only laws that keep the set, so the term
+	 * may be built with them on.
 	 * @param term A `bf` of type tau or of the sets of programs.
 	 * @return The compiled specification with its hidden streams, or the
 	 * error of a term that is no such expression.
@@ -1223,8 +1224,7 @@ struct api {
 	 * inputs of the whole: T at the first nonempty one, F when each is
 	 * empty, and the whole compiled specification when one gives no
 	 * verdict and none is nonempty.
-	 * @param term A `bf` of type tau or of the sets of programs, built with
-	 * the hooks off.
+	 * @param term A `bf` of type tau or of the sets of programs.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.
 	 */

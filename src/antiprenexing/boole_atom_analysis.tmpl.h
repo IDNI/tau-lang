@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__ANTIPRENEXING__BOOLE_ATOM_ANALYSIS_TMPL_H__
+#define __IDNI__TAU__ANTIPRENEXING__BOOLE_ATOM_ANALYSIS_TMPL_H__
+
 namespace idni::tau_lang {
 
 /** @internal @copydoc analyze_boole_atom @endinternal */
@@ -56,3 +59,5 @@ boole_atom_analysis<node> analyze_boole_atom(tref atm, tref var) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__ANTIPRENEXING__BOOLE_ATOM_ANALYSIS_TMPL_H__

@@ -3,6 +3,9 @@
 // hooks_tau.tmpl.h - Tau-specific hooks: temporal and path operators,
 // conditional, implication, equivalence, order comparisons, interval, shift.
 
+#ifndef __IDNI__TAU__HOOKS_TAU_TMPL_H__
+#define __IDNI__TAU__HOOKS_TAU_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "hooks"
 
@@ -11,14 +14,14 @@ namespace idni::tau_lang {
 
 /** @internal @copydoc get_hook::unary_cte @endinternal */
 template <NodeType node>
-tref get_hook<node>::unary_cte(const tref* ch, tref r, bool keeps) {
+tref get_hook<node>::unary_cte(const tref* ch, bool keeps) {
 	if (arg1(ch).is(tau::wff_t)) {
 		HOOK_LOGGING(applied(keeps ? "op T ::= T." : "op T ::= F.");)
-		return keeps ? bare_wff_T<node>(r) : bare_wff_F<node>(r);
+		return keeps ? tau::_T() : tau::_F();
 	}
 	if (arg1(ch).is(tau::wff_f)) {
 		HOOK_LOGGING(applied(keeps ? "op F ::= F." : "op F ::= T.");)
-		return keeps ? bare_wff_F<node>(r) : bare_wff_T<node>(r);
+		return keeps ? tau::_F() : tau::_T();
 	}
 	return nullptr;
 }
@@ -52,7 +55,7 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 	//RULE(WFF_SIMPLIFY_ONE_6, "sometimes T ::= T.")
 	//RULE(WFF_SIMPLIFY_ZERO_6, "sometimes F ::= F.")
 	// `A`, `E` alike.
-	if (tref c = unary_cte(ch, r, true)) return c;
+	if (tref c = unary_cte(ch, true)) return c;
 	return tau::get_raw(v, ch, len, r);
 }
 
@@ -86,13 +89,13 @@ tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	case tau::wff_release:    // φ R T = T, φ R F = F
 	case tau::wff_since:      // φ S T = T, φ S F = F
 	case tau::wff_trigger:    // φ T T = T, φ T F = F
-		if (r_t) return bare_wff_T<node>(r);
-		if (r_f) return bare_wff_F<node>(r);
+		if (r_t) return tau::_T();
+		if (r_f) return tau::_F();
 		if (nt == tau::wff_since && l_f) return rhs();   // F S ψ = ψ
 		if (nt == tau::wff_trigger && l_t) return rhs(); // T T ψ = ψ
 		break;
 	case tau::wff_weak_until: // φ W T = T, T W ψ = T
-		if (r_t || l_t) return bare_wff_T<node>(r);
+		if (r_t || l_t) return tau::_T();
 		break;
 	default: break;
 	}
@@ -134,7 +137,7 @@ tref get_hook<node>::imply(const tree<node>& ante, const tree<node>& cons,
 	//RULE(WFF_IMPLY_SIMPLIFY_0, "F -> $X ::= T.")
 	if (ante[0].is(tau::wff_f)) {
 		HOOK_LOGGING(applied("F -> $X ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_1, "T -> $X ::= $X.")
 	if (ante[0].is(tau::wff_t)) {
@@ -149,12 +152,12 @@ tref get_hook<node>::imply(const tree<node>& ante, const tree<node>& cons,
 	//RULE(WFF_IMPLY_SIMPLIFY_3, "$X -> T ::= T.")
 	if (cons[0].is(tau::wff_t)) {
 		HOOK_LOGGING(applied("$X -> T ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_4, "$X -> $X ::= T.")
 	if (ante == cons) {
 		HOOK_LOGGING(applied("$X -> $X ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	return tau::get(tau::build_wff_imply(ante.get(), cons.get()), r);
 }
@@ -207,19 +210,19 @@ tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
 	//RULE(WFF_EQUIV_SIMPLIFY_4, "$X <-> $X ::= T.")
 	if (arg1_fm(ch) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("$X <-> $X ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_5, "$X <-> ! $X ::= F.")
-	if (auto negated = tt(arg2_fm(ch)) | tau::wff_neg | tau::wff;
-		negated && tau::get(negated.value()) == arg1_fm(ch)) {
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg1_fm(ch)) {
 		HOOK_LOGGING(applied("$X <-> ! $X ::= F.");)
-		return bare_wff_F<node>(r);
+		return tau::_F();
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_6, "! $X <-> $X ::= F.")
-	if (auto negated = tt(arg1_fm(ch)) | tau::wff_neg | tau::wff;
-		negated && tau::get(negated.value()) == arg2_fm(ch)) {
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
-		return bare_wff_F<node>(r);
+		return tau::_F();
 	}
 	// A chain of `<->` and `^^`, flattened (hooks_detail::parity_rewrite):
 	// the expansion reads both operands twice, so a flat chain of n
@@ -251,9 +254,11 @@ struct order_rules {
 };
 
 // With 0 the bottom and 1 the top, a comparison with one constant operand is
-// T, F or an equation of the other operand: `x < 1` is `x != 1`, which a
-// Boolean algebra writes `x' != 0`, and `a op b` gives what its mirror
-// `b op' a` gives.
+// T, F or an equation of the other operand, and `a op b` gives what its
+// mirror `b op' a` gives.
+// A comparison with one constant side never becomes `!=` here: the anti-prenex
+// rebuilds such atoms, and its negation normal form admits no `bf_neq`
+// (anti_prenex/normalisers/nnf.h).
 constexpr order_rules order_rules_of(order_op op) {
 	using enum order_fold;
 	switch (op) {
@@ -332,13 +337,13 @@ inline std::string order_rule_text(const order_rules& R, int k1, int k2,
 /** @internal @copydoc get_hook::order_fold_to @endinternal */
 template <NodeType node>
 tref get_hook<node>::order_fold_to(hooks_detail::order_fold f, const tau& x,
-	const node& v, const tref* ch, size_t len, tref r)
+	const tref* ch, tref r)
 {
 	using enum hooks_detail::order_fold;
 	switch (f) {
 	case none: return nullptr;
-	case T: return _T(v, ch, len, r);
-	case F: return _F(v, ch, len, r);
+	case T: return tau::_T();
+	case F: return tau::_F();
 	default: break;
 	}
 	// Rewriting an order comparison into a complement equality holds only
@@ -346,10 +351,21 @@ tref get_hook<node>::order_fold_to(hooks_detail::order_fold f, const tau& x,
 	if (pack_type_is_non_aba_omcat<node>(arg1_fm(ch).get_ba_type())
 		|| pack_type_is_non_aba_omcat<node>(arg2_fm(ch).get_ba_type()))
 		return nullptr;
-	const tref t = f == neg_eq0 || f == neg_neq0
-		? tau::build_bf_neg(x.get()) : x.get();
-	return tau::get(f == eq0 || f == neg_eq0 ? tau::build_bf_eq_0(t)
-		: tau::build_bf_neq_0(t), r);
+	const bool neq = f == neq0 || f == neg_neq0;
+	if (!neq) return tau::get(tau::build_bf_eq_0(
+		f == neg_eq0 ? tau::build_bf_neg(x.get()) : x.get()), r);
+	if (!x[0].is_ba_constant()) return nullptr;
+	tref t = x.get();
+	if (f == neg_neq0) {
+		// The zero test of the complement decides, as for `{c} = 1`.
+		if (x[0].get_ba_type() == 0) return nullptr;
+		t = build_bf_ba_constant<node>(~*x[0].get_ba_constant_shared(),
+			x[0].get_ba_type());
+	}
+	// A constant whose owner does not decide it leaves the comparison.
+	const tau& d = tau::get(tau::build_bf_neq_0(t));
+	return d.child_is(tau::bf_neq) && d[0].first() == t ? nullptr
+		: tau::get(d.get(), r);
 }
 
 /** @internal @copydoc get_hook::wff_order @endinternal */
@@ -359,14 +375,19 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	using namespace hooks_detail;
 	static constexpr order_rules R = order_rules_of(op);
 	HOOK_LOGGING(log(R.hook, v, ch, len, r);)
+	// Two concrete types are a type error: no rule decides or rewrites it.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X " + std::string(R.sym)
+			+ " Y of two types ::= X " + R.sym + " Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	const tau& a1 = arg1(ch);
 	const tau& a2 = arg2(ch);
 	int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
 	int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
 	if (k1 >= 0 && k2 >= 0) {
 		HOOK_LOGGING(applied(order_rule_text(R, k1, k2, R.pair[k1][k2]));)
-		return R.pair[k1][k2] == order_fold::T ? _T(v, ch, len, r)
-			: _F(v, ch, len, r);
+		return R.pair[k1][k2] == order_fold::T ? tau::_T() : tau::_F();
 	}
 	// For the points of an order that is no Boolean algebra (qlt) the
 	// typed 0 and 1 are the rationals 0 and 1, no ends: `x <= 1` is no
@@ -383,7 +404,7 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	if (k1 >= 0 || k2 >= 0) {
 		const order_fold f = k1 >= 0 ? R.lhs[k1] : R.rhs[k2];
 		const tau& x = k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch);
-		if (tref res = order_fold_to(f, x, v, ch, len, r)) {
+		if (tref res = order_fold_to(f, x, ch, r)) {
 			HOOK_LOGGING(applied(order_rule_text(R, k1, k2, f));)
 			return res;
 		}
@@ -393,8 +414,7 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 			|| order_is_total<node>(arg1_fm(ch).get(), arg2_fm(ch).get())))
 	{
 		HOOK_LOGGING(applied(order_rule_text(R, -1, -1, R.self));)
-		return R.self == order_fold::T ? _T(v, ch, len, r)
-			: _F(v, ch, len, r);
+		return R.self == order_fold::T ? tau::_T() : tau::_F();
 	}
 	// The owning BA may define the operator differently
 	const size_t cmp_ba = comparison_ba_type<node>(arg1_fm(ch), arg2_fm(ch));
@@ -507,3 +527,5 @@ tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HOOKS_TAU_TMPL_H__

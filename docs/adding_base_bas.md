@@ -112,7 +112,9 @@ mandatory members, one `requires` per line, so an omitted member is reported
 against the line naming it:
 
 - **identity and classification** — `type_name`, `default_type_priority`,
-  `atomless`, `non_aba_omcat`
+  `atomless`, `non_aba_omcat`; every algebra takes exactly one row:
+  `atomless`, finite (`modular_bits`, in the optional table) or
+  `non_aba_omcat`
 - **type system** — `matches_type` (by tree), `type_tree`, `owns_type` (by
   id)
 - **constants** — `is_one`, `is_zero`, `is_closed` (each returns a
@@ -170,8 +172,8 @@ binder when both decline: no Boolean-algebra law reaches it, since
 and both `solve` and the substitution heuristics put a variable of your type
 equal to a term only when the term is a point: another variable, or a
 constant your `dense_order_compare` orders against itself.
-A comparison with a constant that is not such a point is not read with the
-laws of a total order (`order_is_total`): `a >= b` stays `b <= a` rather than
+A comparison your `order_is_total` (below) does not call total is not read
+with the laws of a total order: `a >= b` stays `b <= a` rather than
 `!(a < b)`, and `a <= a` is left to your hooks.
 
 `is_one`, `is_zero`, `is_closed`, `normalize`, `splitter`, and
@@ -239,14 +241,17 @@ need solver types, which sit beside their single consumer:
 | `widening_holds_folds()`, `widening_exceeds_type(term)` | while your widening is on and its pass is not running, whether a fold the generic construction hooks would make at the declared width waits for the pass: one whose value depends on the width (`X \| X'`, a complement of a constant, `X ^ 1`), and one exact only when `term` fits its type (`1 \| X`, `X & 0`, `X ^ X`, a comparison with the top). Your pass gives the atoms it leaves at their width the folds that waited (bv declares it) | owner of the term's type |
 | `formula_is_preprocessable(fm)`, `has_preprocessing_residue(fm)` | whether your pass can still make progress / left a shape closing would make expensive | any declarer |
 | `term_is_blasteable(term)` | whether a term with an arithmetic operator can be blasted | owner of the term's type |
-| `arith_ops` | that the grammar's arithmetic term operators apply to your type | owner |
+| `arith_ops` | that the grammar's arithmetic term operators apply to your type. On a type of modular width n > 0 they compute with unsigned modular semantics: `+ - *` modulo 2ⁿ, unsigned `/ %` and comparisons, logical shifts, a cast to it keeping the value mod 2ⁿ. They compute at the width once an atom is elaborated, and a caller reading raw atoms asks `pack_widening_active()` itself | owner |
 | `zero_constant(ba_type)`, `value_constant(ba_type, v)` | the type's default zero, when it is not `bf_f`; a constant holding a plain integer | owner |
-| `modular_width(ba_type)`, `modular_value(ba_type, c)` | that the type's values are the integers below 2^n with unsigned modular semantics (bitwise Boolean operators, `+ - *` modulo 2^n, unsigned `/ %` and comparisons, logical shifts), and the integer a constant holds; 0 / `nullopt` when not. The data game then plays such a stream on its n bits, and normalization folds a disjunction pinning one variable to every value of the type to `T` (dually, a conjunction excluding every value to `F`) (bv declares it, answering 0 while widening is on) | owner |
+| `modular_width(ba_type)`, `modular_bits(ba_type, c)`, `modular_constant(ba_type, bits)` | that the type is a finite Boolean algebra of n atoms, atom i of weight 2ⁱ, so its values are the integers below 2ⁿ with the Boolean operators bitwise (its arithmetic, if any, is that of `arith_ops`), the value of a constant as n binary digits, most significant first, so the digit i from the right tells whether atom i lies below it, and the constant of such digits; 0 / `nullopt` / `nullptr` when not. The width does not depend on widening. `bits_to_words` (`heuristics/modular_word.h`) turns the digits into 64-bit words. The data game then plays such a stream of an `arith_ops` type on its n bits while no widening is active, the Boole normal form folds a disjunction pinning one variable to every value of the type to `T` (dually, a conjunction excluding every value to `F`), and anti-prenexing eliminates a block of the type with its finite method, whose sweep reads each constant through these digits (bv declares it, n its width, and Bool, width 1) | owner |
 | `first_value(ba_type)`, `next_value(ba_type, c)` | that the type has finitely many values, listed in a fixed order: the first as a bf constant (nullptr when the type is not listed), and the one after the listed value `c` (nullptr after the last, `nullopt` when `c` is no listed value). Normalization expands a data quantifier of such a type whose scope holds a temporal operator into the conjunction or disjunction of its instances (bool and bv declare it) | owner |
-| `decide_closed(form)` | the truth of a closed formula over the type whatever its quantifier prefix, with no quantifier eliminated first, as a `result<std::optional<bool>>`: `nullopt` when undecided, and the result's error when the decision fails for a cause (a refusal, a translation error), which the caller reports. The data game then keeps, as the regions of a game over streams of that one type, the formulas whose quantifiers the normalizer leaves standing, and decides them whole (bv declares it) | owner |
-| `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when normalization leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Normalization then replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
+| `decide_closed(form)` | the truth of a closed formula over the type whatever its quantifier prefix, with no quantifier eliminated first, as a `result<std::optional<bool>>`: `nullopt` when undecided, and the result's error when the decision fails for a cause (a refusal, a translation error), which the caller reports. Anti-prenexing asks it for a block whose arithmetic its own methods do not read. The data game then keeps, as the regions of a game over streams of that one type, the formulas whose quantifiers the normalizer leaves standing, and decides them whole (bv declares it) | owner |
+| `decide_closed_linear(form)` | the truth of a closed formula over the type whose arithmetic is linear, by a decision suited to that content, as a `result<std::optional<bool>>` with the meaning `decide_closed` gives it. Anti-prenexing poses it on a query of its finite method, in turns with the method's BDD sweep and once more when the sweep gives up (bv declares it) | owner; `decide_closed` when the owner does not declare it |
+| `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when simplification leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Anti-prenexing then asks such a formula of constants alone as a whole at the end of its run and replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `constant_atoms(c)` | that your constants are Boolean functions of named atoms, and the atoms of the constant `c`, each as a constant of the type, in your canonical order of atoms; `nullopt` for a node that is no constant of yours. A run reads the least value of an uninterpreted constant over these atoms instead of over the constants themselves (sbf declares it) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
+| `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or a constant) | owner; `true` when no BA owns the type or the owner does not declare it |
+| `order_is_total(ba_type, a, b)` | that the type's `<` is a total order between the terms `a` and `b`. Core then reads their comparison with the laws of a total order: `a <= b` is `!(b < a)`, `a <= a` holds, and anti-prenexing spells every comparison between them as `<` under at most one `!`. Absent means no, as for the lattice order of a Boolean algebra (bv declares it for any two terms, qlt for two points) | owner; `false` when no BA owns the type or the owner does not declare it |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
 | `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && x <= {1}:qlt)` into `y < { 1 }:qlt`); `nullptr` keeps the binder | owner |
@@ -292,8 +297,10 @@ Every fold's empty case is deliberate. `pack_zero_constant` and
 without `solve`), because "no BA owns this type" is an ordinary runtime outcome;
 `pack_bool_carrier_type` `static_assert`s, because a pack with nothing to carry
 a bit cannot build core at all (`pack_bool_carrier_type_among`, which a
-decision narrows it with, answers null for no candidate instead). When writing
-one, test the capability's concept with
+decision narrows it with, answers null for no candidate instead). `pack_order_compare` orders two constants by
+their `modular_bits` on a type with `arith_ops` or of width 1, else by
+`dense_order_compare`, and returns `nullopt` on any other type: a finite type
+without arithmetic is ordered by its lattice, so it is not compared. When writing one, test the capability's concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
 nested in the fold's lambda crashes gcc 13. The ctest `test_fold_shapes`

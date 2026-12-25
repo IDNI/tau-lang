@@ -34,8 +34,9 @@ namespace idni::tau_lang {
 template<NodeType node>
 tref distribute_block_over_atoms(tref formula, const trefs& block);
 
-/// Maximum number of squeezed disjuncts chapter 5 step 2b will produce before
-/// declining and letting the general Boole decomposition run instead; 0 =
+/// Maximum number of squeezed disjuncts step 2b, of chapter 5 and of
+/// anti_prenex/push/fast_paths.h, will produce before declining and letting
+/// the general elimination run instead; 0 =
 /// unlimited. The cross product of an `∧` of `∨`s is multiplicative: k
 /// conjuncts of two disjuncts squeeze into 2^k, each eliminated on its own,
 /// while the general path decides such a matrix at once. The default bound

@@ -40,16 +40,15 @@ add_repl_test(uconst_bound-parameter_compared
 add_repl_test(uconst_bound-all_variable
 	"sat all x:sbf x & <:c> = 0" ": T")
 
-# A substitution that would put the constant where a variable is bound is
-# refused: before, `s` printed `fex <:c> <:c> = 1 && <:c> = 0` and `sat %`
-# said T. A pattern that a fall or fex binds and that occurs nowhere free is
-# refused first, as a bound variable cannot be replaced at all.
-set(_bound "Substitution refused: the variable is bound in the input")
+# A substitution puts the constant nowhere a variable is bound: before, `s`
+# printed `fex <:c> <:c> = 1 && <:c> = 0` and `sat %` said T. A pattern that a
+# fall or fex binds occurs nowhere in the input.
+set(_no_match "Substitution pattern did not match anything in the input \\(value=x\\)")
 add_repl_test(uconst_bound-subst_makes_binder
-	"s ((fex x:sbf x) = 1:sbf && <:c>:sbf = 0) [x:sbf / <:c>:sbf]" "${_bound}"
+	"s ((fex x:sbf x) = 1:sbf && <:c>:sbf = 0) [x:sbf / <:c>:sbf]" "${_no_match}.*%1: fex b1:sbf b1 = 1 && <:c>:sbf = 0[\r\n]"
 	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
 add_repl_test(uconst_bound-inst_makes_binder
-	"i (fall x:sbf x) [x:sbf / <:c>:sbf]" "${_bound}"
+	"i (fall x:sbf x) [x:sbf / <:c>:sbf]" "${_no_match}.*%1: fall b1:sbf b1[\r\n]"
 	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
 # inst replaces variables only
 add_repl_test(uconst_bound-inst_constant_slot

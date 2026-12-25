@@ -79,11 +79,15 @@ TEST_SUITE("repl history file") {
 		namespace fs = std::filesystem;
 		const auto p = scratch_dir() / ".tau_history";
 		write_lines(p, 0, 1500);
-		fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write,
-			fs::perm_options::replace);
+		const auto owner_only = fs::perms::owner_read | fs::perms::owner_write;
+		fs::permissions(p, owner_only, fs::perm_options::replace);
+		// Windows holds no more of them than whether a file can be written
+		const auto before = fs::status(p).permissions();
+#ifndef _WIN32
+		REQUIRE( before == owner_only );
+#endif
 		CHECK( trim_history_file(p.string(), 1000) );
-		CHECK( fs::status(p).permissions()
-			== (fs::perms::owner_read | fs::perms::owner_write) );
+		CHECK( fs::status(p).permissions() == before );
 	}
 
 	TEST_CASE("an existing temporary file is not overwritten") {

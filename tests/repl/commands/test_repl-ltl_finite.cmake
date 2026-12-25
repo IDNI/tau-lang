@@ -183,3 +183,11 @@ ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
 ltl_semantics_pair(valid_tautology_from_start
 	"valid F(o1[t]:bv[1] = o1[t]:bv[1])" T T)
+
+# The complement of a constant negates each comparison where it stands, so a
+# comparison that reads outside the trace is false in the constant and true in
+# its complement: a meet of two weak untils stays below the constant that
+# holds beside it.
+add_repl_test(ltl_finite-tau_constant_below_one_that_reads_back
+	"sat {((o1[t]:sbf != o1[t-1]:sbf && [t = 0]) W F) && ((o9[t]:tau != 0 || [t > 0]) W F)}:tau < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	": T(\r|\n|$)" ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)

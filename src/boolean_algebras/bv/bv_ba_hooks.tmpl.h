@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_HOOKS_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_HOOKS_TMPL_H__
+
 #include <optional>
 
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
@@ -69,7 +72,9 @@ tref fold_bv_operands(tref symbol, F&& op_consts) {
 	if (!k2 && !c2.is(tau::bf_t) && !c2.is(tau::bf_f)) return symbol;
 	if (k1 && k2 && c1.get_ba_type() != c2.get_ba_type()) return symbol;
 	const size_t type_id = k1 ? c1.get_ba_type() : c2.get_ba_type();
-	DBG(assert(is_bv_type_family<node>(type_id));)
+	// No fold for a constant of another type family, nor for a `0` or a `1`
+	// without a type, as `0 >> a` leaves one in the body of a definition.
+	if (!is_bv_type_family<node>(type_id)) return symbol;
 	if (k1 && k2) return op_consts(std::get<bv>(c1.get_ba_constant()),
 		std::get<bv>(c2.get_ba_constant()), type_id);
 	auto width_r = get_bv_width<node>(get_ba_type_tree<node>(type_id));
@@ -220,8 +225,8 @@ tref term_mul(tref symbol) {
 		return fold_bv_operands<node>(symbol, mul_consts);
 	// {1} * X and X * {1}
 	auto is_one = [](const tau& c) {
-		if (!c.is_ba_constant() || c.get_ba_type() == 0) return false;
-		DBG(assert(is_bv_type_family<node>(c.get_ba_type()));)
+		if (!c.is_ba_constant() || c.get_ba_type() == 0
+			|| !is_bv_type_family<node>(c.get_ba_type())) return false;
 		const bv cc = std::get<bv>(c.get_ba_constant());
 		return cc.isBitVectorValue() && cc.getBitVectorValue(10) == "1";
 	};
@@ -345,29 +350,48 @@ inline std::optional<int> compare_bv_consts(const bv& c1, const bv& c2) {
 //        operands as tau::get(ch[0])[0][0] / tau::get(ch[0])[1][0].
 //   r  — right-sibling tref threaded through interning; the folded node
 //        must keep it, hence tau::get(result, r).
-// Returns the folded T/F wff when both operands are BA constants of the
-// same nonzero (bv) type, else nullptr = no fold, and the caller falls
+// Returns the folded T/F wff when both operands are constants of one bv
+// type (`compare_bv_operands`), else nullptr = no fold, and the caller falls
 // back to tau::get_raw on the unfolded comparison.
 
 namespace bv_hooks_detail {
 
-// Folds `c1 op c2` to T or F by @p holds over the three-way comparison of
-// the two constants.
-template<NodeType node, typename Holds>
-tref wff_bv_cmp(const tref* ch, tref r, Holds holds) {
+// The three-way unsigned comparison of the operands in ch[0] when both are
+// constants of one bv type: two BA constants of the same nonzero type, or a
+// BA constant and `0` or `1`, the least and the greatest value of its width.
+template<NodeType node>
+std::optional<int> compare_bv_operands(const tref* ch) {
 	using tau = tree<node>;
 	const tau& c1 = tau::get(ch[0])[0][0];
 	const tau& c2 = tau::get(ch[0])[1][0];
-	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
-		auto cmp = compare_bv_consts(
-			std::get<bv>(c1.get_ba_constant()),
+	if (c1.is_ba_constant() && c2.is_ba_constant()) {
+		if (c1.get_ba_type() == 0 || c2.get_ba_type() != c1.get_ba_type()
+				|| !is_bv_type_family<node>(c1.get_ba_type()))
+			return {};
+		return compare_bv_consts(std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
-		if (!cmp) return nullptr;
-		return tau::get(holds(*cmp) ? tau::_T() : tau::_F(), r);
 	}
-	return nullptr;
+	const bool left = c1.is_ba_constant();
+	const tau& k = left ? c1 : c2;
+	const tau& e = left ? c2 : c1;
+	if (!k.is_ba_constant() || !(e.is(tau::bf_f) || e.is(tau::bf_t)))
+		return {};
+	if (!is_bv_type_family<node>(k.get_ba_type())) return {};
+	const bv v = std::get<bv>(k.get_ba_constant());
+	const size_t width = v.getSort().getBitVectorSize();
+	const bv end = e.is(tau::bf_f) ? make_bitvector_bottom_elem(width)
+		: make_bitvector_top_elem(width);
+	return left ? compare_bv_consts(v, end) : compare_bv_consts(end, v);
+}
+
+// Folds `c1 op c2` to T or F by @p holds over the three-way comparison of
+// the two operands.
+template<NodeType node, typename Holds>
+tref wff_bv_cmp(const tref* ch, tref r, Holds holds) {
+	using tau = tree<node>;
+	const auto cmp = compare_bv_operands<node>(ch);
+	if (!cmp) return nullptr;
+	return tau::get(holds(*cmp) ? tau::_T() : tau::_F(), r);
 }
 
 } // namespace bv_hooks_detail
@@ -497,6 +521,7 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		return tau::_0(target_type_id);
 	} else if (operand_value.is_ba_constant()) {
 		// Regular constant
+		if (!is_bv_type_family<node>(operand_value.get_ba_type())) return symbol;
 		src_value = std::get<bv>(operand_value.get_ba_constant());
 	} else if (operand_value.is(tau::bf_neg)) {
 		// Negated constant: descend through bf_neg > bf_neg_oprnd > inner value
@@ -569,8 +594,8 @@ tref term_min(tref symbol) {
 	if (c1 == c2) return first();
 	// min({ ... }, { ... })
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		auto cmp = compare_bv_consts(
 			std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
@@ -604,8 +629,8 @@ tref term_max(tref symbol) {
 	if (c1 == c2) return first();
 	// max({ ... }, { ... })
 	if (c1.is_ba_constant() && c2.is_ba_constant()
-		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
-		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
+		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()
+		&& is_bv_type_family<node>(c1.get_ba_type())) {
 		auto cmp = compare_bv_consts(
 			std::get<bv>(c1.get_ba_constant()),
 			std::get<bv>(c2.get_ba_constant()));
@@ -639,3 +664,5 @@ tref simplify_bv_symbol(tref symbol) {
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_HOOKS_TMPL_H__

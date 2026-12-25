@@ -136,14 +136,24 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return is_bv_syntactic_zero(x);
 	}
 
-	/// Whether @p x is the top element; decided syntactically, never fails.
+	/// Whether @p x is the top element, read off its value; an UNKNOWN error
+	/// when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_one(const bv& x) {
-		return result<bool>{is_bv_syntactic_one(x)};
+		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_one(v)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
+			"that cvc5 does not evaluate to a value");
 	}
 
-	/// Whether @p x is the bottom element; decided syntactically, never fails.
+	/// Whether @p x is the bottom element, read off its value; an UNKNOWN
+	/// error when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_zero(const bv& x) {
-		return result<bool>{is_bv_syntactic_zero(x)};
+		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_zero(v)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
+			"that cvc5 does not evaluate to a value");
 	}
 
 	/// Every bv constant is closed.
@@ -260,12 +270,15 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * A widening refusal (a width past the widest type) and a translation
 	 * error are the result's error, never "unsatisfiable" or "undecided":
 	 * a caller that must answer reports the cause.
+	 * @param decision The decision bv_formula_sat_status poses.
 	 */
-	static result<std::optional<bool>> sat_status_or_error(tref form) {
+	static result<std::optional<bool>> sat_status_or_error(tref form,
+		closed_decision decision = closed_decision::plain)
+	{
 		result<std::optional<bool>> r;
 		// Exact arithmetic must see the widened atoms before cvc5 does.
 		TAU_TRY(form, widen_arithmetic(form));
-		TAU_TRY(auto status, bv_formula_sat_status<node_t>(form));
+		TAU_TRY(auto status, bv_formula_sat_status<node_t>(form, decision));
 		if (status == bv_sat_status::sat) return r.with_value(true);
 		if (status == bv_sat_status::unsat) return r.with_value(false);
 		return r.with_value(std::optional<bool>{});
@@ -276,14 +289,16 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 *
 	 * cvc5 answering unknown, and translation failing, both mean "no definite
 	 * answer" -- never "unsatisfiable".
+	 * @param decision The decision bv_formula_sat_status poses.
 	 */
 	// A probe: every caller of pack_sat_status reads nullopt as "decide it
 	// the long way", and that way runs solve(), which reports a widening
-	// refusal (a width past the widest type) or a
-	// translation error. Answering undecided
-	// here loses no failure the user can see.
-	static std::optional<bool> sat_status(tref form) {
-		return sat_status_or_error(form).value_or(std::nullopt);
+	// refusal (a width past the widest type) or a translation error.
+	// Answering undecided here loses no failure the user can see.
+	static std::optional<bool> sat_status(tref form,
+		closed_decision decision = closed_decision::plain)
+	{
+		return sat_status_or_error(form, decision).value_or(std::nullopt);
 	}
 
 	/**
@@ -304,6 +319,27 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.
 	static constexpr bool decides_closed_across_types = true;
+
+	/**
+	 * @brief The truth of the closed bitvector formula @p form whose
+	 * arithmetic is linear, decided whole by cvc5 under a fixed option set
+	 * with its quantified check always within the question's time budget;
+	 * nullopt when the formula is not bv's or the decision is undecided or
+	 * cut off. A widening refusal and a translation error are the result's
+	 * error, as for decide_closed.
+	 *
+	 * Nested quantifier elimination is the option that decides wide
+	 * quantified linear arithmetic best; the quantified formula takes no BDD
+	 * step, since the caller's sweep covers it. The quantifier-free
+	 * decision (`bv_quantifier_free_decision`) is taken as on the plain
+	 * route (see bv_formula_sat_status).
+	 */
+	static result<std::optional<bool>> decide_closed_linear(tref form) {
+		if (!can_solve(form))
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form, closed_decision::linear);
+	}
 
 	/**
 	 * @brief Predicate-blast @p n; returns it unchanged unless BOTH the
@@ -470,6 +506,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			ba_type) });
 	}
 
+	/** @brief `<` compares unsigned integers, a total order on any terms. */
+	static bool order_is_total(size_t, tref, tref) { return true; }
+
 	/**
 	 * @brief The first value of `bv[n]` in the unsigned order, all bits
 	 * clear, as a bf constant (ba_has_value_enumeration); nullptr for a
@@ -517,35 +556,41 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/**
 	 * @brief The width of `bv[n]`: its values are read as unsigned
-	 * integers modulo 2^n. 0 while widening is on, since the operators then
-	 * compute at a wider width than the type's.
+	 * integers modulo 2^n.
 	 */
 	static size_t modular_width(size_t ba_type) {
-		if (bv_widening) return 0;
 		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
 		// Advisory drop: a type without a width is not read modularly.
 		return width.has_value() ? width.value() : 0;
 	}
 
-	/** @brief The unsigned integer the bv constant @p c holds. */
-	static std::optional<uint64_t> modular_value(size_t ba_type, tref c) {
+	/** @brief The n binary digits of the bv constant @p c, most significant
+	 * first. */
+	static std::optional<std::string> modular_bits(size_t ba_type, tref c) {
 		const auto& t = tau::get(c);
 		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
 		const size_t n = modular_width(ba_type);
-		if (!n || n > 64) return std::nullopt;
-		if (x.is(tau::bf_f)) return uint64_t{0};
-		if (x.is(tau::bf_t)) return n == 64 ? ~uint64_t{0}
-			: (uint64_t{1} << n) - 1;
+		if (!n) return std::nullopt;
+		if (x.is(tau::bf_f) || x.is(tau::bf_t))
+			return std::string(n, x.is(tau::bf_t) ? '1' : '0');
 		if (!x.is_ba_constant()) return std::nullopt;
-		auto v = x.get_ba_constant();
-		if (!std::holds_alternative<bv>(v)) return std::nullopt;
-		const bv& b = std::get<bv>(v);
-		if (!b.isBitVectorValue()) return std::nullopt;
-		const std::string bits = b.getBitVectorValue(2);
-		if (bits.size() > 64) return std::nullopt;
-		uint64_t out = 0;
-		for (char ch : bits) out = out << 1 | (ch == '1' ? 1 : 0);
-		return out;
+		const auto v = x.get_ba_constant();
+		const bv* b = std::get_if<bv>(&v);
+		if (b == nullptr || !b->isBitVectorValue()) return std::nullopt;
+		std::string bits = b->getBitVectorValue(2);
+		if (bits.size() != n) return std::nullopt;
+		return bits;
+	}
+
+	/** @brief The constant of `bv[n]` whose n binary digits, most
+	 * significant first, are @p bits; nullptr when they are not. */
+	static tref modular_constant(size_t ba_type, std::string_view bits) {
+		const size_t n = modular_width(ba_type);
+		if (!n || bits.size() != n
+			|| bits.find_first_not_of("01") != std::string_view::npos)
+				return nullptr;
+		return tau::get(tau::bf, { tau::get_ba_constant(
+			make_bitvector_value(n, std::string(bits), 2), ba_type) });
 	}
 
 	/**

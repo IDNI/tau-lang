@@ -23,17 +23,15 @@ add_repl_test(qelim_cmd-fall_binder_not_captured
 add_repl_test(printer-variable_after_typed_constant
 	"qelim x:sbf > (x' & {a}:sbf)" "\\}:sbf x' = 0" NO_TRACE)
 
-# block-max-rounds counts the rounds that eliminate blocks: one round
-# eliminates the one block here, and the round that finds none returns.
-add_repl_test(qelim_cmd-block_max_rounds_counts_eliminating_rounds
+# block-max-rounds has no effect: the elimination takes every block.
+add_repl_test(qelim_cmd-block_max_rounds_one_block
 	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)"
 	"%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
-# A limit reached keeps the quantifiers left, and the report says so.
-add_repl_test(qelim_cmd-block_max_rounds_reached_warns
+add_repl_test(qelim_cmd-block_max_rounds_nested_blocks
 	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && all y:sbf (x y = 0 || y != 0))"
-	"block-max-rounds limit of 1: the quantifiers left are kept.*%1: ex "
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence")
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
 
 # Step 2b squeezes at most block-squeeze-cap (64) disjuncts: 18 conjuncts of
 # two disjuncts would squeeze into 2^18 eliminations, while the general

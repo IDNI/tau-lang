@@ -3,6 +3,11 @@
 // normal_forms_helpers.tmpl.h - Basic NF utilities: comparison-atom
 // normalization, NNF, BA-constant normalization, ONF.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__
+
+#include "overflow_mode.h"
+
 namespace idni::tau_lang {
 
 #undef LOG_CHANNEL_NAME
@@ -29,6 +34,30 @@ tref not_equal_to_unequal(tref fm) {
 	return result;
 }
 
+// The order literal over @p atom, negated when @p negated, as `<` under at
+// most one `!` by the laws of a total order (`a <= b` is `!(b < a)`);
+// nullptr when @p atom is a `<` already.
+template <NodeType node>
+tref strict_order_literal(tref atom, bool negated) {
+	using tau = tree<node>;
+	const tau& c = tau::get(atom)[0];
+	const tref l = c.first(), r = c.second();
+	auto literal = [negated](tref a, tref b, bool flip) {
+		const tref lt = tau::build_bf_lt(a, b);
+		return negated != flip ? tau::build_wff_neg(lt) : lt;
+	};
+	switch (c.value.nt) {
+	case tau::bf_lteq:  return literal(r, l, true);
+	case tau::bf_nlt:   return literal(l, r, true);
+	case tau::bf_nlteq: return literal(r, l, false);
+	case tau::bf_gt:    return literal(r, l, false);
+	case tau::bf_gteq:  return literal(l, r, true);
+	case tau::bf_ngt:   return literal(r, l, true);
+	case tau::bf_ngteq: return literal(l, r, false);
+	default: return nullptr;
+	}
+}
+
 // Rewrite every comparison atom of @p fm into `=`, `<` and `<=` atoms and
 // negations: `!=` becomes `!(=)`; where the order on the operands is total,
 // `!<=`, `!<`, `>=`, `>`, `!>=`, `!>` become a (negated) `<` with the
@@ -42,10 +71,16 @@ tref not_equal_to_unequal(tref fm) {
 // and the generic quantifier-elimination/NNF machinery (anti_prenex*,
 // onf_wff, to_nnf) produces the other shapes internally. Do not remove or
 // narrow it without rewriting those consumers.
-template<NodeType node>
+//
+// `rewrite_neq` (default true) rewrites `!=` into a negated equality.
+// `strict_order_literals` (default false) reads a comparison with its `!` as
+// one literal and, where the order is total, spells it `<` under at most one
+// `!` (`strict_order_literal`), `<=` included.
+template<NodeType node, bool rewrite_neq, bool strict_order_literals>
 tref normalize_atomic_formula_operators(tref fm) {
 	using tau = tree<node>;
 #ifdef TAU_CACHE
+	// One cache per instantiation: the two flag values give different trees.
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	// Unlike ex_subs_based_elimination's cache (ex_subs_based_elimination.tmpl.h),
@@ -85,28 +120,43 @@ tref normalize_atomic_formula_operators(tref fm) {
 			}
 		switch (c.value.nt) {
 			case tau::bf_neq:
+				if constexpr (!rewrite_neq) return n;
 				return tau::build_wff_neg(
 					tau::build_bf_eq(c.first(), c.second()));
-			case tau::bf_nlteq:
-				return tau::build_bf_lt(c.second(), c.first());
-				break;
-			case tau::bf_nlt:
-				return tau::build_wff_neg(
-					tau::build_bf_lt(c.first(), c.second()));
-			case tau::bf_gteq:
-				return tau::build_wff_neg(
-					tau::build_bf_lt(c.first(), c.second()));
-			case tau::bf_gt:
-				return tau::build_bf_lt(c.second(), c.first());
-			case tau::bf_ngteq:
-				return tau::build_bf_lt(c.first(), c.second());
-			case tau::bf_ngt: return tau::build_wff_neg(
-					tau::build_bf_lt(c.second(), c.first()));
+			case tau::bf_nlteq: case tau::bf_nlt:
+			case tau::bf_gteq:  case tau::bf_gt:
+			case tau::bf_ngteq: case tau::bf_ngt:
+				return strict_order_literal<node>(n, false);
 			default: return n;
 		}
 	};
-	tref result = pre_order<node>(fm)
-				.apply_unique(normalize_operators, visit_wff<node>);
+	tref result;
+	if constexpr (strict_order_literals) {
+		// A comparison atom or a `!` over one, rewritten whole.
+		auto rewrite_literal = [&normalize_operators](tref n) {
+			const tau& t = tau::get(n);
+			if (!t.is(tau::wff)) return n;
+			const bool negated = t.child_is(tau::wff_neg);
+			const tref atom = negated ? t[0].first() : n;
+			if (!is_atomic_fm<node>(atom)) return n;
+			const tau& c = tau::get(atom)[0];
+			tref r = atom;
+			// `!=` is formula-level negation, sound in every type; off a
+			// total order only swaps and explicit negations are.
+			if (c.is(tau::bf_eq) || c.is(tau::bf_neq)
+				|| !order_is_total<node>(c.first(), c.second()))
+					r = normalize_operators(atom);
+			else if (const tref s =
+				strict_order_literal<node>(atom, negated))
+					return s;
+			if (r == atom) return n;
+			return negated ? tau::build_wff_neg(r) : r;
+		};
+		// A rewritten literal is final: the walk does not enter it.
+		result = pre_order<node>(fm)
+			.apply_unique_until_change(rewrite_literal, visit_wff<node>);
+	} else result = pre_order<node>(fm)
+			.apply_unique(normalize_operators, visit_wff<node>);
 	LOG_TRACE << "normalize_atomic_formula_operators/result: " << LOG_FM(result);
 #ifdef TAU_CACHE
 	return cache.emplace(fm, result).first->second;
@@ -116,7 +166,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 }
 
 // The value an equation `v = c` or `v' = c` (either side) pins the variable v
-// to, when v's type has modular semantics (pack_modular_width) and c is a
+// to, when v's type has a modular width (pack_modular_width) and c is a
 // constant of that type; nullopt for any other equation.
 template <NodeType node>
 std::optional<std::pair<tref, uint64_t>> modular_variable_pin(
@@ -142,10 +192,12 @@ std::optional<std::pair<tref, uint64_t>> modular_variable_pin(
 		if (n == 0 || n >= 64) return std::nullopt;
 		if (kc.is_ba_constant() && kc.get_ba_type() != tid)
 			return std::nullopt;
-		auto v = pack_modular_value<node>(tid, k);
-		if (!v) return std::nullopt;
+		auto bits = pack_modular_bits<node>(tid, k);
+		if (!bits) return std::nullopt;
+		uint64_t v;
+		bits_to_words(*bits, { &v, 1 });
 		const uint64_t mask = (uint64_t{1} << n) - 1;
-		return std::make_pair(s, (negated ? ~*v : *v) & mask);
+		return std::make_pair(s, (negated ? ~v : v) & mask);
 	};
 	if (auto p = pin(l, r)) return p;
 	return pin(r, l);
@@ -299,30 +351,169 @@ tref denorm_equation(tref eq) {
 
 // -----------------------------------------------------------------------------
 
-// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): push
-// negations in (into constants too), then pass each constant through its
-// algebra's normalize. Returns the term, or the error of a failed normalize.
+// The type of the BA constant the `bf` @p n is, 0 for any other term and for a
+// point of an order that is no Boolean algebra (qlt): its complement, meet or
+// join is a set, no value.
 template <NodeType node>
-result<tref> normalize_ba(tref fm) {
+size_t boolean_constant_type(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	if (!t.child_is(tau::ba_constant)) return 0;
+	const size_t type = t[0].get_ba_type();
+	return pack_type_is_non_aba_omcat<node>(type) ? 0 : type;
+}
+
+// The constant `a op b`, @p op one of bf_and, bf_or and bf_xor.
+template <NodeType node>
+typename node::constant combine_constants(typename node::type op,
+	const typename node::constant& a, const typename node::constant& b)
+{
+	using tau = tree<node>;
+	if (op == tau::bf_and) return a & b;
+	if (op == tau::bf_or) return a | b;
+	return a ^ b;
+}
+
+// `{c}'` as the algebra's own complement of c; any other node @p n unchanged,
+// and so is a complement whose width a widening pass has still to give
+// (`pack_widening_holds_folds`).
+template <NodeType node>
+tref complement_of_constant(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	if (!t.is(tau::bf) || !t.child_is(tau::bf_neg)) return n;
+	// The constant's type: a complement built with the hooks off has none.
+	const size_t type = boolean_constant_type<node>(t[0].first());
+	if (type == 0 || pack_widening_holds_folds<node>(type)) return n;
+	return build_bf_ba_constant<node>(
+		~*t[0][0][0].get_ba_constant_shared(), type);
+}
+
+// The term @p fm with every complement pushed inward and into the BA
+// constants, `{c}'` becoming the algebra's own complement of c.
+template <NodeType node>
+tref push_negation_into_constants(tref fm) {
+	LOG_TRACE << "push_negation_into_constants/fm: " << LOG_FM(fm);
+	auto push_negation = [](tref n) {
+		const tref c = complement_of_constant<node>(n);
+		return c != n ? c : push_negation_one_in<node, false>(n);
+	};
+	tref res = pre_order<node>(fm).apply_unique(push_negation);
+	LOG_TRACE << "push_negation_into_constants/result: " << LOG_FM(res);
+	return res;
+}
+
+// The formula or term @p fm with each term's complements pushed in and the BA
+// constants of one type in each `&`, `|`, `^` chain merged by that operator
+// (the points of a type that is no Boolean algebra keep the chain); nothing is
+// normalized or decided.
+template <NodeType node>
+tref fuse_constants(tref fm) {
+	using tau = tree<node>;
+	using constant = typename node::constant;
+	LOG_TRACE << "fuse_constants/fm: " << LOG_FM(fm);
+	// The constants of one type in one chain, merged left to right; a
+	// constant is not assignable, so the merge is re-emplaced.
+	struct group {
+		size_t type;
+		std::optional<constant> value;
+		size_t count;
+		bool merged;
+		bool emitted;
+	};
+	auto fuse = [](tref n, tref parent) -> tref {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()) return n;
+		const typename node::type op = t[0].get_type();
+		if (op != tau::bf_and && op != tau::bf_or && op != tau::bf_xor)
+			return n;
+		// Only at its top, so each chain is collected once.
+		if (parent != nullptr && tau::get(parent).is(op)) return n;
+		const trefs members = get_leaves<node>(n, op);
+		std::vector<group> groups;
+		for (tref m : members) {
+			const size_t type = boolean_constant_type<node>(m);
+			if (type == 0) continue;
+			const constant c = tau::get(m)[0].get_ba_constant();
+			auto it = std::ranges::find(groups, type, &group::type);
+			if (it == groups.end())
+				groups.push_back({ type, c, 1, false, false });
+			else {
+				it->value.emplace(
+					combine_constants<node>(op, *it->value, c));
+				++it->count;
+			}
+		}
+		bool any = false;
+		for (group& g : groups) any |= g.merged = g.count > 1;
+		if (!any) return n;
+		tref chain = nullptr;
+		for (tref m : members) {
+			tref x = m;
+			if (auto it = std::ranges::find(groups,
+				boolean_constant_type<node>(m), &group::type);
+				it != groups.end() && it->merged)
+			{
+				if (it->emitted) continue;
+				it->emitted = true;
+				x = tau::build_bf_ba_constant(*it->value, it->type);
+			}
+			chain = chain ? build_bf_binary<node>(op, chain, x) : x;
+		}
+		return chain;
+	};
+	auto fuse_term = [&fuse](tref n) -> tref {
+		if (!tau::get(n).is(tau::bf)) return n;
+		return pre_order<node>(push_negation_into_constants<node>(n))
+			.apply_unique(identity, all, fuse);
+	};
+	// Stops at the root of each term, so fuse_term sees every term whole.
+	auto outside_terms = [](tref, tref parent) {
+		return parent == nullptr || !tau::get(parent).is_term();
+	};
+	tref res = pre_order<node>(fm).apply_unique(fuse_term, outside_terms);
+	LOG_TRACE << "fuse_constants/result: " << LOG_FM(res);
+	return res;
+}
+
+// The formula or term @p fm with each Boolean operator over BA constants alone
+// computed by their algebra: `{c}'` and `{c} & {d}`, `{c} | {d}`, `{c} ^ {d}` of
+// one type, innermost first. Everything else stays as written: unlike
+// fuse_constants, no complement moves and no chain is reordered.
+template <NodeType node>
+tref fold_constants(tref fm) {
+	using tau = tree<node>;
+	LOG_TRACE << "fold_constants/fm: " << LOG_FM(fm);
+	auto fold = [](tref n) -> tref {
+		if (tref c = complement_of_constant<node>(n); c != n) return c;
+		const tau& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()) return n;
+		const tau& o = t[0];
+		const typename node::type op = o.get_type();
+		if ((op != tau::bf_and && op != tau::bf_or && op != tau::bf_xor)
+			|| o.children_size() != 2) return n;
+		const size_t type = boolean_constant_type<node>(o.first());
+		if (type == 0
+			|| type != boolean_constant_type<node>(o.second())) return n;
+		return tau::build_bf_ba_constant(combine_constants<node>(op,
+			o[0][0].get_ba_constant(), o[1][0].get_ba_constant()), type);
+	};
+	tref res = pre_order<node>(fm).apply_unique(identity, all, fold);
+	LOG_TRACE << "fold_constants/result: " << LOG_FM(res);
+	return res;
+}
+
+// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): fuse
+// its constants (fuse_constants), then pass each constant through its algebra's
+// normalize. The width of @p fm is @p settled when no widening pass can change
+// it any more: each complement is then taken at the width of its type. Returns
+// the term, or the error of a failed normalize.
+template <NodeType node>
+result<tref> normalize_ba(tref fm, bool settled = true) {
 	using tau = tree<node>;
 	LOG_TRACE << "normalize_ba/fm: " << LOG_FM(fm);
 	DBG(assert(tau::get(fm).is(tau::bf));)
 	result<tref> r;
-	auto push_negation = [&](tref n) {
-		const tau& t = tau::get(n);
-		// Push negation into constants
-		// (not into a point of an order that is no Boolean algebra,
-		// qlt: its complement is a set, no value)
-		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
-			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
-		{
-			const auto c = ~*t[0][0].get_ba_constant_shared();
-			return tau::get_ba_constant(c, t.get_ba_type());
-		}
-		// Push negations in
-		n = push_negation_one_in<node, false>(n);
-		return n;
-	};
 	// pre_order::apply_unique_if has no report channel, so the lambda keeps a
 	// tref and hands a failed normalization's report to the ambient result.
 	auto norm_ba = [&](tref n) {
@@ -339,7 +530,10 @@ result<tref> normalize_ba(tref fm) {
 		if (*c == nc.value()) return n;
 		return tau::get_ba_constant(nc.value(), t.get_ba_type());
 	};
-	fm = pre_order<node>(fm).apply_unique(push_negation);
+	if (settled) {
+		const settled_widths_scope widths;
+		fm = fuse_constants<node>(fm);
+	} else fm = fuse_constants<node>(fm);
 	// A result that carries a failed normalize must not be memoized: the
 	// lambda returned the constant unnormalized, and caching it would record
 	// that as the node's answer. The predicate refuses every node once the
@@ -547,3 +741,5 @@ result<tref> onf(tref n, tref var) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_HELPERS_TMPL_H__

@@ -116,15 +116,15 @@ inline const option_set tau_core_option_set{ {
 	{ "block-max-splits", "solver",
 		zero_is_unlimited_codec{}.to_value(block_boole_max_splits),
 		"cap per-block Boole-decomposition splits in anti-prenexing "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "block-max-rounds", "solver",
 		zero_is_unlimited_codec{}.to_value(block_max_rounds),
 		"cap anti-prenexing quantifier-block driver rounds "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "cqe-max-clauses", "solver",
 		zero_is_unlimited_codec{}.to_value(cqe_max_clauses),
 		"cap the DNF clauses complete quantifier elimination may "
-		"distribute one scope into (0 = unlimited)" },
+		"distribute one scope into (0 = unlimited) (no effect)" },
 	{ "lgrs-max-vars", "solver",
 		zero_is_unlimited_codec{}.to_value(lgrs_max_vars),
 		"hand a pure-equality bitvector system with more distinct "
@@ -133,8 +133,6 @@ inline const option_set tau_core_option_set{ {
 	{ "block-squeeze-cap", "solver", std::size_t{ block_squeeze_cap },
 		"skip block squeezing above this operand-set size "
 		"(0 = unlimited)" },
-	{ "max-simplify-rounds", "solver", std::size_t{ max_simplify_rounds },
-		"cap bitvector simplification rewrite rounds (0 = unlimited)" },
 	{ "max-def-passes", "solver", std::size_t{ max_def_passes },
 		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-probe-steps", "solver", std::size_t{ max_probe_steps },
@@ -143,6 +141,11 @@ inline const option_set tau_core_option_set{ {
 		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-rewrite-rounds", "solver", std::size_t{ max_rewrite_rounds },
 		"no effect (time-limit and memory-limit bound the work)" },
+	{ "normalize-timeout", "solver",
+		std::size_t{ anti_prenexing::time_limit_sec },
+		"seconds one quantifier elimination may take, whoever asks for "
+		"it (a normalization, qelim, the API); a quantifier left then "
+		"makes a normalization answer UNKNOWN (0 = no limit)" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
@@ -274,7 +277,7 @@ inline const option_set tau_core_option_set{ {
 		"sweep (<= 0 disables the growth-triggered sweeps)" },
 	// run
 	{ "preprocessing", "run", bool{ preprocessing },
-		"BA preprocessing, e.g. bv predicate blasting" },
+		"BA preprocessing, e.g. bv predicate blasting (no effect)" },
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
 		"DEPRECATED, no effect: the default fast-mode pointwise "
 		"revision revises" },
@@ -348,12 +351,12 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("lgrs-max-vars", lgrs_max_vars,
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("block-squeeze-cap", block_squeeze_cap, hook));
-	TAU_TRY_VOID(repo.bind("max-simplify-rounds", max_simplify_rounds,
-		hook));
 	TAU_TRY_VOID(repo.bind("max-def-passes", max_def_passes, hook));
 	TAU_TRY_VOID(repo.bind("max-probe-steps", max_probe_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-enum-steps", max_enum_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-rewrite-rounds", max_rewrite_rounds, hook));
+	TAU_TRY_VOID(repo.bind("normalize-timeout",
+		anti_prenexing::time_limit_sec, hook));
 	TAU_TRY_VOID(repo.bind("lean-decide-crosscheck",
 		lean_decide_crosscheck_param, hook));
 	TAU_TRY_VOID(repo.bind("max-consistency-subsets",

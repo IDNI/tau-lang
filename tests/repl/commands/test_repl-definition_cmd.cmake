@@ -152,7 +152,7 @@ set_tests_properties("test_repl-definitions-predicate_call_arg_type_mismatch_ref
 # The calls that agree are accepted.
 add_repl_test(definitions-fixpoint_and_predicate_calls_that_agree
 	"dfa_b[0](x:tau):tau := 0. dfa_a(x:tau):tau := dfa_b(x). dfa_p(x:sbf) := x = 0. dfa_r(x:sbf) := dfa_p(x). defs"
-	"[[]4[]] dfa_r[(]x[)] := dfa_p[(]x[)]")
+	"[[]4[]] dfa_r[(]x:sbf[)] := dfa_p[(]x[)]")
 # Definitions that call each other with arguments of the other's types can
 # never expand. The one given second is refused before it is stored, and the
 # error names both definitions and both types.

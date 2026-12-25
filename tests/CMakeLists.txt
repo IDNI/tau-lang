@@ -70,8 +70,10 @@ endif ()
 add_library(doctest INTERFACE)
 # A char pointer in a check or a message prints as its text, not as its
 # address, and a check comparing two char pointers compares their text.
+# doctest falls back to __LINE__ from clang 22 on, which collides when one line
+# registers several cases, so its counter is named here.
 target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST
-	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
+	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING DOCTEST_COUNTER=__COUNTER__)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# -Wno-c2y-extensions only exists in newer clang. Probe the positive form:
 	# clang accepts an unknown -Wno-* silently, so -Wno- cannot be probed.
@@ -129,7 +131,6 @@ set(TAU_SLOW_TESTS
 	test_repl-ba_compile-nlang
 	test_repl-ba_hsb-fold_of_two_constants
 	test_integration-heuristics-bv_predicate_blasting
-	test_integration-heuristics-bv_ba_custom_simplification_equivalence
 	test_integration-program_set_crosscheck)
 option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 
@@ -137,10 +138,7 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # range of their doctest cases (--dt-first/--dt-last, counted in file order
 # among the cases that are not skipped), so their cases run in parallel. The
 # ranges must be contiguous from 1 and the last one open, so that every case
-# runs once. test_ltl_aba: the cases 497 to 501, "smaller tables never
-# change the verdict" at 2^11 to 2^15 nodes, took 1,280 s of a release run
-# as one case (timeout 1,500 s): each runs in a test of its own.
-set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-497 498-498 499-499 500-500 501-)
+# runs once.
 # test_integration-far_fixed_steps: the closed forms (1-5), the near
 # counterexamples over sbf (6) and over bv (7, in a pack with bv), the nine
 # parts of the grid (8 to 16) and the walk (17 on). A release run took 53 s
@@ -170,19 +168,55 @@ set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
 # and every case still runs once.
 set(TAU_TEST_SHARDS_test_integration-splitter
 	1-4 5-5 6-6 7-22 23-23 24-24 25-)
+
+# The same for a suite whose slow cases have no fixed number, since a new case
+# or one that only some builds have moves them: one doctest name pattern per
+# slow case. Each runs in a test of its own, <suite>-2 ... <suite>-k, and
+# <suite>-1 runs all the other cases.
+# test_ltl_aba: "smaller tables never change the verdict" waits out five time
+# limits of 60 s of the bitvector solver for each table size but the last.
+set(TAU_TEST_OWN_CASES_test_ltl_aba
+	"smaller tables never change the verdict: 2^11 nodes"
+	"smaller tables never change the verdict: 2^12 nodes"
+	"smaller tables never change the verdict: 2^13 nodes"
+	"smaller tables never change the verdict: 2^14 nodes"
+	"smaller tables never change the verdict: 2^15 nodes")
+
 # The doctest cases of a suite that build an emitted program with a nested
 # cmake project (one name pattern of doctest's --test-case) run as the test
 # <suite>-compile, a compile test (tau_test_mark_compile) with the TIMEOUT of
 # the REPL compile cases; the suite's own test leaves them out. A suite has
-# either these or shards. test_cpp_codegen_program_desc: the echo case
+# either these or parts. test_cpp_codegen_program_desc: the echo case
 # configures and builds its program, minutes in an unoptimized build, while
 # the other 77 cases take half a minute together.
 set(TAU_TEST_COMPILE_CASES_test_cpp_codegen_program_desc
 	"echo.tau: compile_spec emits the artifact*")
 
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
-# and, for each, its doctest arguments joined by commas.
+# and, for each, its doctest arguments joined by bars.
 function(_tau_test_shards suite out_names out_args)
+	if(DEFINED TAU_TEST_OWN_CASES_${suite})
+		if(DEFINED TAU_TEST_SHARDS_${suite})
+			message(FATAL_ERROR "${suite}: TAU_TEST_OWN_CASES_${suite} and "
+				"TAU_TEST_SHARDS_${suite} exclude each other")
+		endif()
+		if("${TAU_TEST_OWN_CASES_${suite}}" MATCHES "[,|]")
+			message(FATAL_ERROR "TAU_TEST_OWN_CASES_${suite}: doctest name "
+				"patterns, with no comma or bar")
+		endif()
+		list(JOIN TAU_TEST_OWN_CASES_${suite} "," _own)
+		set(_names "${suite}-1")
+		set(_args "--test-case-exclude=${_own}")
+		set(_i 1)
+		foreach(_case ${TAU_TEST_OWN_CASES_${suite}})
+			math(EXPR _i "${_i} + 1")
+			list(APPEND _names "${suite}-${_i}")
+			list(APPEND _args "--test-case=${_case}")
+		endforeach()
+		set(${out_names} "${_names}" PARENT_SCOPE)
+		set(${out_args} "${_args}" PARENT_SCOPE)
+		return()
+	endif()
 	if(NOT DEFINED TAU_TEST_SHARDS_${suite})
 		set(${out_names} "${suite}" PARENT_SCOPE)
 		set(${out_args} "" PARENT_SCOPE)
@@ -204,7 +238,7 @@ function(_tau_test_shards suite out_names out_args)
 			list(APPEND _args "--dt-first=${CMAKE_MATCH_1}")
 			set(_next "")
 		else()
-			list(APPEND _args "--dt-first=${CMAKE_MATCH_1},--dt-last=${CMAKE_MATCH_2}")
+			list(APPEND _args "--dt-first=${CMAKE_MATCH_1}|--dt-last=${CMAKE_MATCH_2}")
 			math(EXPR _next "${CMAKE_MATCH_2} + 1")
 		endif()
 	endforeach()
@@ -225,6 +259,8 @@ set(TAU_HEAVY_TESTS
 	test_ba_descriptor_pack_full
 	test_base_ba_dispatcher
 	test_cpp_codegen_program_desc
+	test_integration-sbf1
+	test_integration-sbf2
 	test_integration-solver-iterators
 	test_integration-solver-sbf
 	test_integration-tau_ba1
@@ -233,7 +269,9 @@ set(TAU_HEAVY_TESTS
 	test_normal_forms
 	test_platform_macros
 	test_sbf
-	test_sbf_ba_parsing)
+	test_sbf_ba_parsing
+	test_sbf_ba_splitter
+	test_sbf_canonical)
 
 # A test that builds an emitted artifact with a nested cmake project, or writes
 # one with `tau gen`, counts as TAU_COMPILE_TEST_PROCESSORS of ctest's slots
@@ -298,6 +336,11 @@ endfunction()
 set(TAU_TEST_REQUIRES_test_adt_flatten bv sbf)
 set(TAU_TEST_REQUIRES_test_adt_parsing bv sbf)
 set(TAU_TEST_REQUIRES_test_adt_types bv sbf)
+set(TAU_TEST_REQUIRES_test_anti_prenex_bool bv sbf)
+set(TAU_TEST_REQUIRES_test_anti_prenex_finite bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_blast bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_pure_finite bv)
+set(TAU_TEST_REQUIRES_test_anti_prenex_layer7 bv)
 set(TAU_TEST_REQUIRES_test_antiprenexing bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_constants bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_descriptor_pack sbf)
@@ -319,6 +362,7 @@ set(TAU_TEST_REQUIRES_test_integration-bf_hooks sbf)
 set(TAU_TEST_REQUIRES_test_integration-bf_normalization sbf)
 set(TAU_TEST_REQUIRES_test_integration-bv_case_split bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_definitional_elimination bv)
+set(TAU_TEST_REQUIRES_test_integration-definitional_existentials bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_quantifier_free_decision bv)
 set(TAU_TEST_REQUIRES_test_integration-ctl_star bv)
 set(TAU_TEST_REQUIRES_test_integration-far_run bv)
@@ -517,9 +561,9 @@ function(_tau_add_test_target N src work_dir)
 	endif()
 	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
 	if(DEFINED TAU_TEST_COMPILE_CASES_${N})
-		if(DEFINED TAU_TEST_SHARDS_${N})
-			message(FATAL_ERROR "${N}: TAU_TEST_COMPILE_CASES_${N} and "
-				"TAU_TEST_SHARDS_${N} exclude each other")
+		if(DEFINED TAU_TEST_SHARDS_${N} OR DEFINED TAU_TEST_OWN_CASES_${N})
+			message(FATAL_ERROR "${N}: TAU_TEST_COMPILE_CASES_${N} excludes "
+				"TAU_TEST_SHARDS_${N} and TAU_TEST_OWN_CASES_${N}")
 		endif()
 		if("${TAU_TEST_COMPILE_CASES_${N}}" MATCHES "[,;]")
 			message(FATAL_ERROR "TAU_TEST_COMPILE_CASES_${N}: one doctest "
@@ -529,7 +573,7 @@ function(_tau_add_test_target N src work_dir)
 			"--test-case-exclude=${TAU_TEST_COMPILE_CASES_${N}}")
 	endif()
 	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
-		string(REPLACE "," ";" _tau_args "${_tau_args}")
+		string(REPLACE "|" ";" _tau_args "${_tau_args}")
 		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
 			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}" ${_tau_args})
 		_tau_suite_environment(_tau_test_env "${_tau_test}")
@@ -802,6 +846,22 @@ if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
 	set_tests_properties(js_budgets PROPERTIES
 		TIMEOUT 120
 		LABELS node_only)
+endif ()
+
+#
+# The smoke tests of the CommonJS and the ESM library (bindings/js/tau.node.js
+# and tau.node.mjs), from the copies beside the library.
+#
+if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
+	enable_testing()
+	foreach (_smoke js mjs)
+		add_test(NAME js_smoke_${_smoke}
+			COMMAND "${NODE_EXECUTABLE}"
+				"${PROJECT_BINARY_DIR}/tau.node.${_smoke}")
+		set_tests_properties(js_smoke_${_smoke} PROPERTIES
+			TIMEOUT 120
+			LABELS node_only)
+	endforeach ()
 endif ()
 
 #

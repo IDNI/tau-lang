@@ -3,6 +3,9 @@
 // normal_forms_boole.tmpl.h - Boole decomposition, anti_prenex, quantifier elimination
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -379,6 +382,46 @@ static bool split_on_operands(tref lhs, tref rhs) {
 	return true;
 }
 
+// The equation `lhs = rhs` (`eq`), or `lhs != rhs`, as one per operand wherever
+// split_on_operands holds, joined by `&&` (the inequation by `||`), each of
+// them built by `build(l, r)`.
+template <NodeType node, typename build_t>
+tref split_equation(tref lhs, tref rhs, bool eq, build_t& build) {
+	using tau = tree<node>;
+	if (!split_on_operands<node>(lhs, rhs)) return build(lhs, rhs);
+	const auto& op = tau::get(lhs)[0];
+	const tref a = split_equation<node>(op.first(), rhs, eq, build);
+	const tref b = split_equation<node>(op.second(), rhs, eq, build);
+	return eq ? tau::build_wff_and(a, b) : tau::build_wff_or(a, b);
+}
+
+// Every equation and inequation of fm that split_on_operands accepts, as one
+// per operand. Whatever reads fm later meets the operands one at a time: the
+// normal form of a meet of n independent joins, taken as one term, has 2^n
+// parts.
+template <NodeType node>
+tref split_independent_operands(tref fm) {
+	using tau = tree<node>;
+	auto split = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff)) return n;
+		// An inequation stands as `l != r` or as `!(l = r)`.
+		const bool negated = t.child_is(tau::wff_neg)
+			&& tau::get(t[0].first()).child_is(tau::bf_eq);
+		const auto& atom = negated ? tau::get(t[0].first())[0] : t[0];
+		if (!atom.is(tau::bf_eq) && !atom.is(tau::bf_neq)) return n;
+		const tref l = atom.first(), r = atom.second();
+		if (!split_on_operands<node>(l, r)) return n;
+		const bool eq = atom.is(tau::bf_eq) && !negated;
+		auto build = [eq](tref a, tref b) {
+			return eq ? tau::build_bf_eq(a, b) : tau::build_bf_neq(a, b);
+		};
+		return split_equation<node>(l, r, eq, build);
+	};
+	return pre_order<node>(fm).apply_unique_until_change(split,
+		visit_wff<node>);
+}
+
 // Step 2 of boole_normal_form and term_boole_normal_form: both sides of
 // every equation and inequation of fm Boole-decomposed. A term the
 // decomposition could not decide leaves its error in the result.
@@ -395,25 +438,19 @@ template <NodeType node>
 result<tref> boole_decompose_equation_terms(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto decompose = [&r](auto& self, tref c1, tref c2, bool eq) -> tref {
-		if (split_on_operands<node>(c1, c2)) {
-			const auto& op = tau::get(c1)[0];
-			tref a = self(self, op.first(), c2, eq);
-			tref b = self(self, op.second(), c2, eq);
-			return eq ? tau::build_wff_and(a, b)
-				: tau::build_wff_or(a, b);
-		}
-		auto d1 = r.merge_take(term_boole_decomposition<node>(c1));
-		auto d2 = r.merge_take(term_boole_decomposition<node>(c2));
-		return eq ? tau::build_bf_eq(d1.value_or(c1), d2.value_or(c2))
-			: tau::build_bf_neq(d1.value_or(c1), d2.value_or(c2));
-	};
-	auto simp_eqs = [&decompose](tref n) {
+	auto simp_eqs = [&r](tref n) {
 		const auto& t = tau::get(n);
 		const bool eq = t.child_is(tau::bf_eq);
 		if (!eq && !t.child_is(tau::bf_neq)) return n;
 		if (t.equals_T() || t.equals_F()) return n;
-		return decompose(decompose, t[0].first(), t[0].second(), eq);
+		auto decompose = [&r, eq](tref c1, tref c2) {
+			auto d1 = r.merge_take(term_boole_decomposition<node>(c1));
+			auto d2 = r.merge_take(term_boole_decomposition<node>(c2));
+			return eq ? tau::build_bf_eq(d1.value_or(c1), d2.value_or(c2))
+				: tau::build_bf_neq(d1.value_or(c1), d2.value_or(c2));
+		};
+		return split_equation<node>(t[0].first(), t[0].second(), eq,
+			decompose);
 	};
 	fm = pre_order<node>(fm).apply_unique_until_change(simp_eqs,
 		visit_wff<node>);
@@ -558,10 +595,10 @@ static bool streams_read_step_t_only(tref fm) {
 // disjunction; of two equal operands the first stays. The operands are
 // compared as written, nothing below a negation, a quantifier or a temporal
 // operator is read, and fm is returned unchanged when nothing is absorbed.
-// The DNF route gets this from reduce; a formula left as written gets it
-// here, with no DNF. Only for a formula whose `&&` and `||` are the Boolean
-// ones (streams_read_step_t_only): with lookbacks a clause starts at its
-// deepest one, and A && B need not imply B.
+// normalize_temporal_quantifiers reads a formula with an LTL or CTL* operator
+// no further than this. Only for a formula whose `&&` and `||` are the
+// Boolean ones (streams_read_step_t_only): with lookbacks a clause starts at
+// its deepest one, and A && B need not imply B.
 template <NodeType node>
 static tref absorb_temporal_layer(tref fm) {
 	using tau = tree<node>;
@@ -711,130 +748,6 @@ bool temporal_layer_left_as_written(tref fm) {
 		&& time_constraints_stand_apart<node>(fm);
 }
 
-/** @internal @copydoc normalize_temporal_quantifiers @endinternal */
-template <NodeType node, bool normalize_scopes>
-result<tref> normalize_temporal_quantifiers(tref fm) {
-	using tau = tree<node>;
-	result<tref> r;
-	LOG_TRACE << "normalize_temporal_quantifiers/fm: " << LOG_FM(fm);
-	// norm keeps returning a plain tref -- the tree walker below uses its
-	// return value as the replacement node -- but merges each decomposition
-	// report into r first, falling back to the argument only afterward; an
-	// error it merged ends the function before a value is set.
-	auto norm = [&r](tref arg) {
-		if (!normalize_scopes) return arg;
-		return r.merge_take(term_boole_normal_form<node>(arg)).value_or(arg);
-	};
-	auto st_aw = [](tref n) {
-		return is_child<node>(n, tau::wff_sometimes)
-			|| is_child<node>(n, tau::wff_always);
-	};
-	auto rm_temp_quant = [&st_aw](tref n) {
-		if (st_aw(n)) return tau::trim2(n);
-		return n;
-	};
-	if (temporal_layer_left_as_written<node>(fm)) {
-		// The reductions that need no DNF still run: absorption can drop
-		// the operand that makes the formula full LTL, or one the LTL
-		// pipeline cannot read, and what is left is decided as before.
-		tref absorbed = streams_read_step_t_only<node>(fm)
-			? absorb_temporal_layer<node>(fm) : fm;
-		if (absorbed != fm) {
-			LOG_DEBUG << "Absorbed above the temporal operators: "
-				<< LOG_FM(absorbed);
-		}
-		if (temporal_layer_left_as_written<node>(absorbed)) {
-			LOG_DEBUG << "Formula has LTL or CTL* operators, or nests "
-				"temporal operators and reads step t only: left as is";
-			return r.with_value(absorbed);
-		}
-		LOG_DEBUG << "Nothing of what is left is kept as written: its "
-			"temporal layer is normalized";
-		fm = absorbed;
-	}
-	if (has_temp_var<node>(fm)) {
-		const bool has_temp_quant = tau::get(fm).find_top(st_aw);
-		if (has_temp_quant) {
-			// By assumption, all temporal variables are explicitly
-			// quantified by temporal quantifier without nesting.
-			// DNF conversion is only done on temporal level
-			TAU_TRY(fm, temporal_layer_to_dnf<node>(fm));
-			// reduce reads each always statement as a variable of its
-			// own, but the always statements of a clause form one always
-			// part, enforced from its deepest lookback. Merge them first,
-			// or reduce folds statements that start at different steps.
-			fm = merge_clause_always_statements<node>(fm);
-			// Simplify temporal layer
-			TAU_TRY(fm, reduce<node>(fm));
-			LOG_DEBUG << "Temporal layer in reduced DNF: " << LOG_FM(fm);
-			trefs clauses = get_dnf_wff_clauses<node>(fm);
-			tref non_temp_clauses = tau::_F();
-			tref res = tau::_F();
-			for (tref clause : clauses) {
-				if (!has_temp_var<node>(clause)) {
-					// Remove all temporal quantifiers
-					clause = pre_order<node>(clause).
-							apply_unique(rm_temp_quant);
-					non_temp_clauses = tau::build_wff_or(
-						non_temp_clauses, clause);
-					continue;
-				}
-				tref always_part = tau::_T();
-				tref staying = tau::_T();
-				// In each clause squeeze all always statements
-				for (tref conj : get_cnf_wff_clauses<node>(clause)) {
-					// All parts are temporally quantified
-					// NOTE: conjuncts may be temporal without G/F wrapping (e.g. bare
-					// constraints like [t>0], S/T operators, pointwise revision output);
-					// the code below handles them correctly so the assertion is removed.
-					if (!has_temp_var<node>(conj))
-						always_part = tau::build_wff_and(
-							always_part, rm_temp_quant(conj));
-					// TODO: always conjunction is inefficient
-					else if (!is_child<node>(conj, tau::wff_sometimes))
-						always_part = always_conjunction<node>(
-							always_part, conj);
-					else staying = tau::build_wff_and(
-						staying,
-						tau::build_wff_sometimes(
-							norm(tau::trim2(conj))));
-				}
-				always_part = tau::build_wff_always(norm(always_part));
-				clause = tau::build_wff_and(always_part, staying);
-				LOG_DEBUG << "Clause with its always statements merged"
-					" into one: " << LOG_FM(clause);
-				res = tau::build_wff_or(res, clause);
-			}
-			if (!tau::get(non_temp_clauses).equals_F()) {
-				non_temp_clauses = tau::build_wff_always(
-					norm(non_temp_clauses));
-				res = tau::build_wff_or(res, non_temp_clauses);
-			}
-			if (r.has_error()) return r;
-			LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-			return r.with_value(res);
-		} else {
-			// Temporal variable without temporal quantifier
-			// By assumption we quantify fm universally
-			LOG_DEBUG << "Temporal variables without a temporal quantifier:"
-				" the formula is quantified by always";
-			tref res = build_wff_always<node>(norm(fm));
-			if (r.has_error()) return r;
-			LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-			return r.with_value(res);
-		}
-	} else {
-		// No temporal variable, so no temporal quantifier needed
-		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
-		fm = pre_order<node>(fm).apply_unique(rm_temp_quant);
-		tref res = norm(fm);
-		if (r.has_error()) return r;
-		LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-		return r.with_value(res);
-	}
-}
-
-
 /** @internal @copydoc pnf @endinternal */
 template <NodeType node>
 result<tref> pnf(tref fm) {
@@ -894,7 +807,7 @@ result<tref> pnf(tref fm) {
 	// twice and none is also free. Then for a binder Q x of one operand of
 	// && or ||, x is not free in the other operand, and the domain of every
 	// type is not empty, so (Q x A) && B = Q x (A && B), and so for ||.
-	int_t next = max_bound_var_id<node>(n);
+	int_t next = find_biggest_var_id<node>(n);
 	struct binder { bool all; tref var; };
 	std::vector<binder> prefix;
 	// The new name of each name bound by a binder in scope; the walk
@@ -969,3 +882,5 @@ result<tref> pnf(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__

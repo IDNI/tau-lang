@@ -30,10 +30,10 @@ namespace idni::tau_lang {
  * during normalization, and quantifier-free systems solved for models at
  * each interpreter step. Logic "BV" always; `produce-proofs` always off;
  * `cegqi-innermost` turned off per-query when the quantification alternates
- * (see `config_cvc5_solver_alternating_quantifiers`, measured separately).
+ * (see the `alternating` parameter of `config_cvc5_solver`, measured separately).
  *
- * Every enumerator below was measured -- see the matrix above
- * `cvc5_options` for the numbers and the selection rationale.
+ * Enumerators 0 to 11 were measured -- see the matrix above `cvc5_options`
+ * for the numbers and the selection rationale.
  */
 enum class cvc5_option_set {
 	/// `produce-models=true`, `produce-proofs=false`, logic BV, plus the
@@ -73,6 +73,10 @@ enum class cvc5_option_set {
 	/// `ext_rewrite_no_models` + `cegqi-bv-ineq=keep`: everything that
 	/// measured as a (possible) improvement in one set.
 	combined_best = 11,
+	/// Decision-only: `cegqi-nested-qe=true`, `produce-models=false`,
+	/// `incremental=false`, alternation gate as passed; a query that is not
+	/// decision-only gets the base configuration.
+	nested_qe = 12,
 };
 
 // Measurement matrix (Release, cvc5 1.3.1, 2026-08-16, `TAU_CVC5_OPTIONS`
@@ -116,12 +120,13 @@ enum class cvc5_option_set {
 // truncated instantiation search can report a plain `sat` for an unsat
 // formula (reproduced on the 4-level bv[16] alternation chain), and callers
 // treat a definite answer as truth. See
-// `config_cvc5_solver_alternating_quantifiers`.
+// the `alternating` parameter of `config_cvc5_solver`.
 //
 // `semantic_options_fingerprint` mixes the option set in, so a change through
 // `api::set_cvc5_options` clears the verdicts of `bv_formula_sat_status`.
 //
-/// @brief The cvc5 option set every solver instance is configured with.
+/// @brief The cvc5 option set every solver instance is configured with, except
+/// the linear decision of `bv_formula_sat_status`, which uses `nested_qe`.
 ///
 /// NOT thread-safe, exactly like the blasting knobs: the tau library assumes
 /// single-threaded access. Do not call set_cvc5_options() concurrently.
@@ -129,19 +134,14 @@ inline cvc5_option_set cvc5_options = cvc5_option_set::ext_rewrite_no_models;
 
 /**
  * @brief Where the cvc5 solver is allowed to be queried.
- *
- * The final closed-formula check at the end of `eliminate_arithmetic_and_quantifiers`
- * is deliberately NOT gated: it is the single "final" solver site that both
- * `per_closed_block` and `per_formula` rely on.
  */
 enum class solver_site {
 	/// Every site: the resolve passes, `blast_block`'s solver-first
-	/// attempt, `leaf_clause`'s bv branch, and the final check.
+	/// attempt and `leaf_clause`'s bv branch.
 	eager = 0,
-	/// Only on a fully-processed, closed quantifier block (plus the final
-	/// check).
+	/// Only on a fully-processed, closed quantifier block.
 	per_closed_block = 1,
-	/// Only the final closed-formula check.
+	/// None of the sites above.
 	per_formula = 2,
 };
 

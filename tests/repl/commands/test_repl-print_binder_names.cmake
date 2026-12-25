@@ -22,7 +22,7 @@ add_repl_test(print_binder_names-qelim_past_a_free_name
 # normalization names a kept binder fq1, which reads back as f and q1
 add_repl_test(print_binder_names-generated_binder_reads_as_one_name
 	"n (fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]"
-	"%1: fall b1(:bv\\[2\\])? b1[+]")
+	"%1: y = fall b1(:bv\\[2\\])? b1[+]")
 # controls: a safe name keeps its spelling
 add_repl_test(print_binder_names-long_free_name_keeps_the_spelling
 	"ex x x != b99999999999"

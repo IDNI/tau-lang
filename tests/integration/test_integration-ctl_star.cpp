@@ -451,13 +451,13 @@ TEST_SUITE("CTL* hooks - constant folding") {
 		tref spec = spec_or_fail("E F.");
 		CHECK(tau::get(spec).child_is(tau::wff_f));
 	}
-	TEST_CASE("sem_neg_T_reduces_to_F") {
-		tref spec = spec_or_fail("-T.");
-		CHECK(tau::get(spec).child_is(tau::wff_f));
+	// -S is a set of programs, no formula, so -T and -F fold to no truth
+	// value of a formula (their verdicts: test_integration-program_set.cpp).
+	TEST_CASE("sem_neg_T_is_a_set_of_programs") {
+		CHECK(parses_as_program_set("-T."));
 	}
-	TEST_CASE("sem_neg_F_reduces_to_T") {
-		tref spec = spec_or_fail("-F.");
-		CHECK(tau::get(spec).child_is(tau::wff_t));
+	TEST_CASE("sem_neg_F_is_a_set_of_programs") {
+		CHECK(parses_as_program_set("-F."));
 	}
 }
 

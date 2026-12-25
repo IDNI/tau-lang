@@ -1,8 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__
+
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -264,7 +268,7 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	if (families.empty()) return r.with_value(true);
 	auto norm = [](size_t t) {
 		return !t || t == untyped_type_id<node>()
-			? tau_type_id<node>() : t;
+			? default_type_id<node>() : t;
 	};
 	// the name of type @p t as the user writes it after a colon
 	auto type_name = [](size_t t) {
@@ -582,7 +586,9 @@ result<rr<node>> get_nso_rr(tref ref) {
 
 /** @internal @copydoc get_leaves(tref, typename node::type, trefs&) @endinternal */
 template <NodeType node>
-void get_leaves(tref n, typename node::type branch, trefs& leaves) {
+void get_leaves(tref n, typename node::type branch, trefs& leaves,
+	trefs* inner)
+{
 	using tau = tree<node>;
 	if (!n) return;
 
@@ -599,9 +605,15 @@ void get_leaves(tref n, typename node::type branch, trefs& leaves) {
 		stack.pop_back();
 		const auto& t = tau::get(m);
 		if (t.is(branch) || t.child_is(branch)) {
-			const auto children = t.get_children();
-			for (auto it = children.rbegin(); it != children.rend(); ++it)
-				stack.push_back(*it);
+			// The inner spine nodes, for a caller that must recognise
+			// them later (the path sweep marks them handled).
+			if (inner && m != n) inner->push_back(m);
+			// Reversed where they land, so the leftmost child is
+			// popped first.
+			const size_t pushed_from = stack.size();
+			for (tref c : t.children()) stack.push_back(c);
+			std::reverse(stack.begin()
+				+ static_cast<std::ptrdiff_t>(pushed_from), stack.end());
 		} else leaves.push_back(m);
 	}
 }
@@ -657,9 +669,17 @@ trefs get_cnf_bf_clauses(tref n) {
 	return get_leaves<node>(n, tau::bf_and);
 }
 
-// The path the current decisions select: every or-fork (bf_or/bf_xor for a
-// term, wff_or outside quantifiers for a formula) is replaced by the branch
-// its decision names; a fork met for the first time is pushed as "left".
+// The nodes a term path is read through; the walk stops at any other node.
+template <NodeType node>
+bool is_term_path_node(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or);
+}
+
+// The path the current decisions select: every or-fork (bf_or for a term,
+// wff_or outside quantifiers for a formula) is replaced by the branch its
+// decision names; a fork met for the first time is pushed as "left".
 // nullptr past the end.
 template<NodeType node>
 tref expression_paths<node>::iterator::operator*() {
@@ -672,8 +692,9 @@ tref expression_paths<node>::iterator::operator*() {
 		while (check) {
 			if (term) {
 				if (!tau::get(n).is(tau::bf)) return n;
-				const tau& t = tau::get(n)[0];
-				check = t.is(tau::bf_or) || t.is(tau::bf_xor);
+				n = apply_xor_def<node>(
+					push_negation_one_in<node, false, true>(n));
+				check = tau::get(n).child_is(tau::bf_or);
 			} else {
 				if (!tau::get(n).is(tau::wff)) return n;
 				check = tau::get(n)[0].is(tau::wff_or);
@@ -699,7 +720,8 @@ tref expression_paths<node>::iterator::operator*() {
 	// a formula forks below conjunctions and disjunctions only
 	auto visit = [](tref n) { return is_formula_path_node<node>(n); };
 	tref res = nullptr;
-	if (term) res = pre_order<node>(_expr).apply(f);
+	if (term) res = pre_order<node>(_expr).apply(f,
+		is_term_path_node<node>, identity);
 	else res = pre_order<node>(_expr).apply(f, visit, identity);
 	// Remove dangling decisions
 	while (idx < decisions.size()) decisions.pop_back();
@@ -753,8 +775,10 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		bool check;
 		if (term) {
 			if (!tau::get(n).is(tau::bf)) return n;
-			const tau& t = tau::get(n)[0];
-			check = t.is(tau::bf_or) || t.is(tau::bf_xor);
+			// The same step as operator*, so both meet the same forks
+			n = apply_xor_def<node>(
+				push_negation_one_in<node, false, true>(n));
+			check = tau::get(n).child_is(tau::bf_or);
 		} else {
 			if (!tau::get(n).is(tau::wff)) return n;
 			check = tau::get(n)[0].is(tau::wff_or);
@@ -786,7 +810,7 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		if (!term && !is_formula_path_node<node>(n)) return false;
 		if (excluded.contains(n)) return false;
 		else if (!term) return is_formula<node>(n);
-		else return true;
+		else return is_term_path_node<node>(n);
 	};
 	// Remove path from _expr and return res
 	_prev_expr = _expr;
@@ -1079,6 +1103,14 @@ int_t get_max_shift(const trefs& io_vars, bool ignore_temps) {
 	return max_shift;
 }
 
+/** @internal @copydoc get_deepest_lookback @endinternal */
+template <NodeType node>
+int_t get_deepest_lookback(tref fm) {
+	using tau = tree<node>;
+	return get_max_shift<node>(
+		tau::get(fm).select_top(is_child<node, tau::io_var>));
+}
+
 /** @internal @copydoc get_max_initial @endinternal */
 template <NodeType node>
 int_t get_max_initial(const trefs& io_vars) {
@@ -1092,18 +1124,52 @@ int_t get_max_initial(const trefs& io_vars) {
 	return max_init;
 }
 
-/** @internal @copydoc get_free_vars @endinternal */
+/// The one cache `get_free_vars` fills and `cached_free_vars` reads: a node's
+/// free variables, swept with the tree. One per node type, created on first
+/// use.
+template <NodeType node>
+free_vars_cache_t<node>& free_vars_cache() {
+	static free_vars_cache_t<node>& cache =
+		tree<node>::template create_cache<free_vars_cache_t<node>>();
+	return cache;
+}
+
+/// A `bf`/`wff` wrapper has exactly the free variables of what it wraps, so
+/// both are answered under one key: the wrapped node.
+template <NodeType node>
+tref free_vars_key(tref n) {
+	using tau = tree<node>;
+	const tau& root = tau::get(n);
+	return root.has_child()
+		&& !tau::get(root.first()).has_right_sibling() ? root.first() : n;
+}
+
+/// The cached free variables of @p n, or null when none are cached: a `find`
+/// and nothing else. See the declaration for what it promises.
+template <NodeType node>
+const trefs* cached_free_vars(tref n) {
+	using tau = tree<node>;
+	if (!n) return nullptr;
+	if (typename node::type nt = tau::get(n).get_type();
+		nt != tau::bf && nt != tau::wff) return nullptr;
+	free_vars_cache_t<node>& free_vars_map = free_vars_cache<node>();
+	const auto it = free_vars_map.find(free_vars_key<node>(n));
+	return it == free_vars_map.end() ? nullptr : &it->second;
+}
+
+/**
+ * @brief The free variables of @p n, which must be a `bf` or `wff` node.
+ *
+ * A variable bound by an enclosing quantifier is not free, and an offset
+ * inside an io_var (`x[t]`, `x[t-1]`) is not an occurrence at all.
+ *
+ * The answer is sorted by `subtree_less`, deduplicated and right-sibling
+ * trimmed. It is a reference into a cache that `bintree<node>::gc()` rebuilds,
+ * so it must not be held across a collection.
+ */
 template <NodeType node>
 const trefs& get_free_vars(tref n) {
 	using tau = tree<node>;
-	// Cache/result shape: right-sibling-trimmed, sorted by subtree_less.
-	auto sorted_trimmed = [](const subtree_set<node>& vars) {
-		trefs out(vars.size());
-		size_t i = 0;
-		for (tref v : vars) out[i++] = tau::trim_right_sibling(v);
-		std::sort(out.begin(), out.end(), tau::subtree_less);
-		return out;
-	};
 
 	static const trefs no_free_vars{};
 
@@ -1111,188 +1177,240 @@ const trefs& get_free_vars(tref n) {
 	if (typename node::type nt = tau::get(n).get_type();
 		nt != tau::bf && nt != tau::wff) return no_free_vars;
 
-	using cache_t = subtree_unordered_map<node, free_vars_ref>;
-	static cache_t& free_vars_map = tau::template create_cache<cache_t>();
-	// Sweep the (global) intern pool of expired sets once per gc.
-	static const bool sweep_registered = (tau::gc_callbacks.push_back(
-		[](const std::unordered_set<tref>&) { sweep_interned_free_vars(); }),
-		true);
-	(void) sweep_registered;
-	if (auto it = free_vars_map.find(n); it != free_vars_map.end())
-		return *it->second.sp;
+	free_vars_cache_t<node>& free_vars_map = free_vars_cache<node>();
+	const tref key = free_vars_key<node>(n);
+	if (auto it = free_vars_map.find(key); it != free_vars_map.end())
+		return it->second;
 
 	LOG_TRACE << "get_free_vars/n: " << LOG_FM(n);
-	// DAG-aware, scope-correct free-variable collection, memoized per
-	// node: a binder subtracts its own bound variable before merging
-	// into an outer scope, so a (sub)tree's free-var set is intrinsic to
-	// it and safe to memoize -- unlike a naive node-identity dedup (e.g.
-	// search_unique), which would still need to merge a memoized
-	// subtree's contribution into every scope reaching it.
+	// A binder removes its bound variable before any enclosing scope sees
+	// the result, so a subtree's free variables depend on nothing outside it
+	// and every subtree can be cached on its own.
 	//
-	// Offset variables inside io_vars (x[t], x[t-1]) are not free
-	// occurrences; excluded by not descending into variable nodes at all.
-	auto is_binder = [](const tau& t) {
-		return t.is(tau::wff_all) || t.is(tau::wff_ex) ||
-			t.is(tau::bf_fall) || t.is(tau::bf_fex);
-	};
-	subtree_unordered_map<node, subtree_set<node>> memo;
-	// The walk keeps its own stack of frames instead of recursing: a deeply
-	// unrolled formula (`o1[t] = o1[t-2000]` is a chain of thousands of
-	// conjuncts) is as deep as its chain is long, and a recursive walk
-	// overflowed the call stack on it. Each frame is the state of one node
-	// whose operands are still being visited. The loop polls the limits of
-	// the command, as the walk builds no node that would.
-	//
-	// A conjunction or disjunction is visited as the whole chain of that
-	// connective below it, `a && (b && (c && ...))` or any other grouping:
-	// its operands are the subformulas of the chain that are not that
-	// connective, each once. No binder sits inside a chain, so the set of
-	// the chain is the union of the sets of its operands, and a node inside
-	// the chain gets no set of its own: a set per node of a k-chain would
-	// be k sets of size O(k), each copied into the next. A node inside the
-	// chain whose set is known already (memoized, or in the per-node cache)
-	// is an operand, so a chain shared with an earlier one is not walked
-	// again.
+	// Every set below -- cached, under construction, or returned -- carries
+	// the shape of the answer: trimmed, sorted by `subtree_less` and
+	// deduplicated. That one shape lets a cached set be returned as it is
+	// and two sets be combined by a linear merge.
+
+	// What the subtrees of the node being computed contribute: single
+	// variables in `loose`, whole sets in `parts`. Both are stacks shared by
+	// the walk -- a node notes where its own entries start and truncates
+	// back to there when done -- so only a node that owns a cache entry
+	// allocates.
+	// One record per node that changes the chain its children see: an owner
+	// (which opens its own chain, or none for a binder) and any node with
+	// several children that ends an open chain. Wrappers, links and atoms
+	// push none, so the top frame is always the nearest such ancestor. An
+	// owner also records where its own contributions begin. `up` pops a
+	// frame exactly when it reaches the node that pushed it.
 	struct frame {
-		tref m;
-		bool connective, binder;
-		trefs operands;
-		size_t next = 0;
-		subtree_set<node> result;
+		tref at;
+		size_t chain;
+		size_t lmark;
+		size_t mark;
+		bool owns;
 	};
-	std::vector<frame> stack;
-	auto known = [&](tref m) {
-		return memo.find(m) != memo.end()
-			|| free_vars_map.find(m) != free_vars_map.end();
-	};
-	// The operands of the chain of connective nt at m, each once.
-	auto chain_operands = [&](tref m, typename node::type nt) {
-		trefs ops;
-		std::unordered_set<tref> seen{ m }, once;
-		std::vector<tref> todo{ m };
-		while (!todo.empty()) {
-			poll_limits();
-			const tref x = todo.back();
-			todo.pop_back();
-			for (tref c : tau::get(x).children()) {
-				// the wrapper of a continuation of the chain: its
-				// connective is walked as part of this chain
-				if (const auto& w = tau::get(c);
-					w.children_size() == 1 && w.child_is(nt))
-				{
-					const tref inner = w.first();
-					if (!known(inner)) {
-						if (seen.insert(inner).second)
-							todo.push_back(inner);
-						continue;
-					}
-				}
-				if (once.insert(c).second) ops.push_back(c);
-			}
+	// The walk's working storage, lent from a thread-local spare and given
+	// back on exit, so that a call on a warm thread allocates none of it.
+	// Taken by move rather than shared: a nested call -- get_free_tau_vars
+	// computes through this function -- finds the spare empty and works on
+	// storage of its own.
+	struct workspace {
+		trefs loose;
+		std::vector<const trefs*> parts;
+		std::vector<frame> frames;
+		// A flat table cleared by a generation bump, so a link costs no
+		// allocation and clearing costs no pass (tree_traversals.tmpl.h).
+		subtree_seen<node> opened;
+		void clear() {
+			loose.clear(), parts.clear(), frames.clear(), opened.clear();
 		}
-		return ops;
 	};
-	// Enters m: true when its set is already in `memo` (memoized, or taken
-	// from the per-node cache); false when a frame was pushed for it, to
-	// be finished by the loop below.
-	auto enter = [&](tref m) -> bool {
-		if (memo.find(m) != memo.end()) return true;
-		const auto& t = tau::get(m);
-		// Connective and binder nodes are the only ones consulted in and
-		// published to the per-node cache: the walk fans out there, so that
-		// is where a cached result saves work, and leaving atoms and terms
-		// out keeps the cost of an extra lookup per node and of a cache
-		// entry per node (an insertion here, a visit in every
-		// garbage-collection sweep) off the paths made of small formulas.
-		const bool connective = t.is(tau::wff_and) || t.is(tau::wff_or);
-		const bool binder = is_binder(t);
-		const bool cacheable = connective || binder;
-		// A subtree's free-var set is intrinsic to it (see above), so a
-		// result the per-node cache already holds -- from an earlier call
-		// on this or on an enclosing formula -- is valid here as well:
-		// seed the walk from it instead of descending again.
-		if (cacheable) if (auto cached = free_vars_map.find(m);
-			cached != free_vars_map.end())
-		{
-			// cached->second is an interned free_vars_ref (a shared trefs),
-			// not a container with begin()/end() -- for_each_tref walks its
-			// members to fill the memoized subtree_set.
-			subtree_set<node> vars;
-			cached->second.for_each_tref(
-				[&](tref t) { vars.insert(t); });
-			memo.emplace(m, std::move(vars));
+	static thread_local workspace spare;
+	workspace ws = std::move(spare);
+	ws.clear();
+	struct give_back {
+		workspace& to;
+		workspace& from;
+		~give_back() { to = std::move(from); }
+	} giver{ spare, ws };
+	trefs& loose = ws.loose;
+	std::vector<const trefs*>& parts = ws.parts;
+	// Chain links already taken apart (see `down`). A link reached again
+	// is computed as a node of its own, so a subformula that several
+	// branches of the DAG reach is taken apart only once.
+	subtree_seen<node>& opened = ws.opened;
+	// Lambdas rather than `tau::subtree_less` itself, which would reach the
+	// algorithms below as a function pointer and never inline.
+	auto less = [](tref a, tref b) { return tau::subtree_less(a, b); };
+	auto equal = [](tref a, tref b) { return tau::subtree_equals(a, b); };
+	// No node carries this type, so it stands for "no chain open".
+	static constexpr size_t no_chain = static_cast<size_t>(-1);
+	// The union of two sets that already carry the shape above.
+	auto merged = [less](const trefs& a, const trefs& b) {
+		trefs out;
+		out.reserve(a.size() + b.size());
+		std::set_union(a.begin(), a.end(), b.begin(), b.end(),
+			std::back_inserter(out), less);
+		return out;
+	};
+	// Everything collected since the two marks, as one set in the shape
+	// above. The largest set is merged in rather than sorted with the rest,
+	// so one big set meeting a few variables costs a single pass over the
+	// big one.
+	auto combine = [&](size_t lmark, size_t mark) -> trefs {
+		// Two sets and nothing loose: a connective just above the atoms,
+		// which is most of them. The rest of this serves the chains.
+		if (lmark == loose.size() && mark + 2 == parts.size())
+			return merged(*parts[mark], *parts[mark + 1]);
+		// One subformula reached through several branches of the DAG is
+		// one cached vector, so identical sets are merged once. The pass
+		// is over pointers, not variables.
+		const auto from = parts.begin()
+			+ static_cast<std::ptrdiff_t>(mark);
+		std::sort(from, parts.end(), std::less<>{});
+		parts.erase(std::unique(from, parts.end()), parts.end());
+		// The loose variables and every set but the largest are sorted
+		// together, and the largest is then merged into them. They are
+		// gathered in the node's own range of `loose`, which is truncated
+		// when it closes anyway, so only the answer is allocated.
+		size_t big = mark;
+		for (size_t i = mark + 1; i < parts.size(); ++i)
+			if (parts[i]->size() > parts[big]->size()) big = i;
+		for (size_t i = mark; i < parts.size(); ++i)
+			if (i != big) loose.insert(loose.end(), parts[i]->begin(),
+				parts[i]->end());
+		const auto first = loose.begin()
+			+ static_cast<std::ptrdiff_t>(lmark);
+		std::sort(first, loose.end(), less);
+		loose.erase(std::unique(first, loose.end(), equal), loose.end());
+		if (mark == parts.size()) return trefs(first, loose.end());
+		if (first == loose.end()) return *parts[big];
+		const trefs& b = *parts[big];
+		trefs out;
+		out.reserve(static_cast<size_t>(loose.end() - first) + b.size());
+		std::set_union(first, loose.end(), b.begin(), b.end(),
+			std::back_inserter(out), less);
+		return out;
+	};
+	std::vector<frame>& frames = ws.frames;
+	// A sentinel below every frame: no chain is open above the key, and no
+	// node is null, so `up` never matches it.
+	frames.push_back({ nullptr, no_chain, 0, 0, false });
+	// Pre-order: records what @p m contributes and says whether to descend.
+	// It polls the limits of the command, as the walk builds no node that
+	// would.
+	auto down = [&](tref m, tref parent) -> bool {
+		poll_limits();
+		const tau& t = tau::get(m);
+		const size_t chain = frames.back().chain;
+		// One switch on the type: the branches below are exclusive, and
+		// which one a node takes is decided by its type alone.
+		switch (static_cast<size_t>(t.get_type())) {
+		case tau::variable:
+		case tau::capture:
+			// A binder's children are its bound variable and its body, in
+			// that order (build_binder, tau_tree_builders.tmpl.h). The
+			// variable contributes nothing of its own; the occurrences of
+			// it the body contributes are removed when the binder closes.
+			if (parent && m == tau::get(parent).first()
+				&& is_logical_or_functional_quant<node>(parent))
+				return false;
+			// Not descending: an offset under a variable (`x[t-1]`) is
+			// not a free occurrence.
+			loose.push_back(tau::trim_right_sibling(m));
+			return false;
+		case tau::BDD_ID: {
+			// A BDD-backed term holds its variables in the BDD, not in
+			// the tree. `U` is keyed by the id the `BDD_ID` node carries
+			// (tau_bdd.h), and get_free_tau_vars returns them in the shape
+			// above.
+			const auto& bdd_u = tau_term_bdd_handle<node>::U;
+			if (auto it = bdd_u.find(tau_term_bdd_handle<node>::key_of(m));
+				it != bdd_u.end())
+			{
+				const trefs& fv = tau_term_bdd_handle<node>
+					::get_free_tau_vars(it->second.get().b);
+				if (!fv.empty()) parts.push_back(&fv);
+			}
+			return false;
+		}
+		// The nodes that own a cache entry: connectives, which form the
+		// chains, and binders, which close a scope. Term connectives
+		// (`bf_and`, `bf_or`) count like the formula ones.
+		case tau::wff_and: case tau::wff_or:
+		case tau::bf_and: case tau::bf_or:
+		case tau::wff_all: case tau::wff_ex:
+		case tau::bf_fall: case tau::bf_fex:
+			if (auto it = free_vars_map.find(m); it != free_vars_map.end()) {
+				if (!it->second.empty()) parts.push_back(&it->second);
+				return false;
+			}
+			// A link of the chain contributes its operands instead of a
+			// set of its own, so the whole of `a && (b && (c && ...))` --
+			// or any tree of `&&` -- is merged in one go, not per link.
+			// It owns no frame: its operands belong to the node that does,
+			// and they see the same chain.
+			if (t.is(chain) && !opened.contains(m)) {
+				opened.insert(m);
+				return true;
+			}
+			// A binder opens a fresh scope, which no chain crosses into.
+			frames.push_back({ m, is_logical_or_functional_quant<node>(m)
+					? no_chain : static_cast<size_t>(t.get_type()),
+				loose.size(), parts.size(), true });
+			return true;
+		default:
+			// Any other node contributes what its children do. Any node
+			// with a single child passes an open chain through -- a
+			// wrapper, but a negation or a temporal operator too, none of
+			// which change which variables are free. A node with several
+			// children ends the chain, which is the one case that needs
+			// recording.
+			if (chain != no_chain && t.has_child()
+				&& tau::get(t.first()).has_right_sibling())
+				frames.push_back({ m, no_chain, 0, 0, false });
 			return true;
 		}
-		frame f{ m, connective, binder, {}, 0, {} };
-		if (connective) f.operands = chain_operands(m,
-			t.is(tau::wff_and) ? tau::wff_and : tau::wff_or);
-		// Fresh scope for a binder: only its own subtree feeds it,
-		// mirroring the original push-scope-then-pop-and-merge.
-		else if (binder)
-			for (tref c : t.children()) f.operands.push_back(c);
-		else if (is_var_or_capture<node>(m)) {
-			f.result.insert(m);
-			// Deliberately not descending into m's children.
-		} else {
-			if (t.is(tau::BDD_ID)) {
-				// Keys in U were stored without right siblings (via
-				// trim/get_typed), so trim before constructing the
-				// lookup key.
-				const tref trimmed = tau::trim_right_sibling(m);
-				const auto& bdd_u = tau_term_bdd_handle<node>::U;
-				if (auto jt = bdd_u.find(tau::get(tau::bf, trimmed));
-					jt != bdd_u.end())
-					for (tref v :
-						tau_term_bdd_handle<node>::get_free_tau_vars(
-							jt->second.get().b))
-						f.result.insert(v);
-			}
-			for (tref c : t.children()) f.operands.push_back(c);
-		}
-		stack.push_back(std::move(f));
-		return false;
 	};
-	if (!enter(n)) while (!stack.empty()) {
-		poll_limits();
-		frame& f = stack.back();
-		if (f.next != f.operands.size()) {
-			const tref c = f.operands[f.next++];
-			if (!enter(c)) continue; // f may be invalid from here
-			for (tref v : memo.find(c)->second)
-				stack.back().result.insert(v);
-			continue;
+	// Post-order: closes the frame @p m opened, and stores its answer.
+	auto up = [&](tref m) {
+		if (frames.back().at != m) return;
+		const frame f = frames.back();
+		frames.pop_back();
+		if (!f.owns) return;
+		trefs result = combine(f.lmark, f.mark);
+		if (is_logical_or_functional_quant<node>(m)) {
+			const tref bound = tau::get(m).first();
+			DBG(assert(is_var_or_capture<node>(bound));)
+			if (auto it = std::lower_bound(result.begin(), result.end(),
+					bound, less);
+				it != result.end() && tau::subtree_equals(*it, bound))
+				result.erase(it);
 		}
-		if (f.binder) {
-			if (tref var = tau::get(f.m).find_top(
-				(bool(*)(tref)) is_var_or_capture<node>); var)
-			{
-				if (auto it2 = f.result.find(var); it2 != f.result.end())
-					f.result.erase(it2);
-			}
+		loose.resize(f.lmark), parts.resize(f.mark);
+		const trefs& published = free_vars_map.emplace(
+			m, std::move(result)).first->second;
+		if (!published.empty()) parts.push_back(&published);
+	};
+	pre_order<node>(key).visit(down, all, up);
+	DBG(assert(frames.size() == 1);)
+	// A cacheable key has already stored its own answer above. A key that
+	// collected one whole set and no loose variable -- an equation over a
+	// single term, say -- is that set. Anything else is the union of what
+	// was collected, which is stored under the key.
+	const trefs& fv = [&]() -> const trefs& {
+		if (auto it = free_vars_map.find(key); it != free_vars_map.end())
+			return it->second;
+		if (loose.empty()) {
+			if (parts.empty()) return no_free_vars;
+			if (parts.size() == 1) return *parts.front();
 		}
-		// Publish the result of a connective or binder node to the per-node
-		// cache, in the same shape the top-level result takes below, so a
-		// later call -- on this subtree or on any formula containing it --
-		// does not walk it again.
-		if ((f.connective || f.binder)
-			&& free_vars_map.find(f.m) == free_vars_map.end())
-			// free_vars_map holds free_vars_ref (interned trefs), not a
-			// plain vector -- intern_free_vars shares one allocation with
-			// any equal set already published, same as the top-level
-			// write below.
-			free_vars_map.emplace(f.m,
-				intern_free_vars(sorted_trimmed(f.result)));
-		const tref m = f.m;
-		const auto& done = memo.emplace(m, std::move(f.result)).first->second;
-		stack.pop_back();
-		if (!stack.empty())
-			for (tref v : done) stack.back().result.insert(v);
-	}
-	const subtree_set<node>& free_vars = memo.find(n)->second;
-	trefs fv = sorted_trimmed(free_vars);
+		return free_vars_map.emplace(key, combine(0, 0)).first->second;
+	}();
 	LOG_TRACE << "get_free_vars/fv: " << LOG_VAL(fv);
-	auto [it, _] = free_vars_map.emplace(n, intern_free_vars(std::move(fv)));
-	return *it->second.sp;
+	DBG(assert(std::is_sorted(fv.begin(), fv.end(), tau::subtree_less));)
+	return fv;
 }
 
 /**
@@ -1381,15 +1499,16 @@ trefs get_free_vars_appearance_order(tref expression) {
 			// One entry per closing quantifier: erase-by-key on a
 			// multiset drops EVERY equal entry, which under a
 			// same-name nested binder would also unbind the outer
-			// scope. Currently unobservable -- visit_unique consults
-			// scoped only at a variable's first visit, which for a
-			// bound variable is at its binder -- but the bookkeeping
-			// should not rely on that traversal detail.
+			// scope.
 			auto it = scoped.find(tau::trim(n));
 			if (it != scoped.end()) scoped.erase(it);
 		}
 	};
-	pre_order<node>(expression).visit_unique(f, all, up);
+	// Every occurrence is walked, not every distinct node: `scoped` holds
+	// the binders entered on the way down, so what a variable contributes
+	// depends on where it sits. The result is deduplicated by the
+	// `subtree_vec_contains` test above instead.
+	pre_order<node>(expression).visit(f, all, up);
 	return free_vars;
 }
 
@@ -1755,7 +1874,7 @@ bool is_finite_quantifier_over_time(tref n) {
 // (is_quantifier_over_time), and a scope without a temporal
 // operator is left to quantifier elimination, as before. A moved binder
 // keeps its variable: the binders above it stay above it, so the outermost
-// binder of a path still carries its largest id (find_biggest_quant_id).
+// binder of a path still carries its largest id (find_biggest_var_id).
 template <NodeType node>
 tref commute_quantifiers_over_time(tref fm) {
 	using tau = tree<node>;
@@ -5713,3 +5832,5 @@ tref get_temporally_quantified_formula(tref n) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_EXTRACTORS_TMPL_H__

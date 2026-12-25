@@ -15,7 +15,7 @@ def test_count_limits_round_trip():
 	for expected in ("time_limit", "memory_limit",
 			"ltl_mealy_max_states", "compile_max_table_edges",
 			"bf_dependence_max_nodes", "ltl_max_observations",
-			"ltl_strategy_max_states"):
+			"ltl_strategy_max_states", "normalize_timeout"):
 		assert expected in names, f"{expected} missing from {names}"
 	for name in names:
 		saved = tau.get_limit(name)

@@ -113,7 +113,8 @@ add_repl_test(overflow_warnings-example_number_one_stays_braced
 # A check that passes bv-solve-timeout leaves the verdict as it is, and its
 # warning names the limit that stopped it. The limit comes as the error of
 # the check's question, which the warning prefixes with "the check failed: ".
+# The question asks for the two factors below 2^48 of a product of two primes.
 add_repl_test(overflow_warnings-undecided_names_the_limit
-	"realizable G (T || (o1[t]:bv[96] = o2[t]:bv[96] / ((o2[t]:bv[96] * o2[t]:bv[96]) ^ {123456789}:bv[96])))"
+	"realizable G (T || (o1[t]:bv[96] = o2[t]:bv[96] / (((o2[t]:bv[96] * o3[t]:bv[96]) ^ {39614081257091495662637292161}:bv[96]) | (o2[t]:bv[96] >> {48}:bv[96]) | (o3[t]:bv[96] >> {48}:bv[96]))))"
 	"reaches it could not be decided: (the check failed: )?bitvector time limit reached [(]bv-solve-timeout, 1 s[)][^~]*: T"
 	FLAGS --bv-solve-timeout 1 TIMEOUT 120 REQUIRES bv)

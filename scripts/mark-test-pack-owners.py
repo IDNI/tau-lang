@@ -64,16 +64,21 @@ def qualifier(qn):
 	return ""
 
 def probe(i, sig, prefix):
-	"""a pointer of the row's exact type, initialized with its address"""
+	"""a pointer of the row's exact type, initialized with its address; a
+	member's spelling does not say whether it is static, so its probe takes
+	either kind of pointer"""
 	p = param_open(sig)
 	q = param_close(sig, p) if p > 0 else -1
 	if p < 0 or q < 0: return None
 	ret, name = split_last(sig[:p])
 	if not ret or "operator" in name: return None
 	params, tail = sig[p + 1:q], sig[q + 1:].strip()
-	# the test rows are namespace-scope functions, so only those of the
-	# library list can match them: skip members (static or not)
-	if "<" in qualifier(name) or tail: return None
+	owner = qualifier(name)
+	if "<" in owner:
+		return (f"using {prefix}_t{i} = idni::tau_lang::member_address<"
+			f"{ret} (*)({params}), {ret} ({owner}::*)({params}) {tail}>;\n"
+			f"[[gnu::used]] {prefix}_t{i} {prefix}{i}{{&{name}}};\n")
+	if tail: return None
 	return (f"using {prefix}_t{i} = {ret} (*)({params});\n"
 		f"[[gnu::used]] {prefix}_t{i} {prefix}{i} = &{name};\n")
 
@@ -88,6 +93,9 @@ pack_rows = {int(m.group(1)): m.group(2) for m in re.finditer(
 tu = ['#include "tau.h"', '#include "api.h"', '#include "tau_spec.h"',
 	'#include "tau_pack.h"', '#include "table_step_provider.h"',
 	"namespace idni::tau_lang {", "using test_node_t = tau_pack::node_t;",
+	"template <typename S, typename M> union member_address { S s; M m;",
+	"	constexpr member_address(S x) : s(x) {}",
+	"	constexpr member_address(M x) : m(x) {} };",
 	"#define TAU_TEST_PACK_INST(shard, ...) extern template __VA_ARGS__;",
 	"#define TAU_TEST_PACK_LIB(shard, ...) extern template __VA_ARGS__;",
 	'#include "test_pack_instances.def"']
@@ -123,7 +131,9 @@ a = [x for x in a if not re.match(r"-O\d|-flto|-ffat-lto", x)]
 a[a.index("-o") + 1] = obj
 a[-1] = cpp
 a = [x for x in a if x != "-fdiagnostics-color=always"]
-a[1:1] = ["-O0", "-g0", "-w", "-ferror-limit=0", "-fno-color-diagnostics"]
+# a row may name a private member, which an explicit instantiation may too
+a[1:1] = ["-O0", "-g0", "-w", "-ferror-limit=0", "-fno-color-diagnostics",
+	"-fno-access-control"]
 # a row the compiler cannot resolve (a spelling it rejects) is left as it is;
 # its probe is dropped and the unit compiled again
 dropped = []

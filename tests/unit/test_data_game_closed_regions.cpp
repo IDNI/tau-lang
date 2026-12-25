@@ -123,27 +123,31 @@ size_t fewest_deciding_nodes(const ltl_aba_solution<node_t>& s) {
 }
 
 // The until of the cases below, over bv[1] and bv[2], and the same or
-// i1 = 0 infinitely often.
+// i1 = 0 infinitely often. The normalizer leaves `ex b (b * b < i1)` standing,
+// where it answers `ex b (b < i1)`.
 const std::string until_spec = "G((o3[t]:bv[1] = 0) U "
-	"(o2[t]:bv[2] < i1[t]:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < i1[t]:bv[2])).";
 const std::string until_or_spec = "G((o3[t]:bv[1] = 0) U "
-	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < i1[t]:bv[2])) "
+	"|| G(F(i1[t]:bv[2] = {0}:bv[2])).";
 
 // The two above with o3 of sbf: streams of two owners, no comparison
 // reading both.
 const std::string two_owner_until_spec = "G((o3[t]:sbf = 0) U "
-	"(o2[t]:bv[2] < i1[t]:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < i1[t]:bv[2])).";
 const std::string two_owner_until_or_spec = "G((o3[t]:sbf = 0) U "
-	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < i1[t]:bv[2])) "
+	"|| G(F(i1[t]:bv[2] = {0}:bv[2])).";
 
 // The until of the first case against an uninterpreted constant instead of
 // i1: o2 = 0 keeps it at every step when c is not 0, and nothing does when
 // c is 0. And one that also needs c < i1, which the environment, keeping i1
 // at 0, never lets hold.
 const std::string constant_until_spec = "G((o3[t]:bv[1] = 0) U "
-	"(o2[t]:bv[2] < <:c>:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < <:c>:bv[2])).";
 const std::string constant_below_input_spec = "G((o3[t]:bv[1] = 0) U "
-	"(o2[t]:bv[2] < <:c>:bv[2] && <:c>:bv[2] < i1[t]:bv[2])).";
+	"(o2[t]:bv[2] * o2[t]:bv[2] < <:c>:bv[2] "
+	"&& <:c>:bv[2] < i1[t]:bv[2])).";
 
 // The truth of @p cond, a condition on the uninterpreted constants, with
 // every constant replaced by @p value, decided by the owner of @p tid.
@@ -166,10 +170,9 @@ std::optional<bool> condition_at(tref cond, tref value, size_t tid) {
 
 TEST_SUITE("data game: closed regions") {
 
-	// The normalizer leaves `ex b (b < i1)` standing. The streams are of
-	// bv[1] and bv[2], two types of bv, which decides closed formulas over
-	// both at once. The environment keeps i1 at 0, so o2 < i1 never holds
-	// and the until fails.
+	// The streams are of bv[1] and bv[2], two types of bv, which decides
+	// closed formulas over both at once. The environment keeps i1 at 0, so
+	// o2 * o2 < i1 never holds and the until fails.
 	TEST_CASE("two bv widths: an unrealizable game is decided"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -180,7 +183,7 @@ TEST_SUITE("data game: closed regions") {
 
 	// The same until, or i1 = 0 infinitely often. With o2 = 0 and o3 = 0
 	// at every step, either i1 is 0 infinitely often, or from some step on
-	// it is never 0 and o2 < i1 holds at every step.
+	// it is never 0 and o2 * o2 < i1 holds at every step.
 	TEST_CASE("two bv widths: a realizable game is decided"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -199,7 +202,7 @@ TEST_SUITE("data game: closed regions") {
 		"is decided" * doctest::skip(!ltlsynt_available()))
 	{
 		const auto s = solution_of(pinned_main("G((o3[t]:bv[2] = 0) U "
-			"(o2[t]:bv[2] < i1[t]:bv[2])) && "
+			"(o2[t]:bv[2] * o2[t]:bv[2] < i1[t]:bv[2])) && "
 			"G(i1[t-2]:bv[2] <= {3}:bv[2])."));
 		const auto types = stream_types(s);
 		const auto marker = std::ranges::find_if(types, [](const auto& p) {
@@ -324,8 +327,8 @@ TEST_SUITE("data game: closed regions") {
 	// The strategy of a game won on regions that keep their quantifiers is
 	// played online: each step, a model of the closed question of its
 	// moves, checked against them. The environment keeps i1 at 3, never 0,
-	// so the until must hold, and at each step o2 < i1 or o3 = 0: any
-	// other outputs fail it whatever the inputs that follow.
+	// so the until must hold, and at each step o2 * o2 < i1 or o3 = 0:
+	// any other outputs fail it whatever the inputs that follow.
 	TEST_CASE("a won game on closed bv regions is played step by step"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -371,7 +374,8 @@ TEST_SUITE("data game: closed regions") {
 				o[name[1] == '2' ? 0 : 1] = it->second;
 			}
 			auto kept = normalize_non_temp<node_t>(tau::build_wff_or(
-				tau::build_bf_lt(o[0], three->get()),
+				tau::build_bf_lt(tau::build_bf_mul(o[0], o[0]),
+					three->get()),
 				tau::build_bf_eq(o[1], zero1->get())));
 			REQUIRE(kept.has_value());
 			REQUIRE(kept.value() != nullptr);
@@ -422,8 +426,8 @@ TEST_SUITE("data game: closed regions") {
 
 	// An uninterpreted constant the atoms read is a stream of its type for
 	// the closed regions, fixed before step 0 and moved by no step. The
-	// normalizer leaves `ex o2 (o2 < c)` standing, as it leaves `ex b (b <
-	// i1)` above. The game is won for every c but 0, and so for some value:
+	// normalizer leaves `ex o2 (o2 * o2 < c)` standing, as it leaves the one
+	// over i1 above. The game is won for every c but 0, and so for some value:
 	// realizable, with the condition on c the regions give.
 	TEST_CASE("a constant is held rigid by the closed regions"
 		* doctest::skip(!ltlsynt_available()))

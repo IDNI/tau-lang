@@ -867,8 +867,8 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 		for (const auto& nd : rep.nodes())
 			if (rep.str(nd.key)
 				== idni::tau_lang::messages::input_and_output_on_one_file)
-					return node_attr_text(rep, nd, label::name)
-						.value_or("");
+					return node_attr_text(rep, nd,
+						idni::tau_lang::label::name).value_or("");
 		return "";
 	}
 

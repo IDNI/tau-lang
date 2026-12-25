@@ -78,7 +78,7 @@ endforeach()
 # program to be checked on, so it stands, with a warning. Before: the
 # internal error of the check.
 add_repl_test(refuses_like_run-sat_free_variable_unchecked
-	"sat G(o1[t]:sbf = x). run 2 steps G(o1[t]:sbf = x)."
+	"set ltl-self-check-steps 64. sat G(o1[t]:sbf = x). run 2 steps G(o1[t]:sbf = x)."
 	"not checked on a run of its program[^\n]*\n(.*\n)?%1: T\n.*x is a free variable\\. A specification cannot have one"
 	FAIL_REGEX "contradicts itself|%1: F|%2: |UNKNOWN|ssert|Segmentation|Aborted")
 

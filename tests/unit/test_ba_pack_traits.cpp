@@ -91,6 +91,155 @@ TEST_SUITE("pack_solve routes by the owner of the type") {
 	}
 }
 
+// A pack whose algebras declare both closed decisions, the plain one alone,
+// or neither. The two decisions of `both` answer differently, so a test sees
+// which one the fold reached.
+namespace closed_deciders {
+struct both {};
+struct plain_only {};
+struct neither {};
+struct fake_node {
+	using bas_tuple = std::tuple<both, plain_only, neither>;
+};
+constexpr size_t both_id = 401, plain_id = 402, neither_id = 403;
+using answer = result<std::optional<bool>>;
+inline answer decided(bool truth) {
+	return answer{}.with_value(std::optional<bool>{ truth });
+}
+}
+
+namespace idni::tau_lang {
+template <>
+struct ba_descriptor<closed_deciders::both, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "both";
+	static bool owns_type(size_t t) { return t == closed_deciders::both_id; }
+	static closed_deciders::answer decide_closed(tref) {
+		return closed_deciders::decided(true);
+	}
+	static closed_deciders::answer decide_closed_linear(tref) {
+		return closed_deciders::decided(false);
+	}
+};
+template <>
+struct ba_descriptor<closed_deciders::plain_only, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "plain_only";
+	static bool owns_type(size_t t) { return t == closed_deciders::plain_id; }
+	static closed_deciders::answer decide_closed(tref) {
+		return closed_deciders::decided(true);
+	}
+};
+template <>
+struct ba_descriptor<closed_deciders::neither, closed_deciders::fake_node> {
+	static constexpr const char* type_name = "neither";
+	static bool owns_type(size_t t) { return t == closed_deciders::neither_id; }
+};
+}
+
+TEST_SUITE("pack_decide_closed poses the decision the caller names") {
+	using namespace closed_deciders;
+	constexpr auto linear = closed_decision::linear;
+
+	TEST_CASE("an owner declaring both answers each decision by its own") {
+		static_assert(ba_has_closed_decision<fake_node, both>
+			&& ba_has_closed_linear_decision<fake_node, both>);
+		CHECK(pack_decide_closed<fake_node>(both_id, nullptr)
+			.value_or(std::nullopt) == std::optional<bool>{ true });
+		CHECK(pack_decide_closed<fake_node>(both_id, nullptr, linear)
+			.value_or(std::nullopt) == std::optional<bool>{ false });
+	}
+
+	TEST_CASE("an owner without the linear decision answers it by its "
+		"closed decision")
+	{
+		static_assert(ba_has_closed_decision<fake_node, plain_only>
+			&& !ba_has_closed_linear_decision<fake_node, plain_only>);
+		CHECK(pack_decide_closed<fake_node>(plain_id, nullptr, linear)
+			.value_or(std::nullopt) == std::optional<bool>{ true });
+	}
+
+	TEST_CASE("an owner with neither and an unowned type answer nullopt") {
+		static_assert(!ba_has_closed_decision<fake_node, neither>
+			&& !ba_has_closed_linear_decision<fake_node, neither>);
+		CHECK(pack_decide_closed<fake_node>(neither_id, nullptr)
+			.value_or(true) == std::nullopt);
+		CHECK(pack_decide_closed<fake_node>(neither_id, nullptr, linear)
+			.value_or(true) == std::nullopt);
+		CHECK(pack_decide_closed<fake_node>(999, nullptr, linear)
+			.value_or(true) == std::nullopt);
+	}
+}
+
+// A pack of two finite algebras, one with arithmetic and one without, each
+// owning a type of width 2 and one of width 1. A constant's digits are all
+// 0 for nullptr and all 1 otherwise, so a compared pair always orders.
+namespace finite_orders {
+struct lattice {};
+struct word {};
+struct fake_node {
+	using bas_tuple = std::tuple<lattice, word>;
+};
+constexpr size_t lattice_2 = 501, lattice_1 = 502, word_2 = 503;
+
+std::optional<std::string> digits(size_t n, tref c) {
+	return std::string(n, c == nullptr ? '0' : '1');
+}
+}
+
+namespace idni::tau_lang {
+template <>
+struct ba_descriptor<finite_orders::lattice, finite_orders::fake_node> {
+	static constexpr const char* type_name = "lattice";
+	static bool owns_type(size_t t) {
+		return t == finite_orders::lattice_2 || t == finite_orders::lattice_1;
+	}
+	static size_t modular_width(size_t t) {
+		return t == finite_orders::lattice_2 ? 2 : 1;
+	}
+	static std::optional<std::string> modular_bits(size_t t, tref c) {
+		return finite_orders::digits(modular_width(t), c);
+	}
+	static tref modular_constant(size_t, std::string_view) { return nullptr; }
+};
+template <>
+struct ba_descriptor<finite_orders::word, finite_orders::fake_node> {
+	static constexpr const char* type_name = "word";
+	static constexpr bool arith_ops = true;
+	static bool owns_type(size_t t) { return t == finite_orders::word_2; }
+	static size_t modular_width(size_t) { return 2; }
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		return finite_orders::digits(2, c);
+	}
+	static tref modular_constant(size_t, std::string_view) { return nullptr; }
+};
+}
+
+TEST_SUITE("pack_order_compare reads digits on an arithmetic type only") {
+	using namespace finite_orders;
+
+	TEST_CASE("a finite type with arithmetic, or of width 1, is compared") {
+		static_assert(ba_has_modular_bits<fake_node, word>
+			&& ba_arith_ops_v<fake_node, word>);
+		const tref one = tree<node_t>::_T();
+		CHECK(pack_order_compare<fake_node>(word_2, nullptr, one)
+			== std::optional<int>{ -1 });
+		CHECK(pack_order_compare<fake_node>(lattice_1, one, nullptr)
+			== std::optional<int>{ 1 });
+		CHECK(pack_order_compare<fake_node>(lattice_1, one, one)
+			== std::optional<int>{ 0 });
+	}
+
+	TEST_CASE("a finite type of width 2 without arithmetic is not") {
+		static_assert(ba_has_modular_bits<fake_node, lattice>
+			&& !ba_arith_ops_v<fake_node, lattice>);
+		CHECK_FALSE(pack_order_compare<fake_node>(lattice_2, nullptr,
+			tree<node_t>::_T()).has_value());
+		CHECK_FALSE(pack_order_compare<fake_node>(999, nullptr, nullptr)
+			.has_value());
+		CHECK_FALSE(pack_order_compare<fake_node>(size_t{0}, nullptr,
+			nullptr).has_value());
+	}
+}
+
 TEST_SUITE("pack_owner_apply") {
 	TEST_CASE("stops at the owner and answers nullopt for a type nobody owns") {
 		std::vector<std::string> visited;
@@ -135,20 +284,101 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_zero_constant<node_t>(sbf_id) == nullptr);
 #endif
 	}
-	TEST_CASE("pack_modular_width / pack_modular_value") {
+	TEST_CASE("pack_modular_width / pack_modular_bits / pack_modular_constant") {
 		CHECK(pack_modular_width<node_t>(tid(untyped_type<node_t>())) == 0);
 		CHECK(pack_modular_width<node_t>(size_t{0}) == 0);
+		CHECK_FALSE(pack_modular_bits<node_t>(size_t{0},
+			tree<node_t>::_T()).has_value());
+		CHECK(pack_modular_constant<node_t>(size_t{0}, "1") == nullptr);
 #ifdef TAU_PACK_HAS_BA_BV
 		const size_t bv8 = ba_descriptor<bv, node_t>::type_id_for(8);
 		CHECK(pack_modular_width<node_t>(bv8) == 8);
-		CHECK(pack_modular_value<node_t>(bv8, pack_value_constant<node_t>(bv8, 200))
-			== std::optional<uint64_t>{ 200 });
-		CHECK(pack_modular_value<node_t>(bv8, build_bf_t_type<node_t>(bv8))
-			== std::optional<uint64_t>{ 255 });
+		using bits_t = std::optional<std::string>;
+		CHECK(pack_modular_bits<node_t>(bv8, pack_value_constant<node_t>(bv8, 200))
+			== bits_t{ "11001000" });
+		CHECK(pack_modular_bits<node_t>(bv8, build_bf_t_type<node_t>(bv8))
+			== bits_t{ "11111111" });
+		CHECK(pack_modular_bits<node_t>(bv8, build_bf_f_type<node_t>(bv8))
+			== bits_t{ "00000000" });
+		CHECK(pack_modular_constant<node_t>(bv8, "11001000")
+			== pack_value_constant<node_t>(bv8, 200));
+		CHECK(pack_modular_constant<node_t>(bv8, "1100100") == nullptr);
+		CHECK(pack_modular_constant<node_t>(bv8, "1100100x") == nullptr);
+		// the width is the type's own whether or not widening is on
+		const bool widening = bv_widening;
+		bv_widening = true;
+		const bool active = pack_widening_active<node_t>();
+		const size_t wide = pack_modular_width<node_t>(bv8);
+		bv_widening = widening;
+		CHECK(active);
+		CHECK(wide == 8);
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF
 		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
 		CHECK(pack_modular_width<node_t>(sbf_id) == 0);
+		CHECK_FALSE(pack_modular_bits<node_t>(sbf_id,
+			build_bf_t_type<node_t>(sbf_id)).has_value());
+		CHECK(pack_modular_constant<node_t>(sbf_id, "1") == nullptr);
+#endif
+	}
+	TEST_CASE("pack_type_is_finite") {
+		CHECK_FALSE(pack_type_is_finite<node_t>(size_t{0}));
+#ifdef TAU_PACK_HAS_BA_BV
+		using tau = tree<node_t>;
+		// bv[n]'s digits are its atoms, digit i from the right the one of
+		// weight 2^i.
+		auto type = [](size_t n) {
+			return ba_descriptor<bv, node_t>::type_id_for(
+				static_cast<unsigned short>(n));
+		};
+		auto bits_of = [](size_t t, tref c) {
+			return pack_modular_bits<node_t>(t, c);
+		};
+		auto ones_at = [](size_t n, std::initializer_list<size_t> at) {
+			std::string s(n, '0');
+			for (size_t i : at) s[n - 1 - i] = '1';
+			return std::optional<std::string>{ s };
+		};
+		const size_t bv1 = type(1);
+		CHECK(pack_type_is_finite<node_t>(bv1));
+		CHECK(pack_modular_width<node_t>(bv1) == 1);
+		CHECK(bits_of(bv1, pack_value_constant<node_t>(bv1, 0))
+			== ones_at(1, {}));
+		CHECK(bits_of(bv1, pack_value_constant<node_t>(bv1, 1))
+			== ones_at(1, { 0 }));
+		const size_t bv8 = type(8);
+		CHECK(pack_type_is_finite<node_t>(bv8));
+		CHECK(bits_of(bv8, pack_value_constant<node_t>(bv8, 6))
+			== ones_at(8, { 1, 2 }));
+		CHECK(bits_of(bv8, pack_value_constant<node_t>(bv8, 128))
+			== ones_at(8, { 7 }));
+		const size_t bv64 = type(64);
+		CHECK(pack_modular_width<node_t>(bv64) == 64);
+		CHECK(bits_of(bv64, pack_value_constant<node_t>(bv64,
+			(size_t{1} << 63) | 1)) == ones_at(64, { 0, 63 }));
+		// No 64-bit limit: a constant of bv[100] is read whole.
+		const size_t bv100 = type(100);
+		CHECK(pack_modular_width<node_t>(bv100) == 100);
+		const std::string msb_first = *ones_at(100, { 2, 70, 99 });
+		const tref wide = tau::get(tau::bf, tau::get_ba_constant(
+			typename node_t::constant(
+				make_bitvector_value(100, msb_first, 2)), bv100));
+		CHECK(bits_of(bv100, wide) == ones_at(100, { 2, 70, 99 }));
+		// What is no constant of the type has no bits.
+		CHECK_FALSE(bits_of(type(16), pack_value_constant<node_t>(bv8, 6))
+			.has_value());
+		CHECK_FALSE(bits_of(bv8, tau::build_bf_variable(bv8)).has_value());
+		// A bare bv is finite yet has no width, so no constant has digits.
+		const size_t bare = tid(tau::get(tau::typed,
+			tau::get(node_t(tau::type, dict("bv")))));
+		CHECK(pack_type_is_finite<node_t>(bare));
+		CHECK(pack_modular_width<node_t>(bare) == 0);
+		CHECK_FALSE(bits_of(bare, build_bf_t_type<node_t>(bare))
+			.has_value());
+#endif
+#ifdef TAU_PACK_HAS_BA_SBF
+		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
+		CHECK_FALSE(pack_type_is_finite<node_t>(sbf_id));
 #endif
 	}
 	TEST_CASE("pack_type_decides_closed / pack_decide_closed") {
@@ -212,6 +442,35 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			CHECK(std::move(decided).value_or(std::nullopt)
 				== std::optional<bool>{ true });
 		}
+		// The linear decision agrees with the closed one, alternation and
+		// linear arithmetic included.
+		auto both = [&](const char* src) {
+			tref f = tau::get(src, opts).value_or(nullptr);
+			REQUIRE(f != nullptr);
+			const std::optional<bool> plain = pack_decide_closed<node_t>(
+				bv8, f).value_or(std::nullopt);
+			CHECK(pack_decide_closed<node_t>(bv8, f, closed_decision::linear)
+				.value_or(std::nullopt) == plain);
+			CHECK(ba_descriptor<bv, node_t>::decide_closed_linear(f)
+				.value_or(std::nullopt) == plain);
+			return plain;
+		};
+		CHECK(both("all x:bv[8] ex y:bv[8] x + y = {5}:bv[8]")
+			== std::optional<bool>{ true });
+		CHECK(both("all x:bv[8] ex y:bv[8] y + y = x")
+			== std::optional<bool>{ false });
+		CHECK(both("ex x:bv[8] all y:bv[8] x + y = y")
+			== std::optional<bool>{ true });
+		CHECK(both("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
+			== std::optional<bool>{ false });
+#ifdef TAU_PACK_HAS_BA_SBF
+		// A formula that is not bv's is no question of bv's.
+		tref sbf_f = tau::get("all x:sbf ex y:sbf x = y", opts)
+			.value_or(nullptr);
+		REQUIRE(sbf_f != nullptr);
+		CHECK(ba_descriptor<bv, node_t>::decide_closed_linear(sbf_f)
+			.value_or(true) == std::nullopt);
+#endif
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF
 		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
@@ -258,6 +517,94 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		REQUIRE(past_min);
 		CHECK(pack_dense_order_compare<node_t>(q, past_max, max) == 1);
 		CHECK(pack_dense_order_compare<node_t>(q, past_min, min) == -1);
+#endif
+	}
+	TEST_CASE("pack_order_compare") {
+		using order = std::optional<int>;
+		CHECK(pack_order_compare<node_t>(size_t{0}, tree<node_t>::_T(),
+			tree<node_t>::_F()) == order{});
+#ifdef TAU_PACK_HAS_BA_BV
+		const size_t bv8 = ba_descriptor<bv, node_t>::type_id_for(8);
+		auto value = [&](size_t v) {
+			return pack_value_constant<node_t>(bv8, v);
+		};
+		CHECK(pack_order_compare<node_t>(bv8, value(3), value(200))
+			== order{ -1 });
+		CHECK(pack_order_compare<node_t>(bv8, value(200), value(200))
+			== order{ 0 });
+		CHECK(pack_order_compare<node_t>(bv8, value(255), value(0)) == order{ 1 });
+		CHECK(pack_order_compare<node_t>(bv8, build_bf_f_type<node_t>(bv8),
+			value(1)) == order{ -1 });
+		CHECK_FALSE(pack_order_compare<node_t>(bv8, value(3),
+			tau::build_bf_variable(bv8)).has_value());
+		const size_t bv1 = ba_descriptor<bv, node_t>::type_id_for(1);
+		CHECK(pack_order_compare<node_t>(bv1,
+			pack_value_constant<node_t>(bv1, 1),
+			pack_value_constant<node_t>(bv1, 0)) == order{ 1 });
+		// No 64-bit limit: 2^99 lies above 2^64 - 1.
+		const size_t bv100 = ba_descriptor<bv, node_t>::type_id_for(100);
+		auto wide = [&](const std::string& digits) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename node_t::constant(
+					make_bitvector_value(100, digits, 2)), bv100));
+		};
+		const tref high = wide("1" + std::string(99, '0'));
+		const tref low = wide(std::string(36, '0') + std::string(64, '1'));
+		CHECK(pack_order_compare<node_t>(bv100, high, low) == order{ 1 });
+		CHECK(pack_order_compare<node_t>(bv100, low, high) == order{ -1 });
+#endif
+#ifdef TAU_PACK_HAS_BA_QLT
+		const size_t q = qlt_type_id<node_t>();
+		tref zero = pack_zero_constant<node_t>(q);
+		tref above = pack_dense_order_between<node_t>(q, zero, nullptr);
+		REQUIRE(zero != nullptr);
+		REQUIRE(above != nullptr);
+		CHECK(pack_order_compare<node_t>(q, zero, above) == order{ -1 });
+		CHECK(pack_order_compare<node_t>(q, above, zero) == order{ 1 });
+		// the type's 0 is no point of the order
+		CHECK_FALSE(pack_order_compare<node_t>(q, zero,
+			build_bf_f_type<node_t>(q)).has_value());
+#endif
+#ifdef TAU_PACK_HAS_BA_SBF
+		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
+		CHECK_FALSE(pack_order_compare<node_t>(sbf_id,
+			build_bf_f_type<node_t>(sbf_id),
+			build_bf_t_type<node_t>(sbf_id)).has_value());
+#endif
+	}
+	TEST_CASE("pack_term_is_domain_element") {
+		// No owner: every term of a Boolean algebra is an element.
+		CHECK(pack_term_is_domain_element<node_t>(size_t{0},
+			tau::build_bf_variable("x", 0)));
+#ifdef TAU_PACK_HAS_BA_SBF
+		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());
+		CHECK(pack_term_is_domain_element<node_t>(sbf_id,
+			tau::build_bf_variable("x", sbf_id)));
+		CHECK(pack_term_is_domain_element<node_t>(sbf_id,
+			build_bf_t_type<node_t>(sbf_id)));
+#endif
+#ifdef TAU_PACK_HAS_BA_QLT
+		// A qlt variable is a point, and so is a constant; the order's
+		// ends 0 and 1 and a compound term are not.
+		const size_t q = qlt_type_id<node_t>();
+		auto constant = [&](qlt v) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename node_t::constant(v), q));
+		};
+		auto point = [](long long p) {
+			const qlt_endpoint e{ qlt_rational(p, 1), qlt_bound::CLOSED };
+			return qlt{ { { { e, e } } } };
+		};
+		auto dom = [&](tref t) {
+			return pack_term_is_domain_element<node_t>(q, t);
+		};
+		const tref x = tau::build_bf_variable("x", q);
+		const tref one = constant(point(1));
+		CHECK(dom(x));
+		CHECK(dom(one));
+		CHECK_FALSE(dom(build_bf_f_type<node_t>(q)));
+		CHECK_FALSE(dom(build_bf_t_type<node_t>(q)));
+		CHECK_FALSE(dom(tau::build_bf_and(x, one)));
 #endif
 	}
 	TEST_CASE("pack_type_is_atomless agrees with every descriptor's flag") {

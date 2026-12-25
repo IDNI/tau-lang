@@ -1,0 +1,431 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file fast_paths.tmpl.h
+ * @brief Template implementations for fast_paths.h. fast_paths.h says what
+ * each procedure means; the comments here say how it is built.
+ *
+ * The pieces come from the files below: `fv_meets` and the shape predicates
+ * (foundations/dag.h) for the classification, `is_pure_equation`, `term_of`
+ * and `simplify_atom` (foundations/terms.h) for the literals and the terms,
+ * the library's `bdd_or` for the squeeze's products, the result joins
+ * (normalisers/joins.h) for every assembly,
+ * and `eliminate_block` with `ex_distributes_over_negatives`
+ * (eliminate/eliminate_block.h) for the clauses and for 2a's licence.
+ * `SQUEEZE_BITS` adds the library's `bdd_and`, `bdd_not` and `bdd_all`, with
+ * `is_pure_formula` (foundations/terms.h) and `atomless_opaque`
+ * (eliminate/atomless.h) for what it accepts.
+ *
+ * THE THREE WALKS, and what the library gives them (tree.h,
+ * tree_traversals_pre_order.tmpl.h):
+ * - `visit_unique(visit, visit_subtree, up)`: `visit` is called on a node
+ *   `visit_subtree` admits and on no other, and its `false` PRUNES — the
+ *   node's children are not visited. Equal nodes are visited once.
+ * - `search_unique` is the same walk except that `visit`'s `false`
+ *   TERMINATES it: a stop, and no way to hold a subtree back on its own. The
+ *   census needs both, so it prunes with `visit_unique` and carries its
+ *   abort in a flag that makes every later `visit` prune at once, classifying
+ *   nothing.
+ * - `apply_unique_pure(f, visit_subtree, up)`: a node the predicate turns
+ *   away gets neither `f` nor `up` and comes back verbatim, and `up` does
+ *   run on a node `f` changed into something the predicate then rejects.
+ *   Its memo covers the subtrees the walk ENTERED, so `f` still runs per
+ *   occurrence of a node it changes into a leaf.
+ * - A node that is not a `wff` WRAPPER — the `wff_and` / `wff_or` operator
+ *   node under one — has no free-variable set of its own
+ *   (`get_free_vars` answers off a `bf` or `wff` node alone,
+ *   tau_tree_extractors.tmpl.h), so it would read as X-free. Every predicate
+ *   here therefore classifies the wrapper and steps through the operator
+ *   node, as `is_negative_tree`'s walk does (foundations/dag.h).
+ */
+
+#ifndef __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
+#define __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__
+#include "fast_paths.h"
+
+#include <algorithm>
+#include <cassert>
+#include <utility>
+
+// `block_squeeze_cap` (antiprenexing/block_squeeze.h), reached through the one
+// header that assembles that folder in the right order.
+#include "normal_forms.h"
+
+namespace idni::tau_lang::anti_prenexing {
+
+namespace fast_paths_detail {
+
+/// The ∧/∨ SKELETON a walk of this file stays on: a wrapper and the two
+/// connective nodes under one, and nothing else — so no walk enters a term,
+/// a unit's body or a reference's arguments.
+template <NodeType node>
+bool skeleton(tref n) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or);
+}
+
+/// An ∧-node or an ∨-node (§1), on a wrapper.
+template <NodeType node>
+bool is_junction(tref n) {
+	using tau = tree<node>;
+	return is_child<node>(n, tau::wff_and) || is_child<node>(n, tau::wff_or);
+}
+
+} // namespace fast_paths_detail
+
+// --- the census -------------------------------------------------------------------
+
+template <NodeType node>
+census sign_census(tref phi, const block& X, size_t p) {
+	using tau = tree<node>;
+	using namespace fast_paths_detail;
+	DBG(assert(phi != nullptr);)
+	census k;
+	bool refuted = false;
+	// One classification per node, and the counts decide after each one
+	// whether the walk still has a question to answer.
+	auto classify = [&](tref n) {
+		if (refuted) return false;
+		if (!tau::get(n).is(tau::wff)) return true;
+		bool descend = false;
+		if (!fv_meets<node>(n, X)) ++k.free;
+		else if (is_junction<node>(n)) descend = true;
+		else if (is_child<node>(n, tau::bf_eq)
+			&& is_pure_equation<node>(n, &X)) ++k.pos;
+		else if (is_negated_equation<node>(n)) ++k.neg;
+		else ++k.other;
+		refuted = k.other > 0
+			|| (k.pos > p && (k.neg > 0 || k.free > 0));
+		return descend && !refuted;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(phi).visit_unique(classify, skeleton<node>, up);
+	return k;
+}
+
+// --- 2a and 2b --------------------------------------------------------------------
+
+template <NodeType node>
+std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
+	using tau = tree<node>;
+	DBG(assert(phi != nullptr && !X.empty() && fv_meets<node>(phi, X));)
+	// The top-level split, taken on the member view once: `P` the pure
+	// positive equations, `others` what the distribution rebuilds. A
+	// formula that is no conjunction has an empty `P` and is its own rest.
+	trefs P, others;
+	const bool conj = is_child<node>(phi, tau::wff_and);
+	if (conj) for (tref m : members<node>(phi))
+		((is_child<node>(m, tau::bf_eq)
+			&& is_pure_equation<node>(m)) ? P : others)
+				.push_back(m);
+	const census k = sign_census<node>(phi, X, P.size());
+	if (k.other > 0) return std::nullopt;
+	// 2a. Every positive leaf is one of the top-level literals, so it is a
+	// conjunct of every DNF clause: with `f` the squeeze of `P`,
+	// `∃X(P ∧ ⋀ᵢNᵢ ∧ C)` is `C ∧ ∀_X f = 0 ∧ ⋀ᵢ ∃_X f′gᵢ ≠ 0`
+	// (cor:qelim-main, then the per-leaf identity), which refactors back
+	// through the ∧/∨ skeleton. The `∀_X f = 0` half is emitted ONCE at
+	// the top, however many leaves carry `P`: an X-free clause needs it and
+	// every other clause implies it. This is why a top-level positive —
+	// what a decomposition's positive arm and an expansion's case leave
+	// behind — does not refute the path.
+	if (k.pos == P.size() && k.neg > 0) {
+		if (!ex_distributes_over_negatives<node>(types_of<node>(X)))
+			return std::nullopt;
+		const tref rest = conj ? simplified_and_join<node>(others) : phi;
+		// The elimination narrows `X` to `⋀P` itself, so its key is the
+		// one the consistency check builds for the same positives (§6).
+		return simplified_and_join<node>({
+			eliminate_block<node>(
+				simplified_and_join<node>(P), X, c),
+			distribute_to_atoms<node>(rest, X, c, P) });
+	}
+	// 2b. `f₁ = 0 ∧ f₂ = 0 ≡ f₁ ∪ f₂ = 0` (prop:squeeze-pos) and ∧ over ∨,
+	// on terms of one value type, in any BA — reaching a clause of one atom
+	// per type with no expansion. An X-free part refutes it: the term-level
+	// squeeze has no way to carry a formula through the cross product.
+	if (k.free == 0 && k.neg == 0 && k.pos > 0) {
+		if (!squeezes_within<node>(phi, block_squeeze_cap)) {
+			if (holds_at_an_end<node>(phi, X)) return tau::_T();
+			return std::nullopt;
+		}
+		// Eager `T` (invariant 7): a `T` among the eliminations
+		// stops the rest of the list from being eliminated at all.
+		join_builder<node, false> acc;
+		for (const trefs& E : squeeze_positives<node>(phi)) {
+			// An atom built here is simplified as it is built
+			// (invariant 6).
+			trefs atoms;
+			atoms.reserve(E.size());
+			for (tref t : E) atoms.push_back(simplify_atom<node>(
+				build_bf_eq_0<node>(t), regime::backed));
+			if (acc.insert(eliminate_block<node>(
+				simplified_and_join<node>(atoms), X, c))) break;
+		}
+		return acc.result();
+	}
+	return std::nullopt;
+}
+
+// --- the distribution to the atoms --------------------------------------------------
+
+template <NodeType node>
+tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
+	const trefs& P)
+{
+	using tau = tree<node>;
+	using namespace fast_paths_detail;
+	DBG(assert(phi != nullptr);)
+	// The literal's clause, with the top-level positives riding in it. The
+	// `¬` goes INSIDE the elimination: replacing the atom under a kept `¬`
+	// would compute `¬(∀_X f = 0)` instead of `∃_X f ≠ 0`.
+	auto down = [&](tref n) -> tref {
+		if (!tau::get(n).is(tau::wff) || is_junction<node>(n)) return n;
+		DBG(assert(is_child<node>(n, tau::bf_eq)
+			|| is_negated_equation<node>(n));)
+		trefs clause = P;
+		clause.push_back(n);
+		return eliminate_block<node>(
+			simplified_and_join<node>(clause), X, c);
+	};
+	// An X-free subtree is never entered, so it comes back verbatim and
+	// carries no binder of its own. What `down` hands back is X-free —
+	// resolved, or a re-wrapped clause binding `X` — so the predicate does
+	// not enter that either.
+	auto enter = [&](tref n) {
+		if (!tau::get(n).is(tau::wff)) return skeleton<node>(n);
+		return fv_meets<node>(n, X);
+	};
+	// A junction is re-emitted through its join, so a literal that decided
+	// folds through the skeleton.
+	auto up = [](tref r) -> tref {
+		if (is_child<node>(r, tau::wff_and))
+			return simplified_and_join<node>(members<node>(r));
+		if (is_child<node>(r, tau::wff_or))
+			return simplified_or_join<node>(trefs{ r });
+		return r;
+	};
+	// The walk's memo holds the sub-skeletons it entered, so a shared one
+	// is rebuilt once; a literal is not one of them, and a second
+	// occurrence of it is a hit in `elim_memo` (§7), which keys exactly
+	// this clause.
+	return pre_order<node>(phi).apply_unique_pure(down, enter, up);
+}
+
+// --- the squeeze ---------------------------------------------------------------------
+
+template <NodeType node>
+std::vector<trefs> squeeze_positives(tref phi) {
+	using tau = tree<node>;
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	using refs = typename tbdd::refs;
+	using namespace fast_paths_detail;
+	DBG(assert(phi != nullptr);)
+	// One SLOT per value type of the leaves, read before any list is built,
+	// since a list's layout depends on them all.
+	type_set types;
+	auto collect = [&types](tref n) {
+		if (!tau::get(n).is(tau::wff) || is_junction<node>(n))
+			return true;
+		const ba_type_id t = find_ba_type<node>(n);
+		if (std::ranges::find(types, t) == types.end())
+			types.push_back(t);
+		return false;
+	};
+	auto none = [](tref) {};
+	pre_order<node>(phi).visit_unique(collect, skeleton<node>, none);
+	const size_t width = types.size();
+	// One list per junction, filled in POST ORDER, so a junction reads
+	// lists its children left behind and a shared sub-skeleton is squeezed
+	// once. A LEAF has no list: its one term is read where it is used. A
+	// list holds its disjuncts one after another, `width` BDDs each, `0` in
+	// a slot no leaf of the disjunct fills; converted to terms once, at the
+	// end.
+	subtree_unordered_map<node, refs> lists;
+	auto list_of = [&](tref n) -> refs {
+		if (const auto it = lists.find(n); it != lists.end())
+			return it->second;
+		DBG(assert(is_child<node>(n, tau::bf_eq));)
+		const auto slot = std::ranges::find(types,
+			find_ba_type<node>(n));
+		refs l(width, tbdd::F);
+		l[static_cast<size_t>(slot - types.begin())] =
+			tbdd::build_bdd(term_of<node>(n, regime::backed));
+		return l;
+	};
+	// `f₁ = 0 ∧ f₂ = 0` squeezes to `f₁ ∪ f₂ = 0`, slot by slot.
+	auto product = [width](const refs& l, const refs& r) {
+		refs out;
+		out.reserve(l.size() / width * r.size());
+		for (size_t a = 0; a < l.size(); a += width)
+			for (size_t b = 0; b < r.size(); b += width)
+				for (size_t i = 0; i < width; ++i)
+					out.push_back(tbdd::bdd_or(
+						l[a + i], r[b + i]));
+		return out;
+	};
+	// Over the operator node's OWN children, not the flattened member view:
+	// a chain's spine then holds partial products its parent goes on with,
+	// and no node computes a product twice.
+	auto up = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::wff) || !is_junction<node>(n)) return;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		refs out;
+		bool opened = false;
+		for (tref m : tau::get(t.first()).children()) {
+			refs l = list_of(m);
+			if (!conj) out.insert(out.end(), l.begin(), l.end());
+			else if (!opened) out = std::move(l);
+			else out = product(out, l);
+			opened = true;
+		}
+		lists.emplace(n, std::move(out));
+	};
+	auto classify = [&](tref n) {
+		if (!tau::get(n).is(tau::wff)) return true;
+		if (is_junction<node>(n)) return true;
+		// 2b's precondition: the leaves are positive equations.
+		DBG(assert(is_child<node>(n, tau::bf_eq));)
+		return false;
+	};
+	pre_order<node>(phi).visit_unique(classify, skeleton<node>, up);
+	const refs bs = list_of(phi);
+	std::vector<trefs> out;
+	out.reserve(bs.size() / width);
+	for (size_t a = 0; a < bs.size(); a += width) {
+		trefs E;
+		for (size_t i = 0; i < width; ++i) {
+			// An empty slot is `0 = 0`, which holds.
+			if (bs[a + i] == tbdd::F) continue;
+			E.push_back(thandle::convert_to_tau_node_or_term(
+				thandle(bs[a + i]), types[i]));
+		}
+		out.push_back(std::move(E));
+	}
+	return out;
+}
+
+template <NodeType node>
+bool holds_at_an_end(tref phi, const block& X) {
+	for (const bool one : { false, true }) {
+		subtree_map<node, tref> ends;
+		for (tref x : X) {
+			const size_t ba = find_ba_type<node>(x);
+			const tref end = one ? _1<node>(ba) : _0<node>(ba);
+			if (!pack_term_is_domain_element<node>(ba, end)) return false;
+			ends.emplace(x, end);
+		}
+		if (tree<node>::get(simplify<node>(subst_var<node>(phi, ends,
+			regime::backed), regime::backed, X)).equals_T()) return true;
+	}
+	return false;
+}
+
+template <NodeType node>
+bool squeezes_within(tref phi, size_t cap) {
+	using tau = tree<node>;
+	using namespace fast_paths_detail;
+	DBG(assert(phi != nullptr);)
+	if (cap == 0) return true;
+	// Filled in POST ORDER like `squeeze_positives`' lists. A leaf, one
+	// clause, has no entry.
+	subtree_unordered_map<node, size_t> clauses;
+	bool within = true;
+	auto enter = [&within](tref) { return within; };
+	auto up = [&](tref n) {
+		const tau& t = tau::get(n);
+		if (!within || !t.is(tau::wff) || !is_junction<node>(n)) return;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		size_t count = conj ? 1 : 0;
+		for (tref m : tau::get(t.first()).children()) {
+			const auto it = clauses.find(m);
+			const size_t k = it == clauses.end() ? 1 : it->second;
+			// Tested before the arithmetic, which cannot overflow then.
+			within = conj ? count <= cap / k : k <= cap - count;
+			if (!within) return;
+			count = conj ? count * k : count + k;
+		}
+		clauses.emplace(n, count);
+	};
+	pre_order<node>(phi).visit_unique(enter, skeleton<node>, up);
+	return within;
+}
+
+// --- the squeeze of a one-bit formula --------------------------------------------------
+
+template <NodeType node>
+std::optional<tref> squeeze_bits(tref phi, const block& X, const ctx<node>& c) {
+	using tau = tree<node>;
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	using ref = typename tbdd::ref;
+	using refs = typename tbdd::refs;
+	DBG(assert(phi != nullptr && !X.empty());)
+	if (c.keep_functional || formula_size<node>(phi) <= bit_squeeze_min)
+		return std::nullopt;
+	type_set types;
+	if (tau::get(phi).find_top(is_quantifier<node>)
+		|| !is_pure_formula<node>(phi, &types) || types.size() != 1
+		|| pack_modular_width<node>(types.front()) != 1)
+			return std::nullopt;
+	// Per node once, the `f` with `n ≡ f = 0`; nothing is built any more
+	// once `declined`.
+	subtree_unordered_map<node, ref> terms;
+	bool declined = false;
+	const size_t budget = within_attempt(bit_squeeze_step_max);
+	size_t steps = budget;
+	// The union of the terms of a conjunction, taken as the complement of the
+	// meet of their complements, and the meet of the terms of a disjunction:
+	// pairwise, so that no operand grows with the length of the chain.
+	auto fold = [&](refs rs, bool conj) -> ref {
+		if (conj) for (ref& r : rs) r = tbdd::bdd_not(r);
+		while (rs.size() > 1) {
+			refs next;
+			for (size_t i = 0; i + 1 < rs.size(); i += 2) {
+				next.push_back(tbdd::bdd_and(rs[i], rs[i + 1], steps));
+				declined = steps == 0 || call_should_stop<node>();
+				if (declined) return tbdd::F;
+			}
+			if (rs.size() % 2) next.push_back(rs.back());
+			rs = std::move(next);
+		}
+		return conj ? tbdd::bdd_not(rs.front()) : rs.front();
+	};
+	auto term = [&](auto& self, tref n) -> ref {
+		if (declined) return tbdd::F;
+		const tau& t = tau::get(n);
+		if (t.equals_T()) return tbdd::F;
+		if (t.equals_F()) return tbdd::T;
+		if (const auto it = terms.find(n); it != terms.end())
+			return it->second;
+		ref r;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		if (conj || is_child<node>(n, tau::wff_or)) {
+			refs rs;
+			for (tref m : members<node>(n)) rs.push_back(self(self, m));
+			r = declined ? tbdd::F : fold(std::move(rs), conj);
+		} else if (is_child<node>(n, tau::wff_neg))
+			r = tbdd::bdd_not(self(self,
+				tau::trim_right_sibling(t[0].first())));
+		else {
+			declined = atomless_opaque<node>(n, X);
+			r = declined ? tbdd::F
+				: tbdd::build_bdd(term_of<node>(n, regime::backed));
+		}
+		return terms.emplace(n, r).first->second;
+	};
+	ref f = term(term, phi);
+	if (!declined) f = tbdd::bdd_all(f, X, steps);
+	charge_attempt(budget - steps);
+	if (declined || steps == 0) return std::nullopt;
+	return simplify_atom<node>(build_bf_eq_0<node>(
+		thandle::convert_to_tau_node_or_term(thandle(f), types.front())),
+		regime::backed);
+}
+
+} // namespace idni::tau_lang::anti_prenexing
+
+#endif // __IDNI__TAU__ANTI_PRENEX__PUSH__FAST_PATHS_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
@@ -111,7 +114,8 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 			note_pending_failure(std::move(c));
 			os << " { INVALID } : " << type_name;
 		}
-	} else if (tau::is_digital_nt(n.nt)) os << " { " << n.data << " }";
+	} else if (tau::is_digital_nt(n.nt) || n.nt == tau::BDD_ID)
+		os << " { " << n.data << " }";
 	else if (n.nt == tau::uconst_name) {
 		os << "<" << dict(n.get_string_id()) << ">";
 	} else if (tau::is_string_nt(n.nt)) {
@@ -263,7 +267,7 @@ tref printed_head_type(tref head, tref body) {
 		if (tau::get(c).is(tau::fp_fallback)) return nullptr;
 	const size_t ty = h.get_ba_type();
 	if (!ty || is_untyped<node>(ty)) return nullptr;
-	if (is_tau_type<node>(ty) && !(tau::get(body).is(tau::bf)
+	if (is_default_type<node>(ty) && !(tau::get(body).is(tau::bf)
 		&& tau::get(body).child_is(tau::bf_ref))) return nullptr;
 	return ba_types<node>::type_tree_or_null(ty);
 }
@@ -975,7 +979,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			if (n.is(variable)) {
 				const size_t ty = n.get_ba_type();
 				if (ty && !is_untyped<node>(ty)
-					&& !is_tau_type<node>(ty)) return true;
+					&& !is_default_type<node>(ty)) return true;
 			}
 			for (tref c : n.children()) todo.push_back(c);
 		}
@@ -995,7 +999,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{
 				const size_t ty = n.get_ba_type();
 				if (ty && !is_untyped<node>(ty)
-					&& (n.is(ba_constant) || !is_tau_type<node>(ty)
+					&& (n.is(ba_constant)
+						|| !is_default_type<node>(ty)
 						|| (n.is(variable) && n.has_child()
 							&& get(n.first()).is(io_var)))) return true;
 			}
@@ -1114,9 +1119,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				for (tref ch : n.children())
 					if (get(ch).is(typed)) return true;
 				const size_t ty = n.get_ba_type();
-				const bool not_tau = ty && !is_untyped<node>(ty)
-					&& !is_tau_type<node>(ty);
-				if (not_tau && (c.is(uconst_name) || (c.is(var_name)
+				const bool not_default = ty && !is_untyped<node>(ty)
+					&& !is_default_type<node>(ty);
+				if (not_default && (c.is(uconst_name) || (c.is(var_name)
 					&& in_scope(bound, c.get_string()))))
 						return true;
 				continue;
@@ -1493,6 +1498,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		switch (nt) {
 			case bf_f:              out('0'); break;
 			case bf_t:              out('1'); break;
+			case BDD_ID:            out(t.data()); break;
 			case wff_f:             out('F'); break;
 			case wff_t:             out('T'); break;
 			case wff_neg:           out("!");
@@ -2144,7 +2150,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// (`1:bv[2]`), which inference keeps in the node as it does
 				// for a variable. Printed without it, a core of constants
 				// only, `1+1 = 0`, reads back as tau, which has no
-				// arithmetic. The default type, tau, needs none, and
+				// arithmetic. The default type needs none, and
 				// neither does a constant whose atom carries the type
 				// elsewhere (atom_typed).
 				// A 0 or 1 in a term printed as the whole text for the
@@ -2163,7 +2169,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// language: a 0 or 1 of it takes it from the set it is
 				// compared with.
 				const size_t ty = t.get_ba_type();
-				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)
+				if (!ty || is_untyped<node>(ty)
+					|| is_default_type<node>(ty)
 					|| is_program_set_type<node>(ty))
 					break;
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
@@ -2176,7 +2183,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case variable: {
 				// pretty_printer_all_types: the type of a variable that is
 				// not a stream, which inference keeps in the node and not in
-				// a `typed` child. The default type, tau, needs none.
+				// a `typed` child. The default type needs none.
 				// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
 				// written without one: the grammar has no type there.
 				// A binder (`all x:bv[1] ...`) prints its type when its
@@ -2231,7 +2238,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					if (get(c).is(typed)) annotated = true;
 				const size_t ty = t.get_ba_type();
 				if (annotated || !ty || is_untyped<node>(ty)
-					|| is_tau_type<node>(ty)) break;
+					|| is_default_type<node>(ty)) break;
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
 					type_printed = true;
@@ -2300,3 +2307,5 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__

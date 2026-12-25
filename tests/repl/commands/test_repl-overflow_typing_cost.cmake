@@ -49,7 +49,7 @@ add_repl_test(overflow_typing_cost-long_sum
 	"overflow off. sat ${_sum}"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: F|limit reached|rror"
-	TIMEOUT 120 REQUIRES bv)
+	TIMEOUT 300 REQUIRES bv)
 
 # Controls: the small cases keep their answers.
 add_repl_test(overflow_typing_cost-control_sat

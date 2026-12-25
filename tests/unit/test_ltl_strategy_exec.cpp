@@ -322,6 +322,60 @@ TEST_SUITE("Strategy execution: G lookback") {
 		CHECK(strategy.value_before(0, 1) == one);
 	}
 
+	// A value further back than the game reads its stream decides nothing.
+	// i1 and o1 are read at the step played alone: the game starts beside
+	// an earlier value of theirs whose equality to 0 and to 1 has no
+	// verdict, and plays, with its Mealy view and without.
+	TEST_CASE("a strategy compares no value the game does not read"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct view_bound {
+			size_t saved = data_game_mealy_states;
+			~view_bound() { data_game_mealy_states = saved; }
+		} restore;
+		const size_t tid = sbf_type_id<node_t>();
+		const htref one = tau::geth(build_bf_t_type<node_t>(tid));
+		const htref symbolic = tau::geth(tau::build_bf_variable("x", tid));
+		tref spec = spec_main("G (o1[t]:sbf = i1[t]:sbf) "
+			"&& G (F (o2[t]:sbf != o2[t-1]:sbf)).");
+		REQUIRE(spec != nullptr);
+		const htref fm = tau::geth(spec);
+		const assignment<node_t> read{ { build_in_var_at_n<node_t>("i1", 0,
+			tid), one->get() } };
+		for (size_t states : { restore.saved, size_t{ 0 } }) {
+			CAPTURE(states);
+			data_game_mealy_states = states;
+			std::shared_ptr<data_game_strategy<node_t>> st;
+			auto full = ltl_to_safety_formula_full<node_t>(fm->get(),
+				&st, true);
+			REQUIRE_MESSAGE(full.has_value(), report_text_of(full));
+			REQUIRE(std::dynamic_pointer_cast<code_strategy<node_t>>(st)
+				!= nullptr);
+			REQUIRE(st->depth == 1);
+			REQUIRE((st->view != nullptr) == (states != 0));
+			std::vector<std::vector<tref>> prior;
+			for (const auto& s : st->streams) prior.push_back(
+				{ (s.name == "o2" ? one : symbolic)->get() });
+			auto won = st->start_from(prior);
+			REQUIRE_MESSAGE(won.has_value(), report_text_of(won));
+			REQUIRE(won.value());
+			// a revision after this one may read it
+			CHECK(st->value_before(st->index.at("i1"), 1)
+				== symbolic->get());
+			data_game_step_provider<node_t> provider(st, fm->get(), 0);
+			auto played = provider.produce({}, read, 0, 0);
+			REQUIRE_MESSAGE(played.has_value(), report_text_of(played));
+			REQUIRE(played.value().has_value());
+			CHECK(played.value()->at(build_out_var_at_n<node_t>("o1", 0,
+				tid)) == one->get());
+			// a value the game reads is compared as before
+			prior[st->index.at("o2")] = { symbolic->get() };
+			auto undecided = st->start_from(prior);
+			REQUIRE_FALSE(undecided.has_value());
+			CHECK(report_has_code(undecided.report(), code::solver_error));
+		}
+	}
+
 } // TEST_SUITE "Strategy execution: G lookback"
 
 // ── EXEC-SBF: sbf type strategy execution ────────────────────────────────────
