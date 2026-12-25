@@ -16,6 +16,7 @@
 #include "tau_tree.h"
 #include "union_find.h"
 #include "ba_types.h"
+#include "boolean_algebras/ba_pack_traits.h"
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
 #include "second_order/so_link_operators.h"
@@ -28,9 +29,9 @@
 
 namespace idni::tau_lang {
 
-// Declared here as well: this header is read ahead of the normal-form
-// headers that define it.
+// The normal-form and tree extractor headers follow this one.
 template <NodeType node> tref fuse_constants(tref fm);
+template <NodeType node> bool reads_ltl_guard_stream(tref n);
 
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
@@ -779,6 +780,24 @@ std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
 			return parse_error{ canonize<node>(c), type,
 				parse_detail(std::move(parsed)), false,
 				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
+		// Guard a finite comparison before it can fold, but keep the
+		// quotation's source beside the guarded pool value for printing.
+		if (ltl_finite_reading() && is_tau_type<node>(type)) {
+			const auto& value = tree<node>::get(parsed.value());
+			auto guarded = [](const auto& v) {
+				if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
+					const auto& spec = v.nso_rr;
+					if (spec.main && reads_ltl_guard_stream<node>(
+						spec.main->get())) return true;
+					for (const auto& rel : spec.rec_relations)
+						if (reads_ltl_guard_stream<node>(rel.second->get()))
+							return true;
+				}
+				return false;
+			};
+			if (std::visit(guarded, *value.get_ba_constant_shared()))
+				return tree<node>::get(value.value, t.first());
+		}
 		return parsed.value();
 	}
 	if (t.get_ba_type() == type && !t.has_child())
