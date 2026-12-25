@@ -2620,7 +2620,8 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 	// Only the rows between the two values of @p range are searched: what lies in
 	// the first is in c, and what lies outside the second is not.
 	auto least_union = [&](tref c, const trefs& gs,
-		const std::pair<tref, tref>& range) -> std::optional<tref>
+		const std::pair<tref, tref>& range, tref* only_row = nullptr)
+		-> std::optional<tref>
 	{
 		const size_t n = gs.size();
 		auto off = [&](tref m) {
@@ -2651,6 +2652,8 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					&& !tau::subtree_equals(half, p)) break;
 			}
 			if (j == n) {
+				if (only_row && tau::subtree_equals(p, range.second))
+					*only_row = p;
 				tref taken = tau::build_wff_and(fixed, on(p));
 				auto ok = sat(taken);
 				if (ok && *ok) {
@@ -2694,13 +2697,17 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			tref p = reduce(b);
 			if (!p) return std::nullopt;
 			if (tau::get(p).equals_0()) continue;
-			tref left_out = tau::build_wff_and(fixed, off(p));
-			auto ok = sat(left_out);
-			if (!ok) return std::nullopt;
-			if (*ok) {
-				trail.push_back({ fixed, v, pending, p, j });
-				fixed = left_out;
-				continue;
+			// Leaving out the whole range would give 0, already tried.
+			if (!only_row || !tau::subtree_equals(p, range.second))
+			{
+				tref left_out = tau::build_wff_and(fixed, off(p));
+				auto ok = sat(left_out);
+				if (!ok) return std::nullopt;
+				if (*ok) {
+					trail.push_back({ fixed, v, pending, p, j });
+					fixed = left_out;
+					continue;
+				}
 			}
 			auto in = take_in(p, j);
 			if (!in) return std::nullopt;
@@ -2782,45 +2789,60 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		}
 		return reduce(s);
 	};
-	// Whether c stands in the term @p n under Boolean operators alone.
-	auto boolean_in = [&](auto&& self, tref n, tref c) -> bool {
-		if (tau::subtree_equals(n, c) || !present(n, c)) return true;
+	// Under Boolean operators alone, with only constants beside c when unary.
+	auto boolean_in = [&](auto&& self, tref n, tref c, bool unary) -> bool {
+		if (tau::subtree_equals(n, c) || (!unary && !present(n, c))) return true;
 		const auto& t = tau::get(n);
+		if (t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant))
+			return t.get_ba_type() == tau::get(c).get_ba_type();
 		return (t.child_is(tau::bf_and) || t.child_is(tau::bf_or)
 				|| t.child_is(tau::bf_xor) || t.child_is(tau::bf_neg)
 				|| t.child_is(tau::bf_parenthesis))
 			&& std::ranges::all_of(t[0].get_children(), [&](tref x) {
-				return self(self, x, c); });
+				return self(self, x, c, unary); });
 	};
 	// The least and the greatest value that the equations of cur leave c where they
 	// read nothing else: s(c) = 0 holds exactly from s(0) up to s(1)'. A union is 0
 	// where each of its parts is.
-	auto range_of = [&](tref c, size_t tid) -> std::pair<tref, tref> {
+	auto range_of = [&](tref c, size_t tid, bool& unary) -> std::pair<tref, tref> {
 		tref low = tau::_0(tid), out = tau::_0(tid);
 		trefs parts, sides;
 		gather_top_conjuncts<node>(cur, parts);
 		for (tref p : parts) {
 			const auto& t = tau::get(p);
-			if (!t.child_is(tau::bf_eq) || !present(p, c)) continue;
+			const bool eq = t.child_is(tau::bf_eq);
+			if ((!eq && !unary) || !present(p, c)) continue;
+			unary = unary && (eq || t.child_is(tau::bf_neq))
+				&& boolean_in(boolean_in, t[0].first(), c, true)
+				&& boolean_in(boolean_in, t[0].second(), c, true);
+			if (!eq) continue;
 			if (!t[0][1].equals_0()) sides.push_back(tau::build_bf_xor(
 				t[0].first(), t[0].second()));
 			else for (tref x : get_leaves<node>(t[0].first(), tau::bf_or))
 				sides.push_back(x);
 		}
 		for (tref side : sides) {
-			if (!present(side, c) || !boolean_in(boolean_in, side, c)) continue;
+			if (!present(side, c)
+				|| (!unary && !boolean_in(boolean_in, side, c, false))) continue;
 			const tref at_0 = reduce(with(side, c, tau::_0(tid)));
 			const tref at_1 = reduce(with(side, c, tau::_1(tid)));
 			// one that reads another value still open gives no bound yet
 			if (!at_0 || !at_1 || std::ranges::any_of(trefs{ at_0, at_1 },
 				[](tref x) { return tau::get(x).find_top([](tref n) {
 					return is<node, tau::variable>(n)
-						|| is_uconst<node>(n); }) != nullptr; })) continue;
+						|| is_uconst<node>(n); }) != nullptr; }))
+			{
+				unary = false;
+				continue;
+			}
 			low = tau::build_bf_or(low, at_0);
 			out = tau::build_bf_or(out, at_1);
 		}
 		low = reduce(low), out = reduce(tau::build_bf_neg(out));
-		if (!low || !out) return { tau::_0(tid), tau::_1(tid) };
+		if (!low || !out) {
+			unary = false;
+			return { tau::_0(tid), tau::_1(tid) };
+		}
 		return { low, out };
 	};
 	for (tref c : order) {
@@ -2879,11 +2901,18 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			// without c is an internal error, solved_value).
 			report why;
 			// bounds that are one value leave no other, and need no solver
+			bool unary = !number && pack_type_is_atomless<node>(tid);
 			const auto range = number ? std::pair<tref, tref>{}
-				: range_of(c, tid);
+				: range_of(c, tid, unary);
 			const bool fixed = range.first
 				&& tau::subtree_equals(range.first, range.second);
-			tref v = fixed ? range.first : solved_value(cur, c, why);
+			// In an atomless algebra the infimum of a satisfiable unary
+			// conjunction is the lower bound of its equations. Here 0 failed.
+			const bool no_least = unary && zero && tau::get(zero).equals_0()
+				&& tau::get(range.first).equals_0();
+			tref only_row = nullptr;
+			tref v = fixed ? range.first
+				: no_least ? nullptr : solved_value(cur, c, why);
 			std::optional<bool> other = !fixed;
 			if (v && !fixed) other = sat(tau::build_wff_and(cur, number
 				? tau::build_bf_neq(c, v)
@@ -2894,20 +2923,23 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				if (!value) return undecided(c);
 			}
 			else if (const trefs gs = generators(tid);
-				const std::optional<tref> least = least_union(c, gs, range))
+				const std::optional<tref> least = least_union(c, gs, range,
+					no_least ? &only_row : nullptr))
 			{
 				value = *least;
 				// the first union is the least value where there is one
 				const tref one = tau::_1(tid);
-				const auto above = value ? sat(tau::build_wff_and(cur,
-					tau::build_wff_neg(build_bf_lteq<node>(value, c))))
-					: std::optional<bool>(true);
-				if (!above) return undecided(c);
 				// Without a union of whole rows, 1 is ruled out too.
-				if (value && *above) {
-					const auto ok = sat(with(cur, c, one));
-					if (!ok) return undecided(c);
-					value = *ok ? one : nullptr;
+				if (value && !tau::get(value).equals_1()) {
+					const auto above = no_least ? std::optional<bool>(true)
+						: sat(tau::build_wff_and(cur, tau::build_wff_neg(
+							build_bf_lteq<node>(value, c))));
+					if (!above) return undecided(c);
+					if (*above) {
+						const auto ok = sat(with(cur, c, one));
+						if (!ok) return undecided(c);
+						value = *ok ? one : nullptr;
+					}
 				}
 				if (!value) {
 					// The first union of the rows of @p names cut in two each,
@@ -2916,16 +2948,24 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 					// nullptr for none
 					auto over = [&](const trefs& names,
 						const std::optional<tref>& first,
-						const std::pair<tref, tref>& range)
+						const std::pair<tref, tref>& range, tref row)
 						-> std::optional<tref>
 					{
 						if (!first || *first) return first;
-						trefs cut = names;
 						// without a constant in cur nothing tells yet
 						// whether those of the type have atoms
 						tref sp = atoms_alone ? new_atom(names, tid) : nullptr;
 						if (!sp) sp = splitter_of_rows(names, tid, range.second);
 						if (!sp) return std::nullopt;
+						// Every proper nonzero part of the only row meets
+						// the same unary tests. Leave out its positive half.
+						if (row) {
+							tref part = reduce(tau::build_bf_and(row,
+								tau::build_bf_neg(sp)));
+							if (!part) return std::nullopt;
+							return part;
+						}
+						trefs cut = names;
 						cut.push_back(sp);
 						return least_union(c, cut, range);
 					};
@@ -2937,9 +2977,9 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 						|| !tau::get(range.second).equals_1()))
 					{
 						const std::pair all{ tau::_0(tid), tau::_1(tid) };
-						found = over({}, least_union(c, {}, all), all);
+						found = over({}, least_union(c, {}, all), all, nullptr);
 					}
-					if (found && !*found) found = over(gs, least, range);
+					if (found && !*found) found = over(gs, least, range, only_row);
 					if (!found) return undecided(c);
 					value = *found;
 				}
@@ -2957,7 +2997,7 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			} else {
 				// the search did not decide, and no value is known to be
 				// the least
-				if (v) return undecided(c);
+				if (v || no_least) return undecided(c);
 				demote_errors_with_code(why, code::unsat);
 				const code failed = last_error_code(why)
 					.value_or(code::solver_error);
