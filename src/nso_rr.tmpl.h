@@ -835,15 +835,11 @@ struct fixed_point_transformer {
 	// (build_enumerated_main_step). Returns nullptr on a failed fixpoint
 	// calculation, which aborts the traversal; the cause is in `outcome`.
 	tref operator()(tref n) {
-		const auto& t = tau::get(n);
-		if (!t.has_child()) return n;
+		if (!is_definition_call<node>(n)) return n;
 		if (auto it = changes.find(n); it != changes.end())
 			return it->second;
+		const auto& t = tau::get(n);
 		tref ref = t.first();
-		bool is_ref = (t.is(tau::wff) && is<node, tau::wff_ref>(ref))
-			|| (t.is(tau::bf) && is<node, tau::bf_ref>(ref)
-				&& !tau::get(ref).child_is(tau::application));
-		if (!is_ref) return n;
 		auto sig = get_rr_sig<node>(ref);
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
 			auto offset_arity = fpopt.value().offset_arity;
