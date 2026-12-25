@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "pointwise_revision.h"
 #include "revision_rule_text.h"
 
 namespace idni::tau_lang {
@@ -32,8 +33,6 @@ namespace idni::tau_lang {
 // Defined in interpreter.tmpl.h.
 template <NodeType node>
 tref shift_time_constraints(tref f, const int_t by, const bool update = false);
-template <NodeType node>
-static tref constraints_decided_from(tref body, const int_t from);
 
 /// The past operators of rules that begin at step @p start, before which no step
 /// counts for them (fold_run_history): two that say the same from there on are one.
@@ -54,7 +53,7 @@ struct past_as_outputs {
 		for (tref n : tau::get(fm).select_top(is_one)) {
 			const auto& op = tau::get(n)[0];
 			auto from_start = [&](tref f) { return told_by_bits(
-				constraints_decided_from<node>(f, start)); };
+				pwr_asked_from<node>(f, start, false)); };
 			const tref a = from_start(op.first()), b = from_start(op.second());
 			bits.emplace(n, op.is(tau::wff_since) ? bit_of(a, b)
 				: tau::build_wff_neg(bit_of(tau::build_wff_neg(a),
