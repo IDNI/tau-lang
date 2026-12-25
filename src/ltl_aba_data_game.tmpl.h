@@ -1672,16 +1672,13 @@ static bool is_set_constant(tref n) {
 		&& !t.equals_0() && !t.equals_1();
 }
 
-/// Numbers the values of the streams @p of, whose type is infinite, that the
-/// comparisons @p read only compare for equality: 0, 1, the constants, and more for the
-/// values beside them, one that is none of these among them (step_regions::other).
+/// Give 0, 1 and the constants of @p read a code each for equality over @p tid.
 /// False when it is not decided that no two constants are equal.
 template <NodeType node>
-bool number_values(code_window& w, const std::vector<size_t>& of, const trefs& read,
+bool number_values(code_window& w, size_t tid, const trefs& read,
 	report& rep)
 {
 	using tau = tree<node>;
-	const size_t tid = w.streams[of[0]].tid;
 	trefs values{ build_bf_f_type<node>(tid), build_bf_t_type<node>(tid) };
 	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
 		if (std::ranges::any_of(values, [&](tref x) {
@@ -1697,8 +1694,6 @@ bool number_values(code_window& w, const std::vector<size_t>& of, const trefs& r
 	}
 	auto& named = w.named[tid];
 	for (tref x : values) named.push_back(tau::geth(x));
-	for (size_t s : of) w.streams[s].width = static_cast<size_t>(std::bit_width(
-		values.size() + of.size() * (w.depth + 1)));
 	return true;
 }
 
@@ -2322,6 +2317,7 @@ std::optional<code_window> make_code_window(
 	// elements, a modular type or a dense order; the types some complement
 	// relates take orbit codes.
 	std::set<size_t> orbit_types, value_types, modular_types, order_types;
+	std::map<size_t, trefs> compared_sets;
 	// The circuits compute at the type's width, which raw atoms under
 	// widening do not.
 	const bool widening = pack_widening_active<node>();
@@ -2335,7 +2331,12 @@ std::optional<code_window> make_code_window(
 			if (std::ranges::all_of(read, [&](size_t s) {
 				return w.streams[s].two; })) continue;
 			bool equal, flip;
-			const auto sides = code_equality<node>(c, equal, flip);
+			const size_t tid = w.streams[read.front()].tid;
+			const auto sides = code_equality<node>(c, equal, flip,
+				pack_type_is_atomless<node>(tid) && !is_spec_type<node>(tid));
+			if (sides && ((*sides)[0].point || (*sides)[1].point)
+				&& !pack_type_is_equality_only<node>(tid))
+					compared_sets[tid].push_back(c);
 			if (sides) for (const auto& side : *sides) if (side.constant >= 0)
 				w.compared.emplace(find_ba_type<node>(vars[0]),
 					side.constant);
@@ -2391,6 +2392,13 @@ std::optional<code_window> make_code_window(
 						.stream = read[0] });
 			}
 		}
+	// A comparison of whole sets needs only their names. A complement
+	// relates names in pairs and a set operation can split them.
+	for (const auto& [tid, read] : compared_sets) {
+		if (value_types.contains(tid)) continue;
+		if (orbit_types.contains(tid) || !number_values<node>(w, tid, read, rep))
+			value_types.insert(tid);
+	}
 	// A dense order has no element for the codes of 0 and 1 to stand
 	// for: its streams take order-type codes even when only equalities
 	// read them.

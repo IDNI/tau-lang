@@ -108,8 +108,12 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 	}
 	depth = w.depth;
 	if (w.sets.empty()) w.depth = bit_regions::copies * (depth + 1) - 1;
-	for (const auto& [_, x] : numbered)
-		if (!number_values<node>(w, x.first, x.second, rep)) return std::nullopt;
+	for (const auto& [tid, x] : numbered) {
+		if (!number_values<node>(w, tid, x.second, rep)) return std::nullopt;
+		// One more value beside the streams for step_regions::other.
+		const size_t n = w.named_count(tid) + x.first.size() * (w.depth + 1);
+		for (size_t s : x.first) w.streams[s].width = std::bit_width(n);
+	}
 	w.layout();
 	return w;
 }

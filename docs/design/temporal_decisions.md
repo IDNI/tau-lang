@@ -101,6 +101,11 @@ atomless algebra has any number of values, as has `str`, an algebra of `m` atoms
 `2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
 comparisons took more time and memory than the game.
 
+When the comparisons ask only whether whole sets are equal, the game and the
+revision give each distinct constant a code (`number_values`). Only a comparison
+that looks inside a set needs the cells cut out by the constants. A complement
+also needs the relation between a value and its complement.
+
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
 value, and a game with one grant a step has hundreds of labels over the same few

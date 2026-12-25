@@ -119,6 +119,20 @@ bool holds_from(const strings& values, size_t from, const char* value) {
 
 TEST_SUITE("fixpoint route: verdicts") {
 
+	TEST_CASE_FIXTURE(own_session, "whole sets compared for equality have one code each") {
+		const tref fm = prepared("G (o1[t]:sbf = i1[t]:sbf && o1[t] != {a}:sbf"
+			" && o1[t] != {b}:sbf && o1[t] != {c}:sbf && o1[t] != {d}:sbf"
+			" && o1[t] != {e}:sbf && o1[t] != {f}:sbf && o1[t] != {g}:sbf).");
+		report rep;
+		const auto w = make_code_window<node_t>({ { fm, "" } }, rep, true);
+		REQUIRE(w.has_value());
+		REQUIRE(w->streams.size() == 2);
+		CHECK(w->sets.empty());
+		// The seven generators, 0 and 1, and room for two other values.
+		CHECK(w->named_count(w->streams.front().tid) == 9);
+		CHECK(w->code_vars() == 8);
+	}
+
 	TEST_CASE_FIXTURE(own_session, "recurring goals and assumptions") {
 		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
 			" (o1[t]:sbf = 1 && i1[t] = 1))."));

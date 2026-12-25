@@ -2918,11 +2918,19 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			// conjunction is the lower bound of its equations. Here 0 failed.
 			const bool no_least = unary && zero && tau::get(zero).equals_0()
 				&& tau::get(range.first).equals_0();
+			// Where no least value exists, 1 comes before every proper
+			// union of rows. It is itself a union of whole rows.
+			if (no_least && tau::get(range.second).equals_1()) {
+				const tref one = tau::_1(tid);
+				const auto ok = sat(with(cur, c, one));
+				if (!ok) return undecided(c);
+				if (*ok) value = one;
+			}
 			tref only_row = nullptr;
-			tref v = fixed ? range.first
+			tref v = value ? value : fixed ? range.first
 				: no_least ? nullptr : solved_value(cur, c, why);
-			std::optional<bool> other = !fixed;
-			if (v && !fixed) other = sat(tau::build_wff_and(cur, number
+			std::optional<bool> other = false;
+			if (v && !value && !fixed) other = sat(tau::build_wff_and(cur, number
 				? tau::build_bf_neq(c, v)
 				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
 			if (v && other && !*other) value = v;
@@ -2934,14 +2942,13 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				const std::optional<tref> least = least_union(c, gs, range,
 					no_least ? &only_row : nullptr))
 			{
-				value = *least;
+				value = no_least ? nullptr : *least;
 				// the first union is the least value where there is one
 				const tref one = tau::_1(tid);
 				// Without a union of whole rows, 1 is ruled out too.
 				if (value && !tau::get(value).equals_1()) {
-					const auto above = no_least ? std::optional<bool>(true)
-						: sat(tau::build_wff_and(cur, tau::build_wff_neg(
-							build_bf_lteq<node>(value, c))));
+					const auto above = sat(tau::build_wff_and(cur,
+						tau::build_wff_neg(build_bf_lteq<node>(value, c))));
 					if (!above) return undecided(c);
 					if (*above) {
 						const auto ok = sat(with(cur, c, one));
