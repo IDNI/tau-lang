@@ -2277,18 +2277,14 @@ std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(t
 		is<node>({tau::offset, tau::bf_cast}));
 }
 
-// Opens the scope of the function definition, or of the functional call
-// with a fallback, @p n: its arguments @p arguments_map unified with
-// @p header_type, then one scope holding every typeable of @p n outside its
-// casts under that type, merged and typed by the definitions of the functions it calls. A
-// call whose signature is @p own_signature, the definition's own head,
-// does not take part in that last step. The caller closes the scope.
+// A function has one type across its cases, arguments and result. The
+// caller has excluded the exact head being replaced from the known
+// definitions. Every other head of the same signature still constrains it.
 template <NodeType node>
 std::optional<inference_error> open_function_scope(
 		type_scoped_resolver<node>& resolver, tref n,
 		const typeables_type_id_map<node>& arguments_map, size_t header_type,
-		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
-		std::optional<std::tuple<size_t, int_t, int_t>> own_signature = std::nullopt) {
+		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols) {
 	using tau = tree<node>;
 
 	auto unified = unify<node>(arguments_map, header_type);
@@ -2307,10 +2303,6 @@ std::optional<inference_error> open_function_scope(
 	// We merge all the header and the body typeables together.
 	auto merged_type = merge<node>(resolver, rec_type_ids_map);
 	if (auto e = std::get_if<inference_error>(&merged_type)) return *e;
-	if (own_signature)
-		std::erase_if(rec_type_ids_map[tau::ref], [&](const auto& el) {
-			return get_function_signature<node>(el.first) == *own_signature;
-		});
 	// Take type definition due to function symbols into account
 	if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
 			std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
@@ -4774,8 +4766,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					LOG_DEBUG << "Function definition, its head, arguments "
 						"and body share one scope: " << LOG_FM(t[0].get());
 					take_error(error, open_function_scope<node>(resolver, n,
-						arguments_map, header_type, available_function_symbols,
-						get_function_signature<node>(t.first())));
+						arguments_map, header_type, available_function_symbols));
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope

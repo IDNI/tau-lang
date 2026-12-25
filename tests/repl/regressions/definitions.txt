@@ -888,10 +888,16 @@ exact_recurrence_drops_result_annotation
 	> overflow off
 	> sat f[1](0):bv[3] = {3}:bv[2]
 
+# Replacing the very same head changes its type as well as its body.
+replacement_keeps_the_width_of_the_previous_head
+	right T
+	> f[0]():bv[2] := {3}
+	> f[0]():bv[3] := {7}
+	> sat f[0]() = {7}:bv[3]
+
 # Head 1 cannot replace head 0. Even a rejected addition must leave
 # the original rule callable. Allow the diagnostic from the second entry.
 second_case_changes_first_result_width
-	open
 	right text %[0-9]+: T
 	> f[0]():bv[2] := {3}
 	> f[1]():bv[3] := {7}
