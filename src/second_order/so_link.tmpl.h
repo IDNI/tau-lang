@@ -559,7 +559,7 @@ struct linker {
 		const size_t k = args.size();
 		if (k != f.dims[0] || std::ranges::none_of(args, [this](tref a) {
 			return !type_of(a).empty(); })) return {};
-		args.insert(args.begin(), function_term(f));
+		args.insert(args.begin(), function_term(f, c.get_ba_type()));
 		return operator_term<node>{ .kind = term_tuple, .k = k, .args = args };
 	}
 
@@ -638,9 +638,14 @@ struct linker {
 			tau::get(tau::application, ch)));
 	}
 	/// The function @p e as the first argument of its applications.
-	static tref function_term(const entry& e) {
+	static tref function_term(const entry& e, size_t result = 0) {
 		trefs ch{ tau::build_var_name(e.name) };
 		if (e.typed) ch.push_back(e.typed);
+		// A call in a stored formula can already have an algebra. Its
+		// enclosing operation keeps its type when solve links the call.
+		else if (result)
+			if (tref base = ba_types<node>::type_tree_or_null(result))
+				ch.push_back(base);
 		return tau::get(tau::bf, tau::get(tau::variable, ch));
 	}
 
@@ -698,7 +703,7 @@ struct linker {
 				return t;
 			}
 			const trefs given = call_arguments<node>(c.first());
-			trefs args{ function_term(f) };
+			trefs args{ function_term(f, c.get_ba_type()) };
 			for (tref a : given) {
 				check_argument(f, a);
 				const dims_t got = type_of(a);

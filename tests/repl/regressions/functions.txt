@@ -194,6 +194,13 @@ function_with_a_given_value_exists
 	right text %1: T
 	> qelim ex f:sbf f(0) = {p}:sbf
 
+# The block and f(x) meet in sbf. The constant function 1 meets the block.
+free_function_keeps_the_domain_of_a_written_operator
+	right text f\(x1\) := .
+	right ends
+	> r(x:sbf) := hemi({p}:sbf -> {q}:sbf)(f(x)) = {q}:sbf
+	> solve r(0)
+
 # f(0) is one element, and {p} is not {p}'.
 function_with_two_values_at_one_place
 	right text %1: F

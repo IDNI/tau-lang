@@ -761,6 +761,13 @@ add_repl_test(second_order-free_function_below_an_operator_none
 add_repl_test(second_order-free_function_below_an_operator_defined
 	"r(x:sbf) := hemi({p}:sbf -> {q}:sbf)(f(x)) = {q}:sbf. solve r(0)"
 	"f\\(x1\\) := " NO_TRACE)
+# The meet has already been typed by the time solve sees the function.
+add_repl_test(second_order-free_function_below_a_meet_defined
+	"r(x:sbf) := f(x) & {p}:sbf != 0. solve r(0)"
+	"f\\(x1\\) := " NO_TRACE)
+add_repl_test(second_order-free_function_below_a_meet_in_history
+	"f(0) & {p}:sbf != 0. solve %1"
+	"f\\(x1\\) := " NO_TRACE)
 add_repl_test(second_order-operator_of_a_definition
 	"h(x:sbf) := x'. solve hemi({p}:sbf -> {q}:sbf)(h(0)) = x && y = 0"
 	"x := { q }:sbf" FAIL_REGEX "Error|no solution|\\(x1\\) :=" NO_TRACE)
