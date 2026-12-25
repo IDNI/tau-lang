@@ -188,8 +188,7 @@ trefs free_functions(tref n) {
 				&& std::ranges::find(bound, name(f)) == bound.end())
 					out.push_back(f);
 		}
-		const bool binds = t.is(tau::wff_ex) || t.is(tau::wff_all)
-			|| t.is(tau::bf_fex) || t.is(tau::bf_fall);
+		const bool binds = is_logical_or_functional_quant<node>(x);
 		if (binds) bound.push_back(name(t.first()));
 		for (tref c : t.children()) read(c);
 		if (binds) bound.pop_back();
@@ -287,7 +286,7 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 		return tau::build_var_name(now);
 	if (t.is(tau::sym) && t.get_string() == old) return tau::build_sym(now);
 	if (!t.has_child()) return n;
-	if (binds_variable<node>(n) && tau::get(t.first()).is(tau::variable)
+	if (is_logical_or_functional_quant<node>(n) && tau::get(t.first()).is(tau::variable)
 		&& tau::get(t.first()).child_is(tau::var_name)
 		&& tau::get(t.first())[0].get_string() == old) return n;
 	trefs ch;
@@ -492,8 +491,8 @@ struct linker : function_syntax<node> {
 			tref x = todo.back();
 			todo.pop_back();
 			const auto& t = tau::get(x);
-			if ((t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fex)
-				|| t.is(tau::bf_fall)) && name_of(t.first()) == name) continue;
+			if (is_logical_or_functional_quant<node>(x)
+				&& name_of(t.first()) == name) continue;
 			const tref element = applied_element(t);
 			if (element ? name_of(element) == name
 				: t.is(tau::bf_ref) && plain_call_args<node>(t.first())
@@ -840,7 +839,7 @@ struct linker : function_syntax<node> {
 				&& e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
 		}
 		if (!applied_term(c).empty()) return takes_bits(c.first(), used + 1);
-		const std::string bound = binds_variable<node>(c.get())
+		const std::string bound = is_logical_or_functional_quant<node>(c.get())
 			? name_of(c.first()) : "";
 		for (tref x : c.children())
 			if (const entry* e = takes_bits(x, used); e && e->name != bound)
@@ -1141,9 +1140,7 @@ struct linker : function_syntax<node> {
 			auto is_free = [&](const std::string& name) {
 				return !name.empty() && !lookup(name) && !defined.contains(name)
 					&& std::ranges::find(bound, name) == bound.end(); };
-			if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fex)
-				|| t.is(tau::bf_fall))
-			{
+			if (is_logical_or_functional_quant<node>(x)) {
 				bound.push_back(name_of(t.first()));
 				read(t.second());
 				bound.pop_back();

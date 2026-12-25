@@ -272,7 +272,7 @@ struct operator_syntax : function_syntax<node> {
 		return tau::get(node(tau::type, dict(name)), ch);
 	}
 
-	static bool binds(tref n) { return binds_variable<node>(n); }
+	static bool binds(tref n) { return is_logical_or_functional_quant<node>(n); }
 	/// Is there a part of the term @p n that has no value for some of its
 	/// operands under `overflow off`? The mode is not known here.
 	static bool can_lack_value(tref n) {
@@ -417,7 +417,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			|| t.child_is(tau::op_comp)))
 		{
 			trefs ch;
-			const bool binder = base::binds(n);
+			const bool binder = is_logical_or_functional_quant<node>(n);
 			const auto name = binder ? bound.insert(name_of(t.first()))
 				: bound.end();
 			for (tref c : t.children()) ch.push_back(replaced(c));
@@ -468,7 +468,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			std::set<std::string> known;
 			for (tref x : tau::get(head).select_all(is<node, tau::variable>))
 				known.insert(name_of(x));
-			for (tref q : tau::get(body).select_all(base::binds))
+			for (tref q : tau::get(body).select_all(is_logical_or_functional_quant<node>))
 				known.insert(name_of(tau::get(q).first()));
 			return tau::get(body).find_top([&](tref x) {
 				const auto& y = tau::get(x);
@@ -835,7 +835,7 @@ struct axioms : operator_syntax<node> {
 		const auto& t = tau::get(w);
 		if (!t.has_child()) return w;
 		tref v = nullptr;
-		if (base::binds(w)) if (const std::string name = name_of(t.first());
+		if (is_logical_or_functional_quant<node>(w)) if (const std::string name = name_of(t.first());
 			hemis.contains(name))
 		{
 			auto used = [&](const std::string& s) {
@@ -994,7 +994,7 @@ struct operator_linker : operator_syntax<node> {
 			})) return true;
 			// what the body binds is a function or an operator
 			std::set<std::string> bound;
-			for (tref q : b.select_all(base::binds))
+			for (tref q : b.select_all(is_logical_or_functional_quant<node>))
 				bound.insert(name_of(tau::get(q).first()));
 			for (tref s : b.select_all(is<node, tau::sym>))
 				if (const std::string& c = tau::get(s).get_string();

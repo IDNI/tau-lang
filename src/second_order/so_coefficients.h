@@ -73,7 +73,7 @@ tref at_applications(tref n, tref f, Value value) {
 		return value(y, b[0].first());
 	};
 	auto inside = [f](tref x) {
-		return !binds_variable<node>(x) || !tau::subtree_equals(
+		return !is_logical_or_functional_quant<node>(x) || !tau::subtree_equals(
 			tau::get(x).first(), f); };
 	return post_order<node>(n).apply_unique(write, inside);
 }
