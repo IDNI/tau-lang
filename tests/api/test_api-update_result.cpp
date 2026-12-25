@@ -307,10 +307,9 @@ TEST_SUITE("the result of an update") {
 		CHECK(run.output(done.value(), "o5") == "1");
 	}
 
-	// Every rule plays from step 0 again, under the clock it was written with.
-	// Where both ask, the newer one decides: o5[t-2] at steps 2, 4 and 5,
-	// o5[t-1] at step 1.
-	TEST_CASE("two rules under clocks of their own play again after a reset") {
+	// README, “The time of an update”. The guards received at steps 2
+	// and 3 open at 3 and 5. At 5 the newer rule reads step 3.
+	TEST_CASE("two guarded reads keep their steps on the run clock at reset") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always ([t > 0] && i8[t]:sbf = 1 -> "
@@ -319,11 +318,12 @@ TEST_SUITE("the result of an update") {
 			"o5[t]:sbf = o5[t-2]:sbf).").update, applied(2));
 		auto reset = run.i.reset();
 		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		const std::array<std::array<const char*, 4>, 6> steps{ {
+		const std::array<std::array<const char*, 4>, 8> steps{ {
 			// i7, i8, i9 and what o5 is
-			{ "1", "1", "1", "1" }, { "0", "1", "1", "1" },
-			{ "0", "0", "1", "1" }, { "0", "0", "0", "0" },
-			{ "1", "1", "1", "1" }, { "1", "0", "1", "0" } } };
+			{ "1", "1", "1", "1" }, { "0", "1", "1", "0" },
+			{ "1", "0", "1", "1" }, { "0", "1", "0", "1" },
+			{ "0", "0", "1", "0" }, { "0", "1", "1", "1" },
+			{ "1", "0", "1", "0" }, { "0", "1", "1", "1" } } };
 		for (const auto& [i7, i8, i9, o5] : steps) {
 			auto done = tau_api::take_step(run.i, { { "i0", "F." },
 				{ "i7", i7 }, { "i8", i8 }, { "i9", i9 } });
@@ -352,17 +352,18 @@ TEST_SUITE("the result of an update") {
 			REQUIRE(told.value());
 			auto reset = i.reset();
 			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-			for (size_t t = 0; t < 2; ++t) {
+			// The copy supplies steps 0 and 1. Step 2 repeats step 1.
+			for (size_t t = 0; t < 3; ++t) {
 				auto done = tau_api::take_step(i,
-					{ { "i7", t ? "0" : "1" }, { "i8", "1" } });
+					{ { "i7", t == 1 ? "0" : "1" }, { "i8", "1" } });
 				REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
 				REQUIRE(done.value().outputs.contains({ "o5", t }));
-				CHECK(done.value().outputs.at({ "o5", t }).text == "1");
+				CHECK(done.value().outputs.at({ "o5", t }).text == (t ? "0" : "1"));
 			}
 		}
 	}
 
-	TEST_CASE("an update names step zero on its own clock at reset") {
+	TEST_CASE("step zero of an update received at step two stays at two") {
 		for (const char* rule : { "always ([t < 1] -> o5[t]:sbf = 1).",
 			"o5[0]:sbf = 1." }) {
 			CAPTURE(rule);
@@ -371,12 +372,14 @@ TEST_SUITE("the result of an update") {
 			CHECK_UPDATE(run.give(rule).update, applied(1));
 			auto reset = run.i.reset();
 			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			CHECK(run.output(run.give("F."), "o5") == "0");
+			CHECK(run.output(run.give("F."), "o5") == "0");
 			CHECK(run.output(run.give("F."), "o5") == "1");
 			CHECK(run.output(run.give("F."), "o5") == "0");
 		}
 	}
 
-	TEST_CASE("an unclocked update meets the first step of the original rule") {
+	TEST_CASE("a played fixed step is over and the guard on the copy stays") {
 		tau_api::reset_definitions();
 		auto built = tau_api::get_interpreter("o5[0]:sbf = 1 && "
 			"(always ([t > 0] -> o5[t]:sbf = o5[t-1]:sbf)).");
@@ -392,13 +395,13 @@ TEST_SUITE("the result of an update") {
 			auto done = tau_api::take_step(i, { { "i8", t == 1 ? "1" : "0" } });
 			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
 			REQUIRE(done.value().outputs.contains({ "o5", t }));
-			CHECK(done.value().outputs.at({ "o5", t }).text == (t ? "0" : "1"));
+			CHECK(done.value().outputs.at({ "o5", t }).text == "0");
 		}
 	}
 
-	// The continuing rule reads the 0 already played. Its value in a
-	// new run would depend on that run's first input at every step.
-	TEST_CASE("a fixed input that cannot be recovered refuses reset in place") {
+	// The revised statement already has the value of i7[0]. The new
+	// condition first asks for 1 at step 2.
+	TEST_CASE("reset plays the value substituted for a fixed input") {
 		tau_api::reset_definitions();
 		auto built = tau_api::get_interpreter("always o5[t]:sbf = i7[0]:sbf.");
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
@@ -409,19 +412,19 @@ TEST_SUITE("the result of an update") {
 			"always ([t > 0] && i8[t]:sbf = 1 -> o5[t]:sbf = 1).");
 		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
 		REQUIRE(told.value());
-		const auto before = tau_api::current_spec(i);
 		auto reset = i.reset();
-		REQUIRE_FALSE(reset.has_value());
-		CHECK(text_of(reset.report()).find("fixed step") != std::string::npos);
-		CHECK(i.time_point == 1);
-		CHECK(tau_api::current_spec(i) == before);
-		auto next = tau_api::take_step(i, { { "i7", "1" }, { "i8", "1" } });
-		REQUIRE_MESSAGE(next.has_value(), text_of(next.report()));
-		REQUIRE(next.value().outputs.contains({ "o5", 1 }));
-		CHECK(next.value().outputs.at({ "o5", 1 }).text == "0");
+		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		CHECK(i.time_point == 0);
+		for (size_t t = 0; t < 4; ++t) {
+			auto next = tau_api::take_step(i,
+				{ { "i7", "1" }, { "i8", t == 3 ? "0" : "1" } });
+			REQUIRE_MESSAGE(next.has_value(), text_of(next.report()));
+			REQUIRE(next.value().outputs.contains({ "o5", t }));
+			CHECK(next.value().outputs.at({ "o5", t }).text == (t == 2 ? "1" : "0"));
+		}
 	}
 
-	TEST_CASE("a clock that has already changed still decides the first step") {
+	TEST_CASE("a one-step demand that is over stays gone at reset") {
 		tau_api::reset_definitions();
 		auto built = tau_api::get_interpreter("always ([t = 0] ? "
 			"o5[t]:sbf = 1 : o5[t]:sbf = 0).");
@@ -435,15 +438,15 @@ TEST_SUITE("the result of an update") {
 		REQUIRE(told.value());
 		auto reset = i.reset();
 		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		for (size_t step = 0; step < 3; ++step) {
+		for (size_t step = 0; step < 6; ++step) {
 			auto done = tau_api::take_step(i, {});
 			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
 			REQUIRE(done.value().outputs.contains({ "o5", step }));
-			CHECK(done.value().outputs.at({ "o5", step }).text == "1");
+			CHECK(done.value().outputs.at({ "o5", step }).text == "0");
 		}
 	}
 
-	TEST_CASE("an immediate rule beside a delayed one keeps both clocks") {
+	TEST_CASE("an immediate rule beside a read that starts at step three") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (([t > 0] && i8[t]:sbf = 1 -> "
@@ -451,11 +454,11 @@ TEST_SUITE("the result of an update") {
 			applied(1));
 		auto reset = run.i.reset();
 		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		for (const char* i7 : { "1", "0" }) {
+		for (size_t t = 0; t < 4; ++t) {
 			auto done = tau_api::take_step(run.i,
-				{ { "i0", "F." }, { "i7", i7 }, { "i8", "1" } });
+				{ { "i0", "F." }, { "i7", t % 2 ? "0" : "1" }, { "i8", "1" } });
 			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == "1");
+			CHECK(run.output(done.value(), "o5") == (t == 1 ? "0" : "1"));
 			CHECK(run.output(done.value(), "o6") == "1");
 		}
 	}
@@ -477,7 +480,8 @@ TEST_SUITE("the result of an update") {
 					+ std::to_string(k) + "]:sbf).";
 				CHECK_UPDATE(run.give(rule).update, applied(k));
 			}
-			// The fourth clock starts before the second and third.
+			// The first three guards open at 3, 5 and 7. The fourth
+			// opens at 6 and wins over either of the last two.
 			if (fourth) CHECK_UPDATE(run.give("always ([t > 0] && "
 				"i9[t]:sbf = 1 -> o5[t]:sbf = o5[t-1]:sbf).").update,
 				applied(4));
@@ -495,11 +499,14 @@ TEST_SUITE("the result of an update") {
 					CHECK(run.output(done.value(), "o5") == expected);
 				};
 				step("1", "1", "1", "1");
-				step("0", "1", "0", "1");
+				step("0", "1", "0", "0");
+				step("1", "0", "0", "1");
+				step("0", "1", "1", "1");
 				step("0", "0", "0", "0");
-				step("0", "1", "1", fourth ? "0" : "1");
 				step("0", "1", "0", "1");
+				step("1", "1", "1", fourth ? "1" : "0");
 				step("1", "1", "0", "0");
+				step("0", "1", "1", fourth ? "0" : "1");
 			}
 		}
 	}
