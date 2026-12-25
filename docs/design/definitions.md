@@ -204,8 +204,10 @@ of calls are different:
   remembered at the values of its arguments, which are calculated first, since `2 | 1` and
   `(2 | 1) | 1` are one argument. The rule that takes `g[n](k[n-1](x), 1)` depends on the value of
   `k` at the step before, and that value is in the state.
-- One whose value holds a fixed point at its argument. The fixed point at a variable can be the
-  default of a loop where it settles at the argument, so it waits until the argument is put in.
+- One of a relation that hands its parameter to a fixed point, as `g[n](x) := q(x)`. It is
+  remembered in the same way: the fixed point at a variable can be the default of a loop where it
+  settles at the argument. It is also no Boolean function of its argument, so two such values are
+  never compared before the argument is there.
 
 **A call without a value** needs its own, or no rule takes it where the definitions leave it
 open. That is an error for a value that holds the call when all is put in. For every other value

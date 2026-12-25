@@ -3871,8 +3871,9 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
 // value is replaced by it, until none is left. A call whose arguments are not those of
 // the call it stands in is remembered at fresh arguments, and its value gets the
 // arguments put in: `f[n](x) := f[n-1](x + {1})` has one value at each index, not one for
-// each argument. A call of a relation that selects its rule by its arguments (selecting)
-// is remembered at the values of its arguments, which are calculated first.
+// each argument. A call of a relation that selects its rule by its arguments, or hands
+// them to a fixed point (selecting), is remembered at the values of its arguments, which
+// are calculated first.
 //
 // A call can have no value: it needs its own, or no rule takes it where the definitions
 // leave it open. That is an error where the value asked for holds the call when all is
@@ -3936,8 +3937,9 @@ struct recurrence_values {
 	const size_t arity;
 	const index_relation<node> relation;
 	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
-	// the relations that select their rule by the arguments
-	const std::set<rr_sig> selects;
+	// the relations that select their rule by the arguments, and with them those that
+	// are remembered at the values of their arguments
+	const std::set<rr_sig> selects, at_values;
 	// the relations whose fixed point a term step keeps as a call (reduced)
 	std::set<rr_sig> kept_in_terms, selects_fixed_point;
 	fixed_point_transformer<node> others; // the fixed points of other relations
@@ -3984,7 +3986,9 @@ struct recurrence_values {
 		size_t arity) : form(form), arity(arity), relation(reached.rec_relations),
 		rules(rules_of<node>(reached.rec_relations)),
 		untyped_rules(rules_of<node>(without_types(reached.rec_relations))),
-		selects(selecting(reached.rec_relations, std::identity{})), others(defs)
+		selects(selecting(reached.rec_relations, std::identity{})),
+		at_values(selecting(reached.rec_relations, std::identity{},
+			&rules->fixed_points)), others(defs)
 	{
 		assert(relation.rules.size() == rules->rules.size());
 		auto read = [this](const indexes& at) {
@@ -4215,13 +4219,19 @@ private:
 	// The relations of @p rules, by what @p key makes of their signature, whose value
 	// at given arguments is not their value at fresh variables with the arguments
 	// put in: one with a rule whose parameters are not distinct variables
-	// (`g[n](x, x) := T`), or which hands a parameter of its own to such a relation.
-	static std::set<rr_sig> selecting(const rewriter::rules& rules, auto key) {
+	// (`g[n](x, x) := T`), or which hands a parameter of its own to such a relation or
+	// to a call of @p fixed_points: the fixed point at a variable can be the default of
+	// a loop where it settles at the argument, and is no Boolean function of it.
+	static std::set<rr_sig> selecting(const rewriter::rules& rules, auto key,
+		const std::unordered_map<rr_sig, rr_sig>* fixed_points = nullptr)
+	{
 		std::set<rr_sig> found;
 		auto hands_parameter = [&](tref body) {
 			return tau::get(body).find_top([&](tref ref) {
-				return is<node, tau::ref>(ref)
-					&& found.contains(key(get_rr_sig<node>(ref)))
+				if (!is<node, tau::ref>(ref)) return false;
+				const rr_sig sig = get_rr_sig<node>(ref);
+				return (found.contains(key(sig))
+						|| (fixed_points && fixed_points->contains(sig)))
 					&& std::ranges::any_of(ref_arg_terms<node>(ref),
 						[](tref a) { return tau::get(a).find_top(
 							is<node, tau::capture>) != nullptr; });
@@ -4352,7 +4362,7 @@ private:
 			return i.kind != call_index::number; })) return {};
 		const trefs args = ref_arg_terms<node>(ref);
 		tref as = call, key = call;
-		if (selects.contains(sig)) {
+		if (at_values.contains(sig)) {
 			if (!std::ranges::all_of(args, [this](tref a) {
 				return rules->is_written_out(a); })) return told{};
 			as = key = with_computed_args(call);
@@ -4545,13 +4555,11 @@ private:
 
 	// Puts in the values of the fixed point calls of other relations that are left in the
 	// body of @p f, and tells whether that changed it. The call of a relation whose value
-	// depends on itself stays: that value is what is being calculated. So does one at a
-	// fresh argument, until the argument is put in: the fixed point at a variable can be
-	// the default of a loop where it settles at the argument.
+	// depends on itself stays: that value is what is being calculated.
 	bool put_in_fixed_points(frame& f) {
 		subtree_map<node, tref> changes;
 		for (tref call : tau::get(f.now).select_all(is_definition_call<node>)) {
-			if (!others.fpcall(get_rr_sig<node>(ref_of(call))) || holds_fresh(call)
+			if (!others.fpcall(get_rr_sig<node>(ref_of(call)))
 				|| others.reaches_circular_value(call)
 				|| std::ranges::any_of(f.lacks, [call](const lack& l) {
 					return tau::subtree_equals(l.call, call); })) continue;
@@ -4606,8 +4614,7 @@ private:
 			return is_definition_call<node>(n) && same_call(n, call); }) != nullptr;
 	}
 
-	// The body @p step with nothing left to put in, as it is compared: as the rules gave
-	// it where the fixed point of a call waits for an argument (put_in_fixed_points).
+	// The body @p step with nothing left to put in, as it is compared.
 	//
 	// A step that reads a stream or has a time constraint outside every temporal operator
 	// reads it at the step of the formula the call is in (`sometimes p(o1[t])`,
@@ -4617,11 +4624,7 @@ private:
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
 		const auto& t = tau::get(step);
-		const bool waits = t.find_top([this](tref n) {
-			return is_definition_call<node>(n) && holds_fresh(n)
-				&& others.fpcall(get_rr_sig<node>(ref_of(n))); }) != nullptr;
-		if (waits || (kind != tau::wff && holds_fixed_point_term(step)))
-			return r.with_value(step);
+		if (kind != tau::wff && holds_fixed_point_term(step)) return r.with_value(step);
 		const bool here = kind == tau::wff && has_temp_var<node>(step)
 			&& !t.find_top(is_child_temporal_quantifier<node>);
 		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
