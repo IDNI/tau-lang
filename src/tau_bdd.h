@@ -567,6 +567,7 @@ struct tau_term_bdd_handle {
 	/**
 	 * @brief Retrieve the BDD handle behind a BDD-backed term @p tau_node:
 	 * a `bf(BDD_ID)` wrapper in any spelling, or the `BDD_ID` node itself.
+	 * A missing id is an error, as when hashing the node.
 	 */
 	static term_handle convert_to_handle(tref tau_node);
 	/**
@@ -655,6 +656,13 @@ struct tau_term_bdd_handle {
 	bool inv = false; ///< @brief Output inverter flag.
 
 private:
+	friend tbdd;
+	// Only borrow the entry while reading it. A handle returned to a
+	// caller must survive a sweep of the Tau tree.
+	static const term_handle& lookup(tref tau_node) {
+		return U.at(key_of(tau_node));
+	}
+
 	using bdd_fv_cache_t = std::unordered_map<tref, trefs>;
 };
 

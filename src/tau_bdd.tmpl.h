@@ -492,19 +492,9 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd_step(tref f,
 				find_ba_type<node>(body), slid, spelled);
 		}
 		case tau::BDD_ID: {
-			// Get the BDD corresponding to the ID.
-			// The bf key carries its child's type even with hooks off.
-			const auto& m = term_handle<node>::U;
-			auto it = m.find(term_handle<node>::key_of(f));
-			if (it != m.end()) {
-				DBG(assert(is_ordered(it->second.get()));)
-				return it->second.get();
-			} else {
-				// If the BDD id is not found,
-				// something went wrong
-				DBG(assert(false));
-				return add(f);
-			}
+			const ref r = term_handle<node>::lookup(f).get();
+			DBG(assert(is_ordered(r));)
+			return r;
 		}
 		default: {
 			return add(f);
@@ -1330,6 +1320,9 @@ tau_term_bdd_handle<node>::intern_t& tau_term_bdd_handle<node>::I =
 		std::unique_lock lock(bintree<node>::mutex());
 		bintree<node>::gc_callbacks.push_back(
 			[](const std::unordered_set<tref>& kept) {
+				// clear_caches passes an empty set while the nodes stay.
+				// After a sweep an empty set means the store is empty too.
+				if (kept.empty() && bintree<node>::node_count()) return;
 				for (auto it = cache.begin(); it != cache.end();)
 					if (!kept.contains(it->second.id_node)) {
 						U.erase(it->second.id);
@@ -1365,10 +1358,16 @@ tref tau_term_bdd_handle<node>::convert_to_tau_node(term_handle handle, size_t t
 	else {
 		static size_t next_id = 0;
 		const size_t id = next_id++;
-		// The node's hash reads its BDD through `U`.
+		// The node's hash needs U before construction. Until I records
+		// the node, a sweep cannot release that entry.
 		U.emplace(id, handle);
-		id_node = tau::get(node(tau::BDD_ID, id, true, term_type));
-		I.emplace(key, interned_t{ id_node, id });
+		try {
+			id_node = tau::get(node(tau::BDD_ID, id, true, term_type));
+			I.emplace(key, interned_t{ id_node, id });
+		} catch (...) {
+			U.erase(id);
+			throw;
+		}
 	}
 	return tau::get_typed(tau::bf, id_node, term_type);
 }
@@ -1408,10 +1407,7 @@ bool tau_term_bdd_handle<node>::is_bdd_backed(tref term) {
 template<NodeType node>
 tau_term_bdd_handle<node>::term_handle tau_term_bdd_handle<node>::
 convert_to_handle(tref tau_node) {
-	auto it = U.find(key_of(tau_node));
-	DBG(assert(it != U.end()));
-	if (it != U.end()) return it->second;
-	else return term_handle(tbdd::T);
+	return lookup(tau_node);
 }
 
 /** @internal @copydoc tau_term_bdd_handle::key_of(tref) @endinternal */

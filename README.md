@@ -8894,6 +8894,9 @@ specification is decided is described under
 
 Besides the executable and the REPL, the framework is usable as a library.
 
+Each process decides one question at a time, so calls from different threads
+must take turns, and `reset` ends every interpreter in the process.
+
 The public C++ API is [`src/api.h`](src/api.h). All operations are exposed as
 static methods on `api<node>`, and cover parsing (`get_spec`, `get_formula`,
 `get_term`, `get_definition`, ...), printing, substitution and instantiation,
