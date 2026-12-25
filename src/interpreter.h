@@ -1801,21 +1801,18 @@ public:
 	 */
 	void collect_live_refs(std::unordered_set<tref>& keep) const;
 
-	/// @brief Make every output stream that @p written names, and that the
-	/// normalized specification @p normalized no longer names at all, an
-	/// output of the run. Normalization drops a constraint that holds for
-	/// every value (`o1[t] <= 1` of a bv[1] o1), and with it the stream; the
-	/// user wrote the stream, so it gets a value at every step, chosen as
-	/// for any other output its clause leaves free (zero_default_outputs).
-	/// A stream @p normalized still names, in any clause, keeps what
-	/// make_interpreter chose for it; a written stream without a type
-	/// (neither its own nor a declared one) is left alone. A stream is an
-	/// output by its declaration in the context of the run, and by its name
-	/// only when it has none: `o5 := in console` is an input.
+	/// @brief Make every output stream that @p written names an output of the
+	/// run. A constraint that holds for every value (`o1[t] <= 1` of a bv[1]
+	/// o1) and a goal that is met by itself are dropped, and with them the
+	/// stream; the user wrote the stream, so it gets a value at every step,
+	/// chosen as for any other output that is left free (zero_default_outputs).
+	/// A written stream without a type (neither its own nor a declared one) is
+	/// left alone. A stream is an output by its declaration in the context of
+	/// the run, and by its name only when it has none: `o5 := in console` is an
+	/// input.
 	/// @param written The specification as written (no hooks applied).
-	/// @param normalized The specification the interpreter was made from.
 	/// @return true; the report names a stream that cannot be opened.
-	result<bool> keep_written_outputs(tref written, tref normalized);
+	result<bool> keep_written_outputs(tref written);
 	/// @brief Keeps the always statements of @p applied, the specification
 	/// of the run with its definitions applied and not normalized, as its
 	/// rules as written (rules_written_).

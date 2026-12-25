@@ -992,32 +992,23 @@ result<bool> interpreter<node>::build_inputs(
 
 /** @internal @copydoc interpreter::keep_written_outputs @endinternal */
 template<NodeType node>
-result<bool> interpreter<node>::keep_written_outputs(tref written,
-	tref normalized)
-{
+result<bool> interpreter<node>::keep_written_outputs(tref written) {
 	result<bool> r;
-	if (!written || !normalized) return r.with_value(true);
+	if (!written) return r.with_value(true);
 	// A stream its declaration makes an input (`o5 := in console`) is an
-	// input of the run, and no output it prints: the directions are those
-	// of the streams of this run, as the normalized specification has them.
+	// input of the run, and no output it prints.
 	auto is_out_var = [](tref n) {
 		const tau& tn = tau::get(n);
 		return tn.is(tau::variable)
 			&& io_var_direction<node>(tn.child(0)) == 2
 			&& !is_excluded_output(n);
 	};
-	subtree_map<node, size_t> still_named;
-	for (tref v : tau::get(normalized).select_all(is_out_var))
-		still_named.emplace(canonize<node>(v), 0);
-	// Only the streams the normalization dropped: a stream of a clause not
-	// selected stays closed. A stream inside a constant (`{ ... }`) is no
-	// stream of this run.
+	// A stream inside a constant (`{ ... }`) is no stream of this run.
 	subtree_map<node, size_t> dropped;
 	for (tref var_node : streams_as_written<node>(ctx, written)) {
 		if (!is_out_var(var_node)) continue;
 		tref var = canonize<node>(var_node);
-		if (still_named.contains(var) || outputs.contains(var)
-			|| dropped.contains(var)) continue;
+		if (outputs.contains(var) || dropped.contains(var)) continue;
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0) type_id = ctx.type_of(var);
 		// no type, its own or a declared one: no stream the run can write
@@ -1028,8 +1019,8 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 			ctx.add_output_console(get_var_name<node>(var), type_id);
 			it = ctx.outputs.find(var);
 		}
-		LOG_DEBUG << "Output written in the specification and dropped by "
-			"its normalization, kept: " << LOG_FM(var);
+		LOG_DEBUG << "Output written in the specification that no part of "
+			"the run plays, kept: " << LOG_FM(var);
 		dropped.emplace(var, it->second);
 	}
 	if (dropped.empty()) return r.with_value(true);
@@ -3231,7 +3222,7 @@ result<interpreter<node>>
 		if (i.has_value()) {
 			LOG_DEBUG << "The run plays the specification with its "
 				"undecided parts false: " << LOG_FM(played);
-			auto kept = i.value().keep_written_outputs(spec, played);
+			auto kept = i.value().keep_written_outputs(spec);
 			i.value().written_spec_ = tau::geth(spec_as_given);
 			if (kept.has_value()) return i;
 		}

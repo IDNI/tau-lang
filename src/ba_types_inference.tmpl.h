@@ -3565,10 +3565,10 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 		[](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::variable) && t.has_child()
-				&& t.child_is(tau::io_var)
-				&& std::ranges::any_of(t.children(), [](tref c) {
-					return tau::get(c).is(tau::typed); }); }))
-						typing.annotated.insert(get_var_name<node>(v));
+				&& t.child_is(tau::io_var); }))
+					for (tref c : tau::get(v).children())
+						if (tau::get(c).is(tau::typed)) typing.annotated
+							.insert(get_var_name<node>(v));
 	return r.with_value(std::move(typing));
 }
 
