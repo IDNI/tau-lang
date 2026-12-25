@@ -1802,3 +1802,14 @@ formula_as_the_fallback_of_a_function
 	> f[0](x):sbf := x
 	> f[n](x):sbf := f[n-1](x)'
 	> n f(x):sbf fallback first = 0
+
+# The ordinary definition is false. Only the explicitly indexed call
+# reads the recurrence, whose value at every step is true.
+plain_predicate_beside_the_recurrence_of_the_same_name
+	right T
+	> sat p() := F. p[0]() := T. p[n]() := p[n-1](). !p() && p[1]()
+
+# The unindexed function is still the identity in the reverse order.
+plain_function_before_an_indexed_head
+	right T
+	> sat f(a:bv[8]) := a. f[0](b:bv[16]) := b. f({1}:bv[8]) = {1}:bv[8]
