@@ -5614,7 +5614,9 @@ struct code_strategy : data_game_strategy<node> {
 			std::vector<data_bdd::id> fs;
 			for (const auto& [x, f] : all[i])
 				v[i].dst.push_back(x), fs.push_back(f);
-			if (v[i].picks >= 0) (v[i].picks ? moves : labels)[i] = fs;
+			// a step of the system goes by its moves alone
+			if (v[i].picks >= 0) labels[i] = fs;
+			if (v[i].picks > 0) moves[i] = std::move(fs);
 		}
 		this->init = of[this->init];
 	}
