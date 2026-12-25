@@ -5622,8 +5622,8 @@ result<tref> computed_step_value(tref value) {
 }
 
 // The outputs of step @p t that @p fm, a formula over them, asks for; nullopt
-// when it has no solution. Each is the value nearest to 0 that leaves an
-// answer, chosen in the order of the names (values_nearest_to_0). Without a
+// when it has no solution. Each is chosen as README says ("Execution"),
+// in the order of the names (values_nearest_to_0). Without a
 // choice are an output that an equation gives its value, and the update
 // stream `u`, which takes the greatest (solution_with_max_update). The values
 // a strategy starts from before step 0 are chosen alike, step by step.
@@ -5697,7 +5697,7 @@ using unread_step = std::function<bool(const std::string&, int_t)>;
 /**
  * @brief Plays a strategy of the data game: each step's outputs are among
  * the ones the strategy leaves for the history in memory and the step's
- * inputs, the nearest to 0 (nearest_step_outputs).
+ * inputs, chosen by nearest_step_outputs.
  * @tparam node Tree node type.
  */
 template <NodeType node>
