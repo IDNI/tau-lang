@@ -2158,9 +2158,12 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 	const auto& e = out ? tau::get(tau::get(t)[0].first())[0] : tau::get(t)[0];
 	const bool either = e.is(out ? tau::bf_and : tau::bf_or);
 	if (!either && !(e.is(tau::bf_xor) && e.children_size() == 2)) return r;
+	// Read a union or a complemented meet without rebuilding each prefix.
+	const trefs parts = either ? get_leaves<node>(e.get(), e.get_type())
+		: e.get_children();
 	std::vector<tau_ba<BAs...>> v;
-	for (size_t i = 0; i < e.children_size(); ++i) {
-		TAU_TRY(auto side, value_of_term<BAs...>(e.child(i)));
+	for (size_t i = 0; i < parts.size(); ++i) {
+		TAU_TRY(auto side, value_of_term<BAs...>(parts[i]));
 		if (out && (either || i == 0)) v.push_back(~side);
 		else v.push_back(std::move(side));
 	}
