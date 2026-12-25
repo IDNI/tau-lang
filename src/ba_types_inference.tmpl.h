@@ -3584,7 +3584,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// What to do with a term the width rule could not type yet.
 	auto unresolved = [&](term_typer<node>& ty, tref where) {
 		if (state.round != state.finish) {
-			if (state.round < state.counts && !ty.shifts.empty())
+			if (state.round < state.counts && (ty.guessed || !ty.shifts.empty()))
 				state.pending = state.counts;
 			else if (!state.pending) state.pending = state.finish;
 			return;

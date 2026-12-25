@@ -50,9 +50,10 @@ using off_signature = std::tuple<size_t, int_t, int_t>;
 template <NodeType node>
 struct term_typing_state {
 	bool wrapping = false;
-	/// A shift count can supply an unsigned type only after the value's
-	/// own constraints have settled. Propagate that type before applying
-	/// the ordinary defaults or reporting a missing type.
+	/// A shift count can supply an unsigned type, and an operand the
+	/// reading of a name beside it, only after the own constraints of the
+	/// value and of the name have settled. Propagate that type before
+	/// applying the ordinary defaults or reporting a missing type.
 	enum phase { first, retry, counts, finish } round = first;
 	/// What to try if the unfinished terms learn nothing more this round.
 	std::optional<phase> pending;
@@ -385,6 +386,8 @@ struct term_typer {
 		bool zero = false;
 		/// A leaf of it is not the untyped literal `0`.
 		bool nonzero_leaf = false;
+		/// A leaf of it is a name, which another comparison can type.
+		bool name = false;
 		/// A member whose type is not known yet, for the message.
 		tref culprit = nullptr;
 		/// Neither a cast source nor an exact operand or result can
@@ -516,6 +519,7 @@ struct term_typer {
 		up[b] = a;
 		segs[a].zero = segs[a].zero && segs[b].zero;
 		segs[a].nonzero_leaf = segs[a].nonzero_leaf || segs[b].nonzero_leaf;
+		segs[a].name |= segs[b].name;
 		segs[a].cast_source |= segs[b].cast_source;
 		segs[a].arithmetic |= segs[b].arithmetic;
 		segs[a].bare_cast |= segs[b].bare_cast;
@@ -932,6 +936,7 @@ struct term_typer {
 			} else {
 				var_seg.emplace(k, s);
 				var_keys.emplace_back(k, s);
+				segs[find(s)].name = true;
 				size_t known = resolver.type_id_of(k);
 				if (known && !is_untyped<node>(known))
 					set_type(s, known, k);
@@ -1526,7 +1531,10 @@ struct term_typer {
 	/// their reading from the operator that produces them.
 	/// A cast may supply a family only to a source made entirely of
 	/// untyped zeros. In (f16) (0 / x), x gives the zero its family.
-	bool give_family(size_t like, size_t to, bool zeros_only = false) {
+	/// A name below another operator can be the unsigned operand of a
+	/// signed result, so its reading is a guess then too.
+	bool give_family(size_t like, size_t to, bool zeros_only = false,
+			bool guess = false) {
 		if (!like || segs[to].type) return false;
 		const size_t family = family_of(like);
 		if (!family) return false;
@@ -1543,7 +1551,11 @@ struct term_typer {
 			else if (seen.insert(x).second)
 				todo.insert(todo.end(), group.inputs.begin(), group.inputs.end());
 		}
-		for (size_t x : leaves) segs[x].type = family;
+		for (size_t x : leaves) {
+			segs[x].type = family;
+			guessed |= segs[x].name && (guess
+				|| (x != find(to) && reads_signed(family)));
+		}
 		return !leaves.empty();
 	}
 
@@ -1587,14 +1599,23 @@ struct term_typer {
 			for (size_t x : { a, b })
 				if (!segs[x].type && !produced(x))
 					set_type(x, segs[r].type, itm(c.item).bf);
-		// A signed result alone cannot distinguish its operands' readings.
-		bool changed = give_family(segs[a].type, b);
-		changed |= give_family(segs[b].type, a);
-		if (c.k == c_shl || c.k == c_max
-			|| !reads_signed(segs[r].type)) {
-			changed |= give_family(segs[r].type, a);
-			changed |= give_family(segs[r].type, b);
-		}
+		// What the result says of an open operand (README, Signed results):
+		// an unsigned one has unsigned operands, and a signed sum, product,
+		// quotient or remainder a signed one, which beside an unsigned one
+		// is the open one. A difference is signed whatever they are.
+		// Otherwise it reads like the operand beside it: known where the
+		// two have one reading, a guess elsewhere.
+		const size_t t = segs[r].type;
+		const bool one_reading = c.k == c_shl || c.k == c_max;
+		auto unsigned_beside = [&](size_t x) {
+			return c.k != c_sub && segs[x].type && !reads_signed(segs[x].type);
+		};
+		const bool of_result = one_reading || !reads_signed(t);
+		bool changed = false;
+		if (of_result || unsigned_beside(b)) changed |= give_family(t, a);
+		if (of_result || unsigned_beside(a)) changed |= give_family(t, b);
+		changed |= give_family(segs[a].type, b, false, !one_reading);
+		changed |= give_family(segs[b].type, a, false, !one_reading);
 		const auto wa = width(a), wb = width(b);
 		const bool sa = reads_signed(segs[a].type);
 		const bool sb = reads_signed(segs[b].type);
@@ -2126,11 +2147,18 @@ struct term_typer {
 	bool operand_zero = false;
 	/// An unsolved position for which defaults cannot supply a type.
 	bool missing_width = false;
+	/// The reading of a name was taken from the operand beside it.
+	bool guessed = false;
+	/// What rests on a guess waits for the other uses of the name.
+	bool waits() const { return guessed && st.round < st.counts; }
 
 	// All links and names are known before the first operand is rebuilt.
 	bool finish_types() {
 		solve();
-		if (err) return false;
+		if (err) {
+			if (waits()) err.reset();
+			return false;
+		}
 		bool complete = true;
 		for (size_t s = 0; s < segs.size(); ++s) {
 			poll_limits();
@@ -2150,7 +2178,7 @@ struct term_typer {
 		}
 		// Even an incomplete term can settle a name used in another atom.
 		write_back();
-		if (err || !complete) return false;
+		if (err || !complete || waits()) return false;
 		if (!wrapping) check_arith_types();
 		return !err;
 	}
@@ -2264,6 +2292,12 @@ struct term_typer {
 	/// its source has no width. An arithmetic estimate of a family does not.
 	void write_back() {
 		if (read_only) return;
+		// A quantifier can end before the next round. What a name gets from
+		// a count or from a guess stands for its whole class then.
+		auto by_default = [&](tref k, size_t type) {
+			resolver.defaults.try_emplace(
+				resolver.scoped.root(resolver.insert(k)), type);
+		};
 		std::map<size_t, tref> open; // a variable of each segment without a type
 		for (auto& [k, s] : var_keys) {
 			const size_t g = find(s), type = segs[g].type;
@@ -2271,6 +2305,10 @@ struct term_typer {
 			if (type && (before == type || (!segs[g].bare_cast
 				&& type_needs_param<node>(type))))
 				continue;
+			if (waits() && type && !type_needs_param<node>(type)) {
+				by_default(k, type);
+				continue;
+			}
 			auto a = type ? resolver.assign(k, type)
 				: resolver.merge(open.try_emplace(g, k).first->second, k);
 			if (auto e = std::get_if<inference_error>(&a)) {
@@ -2280,14 +2318,11 @@ struct term_typer {
 			if (st.log_learned && std::get<size_t>(a) != before)
 				st.learned_keys.push_back(k);
 		}
-		// A quantifier can end before the next round. A typed count
-		// supplies the unsigned default for the whole value class.
 		for (int i : shifts) {
 			const auto& shift = itm(i);
 			auto v = open.find(find(shift.seg));
 			if (v != open.end() && resolved(itm(shift.ch[1]).seg))
-				resolver.defaults.try_emplace(
-					resolver.scoped.root(resolver.insert(v->second)), type_of(shift.ch[1]));
+				by_default(v->second, type_of(shift.ch[1]));
 		}
 	}
 

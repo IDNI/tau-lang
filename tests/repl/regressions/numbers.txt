@@ -1087,6 +1087,67 @@ shift_of_a_name_that_is_an_int_by_an_earlier_comparison
 	right T
 	> sat ex x (x = {4}:int[8] && x >> {1}:bv[4] = {2})
 
+# README 4447 to 4460: a sum, product, quotient or remainder is an int where an operand is one, and only
+# there. So b is an int in each of these, whether its type is written before or after.
+signed_sum_types_the_operand_beside_an_unsigned_one
+	right T
+	> overflow off
+	> sat ex b (b + {2}:bv[3] = {3}:int[5] && b = {1}:int[2])
+
+signed_sum_after_the_type_of_its_operand
+	right T
+	> overflow off
+	> sat ex b (b = {1}:int[2] && b + {2}:bv[3] = {3}:int[5])
+
+# W(b) + 4 = 6, so b is an int[2], and 1 * 2 = 2.
+signed_product_gives_its_open_factor_a_width
+	right T
+	> overflow off
+	> sat ex b (b * {2}:bv[3] = {2}:int[6])
+
+# W(b) = 4, and 5 % 3 = 2.
+signed_remainder_gives_its_open_divisor_a_width
+	right T
+	> overflow off
+	> sat ex b ({5}:bv[3] % b = {2}:int[4])
+
+# An unsigned sum has unsigned operands: b has the type bv[2] and never int[2].
+unsigned_sum_keeps_its_operands_unsigned
+	right refused
+	> overflow off
+	> sat ex b (b + {2}:bv[3] = {3}:bv[4] && b = {1}:int[2])
+
+# README 4447 to 4460: a difference is an int whatever its operands are, and an int operand makes any
+# result an int. So the comparison does not say which reading b has. The type written for it does,
+# before or after. 3 - 1 = 2, 1 + 1 = 2.
+signed_operand_of_a_difference_typed_later
+	right T
+	> overflow off
+	> sat ex b ({3}:bv[3] - b = {2}:int[5] && b = {1}:int[3])
+
+signed_operand_of_a_difference_typed_before
+	right T
+	> overflow off
+	> sat ex b (b = {1}:int[3] && {3}:bv[3] - b = {2}:int[5])
+
+unsigned_operand_beside_a_signed_one_typed_later
+	right T
+	> overflow off
+	> sat ex b (b + {1}:int[3] = {2}:int[5] && b = {1}:bv[3])
+
+unsigned_divisor_of_a_signed_dividend_typed_by_a_call
+	right T
+	> f(x):bv[2] := x'
+	> overflow off
+	> sat ex b ({-3}:int[3] % b = {-1}:int[3] && f(b) = {1})
+
+# The scope of b ends before the next comparison. b is an int[4] from the first one alone, and a
+# with it.
+operand_of_a_signed_sum_types_a_name_of_the_outer_scope
+	right T
+	> overflow off
+	> sat ex a ((ex b (b + {1}:int[3] = {2}:int[5] && a = b)) && a = {1})
+
 # README 4111: the count of a bv[n] is a bv[n] too, so where nothing else says it, the count gives
 # the value its type. 1 moved by two places is 4.
 count_types_the_value_of_a_shift
