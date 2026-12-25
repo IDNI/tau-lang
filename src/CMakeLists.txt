@@ -47,6 +47,7 @@ set(TAU_CORE_HEADERS
 	pointwise_revision.h
 	revision_by_rule.h
 	revision_goal.h
+	revision_memory.h
 	revision_rule.h
 	revision_rule_bits.h
 	revision_rule_codes.h

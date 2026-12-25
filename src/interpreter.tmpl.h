@@ -19,6 +19,7 @@
 #include "atomless_decode.h"
 #include "ba_types.h"
 #include "pointwise_revision.h"
+#include "revision_memory.h"
 #include "revision_rule_text.h"
 #include "revision_union.h"
 #include "tau_bdd.h"
@@ -5647,8 +5648,7 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 // update, @p f is an update moved onto the run's clock: its constraints on
 // run_time_variable are there already, and become constraints on `t`.
 template <NodeType node>
-tref shift_time_constraints(tref f, const int_t by,
-	const bool update = false)
+tref shift_time_constraints(tref f, const int_t by, const bool update)
 {
 	using tau = tree<node>;
 	if (!by && !update) return f;
@@ -8791,6 +8791,7 @@ result<typename interpreter<node>::update_plan>
 	tref rules_left = nullptr;
 	trefs goals_beside, goals_brought;
 	std::optional<std::vector<asked_steps>> older_asks, update_asks;
+	past_as_outputs<node> remembered((int_t)time_point);
 	// Whether a program can only keep @p body or lose it: it asks for something to
 	// come, and no rule with a memory or a choice of rules is in it.
 	auto is_goal = [](tref body) {
@@ -8846,10 +8847,15 @@ result<typename interpreter<node>::update_plan>
 	};
 	// what the always statements of @p fm ask at each step from now on, its goals
 	// put in @p goals; nullopt where another statement, or one with a constant, is
-	// not told by a step and the values before it
-	auto rule_steps = [&](tref fm, trefs* goals)
+	// not told by a step and the values before it. What a past operator remembers is
+	// a bit of @p remembered where that is given.
+	auto rule_steps = [&](tref fm, trefs* goals,
+		past_as_outputs<node>* remembered = nullptr)
 		-> std::optional<std::vector<asked_steps>>
 	{
+		auto no_step = [](tref body) {
+			return goal_body_nests_temporal<node>(body)
+				|| tau::get(body).find_top(is_uconst<node>); };
 		trefs statements, bodies;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
 		for (tref c : statements) {
@@ -8861,16 +8867,22 @@ result<typename interpreter<node>::update_plan>
 			if (every_step) gather_top_conjuncts<node>(tau::trim2(c), asked);
 			else asked.push_back(c);
 			for (tref body : asked) {
-				if (goals && is_goal(body)) goals->push_back(every_step
-					? build_wff_always<node>(body) : body);
-				else if (goal_body_nests_temporal<node>(body)
-					|| tau::get(body).find_top(is_uconst<node>))
-						return std::nullopt;
-				else bodies.push_back(body);
+				if (goals && is_goal(body)) {
+					goals->push_back(every_step
+						? build_wff_always<node>(body) : body);
+					continue;
+				}
+				if (remembered) body = remembered->told_by_bits(body);
+				if (no_step(body)) return std::nullopt;
+				bodies.push_back(body);
 			}
 		}
 		// goals alone leave every step open
 		if (bodies.empty() && !goals) return std::nullopt;
+		if (remembered && !remembered->empty()) {
+			bodies.push_back(remembered->rules());
+			if (no_step(bodies.back())) return std::nullopt;
+		}
 		auto asks = asked_from<node>(played(build_wff_and<node>(bodies)),
 			(int_t)time_point);
 		if (asks) asks = whatever_was_not_read(std::move(*asks));
@@ -8960,18 +8972,22 @@ result<typename interpreter<node>::update_plan>
 			}
 		}
 		if (!one_by_one.body)
-			older_asks = rule_steps(revised_part, &goals_beside);
+			older_asks = rule_steps(revised_part, &goals_beside, &remembered);
 		if (older_asks) { TAU_TRY(stay, revise_ways()); }
 		if (!shifted_update) {
 			TAU_TRY(shifted_update, prepared(update));
 			if (!shifted_update) return r;
 		}
 		if (nothing_to_revise) revised_clause = shifted_update;
-		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought);
-		if (update_asks && (goals_brought.empty() || !nothing_to_revise)) {
+		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
+			&remembered);
+		if (update_asks && (goals_brought.empty()
+			|| (!nothing_to_revise && remembered.empty())))
+		{
 			if (!stay) {
-				TAU_TRY(stay, rule_revised<node>(*older_asks,
-					*update_asks, (int_t)time_point));
+				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
+					(int_t)time_point, {}, {}, remembered.memory()));
+				if (stay) remembered.say_as_operators(*stay);
 			}
 			if (stay) {
 				rules_left = stay->statement();
@@ -9879,7 +9895,8 @@ result<typename interpreter<node>::update_plan>
 		if (!plan_changes_run(*plan))
 			return r.with_assert_check_value(std::move(*plan));
 	}
-	if (by_rules) {
+	// the bits of past operators are no streams of the run
+	if (by_rules && remembered.empty()) {
 		TAU_TRY(auto plan, played_as_rules(*stay));
 		if (unopened) return refuse_unopened(std::move(*unopened));
 		if (plan) plan->ways = std::move(ways_after);

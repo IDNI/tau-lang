@@ -3948,7 +3948,6 @@ rules_with_an_input_stay_as_written_after_three_updates
 	> G (o1[t]:bv[2] = {2}:bv[2])
 	> G (o1[t]:bv[2] = {3}:bv[2])
 	> F
-
 # 1 and a are what the sides leave, and a is the least.
 sides_that_are_two_sets
 	right o1 0 a a
@@ -3967,7 +3966,6 @@ sides_that_are_two_sets_the_other_way_round
 
 # Smoke at 2 and 11, off at 9; the update silences steps 5 and 6 only.
 since_after_an_exception_of_two_steps
-	open
 	right alarm 0 0 1 1 1 0 0 1 1 0 0 1 1
 	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
 	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
@@ -3992,7 +3990,6 @@ since_after_an_exception_of_two_steps
 
 # The same with step 5 alone.
 since_after_an_exception_of_one_step
-	open
 	right alarm 0 0 1 1 1 0 1 1 1 0 0 1 1
 	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
 	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
@@ -4017,7 +4014,6 @@ since_after_an_exception_of_one_step
 
 # Silent where quiet is 1 after step 4; everywhere else the alarm tells what it remembers.
 since_beside_a_condition
-	open
 	right alarm 0 0 1 1 1 0 1 0 1 0 0 1 0
 	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
 	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
@@ -4065,7 +4061,6 @@ once_of_an_output_after_an_exception
 
 # o1 tells whether i1 was 1 at every step, but at steps 3 and 4.
 always_so_far_after_an_exception
-	open
 	right o1 1 1 1 0 0 1 0 0 0 0
 	input i1 1 1 1 1 1 1 0 1 1 1
 	> o1 : bv[1] := out console
@@ -4085,7 +4080,6 @@ always_so_far_after_an_exception
 
 # The update asks o1 = 1 where i1 = 1 after i2 was 1 once; o1 follows i3 elsewhere.
 an_update_that_remembers
-	open
 	right o1 0 1 0 1 0 1 1 1 1 1
 	input i1 0 0 0 0 1 0 0 1 0 1
 	input i2 0 0 0 0 0 1 0 0 0 0

@@ -68,6 +68,14 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   Outputs that the older rule ties there change together: after `o1 < o2` the update `o1 = 1` changes
   both. It leaves o2 above some o1, so o2 is bound still. After `o1 != 1 && (o1 & o2) = 0` it
   leaves o2 without a rule, and the lines under the update say so.
+- **What a past operator remembers is one more output** (`src/revision_memory.h`). `a S b`
+  holds at a step where b does, or where a does and it held at the step before, so it is a
+  bit told by a step and the values before it. Both rules ask for the bit, so an update
+  never changes what it remembers, and it does not count as an output that changes. A rule
+  that gave way for one step is back at the next one with all that happened in between. The
+  text left has no bits in it: the operator stands there again. Each group of outputs is
+  said by the statements given about it, but for the steps at which they give way, since a
+  group of its own would repeat what the others ask of the bits.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
@@ -464,6 +472,8 @@ leaves the revision number alone.
   no longer keeps is no such value: an update that can depend on one is refused. Its clause was
   left out there too, and with it all that stood beside the read, a rule that is to hold
   against every later update among it.)
+- A goal of an update beside a rule with a past operator, and a union that meets one, do not
+  go by the meaning of a step yet: the bits would have to be shared by all sides.
 - In a past operator of an update, a comparison that reads a value the run does not have
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.

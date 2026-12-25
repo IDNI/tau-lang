@@ -7111,6 +7111,11 @@ and then 1 again. A rule that reads the step before goes on from the value the u
 prepare for a step that it knows of: with `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update
 `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names, and no rule gives way.
 
+**A rule with a past operator** (`O`, `H`, `S`, `T`) gives way and stays like any other, and what the
+operator remembers goes on, whatever an update sets. With `always (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1))`
+running, the update `o1[0]:bv[1] = 0` plays 0 once, and at the next step `o1` tells again whether `i1` was
+ever 1.
+
 **Goals.** A goal is a statement that asks for something to come and that no single step breaks:
 `sometimes A`, `always sometimes A`, `always (A -> sometimes B)`, `A U B`. A goal of the running
 specification stays, as a whole, where a program can keep it beside what the update leaves of the rules.
@@ -7122,9 +7127,10 @@ the older rules give way for that step only: with `always o1[t] = 0` running, th
 much of the old is kept beside a goal, may change.
 
 **Other statements.** A choice between statements, as `(always A) || (always B)`, one that reads the same
-fixed step again and again, as `o1[t] = o1[5]`, a rule with a past operator, and rules that Tau cannot
-compare are not told by a step and the values before it. Beside these the run takes the first of the
-following that has a program from the values played:
+fixed step again and again, as `o1[t] = o1[5]`, a past operator under a quantifier, and rules that Tau
+cannot compare are not told by a step and the values before it. Beside these, and where a rule with a past
+operator meets a union or a goal of the update, the run takes the first of the following that has a program
+from the values played:
 
 1. the update with the running statements as they are;
 2. the update at every step, and the running rules at each step where the two have a common answer,
