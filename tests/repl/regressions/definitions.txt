@@ -650,7 +650,6 @@ recurrence_of_a_time_constraint_under_eventually
 
 # neg(0) says 0 = 0.
 predicate_named_neg_defined_after_the_formula_that_calls_it
-	open
 	right T
 	> G o1[t]:sbf = 0 && neg(0)
 	> neg(x:sbf) := x = 0
@@ -681,7 +680,6 @@ recurrence_that_exchanges_arguments_over_a_since
 
 # foo(0) says 0 = 0.
 formula_that_calls_a_predicate_defined_on_a_later_line
-	open
 	right T
 	> G o1[t]:sbf = 0 && foo(0)
 	> foo(x:sbf) := x = 0
@@ -935,7 +933,6 @@ local_predicate_in_a_stored_predicate
 
 # neg is x + 3 in the question, and f calls it: 2 + 3.
 stored_function_calls_the_neg_of_the_question
-	open
 	right T
 	> f(x:bv[8]):bv[8] := neg(x)
 	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
@@ -949,7 +946,6 @@ stored_function_calls_the_function_of_the_question
 
 # As stored_function_calls_the_neg_of_the_question, inside a constant.
 stored_function_calls_the_neg_of_a_constant
-	open
 	right T
 	> f(x:bv[8]):bv[8] := neg(x)
 	> sat { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0

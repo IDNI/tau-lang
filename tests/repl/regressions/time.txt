@@ -409,7 +409,6 @@ alternation_at_steps_100000_and_200001_inside_the_always
 
 # o1 = x = 1 at every step.
 normal_form_of_a_quantifier_over_time_can_be_asked
-	open
 	right T
 	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
 	> sat %
@@ -434,7 +433,6 @@ normal_form_of_a_quantifier_over_time_with_a_written_shift
 
 # o1 takes both values.
 normal_form_of_all_over_a_goal_can_be_asked
-	open
 	right T
 	> n all x:bv[1] sometimes o1[t]:bv[1] != x
 	> sat %

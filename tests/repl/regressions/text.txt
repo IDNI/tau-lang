@@ -226,13 +226,11 @@ part_under_a_temporal_operator_is_replaced_in_a_typed_formula
 
 # Both sides say that c is not 1.
 one_equation_written_in_two_ways_is_one_equation
-	open
 	right T
 	> n (c:sbf != 1) <-> (c' != 0)
 
 # Both sides say that c and d differ.
 difference_written_in_two_ways_is_one_equation
-	open
 	right T
 	> n (c:sbf != d) <-> ((c ^ d) != 0)
 
