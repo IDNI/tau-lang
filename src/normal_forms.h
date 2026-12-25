@@ -17,9 +17,7 @@
 #include <numeric>
 
 #include "normal_forms_transformations.h"
-// Anti-prenexing declarations must precede normal_forms.tmpl.h, since the
-// latter's definitions use them.
-#include "antiprenexing/antiprenexing.h"
+#include "tau_diagnostics.h"
 
 namespace idni::tau_lang {
 
@@ -499,25 +497,12 @@ result<tref> pnf(tref n);
 // of the heuristics themselves and also they could need definitions from the
 // header (as is the case for a BA's own simplification heuristic). Also, they
 // need to be included before the definitions as they can be used in there.
-#include "antiprenexing/eliminability.h"
-#include "antiprenexing/leaf_clause.h"
-#include "antiprenexing/block_atom_profile.h"
-#include "antiprenexing/block_squeeze.h"
-#include "antiprenexing/boole_atom_analysis.h"
+#include "tau_bdd.h"
 #include "heuristics/replace_at_current_step.h"
 #include "heuristics/ex_subs_based_elimination.h"
 #include "heuristics/modular_word.h"
 #include "heuristics/syntactic_path_simplification.h"
 #include "heuristics/trivial_skolem.h"
 #include "normal_forms.tmpl.h"
-// Must stay after normal_forms.tmpl.h, deliberately breaking the usual
-// .h-includes-its-own-.tmpl.h idiom: the anti-prenexing definitions call
-// back into helpers that normal_forms.tmpl.h defines without a declaration
-// in this header, normalize_atomic_formula_operators and
-// atm_formula_order_for_quant_elim among them. Moving this line earlier
-// breaks the build.
-#include "antiprenexing/eliminability.tmpl.h"
-#include "antiprenexing/leaf_clause.tmpl.h"
-#include "antiprenexing/antiprenexing.tmpl.h"
 
 #endif // __IDNI__TAU__NORMAL_FORMS_H__

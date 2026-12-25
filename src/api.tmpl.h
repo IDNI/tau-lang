@@ -17,6 +17,7 @@
 #include "aiger_export.h"
 
 #include "tau_tree_builders.h"
+#include "heuristics/preprocess_placement.h"
 #include "tau_options.h"
 #include "anti_prenex/anti_prenex.h"
 #include "anti_prenex/eliminate/competing.h"

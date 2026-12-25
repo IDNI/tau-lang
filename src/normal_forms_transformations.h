@@ -153,8 +153,7 @@ tref push_negation_in(tref fm);
  * `syntactic_path_simplification` (path contradiction/tautology removal) in
  * sequence.
  *
- * @note This pass takes no `skip` predicate, unlike `anti_prenex_block`'s
- * other steps. Neither
+ * @note This pass takes no `skip` predicate. Neither
  * `simplify_using_equality` nor `syntactic_path_simplification` has a
  * BV-specific check to guard, so a caller that skips bitvector content
  * elsewhere in the pipeline must not assume this step leaves it alone --

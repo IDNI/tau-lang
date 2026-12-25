@@ -27,9 +27,7 @@
  * defined partway through tau_tree.tmpl.h's include chain -- well after
  * tau_tree.h has already pulled in this header. tau_tree.tmpl.h includes
  * adt_types.h early (with the other plain headers) and adt_types.tmpl.h
- * later, next to tau_tree_from_parser.tmpl.h -- the same split
- * antiprenexing.h/.tmpl.h use via normal_forms.h, for the same reason (see
- * antiprenexing.h's file header).
+ * later, next to tau_tree_from_parser.tmpl.h.
  */
 
 #ifndef __IDNI__TAU__ADT_ADT_TYPES_H__

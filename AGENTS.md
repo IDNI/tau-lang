@@ -721,7 +721,6 @@ pipeline. `api::realizable` asks the route and then the pipeline
 (`is_ltl_aba_realizable`). `src/solver.h` finds values that satisfy a formula without time.
 `src/normalizer.h` and `src/normal_forms.h` bring formulas to normal form and
 eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`).
-`src/antiprenexing/` is the elimination it replaced: core does not use it.
 
 ### Quantifiers over functions (`src/second_order/`)
 
@@ -779,7 +778,7 @@ in that plugin instead (see below):
 - `syntactic_path_simplification.h` — path-wise syntactic simplification
 - `trivial_skolem.h` — trivially skolemizable existential blocks
 - `replace_at_current_step.h` — replacing a formula by its value at the current step only, never below a temporal operator, a quantifier or a constant
-- `preprocess_placement.h` — whether and where the preprocessing of an algebra runs
+- `preprocess_placement.h` — parameters without an effect, kept because options and api setters name them
 
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:

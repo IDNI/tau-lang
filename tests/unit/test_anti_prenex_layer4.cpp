@@ -35,7 +35,8 @@
 // tests/unit/test_anti_prenex_layer6.cpp.
 //
 // Some cases take their INPUT STRING, and nothing else, from
-// tests/unit/test_antiprenexing.cpp; every expectation here is the spec's. A
+// tests/unit/test_antiprenexing.cpp, the suite of the module before this one,
+// which is gone with it; every expectation here is the spec's. A
 // case naming `R`<n> shares its input with that case of the regression
 // corpus, tests/unit/test_anti_prenex_regression.cpp.
 //

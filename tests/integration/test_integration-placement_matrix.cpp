@@ -2,9 +2,7 @@
 
 // Every (solver_placement x preprocess_placement x preprocess_method) combination must
 // normalize a bv formula to an equivalent result. The default combination
-// (eager/per_leaf/anti_prenex_result) is the baseline; the others were
-// measured fully untested (antiprenexing.tmpl.h:1271-1369, :176-207,
-// normalizer.tmpl.h:261-265).
+// (eager/per_leaf/anti_prenex_result) is the baseline.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -137,11 +135,7 @@ TEST_SUITE("placement matrix") {
 	}
 
 	// Nonlinear bv blocks (x*x is not invertible by trivial Skolem) cross
-	// the placements on formulas the resolve passes cannot finish alone.
-	// NOTE: even these leave `blk.displaced` empty -- the trailing
-	// blasteable-segment handling of resolve_ex_block
-	// (antiprenexing.tmpl.h ~1494-1512) stayed unreached by every probe
-	// tried (2026-08-31 coverage pass) and remains untested.
+	// the placements.
 	static constexpr const char* nonlinear =
 		"ex x : bv[8] x * x = { 4 }:bv[8].";
 	static constexpr const char* nonlinear_pair =

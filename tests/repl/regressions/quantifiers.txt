@@ -11,3 +11,24 @@ join_of_a_sum_over_all_values
 join_of_a_meet_with_a_sum
 	right T
 	> valid all x:bv[2] ((fex y:bv[2] (y & (x + {1}:bv[2]))) = x + {1}:bv[2])
+
+# v = 1 leaves the value itself, which has nothing outside itself.
+value_that_lies_below_itself
+	right T
+	> valid ex v { o1[t]o2[t] = 0 }:tau ({ o1[t]o2[t] = 0 }:tau v)' = 0
+
+# The product at step 0 is 0 or it is not, and at step 1 both can be 0.
+quantifiers_over_the_values_of_streams
+	right T
+	> valid all o1[0], o2[0] !o1[0]o2[0] = 0 || o1[0]o2[0] = 0 && (ex o2[1], o1[1] o1[1]o2[1] = 0)
+
+# Where b and cd are 0, ab and cd are 0 too, so the second value is there
+# whenever the first one is.
+condition_on_constants_that_implies_another
+	right T
+	> valid all y !({ <:a><:d><:c>|<:a>'<:d><:c>|<:b> = 0 }:tau y != 0) || { <:a><:b>|<:c><:d> = 0 }:tau y != 0
+
+# The same two conditions: no program has the second without the first.
+condition_on_constants_that_no_value_meets
+	right T
+	> valid {!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}:tau & {always <:b>|<:d><:c> = 0}:tau = 0

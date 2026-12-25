@@ -63,9 +63,8 @@ tref strict_order_literal(tref atom, bool negated) {
 // apply. Cached per formula under TAU_CACHE.
 //
 // It looks redundant with the construction-time hooks (hooks.tmpl.h) and
-// with bv predicate blasting and cvc5, but downstream matchers
-// (eliminate_block_over_clause, trivial_skolem_ex, the is_atomic filters of
-// Boole decomposition) assume only bf_eq/bf_lt/bf_lteq atoms reach them,
+// with cvc5, but downstream matchers (the is_atomic filters of Boole
+// decomposition) assume only bf_eq/bf_lt/bf_lteq atoms reach them,
 // and the generic quantifier-elimination/NNF machinery (anti_prenex*,
 // onf_wff, to_nnf) produces the other shapes internally. Do not remove or
 // narrow it without rewriting those consumers.

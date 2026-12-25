@@ -422,22 +422,13 @@ bool is_bv_solvable_formula(tref form);
  * bits, so a one-hot masking conjunction is what blasting leaves behind and
  * nothing else in the pipeline produces in bulk.
  *
- * `resolve_quantifiers` uses this to keep its "ask the solver before blasting"
- * rule true across passes: it queries cvc5 for a bv scope because cvc5 handles
- * bitvector arithmetic natively, but it runs more than once on one formula,
- * so a later pass can meet a scope an earlier one already blasted. Both of its solver branches screen on this, through
- * the descriptor's `has_preprocessing_residue`: the open-scope branch because
- * the universal block it synthesises around the auxiliary quantifiers
- * blasting introduced gives cvc5's counterexample-guided instantiation the
- * alternation it does not terminate on, and the closed-scope branch because
- * the scope may already carry such an alternation from a prior pass. See the
- * open-scope branch for the measurements and the reproducing spec.
+ * The callers, through the descriptor's `has_preprocessing_residue`, do not
+ * close such a formula under its free variables for the solver: the universal
+ * block around the quantifiers over single bits gives cvc5's
+ * counterexample-guided instantiation an alternation it does not terminate on.
  *
  * A hand-written `x & { 1 }:bv[N]` matches too. That costs nothing beyond the
- * solver shortcut for that one scope -- blasting, the same fallback taken
- * for any scope the solver cannot own, still applies, and by the caller's own
- * reasoning blasting "neither closes a formula nor makes this check succeed
- * later", so no scope that cvc5 would have decided is lost.
+ * solver shortcut for that one formula.
  *
  * @param form The formula to scan
  * @return true if a one-hot bitvector masking conjunction occurs in @p form

@@ -258,7 +258,6 @@ endfunction()
 # in the tau_heavy job pool (cmake/tau-heavy-pool.cmake), TAU_HEAVY_JOBS at a
 # time, so a parallel build does not start several of them at once.
 set(TAU_HEAVY_TESTS
-	test_antiprenexing
 	test_ba_descriptor_pack
 	test_ba_descriptor_pack_full
 	test_base_ba_dispatcher
@@ -345,7 +344,6 @@ set(TAU_TEST_REQUIRES_test_anti_prenex_finite bv)
 set(TAU_TEST_REQUIRES_test_anti_prenex_blast bv)
 set(TAU_TEST_REQUIRES_test_anti_prenex_pure_finite bv)
 set(TAU_TEST_REQUIRES_test_anti_prenex_layer7 bv)
-set(TAU_TEST_REQUIRES_test_antiprenexing bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_constants bv sbf)
 set(TAU_TEST_REQUIRES_test_ba_descriptor_pack sbf)
 set(TAU_TEST_REQUIRES_test_ba_descriptor_pack_full bv hsb nlang qint qlt sbf str)

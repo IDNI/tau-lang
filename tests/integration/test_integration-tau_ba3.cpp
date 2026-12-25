@@ -48,7 +48,7 @@ TEST_SUITE("allowing unresolved rr's in normalization") {
 	}
 
 	TEST_CASE("ex x f[0](x) && x = 0.") {
-		// anti_prenex_block performs substitution-based elimination:
+		// the equation gives x:
 		// ex x (f[0](x) && x = 0) → f[0](0)  (x must be 0, so substitute)
 		const char* sample = "ex x f[0](x) && x = 0.";
 		CHECK( normalize_and_check(sample, "f[0](0)") );

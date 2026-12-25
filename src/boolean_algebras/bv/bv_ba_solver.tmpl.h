@@ -1337,9 +1337,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
-	// ask repeatedly: resolve_quantifiers is a whole-tree pre_order run more
-	// than once on one formula, and its open-scope branch asks twice per
-	// scope. The answer depends only on `form` and the
+	// ask repeatedly. The answer depends only on `form` and the
 	// decision: the one global config_cvc5_solver reads, `cvc5_options`, is
 	// mixed into `semantic_options_fingerprint`, whose change clears this
 	// cache, the linear decision's set is fixed, and the alternation test is

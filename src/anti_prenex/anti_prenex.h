@@ -11,9 +11,7 @@
  * the spec one to one in snake case (`PUSH_BLOCK` → `push_block`). A `§n`
  * reference anywhere in the module points into the spec.
  *
- * The namespace is `idni::tau_lang::anti_prenexing`, distinct from the entry
- * function `anti_prenex` of the module in `src/antiprenexing/`, which this
- * module does not include.
+ * The namespace is `idni::tau_lang::anti_prenexing`.
  *
  * §7's table routes a type by its algebra's capabilities: an atomless type
  * to the atomless method, a finite one to the router — the finite method for

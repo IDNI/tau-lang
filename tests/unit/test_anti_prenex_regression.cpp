@@ -1,7 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // The REGRESSION CORPUS of the anti-prenexing module: inputs taken from the
-// suites of `src/antiprenexing/` that encode behaviour `anti_prenex.md` wants.
+// suites of the module before this one (`src/antiprenexing/`, gone with its
+// suites) that encode behaviour `anti_prenex.md` wants.
 // Spec: §3 (the pipeline), §4, invariant 4.
 //
 // Every case runs ONLY `anti_prenexing::anti_prenex` (anti_prenex.h) and

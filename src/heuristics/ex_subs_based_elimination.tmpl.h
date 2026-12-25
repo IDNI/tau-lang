@@ -102,10 +102,9 @@ tref ex_subs_based_elimination(tref var, tref ex_clause)
 	// site either. Neither the occurs-/capture-check logic below nor tau's
 	// own structural equality (lcrs_tree::operator==, which compares value
 	// and left-child only, never right_sibling) look past the operand's own
-	// content, so trimming is safe -- and it is what lets leaf_clause.tmpl.h's
-	// witness loop, which re-asks for the same logical (var, ex_clause) pair
-	// across anti_prenex_block's branch recursion, actually land on the same
-	// entry instead of missing on an incidental right-sibling difference.
+	// content, so trimming is safe -- and it is what lets a caller that
+	// re-asks for the same logical (var, ex_clause) pair actually land on the
+	// same entry instead of missing on an incidental right-sibling difference.
 	// Caveat: the capture-guard's `bound == var` check below is a raw tref
 	// (pointer) compare, not the content compare above, so it is sibling-
 	// sensitive in principle. It is inert today because `bound` (child 0 of
@@ -125,13 +124,13 @@ tref ex_subs_based_elimination(tref var, tref ex_clause)
 	// hand a later call the first call's sibling attachment.
 	//
 	// What gets RETURNED to the caller is a different matter: both current
-	// callers (leaf_clause.tmpl.h's witness loop, the 1-arg overload's
+	// callers (a loop over witnesses, the 1-arg overload's
 	// `subs_elim`) detect "did this eliminate anything?" by comparing the
 	// return value against `ex_clause` via tref identity -- a correct, cheap
 	// test only if a content-unchanged result comes back as `ex_clause`
 	// itself. `ex_clause` is NOT guaranteed sibling-free at every call site
-	// (leaf_clause.tmpl.h's `scoped` carries a live right sibling from the
-	// clause it was split out of), so handing back the trimmed twin there is
+	// (a clause can carry a live right sibling from the formula
+	// it was split out of), so handing back the trimmed twin there is
 	// content-correct but identity-different -- which fools that check into
 	// believing a substitution happened when none did, dropping the variable
 	// from the caller's live set without eliminating it. Guard every return

@@ -6,7 +6,6 @@ set(TESTS
 	bf_fixed_point
 	bf_hooks
 	bf_normalization
-	eliminability
 	interpreter
 	interpreter_ltl_multiio
 	pointwise_revision

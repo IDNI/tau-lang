@@ -43,7 +43,7 @@ TEST_SUITE("Normalizer") {
 			"always { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau = u[0]:tau",
 		}));
 	}
-	// Block-driver tests: exercise anti_prenex_block through normalize
+	// Blocks of binders, through normalize
 	TEST_CASE("ex_block_both_zero") {
 		// ∃x ∃y. (x = 0 && y = 0) → T (pick x = 0, y = 0)
 		CHECK( normalize_and_check("ex x ex y x = 0 && y = 0.", tau::wff_t) );
@@ -626,9 +626,8 @@ TEST_SUITE("Normalizer bv mixed-type") {
 	// A scope left open by a free bitvector variable cannot be closed by
 	// lifting, so it used to be blasted -- one auxiliary bit variable per
 	// bit, eliminated pairwise, i.e. exponential in the bitwidth (bv[8] took
-	// ~24s, bv[16] and up never finished). resolve_quantifiers now closes the
-	// free variables both ways and asks the solver instead: `ex x (x + y = 0)`
-	// is valid, so the whole scope collapses and only `s = 0` is left.
+	// ~24s, bv[16] and up never finished). `ex x (x + y = 0)` is valid, so the
+	// whole scope collapses and only `s = 0` is left.
 	TEST_CASE("bv_arith_open_scope_with_sbf_conjunct") {
 		for (const char* w : { "8", "16", "32", "64" }) {
 			const std::string ty = std::string(":bv[") + w + "]";
@@ -733,8 +732,8 @@ TEST_SUITE("Normalizer bv alternating quantifiers") {
 }
 
 // Coverage for the normalization behaviours the 2026-07-30 review found
-// unpinned (report items TC-3, NZ-6 and the resolve_quantifiers open-scope
-// branch listed in section 5.8).
+// unpinned (report items TC-3, NZ-6 and the open bitvector scopes listed in
+// section 5.8).
 TEST_SUITE("Normalizer bv undecidable and scoping") {
 
 	// TC-3. The 21 bv test cases above all pin *decidable* formulas. This one
@@ -762,36 +761,8 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 	}
 
-	// `has_foreign_arith_constant` tells "cvc5 cannot read this formula at
-	// all" apart from "the solver owns this bv content", and bv-typed content
-	// is skipped only in the latter case. Getting this wrong is not a
-	// slowdown but a wrong answer: see "nested conditionals over mixed tau/bv streams stay
-	// sat" in test_integration-interpreter-bv.cpp, where a skipped-and-therefore
-	// unresolvable `all i2[1]:bv[8]` block made a satisfiable run report
-	// "Tau specification is unexpectedly unsat".
-	TEST_CASE("a foreign-algebra constant is detected") {
-		// The `:tau` constant is kept in the tree by the `:tau` variable it
-		// is equated with; a closed Tau atom would be decided at build time
-		// and the constant would vanish before this could see it.
-		tref mixed = get_nso_rr("y:tau = { o1[t] = 1 }:tau"
-			" && x:bv[8] = { 1 }:bv[8].").value().main->get();
-		REQUIRE( mixed != nullptr );
-		REQUIRE( tau::get(mixed).find_top(
-			is<node_t, tau::ba_constant>) != nullptr );
-		CHECK( has_foreign_arith_constant<node_t>(mixed) );
-
-		// bv constants are exactly what cvc5 reads, so a bv-only formula is
-		// not foreign content -- and neither is untyped T/F, which carries no
-		// algebra of its own.
-		tref pure = get_nso_rr("x:bv[8] = { 1 }:bv[8]"
-			" && y:bv[8] != { 0 }:bv[8].").value().main->get();
-		REQUIRE( pure != nullptr );
-		CHECK( !has_foreign_arith_constant<node_t>(pure) );
-	}
-
 	// NZ-6: scope_out_independent_conjuncts drops a binder whose scope never
-	// mentions it, which is the branch a skip-matched (bv) block would
-	// otherwise carry through the pipeline verbatim.
+	// mentions it.
 	TEST_CASE("a vacuous binder is dropped") {
 		tref fm = get_nso_rr("ex x (y = 0).").value().main->get();
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
@@ -800,11 +771,8 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
-	// AP-7. Every neighbouring pass documents the term guard as load-bearing:
-	// select_innermost_blocks passes `until = !while_is_formula` with the note
-	// "Do not descend into terms: tau_ba sub-trees carry their own
-	// wff_ex/wff_all over I/O variables, which this pass must leave intact",
-	// and anti_prenex_block uses find_top_until for the same reason.
+	// AP-7. A pass must not descend into terms: tau_ba sub-trees carry their
+	// own wff_ex/wff_all over I/O variables, which have to stay intact.
 	// scope_out_independent_conjuncts traversed with no visit_subtree at all,
 	// so is_child_quantifier matched those internal binders and both the
 	// vacuous-binder drop and the conjunct lift rebuilt the enclosing term --
@@ -849,9 +817,9 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( scope_out_independent_conjuncts<node_t>(fm) == fm );
 	}
 
-	// resolve_quantifiers' open-scope branch: `ex x (x + y = 0)` is valid for
-	// every y, so closing the free variable universally lets the solver settle
-	// it (the T direction). The F direction -- `ex Y n` unsat -- had no test.
+	// `ex x (x + y = 0)` is valid for every y, so closing the free variable
+	// universally lets the solver settle it (the T direction). The F direction
+	// -- `ex Y n` unsat -- had no test.
 	TEST_CASE("open bv scope: the valid direction collapses to T") {
 		CHECK( normalize_and_check("ex x (x:bv[8] + y:bv[8] ="
 			" { 0 }:bv[8]).", tau::wff_t) );
@@ -864,13 +832,11 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	}
 }
 
-// analyse_formula computes eliminability verdicts whole-formula with a flat
-// cross-scope join, so a bv arithmetic atom in a SIBLING DNF clause that
-// shares free variables with atoms inside a quantified block lifts those
-// variables above `eliminable` and the binder survives -- even though the
-// block alone (or with a disjoint-variable or non-arithmetic sibling) is
-// eliminated. The pointwise-revision fallback ¬∃outs.(S∧U) ∨ (S∧U) produces
-// exactly this configuration whenever S∧U carries bv arithmetic.
+// A bv arithmetic atom in a SIBLING DNF clause that shares free variables with
+// atoms inside a quantified block must not keep the block's binder: the block
+// alone (or with a disjoint-variable or non-arithmetic sibling) is eliminated.
+// The pointwise-revision fallback ¬∃outs.(S∧U) ∨ (S∧U) produces exactly this
+// configuration whenever S∧U carries bv arithmetic.
 TEST_SUITE("Normalizer bv sibling-taint") {
 	static bool normalizes_quantifier_free(const char* sample) {
 		tref spec = tau::get(sample).value_or(nullptr);

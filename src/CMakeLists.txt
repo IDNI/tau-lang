@@ -12,7 +12,7 @@ set(TAU_CORE_HEADERS
 	boolean_algebras/variant_ba.h
 	boolean_algebras/nso_ba.h
 	heuristics/ex_subs_based_elimination.h  # heuristic for eliminating existential quantifiers based on substitution
-	heuristics/preprocess_placement.h       # runtime placement parameters for preprocessing and the solver
+	heuristics/preprocess_placement.h       # parameters that have no effect any more, kept for their options
 	defs.h             # common macro and types definitions
 	tau_string_hash.h  # string hash of names and constants
 	logging.h          # logging and its macros
@@ -31,9 +31,6 @@ set(TAU_CORE_HEADERS
 	nso_rr.h           # nso_rr_apply
 	execution.h        # execution of nso rr rules
 	normal_forms.h     # normal form transformations
-	antiprenexing/antiprenexing.h  # antiprenexing: eliminability, block atom
-	                                # profile/squeeze, boole atom analysis
-	antiprenexing/leaf_clause.h    # leaf-clause analysis used by normal_forms.h
 	normal_forms_transformations.h
 	normalizer.h
 	satisfiability.h

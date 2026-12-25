@@ -1,276 +1,13 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-#include "test_init.h"
-#include "test_tau_helpers.h"
+// The elimination of quantifiers over data: what is left of a formula when a
+// run of binders is gone, asked of the normalization.
 
-TEST_SUITE("anti_prenex") {
-	TEST_CASE("1") {
-		const char* sample = "ex v { o1[t]o2[t] = 0 } : tau ({ o1[t]o2[t] = 0 } : tau v)' = 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK(tau::get(res).equals_T());
-	}
-	TEST_CASE("2") {
-		const char* sample = "all o1[0], o2[0] !o1[0]o2[0] = 0 || o1[0]o2[0] = 0 && (ex o2[1], o1[1] o1[1]o2[1] = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK(tau::get(res).equals_T());
-	}
-	// Each block reads only constants, so it is 1 or 0 by their values
-	// (one value of a constant in the whole formula): its comparisons are
-	// conditions on the constants, and anti_prenex returns the condition
-	// that is left after y,
-	// `<:a>&(<:b>|<:c><:d>)|<:c><:a>'<:d> = 0 || <:b>|<:c><:d> != 0`.
-	// It is valid (the first term is ab|cd, below b|cd), though the
-	// normalizer leaves it as it is (devel's too); `valid` answers T.
-	TEST_CASE("3") {
-		const char* sample = "all y !({ <:a><:d><:c>|<:a>'<:d><:c>|<:b> = 0 } : tau y != 0 ) || { <:a><:b>|<:c><:d> = 0 } : tau y != 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		INFO("anti_prenex: " << tau::get(res));
-		// y is eliminated, and what is left holds for every value
-		CHECK(!tau::get(res).find_top(is<node_t, tau::wff_all>));
-		CHECK(!tau::get(res).find_top(is<node_t, tau::wff_ex>));
-		auto valid = is_tau_impl<node_t>(tau::_T(), res);
-		REQUIRE(valid.has_value());
-		CHECK(valid.value());
-	}
-	TEST_CASE("4") {
-		// The second constraint implies the first, so no program satisfies
-		// `!` of the first with the second: the value is 0 whatever the
-		// constants are. The normal form is a condition on the constants
-		// that no value of them meets, as in 3.
-		const char* sample = "{!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}&{always <:b>|<:d><:c> = 0} != 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		INFO("anti_prenex: " << tau::get(res));
-		auto unsat = is_tau_impl<node_t>(res, tau::_F());
-		REQUIRE(unsat.has_value());
-		CHECK(unsat.value());
-	}
-	// Checked equivalent to its input by hand (the conservative
-	// are_nso_equivalent cannot decide reference-carrying formulas).
-	TEST_CASE("b4 squeeze_absorb below ex") {
-		const char* sample = "ex x (((xyz = 0 && xw = 0 && f(x)) || w = 0 || xyz != 0) && xy = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		// Matched up to AND/OR commutativity: the hash order that decides
-		// which permutation of a shape gets printed drifts with a parser
-		// regen, so only the shape families below are pinned, not one
-		// spelling per family.
-		CHECK( matches_wff_mod_and_or_any_of(res, {
-			// complete_quantifier_elimination (the residual-quantifier
-			// fallback added when this variable occurs only in a
-			// non-negated pivot-less shape): a single disjunct, folding
-			// `w = 0` into the kept scope instead of factoring it out.
-			// Equivalent by hand: under `b1 y = 0`, `b1 yz != 0` is
-			// unsatisfiable (b1 yz = (b1 y) z = 0), so the scope reduces
-			// to `b1 w = 0 && (w = 0 || f(b1))`, i.e.
-			// `(w = 0 && ex b1 (b1 y = 0 && b1 w = 0)) || ex b1 (b1 y = 0
-			// && b1 w = 0 && f(b1))`; the first disjunct's existential is
-			// a tautology (b1 = 0), so it collapses to
-			// `w = 0 || (ex b1 b1 w = 0 && b1 y = 0 && f(b1))` -- the
-			// pre-deletion shape below.
-			"ex b1 b1 w = 0 && b1 y = 0 && (b1 yz != 0 || f(b1) || w = 0)",
-			// bare-atom leaf routing + the fallback: same two disjuncts
-			// as the pre-deletion shape below, with disjunct and conjunct
-			// order flipped by the pivot tie-breaks; equivalent by the
-			// same hand-check.
-			"(ex b1 b1 y = 0 && b1 w != 0 && (b1 yz != 0 || w = 0)) "
-			"|| (ex b1 b1 y = 0 && b1 w = 0 && (b1 yz != 0 || w = 0 || f(b1)))",
-			// pre-deletion shape, equivalent; a future simplification
-			// improvement may legitimately return to it.
-			"w = 0 || (ex b1 b1 w = 0 && b1 y = 0 && f(b1))",
-		}) );
-	}
-	TEST_CASE("b4 squeeze_absorb below all") {
-		const char* sample = "all x !((((xyz = 0 && xw = 0 && f(x)) || w = 0 || xyz != 0) && xy = 0)).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		// Matched up to AND/OR commutativity: the hash order that decides
-		// which permutation of a shape gets printed drifts with a parser
-		// regen, so only the shape families below are pinned, not one
-		// spelling per family.
-		CHECK( matches_wff_mod_and_or_any_of(res, {
-			// complete_quantifier_elimination's shape, dual of the ex
-			// case above: process_quantifier_block dualises an all-block
-			// by resolving the negated scope as an ex-block and negating
-			// back (`to_nnf(neg(pushed))`), so this is exactly `!(ex-case
-			// result)` renamed to NNF -- sound for the same reason the ex
-			// shape is, by construction, independent of what shape the
-			// wrapped ex-elimination happens to return.
-			"(all b1 b1 w != 0 || b1 y != 0 || b1 yz = 0 && w != 0 && !f(b1)) "
-			"&& (w != 0 || wy' = 0)",
-			// bare-atom leaf routing + the fallback: dual of the ex
-			// case, conjunct/disjunct order flipped by the pivot
-			// tie-breaks; equivalent by the same hand-check.
-			"(all b1 b1 y != 0 || b1 w = 0 || b1 yz = 0 && w != 0) "
-			"&& (all b1 b1 y != 0 || b1 w != 0 || b1 yz = 0 && w != 0 && !f(b1))",
-			// pre-deletion shape, equivalent.
-			"w != 0 && (all b1 b1 w != 0 || b1 y != 0 || !f(b1))",
-		}) );
-	}
-	TEST_CASE("b4 squeeze_absorb below all, fully eliminated") {
-		// equivalence guard: same scope under a plain all resolves
-		// completely, with and without the squeeze
-		const char* sample = "all x (((xyz = 0 && xw = 0 && f(x)) || w = 0 || xyz != 0) && xy = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( matches_wff_mod_and_or_any_of(res, {
-			"y = 0 "
-			"&& (w = 0 || (all b1 b1 yz != 0 "
-			"|| b1 w = 0 && f(b1)))",
-			"y = 0 && w = 0"
-		}) );
-	}
-
-	// complete_quantifier_elimination branch coverage (added with the
-	// bc99a82b port). The block pipeline's pivot selection only splits on
-	// non-negated atoms, so a variable occurring solely in `!=` atoms
-	// reaches the fallback; each case below pins one branch of the fallback
-	// so a regression in any of them fails a test instead of passing as a
-	// conservatively-undecided formula.
-	//
-	// Conjunct/disjunct order among a pivot's siblings is not canonical, so
-	// each case asserts the surviving content by substring and structural
-	// find_top checks rather than an exact printed shape.
-	TEST_CASE("cqe: neq-starved ex block is eliminated") {
-		const char* sample = "ex b (by != 0 && bz != 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( matches_wff_mod_and_or_any_of(res, { "y != 0 && z != 0" }) );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-	TEST_CASE("cqe: neq-starved all block is eliminated via dualization") {
-		const char* sample = "all b (by = 0 || bz = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( matches_wff_mod_and_or_any_of(res, { "y = 0 || z = 0" }) );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-	TEST_CASE("cqe: disjunctive scope distributes per clause") {
-		const char* sample = "ex b (by != 0 && bz != 0 || bw != 0 && bu != 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		// clause/conjunct order drifts with parser regens; matched up to
-		// AND/OR commutativity rather than pinning one permutation
-		CHECK( matches_wff_mod_and_or(res, "y != 0 && z != 0 || w != 0 && u != 0") );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-	TEST_CASE("cqe: scope over the clause cap keeps its quantifier") {
-		// 2 CNF factors, naive product 4 > cap 3 -> cqe must decline and
-		// re-wrap verbatim. Called DIRECTLY: through anti_prenex the block
-		// pipeline would settle the scope before cqe is ever reached;
-		// atoms are canonicalized first, as anti_prenex's step 3 does.
-		const char* sample = "ex b ((by != 0 || z != 0) && (bx != 0 || w != 0)).";
-		tref fm = normalize_atomic_formula_operators<node_t>(
-			get_nso_rr(sample).value().main->get());
-		cqe_max_clauses = 3;
-		tref r = complete_quantifier_elimination<node_t>(fm).value();
-		cqe_max_clauses = std::numeric_limits<size_t>::max();
-		CHECK( tau::get(r).find_top(is_quantifier<node_t>) != nullptr );
-	}
-	TEST_CASE("cqe: a scope that needs distributing is still eliminated") {
-		// The reducing to_dnf rebuilds negated atoms as `!=`; cqe must
-		// re-canonicalize them or the per-clause squeeze declines every
-		// clause and re-wraps the quantifier (latent until 2026-08-27,
-		// since the cases above hand cqe scopes that are already DNF).
-		const char* sample = "ex b ((by != 0 || z != 0) && (bx != 0 || w != 0)).";
-		tref fm = normalize_atomic_formula_operators<node_t>(
-			get_nso_rr(sample).value().main->get());
-		tref r = complete_quantifier_elimination<node_t>(fm).value();
-		CHECK( tau::get(r).find_top(is_quantifier<node_t>) == nullptr );
-		// (x != 0 || z != 0) && (y != 0 || w != 0): 4 two-atom clauses,
-		// order-insensitive since cqe's own clause order is hash-driven.
-		trefs clauses = get_dnf_wff_clauses<node_t>(r);
-		CHECK( clauses.size() == 4 );
-		for (tref c : clauses)
-			CHECK( get_cnf_wff_clauses<node_t>(c).size() == 2 );
-	}
-	TEST_CASE("cqe: v-free conjuncts are not distributed") {
-		// 4 CNF factors, only the last mentions b. Full distribution is
-		// 2^4 = 16 clauses (over cap 8); miniscoped, the b-residue is a
-		// single 2-clause factor and elimination proceeds.
-		cqe_max_clauses = 8;
-		const char* sample = "ex b ((p != 0 || q != 0) && (r != 0 || s != 0) "
-			"&& (t != 0 || u != 0) && (by != 0 || bz != 0)).";
-		tref fm = normalize_atomic_formula_operators<node_t>(
-			get_nso_rr(sample).value().main->get());
-		tref r = complete_quantifier_elimination<node_t>(fm).value();
-		cqe_max_clauses = std::numeric_limits<size_t>::max();
-		CHECK( tau::get(r).find_top(is_quantifier<node_t>) == nullptr );
-		// The b-free factors survive verbatim (not multiplied out).
-		CHECK( get_cnf_wff_clauses<node_t>(r).size() >= 4 );
-	}
-	TEST_CASE("cqe: nested starved quantifiers resolve innermost-first") {
-		const char* sample = "ex a, b (ab != 0 && ay != 0 && bz != 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( matches_wff_mod_and_or_any_of(res, { "y != 0 && z != 0" }) );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-	}
-	TEST_CASE("cqe: NZ-1 temporal scope keeps its quantifier") {
-		// The grammar has no quantifier-over-always position, so build the
-		// NZ-1 shape the way the pipeline meets it: internally.
-		tref spec = get_nso_rr("always o1[t]b != 0.").value().main->get();
-		const trefs& fv = get_free_vars<node_t>(spec);
-		REQUIRE( !fv.empty() );
-		tref fm = tau::build_wff_all_many(fv, spec);
-		tref res = anti_prenex<node_t>(fm).value();
-		const std::string out = tau::get(res).to_str();
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
-		CHECK( tau::get(res).find_top(
-			is_child<node_t, tau::wff_always>) != nullptr );
-		CHECK( out.find("b1") != std::string::npos );
-		CHECK( out.find("b2") != std::string::npos );
-		CHECK( out.find("!= 0") != std::string::npos );
-	}
-	TEST_CASE("cqe: wff_ref scope is frozen verbatim") {
-		const char* sample = "ex b (bw != 0 && q(b)).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( matches_wff_mod_and_or_any_of(res, {
-			"ex b1 q(b1) && b1 w != 0"
-		}) );
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
-		CHECK( tau::get(res).find_top(is<node_t, tau::wff_ref>) != nullptr );
-	}
-	TEST_CASE("cqe: tau constant internals are not entered") {
-		const char* sample = "ex b (by != 0 && bz != 0) &&"
-			" { (ex v o1[t]v = 0) && o2[t] = 0 } : tau x = 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		// No exact-shape pin here: a formula holding a tau constant does
-		// not print with a canonical conjunct order, so assert
-		// order-insensitively: the starved outer quantifier is gone from
-		// the tree, and the constant survives as a constant (its
-		// internals are pool values, not tree children, so find_top
-		// cannot see into it either way).
-		const std::string out = tau::get(res).to_str();
-		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( out.find(":tau") != std::string::npos );
-		CHECK( out.find("ex b1") != std::string::npos );
-		CHECK( out.find("o2[t]") != std::string::npos );
-		CHECK( out.find("z != 0") != std::string::npos );
-		CHECK( out.find("y != 0") != std::string::npos );
-	}
-
-	// Test to see the blow up caused by quantified free function symbols
-	// In particular conversion to Boole normal form causes blow up
-	// TEST_CASE("5") {
-	// 	const char* sample = "all x ex y (f1(x,y)=0 && g1(x,y)!=0 && h1(x,y)!=0) || (f2(x,y)=0 && g2(x,y)!=0 && h2(x,y)!=0).";
-	// 	tref fm = get_nso_rr(sample).value().main->get();
-	// 	tref res = anti_prenex<node_t>(fm).value();
-	// 	std::cout << "res: " << tau::get(res) << "\n";
-	// 	res = boole_normal_form<node_t>(res);
-	// 	std::cout << "res: " << tau::get(res) << "\n";
-	// 	CHECK(true);
-	// }
-}
+#include "test_answers.h"
 
 TEST_SUITE("AntiPrenexBlockPipeline") {
-	// These tests exercise anti_prenex_block through the full normalize
-	// pipeline (normalize_non_temp). Single-level quantifiers:
+	// The elimination of quantifiers through the full normalize pipeline
+	// (normalize_non_temp). Single-level quantifiers:
 	TEST_CASE("ex_all_single: ex x all y xy=0 → T") {
 		// ∃x. ∀y. xy=0 : pick x=0, then 0·y=0 for all y
 		CHECK( normalize_and_check("ex x all y xy = 0.", tau::wff_t) );
@@ -307,7 +44,7 @@ TEST_SUITE("AntiPrenexBlockPipeline") {
 	}
 	// subs_elim path: ex x (x=t && phi(x)) → phi(t)
 	TEST_CASE("subs_elim: ex x (xy=0 && x=w) → wy=0") {
-		// Step 2 of anti_prenex_block substitutes x:=w giving wy=0.
+		// x:=w gives wy=0.
 		CHECK( normalize_and_check_mod_and_or(
 			"ex x (xy = 0 && x = w).", "wy = 0") );
 	}
@@ -315,16 +52,12 @@ TEST_SUITE("AntiPrenexBlockPipeline") {
 		// After substitution the body reduces to T.
 		CHECK( normalize_and_check("ex x (x = w).", tau::wff_t) );
 	}
-	// trivial_skolem path: an eligible atom under wff_or is unreachable by
-	// subs_elim (which bails on any wff_or in scope), so only the
-	// trivial_skolem wiring in process_quantifier_block can remove x here.
-	TEST_CASE("trivial_skolem: ex x (x=w || z=0) → T") {
+	// An equation that gives x under an `||`: x:=w makes it true.
+	TEST_CASE("an equation under a disjunction: ex x (x=w || z=0) → T") {
 		CHECK( normalize_and_check("ex x (x = w || z = 0).", tau::wff_t) );
 	}
 	// Regression tests: a BV-typed atom unrelated to the (non-BV) block
-	// variable must not force the whole block to fall back to anti_prenex,
-	// nor be dropped/mishandled when it does get pulled into the block's
-	// Boole-decomposition candidate set.
+	// variable must not be dropped/mishandled.
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("bv atom alongside block var: ex x ((xy=0||Z=3) && xw=0) -> T") {
 		// x = 0 makes both xy = 0 and xw = 0 true regardless of y, w, Z:
@@ -346,35 +79,141 @@ TEST_SUITE("AntiPrenexBlockPipeline") {
 #endif // TAU_PACK_HAS_BA_BV
 }
 
-// AN-1: qlt_dlo_qe records free-variable (symbolic) endpoints only for
-// contradiction detection; absent a contradiction it still returns its `top`
-// accumulator as a *determined* interval.  The old leaf elimination accepted
-// that verdict unconditionally, so `ex x (a < x && x < b)` with free a, b was
-// rewritten to T -- but over Q the truth is `a < b`, false at a = b.
-// resolve_quantifiers' omcat branch already gates on a closed scope; the
-// leaf-clause call site (eliminate_block_over_clause's qlt/DLO branch) keeps
-// the binder when an ordering atom survives an undetermined interval, unless
-// the owning BA eliminates it into a residual formula.
+// A formula and what is left of it, worked out by hand and asked as an
+// equivalence for all values.
+TEST_SUITE("answers of eliminations") {
+
+	TEST_CASE("one binder over several atoms") {
+		check_answers({
+			{ "T", "all y, w (ex x (x&y = 0 || x&w = 0))" },
+			{ "T", "all y, w, z, k ((ex x (z = 0 && (x&y = 0 || x&w = 0) && x&k != 0)) "
+				"<-> (z = 0 && (k&y' != 0 || k&w' != 0)))" },
+			{ "T", "all y, w, z ((ex x (z = 0 && (x&y = 0 || x&w = 0))) <-> (z = 0))" },
+			{ "T", "all y, w, z ((ex x (z = 0 && (x&y != 0 || x&w != 0))) <-> (z = 0 "
+				"&& (y != 0 || w != 0)))" },
+			{ "T", "all y, w, z, k ((ex x (z = 0 && (x&y = 0 || x&w = 0) && x&k = 0)) "
+				"<-> (z = 0))" },
+			{ "T", "all y ((ex x (x&y != 0)) <-> (y != 0))" },
+			{ "T", "all y, w ((ex x (x&y != 0 && x&w != 0)) <-> (y != 0 && w != 0))" },
+			{ "T", "all y, w ((ex x (x&y != 0 || x&w != 0)) <-> (y != 0 || w != 0))" },
+			{ "T", "all y, w ((ex x (x&y = 0 && x&w != 0)) <-> (w&y' != 0))" },
+			{ "T", "all y, w, z (ex x ((x&y = 0 || x&w = 0) && x&z = 0))" },
+			{ "T", "all y, w, z ((ex x ((x&y = 0 || w = 0) && z = 0)) <-> (z = 0))" },
+			{ "T", "all y, w, z ((ex x ((x&y = 0 || x&w = 0) && x&z != 0)) <-> (z&y' != 0 "
+				"|| z&w' != 0))" },
+			{ "T", "all y, v, k ((ex x ((x&y = 0 || v = 0) && x&k != 0)) <-> (k&y' != 0 "
+				"|| v = 0 && k != 0))" },
+			{ "T", "all y, w, v ((ex x ((x&w = 0 || v = 0) && x&y != 0)) <-> (y&w' != 0 "
+				"|| v = 0 && y != 0))" },
+			{ "T", "all y, z, k ((ex x (((x|y)&x'&y' = 0 || x&k = 0) && z = 0)) "
+				"<-> (z = 0))" },
+			{ "T", "all y, z, k ((ex x (((x|y')|(x'|y) = 0 || x&k = 0) && z = 0)) "
+				"<-> (z = 0))" },
+			{ "F", "ex x (x = 0 && x' = 0)" },
+			{ "T", "all y, v, w ((ex x ((!(x = y) || v = 0) && !(x < w))) <-> (!(y = 1 "
+				"&& w = 1 && v != 0)))" },
+			{ "T", "all z, w ((ex x ex y ((x ^ y = 0 || z = 0) && x&w != 0)) <-> (w != 0))" },
+			{ "T", "all y, z, w ((ex x ((x ^ y = 0 || z = 0) && x&w != 0)) <-> (y&w != 0 "
+				"|| z = 0 && w != 0))" },
+			{ "T", "all a, b, c, d, e, f, g, h (ex x ((x&a = 0 || x&b != 0) && (x&c = 0 "
+				"|| x&d != 0) && (x&e = 0 || x&f != 0) && (x&g = 0 "
+				"|| x&h != 0)))" },
+			{ "T", "all y, w, z, k ((ex x (z = 0 && (x&y != 0 || (x&w = 0 && x&k != 0)))) "
+				"<-> (z = 0 && (y != 0 || k&w' != 0)))" },
+			{ "T", "all y, z, w, k ((ex x ((x&y = 0 || x&w = 0) && x&z != 0 && (x&z = 0 "
+				"|| x&k = 0))) <-> (z&y'&k' != 0 || z&w'&k' != 0))" },
+			{ "T", "all y, z, k ((ex x ((x < z || x&y = 0) && x&k != 0)) <-> (z&k != 0 "
+				"|| k&y' != 0))" },
+			{ "T", "ex x ex y (x&y = 0 && y&x = 0 && !(x|y = 0) && !(x = y))" },
+			{ "T", "all y, z, w, k ((ex x (((x&y&z = 0 && x&w = 0 && x&k != 0) || w = 0 "
+				"|| x&y&z != 0) && x&y = 0)) <-> (w = 0 || k&y'&w' != 0))" },
+			{ "T", "all y, z, w, k ((all x (((x&y&z = 0 && x&w = 0 && x&k = 0) || w = 0 "
+				"|| x&y&z != 0) && x&y = 0)) <-> (y = 0 && w = 0))" },
+			{ "T", "all y, w, z, k ((ex x ((x&y = 0 || x&w = 0) && !(x&z = 0) && (x&z = 0 "
+				"|| x&k = 0))) <-> (z&y'&k' != 0 || z&w'&k' != 0))" },
+			{ "T", "all b ((ex x (x < b)) <-> b != 0)" },
+			{ "T", "all a, b ((ex x (x&a = 0 && x < b)) <-> b != 0)" },
+			{ "T", "all y, w ((ex x (x&y != 0 && !(x < w))) <-> y != 0)" },
+			{ "T", "all y ((ex x (x&y != 0 && (ex z (x&z = 0)))) <-> y != 0)" },
+			{ "T", "all a, b ((ex x (a = 0 || x&b != 0)) <-> (a = 0 || b != 0))" },
+			{ "T", "all a, b (ex x (a != 0 || x&b = 0))" },
+			{ "T", "all a, b, c, d, e, f, g, h, i (ex x ((x&a = 0 || x&b = 0 || x&c = 0) "
+				"&& (x&d = 0 || x&e = 0 || x&f = 0) && (x&g = 0 || x&h = 0 "
+				"|| x&i = 0)))" },
+			{ "T", "all y ((ex x (x ^ y = 0)) && (ex x (x'&y | x&y' = 0)))" },
+			{ "F", "ex y ex x ((x|y')|(x'|y) = 0)" },
+		});
+	}
+
+	TEST_CASE("several binders") {
+		check_answers({
+			{ "T", "all y, w ((ex x (x&y = 0 && x = w)) <-> (w&y = 0))" },
+			{ "T", "all w (ex x (x = w))" },
+			{ "T", "all x (x = 0 || x != 0)" },
+			{ "F", "ex y all x x&y != 0" },
+			{ "T", "all y, w, z ((ex x (x&y = 0 && w&z = 0)) <-> (w&z = 0))" },
+			{ "T", "all w, z (ex x (x = w || z = 0))" },
+			{ "T", "all c, z, w (ex x ex y ((x = c || z = 0) && (y&z = 0 || y&w = 0)))" },
+			{ "F", "ex c all a ex b (a&b = 0 && b&c != 0)" },
+			{ "F", "ex y ex x ((x|y)&x'&y' != 0)" },
+			{ "T", "ex a all b ex c (a&b = 0 || c = 0)" },
+			{ "T", "all w (ex x ex y (((x|y')&(x'|y') = 0 || w = 0) && x&y != 0))" },
+			{ "F", "ex x ex y ((y|y')&x = 0 && x&y != 0)" },
+			{ "T", "all w ((ex x ex y (((y|y')&x = 0 || w = 0) && x&y != 0)) <-> (w = 0))" },
+			{ "T", "all w ((ex x ex y ((y|y')&w = 0 && x&y != 0)) <-> (w = 0))" },
+			{ "F", "ex z ex x ex y ((y|y')&(x|z) = 0 && x&y != 0)" },
+			{ "F", "ex x ex y ex z ((z|z')&(x&y) = 0 && x&y != 0)" },
+			{ "T", "all a, b, c, d (ex x, y, z ((x&a = 0 || y&b = 0) && (z&c = 0 "
+				"|| x&d = 0)))" },
+			{ "T", "all a ((ex q (!(q = 0) && (a&q = 0 || q = 0))) <-> (a' != 0))" },
+			{ "T", "all a, s ((ex q (!(q = 0) && (a&q = 0 || q = 0) && (!(q = a) "
+				"|| !(s' = 0) || a&q = q || !(q = 0)) && (!(a' = 0) "
+				"|| !(s' = 0) || a&q = a || a = q || !(q = 0)) && (!(a&q = q) "
+				"|| !(s' = 0) || q = a || a&q = 0 || q = 0))) <-> (a' != 0))" },
+			{ "T", "all a, b ((ex x (x&a = 0 && !(x&b = 0))) <-> (b&a' != 0))" },
+			{ "T", "all a, b ((ex x, y (x&y&a = 0 && !(x&y&b = 0))) <-> (b&a' != 0))" },
+			{ "T", "all a, w ((ex x (x&a = 0 && w = 0)) <-> (w = 0))" },
+			{ "T", "all w ex x, y (x&w = 0 && y&w = 0)" },
+		});
+	}
+
+	TEST_CASE("only disequations") {
+		check_answers({
+			{ "T", "all y, z ((all b (b&y = 0 || b&z = 0)) <-> (y = 0 || z = 0))" },
+			{ "T", "all y, z, w, u ((ex b (b&y != 0 && b&z != 0 || b&w != 0 && b&u != 0)) "
+				"<-> (y != 0 && z != 0 || w != 0 && u != 0))" },
+			{ "T", "all x, y, z, w ((ex b ((b&y != 0 || z != 0) && (b&x != 0 || w != 0))) "
+				"<-> ((y != 0 || z != 0) && (x != 0 || w != 0)))" },
+			{ "T", "all p, q, r, s, t, u, y, z ((ex b ((p != 0 || q != 0) && (r != 0 "
+				"|| s != 0) && (t != 0 || u != 0) && (b&y != 0 || b&z != 0))) "
+				"<-> ((p != 0 || q != 0) && (r != 0 || s != 0) && (t != 0 "
+				"|| u != 0) && (y != 0 || z != 0)))" },
+			{ "T", "all y, z ((ex a, b (a&b != 0 && a&y != 0 && b&z != 0)) <-> (y != 0 "
+				"&& z != 0))" },
+		});
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a type of two elements") {
+		check_answers({
+			{ "F", "ex x:bv[1] (x != 0 && x' != 0)" },
+			{ "T", "ex x:bv[1] (x != 0)" },
+			{ "F", "ex x:bv[1], y:bv[1] (x&y != 0 && x&y' != 0)" },
+			{ "T", "ex x:bv[1], y:bv[1] (x&y != 0)" },
+		});
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
 #ifdef TAU_PACK_HAS_BA_QLT
-TEST_SUITE("AN-1 symbolic qlt bounds") {
-
-	TEST_CASE("ex x (a < x && x < b) with free a, b is not resolved to T") {
-		const char* sample = "ex x:qlt (a:qlt < x && x < b:qlt).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( !tau::get(res).equals_T() );
-		// Density eliminates the binder exactly, leaving `a < b`.
-		CHECK( tau::get(res).find_top(is<node_t, tau::wff_ex>)
-			== nullptr );
-		CHECK( tau::get(res).find_top(is<node_t, tau::bf_lt>)
-			!= nullptr );
+	// Between two fractions there is always another one, and between a and b
+	// there is one when a < b.
+	TEST_CASE("bounds of a dense order") {
+		check_answers({
+			{ "T", "ex v:qlt, w:qlt ({0}:qlt < w && w < v && v < {1}:qlt)" },
+			{ "F", "ex a:qlt, v:qlt, w:qlt (a < w && w < v && v < a)" },
+			{ "T", "all a:qlt, b:qlt ((ex x:qlt (a < x && x < b)) <-> a < b)" },
+			{ "T", "ex x:qlt ({1/4}:qlt < x && x < {3/4}:qlt)" },
+		});
 	}
-
-	TEST_CASE("closed qlt scope is still resolved (AN-1 control)") {
-		const char* sample = "ex x:qlt ({1/4}:qlt < x && x < {3/4}:qlt).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK( tau::get(res).equals_T() );
-	}
-}
 #endif // TAU_PACK_HAS_BA_QLT
+}

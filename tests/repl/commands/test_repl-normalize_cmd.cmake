@@ -1091,10 +1091,9 @@ foreach(v x z)
 		"n ex ${v}:bv[8] (${v} = 1 && ex x (x + x = x))"
 		"The type :tau has no arithmetic operations" NO_FAIL_REGEX)
 endforeach()
-# The verdicts of the eliminability analysis are read under the binder
-# names they were recorded for: here x, analysed as a variable of
-# arithmetic, is not Boole-decomposed as if it were y, whose atom is pure
-# bitwise, and its binder is not dropped (b1 left free).
+# What is known of a variable is known under its own binder: here x, a
+# variable of arithmetic, is not Boole-decomposed as if it were y, whose atom
+# is pure bitwise, and its binder is not dropped (b1 left free).
 set(_c0602 "ex x:bv[8] ((ex y:bv[8] (y & c:bv[8] = {1}:bv[8])) && (x / {3}:bv[8] = {2}:bv[8] || w:sbf = 0))")
 add_repl_test(normalize_cmd-verdict_follows_its_binder-valid
 	"valid all c, w ((c:bv[8] & {1}:bv[8] = {1}:bv[8]) -> ${_c0602})" ": T")

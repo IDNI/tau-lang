@@ -138,8 +138,7 @@ std::optional<typename ba_constants<node<bv, Bool>>::constant_with_type> ba_cons
 	// constants and IGNORED the requested type, so `{ 2 }:bv[8]` could
 	// never parse in this pack and `{ 1 }:bv[8]` silently produced a
 	// Bool(true) where a bitvector was requested — the root cause of the
-	// order-dependent constant-parse failures test_antiprenexing's
-	// skipped cases documented on 2026-08-18.
+	// order-dependent constant-parse failures of 2026-08-18.
 	if (type_tree && is_bv_type_family<node<bv, Bool>>(type_tree))
 		return parse_bv<bv, Bool>(constant_source, type_tree);
 	if (constant_source == "1" || constant_source == "true")

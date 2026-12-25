@@ -2,8 +2,6 @@ cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
 
 set(TESTS
 	apply_rule
-	antiprenexing
-	antiprenexing_tau
 	anti_prenex_dag
 	anti_prenex_terms
 	anti_prenex_subst
@@ -76,7 +74,6 @@ set(TESTS
 	fixpoint_reduction
 	machine_circuit
 	fixpoint_route
-	eliminability
 	execution
 	gc
 	hooks
@@ -122,7 +119,6 @@ set(TESTS
 	cpp_codegen_bench
 	cpp_codegen_data_atoms
 	cpp_codegen_program_desc
-	leaf_clause
 	normal_forms
 	nso_ba
 	nso_rr

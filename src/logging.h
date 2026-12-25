@@ -160,8 +160,6 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "syntactic_path_simplification",
 	// "simplify_using_equality",
 	// "trivial_skolem",
-	// "eliminability",
-	// "leaf_clause",
 	// "bv_ba_solver",
 	// "bv_definitional_elimination",
 

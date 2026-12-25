@@ -14,9 +14,10 @@
 // (`matches_tree_mod_and_or`), or exactly the RE-WRAP; a resolved block
 // leaves no binder.
 //
-// The corpus is seeded from the single-clause inputs of the old module's
-// suite (tests/unit/test_antiprenexing.cpp), which is the source of the
-// INPUT STRINGS and of nothing else — every expectation here is the spec's.
+// The corpus is seeded from the single-clause inputs of the suite of the
+// module before this one (tests/unit/test_antiprenexing.cpp, gone with it),
+// which is the source of the INPUT STRINGS and of nothing else — every
+// expectation here is the spec's.
 // The rest of the corpus is the shapes no test covers today: a negative over
 // several components, several positives each with its own negative, O1
 // reached through the squeeze, an order atom, a binder unit and a block

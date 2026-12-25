@@ -541,6 +541,48 @@ TEST_SUITE("answers over bitvectors") {
 			{ "F", "all x:bv[128] x << { 3 }:bv[128] = { 0 }:bv[128]" },
 		});
 	}
+
+	TEST_CASE("a variable that an equation gives") {
+		check_answers({
+			{ "T", "all y:bv[8] (ex x (x:bv[8] + { 1 }:bv[8] = y:bv[8]))" },
+			{ "T", "all y:bv[8] (ex x (x:bv[8] - y:bv[8] = { 3 }:bv[8]))" },
+			{ "T", "all y:bv[8] (ex x ({ 3 }:bv[8] - x:bv[8] = y:bv[8]))" },
+			{ "T", "all y:bv[8], z:bv[8] (ex x (x:bv[8] + { 1 }:bv[8] = y:bv[8] "
+				"|| z:bv[8] = { 0 }:bv[8]))" },
+			{ "T", "all y:bv[8], z:bv[8] ((ex x (x:bv[8] + { 1 }:bv[8] = y:bv[8] "
+				"&& z:bv[8] = { 0 }:bv[8])) <-> (z:bv[8] = { 0 }:bv[8]))" },
+			{ "F", "ex x all y (x:bv[8] + y:bv[8] = { 1 }:bv[8])" },
+			{ "T", "all c:bv[4], d:bv[4] (ex a (c:bv[4] + a:bv[4] = d:bv[4]))" },
+			{ "T", "all c:bv[4], d:bv[4] (ex a (a:bv[4] - c:bv[4] = d:bv[4]))" },
+			{ "T", "all c:bv[4], d:bv[4] (ex a (c:bv[4] - a:bv[4] = d:bv[4]))" },
+			{ "T", "all c:bv[4], d:bv[4], e:bv[4] (ex a ((a:bv[4] + c:bv[4])' ^ e:bv[4] "
+				"= d:bv[4]))" },
+			{ "T", "all c:bv[4], d:bv[4], e:bv[4] (ex a, b, f (a:bv[4] = c:bv[4] "
+				"&& b:bv[4] ^ c:bv[4] = d:bv[4] && f:bv[4] - c:bv[4] "
+				"= e:bv[4]))" },
+			{ "T", "all c:bv[4], d:bv[4], f:bv[4] ((ex a, b, e (a:bv[4] = c:bv[4] "
+				"+ f:bv[4] && b:bv[4] & c:bv[4] = { 0 }:bv[4] "
+				"&& e:bv[4] ^ c:bv[4] = { 0 }:bv[4] && d:bv[4] = { 0 }:bv[4])) "
+				"<-> (d:bv[4] = { 0 }:bv[4]))" },
+			{ "T", "all y:bv[4], z:bv[4] ((ex x (x:bv[4] + { 1 }:bv[4] = y:bv[4] "
+				"&& z:bv[4] != x:bv[4])) "
+				"<-> (z:bv[4] != y:bv[4] - { 1 }:bv[4]))" },
+			{ "T", "all y:bv[2] ((ex x (x:bv[2] | y:bv[2] = { 0 }:bv[2])) "
+				"<-> (y:bv[2] = { 0 }:bv[2]))" },
+			{ "T", "ex y:bv[3] { 0 }:bv[3] = y:bv[3] - { 2 }:bv[3]" },
+			{ "T", "all z:bv[3] ((ex y (y:bv[3] & (z:bv[3] - { 2 }:bv[3]) = { 1 }:bv[3])) "
+				"<-> ((z:bv[3] - { 2 }:bv[3]) & { 1 }:bv[3] = { 1 }:bv[3]))" },
+			{ "T", "ex x:bv[8] x + x = { 2 }:bv[8]" },
+			{ "F", "ex x:bv[8] x + x = { 1 }:bv[8]" },
+			{ "T", "ex x:bv[8] x = { 1 }:bv[8]" },
+			{ "T", "all y:bv[8] ((ex x:bv[8] x + x = y) <-> (y & { 1 }:bv[8] "
+				"= { 0 }:bv[8]))" },
+			{ "T", "ex x ex y (x:bv[4] + { 1 }:bv[4] = y:bv[4] && x != y)" },
+			{ "T", "all w:tau ex y:bv[8] ex z:tau (y + y = { 2 }:bv[8] && z&w = 0)" },
+			{ "T", "all x:bv[8] ex a (a = 0 || x = 0)" },
+			{ "T", "ex a ex x:bv[8] (a = 0 && x = 0)" },
+		});
+	}
 }
 
 namespace {

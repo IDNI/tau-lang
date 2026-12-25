@@ -133,23 +133,20 @@ enum class cvc5_option_set {
 inline cvc5_option_set cvc5_options = cvc5_option_set::ext_rewrite_no_models;
 
 /**
- * @brief Where the cvc5 solver is allowed to be queried.
+ * @brief Where the elimination of quantifiers before `src/anti_prenex/` could
+ * query cvc5.
  */
 enum class solver_site {
-	/// Every site: the resolve passes, `blast_block`'s solver-first
-	/// attempt and `leaf_clause`'s bv branch.
+	/// Everywhere.
 	eager = 0,
 	/// Only on a fully-processed, closed quantifier block.
 	per_closed_block = 1,
-	/// None of the sites above.
+	/// Nowhere.
 	per_formula = 2,
 };
 
-/// @brief Where cvc5 may be queried; see solver_site.
-///
-/// `eager` is the default because `per_closed_block`/`per_formula` fail two
-/// wff_normalization cases outright (see the measurement table in
-/// heuristics/preprocess_placement.h).
+/// @brief Has no effect: nothing reads it any more. It can be set, and gives
+/// back what was set; see solver_site.
 ///
 /// NOT thread-safe, exactly like `preprocessing`: the tau library assumes
 /// single-threaded access. Do not call set_solver_placement() concurrently.

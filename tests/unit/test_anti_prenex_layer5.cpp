@@ -26,8 +26,8 @@
 // undecided (invariant 3). Each case's comment names the route its
 // input takes.
 //
-// The inputs come, and nothing else does, from the suite of the module in
-// `src/antiprenexing/`, tests/unit/test_antiprenexing.cpp, at the line each
+// The inputs come, and nothing else does, from the suite of the module before
+// this one, tests/unit/test_antiprenexing.cpp, gone with it, at the line each
 // case names; every expectation here is worked out from the spec. Where an
 // input is also a case of tests/unit/test_anti_prenex_layer4.cpp, that case
 // pins what the block DRIVER does with it and this one the ladder's route.

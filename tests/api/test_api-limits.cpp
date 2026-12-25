@@ -87,7 +87,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		ba_decision_pins = saved_pins;
 	}
 
-	// max_blast_reentry_depth (antiprenexing/antiprenexing.h) is bv's
+	// max_blast_reentry_depth (heuristics/preprocess_placement.h) is bv's
 	// bv-blastdepth CLI/REPL option, and the api reaches it in every pack.
 	TEST_CASE("max_blast_reentry_depth writes its global verbatim") {
 		const size_t saved = max_blast_reentry_depth;

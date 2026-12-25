@@ -1574,8 +1574,7 @@ TEST_SUITE("Tau API - string - quantifier handling success paths") {
 		CHECK( tau_api::is_formula(*a).value_or(false) );
 	}
 
-	// eliminate_quantifiers chains apply_all_defs -> anti_prenex ->
-	// resolve_quantifiers; all three success lines were uncovered.
+	// eliminate_quantifiers applies the definitions, then eliminates.
 	TEST_CASE_FIXTURE(api_fixture, "eliminate_quantifiers removes the quantifier") {
 		auto r = tau_api::eliminate_quantifiers("ex x x = 0");
 		REQUIRE( r.has_value() );

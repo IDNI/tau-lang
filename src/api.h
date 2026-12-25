@@ -146,36 +146,30 @@ struct api {
 	/// charvar switch, and the pretty printer.
 	static void set_charvar(bool state);
 	/**
-	 * @brief Enable/disable the core master preprocessing switch
-	 * (`preprocessing` in heuristics/preprocess_placement.h).
-	 *
-	 * This is the pipeline-scheduling gate core itself reads; a BA's own
-	 * preprocessing pass (bv predicate blasting) also needs its own
-	 * per-BA switch on -- see `bv-blasting` (bv_descriptor.tmpl.h's
-	 * options()) -- so flipping this alone does not by itself turn a BA's
-	 * pass on if that BA's own switch is off. To set every BA's own switch
-	 * instead, without touching this master, use `pack_set_preprocessing`
-	 * (ba_pack_traits.h).
+	 * @brief Retired: the switch of the rewriting of an algebra's arithmetic
+	 * before quantifiers were eliminated (`preprocessing` in
+	 * heuristics/preprocess_placement.h) has no effect.
 	 */
 	static void set_preprocessing(bool state);
 	/**
-	 * @brief Select where preprocessing may run (see `preprocess_site`).
+	 * @brief Retired: where that rewriting ran (see `preprocess_site`) has no
+	 * effect.
 	 *
 	 * 0 = `per_leaf` (default), 1 = `per_block`,
 	 * 2 = `per_formula`. An out-of-range value clamps to the default.
 	 */
 	static void set_preprocess_placement(int site);
 	/**
-	 * @brief Select what happens to a preprocessed formula (see `preprocess_mode`).
+	 * @brief Retired: what was done with a rewritten formula (see
+	 * `preprocess_mode`) has no effect.
 	 *
-	 * 0 = `anti_prenex_result` (default: re-enter `anti_prenex` on the
-	 * preprocessed formula), 1 = `defer` (rewrite only
-	 * and leave the introduced quantifiers to the next resolve pass). An
-	 * out-of-range value clamps to the default.
+	 * 0 = `anti_prenex_result` (default), 1 = `defer`. An out-of-range value
+	 * clamps to the default.
 	 */
 	static void set_preprocess_method(int mode);
 	/**
-	 * @brief Select where the cvc5 solver may be queried (see `solver_site`).
+	 * @brief Retired: where the elimination of quantifiers could query cvc5
+	 * (see `solver_site`) has no effect.
 	 *
 	 * 0 = `eager` (default), 1 = `per_closed_block`,
 	 * 2 = `per_formula`. An out-of-range value clamps to the default.
@@ -191,29 +185,18 @@ struct api {
 	 */
 	static void set_cvc5_options(int set);
 	/**
-	 * @brief Set the per-block Boole-decomposition split budget.
-	 *
-	 * Bounds the Shannon splits ONE block elimination may charge, across its
-	 * whole recursion rather than along one path. Exhausting it costs
-	 * precision, not soundness: the elimination takes its graceful re-wrap
-	 * path and leaves the quantifier in place. 0 = unlimited (the default).
+	 * @brief Retired: the limit of the Boole splits of one block has no
+	 * effect. 0 = unlimited (the default).
 	 */
 	static void set_block_max_splits(size_t n);
 	/**
-	 * @brief Set the anti-prenex driver's maximum round count.
-	 *
-	 * Bounds how many times the driver re-collects innermost blocks before
-	 * giving up and returning the formula unprocessed, with a log line.
-	 * 0 = unlimited (the default); convergence is normally reached in well
-	 * under 20 rounds.
+	 * @brief Retired: the limit of the rounds over the blocks of a formula has
+	 * no effect. 0 = unlimited (the default).
 	 */
 	static void set_block_max_rounds(size_t n);
 	/**
-	 * @brief Cap the DNF clauses `complete_quantifier_elimination` may
-	 * distribute one quantifier scope into (estimated as the product of
-	 * the scope's CNF factors' disjunct counts). Above the cap the
-	 * quantifier is kept verbatim, with a log line. 0 = unlimited (the
-	 * default).
+	 * @brief Retired: the limit of the clauses one scope could be distributed
+	 * into has no effect. 0 = unlimited (the default).
 	 */
 	static void set_cqe_max_clauses(size_t n);
 	/**
@@ -224,15 +207,14 @@ struct api {
 	 */
 	static void set_lgrs_max_vars(size_t n);
 	/**
-	 * @brief Cap `blast_block`'s blast-then-re-enter nesting in
-	 * anti-prenexing; 0 = unlimited (default). Real formulas use one level.
-	 * Environment fallback `TAU_BV_BLASTDEPTH`.
+	 * @brief Retired: the limit of the nesting of the rewriting into
+	 * predicates has no effect. 0 = unlimited (the default). Environment
+	 * fallback `TAU_BV_BLASTDEPTH`.
 	 */
 	static void set_max_blast_reentry_depth(size_t n);
 	/**
-	 * @brief Operand-set size above which block squeezing declines and the
-	 * general Boole decomposition runs instead; default 64, 0 = unlimited
-	 * (always squeeze).
+	 * @brief Retired: the limit of the disjuncts a conjunction could be
+	 * multiplied into has no effect. Default 64, 0 = unlimited.
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
@@ -502,22 +484,22 @@ struct api {
 	// Each getter returns the effective value of the limit its setter of the
 	// same name sets. A cap reads 0 when unlimited, as its setter takes it.
 	// Each line names the default and what 0 reads as.
-	/// The effective per-block Boole-decomposition split budget
+	/// The value set by `set_block_max_splits`, which has no effect
 	/// (default and 0 = unlimited).
 	static size_t get_block_max_splits();
-	/// The effective anti-prenex driver's round cap
+	/// The value set by `set_block_max_rounds`, which has no effect
 	/// (default and 0 = unlimited).
 	static size_t get_block_max_rounds();
-	/// The effective DNF clause cap of `complete_quantifier_elimination`
+	/// The value set by `set_cqe_max_clauses`, which has no effect
 	/// (default and 0 = unlimited).
 	static size_t get_cqe_max_clauses();
 	/// The effective variable count above which a bitvector equality partition
 	/// goes to the pack solver (default 8, 0 = unlimited).
 	static size_t get_lgrs_max_vars();
-	/// The effective blast-then-re-enter nesting cap (`TAU_BV_BLASTDEPTH`;
-	/// default and 0 = unlimited).
+	/// The value set by `set_max_blast_reentry_depth`, which has no effect
+	/// (`TAU_BV_BLASTDEPTH`; default and 0 = unlimited).
 	static size_t get_max_blast_reentry_depth();
-	/// The effective operand-set size above which block squeezing declines
+	/// The value set by `set_block_squeeze_cap`, which has no effect
 	/// (default 64, 0 = unlimited).
 	static size_t get_block_squeeze_cap();
 	/// The value set by `set_max_def_passes`, which has no effect
@@ -655,14 +637,13 @@ struct api {
 	// Each getter returns the value its setter of the same name sets.
 	/// Whether variable names are single characters (`charvar`).
 	static bool get_charvar();
-	/// The core master preprocessing switch (`preprocessing`).
+	/// The value of `preprocessing` (no effect).
 	static bool get_preprocessing();
-	/// Where preprocessing may run, as `set_preprocess_placement` takes it.
+	/// The value set by `set_preprocess_placement` (no effect).
 	static int get_preprocess_placement();
-	/// What happens to a preprocessed formula, as `set_preprocess_method`
-	/// takes it.
+	/// The value set by `set_preprocess_method` (no effect).
 	static int get_preprocess_method();
-	/// When the solver runs, as `set_solver_placement` takes it.
+	/// The value set by `set_solver_placement` (no effect).
 	static int get_solver_placement();
 	/// The cvc5 option set, as `set_cvc5_options` takes it.
 	static int get_cvc5_options();

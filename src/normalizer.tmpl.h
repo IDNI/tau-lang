@@ -59,19 +59,14 @@ using offset_t = std::pair<tau_parser::nonterminal, size_t>;
  * @brief Lift conjuncts that do not mention a quantified variable out of that
  * variable's scope: `Q x (A && B)` becomes `A && Q x B` whenever `x` is not
  * free in `A`. Sound for both quantifier kinds, and dropping a binder whose
- * scope no longer mentions it is sound under the standing non-empty-domain
- * assumption `process_quantifier_blocks` already relies on.
+ * scope no longer mentions it is sound, since the domain of every type is
+ * not empty.
  *
- * Bit-blasting rewrites bv arithmetic in place, so a mixed-type conjunction
- * such as `ex x ex y (x + y = 0 && s = 0)` (with `s` atomless) keeps the
- * foreign conjunct `s = 0` inside the bv quantifiers' scope. That single
- * conjunct is enough to make `is_bv_solvable_formula` reject the whole scope,
- * so neither the solver nor `resolve_quantifiers2` can decide it, and the
- * blasted bits fall through to generic Boole decomposition instead --
- * hundreds of bv-typed atoms, each split copying the entire formula, with
- * every BDD node operation on a bv leaf allocating solver terms. Scoping the
- * foreign conjuncts out first leaves a closed, purely bitvector scope that
- * the solver settles directly.
+ * A mixed-type conjunction such as `ex x ex y (x + y = 0 && s = 0)` (with `s`
+ * atomless) has the foreign conjunct `s = 0` inside the scope of the bv
+ * quantifiers. That single conjunct is enough to make `is_bv_solvable_formula`
+ * reject the whole scope. Scoping the foreign conjuncts out first leaves a
+ * closed, purely bitvector scope that the solver settles directly.
  *
  * Applied bottom-up so an inner lift exposes the next one further out.
  * @tparam node Tree node type.
@@ -89,10 +84,8 @@ tref scope_out_independent_conjuncts(tref fm) {
 		// A binder whose scope never mentions it contributes nothing, so
 		// drop it outright -- the same non-empty-domain reasoning as the
 		// `dep.empty()` case below, just without requiring a conjunction.
-		// Worth doing here because a skip-matched block is re-wrapped
-		// verbatim by process_quantifier_block's wrap_skipped, so a bv
-		// binder left vacuous by earlier simplification would otherwise
-		// survive into the output.
+		// A binder left vacuous by an earlier simplification would
+		// otherwise survive into the output.
 		// `var` comes from trim2 and still has its right sibling, while
 		// get_free_vars stores trim_right_sibling'ed nodes. Searching one
 		// against the other is safe because subtree_less bottoms out in
@@ -122,9 +115,8 @@ tref scope_out_independent_conjuncts(tref fm) {
 			: build_wff_all<node>(var, tau::build_wff_and(dep), false));
 	};
 	// Do not descend into terms: tau_ba sub-trees carry their own wff_ex/wff_all
-	// over I/O variables, which this pass must leave intact -- the same guard
-	// select_innermost_blocks and anti_prenex_block use, and for the same
-	// reason. Without it `is_child_quantifier` matches those internal binders
+	// over I/O variables, which this pass must leave intact.
+	// Without the guard `is_child_quantifier` matches those internal binders
 	// and both the vacuous-binder drop and the conjunct lift rebuild the
 	// enclosing term, which additionally loses inference-assigned bitwidths on
 	// bv-containing scopes.
