@@ -2974,23 +2974,6 @@ add_multiline_repl_test(revision_pointwise-update_that_takes_nothing
 	STDIN "run 6 steps ${_by_rules_run} && G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && G (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G (o4[t]:bv[1] = i3[t]:bv[1])\\nG (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\n0\\nG ((i3[t]:bv[1] = 0 && i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nF\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
-# A program that lets o2 be 1 at every step keeps both the new rule of o1 and the old one
-# for good, so it runs. The next update ends that. Then each output has its newest rule
-# that speaks: o2 is 1 again at step 6, though the old rule of o1 does not fit there.
-# Until then no input can change anything, so none is asked for, and at step 3 only i3 can: the
-# step before it played o2 = 1.
-add_multiline_repl_test(revision_pointwise-kept_for_good_until_an_update_ends_it
-	"o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1.*o2\\[3\\] *:= 0.*o1\\[4\\] *:= 1.*o2\\[4\\] *:= 0.*o1\\[5\\] *:= 0.*o1\\[6\\] *:= 1.*o2\\[6\\] *:= 1"
-	STDIN "run 7 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nF\\nG (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)\\nF\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
-	FAIL_REGEX "\\|\\| always|${_by_rules_bad}" REQUIRES bv)
-# Two updates in a row that a program keeps for good, with one about another output
-# between them: o2 is still 1 at every step, whatever i2 and i3 are. i2 can change nothing
-# after the first update and is not asked for.
-add_multiline_repl_test(revision_pointwise-kept_for_good_by_two_updates
-	"o1\\[4\\] *:= 1.*o2\\[4\\] *:= 1.*o3\\[4\\] *:= 0.*o1\\[5\\] *:= 1.*o2\\[5\\] *:= 1.*o3\\[5\\] *:= 1"
-	STDIN "run 6 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nG (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = 1)\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[[1-5]\\] *:= 0|o2\\[[1-4]\\] *:= 0|\\|\\| always|${_by_rules_bad}" REQUIRES bv)
-
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

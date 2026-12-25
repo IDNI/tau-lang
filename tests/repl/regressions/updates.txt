@@ -1152,6 +1152,45 @@ side_in_force_goes_on_with_the_value_it_keeps
 	> F
 	> F
 
+# A program that lets o2 be 1 at every step keeps both the new rule of o1 and the old one for
+# good, so it runs. The next update ends that where i3 is 1: o1 follows the o2 before it at step
+# 5, but at steps 4 and 6 the newer rule of o1 asks for 1.
+rules_kept_for_good_until_an_update_ends_it
+	right o1 0 1 1 1 1 0 1
+	right o2 1 1 1 0 0 0 1
+	input i2 1 0 0 0 1 0 1
+	input i3 0 0 0 1 1 1 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 7 steps G (u[t]:tau = i1[t]:tau) && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1)
+	> G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> G (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# Two updates in a row that a program keeps for good, with one about another output between
+# them: o2 is still 1 at every step, whatever i2 and i3 are.
+rules_kept_for_good_by_two_updates
+	right o1 0 1 1 1 1 1
+	right o2 1 1 1 1 1 1
+	right o3 0 0 0 1 0 1
+	input i2 1 0 0 0 0 0
+	input i3 0 0 0 1 0 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)
+	> G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> G (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = 1)
+	> G (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
 # An update about one step is over with it, so the side in force can go on.
 update_about_one_step_does_not_bring_a_broken_side_back
 	right o3 x 1 1 2 1 1

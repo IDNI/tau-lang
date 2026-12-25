@@ -98,11 +98,11 @@ add_repl_test(output_prefer-game_takes_the_second_entry
 	"run 2 steps G (o1[t]:bv[4] > {3}:bv[4]) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0."
 	"o1\\[0\\] := 6[^0-9].*o1\\[1\\] := 6[^0-9]"
 	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=2,o1=6")
-# the input leaves o1 free
-add_repl_test(output_prefer-game_output_an_input_leaves_free
-	"run 3 steps G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0.\n0\n0\n0"
+# the input, 0 at every step, leaves o1 free
+add_multiline_repl_test(output_prefer-game_output_an_input_leaves_free
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1"
-	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=1")
+	STDIN "run 3 steps G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && F (o9[t]:sbf = 1) && o3[1000]:sbf = 0\\n0\\n0\\n0\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1")
 # a preference never puts off a goal for good: o1 is 1 at some step
 add_repl_test(output_prefer-game_goal_comes_first
 	"run 6 steps G (o2[t]:bv[1] = o1[t]:bv[1]) && F (o1[t]:bv[1] = 1) && o3[1]:sbf = 0."

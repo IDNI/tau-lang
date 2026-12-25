@@ -2002,18 +2002,19 @@ foreach(_case
 		FAIL_REGEX "Failed to read step input|rror|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
-# A call that is not written out where the constant has its value is refused: it
-# would be expanded later with the constant free.
+# A call that stands within braces, or takes the input's own definition for one index, is read
+# with the value of the constant as well. No program has o9 = 0 with o9 = 1, or with !(o9 = 0).
 foreach(_case
-	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau"
-	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau"
-	"index_of_its_own|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[0](x:sbf) := x = 1. p[2](o9[0]:sbf) && o9[0]:sbf = 1")
+	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau|o7\\[0\\]:tau = 0"
+	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau|o7\\[0\\]:tau = 0"
+	"index_of_its_own|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[0](x:sbf) := x = 1. p[2](o9[0]:sbf) && o9[0]:sbf = 1|o9\\[0\\]:sbf = 1")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _def)
 	list(GET _case 2 _input)
-	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}_refused
-		"could not be read at the value the run chose"
+	list(GET _case 3 _value)
+	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}
+		"o5\\[0\\] := always ${_value}[\r\n]"
 		STDIN "${_def}.\\nrun 2 steps G(o5[t]:tau = i1[t]:tau && o6[t]:sbf = <:c>:sbf) && <:c>:sbf = 0\\n${_input}\\no8[0]:sbf = 0\\nq\\nq\\n"
-		FAIL_REGEX "o5\\[0\\] := (always )?(o7|o9)|Assertion|Aborted" REQUIRES bv)
+		FAIL_REGEX "could not be read|Assertion|Aborted" REQUIRES bv)
 endforeach()

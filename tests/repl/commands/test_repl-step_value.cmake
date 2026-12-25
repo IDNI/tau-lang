@@ -39,12 +39,13 @@ add_multiline_repl_test(step_value-read_one_step_later
 	STDIN "run 3 steps (G (o2[t]:sbf = i1[t]:sbf')) && (G ([t > 0] -> o3[t]:sbf = o2[t-1]:sbf)) && (G F (o1[t]:sbf = 0))\\nx\\ny\\nx\\nq\\nq\\n"
 	REQUIRES ltlsynt sbf)
 
-# after an update: from its second step on, and one of two
+# after an update: from its second step on, and one of two, where the side with the
+# first answers is played: x' for x, and 0 for 1, where the other one stays 1
 add_multiline_repl_test(step_value-of_an_update
 	"o2\\[2\\] := x'[\r\n].*o2\\[3\\] := y'[\r\n]"
 	STDIN "run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = 1)\\nG ([t > 0] -> o2[t]:sbf = i1[t]:sbf')\\nF\\nF\\nx\\nF\\ny\\nq\\nq\\n"
 	REQUIRES sbf)
 add_multiline_repl_test(step_value-of_a_union_update
 	"o2\\[1\\] := x'[\r\n].*o2\\[2\\] := x'[\r\n]"
-	STDIN "run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = i1[t]:sbf)\\n{ G (o2[t]:sbf = i1[t]:sbf') }:tau | { G (o2[t]:sbf = 0) }:tau\\nx\\nF\\nx\\nF\\nx\\nq\\nq\\n"
+	STDIN "run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:sbf = i1[t]:sbf)\\n{ G (o2[t]:sbf = i1[t]:sbf') }:tau | { G (o2[t]:sbf = 1) }:tau\\nx\\nF\\nx\\nF\\nx\\nq\\nq\\n"
 	REQUIRES sbf)

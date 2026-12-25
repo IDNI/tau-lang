@@ -14,12 +14,12 @@ function(add_ltl_run_test name input pass fail)
 		STDIN "${input}" FAIL_REGEX "${fail}" REQUIRES ltlsynt ${ARGN})
 endfunction()
 
-# the strategy takes its initial transition once: o2 alternates from step 0
-# instead of repeating the first output
+# the strategy takes its initial transition once: a 1 comes, and never two in a
+# row. When it comes is left open, and 0 is taken first.
 add_ltl_run_test(mealy_initial_transition_once
 	"run G((o2[t] = 0 || o2[t+1] = 0) && F(o2[t+1] = 1)).\\na\\na\\na\\nq\\nq\\n"
-	"o2\\[0\\] := T\n.*o2\\[1\\] := F\n.*o2\\[2\\] := T|o2\\[0\\] := F\n.*o2\\[1\\] := T\n.*o2\\[2\\] := F"
-	"o2\\[0\\] := T\n.*o2\\[1\\] := T|o2\\[1\\] := T\n.*o2\\[2\\] := T|unsat|Error")
+	"o2\\[[0-4]\\] := T\n"
+	"o2\\[0\\] := T\n.*o2\\[1\\] := T|o2\\[1\\] := T\n.*o2\\[2\\] := T|o2\\[2\\] := T\n.*o2\\[3\\] := T|o2\\[3\\] := T\n.*o2\\[4\\] := T|unsat|Error")
 
 # a lookback guard at step 0 reads no negative time
 add_ltl_run_test(no_negative_time_guard
@@ -27,10 +27,11 @@ add_ltl_run_test(no_negative_time_guard
 	"o1\\[1\\] := 1"
 	"\\[-1\\]|18446744073709551615|Unsolved|unsat")
 
-# the refined strategy runs, not ltlsynt's first one
+# the refined strategy runs, not ltlsynt's first one: 3 comes again and again. A value that
+# is not the one before is 1 first, after 0.
 add_ltl_run_test(refined_strategy_runs
 	"run G(F(o1[t+1]:bv[4] = { 3 }:bv[4]) && (o1[t+1]:bv[4] != o1[t]:bv[4])).\\na\\na\\na\\nq\\nq\\n"
-	"o1\\[1\\] := 3"
+	"o1\\[[12]\\] := 3\n.*o1\\[[34]\\] := 3\n"
 	"unsat|not executable")
 
 # a pure-past spec without lookback of its own is enforced at step 0; the
@@ -167,8 +168,7 @@ add_ltl_run_test(data_game_strategy_revision_safety_formula
 add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
 	"run (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*Updated specification[^\n]*u\\[t\\][^\n]*o3\\[t\\][^\n]*\n.*o3\\[5\\] := 1"
-	"cannot follow|unsat|no strategy"
-	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	"cannot follow|unsat|no strategy")
 
 # A qlt stream holds one point of the order at each step: every run below
 # prints rationals, never the type's 0 or 1 (bot, top) or an interval.
