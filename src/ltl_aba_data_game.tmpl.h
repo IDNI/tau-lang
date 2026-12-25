@@ -6566,8 +6566,9 @@ protected:
 			if (auto some = *bits; !pick(f, some)) bit = !bit;
 			c |= static_cast<size_t>(bit) << b;
 		}
-		return r.with_value(eval(f, *bits).value_or(false)
-			? pack_value_constant<node>(tid, c) : nullptr);
+		if (!eval(f, *bits).value_or(false)) return r.with_value(nullptr);
+		return r.with_value(c ? pack_value_constant<node>(tid, c)
+			: free_output_value<node>(tid));
 	}
 
 	bool own_rule(size_t s) const override { return w.has_named_codes(s); }
