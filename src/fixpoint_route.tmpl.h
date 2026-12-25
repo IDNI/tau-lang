@@ -830,8 +830,10 @@ void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
 					ready.push_back(bit);
 		for (const auto& bit : ready) put_bit(put_bit, bit);
 	};
-	for (tref f : l.read()) for (const auto& name : streams(f))
-		if (!is_remembered_bit_name(name)) put(name);
+	for (tref f : l.read())
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (const std::string& name = get_var_name<node>(v);
+				!is_remembered_bit_name(name)) put(name);
 	auto last = [&](tref f) -> size_t {
 		size_t at = 0;
 		for (const auto& name : streams(f))

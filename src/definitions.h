@@ -301,18 +301,15 @@ tref text_of(const rr<node>& own) {
 			tau::get(tau::main, main));
 }
 
-/// Puts the definitions @p given behind @p own, those of a text, but for one whose calls
-/// a recurrence of the text takes (takes_calls_of).
+/// Puts those of the definitions @p given behind @p own, those of a text, whose calls no
+/// definition of the text takes (defines_call).
 template <NodeType node>
 void add_given_definitions(rewriter::rules& own, const rewriter::rules& given) {
-	std::set<rr_sig> taken;
+	std::vector<rr_sig> heads;
 	for (const auto& [head, _] : own)
-		if (rr_sig sig = get_rr_sig<node>(head->get()); sig.offset_arity) {
-			sig.offset_arity = 0;
-			taken.insert(sig);
-		}
+		heads.push_back(get_rr_sig<node>(head->get()));
 	for (const rewriter::rule& rule : given)
-		if (!taken.contains(get_rr_sig<node>(rule.first->get())))
+		if (!defines_call(heads, get_rr_sig<node>(rule.first->get())))
 			own.push_back(rule);
 }
 

@@ -469,7 +469,7 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(some > 400);
 	}
 
-	// Among sets 0 alone comes before the others: {} where the step allows it.
+	// Among sets 0 comes first, then the least, then 1.
 	TEST_CASE("the first answers that are sets") {
 		sets_of_points s;
 		std::mt19937 rng(8);
@@ -481,12 +481,35 @@ TEST_SUITE("a rule updated by a rule") {
 		const auto first = s.r.first_outputs(s.r.disj(keeps, plays));
 		const auto only = s.r.first_outputs(plays);
 		const auto after = s.r.after(plays);
-		for (size_t round = 0; round < 200; ++round) {
+		// all of the input and not nothing; what the step before set or the input
+		const auto covers = s.r.minus(s.empty([&](size_t c) {
+				return (c >> s.in & 1) && !(c >> s.now & 1); }),
+			s.empty([&](size_t c) { return c >> s.now & 1; }));
+		const auto one_of = s.r.disj(plays, s.empty([&](size_t c) {
+			return (c >> s.now & 1) != (c >> s.before & 1); }));
+		const auto least = s.r.first_outputs(covers),
+			smaller = s.r.first_outputs(one_of);
+		size_t none = 0, inside = 0;
+		for (size_t round = 0; round < 2000; ++round) {
 			auto v = s.any_values(rng);
+			if (rng() % 2) v[s.now] = v[rng() % 2 ? s.in : s.before];
+			if (rng() % 8 == 0) v[s.now] = 255;
+			if (rng() % 8 == 0) v[s.in] = 0;
+			none += !v[s.in];
+			CHECK(s.holds(least, v)
+				== (v[s.now] == (v[s.in] ? v[s.in] : 255)));
+			const size_t both = v[s.in] & v[s.before];
+			if (both == v[s.in] || both == v[s.before]) {
+				++inside;
+				CHECK(s.holds(smaller, v) == (v[s.now] == both));
+			} else CHECK(s.holds(smaller, v) == (v[s.now] == v[s.in]
+				|| v[s.now] == v[s.before]));
 			CHECK(s.holds(first, v) == (v[s.now] == 0));
 			CHECK(s.holds(only, v) == (v[s.now] == v[s.in]));
 			CHECK(s.holds(after, v));
 		}
+		CHECK(none > 100);
+		CHECK(inside > 100);
 	}
 
 	// A rule with one step for each input, and a value is left out: the inputs alone

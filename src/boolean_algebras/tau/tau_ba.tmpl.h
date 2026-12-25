@@ -4083,6 +4083,8 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(fm.nso_rr));
 	if (tau::get(simp_fm).find_top(is<node, tau::ref>))
 		return r.with_value(false);
+	TAU_TRY(bool open_inside, has_open_tau_fm_in_constant<node>(simp_fm));
+	if (open_inside) return r.with_value(false);
 	const trefs& vars = get_free_vars<node>(simp_fm);
 	for (tref v : vars) {
 		const tau& t = tau::get(v);

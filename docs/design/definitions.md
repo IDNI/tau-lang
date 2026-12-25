@@ -14,14 +14,15 @@ g[0](y) := F. g[n](y) := !g[n-1](y).       n g[3](a)             T
                                            n g(a) fallback last  the value of a loop
 ```
 
-A call is short for the body of its rule. Three questions come before a call is written out,
-and each has one place in the code that answers it:
+A call is short for the body of its rule. Each question about it has one place in the code
+that answers it:
 
 | question | place |
 |---|---|
 | which rule takes this call? | `expansion_rules::rule_of` |
 | what is the text of a formula with calls? | `call_writer` |
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
+| what is the value of a call that a step of a recurrence makes? | `recurrence_values` |
 | what does a repeated state of a recurrence mean? | the end of `calculate_fixed_point` |
 
 A body gets its scope where it is called, and is checked there (`expand_calls_for_check`).
@@ -81,10 +82,10 @@ p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1})).
 p({1})      {1} = {0} || (o1[t-1]:sbf = 0 && ({0} = {0} || (o1[t-1]:sbf = 0 && T)))
 ```
 
-A call means the definition that its name had where the call was written, and it is short for
-the body. So a formula with calls means the text a user would type who writes each body in
-place of its call. `calls_written_out` gives this text. The checks of time and the start at
-step 0 read it, and say of a formula with calls what they say of the text.
+A command and all it calls are one text. A call means the nearest definition of its name, and
+it is short for the body. So a formula with calls means the text a user would type who writes
+each body in place of its call. `calls_written_out` gives this text. The checks of time and the
+start at step 0 read it, and say of a formula with calls what they say of the text.
 
 **Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
 reads a step before step 0. The same read behind a call has to be refused as well, and a fold
@@ -96,6 +97,11 @@ no say, and nobody could write it out: its recursion has no end. So a copy of th
 folded beside the text. A call that is gone from the copy and can come back to itself, or calls
 one that can, gets `T`, or `0` where a value stands. A read inside such a call does not matter:
 by hand nobody could write that text, since it has no end, so there is nothing to compare with.
+Names and indexes tell of most calls that they cannot come back. For the others the rules are
+followed that take the call and those in its body (`can_come_back`): with `a(x, x) := x = 0` and
+`a(x, y) := a(x, y)` the text of `a(0, 0)` ends, and that of `a(0, 1)` does not. A rule that is
+met again at the same indexes counts as a circle, whatever its arguments are by then. So the
+walk ends, and a call that would end after such a second visit gets `T` too.
 
 Every other call gets its body, also when it has no say. With `a():sbf := o1[t-1]` the question
 `sat G (a() = a())` is refused like `sat G (o1[t-1]:sbf = o1[t-1]:sbf)`.
@@ -109,8 +115,8 @@ growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each roun
 text, and that the same call stands in it is not noticed.
 
 **A constant of type tau.** Its value is asked for wherever a comparison with it is built, also
-while a definition that holds it is put in place. So `apply_defs_to_spec` gives it only the
-definitions of the session that its calls reach. With all of them, the definition that holds
+while a definition that holds it is put in place. So `apply_definitions_in_force` gives it only
+the definitions that its calls reach. With all of them, the definition that holds
 the constant would be among them, and building its body would ask for the constant again.
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
 refused like any other call that comes back to itself. A constant is known by its main formula
@@ -119,16 +125,35 @@ hold another one with the main formula `q()`, whose `q` is another.
 
 The session keeps a definition as it was read, so one that states no types has none. The
 constant and the definitions it calls are therefore typed as one text before any call is
-written out (`with_definitions_of_session`), as a command and the definitions it calls are.
+written out, as a command and the definitions it calls are.
 The other order, the calls first and then the types, has to keep every rule that depends on a
 type from being used in between: an order between terms, a constant without its value, the
 rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
 tau, and called beside a value of `sbf` it is refused inside braces as outside them.
 
-A definition of the command itself never reaches the session, so it is put into the constants
-of the command when that is read (`expand_enclosing_definitions`), at every depth: a constant
-inside a constant, and the literals of a set expression. Left there, a call would be taken by
-a definition of the session with the same head, and answer another question.
+The nearest definition is the constant's own, then one of the text around the constant, from
+the inside out, and last the session's. This holds for the calls in a body as well. With
+`foo(x) := x = 1` and `bar(x) := foo(x)` in the session, the constant in the command
+`foo(x) := x = 0. { G bar(0) }:tau != 0` calls the session's `bar`, and that calls the `foo` of
+the command. So such a constant is written out by all three lists at once, and not by one after
+the other: after the command's alone nothing in it would call `foo` yet, and the session's
+would bring their own.
+
+A definition of the command never reaches the session, so its constants are written out when
+the command is read (`expand_enclosing_definitions`), at every depth: a constant inside a
+constant, the literals of a set expression, and a constant in the body of a definition of the
+session that the command calls (`tau_spec::build` puts the two together). Only the outermost
+text does this. A constant inside it is read earlier, when nobody knows yet which definitions
+stand around, and so is a definition that is stored. Where no text around a constant states a
+definition, it stays as it is and asks the session when its value is asked for.
+
+The definitions of the session that a command does not call are not read with it
+(`definitions_read_with`). One that no longer types, or whose constant leads back to it, would
+refuse a command that has nothing to do with it. The library reads a text in the same way with
+the registered definitions that it calls (`registered_definitions_called`). Both look into the
+constants too (`calls_at_any_depth`), so each constant is written out when the text is read.
+Otherwise a value remembered for the tree of a constant would outlive the definition it was
+calculated with.
 
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
@@ -155,22 +180,36 @@ That no rule calls a later index would be enough for an end, and is not needed f
 `g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
 all the same. Nor does a fixed point need it.
 
-A fixed point is refused when a call at an index it is calculated from comes back to itself
-(`circle_from`, asked by `calculate_fixed_point`). Relations and indexes that it does not
-reach do not count. Only the rule that surely takes a call is followed. Where the arguments
-select the rule the expansion tells, as it does for every call at numbers: it refuses a
-formula it comes back to.
+A fixed point has no value when the value of one of its steps holds a call that needs its own.
+Which calls a value holds is told when all is put in: `T || f[n](x)` holds none. So a circle
+among relations and indexes that no step needs does not count, and no walk over names and
+indexes decides it. That walk (`circle_from`) serves only the check of a definition, which is
+read before its arguments are known.
 
 ## Fixed points and loops
 
-`calculate_fixed_point` enumerates the call at 0, 1, 2 and so on until the state of the
-recurrence repeats; its comment says what the state is.
+`calculate_fixed_point` asks for the value of the call at 0, 1, 2 and so on until the state of
+the recurrence repeats: the values that the next step can read.
 
-**An argument can select another rule at each step.** With a head `g[n](x, x)`, the rule that
-takes `g[n](k[n-1](x), 1)` depends on the value of `k` at the step before. That value is in the
-state, so equal states still have equal next steps. What the state has to hold are the calls of
-every rule of `g` that can take the call, not of one. Such an argument is brought to its value
-before it is compared, since `2 | 1` and `(2 | 1) | 1` are one.
+**Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
+stands in the body is calculated when it is met, and remembered. So the state holds the calls
+that some step has needed, and nobody has to say beforehand which these are. A step that reads
+further back than every one before it makes the state larger, and the search goes on with that.
+
+**A call is remembered at fresh arguments**, and its value gets the arguments put in:
+`f[n](x) := f[n-1](x + {1})` has one value at each index and not one for each argument. Two kinds
+of calls are different:
+
+- One of a relation that selects its rule by its arguments, such as `g[n](x, x)`. It is
+  remembered at the values of its arguments, which are calculated first, since `2 | 1` and
+  `(2 | 1) | 1` are one argument. The rule that takes `g[n](k[n-1](x), 1)` depends on the value of
+  `k` at the step before, and that value is in the state.
+- One whose value holds a fixed point at its argument. The fixed point at a variable can be the
+  default of a loop where it settles at the argument, so it waits until the argument is put in.
+
+**A call without a value** needs its own, or no rule takes it where the definitions leave it
+open. That is an error for a value that holds the call when all is put in. For every other value
+the reason stays in the report and is not printed.
 
 What the repeat says is told before any value is chosen:
 
@@ -191,12 +230,16 @@ ends the way back.
 
 - Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
   one head alone.
-- The body of a rule is put in by `expansion_pass` alone (a round, or one call for
-  `takers_of_call` and `call_writer`). It moves the numbers of the bound variables out of the way first: `ex 1`
-  of a body and `ex 1` around the call are the same name.
+- The body of a rule is put in by `expansion_pass` alone: in a round, or for one call
+  (`recurrence_values`, `call_writer`). It moves the numbers of the bound variables out of the
+  way first: `ex 1` of a body and `ex 1` around the call are the same name.
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
-- Indexes need not fall. Whatever needs an end of the calls asks `index_relation` for it.
+- Indexes need not fall. What one step of a fixed point needs has an end because each of its
+  calls is calculated once; the check of a definition asks `index_relation`.
+- A value of a recurrence is reduced only after every call in it has its value or surely has
+  none. Two values are compared as the representatives of their classes, so that what is
+  calculated from them depends on the class alone.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
@@ -211,12 +254,6 @@ ends the way back.
   The constant is one number for the whole query, so the call is what it is at each number
   under the condition that the constant is that number. Only a head that has the constant
   itself, `g[<:c>](x) := ...`, takes it.
-- A relation with a repeated parameter that hands an argument which moves on to itself
-  (`g[n](x, y) := g[n-1](x, y)` called as `g[n](k[n-1](x), 1)`) is refused: the argument
-  falls further behind at each step, so the calls the search has to follow have no end.
 - The fixed point of a rule that calls its own index is refused, also where the argument comes
   to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
-- A loop that hangs on a fixed point which a name without a definition leaves open, or on a
-  call that no rule covers, is given its default (the questions marked `open` in
-  `tests/repl/regressions/definitions.txt`).
 - The default of a loop is not told when it is not decided whether two of its steps differ.

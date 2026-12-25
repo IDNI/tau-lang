@@ -167,7 +167,10 @@ public:
 		steps asks;
 	};
 
-	explicit revision_rule(R& regions) : r(regions) {}
+	/// The outputs @p fixed never change, so values before a step that have others of
+	/// them are not near, however few of the rest differ.
+	explicit revision_rule(R& regions, group fixed = {})
+		: r(regions), fixed(std::move(fixed)) {}
 
 	/// What two rules ask of outputs that one of them ties together: the older
 	/// one and its update.
@@ -363,6 +366,7 @@ public:
 
 private:
 	R& r;
+	const group fixed;
 
 	// What gives way of the older rule `m` where the steps `now` are left.
 	void tell_changes(meeting& m, const steps& now, const group& outputs) {
@@ -511,7 +515,8 @@ private:
 				if (r.empty(none)) break;
 				region more = r.bottom();
 				for (size_t i = 0; i < r.past_outputs(); ++i)
-					more = r.disj(more, r.past(pasts, i));
+					if (!fixed.contains(r.past_of(i)))
+						more = r.disj(more, r.past(pasts, i));
 				pasts = std::move(more);
 				close = r.disj(close, r.conj(pasts, none));
 			}

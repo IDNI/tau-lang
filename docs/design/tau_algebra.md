@@ -254,7 +254,7 @@ first writes the calls out in each literal and joins the literals again
 (`with_calls_expanded`). A redefinition then changes the answer, as it should.
 
 A definition that states no types has none in the session. The constant that calls it is
-typed with it as one text before the call is written out (`with_definitions_of_session`).
+typed with it as one text before the call is written out (`apply_definitions_in_force`).
 What `a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
 write the second when there is no type.
 

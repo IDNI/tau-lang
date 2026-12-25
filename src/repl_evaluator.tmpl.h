@@ -696,43 +696,17 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 		->adt_streams.contains(root_sid);
 }
 
-// Whether a constant of type tau in @p n calls a function or a predicate, at
-// any depth, or may: a source not read yet and a history reference are not
-// looked into.
-template <NodeType node>
-bool constant_may_call(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		if (t.is(tau::history)) return true;
-		if (!t.is_ba_constant()) return false;
-		if (t.data() == 0) return t.children_size() > 0;
-		if (!is_spec_type<node>(t.get_ba_type())) return false;
-		bool calls = false;
-		std::visit([&](const auto& v) {
-			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>)
-				for (const htref& h : { v.term, v.nso_rr.main })
-					if (h && (tau::get(h->get()).find_top(
-							is<node, tau::ref>)
-						|| constant_may_call<node>(h->get())))
-							calls = true;
-		}, t.get_ba_constant());
-		return calls;
-	}) != nullptr;
-}
-
 // The definitions of the session, @p stored in @p places, that the command
 // @p fm, a formula, a term or a specification, is read with.
 // - None that one of the command's own takes the place of
 //   (definition_places): both kept would be two cases of one recurrence,
 //   refused when their types differ.
-// - None that the command does not call, directly or through another
-//   definition: the types of all that are joined are checked together, so
-//   one that no longer fits a definition it calls (`g(z:bv[2]) := h(z)`,
-//   once h is defined again over sbf) would refuse every later command, those
-//   that call neither included.
-// When a constant of type tau may call a definition, which one is not looked
-// for: all are given but the ones of the first kind.
+// - None that the command does not call, directly, through another
+//   definition or in a constant of type tau: the types of all that are joined
+//   are checked together, so one that no longer fits a definition it calls
+//   (`g(z:bv[2]) := h(z)`, once h is defined again over sbf) would refuse every
+//   later command, those that call neither included.
+// Where not every call is known, all are given but the ones of the first kind.
 template <NodeType node>
 std::vector<htref> definitions_read_with(std::vector<htref> stored,
 	definition_places<node> places, tref fm)
@@ -756,10 +730,10 @@ std::vector<htref> definitions_read_with(std::vector<htref> stored,
 		if (!ref) return stored;
 		defs.emplace_back(ref, hd->get());
 	}
-	auto called = definitions_reached<node>(calls_in<node>(root), defs);
-	if (constant_may_call<node>(root) || std::ranges::any_of(called,
-		[&](size_t i) { return constant_may_call<node>(defs[i].second); }))
-			return stored;
+	bool all = true;
+	auto calls_of = [&all](tref n) { return calls_at_any_depth<node>(n, all); };
+	auto called = definitions_reached<node>(calls_of(root), defs, {}, calls_of);
+	if (!all) return stored;
 	std::ranges::sort(called);
 	std::vector<htref> read;
 	for (size_t i : called) read.push_back(stored[i]);

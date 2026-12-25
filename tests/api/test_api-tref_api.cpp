@@ -413,6 +413,34 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(has_text(report_text(p), "expected :tau, found :sbf"));
 		CHECK(registered_rules() == with_q);
 	}
+	// The constant is the same tree under each definition, and a value that was
+	// calculated under the one before must not come back.
+	TEST_CASE_FIXTURE(api_fixture, "a constant means the definition that is "
+		"registered now")
+	{
+		registry_guard guard;
+		auto define = [](const char* def) {
+			REQUIRE(tau_api::get_predicate_def(def).has_value());
+		};
+		auto is_0 = [] {
+			auto term = tau_api::get_term(
+				"{ always called_in_a_constant(0:sbf) }:tau");
+			REQUIRE(term.has_value());
+			auto n = tau_api::normalize_term(term.value());
+			REQUIRE(n.has_value());
+			return tau::get(n.value()).equals_0();
+		};
+		define("called_in_a_constant(x:sbf) := x = 1");
+		CHECK(is_0());
+		define("called_in_a_constant(x:sbf) := x = 0");
+		CHECK(!is_0());
+		// behind a definition that stays
+		define("calls_another(x:sbf) := x = 1");
+		define("called_in_a_constant(x:sbf) := calls_another(x)");
+		CHECK(is_0());
+		define("calls_another(x:sbf) := x = 0");
+		CHECK(!is_0());
+	}
 	// A definition read raw (simplified = false) is kept raw, but checked
 	// like a typed one before it is registered.
 	TEST_CASE_FIXTURE(api_fixture, "a raw definition is checked against "

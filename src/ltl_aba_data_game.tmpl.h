@@ -1400,14 +1400,30 @@ struct code_window {
 	// after them, and fills `shift`: a variable of a region over the next
 	// step's window renamed to the variable of the same value as the current
 	// step reads it.
-	void layout() {
+	// With @p one_row the groups of one bit a value stand in one layer together, in
+	// the order of the streams: `i2 = 1 -> o2 = o1`, `i3 = 1 -> o3 = o2`, ... then
+	// takes a few nodes for each rule. With the inputs, each a group of its own,
+	// behind all outputs a region remembers which outputs are equal, 2^n nodes.
+	void layout(bool one_row = false) {
 		slot_of.clear();
+		// per stream, the first one of those it is laid out with
+		std::vector<size_t> with(streams.size());
+		size_t row = SIZE_MAX;
+		for (size_t s = 0; s < streams.size(); ++s) {
+			const size_t g = streams[s].group;
+			const bool one_bit = one_row && apart[g] <= 1
+				&& std::ranges::all_of(streams, [&](const stream& x) {
+					return x.group != g || x.width == 1; })
+				&& std::ranges::none_of(bound, [&](const auto& x) {
+					return streams[x.stream].group == g; });
+			with[s] = !one_bit ? g : row = std::min(row, s);
+		}
 		for (size_t g = 0; g < streams.size(); ++g) {
-			if (streams[g].group != g) continue;
+			if (with[g] != g) continue;
 			std::vector<size_t> members;
 			size_t layers = 0;
 			for (size_t s = g; s < streams.size(); ++s)
-				if (streams[s].group == g) {
+				if (with[s] == g) {
 					members.push_back(s);
 					layers = std::max(layers, streams[s].width);
 				}
@@ -2609,7 +2625,7 @@ std::optional<code_window> make_code_window(
 				- std::min(k, one));
 		}
 	}
-	w.layout();
+	w.layout(true);
 	rep.append(std::move(dq.rep));
 	return w;
 }
