@@ -289,6 +289,18 @@ trefs with_called_definitions(trefs own, const rewriter::rules& called) {
 	return own;
 }
 
+/// The main formula of @p own with the definitions it states, as one text. Two texts with
+/// the same main formula can mean different things by it.
+template <NodeType node>
+tref text_of(const rr<node>& own) {
+	using tau = tree<node>;
+	const tref main = own.main->get();
+	return own.rec_relations.empty() ? main
+		: tau::get(tau::spec, tau::get(tau::definitions,
+			with_called_definitions<node>({}, own.rec_relations)),
+			tau::get(tau::main, main));
+}
+
 /// Puts the definitions @p given behind @p own, those of a text, but for one whose calls
 /// a recurrence of the text takes (takes_calls_of).
 template <NodeType node>

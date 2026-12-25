@@ -762,6 +762,245 @@ side_of_a_union_whose_steps_are_over
 	> F
 	> F
 
+# An update that is a union goes on with the side for which the least gives way. The
+# order in which the sides are written says nothing: each pair is asked in both.
+
+side_that_breaks_a_memory_once
+	right o1 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_a_memory_once_written_last
+	right o1 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_a_tie_for_ever
+	right o1 0 0 1 1 1
+	right o2 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o2[t]:bv[1] = o1[t]:bv[1]) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1] && o2[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1] && o2[t]:bv[1] = {0}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_a_tie_for_ever_written_last
+	right o1 0 0 1 1 1
+	right o2 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o2[t]:bv[1] = o1[t]:bv[1]) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1] && o2[t]:bv[1] = {0}:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1] && o2[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_gives_way_at_one_step_of_a_tie
+	right o1 0 0 0 1 1
+	right o2 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o2[t]:bv[1] = o1[t]:bv[1]) && G ([t > 0] -> (o1[t-1]:bv[1] = o1[t]:bv[1] || o1[t]:bv[1] = o2[t-1]:bv[1]))
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1] || o2[t]:bv[1] = {1}:bv[1])
+	> G (o2[t-1]:bv[1] != o2[t]:bv[1] || o1[t-1]:bv[1] = {0}:bv[1]) && G (o1[t]:bv[1] = {1}:bv[1] || o2[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_gives_way_at_one_step_of_a_tie_written_last
+	right o1 0 0 0 1 1
+	right o2 0 0 1 1 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o2[t]:bv[1] = o1[t]:bv[1]) && G ([t > 0] -> (o1[t-1]:bv[1] = o1[t]:bv[1] || o1[t]:bv[1] = o2[t-1]:bv[1]))
+	> F
+	> F
+	> G (o2[t-1]:bv[1] != o2[t]:bv[1] || o1[t-1]:bv[1] = {0}:bv[1]) && G (o1[t]:bv[1] = {1}:bv[1] || o2[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1] || o2[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_a_rule_two_steps_back_once
+	right o1 0 0 1 0 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_a_rule_two_steps_back_once_written_last
+	right o1 0 0 1 0 1
+	> run 5 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_another_rule_later
+	right o1 0 0 1 1 1 1 1
+	right o2 0 0 0 0 0 0 0
+	> run 7 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1]) && G ([t < 4] || o2[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+side_that_breaks_another_rule_later_written_last
+	right o1 0 0 1 1 1 1 1
+	right o2 0 0 0 0 0 0 0
+	> run 7 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && G ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])
+	> F
+	> F
+	> G (o1[t]:bv[1] = {1}:bv[1]) && G ([t < 4] || o2[t]:bv[1] = {1}:bv[1])
+	> G (o1[t]:bv[1] = {1}:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Both sides change one output for ever. o1 comes first and takes the first value that a
+# side has.
+union_with_the_first_output_first
+	right o1 1 0 0
+	right o2 1 1 1
+	> run 3 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 0)
+	> G (o2[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+union_with_the_second_output_first
+	right o1 1 0 0
+	right o2 1 1 1
+	> run 3 steps G (u[t]:tau = (i1[t]:tau | i2[t]:tau)) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> G (o2[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# One side is played for every input. Both change o1 for an input; at input 0 they
+# answer 0 and 1.
+union_whose_sides_read_an_input
+	right o1 0 0 1 0 1
+	input i1 0 0 1 0 1
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps G (u[t]:tau = (i2[t]:tau | i3[t]:tau)) && G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = i1[t]:bv[1])
+	> G (o1[t]:bv[1] != i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+union_whose_sides_read_an_input_written_last
+	right o1 0 0 1 0 1
+	input i1 0 0 1 0 1
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps G (u[t]:tau = (i2[t]:tau | i3[t]:tau)) && G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] != i1[t]:bv[1])
+	> G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Both sides change one output. o1 = 0 is played, and the specification keeps the other
+# side too: with o2 = 0 it says nothing against o1 = 1.
+other_side_of_a_union_is_kept_for_the_next_update
+	right o1 1 0 0 1 1
+	right o2 1 1 1 0 0
+	right text Updated specification[^\n]*{[^{}]*o[12][^{}]*}[^{}]*\|[^{}]*{[^{}]*o[12][^{}]*}
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 0) }:tau
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+other_side_of_a_union_is_kept_written_first
+	right o1 1 0 0 1 1
+	right o2 1 1 1 0 0
+	right text Updated specification[^\n]*{[^{}]*o[12][^{}]*}[^{}]*\|[^{}]*{[^{}]*o[12][^{}]*}
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 1)
+	> { G (o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
 # o2 = o1[t-1] = 0 stays in force.
 update_repeats_a_rule_of_another_output
 	right o2 1 0 0 0 0
@@ -1576,6 +1815,19 @@ update_against_the_value_played_two_steps_before
 	> F
 	> F
 	> F
+
+# o1 must be 1 now. Beside an o1 that the old rules allow, 0, every o2 was right, so they say
+# nothing of o2 alone: no rule speaks of it, and the lines under the update say so.
+update_that_leaves_an_output_without_a_rule
+	open
+	right o1 0 1 1
+	right text Updated specification [^\n]*o1\[t\]:sbf = 1\)\n.*o2 is left without a rule
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf != 1 && (o1[t]:sbf & o2[t]:sbf) = 0)
+	> G (o1[t]:sbf = 1)
+	> F
+	> F
+	> q
+	> q
 
 rule_ahead_against_the_value_played
 	right o1 x x x 1 1 1
@@ -2475,7 +2727,6 @@ rule_with_once_beside_an_update_that_keeps_the_value
 # At step 2, the first step of the update, no step of it lies before, and the
 # rule keeps o1 = 7.
 update_that_reads_an_input_of_the_step_before_for_the_first_time
-	open
 	right o1 7 7 7
 	input i4 44 44 44 44 44
 	> i1:tau := in console
@@ -3366,3 +3617,71 @@ update_that_ties_for_one_input_after_another
 	> 5
 	> q
 	> q
+
+# Eight conditions, each with another value of o1 when it comes again: the
+# specification keeps the last value of each, so it names a condition where its
+# value holds and where it does not.
+conditions_that_come_again
+	right no Updated specification[^\n]*{ 1 }[^\n]*{ 1 }[^\n]*{ 1 }
+	right o1 100 101 102 103 104 105 20 21 22 23 24 25 28 29 30 31 32 36 32 119
+	> run 20 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[8] = i2[t]:bv[8]) && G (o2[t]:bv[8] = i1[t]:bv[8])
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {20}:bv[8])
+	> {1}
+	> {100}
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = {21}:bv[8])
+	> {2}
+	> {101}
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = {22}:bv[8])
+	> {3}
+	> {102}
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = {23}:bv[8])
+	> {4}
+	> {103}
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {24}:bv[8])
+	> {5}
+	> {104}
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] = {25}:bv[8])
+	> {6}
+	> {105}
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] = {26}:bv[8])
+	> {1}
+	> {106}
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] = {27}:bv[8])
+	> {2}
+	> {107}
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {28}:bv[8])
+	> {3}
+	> {108}
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = {29}:bv[8])
+	> {4}
+	> {109}
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = {30}:bv[8])
+	> {5}
+	> {110}
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = {31}:bv[8])
+	> {6}
+	> {111}
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {32}:bv[8])
+	> {1}
+	> {112}
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] = {33}:bv[8])
+	> {2}
+	> {113}
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] = {34}:bv[8])
+	> {3}
+	> {114}
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] = {35}:bv[8])
+	> {4}
+	> {115}
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {36}:bv[8])
+	> {5}
+	> {116}
+	> F
+	> {1}
+	> {117}
+	> F
+	> {5}
+	> {118}
+	> F
+	> {9}
+	> {119}

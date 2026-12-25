@@ -744,10 +744,11 @@ add_repl_test(start_at_zero-valid_equivalence_covered
 add_repl_test(start_at_zero-sat_equivalence_open
 	"sat (G o1[t-1] = 0) <-> (G o2[t] = 0)"
 	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
-# realizable takes no bound: the read is refused as before
-add_repl_test(start_at_zero-realizable_implication_refused
+# On every trace, whatever o1[t-2] = o1[t-2] says at steps 0 and 1, o2 is 1 at every
+# step or the left side fails (README "Lookback initialization").
+add_repl_test(start_at_zero-realizable_implication
 	"realizable (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
-	"o1\\[t-2\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|before step 0|Assertion|Segmentation fault")
 # a negated U beside a read back is asked at step 0: o2[0] = o3[0] = 0 meets
 # it
 add_repl_test(start_at_zero-negated_until_beside_read_back
@@ -797,10 +798,11 @@ add_repl_test(start_at_zero-user_mark_name_refused_alone
 # The update G(o1[t]:bv[2] > 0), written at step 2, takes effect at step 3,
 # its own step 0. The revised specification keeps it in that frame, beside
 # the running part that reads o2 one step back: it is printed reading o1 at
-# t (as o1[t] > 0 or the same o1[t] != 0), never at t-1, and o1 is nonzero
-# once the revision holds.
+# t (as o1[t] > 0 or the same o1[t] != 0), never at t-1. o1 is the least number
+# above 0 once the revision holds, and o2 takes the one that leaves o1 = o2[t-1]
+# an answer at the next step.
 add_multiline_repl_test(start_at_zero-revision_keeps_the_update_frame
-	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[4\\] := [123]\n"
+	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[3\\] := \\{ 1 \\}\no2\\[3\\] := \\{ 1 \\}\n.*o1\\[4\\] := \\{ 1 \\}\n"
 	STDIN "run 5 steps G([t > 0] -> (u[t] = i1[t] && o1[t]:bv[2] = o2[t-1]:bv[2])) .\\nF.\\nG(o1[t]:bv[2] > 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[t-1\\]:bv\\[2\\] (!=|>) 0|o1\\[4\\] := 0|no update was performed")
 

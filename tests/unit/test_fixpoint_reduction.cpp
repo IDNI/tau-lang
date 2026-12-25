@@ -171,6 +171,7 @@ public:
 		return y;
 	}
 	void tick() {}
+	size_t size() const { return 0; }
 	// x where the bits have these values
 	int known(int x, const std::map<int, bool>& bits) {
 		return replaced(x, [&](const atom_t& a) {

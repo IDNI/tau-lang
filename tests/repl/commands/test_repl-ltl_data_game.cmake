@@ -248,10 +248,11 @@ add_data_game_run_test(revision_starts_from_formula_regions
 	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Z'|X Y' \\| X Z'|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := (0|Y Z'|X' Y \\| Y Z')\n.*o2\\[5\\] := (0|X Z'|X Y' \\| X Z')\n.*o2\\[6\\] := (0|Y Z'|X' Y \\| Y Z')"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
-# the same over class codes: o2 stays nonzero, and Y after an i1 of X
+# the same over class codes: from step 3 on o2 is not 0. It is Y after an i1 of X, and
+# 1 after another one: of the values that are not 0 none is the least
 add_data_game_run_test(revision_starts_from_class_codes
-	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))) && (sometimes (o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y"
+	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))) && (sometimes (o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\n{X}\\nF.\\nq\\n"
+	"o2\\[2\\] := 0\n.*Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y\n.*o2\\[5\\] := 1\n.*o2\\[6\\] := Y\n"
 	"does not keep|is not won from|o2\\[[3-6]\\] := 0|no strategy|unsat")
 
 # The revision of a safety run reads the always part and the goals of an

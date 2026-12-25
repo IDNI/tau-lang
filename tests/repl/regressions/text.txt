@@ -30,6 +30,23 @@ conditional_with_a_type_before_its_colon
 	right text %1: .
 	> n q:bv[2] = {1}:bv[2] ? r:bv[2] = {2}:bv[2] : r = {3}:bv[2]
 
+# So does the one after a declared type: with y = z the first part holds.
+conditional_with_a_declared_type_before_its_colon
+	right T
+	> type A = sbf
+	> sat ex x:A ex y:A ex z:A ex w:A (x:A = 0 ? y = z:A : w = 0)
+
+# x is 1 where it is not 0, so both parts are 0 at x = 0 alone.
+conditional_with_a_declared_width_before_its_colon
+	right T
+	> type two = bv[2]
+	> valid all x:two (x = 0 ? x = {0}:two : x != {0})
+
+# In one text the declaration may stand before the conditional.
+conditional_with_a_type_that_its_own_text_declares
+	right T
+	> sat type A = sbf. ex x:A ex y:A ex z:A ex w:A (x:A = 0 ? y = z:A : w = 0)
+
 # x lies between z and y'.
 quantifier_over_a_meet_and_a_part_is_gone
 	right text %1: .

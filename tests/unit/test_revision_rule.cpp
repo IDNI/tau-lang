@@ -238,9 +238,11 @@ struct in_bits {
 		out.resize(t.outputs + 1, { false, width(t.values) });
 		return out;
 	}
-	in_bits(const table& t) : t(t), across((t.outputs + 1) * 6),
-		r(bdd, streams(t), 1, [this](size_t s, size_t k, size_t b) {
-			return static_cast<uint32_t>(b * across + s * 6 + k); }) {}
+	in_bits(const table& t) : in_bits(t, streams(t)) {}
+	in_bits(const table& t, const std::vector<bit_regions::stream>& of)
+		: t(t), across((t.outputs + 1) * 6), r(bdd, of, 1,
+			[this](size_t s, size_t k, size_t b) {
+				return static_cast<uint32_t>(b * across + s * 6 + k); }) {}
 
 	data_bdd::id is(size_t s, size_t k, size_t v) {
 		data_bdd::id out = data_bdd::T;
@@ -376,6 +378,82 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(asked > 500);
 		CHECK(forced > 150);
 		CHECK(staged > 50);
+	}
+
+	// The order of choice is 0, 1, 2, ... and then -1, -2, ... where a number can be below 0.
+	TEST_CASE("the first answers, and where a step leads to") {
+		std::mt19937 rng(7);
+		size_t some = 0;
+		for (size_t round = 0; round < 600; ++round) {
+			const table t(1 + rng() % 2, 4, 1 + rng() % 4);
+			const bool below_0 = rng() % 2;
+			auto streams = in_bits::streams(t);
+			for (auto& s : streams) s.below_0 = below_0 && s.bits == 2;
+			in_bits b(t, streams);
+			// the place of a number with two bits in the order of choice
+			auto turn = [&](size_t v) { return below_0 && v > 1 ? 5 - v : v; };
+			auto turns = [&](size_t p) {
+				size_t out = 0;
+				for (size_t k = 0; k < t.outputs; ++k)
+					out = out * t.values + turn(t.value(p, k));
+				return out;
+			};
+			auto input = [&](size_t x) { return t.inputs > 2 ? turn(x) : x; };
+			const region x = t.r.where([&](size_t, size_t, size_t) {
+				return rng() % 5 == 0; });
+			region first = t.r.bottom(), met = first, after = first;
+			std::tuple least{ SIZE_MAX, SIZE_MAX };
+			for (size_t p = 0; p < t.places; ++p) for (size_t i = 0; i < t.inputs; ++i)
+				for (size_t y = 0; y < t.places; ++y) if (x[t.at(p, i, y)]) {
+					least = std::min(least, { turns(p), input(i) });
+					bool before = false;
+					for (size_t z = 0; z < t.places; ++z) before = before
+						|| (x[t.at(p, i, z)] && turns(z) < turns(y));
+					first[t.at(p, i, y)] = !before;
+				}
+			met = t.r.where([&](size_t p, size_t i, size_t) {
+				return std::tuple{ turns(p), input(i) } == least; });
+			after = t.r.where([&](size_t from, size_t, size_t) {
+				for (size_t p = 0; p < t.places; ++p)
+					for (size_t i = 0; i < t.inputs; ++i)
+						if (x[t.at(p, i, from)]) return true;
+				return false;
+			});
+			const auto all = b.region_of(t.r.top()), of = b.region_of(x);
+			// the input of the step before, which no rule reads, comes first too
+			std::vector<bool> unread(b.across * 2 + 2);
+			for (size_t k = 0; k < b.r.streams[0].bits; ++k)
+				unread[b.r.var(0, 1, k)] = true;
+			auto same = [&](data_bdd::id got, const region& right) {
+				return b.bdd.conj(b.bdd.quantify(got, unread, true), all)
+					== b.region_of(right);
+			};
+			CHECK(same(b.r.first_outputs(of), first));
+			CHECK(same(b.r.first_met(of), met));
+			CHECK(same(b.r.after(of), after));
+			some += !t.r.empty(x);
+		}
+		CHECK(some > 400);
+	}
+
+	// Among sets 0 alone comes before the others: {} where the step allows it.
+	TEST_CASE("the first answers that are sets") {
+		sets_of_points s;
+		std::mt19937 rng(8);
+		// what the step before set is kept or taken away, or the input is played
+		const auto keeps = s.empty([&](size_t c) {
+			return (c >> s.now & 1) && !(c >> s.before & 1); });
+		const auto plays = s.empty([&](size_t c) {
+			return (c >> s.now & 1) != (c >> s.in & 1); });
+		const auto first = s.r.first_outputs(s.r.disj(keeps, plays));
+		const auto only = s.r.first_outputs(plays);
+		const auto after = s.r.after(plays);
+		for (size_t round = 0; round < 200; ++round) {
+			auto v = s.any_values(rng);
+			CHECK(s.holds(first, v) == (v[s.now] == 0));
+			CHECK(s.holds(only, v) == (v[s.now] == v[s.in]));
+			CHECK(s.holds(after, v));
+		}
 	}
 
 	// A rule with one step for each input, and a value is left out: the inputs alone

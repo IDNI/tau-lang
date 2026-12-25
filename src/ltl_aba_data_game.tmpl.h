@@ -4908,6 +4908,8 @@ struct data_game_strategy {
 		for (size_t s : outputs) {
 			if (w[s][0]) continue;
 			if (!sink) {
+				TAU_TRY(w[s][0], first_number(at, w, s));
+				if (w[s][0]) continue;
 				std::optional<values> sol;
 				for (tref point : points_in_order(p, w, s, t)) {
 					TAU_TRY(sol, left(s, point));
@@ -5284,6 +5286,10 @@ protected:
 	virtual result<tref> values_left(size_t i, const window& w, size_t s,
 		tref x) = 0;
 	virtual bool together() const { return true; }
+	// The first number among them, of 0, 1, 2, ... and then -1, -2, ...
+	// (nearest_number), where the strategy knows it without a solver, else nullptr.
+	virtual result<tref> first_number(size_t, const window&, size_t) {
+		return result<tref>{ tref{} }; }
 	// Whether the values of stream `s` are points that only equality tells apart.
 	// Such an output has a rule of its own (docs/design/strings.md, "Which string a
 	// program gives") and is chosen before the others, the shorter name first.
@@ -6542,6 +6548,33 @@ protected:
 			if (seen.insert(one).second) any = tau::build_wff_or(any, one);
 		}
 		return r.with_value(any);
+	}
+
+	// Told from the bits: from the highest one down each is 0 where that leaves an
+	// answer, and below 0 it is 1. nullptr where the moves read more than the bits of
+	// `s` beside what is known, and for a float, whose bits do not count up.
+	result<tref> first_number(size_t i, const window& all, size_t s) override {
+		result<tref> r;
+		const size_t n = w.streams[s].modular, tid = streams[s].tid;
+		const bool below_0 = n && has_signed_reading<node>(tid);
+		if (!n || (below_0 && pack_type_of_reading<node>(tid, true,
+			static_cast<unsigned short>(n)) != tid)) return r.with_value(nullptr);
+		const window win = values_read(with_unread_sets(all), i);
+		TAU_TRY(auto bits, encode(win));
+		const data_bdd::id f = left_to(i, s, win);
+		if (!bits || bdd.full || std::ranges::any_of(read_beside(f, *bits),
+			[&](uint32_t x) { return x >= w.code_vars()
+				|| w.slot(x) != std::pair{ s, size_t{0} }; }))
+					return r.with_value(nullptr);
+		size_t c = 0;
+		for (size_t b = n; b--; ) {
+			int& bit = (*bits)[w.var(s, 0, b)];
+			bit = below_0 && c >> (n - 1) & 1;
+			if (auto some = *bits; !pick(f, some)) bit = !bit;
+			c |= static_cast<size_t>(bit) << b;
+		}
+		return r.with_value(eval(f, *bits).value_or(false)
+			? pack_value_constant<node>(tid, c) : nullptr);
 	}
 
 	result<bool> choose_before(typename base::place& p,

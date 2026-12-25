@@ -135,3 +135,17 @@ TEST_SUITE("ba_constants pooling") {
 		CHECK( ca.value() == variant<bv, Bool>(Bool(true)) );
 	}
 }
+
+TEST_SUITE("the text of a value") {
+	// A statement is not tried as a term first (read_tau_constant).
+	TEST_CASE("a = outside braces, quoted texts and comments makes a statement") {
+		for (const char* text : { "G (o1[t]:sbf = 0)", "o1[0] != i1[0]",
+			"{ {x}:sbf = 0 }:tau = o1[t]", "a <= b", "f(x) := x. f(1) = 1",
+			"o1[t] = \"a\"", "# a\no1[0] = 0" })
+				CHECK_MESSAGE( is_statement(text), text );
+		for (const char* text : { "", "1", "F.", "{ o1[t] = 0 }:tau",
+			"{ G (o1[t] = 0) }:tau | { T }:tau'", "{ \"} = {\" }:str",
+			"\"a = b\"", "{ T }:tau # a = b", "{ a = b", "G p" })
+				CHECK_MESSAGE( !is_statement(text), text );
+	}
+}

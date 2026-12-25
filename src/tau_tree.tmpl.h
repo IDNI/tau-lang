@@ -770,15 +770,17 @@ void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 	bool lookbacks);
 
 /**
- * @brief The formula @p fm of a run, started at step 0, with its always
- * statements delayed one by one where updates need it, and started again, since
- * a delayed statement reads back. A shared delay makes a rule beside one that
- * reads ahead speak of a step already played, and an update at that step takes
- * it away. @p fm itself when it takes no updates (it has no stream `u`), reads
- * nothing ahead or still holds a call.
+ * @brief The formula @p fm, which a decision or a run takes from step 0, with
+ * each statement that reads ahead delayed by itself (delay_alone) and started at
+ * step 0 again, since a delayed statement reads back. With one delay for all, a
+ * rule beside one that reads k steps ahead would remember k steps of its own
+ * streams, and would speak of a step already played, where an update takes it
+ * away. @p fm itself when it reads nothing ahead, still holds a call, or has a
+ * statement that cannot be delayed so. With @p mark a read before step 0 that
+ * stays open becomes a mark (zero_open_mark) and does not refuse the formula.
  */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm);
+result<tref> delay_and_start(tref fm, bool mark = false);
 
 /**
  * @brief The formula @p fm, which a decision or a run takes over infinite

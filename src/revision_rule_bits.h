@@ -33,7 +33,12 @@ namespace idni::tau_lang {
 /// What a region of either kind is made of: the operations that need no order.
 struct step_regions {
 	using region = data_bdd::id;
-	struct stream { bool input; size_t bits; };
+	struct stream {
+		bool input;
+		size_t bits;
+		/// whether the highest bit says that a number is below 0
+		bool below_0 = false;
+	};
 	/// Values of an atomless algebra that comparisons relate to each other: constants,
 	/// then those of `slots` (stream, steps back), and one more that no rule reads.
 	struct set_values {
@@ -132,6 +137,34 @@ struct step_regions {
 	region past(region x, size_t i) {
 		return at(x, i / depth, i % depth + 1, true); }
 
+	/// The steps of @p x whose outputs come first in the order of choice, for the same
+	/// values before and inputs. Among sets only 0 comes before the others.
+	region first_outputs(region x) {
+		std::vector<std::pair<size_t, size_t>> of;
+		for (size_t s : outs) of.emplace_back(s, 0);
+		return first(x, of);
+	}
+	/// The steps of @p x after the first values before in that order, the oldest ones
+	/// first, and for the first inputs then.
+	region first_met(region x) {
+		std::vector<std::pair<size_t, size_t>> of;
+		for (size_t k = depth + 1; k--; ) for (size_t s = 0; s < streams.size(); ++s)
+			if (k || streams[s].input) of.emplace_back(s, k);
+		return first(outputs(x, true), of);
+	}
+
+	/// The values before a step that a step of @p x leads to.
+	region after(region x) {
+		// those that nothing reads one step later are over
+		auto over_then = [&](size_t s, size_t k) {
+			return k == depth || std::ranges::any_of(sets, [&](const set_values& g) {
+				return g.value(s, k) != g.spare() && g.value(s, k + 1) == g.spare();
+			});
+		};
+		return moved(over(x, true, over_then), [&](size_t s, size_t k) {
+			return k > depth || over_then(s, k) ? k : k + 1; });
+	}
+
 	void tick() const {}
 
 protected:
@@ -182,6 +215,30 @@ protected:
 			return there;
 		}, at);
 		return composed(x, at);
+	}
+	// The first ones of `x` in the order of choice by the values `of` (stream, steps
+	// back), one after the other.
+	region first(region x, const std::vector<std::pair<size_t, size_t>>& of) {
+		for (size_t i = 0; i < of.size(); ++i) {
+			auto prefer = [&](region wanted) {
+				const region some = conj(x, wanted), there = over(some, true,
+					[&](size_t s, size_t k) { return std::find(of.begin()
+						+ static_cast<std::ptrdiff_t>(i), of.end(),
+						std::pair{ s, k }) != of.end(); });
+				x = disj(some, minus(x, there));
+			};
+			const auto& [s, k] = of[i];
+			for (const set_values& g : sets) if (const size_t v = g.value(s, k);
+				v != g.spare()) prefer(neg(some_cell(g, [&](size_t c) {
+					return c >> v & 1; })));
+			const size_t n = streams[s].bits;
+			for (size_t b = n; b--; ) {
+				const region one = bdd.var(var(s, k, b));
+				prefer(streams[s].below_0 && b + 1 < n
+					? bdd.iff(one, bdd.var(var(s, k, n - 1))) : bdd.neg(one));
+			}
+		}
+		return x;
 	}
 	// Whether `x` hangs on a value of `g`.
 	bool reads(region x, const set_values& g, size_t value) {
@@ -306,8 +363,12 @@ struct bit_regions : step_regions {
 		: step_regions(bdd, std::move(of), depth, std::move(var), {}, copies) {}
 
 	/// The steps of @p here, and those of @p go that lead to a step of either for
-	/// all inputs to come; nullopt where both the inputs and the outputs can choose.
+	/// all inputs to come; nullopt where both the inputs and the outputs can choose,
+	/// and where no step reads one before: every step is followed by the same ones then.
 	std::optional<region> for_ever(region here, region go) {
+		auto before = [](size_t, size_t k) { return k > 0; };
+		if (!reads_some(here, before) && !reads_some(go, before))
+			return std::nullopt;
 		if (reads_input(here) || reads_input(go)) {
 			const region on = minus(go, outputs(here, true));
 			if (!one_each(on)) return std::nullopt;
@@ -393,12 +454,17 @@ private:
 	region copy_now(region x, size_t c, bool in, bool some) {
 		return over(x, some, [&](size_t s, size_t k) {
 			return k == c * apart && streams[s].input == in; }); }
-	bool reads_input(region x) const {
+	// Whether `x` hangs on a value with which(stream, steps back).
+	template <typename Which>
+	bool reads_some(region x, Which&& which) const {
 		const auto read = bdd.support(x);
 		bool any = false;
-		each_bit([&](size_t s, size_t, uint32_t v, size_t) {
-			any = any || (streams[s].input && read.contains(v)); });
+		each_bit([&](size_t s, size_t k, uint32_t v, size_t) {
+			any = any || (which(s, k) && read.contains(v)); });
 		return any;
+	}
+	bool reads_input(region x) const {
+		return reads_some(x, [&](size_t s, size_t) { return streams[s].input; });
 	}
 
 	// `x` with the values of its first copy read in the copy `first`, and those of

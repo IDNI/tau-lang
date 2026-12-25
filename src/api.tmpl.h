@@ -2390,9 +2390,6 @@ rewriter::rules registered_definitions_called(tref fm,
 template <NodeType node>
 tref calls_typed_as_registered(tref fm);
 
-template <NodeType node>
-tref join_registered_definitions(tref fm);
-
 // A normal form of @p expr: simplified with the registered definitions it
 // calls (join_registered_definitions), its definitions applied, then
 // @p on_wff for a formula and @p on_bf for a term; @p name names the form
@@ -2609,7 +2606,6 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	if (!refuse_unresolved) {
 		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
-		TAU_TRY(normal, refuse_value_as_formula<node>(normal, false));
 		return r.with_value(normal);
 	}
 	// normalizer(nso_rr) in two parts, with the check between them: the
@@ -4448,43 +4444,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					is_over_time<node>(as_given)));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
-		// A formula a decision takes over infinite traces was started at
-		// step 0 when it was read (start_reads_at_zero): each statement
-		// holds from step 0, and the parts the start writes say the same
-		// from any start up to their deepest lookback. The forward shift
-		// that follows delays the always statements as one group with one
-		// start, the deepest lookback k of the always part, which sat and
-		// realizable merge into one (flatten_always_conjuncts):
-		// `always o1[t+1] = 1` is read as `always o1[t] = 1` from step 1,
-		// with a literal that reads t-1. Each always conjunct is checked
-		// with an anchor at k, so dropping the conjunct that reads k does
-		// not start the others earlier: without the anchors a subset could
-		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces every conjunct starts
-		// at step 0 and needs none (body_max_lookback). The core
-		// prints the conjuncts of the formula as it was given.
-		auto always_body = [](tref c) -> tref {
-			const auto& t = tau::get(c);
-			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-		};
-		int_t k = 0;
-		for (tref c : cs)
-			if (tref b = always_body(c))
-				k = std::max(k, body_max_lookback<node>(b));
-		// A conjunct with no stream of its own at a relative step (it
-		// reads fixed steps, or the step in a time constraint, only) is
-		// anchored on a stream of the formula: k > 0, so the conjunct
-		// that reads k has one. Unanchored, `always [t >= 1]` would be
-		// checked from step 0, where it fails.
-		trefs checked = cs;
-		for (tref& c : checked)
-			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k) {
-				tref a = lookback_anchor<node>(b, k);
-				if (!a) a = lookback_anchor<node>(fm, k);
-				if (!a) continue;
-				use_hooks_guard<node> hooks_off(false);
-				c = tau::build_wff_always(tau::build_wff_and(b, a));
-			}
 		// An undecided sub-check is a losing candidate, not a failure of
 		// the core: its error is demoted to a warning in its own scope and
 		// its conjunct stays.
@@ -4528,15 +4487,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
 		for (size_t i = 0; i < cs.size() && cs.size() > 1; ) {
-			trefs rest, rest_checked;
+			trefs rest;
 			for (size_t j = 0; j < cs.size(); ++j)
-				if (j != i) {
-					rest.push_back(cs[j]);
-					rest_checked.push_back(checked[j]);
-				}
-			if (auto c = conflicts(rest_checked); c && *c) {
+				if (j != i) rest.push_back(cs[j]);
+			if (auto c = conflicts(rest); c && *c) {
 				cs = std::move(rest);
-				checked = std::move(rest_checked);
 				continue;
 			}
 			++i;
@@ -5662,37 +5617,6 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 		return r.with_assert_check_value(
 			rewriter::replace<node>(expr, main, pinned));
 	});
-}
-
-// @p fm, a formula, a term or a spec root whose main is a formula, as a
-// spec root whose definitions also hold the definitions of @p registered
-// that it calls (registered_definitions_called); @p fm itself when it
-// calls none. A registered head is untyped (get_definition), and a call
-// that inference types no longer matches it: joined, the two are typed
-// together, as a spec types its own definitions and the REPL its session
-// definitions.
-template <NodeType node>
-tref join_registered_definitions(tref fm, const rewriter::rules& registered)
-{
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	const rewriter::rules called =
-		registered_definitions_called<node>(fm, registered);
-	if (called.empty()) return fm;
-	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	trefs defs;
-	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
-	return tau::get(tau::spec, tau::get(tau::definitions,
-		with_called_definitions<node>(std::move(defs), called)),
-		tau::get(tau::main, main));
-}
-
-// join_registered_definitions with the definitions registered now.
-template <NodeType node>
-tref join_registered_definitions(tref fm) {
-	return join_registered_definitions<node>(fm,
-		definitions<node>::instance().get_sym_defs());
 }
 
 // @p fm, inferred, with each call of a definition of @p rules typed as the

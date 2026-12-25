@@ -588,8 +588,9 @@ private:
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
 	/// @p text with its names marked for the parse (declared_names.h): the
-	/// streams and the definitions of the session, and those it states.
-	static std::string names_marked(const std::string& text);
+	/// streams, the definitions and the types of the session, and those it
+	/// states.
+	std::string names_marked(const std::string& text) const;
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
@@ -661,9 +662,10 @@ private:
 	/// apart. Such an entry that was derived from a formula that reads at
 	/// another step (H_relative) is refused. A solver, for which a read is a
 	/// value (reads_as_written), gets no constraint of a read
-	/// (where_all_reads_exist). An entry typed alone keeps a quantifier whose
-	/// value a stream keeps as written; every command but those that keep it
-	/// too (quantified_values_as_written) gets the stream in its place.
+	/// (where_all_reads_exist), nor the start of a formula that reads ahead. An
+	/// entry typed alone keeps a quantifier whose value a stream keeps as
+	/// written; every command but those that keep it too
+	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
 	/// @brief Whether the entry at 0-based position @p pos was stored while
@@ -684,9 +686,9 @@ private:
 	/// the entry (H_relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
-	/// @brief Whether @p fm, or a definition it calls, holds a relative
-	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
-	/// the offsets of a call.
+	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
+	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
+	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
 	/// @brief The 0-based positions of the history entries that @p fm
 	/// names as history references.
@@ -739,8 +741,8 @@ private:
 	/// @param as_written As in tau_spec::keep_as_written.
 	/// @param failure When given, receives the report of a failure, which
 	/// is then not printed.
-	/// @param run The formula is the one a run takes, started at step 0
-	/// (nso_rr_apply_to_run).
+	/// @param run The formula is one that a decision or a run takes from
+	/// step 0 (nso_rr_apply_to_run).
 	/// @return The applied formula or term, or nullptr (with the report
 	/// printed, or in @p failure) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false,
@@ -778,9 +780,7 @@ private:
 	/// explain, run, and ltl, which prints realizable's verdict): over
 	/// infinite traces it refuses a formula that names an entry
 	/// H_relative marks.
-	/// @param run The command is `run`, over infinite traces (get_applied()).
-	tref get_spec_as_written(tref arg, bool start_at_zero = false,
-		bool run = false) const;
+	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
 	/// its forward references were shifted (H_before_shift); the entry

@@ -1314,13 +1314,44 @@ fixed_point_that_calls_a_constant_index
 	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
 	> normalize f(0)
 
-# Nothing says which of the rules of f the constant stands for.
+# No number is known for c, so nothing says how many steps f takes.
 recurrence_called_at_a_constant_index
-	open
-	flags --time-limit 3
-	right no limit reached
+	right refused
+	right text constant whose value is not known
 	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x)
 	> n f[<:c>](0:sbf)
+
+# g is F at 0 and T at every other index, and c may be 0: the rule for n does not take the call.
+valid_of_a_call_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> valid g[<:c>](0:sbf)
+
+sat_of_a_negated_call_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> sat !g[<:c>](0:sbf)
+
+call_at_a_constant_index_less_one_in_a_definition
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T. p(x:sbf) := g[<:c> - 1](x)
+	> valid p(0:sbf)
+
+call_at_a_constant_index_inside_a_constant
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> valid { g[<:c>](0:sbf) }:tau = 1
+
+fixed_point_of_a_rule_that_calls_another_at_a_constant_index
+	right refused
+	right text constant whose value is not known
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> f[0](x:sbf) := T. f[n](x:sbf) := f[n-1](x) && g[<:c>](x)
+	> valid f(0:sbf)
 
 # T, F, F, T, F, T: the first F is followed by another one, so the values go round from
 # step 2 on.
@@ -2098,3 +2129,332 @@ guarded_read_behind_a_call_that_falls_away
 	> a() := [t > 0] -> o1[t-1]:sbf = 0
 	> b(y:sbf) := y = 0 || a()
 	> sat G b(0:sbf)
+
+# A constant applies the definitions its calls reach, and no other one of the session.
+constant_in_a_definition_calls_another_definition
+	right T
+	> p(x:bv[4]) := x = {0}
+	> q(x) := x = { p({0}:bv[4]) }:tau
+	> valid q(1)
+
+constant_in_a_definition_calls_another_definition_that_is_false
+	right F
+	> p(x:bv[4]) := x = {0}
+	> q(x) := x = { p({1}:bv[4]) }:tau
+	> valid q(1)
+
+two_definitions_that_each_hold_a_constant_with_a_call
+	right T
+	> p(x:sbf) := x = 0
+	> q(x:tau) := x = { always p(o1[t]:sbf) }:tau
+	> r(x:tau) := x = { always p(o1[t]:sbf) || p(1) }:tau
+	> valid all x:tau (q(x) <-> r(x))
+
+# A redefinition counts from then on, also in the constant it holds itself.
+definition_that_comes_back_to_itself_through_its_constant
+	right refused
+	right text comes back to itself
+	> p(x:tau) := x = 0
+	> p(x:tau) := x = { always p(0) }:tau
+	> sat { always p(0) }:tau != 0
+
+two_definitions_that_come_back_through_their_constants
+	right refused
+	right text comes back to itself
+	> p() := T
+	> q() := { p() }:tau = 1
+	> p() := { q() }:tau = 1
+	> valid q()
+
+definition_that_stood_before_in_the_constant_of_another
+	right T
+	> p() := T
+	> q() := { p() }:tau = 1
+	> p() := { F }:tau = 0
+	> valid q()
+
+# A function without a definition is no Boolean function of a number: a later definition may add.
+number_in_a_call_without_a_definition_stays_there
+	right text %[0-9]+: q\(y(:bv\[2\])?\)(:bv\[2\])?\n
+	> n q(y:bv[2]):bv[2]
+
+call_without_a_definition_in_mnf_is_given_one_later
+	right T
+	> mnf q(o1[t]:bv[2]):bv[2]
+	> q(x:bv[2]):bv[2] := x + {1}
+	> valid G %1 = o1[t] + {1}
+
+number_beside_a_call_with_itself_stays_there
+	right text q\(y
+	> mnf q(y:bv[2]):bv[2] & y = 0
+
+argument_of_a_call_with_a_fallback_stays_there
+	right no q\(0
+	> n q(y:sbf):sbf fallback 0
+
+# Over sbf it is one, given by its values at 0 and 1.
+argument_of_a_function_over_sbf_is_read_at_0_and_1
+	right text q\(0
+	> n q(y:sbf):sbf
+
+# The index n-1 of a recurrence reads no earlier step, so its value can be asked again.
+result_of_a_recurrence_is_asked_again
+	right T
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := r[n-1](x)
+	> n r[2](0:sbf)
+	> sat %1
+
+result_that_is_a_recurrence_over_an_output_is_asked_again
+	right F
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := r[n-1](x)
+	> n G r[2](o1[t]:sbf)
+	> valid %1
+
+recurrence_that_reads_a_step_back_is_not_asked_again
+	right refused
+	> r[0](x:sbf) := o1[t-1]:sbf = x
+	> r[n](x:sbf) := r[n-1](x)
+	> n G r[2](0:sbf)
+	> sat %1
+
+# The x of the quantifier is not the x of the stored line, so to quantify is no advice.
+quantifier_around_a_stored_line_with_a_free_variable
+	right refused
+	right text x is a free variable of %1
+	right no quantify it
+	> x:sbf = 0 && x != 0
+	> sat ex x:sbf %1
+
+free_variable_beside_a_stored_line_without_one
+	right refused
+	right text y is a free variable: quantify it
+	> ex x:sbf x = 0
+	> sat %1 && y:sbf = 0
+
+# p is true or false, so p(y) is no value that could be 0. A call that nobody can write
+# out is no result.
+formula_called_as_a_value_is_refused_by_normalize
+	right refused
+	right text the call stands where a value is expected
+	> p(x:sbf) := x = 0
+	> normalize p(y:sbf) = 0
+
+formula_called_as_a_value_is_refused_by_dnf
+	right refused
+	right text the call stands where a value is expected
+	> p(x:sbf) := x = 0
+	> dnf p(y:sbf) = 0
+
+formula_called_as_a_value_is_refused_by_qelim
+	right refused
+	right text the call stands where a value is expected
+	> p(x:sbf) := x = 0
+	> qelim ex y:sbf p(y) = 0
+
+formula_called_as_a_value_is_refused_in_a_constant
+	right refused
+	right text the call stands where a value is expected
+	> p(x:sbf) := x = 0
+	> normalize { p(0:sbf) = 0 }:tau != 0
+
+# foo is only a call, so it is what bar is: a formula or a value.
+definition_that_is_only_a_call_can_be_a_value
+	right text %1: bar\(1\)
+	> foo(a) := bar(a)
+	> baz(x) := x
+	> normalize baz(foo(1))
+
+# The constant is asked for before it has a value.
+constant_that_is_not_read_yet_is_not_asked_for_its_value
+	right no constant id is invalid
+	right T
+	> p() := o1[t] < {2}
+	> sat (G p()) && o1[0]:bv[2] = {1}:bv[2]
+
+# The body has its types from the constant before the fixed point is calculated: over
+# bv[2] {1}' is 2.
+recurrence_with_a_complement_of_a_number_in_a_constant
+	right T
+	> r[0]() := o1[t] = {1}'
+	> r[n]() := r[n-1]()
+	> sat { (G r()) && o1[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+recurrence_with_a_complement_of_a_number_in_a_constant_broken
+	right F
+	> r[0]() := o1[t] = {1}'
+	> r[n]() := r[n-1]()
+	> sat { (G r()) && o1[0]:bv[2] = {1}:bv[2] }:tau != 0
+
+# A definition has the types of its own text. k is of type tau, in braces as outside them.
+function_of_type_tau_beside_sbf_in_a_constant
+	right refused
+	> k() := 1
+	> sat { o1[0]:sbf = k() }:tau != 0
+
+function_of_type_tau_beside_sbf
+	right refused
+	> k() := 1
+	> sat o1[0]:sbf = k()
+
+# The definitions of a command go before those of the session in every constant of it, at
+# any depth: foo(x) is x = 0 here, though the session's is x = 1.
+constant_in_a_constant_takes_the_definition_of_the_command
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(0:sbf) }:tau != 0) }:tau != 0
+
+constant_in_a_constant_takes_the_definition_of_the_command_broken
+	right F
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { G (o4[t]:sbf = 1 && { G foo(1:sbf) }:tau != 0) }:tau != 0
+
+# Every program breaks G foo(1) and meets F foo(0), so the union is not empty and the
+# complement of G foo(0), which every program meets, is.
+set_expression_takes_the_definition_of_the_command
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { (G foo(1:sbf)) ||| (F foo(0:sbf)) }:tau != 0
+
+complement_takes_the_definition_of_the_command
+	right F
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { -(G foo(0:sbf)) }:tau != 0
+
+# p(0) asks whether the constant is empty, and the constant asks p(0).
+definition_of_a_command_that_comes_back_through_its_constant
+	right refused
+	right text comes back to itself
+	> sat p(x:sbf) := x = 1 || { G p(0:sbf) }:tau != 0. p(0:sbf)
+
+# The main formula of both constants is q(), and each constant states its own q. No
+# definition comes back to itself. A program with o1 = 1 exists, so the inner constant is
+# not empty.
+constant_inside_a_constant_with_the_same_main_formula
+	right T
+	> sat { q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0. q() }:tau != 0
+
+# No program keeps o1 at 1 and at 0.
+empty_constant_inside_a_constant_with_the_same_main_formula
+	right F
+	> sat { q() := { q() := G (o1[t]:sbf = 1 && o1[t] = 0). q() }:tau != 0. q() }:tau != 0
+
+constant_inside_a_constant_with_the_same_main_formula_beside_a_definition
+	right T
+	> sat z(x:sbf) := x = 0. { q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0. q() }:tau != 0
+
+constant_with_the_main_formula_of_one_in_the_definition_it_calls
+	right T
+	> q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0
+	> sat { q() }:tau != 0
+
+# The value of u() fallback c is c where u loops, so the two calls of round 0 can differ.
+# Every later round is T.
+two_fallbacks_of_an_unknown_call_are_two_values
+	right T
+	> p[0]() := (u():sbf fallback 0) = (u():sbf fallback 1)
+	> p[n]() := T
+	> normalize p()
+	> u():sbf := 0
+	> valid %1
+
+two_fallbacks_of_an_unknown_predicate_are_two_values
+	right T
+	> p[0](x:sbf) := (u(x) fallback first) <-> (u(x) fallback last)
+	> p[n](x:sbf) := T
+	> valid p(0:sbf)
+
+# f is a value, which is neither true nor false. Every command says so.
+value_called_as_a_formula_is_refused_by_dnf
+	right refused
+	right text is a value, and a formula compares values
+	> f(x:sbf) := x'
+	> dnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_cnf
+	right refused
+	> f(x:sbf) := x'
+	> cnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_nnf
+	right refused
+	> f(x:sbf) := x'
+	> nnf f(y:sbf) && y = 0
+
+value_called_as_a_formula_is_refused_by_qelim
+	right refused
+	> f(x:sbf) := x'
+	> qelim ex y:sbf f(y)
+
+value_called_in_a_comparison_is_taken_by_dnf
+	right no compares values
+	right text %1: y:sbf = 1
+	> f(x:sbf) := x'
+	> dnf f(y:sbf) = 0
+
+# h is k()', and k() is 1 over sbf, so h() is 0 over sbf, whichever of the two is stated first.
+function_that_calls_one_stated_after_it
+	open
+	right T
+	> h() := k()'
+	> k():sbf := 1
+	> sat o1[0]:sbf = h()
+
+function_with_a_parameter_that_calls_one_stated_after_it
+	open
+	right T
+	> h(x) := k(x)'
+	> k(x:sbf):sbf := x
+	> sat o1[0]:sbf = h(1)
+
+# A is sbf inside braces too.
+declared_type_of_the_session_in_a_constant
+	open
+	right T
+	> type A = sbf
+	> sat { G o1[t]:A = 0 }:tau != 0
+
+# neg is the bound function here, not the operation: some function maps 3 to 5.
+quantified_function_with_the_name_of_an_operation
+	open
+	right T
+	> set charvar off
+	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
+
+# neg is the definition: p = (0, 0) meets it.
+definition_over_a_tuple_with_the_name_of_an_operation
+	open
+	right T
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> sat ex p:P neg(p)
+
+# o2 is 1 at every step, step 0 too. The main part is a call and nothing beside it, so it is
+# the head once more; with `&& T` behind it the answer is right.
+rules_called_alone_start_at_step_0
+	right F
+	> sat rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. rules()
+
+rules_called_alone_are_run_from_step_0
+	right o2 1 1
+	> run 2 steps rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1). rules()
+
+# The main part is the text of the definition, which it does not call.
+main_part_with_the_text_of_a_definition_starts_at_step_0
+	right F
+	> sat rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0
+
+# On a constant trace it holds or not as o1[t-1] is taken to read at step 0.
+rules_called_alone_that_read_before_step_0
+	right refused
+	> sat rules() := G o1[t]:bv[1] = o1[t-1]:bv[1]. rules()
+
+# The body of p is the call q(), and so is the head of q.
+rules_called_through_another_definition_start_at_step_0
+	right F
+	> sat p() := q(). q() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. p()
+
+rules_called_alone_are_explained_from_step_0
+	right text unrealizable
+	> explain rules() := (G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (G o2[t]:bv[1] = 1) && o2[0]:bv[1] = 0. rules()

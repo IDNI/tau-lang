@@ -28,13 +28,10 @@ add_multiline_repl_test(update_cost-nothing_left_free
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0) && G(o2[t]:sbf = i2[t]:sbf)\\nG(i2[t]:sbf = 1 -> o1[t]:sbf = 1)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 
-# The update wins at every step: no o2 is above o1 = 1, and o2 has no rule.
-add_multiline_repl_test(update_cost-every_step
-	"The new rule takes the place of the old rules of o1 and o2\\.\r?\nThe rule of u holds at every step\\."
-	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
+# The update wins at every step: no o2 is above o1 = 1. What the old rule asked of o2,
+# to be above some o1, stays: o2 is not 0.
 add_multiline_repl_test(update_cost-every_step_together
-	"The new rule takes the place of the old rules of o1 and o2: o2 is left without a rule\\.\r?\nThe rule of u holds at every step\\."
+	"The new rule takes the place of the old rules of o1 and o2\\.\r?\nThe rule of u holds at every step\\..*o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n.*o2\\[2\\] := 1\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 
@@ -53,9 +50,10 @@ add_multiline_repl_test(update_cost-nothing_gives_way
 	FAIL_REGEX "give(s)? way|takes the place|at every step|Error|Assertion|Aborted"
 	REQUIRES sbf)
 
-# Arithmetic is not eliminated for a message: the outputs are told, not where.
+# Arithmetic is not eliminated for a message: the outputs are told, not where. The
+# rules together say that o2 is i2 + 1, and that holds on where o1 is not i2 any more.
 add_multiline_repl_test(update_cost-arithmetic
-	"At a step where they contradict the new rule, the old rules of o1 and o2 give way to the new one: o2 is free there\\.\r?\nThe rule of u holds at every step\\."
+	"At a step where they contradict the new rule, the old rule of o1 gives way to the new one\\.\r?\nThe rules of u and o2 hold at every step\\..*o1\\[1\\] := 0\r?\n.*o2\\[1\\] := 10\r?\n.*o1\\[2\\] := 5\r?\n.*o2\\[2\\] := 6\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = i2[t]:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])\\nG(i2[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] = 0)\\n5\\nF\\n9\\nF\\n5\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 # Kept as rules, only the rule of o1 gives way: o2 is o1 + 1 at step 1 too.

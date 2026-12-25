@@ -72,12 +72,11 @@ template <NodeType node>
 void flush_rule_counts(report& rep);
 
 /**
- * @brief nso_rr_apply() for the main formula of a run, whose statements start
- * at step 0.
+ * @brief nso_rr_apply() for the main formula of a decision or a run, whose
+ * statements start at step 0.
  *
- * A run takes updates, so each rule keeps its own step where another one reads
- * ahead (keep_rule_steps_for_updates), also a rule that an expanded call brought
- * in. Any other caller keeps the shared delay, which says the same.
+ * Each rule keeps its own step where another one reads ahead (delay_and_start),
+ * also a rule that an expanded call brought in.
  * @tparam node Tree node type.
  * @param nso_rr The definitions and the main formula of the run.
  * @return As nso_rr_apply().
@@ -206,10 +205,6 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr);
 /// The rules of @p defs that a call of the signature @p call_sig reaches.
 template <NodeType node>
 rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig);
-
-/// Whether @p n is a term that has no type.
-template <NodeType node>
-bool is_untyped_term(tref n);
 
 } // namespace idni::tau_lang
 

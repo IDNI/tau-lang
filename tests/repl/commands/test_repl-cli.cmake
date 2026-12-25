@@ -162,6 +162,26 @@ add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
+# With inputs from files alone the run goes on by itself to the next step that reads
+# a row: steps 3, 4 and 7, 8 read none, and step 9 has no row.
+add_raw_repl_test(cli-files_alone_go_on_to_the_next_row
+	"printf '0\\n0\\n1\\n0\\n1\\n0\\n1\\n0\\n' > cli_rows.in && printf 'a : bv[1] := in file(\"cli_rows.in\").\\ns : bv[2] := out console.\\n(always ((s[t] = 0 && a[t+1] = 1) ? s[t+1] = {1} : s[t] = 0 ? s[t+1] = 0 : s[t] = {2} ? s[t+1] = 0 : s[t+1] = {2})) && s[0] = 0.\\n' > cli_rows.tau && ${TAU_RUN} cli_rows.tau < /dev/null; r=$?; rm -f cli_rows.tau cli_rows.in; exit $r"
+	"s\\[2\\] := [{ ]*1.*s\\[3\\] := 2.*s\\[4\\] := 0.*s\\[5\\] := 0.*s\\[6\\] := [{ ]*1.*s\\[7\\] := 2.*s\\[8\\] := 0"
+	FAIL_REGEX "No input provided|s\\[9\\]" REQUIRES hostfs bv)
+
+# q or quit typed for a value ends the run of a file, as at the prompt, but where the
+# type reads the word as a value: for sbf q is a variable, and `quit.` ends the run.
+foreach(_word "q" "quit")
+	add_raw_repl_test(cli-${_word}_for_a_number_ends_the_run_of_a_file
+		"printf 'i1 : bv[1] := in console.\\nG (o1[t]:bv[1] = i1[t]:bv[1]).\\n' > cli_${_word}.tau && printf '0\\n${_word}\\n0\\n' | ${TAU_RUN} cli_${_word}.tau; r=$?; rm -f cli_${_word}.tau; exit $r"
+		"o1\\[0\\] := 0" FAIL_REGEX "Syntax Error|failed to parse|o1\\[1\\]"
+		REQUIRES hostfs bv)
+endforeach()
+add_raw_repl_test(cli-quit_for_a_set_ends_the_run_of_a_file
+	"printf 'i1 : sbf := in console.\\nG (o1[t]:sbf = i1[t]:sbf).\\n' > cli_set.tau && printf 'q\\nquit.\\n0\\n' | ${TAU_RUN} cli_set.tau; r=$?; rm -f cli_set.tau; exit $r"
+	"o1\\[0\\] := q" FAIL_REGEX "Syntax Error|failed to parse|o1\\[1\\]"
+	REQUIRES hostfs)
+
 # The streams of a constant of type tau are the streams of its command and
 # of the session (one namespace, one type per stream). UNVERIFIED
 # (re-derived 21 Dec 2026, not run): o1:tau in the constant below and

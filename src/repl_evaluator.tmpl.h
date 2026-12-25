@@ -170,11 +170,17 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 		return { { tau::geth(canonize_quantifier_ids<node>(
 			tau::get(line.value())[0][0].first())), pos } };
 	}
-	if (!ltl_finite_routing()) return found;
-	if (reads_as_written) return { { tau::geth(typed
+	std::optional<defer_past_forward_shift_scope> defer;
+	if (!ltl_finite_routing()) {
+		// the entry holds the start of a formula that reads ahead, which
+		// says nothing where each read is a variable
+		if (!reads_as_written || !typed || !history_infinite(pos))
+			return found;
+		defer.emplace();
+	} else if (reads_as_written) return { { tau::geth(typed
 		? strip_weak_marks<node>(H_before_shift[pos]->get())
 		: where_all_reads_exist<node>(H[pos]->get(), true)), pos } };
-	if (refused_over_finite(pos)) {
+	else if (refused_over_finite(pos)) {
 		if (!silent) refuse_relative_entry(tau::get(n | tt::ref).to_str());
 		return {};
 	}
@@ -471,7 +477,7 @@ tref repl_evaluator<BAs...>::get_any(tref arg, bool run) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
-	bool start_at_zero, bool run) const
+	bool start_at_zero) const
 {
 	// A history entry that does not exist, or that this mode cannot use,
 	// is refused once here: both readings below would refuse it, each with
@@ -513,7 +519,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// refused, or folds it away, and prints its own messages.
 	report as_written_failure;
 	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure,
-			run);
+			start_at_zero);
 		check && !tau::get(check.value().second).find_top(
 			is<node, tau::ref>))
 		return shift_now(check.value().second);
@@ -527,7 +533,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
 		print_benchmarks(rep);
 	}
-	return get_any(arg, run);
+	return get_any(arg, start_at_zero);
 }
 
 /** @internal @copydoc repl_evaluator::history_as_typed @endinternal */
@@ -555,10 +561,10 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
 	if (!fm) return false;
 	auto relative = [](tref n) {
-		return tau::get(n).find_top([](tref x) {
+		return tau::get(n).find_top_until([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::shift) || t.is(tau::fwd_shift);
-		}) != nullptr;
+		}, is<node, tau::offsets>) != nullptr;
 	};
 	if (relative(fm)) return true;
 	return std::ranges::any_of(definitions_of_calls<node>(fm),
@@ -1700,6 +1706,11 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 	tref value = nullptr;
 	// the specification is a history reference, not a formula
 	bool by_reference = false;
+	// a refused specification replaces no session
+	auto refused = [this] {
+		if (running) print_warning("the run before this one is still there: "
+			"`run` and `run N steps` go on with it, `stop` discards it");
+	};
 	tau_spec<node> spec;
 	auto fc = bounded ? (n | tt::third) : (n | tt::second);
 	if (fc) {
@@ -1714,10 +1725,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			if (reject_free_variables(fc | tt::ref))
 				return r.with_value(false);
 			// over finite traces a formula is taken as it is guarded
-			value = get_spec_as_written(fc | tt::ref, true,
-				!ltl_finite_routing());
+			value = get_spec_as_written(fc | tt::ref, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
-			// a specification given and refused: no run to continue
 			if (!value) return r.with_value(false);
 			if (reject_unsupported_spec(value)) return r.with_value(false);
 			// A run follows infinite traces: a formula read under finite
@@ -1739,8 +1748,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			return r.with_value(add_session_defs(spec, value, true));
 		});
 		// a limit reached during the preparation is its answer
-		if (!prepared.has_value()) { fail(prepared); return; }
-		if (!prepared.value()) return;
+		if (!prepared.has_value()) { fail(prepared); return refused(); }
+		if (!prepared.value()) return refused();
 	}
 
 	if (value) {
@@ -1775,7 +1784,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			// the failure it led to.
 			gi.append(std::move(setup_rep));
 			fail(gi);
-			return;
+			return refused();
 		}
 
 		// Shown before the run starts: the setup report itself prints
@@ -2122,6 +2131,7 @@ void repl_evaluator<BAs...>::continue_running(
 	// this scope never spans the interactive wait between invocations.
 	auto s = running->rep.open("run");
 	bool first = true;
+	typename interpreter<node>::reads_to_come to_come;
 	while (running) {
 		// At budget: stop cleanly but KEEP the session for a later `run`.
 		if (running->steps_to_run
@@ -2145,8 +2155,11 @@ void repl_evaluator<BAs...>::continue_running(
 			// "continue?" prompt, mirroring C++ run(fm, ctx, N).
 			// A write or serialization failure also leaves `produced`
 			// set; only an awaiting stop counts the step.
-			if (produced && running->steps_to_run
-				&& step_awaiting_input(st.report())) {
+			// So does a run whose inputs all come from files, for a row to come.
+			if (produced && step_awaiting_input(st.report())
+				&& (running->steps_to_run
+					|| (running->interp.reads_files_alone()
+						&& to_come.any(running->interp)))) {
 				++running->steps_done;
 				hide_step_pause(st.report());
 				// timings on standard error, as after every step
@@ -2301,6 +2314,7 @@ void repl_evaluator<BAs...>::continue_running(
 		// output is flushed first, so the timing follows the step it
 		// measures, before the next "Execution step". Then a blank line.
 		++running->steps_done;
+		to_come = {};
 		if (opt.print_benchmarks) {
 			out.flush();
 			st.report().print(err);
@@ -2810,10 +2824,90 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	if (!main || tau::get(main).is(tau::bf)) return false;
 	const auto names = spec_free_variables<node>(written);
 	if (names.empty()) return false;
+	// inside a formula an entry keeps its variables free
+	if (written == arg) for (size_t pos : expanded_history_refs_)
+		for (const auto& n : spec_free_variables<node>(
+			history_as_typed(pos)))
+	{
+		if (std::ranges::find(names, n) == names.end()) continue;
+		const std::string entry = "%" + std::to_string(pos + 1);
+		print_error(code::invalid_argument, n + " is a free variable of "
+			+ entry + ", and a quantifier written around " + entry
+			+ " does not bind it: type the formula of " + entry
+			+ " out, or give " + n + " a value there first, as in `s "
+			+ entry + " [" + n + "/0]`.");
+		return true;
+	}
 	print_error(code::invalid_argument,
 		spec_free_variables_message(names, formula,
 			is_over_time<node>(written)));
 	return true;
+}
+
+// Whether @p x is the stream of a mark (zero_open_mark), by its name: the passes
+// after the one that gave it may rebuild its tree, but keep its name.
+template <NodeType node>
+bool is_mark_of_open_read(tref x) {
+	return is_io_var<node>(x)
+		&& get_var_name<node>(x).starts_with(zero_open_mark_prefix);
+}
+
+// The formula @p fm with each mark, the truth value of a comparison that reads
+// before step 0, at the value that makes it strongest or weakest, by the polarity
+// it is read with. The reads go to @p open. Null when a stream has the name of a
+// mark and is none of this command line.
+template <NodeType node>
+tref marks_at_bound(tref fm, bool strongest, std::vector<zero_open_mark>& open) {
+	using tau = tree<node>;
+	subtree_map<node, tref> fixed;
+	// the marks by name, and the reads already named, each found in constant or
+	// logarithmic time: a formula may hold a mark for each step before its
+	// lookback
+	std::unordered_map<std::string, size_t> by_name;
+	for (size_t i = 0; i < zero_open_marks.size(); ++i)
+		by_name.emplace(zero_open_marks[i].name, i);
+	std::set<std::pair<std::string, long long>> listed;
+	for (tref b : tau::get(fm).select_all([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& t[0].child_is(tau::io_var)
+			&& is_mark_of_open_read<node>(t.first()); }))
+	{
+		const auto at = by_name.find(get_var_name<node>(
+			tau::get(b).first()));
+		if (at == by_name.end()) return nullptr;
+		const zero_open_mark& m = zero_open_marks[at->second];
+		if (listed.emplace(m.read, m.step).second) open.push_back(m);
+		const size_t type = tau::get(b).get_ba_type();
+		fixed[b] = strongest != m.positive ? tau::_1(type) : tau::_0(type);
+	}
+	return fixed.empty() ? fm : rewriter::replace<node>(fm, fixed);
+}
+
+// The formula B that the command @p command takes, as typed, as `B || !B`, read as
+// the formula of a command `valid`: B and its negation have marks of their own
+// then. With all of them at their strongest it is valid exactly when on no trace
+// one choice of truth values makes B true and another makes it false. (`sat` would
+// not do: it asks for outputs that meet every input.)
+template <NodeType node>
+result<tref> or_its_negation_at_strongest(tref command) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	const defer_past_forward_shift_scope defer;
+	const start_reads_at_zero_scope as_a_line;
+	tref typed = (tt(command) | tt::only_child)[1].get();
+	tref fm = tau::get(typed).is(tau::spec)
+		? tt(typed) | tau::main | tt::first | tt::ref : typed;
+	tref main = tau::get(fm).is(tau::ref) ? build_wff_ref<node>(fm) : fm;
+	main = tau::build_wff_or(main, tau::build_wff_neg(main));
+	TAU_TRY(tref line, shift_forward_references<node>(tau::get(tau::cli,
+		tau::get(tau::cli_command, tau::get(tau::valid_cmd, fm == typed
+			? main : rewriter::replace<node>(typed, fm, main))))));
+	std::vector<zero_open_mark> open;
+	return r.with_value(marks_at_bound<node>(canonize_quantifier_ids<node>(
+		tau::get(line)[0][0].first()), true, open));
 }
 
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
@@ -2824,28 +2918,12 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// as written: folding and expansion may drop a free variable
 	if (reject_free_variables(n[1].get(), !spec)) return nullptr;
 	tref arg = n[1].get();
-	// A read before step 0 that the start at step 0 left in a formula sat,
-	// unsat or valid takes stands as a mark (zero_open_mark), the
-	// comparison it replaces with a truth value of its own. Each mark is
-	// fixed to the value that makes the formula strongest for valid and
-	// weakest for sat and unsat, by the polarity it is read with. A T of
-	// valid then holds for every choice, and so do an F of sat and a T of
-	// unsat: no choice changes the truth, as the rule asks. Any other
-	// verdict could depend on a choice, and is refused naming the reads.
-	// A mark is known by the name of its stream (zero_open_mark::name),
-	// one the pass gave it for this command line: the passes after it may
-	// rebuild its tree, but keep its name. A stream the command names with
-	// the prefix of a mark as written is the user's: it is refused as any
-	// reserved name is, before a mark could stand for it.
 	const auto kind = n | tt::nt;
-	std::optional<bool> only;
+	tref written = cmd_before_shift_ ? cmd_before_shift_ : cmd_as_written_;
 	std::vector<zero_open_mark> open_reads;
-	if (tau::get(arg).find_top([](tref x) {
-		return is_io_var<node>(x) && get_var_name<node>(x).starts_with(
-			zero_open_mark_prefix); }))
-	{
-		tref written = cmd_before_shift_ ? cmd_before_shift_
-			: cmd_as_written_;
+	if (tau::get(arg).find_top(is_mark_of_open_read<node>)) {
+		// A stream the command names with the prefix of a mark as written
+		// is the user's: refused as any reserved name is.
 		if (written) {
 			if (auto named = reserved_stream_refusal<node>(written);
 				!named.has_value())
@@ -2853,64 +2931,57 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 				fail(named);
 				return nullptr;
 			}
+			arg = marks_at_bound<node>(arg, kind == tau::valid_cmd,
+				open_reads);
 		}
-		const bool strongest = kind == tau::valid_cmd;
-		const bool bounds = written && (strongest
-			|| kind == tau::sat_cmd || kind == tau::unsat_cmd);
-		bool unknown = false;
-		subtree_map<node, tref> fixed;
-		// the marks by name, and the reads already named, each found in
-		// constant or logarithmic time: a formula may hold a mark for
-		// each step before its lookback
-		std::unordered_map<std::string, size_t> by_name;
-		for (size_t i = 0; i < zero_open_marks.size(); ++i)
-			by_name.emplace(zero_open_marks[i].name, i);
-		std::set<std::pair<std::string, long long>> listed;
-		for (tref b : tau::get(arg).select_all([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::bf) && t.child_is(tau::variable)
-				&& t[0].child_is(tau::io_var)
-				&& get_var_name<node>(t.first()).starts_with(
-					zero_open_mark_prefix); }))
-		{
-			const auto at = by_name.find(get_var_name<node>(
-				tau::get(b).first()));
-			if (!bounds || at == by_name.end()) {
-				unknown = true;
-				break;
-			}
-			const zero_open_mark& m = zero_open_marks[at->second];
-			if (listed.emplace(m.read, m.step).second)
-				open_reads.push_back(m);
-			// valid: the comparison read positively is F, one read
-			// under a negation T; sat and unsat the other way round
-			const size_t type = tau::get(b).get_ba_type();
-			fixed[b] = strongest != m.positive ? tau::_1(type)
-				: tau::_0(type);
-		}
-		if (unknown) {
+		if (!written || !arg) {
 			print_error(code::unsupported_operation, "a read before "
 				"step 0 is not supported yet in this formula, as every "
 				"statement starts at step 0");
 			return nullptr;
 		}
-		if (!fixed.empty()) {
-			arg = rewriter::replace<node>(arg, fixed);
-			only = kind != tau::sat_cmd;
-		}
 	}
-	tref value = [&] {
+	auto read = [&](tref fm, bool validity) {
 		// a stored formula, and the calls applied here, are read as the
 		// negation valid decides reads them
 		std::optional<validity_asked_scope> asked;
-		if (kind == tau::valid_cmd) asked.emplace();
-		return get_spec_as_written(arg, true);
-	}();
+		if (validity) asked.emplace();
+		return get_spec_as_written(fm, true);
+	};
+	tref value = read(arg, kind == tau::valid_cmd);
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
-	if (only && res.value() != only.value()) {
+	// Whether a choice for the open reads can change the truth of the formula
+	// on a trace, as it can when its negation cannot be started: `unasked` says
+	// why then. Nothing when an error was printed.
+	report unasked;
+	auto a_choice_matters = [&]() -> std::optional<bool> {
+		if (!cmd_before_shift_) return true;
+		auto asked = or_its_negation_at_strongest<node>(cmd_before_shift_);
+		if (!asked.has_value()) {
+			unasked = asked.report();
+			unasked.demote_errors_to_warnings();
+			return true;
+		}
+		tref either = read(asked.value(), true);
+		if (!either || reject_unsupported_spec(either)) return {};
+		auto agree = tau_api::valid(either);
+		print_benchmarks(agree);
+		if (!agree.has_value()) { fail(agree); return {}; }
+		return !agree.value();
+	};
+	// The strongest formula implies the weakest. So F for the weakest is the
+	// answer of sat and realizable for every choice, T that of unsat and
+	// unrealizable, and T for the strongest that of valid. Any other verdict
+	// stands when no choice matters, and is refused otherwise.
+	const bool every_choice = open_reads.empty() || res.value()
+		!= (kind == tau::sat_cmd || kind == tau::realizable_cmd);
+	const std::optional<bool> matters = every_choice
+		? std::optional<bool>(false) : a_choice_matters();
+	if (!matters) return nullptr;
+	if (*matters) {
 		// every read the formula left open: any of them may decide it
 		std::string reads;
 		long long deepest = 0;
@@ -2928,8 +2999,8 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			+ (open_reads.size() == 1 ? "it" : "them") + " there: every "
 			"statement starts at step 0, and a stream has no value "
 			"before it. "
-			+ cover_read_advice<node>(cmd_before_shift_
-				? cmd_before_shift_ : cmd_as_written_, deepest));
+			+ cover_read_advice<node>(written, deepest));
+		print_warnings(unasked);
 		return nullptr;
 	}
 	print_warnings(res.report());
@@ -3654,10 +3725,10 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 /** @internal @copydoc repl_evaluator::names_marked @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads());
+		defs.get_definition_heads(), &names);
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
@@ -4907,15 +4978,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		// it was refused and asked again, and every later line of a script
 		// was taken for a value. There q ends the run as well. Where the
 		// type reads it as a value (the sbf variable q), it stays the value.
-		auto no_value_of = [&src](tref type_tree) {
-			return !type_tree || !ba_constants<node>::get_input(src,
-				type_tree).has_value();
-		};
+		auto ends_run = [&](tref type_tree) {
+			return !given_by_name && ends_the_run<node>(src, type_tree); };
 		// incomplete value: return 2 so more lines accumulate (multiline);
 		// a q or quit that ends the run is never one: a bare `quit` is a
 		// prefix of a tau spec (`quit = 0`) and would wait for more lines
 		if (!run_abort_ && pending->kind == pending_request::stream_value
-			&& !(quit_answer && no_value_of(pending->type_tree))
+			&& !ends_run(pending->type_tree)
 			&& stream_value_incomplete(src, pending->type_tree))
 		{
 			incomplete_ = src;
@@ -4935,10 +5004,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			~forget_on_exit() { e.forget_inferred_stream_types(b); }
 		} forget{ *this, before };
 		bool stop = run_abort_
-			|| (quit_answer
-				&& (req.kind == pending_request::continue_or_quit
-					|| (req.kind == pending_request::stream_value
-						&& no_value_of(req.type_tree))));
+			|| (quit_answer && req.kind == pending_request::continue_or_quit)
+			|| (req.kind == pending_request::stream_value
+				&& ends_run(req.type_tree));
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
 		{
@@ -5563,19 +5631,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 			stream_pos(running->interp.time_point)) : std::string{};
 	};
 	std::string unread = waits();
-	for (int_t idle = 0, reads_next = -1; !unread.empty() && pending
+	for (typename interpreter<node>::reads_to_come to_come; !unread.empty() && pending
 		&& pending->kind == pending_request::continue_or_quit
-		&& !running->interp.input_ended && idle < unasked_steps; ++idle)
+		&& !running->interp.input_ended && to_come.any(running->interp);)
 	{
-		if (running->interp.time_point > reads_next) {
-			const auto next = running->interp.next_read(unasked_steps);
-			if (!next) break;
-			reads_next = *next;
-		}
 		auto went_on = eval("");
 		if (!went_on.has_value() || went_on.value() != 0) return went_on;
 		if (std::string left = waits(); left != unread)
-			unread = std::move(left), idle = -1;
+			unread = std::move(left), to_come = {};
 	}
 	if (!unread.empty()) {
 		print_warning(messages::typed_and_not_read,
@@ -5853,8 +5916,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  stop                    discard the stored run session\n"
 		<< "  memory                  print the stored run session's current memory\n"
 		<< "\n"
-		<< "a new `run <tau>` replaces any stored session; `run` / `run N steps`\n"
-		<< "with no formula continue the stored one. `N step` (singular) also works.\n"
+		<< "a new `run <tau>` replaces any stored session, unless it is refused; `run` /\n"
+		<< "`run N steps` with no formula continue the stored one. `N step` (singular)\n"
+		<< "also works.\n"
 		<< "a step that fails, for instance on an output that cannot be written,\n"
 		<< "ends the run and prints the error.\n"
 		<< "\n"

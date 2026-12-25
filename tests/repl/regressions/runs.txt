@@ -843,6 +843,24 @@ positive_before_negative
 	right text o1\[0\] := 5\n
 	> run 1 steps G (o1[t]:int[8] = {-1}:int[8] || o1[t]:int[8] = {5}:int[8])
 
+# The same of an output beside others, whose values a step picks from its moves.
+nearest_to_0_beside_another_output
+	right o1 -4 -4 -4
+	> i1 : bv[8] := in console
+	> run 3 steps G (o1[t]:int[8] < {-2}:int[8] && o1[t]:int[8] != {-3}:int[8] && o2[t]:bv[8] = i1[t]:bv[8])
+	> 7
+	> 0
+	> 255
+
+# Bit 0 and bit 2 are set and bit 1 is not, and 5 is taken.
+nearest_to_0_of_the_bits_left
+	right o1 13 13 5
+	> i1 : bv[8] := in console
+	> run 3 steps G (o1[t]:bv[8] & {7}:bv[8] = {5}:bv[8] && o1[t]:bv[8] != i1[t]:bv[8] && o2[t]:bv[8] = i1[t]:bv[8])
+	> 5
+	> 5
+	> 6
+
 # The first whole number whose double is more than 1.5.
 nearest_to_0_of_floats
 	right text o1\[0\] := 1.0\n
@@ -1249,3 +1267,17 @@ two_operators_and_nothing_else
 operator_onto_another_value
 	right text o1\[0\] := x1'
 	> run 1 steps G (hemi(1:sbf -> {b}:sbf)(o1[t]:sbf) = {b}:sbf && o1[t]:sbf != 1 && o1[t]:sbf & {a}:sbf != 0)
+
+# No program keeps F, so the second line starts no run. The first one is still there, and
+# Tau says so before the third line goes on with it.
+refused_run_says_that_the_run_before_is_still_there
+	right text the run before this one is still there
+	right o1 1 1 1
+	> run 2 steps G (o1[t]:bv[1] = 1)
+	> run F
+	> run 2 steps
+
+refused_run_without_a_run_before_it_says_nothing_of_one
+	right refused
+	right no the run before this one
+	> run F

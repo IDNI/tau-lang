@@ -491,7 +491,6 @@ static complement_counts<node> complement_counts_of(
 		tref spec = e.spec;
 		if (tau::get(spec).find_top(is<node, tau::ref>)) {
 			use_hooks_guard<node> hooks_on(true);
-			orders_wait_for_types_scope wait(true);
 			auto applied = apply_defs_to_spec<node>(spec);
 			if (applied.has_value()) spec = applied.value();
 			else note_pending_failure(std::move(applied));
@@ -4081,11 +4080,7 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 	// recurrence g[n] := g[n-1] only reaches its base case when the hooks
 	// fold the offset n-1 of each step; unfolded, it rewrites forever.
 	use_hooks_guard<node> hooks_on(true);
-	// a definition of the session has no types here
-	orders_wait_for_types_scope wait(true);
-	auto applied = r.merge_take(nso_rr_apply<node>(fm.nso_rr));
-	if (!applied) return r;
-	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(*applied));
+	TAU_TRY(tref simp_fm, apply_defs_to_spec<node>(fm.nso_rr));
 	if (tau::get(simp_fm).find_top(is<node, tau::ref>))
 		return r.with_value(false);
 	const trefs& vars = get_free_vars<node>(simp_fm);
@@ -5171,7 +5166,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		if (term_failure) r.merge(std::move(*term_failure));
 		term_failure.reset();
 	};
-	if (as_value) {
+	if (as_value && !is_statement(src)) {
 		// A stream value written as a term over tau constants is the set
 		// expression the operations of type tau give. It is read with the
 		// hooks off, which would fold the term into one constant; what

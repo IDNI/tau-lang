@@ -25,11 +25,12 @@ add_multiline_repl_test(revision_by_rule-a_program_keeps_its_memory
 	"Where [^\n]*, the new rule takes the place of the rule of o1\\.\r?\nThe rules of u, o2 and o3 hold at every step\\..*o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 0\r?\nu\\[3\\] *:= T.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 0\r?\n.*o1\\[6\\] := 1\r?\n.*o2\\[6\\] := 1"
 	STDIN "${_on}run 7 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nT\\n2\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
-# CONTROL, by the revision operator, without the option and without updates kept as
-# rules: the rules give way together at step 3, the build is forgotten, and the
-# second one is allowed while the first runs.
+# CONTROL, without the option: at step 3 only o1 has to change, and the others keep what
+# the rules together say of them there. So the build still runs (o2 = 1), but the job
+# that was refused counts as one that runs (o3 = 1), where the rule of o3 with the new
+# o1 gives 0. A second build is refused at step 4.
 add_multiline_repl_test(revision_by_rule-off_the_rules_give_way_together
-	"o2\\[3\\] := 0\r?\n.*o1\\[4\\] := 1"
+	"o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 1\r?\n.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o3\\[4\\] := 1\r?\n"
 	STDIN "run 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # A second rule after the first: both hold, and the memory with them. At step 4

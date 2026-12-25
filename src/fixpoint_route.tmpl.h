@@ -434,6 +434,7 @@ public:
 		return number(read_from<node>(formula(l), at, at));
 	}
 	void tick() const { check_limits(); }
+	size_t size() const { return functions_.nodes.size(); }
 };
 
 // The formulas as nodes of the reading (fixpoint_reading.h). The steps count
