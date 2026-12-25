@@ -16,17 +16,15 @@ add_repl_test(run_cmd-tau_output_between_0_and_1_tests_a_stream
 # play splits 1 as the run does. While a split named a fresh constant from a
 # counter shared by the whole process, the run after the check printed
 # `<:split2> != 0` where a fresh process printed `<:split1> != 0`. The split
-# stream is chosen from the formula alone, so both print the same value,
-# `always o__split1[t]:tau = 0`, or (one Boolean algebra for tau, 21 Dec
-# 2026: the split of E is E & { always o__split<n>[t]:tau = 0 }:tau) the
-# term `{ always o__split1[t]:tau = 0 }:tau`, possibly as `1 & ...`.
+# stream is chosen from the formula alone, so both print the same value: what is
+# left of 1 without the part `{ always o__split1[t]:tau = 0 }:tau`.
 set(_tau_split_spec "F (o1[t]:tau != 0 && o1[t] != 1)")
 add_multiline_repl_test(run_cmd-tau_value_between_0_and_1_fresh_process
-	"o1\\[0\\] := [^\n]*always o__split1\\[t\\]:tau = 0( \\}:tau)?[\r\n]"
+	"o1\\[0\\] := \\{ always o__split1\\[t\\]:tau = 0 \\}:tau'[\r\n]"
 	STDIN "run 1 step ${_tau_split_spec}\\nq\\n"
 	FAIL_REGEX "<:split|o__split[02-9]|rror" REQUIRES ltlsynt)
 add_multiline_repl_test(run_cmd-tau_value_between_0_and_1_after_realizable
-	"%1: T[\r\n].*o1\\[0\\] := [^\n]*always o__split1\\[t\\]:tau = 0( \\}:tau)?[\r\n]"
+	"%1: T[\r\n].*o1\\[0\\] := \\{ always o__split1\\[t\\]:tau = 0 \\}:tau'[\r\n]"
 	STDIN "realizable ${_tau_split_spec}\\nrun 1 step ${_tau_split_spec}\\nq\\n"
 	FAIL_REGEX "<:split|o__split[02-9]|rror" REQUIRES ltlsynt)
 

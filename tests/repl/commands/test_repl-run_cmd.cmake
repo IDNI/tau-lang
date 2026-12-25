@@ -1022,9 +1022,15 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # eliminates the quantifier beside the flag of the time constraint: a
 # Devel build took 270 s for one step over bv[3] and over 600 s over bv[4],
 # the forward form 8 s for three steps.
+# o1 is 0 at every step: 8 * 2 is 0. Where 0 is not allowed, it is 2: 1 is odd.
 add_repl_test(run_cmd-rejected_candidates_print_nothing
 	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := [^\n]+\n.*o1\\[1\\] := (2|4|6|8|10|12|14)[\r\n].*o1\\[2\\] := (2|4|6|8|10|12|14)[\r\n]"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
+	FLAGS --preprocessing true --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+add_repl_test(run_cmd-rejected_values_print_nothing
+	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4] && o1[t+1]:bv[4] != 0)"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 2[\r\n].*o1\\[2\\] := 2[\r\n]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 # After the update o1 != 0 the run copies i2 where it is not 0, and plays 1, the first
