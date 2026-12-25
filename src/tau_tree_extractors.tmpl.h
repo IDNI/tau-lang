@@ -2717,6 +2717,40 @@ bool wraps_definition_call(tref n) {
 		|| (t.is(tau::bf_ref) && !t.child_is(tau::application));
 }
 
+// The outermost formulas of @p fm, a formula, a specification or a REPL line, that
+// are no part of a definition. A main part that is one call (`p() := ... . p()`), or
+// that has the text of a body, is the same node as a part of a definition: only its
+// place tells them apart, so a definition is not entered, here and in
+// with_top_formulas.
+template <NodeType node>
+static trefs top_formulas(tref fm) {
+	using tau = tree<node>;
+	trefs fms = tau::get(fm).select_top(
+		is<node>({ tau::wff, tau::rec_relation }));
+	std::erase_if(fms, is<node, tau::rec_relation>);
+	return fms;
+}
+
+// @p fm with the changes made to its top_formulas, and to what stands above them
+// (a command). Definitions, and what is within another formula, stay as they are.
+template <NodeType node>
+static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
+	using tau = tree<node>;
+	if (changes.empty()) return fm;
+	auto changed = [&changes](tref n) {
+		const auto it = changes.find(n);
+		return it == changes.end() ? n : it->second;
+	};
+	// The walk changes no node that it may not enter: a formula is entered where it
+	// is exchanged, and nowhere else.
+	auto enters = [&changed](tref n) {
+		const auto& t = tau::get(n);
+		return !t.is(tau::rec_relation)
+			&& (!t.is(tau::wff) || !tau::subtree_equals(changed(n), n));
+	};
+	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
+}
+
 // fm, for the checks of the parse, with each outermost formula that calls a
 // definition replaced by its text written out, so that a formula with a call goes
 // through the checks a formula typed with each call replaced by its body goes
@@ -2764,11 +2798,9 @@ tref expand_calls_for_check(tref fm, bool terms = false)
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && names.contains(get_rr_sig<node>(ref).name);
 	};
-	const auto top = is<node>({ tau::wff, tau::rec_relation });
 	subtree_map<node, tref> changes;
-	for (tref w : tau::get(fm).select_top(top)) {
-		if (tau::get(w).is(tau::rec_relation)
-			|| !tau::get(w).find_top(defined)) continue;
+	for (tref w : top_formulas<node>(fm)) {
+		if (!tau::get(w).find_top(defined)) continue;
 		const rr<node> with_defs(known.rules, tau::geth(w));
 		if (calls_can_come_back<node>(with_defs)) continue;
 		// a call without a text: the command says so when it runs
@@ -2777,15 +2809,7 @@ tref expand_calls_for_check(tref fm, bool terms = false)
 				changes.emplace(w, unnest_nested_always<node>(e.value()));
 	}
 	if (changes.empty()) return nullptr;
-	// the formulas written out replaced, nothing within another part reached
-	auto replaced = [&changes](tref n) {
-		const auto it = changes.find(n);
-		return it == changes.end() ? n : it->second;
-	};
-	auto visit = [&changes, &top](tref n) {
-		return !top(n) || changes.contains(n);
-	};
-	return pre_order<node>(fm).apply_unique_until_change(replaced, visit);
+	return with_top_formulas<node>(fm, changes);
 }
 
 // Whether @p n reads the hidden stream of the finite-trace guards.
@@ -3321,14 +3345,11 @@ tref scope_bare_clauses(tref fm) {
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);
 	// The body of a definition is a wff too, but it acquires its scope at the
 	// call site: wrapping its bare conjuncts here would fix them as `G` at
-	// every call, even under `F`. select_top does not enter a match, so
-	// selecting the definitions as well keeps their bodies out.
-	for (tref w : tau::get(fm).select_top(
-			is<node>({ tau::wff, tau::rec_relation })))
-		if (tau::get(w).is(tau::wff))
-			if (tref s = scope_bare_clauses_of_wff<node>(w, defs);
-				s != w) changes[w] = s;
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
+	// every call, even under `F`.
+	for (tref w : top_formulas<node>(fm))
+		if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
+			changes[w] = s;
+	return with_top_formulas<node>(fm, changes);
 }
 
 // -----------------------------------------------------------------------------
@@ -7569,11 +7590,9 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	std::set<tref> moved;
 	for (tref w : zero)
 		if (calls_need_the_command<node>(w, stated)) moved.insert(w);
-	const auto top = is<node>({ tau::wff, tau::rec_relation });
 	for (tref s : input_specifications<node>(fm))
-		for (tref w : tau::get(s).select_top(top))
-			if (tau::get(w).is(tau::wff)
-				&& calls_read_a_value_over_time<node>(w)) moved.insert(w);
+		for (tref w : top_formulas<node>(s))
+			if (calls_read_a_value_over_time<node>(w)) moved.insert(w);
 	// the calls taken alone, each with the formula it stands for
 	subtree_map<node, tref> alone;
 	for (tref w : calls)
@@ -7582,18 +7601,17 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 			alone[tau::get(w)[0].first()] = w;
 		}
 	if (moved.empty()) return fm;
-	const tref formulas = alone.empty() ? fm
-		: rewriter::replace<node>(fm, alone);
+	const tref formulas = with_top_formulas<node>(fm, alone);
 	const tref written = expand_calls_for_check<node>(formulas, true);
 	if (!written) return fm;
 	// the parts a text replaces, in the same order in both
-	const trefs was = tau::get(formulas).select_top(top);
-	const trefs now = tau::get(written).select_top(top);
+	const trefs was = top_formulas<node>(formulas);
+	const trefs now = top_formulas<node>(written);
 	if (was.size() != now.size()) return fm;
 	subtree_map<node, tref> m;
 	for (size_t j = 0; j < was.size(); ++j)
 		if (was[j] != now[j] && moved.contains(was[j])) m[was[j]] = now[j];
-	return m.empty() ? fm : rewriter::replace<node>(formulas, m);
+	return m.empty() ? fm : with_top_formulas<node>(formulas, m);
 }
 
 // Whether the formula @p fm calls a definition and, read with the bodies
@@ -7887,26 +7905,21 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 	};
 	auto keep = [](tref n) {
 		return commute_quantifiers_over_time<node>(n, true); };
-	// The rewrite of a formula replaces it wherever it stands in the line: one
-	// that stands in a definition or under another command as well is not
-	// written for step 0.
+	// The rewrite of a formula replaces it under every command of the line: one
+	// that stands under another command as well is not written for step 0.
 	auto starts_at_zero = [&](tref w) {
 		if (!at_zero.contains(w)) return false;
 		const trefs others = tau::get(fm).select_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::rec_relation) || (t.is(tau::cli_command)
-				&& !(t.has_child() && takes_specification<node>(t.first())));
+			return t.is(tau::cli_command)
+				&& !(t.has_child() && takes_specification<node>(t.first()));
 		});
 		return std::none_of(others.begin(), others.end(), [w](tref o) {
 			return tau::get(o).find_top([w](tref n) {
 				return tau::subtree_equals(n, w); }) != nullptr; });
 	};
 	subtree_map<node, tref> m;
-	for (tref w : tau::get(fm).select_top([](tref n) {
-		return tau::get(n).is(tau::rec_relation)
-			|| tau::get(n).is(tau::wff); }))
-	{
-		if (!tau::get(w).is(tau::wff)) continue;
+	for (tref w : top_formulas<node>(fm)) {
 		const trefs qs = tau::get(w).select_all(over_time);
 		if (qs.empty() || std::any_of(qs.begin(), qs.end(), [](tref q) {
 			return tau::get(tau::get(q)[0].first()).get_ba_type() == 0; }))
@@ -7925,7 +7938,7 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 		});
 		if (k != w) m[w] = k;
 	}
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+	return with_top_formulas<node>(fm, m);
 }
 
 /** @internal @copydoc shift_forward_references @endinternal */
@@ -7970,21 +7983,13 @@ result<tref> shift_forward_references(tref fm) {
 	// as written a formula with a forward read inside since or trigger: its
 	// command reads it under the trace semantics in force when it runs
 	// (defer_past_forward_shift).
-	// The definitions fm states, as heads and bodies, and the formulas a
-	// decision or a run takes: every top-level formula of fm that is
-	// neither the head nor the body of a definition.
+	// The definitions fm states, as heads and bodies.
 	auto stated_of = [](tref f) {
 		call_definitions<node> out;
 		for (tref d : tau::get(f).select_top(is<node, tau::rec_relation>))
 			if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
 				out.emplace_back(h, tau::get(d).second());
 		return out;
-	};
-	auto is_definition_part = [](tref f, tref w) {
-		for (tref d : tau::get(f).select_top(is<node, tau::rec_relation>))
-			if (w == tau::get(d).first() || w == tau::get(d).second())
-				return true;
-		return false;
 	};
 	// The top-level formulas of @p f that start at step 0: those a decision
 	// or a run takes (input_specifications) over infinite traces, as the
@@ -8039,22 +8044,13 @@ result<tref> shift_forward_references(tref fm) {
 		if (args.empty())
 			for (tref a : input_specifications<node>(f))
 				args.emplace_back(a, finite, false);
-		// The formulas of the argument @p a that start at step 0: the
-		// argument itself, or the main formula of a specification.
-		auto formulas_of = [&](tref a) {
-			trefs ws;
-			if (tau::get(a).is(tau::wff)) ws.push_back(a);
-			else for (tref w : tau::get(a).select_top(is<node, tau::wff>))
-				if (!is_definition_part(f, w)) ws.push_back(w);
-			return ws;
-		};
 		// A formula that another command takes too, or that stands
-		// elsewhere in the input (the rewrite replaces it everywhere),
-		// gets no mark.
+		// elsewhere in the input, gets no mark: the rewrite replaces it
+		// under every command.
 		std::set<tref> unbounded;
 		std::map<tref, size_t> taken;
 		for (const auto& [a, fin, bounds] : args)
-			for (tref w : formulas_of(a))
+			for (tref w : top_formulas<node>(a))
 				if (!bounds || fin) unbounded.insert(w);
 				else ++taken[w];
 		for (const auto& [w, n] : taken) {
@@ -8068,7 +8064,7 @@ result<tref> shift_forward_references(tref fm) {
 				if (calls) calls->push_back(build_wff_ref<node>(a));
 				continue;
 			}
-			for (tref w : formulas_of(a)) {
+			for (tref w : top_formulas<node>(a)) {
 				out.insert(w);
 				if (marked && bounds && !unbounded.contains(w))
 					marked->insert(w);
@@ -8097,7 +8093,7 @@ result<tref> shift_forward_references(tref fm) {
 		for (tref w : zero_starts(fm))
 			if (tref d = decide_weak_lookbacks<node>(w, before_zero, false);
 				d != w) m[w] = d;
-		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+		fm = with_top_formulas<node>(fm, m);
 	}
 	TAU_TRY(fm, strip_covered_weak_lookbacks<node>(fm, ltl_finite_routing()));
 	if (ltl_finite_routing()) {
@@ -8121,7 +8117,7 @@ result<tref> shift_forward_references(tref fm) {
 				over_infinite.insert(z);
 				if (z != w) m[w] = z;
 			}
-			if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+			fm = with_top_formulas<node>(fm, m);
 		}
 		// Now, and not when the command runs: until then a hook can write
 		// `x <= 0` over one bit as `x = 0`, which is another comparison where
@@ -8142,10 +8138,6 @@ result<tref> shift_forward_references(tref fm) {
 	if (!reads_untyped && tau::get(fm).find_top(pack_lowers<node>)) {
 		TAU_TRY(fm, pack_lower_readings<node>(fm));
 	}
-	// the bodies of the definitions in fm
-	trefs bodies;
-	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
-		bodies.push_back(tau::get(d).second());
 	// A definition that reads ahead cannot be delayed on its own: its
 	// body is read inside the clause that calls it, which the delay of the
 	// body does not move (a predicate `q(x) := o1[t+1] = x` called in
@@ -8164,8 +8156,8 @@ result<tref> shift_forward_references(tref fm) {
 	// are expanded, as the same formula written in place
 	// (shift_forward_references_of_wff scopes it first when the expansion
 	// brought in its future operator).
-	const bool at_call_site = !defer_past_forward_shift && !bodies.empty();
 	const call_definitions<node> stated = stated_of(fm);
+	const bool at_call_site = !defer_past_forward_shift && !stated.empty();
 	trefs calls;
 	std::set<tref> marked;
 	const std::set<tref> zero = zero_starts(fm, &calls, &marked);
@@ -8193,7 +8185,6 @@ result<tref> shift_forward_references(tref fm) {
 	// With @p refutes the command decides the negation of @p w.
 	auto shifted = [&](tref w, bool refutes) -> result<tref> {
 		result<tref> r;
-		const bool body = std::ranges::find(bodies, w) != bodies.end();
 		// A formula that a decision or a run takes over infinite traces
 		// starts at step 0, as written, before any delay: a definition is
 		// not started, it is read where it is called.
@@ -8210,7 +8201,7 @@ result<tref> shift_forward_references(tref fm) {
 				// question is asked again then
 				// (nso_rr_apply_to_run).
 				const bool expanded_later =
-					defer_past_forward_shift || !bodies.empty();
+					defer_past_forward_shift || at_call_site;
 				TAU_TRY(tref text, expanded_later
 					? calls_written_for_start<node>(w, stated)
 					: calls_written_for_updates<node>(w, stated));
@@ -8219,14 +8210,10 @@ result<tref> shift_forward_references(tref fm) {
 				if (alone != text) z = alone;
 			}
 		}
-		// A command line leaves a definition as written: the command
-		// that calls it shifts it with the formula it is expanded in.
-		if (body && defer_past_forward_shift) return r.with_value(w);
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
-		if (at_call_site && (body
-			|| tau::get(z).find_top(is<node, tau::ref>)))
-				return r.with_value(z);
+		if (at_call_site && tau::get(z).find_top(is<node, tau::ref>))
+			return r.with_value(z);
 		TAU_TRY(tref s,
 			shift_forward_references_of_wff<node>(z, joint_always(w)));
 		return r.with_value(s);
@@ -8237,24 +8224,24 @@ result<tref> shift_forward_references(tref fm) {
 	const bool refuted = validity_asked && !tau_constant_shift
 		&& !tau_value_shift;
 	subtree_map<node, tref> changes;
-	for (tref x : tau::get(fm).select_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff) || t.is(tau::valid_cmd); }))
+	for (tref x : tau::get(fm).select_top(is<node>({
+		tau::wff, tau::rec_relation, tau::valid_cmd })))
 	{
+		// a definition is left as written: what calls it moves it
+		if (tau::get(x).is(tau::rec_relation)) continue;
 		if (tau::get(x).is(tau::wff)) {
 			TAU_TRY(tref s, shifted(x, refuted));
 			if (s != x) changes[x] = s;
 			continue;
 		}
 		subtree_map<node, tref> own;
-		for (tref w : tau::get(x).select_top(is<node, tau::wff>)) {
+		for (tref w : top_formulas<node>(x)) {
 			TAU_TRY(tref s, shifted(w, true));
 			if (s != w) own[w] = s;
 		}
-		if (!own.empty()) changes[x] = rewriter::replace<node>(x, own);
+		if (!own.empty()) changes[x] = with_top_formulas<node>(x, own);
 	}
-	return r.with_value(changes.empty() ? fm
-		: rewriter::replace<node>(fm, changes));
+	return r.with_value(with_top_formulas<node>(fm, changes));
 }
 
 // Fast extractors (not depending in extractors, just direct access to the tree structure)

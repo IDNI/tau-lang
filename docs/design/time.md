@@ -118,7 +118,10 @@ that says the same at every step keeps its calls, and so does everything that re
 no step back: a long specification of plain definitions is not written out at the
 parse. Values that are decided together have one start (`start_lookback_beside`), so a
 call in one of them is written out as well where another looks back. What the text of a
-call is, and which calls have none, is in [definitions.md](definitions.md). Refused here
+call is, and which calls have none, is in [definitions.md](definitions.md). Which formula
+is started is told by its place, the main part, and never by comparing it with the
+definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
+equal trees are one node (`top_formulas`). Refused here
 are a recurrence called without its index, and a call at other types than its definition
 was read with, since the evaluation infers the types of both together.
 
