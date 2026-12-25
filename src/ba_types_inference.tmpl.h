@@ -99,20 +99,6 @@ bool is_typeable(tref t) {
 		|| is<node, tau::ref>(t);
 }
 
-// An iterative preorder search of @p t's own subtree for the first node
-// with a non-zero effective BA type (own type or a `typed` structural
-// child); 0 when nothing under @p t is typed yet.
-template <NodeType node>
-size_t find_effective_ba_type(tref t) {
-	size_t type = 0;
-	auto f = [&type](const tref n) {
-		type = get_effective_ba_type<node>(n);
-		return type == 0;
-	};
-	pre_order<node>(t).search_unique(f);
-	return type;
-}
-
 // `true` when @p type_id is not a complete type of its family: a
 // parameterized family with no parameter of its own (the pack supplies no
 // default for it any more), or a parameter on a family that takes none.
