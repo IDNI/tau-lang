@@ -1,27 +1,15 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 //
-// Implementation of the data-driven emit path declared in cpp_codegen.h:
-// the codegen_detail helpers (identifier sanitising, HOA guard label to C++
-// expression and to cubes, double literals, atom field classification, the
-// ba-type registry snapshot, the ground tref expression builders and the
-// per-cube guard construction), the two program_desc builders
-// (build_program_desc_prop for the purely-propositional case and the
-// templated build_program_desc for solved strategies with data atoms), the
-// atoms appendix emitter, and the single non-templated
-// emit_program() that walks a program_desc into the generated class.
-
 #ifndef __IDNI__TAU__CPP_CODEGEN_TMPL_H__
 #define __IDNI__TAU__CPP_CODEGEN_TMPL_H__
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <cstdio>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -70,57 +58,6 @@ inline bool is_cpp_reserved_word(const std::string& name) {
 	return words.contains(name);
 }
 
-// Parse an HOA edge guard label — a Boolean expression over AP indices —
-// into a C++ expression referring to the `ap[i]` evaluated-bool array.
-// Supported syntax (per Spot's output): `!`, `&`, `|`, `t`, `f`, parentheses,
-// and decimal AP indices.
-inline std::string guard_to_cpp(const std::string& g) {
-	std::string out;
-	out.reserve(g.size() * 3);
-	const auto n = g.size();
-	for (size_t i = 0; i < n; ) {
-		char c = g[i];
-		if (std::isspace((unsigned char)c)) { ++i; continue; }
-		if (std::isdigit((unsigned char)c)) {
-			size_t j = i;
-			while (j < n && std::isdigit((unsigned char)g[j])) ++j;
-			out += "ap[";
-			out.append(g, i, j - i);
-			out += "]";
-			i = j;
-			continue;
-		}
-		switch (c) {
-			case '!': out += "!"; ++i; break;
-			case '&': out += "&&"; ++i; break;
-			case '|': out += "||"; ++i; break;
-			case '(': case ')': out += c; ++i; break;
-			case 't': out += "true";  ++i; break;
-			case 'f': out += "false"; ++i; break;
-			default:  out += c; ++i; break;  // pass through
-		}
-	}
-	if (out.empty()) out = "true";
-	return out;
-}
-
-// Label every AP by direction: "i_NAME" for an AP in input_props, "o_NAME"
-// for any other (output_props is not read). Returns one label per AP index.
-inline std::vector<std::string> label_aps(
-    const std::vector<std::string>& aps,
-    const std::vector<std::string>& input_props,
-    const std::vector<std::string>& /*output_props*/)
-{
-	std::vector<std::string> labels(aps.size());
-	for (size_t i = 0; i < aps.size(); ++i) {
-		const auto& ap = aps[i];
-		bool is_input = false;
-		for (const auto& p : input_props) if (p == ap) { is_input = true; break; }
-		labels[i] = (is_input ? "i_" : "o_") + sanitize(ap);
-	}
-	return labels;
-}
-
 // An AP no cube names: a prop the automaton does not carry.
 inline constexpr size_t no_ap_index = SIZE_MAX;
 
@@ -163,18 +100,6 @@ inline size_t table_edge_count(const hoa_automaton& aut) {
 			n += cubes ? cubes->size() : 1;
 		}
 	return n;
-}
-
-// Format a double as a C++ literal with full precision.
-inline std::string double_to_cpp(double v) {
-	char buf[64];
-	snprintf(buf, sizeof(buf), "%.17g", v);
-	// Ensure the literal looks like a floating-point constant
-	std::string s(buf);
-	bool has_dot_or_e = false;
-	for (char c : s) if (c == '.' || c == 'e' || c == 'E') { has_dot_or_e = true; break; }
-	if (!has_dot_or_e) s += ".0";
-	return s;
 }
 
 // The atom-metadata a data-atom emitter groups witnesses by: which io_var
