@@ -393,8 +393,10 @@ struct term_typer {
 		bool nonzero_leaf = false;
 		/// A member whose type is not known yet, for the message.
 		tref culprit = nullptr;
-		/// A cast source needs an actual type even with defaults on.
+		/// Neither a cast source nor an exact operand or result can
+		/// take the default type.
 		bool cast_source = false;
+		bool arithmetic = false;
 		/// A cast without a width follows the width of its operand.
 		bool bare_cast = false;
 		/// The operands that compute this segment. A right shift shares
@@ -424,6 +426,7 @@ struct term_typer {
 	/// Adds the constraint @p c, and marks the segment it computes.
 	void add_con(const con& c) {
 		cons.push_back(c);
+		for (size_t s : { c.r, c.a, c.b }) segs[find(s)].arithmetic = true;
 		if (c.k == c_shr) return;
 		auto& inputs = segs[find(c.r)].inputs;
 		inputs.push_back(c.a);
@@ -520,6 +523,7 @@ struct term_typer {
 		segs[a].zero = segs[a].zero && segs[b].zero;
 		segs[a].nonzero_leaf = segs[a].nonzero_leaf || segs[b].nonzero_leaf;
 		segs[a].cast_source |= segs[b].cast_source;
+		segs[a].arithmetic |= segs[b].arithmetic;
 		segs[a].bare_cast |= segs[b].bare_cast;
 		auto& inputs = segs[a].inputs;
 		const auto& other = segs[b].inputs;
@@ -1321,8 +1325,8 @@ struct term_typer {
 		if (err || st.wrapping) return;
 		std::vector<size_t> free;
 		for (size_t g = 0; g < segs.size(); ++g)
-			if (find(g) == g && !resolved(g) && segs[g].nonzero_leaf
-				&& !produced(g) && off_arith_type<node>(segs[g].type))
+			if (find(g) == g && segs[g].nonzero_leaf && !produced(g)
+				&& !resolved(g) && off_arith_type<node>(segs[g].type))
 				free.push_back(g);
 		if (free.empty()) return;
 		std::vector<size_t> lo(segs.size()), hi(segs.size());
@@ -2191,24 +2195,33 @@ struct term_typer {
 
 	/// Whether the last type_term saw a top of width 0.
 	bool operand_zero = false;
+	/// An unsolved position for which defaults cannot supply a type.
+	bool missing_width = false;
 
 	// All links and names are known before the first operand is rebuilt.
 	bool finish_types() {
 		solve();
 		if (err) return false;
-		apply_defaults();
-		write_back();
-		if (err) return false;
+		bool complete = true;
 		for (size_t s = 0; s < segs.size(); ++s) {
+			poll_limits();
+			if (find(s) != s) continue;
+			auto& group = segs[s];
+			const bool required = group.cast_source || group.arithmetic;
+			if (!group.type && !group.zero && !required) group.type = default_type;
 			if (resolved(s)) continue;
+			missing_width |= required;
 			// A conversion on its own can lack a destination format.
 			// Preserve the typed source so the algebra can explain
 			// which format the operation needs (e.g. frombits).
 			if (st.wrapping && top_bf && tau::get(top_bf).child_is(tau::bf_cast)
-				&& find(s) == find(top_seg) && type_needs_param<node>(segs[find(s)].type))
+				&& s == find(top_seg) && type_needs_param<node>(group.type))
 				continue;
-			return false;
+			complete = false;
 		}
+		// Even an incomplete term can settle a name used in another atom.
+		write_back();
+		if (err || !complete) return false;
 		if (!st.wrapping) check_arith_types();
 		return !err;
 	}
@@ -2297,23 +2310,6 @@ struct term_typer {
 		return { tau::get(tau::get(a).value, ch), true };
 	}
 
-	/// With defaults on: a segment nothing types and no arithmetic touches
-	/// gets the default type, as under `overflow on`.
-	void apply_defaults() {
-		if (!default_type) return;
-		// the roots some constraint touches, marked in one pass (a scan of
-		// the constraints for every segment cost segments x constraints)
-		std::vector<char> arith(segs.size(), 0);
-		for (const auto& c : cons) {
-			poll_limits();
-			for (size_t x : { c.r, c.a, c.b }) arith[find(x)] = 1;
-		}
-		for (size_t s = 0; s < segs.size(); ++s) {
-			if (find(s) != s || segs[s].type || segs[s].zero) continue;
-			if (!arith[s] && !segs[s].cast_source) segs[s].type = default_type;
-		}
-	}
-
 	static std::string sym_name(const off_signature& sig) {
 		return std::string(dict(std::get<0>(sig)));
 	}
@@ -2337,26 +2333,15 @@ struct term_typer {
 		}
 	}
 
-	/// Whether a segment still untyped takes part in arithmetic (or a cast
-	/// operand is untyped): no default can type it.
-	bool arith_unresolved() {
-		for (int i : casts)
-			if (!resolved(itm(itm(i).ch[0]).seg)) return true;
-		for (const auto& c : cons)
-			for (size_t x : { c.r, c.a, c.b })
-				if (!resolved(x)) return true;
-		return false;
-	}
-
 	/// The variables' types, for the other atoms of the scope.
 	void write_back() {
 		if (read_only) return;
 		for (auto& [k, s] : var_keys) {
-			size_t t = segs[find(s)].type;
-			if (!t || segs[find(s)].zero || type_needs_param<node>(t))
-				continue;
+			const auto& group = segs[find(s)];
+			if (!group.type || group.zero) continue;
 			const size_t before = resolver.type_id_of(k);
-			auto a = resolver.assign(k, t);
+			if (before == group.type || type_needs_param<node>(group.type)) continue;
+			auto a = resolver.assign(k, group.type);
 			if (auto nt = std::get_if<size_t>(&a); nt && *nt != before) {
 				if (st.log_learned) st.learned_keys.push_back(k);
 			}

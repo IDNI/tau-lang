@@ -3754,7 +3754,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			const size_t type = ty.segs[ty.find(ty.top_seg)].type;
 			if (type_needs_param<node>(type))
 				error = incomplete_type_error{where, type};
-			else if (options.use_defaults || ty.arith_unresolved()) {
+			else if (options.use_defaults || ty.missing_width) {
 				tref x = ty.culprit_or(where);
 				size_t expected = ty.casts.empty() ? untyped_type_id<node>()
 					: ty.type_of(ty.casts.front());
@@ -3762,8 +3762,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			return;
 		}
-		if (off->final_round && (options.use_defaults
-			|| ty.arith_unresolved()))
+		if (off->final_round && (options.use_defaults || ty.missing_width))
 			error = width_error{ ty.undetermined(where) };
 		else ++off->pending;
 	};
