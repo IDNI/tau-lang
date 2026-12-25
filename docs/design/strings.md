@@ -129,11 +129,13 @@ step that fulfils `sometimes o1[t] = { "a" }` when no other statement stands bes
 stands beside an output any more, and it is the empty string. When a goal such as `sometimes` is
 met is the game's choice; the rule only says with which string.
 
-The rule stands in the code twice, because a specification of `always` statements runs
-without a game, and so does the program compiled from it: `choose_points` in
-`src/interpreter.tmpl.h` tries the strings on the formula of the step, `pick_outputs` in
-`src/ltl_aba_data_game.tmpl.h` the codes on the moves of the game, which every other
-specification has. The two can give different strings, both allowed by the specification:
+A compiled program gives the strings that `run` gives: it carries a table of moves only
+where each move leaves an output one string, and else plays as `run` does.
+
+The rule stands in the code twice: `codes_in_order` in `src/ltl_aba_data_game.tmpl.h`
+tries the codes on the moves of the game, `choose_points` in `src/interpreter.tmpl.h` the
+strings on the formula of a step that is solved without a game. The two can give different
+strings, both allowed by the specification:
 
 - Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
   formula does, and then a copy is given that the formula alone would not have forced.
@@ -142,9 +144,6 @@ specification has. The two can give different strings, both allowed by the speci
   first one, a stream that an update brings, an input that no step has read, a step named
   by its number (`i1[2]`) that is still to come. So `#x00` may be made up where a run
   without a game makes up `""`.
-- A table of moves, which a compiled game is and most runs of a game use, keeps only the
-  earlier values that the moves read. From the third made-up string on it may pass over
-  fewer strings than a game played step by step.
 - Among copies of steps named by their number the game takes the first that the
   specification names, not the first by name.
 - A specification whose statements share no output is played as several games, and the

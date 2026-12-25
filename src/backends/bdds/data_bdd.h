@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -638,6 +639,50 @@ inline bool divide(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
 }
 
 } // namespace bit_circuits
+
+/// An order of the variables 0 to @p n - 1 for the table of a function, in which the
+/// variables of each of its parts @p parts stand close to each other. The table grows
+/// with what a part leaves open at a place, and not with the number of parts, where
+/// each of them is read in one go. Every variable moves to the middle of the parts it
+/// stands in, as long as that makes the parts shorter. A short part pulls harder, by the
+/// square of its length: a long one would draw all its variables to one place, away
+/// from the short ones they stand in.
+inline std::vector<uint32_t> close_order(uint32_t n,
+	const std::vector<std::vector<uint32_t>>& parts)
+{
+	std::vector<uint32_t> order(n), place(n);
+	std::iota(order.begin(), order.end(), 0u);
+	place = order;
+	auto length = [&](const std::vector<uint32_t>& at) {
+		uint64_t all = 0;
+		for (const auto& p : parts) {
+			const auto [lo, hi] = std::ranges::minmax(p, {},
+				[&](uint32_t v) { return at[v]; });
+			all += at[hi] - at[lo];
+		}
+		return all;
+	};
+	// whole numbers, so that every machine finds the same order
+	for (uint64_t now = length(place); ; ) {
+		check_limits();
+		std::vector<uint64_t> pulled(n, 0), by(n, 0);
+		for (const auto& p : parts) {
+			uint64_t middle = 0;
+			for (uint32_t v : p) middle += place[v];
+			middle = (middle << 8) / p.size();
+			const uint64_t pull = std::max<uint64_t>(1,
+				(uint64_t{1} << 16) / (p.size() * p.size()));
+			for (uint32_t v : p) pulled[v] += middle * pull, by[v] += pull;
+		}
+		std::vector<uint32_t> next = order, at(n);
+		std::ranges::stable_sort(next, {}, [&](uint32_t v) {
+			return by[v] ? pulled[v] / by[v] : uint64_t{ place[v] } << 8; });
+		for (uint32_t i = 0; i < n; ++i) at[next[i]] = i;
+		const uint64_t then = length(at);
+		if (then >= now) return order;
+		now = then, order = std::move(next), place = std::move(at);
+	}
+}
 
 } // namespace idni::tau_lang
 

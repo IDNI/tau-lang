@@ -84,5 +84,7 @@ add_compile_run_test(ba_compile-choice_of_a_negative_number 3 "G (o1[t]:int[8] <
 add_compile_run_test(ba_compile-choice_between_two_outputs 3 "G (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1).")
 add_compile_run_test(ba_compile-choice_that_remembers 5 "G ([t > 0] -> (o1[t]:bv[4] != o1[t-1]:bv[4] && o1[t]:bv[4] > {1}:bv[4])).")
 add_compile_run_test(ba_compile-choice_of_a_set 3 "G (o1[t]:sbf = {a}:sbf || o1[t]:sbf = {b}:sbf).")
+# The string is chosen before the number, though o1 is the first name.
+add_compile_run_test(ba_compile-choice_of_a_string_first 3 "G ((o2[t]:str = { \"b\" }:str && o1[t]:bv[2] = 0) || (o2[t]:str = { \"a\" }:str && o1[t]:bv[2] = {1}:bv[2])).")
 # a constant the structure decides: the oracle is not asked
 add_compile_run_test(ba_compile-nlang 2 "G (o1[t]:nlang = {(it rains) or (not (it rains))}:nlang).")
