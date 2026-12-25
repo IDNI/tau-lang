@@ -387,8 +387,8 @@ struct expansion_rules {
 	// a rule for what its variables stand for, or nullptr at an index from which it
 	// would step back below 0, where the rule says nothing.
 	template <typename build_t>
-	taker rule_of(tref call, build_t&& build) const {
-		for (size_t i : candidates(call)) {
+	taker rule_of(tref call, const std::vector<size_t>& choices, build_t&& build) const {
+		for (size_t i : choices) {
 			subtree_map<node, tref> env;
 			std::vector<std::pair<tref, tref>> equated;
 			if (!has_shape(rules[i].rule.first->get(), call, env, equated))
@@ -404,7 +404,7 @@ struct expansion_rules {
 	// rule has one at the index of the call: its bound variables are not kept
 	// apart from those of the arguments, so it is given to nobody.
 	rule_fit fit_of(tref call) const {
-		return rule_of(call, [this](size_t i,
+		return rule_of(call, candidates(call), [this](size_t i,
 			const subtree_map<node, tref>& env) {
 				return instantiate_body<node>(
 					rules[i].rule.second->get(), env); }).fit;
@@ -520,6 +520,22 @@ struct expansion_round {
 	// the rules that a call was held against, and those that took one
 	std::vector<size_t> tried, hit;
 
+	void finish() {
+		for (auto* of : { &tried, &hit }) {
+			std::ranges::sort(*of);
+			of->erase(std::ranges::unique(*of).begin(), of->end());
+		}
+	}
+
+	template <NodeType node>
+	void count(const expansion_rules<node>& rules) const {
+		if (!rule_counting) return;
+		for (size_t i : tried) ++rule_apply_counts<node>()[
+			rule_count_name<node>(rules.rules[i].rule)];
+		for (size_t i : hit) ++rule_hit_counts<node>()[
+			rule_count_name<node>(rules.rules[i].rule)];
+	}
+
 	void for_each_tref(const auto& f) const {
 		f(fm);
 		if (open) f(open);
@@ -585,15 +601,26 @@ struct expansion_pass {
 
 	// The rule that takes the call @p call alone, and its body there. Calls taken by
 	// one pass get the bound variables of a rule under the same ids.
-	typename expansion_rules<node>::taker rule_of(tref call) {
+	typename expansion_rules<node>::taker rule_of(tref call, bool record = false) {
 		largest_id = std::max(largest_id, find_biggest_var_id<node>(call));
-		return rules.rule_of(call, [this](size_t i,
+		return take(call, rules.candidates(call), record, [this](size_t i,
 			const subtree_map<node, tref>& env) {
 				return instantiate_body<node>(
 					body_apart(rules.rules[i], env), env); });
 	}
 
 private:
+	typename expansion_rules<node>::taker take(tref call,
+		const std::vector<size_t>& choices, bool record, auto&& build)
+	{
+		const auto taken = rules.rule_of(call, choices, build);
+		if (record) {
+			round.tried.insert(round.tried.end(), choices.begin(), choices.end());
+			if (taken.fit == rule_fit::takes) round.hit.push_back(taken.rule);
+		}
+		return taken;
+	}
+
 	tref walk(tref root) {
 		changes.clear();
 		brought.clear();
@@ -638,15 +665,12 @@ private:
 			// An argument just expanded can require a domain check at
 			// this call before the body moves or discards the argument.
 			if (rules.partial && !tau::subtree_equals(m, rebuilt)) return true;
-			round.tried.insert(round.tried.end(),
-				candidates.begin(), candidates.end());
-			const auto taken = rules.rule_of(rebuilt, [&](size_t i,
+			const auto taken = take(rebuilt, candidates, true, [&](size_t i,
 				const subtree_map<node, tref>& env) {
 					return build(rules.rules[i], env); });
 			if (taken.fit == rule_fit::open && !round.open)
 				round.open = rebuilt;
 			if (taken.fit != rule_fit::takes) return true;
-			round.hit.push_back(taken.rule);
 			by = &rules.rules[taken.rule];
 			changes[m] = taken.body;
 		}
@@ -766,13 +790,6 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 	// most formulas hold no call
 	if (rules.rules.empty() || (rules.anywhere.empty()
 		&& !tau::get(n).find_top(is_definition_call<node>))) return round;
-	auto count = [&rules](const expansion_round& done) {
-		if (!rule_counting) return;
-		for (size_t i : done.tried) ++rule_apply_counts<node>()[
-			rule_count_name<node>(rules.rules[i].rule)];
-		for (size_t i : done.hit) ++rule_hit_counts<node>()[
-			rule_count_name<node>(rules.rules[i].rule)];
-	};
 #ifdef TAU_CACHE
 	// The round builds nodes by ordinary construction, whose hooks fold, those of
 	// an algebra that can widen a value too: identical arguments put into x = y
@@ -783,7 +800,7 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 	const std::tuple<rewriter::rules, tref, bool, bool> key{ rules.ordered, n,
 		pack_widening_active<node>(), tau::use_hooks };
 	if (auto it = cache.find(key); it != cache.end()) {
-		count(it->second);
+		it->second.count(rules);
 		return it->second;
 	}
 #endif // TAU_CACHE
@@ -795,11 +812,8 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 		if (pass.failed) round.took = false;
 		if (round.took) round.fm = result;
 	}
-	for (auto* of : { &round.tried, &round.hit }) {
-		std::ranges::sort(*of);
-		of->erase(std::ranges::unique(*of).begin(), of->end());
-	}
-	count(round);
+	round.finish();
+	round.count(rules);
 	if (round.took) for (size_t i : round.hit)
 		LOG_DEBUG << "Rule " << LOG_RULE(rules.rules[i].rule)
 			<< " took a call of " << LOG_FM(n);

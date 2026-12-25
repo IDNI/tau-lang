@@ -4349,7 +4349,8 @@ private:
 		expansion_round round;
 		expansion_pass<node> pass(*rules, round);
 		if (!f.now) {
-			const auto taken = pass.rule_of(f.call);
+			const auto taken = pass.rule_of(f.call, rule_counting);
+			round.count(*rules);
 			if (taken.fit != rule_fit::takes) return without_rule(f, taken.fit);
 			add_calls(f, taken.rule);
 			f.now = canonize_quantifier_ids<node>(taken.body);
@@ -4357,6 +4358,10 @@ private:
 		}
 		pass.tell = [&](tref call) { return tell(f, call); };
 		const tref next = pass(f.now);
+		if (rule_counting) {
+			round.finish();
+			round.count(*rules);
+		}
 		if (outcome.has_error()) return answer{ std::exchange(outcome, {}) };
 		if (asked && !tau::get(next).find_top([this](tref n) {
 			return tau::subtree_equals(n, asked->written); })) asked.reset();
