@@ -421,6 +421,21 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( bdd.collections > 5 );
 	}
 
+	// The steps of a window that atoms read 24 apart stand in 24 chains, and a step
+	// later the first chain is the last.
+	TEST_CASE("a renaming may change the order of the variables") {
+		data_bdd bdd(size_t{1} << 16);
+		const std::vector<uint32_t> to{ 2, 0, 1 };
+		const id f = bdd.disj(bdd.conj(bdd.var(0), bdd.neg(bdd.var(1))),
+			bdd.var(2));
+		const id wanted = bdd.disj(bdd.conj(bdd.var(2), bdd.neg(bdd.var(0))),
+			bdd.var(1));
+		bool ok = true;
+		CHECK( bdd.rename(f, to, ok) == wanted );
+		CHECK( bdd.rename_kept(f, to, ok) == wanted );
+		CHECK( ok );
+	}
+
 	// A repeated quantification and renaming walk no node again, also
 	// after a collection that keeps the function; one that frees it drops
 	// the entries with it.

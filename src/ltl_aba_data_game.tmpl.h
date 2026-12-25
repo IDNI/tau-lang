@@ -1125,10 +1125,11 @@ struct code_window {
 		std::vector<size_t> literals;
 		// the first stream of its group (see above), and where the bits of
 		// its values are (code_window::var): the first variable of the group,
-		// the variables of one of its layers, its layers, and the place of
-		// the stream in a layer
+		// the variables of one of its layers, its layers, and per step back
+		// the place in a layer
 		size_t group = 0;
-		uint32_t base = 0, across = 0, layers = 0, column = 0;
+		uint32_t base = 0, across = 0, layers = 0;
+		std::vector<uint32_t> places;
 		// whether the stream's values are the codes themselves
 		bool finite() const {
 			return two || !values.empty() || modular || !classes.empty();
@@ -1194,6 +1195,11 @@ struct code_window {
 	// names. The others are values like any other to the game.
 	std::set<std::pair<size_t, size_t>> compared;
 	size_t depth = 0;
+	// Per group of streams, by its first one, the greatest number that divides the
+	// distance of any two steps some atom reads together. With o1[t], o1[t-24] and
+	// o1[t-48] that is 24: the steps of a day are 24 chains of their own, and each
+	// stands together (layout).
+	std::map<size_t, size_t> apart;
 	// Whether the bit layers go from the highest bit to the lowest: the sum
 	// of two floating-point values is small only when their exponents, the
 	// high bits, are known before the digits they line up.
@@ -1267,7 +1273,7 @@ struct code_window {
 	uint32_t var(size_t s, size_t k, size_t b) const {
 		const auto& x = streams[s];
 		const size_t layer = highest_first ? x.layers - 1 - b : b;
-		return (uint32_t)(x.base + layer * x.across + x.column + k);
+		return (uint32_t)(x.base + layer * x.across + x.places[k]);
 	}
 	// The place in `bound` of the variable `v` of a quantifier in an atom that
 	// reads the group `g`; SIZE_MAX when it has no bits.
@@ -1422,13 +1428,20 @@ struct code_window {
 				}
 			const size_t steps = members.size() * (depth + 1);
 			const uint32_t base = code_vars();
-			for (size_t i = 0; i < members.size(); ++i) {
-				auto& x = streams[members[i]];
+			for (size_t s : members) {
+				auto& x = streams[s];
 				x.base = base;
 				x.across = (uint32_t)(steps + within.size());
 				x.layers = (uint32_t)layers;
-				x.column = (uint32_t)(i * (depth + 1));
+				x.places.assign(depth + 1, 0);
 			}
+			const size_t chains = std::max<size_t>(1, apart[g]);
+			std::vector<std::pair<size_t, size_t>> layer;
+			for (size_t first = 0; first < chains; ++first)
+				for (size_t s : members)
+					for (size_t k = first; k <= depth; k += chains)
+						streams[s].places[k] = (uint32_t)layer.size(),
+							layer.emplace_back(s, k);
 			for (size_t i = 0; i < within.size(); ++i) {
 				auto& x = bound[within[i]];
 				x.base = base;
@@ -1436,13 +1449,9 @@ struct code_window {
 				x.layers = (uint32_t)layers;
 				x.column = (uint32_t)(steps + i);
 			}
-			for (size_t l = 0; l < layers; ++l) {
-				for (size_t s : members)
-					for (size_t k = 0; k <= depth; ++k)
-						slot_of.emplace_back(s, k);
-				slot_of.insert(slot_of.end(), within.size(),
-					{ SIZE_MAX, 0 });
-			}
+			layer.insert(layer.end(), within.size(), { SIZE_MAX, 0 });
+			for (size_t l = 0; l < layers; ++l)
+				slot_of.insert(slot_of.end(), layer.begin(), layer.end());
 		}
 		// a pair is oriented by (step back, stream) of its points, a slot
 		// before a constant; the key orders the relations so that moving
@@ -2615,6 +2624,17 @@ std::optional<code_window> make_code_window(
 	if (const uint64_t n = w.var_count();
 		n >= data_bdd::freed || (preferred && n > max_window_vars))
 			return fail();
+	for (auto& [atom, _] : atoms) {
+		std::map<size_t, size_t> met; // per group, a step the atom reads
+		for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
+			const size_t g = w.streams[w.index.at(
+				get_var_name<node>(v))].group;
+			const size_t k = static_cast<size_t>(get_io_var_shift<node>(v));
+			const size_t one = met.try_emplace(g, k).first->second;
+			w.apart[g] = std::gcd(w.apart[g], std::max(k, one)
+				- std::min(k, one));
+		}
+	}
 	w.layout();
 	rep.append(std::move(dq.rep));
 	return w;
@@ -7162,14 +7182,15 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				if (after == SIZE_MAX || (vs[after].picks != 0
 					&& vs[after].picks != -1)) return false;
-				// the open bits the next state keeps; one step further
-				// back is the next variable (code_window::var)
-				if (d >= 1)
-					for (uint32_t x = 0; x + 1 < V; ++x)
-						if (open[x] && bits[x] < 0 && later[x + 1]) {
-							split = x;
-							return branch();
-						}
+				// the open bits the next state keeps
+				for (uint32_t x = 0; x < V; ++x)
+					if (const uint32_t now = w.shift[x]; later[x]
+						&& now != data_bdd::leaf && open[now]
+						&& bits[now] < 0)
+					{
+						split = now;
+						return branch();
+					}
 			}
 			medge e;
 			// the guard: every atom of an input read
