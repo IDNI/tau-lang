@@ -1715,8 +1715,14 @@ std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
 template <NodeType node>
 result<tref> guard_partial_casts(tref fm) {
 	using tau = tree<node>;
+	using tt = tau::traverser;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
+	// A command can parse a bare call as a formula. Once the call
+	// yields a term, that wrapper supplies no atom for its condition.
+	if (tau::get(fm).is(tau::wff))
+		if (tref term = tt(fm) | tau::wff_ref | tau::bf | tt::ref)
+			fm = term;
 	auto release = [](tref x) {
 		const auto& t = tau::get(x);
 		return is_partial_cast<node>(x)
