@@ -1721,3 +1721,9 @@ sometimes_from_a_step_on_of_a_sometimes
 sometimes_of_two_sometimes_that_never_meet
 	right T
 	> sat (F (F o1[t]:bv[1] = 1 && F o2[t]:bv[1] = 1)) && G (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0)
+
+# Read from step 2 on the rule reads o1[t-4]: the message names what is written.
+read_before_step_0_of_a_rule_that_reads_ahead_as_written
+	right text reads o1\[t-2\]\S* at step 0 and o1\[t-2\]\S* at step 1 are.*\[t > 1\] ->
+	right no t-4
+	> valid always o1[t+2]:bv[1] = o1[t-2]:bv[1]

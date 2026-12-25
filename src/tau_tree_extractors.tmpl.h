@@ -7591,6 +7591,26 @@ result<tref> delay_and_start(tref fm, bool mark) {
 	return start_reads_at_zero<node>(alone, {}, mark);
 }
 
+// Names the reads of the marks from @p delayed on, made of rules read later, as
+// they are written: by the mark in [@p written, @p delayed) of the same sample.
+// `always o1[t+2] = o1[t-2]` reads o1[t-4] from step 2 on, which is o1[t-2] from
+// step 0 on.
+inline void name_marks_as_written(size_t written, size_t delayed) {
+	auto& marks = zero_open_marks;
+	auto sample = [](const zero_open_mark& m) {
+		return std::pair(m.read.substr(0, m.read.find('[')),
+			m.step - m.lookback); };
+	std::map<std::pair<std::string, long long>, size_t> by_sample;
+	for (size_t i = written; i < delayed; ++i)
+		by_sample.emplace(sample(marks[i]), i);
+	for (size_t i = delayed; i < marks.size(); ++i)
+		if (auto at = by_sample.find(sample(marks[i])); at != by_sample.end()) {
+			const zero_open_mark& m = marks[at->second];
+			marks[i].read = m.read, marks[i].step = m.step;
+			marks[i].lookback = m.lookback;
+		}
+}
+
 /** @internal @copydoc start_at_step_zero @endinternal */
 template <NodeType node>
 result<tref> start_at_step_zero(tref fm) {
@@ -7968,7 +7988,9 @@ result<tref> shift_forward_references(tref fm) {
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
 			const bool mark = marked.contains(w);
+			const size_t written = zero_open_marks.size();
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));
+			const size_t delayed = zero_open_marks.size();
 			// A rule keeps its step whether it has a name or not. The
 			// calls the start left are expanded later on a command line
 			// and in a specification that states definitions, and the
@@ -7979,7 +8001,8 @@ result<tref> shift_forward_references(tref fm) {
 				? calls_written_for_start<node>(w, stated)
 				: calls_written_for_delay<node>(w, stated));
 			TAU_TRY(tref alone, delay_and_start<node>(text, mark));
-			if (alone != text) z = alone;
+			if (alone != text)
+				z = alone, name_marks_as_written(written, delayed);
 		}
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
