@@ -1793,12 +1793,16 @@ TEST_SUITE("solver entry points") {
 		REQUIRE( s.value().has_value() );
 		CHECK( s.value().value().empty() );
 		equation_system<node_t> sys{ zero_eq, {} };
-		CHECK( find_maximal_solution<node_t>(sys).value().has_value() );
-		CHECK( find_minimal_solution<node_t>(sys).value().has_value() );
+		CHECK( find_extreme_solution<node_t>(sys,
+			solver_mode::maximum).value().has_value() );
+		CHECK( find_extreme_solution<node_t>(sys,
+			solver_mode::minimum).value().has_value() );
 		equation_system<node_t> neq_sys{ std::nullopt,
 			{ raw_neq_0(tau::_1(sbf)) } };
-		CHECK( find_maximal_solution<node_t>(neq_sys).value().has_value() );
-		CHECK( find_minimal_solution<node_t>(neq_sys).value().has_value() );
+		CHECK( find_extreme_solution<node_t>(neq_sys,
+			solver_mode::maximum).value().has_value() );
+		CHECK( find_extreme_solution<node_t>(neq_sys,
+			solver_mode::minimum).value().has_value() );
 	}
 
 	TEST_CASE("a variable-free false equality has no solution") {
@@ -1806,14 +1810,18 @@ TEST_SUITE("solver entry points") {
 		tref one_eq = raw_eq_0(tau::_1(sbf));
 		tref zero_neq = raw_neq_0(tau::_0(sbf));
 		CHECK( !find_solution<node_t>(one_eq).value().has_value() );
-		CHECK( !find_maximal_solution<node_t>(
-			equation_system<node_t>{ one_eq, {} }).value().has_value() );
-		CHECK( !find_minimal_solution<node_t>(
-			equation_system<node_t>{ one_eq, {} }).value().has_value() );
-		CHECK( !find_maximal_solution<node_t>(
-			equation_system<node_t>{ std::nullopt, { zero_neq } }).value().has_value() );
-		CHECK( !find_minimal_solution<node_t>(
-			equation_system<node_t>{ std::nullopt, { zero_neq } }).value().has_value() );
+		CHECK( !find_extreme_solution<node_t>(
+			equation_system<node_t>{ one_eq, {} },
+			solver_mode::maximum).value().has_value() );
+		CHECK( !find_extreme_solution<node_t>(
+			equation_system<node_t>{ one_eq, {} },
+			solver_mode::minimum).value().has_value() );
+		CHECK( !find_extreme_solution<node_t>(
+			equation_system<node_t>{ std::nullopt, { zero_neq } },
+			solver_mode::maximum).value().has_value() );
+		CHECK( !find_extreme_solution<node_t>(
+			equation_system<node_t>{ std::nullopt, { zero_neq } },
+			solver_mode::minimum).value().has_value() );
 	}
 }
 
