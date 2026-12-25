@@ -968,6 +968,21 @@ bare_one_as_the_count_of_a_signed_shift
 	right text write \{1\}
 	> sat {-4}:int[4] >> 1 = {-2}:int[4]
 
+# A zero-width quotient is the zero of its position. At least one of x
+# and its complement is nonzero, so one of the two calls is true.
+zero_quotient_in_a_predicate_argument
+	right T
+	> overflow off
+	> q2z(a:bv[2]) := a = {0}:bv[2]
+	> sat all x:bv[2] (q2z(0 / x) || q2z(0 / (x')))
+
+# At x = 0 the quotient has no value and its call is false (README 4249).
+zero_quotient_in_a_predicate_keeps_its_divisor_condition
+	right F
+	> overflow off
+	> q2z(a:bv[2]) := a = {0}:bv[2]
+	> sat ex x:bv[2] (x = 0 && q2z(0 / x))
+
 # Two pairs of one substitution have nothing to do with each other: x becomes a value of sbf,
 # y one of bv[1]. The sum beside them has its own type.
 two_pairs_of_a_substitution_beside_a_sum

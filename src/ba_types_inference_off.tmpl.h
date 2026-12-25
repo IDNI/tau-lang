@@ -2226,32 +2226,32 @@ struct term_typer {
 		return !err;
 	}
 
-	/// Types the term @p bfn, whose type must be @p required when given.
+	/// Type the term in its context. When a predicate cannot supply the
+	/// types inside its argument, the context still receives the result.
 	/// Returns the typed term and true, or the term as it is and false
 	/// when a width is still unknown (err set on an error).
-	std::pair<tref, bool> type_term(tref bfn, size_t required) {
+	std::pair<tref, bool> type_term(tref bfn, size_t context, bool infer = true) {
 		top_bf = bfn;
 		top_seg = new_seg();
-		if (required) set_type(top_seg, required, bfn);
+		if (infer && context) set_type(top_seg, context, bfn);
 		int top = read(bfn, top_seg);
 		if (err || top < 0) return { bfn, false };
 		if (!finish_types()) return { bfn, false };
 		operand_zero = zero_of(top);
-		if (operand_zero) zero_guards(top);
-		tref e = operand_zero
-			? wrap(tau::get(node::ba_typed(tau::bf_f, top_zero_type())),
-				top_zero_type())
-			: emit(top);
+		tref e = operand_zero ? fit(top, top_zero_type(context)) : emit(top);
 		if (!e || err) return { bfn, false };
 		return { e, true };
 	}
 
-	/// The type a term of width 0 at the top is built at: one bit of its
-	/// family.
-	size_t top_zero_type() {
+	/// A result of width 0 is the zero of the integer type receiving it.
+	/// On its own, represent it by one bit of its family.
+	size_t top_zero_type(size_t context = 0) {
 		size_t fam = segs[find(top_seg)].type;
 		if (!fam) for (auto& s : segs) if (s.type) { fam = s.type; break; }
 		if (!fam) return 0;
+		if (off_width<node>(context)
+			&& pack_owner_index<node>(context) == pack_owner_index<node>(fam))
+			return context;
 		return pack_type_with_width<node>(fam, 1).value_or(fam);
 	}
 
@@ -2298,12 +2298,7 @@ struct term_typer {
 		if (zero) t = top_zero_type();
 		trefs ch;
 		for (int s : sides) {
-			// a side of width 0 is built as the zero, but its divisions
-			// keep their conditions
-			if (zero) zero_guards(s);
-			tref e = zero
-				? wrap(tau::get(node::ba_typed(tau::bf_f, t)), t)
-				: fit(s, t);
+			tref e = fit(s, t);
 			if (!e) return { a, false };
 			ch.push_back(e);
 		}

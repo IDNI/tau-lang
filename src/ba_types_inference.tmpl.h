@@ -3673,13 +3673,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			if (!arg.is(tau::ref_arg) || arg.children_size() != 1) continue;
 			// A predicate supplies context for a literal. A variable
 			// gets its type from its binder and the surrounding formula.
-			size_t required = result && !is_untyped<node>(result) ? result
+			const size_t expected = result && !is_untyped<node>(result) ? result
 				: params && i < params->size() ? (*params)[i] : 0;
-			if (!function && (off ? arg[0].find_top(is<node, tau::variable>) != nullptr
-				: !types_its_argument<node>(required)
-					|| !is_untyped_constant_argument<node>(ch[i]))) required = 0;
+			const bool infer = function || (off
+				? !arg[0].find_top(is<node, tau::variable>)
+				: types_its_argument<node>(expected)
+					&& is_untyped_constant_argument<node>(ch[i]));
 			auto ty = make_typer();
-			auto [value, ok] = ty.type_term(arg.first(), required);
+			auto [value, ok] = ty.type_term(arg.first(), expected, infer);
 			if (failed(ty)) return;
 			if (!ok) {
 				unresolved(ty, ch[i]);
