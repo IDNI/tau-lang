@@ -710,7 +710,7 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 
 // The definitions of the session, @p stored, that the command
 // @p fm, a formula, a term or a specification, is read with.
-// - None that gives way to one of the command's own (gives_way): both kept
+// - None that gives way to one of the command's own (nearer_heads): both kept
 //   would be two cases of one recurrence, refused when their types differ.
 // - None that the command does not call, directly, through another
 //   definition or in a constant of type tau: the types of all that are joined
@@ -724,10 +724,9 @@ std::vector<htref> definitions_read_with(std::vector<htref> stored, tref fm) {
 	if (!fm || stored.empty()) return stored;
 	const tref root = tau::get(fm).is(tau::start)
 		&& tau::get(fm).child_is(tau::spec) ? tau::get(fm).first() : fm;
-	const trefs own = stated_heads<node>(root);
+	const nearer_heads<node> own(stated_heads<node>(root));
 	std::erase_if(stored, [&own](const htref& d) {
-		return std::ranges::any_of(own, [&d](tref head) {
-			return gives_way<node>(tau::get(d->get()).first(), head); }); });
+		return own.replaces(tau::get(d->get()).first()); });
 	call_definitions<node> defs; // the heads and the whole of them
 	for (const htref& hd : stored) {
 		const tref ref = unwrap_to_ref<node>(tau::get(hd->get()).first());

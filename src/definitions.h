@@ -145,9 +145,8 @@ size_t definition_head_hash(tref head) {
  * @brief The definition head @p head with its types left out, as the heads
  * are compared up to their types (same_definition_head): `p(x:bv[8])` and
  * `p(x:bv[16])` give one head. The children are untyped before their
- * parent: a node built untyped takes the type of its first typed child
- * (tree::get), so a parent untyped first would take its typed child's type
- * back, and the bf and ref_arg above `x` would keep the parameter's type.
+ * parent: a wrapper takes the type of its term (tree::get), so
+ * the bf and ref_arg above `x` would otherwise keep the parameter's type.
  */
 template <NodeType node>
 tref untyped_definition_head(tref head) {
@@ -302,33 +301,58 @@ tref text_of(const rr<node>& own) {
 			tau::get(tau::main, main));
 }
 
-/// Whether a definition of the head @p other, stated earlier or further out, gives way to
-/// one of the head @p head: of two with the same head up to its types the later or nearer
-/// one counts, and a recurrence takes the calls without an index (definition_places).
+/// Heads stated in a text or earlier on its input line. A recurrence takes
+/// the calls without an index. Otherwise a nearer rule replaces only the
+/// same head, up to types and parameter names. The text keeps the heads live.
 template <NodeType node>
-bool gives_way(tref other, tref head) {
-	const rr_sig sig = get_rr_sig<node>(other), by = get_rr_sig<node>(head);
-	return takes_calls_of(by, sig) || (by == sig && same_definition_head<node>(
-		untyped_definition_head<node>(other), untyped_definition_head<node>(head)));
-}
+struct nearer_heads {
+	nearer_heads() = default;
+	explicit nearer_heads(const trefs& heads) {
+		for (tref head : heads) add(head);
+	}
 
-/// Those of the definitions @p given, stated around a text, that count in it beside its
-/// own ones of the heads @p own: a text and those around it are read as one, rule by rule.
+	void add(tref head) {
+		const auto sig = get_rr_sig<node>(head);
+		if (sig.offset_arity) recurrences.insert({ sig.name, 0, sig.arg_arity });
+		by_hash.emplace(definition_head_hash<node>(head), head);
+	}
+
+	bool replaces(tref other) const {
+		if (by_hash.empty()) return false;
+		if (!recurrences.empty() && recurrences.contains(get_rr_sig<node>(other)))
+			return true;
+		auto [it, end] = by_hash.equal_range(definition_head_hash<node>(other));
+		if (it == end) return false;
+		const tref key = untyped_definition_head<node>(other);
+		for (; it != end; ++it)
+			if (same_definition_head<node>(key,
+				untyped_definition_head<node>(it->second))) return true;
+		return false;
+	}
+
+private:
+	std::unordered_multimap<size_t, tref> by_hash;
+	std::set<rr_sig> recurrences;
+};
+
+/// Those of the surrounding definitions that count beside a text's own.
 template <NodeType node>
 rewriter::rules definitions_beside(const trefs& own, rewriter::rules given) {
-	std::erase_if(given, [&own](const rewriter::rule& rule) {
-		return std::ranges::any_of(own, [&rule](tref head) {
-			return gives_way<node>(rule.first->get(), head); }); });
+	if (own.empty() || given.empty()) return given;
+	const nearer_heads<node> here(own);
+	std::erase_if(given, [&here](const auto& rule) {
+		return here.replaces(rule.first->get()); });
 	return given;
 }
 
-/// Puts those of @p given that count beside @p own behind them (definitions_beside).
+/// Puts the surrounding definitions that still count after those of the text.
 template <NodeType node>
 void add_given_definitions(rewriter::rules& own, const rewriter::rules& given) {
-	trefs heads;
-	for (const auto& [head, _] : own) heads.push_back(head->get());
-	std::ranges::copy(definitions_beside<node>(heads, given),
-		std::back_inserter(own));
+	if (given.empty()) return;
+	nearer_heads<node> here;
+	for (const auto& [head, _] : own) here.add(head->get());
+	for (const auto& rule : given)
+		if (!here.replaces(rule.first->get())) own.push_back(rule);
 }
 
 /**

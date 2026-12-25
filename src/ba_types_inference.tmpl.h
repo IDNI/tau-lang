@@ -1890,42 +1890,8 @@ struct uconst_types {
 // file first).
 template <NodeType node> struct definitions;
 template <NodeType node> struct definition_places;
-// Whether two heads are one definition, as definitions::add decides it.
-template <NodeType node> bool same_definition_head(tref a, tref b);
-template <NodeType node> size_t definition_head_hash(tref head);
+template <NodeType node> struct nearer_heads;
 template <NodeType node> tref untyped_definition_head(tref head);
-
-// As in definitions::add, the key leaves out annotations and allows
-// a renaming of the parameters. Different indices keep different keys.
-template <NodeType node>
-struct declared_heads {
-	struct entry { tref head; size_t position; };
-	std::map<size_t, std::vector<entry>> by_hash;
-	std::set<rr_sig> recurrences;
-
-	std::optional<size_t> position(tref head) const {
-		auto it = by_hash.find(definition_head_hash<node>(head));
-		if (it != by_hash.end()) {
-			tref key = untyped_definition_head<node>(head);
-			for (const auto& e : it->second)
-				if (same_definition_head<node>(e.head, key)) return e.position;
-		}
-		return std::nullopt;
-	}
-	bool contains(tref head) const {
-		return recurrences.contains(get_rr_sig<node>(head))
-			|| position(head).has_value();
-	}
-	void add(tref head, size_t position = 0) {
-		auto sig = get_rr_sig<node>(head);
-		if (sig.offset_arity) {
-			sig.offset_arity = 0;
-			recurrences.insert(sig);
-		}
-		by_hash[definition_head_hash<node>(head)].push_back(
-			{ untyped_definition_head<node>(head), position });
-	}
-};
 
 // A head gets its priority at its first declaration and its body at
 // its last. Only a specification split by directives needs both orders.
@@ -2166,7 +2132,7 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	// head of its symbol stays in force.
 	using rule_t = std::pair<rr_sig, std::pair<htref, htref>>;
 	std::multimap<size_t, rule_t> by_symbol;
-	declared_heads<node> on_line;
+	nearer_heads<node> on_line;
 	for (const auto& rule : uc.line_rules) {
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
@@ -2177,7 +2143,7 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 		const auto rule = defs[i];
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
-		if (on_line.contains(rule.first->get())) continue;
+		if (on_line.replaces(rule.first->get())) continue;
 		by_symbol.emplace(s->name, rule_t{ *s,
 			std::make_pair(rule.first, rule.second) });
 	}
@@ -2394,14 +2360,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
 		// A replacement can get its type solely from its body.
 		// Other heads of the same signature still constrain it.
-		declared_heads<node> own;
+		nearer_heads<node> own;
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
 			own.add(tau::get(rel).first());
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_rr_sig<node>(func_def->get());
-			if (own.contains(func_def->get())) continue;
+			if (own.replaces(func_def->get())) continue;
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
