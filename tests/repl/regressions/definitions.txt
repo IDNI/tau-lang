@@ -2272,3 +2272,28 @@ constant_that_is_not_read_yet_is_not_asked_for_its_value
 	right T
 	> p() := o1[t] < {2}
 	> sat (G p()) && o1[0]:bv[2] = {1}:bv[2]
+
+# The body has its types from the constant before the fixed point is calculated: over
+# bv[2] {1}' is 2.
+recurrence_with_a_complement_of_a_number_in_a_constant
+	right T
+	> r[0]() := o1[t] = {1}'
+	> r[n]() := r[n-1]()
+	> sat { (G r()) && o1[0]:bv[2] = {2}:bv[2] }:tau != 0
+
+recurrence_with_a_complement_of_a_number_in_a_constant_broken
+	right F
+	> r[0]() := o1[t] = {1}'
+	> r[n]() := r[n-1]()
+	> sat { (G r()) && o1[0]:bv[2] = {1}:bv[2] }:tau != 0
+
+# A definition has the types of its own text. k is of type tau, in braces as outside them.
+function_of_type_tau_beside_sbf_in_a_constant
+	right refused
+	> k() := 1
+	> sat { o1[0]:sbf = k() }:tau != 0
+
+function_of_type_tau_beside_sbf
+	right refused
+	> k() := 1
+	> sat o1[0]:sbf = k()

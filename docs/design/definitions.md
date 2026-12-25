@@ -115,6 +115,14 @@ the constant would be among them, and building its body would ask for the consta
 A definition whose constant does lead back to it, as `p(x:tau) := x = { p(0) }:tau`, is
 refused like any other call that comes back to itself.
 
+The session keeps a definition as it was read, so one that states no types has none. The
+constant and the definitions it calls are therefore typed as one text before any call is
+written out (`with_definitions_of_session`), as a command and the definitions it calls are.
+The other order, the calls first and then the types, has to keep every rule that depends on a
+type from being used in between: an order between terms, a constant without its value, the
+rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
+tau, and called beside a value of `sbf` it is refused inside braces as outside them.
+
 **Names.** A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
 bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
 the call. The binder is renamed where it would. The binders of elements are kept apart by
