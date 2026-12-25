@@ -415,8 +415,10 @@ struct bit_regions : step_regions {
 		// the other step differs in its outputs alone
 		auto beside = [&](size_t s, size_t k) {
 			return k || streams[s].input ? k : apart; };
+		// the order reads no value of the step itself, but moved asks for its place
 		const region follow = moved(after.before, [&](size_t s, size_t k) {
-			return k < apart ? k - 1 : beside(s, k - apart - 1); });
+			return !(k % apart) ? k
+				: k < apart ? k - 1 : beside(s, k - apart - 1); });
 		return conj(open, copy_now(disj(neg(moved(open, beside)),
 			no_worse(upto, follow, beside)), 1, false, false));
 	}
