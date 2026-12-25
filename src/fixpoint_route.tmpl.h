@@ -42,15 +42,6 @@ int_t last_fixed_step(tref f) {
 	return last;
 }
 
-// The numeral of the time constraint @p c.
-template <NodeType node>
-int_t constraint_numeral(tref c) {
-	using tau = tree<node>;
-	const auto& t = tau::get(c);
-	return (int_t) get_payload_int<node>(
-		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
-}
-
 // The largest numeral of a time constraint of @p f, -1 when it has none.
 template <NodeType node>
 int_t last_constraint_numeral(tref f) {

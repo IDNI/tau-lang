@@ -1199,6 +1199,15 @@ int_t get_payload_int(const tree<node>& n) {
 	return static_cast<int_t>(payload);
 }
 
+// The numeral of the time constraint @p c.
+template <NodeType node>
+int_t constraint_numeral(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	return get_payload_int<node>(
+		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
 /** @internal @copydoc get_io_shift @endinternal */
 template <NodeType node>
 int_t get_io_shift(tref io_var) {
