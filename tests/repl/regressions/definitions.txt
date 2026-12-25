@@ -1491,7 +1491,6 @@ refusal_of_a_call_does_not_type_a_value_twice
 # README 5127 and 5834: the call of a fixed point takes the type written on it, and a is tau where
 # nothing types it. Under overflow on this is refused.
 fixed_point_without_a_type_under_overflow_off
-	open
 	right refused
 	> f[0](x):sbf := x
 	> f[n](x):sbf := f[n-1](x)
@@ -1500,20 +1499,59 @@ fixed_point_without_a_type_under_overflow_off
 
 # The same beside arithmetic, in either mode.
 fixed_point_without_a_type_below_a_sum
-	open
 	right refused
 	> f[0](x):bv[8] := x
 	> f[n](x):bv[8] := f[n-1](x)
 	> n f(a) + {1} = 0
 
+# Naming the result on one call does not declare an unindexed f.
+fixed_point_in_an_alias_does_not_type_another_call
+	right refused
+	> sat f[0](x):sbf := x. f[n](x):sbf := f[n-1](x). g(x):sbf := f(x):sbf. f(a) = 0
+
+# The explicit type at the limit and the declaration at step 1 both
+# type the argument of this identity (README 5834 to 5838).
+typed_fixed_point_under_overflow_off
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f(a):sbf
+
+indexed_function_under_overflow_off
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f[1](a)
+
+# The function supplies the missing width in both comparisons. The
+# other side can equal any eight-bit value (README 6393 to 6423).
+call_completes_a_family_in_a_comparison
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (f(a) = b:bv)
+
+call_completes_a_family_below_a_sum
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (f(a) + {1} = b:bv)
+
 # README 5148 to 5155: a fallback can be any term of the type of the relation, a call too. The
 # recurrence alternates, so f(a) is g(a), which is a.
 fallback_is_a_call_in_a_comparison
-	open
 	right T
 	> g(x):bv[2] := x
 	> f[0](x):bv[2] := 0
 	> f[n](x):bv[2] := f[n-1](x)'
+	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
+
+fallback_is_a_call_under_overflow_off
+	right T
+	> g(x):bv[2] := x
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> overflow off
 	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
 
 # README 4522 to 4528: an argument without a value makes the call of the predicate false, also where

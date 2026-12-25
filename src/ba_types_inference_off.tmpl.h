@@ -119,15 +119,15 @@ bool off_has_arith_or_call(tref n) {
 	}) != nullptr;
 }
 
-// A simple equality can be handled by a single resolver scope.
+// Only a comparison without calls or conversions needs no term reader.
 template <NodeType node>
-bool needs_term_types(tref n, bool wrapping) {
+bool needs_term_types(tref n) {
 	using tau = tree<node>;
-	return tau::get(n).find_top([&](tref x) {
+	return tau::get(n).find_top([](tref x) {
 		const auto& t = tau::get(x);
 		return t.is(tau::bf_cast) || t.is(tau::bf_float_op)
 			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
-			|| (!wrapping && t.is(tau::bf_ref));
+			|| t.is(tau::bf_ref);
 	}) != nullptr;
 }
 
@@ -758,27 +758,29 @@ struct term_typer {
 					fail("unexpected argument " + off_str<node>(a));
 					return std::nullopt;
 				}
-				// a function and its arguments have the type of its value.
-				// The reserved calls of an operator pair its argument with
-				// its domain and its value with its range, and in the
-				// definition of a term both with its blocks: of one type
-				// each, which an argument without a type takes
-				if (wrapping || second_order::is_application<node>(ref)
-					|| second_order::is_operator_call<node>(ref))
-					return std::pair{ at.first(), s };
-				size_t as = new_seg();
-				if (f.ps && i < f.ps->size() && (*f.ps)[i]
-					&& !is_untyped<node>((*f.ps)[i]))
-				{
+				// A parameter can supply a literal even at a fixed point.
+				// A free name there takes only the type of the call.
+				if (!segs[find(s)].type && f.ps && i < f.ps->size()
+					&& types_its_argument<node>((*f.ps)[i])
+					&& is_untyped_constant_argument<node>(a))
+					set_type(s, (*f.ps)[i], a);
+				if (!wrapping && !f.ps && !has_ba_type<node>(ref)
+					&& !second_order::is_application<node>(ref)
+					&& !second_order::is_operator_call<node>(ref))
+					return std::pair{ at.first(), new_seg() };
+				if (!wrapping && f.ps && resolved(s)) {
+					// Keep the parameter position for a width diagnostic.
+					const size_t as = new_seg();
 					param_of[as] = { f.it.sig, a };
-					set_type(as, (*f.ps)[i], a);
+					set_type(as, segs[find(s)].type, a);
+					return std::pair{ at.first(), as };
 				}
-				return std::pair{ at.first(), as };
+				return std::pair{ at.first(), s };
 			}
 			if (f.fallback_done) return std::nullopt;
 			f.fallback_done = true;
 			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
-				fb && tau::get(fb).is(tau::bf))
+				fb && (tau::get(fb).is(tau::bf) || tau::get(fb).is(tau::ref)))
 			{
 				if (!wrapping && tau::get(fb).find_top([](tref x) {
 					return tau::get(x).is(tau::bf_div)
@@ -790,7 +792,7 @@ struct term_typer {
 					return std::nullopt;
 				}
 				f.in_fallback = true;
-				return std::pair{ fb, s };
+				return std::pair{ as_term(fb), new_seg() };
 			}
 			return std::nullopt;
 		}
@@ -869,6 +871,18 @@ struct term_typer {
 			if (!wrapping && resolved(f.a)) cast_step(i);
 			else casts.push_back(i);
 			return i;
+		}
+		case tau::bf_ref: {
+			if (it.fallback >= 0) {
+				const auto& fb = itm(it.fallback);
+				const size_t rt = segs[find(s)].type, ft = segs[find(fb.seg)].type;
+				merge(s, fb.seg, fb.bf);
+				if (err && !wrapping)
+					err = width_error{ "the fallback `" + off_str<node>(fb.bf)
+						+ "` has type " + off_type_name<node>(ft)
+						+ ", but the function has type " + off_type_name<node>(rt) };
+			}
+			return add_item(std::move(it));
 		}
 		case tau::bf_fall: case tau::bf_fex:
 			bound_segs.pop_back();
@@ -1018,15 +1032,15 @@ struct term_typer {
 			tref ref = in.first();
 			it.sig = get_function_signature<node>(ref);
 			segs[find(s)].nonzero_leaf = true;
-			auto fn = find_called<node>(fsyms, it.sig);
-			if (fn != fsyms.end()) set_type(s, fn->second, bfn);
+			set_type(s, declared_function_type(fsyms, it.sig), bfn);
 			// A written result type must agree with the declaration
 			// even when the call is itself the source of a conversion.
 			set_type(s, get_effective_ba_type<node>(ref), ref);
 			set_type(s, in.get_ba_type(), bfn);
 			if (!segs[find(s)].type && !segs[find(s)].culprit)
 				segs[find(s)].culprit = bfn;
-			const auto* ps = find_definition_parameters<node>(st.params, ref);
+			auto p = find_called(st.params, it.sig);
+			const auto* ps = p == st.params.end() ? nullptr : &p->second;
 			// the arguments, then the fallback (read_next)
 			return push_frame(std::move(it), 0, 0, ps);
 		}
@@ -2183,11 +2197,18 @@ struct term_typer {
 		return !err;
 	}
 
+	/// A command, an alias and a fallback can contain a bare reference.
+	static tref as_term(tref n) {
+		return tau::get(n).is(tau::ref)
+			? tau::get(tau::bf, tau::get(tau::bf_ref, n)) : n;
+	}
+
 	/// Type the term in its context. When a predicate cannot supply the
 	/// types inside its argument, the context still receives the result.
 	/// Returns the typed term and true, or the term as it is and false
 	/// when a width is still unknown (err set on an error).
 	std::pair<tref, bool> type_term(tref bfn, size_t context, bool infer = true) {
+		bfn = as_term(bfn);
 		top_bf = bfn;
 		top_seg = new_seg();
 		if (infer && context) set_type(top_seg, context, bfn);
