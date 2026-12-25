@@ -7756,7 +7756,9 @@ such guards solves one path instead of up to `2^k`. The solution set does not
 change. It is on by default.
 
 * `benchmarks`: Can be on/off. Controls printing of timing benchmarks after
-each command. It is on by default.
+each command, and of the lines on the work of the engine ("Temporal
+normalization ... reached fixpoint after ...") that a verdict prints with
+`ltl-fixpoint-route` off. It is on by default.
 
 * `debug`: Can be on/off. Controls debug mode. Only a build with `DEBUG` has
 it, and there it is on by default.

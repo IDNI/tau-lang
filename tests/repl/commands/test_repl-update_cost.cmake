@@ -30,10 +30,6 @@ add_multiline_repl_test(update_cost-nothing_left_free
 
 # The update wins at every step: no o2 is above o1 = 1. What the old rule asked of o2,
 # to be above some o1, stays: o2 is not 0.
-add_multiline_repl_test(update_cost-every_step
-	"The new rule takes the place of the old rules of o1 and o2\\.\r?\nThe rule of u holds at every step\\."
-	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 add_multiline_repl_test(update_cost-every_step_together
 	"The new rule takes the place of the old rules of o1 and o2\\.\r?\nThe rule of u holds at every step\\..*o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n.*o2\\[2\\] := 1\r?\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"

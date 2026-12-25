@@ -666,15 +666,16 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 
 # The this stream after an update that the old rules contradict where i2 != 0. Where
 # i2 = 0 they hold beside it, so o3 = o2 = 0 there. Elsewhere o2 has to change and o3
-# need not: o3 >= i2, which the old rules ask of it, stays. o1 = this says the same.
+# need not: o3 >= i2, which the old rules ask of it, stays, and at step 3, where i2 = 1,
+# o3 is 1. o1 = this says the same.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
-	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && this\\[t\\]:tau = o1\\[t\\]:tau && o2\\[t\\]:tau = 0 && \\(i2\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau o3\\[t\\]:tau' = 0\\) && \\(o3\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau != 0\\)\\)\n.*Where i2\\[t\\] != 0, the old rules of o2 and o3 give way to the new one\\..*o1\\[2\\] := [^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*o2\\[2\\] := F\n.*o3\\[2\\] := F\n.*o2\\[3\\] := F\n.*o3\\[3\\] := F\n"
-	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+	"Updated specification[^\n]*: always \\(u\\[t\\]:tau = i1\\[t\\]:tau && this\\[t\\]:tau = o1\\[t\\]:tau && o2\\[t\\]:tau = 0 && \\(i2\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau o3\\[t\\]:tau' = 0\\) && \\(o3\\[t\\]:tau = 0 \\|\\| i2\\[t\\]:tau != 0\\)\\)\n.*Where i2\\[t\\] != 0, the old rules of o2 and o3 give way to the new one\\..*o1\\[2\\] := [^\n]*o2\\[t\\]:tau = 0 [^\n]*\n.*o2\\[2\\] := F\n.*o3\\[2\\] := F\n.*o2\\[3\\] := F\n.*o3\\[3\\] := T\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nT.\\nq\\nq\\n")
 
 # The second update, o2[t-1] = 0, asks o2 = 0 of every step, by what it asks of the
 # next one. Where i2 != 0 the first one, o2 >= i2, contradicts that and gives way: a
 # step that played o2 = 1 for it would leave the next step without an answer. i2 and
-# i3 are 0 up to step 4, where the second update takes effect, and 1 after it.
+# i3 are 0 up to step 4, where the second update takes effect. No rule reads them after it.
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
