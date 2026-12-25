@@ -1374,7 +1374,6 @@ recurrence_called_with_an_argument_of_its_own_type_is_worked_out
 
 # g[0](0) is true, so the set holds the programs that write 1. It is not empty.
 recurrence_that_calls_the_one_below_inside_a_program_does_not_crash
-	open
 	slow
 	right F
 	> g[0](x:tau) := x = 0. g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau. sat g[1](0:tau)
