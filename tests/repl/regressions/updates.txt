@@ -3807,3 +3807,102 @@ update_of_another_output_leaves_the_ways_open
 	> G (o1[t]:bv[1] = 1)
 	> F
 	> F
+
+# The first update changes o3 by a relation and brings rules for o5 and o6. The second one speaks of o5 alone, so
+# o6 = o5 holds on.
+rules_that_an_update_brings_beside_a_relation_stay_as_written
+	right o3 0 1 1 1
+	right o5 x 0 1 1
+	right o6 x 0 1 1
+	> set revision-by-rule on
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:sbf < o4[t]:sbf)
+	> G (o3[t]:sbf = 1 && o5[t]:sbf = 0 && o6[t]:sbf = o5[t]:sbf)
+	> G (o5[t]:sbf = 1)
+	> F
+	> F
+
+# The first update asks for no more than o1 leaves open, so no rule gives way. The second one speaks of o1 alone: o2 = o1 holds on.
+rules_stay_as_written_after_an_update_that_nothing_gives_way_to
+	right o1 x 1 0 0
+	right o2 x 1 0 0
+	> set revision-by-rule on
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = o1[t]:bv[1])
+	> G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+
+# Three updates of the first of three outputs that follow one another.
+rules_stay_as_written_after_three_updates
+	right o1 0 1 2 3
+	right o2 1 2 3 0
+	right o3 1 2 3 0
+	> set revision-by-rule on
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[2] = 0 && o2[t]:bv[2] = o1[t]:bv[2] + {1}:bv[2] && o3[t]:bv[2] = o2[t]:bv[2])
+	> G (o1[t]:bv[2] = {1}:bv[2])
+	> G (o1[t]:bv[2] = {2}:bv[2])
+	> G (o1[t]:bv[2] = {3}:bv[2])
+	> F
+
+# The second update changes the rule of o2, the third one o1: o3 follows the new o2.
+rule_of_the_one_in_the_middle_changes_and_the_last_follows
+	right o1 0 0 0 1
+	right o2 0 0 1 1
+	right o3 0 0 1 1
+	> set revision-by-rule on
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t]:bv[1] && o3[t]:bv[1] = o2[t]:bv[1])
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# An update with a goal of another output comes first; o2 = o1 is untouched by it.
+rules_stay_as_written_after_an_update_with_a_goal
+	right o1 0 0 1 1
+	right o2 0 0 1 1
+	> set revision-by-rule on
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t]:bv[1])
+	> G F (o5[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# At step 1 o1 = 1 keeps "o2 = o1" beside the update. That o3 gives way at i2 = 1 has nothing to do with it.
+rule_does_not_give_way_where_a_free_output_can_meet_it
+	right o1 0 1 1
+	right o2 0 1 1
+	> set revision-by-rule on
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = o1[t]:bv[1] && o3[t]:bv[1] = 1)
+	> G (o2[t]:bv[1] = 1 && (i2[t]:bv[1] = 1 -> o3[t]:bv[1] = 0))
+	> F
+	> 0
+	> F
+	> 0
+
+# The rules of o5 and o6 come with the first update, beside one of o3, which is a relation. At step 2 i2 is 0 and o5 has
+# to be 1: o6 = o5 holds on.
+rules_with_an_input_that_an_update_brings_beside_a_relation_stay_as_written
+	right o5 x 0 1 1
+	right o6 x 0 1 1
+	input i2 0 0 0 0
+	> set revision-by-rule on
+	> i2 : bv[1] := in file("i2")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:sbf < o4[t]:sbf)
+	> G (o3[t]:sbf = 1 && o5[t]:bv[1] = i2[t]:bv[1] && o6[t]:bv[1] = o5[t]:bv[1])
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+
+# As rules_stay_as_written_after_three_updates, but no rule is a constant.
+rules_with_an_input_stay_as_written_after_three_updates
+	right o1 0 1 2 3
+	right o2 1 2 3 0
+	right o3 1 2 3 0
+	input i2 0 0 0 0
+	> set revision-by-rule on
+	> i2 : bv[2] := in file("i2")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2] && o2[t]:bv[2] = o1[t]:bv[2] + {1}:bv[2] && o3[t]:bv[2] = o2[t]:bv[2])
+	> G (o1[t]:bv[2] = {1}:bv[2])
+	> G (o1[t]:bv[2] = {2}:bv[2])
+	> G (o1[t]:bv[2] = {3}:bv[2])
+	> F

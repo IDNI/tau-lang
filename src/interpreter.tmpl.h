@@ -12278,11 +12278,20 @@ result<typename interpreter<node>::update_plan>
 			for (auto& [_, rep] : create_spec_partition(fm, uf))
 				if (rep) reps.push_back(rep->get());
 		};
-		for (const rule_ways& x : open_ways_) {
+		auto one_part = [&](const trefs& rules) {
 			trefs own;
-			for (const htref& way : x.ways) tie(way->get(), own);
+			for (tref rule : rules) tie(rule, own);
 			for (tref o : own) uf.merge(own.front(), o);
+		};
+		for (const rule_ways& x : open_ways_) {
+			trefs ways;
+			for (const htref& way : x.ways) ways.push_back(way->get());
+			one_part(ways);
 		}
+		// a rule as written can tie outputs that what the rules say together does
+		// not: `o1 = 0 && o2 = o1` runs as `o1 = 0 && o2 = 0`
+		if (tref written = revision_by_rule ? written_rules_fm() : nullptr)
+			for (tref c : get_cnf_wff_clauses<node>(written)) one_part({ c });
 		auto parts = create_spec_partition(running, uf);
 		trefs update_reps;
 		for (const rule_ways& x : update_ways)
@@ -14381,27 +14390,29 @@ void interpreter<node>::keep_written_rules(tref applied) {
 /** @internal @copydoc interpreter::written_rules_after @endinternal */
 template <NodeType node>
 tref interpreter<node>::written_rules_after(const update_plan& plan) const {
-	const tref by = plan.prepared_update
-		? rules_alone<node>(plan.prepared_update->get()) : nullptr;
 	std::set<std::string> changed;
 	auto change = [&](tref fm) {
 		for (tref o : pwr_step_outputs<node>(fm))
 			changed.insert(get_var_name<node>(o)); };
-	tref now = by ? by : tau::_T();
-	if (plan.one_by_one) change(now = plan.one_by_one->body);
-	else if (!plan.revised.empty()) {
-		// the rules made of these are in no form a person wrote
-		for (const auto& part : plan.revised)
-			change(part.before->get()), change(part.by->get());
-		now = tau::_T();
-	}
+	if (plan.one_by_one) change(plan.one_by_one->body);
+	// the rules made of these are in no form a person wrote
+	else for (const auto& part : plan.revised)
+		change(part.before->get()), change(part.by->get());
 	trefs out;
-	if (rules_written_)
-		for (tref c : get_cnf_wff_clauses<node>(rules_written_->get()))
+	auto keep = [&](tref rules) {
+		for (tref c : get_cnf_wff_clauses<node>(rules))
 			if (std::ranges::none_of(pwr_step_outputs<node>(c), [&](tref o) {
 				return changed.contains(get_var_name<node>(o)); }))
-					out.push_back(c);
-	out.push_back(now);
+					out.push_back(c); };
+	if (rules_written_) keep(rules_written_->get());
+	if (plan.one_by_one) out.push_back(plan.one_by_one->body);
+	else if (plan.prepared_update) {
+		trefs statements;
+		::idni::tau_lang::gather_top_conjuncts<node>(
+			plan.prepared_update->get(), statements);
+		for (tref s : statements)
+			if (tref body = rules_alone<node>(s)) keep(body);
+	}
 	return build_wff_and<node>(out);
 }
 
