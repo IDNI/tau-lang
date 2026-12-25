@@ -267,15 +267,6 @@ std::string function_error(tref n) {
 
 namespace detail {
 
-/// Does @p n bind a variable, its first child?
-template <NodeType node>
-bool binds_variable(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fall)
-		|| t.is(tau::bf_fex);
-}
-
 /// @p n, before its functions are linked, with the name @p now in place of
 /// @p old, of a variable or of what is applied, where it is not bound again.
 template <NodeType node>

@@ -83,11 +83,6 @@ inline std::string function_arity(size_t n) {
 	return "[" + std::to_string(n) + "->1]";
 }
 
-namespace detail {
-template <NodeType node>
-bool binds_variable(tref n);
-}
-
 /// The reserved names an application is kept under.
 inline constexpr const char* apply_bf = "@bf";
 inline constexpr const char* apply_sbf = "@sbf";

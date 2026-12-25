@@ -272,7 +272,6 @@ struct operator_syntax : function_syntax<node> {
 		return tau::get(node(tau::type, dict(name)), ch);
 	}
 
-	static bool binds(tref n) { return is_logical_or_functional_quant<node>(n); }
 	/// Is there a part of the term @p n that has no value for some of its
 	/// operands under `overflow off`? The mode is not known here.
 	static bool can_lack_value(tref n) {
