@@ -1449,3 +1449,69 @@ refusal_of_a_call_does_not_type_a_value_twice
 	right no write \{
 	> p(x:bv[8]) := x = 0
 	> sat p({ G (o1[t]:sbf = 0) }:tau)
+
+# README 5127 and 5834: the call of a fixed point takes the type written on it, and a is tau where
+# nothing types it. Under overflow on this is refused.
+fixed_point_without_a_type_under_overflow_off
+	open
+	right refused
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f(a)
+
+# The same beside arithmetic, in either mode.
+fixed_point_without_a_type_below_a_sum
+	open
+	right refused
+	> f[0](x):bv[8] := x
+	> f[n](x):bv[8] := f[n-1](x)
+	> n f(a) + {1} = 0
+
+# README 5148 to 5155: a fallback can be any term of the type of the relation, a call too. The
+# recurrence alternates, so f(a) is g(a), which is a.
+fallback_is_a_call_in_a_comparison
+	open
+	right T
+	> g(x):bv[2] := x
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
+
+# README 4522 to 4528: an argument without a value makes the call of the predicate false, also where
+# the predicate negates a comparison. 20 does not fit four bits.
+function_without_a_value_as_an_argument
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> p(a:bv[8]) := !(a = {14})
+	> sat p(f({20}))
+
+# The same argument written in place.
+cast_without_a_value_as_an_argument
+	right F
+	> overflow off
+	> p(a:bv[8]) := !(a = {14})
+	> sat p((bv[8]) (bv[4]) (f16) {20}:bv[8])
+
+# The comparison holds the cast, whatever its value would be combined with.
+function_without_a_value_below_a_zero
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) & 0 = 0
+
+cast_without_a_value_below_a_zero
+	right F
+	> overflow off
+	> sat ((bv[8]) (bv[4]) (f16) {20}:bv[8]) & 0 = 0
+
+# README 4528 to 4531: a term on its own has no formula to be false in.
+function_without_a_value_on_its_own
+	open
+	right refused
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> n f({20})
