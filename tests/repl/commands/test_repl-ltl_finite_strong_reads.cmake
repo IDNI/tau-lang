@@ -330,10 +330,10 @@ strong_read_test(starred_typeless_order_of_sets
 	"${_typeless} o1[0]:sbf = 1 && o2[0]:sbf = 0 }:tau != 0" T)
 strong_read_test(starred_typeless_strict_order
 	"p() := G o1[t-1*] > o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {0}:bv[2] }:tau != 0" T)
-strong_read_test(starred_typeless_function
-	"k() := o2[t-1*]. sat { G o1[t]:bv[2] = k() }:tau != 0" T)
-strong_read_test(starred_typeless_function_unequal
-	"k() := o2[t-1*]. sat { G o1[t]:bv[2] != k() }:tau != 0" F)
+strong_read_test(starred_function
+	"k():bv[2] := o2[t-1*]. sat { G o1[t]:bv[2] = k() }:tau != 0" T)
+strong_read_test(starred_function_unequal
+	"k():bv[2] := o2[t-1*]. sat { G o1[t]:bv[2] != k() }:tau != 0" F)
 # over infinite traces such a definition may read ahead with a star
 set(_typeless "p() := G o1[t+1*] <= o2[t]. sat { p() && o1[1]:bv[2] = {1}:bv[2] &&")
 strong_read_test(starred_typeless_ahead_infinite

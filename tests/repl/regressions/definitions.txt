@@ -1837,3 +1837,21 @@ cast_as_an_argument_with_its_type
 	> b : bv[8] := out console
 	> add(x:bv[8], y:bv[8]) : bv[8] := x + y
 	> run 3 steps always b[t] = add({3}:bv[8], (bv[8]) a[t]:bv[1])
+
+# An undeclared type cannot be compared with the type of a parameter.
+unknown_annotation_in_a_predicate_argument
+	right text y: the type foo is not one of
+	> p(x) := x = 0
+	> n p(y:foo)
+
+# x in the head and body is a parameter. The identity keeps tau.
+# The other comparison is true for every eight-bit value of the free x.
+outer_width_does_not_type_a_function_parameter
+	right T
+	> overflow off
+	> n f(x) := x. f(0:tau) = 0 && x:bv[8] = x
+
+# The same scope rule holds for predicate parameters and in either mode.
+outer_type_does_not_type_a_predicate_parameter
+	right T
+	> n p(x) := x = 0. p(0:tau) && x:sbf = x

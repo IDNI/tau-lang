@@ -291,8 +291,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - An operator as the argument of a call that is matched by text, `J(x, x) := T` beside
   `J(x, y) := F`: the text of `@step(p, a, t)` does not show its value.
 - A term that stands alone, as in `n hemi(..)(x)`. A value is bound in a formula.
-- `h:hemi` without its algebras after `overflow off`. The types are found in rounds there, and an
-  operator, like a function, is refused when the first one ends without them.
+- `h:hemi` without its algebras after `overflow off`. The mode is known during
+  inference. At the close of each operator binder its declaration must supply
+  the algebra even when a comparison already determined it. A formula typed
+  in an earlier command carries its algebras with it.
 - The two thresholds are estimates, not measurements.
 
 ## Where it is checked

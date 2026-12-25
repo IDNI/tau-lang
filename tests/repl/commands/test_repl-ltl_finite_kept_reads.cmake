@@ -840,10 +840,10 @@ foreach(_at "back|t-1" "ahead|t+1")
 		"${_p}. sat { p() && o1[0]:sbf = 1 && o2[0]:sbf = 0 }:tau != 0" F)
 	kept_read_test(typeless_strict_order_of_numbers_${_n}
 		"p() := G o1[${_t}] > o2[t]. sat { p() && ${_bv} }:tau != 0" F)
-	kept_read_test(typeless_function_${_n}
-		"k() := o2[${_t}]. sat { G o1[t]:f16 = k() }:tau != 0" F)
-	kept_read_test(typeless_function_unequal_${_n}
-		"k() := o2[${_t}]. sat { G o1[t]:f16 != k() }:tau != 0" T)
+	kept_read_test(function_${_n}
+		"k():f16 := o2[${_t}]. sat { G o1[t]:f16 = k() }:tau != 0" F)
+	kept_read_test(function_unequal_${_n}
+		"k():f16 := o2[${_t}]. sat { G o1[t]:f16 != k() }:tau != 0" T)
 	# in a recurrence the order would be constrained before it has a type
 	set(_r "r[n]() := r[n-1](). r[0]() := o1[${_t}]")
 	set(_ask "sat { (G r()) && o1[0]:bv[2] = {1}:bv[2] }:tau != 0")

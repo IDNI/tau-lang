@@ -202,7 +202,9 @@ function nothing is written twice, and they leave one by one.
   each of them asked for when the formula simplifies to one without it.
 - A formula of the history and the body of a definition were read for no `solve`, so a
   free function is still a call there. `read_free_functions` applies the definitions
-  and reads the formula again, before anything gets a default type.
+  and reads the formula again, before anything gets a default type. A call
+  already typed by its context gives its algebra to the new function variable.
+  An enclosing operation can already be typed and need no further inference.
 - `f = h()` for a definition `h` is read at the arguments only when `h` is expanded
   (`resolve_values`), so that it means what `f = {...}` means with the value written.
 - `solve` puts the functions it found back into the formula as written, reports an
