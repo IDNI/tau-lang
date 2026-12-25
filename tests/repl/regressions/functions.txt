@@ -632,3 +632,13 @@ quantified_term_as_operand_of_a_bitvector_sum
 quantified_terms_as_both_operands_of_a_bitvector_sum
 	right T
 	> valid all x:bv[3] (fall y:bv[3] (y | x)) + (fex z:bv[3] (z & x)) = x + x
+
+# f(1) is not 0, and no x cuts it in two. sbf has no such element.
+no_function_has_an_atom_at_1_over_sbf
+	right F
+	> sat ex f:bf[1]<sbf> all x:sbf (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
+
+# Over bitvectors one bit is such an element.
+function_with_an_atom_at_1_over_bitvectors
+	right T
+	> sat ex f:bf[1]<bv[2]> all x:bv[2] (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
