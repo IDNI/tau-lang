@@ -266,7 +266,6 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	auto body = [&](const std::vector<asked_steps>& asks) {
 		return body_asking<node>(asks, start); };
 	auto update = said(by);
-	const auto before = said(older);
 	rules_that_stay<node> found;
 	for (const auto& goal : goals) {
 		if (r.failed) return std::nullopt;
@@ -275,12 +274,13 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 		if (!met) return std::nullopt;
 		update = std::move(*met);
 	}
-	if (r.empty(of.lasting(update).front().asks))
+	const auto asked = of.lasting(update);
+	if (r.empty(asked.front().asks))
 		found.rules.push_back({ by, body(by), tree<node>::_F() });
 	else {
 		std::vector<typename rule::meeting> met;
-		const auto parts = of.parts(before);
-		const auto after = of.revised(parts, of.parts(update), &met);
+		const auto parts = of.parts(of.lasting(said(older)));
+		const auto after = of.revised(parts, of.parts(asked), &met);
 		if (r.failed) return std::nullopt;
 		found.as_before = of.go_on(parts, after);
 		for (const auto& p : after) {

@@ -229,12 +229,12 @@ public:
 		return in_order(std::move(out));
 	}
 
-	/// The steps that stay when @p by updates @p older, two rules about @p outputs.
+	/// The steps that stay when @p by updates @p older, the lasting steps of two
+	/// rules about @p outputs.
 	/// Also after values from which @p by cannot be kept, where it has a step: a
 	/// later update can lead there.
 	steps update(const steps& older, const steps& by, const group& outputs) {
 		std::vector<choice> of;
-		const steps old = lasting(older), asked = lasting(by);
 		// nothing has to change after values from which both can be kept, so
 		// there is nothing to weigh
 		together([&](const region& x, const region& y, const region& kept,
@@ -245,7 +245,7 @@ public:
 					r.minus(y, r.outputs(keeps, true))), free);
 			of.push_back({ y, x, r.disj(r.conj(kept, free), left),
 				several(left, outputs), times });
-		}, old, asked, lasting(both(old, asked)));
+		}, older, by, lasting(both(older, by)));
 		// steps that differ in other outputs alone are followed by the same
 		group read_back;
 		for (const choice& c : of) for (const region* x : { &c.allowed, &c.steps })
@@ -253,8 +253,8 @@ public:
 				if (!r.empty(r.minus(r.past(*x, k), *x)))
 					read_back.insert(r.past_of(k));
 		// no number is asked for where nothing is left to choose
-		size_t open = of.size();
-		while (open && r.empty(of[open - 1].open)) --open;
+		size_t open = 0;
+		while (open < of.size() && r.empty(of[open].open)) ++open;
 		numbers last;
 		while (true) {
 			steps out;
@@ -262,24 +262,26 @@ public:
 			numbers next;
 			for (size_t i = of.size(); i-- && more == wants::nothing; ) {
 				choice& c = of[i];
-				if (!open) {
+				if (i < open) {
 					add(out, c.stays, c.times);
 					continue;
 				}
+				// the numbers after each of its steps so far, from the last one back
+				std::vector<numbers> after;
 				for (size_t n = 0; n < c.times && more == wants::nothing; ) {
 					r.tick();
-					const bool end = i + 1 == of.size();
-					const numbers here = end ? last : weigh(c, next);
-					numbers before = asked_before(c, here);
-					// numbers that all grow by the same change no choice; one that is
-					// not known can grow otherwise
-					auto grown = end ? std::nullopt : apart(before, next);
-					if (grown && *grown && next.known != all_known) grown.reset();
-					const size_t alike = grown ? c.times - n : 1;
-					add(out, best(c, here, read_back, more), alike);
-					if (grown) for (auto& [k, _] : before.total)
-						k += *grown * (alike - 1);
-					next = std::move(before), n += alike;
+					after.push_back(next);
+					const numbers here = i + 1 == of.size() ? last : weigh(c, next);
+					add(out, best(c, here, read_back, more), 1), ++n;
+					next = asked_before(c, here);
+					// when they come again, so do the steps before them; those are left
+					// out where all of them stay alike
+					const size_t round = static_cast<size_t>(after.end()
+						- std::ranges::find_if(after, [&](const numbers& x) {
+							return same(x, next); }));
+					if (!round || out.back().times < round) continue;
+					const size_t more_rounds = (c.times - n) / round * round;
+					out.back().times += more_rounds, n += more_rounds;
 				}
 			}
 			if (more == wants::nothing || r.failed) return in_order(std::move(out));
@@ -288,10 +290,9 @@ public:
 		}
 	}
 
-	/// The parts of @p rule that ask something, in the order of their first
-	/// outputs.
-	std::vector<part> parts(const steps& rule) {
-		const steps leads = lasting(rule);
+	/// The parts of a rule that ask something, in the order of their first
+	/// outputs. @p leads are its lasting steps.
+	std::vector<part> parts(const steps& leads) {
 		std::vector<group> found;
 		for (const stage& x : leads) for (group& own : apart(x.asks)) {
 			std::erase_if(found, [&](const group& g) {
@@ -598,7 +599,8 @@ private:
 		return out;
 	}
 
-	// The numbers of the values played before the steps `x` is about.
+	// The numbers of the values played before the steps `x` is about, less the
+	// smallest of them: only what one is above another counts.
 	numbers asked_before(choice& c, const numbers& x) {
 		numbers out{ {}, x.known, r.order_before(c.steps, by_changes(c, x.most()),
 			x.words), x.ahead + 1, x.settled };
@@ -606,21 +608,17 @@ private:
 		for (const auto& [n, y] : x.total)
 			if (region w = answered(y); !r.empty(r.minus(w, upto)))
 				out.total.emplace_back(n, upto = std::move(w));
+		const size_t least = out.total.empty() ? 0 : out.total[0].first;
+		for (auto& [n, _] : out.total) n -= least;
+		if (out.known != all_known) out.known -= least;
 		return out;
 	}
 
-	// By how much each number of `x` is above the one of `y`, where it is the same
-	// for all.
-	std::optional<size_t> apart(const numbers& x, const numbers& y) {
-		if (x.total.size() != y.total.size() || !r.same(x.words, y.words))
-			return std::nullopt;
-		const size_t by = x.total.empty() ? 0
-			: x.total[0].first - y.total[0].first;
-		for (size_t i = 0; i < x.total.size(); ++i)
-			if (x.total[i].first - y.total[i].first != by
-				|| !same(x.total[i].second, y.total[i].second))
-					return std::nullopt;
-		return by;
+	bool same(const numbers& x, const numbers& y) {
+		return x.known == y.known && r.same(x.words, y.words)
+			&& std::ranges::equal(x.total, y.total,
+				[&](const auto& a, const auto& b) {
+					return a.first == b.first && same(a.second, b.second); });
 	}
 
 	// The steps of a stage that stay, by their numbers `x`; sets `more` when they do
