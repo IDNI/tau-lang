@@ -75,11 +75,13 @@ tref constraints_at(tref f, int_t t) {
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
 // fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
-// reads it at step s, where every position it reads is known.
+// reads it at step s, where every position it reads is known. The reads are built with
+// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
 template <NodeType node>
 tref read_from(tref f, int_t t, int_t s) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
 	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 		const int_t back = is_io_initial<node>(v)
 			? s - get_io_time_point<node>(v)
@@ -96,6 +98,7 @@ tref read_from(tref f, int_t t, int_t s) {
 				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
 				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
 	}
+	one_spelling.reset();
 	return m.empty() ? f : rewriter::replace<node>(f, m);
 }
 
