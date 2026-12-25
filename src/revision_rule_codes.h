@@ -496,10 +496,10 @@ private:
 			can.emplace(base::conj(is(s, n), top()),
 				tau::build_bf_eq(value(s), number(s, n)));
 		}
-		// how much is left open, the size of its diagrams, and the values read
-		using weight = std::tuple<double, size_t, size_t>;
-		weight least{ 2, 0, 0 };
-		std::pair<region, tref> by{ data_bdd::F, nullptr };
+		// those that leave the least open, with the regions they leave open
+		struct choice { region is; tref fm; std::vector<region> open; };
+		std::vector<choice> best;
+		double least = 2;
 		auto weigh = [&](region c, tref fm) {
 			const region yes = bdd.conj(among, c),
 				no = bdd.conj(among, bdd.neg(c));
@@ -510,15 +510,12 @@ private:
 				if (const region of = bdd.conj(in, side);
 					of != data_bdd::F && of != side)
 						share += share_of(side), open.push_back(of);
-			if (share > std::get<0>(least)) return;
-			weight n{ share, 0, tau::get(fm).select_all(
-				is_child<node, tau::io_var>).size() };
-			for (const region of : open) std::get<1>(n) += nodes_of(of);
-			if (n < least) least = n, by = { c, fm };
+			if (share < least) least = share, best.clear();
+			if (share == least) best.push_back({ c, fm, std::move(open) });
 		};
 		for (const auto& [c, fm] : can) weigh(c, fm);
 		// one cell of the values read tells apart what no equation does
-		if (!by.second) for (size_t g = 0; g < sets.size(); ++g) {
+		if (best.empty()) for (size_t g = 0; g < sets.size(); ++g) {
 			size_t read = (size_t{ 1 } << sets[g].constants) - 1;
 			for (const auto& [s, k] : sets[g].slots) if (reads(in, sets[g],
 				sets[g].value(s, k))) read |= size_t{ 1 } << sets[g].value(s, k);
@@ -531,11 +528,19 @@ private:
 				weigh(e.first, e.second);
 			}
 		}
-		if (!by.second || bdd.full) return std::nullopt;
-		const tref no = tau::build_wff_neg(by.second);
-		const auto a = by_comparisons(in, bdd.conj(among, by.first), most - 1);
+		if (best.empty() || bdd.full) return std::nullopt;
+		// of these the one with the smallest diagrams, and then the fewest values read
+		const auto& by = best.size() == 1 ? best[0] : *std::ranges::min_element(best,
+			{}, [&](const choice& x) {
+				size_t nodes = 0;
+				for (const region of : x.open) nodes += nodes_of(of);
+				return std::pair{ nodes, tau::get(x.fm).select_all(
+					is_child<node, tau::io_var>).size() };
+			});
+		const tref no = tau::build_wff_neg(by.fm);
+		const auto a = by_comparisons(in, bdd.conj(among, by.is), most - 1);
 		if (!a) return a;
-		const auto b = by_comparisons(in, bdd.conj(among, bdd.neg(by.first)),
+		const auto b = by_comparisons(in, bdd.conj(among, bdd.neg(by.is)),
 			most - 1 - a->size);
 		if (!b) return b;
 		// what holds beside the comparison can say it by itself
@@ -547,34 +552,53 @@ private:
 		const bool either = tau::get(a->fm).equals_T(),
 			other = tau::get(b->fm).equals_T();
 		return piece{ tau::build_wff_or(
-			other ? a->fm : tau::build_wff_and(by.second, a->fm),
+			other ? a->fm : tau::build_wff_and(by.fm, a->fm),
 			either ? b->fm : tau::build_wff_and(no, b->fm)),
 			a->size + b->size + (either || other ? 1 : 2) };
 	}
 	// What a formula given says, but for the values before and the inputs at which
-	// `x` says something else, and what it says there.
+	// `x` says something else: of the one with the fewest of these.
 	std::optional<piece> by_change(region x) {
-		std::optional<piece> best;
 		const auto fits = names_only(x);
-		for (region from : given) {
-			const tref was = made.at(from).text;
-			if (!fits(was)) continue;
-			const region at = outputs(bdd.exor(x, from), true);
-			if (at == top()) continue;
-			const auto where = by_comparisons(at, top(), most_compared);
-			if (!where) continue;
-			const auto now = by_comparisons(x, at, most_compared);
-			if (!now) continue;
-			// what was asked there can be asked besides where that is as much
-			const bool apart = bdd.conj(bdd.conj(from, at), bdd.neg(x))
-				!= data_bdd::F;
-			piece out{ tau::build_wff_or(!apart ? was : tau::build_wff_and(was,
-				tau::build_wff_neg(where->fm)),
-				tau::build_wff_and(where->fm, now->fm)),
-				compared_in(was) + now->size + where->size * (apart ? 2 : 1) };
-			if (!best || out.size < best->size) best = std::move(out);
-		}
-		return best;
+		region from = x, at = top();
+		for (region y : given) if (fits(made.at(y).text))
+			if (const region other = outputs(bdd.exor(x, y), true);
+				share_of(other) < share_of(at)) from = y, at = other;
+		// a value that hardly ever makes both say the same is not asked for: where
+		// i1 = 1 sets o1 to 3 in place of i2, they do so at i1 = 1 && i2 = 3 too
+		for (const slot& s : slots_of(at))
+			if (const region wide = over(at, true, [&](size_t stream, size_t k) {
+				return slot{ stream, k } == s; });
+				share_of(wide) < 2 * share_of(at)) at = wide;
+		if (at == top()) return std::nullopt;
+		const auto where = by_comparisons(at, top(), most_compared);
+		if (!where) return std::nullopt;
+		const auto now = by_comparisons(x, at, most_compared);
+		if (!now) return std::nullopt;
+		const tref was = where_it_counts(made.at(from).text,
+			bdd.conj(top(), bdd.neg(at))).second;
+		// what was asked there can be asked besides where that is as much
+		const bool apart = bdd.conj(bdd.conj(from, at), bdd.neg(x)) != data_bdd::F;
+		return piece{ tau::build_wff_or(!apart ? was : tau::build_wff_and(was,
+			tau::build_wff_neg(where->fm)), tau::build_wff_and(where->fm, now->fm)),
+			compared_in(was) + now->size + where->size * (apart ? 2 : 1) };
+	}
+	// `f` without what says nothing where `among` holds, and what `f` says.
+	std::pair<std::optional<region>, tref> where_it_counts(tref f, region among) {
+		std::optional<region> x;
+		const auto& op = tau::get(f)[0];
+		if (op.value.nt == tau::wff_and || op.value.nt == tau::wff_or) {
+			const bool both = op.value.nt == tau::wff_and;
+			const auto [a, left] = where_it_counts(op.child(0), among);
+			const auto [b, right] = where_it_counts(op.child(1), among);
+			if (a && b) x = both ? bdd.conj(*a, *b) : bdd.disj(*a, *b);
+			f = both ? tau::build_wff_and(left, right)
+				: tau::build_wff_or(left, right);
+		} else x = read(f);
+		if (x) if (const region here = bdd.conj(among, *x);
+			here == bottom() || here == among)
+				f = here == among ? tau::_T() : tau::_F();
+		return { x, f };
 	}
 	static double compared_in(tref f) {
 		return static_cast<double>(tau::get(f).select_all(

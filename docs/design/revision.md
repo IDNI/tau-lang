@@ -66,6 +66,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
+  Of the formulas given, that one is kept which says something else at the fewest inputs and
+  values played, and it loses what counted only there: after ten conditions, however often each
+  of them comes again, the text has ten.
   What is asked there is put together from the comparisons of the two rules. The bits of the
   values are the last resort: the text of `o1 = o2 + 1 && (o1 = i2 || o2 = i2)` in bits fills
   pages.

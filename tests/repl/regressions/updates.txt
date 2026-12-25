@@ -3314,3 +3314,71 @@ update_that_ties_for_one_input_after_another
 	> 5
 	> q
 	> q
+
+# Eight conditions, each with another value of o1 when it comes again: the
+# specification keeps the last value of each, so it names a condition where its
+# value holds and where it does not.
+conditions_that_come_again
+	right no Updated specification[^\n]*{ 1 }[^\n]*{ 1 }[^\n]*{ 1 }
+	right o1 100 101 102 103 104 105 20 21 22 23 24 25 28 29 30 31 32 36 32 119
+	> run 20 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[8] = i2[t]:bv[8]) && G (o2[t]:bv[8] = i1[t]:bv[8])
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {20}:bv[8])
+	> {1}
+	> {100}
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = {21}:bv[8])
+	> {2}
+	> {101}
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = {22}:bv[8])
+	> {3}
+	> {102}
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = {23}:bv[8])
+	> {4}
+	> {103}
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {24}:bv[8])
+	> {5}
+	> {104}
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] = {25}:bv[8])
+	> {6}
+	> {105}
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] = {26}:bv[8])
+	> {1}
+	> {106}
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] = {27}:bv[8])
+	> {2}
+	> {107}
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {28}:bv[8])
+	> {3}
+	> {108}
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = {29}:bv[8])
+	> {4}
+	> {109}
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = {30}:bv[8])
+	> {5}
+	> {110}
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = {31}:bv[8])
+	> {6}
+	> {111}
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = {32}:bv[8])
+	> {1}
+	> {112}
+	> G (i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] = {33}:bv[8])
+	> {2}
+	> {113}
+	> G (i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] = {34}:bv[8])
+	> {3}
+	> {114}
+	> G (i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] = {35}:bv[8])
+	> {4}
+	> {115}
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = {36}:bv[8])
+	> {5}
+	> {116}
+	> F
+	> {1}
+	> {117}
+	> F
+	> {5}
+	> {118}
+	> F
+	> {9}
+	> {119}
