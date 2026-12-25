@@ -2883,10 +2883,7 @@ result<rr<node>> with_definitions_of_session(const rr<node>& own) {
 	using tau = tree<node>;
 	result<rr<node>> r;
 	const tref main = own.main->get();
-	const tref text = own.rec_relations.empty() ? main
-		: tau::get(tau::spec, tau::get(tau::definitions,
-			with_called_definitions<node>({}, own.rec_relations)),
-			tau::get(tau::main, main));
+	const tref text = text_of<node>(own);
 	const tref joined = join_registered_definitions<node>(text);
 	if (joined == text) return r.with_value(own);
 	auto& defs = definitions<node>::instance();
@@ -2932,9 +2929,10 @@ result<tref> apply_defs_to_spec(const rr<node>& own) {
 	// Building a body asks for the value of the constants in it, so a definition
 	// can come back to a formula through a constant.
 	static thread_local subtree_set<node> under_way;
-	if (!under_way.insert(spec).second)
+	const tref text = text_of<node>(own);
+	if (!under_way.insert(text).second)
 		return definition_expansion_cycles<node>(spec);
-	struct leave { tref spec; ~leave() { under_way.erase(spec); } } on_exit{ spec };
+	struct leave { tref text; ~leave() { under_way.erase(text); } } on_exit{ text };
 	TAU_TRY(const auto joined, with_definitions_of_session<node>(own));
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(joined), code::internal_error,
 		"failed to apply recurrence relations to the spec");

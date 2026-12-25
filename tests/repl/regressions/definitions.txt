@@ -2328,6 +2328,27 @@ definition_of_a_command_that_comes_back_through_its_constant
 	right text comes back to itself
 	> sat p(x:sbf) := x = 1 || { G p(0:sbf) }:tau != 0. p(0:sbf)
 
+# The main formula of both constants is q(), and each constant states its own q. No
+# definition comes back to itself. A program with o1 = 1 exists, so the inner constant is
+# not empty.
+constant_inside_a_constant_with_the_same_main_formula
+	right T
+	> sat { q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0. q() }:tau != 0
+
+# No program keeps o1 at 1 and at 0.
+empty_constant_inside_a_constant_with_the_same_main_formula
+	right F
+	> sat { q() := { q() := G (o1[t]:sbf = 1 && o1[t] = 0). q() }:tau != 0. q() }:tau != 0
+
+constant_inside_a_constant_with_the_same_main_formula_beside_a_definition
+	right T
+	> sat z(x:sbf) := x = 0. { q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0. q() }:tau != 0
+
+constant_with_the_main_formula_of_one_in_the_definition_it_calls
+	right T
+	> q() := { q() := G (o1[t]:sbf = 1). q() }:tau != 0
+	> sat { q() }:tau != 0
+
 # The value of u() fallback c is c where u loops, so the two calls of round 0 can differ.
 # Every later round is T.
 two_fallbacks_of_an_unknown_call_are_two_values
