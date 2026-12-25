@@ -201,6 +201,19 @@ free_function_keeps_the_domain_of_a_written_operator
 	> r(x:sbf) := hemi({p}:sbf -> {q}:sbf)(f(x)) = {q}:sbf
 	> solve r(0)
 
+# With overflow off the quantifier must state both algebras of the map.
+exact_operator_needs_its_algebras_even_with_typed_operands
+	right refused
+	right text is not known.*write both
+	> overflow off
+	> sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf
+
+# With wrapping, the application and the comparison give the two algebras.
+# Sending each set that contains the low bit to p keeps zero and unions.
+operator_algebras_follow_from_the_argument_and_comparison
+	right T
+	> sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf
+
 # f(0) is one element, and {p} is not {p}'.
 function_with_two_values_at_one_place
 	right text %1: F

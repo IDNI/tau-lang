@@ -3964,8 +3964,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					.message = second_order::is_operator_variable<node>(f)
 						? second_order::unknown_operator_algebra<node>(f)
 						: second_order::unknown_algebra<node>(f, new_n) }; };
-				if (const tref v = canonize<node>(tau::get(new_n).child(0));
-					std::ranges::any_of(open, [v](tref f) {
+				// In exact mode both algebras must be on the binder,
+				// even if the body also determines them.
+				const tref binder = t.first();
+				const tref v = canonize<node>(binder);
+				if ((off && has_operators && second_order::is_operator_variable<node>(v)
+						&& !has_ba_type<node>(binder))
+					|| std::ranges::any_of(open, [v](tref f) {
 						return tau::subtree_equals(canonize<node>(f), v); }))
 				{
 					error = unknown(v);
