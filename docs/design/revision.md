@@ -103,12 +103,13 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   of `sbf` or `tau` is which cells of their Venn diagram are empty (`src/set_cells.h`): with
   a constant a, `o4[t] & i4[t] = a & i4[t]` empties the cells inside i4 in which o4 and a
   differ. As each part of a set that is not empty can be cut in two, "for some value of o4" is
-  said by the cells of the other values. So a region is a diagram with one variable for each cell. Two
-  constants can leave a cell empty for good, which is asked once when the rules are read. The text of a region
-  is put together from the equations that hold in all of it, and a constant in it can be one put together
-  from those of the rules: after a hundred updates of the form `o4[t] & i4[t] = a & i4[t]`,
-  each with another a, it speaks of the last a and of all of them together. n values have 2^n cells, so
-  where a comparison ties more than eight, one spare among them, formulas take over.
+  said by the cells of the other values. So a region is a diagram with one variable for each
+  cell. Two constants can leave a cell empty for good, which is asked once when the rules are
+  read. The text of a region is put together from the equations that hold in all of it, and a
+  constant in it can be one put together from those of the rules: after a hundred updates of the
+  form `o4[t] & i4[t] = a & i4[t]`, each with another a, it speaks of the last a and of all of
+  them together. n values have 2^n cells, so where a comparison ties more than eight, one spare
+  among them, formulas take over.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own. `G F A`,

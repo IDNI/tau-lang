@@ -353,8 +353,8 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 
 /// The same by the bits of the values where each stream holds two values, numbers of
 /// at most 64 bits or values of an atomless algebra, else, or where the table gets too
-/// large, by formulas. Both hold the same steps, so what stays is the same; only the time differs. The report
-/// says why neither decides it.
+/// large, by formulas. All hold the same steps, so what stays is the same; only the
+/// time differs. The report says why none decides it.
 template <NodeType node>
 result<std::optional<rules_that_stay<node>>> rule_revised(
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
