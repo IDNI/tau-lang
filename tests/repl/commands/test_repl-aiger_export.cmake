@@ -170,7 +170,7 @@ function(add_aiger_stub_test name spec body expected fail)
 		"${expected}" FAIL_REGEX "${fail}" REQUIRES hostfs bv ltlsynt shstub
 		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endfunction()
-set(_aiger_copy "G(o1[t]:bv[1] = i1[t]:bv[1])")
+include(../stubs/bit_games.cmake)
 set(_aiger_none "\naag |Aborted|core dumped")
 # The circuit is read as ASCII AIGER only, whose header starts with `aag`,
 add_aiger_stub_test(binary_header_is_no_circuit "${_aiger_copy}"
@@ -185,17 +185,17 @@ add_aiger_stub_test(output_symbol_past_the_outputs "${_aiger_copy}"
 	"aag 1 1 0 1 0\\n2\\n2\\ni0 i1\\no7 o1\\n"
 	"the AIGER circuit of ltlsynt has a malformed output symbol \\(value=o7 o1\\)"
 	"${_aiger_none}")
-# A circuit of a specification `realizable` finds unrealizable is not
-# emitted.
+# An input that stays zero prevents the two streams from ever being one.
+# A circuit that claims to meet this goal is refused.
 add_aiger_stub_test(circuit_of_an_unrealizable_spec
-	"(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))"
+	"G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1)"
 	"aag 1 1 0 1 0\\n2\\n2\\ni0 i1\\no0 o1\\n"
 	"the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says F\\)"
 	"${_aiger_none}")
 # A symbol without a name and the comment after the line `c` are kept as
 # they are.
 add_aiger_stub_test(nameless_symbol_and_comment_kept
-	"G(o1[t+1]:bv[1] = i1[t]:bv[1])"
+	"${_aiger_delay}"
 	"aag 2 1 1 1 0\\n2\\n4 2\\n4\\ni0 i1\\nl0\\no0 o1\\nc\\nmade by a stub\\n"
 	"\naag 2 1 1 1 0\n2\n4 2\n4\ni0 i1\nl0\no0 o1\nc\nmade by a stub\n"
 	"Aborted|core dumped")

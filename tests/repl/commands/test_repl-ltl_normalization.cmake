@@ -221,6 +221,8 @@ add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(\\(p0 U p1\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
+include(../stubs/bit_games.cmake)
+
 # An ltlsynt whose circuit or machine `tau gen` cannot take
 # (tests/repl/stubs/odd_ltlsynt): no circuit, a truncated one, one ltlsynt
 # did not verify, an UNREALIZABLE answer `realizable` contradicts, and an
@@ -229,7 +231,7 @@ if(NOT WIN32)
 	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	function(add_odd_aiger_test name expected)
 		add_raw_repl_test(aiger-${name}
-			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+			"d=$(mktemp -d) && printf '${_aiger_copy}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 			"${expected}" FAIL_REGEX "s\\.aag|Aborted|core dumped"
 			REQUIRES hostfs bv ltlsynt
 			ENV TAU_LTL_FIXPOINT_ROUTE=off)
@@ -243,7 +245,7 @@ if(NOT WIN32)
 	# written is played on the self-check's traces, which find the step it
 	# breaks the specification at, and nothing is written.
 	add_raw_repl_test(aiger-aiger_copies_input
-		"d=$(mktemp -d) && printf 'always ([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]).\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_copies_input ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf '${_aiger_delay}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_copies_input ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 		"the AIGER circuit violates the specification at step [1-9][0-9]*; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
 		REQUIRES hostfs bv ltlsynt
@@ -251,14 +253,14 @@ if(NOT WIN32)
 	# A circuit that leaves an output of the formula out is not written: the
 	# output would have no value, and its clauses could not be read.
 	add_raw_repl_test(aiger-aiger_drops_output
-		"d=$(mktemp -d) && printf 'always o1[t]:bv[1] = i1[t]:bv[1].\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_drops_output ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf '${_aiger_copy}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_drops_output ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 		"the AIGER circuit gives no value to the output o1; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
 		REQUIRES hostfs bv ltlsynt
 		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 	# The program then carries the machine that plays what `run` plays.
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo AS_RUN; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf '${_aiger_copy}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo AS_RUN; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*AS_RUN|AS_RUN.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)

@@ -416,14 +416,18 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_bare_call_beside
 	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1)"
 	"sat q() && r()"
 	FAIL_REGEX "%[0-9]+: [TF]")
-# A formula typed alone, which would be a history entry, is checked so too,
-# written out by the definitions in force, and is not stored.
+# The history stores either spelling. It is the decision that needs t bound.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_of_body_is_too_open
-	"(${_open}|must be scoped by a temporal quantifier).*history is empty"
+	"%1: [^\n]*o3\\[t\\].*(${_open}|must be scoped by a temporal quantifier)"
 	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1)"
 	"q() && G (o3[t]:sbf = 0)"
 	"sat %1"
-	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+	FAIL_REGEX "history is empty|%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_written_out
+	"%1: [^\n]*o3\\[t\\].*(${_open}|must be scoped by a temporal quantifier)"
+	"o1[t]:sbf = 0 && F (o1[t]:sbf = 1) && G (o3[t]:sbf = 0)"
+	"sat %1"
+	FAIL_REGEX "history is empty|%[0-9]+: [TF][\r\n]")
 add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_is_refused
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && G (o3[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
