@@ -795,15 +795,17 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
-	TEST_CASE("compile_spec: a spec run solves step by step is solved step by step") {
-		// run executes it by the safety pipeline, with no strategy; the
-		// abstraction's strategy chose o1[0] = 1 and broke the spec
+	TEST_CASE("compile_spec: a rule about the step before is played from step 0 on by its table") {
+		// o3 is 0 at every step, so o2 is, and so o1 is, from step 0 on; a
+		// strategy that chose o1[0] = 1 could not keep the rule at step 3. The
+		// table has one edge, which writes 0 to all three.
 		const std::string m = emitted_main(
 			"always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))",
-			"safety_pipeline");
-		CHECK(has(m, "program::run_spec("));
-		CHECK_FALSE(has(m, "program::run_table("));
+			"rule_of_the_step_before");
+		CHECK(has(m, "program::run_table("));
+		CHECK(has(m, "edges[] = {\n\t0, 0,  -1, -1, -1,  0,  0,\n};"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	TEST_CASE("compile_spec: atoms over earlier outputs are carried as a table") {
