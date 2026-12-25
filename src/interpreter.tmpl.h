@@ -4933,6 +4933,29 @@ static tref decide_time_constraints(tref f, const int_t t) {
 template <NodeType node>
 static bool goal_body_nests_temporal(tref body);
 
+// @p body with each of its time constraints that is the same at every step from step
+// @p from on decided.
+template <NodeType node>
+static tref constraints_decided_from(tref body, const int_t from) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref c : tau::get(body).select_top(is<node, tau::constraint>)) {
+		// each kind is constant past its numeral
+		const auto& ctn = tau::get(c);
+		const int_t k = ctn[0][0].is(tau::num)
+			? get_payload_int<node>(ctn[0][0])
+			: get_payload_int<node>(ctn[0][1]);
+		const bool holds = ctn_holds_at<node>(c, from);
+		if ((k >= from && ctn_holds_at<node>(c, k) != holds)
+			|| ctn_holds_at<node>(c, std::max(from, k) + 1) != holds)
+				continue;
+		values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
+	}
+	if (values.empty()) return body;
+	use_hooks_guard<node> hooks_on(true);
+	return tau::reget(rewriter::replace<node>(body, values));
+}
+
 // @p fm, a specification asked from step @p from on, with each time constraint
 // of its always statements that is the same at every step from there on decided:
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
@@ -4962,25 +4985,8 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 		if (tau::get(body).find_top([](tref n) {
 			return is_child<node>(n, tau::wff_since)
 				|| is_child<node>(n, tau::wff_trigger); })) return st;
-		subtree_map<node, tref> values;
-		for (tref c : tau::get(body).select_top(
-			is<node, tau::constraint>))
-		{
-			// each kind is constant past its numeral
-			const auto& ctn = tau::get(c);
-			const int_t k = ctn[0][0].is(tau::num)
-				? get_payload_int<node>(ctn[0][0])
-				: get_payload_int<node>(ctn[0][1]);
-			const bool holds = ctn_holds_at<node>(c, from);
-			if ((k >= from && ctn_holds_at<node>(c, k) != holds)
-				|| ctn_holds_at<node>(c, std::max(from, k) + 1) != holds)
-					continue;
-			values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
-		}
-		if (values.empty()) return st;
-		use_hooks_guard<node> hooks_on(true);
-		tref decided = tau::reget(rewriter::replace<node>(body, values));
-		if (tau::get(decided).equals_F()
+		tref decided = constraints_decided_from<node>(body, from);
+		if (decided == body || tau::get(decided).equals_F()
 			|| (!whole && tau::get(decided).equals_T())) return st;
 		return tau::build_wff_always(decided);
 	};
@@ -8949,6 +8955,12 @@ result<typename interpreter<node>::update_plan>
 		}
 		return changed ? out : asks;
 	};
+	// what the always statement with the body @p body asks at each step from now on
+	auto steps_of = [&](tref body) {
+		auto asks = asked_from<node>(played(body), (int_t)time_point);
+		if (asks) asks = whatever_was_not_read(std::move(*asks));
+		return asks;
+	};
 	// what the always statements of @p fm ask at each step from now on, its goals
 	// put in @p goals; nullopt where another statement, or one with a constant, is
 	// not told by a step and the values before it. What a past operator remembers is
@@ -8987,10 +8999,7 @@ result<typename interpreter<node>::update_plan>
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;
 		}
-		auto asks = asked_from<node>(played(build_wff_and<node>(bodies)),
-			(int_t)time_point);
-		if (asks) asks = whatever_was_not_read(std::move(*asks));
-		return asks;
+		return steps_of(build_wff_and<node>(bodies));
 	};
 	// Where the update or a rule it meets can be kept in several ways, what is left of
 	// both, in all the ways that are as near (revision_union.h); shifted_update is what
@@ -9109,9 +9118,13 @@ result<typename interpreter<node>::update_plan>
 		if (update_asks && (goals_brought.empty()
 			|| (!nothing_to_revise && remembered.empty())))
 		{
-			if (!stay) {
+			std::optional<std::vector<asked_steps>> bits;
+			if (!remembered.empty()) bits = steps_of(remembered.rules());
+			if (!stay && (bits || remembered.empty())) {
 				TAU_TRY(stay, rule_revised<node>(*older_asks, *update_asks,
-					(int_t)time_point, {}, {}, remembered.memory()));
+					(int_t)time_point, {}, {},
+					{ remembered.names(), bits.value_or(
+						std::vector<asked_steps>{}) }));
 				if (stay) remembered.say_as_operators(*stay);
 			}
 			if (stay) {

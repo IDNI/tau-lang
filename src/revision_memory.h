@@ -32,9 +32,11 @@ namespace idni::tau_lang {
 // Defined in interpreter.tmpl.h.
 template <NodeType node>
 tref shift_time_constraints(tref f, const int_t by, const bool update = false);
+template <NodeType node>
+static tref constraints_decided_from(tref body, const int_t from);
 
 /// The past operators of rules that begin at step @p start, before which no step
-/// counts for them (fold_run_history).
+/// counts for them (fold_run_history): two that say the same from there on are one.
 template <NodeType node>
 struct past_as_outputs {
 	using tau = tree<node>;
@@ -51,7 +53,9 @@ struct past_as_outputs {
 		subtree_map<node, tref> bits;
 		for (tref n : tau::get(fm).select_top(is_one)) {
 			const auto& op = tau::get(n)[0];
-			const tref a = told_by_bits(op.first()), b = told_by_bits(op.second());
+			auto from_start = [&](tref f) { return told_by_bits(
+				constraints_decided_from<node>(f, start)); };
+			const tref a = from_start(op.first()), b = from_start(op.second());
 			bits.emplace(n, op.is(tau::wff_since) ? bit_of(a, b)
 				: tau::build_wff_neg(bit_of(tau::build_wff_neg(a),
 					tau::build_wff_neg(b))));
@@ -59,27 +63,24 @@ struct past_as_outputs {
 		return bits.empty() ? fm : rewriter::replace<node>(fm, bits);
 	}
 
-	/// The rules of the bits: at the first step, and at those after it.
-	bits_of_memory memory() const {
-		bits_of_memory out;
-		if (empty()) return out;
+	bool empty() const { return all.empty(); }
+	std::set<std::string> names() const {
+		std::set<std::string> out;
+		for (const one& x : all) out.insert(x.name);
+		return out;
+	}
+
+	/// The rules of the bits as the body of one always statement: what they ask at
+	/// the first step, and at those after it.
+	tref rules() const {
 		trefs first, later;
 		for (const one& x : all) {
 			first.push_back(tau::build_wff_equiv(x.is(0), x.b));
 			later.push_back(tau::build_wff_equiv(x.is(0), tau::build_wff_or(x.b,
 				tau::build_wff_and(x.a, x.is(1)))));
-			out.names.insert(x.name);
 		}
-		out.first = build_wff_and<node>(first);
-		out.later = build_wff_and<node>(later);
-		return out;
-	}
-	bool empty() const { return all.empty(); }
-
-	/// The rules of the bits as the body of one always statement.
-	tref rules() const {
-		const bits_of_memory asks = memory();
-		return body_asking<node>({ { asks.first, 1 }, { asks.later } }, start);
+		return body_asking<node>({ { build_wff_and<node>(first), 1 },
+			{ build_wff_and<node>(later) } }, start);
 	}
 
 	/// The texts of @p left, which read the bits, with the past operators again.
@@ -182,7 +183,8 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	};
 	auto is_bit = [&](size_t k) {
 		return memory.names.contains(r.name_of_output(k)); };
-	const region first = r.said(memory.first), later = r.said(memory.later);
+	typename revision_rule<R>::steps of_bits;
+	for (const auto& x : memory.asks) of_bits.emplace_back(r.said(x.asks), x.steps);
 
 	// the statements about the outputs of a part, those of the update apart
 	auto statements_about = [&](const auto& outputs) {
@@ -201,16 +203,20 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 				if (!std::ranges::all_of(tau::get(c).select_top(
 					is_child<node, tau::io_var>), about_these)) continue;
 				const region said = r.said(c);
-				if (r.empty(r.minus(first, said))
-					|| r.empty(r.minus(later, said))) continue;
+				if (std::ranges::any_of(of_bits, [&](const auto& x) {
+					return r.empty(r.minus(x.asks, said)); })) continue;
 				add(out[rule == &by], c), add(out[2], c);
 			}
 		return out;
 	};
 	// the first steps of the stages
-	std::set<size_t> starts{ 0, 1 };
-	for (const auto& p : parts) for (size_t i = 0, at = 0; i + 1 < p.asks.size(); ++i)
-		starts.insert(at += p.asks[i].times);
+	std::set<size_t> starts{ 0 };
+	auto add_starts = [&](const auto& asks) {
+		for (size_t i = 0, at = 0; i + 1 < asks.size(); ++i)
+			starts.insert(at += asks[i].times);
+	};
+	add_starts(of_bits);
+	for (const auto& p : parts) add_starts(p.asks);
 	auto asked_at = [](const auto& asks, size_t step) {
 		auto it = asks.begin();
 		while (std::next(it) != asks.end() && step >= it->times)
@@ -227,7 +233,7 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 
 	std::vector<std::vector<asked_steps>> out(parts.size());
 	for (auto start = starts.rbegin(); start != starts.rend(); ++start) {
-		const region bits = *start ? later : first;
+		const region bits = asked_at(of_bits, *start);
 		std::vector<region> asks;
 		region all = bits;
 		for (const auto& p : parts) {
