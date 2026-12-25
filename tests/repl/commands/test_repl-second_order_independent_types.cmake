@@ -12,152 +12,152 @@
 include(add_repl_test)
 
 
-# --- functions of functions: bf[n]<bf[m]<B>> is the power algebra of a power algebra
+# --- functions of functions: bf<bf<B>[m->1]>[n->1] is the power algebra of a power algebra
 
 
-# h = the complement function of bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# h = the complement function of bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_complement_bv1
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> (h(g) = g')"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] (h(g) = g')"
 	": T" NO_TRACE TIMEOUT 60)
 
 # h = the identity; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_identity_atomless
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> (h(g) = g)"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] (h(g) = g)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # h = the complement; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_complement_atomless
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> (h(g) = g')"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] (h(g) = g')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# h(g) = g & {1}: a constant of bv[2] is a constant function, and a coefficient of h; answer by enumeration of every element and function over bf[1]<bv[2]>
+# h(g) = g & {1}: a constant of bv[2] is a constant function, and a coefficient of h; answer by enumeration of every element and function over bf<bv[2]>[1->1]
 add_repl_test(so_indep_types-nested_meet_constant_bv2
-	"sat ex h:bf[1]<bf[1]<bv[2]>> all g:bf[1]<bv[2]> (h(g) = (g & {1}:bv[2]))"
+	"sat ex h:bf<bf<bv[2]>[1->1]>[1->1] all g:bf<bv[2]>[1->1] (h(g) = (g & {1}:bv[2]))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# h(g) = 0 iff g = 0 forces h = id; answer by enumeration of every element and function over bf[1]<bv[1]>
+# h(g) = 0 iff g = 0 forces h = id; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_zero_iff_bv1
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> ((h(g) = 0) <-> (g = 0))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] ((h(g) = 0) <-> (g = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# h constant on all g yet h(1) != h(0); answer by enumeration of every element and function over bf[1]<bv[1]>
+# h constant on all g yet h(1) != h(0); answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_not_constant_bv1
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> ((h(g) = h(0)) && (h(1) != h(0)))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] ((h(g) = h(0)) && (h(1) != h(0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # h(1) = 1 makes h(g) >= g, so h(g) = 0 needs g = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_atomless_point
-	"valid all g:bf[1]<sbf> ex h:bf[1]<bf[1]<sbf>> ((h(g) = 0) && (h(1) = 1))"
+	"valid all g:bf<sbf>[1->1] ex h:bf<bf<sbf>[1->1]>[1->1] ((h(g) = 0) && (h(1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# h(g,k) = g & k' with h binary over bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# h(g,k) = g & k' with h binary over bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_two_args_bv1
-	"sat ex h:bf[2]<bf[1]<bv[1]>> all g:bf[1]<bv[1]>, k:bf[1]<bv[1]> (h(g,k) = (g & k'))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[2->1] all g:bf<bv[1]>[1->1], k:bf<bv[1]>[1->1] (h(g,k) = (g & k'))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# the inner type bf[2]<bv[1]> (16 elements); answer by enumeration of every element and function over bf[2]<bv[1]>
+# the inner type bf<bv[1]>[2->1] (16 elements); answer by enumeration of every element and function over bf<bv[1]>[2->1]
 add_repl_test(so_indep_types-nested_inner_binary_bv1
-	"sat ex h:bf[1]<bf[2]<bv[1]>> all g:bf[2]<bv[1]> (h(g) = g')"
+	"sat ex h:bf<bf<bv[1]>[2->1]>[1->1] all g:bf<bv[1]>[2->1] (h(g) = g')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# three levels: bf[1]<bf[1]<bf[1]<bv[1]>>>; answer by enumeration of every element and function over bf[1]<bf[1]<bv[1]>>
+# three levels: bf<bf<bf<bv[1]>[1->1]>[1->1]>[1->1]; answer by enumeration of every element and function over bf<bf<bv[1]>[1->1]>[1->1]
 add_repl_test(so_indep_types-nested_three_levels_bv1
-	"sat ex k:bf[1]<bf[1]<bf[1]<bv[1]>>> all h:bf[1]<bf[1]<bv[1]>> (k(h) = h')"
+	"sat ex k:bf<bf<bf<bv[1]>[1->1]>[1->1]>[1->1] all h:bf<bf<bv[1]>[1->1]>[1->1] (k(h) = h')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# k = id contradicts k(0) = 1; answer by enumeration of every element and function over bf[1]<bf[1]<bv[1]>>
+# k = id contradicts k(0) = 1; answer by enumeration of every element and function over bf<bf<bv[1]>[1->1]>[1->1]
 add_repl_test(so_indep_types-nested_three_levels_false_bv1
-	"sat ex k:bf[1]<bf[1]<bf[1]<bv[1]>>> all h:bf[1]<bf[1]<bv[1]>> ((k(h) = h) && (k(0) = 1))"
+	"sat ex k:bf<bf<bf<bv[1]>[1->1]>[1->1]>[1->1] all h:bf<bf<bv[1]>[1->1]>[1->1] ((k(h) = h) && (k(0) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# g applied at x and given to h: two algebras, each atom in one; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# g applied at x and given to h: two algebras, each atom in one; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_types-nested_and_applied_bv2
-	"valid all g:bf[1]<bv[2]> ex h:bf[1]<bf[1]<bv[2]>> all x:bv[2] ((h(g) = g') && ((g(x) & g(x)') = 0))"
+	"valid all g:bf<bv[2]>[1->1] ex h:bf<bf<bv[2]>[1->1]>[1->1] all x:bv[2] ((h(g) = g') && ((g(x) & g(x)') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# g(x) != g(x)' holds over bv[1] for every value; answer by enumeration of every element and function over bf[1]<bv[1]>, bv[1]
+# g(x) != g(x)' holds over bv[1] for every value; answer by enumeration of every element and function over bf<bv[1]>[1->1], bv[1]
 add_repl_test(so_indep_types-nested_and_applied_link_bv1
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> all x:bv[1] ((h(g) = g) && (g(x) != g(x)'))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] all x:bv[1] ((h(g) = g) && (g(x) != g(x)'))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_1t
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> (((({1}:bv[1])' & h(g)) ^ h(g')) = ((g ^ h(g')) & h(g)))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] (((({1}:bv[1])' & h(g)) ^ h(g')) = ((g ^ h(g')) & h(g)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_2t
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> ((g ^ h(g)) <= ((h(g) ^ g) | (h(0) | h(g))))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] ((g ^ h(g)) <= ((h(g) ^ g) | (h(0) | h(g))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_3t
-	"sat ex h:bf[1]<bf[1]<bv[1]>> ex g:bf[1]<bv[1]> (((h(g)' ^ g) & (h(g) & h(1)')) != ((h(g') | h(1)) & (h(0) & g)))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] ex g:bf<bv[1]>[1->1] (((h(g)' ^ g) & (h(g) & h(1)')) != ((h(g') | h(1)) & (h(0) & g)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_1f
-	"sat all h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> (((h(g') ^ h(0)) | (h(g)' & g))' = (h(g) | (g' & h(0))))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] (((h(g') ^ h(0)) | (h(g)' & g))' = (h(g) | (g' & h(0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_2f
-	"sat all h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> ((({1}:bv[1] | h(1))' ^ (g & h(g))) != ((g & h(g)') | h(g)))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] ((({1}:bv[1] | h(1))' ^ (g & h(g))) != ((g & h(g)') | h(g)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_4t
-	"sat all h:bf[1]<bf[1]<bv[1]>> ex g:bf[1]<bv[1]> (((h(g')' | g) | (h(1) ^ h(g)))' <= ((h(1) ^ g') ^ (h(1)' ^ h(g'))))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] ex g:bf<bv[1]>[1->1] (((h(g')' | g) | (h(1) ^ h(g)))' <= ((h(1) ^ g') ^ (h(1)' ^ h(g'))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_5t
-	"sat ex h:bf[1]<bf[1]<bv[1]>> ex g:bf[1]<bv[1]> (((h(g') & h(g)) & g) = (g' & (h(1) | h(g))))"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] ex g:bf<bv[1]>[1->1] (((h(g') & h(g)) & g) = (g' & (h(1) | h(g))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_3f
-	"sat all h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[1]> (((h(g) | g) | (h(g') & g)) != (g | (h(g)' & h(0))))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] (((h(g) | g) | (h(g') & g)) != (g | (h(g)' & h(0))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_4f
-	"sat all h:bf[1]<bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ((({1}:bv[1] ^ h(1)') | (h(g) | h(0)')')' = ((g ^ h(0)) & (h(g) & h(1))))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] ex g:bf<bv[1]>[1->1] ((({1}:bv[1] ^ h(1)') | (h(g) | h(0)')')' = ((g ^ h(0)) & (h(g) & h(1))))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<bv[1]>> and bf[1]<bv[1]>; answer by enumeration of every element and function over bf[1]<bv[1]>
+# random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]; answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-nested_random_5f
-	"sat all h:bf[1]<bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ((h(1) & (h(0) ^ h(g))') != (g | h(g)))"
+	"sat all h:bf<bf<bv[1]>[1->1]>[1->1] ex g:bf<bv[1]>[1->1] ((h(1) & (h(0) ^ h(g))') != (g | h(g)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_1t
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((k & g) | (h(g) | g)) = 0) || (((h(k) | h(g)')' | (k & h(k))) != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((k & g) | (h(g) | g)) = 0) || (((h(k) | h(g)')' | (k & h(k))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_2t
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((h(k) & h(g)) ^ (h(g) | k)) = 0) || (((h(g) ^ k') | (g' | h(k)')') != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((h(k) & h(g)) ^ (h(g) | k)) = 0) || (((h(g) ^ k') | (g' | h(k)')') != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_1f
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((h(g) ^ k) | h(k)) = 0) || (((h(k) | g')' ^ (g' | k))' != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((h(g) ^ k) | h(k)) = 0) || (((h(k) | g')' ^ (g' | k))' != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_3t
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((h(g)' ^ k) | (h(k) & k)') = 0) || ((h(g) | (g | h(k))) != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((h(g)' ^ k) | (h(k) & k)') = 0) || ((h(g) | (g | h(k))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_2f
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((h(k) & k) | (g | h(g))) = 0) || ((h(k)' & (k | h(g))) != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((h(k) & k) | (g | h(g))) = 0) || ((h(k)' & (k | h(g))) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random sentence over bf[1]<bf[1]<sbf>>; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random sentence over bf<bf<sbf>[1->1]>[1->1]; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-nested_random_atomless_3f
-	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf>, k:bf[1]<sbf> ((((h(g) ^ h(k)') & (k | h(k))) = 0) || (((k | h(g)') | (h(k) | g))' != 0))"
+	"sat ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((((h(g) ^ h(k)') & (k | h(k))) = 0) || (((k | h(g)') | (h(k) | g))' != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- arity and algebra inferred from the use
@@ -173,9 +173,9 @@ add_repl_test(so_indep_types-infer_arity_two_from_use
 	"sat ex f:bf<bv[2]> all x:bv[2], y:bv[2] (f(x,y) = (x & y'))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# bf[1]: the algebra bv[2] is read from the arguments; answer by enumeration of every element and function over bv[2]
+# bf[1->1]: the algebra bv[2] is read from the arguments; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_types-infer_base_from_use
-	"sat ex f:bf[1] all x:bv[2] (f(x) = (x & {1}:bv[2]))"
+	"sat ex f:bf[1->1] all x:bv[2] (f(x) = (x & {1}:bv[2]))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # bf: arity and algebra read from the use; answer by enumeration of every element and function over bv[2]
@@ -210,12 +210,12 @@ add_repl_test(so_indep_types-infer_base_from_other_atom
 
 # x is typed by the function it is an argument of; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_types-infer_element_typed_by_function
-	"sat ex f:bf[1]<bv[2]> all x (f(x) = x')"
+	"sat ex f:bf<bv[2]>[1->1] all x (f(x) = x')"
 	": T" NO_TRACE TIMEOUT 60)
 
 # x, y typed by f; f = id (also f = 0, 1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_types-infer_element_typed_by_function_atomless
-	"sat ex f:bf[1]<sbf> all x, y ((f(x) & f(y)) = (f(x & y)))"
+	"sat ex f:bf<sbf>[1->1] all x, y ((f(x) & f(y)) = (f(x & y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the algebra sbf read from the argument; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
@@ -223,19 +223,19 @@ add_repl_test(so_indep_types-infer_atomless_from_constant
 	"sat ex f all x:sbf (f(x) = (x & {p}:sbf))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f compared as an element and applied: its arity 1 comes from the applications; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# f compared as an element and applied: its arity 1 comes from the applications; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_types-infer_arity_used_as_element
 	"sat ex f:bf<bv[2]> ((f != 0) && (f(1) = 0) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# f != 0 with f(1) = f({1}) = 0: f(0) = {2}; answer by enumeration of every element and function over bv[2], bf[1]<bv[2]>
+# f != 0 with f(1) = f({1}) = 0: f(0) = {2}; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_types-infer_arity_used_as_element_true
 	"sat ex f:bf<bv[2]> ((f != 0) && (f(1) = 0) && (f({1}:bv[2]) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# bf<bf[1]<bv[1]>>: the outer arity read from h(g); answer by enumeration of every element and function over bf[1]<bv[1]>
+# bf<bf<bv[1]>[1->1]>: the outer arity read from h(g); answer by enumeration of every element and function over bf<bv[1]>[1->1]
 add_repl_test(so_indep_types-infer_nested_arity_from_use
-	"sat ex h:bf<bf[1]<bv[1]>> all g:bf[1]<bv[1]> (h(g) = g)"
+	"sat ex h:bf<bf<bv[1]>[1->1]> all g:bf<bv[1]>[1->1] (h(g) = g)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f and g both inferred; f = g = id; answer by enumeration of every element and function over bv[2]
@@ -285,15 +285,15 @@ add_repl_test(so_indep_types-error_two_arities_nested
 	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# bf[2] applied to one argument; the meaning is a type error (one type and one arity per function variable, no mixed types)
+# bf[2->1] applied to one argument; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_written_arity_contradicted
-	"sat ex f:bf[2]<bv[2]> all x (f(x) = x)"
+	"sat ex f:bf<bv[2]>[2->1] all x (f(x) = x)"
 	"f takes 2 argument.s., but is applied to 1" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# bf[1] applied to two arguments; the meaning is a type error (one type and one arity per function variable, no mixed types)
+# bf[1->1] applied to two arguments; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_written_arity_contradicted_more
-	"sat ex f:bf[1]<bv[2]> all x, y (f(x,y) = x)"
+	"sat ex f:bf<bv[2]>[1->1] all x, y (f(x,y) = x)"
 	"f takes 1 argument.s., but is applied to 2" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -317,13 +317,13 @@ add_repl_test(so_indep_types-error_arity_unknown_bare
 
 # an element of bv[2] compared with a function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_and_function
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] (f = x)"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] (f = x)"
 	"x is an element, compared with a function" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # an element of bv[2] below a function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_and_function_order
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] (x <= f)"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] (x <= f)"
 	"x is an element, compared with a function" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -335,13 +335,13 @@ add_repl_test(so_indep_types-error_function_in_two_algebras
 
 # one application with arguments of bv[2] and bv[1]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_arguments_of_two_algebras
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[1] (f(x,y) = x)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], y:bv[1] (f(x,y) = x)"
 	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f over bv[2] applied to an element of bv[1]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_wrong_algebra
-	"sat ex f:bf[1]<bv[2]> all x:bv[1] (f(x) = x)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[1] (f(x) = x)"
 	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -351,14 +351,14 @@ add_repl_test(so_indep_types-error_element_applied
 	"x is an element here of type bv.2., but it is applied to arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# h over bf[1]<bv[1]> applied to a function over bv[2]; the meaning is a type error (one type and one arity per function variable, no mixed types)
+# h over bf<bv[1]>[1->1] applied to a function over bv[2]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_nested_wrong_inner
-	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[2]> (h(g) = g)"
+	"sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[2]>[1->1] (h(g) = g)"
 	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # functions of arities 1 and 2 compared; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_functions_compared_across
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> (f = g)"
-	"functions of different types, bf.1. and bf.2." NO_TRACE TIMEOUT 60
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] (f = g)"
+	"functions of different types, bf.1->1. and bf.2->1." NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")

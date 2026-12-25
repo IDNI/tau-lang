@@ -828,6 +828,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	bool nlang_warned = false;
 	// and one for a word in an sbf constant (letters_constant_note)
 	bool letters_warned = false;
+	bool function_spelling_reported = false;
+	auto require_function_arrow = [&] {
+		if (function_spelling_reported) return;
+		function_spelling_reported = true;
+		r.error(code::invalid_argument, "write a function type as "
+			"bf<B>[n->1], for example bf<sbf>[2->1] or bf[2->1]");
+	};
 
 	// A history entry is spliced in as its stored tree (history_lookup), and
 	// its free variables stay free under the binders around it. While the
@@ -1232,11 +1239,23 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					history_position_out_of_range()));
 				break;
 
-			// bf[n]<B>: the type bf with its arity and its base
+			// Keep the arity before the base in the tree, as in named_type.
 			case tau_parser::fn_type: {
+				tref arity = nullptr, base = nullptr, outputs = nullptr;
+				for (tref c : ptr.children()) {
+					const auto& part = m_get(c);
+					if (part.is(tau_parser::subtype)) arity = m_ref(c);
+					else if (part.is(tau_parser::type)) base = m_ref(c);
+					else if (part.is(tau_parser::digits)) outputs = c;
+				}
+				if (arity && !outputs) require_function_arrow();
+				if (outputs && m_get(outputs).data() != 1)
+					r.error(code::invalid_argument,
+						"Only k = 1 is supported in bf<B>[n->k].",
+						{{label::value, parse_tree::get(outputs).get_terminals()}});
 				trefs ch;
-				for (tref c : ptr.children())
-					if (m_ref(c)) ch.push_back(m_ref(c));
+				if (arity) ch.push_back(arity);
+				if (base) ch.push_back(base);
 				x = get(node(tau_parser::type, dict("bf"), is_term,
 					ba_type), ch);
 				break;
@@ -1276,6 +1295,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children()) ch.push_back(c);
 				// type_name's interned data is a string-pool id.
 				size_t name_data = m_get(ch[0]).get_string_id();
+				if (ch.size() == 2 && m_get(ch[0]).get_string() == "bf")
+					require_function_arrow();
 				// nlang is defunct: a constant or type of it is
 				// warned about where it is first accepted
 				if (!nlang_warned && pack_owns_ba_type_name<node>("nlang")
@@ -1445,6 +1466,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					DBG(assert(c != nullptr && m_ex(c));)
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
+				// An alias can carry a single number on type_body itself.
+				if (nt == tau_parser::type_body && ch.size() == 2
+					&& get(ch[0]).is(tau_parser::type)
+					&& get(ch[0]).get_string() == "bf")
+					require_function_arrow();
 				// The type before a tuple of arguments belongs to the
 				// function. Keep it on the variable until linking.
 				if (nt == bf_ref && ch.size() > 1 && get(ch[0]).is(var_name)) {

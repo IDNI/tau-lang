@@ -740,31 +740,31 @@
 
 [What the functions are]
 
-> sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])
+> sat ex f:bf<bv[8]>[1->1] (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])
 = T
 
-> sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])
+> sat ex f:bf<bv[8]>[1->1] (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])
 = F
 
 [Types]
 
 > type A = sbf
-+ sat ex f:bf[1]<A> f(0) = 0
++ sat ex f:bf<A>[1->1] f(0) = 0
 = T
 
-+ valid all f:bf[1]<sbf> all g:bf[1]<sbf> all x (f | g)(x) = f(x) | g(x)
++ valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] all x (f | g)(x) = f(x) | g(x)
 = T
 
-+ valid all f:bf[1]<sbf> all x (f)(x)' = (f(x))'
++ valid all f:bf<sbf>[1->1] all x (f)(x)' = (f(x))'
 = T
 
 + valid all x:sbf all y:sbf (x)(y) = x & y
 = T
 
-+ sat ex f:bf[1]<sbf> f (0) = 0
++ sat ex f:bf<sbf>[1->1] f (0) = 0
 ~ a function is applied without a space before the parenthesis, as in f(0): with the space it is a product, which is written with & here
 
-+ sat ex f:bf[1]<bf[1]<sbf>> f(0) = 0
++ sat ex f:bf<bf<sbf>[1->1]>[1->1] f(0) = 0
 = T
 
 [Applying a function]
@@ -782,7 +782,7 @@
 > sat ex f:sbf f(0) = {x1}:sbf
 = F
 
-> sat ex f:bf[1]<sbf> f(0) = {x1}:sbf
+> sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf
 = T
 
 > sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))
@@ -796,50 +796,50 @@
 
 [ex and all beside fex and fall]
 
-> valid all f:bf[1]<sbf> (f(0) & f(1) = fall x f(x))
+> valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
 = T
 
-> valid all f:bf[1]<sbf> ((all x f(x) = 0) <-> (fex x f(x)) = 0)
+> valid all f:bf<sbf>[1->1] ((all x f(x) = 0) <-> (fex x f(x)) = 0)
 = T
 
 [Comparing functions]
 
-> valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f & g' = 0 -> f <= g)
+> valid all f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (f & g' = 0 -> f <= g)
 = T
 
-> valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g -> f & g' = 0)
+> valid all f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (f <= g -> f & g' = 0)
 = F
 
 [Examples]
 
-> valid all f:bf[2]<sbf> ex g f <= g
+> valid all f:bf<sbf>[2->1] ex g f <= g
 = T
 
-> valid all f:bf[1]<sbf> ex g f < g
+> valid all f:bf<sbf>[1->1] ex g f < g
 = F
 
-> sat ex f:bf[1]<sbf> all x f(x) != x
+> sat ex f:bf<sbf>[1->1] all x f(x) != x
 = T
 
-> valid all f:bf[1]<sbf> ex x f(x) = x
+> valid all f:bf<sbf>[1->1] ex x f(x) = x
 = F
 
-> sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))
+> sat ex f:bf<sbf>[1->1] (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))
 = F
 
-> n ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)
+> n ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)
 = a:sbf^b' = 0
 
-> n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)
+> n all f:bf<sbf>[1->1] (f(a) = 0 -> f(b) = 0)
 = a:sbf^b = 0
 
-> n f:bf[1]<sbf>(x) = f(x)
+> n f:bf<sbf>[1->1](x) = f(x)
 = T
 
-> qelim ex x:sbf f:bf[1]<sbf>(x) = 0
-~ f:bf[1]<sbf>(0)
+> qelim ex x:sbf f:bf<sbf>[1->1](x) = 0
+~ f:bf<sbf>[1->1](0)
 
-> sat f:bf[1]<tau>(x) = f(f(x))
+> sat f:bf<tau>[1->1](x) = f(f(x))
 ~ f, x are free variables
 
 [solve]
@@ -853,7 +853,7 @@
 > solve f({1}:bv[2]) = {2}:bv[2]
 ~ f(x1) := { 2 }:bv[2] x1'
 
-> solve f:bf[1]<sbf>(0) = 1 && (all x f(x) = 0)
+> solve f:bf<sbf>[1->1](0) = 1 && (all x f(x) = 0)
 ~ no solution
 
 > solve f:sbf = f && f(0) = {p}:sbf && f(1) = 0
@@ -868,11 +868,11 @@
 > solve (all x:sbf f(x) = x') && y = f(0)
 ~ f(x1) := x1'
 
-> solve ex f:bf[1]<sbf> all x:sbf (f(x) = x' && y = f(0))
+> solve ex f:bf<sbf>[1->1] all x:sbf (f(x) = x' && y = f(0))
 ~ y := { 1 }:sbf
 ! (x1) :=
 
-> solve ex f:bf[1]<sbf> f(0) = 1
+> solve ex f:bf<sbf>[1->1] f(0) = 1
 ~ solution: {
 ! :=
 
@@ -891,14 +891,14 @@
 
 [What is not supported]
 
-> sat always ex f:bf[1]<sbf> f(o1[t]) = 1
+> sat always ex f:bf<sbf>[1->1] f(o1[t]) = 1
 = T
 
-+ sat ex f:bf[1]<qlt> f(0) = 0
++ sat ex f:bf<qlt>[1->1] f(0) = 0
 ~ ex and all over functions need a Boolean algebra: :qlt is none
 
 + sat ex f:bv[2] f(0) = 0
-~ f is an element here of type bv[2], but it is applied to arguments: a function is bound by ex or all, with a type as in f:bf[1]<sbf>
+~ f is an element here of type bv[2], but it is applied to arguments: a function is bound by ex or all, with a type as in f:bf<sbf>[1->1]
 
 [Operators between Boolean algebras]
 
@@ -2528,13 +2528,13 @@
 + sat -(G ([t > 0] -> o1[t-1]:bv[1] = 0)) &&& (o1[0]:bv[1] = 0)
 = T
 
-+ sat ex f:bf[1]<sbf[1]> f(0) = {x1}
++ sat ex f:bf<sbf[1]>[1->1] f(0) = {x1}
 = T
 
-+ sat ex f:bf[1]<sbf[1]> f(0) = {x1}:sbf
++ sat ex f:bf<sbf[1]>[1->1] f(0) = {x1}:sbf
 = T
 
-+ sat ex f:bf[1]<sbf[1]> f(0) = {x2}:sbf
++ sat ex f:bf<sbf[1]>[1->1] f(0) = {x2}:sbf
 = F
 
 + sat x:sbf[8] = 0

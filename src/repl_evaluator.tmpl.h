@@ -6445,6 +6445,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  sat ex a, b, c rr2(a,b,c)\n"
 		<< "  definitions\n"
 		<< "\n"
+		<< "  # a Boolean function of two arguments over sbf with one result\n"
+		<< "  sat ex f:bf<sbf>[2->1] all x, y f(x,y) = x & y\n"
+		<< "\n"
 		<< "each line runs as it is printed, one line at a time; a # starts a comment\n"
 		<< "\n";
 		break;

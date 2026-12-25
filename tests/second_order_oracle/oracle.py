@@ -6,15 +6,15 @@ Boolean algebras or by quantifier elimination over the free atomless algebra,
 never by Tau itself.
 
 Meaning (the one the suite tests):
-  * A function variable of type bf[k]<B> ranges over the k-ary Boolean
+  * A function variable of type bf<B>[k->1] ranges over the k-ary Boolean
     functions over B: f(x) = U_{e in 2^k} f(e) x^e, with its 2^k minterm
     coefficients f(e) in B (x^e = meet of x_l where e_l = 1 and x_l' where
     e_l = 0). It is never an arbitrary map B^k -> B.
   * sbf[k] is the finite algebra of the simple Boolean functions of k
     arguments (coefficients 0 or 1, 2^(2^k) elements); applied to elements of
     B it gives elements of B.
-  * bf[k]<B> is itself a Boolean algebra, the power B^(2^k) under the
-    coefficient-wise operations, so bf[1]<bf[1]<B>> nests.
+  * bf<B>[k->1] is itself a Boolean algebra, the power B^(2^k) under the
+    coefficient-wise operations, so bf<bf<B>[1->1]>[1->1] nests.
   * A function compared with a function, or with a constant, is compared
     coefficient-wise (equivalently at every argument). A constant of B used
     where a function is expected is the constant function.
@@ -22,12 +22,12 @@ Meaning (the one the suite tests):
     the meet of t over all values of x, since t is a Boolean function of x).
 
 Finite algebras: bv[m] (2^m elements, m atoms), sbf[n] (2^(2^n) elements,
-2^n atoms), bf[k]<B> over a finite B.  Elements are Python ints read as bit
+2^n atoms), bf<B>[k->1] over a finite B.  Elements are Python ints read as bit
 masks over the atoms; the operations are bitwise.  Quantifiers are evaluated
 by enumerating every element (every function).
 
 The atomless algebra sbf (free on its letters p, q, ...) and functions over it
-(bf[k]<sbf>, nested bf[1]<bf[1]<sbf>>, and sbf[k] applied to elements of sbf)
+(bf<sbf>[k->1], nested bf<bf<sbf>[1->1]>[1->1], and sbf[k] applied to elements of sbf)
 are decided by quantifier elimination, see `AtomlessEval`.
 
 No third-party module is used.
@@ -101,7 +101,7 @@ class SBFn(Alg):
 
 
 class Pow(Alg):
-    """bf[k]<B>: the k-ary Boolean functions over the finite algebra B, i.e. the
+    """bf<B>[k->1]: the k-ary Boolean functions over the finite algebra B, i.e. the
     power algebra B^(2^k).  Coefficient e sits at bits [e*N_B, (e+1)*N_B)."""
 
     def __init__(self, k, base):
@@ -114,7 +114,7 @@ class Pow(Alg):
         return ('pow', self.k, self.base.key())
 
     def render(self):
-        return 'bf[%d]<%s>' % (self.k, self.base.render())
+        return 'bf<%s>[%d->1]' % (self.base.render(), self.k)
 
     def coef(self, v, e):
         return (v >> (e * self.base.N)) & self.base.top
@@ -150,7 +150,7 @@ class SBF:
 
 
 class PowA:
-    """bf[k]<B> over an atomless B (sbf, or again a PowA): atomless."""
+    """bf<B>[k->1] over an atomless B (sbf, or again a PowA): atomless."""
     atomless = True
 
     def __init__(self, k, base):
@@ -162,7 +162,7 @@ class PowA:
         return ('powa', self.k, self.base.key())
 
     def render(self):
-        return 'bf[%d]<%s>' % (self.k, self.base.render())
+        return 'bf<%s>[%d->1]' % (self.base.render(), self.k)
 
     def __eq__(self, o):
         return isinstance(o, PowA) and self.key() == o.key()
@@ -178,7 +178,7 @@ def power(k, base):
 class FunT:
     """The type of a function variable: k arguments of algebra `base`.
     simple=True is sbf[k] (coefficients 0 or 1).  `hint` says how the binder
-    is written: 'full' bf[k]<B> (or sbf[k]), 'base' bf<B>, 'arity' bf[k],
+    is written: 'full' bf<B>[k->1] (or sbf[k]), 'base' bf<B>, 'arity' bf[k->1],
     'bare' bf, 'none' (no annotation)."""
 
     def __init__(self, k, base, simple=False, hint='full', free_sbf=False):
@@ -205,11 +205,11 @@ class FunT:
         if self.simple:
             return 'sbf[%d]' % self.k
         if self.hint == 'full':
-            return 'bf[%d]<%s>' % (self.k, self.base.render())
+            return 'bf<%s>[%d->1]' % (self.base.render(), self.k)
         if self.hint == 'base':
             return 'bf<%s>' % self.base.render()
         if self.hint == 'arity':
-            return 'bf[%d]' % self.k
+            return 'bf[%d->1]' % self.k
         if self.hint == 'bare':
             return 'bf'
         return None
@@ -406,7 +406,7 @@ class FiniteEval:
 #      iff f(0) f(1) = 0 && for each j: g_j(0) f(0)' | g_j(1) f(1)' != 0.
 #  (3) the letters of sbf are free generators: a term in the letters alone is
 #      0 iff it is 0 as a Boolean function of them.
-# A function quantifier over bf[k]<sbf> is the block of its 2^k coefficients
+# A function quantifier over bf<sbf>[k->1] is the block of its 2^k coefficients
 # (elements of sbf); one over sbf[k] is the finite choice of its 2^(2^k)
 # 0/1-coefficient vectors.  Terms are truth tables over all symbols (letters,
 # element variables, coefficients); formulas are kept in negation normal form

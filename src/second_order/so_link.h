@@ -27,8 +27,8 @@
  * link_functions brings a parsed formula into this form after the declared types
  * are resolved (adt_flatten) and before its types are inferred:
  *
- *   ex f, all f       f is a function when it is annotated `bf`, `bf[n]`,
- *                     `bf<B>`, `bf[n]<B>` or `sbf[n]`, when it is applied
+ *   ex f, all f       f is a function when it is annotated `bf`, `bf[n->1]`,
+ *                     `bf<B>`, `bf<B>[n->1]` or `sbf[n]`, when it is applied
  *                     in the scope of the quantifier, or when an atom
  *                     compares it with a function. The arity is read from
  *                     the applications when it is not written.
@@ -38,10 +38,10 @@
  *                     `all z f(z) < g(z)`, not `f <= g && f != g`. A constant of
  *                     the base algebra is a constant function; in a constant
  *                     of type sbf the letters x1, x2, ... are the arguments.
- *   bf[k]<bf[m]<B>>   a function whose arguments and values are functions
+ *   bf<bf<B>[m->1]>[k->1]   a function whose arguments and values are functions
  *                     of m arguments is one of k + m arguments over B:
  *                     F(g)(z) = F(g(z), z). With coefficients 0 and 1 it is
- *                     one over the finite algebra sbf[m], bf[k]<sbf[m]>.
+ *                     one over the finite algebra sbf[m], bf<sbf[m]>[k->1].
  *
  *   (f)(0), (f | g)(0), f(0)(0)
  *                     a term that is a function, applied to the parenthesis
@@ -49,7 +49,7 @@
  *                     it is for functions of one type, (f)(g). With a space,
  *                     `f (0)` is refused.
  *
- * A free name written with a type of functions, `f:bf[1]<sbf>(0)`, or compared
+ * A free name written with a type of functions, `f:bf<sbf>[1->1](0)`, or compared
  * with a function has the type and arity that `ex f` in front would give it.
  * A call alone can still get a definition. When solve asks for a value, a
  * called name without a definition is a free function too. Only solve marks
@@ -81,6 +81,10 @@ namespace idni::tau_lang::second_order {
 /// they are functions. It is checked where the function is bound, so that
 /// whether a formula is accepted never depends on how hard it is.
 inline constexpr size_t max_arguments = 16;
+
+inline std::string function_arity(size_t n) {
+	return "[" + std::to_string(n) + "->1]";
+}
 
 /// The reserved names an application is kept under.
 inline constexpr const char* apply_bf = "@bf";
@@ -155,7 +159,7 @@ template <NodeType node>
 tref application_of(tref n, tref v);
 
 /// The type of the function that a quantifier binds as @p v over @p body, as it
-/// is written: `bf[2]<sbf>`, `sbf[1]`. "" when v is not applied in body. The tree
+/// is written: `bf<sbf>[2->1]`, `sbf[1]`. "" when v is not applied in body. The tree
 /// keeps the type of the algebra only, and the applications the rest.
 template <NodeType node>
 std::string function_type(tref v, tref body);

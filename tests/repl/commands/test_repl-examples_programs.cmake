@@ -275,7 +275,7 @@ add_repl_test(examples_programs-least_set_that_completes_another
 
 # f = 1 exists, whatever the program does, so every program is in the set.
 add_repl_test(examples_programs-function_quantified_in_a_constant
-	"sat { ex f:bf[1]<sbf> f(0) = 1 }:tau != 0"
+	"sat { ex f:bf<sbf>[1->1] f(0) = 1 }:tau != 0"
 	"%1: T")
 
 # A program meets both statements exactly when it is in both sets. The second one

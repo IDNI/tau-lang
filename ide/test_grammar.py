@@ -61,6 +61,12 @@ class CommandsTests(unittest.TestCase):
 
 class TypesTests(unittest.TestCase):
 
+    def test_function_type(self):
+        info = grammar.parse_grammar()
+        self.assertIn("bf", info.types)
+        self.assertIn("bf<sbf>[2->1]", [entry["label"] for entry in
+                                       grammar.grammar_to_autocomplete(info)])
+
     def test_types_come_from_the_descriptors(self):
         root = Path(tempfile.mkdtemp(prefix="tau-ide-algebras-"))
         for folder, text in [("zeta", 'static constexpr const char* type_name = "zeta";'),

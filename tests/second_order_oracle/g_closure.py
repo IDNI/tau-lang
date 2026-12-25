@@ -27,7 +27,7 @@ def short(B):
 def build(R):
     first = True
     for B in ('bv[1]', 'bv[2]', 'sbf'):
-        T = 'bf[1]<%s>' % B
+        T = 'bf<%s>[1->1]' % B
         for i, j in PAIRS:
             a, ca = PARTS[i]
             b, cb = PARTS[j]

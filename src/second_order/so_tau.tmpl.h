@@ -559,7 +559,7 @@ inline constexpr const char* letters_message = "a variable of type sbf is "
 	"applied to arguments in a formula with free variables, streams or terms "
 	"that cannot be split by its letters x1, x2, .... Write its number of "
 	"arguments: f:sbf[n] for values 0 and 1 at the arguments 0 and 1, "
-	"f:bf[n]<sbf> for any values";
+	"f:bf<sbf>[n->1] for any values";
 
 /// @p n without the marks for the functions that are asked for (so_link.h),
 /// which go to @p marks.

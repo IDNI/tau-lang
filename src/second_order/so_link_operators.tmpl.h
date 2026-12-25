@@ -207,6 +207,7 @@ struct operator_syntax {
 	/// A type as it is written, `hemi<bv[2],sbf>`.
 	static std::string type_text(tref type) {
 		std::string s = tau::get(type).get_string(), in;
+		if (s == "bf") return TAU_TO_STR(type);
 		for (tref c : tau::get(type).children()) {
 			const auto& t = tau::get(c);
 			if (t.is(tau::subtype) && t.has_child())
@@ -257,7 +258,7 @@ struct operator_syntax {
 						+ name + " are numbers: take bv[n] for their bits");
 		if (!s.functions) { s.n = 0; return s; }
 		if (!s.n) fail("the type of the operator " + name + " says a function "
-			"without its number of arguments: write it, as in bf[1]<sbf>");
+			"without its number of arguments: write it, as in bf<sbf>[1->1]");
 		if (s.n > max_arguments) {
 			fail("a function has at most " + std::to_string(max_arguments)
 				+ " arguments, also in the type of the operator " + name);
@@ -1134,7 +1135,7 @@ struct operator_linker : operator_syntax<node> {
 		if ((e.kind == "gh" || e.kind == "lh") && !D.functions) {
 			fail("the operator " + e.name + " of type " + e.kind + " is one on "
 				"functions, and its type says which: write it as in " + e.name
-				+ ":" + e.kind + "<bf[1]<sbf>,bf[1]<sbf>>");
+				+ ":" + e.kind + "<bf<sbf>[1->1],bf<sbf>[1->1]>");
 			return;
 		}
 		if (e.kind == "gh" || e.kind == "lh") {

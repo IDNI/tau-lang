@@ -17,77 +17,77 @@ include(add_repl_test)
 
 # f(0) = 1 makes f(f(0)) = f(1) and f(f(f(0))) = f(1): they cannot be 1 and 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_three_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(0)) = f(1) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_two_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement: f(f(0)) = f(1) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_two_true_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = 1 makes f(f(0)) = f(1) and f(f(f(0))) = f(1): they cannot be 1 and 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_three_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(0)) = f(1) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_two_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement: f(f(0)) = f(1) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_two_true_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = 1 makes f(f(0)) = f(1) and f(f(f(0))) = f(1): they cannot be 1 and 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_three_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(0)) = f(1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_two_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement: f(f(0)) = f(1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_two_true_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_starred_bv2_1
-	"valid (ex f:bf[1]<bv[2]> (((f({1}:bv[2]) & {1}:bv[2]) | (f({1}:bv[2]) ^ f((f({1}:bv[2]) ^ {2}:bv[2])))) = 0)) <-> (ex y:bv[2], w:bv[2] ((((y & {1}:bv[2]) | (y ^ w)) = 0) && (((({1}:bv[2] ^ (y ^ {2}:bv[2]))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<bv[2]>[1->1] (((f({1}:bv[2]) & {1}:bv[2]) | (f({1}:bv[2]) ^ f((f({1}:bv[2]) ^ {2}:bv[2])))) = 0)) <-> (ex y:bv[2], w:bv[2] ((((y & {1}:bv[2]) | (y ^ w)) = 0) && (((({1}:bv[2] ^ (y ^ {2}:bv[2]))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_starred_bv2_2
-	"valid (ex f:bf[1]<bv[2]> (({1}:bv[2] ^ (f({2}:bv[2])' ^ f((f({2}:bv[2]) ^ {1}:bv[2])))') = 0)) <-> (ex y:bv[2], w:bv[2] ((({1}:bv[2] ^ (y' ^ w)') = 0) && (((({2}:bv[2] ^ (y ^ {1}:bv[2]))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<bv[2]>[1->1] (({1}:bv[2] ^ (f({2}:bv[2])' ^ f((f({2}:bv[2]) ^ {1}:bv[2])))') = 0)) <-> (ex y:bv[2], w:bv[2] ((({1}:bv[2] ^ (y' ^ w)') = 0) && (((({2}:bv[2] ^ (y ^ {1}:bv[2]))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_starred_bv2_3
-	"valid (ex f:bf[1]<bv[2]> (((f({1}:bv[2])' & f((f({1}:bv[2]) ^ {2}:bv[2]))) & (f({1}:bv[2]) | f((f({1}:bv[2]) ^ {2}:bv[2])))) = 0)) <-> (ex y:bv[2], w:bv[2] ((((y' & w) & (y | w)) = 0) && (((({1}:bv[2] ^ (y ^ {2}:bv[2]))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<bv[2]>[1->1] (((f({1}:bv[2])' & f((f({1}:bv[2]) ^ {2}:bv[2]))) & (f({1}:bv[2]) | f((f({1}:bv[2]) ^ {2}:bv[2])))) = 0)) <-> (ex y:bv[2], w:bv[2] ((((y' & w) & (y | w)) = 0) && (((({1}:bv[2] ^ (y ^ {2}:bv[2]))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_starred_sbf_1
-	"valid (ex f:bf[1]<sbf> ((f((f({p | q}:sbf) ^ {p}:sbf)) ^ (f((f({p | q}:sbf) ^ {p}:sbf)) & f({p | q}:sbf)')) = 0)) <-> (ex y:sbf, w:sbf (((w ^ (w & y')) = 0) && (((({p | q}:sbf ^ (y ^ {p}:sbf))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<sbf>[1->1] ((f((f({p | q}:sbf) ^ {p}:sbf)) ^ (f((f({p | q}:sbf) ^ {p}:sbf)) & f({p | q}:sbf)')) = 0)) <-> (ex y:sbf, w:sbf (((w ^ (w & y')) = 0) && (((({p | q}:sbf ^ (y ^ {p}:sbf))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_starred_sbf_2
-	"valid (ex f:bf[1]<sbf> (((f((f({p}:sbf) ^ {p & q'}:sbf)) | f({p}:sbf)') | (f((f({p}:sbf) ^ {p & q'}:sbf))' & {p & q'}:sbf)) = 0)) <-> (ex y:sbf, w:sbf ((((w | y') | (w' & {p & q'}:sbf)) = 0) && (((({p}:sbf ^ (y ^ {p & q'}:sbf))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<sbf>[1->1] (((f((f({p}:sbf) ^ {p & q'}:sbf)) | f({p}:sbf)') | (f((f({p}:sbf) ^ {p & q'}:sbf))' & {p & q'}:sbf)) = 0)) <-> (ex y:sbf, w:sbf ((((w | y') | (w' & {p & q'}:sbf)) = 0) && (((({p}:sbf ^ (y ^ {p & q'}:sbf))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # nested: ex f over f(c1), f(f(c1) ^ c2) equals the starred pairwise condition; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-nested_starred_sbf_3
-	"valid (ex f:bf[1]<sbf> ((f({p | q}:sbf)' | (f((f({p | q}:sbf) ^ {p}:sbf)) & {p | q}:sbf)) = 0)) <-> (ex y:sbf, w:sbf (((y' | (w & {p | q}:sbf)) = 0) && (((({p | q}:sbf ^ (y ^ {p}:sbf))' & (y ^ w))) = 0)))"
+	"valid (ex f:bf<sbf>[1->1] ((f({p | q}:sbf)' | (f((f({p | q}:sbf) ^ {p}:sbf)) & {p | q}:sbf)) = 0)) <-> (ex y:sbf, w:sbf (((y' | (w & {p | q}:sbf)) = 0) && (((({p | q}:sbf ^ (y ^ {p}:sbf))' & (y ^ w))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- truth depends on the algebra: two elements against four (thm:transfer, one direction)
@@ -125,22 +125,22 @@ add_repl_test(so_indep_counterexamples-choose_between_sbf
 
 # a Boolean function avoiding both arguments (over bv[2]: exactly 2 of the 256); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-function_avoids_both_bv1
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # a Boolean function avoiding both arguments (over bv[2]: exactly 2 of the 256); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-function_avoids_both_bv2
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[2] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a Boolean function avoiding both arguments (over bv[2]: exactly 2 of the 256); answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_counterexamples-function_avoids_both_bv3
-	"sat ex f:bf[2]<bv[3]> all x:bv[3], y:bv[3] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
+	"sat ex f:bf<bv[3]>[2->1] all x:bv[3], y:bv[3] (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a Boolean function avoiding both arguments (over bv[2]: exactly 2 of the 256); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-function_avoids_both_sbf
-	"sat ex f:bf[2]<sbf> all x:sbf, y:sbf (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
+	"sat ex f:bf<sbf>[2->1] all x:sbf, y:sbf (((f(x,y) = x) -> (x = y)) && ((f(x,y) = y) -> (x = y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one equation and one inequation: same answer in every algebra (y = x'); answer by enumeration of every element and function over bv[1]
@@ -190,37 +190,37 @@ add_repl_test(so_indep_counterexamples-equalities_counted_sbf
 
 # Horn must count equalities: f(x) = y for every y != x, possible over two elements only; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-function_equalities_counted_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((x != y) -> (f(x) = y))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((x != y) -> (f(x) = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # Horn must count equalities: f(x) = y for every y != x, possible over two elements only; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-function_equalities_counted_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((x != y) -> (f(x) = y))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((x != y) -> (f(x) = y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # Horn must count equalities: f(x) = y for every y != x, possible over two elements only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-function_equalities_counted_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf, y:sbf ((x != y) -> (f(x) = y))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf, y:sbf ((x != y) -> (f(x) = y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # two inequations at one point need an element strictly between 0 and 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-two_inequations_one_point_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(1) != 0) && (f(1)' != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(1) != 0) && (f(1)' != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # two inequations at one point need an element strictly between 0 and 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-two_inequations_one_point_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(1) != 0) && (f(1)' != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(1) != 0) && (f(1)' != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # two inequations at one point need an element strictly between 0 and 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-two_inequations_one_point_sbf
-	"sat ex f:bf[1]<sbf> ((f(1) != 0) && (f(1)' != 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(1) != 0) && (f(1)' != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) ^ g(y) = x & y has no solution although all x, y ex u, v. u ^ v = x & y holds; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-sum_of_two_functions_bv1
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((f(x) ^ g(y)) = (x & y))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((f(x) ^ g(y)) = (x & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # the first-order shadow of the previous case; answer by enumeration of every element and function over bv[1]
@@ -233,222 +233,222 @@ add_repl_test(so_indep_counterexamples-sum_of_two_values_bv1
 
 # f(a) = 0, f(c) != 0 is solvable iff a != c; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-two_points_iff_bv1
-	"valid all a:bv[1], c:bv[1] ((ex f:bf[1]<bv[1]> ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
+	"valid all a:bv[1], c:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(p) = q, f(r) = s is solvable iff q and s agree wherever p and r agree; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-pairwise_criterion_bv1
-	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf[1]<bv[1]> ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
+	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the misprinted last form of thm:qbf-sat is not equivalent to solvability; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-misprinted_criterion_bv1
-	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf[1]<bv[1]> ((f(p) = q) && (f(r) = s))) <-> (all z:bv[1] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
+	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:bv[1] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # the corrected last form of thm:qbf-sat (f_min <= f_max); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-corrected_criterion_bv1
-	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf[1]<bv[1]> ((f(p) = q) && (f(r) = s))) <-> (all z:bv[1] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
+	"valid all p:bv[1], q:bv[1], r:bv[1], s:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:bv[1] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a point equation is no pin: f = id works, f := f_min = 0 would fail; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-min_not_a_pin_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 0) && (f(1) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 0) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # x = f(x) is no pin for x; with f the complement no fixed point exists; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-occurs_check_bv1
-	"sat ex f:bf[1]<bv[1]> ex x:bv[1] ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex x:bv[1] ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # unate deletion f := 0 is wrong for a ring sum; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-xor_point_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # new data f(1) = 0 beside f(0) = 1 is accepted; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-incremental_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 1) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = 0 beside f(0) = 1 is rejected; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-incremental_clash_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 1) && (f(0) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 1) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y is always solvable (a constant f = y); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-self_composition_bv1
-	"valid all x:bv[1], y:bv[1] ex f:bf[1]<bv[1]> (f(f(x)) = y)"
+	"valid all x:bv[1], y:bv[1] ex f:bf<bv[1]>[1->1] (f(f(x)) = y)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y with f(x) = y' holds iff x = y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-self_composition_pair_bv1
-	"valid all x:bv[1], y:bv[1] ((ex f:bf[1]<bv[1]> ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
+	"valid all x:bv[1], y:bv[1] ((ex f:bf<bv[1]>[1->1] ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id reaches every x; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-surjective_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (f(y) = x)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (f(y) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) cannot equal every y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-two_universal_values_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (f(x) = y)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (f(x) = y)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(a) = 0, f(c) != 0 is solvable iff a != c; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-two_points_iff_bv2
-	"valid all a:bv[2], c:bv[2] ((ex f:bf[1]<bv[2]> ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
+	"valid all a:bv[2], c:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(p) = q, f(r) = s is solvable iff q and s agree wherever p and r agree; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-pairwise_criterion_bv2
-	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf[1]<bv[2]> ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
+	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the misprinted last form of thm:qbf-sat is not equivalent to solvability; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-misprinted_criterion_bv2
-	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf[1]<bv[2]> ((f(p) = q) && (f(r) = s))) <-> (all z:bv[2] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
+	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:bv[2] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # the corrected last form of thm:qbf-sat (f_min <= f_max); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-corrected_criterion_bv2
-	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf[1]<bv[2]> ((f(p) = q) && (f(r) = s))) <-> (all z:bv[2] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
+	"valid all p:bv[2], q:bv[2], r:bv[2], s:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:bv[2] ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a point equation is no pin: f = id works, f := f_min = 0 would fail; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-min_not_a_pin_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 0) && (f(1) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # x = f(x) is no pin for x; with f the complement no fixed point exists; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-occurs_check_bv2
-	"sat ex f:bf[1]<bv[2]> ex x:bv[2] ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex x:bv[2] ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # unate deletion f := 0 is wrong for a ring sum; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-xor_point_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # new data f(1) = 0 beside f(0) = 1 is accepted; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-incremental_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 1) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = 0 beside f(0) = 1 is rejected; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-incremental_clash_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 1) && (f(0) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 1) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y is always solvable (a constant f = y); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-self_composition_bv2
-	"valid all x:bv[2], y:bv[2] ex f:bf[1]<bv[2]> (f(f(x)) = y)"
+	"valid all x:bv[2], y:bv[2] ex f:bf<bv[2]>[1->1] (f(f(x)) = y)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y with f(x) = y' holds iff x = y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-self_composition_pair_bv2
-	"valid all x:bv[2], y:bv[2] ((ex f:bf[1]<bv[2]> ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
+	"valid all x:bv[2], y:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id reaches every x; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-surjective_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] (f(y) = x)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (f(y) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) cannot equal every y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-two_universal_values_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] (f(x) = y)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] (f(x) = y)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(a) = 0, f(c) != 0 is solvable iff a != c; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-two_points_iff_sbf
-	"valid all a:sbf, c:sbf ((ex f:bf[1]<sbf> ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
+	"valid all a:sbf, c:sbf ((ex f:bf<sbf>[1->1] ((f(a) = 0) && (f(c) != 0))) <-> (a != c))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(p) = q, f(r) = s is solvable iff q and s agree wherever p and r agree; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-pairwise_criterion_sbf
-	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf[1]<sbf> ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
+	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf<sbf>[1->1] ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the misprinted last form of thm:qbf-sat is not equivalent to solvability; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-misprinted_criterion_sbf
-	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf[1]<sbf> ((f(p) = q) && (f(r) = s))) <-> (all z:sbf ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
+	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf<sbf>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:sbf ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q & (z ^ p)) | (s & (z ^ r)))) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # the corrected last form of thm:qbf-sat (f_min <= f_max); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-corrected_criterion_sbf
-	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf[1]<sbf> ((f(p) = q) && (f(r) = s))) <-> (all z:sbf ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
+	"valid all p:sbf, q:sbf, r:sbf, s:sbf ((ex f:bf<sbf>[1->1] ((f(p) = q) && (f(r) = s))) <-> (all z:sbf ((((q & (z ^ p)') | (s & (z ^ r)')) & ((q' & (z ^ p)') | (s' & (z ^ r)'))) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a point equation is no pin: f = id works, f := f_min = 0 would fail; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-min_not_a_pin_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 0) && (f(1) != 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 0) && (f(1) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # x = f(x) is no pin for x; with f the complement no fixed point exists; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-occurs_check_sbf
-	"sat ex f:bf[1]<sbf> ex x:sbf ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<sbf>[1->1] ex x:sbf ((x = f(x)) && (f(0) = 1) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # unate deletion f := 0 is wrong for a ring sum; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-xor_point_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) ^ 1) = 0)"
+	"sat ex f:bf<sbf>[1->1] ((f(0) ^ 1) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # new data f(1) = 0 beside f(0) = 1 is accepted; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-incremental_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 1) && (f(1) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 1) && (f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = 0 beside f(0) = 1 is rejected; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-incremental_clash_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 1) && (f(0) = 0))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 1) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y is always solvable (a constant f = y); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-self_composition_sbf
-	"valid all x:sbf, y:sbf ex f:bf[1]<sbf> (f(f(x)) = y)"
+	"valid all x:sbf, y:sbf ex f:bf<sbf>[1->1] (f(f(x)) = y)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(f(x)) = y with f(x) = y' holds iff x = y; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-self_composition_pair_sbf
-	"valid all x:sbf, y:sbf ((ex f:bf[1]<sbf> ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
+	"valid all x:sbf, y:sbf ((ex f:bf<sbf>[1->1] ((f(f(x)) = y) && (f(x) = y'))) <-> (x = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id reaches every x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-surjective_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf ex y:sbf (f(y) = x)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ex y:sbf (f(y) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) cannot equal every y; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-two_universal_values_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf, y:sbf (f(x) = y)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf, y:sbf (f(x) = y)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # for 0 < P < 1, f(0) = 0 and f(P) = 1 clash where P is 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-point_strictly_between_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 0) && (f({1}:bv[2]) = 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f({1}:bv[2]) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(0) = 0 and f(P) = P: the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-point_strictly_between_id_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 0) && (f({1}:bv[2]) = {1}:bv[2]))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f({1}:bv[2]) = {1}:bv[2]))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # a step function exists over two elements; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-step_function_bv1
-	"sat ex f:bf[1]<bv[1]> ((f(0) = 0) && (all x:bv[1] ((x != 0) -> (f(x) = 1))))"
+	"sat ex f:bf<bv[1]>[1->1] ((f(0) = 0) && (all x:bv[1] ((x != 0) -> (f(x) = 1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # no step function once a proper nonzero element exists (f(1) = 1 and f(0) = 0 force f = id); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-step_function_bv2
-	"sat ex f:bf[1]<bv[2]> ((f(0) = 0) && (all x:bv[2] ((x != 0) -> (f(x) = 1))))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (all x:bv[2] ((x != 0) -> (f(x) = 1))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # no step function once a proper nonzero element exists (f(1) = 1 and f(0) = 0 force f = id); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-step_function_sbf
-	"sat ex f:bf[1]<sbf> ((f(0) = 0) && (all x:sbf ((x != 0) -> (f(x) = 1))))"
+	"sat ex f:bf<sbf>[1->1] ((f(0) = 0) && (all x:sbf ((x != 0) -> (f(x) = 1))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- Skolem and its limits
@@ -456,7 +456,7 @@ add_repl_test(so_indep_counterexamples-step_function_sbf
 
 # f(x) = x has the solution id, though ex y all x. y = x is false; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-fixed_universal_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (f(x) = x)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (f(x) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # no element equals every x; answer by enumeration of every element and function over bv[1]
@@ -466,12 +466,12 @@ add_repl_test(so_indep_counterexamples-fixed_universal_value_bv1
 
 # the false third form of thm:qbc fails on this all-ex shape; z = x makes it true; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-collapse_third_form_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex z:bv[1] ((f(x) ^ f(z)) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex z:bv[1] ((f(x) ^ f(z)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) = x has the solution id, though ex y all x. y = x is false; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-fixed_universal_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f(x) = x)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f(x) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # no element equals every x; answer by enumeration of every element and function over bv[2]
@@ -481,12 +481,12 @@ add_repl_test(so_indep_counterexamples-fixed_universal_value_bv2
 
 # the false third form of thm:qbc fails on this all-ex shape; z = x makes it true; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-collapse_third_form_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex z:bv[2] ((f(x) ^ f(z)) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex z:bv[2] ((f(x) ^ f(z)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x) = x has the solution id, though ex y all x. y = x is false; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-fixed_universal_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf (f(x) = x)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf (f(x) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # no element equals every x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
@@ -496,17 +496,17 @@ add_repl_test(so_indep_counterexamples-fixed_universal_value_sbf
 
 # the false third form of thm:qbc fails on this all-ex shape; z = x makes it true; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-collapse_third_form_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf ex z:sbf ((f(x) ^ f(z)) = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf ex z:sbf ((f(x) ^ f(z)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # two applications at independent universals: all z ex t. g(z,z,t,t) holds, the sentence not; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-no_diagonal_skolem_1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((f(x) & (f(y) | y))' ^ (y & x)) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((f(x) & (f(y) | y))' ^ (y & x)) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # two applications at independent universals: all z ex t. g(z,z,t,t) holds, the sentence not; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-no_diagonal_skolem_2
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((y & ((f(y) | f(x)') ^ (f(x)' ^ x)')) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((y & ((f(y) | f(x)') ^ (f(x)' ^ x)')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- the opening-order counterexample: values named before all openings
@@ -514,42 +514,42 @@ add_repl_test(so_indep_counterexamples-no_diagonal_skolem_2
 
 # f(1,0) asked 0 through f(a,v) and 1 through f(v,a)'; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-two_orders_bv1
-	"sat ex f:bf[2]<bv[1]> all v:bv[1], a:bv[1] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
+	"sat ex f:bf<bv[1]>[2->1] all v:bv[1], a:bv[1] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # both orders ask f(1,0) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-two_orders_agree_bv1
-	"sat ex f:bf[2]<bv[1]> all v:bv[1], a:bv[1] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
+	"sat ex f:bf<bv[1]>[2->1] all v:bv[1], a:bv[1] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(1,0) asked 0 through f(a,v) and 1 through f(v,a)'; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-two_orders_bv2
-	"sat ex f:bf[2]<bv[2]> all v:bv[2], a:bv[2] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
+	"sat ex f:bf<bv[2]>[2->1] all v:bv[2], a:bv[2] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # both orders ask f(1,0) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-two_orders_agree_bv2
-	"sat ex f:bf[2]<bv[2]> all v:bv[2], a:bv[2] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
+	"sat ex f:bf<bv[2]>[2->1] all v:bv[2], a:bv[2] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(1,0) asked 0 through f(a,v) and 1 through f(v,a)'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-two_orders_sbf
-	"sat ex f:bf[2]<sbf> all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
+	"sat ex f:bf<sbf>[2->1] all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # both orders ask f(1,0) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-two_orders_agree_sbf
-	"sat ex f:bf[2]<sbf> all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
+	"sat ex f:bf<sbf>[2->1] all v:sbf, a:sbf ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(1,0) asked 0 through f(a,v) and 1 through f(v,a)'; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_counterexamples-two_orders_bv3
-	"sat ex f:bf[2]<bv[3]> all v:bv[3], a:bv[3] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
+	"sat ex f:bf<bv[3]>[2->1] all v:bv[3], a:bv[3] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # both orders ask f(1,0) = 0; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_counterexamples-two_orders_agree_bv3
-	"sat ex f:bf[2]<bv[3]> all v:bv[3], a:bv[3] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
+	"sat ex f:bf<bv[3]>[2->1] all v:bv[3], a:bv[3] ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- a finite algebra does not split per atom once an inequation is present
@@ -557,17 +557,17 @@ add_repl_test(so_indep_counterexamples-two_orders_agree_bv3
 
 # true, though at the atom {2} the two-valued problem (0 != 0) is false; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-inequation_couples_atoms
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((f(x) & x) | {1}:bv[2]) != 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((f(x) & x) | {1}:bv[2]) != 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(0) = {2}: three inequations covered by the two atoms; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-several_inequations_cover
-	"sat ex f:bf[1]<bv[2]> ((f(0) != 0) && (f(0)' != 0) && ((f(0) & {1}:bv[2]) != {1}:bv[2]))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) != 0) && (f(0)' != 0) && ((f(0) & {1}:bv[2]) != {1}:bv[2]))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # four inequations need f(0) to avoid both atoms and be nonzero; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-several_inequations_cover_false
-	"sat ex f:bf[1]<bv[2]> ((f(0) != 0) && (f(0)' != 0) && ((f(0) & {1}:bv[2]) != {1}:bv[2]) && ((f(0) & {2}:bv[2]) != {2}:bv[2]))"
+	"sat ex f:bf<bv[2]>[1->1] ((f(0) != 0) && (f(0)' != 0) && ((f(0) & {1}:bv[2]) != {1}:bv[2]) && ((f(0) & {2}:bv[2]) != {2}:bv[2]))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- attaining 0 and 1 does not make a function simple
@@ -575,17 +575,17 @@ add_repl_test(so_indep_counterexamples-several_inequations_cover_false
 
 # f(x) = a'x | ax' with a an atom takes 0 and 1 but f(0) = a is neither; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-attains_both_not_simple_bv2
-	"sat ex f:bf[1]<bv[2]> ((ex x:bv[2] (f(x) = 0)) && (ex x:bv[2] (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
+	"sat ex f:bf<bv[2]>[1->1] ((ex x:bv[2] (f(x) = 0)) && (ex x:bv[2] (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # over two elements every coefficient is 0 or 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-attains_both_simple_bv1
-	"sat ex f:bf[1]<bv[1]> ((ex x:bv[1] (f(x) = 0)) && (ex x:bv[1] (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
+	"sat ex f:bf<bv[1]>[1->1] ((ex x:bv[1] (f(x) = 0)) && (ex x:bv[1] (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # over sbf too: f(x) = p'x | px'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-simple_iff_meet_join_sbf
-	"sat ex f:bf[1]<sbf> ((ex x:sbf (f(x) = 0)) && (ex x:sbf (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
+	"sat ex f:bf<sbf>[1->1] ((ex x:sbf (f(x) = 0)) && (ex x:sbf (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- thm:kqelim: the universal reading needs the implication outside
@@ -593,22 +593,22 @@ add_repl_test(so_indep_counterexamples-simple_iff_meet_join_sbf
 
 # all f. phi(f(a), f(c)) iff phi holds at every value pair some f takes; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-kqelim_correct_bv2
-	"valid (all f:bf[1]<bv[2]> ((f({1}:bv[2]) & f({2}:bv[2])) = 0)) <-> (all y:bv[2], w:bv[2] ((ex f:bf[1]<bv[2]> ((f({1}:bv[2]) = y) && (f({2}:bv[2]) = w))) -> ((y & w) = 0)))"
+	"valid (all f:bf<bv[2]>[1->1] ((f({1}:bv[2]) & f({2}:bv[2])) = 0)) <-> (all y:bv[2], w:bv[2] ((ex f:bf<bv[2]>[1->1] ((f({1}:bv[2]) = y) && (f({2}:bv[2]) = w))) -> ((y & w) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the printed form (ex f inside) differs; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-kqelim_misprint_bv2
-	"valid (all f:bf[1]<bv[2]> ((f({1}:bv[2]) & f({2}:bv[2])) = 0)) <-> (all y:bv[2], w:bv[2] ex f:bf[1]<bv[2]> ((((f({1}:bv[2]) = y) && (f({2}:bv[2]) = w))) -> ((y & w) = 0)))"
+	"valid (all f:bf<bv[2]>[1->1] ((f({1}:bv[2]) & f({2}:bv[2])) = 0)) <-> (all y:bv[2], w:bv[2] ex f:bf<bv[2]>[1->1] ((((f({1}:bv[2]) = y) && (f({2}:bv[2]) = w))) -> ((y & w) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # all f. phi(f(a), f(c)) iff phi holds at every value pair some f takes; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-kqelim_correct_sbf
-	"valid (all f:bf[1]<sbf> ((f({p}:sbf) & f({p | q}:sbf)) = 0)) <-> (all y:sbf, w:sbf ((ex f:bf[1]<sbf> ((f({p}:sbf) = y) && (f({p | q}:sbf) = w))) -> ((y & w) = 0)))"
+	"valid (all f:bf<sbf>[1->1] ((f({p}:sbf) & f({p | q}:sbf)) = 0)) <-> (all y:sbf, w:sbf ((ex f:bf<sbf>[1->1] ((f({p}:sbf) = y) && (f({p | q}:sbf) = w))) -> ((y & w) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the printed form (ex f inside) differs; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-kqelim_misprint_sbf
-	"valid (all f:bf[1]<sbf> ((f({p}:sbf) & f({p | q}:sbf)) = 0)) <-> (all y:sbf, w:sbf ex f:bf[1]<sbf> ((((f({p}:sbf) = y) && (f({p | q}:sbf) = w))) -> ((y & w) = 0)))"
+	"valid (all f:bf<sbf>[1->1] ((f({p}:sbf) & f({p | q}:sbf)) = 0)) <-> (all y:sbf, w:sbf ex f:bf<sbf>[1->1] ((((f({p}:sbf) = y) && (f({p | q}:sbf) = w))) -> ((y & w) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- one application at any argument terms (closed form of the CEGAR report)
@@ -616,32 +616,32 @@ add_repl_test(so_indep_counterexamples-kqelim_misprint_sbf
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-one_application_bv1_1
-	"valid (ex f:bf[1]<bv[1]> all x:bv[1] (((f((x | (x | {1}:bv[1]))) ^ x) ^ (f((x | (x | {1}:bv[1]))) & x)) = 0)) <-> (all x:bv[1], z:bv[1] (((((x | (x | {1}:bv[1])) ^ (z | (z | {1}:bv[1])))' & ((0 ^ x) ^ (0 & x))) & ((1 ^ z) ^ (1 & z))) = 0))"
+	"valid (ex f:bf<bv[1]>[1->1] all x:bv[1] (((f((x | (x | {1}:bv[1]))) ^ x) ^ (f((x | (x | {1}:bv[1]))) & x)) = 0)) <-> (all x:bv[1], z:bv[1] (((((x | (x | {1}:bv[1])) ^ (z | (z | {1}:bv[1])))' & ((0 ^ x) ^ (0 & x))) & ((1 ^ z) ^ (1 & z))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-one_application_bv1_2
-	"valid (ex f:bf[1]<bv[1]> all x:bv[1] (((f(((x ^ {1}:bv[1]) | x)) | {1}:bv[1])' | (f(((x ^ {1}:bv[1]) | x)) | x')) = 0)) <-> (all x:bv[1], z:bv[1] ((((((x ^ {1}:bv[1]) | x) ^ ((z ^ {1}:bv[1]) | z))' & ((0 | {1}:bv[1])' | (0 | x'))) & ((1 | {1}:bv[1])' | (1 | z'))) = 0))"
+	"valid (ex f:bf<bv[1]>[1->1] all x:bv[1] (((f(((x ^ {1}:bv[1]) | x)) | {1}:bv[1])' | (f(((x ^ {1}:bv[1]) | x)) | x')) = 0)) <-> (all x:bv[1], z:bv[1] ((((((x ^ {1}:bv[1]) | x) ^ ((z ^ {1}:bv[1]) | z))' & ((0 | {1}:bv[1])' | (0 | x'))) & ((1 | {1}:bv[1])' | (1 | z'))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-one_application_bv2_1
-	"valid (ex f:bf[1]<bv[2]> all x:bv[2] ((x | (f(((x & ({2}:bv[2])') ^ x)')' | x)) = 0)) <-> (all x:bv[2], z:bv[2] ((((((x & ({2}:bv[2])') ^ x)' ^ ((z & ({2}:bv[2])') ^ z)')' & (x | (0' | x))) & (z | (1' | z))) = 0))"
+	"valid (ex f:bf<bv[2]>[1->1] all x:bv[2] ((x | (f(((x & ({2}:bv[2])') ^ x)')' | x)) = 0)) <-> (all x:bv[2], z:bv[2] ((((((x & ({2}:bv[2])') ^ x)' ^ ((z & ({2}:bv[2])') ^ z)')' & (x | (0' | x))) & (z | (1' | z))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-one_application_bv2_2
-	"valid (ex f:bf[1]<bv[2]> all x:bv[2] (((f(({1}:bv[2] & (x ^ ({2}:bv[2])')'))' & x) & (x ^ f(({1}:bv[2] & (x ^ ({2}:bv[2])')'))))' = 0)) <-> (all x:bv[2], z:bv[2] ((((({1}:bv[2] & (x ^ ({2}:bv[2])')') ^ ({1}:bv[2] & (z ^ ({2}:bv[2])')'))' & ((0' & x) & (x ^ 0))') & ((1' & z) & (z ^ 1))') = 0))"
+	"valid (ex f:bf<bv[2]>[1->1] all x:bv[2] (((f(({1}:bv[2] & (x ^ ({2}:bv[2])')'))' & x) & (x ^ f(({1}:bv[2] & (x ^ ({2}:bv[2])')'))))' = 0)) <-> (all x:bv[2], z:bv[2] ((((({1}:bv[2] & (x ^ ({2}:bv[2])')') ^ ({1}:bv[2] & (z ^ ({2}:bv[2])')'))' & ((0' & x) & (x ^ 0))') & ((1' & z) & (z ^ 1))') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-one_application_sbf_1
-	"valid (ex f:bf[1]<sbf> all x:sbf (((f(((x & ({p | q}:sbf)')' & ({p}:sbf & x'))) ^ x') | x) = 0)) <-> (all x:sbf, z:sbf ((((((x & ({p | q}:sbf)')' & ({p}:sbf & x')) ^ ((z & ({p | q}:sbf)')' & ({p}:sbf & z')))' & ((0 ^ x') | x)) & ((1 ^ z') | z)) = 0))"
+	"valid (ex f:bf<sbf>[1->1] all x:sbf (((f(((x & ({p | q}:sbf)')' & ({p}:sbf & x'))) ^ x') | x) = 0)) <-> (all x:sbf, z:sbf ((((((x & ({p | q}:sbf)')' & ({p}:sbf & x')) ^ ((z & ({p | q}:sbf)')' & ({p}:sbf & z')))' & ((0 ^ x') | x)) & ((1 ^ z') | z)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-one_application_sbf_2
-	"valid (ex f:bf[1]<sbf> all x:sbf (((f((x | (x & ({p | q}:sbf)'))) & x) & (x' | {p | q}:sbf)) = 0)) <-> (all x:sbf, z:sbf (((((x | (x & ({p | q}:sbf)')) ^ (z | (z & ({p | q}:sbf)')))' & ((0 & x) & (x' | {p | q}:sbf))) & ((1 & z) & (z' | {p | q}:sbf))) = 0))"
+	"valid (ex f:bf<sbf>[1->1] all x:sbf (((f((x | (x & ({p | q}:sbf)'))) & x) & (x' | {p | q}:sbf)) = 0)) <-> (all x:sbf, z:sbf (((((x | (x & ({p | q}:sbf)')) ^ (z | (z & ({p | q}:sbf)')))' & ((0 & x) & (x' | {p | q}:sbf))) & ((1 & z) & (z' | {p | q}:sbf))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- known answers from the book notes
@@ -649,72 +649,72 @@ add_repl_test(so_indep_counterexamples-one_application_sbf_2
 
 # a mixed chain of function quantifiers: d is chosen after c; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-chain_of_functions_bv1
-	"sat ex a:bf[1]<bv[1]> all c:bf[2]<bv[1]> ex d:bf[2]<bv[1]> all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
+	"sat ex a:bf<bv[1]>[1->1] all c:bf<bv[1]>[2->1] ex d:bf<bv[1]>[2->1] all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # d chosen before c cannot follow it; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-chain_of_functions_early_bv1
-	"sat ex a:bf[1]<bv[1]> ex d:bf[2]<bv[1]> all c:bf[2]<bv[1]> all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
+	"sat ex a:bf<bv[1]>[1->1] ex d:bf<bv[1]>[2->1] all c:bf<bv[1]>[2->1] all p:bv[1], s:bv[1] ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # h = g; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-equal_function_bv1
-	"valid all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] (g(x) = h(x))"
+	"valid all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] (g(x) = h(x))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one h for all g fails; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-equal_function_first_bv1
-	"sat ex h:bf[1]<bv[1]> all g:bf[1]<bv[1]> all x:bv[1] (g(x) = h(x))"
+	"sat ex h:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] all x:bv[1] (g(x) = h(x))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # a mixed chain of function quantifiers: d is chosen after c; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-chain_of_functions_sbf
-	"sat ex a:bf[1]<sbf> all c:bf[2]<sbf> ex d:bf[2]<sbf> all p:sbf, s:sbf ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
+	"sat ex a:bf<sbf>[1->1] all c:bf<sbf>[2->1] ex d:bf<sbf>[2->1] all p:sbf, s:sbf ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # d chosen before c cannot follow it; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-chain_of_functions_early_sbf
-	"sat ex a:bf[1]<sbf> ex d:bf[2]<sbf> all c:bf[2]<sbf> all p:sbf, s:sbf ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
+	"sat ex a:bf<sbf>[1->1] ex d:bf<sbf>[2->1] all c:bf<sbf>[2->1] all p:sbf, s:sbf ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # h = g; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-equal_function_sbf
-	"valid all g:bf[1]<sbf> ex h:bf[1]<sbf> all x:sbf (g(x) = h(x))"
+	"valid all g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x:sbf (g(x) = h(x))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one h for all g fails; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-equal_function_first_sbf
-	"sat ex h:bf[1]<sbf> all g:bf[1]<sbf> all x:sbf (g(x) = h(x))"
+	"sat ex h:bf<sbf>[1->1] all g:bf<sbf>[1->1] all x:sbf (g(x) = h(x))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # r & p <= f(r,p) <= r has solutions; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-interval_of_functions_bv1
-	"sat ex f:bf[2]<bv[1]> all a:bv[1], c:bv[1], r:bv[1], p:bv[1] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all a:bv[1], c:bv[1], r:bv[1], p:bv[1] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # and every solution lies between r & p and r; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-interval_of_functions_all_bv1
-	"valid all f:bf[2]<bv[1]> ((all a:bv[1], c:bv[1], r:bv[1], p:bv[1] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:bv[1], p:bv[1] (((r & p) <= f(r,p)) && (f(r,p) <= r))))"
+	"valid all f:bf<bv[1]>[2->1] ((all a:bv[1], c:bv[1], r:bv[1], p:bv[1] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:bv[1], p:bv[1] (((r & p) <= f(r,p)) && (f(r,p) <= r))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # r & p <= f(r,p) <= r has solutions; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-interval_of_functions_bv2
-	"sat ex f:bf[2]<bv[2]> all a:bv[2], c:bv[2], r:bv[2], p:bv[2] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
+	"sat ex f:bf<bv[2]>[2->1] all a:bv[2], c:bv[2], r:bv[2], p:bv[2] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # and every solution lies between r & p and r; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-interval_of_functions_all_bv2
-	"valid all f:bf[2]<bv[2]> ((all a:bv[2], c:bv[2], r:bv[2], p:bv[2] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:bv[2], p:bv[2] (((((r & p)) & (f(r,p))') = 0) && ((f(r,p) & (r)') = 0))))"
+	"valid all f:bf<bv[2]>[2->1] ((all a:bv[2], c:bv[2], r:bv[2], p:bv[2] ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:bv[2], p:bv[2] (((((r & p)) & (f(r,p))') = 0) && ((f(r,p) & (r)') = 0))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # r & p <= f(r,p) <= r has solutions; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-interval_of_functions_sbf
-	"sat ex f:bf[2]<sbf> all a:sbf, c:sbf, r:sbf, p:sbf ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
+	"sat ex f:bf<sbf>[2->1] all a:sbf, c:sbf, r:sbf, p:sbf ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # and every solution lies between r & p and r; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-interval_of_functions_all_sbf
-	"valid all f:bf[2]<sbf> ((all a:sbf, c:sbf, r:sbf, p:sbf ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:sbf, p:sbf (((r & p) <= f(r,p)) && (f(r,p) <= r))))"
+	"valid all f:bf<sbf>[2->1] ((all a:sbf, c:sbf, r:sbf, p:sbf ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))) -> (all r:sbf, p:sbf (((r & p) <= f(r,p)) && (f(r,p) <= r))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # every two of the equations are satisfiable, the three together are not; answer by enumeration of every element and function over bv[2]
@@ -724,22 +724,22 @@ add_repl_test(so_indep_counterexamples-joint_check
 
 # a constant function per input; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-constant_per_input_bv2
-	"valid all i:bv[2] ex f:bf[1]<bv[2]> all x:bv[2] (f(x) = i)"
+	"valid all i:bv[2] ex f:bf<bv[2]>[1->1] all x:bv[2] (f(x) = i)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one function for every input fails; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-constant_for_all_inputs_bv2
-	"sat ex f:bf[1]<bv[2]> all i:bv[2] all x:bv[2] (f(x) = i)"
+	"sat ex f:bf<bv[2]>[1->1] all i:bv[2] all x:bv[2] (f(x) = i)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # a constant function per input; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-constant_per_input_sbf
-	"valid all i:sbf ex f:bf[1]<sbf> all x:sbf (f(x) = i)"
+	"valid all i:sbf ex f:bf<sbf>[1->1] all x:sbf (f(x) = i)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one function for every input fails; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-constant_for_all_inputs_sbf
-	"sat ex f:bf[1]<sbf> all i:sbf all x:sbf (f(x) = i)"
+	"sat ex f:bf<sbf>[1->1] all i:sbf all x:sbf (f(x) = i)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- all f in front of one atom: the join over the 0/1 coefficient vectors
@@ -747,22 +747,22 @@ add_repl_test(so_indep_counterexamples-constant_for_all_inputs_sbf
 
 # all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-all_f_one_atom_bv2_1
-	"valid (all f:bf[1]<bv[2]> (((f(1) & f(0)) & ({2}:bv[2] | f(1))) = 0)) <-> ((fex u:bv[2] (fex w:bv[2] ((w & u) & ({2}:bv[2] | w)))) = 0)"
+	"valid (all f:bf<bv[2]>[1->1] (((f(1) & f(0)) & ({2}:bv[2] | f(1))) = 0)) <-> ((fex u:bv[2] (fex w:bv[2] ((w & u) & ({2}:bv[2] | w)))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-all_f_one_atom_bv2_2
-	"valid (all f:bf[1]<bv[2]> (((f(0) | f(1)') ^ (f(0) & f(1)'))' = 0)) <-> ((fex u:bv[2] (fex w:bv[2] ((u | w') ^ (u & w'))')) = 0)"
+	"valid (all f:bf<bv[2]>[1->1] (((f(0) | f(1)') ^ (f(0) & f(1)'))' = 0)) <-> ((fex u:bv[2] (fex w:bv[2] ((u | w') ^ (u & w'))')) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-all_f_one_atom_sbf_1
-	"valid (all f:bf[1]<sbf> ((f(0) | (f(1)' ^ f(0))) = 0)) <-> ((fex u:sbf (fex w:sbf (u | (w' ^ u)))) = 0)"
+	"valid (all f:bf<sbf>[1->1] ((f(0) | (f(1)' ^ f(0))) = 0)) <-> ((fex u:sbf (fex w:sbf (u | (w' ^ u)))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-all_f_one_atom_sbf_2
-	"valid (all f:bf[1]<sbf> ((f(1) | f(0)) = 0)) <-> ((fex u:sbf (fex w:sbf (w | u))) = 0)"
+	"valid (all f:bf<sbf>[1->1] ((f(1) | f(0)) = 0)) <-> ((fex u:sbf (fex w:sbf (w | u))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- thm:7.6: a constant function decides; a function between the bounds need not solve
@@ -770,32 +770,32 @@ add_repl_test(so_indep_counterexamples-all_f_one_atom_sbf_2
 
 # g = y1' y2 at two universal points: a constant f solves it; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-constant_decides_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((f(x)' & f(y)) = 0)"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((f(x)' & f(y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id lies between the bounds of the remark and is no solution; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-between_bounds_not_solution_bv1
-	"valid all f:bf[1]<bv[1]> (((f(0) = 0) && (f(1) = 1)) -> (all x:bv[1], y:bv[1] ((f(x)' & f(y)) = 0)))"
+	"valid all f:bf<bv[1]>[1->1] (((f(0) = 0) && (f(1) = 1)) -> (all x:bv[1], y:bv[1] ((f(x)' & f(y)) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # g = y1' y2 at two universal points: a constant f solves it; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-constant_decides_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((f(x)' & f(y)) = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((f(x)' & f(y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id lies between the bounds of the remark and is no solution; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-between_bounds_not_solution_bv2
-	"valid all f:bf[1]<bv[2]> (((f(0) = 0) && (f(1) = 1)) -> (all x:bv[2], y:bv[2] ((f(x)' & f(y)) = 0)))"
+	"valid all f:bf<bv[2]>[1->1] (((f(0) = 0) && (f(1) = 1)) -> (all x:bv[2], y:bv[2] ((f(x)' & f(y)) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # g = y1' y2 at two universal points: a constant f solves it; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-constant_decides_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf, y:sbf ((f(x)' & f(y)) = 0)"
+	"sat ex f:bf<sbf>[1->1] all x:sbf, y:sbf ((f(x)' & f(y)) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = id lies between the bounds of the remark and is no solution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-between_bounds_not_solution_sbf
-	"valid all f:bf[1]<sbf> (((f(0) = 0) && (f(1) = 1)) -> (all x:sbf, y:sbf ((f(x)' & f(y)) = 0)))"
+	"valid all f:bf<sbf>[1->1] (((f(0) = 0) && (f(1) = 1)) -> (all x:sbf, y:sbf ((f(x)' & f(y)) = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- f(x,y) beside f(y,x) under all x, y: components on the bitstrings
@@ -803,32 +803,32 @@ add_repl_test(so_indep_counterexamples-between_bounds_not_solution_sbf
 
 # one equation in f(x,y) and f(y,x); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-permuted_args_bv1_f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((((f(x,y) | {1}:bv[1]) ^ (y' & {1}:bv[1])')' | ((f(y,x) | {1}:bv[1])' ^ x'))' = 0)"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((((f(x,y) | {1}:bv[1]) ^ (y' & {1}:bv[1])')' | ((f(y,x) | {1}:bv[1])' ^ x'))' = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # one equation in f(x,y) and f(y,x); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-permuted_args_bv1_t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ((f(y,x) & ((f(x,y) & y) & f(x,y))) = 0)"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ((f(y,x) & ((f(x,y) & y) & f(x,y))) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one equation in f(x,y) and f(y,x); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-permuted_args_bv2_t
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((f(y,x) ^ ({2}:bv[2])') & (f(x,y) | y)) | f(x,y)')' = 0)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((f(y,x) ^ ({2}:bv[2])') & (f(x,y) | y)) | f(x,y)')' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one equation in f(x,y) and f(y,x); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-permuted_args_bv2_f
-	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[2] ((((x & f(x,y)) & (f(y,x)' ^ f(x,y))) | ({2}:bv[2] ^ (y ^ x))) = 0)"
+	"sat ex f:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] ((((x & f(x,y)) & (f(y,x)' ^ f(x,y))) | ({2}:bv[2] ^ (y ^ x))) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # one equation in f(x,y) and f(y,x); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-permuted_args_sbf_f
-	"sat ex f:bf[2]<sbf> all x:sbf, y:sbf ((((f(x,y) ^ f(y,x)) | (f(x,y)' | ({q}:sbf)')) | y) = 0)"
+	"sat ex f:bf<sbf>[2->1] all x:sbf, y:sbf ((((f(x,y) ^ f(y,x)) | (f(x,y)' | ({q}:sbf)')) | y) = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
 # one equation in f(x,y) and f(y,x); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-permuted_args_sbf_t
-	"sat ex f:bf[2]<sbf> all x:sbf, y:sbf ((((y & x)' | f(y,x)') | ((x & f(x,y)) | (f(y,x) ^ {p & q'}:sbf)))' = 0)"
+	"sat ex f:bf<sbf>[2->1] all x:sbf, y:sbf ((((y & x)' | f(y,x)') | ((x & f(x,y)) | (f(y,x) ^ {p & q'}:sbf)))' = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- functions at nested tuples with one inequation (the (A, W) rule)
@@ -836,42 +836,42 @@ add_repl_test(so_indep_counterexamples-permuted_args_sbf_t
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fex x fall y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv1_1f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> ((all x:bv[1], y:bv[1] (((g(x,y) ^ {1}:bv[1]) ^ (g(x,y) | y)) = 0)) && (((fex x:bv[1] (fall y:bv[1] ((f(x) & g(x,y)) & ({1}:bv[1] & g(x,y)))'))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] ((all x:bv[1], y:bv[1] (((g(x,y) ^ {1}:bv[1]) ^ (g(x,y) | y)) = 0)) && (((fex x:bv[1] (fall y:bv[1] ((f(x) & g(x,y)) & ({1}:bv[1] & g(x,y)))'))) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fex x fall y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv1_2f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> ((all x:bv[1], y:bv[1] (((g(x,y) | f(x)') & (x | y))' = 0)) && (((fex x:bv[1] (fall y:bv[1] ((f(x) & g(x,y)) & (y' ^ {1}:bv[1]))))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] ((all x:bv[1], y:bv[1] (((g(x,y) | f(x)') & (x | y))' = 0)) && (((fex x:bv[1] (fall y:bv[1] ((f(x) & g(x,y)) & (y' ^ {1}:bv[1]))))) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fex x fex y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv1_1t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> ((all x:bv[1], y:bv[1] (({1}:bv[1] & (g(x,y) | x))' = 0)) && (((fex x:bv[1] (fex y:bv[1] ((({1}:bv[1])' & y) ^ (g(x,y)' ^ f(x)))))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] ((all x:bv[1], y:bv[1] (({1}:bv[1] & (g(x,y) | x))' = 0)) && (((fex x:bv[1] (fex y:bv[1] ((({1}:bv[1])' & y) ^ (g(x,y)' ^ f(x)))))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fex x fex y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv1_2t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[2]<bv[1]> ((all x:bv[1], y:bv[1] (g(x,y)' = 0)) && (((fex x:bv[1] (fex y:bv[1] ((x & g(x,y)) | f(x)')))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[2->1] ((all x:bv[1], y:bv[1] (g(x,y)' = 0)) && (((fex x:bv[1] (fex y:bv[1] ((x & g(x,y)) | f(x)')))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fex x fex y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv2_1f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> ((all x:bv[2], y:bv[2] ((({2}:bv[2] | x) | (g(x,y) & y))' = 0)) && (((fex x:bv[2] (fex y:bv[2] ((f(x)' | ({1}:bv[2])') ^ (y' & g(x,y))')))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] ((all x:bv[2], y:bv[2] ((({2}:bv[2] | x) | (g(x,y) & y))' = 0)) && (((fex x:bv[2] (fex y:bv[2] ((f(x)' | ({1}:bv[2])') ^ (y' & g(x,y))')))) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fall x fall y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv2_2f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> ((all x:bv[2], y:bv[2] (((x' | g(x,y)) & (x | f(x))) = 0)) && (((fall x:bv[2] (fall y:bv[2] ((f(x) & x) & g(x,y))))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] ((all x:bv[2], y:bv[2] (((x' | g(x,y)) & (x | f(x))) = 0)) && (((fall x:bv[2] (fall y:bv[2] ((f(x) & x) & g(x,y))))) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fall x fex y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv2_1t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> ((all x:bv[2], y:bv[2] ((g(x,y) | (x & g(x,y))) = 0)) && (((fall x:bv[2] (fex y:bv[2] ((g(x,y) | y) & f(x))))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] ((all x:bv[2], y:bv[2] ((g(x,y) | (x & g(x,y))) = 0)) && (((fall x:bv[2] (fex y:bv[2] ((g(x,y) | y) & f(x))))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f(x), g(x,y): an equation under all x, y and one inequation with fall x fex y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-nested_inequation_bv2_2t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> ((all x:bv[2], y:bv[2] ((x & (x & g(x,y)')) = 0)) && (((fall x:bv[2] (fex y:bv[2] (({2}:bv[2] & g(x,y)) | (x | f(x)))))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[2->1] ((all x:bv[2], y:bv[2] ((x & (x & g(x,y)')) = 0)) && (((fall x:bv[2] (fex y:bv[2] (({2}:bv[2] & g(x,y)) | (x | f(x)))))) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # --- constraints "for all bitstrings" are joins (fex), not meets
@@ -879,45 +879,45 @@ add_repl_test(so_indep_counterexamples-nested_inequation_bv2_2t
 
 # symmetry of f is one equation with fex; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-symmetric_by_fex_bv1
-	"valid all f:bf[2]<bv[1]> (((fex x:bv[1] (fex y:bv[1] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[1], y:bv[1] (f(x,y) = f(y,x))))"
+	"valid all f:bf<bv[1]>[2->1] (((fex x:bv[1] (fex y:bv[1] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[1], y:bv[1] (f(x,y) = f(y,x))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # with fall in place of fex it is not; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-symmetric_by_fall_bv1
-	"valid all f:bf[2]<bv[1]> (((fall x:bv[1] (fall y:bv[1] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[1], y:bv[1] (f(x,y) = f(y,x))))"
+	"valid all f:bf<bv[1]>[2->1] (((fall x:bv[1] (fall y:bv[1] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[1], y:bv[1] (f(x,y) = f(y,x))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # monotone in the first argument is one equation with fex; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_counterexamples-monotone_by_fex_bv1
-	"valid all f:bf[2]<bv[1]> (((fex y:bv[1] (f(0,y) & f(1,y)')) = 0) <-> (all y:bv[1] (f(0,y) <= f(1,y))))"
+	"valid all f:bf<bv[1]>[2->1] (((fex y:bv[1] (f(0,y) & f(1,y)')) = 0) <-> (all y:bv[1] (f(0,y) <= f(1,y))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # symmetry of f is one equation with fex; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-symmetric_by_fex_bv2
-	"valid all f:bf[2]<bv[2]> (((fex x:bv[2] (fex y:bv[2] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[2], y:bv[2] (f(x,y) = f(y,x))))"
+	"valid all f:bf<bv[2]>[2->1] (((fex x:bv[2] (fex y:bv[2] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[2], y:bv[2] (f(x,y) = f(y,x))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # with fall in place of fex it is not; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-symmetric_by_fall_bv2
-	"valid all f:bf[2]<bv[2]> (((fall x:bv[2] (fall y:bv[2] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[2], y:bv[2] (f(x,y) = f(y,x))))"
+	"valid all f:bf<bv[2]>[2->1] (((fall x:bv[2] (fall y:bv[2] (f(x,y) ^ f(y,x)))) = 0) <-> (all x:bv[2], y:bv[2] (f(x,y) = f(y,x))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # monotone in the first argument is one equation with fex; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_counterexamples-monotone_by_fex_bv2
-	"valid all f:bf[2]<bv[2]> (((fex y:bv[2] (f(0,y) & f(1,y)')) = 0) <-> (all y:bv[2] ((f(0,y) & (f(1,y))') = 0)))"
+	"valid all f:bf<bv[2]>[2->1] (((fex y:bv[2] (f(0,y) & f(1,y)')) = 0) <-> (all y:bv[2] ((f(0,y) & (f(1,y))') = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # symmetry of f is one equation with fex; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-symmetric_by_fex_sbf
-	"valid all f:bf[2]<sbf> (((fex x:sbf (fex y:sbf (f(x,y) ^ f(y,x)))) = 0) <-> (all x:sbf, y:sbf (f(x,y) = f(y,x))))"
+	"valid all f:bf<sbf>[2->1] (((fex x:sbf (fex y:sbf (f(x,y) ^ f(y,x)))) = 0) <-> (all x:sbf, y:sbf (f(x,y) = f(y,x))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # with fall in place of fex it is not; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-symmetric_by_fall_sbf
-	"valid all f:bf[2]<sbf> (((fall x:sbf (fall y:sbf (f(x,y) ^ f(y,x)))) = 0) <-> (all x:sbf, y:sbf (f(x,y) = f(y,x))))"
+	"valid all f:bf<sbf>[2->1] (((fall x:sbf (fall y:sbf (f(x,y) ^ f(y,x)))) = 0) <-> (all x:sbf, y:sbf (f(x,y) = f(y,x))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # monotone in the first argument is one equation with fex; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_counterexamples-monotone_by_fex_sbf
-	"valid all f:bf[2]<sbf> (((fex y:sbf (f(0,y) & f(1,y)')) = 0) <-> (all y:sbf (f(0,y) <= f(1,y))))"
+	"valid all f:bf<sbf>[2->1] (((fex y:sbf (f(0,y) & f(1,y)')) = 0) <-> (all y:sbf (f(0,y) <= f(1,y))))"
 	": T" NO_TRACE TIMEOUT 60)

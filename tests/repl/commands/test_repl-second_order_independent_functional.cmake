@@ -17,167 +17,167 @@ include(add_repl_test)
 
 # fex x f(x) = f(0) | f(1); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fex_is_join_bv1
-	"valid all f:bf[1]<bv[1]> ((fex x:bv[1] f(x)) = (f(0) | f(1)))"
+	"valid all f:bf<bv[1]>[1->1] ((fex x:bv[1] f(x)) = (f(0) | f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall x f(x) = f(0) & f(1); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fall_is_meet_bv1
-	"valid all f:bf[1]<bv[1]> ((fall x:bv[1] f(x)) = (f(0) & f(1)))"
+	"valid all f:bf<bv[1]>[1->1] ((fall x:bv[1] f(x)) = (f(0) & f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y f(x,y) over the four coefficients; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fex_fall_two_bv1
-	"valid all f:bf[2]<bv[1]> ((fex x:bv[1] (fall y:bv[1] f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
+	"valid all f:bf<bv[1]>[2->1] ((fex x:bv[1] (fall y:bv[1] f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y <= fall y fex x always; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fex_fall_order_le_bv1
-	"valid all f:bf[2]<bv[1]> ((fex x:bv[1] (fall y:bv[1] f(x,y))) <= (fall y:bv[1] (fex x:bv[1] f(x,y))))"
+	"valid all f:bf<bv[1]>[2->1] ((fex x:bv[1] (fall y:bv[1] f(x,y))) <= (fall y:bv[1] (fex x:bv[1] f(x,y))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the two orders differ for f(x,y) = x ^ y; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fex_fall_order_eq_bv1
-	"valid all f:bf[2]<bv[1]> ((fex x:bv[1] (fall y:bv[1] f(x,y))) = (fall y:bv[1] (fex x:bv[1] f(x,y))))"
+	"valid all f:bf<bv[1]>[2->1] ((fex x:bv[1] (fall y:bv[1] f(x,y))) = (fall y:bv[1] (fex x:bv[1] f(x,y))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ex x. f(x) != 0 iff the join of f is not 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-ex_value_vs_fex_bv1
-	"valid all f:bf[1]<bv[1]> ((ex x:bv[1] (f(x) != 0)) <-> ((fex x:bv[1] f(x)) != 0))"
+	"valid all f:bf<bv[1]>[1->1] ((ex x:bv[1] (f(x) != 0)) <-> ((fex x:bv[1] f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) != 0 iff the meet of f is not 0 (Boole: ex x. f(x) = 0 iff f(0) f(1) = 0); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-all_value_vs_fall_bv1
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1] (f(x) != 0)) <-> ((fall x:bv[1] f(x)) != 0))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1] (f(x) != 0)) <-> ((fall x:bv[1] f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) = 0 is not fall x f(x) = 0 (f = id); answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fall_wrong_for_all_bv1
-	"valid all f:bf[1]<bv[1]> ((all x:bv[1] (f(x) = 0)) <-> ((fall x:bv[1] f(x)) = 0))"
+	"valid all f:bf<bv[1]>[1->1] ((all x:bv[1] (f(x) = 0)) <-> ((fall x:bv[1] f(x)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # fex through a nested application; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fex_through_nested_bv1
-	"valid all f:bf[1]<bv[1]> ((fex x:bv[1] f(f(x))) = (f(f(0)) | f(f(1))))"
+	"valid all f:bf<bv[1]>[1->1] ((fex x:bv[1] f(f(x))) = (f(f(0)) | f(f(1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall and fex under ex f: f(0) & f(1)' = 0 and f(0) != 0; f = 1; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fall_inside_ex_f_bv1
-	"sat ex f:bf[1]<bv[1]> (((fall x:bv[1] (f(x) ^ x)) = 0) && ((fex x:bv[1] (f(x) & x')) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] (((fall x:bv[1] (f(x) ^ x)) = 0) && ((fex x:bv[1] (f(x) & x')) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x (f(x) ^ x) = 0 forces f = id, so f(0) = 0; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-fall_inside_ex_f_false_bv1
-	"sat ex f:bf[1]<bv[1]> (((fex x:bv[1] (f(x) ^ x)) = 0) && (f(0) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] (((fex x:bv[1] (f(x) ^ x)) = 0) && (f(0) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # fex x f(x) = f(0) | f(1); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fex_is_join_bv2
-	"valid all f:bf[1]<bv[2]> ((fex x:bv[2] f(x)) = (f(0) | f(1)))"
+	"valid all f:bf<bv[2]>[1->1] ((fex x:bv[2] f(x)) = (f(0) | f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall x f(x) = f(0) & f(1); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fall_is_meet_bv2
-	"valid all f:bf[1]<bv[2]> ((fall x:bv[2] f(x)) = (f(0) & f(1)))"
+	"valid all f:bf<bv[2]>[1->1] ((fall x:bv[2] f(x)) = (f(0) & f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y f(x,y) over the four coefficients; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fex_fall_two_bv2
-	"valid all f:bf[2]<bv[2]> ((fex x:bv[2] (fall y:bv[2] f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
+	"valid all f:bf<bv[2]>[2->1] ((fex x:bv[2] (fall y:bv[2] f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y <= fall y fex x always; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fex_fall_order_le_bv2
-	"valid all f:bf[2]<bv[2]> ((((fex x:bv[2] (fall y:bv[2] f(x,y)))) & ((fall y:bv[2] (fex x:bv[2] f(x,y))))') = 0)"
+	"valid all f:bf<bv[2]>[2->1] ((((fex x:bv[2] (fall y:bv[2] f(x,y)))) & ((fall y:bv[2] (fex x:bv[2] f(x,y))))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the two orders differ for f(x,y) = x ^ y; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fex_fall_order_eq_bv2
-	"valid all f:bf[2]<bv[2]> ((fex x:bv[2] (fall y:bv[2] f(x,y))) = (fall y:bv[2] (fex x:bv[2] f(x,y))))"
+	"valid all f:bf<bv[2]>[2->1] ((fex x:bv[2] (fall y:bv[2] f(x,y))) = (fall y:bv[2] (fex x:bv[2] f(x,y))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ex x. f(x) != 0 iff the join of f is not 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-ex_value_vs_fex_bv2
-	"valid all f:bf[1]<bv[2]> ((ex x:bv[2] (f(x) != 0)) <-> ((fex x:bv[2] f(x)) != 0))"
+	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] (f(x) != 0)) <-> ((fex x:bv[2] f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) != 0 iff the meet of f is not 0 (Boole: ex x. f(x) = 0 iff f(0) f(1) = 0); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-all_value_vs_fall_bv2
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2] (f(x) != 0)) <-> ((fall x:bv[2] f(x)) != 0))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) != 0)) <-> ((fall x:bv[2] f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) = 0 is not fall x f(x) = 0 (f = id); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fall_wrong_for_all_bv2
-	"valid all f:bf[1]<bv[2]> ((all x:bv[2] (f(x) = 0)) <-> ((fall x:bv[2] f(x)) = 0))"
+	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) = 0)) <-> ((fall x:bv[2] f(x)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # fex through a nested application; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fex_through_nested_bv2
-	"valid all f:bf[1]<bv[2]> ((fex x:bv[2] f(f(x))) = (f(f(0)) | f(f(1))))"
+	"valid all f:bf<bv[2]>[1->1] ((fex x:bv[2] f(f(x))) = (f(f(0)) | f(f(1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall and fex under ex f: f(0) & f(1)' = 0 and f(0) != 0; f = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fall_inside_ex_f_bv2
-	"sat ex f:bf[1]<bv[2]> (((fall x:bv[2] (f(x) ^ x)) = 0) && ((fex x:bv[2] (f(x) & x')) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] (((fall x:bv[2] (f(x) ^ x)) = 0) && ((fex x:bv[2] (f(x) & x')) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x (f(x) ^ x) = 0 forces f = id, so f(0) = 0; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-fall_inside_ex_f_false_bv2
-	"sat ex f:bf[1]<bv[2]> (((fex x:bv[2] (f(x) ^ x)) = 0) && (f(0) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] (((fex x:bv[2] (f(x) ^ x)) = 0) && (f(0) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # fex x f(x) = f(0) | f(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fex_is_join_sbf
-	"valid all f:bf[1]<sbf> ((fex x:sbf f(x)) = (f(0) | f(1)))"
+	"valid all f:bf<sbf>[1->1] ((fex x:sbf f(x)) = (f(0) | f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall x f(x) = f(0) & f(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fall_is_meet_sbf
-	"valid all f:bf[1]<sbf> ((fall x:sbf f(x)) = (f(0) & f(1)))"
+	"valid all f:bf<sbf>[1->1] ((fall x:sbf f(x)) = (f(0) & f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y f(x,y) over the four coefficients; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fex_fall_two_sbf
-	"valid all f:bf[2]<sbf> ((fex x:sbf (fall y:sbf f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
+	"valid all f:bf<sbf>[2->1] ((fex x:sbf (fall y:sbf f(x,y))) = ((f(0,0) & f(0,1)) | (f(1,0) & f(1,1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x fall y <= fall y fex x always; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fex_fall_order_le_sbf
-	"valid all f:bf[2]<sbf> ((fex x:sbf (fall y:sbf f(x,y))) <= (fall y:sbf (fex x:sbf f(x,y))))"
+	"valid all f:bf<sbf>[2->1] ((fex x:sbf (fall y:sbf f(x,y))) <= (fall y:sbf (fex x:sbf f(x,y))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # the two orders differ for f(x,y) = x ^ y; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fex_fall_order_eq_sbf
-	"valid all f:bf[2]<sbf> ((fex x:sbf (fall y:sbf f(x,y))) = (fall y:sbf (fex x:sbf f(x,y))))"
+	"valid all f:bf<sbf>[2->1] ((fex x:sbf (fall y:sbf f(x,y))) = (fall y:sbf (fex x:sbf f(x,y))))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # ex x. f(x) != 0 iff the join of f is not 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-ex_value_vs_fex_sbf
-	"valid all f:bf[1]<sbf> ((ex x:sbf (f(x) != 0)) <-> ((fex x:sbf f(x)) != 0))"
+	"valid all f:bf<sbf>[1->1] ((ex x:sbf (f(x) != 0)) <-> ((fex x:sbf f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) != 0 iff the meet of f is not 0 (Boole: ex x. f(x) = 0 iff f(0) f(1) = 0); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-all_value_vs_fall_sbf
-	"valid all f:bf[1]<sbf> ((all x:sbf (f(x) != 0)) <-> ((fall x:sbf f(x)) != 0))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf (f(x) != 0)) <-> ((fall x:sbf f(x)) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # all x. f(x) = 0 is not fall x f(x) = 0 (f = id); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fall_wrong_for_all_sbf
-	"valid all f:bf[1]<sbf> ((all x:sbf (f(x) = 0)) <-> ((fall x:sbf f(x)) = 0))"
+	"valid all f:bf<sbf>[1->1] ((all x:sbf (f(x) = 0)) <-> ((fall x:sbf f(x)) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # fex through a nested application; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fex_through_nested_sbf
-	"valid all f:bf[1]<sbf> ((fex x:sbf f(f(x))) = (f(f(0)) | f(f(1))))"
+	"valid all f:bf<sbf>[1->1] ((fex x:sbf f(f(x))) = (f(f(0)) | f(f(1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fall and fex under ex f: f(0) & f(1)' = 0 and f(0) != 0; f = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fall_inside_ex_f_sbf
-	"sat ex f:bf[1]<sbf> (((fall x:sbf (f(x) ^ x)) = 0) && ((fex x:sbf (f(x) & x')) != 0))"
+	"sat ex f:bf<sbf>[1->1] (((fall x:sbf (f(x) ^ x)) = 0) && ((fex x:sbf (f(x) & x')) != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # fex x (f(x) ^ x) = 0 forces f = id, so f(0) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-fall_inside_ex_f_false_sbf
-	"sat ex f:bf[1]<sbf> (((fex x:sbf (f(x) ^ x)) = 0) && (f(0) != 0))"
+	"sat ex f:bf<sbf>[1->1] (((fex x:sbf (f(x) ^ x)) = 0) && (f(0) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- the order of fex and fall
@@ -218,213 +218,213 @@ add_repl_test(so_indep_functional-fall_fex_xnor_sbf
 
 # f(y) = x & y chosen after x; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-element_before_function_bv1
-	"valid all x:bv[1] ex f:bf[1]<bv[1]> all y:bv[1] (f(y) = (x & y))"
+	"valid all x:bv[1] ex f:bf<bv[1]>[1->1] all y:bv[1] (f(y) = (x & y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one f for every x fails; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-element_after_function_bv1
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (f(y) = (x & y))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (f(y) = (x & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement for every x; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-element_between_bv1
-	"valid all x:bv[1] ex f:bf[1]<bv[1]> ((f(x) = x') && (f(0) = 1))"
+	"valid all x:bv[1] ex f:bf<bv[1]>[1->1] ((f(x) = x') && (f(0) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = 0 cannot take the value c; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-element_between_false_bv1
-	"valid all x:bv[1] ex f:bf[1]<bv[1]> ((f(x) = {1}:bv[1]) && (f(0) = 0) && (f(1) = 0))"
+	"valid all x:bv[1] ex f:bf<bv[1]>[1->1] ((f(x) = {1}:bv[1]) && (f(0) = 0) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # x, then every g, then y: y = x; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-function_between_elements_bv1
-	"sat ex x:bv[1] all g:bf[1]<bv[1]> ex y:bv[1] ((g(x) ^ g(y)) = (x ^ y))"
+	"sat ex x:bv[1] all g:bf<bv[1]>[1->1] ex y:bv[1] ((g(x) ^ g(y)) = (x ^ y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # y = x gives g(x) & x on both sides; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-function_between_elements_false_bv1
-	"valid all x:bv[1] ex g:bf[1]<bv[1]> all y:bv[1] ((g(y) & x) != (g(x) & y))"
+	"valid all x:bv[1] ex g:bf<bv[1]>[1->1] all y:bv[1] ((g(y) & x) != (g(x) & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(y) = x & y chosen after x; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-element_before_function_bv2
-	"valid all x:bv[2] ex f:bf[1]<bv[2]> all y:bv[2] (f(y) = (x & y))"
+	"valid all x:bv[2] ex f:bf<bv[2]>[1->1] all y:bv[2] (f(y) = (x & y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one f for every x fails; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-element_after_function_bv2
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] (f(y) = (x & y))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] (f(y) = (x & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement for every x; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-element_between_bv2
-	"valid all x:bv[2] ex f:bf[1]<bv[2]> ((f(x) = x') && (f(0) = 1))"
+	"valid all x:bv[2] ex f:bf<bv[2]>[1->1] ((f(x) = x') && (f(0) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = 0 cannot take the value c; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-element_between_false_bv2
-	"valid all x:bv[2] ex f:bf[1]<bv[2]> ((f(x) = {1}:bv[2]) && (f(0) = 0) && (f(1) = 0))"
+	"valid all x:bv[2] ex f:bf<bv[2]>[1->1] ((f(x) = {1}:bv[2]) && (f(0) = 0) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # x, then every g, then y: y = x; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-function_between_elements_bv2
-	"sat ex x:bv[2] all g:bf[1]<bv[2]> ex y:bv[2] ((g(x) ^ g(y)) = (x ^ y))"
+	"sat ex x:bv[2] all g:bf<bv[2]>[1->1] ex y:bv[2] ((g(x) ^ g(y)) = (x ^ y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # y = x gives g(x) & x on both sides; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-function_between_elements_false_bv2
-	"valid all x:bv[2] ex g:bf[1]<bv[2]> all y:bv[2] ((g(y) & x) != (g(x) & y))"
+	"valid all x:bv[2] ex g:bf<bv[2]>[1->1] all y:bv[2] ((g(y) & x) != (g(x) & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f(y) = x & y chosen after x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-element_before_function_sbf
-	"valid all x:sbf ex f:bf[1]<sbf> all y:sbf (f(y) = (x & y))"
+	"valid all x:sbf ex f:bf<sbf>[1->1] all y:sbf (f(y) = (x & y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # one f for every x fails; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-element_after_function_sbf
-	"sat ex f:bf[1]<sbf> all x:sbf, y:sbf (f(y) = (x & y))"
+	"sat ex f:bf<sbf>[1->1] all x:sbf, y:sbf (f(y) = (x & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # f = complement for every x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-element_between_sbf
-	"valid all x:sbf ex f:bf[1]<sbf> ((f(x) = x') && (f(0) = 1))"
+	"valid all x:sbf ex f:bf<sbf>[1->1] ((f(x) = x') && (f(0) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # f = 0 cannot take the value c; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-element_between_false_sbf
-	"valid all x:sbf ex f:bf[1]<sbf> ((f(x) = {p}:sbf) && (f(0) = 0) && (f(1) = 0))"
+	"valid all x:sbf ex f:bf<sbf>[1->1] ((f(x) = {p}:sbf) && (f(0) = 0) && (f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # x, then every g, then y: y = x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-function_between_elements_sbf
-	"sat ex x:sbf all g:bf[1]<sbf> ex y:sbf ((g(x) ^ g(y)) = (x ^ y))"
+	"sat ex x:sbf all g:bf<sbf>[1->1] ex y:sbf ((g(x) ^ g(y)) = (x ^ y))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # y = x gives g(x) & x on both sides; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-function_between_elements_false_sbf
-	"valid all x:sbf ex g:bf[1]<sbf> all y:sbf ((g(y) & x) != (g(x) & y))"
+	"valid all x:sbf ex g:bf<sbf>[1->1] all y:sbf ((g(y) & x) != (g(x) & y))"
 	": F" NO_TRACE TIMEOUT 60)
 
 # --- random mixtures of function, first-order and functional quantifiers
 
 
-# random: ex f:bf[1]<bv[1]> all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: ex f:bf<bv[1]>[1->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_1_t
-	"sat ex f:bf[1]<bv[1]> all y:bv[1] ((fex x:bv[1] (({1}:bv[1] ^ f(y)') | (x | f(x)))') <= ({1}:bv[1] ^ y))"
+	"sat ex f:bf<bv[1]>[1->1] all y:bv[1] ((fex x:bv[1] (({1}:bv[1] ^ f(y)') | (x | f(x)))') <= ({1}:bv[1] ^ y))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[1]<bv[1]> all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: ex f:bf<bv[1]>[1->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_1_f
-	"sat ex f:bf[1]<bv[1]> all y:bv[1] ((fex x:bv[1] ((f(x)' | y) | (f(x) & f(y)))) = (y' & f(y)))"
+	"sat ex f:bf<bv[1]>[1->1] all y:bv[1] ((fex x:bv[1] ((f(x)' | y) | (f(x) & f(y)))) = (y' & f(y)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<bv[1]> ex y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: all f:bf<bv[1]>[1->1] ex y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_2_f
-	"sat all f:bf[1]<bv[1]> ex y:bv[1] ((fall x:bv[1] ((y | x) & (f(x & y)' | f(x)'))) = (y ^ f(y)))"
+	"sat all f:bf<bv[1]>[1->1] ex y:bv[1] ((fall x:bv[1] ((y | x) & (f(x & y)' | f(x)'))) = (y ^ f(y)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<bv[1]> ex y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: all f:bf<bv[1]>[1->1] ex y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_2_t
-	"sat all f:bf[1]<bv[1]> ex y:bv[1] ((fall x:bv[1] ((x | f(x)) | (f(x) & x'))) = (y ^ f(y)))"
+	"sat all f:bf<bv[1]>[1->1] ex y:bv[1] ((fall x:bv[1] ((x | f(x)) | (f(x) & x'))) = (y ^ f(y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<bv[1]> all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: ex f:bf<bv[1]>[2->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_3_t
-	"sat ex f:bf[2]<bv[1]> all y:bv[1] ((fall x:bv[1] ((f(x,y)' & f(y,x)')' & ({1}:bv[1] ^ y)')) <= (f(y,y) | ({1}:bv[1])')')"
+	"sat ex f:bf<bv[1]>[2->1] all y:bv[1] ((fall x:bv[1] ((f(x,y)' & f(y,x)')' & ({1}:bv[1] ^ y)')) <= (f(y,y) | ({1}:bv[1])')')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<bv[1]> all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: ex f:bf<bv[1]>[2->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_3_f
-	"sat ex f:bf[2]<bv[1]> all y:bv[1] ((fall x:bv[1] (x & (y | f(x,y)))) = (y' ^ {1}:bv[1])')"
+	"sat ex f:bf<bv[1]>[2->1] all y:bv[1] ((fall x:bv[1] (x & (y | f(x,y)))) = (y' ^ {1}:bv[1])')"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<bv[1]> over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: all y ex f:bf<bv[1]>[1->1] over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_4_t
-	"sat all y:bv[1] ex f:bf[1]<bv[1]> ((fex x:bv[1] (x | (x | f(x)))) <= (f(y) | y))"
+	"sat all y:bv[1] ex f:bf<bv[1]>[1->1] ((fex x:bv[1] (x | (x | f(x)))) <= (f(y) | y))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<bv[1]> over a functional quantifier; answer by enumeration of every element and function over bv[1]
+# random: all y ex f:bf<bv[1]>[1->1] over a functional quantifier; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_functional-mixed_bv1_4_f
-	"sat all y:bv[1] ex f:bf[1]<bv[1]> ((fex x:bv[1] (x ^ (f(y)' & f(x)))) != {1}:bv[1])"
+	"sat all y:bv[1] ex f:bf<bv[1]>[1->1] ((fex x:bv[1] (x ^ (f(y)' & f(x)))) != {1}:bv[1])"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[1]<bv[2]> all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: ex f:bf<bv[2]>[1->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_1_t
-	"sat ex f:bf[1]<bv[2]> all y:bv[2] ((((fex x:bv[2] ((f(y) & f(x)) | (x & f(y))))) & (y)') = 0)"
+	"sat ex f:bf<bv[2]>[1->1] all y:bv[2] ((((fex x:bv[2] ((f(y) & f(x)) | (x & f(y))))) & (y)') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[1]<bv[2]> all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: ex f:bf<bv[2]>[1->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_1_f
-	"sat ex f:bf[1]<bv[2]> all y:bv[2] ((fall x:bv[2] f(x)') != y)"
+	"sat ex f:bf<bv[2]>[1->1] all y:bv[2] ((fall x:bv[2] f(x)') != y)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<bv[2]> ex y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: all f:bf<bv[2]>[1->1] ex y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_2_f
-	"sat all f:bf[1]<bv[2]> ex y:bv[2] ((fall x:bv[2] (({2}:bv[2] & f(x)) | (x' | {1}:bv[2]))) = (y | f(y)'))"
+	"sat all f:bf<bv[2]>[1->1] ex y:bv[2] ((fall x:bv[2] (({2}:bv[2] & f(x)) | (x' | {1}:bv[2]))) = (y | f(y)'))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<bv[2]> ex y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: all f:bf<bv[2]>[1->1] ex y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_2_t
-	"sat all f:bf[1]<bv[2]> ex y:bv[2] ((((fex x:bv[2] ((x | f(x)) | f(x & y)))) & ((y ^ {2}:bv[2]))') = 0)"
+	"sat all f:bf<bv[2]>[1->1] ex y:bv[2] ((((fex x:bv[2] ((x | f(x)) | f(x & y)))) & ((y ^ {2}:bv[2]))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<bv[2]> all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: ex f:bf<bv[2]>[2->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_3_f
-	"sat ex f:bf[2]<bv[2]> all y:bv[2] ((fall x:bv[2] (f(x,y) & (y' & f(y,x)))') != (y | {1}:bv[2]))"
+	"sat ex f:bf<bv[2]>[2->1] all y:bv[2] ((fall x:bv[2] (f(x,y) & (y' & f(y,x)))') != (y | {1}:bv[2]))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<bv[2]> all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: ex f:bf<bv[2]>[2->1] all y over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_3_t
-	"sat ex f:bf[2]<bv[2]> all y:bv[2] ((fall x:bv[2] ((x & f(x,y)) | (y | f(y,x)))) = (y & f(y,y)))"
+	"sat ex f:bf<bv[2]>[2->1] all y:bv[2] ((fall x:bv[2] ((x & f(x,y)) | (y | f(y,x)))) = (y & f(y,y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<bv[2]> over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: all y ex f:bf<bv[2]>[1->1] over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_4_t
-	"sat all y:bv[2] ex f:bf[1]<bv[2]> ((((fall x:bv[2] ((f(y) | x)' | (f(x) | {2}:bv[2])))) & (f(y)')') = 0)"
+	"sat all y:bv[2] ex f:bf<bv[2]>[1->1] ((((fall x:bv[2] ((f(y) | x)' | (f(x) | {2}:bv[2])))) & (f(y)')') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<bv[2]> over a functional quantifier; answer by enumeration of every element and function over bv[2]
+# random: all y ex f:bf<bv[2]>[1->1] over a functional quantifier; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_functional-mixed_bv2_4_f
-	"sat all y:bv[2] ex f:bf[1]<bv[2]> ((fall x:bv[2] ((f(x)' | f(y))' | (f(y) | x)')) != (y | f(y))')"
+	"sat all y:bv[2] ex f:bf<bv[2]>[1->1] ((fall x:bv[2] ((f(x)' | f(y))' | (f(y) | x)')) != (y | f(y))')"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[1]<sbf> all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: ex f:bf<sbf>[1->1] all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_1_t
-	"sat ex f:bf[1]<sbf> all y:sbf ((fall x:sbf ((f(y) | f(x)) & (x | f(x)))) = (y & f(y)))"
+	"sat ex f:bf<sbf>[1->1] all y:sbf ((fall x:sbf ((f(y) | f(x)) & (x | f(x)))) = (y & f(y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[1]<sbf> all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: ex f:bf<sbf>[1->1] all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_1_f
-	"sat ex f:bf[1]<sbf> all y:sbf ((fex x:sbf ((f(x) ^ y) & (f(y)' & f(x)))) = (y | f(y)))"
+	"sat ex f:bf<sbf>[1->1] all y:sbf ((fex x:sbf ((f(x) ^ y) & (f(y)' & f(x)))) = (y | f(y)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<sbf> ex y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: all f:bf<sbf>[1->1] ex y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_2_t
-	"sat all f:bf[1]<sbf> ex y:sbf ((fall x:sbf ((f(x & y)' ^ f(x)) | {p & q'}:sbf)') = (y & {p & q'}:sbf))"
+	"sat all f:bf<sbf>[1->1] ex y:sbf ((fall x:sbf ((f(x & y)' ^ f(x)) | {p & q'}:sbf)') = (y & {p & q'}:sbf))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: all f:bf[1]<sbf> ex y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: all f:bf<sbf>[1->1] ex y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_2_f
-	"sat all f:bf[1]<sbf> ex y:sbf ((fex x:sbf ((y | f(x)) & (f(x)' & f(x & y)))) != (y' ^ f(y)))"
+	"sat all f:bf<sbf>[1->1] ex y:sbf ((fex x:sbf ((y | f(x)) & (f(x)' & f(x & y)))) != (y' ^ f(y)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<sbf> all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: ex f:bf<sbf>[2->1] all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_3_t
-	"sat ex f:bf[2]<sbf> all y:sbf ((fex x:sbf f(x,y)') = (f(y,y) | y)')"
+	"sat ex f:bf<sbf>[2->1] all y:sbf ((fex x:sbf f(x,y)') = (f(y,y) | y)')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# random: ex f:bf[2]<sbf> all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: ex f:bf<sbf>[2->1] all y over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_3_f
-	"sat ex f:bf[2]<sbf> all y:sbf ((fex x:sbf ((x' & f(x,y)')' & (y & f(x,y)))) = (y & f(y,y))')"
+	"sat ex f:bf<sbf>[2->1] all y:sbf ((fex x:sbf ((x' & f(x,y)')' & (y & f(x,y)))) = (y & f(y,y))')"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<sbf> over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: all y ex f:bf<sbf>[1->1] over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_4_f
-	"sat all y:sbf ex f:bf[1]<sbf> ((fex x:sbf (x' & (y' & f(x)))) = ({q}:sbf | f(y)'))"
+	"sat all y:sbf ex f:bf<sbf>[1->1] ((fex x:sbf (x' & (y' & f(x)))) = ({q}:sbf | f(y)'))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# random: all y ex f:bf[1]<sbf> over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# random: all y ex f:bf<sbf>[1->1] over a functional quantifier; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_functional-mixed_sbf_4_t
-	"sat all y:sbf ex f:bf[1]<sbf> ((fex x:sbf ((x | f(x))' | (f(x)' | x')')) = (y | {p}:sbf))"
+	"sat all y:sbf ex f:bf<sbf>[1->1] ((fex x:sbf ((x | f(x))' | (f(x)' | x')')) = (y | {p}:sbf))"
 	": T" NO_TRACE TIMEOUT 60)

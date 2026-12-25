@@ -75,7 +75,7 @@ equation_parts_case(shared_input_that_is_chosen
 equation_parts_case(shared_constant
 	"valid ex x:sbf, y:sbf ((<:c>:sbf & x | x') | (<:c>:sbf' & y | y')) = 0" F)
 equation_parts_case(shared_function
-	"sat ex f:bf[1]<sbf> ex x:sbf, y:sbf ((f(x) | x) | (f(y)' | y)) = 0" F)
+	"sat ex f:bf<sbf>[1->1] ex x:sbf, y:sbf ((f(x) | x) | (f(y)' | y)) = 0" F)
 equation_parts_case(shared_hidden_stream
 	"sat ex o3 always ((o1[t]:sbf ^ o3[t]:sbf) | (o2[t]:sbf ^ o3[t]) | (o1[t] ^ o2[t]')) = 0"
 	F)

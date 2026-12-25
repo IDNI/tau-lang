@@ -35,14 +35,14 @@ def build(R):
     for k in (1, 2, 3, 4, 6, 8):
         v = xs(k)
         body = ' & '.join(v)
-        text = 'ex f:bf[%d]<bv[2]> all %s (f(%s) = (%s))' % (
+        text = 'ex f:bf<bv[2]>[%d->1] all %s (f(%s) = (%s))' % (
             k, ', '.join('%s:bv[2]' % x for x in v), ','.join(v), body)
         S('skolem_meet_k%d' % k, text, 'f(x1..xk) = x1 & .. & xk, arity %d' % k, True,
           'f = x1 & .. & xk is a Boolean function', timeout=limit(k >= 6), oracle_check=k <= 2,
           section=sec if k == 1 else None)
     for k in (2, 3, 4, 6, 8):
         v = xs(k)
-        text = 'ex f:bf[%d]<bv[2]> all %s ((f(%s) = %s) && (f(%s) = %s))' % (
+        text = 'ex f:bf<bv[2]>[%d->1] all %s ((f(%s) = %s) && (f(%s) = %s))' % (
             k, ', '.join('%s:bv[2]' % x for x in v), ','.join(v), v[0], ','.join(v), v[-1])
         S('skolem_clash_k%d' % k, text, 'f(x1..xk) = x1 and = xk, arity %d' % k, False,
           'x1 = 1, xk = 0 gives 1 = 0', timeout=limit(k >= 6), oracle_check=k <= 2)
@@ -58,12 +58,12 @@ def build(R):
             ', '.join('%s:bv[1]' % x for x in a), ', '.join('%s:bv[1]' % x for x in b),
             below, ','.join(a), ','.join(b))
         S('monotone_false_k%d' % k,
-          'ex f:bf[%d]<bv[1]> ((%s) && (f(%s) = 1) && (f(%s) = 0))' % (k, mono, zeros, ones),
+          'ex f:bf<bv[1]>[%d->1] ((%s) && (f(%s) = 1) && (f(%s) = 0))' % (k, mono, zeros, ones),
           'monotone f with f(0..0) = 1 and f(1..1) = 0, arity %d' % k, False,
           'monotone gives f(0..0) <= f(1..1)', timeout=limit(k >= 4), oracle_check=k <= 2,
           section=sec if k == 1 else None)
         S('monotone_true_k%d' % k,
-          'ex f:bf[%d]<bv[1]> ((%s) && (f(%s) = 0) && (f(%s) = 1))' % (k, mono, zeros, ones),
+          'ex f:bf<bv[1]>[%d->1] ((%s) && (f(%s) = 0) && (f(%s) = 1))' % (k, mono, zeros, ones),
           'monotone f with f(0..0) = 0 and f(1..1) = 1, arity %d' % k, True,
           'f = x1 is monotone', timeout=limit(k >= 4), oracle_check=k <= 2)
 
@@ -121,7 +121,7 @@ def build(R):
             got[ok] += 1
             data = ' && '.join('(f(%s) = {%d}:bv[2])' % (','.join('{%d}:bv[2]' % c for c in p), y)
                                for p, y in zip(pts, ys))
-            text = 'ex f:bf[%d]<bv[2]> (%s)' % (k, data)
+            text = 'ex f:bf<bv[2]>[%d->1] (%s)' % (k, data)
             S('points_k%d_n%d_%s' % (k, n, 't' if ok else 'f'), text,
               '%d values of a function of %d arguments over bv[2]' % (n, k), ok,
               'f(a) must lie between U_a and V_a\' at every bitstring a, U_a = join of y_i t_i^a, '
@@ -136,12 +136,12 @@ def build(R):
         guard = '(%s & %s)' % (' & '.join(x + "'" for x in a), ' & '.join(b))
         body = '((%s & ((f(%s) ^ f(%s))\')) = 0)' % (guard, ','.join(a), ','.join(b))
         allv = 'all %s, %s' % (', '.join('%s:bv[1]' % x for x in a), ', '.join('%s:bv[1]' % y for y in b))
-        S('two_points_k%d' % k, 'ex f:bf[%d]<bv[1]> %s %s' % (k, allv, body),
+        S('two_points_k%d' % k, 'ex f:bf<bv[1]>[%d->1] %s %s' % (k, allv, body),
           'only x = 0..0, y = 1..1 matter: f(0..0) != f(1..1), arity %d' % k, True,
           'f = x1', timeout=limit(k >= 4), oracle_check=k <= 2,
           section=sec if k == 1 else None)
         S('two_points_clash_k%d' % k,
-          'ex f:bf[%d]<bv[1]> ((%s %s) && (f(%s) = f(%s)))' % (k, allv, body, ','.join(['0'] * k),
+          'ex f:bf<bv[1]>[%d->1] ((%s %s) && (f(%s) = f(%s)))' % (k, allv, body, ','.join(['0'] * k),
                                                              ','.join(['1'] * k)),
           'the same with f(0..0) = f(1..1)', False, 'the two requirements contradict',
           timeout=limit(k >= 4), oracle_check=k <= 2)
@@ -149,7 +149,7 @@ def build(R):
     # 5. a chain of functions at nested tuples (parity)
     sec = 'functions at nested tuples: f_i(x1..xi) = f_(i-1)(x1..x(i-1)) ^ xi'
     for n in (2, 3, 4, 5, 6):
-        binders = ' '.join('ex f%d:bf[%d]<bv[1]>' % (i, i) for i in range(1, n + 1))
+        binders = ' '.join('ex f%d:bf<bv[1]>[%d->1]' % (i, i) for i in range(1, n + 1))
         v = xs(n)
         eqs = ['(f1(x1) = x1)']
         for i in range(2, n + 1):
@@ -177,7 +177,7 @@ def encode_3sat(cnf, kv, kc):
             conds += ['(%s = %d)' % (vs[j], (v >> j) & 1) for j in range(kv)]
             conds.append('(f(%s) = %d)' % (','.join(vs), 1 if s else 0))
             occ.append('(%s)' % ' && '.join(conds))
-    return 'ex f:bf[%d]<bv[1]> all %s ex %s (%s)' % (
+    return 'ex f:bf<bv[1]>[%d->1] all %s ex %s (%s)' % (
         kv, ', '.join('%s:bv[1]' % c for c in cs), ', '.join('%s:bv[1]' % v for v in vs),
         ' || '.join(occ))
 

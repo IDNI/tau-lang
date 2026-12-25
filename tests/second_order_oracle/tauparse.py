@@ -13,7 +13,7 @@ the oracle decides cannot differ in grouping:
   * `fex`/`fall` likewise run to the closing parenthesis;
   * variables are one letter and digits (Tau reads `ab` as `a & b`).
 
-Types: x:bv[m], x:sbf, x:sbf[n], f:bf[k]<B>, f:bf<B>, f:bf[k], f:bf, f:sbf[k],
+Types: x:bv[m], x:sbf, x:sbf[n], f:bf<B>[k->1], f:bf<B>, f:bf[k->1], f:bf, f:sbf[k],
 or no annotation.  A variable that is applied is a function (FunT); one that
 is not is an element of its algebra.  The arity of a function is the number
 of its arguments (two different numbers are an error); its base algebra is
@@ -116,14 +116,16 @@ class Parser:
         if tok == 'bf':
             k = None
             base = None
-            if self.peek() == '[':
-                self.take('[')
-                k = int(self.take())
-                self.take(']')
             if self.peek() == '<':
                 self.take('<')
                 base = self.parse_type()
                 self.take('>')
+            if self.peek() == '[':
+                self.take('[')
+                k = int(self.take())
+                self.take('->')
+                self.take('1')
+                self.take(']')
             return ('bf', k, base)
         raise ParseError('unknown type %r' % tok)
 
@@ -441,7 +443,7 @@ class Inference:
                     b.fk = k
                 elif w[0] == 'bf':
                     if w[1] is not None and w[1] != k:
-                        raise TypeError_('%s:bf[%d] applied to %d arguments' % (b.name, w[1], k))
+                        raise TypeError_('%s:bf[%d->1] applied to %d arguments' % (b.name, w[1], k))
                     b.fk = k
                     if w[2] is not None:
                         b.base = alg_of_wtype(w[2])
@@ -598,7 +600,7 @@ class Inference:
                 b = t[1]
                 if not b.applied and b.alg is None:
                     if hasattr(b, 'fk') and b.wtype is not None and b.wtype[0] == 'bf':
-                        # bf[k] used as an element: its algebra is the atom's
+                        # bf[k->1] used as an element: its algebra is the atom's
                         b.alg = A
                     else:
                         b.alg = A

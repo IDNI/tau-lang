@@ -36,14 +36,14 @@
  *                     specification, so these constants stand in such commands
  *                     only.
  *
- *   s:gh<bf[k]<B>,bf[m]<B>>
+ *   s:gh<bf<B>[k->1],bf<B>[m->1]>
  *                     k functions g of m arguments, and s(f) is f(g1, .., gk).
  *                     Written, it is (g1, .., gk):gh.
- *   h:lh<bf[k]<B>,bf[m]<B>>
+ *   h:lh<bf<B>[k->1],bf<B>[m->1]>
  *                     a function K of k + m arguments, and h(f) at z is the union
  *                     of K(a, z) & f(a) over the points a of 0 and 1. Written,
  *                     {K}:lh<sbf[k],sbf[m]> in the letters x1, x2, ...
- *   h:hemi<bf[k]<A>,bf[m]<C>>
+ *   h:hemi<bf<A>[k->1],bf<C>[m->1]>
  *                     operators between functions are made of operators
  *                     between their bases, one for each pair of points
  *                     (operator_linker, "operators on functions").

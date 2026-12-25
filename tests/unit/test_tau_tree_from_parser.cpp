@@ -66,6 +66,82 @@ static tref full_parse(const std::string& text, tau::get_options opts) {
 	return written;
 }
 
+TEST_SUITE("function type grammar") {
+	TEST_CASE("operators beside a function type keep their own tokens") {
+		tau_guards::use_configured();
+		auto check = [](const std::string& text, size_t start, size_t op) {
+			CAPTURE(text);
+			tau_dynamic_context names;
+			tau_parser::parse_options opts{ .start = start };
+			opts.dynamic_ctx = &names;
+			auto parsed = tau_parser::instance().parse(text.c_str(), text.size(), opts);
+			REQUIRE(parsed.found);
+			bool function = false, operation = false;
+			auto visit = [&](tref n) {
+				const auto& p = tau_parser::tree::get(n);
+				if (p.is_nt()) {
+					if (p.is(tau_parser::fn_type)) function = true;
+					if (p.get_nt() == op) operation = true;
+				}
+				return true;
+			};
+			post_order<tau_parser::pnode>(parsed.get_shaped_tree2()).search(visit);
+			CHECK(function);
+			CHECK(operation);
+		};
+		check("x:bf<sbf>[1->1] < y", tau::wff, tau::bf_lt);
+		check("x:bf<sbf>[1->1]<y", tau::wff, tau::bf_lt);
+		check("x:bf<sbf>[1->1]>y", tau::wff, tau::bf_gt);
+		check("x:bf<sbf>[1->1]<=y", tau::wff, tau::bf_lteq);
+		check("x:bf<sbf>[1->1]>=y", tau::wff, tau::bf_gteq);
+		check("x:bf<sbf>>y", tau::wff, tau::bf_gt);
+		check("x:bf<sbf>=y", tau::wff, tau::bf_eq);
+		check("x:bf<sbf>[1->1]<<y", tau::bf, tau::bf_shl);
+		check("x:bf<sbf>[1->1]>>y", tau::bf, tau::bf_shr);
+		check("f:bf<sbf>[1->1](x) -> g", tau::op_pair, tau::op_pair);
+		check("f:bf<sbf>[1->1](x) = 0 -> g = 1", tau::wff, tau::wff_imply);
+		check("x = y:bf<sbf>[1->1]<->x = y", tau::wff, tau::wff_equiv);
+		check("x = y:bf<sbf>[1->1]<-x = y", tau::wff, tau::wff_rimply);
+		check("f:bf<bv[8]>[2->1](x[t],y)", tau::bf, tau::io_var);
+		check("f:bf[1->1](x) = <:c>", tau::wff, tau::uconst_name);
+		check("h:hemi<bf<sbf>[1->1],sbf> = g", tau::wff, tau::op_type);
+		check("f:bf<sbf>[1->1](g[2](x))", tau::bf, tau::offsets);
+		check("ex f:bf<sbf>[1->1] [t > 0]", tau::wff, tau::constraint);
+		check("subst f:bf<sbf>[1->1][f/g]", tau::cli, tau::subst_group);
+		check("inst f:bf<sbf>[1->1][f/g]", tau::cli, tau::inst_group);
+	}
+
+	TEST_CASE("only bf takes an arrow") {
+		tau_guards::use_configured();
+		for (std::string type : { "sbf[2->1]", "bv[2->1]", "A[2->1]" }) {
+			CAPTURE(type);
+			tau_parser::parse_options opts{ .start = tau::type_ref };
+			auto parsed = tau_parser::instance().parse(type.c_str(), type.size(), opts);
+			CHECK_FALSE(parsed.found);
+		}
+	}
+
+	TEST_CASE("function types print and read back with the same parameters") {
+		for (std::string type : { "bf", "bf<sbf>", "bf[2->1]", "bf<sbf>[2->1]",
+			"bf<bv[8]>[2->1]", "bf<bf<sbf>[1->1]>[1->1]", "bf<bf<sbf>>[2->1]",
+			"bf<sbf[2]>[1->1]", "sbf[2]" })
+		{
+			CAPTURE(type);
+			tau::get_options opts{ .parse = { .start = tau::type_def },
+				.infer_ba_types = false, .flatten_adts = false,
+				.reget_with_hooks = false };
+			const std::string text = "type A = " + type;
+			auto first = tau::get(text, opts);
+			REQUIRE(first.has_value());
+			const auto printed = tau::get(first.value()).to_str();
+			CHECK(printed == text);
+			auto second = tau::get(printed, opts);
+			REQUIRE(second.has_value());
+			CHECK(tau::subtree_equals(first.value(), second.value()));
+		}
+	}
+}
+
 TEST_SUITE("command grammar") {
 	TEST_CASE("declarations and option commands keep their full parse") {
 		const auto guards = tau_guards::configured();

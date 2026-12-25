@@ -243,37 +243,37 @@ operators_answer(written-product_beside T
 
 # a function algebra is one algebra more
 operators_answer(functions-union T
-	"valid all h:hemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f | g) = (h(f) | h(g))")
+	"valid all h:hemi<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f | g) = (h(f) | h(g))")
 # and a hemi on it keeps no intersections
 operators_answer(functions-meet F
-	"valid all h:hemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f & g) = (h(f) & h(g))")
+	"valid all h:hemi<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f & g) = (h(f) & h(g))")
 # a hom may exchange the values at 0 and 1
 operators_answer(functions-swap T
-	"sat ex h:hom<bf[1]<sbf>,bf[1]<sbf>> ex f:bf[1]<sbf> ex g:bf[1]<sbf> (h(f) = g && f(0) = {p}:sbf && f(1) = 0 && g(0) = 0 && g(1) = {p}:sbf)")
+	"sat ex h:hom<bf<sbf>[1->1],bf<sbf>[1->1]> ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] (h(f) = g && f(0) = {p}:sbf && f(1) = 0 && g(0) = 0 && g(1) = {p}:sbf)")
 # and need not fix the constant functions
 operators_answer(functions-constants T
-	"sat ex h:hom<bf[1]<sbf>,bf[1]<sbf>> ex f:bf[1]<sbf> (f(0) = f(1) && h(f) != f)")
+	"sat ex h:hom<bf<sbf>[1->1],bf<sbf>[1->1]> ex f:bf<sbf>[1->1] (f(0) = f(1) && h(f) != f)")
 # disjoint functions go to disjoint functions
 operators_answer(functions-hom_disjoint T
-	"valid all h:hom<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> (h(f) & h(f')) = 0")
+	"valid all h:hom<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] (h(f) & h(f')) = 0")
 # 1 goes to 1
 operators_answer(functions-hom_one T
-	"valid all h:hom<bf[1]<sbf>,sbf> h(1) = 1")
+	"valid all h:hom<bf<sbf>[1->1],sbf> h(1) = 1")
 # from functions to elements
 operators_answer(functions-to_elements T
-	"sat ex h:hom<bf[1]<sbf>,sbf> ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0 && h(f) = {p}:sbf && h(f') = {p}:sbf')")
+	"sat ex h:hom<bf<sbf>[1->1],sbf> ex f:bf<sbf>[1->1] (f(0) = 1 && f(1) = 0 && h(f) = {p}:sbf && h(f') = {p}:sbf')")
 # the values at f and at its complement cover 1
 operators_answer(functions-to_elements_not F
-	"sat ex h:hom<bf[1]<sbf>,sbf> ex f:bf[1]<sbf> (h(f) = {p}:sbf && h(f') = 0)")
+	"sat ex h:hom<bf<sbf>[1->1],sbf> ex f:bf<sbf>[1->1] (h(f) = {p}:sbf && h(f') = 0)")
 # from elements to functions
 operators_answer(functions-from_elements T
-	"sat ex h:hemi<sbf,bf[1]<sbf>> ex f:bf[1]<sbf> (h({p}:sbf) = f && f(0) = 1 && f(1) = {q}:sbf)")
+	"sat ex h:hemi<sbf,bf<sbf>[1->1]> ex f:bf<sbf>[1->1] (h({p}:sbf) = f && f(0) = 1 && f(1) = {q}:sbf)")
 # an xhemi keeps ring sums of functions
 operators_answer(functions-sum T
-	"valid all h:xhemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f ^ g) = (h(f) ^ h(g))")
+	"valid all h:xhemi<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f ^ g) = (h(f) ^ h(g))")
 # and not unions
 operators_answer(functions-sum_not F
-	"valid all h:xhemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f | g) = (h(f) | h(g))")
+	"valid all h:xhemi<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f | g) = (h(f) | h(g))")
 # sbf[1] has four elements, and some hom maps x1 to its complement
 operators_answer(functions-bits T
 	"sat ex h:hom<sbf[1],sbf[1]> h({x1}:sbf) = {x1'}:sbf")
@@ -291,7 +291,7 @@ operators_answer(functions-sbf_to_bits T
 	"sat ex h:hom<sbf,sbf[1]> (h({p}:sbf) = {x1}:sbf && h({q}:sbf) = {x1'}:sbf)")
 # over finite algebras every quantifier pattern
 operators_answer(functions-finite_all T
-	"sat ex h:hemi<bf[1]<bv[1]>,bv[2]> all y:bv[2] ex f:bf[1]<bv[1]> h(f) = y" REQUIRES bv)
+	"sat ex h:hemi<bf<bv[1]>[1->1],bv[2]> all y:bv[2] ex f:bf<bv[1]>[1->1] h(f) = y" REQUIRES bv)
 # f(g, h) with functions g, h is the composition
 operators_answer(functions-compose T
 	"valid all f:sbf[2] all g:sbf[1] f(g, g) = f(g, g)")
@@ -300,10 +300,10 @@ operators_answer(functions-compose_order F
 	"valid all f:sbf[2] all g:sbf[1] all h:sbf[1] f(g, h) = f(h, g)")
 # it is taken point by point
 operators_answer(functions-compose_values T
-	"valid all f:bf[1]<sbf> all g:bf[1]<sbf> all k:bf[1]<sbf> (f(g) = k -> (k(0) = f(g(0)) && k(1) = f(g(1))))")
+	"valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] all k:bf<sbf>[1->1] (f(g) = k -> (k(0) = f(g(0)) && k(1) = f(g(1))))")
 # f after f after f is f, for a function of one argument
 operators_answer(functions-compose_twice T
-	"valid all f:bf[1]<sbf> f(f(f)) = f")
+	"valid all f:bf<sbf>[1->1] f(f(f)) = f")
 
 # --- gh
 
@@ -327,16 +327,16 @@ operators_answer(gh-letters_stay T
 	"valid ({x1'}:sbf):gh({x1 & x2}:sbf) = {x1' & x2}:sbf")
 # a gh fixes the constant functions, unlike a hom
 operators_answer(gh-fixes_constants T
-	"valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> (f(0) = f(1) -> s(f) = f)")
+	"valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] (f(0) = f(1) -> s(f) = f)")
 # and keeps the operations
 operators_answer(gh-is_hom T
-	"valid all s:gh<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> all g:bf[1]<sbf> (s(f & g) = (s(f) & s(g)) && s(f') = s(f)')")
+	"valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (s(f & g) = (s(f) & s(g)) && s(f') = s(f)')")
 # some element solves f(x) = 0 when f(0) & f(1) = 0
 operators_answer(gh-solvable T
-	"valid all f:bf[1]<sbf> ((f(0) & f(1)) = 0 -> (ex s:gh<bf[1]<sbf>,bf[1]<sbf>> s(f) = 0))")
+	"valid all f:bf<sbf>[1->1] ((f(0) & f(1)) = 0 -> (ex s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> s(f) = 0))")
 # and only then
 operators_answer(gh-solvable_only T
-	"valid all f:bf[1]<sbf> ((ex s:gh<bf[1]<sbf>,bf[1]<sbf>> s(f) = 0) -> (f(0) & f(1)) = 0)")
+	"valid all f:bf<sbf>[1->1] ((ex s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> s(f) = 0) -> (f(0) & f(1)) = 0)")
 # s(f) is f after the functions of s
 operators_answer(gh-is_composition T
 	"valid all g:sbf[1] ex s:gh<sbf[1],sbf[1]> all f:sbf[1] s(f) = f(g)")
@@ -345,7 +345,7 @@ operators_answer(gh-less_arguments T
 	"sat ex s:gh<sbf[2],sbf[1]> s({x1 & x2}:sbf) = {x1}:sbf")
 # a hom that is no gh
 operators_answer(gh-hom_not_gh F
-	"valid all h:hom<bf[1]<bv[2]>,bf[1]<bv[2]>> ex s:gh<bf[1]<bv[2]>,bf[1]<bv[2]>> all f:bf[1]<bv[2]> (f(0) = f(1) -> s(f) = h(f))" REQUIRES bv)
+	"valid all h:hom<bf<bv[2]>[1->1],bf<bv[2]>[1->1]> ex s:gh<bf<bv[2]>[1->1],bf<bv[2]>[1->1]> all f:bf<bv[2]>[1->1] (f(0) = f(1) -> s(f) = h(f))" REQUIRES bv)
 
 # --- lh
 
@@ -360,22 +360,22 @@ operators_answer(lh-diagonal T
 	"valid all f:sbf[1] {x1 & x2 | x1' & x2'}:lh<sbf[1],sbf[1]>(f) = f")
 # an lh is a hemi
 operators_answer(lh-union T
-	"valid all h:lh<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f | g) = (h(f) | h(g))")
+	"valid all h:lh<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f | g) = (h(f) | h(g))")
 # and constant factors come out of it
 operators_answer(lh-linear T
-	"valid all h:lh<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> all c:bf[1]<sbf> (c(0) = c(1) -> h(c & f) = (c & h(f)))")
+	"valid all h:lh<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] all c:bf<sbf>[1->1] (c(0) = c(1) -> h(c & f) = (c & h(f)))")
 # which a hemi does not do
 operators_answer(lh-hemi_not_linear F
-	"valid all h:hemi<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> all c:bf[1]<sbf> (c(0) = c(1) -> h(c & f) = (c & h(f)))")
+	"valid all h:hemi<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] all c:bf<sbf>[1->1] (c(0) = c(1) -> h(c & f) = (c & h(f)))")
 # so it takes a constant p below p
 operators_answer(lh-moves_no_constant F
-	"sat ex h:lh<bf[1]<sbf>,bf[1]<sbf>> ex f:bf[1]<sbf> (f(0) = {p}:sbf && f(1) = {p}:sbf && !(h(f) <= f))")
+	"sat ex h:lh<bf<sbf>[1->1],bf<sbf>[1->1]> ex f:bf<sbf>[1->1] (f(0) = {p}:sbf && f(1) = {p}:sbf && !(h(f) <= f))")
 # the union of two gh is an lh
 operators_answer(lh-gh_or T
 	"valid all s:gh<sbf[1],sbf[1]> all u:gh<sbf[1],sbf[1]> ex h:lh<sbf[1],sbf[1]> all f:sbf[1] h(f) = (s(f) | u(f))")
 # the union of both values
 operators_answer(lh-to_element T
-	"valid ex h:lh<bf[1]<sbf>,sbf> all f:bf[1]<sbf> h(f) = (f(0) | f(1))")
+	"valid ex h:lh<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] h(f) = (f(0) | f(1))")
 
 # --- axioms
 
@@ -546,7 +546,7 @@ operators_refused(refusals-definition "is a constant"
 	"K(x) := <:r>:hemi<sbf,sbf>(x). sat K(0) = 0")
 # one operator with a condition on all functions
 operators_refused(refusals-function_argument "the operator h is applied to an argument with the variable f"
-	"sat ex h:hemi<bf[1]<sbf>,bf[1]<sbf>> all f:bf[1]<sbf> h(f) = f'")
+	"sat ex h:hemi<bf<sbf>[1->1],bf<sbf>[1->1]> all f:bf<sbf>[1->1] h(f) = f'")
 # an axiom that is not among the two
 operators_refused(refusals-transitive "the operator r is applied to an argument with the variable x"
 	"sat ex r:hemi<sbf,sbf> all x:sbf (r(r(x)) & r(x)' = 0)")
@@ -561,7 +561,7 @@ operators_refused(refusals-constant_on_functions "not supported yet"
 	"sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0")
 # a function of two arguments where one of one stands
 operators_refused(refusals-other_arity "not one of 1 argument"
-	"sat ex h:hemi<bf[1]<sbf>,sbf> ex f:bf[2]<sbf> h(f) = 0")
+	"sat ex h:hemi<bf<sbf>[1->1],sbf> ex f:bf<sbf>[2->1] h(f) = 0")
 # p is no element of sbf[1]
 operators_refused(refusals-no_bits "not known to be of type sbf"
 	"sat ex h:hemi<sbf[1],sbf> h({p}:sbf) = 0")
@@ -616,10 +616,10 @@ operators_answer(names-axiom_and_inner_name F
 	"sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) <= h(x)) && g({a}:sbf) = 1 && ex g:hemi<sbf,sbf> (h({a}:sbf) = 0 && g({a}:sbf) = 0))")
 # the value of a written operator at f(b) stays where f is bound
 operators_answer(names-function_in_written T
-	"sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0")
+	"sat ex f:bf<sbf>[1->1] hemi(1 -> 1)(f({b}:sbf)) != 0")
 # and f is the bound one also when there is a definition of the name
 operators_answer(names-function_hides_definition T
-	"f(x) := 0. sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0")
+	"f(x) := 0. sat ex f:bf<sbf>[1->1] hemi(1 -> 1)(f({b}:sbf)) != 0")
 # a definition of a written operator inside the argument of one that all binds
 operators_answer(names-definition_in_argument T
 	"J(x) := hemi({p}:sbf -> {p}:sbf)(x). valid all h:hemi<sbf,sbf> h(J({a}:sbf)) = h({p}:sbf)")
@@ -896,53 +896,53 @@ operators_answer(finite-24 F
 operators_answer(on_functions-01 F
 	"sat all f:sbf[1] ex h:xhemi<sbf[1],sbf> ex g:sbf[1] ex y:sbf (y != 0 && h(f) = 1)")
 operators_answer(on_functions-02 T
-	"valid ex f:bf[1]<bv[1]> ex h:lh<bf[1]<bv[1]>,bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ex y:bf[1]<bv[1]> (((y ^ f) ^ h(g)) = 0 && (y | h(g)) = 1)" REQUIRES bv)
+	"valid ex f:bf<bv[1]>[1->1] ex h:lh<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> ex g:bf<bv[1]>[1->1] ex y:bf<bv[1]>[1->1] (((y ^ f) ^ h(g)) = 0 && (y | h(g)) = 1)" REQUIRES bv)
 operators_answer(on_functions-03 F
 	"valid all f:sbf[1] all h:lh<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(g) = (y ^ y) && g' = 0)")
 operators_answer(on_functions-04 F
-	"valid all f:sbf all h:hom<sbf,bf[1]<sbf>> all g:sbf all y:bf[1]<sbf> (h((f | g)) = 0 <-> h((f | f)) != 0)")
+	"valid all f:sbf all h:hom<sbf,bf<sbf>[1->1]> all g:sbf all y:bf<sbf>[1->1] (h((f | g)) = 0 <-> h((f | f)) != 0)")
 operators_answer(on_functions-05 T
 	"valid all f:sbf[1] ex h:lh<sbf[1],sbf[1]> ex g:sbf[1] ex y:sbf[1] (h((f & f)) != 0 || y = h(f))")
 operators_answer(on_functions-06 T
 	"sat ex f:sbf[1] all h:lh<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (1 = 1 || (h(y) & y') != 1)")
 operators_answer(on_functions-07 F
-	"sat all f:bf[1]<sbf> all h:hom<bf[1]<sbf>,bf[1]<sbf>> all g:bf[1]<sbf> all y:bf[1]<sbf> (g = 1 && 1 = 1)")
+	"sat all f:bf<sbf>[1->1] all h:hom<bf<sbf>[1->1],bf<sbf>[1->1]> all g:bf<sbf>[1->1] all y:bf<sbf>[1->1] (g = 1 && 1 = 1)")
 operators_answer(on_functions-08 T
-	"sat ex f:bf[1]<bv[1]> ex h:xhemi<bf[1]<bv[1]>,bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ex y:bf[1]<bv[1]> (h(f) = h(f) -> (f ^ h(y)) = h(y))" REQUIRES bv)
+	"sat ex f:bf<bv[1]>[1->1] ex h:xhemi<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> ex g:bf<bv[1]>[1->1] ex y:bf<bv[1]>[1->1] (h(f) = h(f) -> (f ^ h(y)) = h(y))" REQUIRES bv)
 operators_answer(on_functions-09 T
-	"valid ex f:bf[1]<bv[1]> ex h:lh<bf[1]<bv[1]>,bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ex y:bf[1]<bv[1]> (h(h(f)) != 0 && h(f) != 0)" REQUIRES bv)
+	"valid ex f:bf<bv[1]>[1->1] ex h:lh<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> ex g:bf<bv[1]>[1->1] ex y:bf<bv[1]>[1->1] (h(h(f)) != 0 && h(f) != 0)" REQUIRES bv)
 operators_answer(on_functions-10 F
-	"sat all f:bf[1]<bv[1]> all h:hom<bf[1]<bv[1]>,bf[1]<bv[1]>> all g:bf[1]<bv[1]> all y:bf[1]<bv[1]> (h(h(f)) = 0 && h(h(f)) = 1)" REQUIRES bv)
+	"sat all f:bf<bv[1]>[1->1] all h:hom<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> all g:bf<bv[1]>[1->1] all y:bf<bv[1]>[1->1] (h(h(f)) = 0 && h(h(f)) = 1)" REQUIRES bv)
 operators_answer(on_functions-11 F
-	"valid ex f:bf[1]<bv[1]> all h:lh<bf[1]<bv[1]>,bf[1]<bv[1]>> all g:bf[1]<bv[1]> all y:bf[1]<bv[1]> (h(h(f)) = 1 && h(g) = 1)" REQUIRES bv)
+	"valid ex f:bf<bv[1]>[1->1] all h:lh<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> all g:bf<bv[1]>[1->1] all y:bf<bv[1]>[1->1] (h(h(f)) = 1 && h(g) = 1)" REQUIRES bv)
 operators_answer(on_functions-12 F
-	"valid all f:bf[1]<bv[1]> all h:hom<bf[1]<bv[1]>,bf[1]<bv[1]>> all g:bf[1]<bv[1]> all y:bf[1]<bv[1]> (h(0) = 1 || ((y | f) | h(g)) = 0)" REQUIRES bv)
+	"valid all f:bf<bv[1]>[1->1] all h:hom<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> all g:bf<bv[1]>[1->1] all y:bf<bv[1]>[1->1] (h(0) = 1 || ((y | f) | h(g)) = 0)" REQUIRES bv)
 operators_answer(on_functions-13 T
-	"sat ex f:bf[1]<sbf> ex h:gh<bf[1]<sbf>,bf[1]<sbf>> ex g:bf[1]<sbf> ex y:bf[1]<sbf> (y = 0 -> (h(g) | 1) = 0)")
+	"sat ex f:bf<sbf>[1->1] ex h:gh<bf<sbf>[1->1],bf<sbf>[1->1]> ex g:bf<sbf>[1->1] ex y:bf<sbf>[1->1] (y = 0 -> (h(g) | 1) = 0)")
 operators_answer(on_functions-14 T
 	"sat ex f:sbf[1] all h:hemi<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(h(g)) != 0 -> g'' != f')")
 operators_answer(on_functions-15 T
-	"sat ex f:bf[1]<bv[1]> ex h:lh<bf[1]<bv[1]>,bf[1]<bv[1]>> ex g:bf[1]<bv[1]> ex y:bf[1]<bv[1]> (h((g | y)) = 1 -> (h(f) | h(y)) = 1)" REQUIRES bv)
+	"sat ex f:bf<bv[1]>[1->1] ex h:lh<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> ex g:bf<bv[1]>[1->1] ex y:bf<bv[1]>[1->1] (h((g | y)) = 1 -> (h(f) | h(y)) = 1)" REQUIRES bv)
 operators_answer(on_functions-16 F
-	"sat ex f:bf[1]<bv[1]> ex h:xhemi<bf[1]<bv[1]>,bv[1]> ex g:bf[1]<bv[1]> ex y:bv[1] (h((g & f)) = 1 && 0 = 1)" REQUIRES bv)
+	"sat ex f:bf<bv[1]>[1->1] ex h:xhemi<bf<bv[1]>[1->1],bv[1]> ex g:bf<bv[1]>[1->1] ex y:bv[1] (h((g & f)) = 1 && 0 = 1)" REQUIRES bv)
 operators_answer(on_functions-17 F
 	"valid ex f:sbf[1] all h:lh<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(h(f)) = 1 && h(y) = 0)")
 operators_answer(on_functions-18 F
 	"sat all f:sbf[1] all h:xhemi<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(h(g)) = 0 <-> (h(g) & g') != 1)")
 operators_answer(on_functions-19 T
-	"valid ex f:sbf ex h:hom<sbf,bf[1]<sbf>> ex g:sbf ex y:bf[1]<sbf> ((h(f) & (y | y)) = 0 || h((g | f)) = 1)")
+	"valid ex f:sbf ex h:hom<sbf,bf<sbf>[1->1]> ex g:sbf ex y:bf<sbf>[1->1] ((h(f) & (y | y)) = 0 || h((g | f)) = 1)")
 operators_answer(on_functions-20 T
-	"valid ex f:sbf ex h:xhemi<sbf,bf[1]<sbf>> ex g:sbf ex y:bf[1]<sbf> (h(f)' = 0 -> h((f & g)) = 0)")
+	"valid ex f:sbf ex h:xhemi<sbf,bf<sbf>[1->1]> ex g:sbf ex y:bf<sbf>[1->1] (h(f)' = 0 -> h((f & g)) = 0)")
 operators_answer(on_functions-21 F
 	"sat ex f:sbf[1] all h:lh<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(y) != 0 -> h(h(g)) != 1)")
 operators_answer(on_functions-22 F
-	"sat ex f:bf[1]<bv[1]> all h:hemi<bf[1]<bv[1]>,bf[1]<bv[1]>> all g:bf[1]<bv[1]> all y:bf[1]<bv[1]> ((f | f)' != 0 && (g | f) = 1)" REQUIRES bv)
+	"sat ex f:bf<bv[1]>[1->1] all h:hemi<bf<bv[1]>[1->1],bf<bv[1]>[1->1]> all g:bf<bv[1]>[1->1] all y:bf<bv[1]>[1->1] ((f | f)' != 0 && (g | f) = 1)" REQUIRES bv)
 operators_answer(on_functions-23 T
 	"sat all f:sbf[1] ex h:hemi<sbf[1],sbf[1]> ex g:sbf[1] ex y:sbf[1] (g = 1 -> ((g ^ g) | h(g)) = h(f))")
 operators_answer(on_functions-24 F
 	"sat all f:sbf[1] all h:xhemi<sbf[1],sbf[1]> all g:sbf[1] all y:sbf[1] (h(y') = 1 || h(g) = 0)")
 operators_answer(on_functions-25 F
-	"sat all f:bf[1]<sbf> all h:xhemi<bf[1]<sbf>,sbf> all g:bf[1]<sbf> all y:sbf (h(g) = 0 -> h(f) = (y | y))")
+	"sat all f:bf<sbf>[1->1] all h:xhemi<bf<sbf>[1->1],sbf> all g:bf<sbf>[1->1] all y:sbf (h(g) = 0 -> h(f) = (y | y))")
 operators_answer(on_functions-26 T
 	"valid all f:sbf[1] ex h:hom<sbf[1],sbf[1]> ex g:sbf[1] ex y:sbf[1] (0 = 1 <-> h(1) = h(y))")
 operators_answer(on_functions-27 T
@@ -1637,15 +1637,15 @@ operators_answer(overflow_off-written_under_quantifiers T
 operators_answer(overflow_off-written_product_space T
 	"overflow off. valid all x:sbf <:c>:sbf (x) = <:c> & x")
 operators_answer(overflow_off-functions_union T
-	"overflow off. valid all h:hemi<bf[1]<sbf>,sbf> all f:bf[1]<sbf> all g:bf[1]<sbf> h(f | g) = (h(f) | h(g))")
+	"overflow off. valid all h:hemi<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] h(f | g) = (h(f) | h(g))")
 operators_answer(overflow_off-functions_to_elements_not F
-	"overflow off. sat ex h:hom<bf[1]<sbf>,sbf> ex f:bf[1]<sbf> (h(f) = {p}:sbf && h(f') = 0)")
+	"overflow off. sat ex h:hom<bf<sbf>[1->1],sbf> ex f:bf<sbf>[1->1] (h(f) = {p}:sbf && h(f') = 0)")
 operators_answer(overflow_off-functions_bits_all F
 	"overflow off. sat ex h:hom<sbf[1],sbf[1]> all f:sbf[1] h(f) = f'")
 operators_answer(overflow_off-functions_finite_all T
-	"overflow off. sat ex h:hemi<bf[1]<bv[1]>,bv[2]> all y:bv[2] ex f:bf[1]<bv[1]> h(f) = y" REQUIRES bv)
+	"overflow off. sat ex h:hemi<bf<bv[1]>[1->1],bv[2]> all y:bv[2] ex f:bf<bv[1]>[1->1] h(f) = y" REQUIRES bv)
 operators_answer(overflow_off-functions_compose_twice T
-	"overflow off. valid all f:bf[1]<sbf> f(f(f)) = f")
+	"overflow off. valid all f:bf<sbf>[1->1] f(f(f)) = f")
 operators_answer(overflow_off-gh_swap T
 	"overflow off. valid all f:sbf[2] ({x2}:sbf, {x1}:sbf):gh(({x2}:sbf, {x1}:sbf):gh(f)) = f")
 operators_answer(overflow_off-gh_written_keeps T
@@ -1653,7 +1653,7 @@ operators_answer(overflow_off-gh_written_keeps T
 operators_answer(overflow_off-lh_written T
 	"overflow off. valid {x1' & x2}:lh<sbf[1],sbf[1]>({x1'}:sbf) = {x1}:sbf")
 operators_answer(overflow_off-lh_to_element T
-	"overflow off. valid ex h:lh<bf[1]<sbf>,sbf> all f:bf[1]<sbf> h(f) = (f(0) | f(1))")
+	"overflow off. valid ex h:lh<bf<sbf>[1->1],sbf> all f:bf<sbf>[1->1] h(f) = (f(0) | f(1))")
 operators_answer(overflow_off-axioms_above_identity T
 	"overflow off. sat ex r:hemi<sbf,sbf> ((all x:sbf (x & r(x)' = 0)) && r({p}:sbf) = {p | q}:sbf)")
 operators_answer(overflow_off-axioms_below T
@@ -1705,7 +1705,7 @@ operators_answer(overflow_off-names_one_text_two_scopes T
 operators_answer(overflow_off-names_definition_r_valid T
 	"overflow off. r(x:sbf) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0")
 operators_answer(overflow_off-names_function_in_written T
-	"overflow off. sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0")
+	"overflow off. sat ex f:bf<sbf>[1->1] hemi(1 -> 1)(f({b}:sbf)) != 0")
 operators_answer(overflow_off-names_definition_formula_both F
 	"overflow off. J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)). sat J({#b11}:bv[2], {a}:sbf)" REQUIRES bv)
 operators_answer(overflow_off-names_definition_one_call_term_not F

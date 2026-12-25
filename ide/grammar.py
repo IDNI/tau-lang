@@ -59,6 +59,7 @@ def parse_grammar(path: Path | None = None,
             "aliases": aliases,
         })
     info.types = algebra_type_names(algebras or ALGEBRAS_DIR)
+    info.types.append("bf")
     _build_production_docs(info)
     return info
 
@@ -345,6 +346,10 @@ def grammar_to_autocomplete(info: GrammarInfo) -> list[dict]:
 
     # Types
     for t in info.types:
+        if t == "bf":
+            entries.append({"label": "bf<sbf>[2->1]", "type": "type",
+                            "doc": "Boolean function of two arguments over sbf"})
+            continue
         entries.append({"label": t, "type": "type", "doc": "Boolean Algebra type"})
 
     # Special constants

@@ -1908,6 +1908,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const auto& t = get(ref);
 		size_t nt = t.get_type();
 		size_t pnt = parent ? get(parent).get_type() : nul;
+		// The first child holds the arity, printed after the base on leave.
+		if (nt == subtype && pnt == tau_parser::type
+			&& get(parent).get_string() == "bf") return false;
 		auto& pos = path.emplace_back(enter(t, pnt));
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
 		std::cerr << "[" << node::name(nt)
@@ -2293,8 +2296,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				}
 				out(t.get_string());
 				// the algebras of a type of functions or operators,
-				// `bf[2]<sbf>`, `hemi<bv[4],sbf>`
-				if (t.child_is(tau_parser::type)) out("<");
+				// `bf<sbf>[2->1]`, `hemi<bv[4],sbf>`
+				if (t.child_is(tau_parser::type) || t.children_size() == 2)
+					out("<");
 				break;
 			// an operator as it was typed, before it is linked
 			// (so_link_operators.h)
@@ -2511,7 +2515,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case op_call:           if (p.children_size() < 3
 							|| t.is(typed)) out("(");
 						break;
-			case tau_parser::type:  out(t.is(tau_parser::type) ? "," : "<");
+			case tau_parser::type:  if (t.is(tau_parser::type)) out(",");
 						break;
 
 			case bf_float_op: {
@@ -2673,9 +2677,12 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case tuple:             out("}"); break;
 			case offset:            if (pnt == io_var) out("]");
 						break;
-			case tau_parser::type:  if (t.has_child() && get(t.get_children()
-							.back()).is(tau_parser::type)) out(">");
-						break;
+			case tau_parser::type:
+				if (t.has_child() && get(t.get_children().back())
+					.is(tau_parser::type)) out(">");
+				if (t.child_is(subtype) && t.get_string() == "bf")
+					out(second_order::function_arity(t[0][0].get_num()));
+				break;
 			case step_op:
 			case op_call:           out(")"); break;
 			case gh_op:             out("):gh"); break;

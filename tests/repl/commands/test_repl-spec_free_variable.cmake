@@ -143,7 +143,7 @@ add_repl_test(spec_free_variable-sat_history_refused
 	"x:sbf = 0. sat %1" "x is a free variable of %1, and a quantifier written around %1 does not bind it" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-sat_quantified_free_function
-	"sat ex f:bf[1]<sbf> f(x) = 0" "${_tau_fm_fv_x}" NO_TRACE
+	"sat ex f:bf<sbf>[1->1] f(x) = 0" "${_tau_fm_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # solve is asked for the values of free variables, and n keeps them.
 add_repl_test(spec_free_variable-solve_takes_a_free_variable

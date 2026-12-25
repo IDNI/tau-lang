@@ -17,540 +17,540 @@ include(add_repl_test)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((((f(x) & f(y)) ^ y) = (x | f(y))) || (f(y)' != 0)) && (((f(y) | f(x))' | x) = (f(y) & x)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((((f(x) & f(y)) ^ y) = (x | f(y))) || (f(y)' != 0)) && (((f(y) | f(x))' | x) = (f(y) & x)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((x' & f(x)) & {1}:bv[1]) = 0) && ((x & (f(x) ^ f(y)')) = (y | f(y))) && (((y | f(x)') & (f(y) | ({1}:bv[1])')) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((x' & f(x)) & {1}:bv[1]) = 0) && ((x & (f(x) ^ f(y)')) = (y | f(y))) && (((y | f(x)') & (f(y) | ({1}:bv[1])')) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((f(y)' & (f(x) & f(y)')) = 0) && ((({1}:bv[1] & y) ^ (f(x) | f(y)))' != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((f(y)' & (f(x) & f(y)')) = 0) && ((({1}:bv[1] & y) ^ (f(x) | f(y)))' != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((f(x) | y') & (y & f(x))) = (x & f(y))) && (((f(x) | (x & y)) = 0) || (((f(y)' & y) & (y' | x')) = 0)) && (((f(y) | f(x)) ^ (y | f(x))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((f(x) | y') & (y & f(x))) = (x & f(y))) && (((f(x) | (x & y)) = 0) || (((f(y)' & y) & (y' | x')) = 0)) && (((f(y) | f(x)) ^ (y | f(x))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((y | f(y))' ^ (f(x) & x)) = 0) || (((y | {1}:bv[1]) | (f(x) | f(y)')) = (f(y) ^ x)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((y | f(y))' ^ (f(x) & x)) = 0) || (((y | {1}:bv[1]) | (f(x) | f(y)')) = (f(y) ^ x)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-two_universals_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((((f(y) ^ f(x)') & (f(x) & y)) = 0) || (((f(x) | f(y)') | (x' & f(x))) = 0)) && ((((f(y)' | y') & f(y)) != 0) || (((f(x) & x) | (y | f(x))) != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((((f(y) ^ f(x)') & (f(x) & y)) = 0) || (((f(x) | f(y)') | (x' & f(x))) = 0)) && ((((f(y)' | y') & f(y)) != 0) || (((f(x) & x) | (y | f(x))) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((y & x) ^ (x | f(x))) = 0) && ((f(y)' & (y | f(x)))' = 0) && (((f(x) & x) ^ (f(y)' | y')') != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((y & x) ^ (x | f(x))) = 0) && ((f(y)' & (y | f(x)))' = 0) && (((f(x) & x) ^ (f(y)' | y')') != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((f(x)' | f(y))' = 0) || (((x | f(y)) | (f(y) & y))' = 0)) && (((f(y) | x) | (x & f(y))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((f(x)' | f(y))' = 0) || (((x | f(y)) | (f(y) & y))' = 0)) && (((f(y) | x) | (x & f(y))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((f(x) & f(y)') ^ (y & x)) = 0) && (((x' ^ f(x)) | (f(y) & f(x))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((f(x) & f(y)') ^ (y & x)) = 0) && (((x' ^ f(x)) | (f(y) & f(x))) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((y' ^ f(x))' | (f(y) ^ x))' != 0) || ((y ^ f(y)') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((y' ^ f(x))' | (f(y) ^ x))' != 0) || ((y ^ f(y)') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((f(y) & x) | (x ^ f(x))) != 0) && ((((y & x') | (y | f(y)))' != 0) || ((y & f(y)') != 0)) && (((x & f(x)) & (f(y) & y')) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((f(y) & x) | (x ^ f(x))) != 0) && ((((y & x') | (y | f(y)))' != 0) || ((y & f(y)') != 0)) && (((x & f(x)) & (f(y) & y')) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random two universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-two_universals_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((f(y) | (x | y)) = 0) || ((y ^ f(y)) != 0)) && ((((y' & f(x))' & (f(y) & y)) = ({1}:bv[2] ^ f(x))) || (((f(x) ^ y) & (f(y) | f(x))) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((f(y) | (x | y)) = 0) || ((y ^ f(y)) != 0)) && ((((y' & f(x))' & (f(y) & y)) = ({1}:bv[2] ^ f(x))) || (((f(x) ^ y) & (f(y) | f(x))) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] ((((y & f(y)')' & (x | f(z))) != 0) && (((z | x') & (f(z) & f(y)))' != 0) && (((f(x)' ^ (f(x) & y)) != 0) || (((x & f(y)) & (f(z) & z)') = f(x))))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((((y & f(y)')' & (x | f(z))) != 0) && (((z | x') & (f(z) & f(y)))' != 0) && (((f(x)' ^ (f(x) & y)) != 0) || (((x & f(y)) & (f(z) & z)') = f(x))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] ((((f(x)' | f(y))' = 0) || (((f(x) | f(y))' | ({1}:bv[1] & f(x)))' != 0)) && (((f(y) & f(z)') & (y | f(x)))' = 0) && (((f(z)' & z)' & f(x)) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((((f(x)' | f(y))' = 0) || (((f(x) | f(y))' | ({1}:bv[1] & f(x)))' != 0)) && (((f(y) & f(z)') & (y | f(x)))' = 0) && (((f(z)' & z)' & f(x)) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] ((((z & f(z)) & (f(x) | x)')' = 0) && (((f(y) & f(z))' & (y & x)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((((z & f(z)) & (f(x) | x)')' = 0) && (((f(y) & f(z))' & (y & x)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] (((((x | f(x)) & (f(y) | z))' = 0) || (((f(x) & y) & z) = 0)) && (((f(z) | x) & (f(x) ^ f(y)')) = (x | z)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] (((((x | f(x)) & (f(y) | z))' = 0) || (((f(x) & y) & z) = 0)) && (((f(z) | x) & (f(x) ^ f(y)')) = (x | z)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] ((((z | f(y)) | (x | y')) = (f(x) | f(y))) && (((f(y)' & x) != 0) || (((z' & f(z))' | x) != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((((z | f(y)) | (x | y')) = (f(x) | f(y))) && (((f(y)' & x) != 0) || (((z' & f(z))' | x) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_all_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] all z:bv[1] (((((x | f(z)) ^ (f(y) ^ f(x))') != 0) || ((f(y) | z') = 0)) && ((((f(y) & f(x)) | (f(x) | f(y))) != 0) || (((f(z) & f(x))' ^ (f(y) ^ z)) != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] (((((x | f(z)) ^ (f(y) ^ f(x))') != 0) || ((f(y) | z') = 0)) && ((((f(y) & f(x)) | (f(x) | f(y))) != 0) || (((f(z) & f(x))' ^ (f(y) ^ z)) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(y) ^ z) | ({2}:bv[2] & y)')' = (z & f(x))') && (((y | f(z)') | (f(x)' | f(z)')) = 0) && ((((({1}:bv[2])' & y) | (f(x) | f(z))) != 0) || (((f(x) & x) & f(z)') = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(y) ^ z) | ({2}:bv[2] & y)')' = (z & f(x))') && (((y | f(z)') | (f(x)' | f(z)')) = 0) && ((((({1}:bv[2])' & y) | (f(x) | f(z))) != 0) || (((f(x) & x) & f(z)') = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] (((({1}:bv[2])' & (f(y) | f(x))) != 0) && (((f(y) | f(z))' | (z ^ f(y)')) = (y | x')) && ((((f(y) | f(z)) & (f(y) ^ z))' = 0) || (((f(y) ^ z') & (f(x) | ({1}:bv[2])')') != 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] (((({1}:bv[2])' & (f(y) | f(x))) != 0) && (((f(y) | f(z))' | (z ^ f(y)')) = (y | x')) && ((((f(y) | f(z)) & (f(y) ^ z))' = 0) || (((f(y) ^ z') & (f(x) | ({1}:bv[2])')') != 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(z) ^ f(y)) | (z' | f(z))) = 0) && (((f(z) & (f(x) & f(y))')' = 0) || (f(z)' = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(z) ^ f(y)) | (z' | f(z))) = 0) && (((f(z) & (f(x) & f(y))')' = 0) || (f(z)' = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(x) ^ z) | (z | f(y))')' = (x | f(z))') || ((({1}:bv[2] | f(x)) ^ z) = f(x)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] ((((f(x) ^ z) | (z | f(y))')' = (x | f(z))') || ((({1}:bv[2] | f(x)) ^ z) = f(x)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] (((((f(z) & f(y)') | (x | z')')' = (f(y) & f(x)')) || (((f(y) | f(z)) & x') != 0)) && ((z & (z & f(y))') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] (((((f(z) & f(y)') | (x | z')')' = (f(y) & f(x)')) || (((f(y) | f(z)) & x') != 0)) && ((z & (z & f(y))') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex all over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_all_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] all z:bv[2] (((((z | y) ^ (f(x) & f(z))) = 0) || (((f(x) | f(y)) | ({1}:bv[2] | f(x))) != 0)) && ((f(y) | (f(z) & y'))' = ({2}:bv[2] | x)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] all z:bv[2] (((((z | y) ^ (f(x) & f(z))) = 0) || (((f(x) | f(y)) | ({1}:bv[2] | f(x))) != 0)) && ((f(y) | (f(z) & y'))' = ({2}:bv[2] | x)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] (((((f(z) | f(x)) & (y' & x)) = 0) || (((z & y) ^ (f(z) | f(x))) = 0)) && (((f(x) & f(y)') & f(x)) = 0) && (((y & z') ^ (f(x) & y)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] (((((f(z) | f(x)) & (y' & x)) = 0) || (((z & y) ^ (f(z) | f(x))) = 0)) && (((f(x) & f(y)') & f(x)) = 0) && (((y & z') ^ (f(x) & y)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] (((((y & f(y)') | f(x)) = 0) || ((f(x)' & (f(x) | {1}:bv[1]))' = 0)) && (((f(z) & f(y)) & f(z))' != 0) && (((f(z)' & z') | (({1}:bv[1])' & y))' != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] (((((y & f(y)') | f(x)) = 0) || ((f(x)' & (f(x) | {1}:bv[1]))' = 0)) && (((f(z) & f(y)) & f(z))' != 0) && (((f(z)' & z') | (({1}:bv[1])' & y))' != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] (((x ^ (f(x) | f(z))) != 0) && (((z | f(x)) & (x | f(x))) = 0) && (((y' ^ f(z))' | (x | f(y))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] (((x ^ (f(x) | f(z))) != 0) && (((z | f(x)) & (x | f(x))) = 0) && (((y' ^ f(z))' | (x | f(y))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(y) & (y & f(x))) = (z' & f(x))) || ((f(z) & (z & y)) = 0)) && (((({1}:bv[1] ^ z) ^ (f(z) & x)) = 0) || ((f(x) ^ (f(y) & z))' = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(y) & (y & f(x))) = (z' & f(x))) || ((f(z) & (z & y)) = 0)) && (((({1}:bv[1] ^ z) ^ (f(z) & x)) = 0) || ((f(x) ^ (f(y) & z))' = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((z & f(x)) | (f(z) ^ z')) = 0) || (((z & f(y)) ^ (y ^ f(z))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] ((((z & f(x)) | (f(z) ^ z')) = 0) || (((z & f(y)) ^ (y ^ f(z))) != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-three_universals_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(z) | f(y)') ^ (f(x) ^ y)) != 0) || (((f(z)' & x)' & z) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(z) | f(y)') ^ (f(x) ^ y)) != 0) || (((f(z)' & x)' & z) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] ((((f(x) | f(z)) & (y ^ f(y))) = 0) && (((z | f(z)) & x) != 0) && ((((y ^ z') | (f(x) ^ {2}:bv[2])) != 0) || (((f(z) & f(x)) & (({2}:bv[2])' ^ f(x)')') = f(x))))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] ((((f(x) | f(z)) & (y ^ f(y))) = 0) && (((z | f(z)) & x) != 0) && ((((y ^ z') | (f(x) ^ {2}:bv[2])) != 0) || (((f(z) & f(x)) & (({2}:bv[2])' ^ f(x)')') = f(x))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] ((((z & f(x)) & f(z)) = 0) && (((f(y) | y)' | ({2}:bv[2] | f(y)))' = (f(z) & {1}:bv[2])))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] ((((z & f(x)) & f(z)) = 0) && (((f(y) | y)' | ({2}:bv[2] | f(y)))' = (f(z) & {1}:bv[2])))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] ((((x & {2}:bv[2]) | (f(x) & f(y)')) = 0) && (((f(y) ^ ({1}:bv[2] & f(z)))' != 0) || (((f(z) & f(x)) & f(x)) = (z ^ f(y)')')))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] ((((x & {2}:bv[2]) | (f(x) & f(y)')) = 0) && (((f(y) ^ ({1}:bv[2] & f(z)))' != 0) || (((f(z) & f(x)) & f(x)) = (z ^ f(y)')')))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] (((((({1}:bv[2])' | f(y)) & (z & f(z))) = 0) || (((f(z) | f(x)) ^ (({1}:bv[2])' | x')) = 0)) && (((f(x) ^ x') & (y | f(x))')' != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] (((((({1}:bv[2])' | f(y)) & (z & f(z))) = 0) || (((f(z) | f(x)) ^ (({1}:bv[2])' | x')) = 0)) && (((f(x) ^ x') & (y | f(x))')' != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] ((((f(y) | x) ^ (x' & y)) != 0) && ((((({1}:bv[2])' ^ f(z)) ^ (f(x)' & f(z))') != 0) || ((f(x) | (f(y) & x')) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] ((((f(y) | x) ^ (x' & y)) != 0) && ((((({1}:bv[2])' ^ f(z)) ^ (f(x)' & f(z))') != 0) || ((f(x) | (f(y) & x')) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random three universals over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-three_universals_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2], y:bv[2], z:bv[2] ((((f(x) ^ y)' ^ (x ^ y)) = 0) || (((x | y') & (f(y) & f(z))') = (z' ^ x)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2], z:bv[2] ((((f(x) ^ y)' ^ (x ^ y)) = 0) || (((x | y') & (f(y) & f(z))') = (z' ^ x)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((({1}:bv[1] ^ x) | (f(x) | y)')' != 0) && (((f(x)' ^ y)' & (f(x ^ y) & f(y)))' = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((({1}:bv[1] ^ x) | (f(x) | y)')' != 0) && (((f(x)' ^ y)' & (f(x ^ y) & f(y)))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] ((((f(y) & (x | f(x)))' != 0) || (((f(x) & f(y)) | (y' & f(y)))' = 0)) && (((y | x) & ({1}:bv[1] | f(x))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] ((((f(y) & (x | f(x)))' != 0) || (((f(x) & f(y)) | (y' & f(y)))' = 0)) && (((y | x) & ({1}:bv[1] | f(x))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((f(x) & x)' = 0) && ((((x | f(x ^ y))' | f(y)) != 0) || ((x ^ (f(x)' | y)) = 0)) && ((y | f(y)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((f(x) & x)' = 0) && ((((x | f(x ^ y))' | f(y)) != 0) || ((x ^ (f(x)' | y)) = 0)) && ((y | f(y)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((f(x ^ y) & f(y)) | f(x)) != 0) || (((f(x) & f(y))' | y) = 0)) && (((f(x)' & f(x ^ y)) | (f(x ^ y) & x)') = (f(y) | y)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((f(x ^ y) & f(y)) | f(x)) != 0) || (((f(x) & f(y))' | y) = 0)) && (((f(x)' & f(x ^ y)) | (f(x ^ y) & x)') = (f(y) | y)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((f(x ^ y) & y) & ({1}:bv[1] | f(y))) = 0) || (((x ^ f(y))' & (f(y) | y)) != 0)) && ((((f(y) ^ y)' | (x ^ f(y))) = 0) || ((f(x) & (f(x ^ y) | {1}:bv[1])') != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((f(x ^ y) & y) & ({1}:bv[1] | f(y))) = 0) || (((x ^ f(y))' & (f(y) | y)) != 0)) && ((((f(y) ^ y)' | (x ^ f(y))) = 0) || ((f(x) & (f(x ^ y) | {1}:bv[1])') != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_ex_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] ((((y ^ f(x ^ y))' | (f(y) | x))' = 0) && (((f(x) & f(x ^ y)') | f(y)) = 0) && ((((f(y)' | f(x ^ y)') ^ (f(y) | f(x))) = 0) || (((f(y) | x) ^ f(x ^ y)) = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] ((((y ^ f(x ^ y))' | (f(y) | x))' = 0) && (((f(x) & f(x ^ y)') | f(y)) = 0) && ((((f(y)' | f(x ^ y)') ^ (f(y) | f(x))) = 0) || (((f(y) | x) ^ f(x ^ y)) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] (((((f(x ^ y) | f(x))' & y) = 0) || (((f(x ^ y) | f(x)') ^ (f(y)' ^ y)) = ({1}:bv[2] ^ y))) && (((x & y) | (f(y) | f(x)')) != 0) && ((x | (y | f(y))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (((((f(x ^ y) | f(x))' & y) = 0) || (((f(x ^ y) | f(x)') ^ (f(y)' ^ y)) = ({1}:bv[2] ^ y))) && (((x & y) | (f(y) | f(x)')) != 0) && ((x | (y | f(y))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] (((f(x)' ^ (f(y) & x)) != 0) && (((f(x ^ y) & {1}:bv[2])' & (f(y) & f(x ^ y)))' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (((f(x)' ^ (f(y) & x)) != 0) && (((f(x ^ y) & {1}:bv[2])' & (f(y) & f(x ^ y)))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((f(y)' & f(x)) ^ (f(y)' & {1}:bv[2])) = f(x ^ y)) && ((f(y) & (x & f(x ^ y))) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((f(y)' & f(x)) ^ (f(y)' & {1}:bv[2])) = f(x ^ y)) && ((f(y) & (x & f(x ^ y))) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((f(x) & f(y)) | f(y))' = (f(x) | f(y)')) && (((y & x) | (f(x) | x')')' != 0) && ((({2}:bv[2] & f(x ^ y)') & (f(x)' & y)') != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((f(x) & f(y)) | f(y))' = (f(x) | f(y)')) && (((y & x) | (f(x) | x')')' != 0) && ((({2}:bv[2] & f(x ^ y)') & (f(x)' & y)') != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((f(x) ^ {2}:bv[2]) | (f(x) & f(y))) != 0) && (((f(x ^ y) | x) & (f(x) & f(x ^ y))') = 0) && (((y & f(x ^ y))' & f(y)') != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((f(x) ^ {2}:bv[2]) | (f(x) & f(y))) != 0) && (((f(x ^ y) | x) & (f(x) & f(x ^ y))') = 0) && (((y & f(x ^ y))' & f(y)') != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all ex over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_ex_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] (((((f(x) | x') ^ {1}:bv[2]) != 0) || (((f(x ^ y) | f(y))' ^ (({2}:bv[2])' | f(y))) != 0)) && (((f(x) ^ ({1}:bv[2])') & (f(x) | {2}:bv[2])) = (f(y)' | ({2}:bv[2])')'))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (((((f(x) | x') ^ {1}:bv[2]) != 0) || (((f(x ^ y) | f(y))' ^ (({2}:bv[2])' | f(y))) != 0)) && (((f(x) ^ ({1}:bv[2])') & (f(x) | {2}:bv[2])) = (f(y)' | ({2}:bv[2])')'))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_1f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((g(y) ^ (x & y)) = 0) || (((g(y) & ({1}:bv[1])') | (x' | g(y))') = 0)) && (((f(x) ^ g(y)) & (y | f(x))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((g(y) ^ (x & y)) = 0) || (((g(y) & ({1}:bv[1])') | (x' | g(y))') = 0)) && (((f(x) ^ g(y)) & (y | f(x))) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_2f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((((x' | f(x))' ^ (g(y) | f(x))) = 0) || ((g(y) | f(x)') = f(x))) && (((f(x)' ^ x) | (y & g(y))) = 0) && ((g(y)' & (x | f(x))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((((x' | f(x))' ^ (g(y) | f(x))) = 0) || ((g(y) | f(x)') = f(x))) && (((f(x)' ^ x) | (y & g(y))) = 0) && ((g(y)' & (x | f(x))) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_3f
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((x & g(y)) & (x ^ y)) = 0) && (((({1}:bv[1] ^ y) & (x ^ f(x)')) = (f(x)' & x)') || (((x' ^ y) | g(y)) != 0)) && (((g(y) | y)' | f(x)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((x & g(y)) & (x ^ y)) = 0) && (((({1}:bv[1] ^ y) & (x ^ f(x)')) = (f(x)' & x)') || (((x' ^ y) | g(y)) != 0)) && (((g(y) | y)' | f(x)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_1t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((((x & {1}:bv[1]) ^ (f(x) | g(y))) = 0) || (((y' ^ x) | g(y)) = 0)) && (((f(x) & g(y)) & (x ^ f(x))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((((x & {1}:bv[1]) ^ (f(x) | g(y))) = 0) || (((y' ^ x) | g(y)) = 0)) && (((f(x) & g(y)) & (x ^ f(x))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_2t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] (((((g(y)' | f(x)) & f(x)') != 0) || (((y | x) & (g(y) & f(x))')' = 0)) && ((((y & x) & ({1}:bv[1] ^ f(x)))' = x') || (((x & y') | ({1}:bv[1] | f(x)')') = (f(x) & y'))))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] (((((g(y)' | f(x)) & f(x)') != 0) || (((y | x) & (g(y) & f(x))')' = 0)) && ((((y & x) & ({1}:bv[1] ^ f(x)))' = x') || (((x & y') | ({1}:bv[1] | f(x)')') = (f(x) & y'))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-henkin_bv1_3t
-	"sat ex f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1], y:bv[1] ((((x & g(y)) | f(x)) != 0) && (((f(x) ^ x)' & x) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1], y:bv[1] ((((x & g(y)) | f(x)) != 0) && (((f(x) ^ x)' & x) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_1f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] (((g(y)' | (g(y) & f(x)))' != 0) && ((((g(y) & f(x)) ^ (f(x) | g(y))) = (x & {2}:bv[2])) || (((f(x)' & g(y)) & ({1}:bv[2] & y'))' = 0)) && (((x | g(y)') ^ (x | f(x)))' != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] (((g(y)' | (g(y) & f(x)))' != 0) && ((((g(y) & f(x)) ^ (f(x) | g(y))) = (x & {2}:bv[2])) || (((f(x)' & g(y)) & ({1}:bv[2] & y'))' = 0)) && (((x | g(y)') ^ (x | f(x)))' != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_2f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] (((x' & (x | g(y))')' != 0) && (((f(x) | g(y)) | (f(x)' & y)) = 0) && ((g(y) & (f(x) & g(y)')') != 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] (((x' & (x | g(y))')' != 0) && (((f(x) | g(y)) | (f(x)' & y)) = 0) && ((g(y) & (f(x) & g(y)')') != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_3f
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((f(x)' = 0) && (((x | f(x)') & {2}:bv[2]) = (g(y)' ^ y')))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((f(x)' = 0) && (((x | f(x)') & {2}:bv[2]) = (g(y)' ^ y')))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_1t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] (((((f(x) | x) & (g(y)' & y')) = 0) || ((f(x) & (g(y) | y)) != 0)) && (((g(y)' ^ x) ^ (f(x) ^ y))' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] (((((f(x) | x) & (g(y)' & y')) = 0) || ((f(x) & (g(y) | y)) != 0)) && (((g(y)' ^ x) ^ (f(x) ^ y))' = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_2t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((g(y)' ^ x) ^ (y ^ f(x))) != 0) && ((g(y) ^ f(x)) != 0) && ((((g(y) & y) & (x | y)) = (y' | f(x))) || (((g(y) | x) ^ (g(y) | f(x)')) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((g(y)' ^ x) ^ (y ^ f(x))) != 0) && ((g(y) ^ f(x)) != 0) && ((((g(y) & y) & (x | y)) = (y' | f(x))) || (((g(y) | x) ^ (g(y) | f(x)')) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random henkin over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-henkin_bv2_3t
-	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2], y:bv[2] ((((y | g(y)) & (f(x)' | x')) = g(y)) && ((((x | y)' | (f(x) & y')) = 0) || (((x' | {1}:bv[2]) & (y | f(x))) != 0)))"
+	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((((y | g(y)) & (f(x)' | x')) = g(y)) && ((((x | y)' | (f(x) & y')) = 0) || (((x' | {1}:bv[2]) & (y | f(x))) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((f(f(x))' | (f(x')' | x')) = 0) && ((({1}:bv[1] & f(x')) ^ (f(x) | f(f(x))')) = (f(f(x)) ^ f(x'))) && ((((x & f(f(x))) ^ (f(f(x)) | f(x'))) != 0) || ((({1}:bv[1] | f(f(x))) ^ x') != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((f(f(x))' | (f(x')' | x')) = 0) && ((({1}:bv[1] & f(x')) ^ (f(x) | f(f(x))')) = (f(f(x)) ^ f(x'))) && ((((x & f(f(x))) ^ (f(f(x)) | f(x'))) != 0) || ((({1}:bv[1] | f(f(x))) ^ x') != 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((((x' | f(x)) & f(x')) = 0) || (((f(f(x)) | x')' | (f(x)' & f(f(x)))') = 0)) && ((f(x) | (f(x') & f(f(x))')) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((((x' | f(x)) & f(x')) = 0) || (((f(f(x)) | x')' | (f(x)' & f(f(x)))') = 0)) && ((f(x) | (f(x') & f(f(x))')) != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((f(x') ^ (x | f(f(x))))' != 0) && (((f(x') & x') & (f(x')' ^ f(f(x)))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((f(x') ^ (x | f(f(x))))' != 0) && (((f(x') & x') & (f(x')' ^ f(f(x)))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((((x ^ f(f(x))) & (x' & f(x')))' = 0) || ((f(f(x)) | (f(f(x)) | f(x'))) = 0)) && ((f(x') & (f(x) | f(f(x))))' = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((((x ^ f(f(x))) & (x' & f(x')))' = 0) || ((f(f(x)) | (f(f(x)) | f(x'))) = 0)) && ((f(x') & (f(x) | f(f(x))))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((({1}:bv[1] ^ f(f(x))) | (f(x) & x))' = 0) && (((f(x') & (f(x) & f(x'))) != 0) || ((f(x') | f(f(x))) != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((({1}:bv[1] ^ f(f(x))) | (f(x) & x))' = 0) && (((f(x') & (f(x) & f(x'))) != 0) || ((f(x') | f(f(x))) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-nested_apps_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all x:bv[1] (((({1}:bv[1])' ^ (f(f(x))' & f(x'))) != 0) || (((f(x')' & x)' | (f(f(x)) ^ x)) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all x:bv[1] (((({1}:bv[1])' ^ (f(f(x))' & f(x'))) != 0) || (((f(x')' & x)' | (f(f(x)) ^ x)) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((((x ^ {1}:bv[2]) & (f(x') & f(x))') = 0) || (((f(x') & f(x)) ^ f(x)') = (f(x) | f(f(x))))) && (((f(x) | f(x')) ^ (x | f(x)))' = (f(x') & f(x))') && (((f(x) ^ f(f(x))) & (f(x) | {1}:bv[2])') = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((((x ^ {1}:bv[2]) & (f(x') & f(x))') = 0) || (((f(x') & f(x)) ^ f(x)') = (f(x) | f(f(x))))) && (((f(x) | f(x')) ^ (x | f(x)))' = (f(x') & f(x))') && (((f(x) ^ f(f(x))) & (f(x) | {1}:bv[2])') = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((x | {1}:bv[2]) & (x & f(x)')) != 0) && (((({2}:bv[2] | f(x)) & (f(x') | f(f(x)))) = 0) || (((x | f(x')) | (({2}:bv[2])' | f(x))) = 0)) && ((f(f(x)) | (x & f(x))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((x | {1}:bv[2]) & (x & f(x)')) != 0) && (((({2}:bv[2] | f(x)) & (f(x') | f(f(x)))) = 0) || (((x | f(x')) | (({2}:bv[2])' | f(x))) = 0)) && ((f(f(x)) | (x & f(x))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(f(x))' ^ {1}:bv[2]) | (f(x) | {1}:bv[2])) = 0) && (((f(x) | f(x')) ^ (f(f(x)) & f(x')))' = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(f(x))' ^ {1}:bv[2]) | (f(x) | {1}:bv[2])) = 0) && (((f(x) | f(x')) ^ (f(f(x)) & f(x')))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] (((((f(x) | x)' ^ f(x'))' != 0) || (((f(f(x)) | f(x)) & (f(x) | x))' = 0)) && ((((f(x) | f(f(x)))' ^ (f(f(x)) & x))' = 0) || (((({2}:bv[2])' & {1}:bv[2]) | (f(x') & f(f(x)))') = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] (((((f(x) | x)' ^ f(x'))' != 0) || (((f(f(x)) | f(x)) & (f(x) | x))' = 0)) && ((((f(x) | f(f(x)))' ^ (f(f(x)) & x))' = 0) || (((({2}:bv[2])' & {1}:bv[2]) | (f(x') & f(f(x)))') = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((f(x)' | f(f(x))) | (f(f(x)) | f(x'))) = (x ^ f(x')')') && (((f(f(x)) & f(x)) | (f(x') & f(f(x))')) != 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((f(x)' | f(f(x))) | (f(f(x)) | f(x'))) = (x ^ f(x')')') && (((f(f(x)) & f(x)) | (f(x') & f(f(x))')) != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random nested apps over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-nested_apps_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all x:bv[2] ((((({1}:bv[2] ^ x') & (x | f(x))) = (f(x) ^ f(x')')') || (((f(x) ^ f(f(x))) | {1}:bv[2])' = 0)) && (((f(f(x)) & x) & (f(x) & f(f(x)))) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((((({1}:bv[2] ^ x') & (x | f(x))) = (f(x) ^ f(x')')') || (((f(x) ^ f(f(x))) | {1}:bv[2])' = 0)) && (((f(f(x)) & x) & (f(x) & f(f(x)))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_1f
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] (((f(g(x)) & (f(g(x)) & x)) = h(x)) && ((((g(x) & h(x)) & (x' | f(x)))' = 0) || (((f(x)' & x) | (x' & f(g(x)))) != 0)) && (((g(x) & f(x)') & (x | f(x))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] (((f(g(x)) & (f(g(x)) & x)) = h(x)) && ((((g(x) & h(x)) & (x' | f(x)))' = 0) || (((f(x)' & x) | (x' & f(g(x)))) != 0)) && (((g(x) & f(x)') & (x | f(x))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_2f
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] (((((g(x) & f(x)') | f(g(x))) = ({1}:bv[1] ^ f(x))') || (((g(x)' & f(x))' & (f(x) & f(g(x)))) = 0)) && (((({1}:bv[1] | f(x)) | (g(x) | x)) = 0) || (((f(g(x)) & h(x)) & (x ^ ({1}:bv[1])')')' = 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] (((((g(x) & f(x)') | f(g(x))) = ({1}:bv[1] ^ f(x))') || (((g(x)' & f(x))' & (f(x) & f(g(x)))) = 0)) && (((({1}:bv[1] | f(x)) | (g(x) | x)) = 0) || (((f(g(x)) & h(x)) & (x ^ ({1}:bv[1])')')' = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_1t
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] ((((f(x) ^ x)' ^ (g(x) | f(g(x)))) != 0) || (((f(g(x)) | h(x))' ^ (x | h(x))) = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] ((((f(x) ^ x)' ^ (g(x) | f(g(x)))) != 0) || (((f(g(x)) | h(x))' ^ (x | h(x))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_3f
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] ((((f(g(x)) & h(x)) & (g(x) | f(g(x))'))' = 0) && ((f(x)' = ({1}:bv[1] | h(x))) || (((g(x) ^ x') & (f(x)' | g(x)))' != 0)))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] ((((f(g(x)) & h(x)) & (g(x) | f(g(x))'))' = 0) && ((f(x)' = ({1}:bv[1] | h(x))) || (((g(x) ^ x') & (f(x)' | g(x)))' != 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_2t
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] (((g(x) & (x | f(g(x))))' = f(x)) || ((x' | h(x)') = 0))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] (((g(x) & (x | f(g(x))))' = f(x)) || ((x' | h(x)') = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-function_alternation_bv1_3t
-	"sat ex f:bf[1]<bv[1]> all g:bf[1]<bv[1]> ex h:bf[1]<bv[1]> all x:bv[1] (((((h(x) | f(g(x))) ^ x)' = 0) || (((({1}:bv[1])' | f(x)) & (g(x) & f(x))) != 0)) && (((f(g(x)) & f(x)) | (f(x) ^ h(x))) != 0))"
+	"sat ex f:bf<bv[1]>[1->1] all g:bf<bv[1]>[1->1] ex h:bf<bv[1]>[1->1] all x:bv[1] (((((h(x) | f(g(x))) ^ x)' = 0) || (((({1}:bv[1])' | f(x)) & (g(x) & f(x))) != 0)) && (((f(g(x)) & f(x)) | (f(x) ^ h(x))) != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_1f
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] (((f(x) & {2}:bv[2])' = 0) && (((h(x) | (g(x) ^ h(x))) != 0) || (((f(g(x)) | f(x)) & (({1}:bv[2])' ^ x)) != 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] (((f(x) & {2}:bv[2])' = 0) && (((h(x) | (g(x) ^ h(x))) != 0) || (((f(g(x)) | f(x)) & (({1}:bv[2])' ^ x)) != 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_2f
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] (((((x ^ {2}:bv[2]) | (f(x) ^ f(g(x))')') = (h(x) | x')) || ((h(x) & (x & {2}:bv[2])) = 0)) && ((x | (f(x) | x)) = 0) && (((x' ^ h(x)) | x) = 0))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] (((((x ^ {2}:bv[2]) | (f(x) ^ f(g(x))')') = (h(x) | x')) || ((h(x) & (x & {2}:bv[2])) = 0)) && ((x | (f(x) | x)) = 0) && (((x' ^ h(x)) | x) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_3f
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] (((f(x)' & (f(g(x)) | h(x)')) = (h(x) | f(g(x)))) && (((x & g(x)) | (h(x) | x')) = ({2}:bv[2] ^ h(x))))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] (((f(x)' & (f(g(x)) | h(x)')) = (h(x) | f(g(x)))) && (((x & g(x)) | (h(x) | x')) = ({2}:bv[2] ^ h(x))))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_1t
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] ((((h(x) | x') | (h(x) | {1}:bv[2])) = (f(x)' & h(x)')) && (((x ^ (x | h(x))) = 0) || (((f(g(x)) ^ h(x)) | (g(x) | {2}:bv[2])) != 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] ((((h(x) | x') | (h(x) | {1}:bv[2])) = (f(x)' & h(x)')) && (((x ^ (x | h(x))) = 0) || (((f(g(x)) ^ h(x)) | (g(x) | {2}:bv[2])) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_2t
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] ((((f(g(x)) & (h(x)' | x)') = 0) || (((h(x) | f(g(x))) ^ (f(x) ^ x)) = 0)) && ((((f(g(x))' | f(x))' | (f(g(x)) ^ x)') = 0) || (((h(x)' | f(x)') ^ (x & f(x)')) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] ((((f(g(x)) & (h(x)' | x)') = 0) || (((h(x) | f(g(x))) ^ (f(x) ^ x)) = 0)) && ((((f(g(x))' | f(x))' | (f(g(x)) ^ x)') = 0) || (((h(x)' | f(x)') ^ (x & f(x)')) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random function alternation over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-function_alternation_bv2_3t
-	"sat ex f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ex h:bf[1]<bv[2]> all x:bv[2] (((((h(x) & f(g(x))) & (h(x) & g(x))) = 0) || (((f(x) & f(g(x))) & g(x)') = (h(x) | f(x))')) && ((((f(x) & h(x)')' ^ (x | f(x))) = 0) || ((g(x) | (g(x) | h(x))) = 0)))"
+	"sat ex f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] ex h:bf<bv[2]>[1->1] all x:bv[2] (((((h(x) & f(g(x))) & (h(x) & g(x))) = 0) || (((f(x) & f(g(x))) & g(x)') = (h(x) | f(x))')) && ((((f(x) & h(x)')' ^ (x | f(x))) = 0) || ((g(x) | (g(x) | h(x))) = 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_1f
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((f(x)' & g(x))' & (g(x) | g(y))') = 0) || ((({1}:bv[1] & g(x)) ^ (x | f(x))) = y')) && (((y | f(x)) & f(x))' = 0))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((f(x)' & g(x))' & (g(x) | g(y))') = 0) || ((({1}:bv[1] & g(x)) ^ (x | f(x))) = y')) && (((y | f(x)) & f(x))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_1t
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((f(x) | x) ^ y) = g(x)) || (((f(x) & {1}:bv[1]) ^ (g(x) | y))' = g(y))) && (((g(x)' & ({1}:bv[1])') | (f(x) & y)') != 0))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((f(x) | x) ^ y) = g(x)) || (((f(x) & {1}:bv[1]) ^ (g(x) | y))' = g(y))) && (((g(x)' & ({1}:bv[1])') | (f(x) & y)') != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_2f
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] ((((g(x) ^ ({1}:bv[1])') & (y & {1}:bv[1])) = 0) && (((x | g(y)')' ^ (g(x) & ({1}:bv[1])'))' = 0) && (((g(x) & g(y)) | f(x)') != 0) && ((g(x) ^ (y | g(y)))' = 0))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] ((((g(x) ^ ({1}:bv[1])') & (y & {1}:bv[1])) = 0) && (((x | g(y)')' ^ (g(x) & ({1}:bv[1])'))' = 0) && (((g(x) & g(y)) | f(x)') != 0) && ((g(x) ^ (y | g(y)))' = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_2t
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((g(y) | g(x)') & (g(x)' | f(x)))' != 0) || ((y & ({1}:bv[1] & g(y))) = 0)) && (((g(y) & (g(x) & f(x))') != 0) || ((g(y)' | (g(y) & f(x))) != 0)))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((g(y) | g(x)') & (g(x)' | f(x)))' != 0) || ((y & ({1}:bv[1] & g(y))) = 0)) && (((g(y) & (g(x) & f(x))') != 0) || ((g(y)' | (g(y) & f(x))) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_3f
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] (((((g(y) & x) & (x & g(x))) = 0) || (((y' | g(x)') | (f(x) | x)) = 0)) && ((f(x)' | (y | g(x))')' = (g(x) & x')) && (((f(x) | ({1}:bv[1])') & (g(y)' & {1}:bv[1])) = 0))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] (((((g(y) & x) & (x & g(x))) = 0) || (((y' | g(x)') | (f(x) | x)) = 0)) && ((f(x)' | (y | g(x))')' = (g(x) & x')) && (((f(x) | ({1}:bv[1])') & (g(y)' & {1}:bv[1])) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv1_3t
-	"sat all f:bf[1]<bv[1]> ex g:bf[1]<bv[1]> all x:bv[1] ex y:bv[1] ((((y ^ g(x))' | (g(y) | f(x))) != 0) || (((g(x)' & f(x)') | (y' ^ g(y))) != 0))"
+	"sat all f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] ((((y ^ g(x))' | (g(y) | f(x))) != 0) || (((g(x)' & f(x)') | (y' ^ g(y))) != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_1f
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] (((((g(y) | y)' & (x ^ g(x))) != 0) || (((x & f(x)) | (f(x) | {1}:bv[2])) = 0)) && (((x | f(x)') & (g(x) | f(x))) = g(y)'))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (((((g(y) | y)' & (x ^ g(x))) != 0) || (((x & f(x)) | (f(x) | {1}:bv[2])) = 0)) && (((x | f(x)') & (g(x) | f(x))) = g(y)'))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_2f
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((g(y) & g(x)) & ({1}:bv[2] & ({2}:bv[2])')') = 0) && (((x | {2}:bv[2]) & (f(x) & g(x))) = ({2}:bv[2] & g(x))') && ((g(y) & (x | g(x))) = 0))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((g(y) & g(x)) & ({1}:bv[2] & ({2}:bv[2])')') = 0) && (((x | {2}:bv[2]) & (f(x) & g(x))) = ({2}:bv[2] & g(x))') && ((g(y) & (x | g(x))) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_3f
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((x | f(x))' | x)' = g(x)) && (g(y)' = 0) && ((((g(y) ^ ({1}:bv[2])') & (g(y) | g(x))')' = 0) || (((g(y) & g(x)) & (y ^ g(x))) != 0)))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((x | f(x))' | x)' = g(x)) && (g(y)' = 0) && ((((g(y) ^ ({1}:bv[2])') & (g(y) | g(x))')' = 0) || (((g(y) & g(x)) & (y ^ g(x))) != 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_1t
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((f(x) & g(y)) ^ (g(y) & g(x))') != 0) || (((g(x) | f(x)) ^ (g(x) ^ f(x))) = 0))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((f(x) & g(y)) ^ (g(y) & g(x))') != 0) || (((g(x) | f(x)) ^ (g(x) ^ f(x))) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_2t
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((y ^ f(x)) | (y & x'))' = g(y)) && (((g(y) | y) | (x' | g(x))) != 0))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((y ^ f(x)) | (y & x'))' = g(y)) && (((g(y) | y) | (x' | g(x))) != 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random all f ex g over bv[2]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_cegar-all_f_ex_g_bv2_3t
-	"sat all f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> all x:bv[2] ex y:bv[2] ((((f(x) | (g(y) ^ g(x))') != 0) || (((f(x) & x) & (f(x)' | g(x))) = (y | g(y)))) && (((x' | {2}:bv[2])' | (g(y)' ^ f(x)))' = 0))"
+	"sat all f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] ((((f(x) | (g(y) ^ g(x))') != 0) || (((f(x) & x) & (f(x)' | g(x))) = (y | g(y)))) && (((x' | {2}:bv[2])' | (g(y)' ^ f(x)))' = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_1f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] (((({1}:bv[1] | x')' & (f(y,z) & x)) = 0) && (((z & f(z,x))' & (f(x,y) | f(y,z))) = 0) && ((x & (f(x,y) & z)) = (f(z,x) & z)) && (((z' ^ f(y,z)) | (f(x,y) | {1}:bv[1])) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] (((({1}:bv[1] | x')' & (f(y,z) & x)) = 0) && (((z & f(z,x))' & (f(x,y) | f(y,z))) = 0) && ((x & (f(x,y) & z)) = (f(z,x) & z)) && (((z' ^ f(y,z)) | (f(x,y) | {1}:bv[1])) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_2f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] (((({1}:bv[1])' | (f(y,z) | f(x,y))) = y) && ((((f(z,x)' | f(x,y)) ^ (f(y,z) | f(x,y))) != 0) || (((y' | f(x,y))' ^ (z & f(y,z)))' = 0)) && (((f(x,y) & y') | (f(y,z) | x)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] (((({1}:bv[1])' | (f(y,z) | f(x,y))) = y) && ((((f(z,x)' | f(x,y)) ^ (f(y,z) | f(x,y))) != 0) || (((y' | f(x,y))' ^ (z & f(y,z)))' = 0)) && (((f(x,y) & y') | (f(y,z) | x)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_3f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] ((((f(y,z) ^ x) & (x & f(z,x))') = 0) && (((f(x,y) & y) ^ (f(y,z)' | x)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] ((((f(y,z) ^ x) & (x & f(z,x))') = 0) && (((f(x,y) & y) ^ (f(y,z)' | x)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_1t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] ((((f(y,z) ^ f(x,y))' & (f(y,z) | z)) = f(x,y)) && (((x & (x' | f(x,y))) != 0) || (((f(x,y)' ^ f(z,x))' ^ (z ^ f(y,z)))' = 0)) && (((z & f(y,z)')' ^ z) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] ((((f(y,z) ^ f(x,y))' & (f(y,z) | z)) = f(x,y)) && (((x & (x' | f(x,y))) != 0) || (((f(x,y)' ^ f(z,x))' ^ (z ^ f(y,z)))' = 0)) && (((z & f(y,z)')' ^ z) = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_2t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] ((((f(z,x) ^ f(y,z)) | (f(y,z)' ^ x')) = 0) || (((f(x,y) ^ f(y,z)) ^ (x & f(y,z)))' = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] ((((f(z,x) ^ f(y,z)) | (f(y,z)' ^ x')) = 0) || (((f(x,y) ^ f(y,z)) ^ (x & f(y,z)))' = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary swap over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_swap_bv1_3t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1] ex z:bv[1] (((((y ^ f(y,z)) | (z & x'))' != 0) || ((f(x,y) & (x | y)') = 0)) && (f(y,z)' = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1] ex z:bv[1] (((((y ^ f(y,z)) | (z & x'))' != 0) || ((f(x,y) & (x | y)') = 0)) && (f(y,z)' = 0))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_1f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((z' ^ f(x,y))' | (f(y,z)' & z)) != 0) && ((((f(x,z)' | f(x,y)) & (x | f(x,z))) = z') || (((f(x,z) & z) | (f(x,z)' ^ f(y,z)'))' = 0)) && (((f(x,z) & y) & (f(x,y) & x')')' != 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] ((((z' ^ f(x,y))' | (f(y,z)' & z)) != 0) && ((((f(x,z)' | f(x,y)) & (x | f(x,z))) = z') || (((f(x,z) & z) | (f(x,z)' ^ f(y,z)'))' = 0)) && (((f(x,z) & y) & (f(x,y) & x')')' != 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_2f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y)' | {1}:bv[1]) | (f(x,z) | {1}:bv[1])) = 0) && (((x | (f(x,y) ^ f(x,z))) = (f(x,y) | ({1}:bv[1])')) || ((f(y,z) & {1}:bv[1]) = 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y)' | {1}:bv[1]) | (f(x,z) | {1}:bv[1])) = 0) && (((x | (f(x,y) ^ f(x,z))) = (f(x,y) | ({1}:bv[1])')) || ((f(y,z) & {1}:bv[1]) = 0)))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_3f
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) | x) | (x' & f(x,z))) = 0) && ((f(y,z) | (f(y,z) & x)) = 0))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) | x) | (x' & f(x,z))) = 0) && ((f(y,z) | (f(y,z) & x)) = 0))"
 	": F" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_1t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] (((((f(y,z) & z) & (z & y)) = 0) || (((f(x,z)' ^ f(y,z)) & (y | x)') = 0)) && ((((f(x,y) ^ y) ^ (f(y,z) | x)) != 0) || ((f(x,y) & (f(x,z) & z')) = (f(y,z) | x))))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] (((((f(y,z) & z) & (z & y)) = 0) || (((f(x,z)' ^ f(y,z)) & (y | x)') = 0)) && ((((f(x,y) ^ y) ^ (f(y,z) | x)) != 0) || ((f(x,y) & (f(x,z) & z')) = (f(y,z) | x))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_2t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) ^ (f(x,z)' ^ x)) = 0) || (((f(y,z) ^ f(x,z)) | (z' & f(x,y))) = (z' | y))) && ((((f(y,z) & f(x,z)) & (f(x,y) | x)') != 0) || (((y ^ x) | (f(y,z) & f(x,y))) = (x' | f(y,z)))))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) ^ (f(x,z)' ^ x)) = 0) || (((f(y,z) ^ f(x,z)) | (z' & f(x,y))) = (z' | y))) && ((((f(y,z) & f(x,z)) & (f(x,y) | x)') != 0) || (((y ^ x) | (f(y,z) & f(x,y))) = (x' | f(y,z)))))"
 	": T" NO_TRACE TIMEOUT 120)
 
 # random binary three over bv[1]: a universal separates applications that can coincide; answer by enumeration of every element and function over bv[1]
 add_repl_test(so_indep_cegar-binary_three_bv1_3t
-	"sat ex f:bf[2]<bv[1]> all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) | (f(x,y) & f(y,z))) = 0) || ((({1}:bv[1] & x) | f(y,z)) != 0)) && ((((x ^ {1}:bv[1])' ^ f(x,y)) = 0) || (((f(x,y) | f(x,z)) & z) != 0)))"
+	"sat ex f:bf<bv[1]>[2->1] all x:bv[1], y:bv[1], z:bv[1] ((((f(x,y) | (f(x,y) & f(y,z))) = 0) || ((({1}:bv[1] & x) | f(y,z)) != 0)) && ((((x ^ {1}:bv[1])' ^ f(x,y)) = 0) || (((f(x,y) | f(x,z)) & z) != 0)))"
 	": T" NO_TRACE TIMEOUT 120)

@@ -1211,7 +1211,7 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 // -----------------------------------------------------------------------------
 // Top-level entry point.
 
-// The declared types inside the types of functions and operators, `bf[2]<A>` and
+// The declared types inside the types of functions and operators, `bf<A>[2->1]` and
 // `hemi<A,B>`: an alias is replaced by its base type; a tuple type is no Boolean
 // algebra whose elements a function takes one by one.
 template <NodeType node>
