@@ -4009,6 +4009,8 @@ struct data_game_step_provider : step_provider<node> {
 	// bodies apart until reset or a revision with a different clock.
 	htref initial, repeating;
 	size_t first_steps = 0;
+	// A rule already known to ask the same at every step.
+	bool uniform = false;
 	const char* restart_error = nullptr;
 	tref from_start() const {
 		if (!initial) return spec->get();
@@ -8859,10 +8861,14 @@ static void keep_initial_stages(
 	bool earlier = false;
 	for (const auto* p : before) {
 		if (p->restart_error) return unavailable(p->restart_error);
-		earlier = earlier || p->initial || has_start(p->spec->get());
+		earlier = earlier || p->initial || (!p->uniform && has_start(p->spec->get()));
 	}
 	if (!earlier && !has_start(update) && (!live || std::ranges::none_of(
-		live->rules, [](const auto& rule) { return rule.asks.size() > 1; }))) return;
+		live->rules, [](const auto& rule) { return rule.asks.size() > 1; })))
+	{
+		if (live) for (auto& p : players) p->uniform = true;
+		return;
+	}
 	// The quote of a single remaining stage has no lower bound of its
 	// own. Its strategy already starts at the step of the update.
 	auto bound = [&](size_t i) {
@@ -8898,12 +8904,14 @@ static void keep_initial_stages(
 		}
 	}
 	// With one clock, the stages of the run count from the update.
-	// Fixed steps in a rule body have already become stage bounds.
-	if (live && !earlier && !start_lookback<node>(update)
-		&& !tau::get(update).find_top([](tref x) {
-			return is<node, tau::ctnvar>(x)
-				&& tau::get(x).get_string() == run_time_variable;
-		}))
+	// Fixed steps in a rule body have already become stage bounds. An
+	// input before the update can have been replaced by what was read.
+	if (live && !earlier && !tau::get(update).find_top([](tref x) {
+		if (is<node, tau::ctnvar>(x)) return tau::get(x).get_string() == run_time_variable;
+		if (!is_child<node, tau::io_var>(x)) return false;
+		if (is_io_initial<node>(x)) return get_io_time_point<node>(x) < 0;
+		return is_input_stream<node>(x) && get_io_var_shift<node>(x) > 0;
+	}))
 	{
 		for (size_t i = 0; i < players.size(); ++i) {
 			const auto& p = players[i];

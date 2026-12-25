@@ -286,8 +286,10 @@ written with, including its fixed steps and deadlines. Where two rules
 ask for different values, the newer rule decides.
 
 `keep_initial_stages` keeps independent statements, including goals,
-on their own clocks. With just the update's clock, the stages already
-computed for the run can be counted from zero. For successive rules
+on their own clocks. A rule known to ask the same at every step needs
+no scan for clocks at the next update. With just the update's clock,
+the stages already computed for the run can be counted from zero when
+they do not depend on inputs read before the update. For successive rules
 opening at the same step, the first body and the repeating body stay
 apart until reset. Where the clocks cross, the rules meet at step zero
 while both bodies are available. A fixed read that the revised stages
