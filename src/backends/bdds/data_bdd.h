@@ -308,9 +308,13 @@ struct data_bdd {
 		};
 		return go(a);
 	}
+	// `v ? hi : lo`, where these may read variables before v.
+	id choice(uint32_t v, id lo, id hi) {
+		return v < nodes[lo].var && v < nodes[hi].var ? mk(v, lo, hi)
+			: ite(var(v), hi, lo);
+	}
 	// Every variable v of `a` renamed to[v]; false in `ok` when to[v] is
-	// `leaf`. The renaming must keep the order of the variables it meets.
-	// It ends with the first variable that fails and with a full table: the
+	// `leaf`. It ends with the first variable that fails and with a full table: the
 	// result has no meaning then, and nothing more is remembered of the
 	// nodes walked, so the walk would take each path to a node again.
 	id rename(id a, const std::vector<uint32_t>& to, bool& ok) {
@@ -324,7 +328,8 @@ struct data_bdd {
 				ok = false;
 				return F;
 			}
-			const id r = mk(to[x.var], go(x.lo), go(x.hi));
+			const id lo = go(x.lo), hi = go(x.hi);
+			const id r = choice(to[x.var], lo, hi);
 			seen.emplace(n, r);
 			return r;
 		};
@@ -404,7 +409,7 @@ struct data_bdd {
 				return F;
 			}
 			const id lo = go(x.lo), hi = go(x.hi);
-			const id r = mk(to[x.var], lo, hi);
+			const id r = choice(to[x.var], lo, hi);
 			if (ok && !full) remember(op, n, F, r);
 			return r;
 		};
