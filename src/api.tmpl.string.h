@@ -388,8 +388,6 @@ result<tref> api<node>::parse_as_written(const std::string& expr, bool check_tim
 {
 	result<tref> r;
 	auto fot = [&expr, check_time, facts] {
-		// The decision procedures read the warm-up of each clause before
-		// the construction hooks run (pin_written_warm_ups).
 		use_hooks_guard<node> hooks_off(false);
 		return read_formula_or_term<node>(expr, true, check_time, false,
 			facts);
@@ -447,16 +445,7 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// simplification below could fold a refused name away.
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
-	using tt = typename tau::traverser;
-	tref fm = tau::get(spec).is(tau::spec)
-		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
-	// Applying definitions builds the formula again, which can fold away
-	// the comparison that carries the start of a statement before
-	// prepare_realizability keeps it (pin_written_warm_ups): without
-	// definitions the formula is taken as written.
-	if (!fm || !defs.rec_relations.empty()) {
-		TAU_TRY(fm, nso_rr_apply<node>(defs));
-	}
+	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	// The formula realizable decides (realizability_target, whose checks
 	// of the spec as written are made above), so that the circuit and the
 	// machine read it as realizable and run do, normalized, not merely

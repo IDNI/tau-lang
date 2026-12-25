@@ -748,8 +748,7 @@ struct api {
 	static result<tref> get_spec(const std::string& spec);
 	/// get_spec() without the construction hooks: types inferred, every
 	/// literal kept as written, for the procedures that decide or run it
-	/// (sat, realizable, valid, get_interpreter, unsat_core), which keep
-	/// the warm-up of each clause (pin_written_warm_ups) and fold it
+	/// (sat, realizable, valid, get_interpreter, unsat_core), which fold it
 	/// themselves.
 	static result<tref> get_spec_as_written(const std::string& spec);
 	/// @copydoc get_spec
@@ -1139,9 +1138,9 @@ struct api {
 	 * already checked, such as the core unsat_core found or the bit
 	 * specification of an AIGER export.
 	 *
-	 * The streams Tau names itself, a program set's hidden streams (w_ps...)
-	 * and the marker of a kept warm-up (o__warmup), bear the names `run`
-	 * refuses from the user, so such a specification is not checked again.
+	 * The streams Tau names itself, a program set's hidden streams (w_ps...),
+	 * bear names `run` refuses from the user, so such a specification is not
+	 * checked again.
 	 */
 	static result<bool> decide_realizable(tref spec);
 	/**
@@ -1161,8 +1160,7 @@ struct api {
 	 * same code (invalid_argument) and offending name. Every stream of
 	 * @p spec is read as the
 	 * user's: what Tau builds of the input (a program set's compiled
-	 * specification, a prepared formula with the marker of a kept warm-up)
-	 * is decided by decide_realizable() and its kin, unchecked. A term of
+	 * specification) is decided by decide_realizable() and its kin, unchecked. A term of
 	 * type tau (the set of programs it denotes), which `run` reads itself,
 	 * is taken.
 	 * The REPL's `ltl` asks both before it explains a specification.
@@ -1189,9 +1187,8 @@ struct api {
 	 * refused too.
 	 */
 	static result<tref> bit_spec(const std::string& spec);
-	/// The formula realizable(spec) decides: the spec simplified with the
-	/// warm-ups it is written with, its always statements merged into one
-	/// always part, then normalized. The REPL's `ltl` explains this one.
+	/// The formula realizable(spec) decides: the spec simplified, its always
+	/// statements merged into one always part, then normalized. The REPL's `ltl` explains this one.
 	static result<tref> realizability_target(tref spec);
 	/// The formula the decision procedures get from a prepared spec:
 	/// realizability_target() after its prefix. The self-check reads the
@@ -1857,20 +1854,14 @@ struct api {
 	/// simplify() without the construction hooks: types inferred, every
 	/// literal kept as written.
 	static result<tref> simplify_as_written(tref expr);
-	/// The main formula of @p expr (a formula or a spec root) with the
-	/// warm-up of each clause kept at its lookback as written
-	/// (pin_written_warm_ups). With @p negate the clauses are read under
-	/// a negation, for a procedure that decides the negation of @p expr.
-	static result<tref> pin_main(tref expr, bool negate = false);
-	/// simplify_as_written(), pin_main() and the construction hooks. The
+	/// simplify_as_written() and the construction hooks. The
 	/// registered definitions (get_definition) that @p expr calls are typed
 	/// with it: a formula or a term comes back with them applied, a spec
 	/// root whose main is a formula with them among its own definitions,
 	/// which it keeps for a head it defines itself. The prefix of the
 	/// decision procedures: a formula or a term with a call that no
 	/// definition applies to is refused (refuse_unresolved_calls).
-	static result<tref> simplify_keeping_warm_ups(tref expr,
-		bool negate = false);
+	static result<tref> simplify_keeping_warm_ups(tref expr);
 
 private:
 	/// Apply the rules in force for apply_defs() or apply_all_defs().
@@ -1905,8 +1896,7 @@ private:
 		bool check_time = false, typename tree<node>::facts_place facts
 			= tree<node>::facts_place::refused);
 	/// get_formula_or_term() without the construction hooks, for the
-	/// decision procedures, which keep the warm-ups as written; an input
-	/// that is no formula or term, a spec with definitions, reads through
+	/// decision procedures; an input that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr,
 		bool check_time = true, typename tree<node>::facts_place facts

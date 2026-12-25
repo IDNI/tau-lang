@@ -8710,9 +8710,7 @@ static bool atoms_in_one_closed_group(
 // formulas over it (formula_regions::closed_type). Its owner decides the
 // questions over its group (closed_group_of) whole: over all its types
 // when it decides a formula over several of them at once, as bv does over
-// several widths (the warm-up marker of pin_written_warm_ups, a stream of
-// the Boolean carrier type, sits beside the streams of a specification
-// that reads an earlier step). Streams of other groups may sit beside
+// several widths. Streams of other groups may sit beside
 // them when no comparison reads two groups: the regions then decide each
 // question group by group (closed_group_split), and give no moves to
 // play. An uninterpreted constant the atoms read counts as a stream of

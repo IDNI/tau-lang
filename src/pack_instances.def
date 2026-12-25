@@ -434,7 +434,6 @@ TAU_PACK_INST(4275086117, 3901, idni::diagnostics::result<std::optional<std::map
 TAU_PACK_INST(1200996673, 5312, idni::diagnostics::result<std::optional<std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>>>> idni::tau_lang::pack_solve_extreme<TAU_PACK_NODE, std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>>, long const*>(unsigned long, long const*, bool, std::vector<long const*, std::allocator<long const*>> const&))
 TAU_PACK_INST(707359391, 45976, struct idni::tau_lang::path_sweep<TAU_PACK_NODE, false>)
 TAU_PACK_INST(3798589988, 53943, struct idni::tau_lang::path_sweep<TAU_PACK_NODE, true>)
-TAU_PACK_INST(2192555316, 20877, idni::diagnostics::result<long const*> idni::tau_lang::pin_written_warm_ups<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2596209501, 11278, idni::tau_lang::continuation_schedule_plan<TAU_PACK_NODE> idni::tau_lang::plan_continuation_schedule<TAU_PACK_NODE>(long const*, int, int))
 TAU_PACK_INST(2894039742, 8461, idni::diagnostics::result<long const*> idni::tau_lang::pnf<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(3917053124, 8061, idni::diagnostics::result<long const*> idni::tau_lang::pointwise_revision_temporal<TAU_PACK_NODE>(long const*, long const*, int, int))

@@ -1097,28 +1097,8 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& !realizability_has_game_operators<node>(fm) && no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
-		// A part of a split conjunction starts at the lookback its
-		// anchor reads (ltl_output_groups), a tautology the Tau fixpoints
-		// fold before they read the lookback: the part would start at
-		// its own lookback, and a time constraint or a fixed step in it
-		// be asked too early. Its warm-up is pinned as that of a written
-		// formula is.
-		auto by_fixpoints = [&]() -> result<bool> {
-			result<bool> s;
-			tref decided = fm;
-			if (ltl_compositional_part) {
-				auto pinned = s.merge_take(
-					pin_written_warm_ups<node>(fm));
-				if (!pinned) return pass_on_no_verdict(s);
-				decided = *pinned;
-			}
-			auto sat = s.merge_take(is_tau_formula_sat<node>(decided,
-				start_time, output));
-			if (!sat) return pass_on_no_verdict(s);
-			return s.with_value(*sat);
-		};
 		const size_t held = env_counter_strategies_held();
-		auto safety = by_fixpoints();
+		auto safety = is_tau_formula_sat<node>(fm, start_time, output);
 		if (safety.has_value()) {
 			count_ltl_route("fixpoints");
 			const bool verdict = safety.value();
@@ -1750,10 +1730,8 @@ static size_t undecided_parts(tref fm) {
 // decided whole. With an input it is not: x may depend on inputs still to come, so where
 // S(o[0]) has no program, `ex x S(x)` can have one.
 //
-// A replaced comparison leaves `x = x`, or its negation, on its deepest read, so that
-// each statement keeps the step it is asked from (pin_written_warm_ups). A past
-// operator is monotone in its operands as well. Over infinite traces an operand that
-// reads back starts for itself, so a part below one that does is not replaced. A
+// A past operator is monotone in its operands as well. Over infinite traces an operand
+// that reads back starts for itself, so a part below one that does is not replaced. A
 // program that reads the update stream or its own text plays @p fm, not a formula
 // that implies it: an update revises what was written.
 //
@@ -1785,19 +1763,6 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 	const bool_carrier_scope<node> carrier(fm);
 	const size_t carrier_type =
 		get_ba_type_id<node>(bool_carrier_type<node>());
-	auto comparison = [&](tref n) -> tref {
-		tref deepest = nullptr;
-		// over finite traces every statement is asked from step 0
-		if (!finite) for (tref v : tau::get(n).select_top(
-			is_child<node, tau::io_var>))
-				if (!is_io_initial<node>(v) && (!deepest
-					|| get_io_var_shift<node>(v)
-						> get_io_var_shift<node>(deepest))) deepest = v;
-		if (!deepest) return value ? tau::_T() : tau::_F();
-		const tref x = tau::get(tau::bf, deepest);
-		const tref same = tau::build_bf_eq(x, x);
-		return value ? same : tau::build_wff_neg(same);
-	};
 	// The value of the quantifier @p q, or of its negation, as an output: at
 	// the step it is asked at, or at step 0 outside every temporal operator.
 	// `ex x a` is `!(all x !a)`, so both have one output, and so have two texts
@@ -1969,22 +1934,14 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 		}
 		default: break;
 		}
-		if (is_atomic_fm<node>(n)) return comparison(n);
+		if (is_atomic_fm<node>(n)) return value ? tau::_T() : tau::_F();
 		possible = false;
 		return n;
 	};
-	tref out = nullptr;
-	{
-		// a hook would fold what keeps the start of a statement
-		use_hooks_guard<node> hooks_off(false);
-		out = put(fm, false, {}, {}, false);
-	}
+	const tref out = put(fm, false, {}, {}, false);
 	// with one input each this is the question before
 	if (!possible || (moves > 1 && !several)) return nullptr;
-	auto pinned = pin_written_warm_ups<node>(out);
-	if (!pinned.has_value()) return nullptr;
-	auto normal = normalizer_keeping_parts<node>(
-		tau::reget(pinned.value()), true);
+	auto normal = normalizer_keeping_parts<node>(tau::reget(out));
 	if (!normal.has_value()) return nullptr;
 	LOG_DEBUG << "With the undecided parts " << LOG_VAL(value) << ": "
 		<< LOG_FM(normal.value());

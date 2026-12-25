@@ -901,8 +901,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		c.output_names.end());
 	// Each output of the formula is named exactly once by the circuit
 	// written: an output with no value leaves its clauses open, which no
-	// step would read as broken. (Bookkeeping streams, the start a clause
-	// keeps (o__warmup) and those whose names start with `_`, are no outputs
+	// step would read as broken. (Bookkeeping streams, whose names start with `_`, are no outputs
 	// of the circuit written, see aiger_of: they take their values from the
 	// whole circuit, as below.)
 	{

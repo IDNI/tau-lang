@@ -195,8 +195,8 @@ trefs ltl_output_groups(tref fm) {
 			conjuncts);
 		for (tref c : conjuncts) pieces.push_back({ c, true });
 	}
-	// The pieces joined by a shared output or a shared constant; inputs and
-	// the warm-up marker of pin_written_warm_ups join none.
+	// The pieces joined by a shared output or a shared constant; inputs join
+	// none.
 	std::vector<size_t> parent(pieces.size());
 	std::iota(parent.begin(), parent.end(), 0);
 	auto find = [&](size_t i) {
@@ -204,19 +204,12 @@ trefs ltl_output_groups(tref fm) {
 		return i;
 	};
 	std::map<std::string, size_t> owner;
-	std::vector<bool> marker_only(pieces.size(), false);
 	for (size_t i = 0; i < pieces.size(); ++i) {
-		bool marker_read = false, other_read = false;
 		for (tref v : io_vars(pieces[i].fm)) {
-			const std::string name = get_var_name<node>(v);
-			if (name == "o__warmup") { marker_read = true; continue; }
-			other_read = true;
 			if (tau::get(v).is_input_variable()) continue;
-			auto [it, fresh] = owner.emplace(name, i);
+			auto [it, fresh] = owner.emplace(get_var_name<node>(v), i);
 			if (!fresh) parent[find(i)] = find(it->second);
 		}
-		// a piece that is the marker alone gives way to the anchor below
-		marker_only[i] = pieces[i].in_always && marker_read && !other_read;
 		const auto rigid = rigid_names<node>(pieces[i].fm);
 		if (!rigid) return {};
 		for (const auto& name : *rigid) {
@@ -226,8 +219,7 @@ trefs ltl_output_groups(tref fm) {
 		}
 	}
 	std::map<size_t, std::vector<size_t>> groups;
-	for (size_t i = 0; i < pieces.size(); ++i)
-		if (!marker_only[i]) groups[find(i)].push_back(i);
+	for (size_t i = 0; i < pieces.size(); ++i) groups[find(i)].push_back(i);
 	if (groups.size() < 2) return {};
 	use_hooks_guard<node> hooks_off(false);
 	auto conjunction = [](const trefs& fms) {
@@ -289,7 +281,7 @@ trefs ltl_copies_over_time(tref fm) {
 	for (tref v : io_vars(fm)) {
 		const std::string name = get_var_name<node>(v);
 		if (is_ltl_guard_stream(name) || is_program_set_stream(name)
-			|| name == "o__warmup" || forward_offset<node>(v) > 0
+			|| forward_offset<node>(v) > 0
 			|| (is_io_initial<node>(v)
 				&& get_io_time_point<node>(v) < 0)) return {};
 	}

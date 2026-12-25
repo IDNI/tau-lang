@@ -1145,8 +1145,7 @@ result<bool> interpreter<node>::build_outputs(
 	// the longest name among the streams built for the console, so the
 	// padding depends on this build's streams alone, not on what was
 	// constructed earlier in the process.
-	// A remapped output (a table program's warm-up, `o__warmup`, kept in
-	// a vector) and an excluded one print no label: a table interpreter
+	// A remapped output and an excluded one print no label: a table interpreter
 	// is given them with the console ones (make_table_interpreter), where
 	// `run` leaves them out (collect_output_streams).
 	size_t label_width = 0;
@@ -3146,8 +3145,7 @@ static tref fixed_copy_event(tref fm) {
 	return tau::build_wff_always(at.value());
 }
 
-// A revision has already read the steps before it. At the start of a
-// run the normal form keeps the starts of parts it separates. The direct
+// The direct
 // fixpoint route plays the original formula, whose normal form can need
 // more events than the route can represent.
 template <NodeType node>
@@ -3155,7 +3153,7 @@ result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
 	if (from_its_start && (tree<node>::get(applied).is(tree<node>::bf)
 		|| fixpoint_route_plays<node>(applied)))
 			return result<tref>{}.with_value(applied);
-	return normalizer_keeping_parts<node>(applied, from_its_start);
+	return normalizer_keeping_parts<node>(applied);
 }
 
 template <NodeType node>
@@ -4312,7 +4310,6 @@ struct composite_step_provider : step_provider<node> {
 			TAU_TRY(auto out, part->produce(step_spec, memory, time_point,
 				formula_time_point));
 			if (!out) return r.with_value(std::nullopt);
-			// the warm-up marker is the one output two parts share
 			for (auto& [var, value] : *out) all.emplace(var, value);
 		}
 		return r.with_value(std::optional<solution<node>>(std::move(all)));
@@ -11572,35 +11569,6 @@ result<update_preview<node>> interpreter<node>::preview(tref psi) {
 	return told(std::move(lost));
 }
 
-// The statement @p s, asked from step @p step on, as it shows. The marker of a
-// warm-up that was written (pin_written_warm_ups) says that a statement starts
-// later: a goal says that with a time constraint, and an always statement, whose
-// start its reads tell, says nothing in its place.
-template <NodeType node>
-static tref without_warm_up_marker(tref s, const int_t step) {
-	using tau = tree<node>;
-	const bool every = tau::get(s).child_is(tau::wff_always);
-	subtree_map<node, tref> shown;
-	for (tref c : tau::get(s).select_top([](tref n) {
-		return is_child<node, tau::bf_eq>(n)
-			|| is_child<node, tau::bf_neq>(n); }))
-	{
-		tref v = tau::get(c).find_top(is_child<node, tau::io_var>);
-		if (!v || get_var_name<node>(v) != "o__warmup") continue;
-		const bool holds = tau::get(c).child_is(tau::bf_eq);
-		if (every) {
-			shown.emplace(c, holds ? tau::_T() : tau::_F());
-			continue;
-		}
-		tref time = tau::get(tau::ctnvar, "t"), start = tau::get_num(
-			static_cast<size_t>(step + (is_io_initial<node>(v) ? 0
-				: std::max<int_t>(get_io_var_shift<node>(v), 0))));
-		shown.emplace(c, holds ? tau::build_wff_ctn_gteq(time, start)
-			: tau::build_wff_ctn_lt(time, start));
-	}
-	return shown.empty() ? s : rewriter::replace<node>(s, shown);
-}
-
 /** @internal @copydoc interpreter::statements_of_ @endinternal */
 template <NodeType node>
 std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
@@ -11629,10 +11597,7 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 		if (tau::get(s).equals_T() || std::ranges::any_of(found,
 			[&](const given_statement<node>& g) {
 				return tau::subtree_equals(g.formula->get(), s); })) return;
-		tref shown = without_warm_up_marker<node>(s, step);
-		if (tau::get(shown).equals_T()) return;
-		found.push_back({ tau::geth(s), tau::geth(shown), step,
-			last_step(s) });
+		found.push_back({ tau::geth(s), tau::geth(s), step, last_step(s) });
 	};
 	trefs conjuncts;
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, conjuncts);
@@ -12730,34 +12695,6 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 	return nullptr;
 }
 
-// @p fm with each start that a marker keeps (pin_written_warm_ups) said by a time
-// constraint: the marker is a stream of Tau, which no text may name.
-template <NodeType node>
-static tref with_starts_written(tref fm) {
-	using tau = tree<node>;
-	subtree_map<node, tref> said;
-	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>))
-	{
-		tref shown = without_warm_up_marker<node>(s, 0);
-		if (shown == s) continue;
-		if (tau::get(s).child_is(tau::wff_always)) {
-			int_t start = 0;
-			for (tref v : tau::get(s).select_top(
-				is_child<node, tau::io_var>))
-					if (get_var_name<node>(v) == "o__warmup"
-						&& !is_io_initial<node>(v))
-							start = std::max<int_t>(start,
-								get_io_var_shift<node>(v));
-			shown = tau::build_wff_always(tau::build_wff_or(
-				tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
-					tau::get_num(static_cast<size_t>(start))),
-				tau::trim2(shown)));
-		}
-		said.emplace(s, shown);
-	}
-	return said.empty() ? fm : rewriter::replace<node>(fm, said);
-}
-
 /** @internal @copydoc interpreter::current_spec_fm @endinternal */
 template <NodeType node>
 tref interpreter<node>::current_spec_fm() const {
@@ -12783,8 +12720,7 @@ std::string interpreter<node>::current_spec() const {
 	// shows as `this` shows it (spec_as_shown): as written, or why it has
 	// no exact written form; never a hidden name.
 	if (written_spec_) {
-		const tref given = with_played_values(
-			with_starts_written<node>(written_spec_->get()));
+		const tref given = with_played_values(written_spec_->get());
 		print_read_back_types_scope read_back;
 		return TAU_TO_STR(given);
 	}

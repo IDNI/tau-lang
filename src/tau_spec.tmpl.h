@@ -105,10 +105,8 @@ result<tref> tau_spec<node>::build() {
 
 	TAU_TRY(tref ptree, build_parse_tree());
 
-	// Warm-ups are read before reget: until then no construction hook may
-	// fold a tautological atom and the lookback it is written with.
 	std::optional<use_hooks_guard<node>> hooks_off;
-	if (mode_ != build_mode::folded) hooks_off.emplace(false);
+	if (unfolded_) hooks_off.emplace(false);
 	// The parts given by add() that were read without ADT flattening are
 	// flattened below, after the parsed parts, with every type this spec
 	// declares, the parsed parts' own included. The formals of their
@@ -226,7 +224,7 @@ result<tref> tau_spec<node>::build() {
 		TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
 			defs.get_io_context(), defs.read_with ? session_relations_ : 0));
 	}
-	if (mode_ == build_mode::as_written) {
+	if (unfolded_) {
 		spec = canonize_quantifier_ids<node>(spec);
 		if (!spec) {
 			errors_.push_back("simplification failed (reget)");
@@ -235,18 +233,6 @@ result<tref> tau_spec<node>::build() {
 		TAU_LOG_DEBUG << "Spec kept as written, not simplified";
 		TAU_LOG_TRACE << "get/spec: " << LOG_FM(spec);
 		return r.with_value(spec);
-	}
-	hooks_off.reset();
-	if (tref fm = tt(spec) | tau::main | tau::wff | tt::ref;
-		mode_ == build_mode::pinned && fm)
-	{
-		auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
-		if (!pinned) {
-			errors_.push_back("warm-up pinning failed");
-			return r;
-		}
-		if (*pinned != fm)
-			spec = rewriter::replace<node>(spec, fm, *pinned);
 	}
 	// what waits for the expansion of its calls is not folded
 	spec = reget_canonized<node>(spec);
@@ -533,7 +519,7 @@ result<rr<node>> tau_spec<node>::get_nso_rr() {
 		"the specification could not be parsed");
 	// Resolving the io variables rebuilds each atom that holds one.
 	std::optional<use_hooks_guard<node>> hooks_off;
-	if (mode_ == build_mode::as_written) hooks_off.emplace(false);
+	if (unfolded_) hooks_off.emplace(false);
 	TAU_TRY(auto nso_rr, tau_lang::get_nso_rr<node>(spec));
 	return r.with_value(std::move(nso_rr));
 }

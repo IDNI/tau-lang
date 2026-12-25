@@ -196,9 +196,8 @@ bool replay_types(const list<ba_type>& types) {
 }
 
 // The streams of @p t. A hidden stream is solved like any other but never
-// printed nor asked for: the warm-up of a clause (pin_written_warm_ups) and
-// the streams of a set of programs (program_set.h), whose inputs the program
-// feeds itself, as `run` does (universe_input_stream).
+// printed nor asked for: those of a set of programs (program_set.h), whose
+// inputs the program feeds itself, as `run` does (universe_input_stream).
 io_context<node_t> streams_of(const table& t) {
 	io_context<node_t> ctx;
 	for (const auto& s : t.input_streams) {
@@ -208,10 +207,8 @@ io_context<node_t> streams_of(const table& t) {
 		else ctx.add_input_console(s.name, s.type);
 	}
 	for (const auto& s : t.output_streams) {
-		if (std::string_view(s.name) == "o__warmup"
-			|| is_program_set_stream(s.name))
-				ctx.add_output(s.name, s.type,
-					std::make_shared<vector_output_stream>());
+		if (is_program_set_stream(s.name)) ctx.add_output(s.name, s.type,
+			std::make_shared<vector_output_stream>());
 		else if (s.file) ctx.add_output_file(s.name, s.type, s.file);
 		else ctx.add_output_console(s.name, s.type);
 	}
