@@ -341,7 +341,7 @@ std::string off_type_name(size_t type) {
 /// The printed form of @p t for a message, without untyped markers.
 template <NodeType node>
 std::string off_str(tref t) {
-	std::string s = truncate_for_message(TAU_TO_STR(t));
+	std::string s = type_error_text<node>(t);
 	for (const std::string& u : { std::string(":untyped") })
 		for (size_t p; (p = s.find(u)) != std::string::npos; )
 			s.erase(p, u.size());

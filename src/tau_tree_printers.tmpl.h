@@ -869,6 +869,15 @@ struct print_read_back_types_scope {
 		const print_read_back_types_scope&) = delete;
 };
 
+/** @internal @copydoc type_error_text @endinternal */
+template <NodeType node>
+std::string type_error_text(tref n) {
+	std::optional<print_read_back_types_scope> read_back;
+	if (arith_overflow_off && tree<node>::get(n).find_top([](tref t) {
+		return tree<node>::get(t).value.ext != 0; })) read_back.emplace();
+	return truncate_for_message(TAU_TO_STR(n));
+}
+
 /** @internal @copydoc with_written_sign_calls @endinternal */
 template <NodeType node>
 tref with_written_sign_calls(tref n) {
