@@ -1070,7 +1070,7 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 // - every other node just absorbs child replacements (update_default);
 //   kinds without a case of their own are ignored even if listed.
 // Leaves already typed by a previous infer_ba_types run are skipped.
-// A quantifier nested in @p r that binds a name of the snapshot is walked
+// A quantifier or definition in @p r that binds a name of the snapshot is walked
 // on its own, with a snapshot without that name: its occurrences of the
 // name belong to its own scope, which retyped them when it closed or left
 // them for the defaults. Walked with the rest, they would take the
@@ -1099,14 +1099,19 @@ std::variant<tref, inference_error, parse_error> update(
 		-> std::optional<subtree_map<node, size_t>>
 	{
 		const auto& t = tau::get(q);
-		if (q == r || !(t.is(tau::wff_all) || t.is(tau::wff_ex)))
+		if (q == r || types.empty()) return std::nullopt;
+		const bool definition = t.is(tau::rec_relation);
+		if (!definition && !t.is(tau::wff_all) && !t.is(tau::wff_ex))
 			return std::nullopt;
 		// the name of an operator's value lives in the scope around its
 		// quantifier (see on_enter): nothing else types it
-		if (second_order::names_value<node>(t.child(0)))
+		if (!definition && second_order::names_value<node>(t.first()))
 			return std::nullopt;
+		// Match the variables that opened the scope, even when the
+		// head or the binder has yet to receive its default type.
 		std::optional<subtree_map<node, size_t>> inner;
-		for (tref v : tau::get(t.child(0)).select_all(is<node, tau::variable>)) {
+		for (tref v : t[0].select_all_until(is<node, tau::variable>,
+				is<node, tau::offset>)) {
 			tref key = canonize<node>(v);
 			if (!types.contains(key)) continue;
 			if (!inner) inner = types;
