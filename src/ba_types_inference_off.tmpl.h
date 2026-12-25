@@ -1039,6 +1039,32 @@ struct off_typer {
 		}
 	}
 
+	/// The types of the variables below the operator @p typed, which is not read
+	/// again: the rest of the term, and the other atoms, read them as well
+	/// (write_back). A name that a term quantifier below it binds is left out.
+	void know_variables_of(tref typed) {
+		const auto& t = tau::get(typed);
+		subtree_set<node> bound;
+		for (tref q : t.select_all(is<node>({ tau::bf_fall, tau::bf_fex })))
+			bound.insert(key_of(tau::get(q).first()));
+		for (tref v : t.select_top(is<node, tau::variable>)) {
+			const size_t own = get_effective_ba_type<node>(v);
+			const tref k = key_of(v);
+			if (!own || is_untyped<node>(own) || bound.contains(k)) continue;
+			size_t s = bound_seg(k);
+			if (s == npos) {
+				auto [it, added] = var_seg.try_emplace(k, 0);
+				if (added) {
+					var_keys.emplace_back(k, it->second = new_seg());
+					set_type(it->second, resolver.type_id_of(k), v);
+				}
+				s = it->second;
+			}
+			segs[find(s)].nonzero_leaf = true;
+			set_type(s, own, v);
+		}
+	}
+
 	/// Reads the term @p bfn alone: its item, or pending when it has
 	/// operands to read (a frame of read), or -1 on an error.
 	int read_one(tref bfn, size_t s) {
@@ -1069,6 +1095,8 @@ struct off_typer {
 			it.kind = i_typed;
 			set_type(s, in.get_ba_type(), bfn);
 			segs[find(s)].nonzero_leaf = true;
+			know_variables_of(inner);
+			if (err) return -1;
 			return add_item(std::move(it));
 		}
 		switch (nt) {
