@@ -2537,56 +2537,6 @@ bool holds_unread_tau_constant(tref n) {
 	return n && tree<node>::get(n).find_top(is_unread_tau_constant<node>);
 }
 
-// Whether the text of a constant begins with a directive, `overflow off.` or
-// `rounding up.`, after white space and comments.
-inline bool starts_with_directive(std::string_view text) {
-	for (;;) {
-		const size_t at = text.find_first_not_of(" \t\r\n\v\f");
-		if (at == text.npos) return false;
-		text.remove_prefix(at);
-		if (text.front() != '#') break;
-		const size_t end = text.find('\n');
-		if (end == text.npos) return false;
-		text.remove_prefix(end);
-	}
-	for (std::string_view word : { "overflow", "rounding" })
-		if (text.starts_with(word) && text.size() > word.size()
-			&& std::isspace(static_cast<unsigned char>(text[word.size()])))
-				return true;
-	return false;
-}
-
-// A specification that says of each stream the constant @p source writes a type
-// on that it has it, `o1[t]:bv[8] = o1[t]:bv[8]`, or nullptr. A constant that
-// begins with a directive is typed in the mode it sets, in which an arithmetic
-// term can have another width, so its formula takes no part in the typing of a
-// command; a type that is written holds in every mode.
-template <NodeType node>
-tref streams_annotated_in(const std::string& source) {
-	using tau = tree<node>;
-	use_hooks_guard<node> hooks_off(false);
-	typename tau::get_options opts{ .parse = { .start = tau::spec_multiline },
-		.infer_ba_types = false, .reget_with_hooks = false,
-		.context = definitions<node>::instance().get_io_context() };
-	auto parsed = tau::get(source, opts);
-	if (!parsed.has_value() || !parsed.value()) return nullptr;
-	tref all = nullptr;
-	for (tref v : tau::get(parsed.value()).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.child_is(tau::variable)
-			|| !t[0].child_is(tau::io_var)) return false;
-		// before the inference a type stands beside the name as written
-		for (tref c : t[0].children())
-			if (tau::get(c).is(tau::typed)) return true;
-		return t[0].get_ba_type()
-			&& !is_untyped<node>(t[0].get_ba_type()); }))
-	{
-		tref eq = tau::build_bf_eq(v, v);
-		all = all ? tau::build_wff_and(all, eq) : eq;
-	}
-	return all ? tau::get(tau::spec, tau::get(tau::main, all)) : nullptr;
-}
-
 // The bodies @p sources, of constants of type tau, and those of the
 // constants of type tau in @p n and in them, at any depth, each parsed as a
 // specification of its own and not typed. A constant of no type yet counts
@@ -2644,12 +2594,6 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
-		if (starts_with_directive(sources[i])) {
-			seen.insert(sources[i]);
-			if (tref types = streams_annotated_in<node>(sources[i]))
-				bodies.push_back(types);
-			continue;
-		}
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
