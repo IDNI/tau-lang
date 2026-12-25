@@ -557,7 +557,7 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 	// which they are read here the table remembers all the o before it meets an a. The
 	// order that keeps the parts together has a few nodes for each k.
 	TEST_CASE("the variables that are false wherever a function holds") {
-		data_bdd bdd;
+		data_bdd bdd(size_t{1} << 20);
 		std::vector<id> pool{ data_bdd::F, data_bdd::T };
 		for (uint32_t v = 0; v < nv; ++v) pool.push_back(bdd.var(v));
 		random_ops gen(20261225);
