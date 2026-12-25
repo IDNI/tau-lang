@@ -16,6 +16,7 @@ as lookup tables built from terms, applications as lookups, fex/fall as
 joins/meets over all elements).
 """
 
+import argparse
 import os
 import sys
 import time
@@ -44,9 +45,14 @@ GROUPS = [
 ]
 
 
-def main(argv):
-    check = '--check' in argv
-    only = [a for a in argv if not a.startswith('--')]
+def main():
+    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    args.add_argument('--check', action='store_true', help='compare with the files, write nothing')
+    args.add_argument('group', nargs='*', help='only these groups')
+    args = args.parse_args()
+    check, only = args.check, args.group
+    if unknown := set(only) - {g[0] for g in GROUPS}:
+        sys.exit('no such group: ' + ', '.join(sorted(unknown)))
     total = 0
     failed = False
     for gname, mod, title in GROUPS:
@@ -80,4 +86,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

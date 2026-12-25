@@ -9,6 +9,7 @@ value of small types; none comes from Tau or from a solver. --check regenerates 
 with the files on disk. The random cases are seeded, so the output is the same on every run.
 """
 
+import argparse
 import os
 import random
 import re
@@ -71,12 +72,12 @@ class Group:
     def note(self, s):
         self.out.append('\n# ' + s.replace('\n', '\n# '))
 
-    def add(self, slug, cmd, regex, opts=''):
+    def add(self, slug, cmd, regex, opts='', as_written=False):
         name = 'numeric_%s-%s' % (self.name, slug)
         assert name not in self.seen, name
         self.seen.add(name)
         self.n += 1
-        cmd = closed(cmd)
+        cmd = cmd if as_written else closed(cmd)
         self.out.append('add_repl_test(%s\n\t"%s"\n\t"%s"%s REQUIRES bv)'
                         % (name, quote(cmd), fix(quote(regex)), opts))
 
@@ -1061,6 +1062,25 @@ def g_float_examples(g):
         ('realizable always (o1[t]:f32 = i1[t]:f32 + i2[t]:f32)', True),
         ('realizable always (o1[t]:f32 > i1[t]:f32)', False),
         ('realizable always (isfinite(i1[t]:f32) -> fgt(o1[t]:f32, i1[t]))', True)])
+    g.note('A test of floating-point values that is the whole body of a definition, its\n'
+           'fallback, or all a command is given: a formula there as in any other place.')
+    v = 'float[3,2]'
+
+    def formula(slug, cmd, *truths, shown=''):
+        g.add(slug, cmd, shown + '[^%]*'.join('%%[0-9]+: %s[\\r\\n]' % ('T' if x else 'F') for x in truths),
+              '\n\tFAIL_REGEX "unresolved|Error|%s"' % CRASH, as_written=True)
+    formula('definition_that_is_a_test', 'a(w:%s) := isnan(w). valid all w:%s (a(w) <-> isnan(w)). '
+            'sat a({1.0}:%s)' % (v, v, v), True, False)
+    formula('definition_that_is_a_test_of_two', 'c(w:%s, v:%s) := flt(w, v). sat c({1.0}:%s, {2.0}:%s). '
+            'sat c({2.0}:%s, {1.0}:%s)' % ((v,) * 6), True, False)
+    formula('definition_inside_a_command_that_is_a_test', 'sat a(w:%s) := isnan(w). a({nan}:%s)' % (v, v), True)
+    formula('recurrence_that_starts_with_a_test', 'p[0](w:%s) := isnan(w). p[n](w:%s) := !p[n-1](w). '
+            'sat p[2]({nan}:%s). sat p[1]({nan}:%s)' % ((v,) * 4), True, False)
+    g.note('p has no fixed point at 1.0: its value there is the fallback.')
+    formula('fallback_that_is_a_test', 'p[0](x:%s) := x = 0. p[n](x:%s) := !p[n-1](x). '
+            'sat p({1.0}:%s) fallback isnan({nan}:%s)' % ((v,) * 4), True)
+    formula('stored_test_is_read_again', 'isnan({nan}:%s). n %%1 && T. sat %%1' % v, True,
+            shown='%1: (T|isnan[^\\r\\n]*)[\\r\\n][^%]*')
 
 
 GROUPS = [
@@ -1089,9 +1109,14 @@ GROUPS = [
 ]
 
 
-def main(argv):
-    check = '--check' in argv
-    only = [a for a in argv if not a.startswith('--')]
+def main():
+    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    args.add_argument('--check', action='store_true', help='compare with the files, write nothing')
+    args.add_argument('group', nargs='*', help='only these groups')
+    args = args.parse_args()
+    check, only = args.check, args.group
+    if unknown := set(only) - {name for name, _, _ in GROUPS}:
+        sys.exit('no such group: ' + ', '.join(sorted(unknown)))
     failed, total = False, 0
     for name, build, title in GROUPS:
         if only and name not in only:
@@ -1114,4 +1139,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
