@@ -1135,3 +1135,63 @@ normal_form_says_where_each_of_two_rules_starts
 normal_form_says_from_where_a_goal_that_reads_ahead_counts
 	right text \[t >= 2\]
 	> n F (o1[t+2]:bv[1] = 0)
+
+# o3 = 0 at every step meets the rule. The time constraint covers the read of o2 before step 0.
+constraint_in_a_conjunction_covers_a_read_beside_a_read_ahead
+	right T
+	> realizable G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+constraint_in_a_conjunction_covers_a_read_beside_the_stream_u
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
+# At step 0 the constraint is false, so o3[0] = 1 breaks the rule.
+constraint_in_a_conjunction_forbids_the_first_step
+	right F
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
+
+# A negated comparison is false where its starred read falls before step 0. o3 = 0 meets the rule.
+starred_read_beside_a_read_ahead_in_a_negated_comparison
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> o1[t+1]:bv[1] != o2[t-1*]:bv[1])
+
+# o3 = 0 at every step chooses the second branch.
+constraint_in_a_branch_covers_a_read_beside_a_read_ahead
+	right T
+	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 ? ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]) : o1[t+1]:bv[1] = 0)
+
+# o3[0] = 1 meets the since at step 0, and o4 = i1 the rule.
+since_that_reads_ahead_beside_a_rule_that_reads_far_ahead
+	right T
+	> realizable G (o2[t+20]:bv[1] = 0) && G (o4[t]:bv[1] = i1[t]:bv[1]) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))
+
+# The formula asks nothing of o1[0], with G or without.
+normal_form_of_a_formula_without_an_operator_says_its_start
+	right text \[t < 1\]
+	> n o1[t+1]:bv[1] = 0
+
+# Over finite traces each rule asks for its own steps: o1[1] is asked for by the first, however far the second reads.
+finite_rule_keeps_its_steps_beside_one_that_reads_further
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+finite_rule_leaves_its_first_step_beside_one_that_reads_further
+	right T
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 1
+finite_conjunction_keeps_the_steps_of_both_parts
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0 && o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+finite_plain_read_past_the_end_breaks_the_rule
+	right F
+	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+finite_disjunction_ends_with_the_rule_that_reads_nothing_ahead
+	right T
+	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0 || o2[t]:bv[1] = 1) && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 1
+
+# o1 = 0 at every step meets the rule, however far the two reads are apart.
+reads_far_ahead_and_far_back_in_one_rule
+	right T
+	> realizable G ([t > 9999] -> (o1[t+10000]:bv[1] = 0 || o1[t-10000]:bv[1] = 0))
+
+# Each side asks for a step after 0, so the rule fails at step 0. Its parts may not assume it of each other.
+constraints_on_both_sides_do_not_excuse_each_other
+	right F
+	> realizable G ((([t > 0] && o2[t-1]:bv[1] = 1) || ([t > 0] && o1[t+1]:bv[1] = 1)) && (([t > 0] && o3[t-1]:bv[1] = 1) || ([t > 0] && o3[t]:bv[1] = 1)))

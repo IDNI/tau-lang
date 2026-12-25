@@ -266,9 +266,10 @@ chooses, over finite traces as over infinite ones.
 - The engine starts all `always` statements of a formula together, at the deepest look
   back among them, so those that cannot be delayed alone are delayed by one amount, the
   furthest read ahead among them. That is left for a specification with a call that has
-  no text, one with a quantifier over a temporal operator, and one where a since or a
-  trigger stands in a statement that reads ahead: it would range over the steps the
-  delay adds.
+  no text or with a capture, one with a quantifier over a temporal operator, one whose
+  reads ahead and back pass 16384 steps together, which the start does not write out, and
+  one where a since or a trigger that reads ahead stands in another statement or under a
+  connective: it would range over the steps the delay adds.
 - A since or a trigger outside every statement is asked at step 0 only. One that reads
   ahead becomes `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a
   clause that starts by itself. Written as an `always` it would join the others, and its
@@ -282,20 +283,24 @@ chooses, over finite traces as over infinite ones.
   that calls a registered definition (`calls_written_for_delay`), as it is delayed before
   they are expanded.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
-  and also below a condition, a choice, a negation or an `all`
-  (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
-  0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
-  over several rules. A local value is written where it is used first
-  (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1] = x)` is two rules,
-  however the equations are ordered. The input gives the value: with `x = a[t]` the rule
-  of b would be `b[t+1] = a[t]` and follow an a that an update overrules. Which stream is
-  an input is asked of its declaration, then of its name, since a specification is split
-  while it is read, before its streams carry their directions. A rule beside an operator
-  in one `always` is a statement of its own (`rules_beside_operators`). What cannot be split, such as
-  `i[t] = 1 <-> (a[t] = 0 && b[t+1] = 0)`, one term over both outputs, or a disjunction
-  whose two sides both read ahead, stays one rule with its delay. It speaks of a step
-  already played when it is asked, so it can give way there after an update that said
-  nothing of that step.
+  and also below a condition, a choice, a negation or an `all` (`parts_by_reads_ahead`):
+  `c -> (a && b)` is `(c -> a) && (c -> b)`. What a conjunction asks of the step alone,
+  its time constraints, is a part of its own, and the parts that read back assume it
+  (`reads_back_covered`): `[t > 0] && B` is `[t > 0]` and `[t > 0] -> B`, since B alone
+  would read before step 0. A part must not assume what another part asks: in `(p && [t
+  > 0] || q && [t > 0]) && (r && [t > 0] || s && [t > 0])` the two sides would excuse
+  each other at step 0. The start at step 0 puts such a condition, `[t > K-1]`, over a
+  whole statement, and people write one over several rules. A local value is written
+  where it is used first (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1]
+  = x)` is two rules, however the equations are ordered. The input gives the value: with
+  `x = a[t]` the rule of b would be `b[t+1] = a[t]` and follow an a that an update
+  overrules. Which stream is an input is asked of its declaration, then of its name,
+  since a specification is split while it is read, before its streams carry their
+  directions. A rule beside an operator in one `always` is a statement of its own
+  (`rules_beside_operators`). What cannot be split, such as `i[t] = 1 <-> (a[t] = 0 &&
+  b[t+1] = 0)`, one term over both outputs, or a disjunction whose two sides both read
+  ahead, stays one rule with its delay. It speaks of a step already played when it is
+  asked, so it can give way there after an update that said nothing of that step.
 - The start can be written over a formula that was started already, when a call or a
   stored formula is asked only later. So what the first start writes must cover its own
   reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
