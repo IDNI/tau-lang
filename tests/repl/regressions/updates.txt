@@ -3900,6 +3900,17 @@ counter_that_writes_itself_back_without_self_check
 	right o3 0 0 1 0 1
 	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
 
+# The old value still holds at step 1 alone. The guard on the update
+# opens at the next step.
+one_step_of_a_revised_rule_is_written_as_one_equality
+	right o5 0 0 1
+	right text Updated specification [^\n]*\[t = 1\] ->
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && G(o5[t]:sbf = 0)
+	> G([t > 0] -> o5[t]:sbf = 1)
+	> F
+	> F
+
 # The value read back at step 2 already exists. The clock on u counts
 # the steps of the run, so the update keeps the 1 of step 1.
 star_on_an_update_shows_the_clock_of_the_run

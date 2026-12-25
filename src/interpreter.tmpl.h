@@ -10346,8 +10346,10 @@ result<typename interpreter<node>::update_plan>
 			statements.push_back(part->spec->get());
 		statements.push_back(stay.statement());
 		const tref revised = unsqueeze_always(build_wff_and<node>(statements));
+		const bool stages = std::ranges::any_of(stay.rules,
+			[](const auto& rule) { return rule.asks.size() > 1; });
 		auto plan = plan_played_by(std::move(players), revised,
-			TAU_TO_STR(revised));
+			TAU_TO_STR(stages ? written_step_guards<node>(revised) : revised));
 		if (plan) tell_rules_met(*plan, stay.met);
 		return r.with_value(std::move(plan));
 	};
@@ -12807,7 +12809,8 @@ std::string interpreter<node>::current_spec() const {
 	if (!fm) return "T.";
 	if (shows_as_value(fm))
 		return shown_spec_text(fm);
-	const tref played = with_played_values(fm);
+	tref played = with_played_values(fm);
+	if (spec_revision()) played = written_step_guards<node>(played);
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(played);
 }

@@ -280,6 +280,8 @@ of the continuing run start the revised stages at the step of the revision.
 The first of the remaining stages says nothing about the steps before it.
 For example, an update at step 1 can set a counter to 0 there and have it
 count from step 2 on. Quoting that rule leaves step 0 open.
+For display, `written_step_guards` joins the two bounds of a one-step
+stage in a single equality, as in `[t = 1] -> o3[t] = 0`.
 
 At reset each delayed start counts from zero. With a copy followed by
 two rules guarded by `[t > 0]` and `[t > 1]`, the copy decides step 0,

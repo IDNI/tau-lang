@@ -260,6 +260,38 @@ tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
 	return build_wff_and<node>(all);
 }
 
+/// Write a one-step stage as `[t = k] -> ...` for display. The hooks
+/// expand both the equality and the implication in the running rule.
+template <NodeType node>
+tref written_step_guards(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	auto written = [](tref n) {
+		const auto& f = tau::get(n);
+		if (!f.child_is(tau::wff_or)) return n;
+		for (size_t i = 0; i < 2; ++i) {
+			const auto& g = f[0][i];
+			if (!g.child_is(tau::wff_neg)) continue;
+			const auto& condition = g[0][0];
+			if (!condition.child_is(tau::wff_and)) continue;
+			const auto& bounds = condition[0];
+			if (!bounds[0].child_is(tau::constraint)
+				|| !bounds[1].child_is(tau::constraint)) continue;
+			const auto& a = bounds[0][0][0];
+			const auto& b = bounds[1][0][0];
+			if (!((a.is(tau::ctn_lteq) && b.is(tau::ctn_gteq))
+				|| (a.is(tau::ctn_gteq) && b.is(tau::ctn_lteq)))
+				|| !tau::subtree_equals(a.first(), b.first())
+				|| !tau::subtree_equals(a.second(), b.second())) continue;
+			return tau::get(tau::wff, tau::get(tau::wff_imply, {
+				tau::build_wff_ctn_eq(a.first(), a.second()),
+				f[0].child(1 - i) }));
+		}
+		return n;
+	};
+	return post_order<node>(fm).apply_unique(written, while_is_formula<node>);
+}
+
 /// What stays when a rule is updated by a rule.
 template <NodeType node>
 struct rules_that_stay {

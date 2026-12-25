@@ -705,8 +705,9 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// complement is reported as interpreter::current_spec reports it, as
 	// written: never a hidden name.
 	// So is one that keeps updates as choices: their definitions.
-	// So is one whose run plays a formula that implies it.
-	if (i.written_spec_ || i.spec_reads_hidden())
+	// So is one whose run plays a formula that implies it, or whose
+	// revised rules have stages to write.
+	if (i.spec_revision() || i.written_spec_ || i.spec_reads_hidden())
 		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
