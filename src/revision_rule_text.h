@@ -301,8 +301,6 @@ struct rules_that_stay {
 	struct one {
 		std::vector<asked_steps> asks;
 		tref body, after;
-		/// The body with the initial stages of a fresh run.
-		tref initial = nullptr;
 	};
 	std::vector<one> rules;
 	/// The older bodies that give way.
@@ -614,41 +612,6 @@ result<std::optional<rules_that_stay<node>>> rule_revised(
 		if (part.has_value() && part.value()) return part;
 	}
 	return rule_revised_whole<node>(older, by, start, goals, begins, memory);
-}
-
-/// The initial stages of the revised rules, with both clocks starting at zero.
-/// A guard that opens after the older rule's last change leaves its first
-/// stages intact. The repeating step is already known from the continuation.
-template <NodeType node>
-result<trefs> rules_at_restart(tref older, tref by, const rules_that_stay<node>& live)
-{
-	using tau = tree<node>;
-	result<trefs> r;
-	const auto update = asked_from<node>(by, 0);
-	if (!update) return r.with_value(trefs{});
-	auto before = asked_from<node>(older, 0);
-	if (!before) return r.with_value(trefs{});
-	if (live.rules.size() == 1 && update->size() == 2
-		&& tau::get(update->front().asks).equals_T())
-	{
-		const size_t first = update->front().steps;
-		size_t last = 0;
-		for (size_t i = 0; i + 1 < before->size(); ++i)
-			last += (*before)[i].steps;
-		if (last <= first) {
-			if (last == first) before->pop_back();
-			else before->back().steps = first - last;
-			before->push_back(live.rules.front().asks.back());
-			return r.with_value(trefs{ body_asking<node>(*before, 0) });
-		}
-	}
-	// The clocks cross. A step at which both rules ask something can
-	// meet another stage of the older rule here than in the run.
-	TAU_TRY(auto revised, rule_revised<node>(*before, *update, 0));
-	trefs bodies;
-	if (revised) for (const auto& rule : revised->rules)
-		bodies.push_back(rule.body);
-	return r.with_value(std::move(bodies));
 }
 
 /// The strategy that plays @p rule: at each step any outputs that its body

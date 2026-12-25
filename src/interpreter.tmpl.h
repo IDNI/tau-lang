@@ -8806,69 +8806,6 @@ static tref asked_from_step(tref fm, const int_t from) {
 	return started.empty() ? fm : rewriter::replace<node>(fm, started);
 }
 
-// A continuing run and a reset share the repeating rule. The first
-// stages of each output group count from the start of its own clock.
-template <NodeType node>
-static result<void> keep_initial_stages(const trefs& from_start, tref update,
-	tref shifted, int_t start, rules_that_stay<node>& live)
-{
-	using tau = tree<node>;
-	result<void> r;
-	auto clocked = [](tref f) {
-		return tau::get(f).find_top(is<node, tau::constraint>) != nullptr;
-	};
-	if (!start || live.rules.empty()) return r.with_value();
-	const bool has_clock = clocked(update);
-	if (!has_clock && std::ranges::none_of(from_start, clocked))
-		return r.with_value();
-	const tref older = rules_alone<node>(build_wff_and<node>(from_start));
-	tref by = rules_alone<node>(shifted);
-	if (!older || !by) return r.with_value();
-	// A delayed clause counts anew, even beside a rule that starts
-	// immediately. Deadlines and fixed reads stay on the run's clock.
-	bool delayed = false;
-	if (has_clock && !tau::get(update).find_top([](tref v) {
-		return is_child<node, tau::io_var>(v) && is_io_initial<node>(v);
-	})) {
-		const tref given = rules_alone<node>(update);
-		if (!given) return r.with_value();
-		trefs clauses;
-		gather_top_conjuncts<node>(given, clauses);
-		for (tref& c : clauses) {
-			if (!clocked(c)) continue;
-			if (tau::get(asked_at_step<node>(c, 0)).equals_T()) delayed = true;
-			else c = shift_time_constraints<node>(c, start, true);
-		}
-		if (delayed) by = build_wff_and<node>(clauses);
-	}
-	if (!delayed && !clocked(older)) return r.with_value();
-	TAU_TRY(const trefs initial, rules_at_restart<node>(older, by, live));
-	if (initial.empty()) return r.with_value();
-	for (auto& rule : live.rules) {
-		if (live.rules.size() == 1) rule.initial = build_wff_and<node>(initial);
-		else {
-			rule_ways outputs;
-			outputs.add<node>(rule.body);
-			trefs own;
-			for (tref body : initial) {
-				rule_ways first;
-				first.add<node>(body);
-				if (first.shares(outputs.outputs)) own.push_back(body);
-			}
-			if (own.empty()) continue;
-			rule.initial = build_wff_and<node>(own);
-		}
-		// A single remaining stage has no lower bound of its own.
-		// Quoted on `this`, it must not read before the start of the run.
-		if (rule.asks.size() == 1 && clocked(rule.initial)) {
-			tref t = tau::get(tau::ctnvar, relative_time_var<node>(rule.body));
-			rule.body = tau::build_wff_imply(
-				steps_condition<node>(t, start, nullptr), rule.body);
-		}
-	}
-	return r.with_value();
-}
-
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -10339,10 +10276,6 @@ result<typename interpreter<node>::update_plan>
 			std::ranges::move(alone->rules, std::back_inserter(rules));
 		}
 		stay.rules.insert(stay.rules.begin(), rules.begin(), rules.end());
-		if (update_ways.empty()) {
-			TAU_TRY_VOID(keep_initial_stages<node>(from_start, update,
-				shifted_update, time_point, stay));
-		}
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> players;
 		bool lost = false;
 		for (const auto& rule : stay.rules) {
@@ -10353,8 +10286,6 @@ result<typename interpreter<node>::update_plan>
 			lost = lost || !*won;
 			players.push_back(std::make_shared<data_game_step_provider<node>>(
 				std::move(strategy), text, (int_t)time_point));
-			if (rule.initial) players.back()->initial = tau::geth(
-				build_wff_always<node>(rule.initial));
 		}
 		if (lost) {
 			r.warning(no_continuation);
