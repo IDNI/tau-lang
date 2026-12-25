@@ -88,6 +88,15 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   update would leave other rules behind for a goal on an output of its own. `G F A`,
   `G (A -> F B)` and `A U B` are goals here as `F A` is: a statement that asks for something to
   come, kept as a whole or lost.
+- **A union takes the side that leaves the most** (`src/revision_union.h`). Which side of
+  `{ A } | { B }` is taken is one more output, which nothing that runs speaks of. It is free
+  at the step just played and keeps its value from there on, and each side asks something
+  only where it is the one. So the rule above tells the sides apart by itself: where o1 = 1
+  and o2 = 1 run, `{ G (o1 = 0 && o2 = 0) } | { G (o1 = 0) }` is the second side. Where several
+  sides leave as much, the run plays the first of them, and its specification says all of
+  them with the choice open, for the next update. Another way would be to try the sides in
+  the order written and take the first that has a program. A side that breaks a rule for
+  good would then go before one that breaks none.
 - **A goal of the update** has to be met. Where a program can promise it beside the result,
   nothing gives way for it. Else the older rules do, and only at one step: the update asks
   its goal at the first step at which it can be met for every input
@@ -315,7 +324,8 @@ from the first step of the update, however far back it reads: the common start t
 decision gives the operands (`delay_always_part`) would ask one of them for the steps
 before the update, where its output has no value, or one of another rule. The choice
 falls on an operand that holds together with the running specification where there is one: which operand the
-normal form writes first says nothing about them. The choice is made from the game of
+normal form writes first says nothing about them. Where every operand is a rule, the rule of
+the revision makes it, as above. The choice is made from the game of
 the revision, before the values already played are put in, so it can fall on an operand
 that these rule out: the same candidate is then asked with the operands left, and only
 when none is left is it refuted. (The clauses of an `||` are tried in

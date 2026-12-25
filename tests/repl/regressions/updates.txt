@@ -3059,3 +3059,21 @@ preview_says_where_a_rule_is_lost
 	> 0
 	> F
 	> 0
+
+# Both sides break the rule of o1; the second leaves that of o2 alone.
+side_of_a_union_that_changes_fewer_outputs
+	right o1 1 0 0
+	right o2 1 1 1
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# Both sides change o1 for good. The second does it two steps later.
+side_of_a_union_that_changes_an_output_later
+	right o1 1 1 1 0
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G ([t > 1] -> o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
