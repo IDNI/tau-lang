@@ -3261,3 +3261,25 @@ update_that_reads_an_output_leaves_it
 counter_that_writes_itself_back
 	right o3 0 0 1 0 1
 	> run 5 steps G(u[t] = this[t]) && o3[0]:bv[16] = 0 && G([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + {1})
+
+# No step has read i3[0], so it can have been 1: o1 is 1 at step 1, whatever i3 was. i3[1] is 1.
+update_that_looks_back_at_an_input_nobody_read
+	right o1 0 1 1
+	input i3 x 1 0
+	> i3:sbf := in file("i3")
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0) && G([t > 5] -> o3[t]:sbf = i3[t]:sbf)
+	> G(i3[t-1]:sbf = 1 -> o1[t]:sbf = 1)
+	> F
+	> F
+
+# Two steps back: neither i3[0] nor i3[1] was read, and i3[2] is 0.
+update_that_looks_back_two_steps_at_an_input_nobody_read
+	right o1 0 0 1 1 0
+	input i3 x x 0 0 0
+	> i3:bv[1] := in file("i3")
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> F
+	> G(i3[t-2]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F

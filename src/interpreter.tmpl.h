@@ -5304,6 +5304,16 @@ static tref without_dead_sides(tref fm) {
 	return changed ? build_wff_and<node>(statements) : fm;
 }
 
+// @p f for every value of the variables @p vars; nullptr when a quantifier stays.
+template <NodeType node>
+static tref for_every_value(tref f, const trefs& vars) {
+	for (tref v : vars) f = build_wff_all<node>(v, f, false);
+	auto n = normalize_non_temp<node>(f);
+	return n.has_value()
+		&& !tree<node>::get(n.value()).find_top(is_quantifier<node>)
+			? n.value() : nullptr;
+}
+
 // @p f read @p k steps later: each read `x[t-j]` of it becomes `x[t-(j-k)]`.
 // Every read of @p f looks back k steps at least (past_lookback).
 template <NodeType node>
@@ -8757,6 +8767,50 @@ result<typename interpreter<node>::update_plan>
 				&& !holds_past_operator<node>(body)
 				&& !t.find_top(is_child<node, tau::wff_always>));
 	};
+	// @p asks, where an input that no step has read can have had any value: at a step
+	// that looks back at it a conjunct is asked for each of them, and not at all where
+	// no output fits them all.
+	auto whatever_was_not_read = [&](std::vector<asked_steps> asks) {
+		auto reads = [](tref f) { return tau::get(f).select_top(
+			is_child<node, tau::io_var>); };
+		std::vector<asked_steps> out;
+		int_t u = (int_t)time_point;
+		bool changed = false;
+		for (const asked_steps& x : asks) {
+			const bool last = &x == &asks.back();
+			const int_t end = last ? std::numeric_limits<int_t>::max()
+				: u + (int_t)x.steps;
+			const int_t looks_back = (int_t)time_point
+				+ get_max_shift<node>(reads(x.asks));
+			for (; u < std::min(end, looks_back); ++u) {
+				trefs cs;
+				::idni::tau_lang::gather_top_conjuncts<node>(x.asks, cs);
+				for (tref& c : cs) {
+					trefs missing;
+					for (tref v : reads(c)) {
+						const int_t at = u - get_io_var_shift<node>(v);
+						if (tau::get(v).is_input_variable()
+							&& at >= 0 && at < (int_t)time_point
+							&& !played_value(tau::trim(
+								build_in_var_at_n<node>(
+									get_var_name_node<node>(v), at,
+									tau::get(v).get_ba_type()))))
+							missing.push_back(v);
+					}
+					if (missing.empty()) continue;
+					const tref all = for_every_value<node>(c, missing);
+					if (!all) return asks;
+					c = tau::get(all).equals_F() ? tau::_T() : all;
+					changed = true;
+				}
+				out.push_back({ build_wff_and<node>(cs) });
+			}
+			if (last) out.push_back({ x.asks });
+			else if (u < end)
+				out.push_back({ x.asks, static_cast<size_t>(end - u) }), u = end;
+		}
+		return changed ? out : asks;
+	};
 	// what the always statements of @p fm ask at each step from now on, its goals
 	// put in @p goals; nullopt where another statement, or one with a constant, is
 	// not told by a step and the values before it
@@ -8784,8 +8838,10 @@ result<typename interpreter<node>::update_plan>
 		}
 		// goals alone leave every step open
 		if (bodies.empty() && !goals) return std::nullopt;
-		return asked_from<node>(played(build_wff_and<node>(bodies)),
+		auto asks = asked_from<node>(played(build_wff_and<node>(bodies)),
 			(int_t)time_point);
+		if (asks) asks = whatever_was_not_read(std::move(*asks));
+		return asks;
 	};
 	// The sides that an update that is a union can take, where the rules tell, each
 	// with what it leaves of them: shifted_update is the first of them then. Several
