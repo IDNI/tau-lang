@@ -1319,6 +1319,29 @@ call_a_thousand_indexes_deep
 	> p[n]() := h[1000]()
 	> normalize p()
 
+# The steps are T, r(), T, r(), ...: with r() = T they settle at T, with r() = F they go
+# round and the default is F. Nothing says which.
+loop_that_hangs_on_the_fixed_point_itself
+	right refused
+	> r[0]() := T. r[n]() := !r[n-1]() || r()
+	> sat r()
+
+loop_that_hangs_on_the_fixed_point_itself_through_another_call
+	right refused
+	> q[0]() := T. q[n]() := r()
+	> r[0]() := T. r[n]() := !r[n-1]() || q()
+	> sat r()
+
+step_that_is_the_fixed_point_itself
+	right refused
+	> r[0]() := T. r[n]() := r()
+	> sat r()
+
+fixed_point_itself_that_no_step_needs
+	right T
+	> r[0]() := T. r[n]() := r[n-1]() || r()
+	> normalize r()
+
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
 loop_that_adds_one_to_an_undefined_value
 	right T

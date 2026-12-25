@@ -4188,13 +4188,24 @@ struct recurrence_values {
 
 	// Whether @p v holds a call whose value is not known: of a name without a
 	// definition, at an index that no rule covers, or a fixed point call that is kept for
-	// one of these. An application of a quantified function is none, and neither is the
-	// fixed point that is calculated here, in its own value.
-	bool holds_open_call(tref v) {
-		return tau::get(v).find_top([this](tref n) {
+	// one of these. An application of a quantified function is none. The fixed point that
+	// is calculated here, in its own value, is another matter: asked for with @p own.
+	bool holds_open_call(tref v, bool own = false) {
+		return tau::get(v).find_top([this, own](tref n) {
 			return is_definition_call<node>(n)
-				&& !(others.fpcall(get_rr_sig<node>(ref_of(n)))
+				&& own == (others.fpcall(get_rr_sig<node>(ref_of(n)))
 					&& others.reaches_circular_value(n)); }) != nullptr;
+	}
+
+	answer needs_own_value(result<tref> why) {
+		circles = true;
+		return { std::move(why), true };
+	}
+	answer cyclic() {
+		result<tref> r;
+		return needs_own_value(r.with_error(code::type_error,
+			"the recurrence relation is cyclic",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
 	}
 
 private:
@@ -4263,17 +4274,6 @@ private:
 			tau::get(fm).select_all(is<node, tau::ref_args>),
 			[&moves](tref args) {
 				return tau::get(args).find_top(moves) != nullptr; });
-	}
-
-	answer needs_own_value(result<tref> why) {
-		circles = true;
-		return { std::move(why), true };
-	}
-	answer cyclic() {
-		result<tref> r;
-		return needs_own_value(r.with_error(code::type_error,
-			"the recurrence relation is cyclic",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
 	}
 
 	result<tref> unsupported(const char* why, tref call) const {
@@ -4810,8 +4810,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		// Several values repeat. What that means is told before one of them
 		// is chosen.
-		const bool open = std::ranges::any_of(looped, [&](size_t k) {
-			return steps.holds_open_call(values.reps[k]); });
+		auto holds_open = [&](bool own) {
+			return std::ranges::any_of(looped, [&](size_t k) {
+				return steps.holds_open_call(values.reps[k], own); }); };
+		// whether the values go round hangs on the very value asked for
+		if (holds_open(true)) {
+			r.merge(steps.cyclic().value);
+			return r;
+		}
+		const bool open = holds_open(false);
 		if (open && std::ranges::none_of(looped, [&](size_t a) {
 			return std::ranges::any_of(looped, [&](size_t b) {
 				return a < b && surely_differ(a, b); }); }))
