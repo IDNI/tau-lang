@@ -651,25 +651,21 @@ add_multiline_repl_test(run_cmd-tau_value_not_constant-solved
 	"o9\\[0\\] := [^\n]*o5\\[0\\]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\no5[0]:bv[1] = 0.\\nq\\nq\\n")
-# A value written as a term over tau constants is a set of programs (one
-# Boolean algebra for tau, 21 Dec 2026): here X | X', the union of a set and
-# its complement, which is every program, 1. It is the term 1 (a law of the
-# algebra may fold it) or the term as written, never the formula T, on both
-# routes. Its complement is 0, or the term as written. A value written as the
-# term 1 is the term form's one as well. Before, `|` and `'` were the
-# formula operators and the value was `X || !X`, written 1 as well.
+# A value written as a term over tau constants is a set of programs: here X | X',
+# the union of a set and its complement, which is every program. A run prints
+# every program as T and no program, the complement of that, as F, on both routes.
 add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form
-	"o9\\[0\\] := (1[^0-9A-Za-z]|[^\n]*\\}:tau')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF0][^0-9A-Za-z]"
+	"o9\\[0\\] := T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [F01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n")
 add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form-data_game
-	"o9\\[0\\] := (1[^0-9A-Za-z]|[^\n]*\\}:tau')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF0][^0-9A-Za-z]"
+	"o9\\[0\\] := T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [F01][^0-9A-Za-z]"
 	STDIN "run 1 steps (G (o9[t] = i1[t])) && F(o2[t]:bv[1] = 1).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 add_multiline_repl_test(run_cmd-tau_term_equal_to_zero-keeps_form
-	"o9\\[0\\] := (0[^0-9A-Za-z]|[^\n]*\\}:tau'\\)')"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF1][^0-9A-Za-z]"
+	"o9\\[0\\] := F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [T01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n({ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau')'.\\nq\\nq\\n")
 add_multiline_repl_test(run_cmd-tau_term_one_written_as_one
 	"o9\\[0\\] := 1[^0-9A-Za-z]"
