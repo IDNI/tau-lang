@@ -3821,10 +3821,11 @@ rules_that_an_update_brings_beside_a_relation_stay_as_written
 	> F
 	> F
 
-# The first update asks for no more than o1 leaves open, so no rule gives way. The second one speaks of o1 alone: o2 = o1 holds on.
+# The first update asks for no more than o1 leaves open, so no rule gives way. The second one
+# speaks of o1 alone, so what is asked of o2 last, o2 = 1, holds on, and o2 = o1 cannot.
 rules_stay_as_written_after_an_update_that_nothing_gives_way_to
 	right o1 x 1 0 0
-	right o2 x 1 0 0
+	right o2 x 1 1 1
 	> set revision-by-rule on
 	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = o1[t]:bv[1])
 	> G (o2[t]:bv[1] = 1)

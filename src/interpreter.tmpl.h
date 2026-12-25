@@ -13505,6 +13505,14 @@ result<typename interpreter<node>::update_plan>
 		auto with_warm_up = won->start_from(*prior);
 		return with_warm_up.has_value() && with_warm_up.value();
 	};
+	// The update with its rules as they are written, on the clock of the run: its normal
+	// form says `o1 = 0 && o2 = 0` where they say `o1 = 0 && o2 = o1`.
+	auto written_on_clock = [&]() -> htref {
+		if (!update_ways.empty()) return tau::geth(shifted_update);
+		const tref fm = shift_time_constraints<node>(update, (int_t)time_point, true);
+		return tau::geth(shift_const_io_vars_in_fm<node>(fm, tau::get(fm)
+			.select_top(is_child<node, tau::io_var>), time_point));
+	};
 	// The plan of a run that goes on with @p players, one for each part of
 	// @p revised, beside those that stay as they run. nullopt when a stream cannot
 	// be opened (refuse_unopened): the report is in `unopened` then.
@@ -13529,6 +13537,7 @@ result<typename interpreter<node>::update_plan>
 			std::vector<std::pair<htref, htref>>{}, std::move(uf),
 			std::move(opened.value()), std::move(shown));
 		plan.prepared_update = tree<node>::geth(shifted_update);
+		plan.written_update = written_on_clock();
 		if (comp || players.size() != 1) {
 			players.insert(players.begin(), kept_parts.begin(),
 				kept_parts.end());
@@ -14108,6 +14117,7 @@ result<typename interpreter<node>::update_plan>
 					}
 					plan->prepared_update =
 						tree<node>::geth(shifted_update);
+					plan->written_update = written_on_clock();
 					LOG_DEBUG << "The data game does not decide the "
 						"candidate, it runs as the safety formula "
 						<< LOG_FM(safety_fm);
@@ -14406,10 +14416,10 @@ tref interpreter<node>::written_rules_after(const update_plan& plan) const {
 					out.push_back(c); };
 	if (rules_written_) keep(rules_written_->get());
 	if (plan.one_by_one) out.push_back(plan.one_by_one->body);
-	else if (plan.prepared_update) {
+	else if (plan.written_update) {
 		trefs statements;
 		::idni::tau_lang::gather_top_conjuncts<node>(
-			plan.prepared_update->get(), statements);
+			plan.written_update->get(), statements);
 		for (tref s : statements)
 			if (tref body = rules_alone<node>(s)) keep(body);
 	}

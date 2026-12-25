@@ -2187,6 +2187,8 @@ private:
 		/// The update as the data game's revision read it (prepared at
 		/// the step it takes effect at), before any value was put in.
 		htref prepared_update;
+		/// The same with its rules as they are written (written_rules_after).
+		htref written_update;
 		/// The step a Mealy machine with state, which a revision
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
