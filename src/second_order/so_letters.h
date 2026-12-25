@@ -50,8 +50,7 @@ struct letter_spread {
 	/// these, and it is read below `ex asked`. What comes back is satisfied by
 	/// the parts (see `parts_for`) of exactly the values that satisfy phi.
 	std::optional<fid> run(fid phi, const std::vector<vid>& asked = {}) {
-		std::set<fid> seen;
-		collect(phi, seen);
+		collect(phi);
 		for (vid v : asked) if (g.vars[v].letters) own.insert(v);
 		if (own.empty()) return phi;
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
@@ -89,34 +88,26 @@ private:
 	std::map<vid, std::vector<vid>> parts;    // an element or a bf<sbf>
 	std::map<vid, std::vector<vid>> own_parts;// by the bits past its letters
 	std::map<tid, std::vector<tid>> tmemo;
-	std::map<fid, fid> fmemo;
 	std::set<vid> in_terms;       // variables that are elements of B
 
 	size_t width() const { return size_t(1) << K; }
 
-	void collect(fid x, std::set<fid>& seen) {
-		if (!seen.insert(x).second) return;
-		const fnode& n = g.f(x);
-		for (vid v : n.vars) if (g.vars[v].letters) own.insert(v);
-		if (n.k == fk::eq0 || n.k == fk::ne0) {
-			std::set<tid> ts;
-			std::vector<tid> todo{ n.a };
-			while (!todo.empty()) {
-				const tid t = todo.back();
-				todo.pop_back();
-				if (!ts.insert(t).second) continue;
-				const tnode& m = g.t(t);
-				if (m.k == tk::var) in_terms.insert(m.a);
-				todo.insert(todo.end(), m.ch.begin(), m.ch.end());
-			}
-		}
-		for (fid c : n.ch) collect(c, seen);
+	void collect(fid phi) {
+		g.visit(phi, [&](fid x) {
+			const fnode& n = g.f(x);
+			for (vid v : n.vars) if (g.vars[v].letters) own.insert(v);
+			if (n.is_atom()) g.visit(n.a, [&](tid t) {
+				if (g.t(t).k == tk::var) in_terms.insert(g.t(t).a);
+				return true;
+			});
+			return true;
+		});
 	}
 	/// The conditions of the case where nothing spreads; @p inside: below a
 	/// quantifier over B.
 	bool keeps(fid x, bool inside) {
 		const fnode& n = g.f(x);
-		if (n.k == fk::eq0 || n.k == fk::ne0) return no_letters(n.a);
+		if (n.is_atom()) return no_letters(n.a);
 		if (n.k == fk::opaque) return !splits(n.a);
 		// one block may bind both kinds: they commute, those of type sbf first
 		for (vid v : n.vars)
@@ -133,19 +124,15 @@ private:
 			return g.vars[v].fn || in_terms.contains(v); });
 	}
 	bool no_letters(tid t) {
-		std::set<tid> ts;
-		std::vector<tid> todo{ t };
-		while (!todo.empty()) {
-			const tid x = todo.back();
-			todo.pop_back();
-			if (!ts.insert(x).second) continue;
+		bool ok = true;
+		g.visit(t, [&](tid x) {
 			const tnode& m = g.t(x);
-			if (m.k == tk::leaf) return false;
-			if (m.k == tk::cst) for (size_t a = 0; a < width(); ++a)
-				if (g.C.at_letters(m.a, bits(a)) != m.a) return false;
-			todo.insert(todo.end(), m.ch.begin(), m.ch.end());
-		}
-		return true;
+			if (m.k == tk::leaf) ok = false;
+			if (m.k == tk::cst) for (size_t a = 0; ok && a < width(); ++a)
+				ok = g.C.at_letters(m.a, bits(a)) == m.a;
+			return ok;
+		});
+		return ok;
 	}
 	std::vector<bool> bits(size_t a) const {
 		std::vector<bool> b;
@@ -202,49 +189,26 @@ private:
 		}
 		return tmemo.emplace(t, std::move(r)).first->second;
 	}
-	fid formula(fid x) {
-		if (auto it = fmemo.find(x); it != fmemo.end()) return it->second;
-		const fnode n = g.f(x);
-		fid r = x;
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: {
-			std::vector<fid> m;
-			for (tid t : std::vector<tid>(term(n.a)))
-				m.push_back(n.k == fk::eq0 ? g.eq0(t) : g.ne0(t));
-			r = n.k == fk::eq0 ? g.conj(std::move(m)) : g.disj(std::move(m));
-			break;
-		}
-		case fk::opaque:
-			if (splits(n.a)) failed = true;
-			break;
-		case fk::conj: case fk::disj: {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(formula(c));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			break;
-		}
-		case fk::ex: case fk::all: {
+	fid formula(fid phi) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (n.is_atom()) return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj,
+				[&] { std::vector<fid> m;
+					for (tid t : term(n.a)) m.push_back(g.atom(n.k, t));
+					return m; }());
+			if (n.k == fk::opaque && splits(n.a)) failed = true;
+			if (!n.binds()) return g.over(x, self);
 			std::vector<vid> vs;
 			for (vid v : n.vars) {
 				const var_info info = g.vars[v];
-				if (info.letters) {
-					const auto& p = own_parts_of(v);
-					vs.insert(vs.end(), p.begin(), p.end());
-				} else if (info.bool_coeffs || (!info.fn && !in_terms.contains(v)))
-					vs.push_back(v);
-				else {
-					const auto& p = parts_of(v);
-					vs.insert(vs.end(), p.begin(), p.end());
-				}
+				const bool whole = !info.letters && (info.bool_coeffs
+					|| (!info.fn && !in_terms.contains(v)));
+				if (whole) { vs.push_back(v); continue; }
+				const auto& p = info.letters ? own_parts_of(v) : parts_of(v);
+				vs.insert(vs.end(), p.begin(), p.end());
 			}
-			const fid b = formula(n.ch[0]);
-			r = n.k == fk::ex ? g.ex(std::move(vs), b) : g.all(std::move(vs), b);
-			break;
-		}
-		default: break;
-		}
-		fmemo.emplace(x, r);
-		return r;
+			return g.quant(n.k, vs, self(n.ch[0]));
+		})(phi);
 	}
 };
 

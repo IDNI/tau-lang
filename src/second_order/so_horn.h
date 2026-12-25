@@ -52,65 +52,45 @@ struct horn_eliminator {
 	/// variables and those in arguments of applications or in leaves.
 	fid run(fid phi, const std::set<vid>& keep = {}) {
 		kept = &keep;
-		memo.clear();
 		if (g.C.bits() == 1) phi = one_bit(phi);
-		return rec(phi);
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (n.k == fk::ex) return some(n.vars, self(n.ch[0]));
+			if (n.k == fk::all) return g.neg(some(n.vars, g.neg(self(n.ch[0]))));
+			const fid r = g.over(x, self);
+			return n.joins() && g.C.bits() == 1 ? one_bit(r) : r;
+		})(phi);
 	}
 	/// Over one atom: phi with every literal an equation, joined where no
 	/// quantifier stands between.
 	fid one_bit(fid phi) {
-		std::map<fid, fid> m;
-		return one_bit_rec(phi, m);
-	}
-
-private:
-	const std::set<vid>* kept = nullptr;
-	std::map<fid, fid> memo;
-
-	fid one_bit_rec(fid x, std::map<fid, fid>& m) {
-		if (auto it = m.find(x); it != m.end()) return it->second;
-		const fnode n = g.f(x);
-		fid r = x;
-		if (n.k == fk::ne0) r = g.eq0(g.neg(n.a));
-		else if (n.k == fk::conj || n.k == fk::disj) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (n.k == fk::ne0) return g.eq0(g.neg(n.a));
+			if (!n.joins()) return g.over(x, self);
 			const bool all = n.k == fk::conj;
 			tid t = all ? g.zero() : g.one();
 			std::vector<fid> rest;
 			bool any = false;
 			for (fid c : n.ch) {
-				const fid d = one_bit_rec(c, m);
+				const fid d = self(c);
 				if (g.f(d).k != fk::eq0) { rest.push_back(d); continue; }
 				t = all ? g.disj(t, g.f(d).a) : g.conj(t, g.f(d).a);
 				any = true;
 			}
 			if (any) rest.push_back(g.eq0(t));
-			r = all ? g.conj(std::move(rest)) : g.disj(std::move(rest));
-		} else if (n.k == fk::ex) r = g.ex(n.vars, one_bit_rec(n.ch[0], m));
-		else if (n.k == fk::all) r = g.all(n.vars, one_bit_rec(n.ch[0], m));
-		m.emplace(x, r);
-		return r;
+			return g.junction(n.k, std::move(rest));
+		})(phi);
 	}
 
-	fid rec(fid x) {
-		if (auto it = memo.find(x); it != memo.end()) return it->second;
-		const fnode n = g.f(x);
-		fid r = x;
-		if (n.k == fk::conj || n.k == fk::disj) {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(rec(c));
-			r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			if (g.C.bits() == 1) r = one_bit(r);
-		} else if (n.k == fk::ex) r = some(n.vars, rec(n.ch[0]));
-		else if (n.k == fk::all) r = g.neg(some(n.vars, g.neg(rec(n.ch[0]))));
-		memo.emplace(x, r);
-		return r;
-	}
+private:
+	const std::set<vid>* kept = nullptr;
 
 	/// Equation and inequation as one literal, or neither.
 	struct literal { bool eq; tid t; };
 	std::optional<literal> as_literal(fid m) {
 		const fnode n = g.f(m);
-		if (n.k == fk::eq0 || n.k == fk::ne0) return literal{ n.k == fk::eq0, n.a };
+		if (n.is_atom()) return literal{ n.k == fk::eq0, n.a };
 		if (n.k != fk::disj) return std::nullopt;
 		if (std::ranges::all_of(n.ch, [&](fid c) { return g.f(c).k == fk::ne0; })) {
 			tid t = g.zero();
@@ -128,10 +108,7 @@ private:
 		return std::nullopt;
 	}
 	bool buried(tid t, vid v) {
-		std::vector<tid> as;
-		std::set<tid> seen;
-		op.apps_t(t, as, seen);
-		for (tid a : as) for (tid c : std::vector<tid>(g.t(a).ch))
+		for (tid a : op.apps_t(t)) for (tid c : g.t(a).ch)
 			if (g.mentions_t(c, v)) return true;
 		return op.hidden_in_leaf_t(t, { v });
 	}
@@ -172,7 +149,8 @@ private:
 			}
 		}
 		refused += can.size();
-		for (const literal& l : ls) others.push_back(l.eq ? g.eq0(l.t) : g.ne0(l.t));
+		for (const literal& l : ls) others.push_back(
+			g.atom(l.eq ? fk::eq0 : fk::ne0, l.t));
 		return g.ex(V, g.conj(std::move(others)));
 	}
 	/// The variables that literals join, and after them each one alone: a

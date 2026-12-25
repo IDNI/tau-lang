@@ -194,20 +194,40 @@ struct ops {
 
 	// --- substitution ----------------------------------------------------------
 
+	/// The walk that puts @p s into terms; @p hidden is set where a substituted
+	/// variable sits in a term that is not read, and what comes out is void then.
+	auto replacing(const substitution& s, bool& hidden) {
+		return once<tid>([this, &s, &hidden](tid t, auto& self) -> tid {
+			if (hidden) return t;
+			const tnode& n = g.t(t);
+			if (n.k == tk::var) {
+				auto it = s.vars.find(n.a);
+				return it == s.vars.end() ? t : it->second;
+			}
+			if (n.k == tk::leaf) {
+				hidden = holds_one(g.leaf_fv[n.a], s);
+				return t;
+			}
+			if (n.k == tk::app)
+				if (auto it = s.apps.find(t); it != s.apps.end()) return it->second;
+			return g.over(t, self, hidden);
+		});
+	}
 	/// t with the substitution applied, simultaneously: an application is
 	/// looked up in `s.apps` as t holds it, and one that is not there has its
 	/// arguments rewritten. `nullopt` when a substituted variable sits in a leaf.
 	std::optional<tid> subst(tid t, const substitution& s) {
-		std::map<tid, std::optional<tid>> memo;
-		return subst_rec(t, s, memo);
+		bool hidden = false;
+		const tid r = replacing(s, hidden)(t);
+		return hidden ? std::nullopt : std::optional<tid>(r);
 	}
 	/// φ with the substitution applied to every term. Binders are unique
 	/// (so_ir.h), so nothing is captured; a binder of a substituted variable
 	/// shadows it in its scope.
 	std::optional<fid> subst(fid f, const substitution& s) {
-		std::map<fid, std::optional<fid>> memo;
-		std::map<tid, std::optional<tid>> tmemo;
-		return subst_f(f, s, memo, tmemo);
+		bool hidden = false;
+		const fid r = subst(f, s, hidden);
+		return hidden ? std::nullopt : std::optional<fid>(r);
 	}
 	tid subst_var(tid t, vid v, tid by) {
 		substitution s; s.vars[v] = by;
@@ -236,6 +256,11 @@ struct ops {
 		default: break;
 		}
 	}
+	std::vector<tid> apps_t(tid t) {
+		std::vector<tid> out; std::set<tid> seen;
+		apps_t(t, out, seen);
+		return out;
+	}
 	std::vector<tid> apps(fid f) {
 		std::vector<tid> out; std::set<tid> ts; std::set<fid> fs;
 		apps_f(f, out, ts, fs);
@@ -246,31 +271,42 @@ struct ops {
 		for (tid a : apps(f)) if (F.contains(g.t(a).a)) out.push_back(a);
 		return out;
 	}
+	/// The applications of the functions F in the single term t, innermost first.
+	std::vector<tid> apps_in(tid t, const std::set<vid>& F) {
+		std::vector<tid> out;
+		for (tid a : apps_t(t)) if (F.contains(g.t(a).a)) out.push_back(a);
+		return out;
+	}
 	/// Does some leaf or opaque atom of φ hold one of the variables in V?
 	bool hidden_in_leaf(fid f, const std::set<vid>& V) {
-		std::set<fid> fs; std::set<tid> ts;
-		return hidden_f(f, V, fs, ts);
+		bool found = false;
+		std::set<tid> seen;
+		g.visit(f, [&](fid x) {
+			const fnode& n = g.f(x);
+			if (n.is_atom()) found = found || hidden(n.a, V, seen);
+			else if (n.k == fk::opaque) found = found || meets(g.opaque_fv[n.a], V);
+			return !found;
+		});
+		return found;
 	}
 	bool hidden_in_leaf_t(tid t, const std::set<vid>& V) {
-		std::set<tid> ts;
-		return hidden_t(t, V, ts);
+		std::set<tid> seen;
+		return hidden(t, V, seen);
+	}
+	static bool meets(const varset& a, const std::set<vid>& b) {
+		return std::ranges::any_of(b, [&](vid v) { return a.contains(v); });
 	}
 
 	// --- the zero test -----------------------------------------------------------
 
 	/// Does @p t hold a term that is not read?
 	bool holds_leaf(tid t) {
-		std::set<tid> seen;
-		std::vector<tid> todo{ t };
-		while (!todo.empty()) {
-			const tid x = todo.back();
-			todo.pop_back();
-			if (!seen.insert(x).second) continue;
-			const tnode& n = g.t(x);
-			if (n.k == tk::leaf) return true;
-			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
-		}
-		return false;
+		bool found = false;
+		g.visit(t, [&](tid x) {
+			found = found || g.t(x).k == tk::leaf;
+			return !found;
+		});
+		return found;
 	}
 
 	/// x <= y as unsigned numbers, over B = 2^m whose constants are read bit by
@@ -363,128 +399,33 @@ private:
 		return false;
 	}
 
-	std::optional<tid> subst_rec(tid t, const substitution& s,
-		std::map<tid, std::optional<tid>>& memo)
-	{
-		if (auto it = memo.find(t); it != memo.end()) return it->second;
-		const tnode n = g.t(t);
-		std::optional<tid> r;
-		switch (n.k) {
-		case tk::zero: case tk::one: case tk::cst: r = t; break;
-		case tk::var: {
-			auto it = s.vars.find(n.a);
-			r = it == s.vars.end() ? t : it->second;
-			break;
-		}
-		case tk::leaf: {
-			bool hit = false;
-			for (vid v : g.leaf_fv[n.a]) if (s.vars.contains(v)) hit = true;
-			if (!hit) r = t;
-			break;
-		}
-		case tk::neg: {
-			auto a = subst_rec(n.ch[0], s, memo);
-			if (a) r = g.neg(*a);
-			break;
-		}
-		case tk::conj: case tk::disj: case tk::xr: {
-			auto a = subst_rec(n.ch[0], s, memo);
-			auto b = a ? subst_rec(n.ch[1], s, memo) : std::nullopt;
-			if (a && b) r = n.k == tk::conj ? g.conj(*a, *b)
-				: n.k == tk::disj ? g.disj(*a, *b) : g.xr(*a, *b);
-			break;
-		}
-		case tk::app: {
-			if (auto it = s.apps.find(t); it != s.apps.end()) { r = it->second; break; }
-			std::vector<tid> args;
-			bool ok = true;
-			for (tid c : n.ch) {
-				auto a = subst_rec(c, s, memo);
-				if (!a) { ok = false; break; }
-				args.push_back(*a);
+	static bool holds_one(const varset& fv, const substitution& s) {
+		return std::ranges::any_of(fv, [&](vid v) { return s.vars.contains(v); });
+	}
+	fid subst(fid f, const substitution& s, bool& hidden) {
+		auto terms = replacing(s, hidden);
+		return once<fid>([&](fid x, auto& self) -> fid {
+			if (hidden) return x;
+			const fnode& n = g.f(x);
+			if (n.is_atom()) {
+				const tid a = terms(n.a);
+				return hidden ? x : g.atom(n.k, a);
 			}
-			if (!ok) break;
-			r = g.app(n.a, std::move(args));
-			break;
-		}
-		}
-		memo[t] = r;
-		return r;
+			if (n.k == fk::opaque) hidden = holds_one(g.opaque_fv[n.a], s);
+			if (!std::ranges::any_of(n.vars, [&](vid v) { return s.vars.contains(v); }))
+				return g.over(x, self, hidden);
+			substitution inner = s;
+			for (vid v : n.vars) inner.vars.erase(v);
+			const fid body = subst(n.ch[0], inner, hidden);
+			return hidden ? x : g.quant(n.k, n.vars, body);
+		})(f);
 	}
 
-	std::optional<fid> subst_f(fid f, const substitution& s,
-		std::map<fid, std::optional<fid>>& memo,
-		std::map<tid, std::optional<tid>>& tmemo)
-	{
-		if (auto it = memo.find(f); it != memo.end()) return it->second;
-		const fnode n = g.f(f);
-		std::optional<fid> r;
-		switch (n.k) {
-		case fk::t: case fk::f: r = f; break;
-		case fk::eq0: case fk::ne0: {
-			auto a = subst_rec(n.a, s, tmemo);
-			if (a) r = n.k == fk::eq0 ? g.eq0(*a) : g.ne0(*a);
-			break;
-		}
-		case fk::opaque: {
-			bool hit = false;
-			for (vid v : g.opaque_fv[n.a]) if (s.vars.contains(v)) hit = true;
-			if (!hit) r = f;
-			break;
-		}
-		case fk::conj: case fk::disj: {
-			std::vector<fid> m;
-			bool ok = true;
-			for (fid c : n.ch) {
-				auto a = subst_f(c, s, memo, tmemo);
-				if (!a) { ok = false; break; }
-				m.push_back(*a);
-			}
-			if (ok) r = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			break;
-		}
-		case fk::ex: case fk::all: {
-			bool shadow = false;
-			for (vid v : n.vars) if (s.vars.contains(v)) shadow = true;
-			std::optional<fid> b;
-			if (shadow) {
-				substitution s2 = s;
-				for (vid v : n.vars) s2.vars.erase(v);
-				std::map<fid, std::optional<fid>> m2;
-				std::map<tid, std::optional<tid>> t2;
-				b = subst_f(n.ch[0], s2, m2, t2);
-			} else b = subst_f(n.ch[0], s, memo, tmemo);
-			if (b) r = n.k == fk::ex ? g.ex(n.vars, *b) : g.all(n.vars, *b);
-			break;
-		}
-		}
-		memo[f] = r;
-		return r;
-	}
-
-	bool hidden_t(tid t, const std::set<vid>& V, std::set<tid>& seen) {
+	bool hidden(tid t, const std::set<vid>& V, std::set<tid>& seen) {
 		if (!seen.insert(t).second) return false;
 		const tnode& n = g.t(t);
-		if (n.k == tk::leaf) {
-			for (vid v : g.leaf_fv[n.a]) if (V.contains(v)) return true;
-			return false;
-		}
-		for (tid c : n.ch) if (hidden_t(c, V, seen)) return true;
-		return false;
-	}
-	bool hidden_f(fid f, const std::set<vid>& V, std::set<fid>& fs, std::set<tid>& ts) {
-		if (!fs.insert(f).second) return false;
-		const fnode n = g.f(f);
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: return hidden_t(n.a, V, ts);
-		case fk::opaque:
-			for (vid v : g.opaque_fv[n.a]) if (V.contains(v)) return true;
-			return false;
-		case fk::conj: case fk::disj: case fk::ex: case fk::all:
-			for (fid c : n.ch) if (hidden_f(c, V, fs, ts)) return true;
-			return false;
-		default: return false;
-		}
+		if (n.k == tk::leaf) return meets(g.leaf_fv[n.a], V);
+		return std::ranges::any_of(n.ch, [&](tid c) { return hidden(c, V, seen); });
 	}
 };
 
@@ -521,28 +462,25 @@ private:
 	size_t passed = 0;
 	std::map<std::pair<fid, std::vector<size_t>>, fid> memo{};
 
+	auto renaming(const scope& s) {
+		return once<tid>([this, &s](tid t, auto& self) -> tid {
+			const tnode& n = g.t(t);
+			if (n.k != tk::var && n.k != tk::app) return g.over(t, self);
+			auto it = s.find(n.a);
+			const vid v = it == s.end() ? n.a : it->second.now;
+			return n.k == tk::var ? g.var(v) : g.app(v, each(n.ch, self));
+		});
+	}
 	fid rec(fid phi, const scope& s) {
-		const fnode n = g.f(phi);
+		const fnode& n = g.f(phi);
 		std::vector<size_t> around;
 		for (vid v : g.fv(phi)) if (auto it = s.find(v); it != s.end())
 			around.push_back(it->second.number);
 		auto key = std::make_pair(phi, std::move(around));
 		if (auto it = memo.find(key); it != memo.end()) return it->second;
-		fid out = phi;
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: {
-			std::map<tid, tid> terms;
-			const tid t = term(n.a, s, terms);
-			out = n.k == fk::eq0 ? g.eq0(t) : g.ne0(t);
-			break;
-		}
-		case fk::conj: case fk::disj: {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(rec(c, s));
-			out = n.k == fk::conj ? g.conj(std::move(m)) : g.disj(std::move(m));
-			break;
-		}
-		case fk::ex: case fk::all: {
+		fid out;
+		if (n.is_atom()) out = g.atom(n.k, renaming(s)(n.a));
+		else if (n.binds()) {
 			scope inner = s;
 			std::vector<vid> vs;
 			for (vid v : n.vars) {
@@ -555,35 +493,9 @@ private:
 				vs.push_back(w);
 				inner[v] = { w, ++passed };
 			}
-			const fid body = rec(n.ch[0], inner);
-			out = n.k == fk::ex ? g.ex(vs, body) : g.all(vs, body);
-			break;
-		}
-		default: break;
-		}
+			out = g.quant(n.k, vs, rec(n.ch[0], inner));
+		} else out = g.over(phi, [&](fid c) { return rec(c, s); });
 		memo.emplace(std::move(key), out);
-		return out;
-	}
-	tid term(tid t, const scope& s, std::map<tid, tid>& done) {
-		if (auto it = done.find(t); it != done.end()) return it->second;
-		const tnode n = g.t(t);
-		auto now = [&](vid v) {
-			auto it = s.find(v);
-			return it == s.end() ? v : it->second.now;
-		};
-		std::vector<tid> ch;
-		for (tid c : n.ch) ch.push_back(term(c, s, done));
-		tid out = t;
-		switch (n.k) {
-		case tk::var: out = g.var(now(n.a)); break;
-		case tk::app: out = g.app(now(n.a), std::move(ch)); break;
-		case tk::neg: out = g.neg(ch[0]); break;
-		case tk::conj: out = g.conj(ch[0], ch[1]); break;
-		case tk::disj: out = g.disj(ch[0], ch[1]); break;
-		case tk::xr: out = g.xr(ch[0], ch[1]); break;
-		default: break;
-		}
-		done.emplace(t, out);
 		return out;
 	}
 };

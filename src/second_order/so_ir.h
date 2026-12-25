@@ -45,6 +45,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -60,9 +61,40 @@ struct fid {
 	uint32_t v = 0;
 	auto operator<=>(const fid&) const = default;
 };
-struct fid_hash {
+struct id_hash {
+	size_t operator()(tid t) const { return std::hash<uint32_t>{}(t); }
 	size_t operator()(fid f) const { return std::hash<uint32_t>{}(f.v); }
 };
+
+/**
+ * @brief The one walk that rewrites. Equal formulas and equal terms are one node,
+ * and each is done once: `once<fid>(fn)(x)` is `fn(x, walk)`, where fn goes on
+ * with `walk(part)`, and what became of a node is remembered as long as the
+ * walk lives. So fn may depend on the node alone, and not on the way to it.
+ */
+template <typename Id, typename Fn>
+struct walk {
+	explicit walk(Fn fn) : fn(std::move(fn)) {}
+	Fn fn;
+	std::unordered_map<Id, Id, id_hash> done{};
+	Id operator()(Id x) {
+		if (auto it = done.find(x); it != done.end()) return it->second;
+		const Id r = fn(x, *this);
+		done.emplace(x, r);
+		return r;
+	}
+};
+template <typename Id, typename Fn>
+walk<Id, Fn> once(Fn fn) { return walk<Id, Fn>(std::move(fn)); }
+
+/// fn of each of @p xs.
+template <typename T, typename Fn>
+std::vector<T> each(const std::vector<T>& xs, Fn&& fn) {
+	std::vector<T> out;
+	out.reserve(xs.size());
+	for (const T& x : xs) out.push_back(fn(x));
+	return out;
+}
 
 /**
  * @brief The closed constants of the base algebra B.
@@ -138,6 +170,9 @@ struct fnode {
 	bool pos = true;          // opaque: polarity
 	std::vector<fid> ch{};    // conj/disj: members; ex/all: the body
 	std::vector<vid> vars{};  // ex/all: the bound variables, in order
+	bool is_atom() const { return k == fk::eq0 || k == fk::ne0; }
+	bool joins() const { return k == fk::conj || k == fk::disj; }
+	bool binds() const { return k == fk::ex || k == fk::all; }
 	bool operator==(const fnode&) const = default;
 };
 
@@ -173,7 +208,8 @@ struct ir {
 
 	constants& C;
 	std::vector<var_info> vars;
-	// deques: a node read by reference stays where it is while others are made
+	// Nodes are read by reference while others are made: a deque leaves them
+	// where they are, a vector would move them.
 	std::deque<tnode> terms;
 	std::deque<fnode> formulas;
 	std::vector<varset> leaf_fv;    // per leaf id
@@ -339,13 +375,55 @@ struct ir {
 	fid disj(std::vector<fid> xs) { return junction(fk::disj, std::move(xs)); }
 	fid conj(fid x, fid y) { return conj(std::vector<fid>{ x, y }); }
 	fid disj(fid x, fid y) { return disj(std::vector<fid>{ x, y }); }
-	fid ex(std::vector<vid> vs, fid body) { return quant(fk::ex, std::move(vs), body); }
-	fid all(std::vector<vid> vs, fid body) { return quant(fk::all, std::move(vs), body); }
+	fid ex(const std::vector<vid>& vs, fid body) { return quant(fk::ex, vs, body); }
+	fid all(const std::vector<vid>& vs, fid body) { return quant(fk::all, vs, body); }
+
+	/// t = 0 or t != 0, by @p k.
+	fid atom(fk k, tid x) { return k == fk::eq0 ? eq0(x) : ne0(x); }
+	/// The conjunction or the disjunction, by @p k.
+	fid junction(fk k, std::vector<fid> xs) {
+		const fid unit = k == fk::conj ? T_ : F_;
+		const fid absorb = k == fk::conj ? F_ : T_;
+		std::vector<fid> m;
+		for (fid x : xs) {
+			if (x == unit) continue;
+			if (x == absorb) return absorb;
+			if (formulas[x.v].k == k)
+				for (fid c : formulas[x.v].ch) m.push_back(c);
+			else m.push_back(x);
+		}
+		std::sort(m.begin(), m.end());
+		m.erase(std::unique(m.begin(), m.end()), m.end());
+		for (fid x : m)
+			if (auto it = neg_memo.find(x); it != neg_memo.end()
+				&& std::binary_search(m.begin(), m.end(), it->second))
+				return absorb;
+		if (m.empty()) return unit;
+		if (m.size() == 1) return m[0];
+		return mk_f({ k, 0, true, std::move(m), {} });
+	}
+	/// `ex vs body` or `all vs body`, by @p k.
+	fid quant(fk k, const std::vector<vid>& vs, fid body) {
+		if (body == T_ || body == F_) return body;
+		const varset& s = fv(body);
+		std::vector<vid> kept;
+		for (vid v : vs)
+			if (s.contains(v) && std::find(kept.begin(), kept.end(), v) == kept.end())
+				kept.push_back(v);
+		if (kept.empty()) return body;
+		// one block: a quantifier of the same kind right below merges in
+		const fnode& b = formulas[body.v];
+		if (b.k == k) {
+			kept.insert(kept.end(), b.vars.begin(), b.vars.end());
+			return mk_f({ k, 0, true, { b.ch[0] }, std::move(kept) });
+		}
+		return mk_f({ k, 0, true, { body }, std::move(kept) });
+	}
 
 	/// The negation, in negation normal form.
 	fid neg(fid x) {
 		if (auto it = neg_memo.find(x); it != neg_memo.end()) return it->second;
-		const fnode n = formulas[x.v];
+		const fnode& n = formulas[x.v];
 		fid r;
 		switch (n.k) {
 		case fk::t: r = F_; break;
@@ -353,12 +431,10 @@ struct ir {
 		case fk::eq0: r = ne0(n.a); break;
 		case fk::ne0: r = eq0(n.a); break;
 		case fk::opaque: r = opaque(n.a, !n.pos); break;
-		case fk::conj: case fk::disj: {
-			std::vector<fid> m;
-			for (fid c : n.ch) m.push_back(neg(c));
-			r = n.k == fk::conj ? disj(std::move(m)) : conj(std::move(m));
+		case fk::conj: case fk::disj:
+			r = junction(n.k == fk::conj ? fk::disj : fk::conj,
+				each(n.ch, [this](fid c) { return neg(c); }));
 			break;
-		}
 		case fk::ex: r = all(n.vars, neg(n.ch[0])); break;
 		case fk::all: r = ex(n.vars, neg(n.ch[0])); break;
 		default: r = x;
@@ -369,12 +445,65 @@ struct ir {
 		return r;
 	}
 
+	// --- rewriting and reading -------------------------------------------------
+
+	/// The node @p x over fn of each of its parts, built again; x where it has none,
+	/// and where fn has set @p stop.
+	template <typename Fn>
+	tid over(tid x, Fn&& fn, const bool& stop = go_on) {
+		const tnode& n = terms[x];
+		if (n.k == tk::app) {
+			const std::vector<tid> at = each(n.ch, fn);
+			return stop ? x : app(n.a, at);
+		}
+		if (n.ch.empty()) return x;
+		const tid a = fn(n.ch[0]), b = n.k == tk::neg ? a : fn(n.ch[1]);
+		return stop ? x : n.k == tk::neg ? neg(a) : n.k == tk::conj ? conj(a, b)
+			: n.k == tk::disj ? disj(a, b) : xr(a, b);
+	}
+	template <typename Fn>
+	fid over(fid x, Fn&& fn, const bool& stop = go_on) {
+		const fnode& n = formulas[x.v];
+		if (!n.joins() && !n.binds()) return x;
+		std::vector<fid> parts = each(n.ch, fn);
+		return stop ? x : n.binds() ? quant(n.k, n.vars, parts[0])
+			: junction(n.k, std::move(parts));
+	}
+	static constexpr bool go_on = false;
+	/// @p phi with fn of each of its equations and inequations.
+	template <typename Fn>
+	fid over_atoms(fid phi, Fn&& fn) {
+		return once<fid>([&](fid x, auto& self) {
+			return f(x).is_atom() ? fn(x) : over(x, self); })(phi);
+	}
+	/// @p phi with fn of the term of each of its equations and inequations.
+	template <typename Fn>
+	fid over_terms(fid phi, Fn&& fn) {
+		return over_atoms(phi, [&](fid x) { return atom(f(x).k, fn(f(x).a)); });
+	}
+
+	const std::vector<tid>& parts(tid x) const { return terms[x].ch; }
+	const std::vector<fid>& parts(fid x) const { return formulas[x.v].ch; }
+	/// fn of each node of @p x, itself included, a node before its parts and the
+	/// last part first. What stands below a node is left out where fn says false.
+	template <typename Id, typename Fn>
+	void visit(Id x, Fn&& fn) const {
+		std::unordered_set<Id, id_hash> seen;
+		std::vector<Id> todo{ x };
+		while (!todo.empty()) {
+			const Id y = todo.back();
+			todo.pop_back();
+			if (seen.insert(y).second && fn(y))
+				todo.insert(todo.end(), parts(y).begin(), parts(y).end());
+		}
+	}
+
 	// --- free variables (cached) ---------------------------------------------
 
 	const varset& fv_t(tid x) {
 		if (auto it = tfv.find(x); it != tfv.end()) return it->second;
 		varset s;
-		const tnode n = terms[x];
+		const tnode& n = terms[x];
 		switch (n.k) {
 		case tk::var: s.insert(n.a); break;
 		case tk::leaf: s = leaf_fv[n.a]; break;
@@ -387,7 +516,7 @@ struct ir {
 	const varset& fv(fid x) {
 		if (auto it = ffv.find(x); it != ffv.end()) return it->second;
 		varset s;
-		const fnode n = formulas[x.v];
+		const fnode& n = formulas[x.v];
 		switch (n.k) {
 		case fk::eq0: case fk::ne0: s = fv_t(n.a); break;
 		case fk::opaque: s = opaque_fv[n.a]; break;
@@ -458,8 +587,8 @@ private:
 	std::unordered_map<tnode, tid, node_hash> tmap;
 	std::unordered_map<fnode, fid, node_hash> fmap;
 	std::unordered_map<tid, varset> tfv;
-	std::unordered_map<fid, varset, fid_hash> ffv;
-	std::unordered_map<fid, fid, fid_hash> neg_memo;
+	std::unordered_map<fid, varset, id_hash> ffv;
+	std::unordered_map<fid, fid, id_hash> neg_memo;
 
 	tid mk_t(tnode n) {
 		if (auto it = tmap.find(n); it != tmap.end()) return it->second;
@@ -478,44 +607,6 @@ private:
 	bool is_neg_of(tid x, tid y) const {
 		return (terms[x].k == tk::neg && terms[x].ch[0] == y)
 			|| (terms[y].k == tk::neg && terms[y].ch[0] == x);
-	}
-	fid junction(fk k, std::vector<fid> xs) {
-		const fid unit = k == fk::conj ? T_ : F_;
-		const fid absorb = k == fk::conj ? F_ : T_;
-		std::vector<fid> m;
-		for (fid x : xs) {
-			if (x == unit) continue;
-			if (x == absorb) return absorb;
-			if (formulas[x.v].k == k)
-				for (fid c : formulas[x.v].ch) m.push_back(c);
-			else m.push_back(x);
-		}
-		std::sort(m.begin(), m.end());
-		m.erase(std::unique(m.begin(), m.end()), m.end());
-		for (fid x : m)
-			if (auto it = neg_memo.find(x); it != neg_memo.end()
-				&& std::binary_search(m.begin(), m.end(), it->second))
-				return absorb;
-		if (m.empty()) return unit;
-		if (m.size() == 1) return m[0];
-		return mk_f({ k, 0, true, std::move(m), {} });
-	}
-	fid quant(fk k, std::vector<vid> vs, fid body) {
-		if (body == T_ || body == F_) return body;
-		const varset& s = fv(body);
-		std::vector<vid> kept;
-		for (vid v : vs)
-			if (s.contains(v) && std::find(kept.begin(), kept.end(), v) == kept.end())
-				kept.push_back(v);
-		if (kept.empty()) return body;
-		// one block: a quantifier of the same kind right below merges in
-		const fnode& b = formulas[body.v];
-		if (b.k == k) {
-			std::vector<vid> all_vs = kept;
-			for (vid v : b.vars) all_vs.push_back(v);
-			return mk_f({ k, 0, true, { b.ch[0] }, std::move(all_vs) });
-		}
-		return mk_f({ k, 0, true, { body }, std::move(kept) });
 	}
 };
 

@@ -412,7 +412,7 @@ private:
 	uint32_t serials = 0;
 	std::map<std::pair<tid, std::vector<uint32_t>>, std::vector<uint32_t>> tmemo;
 	std::map<std::pair<uint32_t, std::vector<uint32_t>>, uint32_t> fmemo;
-	std::unordered_map<fid, bool, fid_hash> binder_memo;
+	std::unordered_map<fid, bool, id_hash> binder_memo;
 
 	void bind(vid v, unsigned level) {
 		const var_info& vi = I.vars[v];
