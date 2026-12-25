@@ -182,10 +182,10 @@ with the laws of a total order: `a >= b` stays `b <= a` rather than
 
 `is_one`, `is_zero`, `is_closed`, `normalize`, `splitter`, and
 `simplify_term` can each run a full decision or rewrite procedure. Each one
-can fail. Give each the same
-result-carrying shape that `preprocess` uses (see
-[Preprocessing](#preprocessing)). On success, the result holds a value. On
-failure, the result holds no value, only a report that names the reason. A
+can fail. Give each the same shape, a `result`. On success, the result holds a
+value. On failure, it holds no value, only a report that names the reason: add
+the reason with `r.error(code::internal_error, "the reason")` and return `r`.
+Do not log the same reason too, core prints the report. A
 BA whose own check cannot fail, such as a plain field comparison, still
 returns a result. Wrap the value with `result<bool>{...}`,
 `result<your_ba>{...}` or `result<tref>{...}` and add no report.
@@ -237,15 +237,11 @@ need solver types, which sit beside their single consumer:
 | `solve(fm)` | your own decision procedure for a whole formula of your types. Returns a `result` whose value converts to the caller's `optional<solution>`: nullopt when you find no solution, an error when you could not try (an error is never read as "no solution") | owner of the formula's type |
 | `solve_extreme(fm, maximum)` | the greatest or least model of `fm`, for `solve --max` and `--min`. Answers as `solve`, with an error when the model found is not known to be extreme. Without it those options read your `solve` model as it comes | owner of the type |
 | `can_solve(fm)`, `sat_status(fm)` | whether you can decide `fm`; a *definite* answer as `optional<bool>`, so "unknown" stays distinct from "unsat" | any declarer / first definite answer |
-| `preprocess(fm)`, `set_preprocessing(bool)` | a rewriting pass before solving, and its switch. A failure reports the reason (see [Preprocessing](#preprocessing)) | every declarer, chained in pack order, stopping at the first failure |
-| `case_split_quantifiers(fm)` | eliminate your quantified variables tested only against constants by a finite case split, before any quantifier block forms | every declarer, chained in pack order |
-| `eliminate_definitional_existentials(fm)` | substitute your existentially quantified variables that a total definition in their scope determines and drop the binder, before the case split | every declarer, chained in pack order |
-| `widen_arithmetic(fm)` | elaborate your arithmetic atoms to an overflow-free width before solving. Returns a `result<tref>`. A failure reports the reason, the same shape as `preprocess`; a null formula ends the chain | every declarer, chained in pack order, stopping at the first failure |
+| `widen_arithmetic(fm)` | elaborate your arithmetic atoms to an overflow-free width before solving. Returns a `result<tref>`. A failure reports the reason; a null formula ends the chain | every declarer, chained in pack order, stopping at the first failure |
 | `widening_state()` | whether your widening is currently on, for a caller that must key a cache on it (your own construction-time hooks read it too, not just `widen_arithmetic`) | any declarer active |
 | `widening_holds_folds()`, `widening_exceeds_type(term)` | while your widening is on and its pass is not running, whether a fold the generic construction hooks would make at the declared width waits for the pass: one whose value depends on the width (`X \| X'`, a complement of a constant, `X ^ 1`), and one exact only when `term` fits its type (`1 \| X`, `X & 0`, `X ^ X`, a comparison with the top). Your pass gives the atoms it leaves at their width the folds that waited (bv declares it) | owner of the term's type |
 | `own_width_scope`, `outside_own_width_scope` | two types. While an object of the first lives, every formula is computed at the width of its types and `widen_arithmetic` changes nothing, for work on atoms widened before, such as the elimination of quantifiers. An object of the second sets that aside for a formula of its own, such as a constant of type tau asked about in there | every declarer |
-| `formula_is_preprocessable(fm)`, `has_preprocessing_residue(fm)` | whether your pass can still make progress / left a shape closing would make expensive | any declarer |
-| `term_is_blasteable(term)` | whether a term with an arithmetic operator can be blasted | owner of the term's type |
+| `has_preprocessing_residue(fm)` | whether the formula has a shape that closing it under its free variables would make expensive | any declarer |
 | `arith_ops` | that the grammar's arithmetic term operators apply to your type. On a type of modular width n > 0 they compute with unsigned modular semantics: `+ - *` modulo 2ⁿ, unsigned `/ %` and comparisons, logical shifts, a cast to it keeping the value mod 2ⁿ. They compute at the width once an atom is elaborated, and a caller reading raw atoms asks `pack_widening_active()` itself | owner |
 | `zero_constant(ba_type)`, `value_constant(ba_type, v)` | the type's default zero, when it is not `bf_f`; a constant holding a plain integer | owner |
 | `modular_width(ba_type)`, `modular_bits(ba_type, c)`, `modular_constant(ba_type, bits)` | that the type is a finite Boolean algebra of n atoms, atom i of weight 2ⁱ, so its values are the integers below 2ⁿ with the Boolean operators bitwise (its arithmetic, if any, is that of `arith_ops`), the value of a constant as n binary digits, most significant first, so the digit i from the right tells whether atom i lies below it, and the constant of such digits; 0 / `nullopt` / `nullptr` when not. The width does not depend on widening. `bits_to_words` (`heuristics/modular_word.h`) turns the digits into 64-bit words. The data game then plays such a stream of an `arith_ops` type on its n bits while no widening is active, the Boole normal form folds a disjunction pinning one variable to every value of the type to `T` (dually, a conjunction excluding every value to `F`), and anti-prenexing eliminates a block of the type with its finite method, whose sweep reads each constant through these digits (bv declares it, n its width, and Bool, width 1) | owner |
@@ -289,8 +285,8 @@ members never depend on it, and the single-declarer member refuses a second
 claimant at compile time so no build resolves it by order.
 
 Declaring both `arith_ops` and `solve` is what makes core instantiate the
-arithmetic pipeline (predicate blasting, the arithmetic skip, the theory
-solver) for packs containing you; there is nothing else to switch on. The
+arithmetic pipeline (the arithmetic skip, the theory solver) for packs
+containing you; there is nothing else to switch on. The
 theory solver hands your `solve` the atoms of a clause whose types you own, all
 of them in one formula (a cast lets one variable span two of your types), so
 several solving algebras can share a pack.
@@ -347,9 +343,7 @@ reads back as `set` or `unset` (`nlang-api-key`). The REPL grammar gives a
 value letters, digits and `. - _ : /`, optionally in double quotes (a host
 name needs them, since a `.` also separates commands).
 
-A switch that gates a preprocessing pass also needs core's master
-`preprocessing` switch on: `bv-blasting` is the example. `bv_options.h`,
-`qlt_options.h` and `nlang_options.h` show the whole pattern.
+`bv_options.h`, `qlt_options.h` and `nlang_options.h` show the whole pattern.
 
 ### Rewrite hooks
 
@@ -487,24 +481,6 @@ or a tree without the literal's node, and hands the node to your
 evaluator; `literal_incomplete_with<Parser>(src)` is the whole body of a
 `literal_incomplete` over that grammar. The rationals of qint and qlt are
 read by `exact_rational::parse_number` (`exact_rational.h`).
-
-## Preprocessing
-
-`preprocess` is an optional capability. Declare it only when your BA
-rewrites a formula before solving, as bv does for predicate blasting.
-Omit it otherwise.
-
-`preprocess` receives the whole formula. It returns a `result<tref>`.
-
-On success, the result holds the formula, rewritten or unchanged. On
-failure, the result holds no value, only a report that names the reason.
-
-Add the reason with `r.error(code::internal_error, "the reason")`. Return
-`r`. Do not log the same reason too. The BA reports the reason. Core
-prints the report.
-
-`pack_preprocess` chains every declaring BA's `preprocess`, in pack order.
-It stops at the first failure and carries that report forward.
 
 ## Dispatch
 

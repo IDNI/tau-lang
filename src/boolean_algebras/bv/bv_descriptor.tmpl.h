@@ -556,17 +556,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 */
 	static size_t max_width() { return bv_width_cap(); }
 
-	/**
-	 * @brief Set bv's OWN preprocessing switch (`bv_blasting`), not the
-	 * core master `preprocessing`.
-	 *
-	 * This is what @ref pack_set_preprocessing (ba_pack_traits.h) calls for
-	 * every BA that declares it -- so "set every BA's own switch" is what
-	 * that capability has always meant; the core master is set separately,
-	 * by `api::set_preprocessing`.
-	 */
-	static void set_preprocessing(bool enabled) { bv_blasting = enabled; }
-
 	/// bv's options, each named `bv-<name>`.
 	static const option_set& declared_options() { return bv_option_set; }
 	/// Binds bv's options, declared by the pack, to bv's fields.
@@ -575,11 +564,10 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief `true` when @p form still carries a one-hot bit-mask conjunction
-	 * left over from an earlier predicate-blasting pass.
+	 * @brief `true` when @p form carries a one-hot bit-mask conjunction.
 	 *
 	 * @see idni::tau_lang::has_blasting_residue for what the screen looks for
-	 * and why closing an already-blasted scope's free variables must avoid
+	 * and why closing such a formula's free variables must avoid
 	 * cvc5's non-terminating alternation on it.
 	 */
 	static bool has_preprocessing_residue(tref form) {

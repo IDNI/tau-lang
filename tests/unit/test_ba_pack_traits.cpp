@@ -775,25 +775,6 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 }
 
 TEST_SUITE("accumulating folds") {
-	TEST_CASE("pack_preprocess is the identity when every BA's own switch is off") {
-		tref fm = parse_wff_or_fail("x = 0");
-		REQUIRE(fm != nullptr);
-		pack_set_preprocessing<node_t>(false);
-		auto pre = pack_preprocess<node_t>(fm);
-		REQUIRE(pre.has_value());
-		CHECK(pre.value() == fm);
-	}
-#ifdef TAU_PACK_HAS_BA_EXT
-	TEST_CASE("pack_preprocess stops the chain and keeps the failing report") {
-		tref fm = parse_wff_or_fail("x = 0");
-		REQUIRE(fm != nullptr);
-		ext_ba::fail_preprocess_ = true;
-		auto pre = pack_preprocess<node_t>(fm);
-		ext_ba::fail_preprocess_ = false;
-		CHECK_FALSE(pre.has_value());
-		CHECK(pre.has_error());
-	}
-#endif
 	TEST_CASE("pack_can_solve declines a formula no BA can translate") {
 		// every core caller asks pack_sat_status only after this says yes
 		tref fm = parse_wff_or_fail("x = 0");

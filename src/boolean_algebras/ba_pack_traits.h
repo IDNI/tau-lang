@@ -49,7 +49,7 @@ inline constexpr bool pack_has_tau_ba_v =
 /**
  * @brief `true` when @p BA brings arithmetic terms and its own decision
  *        procedure: exactly the two capabilities the arithmetic pipeline
- *        (predicate blasting, the arithmetic skip, the theory solver)
+ *        (the arithmetic skip, the theory solver)
  *        dispatches on, so the gate and the dispatch cannot disagree.
  */
 template <typename Node, typename BA>
@@ -115,7 +115,7 @@ auto pack_first_owner(Probe&& probe) {
  * accumulating into a variable @p visit captures by reference, or applying a
  * per-BA side effect. Pack order is also evaluation order: the fold expression
  * sequences left to right, so a visitor threading state from one BA into the
- * next (as @ref pack_preprocess does) sees each step's result in turn.
+ * next (as @ref pack_widen_arithmetic does) sees each step's result in turn.
  */
 template <typename Node, typename Visit>
 constexpr void pack_visit_all(Visit&& visit) {
@@ -371,17 +371,15 @@ bool pack_can_solve(Form form) {
 }
 
 /**
- * @brief `true` when some BA in the pack flags @p form as still carrying its
- * own preprocessing residue.
+ * @brief `true` when some BA in the pack flags @p form as having a shape that
+ * closing its free variables would make expensive to decide.
  *
- * Preprocessing (@ref pack_preprocess) can rewrite a formula into a shape
- * that closing its free variables would make expensive to decide again (bv's
- * predicate blasting is the motivating case: closing an already-blasted
- * scope's free variables wraps the auxiliary bit quantifiers it introduced in
- * a universal block, which defeats the solver's usual instantiation strategy
- * and can hang it outright). A BA whose preprocessing has no such trap simply
- * declares nothing, so the fold answers `false` for it -- same "absent means
- * ordinary" convention as every other optional capability here.
+ * bv's masks of single bits are the motivating case: closing such a formula
+ * wraps its quantifiers over bits in a universal block, which defeats the
+ * solver's usual instantiation strategy and can hang it outright. A BA with no
+ * such trap simply declares nothing, so the fold answers `false` for it --
+ * same "absent means ordinary" convention as every other optional capability
+ * here.
  */
 template <typename Node, typename Form>
 bool pack_has_preprocessing_residue(Form form) {
@@ -415,70 +413,6 @@ std::optional<bool> pack_sat_status(Form form) {
 // instantiates a lambda inside a discarded `if constexpr` branch anyway and
 // errors with C2039. Called only from the true branch, this one is
 // instantiated for the declaring BA alone.
-/// @internal Runs @p BA's `preprocess` on the value of @p out; an error in
-/// @p out is passed through untouched. @endinternal
-template <typename Node, typename Form, typename BA>
-result<Form> pack_preprocess_one(result<Form>&& out) {
-	return std::move(out).and_then([](Form f) -> result<Form> {
-		return ba_descriptor<BA, Node>::preprocess(f);
-	});
-}
-
-/**
- * @brief Run @p form through the preprocessing of every BA that offers it.
- *
- * A BA whose preprocessing is disabled (or that offers none) returns its
- * input unchanged, so callers test the result against the input rather than
- * consulting a flag. The chain stops at the first declaring BA whose
- * preprocess fails, carrying that report forward instead of running the rest
- * on a formula that never got fixed up.
- * @return The preprocessed formula, or the first failing BA's error.
- */
-template <typename Node, typename Form>
-result<Form> pack_preprocess(Form form) {
-	result<Form> out{form};
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_preprocess<Node, BA>)
-			out = pack_preprocess_one<Node, Form, BA>(std::move(out));
-	});
-	return out;
-}
-
-/**
- * @brief Run @p form through the case-split quantifier elimination of every
- * BA that offers it.
- *
- * No BA in the pack declaring the capability means nothing case-splits this
- * formula, so this returns @p form unchanged -- the same "absent means
- * ordinary" convention as @ref pack_preprocess.
- */
-template <typename Node, typename Form>
-Form pack_case_split_quantifiers(Form form) {
-	Form out = form;
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_case_split_quantifiers<Node, BA>)
-			out = ba_descriptor<BA, Node>::case_split_quantifiers(out);
-	});
-	return out;
-}
-
-/**
- * @brief Run @p form through the definitional-existential elimination of
- * every BA that offers it (before the case split); absent means ordinary,
- * as for @ref pack_case_split_quantifiers.
- */
-template <typename Node, typename Form>
-Form pack_eliminate_definitional_existentials(Form form) {
-	Form out = form;
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_eliminate_definitional_existentials<Node, BA>)
-			out = ba_descriptor<BA, Node>::eliminate_definitional_existentials(out);
-	});
-	return out;
-}
-
-// See pack_preprocess_one for why the BA-naming lambda sits in its own
-// function template.
 /// @internal Runs @p BA's `widen_arithmetic` on the value of @p out; an error
 /// in @p out, and a null formula an earlier BA answered, are passed through
 /// untouched. @endinternal
@@ -495,9 +429,10 @@ result<Form> pack_widen_arithmetic_one(result<Form>&& out) {
  * widening of every BA that offers it.
  *
  * No BA in the pack declaring the capability means no BA widens this
- * formula, so this returns @p form unchanged -- the same "absent means
- * ordinary" convention as @ref pack_preprocess. Stops the chain and carries
- * the failing report forward the same way, too.
+ * formula, so this returns @p form unchanged -- the "absent means ordinary"
+ * convention. The chain stops at the first declaring BA that fails, carrying
+ * that report forward instead of running the rest on a formula that never got
+ * fixed up.
  * @return The widened formula, which a BA may answer as nullptr when an atom
  * exceeds its width cap; or the first failing BA's error.
  */
@@ -574,7 +509,7 @@ template <typename Node>
 using pack_outside_own_width_scopes
 	= pack_outside_own_width_scopes_of<Node, typename Node::bas_tuple>;
 
-// See pack_preprocess_one for why the BA-naming lambda sits in its own
+// See pack_widen_arithmetic_one for why the BA-naming lambda sits in its own
 // function template.
 /// @internal Runs @p BA's `pin_atom_widths` on the value of @p out; an error in
 /// @p out is passed through untouched. @endinternal
@@ -681,31 +616,6 @@ bool pack_widening_exceeds_type(size_t ba_type, tref term) {
 }
 
 /**
- * @brief `true` when some BA in the pack says its own preprocessing
- * (@ref pack_preprocess) can still make progress on @p form.
- *
- * Formula-level sibling of @ref pack_term_is_blasteable: a BA that offers
- * preprocessing may also classify which formulas it can actually rewrite, so
- * a caller can skip the attempt instead of running preprocessing only to get
- * @p form back unchanged (or, worse, transformed into a shape a later gate
- * cannot make progress on either). No BA in the pack offering the
- * classification means nothing can preprocess this formula, so this answers
- * `false` -- which is the conservative-and-correct choice at the one call
- * site that reads it: a BA that never offered preprocessing in the first
- * place could not have made progress there regardless, so skipping the call
- * skips no step that would otherwise have done something.
- */
-template <typename Node, typename Form>
-bool pack_formula_is_preprocessable(Form form) {
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_formula_is_preprocessable<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::formula_is_preprocessable(form);
-	});
-	return out;
-}
-
-/**
  * @brief Switch every BA with a grammar of its own between var and charvar.
  *
  * A BA that parses its own literals has its own grammar to keep in step with
@@ -720,27 +630,10 @@ void pack_set_charvar(bool charvar) {
 }
 
 /**
- * @brief Enable or disable every BA's OWN preprocessing switch (bv's
- * `bv_blasting`, addressed as `bv-blasting`).
- *
- * Distinct from the core master `preprocessing` (heuristics/
- * preprocess_placement.h, set by `api::set_preprocessing`): a BA whose
- * descriptor declares `preprocess` still needs the master on as well --
- * see `ba_descriptor<bv,...>::preprocess` (bv_descriptor.tmpl.h).
- */
-template <typename Node>
-void pack_set_preprocessing(bool enabled) {
-	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (ba_has_set_preprocessing<Node, BA>)
-			ba_descriptor<BA, Node>::set_preprocessing(enabled);
-	});
-}
-
-/**
  * @brief Set tau's OWN component-factoring switch, owned by tau_ba.h.
  *
  * Optional: a pack without tau leaves this a silent no-op, same shape
- * as @ref pack_set_preprocessing.
+ * as @ref pack_set_charvar.
  */
 template <typename Node>
 void pack_set_ba_component_factoring(bool state) {
@@ -883,30 +776,6 @@ bool pack_type_has_arith_ops(size_t ba_type) {
 template <typename Node>
 bool pack_type_has_arith_ops(tref type) {
 	return pack_type_has_arith_ops_impl<Node>(type);
-}
-
-/**
- * @brief `true` when the BA owning type id @p ba_type can predicate-blast
- * @p term.
- *
- * A term with an arithmetic operator (`+`, `-`, `*`, `/`, `%`, a shift, a
- * cast) is not automatically blasteable: an operator like `*` needs a
- * constant argument to turn into a per-bit predicate. This asks the term's
- * *owning* BA -- the one `pack_preprocess` would actually route it to --
- * whether it can, for a BA that declares `arith_ops` and offers the
- * classification; a BA with none of either simply cannot blast anything, so
- * this answers `false`. @p ba_type is taken separately from @p term (rather
- * than read off it internally) so this header need not depend on `tree<Node>`
- * -- the caller already has it from classifying the same term.
- */
-template <typename Node>
-bool pack_term_is_blasteable(size_t ba_type, tref term) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_term_is_blasteable<Node, BA>)
-				return ba_descriptor<BA, Node>::term_is_blasteable(term);
-			return std::nullopt;
-		}).value_or(false);
 }
 
 /**
@@ -1978,9 +1847,8 @@ tref pack_type_tree(const std::string& family,
  *
  * pack_type_family_param answers `{name, nullopt}` alike for an
  * unparameterized owner and a bare parameterized one; this tells the two
- * apart. @p type_tree is taken separately from @p ba_type for the same
- * reason as pack_term_is_blasteable's @p term: this header must not depend
- * on tree<Node>.
+ * apart. @p type_tree is taken separately from @p ba_type: this header must
+ * not depend on tree<Node>.
  */
 template <typename Node>
 bool pack_type_family_incomplete(size_t ba_type, tref type_tree) {

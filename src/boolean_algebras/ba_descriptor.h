@@ -144,30 +144,6 @@ concept ba_has_sat_status = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::sat_status(f) }
 			-> std::convertible_to<std::optional<bool>>; };
 
-/// @brief @p BA rewrites a formula before solving: `preprocess(f)`, an error
-/// naming why it failed.
-template <typename Node, typename BA>
-concept ba_has_preprocess = ba_has_descriptor_v<Node, BA>
-	&& requires(tref f) {
-		{ ba_descriptor<BA, Node>::preprocess(f) }
-			-> std::same_as<result<tref>>; };
-
-/// @brief @p BA eliminates its quantified variables tested only against
-/// constants by a finite case split: `case_split_quantifiers(f)`.
-template <typename Node, typename BA>
-concept ba_has_case_split_quantifiers = ba_has_descriptor_v<Node, BA>
-	&& requires(tref f) {
-		{ ba_descriptor<BA, Node>::case_split_quantifiers(f) }
-			-> std::convertible_to<tref>; };
-
-/// @brief @p BA substitutes its existential variables a total definition
-/// determines: `eliminate_definitional_existentials(f)`.
-template <typename Node, typename BA>
-concept ba_has_eliminate_definitional_existentials = ba_has_descriptor_v<Node, BA>
-	&& requires(tref f) {
-		{ ba_descriptor<BA, Node>::eliminate_definitional_existentials(f) }
-			-> std::convertible_to<tref>; };
-
 /// @brief @p BA elaborates its arithmetic atoms to an overflow-free width:
 /// `widen_arithmetic(f)`, an error naming why it failed.
 template <typename Node, typename BA>
@@ -226,33 +202,12 @@ concept ba_has_pin_atom_widths = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::pin_atom_widths(f) }
 			-> std::same_as<result<tref>>; };
 
-/// @brief @p BA has a switch for its preprocessing pass: `set_preprocessing(b)`.
-template <typename Node, typename BA>
-concept ba_has_set_preprocessing = ba_has_descriptor_v<Node, BA>
-	&& requires(bool b) { ba_descriptor<BA, Node>::set_preprocessing(b); };
-
-/// @brief @p BA tells whether its pass can still make progress on a formula:
-/// `formula_is_preprocessable(f)`.
-template <typename Node, typename BA>
-concept ba_has_formula_is_preprocessable = ba_has_descriptor_v<Node, BA>
-	&& requires(tref f) {
-		{ ba_descriptor<BA, Node>::formula_is_preprocessable(f) }
-			-> std::convertible_to<bool>; };
-
-/// @brief @p BA tells whether its pass left a shape that closing would make
+/// @brief @p BA tells whether a formula has a shape that closing would make
 /// expensive: `has_preprocessing_residue(f)`.
 template <typename Node, typename BA>
 concept ba_has_preprocessing_residue = ba_has_descriptor_v<Node, BA>
 	&& requires(tref f) {
 		{ ba_descriptor<BA, Node>::has_preprocessing_residue(f) }
-			-> std::convertible_to<bool>; };
-
-/// @brief @p BA tells whether a term with an arithmetic operator can be
-/// blasted: `term_is_blasteable(t)`.
-template <typename Node, typename BA>
-concept ba_has_term_is_blasteable = ba_has_descriptor_v<Node, BA>
-	&& requires(tref t) {
-		{ ba_descriptor<BA, Node>::term_is_blasteable(t) }
 			-> std::convertible_to<bool>; };
 
 /// @brief @p BA keeps its grammar in step with core's var/charvar mode:

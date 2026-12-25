@@ -32,15 +32,13 @@ struct ext_ba {
 	bool value = false;
 
 	/**
-	 * @brief Make the descriptor's is_zero, simplify_term or preprocess fail,
+	 * @brief Make the descriptor's is_zero or simplify_term fail,
 	 * so a test can pin that the failure carries a report with no dependence
 	 * on a real BA's own failure conditions. One switch for every pack.
 	 */
 	static inline bool fail_is_zero_ = false;
 	/// @copydoc fail_is_zero_
 	static inline bool fail_simplify_term_ = false;
-	/// @copydoc fail_is_zero_
-	static inline bool fail_preprocess_ = false;
 
 	auto operator<=>(const ext_ba&) const = default;
 	// declaring operator==(bool) below would otherwise suppress this
@@ -187,19 +185,6 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 		return tau::get(tau::bf, tau::get_ba_constant(
 			typename tau::constant(ext_ba{ bits == "1" }), type_tree()));
 	}
-
-	/// @brief Accumulated: identity, unless ext_ba::fail_preprocess_ asks it
-	/// to fail.
-	static result<tref> preprocess(tref n) {
-		if (ext_ba::fail_preprocess_) {
-			result<tref> r;
-			r.error(code::internal_error,
-				"ext preprocess forced to fail for testing");
-			return r;
-		}
-		return result<tref>{n};
-	}
-	static void set_preprocessing(bool) {}
 
 	/** @brief Declared: an option of its own, named `ext-probe`. */
 	static const option_set& declared_options() {

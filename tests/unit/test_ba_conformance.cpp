@@ -652,16 +652,12 @@ TEST_SUITE("tau constant parse reports why") {
 // pack, so the default build never sees it and the nobv presets do.
 #ifndef TAU_PACK_HAS_BA_BV
 TEST_SUITE("fold empty cases without bv") {
-	TEST_CASE("nothing in this pack solves, preprocesses or blasts") {
+	TEST_CASE("nothing in this pack solves") {
 		tau::get_options opts;
 		opts.parse.start = tau::wff;
 		tref fm = tau::get("x = 0", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(pack_can_solve<node_t>(fm));
-		auto pre = pack_preprocess<node_t>(fm);
-		REQUIRE(pre.has_value());
-		CHECK(pre.value() == fm);
-		CHECK_FALSE(pack_formula_is_preprocessable<node_t>(fm));
 		CHECK_FALSE(pack_has_preprocessing_residue<node_t>(fm));
 		static_assert(!pack_has_arithmetic_theory_v<node_t>);
 		pack_visit_all<node_t>([&]<typename BA>() {
@@ -670,7 +666,6 @@ TEST_SUITE("fold empty cases without bv") {
 				ba_descriptor<BA, node_t>::type_tree());
 			CHECK_FALSE(pack_solve<node_t, tref>(id, fm).value().has_value());
 			CHECK_FALSE(pack_type_has_arith_ops<node_t>(id));
-			CHECK_FALSE(pack_term_is_blasteable<node_t>(id, nullptr));
 		});
 		CHECK_FALSE(pack_type_has_codegen_witness<node_t>(
 			ba_types<node_t>::id(pack_bool_carrier_type<node_t>())));
@@ -678,33 +673,12 @@ TEST_SUITE("fold empty cases without bv") {
 }
 #endif
 
-// Pins the preprocess/result<tref> contract on a BA under this test's own
-// control (ext_ba fails its preprocess on demand) rather than depending on
-// a real BA's own failure conditions; runs wherever ext is in the pack.
 #ifdef TAU_PACK_HAS_BA_EXT
-TEST_SUITE("a failed preprocess carries a report") {
-	TEST_CASE("not a null tree") {
-		using desc = ba_descriptor<ext_ba, node_t>;
-		tau::get_options opts;
-		opts.parse.start = tau::wff;
-		tref fm = tau::get("x = 0", opts).value_or(nullptr);
-		REQUIRE(fm != nullptr);
-
-		ext_ba::fail_preprocess_ = true;
-		result<tref> pre = desc::preprocess(fm);
-		ext_ba::fail_preprocess_ = false;
-
-		CHECK_FALSE(pre.has_value());
-		CHECK(pre.has_error());
-		std::ostringstream oss;
-		pre.print(oss);
-		CHECK(oss.str().find("forced to fail") != std::string::npos);
-	}
-}
-
-// Same deterministic-hook idiom as the preprocess case above, pinning that
-// is_zero (standing in for is_zero/is_one/is_closed, all three converted the
-// same way) reports a decision failure rather than a bare false.
+// On a BA under this test's own control (ext_ba fails its is_zero on demand)
+// rather than depending on a real BA's own failure conditions; runs wherever
+// ext is in the pack. Pins that is_zero (standing in for
+// is_zero/is_one/is_closed, all three converted the same way) reports a
+// decision failure rather than a bare false.
 TEST_SUITE("a failed is_zero carries a report") {
 	TEST_CASE("not a bare false") {
 		using desc = ba_descriptor<ext_ba, node_t>;
