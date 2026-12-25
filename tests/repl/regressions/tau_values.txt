@@ -749,6 +749,25 @@ sides_definitions_in_a_chain
 	right T
 	> realizable r(x:sbf) := x = 0. q(x:sbf) := r(x'). -(always !q(o1[t]:sbf)) &&& (always q(1:sbf))
 
+# The call in a side is one of the definition, whatever stands as its argument:
+# 0 = 0 holds and 1 = 0 does not, and o1 can be 0.
+side_that_calls_a_definition_with_an_argument
+	right T
+	> realizable q(x:sbf) := x = 0. q(0:sbf) ||| F
+
+side_that_calls_a_definition_with_an_argument_it_refuses
+	right F
+	> realizable q(x:sbf) := x = 0. q(1:sbf) ||| F
+
+side_that_calls_a_definition_with_a_stream
+	right T
+	> realizable q(x:sbf) := x = 0. (always q(o1[t]:sbf)) ||| F
+
+side_that_calls_a_function_of_the_session
+	right T
+	> f(x:sbf):sbf := x
+	> realizable f(0:sbf) = 0 ||| F
+
 # Both sides name the same bound variable and the same stream.
 sides_with_one_bound_name
 	right F

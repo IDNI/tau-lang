@@ -5245,6 +5245,10 @@ result<tref> constant_of_specification(tref spec) {
 	TAU_TRY(bool wrong, has_semantic_error<node>(spec));
 	if (wrong) return r.with_error(code::type_error,
 		messages::formula_has_semantic_error);
+	// The command is typed with the hooks off. A constant is read with them on,
+	// from its text too (update_ba_constant): they type the arguments of a call,
+	// and a head with parameters matches no call without these types.
+	use_hooks_guard<node> hooks_on(true);
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
 	if (tau_stream_typing_in_force
