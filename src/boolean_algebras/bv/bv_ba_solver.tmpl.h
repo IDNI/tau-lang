@@ -1552,15 +1552,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			closed_decision::quick).value_or(std::nullopt);
 		if (early && *early != bv_sat_status::unknown) return memo(early);
 	}
-	// A fresh solver per query is deliberate, do NOT share one like
-	// normalize_bv's: cvc5 forbids a second checkSat without
-	// incremental mode ("cannot make multiple queries unless incremental
-	// solving is enabled" -- resetAssertions does not lift this), and
-	// long-lived incremental solvers measured strictly slower and several
-	// times larger on bv[64] stress. The engine construction cost per
-	// query is the price of the non-incremental option set, which is the
-	// larger win.
-	cvc5_solver solver;
 	// Interleaved all/ex over bitvectors needs cvc5 to instantiate outer
 	// quantifiers too, not just the innermost one; without that it does not
 	// finish at all past bv[8]. Applied before the logic is fixed, since
@@ -1576,7 +1567,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// here (see cvc5_option_set::decision_no_models).
 	const cvc5_option_set set = linear ? cvc5_option_set::nested_qe
 		: cvc5_options;
-	config_cvc5_solver(solver, true, alternating, set);
 
 	auto expr = rep.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
 	if (rep.has_error()) return rep;
@@ -1641,6 +1631,14 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			return memo(bv_sat_status::unknown);
 		}
 	}
+	// A fresh solver per query is deliberate, do NOT share one like
+	// normalize_bv's: cvc5 forbids a second checkSat without
+	// incremental mode ("cannot make multiple queries unless incremental
+	// solving is enabled" -- resetAssertions does not lift this), and
+	// long-lived incremental solvers measured strictly slower and several
+	// times larger on bv[64] stress. The engine construction cost per
+	// query is the price of the non-incremental option set, which is the
+	// larger win.
 	auto holding = [&](const cvc5::Term& question, bool gate) {
 		auto s = std::make_unique<cvc5_solver>();
 		config_cvc5_solver(*s, true, gate, set);
@@ -1668,10 +1666,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (!linear && free_vars.empty())
 		in_turns = bv_check_sat_or_negation(expr.value(), alternating,
 			holding, deadline);
-	if (!in_turns) solver.assertFormula(expr.value());
+	auto asked = [&] { return holding(expr.value(), alternating); };
 	const bv_sat_status result = in_turns ? *in_turns
-		: bv_check_sat(solver, deadline, ran_out, own_bound,
-			[&] { return holding(expr.value(), alternating); });
+		: bv_check_sat(*asked(), deadline, ran_out, own_bound, asked);
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
