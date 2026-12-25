@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -141,38 +142,71 @@ size_t adt_type_name(tref typed) {
 	return typed ? (tt(typed) | tau::type | tt::data) : 0;
 }
 
-// -----------------------------------------------------------------------------
-// Shared ADT-type resolution for one `variable` node (bare or with a member
-// path), used identically by generic-context rewriting, tuple-equality
-// classification, and quantifier-binder expansion.
+inline std::string adt_member_name(std::string name, std::span<const size_t> path) {
+	for (size_t sid : path) name += "." + dict(sid);
+	return name;
+}
 
-/// What one `variable` occurrence resolves to: not an ADT, an alias, a full
-/// path to a base member (k_full_leaf), or a whole tuple or tuple-valued
-/// prefix (k_partial, listing every flat member below it).
+template <NodeType node>
+tref adt_flatten_build_flat_var(tref head, const std::string& name,
+		tref base_type, bool with_type);
+
+// A member is identified by the path below the selected prefix. Both
+// l.p and r.q can have members a and b. The registry keeps the paths
+// alive throughout the rewrite, including those of earlier declarations.
+struct adt_field {
+	std::span<const size_t> path;
+	tref base_type;
+};
+
 template <NodeType node>
 struct adt_resolution {
+	using tau = tree<node>;
 	enum kind_t { k_not_adt, k_alias, k_full_leaf, k_partial } kind = k_not_adt;
-	tref alias_target = nullptr;   ///< valid iff kind == k_alias
-	bool locally_typed = false;    ///< this occurrence's own `typed` gave the type
-	bool is_bound = false;         ///< type came from a scope entry whose quantifier
-	                                ///< binds this variable (k_full_leaf/k_partial only)
-	std::string flat_name;         ///< valid iff kind == k_full_leaf
-	tref base_type = nullptr;      ///< valid iff kind == k_full_leaf
-	// One reachable member under a k_partial resolution: its full dotted
-	// display name (head + full path), base type, and PATH SUFFIX relative
-	// to the resolved prefix (adt_member::path with the matched prefix
-	// stripped). The suffix -- not the display name, which starts with
-	// whatever head/prefix reached it -- is what structurally IDENTIFIES a
-	// member, so two k_partial resolutions reached through different
-	// variables/prefixes can still be compared member-for-member (see
-	// adt_flatten_rewrite_equality's shape check).
-	struct member_ref { std::string name; tref base_type; std::vector<size_t> suffix; };
-	std::vector<member_ref> members; ///< valid iff kind == k_partial
-	tref head = nullptr;           ///< the occurrence's own head (io_var/var_name/
-	                                ///< uconst), always set; used by
-	                                ///< adt_flatten_build_flat_var to preserve an
-	                                ///< io_var's offset/shift when synthesizing a
-	                                ///< flat member variable (see that function).
+	tref head = nullptr;
+	tref alias_target = nullptr;
+	bool locally_typed = false;
+	bool is_bound = false;
+	std::string flat_name; // name through the selected prefix
+	tref base_type = nullptr;
+	std::vector<adt_field> members;
+
+	// A 0 or 1 takes its type from its neighbour in an equality with a
+	// variable. Between constants and in a call it carries the member type.
+	tref constant = nullptr;
+	size_t constant_type = 0;
+	tref broadcast = nullptr;
+
+	bool matches(const auto& other, size_t* difference = nullptr) const {
+		if (members.size() != other.size()) return false;
+		for (size_t i = 0; i < members.size(); ++i) {
+			if (std::ranges::equal(members[i].path, other[i].path)
+				&& is_same_ba_type<node>(members[i].base_type, other[i].base_type))
+				continue;
+			if (difference) *difference = i;
+			return false;
+		}
+		return true;
+	}
+
+	void read_constant_type(const adt_registry<node>& reg) {
+		if (!constant_type) return;
+		const auto& fields = reg.members(constant_type);
+		members.reserve(fields.size());
+		for (const auto& m : fields) members.push_back({ m.path, m.base_type });
+	}
+
+	tref variable(adt_field m, bool bind) const {
+		return adt_flatten_build_flat_var<node>(head,
+			adt_member_name(flat_name, m.path), m.base_type, bind || !is_bound);
+	}
+
+	tref term(adt_field m, bool bind = false) const {
+		if (broadcast) return broadcast;
+		return tau::get(tau::bf, constant
+			? tau::get(tau::get(constant).get_type(), m.base_type)
+			: variable(m, bind));
+	}
 };
 
 /**
@@ -381,7 +415,8 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	auto annotation_conflict = [&](tref declared) {
 		std::string expected = declared ? type_str(declared) : "a tuple of ";
 		if (!declared) for (size_t i = 0; i < r.members.size(); ++i)
-			expected += (i ? ", " : "") + r.members[i].name;
+			expected += (i ? ", " : "")
+				+ adt_member_name(r.flat_name, r.members[i].path);
 		return rep.with_error(code::type_error,
 			"the annotation of a member differs from its declared type",
 			{{label::value, adt_flatten_describe_var<node>(var_node)},
@@ -389,46 +424,52 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			 {label::expected, truncate_for_message(expected)}});
 	};
 	const size_t ann_sid = path_sids.empty() ? 0 : adt_type_name<node>(typed_node);
-	const adt_member<node>* full_m = nullptr;
-	for (auto* m : cands) if (m->path.size() == path_sids.size()) { full_m = m; break; }
-	if (full_m) {
+	r.flat_name = adt_member_name(std::move(hs), path_sids);
+	// A leaf has no descendants, so it is the only candidate.
+	if (cands.front()->path.size() == path_sids.size()) {
+		r.kind = adt_resolution<node>::k_full_leaf;
+		r.base_type = cands.front()->base_type;
 		if (ann_sid) {
 			tref ann = !reg.defines(ann_sid) ? typed_node
 				: reg.is_alias(ann_sid) ? reg.alias_target(ann_sid) : nullptr;
-			if (!ann || !unify<node>(ann, full_m->base_type))
-				return annotation_conflict(full_m->base_type);
+			if (!ann || !unify<node>(ann, r.base_type))
+				return annotation_conflict(r.base_type);
 		}
-		r.kind = adt_resolution<node>::k_full_leaf;
-		r.flat_name = hs;
-		for (size_t sid : full_m->path) r.flat_name += "." + dict(sid);
-		r.base_type = full_m->base_type;
 		return rep.with_value(std::move(r));
 	}
 
 	r.kind = adt_resolution<node>::k_partial;
-	for (auto* m : cands) {
-		std::string name = hs;
-		for (size_t sid : m->path) name += "." + dict(sid);
-		// A vector offset is signed; the count below stays below path.size().
-		std::vector<size_t> suffix(m->path.begin()
-			+ static_cast<std::ptrdiff_t>(path_sids.size()), m->path.end());
-		r.members.push_back({ std::move(name), m->base_type, std::move(suffix) });
-	}
+	r.members.reserve(cands.size());
+	for (auto* m : cands)
+		r.members.push_back({ std::span(m->path).subspan(path_sids.size()), m->base_type });
 	// An explicit annotation of the whole stream must match the
 	// saved members too. A later declaration may have kept the name
 	// while changing a member's path or type.
 	if (ann_sid || (pinned && r.locally_typed)) {
-		if (ann_sid && !reg.is_tuple(ann_sid))
-			return annotation_conflict(nullptr);
-		const auto& ann_mems = reg.members(ann_sid ? ann_sid : adt_sid);
-		bool same = ann_mems.size() == r.members.size();
-		for (size_t i = 0; same && i < ann_mems.size(); ++i)
-			same = ann_mems[i].path == r.members[i].suffix
-				&& is_same_ba_type<node>(ann_mems[i].base_type,
-					r.members[i].base_type);
-		if (!same) return ann_sid ? annotation_conflict(nullptr) : conflict();
+		if ((ann_sid && !reg.is_tuple(ann_sid))
+			|| !r.matches(reg.members(ann_sid ? ann_sid : adt_sid)))
+			return ann_sid ? annotation_conflict(nullptr) : conflict();
 	}
 	return rep.with_value(std::move(r));
+}
+
+// Only a variable or 0 or 1 can supply the members of a term. Read
+// the constant's type lazily, once the context admits a tuple constant.
+template <NodeType node>
+result<adt_resolution<node>> adt_resolve_term(tref content,
+		const adt_registry<node>& reg, const adt_scope_stack& scopes)
+{
+	using tau = tree<node>;
+	if (content && tau::get(content).is(tau::variable))
+		return adt_resolve_var<node>(content, reg, scopes);
+	result<adt_resolution<node>> r;
+	adt_resolution<node> term;
+	if (content && (tau::get(content).is(tau::bf_f) || tau::get(content).is(tau::bf_t))) {
+		term.constant = content;
+		size_t id = adt_type_name<node>(adt_flatten_find_child<node>(content, tau::typed));
+		if (reg.is_tuple(id)) term.constant_type = id;
+	}
+	return r.with_value(std::move(term));
 }
 
 // Build a flattened member `variable` node named @p name (already the full
@@ -831,9 +872,8 @@ result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 				return r.with_error(code::type_error,
 					"a variable of a tuple type is applied to arguments",
 					{{label::name, adt_flatten_head_str<node>(res.head)}});
-			for (auto& m : res.members)
-				member_vars.push_back(adt_flatten_build_flat_var<node>(
-					res.head, m.name, m.base_type, true));
+			for (auto m : res.members)
+				member_vars.push_back(res.variable(m, true));
 			break;
 		}
 	}
@@ -992,15 +1032,12 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			if (!misplaced && !takes_tuples(i, is_tuple)) misplaced = arg_bf;
 			if (is_tuple) {
 				changed = true;
-				bool bare = !head_style && res.is_bound;
-				auto push = [&](const typename adt_resolution<node>::member_ref& m) {
-					tref v = adt_flatten_build_flat_var<node>(
-						res.head, m.name, m.base_type, !bare);
-					new_args.push_back(tau::get(tau::ref_arg, tau::get(tau::bf, v)));
+				auto push = [&](adt_field m) {
+					new_args.push_back(tau::get(tau::ref_arg, res.term(m, head_style)));
 				};
 				if (formals && i < formals->size())
-					for (const auto& m : res.members)
-						(*formals)[i].push_back({ m.suffix, m.base_type });
+					for (auto m : res.members)
+						(*formals)[i].push_back({ { m.path.begin(), m.path.end() }, m.base_type });
 				if (!layout) {
 					for (const auto& m : res.members) push(m);
 					continue;
@@ -1009,7 +1046,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 					return refuse(content);
 				for (const auto& fm : *layout) {
 					auto it = std::find_if(res.members.begin(), res.members.end(),
-						[&](const auto& m) { return m.suffix == fm.path; });
+						[&](const auto& m) { return std::ranges::equal(m.path, fm.path); });
 					if (it == res.members.end()
 						|| !is_same_ba_type<node>(it->base_type, fm.base_type))
 						return refuse(content);
@@ -1201,213 +1238,88 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	return r.with_value(tau::get(tau::rec_relation, new_head, new_body));
 }
 
-// Rule 2: `=`/`!=` with a tuple-typed side expands into a conjunction (for
-// `=`) / disjunction (for `!=`) of member-wise atoms. The other side must be
-// a same-shaped tuple term or the constant 0/1 (broadcast to every member);
-// anything else is a shape mismatch.
+// A tuple equality is the conjunction of its member equalities. For
+// inequality one differing member suffices.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 		const adt_registry<node>& reg, const adt_scope_stack& scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
-
 	result<tref> r;
-	tref l_bf = tau::get(n).first(), r_bf = tau::get(n).second();
-	tref l_content = tau::get(l_bf).first(), r_content = tau::get(r_bf).first();
-
-	struct side { bool is_partial = false; bool is_bound = false;
-		std::vector<typename adt_resolution<node>::member_ref> members;
-		tref head = nullptr; };
-	auto classify = [&](tref content) -> result<side> {
-		result<side> cr;
-		if (!tau::get(content).is(tau::variable)) return cr.with_value(side{});
-		auto ar = adt_resolve_var<node>(content, reg, scopes);
-		if (!ar.has_value()) { cr.merge(std::move(ar)); return cr; }
-		auto& res = ar.value();
-		if (res.kind == adt_resolution<node>::k_partial)
-			return cr.with_value(side{ true, res.is_bound, std::move(res.members), res.head });
-		return cr.with_value(side{});
+	const bool eq = nt == tau::bf_eq;
+	auto atom = [eq](tref a, tref b) {
+		return eq ? tau::build_bf_eq(a, b) : tau::build_bf_neq(a, b);
 	};
-	auto lc = classify(l_content);
-	if (!lc.has_value()) { r.merge(std::move(lc)); return r; }
-	auto rc = classify(r_content);
-	if (!rc.has_value()) { r.merge(std::move(rc)); return r; }
-	bool l_const = tau::get(l_content).is(tau::bf_t) || tau::get(l_content).is(tau::bf_f);
-	bool r_const = tau::get(r_content).is(tau::bf_t) || tau::get(r_content).is(tau::bf_f);
-	const char* op = nt == tau::bf_eq ? "equality" : "inequality";
-	auto describe_side = [&](tref content) -> std::string {
-		if (tau::get(content).is(tau::variable))
-			return adt_flatten_describe_var<node>(content);
-		if (tau::get(content).is(tau::bf_t)) return "1";
-		if (tau::get(content).is(tau::bf_f)) return "0";
-		return truncate_for_message(tau::get(content).to_str());
-	};
-
-	auto make_atom = [&](tref lo, tref ro) -> tref {
-		return nt == tau::bf_eq ? tau::build_bf_eq(lo, ro) : tau::build_bf_neq(lo, ro);
-	};
-	auto combine = [&](tref acc, tref atom) -> tref {
-		return nt == tau::bf_eq ? tau::build_wff_and(acc, atom) : tau::build_wff_or(acc, atom);
-	};
-	// Same bare-if-bound rule as adt_flatten_rewrite_variable's k_full_leaf
-	// case: an expanded member atom of a bound tuple variable stays bare
-	// (the binder already carries the type), a free one keeps it. @p head is
-	// the ORIGINAL side's own head (io_var/var_name/uconst), threaded through
-	// so an io_var side keeps its offset/shift (see
-	// adt_flatten_build_flat_var).
-	auto mk_var_bf = [&](tref head, const std::string& name, tref base_type,
-			bool is_bound) -> tref
-	{
-		tref v = adt_flatten_build_flat_var<node>(head, name, base_type, !is_bound);
-		return tau::get(tau::bf, v);
-	};
-	// The 0 or 1 broadcast to every member of @p s. Annotated with a tuple
-	// type, it is that type's 0 or 1: the type must have the members of
-	// @p s, and each member atom takes a bare 0 or 1, typed by its member.
-	auto broadcast = [&](tref c_bf, tref c_content, const auto& s) -> result<tref> {
-		result<tref> br;
-		tref typed_node = adt_flatten_find_child<node>(c_content, tau::typed);
-		if (!typed_node) return br.with_value(c_bf);
-		size_t tname = adt_type_name<node>(typed_node);
-		if (!reg.is_tuple(tname))
-			return adt_flatten_rewrite<node>(c_bf, reg, scopes, ctx);
-		const auto& mems = reg.members(tname);
-		bool same = mems.size() == s.members.size();
-		for (size_t i = 0; same && i < mems.size(); ++i)
-			same = mems[i].path == s.members[i].suffix
-				&& is_same_ba_type<node>(mems[i].base_type,
-					s.members[i].base_type);
-		if (!same) return br.with_error(code::type_error,
-			"the type of the constant differs from the type of the tuple",
-			{{label::name, describe_side(c_content)},
-			 {label::type_name, dict(tname)}});
-		const auto& ct = tau::get(c_content);
-		trefs kids;
-		for (tref k : ct.get_children()) if (k != typed_node) kids.push_back(k);
-		return br.with_value(tau::get(tau::bf,
-			tau::get_typed(ct.get_type(), kids, ct.get_ba_type())));
-	};
-
-	// Two constants, one or both annotated with a tuple type (`0:K = 0:K`,
-	// `0:K = 1`): the atom holds in every member of the type. A constant
-	// annotated with the tuple type is, in each member atom, that constant
-	// at the member's type; the other side is broadcast as it is (an alias
-	// on it resolved). Two tuple annotations must name types of the same
-	// members (paths and types), as two tuple sides must.
-	auto tuple_of_const = [&](bool is_const, tref content) -> size_t {
-		if (!is_const) return 0;
-		tref typed_node = adt_flatten_find_child<node>(content, tau::typed);
-		if (!typed_node) return 0;
-		size_t tname = adt_type_name<node>(typed_node);
-		return reg.is_tuple(tname) ? tname : 0;
-	};
-	size_t l_tuple = tuple_of_const(l_const, l_content);
-	size_t r_tuple = tuple_of_const(r_const, r_content);
-	if (l_const && r_const && (l_tuple || r_tuple)
-		&& !reg.members(l_tuple ? l_tuple : r_tuple).empty())
-	{
-		const auto& mems = reg.members(l_tuple ? l_tuple : r_tuple);
-		if (l_tuple && r_tuple && l_tuple != r_tuple) {
-			const auto& other = reg.members(r_tuple);
-			bool same = mems.size() == other.size();
-			for (size_t i = 0; same && i < mems.size(); ++i)
-				same = mems[i].path == other[i].path
-					&& is_same_ba_type<node>(mems[i].base_type,
-						other[i].base_type);
-			if (!same) return r.with_error(code::type_error,
-				"the type of the constant differs from the type of the other constant",
-				{{label::name, dict(l_tuple)},
-				 {label::value, dict(r_tuple)}});
-		}
-		// The constant @p content (annotated with a tuple type) at the
-		// member type @p base_type: its annotation replaced by the member's.
-		auto member_const = [&](tref content, tref base_type) -> tref {
-			tref typed_node = adt_flatten_find_child<node>(content, tau::typed);
-			trefs kids;
-			for (tref k : tau::get(content).get_children())
-				kids.push_back(k == typed_node ? base_type : k);
-			return tau::get(tau::bf, tau::get(tau::get(content).get_type(), kids));
-		};
-		tref l_other = nullptr, r_other = nullptr;
-		if (!l_tuple) {
-			TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
-			l_other = nl;
-		}
-		if (!r_tuple) {
-			TAU_TRY(tref nr, adt_flatten_rewrite<node>(r_bf, reg, scopes, ctx));
-			r_other = nr;
-		}
-		tref combined = nullptr;
-		for (const auto& m : mems) {
-			tref atom = make_atom(
-				l_tuple ? member_const(l_content, m.base_type) : l_other,
-				r_tuple ? member_const(r_content, m.base_type) : r_other);
-			combined = combined ? combine(combined, atom) : atom;
-		}
-		return r.with_value(tau::get(combined).first());
+	tref left = tau::get(n).first(), right = tau::get(n).second();
+	TAU_TRY(auto a, adt_resolve_term<node>(tau::get(left).first(), reg, scopes));
+	TAU_TRY(auto b, adt_resolve_term<node>(tau::get(right).first(), reg, scopes));
+	const bool constants = a.constant && b.constant;
+	if (a.members.empty() && b.members.empty()
+		&& !(constants && (a.constant_type || b.constant_type))) {
+		TAU_TRY(tref lhs, adt_flatten_rewrite<node>(left, reg, scopes, ctx));
+		TAU_TRY(tref rhs, adt_flatten_rewrite<node>(right, reg, scopes, ctx));
+		return r.with_value(tau::get(atom(lhs, rhs)).first());
 	}
 
-	if (!lc->is_partial && !rc->is_partial) {
-		TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
-		TAU_TRY(tref nr, adt_flatten_rewrite<node>(r_bf, reg, scopes, ctx));
-		return r.with_value(tau::get(make_atom(nl, nr)).first());
-	}
-
-	std::vector<tref> atoms;
-	if (lc->is_partial && rc->is_partial) {
-		if (lc->members.size() != rc->members.size()) {
-			std::string msg = std::string("shape mismatch in a tuple ") + op
-				+ ": " + std::to_string(lc->members.size()) + " member(s) vs "
-				+ std::to_string(rc->members.size());
-			return r.with_error(code::type_error, msg,
-				{{label::name, describe_side(l_content)},
-				 {label::value, describe_side(r_content)}});
-		}
-		for (size_t i = 0; i < lc->members.size(); ++i) {
-			const auto& lm = lc->members[i];
-			const auto& rm = rc->members[i];
-			// Structural comparison: two
-			// same-arity tuple sides only actually match member-for-member
-			// when each pair also resolves to the SAME member path (its
-			// registry-path SUFFIX relative to whatever prefix reached it --
-			// see adt_resolution::member_ref), not merely the same base
-			// type at each position. Without this, two same-arity,
-			// same-base-type but differently NAMED tuples (or a same-arity
-			// tuple reached at a different nesting depth) would silently
-			// expand positionally instead of failing.
-			bool same_path = lm.suffix == rm.suffix;
-			bool same_type = is_same_ba_type<node>(lm.base_type, rm.base_type);
-			if (!same_path || !same_type) {
-				return r.with_error(code::type_error,
-					!same_path
-						? "tuple equality or inequality members have different paths"
-						: "tuple equality or inequality members differ in type",
-					{{label::name, lm.name}, {label::value, rm.name}});
-			}
-			atoms.push_back(make_atom(
-				mk_var_bf(lc->head, lm.name, lm.base_type, lc->is_bound),
-				mk_var_bf(rc->head, rm.name, rm.base_type, rc->is_bound)));
-		}
-	} else if (lc->is_partial && r_const) {
-		TAU_TRY(tref c, broadcast(r_bf, r_content, *lc));
-		for (auto& m : lc->members)
-			atoms.push_back(make_atom(mk_var_bf(lc->head, m.name, m.base_type, lc->is_bound), c));
-	} else if (rc->is_partial && l_const) {
-		TAU_TRY(tref c, broadcast(l_bf, l_content, *rc));
-		for (auto& m : rc->members)
-			atoms.push_back(make_atom(c, mk_var_bf(rc->head, m.name, m.base_type, rc->is_bound)));
-	} else {
-		bool l_is_tuple = lc->is_partial;
+	if ((a.members.empty() && !a.constant) || (b.members.empty() && !b.constant)) {
+		tref other = tau::get(a.members.empty() ? left : right).first();
 		return r.with_error(code::type_error,
 			"a tuple is compared with a tuple of the same members or with 0 "
 			"or 1; compare its members one by one with anything else",
-			{{label::name, describe_side(l_is_tuple ? l_content : r_content)},
-			 {label::value, describe_side(l_is_tuple ? r_content : l_content)}});
+			{{label::name, (a.members.empty() ? b : a).flat_name},
+			 {label::value, tau::get(other).is(tau::variable)
+				? adt_flatten_describe_var<node>(other)
+				: truncate_for_message(tau::get(other).to_str())}});
 	}
 
-	tref combined = atoms[0];
-	for (size_t i = 1; i < atoms.size(); ++i) combined = combine(combined, atoms[i]);
+	a.read_constant_type(reg);
+	b.read_constant_type(reg);
+	size_t i = 0;
+	if (!a.members.empty() && !b.members.empty() && !a.matches(b.members, &i)) {
+		if (constants) return r.with_error(code::type_error,
+			"the type of the constant differs from the type of the other constant",
+			{{label::name, dict(a.constant_type)}, {label::value, dict(b.constant_type)}});
+		if (tref c = a.constant ? a.constant : b.constant; c)
+			return r.with_error(code::type_error,
+				"the type of the constant differs from the type of the tuple",
+				{{label::name, tau::get(c).is(tau::bf_t) ? "1" : "0"},
+				 {label::type_name, dict(a.constant_type ? a.constant_type : b.constant_type)}});
+		if (a.members.size() != b.members.size())
+			return r.with_error(code::type_error,
+				std::string("shape mismatch in a tuple ") + (eq ? "equality" : "inequality")
+				+ ": " + std::to_string(a.members.size()) + " member(s) vs "
+				+ std::to_string(b.members.size()),
+				{{label::name, a.flat_name}, {label::value, b.flat_name}});
+		auto lhs = a.members[i], rhs = b.members[i];
+		return r.with_error(code::type_error,
+			!std::ranges::equal(lhs.path, rhs.path)
+				? "tuple equality or inequality members have different paths"
+				: "tuple equality or inequality members differ in type",
+			{{label::name, adt_member_name(a.flat_name, lhs.path)},
+			 {label::value, adt_member_name(b.flat_name, rhs.path)}});
+	}
+
+	for (auto* side : { &a, &b }) {
+		if (!side->constant) continue;
+		const auto& c = tau::get(side->constant);
+		if (!side->constant_type) {
+			tref bf = side == &a ? left : right;
+			side->broadcast = bf;
+			if (c.has_child()) {
+				TAU_TRY(side->broadcast, adt_flatten_rewrite<node>(bf, reg, scopes, ctx));
+			}
+		} else if (!constants)
+			side->broadcast = tau::get(tau::bf,
+				tau::get_typed(c.get_type(), trefs{}, c.get_ba_type()));
+	}
+
+	tref combined = nullptr;
+	for (auto m : a.members.empty() ? b.members : a.members) {
+		tref current = atom(a.term(m), b.term(m));
+		combined = !combined ? current : eq ? tau::build_wff_and(combined, current)
+			: tau::build_wff_or(combined, current);
+	}
 	return r.with_value(tau::get(combined).first());
 }
 
@@ -1724,18 +1636,8 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 			TAU_TRY(adt_resolution<node> wres,
 				adt_resolve_var<node>(wv, reg, scopes));
 			if (wres.kind == adt_resolution<node>::k_partial) {
-				if (wres.members.size() != res.members.size())
-					return refuse(other_members, match, with);
-				for (size_t k = 0; k < res.members.size(); ++k) {
-					const auto& m = res.members[k];
-					const auto& wm = wres.members[k];
-					if (m.suffix != wm.suffix || !is_same_ba_type<node>(
-							m.base_type, wm.base_type))
-						return refuse(other_members, match, with);
-					reps.push_back(tau::get(tau::bf,
-						adt_flatten_build_flat_var<node>(wres.head,
-							wm.name, wm.base_type, true)));
-				}
+				if (!res.matches(wres.members)) return refuse(other_members, match, with);
+				for (auto m : wres.members) reps.push_back(wres.term(m, true));
 			} else if (wres.kind == adt_resolution<node>::k_not_adt
 				&& !adt_flatten_find_child<node>(wv, tau::typed)
 				&& !adt_flatten_find_child<node>(wv, tau::member_path)
@@ -1747,7 +1649,7 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 					adt_flatten_describe_var<node>(wv);
 				for (const auto& m : res.members) {
 					std::string name = base;
-					for (size_t sid : m.suffix) name += "." + dict(sid);
+					for (size_t sid : m.path) name += "." + dict(sid);
 					reps.push_back(tau::get(tau::bf,
 						adt_flatten_build_flat_var<node>(wres.head,
 							name, m.base_type, true)));
@@ -1756,8 +1658,7 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 		} else return refuse(by_member, match, with);
 		for (size_t k = 0; k < res.members.size(); ++k) {
 			const auto& m = res.members[k];
-			out.push_back(tau::get(tau::bf, adt_flatten_build_flat_var<node>(
-				res.head, m.name, m.base_type, true)));
+			out.push_back(res.term(m, true));
 			out.push_back(reps[k]);
 		}
 	}
