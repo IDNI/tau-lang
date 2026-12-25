@@ -1243,3 +1243,19 @@ least_rational_solution_takes_the_names_of_a_definition_in_the_order_of_its_text
 	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
 	> p() := (<:s>:qlt = {1}:qlt && <:r>:qlt = {0}:qlt) || (<:s>:qlt = {0}:qlt && <:r>:qlt = {1}:qlt)
 	> solve --min (p())
+
+# A and E are no operators: a definition takes either name.
+predicate_named_a_holds_where_it_says
+	right T
+	> A(x:sbf) := x = 0
+	> sat A(0:sbf)
+
+predicate_named_a_fails_elsewhere
+	right F
+	> A(x:sbf) := x = 0
+	> sat A(1:sbf)
+
+function_named_e_is_called_in_a_term
+	right T
+	> E(x:sbf):sbf := x'
+	> valid all x:sbf E(E(x)) = x
