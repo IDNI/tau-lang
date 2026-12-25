@@ -21,7 +21,7 @@
  *   f:sbf, k arguments     one function for all a that agree past the first k
  *                          bits (all of them when K = k)
  *   f:sbf[n]               one function: its coefficients are 0 or 1
- *   f:bf<sbf>[n->1]           a function of its own for each a
+ *   f:bf<sbf>[n->1]        a function of its own for each a
  *
  * WHEN NOTHING SPREADS. Let every atom that speaks of B be read, no constant
  * hold a letter x1 .. xk, all such f have k arguments, and none be bound inside
