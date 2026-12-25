@@ -85,15 +85,11 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
 #include <array>
-#include <numeric>
 
 #include "so_horn.h"
 #include "so_prefix.h"
 
 namespace idni::tau_lang::second_order {
-
-using vids = std::vector<vid>;
-using vidset = std::set<vid>;
 
 /// The switches and budgets of the method. The rule switches exist for the
 /// tests, which run each rule against the oracle on its own.
@@ -217,62 +213,18 @@ private:
 		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
 		horn_eliminator h(g, op);
 		const fid r = h.run(g.ex(std::move(all), *e));
-		if (!bound_in(r).empty()) return std::nullopt;
+		if (!op.bound_in(r).empty()) return std::nullopt;
 		st.horn += h.eliminated;
 		return r;
 	}
 
 	// --- helpers ------------------------------------------------------------------
 
-	std::vector<fid> members(fid phi, fk k) {
-		if (g.f(phi).k == k) return g.f(phi).ch;
-		return { phi };
-	}
+	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
 	tid subst(tid t, const substitution& s) {
 		auto r = op.subst(t, s);
 		return r ? *r : t; // callers have excluded variables in leaves
 	}
-	vidset bound_in(fid phi) {
-		vidset out;
-		g.visit(phi, [&](fid x) {
-			out.insert(g.f(x).vars.begin(), g.f(x).vars.end());
-			return true;
-		});
-		return out;
-	}
-	/// The variables in the arguments of the applications of F in phi.
-	vidset argument_vars(fid phi, const vidset& F) {
-		vidset out;
-		for (tid a : op.apps_of(phi, F))
-			for (tid c : g.t(a).ch)
-				for (vid v : g.fv_t(c)) out.insert(v);
-		return out;
-	}
-	// --- narrowing the quantifiers of phi --------------------------------------------
-
-	/// all over &&, ex over ||, and what does not mention the block goes out
-	/// of its scope. Never duplicates a conjunct or disjunct.
-	fid narrowed(fid phi) {
-		return once<fid>([&](fid x, auto& self) {
-			const fnode& n = g.f(x);
-			return n.binds() ? push(n.k, n.vars, self(n.ch[0])) : g.over(x, self);
-		})(phi);
-	}
-	fid push(fk k, const vids& vs, fid body) {
-		const fnode& n = g.f(body);
-		if (!n.joins()) return g.quant(k, vs, body);
-		if (n.k == (k == fk::ex ? fk::disj : fk::conj))
-			return g.over(body, [&](fid c) { return push(k, vs, c); });
-		const vidset V(vs.begin(), vs.end());
-		std::vector<fid> out, in;
-		for (fid c : n.ch) (op.meets(g.fv(c), V) ? in : out).push_back(c);
-		if (out.empty()) return g.quant(k, vs, body);
-		if (in.empty()) return body;
-		const fid kept = g.junction(n.k, in);
-		out.push_back(in.size() == 1 ? push(k, vs, kept) : g.quant(k, vs, kept));
-		return g.junction(n.k, std::move(out));
-	}
-
 	/// The existential quantifiers of phi that no `all` encloses and that bind
 	/// a variable in @p V, pulled to the front with fresh names. phi has a
 	/// variable for each quantifier (binders_apart).
@@ -319,7 +271,7 @@ private:
 	std::optional<fid> block(vidset F, fid phi, size_t opens) {
 		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
 		for (size_t round = 0; round < o.max_rounds; ++round) {
-			if (o.horn) phi = horn(phi, argument_vars(phi, F));
+			if (o.horn) phi = horn(phi, op.argument_vars(phi, F));
 			phi = narrowed(settled(F, phi));
 			std::erase_if(F, [&](vid f) { return !g.mentions(phi, f); });
 			if (F.empty()) return phi;
@@ -340,7 +292,7 @@ private:
 				return narrowed(g.ex(n.vars, *r));
 			}
 			if (n.k == fk::conj) {
-				const auto groups = grouped(n.ch, F);
+				const auto groups = op.grouped(n.ch, F);
 				if (groups.size() > 1) {
 					std::vector<fid> m;
 					for (const auto& grp : groups) {
@@ -370,7 +322,7 @@ private:
 				phi = names.run(phi);
 				if (op.meets(g.fv(phi), names.shared)) return coefficients(F, phi);
 			}
-			const fid body = lift(phi, argument_vars(phi, F), front);
+			const fid body = lift(phi, op.argument_vars(phi, F), front);
 			if (!front.empty()) {
 				auto r = block(F, body, opens);
 				if (!r) return r;
@@ -435,7 +387,7 @@ private:
 	/// quantifier scopes a single atom: they leave first, which often brings
 	/// one equation about.
 	fid settled(const vidset& F, fid phi) {
-		const vidset in = argument_vars(phi, F);
+		const vidset in = op.argument_vars(phi, F);
 		vids out;
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
@@ -450,31 +402,11 @@ private:
 		return phi;
 	}
 
-	/// The conjuncts grouped by the functions of F they share; one without
-	/// any is a group of its own.
-	std::vector<std::vector<fid>> grouped(const std::vector<fid>& ms, const vidset& F) {
-		std::vector<size_t> root(ms.size());
-		std::iota(root.begin(), root.end(), size_t(0));
-		std::function<size_t(size_t)> find = [&](size_t i) {
-			return root[i] == i ? i : root[i] = find(root[i]); };
-		std::map<vid, size_t> first;
-		for (size_t i = 0; i < ms.size(); ++i)
-			for (vid f : F) if (g.mentions(ms[i], f)) {
-				auto [it, fresh] = first.try_emplace(f, i);
-				if (!fresh) root[find(i)] = find(it->second);
-			}
-		std::map<size_t, std::vector<fid>> by;
-		for (size_t i = 0; i < ms.size(); ++i) by[find(i)].push_back(ms[i]);
-		std::vector<std::vector<fid>> out;
-		for (auto& [_, m] : by) out.push_back(std::move(m));
-		return out;
-	}
-
 	/// Is ex F phi a closed sentence, and is there a solver to ask?
 	bool decidable(const vidset& F, fid phi) {
 		return o.decide
 			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
-			&& std::ranges::none_of(bound_in(phi), [&](vid v) { return g.is_fn(v); });
+			&& std::ranges::none_of(op.bound_in(phi), [&](vid v) { return g.is_fn(v); });
 	}
 	std::optional<bool> decide(const vidset& F, fid phi) {
 		if (!decidable(F, phi)) return std::nullopt;
@@ -504,7 +436,7 @@ private:
 				for (vid f : F) if (g.mentions_t(c, f)) can[f] = { false, false };
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
-			if (n.is_atom()) for (tid p : op.apps_in(n.a, F)) {
+			if (n.is_atom()) for (tid p : op.apps_of(n.a, F)) {
 				auto& [zero, one] = can[g.t(p).a];
 				if (!zero && !one) continue;
 				int d = op.polarity(n.a, p);
@@ -622,7 +554,7 @@ private:
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
 		const fnode n = g.f(atom);
 		if (n.k != fk::eq0) return std::nullopt;
-		const auto as = op.apps_in(n.a, F);
+		const auto as = op.apps_of(n.a, F);
 		if (as.size() != 1) return std::nullopt;
 		// "not identically 0" is "not 0" for constants only: a leaf may be 0
 		// or not, whether or not it holds a variable
@@ -637,9 +569,9 @@ private:
 	std::optional<fid> colouring(const vidset& F, fid phi) {
 		if (F.size() < 2) return std::nullopt;
 		std::vector<std::vector<datum>> cls;
-		for (fid c : members(phi, fk::conj)) {
+		for (fid c : op.members(phi, fk::conj)) {
 			std::vector<datum> ds;
-			for (fid a : members(c, fk::disj)) {
+			for (fid a : op.members(c, fk::disj)) {
 				auto d = as_datum(a, F);
 				if (!d) return std::nullopt;
 				ds.push_back(std::move(*d));
@@ -765,7 +697,7 @@ private:
 	std::optional<fid> by_bounds(const vidset& F, fid phi) {
 		vids fs, front;
 		if (o.naming && F.size() > 1 && g.f(phi).is_atom()) {
-			const auto as = op.apps_in(g.f(phi).a, F);
+			const auto as = op.apps_of(g.f(phi).a, F);
 			if (std::ranges::none_of(as, [&](tid a) { return nested(a, F); })) {
 				std::map<vid, std::vector<tid>> points;
 				for (tid a : as) points[g.t(a).a].push_back(a);
@@ -810,7 +742,7 @@ private:
 			const fid m = g.all(V, g.eq0(E));
 			std::optional<tid> a;
 			bool another = false;
-			for (tid p : op.apps_in(E, F)) {
+			for (tid p : op.apps_of(E, F)) {
 				if (closed(p, V)) continue;
 				if (g.t(p).a != f) { another = true; continue; }
 				if (a) { open.push_back(m); other = true; return; }
@@ -820,7 +752,7 @@ private:
 			if (nested(*a, F)) { open.push_back(m); other = true; return; }
 			if (const auto Y = tuple_of(*a, V); Y && (o.pinned || o.tuple || o.inequations)) {
 				const vidset y(Y->begin(), Y->end());
-				const vidset in = y.size() == V.size() ? vidset{} : argument_vars(m, F);
+				const vidset in = y.size() == V.size() ? vidset{} : op.argument_vars(m, F);
 				const auto e = std::ranges::all_of(V, [&](vid v) {
 					return y.contains(v) || !in.contains(v); })
 					? without(E, V, y) : std::nullopt;
@@ -837,7 +769,7 @@ private:
 			images.push_back({ V, g.t(*a).ch, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
-		for (fid m : members(phi, fk::conj)) {
+		for (fid m : op.members(phi, fk::conj)) {
 			const fnode& n = g.f(m);
 			if (!g.mentions(m, f) || n.is_atom()) { plain.push_back(m); continue; }
 			if (n.k == fk::all && g.f(n.ch[0]).k == fk::eq0
@@ -845,7 +777,7 @@ private:
 				for (tid e : parts_of(g.f(n.ch[0]).a)) bounds_in(n.vars, e);
 				continue;
 			}
-			const vidset in = bound_in(m);
+			const vidset in = op.bound_in(m);
 			if (std::ranges::all_of(op.apps_of(m, { f }),
 				[&](tid a) { return closed(a, in); })) {
 				plain.push_back(m);
@@ -868,7 +800,7 @@ private:
 		if (!o.tuple || F.size() < 2 || !is.everywhere || !is.open.empty()) return std::nullopt;
 		const vids& X = is.whole.V;
 		auto joined = [&](tid t) {
-			return std::ranges::any_of(op.apps_in(t, F), [&](tid a) {
+			return std::ranges::any_of(op.apps_of(t, F), [&](tid a) {
 				return std::ranges::any_of(X, [&](vid v) { return g.mentions_t(a, v); }); }); };
 		if (!single && (!joined(is.whole.lo) || !joined(is.whole.nhi))) return std::nullopt;
 		const vidset in(X.begin(), X.end());
@@ -878,7 +810,7 @@ private:
 		// Only the conjuncts still outside E need to be read for a new partner.
 		for (bool more = true; more; ) {
 			more = false;
-			for (tid a : op.apps_in(E, F)) {
+			for (tid a : op.apps_of(E, F)) {
 				const vid h = g.t(a).a;
 				if (at.contains(h)) continue;
 				const auto Y = tuple_of(a, in);
@@ -897,7 +829,7 @@ private:
 		vidset G;
 		for (const auto& [h, a] : at) G.insert(h);
 		std::vector<tid> as = op.apps_of(rest, G);
-		for (tid a : op.apps_in(E, G)) {
+		for (tid a : op.apps_of(E, G)) {
 			if (a == at[g.t(a).a]) continue;
 			if (op.meets(g.fv_t(a), in)) return std::nullopt;
 			if (std::ranges::find(as, a) == as.end()) as.push_back(a);
@@ -967,7 +899,7 @@ private:
 		const fid rest = g.conj(std::move(plain));
 		std::vector<tid> as = op.apps_of(rest, { f });
 		auto collect = [&](const bound& b) {
-			for (tid t : { b.lo, b.nhi }) for (tid a : op.apps_in(t, { f }))
+			for (tid t : { b.lo, b.nhi }) for (tid a : op.apps_of(t, { f }))
 				if (std::ranges::find(as, a) == as.end()) as.push_back(a); };
 		collect(whole);
 		std::ranges::for_each(images, collect);
@@ -1037,7 +969,7 @@ private:
 	std::optional<fid> met(vid f, const prefixed& n, const bound& b) {
 		vids Z;
 		for (const auto& q : n.blocks) Z.insert(Z.end(), q.vars.begin(), q.vars.end());
-		const auto as = op.apps_in(n.term, { f });
+		const auto as = op.apps_of(n.term, { f });
 		if (as.size() != 1 || hides(n.term, Z)) return std::nullopt;
 		const auto z = tuple_of(as[0], Z);
 		if (!z || z->size() != Z.size()) return std::nullopt;
@@ -1063,7 +995,7 @@ private:
 			bool data = false;
 			for (fid m : plain) {
 				const fnode& n = g.f(m);
-				const auto as = n.k == fk::eq0 ? op.apps_in(n.a, { f }) : std::vector<tid>{};
+				const auto as = n.k == fk::eq0 ? op.apps_of(n.a, { f }) : std::vector<tid>{};
 				if (as.size() != 1 || nested(as[0], { f })) { rest.push_back(m); continue; }
 				const auto [lo, nhi] = halves(n.a, as[0]);
 				const tid here = g.exponent(whole.at, g.t(as[0]).ch);
@@ -1143,10 +1075,10 @@ private:
 	/// f(.. h(t) ..) with f, h in F and nothing bound in t: h(t) gets a name z,
 	/// ex z (z = h(t) && phi[h(t) := z]).
 	std::optional<fid> flatten(const vidset& F, fid phi) {
-		const vidset bound = bound_in(phi);
+		const vidset bound = op.bound_in(phi);
 		for (tid a : op.apps_of(phi, F))
 			for (tid c : g.t(a).ch)
-				for (tid h : op.apps_in(c, F)) {
+				for (tid h : op.apps_of(c, F)) {
 					bool free = true;
 					for (tid x : g.t(h).ch) {
 						if (op.meets(g.fv_t(x), F)) free = false;
@@ -1186,7 +1118,7 @@ private:
 		for (vid z : Z) if (g.mentions_t(t, z)) in.insert(z);
 		if (in.size() > o.fold_max || op.hidden_in_leaf_t(t, in)) return false;
 		bool whole = false;
-		for (tid a : op.apps_t(t)) {
+		for (tid a : op.apps(t)) {
 			const tnode& n = g.t(a);
 			if (!op.meets(g.fv_t(a), in)) continue;
 			vidset got;
@@ -1208,7 +1140,7 @@ private:
 	/// fewest applications doubled, then the fewest neighbours in arguments,
 	/// then the oldest.
 	std::optional<vid> choose(const vidset& F, fid phi) {
-		const vidset bound = bound_in(phi);
+		const vidset bound = op.bound_in(phi);
 		struct score { size_t apps = 0; vidset near_by{}; };
 		std::map<vid, score> cand;
 		for (tid a : op.apps_of(phi, F)) {

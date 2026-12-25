@@ -27,7 +27,7 @@ the work is to do better than writing out 2^k elements.
 |---|---|
 | `so_link` | brings a parsed formula into the form below, before types are inferred |
 | `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
-| `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0" |
+| `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
 | `so_eliminate` | the loop and the rules that remove a block of functions |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn` | removes element variables where one step is exact in every algebra |

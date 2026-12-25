@@ -574,6 +574,31 @@ TEST_CASE("only the rule of one direction") {
 	CHECK(n.st.direction > 200);
 }
 
+TEST_CASE("a long block of quantifiers is written once") {
+	// ex x_0 .. x_n over members that hold two neighbours and one far away: each
+	// variable has a scope of its own, and no formula is written again for the next
+	for (const int n : { 50, 400 }) {
+		sorted_masks A({ 1 }, true);
+		ir g(A);
+		const vid h = g.new_op("h", opkind::hemi), a = g.new_var("a"), z = g.new_var("z");
+		std::vector<vid> xs{ h };
+		std::vector<tid> x;
+		for (int i = 0; i <= n; ++i) {
+			xs.push_back(g.new_var("x" + std::to_string(i)));
+			x.push_back(g.var(xs.back()));
+		}
+		std::vector<fid> m{ g.all({ z }, g.eq0(g.conj(g.app(h, { g.var(z) }),
+			g.neg(g.var(a))))) };
+		for (size_t i = 0; i + 1 < x.size(); ++i) m.push_back(g.disj(
+			g.eq0(g.xr(x[i], x[i + 1])), g.ne0(x[i * 7 % (x.size() - 1)])));
+		const fid phi = g.ex(xs, g.conj(m));
+		const size_t before = g.formulas.size();
+		operator_eliminator e(g, A);
+		REQUIRE(e.run(phi));
+		CHECK(g.formulas.size() - before < 3 * static_cast<size_t>(n));
+	}
+}
+
 TEST_CASE("values in terms that are not read") {
 	const counts n = named_formulas(7, 2000, {});
 	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused; true at ",

@@ -77,9 +77,6 @@ struct operator_refusal {
 };
 
 struct operator_eliminator {
-	using vids = std::vector<vid>;
-	using vidset = std::set<vid>;
-
 	operator_eliminator(ir& g, algebras& A, operator_options o = {})
 		: g(g), op(g), A(A), o(o) {}
 	ir& g;
@@ -143,7 +140,7 @@ private:
 		vidset H, M, shared;
 		const fid body = opened(apart(defined(phi), shared), H, M);
 		if (!shared.empty()) return std::nullopt;
-		if (H.empty() || !bound_in(body).empty() || op.hidden_in_leaf(body, H))
+		if (H.empty() || !op.bound_in(body).empty() || op.hidden_in_leaf(body, H))
 			return std::nullopt;
 		std::vector<op_table> tables;
 		vidset names;
@@ -214,7 +211,7 @@ private:
 		if (inner.empty()) return phi;
 		std::vector<fid> eqs;
 		for (vid v : inner) eqs.push_back(g.eq({ g.var(v), *definition(v, phi, ex) }));
-		for (fid c : members(phi, ex ? fk::conj : fk::disj))
+		for (fid c : op.members(phi, ex ? fk::conj : fk::disj))
 			if (std::ranges::find(eqs, ex ? c : g.neg(c)) == eqs.end())
 				rest.push_back(c);
 		fid r = g.junction(ex ? fk::conj : fk::disj, std::move(rest));
@@ -224,13 +221,10 @@ private:
 		}
 		return r;
 	}
-	std::vector<fid> members(fid phi, fk k) {
-		return g.f(phi).k == k ? g.f(phi).ch : std::vector<fid>{ phi };
-	}
 	/// The h(t) that v is defined as in `ex v phi` (`all v phi`).
 	std::optional<tid> definition(vid v, fid phi, bool ex) {
 		const tid x = g.var(v);
-		for (fid c : members(phi, ex ? fk::conj : fk::disj)) {
+		for (fid c : op.members(phi, ex ? fk::conj : fk::disj)) {
 			const fnode n = g.f(c);
 			if (n.k != (ex ? fk::eq0 : fk::ne0)) continue;
 			const tnode t = g.t(n.a);
@@ -244,39 +238,7 @@ private:
 		return std::nullopt;
 	}
 
-	// --- narrowing -----------------------------------------------------------------
-
-	/// Every quantifier over as little as it can be without copying a member.
-	fid narrowed(fid phi) {
-		return once<fid>([&](fid x, auto& self) {
-			const fnode& n = g.f(x);
-			if (!n.binds()) return g.over(x, self);
-			fid r = self(n.ch[0]);
-			// one variable after the other: each has a scope of its own
-			for (size_t i = n.vars.size(); i-- > 0; ) r = push(n.k, n.vars[i], r);
-			return r;
-		})(phi);
-	}
-	fid push(fk k, vid v, fid body) {
-		if (!g.mentions(body, v)) return body;
-		const fnode& n = g.f(body);
-		if (n.k == (k == fk::ex ? fk::disj : fk::conj))
-			return g.over(body, [&](fid c) { return push(k, v, c); });
-		if (n.joins()) {
-			std::vector<fid> out, in;
-			for (fid c : n.ch) (g.mentions(c, v) ? in : out).push_back(c);
-			const fid kept = in.size() == 1 ? push(k, v, in[0])
-				: g.quant(k, { v }, g.junction(n.k, std::move(in)));
-			if (out.empty()) return kept;
-			out.push_back(kept);
-			return g.junction(n.k, std::move(out));
-		}
-		if (n.k != k) return g.quant(k, { v }, body);
-		// ex x ex y: x may go on where y does not hold it
-		fid r = push(k, v, n.ch[0]);
-		for (size_t i = n.vars.size(); i-- > 0; ) r = g.quant(k, { n.vars[i] }, r);
-		return r;
-	}
+	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::own); }
 
 	// --- the block -------------------------------------------------------------------
 
@@ -304,7 +266,7 @@ private:
 			if (n.k == fk::conj) {
 				vidset HM = H;
 				HM.insert(M.begin(), M.end());
-				const auto groups = grouped(n.ch, HM);
+				const auto groups = op.grouped(n.ch, HM);
 				if (groups.size() > 1) {
 					std::vector<fid> m;
 					for (const auto& s : groups) {
@@ -324,7 +286,7 @@ private:
 			vids front;
 			vidset shared;
 			phi = apart(phi, shared);
-			phi = lift(phi, argument_vars(phi, H), front, shared);
+			phi = lift(phi, op.argument_vars(phi, H), front, shared);
 			if (!front.empty()) { M.insert(front.begin(), front.end()); continue; }
 			// a finite domain: its columns, unless few values are simpler
 			vidset named, cols;
@@ -343,40 +305,6 @@ private:
 	}
 	fid ex(const vidset& M, fid phi) {
 		return narrowed(g.ex({ M.begin(), M.end() }, phi));
-	}
-	/// The members grouped by the variables of V they share.
-	std::vector<std::vector<fid>> grouped(const std::vector<fid>& ms, const vidset& V) {
-		std::vector<size_t> root(ms.size());
-		std::iota(root.begin(), root.end(), size_t(0));
-		std::function<size_t(size_t)> find = [&](size_t i) {
-			return root[i] == i ? i : root[i] = find(root[i]); };
-		std::map<vid, size_t> first;
-		for (size_t i = 0; i < ms.size(); ++i)
-			for (vid v : varset(g.fv(ms[i]))) if (V.contains(v)) {
-				auto [it, fresh] = first.try_emplace(v, i);
-				if (!fresh) root[find(i)] = find(it->second);
-			}
-		std::map<size_t, std::vector<fid>> by;
-		for (size_t i = 0; i < ms.size(); ++i) by[find(i)].push_back(ms[i]);
-		std::vector<std::vector<fid>> out;
-		for (auto& [_, m] : by) out.push_back(std::move(m));
-		return out;
-	}
-	vidset argument_vars(fid phi, const vidset& H) {
-		vidset out;
-		for (tid a : op.apps_of(phi, H)) {
-			const varset& s = g.fv_t(g.t(a).ch[0]);
-			out.insert(s.begin(), s.end());
-		}
-		return out;
-	}
-	vidset bound_in(fid phi) {
-		vidset out;
-		g.visit(phi, [&](fid x) {
-			out.insert(g.f(x).vars.begin(), g.f(x).vars.end());
-			return true;
-		});
-		return out;
 	}
 	/// phi with a variable of its own for every quantifier, see binders_apart.
 	fid apart(fid phi, vidset& shared) {
@@ -405,8 +333,8 @@ private:
 	}
 	/// A variable bound in phi that sits in an argument of h.
 	std::optional<vid> blocked(vid h, fid phi) {
-		const vidset bound = bound_in(phi);
-		for (vid v : argument_vars(phi, { h })) if (bound.contains(v)) return v;
+		const vidset bound = op.bound_in(phi);
+		for (vid v : op.argument_vars(phi, { h })) if (bound.contains(v)) return v;
 		return std::nullopt;
 	}
 	/// The quantifiers `ex v`, v in V, that no `all` encloses go to the front,
@@ -438,8 +366,6 @@ private:
 
 	// --- terms ------------------------------------------------------------------------
 
-	std::vector<tid> apps_in(fid atom, vid h) { return op.apps_of(atom, { h }); }
-
 	/// The atoms of phi with each h(t) replaced by its value, where h is given
 	/// by pairs: h(t) joins, by union or by ring sum, the image[p] of the p
 	/// whose block[p] meets t. Where that is not known, the part of p gets a
@@ -451,7 +377,7 @@ private:
 		const std::vector<tid>& image, vidset& M)
 	{
 		const bool sum = g.vars[h].op == opkind::xhemi;
-		const vidset bound = bound_in(phi);
+		const vidset bound = op.bound_in(phi);
 		std::map<tid, tid> known; // the values at the t of the front
 		std::vector<fid> front;
 		auto value = [&](tid t, vids& names, std::vector<fid>& defs) {
@@ -476,7 +402,7 @@ private:
 			vids names;
 			vidset inner = bound;
 			std::vector<fid> defs;
-			for (tid a : apps_in(atom, h)) { // innermost first
+			for (tid a : op.apps_of(atom, { h })) { // innermost first
 				const tid t = subst(g.t(a).ch[0], s);
 				if (op.meets(g.fv_t(t), inner)) {
 					s.apps[a] = value(t, names, defs);

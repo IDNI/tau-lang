@@ -1298,10 +1298,7 @@ TEST_SUITE("second order") {
 			const fid phi = g.conj(m);
 			const auto p = prefix_reader(g, op, F).read(phi);
 			REQUIRE(p);
-			std::vector<tid> as;
-			std::set<tid> seen;
-			op.apps_t(p->term, as, seen);
-			CHECK(as.size() == 1);
+			CHECK(op.apps(p->term).size() == 1);
 			size_t opened = 0;
 			CHECK(name_in_prefix(g, op, F, phi, 64, opened));
 			CHECK(opened == 0);

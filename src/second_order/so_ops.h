@@ -3,7 +3,7 @@
 /**
  * @file so_ops.h
  * @brief Operations on the IR of so_ir.h: substitution, the applications a
- * node holds, and the ZERO TEST.
+ * node holds, what is asked of a block of quantifiers, and the ZERO TEST.
  *
  * THE ZERO TEST. A term t over B is identically 0 iff every one of its
  * minterm coefficients is 0 (Boole's expansion t(x) = U_a t(a) x^a holds in
@@ -20,6 +20,8 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_OPS_H__
 
 #include <functional>
+#include <numeric>
+#include <span>
 
 #include "so_ir.h"
 
@@ -237,44 +239,31 @@ struct ops {
 
 	// --- applications ------------------------------------------------------------
 
-	/// The distinct applications in t, innermost first (an application
-	/// inside an argument comes before the application holding it).
-	void apps_t(tid t, std::vector<tid>& out, std::set<tid>& seen) {
-		if (!seen.insert(t).second) return;
-		const tnode n = g.t(t);
-		for (tid c : n.ch) apps_t(c, out, seen);
-		if (n.k == tk::app) out.push_back(t);
-	}
-	void apps_f(fid f, std::vector<tid>& out, std::set<tid>& tseen, std::set<fid>& fseen) {
-		if (!fseen.insert(f).second) return;
-		const fnode n = g.f(f);
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: apps_t(n.a, out, tseen); break;
-		case fk::conj: case fk::disj: case fk::ex: case fk::all:
-			for (fid c : n.ch) apps_f(c, out, tseen, fseen);
-			break;
-		default: break;
-		}
-	}
-	std::vector<tid> apps_t(tid t) {
-		std::vector<tid> out; std::set<tid> seen;
-		apps_t(t, out, seen);
-		return out;
-	}
-	std::vector<tid> apps(fid f) {
-		std::vector<tid> out; std::set<tid> ts; std::set<fid> fs;
-		apps_f(f, out, ts, fs);
-		return out;
-	}
-	std::vector<tid> apps_of(fid f, const std::set<vid>& F) {
+	/// The distinct applications in the term or the formula @p x, innermost first
+	/// (an application inside an argument comes before the application holding it).
+	template <typename Id>
+	std::vector<tid> apps(Id x) const {
 		std::vector<tid> out;
-		for (tid a : apps(f)) if (F.contains(g.t(a).a)) out.push_back(a);
+		std::unordered_set<uint32_t> terms, formulas;
+		auto in_term = [&](auto& self, tid t) -> void {
+			if (!terms.insert(t).second) return;
+			for (tid c : g.parts(t)) self(self, c);
+			if (g.t(t).k == tk::app) out.push_back(t);
+		};
+		auto in_formula = [&](auto& self, fid f) -> void {
+			if (!formulas.insert(f.v).second) return;
+			if (g.f(f).is_atom()) in_term(in_term, g.f(f).a);
+			for (fid c : g.parts(f)) self(self, c);
+		};
+		if constexpr (std::is_same_v<Id, fid>) in_formula(in_formula, x);
+		else in_term(in_term, x);
 		return out;
 	}
-	/// The applications of the functions F in the single term t, innermost first.
-	std::vector<tid> apps_in(tid t, const std::set<vid>& F) {
-		std::vector<tid> out;
-		for (tid a : apps_t(t)) if (F.contains(g.t(a).a)) out.push_back(a);
+	/// Those of the functions or operators @p F.
+	template <typename Id>
+	std::vector<tid> apps_of(Id x, const vidset& F) const {
+		std::vector<tid> out = apps(x);
+		std::erase_if(out, [&](tid a) { return !F.contains(g.t(a).a); });
 		return out;
 	}
 	/// Does some leaf or opaque atom of φ hold one of the variables in V?
@@ -293,8 +282,74 @@ struct ops {
 		std::set<tid> seen;
 		return hidden(t, V, seen);
 	}
-	static bool meets(const varset& a, const std::set<vid>& b) {
+	/// Is one of the variables @p b in @p a?
+	template <typename Vars>
+	static bool meets(const varset& a, const Vars& b) {
 		return std::ranges::any_of(b, [&](vid v) { return a.contains(v); });
+	}
+
+	// --- a block of quantifiers ----------------------------------------------------
+
+	// What is asked of `ex F phi` is the same for functions and for operators F.
+
+	/// The formulas that @p k joins in phi, or phi alone.
+	std::vector<fid> members(fid phi, fk k) const {
+		return g.f(phi).k == k ? g.f(phi).ch : std::vector<fid>{ phi };
+	}
+	/// The variables that a quantifier of phi binds.
+	vidset bound_in(fid phi) const {
+		vidset out;
+		g.visit(phi, [&](fid x) {
+			out.insert(g.f(x).vars.begin(), g.f(x).vars.end());
+			return true;
+		});
+		return out;
+	}
+	/// The variables in the arguments of the applications of F in phi.
+	vidset argument_vars(fid phi, const vidset& F) {
+		vidset out;
+		for (tid a : apps_of(phi, F)) for (tid c : g.t(a).ch) {
+			const varset& s = g.fv_t(c);
+			out.insert(s.begin(), s.end());
+		}
+		return out;
+	}
+	/// The formulas @p ms in groups that share no variable of V. One without any is
+	/// a group of its own.
+	std::vector<std::vector<fid>> grouped(const std::vector<fid>& ms, const vidset& V) {
+		std::vector<size_t> root(ms.size());
+		std::iota(root.begin(), root.end(), size_t(0));
+		auto find = [&](size_t i) {
+			while (root[i] != i) i = root[i] = root[root[i]];
+			return i;
+		};
+		std::map<vid, size_t> first;
+		for (size_t i = 0; i < ms.size(); ++i)
+			for (vid v : g.fv(ms[i])) if (V.contains(v)) {
+				const auto [it, fresh] = first.try_emplace(v, i);
+				if (!fresh) root[find(i)] = find(it->second);
+			}
+		std::map<size_t, std::vector<fid>> by;
+		for (size_t i = 0; i < ms.size(); ++i) by[find(i)].push_back(ms[i]);
+		std::vector<std::vector<fid>> out;
+		for (auto& [_, m] : by) out.push_back(std::move(m));
+		return out;
+	}
+
+	/// The variables of one quantifier go in together, or each as far as it can.
+	enum class scopes { shared, own };
+	/// phi with every quantifier over as little as it can be without copying a member:
+	/// `ex` goes over ||, `all` over &&, and a member that holds none of the
+	/// variables stands outside. @p own finds smaller scopes, @p shared writes
+	/// fewer formulas.
+	fid narrowed(fid phi, scopes s) {
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (!n.binds()) return g.over(x, self);
+			vids vs = n.vars;
+			if (s == scopes::own) std::ranges::reverse(vs);
+			return narrow(n.k, vs, self(n.ch[0]), s);
+		})(phi);
 	}
 
 	// --- the zero test -----------------------------------------------------------
@@ -397,6 +452,104 @@ private:
 		if (n.k == tk::var) { s.vars[n.a] = by; return true; }
 		if (n.k == tk::app) { s.apps[p] = by; return true; }
 		return false;
+	}
+
+	/// `ex vs phi` or `all vs phi`, by @p k, as far inside as it goes: all vs in one
+	/// scope, or each in its own and the first one innermost.
+	fid narrow(fk k, const vids& vs, fid phi, scopes s) {
+		vids in;
+		for (vid v : vs) if (g.mentions(phi, v)) in.push_back(v);
+		if (in.empty()) return phi;
+		const fnode& n = g.f(phi);
+		if (n.joins()) return narrow_members(k, in, n, s);
+		if (n.k == k && s == scopes::own) // ex y stays outside ex x
+			return g.quant(k, n.vars, narrow(k, in, n.ch[0], s));
+		return g.quant(k, in, phi);
+	}
+	/// The scopes over the members of a junction, as a tree of places: 0 is the junction,
+	/// the next ones are its members, and then come the scopes of some of them.
+	struct scope_tree {
+		struct place { size_t up = 0, parts = 0, last = 0, seen = 0, first = 0; vids vars{}; };
+		std::vector<place> ps;
+		/// The parts of each place stand together, from its `first` one on, and in the
+		/// order of the last variables that went into them. The numbers of the nodes
+		/// order the text, and so this order does.
+		std::vector<size_t> order;
+
+		explicit scope_tree(size_t members) : ps(members + 1) { ps[0].parts = members; }
+		void upwards(size_t p, auto&& fn) { while (fn(ps[p]), p) p = ps[p].up; }
+		/// The variables @p vs go in at @p p, as the @p turn th ones.
+		void enter(size_t p, std::span<const vid> vs, size_t turn) {
+			ps[p].vars.insert(ps[p].vars.end(), vs.begin(), vs.end());
+			upwards(p, [&](place& q) { q.last = turn; });
+		}
+		/// The least scope with the members @p ms, two or more.
+		size_t around(const std::vector<size_t>& ms) {
+			for (size_t m : ms) upwards(m, [](place& q) { ++q.seen; });
+			size_t p = ms[0];
+			while (ps[p].seen < ms.size()) p = ps[p].up;
+			std::vector<size_t> held; // the parts of p with one of ms
+			for (size_t m : ms) for (size_t q = m; ps[q].seen; q = ps[q].up) {
+				if (q != p && ps[q].up == p) held.push_back(q);
+				ps[q].seen = 0;
+			}
+			if (p && held.size() == ps[p].parts) return p;
+			for (size_t q : held) ps[q].up = ps.size();
+			ps[p].parts -= held.size() - 1;
+			ps.push_back({ p, held.size() });
+			return ps.size() - 1;
+		}
+		void put_in_order() {
+			for (size_t p = 1; p < ps.size(); ++p) order.push_back(p);
+			std::ranges::sort(order, {}, [&](size_t p) {
+				return std::tuple(ps[p].up, ps[p].last, p); });
+			for (size_t i = order.size(); i-- > 0; ) ps[ps[order[i]].up].first = i;
+		}
+	};
+	/// The places of the members @p ms that hold a variable: for each of @p vs, or for
+	/// all together.
+	std::vector<std::vector<size_t>> holders(const std::vector<fid>& ms, const vids& vs,
+		scopes s)
+	{
+		std::vector<std::pair<vid, size_t>> group;
+		for (vid v : vs) group.emplace_back(v, s == scopes::own ? group.size() : 0);
+		std::ranges::sort(group);
+		std::vector<std::vector<size_t>> r(s == scopes::own ? vs.size() : 1);
+		for (size_t m = 0; m < ms.size(); ++m) for (vid v : g.fv(ms[m])) {
+			const auto it = std::ranges::lower_bound(group, v, {},
+				&std::pair<vid, size_t>::first);
+			if (it == group.end() || it->first != v) continue;
+			if (auto& in = r[it->second]; in.empty() || in.back() != m + 1)
+				in.push_back(m + 1);
+		}
+		return r;
+	}
+	/// `narrow` for the junction @p n. `ex` goes to every member of a ||. In a && the
+	/// scope of a variable is the least one with all members that hold it: a member, or
+	/// a scope of some of them. Each formula is written once, when all scopes are known.
+	fid narrow_members(fk k, const vids& vs, const fnode& n, scopes s) {
+		const bool each = n.k == (k == fk::ex ? fk::disj : fk::conj);
+		const auto with = holders(n.ch, vs, s);
+		scope_tree tree(n.ch.size());
+		for (size_t i = 0; i < with.size(); ++i) {
+			const std::span<const vid> in = s == scopes::own
+				? std::span(vs).subspan(i, 1) : std::span(vs);
+			if (each || with[i].size() == 1)
+				for (size_t m : with[i]) tree.enter(m, in, i + 1);
+			else tree.enter(tree.around(with[i]), in, i + 1);
+		}
+		tree.put_in_order();
+		auto write = [&](auto& self, size_t p) -> fid {
+			const vids& in = tree.ps[p].vars;
+			if (p && p <= n.ch.size()) return narrow(k, in, n.ch[p - 1], s);
+			std::vector<fid> made;
+			for (size_t i = tree.ps[p].first; i < tree.order.size()
+				&& tree.ps[tree.order[i]].up == p; ++i)
+				made.push_back(self(self, tree.order[i]));
+			const fid j = g.junction(n.k, std::move(made));
+			return g.f(j).k == n.k ? g.quant(k, in, j) : narrow(k, in, j, s);
+		};
+		return write(write, 0);
 	}
 
 	static bool holds_one(const varset& fv, const substitution& s) {

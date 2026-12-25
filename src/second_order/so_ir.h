@@ -193,6 +193,8 @@ struct node_hash {
 /// Free variables of a node: element variables and function variables
 /// (the head of an application, or one recorded inside a leaf).
 using varset = std::set<vid>;
+using vids = std::vector<vid>;
+using vidset = std::set<vid>;
 
 /**
  * @brief The IR store: variables, hash-consed terms and formulas, and their

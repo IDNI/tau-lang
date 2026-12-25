@@ -108,7 +108,7 @@ private:
 		return std::nullopt;
 	}
 	bool buried(tid t, vid v) {
-		for (tid a : op.apps_t(t)) for (tid c : g.t(a).ch)
+		for (tid a : op.apps(t)) for (tid c : g.t(a).ch)
 			if (g.mentions_t(c, v)) return true;
 		return op.hidden_in_leaf_t(t, { v });
 	}
