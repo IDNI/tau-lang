@@ -5115,7 +5115,7 @@ guard_as_the_other_way_out_on_the_left_of_since
 # the operators remember is told by a, so the specification says nothing of a alone.
 update_beside_two_sides_that_remember
 	right o1 x x 1 1 1 0 0 0 0
-	right no a[t-1]
+	right no a\[t-1\]
 	input a 0 0 0 0 0 1 0 0 0
 	input b 0 0 0 0 0 0 0 0 0
 	> a : bv[1] := in file("a")
