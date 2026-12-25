@@ -897,9 +897,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: untyped io var is a hard emission error") {
 		// A var whose ba_type is 0 (never went through type inference) is
-		// hand-built here since it can't be reached through synth(). The
-		// entry-point scan catches this before classify_output_field's own
-		// deep check runs, so the message is that scan's.
+		// hand-built here since it cannot be reached through synth().
 		tref untyped_var = build_out_var<node_t>(build_var_name<node_t>("o1"), 0);
 
 		ltl_aba_solution<node_t> sol;
@@ -1881,11 +1879,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK((has(e, "build_bf_t_type(") || has(e, "build_bf_f_type(")));
 	}
 
-	// build_program_desc's own precondition, not classify_output_field's
-	// deep one: a variable that never went through type inference is
-	// refused immediately, before any per-atom classification runs.
-	TEST_CASE("build_program_desc: an untyped variable is refused at the "
-	          "entry-point check, not classify_output_field's deep one") {
+	TEST_CASE("build_program_desc: an untyped variable is refused before refinement") {
 		auto untyped_r = api<node_t>::get_formula("o1[t] = 1", false);
 		REQUIRE(untyped_r.has_value());
 		tref untyped = untyped_r.value();

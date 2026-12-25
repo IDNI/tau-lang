@@ -250,9 +250,8 @@ result<ltl_aba_solution<node>> playable_table_solution(
 /**
  * @brief Builds a program_desc from a solved LTL(ABA) strategy.
  *
- * Builds a program_desc from a solved LTL(ABA) strategy via
- * classify_output_field(); witness values come from codegen_witness,
- * atom templates from codegen_constant_text (real, non-carrier BAs only).
+ * Witness values come from codegen_witness, constant texts from
+ * codegen_constant_text.
  * The strategy described is `playable_table_solution(sol)`.
  *
  * The report carries an error when `playable_table_solution` refuses the

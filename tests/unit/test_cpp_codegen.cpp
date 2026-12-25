@@ -207,6 +207,24 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(s.find("o.o = true") != std::string::npos);
 	}
 
+	// Each disjunct starts with all slots free. An unlisted AP is an
+	// extra output and a listed input absent from the machine stays free.
+	TEST_CASE("guard slots follow field order and clear between cubes") {
+		hoa_automaton a;
+		a.num_states = 1;
+		a.aps = { "out", "b", "extra", "a" };
+		a.edges = {{ hoa_edge{ "3 & !1 & 0 | !3 & 2", 0, false } }};
+		auto d = build_program_desc_prop(a, {"a", "absent", "b"}, {"out"});
+		REQUIRE(d.has_value());
+		REQUIRE(d->outputs.size() == 2);
+		CHECK(d->outputs.back().prop == "extra");
+		REQUIRE(d->edges[0].size() == 2);
+		const std::vector<std::int8_t> first{ 1, 0, -1, 1, 0 };
+		const std::vector<std::int8_t> second{ -1, 0, 0, 0, 1 };
+		CHECK(d->edges[0][0].guard == first);
+		CHECK(d->edges[0][1].guard == second);
+	}
+
 } // TEST_SUITE("cpp_codegen guard parsing (LG-4)")
 
 

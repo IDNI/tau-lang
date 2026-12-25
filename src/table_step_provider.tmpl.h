@@ -450,125 +450,35 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	TAU_TRY_VOID(source.select(given));
 	const auto& sol = source.refined ? *source.refined : given;
 
-	std::map<std::string, tref> prop_to_atom;
-	for (auto& [atom_ref, prop] : sol.atoms) prop_to_atom[prop] = atom_ref;
-	std::map<std::string, size_t> prop_to_ap;
-	for (size_t i = 0; i < sol.aut.aps.size(); ++i)
-		prop_to_ap[sol.aut.aps[i]] = i;
-
-	std::vector<size_t> in_ap_idx;
-	std::vector<std::pair<std::string, tref>> input_atoms;
-	for (auto& p : sol.input_props) {
-		// a past tester hidden from the system has no atom, and the
-		// strategy does not read it (hidden_tester_props)
-		if (p.starts_with(hidden_tester_prefix)) continue;
-		in_ap_idx.push_back(ap_index_of(prop_to_ap, p));
-		input_atoms.emplace_back(p, prop_to_atom.at(p));
-	}
-
-	// Flag outputs keep a guard slot; a prop with no atom is synthesis
-	// bookkeeping and is skipped, except __step_ge<k> (sol.step_guard_ks):
-	// a deterministic time_point >= k check, matched as an extra input slot.
-	std::vector<size_t> flag_out_ap_idx;
-	std::vector<bool> flag_out_negated;
-	std::vector<std::string> flag_outputs;
-	std::set<std::string> template_props;
-	std::vector<size_t> step_guard_ap_idx;
-	for (int_t k : sol.step_guard_ks) {
-		const std::string& g = step_guard_prop(k);
-		step_guard_ap_idx.push_back(ap_index_of(prop_to_ap, g));
-	}
-	for (auto& p : sol.output_props) {
-		auto it = prop_to_atom.find(p);
-		if (it == prop_to_atom.end()) continue;
-		tref atom_ref = it->second;
-		// This strategy stepper carries no PWR concept of its own -- ordinary
-		// classification throughout, same as build_program_desc's non-PWR
-		// (revisable=false) path.
-		if (atom_is_data_typed<node>(atom_ref, /*revisable=*/false)) {
-			template_props.insert(p);
-			continue;
-		}
-		trefs fvars = get_free_vars<node>(atom_ref);
-		// a data subformula (ltl-propositions subformulas) is solved per
-		// edge, as a data atom is
-		// A self-lookback atom (o[t] vs o[t-1]) has two free-var nodes but
-		// names one variable; only an atom over several names is refused.
-		const bool one_var = atom_single_var_name<node>(atom_ref).has_value();
-		if (!one_var && !is_aba_comparison<node>(atom_ref)) {
-			template_props.insert(p);
-			continue;
-		}
-		if (!one_var) return r.with_error(
-			code::unsupported_operation, "a carrier-typed output atom "
-			"over several variables has no flag slot to play it by",
-			{ { label::value, truncate_for_message(
-				tree<node>::get(atom_ref).to_str()) } });
-		// a carrier atom whose prop truth does not decide the variable's
-		// value is solved per edge like a data atom
-		auto negated = carrier_flag_negated<node>(atom_ref, fvars[0]);
-		if (!negated) {
-			template_props.insert(p);
-			continue;
-		}
-		flag_out_negated.push_back(*negated);
-		flag_out_ap_idx.push_back(ap_index_of(prop_to_ap, p));
-		flag_outputs.push_back(get_var_name<node>(fvars[0]));
-	}
-
-	// Step guards are matched like inputs (see the loop above): appended
-	// after the real inputs, before the flag-output slots, in both the
-	// guard layout (guard_from_cube's in_ap_idx) and num_inputs.
-	std::vector<size_t> matched_ap_idx = in_ap_idx;
-	matched_ap_idx.insert(matched_ap_idx.end(),
-		step_guard_ap_idx.begin(), step_guard_ap_idx.end());
+	table_layout table(sol.aut);
+	TAU_TRY_VOID(prepare_table(sol, table));
 
 	codegen::strategy strat;
 	strat.num_states = sol.aut.num_states;
 	strat.initial_state = sol.aut.initial_state;
-	strat.num_inputs = matched_ap_idx.size();
-	const size_t n_states = sol.aut.num_states;
-	strat.edges.resize(n_states);
-	std::vector<std::vector<trefs>> templates(n_states);
-	std::vector<std::vector<std::vector<bool>>> template_is_counter(n_states);
-	TAU_TRY_VOID(for_each_edge_cube(sol.aut, matched_ap_idx,
-		flag_out_ap_idx, flag_out_negated,
-		[&](size_t s, size_t dst, const hoa_label::cube& cube,
-			std::vector<std::int8_t> guard) -> result<void>
-	{
-		result<void> er;
-		codegen::edge ed;
-		ed.dst = dst;
-		ed.guard = std::move(guard);
-		trefs tmpls;
-		std::vector<bool> is_counter;
-		for (auto& [ap_idx, positive] : cube) {
-			if (ap_idx >= sol.aut.aps.size())
-				continue;
-			const auto& prop = sol.aut.aps[ap_idx];
-			if (template_props.count(prop)) {
-				tref atom = prop_to_atom.at(prop);
-				tmpls.push_back(positive ? atom
-					: tree<node>::build_wff_neg(atom));
-				is_counter.push_back(
-					sol.counter_relativized_props.count(prop) > 0);
+	strat.num_inputs = table.inputs.size() + sol.step_guard_ks.size();
+	std::vector<std::vector<trefs>> templates(strat.num_states);
+	std::vector<std::vector<std::vector<bool>>> counters(strat.num_states);
+	TAU_TRY_VOID(table.build_edges(strat.edges,
+		[&](size_t s, codegen::edge&, const auto& lits) {
+			auto& atoms = templates[s].emplace_back();
+			auto& flags = counters[s].emplace_back();
+			for (const auto& [name, p, positive] : lits) {
+				atoms.push_back(positive ? p.atom : tree<node>::build_wff_neg(p.atom));
+				flags.push_back(p.counter);
 			}
-		}
-		strat.edges[s].push_back(std::move(ed));
-		templates[s].push_back(std::move(tmpls));
-		template_is_counter[s].push_back(std::move(is_counter));
-		return er.with_value();
-	}));
+			result<void> done;
+			return done.with_value();
+		}));
 
-	const auto [lookback, hip] = source.bounds;
 	std::optional<typename table_step_provider<node>::from_start> start;
-	if (sol.data_game) start = { sol.history, lookback };
+	if (sol.data_game) start = { sol.history, source.bounds.first };
 	auto provider = std::make_shared<table_step_provider<node>>(
-		std::move(strat), std::move(input_atoms), std::move(flag_outputs),
+		std::move(strat), std::move(table.inputs), std::move(table.flags),
 		std::vector<std::vector<std::vector<std::pair<std::string, tref>>>>{},
-		std::move(templates), std::move(template_is_counter),
+		std::move(templates), std::move(counters),
 		sol.step_guard_ks, std::move(start));
-	return r.with_value(std::pair{ provider, std::pair{ lookback, hip } });
+	return r.with_value(std::pair{ std::move(provider), source.bounds });
 }
 
 } // namespace idni::tau_lang

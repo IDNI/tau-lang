@@ -60,18 +60,6 @@ inline bool is_cpp_reserved_word(const std::string& name) {
 	return words.contains(name);
 }
 
-// An AP no cube names: a prop the automaton does not carry.
-inline constexpr size_t no_ap_index = SIZE_MAX;
-
-// The AP index of @p prop in @p prop_to_ap, or no_ap_index when the
-// automaton carries no AP for it: its guard slot then reads as either value.
-inline size_t ap_index_of(const std::map<std::string, size_t>& prop_to_ap,
-	const std::string& prop)
-{
-	auto it = prop_to_ap.find(prop);
-	return it == prop_to_ap.end() ? no_ap_index : it->second;
-}
-
 // The cubes of an edge label (`hoa_label::to_dnf`), one generated edge each.
 //
 // LG-4: Spot prints strategy edge labels as sums of products, so a label
@@ -90,7 +78,7 @@ inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 }
 
 // The number of edges the table of @p aut has: one per cube of every edge
-// label, as for_each_edge_cube walks them. A label may print as a sum of
+// label, as table_layout::build_edges walks them. A label may print as a sum of
 // products, so this is not the number of HOA edges; a bound on the size of
 // a table counts what the table holds. A label that does not read counts as
 // one, and the build of the table reports it.
@@ -104,17 +92,21 @@ inline size_t table_edge_count(const hoa_automaton& aut) {
 	return n;
 }
 
-// The atom-metadata a data-atom emitter groups witnesses by: which io_var
-// (if any) this atom is single-variable over, and whether that var's owner
-// contributes a flag or a witness (see classify_output_field).
-struct atom_field_info {
+// One entry per proposition. Index zero is the don't-care slot for a
+// proposition the automaton does not carry.
+struct table_prop {
+	size_t index = 0;
+	tref atom = nullptr, var = nullptr;
+	bool input = false, data = false, counter = false, written = false;
+	std::optional<bool> negated;
 	field_kind kind = field_kind::flag;
-	std::string var_name;      // the io_var's base name, when single-variable
-	tref io_var_ref = nullptr; // io_var tref (for the witness query)
-	// Output-direction vars of a witness_template atom: each is a field
-	// whose value the runtime solve produces.
-	std::vector<std::pair<std::string, tref>> template_vars;
+	std::string name;
+	std::vector<std::string> template_vars;
 };
+
+inline bool has_suffix_after(std::string_view name, std::string_view prefix) {
+	return name.size() > prefix.size() && name.starts_with(prefix);
+}
 
 // Whether a carrier-typed output atom is a flag, and if so whether its guard
 // slot is the complement of its prop (true) or the prop itself (false).
@@ -122,7 +114,7 @@ struct atom_field_info {
 // (table_step_provider, emit_program), so a carrier-typed output atom is a
 // flag only when its prop's truth decides the variable's value: `var = 1`
 // (false: the slot is the value), `var = 0` (true: the slot is the value's
-// complement, and guard_from_cube flips it so writers never see the
+// complement, and the table flips it so writers never see the
 // difference), or a synthesis-internal state bit (o__ltl_ms*, o__ltl_s*),
 // whose atoms are built as `var = 1`. nullopt for any other carrier atom
 // (`var = x`), which takes the witness path. The atom reaches here
@@ -132,168 +124,68 @@ template <NodeType node>
 std::optional<bool> carrier_flag_negated(tref atom_ref, tref io_var_ref) {
 	using tau = tree<node>;
 	const std::string& name = get_var_name<node>(io_var_ref);
-	if ((name.size() > 9 && name.compare(0, 9, "o__ltl_ms") == 0)
-		|| (name.size() > 8 && name.compare(0, 8, "o__ltl_s") == 0))
+	if (has_suffix_after(name, "o__ltl_ms") || has_suffix_after(name, "o__ltl_s"))
 		return false;
 	const auto& atom = tau::get(atom_ref);
-	if (!atom.has_child()) return std::nullopt;
-	const auto& eq = tau::get(atom.child(0));
-	if (!eq.is(tau::bf_eq) || eq.children_size() != 2) return std::nullopt;
-	auto child_is = [&](tref b, size_t nt) {
-		const auto& n = tau::get(b);
-		return n.has_child() && tau::get(n.child(0)).is(nt);
-	};
-	for (auto [v, c] : { std::pair{ eq.child(0), eq.child(1) },
-			std::pair{ eq.child(1), eq.child(0) } }) {
-		if (!child_is(v, tau::variable)) continue;
-		if (child_is(c, tau::bf_t)) return false;
-		if (child_is(c, tau::bf_f)) return true;
+	if (!atom.child_is(tau::bf_eq) || atom[0].children_size() != 2)
+		return std::nullopt;
+	const auto& eq = atom[0];
+	for (size_t i : { 0u, 1u }) {
+		if (!eq[i].child_is(tau::variable)) continue;
+		if (eq[1 - i].child_is(tau::bf_t)) return false;
+		if (eq[1 - i].child_is(tau::bf_f)) return true;
 	}
 	return std::nullopt;
 }
 
-// Classify an OUTPUT atom's field kind purely from what owns @p io_var_ref's
-// type: flag when it's the pack's resolved bool carrier and the atom is
-// flag-shaped, witness otherwise. A spec reaching codegen has already passed
-// type inference, so ba_type 0 (no type at all, distinct from the real
-// "untyped" BA type) means inference did not run for this variable -- an
-// invariant violation, not an ordinary case.
-template <NodeType node>
-field_kind classify_output_field(tref atom_ref, tref io_var_ref) {
-	const size_t vtype = tree<node>::get(io_var_ref).get_ba_type();
-	// build_program_desc's precondition already refused a vtype 0 atom;
-	// this assert only guards direct misuse of the classifier.
-	DBG(assert(vtype != 0);)
-	if (vtype == 0) return field_kind::witness;
-	if (vtype == ba_types<node>::id(bool_carrier_type<node>())
-		&& carrier_flag_negated<node>(atom_ref, io_var_ref).has_value())
-		return field_kind::flag;
-	return field_kind::witness;
-}
-
-// The one variable name shared by every free-var node of atom_ref -- a
-// self-lookback atom (e.g. o2[t] vs o2[t-1]) is two distinct nodes naming the
-// same variable, so it still has a single stream key. nullopt when the atom
-// has zero free vars or more than one distinct name; the shared answer both
-// classify_atom_field and build_program_desc's flag-stream extraction need,
-// so a self-lookback flag atom is never refused by one after being accepted
-// by the other.
-template <NodeType node>
-std::optional<std::string> atom_single_var_name(tref atom_ref) {
-	std::optional<std::string> name;
-	for (tref v : get_free_vars<node>(atom_ref)) {
-		const std::string& nm = get_var_name<node>(v);
-		if (!name) name = nm;
-		else if (nm != *name) return std::nullopt;
-	}
-	return name;
-}
-
-// True for a synthesis-internal output prop with no backing atom/io_var at
-// all: the step-counter's o__ltl_ctr bits (apply_step_counter_encoding),
-// the ppLTLTT past-operator DFA testers (__past_s*/__past_t*,
-// ltl_aba_helpers.tmpl.h's skeleton_wff_with_testers), and the __step_ge<k>
-// lookback guards (append_step_guard_drivers) are automaton bookkeeping
-// registered straight into sol.output_props with no entry in sol.atoms --
-// unlike an ordinary flag atom, there is no io stream to key them on, so
-// they must never reach the emitted Outputs surface.
-// __step_ge<k> alone is carried forward, though: build_program_desc pulls
-// its threshold into step_guard_ks and matches it like an extra input
-// rather than dropping it.
+// Counter bits, past testers and step guards have no output stream.
+// The thresholds of step guards occupy input slots of their own.
 inline bool is_internal_ltl_output_prop(const std::string& p) {
-	return (p.size() > 10 && p.compare(0, 10, "o__ltl_ctr") == 0)
-		|| (p.size() > 8 && p.compare(0, 8, "__past_s") == 0)
-		|| (p.size() > 8 && p.compare(0, 8, "__past_t") == 0)
-		|| (p.size() > 9 && p.compare(0, 9, "__step_ge") == 0);
+	return has_suffix_after(p, "o__ltl_ctr") || has_suffix_after(p, "__past_s")
+		|| has_suffix_after(p, "__past_t") || has_suffix_after(p, "__step_ge");
 }
 
-// True when `atom_ref` has a free io_var typed by a real, pack-registered data
-// BA (not the bool carrier, not a reserved core type id) -- with one carve
-// out: the reserved tau type is a real data type for an ordinary spec (it
-// owns no codegen_witness, so it lands on witness_template), and only reads
-// as flag-worthy PWR update-stream data when @p revisable positively
-// marks this whole build a PWR revision (build_program_desc's own hard
-// refusal then guarantees every other output is flag too).
+// A self-lookback reads two variables of one name. It can have one flag
+// slot, but its data value depends on the earlier step. Only an emitted
+// program can bake a witness. The provider solves data atoms at each step.
 template <NodeType node>
-bool atom_is_data_typed(tref atom_ref, bool revisable) {
+void classify_atom_field(table_prop& p, const program_desc* program) {
+	using tau = tree<node>;
+	const auto& vars = get_free_vars<node>(p.atom);
 	const size_t carrier = ba_types<node>::id(bool_carrier_type<node>());
 	const size_t tau_id = ba_types<node>::id(tau_type<node>());
-	for (tref v : get_free_vars<node>(atom_ref)) {
-		size_t vt = tree<node>::get(v).get_ba_type();
-		if (vt == 0 || vt == carrier) continue;
-		if (vt == tau_id) {
-			if (!revisable) return true;
-			continue;
-		}
-		if (!is_reserved_ba_type<node>(vt)) return true;
-	}
-	return false;
-}
-
-// Classifies one atom for build_program_desc(): which io_vars it is over and
-// how their values are produced.
-//
-// Inputs are always flag. A multi-variable output atom is always
-// witness_template (no BA type can bake a constant for it), solved at
-// runtime by table_step_provider. A single-variable output atom is flag
-// over the bool carrier when it is flag-shaped (carrier_flag_negated), or
-// over the reserved tau type in a PWR revision (@p revisable); every other
-// reserved core type is flag too. Over a real data BA otherwise, or over the
-// carrier in any other shape, it yields a witness when the owner bakes
-// constants (codegen_witness), else witness_template.
-template <NodeType node>
-atom_field_info classify_atom_field(
-	tref atom_ref, bool is_output, bool revisable) {
-	using tau = tree<node>;
-	atom_field_info m;
-	if (!is_output) return m;
-	const trefs& fvars = get_free_vars<node>(atom_ref);
-	if (fvars.empty()) return m;
-	auto single = atom_single_var_name<node>(atom_ref);
-	bool multi = !single.has_value();
-	std::string var_name = multi ? std::string{} : *single;
-	tref io_ref = multi ? nullptr : fvars[0];
-	if (var_name.empty() && !multi) return m;
-	if (multi) {
-		std::set<std::string> seen;
-		for (tref v : fvars) {
-			const std::string& nm = get_var_name<node>(v);
-			if (!seen.insert(nm).second) continue;
-			tref io_node = tau::get(v).is(tau::io_var)
-				? v : tau::get(v).child(0);
-			if (io_var_direction<node>(io_node) != 1)
-				m.template_vars.emplace_back(nm, v);
-		}
-		if (m.template_vars.empty()) return m;
-		m.kind = field_kind::witness_template;
-		return m;
-	}
-	const bool carrier_not_flag = !atom_is_data_typed<node>(atom_ref, revisable)
-		&& tree<node>::get(io_ref).get_ba_type()
-			== ba_types<node>::id(bool_carrier_type<node>())
-		&& !carrier_flag_negated<node>(atom_ref, io_ref).has_value();
-	if (!atom_is_data_typed<node>(atom_ref, revisable) && !carrier_not_flag)
-		return m;
-	if (classify_output_field<node>(atom_ref, io_ref) != field_kind::witness)
-		return m;
-	// An atom that also reads the variable at another step (o[t] < o[t-1])
-	// has no constant witness: it is solved at runtime, once that step's
-	// value is known, for the variable at the current step.
-	const bool lookback = fvars.size() > 1;
-	if (lookback)
-		for (tref v : fvars)
-			if (get_io_var_shift<node>(v) == 0) io_ref = v;
-	if (!lookback && pack_type_has_codegen_witness<node>(
-		tree<node>::get(io_ref).get_ba_type()))
+	p.data = std::ranges::any_of(vars, [&](tref v) {
+		size_t type = tau::get(v).get_ba_type();
+		if (!type || type == carrier) return false;
+		// A revision carries tau as flags of the update stream.
+		return type == tau_id ? !(program && program->revisable)
+			: !is_reserved_ba_type<node>(type);
+	});
+	if (p.input || vars.empty() || (!program && p.data)) return;
+	const auto& name = get_var_name<node>(vars.front());
+	if (std::ranges::any_of(vars, [&](tref v) {
+		return get_var_name<node>(v) != name; }))
 	{
-		m.var_name = var_name;
-		m.io_var_ref = io_ref;
-		m.kind = field_kind::witness;
-		return m;
+		if (!program) return;
+		for (tref v : vars)
+			if (io_var_direction<node>(io_var_node<node>(v)) != 1)
+				p.template_vars.push_back(get_var_name<node>(v));
+		if (!p.template_vars.empty()) p.kind = field_kind::witness_template;
+		return;
 	}
-	m.template_vars.emplace_back(var_name, io_ref);
-	m.kind = field_kind::witness_template;
-	return m;
+	p.name = name;
+	p.var = vars.front();
+	p.negated = carrier_flag_negated<node>(p.atom, p.var);
+	if (!program || name.empty()) return;
+	const size_t type = tau::get(p.var).get_ba_type();
+	if (type == carrier && p.negated) return;
+	if (type != carrier && !p.data) return;
+	if (vars.size() == 1 && pack_type_has_codegen_witness<node>(type))
+		p.kind = field_kind::witness;
+	else {
+		p.kind = field_kind::witness_template;
+		p.template_vars.push_back(name);
+	}
 }
 
 // Whether the output atom @p atom_ref of kind @p kind leaves its output one
@@ -567,92 +459,65 @@ std::pair<int, int> compute_auto_continue_bounds(
 	return {lookback, highest_initial_pos};
 }
 
-} // namespace codegen_detail
+// The signed data literals of a cube, in cube order.
+struct output_literal {
+	const std::string& prop;
+	const table_prop& field;
+	bool positive;
+};
 
+struct table_layout {
+	const hoa_automaton& aut;
+	std::map<std::string, table_prop> props;
+	std::vector<std::pair<size_t, bool>> slots;
+	std::vector<std::pair<std::string, tref>> inputs, witnesses;
+	std::vector<std::string> flags, templates;
 
-// ── Data-driven emit path (program_desc / emit_program) ───────────────────────
-//
-// One program_desc walked by one non-templated emit_program(): the prop,
-// data-atom and PWR shapes are all data over this one path.
-// See src/codegen_strategy.h for the runtime shape and its guard convention;
-// program_desc/edge_desc/field_desc are declared in cpp_codegen.h since
-// build_program_desc()/emit_program() return/consume them across the
-// template boundary.
-
-namespace codegen_detail {
-
-// One cube's literal-at-AP lookup, shared by build_edge_guard and
-// build_program_desc's per-cube witness grouping.
-inline std::int8_t cube_lit_at(const hoa_label::cube& cube, size_t ap) {
-	for (const auto& [idx, pos] : cube) if (idx == ap) return pos ? 1 : -1;
-	return 0;
-}
-
-// Build one edge_desc's guard vector from a single cube: the first
-// `in_ap_idx` entries mirror `in_ap_idx`'s APs (matching literals), the
-// rest mirror `flag_out_ap_idx`'s APs (assignment literals) — see
-// codegen_strategy.h's guard convention. An assignment slot holds the
-// variable's value, so a flag whose atom is `var = 0` (flag_out_negated)
-// takes the complement of its prop's literal.
-inline std::vector<std::int8_t> guard_from_cube(const hoa_label::cube& cube,
-    const std::vector<size_t>& in_ap_idx, const std::vector<size_t>& flag_out_ap_idx,
-    const std::vector<bool>& flag_out_negated = {})
-{
-	std::vector<std::int8_t> guard(
-		in_ap_idx.size() + flag_out_ap_idx.size(), 0);
-	for (size_t k = 0; k < in_ap_idx.size(); ++k)
-		guard[k] = cube_lit_at(cube, in_ap_idx[k]);
-	for (size_t k = 0; k < flag_out_ap_idx.size(); ++k) {
-		std::int8_t g = cube_lit_at(cube, flag_out_ap_idx[k]);
-		if (k < flag_out_negated.size() && flag_out_negated[k])
-			g = static_cast<std::int8_t>(-g);
-		guard[in_ap_idx.size() + k] = g;
+	explicit table_layout(const hoa_automaton& a) : aut(a) {
+		for (size_t i = 0; i < a.aps.size(); ++i)
+			props[a.aps[i]].index = i + 1;
 	}
-	return guard;
-}
 
-// Calls `f(state, dst, cube, guard)`, a result<void>, once per cube of
-// every edge of `aut`, state by state: a disjunct of a guard is never
-// dropped or mis-read. The guard is guard_from_cube's; the first error of
-// `f` or of edge_cubes stops the walk.
-template <typename F>
-result<void> for_each_edge_cube(const hoa_automaton& aut,
-	const std::vector<size_t>& in_ap_idx,
-	const std::vector<size_t>& flag_out_ap_idx,
-	const std::vector<bool>& flag_out_negated, F&& f)
-{
-	result<void> r;
-	for (size_t s = 0; s < aut.num_states && s < aut.edges.size(); ++s)
-		for (const auto& e : aut.edges[s]) {
-			TAU_TRY(auto cubes, edge_cubes(e.guard_label));
-			for (const auto& cube : cubes)
-				TAU_TRY_VOID(f(s, e.dst, cube, guard_from_cube(cube,
-					in_ap_idx, flag_out_ap_idx, flag_out_negated)));
-		}
-	return r.with_value();
-}
+	void slot(const std::string& name, bool negate = false) {
+		slots.emplace_back(props[name].index, negate);
+	}
 
-// Build one HOA edge's guard vector(s) from its raw guard string: the first
-// `in_ap_idx` entries of each result mirror `in_ap_idx`'s APs (matching
-// literals), the rest mirror `flag_out_ap_idx`'s APs (assignment literals)
-// — see codegen_strategy.h's guard convention. A disjunctive guard (LG-4:
-// spot can merge an edge's alternatives into one guard, e.g. "!0&!1 | 0&1"
-// for a single self-loop) expands through edge_cubes into one guard vector
-// per cube; the caller creates one edge_desc per returned vector, all to the
-// same destination.
-inline result<std::vector<std::vector<std::int8_t>>> build_edge_guard(
-    const std::string& guard_label,
-    const std::vector<size_t>& in_ap_idx,
-    const std::vector<size_t>& flag_out_ap_idx)
-{
-	result<std::vector<std::vector<std::int8_t>>> r;
-	TAU_TRY(auto cubes, edge_cubes(guard_label));
-	std::vector<std::vector<std::int8_t>> out;
-	out.reserve(cubes.size());
-	for (const auto& cube : cubes)
-		out.push_back(guard_from_cube(cube, in_ap_idx, flag_out_ap_idx));
-	return r.with_value(std::move(out));
-}
+	// Index a cube once. In guard order a missing literal stays free and
+	// the sign of a flag testing zero is reversed. Each consumer supplies
+	// only what it does with the signed output atoms.
+	template <typename Edge, typename Values>
+	result<void> build_edges(std::vector<std::vector<Edge>>& rows, Values values) {
+		result<void> r;
+		rows.resize(aut.num_states);
+		std::vector<const table_prop*> by_ap;
+		for (const auto& p : aut.aps) by_ap.push_back(&props.at(p));
+		std::vector<std::int8_t> bits(by_ap.size() + 1);
+		std::vector<output_literal> outputs;
+		for (size_t s = 0; s < rows.size() && s < aut.edges.size(); ++s)
+			for (const auto& e : aut.edges[s]) {
+				TAU_TRY(auto cubes, edge_cubes(e.guard_label));
+				for (const auto& cube : cubes) {
+					outputs.clear();
+					for (auto [i, pos] : cube) {
+						if (i >= by_ap.size()) continue;
+						bits[i + 1] = pos ? 1 : -1;
+						if (by_ap[i]->kind != field_kind::flag)
+							outputs.push_back({aut.aps[i], *by_ap[i], pos});
+					}
+					auto& edge = rows[s].emplace_back();
+					edge.dst = e.dst;
+					edge.guard.reserve(slots.size());
+					for (auto [index, flip] : slots)
+						edge.guard.push_back(static_cast<std::int8_t>(
+							flip ? -bits[index] : bits[index]));
+					TAU_TRY_VOID(values(s, edge, outputs));
+					for (auto lit : cube)
+						if (lit.ap < by_ap.size()) bits[lit.ap + 1] = 0;
+				}
+			}
+		return r.with_value();
+	}
+};
 
 // How many of `d.outputs`' leading entries are flag fields (by construction
 // flag fields always come first — see build_program_desc/build_program_desc_prop).
@@ -680,51 +545,22 @@ inline result<program_desc> build_program_desc_prop(
 	d.num_states = aut.num_states;
 	d.initial_state = aut.initial_state;
 	d.revisable = revisable;
-	d.needs_tau_link = false;
-
-	std::set<std::string> input_set(input_props.begin(), input_props.end());
-	for (auto& p : input_props)
-		d.inputs.push_back({p, sanitize(p), field_kind::flag});
-	for (auto& p : output_props)
-		d.outputs.push_back({p, sanitize(p), field_kind::flag});
-	// An AP the caller's lists didn't name (shouldn't happen for a complete
-	// HOA parse, but stay defensive rather than silently dropping an edge's
-	// literal on it) is treated as an extra flag output.
-	for (auto& ap : aut.aps) {
-		if (input_set.count(ap)) continue;
-		bool have = false;
-		for (auto& f : d.outputs) if (f.prop == ap) { have = true; break; }
-		if (!have) d.outputs.push_back({ap, sanitize(ap), field_kind::flag});
-	}
-
-	std::map<std::string, size_t> prop_to_ap;
-	for (size_t i = 0; i < aut.aps.size(); ++i)
-		prop_to_ap[aut.aps[i]] = i;
-	std::vector<size_t> in_ap_idx, out_ap_idx;
-	for (auto& f : d.inputs)
-		in_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
-	for (auto& f : d.outputs)
-		out_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
-
-	// num_states is a non-negative state count.
-	const size_t n_states = aut.num_states;
-	d.edges.resize(n_states);
-	for (size_t s = 0; s < n_states; ++s) {
-		const auto& edges = aut.edges.size() > s
-		                  ? aut.edges[s] : std::vector<hoa_edge>{};
-		for (auto& e : edges) {
-			// LG-4: one edge_desc per cube of a (possibly disjunctive)
-			// guard -- see build_edge_guard's doc comment.
-			TAU_TRY(auto guards, build_edge_guard(
-				e.guard_label, in_ap_idx, out_ap_idx));
-			for (auto& guard : guards) {
-				edge_desc ed;
-				ed.dst = e.dst;
-				ed.guard = std::move(guard);
-				d.edges[s].push_back(std::move(ed));
-			}
-		}
-	}
+	table_layout table(aut);
+	std::set<std::string> named;
+	auto add = [&](auto& fields, const std::string& p) {
+		fields.push_back({p, sanitize(p)});
+		named.insert(p);
+		table.slot(p);
+	};
+	for (const auto& p : input_props) add(d.inputs, p);
+	for (const auto& p : output_props) add(d.outputs, p);
+	// The caller's lists may leave an AP unnamed. It is an extra output.
+	for (const auto& p : aut.aps)
+		if (!named.contains(p)) add(d.outputs, p);
+	TAU_TRY_VOID(table.build_edges(d.edges, [](size_t, auto&, const auto&) {
+		result<void> done;
+		return done.with_value();
+	}));
 	return r.with_value(std::move(d));
 }
 
@@ -821,6 +657,168 @@ struct table_source {
 	}
 };
 
+// A data-game step solves its outputs jointly in the presence of a
+// choice. Even a fixed output can then affect the solver's other choices.
+template <NodeType node>
+result<void> program_fields(const ltl_aba_solution<node>& sol,
+	table_layout& table, program_desc& d)
+{
+	result<void> r;
+	auto& props = table.props;
+	if (sol.data_game && !std::ranges::all_of(sol.atoms, [&](const auto& a) {
+		const auto& p = props.at(a.second);
+		return p.input || atom_fixes_output<node>(a.first, p.kind); }))
+	{
+		for (const auto& [atom, name] : sol.atoms) {
+			auto& p = props.at(name);
+			if (p.input || p.kind == field_kind::witness_template) continue;
+			for (tref v : get_free_vars<node>(atom))
+				if (get_io_var_shift<node>(v) == 0) {
+					p.kind = field_kind::witness_template;
+					p.template_vars.push_back(get_var_name<node>(v));
+					break;
+				}
+		}
+	}
+
+	// Preserve the order of the atoms and their diagnostics: data first,
+	// then remaining guards and formulas solved at the step.
+	for (bool data : { true, false })
+		for (const auto& [atom, name] : sol.atoms) {
+			auto& p = props.at(name);
+			if (p.data != data || p.written || (!data && !p.input
+				&& p.kind != field_kind::witness_template)) continue;
+			TAU_TRY(auto expr, build_atom_ground_expr<node>(atom));
+			d.atoms.push_back({name, std::move(expr)});
+			p.written = true;
+		}
+
+	// A stream with even one template is solved with all its atoms.
+	// Within each kind the first occurrence fixes the field order.
+	std::set<std::string> solved, baked;
+	for (const auto& name : sol.output_props)
+		for (const auto& v : props[name].template_vars)
+			if (solved.insert(v).second) table.templates.push_back(v);
+	for (const auto& name : sol.output_props) {
+		auto& p = props.at(name);
+		if (p.kind != field_kind::witness) continue;
+		if (solved.contains(p.name)) p.kind = field_kind::witness_template;
+		else if (baked.insert(p.name).second)
+			table.witnesses.emplace_back(p.name, p.var);
+	}
+	if (d.revisable && (!baked.empty() || !solved.empty()))
+		return r.with_error(code::unsupported_operation,
+			"PWR revision with data-atom outputs is not supported");
+	return r.with_value();
+}
+
+// Guards match the visible inputs and the step thresholds, in that
+// order. Every subsequent slot gives one flag output its value.
+template <NodeType node>
+result<void> prepare_table(const ltl_aba_solution<node>& sol,
+	table_layout& table, program_desc* program = nullptr)
+{
+	result<void> r;
+	auto& props = table.props;
+	for (const auto& name : sol.input_props) props[name].input = true;
+	for (const auto& [atom, name] : sol.atoms) {
+		auto& p = props[name];
+		p.atom = atom;
+		p.counter = sol.counter_relativized_props.contains(name);
+		if (program || !p.input) classify_atom_field<node>(p, program);
+	}
+	for (const auto& name : sol.input_props) {
+		if (name.starts_with(hidden_tester_prefix)) continue;
+		table.slot(name);
+		if (program) program->inputs.push_back({name, sanitize(name)});
+		else table.inputs.emplace_back(name, props.at(name).atom);
+	}
+	for (int_t k : sol.step_guard_ks) table.slot(step_guard_prop(k));
+
+	if (program) {
+		TAU_TRY_VOID(program_fields(sol, table, *program));
+	}
+	// The class can expose an extra propositional output with no atom.
+	// A provider needs a stream key and solves all non-flag values itself.
+	for (const auto& name : sol.output_props) {
+		auto& p = props[name];
+		if (program) {
+			if (is_internal_ltl_output_prop(name)) continue;
+		} else {
+			if (!p.atom) continue;
+			if (!p.data && !p.var && is_aba_comparison<node>(p.atom))
+				return r.with_error(code::unsupported_operation,
+					"a carrier-typed output atom over several variables "
+					"has no flag slot to play it by",
+					{{label::value, truncate_for_message(
+						tree<node>::get(p.atom).to_str())}});
+			if (p.data || !p.negated) p.kind = field_kind::witness_template;
+		}
+		if (p.kind != field_kind::flag) continue;
+		table.slot(name, p.negated.value_or(false)
+			&& (!program || get_free_vars<node>(p.atom).size() == 1));
+		table.flags.push_back(p.name);
+		if (program) program->outputs.push_back({name, sanitize(name)});
+	}
+	if (program) {
+		for (const auto& [name, var] : table.witnesses)
+			program->outputs.push_back({name, sanitize(name), field_kind::witness});
+		for (const auto& name : table.templates)
+			program->outputs.push_back({name, sanitize(name), field_kind::witness_template});
+	}
+	return r.with_value();
+}
+
+// Conjoin the signed literals for each baked value. The first literal
+// supplies the variable at this edge's position, which can differ from
+// the first position of the same stream elsewhere in the machine.
+template <NodeType node>
+result<void> edge_values(edge_desc& edge, const std::vector<output_literal>& lits,
+	const table_layout& table)
+{
+	using tau = tree<node>;
+	result<void> r;
+	std::map<std::string, std::pair<tref, tref>> claims;
+	for (const auto& [name, p, positive] : lits) {
+		if (p.kind == field_kind::witness_template) {
+			edge.witness_template_props.push_back(name);
+			edge.witness_template_negated.push_back(!positive);
+			edge.witness_template_is_counter.push_back(p.counter);
+		} else {
+			auto& [var, claim] = claims[p.name];
+			if (!var) var = p.var;
+			tref atom = positive ? p.atom : tau::build_wff_neg(p.atom);
+			claim = claim ? tau::build_wff_and(claim, atom) : atom;
+		}
+	}
+	auto give = [&](const std::string& name, tref var, tref claim) {
+		const size_t type = tau::get(var).get_ba_type();
+		// A free output gets zero if possible, otherwise any value.
+		tref zero = claim ? nullptr : tau::get(tau::wff, tau::get(
+			tau::bf_eq, tau::get(tau::bf, var), tau::_0(type)));
+		auto w = pack_codegen_witness<node>(type, var, claim ? claim : zero);
+		if (!claim && !w) w = pack_codegen_witness<node>(type, var, tau::_T());
+		if (w) {
+			auto expr = r.merge_take(build_constant_expr<node>(*w));
+			if (!expr) return false;
+			if (*expr) {
+				edge.witness_ctors.emplace_back(name, std::move(**expr));
+				return true;
+			}
+		}
+		r.error(code::unsupported_operation, claim
+			? "a table holds no value of the type of this output for one of its moves"
+			: "a table holds no value of the type of this output for a move that leaves it free",
+			{{label::name, name}});
+		return false;
+	};
+	for (const auto& [name, c] : claims)
+		if (!give(name, c.first, c.second)) return r;
+	for (const auto& [name, var] : table.witnesses)
+		if (!claims.contains(name) && !give(name, var, nullptr)) return r;
+	return r.with_value();
+}
+
 } // namespace codegen_detail
 
 /** @internal @copydoc playable_table_solution @endinternal */
@@ -847,11 +845,7 @@ result<program_desc> build_program_desc(
 	result<program_desc> r;
 	table_source<node> source(given);
 
-	// Precondition: build_program_desc is handed a solved strategy, not a
-	// formula, so it cannot run inference itself -- that is compile_spec's
-	// job, at the string->tree step. Scan every atom's free io variables
-	// up front and refuse immediately, naming the offending variable,
-	// rather than let classify_output_field discover it mid-emission.
+	// Refuse an untyped variable before any attempt at refinement.
 	for (auto& [atom_ref, prop] : given.atoms)
 		for (tref v : get_free_vars<node>(atom_ref))
 			if (tau::get(v).get_ba_type() == 0) {
@@ -864,167 +858,22 @@ result<program_desc> build_program_desc(
 	TAU_TRY_VOID(source.select(given));
 	const auto& sol = source.refined ? *source.refined : given;
 
-	std::set<std::string> input_set(sol.input_props.begin(), sol.input_props.end());
-	std::map<std::string, atom_field_info> ameta;
-	std::vector<atom_desc> atoms;
-	for (auto& [atom_ref, prop] : sol.atoms)
-		ameta[prop] = classify_atom_field<node>(atom_ref,
-			!input_set.count(prop), revisable);
-	// A run solves all the output atoms of an edge of the data game's Mealy
-	// view together. What they leave open depends on all of them and on
-	// `output-prefer`, so the program holds values, and reads bits off a
-	// guard, only when every output atom leaves its output one value.
-	if (sol.data_game && !std::ranges::all_of(sol.atoms, [&](const auto& a) {
-		return input_set.count(a.second)
-			|| atom_fixes_output<node>(a.first, ameta.at(a.second).kind); }))
-	{
-		for (auto& [atom_ref, prop] : sol.atoms) {
-			auto& m = ameta.at(prop);
-			if (input_set.count(prop)
-				|| m.kind == field_kind::witness_template) continue;
-			for (tref v : get_free_vars<node>(atom_ref)) {
-				if (get_io_var_shift<node>(v) != 0) continue;
-				m.template_vars.emplace_back(get_var_name<node>(v), v);
-				m.kind = field_kind::witness_template;
-				break;
-			}
-		}
-	}
-	for (auto& [atom_ref, prop] : sol.atoms) {
-		if (atom_is_data_typed<node>(atom_ref, revisable)) {
-			TAU_TRY(auto ge, build_atom_ground_expr<node>(atom_ref));
-			atoms.push_back({prop, std::move(ge)});
-		}
-	}
-
-	// The emitted artifact needs a ground tref for every input guard atom
-	// (table_step_provider's evaluate_atom) and every witness_template output
-	// atom (an edge of emit_main's program names each by its place) --
-	// collect whichever the data gate above skipped. Carrier-typed atoms
-	// included: write_atom_expr's is_one/is_zero path covers a carrier
-	// whose owner spells no constants of its own (an undecided constant is an
-	// error, not a fallback), and a plain variable reference is reconstructed
-	// generically regardless of type.
-	{
-		std::set<std::string> have;
-		for (auto& a : atoms) have.insert(a.prop);
-		for (auto& [atom_ref, prop] : sol.atoms) {
-			if (have.count(prop)) continue;
-			auto it = ameta.find(prop);
-			bool is_template = it != ameta.end()
-				&& it->second.kind == field_kind::witness_template;
-			if (input_set.count(prop) || is_template) {
-				TAU_TRY(auto ge, build_atom_ground_expr<node>(atom_ref));
-				atoms.push_back({prop, std::move(ge)});
-				have.insert(prop);
-			}
-		}
-	}
-
-	// Runtime-template variables, in first-appearance order; a variable
-	// with any template atom is template-kind even when other atoms on it
-	// could bake -- the per-edge joint solve then covers those too.
-	std::vector<std::string> template_vars;
-	std::set<std::string> template_var_set;
-	for (auto& p : sol.output_props) {
-		auto it = ameta.find(p);
-		if (it == ameta.end()
-			|| it->second.kind != field_kind::witness_template) continue;
-		for (auto& [vn, ref] : it->second.template_vars)
-			if (template_var_set.insert(vn).second)
-				template_vars.push_back(vn);
-	}
-
-	// Baked witness variables, in first-appearance order over sol.output_props.
-	std::vector<std::string> witness_vars;
-	std::map<std::string, tref> var_io_ref;
-	{
-		std::set<std::string> seen;
-		for (auto& p : sol.output_props) {
-			auto it = ameta.find(p);
-			if (it != ameta.end() && it->second.kind == field_kind::witness
-			    && !seen.count(it->second.var_name)
-			    && !template_var_set.count(it->second.var_name))
-			{
-				witness_vars.push_back(it->second.var_name);
-				var_io_ref[it->second.var_name] = it->second.io_var_ref;
-				seen.insert(it->second.var_name);
-			}
-		}
-	}
-
-	// HARD REFUSAL: a revisable (PWR) revision only carries flag data;
-	// a witness field's value is a per-edge C++ expression baked into
-	// source, which revise() cannot swap. Fail here, at build time, rather
-	// than emit a program whose revise() would silently strand stale
-	// witnesses.
-	if (revisable && (!witness_vars.empty() || !template_vars.empty()))
-		return r.with_error(code::unsupported_operation,
-			"PWR revision with data-atom outputs is not supported");
-
 	program_desc d;
 	d.class_name = class_name;
-	d.bool_carrier = get_ba_type_id<node>(bool_carrier_type<node>());
+	d.revisable = revisable;
 	d.num_states = sol.aut.num_states;
 	d.initial_state = sol.aut.initial_state;
-	d.revisable = revisable;
-	d.atoms = std::move(atoms);
-	// An atom template needs the same tau_pack/ba_constants surface a witness factory expression does.
-	d.needs_tau_link = !witness_vars.empty() || !d.atoms.empty();
+	d.bool_carrier = get_ba_type_id<node>(bool_carrier_type<node>());
 	std::tie(d.lookback, d.highest_initial_pos) = source.bounds;
 	d.data_game = sol.data_game;
+	d.step_guard_ks = sol.step_guard_ks;
+	table_layout table(sol.aut);
+	TAU_TRY_VOID(prepare_table(sol, table, &d));
+	d.flag_output_vars = std::move(table.flags);
 	for (tref h : sol.history) {
 		TAU_TRY(auto ge, build_atom_ground_expr<node>(h));
 		d.history.push_back(std::move(ge));
 	}
-
-	// a past tester hidden from the system is no stream: the strategy does
-	// not read it (hidden_tester_props)
-	for (auto& p : sol.input_props)
-		if (!p.starts_with(hidden_tester_prefix))
-			d.inputs.push_back({p, sanitize(p), field_kind::flag});
-	// Flag fields first (their guard slot maps 1:1 to their AP), witness
-	// fields after (no guard slot -- see edge_desc's own doc comment).
-	// The step-counter's own bit props (see apply_step_counter_encoding) are
-	// internal bookkeeping, never part of the emitted program's public
-	// surface -- excluded the same way the interpreter excludes them from
-	// its own output streams (interpreter.tmpl.h's is_excluded_output).
-	std::map<std::string, size_t> prop_to_ap;
-	std::map<std::string, tref> prop_to_atom;
-	for (size_t i = 0; i < sol.aut.aps.size(); ++i)
-		prop_to_ap[sol.aut.aps[i]] = i;
-	for (auto& [atom_ref, prop] : sol.atoms) prop_to_atom[prop] = atom_ref;
-
-	// __step_ge<k> props (see is_internal_ltl_output_prop) carry no atom,
-	// so they're pulled out of the same skip rather than joining d.outputs;
-	// their thresholds come straight from sol.step_guard_ks, ascending,
-	// each resolved to the AP index matched_ap_idx appends below.
-	std::vector<size_t> step_guard_ap_idx;
-	for (int_t k : sol.step_guard_ks) {
-		const std::string& g = step_guard_prop(k);
-		step_guard_ap_idx.push_back(ap_index_of(prop_to_ap, g));
-	}
-	for (auto& p : sol.output_props) {
-		if (is_internal_ltl_output_prop(p)) continue;
-		auto it = ameta.find(p);
-		if (it == ameta.end() || it->second.kind == field_kind::flag) {
-			d.outputs.push_back({p, sanitize(p), field_kind::flag});
-			// The real variable this flag slot writes; empty when the atom
-			// spans several distinct variable names (compile_spec then
-			// refuses this desc -- no single variable to key the flag's
-			// stream on). A self-lookback atom (o2[t] vs o2[t-1]) is two
-			// free-var nodes naming the same variable, so it still counts
-			// as single here, matching classify_atom_field.
-			auto ai = prop_to_atom.find(p);
-			auto single = ai != prop_to_atom.end()
-				? atom_single_var_name<node>(ai->second) : std::nullopt;
-			d.flag_output_vars.push_back(single.value_or(std::string{}));
-		}
-	}
-	for (auto& v : witness_vars)
-		d.outputs.push_back({v, sanitize(v), field_kind::witness});
-	for (auto& v : template_vars)
-		d.outputs.push_back({v, sanitize(v), field_kind::witness_template});
 
 	// Real io streams, from the atoms' own variables; the counter's
 	// o__ltl_ctr streams are internal bookkeeping.
@@ -1044,11 +893,9 @@ result<program_desc> build_program_desc(
 		for (auto& [atom_ref, prop] : sol.atoms)
 			for (tref v : get_free_vars<node>(atom_ref)) {
 				const std::string& nm = get_var_name<node>(v);
-				if (nm.size() > 10
-					&& nm.compare(0, 10, "o__ltl_ctr") == 0) continue;
+				if (has_suffix_after(nm, "o__ltl_ctr")) continue;
 				if (!seen_streams.insert(nm).second) continue;
-				tref io_node = tau::get(v).is(tau::io_var)
-					? v : tau::get(v).child(0);
+				tref io_node = io_var_node<node>(v);
 				auto& list = io_var_direction<node>(io_node) == 1
 					? d.input_streams : d.output_streams;
 				stream_desc sd;
@@ -1082,139 +929,15 @@ result<program_desc> build_program_desc(
 		}
 	}
 	TAU_TRY(d.ba_type_table, snapshot_ba_type_registry<node>());
-	d.step_guard_ks = sol.step_guard_ks;
-
-	std::vector<size_t> in_ap_idx, flag_out_ap_idx;
-	std::vector<bool> flag_out_negated;
-	for (auto& f : d.inputs) in_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
-	for (auto& f : d.outputs) {
-		if (f.kind != field_kind::flag) break;
-		flag_out_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
-		bool negated = false;
-		if (auto ai = prop_to_atom.find(f.prop); ai != prop_to_atom.end()) {
-			const trefs& fv = get_free_vars<node>(ai->second);
-			if (fv.size() == 1)
-				negated = carrier_flag_negated<node>(ai->second, fv[0])
-					.value_or(false);
-		}
-		flag_out_negated.push_back(negated);
-	}
-	// Step guards are matched like inputs (mirroring make_table_provider's
-	// matched_ap_idx): appended after the real inputs, before flag outputs,
-	// in both the guard layout and num_inputs.
-	std::vector<size_t> matched_ap_idx = in_ap_idx;
-	matched_ap_idx.insert(matched_ap_idx.end(),
-		step_guard_ap_idx.begin(), step_guard_ap_idx.end());
-
-	// num_states is a non-negative state count.
-	const size_t n_states = sol.aut.num_states;
-	d.edges.resize(n_states);
-	TAU_TRY_VOID(for_each_edge_cube(sol.aut, matched_ap_idx,
-		flag_out_ap_idx, flag_out_negated,
-		[&](size_t s, size_t dst, const hoa_label::cube& cube,
-			std::vector<std::int8_t> guard) -> result<void>
-	{
-		result<void> er;
-		edge_desc ed;
-		ed.dst = dst;
-		ed.guard = std::move(guard);
-		// Gives the output @p var the constant @p w on this edge; false
-		// with an error, @p refused when its BA has none, else.
-		auto add_witness = [&](const std::string& var,
-			std::optional<tref> w, const char* refused) -> bool
-		{
-			std::optional<std::string> expr;
-			if (w) {
-				auto e = er.merge_take(build_constant_expr<node>(*w));
-				if (!e) return false;
-				expr = std::move(*e);
-			}
-			if (!expr) {
-				er.error(code::unsupported_operation, refused,
-					{{label::name, var}});
-				return false;
-			}
-			ed.witness_ctors.emplace_back(var, std::move(*expr));
-			return true;
-		};
-
-		// A negative-signed literal enters the conjunction negated,
-		// so the witness the BA picks still satisfies the cube.
-		std::map<std::string, std::vector<std::pair<tref, bool>>>
-			var_atoms;
-		for (auto& [ap_idx, positive] : cube) {
-			if (ap_idx >= sol.aut.aps.size())
-				continue;
-			const auto& prop = sol.aut.aps[ap_idx];
-			auto it = ameta.find(prop);
-			if (it == ameta.end()) continue;
-			// Routed by prop, with its sign, for the runtime joint
-			// solve.
-			if (it->second.kind == field_kind::witness_template
-				|| (it->second.kind == field_kind::witness
-					&& template_var_set.count(it->second.var_name))) {
-				ed.witness_template_props.push_back(prop);
-				ed.witness_template_negated.push_back(!positive);
-				ed.witness_template_is_counter.push_back(
-					sol.counter_relativized_props.count(prop) > 0);
-			}
-			else if (it->second.kind == field_kind::witness) {
-				tref atom = prop_to_atom.at(prop);
-				var_atoms[it->second.var_name]
-					.emplace_back(atom, positive);
-			}
-		}
-
-		for (auto& [var, atom_list] : var_atoms) {
-			// Not var_io_ref's first-occurrence io_var: a positional
-			// variable's steps are distinct io_var nodes despite sharing var_name.
-			tref io_ref = nullptr;
-			for (tref v : get_free_vars<node>(atom_list[0].first))
-				if (get_var_name<node>(v) == var) { io_ref = v; break; }
-			if (!io_ref) io_ref = var_io_ref.at(var);
-			size_t ba_type = tau::get(io_ref).get_ba_type();
-
-			// The witness meets every literal of the cube: a value
-			// meeting only the positive ones can make a negative
-			// one true, and the play then leaves the strategy.
-			tref full_conj = nullptr;
-			for (auto& [atom, positive] : atom_list) {
-				tref signed_atom = positive
-					? atom : tau::build_wff_neg(atom);
-				full_conj = full_conj
-					? tau::build_wff_and(full_conj, signed_atom)
-					: signed_atom;
-			}
-
-			if (!add_witness(var, pack_codegen_witness<node>(
-				ba_type, io_ref, full_conj), "a table holds no value of "
-					"the type of this output for one of its moves")) return er;
-		}
-
-		// A Mealy label may leave an output's atom out of the cube (a
-		// don't care), so no literal above named that output. Its field
-		// would keep the nullptr it is initialised with, which is no value
-		// of any BA. Give it a satisfying value like every other edge: the
-		// type's zero, else any value (the empty conjunction).
-		for (const auto& var : witness_vars) {
-			if (var_atoms.count(var)) continue;
-			tref io_ref = var_io_ref.at(var);
-			size_t ba_type = tau::get(io_ref).get_ba_type();
-			tref zero_eq = tau::get(tau::wff, tau::get(tau::bf_eq,
-				tau::get(tau::bf, io_ref), tau::_0(ba_type)));
-			auto w = pack_codegen_witness<node>(ba_type, io_ref, zero_eq);
-			if (!w) w = pack_codegen_witness<node>(
-				ba_type, io_ref, tau::_T());
-			if (!add_witness(var, w, "a table holds no value of the type "
-				"of this output for a move that leaves it free")) return er;
-		}
-
-		d.edges[s].push_back(std::move(ed));
-		return er.with_value();
-	}));
+	TAU_TRY_VOID(table.build_edges(d.edges,
+		[&](size_t, edge_desc& edge, const auto& lits) {
+			return edge_values<node>(edge, lits, table);
+		}));
 	// A run solves the atoms of an edge in the order its label names them,
 	// and a solver can choose otherwise for another order; a cube is sorted.
-	if (sol.data_game) for (size_t s = 0; s < d.edges.size(); ++s) {
+	if (sol.data_game) for (size_t s = 0;
+		s < d.edges.size() && s < sol.aut.edges.size(); ++s)
+	{
 		const auto& labels = sol.aut.edges[s];
 		// the label of a Mealy view's edge is one conjunction
 		if (labels.size() != d.edges[s].size()) return r.with_error(
@@ -1242,22 +965,18 @@ result<program_desc> build_program_desc(
 			});
 		}
 	}
-	// An edge solves a witness atom of a template variable jointly with
-	// the templates, so the artifact needs that atom too.
-	{
-		std::set<std::string> have;
-		for (const auto& a : d.atoms) have.insert(a.prop);
-		for (const auto& es : d.edges)
-			for (const auto& ed : es)
-				for (const auto& prop : ed.witness_template_props) {
-					if (!have.insert(prop).second) continue;
-					TAU_TRY(auto ge, build_atom_ground_expr<node>(
-						prop_to_atom.at(prop)));
-					d.atoms.push_back({prop, std::move(ge)});
-					d.needs_tau_link = true;
-				}
-	}
-
+	// A witness of a stream solved jointly is needed only on edges
+	// that actually name it.
+	for (const auto& es : d.edges)
+		for (const auto& ed : es)
+			for (const auto& name : ed.witness_template_props) {
+				auto& p = table.props.at(name);
+				if (p.written) continue;
+				TAU_TRY(auto expr, build_atom_ground_expr<node>(p.atom));
+				d.atoms.push_back({name, std::move(expr)});
+				p.written = true;
+			}
+	d.needs_tau_link = !table.witnesses.empty() || !d.atoms.empty();
 	return r.with_value(std::move(d));
 }
 
