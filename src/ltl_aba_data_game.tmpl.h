@@ -5754,10 +5754,13 @@ protected:
 
 	// `win` with 0 for each value of a set that the step does not read and
 	// that is not known: no answer depends on it, and the cells need a value.
-	window with_unread_sets(window win) const {
-		for (const auto& g : w.sets) for (auto [s, k] : g.slots)
-			if ((k || streams[s].input) && !win[s][k])
-				win[s][k] = build_bf_f_type<node>(streams[s].tid);
+	window with_unread_sets(window win, size_t checking = anywhere) const {
+		for (const auto& g : w.sets) for (auto [s, k] : g.slots) {
+			if (win[s][k] || (!k && !streams[s].input)) continue;
+			if (checking != anywhere && (!k
+				|| this->slots_at(checking)[s * (this->depth + 1) + k])) continue;
+			win[s][k] = build_bf_f_type<node>(streams[s].tid);
+		}
 		return win;
 	}
 
@@ -6507,9 +6510,9 @@ protected:
 	}
 
 	std::vector<bool> reads_now(size_t i, const window& win) override {
-		// Only earlier steps are known. Filling a current set with zero
-		// would also decide the cells that depend on that input.
-		auto known = encode(values_read(win, i));
+		// A gap in the past that nothing reads can be filled. The
+		// current inputs must still be free to split the cells.
+		auto known = encode(with_unread_sets(values_read(win, i), i));
 		if (!known.has_value() || !known.value())
 			return std::vector<bool>(streams.size(), true);
 		return reads_beside(i, *known.value());
@@ -6525,7 +6528,7 @@ protected:
 		std::unordered_map<data_bdd::id, size_t> seen{
 			{ data_bdd::F, data_bdd::F }, { data_bdd::T, data_bdd::T } };
 		std::vector<bool> read(streams.size());
-		bool mark = true;
+		bool any_split = false;
 		const std::function<size_t(data_bdd::id)> go = [&](data_bdd::id n)
 			-> size_t
 		{
@@ -6533,20 +6536,22 @@ protected:
 			const auto x = bdd.nodes[n];
 			size_t part;
 			if (bits[x.var] >= 0) part = go(bits[x.var] ? x.hi : x.lo);
+			else if (any_split) part = go(x.hi) != data_bdd::F
+				|| go(x.lo) != data_bdd::F ? data_bdd::T : data_bdd::F;
 			else if (const size_t hi = go(x.hi), lo = go(x.lo); hi == lo)
 				part = hi;
 			else {
 				part = made.try_emplace({ x.var, lo, hi }, made.size() + 2)
 					.first->second;
-				if (mark) slots_of(x.var, [&](size_t of, size_t k) {
+				slots_of(x.var, [&](size_t of, size_t k) {
 					if (!k) read[of] = true; });
 			}
 			return seen.emplace(n, part).first->second;
 		};
-		for (const data_bdd::id f : functions(i)) go(f);
-		// A condition counts only for its input. It can still hold if
-		// some choice of the unknown cells distinguishes the two moves.
-		mark = false;
+		if (w.cell_vars()) for (const data_bdd::id f : functions(i)) go(f);
+		// For the sets only emptiness matters. Stop at the first way
+		// to split the known cells that distinguishes two moves.
+		any_split = true;
 		if (auto at = set_reads.find(i); at != set_reads.end())
 			for (auto [s, where] : at->second)
 				if (!read[s] && go(where) != data_bdd::F) read[s] = true;
