@@ -3583,144 +3583,9 @@ result<tref> normalize_with_temp_simp(tref fm) {
 
 /**
  * @internal
- * @brief Returns the maximum integer lookback offset found in `offsets` nodes of @p form.
- * @tparam node Tree node type.
- * @param form The formula to scan for integer offset values.
- * @return The largest integer offset value found, or 0 if none exist.
- *
- * @par Example
- * @code{.cpp}
- * // Rule heads f[0], f[2], f[4], f[8] have integer lookbacks 0/2/4/8;
- * // f[n] has a symbolic (capture) offset, so its lookback is reported as 0.
- * auto nso_rr = get_bf_nso_rr(
- *     "f[0](x):tau := 0."
- *     "f[2](x):tau := 0."
- *     "f[4](x):tau := 0."
- *     "f[8](x):tau := 0."
- *     "f[n](x):tau := 1.",
- *     "f(x):tau").value();
- * // get_max_lookback_in_rr<node_t>(nso_rr.rec_relations[3].first->get()) == 8
- * // get_max_lookback_in_rr<node_t>(nso_rr.rec_relations[4].first->get()) == 0
- * @endcode
- * @endinternal
- */
-template <NodeType node>
-size_t get_max_lookback_in_rr(tref form) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	size_t max = 0;
-	for (tref offsets : tau::get(form).select_top(is<node, tau::offsets>)) {
-		for (auto offset : (tt(offsets) || tau::offset)())
-			if (auto i = offset | tau::integer; i) {
-				int_t c = i | tt::integer;
-				max = std::max(max, static_cast<size_t>(c));
-			}
-	}
-	return max;
-}
-
-/**
- * @internal
- * @brief Returns the largest step back `k` of a relative offset `n-k` in
- * @p form, or 0 if it has none.
- *
- * `f[n](x) := f[n-1](x) || !f[n-2](x)` reaches back 2 steps: its step at
- * index i reads the ones at i-1 and i-2.
- * @endinternal
- */
-template <NodeType node>
-size_t get_max_shift_in_rr(tref form) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	size_t max = 0;
-	for (tref offsets : tau::get(form).select_top(is<node, tau::offsets>))
-		for (auto offset : (tt(offsets) || tau::offset)())
-			if (auto num = offset | tau::shift | tau::num; num)
-				max = std::max(max, static_cast<size_t>(num | tt::num));
-	return max;
-}
-
-/**
- * @internal
- * @brief Builds a new shift node from an existing `shift` reference adjusted to `step - offset`.
- *
- *  Returns the capture node directly when `step == offset`.
- * @tparam node Tree node type.
- * @param shift The existing shift node whose numeric offset will be adjusted.
- * @param step The target step value used to compute the new offset.
- * @return A new shift node with the adjusted offset, or the capture node if `step == offset`.
- *
- * @par Example
- * @code{.cpp}
- * // Extract the "n - 1" shift node from the body of "h[n](X):tau := h[n-1](X)'."
- * auto nso_rr = get_bf_nso_rr(
- *     "h[n](X):tau := h[n - 1](X)'."
- *     "h[0](X):tau := X.", "h(Y)").value();
- * auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
- * tref body = rr_captures.rec_relations[0].second->get(); // h[n-1](X)'
- * tref ref = get_ref<node_t>(body);
- * tref shift = (tt(ref) | tau::offsets | tau::offset | tau::shift).value();
- * // tau::get(shift).to_str() == "n-1"
- *
- * tref res1 = build_shift_from_shift<node_t>(shift, 1); // step == offset (1)
- * // tau::get(res1).to_str() == "n"     (bare capture)
- * tref res3 = build_shift_from_shift<node_t>(shift, 3);
- * // tau::get(res3).to_str() == "n-2"   (step - offset = 3 - 1)
- * @endcode
- * @endinternal
- */
-template <NodeType node>
-tref build_shift_from_shift(tref shift, size_t step) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	auto num = tt(shift) | tau::num;
-	auto offset = num | tt::num;
-	if (step == offset) return tt(shift) | tau::capture | tt::ref;
-	subtree_map<node, tref> changes{
-		{ num.value(), tau::get_num(step - offset) }};
-	return rewriter::replace<node>(shift, changes);
-}
-
-/**
- * @internal
- * @brief Replaces all `shift` sub-nodes in @p form with adjusted shifts for the given @p step.
- *
- *  Each shift is rewritten by `build_shift_from_shift` to reflect the current step.
- * @tparam node Tree node type.
- * @param form The recurrence main formula containing shift nodes.
- * @param step The current enumeration step used to adjust each shift offset.
- * @return The formula with all shift nodes replaced by their step-adjusted equivalents.
- *
- * @par Example
- * This drives `build_enumerated_main_step`'s use of `build_shift_from_shift`
- * across every `shift` sub-node of @p form in one pass: for each top-level
- * `offsets` node found, its `shift` child (if any) is looked up and replaced
- * by `build_shift_from_shift<node>(shift, step)`. See @ref build_shift_from_shift
- * for the underlying single-shift adjustment (e.g. the `"n - 1"` shift of an
- * `h[n](X):tau := h[n-1](X)'.` rule body becomes `"n"` at `step == 1` and
- * `"n-2"` at `step == 3`).
- * @endinternal
- */
-template <NodeType node>
-tref build_main_step(tref form, size_t step) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	subtree_map<node, tref> changes;
-	for (tref offsets : tau::get(form).select_top(is<node, tau::offsets>)) {
-		auto shift = tt(offsets) | tau::shift;
-		if (!shift.has_value()) continue;
-		auto nshift = build_shift_from_shift<node>(shift.value(), step);
-		changes[shift.value()] = nshift;
-	}
-	return rewriter::replace<node>(form, changes);
-}
-
-/**
- * @internal
  * @brief Creates an enumerated (concrete) step of the recurrence main formula.
  *
- *  Fixes the first offset to @p i and all remaining offsets to 0, then
- *  delegates to `build_main_step` for shift adjustment.
+ *  Fixes the first offset to @p i and all remaining offsets to 0.
  * @tparam node Tree node type.
  * @param form The recurrence main formula to instantiate.
  * @param i The concrete index to assign to the first offset.
@@ -3759,8 +3624,7 @@ tref build_enumerated_main_step(tref form, size_t i, size_t offset_arity) {
 	changes[t.get()] = tau::get(t.value,
 		{ t.first(), tau::get(tau::offsets, ofs), t.second() },
 		t.right_sibling());
-	form = rewriter::replace<node>(form, changes);
-	tref step_form = build_main_step<node>(form, i);
+	tref step_form = rewriter::replace<node>(form, changes);
 	LOG_TRACE << "build_enumerated_main_step/step_form: " << LOG_FM(step_form);
 	return step_form;
 }
@@ -3804,33 +3668,6 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
 		nso_rr.rec_relations), nso_rr.main);
 }
 
-/**
- * @internal
- * @brief Validates a recurrence relation.
- *
- *  Checks that no rule's body uses a relative offset its head does not bind
- *  (`get_unbindable_relative_offset`), that the main formula has no relative
- *  offsets, and that no rule's head contains a shift offset. A rule may call
- *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): a call
- *  at numbers has a value unless it comes back to itself. That the expansion
- *  tells (`expand_once`), and for a fixed point calculate_fixed_point.
- * @tparam node Tree node type.
- * @param nso_rr The recurrence relation to validate.
- * @return `true` if all validity conditions are satisfied, or a
- * `code::type_error` report that names the first violation.
- *
- * @par Example
- * @code{.cpp}
- * // As in nso_rr_apply, offsets must first be transformed to captures so
- * // the relative-offset variable ("n") is recognized as such.
- * auto nso_rr = get_bf_nso_rr(
- *     "h[n](X):tau := h[n - 1](X)'."
- *     "h[0](X):tau := X.", "h[8](Y)").value();
- * auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
- * CHECK( is_valid<node_t>(rr_captures).has_value() );
- * @endcode
- * @endinternal
- */
 // An index of a head or of a call: a number, a variable less a number (the
 // variable itself is less 0), or something else, an uninterpreted constant.
 struct call_index {
@@ -3993,10 +3830,37 @@ struct index_relation {
 	}
 };
 
-// Only the rules the main formula reaches are checked
-// (rules_reached_from_main): a definition wrong in itself, which the session
-// keeps (`g[0,0](x) := g[0,1](x)`), refuses the commands that call it, and
-// not every later command of the session (`n x = 0` was refused with it).
+/**
+ * @internal
+ * @brief Validates a recurrence relation.
+ *
+ *  Checks that no rule's body uses a relative offset its head does not bind
+ *  (`get_unbindable_relative_offset`), that the main formula has no relative
+ *  offsets, and that no rule's head contains a shift offset. A rule may call
+ *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): a call
+ *  at numbers has a value unless it comes back to itself. That the expansion
+ *  tells (`expand_once`), and for a fixed point calculate_fixed_point.
+ *
+ *  Only the rules the main formula reaches are checked
+ *  (rules_reached_from_main): a definition wrong in itself, which the session
+ *  keeps (`g[n-1](x) := T`), refuses the commands that call it, and no other.
+ * @tparam node Tree node type.
+ * @param nso_rr The recurrence relation to validate.
+ * @return `true` if all validity conditions are satisfied, or a
+ * `code::type_error` report that names the first violation.
+ *
+ * @par Example
+ * @code{.cpp}
+ * // As in nso_rr_apply, offsets must first be transformed to captures so
+ * // the relative-offset variable ("n") is recognized as such.
+ * auto nso_rr = get_bf_nso_rr(
+ *     "h[n](X):tau := h[n - 1](X)'."
+ *     "h[0](X):tau := X.", "h[8](Y)").value();
+ * auto rr_captures = transform_ref_args_to_captures<node_t>(nso_rr);
+ * CHECK( is_valid<node_t>(rr_captures).has_value() );
+ * @endcode
+ * @endinternal
+ */
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
 	result<bool> r;
@@ -4055,14 +3919,6 @@ bool calls_can_come_back(const rr<node>& defs) {
 				[&relation](const state& s) {
 					return relation.calls_of(s, true); });
 		});
-}
-
-// Whether the head of @p rule has a variable for an index.
-template <NodeType node>
-bool is_relative_rule(const rewriter::rule& rule) {
-	return std::ranges::any_of(
-		indexes_of_ref<node>(get_ref<node>(rule.first->get())),
-		[](const call_index& i) { return i.kind == call_index::relative; });
 }
 
 /**
@@ -4223,31 +4079,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
 	use_hooks_guard<node> hooks_on(true);
-	// A rule that does not match rebuilds the tree it is applied to, and
-	// the enumeration tells by a change of the tree that a rule rewrote a
-	// call. A caller with the hooks off can hand in a call the rebuild
-	// folds (`p({1})` over bv[1] to `p(1)`, `p(x + {0})` to `p(x)`). Read as
-	// a rewriting, the fold would hide that no rule matches the call, whose
-	// unexpanded copies then are a new value at every index, without end,
-	// and would make the call the successor of itself. So the call, and
-	// each template (add_template), is folded first until the rebuild, the
-	// one the matcher does, leaves it as it is. The arguments of the call are
-	// typed before that, as a rule leaves them.
-	auto folded = [](tref n) {
-		auto rebuild = [](tref m) {
-			const auto& t = tau::get(m);
-			tref built = lcrs_tree<node>::get(t.value, t.get_children());
-			return built ? built : m;
-		};
-		std::unordered_set<tref> seen{ n };
-		for (;;) {
-			check_limits();
-			tref next = post_order<node>(n).apply_unique(rebuild);
-			if (!next || !seen.insert(next).second) return n;
-			n = next;
-		}
-	};
-	form = folded(tau::reget(form));
+	form = tau::reget(form);
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
 	const rr<node> nso_rr = call_sig
@@ -4268,12 +4100,12 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// The relative rule must be one of the called relation: with initial
 	// conditions alone it has nothing to enumerate, whatever the relations
 	// it reaches have.
-	auto is_own_relative_rule = [&call_sig](const rewriter::rule& rule) {
-		return (!call_sig || get_rr_sig<node>(tau::trim(rule.first->get()))
-				== call_sig.value())
-			&& is_relative_rule<node>(rule);
-	};
-	if (std::ranges::none_of(nso_rr.rec_relations, is_own_relative_rule))
+	using relation_t = index_relation<node>;
+	const relation_t relation(nso_rr.rec_relations);
+	if (std::ranges::none_of(relation.rules, [&call_sig](const auto& rule) {
+		return (!call_sig || rule.sig == *call_sig)
+			&& std::ranges::contains(rule.at, call_index::relative,
+				&call_index::kind); }))
 		return r.with_error(code::type_error, "write the index of the "
 			"call, as in f[0](x): without one it asks for a fixed point, "
 			"and the recurrence relation has no rules other than initial "
@@ -4304,64 +4136,30 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// normalized steps keep changing runs until a limit of the command is
 	// reached (check_limits at each step).
 
-	// The largest literal index of the rules, and their largest step back.
+	// The largest literal index of the rules, and their largest step back. A call
+	// in an argument of the fixed point call reads a fixed index too: past them
+	// all, an index is one that moves with the step.
 	size_t max_lookback = 0, max_shift = 0;
-	for (const auto& [head, body] : nso_rr.rec_relations) {
-		max_lookback = std::max({ max_lookback,
-			get_max_lookback_in_rr<node>(head->get()),
-			get_max_lookback_in_rr<node>(body->get()) });
-		max_shift = std::max({ max_shift,
-			get_max_shift_in_rr<node>(head->get()),
-			get_max_shift_in_rr<node>(body->get()) });
+	auto read = [&](const std::vector<call_index>& at) {
+		for (const call_index& i : at) if (i.kind != call_index::other) {
+			size_t& largest = i.kind == call_index::number
+				? max_lookback : max_shift;
+			largest = std::max(largest, static_cast<size_t>(i.value));
+		}
+	};
+	for (const auto& rule : relation.rules) {
+		read(rule.at);
+		for (const auto& call : rule.calls) read(call.at);
 	}
-	// A call in an argument of the fixed point call reads a fixed index
-	// too: past them all, an index is one that moves with the step.
-	max_lookback = std::max(max_lookback,
-		get_max_lookback_in_rr<node>(form));
+	for (tref rf : tau::get(form).select_all(is<node, tau::ref>))
+		read(indexes_of_ref<node>(rf));
 	LOG_DEBUG << "Largest literal index and step back of the rules: "
 		<< LOG_VAL(max_lookback) << ", " << LOG_VAL(max_shift);
 
-	// Families defined by the driving recurrence: the full rr_sig (name,
-	// offset arity, AND ref-arg arity), matching is_functional_ref's
-	// fixpoint-call family match. Name+arg_arity alone would conflate an
-	// indexed family like `f[n]/f[0]` with an unrelated plain function
-	// `f(x)` of the same name/arity (see validate_rr_case_types's family
-	// key in tau_tree_extractors.tmpl.h for the same rule and the fuller
-	// rationale) -- here that conflation would make this guard treat a
-	// residual belonging to the unrelated plain function as if it were
-	// part of the recurrence this call actually drives.
-	std::set<rr_sig> def_families;
-	for (const auto& rule : nso_rr.rec_relations)
-		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-			def_families.insert(get_rr_sig<node>(h));
-
-	// Support for the partial-match guard below (search "Partial-match
-	// guard" for the rationale). Hoisted out of the `for (i)` loop since
-	// both are loop-invariant: `untyped_rules` depends only on @p nso_rr,
-	// not on the current step, and `legit_uninterpreted` accumulates
-	// verdicts *across* steps -- trees are hash-consed, so a residual
-	// with the same shape recurring at a later step (as it typically
-	// does for a legitimately-uninterpreted base) is literally the same
-	// tref, and the untyped check below need only ever be paid once for
-	// it, not once per step.
-	// apply_unique takes its callable by non-const lvalue reference (see
-	// pre_order<node>::apply_unique's signature in
-	// external/parser/src/utility/tree.h/tree_traversals_pre_order.tmpl.h)
-	// -- it must be a named variable, not a temporary lambda, or overload
-	// resolution fails to bind. Mirrors resolve_io_vars's `resolve`
-	// lambda, passed the same way.
 	auto do_untype = [](tref m) { return untype<node>(m); };
 	auto strip_types = [&do_untype](tref n) {
 		return pre_order<node>(n).apply_unique(do_untype);
 	};
-	rewriter::rules untyped_rules;
-	if (!def_families.empty())
-		for (const auto& ur : nso_rr.rec_relations)
-			untyped_rules.emplace_back(
-				tau::geth(strip_types(ur.first->get())),
-				tau::geth(strip_types(ur.second->get())));
-	subtree_unordered_set<node> legit_uninterpreted;
-
 	// The state of the recurrence (see the function's doc). A template is
 	// a call the value of the fixed point call depends on: the call
 	// itself (template 0), and every call a template's relative rule
@@ -4394,12 +4192,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// the indexes of the reference @p rf, when each is a number
 	auto indexes_of = [](tref rf) -> std::optional<std::vector<int_t>> {
 		std::vector<int_t> ix;
-		if (tref ofs = tt(rf) | tau::offsets | tt::ref)
-			for (size_t k = 0; k != tau::get(ofs).children_size(); ++k) {
-				const auto& o = tau::get(ofs)[k];
-				if (!o.has_child() || !o[0].is_integer()) return {};
-				ix.push_back(o[0].get_integer());
-			}
+		for (const call_index& i : indexes_of_ref<node>(rf)) {
+			if (i.kind != call_index::number) return {};
+			ix.push_back(i.value);
+		}
 		return ix;
 	};
 	// whether an index of a call at index `discover` moves with the step
@@ -4424,7 +4220,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		return std::ranges::minmax(found);
 	};
 	auto add_template = [&](tref call, const pattern_t& pat) {
-		tmpl.push_back(folded(call));
+		tmpl.push_back(call);
 		pattern.push_back(pat);
 		handed_by.push_back(handed_by.size());
 		spread.push_back(discover - static_cast<size_t>(
@@ -4633,6 +4429,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// The rules as the unfolding applies them: one round after another, each
 	// call to the rule that takes it.
 	const auto rules = rules_of<node>(nso_rr.rec_relations);
+	rewriter::rules without_types;
+	for (const auto& [head, body] : nso_rr.rec_relations)
+		without_types.emplace_back(tau::geth(strip_types(head->get())),
+			tau::geth(strip_types(body->get())));
+	const auto untyped_rules = rules_of<node>(without_types);
 
 	// The fixed point calls of other relations that a step holds, with the
 	// values already calculated (put_in_values).
@@ -4746,80 +4547,20 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				 {label::expected, truncate_for_message(heads)}});
 		}
 
-		// Partial-match guard: rules were applied to saturation, yet the
-		// step still holds a reference into a family this recurrence
-		// defines. This is only a defect when some rule's PATTERN
-		// actually covers this position and a type mismatch is what
-		// blocked it (typically the family's cases disagree on argument
-		// types -- normally caught earlier by validate_rr_case_types;
-		// this is the fallback for any future partial-match cause). It
-		// is NOT a defect when no rule covers this position at all
-		// regardless of type -- e.g. a step-only recurrence (no base
-		// case) enumerated down to an offset no rule's pattern reaches
-		// leaves an uninterpreted call that are_nso_equivalent treats as
-		// an opaque atom, and a fixpoint parametric in it can still be
-		// found (see "no initial condition",
-		// test_integration-nso_rr_fixed_point.cpp).
-		//
-		// Tell the two apart one residual at a time: apply each rule,
-		// UNTYPED (the hoisted untyped rules), once to the untyped
-		// residual alone. A rule whose head matches it covers its
-		// position, and only the types kept it from matching -- this IS
-		// the defect, and the error names that residual and that rule.
-		// When no rule rewrites it, it was never going to match
-		// regardless of type: it is legitimately left alone (and
-		// memoized: trees are hash-consed, so the same shape recurring
-		// at a later step is literally the same tref and is skipped
-		// without checking again). A single application per rule always
-		// ends; saturating the untyped step instead did not, since
-		// stripping the types can enable matches that rewrite forever
-		// (definitions that call each other with arguments of the
-		// other's types), and any bound on that saturation either
-		// hangs or calls a probe that would still have settled blocked.
-		//
-		// Deliberately does not re-check lookbacks[ri] > i (the main
-		// loop's skip for a fixed-offset rule whose literal offset the
-		// enumeration hasn't reached yet): by this point in the outer
-		// loop i >= max_lookback always holds, so every rule was
-		// already eligible above and stays eligible here.
-		trefs residuals; // the calls (wrapped references) left in the step
-		for (tref call : tau::get(current).select_all(is_call)) {
-			tref rr_ref = tau::get(call)[0][0].get();
-			// one that waits for a fixed point in its arguments has its
-			// rule
-			if (def_families.contains(get_rr_sig<node>(rr_ref))
-				&& !legit_uninterpreted.contains(call)
-				&& rules->fit_of(call) == rule_fit::no)
-				residuals.push_back(call);
-		}
-		for (tref call : residuals) {
-			tref untyped_call = strip_types(call);
-			for (size_t ri = 0; ri != untyped_rules.size(); ++ri) {
-				const auto& [head, body] = untyped_rules[ri];
-				subtree_map<node, tref> env;
-				std::vector<std::pair<tref, tref>> equated;
-				if (!expansion_rules<node>::has_shape(head->get(),
-						untyped_call, env, equated)
-					|| !equated.empty()
-					|| !instantiate_body<node>(body->get(), env))
-						continue;
-				const auto& rule = nso_rr.rec_relations[ri];
+		// A call that is left is one that no rule covers, such as g[0](x) of a
+		// recurrence without a base rule, and is read as an opaque value. One
+		// that only the types of its arguments keep from its rule is an error:
+		// read so, it would be a new value at each index.
+		for (tref call : tau::get(current).select_all(is_call))
+			if (rules->fit_of(call) == rule_fit::no
+				&& untyped_rules->fit_of(strip_types(call))
+					!= rule_fit::no)
 				return r.with_error(code::type_error,
 					"a call remains after every rule was applied: the "
 					"definition that would expand it takes arguments of "
 					"other types",
 					{{label::value, truncate_for_message(
-						TAU_TO_STR(call))},
-					 {label::expected, truncate_for_message(
-						TAU_TO_STR(rule.first->get()) + " := "
-						+ TAU_TO_STR(rule.second->get()))}});
-			}
-			legit_uninterpreted.insert(call);
-		}
-		if (!residuals.empty())
-			LOG_DEBUG << "Residual references left uninterpreted, no rule "
-				"matches them even untyped: " << LOG_VAL(residuals);
-
+						TAU_TO_STR(call))}});
 		if (q == 0) {
 			TAU_TRY(current, put_in_values(current));
 		}
@@ -4892,8 +4633,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// Whether template @p q at index @p i leads to a call that comes back to itself, as
 	// far as names and indexes tell. A call of a definition without an index is not
 	// followed: the expansion tells whether it ends.
-	using relation_t = index_relation<node>;
-	const relation_t relation(nso_rr.rec_relations);
 	std::map<typename relation_t::state_t, bool> done;
 	auto in_circle = [&](size_t q, size_t i) {
 		typename relation_t::state_t at{
@@ -4933,12 +4672,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			tref call = build_enumerated_main_step<node>(
 				form, discover, offset_arity);
 			tref rf = tau::get(call)[0][0].get();
-			auto ix = indexes_of(rf);
-			if (!ix || ix->empty())
-				return r.with_error(code::internal_error,
-					"calculate_fixed_point: the enumerated call "
-					"has no index", {{label::value,
-						truncate_for_message(TAU_TO_STR(call))}});
+			const auto ix = indexes_of(rf);
+			assert(ix && !ix->empty());
 			pattern_t pat;
 			pat.emplace_back(true, 0);
 			for (size_t k = 1; k != ix->size(); ++k)
