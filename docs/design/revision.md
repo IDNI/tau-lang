@@ -40,8 +40,12 @@ and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on
 bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
 - **The groups are those of the meaning.** `o8 = i2 && o1 = i2` is two rules in every
-  spelling, so an update of `o1` leaves `o8` alone. What a program can promise is what
-  counts: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
+  spelling, so an update of `o1` leaves `o8` alone. A step after which the rule cannot be
+  kept is left out first: "o1 was 0 a step ago, and o1 or o2 is 1" is `o1 = 0` and `o2 = 1`.
+  What is left counts after all values before, also after those that no program comes to:
+  with `o1 = 1` and `o2[t] = o1[t-1]`, o2 is 1 in every run, and it follows o1 when an update
+  makes that 0. Another way would be to take what the programs play alone. Then a display
+  that was only ever seen beside its counter would lose it at the first update of the counter.
 - **Within a group** a step that keeps the older rule comes first, then the one after
   which the fewest outputs have to change in all, then the one that changes the fewest
   now, then at the next step, and so on. What is alike in all of this stays, all of it. The

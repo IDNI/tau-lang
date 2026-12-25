@@ -68,7 +68,7 @@ struct table {
 		return w;
 	}
 
-	// Whether the steps between the places `w` part into those of `g` and those
+	// Whether the steps that lead to the places `w` part into those of `g` and those
 	// of the other outputs: a step of each, for one input, make one together.
 	bool apart(const region& f, const std::vector<bool>& w, const group& g) const {
 		group others = all();
@@ -76,7 +76,7 @@ struct table {
 		std::vector<std::tuple<size_t, size_t, size_t>> steps;
 		for (size_t p = 0; p < places; ++p) for (size_t x = 0; x < inputs; ++x)
 			for (size_t y = 0; y < places; ++y)
-				if (w[p] && w[y] && f[at(p, x, y)]) steps.emplace_back(p, x, y);
+				if (w[y] && f[at(p, x, y)]) steps.emplace_back(p, x, y);
 		auto with = [&](size_t a, size_t b) {
 			size_t c = 0;
 			for (size_t k = 0; k < outputs; ++k)
@@ -84,8 +84,8 @@ struct table {
 			return c;
 		};
 		for (const auto& [p, x, y] : steps) for (const auto& [q, z, u] : steps)
-			if (x == z && !(w[with(p, q)] && w[with(y, u)]
-				&& f[at(with(p, q), x, with(y, u))])) return false;
+			if (x == z && !(w[with(y, u)] && f[at(with(p, q), x, with(y, u))]))
+				return false;
 		return true;
 	}
 
@@ -470,11 +470,25 @@ TEST_SUITE("a rule updated by a rule") {
 				}
 				CHECK(p.asks == rule::steps{ asks });
 			}
-			// from every place where it can be kept
-			for (size_t s = 0; s < r.n(); ++s) if (w[r.steps[s].from])
+			// from every place, also one that no program comes to
+			for (size_t s = 0; s < r.n(); ++s)
 				CHECK(all[s] == (f[s] && w[r.steps[s].to]));
 		}
 		CHECK(several > 50);
+	}
+
+	// Only the first step asks something, and only of the value before it.
+	TEST_CASE("a first step that reads the value played alone") {
+		table t(1, 2, 1);
+		const region was0 = t.r.where([](size_t p, size_t, size_t) { return !p; });
+		const rule::steps asks{ was0, t.r.top() };
+		rule of(t.r);
+		const auto parts = of.parts(asks);
+		REQUIRE(parts.size() == 1);
+		CHECK(parts[0].asks == asks);
+		const auto now = of.revised(of.parts({ t.r.top() }), parts);
+		REQUIRE(now.size() == 1);
+		CHECK(of.answered(now[0].asks[0].asks) == was0);
 	}
 
 	// o1 was 0 a step ago, and o1 or o2 is 1: so o1 is always 0 and o2 always 1

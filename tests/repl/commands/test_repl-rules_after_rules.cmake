@@ -239,3 +239,9 @@ rule_updated_by_rules(a_recurring_goal_that_cannot_stay
 	"o1\\[1\\] := 1.*o3\\[1\\] := 1.*o1\\[4\\] := 1.*o3\\[4\\] := 1"
 	"G (o3[t]:bv[1] = 1) && G F (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)"
 	"G (o1[t]:bv[1] = 1)")
+# Only the first step of the update asks something, and it reads the 1 that was played: there is no
+# program.
+add_multiline_repl_test(rules_after_rules-a_first_step_that_reads_what_was_played
+	"no update was performed.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	STDIN "run 4 steps ${_u_takes} && G (o1[t]:bv[1] = 1)\\nF\\nG ([t = 0] -> o1[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Error|Assertion|Aborted" REQUIRES bv)

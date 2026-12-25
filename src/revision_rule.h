@@ -23,13 +23,12 @@
 //
 // Outputs that have nothing to do with each other are revised each by itself, so
 // first a rule falls into its parts: the finest groups of outputs of which each
-// can be played without a look at the others. What counts is what a program can
-// promise. A step after which the rule cannot be kept belongs to no program, so
-// it is left out first: "o1 was 0 a step ago", and "o1 = 1 or o2 = 1", are the
-// parts "o1 = 0" and "o2 = 1". Of the steps that are left two groups are
-// independent when each step of one goes with each step of the other for the
-// same inputs. So the meaning tells the parts, and a rule written in several
-// ways has the same.
+// can be played without a look at the others. A step after which the rule cannot
+// be kept is left out first: "o1 was 0 a step ago", and "o1 = 1 or o2 = 1", are
+// the parts "o1 = 0" and "o2 = 1". The steps that are left count after all values
+// before, also after those that no program comes to. Two groups are independent
+// when each step of one goes with each step of the other for the same inputs. So
+// the meaning tells the parts, and a rule written in several ways has the same.
 //
 // Nothing here knows a Tau type. The regions are those of a class R, over the
 // values of a step and of the steps before it:
@@ -237,10 +236,8 @@ public:
 			steps asks;
 			bool some = false;
 			for (const stage& x : leads) {
-				const region kept = answered(x.asks);
-				// its own values before need not be such that it can be kept
-				region own = for_some(r.conj(for_some(kept, g), x.asks), others);
-				some = some || !r.empty(r.minus(for_some(kept, others), own));
+				region own = for_some(x.asks, others);
+				some = some || !r.empty(r.minus(r.top(), own));
 				add(asks, std::move(own), x.times);
 			}
 			asks.back().times = 1;
@@ -396,10 +393,9 @@ private:
 		return out;
 	}
 
-	// The finest groups of outputs that are independent in the steps @p leads. The
-	// outputs come in one after the other. A new one joins the groups it is tied to.
-	std::vector<group> apart(const region& leads) {
-		const region steps = r.conj(answered(leads), leads);
+	// The finest groups of outputs that are independent in @p steps. The outputs
+	// come in one after the other. A new one joins the groups it is tied to.
+	std::vector<group> apart(const region& steps) {
 		std::vector<group> found;
 		group later = all(), so_far;
 		for (size_t k : all()) {
