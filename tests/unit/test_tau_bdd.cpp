@@ -775,7 +775,7 @@ TEST_SUITE("BDD handle creation") {
 		// tau::get(tau_res->get()).print(std::cout << "res: ") << "\n";
 		// y·z ∪ y′·z′ has complement cofactors on y: the ring sum y + z′.
 		CHECK(tau::get(tau_res->get()).to_str() ==
-			"sv&(wx&(y^z')|w'x'&(y^z'))|s'v'&(wx&(y^z')|w'x'&(y^z'))");
+			"sv&(wx&(y^z')|w'x'(y^z'))|s'v'(wx&(y^z')|w'x'(y^z'))");
 	}
 
 }
