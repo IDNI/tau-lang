@@ -3137,7 +3137,7 @@ add_multiline_repl_test(revision_pointwise-older_kept_where_two_updates_meet_bes
 	REQUIRES bv)
 # the newest update has a goal, about an output of its own
 add_multiline_repl_test(revision_pointwise-newer_not_broken_for_what_an_update_needs_beside_a_goal_of_another_output
-	"o5\\[5\\] := 0"
+	"o5\\[3\\] := 1.*o7\\[4\\] := 1.*o5\\[5\\] := 0"
 	STDIN "run 9 steps ${_u_takes} && G (o5[t]:bv[1] = i2[t]:bv[1]) && G (o8[t]:bv[1] = i2[t]:bv[1]) && G ([t = 2] -> o6[t]:bv[1] = 1)\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i2[t]:bv[1] = 0)\\n0\\nF\\n0\\nG (o6[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1) && F (o9[t]:bv[1] = 1)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
