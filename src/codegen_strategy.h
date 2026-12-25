@@ -2,12 +2,7 @@
 
 // The runtime shape of a compiled Mealy strategy, and how to walk it.
 //
-// Dependency-free on purpose: no NodeType, no BA awareness, nothing beyond
-// the standard library. This is the data a generated program's step() function
-// carries at runtime (and, for a table-driven/PWR-capable program, what
-// revise() swaps in) — the same shape whether the source spec was
-// propositional or PWR-revised, which is what lets one emitter walk one
-// representation instead of six.
+// A generated header can stand alone. Keep this to the standard library.
 //
 // Guard convention: an edge's `guard` holds three runs of entries, in this
 // order:
@@ -29,6 +24,7 @@
 #ifndef __IDNI__TAU__CODEGEN_STRATEGY_H__
 #define __IDNI__TAU__CODEGEN_STRATEGY_H__
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -64,6 +60,61 @@ struct strategy {
 	std::vector<std::string> aps;
 };
 
+// Only slots after the indexed prefix are stored. With one edge per
+// valuation in every state, the row is the edge index and Rows is zero.
+template <std::size_t Bits, std::size_t Inputs, std::size_t Slots,
+	std::size_t Rows, std::size_t Count>
+struct fixed_strategy {
+	struct transition {
+		std::array<std::int8_t, Slots> guard;
+		std::size_t dst;
+	};
+	std::size_t num_states;
+	struct {
+		std::size_t first[Rows + 1];
+		transition data[Count ? Count : 1];
+
+		// For incremental initialization seed each end with its row's start.
+		struct cursor {
+			transition* data;
+			std::size_t& end;
+			constexpr void push_back(transition e) { data[end++] = e; }
+		};
+		constexpr cursor operator[](std::size_t i) {
+			return {data, first[i + 1]};
+		}
+	} edges;
+};
+
+template <class Edge>
+inline const Edge* first_match(const Edge* row, std::size_t count,
+	std::size_t inputs, const bool* ap)
+{
+	for (std::size_t k = 0; k < count; ++k) {
+		const auto& g = row[k].guard;
+		std::size_t i = 0;
+		for (; i < inputs && i < g.size(); ++i)
+			if ((g[i] == 1 && !ap[i]) || (g[i] == -1 && ap[i])) break;
+		if (i == inputs || i == g.size()) return row + k;
+	}
+	return nullptr;
+}
+
+template <std::size_t Bits, std::size_t Inputs, std::size_t Slots,
+	std::size_t Rows, std::size_t Count>
+inline auto strategy_step(
+	const fixed_strategy<Bits, Inputs, Slots, Rows, Count>& s,
+	std::size_t src, const bool* ap) -> decltype(&s.edges.data[0])
+{
+	if (src >= s.num_states) return nullptr;
+	std::size_t row = src << Bits;
+	for (std::size_t i = 0; i < Bits; ++i) row |= std::size_t(ap[i]) << i;
+	const auto& t = s.edges;
+	if constexpr (Rows == 0) return t.data + row;
+	else return first_match(t.data + t.first[row],
+		t.first[row + 1] - t.first[row], Inputs - Bits, Bits ? ap + Bits : ap);
+}
+
 /**
  * @brief The first outgoing edge of @p src whose input guard entries are all
  * consistent with @p ap.
@@ -82,17 +133,8 @@ struct strategy {
  */
 inline const edge* strategy_step(const strategy& s, std::size_t src, const bool* ap) {
 	if (src >= s.edges.size()) return nullptr;
-	for (const auto& e : s.edges[src]) {
-		bool match = true;
-		const std::size_t n = s.num_inputs < e.guard.size()
-			? s.num_inputs : e.guard.size();
-		for (std::size_t i = 0; i < n; ++i) {
-			if (e.guard[i] == 1 && !ap[i]) { match = false; break; }
-			if (e.guard[i] == -1 && ap[i]) { match = false; break; }
-		}
-		if (match) return &e;
-	}
-	return nullptr;
+	const auto& row = s.edges[src];
+	return first_match(row.data(), row.size(), s.num_inputs, ap);
 }
 
 } // namespace idni::tau_lang::codegen

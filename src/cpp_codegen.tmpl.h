@@ -981,7 +981,7 @@ result<program_desc> build_program_desc(
 namespace codegen_detail {
 
 // Number each (output, expression) once, in first-use order. The executable
-// registers the value with the library, the class calls its setter lazily.
+// registers the value with the library, the class builds it on first use.
 template <typename Emit>
 auto index_values(const program_desc& d, Emit emit) {
 	std::map<std::pair<std::string_view, std::string_view>, size_t> index;
@@ -1033,35 +1033,124 @@ inline void emit_atoms_appendix(const program_desc& d, std::ostream& out) {
 		return )" << d.atoms.size() << ";\n\t}\n";
 }
 
-// Each synthesized edge supplies every witness. A hand-built edge may
-// omit some, in which case the remaining setters are null.
-inline void emit_setters(const program_desc& d, std::ostream& out,
-	const std::map<std::string, std::string>& members, size_t width)
-{
-	const auto index = index_values(d, [&](size_t i, const auto& name, const auto& expr) {
-		out << "\t\tstatic constexpr auto w" << i << " = +[](outputs& o) {\n"
-			"\t\t\tstatic const tref v = " << expr << ";\n"
-			"\t\t\to." << members.at(name) << " = v;\n\t\t};\n";
-	});
-	size_t first = 0;
-	out << "\t\tstatic constexpr std::size_t first[] = {";
-	for (const auto& row : d.edges) {
-		out << first << ",";
-		first += row.size();
-	}
-	out << "};\n\t\tusing setter = void (*)(outputs&);\n"
-		"\t\tstatic constexpr setter values[][" << width << "] = {\n";
-	for (const auto& row : d.edges)
-		for (const auto& e : row) {
-			out << "\t\t\t{";
-			for (const auto& w : e.witness_ctors) out << "w" << index.at(w) << ",";
-			out << "},\n";
+// Index only a prefix tested by every edge, with at most one row per
+// edge on average. A revision can replace all the guards and destinations.
+struct class_table {
+	size_t bits = 0;
+	bool append, direct = false;
+	std::vector<size_t> first;
+	std::vector<const edge_desc*> data;
+
+	class_table(const program_desc& d, size_t matched, bool revisable) {
+		const size_t states = std::min(d.num_states, d.edges.size());
+		size_t count = 0;
+		for (size_t s = 0; s < states; ++s) count += d.edges[s].size();
+		// Tiny tables can use the revision initializer at compile time.
+		append = revisable || (count <= 8 && d.num_states <= 8);
+		if (!append) {
+			for (size_t n = count / d.num_states; n > 1 && bits < matched; n /= 2)
+				++bits;
+			for (size_t s = 0; s < states && bits; ++s)
+				for (const auto& e : d.edges[s]) {
+					bits = std::min(bits, e.guard.size());
+					for (size_t i = 0; i < bits; ++i)
+						if (e.guard[i] != 1 && e.guard[i] != -1) bits = i;
+				}
 		}
-	out << R"(		};
-		const auto k = e - strat_.edges[state_].data();
-		for (auto set : values[first[state_] + k])
-			if (set) set(o);
-)";
+		first.resize((d.num_states << bits) + 1);
+		data.resize(count);
+		auto row = [&](size_t s, const edge_desc& e) {
+			size_t k = s << bits;
+			for (size_t i = 0; i < bits; ++i) k |= size_t(e.guard[i] == 1) << i;
+			return k;
+		};
+		for (size_t s = 0; s < states; ++s)
+			for (const auto& e : d.edges[s]) ++first[row(s, e)];
+		for (size_t i = 1; i < first.size(); ++i) first[i] += first[i - 1];
+		// Fill from the end so overlapping guards keep their priority.
+		for (size_t s = 0; s < states; ++s)
+			for (auto i = d.edges[s].rbegin(); i != d.edges[s].rend(); ++i)
+				data[--first[row(s, *i)]] = &*i;
+		// Equal totals alone leave room for a duplicate and a missing key.
+		direct = !append && bits == matched && first.size() == count + 1
+			&& std::adjacent_find(first.begin(), first.end()) == first.end();
+	}
+};
+
+inline void emit_strategy(const program_desc& d, const class_table& t,
+	size_t matched, size_t slots, bool revisable, std::ostream& out)
+{
+	if (revisable) out << R"(	int revision_count_ = 0;
+	strategy_type strat_ = load_initial_strategy();
+	static strategy_type load_initial_strategy() {
+		strategy_type strat_;
+		strat_.initial_state = )" << d.initial_state << ";\n"
+		"\t\tstrat_.num_inputs = " << matched << ";\n"
+		"\t\tstrat_.edges.resize(" << d.num_states << ");\n"
+		"\t\tstrat_.aps = program_aps();\n";
+	else {
+		if (!t.append) out << "\t";
+		out << "\tstatic constexpr tau_codegen_detail::fixed_strategy<" << t.bits << ", "
+			<< matched << ", " << slots - t.bits << ", "
+			<< (t.direct ? 0 : t.first.size() - 1) << ", " << t.data.size() << ">";
+		if (t.append) out << " load_initial_strategy() {\n"
+			"\t\tdecltype(load_initial_strategy()) strat_{};\n";
+		else {
+			out << " strat_ = {" << d.num_states << ", {{";
+			if (!t.direct) for (size_t i : t.first) out << i << ",";
+			out << "}, {";
+			if (slots == t.bits && std::ranges::all_of(t.data,
+				[](const auto* e) { return !e->dst; })) {
+				out << "}}};\n";
+				return;
+			}
+			out << "\n";
+		}
+	}
+	if (t.append) out << "\t\tstrat_.num_states = " << d.num_states << ";\n";
+	for (size_t s = 0; s + 1 < t.first.size(); ++s) {
+		if (t.append && !revisable && t.first[s])
+			out << "\t\tstrat_.edges.first[" << s + 1 << "] = " << t.first[s] << ";\n";
+		for (size_t i = t.first[s]; i < t.first[s + 1]; ++i) {
+			const auto& e = *t.data[i];
+			if (t.append) out << "\t\tstrat_.edges[" << s << "].push_back(";
+			else out << "\t\t\t";
+			out << "{{";
+			const size_t n = revisable ? std::max(slots, e.guard.size()) : slots;
+			for (size_t k = t.bits; k < n; ++k) {
+				if (k != t.bits) out << ",";
+				out << (k < e.guard.size() ? int{e.guard[k]} : 0);
+			}
+			out << "}, " << e.dst << (t.append ? "});\n" : "},\n");
+		}
+	}
+	out << (t.append ? "\t\treturn strat_;\n\t}\n" : "\t\t}}};\n");
+}
+
+// Zero leaves an omitted output at its default. Each other number selects
+// one lazily constructed value, shared by all edges that give it.
+inline void emit_values(const program_desc& d, std::ostream& out,
+	const std::map<std::string_view, std::string_view>& members, size_t width,
+	const class_table& t)
+{
+	out << "\t\tenum : std::size_t { no_value,";
+	const auto index = index_values(d, [&](size_t i, const auto&, const auto&) {
+		out << "w" << i << ",";
+	});
+	out << "};\n\t\tstatic constexpr "
+		<< (index.size() < 256 ? "std::uint8_t" : index.size() < 65536
+			? "std::uint16_t" : "std::size_t") << " values[][" << width << "] = {\n";
+	for (const auto* e : t.data) {
+		out << "\t\t\t{";
+		for (const auto& w : e->witness_ctors) out << "w" << index.at(w) << ",";
+		out << "},\n";
+	}
+	out << "\t\t};\n\t\tfor (auto w : values[e - strat_.edges.data]) switch (w) {\n";
+	for (const auto& [value, i] : index)
+		out << "\t\tcase w" << i << ": {\n\t\t\tstatic const tref v = " << value.second
+			<< ";\n\t\t\to." << members.at(value.first) << " = v;\n"
+			"\t\t\tbreak;\n\t\t}\n";
+	out << "\t\t}\n";
 }
 
 } // namespace codegen_detail
@@ -1088,7 +1177,7 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	// A witness-template output's value is solved at runtime from the atom
 	// templates; this standalone step() has no solver, so such programs run
 	// through the interpreter's table_step_provider instead.
-	std::map<std::string, std::string> witness_member;
+	std::map<std::string_view, std::string_view> witness_member;
 	for (const auto& f : d.outputs) {
 		if (f.kind == field_kind::witness_template)
 			return r.with_assert_check_error(code::unsupported_operation,
@@ -1159,9 +1248,12 @@ using tref = ::idni::tref;
 		for (const auto& f : d.outputs) out << "\t\t\t" << cpp_string(f.prop) << ",\n";
 		out << "\t\t};\n\t\treturn v;\n\t}\n";
 	}
+	const class_table t(d, matched, revisable);
 	if (revisable) out << revision_api;
 	out << "\n\toutputs step(const inputs& in) noexcept {\n\t\toutputs o;\n";
-	if (!revisable) out << "\t\tstatic const auto strat_ = load_initial_strategy();\n";
+	if (!t.append) emit_strategy(d, t, matched, matched + nflag, revisable, out);
+	else if (!revisable)
+		out << "\t\tstatic constexpr auto strat_ = load_initial_strategy();\n";
 	if (d.inputs.empty()) out << "\t\t(void)in;\n";
 	if (matched) out << "\t\tbool ap[" << matched << "];\n";
 	size_t slot = 0;
@@ -1173,33 +1265,16 @@ using tref = ::idni::tref;
 		"\t\t\tstrat_, state_, " << (matched ? "ap" : "nullptr") << ");\n"
 		"\t\tif (!e) { o.ok = false; return o; }\n";
 	for (size_t k = 0; k < nflag; ++k)
-		out << "\t\tif (e->guard[" << matched + k << "] == 1) o."
+		out << "\t\tif (e->guard[" << matched - t.bits + k << "] == 1) o."
 			<< d.outputs[k].cpp_name << " = true;\n";
-	if (width) emit_setters(d, out, witness_member, width);
+	if (width && !t.data.empty()) emit_values(d, out, witness_member, width, t);
 	out << "\t\tstate_ = e->dst;\n";
 	if (!d.step_guard_ks.empty()) out << "\t\t++step_;\n";
 	out << "\t\treturn o;\n\t}\n\nprivate:\n"
 		"\tstd::size_t state_ = " << d.initial_state << ";\n";
 	if (!d.step_guard_ks.empty()) out << "\tstd::size_t step_ = 0;\n";
-	if (revisable) out << "\tint revision_count_ = 0;\n"
-		"\tstrategy_type strat_ = load_initial_strategy();\n";
-	out << "\tstatic tau_codegen_detail::strategy load_initial_strategy() {\n"
-		"\t\ttau_codegen_detail::strategy strat_;\n"
-		"\t\tstrat_.num_states = " << d.num_states << ";\n"
-		"\t\tstrat_.initial_state = " << d.initial_state << ";\n"
-		"\t\tstrat_.num_inputs = " << matched << ";\n"
-		"\t\tstrat_.edges.resize(strat_.num_states);\n";
-	if (revisable) out << "\t\tstrat_.aps = program_aps();\n";
-	for (size_t s = 0; s < d.num_states && s < d.edges.size(); ++s)
-		for (const auto& e : d.edges[s]) {
-			out << "\t\tstrat_.edges[" << s << "].push_back({{";
-			for (size_t k = 0; k < std::max(matched + nflag, e.guard.size()); ++k) {
-				if (k) out << ",";
-				out << (k < e.guard.size() ? int{e.guard[k]} : 0);
-			}
-			out << "}, " << e.dst << "});\n";
-		}
-	out << "\t\treturn strat_;\n\t}\n};\n";
+	if (t.append) emit_strategy(d, t, matched, matched + nflag, revisable, out);
+	out << "};\n";
 	return r.with_assert_check_value(true);
 }
 
