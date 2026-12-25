@@ -50,6 +50,11 @@ TEST_CASE("the names the text declares itself") {
 	CHECK( declared_names_in("a:bv[8] := in console.\n  Hot := out console. "
 		"p(x) := x = 0. inner := y")
 		== declared_name_set{ "a", "Hot" } );
+	// also where a command stands before the declaration
+	CHECK( declared_names_in("run 2 steps Hot:bv[8] := out console. G Hot[t] = 1")
+		== declared_name_set{ "Hot" } );
+	CHECK( shown("G Hot[t] = 1. Hot:sbf := out console")
+		== "G ^Hot[t] = 1. Hot:sbf := out console" );
 }
 
 TEST_CASE("a stream named by an operator letter, beside a time constraint") {

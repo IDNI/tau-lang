@@ -3722,10 +3722,10 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 /** @internal @copydoc repl_evaluator::names_marked @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads());
+		defs.get_definition_heads(), line_names_);
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
@@ -5270,6 +5270,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		const long double total = reading_total(lengths, commands.size());
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
+		// and each knows the names of the whole line
+		names_before outer_names = std::exchange(line_names_, {});
+		line_names_.add(filt);
 		// A type or a direction that inference finds for a stream lasts
 		// for the commands of the line, not for the command alone:
 		// run_commands records the streams each command declares or
@@ -5322,6 +5325,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		}
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
+		line_names_ = std::move(outer_names);
 	}
 	if (quit == 2) {
 		incomplete_ = src;

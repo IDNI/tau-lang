@@ -1327,8 +1327,10 @@ Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input 
 Any other name can be used once it is declared, as `lamp:sbf := out console`. It
 may start like an operator: where `Hot` is declared, `G Hot[t] = 1`, and `GHot[t] = 1`
 too, reads the stream `Hot`, and `G H ot[t] = 1`, with a space after the `H`, is the
-operator `H` over the stream `ot`. The declaration has to stand before the formula
-that reads the stream.
+operator `H` over the stream `ot`. A name that a text declares or defines is that name
+in the whole text: a file, or a line at the prompt, may read `Hot` above the line or the
+command that declares it, and it is never `H ot`. The commands of a line still run one by
+one, so there the declaration has to stand in an earlier command or in the same one.
 
 #### Finite traces (LTLf)
 

@@ -1524,6 +1524,10 @@ add_multiline_repl_test(definitions-own_predicate_named_neg_on_its_own_line
 add_raw_repl_test(definitions-own_predicate_named_neg_in_a_file
 	"d=$(mktemp -d) && printf 'neg(x:sbf) := o1[0]:sbf = x.\\nneg(1) && (G o2[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 	"o1\\[0\\] := 1" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
+# in a file a name counts in the lines above the one that states it, too
+add_raw_repl_test(definitions-capital_names_stated_below_their_use_in_a_file
+	"d=$(mktemp -d) && printf 'G Hot[t]:sbf = 1 && G Gas(o1[t]:sbf) = 0.\\nHot:sbf := out console.\\nGas(x:sbf):sbf := x.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"Hot\\[0\\] := 1" FAIL_REGEX "rror|unresolved| ot\\[" REQUIRES hostfs)
 # stated on a line of its own, for the commands after it
 add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
 	"%1: T[\r\n]"
