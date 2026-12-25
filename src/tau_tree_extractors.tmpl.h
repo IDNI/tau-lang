@@ -95,21 +95,24 @@ std::vector<rr_sig> calls_at_any_depth(tref n, bool& all) {
 
 // The definitions that @p calls reach, each directly or through the body of
 // another one: their places in @p defs, in the order they are reached.
-// @p calls_of gives the calls of a body.
+// @p calls_of gives the calls of a body. The heads @p local take part
+// in the lookup too, but their bodies belong to the text already.
 template <NodeType node, typename calls_of_t>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, calls_of_t calls_of)
+	const call_definitions<node>& defs, calls_of_t calls_of, const trefs& local)
 {
 	if (calls.empty() || defs.empty()) return {};
 	struct entry { rr_sig sig; size_t at; };
 	std::vector<entry> heads;
-	heads.reserve(defs.size());
+	heads.reserve(defs.size() + local.size());
 	for (size_t i = 0; i < defs.size(); ++i)
 		if (tref h = unwrap_to_ref<node>(defs[i].first))
 			heads.push_back({ get_rr_sig<node>(h), i });
+	const size_t count = heads.size();
+	for (tref h : local) heads.push_back({ get_rr_sig<node>(h), defs.size() });
 	std::vector<size_t> reached;
 	std::set<rr_sig> seen;
-	for (size_t i = 0; i < calls.size() && reached.size() < heads.size(); ++i) {
+	for (size_t i = 0; i < calls.size() && reached.size() < count; ++i) {
 		const rr_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
 		// The first call needs one scan. For more, group the remaining
@@ -121,8 +124,12 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 			cases = std::ranges::equal_range(heads, call.name, {},
 				[](const entry& e) { return e.sig.name; });
 		}
+		// Only a possible fixed point needs to look past the first match.
+		std::optional<rr_sig> family;
 		for (auto& [sig, at] : cases) {
 			if (at == defs.size() || !defines_call(sig, call)) continue;
+			if (!family) family = sig == call ? call : find_called(cases, call);
+			if (sig != *family) continue;
 			const size_t j = std::exchange(at, defs.size());
 			reached.push_back(j);
 			for (const rr_sig& c : calls_of(defs[j].second))
@@ -146,10 +153,11 @@ call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
 // @p rules.
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
-	const rewriter::rules& rules, calls_of_t calls_of = &calls_in<node>)
+	const rewriter::rules& rules, calls_of_t calls_of = &calls_in<node>,
+	const trefs& local = {})
 {
 	auto places = definitions_reached<node>(calls,
-		heads_and_bodies<node>(rules), calls_of);
+		heads_and_bodies<node>(rules), calls_of, local);
 	std::ranges::sort(places);
 	rewriter::rules reached;
 	for (size_t i : places) reached.push_back(rules[i]);
@@ -1838,8 +1846,9 @@ rewriter::rules registered_definitions_called(tref fm,
 		[[maybe_unused]] bool all = true;
 		return calls_at_any_depth<node>(n, all);
 	};
+	const trefs local = stated_heads<node>(fm);
 	return rules_reached<node>(calls_of(fm),
-		definitions_beside<node>(stated_heads<node>(fm), registered), calls_of);
+		definitions_beside<node>(local, registered), calls_of, local);
 }
 
 // A definition or a call by its name and its indexes, nothing for one that is no number.
@@ -1855,7 +1864,7 @@ struct indexed_sig {
 	// Whether a rule of this head can take @p call. A call without an index asks for
 	// the fixed point, which every rule has a part in.
 	bool can_take(const indexed_sig& call) const {
-		return defines_call(sig, call.sig) && (call.at.empty()
+		return sig == call.sig && (call.at.empty()
 			|| std::ranges::equal(at, call.at, [](const auto& a, const auto& b) {
 				return !a || !b || *a == *b; }));
 	}
@@ -1895,8 +1904,9 @@ std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) 
 	for (tref text : texts) add_calls(text);
 	std::set<indexed_sig> seen;
 	for (size_t i = 0; i < calls.size(); ++i) {
-		const indexed_sig call = calls[i];
+		indexed_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
+		call.sig = find_called(heads, call.sig);
 		const bool alone = call.at_numbers() && std::ranges::any_of(heads,
 			[&call](const indexed_sig& h) { return h.any_arguments
 				&& h.at == call.at && h.can_take(call); });
@@ -1908,6 +1918,15 @@ std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) 
 		}
 	}
 	return taken;
+}
+
+template <NodeType node>
+bool holds_tau_value(tref fm) {
+	using tau = tree<node>;
+	return fm && tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
+	});
 }
 
 // A specification with @p fm and the definitions of @p registered it
@@ -1932,9 +1951,7 @@ tref join_registered_definitions(tref fm, const rewriter::rules& registered)
 	for (tref d : defs) if (tau::get(d).is(tau::rec_relation))
 		texts.push_back(tau::get(d).second());
 	auto holds_programs = [](const rewriter::rule& rule) {
-		return tau::get(rule.second->get()).find_top([](tref n) {
-			return tau::get(n).is_ba_constant()
-				&& is_spec_type<node>(tau::get(n).get_ba_type()); }) != nullptr;
+		return holds_tau_value<node>(rule.second->get());
 	};
 	if (std::ranges::any_of(called, holds_programs)) {
 		const std::vector<bool> taken = rules_taken<node>(texts, called);
@@ -2947,6 +2964,21 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
 }
 
+// Session definitions followed by those of the enclosing texts and of
+// the text itself. Only typed rules can be written out during the check.
+template <NodeType node>
+rewriter::rules rules_for_time_check(tref fm, const trefs& around = {}) {
+	using tau = tree<node>;
+	auto known = definitions<node>::instance().placed();
+	auto add = [&](tref text) {
+		for (tref d : tau::get(text).select_all(is<node, tau::rec_relation>))
+			for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
+	};
+	for (tref text : around) add(text);
+	add(fm);
+	return std::move(known.rules);
+}
+
 // fm, for the checks of the parse, with each outermost formula that calls a
 // definition replaced by its text written out, so that a formula with a call goes
 // through the checks a formula typed with each call replaced by its body goes
@@ -2981,23 +3013,21 @@ tref expand_calls_for_check(tref fm, bool terms = false)
 		return is<node>(n, tau::wff_ref)
 			|| (terms && is<node>(n, tau::bf_ref)); };
 	if (!tau::get(fm).find_top(is_ref)) return nullptr;
-	auto known = definitions<node>::instance().placed();
-	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-		for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
-	std::set<size_t> names;
-	for (const auto& [head, _] : known.rules)
+	const auto known = rules_for_time_check<node>(fm);
+	std::map<rr_sig, bool> heads;
+	for (const auto& [head, _] : known)
 		if (tref h = unwrap_to_ref<node>(head->get()); h)
-			names.insert(get_rr_sig<node>(h).name);
+			heads.emplace(get_rr_sig<node>(h), true);
 	// a call some definition may define
-	auto defined = [&names, &is_ref](tref n) {
+	auto defined = [&heads, &is_ref](tref n) {
 		if (!is_ref(n)) return false;
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
-		return ref && names.contains(get_rr_sig<node>(ref).name);
+		return ref && find_called(heads, get_rr_sig<node>(ref)) != heads.end();
 	};
 	subtree_map<node, tref> changes;
 	for (tref w : top_formulas<node>(fm)) {
 		if (!tau::get(w).find_top(defined)) continue;
-		const rr<node> with_defs(known.rules, tau::geth(w));
+		const rr<node> with_defs(known, tau::geth(w));
 		if (calls_can_come_back<node>(with_defs)) continue;
 		// a call without a text: the command says so when it runs
 		if (const auto e = calls_written_out<node>(with_defs);
@@ -3036,51 +3066,40 @@ tref without_ltl_guards_for_message(tref fm) {
 }
 
 // The calls that bring no time t of their own: no definition such a call can
-// reach, by name, reads a stream at a relative step or holds a time constraint
+// reach reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas
 // whose expansion ends (expand_calls_for_check). The calls left mean their
 // bodies all the same: that of a function, as `o1[0] = k(1)` with `k(x) := x'`,
 // and that of a fixpoint, which has no finite text: with `h[n](x) := H (o1[t] =
-// x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does. Every
-// definition of a name counts, those fm states, those of the texts around it and
-// those of the session, whichever is in force. A definition without an index that calls itself again
+// x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does.
+// A definition without an index that calls itself again
 // under a temporal operator, `p() := F (o1[t] = 1) && G (p())`, has no such
 // meaning: written out it grows without end, so its call is none of these.
 template <NodeType node>
 struct timeless_calls {
 	using tau = tree<node>;
 	explicit timeless_calls(tref fm) {
-		auto add = [&](tref head, tref body) {
-			if (tref h = unwrap_to_ref<node>(head); h)
-				bodies[get_rr_sig<node>(h).name].push_back(body); };
-		trefs texts = texts_around;
-		texts.push_back(fm);
-		for (tref text : texts) for (tref d : tau::get(text).select_all(
-			is<node, tau::rec_relation>))
-				for (const auto& [head, body]
-					: get_rec_relations<node>(d))
-						add(head->get(), body->get());
-		for (const auto& [head, body]
-			: definitions<node>::instance().get_sym_defs())
-				add(head->get(), body->get());
+		for (const auto& [head, body] : rules_for_time_check<node>(fm, texts_around))
+			if (tref h = unwrap_to_ref<node>(head->get()))
+				bodies[get_rr_sig<node>(h)].push_back(body->get());
 	}
 	// Whether the call @p ref brings none, its arguments aside.
 	bool contains(tref ref) const {
 		if (is_reserved(ref)) return true;
-		std::set<size_t> seen;
-		std::vector<size_t> todo{ get_rr_sig<node>(ref).name };
+		const rr_sig call = get_rr_sig<node>(ref);
+		std::set<rr_sig> seen;
+		std::vector<rr_sig> todo{ call };
 		while (!todo.empty()) {
-			const size_t name = todo.back();
+			const auto it = find_called(bodies, todo.back());
 			todo.pop_back();
-			if (!seen.insert(name).second) continue;
-			auto it = bodies.find(name);
 			if (it == bodies.end()) return false;
+			if (!seen.insert(it->first).second) continue;
 			for (tref body : it->second) {
 				bool open = false;
 				tau::get(body).find_top_until([&](tref n) {
 					const tau& t = tau::get(n);
 					if (t.is(tau::ref) && !is_reserved(n))
-						todo.push_back(get_rr_sig<node>(n).name);
+						todo.push_back(get_rr_sig<node>(n));
 					open = t.is(tau::constraint)
 						|| (t.is(tau::variable)
 							&& reads_stream_at_relative_time<node>(n));
@@ -3089,10 +3108,10 @@ struct timeless_calls {
 				if (open) return false;
 			}
 		}
-		return !grows_under_time(get_rr_sig<node>(ref).name);
+		return !grows_under_time(call);
 	}
 private:
-	std::map<size_t, trefs> bodies;
+	std::map<rr_sig, trefs> bodies;
 
 	// Whether @p ref has a name that no text can hold: the application of a
 	// function or an operator, which is no call of a definition.
@@ -3100,34 +3119,31 @@ private:
 		const auto& t = tau::get(ref);
 		return t.child_is(tau::sym) && t[0].get_string().starts_with('@');
 	}
-	// The names of the calls without an index in n. One with an index counts
+	// The calls without an index in n. One with an index counts
 	// down, or is a step of a fixpoint.
-	static std::set<size_t> called(tref n) {
-		std::set<size_t> out;
-		for (tref r : tau::get(n).select_all(is<node, tau::ref>))
-			if (const auto sig = get_rr_sig<node>(r); !sig.offset_arity)
-				out.insert(sig.name);
+	static std::set<rr_sig> called(tref n) {
+		std::set<rr_sig> out;
+		for (const auto& sig : calls_in<node>(n))
+			if (!sig.offset_arity) out.insert(sig);
 		return out;
 	}
-	// The names those calls can reach, themselves included.
-	std::set<size_t> reached(std::set<size_t> names) const {
-		std::vector<size_t> todo(names.begin(), names.end());
+	std::set<rr_sig> reached(std::set<rr_sig> calls) const {
+		std::vector<rr_sig> todo(calls.begin(), calls.end());
 		while (!todo.empty()) {
-			auto it = bodies.find(todo.back());
+			auto it = find_called(bodies, todo.back());
 			todo.pop_back();
 			if (it == bodies.end()) continue;
 			for (tref body : it->second)
-				for (size_t name : called(body))
-					if (names.insert(name).second)
-						todo.push_back(name);
+				for (const auto& sig : called(body))
+					if (calls.insert(sig).second) todo.push_back(sig);
 		}
-		return names;
+		return calls;
 	}
-	// Whether a definition that a call of name can reach calls itself again
+	// Whether a definition that a call can reach calls itself again
 	// under a temporal operator.
-	bool grows_under_time(size_t name) const {
-		for (size_t n : reached({ name }))
-			if (auto it = bodies.find(n); it != bodies.end())
+	bool grows_under_time(rr_sig call) const {
+		for (const auto& n : reached({ call }))
+			if (auto it = find_called(bodies, n); it != bodies.end())
 				for (tref body : it->second)
 					for (tref op : tau::get(body).select_top(
 						is_temporal_quantifier<node>))
@@ -3225,15 +3241,18 @@ result<bool> missing_temp_quants(tref fm) {
 	// step. A part that reads a stream at a relative step, a time constraint
 	// or a capture still needs a scope, and so does a call that can bring a
 	// relative read, even into a fixed comparison (timeless_calls).
-	const timeless_calls<node> timeless(fm);
-	auto fixed = [&timeless](tref n) {
+	std::optional<timeless_calls<node>> timeless;
+	auto fixed = [&timeless, fm](tref n) {
 		return !reads_stream_at_relative_time<node>(n)
-			&& !tau::get(n).find_top([&timeless](tref m) {
+			&& !tau::get(n).find_top([&timeless, fm](tref m) {
 				const tau& m_t = tau::get(m);
 				// the calls in its arguments are asked, too
+				if (m_t.is(tau::ref)) {
+					if (!timeless) timeless.emplace(fm);
+					return !timeless->contains(m);
+				}
 				return is_temporal_quantifier<node>(m)
-					|| m_t.is(tau::constraint) || m_t.is(tau::capture)
-					|| (m_t.is(tau::ref) && !timeless.contains(m));
+					|| m_t.is(tau::constraint) || m_t.is(tau::capture);
 			});
 	};
 	// asked of atoms only, so that each part is read once
@@ -3421,14 +3440,19 @@ call_definitions<node> called_definitions(tref fm,
 	using tau = tree<node>;
 	if (all.empty()) return {};
 	std::vector<rr_sig> calls;
+	trefs local;
 	for (tref n : tau::get(fm).select_top([](tref x) {
 			const auto& t = tau::get(x);
-			return t.is(tau::ref) || t.is(tau::rec_relation); }))
-		for (const rr_sig& call : calls_in<node>(
-			tau::get(n).is(tau::ref) ? n : tau::get(n).second()))
-				calls.push_back(call);
+			return t.is(tau::ref) || t.is(tau::rec_relation); })) {
+		if (tau::get(n).is(tau::rec_relation)) {
+			local.push_back(tau::get(n).first());
+			n = tau::get(n).second();
+		}
+		for (const rr_sig& call : calls_in<node>(n)) calls.push_back(call);
+	}
 	call_definitions<node> out;
-	for (size_t i : definitions_reached<node>(std::move(calls), all))
+	for (size_t i : definitions_reached<node>(std::move(calls), all,
+		&calls_in<node>, local))
 		out.push_back(all[i]);
 	return out;
 }

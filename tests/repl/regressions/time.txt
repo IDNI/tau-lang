@@ -409,14 +409,30 @@ alternation_at_steps_100000_and_200001_inside_the_always
 
 # o1 = x = 1 at every step.
 normal_form_of_a_quantifier_over_time_can_be_asked
-	open
 	right T
 	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
 	> sat %
 
+# The same stream, constantly one, rules out unsatisfiability.
+normal_form_of_a_quantifier_over_time_is_not_unsatisfiable
+	right F
+	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
+	> unsat %
+
+# The value cannot be one at step 1 and zero at step 0.
+normal_form_of_a_quantifier_over_time_keeps_step_zero
+	right F
+	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
+	> sat %1 && o1[0]:bv[1] = 0
+
+# A read ahead in the text itself still needs its original time scope.
+normal_form_of_a_quantifier_over_time_with_a_written_shift
+	right refused
+	> n (ex x:bv[1] always o1[t]:bv[1] = x) && (always o2[t+1]:bv[1] = 1)
+	> sat %
+
 # o1 takes both values.
 normal_form_of_all_over_a_goal_can_be_asked
-	open
 	right T
 	> n all x:bv[1] sometimes o1[t]:bv[1] != x
 	> sat %

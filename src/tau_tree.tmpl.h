@@ -376,6 +376,8 @@ template <NodeType node>
 std::vector<rr_sig> calls_in(tref n);
 template <NodeType node>
 std::vector<rr_sig> calls_at_any_depth(tref n, bool& all);
+template <NodeType node>
+bool holds_tau_value(tref fm);
 
 // A definition as its head and body.
 template <NodeType node>
@@ -383,7 +385,8 @@ using call_definitions = std::vector<std::pair<tref, tref>>;
 
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
-	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>);
+	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>,
+	const trefs& local = {});
 
 template <NodeType node>
 call_definitions<node> called_definitions(tref fm,

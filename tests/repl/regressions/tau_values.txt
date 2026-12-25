@@ -2,6 +2,31 @@
 # below another, or a value is 0.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# A quotation keeps the trace semantics of the line that gave it a value.
+definition_with_a_finite_constant_used_over_infinite_traces
+	right refused
+	right text read under .ltl-semantics finite.*type the line again
+	> set ltl-semantics finite
+	> q():tau := { G (o1[t-1]:bv[2] = {1}:bv[2]) }:tau
+	> set ltl-semantics infinite
+	> sat q() != 0
+
+history_with_an_infinite_constant_used_over_finite_traces
+	right refused
+	right text read under .ltl-semantics infinite.*type the line again
+	> set ltl-semantics infinite
+	> { G (o1[t+1]:bv[2] = {1}:bv[2]) }:tau != 0
+	> set ltl-semantics finite
+	> sat %1
+
+# The local definition answers the call without reading the stored constant.
+local_definition_hides_a_constant_of_the_other_trace_semantics
+	right T
+	> set ltl-semantics finite
+	> q():tau := { G (o1[t-1]:bv[2] = {1}:bv[2]) }:tau
+	> set ltl-semantics infinite
+	> sat q():tau := 1:tau. q() != 0
+
 # In exact arithmetic o1 + 1 is never 0, so x lies below 0.
 value_below_an_empty_one_with_widening
 	right F

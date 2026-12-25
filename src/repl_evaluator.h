@@ -334,6 +334,11 @@ private:
 	/// its name, where that is the name of a builtin operation: they were read
 	/// with the builtin, and a call finds a definition typed later as well.
 	void read_again_for(size_t defined);
+	/// Rebind a stored body to the heads in scope, keeping its input modes.
+	result<tref> read_definition(size_t i, const htrefs& heads,
+		tref& before_shift) const;
+	/// The session definitions called by a text, in definition order.
+	result<htrefs> definitions_for(tref text) const;
 	/// @brief Print the stored recurrence relation numbered by @p n
 	/// (1-based).
 	void def_print_cmd(const tt& n);
@@ -607,6 +612,8 @@ private:
 	/// holds arithmetic typed under `overflow on` that can wrap. Prints
 	/// why not.
 	bool history_usable(size_t pos, const std::string& ref) const;
+	/// A quoted specification keeps the trace semantics it was read under.
+	result<bool> check_trace(tref value, bool finite) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -705,7 +712,9 @@ private:
 	/// as typed, holds a relative step other than t (reads_relative), or
 	/// that entry is refused itself. The verdict, T or F, that sat,
 	/// unsat, valid, realizable or unrealizable stored is never refused.
-	bool derived_relative(const tt& command, tref result) const;
+	/// @p before receives the equivalent formula before a stream was
+	/// introduced to keep a quantified value.
+	bool derived_relative(const tt& command, tref result, tref& before) const;
 	/// @brief Print the refusal of the history entry @p ref (H_relative)
 	/// over the traces in force.
 	void refuse_relative_entry(const std::string& ref) const;
@@ -735,8 +744,11 @@ private:
 	/// types of the two (definitions_read_with).
 	/// @param gate Refuse a relation or stream that reject_unsupported_spec
 	/// refuses.
-	/// @return False when @p gate refused one, with the error printed.
-	bool add_session_defs(tau_spec<node>& spec, tref main, bool gate) const;
+	/// @param failure Collect an error reading a definition on a tentative
+	/// reading of the command.
+	/// @return False on a refused definition or stream.
+	bool add_session_defs(tau_spec<node>& spec, tref main, bool gate,
+		report* failure = nullptr) const;
 	/// @brief @p arg with the session's stored ADT types, recurrence
 	/// relations and streams added and the relations applied; unless
 	/// @p as_written, the relations are also added to the global
@@ -847,8 +859,8 @@ private:
 	/// chooses the values of its uninterpreted constants from these texts
 	/// and checks their `{ }` blocks (constant_choice_texts).
 	std::vector<htrefs> H_texts;
-	/// For each history entry stored from a formula typed alone, that
-	/// formula typed and scoped, before its forward references were
+	/// For a formula typed alone, or a normal form whose only shifts
+	/// keep quantified values, the formula before its forward references were
 	/// shifted and its operators written over the types the engines read
 	/// (get_options::before_shift); empty for any other entry. A
 	/// decision or a run reads this formula (history_lookup): the entry
@@ -893,6 +905,7 @@ private:
 		bool overflow_off;
 		float_core::rounding rounding;
 		bool charvar;
+		bool finite;
 	};
 	/// What the user typed for each of rr_defs, the text empty where it is
 	/// not known.

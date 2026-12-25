@@ -1279,12 +1279,7 @@ std::string undecided_message(const char* what, tref normalized) {
 	// a refused tau constant is why, when the undecided formula still
 	// holds a tau constant: a refusal the user can act on, not an
 	// UNKNOWN. A refusal noted for another atom leaves this one UNKNOWN.
-	const bool holds_tau_constant = tree<node>::get(normalized).find_top(
-		[](tref n) {
-			const auto& t = tree<node>::get(n);
-			return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
-		}) != nullptr;
-	if (holds_tau_constant)
+	if (holds_tau_value<node>(normalized))
 		if (auto refusal = take_nested_tau_refusal_message()) return *refusal;
 	std::stringstream ss;
 	ss << "UNKNOWN: normalization could not decide "
@@ -2883,7 +2878,16 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	const size_t of_own = in_force.size();
 	add_given_definitions<node>(in_force, around);
 	const size_t stated = in_force.size();
-	add_given_definitions<node>(in_force, defs.get_sym_defs());
+	if (stated && defs.read_with) {
+		const tref scope = stated == of_own ? text
+			: text_of<node>(rr<node>{ in_force, own.main });
+		TAU_TRY(auto called, (*defs.read_with)(scope));
+		for (const auto& d : called) {
+			const auto& t = tree<node>::get(d->get());
+			in_force.emplace_back(tree<node>::geth(t.first()),
+				tree<node>::geth(t.second()));
+		}
+	} else add_given_definitions<node>(in_force, defs.get_sym_defs());
 	const bool taken = around.empty()
 		|| tree<node>::get(text).find_top(is_calling_constant<node>)
 		|| std::ranges::any_of(

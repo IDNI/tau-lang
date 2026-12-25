@@ -38,6 +38,19 @@ this in every list of definitions, that of the session, of a text and of a REPL 
 stated in the other order, and whoever reads it needs no order: `h(x)` has these calls,
 whatever its types. The definitions of the session count as stated before those of a text.
 
+`find_called` selects the signature by name and numbers of arguments and indexes.
+`definitions_reached` follows calls in the bodies of that signature. The local heads
+take part even when the question asks only for the session definitions it needs.
+For instance, with a local `p() := T`, the types and time constraints of a stored
+`p[n]()` reach `p[1]()` alone.
+
+A name such as `abs` can stand for a user definition throughout a question.
+`definitions_for` reads a stored body that used the operation with the local heads
+in scope. A quotation uses the same lookup. The session keeps its earlier reading.
+A predicate in a formula stored in the history can be defined on a later line.
+If the grammar cannot read the line, `parse_repl_text` tries value names as
+calls in the stored formula. Its calls get their time scope at use.
+
 The most specific rule whose head has the name and the types of the call, at an index from
 which its body can be built, and whose repeated parameters stand at equal arguments.
 `rule_of` tells it from the call and the set of rules alone. It answers

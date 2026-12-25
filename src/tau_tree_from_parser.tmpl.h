@@ -24,10 +24,12 @@ namespace idni::tau_lang {
 // A relative read under a temporal operator is already bound. Stop at
 // quoted constants too, since the expression inside has its own time.
 template <NodeType node>
-bool open_time_fragment(tref fm) {
+bool open_time_fragment(tref fm, bool stored = false) {
 	using tau = tree<node>;
-	if (!fm || !tau::get(fm).find_top_until([](tref n) {
+	if (!fm || !tau::get(fm).find_top_until([stored](tref n) {
 		const auto& t = tau::get(n);
+		// The scope a call needs depends on the definition at use.
+		if (stored && t.is(tau::ref)) return true;
 		if (t.is(tau::constraint)) return true;
 		if (!t.is(tau::io_var)) return false;
 		const tref off = t.child(1);
@@ -58,7 +60,7 @@ tref stored_fragments_under_always(tref fm) {
 		const auto& cmd = tau::get(c);
 		if (!cmd.child_is(tau::history_store_cmd)
 			|| !cmd[0].child_is(tau::wff)
-			|| !open_time_fragment<node>(c)) continue;
+			|| !open_time_fragment<node>(c, true)) continue;
 		trefs store = cmd[0].get_children();
 		store[0] = tau::build_wff_always(store[0]);
 		trefs parts = cmd.get_children();
@@ -916,7 +918,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// as a term or as a formula as @p as_term says, or alone where either
 	// can (nullopt). nullptr when it is a call of another name, or of a
 	// definition (own).
-	auto builtin_call_of = [&r, &own, &sign_operation](tref ref,
+	const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
+		&& ptr.first_tree().children_size() == 1
+		&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
+	std::map<std::pair<std::string, size_t>, bool> readings;
+	auto builtin_call_of = [&r, &own, &sign_operation, storing, &readings](tref ref,
 		std::optional<bool> as_term) -> tref
 	{
 		using tau = tree<node>;
@@ -943,6 +949,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			"its operands: write the type on one of them";
 		const std::string is_value
 			= name + " gives a value: a term, not a formula";
+		// A value name in predicate position can wait for a definition
+		// in the history. All calls of that signature must agree.
+		if (storing && as_term && std::ranges::contains(
+			declared_names_detail::value_operations, name)) {
+			auto [at, fresh] = readings.emplace(
+				std::pair{ name, args.size() }, *as_term);
+			if (!fresh && at->second != *as_term) return refuse(is_value);
+			if (!*as_term) return nullptr;
+		}
 		if (args.size() == 1 && (name == "neg" || name == "abs")) {
 			if (typed) return refuse(has_type);
 			if (as_term == false) return refuse(is_value);
@@ -1796,7 +1811,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				const auto& cmd = input[i];
 				if (!cmd.child_is(tau::history_store_cmd)
 					|| !cmd[0].child_is(tau::wff)
-					|| !open_time_fragment<node>(cmd.get())) continue;
+					|| !open_time_fragment<node>(cmd.get(), true)) continue;
 				commands[i] = cmd.get();
 				if (i < typed.size())
 					typed[i] = tau::get(as_typed)[i].get();

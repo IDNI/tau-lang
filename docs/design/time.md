@@ -234,6 +234,15 @@ A formula of the history is put into the line, as it was typed, when the line is
 question. `explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it
 stands alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
+A quotation of type `tau` keeps the trace semantics of its line. After a change,
+`check_trace` asks for the line again when a command takes the entry or calls
+the definition. The lookup follows the [definitions in scope](definitions.md#which-rule-takes-a-call).
+
+Keeping a quantified value in a stream can introduce a read of another step.
+When these are the only such reads, `derived_relative` keeps the quantified
+input of `normalize` for a later decision if it has no calls or quotations.
+The entry still prints the normal form and structural commands take that form.
+
 A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
 chooses, over finite traces as over infinite ones.
 
