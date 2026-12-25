@@ -127,6 +127,21 @@ sat_names_the_free_function_of_a_called_definition
 	> p(x:sbf) := f(x) = 0
 	> sat p(y:sbf)
 
+# Binding f around the question would still leave the f of p free.
+the_same_free_function_in_a_definition_and_its_caller
+	right refused
+	right text Define f
+	right no ex f|all f
+	> p(x:sbf) := f(x) = 0
+	> sat p(0:sbf) && f(0:sbf) = 0
+
+# Defining f as the identity supplies both calls, and f(0) is 0.
+one_definition_supplies_the_body_and_its_caller
+	right T
+	> p(x:sbf) := f(x) = 0
+	> f(x:sbf):sbf := x
+	> sat p(0:sbf) && f(0:sbf) = 0
+
 # b2 + b1 ranges over both bits, and their join is 1, not 0.
 sum_over_a_quantified_term_is_undecided_no_longer
 	right F

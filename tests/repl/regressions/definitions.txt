@@ -1914,8 +1914,17 @@ head_with_the_index_n_minus_0_beside_a_guard
 	> sat G ([t > 0] -> g[0](0:sbf))
 
 # The steps are q(2), q(2) + 1, q(2) + 2 and q(2) + 3: a loop whatever q is.
-loop_that_adds_one_to_an_undefined_value
+normalizing_a_loop_that_adds_one_to_an_undefined_value
 	right T
+	> k[0](x:bv[2]):bv[2] := q(x):bv[2]. k[n](x:bv[2]):bv[2] := k[n-1](x) + {1}
+	> n (k({2}:bv[2]) fallback {3}:bv[2]) = {3}:bv[2]
+
+# A decision reads the definition of k[0] before simplifying. Only a
+# definition of q supplies that call, outside the scope of the question.
+loop_that_adds_one_to_an_undefined_value
+	right refused
+	right text Define q
+	right no ex q|all q
 	> k[0](x:bv[2]):bv[2] := q(x):bv[2]. k[n](x:bv[2]):bv[2] := k[n-1](x) + {1}
 	> sat (k({2}:bv[2]) fallback {3}:bv[2]) = {3}:bv[2]
 
