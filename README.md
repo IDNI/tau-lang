@@ -7206,6 +7206,10 @@ demand on its own first step, `o1[1] = 0`, and the counter starts again.
 **The time of an update.** An update written at step `s` holds from step `s+1` on, which is its step 0: its
 `o1[0]` is `o1[s+1]`, and its `[t > 3]` begins to hold at step `s+5`. The running specification keeps its
 own clock, and the revised one is printed on that clock.
+- In a time constraint of an update, `run` counts from the start of the run.
+  For example, `[run < 1]` holds only at the run's step 0, while `[t < 1]` holds
+  at the update's step 0. A starred read of a step already played can appear on
+  `u` as `[run < 1] || o5[t] = o5[t-1]`.
 - `o1[-k]` is the value at step `s+1-k`: `o1[-1]` is the value of the step that wrote the update.
 - A rule that looks back reads the values the run played, and does not wait: `always o1[t] = i1[t-1]` asks
   `o1[s+1] = i1[s]`, and `always o1[t]:bv[2] != o1[t-1]:bv[2]` asks `o1[s+1] != o1[s]`.
