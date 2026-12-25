@@ -465,6 +465,23 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "edges[] = {\n\t0, 0,   2, 0, 1,  0,\n};"));
 	}
 
+	TEST_CASE("emit_main starts at the first edge and shares repeated values") {
+		program_desc d;
+		d.num_states = 3;
+		d.edges.resize(3);
+		edge_desc e;
+		e.witness_ctors = {{"o", "make_o()"}};
+		d.edges[1].push_back(e);
+		d.edges[2].push_back(e);
+		std::ostringstream os;
+		compile_detail::emit_main(d, os);
+		const auto s = os.str();
+		REQUIRE(has(s, "t.value(\"o\", make_o());"));
+		CHECK(s.find("t.value(") == s.rfind("t.value("));
+		CHECK(has(s, "edges[] = {\n\t1, 0,   1, 0,  0,\n\t2, 0,   1, 0,  0,\n};"));
+		CHECK(has(s, "\tt.edges = edges;\n"));
+	}
+
 	// What `run` says before its first step, as strings of C++.
 	TEST_CASE("emit_main writes the warnings the program gives") {
 		program_desc d;
@@ -478,6 +495,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		std::ostringstream none;
 		compile_detail::emit_main(d, none);
 		CHECK_FALSE(has(none.str(), "warnings"));
+		CHECK_FALSE(has(none.str(), "edges"));
 	}
 
 	// ── (a) build_program_desc_prop + emit_program ──────────────────────────

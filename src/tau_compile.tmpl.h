@@ -10,12 +10,14 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -338,12 +340,13 @@ using codegen_detail::cpp_string;
 
 // Writes to f a static array of @p type named @p name, one item a line, and
 // nothing when there is no item: the program's lists are empty by default.
-inline void emit_array(std::ostream& f, const std::string& type,
-	const std::string& name, const std::vector<std::string>& items)
+template <typename Items, typename Render = std::identity>
+void emit_array(std::ostream& f, std::string_view type, std::string_view name,
+	const Items& items, Render render = {})
 {
 	if (items.empty()) return;
 	f << "static const " << type << " " << name << "[] = {\n";
-	for (const auto& i : items) f << "\t" << i << ",\n";
+	for (const auto& i : items) f << "\t" << render(i) << ",\n";
 	f << "};\n";
 }
 
@@ -354,14 +357,13 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"rather than\n// edit it. The tau library it links runs it.\n"
 		"#include \"program_main.h\"\n\n"
 		"namespace program = ::idni::tau_lang::program;\n\n";
-	std::vector<std::string> options;
-	for (const auto& [name, text] : d.options)
-		options.push_back("{ " + cpp_string(name) + ", " + cpp_string(text) + " }");
-	emit_array(f, "program::option", "options", options);
+	emit_array(f, "program::option", "options", d.options, [](const auto& opt) {
+		return "{ " + cpp_string(opt.first) + ", " + cpp_string(opt.second) + " }";
+	});
 	f << "\nstatic program::settings spec() {\n"
 		"\tprogram::settings s;\n"
 		"\ts.spec = " << cpp_string(d.spec_src) << ";\n";
-	if (!options.empty()) f << "\ts.options = options;\n";
+	if (!d.options.empty()) f << "\ts.options = options;\n";
 	if (!d.charvar) f << "\ts.charvar = false;\n";
 	f << "\treturn s;\n}\n\n";
 }
@@ -377,20 +379,25 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		return name.empty() ? std::string("nullptr") : cpp_string(name);
 	};
 
-	std::vector<std::string> types;
-	for (const auto& e : d.ba_type_table) {
+	// Only named, non-empty arrays need an assignment in main.
+	std::vector<std::string_view> lists;
+	auto array = [&](std::string_view type, std::string_view name,
+		const auto& items, auto render) {
+		if (!items.empty()) lists.push_back(name);
+		emit_array(f, type, name, items, render);
+	};
+	array("program::ba_type", "types", d.ba_type_table, [&](const auto& e) {
 		const char* kind = e.kind == ba_type_entry::recipe::reserved
 			? "reserved" : e.kind == ba_type_entry::recipe::family
 			? "family" : "syntactic";
-		types.push_back(std::string("{ program::ba_type::") + kind + ", "
+		return std::string("{ program::ba_type::") + kind + ", "
 			+ cpp_string(e.name) + ", "
 			+ (e.param ? number(int{ *e.param }) : "-1") + ", "
-			+ number(e.id) + " }");
-	}
-	emit_array(f, "program::ba_type", "types", types);
+			+ number(e.id) + " }";
+	});
 
 	// Each value once, however many edges give it.
-	std::map<std::string, size_t> atom_index;
+	std::map<std::string_view, size_t> atom_index;
 	f << "\nstatic void terms(program::term_table& t) {\n";
 	if (d.atoms.empty() && d.constants.empty()) f << "\t(void) t;\n";
 	for (const auto& a : d.atoms) {
@@ -411,11 +418,19 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 
 	const size_t guard_size = d.inputs.size() + d.step_guard_ks.size()
 		+ d.flag_output_vars.size();
-	std::vector<std::string> edges;
+	// Reuse a single row even for an unbounded table. A state may have
+	// no outgoing edges, so start the array at the first actual edge.
+	std::string line;
 	for (size_t s = 0; s < d.edges.size(); ++s)
 		for (const auto& e : d.edges[s]) {
-			// a guard shorter than its slots leaves the rest free
-			std::string line = number(s) + ", " + number(e.dst) + ", ";
+			if (line.empty()) {
+				lists.push_back("edges");
+				f << "static const std::int32_t edges[] = {\n";
+			}
+			// A guard shorter than its slots leaves the rest free.
+			line.clear();
+			line += number(s);
+			line += ", " + number(e.dst) + ", ";
 			for (size_t k = 0; k < guard_size; ++k)
 				line += " " + number(k < e.guard.size()
 					? int{ e.guard[k] } : 0) + ",";
@@ -433,30 +448,20 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 						e.witness_template_props[k])
 					+ (negated ? 1 : 0) + (counter ? 2 : 0));
 			}
-			edges.push_back(std::move(line));
+			f << "\t" << line << ",\n";
 		}
-	emit_array(f, "std::int32_t", "edges", edges);
+	if (!line.empty()) f << "};\n";
 
-	std::vector<std::string> inputs, step_guards, flags;
-	for (const auto& i : d.inputs) inputs.push_back(cpp_string(i.prop));
-	for (auto k : d.step_guard_ks) step_guards.push_back(number(k));
-	for (const auto& v : d.flag_output_vars) flags.push_back(cpp_string(v));
-	emit_array(f, "char* const", "inputs", inputs);
-	emit_array(f, "std::int32_t", "step_guards", step_guards);
-	emit_array(f, "char* const", "flag_outputs", flags);
-
-	auto streams = [&](const std::vector<stream_desc>& from) {
-		std::vector<std::string> out;
-		for (const auto& s : from)
-			out.push_back("{ " + cpp_string(s.name) + ", " + number(s.ba_type)
-				+ ", " + (s.bind == stream_desc::binding::file
-					? cpp_string(s.filename) : "nullptr") + " }");
-		return out;
+	array("char* const", "inputs", d.inputs,
+		[](const auto& i) { return cpp_string(i.prop); });
+	array("std::int32_t", "step_guards", d.step_guard_ks, number);
+	array("char* const", "flag_outputs", d.flag_output_vars, cpp_string);
+	auto stream = [&](const stream_desc& s) {
+		return "{ " + cpp_string(s.name) + ", " + number(s.ba_type) + ", "
+			+ (s.bind == stream_desc::binding::file ? cpp_string(s.filename) : "nullptr") + " }";
 	};
-	const auto input_streams = streams(d.input_streams),
-		output_streams = streams(d.output_streams);
-	emit_array(f, "program::stream", "input_streams", input_streams);
-	emit_array(f, "program::stream", "output_streams", output_streams);
+	array("program::stream", "input_streams", d.input_streams, stream);
+	array("program::stream", "output_streams", d.output_streams, stream);
 
 	std::vector<std::string> tuples;
 	for (size_t i = 0; i < d.adt_streams.size(); ++i) {
@@ -466,10 +471,8 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		for (size_t k = 0; k < a.members.size(); ++k) {
 			const auto& m = a.members[k];
 			const std::string path = members + "_" + number(k);
-			std::vector<std::string> names;
-			for (const auto& p : m.path) names.push_back(cpp_string(p));
-			emit_array(f, "char* const", path, names);
-			items.push_back("{ " + (names.empty() ? "{}" : path) + ", "
+			emit_array(f, "char* const", path, m.path, cpp_string);
+			items.push_back("{ " + (m.path.empty() ? "{}" : path) + ", "
 				+ cpp_string(m.name) + ", " + number(m.ba_type) + " }");
 		}
 		emit_array(f, "program::tuple_member", members, items);
@@ -477,11 +480,8 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 			+ (a.is_input ? ", true, " : ", false, ") + file(a.filename)
 			+ ", " + (items.empty() ? "{}" : members) + " }");
 	}
-	emit_array(f, "program::tuple_stream", "tuple_streams", tuples);
-
-	std::vector<std::string> said;
-	for (const auto& w : warnings) said.push_back(cpp_string(w));
-	emit_array(f, "char* const", "warnings", said);
+	array("program::tuple_stream", "tuple_streams", tuples, std::identity{});
+	array("char* const", "warnings", warnings, cpp_string);
 
 	f << "\nint main(int argc, char** argv) {\n"
 		"\tprogram::table t;\n"
@@ -489,15 +489,7 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 		"\tt.bool_carrier = " << d.bool_carrier << ";\n"
 		"\tt.states = " << d.num_states << ";\n"
 		"\tt.initial_state = " << d.initial_state << ";\n";
-	auto set = [&](const char* list, const auto& items) {
-		if (!items.empty())
-			f << "\tt." << list << " = " << list << ";\n";
-	};
-	set("types", types), set("edges", edges);
-	set("inputs", inputs), set("step_guards", step_guards);
-	set("flag_outputs", flags), set("input_streams", input_streams);
-	set("output_streams", output_streams), set("tuple_streams", tuples);
-	set("warnings", said);
+	for (auto name : lists) f << "\tt." << name << " = " << name << ";\n";
 	f << "\tt.lookback = " << d.lookback << ";\n"
 		"\tt.highest_initial_pos = " << d.highest_initial_pos << ";\n";
 	if (d.data_game) f << "\tt.from_start = true;\n";
