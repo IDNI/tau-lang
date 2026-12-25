@@ -1150,6 +1150,118 @@ update_about_one_step_does_not_bring_a_broken_side_back
 	> F
 	> F
 
+# A union whose second side has a past operator. The run plays the first; the update rules it out,
+# and the second side goes on with what it remembers: there was a step 0 of the update.
+side_with_a_past_operator_stays_open
+	right o1 x 0 0 1 1
+	right o2 x 0 0 1 1
+	right no _w_was
+	> i1 : tau := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O ([t = 0]))) }:tau
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# The same with the sides in the other order.
+first_side_with_a_past_operator_stays_open
+	right o1 x 0 0 1 1
+	right o2 x 0 0 1 1
+	right no _w_was
+	> i1 : tau := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau)
+	> { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O ([t = 0]))) }:tau | { G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# i2 was 1 at step 2, while the run played the other side.
+side_not_played_remembers_an_input
+	right o1 x 0 0 0 1 1
+	right o2 x 0 0 0 1 1
+	input i2 0 0 1 0 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# i2 is 1 at step 5 for the first time.
+side_not_played_remembers_that_there_was_no_such_input
+	right o1 x 0 0 0 1 1
+	right o2 x 0 0 0 0 1
+	input i2 0 0 0 0 0 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# The run keeps one step only, so what the side remembers is carried along.
+side_not_played_remembers_a_step_that_the_run_dropped
+	right o1 x 0 0 0 0 0 1 1
+	right o2 x 0 0 0 0 0 1 1
+	input i2 0 0 1 0 0 0 0 0
+	> set revision-history-steps 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))) }:tau
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# Up to step 4 the run plays what both sides ask, and the first update leaves both open. The second
+# one asks for o2 = 1 where i3 is 1. The side that still knows that i2 was 1 at step 2 asks for that
+# too, and for o5 = 1 with it.
+side_with_a_past_operator_stays_open_through_an_update
+	right o2 x 0 0 0 0 1 0
+	right o4 x x x x 0 1 0
+	right o5 x 0 0 0 0 1 0
+	input i2 0 0 1 0 0 0 0
+	input i3 0 0 0 0 0 1 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 7 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1]) && G (o8[t]:bv[1] = i3[t]:bv[1])
+	> { G (o2[t]:bv[1] = 0) }:tau | { G ((o2[t]:bv[1] = 1 <-> (O (i2[t]:bv[1] = 1) && i3[t]:bv[1] = 1)) && (o5[t]:bv[1] = 1 <-> o2[t]:bv[1] = 1)) }:tau
+	> F
+	> F
+	> G (o4[t]:bv[1] = o2[t]:bv[1])
+	> G (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# At step 2 the second side asks for o1 = 1, since i2 is 1 there, and the run plays 0. So it is
+# broken, and the first side goes on, though the second would answer the update with o0 = 0.
+side_that_broke_by_its_past_operator_does_not_come_back
+	right o1 x 0 0 0 0 0
+	right o0 x x x x 1 1
+	input i2 0 0 1 0 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) }:tau
+	> F
+	> F
+	> G (o0[t]:bv[1] = 1 <-> o1[t]:bv[1] = 0)
+	> F
+	> F
+
 # The update begins at step 2.
 rule_ahead_and_a_condition_of_step_0_beside_an_update
 	right o1 1 1 0 0

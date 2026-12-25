@@ -131,12 +131,12 @@ std::optional<std::vector<std::pair<trefs, size_t>>> side_by_side(
 using way_pairs = std::vector<std::pair<size_t, size_t>>;
 
 /// The ways of @p older, each with a way of @p by, that a run can go on with so that
-/// the least gives way.
+/// the least gives way. A change of a bit of @p memory is not counted.
 template <NodeType node>
 result<std::optional<way_pairs>> nearest_ways(
 	const std::vector<std::vector<asked_steps>>& older,
 	const std::vector<std::vector<asked_steps>>& by, const int_t start,
-	const value_before& played)
+	const value_before& played, const bits_of_memory& memory)
 {
 	using tau = tree<node>;
 	result<std::optional<way_pairs>> r;
@@ -220,7 +220,7 @@ result<std::optional<way_pairs>> nearest_ways(
 			if (const auto& name = regions.name_of_output(k);
 				name.starts_with(ran) || name.starts_with(side))
 					choices.insert(k);
-		revision_rule of(regions, choices);
+		revision_rule of(regions, choices, memory.among(regions));
 		auto lasting = [&](const std::vector<asked_steps>& asks) {
 			typename decltype(of)::steps said;
 			for (const auto& x : asks)
@@ -254,11 +254,12 @@ result<std::optional<way_pairs>> nearest_ways(
 /// there, for the first values before and inputs, with the way that has the first one.
 /// An answer that meets the first of @p wishes comes before the others, then one that
 /// meets the next, and so on. Ways that play alike are left, and those whose answers are sets that this order does
-/// not tell apart.
+/// not tell apart. The bits of @p memory are no answers.
 template <NodeType node>
 std::vector<size_t> first_answering(
 	std::vector<std::vector<asked_steps>> ways, const int_t start,
-	const value_before& played, const trefs& wishes, report& rep)
+	const value_before& played, const trefs& wishes,
+	const bits_of_memory& memory, report& rep)
 {
 	std::vector<size_t> all(ways.size()), left;
 	std::iota(all.begin(), all.end(), size_t{ 0 });
@@ -272,12 +273,18 @@ std::vector<size_t> first_answering(
 		using region = decltype(r.top());
 		left = all;
 		std::vector<std::vector<region>> first;
+		const std::set<size_t> bits = memory.among(r);
+		auto without_bits = [&](region x) {
+			for (size_t k : bits) x = r.output(x, k, true);
+			return x;
+		};
 		auto answer = [&](region x, const trefs& asks) {
 			for (size_t i = all.size(); i < asks.size(); ++i) {
 				const region met = r.conj(x, r.said(asks[i]));
 				x = r.disj(met, r.minus(x, r.outputs(met, true)));
 			}
-			return r.first_outputs(x);
+			return bits.empty() ? r.first_outputs(x) : r.conj(x,
+				without_bits(r.first_outputs(without_bits(x))));
 		};
 		for (const auto& [asks, _] : *rows) {
 			first.emplace_back();
@@ -338,10 +345,12 @@ struct ways_that_stay {
 /// Whether @p x asks all that @p y asks.
 template <NodeType node>
 result<bool> asks_all_of(const std::vector<asked_steps>& x,
-	const std::vector<asked_steps>& y, const int_t start)
+	const std::vector<asked_steps>& y, const int_t start,
+	const bits_of_memory& memory)
 {
 	result<bool> r;
-	TAU_TRY(const auto both, rule_revised_whole<node>(x, y, start));
+	TAU_TRY(const auto both, rule_revised_whole<node>(x, y, start, {}, {},
+		memory));
 	return r.with_value(both && both->as_before);
 }
 
@@ -349,18 +358,20 @@ result<bool> asks_all_of(const std::vector<asked_steps>& x,
 /// of which the run plays the first. A way that asks all that another one asks adds
 /// nothing to it. Where the update asks nothing new of any way, the run goes on with
 /// the one it plays. @p wishes are asked at every step of the choice between ways that
-/// leave as much. nullopt when it is not decided.
+/// leave as much. What past operators remember stands as the bits of @p memory, in the
+/// ways that stay too. nullopt when it is not decided.
 template <NodeType node>
 result<std::optional<ways_that_stay<node>>> ways_revised(
 	const std::vector<std::vector<asked_steps>>& older,
 	const std::vector<std::vector<asked_steps>>& by, const int_t start,
-	const value_before& played, const trefs& wishes)
+	const value_before& played, const trefs& wishes, const bits_of_memory& memory)
 {
 	using tau = tree<node>;
 	result<std::optional<ways_that_stay<node>>> r;
 	way_pairs left{ { 0, 0 } };
 	if (older.size() * by.size() > 1) {
-		TAU_TRY(auto nearest, nearest_ways<node>(older, by, start, played));
+		TAU_TRY(auto nearest, nearest_ways<node>(older, by, start, played,
+			memory));
 		if (!nearest || nearest->empty()) return r.with_value(std::nullopt);
 		left = std::move(*nearest);
 	}
@@ -373,22 +384,26 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 	std::set<size_t> unchanged;
 	for (const auto& [i, j] : left) {
 		// a side that no program can keep is told as a whole
-		TAU_TRY(auto rules, rule_revised_whole<node>(older[i], by[j], start));
+		TAU_TRY(auto rules, rule_revised_whole<node>(older[i], by[j], start, {},
+			{}, memory));
 		if (!rules) return r.with_value(std::nullopt);
-		auto asks = asked_from<node>(tau::trim2(rules->statement()), start);
+		trefs bodies;
+		for (const auto& x : rules->rules) bodies.push_back(x.body);
+		if (!memory.empty()) bodies.push_back(memory.rules);
+		auto asks = asked_from<node>(build_wff_and<node>(bodies), start);
 		if (!asks) return r.with_value(std::nullopt);
 		if (rules->as_before) unchanged.insert(i);
 		way one{ std::move(*rules), std::move(*asks), j };
 		bool more = true;
 		for (size_t k = 0; k < ways.size() && more; ++k) {
 			TAU_TRY(const bool said, asks_all_of<node>(one.asks,
-				ways[k].asks, start));
+				ways[k].asks, start, memory));
 			more = !said;
 		}
 		if (!more) continue;
 		for (size_t k = ways.size(); k--; ) {
 			TAU_TRY(const bool said, asks_all_of<node>(ways[k].asks,
-				one.asks, start));
+				one.asks, start, memory));
 			if (said) ways.erase(ways.begin() + static_cast<std::ptrdiff_t>(k));
 		}
 		ways.push_back(std::move(one));
@@ -401,7 +416,7 @@ result<std::optional<ways_that_stay<node>>> ways_revised(
 		std::vector<std::vector<asked_steps>> open;
 		for (const way& x : ways) open.push_back(x.asks);
 		const auto same = first_answering<node>(open, start, played, wishes,
-			r.report());
+			memory, r.report());
 		first = *std::ranges::min_element(same, [&](size_t x, size_t y) {
 			return tau::subtree_less(ways[x].rules.statement(),
 				ways[y].rules.statement()); });
