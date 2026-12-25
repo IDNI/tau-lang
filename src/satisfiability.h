@@ -379,26 +379,6 @@ tref inputs_before_start_as_outputs(tref fm);
 
 
 /**
- * @brief @p fm with each always statement among its top-level conjuncts asked
- * from step @p warm_up on, when its body reads less far back.
- *
- * The body gets the marker `o__warmup[t-warm_up] = 0` of pin_written_warm_ups,
- * a fresh output that holds at every step. The game starts a clause at the
- * deepest lookback it reads (skeleton_clause_start), so the marker starts the
- * statement where the safety route starts it with the same warm-up
- * (transform_to_execution); unlike a tautology on a stream of the body, no
- * normalization folds it. An always statement under a disjunction or a negation
- * keeps its own lookback.
- * @tparam node Tree node type.
- * @param fm Formula with its statements as top-level conjuncts.
- * @param warm_up Step the always statements start at.
- * @return The formula, built without the hooks; @p fm itself when nothing
- * changes.
- */
-template <NodeType node>
-tref always_statements_from_warm_up(tref fm, const int_t warm_up);
-
-/**
  * @brief Check whether temporal formula @p f1 implies @p f2 on every trace.
  *
  * The implication is decided over traces: the refutation `f1 && !f2` is

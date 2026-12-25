@@ -31,6 +31,10 @@
 
 namespace idni::tau_lang {
 
+namespace fixpoint_route_detail {
+template <NodeType node> tref always_statements_from(tref fm, int_t from);
+}
+
 // Time points are int_t. The temporal normalization makes time points as
 // sums of the time points of a spec: the step after its last fixed step, a
 // lookback past it, the step a search starts from. Each such sum is made in
@@ -3987,53 +3991,6 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 	return out;
 }
 
-/** @internal @copydoc always_statements_from_warm_up @endinternal */
-template <NodeType node>
-tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
-	using tau = tree<node>;
-	if (warm_up <= 0) return fm;
-	auto peel = [](tref n) {
-		while (tau::get(n).child_is(tau::wff_parenthesis))
-			n = tau::get(n)[0].first();
-		return n;
-	};
-	// the top-level conjuncts, in order, with no frame per link
-	trefs conjs;
-	for (trefs todo{ fm }; !todo.empty(); ) {
-		tref n = peel(todo.back());
-		todo.pop_back();
-		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
-			todo.push_back(t[0].second());
-			todo.push_back(t[0].first());
-		} else conjs.push_back(n);
-	}
-	// New nodes are built raw, as pin_written_warm_ups builds them: a
-	// construction hook could fold a literal of a statement still to be
-	// read.
-	use_hooks_guard<node> hooks_off(false);
-	bool changed = false;
-	for (tref& c : conjs) {
-		const auto& t = tau::get(c);
-		if (!t.child_is(tau::wff_always)) continue;
-		tref body = t[0].first();
-		// a lag on a program-set stream starts no clause later
-		// (body_max_lookback)
-		trefs io_vars;
-		for (tref v : tau::get(body).select_top(
-			is_child<node, tau::io_var>))
-			if (!is_program_set_stream(get_var_name<node>(v)))
-				io_vars.push_back(v);
-		if (get_max_shift<node>(io_vars) >= warm_up) continue;
-		tref marker = tau::build_bf_eq_0(build_out_var_at_t_minus<node>(
-			"o__warmup", static_cast<size_t>(warm_up),
-			get_ba_type_id<node>(bool_carrier_type<node>()),
-			relative_time_variable<node>(body)));
-		c = tau::build_wff_always(tau::build_wff_and(body, marker));
-		changed = true;
-	}
-	return changed ? tau::build_wff_and(conjs) : fm;
-}
-
 // With one bit in each direction and one previous step, the game
 // remembers just four possible pairs besides the outstanding goals.
 // Avoid building a quantified continuation for every subset of goals.
@@ -4206,7 +4163,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// game starts them earlier, where a fixed read of the clause can
 		// conflict with them although they hold from the warm-up on.
 		auto realizable = is_ltl_aba_realizable<node>(
-			always_statements_from_warm_up<node>(fm, clause_aw_warm_up),
+			clause_aw_warm_up ? fixpoint_route_detail::always_statements_from<
+				node>(fm, start_time + clause_aw_warm_up) : fm,
 			start_time, output);
 		// Only a game that could not run at all (no ltlsynt, or a build
 		// that starts no programs: code::not_found) falls back: any other
