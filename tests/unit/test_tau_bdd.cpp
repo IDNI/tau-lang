@@ -4,6 +4,8 @@
 #include "test_Bool_helpers.h"
 #include "tau_bdd.h"
 #include "global_limits.h"
+#include "tau_memory_budget.h"
+#include <stdexcept>
 
 using namespace idni::tau_lang;
 
@@ -1845,5 +1847,64 @@ TEST_SUITE("BDD decision nodes poll the limits") {
 		}) == limit_kind::time );
 		// the same conjunction, asked again, is answered
 		CHECK((bdd::bdd_and(a, b) != bdd::F));
+	}
+}
+
+TEST_SUITE("Stored term diagrams") {
+	using bdd = tau_term_bdd<node_t>;
+	using hbdd = term_handle<node_t>;
+
+	TEST_CASE("clearing caches preserves the diagram until the term is collected") {
+		const tref term = hbdd::convert_to_tau_node(pbf("xy"));
+		const size_t id = hbdd::key_of(term);
+		const hbdd::intern_key_t key{ hbdd::convert_to_handle(term),
+			find_ba_type<node_t>(term) };
+		{
+			const htref pin = tau::geth(term);
+			tau::clear_caches();
+			REQUIRE(hbdd::U.contains(id));
+			CHECK(hbdd::convert_to_handle(term) == key.first);
+			CHECK(hbdd::convert_to_tau_node(key.first, key.second) == term);
+			tau::gc();
+			CHECK(bdd::build_bdd(term) == key.first.get());
+		}
+		tau::gc();
+		CHECK_FALSE(hbdd::U.contains(id));
+		CHECK_FALSE(hbdd::I.contains(key));
+	}
+
+	TEST_CASE("a timed out quantification can be retried on the stored term") {
+		const tref term = hbdd::convert_to_tau_node(pbf("xy"));
+		trefs xs{ pvar("x") };
+		auto quantify = [&] { return hbdd::convert_to_handle(term).bdd_ex(xs); };
+		auto late = with_budget<node_t>([&] {
+			limits().deadline = limits_state::clock::now();
+			return result<bool>{ quantify().get() == bdd::T };
+		});
+		REQUIRE(late.has_error());
+		REQUIRE(hbdd::U.contains(hbdd::key_of(term)));
+		// For y = 0 neither x works, and for y = 1 take x = 1.
+		CHECK(quantify().get() == bdd::build_bdd(pbf("y")));
+	}
+
+	TEST_CASE("a limit while minting an id leaves no diagram without a node") {
+		const tref plain = bbf(741);
+		const hbdd h = hbdd::build(plain);
+		const size_t type = find_ba_type<node_t>(plain);
+		REQUIRE_FALSE(hbdd::I.contains(hbdd::intern_key_t{ h, type }));
+		const size_t before = hbdd::U.size();
+		CHECK(past_the_time_limit([&] {
+			(void) hbdd::convert_to_tau_node(h, type);
+		}) == limit_kind::time);
+		CHECK(hbdd::U.size() == before);
+	}
+
+	TEST_CASE("a missing id fails both reads of the stored diagram") {
+		const tref term = hbdd::convert_to_tau_node(pbf("xy"));
+		auto entry = hbdd::U.extract(hbdd::key_of(term));
+		REQUIRE_FALSE(entry.empty());
+		CHECK_THROWS_AS(hbdd::convert_to_handle(term), std::out_of_range);
+		CHECK_THROWS_AS(bdd::build_bdd(tau::get(term).first()), std::out_of_range);
+		hbdd::U.insert(std::move(entry));
 	}
 }
