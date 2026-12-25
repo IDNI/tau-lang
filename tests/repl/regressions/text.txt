@@ -67,10 +67,22 @@ result_that_is_one_variable_keeps_its_type
 	right text %1: x:sbf\n
 	> n x:sbf | x
 
-# The rule of o2 says o2 = o1, which gives way at the step of the update.
+# The rules together say that o2 is 1, and that holds on beside the update.
 run_says_which_rule_gives_way
 	right o1 1 0 0
+	right text the old rule of o1 gives way to the new one\.\nThe rules of u and o2 hold at every step
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = o1[t]:bv[1])
+	> G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# With the option the rules count as they are written: that of o2 says o2 = o1, which gives
+# way at the step of the update.
+run_says_which_rule_as_written_gives_way
+	right o1 1 0 0
 	right no rules? of [^\n]*o2[^\n]* holds? at every step
+	> set revision-by-rule on
 	> i0:tau := in console
 	> run 3 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = o1[t]:bv[1])
 	> G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)
