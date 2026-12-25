@@ -149,6 +149,7 @@ that was accepted, or gives it another meaning.
 ### Fixed
 
 - A call in a `{ }:tau` constant means the nearest definition of its name, as outside braces, also where the call stands in the body of another definition. After `foo(x:sbf) := x = 1` and `bar(x:sbf) := foo(x)`, `sat foo(x:sbf) := x = 0. { G bar(0:sbf) }:tau != 0` is T, since `bar` calls the `foo` of the command. It was F: the constant took the `foo` of the session. A constant inside another one can call a definition of the command, which was refused as not closed. (PRs: none / Issues: none)
+- A question that calls a fixed point whose steps ask for it again ends, and is refused: `sat r(<:c>:sbf)` with `r[0](x:sbf) := T` and `r[n](x:sbf) := x = 0 && r(x)` had no end. (PRs: none / Issues: none)
 - A definition that the command does not call no longer refuses a command with a `{ }:tau` constant that calls another one. (PRs: none / Issues: none)
 - A definition that hands a constant, a stream or a compound term on to another call, `f[n](x:sbf):sbf := f[n-1](0:sbf)` or `p() := G q(o3[t]:sbf)`, is applied like one that hands on its parameter. `valid f(0:sbf) = 1` with `f[0](x:sbf):sbf := 1` did not end, and `valid {p()}:tau = 0` and an update with the value `{p()}:tau` were refused as not closed, with `q(x:sbf) := x = 0`. (PRs: none / Issues: none)
 - A fixed point call whose steps loop at a name without a definition is kept also with `fallback first` and `fallback last`: `p[0]() := T. p[n]() := !p[n-1]() || (u(0:sbf) = 0:sbf). normalize p() fallback first` gave T. (PRs: none / Issues: none)

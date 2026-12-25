@@ -2464,6 +2464,28 @@ constant_with_its_own_definition_follows_a_redefinition
 	> foo(x:sbf) := x = 0
 	> sat a() != 0
 
+# Every step of r after the first asks for the fixed point of r, so there is none. The
+# question ends all the same.
+fixed_point_that_each_step_asks_for
+	right refused
+	> r[0](x:sbf) := T
+	> r[n](x:sbf) := x = 0 && r(x)
+	> sat r(<:c>:sbf)
+
+fixed_point_of_a_term_that_each_step_asks_for
+	right refused
+	> h[0](x:sbf):sbf := 0
+	> h[n](x:sbf):sbf := h(x) & x
+	> sat h(<:c>:sbf) = 0
+
+# The same through a definition without an index.
+fixed_point_that_each_step_asks_for_through_a_definition
+	right refused
+	> r[0](x:sbf) := T
+	> r[n](x:sbf) := x = 0 && s(x)
+	> s(x:sbf) := r(x)
+	> sat r(<:c>:sbf)
+
 # The value of u() fallback c is c where u loops, so the two calls of round 0 can differ.
 # Every later round is T.
 two_fallbacks_of_an_unknown_call_are_two_values
