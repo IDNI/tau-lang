@@ -1808,7 +1808,7 @@ specification_variables<node> variables_as_written(tref spec,
 	std::map<size_t, tref> applied;
 	auto calls = [&](tref n) {
 		std::vector<rr_sig> refs;
-		if (n) pre_order<node>(n).visit_unique([&](tref x) {
+		auto look = [&](tref x) {
 			const auto& t = tau::get(x);
 			if (t.is(tau::ref)) refs.push_back(get_rr_sig<node>(x));
 			if (!t.is(tau::bf_ref)) return true;
@@ -1822,7 +1822,8 @@ specification_variables<node> variables_as_written(tref spec,
 			} else if (second_order::function_call_name<node>(call))
 				applied.try_emplace(tau::get(call)[0].get_string_id(), call);
 			return true;
-		});
+		};
+		if (n) pre_order<node>(n).visit_unique(look);
 		return refs;
 	};
 	for (size_t i : definitions_reached<node>(calls(main), all, calls)) {
