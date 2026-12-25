@@ -424,7 +424,6 @@ tref to_nnf(tref fm);
  *   4. Formula-level Boole decomposition (`rec_boole_decomposition`) over the
  *      atoms `is_atomic_bdd_var` selects outside quantifiers, sorted by
  *      `atm_formula_order_for_simplification`; skipped when there are none.
- *      Of equations that say the same, as `c = 1` and `c' = 0`, one stays.
  * Finally applies `to_nnf` and `simplify_using_equality`. Results and their
  * reports are memoized when `TAU_CACHE` is defined.
  * @tparam node Tree node type.
