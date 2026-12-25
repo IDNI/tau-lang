@@ -1490,9 +1490,11 @@ read_before_step_0_two_calls_deep
 	> a(x:bv[2],y:bv[2]):bv[2] := a(x - {1},y)
 	> sat G (a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
 
+# The calls of a formula with a time constraint are written out first. No other rule may
+# take a call there in the place of a head that is refused.
 head_with_the_index_n_minus_0_beside_a_guard
 	right refused
-	open
+	right text offset shift
 	> g[n-0](x:sbf) := F
 	> g[n](x:sbf) := o1[t-1]:sbf = x
 	> sat G ([t > 0] -> g[0](0:sbf))
