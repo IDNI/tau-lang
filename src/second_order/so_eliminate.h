@@ -129,10 +129,6 @@ struct elimination_stats {
 		failed = 0;
 };
 
-/// The most arguments a function may have. Whether a formula is accepted
-/// depends on this and never on how hard it is.
-inline constexpr unsigned max_arity = 16;
-
 struct eliminator {
 	using options = elimination_options;
 	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}

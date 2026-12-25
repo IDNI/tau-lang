@@ -78,11 +78,6 @@
 
 namespace idni::tau_lang::second_order {
 
-/// The most arguments a function may have, those of its values included when
-/// they are functions. It is checked where the function is bound, so that
-/// whether a formula is accepted never depends on how hard it is.
-inline constexpr size_t max_arguments = 16;
-
 inline std::string function_arity(size_t n) {
 	return "[" + std::to_string(n) + "->1]";
 }

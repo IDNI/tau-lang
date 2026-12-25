@@ -236,11 +236,6 @@ struct operator_syntax : function_syntax<node> {
 		if (!s.functions) { s.n = 0; return s; }
 		if (!s.n) fail("the type of the operator " + name + " says a function "
 			"without its number of arguments: write it, as in bf<sbf>[1->1]");
-		if (s.n > max_arguments) {
-			fail("a function has at most " + std::to_string(max_arguments)
-				+ " arguments, also in the type of the operator " + name);
-			s.n = 1;
-		}
 		s.base = s.bits ? named_type("sbf") : inner;
 		if (inner && (tau::get(inner).get_string() == "bf"
 			|| (tau::get(inner).get_string() == "sbf" && inner_number(inner))))
@@ -1119,13 +1114,6 @@ struct operator_linker : operator_syntax<node> {
 			this->check_scalars(e.name, e.kind, D, C);
 			set_base(e.range, scalar(D, C));
 		}
-		// a table of the others has a value for each pair of points
-		else if (!by_substitution(e) && D.n + C.n > max_arguments) {
-			fail("the functions in the type of the operator " + e.name + " have "
-				+ std::to_string(D.n + C.n) + " arguments together, those it "
-				"takes and those it gives: they are at most "
-				+ std::to_string(max_arguments));
-		}
 	}
 	/// The variables that a quantifier over the operator @p e binds, and what is
 	/// asked of them. Its uses have now supplied any further type information.
@@ -1250,13 +1238,6 @@ struct operator_linker : operator_syntax<node> {
 			trefs args{ rec(c.second()) };
 			for (tref g : c[0].children())
 				if (tau::get(g).is(tau::bf)) args.push_back(rec(g));
-			if (args.size() - 1 > max_arguments) {
-				fail("a function has at most " + std::to_string(max_arguments)
-					+ " arguments, and " + text(t) + " puts "
-					+ std::to_string(args.size() - 1) + " functions in their "
-					"place");
-				return t;
-			}
 			return fn::build(term_tuple, args.size() - 1, 0, args);
 		}
 		if (c.child_is(tau::lh_op)) {
@@ -1275,12 +1256,6 @@ struct operator_linker : operator_syntax<node> {
 				return t;
 			}
 			this->check_scalars(name, "lh", D, C);
-			if (D.n + C.n > max_arguments) {
-				fail("the kernel " + name + " takes " + std::to_string(D.n + C.n)
-					+ " arguments: a function has at most "
-					+ std::to_string(max_arguments));
-				return t;
-			}
 			// over 0 and 1 on both sides it is a relation of points: the
 			// linker of functions checks it (operator_term)
 			trefs kernel{ tau::get(tau::source, tau::get(source).get_string()) };

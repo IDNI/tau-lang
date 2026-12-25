@@ -526,13 +526,6 @@ struct linker : function_syntax<node> {
 		}
 		if (k && *k != dims[0]) fail(e.name + " takes " + std::to_string(dims[0])
 			+ " argument(s), but is applied to " + std::to_string(*k));
-		if (points(dims) > max_arguments) {
-			fail(e.name + " takes " + std::to_string(points(dims))
-				+ " arguments in all: a function has at most "
-				+ std::to_string(max_arguments) + ", since it is given by its "
-				"values at the 2^n tuples of 0 and 1");
-			dims.assign(1, 1);
-		}
 		e.fn = true;
 		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;

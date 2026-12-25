@@ -42,7 +42,7 @@ result<tref> resolve_values(tref n);
 
 /// @p phi without its quantifiers over functions; @p phi itself when it has
 /// none. An error when a function ranges over a type that is no Boolean
-/// algebra, or has more arguments than its coefficients can be written for.
+/// algebra.
 template <NodeType node>
 result<tref> eliminate_functions(tref phi);
 
@@ -72,8 +72,7 @@ struct asked_functions {
 		return functions.empty() && splits.empty() && unused.empty(); }
 };
 
-/// Takes the free functions out of @p phi. An error when one has too many
-/// arguments for its coefficients to be written.
+/// Takes the free functions out of @p phi.
 template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi);
 
