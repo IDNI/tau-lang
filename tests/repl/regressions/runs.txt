@@ -1108,6 +1108,13 @@ string_beside_a_comparison_that_is_off
 	right text o1\[0\] := #x00\n.*o1\[1\] := #x00\n
 	> run 2 steps always ([t > 0] -> o1[t]:str != { "" }:str)
 
+# Only o2 reads its last string. The first string outside "a" is still
+# the empty string at the second step of o1.
+one_string_rule_looks_back_the_other_does_not
+	right text o1\[0\] := ""\n.*o1\[1\] := ""\n
+	right text o2\[0\] := ""\n.*o2\[1\] := #x00\n
+	> run 2 steps G (o1[t]:str != { "a" }:str && ([t > 0] -> o2[t]:str != o2[t-1]:str))
+
 # A string is chosen before a number, whatever their names are.
 string_chosen_before_a_number
 	right o1 1 1
@@ -1380,3 +1387,24 @@ chain_of_outputs_each_under_its_own_condition
 	> i13:bv[1] := in file("i13")
 	> i14:bv[1] := in file("i14")
 	> run 2 steps G (o1[t]:bv[1] = i1[t]:bv[1] && (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = o1[t]:bv[1]) && (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = o2[t]:bv[1]) && (i4[t]:bv[1] = 1 -> o4[t]:bv[1] = o3[t]:bv[1]) && (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = o4[t]:bv[1]) && (i6[t]:bv[1] = 1 -> o6[t]:bv[1] = o5[t]:bv[1]) && (i7[t]:bv[1] = 1 -> o7[t]:bv[1] = o6[t]:bv[1]) && (i8[t]:bv[1] = 1 -> o8[t]:bv[1] = o7[t]:bv[1]) && (i9[t]:bv[1] = 1 -> o9[t]:bv[1] = o8[t]:bv[1]) && (i10[t]:bv[1] = 1 -> o10[t]:bv[1] = o9[t]:bv[1]) && (i11[t]:bv[1] = 1 -> o11[t]:bv[1] = o10[t]:bv[1]) && (i12[t]:bv[1] = 1 -> o12[t]:bv[1] = o11[t]:bv[1]) && (i13[t]:bv[1] = 1 -> o13[t]:bv[1] = o12[t]:bv[1]) && (i14[t]:bv[1] = 1 -> o14[t]:bv[1] = o13[t]:bv[1]))
+
+# i2[0] fills the union at step 1. The next line gives i2[1], which
+# leaves the value of step 2 to i1[2].
+union_decided_by_a_previous_input_takes_no_line_for_the_other
+	right o1 x 1 0
+	right no i1\[1\] :
+	right text i1\[2\] : sbf
+	> run 3 steps G (o1[t+1]:sbf = i1[t+1]:sbf | i2[t]:sbf)
+	> 1
+	> 0
+	> 0
+	> 1
+
+# A name and step introduce a value. q is outside the numbers of bv[8].
+a_named_quit_word_is_a_refused_number
+	right text failed to parse the input value
+	right no no more input
+	right text o1\[0\] := 5
+	> run 1 step G (o1[t]:bv[8] = i1[t]:bv[8])
+	> i1[0] := q
+	> 5

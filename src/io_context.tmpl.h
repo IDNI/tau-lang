@@ -218,6 +218,7 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	auto& named = stdin_named_lines();
 	std::optional<std::string> result = named.take(name, time_point);
 	const bool given_before = result.has_value();
+	by_name = given_before;
 	bool shown = term::is_tty();
 	if (given_before) std::cout << *result << "\n";
 	else while (true) {
@@ -227,6 +228,7 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 		auto line = result ? named.read(*result) : std::nullopt;
 		if (!line) break;
 		if (line->stream == name && line->step == time_point) {
+			by_name = true;
 			result = std::move(line->value);
 			break;
 		}

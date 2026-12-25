@@ -5222,3 +5222,38 @@ update_beside_two_sides_with_a_since_in_a_since
 	> F
 	> F
 	> F
+
+# From its own step 0 on O ([t = 0]) is true, so the update asks o1 = 1 at every step, as G (o1 = 1) does. The side with
+# o1 = 0 cannot go on beside it, and the other one comes back.
+update_that_asks_always_the_same_through_a_past_operator
+	right o1 x x 0 0 0 1 1 1
+	right o2 x x 0 0 0 1 1 1
+	> i0 : tau := in console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 8 steps G (u[t]:tau = i0[t]:tau)
+	> F
+	> { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 <-> O ([t = 0]))
+	> F
+	> F
+	> F
+
+# The first side is played, and from step 4 on it asks o1 = 1 for ever. So it cannot go on beside o1 = 0.
+played_side_that_can_no_longer_go_on
+	right o1 x x 0 0 1 0 0 0
+	right o2 x x 0 0 0 1 1 1
+	> i0 : tau := in console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 8 steps G (u[t]:tau = i0[t]:tau)
+	> F
+	> { G ((o1[t]:bv[1] = 1 <-> O ([t = 2])) && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F

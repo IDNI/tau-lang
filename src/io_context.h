@@ -89,6 +89,8 @@ struct serialized_constant_input_stream {
 	/// Whether its values are typed: one that is refused can be asked for again,
 	/// and a step reads the streams whose values are not before it asks.
 	virtual bool asks_again() const { return false; }
+	/// Only a bare answer at a prompt can still be a command.
+	virtual bool bare_answer() const { return false; }
 };
 
 /**
@@ -161,6 +163,7 @@ using output_streams_remap = std::map<std::string,
 struct console_input_stream : public serialized_constant_input_stream {
 	virtual ~console_input_stream() = default;
 	virtual bool asks_again() const override { return true; }
+	bool bare_answer() const override { return true; }
 	/** @brief Rebuild by returning a new `console_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief The oldest value that was kept (console_named_lines::values),
@@ -266,6 +269,7 @@ struct console_prompt_input_stream : public console_input_stream {
 	console_prompt_input_stream(const std::string& name,
 		size_t label_width = 0);
 	virtual ~console_prompt_input_stream() = default;
+	bool bare_answer() const override { return !by_name; }
 	/** @brief Rebuild by returning a new `console_prompt_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	using console_input_stream::get;
@@ -279,6 +283,7 @@ struct console_prompt_input_stream : public console_input_stream {
 private:
 	std::string name;
 	size_t label_width;
+	bool by_name = false;
 	/// The value last read and its step: a step entered again, as after
 	/// another stream's value was refused, does not ask for it again.
 	std::optional<std::pair<size_t, std::string>> delivered;

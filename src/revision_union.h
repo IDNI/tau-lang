@@ -127,6 +127,33 @@ std::optional<std::vector<std::pair<trefs, size_t>>> side_by_side(
 	}
 }
 
+/// The update holds all along, including the equations of the memory of
+/// every way. The older rule need only hold from some step on.
+template <NodeType node>
+tref continuation_of_way(tref older, const std::vector<asked_steps>& by,
+	int_t start, const value_before& played)
+{
+	using tau = tree<node>;
+	int_t back = 0;
+	for (const auto& x : by)
+		back = std::max(back, get_deepest_lookback<node>(x.asks));
+	if (!back) {
+		// Every window of the repeating rule can be reached afresh.
+		const tref last = build_wff_and<node>(older, by.back().asks);
+		const auto depth = get_deepest_lookback<node>(last);
+		return tau::build_wff_always(depth ? body_asking<node>(
+			{ { tau::_T(), static_cast<size_t>(depth) }, { last } }, 0) : last);
+	}
+	const auto rows = side_by_side<node>({ by }, start, played, true);
+	if (!rows) return nullptr;
+	// Start after the lookback. The first rows already have the values
+	// played in place of every read before the start.
+	std::vector<asked_steps> steps{ { tau::_T(), static_cast<size_t>(back) } };
+	for (const auto& [asks, times] : *rows) steps.push_back({ asks.front(), times });
+	return build_wff_and<node>(tau::build_wff_always(body_asking<node>(steps, 0)),
+		tau::build_wff_sometimes(tau::build_wff_always(older)));
+}
+
 /// Ways of rules, each with a way of the update.
 using way_pairs = std::vector<std::pair<size_t, size_t>>;
 

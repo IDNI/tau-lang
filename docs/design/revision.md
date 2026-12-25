@@ -159,6 +159,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   o1 = 1 goes on with o2 = 0, and no rule gives way. A way can go on when it and the update
   have a common play from some step on for some inputs. So one that gives way at a few steps
   can, and a way that a step has broken does not take its place for leaving more.
+  The update and the rules of the memory bits hold from the first step of the
+  continuation. Only the older rule can wait. In particular, `O ([t = 0])`
+  starts true and stays true, even though its last equation alone would let
+  it stay false.
   What a way remembers through a past operator is read from the step that the way came with
   (`rule_ways::from`), and carried along as for the rules that run when the run drops steps.
   The bits of all ways stand in each of them, since what was played tells them, whichever way it was.
@@ -304,7 +308,9 @@ candidate is decided as a whole, so "psi where phi had an answer" is no candidat
 alone it would be the update, played at every step.
 
 An update is applied only when it has a program *from the values the run played*, not
-only from a start of its own.
+only from a start of its own. When reading the steps played leaves `F`, the run
+reports that refusal before deciding which rules the update touches. For example,
+one earlier zero rules out `G H (o1[t] = 1)` whatever rule produced the zero.
 
 **A question after given steps** (`realizable U after H`). The question is the one a run
 asks of an update, so it is asked there: a run that asks nothing is given the values of `H` as
