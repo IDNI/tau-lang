@@ -44,7 +44,6 @@ update_with_a_part_of_two_values_brings_one_value_of_their_name
 
 # At step 1 the update asks nothing, so o5 = i2 = 1; then it keeps its value.
 rule_of_two_cases_ahead_keeps_its_first_step
-	open
 	right o5 1 1 1 1 1
 	input i2 1 1 0 0 0
 	> i0:tau := in console
@@ -322,7 +321,6 @@ keep_the_value_then_an_exception
 
 # The counter is about o3 alone.
 counter_with_a_bound_beside_an_equivalence
-	open
 	slow
 	right o5 1 0 1 1 0
 	right o3 x 0 1 2 3
@@ -340,7 +338,6 @@ counter_with_a_bound_beside_an_equivalence
 
 # o7 = 0 breaks only the rule of o7.
 third_update_breaks_only_the_rule_it_speaks_of
-	open
 	right o5 0 0 0 0 1 1 1 1 1
 	right o6 x x 0 0 0 1 1 1 1
 	right o7 x x x 0 0 0 0 0 0
@@ -1262,7 +1259,6 @@ exception_kept_by_a_look_back
 
 # o1 keeps its 1.
 rule_beside_a_since_that_reads_ahead
-	open
 	right o1 1 1 1 1
 	input i2 1 1 1 1
 	> i0 : tau := in console
@@ -1275,7 +1271,6 @@ rule_beside_a_since_that_reads_ahead
 
 # A run with u = 1 goes on.
 update_value_1_in_two_parts_played_apart
-	open
 	right text o3\[3\] :=
 	> i1 : tau := in console
 	> set ltl-compositional on
@@ -1329,7 +1324,6 @@ update_in_force_holds_after_a_second_one
 
 # o5 keeps the 1 the last update set.
 newest_rule_in_a_run_with_a_goal
-	open
 	right o5 x 0 0 1 1 1 1
 	> i1:tau := in console
 	> run 7 steps (always u[t] = i1[t]) && (sometimes o2[t]:bv[1] = 1)
@@ -1343,7 +1337,6 @@ newest_rule_in_a_run_with_a_goal
 
 # o1 is 0 only where o3 was 1 one step before.
 update_with_a_goal_leaves_a_rule_that_fits
-	open
 	right o1 1 1 0 0 1 0
 	right o3 0 1 1 0 1 0
 	input i2 0 0 0 0 0 0
@@ -2497,7 +2490,6 @@ update_that_reads_an_input_of_the_step_before_for_the_first_time
 # The rules say o4 = 0 and o1 = 0 after the first update, however they are
 # written, and o1 = 0 fits o4 = 1.
 rule_that_names_another_output_keeps_its_meaning
-	open
 	right o1 x 0 0 0
 	right o4 0 0 1 1
 	> i0:tau := in console
@@ -2521,7 +2513,6 @@ choice_that_a_step_has_decided_stays_decided_at_an_update
 
 # Step 3 of the rule differs from step 2, so the rule meets the goal by itself.
 goal_that_the_rule_meets_against_a_played_value
-	open
 	right o2 0 0 0 1 1 1 1 1
 	> i0:tau := in console
 	> run 8 steps G(u[t] = i0[t]) && G([t > 2] -> o2[t]:bv[1] = 1) && G([t < 3] -> o2[t]:bv[1] = 0)
@@ -2573,7 +2564,6 @@ step_without_an_update_prints_no_warning
 
 # t = 0 of the update is step 1, so o1 = 1 begins at step 3.
 update_with_a_clock_and_a_goal_that_fit_says_nothing_wrong
-	open
 	right o1 0 0 0 1 1
 	right no reduces to false
 	right no no alternative
@@ -2587,7 +2577,6 @@ update_with_a_clock_and_a_goal_that_fit_says_nothing_wrong
 
 # Nothing is new in the specification.
 update_that_repeats_the_rule_is_not_called_an_update
-	open
 	right o1 0 0 0
 	right no Updated specification
 	> i1:tau := in console

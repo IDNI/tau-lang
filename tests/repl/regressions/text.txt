@@ -52,7 +52,6 @@ result_that_is_one_variable_keeps_its_type
 
 # The rule of o2 says o2 = o1, which gives way at the step of the update.
 run_says_which_rule_gives_way
-	open
 	right o1 1 0 0
 	right no rules? of [^\n]*o2[^\n]* holds? at every step
 	> i0:tau := in console
