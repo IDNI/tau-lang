@@ -3645,7 +3645,13 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		subtree_map<node, tref> var_assignments;
 		subtree_map<node, subtree_set<node>> assignment_check;
 		auto assign = [&](tref n) {
-			if (!is<node, tau::bf_eq>(n)) return true;
+			const auto& eq = tau::get(n);
+			if (!eq.is(tau::bf_eq)) return true;
+			// Extracting x = t here would give every bitvector left free
+			// in t all ones. In plain solve the arithmetic partition uses
+			// that seed for pure equalities and the theory model for
+			// operations that survive normalization.
+			if (pack_type_has_arith_ops<node>(eq.get_ba_type())) return false;
 			auto [v, a] = variable_equation<node>(n);
 			if (v && check_var_assignment<node>(assignment_check, v, a))
 				normalize_and_add_assignment<node>(var_assignments, v, a);
@@ -3751,27 +3757,16 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		}
 		// Every type partition of the path is solved here: one whose
 		// atoms hold without a variable has the empty solution.
-		// Add variables defined by assignments to solution
 		for (auto& [v, a] : var_assignments) {
-			// Apply the found solutions
 			for (tref fv : get_free_vars<node>(a)) {
 				fv = tau::get(tau::bf, fv);
-				// Skip already solved variables
 				if (clause_solution.contains(fv)) continue;
-				const size_t fv_type = find_ba_type<node>(fv);
-				if (pack_type_is_non_aba_omcat<node>(fv_type))
-					if (tref pt = pack_zero_constant<node>(
-						fv_type); pt)
-					{
-						clause_solution.emplace(fv, pt);
-						continue;
-					}
-				if (options.mode != solver_mode::general)
-					clause_solution.emplace(fv,
-						pack_order_end<node>(fv_type,
-							options.mode == maximum));
-				else clause_solution.emplace(fv, tau::_1(
-					find_ba_type<node>(fv)));
+				const size_t type = find_ba_type<node>(fv);
+				tref value = pack_type_is_non_aba_omcat<node>(type)
+					? pack_zero_constant<node>(type) : nullptr;
+				if (!value) value = options.mode == general ? tau::_1(type)
+					: pack_order_end<node>(type, options.mode == maximum);
+				clause_solution.emplace(fv, value);
 			}
 			a = rewriter::replace<node>(a, clause_solution);
 			TAU_TRY(a, bf_reduced_dnf<node>(a));

@@ -14,6 +14,62 @@ solution_of_equal_variables_with_widening
 	> set bv-widening on
 	> solve x:bv[2] = y:bv[2] && y = {2}:bv[2]
 
+# Plain solve starts a pure equality at all ones, 3 in two bits.
+solve_pick_equal_variables
+	right text x := \{ 3 \}:bv\[2\]
+	right text u := \{ 3 \}:bv\[2\]
+	> solve x:bv[2] = u:bv[2]
+
+# Adding zero leaves the same equality.
+solve_pick_sum_reduced_to_a_variable
+	right text x := \{ 3 \}:bv\[2\]
+	right text u := \{ 3 \}:bv\[2\]
+	> solve x:bv[2] = {0}:bv[2] + u:bv[2]
+
+# The difference survives. Keep the arithmetic model with u = 0.
+solve_pick_zero_minus_a_variable
+	right text x := \{ 0 \}:bv\[2\]
+	right text u := \{ 0 \}:bv\[2\]
+	> solve x:bv[2] = {0}:bv[2] - u:bv[2]
+
+# With the same choice of u, 1 - u is 1.
+solve_pick_one_minus_a_variable
+	right text x := \{ 1 \}:bv\[2\]
+	right text u := \{ 0 \}:bv\[2\]
+	> solve x:bv[2] = {1}:bv[2] - u:bv[2]
+
+# Both inputs of the difference are zero. Equal nonzero inputs give the same x.
+solve_pick_both_inputs_of_a_difference
+	right text x := \{ 0 \}:bv\[8\]
+	right text u := \{ 0 \}:bv\[8\]
+	right text v := \{ 0 \}:bv\[8\]
+	> solve x:bv[8] = v:bv[8] - u:bv[8]
+
+# With v = 0 the mask gives 0, the same as 0 - 0.
+solve_pick_difference_equal_to_masked_bits
+	right text x := \{ 0 \}:bv\[2\]
+	right text y := \{ 0 \}:bv\[2\]
+	right text v := \{ 0 \}:bv\[2\]
+	> solve ({2}:bv[2] & v:bv[2]) = (x:bv[2] - y:bv[2])
+
+# Multiplication by 3 in two bits gives the same values as 0 - u.
+solve_pick_product_by_three
+	right text x := \{ 0 \}:bv\[2\]
+	right text u := \{ 0 \}:bv\[2\]
+	> solve x:bv[2] = u:bv[2] * {3}:bv[2]
+
+# The signed difference also keeps the arithmetic model with u = 0.
+solve_pick_signed_difference
+	right text x := \{ 0 \}:int\[4\]
+	right text u := \{ 0 \}:int\[4\]
+	> solve x:int[4] = {0}:int[4] - u:int[4]
+
+# An arithmetic model can use all ones too. In four bits 4 + 15 wraps to 3.
+solve_pick_sum_with_wraparound
+	right text x := \{ 4 \}:bv\[4\]
+	right text u := \{ 15 \}:bv\[4\]
+	> solve x:bv[4] + u:bv[4] = {3}:bv[4]
+
 # o1 = 1.
 product_with_the_input_that_is_not_0
 	right T
