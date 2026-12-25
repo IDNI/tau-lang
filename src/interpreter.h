@@ -498,6 +498,9 @@ template <NodeType node>
 struct api;
 template <NodeType node>
 struct checkpoint;
+// Defined in interpreter.tmpl.h.
+template <NodeType node>
+struct fold_run_history;
 
 /**
  * @brief Pluggable source of the solution `interpreter::step` commits each step.
@@ -725,6 +728,8 @@ struct rule_ways {
 	/// The numbers of the ways that a step played has broken (record_broken_ways). An
 	/// update goes over to one only where no other can go on.
 	std::set<size_t> broken;
+	/// The step that the past operators of the ways count from.
+	int_t from = 0;
 
 	bool shares(const std::set<std::string>& others) const {
 		return std::ranges::any_of(outputs, [&](const std::string& o) {
@@ -905,9 +910,9 @@ struct run_step {
 	run_history<node> history_;
 	/// The values of the past operators of the running specification at
 	/// the last step they were carried to, per operator and the step its
-	/// part started at (carry_past_operators); the handle keeps the
-	/// operator.
-	std::map<std::pair<tref, int_t>, std::pair<htref, carried_past>>
+	/// part started at (carry_past_operators), those of the ways that the run
+	/// does not play apart; the handle keeps the operator.
+	std::map<std::tuple<tref, int_t, bool>, std::pair<htref, carried_past>>
 		past_carry_;
 	/// The next step to execute.
 	int_t time_point = 0;
@@ -2224,8 +2229,19 @@ private:
 
 	/// @brief The running parts a revision reads with the steps before it
 	/// (read_history), each with the step it started at: what
-	/// plan_data_game_update revises, every part of a compositional run.
-	std::vector<std::pair<tref, int_t>> parts_read_by_revision();
+	/// plan_data_game_update revises, every part of a compositional run, and the
+	/// open ways that the run does not play.
+	struct part_read { tref fm; int_t anchor; bool open_way = false; };
+	std::vector<part_read> parts_read_by_revision();
+
+	/// @brief Reads formulas whose past operators count from step @p anchor, from
+	/// step @p start on, by the steps the run keeps from @p oldest on and the
+	/// values it carried (past_carry_). @p guess is asked for the truth of what
+	/// reads a value the run does not have (fold_run_history). In an open way
+	/// that is unknown: the way that the run plays did not ask for it.
+	fold_run_history<node> history_reader(int_t anchor, int_t start,
+		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
+		bool open_way) const;
 
 	/// @brief Carry the value of each past operator of the running parts
 	/// (parts_read_by_revision) to step @p step, from the value it
@@ -2247,8 +2263,10 @@ private:
 	/// nullptr for a read beyond retained history, and, where @p fm is an
 	/// update (@p update), when a past operator of it depends on a step that
 	/// does not exist or that the run has no value of: the warning names the
-	/// read. A failed LTL history computation returns its error instead.
-	result<tref> read_history(tref fm, int_t anchor, bool update = false);
+	/// read. So it is for a way that the run does not play, with no warning.
+	/// A failed LTL history computation returns its error instead.
+	enum class past_of { running, update, open_way };
+	result<tref> read_history(tref fm, int_t anchor, past_of what);
 
 	/// @brief Add the streams the run has to the streams of a revision. A
 	/// revision does not end a stream: the specification it builds on reads
