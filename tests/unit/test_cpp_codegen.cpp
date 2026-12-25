@@ -26,27 +26,31 @@ static hoa_automaton simple_mealy_echo() {
 	return a;
 }
 
+static void check_edge(const edge_desc& e, const std::vector<std::int8_t>& guard,
+	size_t dst)
+{
+	CHECK(e.guard == guard);
+	CHECK(e.dst == dst);
+}
+
 TEST_SUITE("cpp_codegen") {
 
 	TEST_CASE("emits valid C++ for echo spec") {
-		auto a = simple_mealy_echo();
-		auto d = build_program_desc_prop(a, {"i"}, {"o"}, "echo_ctrl").value();
+		auto d = build_program_desc_prop(simple_mealy_echo(), {"i"}, {"o"}, "echo_ctrl");
+		REQUIRE(d.has_value());
+		CHECK(d->class_name == "echo_ctrl");
+		REQUIRE(d->inputs.size() == 1);
+		REQUIRE(d->outputs.size() == 1);
+		CHECK(d->inputs[0].cpp_name == "i");
+		CHECK(d->outputs[0].cpp_name == "o");
+		CHECK(d->inputs[0].kind == field_kind::flag);
+		CHECK(d->outputs[0].kind == field_kind::flag);
+		REQUIRE(d->edges.size() == 1);
+		REQUIRE(d->edges[0].size() == 2);
+		check_edge(d->edges[0][0], {1, 1}, 0);
+		check_edge(d->edges[0][1], {-1, -1}, 0);
 		std::ostringstream os;
-		emit_program(d, os);
-		std::string s = os.str();
-		// Basic structural assertions.
-		CHECK(s.find("class echo_ctrl {") != std::string::npos);
-		CHECK(s.find("struct inputs") != std::string::npos);
-		CHECK(s.find("struct outputs") != std::string::npos);
-		CHECK(s.find("outputs step(const inputs&") != std::string::npos);
-		// Input and output identifiers.
-		CHECK(s.find("bool i") != std::string::npos);
-		CHECK(s.find("bool o") != std::string::npos);
-		// Dispatch logic uses the input.
-		CHECK(s.find("in.i") != std::string::npos);
-		// The strategy table carries the edges' guard/assignment literals.
-		CHECK(s.find("strat_.edges[0].push_back({{1,1}, 0});") != std::string::npos);
-		CHECK(s.find("strat_.edges[0].push_back({{-1,-1}, 0});") != std::string::npos);
+		CHECK(emit_program(*d, os).has_value());
 	}
 
 	TEST_CASE("emits ok=false fallback when no edge matches") {
@@ -69,17 +73,15 @@ TEST_SUITE("cpp_codegen") {
 		a.edges[1].push_back(hoa_edge{"!0&1", 2, false});
 		a.edges[2].push_back(hoa_edge{"1",    0, false});
 		a.state_accepting = {false, false, false};
-		auto d = build_program_desc_prop(a, {"i"}, {"o"}).value();
-		CHECK(d.num_states == 3);
-		REQUIRE(d.edges.size() == 3);
-		CHECK(d.edges[0].size() == 1);
-		CHECK(d.edges[0][0].dst == 1);
-		CHECK(d.edges[1][0].dst == 2);
-		CHECK(d.edges[2][0].dst == 0);
-		std::ostringstream os;
-		emit_program(d, os);
-		std::string s = os.str();
-		CHECK(s.find("strat_.num_states = 3") != std::string::npos);
+		auto d = build_program_desc_prop(a, {"i"}, {"o"});
+		REQUIRE(d.has_value());
+		CHECK(d->num_states == 3);
+		CHECK(d->initial_state == 0);
+		REQUIRE(d->edges.size() == 3);
+		for (const auto& row : d->edges) REQUIRE(row.size() == 1);
+		check_edge(d->edges[0][0], {1, 1}, 1);
+		check_edge(d->edges[1][0], {-1, 1}, 2);
+		check_edge(d->edges[2][0], {0, 1}, 0);
 	}
 }
 
@@ -93,8 +95,7 @@ TEST_SUITE("cpp_codegen") {
 //   "(0|1)" → the leading '(' fails the isdigit test and the whole conjunct is
 //             dropped, silently widening the guard to `true`.
 // Spot prints strategy edge labels as sums of products, so both shapes are
-// real.  The assertions below are on the EMITTED TEXT, so they survive any
-// choice of internal representation.
+// real.
 
 TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 
@@ -193,18 +194,18 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(codegen_detail::table_edge_count(a) == 3);
 	}
 
-	// Regression guard: flat conjunctions must keep emitting exactly what they
-	// did before the consolidation.
 	TEST_CASE("[LG4-03] flat conjunctive guards unchanged") {
 		auto a = two_input_one_output("0&!1&2");
-		std::ostringstream os;
-		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Flat").value();
-		emit_program(d, os);
-		std::string s = os.str();
-		// Flag-only prop emission bakes guard polarity into the strategy
-		// table's ints, not a textual "!in.iN" conditional.
-		CHECK(s.find("strat_.edges[0].push_back({{1,-1,1}, 0});") != std::string::npos);
-		CHECK(s.find("o.o = true") != std::string::npos);
+		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Flat");
+		REQUIRE(d.has_value());
+		REQUIRE(d->inputs.size() == 2);
+		CHECK(d->inputs[0].prop == "i0");
+		CHECK(d->inputs[1].prop == "i1");
+		REQUIRE(d->outputs.size() == 1);
+		CHECK(d->outputs[0].prop == "o");
+		REQUIRE(d->edges.size() == 1);
+		REQUIRE(d->edges[0].size() == 1);
+		check_edge(d->edges[0][0], {1, -1, 1}, 0);
 	}
 
 	// Each disjunct starts with all slots free. An unlisted AP is an
@@ -269,81 +270,7 @@ TEST_SUITE("cpp_codegen sanitize") {
 	}
 }
 
-// A hand-built program_desc reaches the emitter's shapes no small spec
-// synthesizes: step guards next to inputs, a witness output beside a flag.
 TEST_SUITE("cpp_codegen emit_program from a program_desc") {
-
-	TEST_CASE("a flag-only program linking tau matches its step guards") {
-		program_desc d;
-		d.class_name = "Stepped";
-		d.num_states = 1;
-		d.inputs = { { "i", "i", field_kind::flag } };
-		d.outputs = { { "o", "o", field_kind::flag } };
-		d.step_guard_ks = { 3 };
-		d.needs_tau_link = true;
-		d.edges.resize(1);
-		edge_desc e;
-		e.guard = { 1, -1, 1 };
-		d.edges[0].push_back(e);
-		std::ostringstream os;
-		auto r = emit_program(d, os);
-		REQUIRE(r.has_value());
-		const std::string s = os.str();
-		CHECK(has(s, "#include \"codegen_strategy.h\""));
-		CHECK(has(s, "namespace tau_codegen_detail = ::idni::tau_lang::codegen;"));
-		CHECK(!has(s, "namespace tau_codegen_detail {"));
-		CHECK(has(s, "\"__step_ge3\","));
-		// the guard's slots, in the order codegen_strategy.h documents:
-		// the input, the step guard, the flag output
-		const size_t aps = s.find("program_aps()");
-		REQUIRE(aps != std::string::npos);
-		const size_t input = s.find("\"i\",", aps);
-		const size_t step_guard = s.find("\"__step_ge3\",", aps);
-		const size_t flag = s.find("\"o\",", aps);
-		CHECK(input < step_guard);
-		CHECK(step_guard < flag);
-		CHECK(flag != std::string::npos);
-		CHECK(has(s, "ap[1] = step_ >= 3;"));
-		CHECK(has(s, "++step_;"));
-		CHECK(has(s, "std::size_t step_ = 0;"));
-		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
-	}
-
-	TEST_CASE("a witness-bearing program uses the same guard slots as a flag") {
-		program_desc d;
-		d.class_name = "Mixed";
-		d.num_states = 1;
-		d.inputs = { { "i", "i", field_kind::flag } };
-		d.outputs = { { "f", "f", field_kind::flag },
-			{ "w", "w", field_kind::witness } };
-		d.step_guard_ks = { 2 };
-		d.needs_tau_link = true;
-		d.edges.resize(1);
-		edge_desc e0;
-		e0.guard = { 1, -1, 1 };
-		e0.witness_ctors = { { "w", "make_w()" } };
-		edge_desc e1;
-		e1.guard = { -1, 1, -1 };
-		edge_desc e2;
-		e2.guard = { 0, 0, 0 };
-		d.edges[0] = { e0, e1, e2 };
-		std::ostringstream os;
-		auto r = emit_program(d, os);
-		REQUIRE(r.has_value());
-		const std::string s = os.str();
-		CHECK(has(s, "ap[0] = in.i;"));
-		CHECK(has(s, "ap[1] = step_ >= 2;"));
-		CHECK(has(s, "strat_.edges[0].push_back({{1,-1,1}, 0});"));
-		CHECK(has(s, "strat_.edges[0].push_back({{-1,1,-1}, 0});"));
-		CHECK(has(s, "strat_.edges[0].push_back({{0,0,0}, 0});"));
-		CHECK(has(s, "bool f = false;"));
-		CHECK(has(s, "if (e->guard[2] == 1) o.f = true;"));
-		CHECK(has(s, "static const tref v = make_w();"));
-		CHECK(has(s, "o.w = v;"));
-		CHECK(has(s, "{w0,},\n\t\t\t{},\n\t\t\t{},"));
-		CHECK(has(s, "++step_;"));
-		CHECK(has(s, "std::size_t step_ = 0;"));
-	}
 
 	// An edge names a witness by the prop of its output, and the witness
 	// sets that output's member.

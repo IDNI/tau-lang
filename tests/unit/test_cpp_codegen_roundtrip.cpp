@@ -121,6 +121,77 @@ std::string compile_and_run(const std::string& header_src,
 
 TEST_SUITE("cpp_codegen_roundtrip") {
 
+	TEST_CASE("a flag-only program linking tau matches its step guards"
+		* doctest::skip(!has_cxx())) {
+		program_desc d;
+		d.class_name = "Stepped";
+		d.num_states = 1;
+		d.inputs = {{"i", "i"}};
+		d.outputs = {{"o", "o"}};
+		d.step_guard_ks = {3};
+		d.needs_tau_link = true;
+		edge_desc e;
+		e.guard = {1, -1, 1};
+		d.edges = {{e}};
+		std::ostringstream os;
+		REQUIRE(emit_program(d, os).has_value());
+		auto src = std::filesystem::path(__FILE__).parent_path()
+			.parent_path().parent_path() / "src";
+		CHECK(compile_and_run(os.str(), R"(
+			Stepped p;
+			if (p.program_aps() != std::vector<std::string>{"i", "__step_ge3", "o"})
+				return 1;
+			if (p.step({false}).ok) return 2;
+			for (int k = 0; k < 3; ++k) {
+				auto o = p.step({true});
+				if (!o.ok || !o.o || p.state() != 0) return 3;
+			}
+			if (p.step({true}).ok || p.step({false}).ok) return 4;
+			std::puts("OK");
+		)", "stepped", "#include \"codegen_strategy.h\"\n", src.string()) == "OK");
+	}
+
+	TEST_CASE("a witness-bearing program uses the same guard slots as a flag"
+		* doctest::skip(!has_cxx())) {
+		program_desc d;
+		d.class_name = "Mixed";
+		d.num_states = 2;
+		d.inputs = {{"i", "i"}};
+		d.outputs = {{"f", "f"}, {"w", "w", field_kind::witness}};
+		d.step_guard_ks = {2};
+		d.needs_tau_link = true;
+		edge_desc early, late, fallback;
+		early.guard = {1, -1, 1};
+		early.witness_ctors = {{"w", "make_w()"}};
+		late.guard = {-1, 1, -1};
+		late.dst = 1; // Distinguish this edge from the fallback with the same outputs.
+		fallback.guard = {0, 0, 0};
+		d.edges = {{early, late, fallback}, {}};
+		std::ostringstream os;
+		os << R"(#include "program_main.h"
+static std::int64_t value;
+static int calls;
+static idni::tref make_w() { ++calls; return &value; }
+)";
+		REQUIRE(emit_program(d, os).has_value());
+		auto src = std::filesystem::path(__FILE__).parent_path()
+			.parent_path().parent_path() / "src";
+		CHECK(compile_and_run(os.str(), R"(
+			Mixed p;
+			auto a = p.step({false});
+			if (!a.ok || a.f || a.w || p.state() || calls) return 1;
+			auto b = p.step({true});
+			if (!b.ok || !b.f || b.w != &value || p.state() || calls != 1) return 2;
+			auto c = p.step({true});
+			if (!c.ok || c.f || c.w || p.state()) return 3;
+			auto d = p.step({false});
+			if (!d.ok || d.f || d.w || p.state() != 1) return 4;
+			auto again = Mixed{}.step({true});
+			if (!again.ok || !again.f || again.w != &value || calls != 1) return 5;
+			std::puts("OK");
+		)", "mixed_slots", "", src.string()) == "OK");
+	}
+
 	TEST_CASE("fixed tables take the first matching edge without allocating"
 		* doctest::skip(!has_cxx())) {
 		std::ostringstream os;
