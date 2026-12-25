@@ -3640,6 +3640,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		std::visit([&](const auto& e) { error = e; }, *ty.err);
 		return true;
 	};
+	// Check the written result of a standalone call before stripping it.
+	auto function_type_of = [&](tref ref) -> size_t {
+		const size_t own = get_effective_ba_type<node>(ref);
+		auto it = find_called<node>(available_function_symbols,
+			get_function_signature<node>(ref));
+		if (it == available_function_symbols.end()) return own;
+		if (!own || is_untyped<node>(own)) return it->second;
+		auto type = unify<node>(it->second, own);
+		if (type.has_value()) return type.value();
+		error = inference_error{ ref, it->second, own, std::move(type).report() };
+		return 0;
+	};
 	// Rebuild the list in order. Identical arguments share a tree, but
 	// their types and replacements belong to their parameter positions.
 	auto type_arguments = [&](tref args, tref ref) {
@@ -3647,13 +3659,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			state.params, ref);
 		const bool function = is_functional_ref<node>(ref,
 			available_function_symbols);
+		const size_t result = function ? function_type_of(ref) : 0;
+		if (error) return;
 		trefs ch = tau::get(args).get_children();
 		for (size_t i = 0; i < ch.size(); ++i) {
 			const auto& arg = tau::get(ch[i]);
 			if (!arg.is(tau::ref_arg) || arg.children_size() != 1) continue;
 			// A predicate supplies context for a literal. A variable
 			// gets its type from its binder and the surrounding formula.
-			size_t required = params && i < params->size() ? (*params)[i] : 0;
+			size_t required = result && !is_untyped<node>(result) ? result
+				: params && i < params->size() ? (*params)[i] : 0;
 			if (!function && (off ? arg[0].find_top(is<node, tau::variable>) != nullptr
 				: !types_its_argument<node>(required)
 					|| !is_untyped_constant_argument<node>(ch[i]))) required = 0;
@@ -3673,14 +3688,25 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		transformed.insert_or_assign(args, tau::get(tau::ref_args, ch));
 	};
 	// Type the whole operation before the walk visits its children.
-	auto type_unit = [&](tref n) {
+	auto type_unit = [&](tref n, tref relation = nullptr) {
 		const size_t nt = tau::get(n).get_type();
 		auto ty = make_typer();
-		auto [typed, ok] = nt == tau::bf ? ty.type_term(n, 0) : ty.type_atom(n);
+		// The relation scope already joined the head, its parameters
+		// and its result. A body made of literals needs that type too.
+		size_t required = 0;
+		if (relation) {
+			tref head = unwrap_to_ref<node>(tau::get(relation).first());
+			DBG(assert(head && head_refs.contains(head));)
+			if (head) required = resolver.type_id_of(canonize<node>(head));
+		}
+		auto [typed, ok] = nt == tau::bf
+			? ty.type_term(n, required) : ty.type_atom(n);
 		if (failed(ty)) return;
 		if (!ok) { unresolved(ty, n); return; }
 		if (typed != n) transformed.insert_or_assign(n, typed);
-		if (!off) return;
+		// A definition is evaluated where it is called. Its casts
+		// remain in the body for the enclosing comparison.
+		if (!off || relation) return;
 		if (nt == tau::bf) {
 			// a term on its own: no formula to make false. Each
 			// condition `d != 0` of its divisors, and that of a cast
@@ -3758,18 +3784,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			return result_type_of(in.child(in.children_size() - 1));
 		default: return 0;
 		}
-	};
-	// Check the written result of a standalone call before stripping it.
-	auto function_type_of = [&](tref ref) -> size_t {
-		const size_t own = get_effective_ba_type<node>(ref);
-		auto it = find_called<node>(available_function_symbols,
-			get_function_signature<node>(ref));
-		if (it == available_function_symbols.end()) return own;
-		if (!own || is_untyped<node>(own)) return it->second;
-		auto type = unify<node>(it->second, own);
-		if (type.has_value()) return type.value();
-		error = inference_error{ ref, it->second, own, std::move(type).report() };
-		return 0;
 	};
 	// A call with a fallback under `overflow off`: its type is the
 	// function's, and the fallback must have it.
@@ -3910,6 +3924,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// p(x) := q(x):sbf  (F) x is sbf typed in body
 				// p(x, y) := x + y  (F) x and y are typed in body
 
+				if (tref h = unwrap_to_ref<node>(t[0].get()))
+					head_refs.insert(h);
 				// We open a new scope with all the vars in the header.
 				auto header_type = has_ba_type<node>(t[0].get())
 					? get_effective_ba_type<node>(t[0].get())
@@ -3954,8 +3970,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						"formula to say that the divisor is not 0" };
 					break;
 				}
-				if (tref h = unwrap_to_ref<node>(t[0].get()); h)
-					head_refs.insert(h);
 				open<node>(resolver, arguments_map);
 				LOG_DEBUG << "Predicate definition, scope opened for its "
 					"head variables: " << LOG_FM(t[0].get());
@@ -3990,10 +4004,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (!top_level_bf(parent)) { skip = true; break; }
 				// A definition head declares a signature. Treating it as a
 				// call would let an indexed definition type an unindexed head.
-				const bool head = parent && tau::get(parent).is(tau::rec_relation)
-					&& tau::get(parent).first() == n;
-				if (!head && needs_solver(n)) {
-					type_unit(n);
+				tref relation = parent && tau::get(parent).is(tau::rec_relation)
+					? parent : nullptr;
+				if ((!relation || tau::get(relation).first() != n) && needs_solver(n)) {
+					type_unit(n, relation);
 					skip = true;
 					break;
 				}
@@ -4102,8 +4116,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					&& !head_refs.contains(parent)
 					&& !second_order::is_application<node>(parent)
 					&& !off_has_capture<node>(n)
-					&& (off || (!is_functional_ref<node>(parent, available_function_symbols)
-						&& find_definition_parameters<node>(state.params, parent))))
+					&& (off || is_functional_ref<node>(parent, available_function_symbols)
+						|| find_definition_parameters<node>(state.params, parent)))
 				{
 					type_arguments(n, parent);
 					skip = true;

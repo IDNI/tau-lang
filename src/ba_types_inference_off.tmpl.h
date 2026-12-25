@@ -1120,7 +1120,7 @@ struct term_typer {
 		// actual floating-point format, which a bit count cannot give.
 		if (tau::get(it.inner).value.data == cast_bits
 			&& !pack_ends_order<node>(ct)) return false;
-		if (st.wrapping && resolved(dst)
+		if (st.wrapping && top_bf != it.bf && resolved(dst)
 			&& tau::get(it.inner).value.data != cast_bits) return false;
 		if (a.zero) {
 			if (resolved(dst) || b.nonzero_leaf) return false;
