@@ -5761,13 +5761,12 @@ blocks of the specification in them: `run` of a specification with
 of their own, a constant takes its type's zero when the conditions allow
 it, else the least value they allow, and where none is the least, 1 when they
 allow it: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and so does
-the same block over `sbf`. What is left then takes a value that needs as few
-atoms of the conditions as possible, the last ones by name left out first, so
-that an atom that says nothing in them changes no value:
-`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives `<:c> := { x1' }:sbf`, with a
-new atom `x1`, and with `<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it gives
+the same block over `sbf`. What is left then takes a value made of a new atom alone
+where one is allowed: `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
+`<:c> := { x1' }:sbf`. Otherwise the atoms of the conditions make the value: with
+`<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it is
 `{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants; for a type whose
-constants have none, such as `tau`, the constants themselves, of which none is left out)
+constants have none, such as `tau`, the constants themselves)
 cut the values into the rows of a truth table, and a
 value that leaves out the first row where two values differ comes first.
 Over `sbf` this is the canonical order of its values. When no value made of

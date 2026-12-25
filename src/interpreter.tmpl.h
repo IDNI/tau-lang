@@ -2495,8 +2495,9 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   simplest first, with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
-//   the least value where there is one, else 1, else the first value that
-//   names as few atoms of the condition's constants as it can. The atoms
+//   the least value where there is one, else 1, else, of a type whose
+//   constants have atoms, the first value that is made of a new atom alone,
+//   else the first value in a fixed order that reads only the condition. The atoms
 //   of the type's constants in it (sbf: their variables), else those constants,
 //   sorted by their printed form, cut the type into rows (minterms), and
 //   the values are ordered as their rows are read, first atom first, its
@@ -2776,6 +2777,30 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 			}
 		}
 	};
+	// An atom that is none of @p gs: with it as one more generator every row of
+	// theirs is cut in two. nullptr where the type gives none.
+	auto new_atom = [&](const trefs& gs, size_t tid) -> tref {
+		tref row = tau::_1(tid);
+		for (tref g : gs) row = tau::build_bf_and(row, g);
+		row = reduce(row);
+		if (!row) return nullptr;
+		tref part = nullptr;
+		if (tau::get(row).equals_1())
+			part = node::ba::splitter_one(get_ba_type_tree<node>(tid));
+		else {
+			auto sp = atomless_bad_splitter<node>(row);
+			if (!sp.has_value()) {
+				closed_why.append(std::move(sp).report());
+				return nullptr;
+			}
+			part = sp.value();
+		}
+		if (const auto atoms = part ? pack_constant_atoms<node>(tid, part)
+			: std::nullopt) for (tref a : *atoms)
+				if (std::ranges::none_of(gs, [&](tref g) {
+					return tau::subtree_equals(a, g); })) return a;
+		return nullptr;
+	};
 	// A splitter of each row of @p gs, joined: with it as one more
 	// generator, every row is cut in two, and in an atomless type some
 	// union of the cut rows meets a satisfiable cur (a value meets cur as
@@ -2896,34 +2921,22 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				}
 				if (!value) {
 					// The first union of the rows of @p names that meets cur,
-					// else of those rows cut in two by a splitter of each, so
-					// that values between them are let in; nullptr for none
+					// else of those rows cut in two each, so that values
+					// between them are let in; nullptr for none
 					auto over = [&](const trefs& names) -> std::optional<tref> {
 						auto first = least_union(c, tid, names);
 						if (!first || *first) return first;
 						trefs cut = names;
-						const tref sp = splitter_of_rows(names, tid);
+						const tref sp = atoms_alone ? new_atom(names, tid)
+							: splitter_of_rows(names, tid);
 						if (!sp) return std::nullopt;
 						cut.push_back(sp);
 						return least_union(c, tid, cut);
 					};
-					// As few names as a value needs, the last ones left out
-					// first. So one that says nothing in the condition changes
-					// no value. Whole constants are not left out: each try
-					// asks some ten questions, and over their types one can
-					// take a third of a second.
+					// A value that needs no name of the condition is made
+					// without them, so one that says nothing changes nothing.
 					auto found = over(atoms_alone ? trefs{} : gs);
-					if (atoms_alone && found && !*found) {
-						trefs names = gs;
-						for (size_t i = gs.size(); found && i-- > 0; ) {
-							trefs fewer = names;
-							fewer.erase(fewer.begin()
-								+ static_cast<std::ptrdiff_t>(i));
-							found = over(fewer);
-							if (found && *found) names = std::move(fewer);
-						}
-						if (found) found = over(names);
-					}
+					if (atoms_alone && found && !*found) found = over(gs);
 					if (!found) return undecided(c);
 					value = *found;
 				}
