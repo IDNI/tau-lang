@@ -7069,10 +7069,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// left, as in a run, 1 where any value but finitely many is, and is else known only
 	// where nothing but one value is left. An
 	// output with a rule of its own (own_rule) is known there alone: that rule reads
-	// the values of the run. So is one of an order type, which is looked at when it has
-	// its place (only_place). More cases with a value to choose than `most_asked` make no
-	// machine: the question of each takes about as long as a step, and the program asks
-	// for its steps when it runs.
+	// the values of the run. One of an order type is looked at when it has its place
+	// (only_place, any_place). More cases with a value to choose than `most_asked` make
+	// no machine: the question of each takes about as long as a step, and the program
+	// asks for its steps when it runs.
 	size_t asked = 0;
 	constexpr size_t most_asked = 64;
 	auto out_of = [&](size_t s) { return build_out_var_at_n<node>(
@@ -7336,6 +7336,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			if (next == SIZE_MAX || vs[next].picks == 0) return false;
 			std::vector<int> full = bits;
 			size_t after = SIZE_MAX;
+			std::vector<bool> any_value(S, false);
 			if (vs[next].picks == 1) {
 				for (size_t s = 0; s < S; ++s)
 					if (!streams[s].input)
@@ -7361,15 +7362,15 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					if (split != data_bdd::leaf) return branch();
 					return false;
 				}
-				// whether an order output has the value of a point, and no move
-				// gives it another one; an input nothing asks for is no such point
+				// whether an order output has the value of a point, and no move gives
+				// it another one: a constant, a value of a step before or an input
+				// that is asked for
 				auto only_place = [&](const order_slot& x) {
 					const auto p = std::ranges::find_if(x.beside, [&](size_t q) {
 						const auto& at = w.points[q];
-						return w.relation(x.slot, q)
-							&& !w.compare(full, x.slot, q)
-							&& !(at.slot() && !at.k && streams[at.s].input
-								&& !need[at.s]); });
+						return (!at.slot() || at.k || need[at.s])
+							&& w.relation(x.slot, q)
+							&& !w.compare(full, x.slot, q); });
 					if (p == x.beside.end()) return false;
 					std::vector<int> two = unchosen;
 					return !settle(bdd.conj(any, bdd.var(
@@ -7378,25 +7379,41 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 							return pick(rest, b, &open, &split); },
 						&open, &split);
 				};
-				if (!machine_chooses) for (const order_slot& x : slots) {
-					if (streams[w.points[x.slot].s].input) continue;
-					const bool only = only_place(x);
-					if (bdd.full) return false;
-					if (split != data_bdd::leaf) return branch();
-					if (!only) return false;
-				}
 				for (uint32_t x = 0; x < V; ++x)
 					if (open[x] && bits[x] < 0) full[x] = -1;
-				for (size_t j = 0; j < vs[next].dst.size() && after == SIZE_MAX;
-					++j)
-				{
-					auto holds = ev(moves[next][j], full);
+				size_t move = 0;
+				for (; move < vs[next].dst.size(); ++move) {
+					auto holds = ev(moves[next][move], full);
 					if (split != data_bdd::leaf) return branch();
-					if (holds.value_or(false))
-						after = this->follow(vs[next].dst[j]);
+					if (holds.value_or(false)) break;
 				}
+				if (move < vs[next].dst.size())
+					after = this->follow(vs[next].dst[move]);
 				if (after == SIZE_MAX || (vs[after].picks != 0
 					&& vs[after].picks != -1)) return false;
+				// whether an order output can have any value with this move, and no
+				// later step reads it: a run takes 0 then
+				auto any_place = [&](const order_slot& x) {
+					if (reach[w.points[x.slot].s]) return false;
+					auto somewhere = [&](data_bdd::id f) {
+						std::vector<int> there = full;
+						return place_slot(f, there, x, &split)
+							|| split != data_bdd::leaf;
+					};
+					for (size_t j = 0; j < move; ++j)
+						if (somewhere(moves[next][j])) return false;
+					return !somewhere(bdd.neg(moves[next][move]));
+				};
+				if (!machine_chooses) for (const order_slot& x : slots) {
+					const size_t s = w.points[x.slot].s;
+					if (streams[s].input) continue;
+					const bool only = only_place(x);
+					if (split == data_bdd::leaf && !only)
+						any_value[s] = any_place(x);
+					if (bdd.full) return false;
+					if (split != data_bdd::leaf) return branch();
+					if (!only && !any_value[s]) return false;
+				}
 				// the open bits the next state keeps
 				for (uint32_t x = 0; x < V; ++x)
 					if (const uint32_t now = w.shift[x]; later[x]
@@ -7453,6 +7470,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				if (streams[s].input) continue;
 				const auto& x = w.streams[s];
 				const size_t tid = streams[s].tid;
+				if (any_value[s]) {
+					e.out.push_back(atom(true, 9, s, 0, 0, 0));
+					continue;
+				}
 				if (x.order) {
 					// the point it equals, else its neighbours among the
 					// points placed before it that it is compared with
