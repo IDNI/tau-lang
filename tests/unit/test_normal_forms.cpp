@@ -2007,26 +2007,38 @@ TEST_SUITE("normal form passes over hook-free trees") {
 TEST_SUITE("variable_order_for_simplification") {
 	static tref var_of(tref bf) { return tau::get(bf).first(); }
 
-	TEST_CASE("initial points come before relative ones, inputs before outputs") {
+	TEST_CASE("fixed steps, then relative ones, inputs before outputs, others last") {
 		const size_t ty = tau_type_id<node_t>();
-		auto cmp = variable_order_for_simplification<node_t>;
-		tref i0  = var_of(tau::build_in_var_at_n(std::string("i1"), 0, ty));
-		tref it  = var_of(tau::build_in_var_at_t(tau::build_var_name(std::string("i1")), ty));
-		tref it1 = var_of(tau::build_in_var_at_t_minus(std::string("i1"), 1, ty));
-		tref i2t1 = var_of(tau::build_in_var_at_t_minus(std::string("i2"), 1, ty));
-		tref ot1 = var_of(tau::build_out_var_at_t_minus(std::string("o1"), 1, ty));
-		tref plain = tau::build_variable(std::string("x"), ty);
-		CHECK( cmp(i0, it) );
-		CHECK( !cmp(it, i0) );
-		CHECK( cmp(it1, it) );
-		CHECK( !cmp(it, it1) );
-		CHECK( cmp(it1, ot1) );
-		CHECK( !cmp(ot1, it1) );
-		CHECK( !cmp(it1, i2t1) );
-		CHECK( !cmp(i2t1, it1) );
-		CHECK( cmp(it, plain) );
-		CHECK( !cmp(plain, it) );
-		CHECK( !cmp(it, it) );
+		auto at = [&](bool in, const char* name, int_t step) {
+			return var_of(in ? tau::build_in_var_at_n(std::string(name), step, ty)
+				: tau::build_out_var_at_n(std::string(name), step, ty)); };
+		auto back = [&](bool in, const char* name, int_t shift) {
+			return var_of(in ? tau::build_in_var_at_t_minus(std::string(name), shift, ty)
+				: tau::build_out_var_at_t_minus(std::string(name), shift, ty)); };
+		auto now = [&](bool in, const char* name) {
+			const auto n = tau::build_var_name(std::string(name));
+			return var_of(in ? tau::build_in_var_at_t(n, ty)
+				: tau::build_out_var_at_t(n, ty)); };
+		// The variables of one line are equal in this order.
+		const std::vector<trefs> order = {
+			{ at(true, "i1", 0), at(true, "i2", 0) },
+			{ at(false, "o1", 0), at(false, "o2", 0) },
+			{ at(true, "i1", 2) }, { at(false, "o1", 2) },
+			{ at(true, "i1", 10) },
+			{ back(true, "i1", 10) },
+			{ back(true, "i1", 1), back(true, "i2", 1) },
+			{ back(false, "o1", 1), back(false, "o2", 1) },
+			{ now(true, "i1"), now(true, "i2") }, { now(false, "o1") },
+			{ tau::build_variable(std::string("x"), ty),
+				tau::build_variable(std::string("a"), ty) } };
+		auto before = variable_order_for_simplification<node_t>;
+		for (size_t i = 0; i < order.size(); ++i)
+			for (size_t j = 0; j < order.size(); ++j)
+				for (tref l : order[i]) for (tref r : order[j]) {
+					CAPTURE(tau::get(l).to_str());
+					CAPTURE(tau::get(r).to_str());
+					CHECK( before(l, r) == (i < j) );
+				}
 	}
 }
 
