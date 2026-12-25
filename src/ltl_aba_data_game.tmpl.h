@@ -7389,10 +7389,9 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				if (choices) {
 					const tref value = taken(s, choices);
 					if (!value) return false;
-					auto code = w.template named_code<node>(x.tid, value);
+					std::optional<size_t> code = w.template named_code<node>(x.tid, value);
 					for (size_t j = 0; !code && j < constants(s); ++j)
-						if (this->same(value, named(s, j)).value_or(false))
-							code = static_cast<int>(j);
+						if (this->same(value, named(s, j)).value_or(false)) code = j;
 					if (!code || !left(*code) || split != data_bdd::leaf)
 						return false;
 					only = *code;
