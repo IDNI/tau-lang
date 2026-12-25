@@ -47,6 +47,9 @@ GROUPS = [
 def main(argv):
     check = '--check' in argv
     only = [a for a in argv if not a.startswith('--')]
+    unknown = set(argv) - {'--check'} - {g[0] for g in GROUPS}
+    if unknown:
+        sys.exit('gen_suite.py [--check] [group ...]: unknown %s' % ' '.join(sorted(unknown)))
     total = 0
     failed = False
     for gname, mod, title in GROUPS:
