@@ -4286,3 +4286,31 @@ rule_with_a_value_or_its_complement
 	> F
 	> F
 	> F
+
+# What i2 was cannot be made up for, so no program keeps the update. The bit that says what
+# the operator remembers is no output of its own, and no text shows it.
+update_that_asks_for_a_past_input_is_refused
+	right o9 0 0 0 0
+	right no _w_was
+	right no Updated specification
+	input i2 0 0 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> G ((o2[t]:bv[1] = 1) && O (i2[t]:bv[1] = 1))
+	> F
+	> F
+
+update_with_an_operator_shows_the_operator
+	right o2 x x 0 1
+	right no _w_was
+	right text Updated specification [^\n]* S i2\[t\]
+	input i2 0 0 0 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o9[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> G ((o2[t]:bv[1] = 1) <-> O (i2[t]:bv[1] = 1))
+	> F
+	> F

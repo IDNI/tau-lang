@@ -93,7 +93,7 @@ private:
 	tref as_operators(tref fm) const {
 		// a bit can read those of the operators inside it
 		for (size_t i = all.size(); i--; ) for (int_t back : { 1, 0 })
-			fm = without_bit(fm, all[i].read(back), said_by_operator(all[i], back));
+			fm = without_bit(fm, all[i].name, back, said_by_operator(all[i], back));
 		return fm;
 	}
 
@@ -132,21 +132,27 @@ private:
 			before(x.b)));
 	}
 
-	// `fm` with `holds` where the bit `read` is 1. The text of a rule can compare
-	// the bit with another value: `o1[t] = bit` is `o1[t] = 1` where it holds, and
-	// `o1[t] = 0` elsewhere.
-	static tref without_bit(tref fm, tref read, tref holds) {
+	// `fm` with `holds` where the bit `name` is 1, `back` steps before. The text of a
+	// rule can spell the read otherwise than the bit was made, and compare it with
+	// another value: `o1[t] = bit` is `o1[t] = 1` where it holds, and `o1[t] = 0`
+	// elsewhere.
+	static tref without_bit(tref fm, const std::string& name, int_t back, tref holds) {
+		auto is_bit = [&](tref v) { return is_child<node, tau::io_var>(v)
+			&& get_var_name<node>(v) == name && get_io_var_shift<node>(v) == back; };
 		auto reads = [&](tref n) { return tau::get(n).is(tau::wff)
-			&& tau::get(n).find_top([&](tref m) {
-				return tau::subtree_equals(m, read); }); };
+			&& tau::get(n).find_top(is_bit); };
+		auto with = [&](tref n, tref value) {
+			subtree_map<node, tref> values;
+			for (tref v : tau::get(n).select_top(is_bit))
+				values.emplace(v, tau::trim(value));
+			return rewriter::replace<node>(n, values);
+		};
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		subtree_map<node, tref> changes;
 		for (tref n : tau::get(fm).select_all(reads)) {
 			if (std::ranges::any_of(tau::get(n)[0].get_children(), reads)) continue;
-			const tref one = rewriter::replace<node>(n, subtree_map<node, tref>{
-					{ read, build_bf_t_type<node>(type) } }),
-				none = rewriter::replace<node>(n, subtree_map<node, tref>{
-					{ read, build_bf_f_type<node>(type) } });
+			const tref one = with(n, build_bf_t_type<node>(type)),
+				none = with(n, build_bf_f_type<node>(type));
 			changes.emplace(n, build_wff_or<node>(build_wff_and<node>(holds, one),
 				build_wff_and<node>(tau::build_wff_neg(holds), none)));
 		}
