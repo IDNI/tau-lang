@@ -1,0 +1,53 @@
+name: Diagnose ltlsynt
+
+# Finds where ltlsynt dies by SIGSEGV on an Intel Mac. A push to the branch
+# below starts it.
+on:
+  push:
+    branches: [issue/ltlsynt-macos-intel-crash]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  crash:
+    name: ltlsynt on macOS x86_64
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      TAU_STORE_REMOTE: ghcr.io/IDNI/tau-lang
+      SPOT_ID: 3ab3b094f8a9b16a1f75ed4ba22e63e0ab818e3d283de995131c260547ebda3f
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install oras
+        run: ./dev dep-oras
+
+      - name: Log in to the dependency store
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Fetch the Spot package
+        run: |
+          mkdir -p "$RUNNER_TEMP/spot"
+          cd "$RUNNER_TEMP/spot"
+          oras pull "ghcr.io/idni/tau-lang:spot-$SPOT_ID"
+          tar -xf store-entry.tar
+          find . -name ltlsynt -path '*bin*'
+
+      - name: Run it until it dies
+        run: |
+          tool="$(find "$RUNNER_TEMP/spot" -name ltlsynt -path '*bin*' | head -1)"
+          bash scripts/ltlsynt-crash.sh "$tool" "$RUNNER_TEMP/crash"
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ltlsynt-crash
+          path: |
+            ${{ runner.temp }}/crash
+            !${{ runner.temp }}/crash/signed-ltlsynt
+          if-no-files-found: ignore
