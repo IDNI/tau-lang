@@ -1843,7 +1843,14 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
 
 /**
  * @internal
- * @brief A model of @p form, tightened to an extreme when @p maximum is set.
+ * @brief A model of @p form, tightened to an extreme when @p maximum is set:
+ * the greatest for `true`, the least for `false`.
+ *
+ * The free variables are read as one number from the top bit down, those of
+ * @p order first and as listed, and each bit takes the wanted value when a model
+ * keeps it. For one variable that is the numeric extreme, for several the
+ * lexicographic one. A step that stays undecided is an error: the model found is
+ * then not known to be extreme.
  * @endinternal
  */
 template <NodeType node>
@@ -1924,14 +1931,6 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 template <NodeType node>
 result<std::optional<solution<node>>> solve_bv(const tref form) {
 	return solve_bv_model<node>(form, std::nullopt);
-}
-
-/** @internal @copydoc solve_bv_extreme @endinternal */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_bv_extreme(const tref form,
-	bool maximum)
-{
-	return solve_bv_model<node>(form, maximum);
 }
 
 /** @internal @copydoc solve_bv(const trefs&) @endinternal */
