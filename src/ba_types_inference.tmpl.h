@@ -3680,12 +3680,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return true;
 	};
 	// Check the written result of a standalone call before stripping it.
-	auto function_type_of = [&](tref ref) -> size_t {
+	auto function_type_of = [&](tref ref, bool for_arguments = false) -> size_t {
 		const size_t own = get_effective_ba_type<node>(ref);
-		auto it = find_called<node>(available_function_symbols,
-			get_function_signature<node>(ref));
+		const auto sig = get_function_signature<node>(ref);
+		auto it = find_called<node>(available_function_symbols, sig);
 		if (it == available_function_symbols.end()) return own;
-		if (!own || is_untyped<node>(own)) return it->second;
+		// An indexed declaration gives a fixed point its result, but
+		// only a type written on the call can type its free arguments.
+		if (!own || is_untyped<node>(own))
+			return for_arguments && it->first != sig ? 0 : it->second;
 		auto type = unify<node>(it->second, own);
 		if (type.has_value()) return type.value();
 		error = inference_error{ ref, it->second, own, std::move(type).report() };
@@ -3696,19 +3699,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto type_arguments = [&](tref args, tref ref) {
 		const auto* params = find_definition_parameters<node>(
 			state.params, ref);
-		const bool function = is_functional_ref<node>(ref,
-			available_function_symbols);
-		const size_t result = function ? function_type_of(ref) : 0;
+		const size_t result = function_type_of(ref, true);
 		if (error) return;
 		trefs ch = tau::get(args).get_children();
 		for (size_t i = 0; i < ch.size(); ++i) {
 			const auto& arg = tau::get(ch[i]);
 			if (!arg.is(tau::ref_arg) || arg.children_size() != 1) continue;
-			// A predicate supplies context for a literal. A variable
-			// gets its type from its binder and the surrounding formula.
-			const size_t expected = result && !is_untyped<node>(result) ? result
+			// A parameter alone supplies context for a literal. A variable
+			// can still get its type from its binder or the formula.
+			const size_t expected = result ? result
 				: params && i < params->size() ? (*params)[i] : 0;
-			const bool infer = function || (off
+			const bool infer = result || (off
 				? !arg[0].find_top(is<node, tau::variable>)
 				: types_its_argument<node>(expected)
 					&& is_untyped_constant_argument<node>(ch[i]));

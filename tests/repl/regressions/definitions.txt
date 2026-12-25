@@ -931,6 +931,26 @@ cast_of_call_merges_like_spelled_constants
 	> f(x):bv[2] := x
 	> sat (bv[3]) f({3}:bv[2]) = {3}:bv[3]
 
+# README 5127 and 5834 to 5837. The indexed call gets sbf from the
+# declaration. At the fixed point only a written type gives a that type.
+fixed_point_without_a_type_leaves_its_argument_at_tau
+	right text the call disagrees with the argument types of its definition
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f(a)
+
+indexed_call_gives_its_argument_the_declared_type
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f[1](a)
+
+fixed_point_gives_its_argument_the_written_type
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f(a):sbf
+
 # Every step tests its two-bit argument for zero, including the limit.
 # A bare zero takes the type of the parameter.
 exact_fixpoint_forgets_predicate_parameter
