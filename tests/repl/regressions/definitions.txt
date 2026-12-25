@@ -1724,11 +1724,18 @@ fallback_is_a_call_under_overflow_off
 # README 4522 to 4528: an argument without a value makes the call of the predicate false, also where
 # the predicate negates a comparison. 20 does not fit four bits.
 function_without_a_value_as_an_argument
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> p(a:bv[8]) := !(a = {14})
+	> sat p(f({20}))
+
+# The declaration order cannot move the condition inside the negation.
+partial_argument_of_an_earlier_predicate
+	right F
+	> overflow off
+	> p(a:bv[8]) := !(a = {14})
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat p(f({20}))
 
 # The same argument written in place.
@@ -1740,11 +1747,23 @@ cast_without_a_value_as_an_argument
 
 # The comparison holds the cast, whatever its value would be combined with.
 function_without_a_value_below_a_zero
-	open
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat f({20}) & 0 = 0
+
+# Even a reflexive equality needs its operands to have a value.
+exact_cast_compared_with_itself
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) = f({20})
+
+exact_cast_of_a_small_number_compared_with_itself
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({14}) = f({14})
 
 cast_without_a_value_below_a_zero
 	right F

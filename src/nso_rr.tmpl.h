@@ -1636,6 +1636,38 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	return r.with_value(fm);
 }
 
+template <NodeType node>
+bool has_partial_body(const rewriter::rules& rules) {
+	return std::ranges::any_of(rules, [](const rewriter::rule& rule) {
+		return holds_partial_cast<node>(rule.second->get());
+	});
+}
+
+// Expand arguments before the predicate can move them under a negation
+// or discard them. Keep the cases of each head together, in priority order.
+template <NodeType node>
+tref expand_arguments_first(const std::unordered_map<rr_sig, rewriter::rules>& cases,
+	tref fm)
+{
+	using tau = tree<node>;
+	tref next = fm;
+	std::unordered_set<rr_sig> tried;
+	for (auto kind : { tau::bf_ref, tau::wff_ref }) {
+		auto expand = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(kind) || !t.child_is(tau::ref)) return true;
+			auto sig = get_rr_sig<node>(t.first());
+			if (!tried.insert(sig).second) return true;
+			if (auto it = cases.find(sig); it != cases.end())
+				next = nso_rr_apply<node>(it->second, fm);
+			return next == fm;
+		};
+		post_order<node>(fm).search_unique(expand);
+		if (next != fm) break;
+	}
+	return next;
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until the formula stops changing.
@@ -1674,6 +1706,11 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	const bool heads_are_calls = std::ranges::all_of(rules,
 		[](const rewriter::rule& rule) {
 			return unwrap_to_ref<node>(rule.first->get()) != nullptr; });
+	std::unordered_map<rr_sig, rewriter::rules> cases;
+	if (heads_are_calls && has_partial_body<node>(rules))
+		for (const auto& rule : rules)
+			cases[get_rr_sig<node>(unwrap_to_ref<node>(rule.first->get()))]
+				.push_back(rule);
 	auto expanded = [&](tref f) {
 		return heads_are_calls
 			&& !tree<node>::get(f).find_top(is<node, tree<node>::ref>);
@@ -1682,7 +1719,8 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 		check_limits();
 		if (expanded(fm)) return r.with_value(fm);
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
-		tref next = nso_rr_apply<node>(rules, fm);
+		tref next = cases.empty() ? nso_rr_apply<node>(rules, fm)
+			: expand_arguments_first<node>(cases, fm);
 		if (next == fm) {
 			// A cycle closing within one round leaves fm as it was
 			// too: a rule that still rewrites it tells it apart. As in
@@ -1710,6 +1748,10 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_value(fm);
 		}
 		fm = next;
+		if (!cases.empty() && tau::get(fm).is(tau::wff)
+			&& holds_partial_cast<node>(fm)) {
+			TAU_TRY(fm, guard_partial_casts<node>(fm));
+		}
 		if (expanded(fm)) return r.with_value(fm);
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
@@ -2038,7 +2080,8 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	tref new_main = nullptr;
 	{
 		std::optional<use_hooks_guard<node>> hooks_off;
-		if (waits) hooks_off.emplace(false);
+		if (waits || has_partial_body<node>(nso_rr.rec_relations))
+			hooks_off.emplace(false);
 		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
 	}
 	// the constraints of a formula read under `ltl-semantics finite`, over

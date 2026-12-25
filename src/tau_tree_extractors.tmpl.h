@@ -5493,9 +5493,10 @@ result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g) {
 template <NodeType node>
 bool waits_for_expansion(tref fm) {
 	using tau = tree<node>;
-	return fm && ltl_finite_routing() && !reads_as_written
+	return fm && (holds_partial_cast<node>(fm)
+		|| (ltl_finite_routing() && !reads_as_written
 		&& (tau::get(fm).find_top(is<node, tau::rec_relation>)
-			|| calls_definition<node>(fm));
+			|| calls_definition<node>(fm))));
 }
 
 // @p fm, built with the hooks off, with the types the hooks give: a node without a
@@ -5522,6 +5523,8 @@ template <NodeType node>
 tref reget_read_now(tref fm) {
 	using tau = tree<node>;
 	if (!waits_for_expansion<node>(fm)) return tau::reget(fm);
+	// The main formula alone cannot see a conversion in a body.
+	if (holds_partial_cast<node>(fm)) return fm;
 	subtree_map<node, tref> m;
 	for (tref w : tau::get(fm).select_top(is<node>({
 		tau::wff, tau::rec_relation })))
