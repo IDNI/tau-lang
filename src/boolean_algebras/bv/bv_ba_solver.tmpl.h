@@ -1569,6 +1569,16 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			}
 		}
 	}
+	// Whether each step of twelve numbers in a chain can be answered takes cvc5 10 ms
+	// and the tables of the bits five seconds and half a gigabyte. So a little work
+	// of cvc5's comes before those tables.
+	if (decision == closed_decision::plain
+		&& !tau::get(form).find_top(is_functional_quantifier<node>))
+	{
+		const auto early = bv_formula_sat_status<node>(form,
+			closed_decision::quick).value_or(std::nullopt);
+		if (early && *early != bv_sat_status::unknown) return memo(early);
+	}
 	// A fresh solver per query is deliberate, do NOT share one like
 	// normalize_bv's: cvc5 forbids a second checkSat without
 	// incremental mode ("cannot make multiple queries unless incremental
