@@ -567,9 +567,11 @@ private:
 	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
 		stream_names_memo_;
 
-	/// @brief @p src with each history reference that stands as a whole
-	/// formula inside a command (`(%1) && T`) checked: it names an entry,
-	/// usable in the session's mode (history_usable). An entry that holds
+	/// @brief @p src with each history reference that stands for a formula
+	/// in a command, inside one (`(%1) && T`) or alone after a command that
+	/// decides or runs it (`sat %1`), checked: it names an entry,
+	/// usable in the session's mode (history_usable). A term taken alone
+	/// stays a reference. An entry that holds
 	/// a node marked exact, also inside its tau constants
 	/// (off_history_exact), any entry under `overflow off`, and in a
 	/// command line any formula, stays a reference, which make_cli splices

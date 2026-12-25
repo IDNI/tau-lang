@@ -1108,7 +1108,7 @@ struct
 		// A decision or run checks the written input before any time shifts.
 		result<bool> (*check_spec_time)(tref) = nullptr;
 		// The tree a REPL history reference that stands as a formula
-		// (`sat (%1) && ...`) stands for, spliced in before type inference
+		// (`sat (%1) && ...`, `sat %1`) stands for, spliced in before type inference
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;

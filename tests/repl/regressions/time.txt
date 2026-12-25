@@ -366,7 +366,6 @@ quantifier_kept_as_written_beside_a_read_ahead_is_normalized
 
 # [t < 0] never holds, so both sides are true for one x, but o1 is 0 and then 1.
 stored_equivalence_with_a_quantifier_and_an_empty_condition
-	open
 	right F
 	> ((ex x:sbf (G(o1[t]:sbf = x))) <-> (G([t < 0] -> o2[0]:sbf = 0))) && o2[0]:sbf = 1 && o1[0]:sbf = 0 && o1[1]:sbf = 1
 	> sat %1
@@ -985,3 +984,43 @@ starred_lookback_given_to_a_predicate_with_an_inequality
 	right F
 	> p(x:sbf) := x != 0
 	> sat G ([t > 0] || p(o1[t-1*]:sbf))
+
+# A stored line that a command takes alone is read like the same line in
+# brackets, and like the line typed there: `sat %1` asks what `sat (%1)` asks.
+# Two steps in a row need both 0 and 1, whatever stands before step 0.
+stored_line_alone_whose_read_back_does_not_matter
+	right F
+	> G (o1[t-1]:sbf = 0 && o1[t]:sbf = 1)
+	> sat %1
+
+stored_line_alone_whose_read_back_does_not_matter_unsat
+	right T
+	> G (o4[t-1]:bv[2] = {1}:bv[2] && o4[t]:bv[2] = {2}:bv[2])
+	> unsat %
+
+stored_line_alone_whose_call_reads_back
+	right F
+	> swap(x:sbf) := o1[t-1]:sbf = x && o1[t]:sbf = x'
+	> G swap(1)
+	> sat %1
+
+# From step 1 on o1 is 1 at the step before and o2 is 1: a program does it.
+stored_line_alone_whose_recurrence_reads_back
+	right T
+	> f[0](x:sbf) := o1[t-1]:sbf = x
+	> f[n](x:sbf) := f[n-1](x) && o2[t]:sbf = x
+	> G ([t > 0] -> f[2](1))
+	> realizable %1
+
+stored_line_alone_whose_recurrence_reads_back_run
+	right o1 1 1
+	> f[0](x:sbf) := o1[t]:sbf = x
+	> f[n](x:sbf) := f[n-1](x) && o1[t-1]:sbf = x
+	> G (o1[t]:sbf = 1 && ([t > 0] -> f[1](1)))
+	> run 2 steps %1
+
+# A stored set of programs is a term: alone it is taken as it is.
+stored_set_of_programs_alone
+	right o2 0
+	> G (o1[t]:sbf = 0) &&& G (o2[t]:sbf = 0)
+	> run 1 steps %1

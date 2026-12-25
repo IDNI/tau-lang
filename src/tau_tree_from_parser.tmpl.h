@@ -1458,6 +1458,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (!joined) break;
 					ch = std::move(*joined);
 				}
+				// a stored formula that stands alone after a command
+				// that decides or runs it: read as one in a formula is
+				// (below). A stored term stays a reference.
+				if (options.history_lookup && decides_or_runs(nt))
+					for (tref& c : ch)
+						if (!tree<node>::get(c).is(tree<node>::history))
+							continue;
+						else if (tref stored = (*options.history_lookup)(c))
+							c = mark_entry(stored), spliced = true;
 				x = getx(ch);
 				if (const size_t how = like_application(t, ptr); how) {
 					x = get(node(nt, how, is_term, ba_type), ch);

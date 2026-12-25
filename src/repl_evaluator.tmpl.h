@@ -3450,21 +3450,27 @@ void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
 }
 
 /// The source spans of the history references in the parse tree @p n that
-/// stand as a whole formula (`wff => history`), in source order;
-/// @p parent_is_wff tells whether @p n's parent is a wff.
-inline void collect_formula_history_refs(tref n, bool parent_is_wff,
-	std::vector<std::array<size_t, 2>>& out)
+/// stand for a formula, in source order: as a whole formula (`wff =>
+/// history`), or alone after a command that decides or runs it. Where the
+/// latter begin goes into @p alone too. @p parent is the kind of the node
+/// above @p n.
+inline void collect_formula_history_refs(tref n,
+	std::vector<std::array<size_t, 2>>& out,
+	std::set<size_t>* alone = nullptr, size_t parent = 0)
 {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
 	const size_t nt = t.get_nt();
-	if (nt == tau_parser::history && parent_is_wff) {
+	if (const bool lone = decides_or_runs(parent);
+		nt == tau_parser::history && (lone || is_parsed_wff(parent)))
+	{
 		const auto loc = t.get_location();
 		out.push_back({ loc[0], loc[1] });
+		if (lone && alone) alone->insert(loc[0]);
 		return;
 	}
 	for (tref c : t.get_children())
-		collect_formula_history_refs(c, is_parsed_wff(nt), out);
+		collect_formula_history_refs(c, out, alone, nt);
 }
 
 /// Whether the parse tree @p n holds a node of the kind @p nt.
@@ -3726,7 +3732,7 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 			parse_tree_max_depth());
 	if (!shaped) return;
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(*shaped, false, refs);
+	collect_formula_history_refs(*shaped, refs);
 	for (const auto& [b, e] : refs)
 		out.push_back({ offset + loc[0] + b, offset + loc[0] + e });
 	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
@@ -3759,7 +3765,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	if (!shaped) return src;
 	const tref ptree = *shaped;
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(ptree, false, refs);
+	std::set<size_t> alone;
+	collect_formula_history_refs(ptree, refs, &alone);
 	// A reference inside a tau constant is read with the constant's text,
 	// which make_cli does not splice into: it is always pasted as text.
 	std::set<size_t> in_constants;
@@ -3827,11 +3834,12 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		if (!history_usable(pos, ref)) return std::nullopt;
 		// a reference standing as a formula holds a formula, as a command
 		// argument that is one does (get_); a stored bare call such as
-		// p(y) is a ref, which reads as a formula once its text is pasted
-		if (const auto& h = tau::get(H[pos]->get());
-			!h.is(tau::wff) && !h.is(tau::ref)) {
-			// a stored term, such as a set of programs a semantic
-			// expression was stored as, is taken alone, or written out
+		// p(y) is a ref, which reads as a formula once its text is pasted.
+		// A stored term, such as a set of programs a semantic expression
+		// was stored as, is taken alone, as a reference, or written out.
+		const auto& h = tau::get(H[pos]->get());
+		const bool formula = h.is(tau::wff) || h.is(tau::ref);
+		if (!formula && !alone.contains(b)) {
 			print_error(code::invalid_argument, h.is(tau::bf)
 				? "Argument has a wrong type: the entry is a term, and "
 					"a history reference in a formula stands for a "
@@ -3848,6 +3856,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			refuse_relative_entry(ref);
 			return std::nullopt;
 		}
+		if (!formula) continue;
 		expanded_history_refs_.push_back(pos);
 		// A formula of the history stays a reference in a command:
 		// make_cli splices it in its place, as it was typed
@@ -5257,7 +5266,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				shaped_tree_within_depth<tau_parser>(parsed,
 					parse_tree_max_depth());
 			if (t) {
-				collect_formula_history_refs(*t, false, refs);
+				collect_formula_history_refs(*t, refs);
 				collect_constant_history_refs(*t, filt, 0, refs);
 				collect_cli_command_spans(*t, commands);
 			}
