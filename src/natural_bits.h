@@ -23,6 +23,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace idni::tau_lang::natural_bits {
 
@@ -82,26 +83,22 @@ inline std::optional<size_t> to_size(const natural& a) {
 	return v;
 }
 
-/**
- * @brief The value of a written natural number, of any size: decimal,
- * `#x...`/`0x...` or `#b...`/`0b...`, in either case, between spaces.
- *
- * It reads the spellings `off_detail::numeral` (ba_types_inference_off
- * .tmpl.h) reads, which stops at `size_t`.
- *
- * @param s The text.
- * @return The number; nullopt for any other text.
- */
-inline std::optional<natural> of_numeral(const std::string& s) {
-	std::string_view v = s;
+/// The digits and base of a written number, for the bounded and unbounded
+/// readers. Decimal unless prefixed by #x, 0x, #b or 0b in either case.
+inline std::pair<std::string_view, int> numeral_digits(std::string_view v) {
 	while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
 	while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
-	int base = 10;
 	if (v.size() > 2 && (v[0] == '#' || v[0] == '0')) {
 		const char p = static_cast<char>(v[1] | 0x20); // either case
-		if (p == 'x') base = 16, v.remove_prefix(2);
-		else if (p == 'b') base = 2, v.remove_prefix(2);
+		if (p == 'x') return { v.substr(2), 16 };
+		if (p == 'b') return { v.substr(2), 2 };
 	}
+	return { v, 10 };
+}
+
+/// The value of a written natural number of any size, nullopt for other text.
+inline std::optional<natural> of_numeral(const std::string& s) {
+	const auto [v, base] = numeral_digits(s);
 	if (v.empty()) return std::nullopt;
 	std::string bits;
 	if (base == 2) {

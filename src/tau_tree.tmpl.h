@@ -672,6 +672,27 @@ result<tref> shift_forward_references(tref fm);
 template <NodeType node>
 tref condition_of_comparison(tref c, bool mark = true);
 
+/// A conversion that needs a domain check when its function is expanded.
+template <NodeType node>
+inline bool is_partial_cast(tref x) {
+	const auto& t = tree<node>::get(x);
+	return t.is(tree<node>::bf_cast) && t.value.data == cast_partial;
+}
+
+/// Check an expanded term on its own, or constrain each atom of a
+/// formula while the predicates that receive the terms still stand.
+template <NodeType node>
+result<tref> guard_partial_casts(tref fm);
+
+/// Both the meet and join over a variable need a value at every argument.
+template <NodeType node>
+inline tref condition_under_binder(tref x, tref g) {
+	using tau = tree<node>;
+	for (tref y : get_free_vars<node>(g))
+		if (tau::subtree_equals(y, x)) return tau::build_wff_all(x, g, false);
+	return g;
+}
+
 /// Whether @p c is marked by condition_of_comparison.
 template <NodeType node>
 bool is_condition_of_comparison(tref c);
@@ -966,40 +987,51 @@ tref tree<node>::get(const node& v, tref ch1, tref ch2) {
 template <NodeType node>
 tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	if (!constant_node_fits<node>(v)) return nullptr;
-	auto get_type = [](const node& n, const tref* ch, size_t len) -> size_t {
-		if (n.ba_type != 0) return n.ba_type;
-		// Short-circuit on first non-zero child type
-		for (size_t i = 0; i < len; ++i) {
-			size_t child_type = tau::get(ch[i]).get_ba_type();
-			if (child_type != 0) return child_type;
-		}
-		return n.ba_type;
-	};
 	poll_limits();
-	// With the hooks off a numeric shift `n - k` is still folded: it is the
-	// index the substitution of n names, not a simplification, and an
-	// expansion that only stacks shifts (p[2-1-1-...] from p[n] := p[n-1])
-	// never reaches its base rule.
-	if (!base_t::use_hooks) return v.nt == tau::shift && len == 2
-		? get_hook<node>::shift(v, ch, len, r) : get_raw(v, ch, len, r);
-	// get with hooks: set hook first if not hooked. Construct the
-	// (stateless) get_hook inside the lambda -- the stored std::function
-	// outlives this call, so capturing a local by reference would dangle.
-	if (!base_t::is_hooked()) base_t::set_hook(
-		[](const node& v, const tref* ch, size_t len, tref r) {
-			return get_hook<node>{}(v, ch, len, r);
-		});
-	// The hook is called directly below: the installed one is this same
-	// `get_hook`, which `base_t::get` would fetch again under the hook lock.
-	// We only propagate the type information up: an untyped node takes
-	// the type of its first typed child. Suppressing bool-child
-	// propagation would need bool_type_id here, which calls back into
-	// this get() -- a circular dependency.
-	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
-		size_t ba_type = get_type(v, ch, len);
-		return get_hook<node>{}(v.ba_retype(ba_type), ch, len, r);
-	}
-	return get_hook<node>{}(v, ch, len, r);
+	// Types belong to the tree even when rewriting is off. A wrapper
+	// takes its value's type, a Boolean operator or comparison the common
+	// type of its operands. Arithmetic and conversions get their working
+	// types explicitly. An offset, a binder or a call's arguments never
+	// supply the type of the result.
+	auto inherited = [&]() -> size_t {
+		if (v.ba_type || !len) return 0;
+		switch (v.nt) {
+		case bf: case ref_arg: case bf_ref: {
+			const auto& c = tau::get(ch[0]);
+			// A written destination alone does not type the source.
+			if (c.is(bf_cast) && c.has_child() && !c.first_tree().get_ba_type())
+				return 0;
+			return c.get_ba_type();
+		}
+		case bf_fall: case bf_fex:
+			return tau::get(ch[len - 1]).get_ba_type();
+		case bf_and: case bf_or: case bf_xor: case bf_neg:
+		case bf_nand: case bf_nor: case bf_xnor:
+		case bf_eq: case bf_neq: case bf_lt: case bf_nlt:
+		case bf_lteq: case bf_nlteq: case bf_gt: case bf_ngt:
+		case bf_gteq: case bf_ngteq: case bf_interval: case bf_float_test: {
+			const size_t type = tau::get(ch[0]).get_ba_type();
+			for (size_t i = 1; type && i < len; ++i)
+				if (tau::get(ch[i]).get_ba_type() != type) return 0;
+			return type;
+		}
+		default: return 0;
+		}
+	};
+	const size_t type = inherited();
+	auto build = [&](const node& value) {
+		// A numeric shift n - k is an index. Even without rewriting
+		// it must reach the base case of an indexed definition.
+		if (!base_t::use_hooks) return v.nt == tau::shift && len == 2
+			? get_hook<node>::shift(value, ch, len, r) : get_raw(value, ch, len, r);
+		if (!base_t::is_hooked()) base_t::set_hook(
+			[](const node& v, const tref* ch, size_t len, tref r) {
+				return get_hook<node>{}(v, ch, len, r);
+			});
+		// Call the same hook directly without taking the hook lock again.
+		return get_hook<node>{}(value, ch, len, r);
+	};
+	return type ? build(v.ba_retype(type)) : build(v);
 }
 
 // A new right sibling or a new value builds a node in the base store

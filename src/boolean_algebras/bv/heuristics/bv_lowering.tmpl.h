@@ -379,8 +379,10 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 			|| !float_refusal<node>(o).empty();
 	};
 	if (!fm || !tau::get(fm).find_top(concerns)) return r.with_value(fm);
+	bool partial = false;
 	for (tref x : tau::get(fm).select_all(concerns)) {
 		const auto& o = tau::get(x);
+		partial |= is_partial_cast<node>(x);
 		if (std::string why = float_refusal<node>(o); !why.empty())
 			return r.with_error(code::type_error, why);
 		if (o.is(tau::bf_max) && is_written_call<node>(o)) {
@@ -392,6 +394,9 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 					+ truncate_for_message(TAU_TO_STR(o.first()))
 					+ "` is unsigned");
 		}
+	}
+	if (partial) {
+		TAU_TRY(fm, guard_partial_casts<node>(fm));
 	}
 	subtree_map<node, tref> changes;
 	auto rebuild = [&changes](tref x) {
@@ -454,6 +459,11 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::bf) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
+			// Still in a definition, waiting for an atom at the call.
+			if (o.is(tau::bf_cast) && o.value.data == cast_partial) {
+				if (n != x) changes.insert_or_assign(x, n);
+				return true;
+			}
 			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
 			else if (reads_sign<node>(o)) {
 				if (all) n = evaluated(n);
@@ -1315,7 +1325,7 @@ tref raise_bv_readings(tref fm) {
 		if (!t.is(tau::bf) || t.children_size() != 1) return x;
 		const auto& o = t.first_tree();
 		const size_t type = ts::type_of(x);
-		// shift_counts_apart gives an unsigned count the working type
+		// Term typing gives an unsigned count the working type
 		// of the shift. In the text the count must keep its own reading.
 		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
 			tref k = tau::trim_right_sibling(o.second());

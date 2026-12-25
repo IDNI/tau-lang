@@ -1322,6 +1322,14 @@
 > overflow off
 > p(a:bv[8], r:bv[16]) := a * a = r
 + sat ex x, y p(x, y)
+~ with an argument of type tau
+~ takes bv[8]
+~ disagrees with the argument types of its definition
+~ write argument 1 as :bv[8], argument 2 as :bv[16]
+
+> overflow off
+> p(a:bv[8], r:bv[16]) := a * a = r
++ sat ex x, y p(x:bv[8], y:bv[16])
 = T
 
 > overflow off

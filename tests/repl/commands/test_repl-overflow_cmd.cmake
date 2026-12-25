@@ -698,7 +698,7 @@ add_repl_test(overflow_cmd-review5_huge_left_shift_over_the_cap
 	"over the widest bitvector type" ${_err} REQUIRES bv)
 # In an atom, a shift by a huge written amount at the top of a sum is past
 # every other bit of the atom: the atom is decided with the amount moved
-# down (the digit argument of off_typer::shift_digits), here to 5: x << 5 at
+# down (the digit argument of term_typer::shift_digits), here to 5: x << 5 at
 # width 7 is 0 exactly when x is
 add_repl_test(overflow_cmd-huge_left_shift_atom_decided
 	"overflow off. valid <:x>:bv[2] << {99999999999999999999999} = 0 <-> <:x> = 0"

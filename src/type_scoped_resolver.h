@@ -148,6 +148,8 @@ struct type_scoped_resolver {
 	/// Scoped union-find over the formula nodes.
 	scoped_union_find<tref, idni::subtree_less<node>> scoped;
 	std::map<element, type_id, scoped_less<tref, idni::subtree_less<node>>> type_ids; ///< Node → BA type id map.
+	/// A type to use only if the class is still untyped when its scope ends.
+	decltype(type_ids) defaults;
 };
 
 // ---------------------------------------------------------------------------

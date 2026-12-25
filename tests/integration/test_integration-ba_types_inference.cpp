@@ -2342,18 +2342,7 @@ TEST_SUITE("ba_types_inference: type conflicts are rejected") {
 	}
 }
 
-// ── Branch pass: the rr / ref / fallback error arms ─────────────────────────
-//
-// Coverage-driven addition (2026-08-01), branch pass. The suite above covers
-// the conflict arms for variables, equations, quantifiers and terms. What
-// remained cold in ba_types_inference.tmpl.h were the SAME
-// `holds_alternative<inference_error>(updated)` propagation arms in the five
-// functions that handle definitions and references:
-// update_functional_fallback, update_predicate_fallback, update_functional_rr,
-// update_predicate_rr and update_functional_ref.
-//
-// Those positions are only reachable through a recurrence relation or a
-// reference to one, which none of the wff/bf-level cases above construct.
+// Definitions and calls need the scopes of a whole specification.
 namespace {
 
 // True when the definitions block parses AND type inference succeeds.
@@ -2376,6 +2365,31 @@ bool infers_spec(const std::string& src) {
 
 TEST_SUITE("ba_types_inference: conflicts in definitions and references") {
 
+	TEST_CASE("a call completes the other side's family") {
+		const std::string defs = "f(x):bv[8] := x'. ";
+		CHECK( infers_spec(defs + "f(a) = b:bv.") );
+		CHECK( infers_spec(defs + "f(a) + {1} = b:bv.") );
+		CHECK( !infers_spec(defs + "f(a) = b:int.") );
+	}
+
+	TEST_CASE("a fallback call shares the result type of the fixed point") {
+		const std::string defs = "f[0](x):bv[2] := 0. "
+			"f[n](x):bv[2] := f[n-1](x)'. ";
+		const std::string use = "(f(a):bv[2] fallback g(a)) = {1}.";
+		for (bool off : { false, true }) {
+			overflow_mode_scope mode(off);
+			CHECK( infers_spec(defs + "g(x):bv[2] := x. " + use) );
+			CHECK( !infers_spec(defs + "g(x):bv[3] := x. " + use) );
+		}
+	}
+
+	TEST_CASE("an unindexed head owns its signature beside an indexed head") {
+		overflow_mode_scope exact(true);
+		const std::string defs = "f[0](b:bv[16]) := b. f(a:bv[8]) := a. ";
+		CHECK( infers_spec(defs + "f({1}:bv[8]) = {1}:bv[8].") );
+		CHECK( !infers_spec(defs + "f({1}:bv[16]) = {1}:bv[16].") );
+	}
+
 	TEST_CASE("a functional definition body conflicting with its parameter") {
 		CHECK( !infers_defs("f(x:bv[8]) := x:sbf.") );
 	}
@@ -2384,13 +2398,7 @@ TEST_SUITE("ba_types_inference: conflicts in definitions and references") {
 		CHECK( !infers_defs("f(x:bv[8]) := x:sbf = 0.") );
 	}
 
-	// TI-1 (FIXED) -- argument types now propagate across a reference.
-	// `f` takes a bv[8] and `g` handed it an sbf, which inference used to
-	// accept. type_by_function_symbol only consulted a callee's recorded
-	// type when the calling scope was still untyped, so a call site that
-	// already had a type of its own never compared itself against the
-	// callee at all. A definition carries one type across head, body and
-	// parameters, so a disagreeing call site is a conflict in that model.
+	// One type covers the head, body and parameters of a function.
 	TEST_CASE("TI-1: a reference argument of the wrong family is rejected") {
 		CHECK( !infers_defs("f(x:bv[8]) := x."
 				    "g(y:sbf) := f(y).") );
@@ -2589,7 +2597,7 @@ TEST_SUITE("ba_types_inference: leaf updates report what update_tref reports") {
 		auto types = resolver.current_types();
 		return nt == tau::ba_constant
 			? update_ba_constant<node_t>(resolver, leaf, types, {})
-			: update_variable<node_t>(resolver, leaf, types, {});
+			: update_tref<node_t>(resolver, leaf, types, {});
 	}
 
 	TEST_CASE("a variable whose annotation does not unify with its scope") {

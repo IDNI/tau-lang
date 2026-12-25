@@ -769,6 +769,14 @@ TEST_SUITE("normalize_arith battery: former bv simplification cases") {
 		}
 	}
 
+	TEST_CASE("a sum at the root keeps the types inferred on entry") {
+		const auto& sum = tau::get(parse_term("X:bv[8] + {2}", false));
+		CHECK(sum.get_ba_type() == bvt(8));
+		REQUIRE(sum.child_is(tau::bf_add));
+		CHECK(sum[0].get_ba_type() == bvt(8));
+		CHECK(sum[0][1].get_ba_type() == bvt(8));
+	}
+
 	TEST_CASE("terms parsed without hooks") {
 		const tref x = bvvar("X", 8);
 		CHECK(same(norm(parse_term("{1}:bv[8] + {2}:bv[8] + {3}:bv[8]",

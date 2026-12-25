@@ -380,6 +380,21 @@ TEST_SUITE("TauSpecAddAndEof") {
 }
 
 TEST_SUITE("TauSpecRedefinition") {
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a replacement has its own arithmetic and the first head's priority") {
+		// The sum in the replacement is legal only under overflow on.
+		tref fm = get_spec_multiline<node_t>({
+			"overflow off.", "f(x:bv[2]) := x.", "g(x) := T.",
+			"overflow on.", "f(y:bv[2]) := y + y.", "f(0:bv[2]) = 0." });
+		REQUIRE( fm != nullptr );
+		trefs defs = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( defs.size() == 2 );
+		CHECK( tau::get(defs[0]).to_str().starts_with("f(") );
+		CHECK( tau::get(defs[1]).to_str() == "g(x) := T." );
+	}
+#endif
+
 	TEST_CASE("a later definition of the same head replaces the earlier one") {
 		tref fm = get_spec_multiline<node_t>({
 			"f(x) := x.", "g(x) := T.", "f(x) := 0.", "f(x) := x'.",

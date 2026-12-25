@@ -52,17 +52,8 @@ struct type_inference_options {
 	/// operators that read a mode in force are lowered; the whole is
 	/// afterwards. Set by infer_ba_types, not by its callers.
 	bool in_parts = false;
-	/// Internal: the state of the `overflow off` typing of the part being
-	/// typed (overflow_off_state in ba_types_inference_off.tmpl.h); null
-	/// under `overflow on`. Set by infer_ba_types, not by its callers.
-	void* off_state = nullptr;
-	/// Internal: the parameter types of the known definitions, by
-	/// signature <symbol id, offset arity, argument arity>, one type id per
-	/// position (0: none). Under `overflow on` a bare 0 or 1 passed to a
-	/// predicate takes its parameter's type from it. Set by
-	/// infer_ba_types, not by its callers.
-	const std::map<std::tuple<size_t, int_t, int_t>,
-		std::vector<size_t>>* definition_parameters = nullptr;
+	/// Internal state of one region, shared by its typing rounds.
+	void* term_state = nullptr;
 };
 
 /**

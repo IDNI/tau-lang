@@ -83,13 +83,13 @@ TEST_SUITE("Command limits during type inference") {
 	TEST_CASE("width propagation checks limits without building tree nodes") {
 		type_scoped_resolver<node_t> resolver;
 		const std::map<off_signature, size_t> symbols;
-		overflow_off_state<node_t> state;
-		off_typer<node_t> typer(resolver, symbols, state);
+		term_typing_state<node_t> state;
+		term_typer<node_t> typer(resolver, symbols, state);
 		// No family is known, so the pass visits all the constraints
 		// without constructing a single term or invoking a backend.
 		auto a = typer.new_seg(), b = typer.new_seg(), r = typer.new_seg();
 		typer.cons.resize(limits_poll_period,
-			{ off_typer<node_t>::c_mul, r, a, b, 0, 0 });
+			{ term_typer<node_t>::c_mul, r, a, b, 0, 0 });
 		limit_kind reached = limit_kind::none;
 		{
 			limits_scope command;

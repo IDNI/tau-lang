@@ -20,6 +20,7 @@
 #include "ltl_aba_limits.h"
 #include "second_order/so_link_operators.h"
 #include "natural_bits.h"
+#include "arithmetic_width.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -98,38 +99,32 @@ bool is_typeable(tref t) {
 		|| is<node, tau::ref>(t);
 }
 
-// An iterative preorder search of @p t's own subtree for the first node
-// with a non-zero effective BA type (own type or a `typed` structural
-// child); 0 when nothing under @p t is typed yet.
-template <NodeType node>
-size_t find_effective_ba_type(tref t) {
-	size_t type = 0;
-	auto f = [&type](const tref n) {
-		type = get_effective_ba_type<node>(n);
-		return type == 0;
-	};
-	pre_order<node>(t).search_unique(f);
-	return type;
-}
-
 // `true` when @p type_id is not a complete type of its family: a
 // parameterized family with no parameter of its own (the pack supplies no
 // default for it any more), or a parameter on a family that takes none.
 template <NodeType node>
 bool type_needs_param(size_t type_id) {
 	using tau = tree<node>;
+	// Type ids are stable. Check the family once, even when a name
+	// occurs in many scopes and is visited in several typing rounds.
+	enum : unsigned char { unknown, complete, incomplete };
+	static std::vector<unsigned char> known;
+	if (type_id < known.size() && known[type_id] != unknown)
+		return known[type_id] == incomplete;
 	auto type_tree = ba_types<node>::type_tree(type_id);
 	// an invalid id needs nothing; its report waits for the next boundary
 	if (!type_tree.has_value())
 		return note_pending_failure(std::move(type_tree)), false;
-	if (pack_type_family_incomplete<node>(type_id, type_tree.value()))
-		return true;
+	bool needs = pack_type_family_incomplete<node>(type_id, type_tree.value());
 	// `sbf[8]`: the owner reads no parameter where the tree has one
-	if (!type_tree.value()
-		|| !tau::get(type_tree.value()).find_top(is<node, tau::subtype>))
-		return false;
-	auto family = pack_type_family_param<node>(type_tree.value());
-	return family && !family->second.has_value();
+	if (!needs && type_tree.value()
+		&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>)) {
+		auto family = pack_type_family_param<node>(type_tree.value());
+		needs = family && !family->second.has_value();
+	}
+	if (type_id >= known.size()) known.resize(type_id + 1, unknown);
+	known[type_id] = needs ? incomplete : complete;
+	return needs;
 }
 
 // Logs, at debug level, that @p var received the default type inside the
@@ -177,10 +172,12 @@ trefs canonize(trefs ts) {
 	return new_ts;
 }
 
-// Returns true if n has already been typed (ba_type != 0).
+// A variable can carry the reading of a bare cast between rounds.
 template<NodeType node>
 bool is_processed(tref n) {
-	return tree<node>::get(n).get_ba_type() != 0;
+	const auto& t = tree<node>::get(n);
+	return t.get_ba_type() && (!t.is(tree<node>::variable)
+		|| !type_needs_param<node>(t.get_ba_type()));
 }
 
 // Descends through the single-child wrappers the grammar puts around a
@@ -269,38 +266,30 @@ tref retype(tref n, const size_t new_type) {
 		: tau::get(t.value.ba_retype(new_type));
 };
 
-// Collects the nodes under @p n matching @p query, without descending
-// into nodes matching @p stop (offsets by default), and groups them by
-// node kind into canonized-node -> effective-type maps. Repeated
-// occurrences of one canonized element are unified; returns an
-// inference_error on the first incompatible pair.
+// A repeated name in a scope must have compatible annotations.
+template <NodeType node>
+std::variant<typeables_type_id_map<node>, inference_error> collect_typeables(
+		const trefs& typeables) {
+	using tau = tree<node>;
+	typeables_type_id_map<node> by_kind;
+	for (tref x : typeables) {
+		const size_t own = get_effective_ba_type<node>(x);
+		auto& group = by_kind[tau::get(x).get_type()];
+		auto [it, added] = group.try_emplace(canonize<node>(x), own);
+		if (added) continue;
+		auto type = unify<node>(it->second, own);
+		if (!type.has_value())
+			return inference_error{x, it->second, own, std::move(type).report()};
+		it->second = type.value();
+	}
+	return by_kind;
+}
+
 template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> get_typeable_type_ids_by_type(
 		tref n,	const std::function<bool(tref)>& query = is_typeable<node>,
 		const std::function<bool(tref)>& stop = is<node, tree<node>::offset>) {
-	using tau = tree<node>;
-
-	auto typeables = tau::get(n).select_all_until(query, stop);
-	typeables_type_id_map<node> typeable_type_ids_by_type;
-	for (tref typeable : typeables) {
-		auto canonized = canonize<node>(typeable);
-		auto nt = tau::get(typeable).get_type();
-		if (typeable_type_ids_by_type.find(nt) == typeable_type_ids_by_type.end())
-			typeable_type_ids_by_type[nt] = subtree_map<node, size_t>();
-		if (auto it = typeable_type_ids_by_type[nt].find(canonized); it !=
-				typeable_type_ids_by_type[nt].end()) {
-			auto type_id = unify<node>(it->second, get_effective_ba_type<node>(typeable));
-			if (type_id.has_value()) {
-				typeable_type_ids_by_type[nt][canonized] = type_id.value();
-				continue;
-			}
-			return inference_error{typeable, it->second, // conflicting or invalid type id
-				get_effective_ba_type<node>(typeable),
-				std::move(type_id).report()};
-		}
-		typeable_type_ids_by_type[nt][canonized] = get_effective_ba_type<node>(typeable);
-	}
-	return typeable_type_ids_by_type;
+	return collect_typeables<node>(tree<node>::get(n).select_all_until(query, stop));
 }
 
 // Convenience overload: collect exactly the node kinds listed in
@@ -309,258 +298,6 @@ template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> get_typeable_type_ids_by_type(
 		tref n, const std::initializer_list<size_t>& types) {
 	return get_typeable_type_ids_by_type<node>(n, is<node>(types));
-}
-
-// A bf_cast is a type boundary: its operand is typed from its own
-// annotations (type_annotated_operands), never from the enclosing atomic
-// formula, whose scope merges every member into one type -- the whole point
-// of `(bv[16]) x:bv[8] = c` is that x and c differ in width. A quantifier
-// binder, however, must still learn the width of the variable it binds
-// when that variable only occurs inside a cast: `ex x ((bv[16]) x:bv[8] =
-// c)` otherwise binds an untyped x nobody uses, the binder is dropped, and
-// the annotated x is left free. This lifts, for the variables @p bound
-// already declares, the type each cast operand below @p body annotates
-// them with.
-template <NodeType node>
-std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
-		typeables_type_id_map<node>& bound) {
-	using tau = tree<node>;
-	auto vars_it = bound.find(tau::variable);
-	if (vars_it == bound.end()) return std::nullopt;
-	auto& vars = vars_it->second;
-	// A quantifier inside @p body that binds a variable of the same name
-	// hides it: a cast under it annotates that other variable (`ex y:bv[3]
-	// (ex y:bv[2] ((bv[3]) y = 0))`), not this one.
-	std::optional<inference_error> err;
-	std::function<void(tref, bool, const subtree_set<node>&)> go
-		= [&](tref x, bool in_cast, const subtree_set<node>& hidden)
-	{
-		if (err) return;
-		const auto& xt = tau::get(x);
-		if (xt.is(tau::offset)) return;
-		if (xt.is(tau::variable)) {
-			if (!in_cast) return;
-			tref canonized = canonize<node>(x);
-			if (hidden.contains(canonized)) return;
-			auto it = vars.find(canonized);
-			if (it == vars.end()) return; // free here: typed by its annotation
-			size_t type_id = get_effective_ba_type<node>(x);
-			if (!type_id || is_untyped<node>(type_id)) return;
-			auto unified = unify<node>(it->second, type_id);
-			if (unified.has_value()) it->second = unified.value();
-			else err = inference_error{canonized, it->second, type_id,
-				std::move(unified).report()};
-			return;
-		}
-		const bool cast = in_cast || xt.is(tau::bf_cast);
-		if ((xt.is(tau::wff_ex) || xt.is(tau::wff_all) || xt.is(tau::bf_fex)
-			|| xt.is(tau::bf_fall)) && xt.children_size() == 2)
-		{
-			subtree_set<node> h = hidden;
-			for (tref v : tau::get(xt.child(0)).select_all(
-					is<node, tau::variable>))
-				h.insert(canonize<node>(v));
-			go(xt.child(1), cast, h);
-			return;
-		}
-		for (tref c : xt.children()) go(c, cast, hidden);
-	};
-	go(body, false, {});
-	return err;
-}
-
-// A name that occurs in a cast operand is one symbol with its occurrences
-// outside casts: one name, one type in its scope. The operand is typed apart
-// from the atom around the cast (see unify_bound_vars_with_cast_operands),
-// so without this the operand and the rest of the formula typed the same
-// `x` differently (`(bv[1]) x:bv[1] = 0 && x = 1` was satisfiable), and an
-// operand read only the types met before it (`(bv[1]) x = 0 && x:bv[1] = 0`
-// failed, the other order did not). Before the traversal, every symbol that
-// occurs in a cast operand gets the type it has anywhere in its scope:
-// - an annotation of one of its occurrences, or
-// - the one type the other members of an atom it occurs in agree on
-//   (`x = 0:bv[1]`), the members of a cast operand inside that atom left
-//   out (a cast is a type boundary).
-// A symbol is found by lexical binding: a variable bound by a quantifier is
-// the binder's (its occurrences in the binder's scope), a variable of a
-// definition is that definition's (its formals and the other names of its
-// body), any other variable is free. An uninterpreted constant (`<:c>`) is
-// one symbol per name everywhere, and so is a stream (canonize drops the
-// offset).
-// A free variable or a stream or a constant is assigned its type in the
-// outermost scope of @p resolver. A bound variable or a variable of a
-// definition is annotated, at each of its occurrences that has no type, in
-// @p fm itself. A free variable whose name a `fall` or `fex` also binds is
-// left alone: inference types a free variable and a `fall`/`fex` binder of
-// one name together, and leaves them to it. A variable that `all` or `ex`
-// binds is a symbol of its own scope and exempts nothing.
-template <NodeType node>
-tref update_tref(tref n, size_t type);
-
-template <NodeType node>
-std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
-		type_scoped_resolver<node>& resolver) {
-	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is<node, tau::bf_cast>)) return std::nullopt;
-	// "v:" + variable name, "s:" + stream name, "c:" + constant name, each
-	// followed by the member path (`x.a` and `x.b` are two symbols), ""
-	// for anything else
-	auto key_of = [](tref v) -> std::string {
-		tref head = tau::get(v).first();
-		if (!head) return {};
-		std::string path;
-		for (tref c : tau::get(v).get_children())
-			if (tau::get(c).is(tau::member_path))
-				for (tref m : tau::get(c).get_children())
-					path += "." + tau::get(m).get_string();
-		if (tau::get(head).is(tau::var_name))
-			return "v:" + tau::get(head).get_string() + path;
-		if (tau::get(head).is(tau::uconst_name))
-			return "c:" + tau::get(head).get_string() + path;
-		if (tau::get(head).is(tau::io_var)) {
-			tref vn = tau::get(head).first();
-			if (vn && tau::get(vn).is(tau::var_name))
-				return "s:" + tau::get(vn).get_string() + path;
-		}
-		return {};
-	};
-	auto usable = [](size_t ty) {
-		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty);
-	};
-	// a symbol: its key and the scope that binds it (0: free or global)
-	using symbol = std::pair<std::string, size_t>;
-	// the names in scope, innermost last; a key "" with a scope marks the
-	// start of a definition, whose other names are its own
-	std::vector<symbol> env;
-	size_t scopes = 0;
-	auto symbol_of = [&](const std::string& key) -> symbol {
-		if (key.empty() || key[0] != 'v') return { key, 0 };
-		for (auto it = env.rbegin(); it != env.rend(); ++it) {
-			if (it->first == key) return *it;
-			if (it->first.empty()) return { key, it->second };
-		}
-		return { key, 0 };
-	};
-	std::map<symbol, std::set<size_t>> types;
-	std::map<symbol, tref> occurrence;
-	std::set<symbol> in_cast;
-	// the names a fall or fex binds
-	std::set<std::string> bound_by_functional;
-	// the leaves of an atom outside its casts
-	std::function<void(tref, trefs&, std::set<size_t>&)> atom_leaves =
-		[&](tref n, trefs& vars, std::set<size_t>& tys) {
-			const auto& t = tau::get(n);
-			if (t.is(tau::offset)) return;
-			if (t.is(tau::bf_cast)) {
-				// the cast is a member of the atom through its target
-				// type; its operand is not
-				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
-					tys.insert(ty);
-				return;
-			}
-			if (t.is(tau::variable)) {
-				vars.push_back(n);
-				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
-					tys.insert(ty);
-				return;
-			}
-			if (t.is(tau::ba_constant) || t.is(tau::bf_t) || t.is(tau::bf_f)) {
-				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
-					tys.insert(ty);
-				return;
-			}
-			for (tref c : t.get_children()) atom_leaves(c, vars, tys);
-		};
-	// The symbols to annotate in the tree (bound or of a definition), with
-	// their type; filled between the two passes.
-	std::map<symbol, size_t> annotate;
-	// One pass over @p n: collects (annotating = false) or rebuilds with
-	// the symbols of `annotate` typed (true). Both passes number the scopes
-	// alike.
-	std::function<tref(tref, bool, bool)> walk =
-		[&](tref n, bool under_cast, bool annotating) -> tref
-	{
-		const auto& t = tau::get(n);
-		if (t.is(tau::offset)) return n;
-		size_t pushed = 0;
-		if (t.is(tau::rec_relation)) {
-			// a definition: its head's variables, and every other
-			// variable of its body, are its own
-			env.emplace_back(std::string(), ++scopes), ++pushed;
-		} else if (is_logical_or_functional_quant<node>(n)) {
-			if (std::string k = key_of(t.first()); !k.empty()) {
-				if (!annotating && is_functional_quantifier<node>(n))
-					bound_by_functional.insert(k);
-				env.emplace_back(k, ++scopes), ++pushed;
-			}
-		}
-		if (!annotating && !under_cast && (is_atomic_fm<node>(n)
-			|| (t.is(tau::wff) && t.child_is(tau::bf_float_test))))
-		{
-			trefs vars;
-			std::set<size_t> tys;
-			atom_leaves(n, vars, tys);
-			if (tys.size() == 1)
-				for (tref v : vars)
-					if (std::string k = key_of(v); !k.empty())
-						types[symbol_of(k)].insert(*tys.begin());
-		}
-		tref out = n;
-		if (t.is(tau::variable)) {
-			const std::string k = key_of(n);
-			if (!k.empty()) {
-				const symbol s = symbol_of(k);
-				const size_t ty = get_effective_ba_type<node>(n);
-				if (!annotating) {
-					if (under_cast) in_cast.insert(s);
-					if (usable(ty)) types[s].insert(ty);
-					occurrence.try_emplace(s, n);
-				} else if (auto it = annotate.find(s);
-					it != annotate.end() && (!ty || is_untyped<node>(ty)))
-					out = update_tref<node>(n, it->second);
-			}
-		} else {
-			trefs ch;
-			bool changed = false;
-			for (tref c : t.get_children()) {
-				tref rc = walk(c, under_cast || t.is(tau::bf_cast),
-					annotating);
-				changed |= rc != c;
-				ch.push_back(rc);
-			}
-			if (changed) out = tau::get(t.value, ch);
-		}
-		env.resize(env.size() - pushed);
-		return out;
-	};
-	walk(fm, false, false);
-	for (const symbol& s : in_cast) {
-		auto it = types.find(s);
-		if (it == types.end() || it->second.empty()) continue;
-		const size_t ty = *it->second.begin();
-		if (s.second) {
-			// two types for one symbol
-			if (it->second.size() > 1)
-				return inference_error{ occurrence.at(s), ty,
-					*std::next(it->second.begin()) };
-			annotate.emplace(s, ty);
-			continue;
-		}
-		if (s.first[0] == 'v' && bound_by_functional.contains(s.first))
-			continue;
-		// each type in turn: a second one is a conflict
-		for (size_t t : it->second) {
-			auto assigned = resolver.assign(
-				canonize<node>(occurrence.at(s)), t);
-			if (auto err = std::get_if<inference_error>(&assigned))
-				return *err;
-		}
-	}
-	if (!annotate.empty()) {
-		scopes = 0;
-		fm = walk(fm, false, true);
-	}
-	return std::nullopt;
 }
 
 // Classifies a rec_relation as a function definition (true) or a
@@ -624,93 +361,37 @@ bool is_functional_fallback(tref n) {
 	return false;
 }
 
-// True iff the reference @p n stands in a term position: it carries a
-// type itself, or its signature was previously recorded as a function
-// in @p function_symbols. An offset-free reference also counts when an
-// INDEXED function signature with the same name and argument arity is
-// recorded: that is how a fixpoint of a function recurrence is called
-// (`g(y)` for `g[n](x) := ...`, resolved the same way by find_fpcalls
-// in nso_rr.tmpl.h), so the exact-signature lookup alone can never see
-// it. Non-ref nodes return false.
+// An indexed family identifies a fixed point and its literal parameters.
+// Only an exact declaration supplies the type of a function call.
+template <class Value>
+auto find_called(const std::map<std::tuple<size_t, int_t, int_t>, Value>& known,
+	const std::tuple<size_t, int_t, int_t>& sig)
+{
+	if (auto it = known.find(sig); it != known.end()) return it;
+	if (!std::get<1>(sig))
+		for (auto it = known.lower_bound({std::get<0>(sig), 1, 0});
+			it != known.end(); ++it) {
+			const auto& s = it->first;
+			if (std::get<0>(s) != std::get<0>(sig)) break;
+			if (std::get<2>(s) == std::get<2>(sig)) return it;
+		}
+	return known.end();
+}
+
+inline size_t declared_function_type(
+	const std::map<std::tuple<size_t, int_t, int_t>, size_t>& symbols,
+	const std::tuple<size_t, int_t, int_t>& sig) {
+	auto it = symbols.find(sig);
+	return it == symbols.end() ? 0 : it->second;
+}
+
+// A signature recorded without a type still identifies a function.
 template<NodeType node>
 bool is_functional_ref(tref n, const auto& function_symbols) {
-	using tau = tree<node>;
-
-	if (!is<node, tau::ref>(n)) return false;
-	// If the head is typed we have a functional relation.
-	if (!is_untyped_tref<node>(n)) {
-		return true;
-	}
-	// If the head was previously defined as a function we also have a functional ref
-	// Otherwise, we have a predicate callback.
-	auto sig = get_function_signature<node>(n);
-	if (function_symbols.contains(sig)) return true;
-	// Offset-free fixpoint call to an indexed function recurrence.
-	if (std::get<1>(sig) == 0)
-		for (const auto& [fsig, _] : function_symbols)
-			if (std::get<0>(fsig) == std::get<0>(sig)
-				&& std::get<2>(fsig) == std::get<2>(sig)
-				&& std::get<1>(fsig) > 0) return true;
-	return false;
-}
-
-// Retypes an interior term node from its children: rebuilds @p n typed
-// with the first non-zero type found among them (0 when none carries
-// one). The children themselves are kept as they are.
-template<NodeType node>
-tref update_ba_symbol(tref n) {
-	using tau = tree<node>;
-
-	// We have one child at least and we know that the types of the
-	// children have already been updated and they are consistent.
-	auto t = tau::get(n);
-	auto chs = t.get_children();
-	size_t n_type = 0;
-	for (tref c : chs) {
-		const size_t ct = tau::get(c).get_ba_type();
-		if (ct != 0) {
-			n_type = ct;
-			break;
-		}
-	}
-	auto new_n = tau::get_raw(t.value.ba_retype(n_type), chs.data(), chs.size());
-	return new_n;
-}
-
-// Whether an operand of the operator @p n has no type yet, or only the family
-// of one.
-template<NodeType node>
-bool has_open_operand(tref n) {
-	using tau = tree<node>;
-	for (tref c : tau::get(n).children()) {
-		const size_t type = tau::get(c).get_ba_type();
-		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
-			return true;
-	}
-	return false;
-}
-
-// Retypes an arithmetic operator (add/sub/..., shifts, nand/nor/xnor) from
-// its children like update_ba_symbol, but only when the first child's
-// type declares arith_ops. Otherwise: returns @p n unchanged when
-// defaults are off (it may still be typed later), an inference_error
-// when they are on.
-template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_arith_symbol(tref n,
-		const type_inference_options& options) {
-	using tau = tree<node>;
-
-	// We have one child at least and we know that the types of the
-	// children have already been updated and they are consistent.
-	// We only need to check that the type declares arith_ops.
-	auto t = tau::get(n)[0].get_ba_type();
-	if (pack_type_has_arith_ops<node>(t))
-		return update_ba_symbol<node>(n);
-	else if (!options.use_defaults) return n;
-	// expected = a type declaring arith_ops (report as
-	// untyped-expected slot per the error's rendering order: found first),
-	// found = t.
-	return inference_error{n, untyped_type_id<node>(), t};
+	if (!is<node, tree<node>::ref>(n)) return false;
+	return !is_untyped_tref<node>(n)
+		|| find_called(function_symbols, get_function_signature<node>(n))
+			!= function_symbols.end();
 }
 
 // What a term or a comparison of a point type may not hold.
@@ -772,42 +453,43 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 	return bad;
 }
 
-// What to write where two types of numbers of one algebra meet: a signed and an
-// unsigned one (`x:int[4] < y:bv[4]`), the cast that says which number is
-// meant; two widths (`x:bv[8] = y:bv[16]`), the cast to the wider. Empty for any
-// other two types.
+// Defined with the other operations on widths below.
+template <NodeType node> std::optional<size_t> off_width(size_t type);
+template <NodeType node> std::string off_type_name(size_t type);
+
+// The integer type that holds every value on either side, if one exists.
+// A bv beside an int needs one more bit. Clamping that width to the
+// largest int would change the numbers the proposed cast compares.
+template <NodeType node>
+std::optional<size_t> comparison_type(size_t a, size_t b) {
+	const auto wa = off_width<node>(a), wb = off_width<node>(b);
+	if (!wa || !wb || pack_keeps_type<node>(a) || pack_keeps_type<node>(b))
+		return std::nullopt;
+	const bool ua = pack_ends_order<node>(a), ub = pack_ends_order<node>(b);
+	if (ua == ub) {
+		if (*wa == *wb) return std::nullopt;
+		const size_t wide = *wa > *wb ? a : b;
+		const auto widened = pack_type_with_width<node>(wide == a ? b : a,
+			static_cast<unsigned short>(std::max(*wa, *wb)));
+		if (widened != wide) return std::nullopt;
+		return wide;
+	}
+	const size_t width = std::max(*wa + ua, *wb + ub);
+	if (width > pack_type_max_width<node>(a)) return std::nullopt;
+	return pack_type_of_reading<node>(a, true, static_cast<unsigned short>(width));
+}
+
+// What to write where two types of numbers of one algebra meet.
 template <NodeType node>
 std::string mixed_readings_hint(size_t a, size_t b) {
 	const auto algebra = pack_owner_index<node>(a);
 	if (!algebra || algebra != pack_owner_index<node>(b)) return {};
-	auto width = [](size_t t) -> size_t {
-		tref tt = ba_types<node>::type_tree_or_null(t);
-		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
-	};
-	auto with_width = [](size_t t, size_t w) {
-		return pack_type_with_width<node>(t, static_cast<unsigned short>(
-			std::min<size_t>(w, 0xffff))); };
-	auto name_of = [](size_t t) {
-		std::string name = ba_types<node>::name_or_invalid(t);
-		if (!name.empty() && name.front() == ':') name.erase(0, 1);
-		return name;
-	};
-	if (pack_ends_order<node>(a) == pack_ends_order<node>(b)) {
-		const size_t wa = width(a), wb = width(b);
-		if (!wa || !wb || wa == wb) return {};
-		const size_t wide = wa > wb ? a : b, narrow = wide == a ? b : a;
-		const auto widened = with_width(narrow, std::max(wa, wb));
-		// two types of one family only: no whole number beside a fraction
-		return !widened || *widened != wide ? std::string()
-			: ". Two widths meet through a cast: `(" + name_of(wide)
-				+ ")` before the narrower value keeps its number";
-	}
-	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
-	const size_t ws = width(s), wu = width(u);
-	if (!ws || !wu) return {};
-	const auto both = with_width(s, std::max(ws, wu + 1));
+	const auto both = comparison_type<node>(a, b);
 	if (!both) return {};
-	const std::string name = name_of(*both);
+	const std::string name = off_type_name<node>(*both);
+	if (pack_ends_order<node>(a) == pack_ends_order<node>(b))
+		return ". Two widths meet through a cast: `(" + name
+			+ ")` before the narrower value keeps its number";
 	return ". A signed and an unsigned value meet through a cast: `(" + name
 		+ ")` on both keeps the numbers";
 }
@@ -942,26 +624,6 @@ inline std::string point_type_misuse_message(const std::string& type_name,
 			? "= and !=." : "=, !=, <, <=, > and >=.");
 }
 
-// Hoists the reference's type onto its bf_ref wrapper: takes the first
-// BA type found anywhere in the subtree (reference head or arguments),
-// or, when the subtree carries none, the type @p types gives the
-// reference itself, strips the type annotations from the inner ref, and
-// rebuilds the bf_ref carrying that type.
-template<NodeType node>
-tref update_bf_ref(tref n, const subtree_map<node, size_t>& types) {
-	using tau = tree<node>;
-
-	auto type = find_ba_type<node>(n);
-	auto new_n = untype<node>(tau::get(n).child(0)); //ref
-	// A call without arguments, k(), has no subtree to carry its type:
-	// only its scope knows it, from the definition or the other side of
-	// its atom. Left untyped, it never matches the typed head of k.
-	if (type == 0)
-		if (auto it = types.find(canonize<node>(new_n)); it != types.end())
-			type = it->second;
-	return tau::get_typed(tau::bf_ref, new_n, type);
-}
-
 // Returns the type to assign to @p n: if @p n is already typed, the
 // unification of its effective type with the scope's entry (nullopt on
 // conflict); otherwise the scope's entry itself, or the default type
@@ -1069,24 +731,6 @@ std::variant<tref, inference_error, parse_error> update_tref(
 	return type ? update_tref<node>(n, type.value()) : n;
 }
 
-// bf_t/bf_f constants: plain update_tref retyping.
-template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_bf_constant(
-		type_scoped_resolver<node>& resolver, tref n,
-		const subtree_map<node, size_t>& types,
-		const type_inference_options& options) {
-	return update_tref<node>(resolver, n, types, options);
-}
-
-// Variables: plain update_tref retyping.
-template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_variable(
-		type_scoped_resolver<node>& resolver, tref n,
-		const subtree_map<node, size_t>& types,
-		const type_inference_options& options) {
-	return update_tref<node>(resolver, n, types, options);
-}
-
 // What is said of the text @p text of a constant that the type @p type does not
 // read when it is a number and the type, tau or sbf, has none but 0 and 1; empty
 // for any other.
@@ -1114,6 +758,35 @@ std::string number_of_no_number_type(const std::string& text, size_t type) {
 	return {};
 }
 
+template <NodeType node>
+static result<tref> constant_read_with_hooks(size_t source, size_t type) {
+	use_hooks_guard<node> hooks_on(true);
+	// The constant pool interns a value together with its type.
+	auto r = tree<node>::get_ba_constant_from_source(source, type);
+	DBG(assert(!r.has_value() || !r.value()
+		|| tree<node>::get(r.value()).get_ba_type() == type);)
+	return r;
+}
+
+// The constant @p c as one of the type @p type: its text parsed as one while
+// nothing has read it (data() == 0); a parse_error when it is none.
+template <NodeType node>
+std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
+	const auto& t = tree<node>::get(c);
+	if (t.data() == 0) {
+		auto parsed = constant_read_with_hooks<node>(
+			t.first_tree().get_string_id(), type);
+		if (!parsed.has_value() || !parsed.value())
+			return parse_error{ canonize<node>(c), type,
+				parse_detail(std::move(parsed)), false,
+				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
+		return parsed.value();
+	}
+	if (t.get_ba_type() == type && !t.has_child())
+		return tree<node>::trim_right_sibling(c);
+	return update_tref<node>(c, type);
+}
+
 // Retypes a ba_constant from the scope snapshot (resolve_scope_type,
 // whose errors it returns) and, if the constant is still unevaluated
 // (data() == 0), parses its source text under the inferred type: a
@@ -1126,42 +799,26 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
-	using tau = tree<node>;
-
 	auto resolved = resolve_scope_type<node>(resolver, n, types, options);
 	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
 	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
 	auto type = std::get<std::optional<size_t>>(resolved);
 	if (!type || type.value() == untyped_type_id<node>()) return n;
-	if (tau::get(n).data() == 0) {
-		auto parsed = [&] {
-			use_hooks_guard<node> hooks_on(true);
-			return tau::get_ba_constant_from_source(
-				tau::get(n).first_tree().get_string_id(),
-				type.value());
-		}();
-		if (!parsed.has_value() || parsed.value() == nullptr)
-			return parse_error{canonize<node>(n), type.value(),
-				parse_detail(std::move(parsed)), false,
-				number_of_no_number_type<node>(tau::get(n)
-					.first_tree().get_string(), type.value())};
-		n = parsed.value();
-	}
-	return update_tref<node>(n, type.value());
+	auto read = read_constant_as<node>(n, type.value());
+	if (auto typed = std::get_if<tref>(&read)) return *typed;
+	return std::get<parse_error>(std::move(read));
 }
 
 // The quotient @p n of two numbers, `1/2`, at a type whose values are the points
 // of an order and that has no arithmetic (qlt): one constant of that type, the
-// one of the text `{1/2}`. @p typed is @p n with its operands typed. nullptr for
+// one of the text `{1/2}`. Read the original operands. Return nullptr for
 // any other term, a division like every other.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> quotient_as_constant(tref n,
-	tref typed)
+std::variant<tref, parse_error> quotient_as_constant(tref n, size_t type)
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (!t.is(tau::bf_div) || t.children_size() != 2) return tref{ nullptr };
-	const size_t type = find_effective_ba_type<node>(typed);
 	if (!type || is_untyped<node>(type)
 		|| !pack_type_is_non_aba_omcat<node>(type)
 		|| pack_type_has_arith_ops<node>(type)) return tref{ nullptr };
@@ -1179,15 +836,12 @@ std::variant<tref, inference_error, parse_error> quotient_as_constant(tref n,
 	const std::string a = number(t.first()), b = number(t.second());
 	if (a.empty() || b.empty()) return tref{ nullptr };
 	const std::string text = a + "/" + b;
-	auto parsed = [&] {
-		use_hooks_guard<node> hooks_on(true);
-		return tau::get_ba_constant_from_source(dict(text), type);
-	}();
+	auto parsed = constant_read_with_hooks<node>(dict(text), type);
 	if (!parsed.has_value() || parsed.value() == nullptr)
 		return parse_error{ tau::get(tau::ba_constant,
 			tau::get(tau::source, text)), type,
 			parse_detail(std::move(parsed)) };
-	return update_tref<node>(parsed.value(), type);
+	return parsed.value();
 }
 
 // True iff the scope snapshot knows @p n but its entry is still the
@@ -1199,62 +853,7 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 	return types.at(canonized) == untyped_type_id<node>();
 }
 
-// Rewraps a fixpoint reference whose fallback makes it a function:
-// retypes its constants, bf_t/bf_f and variables via update(), checks a
-// plain-term fallback's annotated type against the reference's own type
-// (TI-2 note below), wraps a ref-shaped fallback in the reference's
-// typed bf > bf_ref, and rebuilds the ref as {sym, ref_args, fallback}.
-// Errors from update() and fallback/reference type conflicts propagate.
-template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_functional_fallback(
-		type_scoped_resolver<node>& resolver, tref n,
-		const type_inference_options& options) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-
-	// First we update the ba_constant, the variables and bf_t/bf_f in the rr and
-	// close the body scope
-	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (!std::holds_alternative<tref>(updated)) return updated;
-	auto sym = tt(std::get<tref>(updated)) | tau::sym | tt::ref;
-	auto ref_args = tt(std::get<tref>(updated)) | tau::ref_args | tt::ref;
-	auto fallback = tt(std::get<tref>(updated)) | tau::fp_fallback | tt::first | tt::ref;
-	auto type = find_ba_type<node>(std::get<tref>(updated));
-	// With use_defaults == false everything can legitimately stay
-	// untyped here; handle it gracefully like update_functional_rr's
-	// `if (is_untyped) return updated;` instead of aborting debug builds.
-	if (is_untyped<node>(type)) return updated;
-	// TI-2: a ref-shaped fallback gets wrapped in the reference's type
-	// below, but a plain term fallback was never checked against it, so
-	// `g(x) fallback x:sbf` with a bv[8] `g` sailed through inference --
-	// even though the same annotation one position to the left, in the
-	// definition body, is rejected. Unify the two and report a conflict.
-	if (!is<node, tau::ref>(fallback)) {
-		size_t fallback_type = get_effective_ba_type<node>(fallback);
-		if (fallback_type && !is_untyped<node>(fallback_type)
-			&& !is_untyped<node>(type)) {
-			auto unified = unify<node>(fallback_type, type);
-			if (!unified.has_value())
-				return inference_error{ fallback, type,
-					fallback_type, std::move(unified).report() };
-		}
-	}
-	if (is<node, tau::ref>(fallback))
-		fallback = tau::get_typed(tau::bf,
-			tau::get_typed(tau::bf_ref, fallback, type), type);
-	fallback = tau::get(tau::fp_fallback, fallback);
-	// Wrap like update_functional_ref does: the call stands in a term
-	// position, so it must come back as a bf > bf_ref chain for the
-	// recurrence's bf rules (and the fixpoint calculation) to see it in
-	// their own world -- a bare ref would keep its parser-given wff
-	// wrapping and match nothing.
-	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-		tau::get(tau::ref, { sym, ref_args, fallback }), type), type);
-}
-
-// Predicate counterpart of update_functional_fallback: retypes the
-// leaves via update(), wraps a ref-shaped fallback in an untyped
-// wff > wff_ref, and rebuilds the ref as {sym, ref_args, fallback}.
+// A bare call in a predicate's fallback is a formula.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 		type_scoped_resolver<node>& resolver, tref n,
@@ -1282,8 +881,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 // head signature with that type in @p function_symbols, and rebuilds
 // the rec_relation. Returns a parse_error when the body turns out to be a
 // formula (a wff cannot define a function). A relation whose type is
-// still untyped is wrapped untyped, as an untyped call is
-// (update_functional_ref), and its signature is not recorded. The type is
+// still untyped is wrapped untyped and its signature is not recorded. The type is
 // resolved through any alias first, and a typed relation records its callee.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_functional_rr(
@@ -1292,7 +890,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	using tau = tree<node>;
 
 	// First we update the ba_constant, the variables, bf_t/bf_f and the
-	// calls (tau::ref, see update_bf_ref) in the rr and close the body scope
+	// calls in the rr and close the body scope
 	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable, tau::ref }, options);
 	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we get the new body and reference and create a new rr
@@ -1356,17 +954,6 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				it != function_symbols.end()
 				&& !is_untyped<node>(it->second))
 					type = it->second;
-	// The body of an alias calls a function of the same type. A written
-	// operator is no function that another definition calls too.
-	if (tref callee = unwrap_to_ref<node>(body);
-		callee && !is_untyped<node>(type)
-		&& !second_order::is_step_call<node>(callee))
-	{
-		auto sig = get_function_signature<node>(callee);
-		auto it = function_symbols.find(sig);
-		if (it == function_symbols.end() || is_untyped<node>(it->second))
-			function_symbols.insert_or_assign(sig, type);
-	}
 	tref new_head = is<node, tau::ref>(head)
 				? tau::get_typed(tau::bf,
 					tau::get_typed(tau::bf_ref, head, type),
@@ -1411,27 +998,6 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 	return tau::get(tau::rec_relation, { new_head, new_body });
 }
 
-// Rewraps a standalone reference in term position: retypes its
-// constants, bf_t/bf_f and variables via update(), then wraps the
-// untyped ref in bf > bf_ref typed with whatever type the updated
-// subtree carries (possibly none -- untyped is allowed here).
-template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_functional_ref(
-		type_scoped_resolver<node>& resolver, tref n,
-		const type_inference_options& options) {
-	using tau = tree<node>;
-
-	// First we update the ba_constant, the variables and bf_t/bf_f in the ref
-	auto updated = update<node>(resolver, n, { tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable }, options);
-	if (!std::holds_alternative<tref>(updated)) return updated;
-	// Finally, we wrap the new ref accordingly
-	auto type = find_ba_type<node>(std::get<tref>(updated));
-	// Now we allow untyped
-	//DBG(assert(!is_untyped<node>(type)));
-	auto new_n = untype<node>(std::get<tref>(updated));
-	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, new_n, type), type);
-}
-
 // Rewraps a standalone predicate reference: retypes its variables via
 // update(), then wraps it in wff > wff_ref unless @p parent is already
 // a wff_ref providing that wrapper.
@@ -1473,21 +1039,12 @@ inline void merge_definition_parameters(definition_parameter_types& known,
 		if (types[i]) it->second[i] = types[i];
 }
 
-// The parameter types @p known holds for the definition the call @p ref
-// refers to, or nullptr. An offset-free call to an indexed family is that
-// family's fixpoint call (the lookup of validate_rr_call_types).
 template <NodeType node>
 const std::vector<size_t>* find_definition_parameters(
 	const definition_parameter_types& known, tref ref)
 {
-	auto sig = get_function_signature<node>(ref);
-	if (auto it = known.find(sig); it != known.end()) return &it->second;
-	if (std::get<1>(sig) != 0) return nullptr;
-	for (const auto& [s, types] : known)
-		if (std::get<0>(s) == std::get<0>(sig)
-			&& std::get<2>(s) == std::get<2>(sig) && std::get<1>(s) > 0)
-				return &types;
-	return nullptr;
+	auto it = find_called(known, get_function_signature<node>(ref));
+	return it == known.end() ? nullptr : &it->second;
 }
 
 // Whether a parameter of the type @p type types an argument that has no type
@@ -1504,7 +1061,10 @@ bool types_its_argument(size_t type) {
 template <NodeType node>
 bool is_untyped_constant_argument(tref arg) {
 	using tau = tree<node>;
-	bool holds_one = false;
+	const auto& a = tau::get(arg);
+	bool holds_one = a.children_size() == 1 && a[0].is(tau::bf)
+		&& a[0].children_size() == 1
+		&& (a[0][0].is(tau::bf_t) || a[0][0].is(tau::bf_f));
 	const tref other = tau::get(arg).find_top([&](tref x) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::variable) || t.is(tau::ref) || t.is(tau::capture)
@@ -1516,126 +1076,6 @@ bool is_untyped_constant_argument(tref arg) {
 		return (constant && t.data() != 0) || (own && !is_untyped<node>(own));
 	});
 	return !other && holds_one;
-}
-
-// The arguments of the predicate call @p call that take the type of their
-// parameters, @p params, and that inference leaves alone until the call is typed
-// (type_constant_arguments): typed on their own they would be of the default type.
-template <NodeType node>
-std::unordered_set<tref> constant_arguments(tref call,
-	const std::vector<size_t>& params)
-{
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	std::unordered_set<tref> found;
-	if (tref args = tt(call) | tau::ref_args | tt::ref; args) {
-		const trefs ch = tau::get(args).get_children();
-		for (size_t i = 0; i < ch.size() && i < params.size(); ++i)
-			if (types_its_argument<node>(params[i])
-				&& is_untyped_constant_argument<node>(ch[i]))
-					found.insert(ch[i]);
-	}
-	return found;
-}
-
-// The predicate call @p ref, @p written as it is written, with each of its
-// constant_arguments typed as the parameter at its position: f(2) is f(2:bv[8])
-// where f takes a bv[8]. One text at two positions is one node and may take two
-// types, so they are typed here, for the call, and not where they stand. At a
-// position whose parameter has no type to give, such a text is of the default type.
-template <NodeType node>
-std::variant<tref, inference_error, parse_error> type_constant_arguments(
-	type_scoped_resolver<node>& resolver, tref ref, tref written,
-	const std::vector<size_t>& params, const type_inference_options& options)
-{
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	const auto left = constant_arguments<node>(written, params);
-	if (left.empty()) return ref;
-	tref args = tt(ref) | tau::ref_args | tt::ref;
-	const trefs wa = tau::get(tt(written) | tau::ref_args | tt::ref)
-		.get_children();
-	if (!args) return ref;
-	trefs ch = tau::get(args).get_children();
-	if (ch.size() != wa.size()) return ref;
-	for (size_t i = 0; i < ch.size(); ++i) {
-		if (!left.contains(wa[i])) continue;
-		const size_t type = i < params.size()
-			&& types_its_argument<node>(params[i]) ? params[i]
-			: options.default_type.value_or(default_type_id<node>());
-		subtree_map<node, size_t> types;
-		for (tref c : tau::get(wa[i]).select_all(is<node>({
-			tau::ba_constant, tau::bf_t, tau::bf_f })))
-				types.insert_or_assign(canonize<node>(c), type);
-		// a scope of its own that holds the constants: the same text may
-		// stand in another argument, of a parameter of another type
-		resolver.open(types);
-		auto typed = update<node>(resolver, wa[i], std::set<size_t>{
-			tau::ba_constant, tau::bf_t, tau::bf_f }, types, options);
-		(void) resolver.close();
-		if (!std::holds_alternative<tref>(typed)) return typed;
-		ch[i] = std::get<tref>(typed);
-	}
-	tref new_args = tau::get_raw(tau::get(args).value, ch.data(), ch.size());
-	trefs rch = tau::get(ref).get_children();
-	for (auto& c : rch) if (c == args) c = new_args;
-	return tau::get_raw(tau::get(ref).value, rch.data(), rch.size());
-}
-
-// The predicate call @p ref with each argument written as a bare 0 or 1
-// typed as the definition's parameter at its position (@p params). Such an
-// argument holds nothing typed, so the scope of its own that inference
-// opens for it (the ref_arg case) gives it no type but the default one,
-// and a call whose argument types differ from its definition's can never
-// match it (validate_rr_call_types refuses it). A 0 or 1 in an atom takes
-// the atom's type and a function's argument takes the function's type
-// (type_by_function_symbol); a predicate's argument takes its parameter's.
-// Bareness is read from the call as written, @p written: by now the
-// argument's own scope may have typed it by default, and the two zeros of
-// `m(0, 0)` are one node that may take two types. A 0 or 1 with an
-// annotation (`0:sbf`) is not bare: it keeps its type, and a disagreement
-// stays the call check's to report, as `x:sbf = 1:bv[4]` is refused. The
-// rebuilt argument wrapper is untyped, as a parsed one is. A parameter that
-// is untyped, tau or a family without its parameter leaves the argument
-// as it is.
-template <NodeType node>
-tref type_bare_call_arguments(tref ref, tref written,
-	const std::vector<size_t>& params)
-{
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	tref args = tt(ref) | tau::ref_args | tt::ref;
-	tref written_args = tt(written) | tau::ref_args | tt::ref;
-	if (!args || !written_args) return ref;
-	trefs ch = tau::get(args).get_children();
-	const auto& wa = tau::get(written_args);
-	if (wa.children_size() != ch.size()) return ref;
-	bool changed = false;
-	for (size_t i = 0; i < ch.size() && i < params.size(); ++i) {
-		const size_t type = params[i];
-		if (!types_its_argument<node>(type)) continue;
-		// ref_arg > bf > bf_t | bf_f, none of them typed as written
-		const auto& a = wa[i];
-		if (a.children_size() != 1 || !a[0].is(tau::bf)
-			|| a[0].children_size() != 1) continue;
-		const auto& leaf = a[0][0];
-		if (!leaf.is(tau::bf_t) && !leaf.is(tau::bf_f)) continue;
-		if (size_t own = get_effective_ba_type<node>(leaf.get());
-			own && !is_untyped<node>(own)) continue;
-		if (size_t own = get_effective_ba_type<node>(a[0].get());
-			own && !is_untyped<node>(own)) continue;
-		tref typed_leaf = update_tref<node>(leaf.get(), type);
-		tref typed_bf = update_tref<node>(
-			tau::get_raw(a[0].value, &typed_leaf, 1), type);
-		ch[i] = tau::get_raw(a.value.ba_retype(untyped_type_id<node>()),
-			&typed_bf, 1);
-		changed = true;
-	}
-	if (!changed) return ref;
-	tref new_args = tau::get_raw(tau::get(args).value, ch.data(), ch.size());
-	trefs rch = tau::get(ref).get_children();
-	for (auto& c : rch) if (c == args) c = new_args;
-	return tau::get_raw(tau::get(ref).value, rch.data(), rch.size());
 }
 
 // Generic bottom-up rebuild step: replaces each child of @p n with its
@@ -1655,76 +1095,10 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 		else ch.push_back(c);
 	}
 
-	if (auto new_n = tau::get_raw(tau::get(n).value, ch.data(), ch.size()); new_n != n)
+	if (auto new_n = tau::get(tau::get(n).value, ch); new_n != n)
 		changes.insert_or_assign(n, new_n);
 	return (changes.find(n) != changes.end()) ? changes[n] : n;
 };
-
-// Type variables, constants, and bf nodes in a bf_cast operand subtree
-// purely from their explicit type annotations, without consulting the resolver.
-// This avoids conflicts when the same numeric constant appears with different
-// types inside and outside a bf_cast boundary. A parse_error for an
-// annotated constant that does not parse under its own annotation.
-template<NodeType node>
-std::variant<tref, parse_error> type_annotated_operands(tref n) {
-	using tau = tree<node>;
-	subtree_map<node, tref> changes;
-	std::optional<parse_error> failed;
-
-	auto f = [&](tref x) -> bool {
-		size_t nt = tau::get(x).get_type();
-		tref new_x = update_default<node>(x, changes);
-		if (new_x != x) changes.insert_or_assign(x, new_x);
-		x = new_x;
-
-		if (is_processed<node>(x)) return true;
-		switch (nt) {
-			case tau::variable:
-			case tau::bf_t: case tau::bf_f: {
-				// A bare family (`x:bv`) is not a resolved type; leave it
-				// for the later pass that may complete it from the cast.
-				if (size_t type = get_effective_ba_type<node>(x);
-						type && !type_needs_param<node>(type)) {
-					if (auto typed = update_tref<node>(x, type); typed != x)
-						changes.insert_or_assign(x, typed);
-				}
-				break;
-			}
-			case tau::ba_constant: {
-				// A literal cannot be sized until its parameter is known;
-				// leave it for the later pass that reads the resolver.
-				if (size_t type = get_effective_ba_type<node>(x);
-						type && !type_needs_param<node>(type)) {
-					tref typed = x;
-					if (tau::get(typed).data() == 0) {
-						auto parsed = tau::get_ba_constant_from_source(
-							tau::get(typed).first_tree().get_string_id(), type);
-						if (!parsed.has_value() || parsed.value() == nullptr) {
-							failed = parse_error{ canonize<node>(x), type,
-								parse_detail(std::move(parsed)) };
-							return false;
-						}
-						typed = parsed.value();
-					}
-					if (typed)
-						if (auto retyped = update_tref<node>(typed, type); retyped != x)
-							changes.insert_or_assign(x, retyped);
-				}
-				break;
-			}
-			default:
-				if (tau::is_term_nt(nt))
-					if (auto upd = update_ba_symbol<node>(x); upd != x)
-						changes.insert_or_assign(x, upd);
-				break;
-		}
-		return true;
-	};
-
-	post_order<node>(n).search(f);
-	if (failed) return failed.value();
-	return changes.contains(n) ? changes[n] : n;
-}
 
 // The retyping pass infer_ba_types runs when a scope's type information
 // is complete (from on_leave, just before the scope closes). Post-order
@@ -1736,10 +1110,9 @@ std::variant<tref, parse_error> type_annotated_operands(tref n) {
 //   stay in sync with the rewritten tree;
 // - bf operators always absorb their children's replacements and, when
 //   selected (their own kind, or tau::typeable_symbol as a wildcard, is
-//   listed), take their type from a child (update_ba_symbol; the
-//   arithmetic operators require arith_ops via update_arith_symbol);
-// - bf_ref wrappers, when listed, hoist the subtree type onto
-//   themselves (update_bf_ref);
+//   listed), take the common type of their operands once ready. The
+//   arithmetic operators keep the working type term_typer gave them;
+// - bf_ref wrappers check the arguments and fallback against the result;
 // - every other node just absorbs child replacements (update_default);
 //   kinds without a case of their own are ignored even if listed.
 // Leaves already typed by a previous infer_ba_types run are skipped.
@@ -1799,6 +1172,38 @@ std::variant<tref, inference_error, parse_error> update(
 			default_typing_message<node>(u, type_environment.back());
 	};
 
+	// Only a closed term may give its type to its parent. The next
+	// term_typer skips an operator that already has a type, so a literal
+	// below a cast or inside a call must have been read by then.
+	auto open = [](tref x) {
+		const size_t type = tau::get(x).get_ba_type();
+		return !type || is_untyped<node>(type) || type_needs_param<node>(type);
+	};
+
+	// Conversions are explicit in a typed tree. A substitution can break the
+	// agreement of operands even below a typed operator or call. The type
+	// @p operands share, with the @p type of their value where it is known,
+	// or 0 while one of them is open.
+	auto common_type = [&](const auto& operands, size_t type) -> size_t {
+		tref source = nullptr;
+		for (tref c : operands) {
+			if (open(c)) return 0;
+			const auto& child = tau::get(c);
+			if (child.is(tau::bf_cast) && open(child.first())) return 0;
+			const size_t own = child.get_ba_type();
+			if (!type) { type = own; source = c; }
+			else if (own != type) {
+				auto u = unify<node>(type, own);
+				if (!u.has_value()) {
+					error = inference_error{c, type, own, std::move(u).report(), source};
+					return 0;
+				}
+				type = u.value();
+			}
+		}
+		return type;
+	};
+
 	auto f = [&](tref n) -> bool {
 		auto t = tau::get(n);
 
@@ -1813,23 +1218,13 @@ std::variant<tref, inference_error, parse_error> update(
 		if (error.has_value()) return false;
 
 		switch (nt) {
-			case tau::variable: {
-				// Skip variables already typed by a previous infer_ba_types call.
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_variable<node>(resolver, n, types, options));
-				break;
-			}
-			case tau::ba_constant: {
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_ba_constant<node>(resolver, n, types, options));
-				break;
-			}
+			case tau::variable: case tau::ba_constant:
 			case tau::bf_t: case tau::bf_f: {
-				if (is_processed<node>(n)) break;
-				if (!to_be_updated.contains(nt)) break;
-				take_leaf(n, update_bf_constant<node>(resolver, n, types, options));
+				if (!to_be_updated.contains(nt) || is_processed<node>(n)) break;
+				// Only a written constant has text to read in its type.
+				take_leaf(n, nt == tau::ba_constant
+					? update_ba_constant<node>(resolver, n, types, options)
+					: update_tref<node>(resolver, n, types, options));
 				break;
 			}
 			case tau::bf:
@@ -1837,107 +1232,77 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
 			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
 			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
-			case tau::bf_or:
-			case tau::bf_xor: case tau::bf_and: case tau::bf_neg: {
-				// all types allowed; no is_processed check — always propagate child changes
-				auto nn = update_default<node>(n, changes);
-				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
-					if (nn != n) changes.insert_or_assign(n, nn);
-				} else if (auto updated = update_ba_symbol<node>(nn); updated != n)
-					changes.insert_or_assign(n, updated);
-				break;
-			}
+			case tau::bf_or: case tau::bf_xor: case tau::bf_and: case tau::bf_neg:
+			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
+			case tau::bf_float_op: case tau::bf_fall: case tau::bf_fex:
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
-			case tau::bf_shl: case tau::bf_xnor: case tau::bf_nand:
-			case tau::bf_nor: case tau::bf_min: case tau::bf_max:
-			case tau::bf_float_op: {
+			case tau::bf_shl: case tau::bf_min: case tau::bf_max: {
 				auto nn = update_default<node>(n, changes);
-				auto quotient = quotient_as_constant<node>(n, nn);
-				if (take_error(error, quotient)) break;
-				if (tref c = std::get<tref>(quotient)) {
-					changes.insert_or_assign(n, c);
-					break;
-				}
-				// A floating-point operation of a tree typed before has its
-				// type, the bits of its value: a conversion's is not that
-				// of its operand.
-				if (nt == tau::bf_float_op && float_core::call::unpack(
-					tau::get(n).value.data).is_typed())
-				{
-					if (nn != n) changes.insert_or_assign(n, nn);
-					break;
-				}
-				// requires a type that declares arith_ops
-				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
-					if (nn != n) changes.insert_or_assign(n, nn);
-				} else if (options.off_state && nt != tau::bf_nand
-					&& nt != tau::bf_nor && nt != tau::bf_xnor
-					&& nt != tau::bf_float_op
-					// min and max may stand in a function, whose terms have
-					// one type. Of the type of its left operand while the
-					// other has none, the operator would pass as typed, and
-					// the other operand would stay without a type.
-					&& ((nt != tau::bf_min && nt != tau::bf_max)
-						|| has_open_operand<node>(nn)))
-				{
-					// Under `overflow off` only the width rule types an
-					// arithmetic operator (off_typer): a typed one keeps
-					// its type, an untyped one is left for a later round,
-					// and is an error once nothing can type it.
-					if (tau::get(nn).get_ba_type() != 0) {
-						if (nn != n) changes.insert_or_assign(n, nn);
-					} else if (options.use_defaults) {
-						error = inference_error{ n, untyped_type_id<node>(),
-							untyped_type_id<node>() };
-					} else if (nn != n) changes.insert_or_assign(n, nn);
-				} else {
-					auto updated = update_arith_symbol<node>(nn, options);
-					if (take_error(error, updated)) break;
-					if (n != std::get<tref>(updated))
-						changes.insert_or_assign(n, std::get<tref>(updated));
-				}
+				if (!to_be_updated.contains(tau::typeable_symbol)
+					&& !to_be_updated.contains(nt)) break;
+				const auto& op = tau::get(nn);
+				// A lowered float operation carries the type of its bits.
+				if (nt == tau::bf_float_op
+					&& float_core::call::unpack(op.value.data).is_typed()) break;
 
-				break;
-			}
-			case tau::bf_fall: case tau::bf_fex: {
-				// A functional quantifier denotes a value of its body's
-				// type (its variable's, while the body has none). Left
-				// untyped, it could not be the left operand of
-				// arithmetic, which takes its type from that operand.
-				auto nn = update_default<node>(n, changes);
-				if (!to_be_updated.contains(nt)
-					&& !to_be_updated.contains(tau::typeable_symbol))
-				{
-					if (nn != n) changes.insert_or_assign(n, nn);
+				// Only term_typer knows the working width of arithmetic.
+				// An operator waiting for a later atom or a capture stays
+				// open even if its children have since acquired types.
+				const bool arith = arithmetic_of<tau>(nt) != arithmetic_op::c_none;
+				if (arith && !op.get_ba_type()) {
+					if (options.use_defaults && arith_overflow_off)
+						error = inference_error{n, untyped_type_id<node>(),
+							untyped_type_id<node>()};
 					break;
 				}
-				const auto& q = tau::get(nn);
-				size_t type = tau::get(q.second()).get_ba_type();
-				if (!type) type = tau::get(q.first()).get_ba_type();
-				auto chs = q.get_children();
-				tref updated = tau::get_raw(q.value.ba_retype(type),
-					chs.data(), chs.size());
-				if (updated != n) changes.insert_or_assign(n, updated);
+				// A functional quantifier returns the join or meet of its
+				// body. Its binder alone says nothing about the body.
+				const size_t type = nt == tau::bf_fall || nt == tau::bf_fex
+					? common_type(trefs{ op.child(op.children_size() - 1) }, 0)
+					: common_type(op.children(), arith ? op.get_ba_type() : 0);
+				if (!type) break;
+				if ((arith || nt == tau::bf_xnor || nt == tau::bf_nand
+						|| nt == tau::bf_nor || nt == tau::bf_float_op)
+					&& !pack_type_has_arith_ops<node>(type)) {
+					if (options.use_defaults)
+						error = inference_error{n, untyped_type_id<node>(), type};
+					break;
+				}
+				if (op.get_ba_type() != type) {
+					auto ch = op.get_children();
+					changes.insert_or_assign(n, tau::get_raw(op.value.ba_retype(type),
+						ch.data(), ch.size()));
+				}
 				break;
 			}
 			case tau::bf_ref: {
 				auto nn = update_default<node>(n, changes);
-				// An atom's scope lists its references (tau::ref): it
-				// is the only scope that knows the type of a call
-				// without arguments.
 				if (!to_be_updated.contains(nt)
 					&& !to_be_updated.contains(tau::ref)) break;
-				// TODO (HIGH) check if we need to pass options
-				if (auto updated = update_bf_ref<node>(nn, types); updated != n)
+				// Only immediate operands count. Below a cast or an
+				// arithmetic operator the working type may differ.
+				using tt = tau::traverser;
+				tref ref = tau::get(nn).first();
+				size_t type = tau::get(nn).get_ba_type();
+				if (!type) type = get_effective_ba_type<node>(ref);
+				if (!type)
+					if (auto it = types.find(canonize<node>(ref)); it != types.end())
+						type = it->second;
+				trefs operands = (tt(ref) | tau::ref_args
+					|| tau::ref_arg || tau::bf).values();
+				if (tref fallback = tt(ref) | tau::fp_fallback
+					| tau::bf | tt::ref; fallback)
+						operands.push_back(fallback);
+				type = common_type(operands, type);
+				if (!type || (type == tau::get(nn).get_ba_type()
+					&& !has_ba_type<node>(ref))) break;
+				if (auto updated = tau::get_typed(tau::bf_ref,
+						untype<node>(ref), type); updated != n)
 					changes.insert_or_assign(n, updated);
 				break;
 			}
-			default: {
-				if (auto updated = update_default<node>(n, changes); updated != n) {
-					changes.insert_or_assign(n, updated);
-				}
-			}
+			default: update_default<node>(n, changes);
 		}
 
 		return !error;
@@ -1985,67 +1350,20 @@ std::variant<tref, inference_error, parse_error> update(
 		resolver.current_types(), options);
 }
 
-// Reconciles a scope's merged type with previously recorded function
-// definitions. @p type_map maps each canonized reference in the scope
-// to its type id (the tau::ref slice of a typeables map). If @p type is
-// still untyped, the first reference whose signature has a genuinely
-// typed entry in @p available_function_symbols gets that type assigned
-// through @p resolver (signature-only entries recorded merely to classify a
-// symbol as functional are skipped). The resulting type, assigned or
-// already concrete, must then unify with every referenced definition's
-// recorded type (TI-1 note below); on success the untyped id is returned --
-// callers only test for inference_error.
+// A declaration, its aliases and patterns with captures share a scope.
+// A type on any of their signatures constrains the whole class.
 template <NodeType node>
-std::variant<size_t, inference_error> type_by_function_symbol(
-		type_scoped_resolver<node>& resolver,
-		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
-		size_t type, const auto& type_map) {
-	// If the merged type is untyped, we try to update the type
-	// information by considering previously defined function definitions
-	// contained in available_function_symbols
-	if (type == untyped_type_id<node>()) {
-		bool assigned = false;
-		for (auto [func, _] : type_map) {
-			if (auto it = available_function_symbols.find(get_function_signature<node>(func));
-					it != available_function_symbols.end()) {
-				// A signature recorded only to mark the symbol as a
-				// function carries no type; assigning it would
-				// pin the scope to untyped.
-				if (is_untyped<node>(it->second)) continue;
-				// The first typed definition gives the scope its type;
-				// the TI-1 check below then compares every other
-				// referenced definition against it, so the outcome does
-				// not depend on the order of the references.
-				auto res = resolver.assign(func, it->second);
-				if (std::holds_alternative<inference_error>(res))
-					return res;
-				type = std::get<size_t>(res);
-				assigned = true;
-				break;
-			}
-		}
-		if (!assigned) return untyped_type_id<node>();
+std::optional<inference_error> constrain_signatures(
+		type_scoped_resolver<node>& resolver, const auto& symbols,
+		const subtree_map<node, size_t>& refs) {
+	for (auto [ref, _] : refs) {
+		size_t t = declared_function_type(symbols, get_function_signature<node>(ref));
+		if (!t || is_untyped<node>(t)) continue;
+		auto a = resolver.assign(ref, t);
+		if (auto e = std::get_if<inference_error>(&a)) return *e;
 	}
-	// TI-1: when the scope already has a type, this used to return
-	// immediately and never look at what the callee was declared as, so
-	// `f(x:bv[8]) := x. g(y:sbf) := f(y).` passed -- a reference handing a
-	// bv[8] function an sbf. A definition carries ONE type across its head,
-	// body and parameters (update_functional_rr unifies its arguments with
-	// the header type), so a call site whose own type disagrees with the
-	// callee's recorded type is inconsistent with that same model.
-	for (auto [func, _] : type_map) {
-		auto it = available_function_symbols.find(
-			get_function_signature<node>(func));
-		if (it == available_function_symbols.end()
-			|| is_untyped<node>(it->second)) continue;
-		auto unified = unify<node>(type, it->second);
-		if (unified.has_value()) continue;
-		return inference_error{ func, it->second, type,
-			std::move(unified).report() };
-	}
-	return untyped_type_id<node>();
+	return std::nullopt;
 }
-
 // The type `F[n]` of the pack that @p name, F with the digits n right behind
 // it, was probably meant for (`bv8`), or "".
 template <NodeType node>
@@ -2240,6 +1558,13 @@ void inference_error_message(
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);
+		// Time belongs to an offset or a constraint. Even two occurrences
+		// of nat cannot unify as values of a Boolean algebra.
+		if (inference_err.expected == nat_type_id<node>()
+			|| inference_err.found == nat_type_id<node>())
+			return emit(code::type_error, "The time t cannot be an argument "
+				"of a definition. Pass a stream read such as p(o1[t]) "
+				"or write a time constraint such as [t >= 1].");
 		const std::string expected = type_name_of(inference_err.expected);
 		const std::string found = type_name_of(inference_err.found);
 		// a name that is no type agrees with nothing: that is the error,
@@ -2271,30 +1596,43 @@ void inference_error_message(
 	}
 }
 
-// The typeables an atom or a top level term scope holds. An outermost
-// bf_cast is one of them through its own target type (the query is tested
-// before the stop, so the cast node is collected and nothing below it).
+// In the wrapping mode these are the boundaries of a type. The scope
+// of a function likewise contains its shift values and cast results.
+template <class Tau>
+constexpr bool separate_operand(size_t nt, size_t i) {
+	return nt == Tau::bf_cast || (i == 1 && (nt == Tau::bf_shl || nt == Tau::bf_shr));
+}
+
 template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(tref n) {
 	using tau = tree<node>;
-	return get_typeable_type_ids_by_type<node>(n,
-		is<node>({tau::ref, tau::variable, tau::ba_constant,
-			tau::bf_t, tau::bf_f, tau::bf_cast}),
-		is<node>({tau::offset, tau::bf_cast}));
+	trefs todo{n}, found;
+	while (!todo.empty()) {
+		poll_limits();
+		tref x = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(x);
+		if (t.is(tau::offset)) continue;
+		// Exact min and max compute a width from their operands. Only
+		// the result shares the type of the function.
+		if (arith_overflow_off && (t.is(tau::bf_min) || t.is(tau::bf_max)))
+			continue;
+		if (is_typeable<node>(x) || t.is(tau::bf_cast)) found.push_back(x);
+		for (size_t i = t.children_size(); i > 0; --i)
+			if (!separate_operand<tau>(t.get_type(), i - 1))
+				todo.push_back(t.child(i - 1));
+	}
+	return collect_typeables<node>(found);
 }
 
-// Opens the scope of the function definition, or of the functional call
-// with a fallback, @p n: its arguments @p arguments_map unified with
-// @p header_type, then one scope holding every typeable of @p n outside its
-// casts under that type, merged and typed by the definitions of the functions it calls. A
-// call whose signature is @p own_signature, the definition's own head,
-// does not take part in that last step. The caller closes the scope.
+// A function has one type across its cases, arguments and result. The
+// caller has excluded the exact head being replaced from the known
+// definitions. Every other head of the same signature still constrains it.
 template <NodeType node>
 std::optional<inference_error> open_function_scope(
 		type_scoped_resolver<node>& resolver, tref n,
 		const typeables_type_id_map<node>& arguments_map, size_t header_type,
-		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
-		std::optional<std::tuple<size_t, int_t, int_t>> own_signature = std::nullopt) {
+		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols) {
 	using tau = tree<node>;
 
 	auto unified = unify<node>(arguments_map, header_type);
@@ -2313,16 +1651,8 @@ std::optional<inference_error> open_function_scope(
 	// We merge all the header and the body typeables together.
 	auto merged_type = merge<node>(resolver, rec_type_ids_map);
 	if (auto e = std::get_if<inference_error>(&merged_type)) return *e;
-	if (own_signature)
-		std::erase_if(rec_type_ids_map[tau::ref], [&](const auto& el) {
-			return get_function_signature<node>(el.first) == *own_signature;
-		});
-	// Take type definition due to function symbols into account
-	if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-			std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
-			std::holds_alternative<inference_error>(typed))
-		return std::get<inference_error>(typed);
-	return std::nullopt;
+	return constrain_signatures(resolver, available_function_symbols,
+		rec_type_ids_map[tau::ref]);
 }
 
 // The message for arithmetic over the type named @p type, which has none.
@@ -2356,45 +1686,110 @@ std::string signed_amount_message(tref amount) {
 
 namespace idni::tau_lang {
 
-// Infers the types of variables and constants in the tree n. It assumes that
-// the types of the scoped variables are known when closing the scope.
-// If a variable or constant remains unassigned, it is assigned the default
-// type when options.use_defaults holds.
-// We assume that the types of the constants could also be propagated across
-// scopes (in the future we will restrict it to equations)
-// If conflicting type information is found, the function returns nullptr.
+// A term on its own has no enclosing formula. Every condition must
+// reduce to true before the value can be stored or folded.
+template <NodeType node>
+std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
+		bool zero_divisor, bool partial_cast) {
+	using tau = tree<node>;
+	bool zero = zero_divisor, open = false;
+	for (tref g : guards) {
+		if (tau::get(g).find_top([](tref x) {
+			const auto& xt = tau::get(x);
+			return xt.is(tau::variable) || xt.is(tau::bf_ref)
+				|| xt.is(tau::capture); }))
+		{
+			open = true;
+			continue;
+		}
+		if (zero) continue;
+		// Lower signed orders and floating tests before folding.
+		use_hooks_guard<node> hooks_on(true);
+		const auto low = pack_lower_readings<node>(g);
+		const auto& v = tau::get(tau::reget(fuse_constants<node>(
+			tau::reget(low.has_value() ? low.value() : g))));
+		if (v.equals_F()) zero = true;
+		else if (!v.equals_T()) open = true;
+	}
+	const bool cast = partial_cast && !zero_divisor;
+	if (zero) return width_error{ "`"
+		+ off_str<node>(n) + (cast ? "` casts a number to a type "
+		"that does not hold it" : "` divides by 0")
+		+ ", so it has no value (overflow off)" };
+	if (open)
+		return width_error{ "`"
+		+ off_str<node>(n) + (cast ? "` casts a number to a type "
+		"that may not hold it" : "` divides by a term that can be 0")
+		+ ", where it has no value; a term on its own cannot say so "
+		"(overflow off). Write it inside a formula" };
+	return std::nullopt;
+}
 
-// | Element  | Found in          | On enter     | On leave     | Case
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | bf       | nf_cmd_arg        | bf           | bf           | top level
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | bf       | bf_cmd_arg        | bf           | bf           | top level
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | bf       | rec_relation      | bf           | bf           | top level
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | bf       | ref_arg           | ref_arg      | ref_arg      | top level
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | bf       | bf_eq             | bf_eq        | bf_eq        | skip (treated at the bf_eq level)
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | wff      | nf_cmd_arg        | default      | default      |
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | wff      | wff_cmd_arg       | default      | default      |
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | wff      | rec_relation      | default      | default      |
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | ref	  | nf_cmd_arg        | ref	         | ref          | (fallback or continue)
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | ref      | rec_relation      | rec_relation | rec_relation |
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | ref      | bf_ref 			  | bf_eq        | bf_eq        | (treated at the bf_eq level))
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | ref      | wff_ref			  | ref	         | ref          | ref_args also deal with this case for args
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | wff      | wff_all           | wff_all      | wff_all      | resolve the quantified variables
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// | wff      | wff_ex            | wff_ex       | wff_ex       | resolve the quantified variables
-// |----------|-------------------|--------------|--------------|-----------------------------------------------
-// The worker, defined below.
+// A call has supplied the operands of the casts in its body. Place
+// their conditions before a predicate can move or discard its arguments.
+template <NodeType node>
+result<tref> guard_partial_casts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	auto release = [](tref x) {
+		const auto& t = tau::get(x);
+		return is_partial_cast<node>(x)
+			? t.replace_value(t.value.replace_data(cast_written)) : x;
+	};
+	bool missing = false;
+	auto conditions = [&](tref n) {
+		trefs guards;
+		std::vector<size_t> starts;
+		auto down = [&](tref x) {
+			const auto& a = tau::get(x);
+			if (is_partial_cast<node>(x)) {
+				tref g = pack_cast_guard<node>(a.first(), a.get_ba_type());
+				if (g) guards.push_back(g);
+				else missing = true;
+			}
+			if (is_functional_quantifier<node>(x)) starts.push_back(guards.size());
+			return true;
+		};
+		auto up = [&](tref x) {
+			if (!is_functional_quantifier<node>(x)) return;
+			const auto& q = tau::get(x);
+			for (size_t j = q.children_size() - 1; j > 0; --j)
+				for (tref v : q[j - 1].select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+					for (size_t i = starts.back(); i < guards.size(); ++i)
+						guards[i] = condition_under_binder<node>(v, guards[i]);
+			starts.pop_back();
+		};
+		auto visit = [](tref) { return true; };
+		pre_order<node>(n).visit(down, visit, up);
+		return guards;
+	};
+	auto guard = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !(is_atomic_fm<node>(n)
+			|| t.child_is(tau::bf_interval) || t.child_is(tau::bf_float_test)
+			|| t.child_is(tau::wff_ref)) || !t.find_top(is_partial_cast<node>))
+			return n;
+		for (tref g : conditions(n))
+			n = tau::build_wff_and(n, condition_of_comparison<node>(g));
+		return post_order<node>(n).apply_unique(release);
+	};
+	if (tau::get(fm).is(tau::bf)) {
+		trefs guards = conditions(fm);
+		for (tref& g : guards) g = post_order<node>(g).apply_unique(release);
+		if (auto e = standalone_term_error<node>(fm, guards, false, true))
+			return r.with_error(code::type_error, e->message);
+		fm = post_order<node>(fm).apply_unique(release);
+	} else fm = post_order<node>(fm).apply_unique(guard);
+	if (missing) return r.with_error(code::type_error,
+		"cannot determine the domain of a cast in a function");
+	return r.with_value(fm);
+}
+
+// The worker opens scopes for binders, declarations and simple Boolean
+// terms. type_unit reads an operation, including all its function calls,
+// before rewriting. type_arguments reads a predicate's arguments one by one.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
@@ -2540,6 +1935,72 @@ struct uconst_types {
 template <NodeType node> struct definitions;
 // Whether two heads are one definition, as definitions::add decides it.
 template <NodeType node> bool same_definition_head(tref a, tref b);
+template <NodeType node> size_t definition_head_hash(tref head);
+template <NodeType node> tref untyped_definition_head(tref head);
+
+// As in definitions::add, the key leaves out annotations and allows
+// a renaming of the parameters. Different indices keep different keys.
+template <NodeType node>
+struct declared_heads {
+	struct entry { tref head; size_t position; };
+	std::map<size_t, std::vector<entry>> by_hash;
+
+	std::optional<size_t> position(tref head) const {
+		auto it = by_hash.find(definition_head_hash<node>(head));
+		if (it != by_hash.end()) {
+			tref key = untyped_definition_head<node>(head);
+			for (const auto& e : it->second)
+				if (same_definition_head<node>(e.head, key)) return e.position;
+		}
+		return std::nullopt;
+	}
+	bool contains(tref head) const { return position(head).has_value(); }
+	void add(tref head, size_t position = 0) {
+		by_hash[definition_head_hash<node>(head)].push_back(
+			{ untyped_definition_head<node>(head), position });
+	}
+};
+
+// A head gets its priority at its first declaration and its body at
+// its last. Only a specification split by directives needs both orders.
+template <NodeType node>
+tref effective_definitions(tref n, std::vector<size_t>& priority) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	subtree_map<node, tref> changed;
+	for (tref ds : tau::get(n).select_all(is<node, tau::definitions>)) {
+		const auto& block = tau::get(ds);
+		if (block.children_size() < 2) continue;
+		declared_heads<node> seen;
+		const trefs written = block.get_children();
+		std::vector<size_t> last;
+		for (size_t i = 0; i < written.size(); ++i) {
+			poll_limits();
+			const auto& d = tau::get(written[i]);
+			if (d.is(tau::rec_relation)) {
+				if (auto p = seen.position(d.first())) {
+					last[*p] = i;
+					continue;
+				}
+				seen.add(d.first(), last.size());
+			}
+			last.push_back(i);
+		}
+		if (last.size() == written.size()) continue;
+		trefs kept;
+		if (tau::get(n).is(tau::spec)
+			&& tau::subtree_equals(ds, tt(n) | tau::definitions | tt::ref)
+			&& off_has_directive_parts<node>(n)) {
+			// Type each surviving body where it was written. The typed
+			// parts can then return to their positions in the block.
+			for (size_t i = 0; i < last.size(); ++i) priority.push_back(i);
+			std::ranges::sort(priority, {}, [&](size_t i) { return last[i]; });
+			for (size_t i : priority) kept.push_back(written[last[i]]);
+		} else for (size_t i : last) kept.push_back(written[i]);
+		changed.emplace(ds, tau::get(tau::definitions, kept));
+	}
+	return changed.empty() ? n : rewriter::replace<node>(n, changed);
+}
 
 template <typename T>
 concept uconst_holds_spec = requires(const T& c) {
@@ -2795,32 +2256,20 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	// A rule of the line replaces the stored rule of the same head only,
 	// as definitions::add will (types left out): a stored rule of another
 	// head of its symbol stays in force.
-	auto untyped = [](tref h) {
-		// apply_unique takes its callback as an lvalue
-		auto untype = [](tref x) { return tau::untype(x); };
-		// children first, as untyped_definition_head: a node built
-		// untyped takes the type of its first typed child
-		return post_order<node>(h).apply_unique(untype);
-	};
 	using rule_t = std::pair<off_signature, std::pair<htref, htref>>;
 	std::multimap<size_t, rule_t> by_symbol;
-	std::vector<std::pair<off_signature, tref>> on_line;
+	declared_heads<node> on_line;
 	for (const auto& rule : uc.line_rules) {
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
-		on_line.emplace_back(*s, untyped(rule.first->get()));
+		on_line.add(rule.first->get());
 		by_symbol.emplace(std::get<0>(*s), rule_t{ *s, rule });
 	}
 	for (size_t i = 0; i < defs.size(); ++i) {
 		const auto rule = defs[i];
 		const auto s = uconst_ref_sig<node>(rule.first->get());
 		if (!s) continue;
-		tref key = nullptr;
-		if (std::ranges::any_of(on_line, [&](const auto& l) {
-			if (l.first != *s) return false;
-			if (!key) key = untyped(rule.first->get());
-			return same_definition_head<node>(l.second, key);
-		})) continue;
+		if (on_line.contains(rule.first->get())) continue;
 		by_symbol.emplace(std::get<0>(*s), rule_t{ *s,
 			std::make_pair(rule.first, rule.second) });
 	}
@@ -2850,11 +2299,9 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	return true;
 }
 
-// Types @p n in the mode in force (arith_overflow_off): under `overflow on`
-// by one walk of the worker; under `overflow off` by rounds of it, each
-// one typing what the previous ones learned (overflow_off_state), and a
-// last round in which a term still untyped is an error. @p symbols and
-// @p params, the known definitions, are extended with those of @p n.
+// Type a region in its own mode. An operand can learn its type from
+// a later atom. Repeat with the bindings the walk recorded, then apply
+// the caller's defaults. Only the last round extends the declarations.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const subtree_map<node, size_t>& global,
@@ -2879,14 +2326,47 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 			resolver.assign(key, e.type);
 		}
 	};
-	if (!arith_overflow_off) {
+	term_typing_state<node> st;
+	st.wrapping = !arith_overflow_off;
+	st.params = params;
+	type_inference_options o = options;
+	o.term_state = &st;
+	tref cur = n;
+	// Rounds without defaults while they make progress: each one types
+	// the terms whose widths the previous ones determined. A round that
+	// makes progress types at least one more atom or term, so there are at
+	// most as many as the tree has of them (and a fixed count would refuse
+	// a long enough chain that has a solution).
+	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n)) ? 2 : 0;
+	for (size_t round = 0; round < max_rounds; ++round) {
+		poll_limits();
+		st.pending.reset();
+		st.guards.clear();
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
-		// the known predicates' parameters type a bare 0 or 1 passed to
-		// them (type_bare_call_arguments)
-		type_inference_options on = options;
-		on.definition_parameters = &params;
-		auto r = infer_ba_types<node>(n, symbols, resolver, on);
+		auto syms = symbols;
+		o.use_defaults = false;
+		auto r = infer_ba_types<node>(cur, syms, resolver, o);
+		if (!r.first) return r;
+		const bool progress = r.first != cur;
+		cur = r.first;
+		if (!st.pending) break;
+		if (!progress) st.round = *st.pending;
+		else if (st.round == st.first) st.round = st.retry;
+		if (st.round == st.finish) break;
+		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
+			poll_limits();
+			const auto& xt = tau::get(x);
+			return xt.is(tau::bf) || is_atomic_fm<node>(x)
+				|| xt.is(tau::ref_arg); }).size();
+	}
+	st.round = st.finish;
+	st.guards.clear();
+	type_scoped_resolver<node> resolver;
+	seeded(resolver);
+	o.use_defaults = options.use_defaults;
+	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
+	if (st.wrapping) {
 		// A function typed only through the body of a definition that
 		// comes after its own (`c() := 0. b() := c(). ... b() = 0`) is
 		// still untyped when its definition is typed: type the result once
@@ -2912,64 +2392,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (r.first && untyped_function_left(r.first)) {
 			type_scoped_resolver<node> again;
 			seeded(again);
-			auto second = infer_ba_types<node>(r.first, symbols, again,
-				on);
-			if (second.first) r = std::move(second);
+			auto second = infer_ba_types<node>(r.first, symbols, again, o);
+			if (!second.first) return second;
+			r = std::move(second);
 		}
-		// the parameter types of the definitions typed here, for the
-		// calls of a later part under `overflow off`
-		if (r.first)
-			for (tref d : tau::get(r.first).select_all(
-					is<node, tau::rec_relation>))
-				if (tref h = unwrap_to_ref<node>(tau::get(d).first()); h)
-					params.insert_or_assign(get_function_signature<node>(h),
-						off_head_params<node>(h));
-		return r;
 	}
-	overflow_off_state<node> st;
-	st.params = params;
-	auto new_round = [&](bool final_round) {
-		st.final_round = final_round;
-		st.pending = 0;
-		st.guards.clear();
-	};
-	tref cur = n;
-	// Rounds without defaults while they make progress: each one types
-	// the terms whose widths the previous ones determined. A round that
-	// makes progress types at least one more atom or term, so there are at
-	// most as many as the tree has of them (and a fixed count would refuse
-	// a long enough chain that has a solution).
-	size_t max_rounds = 2;
-	if (n) max_rounds += tau::get(n).select_all([](tref x) {
-		poll_limits();
-		const auto& xt = tau::get(x);
-		return xt.is(tau::bf) || is_atomic_fm<node>(x)
-			|| xt.is(tau::ref_arg); }).size();
-	for (size_t round = 0; round < max_rounds; ++round) {
-		poll_limits();
-		new_round(false);
-		// the first round types what the walk reaches in order; a later one
-		// first propagates among the atoms (off_prelearn)
-		st.prelearn = round > 0;
-		type_scoped_resolver<node> resolver;
-		seeded(resolver);
-		auto syms = symbols;
-		type_inference_options o = options;
-		o.use_defaults = false;
-		o.off_state = &st;
-		auto r = infer_ba_types<node>(cur, syms, resolver, o);
-		if (!r.first) return r;
-		const bool progress = r.first != cur;
-		cur = r.first;
-		if (st.pending == 0 || !progress) break;
-	}
-	new_round(true);
-	type_scoped_resolver<node> resolver;
-	seeded(resolver);
-	type_inference_options o = options;
-	o.off_state = &st;
-	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
-	params = st.params;
+	params = std::move(st.params);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
 	// operators only. The run reads the types of its streams from here. A
@@ -2997,42 +2425,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	return r;
 }
 
-// The count of a shift that @p typed, the tree @p n with its types, holds and that is
-// a signed value; nullptr for none. A negative count has no meaning, so a count is
-// a written number or an unsigned value. Beside an `int[n]` an unsigned one is
-// under a cast to that type, which keeps its bits (shift_counts_apart).
-//
-// It is asked when a shift gets its type and never again. The cast folds with one
-// that is written, `(bv[4]) y` for a y of int[4], as they keep the bits, and what
-// is left is y: read again, in a normal form or in the call of a definition, the
-// count would look signed.
-template <NodeType node>
-tref signed_shift_count(tref n, tref typed) {
-	using tau = tree<node>;
-	auto is_shift = [](tref x) {
-		const auto& t = tau::get(x);
-		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
-			&& t.children_size() == 2; };
-	if (!tau::get(typed).find_top(is_shift)) return nullptr;
-	std::unordered_set<tref> before;
-	for (tref x : tau::get(n).select_all(is_shift))
-		if (tau::get(x).get_ba_type()) before.insert(x);
-	for (tref x : tau::get(typed).select_all(is_shift)) {
-		if (before.contains(x)) continue;
-		tref k = tau::get(x).second();
-		// a written number was looked at when it was read
-		if (!has_signed_reading<node>(find_ba_type<node>(k))
-			|| tau::get(k).child_is(tau::ba_constant)
-			|| tau::get(k).child_is(tau::bf_t)
-			|| tau::get(k).child_is(tau::bf_f)) continue;
-		if (const auto& c = tau::get(k)[0]; c.is(tau::bf_cast)
-			&& c.has_child() && !has_signed_reading<node>(
-				find_ba_type<node>(c.first()))) continue;
-		return k;
-	}
-	return nullptr;
-}
-
 // The typed tree @p r that the inference gave of @p n, with the operators whose
 // meaning depends on how a type reads its bits written over the types the engines
 // read. The typing runs with the hooks off, which build them so. A tree
@@ -3041,7 +2433,7 @@ tref signed_shift_count(tref n, tref typed) {
 // type_inference_options::comparisons_wait, by the caller. Over infinite ones
 // the caller decides the starred reads first (shift_forward_references).
 template <NodeType node>
-std::pair<tref, subtree_map<node, size_t>> lower_inferred(tref n,
+std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
@@ -3052,12 +2444,6 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(tref n,
 			&& tree<node>::get(r.first).find_top(
 				is<node, tree<node>::weak_mark>));
 	auto lowered = pack_lower_readings<node>(r.first, !wait);
-	if (lowered.has_value())
-		if (tref count = signed_shift_count<node>(n, r.first); count) {
-			inference_error_message<node>(width_error{
-				signed_amount_message<node>(count) }, options.diagnostics);
-			return { nullptr, {} };
-		}
 	if (options.as_typed && lowered.has_value()) {
 		*options.as_typed = lowered.value();
 		if (!wait) if (auto typed = pack_lower_readings<node>(r.first, false);
@@ -3102,52 +2488,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
 	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
-		// A definition of @p n with a type in its head stands before the
-		// known one of the same head (same_definition_head, types left
-		// out), as it does when the calls are resolved: typed by the
-		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` would be refused in a
-		// session that has an f over bv[2]. A head without a type takes
-		// the known type, as one typed as a line of its own does.
-		auto is_type = [](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::typed) || (t.get_ba_type() != 0
-				&& !is_untyped<node>(t.get_ba_type()));
-		};
-		// the head without its types, written and inferred, the children
-		// first: a node built untyped takes the type of a typed child
-		auto without_types = [](tref h) {
-			auto bare = [](tref x) {
-				const auto& t = tau::get(x);
-				trefs ch;
-				bool written = false;
-				for (tref c : t.get_children())
-					if (tau::get(c).is(tau::typed)) written = true;
-					else ch.push_back(c);
-				return tau::untype(written
-					? tau::get(t.value, ch) : x);
-			};
-			return post_order<node>(h).apply_unique(bare);
-		};
-		std::vector<std::pair<off_signature, tref>> own;
-		for (tref rel : tau::get(n).select_all(
-			is<node, tau::rec_relation>))
-			if (tref h = unwrap_to_ref<node>(tau::get(rel).first());
-				h && tau::get(tau::get(rel).first()).find_top(is_type))
-					own.emplace_back(get_function_signature<node>(h),
-						without_types(h));
-		auto defined_here = [&](tref head, const off_signature& sig) {
-			tref key = nullptr;
-			return std::ranges::any_of(own, [&](const auto& o) {
-				if (o.first != sig) return false;
-				if (!key) key = without_types(head);
-				return same_definition_head<node>(o.second, key);
-			});
-		};
+		// A replacement can get its type solely from its body.
+		// Other heads of the same signature still constrain it.
+		declared_heads<node> own;
+		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
+			own.add(tau::get(rel).first());
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_function_signature<node>(func_def->get());
-			if (defined_here(func_def->get(), sig)) continue;
+			if (own.contains(func_def->get())) continue;
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
@@ -3176,7 +2526,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// for this part
 		type_inference_options here = options;
 		here.in_parts = true;
-		r = lower_inferred<node>(c, std::move(r), here);
+		r = lower_inferred<node>(std::move(r), here);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -3793,10 +3143,34 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				*options.as_typed);
 		return r;
 	}
+	using tau = tree<node>;
+	std::vector<size_t> priority;
+	if (n && tau::get(n).find_top(is<node, tau::definitions>)) {
+		use_hooks_guard<node> hooks_off(false);
+		n = effective_definitions<node>(n, priority);
+	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
+	if (r.first && !priority.empty()) {
+		use_hooks_guard<node> hooks_off(false);
+		trefs parts = tau::get(r.first).get_children();
+		for (tref& d : parts) if (tau::get(d).is(tau::definitions)) {
+			const trefs typed = tau::get(d).get_children();
+			DBG(assert(typed.size() == priority.size());)
+			if (typed.size() != priority.size()) {
+				const std::string msg = "typing changed the number of definitions";
+				if (options.diagnostics) options.diagnostics->error(code::internal_error, msg);
+				else LOG_ERROR << msg << "\n";
+				return { nullptr, {} };
+			}
+			trefs ordered(typed.size());
+			for (size_t i = 0; i < typed.size(); ++i) ordered[priority[i]] = typed[i];
+			d = tau::get(tau::definitions, ordered);
+		}
+		r.first = tau::get(tau::get(r.first).value, parts);
+	}
 	return with_program_sets<node>(
-		lower_inferred<node>(n, std::move(r), options), options);
+		lower_inferred<node>(std::move(r), options), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope
@@ -3962,261 +3336,6 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
-// The types that the text gives before the inference, by the rules it follows
-// itself (README "Type inference"): the terms of an atom have one type, and so
-// has a variable under its binder. Two steps read them: the width of `bits(x)`
-// is that of x, and whether the amount of a shift is a number of its own
-// depends on the type of the value shifted. Both may be written elsewhere, at
-// the other side of the atom (`z:int[8] = {5} >> y:bv[8]`) or in another atom,
-// and one name may be bound twice with two types.
-//
-// Terms that have one type share a class. What stands under a cast, the amount
-// of a shift and each argument of a call are classes of their own. A class
-// holds the first usable type the text gives it; when it gives two, the
-// inference refuses the formula, whatever is read here.
-template <NodeType node>
-struct written_types {
-	using tau = tree<node>;
-	// edit(x, children, s, i) is the replacement of the cast or shift @p x,
-	// whose children are rewritten already: s is the class of x, i that of
-	// the operand of the cast or of the amount. It returns x to keep it.
-	using edit_t = std::function<tref(tref, trefs&, size_t, size_t)>;
-
-	written_types(tref n, type_scoped_resolver<node>& resolver)
-		: n(n), session(resolver.current_types())
-	{ walk(n, fresh(), nullptr); }
-
-	// The type of the class @p c, 0 when the text gives none.
-	size_t type_of(size_t c) { return types[root(c)]; }
-
-	// The formula with every cast and every shift replaced by @p edit.
-	tref rewritten(const edit_t& edit) {
-		next = 0;
-		return walk(n, fresh(), &edit);
-	}
-
-private:
-	tref n;
-	// The names the resolver holds before the inference begins. A copy:
-	// asked for a name it does not hold (type_id_of), it would enter the
-	// name in the outermost scope, and what a name first met under a
-	// quantifier is typed by depends on the scope it is entered in.
-	const subtree_map<node, size_t> session;
-	std::vector<size_t> parents, types; // by class, joined ones by the root
-	// The classes the walk begins, in its order, which is the same in the
-	// walk that reads the types and in the one that rewrites.
-	std::vector<size_t> begun;
-	size_t next = 0;
-	std::map<tref, std::vector<size_t>> bound; // by key, innermost last
-	std::map<tref, size_t> unbound;
-
-	size_t new_class() {
-		parents.push_back(parents.size()), types.push_back(0);
-		return parents.size() - 1;
-	}
-	size_t fresh() {
-		if (next == begun.size()) begun.push_back(new_class());
-		return begun[next++];
-	}
-	size_t root(size_t c) {
-		while (parents[c] != c) c = parents[c] = parents[parents[c]];
-		return c;
-	}
-	void give(size_t c, size_t type) {
-		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
-			return;
-		if (size_t& known = types[root(c)]; !known) known = type;
-	}
-	void join(size_t a, size_t b) {
-		a = root(a), b = root(b);
-		if (a == b) return;
-		if (a > b) std::swap(a, b);
-		parents[b] = a;
-		if (!types[a]) types[a] = types[b];
-	}
-	void bind(tref key) { bound[key].push_back(fresh()); }
-	void unbind(tref key) { bound[key].pop_back(); }
-
-	size_t class_of(tref var) {
-		tref key = canonize<node>(var);
-		if (auto it = bound.find(key);
-			it != bound.end() && !it->second.empty())
-				return it->second.back();
-		auto [it, first] = unbound.try_emplace(key, 0);
-		if (first) {
-			it->second = new_class();
-			if (auto known = session.find(key); known != session.end())
-				give(it->second, known->second);
-		}
-		return it->second;
-	}
-
-	// @p x, a part of the class @p s, rewritten by @p edit; without one its
-	// types are read and x is returned.
-	tref walk(tref x, size_t s, const edit_t* edit) {
-		const auto& t = tau::get(x);
-		if (t.is(tau::offset)) return x;
-		if (t.is(tau::variable)) {
-			if (edit) return x;
-			const size_t c = class_of(x);
-			give(c, get_effective_ba_type<node>(x));
-			join(c, s);
-			return x;
-		}
-		const bool cast = t.is(tau::bf_cast);
-		const bool shift = (t.is(tau::bf_shl) || t.is(tau::bf_shr))
-			&& t.children_size() == 2;
-		if (cast || t.is(tau::ba_constant) || t.is(tau::bf_t)
-			|| t.is(tau::bf_f))
-		{
-			if (!edit) give(s, get_effective_ba_type<node>(x));
-			if (!cast) return x;
-		}
-		trefs ch = t.get_children();
-		std::vector<tref> keys;
-		if (is_logical_or_functional_quant<node>(x)) {
-			if (tref key = binder_key<node>(t.first()); key)
-				keys.push_back(key);
-		} else if (t.is(tau::rec_relation))
-			// a definition binds the variables of its head
-			for (tref v : tau::get(t.first()).select_all(
-				is<node, tau::variable>))
-					if (tref key = binder_key<node>(v); key
-						&& std::ranges::find(keys, key) == keys.end())
-							keys.push_back(key);
-		for (tref key : keys) bind(key);
-		// a formula and a definition begin a class: the terms of one atom
-		// are beside each other under one formula
-		size_t inner = s;
-		if (cast || t.is(tau::wff) || t.is(tau::rec_relation))
-			inner = fresh();
-		if (t.is(tau::rec_relation) && !edit)
-			give(inner, get_effective_ba_type<node>(t.first()));
-		bool changed = false;
-		for (size_t i = 0; i < ch.size(); ++i) {
-			if (t.is(tau::ref_args) || (shift && i == 1)) inner = fresh();
-			if (tref r = walk(ch[i], inner, edit); r != ch[i])
-				ch[i] = r, changed = true;
-		}
-		for (tref key : keys) unbind(key);
-		tref r = changed ? tau::get_raw(t.value, ch.data(), ch.size()) : x;
-		return edit && (cast || shift) ? (*edit)(r, ch, s, inner) : r;
-	}
-};
-
-// `bits(x)` is a cast to `bv` of as many bits as x has, and the text gives no
-// number: only the type of x does. In an atom the other side may give it as
-// well, but `frombits(bits(x))` and `(f32) (bits(x))` have no other side, so
-// the width is written here, before the inference, wherever the type of x is
-// known (written_types). A `bits(x)` whose x has no known type is left for the
-// atom.
-template <NodeType node>
-tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
-	using tau = tree<node>;
-	auto open_bits = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf_cast) && t.value.data == cast_bits
-			&& pack_ends_order<node>(t.get_ba_type())
-			&& type_needs_param<node>(t.get_ba_type()); };
-	if (!n || !tau::get(n).find_top(open_bits)) return n;
-	written_types<node> types(n, resolver);
-	return types.rewritten([&](tref x, trefs& ch, size_t, size_t inner) {
-		if (!open_bits(x)) return x;
-		const auto& t = tau::get(x);
-		const size_t own = types.type_of(inner);
-		const auto w = static_cast<unsigned short>(
-			own && !pack_ends_order<node>(own)
-				? pack_modular_width<node>(own) : 0);
-		if (!w) return x;
-		auto sized = pack_type_with_width<node>(t.get_ba_type(), w);
-		return !sized ? x : tau::get_raw(t.value.ba_retype(*sized),
-			ch.data(), ch.size());
-	});
-}
-
-// The amount of a shift is a number of its own: a written one, or a value
-// that is not signed. Under `overflow on` an atom is one type scope, and
-// beside a value whose type is signed (int[n]) the amount would have to be
-// signed too. So there an amount of an unsigned type is put under a cast to
-// the type of the value shifted, which keeps its bits, and the bits are what a
-// shift reads. A type of fewer bits than the amount would keep the low ones
-// only, and `x:int[4] >> {16}:bv[8]` would shift by 0; so such an amount is
-// first cut down to the width of the value, beyond which every amount shifts
-// all bits out. A written amount is a natural number and not one of the type of
-// the value: it is cut down likewise, and one that this type does not hold as a
-// number (`x:int[3] >> {4}`) is spelled by its bits. A written amount that is
-// negative or has a signed type is none, and @p signed_amount receives it; once
-// typed here it cannot be told from the others. @p n is changed in shifts of signed
-// values only; the type of the value is the one of its atom (written_types).
-template <NodeType node>
-tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver,
-	tref& signed_amount)
-{
-	using tau = tree<node>;
-	auto is_shift = [](tref x) {
-		const auto& t = tau::get(x);
-		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
-			&& t.children_size() == 2 && t.get_ba_type() == 0; };
-	if (!n || !tau::get(n).find_top(is_shift)) return n;
-	// The amount @p k has type @p own, independent of the value of type
-	// @p ty. Either type can still be unknown.
-	auto apart = [&](tref k, size_t own, size_t ty) -> tref {
-		const auto& b = tau::get(k);
-		if (!b.is(tau::bf) || b.children_size() != 1) return k;
-		const auto& c = b.first_tree();
-		// The class gives a complete type only. Even a family written without
-		// a width, as in `{2}:int`, settles the reading of the amount.
-		if (has_signed_reading<node>(own)
-			|| has_signed_reading<node>(get_effective_ba_type<node>(c.get())))
-				return signed_amount = k;
-		if (own) {
-			if (!has_signed_reading<node>(ty)
-				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
-					return k;
-			tref amount = tau::trim_right_sibling(k);
-			const size_t w = pack_modular_width<node>(ty);
-			if (const size_t from = pack_modular_width<node>(own);
-				w && from > w)
-			{
-				std::string bits(from, '0');
-				for (size_t i = 0; i < from && (w >> i); ++i)
-					if ((w >> i) & 1) bits[from - 1 - i] = '1';
-				if (tref most = pack_modular_constant<node>(own, bits); most)
-					amount = tau::get(tau::bf, tau::get(tau::bf_min,
-						amount, most));
-			}
-			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
-				amount, ty));
-		}
-		if (!c.is(tau::ba_constant) || c.data() || !c.has_child()) return k;
-		const std::string text = c.first_tree().get_string();
-		if (const auto at = text.find_first_not_of(" \t\r\n");
-			at != std::string::npos && text[at] == '-')
-				return signed_amount = k;
-		if (!has_signed_reading<node>(ty)) return k;
-		const auto bits = natural_bits::of_numeral(text);
-		tref tt = ba_types<node>::type_tree_or_null(ty);
-		const size_t w = tt ? pack_type_width<node>(ty, tt).value_or(0) : 0;
-		if (!bits || !w) return k;
-		// (w bits hold the number w, a signed type of w bits for w > 3 only)
-		const size_t amount = std::min(w,
-			natural_bits::to_size(*bits).value_or(w));
-		const auto digits = natural_bits::of_size(amount);
-		if (digits == *bits && digits.size() < w) return k;
-		return tau::get(tau::bf, tau::get(c.value, trefs{ tau::get(tau::source,
-			digits.size() < w ? std::to_string(amount)
-				: "#b" + digits) }));
-	};
-	written_types<node> types(n, resolver);
-	return types.rewritten([&](tref x, trefs& ch, size_t s, size_t amount) {
-		if (!is_shift(x)) return x;
-		tref k = apart(ch[1], types.type_of(amount), types.type_of(s));
-		if (k == ch[1]) return x;
-		ch[1] = k;
-		return tau::get_raw(tau::get(x).value, ch.data(), ch.size());
-	});
-}
-
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
 // state can be inspected after the inference. @p available_function_symbols
 // maps <symbol id, offset arity, argument arity> to the type of a known
@@ -4246,13 +3365,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::map<size_t, size_t> written;
 	n = second_order::value_names_apart<node>(n);
 	n = functional_binders_apart<node>(n, written);
-	n = bits_widths_written<node>(n, resolver);
 	n = typed_tops_as_constants<node>(n);
 	const bool bare_ones = options.diagnostics && writes_bare_one<node>(n);
-	// (under `overflow off` an amount is a written number, read as one)
-	tref signed_amount = nullptr;
-	if (!options.off_state)
-		n = shift_counts_apart<node>(n, resolver, signed_amount);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -4282,13 +3396,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				untyped_type_id<node>());
 	// The same for a definition whose whole body is a call, `b() := c()`,
 	// when b is a function: c is one too.
+	std::set<off_signature> heads;
 	{
 		const auto rels = tau::get(n).select_all(
 			is<node, tau::rec_relation>);
-		std::vector<off_signature> heads;
 		for (tref rel : rels)
 			if (tref h = unwrap_to_ref<node>(tau::get(rel)[0].get()); h)
-				heads.push_back(get_function_signature<node>(h));
+				heads.insert(get_function_signature<node>(h));
 		for (bool grew = true; grew; ) {
 			grew = false;
 			// A call without an index of a family that has one, `h(v)`
@@ -4302,7 +3416,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					std::get<2>(h) };
 				if (std::get<1>(h) > 0
 					&& available_function_symbols.contains(called)
-					&& std::ranges::find(heads, called) == heads.end()
+					&& !heads.contains(called)
 					&& available_function_symbols.try_emplace(h,
 						untyped_type_id<node>()).second)
 							grew = true;
@@ -4320,38 +3434,25 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 	}
 
-	// Under `overflow on`, the parameter types of the known predicates
-	// (type_bare_call_arguments): those the caller gives, those of the
-	// definitions in @p n as their heads are written, so that a call met
-	// before its definition is typed too (a spec file defines its
-	// predicates in any order, and a recurrence's step may call its own
-	// family), and each definition's again once it is typed. Under
-	// `overflow off` the width rule types a call's arguments by its own
-	// record of them (overflow_off_state::params).
-	definition_parameter_types predicate_params;
-	if (!options.off_state) {
-		if (options.definition_parameters)
-			predicate_params = *options.definition_parameters;
+	term_typing_state<node> local;
+	local.wrapping = true;
+	local.round = local.finish;
+	auto& state = options.term_state
+		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
+	auto* off = state.wrapping ? nullptr : &state;
+	// A declaration is a position. The very same reference can be a
+	// call in the body, or in a later statement.
+	tref declaring = nullptr;
+	// Include heads written later in a specification.
+	if (!off) {
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
 			if (!is_functional_relation<node>(rel,
 					available_function_symbols))
 				if (tref h = unwrap_to_ref<node>(tau::get(rel).first()); h)
-					merge_definition_parameters(predicate_params,
+					merge_definition_parameters(state.params,
 						get_function_signature<node>(h),
 						off_head_params<node>(h));
 	}
-	// The arguments that the calls entered and not left yet keep for
-	// type_bare_arguments. Of a text at several calls the last one says.
-	std::unordered_set<tref> left_arguments;
-	auto leave_constant_arguments = [&](tref call) {
-		if (options.off_state) return;
-		if (tref args = tt(call) | tau::ref_args | tt::ref; args)
-			for (tref a : tau::get(args).children()) left_arguments.erase(a);
-		if (const auto* params = find_definition_parameters<node>(
-			predicate_params, call); params)
-				left_arguments.merge(constant_arguments<node>(call, *params));
-	};
-
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
@@ -4360,115 +3461,26 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		second_order::is_application<node>) != nullptr;
 	const bool has_operators = tau::get(n).find_top(
 		second_order::is_operator_call<node>) != nullptr;
-	// Under `overflow off` its width rule types the operand of a cast
-	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
-	if (!options.off_state)
-		if (auto e = type_free_cast_operand_vars<node>(n, resolver); e) {
-			error = e.value();
-			report(error.value());
-		}
-	if (signed_amount && !error) {
-		error = width_error{ signed_amount_message<node>(signed_amount) };
-		report(error.value());
-	}
-
 	// The top level terms whose scope is open, innermost last: the bf case
 	// of enter_node opens one and that of leave_node closes it.
 	trefs open_terms;
-	// The predicate call @p call (@p written as written) with its bare 0
-	// and 1 arguments and those of constants without a type typed as their
-	// parameters, when its definition is known.
-	auto type_bare_arguments = [&](tref call, tref written)
-		-> std::variant<tref, inference_error, parse_error>
-	{
-		if (options.off_state) return call;
-		const auto* params = find_definition_parameters<node>(
-			predicate_params, written);
-		if (!params) return call;
-		auto typed = type_constant_arguments<node>(resolver, call, written,
-			*params, options);
-		if (auto c = std::get_if<tref>(&typed); c)
-			return type_bare_call_arguments<node>(*c, written, *params);
-		return typed;
-	};
 	// The arguments of applications of functions: unlike those of a call they
 	// have the type of the term around them and are typed with it.
 	std::unordered_set<tref> application_args;
-	// The type @p family, which names only its family and never a pack default,
-	// with the parameter of the first operand of @p casts, the casts of a scope,
-	// that carries one; @p family where none does.
-	auto completed_by_a_cast = [](const auto& casts, size_t family) -> size_t {
-		size_t completed = family;
-		for (const auto& [cast, cast_type] : casts) {
-			if (!type_needs_param<node>(cast_type)) continue;
-			size_t operand_type = find_effective_ba_type<node>(
-				tau::get(cast).first());
-			if (!operand_type) continue;
-			// `(int) x:bv[4]`: the width of an operand read otherwise,
-			// whose bits the cast keeps
-			if (pack_owner_index<node>(completed)
-					== pack_owner_index<node>(operand_type)
-				&& pack_ends_order<node>(completed)
-					!= pack_ends_order<node>(operand_type))
-			{
-				tref tt = ba_types<node>::type_tree_or_null(operand_type);
-				const auto w = tt ? pack_type_width<node>(operand_type, tt)
-					: std::nullopt;
-				if (w) completed = pack_type_with_width<node>(completed, *w)
-					.value_or(completed);
-				if (!type_needs_param<node>(completed)) break;
-				continue;
-			}
-			auto unified = unify<node>(completed, operand_type);
-			// a cast that does not unify is not the one; an invalid id's
-			// report waits for the next boundary
-			if (!unified.has_value()) {
-				note_pending_failure(std::move(unified));
-				continue;
-			}
-			completed = unified.value();
-			if (!type_needs_param<node>(completed)) break;
-		}
-		return completed;
-	};
-	// Gives all @p typeables of the innermost scope the type @p type.
-	auto type_scope = [&resolver](const typeables_type_id_map<node>& typeables,
-		size_t type)
-	{
-		trefs all;
-		for (const auto& [_, of_kind] : typeables)
-			for (const auto& [t, __] : of_kind) all.push_back(t);
-		std::variant<size_t, inference_error> assigned = type;
-		for (tref t : all) {
-			assigned = resolver.assign(t, type);
-			if (!std::holds_alternative<size_t>(assigned)) break;
-		}
-		return assigned;
-	};
 	auto top_level_bf = [&application_args](tref parent) {
 		return is_top_level_bf<node>(parent)
 			&& !application_args.contains(parent);
 	};
 
-	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
-	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
-	// The type a call argument must have: its parameter's, by ref_arg.
-	std::map<tref, size_t> arg_required;
-	// The heads of the predicate definitions: their arguments are
-	// parameters, not arguments of a call.
-	std::set<tref> off_head_refs;
-	// Whether @p t holds an untyped arithmetic operator: its typing is
-	// the first one.
 	// The first untyped arithmetic operator (`+ - * / % << >>`, min and
 	// max excluded) under @p t, or nullptr: a function definition typed for
 	// the first time under `overflow off` may hold none.
 	auto untyped_arith_of = [](tref t) {
 		return tau::get(t).find_top([](tref x) {
 			const auto& xt = tau::get(x);
-			return xt.get_ba_type() == 0 && off_detail::is_arith_nt(
-				xt.get_type(), tau::bf_add, tau::bf_sub, tau::bf_mul,
-				tau::bf_div, tau::bf_mod, tau::bf_shl, tau::bf_shr,
-				tau::bf_add, tau::bf_add); // min and max: not refused
+			const auto op = arithmetic_of<tau>(xt.get_type());
+			return !xt.get_ba_type() && op != arithmetic_op::c_none
+				&& op != arithmetic_op::c_max;
 		});
 	};
 	// Under `overflow off` the width rule cannot type arithmetic next to
@@ -4479,89 +3491,131 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			"Name the value instead, or use `overflow on` for this "
 			"definition" };
 	};
-	// A typer over this walk's scopes.
-	auto make_typer = [&](bool read_only = false) {
-		off_typer<node> ty(resolver, available_function_symbols, *off,
-			read_only);
-		if (off->final_round && options.use_defaults)
+	// Rules may contain captures in place of terms. Their variables are
+	// typed by the surrounding scope, as for a simple equality.
+	auto needs_solver = [&](tref x) {
+		if (!needs_term_types<node>(x)) return false;
+		if (!off_has_capture<node>(x)) return true;
+		if (off && off_has_arith_or_call<node>(x)) error = off_capture_refused(x);
+		return false;
+	};
+	// Simple atoms, terms and definition patterns open a single scope.
+	// Their constants are local. Their variables live in enclosing scopes.
+	auto open_term = [&](tref x, bool standalone) {
+		auto typeables = get_scope_typeables<node>(x);
+		if (take_error(error, typeables)) return;
+		auto& map = std::get<typeables_type_id_map<node>>(typeables);
+		open<node>(resolver, {map[tau::ref], map[tau::ba_constant],
+			map[tau::bf_t], map[tau::bf_f], map[tau::bf_cast]});
+		if (standalone) open_terms.push_back(x);
+		if (take_error(error, insert<node>(resolver, {map[tau::variable]}))) return;
+		if (take_error(error, constrain_signatures(resolver,
+				available_function_symbols, map[tau::ref]))) return;
+		auto merged = merge<node>(resolver, map);
+		if (take_error(error, merged)) return;
+		const size_t type = std::get<size_t>(merged);
+		if (!standalone && state.round == state.finish && type_needs_param<node>(type)) {
+			error = incomplete_type_error{x, type};
+			return;
+		}
+	};
+	auto make_typer = [&] {
+		term_typer<node> ty(resolver, available_function_symbols, state);
+		if (state.round == state.finish && options.use_defaults)
 			ty.default_type = options.default_type.value_or(
 				tau_type_id<node>());
 		return ty;
 	};
 	// What to do with a term the width rule could not type yet.
-	auto off_unresolved = [&](off_typer<node>& ty, tref where) {
-		if (off->final_round && (options.use_defaults
-			|| ty.arith_unresolved()))
+	auto unresolved = [&](term_typer<node>& ty, tref where) {
+		if (state.round != state.finish) {
+			if (state.round < state.counts && (ty.guessed || !ty.shifts.empty()))
+				state.pending = state.counts;
+			else if (!state.pending) state.pending = state.finish;
+			return;
+		}
+		if (ty.wrapping) {
+			const size_t type = ty.segs[ty.find(ty.top_seg)].type;
+			if (type_needs_param<node>(type))
+				error = incomplete_type_error{where, type};
+			else if (options.use_defaults || ty.missing_width) {
+				tref x = ty.culprit_or(where);
+				size_t expected = ty.casts.empty() ? untyped_type_id<node>()
+					: ty.type_of(ty.casts.front());
+				error = inference_error{x, expected, untyped_type_id<node>()};
+			}
+			return;
+		}
+		if (options.use_defaults || ty.missing_width)
 			error = width_error{ ty.undetermined(where) };
-		else ++off->pending;
 	};
-	// Types the atom, argument or term @p n by the width rule, when the
-	// walk enters it: no scope of its own is opened for it and its
-	// children are not walked.
-	auto off_type_leave = [&](tref n, tref parent) {
+	auto failed = [&](const term_typer<node>& ty) {
+		if (!ty.err) return false;
+		std::visit([&](const auto& e) { error = e; }, *ty.err);
+		return true;
+	};
+	// Rebuild the list in order. Identical arguments share a tree, but
+	// their types and replacements belong to their parameter positions.
+	auto type_arguments = [&](tref args, tref ref) {
+		const auto* params = find_definition_parameters<node>(
+			state.params, ref);
+		trefs ch = tau::get(args).get_children();
+		for (size_t i = 0; i < ch.size(); ++i) {
+			const auto& arg = tau::get(ch[i]);
+			if (!arg.is(tau::ref_arg) || arg.children_size() != 1) continue;
+			// A parameter alone supplies context for a literal. A variable
+			// can still get its type from its binder or the formula.
+			const size_t expected = params && i < params->size() ? (*params)[i] : 0;
+			const bool infer = off
+				? !arg[0].find_top(is<node, tau::variable>)
+				: types_its_argument<node>(expected)
+					&& is_untyped_constant_argument<node>(ch[i]);
+			// A name without a type here can still be typed by the
+			// enclosing formula, including the fallback of this call.
+			if (!infer && arg[0].child_is(tau::variable)
+				&& !has_ba_type<node>(arg[0].first())
+				&& !resolver.type_id_of(canonize<node>(arg[0].first())))
+					continue;
+			auto ty = make_typer();
+			auto [value, ok] = ty.type_term(arg.first(), expected, infer);
+			if (failed(ty)) return;
+			if (!ok) {
+				unresolved(ty, ch[i]);
+				if (error) return;
+				continue;
+			}
+			ch[i] = tau::get(tau::ref_arg, value);
+			for (tref g : ty.guards_out)
+				state.guards[tau::trim_right_sibling(args)].push_back(
+					condition_of_comparison<node>(g));
+		}
+		transformed.insert_or_assign(args, tau::get(tau::ref_args, ch));
+	};
+	// Type the whole operation before the walk visits its children.
+	auto type_unit = [&](tref n, tref relation = nullptr) {
 		const size_t nt = tau::get(n).get_type();
 		auto ty = make_typer();
-		tref typed = nullptr;
-		bool ok = false;
-		(void)parent;
-		if (nt == tau::bf) {
-			std::tie(typed, ok) = ty.type_term(n, 0);
-		} else if (nt == tau::ref_arg) {
-			size_t required = 0;
-			if (auto it = arg_required.find(n); it != arg_required.end())
-				required = it->second;
-			std::tie(typed, ok) = ty.type_term(tau::get(n).first(),
-				required);
-			if (ok) typed = tau::get(tau::ref_arg, typed);
-		} else std::tie(typed, ok) = ty.type_atom(n);
-		if (ty.err) { error = width_error{ *ty.err }; return; }
-		if (!ok) { off_unresolved(ty, n); return; }
+		// The relation scope already joined the head, its parameters
+		// and its result. A body made of literals needs that type too.
+		size_t required = 0;
+		if (relation) {
+			tref head = unwrap_to_ref<node>(tau::get(relation).first());
+			DBG(assert(head);)
+			if (head) required = resolver.type_id_of(canonize<node>(head));
+			ty.function_body = true;
+		}
+		const bool term = nt == tau::bf || nt == tau::ref;
+		auto [typed, ok] = term
+			? ty.type_term(n, required) : ty.type_atom(n);
+		if (failed(ty)) return;
+		if (!ok) { unresolved(ty, n); return; }
 		if (typed != n) transformed.insert_or_assign(n, typed);
-		if (nt == tau::bf) {
-			// a term on its own: no formula to make false. Each
-			// condition `d != 0` of its divisors, and that of a cast
-			// whose type may not hold the number, is decided here. One
-			// over a variable, a call or a capture can be false. A
-			// closed one is a constant condition, evaluated: false when
-			// its divisor computes to 0 (`{2}:bv[3] / ({1}:bv[3] ^
-			// {1}:bv[3])`), which no written-zero test sees.
-			bool zero = ty.zero_divisor, open = false;
-			for (tref g : ty.guards_out) {
-				if (tau::get(g).find_top([](tref x) {
-					const auto& xt = tau::get(x);
-					return xt.is(tau::variable) || xt.is(tau::bf_ref)
-						|| xt.is(tau::capture); }))
-				{
-					open = true;
-					continue;
-				}
-				if (zero) continue;
-				// the hooks fold the constant operators and the
-				// comparison, once the constants of the Boolean ones
-				// are merged and an order of signed or floating-point
-				// numbers is read over their bits; a condition they
-				// leave open is taken as one that can be false
-				use_hooks_guard<node> hooks_on(true);
-				const auto low = pack_lower_readings<node>(g);
-				const auto& v = tau::get(tau::reget(fuse_constants<node>(
-					tau::reget(low.has_value() ? low.value() : g))));
-				if (v.equals_F()) zero = true;
-				else if (!v.equals_T()) open = true;
-			}
-			const bool cast = ty.partial_cast && !ty.zero_divisor;
-			if (zero) error = width_error{ "`"
-				+ off_str<node>(n) + (cast ? "` casts a number to a type "
-				"that does not hold it" : "` divides by 0")
-				+ ", so it has no value (overflow off)" };
-			// a divisor that can be 0: the term has no value there, and
-			// alone it has no formula to carry that condition (folded
-			// or stored, it would read as a total term)
-			else if (open)
-				error = width_error{ "`"
-				+ off_str<node>(n) + (cast ? "` casts a number to a type "
-				"that may not hold it" : "` divides by a term that can be 0")
-				+ ", where it has no value; a term on its own cannot say so "
-				"(overflow off). Write it inside a formula" };
+		// A definition is evaluated where it is called. Its casts
+		// remain in the body for the enclosing comparison.
+		if (ty.wrapping || relation) return;
+		if (term) {
+			if (auto e = standalone_term_error<node>(n, ty.guards_out,
+					ty.zero_divisor, ty.partial_cast)) error = *e;
 		} else if (!ty.guards_out.empty()) {
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
@@ -4569,93 +3623,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			for (tref g : ty.guards_out)
 				gs.push_back(condition_of_comparison<node>(g));
 		}
-	};
-	// The type of the value of the term @p b: its own, or that of the
-	// first typed member of its top position (Boolean operators keep the
-	// type), 0 when none is known.
-	std::function<size_t(tref)> result_type_of = [&](tref b) -> size_t {
-		const auto& bt = tau::get(b);
-		if (size_t ty = bt.get_ba_type(); ty) return ty;
-		if (!bt.is(tau::bf) || bt.children_size() != 1) return 0;
-		const auto& in = bt.first_tree();
-		switch (in.get_type()) {
-		case tau::variable: case tau::ba_constant: case tau::bf_t:
-		case tau::bf_f: case tau::bf_ref: case tau::bf_cast: {
-			size_t ty = get_effective_ba_type<node>(in.get());
-			return ty && !type_needs_param<node>(ty) ? ty : 0;
-		}
-		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
-		case tau::bf_neg: case tau::bf_nand: case tau::bf_nor:
-		case tau::bf_xnor:
-			for (tref c : in.children())
-				if (size_t ty = result_type_of(c); ty) return ty;
-			return 0;
-		case tau::bf_fall: case tau::bf_fex:
-			return result_type_of(in.child(in.children_size() - 1));
-		default: return 0;
-		}
-	};
-	// The type recorded for the function a call of signature @p sig calls,
-	// 0 when none is: an offset-free call of an indexed function
-	// recurrence calls its fixed point, which has the recurrence's type
-	// (is_functional_ref).
-	auto function_type_of = [&](const auto& sig) -> size_t {
-		auto typed = [](size_t ty) { return ty && !is_untyped<node>(ty); };
-		if (auto f = available_function_symbols.find(sig);
-			f != available_function_symbols.end() && typed(f->second))
-			return f->second;
-		if (std::get<1>(sig) == 0)
-			for (const auto& [fs, fty] : available_function_symbols)
-				if (std::get<0>(fs) == std::get<0>(sig)
-					&& std::get<2>(fs) == std::get<2>(sig)
-					&& std::get<1>(fs) > 0 && typed(fty)) return fty;
-		return size_t{ 0 };
-	};
-	// A call with a fallback under `overflow off`: its type is the
-	// function's, and the fallback must have it.
-	auto off_update_functional_fallback = [&](tref new_n)
-		-> std::variant<tref, inference_error, parse_error>
-	{
-		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
-			tau::bf_t, tau::bf_f, tau::variable }, options);
-		if (!std::holds_alternative<tref>(updated)) return updated;
-		tref u = std::get<tref>(updated);
-		auto sym = tt(u) | tau::sym | tt::ref;
-		auto ref_args = tt(u) | tau::ref_args | tt::ref;
-		auto fallback = tt(u) | tau::fp_fallback | tt::first | tt::ref;
-		size_t rt = function_type_of(get_function_signature<node>(u));
-		size_t ft = tau::get(fallback).is(tau::bf)
-			? result_type_of(fallback) : 0;
-		if (rt && ft) {
-			auto un = unify<node>(rt, ft);
-			if (!un.has_value()) {
-				note_pending_failure(std::move(un));
-				error = width_error{ "the fallback `" + off_str<node>(fallback)
-					+ "` has type " + off_type_name<node>(ft)
-					+ ", but the function has type " + off_type_name<node>(rt) };
-				return u;
-			}
-		}
-		if (!rt) rt = ft;
-		if (!rt) return u;
-		if (is<node, tau::ref>(fallback))
-			fallback = tau::get_typed(tau::bf,
-				tau::get_typed(tau::bf_ref, fallback, rt), rt);
-		fallback = tau::get(tau::fp_fallback, fallback);
-		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-			tau::get(tau::ref, { sym, ref_args, fallback }), rt), rt);
-	};
-	// A call standing on its own under `overflow off`: its type is the
-	// function's, never one of its arguments'.
-	auto off_update_functional_ref = [&](tref new_n)
-		-> std::variant<tref, inference_error, parse_error>
-	{
-		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
-			tau::bf_t, tau::bf_f, tau::variable }, options);
-		if (!std::holds_alternative<tref>(updated)) return updated;
-		size_t rt = function_type_of(get_function_signature<node>(new_n));
-		auto u = untype<node>(std::get<tref>(updated));
-		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, u, rt), rt);
 	};
 	// The conjuncts `d != 0` of the children of @p n, keyed by the
 	// source occurrences (never by a rebuilt tree, which another
@@ -4776,8 +3743,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					LOG_DEBUG << "Function definition, its head, arguments "
 						"and body share one scope: " << LOG_FM(t[0].get());
 					take_error(error, open_function_scope<node>(resolver, n,
-						arguments_map, header_type, available_function_symbols,
-						get_function_signature<node>(t.first())));
+						arguments_map, header_type, available_function_symbols));
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope
@@ -4795,8 +3761,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						"formula to say that the divisor is not 0" };
 					break;
 				}
-				if (off) if (tref h = unwrap_to_ref<node>(t[0].get()); h)
-					off_head_refs.insert(h);
 				open<node>(resolver, arguments_map);
 				LOG_DEBUG << "Predicate definition, scope opened for its "
 					"head variables: " << LOG_FM(t[0].get());
@@ -4822,96 +3786,23 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						quantified_vars_map));
 					break;
 				}
-				if (auto lifted = unify_bound_vars_with_cast_operands<node>(
-						t.child(1), quantified_vars_map); lifted) {
-					error = lifted.value();
-					break;
-				}
 				open<node>(resolver, quantified_vars_map);
 				LOG_DEBUG << "Quantifier scope opened for: "
 					<< LOG_FM(t.child(0));
 				break;
 			}
 			case tau::bf: {
-				// Be aware that if we have a command with unconnected bf's
-				// this would fail.
-				//
-				// If bf is not a top level one, it must have been treated
-				// somewhere else.  We still let traversal descend when the bf
-				// contains a bf_cast anywhere below it, so the cast boundary
-				// is processed: the cast may sit under an operator
-				// (`((bv[16]) x:bv[8]) * y`), not only directly under this bf,
-				// and skipping here would leave its operand untyped for the
-				// enclosing equation's update to trip over.
-				if (!top_level_bf(parent)) {
-					bool has_cast = tau::get(n).find_top(
-						[](tref c){ return tau::get(c).is(tau::bf_cast); })
-						!= nullptr;
-					if (!has_cast) { skip = true; break; }
-					break; // has cast below: descend but open no resolver scope
-				}
-				// bf_cast is a type boundary: its operand is typed directly
-				// from annotations in on_leave, not via the resolver.
-				if (parent && tau::get(parent).is(tau::bf_cast)) break;
-				// Under `overflow off` a term with arithmetic, a call or
-				// a cast is typed by the width rule. The head and the body of a
-				// function definition are not: a function has one type,
-				// typed by its own scope below.
-				if (off && off_has_arith_or_call<node>(n)
-					&& off_has_capture<node>(n)
-					&& !(parent && tau::get(parent).is(tau::rec_relation)))
-				{
-					error = off_capture_refused(n);
-					break;
-				}
-				if (off && !off_has_capture<node>(n)
-					&& off_needs_typing<node>(n)
-					&& !(parent && tau::get(parent).is(tau::rec_relation)))
-				{
-					// typed here: a node whose children are skipped is
-					// never left
-					off_type_leave(n, parent);
+				if (!top_level_bf(parent)) { skip = true; break; }
+				tref relation = parent && tau::get(parent).is(tau::rec_relation)
+					? parent : nullptr;
+				// open_function_scope already took the head's constraints.
+				if (relation && declaring) { skip = true; break; }
+				if (needs_solver(n)) {
+					type_unit(n, relation);
 					skip = true;
 					break;
 				}
-				// Otherwise the term is a scope of its own, as an atom is
-				// (see the atomic-formula case below): its constants are its
-				// own, so two arguments of one command may hold one constant
-				// with two types (`[x / {0}:sbf, y / {0}:bv[1]]`), while its
-				// variables are those of the enclosing scopes. An outermost
-				// bf_cast is a member of this scope too: its RESULT must
-				// agree with the surrounding term, even though its operand
-				// is typed on its own. The bf case of on_leave closes the
-				// scope.
-				auto typeables = get_scope_typeables<node>(n);
-				if (take_error(error, typeables)) break;
-				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
-				open<node>(resolver, {
-						typeables_map[tau::ref],
-						typeables_map[tau::ba_constant],
-						typeables_map[tau::bf_t],
-						typeables_map[tau::bf_f],
-						typeables_map[tau::bf_cast] });
-				open_terms.push_back(n);
-				if (take_error(error, insert<node>(resolver, {
-						typeables_map[tau::variable] }))) break;
-				auto merged_type = merge<node>(resolver, typeables_map);
-				if (take_error(error, merged_type)) break;
-				// `bits({1.0}:f16)` alone has the type it has in an atom;
-				// a term whose casts give none is left as it is written
-				if (const size_t resolved = std::get<size_t>(merged_type);
-					type_needs_param<node>(resolved))
-				{
-					const size_t completed = completed_by_a_cast(
-						typeables_map[tau::bf_cast], resolved);
-					if (!type_needs_param<node>(completed)) {
-						merged_type = type_scope(typeables_map, completed);
-						if (take_error(error, merged_type)) break;
-					}
-				}
-				// Take type definition due to function symbols into account
-				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]));
+				open_term(n, true);
 				break;
 			}
 			case tau::ref: {
@@ -4921,117 +3812,43 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							application_args.insert(a);
 					break;
 				}
-				// We skip the traversal if the parent is not a wff_ref or
-				// is a functional ref as are treated elsewhere.
-				if (parent && is_functional_relation<node>(parent, available_function_symbols)) {
-					skip = true; break;
-				}
-				if (off) {
-					// Its arguments are typed by the width rule, each
-					// against its parameter's type, not merged with the
-					// call: a function's result and parameters may differ.
-					auto sig = get_function_signature<node>(n);
-					if (auto p = off->params.find(sig); p != off->params.end()
-						&& !off_head_refs.contains(n))
-						if (tref args = tt(n) | tau::ref_args | tt::ref; args) {
-							size_t i = 0;
-							for (tref a : tau::get(args).children()) {
-								if (i < p->second.size() && p->second[i])
-									arg_required[a] = p->second[i];
-								++i;
-							}
-						}
-					if (has_fallback<node>(n)) resolver.open();
+				if (parent && is_functional_relation<node>(parent,
+						available_function_symbols)) {
+					if (n != declaring && !off_has_capture<node>(n))
+						type_unit(n, parent);
+					skip = true;
 					break;
 				}
-				if (has_fallback<node>(n)) {
-					// we must deal with it as a rec relation
-					auto fallback = tt(n) | tau::fp_fallback | tt::first | tt::ref;
-					auto header_type = has_ba_type<node>(n)
-						? get_effective_ba_type<node>(n)
-						: get_effective_ba_type<node>(fallback);
-					auto arguments = get_typeable_type_ids_by_type<node>(n, { tau::variable });
-					if (take_error(error, arguments)) break;
-					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
-					// TI-2: a fallback is written at the call site, inside
-					// whatever scope encloses the reference, so its
-					// annotations have to agree with that scope. Both
-					// branches below open a fresh scope -- right for the
-					// reference's own arguments, which are treated as a rec
-					// relation -- but that let a fallback's `x:sbf` shadow an
-					// enclosing `x:bv[8]` instead of conflicting with it, so
-					// `all x:bv[8] g(x) fallback x:sbf = 0.` was accepted
-					// while the same annotation in a definition body is
-					// rejected. Check the fallback against the enclosing
-					// scope before the new one hides it.
-					if (tref fb = tt(n) | tau::fp_fallback | tt::first | tt::ref; fb) {
-						auto fb_types = get_typeable_type_ids_by_type<node>(
-							fb, { tau::variable });
-						if (take_error(error, fb_types)) break;
-						bool conflict = false;
-						for (const auto& [_, by_node] : std::get<
-							typeables_type_id_map<node>>(fb_types))
-						{
-							for (const auto& [canonized, tid] : by_node) {
-								size_t outer = resolver.type_id_of(canonized);
-								if (!outer || !tid
-									|| is_untyped<node>(outer)
-									|| is_untyped<node>(tid))
-										continue;
-								auto unified = unify<node>(outer, tid);
-								if (unified.has_value())
-									continue;
-								error = inference_error{ canonized,
-									outer, tid,
-									std::move(unified).report() };
-								conflict = true;
-								break;
-							}
-							if (conflict) break;
-						}
-						if (conflict) break;
+				if (n == declaring || !parent || !(is_cli_cmd<node>(parent)
+					|| is<node, tau::wff_ref>(parent))) break;
+				const bool fallback = has_fallback<node>(n);
+				if (is_functional_ref<node>(n, available_function_symbols)
+					|| (fallback && is_functional_fallback<node>(n))) {
+					// A formula fallback has its own binders and atoms.
+					// Its shape is checked when the fixed point is read.
+					if (fallback && (tt(n) | tau::fp_fallback | tau::wff))
+						open_term(n, false);
+					else {
+						type_unit(n);
+						skip = true;
 					}
-					// A fallback call is also functional when it is an
-					// offset-free call to an indexed function recurrence
-					// (is_functional_ref's fixpoint-call matching); its own
-					// annotations alone cannot tell (is_functional_fallback).
-					if (is_functional_fallback<node>(n)
-						|| is_functional_ref<node>(n,
-							available_function_symbols)) {
-						LOG_DEBUG << "Functional call with fallback, typed "
-							"as a function definition: " << LOG_FM(n);
-						take_error(error, open_function_scope<node>(resolver, n,
-							arguments_map, header_type, available_function_symbols));
-						break;
-					}
-					// Otherwise, we have a predicate relation. We create a new scope
-					// with all the variables in the header.
-					open<node>(resolver, arguments_map);
-					leave_constant_arguments(n);
-					LOG_DEBUG << "Predicate call with fallback, scope opened "
-						"for its arguments: " << LOG_FM(n);
-					break;
-				}
-				if (is_functional_ref<node>(n, available_function_symbols)) {
-					auto arguments = get_typeable_type_ids_by_type<node>(n);
-					if (take_error(error, arguments)) break;
-					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
-					if (take_error(error, insert<node>(resolver, arguments_map))) break;
-					const auto merged_type = merge<node>(resolver, arguments_map);
-					if (take_error(error, merged_type)) break;
-					// Take type definition due to function symbols into account
-					take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-							std::get<size_t>(merged_type), arguments_map[tau::ref]));
-					break;
-				}
-				// Anyway, we continue the traversal so that we can treat
-				// the ref_args as above, but for those the call types.
-				leave_constant_arguments(n);
+				} else if (fallback) resolver.open();
 				break;
 			}
+			case tau::ref_args:
+				if (parent && tau::get(parent).is(tau::ref)
+					&& parent != declaring
+					&& !second_order::is_application<node>(parent)
+					&& !off_has_capture<node>(n)
+					&& (off || find_definition_parameters<node>(state.params, parent)
+						|| needs_term_types<node>(n)))
+				{
+					type_arguments(n, parent);
+					skip = true;
+				}
+				break;
 			case tau::ref_arg:
 				if (application_args.contains(n)) break;
-				if (left_arguments.contains(n)) { skip = true; break; }
 				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
@@ -5039,63 +3856,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
 			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
-				// Under `overflow off` an argument, and an atom with
-				// arithmetic, a call or a cast, is typed by the width rule when
-				// it is left.
-				if (off && off_has_arith_or_call<node>(n)
-					&& off_has_capture<node>(n))
-				{
-					error = off_capture_refused(n);
-					break;
-				}
-				if (off && !off_has_capture<node>(n)
-					&& (nt == tau::ref_arg || off_needs_typing<node>(n)))
-				{
-					// typed here: a node whose children are skipped is
-					// never left
-					off_type_leave(n, parent);
+				if (nt != tau::ref_arg && needs_solver(n)) {
+					type_unit(n);
 					skip = true;
 					break;
 				}
-				// A bf_cast is a type boundary for its OPERAND (typed on
-				// its own in the bf on_leave case, never from this scope),
-				// but its RESULT is an ordinary member of the atom: the
-				// cast node carries its target width from the parser, and
-				// is collected here as a typeable of its own (the query is
-				// tested before the stop, so the outermost cast is taken
-				// and nothing under it is walked). That is what makes
-				// `((bv[8]) x:bv[4]) & y:sbf = 0` an incompatible-type
-				// error and `(bv[8]) x:bv[4] = y` type y as bv[8], instead
-				// of letting a bv/sbf mix through to the solver.
-				auto typeables = get_scope_typeables<node>(n);
-				if (take_error(error, typeables)) break;
-				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
-				open<node>(resolver, {
-						typeables_map[tau::ref],
-						typeables_map[tau::ba_constant],
-						typeables_map[tau::bf_t],
-						typeables_map[tau::bf_f],
-						typeables_map[tau::bf_cast] });
-				if (take_error(error, insert<node>(resolver, {
-						typeables_map[tau::variable]
-						}))) break;
-				auto merged_type = merge<node>(resolver, typeables_map);
-				if (take_error(error, merged_type)) break;
-				// A merged type naming only its family needs a parameter
-				size_t resolved = std::get<size_t>(merged_type);
-				if (type_needs_param<node>(resolved)) {
-					const size_t completed = completed_by_a_cast(
-						typeables_map[tau::bf_cast], resolved);
-					if (type_needs_param<node>(completed)) {
-						error = incomplete_type_error{n, resolved};
-						break;
-					}
-					merged_type = type_scope(typeables_map, completed);
-					if (take_error(error, merged_type)) break;
-				}
-				// Take type definition due to function symbols into account
-				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]));
+				open_term(n, false);
 				break;
 			}
 			default:
@@ -5108,12 +3874,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 		// Stop traversal on error
 		return !error && !skip;
-	};
-
-	// Do nothing between nodes
-	auto on_between = [&] (tref, tref) {
-		// Stop traversal on error
-		return !error;
 	};
 
 	// We update types (changing nodes while leaving them) while closing scopes
@@ -5176,12 +3936,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (take_error(error, updated)) break;
 				// a later call of this predicate gives a bare 0 or 1 the
 				// type inference found for its parameter
-				if (!functional && !off)
-					if (tref h = unwrap_to_ref<node>(tau::get(
-							std::get<tref>(updated)).first()); h)
-						merge_definition_parameters(predicate_params,
-							get_function_signature<node>(h),
-							off_head_params<node>(h));
+				if (tref h = unwrap_to_ref<node>(tau::get(
+						std::get<tref>(updated)).first()); h)
+					merge_definition_parameters(state.params,
+						get_function_signature<node>(h), off_head_params<node>(h));
 				if (!body_guards.empty()) {
 					tref u = std::get<tref>(updated);
 					tref b = tau::get(u).child(1);
@@ -5191,20 +3949,27 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							{ tau::get(u).first(), b });
 					}
 				}
-				// the parameter types of a function or predicate, for its
-				// calls under `overflow off`
-				if (off) if (tref h = unwrap_to_ref<node>(tau::get(
-						std::get<tref>(updated)).first()); h)
-					off->params.insert_or_assign(
-						get_function_signature<node>(h),
-						off_head_params<node>(h));
 				if (tref u = std::get<tref>(updated); !u) {
 					// Never insert a null replacement: the parent's
 					// update_default would rebuild with a null child.
 					error = parse_error{ .element = n, .type_id = 0,
 						.message = "the definition could not be typed" };
 					break;
-				} else if (u != new_n) transformed.insert_or_assign(n, u);
+				} else {
+					// An alias can type a local declaration. Its call of
+					// a fixed point cannot declare an unindexed function.
+					const auto& rel = tau::get(u);
+					if (functional && rel[0].get_ba_type()) {
+						if (tref ref = unwrap_to_ref<node>(rel[1].get()); ref
+							&& !second_order::is_step_call<node>(ref)) {
+							const auto sig = get_function_signature<node>(ref);
+							if (heads.contains(sig) && !declared_function_type(
+									available_function_symbols, sig))
+								available_function_symbols[sig] = rel[0].get_ba_type();
+						}
+					}
+					if (u != new_n) transformed.insert_or_assign(n, u);
+				}
 				LOG_DEBUG << "Definition typed: "
 					<< LOG_FM(std::get<tref>(updated));
 				if (resolver.close()) {
@@ -5222,7 +3987,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
 					break;
 				}
-				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
+				// Resolve a conditional type before the ordinary default.
+				if (!resolver.defaults.empty())
+					for (tref v : resolver.scoped.innermost_members()) {
+						auto root = resolver.scoped.root(resolver.insert(v));
+						auto d = resolver.defaults.find(root);
+						if (d == resolver.defaults.end() || resolver.type_id_of(v)) continue;
+						auto a = resolver.assign(v, d->second);
+						if (take_error(error, a)) break;
+					}
+				if (error) break;
+				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 				if (!take_update(n, updated)) break;
 				// A function has no default algebra: which functions there
 				// are, and so the answer, depends on it.
@@ -5280,63 +4055,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref: {
-				if (parent && (is_cli_cmd<node>(parent) || is<node, tau::wff_ref>(parent))) {
-					if (has_fallback<node>(n)) {
-						// we must deal with it as a rec relation
-						// We need to adjust the wrapping around refs in the body and
-						// the header accordingly.
-						auto new_n = update_default<node>(n, transformed);
-						// Same functional test as on_enter: an offset-free
-						// fixpoint call to an indexed function recurrence
-						// carries no annotation of its own, so it is
-						// recognized through the recorded function
-						// signatures (is_functional_ref).
-						const bool functional = is_functional_fallback<node>(new_n)
-							|| is_functional_ref<node>(new_n,
-								available_function_symbols);
-						if (!functional) {
-							auto typed = type_bare_arguments(new_n, n);
-							if (take_error(error, typed)) break;
-							new_n = std::get<tref>(typed);
-						}
-						auto updated = functional
-							? (off ? off_update_functional_fallback(new_n)
-								: update_functional_fallback<node>(resolver, new_n, options))
-							: update_predicate_fallback<node>(resolver, new_n, options);
-						if (!take_update(n, updated)) break;
-						if (resolver.close()) {
-							error = scope_error{n};
-							break;
-						}
+				if (n != declaring && parent && (is_cli_cmd<node>(parent)
+					|| is<node, tau::wff_ref>(parent))) {
+					// Functional calls were consumed on entry.
+					auto u = update_default<node>(n, transformed);
+					const bool fallback = has_fallback<node>(n);
+					if (!take_update(n, fallback
+						? update_predicate_fallback<node>(resolver, u, options)
+						: update_predicate_ref<node>(resolver, u, parent, options)))
 						break;
-					}
-					auto new_n = update_default<node>(n, transformed);
-					const bool functional = is_functional_ref<node>(new_n,
-						available_function_symbols);
-					if (!functional) {
-						auto typed = type_bare_arguments(new_n, n);
-						if (take_error(error, typed)) break;
-						new_n = std::get<tref>(typed);
-					}
-					auto updated = functional
-						? (off ? off_update_functional_ref(new_n)
-							: update_functional_ref<node>(resolver, new_n, options))
-						: update_predicate_ref<node>(resolver, new_n, parent, options);
-					if (!take_update(n, updated)) break;
+					if (fallback && resolver.close()) error = scope_error{n};
 					break;
 				}
 				tref new_n = update_default<node>(n, transformed);
-				// a predicate definition whose body is one call
-				// (`p(x:qlt) := q(x, 0)`): its bare arguments too
-				if (parent && is<node, tau::rec_relation>(parent)
-					&& tau::get(parent).first() != n
-					&& !is_functional_relation<node>(parent,
-						available_function_symbols))
-				{
-					auto typed = type_bare_arguments(new_n, n);
-					if (take_error(error, typed)) break;
-					new_n = std::get<tref>(typed);
-				}
 				auto updated = update<node>(resolver, new_n, { tau::variable }, options);
 				if (!take_update(n, updated)) break;
 				break;
@@ -5354,37 +4085,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
 			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
-				// For children whose subtree contains a bf_cast, pick up
-				// the pre-typed version from transformed (produced by
-				// type_annotated_operands in bf on_leave and propagated up
-				// through the intermediate operators).  Leave all other
-				// children untouched so update<node> types them from the
-				// resolver, avoiding stale entries from earlier scopes.
-				//
-				// The cast may sit anywhere below the child, not only as
-				// its direct wrapper: `((bv[16]) x:bv[8]) * y = z` used to
-				// re-walk the untyped operand from this equation's scope,
-				// record a null replacement for it (update_ba_constant on a
-				// constant the scope never saw) and abort in update_default.
-				tref new_n = n;
-				{
-					const auto& t = tau::get(n);
-					auto ch = t.get_children();
-					bool changed = false;
-					for (auto& c : ch) {
-						if (auto it = transformed.find(c); it != transformed.end()) {
-							bool child_has_cast = tau::get(c).find_top(
-								[](tref x) { return tau::get(x).is(tau::bf_cast); })
-								!= nullptr;
-							if (child_has_cast) {
-								c = it->second;
-								changed = true;
-							}
-						}
-					}
-					if (changed)
-						new_n = tau::get_raw(t.value, ch.data(), ch.size());
-				}
+				tref new_n = update_default<node>(n, transformed);
 				auto updated = update<node>(resolver, new_n, { tau::ref, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
 				if (!take_update(n, updated)) break;
 				if (resolver.close()) {
@@ -5395,258 +4096,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf: {
 				tref new_n = update_default<node>(n, transformed);
 				if (top_level_bf(parent)) {
-					if (parent && tau::get(parent).is(tau::bf_cast)) {
-						// bf_cast operand: type directly from annotations,
-						// not via the resolver, to avoid conflicts with the
-						// surrounding context's type scope.
-						auto annotated = type_annotated_operands<node>(new_n);
-						if (auto pe = std::get_if<parse_error>(&annotated)) {
-							error = *pe;
-							break;
-						}
-						tref updated = std::get<tref>(annotated);
-						// A variable the annotations left untyped may still
-						// be declared by an enclosing binder
-						// (`ex x:bv[8] ((bv[16]) x = c)`): take its type from
-						// the open scopes. Whatever leaf is still untyped
-						// after that is an error here, not an untyped node
-						// for the solver to abort on (`(bv[8]) y = c`).
-						// Annotations elsewhere in the same operand count
-						// too (`fall x:bv[4] x`), then the enclosing scopes.
-						// The resolver already holds the cast's own type at
-						// this point, even though the bf_cast node itself is
-						// not stamped until its own on_leave case runs below.
-						size_t cast_type = resolver.type_id_of(canonize<node>(parent));
-						subtree_map<node, size_t> known;
-						for (tref v : tau::get(updated).select_all_until(
-								is<node, tau::variable>, is<node, tau::offset>))
-							if (size_t t = tau::get(v).get_ba_type(); t)
-								known.insert_or_assign(canonize<node>(v), t);
-						for (const auto& [v, t] : resolver.all_types())
-							if (t && t != untyped_type_id<node>())
-								known.try_emplace(v, t);
-						subtree_map<node, tref> retyped;
-						tref untyped_leaf = nullptr;
-						// An operand is a term of one type: a 0, 1 or
-						// constant with no annotation takes the type its
-						// other leaves agree on (`(bv[2]) (x:bv[1] * 0)`).
-						// A cast inside the operand is such a leaf, of its
-						// target type (`(bv[4]) (((bv[2]) x:bv[1]) * 0)`).
-						size_t operand_type = 0;
-						bool operand_types_agree = true;
-						for (tref v : tau::get(updated).select_all_until(
-								is<node>({tau::variable, tau::ba_constant,
-									tau::bf_t, tau::bf_f, tau::bf_cast}),
-								is<node>({tau::offset, tau::bf_cast}))) {
-							size_t ty = tau::get(v).is(tau::bf_cast)
-								? get_effective_ba_type<node>(v)
-								: tau::get(v).get_ba_type();
-							if (!ty && tau::get(v).is(tau::variable))
-								if (auto it = known.find(canonize<node>(v));
-									it != known.end()) ty = it->second;
-							if (!ty || is_untyped<node>(ty)
-								|| type_needs_param<node>(ty)) continue;
-							if (operand_type && operand_type != ty)
-								operand_types_agree = false;
-							operand_type = ty;
-						}
-						if (!operand_types_agree) operand_type = 0;
-						// Whether a type is of the algebra of the cast's own
-						// type (bv[n] and int[n] for `(bv[8])`).
-						auto same_family_as_cast = [&](size_t ty) {
-							const size_t target = tau::get(parent).get_ba_type();
-							if (!target || is_untyped<node>(target)) return false;
-							const auto a = pack_owner_index<node>(ty);
-							return a && a == pack_owner_index<node>(target);
-						};
-						// Two leaves of two types are a type error, as
-						// outside a cast. A call's arguments have types of
-						// their own, so the check does not enter a call.
-						tref typed_leaf = nullptr;
-						size_t leaf_type = 0;
-						for (tref v : tau::get(updated).select_all_until(
-								is<node>({tau::variable, tau::ba_constant,
-									tau::bf_t, tau::bf_f, tau::bf_cast}),
-								is<node>({tau::offset, tau::bf_cast, tau::ref}))) {
-							size_t ty = tau::get(v).is(tau::bf_cast)
-								? get_effective_ba_type<node>(v)
-								: tau::get(v).get_ba_type();
-							if (!ty && tau::get(v).is(tau::variable))
-								if (auto it = known.find(canonize<node>(v));
-									it != known.end()) ty = it->second;
-							if (!ty || is_untyped<node>(ty)
-								|| type_needs_param<node>(ty)) continue;
-							if (!leaf_type) {
-								typed_leaf = v, leaf_type = ty;
-								continue;
-							}
-							auto un = unify<node>(leaf_type, ty);
-							if (!un.has_value()) {
-								error = inference_error{ v, leaf_type, ty,
-									std::move(un).report(), typed_leaf };
-								break;
-							}
-						}
-						if (error) break;
-						// offsets (`i1[t]`) hold untyped index variables
-						// that are not terms: never descend into them
-						auto untyped_leaves = tau::get(updated).select_all_until(
-							[](tref x) {
-								const auto& xt = tau::get(x);
-								return xt.get_ba_type() == 0
-									&& (xt.is(tau::variable) || xt.is(tau::ba_constant)
-										|| xt.is(tau::bf_t) || xt.is(tau::bf_f));
-							}, is<node, tau::offset>);
-						for (tref x : untyped_leaves) {
-							if (tau::get(x).is(tau::variable)) {
-								if (auto it = known.find(canonize<node>(x));
-									it != known.end())
-								{
-									retyped.insert_or_assign(x,
-										update_tref<node>(x, it->second));
-									continue;
-								}
-							}
-							if (operand_type && (tau::get(x).is(tau::bf_t)
-									|| tau::get(x).is(tau::bf_f))
-								&& !get_effective_ba_type<node>(x))
-							{
-								retyped.insert_or_assign(x,
-									update_tref<node>(x, operand_type));
-								continue;
-							}
-							// A constant with no annotation takes that type
-							// too (`(bv[16]) (x:bv[8] + { 1 })`), when it is of
-							// the cast's family: one of another family is the
-							// type error the family check below reports.
-							if (operand_type && tau::get(x).is(tau::ba_constant)
-								&& !get_effective_ba_type<node>(x)
-								&& same_family_as_cast(operand_type))
-							{
-								tref typed = x;
-								if (tau::get(typed).data() == 0) {
-									auto parsed = tau::get_ba_constant_from_source(
-										tau::get(typed).first_tree().get_string_id(),
-										operand_type);
-									if (!parsed.has_value() || parsed.value() == nullptr) {
-										error = parse_error{ canonize<node>(x),
-											operand_type, parse_detail(std::move(parsed)) };
-										break;
-									}
-									typed = parsed.value();
-								}
-								retyped.insert_or_assign(x,
-									update_tref<node>(typed, operand_type));
-								continue;
-							}
-							// A bare 0 that no other leaf types (`(bv[8]) 0`)
-							// takes the cast's own width: 0 is 0 at every
-							// width, so the cast reads the same either way. A
-							// bare 1 is the top of its width and stays an
-							// error: `(bv[3]) 1` is 7 from 3 bits and 3 from
-							// 2, so it must say its width.
-							if (!operand_type && tau::get(x).is(tau::bf_f)
-								&& !get_effective_ba_type<node>(x)
-								&& cast_type && !is_untyped<node>(cast_type)
-								&& !type_needs_param<node>(cast_type))
-							{
-								retyped.insert_or_assign(x,
-									update_tref<node>(x, cast_type));
-								continue;
-							}
-							// Only a leaf whose own annotation needs a param
-							// (`x:bv`, `{ 5 }:bv`) may borrow it; an
-							// unannotated leaf stays an error below.
-							if (cast_type && !is_untyped<node>(cast_type)
-									&& !type_needs_param<node>(cast_type)
-									&& type_needs_param<node>(get_effective_ba_type<node>(x))) {
-								if (tau::get(x).is(tau::variable)) {
-									retyped.insert_or_assign(x,
-										update_tref<node>(x, cast_type));
-									continue;
-								}
-								if (tau::get(x).is(tau::ba_constant)) {
-									tref typed = x;
-									if (tau::get(typed).data() == 0) {
-										auto parsed = tau::get_ba_constant_from_source(
-											tau::get(typed).first_tree().get_string_id(), cast_type);
-										if (!parsed.has_value() || parsed.value() == nullptr) {
-											error = parse_error{ canonize<node>(x),
-												cast_type, parse_detail(std::move(parsed)) };
-											break;
-										}
-										typed = parsed.value();
-									}
-									if (typed) {
-										retyped.insert_or_assign(x,
-											update_tref<node>(typed, cast_type));
-										continue;
-									}
-								}
-							}
-							untyped_leaf = x; break;
-						}
-						if (error) break;
-						if (untyped_leaf) {
-							error = inference_error{untyped_leaf,
-								tau::get(parent).get_ba_type(),
-								untyped_type_id<node>()};
-							break;
-						}
-						if (!retyped.empty()) {
-							auto reannotated = type_annotated_operands<node>(
-								rewriter::replace<node>(updated, retyped));
-							if (auto pe = std::get_if<parse_error>(&reannotated)) {
-								error = *pe;
-								break;
-							}
-							updated = std::get<tref>(reannotated);
-						}
-						// A cast's operand must belong to the same algebra
-						// as the cast's own type (e.g. `(bv[8]) x:sbf`,
-						// `:tau`, or an uninterpreted constant is a type
-						// error HERE, not a solver-side abort); bv[n] and
-						// int[n] are one algebra.
-						// Leaves under a nested cast belong to that cast's
-						// own operand and were checked when its bf was
-						// left; a still-untyped ref is left to the
-						// definition machinery.
-						const size_t target_type = tau::get(parent).get_ba_type();
-						const auto target_algebra
-							= pack_owner_index<node>(target_type);
-						tref foreign = nullptr;
-						size_t foreign_type = 0;
-						for (tref x : tau::get(updated).select_all_until(
-								is<node>({tau::variable, tau::ba_constant,
-									tau::bf_t, tau::bf_f, tau::ref}),
-								is<node>({tau::offset, tau::bf_cast}))) {
-							const size_t t = get_effective_ba_type<node>(x);
-							if (t == 0) continue;
-							if (target_algebra
-								&& pack_owner_index<node>(t) == target_algebra)
-									continue;
-							foreign = x, foreign_type = t;
-							break;
-						}
-						if (foreign) {
-							error = inference_error{foreign, target_type,
-								foreign_type};
-							break;
-						}
-						if (updated != new_n) transformed.insert_or_assign(n, updated);
-					} else {
-						// The term's variables live in the enclosing
-						// scopes (insert never puts a new one in the
-						// term's own), its constants in its own scope,
-						// which wins.
-						auto types = resolver.all_types();
-						for (auto& [k, t] : resolver.current_types())
-							types.insert_or_assign(k, t);
-						auto updated = update<node>(resolver, new_n,
-							std::set<size_t>{ tau::variable, tau::ba_constant,
-								tau::bf_t, tau::bf_f }, types, options);
-						if (!take_update(n, updated)) break;
-					}
+					// The term's variables live in the enclosing
+					// scopes (insert never puts a new one in the
+					// term's own), its constants in its own scope,
+					// which wins.
+					auto types = resolver.all_types();
+					for (auto& [k, t] : resolver.current_types())
+						types.insert_or_assign(k, t);
+					auto updated = update<node>(resolver, new_n,
+						std::set<size_t>{ tau::variable, tau::ba_constant,
+							tau::bf_t, tau::bf_f }, types, options);
+					if (!take_update(n, updated)) break;
 				} else {
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
 				}
@@ -5654,19 +4114,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					open_terms.pop_back();
 					if (resolver.close()) error = scope_error{n};
 				}
-				break;
-			}
-			case tau::bf_cast: {
-				// bf_cast is excluded from is_typeable, so update<node> never
-				// retypes it; write back what the atom's scope resolved for
-				// it in on_enter.
-				tref new_n = update_default<node>(n, transformed);
-				size_t resolved = resolver.type_id_of(canonize<node>(n));
-				if (resolved && !is_untyped<node>(resolved)
-						&& resolved != tau::get(n).get_ba_type())
-					new_n = tau::get(tau::get(new_n).value.ba_retype(resolved),
-						tau::get(new_n).first());
-				if (new_n != n) transformed.insert_or_assign(n, new_n);
 				break;
 			}
 			default: {
@@ -5697,12 +4144,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// leave_node sees the map of the node it leaves as transformed, and the
 	// node's own replacement then goes to its parent's map. A node whose
 	// children enter_node skips gets no leave_node, so it needs no map.
-	// After the walk, transformed is the map of the root.
+	// The first map receives the root, even when it is typed on entry.
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	auto on_enter = [&](tref n, tref parent) {
 		poll_limits();
-		// a node typed as the walk enters it (an atom under `overflow
-		// off`) is a replacement among its parent's children
+		// A skipped head has no leave or between callback. The sibling
+		// link distinguishes the head even in f(x) := f(x).
+		if (parent && tau::get(parent).is(tau::rec_relation))
+			declaring = n == tau::get(parent).first()
+				? unwrap_to_ref<node>(n) : nullptr;
 		transformed = std::move(child_maps.back());
 		const bool walk = enter_node(n, parent);
 		child_maps.back() = std::move(transformed);
@@ -5752,7 +4202,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
 			case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
 			case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
-				if (off_needs_typing<node>(x) && !off_has_capture<node>(x))
+				if (needs_term_types<node>(x) && !off_has_capture<node>(x))
 					atoms.push_back(x);
 				continue;
 			default: break;
@@ -5804,35 +4254,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		(void) take_pending_report();
 		note_pending_report(std::move(noted));
 	};
-	if (off && off->prelearn && !off->final_round && !error) off_prelearn();
+	if (off && off->round == off->retry && !error) off_prelearn();
 
 	// We visit the tree and return the transformed root if no error happened.
 	// If an error happened we return nullptr.
-	pre_order<node>(n).visit(on_enter, idni::all, on_leave, on_between);
+	pre_order<node>(n).visit(on_enter, idni::all, on_leave);
 	if (error) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
-	// We add to the transformed map the untyping of the bf_t's and the bf_f's.
-	// ...some code here...
-	tref new_n = transformed.contains(n) ? transformed[n] : n;
+	DBG(assert(child_maps.size() == 1);)
+	const auto& roots = child_maps.front();
+	const auto replacement = roots.find(n);
+	tref new_n = replacement == roots.end() ? n : replacement->second;
 
 	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
 		<< LOG_VAL(new_n);
 
 	if (new_n == nullptr) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	// Scopes have settled the leaves. Check the operators and calls even
+	// below an already typed parent, whose arguments may have been replaced.
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
-	// a message names the variables as written
-	std::visit([&](auto& e) {
-		if constexpr (!std::is_same_v<std::decay_t<decltype(e)>, tref>)
-			e.element = restored(e.element);
-	}, updated);
-
 	if (!std::holds_alternative<tref>(updated)) {
-		// Of the kinds updated here, only an arithmetic operator fails:
-		// update_arith_symbol, on a type that declares no arith_ops.
-		if (auto err = std::get_if<inference_error>(&updated);
-			err && options.off_state && is_untyped<node>(err->found))
-		{
+		// An operator without a type that can be expected of it: one that
+		// nothing typed, or one over a type without arithmetic. Any other
+		// error is a conflict of two types.
+		auto err = std::get_if<inference_error>(&updated);
+		if (err && is_untyped<node>(err->expected))
+			err->element = restored(err->element);
+		else err = nullptr;
+		if (err && off && is_untyped<node>(err->found)) {
 			// an arithmetic operator nothing typed under `overflow off`
 			const std::string msg = "the width of `"
 				+ off_str<node>(err->element) + "` is not determined: "
@@ -5840,7 +4290,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			if (options.diagnostics)
 				options.diagnostics->error(code::type_error, msg);
 			else LOG_ERROR << msg << "\n";
-		} else if (auto err = std::get_if<inference_error>(&updated)) {
+		} else if (err) {
 			auto found_nm = ba_types<node>::name(err->found);
 			if (!found_nm.has_value() && options.diagnostics)
 				options.diagnostics->append(found_nm.report());
@@ -5851,8 +4301,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(err->element))}});
 			else LOG_ERROR << msg << ", in " << tau::get(err->element) << ".\n";
-		} else inference_error_message<node>(std::get<parse_error>(updated),
-			options.diagnostics);
+		} else if (take_error(error, updated)) report(error.value());
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}

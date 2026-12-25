@@ -186,34 +186,6 @@ result<tref> tau_spec<node>::build() {
 		for (tref def : added_defs) spec_defs.push_back(def);
 	}
 	for (tref mode : added_main_modes) spec_defs.push_back(mode);
-	// A later function or predicate definition of the same head, up to the
-	// names of its parameters, replaces the earlier one in place. The heads
-	// are found by their hash, so each is compared with the kept heads of
-	// its own hash only, not with every other definition.
-	{
-		trefs kept;
-		std::unordered_multimap<size_t, size_t> by_hash;
-		for (tref def : spec_defs) {
-			const auto& d = tau::get(def);
-			if (!d.is(tau::rec_relation)) {
-				kept.push_back(def);
-				continue;
-			}
-			const size_t hash = definition_head_hash<node>(d[0].get());
-			const auto range = by_hash.equal_range(hash);
-			auto same = range.second;
-			for (auto it = range.first; it != range.second; ++it)
-				if (same_definition_head<node>(tau::get(
-					kept[it->second])[0].get(), d[0].get()))
-						{ same = it; break; }
-			if (same != range.second) kept[same->second] = def;
-			else {
-				by_hash.emplace(hash, kept.size());
-				kept.push_back(def);
-			}
-		}
-		spec_defs = std::move(kept);
-	}
 	if (spec_defs.size()) spec = tau::get(tau::spec,
 		tau::get(tau::definitions, spec_defs), main);
 	else spec = tau::get(tau::spec, main);

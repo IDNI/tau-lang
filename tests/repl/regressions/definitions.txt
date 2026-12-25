@@ -884,7 +884,6 @@ bare_zero_in_a_call_beside_a_constant
 # The function and both sides have width 2. Writing width 3 on the call
 # contradicts its declaration. Only a cast could change its result width.
 exact_call_drops_result_annotation
-	open
 	right refused
 	> overflow off
 	> f(x):bv[2] := x
@@ -893,17 +892,41 @@ exact_call_drops_result_annotation
 # The recursive step complements its two-bit argument. The index does
 # not license a different result type on a call.
 exact_recurrence_drops_result_annotation
-	open
 	right refused
 	> f[0](x):bv[2] := x
 	> f[n](x):bv[2] := f[n-1](x)'
 	> overflow off
 	> sat f[1](0):bv[3] = {3}:bv[2]
 
+# Time can index a stream or occur in a constraint. It is no value
+# that a definition can take as its argument.
+time_is_not_a_definition_argument
+	right refused
+	right text time t cannot be an argument of a definition
+	right text p\(o1\[t\]\)
+	right text \[t >= 1\]
+	right no expected :nat, found :nat
+	> p(x:nat) := T
+	> sat G p(t)
+
+# An unindexed head defines a different signature. Reading it as a
+# fixed-point call would impose the sixteen bits of the indexed one.
+unindexed_head_takes_the_width_of_a_fixed_point
+	right text f\(a:bv\[8\]\):bv\[8\] := a
+	> overflow off
+	> f[0](b:bv[16]) := b
+	> f(a:bv[8]) := a
+
+# Replacing the very same head changes its type as well as its body.
+replacement_keeps_the_width_of_the_previous_head
+	right T
+	> f[0]():bv[2] := {3}
+	> f[0]():bv[3] := {7}
+	> sat f[0]() = {7}:bv[3]
+
 # Head 1 cannot replace head 0. Even a rejected addition must leave
 # the original rule callable. Allow the diagnostic from the second entry.
 second_case_changes_first_result_width
-	open
 	right text %[0-9]+: T
 	> f[0]():bv[2] := {3}
 	> f[1]():bv[3] := {7}
@@ -912,23 +935,46 @@ second_case_changes_first_result_width
 # Narrowing 7 to two bits gives 3. The identity takes the result of the
 # cast, so the three-bit source is outside its two-bit argument scope.
 function_argument_cast_merges_the_source
-	open
 	right T
 	> f(x):bv[2] := x
 	> sat f((bv[2]) {7}:bv[3]) = {3}:bv[2]
 
+# The low three bits of 13 are 101. Complementing those bits gives 010.
+wrapping_call_complements_the_converted_argument
+	right T
+	> f(x):bv[3] := x'
+	> sat f((bv[3]) {13}:bv[5]) = {2}:bv[3]
+
 # Zero-extension preserves 3. Reusing the decimal spelling of the
 # argument across the cast is equivalent to writing 0b011 on the right.
 cast_of_call_merges_like_spelled_constants
-	open
 	right T
 	> f(x):bv[2] := x
 	> sat (bv[3]) f({3}:bv[2]) = {3}:bv[3]
 
+# README 5127 and 5834 to 5837. The indexed call gets sbf from the
+# declaration. At the fixed point only a written type gives a that type.
+fixed_point_without_a_type_leaves_its_argument_at_tau
+	right text the call disagrees with the argument types of its definition
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f(a)
+
+indexed_call_gives_its_argument_the_declared_type
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f[1](a)
+
+fixed_point_gives_its_argument_the_written_type
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> n f(a):sbf
+
 # Every step tests its two-bit argument for zero, including the limit.
 # A bare zero takes the type of the parameter.
 exact_fixpoint_forgets_predicate_parameter
-	open
 	right T
 	> p[0](x:bv[2]) := x = 0
 	> p[n](x:bv[2]) := p[n-1](x)
@@ -937,7 +983,6 @@ exact_fixpoint_forgets_predicate_parameter
 
 # q's zero has three bits, p's two. Each test holds at its own zero.
 exact_fixpoint_inherits_previous_call_width
-	open
 	right T
 	> p[0](x:bv[2]) := x = 0
 	> p[n](x:bv[2]) := p[n-1](x)
@@ -948,7 +993,6 @@ exact_fixpoint_inherits_previous_call_width
 # The untyped parameter takes a tau zero. The other takes a two-bit
 # zero. Reversing the conjunction must not be needed to make it type.
 exact_predicates_share_unrelated_zero
-	open
 	right T
 	> p(x) := x = 0
 	> q(x:bv[2]) := x = 0
@@ -958,7 +1002,6 @@ exact_predicates_share_unrelated_zero
 # The manual exempts bare zero and one from the default for p(a).
 # Nothing in the formula types the variable a, so it defaults to tau.
 exact_predicate_types_an_unannotated_variable
-	open
 	right refused
 	> p(x:bv[2]) := x = 0
 	> overflow off
@@ -967,11 +1010,31 @@ exact_predicate_types_an_unannotated_variable
 # Each argument takes its own parameter's width. The literal in
 # position one is 00 and the one in position two is 000.
 exact_predicate_reuses_zero_between_positions
-	open
 	right T
 	> p(x:bv[2],y:bv[3]) := x = 0 && y = 0
 	> overflow off
 	> sat p(0,0)
+
+# Each 1 is the top of the corresponding parameter's type.
+exact_predicate_reuses_top_between_positions
+	right T
+	> p(x:bv[3],y:bv[5]) := x = 1 && y = 1
+	> overflow off
+	> sat p(1,1)
+
+# The function returns three bits. A result annotation must agree
+# with its declaration even when an enclosing cast changes the width.
+exact_complement_call_discards_its_annotation
+	right refused
+	> f(x):bv[3] := x'
+	> overflow off
+	> sat f({2}:bv[3]):bv[5] = {5}:bv[3]
+
+exact_cast_hides_the_call_result_annotation
+	right refused
+	> f(x):bv[3] := x'
+	> overflow off
+	> sat (bv[5]) f({2}:bv[3]):bv[5] = {5}:bv[5]
 
 # p(a, a) reads p at (a + 1, a): x + k = y + 3 for some k of 0, 1, ..., so it is true.
 # The binder of the rule and that of the question have the same number.
@@ -1401,3 +1464,311 @@ fixed_point_that_asks_for_itself_at_another_argument_ends
 	> q[0](x:sbf) := T
 	> q[n](x:sbf) := q(x') && <:a>:sbf = 0
 	> sat ex x:sbf q(x)
+
+# README 6415 to 6416: in the definition of a function everything has the type of the relation,
+# its constants too. 1 moved by three places is 8.
+function_that_is_a_shift_of_two_numbers
+	right T
+	> mask():bv[8] := {1} << {3}
+	> sat mask() = {8}:bv[8]
+
+# The same for an argument of a function called on its own: 1 << 2 is 4, its complement 11.
+call_on_its_own_of_a_shift_of_two_numbers
+	right text %1: \{ 11 \}:bv\[4\]
+	> f(x):bv[4] := x'
+	> n f({1} << {2})
+
+# README 5887 to 5888: a quotient of two numbers is a rational and needs no braces.
+function_that_is_a_quotient_of_two_numbers
+	right T
+	> half():qlt := 1/2
+	> sat half() = {0.5}:qlt
+
+# README 4491 to 4493: under overflow off casts, min and max are fine in a function. The five
+# of the cast has four bits, the other one the eight of the function: the smaller is 5.
+exact_function_with_one_number_at_two_widths
+	right T
+	> overflow off
+	> f(x):bv[8] := min({5}, (bv[8]) {5}:bv[4])
+	> sat f({0}) = {5}
+
+# The cast to f16 and back keeps 3. The condition that the number
+# fits belongs to the comparison that calls f.
+exact_function_with_a_cast_from_a_float
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (f16) x
+	> sat f({3}) = {3}
+
+# README 4027 to 4029: a cast without a width takes that of its operand where no other side
+# stands. The complement of 5 in four bits is 10.
+bare_cast_in_a_call_on_its_own
+	right text %1: \{ 10 \}:bv\[4\]
+	> f(x):bv[4] := x'
+	> n f((bv) {5}:bv[4])
+
+# The body has the four bits of its operand, the head says eight, and a function has one
+# type (README 4488 to 4490; the full cast `h(w:bv[8]) := (bv[4]) w` is refused so already).
+bare_cast_of_another_width_as_a_function
+	right refused
+	> f(x):bv[8] := (bv) {5}:bv[4]
+	> sat f({0}) = {5}:bv[8]
+
+# As unindexed_head_takes_the_width_of_a_fixed_point, with both definitions in the question:
+# f(a) is a function of its own with eight bits, and no fixed point of f[0].
+exact_question_with_an_indexed_and_an_unindexed_head
+	right T
+	> overflow off
+	> sat f[0](b:bv[16]) := b. f(a:bv[8]) := a. f({1}:bv[8]) = {1}:bv[8]
+
+# The last definition of a head is meant, and this one has sixteen bits: 0 + 1 = 1.
+definition_typed_again_with_the_width_in_its_body_alone
+	right T
+	> f(x) := x + {1}:bv[8]
+	> f(x) := x + {1}:bv[16]
+	> sat f({0}) = {1}:bv[16]
+
+# README 4992 to 4993: a later definition of a head in a specification replaces an earlier one
+# there. The complement of 0 has sixteen ones.
+specification_defines_a_function_again_at_another_width
+	right T
+	> sat f(x:bv[8]) := x. f(x:bv[16]) := x'. f({0}:bv[16]) = {65535}:bv[16]
+
+# README 4188 to 4191: 20 is no number of bv[4], so the inner cast has no value, and the
+# comparison around it is false. (15, the nearest number, is the answer of `overflow on`.)
+exact_function_whose_cast_has_no_value
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) = {15}
+
+# README 4411 to 4414: a definition keeps the arithmetic it was made under.
+exact_function_whose_cast_has_no_value_called_under_overflow_on
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> overflow on
+	> sat f({20}) = {15}
+
+# Only the comparison with the out-of-range argument is false. Its
+# condition stays inside the negation (README 4186 to 4191).
+exact_function_has_a_condition_at_each_call
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({3}) = {3} && !(f({20}) = {15})
+
+# A conversion defined with overflow on keeps the nearest value.
+wrapping_function_called_under_overflow_off
+	right T
+	> overflow on
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> overflow off
+	> sat f({20}) = {15}
+
+# README 4411 to 4414. The three-bit function returns 2. The sum
+# at the call adds 5 exactly, giving 7 in four bits.
+wrapping_function_in_an_exact_sum
+	right T
+	> f(x:bv[3]) := x + {3}
+	> overflow off
+	> sat f({7}:bv[3]) + {5}:bv[3] = {7}:bv[4]
+
+# The inner cast has no value at 20, including when its operand is
+# supplied by another call or by a variable (README 4523 and 4536).
+exact_conversion_in_a_second_function
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> g(x):bv[8] := f(x) & x
+	> sat ex a:bv[8] (a = {20} && g(a) = {4})
+
+exact_conversion_at_an_index
+	right F
+	> overflow off
+	> h[0](x):bv[8] := x
+	> h[n](x):bv[8] := (bv[8]) (bv[4]) (f16) h[n-1](x)
+	> sat h[1]({20}) = {15}
+
+# A signed four-bit integer ends at 7. The atom is false at 8.
+exact_conversion_to_a_signed_value
+	right T
+	> overflow off
+	> f(x):int[8] := (int[8]) (int[4]) (f16) x
+	> sat !(f({8}) = {7})
+
+# Even at an existing step of a finite trace the conversion of 20
+# has no value. The comparison fails at the first step.
+exact_conversion_at_a_finite_step
+	right F
+	> set ltl-semantics finite
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat G (o1[t]:bv[8] = {20} && f(o1[t]) = {15})
+
+# README 4434 and 4488 to 4493. A cast of 20 to four bits leaves 4.
+# The minimum of 4 and 20 is 4 at the wider width.
+minimum_of_different_widths_under_a_cast
+	right T
+	> overflow off
+	> sat (bv[8]) min((bv[4]) {20}:bv[8], {20}:bv[8]) = {4}:bv[8]
+
+minimum_of_different_widths_under_a_cast_in_a_function
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) min((bv[4]) x, x)
+	> sat f({20}) = {4}
+
+# The maximum is the wider operand, 20, at the width of the head.
+maximum_of_different_widths_in_a_function
+	right T
+	> overflow off
+	> f(x):bv[8] := max((bv[4]) x, x)
+	> sat f({20}) = {20}
+
+# README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
+# h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.
+definition_given_again_keeps_its_place_among_the_heads
+	right T
+	> sat h(x:sbf, x:sbf, y:sbf) := F. h(x:sbf, y:sbf, y:sbf) := F. h(x:sbf, x:sbf, y:sbf) := T. h(0:sbf, 0:sbf, 0:sbf)
+
+# The fallback is in the scope of x and gives it type sbf. The recurrence
+# alternates, so the call takes the fallback, which is false at zero.
+type_written_only_after_fallback
+	right F
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := !p[n-1](x)
+	> sat ex x ((p(x) fallback (x = 1:sbf)) && x = 0)
+
+# The fallback shares x with the surrounding quantifier.
+fallback_conflicts_with_a_bound_name
+	right refused
+	> p[0](x:sbf) := x = 1
+	> p[n](x:sbf) := !p[n-1](x)
+	> sat ex x:sbf (p(x) fallback (x = 1:bv[2]))
+
+# The argument is a value of tau and says so, so the refusal does not tell to write a type behind
+# it.
+refusal_of_a_call_does_not_type_a_value_twice
+	right refused
+	right no write \{
+	> p(x:bv[8]) := x = 0
+	> sat p({ G (o1[t]:sbf = 0) }:tau)
+
+# README 5127 and 5834: the call of a fixed point takes the type written on it, and a is tau where
+# nothing types it. Under overflow on this is refused.
+fixed_point_without_a_type_under_overflow_off
+	right refused
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f(a)
+
+# The same beside arithmetic, in either mode.
+fixed_point_without_a_type_below_a_sum
+	right refused
+	> f[0](x):bv[8] := x
+	> f[n](x):bv[8] := f[n-1](x)
+	> n f(a) + {1} = 0
+
+# Naming the result on one call does not declare an unindexed f.
+fixed_point_in_an_alias_does_not_type_another_call
+	right refused
+	> sat f[0](x):sbf := x. f[n](x):sbf := f[n-1](x). g(x):sbf := f(x):sbf. ex a (f(a) = 0)
+
+# The explicit type at the limit and the declaration at step 1 both
+# type the argument of this identity (README 5834 to 5838).
+typed_fixed_point_under_overflow_off
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f(a):sbf
+
+indexed_function_under_overflow_off
+	right text a:sbf
+	> f[0](x):sbf := x
+	> f[n](x):sbf := f[n-1](x)
+	> overflow off
+	> n f[1](a)
+
+# The function supplies the missing width in both comparisons. The
+# other side can equal any eight-bit value (README 6393 to 6423).
+call_completes_a_family_in_a_comparison
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (f(a) = b:bv)
+
+call_completes_a_family_below_a_sum
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (f(a) + {1} = b:bv)
+
+# README 5148 to 5155: a fallback can be any term of the type of the relation, a call too. The
+# recurrence alternates, so f(a) is g(a), which is a.
+fallback_is_a_call_in_a_comparison
+	right T
+	> g(x):bv[2] := x
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
+
+fallback_is_a_call_under_overflow_off
+	right T
+	> g(x):bv[2] := x
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> overflow off
+	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
+
+# README 4522 to 4528: an argument without a value makes the call of the predicate false, also where
+# the predicate negates a comparison. 20 does not fit four bits.
+function_without_a_value_as_an_argument
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> p(a:bv[8]) := !(a = {14})
+	> sat p(f({20}))
+
+# The same argument written in place.
+cast_without_a_value_as_an_argument
+	right F
+	> overflow off
+	> p(a:bv[8]) := !(a = {14})
+	> sat p((bv[8]) (bv[4]) (f16) {20}:bv[8])
+
+# The comparison holds the cast, whatever its value would be combined with.
+function_without_a_value_below_a_zero
+	open
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> sat f({20}) & 0 = 0
+
+cast_without_a_value_below_a_zero
+	right F
+	> overflow off
+	> sat ((bv[8]) (bv[4]) (f16) {20}:bv[8]) & 0 = 0
+
+# README 4528 to 4531: a term on its own has no formula to be false in.
+function_without_a_value_on_its_own
+	right refused
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> n f({20})
+
+# An open argument can also be out of range. At 3 both conversions
+# succeed, so the same term can be normalized on its own.
+function_with_a_partial_conversion_on_an_open_argument
+	right refused
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> overflow on
+	> n f(y:bv[8])
+
+function_with_a_partial_conversion_on_a_small_number
+	right text %1: \{ 3 \}:bv\[8\]
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
+	> n f({3})

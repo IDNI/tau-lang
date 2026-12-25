@@ -311,6 +311,14 @@ stored_sum_with_a_value_cast_from_int
 	> set bv-widening on
 	> sat ex x:int[2], y:bv[4] (x = {-1} && y = (bv[4]) x + {1}:bv[4] && y = 0)
 
+# Four unsigned bits need five signed bits to preserve all their values.
+# The other operand must be identified so the two can be converted together.
+wrapping_sum_loses_the_source_of_a_type_conflict
+	right refused
+	right text <:x> has :int\[4\]
+	right text \(int\[5\]\)
+	> sat <:x>:int[4] + <:y>:bv[4] = 0
+
 # A negative int is not a shift distance.
 signed_negative_literal_treated_as_unsigned_shift_amount
 	right refused
@@ -417,6 +425,12 @@ shift_amount_cast_from_a_float
 shift_amount_of_a_signed_value_prints_without_a_type
 	right text >>\{ 1 \} =
 	> n x:int[8] >> {1} = {3}
+
+# A cast makes operand types visible. The zero in the count position
+# is still a number. Giving it the signed working type prevents re-entry.
+cast_prints_a_signed_type_on_the_zero_shift_count
+	right text <<\{ 0 \}\)
+	> (bv[2]) (<:z>:int[2] << {0}) = {1}:bv[2]
 
 # Float division is total. At x = 1 the quotient has a set bit, so the join does too.
 float_division_treated_as_partial_inside_fex
@@ -605,6 +619,61 @@ exact_shift_by_an_unsigned_zero
 	> overflow off
 	> sat {1}:int[4] >> 0:bv[3] = {1}
 
+# The amount is two in both spellings. Only the shifted zero has type int[2].
+exact_shift_reads_the_count_as_the_signed_result
+	right T
+	> overflow off
+	> sat (0 << {2}:bv[2]) = {0}:int[2] && (0 << {2}) = {0}:int[2]
+
+# The cast returns three unsigned bits. Each of the three factors has
+# one bit, so a product of one is possible and a product of two is not.
+signed_cast_source_hides_product_widths
+	right T
+	> overflow off
+	> sat ex x ex y ex z (x*y*z = (bv[3]) {1}:int[4])
+
+signed_cast_source_hides_impossible_product
+	right F
+	> overflow off
+	> sat ex x ex y ex z ((bv[3]) {2}:int[4] = x*y*z)
+
+# The mask gives the product three bits even inside a signed difference.
+signed_difference_hides_product_widths
+	right T
+	> overflow off
+	> sat ex x ex y ex z (((x*y*z) & {7}:bv[3]) - {1}:bv[3] = {0}:int[4])
+
+# With a fourth bit to distribute, any of the factors could be wider.
+cast_target_leaves_product_widths_ambiguous
+	right refused
+	> overflow off
+	> sat ex x ex y ex z (x*y*z = (bv[4]) {1}:int[5])
+
+# The value of 1 depends on the source width. The cast only gives
+# the result width, so typing fails before sat checks for free names.
+cast_of_a_bare_top_hidden_by_a_free_variable
+	right text Incompatible type information in 1
+	> sat (bv[8]) 1 = x:bv[8]
+
+# The mask fixes x at four bits across both uses. At x = 9 the low
+# three bits are 001 and x is nonzero.
+cast_leaves_the_masked_variable_at_its_own_width
+	right T
+	> sat ex x ((bv[3]) (x & {9}:bv[4]) = {1} && x != 0)
+
+# The three-bit sum allows at most two bits per operand. The four-bit
+# product needs both widths to be two. Setting x and y to 2 works.
+cast_separates_a_sum_from_the_same_factors
+	right T
+	> overflow off
+	> sat ex x ex y ((bv[4]) ((x + y) & {7}:bv[3]) = ((x * y) & {15}:bv[4]))
+
+# A three-bit product leaves the widths (1,2) and (2,1) possible.
+cast_leaves_two_orders_of_the_factor_widths
+	right refused
+	> overflow off
+	> sat ex x ex y ((bv[3]) ((x + y) & {7}:bv[3]) = ((x * y) & {7}:bv[3]))
+
 # Both ones satisfy the disjunction. That pair dominates every other
 # solution, so both coordinates belong in the maximum.
 maximum_omits_other_disjunct_coordinate
@@ -619,6 +688,20 @@ mixed_division_wraps_internal_width
 	right no int\[0\]
 	> overflow off
 	> sat {1}:int[2] / {1}:bv[65535] = {1}:int[3]
+
+# README 4050 and 4446–4449. Keeping every unsigned value needs a sign bit
+# in addition to the 65535 bits of x. No such signed type exists.
+exact_comparison_suggests_a_cast_that_loses_the_top_bit
+	right refused
+	right text have types int\[3\] and bv\[65535\]
+	right no to compare exactly
+	> overflow off
+	> sat {2}:bv[2] - {1}:bv[2] = x:bv[65535]
+
+wrapping_comparison_suggests_a_cast_that_loses_the_top_bit
+	right refused
+	right no keeps the numbers
+	> sat <:x>:bv[65535] < <:y>:int[3]
 
 # 0 << 3 has width 3. Add a two-bit 1 to get a four-bit 1.
 # Its complement is 14, so the signed difference is 12.
@@ -884,3 +967,349 @@ stored_sum_with_a_bound_name_beside_that_name
 	> overflow off
 	> all x:int[2] (x + {1}:int[2] > (int[3]) x)
 	> sat %1 && (ex x:sbf x = 0)
+
+# f gives a its eight bits, and with it the 3 beside it. a = 126 and b = 129 is a solution.
+# The order of the two comparisons must not matter: the next question is the same.
+sum_with_a_number_before_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (a + {3} = b && a = f(b))
+
+sum_with_a_number_after_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat ex a ex b (a = f(b) && a + {3} = b)
+
+# Both: x has eight bits by the second comparison, and so has the 3. x = 1 and y = 3 will do.
+exact_mask_before_the_comparison_that_types_it
+	right T
+	> overflow off
+	> sat ex x ex y ((x & {3}) + y:bv[8] = {4}:bv[9] && x = {1}:bv[8])
+
+# A substitution changes an operand. The operator still needs two
+# operands of its working type, even if the original sum was typed.
+substitution_in_a_typed_sum_changes_the_width_of_one_operand
+	right text Substitution rejected: the result is not well-typed
+	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
+
+# README 8541 to 8545 gives this line and says that it is rejected as a substitution whose
+# result is not typed. (Asked by the cloud of 35190a885: the message is gone.)
+substitution_of_a_point_into_a_line_with_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> s (a + b = c || x & x = z) [z / w:qlt]
+
+# README 6452 to 6455, example 4: a gets the type tau in the first part, so the second part is
+# a mismatch. The sum says nothing of a and changes nothing.
+order_of_types_does_not_depend_on_a_sum_elsewhere
+	right refused
+	right text expected :tau, found :sbf
+	> sat ex a ((ex z a = z) && a = 0:sbf && {1}:bv[2] + {1}:bv[2] = {2})
+
+# The same in a specification over streams.
+sum_of_a_stream_before_the_call_that_types_it
+	right T
+	> f(x):bv[8] := x'
+	> sat G (o1[t] + {1} = o2[t] && o1[t] = f(i1[t]))
+
+# The cast without a width takes that of x (README 4027 to 4029), so y has four bits: y = x = 1.
+sum_with_a_number_before_the_bare_cast_that_types_it
+	right T
+	> sat ex x:bv[4] ex y (y + {1} = {2} && y = (bv) x)
+
+# README 4058 to 4060: a bare 1 at int[4] is refused, and the message says to write {1}. It has
+# no type that could be left out.
+bare_one_as_the_count_of_a_signed_shift
+	right refused
+	right text write \{1\}
+	> sat {-4}:int[4] >> 1 = {-2}:int[4]
+
+# A zero-width quotient is the zero of its position. At least one of x
+# and its complement is nonzero, so one of the two calls is true.
+zero_quotient_in_a_predicate_argument
+	right T
+	> overflow off
+	> q2z(a:bv[2]) := a = {0}:bv[2]
+	> sat all x:bv[2] (q2z(0 / x) || q2z(0 / (x')))
+
+# At x = 0 the quotient has no value and its call is false (README 4249).
+zero_quotient_in_a_predicate_keeps_its_divisor_condition
+	right F
+	> overflow off
+	> q2z(a:bv[2]) := a = {0}:bv[2]
+	> sat ex x:bv[2] (x = 0 && q2z(0 / x))
+
+# Untyped expressions carry the default type tau, so x and y are of type tau before anything
+# is put in for them, and a value of sbf or bv[1] does not fit. The sum beside them changes nothing.
+two_pairs_of_a_substitution_beside_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> s (x = 0 && y = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
+
+# With the two types given in the input there is no default to decide.
+# The same written zero belongs to two independent comparisons.
+substitution_beside_a_sum_keeps_two_declared_types
+	right ends
+	right no rejected|Incompatible
+	> s (x:sbf = 0 && y:bv[1] = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
+
+# README 4423 to 4434: x + y has nine bits. z has eight by the second comparison, so the right
+# side is 255 + 1 = 256, and x = y = 128 is a solution.
+exact_sum_of_two_typed_names_waits_for_a_third
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z (x + y = z + {1}:bv[8] && z = {255}:bv[8])
+
+# The control: the comparison that types z stands first.
+exact_sum_of_two_typed_names_after_the_third
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z (z = {255}:bv[8] && x + y = z + {1}:bv[8])
+
+# The same sum under a cast, where no width can disagree: 128 + 128 is 256, and it must not wrap.
+exact_sum_in_a_cast_waits_for_a_name_beside_it
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z ((bv[16]) (x + y) = (bv[16]) (z & {256}) && z = {256}:bv[9])
+
+# a has four bits by the second comparison, and so has the 3 beside it. a = 1 and b = 1 will do.
+number_in_a_cast_beside_a_name_typed_later
+	right T
+	> sat ex a ex b:bv[8] ((bv[8]) (a & {3}) + b = {2} && a = {1}:bv[4])
+
+number_in_a_cast_beside_a_name_typed_before
+	right T
+	> sat ex a ex b:bv[8] (a = {1}:bv[4] && (bv[8]) (a & {3}) + b = {2})
+
+# The call has the eight bits of b at once, and the comparison waits for c. The 3 in its argument
+# has eight bits too. a = 1, b = 1 and c = 1 will do.
+number_in_an_argument_beside_a_name_typed_later
+	right T
+	> f(x):bv[8] := x
+	> sat ex a ex b:bv[8] ex c ((f(a & {3}) | b) = (bv[8]) (c & {1}) && c = {1}:bv[4])
+
+# README 5150 to 5159. The recurrence alternates 0 and its complement.
+# The fallback gives 3 in two bits, so masking a = 1 leaves 1.
+number_in_a_fallback_beside_a_name_typed_later
+	right T
+	> f[0](x):bv[2] := 0
+	> f[n](x):bv[2] := f[n-1](x)'
+	> sat ex a:bv[2] ex c (((f(a):bv[2] fallback {3}) & a) = (bv[2]) (c & {1}) && a = {1} && c = {1}:bv[3])
+
+# README 3380 to 3393. The join of x & 3 over all two-bit x is 3.
+number_in_a_functional_quantifier_beside_a_name_typed_later
+	right T
+	> sat ex c ((fex x:bv[2] (x & {3})) = (bv[2]) (c & {3}) && c = {3}:bv[3])
+
+# README 6422 to 6424: everything in a comparison has one type, so x and y have. x gets eight bits
+# before the inner quantifier is reached, and y with it. x = 0, y = 1, w = 1 is a solution.
+name_beside_a_typed_one_in_a_sum_before_a_quantifier
+	right T
+	> sat ex x ex y (x + {1} = y && x = 0:bv[8] && (ex w w = y))
+
+# README 6452 to 6455, example 4, with a sum in place of a name: a and z have one type, nothing
+# gives it one inside the quantifier, so it is tau, and a = 0:bv[8] is a mismatch.
+names_of_a_sum_have_one_type_when_the_quantifier_ends
+	right refused
+	right text expected :tau, found :bv\[8\]
+	> sat ex a ((ex z a + z = z) && a = 0:bv[8])
+
+# Everything in a comparison has one type, so the last one types them all: x1 = 253, x2 = 254,
+# x3 = 255.
+chain_of_sums_typed_by_its_last_comparison
+	right T
+	> sat ex x1 ex x2 ex x3 ex x4 (x1 + {1} = x2 && x2 + {1} = x3 && x3 + {1} = x4 && x4 = 0:bv[8])
+
+# README 4109 to 4116: the count of an int is a number of its own and may have another width, here
+# four bits beside the eight of x. 4 moved to the right by one place is 2.
+shift_of_a_name_that_is_an_int_by_a_later_comparison
+	right T
+	> sat ex x (x >> {1}:bv[4] = {2} && x = {4}:int[8])
+
+shift_of_a_name_that_is_an_int_by_an_earlier_comparison
+	right T
+	> sat ex x (x = {4}:int[8] && x >> {1}:bv[4] = {2})
+
+# README 4447 to 4460: a sum, product, quotient or remainder is an int where an operand is one, and only
+# there. So b is an int in each of these, whether its type is written before or after.
+signed_sum_types_the_operand_beside_an_unsigned_one
+	right T
+	> overflow off
+	> sat ex b (b + {2}:bv[3] = {3}:int[5] && b = {1}:int[2])
+
+signed_sum_after_the_type_of_its_operand
+	right T
+	> overflow off
+	> sat ex b (b = {1}:int[2] && b + {2}:bv[3] = {3}:int[5])
+
+# W(b) + 4 = 6, so b is an int[2], and 1 * 2 = 2.
+signed_product_gives_its_open_factor_a_width
+	right T
+	> overflow off
+	> sat ex b (b * {2}:bv[3] = {2}:int[6])
+
+# W(b) = 4, and 5 % 3 = 2.
+signed_remainder_gives_its_open_divisor_a_width
+	right T
+	> overflow off
+	> sat ex b ({5}:bv[3] % b = {2}:int[4])
+
+# An unsigned sum has unsigned operands: b has the type bv[2] and never int[2].
+unsigned_sum_keeps_its_operands_unsigned
+	right refused
+	> overflow off
+	> sat ex b (b + {2}:bv[3] = {3}:bv[4] && b = {1}:int[2])
+
+# README 4447 to 4460: a difference is an int whatever its operands are, and an int operand makes any
+# result an int. So the comparison does not say which reading b has. The type written for it does,
+# before or after. 3 - 1 = 2, 1 + 1 = 2.
+signed_operand_of_a_difference_typed_later
+	right T
+	> overflow off
+	> sat ex b ({3}:bv[3] - b = {2}:int[5] && b = {1}:int[3])
+
+signed_operand_of_a_difference_typed_before
+	right T
+	> overflow off
+	> sat ex b (b = {1}:int[3] && {3}:bv[3] - b = {2}:int[5])
+
+unsigned_operand_beside_a_signed_one_typed_later
+	right T
+	> overflow off
+	> sat ex b (b + {1}:int[3] = {2}:int[5] && b = {1}:bv[3])
+
+unsigned_divisor_of_a_signed_dividend_typed_by_a_call
+	right T
+	> f(x):bv[2] := x'
+	> overflow off
+	> sat ex b ({-3}:int[3] % b = {-1}:int[3] && f(b) = {1})
+
+# The scope of b ends before the next comparison. b is an int[4] from the first one alone, and a
+# with it.
+operand_of_a_signed_sum_types_a_name_of_the_outer_scope
+	right T
+	> overflow off
+	> sat ex a ((ex b (b + {1}:int[3] = {2}:int[5] && a = b)) && a = {1})
+
+# README 4111: the count of a bv[n] is a bv[n] too, so where nothing else says it, the count gives
+# the value its type. 1 moved by two places is 4.
+count_types_the_value_of_a_shift
+	right T
+	> sat ex x (x << {2}:bv[8] = {4} && x != 0)
+
+# README 4109–4116. The count of the signed shift has three unsigned bits.
+# It is 2 in either order, and -8 shifted right by two places is -2.
+signed_shift_refuses_a_count_before_its_type_is_known
+	right T
+	> sat ex k ({-8}:int[8] >> k = {-2} && k = {2}:bv[3])
+
+signed_shift_after_the_count_is_typed
+	right T
+	> sat ex k (k = {2}:bv[3] && {-8}:int[8] >> k = {-2})
+
+# The count supplies the width before the sum takes a default. In eight
+# bits x = 0 and y = 1 satisfy both comparisons (README 6422–6426).
+shift_count_types_an_earlier_sum
+	right T
+	> sat ex x ex y (x + {1} = y && y << {2}:bv[8] = {4})
+
+# The cast makes x signed once y supplies the width (README 4027–4029).
+# The four-bit count must wait for that information. Both names can be 4.
+shift_count_preempts_a_cast_waiting_for_its_width
+	right T
+	> sat ex x ex y (x >> {1}:bv[4] = {2} && x = (int) y && y = {4}:bv[8])
+
+# The right shift of y takes eight bits from its count. The bare cast
+# gives x type int[8], so its own count can have four bits. Both can be 4.
+two_counts_and_one_bare_cast_in_one_comparison
+	right T
+	> sat ex x ex y ((x >> {1}:bv[4]) = (int) (y >> {1}:bv[8]))
+
+two_counts_and_one_bare_cast_across_comparisons
+	right T
+	> sat ex x ex y (x >> {1}:bv[4] = {2} && x = (int) y && y >> {1}:bv[8] = {2})
+
+# The count gives the value four bits before z's scope ends. At a = 2
+# the shift gives z = 4.
+count_before_a_quantifier_closes
+	right T
+	> sat ex a ((ex z (a << {1}:bv[4] = z)) && a = {2}:bv[4])
+
+# The same type reaches z through equality. Both shifts and ordinary
+# equalities join names before the quantifier ends.
+count_reaches_a_bound_name_through_equality
+	right T
+	> sat ex a ex b ((ex z (a << {1}:bv[4] = b && b = z)) && a = {2}:bv[4])
+
+# The second operand of & gets another width. README 8541 to 8545: a conflict is rejected.
+substitution_in_a_typed_mask_changes_the_width_of_one_operand
+	right text Substitution rejected: the result is not well-typed
+	> s (x:bv[8] & y:bv[8]) + {1}:bv[8] = 0 [y:bv[8] / z:bv[16]]
+
+# bv[16] has arithmetic: what is wrong is that eight and sixteen bits meet.
+substitution_of_another_width_says_that_two_widths_meet
+	right text Substitution rejected: the result is not well-typed
+	right no has no arithmetic operations
+	> s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[16]]
+
+# README 4488: a function has one type for its result and all its parameters. The call below the
+# sum keeps eight bits, and its argument would get four. README 8541 to 8545: that is rejected.
+substitution_in_an_argument_of_a_call_below_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> f(x):bv[8] := x'
+	> s f(x:bv[8]) + {1}:bv[8] = 0 [x:bv[8] / w:bv[4]]
+
+substitution_in_an_argument_of_a_call_without_a_definition
+	right text Substitution rejected: the result is not well-typed
+	> s h(x:bv[8]):bv[8] + {1}:bv[8] = 0 [x:bv[8] / w:bv[4]]
+
+substitution_in_the_second_argument_of_a_call_below_a_sum
+	right text Substitution rejected: the result is not well-typed
+	> f(x, y):bv[8] := x & y
+	> s f(x:bv[8], y:bv[8]) + {1}:bv[8] = 0 [y:bv[8] / w:sbf]
+
+# An argument of eight bits is put in.
+substitution_of_the_same_width_in_an_argument_below_a_sum
+	right text f[(]w[)]
+	right no rejected|Incompatible
+	> f(x):bv[8] := x'
+	> s f(x:bv[8]) + {1}:bv[8] = 0 [x:bv[8] / w:bv[8]]
+
+# README 4430 to 4446: adding two eight-bit numbers gives nine bits.
+# Only a written conversion can drop the carry.
+sum_too_wide_for_a_predicate_parameter
+	right refused
+	right text bv\[9\].*bv\[8\].*cast the argument
+	> overflow off
+	> p(a:bv[8]) := a = 0
+	> sat ex x:bv[8] p(x + x)
+
+# The quotient needs no bits, but is still an integer. A one-bit
+# representation chosen for printing would be misleading here.
+zero_quotient_for_a_boolean_parameter
+	right refused
+	right text integer of width 0.*sbf
+	right no bv\[1\]
+	> overflow off
+	> p(a:sbf) := a = 0
+	> sat ex x:bv[2] (x != 0 && p(0 / x))
+
+# README 4192: a floating-point value meets an integer only through a cast. 0 / x is an integer,
+# also when it needs no bits.
+zero_quotient_of_integers_for_a_parameter_of_floats
+	right refused
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x != 0 && p(0 / x))
+
+# README 4186 and 4249. The written conversion gives floating-point
+# zero when the divisor is nonzero. It cannot give a value to 0 / 0.
+zero_quotient_converted_for_a_parameter_of_floats
+	right T
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x != 0 && p((f16) (0 / x)))
+
+zero_quotient_converted_for_a_parameter_keeps_its_condition
+	right F
+	> overflow off
+	> p(a:f16) := a = {0.0}
+	> sat ex x:bv[2] (x = 0 && p((f16) (0 / x)))
