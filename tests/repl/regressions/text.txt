@@ -340,3 +340,13 @@ complement_of_a_parenthesized_type_name
 	right T
 	> set charvar off
 	> valid all sbf:sbf ((sbf)' = 0 <-> sbf = 1)
+
+# The connectives of formulas bind more strongly than &&& and |||, so this is F &&& (T || T).
+or_beside_a_semantic_and
+	right F
+	> sat F &&& T || T
+
+# T ||| (F && F)
+and_beside_a_semantic_or
+	right T
+	> sat T ||| F && F
