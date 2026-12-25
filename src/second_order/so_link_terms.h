@@ -51,6 +51,14 @@ inline constexpr const char* term_kernel = "@kernel/";
 inline constexpr const char* term_ring_kernel = "@ring_kernel/";
 inline constexpr const char* term_relation = "@relation/";
 
+/// Number of a letter x1, x2, ... in a written constant.
+inline size_t letter_number(const std::string& s, size_t i, size_t j) {
+	if (s[i] != 'x' || j <= i + 1 || s[i + 1] == '0') return 0;
+	size_t x = 0;
+	return std::from_chars(s.data() + i + 1, s.data() + j, x).ec
+		== std::errc{} ? x : 0;
+}
+
 template <NodeType node>
 struct operator_term {
 	using tau = tree<node>;
@@ -107,11 +115,7 @@ struct operator_term {
 					continue; }
 				while (j < s.size()
 					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
-				if (s[i] == 'x' && j > i + 1) {
-					size_t x = 0;
-					if (std::from_chars(s.data() + i + 1, s.data() + j, x).ec
-						== std::errc{}) n = std::max(n, x);
-				}
+				n = std::max(n, letter_number(s, i, j));
 				i = j;
 			}
 		}
