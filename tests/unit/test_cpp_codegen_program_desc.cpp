@@ -1639,7 +1639,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	// tau's complement operator (`x'`) wrapping a plain variable is neither a
-	// ground constant nor a bare variable, so build_atom_term_expr recurses
+	// ground constant nor a bare variable, so write_atom_expr recurses
 	// into its operand and re-wraps with the runtime build_bf_neg counterpart.
 	TEST_CASE("build_program_desc: atom_desc rebuilds a tau-BA complement "
 	          "operand via build_bf_neg") {
@@ -1714,7 +1714,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// Owner-without-capability refusal: hsb's output classifies as a
 	// witness template but its atom carries a ground constant hsb cannot
 	// spell into the atoms table -- a hard build-time error, never a
-	// silently-dropped atom. Goes through build_atom_term_expr's non-carrier
+	// silently-dropped atom. Goes through write_atom_expr's non-carrier
 	// refusal, naming hsb, not the carrier's is_one/is_zero marker.
 	TEST_CASE("build_program_desc: a data atom over a BA without "
 	          "codegen_constant_text is a hard emission error") {

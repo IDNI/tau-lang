@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -362,10 +363,11 @@ result<std::vector<ba_type_entry>> snapshot_ba_type_registry() {
 	return r.with_assert_check_value(std::move(table));
 }
 
-// The start of a call of the builder @p fn of program_main.h.
-inline std::string program_call(const std::string& fn) {
-	return "::idni::tau_lang::program::" + fn + "(";
+inline std::string cpp_string(const std::string& s) {
+	return "\"" + idni::escapes::encode(s, idni::escapes::c_like) + "\"";
 }
+
+inline constexpr auto program_namespace = "::idni::tau_lang::program::";
 
 // The constant that program::constant(@p family, @p param, @p text) builds;
 // nullptr when the pack has no such type or its owner did not write @p text.
@@ -403,211 +405,145 @@ result<std::optional<std::string>> build_constant_expr(tref cst) {
 		return r.with_error(code::internal_error,
 			"the text of a constant in a generated program does not "
 			"read back as the constant", {{label::value, *text}});
-	return r.with_value(program_call("constant") + "\"" + family->first
-		+ "\", " + std::to_string(param) + ", \""
-		+ idni::escapes::encode(*text, idni::escapes::c_like) + "\")");
+	return r.with_value(std::string(program_namespace) + "constant("
+		+ cpp_string(family->first) + ", " + std::to_string(param) + ", "
+		+ cpp_string(*text) + ")");
 }
 
-// Reconstruct one ABA-comparison operand (a ground BA constant, a bare bf_t/
-// bf_f literal, a plain variable reference, or a bf complement or binary bf
-// operator over such operands) as a self-contained C++ expression of type
-// tref; an unsupported_operation (or missing_type_information) error for
-// any other shape or a constant its owner cannot spell. A bare literal (e.g. the `1` in `o1[t] = 1`) never
-// becomes a ba_constant node -- type inference only ever retypes it in place
-// -- so it carries the atom's real BA type once inference has run; when it
-// is still 0 (untyped), fall back to `sibling_type`, the other operand's type.
+// Write the calls into one buffer. A comparison lends each operand the
+// other's type for bare 0 and 1. Casts and floating operations start afresh.
 template <NodeType node>
-result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
+result<void> write_atom_expr(std::string& out, tref root, size_t sibling_type) {
 	using tau = tree<node>;
-	result<std::string> r;
-	tref trimmed = tau::trim(term);
-	if (tau::get(trimmed).is_ba_constant()) {
-		size_t bt = tau::get(trimmed).get_ba_type();
-		TAU_TRY(std::optional<std::string> e,
-			build_constant_expr<node>(trimmed));
-		if (e) return r.with_value(*e);
-		// is_one/is_zero are mandatory descriptor members (unlike
-		// codegen_constant_text), so a carrier-typed constant that is
-		// trivially one or zero is a truth bit rendered as a marker, even
-		// when the carrier writes nothing else. Any other BA type's
-		// constant must be rebuilt for real: a
-		// marker there would misrepresent it, so its owner declining
-		// codegen_constant_text is a hard error, not a fallback.
-		if (bt == ba_types<node>::id(bool_carrier_type<node>())) {
-			const auto& cst = tau::get(trimmed).get_ba_constant();
-			TAU_TRY(auto one, node::ba::is_one(cst));
-			if (one) return r.with_value(
-				program_call("build_bf_t_type") + std::to_string(bt) + ")");
-			TAU_TRY(auto zero, node::ba::is_zero(cst));
-			if (zero) return r.with_value(
-				program_call("build_bf_f_type") + std::to_string(bt) + ")");
+	result<void> r;
+	const auto& t = tau::get(root);
+	if (!t.has_child()) return r.with_error(code::unsupported_operation,
+		"a table holds comparisons, and this is none",
+		{{label::value, truncate_for_message(t.to_str())}});
+	const auto& op = t[0];
+	const auto nt = op.get_type();
+	auto call = [&](std::string_view name) {
+		out += program_namespace;
+		out += "build_";
+		out += name;
+		out += '(';
+	};
+	auto operand = [&](tref x, size_t type = 0) {
+		return write_atom_expr<node>(out, x, type);
+	};
+	size_t type = op.get_ba_type();
+	if (t.is(tau::wff)) {
+		switch (nt) {
+		case tau::wff_t: call("true"); break;
+		case tau::wff_f: call("false"); break;
+		case tau::wff_parenthesis:
+			return operand(op.first());
+		case tau::wff_neg:
+			call(op.get_type_name());
+			TAU_TRY_VOID(operand(op.first()));
+			break;
+		case tau::wff_and:
+		case tau::wff_or: {
+			// Left fold, including a connective with more than two children.
+			const auto n = op.children_size();
+			for (size_t i = 1; i < n; ++i) call(op.get_type_name());
+			TAU_TRY_VOID(operand(op.first()));
+			for (size_t i = 1; i < n; ++i) {
+				out += ", ";
+				TAU_TRY_VOID(operand(op.child(i)));
+				out += ')';
+			}
+			return r.with_value();
+		}
+		case tau::wff_imply:
+		case tau::wff_rimply: {
+			const bool reverse = nt == tau::wff_rimply;
+			call("wff_or");
+			call("wff_neg");
+			TAU_TRY_VOID(operand(reverse ? op.second() : op.first()));
+			out += "), ";
+			TAU_TRY_VOID(operand(reverse ? op.first() : op.second()));
+			break;
+		}
+		default:
+			if (!is_atomic_fm<node>(root))
+				return r.with_error(code::unsupported_operation,
+					"a table cannot hold this comparison",
+					{{label::value, truncate_for_message(t.to_str())}});
+			call(op.get_type_name());
+			TAU_TRY_VOID(operand(op.first(), op[1][0].get_ba_type()));
+			out += ", ";
+			TAU_TRY_VOID(operand(op.second(), op[0][0].get_ba_type()));
+		}
+	} else if (op.is_ba_constant()) {
+		TAU_TRY(auto expr, build_constant_expr<node>(t.first()));
+		if (expr) {
+			out += *expr;
+			return r.with_value();
+		}
+		// Only the carrier may use a truth bit for an unwritable constant.
+		if (type != ba_types<node>::id(bool_carrier_type<node>())) {
+			TAU_TRY(auto name, ba_types<node>::name(type));
 			return r.with_error(code::unsupported_operation,
+				"a table holds no constant of this type", {{label::type_name, name}});
+		}
+		const auto& c = op.get_ba_constant();
+		TAU_TRY(auto one, node::ba::is_one(c));
+		if (!one) {
+			TAU_TRY(auto zero, node::ba::is_zero(c));
+			if (!zero) return r.with_error(code::unsupported_operation,
 				"a table cannot hold this constant",
-				{{label::value, truncate_for_message(
-					tau::get(trimmed).to_str())}});
+				{{label::value, truncate_for_message(op.to_str())}});
 		}
-		{
-			TAU_TRY(std::string bt_name, ba_types<node>::name(bt));
-			return r.with_error(code::unsupported_operation,
-				"a table holds no constant of this type",
-				{{label::type_name, bt_name}});
-		}
-	}
-	if (tau::get(trimmed).is(tau::bf_t) || tau::get(trimmed).is(tau::bf_f)) {
-		size_t bt = tau::get(trimmed).get_ba_type();
-		if (bt == 0) bt = sibling_type;
-		if (bt == 0) return r.with_error(code::missing_type_information,
+		call(one ? "bf_t_type" : "bf_f_type");
+		out += std::to_string(type);
+	} else if (nt == tau::bf_t || nt == tau::bf_f) {
+		if (!type) type = sibling_type;
+		if (!type) return r.with_error(code::missing_type_information,
 			"the type of a 0 or 1 in a comparison is not known",
-			{{label::value, truncate_for_message(tau::get(trimmed).to_str())}});
-		const char* fn = tau::get(trimmed).is(tau::bf_t)
-			? "build_bf_t_type" : "build_bf_f_type";
-		return r.with_value(program_call(fn) + std::to_string(bt) + ")");
-	}
-	// A BA-level complement over an otherwise-plain operand (e.g. the tau BA's
-	// own `x'`) is not itself a ground constant or a variable reference, but
-	// its operand may recursively be one; build_bf_neg is the runtime builder
-	// this rebuilds it with, mirroring how the comparison operators above are
-	// rebuilt with their own build_bf_* counterparts.
-	if (tau::get(trimmed).is(tau::bf_neg)) {
-		tref inner = tau::get(trimmed).child(0);
-		TAU_TRY(auto inner_expr, build_atom_term_expr<node>(inner, sibling_type));
-		return r.with_value(program_call("build_bf_neg") + inner_expr + ")");
-	}
-	// A cast is rebuilt at its type; its operand has a type of its own.
-	if (tau::get(trimmed).is(tau::bf_cast)) {
-		TAU_TRY(auto operand_expr, build_atom_term_expr<node>(
-			tau::get(trimmed).first(), 0));
-		return r.with_value(program_call("build_bf_cast") + operand_expr + ", "
-			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
-	}
-	// A floating-point operation is rebuilt with its data, which say all its
-	// value depends on: the program computes it as the engine does.
-	if (tau::get(trimmed).is(tau::bf_float_op)) {
-		std::string operands;
-		for (tref c : tau::get(trimmed).children()) {
-			TAU_TRY(auto operand_expr, build_atom_term_expr<node>(c, 0));
-			operands += (operands.empty() ? "" : ", ") + operand_expr;
-		}
-		return r.with_value(program_call("build_bf_float_op")
-			+ std::to_string(uint64_t{ tau::get(trimmed).value.data })
-			+ "ull, { " + operands + " }, "
-			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
-	}
-	// A binary bf operator (e.g. `x & y`) is likewise rebuilt with its own
-	// build_bf_* runtime builder, recursing into both operands.
+			{{label::value, truncate_for_message(op.to_str())}});
+		call(op.get_type_name() + "_type");
+		out += std::to_string(type);
+	} else if (nt == tau::bf_neg || nt == tau::bf_and || nt == tau::bf_or
+		|| nt == tau::bf_xor || is_non_boolean_term<node>(t.first()))
 	{
-		const char* fn = nullptr;
-		if (tau::get(trimmed).is(tau::bf_and)) fn = "build_bf_and";
-		else if (tau::get(trimmed).is(tau::bf_or)) fn = "build_bf_or";
-		else if (tau::get(trimmed).is(tau::bf_xor)) fn = "build_bf_xor";
-		else if (tau::get(trimmed).is(tau::bf_nand)) fn = "build_bf_nand";
-		else if (tau::get(trimmed).is(tau::bf_nor)) fn = "build_bf_nor";
-		else if (tau::get(trimmed).is(tau::bf_xnor)) fn = "build_bf_xnor";
-		else if (tau::get(trimmed).is(tau::bf_shl)) fn = "build_bf_shl";
-		else if (tau::get(trimmed).is(tau::bf_shr)) fn = "build_bf_shr";
-		else if (tau::get(trimmed).is(tau::bf_add)) fn = "build_bf_add";
-		else if (tau::get(trimmed).is(tau::bf_sub)) fn = "build_bf_sub";
-		else if (tau::get(trimmed).is(tau::bf_mul)) fn = "build_bf_mul";
-		else if (tau::get(trimmed).is(tau::bf_div)) fn = "build_bf_div";
-		else if (tau::get(trimmed).is(tau::bf_mod)) fn = "build_bf_mod";
-		else if (tau::get(trimmed).is(tau::bf_min)) fn = "build_bf_min";
-		else if (tau::get(trimmed).is(tau::bf_max)) fn = "build_bf_max";
-		if (fn) {
-			tref lhs = tau::get(trimmed).first();
-			tref rhs = tau::get(trimmed).second();
-			TAU_TRY(auto lhs_expr, build_atom_term_expr<node>(lhs, sibling_type));
-			TAU_TRY(auto rhs_expr, build_atom_term_expr<node>(rhs, sibling_type));
-			return r.with_value(program_call(fn)
-				+ lhs_expr + ", " + rhs_expr + ")");
+		call(op.get_type_name());
+		const bool fp = nt == tau::bf_float_op;
+		const bool typed = fp || nt == tau::bf_cast;
+		const size_t arity = fp ? op.children_size()
+			: typed || nt == tau::bf_neg ? 1 : 2;
+		if (fp) out += std::to_string(uint64_t{ op.value.data }) + "ull, { ";
+		for (size_t i = 0; i < arity; ++i) {
+			if (i) out += ", ";
+			TAU_TRY_VOID(operand(op.child(i), typed ? 0 : sibling_type));
 		}
+		if (fp) out += " }";
+		if (typed) out += ", " + std::to_string(type);
+	} else {
+		tref v = t.first();
+		if (!is_io_var<node>(v) || get_free_vars<node>(root).size() != 1)
+			return r.with_error(code::unsupported_operation,
+				"a table cannot hold this term",
+				{{label::value, truncate_for_message(op.to_str())}});
+		const auto dir = io_var_direction<node>(io_var_node<node>(v));
+		const bool fixed = is_io_initial<node>(v), shifted = is_io_shift<node>(v);
+		call(std::string(dir == 1 ? "in_var" : "out_var")
+			+ (fixed ? "_at_n" : shifted ? "_at_t_minus" : "_at_t"));
+		out += cpp_string(get_var_name<node>(v)) + ", ";
+		if (fixed) out += std::to_string(get_io_time_point<node>(v)) + ", ";
+		else if (shifted) out += std::to_string(get_io_shift<node>(v)) + ", ";
+		out += std::to_string(type);
 	}
-	if (get_free_vars<node>(term).size() != 1 || !is_io_var<node>(trimmed))
-		return r.with_error(code::unsupported_operation,
-			"a table cannot hold this term",
-			{{label::value, truncate_for_message(tau::get(trimmed).to_str())}});
-	tref io_node = tau::get(trimmed).is(tau::io_var)
-		? trimmed : tau::get(trimmed).child(0);
-	size_t dir = io_var_direction<node>(io_node);
-	size_t type_id = tau::get(trimmed).get_ba_type();
-	const std::string& name = get_var_name<node>(trimmed);
-	const std::string fn = dir == 1 ? "build_in_var" : "build_out_var";
-	std::ostringstream ss;
-	if (is_io_initial<node>(trimmed))
-		ss << program_call(fn + "_at_n") << "\"" << name << "\", "
-		   << get_io_time_point<node>(trimmed) << ", " << type_id << ")";
-	else if (is_io_shift<node>(trimmed))
-		ss << program_call(fn + "_at_t_minus") << "\"" << name << "\", "
-		   << get_io_shift<node>(trimmed) << ", " << type_id << ")";
-	else ss << program_call(fn + "_at_t") << "\"" << name << "\", "
-		   << type_id << ")";
-	return r.with_value(ss.str());
+	out += ')';
+	return r.with_value();
 }
 
-// Reconstruct a relative-time ABA-comparison atom (sol.atoms[i].first) as a self-contained C++ expression of type tref.
-// An unsupported_operation error for an interval or unknown comparison, or
-// an operand build_atom_term_expr refuses.
 template <NodeType node>
-result<std::string> build_atom_ground_expr(tref atom_ref) {
-	using tau = tree<node>;
+result<std::string> build_atom_ground_expr(tref root, size_t sibling_type = 0) {
 	result<std::string> r;
-	const auto& t = tau::get(atom_ref);
-	if (!t.has_child())
-		return r.with_error(code::unsupported_operation,
-			"a table holds comparisons, and this is none",
-			{{label::value, truncate_for_message(tau::get(atom_ref).to_str())}});
-	auto nt = t[0].value.nt;
-	// a data subformula: its Boolean structure over the comparisons
-	switch (nt) {
-	case tau::wff_t: return r.with_value(program_call("build_true") + ")");
-	case tau::wff_f: return r.with_value(program_call("build_false") + ")");
-	case tau::wff_parenthesis:
-		return build_atom_ground_expr<node>(t[0].first());
-	case tau::wff_neg: {
-		TAU_TRY(auto x, build_atom_ground_expr<node>(t[0].first()));
-		return r.with_value(program_call("build_wff_neg") + x + ")");
-	}
-	case tau::wff_and:
-	case tau::wff_or: {
-		const char* f = nt == tau::wff_and ? "build_wff_and" : "build_wff_or";
-		TAU_TRY(auto acc, build_atom_ground_expr<node>(t[0].child(0)));
-		for (size_t i = 1; i < t[0].children_size(); ++i) {
-			TAU_TRY(auto x, build_atom_ground_expr<node>(t[0].child(i)));
-			acc = program_call(f) + acc + ", " + x + ")";
-		}
-		return r.with_value(acc);
-	}
-	case tau::wff_imply:
-	case tau::wff_rimply: {
-		const bool right = nt == tau::wff_rimply;
-		TAU_TRY(auto a, build_atom_ground_expr<node>(
-			right ? t[0].second() : t[0].first()));
-		TAU_TRY(auto b, build_atom_ground_expr<node>(
-			right ? t[0].first() : t[0].second()));
-		return r.with_value(program_call("build_wff_or") + program_call("build_wff_neg")
-			+ a + "), " + b + ")");
-	}
-	default: break;
-	}
-	const char* fn = nullptr;
-	if (nt == tau::bf_eq) fn = "build_bf_eq";
-	else if (nt == tau::bf_neq) fn = "build_bf_neq";
-	else if (nt == tau::bf_lt) fn = "build_bf_lt";
-	else if (nt == tau::bf_nlt) fn = "build_bf_nlt";
-	else if (nt == tau::bf_lteq) fn = "build_bf_lteq";
-	else if (nt == tau::bf_nlteq) fn = "build_bf_nlteq";
-	else if (nt == tau::bf_gt) fn = "build_bf_gt";
-	else if (nt == tau::bf_ngt) fn = "build_bf_ngt";
-	else if (nt == tau::bf_gteq) fn = "build_bf_gteq";
-	else if (nt == tau::bf_ngteq) fn = "build_bf_ngteq";
-	else return r.with_error(code::unsupported_operation,
-		"a table cannot hold this comparison",
-		{{label::value, truncate_for_message(tau::get(atom_ref).to_str())}});
-	tref lhs_term = t[0].first(), rhs_term = t[0].second();
-	size_t lhs_type = tau::get(tau::trim(lhs_term)).get_ba_type();
-	size_t rhs_type = tau::get(tau::trim(rhs_term)).get_ba_type();
-	TAU_TRY(auto lhs, build_atom_term_expr<node>(lhs_term, rhs_type));
-	TAU_TRY(auto rhs, build_atom_term_expr<node>(rhs_term, lhs_type));
-	return r.with_value(program_call(fn) + lhs + ", " + rhs + ")");
+	std::string expr;
+	TAU_TRY_VOID(write_atom_expr<node>(expr, root, sibling_type));
+	return r.with_value(std::move(expr));
 }
 
 // Returns {lookback, highest_initial_pos}: max relative shift among the
@@ -921,7 +857,7 @@ result<program_desc> build_program_desc(
 	// (table_step_provider's evaluate_atom) and every witness_template output
 	// atom (an edge of emit_main's program names each by its place) --
 	// collect whichever the data gate above skipped. Carrier-typed atoms
-	// included: build_atom_term_expr's is_one/is_zero path covers a carrier
+	// included: write_atom_expr's is_one/is_zero path covers a carrier
 	// whose owner spells no constants of its own (an undecided constant is an
 	// error, not a fallback), and a plain variable reference is reconstructed
 	// generically regardless of type.

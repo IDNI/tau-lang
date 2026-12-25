@@ -24,7 +24,6 @@
 #include "self_exe_path.h"
 #include "tau_artifact_template.h"
 #include "tau_pack.h"
-#include "utility/escapes.h"
 
 namespace idni::tau_lang {
 
@@ -334,10 +333,7 @@ inline std::vector<std::pair<std::string, std::string>>
 	return options;
 }
 
-// @p s as a C++ string literal.
-inline std::string quoted(const std::string& s) {
-	return "\"" + idni::escapes::encode(s, idni::escapes::c_like) + "\"";
-}
+using codegen_detail::cpp_string;
 
 // Writes to f a static array of @p type named @p name, one item a line, and
 // nothing when there is no item: the program's lists are empty by default.
@@ -359,11 +355,11 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"namespace program = ::idni::tau_lang::program;\n\n";
 	std::vector<std::string> options;
 	for (const auto& [name, text] : d.options)
-		options.push_back("{ " + quoted(name) + ", " + quoted(text) + " }");
+		options.push_back("{ " + cpp_string(name) + ", " + cpp_string(text) + " }");
 	emit_array(f, "program::option", "options", options);
 	f << "\nstatic program::settings spec() {\n"
 		"\tprogram::settings s;\n"
-		"\ts.spec = " << quoted(d.spec_src) << ";\n";
+		"\ts.spec = " << cpp_string(d.spec_src) << ";\n";
 	if (!options.empty()) f << "\ts.options = options;\n";
 	if (!d.charvar) f << "\ts.charvar = false;\n";
 	f << "\treturn s;\n}\n\n";
@@ -377,7 +373,7 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 	emit_main_head(d, f);
 	auto number = [](auto n) { return std::to_string(n); };
 	auto file = [](const std::string& name) {
-		return name.empty() ? std::string("nullptr") : quoted(name);
+		return name.empty() ? std::string("nullptr") : cpp_string(name);
 	};
 
 	std::vector<std::string> types;
@@ -386,7 +382,7 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 			? "reserved" : e.kind == ba_type_entry::recipe::family
 			? "family" : "syntactic";
 		types.push_back(std::string("{ program::ba_type::") + kind + ", "
-			+ quoted(e.name) + ", "
+			+ cpp_string(e.name) + ", "
 			+ (e.param ? number(int{ *e.param }) : "-1") + ", "
 			+ number(e.id) + " }");
 	}
@@ -399,19 +395,19 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 	if (d.atoms.empty() && d.constants.empty()) f << "\t(void) t;\n";
 	for (const auto& a : d.atoms) {
 		atom_index.emplace(a.prop, atom_index.size());
-		f << "\tt.atom(" << quoted(a.prop) << ", " << a.ground_expr
+		f << "\tt.atom(" << cpp_string(a.prop) << ", " << a.ground_expr
 			<< ");\n";
 	}
 	for (const auto& from : d.edges)
 		for (const auto& e : from)
 			for (const auto& w : e.witness_ctors)
 				if (value_index.emplace(w, value_index.size()).second)
-					f << "\tt.value(" << quoted(w.first) << ", "
+					f << "\tt.value(" << cpp_string(w.first) << ", "
 						<< w.second << ");\n";
 	if (d.data_game) for (const auto& h : d.history)
 		f << "\tt.history(" << h << ");\n";
 	for (const auto& c : d.constants)
-		f << "\tt.constant(" << quoted(c.name) << ", " << c.ba_type << ", "
+		f << "\tt.constant(" << cpp_string(c.name) << ", " << c.ba_type << ", "
 			<< c.value << ");\n";
 	f << "}\n\n";
 
@@ -444,9 +440,9 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 	emit_array(f, "std::int32_t", "edges", edges);
 
 	std::vector<std::string> inputs, step_guards, flags;
-	for (const auto& i : d.inputs) inputs.push_back(quoted(i.prop));
+	for (const auto& i : d.inputs) inputs.push_back(cpp_string(i.prop));
 	for (auto k : d.step_guard_ks) step_guards.push_back(number(k));
-	for (const auto& v : d.flag_output_vars) flags.push_back(quoted(v));
+	for (const auto& v : d.flag_output_vars) flags.push_back(cpp_string(v));
 	emit_array(f, "char* const", "inputs", inputs);
 	emit_array(f, "std::int32_t", "step_guards", step_guards);
 	emit_array(f, "char* const", "flag_outputs", flags);
@@ -454,9 +450,9 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 	auto streams = [&](const std::vector<stream_desc>& from) {
 		std::vector<std::string> out;
 		for (const auto& s : from)
-			out.push_back("{ " + quoted(s.name) + ", " + number(s.ba_type)
+			out.push_back("{ " + cpp_string(s.name) + ", " + number(s.ba_type)
 				+ ", " + (s.bind == stream_desc::binding::file
-					? quoted(s.filename) : "nullptr") + " }");
+					? cpp_string(s.filename) : "nullptr") + " }");
 		return out;
 	};
 	const auto input_streams = streams(d.input_streams),
@@ -473,20 +469,20 @@ inline void emit_main(const program_desc& d, std::ostream& f,
 			const auto& m = a.members[k];
 			const std::string path = members + "_" + number(k);
 			std::vector<std::string> names;
-			for (const auto& p : m.path) names.push_back(quoted(p));
+			for (const auto& p : m.path) names.push_back(cpp_string(p));
 			emit_array(f, "char* const", path, names);
 			items.push_back("{ " + (names.empty() ? "{}" : path) + ", "
-				+ quoted(m.name) + ", " + number(m.ba_type) + " }");
+				+ cpp_string(m.name) + ", " + number(m.ba_type) + " }");
 		}
 		emit_array(f, "program::tuple_member", members, items);
-		tuples.push_back("{ " + quoted(a.root) + ", " + quoted(a.type)
+		tuples.push_back("{ " + cpp_string(a.root) + ", " + cpp_string(a.type)
 			+ (a.is_input ? ", true, " : ", false, ") + file(a.filename)
 			+ ", " + (items.empty() ? "{}" : members) + " }");
 	}
 	emit_array(f, "program::tuple_stream", "tuple_streams", tuples);
 
 	std::vector<std::string> said;
-	for (const auto& w : warnings) said.push_back(quoted(w));
+	for (const auto& w : warnings) said.push_back(cpp_string(w));
 	emit_array(f, "char* const", "warnings", said);
 
 	f << "\nint main(int argc, char** argv) {\n"
@@ -916,7 +912,7 @@ result<std::vector<program_desc::chosen_constant>> constants_of_run(
 			const auto [of, type] = uconst_name_and_type<Node>(c);
 			if (of != name) continue;
 			TAU_TRY(std::string value,
-				codegen_detail::build_atom_term_expr<Node>(v, type));
+				codegen_detail::build_atom_ground_expr<Node>(v, type));
 			out.push_back({ name, type, std::move(value) });
 		}
 		if (out.size() == before)
