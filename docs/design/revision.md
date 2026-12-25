@@ -78,7 +78,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   to 2^32 steps, and which value after 4 puts off the next change the longest is
   known only at the end of each way. Where no input is read, many steps are one relation
   between the values before and after them, and two of them put together are twice as many
-  (`src/revision_rule_bits.h`), so 32 rounds are enough. Where an input is read, the worst one
+  (`src/revision_rule_bits.h`), so 32 rounds are enough. The same holds where inputs are
+  read and leave the rule one step each, as in a counter that goes on only where an input is
+  1: the inputs alone choose the way until something has to change. How long that can be put
+  off tells the values apart first. Where the outputs can choose as well, the worst input
   depends on what is played, and each round looks one step further. The result is said
   in the comparisons of the two rules where they are enough, else in bits, and is read back
   before it is used. Formulas take over where the diagram of the bits gets too large, as
