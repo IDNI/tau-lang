@@ -1194,9 +1194,6 @@ public:
 		std::optional<interpreter> before{};
 		std::shared_ptr<step_provider<node>> provider{};
 		std::function<void()> put_strategy_back{};
-		// What grows with the length of a run is not copied: what the work
-		// adds to it is dropped again.
-		fresh_element_ledger::extent ledger_reach{};
 		bool keeps_every_step = false;
 	};
 
@@ -1915,19 +1912,13 @@ private:
 		/// A part of the running specification the plan revised, as it
 		/// was, and the update clause it is revised by.
 		struct revised_part {
-			htrefs before;
+			htref before;
 			htref by;
 			/// Whether the clause alone took the place of the part.
 			bool replaced = false;
-			/// Whether a step of the revision can play the clause alone
-			/// where the part would have played.
-			bool can_give_way = true;
 			/// Whether the outputs the clause leaves open keep to the rules
 			/// that give way as far as they can: none is free then.
 			bool keeps_the_rest = false;
-			/// Set when the part was revised rule by rule: the rules that
-			/// give way, each alone.
-			std::optional<std::vector<rules_given_way>> by_rule = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
@@ -2209,29 +2200,19 @@ private:
 	void keep_run_streams(subtree_map<node, size_t>& outs,
 		subtree_map<node, size_t>& ins) const;
 
-	/// @brief Apply the pointwise revision algorithm to a part's ordered
-	/// alternatives (I1). Conjoins @p update into every alternative; when
-	/// the plain conjunction is unsat, appends the update clause as a
-	/// last-resort alternative instead of embedding the guarded
-	/// ¬∃outs.(S∧U) disjunction into a stored formula.
-	/// @param revised_clause When not null, receives the update clause the
-	/// returned alternatives were revised by (the whole update on the
-	/// temporal route), or nullptr when none is returned.
-	/// @param aw_warm_up Lookback of the always part of the update clause
-	/// @p update is a part of: the satisfiability checks of the factored
-	/// revision ask its always statements from there (is_tau_formula_sat),
-	/// as the restart of the revised specification does (README "Pointwise
-	/// revision details").
-	/// @param by_rule When not null, receives the rules that give way when
-	/// the part was revised rule by rule (@ref revision_by_rule); left as
-	/// it is otherwise.
-	/// @return The revised ordered alternatives, or a value of
-	/// `std::nullopt` when no update clause yields a satisfiable
-	/// revision; the report carries the probes tried along the way.
-	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
-		tref update, const int_t start_time,
-		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		std::optional<std::vector<rules_given_way>>* by_rule = nullptr);
+	/// @brief The formulas that can take the place of @p running after
+	/// @p update, strongest first, each to be decided as a whole: @p update
+	/// joined to each clause of @p running, and the clause of the update alone
+	/// last where it cannot stand beside the rules. The caller puts the revision
+	/// operator between them.
+	/// @param revised_clause Receives the update clause the returned
+	/// alternatives were revised by (the whole update on the temporal route),
+	/// or nullptr when none is returned.
+	/// @return The alternatives, or a value of `std::nullopt` when no update
+	/// clause yields a satisfiable revision; the report carries the probes
+	/// tried along the way.
+	result<std::optional<htrefs>> pointwise_revision(tref running,
+		tref update, const int_t start_time, tref& revised_clause);
 
 	/// @brief Return those variables in @p vars that the atoms of a table
 	/// (live_probe_atoms) still hold once `memory` is put in, at some step

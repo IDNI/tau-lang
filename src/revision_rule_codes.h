@@ -1,18 +1,20 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The regions of revision_rule_bits.h for rules whose values all have few bits,
-// and the formulas that say them again.
+// The regions of revision_rule_bits.h for rules whose values all have few bits or
+// are of an atomless algebra, and the formulas that say them again.
 
 #ifndef __IDNI__TAU__REVISION_RULE_CODES_H__
 #define __IDNI__TAU__REVISION_RULE_CODES_H__
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -22,50 +24,94 @@
 
 namespace idni::tau_lang {
 
-/// The window of the bits of what @p rules read, with room for the copies of a step;
-/// nullopt when the values of a stream are not numbers of at most 64 bits.
+/// The window of the bits of what @p rules read, with room for the copies of a step
+/// where no value is of an atomless algebra; nullopt when the values of a stream are
+/// neither that nor numbers of at most 64 bits, or comparisons relate too many sets.
 template <NodeType node>
-std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth) {
+std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
+	report& rep)
+{
 	using tau = tree<node>;
 	if (pack_widening_active<node>()) return std::nullopt;
 	data_quantifier<node> dq;
 	code_window w;
+	std::set<size_t> of_sets;
+	// the comparisons of sets, by a stream they read
+	std::vector<std::pair<size_t, tref>> relate;
 	for (tref f : rules) {
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 			auto [it, fresh] = w.index.emplace(get_var_name<node>(v),
 				w.streams.size());
-			w.depth = std::max(w.depth,
-				static_cast<size_t>(get_io_var_shift<node>(v)));
-			if (!fresh) continue;
-			code_window::stream s;
-			s.name = it->first, s.input = is_input_stream<node>(v);
-			s.tid = find_ba_type<node>(v), s.two = dq.is_two_element(v);
-			s.group = w.streams.size();
-			if (!s.two) {
-				s.modular = s.width = pack_modular_width<node>(s.tid);
-				if (!s.width || s.width > 64
-					|| !pack_type_has_arith_ops<node>(s.tid))
-						return std::nullopt;
+			const auto back = static_cast<size_t>(get_io_var_shift<node>(v));
+			w.depth = std::max(w.depth, back);
+			if (fresh) {
+				code_window::stream s;
+				s.name = it->first, s.input = is_input_stream<node>(v);
+				s.tid = find_ba_type<node>(v), s.two = dq.is_two_element(v);
+				s.group = w.streams.size();
+				if (!s.two && pack_type_is_atomless<node>(s.tid))
+					of_sets.insert(s.group);
+				else if (!s.two) {
+					s.modular = s.width = pack_modular_width<node>(s.tid);
+					if (!s.width || s.width > 64
+						|| !pack_type_has_arith_ops<node>(s.tid))
+							return std::nullopt;
+				}
+				w.streams.push_back(std::move(s));
 			}
-			w.streams.push_back(std::move(s));
+			auto& reach = w.streams[it->second].reach;
+			reach = std::max(reach, back);
 		}
 		for (tref c : tau::get(f).select_top(is_aba_comparison<node>)) {
 			std::vector<size_t> read;
 			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
 				read.push_back(w.index.at(get_var_name<node>(v)));
 			w.tie(read);
+			if (!read.empty() && of_sets.contains(read[0]))
+				relate.emplace_back(read[0], c);
 		}
 	}
+	for (size_t of : of_sets) {
+		if (w.streams[of].group != of) continue;
+		code_window::set_group g;
+		for (const auto& [s, c] : relate) if (w.streams[s].group == of)
+			for (tref b : tau::get(c).select_top(is_set_constant<node>))
+				if (std::ranges::none_of(g.constants, [&](const htref& x) {
+					return tau::subtree_equals(x->get(), b); }))
+						g.constants.push_back(tau::geth(b));
+		for (size_t s : of_sets) if (w.streams[s].group == of) {
+			w.streams[s].set = w.sets.size();
+			for (size_t k = 0; k <= w.streams[s].reach; ++k)
+				g.slots.emplace_back(s, k);
+		}
+		// an equation is written for the last one it reads: the outputs of the step
+		std::ranges::sort(g.slots, {}, [&](const auto& x) {
+			return std::tuple{ w.depth - x.second, !w.streams[x.first].input, x.first }; });
+		// and a value beside them (step_regions::set_values)
+		const size_t constants = g.constants.size(),
+			all = constants + g.slots.size() + 1;
+		if (all > max_set_values) return std::nullopt;
+		g.cells.values = { constants, constants, all };
+		auto empty = empty_cells<node>(g.constants, w.streams[of].tid, rep);
+		if (!empty) return std::nullopt;
+		g.cells.empty = std::move(*empty);
+		w.sets.push_back(std::move(g));
+	}
 	depth = w.depth;
-	w.depth = bit_regions::copies * (depth + 1) - 1;
+	if (w.sets.empty()) w.depth = bit_regions::copies * (depth + 1) - 1;
 	w.layout();
 	return w;
 }
 
-template <NodeType node>
-struct rule_codes : bit_regions {
+/// The regions R of revision_rule_bits.h, and the formulas for them.
+template <NodeType node, typename R>
+struct rule_codes : R {
 	using tau = tree<node>;
-	using base = bit_regions;
+	using base = R;
+	using region = typename R::region;
+	using typename R::stream, typename R::set_values;
+	using R::bdd, R::streams, R::depth, R::var, R::sets, R::failed;
+	using R::top, R::bottom, R::neg, R::outputs;
 
 	rule_codes(const data_arena<node>& no_game, const code_window& w,
 		size_t depth, data_game_bdd_size size = data_game_bdd_caps(true))
@@ -73,13 +119,13 @@ struct rule_codes : bit_regions {
 			size.memo, true), by_name(w), depth) {}
 
 	region said(tref f) {
-		const auto x = codes->eval(f);
+		const auto x = read(f);
 		if (!x) failed = true;
-		if (x) made.insert_or_assign(*x, origin{ .text = f });
+		if (x) made.insert_or_assign(*x, origin{ .text = f }), given.push_back(*x);
 		// what it compares, at every step that can be read
 		for (tref c : tau::get(f).select_all(is_aba_comparison<node>)) {
 			if (reads_bound_value<node>(c)) continue;
-			int_t first = std::numeric_limits<int_t>::max(), last = 0;
+			int_t first = static_cast<int_t>(depth), last = 0;
 			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
 				const int_t k = get_io_var_shift<node>(v);
 				first = std::min(first, k), last = std::max(last, k);
@@ -88,11 +134,11 @@ struct rule_codes : bit_regions {
 				k <= first && last <= static_cast<int_t>(depth); ++k)
 			{
 				const tref at = shift_io_vars<node>(c, k);
-				if (const auto y = codes->eval(at); y && *y > data_bdd::T)
+				if (const auto y = read(at); y && !says_nothing(*y))
 					compared.emplace(*y, at);
 			}
 		}
-		return x.value_or(data_bdd::F);
+		return x.value_or(bottom());
 	}
 	region conj(region x, region y) {
 		return from(tau::wff_and, x, y, base::conj(x, y)); }
@@ -105,7 +151,7 @@ struct rule_codes : bit_regions {
 	/// The formula that says @p x: as it was put together where that is short.
 	tref shown(region x) {
 		tref out = text(x).fm;
-		if (auto y = codes->eval(out); !y || *y != x) failed = true;
+		if (auto y = read(out); !y || *y != x) failed = true;
 		return out;
 	}
 	report& rep() { return codes->rep; }
@@ -117,6 +163,7 @@ private:
 		typename node::type op = tau::nul;
 		region x = data_bdd::F, y = data_bdd::F;
 	};
+	using R::over, R::reads, R::some_cell;
 	// A formula and about how many comparisons it has.
 	struct piece { tref fm; double size; };
 	struct slot {
@@ -127,11 +174,14 @@ private:
 	// the streams of the window in the order of their names
 	std::vector<size_t> at;
 	std::unordered_map<region, origin> made;
+	// the regions that came as formulas
+	std::vector<region> given;
 	// comparisons that a text can use: those of the rules at each step, and once
 	// `derived`, those with what a value is equal to put in its place
 	std::map<region, tref> compared;
 	bool derived = false;
 	std::unordered_map<region, piece> texts, texts_of_bits;
+	std::unordered_map<region, double> shares;
 	// the most comparisons of a text that goes by those of the rules
 	static constexpr double most_compared = 12;
 
@@ -139,7 +189,7 @@ private:
 		size_t depth)
 		: base(c->bdd, streams_of(c->w, names), depth,
 			[&w = c->w, names](size_t s, size_t k, size_t b) {
-				return w.var(names[s], k, b); }),
+				return w.var(names[s], k, b); }, sets_of(c->w, names)),
 			codes(std::move(c)), at(std::move(names))
 	{
 		if (auto end = limits_deadline()) bdd.stop_at(*end);
@@ -155,9 +205,27 @@ private:
 	{
 		std::vector<stream> out;
 		for (size_t s : names) out.push_back({ w.streams[s].input,
-			w.streams[s].width });
+			w.streams[s].set == SIZE_MAX ? w.streams[s].width : 0 });
 		return out;
 	}
+	static std::vector<set_values> sets_of(const code_window& w,
+		const std::vector<size_t>& names)
+	{
+		std::vector<set_values> out;
+		for (const auto& g : w.sets) {
+			out.push_back({ g.cells, g.constants.size(), {} });
+			for (const auto& [s, k] : g.slots) out.back().slots.emplace_back(
+				std::ranges::find(names, s) - names.begin(), k);
+		}
+		return out;
+	}
+
+	std::optional<region> read(tref f) {
+		auto x = codes->eval(f);
+		if (x) x = base::conj(*x, top());
+		return x;
+	}
+	bool says_nothing(region x) const { return x == bottom() || x == top(); }
 
 	region from(typename node::type op, region x, region y, region out) {
 		made.try_emplace(x), made.try_emplace(y);
@@ -165,39 +233,46 @@ private:
 		return out;
 	}
 
-	// Whether `f` names no value but those that `x` hangs on.
-	bool names_only(tref f, region x) const {
+	// Whether a formula names no value but those that `x` hangs on.
+	auto names_only(region x) {
 		std::set<std::pair<std::string, int_t>> read;
 		for (const slot& s : slots_of(x)) read.emplace(
 			codes->w.streams[at[s.stream]].name, static_cast<int_t>(s.back));
-		return std::ranges::all_of(tau::get(f).select_top(
-			is_child<node, tau::io_var>), [&](tref v) { return read.contains(
-				{ get_var_name<node>(v), get_io_var_shift<node>(v) }); });
+		return [read = std::move(read)](tref f) {
+			return std::ranges::all_of(tau::get(f).select_top(
+				is_child<node, tau::io_var>), [&](tref v) {
+					return read.contains({ get_var_name<node>(v),
+						get_io_var_shift<node>(v) }); });
+		};
 	}
 
 	// Who plays the text plays every stream it names, so it names those of `x` alone.
 	piece text(region x) {
-		if (x <= data_bdd::T) return { x ? tau::_T() : tau::_F(), 0 };
+		if (says_nothing(x)) return { x == top() ? tau::_T() : tau::_F(), 0 };
 		if (auto it = texts.find(x); it != texts.end()) return it->second;
 		const origin of = made[x];
-		piece out{ of.text, 1 };
-		if (!of.text || !names_only(of.text, x)) {
-			auto best = whole(x);
-			if (!best && of.op != tau::nul) {
-				const piece a = text(of.x), b = text(of.y);
-				best = { of.op == tau::wff_or
-					? tau::build_wff_or(a.fm, b.fm) : tau::build_wff_and(a.fm,
-						of.op == tau::wff_and ? b.fm : tau::build_wff_neg(b.fm)),
-					a.size + b.size };
-				if (!names_only(best->fm, x)) best.reset();
-			}
-			if (!best || best->size > most_compared) {
-				derive();
-				if (auto y = by_comparisons(x, data_bdd::T, most_compared))
-					best = y;
-			}
-			out = best ? *best : bit_by_bit(x);
+		const auto fits = names_only(x);
+		std::optional<piece> best;
+		if (of.text && fits(of.text)) best = piece{ of.text, compared_in(of.text) };
+		else best = whole(x);
+		if (!best) {
+			auto shorter = [&](std::optional<piece> y) {
+				if (y && (!best || y->size < best->size)) best = y; };
+			shorter(by_change(x));
+			// a small change of a long text leaves it long
+			if (!best || best->size <= 2 * most_compared)
+				shorter(by_comparisons(x, top(), most_compared));
 		}
+		if (!best && of.op != tau::nul) {
+			const piece a = text(of.x), b = text(of.y);
+			piece y{ of.op == tau::wff_or
+				? tau::build_wff_or(a.fm, b.fm) : tau::build_wff_and(a.fm,
+					of.op == tau::wff_and ? b.fm : tau::build_wff_neg(b.fm)),
+				a.size + b.size };
+			if (fits(y.fm)) best = y;
+		}
+		if (!best) derive(), best = by_comparisons(x, top(), most_compared);
+		const piece out = best ? *best : in_full(x);
 		texts.emplace(x, out);
 		return out;
 	}
@@ -217,10 +292,120 @@ private:
 			: pack_value_constant<node>(x.tid, n);
 	}
 
+	// What `x`, which reads no set, says of the bits.
+	region bits_alone(region x) const {
+		std::vector<bool> cells;
+		for (const set_values& g : sets) for (size_t c = 0; c < g.size(); ++c) {
+			if (g.var(c) >= cells.size()) cells.resize(g.var(c) + 1);
+			cells[g.var(c)] = true;
+		}
+		return bdd.quantify(x, cells, true);
+	}
+	// However many comparisons it takes.
+	piece in_full(region x) {
+		if (std::ranges::none_of(slots_of(x), [&](const slot& s) { return of_sets(s); }))
+			return bit_by_bit(bits_alone(x));
+		return by_comparisons(x, top(), std::numeric_limits<double>::infinity())
+			.value_or(piece{ tau::_F(), 0 });
+	}
+	bool of_sets(const slot& s) const { return !streams[s.stream].bits; }
+
+	// The equation that holds in all of `x` and says the most of the sets of the group
+	// `g`; nullopt when none does.
+	std::optional<std::pair<region, tref>> equation(region x, size_t g) {
+		const set_values& of = sets[g];
+		// per cell, whether it is empty in all of `x`: 1, or 0, or 2 for one that
+		// always is
+		std::string empty(of.size(), '2');
+		for (size_t c = 0; c < of.size(); ++c) if (!of.is_empty(c))
+			empty[c] = base::conj(x, bdd.var(of.var(c))) == bottom() ? '1' : '0';
+		if (empty.find('1') == empty.npos) return std::nullopt;
+		return says(empty, g);
+	}
+	// The equation that says that the cells marked with 1 are empty, where no value
+	// can have those marked with 2.
+	std::pair<region, tref> says(std::string cells, size_t g) {
+		const region out = neg(some_cell(sets[g], [&](size_t c) {
+			return cells[c] == '1'; }));
+		auto [value, none, one] = halves(cells, g);
+		while (!value) cells = none, std::tie(value, none, one) = halves(cells, g);
+		const auto apart = opposite(none, one);
+		const tref fm = apart ? tau::build_bf_eq(value, term(*apart, g))
+			: tau::build_bf_eq_0(term(cells, g));
+		// it can name a constant put together from those of the rules
+		codes->parts_read.try_emplace(fm, out);
+		codes->parts_read.try_emplace(tau::build_wff_neg(fm), neg(out));
+		return { out, fm };
+	}
+	// The set of those cells as a term.
+	tref term(const std::string& cells, size_t g) {
+		const size_t type = codes->w.streams[codes->w.sets[g].slots[0].first].tid;
+		if (cells.find('1') == cells.npos) return build_bf_f_type<node>(type);
+		if (cells.find('0') == cells.npos) return build_bf_t_type<node>(type);
+		// inside one value, or outside of it, before anything else
+		for (size_t i = 1; i < cells.size(); i *= 2) for (bool inside : { true, false }) {
+			std::string rest = cells;
+			bool all = true, tells = false;
+			for (size_t c = 0; c < cells.size(); ++c) if (((c & i) != 0) != inside) {
+				all = all && cells[c] != '1', tells = tells || cells[c] == '0';
+				rest[c] = '2';
+			}
+			if (!all || !tells) continue;
+			const tref value = value_at(static_cast<size_t>(std::countr_zero(i)), g);
+			return tau::build_bf_and(inside ? value : tau::build_bf_neg(value),
+				term(rest, g));
+		}
+		const auto [value, none, one] = halves(cells, g);
+		if (!value) return term(none, g);
+		if (const auto apart = opposite(none, one))
+			return tau::build_bf_xor(value, term(*apart, g));
+		if (one.find('0') == one.npos) return tau::build_bf_or(value, term(none, g));
+		if (none.find('0') == none.npos)
+			return tau::build_bf_or(tau::build_bf_neg(value), term(one, g));
+		return tau::build_bf_or(tau::build_bf_and(value, term(one, g)),
+			tau::build_bf_and(tau::build_bf_neg(value), term(none, g)));
+	}
+	// The last value of the group that tells the cells apart, with those outside of it
+	// and those inside; no value where it is one that does not, with the cells of
+	// either side then.
+	std::tuple<tref, std::string, std::string> halves(const std::string& cells, size_t g) {
+		std::string none = cells.substr(0, cells.size() / 2),
+			one = cells.substr(cells.size() / 2), either = none;
+		bool alike = true;
+		for (size_t c = 0; c < none.size(); ++c) {
+			if (none[c] == '2') either[c] = one[c];
+			alike = alike && (none[c] == '2' || one[c] == '2' || none[c] == one[c]);
+		}
+		const auto i = static_cast<size_t>(std::bit_width(one.size()) - 1);
+		if (alike) return { nullptr, either, either };
+		return { value_at(i, g), none, one };
+	}
+	tref value_at(size_t i, size_t g) const {
+		const auto& constants = codes->w.sets[g].constants;
+		if (i < constants.size()) return constants[i]->get();
+		const auto& [s, k] = sets[g].slots[i - constants.size()];
+		return value({ s, k });
+	}
+	// The cells of `none` where those of `one` are the others.
+	static std::optional<std::string> opposite(std::string none, const std::string& one) {
+		for (size_t c = 0; c < none.size(); ++c)
+			if (none[c] == '2' && one[c] != '2') none[c] = one[c] == '1' ? '0' : '1';
+			else if (none[c] == one[c] && one[c] != '2') return std::nullopt;
+		return none;
+	}
+
 	// `x` as one comparison of two values, as a range of numbers, or as bits of
 	// values that have to be so.
 	std::optional<piece> whole(region x) {
+		for (size_t g = 0; g < sets.size(); ++g) for (bool out : { false, true })
+			if (const auto e = equation(out ? neg(x) : x, g);
+				e && e->first == (out ? neg(x) : x))
+					return piece{ out ? tau::build_wff_neg(e->second)
+						: e->second, 1 };
 		const auto read = slots_of(x);
+		if (std::ranges::any_of(read, [&](const slot& s) { return of_sets(s); }))
+			return std::nullopt;
+		x = bits_alone(x);
 		const slot a = *read.begin(), z = *read.rbegin();
 		auto type = [&](const slot& s) {
 			return codes->w.streams[at[s.stream]].tid; };
@@ -269,7 +454,7 @@ private:
 					if (c == equal || !reads(c)) continue;
 					const tref at = rewriter::replace<node>(c,
 						subtree_map<node, tref>{ { v, is } });
-					if (const auto y = codes->eval(at); y && *y > data_bdd::T)
+					if (const auto y = read(at); y && !says_nothing(*y))
 						compared.emplace(*y, at);
 				}
 			}
@@ -284,37 +469,80 @@ private:
 		go(x);
 		return seen.size();
 	}
+	// The part of all values of the bits that `x` holds.
+	double share_of(region x) {
+		if (x <= data_bdd::T) return x;
+		if (auto it = shares.find(x); it != shares.end()) return it->second;
+		const double all = share_of(bdd.nodes[x].lo) + share_of(bdd.nodes[x].hi);
+		return shares[x] = all / 2;
+	}
 	// What `x` says where `among` holds, by comparisons of the rules and with the
 	// least value there is, no more than `most` of them.
 	std::optional<piece> by_comparisons(region x, region among, double most) {
 		const region in = bdd.conj(x, among);
-		if (in == data_bdd::F) return piece{ tau::_F(), 0 };
+		if (in == bottom()) return piece{ tau::_F(), 0 };
 		if (in == among) return piece{ tau::_T(), 0 };
 		if (most < 1) return std::nullopt;
 		std::map<region, tref> can;
-		for (const auto& c : compared) if (names_only(c.second, x)) can.insert(c);
+		const auto fits = names_only(x);
+		for (const auto& c : compared) if (fits(c.second)) can.insert(c);
+		for (size_t g = 0; g < sets.size(); ++g)
+			for (const region y : { in, bdd.conj(among, neg(in)) })
+				if (const auto e = equation(y, g); e && fits(e->second))
+					can.insert(*e);
 		for (const slot& s : slots_of(in)) {
+			if (of_sets(s)) continue;
 			const uint64_t n = end_of(s, in, false);
-			can.emplace(is(s, n), tau::build_bf_eq(value(s), number(s, n)));
+			can.emplace(base::conj(is(s, n), top()),
+				tau::build_bf_eq(value(s), number(s, n)));
 		}
-		size_t least = SIZE_MAX;
+		// how much is left open, the size of its diagrams, and the values read
+		using weight = std::tuple<double, size_t, size_t>;
+		weight least{ 2, 0, 0 };
 		std::pair<region, tref> by{ data_bdd::F, nullptr };
-		for (const auto& [c, fm] : can) {
+		auto weigh = [&](region c, tref fm) {
 			const region yes = bdd.conj(among, c),
 				no = bdd.conj(among, bdd.neg(c));
-			if (yes == data_bdd::F || no == data_bdd::F) continue;
-			if (in == yes) return piece{ fm, 1 };
-			if (in == no) return piece{ tau::build_wff_neg(fm), 1 };
-			const size_t n = nodes_of(bdd.conj(x, yes)) + nodes_of(bdd.conj(x, no));
+			if (yes == data_bdd::F || no == data_bdd::F) return;
+			double share = 0;
+			std::vector<region> open;
+			for (const region side : { yes, no })
+				if (const region of = bdd.conj(in, side);
+					of != data_bdd::F && of != side)
+						share += share_of(side), open.push_back(of);
+			if (share > std::get<0>(least)) return;
+			weight n{ share, 0, tau::get(fm).select_all(
+				is_child<node, tau::io_var>).size() };
+			for (const region of : open) std::get<1>(n) += nodes_of(of);
 			if (n < least) least = n, by = { c, fm };
+		};
+		for (const auto& [c, fm] : can) weigh(c, fm);
+		// one cell of the values read tells apart what no equation does
+		if (!by.second) for (size_t g = 0; g < sets.size(); ++g) {
+			size_t read = (size_t{ 1 } << sets[g].constants) - 1;
+			for (const auto& [s, k] : sets[g].slots) if (reads(in, sets[g],
+				sets[g].value(s, k))) read |= size_t{ 1 } << sets[g].value(s, k);
+			// where none is read the one cell is all there is
+			for (size_t c = 0; read && c <= read; ++c) if ((c & read) == c) {
+				std::string one(sets[g].size(), '0');
+				for (size_t p = c; p < one.size(); ++p)
+					if ((p & read) == c) one[p] = '1';
+				const auto e = says(one, g);
+				weigh(e.first, e.second);
+			}
 		}
 		if (!by.second || bdd.full) return std::nullopt;
 		const tref no = tau::build_wff_neg(by.second);
-		const auto a = by_comparisons(x, bdd.conj(among, by.first), most - 1);
+		const auto a = by_comparisons(in, bdd.conj(among, by.first), most - 1);
 		if (!a) return a;
-		const auto b = by_comparisons(x, bdd.conj(among, bdd.neg(by.first)),
+		const auto b = by_comparisons(in, bdd.conj(among, bdd.neg(by.first)),
 			most - 1 - a->size);
 		if (!b) return b;
+		// what holds beside the comparison can say it by itself
+		for (const auto& [side, other] : { std::pair(&a, &b), std::pair(&b, &a) })
+			if (tau::get((*other)->fm).equals_F())
+				if (const auto y = read((*side)->fm);
+					y && bdd.conj(*y, among) == in) return *side;
 		// one side that says nothing more needs no comparison of its own
 		const bool either = tau::get(a->fm).equals_T(),
 			other = tau::get(b->fm).equals_T();
@@ -323,8 +551,39 @@ private:
 			either ? b->fm : tau::build_wff_and(no, b->fm)),
 			a->size + b->size + (either || other ? 1 : 2) };
 	}
-	std::set<slot> slots_of(region x) const {
+	// What a formula given says, but for the values before and the inputs at which
+	// `x` says something else, and what it says there.
+	std::optional<piece> by_change(region x) {
+		std::optional<piece> best;
+		const auto fits = names_only(x);
+		for (region from : given) {
+			const tref was = made.at(from).text;
+			if (!fits(was)) continue;
+			const region at = outputs(bdd.exor(x, from), true);
+			if (at == top()) continue;
+			const auto where = by_comparisons(at, top(), most_compared);
+			if (!where) continue;
+			const auto now = by_comparisons(x, at, most_compared);
+			if (!now) continue;
+			// what was asked there can be asked besides where that is as much
+			const bool apart = bdd.conj(bdd.conj(from, at), bdd.neg(x))
+				!= data_bdd::F;
+			piece out{ tau::build_wff_or(!apart ? was : tau::build_wff_and(was,
+				tau::build_wff_neg(where->fm)),
+				tau::build_wff_and(where->fm, now->fm)),
+				compared_in(was) + now->size + where->size * (apart ? 2 : 1) };
+			if (!best || out.size < best->size) best = std::move(out);
+		}
+		return best;
+	}
+	static double compared_in(tref f) {
+		return static_cast<double>(tau::get(f).select_all(
+			is_aba_comparison<node>).size()); }
+	std::set<slot> slots_of(region x) {
 		std::set<slot> read;
+		for (const set_values& g : sets) for (const auto& [s, k] : g.slots)
+			if (reads(x, g, g.value(s, k)))
+				read.insert({ s, k });
 		const auto vars = bdd.support(x);
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 0; k <= depth; ++k)
@@ -334,9 +593,8 @@ private:
 	}
 	// The least value of `s` in `x`, or the greatest.
 	uint64_t end_of(const slot& s, region x, bool greatest) {
-		std::vector<bool> others = bits([&](size_t stream, size_t k) {
+		x = over(x, true, [&](size_t stream, size_t k) {
 			return slot{ stream, k } != s; });
-		x = bdd.quantify(x, others, true);
 		uint64_t n = 0;
 		for (size_t b = streams[s.stream].bits; b--; ) {
 			const region one = bdd.var(var(s.stream, s.back, b));

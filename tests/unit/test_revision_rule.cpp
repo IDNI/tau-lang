@@ -270,6 +270,49 @@ struct in_bits {
 	}
 };
 
+// Sets of 8 points: a constant that is neither 0 nor 1, what an output was before a step,
+// the input of the step and the output, and one set more.
+struct sets_of_points {
+	static constexpr size_t constant = 0, before = 1, in = 2, now = 3;
+	data_bdd bdd{ 1u << 22 };
+	cell_regions r{ bdd, { { false, 0 }, { true, 0 } }, 1,
+		[](size_t, size_t, size_t) { return 0u; }, { values() } };
+
+	static step_regions::set_values values() {
+		step_regions::set_values g{ {}, 1, { { 0, 1 }, { 1, 0 }, { 0, 0 } } };
+		g.cells.values = { 1, 1, 5 };
+		g.cells.empty = { false, false };
+		g.cells.layout(0);
+		return g;
+	}
+	// The cells with which(c) are empty.
+	template <typename Which>
+	data_bdd::id empty(Which&& which) {
+		return r.neg(r.sets[0].cells.some(bdd, set_cells::outputs, which)); }
+	bool holds(data_bdd::id x, const std::array<size_t, 4>& v) const {
+		std::set<uint32_t> full;
+		for (size_t p = 0; p < 8; ++p) {
+			size_t c = 0;
+			for (size_t i = 0; i < v.size(); ++i) c |= (v[i] >> p & 1) << i;
+			full.insert(r.sets[0].var(c));
+		}
+		while (x > data_bdd::T) {
+			const auto n = bdd.nodes[x];
+			x = full.contains(n.var) ? n.hi : n.lo;
+		}
+		return x == data_bdd::T;
+	}
+	std::array<size_t, 4> any_values(std::mt19937& rng) const {
+		std::array<size_t, 4> v{};
+		while (v[constant] == 0 || v[constant] == 255) {
+			v = {};
+			for (size_t p = 0; p < 8; p += 2) for (size_t& x : v)
+				x |= (rng() % 2 ? size_t{ 3 } : size_t{ 0 }) << p;
+		}
+		return v;
+	}
+};
+
 std::vector<region> one_by_one(const rule::steps& asks, size_t steps) {
 	std::vector<region> out;
 	for (size_t k = 0; k < steps; ++k) out.push_back(at_step(asks, k));
@@ -425,6 +468,63 @@ TEST_SUITE("a rule updated by a rule") {
 				bdd.conj(is(1, 5), bdd.neg(in))), is(0, 6))) });
 	}
 
+	// Every region is asked at sets of 8 points: one with a point in a cell of the
+	// values has two there, so that a further set can cut each cell in two.
+	TEST_CASE("values of an atomless algebra") {
+		std::mt19937 rng(2);
+		size_t held = 0, asked = 0;
+		for (size_t round = 0; round < 300; ++round) {
+			sets_of_points s;
+			auto one = [&] {
+				const auto in = rng();
+				const auto x = s.empty([&](size_t c) { return in >> c & 1; });
+				return rng() % 2 ? x : s.r.neg(x);
+			};
+			auto any = [&] { return s.r.disj(s.r.conj(one(), one()), one()); };
+			const auto x = any(), past = s.r.outputs(s.r.inputs(any(), true), true);
+			for (size_t k = 0; k < 20; ++k) {
+				std::array<size_t, 4> v = s.any_values(rng);
+				auto some = [&](size_t value, auto&& f) {
+					for (size_t n = 0; n < 256; ++n) {
+						auto w = v;
+						w[value] = n;
+						if (f(n) && s.holds(x, w)) return true;
+					}
+					return false;
+				};
+				auto all = [](size_t) { return true; };
+				const bool now = some(s.now, all);
+				CHECK(s.holds(s.r.output(x, 0, true), v) == now);
+				CHECK(s.holds(s.r.inputs(x, true), v) == some(s.in, all));
+				CHECK(s.holds(s.r.past(x, 0), v) == some(s.before, all));
+				CHECK(s.holds(s.r.neg(x), v) == !s.holds(x, v));
+				CHECK(s.holds(s.r.other(x, 0), v) == some(s.now,
+					[&](size_t n) { return n != v[s.now]; }));
+				auto back = v;
+				back[s.before] = v[s.now];
+				CHECK(s.holds(s.r.later(past), v) == s.holds(past, back));
+				held += now, ++asked;
+			}
+		}
+		CHECK(held > asked / 10);
+		CHECK(held < asked);
+	}
+
+	// o = 0, and now o & i = a & i: where a & i is 0, o stays 0.
+	TEST_CASE("an update about a part of a set") {
+		sets_of_points s;
+		auto in = [](size_t c, size_t v) { return (c >> v & 1) != 0; };
+		const auto zero = s.empty([&](size_t c) { return in(c, s.now); }),
+			asks = s.empty([&](size_t c) {
+				return in(c, s.in) && in(c, s.now) != in(c, s.constant); }),
+			nothing = s.empty([&](size_t c) {
+				return in(c, s.in) && in(c, s.constant); });
+		using over_sets = revision_rule<cell_regions>;
+		CHECK(updated(over_sets(s.r), { zero }, { asks }, { 0 }) == over_sets::steps{
+			s.r.conj(asks, s.r.disj(zero, s.r.neg(nothing))) });
+		CHECK(!s.r.failed);
+	}
+
 	// o2 = 1, and o1 = 1 after every 0 of o1; then not both are 1. After 1, 1 one of
 	// them changes at every second step, and not o1 at each.
 	TEST_CASE("of equal numbers the steps after decide") {
@@ -509,9 +609,23 @@ TEST_SUITE("a rule updated by a rule") {
 				return p == 2 || y != 2; }),
 			stronger = r.where([](size_t, size_t x, size_t y) { return y == x; });
 		const auto older = parts_of(rule, { next });
-		CHECK(rule.go_on(older, rule.revised(older, parts_of(rule, { weaker }))));
-		CHECK(rule.go_on(older, rule.revised(older, older)));
-		CHECK(!rule.go_on(older, rule.revised(older, parts_of(rule, { stronger }))));
+		CHECK(rule.same_after_all(older, rule.revised(older, parts_of(rule, { weaker }))));
+		CHECK(rule.same_after_all(older, rule.revised(older, older)));
+		CHECK(!rule.same_after_all(older, rule.revised(older, parts_of(rule, { stronger }))));
+	}
+
+	// 0 as long as it was 0, and no step after 1. "It stays" says the same after 0, and
+	// it goes on after 1, where an update of one step can lead.
+	TEST_CASE("an update that has a step where the rules have none") {
+		finite_regions r(2, 1);
+		revision_rule<finite_regions> rule(r);
+		const auto stays = r.where([](size_t p, size_t, size_t y) { return y == p; }),
+			at_0 = r.where([](size_t p, size_t, size_t y) { return !p && !y; });
+		const auto older = parts_of(rule, { at_0 }),
+			now = rule.revised(older, parts_of(rule, { stays }));
+		REQUIRE(now.size() == 1);
+		CHECK(now[0].asks[0].asks == stays);
+		CHECK(!rule.same_after_all(older, now));
 	}
 
 	// What an update asks at its first one or three steps only.

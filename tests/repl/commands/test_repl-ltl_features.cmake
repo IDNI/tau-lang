@@ -158,13 +158,13 @@ add_repl_test(ltl_features-forward_reference_beside_unread_always_sat
 add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_sat
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0))"
 	": T" FAIL_REGEX "%[0-9]+: F|Error")
-# run plays them: the first alternative writes no output
+# run plays them: the first alternative asks nothing of o1, which is 0
 add_multiline_repl_test(ltl_features-forward_reference_beside_unread_always_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]:bv[1] = 0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_multiline_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_sometimes_unsat

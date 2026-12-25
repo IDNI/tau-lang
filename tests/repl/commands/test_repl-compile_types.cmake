@@ -42,6 +42,12 @@ add_compile_same_test(compile_types-bv_past
 	KIND TABLE)
 add_compile_same_test(compile_types-bv_constant_chosen
 	"always (o1[t]:bv[8] = <:c>:bv[8] && <:c>:bv[8] > {250}:bv[8]).")
+# i1 is asked for at every step, though only the next step reads it, also at step 1, where
+# i2[1] * i2[0] = 21 is false whatever i2[1] is
+add_compile_same_test(compile_types-bv_input_that_the_next_step_reads
+	"always ([t > 0] -> ((o1[t]:bv[1] = 1 <-> i1[t-1]:bv[8] > {9}:bv[8]) && (o2[t]:bv[1] = 1 <-> i2[t]:bv[8] * i2[t-1]:bv[8] = {21}:bv[8]))) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "10~0~0~3~10~7"
+	EXPECT "o1[1] := 1~o2[1] := 0~o1[2] := 0~o2[2] := 1")
 # x + x is every even number
 add_compile_same_test(compile_types-bv_quantifier
 	"always ((ex x x:bv[8] + x = i1[t]:bv[8]) <-> o1[t]:bv[1] = 1)."

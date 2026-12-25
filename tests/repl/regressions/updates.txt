@@ -3111,11 +3111,11 @@ side_of_a_union_that_changes_an_output_later
 
 # The counter goes on where i1 is 1, and 5 is left out: 6 is the value from which it can be
 # kept from the 5 the longest. The inputs alone choose the way there, up to 2^32 steps.
+# Step 0 does not read i1.
 counter_of_an_input_that_leaves_out_a_value
 	right o1 0 1 2 2 3 4 6 7 8
 	> run 9 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[32] = {0}:bv[32] && G ([t > 0] -> ((i1[t]:bv[1] = 1 -> o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32]) && (i1[t]:bv[1] = 0 -> o1[t]:bv[32] = o1[t-1]:bv[32])))
 	> F
-	> 1
 	> G (o1[t]:bv[32] != {5}:bv[32])
 	> 1
 	> F
@@ -3277,9 +3277,82 @@ update_that_looks_back_two_steps_at_an_input_nobody_read
 	right o1 0 0 1 1 0
 	input i3 x x 0 0 0
 	> i3:bv[1] := in file("i3")
-	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0) && G([t > 9] -> o3[t]:bv[1] = i3[t]:bv[1])
 	> F
 	> G(i3[t-2]:bv[1] = 1 -> o1[t]:bv[1] = 1)
 	> F
 	> F
 	> F
+
+# The until ends with o5 = 1, against the older rule. o5 is met where it first can be.
+update_with_an_until_that_an_older_rule_holds_back
+	right o4 x x 0 x x
+	right o5 0 0 1 x x
+	> run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])
+	> F
+	> (o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# Which of the two values o1 has at a step is told by the last of the 200000 steps. The
+# specification says the rule as it was given.
+update_whose_last_step_tells_its_first
+	right o1 0 1 0 1 0 1
+	right text Updated specification \([0-9][0-9][0-9]? chars\)
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# With 1 at the last step the first one would have to be 0, as the step before it.
+update_whose_last_step_leaves_no_first
+	right o1 0 0 0
+	> run 3 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 1
+	> F
+	> F
+
+# o1 is 1 at every step, so the goal is met, and beside a rule about another output as well.
+goal_that_the_rules_meet_is_not_said
+	right o1 1 1 1 1
+	right o2 0 0 1 1
+	right text Updated specification [^F]*o2\[t\]:bv\[1\] = 1[^F]*i1\[2\]
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
+	> F
+	> G (o2[t]:bv[1] = 1) && F (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# Five updates tie o1 and o2, each at one value of i1: of the two one changes, and the
+# specification grows with what was said and not with the bits of the values.
+update_that_ties_for_one_input_after_another
+	right o1 5 5 5 5 5 5 5
+	right o2 5 4 3 2 1 0 5
+	right no \([0-9][0-9][0-9][0-9][0-9]+ chars\)
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[8] = i2[t]:bv[8]) && G (o2[t]:bv[8] = i2[t]:bv[8])
+	> G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])
+	> 5
+	> G (i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {2}:bv[8])
+	> 1
+	> 5
+	> G (i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {3}:bv[8])
+	> 2
+	> 5
+	> G (i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {4}:bv[8])
+	> 3
+	> 5
+	> G (i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] = o2[t]:bv[8] + {5}:bv[8])
+	> 4
+	> 5
+	> F
+	> 5
+	> 5
+	> F
+	> 6
+	> 5
+	> q
+	> q

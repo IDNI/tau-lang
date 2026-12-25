@@ -430,6 +430,18 @@ inline std::string ltl_export_strategy_file_param;
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
+/// Whether a machine of a strategy makes choices of its own where several moves win:
+/// one that is printed, traced or written as a circuit. The table of a compiled
+/// program plays what `run` plays.
+inline thread_local bool machine_chooses = false;
+struct machine_chooses_scope {
+	const bool outer = machine_chooses;
+	machine_chooses_scope() { machine_chooses = true; }
+	~machine_chooses_scope() { machine_chooses = outer; }
+	machine_chooses_scope(const machine_chooses_scope&) = delete;
+	machine_chooses_scope& operator=(const machine_chooses_scope&) = delete;
+};
+
 /// Whether the winning strategy is asked for beside the verdict
 /// (`ltl-export-strategy`, `ltl-export-strategy-file`).
 inline bool strategy_export_asked() {

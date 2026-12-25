@@ -758,7 +758,7 @@ add_multiline_repl_test(interpreter_paths-safety_revision_keeps_a_lookback_of_tw
 # != o1[t-1] under [t > 0] reads [t > 3] on the run's clock, which the running
 # clause implies: the specification stays as it is and o1 alternates on.
 add_multiline_repl_test(interpreter_paths-implied_update_keeps_the_lookback_running
-	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+	"says this already.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
 	STDIN "run 6 steps always (u[t] = i1[t]) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nalways ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Updated specification[^\n]*\\[t <= 3\\]|o1\\[3\\] := 0")
 # The clauses of an update all hold from the step it takes effect at:

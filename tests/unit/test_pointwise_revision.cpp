@@ -1520,10 +1520,10 @@ TEST_SUITE("[rules that give way to an update]") {
 		return tau::trim2(fm);
 	}
 
-	static rules_given_way cost(const trefs& bodies, const char* update,
+	static rules_given_way cost(tref rules, const char* update,
 		int_t start = 3)
 	{
-		auto g = rules_given_way_to<node_t>(bodies, body(update), start);
+		auto g = rules_given_way_to<node_t>(rules, body(update), start);
 		REQUIRE( g.has_value() );
 		return g.value();
 	}
@@ -1537,8 +1537,8 @@ TEST_SUITE("[rules that give way to an update]") {
 	}
 
 	TEST_CASE("an output the update does not name goes with its part") {
-		const trefs running{ body("always (o1[t]:sbf = i2[t]:sbf && "
-			"([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))).") };
+		const tref running = body("always (o1[t]:sbf = i2[t]:sbf && "
+			"([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))).");
 		auto g = cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf = 0).");
 		CHECK( g.rules == names{ "o1", "o2" } );
 		CHECK( g.free == names{ "o2" } );
@@ -1547,28 +1547,18 @@ TEST_SUITE("[rules that give way to an update]") {
 	}
 
 	TEST_CASE("nothing gives way to an update that holds with the rules") {
-		const trefs running{ body("always o1[t]:sbf = 0.") };
+		const tref running = body("always o1[t]:sbf = 0.");
 		CHECK( cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf != 1).")
 			.rules.empty() );
 	}
 
 	TEST_CASE("the step a rule was settled at is no condition") {
-		const trefs running{ body("always (o1[0]:sbf = 1 && "
-			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).") };
+		const tref running = body("always (o1[0]:sbf = 1 && "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).");
 		auto g = cost(running, "always o1[t]:sbf = 0.");
 		CHECK( g.free.empty() );
 		REQUIRE( g.where != nullptr );
 		CHECK( same(g.where, "always o1[t-1]:sbf != 0.") );
-	}
-
-	// The part plays its first alternative that solves: the second gives way
-	// only where the first has no solution.
-	TEST_CASE("the alternative a step would play gives way") {
-		const trefs running{ body("always (i2[t]:sbf = 0 && o1[t]:sbf = 0)."),
-			body("always o1[t]:sbf = 1.") };
-		auto g = cost(running, "always o1[t]:sbf = 0.");
-		REQUIRE( g.where != nullptr );
-		CHECK( same(g.where, "always i2[t]:sbf != 0.") );
 	}
 
 	TEST_CASE("the text") {

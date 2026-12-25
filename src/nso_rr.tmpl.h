@@ -378,12 +378,15 @@ struct expansion_rules {
 		return has_shape(p, n, env, argument, equated);
 	}
 
-	// The rule that takes @p call, or why none does yet: `waits` and `open` name
-	// the first rule that the arguments leave in doubt. @p build gives the body
-	// of a rule for what its variables stand for, or nullptr at an index from
-	// which it would step back below 0, where the rule says nothing.
+	// The rules that may take @p call, the most specific first, up to one that
+	// surely does. @p build gives the body of a rule for what its variables stand
+	// for, or nullptr at an index from which it would step back below 0, where
+	// the rule says nothing. With @p first only the first of them.
 	template <typename build_t>
-	taker rule_of(tref call, build_t&& build) const {
+	std::vector<taker> takers_of(tref call, build_t&& build, bool first = false)
+		const
+	{
+		std::vector<taker> found;
 		for (size_t i : candidates(call)) {
 			subtree_map<node, tref> env;
 			std::vector<std::pair<tref, tref>> equated;
@@ -392,13 +395,22 @@ struct expansion_rules {
 			tref body = build(i, env);
 			if (!body) continue;
 			const rule_fit fit = fits(equated);
-			if (fit != rule_fit::no) return { fit, i, body };
+			if (fit != rule_fit::no) found.push_back({ fit, i, body });
+			if (fit == rule_fit::takes || (first && !found.empty())) break;
 		}
-		return {};
+		return found;
+	}
+
+	// The rule that takes @p call, or why none does yet: `waits` and `open` name
+	// the first rule that the arguments leave in doubt.
+	template <typename build_t>
+	taker rule_of(tref call, build_t&& build) const {
+		const auto found = takers_of(call, build, true);
+		return found.empty() ? taker{} : found.front();
 	}
 	// Whether a rule takes @p call. The body is built only to see whether the
 	// rule has one at the index of the call: its bound variables are not kept
-	// apart from those of the arguments, so it is given to nobody (take_call).
+	// apart from those of the arguments, so it is given to nobody (takers_of_call).
 	rule_fit fit_of(tref call) const {
 		return rule_of(call, [this](size_t i,
 			const subtree_map<node, tref>& env) {
@@ -564,14 +576,17 @@ struct expansion_pass {
 		return walk(apart);
 	}
 
-	// The rule that takes the call @p call alone, and its body there. Calls taken
-	// by one pass get the bound variables of a rule under the same ids.
-	typename expansion_rules<node>::taker take(tref call) {
+	// The rules that may take the call @p call alone, with @p first only the first of
+	// them, and their bodies there. Calls taken by one pass get the bound variables
+	// of a rule under the same ids.
+	std::vector<typename expansion_rules<node>::taker> takers(tref call,
+		bool first = false)
+	{
 		largest_id = std::max(largest_id, find_biggest_var_id<node>(call));
-		return rules.rule_of(call, [this](size_t i,
+		return rules.takers_of(call, [this](size_t i,
 			const subtree_map<node, tref>& env) {
 				return instantiate_body<node>(body_apart(i, env), env);
-			});
+			}, first);
 	}
 
 private:
@@ -701,14 +716,35 @@ private:
 	}
 };
 
-// The rule of @p rules that takes the call @p call, and its body at the arguments,
-// the bound variables of the body kept apart from the arguments.
+// The rules of @p rules that may take the call @p call, up to one that surely does,
+// and their bodies at the arguments, the bound variables of a body kept apart from
+// the arguments.
 template <NodeType node>
-typename expansion_rules<node>::taker take_call(
+std::vector<typename expansion_rules<node>::taker> takers_of_call(
 	const expansion_rules<node>& rules, tref call)
 {
 	expansion_round round;
-	return expansion_pass<node>(rules, round).take(call);
+	return expansion_pass<node>(rules, round).takers(call);
+}
+
+// The wrapped reference @p call with each argument replaced by what @p value gives
+// for it and its type, or nullptr where that is one.
+template <NodeType node>
+tref with_arguments(tref call, auto&& value) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	tref args = tt(call) | tt::only_child | tau::ref | tau::ref_args | tt::ref;
+	if (!args) return call;
+	trefs values;
+	for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+		const auto& arg = tau::get(args)[k];
+		tref v = value(arg.first(), arg.get_ba_type());
+		if (!v) return nullptr;
+		values.push_back(tau::get_typed(tau::ref_arg, v, arg.get_ba_type()));
+	}
+	subtree_map<node, tref> changes{
+		{ args, tau::get(tau::ref_args, values) }};
+	return rewriter::replace<node>(call, changes);
 }
 
 // One round of the expansion of @p n by @p rules (expansion_pass).
@@ -858,17 +894,8 @@ struct fixed_point_transformer {
 			| tt::ref;
 		if (!args || !tau::get(args).find_top(is<node, tau::ref>)
 			|| reaches_circular_value(args)) return n;
-		trefs expanded;
-		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
-			const auto& arg = tau::get(args)[k];
-			tref value = expand_term(arg.first());
-			if (!value) return nullptr;
-			expanded.push_back(tau::get_typed(tau::ref_arg, value,
-				arg.get_ba_type()));
-		}
-		subtree_map<node, tref> with_values{
-			{ args, tau::get(tau::ref_args, expanded) }};
-		return rewriter::replace<node>(n, with_values);
+		return with_arguments<node>(n,
+			[this](tref arg, size_t) { return expand_term(arg); });
 	}
 
 	// @p term with its calls expanded, the fixpoint calls first, as
@@ -1527,20 +1554,23 @@ result<void> refuse_letter_index(tref fm) {
 
 // The text of a formula with its calls written out: each replaced by the body of
 // the rule that takes it, as by hand, with nothing folded, so that no read is
-// dropped. T, or 0 for a value, stands for a call without a say: `p({7})` once the
-// text is `T || p({7})`.
+// dropped. T, or 0 for a value, stands for a call that has no say and no text:
+// `p({7})` once the text is `T || p({7})`, where p calls itself.
 //
-// A copy of the formula tells these calls. It is folded while the calls are written
-// out in rounds, the outermost first, and a call that is gone from it has no say. A
-// call that keeps its say and comes back to itself has no text: an error, as in
-// expand_until_settled. A call whose arguments tell no rule yet waits for the calls
+// A copy of the formula tells the calls without a say. It is folded while the calls
+// are written out in rounds, the outermost first, and a call that is gone from it has
+// no say. A call that keeps its say and comes back to itself has no text: an error, as
+// in expand_until_settled. A call whose arguments tell no rule yet waits for the calls
 // in them. One without a rule stays, with the calls in its arguments written out, and
 // so does one that asks for a fixed point.
 template <NodeType node>
 struct call_writer {
 	using tau = tree<node>;
 
-	explicit call_writer(const expansion_rules<node>& rules) : rules(rules) {
+	// @p circles says whether a call to be written out can come back to itself
+	call_writer(const expansion_rules<node>& rules, bool circles)
+		: rules(rules), circles(circles)
+	{
 		for (const auto& rule : rules.rules) free_names.insert(
 			rule.free_names.begin(), rule.free_names.end());
 	}
@@ -1605,6 +1635,8 @@ struct call_writer {
 
 private:
 	const expansion_rules<node>& rules;
+	const bool circles;
+	subtree_map<node, bool> endless; // by the call, whether it can come back
 	std::set<uint64_t> free_names; // of the bodies
 	// Whether a comparison can read a step that does not exist. What reads another
 	// step is folded only beside T or F then.
@@ -1661,24 +1693,38 @@ private:
 		return subtree_set<node>(ns.begin(), ns.end());
 	}
 
+	// Whether writing out @p c may have no end, as far as names and indexes tell.
+	bool can_come_back(tref c) {
+		if (!circles) return false;
+		const auto [it, fresh] = endless.try_emplace(c, false);
+		if (fresh) it->second = calls_can_come_back<node>(
+			rr<node>(rules.ordered, tau::geth(c)));
+		return it->second;
+	}
+
 	// What a round puts in place of the call @p c: the body of the rule that takes
 	// it, or @p c with a step made in its arguments where these tell no rule yet.
 	// @p say holds the calls beside @p c that have a say.
 	tref step(tref c, const subtree_set<node>& say, expansion_pass<node>& pass) {
 		if (left.contains(c)) return c;
 		const auto& t = tau::get(c);
-		if (!say.contains(c)) return t.is(tau::wff) ? tau::_T()
-			: tau::_0(t.get_ba_type());
-		if (const auto taken = pass.take(c); taken.fit == rule_fit::takes)
-			return binders_apart(taken.body);
+		auto nothing = [&t] { return t.is(tau::wff) ? tau::_T()
+			: tau::_0(t.get_ba_type()); };
+		const bool has_say = say.contains(c);
+		if (!has_say && can_come_back(c)) return nothing();
+		if (const auto taken = pass.takers(c, true);
+			!taken.empty() && taken[0].fit == rule_fit::takes)
+				return binders_apart(taken[0].body);
 		subtree_map<node, tref> steps;
 		for (tref a : ref_arg_terms<node>(unwrap_to_ref<node>(c))) {
 			const subtree_set<node> kept = set_of(calls(folded(a, false)));
 			for (tref b : calls(a)) steps.emplace(b, step(b, kept, pass));
 		}
 		const tref text = rewriter::replace<node>(c, steps);
-		if (tau::subtree_equals(text, c)) left.insert(c);
-		return text;
+		if (!tau::subtree_equals(text, c)) return text;
+		if (!has_say) return nothing();
+		left.insert(c);
+		return c;
 	}
 };
 
@@ -1694,12 +1740,11 @@ result<tref> calls_written_out(rr<node> defs) {
 	for (auto& [_, body] : defs.rec_relations) number(body);
 	number(defs.main);
 	defs = transform_ref_args_to_captures<node>(defs);
+	const bool circles = calls_can_come_back<node>(defs);
 	// a letter steps down for ever, `f[n]` to `f[n-1]`
-	if (auto letter = refuse_letter_index<node>(defs.main->get());
-		letter.has_error() && calls_can_come_back<node>(defs))
-			TAU_TRY_VOID(std::move(letter));
+	if (circles) TAU_TRY_VOID(refuse_letter_index<node>(defs.main->get()));
 	const auto rules = rules_of<node>(defs.rec_relations);
-	TAU_TRY(tref text, call_writer<node>(*rules)(defs.main->get()));
+	TAU_TRY(tref text, call_writer<node>(*rules, circles)(defs.main->get()));
 	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 

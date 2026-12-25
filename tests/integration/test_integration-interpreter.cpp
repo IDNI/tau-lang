@@ -802,10 +802,9 @@ TEST_SUITE("Execution") {
 		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
-	// The third update ties two outputs whose rules earlier updates changed for
-	// some inputs only: o2 or o3 is bounded by i4 where the rule before bounds it by
-	// i2 or i3.
-	TEST_CASE("u[t] = i1[t]: an update that ties two revised outputs") {
+	// An update that ties two outputs whose rules both gave way before, each
+	// where the inputs ask for it.
+	TEST_CASE("u[t] = i1[t]: tie_of_two_outputs_revised_before") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
 		strings i1_values = { "F", "always i4[t] & o2[t] = 0",
@@ -844,10 +843,10 @@ TEST_SUITE("Execution") {
 			"always o2[t]:tau = o3[t]:tau") );
 	}
 
-	// An update that contradicts the specification for some inputs only: both hold
-	// where the inputs allow it, and the update alone where they do not. The running
+	// An update that conflicts with the running rule for some inputs only: both
+	// hold where the inputs allow it, the update alone where they do not, and the
 	// specification says so without a quantifier.
-	TEST_CASE("u[t] = i1[t]: an update for some inputs has no quantifier") {
+	TEST_CASE("u[t] = i1[t]: rule_that_gives_way_for_some_inputs") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
@@ -874,7 +873,7 @@ TEST_SUITE("Execution") {
 		CHECK( running.find("all ") == std::string::npos );
 	}
 
-	// Updates that contradict the specification one after the other keep it small.
+	// The specification of a run stays short however many updates conflict with it.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = i2[t]).");
 		strings i1_values = { "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'",
@@ -897,9 +896,9 @@ TEST_SUITE("Execution") {
 		CHECK( maybe_i.value().current_spec().size() < 1000 );
 	}
 
-	// Each update is about o1 where i3 is, which is everywhere here: the newest one
-	// holds and what is left of the older ones beside it.
-	TEST_CASE("u[t] = i1[t]: three updates of one bounded output") {
+	// Three updates of one output: o1 is 0 from step 2 on, the complement of i2 at
+	// steps 4 and 5, and 0 again.
+	TEST_CASE("u[t] = i1[t]: three updates of one output") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
 		strings i1_values = { "F", "always i3[t] & o1[t] = 0", "F",
 			"always i3[t] & o1[t] = i3[t] & i2[t]'",
@@ -919,7 +918,6 @@ TEST_SUITE("Execution") {
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
 		REQUIRE( maybe_i.has_value() );
-		// 0 from step 2 on, i2' at steps 4 and 5, then 0
 		CHECK( o1->get_values()
 			== strings{ "F", "F", "F", "F", "T", "F", "F", "F" } );
 	}

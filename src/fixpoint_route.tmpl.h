@@ -1009,9 +1009,8 @@ result<tref> widened(tref fm) {
 template <NodeType node>
 bool can_take_long(tref q) {
 	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
-		const auto type = get_ba_type_name<node>(find_ba_type<node>(n));
-		return type.has_value() && type.value().starts_with("bv[")
-			&& std::stoi(type.value().substr(3)) <= 4; });
+		const size_t width = pack_modular_width<node>(find_ba_type<node>(n));
+		return width && width <= 4; });
 }
 
 // A number quantified over time that one value stands for. `ex n S(n)` picks n
@@ -3034,8 +3033,11 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	for (tref part : games) {
 		if (!played || v == fixpoint_verdict::unrealizable) break;
 		std::shared_ptr<data_game_strategy<node>> strategy;
-		TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
-			exported ? &strategy : nullptr, exported));
+		{
+			const machine_chooses_scope chooses;
+			TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
+				exported ? &strategy : nullptr, exported));
+		}
 		// the verdict does not need the machine asked for beside it
 		if (exported && v == fixpoint_verdict::not_taken) {
 			strategy = nullptr;
@@ -3193,6 +3195,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 	const ltl_part_scope parts(games.size() > 1);
 	bool traced = games.size() == 1 || fr::every_game_made<node>(games, true);
 	std::ostringstream text;
+	const machine_chooses_scope chooses;
 	for (size_t i = 0; traced && i < games.size(); ++i) {
 		if (games.size() > 1)
 			text << (i ? "\n" : "") << "Part " << i + 1 << " of "

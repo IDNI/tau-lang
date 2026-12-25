@@ -3137,7 +3137,7 @@ add_multiline_repl_test(revision_pointwise-older_kept_where_two_updates_meet_bes
 	REQUIRES bv)
 # the newest update has a goal, about an output of its own
 add_multiline_repl_test(revision_pointwise-newer_not_broken_for_what_an_update_needs_beside_a_goal_of_another_output
-	"o5\\[5\\] := 0"
+	"o5\\[3\\] := 1.*o7\\[4\\] := 1.*o5\\[5\\] := 0"
 	STDIN "run 9 steps ${_u_takes} && G (o5[t]:bv[1] = i2[t]:bv[1]) && G (o8[t]:bv[1] = i2[t]:bv[1]) && G ([t = 2] -> o6[t]:bv[1] = 1)\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i2[t]:bv[1] = 0)\\n0\\nF\\n0\\nG (o6[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1) && F (o9[t]:bv[1] = 1)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
@@ -3320,5 +3320,13 @@ goal_beside_a_choice(and_the_next_update
 string(REPLACE "~" "[t]:bv[3]" _updates "${_u_takes} && G (o4~ = {3}:bv[3]) && G (o2~ = {1}:bv[3])\\nG (o1~ = {2}:bv[3])\\nG (o1~ = o2~)\\nG (o2~ = {4}:bv[3]) && F (o4~ = {5}:bv[3])")
 add_multiline_repl_test(revision_pointwise-goal_beside_a_choice_is_met
 	"o4\\[[345]\\] := 5" STDIN "run 6 steps ${_updates}\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# With o2 at 1 or 3 the second rule has a comparison that reads no stream. It says
+# nothing about any step, and the update is made at once (it did not end).
+add_multiline_repl_test(revision_pointwise-a_comparison_that_reads_nothing
+	"o1\\[2\\] := [{ ]*1.*o2\\[2\\] := [{ ]*1.*o1\\[3\\] := [{ ]*1.*o2\\[3\\] := [{ ]*1"
+	STDIN "i0:tau := in console. run 4 steps (always u[t]:tau = i0[t]:tau) && (always {1}:bv[2] + (o2[t]:bv[2] & {2}:bv[2]) = o2[t]:bv[2]) && (always ([t > 0] -> (o1[t-1]:bv[2] ^ o1[t-1]:bv[2] * o2[t]:bv[2]) < o2[t]:bv[2]))\\nF\\nalways o1[t]:bv[2] != {0}:bv[2]\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
