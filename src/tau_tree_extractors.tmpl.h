@@ -3430,29 +3430,32 @@ call_definitions<node> called_definitions(tref fm,
 	return out;
 }
 
-// The definitions @p fm states (a specification) and the registered ones.
+// The rules a time check reads, whether it is checking the scope of a
+// clause or its start. Only a text that adds rules needs a copy of the
+// session's table of positions.
 template <NodeType node>
-call_definitions<node> stated_and_registered_definitions(tref fm) {
+static call_definitions<node> definitions_read_by_calls(tref fm,
+	const call_definitions<node>& stated = {})
+{
 	using tau = tree<node>;
-	call_definitions<node> out;
-	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
-			out.emplace_back(h, tau::get(d)[1].get());
-	for (const auto& rule :
-		definitions<node>::instance().get_sym_defs())
-			if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-				out.emplace_back(h, rule.second->get());
-	return out;
-}
-
-// Of the definitions @p fm states (a specification) and the registered
-// ones, those @p fm calls (called_definitions).
-template <NodeType node>
-static call_definitions<node> definitions_of_calls(tref fm) {
-	using tau = tree<node>;
-	if (tau::get(fm).find_top(is<node, tau::ref>) == nullptr) return {};
-	return called_definitions<node>(fm,
-		stated_and_registered_definitions<node>(fm));
+	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	const auto& session = definitions<node>::instance();
+	const trefs own = tau::get(fm).select_all(is<node, tau::rec_relation>);
+	auto called = [fm](const rewriter::rules& rules) {
+		call_definitions<node> all;
+		for (const auto& [head, body] : rules)
+			if (tref h = unwrap_to_ref<node>(head->get()))
+				all.emplace_back(h, body->get());
+		return called_definitions<node>(fm, all);
+	};
+	if (own.empty() && stated.empty()) return called(session.get_sym_defs());
+	auto known = session.placed();
+	for (tref d : own)
+		if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
+			known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
+	for (const auto& [head, body] : stated)
+		known.put({ tau::geth(head), tau::geth(body) });
+	return called(known.rules);
 }
 
 // Whether @p c calls, directly or through another definition of @p defs, a
@@ -3515,7 +3518,7 @@ template <NodeType node>
 tref scope_bare_clauses(tref fm) {
 	if (!fm) return fm;
 	subtree_map<node, tref> changes;
-	const call_definitions<node> defs = definitions_of_calls<node>(fm);
+	const call_definitions<node> defs = definitions_read_by_calls<node>(fm);
 	// The body of a definition is a wff too, but it acquires its scope at the
 	// call site: wrapping its bare conjuncts here would fix them as `G` at
 	// every call, even under `F`.
@@ -5711,7 +5714,7 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	// in a formula read whole: refused.
 	if (bare_past) {
 		const call_definitions<node> defs =
-			definitions_of_calls<node>(fm);
+			definitions_read_by_calls<node>(fm);
 		for (tref c : conjuncts)
 			if (calls_future_definition<node>(c, defs))
 				return r.with_error(code::unsupported_operation,
@@ -7125,29 +7128,6 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	for (size_t i = 1; i < out.size(); ++i)
 		all = tau::build_wff_and(all, out[i]);
 	return r.with_value(all);
-}
-
-// The definitions @p fm calls (called_definitions), among those it is read
-// with: the registered ones, with its own and then those of @p stated put in
-// as tau_spec puts them (placed_definitions), so that a specification's own
-// definition of a head wins over the session's.
-template <NodeType node>
-static call_definitions<node> definitions_read_by_calls(tref fm,
-	const call_definitions<node>& stated)
-{
-	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	placed_definitions<node> known = definitions<node>::instance().placed();
-	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
-			known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
-	for (const auto& [head, body] : stated)
-		known.put({ tau::geth(head), tau::geth(body) });
-	call_definitions<node> all;
-	for (const auto& [head, body] : known.rules)
-		if (tref h = unwrap_to_ref<node>(head->get()); h)
-			all.emplace_back(h, body->get());
-	return called_definitions<node>(fm, all);
 }
 
 // Whether a call of one of @p called says something else at another step
