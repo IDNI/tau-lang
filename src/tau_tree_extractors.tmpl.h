@@ -348,6 +348,14 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 						if (a.has_child() && a[0].has_child()
 							&& deferred->contains(a[0].first())) continue;
 					}
+					// what each argument that disagrees has to be; by its
+					// place, since a bound name is not the one typed
+					std::string wanted;
+					for (size_t j = i; j < args.size(); ++j)
+						if (norm(args[j]) != norm(fs.types[j]))
+							wanted += (wanted.empty() ? "argument " : ", argument ")
+								+ std::to_string(j + 1) + " as :"
+								+ type_name(norm(fs.types[j]));
 					std::string where = caller
 						? "the definition " + truncate_for_message(
 							definition(caller->first->get(),
@@ -362,7 +370,7 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 						+ truncate_for_message(
 							definition(fs.head, fs.body))
 						+ " takes " + type_name(norm(fs.types[i]))
-						+ "; the call disagrees with the argument types of its definition and can never match; type the arguments and the definition's parameters the same way",
+						+ "; the call disagrees with the argument types of its definition and can never match; write " + wanted,
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(call))},
 						 {label::expected, truncate_for_message(
