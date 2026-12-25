@@ -1240,6 +1240,28 @@ loop_between_two_undefined_values
 	> r[0](x:bv[2], y:bv[2]):bv[2] := q(x):bv[2]. r[n](x:bv[2], y:bv[2]):bv[2] := r[n-1](y, x)
 	> normalize r({0}:bv[2], {1}:bv[2]) fallback 0
 
+# A function called alone is a term inside the wrapper of a formula. Its fixed
+# point is that of the term; the wrapper is no second call.
+fixed_point_of_a_function_called_alone
+	right text %1: 1:sbf\n
+	> r[0](x:sbf):sbf := x
+	> r[n](x:sbf):sbf := r[n-1](x)
+	> normalize r(1:sbf)
+
+function_called_alone_whose_body_is_a_fixed_point
+	right text %1: \{ 2 \}:bv\[4\]\n
+	> r[0](x:bv[4]):bv[4] := x
+	> r[n](x:bv[4]):bv[4] := r[n-1](x)
+	> g(x:bv[4]):bv[4] := r(x)
+	> normalize g({2}:bv[4])
+
+# The steps are 1 and 0 in turn.
+function_called_alone_that_ends_in_its_fallback
+	right text %1: 0:sbf\n
+	> r[0](x:sbf):sbf := x
+	> r[n](x:sbf):sbf := r[n-1](x')
+	> normalize r(1:sbf) fallback 0
+
 # k may read a stream once it is defined: 0 at one step and 1 at another.
 eventually_of_an_undefined_call_and_of_its_negation
 	open
