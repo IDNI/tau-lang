@@ -528,7 +528,10 @@ struct term_typer {
 		const auto& other = segs[b].inputs;
 		inputs.insert(inputs.end(), other.begin(), other.end());
 		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
-		set_type(a, segs[b].type, segs[b].source ? segs[b].source : what);
+		// The occurrence joining the segments is where their types
+		// must agree. Keep the earlier source when inheriting a type.
+		set_type(a, segs[b].type, !segs[a].type && segs[b].source
+			? segs[b].source : what);
 	}
 
 	// ---- reading the term ------------------------------------------

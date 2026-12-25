@@ -728,6 +728,11 @@ std::variant<tref, inference_error, parse_error> update_tref(
 	if (auto e = std::get_if<inference_error>(&resolved)) return *e;
 	if (auto e = std::get_if<parse_error>(&resolved)) return *e;
 	auto type = std::get<std::optional<size_t>>(resolved);
+	// Keep a written family on a variable until a round supplies its
+	// parameter. Dropping it now hides the unfinished type in a refusal.
+	if (type && *type && type_needs_param<node>(*type)
+		&& is<node, tree<node>::variable>(n)
+		&& get_effective_ba_type<node>(n) == *type) return n;
 	return type ? update_tref<node>(n, type.value()) : n;
 }
 
@@ -1502,13 +1507,17 @@ void inference_error_message(
 		if (inference_err.other && unknown(inference_err.expected))
 			return emit(code::type_error, unknown_type_message(
 				element_of(inference_err.other), expected));
-		// the element that gave the expected type, when one did
-		const std::string source = inference_err.other
+		// An operator's domain or range names the position of the
+		// offending term. An ordinary source is another term.
+		const std::string part = inference_err.other
+			? second_order::operator_part<node>(inference_err.other) : "";
+		const std::string source = inference_err.other && part.empty()
 			? " (" + element_of(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
+			+ (part.empty() ? "" : " as " + part)
 			+ ", expected " + expected + ", found " + found + source
 			// without another element one name has two types, and no cast
 			// helps

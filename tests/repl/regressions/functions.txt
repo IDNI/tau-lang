@@ -662,3 +662,8 @@ no_function_has_an_atom_at_1_over_sbf
 function_with_an_atom_at_1_over_bitvectors
 	right T
 	> sat ex f:bf[1]<bv[2]> all x:bv[2] (f(1) != 0 && (x & f(1) = 0 || x' & f(1) = 0))
+
+# The first algebra declared for h fixes the type of its argument.
+operator_conflict_names_the_domain
+	right text the argument of the operator h, expected :bv\[2\], found :sbf
+	> sat ex h:hemi<bv[2],sbf> h({p}:sbf) = 0
