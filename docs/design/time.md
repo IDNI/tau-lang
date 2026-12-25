@@ -27,8 +27,9 @@ Three rules:
    step 0, and a `t` under no temporal operator is refused.
 3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
    at that step, a truth value of its own. The specification is accepted only when no
-   choice of these values changes its truth. (The check is a little stricter than
-   that: it asks that the comparison drops out by the time constraints around it.)
+   choice of these values changes its truth. (`sat`, `unsat`, `valid`, `realizable`
+   and `unrealizable` ask just that. The check of the others is stricter: the
+   comparison has to drop out by the time constraints around it.)
 
 ## Why it is done this way
 
@@ -74,10 +75,18 @@ one place to be right. The cost is a longer formula when K is large, so more tha
 16384 steps are refused. `valid` decides the negation of its formula, so the pass starts
 that one, with the negation moved into its statements, and negates the result back.
 
-**`sat`, `unsat` and `valid` can say more than `realizable`.** They may meet a
-comparison that stays open and still have an answer that every choice shares, `F`
-for `sat` or `T` for `valid`. They bound each open comparison by its polarity and
-accept only that answer.
+**A verdict needs at most two questions, a run needs the formula itself.** Every open
+comparison is read with a known polarity, so there is a weakest formula W and a
+strongest one S, and every choice lies between them. `F` for W is the answer of `sat`
+and `realizable` for every choice, and `T` for S that of `valid`. Else the choices agree
+exactly when `W && !S` holds on no trace. That is the question `valid (B || !B)` for the
+formula B as typed: the pass that starts it gives the comparisons of B and of its
+negation marks of their own, and with all marks at their strongest it is `S || !W`. Then
+the first verdict is the answer. (`sat` cannot ask it: its F may be the doing of an
+input.) A formula without such a read pays for neither
+question. That the verdicts for W and for S are equal is not enough: two traces can
+make up for each other, and the rule speaks of the truth on each trace. `run` and the
+other commands take a formula and no verdict, so they keep refusing.
 
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a

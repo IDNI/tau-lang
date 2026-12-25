@@ -1006,16 +1006,17 @@ struct start_reads_at_zero_scope {
 };
 
 /// A comparison that reads before step 0 at a fixed step where the start at
-/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a
-/// sat, unsat or valid command takes. The comparison as written gets one
-/// truth value of its own there (README "Lookback initialization"). The
+/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a sat,
+/// unsat, valid, realizable or unrealizable command takes. The comparison as
+/// written gets one truth value of its own there (README "Lookback initialization"). The
 /// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
 /// zero_open_marks, at a place of known polarity in a formula whose
 /// statements are in negation normal form. The command fixes each mark to
-/// the value that makes the formula strongest (valid) or weakest (sat,
-/// unsat) and accepts only the verdict that then holds for every choice:
-/// T for valid and unsat, F for sat. Any other verdict is refused, naming
-/// every read left open. The command knows a mark by the name of its
+/// the value that makes the formula strongest (valid) or weakest (the others).
+/// A verdict that then holds for every choice stands: T for valid, unsat and
+/// unrealizable, F for sat and realizable. Any other stands when no choice
+/// changes the truth of the formula on a trace, which is a question of its own,
+/// and is refused otherwise, naming every read left open. The command knows a mark by the name of its
 /// stream (name), which the passes after this one keep, and not by the
 /// tree the pass built, which a later pass of the parse may rebuild. The
 /// name is reserved (is_reserved_stream_name): a stream the command names

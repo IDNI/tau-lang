@@ -2452,22 +2452,27 @@ left: each comparison says itself whether the step it reads exists (see
    takes the fixed steps up to the deepest lookback of the whole formula.
    So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
    && o1[t] != o1[t-1]))` is `T`.
-7. **A missing sample in `sat`, `unsat` and `valid`.** A comparison that
-   still reads a missing sample at a fixed step after the folding of 2,
-   where it is read under `!`, `&&`, `||`, `->` or a quantifier,
-   keeps a truth value of its own there. The command fixes it to the
-   value that makes the formula strongest (`valid`) or weakest (`sat`,
-   `unsat`), and accepts only the verdict that then holds for every
-   choice: `T` for `valid` and `unsat`, `F` for `sat`. Any other verdict
-   is refused, naming every read left open. So `valid (always (o2[t] = 1 && o1[t-2] =
+7. **A missing sample in `sat`, `unsat`, `valid`, `realizable` and
+   `unrealizable`.** A comparison that still reads a missing sample at a
+   fixed step after the folding of 2, where it is read under `!`, `&&`,
+   `||`, `->` or a quantifier, keeps a truth value of its own there. The
+   command fixes it to the value that makes the formula strongest
+   (`valid`) or weakest (the others). A verdict that then holds for every
+   choice is given at once: `T` for `valid`, `unsat` and `unrealizable`,
+   `F` for `sat` and `realizable`. For any other verdict the command asks
+   whether a choice changes the truth of the formula on some trace. If
+   none does, the verdict stands; else it is refused, naming every read
+   left open. So `realizable always (([t >= 1] || i1[t] = 0) && (sometimes
+   o1[t-1] = 1))` is `F`: the environment picks `i1[0]`, whatever `o1[t-1]`
+   reads at step 0. `valid (always (o2[t] = 1 && o1[t-2] =
    o1[t-2])) -> (always o2[t] = 1)` is `T`: on every trace, whatever
    `o1[t-2] = o1[t-2]` reads at steps 0 and 1, either `o2` is 1 at every
    step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is
    refused: on a constant trace it holds exactly when the value chosen
    for `o1[t-1]` at step 0 makes the comparison false. `valid (always
-   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
-   formula taken through a history reference, refuse such a read as 2
-   says.
+   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, a file,
+   and a formula taken through a history reference refuse such a read as
+   2 says.
 8. **Any other temporal statement beside a read back**: an `until`,
    `release` or `weak_until`, a past operator, and temporal operators over
    each other, also under a negation. The steps before the deepest lookback
@@ -2476,7 +2481,7 @@ left: each comparison says itself whether the step it reads exists (see
    a stream that remembers the step before: `realizable (always (i1[t] = 1
    -> (sometimes o1[t] = 1))) && (always ([t > 0] -> o2[t] = o1[t-1]))` is
    `T`. A comparison that reads before step 0 must drop out as in 2, and is
-   read as in 7 by `sat`, `unsat` and `valid`: `realizable
+   read as in 7 by the commands named there: `realizable
    (o1[t-1] = 1) until (o2[t] = 1)` is refused, since at step 0 it depends
    on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes

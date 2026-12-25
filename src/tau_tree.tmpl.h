@@ -775,10 +775,11 @@ void warn_reads_outside_trace(tref fm, R& r, bool past_end,
  * a delayed statement reads back. A shared delay makes a rule beside one that
  * reads ahead speak of a step already played, and an update at that step takes
  * it away. @p fm itself when it takes no updates (it has no stream `u`), reads
- * nothing ahead or still holds a call.
+ * nothing ahead or still holds a call. With @p mark a read before step 0 that
+ * stays open becomes a mark (zero_open_mark) and does not refuse the formula.
  */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm);
+result<tref> keep_rule_steps_for_updates(tref fm, bool mark = false);
 
 /**
  * @brief The formula @p fm, which a decision or a run takes over infinite

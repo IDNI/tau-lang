@@ -2816,6 +2816,72 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	return true;
 }
 
+// Whether @p x is the stream of a mark (zero_open_mark), by its name: the passes
+// after the one that gave it may rebuild its tree, but keep its name.
+template <NodeType node>
+bool is_mark_of_open_read(tref x) {
+	return is_io_var<node>(x)
+		&& get_var_name<node>(x).starts_with(zero_open_mark_prefix);
+}
+
+// The formula @p fm with each mark, the truth value of a comparison that reads
+// before step 0, at the value that makes it strongest or weakest, by the polarity
+// it is read with. The reads go to @p open. Null when a stream has the name of a
+// mark and is none of this command line.
+template <NodeType node>
+tref marks_at_bound(tref fm, bool strongest, std::vector<zero_open_mark>& open) {
+	using tau = tree<node>;
+	subtree_map<node, tref> fixed;
+	// the marks by name, and the reads already named, each found in constant or
+	// logarithmic time: a formula may hold a mark for each step before its
+	// lookback
+	std::unordered_map<std::string, size_t> by_name;
+	for (size_t i = 0; i < zero_open_marks.size(); ++i)
+		by_name.emplace(zero_open_marks[i].name, i);
+	std::set<std::pair<std::string, long long>> listed;
+	for (tref b : tau::get(fm).select_all([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& t[0].child_is(tau::io_var)
+			&& is_mark_of_open_read<node>(t.first()); }))
+	{
+		const auto at = by_name.find(get_var_name<node>(
+			tau::get(b).first()));
+		if (at == by_name.end()) return nullptr;
+		const zero_open_mark& m = zero_open_marks[at->second];
+		if (listed.emplace(m.read, m.step).second) open.push_back(m);
+		const size_t type = tau::get(b).get_ba_type();
+		fixed[b] = strongest != m.positive ? tau::_1(type) : tau::_0(type);
+	}
+	return fixed.empty() ? fm : rewriter::replace<node>(fm, fixed);
+}
+
+// The formula B that the command @p command takes, as typed, as `B || !B`, read as
+// the formula of a command `valid`: B and its negation have marks of their own
+// then. With all of them at their strongest it is valid exactly when on no trace
+// one choice of truth values makes B true and another makes it false. (`sat` would
+// not do: it asks for outputs that meet every input.)
+template <NodeType node>
+result<tref> or_its_negation_at_strongest(tref command) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	const defer_past_forward_shift_scope defer;
+	const start_reads_at_zero_scope as_a_line;
+	tref typed = (tt(command) | tt::only_child)[1].get();
+	tref fm = tau::get(typed).is(tau::spec)
+		? tt(typed) | tau::main | tt::first | tt::ref : typed;
+	tref main = tau::get(fm).is(tau::ref) ? build_wff_ref<node>(fm) : fm;
+	main = tau::build_wff_or(main, tau::build_wff_neg(main));
+	TAU_TRY(tref line, shift_forward_references<node>(tau::get(tau::cli,
+		tau::get(tau::cli_command, tau::get(tau::valid_cmd, fm == typed
+			? main : rewriter::replace<node>(typed, fm, main))))));
+	std::vector<zero_open_mark> open;
+	return r.with_value(marks_at_bound<node>(canonize_quantifier_ids<node>(
+		tau::get(line)[0][0].first()), true, open));
+}
+
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2824,28 +2890,12 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// as written: folding and expansion may drop a free variable
 	if (reject_free_variables(n[1].get(), !spec)) return nullptr;
 	tref arg = n[1].get();
-	// A read before step 0 that the start at step 0 left in a formula sat,
-	// unsat or valid takes stands as a mark (zero_open_mark), the
-	// comparison it replaces with a truth value of its own. Each mark is
-	// fixed to the value that makes the formula strongest for valid and
-	// weakest for sat and unsat, by the polarity it is read with. A T of
-	// valid then holds for every choice, and so do an F of sat and a T of
-	// unsat: no choice changes the truth, as the rule asks. Any other
-	// verdict could depend on a choice, and is refused naming the reads.
-	// A mark is known by the name of its stream (zero_open_mark::name),
-	// one the pass gave it for this command line: the passes after it may
-	// rebuild its tree, but keep its name. A stream the command names with
-	// the prefix of a mark as written is the user's: it is refused as any
-	// reserved name is, before a mark could stand for it.
 	const auto kind = n | tt::nt;
-	std::optional<bool> only;
+	tref written = cmd_before_shift_ ? cmd_before_shift_ : cmd_as_written_;
 	std::vector<zero_open_mark> open_reads;
-	if (tau::get(arg).find_top([](tref x) {
-		return is_io_var<node>(x) && get_var_name<node>(x).starts_with(
-			zero_open_mark_prefix); }))
-	{
-		tref written = cmd_before_shift_ ? cmd_before_shift_
-			: cmd_as_written_;
+	if (tau::get(arg).find_top(is_mark_of_open_read<node>)) {
+		// A stream the command names with the prefix of a mark as written
+		// is the user's: refused as any reserved name is.
 		if (written) {
 			if (auto named = reserved_stream_refusal<node>(written);
 				!named.has_value())
@@ -2853,64 +2903,53 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 				fail(named);
 				return nullptr;
 			}
+			arg = marks_at_bound<node>(arg, kind == tau::valid_cmd,
+				open_reads);
 		}
-		const bool strongest = kind == tau::valid_cmd;
-		const bool bounds = written && (strongest
-			|| kind == tau::sat_cmd || kind == tau::unsat_cmd);
-		bool unknown = false;
-		subtree_map<node, tref> fixed;
-		// the marks by name, and the reads already named, each found in
-		// constant or logarithmic time: a formula may hold a mark for
-		// each step before its lookback
-		std::unordered_map<std::string, size_t> by_name;
-		for (size_t i = 0; i < zero_open_marks.size(); ++i)
-			by_name.emplace(zero_open_marks[i].name, i);
-		std::set<std::pair<std::string, long long>> listed;
-		for (tref b : tau::get(arg).select_all([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::bf) && t.child_is(tau::variable)
-				&& t[0].child_is(tau::io_var)
-				&& get_var_name<node>(t.first()).starts_with(
-					zero_open_mark_prefix); }))
-		{
-			const auto at = by_name.find(get_var_name<node>(
-				tau::get(b).first()));
-			if (!bounds || at == by_name.end()) {
-				unknown = true;
-				break;
-			}
-			const zero_open_mark& m = zero_open_marks[at->second];
-			if (listed.emplace(m.read, m.step).second)
-				open_reads.push_back(m);
-			// valid: the comparison read positively is F, one read
-			// under a negation T; sat and unsat the other way round
-			const size_t type = tau::get(b).get_ba_type();
-			fixed[b] = strongest != m.positive ? tau::_1(type)
-				: tau::_0(type);
-		}
-		if (unknown) {
+		if (!written || !arg) {
 			print_error(code::unsupported_operation, "a read before "
 				"step 0 is not supported yet in this formula, as every "
 				"statement starts at step 0");
 			return nullptr;
 		}
-		if (!fixed.empty()) {
-			arg = rewriter::replace<node>(arg, fixed);
-			only = kind != tau::sat_cmd;
-		}
 	}
-	tref value = [&] {
+	auto read = [&](tref fm, bool validity) {
 		// a stored formula, and the calls applied here, are read as the
 		// negation valid decides reads them
 		std::optional<validity_asked_scope> asked;
-		if (kind == tau::valid_cmd) asked.emplace();
-		return get_spec_as_written(arg, true);
-	}();
+		if (validity) asked.emplace();
+		return get_spec_as_written(fm, true);
+	};
+	tref value = read(arg, kind == tau::valid_cmd);
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
-	if (only && res.value() != only.value()) {
+	// Whether a choice for the open reads can change the truth of the formula
+	// on a trace, as it can when its negation cannot be started; nothing when
+	// an error was printed.
+	auto a_choice_matters = [&]() -> std::optional<bool> {
+		if (!cmd_before_shift_) return true;
+		tref either = or_its_negation_at_strongest<node>(cmd_before_shift_)
+			.value_or(nullptr);
+		if (!either) return true;
+		either = read(either, true);
+		if (!either || reject_unsupported_spec(either)) return {};
+		auto agree = tau_api::valid(either);
+		print_benchmarks(agree);
+		if (!agree.has_value()) { fail(agree); return {}; }
+		return !agree.value();
+	};
+	// The strongest formula implies the weakest. So F for the weakest is the
+	// answer of sat and realizable for every choice, T that of unsat and
+	// unrealizable, and T for the strongest that of valid. Any other verdict
+	// stands when no choice matters, and is refused otherwise.
+	const bool every_choice = open_reads.empty() || res.value()
+		!= (kind == tau::sat_cmd || kind == tau::realizable_cmd);
+	const std::optional<bool> matters = every_choice
+		? std::optional<bool>(false) : a_choice_matters();
+	if (!matters) return nullptr;
+	if (*matters) {
 		// every read the formula left open: any of them may decide it
 		std::string reads;
 		long long deepest = 0;
@@ -2928,8 +2967,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			+ (open_reads.size() == 1 ? "it" : "them") + " there: every "
 			"statement starts at step 0, and a stream has no value "
 			"before it. "
-			+ cover_read_advice<node>(cmd_before_shift_
-				? cmd_before_shift_ : cmd_as_written_, deepest));
+			+ cover_read_advice<node>(written, deepest));
 		return nullptr;
 	}
 	print_warnings(res.report());

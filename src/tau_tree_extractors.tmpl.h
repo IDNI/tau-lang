@@ -6172,11 +6172,12 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   a `F B` under `||` takes the instances 0 to K-1 and `[t > K-1]`, so
 //   that its truth is the same from any start up to K, and a U, R or W
 //   there is written out (zero_unroll).
-// - In a formula that only sat, unsat or valid take, a comparison that
-//   still reads before step 0 at a fixed step, where its polarity is
-//   known, becomes a mark (zero_open_mark) instead of a refusal. The
-//   command fixes each mark to the bound of its polarity and accepts only
-//   the verdict that holds for every choice (repl_evaluator::verdict_cmd).
+// - In a formula that only sat, unsat, valid, realizable or unrealizable
+//   take, a comparison that still reads before step 0 at a fixed step,
+//   where its polarity is known, becomes a mark (zero_open_mark) instead
+//   of a refusal. The command fixes each mark to the bound of its polarity
+//   and accepts the verdict when it holds for every choice
+//   (repl_evaluator::verdict_cmd).
 // - A formula with no temporal operator is an invariant B, which the engine
 //   reads from step K on: it becomes the instances of B at the fixed steps
 //   0 to K-1 and B, with the same refusal.
@@ -7801,14 +7802,14 @@ static tref lone_calls_as_formulas(tref fm) {
 
 /** @internal @copydoc keep_rule_steps_for_updates @endinternal */
 template <NodeType node>
-result<tref> keep_rule_steps_for_updates(tref fm) {
+result<tref> keep_rule_steps_for_updates(tref fm, bool mark) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_value(fm);
 	tref alone = delay_alone_for_updates<node>(fm);
 	if (alone == fm) return r.with_value(fm);
 	// no call is left in it: with one it would be fm
-	return start_reads_at_zero<node>(alone, {});
+	return start_reads_at_zero<node>(alone, {}, mark);
 }
 
 /** @internal @copydoc start_at_step_zero @endinternal */
@@ -7999,10 +8000,10 @@ result<tref> shift_forward_references(tref fm) {
 	// finite traces needs none of it (guard_reads_outside_trace). A command
 	// that takes a call alone
 	// (`sat p()`) takes the formula the call stands for: the call, written
-	// as a formula, goes to @p calls. A formula only sat, unsat or valid
-	// take goes to @p marked too: a read before step 0 that does not drop
-	// out may stay in it as a mark, which the command bounds
-	// (zero_open_mark).
+	// as a formula, goes to @p calls. A formula that only sat, unsat, valid,
+	// realizable or unrealizable take goes to @p marked too: a read before
+	// step 0 that does not drop out may stay in it as a mark, which the
+	// command bounds (zero_open_mark).
 	auto zero_starts = [&](tref f, trefs* calls = nullptr,
 		std::set<tref>* marked = nullptr)
 	{
@@ -8033,9 +8034,9 @@ result<tref> shift_forward_references(tref fm) {
 				else if (v == "infinite" || v.empty()) finite = false;
 				continue;
 			}
-			const bool bounds = tau::get(cmd).is(tau::sat_cmd)
-				|| tau::get(cmd).is(tau::unsat_cmd)
-				|| tau::get(cmd).is(tau::valid_cmd);
+			const bool bounds = is<node>({ tau::sat_cmd, tau::unsat_cmd,
+				tau::valid_cmd, tau::realizable_cmd,
+				tau::unrealizable_cmd })(cmd);
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))
@@ -8191,24 +8192,21 @@ result<tref> shift_forward_references(tref fm) {
 		tref z = w;
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
-			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
-				marked.contains(w)));
-			if (!marked.contains(w)) {
-				// A rule keeps its step under an update whether it
-				// has a name or not. The calls the start left are
-				// expanded later on a command line and in a
-				// specification that states definitions, and the
-				// question is asked again then
-				// (nso_rr_apply_to_run).
-				const bool expanded_later =
-					defer_past_forward_shift || at_call_site;
-				TAU_TRY(tref text, expanded_later
-					? calls_written_for_start<node>(w, stated)
-					: calls_written_for_updates<node>(w, stated));
-				TAU_TRY(tref alone,
-					keep_rule_steps_for_updates<node>(text));
-				if (alone != text) z = alone;
-			}
+			const bool mark = marked.contains(w);
+			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));
+			// A rule keeps its step under an update whether it has a
+			// name or not. The calls the start left are expanded later
+			// on a command line and in a specification that states
+			// definitions, and the question is asked again then
+			// (nso_rr_apply_to_run).
+			const bool expanded_later =
+				defer_past_forward_shift || at_call_site;
+			TAU_TRY(tref text, expanded_later
+				? calls_written_for_start<node>(w, stated)
+				: calls_written_for_updates<node>(w, stated));
+			TAU_TRY(tref alone,
+				keep_rule_steps_for_updates<node>(text, mark));
+			if (alone != text) z = alone;
 		}
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
