@@ -837,7 +837,7 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 		if (reject_unsupported_spec(hd->get())) return false;
 	auto called = definitions_for(main);
 	const bool ok = called.has_value();
-	if (ok) for (const htref& d : called.value()) spec.add(d->get());
+	if (ok) spec.add_session_relations(called.value());
 	if (!std::ranges::empty(called.report().nodes())) {
 		if (failure) failure->append(std::move(called).report());
 		else if (ok) print_warnings(called.report());

@@ -47,6 +47,12 @@ For instance, with a local `p() := T`, the types and time constraints of a store
 A name such as `abs` can stand for a user definition throughout a question.
 `definitions_for` reads a stored body that used the operation with the local heads
 in scope. A quotation uses the same lookup. The session keeps its earlier reading.
+The command joins the session relations first for typing. When expanding a
+quotation, only the relations after that prefix count as declarations of the
+command. Each nested quotation receives the enclosing declarations and looks
+up the session bodies with its own declarations in scope.
+When an outer quotation has no declarations, a waiting inner quotation
+still gets the session's definitions at evaluation.
 A predicate in a formula stored in the history can be defined on a later line.
 If the grammar cannot read the line, `parse_repl_text` tries value names as
 calls in the stored formula. Its calls get their time scope at use.

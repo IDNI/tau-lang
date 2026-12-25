@@ -253,7 +253,7 @@ TAU_PACK_INST(2565356756, 8208, idni::diagnostics::result<long const*> idni::tau
 TAU_PACK_INST_CG(657639800, 2299, idni::diagnostics::result<bool> idni::tau_lang::evaluate_atom<TAU_PACK_NODE>(long const*, std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>> const&, int))
 TAU_PACK_INST(580845455, 2666, long const* idni::tau_lang::existential_closure<TAU_PACK_NODE>(long const*, bool))
 TAU_PACK_INST(3739677720, 34716, long const* idni::tau_lang::expand_calls_for_check<TAU_PACK_NODE>(long const*, bool))
-TAU_PACK_INST(3302024728, 9785, idni::diagnostics::result<long const*> idni::tau_lang::expand_enclosing_definitions<TAU_PACK_NODE>(long const*, idni::tau_lang::io_context<TAU_PACK_NODE>*))
+TAU_PACK_INST(3302024728, 9785, idni::diagnostics::result<long const*> idni::tau_lang::expand_enclosing_definitions<TAU_PACK_NODE>(long const*, idni::tau_lang::io_context<TAU_PACK_NODE>*, unsigned long))
 TAU_PACK_INST(4119206134, 34279, idni::tau_lang::expansion_round idni::tau_lang::expand_once<TAU_PACK_NODE>(idni::tau_lang::expansion_rules<TAU_PACK_NODE> const&, long const*))
 TAU_PACK_INST(1527640927, 10813, std::vector<std::pair<long const*, std::string>, std::allocator<std::pair<long const*, std::string>>> idni::tau_lang::extract_data_atoms<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(1272541574, 11940, idni::diagnostics::result<int> idni::tau_lang::factored_tau_realizable<TAU_PACK_NODE>(long const*))

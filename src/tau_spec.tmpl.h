@@ -224,7 +224,7 @@ result<tref> tau_spec<node>::build() {
 	if constexpr (pack_has_tau_ba_v<node>) if (main_ || !defs_.empty()) {
 		// a part given by add() was read without the others
 		TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
-			defs.get_io_context()));
+			defs.get_io_context(), defs.read_with ? session_relations_ : 0));
 	}
 	if (mode_ == build_mode::as_written) {
 		spec = canonize_quantifier_ids<node>(spec);
