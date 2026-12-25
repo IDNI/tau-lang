@@ -3922,3 +3922,145 @@ sides_that_are_two_sets_the_other_way_round
 	> { G (o1[t]:sbf = {a}:sbf) }:tau | { G (o1[t]:sbf = 1) }:tau
 	> F
 	> F
+
+# Smoke at 2 and 11, off at 9; the update silences steps 5 and 6 only.
+since_after_an_exception_of_two_steps
+	open
+	right alarm 0 0 1 1 1 0 0 1 1 0 0 1 1
+	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
+	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
+	> alarm : bv[1] := out console
+	> smoke : bv[1] := in file("smoke")
+	> off : bv[1] := in file("off")
+	> i0 : tau := in console
+	> run 13 steps G (u[t]:tau = i0[t]:tau) && G (alarm[t]:bv[1] = 1 <-> (off[t]:bv[1] = 0 since smoke[t]:bv[1] = 1 && off[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+	> F
+	> always ([t < 2] -> alarm[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The same with step 5 alone.
+since_after_an_exception_of_one_step
+	open
+	right alarm 0 0 1 1 1 0 1 1 1 0 0 1 1
+	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
+	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
+	> alarm : bv[1] := out console
+	> smoke : bv[1] := in file("smoke")
+	> off : bv[1] := in file("off")
+	> i0 : tau := in console
+	> run 13 steps G (u[t]:tau = i0[t]:tau) && G (alarm[t]:bv[1] = 1 <-> (off[t]:bv[1] = 0 since smoke[t]:bv[1] = 1 && off[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+	> F
+	> alarm[0]:bv[1] = 0
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Silent where quiet is 1 after step 4; everywhere else the alarm tells what it remembers.
+since_beside_a_condition
+	open
+	right alarm 0 0 1 1 1 0 1 0 1 0 0 1 0
+	input smoke 0 0 1 0 0 0 0 0 0 0 0 1 0
+	input off 0 0 0 0 0 0 0 0 0 1 0 0 0
+	input quiet 0 1 0 0 0 1 0 1 0 0 0 0 1
+	> alarm : bv[1] := out console
+	> smoke : bv[1] := in file("smoke")
+	> off : bv[1] := in file("off")
+	> quiet : bv[1] := in file("quiet")
+	> i0 : tau := in console
+	> run 13 steps G (u[t]:tau = i0[t]:tau) && G (alarm[t]:bv[1] = 1 <-> (off[t]:bv[1] = 0 since smoke[t]:bv[1] = 1 && off[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+	> F
+	> G (quiet[t]:bv[1] = 1 -> alarm[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# o2 tells whether o1 was ever 1, but at step 7.
+once_of_an_output_after_an_exception
+	right o1 0 0 0 0 0 0 1 0 0 0
+	right o2 0 0 0 0 0 0 1 0 1 1
+	input i1 0 0 0 0 0 0 1 0 0 0
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> i1 : bv[1] := in file("i1")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1 <-> O (o1[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> o2[0]:bv[1] = 0
+	> F
+	> F
+	> F
+
+# o1 tells whether i1 was 1 at every step, but at steps 3 and 4.
+always_so_far_after_an_exception
+	open
+	right o1 1 1 1 0 0 1 0 0 0 0
+	input i1 1 1 1 1 1 1 0 1 1 1
+	> o1 : bv[1] := out console
+	> i1 : bv[1] := in file("i1")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1 <-> H (i1[t]:bv[1] = 1))
+	> F
+	> F
+	> always ([t < 2] -> o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The update asks o1 = 1 where i1 = 1 after i2 was 1 once; o1 follows i3 elsewhere.
+an_update_that_remembers
+	open
+	right o1 0 1 0 1 0 1 1 1 1 1
+	input i1 0 0 0 0 1 0 0 1 0 1
+	input i2 0 0 0 0 0 1 0 0 0 0
+	input i3 0 1 0 1 0 1 1 0 1 1
+	> o1 : bv[1] := out console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i3[t]:bv[1])
+	> F
+	> F
+	> G (i1[t]:bv[1] = 1 && O (i2[t]:bv[1] = 1) -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
