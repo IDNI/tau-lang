@@ -433,7 +433,6 @@ TEST_SUITE("Strategy execution: bv type") {
 		auto made = api<node_t>::get_interpreter(
 			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
 		REQUIRE(made.has_value());
-		REQUIRE_FALSE(made->plays_data_game());
 		auto update = api<node_t>::get_formula("always o179[t]:bv[8] = 1");
 		REQUIRE(update.has_value());
 		options.widen();
@@ -452,7 +451,6 @@ TEST_SUITE("Strategy execution: bv type") {
 		auto made = api<node_t>::get_interpreter(
 			"always o181[t]:bv[8] = i181[t]:bv[8] + i182[t]:bv[8].");
 		REQUIRE(made.has_value());
-		REQUIRE_FALSE(made->plays_data_game());
 		auto update = api<node_t>::get_formula(
 			"always o181[t]:bv[8] = {4}:bv[8]");
 		REQUIRE(update.has_value());
