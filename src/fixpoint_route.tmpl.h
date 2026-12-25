@@ -2124,7 +2124,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 		step = nullptr;
 		return won;
 	};
-	if (step && !program_takes_table) {
+	if (step && !data_game_mealy_states) {
 		TAU_TRY(const fixpoint_verdict won, by_steps());
 		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
 	}

@@ -24,12 +24,44 @@
 
 namespace idni::tau_lang {
 
+/// Numbers the values of the streams @p of, whose type is infinite, that the
+/// comparisons @p read only compare for equality: 0, 1, the constants, and more for the
+/// values beside them, one that is none of these among them (step_regions::other).
+/// False when it is not decided that no two constants are equal.
+template <NodeType node>
+bool number_values(code_window& w, const std::vector<size_t>& of, const trefs& read,
+	report& rep)
+{
+	using tau = tree<node>;
+	const size_t tid = w.streams[of[0]].tid;
+	trefs values{ build_bf_f_type<node>(tid), build_bf_t_type<node>(tid) };
+	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
+		if (std::ranges::any_of(values, [&](tref x) {
+			return tau::subtree_equals(x, c); })) continue;
+		for (tref x : values) {
+			auto same = normalize_non_temp<node>(tau::build_bf_eq(x, c));
+			const bool other = same.has_value() && same.value()
+				&& tau::get(same.value()).equals_F();
+			rep.append(std::move(same).report());
+			if (!other) return false;
+		}
+		values.push_back(c);
+	}
+	auto& named = w.named[tid];
+	for (tref x : values) named.push_back(tau::geth(x));
+	for (size_t s : of) w.streams[s].width = static_cast<size_t>(std::bit_width(
+		values.size() + of.size() * (w.depth + 1)));
+	return true;
+}
+
 /// The window of the bits of what @p rules read, with room for the copies of a step
-/// where no value is of an atomless algebra; nullopt when the values of a stream are
-/// neither that nor numbers of at most 64 bits, or comparisons relate too many sets.
+/// where no value is read as a set; nullopt when the values of a stream are neither
+/// of an atomless algebra nor numbers of at most 64 bits, or comparisons relate too
+/// many sets. With @p numbers the values of an atomless algebra that are only compared
+/// for equality are numbered.
 template <NodeType node>
 std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
-	report& rep)
+	report& rep, bool numbers)
 {
 	using tau = tree<node>;
 	if (pack_widening_active<node>()) return std::nullopt;
@@ -71,12 +103,24 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 				relate.emplace_back(read[0], c);
 		}
 	}
+	// per type, the streams whose values are numbered, and their comparisons
+	std::map<size_t, std::pair<std::vector<size_t>, trefs>> numbered;
 	for (size_t of : of_sets) {
 		if (w.streams[of].group != of) continue;
 		code_window::set_group g;
 		trefs read;
 		for (const auto& [s, c] : relate)
 			if (w.streams[s].group == of) read.push_back(c);
+		if (numbers && std::ranges::all_of(read, [](tref c) {
+			bool equal = false, flip = false;
+			return code_equality<node>(c, equal, flip, true) && !flip; }))
+		{
+			auto& [streams, all] = numbered[w.streams[of].tid];
+			for (size_t s : of_sets)
+				if (w.streams[s].group == of) streams.push_back(s);
+			all.insert(all.end(), read.begin(), read.end());
+			continue;
+		}
 		for (size_t s : of_sets) if (w.streams[s].group == of) {
 			w.streams[s].set = w.sets.size();
 			for (size_t k = 0; k <= w.streams[s].reach; ++k)
@@ -94,6 +138,8 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 	}
 	depth = w.depth;
 	if (w.sets.empty()) w.depth = bit_regions::copies * (depth + 1) - 1;
+	for (const auto& [_, x] : numbered)
+		if (!number_values<node>(w, x.first, x.second, rep)) return std::nullopt;
 	w.layout();
 	return w;
 }
@@ -207,7 +253,8 @@ private:
 			const bool bits = x.set == SIZE_MAX, below_0 = bits && x.modular
 				&& pack_type_of_reading<node>(x.tid, true, width) == x.tid
 				&& pack_type_of_reading<node>(x.tid, false, width) != x.tid;
-			out.push_back({ x.input, bits ? x.width : 0, below_0 });
+			out.push_back({ x.input, bits ? x.width : 0, below_0,
+				bits && !x.two && !x.modular });
 		}
 		return out;
 	}
@@ -291,8 +338,8 @@ private:
 	}
 	tref number(const slot& s, uint64_t n) const {
 		const auto& x = codes->w.streams[at[s.stream]];
-		return x.two ? codes->w.template named_value<node>(x.tid, n)
-			: pack_value_constant<node>(x.tid, n);
+		return x.modular && !x.two ? pack_value_constant<node>(x.tid, n)
+			: codes->w.template named_value<node>(x.tid, n);
 	}
 
 	// What `x`, which reads no set, says of the bits.
@@ -306,12 +353,17 @@ private:
 	}
 	// However many comparisons it takes.
 	piece in_full(region x) {
-		if (std::ranges::none_of(slots_of(x), [&](const slot& s) { return of_sets(s); }))
-			return bit_by_bit(bits_alone(x));
+		if (std::ranges::none_of(slots_of(x), [&](const slot& s) {
+			return of_sets(s) || is_numbered(s); }))
+				return bit_by_bit(bits_alone(x));
 		return by_comparisons(x, top(), std::numeric_limits<double>::infinity())
 			.value_or(piece{ tau::_F(), 0 });
 	}
 	bool of_sets(const slot& s) const { return !streams[s.stream].bits; }
+	bool is_numbered(const slot& s) const { return streams[s.stream].numbered; }
+	// How many numbers of `s`, the first ones, stand for one value each.
+	size_t named(const slot& s) const {
+		return codes->w.named_count(codes->w.streams[at[s.stream]].tid); }
 
 	// The equation that holds in all of `x` and says the most of the sets of the group
 	// `g`; nullopt when none does.
@@ -445,6 +497,14 @@ private:
 			if (x == bdd.neg(alike))
 				return piece{ tau::build_bf_neq(value(a), value(z)), 1 };
 		}
+		if (std::ranges::any_of(read, [&](const slot& s) { return is_numbered(s); })) {
+			for (uint64_t n = 0; read.size() == 1 && n < named(a); ++n)
+				for (bool out : { false, true })
+					if ((out ? bdd.neg(x) : x) == is(a, n)) return piece{ out
+						? tau::build_bf_neq(value(a), number(a, n))
+						: tau::build_bf_eq(value(a), number(a, n)), 1 };
+			return std::nullopt;
+		}
 		if (read.size() == 1 && codes->w.streams[at[a.stream]].modular)
 			for (bool out : { false, true })
 				if (auto r = range(a, out ? bdd.neg(x) : x)) {
@@ -511,8 +571,20 @@ private:
 			for (const region y : { in, bdd.conj(among, neg(in)) })
 				if (const auto e = equation(y, g); e && fits(e->second))
 					can.insert(*e);
-		for (const slot& s : slots_of(in)) {
+		const auto slots = slots_of(in);
+		for (const slot& s : slots) {
 			if (of_sets(s)) continue;
+			if (is_numbered(s)) {
+				for (uint64_t n = 0; n < named(s); ++n)
+					can.emplace(base::conj(is(s, n), top()),
+						tau::build_bf_eq(value(s), number(s, n)));
+				for (const slot& z : slots) if (z < s && is_numbered(z)
+					&& codes->w.streams[at[z.stream]].group
+						== codes->w.streams[at[s.stream]].group)
+							can.emplace(base::conj(bit_circuits::same(bdd, bits_of(z),
+								bits_of(s)), top()), tau::build_bf_eq(value(z), value(s)));
+				continue;
+			}
 			const uint64_t n = end_of(s, in, false);
 			can.emplace(base::conj(is(s, n), top()),
 				tau::build_bf_eq(value(s), number(s, n)));
@@ -542,10 +614,13 @@ private:
 			for (const auto& [s, k] : sets[g].slots) if (reads(in, sets[g],
 				sets[g].value(s, k))) read |= size_t{ 1 } << sets[g].value(s, k);
 			// where none is read the one cell is all there is
-			for (size_t c = 0; read && c <= read; ++c) if ((c & read) == c) {
+			for (size_t c = 0; read && c <= read; ++c)
+				if ((c & read) == c && !sets[g].is_empty(c))
+			{
 				std::string one(sets[g].size(), '0');
-				for (size_t p = c; p < one.size(); ++p)
-					if ((p & read) == c) one[p] = '1';
+				for (size_t p = 0; p < one.size(); ++p)
+					if (sets[g].is_empty(p)) one[p] = '2';
+					else if ((p & read) == c) one[p] = '1';
 				const auto e = says(one, g);
 				weigh(e.first, e.second);
 			}

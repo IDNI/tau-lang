@@ -414,14 +414,20 @@ void on_regions(const trefs& rules, report& rep, auto&& ask) {
 		rep.append(std::move(regions.rep()));
 		return !regions.failed;
 	};
-	size_t depth = 0;
-	report constants;
-	const auto w = window_of_rules<node>(rules, depth, constants);
-	constants.demote_errors_to_warnings();
-	rep.append(std::move(constants));
-	if (!w || !(w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
-		: on(rule_codes<node, cell_regions>(no_game, *w, depth))))
-			on(rule_formulas<node>(no_game, rules));
+	// values that are only compared are numbered first, which an order of choice
+	// among them does not go by
+	for (bool numbers : { true, false }) {
+		size_t depth = 0;
+		report constants;
+		const auto w = window_of_rules<node>(rules, depth, constants, numbers);
+		constants.demote_errors_to_warnings();
+		rep.append(std::move(constants));
+		if (!w) continue;
+		if (w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
+			: on(rule_codes<node, cell_regions>(no_game, *w, depth))) return;
+		if (w->named.empty()) break;
+	}
+	on(rule_formulas<node>(no_game, rules));
 }
 
 /// The same on the regions of the rules (on_regions).

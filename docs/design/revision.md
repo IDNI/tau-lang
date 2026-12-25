@@ -124,8 +124,15 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   read. The text of a region is put together from the equations that hold in all of it, and a
   constant in it can be one put together from those of the rules: after a hundred updates of the
   form `o4[t] & i4[t] = a & i4[t]`, each with another a, it speaks of the last a and of all of
-  them together. n values have 2^n cells, so where a comparison ties more than eight, one spare
-  among them, formulas take over.
+  them together. The constants count by the atoms they make, k values telling 2^k of them apart.
+  n values have 2^n cells, so where a comparison ties more than eight, one spare among them,
+  formulas take over.
+- **Values that are only compared as a whole have a number each**: where all that is said of
+  them is `o4[t] = a`, `o4[t] = i4[t]` or that these are not equal, nothing cuts a value in two.
+  0, 1 and each constant have a number, and there are as many more as values can stand beside
+  them. So a hundred updates of the form `G (i1[t] = k -> o4[t] = a)`, each with another a, need
+  seven bits for a. An order of choice, which a union asks for, looks into the values, and reads
+  them as sets.
 - **Goals beside the rules** come after them: the rules are revised as if there were no
   goal, then a goal stays where a program can promise it beside the result. Else the same
   update would leave other rules behind for a goal on an output of its own. `G F A`,
