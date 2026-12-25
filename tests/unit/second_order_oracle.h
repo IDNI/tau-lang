@@ -86,7 +86,9 @@ struct oracle {
 	uint32_t full;
 	size_t limit, steps = 0;
 	bool gave_up = false;
-	std::vector<uint32_t> leaf_values{}; ///< of the opaque leaves, by number
+	/// Of the opaque leaves, by number. A leaf that holds variables has this
+	/// value plus x + 1 for each variable x in it.
+	std::vector<uint32_t> leaf_values{};
 	std::vector<std::vector<uint32_t>> env;
 	mask_constants* with_letters = nullptr; ///< for var_info::letters
 
@@ -115,7 +117,11 @@ struct oracle {
 			return r;
 		}
 		case tk::leaf:
-			if (n.a < leaf_values.size()) return leaf_values[n.a] & full;
+			if (n.a < leaf_values.size()) {
+				uint32_t r = leaf_values[n.a];
+				for (vid v : g.leaf_fv[n.a]) r += env[v][0] + 1;
+				return r & full;
+			}
 			[[fallthrough]];
 		default: gave_up = true; return 0;
 		}
@@ -156,10 +162,19 @@ struct oracle {
 		default: gave_up = true; return false;
 		}
 	}
-	/// Calls fn for every value of v, until it returns true.
+	/// Calls fn for every value of v, until it returns true. The value that v
+	/// had comes back: it may be bound once more inside its own scope.
 	template <typename Fn>
 	bool any_value(vid v, Fn&& fn) {
 		if (env.size() <= v) env.resize(v + 1);
+		const std::vector<uint32_t> outer = env[v];
+		const bool found = try_values(v, fn);
+		env[v] = outer;
+		return found;
+	}
+private:
+	template <typename Fn>
+	bool try_values(vid v, Fn&& fn) {
 		const var_info info = g.vars[v];
 		if (!info.fn) {
 			for (uint32_t x = 0; x <= full; ++x) {
@@ -198,7 +213,6 @@ struct oracle {
 			if (i == n) return false;
 		}
 	}
-private:
 	bool search(const std::vector<vid>& vs, const std::vector<std::vector<fid>>& at,
 		size_t i, bool inner)
 	{
