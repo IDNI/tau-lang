@@ -2646,24 +2646,19 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	// The full-LTL operators (U, R, W, S, T) have no representation in a
 	// solution: refuse them in every build, or a release build would solve
 	// a formula it misread.
-	{
-		bool wrapped = false;
-		auto is_unsupported_temporal = [&](tref n) {
-			const auto& t = tree<node>::get(n);
-			if (t.is(tau::wff_always) || t.is(tau::wff_sometimes)) wrapped = true;
-			return t.is(tau::wff_until)
-				|| t.is(tau::wff_release) || t.is(tau::wff_weak_until)
-				|| t.is(tau::wff_since) || t.is(tau::wff_trigger);
-		};
-		if (tau::get(form).find_top(is_unsupported_temporal)) {
-			return r.with_assert_check_error(code::unsupported_operation,
-				"solve: the formula contains a full-LTL operator "
-				"(U, R, W, S or T) the solver cannot represent");
-		}
-		// A timeless disjunction under sometimes or always still forks.
-		if (wrapped && !has_temp_var<node>(form)) {
-			TAU_TRY(form, scope_temporal_layer<node>(form));
-		}
+	bool wrapped = false;
+	if (tau::get(form).find_top([&](tref n) {
+		if (!is_temporal_quantifier<node>(n)) return false;
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff_always) && !t.is(tau::wff_sometimes)) return true;
+		wrapped = true;
+		return false;
+	})) return r.with_assert_check_error(code::unsupported_operation,
+		"solve: the formula contains a full-LTL operator "
+		"(U, R, W, S or T) the solver cannot represent");
+	// A timeless disjunction under sometimes or always still forks.
+	if (wrapped && !has_temp_var<node>(form)) {
+		TAU_TRY(form, scope_temporal_layer<node>(form));
 	}
 	TAU_TRY_OR(form, normalize_non_temp<node>(form),
 		code::internal_error, "Normalization failed");
@@ -3142,7 +3137,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			return false;
 		};
 		pre_order<node>(path).visit_unique(assign);
-		// Replace found variables with chosen terms
 		LOG_DEBUG << "Expression path: " << LOG_FM(path)
 			<< ", variable assignments read off: "
 			<< LOG_VAL(var_assignments);
@@ -3156,7 +3150,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		std::map<size_t, subtree_set<node>> type_partition;
 		// per owning BA (pack position), the key of its arithmetic partition
 		std::map<size_t, size_t> arith_partition_key;
-		// Partition types
 		bool path_false = false;
 		for (tref conj : get_cnf_wff_clauses<node>(path)) {
 			const auto& t = tau::get(conj);
@@ -3165,35 +3158,26 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			if (tau::get(conj).equals_T()) continue;
 			if (tau::get(conj).equals_F()) { path_false = true; break; }
 			size_t type = find_ba_type<node>(conj);
-			if (!is_atomic_fm<node>(conj) && !(pack_type_has_arith_ops<node>(type) && is_child_quantifier<node>(conj))) {
-				// A ref surviving to this point matched no definition
-				// (calls that COULD match were expanded upstream, and a
-				// mismatched call is rejected by validate_rr_call_types)
-				// -- an uninterpreted predicate is fine to normalize but
-				// has no solutions to enumerate. Name it so the user
-				// looks at the definition rather than at the solver.
-				if (tref uref = tau::get(conj).find_top(
-						is<node, tau::ref>); uref)
-					return r.with_error(code::unsupported_operation,
-						"cannot solve a clause containing an "
-						"unresolved reference with no matching "
-						"definition",
-						{{label::value, truncate_for_message(TAU_TO_STR(uref))}});
-				return r.with_error(code::unsupported_operation,
-					"found a clause containing a non-equation "
-					"term the solver cannot handle",
-					{{label::value, truncate_for_message(TAU_TO_STR(path))}});
+			const bool arithmetic = pack_type_has_arith_ops<node>(type);
+			if (!is_atomic_fm<node>(conj)
+				&& !(arithmetic && is_child_quantifier<node>(conj))) {
+				// A call that survived expansion matched no definition.
+				tref ref = tau::get(conj).find_top(is<node, tau::ref>);
+				return r.with_error(code::unsupported_operation, ref
+					? "cannot solve a clause containing an unresolved reference "
+					  "with no matching definition"
+					: "found a clause containing a non-equation term "
+					  "the solver cannot handle",
+					{{label::value, truncate_for_message(TAU_TO_STR(ref ? ref : path))}});
 			}
-			if (!pack_type_has_arith_ops<node>(type)) {
-				if (!pack_type_is_non_aba_omcat<node>(type))
-					conj = apply_all_xor_def<node>(norm_equation<node>(conj));
-			} else {
+			if (arithmetic) {
 				// Casts can link all widths of the same arithmetic theory.
 				const auto owner = pack_owner_index<node>(type);
 				DBG(assert(owner.has_value());)
 				type = arith_partition_key.try_emplace(
 					owner.value_or(0), type).first->second;
-			}
+			} else if (!pack_type_is_non_aba_omcat<node>(type))
+				conj = apply_all_xor_def<node>(norm_equation<node>(conj));
 			type_partition[type].insert(conj);
 		}
 		if (path_false) {
@@ -3204,25 +3188,19 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		solution<node> clause_solution;
 		for (auto& [type, conjs] : type_partition) {
 			TAU_TRY(tref type_tree, ba_types<node>::type_tree(type));
-			auto part = [&]() -> result<std::optional<solution<node>>> {
-				if (pack_type_has_arith_ops<node>(type_tree))
-					return solve_arithmetic_partition<node>(type,
-						std::move(conjs), options.mode, order);
-				solver_options op{ .splitter_one = node::ba::splitter_one(type_tree),
+			auto part = pack_type_has_arith_ops<node>(type_tree)
+				? solve_arithmetic_partition<node>(type, std::move(conjs),
+					options.mode, order)
+				: solve<node>(conjs, { .splitter_one = node::ba::splitter_one(type_tree),
 					.mode = options.mode, .type_id = get_ba_type_id<node>(type_tree),
-					.ledger = options.ledger };
-				return solve<node>(conjs, op);
-			}();
+					.ledger = options.ledger });
 			if (!part.has_value()) {
 				if (!undecided) undecided.emplace(std::move(part));
 				skip = true;
 				break;
 			}
 			TAU_TRY(auto s, std::move(part));
-			if (!s) {
-				skip = true;
-				break;
-			}
+			if (!s) { skip = true; break; }
 			clause_solution.merge(*s);
 			for (auto [v, a] : *s) clause_solution[v] = a;
 		}
@@ -3249,9 +3227,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		}
 		LOG_DEBUG << "Path solution, assigned variables added: "
 			<< LOG_VAL(clause_solution);
-		if (options.mode == solver_mode::general)
-			return r.with_assert_check_value(
-				std::move(clause_solution));
+		if (options.mode == general)
+			return r.with_assert_check_value(std::move(clause_solution));
 		fill_free_coordinates<node>(clause_solution, free_vars, maximum);
 		TAU_TRY(bool better, improves(clause_solution, &order));
 		if (better) extreme = std::move(clause_solution);
