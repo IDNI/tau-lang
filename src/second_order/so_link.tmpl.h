@@ -426,10 +426,11 @@ struct linker : function_syntax<node> {
 		size_t kind = 0;     // of a function (function_kind), 0 of an element
 		tref base = nullptr; // the algebra of a function, when the head says it
 	};
-	/// What the definitions here take, by name and number of arguments. Under the
-	/// name h[0] stands what the start of the recurrence h takes.
-	using definitions_t = std::map<std::string,
-		std::map<size_t, std::vector<parameter>>>;
+	/// What the definitions here take, by name, number of arguments and index_of
+	/// the head. Under "start" stands the last head with numbers, which h[n-1]
+	/// comes down to.
+	using heads_t = std::map<std::string, std::vector<parameter>>;
+	using definitions_t = std::map<std::string, std::map<size_t, heads_t>>;
 	/// A function whose number of arguments only the body of the definition says.
 	static constexpr size_t some_function = 1;
 	definitions_t defined;
@@ -667,7 +668,8 @@ struct linker : function_syntax<node> {
 		if (typed) {
 			tref type = annotation(typed);
 			if (!is_function_type(type) && !is_sbf(typed)
-				&& (e || !defined.contains(name_of(typed)))) fail(text(typed) + " is an element, applied to arguments");
+				&& (e || !defined.contains(name_of(typed))))
+				fail(text(typed) + " is an element, applied to arguments");
 			else if (!e) fail(no_function(typed));
 			else if (!e->name.empty()) check_use(*e, type);
 		}
@@ -1059,29 +1061,39 @@ struct linker : function_syntax<node> {
 		tref ref = tau::get(head).find_top(is<node, tau::ref>);
 		if (!ref || !tau::get(ref).child_is(tau::sym)) return true;
 		std::vector<parameter> takes;
-		tref index = nullptr;
-		for (tref c : tau::get(ref).children())
-			if (tau::get(c).is(tau::offsets)) index = c;
-			else if (tau::get(c).is(tau::ref_args))
-				for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
-		const std::string name = tau::get(ref)[0].get_string();
-		if (index) {
-			// h[n] hands its functions on to h[0], which can say more of them
-			auto& start = defined[name + "[0]"][takes.size()];
-			bool first = true;
-			for (tref o : tau::get(index).children())
-				first = first && tau::get(o)[0].is_integer();
-			if (first) start = takes;
-			else if (!start.empty()) for (size_t i = 0; i < takes.size(); ++i)
-				if (parameter& p = takes[i]; p.kind && start[i].kind) {
-					if (p.kind == some_function) p.kind = start[i].kind;
-					if (!p.base) p.base = start[i].base;
-				}
-		}
+		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::ref_args))
+			for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
 		const bool complete = std::ranges::none_of(takes, [](const parameter& p) {
 			return p.kind && (p.kind == some_function || !p.base); });
-		defined[name][takes.size()] = std::move(takes);
+		auto& heads = defined[tau::get(ref)[0].get_string()][takes.size()];
+		const std::string index = index_of(ref);
+		if (!index.empty() && index != "n") heads["start"] = takes;
+		heads[index] = std::move(takes);
 		return complete;
+	}
+	/// The index of the head or call @p ref: its numbers, "n" for a name, "start"
+	/// for an earlier step, as in h[n-1], and "" for none.
+	static std::string index_of(tref ref) {
+		std::string index;
+		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::offsets))
+			for (tref o : tau::get(c).children()) {
+				const auto& i = tau::get(o)[0];
+				if (i.is(tau::shift)) return "start";
+				if (!i.is_integer()) index = "n";
+				else if (index != "n") index += std::to_string(i.get_integer()) + ",";
+			}
+		return index;
+	}
+	/// What the definition that the call @p ref reaches takes in @p count places.
+	std::optional<std::vector<parameter>> taken(tref ref, size_t count) const {
+		const auto d = defined.find(tau::get(ref)[0].get_string());
+		if (d == defined.end()) return std::nullopt;
+		const auto heads = d->second.find(count);
+		if (heads == d->second.end()) return std::nullopt;
+		for (const std::string& at : { index_of(ref), std::string("n"), std::string("start") })
+			if (auto h = heads->second.find(at); h != heads->second.end())
+				return h->second;
+		return std::nullopt;
 	}
 	/// The parameter @p a of a head, linked or as it is written.
 	parameter taken_by(tref a) {
@@ -1130,12 +1142,10 @@ struct linker : function_syntax<node> {
 		return map_children<node>(n, [&](tref c) {
 			const auto& args = tau::get(c);
 			if (!args.is(tau::ref_args)) return rec(c);
-			std::optional<std::vector<parameter>> takes;
 			// a bound function hides a definition with its name
 			const entry* e = lookup(name);
-			if (auto d = defined.find(name); d != defined.end() && !(e && e->open))
-				if (auto k = d->second.find(args.children_size());
-					k != d->second.end()) takes = k->second;
+			const auto takes = e && e->open ? std::nullopt
+				: taken(n, args.children_size());
 			size_t i = 0;
 			return map_children<node>(c, [&](tref a) {
 				return argument(a, name, takes

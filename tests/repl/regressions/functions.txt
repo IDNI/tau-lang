@@ -1408,6 +1408,17 @@ recurrence_hands_its_function_on_and_keeps_what_it_says
 	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f:bf<sbf>) := h[n-1](f)
 	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
 
+# The call in h[1] reaches h[0], and the one in h[n] both of them.
+recurrence_with_two_starts_hands_its_function_on
+	right T
+	> h[0](f:bf<sbf>) := f(0) = 1. h[1](f:bf<sbf>) := h[0](f). h[n](f:bf<sbf>) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+recurrence_with_two_starts_keeps_what_the_first_says
+	right F
+	> h[0](f:bf<sbf>) := f(0) = 1. h[1](f:bf<sbf>) := h[0](f). h[n](f:bf<sbf>) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
+
 # The algebra is handed on as well.
 recurrence_hands_the_algebra_of_its_function_on
 	right T
@@ -1428,6 +1439,18 @@ recurrence_written_again_in_two_commands_over_functions_of_two_arguments
 	> h[0](f:bf<sbf>) := f(0,0) = 1
 	> h[n](f:bf<sbf>) := h[n-1](f)
 	> sat ex g:bf<sbf>[2->1] h[2](g)
+
+# The same for a recurrence that starts at 1.
+recurrence_from_1_written_again_over_functions_of_two_arguments
+	right T
+	> k(g:bf<sbf>[2->1]) := g(0,0) = 1
+	> h[1](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f:bf<sbf>[1->1]) := h[n-1](f)
+	> h[1](f:bf<sbf>) := k(f). h[n](f:bf<sbf>) := h[n-1](f) && k(f)
+	> sat ex g:bf<sbf>[2->1] h[2](g)
+
+recurrence_from_1_in_a_specification_hands_its_function_on
+	right T
+	> sat { h[1](f:bf<sbf>) := f(0) = 1. h[n](f:bf<sbf>) := h[n-1](f). ex g:bf<sbf>[1->1] h[2](g). }:tau != 0
 
 # An element does not hide a predicate of its name: it cannot be called.
 element_with_the_name_of_a_definition_that_takes_a_function
