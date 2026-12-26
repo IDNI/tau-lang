@@ -1988,27 +1988,36 @@ function_called_alone_that_ends_in_its_fallback
 
 # k may read a stream once it is defined: 0 at one step and 1 at another.
 eventually_of_an_undefined_call_and_of_its_negation
-	open
 	right no %1: F\n
-	right text %1: [^\n]*F k\(\)[^\n]* = 0[^\n]*F k\(\)
+	right text %1: [^\n]*F [^\n]*k\(\)[^\n]*F [^\n]*k\(\)
 	> normalize (F (k() = 0:sbf)) && (F (k() != 0:sbf))
 
 eventually_of_an_undefined_call_beside_always
-	open
 	right text %1: [^\n]*F p\(\)
 	> normalize (F p()) && G (o1[t]:sbf = 0)
 
 # (F here is the eventually; the value would be the whole line.)
 always_or_eventually_of_two_undefined_calls
-	open
 	right text %1: [^\n]*F q\(\)
 	> normalize (G p()) || F q()
 
 # It is read at step 0 alone, not at every step.
 undefined_call_beside_a_fixed_step
-	open
 	right no always
 	> normalize p() && o1[0]:sbf = 0
+
+always_of_an_undefined_call
+	right text %1: (always|G) p\(\)
+	> normalize G p()
+
+undefined_call_alone
+	right text %1: p\(\)
+	> normalize p()
+
+# x is the same at every step.
+eventually_of_a_formula_without_a_call_or_a_stream
+	right text %1: x:sbf = 0
+	> normalize F (x:sbf = 0)
 
 # Without a temporal operator in the definition it is read off.
 eventually_of_a_call_of_a_constant

@@ -102,6 +102,13 @@ tref scope_onto_temporal_free_members(auto& r, tref n) {
 	return body;
 }
 
+/// Whether @p fm reads a stream or the time, or calls a name without a definition
+/// yet, which may read one.
+template <NodeType node>
+bool may_read_time(tref fm) {
+	return has_temp_var<node>(fm) || depends_on_step<node>(fm);
+}
+
 /// @p fm with every `always` and `sometimes` replaced by its body.
 template <NodeType node>
 tref drop_temporal_wrappers(tref fm) {
@@ -188,7 +195,7 @@ result<tref> scope_temporal_layer(tref fm) {
 	LOG_TRACE << "scope_temporal_layer/fm: " << LOG_FM(fm);
 	tref res = fm;
 	// An LTL operator keeps its own temporal scope.
-	if (!has_temp_var<node>(fm) && !tau::get(fm).find_top([](tref n) {
+	if (!may_read_time<node>(fm) && !tau::get(fm).find_top([](tref n) {
 		return is_temporal_quantifier<node>(n)
 			&& !tau::get(n).is(tau::wff_always)
 			&& !tau::get(n).is(tau::wff_sometimes); }))
@@ -201,9 +208,12 @@ result<tref> scope_temporal_layer(tref fm) {
 		// the step outside every temporal operator is refused from the
 		// user by every command (check_spec_time); Tau builds such a
 		// formula only as the body of a clause, which holds at every step
-		// its clause asks.
+		// its clause asks. A call beside no such read is read at step 0.
 		LOG_DEBUG << "No temporal operator: one clause body";
-		res = tau::build_wff_always(fm);
+		if (!tau::get(fm).find_top(is_definition_call<node>)
+			|| tau::get(fm).find_top(is<node, tau::constraint>)
+			|| zero_reads_relative<node>(fm))
+				res = tau::build_wff_always(fm);
 	} else if (tau::get(fm).find_top(is_future_temporal_quantifier<node>)) {
 		// A part without a future operator stays as written: a
 		// specification starts at step 0, and such a part is read there,
@@ -653,7 +663,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		LOG_DEBUG << "Normalized parts left no LTL operator: "
 			<< LOG_FM(fm);
 	}
-	if (!has_temp_var<node>(fm)) {
+	if (!may_read_time<node>(fm)
+		|| !tau::get(fm).find_top(is_temporal_quantifier<node>))
+	{
 		LOG_DEBUG << "No temporal variable: one temporal-free part";
 		// Placement drops the wrappers only of a formula without LTL
 		// operators.
@@ -668,7 +680,7 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		const tref b = tau::trim2(n);
 		const tref nb = norm(b);
 		// Time-free, so it holds at no step or at every step.
-		if (st && !has_temp_var<node>(nb))
+		if (st && !may_read_time<node>(nb))
 			return tau::build_wff_always(nb);
 		if (nb == b) return n;
 		return st ? tau::build_wff_sometimes(nb)
@@ -730,7 +742,7 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	LOG_DEBUG << "Temporal layer simplified: " << LOG_FM(res);
 	// Placement decided before the parts were normalized, so a wrapper can
 	// outlive the last temporal variable.
-	if (!has_temp_var<node>(res)) {
+	if (!may_read_time<node>(res)) {
 		// The walk normalized the body below the root wrappers.
 		tref body = res;
 		while (is_child_temporal_quantifier<node>(body))
