@@ -8,6 +8,7 @@
 #include "ba_reading.h"
 #include "value_parameters.h"
 #include "global_limits.h"
+#include "union_find.h"
 #include "splitter.h"
 #include "backends/bdds/data_bdd.h"
 
@@ -2917,50 +2918,35 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			if (tau::get(form).equals_F())
 				return r.with_assert_check_error(code::unsat,
 					messages::no_solution_found);
-			trefs paths;
-			if (tau::get(form).equals_T()) paths.push_back(form);
-			else for (tref path : expression_paths<node>(form))
-				paths.push_back(path);
 			// union-find over the keys of types ("t" and the type id)
 			// and of free captures ("c" and the name); the smaller key
 			// is the root, so the groups do not depend on the order
-			std::map<std::string, std::string> parent;
-			std::map<std::string, size_t> type_of_key;
-			auto root = [&](std::string k) {
-				parent.try_emplace(k, k);
-				while (parent.at(k) != k) {
-					parent[k] = parent.at(parent.at(k));
-					k = parent.at(k);
-				}
-				return k;
+			union_find_by_less<std::string> links;
+			std::map<size_t, std::string> type_keys;
+			auto type_key = [&](size_t t) -> const std::string& {
+				auto [it, fresh] = type_keys.try_emplace(t);
+				if (fresh) it->second = "t" + std::to_string(t);
+				return it->second;
 			};
-			auto unite = [&](const std::string& a, const std::string& b) {
-				const std::string ra = root(a), rb = root(b);
-				if (ra < rb) parent[rb] = ra;
-				else if (rb < ra) parent[ra] = rb;
-			};
-			auto type_key = [&](size_t t) {
-				std::string k = "t" + std::to_string(t);
-				type_of_key.emplace(k, t);
-				root(k);
-				return k;
-			};
-			// the types of the atoms that read each free capture
 			std::map<std::string, std::set<size_t>> capture_types;
-			auto clause_keys = [&](tref clause) {
-				std::vector<std::string> keys;
+			auto clause_key = [&](tref clause) {
+				std::string key;
+				auto link = [&](std::string k) {
+					if (key.empty()) key = std::move(k);
+					else if (key != k) key = links.merge(key, std::move(k));
+				};
 				const size_t ct = find_ba_type<node>(clause);
 				for (tref v : get_free_vars<node>(clause)) {
-					if (!tau::get(v).is(tau::variable)) {
-						keys.push_back("c" + variable_key<node>(v));
-						if (ct && ct != untyped_type_id<node>())
-							capture_types[keys.back()].insert(ct);
+					if (tau::get(v).is(tau::variable)) {
+						if (size_t t = find_ba_type<node>(v)) link(type_key(t));
+					} else {
+						auto k = "c" + variable_key<node>(v);
+						if (ct && ct != untyped_type_id<node>()) capture_types[k].insert(ct);
+						link(std::move(k));
 					}
-					else if (const size_t t = find_ba_type<node>(v); t)
-						keys.push_back(type_key(t));
 				}
-				if (ct) keys.push_back(type_key(ct));
-				return keys;
+				if (ct) link(type_key(ct));
+				return key;
 			};
 			struct path_clauses {
 				tref path;
@@ -2970,44 +2956,36 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				bool untyped = false;
 			};
 			std::vector<path_clauses> split_paths;
-			for (tref path : paths) {
+			auto split = [&](tref path) {
 				path_clauses pc{ path, {}, false };
-				bool path_false = false;
 				for (tref clause : get_cnf_wff_clauses<node>(path)) {
 					if (tau::get(clause).equals_T()) continue;
-					if (tau::get(clause).equals_F()) {
-						path_false = true;
-						break;
-					}
-					const auto keys = clause_keys(clause);
-					if (keys.empty()) { pc.untyped = true; continue; }
-					for (const auto& k : keys) unite(keys.front(), k);
-					pc.clauses.emplace_back(clause, keys.front());
+					if (tau::get(clause).equals_F()) return;
+					auto key = clause_key(clause);
+					if (key.empty()) pc.untyped = true;
+					else pc.clauses.emplace_back(clause, std::move(key));
 				}
-				if (!path_false) split_paths.push_back(std::move(pc));
-			}
+				split_paths.push_back(std::move(pc));
+			};
+			if (tau::get(form).equals_T()) split(form);
+			else for (tref path : expression_paths<node>(form)) split(path);
 			// the groups, in the order of their first coordinate
-			struct group {
-				std::string key;
-				trefs coords;
-				trefs asked;
-			};
+			struct group { std::string key; trefs asked; };
 			std::vector<group> groups;
-			auto group_of = [&](const std::string& k) -> group& {
-				const std::string g = root(k);
-				for (auto& gr : groups) if (gr.key == g) return gr;
-				return groups.emplace_back(group{ g, {}, {} });
+			auto group_of = [&](const std::string& k) {
+				auto g = links.root(k);
+				if (std::ranges::find(groups, g, &group::key) == groups.end())
+					groups.push_back({ std::move(g), {} });
 			};
-			for (tref v : coords)
-				group_of(type_key(find_ba_type<node>(v))).coords.push_back(v);
+			for (tref v : coords) group_of(type_key(find_ba_type<node>(v)));
 			for (const auto& pc : split_paths)
 				for (const auto& [clause, k] : pc.clauses) group_of(k);
 			// A point type is ordered by its own solver only: one that an
 			// atom relates to another type has no order to answer in.
 			{
 				std::map<std::string, std::set<size_t>> group_types;
-				for (const auto& [k, t] : type_of_key)
-					group_types[root(k)].insert(t);
+				for (const auto& [t, k] : type_keys)
+					group_types[links.root(k)].insert(t);
 				for (const auto& [g, ts] : group_types)
 					if (ts.size() > 1 && std::ranges::any_of(ts,
 						[](size_t t) { return t && t != untyped_type_id<node>()
@@ -3018,7 +2996,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						// which the error says.
 						std::string capture;
 						for (const auto& [k, cts] : capture_types)
-							if (cts.size() > 1 && root(k) == g) {
+							if (cts.size() > 1 && links.root(k) == g) {
 								capture = k.substr(1);
 								break;
 							}
@@ -3038,7 +3016,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			for (auto& gr : groups) {
 				std::set<std::string> asked;
 				auto ask = [&](tref v) {
-					if (root(type_key(find_ba_type<node>(v))) == gr.key
+					if (links.root(type_key(find_ba_type<node>(v))) == gr.key
 						&& asked.insert(variable_key<node>(v)).second)
 						gr.asked.push_back(v);
 				};
@@ -3113,7 +3091,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				}
 				std::map<std::string, trefs> atoms;
 				for (const auto& [clause, k] : pc.clauses)
-					atoms[root(k)].push_back(clause);
+					atoms[links.root(k)].push_back(clause);
 				// A part with no solution empties the path, whatever
 				// another part left undecided or without an extreme,
 				// so every part is asked before the path counts as one
@@ -3212,7 +3190,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			for (const auto& [v, value] : *extreme) {
 				tref bound = maximum ? tau::build_bf_lteq(v, value)
 					: tau::build_bf_lteq(value, v);
-				bounds[root(type_key(find_ba_type<node>(v)))]
+				bounds[links.root(type_key(find_ba_type<node>(v)))]
 					.push_back(bound);
 				all_bounds.push_back(bound);
 			}
