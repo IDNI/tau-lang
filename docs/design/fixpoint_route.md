@@ -456,6 +456,19 @@ child process is asked the question while the game is played, and the first one 
 ends the other (`run_bounded`, `question_answered`). Both have one answer, so no clock
 chooses between them.
 
+**One value for all steps is a question without time too** (`one_value_for_all_steps`), where
+the steps leave each other nothing else: `ex x always A(x)`, with inputs and outputs read at
+step t alone, is won exactly when `ex x all i ex o A(x)` holds, i the inputs of A and o its
+outputs. One such x is a program's. Without one every x has an input that no output meets, and
+the environment gives these inputs one after the other: a type has countably many values, so
+each x fails at some step. A tuple of values is one value here, and so is a function, whose
+values at 0 and 1 stand for it. Of `ex x always A || ex y always B` the environment refutes
+both in turn, so one of the two has to be won alone. It does not hold
+- over finite traces, where the system ends the trace after a step of its choice: over them
+  `ex x:qlt always i1[t] < x` is won, and over infinite traces it is lost;
+- where A reads another step: the outputs so far can keep a value from being refuted;
+- for `all y ex x always A`, where the same outputs serve every y.
+
 **A finite trace is ended where that wins.** Over finite traces the system ends the trace
 when it likes, and most formulas are won in the first steps. The game of a formula that
 reads an input at step 3 follows a copy of it all the same, over `sbf` with a region for
@@ -512,7 +525,8 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 
 - a temporal operator under a quantifier over infinitely many values, unless the
   formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
-  (then `x` is `o1[t]` there, and `o1` keeps it). The value is looked for with every
+  (then `x` is `o1[t]` there, and `o1` keeps it), or it is one value for all steps
+  that are played alone (above). The value is looked for with every
   negation moved inward and `<->`, `^^` and `? :` written as the cases they are
   (`commute_quantifiers_over_time`), so it does not hang on the writing: before,
   `all x (F(o1[t] != x) || G(o2[t] = x))` had an answer and the same with

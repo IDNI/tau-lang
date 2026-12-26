@@ -408,6 +408,10 @@
 > realizable G(all x:sbf F(i1[t]:sbf = x))
 = F
 
+# the inputs take every value one after the other
+> realizable ex x:sbf always i1[t]:sbf != x
+= F
+
 # the values can be written one after the other
 > realizable all x:sbf sometimes o1[t]:sbf = x
 = T

@@ -76,9 +76,33 @@ shared_function_can_complement_each_input
 
 # The same first input can be followed by different second inputs.
 shared_function_cannot_predict_an_independent_input
-	open
 	right F
 	> realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf
+
+# It cannot beside a rule that the outputs meet, either.
+shared_function_cannot_predict_an_input_beside_another_rule
+	right F
+	> realizable (ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf) && (always o1[t]:sbf = i1[t]:sbf)
+
+# The first component can be copied, the second is the independent input.
+shared_transformation_cannot_predict_an_input
+	right F
+	> realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
+
+# The complement is its own inverse, so f(o1) = i1 with o1 = f(i1).
+shared_function_can_be_its_own_inverse
+	right T
+	> realizable ex f:bf<sbf>[1->1] always (f(i1[t]:sbf) = o1[t]:sbf && f(o1[t]) = i1[t] && o1[t] != i1[t])
+
+# f(x, y) = y is below the second input, and above it as well.
+shared_function_can_select_an_input
+	right T
+	> realizable ex f:bf<sbf>[2->1] always f(i1[t]:sbf, i2[t]:sbf) = i2[t]
+
+# Two functions, each of the other's input: both inputs are free.
+two_shared_functions_cannot_predict_each_other
+	right F
+	> realizable ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] always (f(i1[t]:sbf) = i2[t]:sbf || g(i2[t]) = i1[t])
 
 # Two different values of f(0) are impossible even at different steps.
 shared_function_has_one_value_at_zero

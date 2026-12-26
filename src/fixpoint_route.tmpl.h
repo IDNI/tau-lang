@@ -1404,10 +1404,40 @@ tref close_step(tref n, bool inputs = false) {
 	using tau = tree<node>;
 	trefs ins, outs;
 	for (tref v : tau::get(n).get_free_vars())
-		if (inputs || tau::get(v).child_is(tau::io_var))
+		if (tau::get(v).child_is(tau::io_var))
 			(inputs && is_input_stream<node>(v) ? ins : outs).push_back(v);
 	if (!outs.empty()) n = tau::build_wff_ex_many(outs, n);
 	return ins.empty() ? n : tau::build_wff_all_many(ins, n);
+}
+
+// The conjuncts of @p fm without the quantifiers `ex` around an `always`: a value
+// chosen for all steps is chosen in front of all parts. Two binders beside each
+// other may have one id: the variable gets a new one, above @p ids, or the other
+// would bind it in a part asked there.
+template <NodeType node>
+tref chosen_in_front(tref fm, trefs& chosen, int_t& ids) {
+	using tau = tree<node>;
+	const size_t before = chosen.size();
+	trefs of;
+	each_conjunct<node>(fm, [&](tref c) {
+		const auto& t = tau::get(c);
+		if (t.child_is(tau::wff_ex)
+			&& t.find_top(is_child<node, tau::wff_always>))
+		{
+			const tref var = t[0].first();
+			chosen.push_back(tau::build_variable(std::to_string(++ids),
+				tau::get(var).get_ba_type()));
+			const subtree_map<node, tref> m{ { var, chosen.back() } };
+			auto shadows = [&var](tref x) {
+				return is_logical_or_functional_quant<node>(x)
+					&& tau::subtree_equals(tau::trim(x), var); };
+			c = chosen_in_front<node>(rewriter::replace_until<node,
+				decltype(shadows)>(t[0].second(), m, shadows), chosen, ids);
+		}
+		of.push_back(c);
+		return true;
+	});
+	return chosen.size() == before ? fm : tau::build_wff_and(of);
 }
 
 // The question without time that a formula is where no `always` carries a value
@@ -1451,7 +1481,6 @@ class closed_question {
 	// `rules_` are the `always` bodies, each reading one step, the current one
 	trefs rules_, fixed_, sometimes_, in_front_;
 	int_t late_ = 0; // a step after every change of a time constraint
-	int_t ids_ = 0; // of the numbers taken in front, above all of the sentence
 
 	static trefs reads(tref n) {
 		return tau::get(n).select_top(is_child<node, tau::io_var>);
@@ -1587,22 +1616,6 @@ class closed_question {
 			return std::ranges::all_of(of, [&](tref c) {
 				return says(c, always); });
 		}
-		// A value chosen for the rules is chosen in front of all parts. Two
-		// binders beside each other may have one id: it gets a new one, or
-		// the other would bind it in the rules asked there.
-		if (t.child_is(tau::wff_ex) && tau::get(n).find_top(
-			is_child<node, tau::wff_always>))
-		{
-			const tref var = t[0].first();
-			in_front_.push_back(tau::build_variable(std::to_string(++ids_),
-				tau::get(var).get_ba_type()));
-			const subtree_map<node, tref> m{ { var, in_front_.back() } };
-			auto shadows = [&var](tref x) {
-				return is_logical_or_functional_quant<node>(x)
-					&& tau::subtree_equals(tau::trim(x), var); };
-			return sort(rewriter::replace_until<node, decltype(shadows)>(
-				t[0].second(), m, shadows));
-		}
 		sometimes_.push_back(n);
 		return true;
 	}
@@ -1634,8 +1647,9 @@ class closed_question {
 			return of_normal_form(c, late, ids, exact);
 		}, [&]() -> tref {
 			closed_question q;
-			q.late_ = late, q.ids_ = ids;
-			if (!q.sort(n)) return nullptr;
+			q.late_ = late;
+			if (!q.sort(chosen_in_front<node>(n, q.in_front_, ids)))
+				return nullptr;
 			if (!q.sometimes_.empty()) exact &= std::ranges::all_of(q.rules_,
 				[&](tref x) { return q.weakest_late(x); });
 			return q.parts();
@@ -1673,6 +1687,48 @@ public:
 			find_biggest_var_id<node>(fm), exact);
 	}
 };
+
+// The question without time that @p fm is where a value is chosen for all steps and
+// the steps leave each other nothing else: `ex x always A(x)` is won exactly when
+// `ex x all i ex o A(x)` holds, i the inputs of A and o its outputs. For if every x
+// has an input that no output meets, the environment gives these inputs one after
+// the other: a type has countably many values, so each x fails at some step. A
+// disjunction is lost in the same way, the parts in turn, so it is won exactly when
+// one of its parts is. nullptr for any other formula.
+template <NodeType node>
+tref one_value_for_all_steps(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (!t.is(tau::wff) || !plain_reads<node>(fm, true)
+		|| !std::ranges::all_of(t.get_free_vars(), is_child<node, tau::io_var>))
+			return nullptr;
+	[[maybe_unused]] pack_own_width_scopes<node> widths;
+	int_t ids = find_biggest_var_id<node>(fm);
+	bool any = false;
+	trefs of;
+	for (tref part : get_leaves<node>(to_nnf<node>(
+		commute_quantifiers_over_time<node>(fm)), tau::wff_or))
+	{
+		trefs chosen;
+		const tref step = always_together<node, true>(
+			chosen_in_front<node>(part, chosen, ids));
+		if (!step) return nullptr;
+		any |= !chosen.empty();
+		of.push_back(tau::build_wff_ex_many(chosen,
+			close_step<node>(step, true)));
+	}
+	return any ? tau::build_wff_or(of) : nullptr;
+}
+
+// The question without time that @p fm is, asked from step 0 over infinite traces;
+// nullptr where it is none. @p exact is as in closed_question::of.
+template <NodeType node>
+tref question_without_time(tref fm, bool& exact) {
+	if (const tref question = closed_question<node>::of(fm, exact))
+		return question;
+	exact = true;
+	return one_value_for_all_steps<node>(fm);
+}
 
 // Whether the closed formula @p q holds, by its parts: a conjunction does not
 // where one operand does not, also beside one the algebra leaves undecided, and
@@ -2117,7 +2173,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	// time decides.
 	TAU_TRY(tref written, widened<node>(fm));
 	bool exact = true;
-	const tref question = closed_question<node>::of(written, exact);
+	const tref question = question_without_time<node>(written, exact);
 	if (!question) return by_game();
 	LOG_DEBUG << "Fixpoint route: no step carries a value on, the question "
 		"without time: " << LOG_FM(question);
@@ -2349,10 +2405,14 @@ trefs games_of(tref fm, bool program) {
 
 // Whether each of @p games has a game of the route, as far as the first work on
 // it shows: that for a @p program, or the smaller one for a verdict, which
-// ltlsynt can then give for a part with a large game.
+// ltlsynt can then give for a part with a large game. A verdict needs none where a
+// question without time decides.
 template <NodeType node>
 bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 	return std::ranges::all_of(games, [&](tref part) {
+		bool exact = true;
+		if (!program && !start_time
+			&& question_without_time<node>(part, exact)) return true;
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(part, start_time, false, {},
 			true, program);

@@ -336,6 +336,39 @@ value_test(constant_output_not_two_values
 	"sat (ex x:sbf G(o1[t]:sbf = x)) && o1[0]:sbf = 0 && o1[1]:sbf = 1" F)
 value_test(constant_input "realizable ex x:sbf G(i1[t]:sbf = x)" F)
 value_test(output_never_constant "realizable all x:sbf F(o1[t]:sbf != x)" T)
+# One value for all steps against inputs that take every value one after the other.
+value_test(never_the_input "realizable ex x:sbf G(i1[t]:sbf != x)" F)
+value_test(never_the_input_finite_type "realizable ex x:bv[2] G(i1[t]:bv[2] != x)" F
+	REQUIRES bv)
+value_test(above_every_input "realizable ex x:qlt G(i1[t]:qlt < x)" F REQUIRES qlt)
+value_test(disjoint_from_the_input "realizable ex x:sbf G(i1[t]:sbf & x = 0)" T)
+value_test(disjoint_from_the_input_not_0 "realizable ex x:sbf G(i1[t]:sbf & x = 0 && x != 0)" F)
+# The second input is free where the first is 0.
+value_test(one_answer_to_a_request
+	"realizable ex x:sbf G(i1[t]:sbf = 0 -> i2[t]:sbf = x)" F)
+value_test(either_the_input_or_the_output
+	"realizable ex x:sbf G(i1[t]:sbf = x || o1[t]:sbf = 0 && i1[t] != 0)" T)
+value_test(two_values_against_an_input
+	"realizable ex x:sbf ex y:sbf G(i1[t]:sbf = x || i1[t] = y)" F)
+# Neither side is won alone, and the inputs refute both in turn.
+value_test(either_of_two_values
+	"realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(i2[t]:sbf = y))" F)
+value_test(either_of_two_values_with_an_output
+	"realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(o1[t]:sbf & y = i1[t] & y && y != 0))" T)
+# An output of the step before protects x, so no question of one step decides.
+value_test(protected_by_the_step_before
+	"realizable ex x:sbf G([t > 0] -> (o1[t-1]:sbf = 1 || i1[t]:sbf != x))" T)
+# One output cannot be every value, though each value has an output of its own.
+value_test(one_output_for_all_values
+	"realizable all y:sbf ex x:sbf G(o1[t]:sbf = y && x = y)" F)
+# The system ends a finite trace after its first step.
+value_test(never_the_input_finite_trace "realizable ex x:sbf G(i1[t]:sbf != x)" T
+	FLAGS --ltl-semantics finite)
+value_test(above_every_input_finite_trace "realizable ex x:qlt G(i1[t]:qlt < x)" T
+	FLAGS --ltl-semantics finite REQUIRES qlt)
+value_test(no_value_at_one_step_finite_trace
+	"realizable ex x:sbf G(i1[t]:sbf = 0 && x != 0)" F
+	FLAGS --ltl-semantics finite)
 # A constant input can be copied from each step on.
 value_test(input_kept "realizable G(ex x:sbf (x = i1[t]:sbf && G(o1[t]:sbf = x)))" F)
 value_test(constant_input_kept
