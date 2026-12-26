@@ -115,38 +115,43 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 	return r;
 }
 
-// Splits @p testers into the system's and the environment's
-// (past_tester_by_environment).
-inline std::pair<std::vector<past_temporal_tester>,
-	std::vector<past_temporal_tester>>
-split_past_testers(const std::vector<past_temporal_tester>& testers)
+// The abstraction and the data game share the tester definitions and
+// step guards. Only the abstraction has the consistency constraints
+// preceding them. Hidden testers are inputs under their exact definition.
+template <NodeType node>
+static void append_skeleton_testers(ltl_aba_solution<node>& sol, tref fm,
+	std::vector<past_temporal_tester>& testers, bool game = false)
 {
-	std::pair<std::vector<past_temporal_tester>,
-		std::vector<past_temporal_tester>> split;
-	for (const auto& t : testers)
-		(past_tester_by_environment(t.reads_future)
-			? split.second : split.first).push_back(t);
-	return split;
+	std::vector<past_temporal_tester> system, hidden;
+	for (auto& t : testers)
+		(past_tester_by_environment(t.reads_future) ? hidden : system)
+			.push_back(std::move(t));
+	const size_t start = sol.skeleton.size();
+	append_tester_constraints(sol.skeleton, system);
+	for (const auto& t : system) sol.output_props.push_back(t.state_var);
+	append_step_guard_drivers<node>(sol, collect_time_guards<node>(fm));
+	if (game) sol.game_skeleton.append(sol.skeleton, start);
+	if (hidden.empty()) return;
+	std::string definition = "1";
+	append_tester_constraints(definition, hidden, true);
+	for (const auto& t : hidden) sol.input_props.push_back(t.state_var);
+	for (auto* s : { &sol.skeleton, &sol.game_skeleton })
+		if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
 }
 
-// The environment's testers @p testers become inputs the system does not
-// see, and each skeleton of @p skeletons is read under their definition,
-// `definition -> skeleton`. The definition gives each state variable one
-// value on a run, its operator's value there, so a strategy wins exactly
-// when it wins with that value, which it is not shown.
-inline void define_environment_testers(
-	const std::vector<past_temporal_tester>& testers,
-	std::vector<std::string>& input_props,
-	std::initializer_list<std::string*> skeletons)
+// Initial synthesis and every refinement read the same verdict and
+// machine. A failed call or malformed machine gives no verdict.
+template <NodeType node, typename R>
+static std::optional<bool> synthesize_skeleton(ltl_aba_solution<node>& sol, R& r)
 {
-	if (testers.empty()) return;
-	std::string definition = "1";
-	// exact: a state the environment may set off its operator's value
-	// would make a loss no proof
-	append_tester_constraints(definition, testers, true);
-	for (const auto& t : testers) input_props.push_back(t.state_var);
-	for (std::string* s : skeletons)
-		if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
+	auto v = r.merge_take(call_ltlsynt(sol.skeleton, sol.input_props,
+		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
+	if (!v) return std::nullopt;
+	if (!v->first) return false;
+	auto aut = r.merge_take(parse_hoa(v->second));
+	if (!aut) return std::nullopt;
+	sol.aut = std::move(*aut);
+	return true;
 }
 
 // The ltlsynt verdict on the abstraction @p sol, built by solve_ltl_aba up
@@ -161,14 +166,9 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	// what ltlsynt is given stays with the caller when it gives no verdict
 	// (the trace of `ltl` shows it)
 	if (partial_out) *partial_out = sol;
-	TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, sol.input_props,
-		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
-	auto& [realizable, hoa_text] = ltlsynt_out;
-	if (!realizable) {
-		if (partial_out) *partial_out = std::move(sol);
-		return r.with_value(std::nullopt);
-	}
-	TAU_TRY(sol.aut, parse_hoa(hoa_text));
+	auto won = synthesize_skeleton<node>(sol, r);
+	if (!won) return r;
+	if (!*won) return r.with_value(std::nullopt);
 	TAU_TRY_VOID(gate_counter_props<node>(sol));
 	LOG_DEBUG << "Abstract strategy with " << sol.aut.num_states
 		<< " states, to check against the data";
@@ -292,10 +292,6 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 
-	// Past operators (S, T) require the ppLTLTT temporal tester encoding.
-	const bool has_past = has_past_operators<node>(fm);
-
-
 	if (sol.atoms.empty()) {
 		// Purely propositional: no io_var atoms.
 		LOG_DEBUG << "No data atom: ltlsynt decides the propositional "
@@ -306,38 +302,24 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 		TAU_TRY(sol.skeleton, skeleton_str_with_testers<node>(fm,
 			sol.atoms, testers));
 		TAU_TRY_VOID(read_over_finite_traces<node>(sol.skeleton, sol));
-		auto [system_testers, environment_testers] =
-			split_past_testers(testers);
-		append_tester_constraints(sol.skeleton, system_testers);
-		for (const auto& t : system_testers)
-			sol.output_props.push_back(t.state_var);
-		append_step_guard_drivers<node>(sol, collect_time_guards<node>(fm));
-		define_environment_testers(environment_testers, sol.input_props,
-			{ &sol.skeleton });
-		// what ltlsynt is given stays with the caller when it gives no
-		// verdict (the trace of `ltl` shows it)
+		append_skeleton_testers<node>(sol, fm, testers);
 		if (partial_out) *partial_out = sol;
-		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton,
-			sol.input_props, sol.output_props));
-		auto& [real, hoa] = ltlsynt_out;
-		if (!real) {
-			if (partial_out) *partial_out = sol;
-			return r.with_value(std::nullopt);
-		}
-		TAU_TRY(sol.aut, parse_hoa(hoa));
+		auto won = synthesize_skeleton<node>(sol, r);
+		if (!won) return r;
+		if (!*won) return r.with_value(std::nullopt);
 		return r.with_value(std::move(sol));
 	}
 
+	const bool has_past = has_past_operators<node>(fm);
 	LOG_DEBUG << "Data atoms abstracted as propositions: "
 		<< LOG_VAL(sol.atoms);
 
 	// Classify atoms as input (only i* vars) or output (has o* var).
-	for (auto& [f, name] : sol.atoms) {
-		if (is_pure_input_atom<node>(f))
-			sol.input_props.push_back(name);
-		else
-			sol.output_props.push_back(name);
-	}
+	auto classify = [&](tref f, const std::string& name) {
+		(is_pure_input_atom<node>(f) ? sol.input_props : sol.output_props)
+			.push_back(name);
+	};
+	for (const auto& [f, name] : sol.atoms) classify(f, name);
 
 	// Hoist each all-positional conjunct: rewrite it to a formula that looks back,
 	// guarded by the step counter reaching its own k_max, before the
@@ -396,9 +378,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	TAU_TRY(auto skel_and_testers, std::move(*walked));
 	auto& [skel, testers] = skel_and_testers;
 	for (auto& [f, name] : added) {
-		(is_pure_input_atom<node>(f) ? sol.input_props
-			: sol.output_props).push_back(name);
-		sol.atoms.emplace_back(f, name);
+		classify(f, name);
+		sol.atoms.emplace_back(f, std::move(name));
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
@@ -411,7 +392,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 		if (is_constant_proposition<node>(f))
 			rigid += " & (G(" + name + ") | G(!" + name + "))";
 	sol.skeleton = std::move(skel) + step_counter_extra + rigid;
-	std::string game_skeleton = sol.skeleton;
+	const bool game = !ltl_observed_abstraction;
+	if (game) sol.game_skeleton = sol.skeleton;
 
 	// Cross-step shift-chain constraints: tie shifted instances of the same
 	// signal together (e.g. o1[t]=1 and o1[t-1]!=1) before the consistency
@@ -428,20 +410,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 		std::move(shift_chain_input_assumptions)));
 	if (ltl_observed_abstraction)
 		add_present_twins<node>(sol.atoms, sol.output_props, sol.skeleton);
-	const size_t constraints_end = sol.skeleton.size();
-
-	// Append DFA tester constraints and register state variables as outputs.
-	auto [system_testers, environment_testers] = split_past_testers(testers);
-	append_tester_constraints(sol.skeleton, system_testers);
-	for (const auto& t : system_testers)
-		sol.output_props.push_back(t.state_var);
-	append_step_guard_drivers<node>(sol,
-		collect_time_guards<node>(fm_for_skeleton));
-	if (!ltl_observed_abstraction)
-		sol.game_skeleton = game_skeleton
-			+ sol.skeleton.substr(constraints_end);
-	define_environment_testers(environment_testers, sol.input_props,
-		{ &sol.skeleton, &sol.game_skeleton });
+	append_skeleton_testers<node>(sol, fm_for_skeleton, testers, game);
 
 	LOG_DEBUG << "LTL skeleton (with consistency, shift-chain and "
 		<< testers.size() << " past-operator tester constraints): "
@@ -513,7 +482,7 @@ result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 		r.append(report(*a.failed));
 		return r;
 	}
-	TAU_TRY(auto solved, synthesize_ltl_aba<node>(a.built, &a.built));
+	TAU_TRY(auto solved, synthesize_ltl_aba<node>(a.built, nullptr));
 	a.solved = std::move(solved);
 	return r.with_value();
 }
@@ -546,12 +515,6 @@ result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	bool output, bool* lost = nullptr)
 {
 	result<bool> r;
-	// Called where a call gave no verdict: its error, already in r, says
-	// why.
-	auto backend_failed = [&]() -> result<bool> {
-		return pass_on_no_verdict(r);
-	};
-
 	// Trivially realizable: no states produced. parse_hoa refuses a
 	// strategy with fewer than one state (LA-8), so only a solution built
 	// without an automaton reaches this branch.
@@ -699,20 +662,14 @@ result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		LOG_DEBUG << "Re-synthesising with the blocking clauses: "
 			<< LOG_VAL(clauses);
 
-		auto ltlsynt_opt = r.merge_take(call_ltlsynt(sol.skeleton,
-			sol.input_props, sol.output_props,
-			ltlsynt_legend_of<node>(sol.atoms)));
-		if (!ltlsynt_opt) return backend_failed();
-		auto& [ok, hoa] = *ltlsynt_opt;
-		if (!ok) {
+		auto won = synthesize_skeleton<node>(sol, r);
+		if (!won) return pass_on_no_verdict(r);
+		if (!*won) {
 			if (sol.observation_props.empty()) return r.with_value(false);
 			return undecided("no strategy wins once the claims the "
 				"data cannot force are observed, but the observations "
 				"give the environment choices the data may not allow");
 		}
-		auto aut_opt = r.merge_take(parse_hoa(hoa));
-		if (!aut_opt) return backend_failed();
-		sol.aut = std::move(*aut_opt);
 		TAU_TRY_VOID(gate_counter_props<node>(sol));
 	}
 }
