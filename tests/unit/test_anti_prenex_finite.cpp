@@ -1318,11 +1318,6 @@ TEST_CASE("I9: an occurrence in a negative tree or a unit blocks both moves") {
 
 namespace {
 
-/// Is @p v still a variable of the isolation's block?
-bool kept_in(const ap::isolation<node_t>& iso, tref v) {
-	return std::ranges::any_of(iso.X, [v](tref x) { return same(x, v); });
-}
-
 /// Every conjunct left is PURE RELATIVE TO what is left of the block: the
 /// part was kept FULLY PURE.
 bool all_pure(const ap::isolation<node_t>& iso) {
