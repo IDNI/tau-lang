@@ -7168,12 +7168,6 @@ result<typename interpreter<node>::update_plan>
 	// guess which type is meant.
 	TAU_TRY(update, typed_in_the_run_(update));
 	if (!r.merge_take(check_stream_types(update))) return r;
-	// the early-time rule (early_time.h), while its warnings are switched
-	// on. A value on a tau stream is parsed before the run sees it, so a
-	// forward reference in an update is seen as the lookback it was
-	// shifted into.
-	if (auto w = early_time_warning_if_on<node>(update); !w.empty())
-		r.warning("the update: " + w);
 	// an update that depends on a step that does not exist is refused, for
 	// each of the ways an update is played
 	{

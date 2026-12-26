@@ -4284,23 +4284,6 @@ void repl_evaluator<BAs...>::overflow_widening_guard() {
 	off.print_pending();
 }
 
-/** @internal @copydoc repl_evaluator::early_time_warn_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::early_time_warn_cmd() const {
-	if (!early_time_warnings_on() || !cmd_as_written_) return;
-	tref cmd = cmd_as_written_;
-	subtree_map<node, tref> held;
-	// a missing history entry is reported by the command itself: looked up
-	// here without a message
-	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
-		if (auto pos = history_retrieve(tt(h), true))
-			held[h] = H[*pos].value->get();
-	if (!held.empty()) cmd = rewriter::replace<node>(cmd, held);
-	if (auto w = early_time_warning<node>(cmd); !w.empty())
-		print_warning(w);
-}
-
 /** @internal @copydoc repl_evaluator::explicit_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -4432,22 +4415,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 				command_texts_.push_back(t);
 		};
 		for (size_t pos : named_entries(command.value())) add_entry(pos);
-	}
-	// the early-time rule (early_time.h): the commands that take a
-	// specification warn about a read the rule makes false, while its
-	// warnings are switched on
-	switch (command_type) {
-	case tau::sat_cmd: case tau::valid_cmd: case tau::unsat_cmd:
-	case tau::realizable_cmd: case tau::unrealizable_cmd:
-	case tau::unrealizable_core_cmd: case tau::explain_cmd:
-	case tau::run_cmd: case tau::ltl_cmd: case tau::normalize_cmd:
-	case tau::dnf_cmd: case tau::cnf_cmd: case tau::nnf_cmd:
-	case tau::mnf_cmd: case tau::onf_cmd: case tau::pnf_cmd:
-	case tau::qelim_cmd: case tau::solve_cmd: case tau::lgrs_cmd:
-	case tau::def_rr_cmd:
-		early_time_warn_cmd();
-		break;
-	default: break;
 	}
 	tref result = 0;
 	// A definition written inside a command is local to it: the command

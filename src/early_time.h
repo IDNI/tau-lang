@@ -11,8 +11,7 @@
  * tau_tree_extractors.tmpl.h; the reasons are in docs/design/time.md). Before
  * that, a clause started at its deepest lookback, and a rule was tried by
  * which a comparison that reads back k steps is false at every step t < k.
- * This file finds the reads that such a start leaves open, for `explicit` and
- * for the warning of early_time_warnings_on, and rewrites a specification into
+ * For `explicit` this file finds the uncovered reads and rewrites a specification into
  * one that means the same with either start. No verdict of `sat` or
  * `realizable` uses it. The revision of a run does: it takes from here the
  * steps at which a part of an update is asked (decide_missing_reads_,
@@ -56,7 +55,6 @@
 #define __IDNI__TAU__EARLY_TIME_H__
 
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <string>
 #include <vector>
@@ -66,35 +64,6 @@
 #include "ltl_aba_limits.h"
 
 namespace idni::tau_lang {
-
-/**
- * @brief Whether the early-time warnings are on: a development switch, the
- * environment variable `TAU_EARLY_TIME_WARNINGS_TEMPORARY`.
- *
- * When on, the REPL commands that take a specification, a spec file, `tau
- * compile` and the updates of a run warn about each specification with a
- * read before step 0 that no time constraint covers (early_time_warning).
- * The switch served the change of the start to step 0. That change is made:
- * a decision now refuses such a read itself and names it. The warnings still
- * speak of the rule that was tried and serve no user, so the switch is off by
- * default and on no option, help text or README table. What still uses it are the tests of
- * the search for uncovered reads, which `explicit` relies on. The variable is
- * read once, so nothing writes the switch while it is
- * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
- * value leaves it off with a warning, so that `true` is not off silently.
- */
-inline bool early_time_warnings_on() {
-	static const bool on = [] {
-		const char* e = std::getenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY");
-		const std::string v = e ? e : "";
-		if (v == "1") return true;
-		if (!v.empty() && v != "0") TAU_LOG_WARNING
-			<< "TAU_EARLY_TIME_WARNINGS_TEMPORARY=" << v << " is neither "
-			"1 nor 0; the early-time warnings stay off";
-		return false;
-	}();
-	return on;
-}
 
 /// The bound of a guard that cannot be met: everything under it is covered.
 inline constexpr size_t early_time_never = std::numeric_limits<size_t>::max();
@@ -212,14 +181,6 @@ std::string early_time_warning(tref spec);
 template <NodeType node>
 result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
 	tref inferred = nullptr);
-
-/// early_time_warning when the warnings are on (early_time_warnings_on),
-/// "" otherwise.
-template <NodeType node>
-std::string early_time_warning_if_on(tref spec) {
-	return early_time_warnings_on() ? early_time_warning<node>(spec)
-		: std::string();
-}
 
 /// The text of @p n, a tree as written, without the `:untyped` mark its
 /// `{ }` constants carry before type inference (`{ c }:untyped:T`), so

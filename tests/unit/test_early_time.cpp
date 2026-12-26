@@ -868,28 +868,3 @@ TEST_SUITE("early_time_uncovered_reads_limits") {
 		CHECK( r[0].lookback == 1 );
 	}
 }
-
-// get_interpreter warns whether it is given a text or a tau_spec
-TEST_SUITE("early_time_api") {
-	TEST_CASE("get_interpreter from a tau_spec warns") {
-#ifdef _WIN32
-		REQUIRE( _putenv_s("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1") == 0 );
-#else
-		REQUIRE( setenv("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1", 1) == 0 );
-#endif
-		// read once: nothing in this suite asks it before
-		REQUIRE( early_time_warnings_on() );
-		// always sometimes: every statement starts at step 0, and
-		// `always o1[t-1]:sbf = 0` is refused there before any warning;
-		// always sometimes is accepted with any read in it, and still
-		// reads o1[t-1] at step 0
-		tau_spec<node_t> spec;
-		REQUIRE( spec.parse("always sometimes o1[t-1]:sbf = 0.") );
-		auto r = api<node_t>::get_interpreter(spec);
-		REQUIRE( r.has_value() );
-		std::stringstream os;
-		r.report().print(os);
-		CHECK( os.str().find("o1[t-1] is read at step 0")
-			!= std::string::npos );
-	}
-}

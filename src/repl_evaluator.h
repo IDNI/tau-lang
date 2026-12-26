@@ -366,11 +366,6 @@ private:
 	/// a formula with a definition call is refused. Nothing is stored in
 	/// the history.
 	void explicit_cmd(const tt& n, bool as_valid);
-	/// @brief While the early-time warnings are on (early_time.h), print
-	/// the warning about the first read of the command being evaluated that
-	/// the early-time rule makes false, on its tree as written; a history
-	/// reference is read as the formula it holds.
-	void early_time_warn_cmd() const;
 
 	// Tau API
 	// The commands below that return a tref return the result to store in

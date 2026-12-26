@@ -1007,11 +1007,6 @@ result<codegen_result> gen_spec(
 		add_command_statement_hint(r, spec_src);
 		return r;
 	}
-	std::string early;
-	if (early_time_warnings_on()) {
-		early = early_time_warning<Node>(spec.as_written());
-		if (!early.empty()) r.warning(early);
-	}
 	// A program with a table does not read the spec. Keep the warnings
 	// a run gives at startup, in the order it gives them.
 	std::vector<std::string> warnings;
@@ -1294,7 +1289,6 @@ result<codegen_result> gen_spec(
 		verb + ": cannot create output dir " + bdir.string()
 		+ ": " + ec.message());
 
-	if (!early.empty()) warnings.push_back(early);
 	TAU_TRY_VOID(compile_detail::write_artifact(bdir, verb, exe_name, d,
 		solves_each_step, warnings));
 	return r.with_assert_check_value(codegen_result{ bdir.string() });

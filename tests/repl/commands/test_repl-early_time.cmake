@@ -1,18 +1,11 @@
-#
-# The early-time rule (src/early_time.h): the warning about a stream read
-# asked before the step it exists, behind its temporary switch, and the
-# `explicit` command, which writes today's start of each statement into a
-# specification.
-#
+# The `explicit` command writes the start of each statement into a specification.
 
 include(add_repl_test)
 
-set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
 # A refusal must stand alone: a rewrite printed after it (a line ending in
 # `.` right after the refusal, such as `T.`) fails the case,
 # and so does a crash
 set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.(\r|\n|$)|Assertion|Segmentation fault|terminate called|core dumped")
-set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
 # the refusal of a formula with a definition call, around
 # the call it names
 set(_calls "not rewritten: explicit does not rewrite a formula with definition calls \\(")
@@ -39,76 +32,34 @@ add_repl_test(early_time-explicit_sometimes
 	"explicit (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)"
 	"always o1\\[t\\+1\\] = o1\\[t\\] && F o2\\[t\\] = 1" NO_TRACE)
 
-# the printed rewrite of explicit_guards_together read back: no warning
+# Read the printed rewrite of explicit_guards_together back.
 add_repl_test(early_time-explicit_round_trip
 	"sat always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])"
-	": T" FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+	": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
 
-# the warning, with both forms, while switched on (normalize: every
-# statement of sat starts at step 0, which refuses this read before any
-# warning)
-add_repl_test(early_time-warning_when_switched_on
-	"normalize G o1[t-1] = 0"
-	"${_warn}\\.\n  If you mean it from step 1 on, write: always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\)\n  or shifted forward: always o1\\[t\\] = 0"
-	NO_TRACE ${_early})
-
-# the warning changes no verdict (a read back under G F, which no start
-# changes, is warned about and decided)
-add_repl_test(early_time-same_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early} REQUIRES ltlsynt)
-add_repl_test(early_time-same_unsat_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early} REQUIRES ltlsynt)
-
-# off by default
+# Under G F the eventual read can be made after step 0.
+add_repl_test(early_time-eventual_read
+	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-eventual_read_contradiction
+	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-no_warning_by_default
 	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE REQUIRES ltlsynt)
-
-# a value of the switch other than 1 or 0 is reported, not silently off
-add_repl_test(early_time-switch_bad_value_reported
-	"sat G F o1[t-1] = 0"
-	"TAU_EARLY_TIME_WARNINGS_TEMPORARY=true is neither 1 nor 0" NO_TRACE
-	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=true)
-add_repl_test(early_time-switch_zero_is_off
-	"sat G F o1[t-1] = 0" ": T"
-	FAIL_REGEX "does not exist|neither 1 nor 0|Error" NO_TRACE
-	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0 REQUIRES ltlsynt)
 
 # covered reads: no warning
 add_repl_test(early_time-guarded_read_no_warning
 	"sat G ([t > 0] -> o1[t-1] = 0)" ": T"
-	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+	FAIL_REGEX "does not exist|Error" NO_TRACE)
 add_repl_test(early_time-forward_read_no_warning
 	"sat G o1[t+1] = o1[t]" ": T"
-	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
+	FAIL_REGEX "does not exist|Error" NO_TRACE)
 
-# a past operator does not keep the bound (normalize: sat refuses the read
-# before step 0 before any warning)
-add_repl_test(early_time-past_operator_needs_its_own_guard
-	"normalize G ([t > 0] -> H (o1[t-1] = 0))"
-	"o1\\[t-1\\] is read at step 0" NO_TRACE ${_early})
-
-# the left operand of S is never asked at step 0, so one step back is
-# covered there: no warning
-# an S asked only at step 0 asks only its right operand
-# Every statement starts at step 0, where the constraints decide both: T,
-# without the warning
+# At step 0 only the right operand of S is asked.
 add_repl_test(early_time-since_asked_at_step_0_no_warning
 	"sat G ([t = 0] -> ((o1[t-2] = 0) S (o2[t] = 1)))" ": T"
-	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE ${_early} REQUIRES ltlsynt)
+	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-left_of_since_no_warning
 	"sat G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))" ": T"
-	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE ${_early} REQUIRES ltlsynt)
-
-# a definition body, and the other commands that take a specification
-add_multiline_repl_test(early_time-definition_warns
-	"o1\\[t-1\\] is read at step 0"
-	"p(x) := o1[t-1] = x" ${_early})
-add_repl_test(early_time-normalize_warns
-	"normalize G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
-# (under G F, which no start changes: run refuses G o1[t-1] = 0 before any
-# warning)
-add_repl_test(early_time-run_warns
-	"run 1 steps G F o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
+	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 
 # A call of a definition is refused, whether the definition is stored in the
 # session or written in the command, whatever it reads: a call of a stored
@@ -158,13 +109,6 @@ add_multiline_repl_test(early_time-explicit_term_body_call_kept
 	"h(y) := o1[t] & y" "explicit f(x) := h(x). G f(1) = 0"
 	FAIL_REGEX "${_after_refusal}")
 
-# an update the data game plays (it holds a U) keeps its warning (review
-# c13b-05: plan_update returned the game's result without its own report)
-add_multiline_repl_test(early_time-update_with_until_warns
-	"the update: o1\\[t-1\\] is read at step 0"
-	STDIN "run 3 steps always (u[t] = i1[t]).\\n(o1[t-1]:sbf = 0) U (o1[t]:sbf = 1).\\nF.\\nF.\\nq\\nq\\n"
-	${_early} REQUIRES ltlsynt)
-
 add_repl_test(early_time-help
 	"help explicit" "the explicit command prints a specification" NO_TRACE)
 # the overview lists both commands
@@ -172,12 +116,11 @@ add_repl_test(early_time-help_overview_lists_explicit_valid
 	"help" "explicit_valid +the same, reading the specification as valid does"
 	NO_TRACE)
 
-# a missing history entry is reported once, by the command, and not again
-# by the early-time warning
+# A missing history entry is reported once.
 add_repl_test(early_time-missing_history_not_reported_again
 	"sat %3" "History location does not exist"
 	FAIL_REGEX "History location does not exist.*History location does not exist"
-	NO_TRACE ${_early})
+	NO_TRACE)
 
 # valid reads a formula by the clauses of its negation: explicit_valid
 # swaps the polarities, so the G on the left starts with the always part

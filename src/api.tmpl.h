@@ -5130,11 +5130,6 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 			written_main),
 			code::solver_error,
 			"the specification could not be compiled");
-		// A spec whose main came from add() has no tree as written.
-		if (r.has_value() && early_time_warnings_on())
-			if (tref aw = spec.as_written(); aw)
-				if (auto w = early_time_warning<node>(aw); !w.empty())
-					r.warning(w);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

@@ -1523,13 +1523,8 @@ struct api {
 	static result<interpreter<node>> get_interpreter(
 		tref spec,
 		interpreter_options& options);
-	/// Construct an interpreter from a parsed tau_spec object. While the
-	/// temporary early-time warnings are on (early_time_warnings_on), a
-	/// read before step 0 adds a warning (early_time_warning); so does the
-	/// string overload, which parses into a tau_spec. A spec whose main was
-	/// given by add(), and the tref overloads, have no tree as written and
-	/// get none. The build runs on a copy of @p spec, whose build mode
-	/// and tree as written stay as they were.
+	/// Construct an interpreter from a copy of @p spec, preserving its
+	/// build mode and tree as written.
 	static result<interpreter<node>> get_interpreter(
 		tau_spec<node>& spec);
 	/// Construct an interpreter from a parsed tau_spec with options.
