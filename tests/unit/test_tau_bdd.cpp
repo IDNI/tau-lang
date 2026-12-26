@@ -1855,7 +1855,8 @@ TEST_SUITE("Stored term diagrams") {
 	using hbdd = term_handle<node_t>;
 
 	TEST_CASE("clearing caches preserves the diagram until the term is collected") {
-		const tref term = hbdd::convert_to_tau_node(pbf("xy"));
+		// Another case embeds xy in a BDD leaf, which pins that ID across tree GC.
+		const tref term = hbdd::convert_to_tau_node(pbf("x93 & y93"));
 		const size_t id = hbdd::key_of(term);
 		const hbdd::intern_key_t key{ hbdd::convert_to_handle(term),
 			find_ba_type<node_t>(term) };
