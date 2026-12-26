@@ -691,7 +691,9 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 		ss << name << "(";
 		for (const auto& [typed, v] : vars) {
 			std::string arg;
-			do arg = "arg" + std::to_string(++k);
+			// one letter and digits, which every setting of `charvar`
+			// reads as one name
+			do arg = "a" + std::to_string(++k);
 			while (taken.contains(arg));
 			const size_t type = typed.second;
 			ss << (args.empty() ? "" : ", ") << arg;
