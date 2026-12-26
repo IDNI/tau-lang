@@ -3019,17 +3019,11 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	for (tref c : conjuncts) {
 		const bool aw = is_child<node, tau::wff_always>(c);
 		const bool st = is_child<node, tau::wff_sometimes>(c);
-		if (aw || st) {
-			tref body = tau::get(c)[0].first();
-			if (tau::get(body).find_top(is_temporal_quantifier<node>))
-				return clause;
-			(aw ? aw_parts : st_parts).push_back(c);
-		} else if (tau::get(c).find_top(is_temporal_quantifier<node>)) {
-			return clause;
-		}
+		const tref body = aw || st ? tau::trim2(c) : c;
+		if (tau::get(body).find_top(is_temporal_quantifier<node>)) return clause;
+		if (aw || st) (aw ? aw_parts : st_parts).push_back(c);
 	}
-	if ((aw_parts.size() == 1 && st_parts.empty()) ||
-		(aw_parts.empty() && st_parts.size() == 1))
+	if (aw_parts.size() + st_parts.size() == 1)
 		return clause;
 
 	// Replace all temporal parts with T to isolate the non-temporal skeleton.
@@ -3078,7 +3072,7 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 		}
 	};
 	// Eliminate always parts implied by other always parts.
-	eliminate_implied(aw_parts, [](tref x) { return x; });
+	eliminate_implied(aw_parts, std::identity{});
 
 	// Clause is unsatisfiable if any always ∧ sometimes pair is unsat. An
 	// always part whose continuation starts later than the sometimes part
@@ -3138,58 +3132,20 @@ static void collect_top_and_conjuncts(tref fm, trefs& out) {
 template <NodeType node>
 inline tref flatten_always_conjuncts(tref fm) {
 	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return fm;
-	auto nt = t[0].value.nt;
-	// Only act on top-level conjunction containing multiple wff_always.
-	if (nt != tau::wff_and) return fm;
-
-	// Collect all top-level conjuncts.
-	trefs conjuncts;
+	if (!tau::get(fm).child_is(tau::wff_and)) return fm;
+	trefs conjuncts, bodies;
 	collect_top_and_conjuncts<node>(fm, conjuncts);
-
-	// Helper: given a conjunct (a wff tref), peel any wff_parenthesis
-	// wrappers and return the body of the innermost wff_always, or nullptr.
-	auto get_always_body = [](tref c) -> tref {
-		// Walk: wff → (wff_parenthesis | wff_always) → recurse / return
-		while (true) {
-			const auto& ct = tau::get(c);
-			if (!ct.has_child()) return nullptr;
-			auto inner_nt = ct[0].value.nt;
-			if (inner_nt == tau::wff_always)
-				return tau::trim2(c); // strip wff + wff_always
-			if (inner_nt == tau::wff_parenthesis)
-				c = ct[0].first(); // descend into parens: wff_paren → wff
-			else
-				return nullptr;
-		}
-	};
-
-	// Separate wff_always from non-always conjuncts.
-	trefs always_bodies;
-	trefs other_conjuncts;
-	for (tref c : conjuncts) {
-		if (tref body = get_always_body(c); body)
-			always_bodies.push_back(body);
-		else
-			other_conjuncts.push_back(c);
+	size_t kept = 0;
+	for (tref original : conjuncts) {
+		tref c = original;
+		while (tau::get(c).child_is(tau::wff_parenthesis)) c = tau::trim2(c);
+		if (tau::get(c).child_is(tau::wff_always)) bodies.push_back(tau::trim2(c));
+		else conjuncts[kept++] = original;
 	}
-
-	// Nothing to merge.
-	if (always_bodies.size() <= 1) return fm;
-
-	// Build G(A && B && ...) from all always bodies.
-	tref combined_body = always_bodies[0];
-	for (size_t i = 1; i < always_bodies.size(); ++i)
-		combined_body = tau::build_wff_and(combined_body, always_bodies[i]);
-	tref merged_always = tau::build_wff_always(combined_body);
-
-	// Reconstruct the full conjunction with non-always parts.
-	other_conjuncts.push_back(merged_always);
-	tref result = other_conjuncts[0];
-	for (size_t i = 1; i < other_conjuncts.size(); ++i)
-		result = tau::build_wff_and(result, other_conjuncts[i]);
-	return result;
+	if (bodies.size() < 2) return fm;
+	conjuncts.resize(kept);
+	conjuncts.push_back(tau::build_wff_always(tau::build_wff_and(bodies)));
+	return tau::build_wff_and(conjuncts);
 }
 
 /// The formula @p fm with each of its terms passed through `normalize_ba`, so
