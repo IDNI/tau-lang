@@ -234,6 +234,38 @@ result<std::string> bit_atom(tref atom, bits& b) {
 	return r.with_value(*f);
 }
 
+// Both the output filter and the player read ASCII AIGER. Check each
+// count against the text before adding them so the sum cannot wrap.
+struct aag_text {
+	std::string header;
+	size_t m, inputs, latches, outputs, gates;
+	std::vector<std::string> lines;
+
+	bool read_header(std::istream& in) {
+		std::getline(in, header);
+		std::istringstream hs(header);
+		std::string tag;
+		return (hs >> tag >> m >> inputs >> latches >> outputs >> gates)
+			&& tag == "aag";
+	}
+
+	bool read_body(std::istream& in) {
+		for (std::string l; std::getline(in, l); ) lines.push_back(l);
+		const size_t n = lines.size();
+		return inputs <= n && latches <= n && outputs <= n && gates <= n
+			&& inputs + latches + outputs + gates <= n;
+	}
+};
+
+// An invalid index lies outside every symbol table.
+inline size_t symbol_index(const std::string& line, size_t space) {
+	if (space == std::string::npos) return space;
+	size_t index;
+	const auto end = line.data() + space;
+	const auto [ptr, ec] = std::from_chars(line.data() + 1, end, index);
+	return ec == std::errc{} && ptr == end ? index : std::string::npos;
+}
+
 // The circuit with only the outputs named in `keep`, in their order, and
 // each symbol that is a proposition of `stream_of` replaced by the name of
 // its stream. The symbol table runs from the gates to the comment line `c`;
@@ -250,24 +282,15 @@ inline result<std::string> keep_outputs(const std::string& aag,
 		return it == stream_of.end() ? p : it->second;
 	};
 	std::istringstream in(aag);
-	std::string header;
-	std::getline(in, header);
-	std::istringstream hs(header);
-	std::string tag;
-	size_t m, ni, nl, no, na;
-	if (!(hs >> tag >> m >> ni >> nl >> no >> na) || tag != "aag")
+	aag_text text;
+	auto& [header, m, ni, nl, no, na, lines] = text;
+	if (!text.read_header(in))
 		return r.with_error(code::solver_error,
 			"ltlsynt printed no AIGER circuit",
 			{{label::value, truncate_for_message(header)}});
-	std::vector<std::string> lines;
-	for (std::string l; std::getline(in, l); ) lines.push_back(l);
-	// each count first on its own, so that their sum cannot wrap
-	const size_t n = lines.size();
-	if (ni > n || nl > n || no > n || na > n || n < ni + nl + no + na)
+	if (!text.read_body(in))
 		return r.with_error(code::solver_error,
 			"the AIGER circuit of ltlsynt is truncated");
-	std::vector<std::string> outs(lines.begin() + (long)(ni + nl),
-		lines.begin() + (long)(ni + nl + no));
 	std::vector<std::string> names(no);
 	std::vector<std::string> symbols, rest;
 	bool comment = false;
@@ -287,13 +310,8 @@ inline result<std::string> keep_outputs(const std::string& aag,
 			continue;
 		}
 		// `o<index> <name>`, the index one of the outputs
-		const char* first = l.data() + 1;
-		const char* last = l.data()
-			+ (sp == std::string::npos ? l.size() : sp);
-		size_t idx = 0;
-		const auto [ptr, ec] = std::from_chars(first, last, idx);
-		if (sp == std::string::npos || ec != std::errc{} || ptr != last
-			|| idx >= no)
+		const size_t idx = symbol_index(l, sp);
+		if (idx >= no)
 			return r.with_error(code::solver_error,
 				"the AIGER circuit of ltlsynt has a malformed output symbol",
 				{{label::value, truncate_for_message(l)}});
@@ -305,7 +323,7 @@ inline result<std::string> keep_outputs(const std::string& aag,
 	out << "aag " << m << " " << ni << " " << nl << " "
 		<< kept.size() + free.size() << " " << na << "\n";
 	for (size_t k = 0; k < ni + nl; ++k) out << lines[k] << "\n";
-	for (size_t k : kept) out << outs[k] << "\n";
+	for (size_t k : kept) out << lines[ni + nl + k] << "\n";
 	for (size_t k = 0; k < free.size(); ++k) out << "0\n";
 	for (size_t k = ni + nl + no; k < ni + nl + no + na; ++k)
 		out << lines[k] << "\n";
@@ -315,7 +333,7 @@ inline result<std::string> keep_outputs(const std::string& aag,
 	for (size_t j = kept.size(); const auto& name : free)
 		out << "o" << j++ << " " << name << "\n";
 	for (const auto& s : rest) out << s << "\n";
-	return r.with_value(out.str());
+	return r.with_value(std::move(out).str());
 }
 
 // @p skel with each proposition of @p subst replaced by its value, in one
@@ -731,71 +749,56 @@ inline result<aig> parse_aig(const std::string& aag) {
 			{{label::value, truncate_for_message(line)}});
 	};
 	std::istringstream in(aag);
-	std::string header;
-	std::getline(in, header);
-	std::istringstream hs(header);
-	std::string tag;
-	size_t ni, nl, no, na;
+	aag_text text;
+	auto& [header, m, ni, nl, no, na, lines] = text;
+	if (!text.read_header(in)) return bad("no header", header);
 	aig c;
-	if (!(hs >> tag >> c.maxvar >> ni >> nl >> no >> na) || tag != "aag")
-		return bad("no header", header);
+	c.maxvar = m;
 	// a variable is written in the text: so many more are no circuit of
 	// it, and a vector of them would only exhaust the memory
 	if (c.maxvar / 64 > aag.size())
 		return bad("more variables than its text can define", header);
-	std::vector<std::string> lines;
-	for (std::string l; std::getline(in, l); ) lines.push_back(l);
-	const size_t n = lines.size();
-	if (ni > n || nl > n || no > n || na > n || n < ni + nl + no + na)
-		return bad("it is truncated", header);
+	if (!text.read_body(in)) return bad("it is truncated", header);
 	// the variables an input, a latch or a gate defines
 	std::vector<bool> defined(c.maxvar + 1, false);
 	defined[0] = true;
-	// the literals of line @p k, at least @p min and at most @p max of
-	// them; nullopt for any other line
-	auto fields = [&](size_t k, size_t min, size_t max)
-		-> std::optional<std::vector<size_t>>
-	{
-		std::istringstream ls(lines[k]);
-		std::vector<size_t> xs;
-		for (std::string w; ls >> w; ) {
-			size_t x = 0;
-			const auto [ptr, ec] = std::from_chars(w.data(),
-				w.data() + w.size(), x);
-			if (ec != std::errc{} || ptr != w.data() + w.size()
-				|| x / 2 > c.maxvar) return std::nullopt;
-			xs.push_back(x);
-		}
-		if (xs.size() < min || xs.size() > max) return std::nullopt;
-		return xs;
-	};
-	auto define = [&](size_t lit) {
-		if (lit < 2 || lit % 2 != 0 || defined[lit / 2]) return false;
-		defined[lit / 2] = true;
-		return true;
-	};
+	// One literal for an input or output, three for a gate. A latch
+	// can omit its third literal, the reset bit, which defaults to zero.
 	size_t k = 0;
-	for (size_t j = 0; j < ni; ++j, ++k) {
-		auto xs = fields(k, 1, 1);
-		if (!xs || !define((*xs)[0])) return bad("a bad input", lines[k]);
-		c.inputs.push_back((*xs)[0]);
-	}
-	for (size_t j = 0; j < nl; ++j, ++k) {
-		auto xs = fields(k, 2, 3);
-		if (!xs || !define((*xs)[0]) || (xs->size() == 3 && (*xs)[2] > 1))
-			return bad("a bad latch", lines[k]);
-		c.latches.push_back({ (*xs)[0], (*xs)[1],
-			xs->size() == 3 && (*xs)[2] == 1 });
-	}
-	for (size_t j = 0; j < no; ++j, ++k) {
-		auto xs = fields(k, 1, 1);
-		if (!xs) return bad("a bad output", lines[k]);
-		c.outputs.push_back((*xs)[0]);
-	}
-	for (size_t j = 0; j < na; ++j, ++k) {
-		auto xs = fields(k, 3, 3);
-		if (!xs || !define((*xs)[0])) return bad("a bad gate", lines[k]);
-		c.ands.emplace((*xs)[0] / 2, std::make_pair((*xs)[1], (*xs)[2]));
+	for (; k < ni + nl + no + na; ++k) {
+		std::istringstream ls(lines[k]);
+		size_t xs[3] = {}, count = 0;
+		for (std::string w; ls >> w; ) {
+			if (count == 3) { ++count; break; }
+			auto& x = xs[count++];
+			const auto end = w.data() + w.size();
+			const auto [ptr, ec] = std::from_chars(w.data(), end, x);
+			if (ec != std::errc{} || ptr != end || x / 2 > m) {
+				count = 0;
+				break;
+			}
+		}
+		const auto& [lit, a, b] = xs;
+		// Only outputs read their first literal. All others define it.
+		auto define = [&] {
+			if (lit % 2 || defined[lit / 2]) return false;
+			defined[lit / 2] = true;
+			return true;
+		};
+		if (k < ni) {
+			if (count != 1 || !define()) return bad("a bad input", lines[k]);
+			c.inputs.push_back(lit);
+		} else if (k < ni + nl) {
+			if ((count != 2 && count != 3) || b > 1 || !define())
+				return bad("a bad latch", lines[k]);
+			c.latches.push_back({lit, a, b == 1});
+		} else if (k < ni + nl + no) {
+			if (count != 1) return bad("a bad output", lines[k]);
+			c.outputs.push_back(lit);
+		} else {
+			if (count != 3 || !define()) return bad("a bad gate", lines[k]);
+			c.ands.emplace(lit / 2, std::make_pair(a, b));
+		}
 	}
 	// every literal read reads a variable something defines
 	auto reads_defined = [&defined](size_t lit) { return defined[lit / 2]; };
@@ -811,15 +814,10 @@ inline result<aig> parse_aig(const std::string& aag) {
 	// the symbol table, up to the comment line `c`
 	c.input_names.assign(ni, std::string());
 	c.output_names.assign(no, std::string());
-	for (; k < n && lines[k] != "c"; ++k) {
-		const std::string& l = lines[k];
-		const size_t sp = l.find(' ');
-		if (l.empty() || (l[0] != 'i' && l[0] != 'o')
-			|| sp == std::string::npos) continue;
-		size_t idx = 0;
-		const auto [ptr, ec] = std::from_chars(l.data() + 1, l.data() + sp,
-			idx);
-		if (ec != std::errc{} || ptr != l.data() + sp) continue;
+	for (; k < lines.size() && lines[k] != "c"; ++k) {
+		const auto& l = lines[k];
+		if (l.empty() || (l[0] != 'i' && l[0] != 'o')) continue;
+		const size_t sp = l.find(' '), idx = symbol_index(l, sp);
 		auto& names = l[0] == 'i' ? c.input_names : c.output_names;
 		if (idx < names.size()) names[idx] = l.substr(sp + 1);
 	}
