@@ -276,17 +276,17 @@ independently, the abstraction is exact. Solving it first saves minutes
 on a conjunction of seven requests and answers. A revision still asks the
 data game first because the plan it prints and revises depends on that game.
 
-Otherwise Tau tries codes, then formula regions. If neither gives the
-answer the caller needs, Tau checks the abstract strategy against the data
-and refines it. Rebuilding the codes beyond the first table's bounds comes
-last. A run can need another attempt for moves even after a win.
+Otherwise Tau tries codes, then formula regions, then codes rebuilt
+without the initial table bounds. A win can still need another attempt
+to obtain moves. If the formula gives no moves, a run can use the game
+on the edges of a machine from `ltlsynt`. A win supplies moves. A loss
+disqualifies only that machine.
 
 A verdict with uninterpreted constants and the question of which assignments
-win start the data game at the formula pass, which also admits class codes
-with conditions. The latter question needs the regions themselves, so
-`play_data_game` bypasses saved moves. A run can choose constants from the
-condition of one checked strategy. An exact set of assignments needs all
-winning choices, including those that need different strategies.
+win start at the formula pass, which also admits class codes with conditions.
+The latter question needs the regions themselves, so `play_data_game`
+bypasses saved moves. A run needs one winning assignment. An exact set
+includes assignments that win with different strategies.
 
 If a past tester would have to predict inputs, Tau tries it as the system's
 output first. A win suffices for a verdict or a run. Otherwise Tau hides
@@ -308,11 +308,8 @@ table: the smaller tables before it are begun anew each time, and with the formu
 turns between them cost about as much again (a delay of ten steps that the
 environment wins: 8 s in place of 4 s).
 
-With a command limit, the first attempts leave half the remaining time and
-memory for the abstraction. If that share stops the game and the abstraction
-leaves it open, the game tries formulas and then rebuilt codes with the rest.
-A caller that needs moves can retry a known win for its strategy alone. The
-verdict stands even if the moves do not fit.
+A caller that needs moves can retry a known win for its strategy alone.
+The verdict stands even if the moves do not fit.
 
 **A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
 and "another one", and which it is, or whether two are equal, is a question about all runs of a

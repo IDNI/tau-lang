@@ -1556,7 +1556,7 @@ The formula is a fixpoint formula over the current step and a few flags: what a
 past operator remembers, a goal already met, an `until` still open, the
 recurring goal served next. Steps between two that the formula names, all read
 alike, are one step that repeats, however many there are. That gives a parity
-game, which the data game of step 6 of the [Realizability
+game, which the data game of step 4 of the [Realizability
 algorithm](#realizability-algorithm) plays on the streams. A goal is met as soon
 as the game allows, not put off.
 
@@ -1648,23 +1648,13 @@ values of a constant `<:c>` of infinitely many values at which a constant of typ
 This section is for the formulas that the [direct fixpoint
 route](#direct-fixpoint-route) leaves.
 
-LTL(ABA) realizability uses an oracle-assisted synthesis algorithm. The steps
-are numbered by what each builds on, not by when it runs: the data game of
-step 6 runs before steps 4 and 5, which run only when it is undecided or has
-no arena. When each atom compares a stream of its own with a constant and
-takes both truth values, `ltlsynt` on the skeleton alone decides; when
-`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness` or `explain`
-asks for a strategy of its `ltlsynt` call, that call is made before the data
-game too, and the verdict stays the data game's. Each verdict that steps 4
-and 5 give adds 1 to the count `ltl_abstraction_decided` of the report.
-Under a `time-limit` or a `memory-limit`, the data game plays on half of what
-is left of each before steps 4 and 5; a game stopped there gives way to
-steps 4 and 5, and is played again on all that is left when they give no
-verdict. Only a stop at the limit of the command itself ends the command.
-`run` plays its strategy in the same order. A run that plays the strategy of
-the abstraction where the data game gives none, or takes the values of its
-uninterpreted constants from that strategy, adds 1 to the count
-`ltl_abstraction_strategy` of its setup report.
+Tau builds a propositional skeleton for the temporal operators. If there
+are no data atoms, or each atom tests its own stream and can take either
+truth value independently, Spot's `ltlsynt` can decide the skeleton directly.
+Otherwise the **data game** decides the formula. A request for a strategy
+from `ltlsynt` (`ltl-export-strategy`, `ltl-export-strategy-file`,
+`ltl-witness` or `explain`) can still cause that call before the game.
+Its result does not decide a formula with dependent comparisons.
 
 1. **Data atoms** — the propositions of the skeleton — are extracted from the
    formula. What one stands for is the option `ltl-propositions`:
@@ -1684,9 +1674,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    of its own; the rules beside it in an `always` are one data subformula together,
    in whatever way parentheses group them.
 
-   One proposition per data subformula leaves the data to the data game and
-   the oracle, and gives `ltlsynt` fewer propositions; splitting keeps the
-   formula from hiding a comparison another part of it reads.
+   One proposition per data subformula gives `ltlsynt` fewer propositions.
+   Splitting keeps a comparison visible when another part reads it too.
 
    Under every value of the option, a data quantifier `ex` or `all` over
    streams that the normalizer keeps, with no temporal operator in its
@@ -1694,7 +1683,7 @@ uninterpreted constants from that strategy, adds 1 to the count
    streams and variables are all bitvectors (`bv[1]` among them): in
    `F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` the proposition is
    the whole quantifier. Such a proposition is never split. The data game
-   (step 6) reads it on the bits of its values, those of `x` among them, and,
+   (step 4) reads it on the bits of its values, those of `x` among them, and,
    where that takes too much room, on formulas that keep their quantifiers.
 2. Each data atom is replaced by a propositional variable `d_i`; the result is a
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
@@ -1707,30 +1696,8 @@ uninterpreted constants from that strategy, adds 1 to the count
 3. `qlt` takes the same steps as every other algebra: its data game decides
    over the order types of the window. The deprecated `ltl-alg` values `A`,
    `B` and `D` take them unchanged.
-4. Spot's `ltlsynt` decides realizability of the propositional formula and
-   extracts a winning Mealy strategy automaton (HOA format).
-5. The **ABA oracle** (tau-lang's own quantifier-elimination engine) checks
-   the strategy against the data. Each transition, and each window of
-   consecutive transitions as deep as the deepest lookback, must have data
-   satisfying its guards; a transition or path without such data is blocked
-   and `ltlsynt` runs again. The strategy is then played against the data
-   itself: at every step the environment picks the inputs after the history
-   is fixed, and the system must pick outputs that satisfy the guard it
-   takes (`∀i. ∃o. guard`, iterated to a fixpoint over the last values of
-   every stream, which always ends; see the data game below). A losing strategy that takes a path no data realizes,
-   however long, gets that path blocked. Any other loss comes from a claim
-   the environment or the history decides: the formula is then solved again
-   with every claim that cannot always be kept observed by a new input
-   proposition (whether the data lets the system keep it now), and only
-   combinations no data satisfies forbidden. That abstraction gives the
-   environment choices the data may not allow, so it answers REALIZABLE
-   when its strategy wins against the data and UNKNOWN otherwise. That UNKNOWN is not reached, since the data game of
-   (6) decides first or the formula is refused before with its reason,
-   unless the test hook `TAU_TEST_DATA_GAME_NO_FORMULAS` holds that game to
-   codes (see [Options and the environment](#options-and-the-environment)).
-6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
-   the parity game of the skeleton of (2), without any constraint the
-   later steps add (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
+4. For the **data game**, `ltlsynt --print-game-hoa` prints the parity
+   game of the skeleton from step 2 (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
    that construction fails or gives a condition that is no parity
    condition; a parity condition by another name, such as `Rabin 1` or
    `Streett 1`, is read as one), and that game is played on the data: at every step the
@@ -1777,11 +1744,10 @@ uninterpreted constants from that strategy, adds 1 to the count
    or when the nodes the regions still need outgrow its node limit (nodes
    no region needs any more are freed as the table fills), a region is a
    formula whose quantifiers the normalizer eliminates. The game is played
-   on codes first and, when they leave it undecided, on formulas, both
-   before (4) and (5). These bounds only choose the route tried first:
-   when the formula regions leave the game open, the codes are built again
-   without them after (4) and (5), and for the game of a program (`tau gen`
-   and `tau compile`) at once, in a table only the limits bound: a
+   on codes first and, when they leave it undecided, on formulas.
+   If formula regions leave the game open, Tau rebuilds the codes without
+   the initial bounds. The game of a program (`tau gen` and `tau compile`)
+   can use this larger table immediately. Within the command limits, a
    bitvector of up to 64 bits takes its bits, a constant of any width is
    read bit by bit, up to 16 sets are read together, a class code tells apart any number of comparisons,
    and every comparison is tabulated or blasted however many values it
@@ -1822,10 +1788,10 @@ uninterpreted constants from that strategy, adds 1 to the count
    quantifier of a region cannot be eliminated, or a question about the
    regions gets no answer: whether a region is empty, whether the steps
    before step 0 reach it, or whether some value of the uninterpreted
-   constants wins a game over class codes that read them; (4) and (5) then
-   keep their answer. When no game construction of `ltlsynt` gives a game
-   the data game reads as an arena (a parity acceptance, moves of the two
-   players in turn), the data game is not played, and (4) and (5) decide.
+   constants wins a game over class codes that read them. If the game
+   gives no verdict, Tau reports `UNKNOWN` or the specific error that
+   prevented a decision. A usable arena needs a parity acceptance
+   condition and alternating moves of the two players.
 
    No fixpoint of the game has a cap on its rounds: only the time and
    memory limits of the command end one early, and every fixpoint ends.
@@ -1843,9 +1809,6 @@ uninterpreted constants from that strategy, adds 1 to the count
    of regions can still be long: where the environment can lower a
    bitvector input by one at each step, a region grows by one value per
    round, so a stream of n bits can take 2^n rounds.
-
-A formula is **realizable** iff its data game is won; where that game is
-undecided, iff (4) succeeds and the strategy wins in (5).
 
 **Execution (`run`)** plays the strategy of the procedure that decided the
 formula. When the data game decides it, Zielonka's algorithm also yields a
@@ -1914,9 +1877,12 @@ won, and met when one of its goals is. The run plays a revised specification tha
 the game has won, and no other. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
-Where the data game leaves a formula undecided (on codes, then on formulas) and (4) and (5) give a
-strategy, `run` plays the data game on the machine of that strategy: each value it takes leaves an
-edge of the machine at every later step. The LTL formulas that the direct fixpoint route
+If the game gives no moves, `run` can ask `ltlsynt` for a Mealy machine
+and play a data game on its edges. A win gives a strategy to execute and
+adds 1 to `ltl_abstraction_strategy` in the setup report. A loss rules
+out that machine alone.
+
+The LTL formulas that the direct fixpoint route
 leaves (see [Direct fixpoint route](#direct-fixpoint-route)) need the
 external tool `ltlsynt` (part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
 the Spot folder of an installed package, which ships its own copy, then on the
@@ -1949,14 +1915,10 @@ configuration error.
 
 #### Synthesis algorithms
 
-No algebra keeps a propositional synthesis of its own: every formula goes to
-the default abstraction and the data game described above, whose codes for
-`qlt` are the order types of the window among the constants. The option
-`ltl-alg` (`TAU_LTL_ALG`) is deprecated: setting `A`, `B` or `D` prints a
-one-time warning. None has an effect: the default routing, whose data game
-decides before `ltlsynt` is asked for the abstraction's verdict, decides
-the formula. Algorithm D, the product game of the propositional game with
-the order types, is removed.
+All algebras use the same procedure. For `qlt` the codes are order types
+of the values in the window among the constants. The option `ltl-alg`
+(`TAU_LTL_ALG`) is deprecated. Setting `A`, `B` or `D` prints a one-time
+warning and leaves the procedure unchanged.
 
 **Long lists of propositions**: `ltlsynt` is told its inputs and outputs on
 its command line, whose length a system limits. When the
@@ -1983,15 +1945,15 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
-| `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
+| `ltl-refinement-rounds` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a step that has no solution, or `run` answering that the specification has no program makes the answer an internal error: Tau contradicts itself, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. Anything else that keeps the program from being built or from taking a step (`run` leaves the question open, `ltlsynt` or the key of the nlang oracle is missing) contradicts nothing: the verdict stands, and a warning says that it was not checked, or on which steps it was, and why. A verdict decided part by part, on the parts of a conjunction that share no output, whose whole program `run` refuses as unsupported is checked on a run of the program of each part, and a warning says that `run` refuses the program of the whole. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F([t >= 800] && o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
-| `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
+| `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
 | `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
-| `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
+| `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
 | `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
-| `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
+| `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-mealy-max-states` | 0 | No effect: the Mealy view of a program's strategy (`tau gen` / `tau compile`) is not bounded; only the time or memory limit stops it. |
 | `ltl-mealy-max-edges` | 0 | No effect, as `ltl-mealy-max-states`. |
 | `ltl-witness` | off | On UNREALIZABLE, print a strategy of the environment that defeats every program (HOA) to stderr, after what each of its propositions stands for. A specification with no model prints `any inputs`. When the environment's strategy is no finite automaton, a `none:` line gives the reason instead. The [LTL pipeline](#realizability-algorithm) prints one only when the verdict comes from `ltlsynt`, on the propositional abstraction, and only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
@@ -2203,8 +2165,7 @@ text or the table says otherwise. Three variables belong to no option, all
 hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
 the data game (0, the default, leaves the table its own caps), and a value
 that is no count is an error too; `TAU_TEST_DATA_GAME_NO_FORMULAS=1` plays
-the data game on codes alone, so a game they leave undecided goes to the
-abstraction, and a value other than `0` or `1` is an error;
+the data game on codes alone. Its value must be `0` or `1`.
 `TAU_TEST_DATA_GAME_TURNS=NODES,WORK,GROWTH` sets the first turns in which the
 data game tries codes and formulas and how the turns grow, and `0` plays none:
 it changes the time of an answer, never the answer.
@@ -7500,7 +7461,7 @@ over the variable:
 | -R, --max-rewrite-rounds      | no effect: time-limit and memory-limit bound rewriting (default 0) |
 | -G, --gc-min-size             | tree-node count floor before gc may trigger (default 256)       |
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
-| -j, --max-consistency-subsets | no effect: the k-ary consistency subset checks per atom group in LTL(ABA) synthesis are not capped (default 0) |
+| -j, --max-consistency-subsets | no effect (default 0) |
 | -n, --max-cover-products      | no effect: the ABA oracle's mixed-type coverage expansion is not capped (default 0) |
 |     --normalize-timeout       | seconds one quantifier elimination may take, whoever asks for it (a normalization, `qelim`, the API); a quantifier a normalization is left with then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
@@ -7508,16 +7469,16 @@ over the variable:
 |     --update-time-limit       | seconds an update of a run may take; one that takes longer is refused, and the run goes on (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A`, `B` and `D` have no effect (default `auto`) |
-| -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
+| -D, --ltl-refinement-rounds   | no effect (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a step without a solution, or run answering that there is no program is an internal error; where the program cannot be built for another reason, or the formula looks back as many steps or more, the verdict stands unchecked, with a warning (default 0 = no check; the tests run with 64) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | no effect: the product game it capped is removed (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
-| -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
+| -O, --ltl-window-max-paths    | no effect (default 0) |
 |     --program-set-max-disjuncts | most intersections a specification with `|||` is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
-|     --ltl-max-observations    | no effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped (default 0) |
+|     --ltl-max-observations    | no effect (default 0) |
 |     --ltl-mealy-max-states    | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-mealy-max-edges     | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-witness             | on UNREALIZABLE, print the environment's winning strategy (HOA) to stderr |
@@ -7645,9 +7606,9 @@ abstraction only when every claim an edge makes about the outputs can be met
 at that step whatever the inputs and the earlier values are, and the parts of
 the spec all start at the same step; otherwise a value chosen now could break
 the spec later, as `o1[0] = 1` does for
-`always (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0)`. Such a strategy
-is refined the way `run` refines it: the data game is solved on the same
-abstraction, and the table plays the Mealy machine of its strategy.
+`always (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0)`. When
+the edge check fails, the table uses the Mealy machine of the winning
+strategy of the data game on the skeleton.
 `playable_table_solution` returns the strategy a table plays. When the data
 game has no such machine, these functions return an error saying why, and
 the spec is executed by `run` (or `tau compile`). `emit_program` also refuses
@@ -7990,10 +7951,7 @@ is an error; a value the stream's type does not parse is an error of the run.
 In the REPL the value needs double quotes:
 `set output-prefer "o1=1,o2=prev"`. Empty by default.
 
-* `max-consistency-subsets`: no effect. The k-ary consistency subset checks
-per atom group in LTL(ABA) synthesis are not capped: the walk is finite, and
-only the `time-limit` or `memory-limit` stops it. 0 by default. (It used to
-cap them at 4096 and turn an UNREALIZABLE verdict into UNKNOWN.)
+* `max-consistency-subsets` is kept for compatibility. It defaults to 0 and has no effect.
 
 * `max-cover-products`: no effect. The mixed-type coverage expansion of the
 ABA oracle is not capped, and only the `time-limit` or `memory-limit` stops
@@ -8023,10 +7981,7 @@ revision](#pointwise-revision)). 0 by default, no limit.
 programs it starts counted whole, the interned tree store included; past
 them it answers `memory limit reached`. 0 by default, no limit.
 
-* `ltl-refinement-rounds`: no effect. The ABA-oracle refinement of a
-realizability check (each round blocks an infeasible strategy edge and runs
-`ltlsynt` again) is not capped: it ends when a round adds no new blocking
-clause, or at the `time-limit` or `memory-limit`. 0 by default.
+* `ltl-refinement-rounds` is kept for compatibility. It defaults to 0 and has no effect.
 
 * `ltl-self-check-steps`: steps of the run that checks a realizable verdict
 (0, the default, is no check; the tests run with 64),
@@ -8089,14 +8044,9 @@ conjunction that share no output each for itself (see
 a run reaches an operation without an exact value: a division by 0, the least number of
 an `int[n]` divided by -1, and with `bv-widening` a subtraction below 0 or a shift that loses bits. On by default.
 
-* `ltl-window-max-paths`: no effect. The multi-step window oracle walks every
-strategy path of its depth, and only the `time-limit` or `memory-limit` stops
-it. 0 by default.
+* `ltl-window-max-paths` is kept for compatibility. It defaults to 0 and has no effect.
 
-* `ltl-max-observations`: no effect. The synthesis skeleton assumes away the
-impossible joint values of every observation prop, however many there are
-(3^n feasibility checks at most), and only the `time-limit` or `memory-limit`
-stops it. 0 by default.
+* `ltl-max-observations` is kept for compatibility. It defaults to 0 and has no effect.
 
 * `program-set-max-disjuncts`: the most intersections a specification
 with `|||` is decided as, one by one. 64 by default. An
@@ -8694,10 +8644,10 @@ prints the error.
   wins. The parts of a conjunction that share no output have a game each. For
   what goes to the [LTL pipeline](#realizability-algorithm) it prints the data
   atoms, the propositional skeleton (with the temporal testers of `S` and
-  `T`), the first ltlsynt round, its strategy automaton and the feasibility
-  checks of its edges; the trace says so when the verdict differs from the
-  first round's. The last lines before the verdict say how `run` executes the
-  formula: the strategy of the data game, or the machine that ltlsynt gave, written as
+  `T`), and, when `ltlsynt` gives a strategy, its automaton and the
+  feasibility checks of its edges. The last lines before the verdict say
+  how `run` executes the formula, using the strategy of the data game
+  or the machine that `ltlsynt` gave, written as
   the safety formula of its steps.
 
 # **Web IDE**
