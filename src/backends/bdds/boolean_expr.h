@@ -16,10 +16,22 @@
 
 namespace idni::tau_lang {
 
+// Both expression trees own their operands. A vector initialized with
+// braces copies even a moved operand, hence every prefix of a long chain.
+template <typename Expr, typename... Rest>
+Expr boolean_operation(typename Expr::kind op, Expr first, Rest... rest) {
+	Expr e;
+	e.op = op;
+	e.args.reserve(1 + sizeof...(rest));
+	e.args.push_back(std::move(first));
+	(e.args.push_back(std::move(rest)), ...);
+	return e;
+}
+
 // A Boolean expression over atoms named by their number.
 struct boolean_expr {
 	enum class kind : uint8_t { zero, one, atom, negation, conjunction,
-		disjunction };
+		disjunction, symmetric_difference };
 	kind op = kind::zero;
 	uint32_t atom = 0;              // the number of a kind::atom
 	std::vector<boolean_expr> args; // the operands: one or two
@@ -29,16 +41,17 @@ struct boolean_expr {
 	}
 	static boolean_expr literal(uint32_t atom, bool positive) {
 		boolean_expr a{ kind::atom, atom, {} };
-		return positive ? a : complement(std::move(a));
+		if (positive) return a;
+		return complement(std::move(a));
 	}
 	static boolean_expr complement(boolean_expr a) {
-		return { kind::negation, 0, { std::move(a) } };
+		return boolean_operation(kind::negation, std::move(a));
 	}
 	static boolean_expr meet(boolean_expr a, boolean_expr b) {
-		return { kind::conjunction, 0, { std::move(a), std::move(b) } };
+		return boolean_operation(kind::conjunction, std::move(a), std::move(b));
 	}
 	static boolean_expr join(boolean_expr a, boolean_expr b) {
-		return { kind::disjunction, 0, { std::move(a), std::move(b) } };
+		return boolean_operation(kind::disjunction, std::move(a), std::move(b));
 	}
 	// How many times an atom is written in it.
 	size_t occurrences() const {
@@ -55,9 +68,11 @@ struct boolean_expr {
 // shorter(). Equal as functions of the atoms means equal in every Boolean
 // algebra, whatever the atoms stand for: nothing about them is decided.
 //
-// The answer depends on the function and on the numbers of the atoms only.
+// For a given set of output operations the choice depends only on the
+// function and the numbers of the atoms.
 struct boolean_shortener {
 	using id = data_bdd::id;
+	using kind = boolean_expr::kind;
 	// an atom and its polarity
 	using literal = std::pair<uint32_t, bool>;
 	using cube = std::vector<literal>;
@@ -69,12 +84,41 @@ struct boolean_shortener {
 	// A function with many atoms fills it, and is left as it is.
 	data_bdd bdd{ size_t{1} << 16 };
 
+	// Write the same answer in either algebra of expressions. A stored
+	// value prints its factored cover, so only a decision admits a chain
+	// in place of that spelling.
+	template <typename T>
+	std::optional<T> shorter(id f, size_t occurrences, size_t distinct,
+		auto leaf, T (*neg)(T), T (*meet)(T, T), T (*join)(T, T),
+		T (*diff)(T, T) = nullptr)
+	{
+		if (occurrences <= distinct) return std::nullopt;
+		auto e = shorter(f, occurrences, diff != nullptr);
+		if (!e) return std::nullopt;
+		auto write = [&](const auto& self, const boolean_expr& x) -> T {
+			if (x.args.empty()) return leaf(x);
+			T a = self(self, x.args[0]);
+			if (x.op == kind::negation) return neg(std::move(a));
+			auto op = x.op == kind::conjunction ? meet
+				: x.op == kind::disjunction ? join : diff;
+			return op(std::move(a), self(self, x.args[1]));
+		};
+		return write(write, *e);
+	}
+
 	// An expression equal to @p f that writes fewer than @p occurrences
 	// atoms, or nullopt when none was found.
-	std::optional<boolean_expr> shorter(id f, size_t occurrences) {
+	std::optional<boolean_expr> shorter(id f, size_t occurrences,
+		bool chains = true)
+	{
 		if (bdd.full || !occurrences) return std::nullopt;
 		if (f == data_bdd::F || f == data_bdd::T)
 			return boolean_expr::constant(f == data_bdd::T);
+		if (auto e = chains ? chain(f) : std::nullopt) {
+			// Every variable left in a reduced diagram is needed.
+			if (e->occurrences() < occurrences) return e;
+			return std::nullopt;
+		}
 		std::optional<boolean_expr> best;
 		size_t fewest = occurrences;
 		for (bool negated : { false, true }) {
@@ -94,6 +138,45 @@ struct boolean_shortener {
 	}
 
 private:
+	// Read a chain without expanding its 2^(k-1) parity clauses. If the
+	// next variable swaps the two branches, the choice between them is
+	// their prefix XOR that variable. If both branches instead require
+	// the same bit, keep the requirement and continue with that bit fixed.
+	std::optional<boolean_expr> chain(id f) const {
+		const auto [v, lo, hi] = bdd.nodes[f];
+		return chain(boolean_expr::literal(v, true), lo, hi);
+	}
+	std::optional<boolean_expr> chain(boolean_expr x, id lo, id hi) const {
+		while (lo > data_bdd::T && hi > data_bdd::T) {
+			const auto a = bdd.nodes[lo], b = bdd.nodes[hi];
+			if (a.var != b.var) return std::nullopt;
+			if (a.lo == b.hi && a.hi == b.lo) {
+				x = boolean_operation(kind::symmetric_difference,
+					std::move(x), boolean_expr::literal(a.var, true));
+				lo = a.lo, hi = a.hi;
+				continue;
+			}
+			const bool low = a.lo == b.lo && a.lo <= data_bdd::T;
+			if (!low && !(a.hi == b.hi && a.hi <= data_bdd::T))
+				return std::nullopt;
+			auto rest = chain(std::move(x), low ? a.hi : a.lo,
+				low ? b.hi : b.lo);
+			if (!rest) return std::nullopt;
+			const bool meet = (low ? a.lo : a.hi) == data_bdd::F;
+			return boolean_operation(meet ? kind::conjunction : kind::disjunction,
+				boolean_expr::literal(a.var, low == meet), std::move(*rest));
+		}
+		if (lo == data_bdd::T || hi == data_bdd::F) {
+			x = boolean_expr::complement(std::move(x));
+			std::swap(lo, hi);
+		}
+		if (lo == data_bdd::F && hi == data_bdd::T) return x;
+		auto rest = chain(lo == data_bdd::F ? hi : lo);
+		if (!rest) return std::nullopt;
+		return boolean_operation(lo == data_bdd::F ? kind::conjunction
+			: kind::disjunction, std::move(x), std::move(*rest));
+	}
+
 	struct cover {
 		std::vector<cube> cubes;
 		id f; // their disjunction

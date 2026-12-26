@@ -233,6 +233,19 @@ there what the run has played.
 
 ## How a decision runs
 
+`boolean_shortener` reads a shorter expression from the Boolean function of
+membership in the literals. A term shares subterms and can supply the comparisons
+of statements below. A program set numbers whole specifications in order of first
+use. The API compiles them all before shortening, so even a literal that cancels
+can be refused. Splitting the result needs no further cancellation.
+
+The factored cover in `&`, `|` and `'` keeps the spelling of a computed value.
+For a decision the diagram can give a chain directly. When a bit swaps the two
+branches of a choice, it joins that choice by `^`. When both branches require
+one bit, the requirement stays outside, as in `(A ^ B ^ C) & B' = B' & (A ^ C)`.
+Building a chain from the last variable back shares its suffixes, and reading
+it this way avoids the exponentially many clauses of a parity.
+
 `tau_ba::is_zero` and `is_one` decide. A **literal**, one specification, is asked
 directly. An **expression** (`term` in `tau_ba`) is brought to complements at the
 literals (`nnf_program_set`), a union is tried part by part, an intersection group
@@ -288,7 +301,7 @@ decides nothing except in that last case.
   chooses, once for all the constants of an expression. So a route that takes an
   expression apart must keep together the constants that read one stream before step
   0, an input too (`split_program_set`).
-- Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
+- Comparing the bodies of two constants before any game (`term_function`)
   saves time and decides nothing the game would decide otherwise.
   Constants cannot hold and fail together where the meet of those that hold lies below
   one that fails. What else makes a set of programs empty, as `{always a} & {always !a}`,

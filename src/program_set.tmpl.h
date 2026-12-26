@@ -25,10 +25,7 @@ program_set_expr<node> program_set_expr<node>::literal(tref spec) {
 /** @internal @copydoc program_set_expr::complement @endinternal */
 template <NodeType node>
 program_set_expr<node> program_set_expr<node>::complement(program_set_expr e) {
-	program_set_expr c;
-	c.op = kind::complement;
-	c.args.push_back(std::move(e));
-	return c;
+	return boolean_operation(kind::complement, std::move(e));
 }
 
 /** @internal @copydoc program_set_expr::intersection @endinternal */
@@ -36,11 +33,7 @@ template <NodeType node>
 program_set_expr<node> program_set_expr<node>::intersection(
 	program_set_expr a, program_set_expr b)
 {
-	program_set_expr c;
-	c.op = kind::intersection;
-	c.args.push_back(std::move(a));
-	c.args.push_back(std::move(b));
-	return c;
+	return boolean_operation(kind::intersection, std::move(a), std::move(b));
 }
 
 /** @internal @copydoc program_set_expr::set_union @endinternal */
@@ -48,11 +41,7 @@ template <NodeType node>
 program_set_expr<node> program_set_expr<node>::set_union(
 	program_set_expr a, program_set_expr b)
 {
-	program_set_expr c;
-	c.op = kind::set_union;
-	c.args.push_back(std::move(a));
-	c.args.push_back(std::move(b));
-	return c;
+	return boolean_operation(kind::set_union, std::move(a), std::move(b));
 }
 
 /** @internal @copydoc program_set_expr::symmetric_difference @endinternal */
@@ -60,11 +49,7 @@ template <NodeType node>
 program_set_expr<node> program_set_expr<node>::symmetric_difference(
 	program_set_expr a, program_set_expr b)
 {
-	program_set_expr c;
-	c.op = kind::symmetric_difference;
-	c.args.push_back(std::move(a));
-	c.args.push_back(std::move(b));
-	return c;
+	return boolean_operation(kind::symmetric_difference, std::move(a), std::move(b));
 }
 
 namespace program_set_detail {
@@ -291,163 +276,67 @@ std::vector<program_set_expr<node>> program_set_intersections(
 
 namespace program_set_detail {
 
-// For a decision after the whole expression has compiled. Each literal
-// contributes its membership bit once per occurrence, and a complement
-// toggles the result. Pairs therefore cancel, even across parentheses.
-// Keep the order of first occurrence for the remaining literals.
-template <NodeType node>
-std::optional<program_set_expr<node>> reduce_parity(
-	const program_set_expr<node>& e,
-	const subtree_unordered_map<node, bool>& fixed)
-{
-	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
-	// An intersection or union preserves equality of either operand.
-	// Keep a separate parity count in each: (A ^ A) & A is empty,
-	// whereas (A ^ A) | A is A. Never cancel across that boundary.
-	if (e.op == kind::literal) return std::nullopt;
-	if (e.op == kind::intersection || e.op == kind::set_union) {
-		check_limits();
-		auto a = reduce_parity<node>(e.args[0], fixed);
-		auto b = reduce_parity<node>(e.args[1], fixed);
-		if (!a && !b) return std::nullopt;
-		auto combine = e.op == kind::intersection
-			? expr::intersection : expr::set_union;
-		return combine(a ? std::move(*a) : expr(e.args[0]),
-			b ? std::move(*b) : expr(e.args[1]));
-	}
-	// Never substitute in a literal factor itself. In particular the
-	// complement of a single literal may supply one of the fixed bits.
-	bool negate = false, cancelled = false, saw_xor = false;
-	trefs order;
-	subtree_unordered_map<node, bool> odd;
-	std::vector<const expr*> todo{ &e };
-	while (!todo.empty()) {
-		poll_limits();
-		const auto& x = *todo.back();
-		todo.pop_back();
-		switch (x.op) {
-		case kind::literal: {
-			if (auto known = fixed.find(x.spec); known != fixed.end()) {
-				negate ^= known->second;
-				cancelled = true;
-				break;
-			}
-			auto [it, fresh] = odd.emplace(x.spec, true);
-			if (fresh) order.push_back(x.spec);
-			else {
-				it->second = !it->second;
-				cancelled = true;
-			}
-			break;
-		}
-		case kind::complement:
-			negate = !negate;
-			todo.push_back(&x.args[0]);
-			break;
-		case kind::symmetric_difference:
-			saw_xor = true;
-			todo.push_back(&x.args[1]);
-			todo.push_back(&x.args[0]);
-			break;
-		default: return std::nullopt;
-		}
-	}
-	if (!saw_xor || !cancelled) return std::nullopt;
-	std::optional<expr> out;
-	for (tref lit : order) if (odd.at(lit)) {
-		if (!out) out = expr::literal(lit);
-		else out = expr::symmetric_difference(std::move(*out),
-			expr::literal(lit));
-	}
-	if (!out) return expr::literal(negate ? tree<node>::_T() : tree<node>::_F());
-	if (negate) return expr::complement(std::move(*out));
-	return out;
-}
-
-// A literal required by the outer intersection has a known membership
-// bit in every surviving program. Retain each requirement and substitute
-// only inside parity expressions. A union supplies no such requirements.
-template <NodeType node>
-std::optional<program_set_expr<node>> cancel_repeated_literals(
-	const program_set_expr<node>& e)
-{
-	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
-	subtree_unordered_map<node, bool> fixed;
-	std::vector<const expr*> todo{ &e };
-	while (!todo.empty()) {
-		poll_limits();
-		const auto& x = *todo.back();
-		todo.pop_back();
-		if (x.op == kind::intersection) {
-			todo.push_back(&x.args[0]);
-			todo.push_back(&x.args[1]);
-		} else if (x.op == kind::literal)
-			fixed.emplace(x.spec, true);
-		else if (x.op == kind::complement && x.args[0].op == kind::literal)
-			fixed.emplace(x.args[0].spec, false);
-	}
-	return reduce_parity<node>(e, fixed);
-}
-
-// The set @p e written with fewer literals, by the laws of Boolean algebras
-// alone (boolean_shortener): `a & (a & b)'` is `a & b'`. Nullopt when e
-// writes each literal once, or none with fewer is found. The compilation
-// adds hidden streams for every literal written, so a literal written twice
-// costs a decision twice, and can also cancel.
+// Each occurrence costs hidden streams. The API compiles the original
+// first so that a refused literal is refused even when it cancels.
+// Number whole specifications from the left.
 template <NodeType node>
 std::optional<program_set_expr<node>> with_fewer_literals(
 	const program_set_expr<node>& e)
 {
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
+	using id = data_bdd::id;
 	boolean_shortener s;
+	auto& bdd = s.bdd;
 	trefs literals;
 	subtree_unordered_map<node, uint32_t> atoms;
 	size_t occurrences = 0;
-	auto read = [&](const auto& self, const expr& x) -> data_bdd::id {
-		if (s.bdd.full) return data_bdd::F;
-		switch (x.op) {
-		case kind::literal: {
+	auto read = [&](const auto& self, const expr& x) -> id {
+		if (bdd.full) return data_bdd::F;
+		if (x.op == kind::literal) {
 			if (tree<node>::get(x.spec).equals_T()) return data_bdd::T;
 			if (tree<node>::get(x.spec).equals_F()) return data_bdd::F;
 			++occurrences;
-			auto [it, met] = atoms.emplace(x.spec,
-				(uint32_t)literals.size());
-			if (met) literals.push_back(x.spec);
-			return s.bdd.var(it->second);
+			auto [it, fresh] = atoms.emplace(x.spec, (uint32_t)literals.size());
+			if (fresh) literals.push_back(x.spec);
+			return bdd.var(it->second);
 		}
-		case kind::complement: return s.bdd.neg(self(self, x.args[0]));
-		default: break;
+		if (x.op == kind::complement) return bdd.neg(self(self, x.args[0]));
+		// Prepending a variable shares the whole suffix. Appending it
+		// would rebuild every prefix, filling the diagram at a few
+		// hundred letters. A complement under ^ is another operand, 1.
+		std::vector<id> args;
+		auto collect = [&](const auto& visit, const expr& y) -> void {
+			poll_limits();
+			if (y.op == x.op) {
+				visit(visit, y.args[0]);
+				visit(visit, y.args[1]);
+			} else if (x.op == kind::symmetric_difference
+				&& y.op == kind::complement) {
+				args.push_back(data_bdd::T);
+				visit(visit, y.args[0]);
+			} else args.push_back(self(self, y));
+		};
+		collect(collect, x);
+		auto first = [&](id a) { return bdd.nodes[a].var; };
+		if (!std::ranges::is_sorted(args, {}, first))
+			std::ranges::stable_sort(args, {}, first);
+		id f = args.back();
+		for (size_t i = args.size() - 1; i; --i) {
+			const id a = args[i - 1];
+			f = x.op == kind::intersection ? bdd.conj(a, f)
+				: x.op == kind::set_union ? bdd.disj(a, f) : bdd.exor(a, f);
 		}
-		const auto a = self(self, x.args[0]), b = self(self, x.args[1]);
-		return x.op == kind::intersection ? s.bdd.conj(a, b)
-			: x.op == kind::set_union ? s.bdd.disj(a, b)
-			: s.bdd.exor(a, b);
+		return f;
 	};
-	const auto f = read(read, e);
-	if (occurrences <= literals.size()) return std::nullopt;
-	auto fewer = s.shorter(f, occurrences);
-	if (!fewer) return std::nullopt;
-	auto write = [&](const auto& self, const boolean_expr& x) -> expr {
-		switch (x.op) {
-		case boolean_expr::kind::zero:
-			return expr::literal(tree<node>::_F());
-		case boolean_expr::kind::one:
-			return expr::literal(tree<node>::_T());
-		case boolean_expr::kind::atom:
-			return expr::literal(literals[x.atom]);
-		case boolean_expr::kind::negation:
-			return expr::complement(self(self, x.args[0]));
-		case boolean_expr::kind::conjunction:
-			return expr::intersection(self(self, x.args[0]),
-				self(self, x.args[1]));
-		default: return expr::set_union(self(self, x.args[0]),
-				self(self, x.args[1]));
-		}
-	};
-	return write(write, *fewer);
+	const id f = read(read, e);
+	return s.shorter<expr>(f, occurrences, literals.size(),
+		[&](const boolean_expr& x) {
+			if (x.op == boolean_expr::kind::atom) return expr::literal(literals[x.atom]);
+			return expr::literal(x.op == boolean_expr::kind::one
+				? tree<node>::_T() : tree<node>::_F());
+		}, expr::complement, expr::intersection, expr::set_union,
+		expr::symmetric_difference);
 }
 
 // The most complemented literals one intersection holds, with the
@@ -1283,13 +1172,7 @@ std::optional<program_set_split<node>> split_program_set(
 	auto sets = program_set_intersections<node>(e,
 		std::max(program_set_max_disjuncts_param, size_t{ 1 }));
 	if (sets.size() > 1) return split{ false, std::move(sets) };
-	if (sets.empty()) {
-		// A long chain of ^ has more intersections than the bound also when
-		// only two of its literals occur an odd number of times.
-		if (auto fewer = program_set_detail::cancel_repeated_literals<node>(e))
-			return split{ true, { std::move(*fewer) } };
-		return std::nullopt;
-	}
+	if (sets.empty()) return std::nullopt;
 	// the end of finite traces is chosen once for all
 	if (ltl_finite_routing()) return std::nullopt;
 	// X, the literals a program has to be in, and Y1, Y2, .., those it has to

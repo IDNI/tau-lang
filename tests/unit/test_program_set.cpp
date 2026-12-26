@@ -455,7 +455,7 @@ TEST_SUITE("program_set symmetric difference") {
 		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf.");
 		const expr b = set_of("always o1[t]:sbf = 0.");
 		const expr c = set_of("always o1[t]:sbf = 1.");
-		auto reduce = program_set_detail::cancel_repeated_literals<node_t>;
+		auto reduce = program_set_detail::with_fewer_literals<node_t>;
 		auto diff = expr::symmetric_difference;
 		auto two = reduce(diff(diff(a, b), diff(c, b)));
 		REQUIRE(two.has_value());
@@ -472,28 +472,60 @@ TEST_SUITE("program_set symmetric difference") {
 		REQUIRE(neg.has_value());
 		REQUIRE(neg->op == expr::kind::complement);
 		CHECK(neg->args[0].spec == b.spec);
-		CHECK_FALSE(reduce(diff(expr::set_union(a, b), a)).has_value());
+		// The whole function is read, so (A | B) ^ A is A' & B
+		// and (0 | B) & C loses the zero as well.
+		auto outside = reduce(diff(expr::set_union(a, b), a));
+		REQUIRE(outside.has_value());
+		REQUIRE(outside->op == expr::kind::intersection);
+		REQUIRE(outside->args[0].op == expr::kind::complement);
+		CHECK(outside->args[0].args[0].spec == a.spec);
+		CHECK(outside->args[1].spec == b.spec);
 		auto mixed = reduce(expr::intersection(
 			expr::set_union(diff(a, a), b), diff(diff(b, c), b)));
 		REQUIRE(mixed.has_value());
 		REQUIRE(mixed->op == expr::kind::intersection);
-		const auto& left = mixed->args[0];
-		REQUIRE(left.op == expr::kind::set_union);
-		REQUIRE(left.args[0].op == expr::kind::literal);
-		CHECK(tau::get(left.args[0].spec).equals_F());
-		CHECK(left.args[1].spec == b.spec);
+		CHECK(mixed->args[0].spec == b.spec);
 		CHECK(mixed->args[1].spec == c.spec);
 		// the outer A fixes A's bit in every surviving program:
 		// (A ^ B) & A is A & B', and A itself is kept
 		auto fixed = reduce(expr::intersection(diff(a, b), a));
 		REQUIRE(fixed.has_value());
 		REQUIRE(fixed->op == expr::kind::intersection);
-		REQUIRE(fixed->args[0].op == expr::kind::complement);
-		CHECK(fixed->args[0].args[0].spec == b.spec);
-		REQUIRE(fixed->args[1].op == expr::kind::literal);
-		CHECK(fixed->args[1].spec == a.spec);
-		// control: a union fixes no bit, so nothing is substituted
-		CHECK_FALSE(reduce(expr::set_union(diff(a, b), a)).has_value());
+		CHECK(fixed->args[0].spec == a.spec);
+		REQUIRE(fixed->args[1].op == expr::kind::complement);
+		CHECK(fixed->args[1].args[0].spec == b.spec);
+		// A union assumes nothing. Where A fails, A ^ B is B.
+		auto either = reduce(expr::set_union(diff(a, b), a));
+		REQUIRE(either.has_value());
+		REQUIRE(either->op == expr::kind::set_union);
+		CHECK(either->args[0].spec == a.spec);
+		CHECK(either->args[1].spec == b.spec);
+	}
+
+	// Keeping all prefixes of this chain fills a 65536-node diagram.
+	// The middle bit is false on the intersection, so the parity
+	// contains every other bit once, in order, and still needs the guard.
+	TEST_CASE("an intersection fixes a bit inside a long parity") {
+		std::vector<expr> bits;
+		for (size_t i = 1; i <= 400; ++i)
+			bits.push_back(set_of(("always o" + std::to_string(i)
+				+ "[t]:sbf = 0.").c_str()));
+		expr p = bits[0];
+		for (size_t i = 1; i < bits.size(); ++i)
+			p = expr::symmetric_difference(std::move(p), bits[i]);
+		auto e = program_set_detail::with_fewer_literals<node_t>(
+			expr::intersection(std::move(p), expr::complement(bits[200])));
+		REQUIRE(e.has_value());
+		REQUIRE(e->op == expr::kind::intersection);
+		REQUIRE(e->args[0].op == expr::kind::complement);
+		CHECK(e->args[0].args[0].spec == bits[200].spec);
+		const expr* rest = &e->args[1];
+		for (size_t i = bits.size() - 1; i; --i) if (i != 200) {
+			REQUIRE(rest->op == expr::kind::symmetric_difference);
+			CHECK(rest->args[1].spec == bits[i].spec);
+			rest = &rest->args[0];
+		}
+		CHECK(rest->spec == bits[0].spec);
 	}
 
 	// control: a chain of 24 terms has 2^23 parts, past the most there

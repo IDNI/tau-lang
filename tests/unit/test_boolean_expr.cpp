@@ -2,6 +2,7 @@
 
 #include "test_init.h"
 
+#include <bit>
 #include <random>
 
 #include "backends/bdds/boolean_expr.h"
@@ -31,6 +32,8 @@ bool eval(const expr& e, uint32_t assignment) {
 		return eval(e.args[0], assignment) && eval(e.args[1], assignment);
 	case kind::disjunction:
 		return eval(e.args[0], assignment) || eval(e.args[1], assignment);
+	case kind::symmetric_difference:
+		return eval(e.args[0], assignment) != eval(e.args[1], assignment);
 	}
 	return false;
 }
@@ -45,6 +48,8 @@ data_bdd::id build(boolean_shortener& s, const expr& e) {
 		return s.bdd.conj(build(s, e.args[0]), build(s, e.args[1]));
 	case kind::disjunction:
 		return s.bdd.disj(build(s, e.args[0]), build(s, e.args[1]));
+	case kind::symmetric_difference:
+		return s.bdd.exor(build(s, e.args[0]), build(s, e.args[1]));
 	}
 	return data_bdd::F;
 }
@@ -132,12 +137,17 @@ TEST_SUITE("boolean_shortener") {
 		CHECK(shortened > 1000);
 	}
 
-	TEST_CASE("a parity of many atoms ends, whatever it finds") {
+	// A cover needs 8192 clauses, twice the bound. Each bit can
+	// change the answer, so fourteen occurrences are necessary.
+	TEST_CASE("a parity past the cover bound writes each atom once") {
 		expr e = a(0);
 		for (uint32_t i = 1; i < 14; ++i) e = differ(e, a(i));
 		boolean_shortener s;
 		const auto f = build(s, e);
-		if (auto x = s.shorter(f, e.occurrences()))
-			CHECK(x->occurrences() < e.occurrences());
+		auto x = s.shorter(f, e.occurrences());
+		REQUIRE(x.has_value());
+		CHECK(x->occurrences() == 14);
+		for (uint32_t bits = 0; bits < (1u << 14); ++bits)
+			CHECK(eval(*x, bits) == bool(std::popcount(bits) & 1));
 	}
 }

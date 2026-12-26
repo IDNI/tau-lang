@@ -252,12 +252,11 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized = nullptr);
 
 template <typename... BAs>
-tref term_with_fewer_literals(tref t);
+struct term_function;
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<tau_ba<BAs...>> with_fewer_literals(
-	const tau_ba<BAs...>& x);
+std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x);
 
 // Whether a literal of the term or formula @p t reads an input stream; a
 // literal is read with its definitions applied, since a definition can
@@ -1744,7 +1743,7 @@ template <typename... BAs>
 bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
 	using tau = tree<typename tau_ba<BAs...>::node>;
 	if (!is_expression(x)) return false;
-	const auto& t = tau::get(term_with_fewer_literals<BAs...>(
+	const auto& t = tau::get(term_function<BAs...>::reduced(
 		element_term_tree(x)));
 	return one ? t.equals_1() : t.equals_0();
 }
@@ -4776,20 +4775,7 @@ struct term_function {
 		parts.emplace(t, p);
 		return p;
 	}
-	tref term(const boolean_expr& e) const {
-		using kind = boolean_expr::kind;
-		switch (e.op) {
-		case kind::zero: return tau::_0(tau_type_id<node>());
-		case kind::one: return tau::_1(tau_type_id<node>());
-		case kind::atom: return literals[e.atom];
-		case kind::negation: return tau::build_bf_neg(term(e.args[0]));
-		case kind::conjunction: return tau::build_bf_and(
-			term(e.args[0]), term(e.args[1]));
-		case kind::disjunction: return tau::build_bf_or(
-			term(e.args[0]), term(e.args[1]));
-		}
-		return nullptr;
-	}
+	static tref reduced(tref t);
 };
 
 // Whether the expression @p key is empty by its form, or has a path to true
@@ -4862,17 +4848,15 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 // Literals that say the same are one, and of one that is below another the
 // term knows it (term_function).
 template <typename... BAs>
-tref term_with_fewer_literals(tref t) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
+tref term_function<BAs...>::reduced(tref t) {
 	// the term -> the shorter one, or itself
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& memo_inf = tau::template create_cache<cache_t>();
 	static cache_t& memo_fin = tau::template create_cache<cache_t>();
 	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
-	std::optional<term_function<BAs...>> function;
-	typename term_function<BAs...>::part p{ data_bdd::F, 0 };
+	std::optional<term_function> function;
+	part p{ data_bdd::F, 0 };
 	bool settled = false, undecided = false;
 	// p becomes 0 or 1 where it is that for all the sets the literals can be
 	auto read = [&](bool by_meaning, bool apart) {
@@ -4892,12 +4876,15 @@ tref term_with_fewer_literals(tref t) {
 	if (!settled && function->open && function->several) read(true, true);
 	auto& fn = *function;
 	tref fewer = t;
-	if (!fn.unread && (p.occurrences > fn.literals.size()
-		|| p.f == data_bdd::F || p.f == data_bdd::T))
-		if (auto e = fn.s.shorter(p.f, p.occurrences)) {
-			use_hooks_guard<node> hooks_off(false);
-			fewer = fn.term(*e);
-		}
+	if (!fn.unread) {
+		use_hooks_guard<node> hooks_off(false);
+		fewer = fn.s.template shorter<tref>(p.f, p.occurrences,
+			settled ? 0 : fn.literals.size(), [&](const boolean_expr& x) {
+				if (x.op == boolean_expr::kind::atom) return fn.literals[x.atom];
+				return x.op == boolean_expr::kind::one
+					? tau::_1(tau_type_id<node>()) : tau::_0(tau_type_id<node>());
+			}, tau::build_bf_neg, tau::build_bf_and, tau::build_bf_or).value_or(t);
+	}
 	if (settled || !undecided) memo.insert_or_assign(t, fewer);
 	if (fewer != t) LOG_DEBUG << "Expression of " << p.occurrences << " literals, "
 		<< fn.literals.size() << " of them distinct, written as "
@@ -4905,17 +4892,13 @@ tref term_with_fewer_literals(tref t) {
 	return fewer;
 }
 
-// The expression @p x with the literals of term_with_fewer_literals; nullopt
-// when that is its own term. An update the run carries is left as it is: its
-// main is read as written (read_with_run).
+// An update the run carries keeps its main as written (read_with_run).
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<tau_ba<BAs...>> with_fewer_literals(
-	const tau_ba<BAs...>& x)
-{
+std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x) {
 	if (!is_expression(x) || read_with_run(x)) return std::nullopt;
 	tref t = element_term_tree(x);
-	tref fewer = term_with_fewer_literals<BAs...>(t);
+	tref fewer = term_function<BAs...>::reduced(t);
 	if (fewer == t) return std::nullopt;
 	auto v = value_of_term<BAs...>(fewer);
 	if (!v.has_value()) return std::nullopt;
