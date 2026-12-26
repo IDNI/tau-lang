@@ -298,6 +298,31 @@ struct operator_syntax : function_syntax<node> {
 	}
 };
 
+/// A call can read a definition of this text or one already in the session.
+template <NodeType node>
+struct operator_definitions {
+	using tau = tree<node>;
+	std::multimap<std::string, tref> local;
+
+	void read(tref n) {
+		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
+			if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>))
+				local.emplace(tau::get(s).get_string(), d);
+	}
+	bool any(const std::string& name, const auto& test) const {
+		for (auto [i, end] = local.equal_range(name); i != end; ++i) {
+			const auto& d = tau::get(i->second);
+			if (test(d.first(), d.second())) return true;
+		}
+		for (const auto& [head, body] : definitions<node>::instance().get_sym_defs()) {
+			tref s = tau::get(head->get()).find_top(is<node, tau::sym>);
+			if (s && tau::get(s).get_string() == name && test(head->get(), body->get()))
+				return true;
+		}
+		return false;
+	}
+};
+
 /// The operators that are constants, in a tree as it was typed. What comes out
 /// has the syntax of a text: bound and written operators, and constants.
 template <NodeType node>
@@ -329,8 +354,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	/// The names bound around the term being read.
 	std::multiset<std::string> bound;
-	/// The definitions of the text: a name, the head and the body.
-	std::multimap<std::string, std::pair<tref, tref>> definitions_here;
+	operator_definitions<node> defs;
 
 	/// The kinds and the algebras that the constants applied in @p n are written
 	/// with.
@@ -459,19 +483,8 @@ struct constant_operator_pass : operator_syntax<node> {
 				|| reads_more(body, seen);
 		};
 		for (tref s : tau::get(n).select_all(is<node, tau::sym>)) {
-			const std::string name = tau::get(s).get_string();
-			if (!seen.insert(name).second) continue;
-			auto [from, to] = definitions_here.equal_range(name);
-			for (; from != to; ++from)
-				if (open(from->second.first, from->second.second)) return true;
-			for (const auto& [head, body]
-				: definitions<node>::instance().get_sym_defs())
-			{
-				tref called = tau::get(head->get()).find_top(
-					is<node, tau::sym>);
-				if (called && tau::get(called).get_string() == name
-					&& open(head->get(), body->get())) return true;
-			}
+			const auto& name = tau::get(s).get_string();
+			if (seen.insert(name).second && defs.any(name, open)) return true;
 		}
 		return false;
 	}
@@ -624,11 +637,6 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	tref run(tref n) {
 		const auto& t = tau::get(n);
-		if (definitions_here.empty())
-			for (tref d : t.select_all(is<node, tau::rec_relation>))
-				if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>); s)
-					definitions_here.emplace(tau::get(s).get_string(),
-						std::pair{ tau::get(d).first(), tau::get(d).second() });
 		if (t.is(tau::cli) || t.is(tau::cli_command))
 			return map_children<node>(n, [this](tref c) { return run(c); });
 		read_kinds(n);
@@ -915,8 +923,7 @@ struct operator_linker : operator_syntax<node> {
 	bool in_function = false; // in the body of the definition of a function
 	bool as_written = false;  // in a block that `axioms` rewrites, for its types
 	size_t named = 0;
-	/// The definitions of the text by name: their bodies.
-	std::multimap<std::string, tref> bodies;
+	operator_definitions<node> defs;
 	bool in_definition = false;
 	/// The predicate whose argument is read, when its body has a temporal
 	/// operator, and "" elsewhere. A call stands for its body with the argument in
@@ -955,7 +962,7 @@ struct operator_linker : operator_syntax<node> {
 		if (name.starts_with('@') || !seen.insert(name).second) return false;
 		over_time_defined = true;
 		bool known = false;
-		auto temporal = [&](tref body) {
+		if (defs.any(name, [&](tref, tref body) {
 			known = true;
 			const auto& b = tau::get(body);
 			if (b.find_top([](tref x) {
@@ -971,16 +978,7 @@ struct operator_linker : operator_syntax<node> {
 				if (const std::string& c = tau::get(s).get_string();
 					!bound.contains(c) && has_temporal(c, seen)) return true;
 			return false;
-		};
-		for (auto [i, end] = bodies.equal_range(name); i != end; ++i)
-			if (temporal(i->second)) return true;
-		for (const auto& [head, body] : definitions<node>::instance()
-			.get_sym_defs())
-		{
-			tref s = tau::get(head->get()).find_top(is<node, tau::sym>);
-			if (s && tau::get(s).get_string() == name && temporal(body->get()))
-				return true;
-		}
+		})) return true;
 		over_time_defined = known || !in_definition;
 		return !over_time_defined;
 	}
@@ -1558,6 +1556,7 @@ result<tref> constant_operators(tref n,
 {
 	result<tref> r;
 	detail::constant_operator_pass<node> p;
+	p.defs.read(n);
 	p.place = facts;
 	tref out = p.run(n);
 	if (p.error) return r.with_error(code::type_error, *p.error);
@@ -1569,9 +1568,7 @@ result<tref> link_operators(tref n) {
 	using tau = tree<node>;
 	result<tref> r;
 	detail::operator_linker<node> l;
-	for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
-		if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>); s)
-			l.bodies.emplace(tau::get(s).get_string(), tau::get(d).second());
+	l.defs.read(n);
 	tref out = l.rec(n);
 	if (tau::get(out).is(tau::wff)) out = l.with_all_values(out, 0);
 	if (!l.values.empty())
