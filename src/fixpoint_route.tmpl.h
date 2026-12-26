@@ -2179,6 +2179,13 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	auto by_game = [&] { return play_game<node>(fm, start_time,
 		strategy, needs_machine, played, verdict_alone); };
 	if (!verdict_alone || ltl_finite_routing()) return by_game();
+	auto verdict = [&](bool met) {
+		count_ltl_route("a question without time");
+		return std::move(r).with_value(met ? fixpoint_verdict::realizable
+			: fixpoint_verdict::unrealizable);
+	};
+	// a game would carry a value over all steps between two far apart
+	if (const auto met = events_at_one_step<node>(fm)) return verdict(*met);
 	// Where no step carries a value on there is no game, and a question without
 	// time decides.
 	TAU_TRY(tref written, widened<node>(fm));
@@ -2189,11 +2196,6 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 		"without time: " << LOG_FM(question);
 	auto told = [&](std::optional<bool> met) {
 		return met && (*met || exact); };
-	auto verdict = [&](bool met) {
-		count_ltl_route("a question without time");
-		return std::move(r).with_value(met ? fixpoint_verdict::realizable
-			: fixpoint_verdict::unrealizable);
-	};
 	if (!can_take_long<node>(question)) {
 		const auto met = decided_by_parts<node>(question, r);
 		return told(met) ? verdict(*met) : by_game();
@@ -2415,14 +2417,16 @@ trefs games_of(tref fm, bool program) {
 
 // Whether each of @p games has a game of the route, as far as the first work on
 // it shows: that for a @p program, or the smaller one for a verdict, which
-// ltlsynt can then give for a part with a large game. A verdict needs none where a
-// question without time decides.
+// ltlsynt can then give for a part with a large game. A verdict needs none where
+// one step or a question without time decides.
 template <NodeType node>
 bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 	return std::ranges::all_of(games, [&](tref part) {
 		bool exact = true;
 		if (!program && verdict_without_game(start_time)
-			&& question_without_time<node>(part, exact)) return true;
+			&& (events_at_one_step<node>(part)
+				|| question_without_time<node>(part, exact)))
+					return true;
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(part, start_time, false, {},
 			true, program);

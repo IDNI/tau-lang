@@ -303,7 +303,8 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 // Separate comparisons go straight to the game's layers. Within one
 // comparison a fixed step k beside t still takes k cases before the game
 // (hold_fixed_steps_beside_relative), and two fixed steps need a window
-// spanning both. Only then try to witness the event before making the game.
+// spanning both. Only then are the events asked at one step before the game is
+// made (events_at_one_step).
 template <NodeType node>
 static bool comparison_spans_steps(tref fm) {
 	using tau = tree<node>;
@@ -343,34 +344,74 @@ bool far_plain_body(tref fm) {
 	});
 }
 
-// A simultaneous choice of outputs witnesses the bodies. The
-// fixed-only case also works after an arbitrary warm-up.
+// Whether an environment that holds its inputs constant prevents the event
+// @p body: it needs two different values of one input, at a fixed step and at
+// the present one. The prehistory and weak reads have separate rules.
 template <NodeType node>
-bool output_witness(tref scope, const trefs& bodies, bool fixed_only) {
+bool constant_input_prevents(tref body) {
 	using tau = tree<node>;
-	const trefs vars = tau::get(scope).select_top(is_child<node, tau::io_var>);
-	bool fixed = false;
-	for (tref v : vars) {
-		if (!tau::get(v).is_output_variable() || is_weak_read<node>(v))
+	return std::ranges::any_of(get_cnf_wff_clauses<node>(body), [](tref n) {
+		if (!tau::get(n).child_is(tau::bf_neq)) return false;
+		const auto& neq = tau::get(n)[0];
+		if (!neq[0].is_input_variable() || !neq[1].is_input_variable())
 			return false;
-		if (!is_io_initial<node>(v)) {
-			if (fixed_only) return false;
-			continue;
+		const tref a = neq[0].first(), b = neq[1].first();
+		const bool fixed_a = is_io_initial<node>(a);
+		if (fixed_a == is_io_initial<node>(b)
+			|| is_weak_read<node>(a) || is_weak_read<node>(b)
+			|| is_io_shift<node>(a) || is_io_shift<node>(b)
+			|| get_io_time_point<node>(fixed_a ? a : b) < 0)
+				return false;
+		const auto& name = get_var_name<node>(a);
+		return !name.empty() && name == get_var_name<node>(b)
+			&& tau::get(a).get_ba_type() == tau::get(b).get_ba_type();
+	});
+}
+
+/** @internal @copydoc events_at_one_step @endinternal */
+template <NodeType node>
+std::optional<bool> events_at_one_step(tref fm) {
+	using tau = tree<node>;
+	if (!comparison_spans_steps<node>(fm)) return std::nullopt;
+	auto reads_input = [](tref f) {
+		return tau::get(f).find_top([](tref n) {
+			return tau::get(n).is_input_variable(); }) != nullptr;
+	};
+	trefs bodies;
+	for (tref event : get_cnf_wff_clauses<node>(fm)) {
+		if (!tau::get(event).child_is(tau::wff_sometimes))
+			return std::nullopt;
+		tref body = tau::trim2(event);
+		if (constant_input_prevents<node>(body)) return false;
+		if (!far_plain_body<node>(body)) return std::nullopt;
+		// the alternatives that the outputs meet on their own
+		if (reads_input(body)) {
+			trefs own = get_dnf_wff_clauses<node>(body);
+			std::erase_if(own, reads_input);
+			if (own.empty()) return std::nullopt;
+			body = tau::build_wff_or(own);
 		}
-		if (get_io_time_point<node>(v) < 0) return false;
-		fixed = true;
+		bodies.push_back(body);
 	}
-	if (!fixed || tau::get(scope).find_top([](tref n) {
-		return tau::get(n).is_ba_constant();
-	})) return false;
-	for (tref v : tau::get(scope).get_free_vars())
-		if (!tau::get(v).child_is(tau::io_var)) return false;
+	const tref all = tau::build_wff_and(bodies);
+	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
+	if (std::ranges::any_of(vars, [](tref v) {
+		return is_weak_read<node>(v) || (is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) < 0); })
+		|| tau::get(all).find_top([](tref n) {
+			return tau::get(n).is_ba_constant(); })
+		|| std::ranges::any_of(tau::get(all).get_free_vars(), [](tref v) {
+			return !tau::get(v).child_is(tau::io_var); }))
+				return std::nullopt;
+	// the first step at which every lookback is available
 	const int_t step = get_max_shift<node>(vars);
-	auto at = fm_at_time_point<node>(tau::build_wff_and(bodies), vars, step);
-	if (!at.has_value()) return false;
-	tref instance = constraints_at<node>(at.value(), step);
-	auto sat = is_run_satisfiable_by_steps<node>({ instance });
-	return sat.has_value() && sat.value();
+	auto at = fm_at_time_point<node>(all, vars, step);
+	if (!at.has_value()) return std::nullopt;
+	const auto sat = is_run_satisfiable_by_steps<node>(
+		{ constraints_at<node>(at.value(), step) });
+	// no such step says nothing: the events can hold at different ones
+	return sat.has_value() && sat.value() ? std::optional{ true }
+		: std::nullopt;
 }
 
 // The clause @p fm with each conjunct that has no temporal operator (`o1[0] = 0`,
@@ -482,7 +523,8 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 	if (!sat) {
 		// The values of a window are all new after as many steps as it is
 		// deep, and stand still after as many more (fixpoint_route.tmpl.h).
-		const int64_t back = body_max_lookback<node>(fm), last = std::max(
+		const int64_t back = get_max_shift<node>(tau::get(fm)
+			.select_top(is_child<node, tau::io_var>)), last = std::max(
 			2 * back + 2, last_fixed_step<node>(fm) + back + 1);
 		if (last > last_time_point)
 			return r.with_error(code::unsupported_operation,
@@ -1042,25 +1084,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	return r;
 }
 
-// A trace witnessing all the events at one step already refutes the
-// implication. Try the first step at which every lookback is available
-// before expanding a comparison that spans many steps.
-// Failure here says nothing: the events can hold at different steps.
-template <NodeType node>
-static bool simultaneous_trace_witness(tref clause) {
-	using tau = tree<node>;
-	if (ltl_finite_routing()) return false;
-	trefs bodies;
-	for (tref event : get_cnf_wff_clauses<node>(clause)) {
-		if (!tau::get(event).child_is(tau::wff_sometimes)) return false;
-		const tref body = tau::trim2(event);
-		if (!far_plain_body<node>(body)) return false;
-		bodies.push_back(body);
-	}
-	if (bodies.empty() || !comparison_spans_steps<node>(clause)) return false;
-	return output_witness<node>(clause, bodies, false);
-}
-
 /**
  * @internal
  * @brief Whether the normalized check @p fm of `is_tau_impl` or
@@ -1098,10 +1121,7 @@ result<bool> trace_check_sat(tref fm) {
 	// undecided.
 	auto _s = r.open("expression_paths");
 	TAU_TRY(bool sat, some_path_sat<node>(check, [](tref c) {
-		if (simultaneous_trace_witness<node>(c))
-			return result<bool>{true};
-		return is_clause_sat<node>(c);
-	}));
+		return is_clause_sat<node>(c); }));
 	return r.with_value(sat);
 }
 

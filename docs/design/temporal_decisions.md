@@ -62,10 +62,10 @@ There is a cost before the game for a **single comparison** of a moving
 read and a later fixed read. `hold_fixed_steps_beside_relative` writes
 one case for each earlier step. Two fixed reads in one comparison also
 need a window as wide as their distance. So for a mixed comparison or
-one spanning at least 32 fixed steps a trace gets a short proof first:
-`simultaneous_trace_witness` can meet all events at the first step with enough
-history (`output_witness` on plain bodies). A failed witness leaves the clause
-intact.
+one spanning at least 32 fixed steps the route looks for a short proof first
+(`events_at_one_step`): an input that stays constant prevents an event that
+needs two of its values, and the outputs may meet all events at the first step
+with enough history. Where it finds neither, the game decides.
 
 Route 2 asks every clause in one way: the inputs of a step before its outputs, one step
 after the other. A clause that reads fixed steps only, as the disjunct `i1[0] = 1` of a

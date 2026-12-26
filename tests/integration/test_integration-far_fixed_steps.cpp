@@ -378,7 +378,7 @@ TEST_SUITE("the way that decides a clause") {
 	}
 
 	TEST_CASE("one comparison reads two distant steps") {
-		// A constant input prevents a difference. On a trace we can
+		// An input that stays constant prevents a difference. On a trace we can
 		// choose different values at 0 and 100000 instead.
 		tref fm = spec_or_fail("sometimes i1[t]:sbf != i1[100000]:sbf.");
 		auto v = is_clause_sat<node_t>(fm);

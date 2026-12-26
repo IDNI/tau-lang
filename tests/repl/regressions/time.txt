@@ -273,6 +273,31 @@ alternation_at_steps_100000_and_200001
 	right T
 	> sat (always o1[t+1]:bv[1] = o1[t]:bv[1]') && o1[100000]:bv[1] = 1 && o1[200001]:bv[1] = 0
 
+# Each compares two steps far apart. An input that stays constant never differs from
+# its value at the later step, and a program chooses two of its own values as it likes.
+an_input_that_differs_from_a_far_step
+	right F
+	> sat sometimes i1[t]:sbf != i1[100000]:sbf
+
+an_input_that_differs_beside_an_output_that_may
+	right T
+	unplayed
+	> realizable sometimes (o1[0]:sbf != o1[100000]:sbf || i1[t]:sbf != i1[100000]:sbf)
+
+an_output_that_differs_from_a_far_step
+	right T
+	unplayed
+	> realizable sometimes o1[t]:sbf != o1[100000]:sbf
+
+two_events_that_compare_far_steps
+	right T
+	unplayed
+	> sat (sometimes o1[t]:sbf != o1[100000]:sbf) && (sometimes o2[t]:sbf != o1[100000]:sbf)
+
+two_events_of_which_an_input_prevents_one
+	right F
+	> sat (sometimes o1[t]:sbf != o1[100000]:sbf) && (sometimes i1[t]:sbf != i1[100000]:sbf)
+
 one_value_for_all_steps_of_four_bits
 	right T
 	> sat ex x:bv[4] G (x = o1[t])

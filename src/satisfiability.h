@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,9 +56,20 @@ namespace idni::tau_lang {
 template <NodeType node>
 result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time_point);
 
-/// Beyond this distance simultaneous_trace_witness and fixed_copy_event avoid
-/// writing out the steps.
+/// Beyond this distance events_at_one_step and fixed_copy_event avoid writing out
+/// the steps.
 inline constexpr int_t continuation_schedule_min_run = 32;
+
+/**
+ * @brief Whether a program brings about the events of @p fm, sometimes
+ * statements that compare steps far apart, as seen without the steps between
+ * them. Asked from step 0 over infinite traces.
+ * @param fm A conjunction of statements.
+ * @return `false` when inputs that stay constant prevent an event, `true` when
+ * the outputs alone meet all events at one step, nothing otherwise.
+ */
+template <NodeType node>
+std::optional<bool> events_at_one_step(tref fm);
 
 /// A scope of work that may be dropped: the bitvector time budget that runs out in it
 /// and the pending reports it adds are kept from the boundary of the unit of work then.
