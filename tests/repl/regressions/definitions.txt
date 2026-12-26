@@ -898,6 +898,28 @@ recurrence_whose_constants_call_each_other_in_a_circle
 	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
 	> sat g[1](0:tau)
 
+# ab is one letter where the constant is written, so it says something false: it is 0.
+constant_without_a_type_keeps_its_long_names
+	right T
+	> set charvar off
+	> q(x) := x = { {ab}:sbf = {a b}:sbf }
+	> set charvar on
+	> sat q(0)
+
+# ab is a & b where the constant is written, so it is 1.
+constant_without_a_type_keeps_its_names_of_one_letter
+	right T
+	> q(x) := x = { {ab}:sbf = {a b}:sbf }
+	> set charvar off
+	> sat q(1)
+
+entry_with_a_constant_without_a_type_keeps_its_long_names
+	right F
+	> set charvar off
+	> { {ab}:sbf = {a b}:sbf } != 0
+	> set charvar on
+	> sat %1
+
 # The second question is asked of the session, where foo(0) is 0 = 1: a() is empty.
 question_after_one_with_its_own_definition
 	right T

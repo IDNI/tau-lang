@@ -2708,13 +2708,7 @@ result<tref> repl_evaluator<BAs...>::read_definition(size_t i,
 	const auto& typed = rr_texts_[i];
 	overflow_mode_scope keep_overflow(typed.overflow_off);
 	rounding_mode_scope keep_rounding(typed.rounding);
-	struct charvar_scope {
-		bool now, typed;
-		charvar_scope(bool now, bool typed) : now(now), typed(typed) {
-			if (now != typed) tau_api::set_charvar(typed); }
-		~charvar_scope() {
-			if (now != typed) tau_api::set_charvar(now); }
-	} keep_charvar(opt.charvar, typed.charvar);
+	charvar_scope<node> keep_charvar(typed.charvar);
 	typename definitions<node>::reading_scope reading(nullptr);
 	auto options = get_options<node>(tau::rec_relation, true);
 	options.definition_heads = &heads;

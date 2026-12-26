@@ -295,6 +295,11 @@ bool off_history_exact(tref t) {
 		// an operation that holds the rounding mode it was written under,
 		// which the text of the entry does not say
 		if (xt.is(tau::bf_float_op)) return true;
+		// a constant to be read in other settings than those in force
+		if (xt.is(tau::ba_constant) && xt.data() == 0
+			&& xt.child_is(tau::source) && unread_constant_text<node>(x)
+				!= text_to_read{ xt.first_tree().get_string(),
+					pretty_printer_charvar }) return true;
 		// a tau constant: the trees of its own specification, its main
 		// formula and its definitions
 		if (!xt.is(tau::ba_constant) || xt.get_ba_constant_id() == 0

@@ -11,8 +11,10 @@
 #ifndef __IDNI__TAU__RESOLVER_H__
 #define __IDNI__TAU__RESOLVER_H__
 
+#include <compare>
 #include <map>
 #include <memory>
+#include <string>
 #include <vector>
 #include <ranges>
 #include <limits.h>
@@ -21,6 +23,7 @@
 #include "ref_types_inference.h"
 #include "union_find.h"
 #include "ba_types.h"
+#include "declared_names.h"
 #include "overflow_mode.h"
 #include "rounding_mode.h"
 #include "floating_point/float_calls.h"
@@ -55,6 +58,42 @@ struct type_inference_options {
 	/// Internal state of one region, shared by its typing rounds.
 	void* term_state = nullptr;
 };
+
+/// How the names of a text are read from now on, in the grammar and in those of the
+/// algebras: one letter with its digits (`charvar`), or a whole word.
+template <NodeType node>
+void read_names_as(bool charvar);
+
+/// The same for its lifetime.
+template <NodeType node>
+struct charvar_scope {
+	bool saved = pretty_printer_charvar;
+	explicit charvar_scope(bool charvar) {
+		if (charvar != saved) read_names_as<node>(charvar); }
+	~charvar_scope() {
+		if (pretty_printer_charvar != saved) read_names_as<node>(saved); }
+	charvar_scope(const charvar_scope&) = delete;
+	charvar_scope& operator=(const charvar_scope&) = delete;
+};
+
+/// A text to be read, and how its names are (charvar_scope).
+struct text_to_read {
+	std::string text;
+	bool charvar;
+	auto operator<=>(const text_to_read&) const = default;
+};
+
+/**
+ * @brief The text of the constant @p c, not read yet, for the settings in force.
+ *
+ * A constant whose type no part of its line gives is read by a later line, which
+ * may stand under another `overflow`, `rounding` or `charvar`. It means what it
+ * does where it is written: its line left these settings beside the text (a second
+ * `source`). Modes that are not the ones in force stand in front of the text here,
+ * as the language writes them, `{ overflow off. S }`.
+ */
+template <NodeType node>
+text_to_read unread_constant_text(tref c);
 
 /**
  * @brief Infer and propagate BA type ids for all nodes in the tree @p n.

@@ -846,10 +846,10 @@ struct tau_stream_typing {
 	/// the streams that the text of a constant read on its own gives a type
 	std::set<std::string> annotated;
 	/// the value of each constant read (of the reader's node type), by its
-	/// source text, whether it is read as a stream value, and the modes it
-	/// is read in, `overflow off` and the rounding: one command can hold one
-	/// text in two modes, and `x + {1}` means another element in each
-	using read_key = std::tuple<std::string, bool, bool, int>;
+	/// source text, whether it is read as a stream value, and the settings it
+	/// is read in, `overflow off`, the rounding and `charvar`: one command can
+	/// hold one text in two of them, and `x + {1}` means another element in each
+	using read_key = std::tuple<std::string, bool, bool, int, bool>;
 	std::map<read_key, std::shared_ptr<const void>> read;
 };
 

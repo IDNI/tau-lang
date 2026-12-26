@@ -647,6 +647,36 @@ std::string number_of_no_number_type(const std::string& text, size_t type) {
 }
 
 template <NodeType node>
+void read_names_as(bool charvar) {
+	// The general grammar and its guards are configured: parse_tau_text
+	// turns them off for a text that cannot need them (parser/tau.tgf)
+	tau_guards::configure({ charvar ? "charvar" : "var",
+		"has_call", "has_index", "nosep", "loosedot", "general" });
+	pack_set_charvar<node>(charvar);
+	pretty_printer_charvar = charvar;
+}
+
+// The settings in force: the first letter says how names are read, and the rest
+// is the modes, as the first parts of a specification say them.
+inline std::string settings_in_force() {
+	return std::string(pretty_printer_charvar ? "c" : "w")
+		+ "overflow " + (arith_overflow_off ? "off" : "on")
+		+ ". rounding " + rounding_mode_name(rounding_mode) + ". ";
+}
+
+template <NodeType node>
+text_to_read unread_constant_text(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	const std::string text = t.first_tree().get_string();
+	const std::string now = settings_in_force();
+	const std::string written = t.children_size() > 1 && t[1].is(tau::source)
+		? t[1].get_string() : now;
+	const std::string modes = written.substr(1);
+	return { modes == now.substr(1) ? text : modes + text, written[0] == 'c' };
+}
+
+template <NodeType node>
 static result<tref> constant_read_with_hooks(size_t source, size_t type) {
 	use_hooks_guard<node> hooks_on(true);
 	// The constant pool interns a value together with its type.
@@ -662,8 +692,11 @@ template <NodeType node>
 std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
 	const auto& t = tree<node>::get(c);
 	if (t.data() == 0) {
-		auto parsed = constant_read_with_hooks<node>(
-			t.first_tree().get_string_id(), type);
+		const auto written = unread_constant_text<node>(c);
+		const charvar_scope<node> names(written.charvar);
+		auto parsed = constant_read_with_hooks<node>(is_tau_type<node>(type)
+			? dict(written.text)
+			: t.first_tree().get_string_id(), type);
 		if (!parsed.has_value() || !parsed.value())
 			return parse_error{ canonize<node>(c), type,
 				parse_detail(std::move(parsed)), false,
@@ -2011,6 +2044,24 @@ bool stream_occurrence(tref x) {
 	return t.is(tree<node>::variable) && t.child_is(tree<node>::io_var);
 }
 
+template <NodeType node>
+bool is_unread_tau_constant(tref x);
+
+// @p n, typed in the settings in force, with these beside the text of each constant
+// that is still to be read (unread_constant_text).
+template <NodeType node>
+tref with_settings_of_constants(tref n) {
+	using tau = tree<node>;
+	subtree_map<node, tref> kept;
+	for (tref c : tau::get(n).select_all(is_unread_tau_constant<node>))
+		if (const auto& t = tau::get(c); t.children_size() == 1)
+			kept.emplace(c, tau::get(t.value, trefs{ t.first(),
+				tau::get(tau::source, settings_in_force()) }));
+	if (kept.empty()) return n;
+	use_hooks_guard<node> hooks_off(false);
+	return rewriter::replace<node>(n, kept);
+}
+
 // A later atom can type a name and a later definition can type a call.
 // Keep both kinds of information between rounds, before using defaults.
 template <NodeType node>
@@ -2097,6 +2148,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 			if (!added && (it->second == 0
 				|| is_untyped<node>(it->second))) it->second = type;
 		}
+		r.first = with_settings_of_constants<node>(r.first);
 	}
 	return r;
 }
@@ -2342,7 +2394,7 @@ bool holds_unread_tau_constant(tref n) {
 	return n && tree<node>::get(n).find_top(is_unread_tau_constant<node>);
 }
 
-// The bodies @p sources, of constants of type tau, and those of the
+// The bodies @p texts, of constants of type tau, and those of the
 // constants of type tau in @p n and in them, at any depth, each parsed as a
 // specification of its own and not typed. A constant of no type yet counts
 // when its body names a stream or holds a constant, at any depth, other than
@@ -2351,16 +2403,19 @@ bool holds_unread_tau_constant(tref n) {
 // too is renamed apart, and prints with its written name. A body that does not
 // parse is left out: its reading says why.
 template <NodeType node>
-trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
+trefs tau_constant_bodies(tref n, std::vector<std::string> texts,
 	const std::vector<htref>* definition_heads)
 {
 	using tau = tree<node>;
+	std::vector<text_to_read> sources;
+	for (auto& text : texts)
+		sources.push_back({ std::move(text), pretty_printer_charvar });
 	// whether a source is of type tau, or else of no type yet
 	std::vector<bool> tau_typed(sources.size(), true);
 	auto collect = [&](tref t) {
 		for (tref c : tau::get(t).select_all(is_unread_tau_constant<node>))
 		{
-			sources.push_back(tau::get(c).first_tree().get_string());
+			sources.push_back(unread_constant_text<node>(c));
 			const size_t ty = get_effective_ba_type<node>(c);
 			tau_typed.push_back(ty && is_tau_type<node>(ty));
 		}
@@ -2391,21 +2446,22 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 	} top_level;
 	tau_constant_body_scope constant_body;
 	trefs bodies;
-	std::set<std::string> seen;
+	std::set<text_to_read> seen;
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
+		const charvar_scope<node> names(sources[i].charvar);
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false,
 			.context = definitions<node>::instance().get_io_context() };
-		auto parsed = tau::get(sources[i], opts);
+		auto parsed = tau::get(sources[i].text, opts);
 		tref body = parsed.has_value() ? parsed.value() : nullptr;
 		if (!body) {
 			// The multiline grammar also takes arithmetic directives.
 			opts.parse.start = tau::spec_multiline;
-			auto parts = tau::get(sources[i], opts);
+			auto parts = tau::get(sources[i].text, opts);
 			if (!parts.has_value() || !parts.value()) continue;
 			body = parts.value();
 		}

@@ -50,6 +50,11 @@
 
 namespace idni::tau_lang {
 
+/// Whether a name is one letter with its digits (`api::set_charvar`), in what is read
+/// and in what is printed. Without it `xy` is one variable, so a conjunction always
+/// prints `&`. NOT thread-safe, as the other settings.
+inline bool pretty_printer_charvar = true;
+
 /// A set of names that is asked for parts of a text.
 using declared_name_set = std::set<std::string, std::less<>>;
 

@@ -744,9 +744,6 @@ inline bool is_readable_var_name(const std::string& s, bool charvar) {
 inline bool pretty_printer_highlighting = false;
 /// Indent the printed tree by nesting (`api::set_indenting`).
 inline bool pretty_printer_indenting    = false;
-/// Single-character variables (`api::set_charvar`).
-// Without charvar `xy` is one variable, so a conjunction always prints `&`.
-inline bool pretty_printer_charvar      = true;
 /// Print the type of every variable that is not a stream (`ex b1:bv[1] ...`),
 /// so that the text reads back with the types it has: an unsat core handed
 /// to a caller. A stream prints its type anyway.

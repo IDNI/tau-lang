@@ -121,13 +121,7 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	// The general grammar and its guards are configured: parse_tau_text
-	// turns them off for a text that cannot need them (parser/tau.tgf)
-	std::set<std::string> guards{ charvar ? "charvar" : "var",
-		"has_call", "has_index", "nosep", "loosedot", "general" };
-	tau_guards::configure(guards);
-	pack_set_charvar<node>(charvar);
-	pretty_printer_charvar = charvar;
+	read_names_as<node>(charvar);
 }
 
 template <NodeType node>

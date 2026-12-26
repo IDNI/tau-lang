@@ -128,3 +128,23 @@ add_repl_test(modes_and_text-definition_shows_a_cast_of_the_number
 	"set print-types on. q(x:float[5,11], y:bv[16]) := y = (bv[16]) x"
 	"\\[1\\] q[^\r\n]* := \\(y:bv.16. = \\(bv.16.\\) x:f16\\)"
 	REQUIRES bv)
+
+# A constant without a type is read by the line that gives the type, in the
+# modes of the line it was written in: 3 + 1 is 4 in the three bits it has under
+# `overflow off`, and 0 in two bits; rounded up, 2^24 + 1 is 2^24 + 2.
+set(_sum "{ (bv[3]) ({3}:bv[2] + {1}:bv[2]) = {4}:bv[3] }")
+add_repl_test(modes_and_text-untyped_constant_of_overflow_off
+	"overflow off. q(x) := x = ${_sum}. overflow on. sat q(1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" REQUIRES bv)
+add_repl_test(modes_and_text-untyped_constant_of_overflow_on
+	"q(x) := x = ${_sum}. overflow off. sat q(1)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror" REQUIRES bv)
+add_multiline_repl_test(modes_and_text-untyped_constant_of_an_entry
+	"%2: T[\r\n]"
+	"rounding up" "{ {16777216.0}:f32 + {1.0} = {16777218.0} } != 0"
+	"rounding even" "sat %1"
+	FAIL_REGEX "%2: F|rror" REQUIRES bv)
+# its types follow the width rule of its line too
+add_repl_test(modes_and_text-untyped_constant_typed_without_overflow
+	"overflow off. w(x) := x = { ex a:bv[2] ex b:bv[2] a + b = {6}:bv[3] }. overflow on. sat w(1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Unable|Incompatible" REQUIRES bv)

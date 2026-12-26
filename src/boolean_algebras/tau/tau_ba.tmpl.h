@@ -4016,8 +4016,9 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 			&& c.first_tree().is(tau::source)
 			&& (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)))
 		{
-			TAU_TRY(auto parsed, parse_tau<BAs...>(
-				c.first_tree().get_string()));
+			const auto written = unread_constant_text<node>(c.get());
+			const charvar_scope<node> names(written.charvar);
+			TAU_TRY(auto parsed, parse_tau<BAs...>(written.text));
 			auto* e = std::get_if<tau_ba<BAs...>>(&parsed.first);
 			if (!e) return refuse(t);
 			return mapped(*e);
@@ -5188,7 +5189,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return r.with_value(value_t{ std::variant<tau_ba<BAs...>, BAs...>(
 			tau_ba<BAs...>::term_constant(true)), tau_type<node>() });
 	const tau_stream_typing::read_key key{ src, as_value,
-		arith_overflow_off, static_cast<int>(rounding_mode) };
+		arith_overflow_off, static_cast<int>(rounding_mode),
+		pretty_printer_charvar };
 	if (typing)
 		if (auto it = typing->read.find(key); it != typing->read.end())
 			return r.with_value(
