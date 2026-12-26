@@ -521,38 +521,6 @@ tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
 }
 
 /**
- * @brief Move the initial conditions of a formula later in time.
- *
- * Every initial io variable `x[n]` of @p io_vars is replaced in @p fm by
- * `x[n+shift]`; other io variables are kept.
- * @param fm Formula to rewrite.
- * @param io_vars The io variables of @p fm to shift.
- * @param shift How many steps to add; @p fm is returned unchanged when it
- *        is not positive.
- * @return The rewritten formula, or `F` when a time point would become
- *         negative.
- */
-template <NodeType node>
-tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift){
-	using tau = tree<node>;
-	if (shift <= 0) return fm;
-	subtree_map<node, tref> changes;
-	for (tref io_var : io_vars) {
-		if (!is_io_initial<node>(io_var)) continue;
-		int_t tp = get_io_time_point<node>(io_var);
-		// Make sure that the resulting time point is positive
-		if (tp + shift < 0) return tau::_F();
-		size_t type = tau::get(io_var).get_ba_type();
-		changes.emplace(io_var, tau::get(io_var).is_input_variable()
-			? tau::trim(build_in_var_at_n<node>(
-				get_var_name_node<node>(io_var), tp + shift, type))
-			: tau::trim(build_out_var_at_n<node>(
-				get_var_name_node<node>(io_var), tp + shift, type)));
-	}
-	return rewriter::replace<node>(fm, changes);
-}
-
-/**
  * @brief Conjunction of the bodies of two always statements.
  *
  * They form one always part, so the bodies are conjoined as they stand.

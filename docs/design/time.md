@@ -95,7 +95,7 @@ formula and no verdict, so they keep refusing.
 **The two clocks on an update.** A guard for a starred read of a step
 already played counts from the beginning of the run. On `u` this is
 `[run < 1]` for a read one step back. When that value is read as an
-update, `shift_time_constraints` leaves the number on `run` alone and
+update, `on_run_clock` leaves the number on `run` alone and
 adds the step of the update to the numbers on every other clock.
 
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an

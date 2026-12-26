@@ -7498,16 +7498,13 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	// is refused, where it would wrap around to a negative time point.
 	if (auto past = moved_past_last_time_point<node>(update, time_point))
 		return r.with_error(code::unsupported_operation, *past);
-	update = shift_time_constraints<node>(update, time_point, true);
-	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
-	tref shifted = shift_const_io_vars_in_fm<node>(update, io_vars,
-		time_point);
+	tref shifted = on_run_clock<node>(update, time_point);
 	if (tau::get(shifted).equals_F()) {
 		r.warning("the constant time position is below 0; no update was performed");
 		last_update.reason = update_refusal::history;
 		return r.with_value(nullptr);
 	}
-	io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
+	trefs io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
 	// The run keeps its last steps (revision_history_steps): a fixed step
 	// older than them is a value the run does not have, as a step below 0
 	// is, whether or not memory still holds that step for the running
@@ -9432,22 +9429,8 @@ result<typename interpreter<node>::update_plan>
 	// the played step the last refused rebase read
 	tref rebase_unread = nullptr;
 	auto rebase = [&](tref fm) -> tref {
-		subtree_map<node, tref> changes;
-		for (tref v : tau::get(fm).select_top(
-			is_child<node, tau::io_var>))
-		{
-			if (!is_io_initial<node>(v)) continue;
-			const int_t tp = get_io_time_point<node>(v)
-				- (int_t)time_point;
-			if (tp < 0) { rebase_unread = v; return nullptr; }
-			const size_t type = tau::get(v).get_ba_type();
-			tref name = get_var_name_node<node>(v);
-			changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
-				? build_in_var_at_n<node>(name, tp, type)
-				: build_out_var_at_n<node>(name, tp, type)));
-		}
-		return shift_time_constraints<node>(
-			rewriter::replace<node>(fm, changes), -(int_t)time_point);
+		fm = fixed_steps_later<node>(fm, -time_point, &rebase_unread);
+		return fm ? shift_time_constraints<node>(fm, -time_point) : nullptr;
 	};
 	// A step the run dropped that the update still reads once the steps the run
 	// keeps are put into its past operators (plan_update asked every other
@@ -10091,10 +10074,8 @@ result<typename interpreter<node>::update_plan>
 	// The update with its rules as they are written, on the clock of the run: its normal
 	// form says `o1 = 0 && o2 = 0` where they say `o1 = 0 && o2 = o1`.
 	auto written_on_clock = [&]() -> htref {
-		if (!update_ways.empty()) return tau::geth(shifted_update);
-		const tref fm = shift_time_constraints<node>(update, (int_t)time_point, true);
-		return tau::geth(shift_const_io_vars_in_fm<node>(fm, tau::get(fm)
-			.select_top(is_child<node, tau::io_var>), time_point));
+		return tau::geth(update_ways.empty()
+			? on_run_clock<node>(update, time_point) : shifted_update);
 	};
 	// The plan of a run that goes on with @p players, one for each part of
 	// @p revised, beside those that stay as they run. nullopt when a stream cannot
@@ -11328,12 +11309,8 @@ template <NodeType node>
 std::vector<given_statement<node>> interpreter<node>::statements_of_update_(
 	tref update)
 {
-	using tau = tree<node>;
-	update = shift_time_constraints<node>(update, time_point, true);
-	const trefs reads = tau::get(update).select_top(
-		is_child<node, tau::io_var>);
-	return statements_of_(with_played_values(shift_const_io_vars_in_fm<node>(
-		update, reads, time_point)), time_point);
+	return statements_of_(with_played_values(on_run_clock<node>(update,
+		time_point)), time_point);
 }
 
 // The output that the statement @p s gives a value under a condition, and the
@@ -11817,21 +11794,10 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 // step 0, or one past the last step Tau represents.
 template <NodeType node>
 static std::optional<tref> pwr_moved_in_time(tref fm, const int_t by) {
-	using tau = tree<node>;
 	if (moved_past_last_time_point<node>(fm, by)) return std::nullopt;
-	subtree_map<node, tref> moved;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (!is_io_initial<node>(v)) continue;
-		const int_t at = get_io_time_point<node>(v) + by;
-		if (at < 0) return std::nullopt;
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		moved.emplace(v, tau::trim(tau::get(v).is_input_variable()
-			? build_in_var_at_n<node>(name, at, type)
-			: build_out_var_at_n<node>(name, at, type)));
-	}
-	return shift_time_constraints<node>(moved.empty() ? fm
-		: rewriter::replace<node>(fm, moved), by);
+	fm = fixed_steps_later<node>(fm, by);
+	if (!fm) return std::nullopt;
+	return shift_time_constraints<node>(fm, by);
 }
 
 // Whether each step of a run that plays the alternatives @p alts from step
@@ -13082,12 +13048,8 @@ static tref shift_written_term(tref term, int_t by) {
 			}
 			tref spec = unpack_tau_constant<node>(b);
 			if (!spec) continue;
-			trefs io_vars = tau::get(spec).select_top(
-				is_child<node, tau::io_var>);
-			tref shifted = shift_time_constraints<node>(
-				shift_const_io_vars_in_fm<node>(spec, io_vars, by), by,
-				true);
-			auto packed = node::ba::pack_tau_ba(shifted);
+			auto packed = node::ba::pack_tau_ba(
+				on_run_clock<node>(spec, by));
 			if (!packed) return nullptr;
 			moved.emplace(b, build_bf_ba_constant<node>(*packed, tau_id));
 		}

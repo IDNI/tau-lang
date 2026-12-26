@@ -37,9 +37,6 @@ template <NodeType node>
 tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift);
 
 template <NodeType node>
-tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift);
-
-template <NodeType node>
 tref always_conjunction(tref fm1_aw, tref fm2_aw);
 
 template <NodeType node>
