@@ -453,17 +453,39 @@ result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
 	return r.with_value(false);
 }
 
+// For a ⇒ b, drop F b from F a ∧ F b or G a from G a ∨ G b.
+// In both cases the dropped member must read no further back than the survivor.
+template <NodeType node, bool conj>
+void drop_implied_temporal_members(trefs& members, const std::vector<int_t>& lb) {
+	using tau = tree<node>;
+	constexpr auto op = conj ? tau::wff_sometimes : tau::wff_always;
+	auto live = [&](size_t i) { return members[i] && is_child<node>(members[i], op); };
+	for (size_t a = 0; a < members.size(); ++a) {
+		if (!live(a)) continue;
+		for (size_t b = 0; b < members.size(); ++b) {
+			const size_t drop = conj ? b : a, keep = conj ? a : b;
+			if (a == b || !live(b) || lb[drop] > lb[keep]) continue;
+			if (!anti_prenexing::literal_conjuncts_entail<node>(
+				tau::trim2(members[a]), tau::trim2(members[b]))) continue;
+			LOG_DEBUG << (conj ? "An entailed sometimes member dropped: "
+				: "An entailing always member dropped: ") << LOG_FM(members[drop]);
+			members[drop] = nullptr;
+			if constexpr (!conj) break;
+		}
+	}
+	std::erase(members, nullptr);
+}
+
 /// The ∧ rules: the `always` members merge, a `sometimes` body is simplified
 /// under an `always` body of no greater lookback, an entailed `sometimes` is
 /// dropped; `true` when a `sometimes` member contradicts the `always` member.
 /// An `always` member may start as late as @p deepest, the deepest lookback
 /// of an `always` in the whole formula.
 template <NodeType node, typename norm_t>
-result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
+bool simplify_temporal_conjunction(trefs& members, norm_t& norm,
 	int_t deepest)
 {
 	using tau = tree<node>;
-	result<bool> r;
 	if (std::ranges::count_if(members, [](tref m) {
 		return is_child<node>(m, tau::wff_always); }) > 1)
 	{
@@ -498,25 +520,21 @@ result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
 	for (tref m : members)
 		lb.push_back(is_child_temporal_quantifier<node>(m)
 			? get_deepest_lookback<node>(m) : 0);
-	std::vector<char> live(members.size(), 1);
-	auto live_as =[&](size_t i, size_t nt) {
-		return live[i] && is_child<node>(members[i], nt);
-	};
 	for (size_t g = 0; g < members.size(); ++g) {
-		if (!live_as(g, tau::wff_always)) continue;
+		if (!members[g] || !is_child<node>(members[g], tau::wff_always)) continue;
 		for (size_t f = 0; f < members.size(); ++f) {
-			if (!live_as(f, tau::wff_sometimes)
+			if (!members[f] || !is_child<node>(members[f], tau::wff_sometimes)
 				|| std::max(lb[g], deepest) > lb[f]) continue;
 			const tref b = under(members[g], members[f]);
 			if (tau::get(b).equals_F()) {
 				LOG_DEBUG << "A sometimes member contradicts"
 					" the always member: " << LOG_FM(members[f]);
-				return r.with_value(true);
+				return true;
 			}
 			if (tau::get(b).equals_T()) {
 				LOG_DEBUG << "A sometimes member holds under"
 					" the always member: " << LOG_FM(members[f]);
-				live[f] = 0;
+				members[f] = nullptr;
 				continue;
 			}
 			if (tau::subtree_equals(b, tau::trim2(members[f]))) continue;
@@ -527,25 +545,8 @@ result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
 			members[f] = nf;
 		}
 	}
-	using anti_prenexing::literal_conjuncts_entail;
-	// F a ∧ F b = F a when a ⊨ b and b reads no further back.
-	for (size_t a = 0; a < members.size(); ++a)
-		for (size_t b = 0; live_as(a, tau::wff_sometimes)
-			&& b < members.size(); ++b)
-			if (b != a && live_as(b, tau::wff_sometimes)
-				&& lb[b] <= lb[a]
-				&& literal_conjuncts_entail<node>(
-					tau::trim2(members[a]), tau::trim2(members[b])))
-			{
-				LOG_DEBUG << "An entailed sometimes member dropped: "
-					<< LOG_FM(members[b]);
-				live[b] = 0;
-			}
-	size_t kept = 0;
-	for (size_t i = 0; i < members.size(); ++i)
-		if (live[i]) members[kept++] = members[i];
-	members.resize(kept);
-	return r.with_value(false);
+	drop_implied_temporal_members<node, true>(members, lb);
+	return false;
 }
 
 /// The ∨ rule: an entailing `always` member is dropped.
@@ -557,26 +558,7 @@ result<void> simplify_temporal_disjunction(trefs& members) {
 	lb.reserve(members.size());
 	for (tref m : members) lb.push_back(is_child<node>(m, tau::wff_always)
 		? get_deepest_lookback<node>(m) : 0);
-	std::vector<char> live(members.size(), 1);
-	auto live_always = [&](size_t i) {
-		return live[i] && is_child<node>(members[i], tau::wff_always);
-	};
-	using anti_prenexing::literal_conjuncts_entail;
-	// G a ∨ G b = G b when a ⊨ b and b reads no less far back.
-	for (size_t a = 0; a < members.size(); ++a)
-		for (size_t b = 0; live_always(a) && b < members.size(); ++b)
-			if (b != a && live_always(b) && lb[b] >= lb[a]
-				&& literal_conjuncts_entail<node>(
-					tau::trim2(members[a]), tau::trim2(members[b])))
-			{
-				LOG_DEBUG << "An entailing always member dropped: "
-					<< LOG_FM(members[a]);
-				live[a] = 0;
-			}
-	size_t kept = 0;
-	for (size_t i = 0; i < members.size(); ++i)
-		if (live[i]) members[kept++] = members[i];
-	members.resize(kept);
+	drop_implied_temporal_members<node, false>(members, lb);
 	return r.with_value();
 }
 
@@ -599,9 +581,8 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 			deepest, uniform));
 	if (met_dual) return r.with_value(tau::_F());
 	if (conj) {
-		TAU_TRY(const bool contradicted,
-			simplify_temporal_conjunction<node>(members, norm, deepest));
-		if (contradicted) return r.with_value(tau::_F());
+		if (simplify_temporal_conjunction<node>(members, norm, deepest))
+			return r.with_value(tau::_F());
 	} else {
 		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members));
 	}
