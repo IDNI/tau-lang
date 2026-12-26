@@ -259,16 +259,10 @@ inline std::string mask_uconsts(const std::string& text) {
 	// uconst (tau.tgf): '<' [chars] ':' chars '>'
 	static const std::regex re_uconst(
 		R"(<\s*(?:[A-Za-z]\w*\s*)?:\s*[A-Za-z]\w*\s*>)");
-	std::string out;
-	auto last = text.cbegin();
-	for (auto it = std::sregex_iterator(text.begin(), text.end(), re_uconst);
-		it != std::sregex_iterator(); ++it)
-	{
-		out.append(last, text.cbegin() + it->position());
-		out.append(static_cast<std::string::size_type>(it->length()), 'a');
-		last = text.cbegin() + it->position() + it->length();
-	}
-	out.append(last, text.cend());
+	std::string out = text;
+	for (std::sregex_iterator it(text.begin(), text.end(), re_uconst), end;
+		it != end; ++it)
+		std::fill_n(out.begin() + it->position(), it->length(), 'a');
 	return out;
 }
 
@@ -407,6 +401,16 @@ namespace parse_hint_detail {
 
 using declared_names_detail::in_word;
 using declared_names_detail::is_space;
+
+inline std::cmatch search_text(std::string_view t, const std::regex& re) {
+	std::cmatch m;
+	std::regex_search(t.data(), t.data() + t.size(), m, re);
+	return m;
+}
+
+inline std::string_view tail(std::string_view t, size_t n) {
+	return t.substr(t.size() - std::min(t.size(), n));
+}
 
 inline size_t word_end(std::string_view t, size_t k) {
 	while (k < t.size() && in_word(t[k])) ++k;
@@ -761,9 +765,9 @@ inline std::string free_variable_word_note(
 		if (logical_binder(w)) {
 			static const std::regex re_bound(R"(^\s+[A-Za-z]\w{0,64})"
 				R"((\s{0,8}:\s{0,8}[A-Za-z]\w{0,64}(\[[\d, ]{0,32}\])?)?)");
-			const std::string rest(t.substr(x.end, 256));
-			std::smatch m;
-			if (!std::regex_search(rest, m, re_bound)) continue;
+			const auto rest = t.substr(x.end, 256);
+			const auto m = search_text(rest, re_bound);
+			if (m.empty()) continue;
 			// what follows starts no formula: the end, `)`, an operator
 			const size_t k = rest.find_first_not_of(" \t\r\n",
 				static_cast<size_t>(m.length()));
@@ -882,9 +886,8 @@ inline std::string operator_on_value_note() {
 	// variable bound last, else none: a free variable would be refused
 	static const std::regex re_read(
 		R"((?:^|[^:\s]\s{0,8})\b([A-Za-z]\w{0,64}\[[^\]]{0,32}\]))");
-	const std::string rest(t.substr(k, 100));
-	std::smatch read;
-	const std::string value = std::regex_search(rest, read, re_read)
+	const auto read = search_text(t.substr(k, 100), re_read);
+	const std::string value = !read.empty()
 		? read[1].str() : bound.empty() ? std::string("...")
 			: std::string(bound);
 	auto head = [&](size_t from) {
@@ -971,7 +974,7 @@ inline std::string loose_temporal_operator_note() {
 namespace parse_hint_detail {
 
 /// "line:col" of the byte at @p off, both from 1.
-inline std::string position(const std::string& s, size_t off) {
+inline std::string position(std::string_view s, size_t off) {
 	size_t line = 1, start = 0;
 	for (size_t k = 0; k < off && k < s.size(); ++k)
 		if (s[k] == '\n') ++line, start = k + 1;
@@ -983,12 +986,10 @@ inline std::string position(const std::string& s, size_t off) {
 /// reference (`hist %`), `'` ends a term, and a single capital letter (G,
 /// F, U, ...) is a variable or a constant as well, so none of them is one
 /// here.
-inline std::string trailing_operator(const std::string& text) {
+inline std::string trailing_operator(std::string_view text) {
 	static const std::regex re(
 		R"((<->|->|<-|!<=|!>=|!<|!>|!\||!\^|!&|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|<>|\[\]|[=<>+\-*/&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|once|historically|ex|all|fex|fall))\s*$)");
-	std::smatch m;
-	if (!std::regex_search(text, m, re)) return {};
-	return m[1].str();
+	return search_text(text, re)[1].str();
 }
 
 /// Whether the operands of the operator @p op (trailing_operator) are formulas.
@@ -1035,9 +1036,7 @@ inline std::string last_operand(std::string_view t) {
 	static const std::regex re(
 		R"(([A-Za-z]\w*(?:\[[^\[\]]{0,32}\])?)(?::\w+(?:\[[^\[\]]{0,16}\])?)?$)");
 	// an operand is short: the regex sees the end of the text alone
-	const std::string end(t.substr(t.size() - std::min<size_t>(t.size(), 96)));
-	std::smatch m;
-	return std::regex_search(end, m, re) ? m[1].str() : std::string();
+	return search_text(tail(t, 96), re)[1].str();
 }
 
 /// The first comparison of @p t at @p from or later and before @p to that
@@ -1095,8 +1094,8 @@ inline size_t formula_start(std::string_view t, size_t from, size_t to) {
 inline bool is_formula_operator_end(std::string_view t) {
 	static const std::regex re(
 		R"((?:->|<-|&&|\|\||\^\^|!|\b(?:always|sometimes|until|release|weak_until|since|trigger|once|historically|G|F|U|R|W|S|T|O|H))$)");
-	return std::regex_search(std::string(t.substr(t.size()
-		- std::min<size_t>(t.size(), 32))), re);
+	t = tail(t, 32);
+	return std::regex_search(t.begin(), t.end(), re);
 }
 
 /// The hint for a sign of printed logic (`\u2260`, `\u2200`) at @p stop, or "".
@@ -1182,8 +1181,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	// what stands before the sign at the stop
 	const std::string_view ahead = trimmed_to(t, c == '=' && (prev == '!'
 		|| prev == '<' || prev == '>') ? stop - 1 : stop);
-	const std::string sign = trailing_operator(std::string(
-		ahead.substr(ahead.size() - std::min<size_t>(ahead.size(), 32))));
+	const std::string sign = trailing_operator(tail(ahead, 32));
 	if (c == '=' && is_space(prev) && (sign == "<" || sign == ">"
 		|| sign == "!" || sign == "!<" || sign == "!>"))
 			return "`" + sign + "=` is written without a blank in it";
@@ -1249,9 +1247,8 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	{
 		static const std::regex re_operand(R"(^.\s{0,8}([A-Za-z]\w{0,64})"
 			R"((?:\[[^\[\]]{0,32}\])?))");
-		const std::string rest(t.substr(stop, 128));
-		std::smatch m;
-		const bool named = std::regex_search(rest, m, re_operand)
+		const auto m = search_text(t.substr(stop, 128), re_operand);
+		const bool named = !m.empty()
 			&& at(stop + static_cast<size_t>(m.length())) != '(';
 		return "the complement of a value is written `"
 			+ (named ? m[1].str() : "x") + "'`, and `!` negates a formula";
@@ -1279,11 +1276,8 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 			R"((?:\s{0,8}:\s{0,8}[A-Za-z]\w{0,64}(?:\[[\d, ]{0,16}\])?)?)";
 		static const std::regex re_bound(R"(\b((?:ex|all)\s{1,8})" + variable
 			+ R"((?:\s{0,8},\s{0,8})" + variable + R"(){0,16})\s{0,8}$)");
-		const size_t end = c == '.' ? stop : stop - 1,
-			start = end - std::min<size_t>(end, 512);
-		const std::string bound(t.substr(start, end - start));
-		std::smatch m;
-		if (std::regex_search(bound, m, re_bound))
+		const auto bound = tail(t.substr(0, c == '.' ? stop : stop - 1), 512);
+		if (const auto m = search_text(bound, re_bound); !m.empty())
 			return "the formula of a quantifier follows its variables without "
 				"a `.`, as in `" + m[1].str() + " (...)`";
 	}
@@ -1297,7 +1291,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 			"=", "!=", "<", "<=", ">", ">=", "!<", "!<=", "!>", "!>=",
 			"+", "-", "*", "/", "&", "|", "^" });
 		const std::string_view outside = trimmed_to(t, bracket).substr(begin);
-		const std::string op = trailing_operator(std::string(outside));
+		const std::string op = trailing_operator(outside);
 		// `-(o1[0] = 0)`, alone or behind the command, is the complement of a
 		// specification
 		std::string_view left = trimmed_to(outside,
@@ -1333,7 +1327,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		if ((way == "in" || way == "out") && !name.empty()
 			&& at(end) == '[' && close >= stop)
 				return (close == t.npos ? "the '[' at "
-						+ position(std::string(t), end)
+						+ position(t, end)
 						+ " is not closed, and a" : std::string("a"))
 					+ " stream is declared by its name, without a step: `"
 					+ name + " := " + std::string(way) + " ...`";
@@ -1477,10 +1471,10 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	{
 		static const std::regex re_one(
 			R"(\s*(t\s*(?:!?=|!?<=?|!?>=?)\s*\d{1,9})\s*)");
-		const std::string inside(t.substr(bracket + 1, std::min(
-			t.find(']', bracket), t.size()) - bracket - 1));
-		std::smatch one;
-		if (std::regex_match(inside, one, re_one))
+		const auto inside = t.substr(bracket + 1, std::min(
+			t.find(']', bracket), t.size()) - bracket - 1);
+		std::cmatch one;
+		if (std::regex_match(inside.data(), inside.data() + inside.size(), one, re_one))
 			return "no blank stands beside the brackets of a comparison of "
 				"the step: `[" + one[1].str() + "]`";
 		return "`[...]` holds one comparison of the step t with a "
@@ -1660,7 +1654,7 @@ inline std::string classify_parse_error(const std::string& formula,
 		&& longest_regex_run(live.text) <= hint_regex_max_run;
 	// The checks that read raw text must not take the `>` closing `<a:b>`
 	// or the `:` inside it for syntax. mask_uconsts runs a regex too.
-	const std::string code = regex_ok ? mask_uconsts(live.text) : live.text;
+	const std::string code = regex_ok ? mask_uconsts(live.text) : std::string{};
 
 	// where the parser gave up, when it said so
 	const bool located = failure.offset != std::string::npos;
@@ -1832,9 +1826,8 @@ inline std::string classify_parse_error(const std::string& formula,
 	// }:word, \w:word or ]:word.
 	if (regex_ok && std::regex_search(code, re_type_ann)) {
 		// Extract all :word occurrences and check each.
-		const std::string& s = code;
-		auto it = std::sregex_iterator(s.begin(), s.end(), re_type_extract);
-		for (; it != std::sregex_iterator(); ++it) {
+		for (std::sregex_iterator it(code.begin(), code.end(), re_type_extract), end;
+			it != end; ++it) {
 			std::string t = (*it)[1].str();
 			// Numeric colon uses (bv widths, offsets) are not type
 			// annotations -- skip them.
@@ -1852,34 +1845,28 @@ inline std::string classify_parse_error(const std::string& formula,
 		}
 	}
 
-	if (live.sure && located)
-		if (std::string h = stream_without_step_hint(live.text, stop);
-			!h.empty()) return h;
-
-	// A word, an operator or a layout of other languages (foreign_syntax_hint)
-	if (regex_ok && live.sure && located)
-		if (std::string h = parse_hint_detail::foreign_syntax_hint(code, stop);
-			!h.empty()) return h;
+	if (!live.sure || !located) return {};
+	if (auto h = stream_without_step_hint(live.text, stop); !h.empty()) return h;
+	if (regex_ok)
+		if (auto h = foreign_syntax_hint(code, stop); !h.empty()) return h;
+	if (at_end) return {};
 
 	// An operand missing inside the input, as in `(x=)`: the parser gave up
 	// right after an operator, at a token no operand starts with. A `.`
 	// added at the end does not help, so this hint names what is expected
 	// and where.
-	if (regex_ok && live.sure && located && !at_end) {
-		if (const std::string op = trailing_operator(code.substr(0, stop));
-			!op.empty())
-		{
+	if (regex_ok) {
+		const auto op = trailing_operator(std::string_view(code).substr(0, stop));
+		if (!op.empty()) {
 			const bool logical = takes_formulas(op);
 			const bool binder = quantifier_word(op);
 			// A semantic operator as the operand of a formula operator,
 			// as in `a && -(b)`: the grammar takes `-`, `&&&` and `|||`
 			// only at the top of a specification (`-5` is a literal).
-			const auto at = [&](std::string_view w) {
-				return code.compare(stop, w.size(), w) == 0; };
-			if (logical && ((at("-") && stop + 1 < code.size()
-					&& !std::isdigit(static_cast<unsigned char>(
-						code[stop + 1])))
-				|| at("&&&") || at("|||")))
+			const auto rest = std::string_view(code).substr(stop);
+			if (logical && ((rest.starts_with('-') && rest.size() > 1
+				&& !std::isdigit(static_cast<unsigned char>(rest[1])))
+				|| rest.starts_with("&&&") || rest.starts_with("|||")))
 				return "the semantic operators -, &&& and ||| are "
 					"allowed only at the top level of a specification, "
 					"not as an operand of '" + op + "' at "
@@ -1902,17 +1889,10 @@ inline std::string classify_parse_error(const std::string& formula,
 	// (`sat x.1 = 0`), a '(' with no ':=' before it in its command (`x.(a)`,
 	// `f(x) := x. x.(a)`) or after a second '.' (`x..a`) the '.' was not
 	// meant to end a command, and a space would not mend the line.
-	const auto starts_command = [](char c) {
-		return std::isalpha(static_cast<unsigned char>(c)) || c == '%';
-	};
-	if (live.sure && located && !at_end && stop >= 2
-		&& stop < live.text.size() && live.text[stop - 1] == '.'
-		&& (starts_command(live.text[stop])
-			|| (live.text[stop] == '('
-				&& live.text.find(":=", statement_start(live.text, stop - 1))
-					< stop))
-		&& live.text[stop - 2] != '.'
-		&& !is_space(live.text[stop - 2]))
+	if (stop >= 2 && text[stop - 1] == '.' && text[stop - 2] != '.'
+		&& !is_space(text[stop - 2])
+		&& (std::isalpha(static_cast<unsigned char>(text[stop])) || text[stop] == '%'
+			|| (text[stop] == '(' && text.find(":=", statement_start(text, stop - 1)) < stop)))
 			return "the '.' at " + position(formula, stop - 1)
 				+ " ends no command: a '.' with no space before or "
 				"after it never does (before a letter it starts a "
