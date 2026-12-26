@@ -998,11 +998,10 @@ std::vector<std::string> strategy_constructions(
 
 // ── one request to ltlsynt ──────────────────────────────────────────────
 
-static result<synthesis_verdict> read_strategy(std::string body,
-	const synthesis_options& opts,
+static result<synthesis_verdict> read_strategy(result<synthesis_verdict> r,
+	std::string body, const synthesis_options& opts,
 	const std::map<std::string, std::string>& original)
 {
-	result<synthesis_verdict> r;
 	// --verify follows the strategy with a note on a line of its own; a
 	// strategy without it is one Spot did not verify.
 	if (opts.aiger || opts.verify) {
@@ -1030,7 +1029,7 @@ static result<synthesis_verdict> read_strategy(std::string body,
 using meanwhile_fn = decltype(spawn_options::meanwhile);
 
 template <typename T>
-static result<T> ltlsynt_once(const ltlsynt_names& names,
+static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 	const synthesis_options& opts, const std::string& path,
 	const tool_budget& budget, int watchdog,
 	bool* retry_undecomposed = nullptr, const meanwhile_fn& meanwhile = {})
@@ -1038,7 +1037,6 @@ static result<T> ltlsynt_once(const ltlsynt_names& names,
 	constexpr bool game = std::is_same_v<T, std::string>;
 	constexpr bool verdict_only = std::is_same_v<T, bool>;
 	constexpr bool strategy = std::is_same_v<T, synthesis_verdict>;
-	result<T> r;
 	std::vector<std::string> argv{ "ltlsynt", "-F", path };
 	// Spot 2.16's global equivalence replaces an output equivalent to an
 	// input without reading --unobservable-ins, so G(o0 <-> h) comes out
@@ -1115,9 +1113,8 @@ static result<T> ltlsynt_once(const ltlsynt_names& names,
 		} else if (verdict) {
 			if (!verdict->realizable)
 				return r.with_value(synthesis_verdict{ false, {} });
-			TAU_TRY(auto answer, read_strategy(std::move(verdict->body),
-				opts, names.original));
-			return r.with_value(std::move(answer));
+			return read_strategy(std::move(r), std::move(verdict->body),
+				opts, names.original);
 		}
 	}
 	// Only stderr distinguishes a construction that gave up from a tool
@@ -1184,8 +1181,8 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			if (!watchdog)
 				return ltlsynt_not_started<synthesis_verdict>(timeout_sec);
 			bool retry = false;
-			auto got = ltlsynt_once<synthesis_verdict>(names, o, tmp.path(),
-				budget, *watchdog, &retry);
+			auto got = ltlsynt_once(result<synthesis_verdict>{}, names,
+				o, tmp.path(), budget, *watchdog, &retry);
 			if (!retry) return got;
 			o.decompose = "no";
 			watchdog = budget.left();
@@ -1308,9 +1305,8 @@ result<bool> realizability(const std::string& formula,
 	// sd can give a wrong verdict (sd_not_asked_warning).
 	synthesis_options sent{ opts.algo == "sd" ? "acd" : opts.algo,
 		opts.decompose, opts.simplify };
-	TAU_TRY(auto answer, ltlsynt_once<bool>(names, sent, tmp.path(),
-		budget, 0, nullptr, meanwhile));
-	return r.with_value(std::move(answer));
+	return ltlsynt_once(std::move(r), names, sent, tmp.path(), budget,
+		0, nullptr, meanwhile);
 }
 
 result<std::string> synthesize_game(const std::string& formula,
@@ -1337,9 +1333,7 @@ result<std::string> synthesize_game(const std::string& formula,
 		result<std::string> r;
 		TAU_TRY(auto tmp, fs::temp_file::create("tau_lang_game",
 			names.formula + "\n"));
-		TAU_TRY(auto hoa, ltlsynt_once<std::string>(names, o, tmp.path(),
-			budget, *left));
-		return r.with_value(std::move(hoa));
+		return ltlsynt_once(std::move(r), names, o, tmp.path(), budget, *left);
 	};
 	TAU_TRY(auto game, ask_constructions(r, used, once));
 	return r.with_value(std::move(game));
