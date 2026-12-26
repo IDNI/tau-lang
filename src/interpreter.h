@@ -2043,6 +2043,8 @@ private:
 	/// child diagnostic (e.g. from ba_constants<node>::get).
 	result<std::pair<std::optional<assignment<node>>, bool>> read(
 		const trefs& in_vars, int_t time_step);
+	/// Validate one nonempty row of failed_read_stream before accepting it.
+	result<tref> read_value(tref var, const std::string& line, size_t type);
 	/// @brief Write output assignments to the output context.
 	/// @return An error and nothing written when a bdd node table filled
 	/// while the outputs were computed (`bdd_node_table_exhausted`), or

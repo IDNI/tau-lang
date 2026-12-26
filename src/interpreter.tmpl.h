@@ -311,10 +311,6 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		return it != inputs.end() && it->second
 			&& !it->second->asks_again();
 	});
-	// // For formatting, get the maximal length of an output stream name with type information
-	// int_t max_length = 0;
-	// for (tref var : in_vars)
-	// 	max_length = std::max(max_length, (int_t)TAU_TO_STR(var).length());
 	assignment<node> value;
 	failed_read_stream.clear();
 	for (tref var : sorted_in_vars) {
@@ -334,11 +330,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		if (it == inputs.end())  {
 			return r.with_assert_check_error(code::invalid_input_stream,
 				"failed to find the input stream for the stream",
-				{{label::name, get_var_name<node>(var)}});
+				{{label::name, failed_read_stream}});
 		}
 		// Query with the parameter, not the member: a lookback pre-read
 		// with time_step != time_point must read its own step.
-		auto maybe_line = it->second->get(stream_pos(time_step)); // get a value from input stream
+		auto maybe_line = it->second->get(stream_pos(time_step));
 		if (!maybe_line.has_value()) {
 			// the cause a stream left behind, since get() has no channel:
 			// a row that holds no value is no failure to read
@@ -347,11 +343,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				&& !report_has_code(cause, code::io_error);
 			r.error(no_value ? code::parse_error : code::io_error,
 				"failed to read from the input stream",
-				{{label::name, get_var_name<node>(var)}});
+				{{label::name, failed_read_stream}});
 			r.append(std::move(cause));
 			return r;
 		}
-		std::string line = maybe_line.value();
+		const auto& line = *maybe_line;
 		missing_in_update_scope update_text(
 			missing_in_update_from(var, line, time_step + 1));
 
@@ -363,285 +359,257 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				<< ": the input ends, values read so far: " << LOG_VAL(value);
 			ended_stream = std::move(failed_read_stream);
 			failed_read_stream.clear();
-			return r.with_assert_check_value(read_result{ value, true });
+			return r.with_assert_check_value(read_result{ std::move(value), true });
 		}
-		// Whatever refuses the value also rejects it on the stream: a step
-		// entered again would read it again otherwise.
-		if (type == 0) {
-			it->second->reject(stream_pos(time_step));
-			return r.with_assert_check_error(code::missing_type_information,
-				"failed to find the type for the stream",
-				{{label::name, get_var_name<node>(var)}});
-		}
-		// A `{ }` block inside a tau-typed input that reads a constant of
-		// the run is read at the value the run chose: the input is built
-		// from its text with the values in it (below,
-		// input_definitions_at_the_values). Parsed from the line, the block
-		// would be decided with the constant free. It is refused only when
-		// that cannot be built.
-		// the input as written, when the run has constants it could name
-		tref as_written = nullptr;
-		const std::vector<std::string> names = held_constant_names();
-		if (!names.empty())
-			as_written = input_text_as_written<node>(line, type);
-		// A constant of the run's text that the input names and that has
-		// no value yet (construction folded it away before the run was set
-		// up, so no part of the specification reads it) takes its type's
-		// default now, the value setup gives a constant no part
-		// constrains, so that the input reads it.
-		if (as_written)
-			for (tref c : constants_deep<node>(as_written))
-				if (!r.merge_take(value_text_constant(c))) {
-					it->second->reject(stream_pos(time_step));
-					return r;
-				}
-		tref block = block_reading_constant<node>(as_written, &names);
-		// The constants the input names, in its local definitions too: a
-		// name is one constant of one type, and a constant the
-		// specification reads has a value before an input may name it.
-		// The input is refused and asked for again; the run goes on.
-		if (as_written)
-			if (auto readable = check_input_constants(as_written);
-				!readable.has_value())
-			{
-				it->second->reject(stream_pos(time_step));
-				r.merge(std::move(readable));
-				return r;
-			}
-		// A `{ }` block of the input that reads a constant the run does not
-		// hold (one an update brings, or a label of the input) is replaced
-		// by the condition it places on the constant, as a block of the
-		// specification is. Construction does so where the block stands
-		// alone in a comparison, and with_conditions_on_constants where it
-		// is joined with others. The condition stays inside
-		// the input's value, and an update read from it chooses the value
-		// with it (plan_update). The read is lifted out of any
-		// run_values_scope, inside which the block would be decided with
-		// the constant free. A condition that is not given refuses the
-		// input (condition_refused), with its cause: the block left as an
-		// atom would be decided free later. An input whose blocks read a
-		// constant of the run too is lifted only where it is built at the
-		// run's values (input_definitions_at_the_values): free, that
-		// constant's blocks would be asked for a condition of their own.
-		tref written = as_written ? as_written
-			: input_text_as_written<node>(line, type);
-		const std::vector<std::string> by_condition =
-			constants_read_by_condition<node>(written, names);
-		const std::vector<std::string> unheld
-			= constants_not_held<node>(written, names);
-		report condition_failure;
-		auto read_by_condition = [&](bool lifted, auto build) {
-			if (!lifted || unheld.empty()) return build();
-			report before = take_pending_report();
-			auto out = [&] { run_values_lift lift; return build(); }();
-			report during = take_pending_report();
-			note_pending_report(std::move(before));
-			if (during.has_error())
-				condition_failure.append(std::move(during));
-			else note_pending_report(std::move(during));
-			return out;
-		};
-		// The value with the conditions of the blocks that are joined with
-		// others; as it is, and a failure, where one is not given.
-		auto with_conditions = [&](tref v) {
-			auto by_names = with_conditions_on_constants(v);
-			if (by_names.has_value()) return by_names.value();
-			condition_failure.append(std::move(by_names).report());
-			return v;
-		};
-		// an input one of whose blocks was given no condition is refused,
-		// and asked for again
-		auto condition_refused = [&] {
-			if (!condition_failure.has_error()) return false;
-			it->second->reject(stream_pos(time_step));
-			// a named point (`{c}:qlt`) is no constant in the text
-			tref undecided = block_reading_constant<node>(written, &unheld);
-			r.error(code::unsupported_operation,
-				"a `{ }` block of the input reads an uninterpreted "
-				"constant the run does not hold, and the condition the "
-				"block places on its value could not be given; the "
-				"input is refused",
-				{{label::value, truncate_for_message(undecided
-					? TAU_TO_STR(undecided) : line)},
-				 {label::name, get_var_name<node>(var)}});
-			r.append(std::move(condition_failure));
-			return true;
-		};
-		auto typing = typing_of_value<node>(line, type);
-		auto cnst = r.merge_take(read_by_condition(!block, [&] {
-			const tau_stream_typing_scope as_typed(
-				typing ? &*typing : tau_stream_typing_in_force);
-			return ba_constants<node>::get_input(line,
-				get_ba_type_tree<node>(type)); }));
-		// A refused value is not read again when the step is entered
-		// again (continue_running re-prompts for it): the next one is.
-		if (!cnst) {
-			r.append(std::move(condition_failure));
-			it->second->reject(stream_pos(time_step));
-			auto type_name = r.merge_take(get_ba_type_name<node>(type));
-			const std::string form =
-				pack_constant_form<node>(get_ba_type_tree<node>(type));
-			return r.with_assert_check_error(code::parse_error,
-				"failed to parse the input value for the stream"
-					+ (form.empty() ? "" : ", which takes " + form),
-				{{label::value, truncate_for_message(line)},
-				 {label::name, get_var_name<node>(var)},
-				 {label::type_name, type_name.value_or(std::string("INVALID"))},
-				 {label::time_point,
-					get_io_time_point<node>(tau::trim(var))}});
-		}
-		if (condition_refused()) return r;
-
-		// a stream of the run the input annotates with another type
-		// refuses the input, as it refuses an update, and the run goes on
-		if (!r.merge_take(check_input_stream_types(typing))) {
+		// Reject only a row we got. On retry the stream must give
+		// its correction, while earlier streams keep their rows.
+		auto parsed = r.merge_take(read_value(var, line, type));
+		if (!parsed) {
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
-		// Before the closure check, which reads the definitions
-		// registered now. A value whose blocks were read by condition is
-		// kept as read: read again, its blocks would be decided free.
-		auto applied = by_condition.empty()
-			? r.merge_take(input_with_definitions(line, std::move(*cnst)))
-			: std::move(cnst);
-		if (!applied) {
-			it->second->reject(stream_pos(time_step));
-			return r;
-		}
-
-		tref wrapped_const = build_bf_ba_constant<node>(
-			applied->first, type);
-		// A parsed value its type does not hold is refused, not read
-		// as a null.
-		if (!wrapped_const) {
-			it->second->reject(stream_pos(time_step));
-			return not_a_value_of_type<node>(r, type);
-		}
-		// a block that reads a constant of the run is built at the run's
-		// values below
-		if (!block) wrapped_const = with_conditions(wrapped_const);
-		if (condition_refused()) return r;
-		// A named point is the constant of its name, read at the run's
-		// value when the step reads its inputs (read_input_constants). A
-		// point the run cannot read (a name it has with another type, has
-		// no value for, or has no constant of) is refused here, and the
-		// input is asked for again; the run goes on.
-		if (tref point = named_point_of<node>(wrapped_const))
-			if (auto readable = named_point_value(point);
-				!readable.has_value())
-			{
-				it->second->reject(stream_pos(time_step));
-				r.merge(std::move(readable));
-				return r;
-			}
-
-		// Check that the input is a closed formula
-		const auto is_open = r.merge_take(
-			has_open_tau_fm_in_constant<node>(wrapped_const));
-		if (!is_open) {
-			it->second->reject(stream_pos(time_step));
-			return r;
-		}
-		if (*is_open) {
-			LOG_DEBUG << "Input for " << LOG_FM(var)
-				<< " is an open Tau formula, rejected: "
-				<< LOG_FM(wrapped_const);
-			it->second->reject(stream_pos(time_step));
-			return r.with_assert_check_error(code::parse_error,
-				"the input value is an open Tau formula",
-				{{label::value, truncate_for_message(line)},
-				 {label::name, get_var_name<node>(var)},
-				 {label::time_point,
-					get_io_time_point<node>(tau::trim(var))}});
-		}
-		// An input that reaches a constant of the run through a definition
-		// of the session (`p(x:sbf) := x = <:c>:sbf.`, then the input
-		// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the call
-		// stands for the definition's body only when the step applies the
-		// definitions, after the run's values were put in the input, so the
-		// body's constant would be read free (at c = 0 the input is F, and
-		// it was read as T). It is read with the definitions the input
-		// calls applied, their bodies at the run's values (below). A call
-		// needs `(`; a text that names a constant but did not parse as
-		// written is not judged.
-		tref through = nullptr;
-		if (line.find('(') != std::string::npos
-			&& (as_written || line.find('<') == std::string::npos))
-			through = constant_through_a_definition<node>(
-				as_written, wrapped_const, names);
-		// a text that names no constant is read as written too
-		if (through && !as_written)
-			as_written = input_text_as_written<node>(line, type, true);
-		// A local definition, a `{ }` block or a definition of the session
-		// that reads a constant of the run: the value with the run's
-		// values in the text, its blocks and the definitions it calls.
-		if (as_written)
-			if (tref at_values = read_by_condition(true, [&] {
-				return input_definitions_at_the_values(as_written,
-					type, applied->first); }))
-			{
-				// its main formula as written, for the streams it names
-				tref main = tau::get(as_written).find_top(
-					is<node, tau::main>);
-				tref fm = main ? tau::trim(main) : nullptr;
-				at_values = with_conditions(at_values);
-				inputs_from_text_.emplace_back(tau::geth(at_values),
-					tau::geth(fm ? fm : as_written));
-				wrapped_const = at_values;
-				block = through = nullptr;
-			}
-		if (condition_refused()) return r;
-		// not built at the values (a constant the run has no value for,
-		// or a text that does not build): refused, and asked for again
-		if (block) {
-			it->second->reject(stream_pos(time_step));
-			return r.with_error(code::unsupported_operation,
-				"a `{ }` block of the input reads an uninterpreted "
-				"constant of the run, and the input could not be read "
-				"at the value the run chose; the input is refused",
-				{{label::value, truncate_for_message(TAU_TO_STR(block))},
-				 {label::name, get_var_name<node>(var)}});
-		}
-		if (through) {
-			it->second->reject(stream_pos(time_step));
-			return r.with_error(code::unsupported_operation,
-				"the input reads an uninterpreted constant of the "
-				"run through a definition of the session, and could "
-				"not be read at the value the run chose; the input is "
-				"refused",
-				{{label::value, TAU_TO_STR(through)},
-				 {label::name, get_var_name<node>(var)}});
-		}
-		// A value built from its text with the run's constants in it keeps
-		// a starred lookback as written.
-		if constexpr (pack_has_tau_ba_v<node>)
-			if (tref fm = is_tau_type<node>(type)
-					? unpack_tau_constant<node>(wrapped_const) : nullptr;
-				fm && tau::get(fm).find_top(is<node, tau::weak_mark>))
-			{
-				it->second->reject(stream_pos(time_step));
-				return r.with_error(code::unsupported_operation,
-					"a weak read before the current step (x[t-k*]) in an "
-					"input that reads an uninterpreted constant of the run "
-					"is not supported; the input is refused",
-					{{label::value, truncate_for_message(line)},
-					 {label::name, get_var_name<node>(var)}});
-			}
-		// the input's text as written, for the order of its values
-		if (tref text = as_written ? as_written : written) {
-			tref main = tau::get(text).find_top(is<node, tau::main>);
-			inputs_texts_.emplace_back(tau::geth(wrapped_const),
-				tau::geth(main ? tau::trim(main) : text));
-		}
-		record_offered_rule(get_var_name<node>(var),
-			get_io_time_point<node>(tau::trim(var)), line,
-			wrapped_const);
-		value[var] = wrapped_const;
+		record_offered_rule(failed_read_stream,
+			get_io_time_point<node>(tau::trim(var)), line, *parsed);
+		value[var] = *parsed;
 	}
 
 	LOG_TRACE << "read/value: " << LOG_VAL(value);
 	failed_read_stream.clear();
-	return r.with_assert_check_value(read_result{ value, false });
+	return r.with_assert_check_value(read_result{ std::move(value), false });
+}
+
+template <NodeType node>
+result<tref> interpreter<node>::read_value(tref var, const std::string& line,
+	size_t type)
+{
+	result<tref> r;
+	if (!type)
+		return r.with_assert_check_error(code::missing_type_information,
+			"failed to find the type for the stream",
+			{{label::name, failed_read_stream}});
+	// A `{ }` block inside a tau-typed input that reads a constant of
+	// the run is read at the value the run chose: the input is built
+	// from its text with the values in it (below,
+	// input_definitions_at_the_values). Parsed from the line, the block
+	// would be decided with the constant free. It is refused only when
+	// that cannot be built.
+	// the input as written, when the run has constants it could name
+	tref as_written = nullptr;
+	const std::vector<std::string> names = held_constant_names();
+	if (!names.empty())
+		as_written = input_text_as_written<node>(line, type);
+	// A constant of the run's text that the input names and that has
+	// no value yet (construction folded it away before the run was set
+	// up, so no part of the specification reads it) takes its type's
+	// default now, the value setup gives a constant no part
+	// constrains, so that the input reads it.
+	if (as_written)
+		for (tref c : constants_deep<node>(as_written))
+			if (!r.merge_take(value_text_constant(c))) return r;
+	tref block = block_reading_constant<node>(as_written, &names);
+	// The constants the input names, in its local definitions too: a
+	// name is one constant of one type, and a constant the
+	// specification reads has a value before an input may name it.
+	// The input is refused and asked for again; the run goes on.
+	if (as_written && !r.merge_take(check_input_constants(as_written))) return r;
+	// A `{ }` block of the input that reads a constant the run does not
+	// hold (one an update brings, or a label of the input) is replaced
+	// by the condition it places on the constant, as a block of the
+	// specification is. Construction does so where the block stands
+	// alone in a comparison, and with_conditions_on_constants where it
+	// is joined with others. The condition stays inside
+	// the input's value, and an update read from it chooses the value
+	// with it (plan_update). The read is lifted out of any
+	// run_values_scope, inside which the block would be decided with
+	// the constant free. A condition that is not given refuses the
+	// input (condition_refused), with its cause: the block left as an
+	// atom would be decided free later. An input whose blocks read a
+	// constant of the run too is lifted only where it is built at the
+	// run's values (input_definitions_at_the_values): free, that
+	// constant's blocks would be asked for a condition of their own.
+	tref written = as_written ? as_written
+		: input_text_as_written<node>(line, type);
+	const std::vector<std::string> by_condition =
+		constants_read_by_condition<node>(written, names);
+	const std::vector<std::string> unheld
+		= constants_not_held<node>(written, names);
+	report condition_failure;
+	auto read_by_condition = [&](bool lifted, auto build) {
+		if (!lifted || unheld.empty()) return build();
+		report before = take_pending_report();
+		auto out = [&] { run_values_lift lift; return build(); }();
+		report during = take_pending_report();
+		note_pending_report(std::move(before));
+		if (during.has_error())
+			condition_failure.append(std::move(during));
+		else note_pending_report(std::move(during));
+		return out;
+	};
+	// The value with the conditions of the blocks that are joined with
+	// others; as it is, and a failure, where one is not given.
+	auto with_conditions = [&](tref v) {
+		auto by_names = with_conditions_on_constants(v);
+		if (by_names.has_value()) return by_names.value();
+		condition_failure.append(std::move(by_names).report());
+		return v;
+	};
+	// an input one of whose blocks was given no condition is refused,
+	// and asked for again
+	auto condition_refused = [&] {
+		if (!condition_failure.has_error()) return false;
+		// a named point (`{c}:qlt`) is no constant in the text
+		tref undecided = block_reading_constant<node>(written, &unheld);
+		r.error(code::unsupported_operation,
+			"a `{ }` block of the input reads an uninterpreted "
+			"constant the run does not hold, and the condition the "
+			"block places on its value could not be given; the "
+			"input is refused",
+			{{label::value, truncate_for_message(undecided
+				? TAU_TO_STR(undecided) : line)},
+			 {label::name, failed_read_stream}});
+		r.append(std::move(condition_failure));
+		return true;
+	};
+	auto typing = typing_of_value<node>(line, type);
+	auto cnst = r.merge_take(read_by_condition(!block, [&] {
+		const tau_stream_typing_scope as_typed(
+			typing ? &*typing : tau_stream_typing_in_force);
+		return ba_constants<node>::get_input(line,
+			get_ba_type_tree<node>(type)); }));
+	if (!cnst) {
+		r.append(std::move(condition_failure));
+		auto type_name = r.merge_take(get_ba_type_name<node>(type));
+		const std::string form =
+			pack_constant_form<node>(get_ba_type_tree<node>(type));
+		return r.with_assert_check_error(code::parse_error,
+			"failed to parse the input value for the stream"
+				+ (form.empty() ? "" : ", which takes " + form),
+			{{label::value, truncate_for_message(line)},
+			 {label::name, failed_read_stream},
+			 {label::type_name, type_name.value_or(std::string("INVALID"))},
+			 {label::time_point,
+				get_io_time_point<node>(tau::trim(var))}});
+	}
+	if (condition_refused()) return r;
+
+	// a stream of the run the input annotates with another type
+	// refuses the input, as it refuses an update, and the run goes on
+	if (!r.merge_take(check_input_stream_types(typing))) return r;
+	// Before the closure check, which reads the definitions
+	// registered now. A value whose blocks were read by condition is
+	// kept as read: read again, its blocks would be decided free.
+	auto applied = by_condition.empty()
+		? r.merge_take(input_with_definitions(line, std::move(*cnst)))
+		: std::move(cnst);
+	if (!applied) return r;
+
+	tref wrapped_const = build_bf_ba_constant<node>(
+		applied->first, type);
+	// A parsed value its type does not hold is refused, not read
+	// as a null.
+	if (!wrapped_const) return not_a_value_of_type<node>(r, type);
+	// a block that reads a constant of the run is built at the run's
+	// values below
+	if (!block) wrapped_const = with_conditions(wrapped_const);
+	if (condition_refused()) return r;
+	// A named point is the constant of its name, read at the run's
+	// value when the step reads its inputs (read_input_constants). A
+	// point the run cannot read (a name it has with another type, has
+	// no value for, or has no constant of) is refused here, and the
+	// input is asked for again; the run goes on.
+	if (tref point = named_point_of<node>(wrapped_const))
+		if (!r.merge_take(named_point_value(point))) return r;
+
+	// Check that the input is a closed formula
+	TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
+	if (is_open) {
+		LOG_DEBUG << "Input for " << LOG_FM(var)
+			<< " is an open Tau formula, rejected: "
+			<< LOG_FM(wrapped_const);
+		return r.with_assert_check_error(code::parse_error,
+			"the input value is an open Tau formula",
+			{{label::value, truncate_for_message(line)},
+			 {label::name, failed_read_stream},
+			 {label::time_point,
+				get_io_time_point<node>(tau::trim(var))}});
+	}
+	// An input that reaches a constant of the run through a definition
+	// of the session (`p(x:sbf) := x = <:c>:sbf.`, then the input
+	// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the call
+	// stands for the definition's body only when the step applies the
+	// definitions, after the run's values were put in the input, so the
+	// body's constant would be read free (at c = 0 the input is F, and
+	// it was read as T). It is read with the definitions the input
+	// calls applied, their bodies at the run's values (below). A call
+	// needs `(`; a text that names a constant but did not parse as
+	// written is not judged.
+	tref through = nullptr;
+	if (line.find('(') != std::string::npos
+		&& (as_written || line.find('<') == std::string::npos))
+		through = constant_through_a_definition<node>(
+			as_written, wrapped_const, names);
+	// a text that names no constant is read as written too
+	if (through && !as_written)
+		as_written = input_text_as_written<node>(line, type, true);
+	// A local definition, a `{ }` block or a definition of the session
+	// that reads a constant of the run: the value with the run's
+	// values in the text, its blocks and the definitions it calls.
+	if (as_written)
+		if (tref at_values = read_by_condition(true, [&] {
+			return input_definitions_at_the_values(as_written,
+				type, applied->first); }))
+		{
+			// its main formula as written, for the streams it names
+			tref main = tau::get(as_written).find_top(
+				is<node, tau::main>);
+			tref fm = main ? tau::trim(main) : nullptr;
+			at_values = with_conditions(at_values);
+			inputs_from_text_.emplace_back(tau::geth(at_values),
+				tau::geth(fm ? fm : as_written));
+			wrapped_const = at_values;
+			block = through = nullptr;
+		}
+	if (condition_refused()) return r;
+	// not built at the values (a constant the run has no value for,
+	// or a text that does not build): refused, and asked for again
+	if (block) {
+		return r.with_error(code::unsupported_operation,
+			"a `{ }` block of the input reads an uninterpreted "
+			"constant of the run, and the input could not be read "
+			"at the value the run chose; the input is refused",
+			{{label::value, truncate_for_message(TAU_TO_STR(block))},
+			 {label::name, failed_read_stream}});
+	}
+	if (through) {
+		return r.with_error(code::unsupported_operation,
+			"the input reads an uninterpreted constant of the "
+			"run through a definition of the session, and could "
+			"not be read at the value the run chose; the input is "
+			"refused",
+			{{label::value, TAU_TO_STR(through)},
+			 {label::name, failed_read_stream}});
+	}
+	// A value built from its text with the run's constants in it keeps
+	// a starred lookback as written.
+	if constexpr (pack_has_tau_ba_v<node>)
+		if (tref fm = is_tau_type<node>(type)
+				? unpack_tau_constant<node>(wrapped_const) : nullptr;
+			fm && tau::get(fm).find_top(is<node, tau::weak_mark>))
+		{
+			return r.with_error(code::unsupported_operation,
+				"a weak read before the current step (x[t-k*]) in an "
+				"input that reads an uninterpreted constant of the run "
+				"is not supported; the input is refused",
+				{{label::value, truncate_for_message(line)},
+				 {label::name, failed_read_stream}});
+		}
+	// the input's text as written, for the order of its values
+	if (tref text = as_written ? as_written : written) {
+		tref main = tau::get(text).find_top(is<node, tau::main>);
+		inputs_texts_.emplace_back(tau::geth(wrapped_const),
+			tau::geth(main ? tau::trim(main) : text));
+	}
+	return r.with_value(wrapped_const);
 }
 
 /** @internal @copydoc interpreter::write @endinternal */
