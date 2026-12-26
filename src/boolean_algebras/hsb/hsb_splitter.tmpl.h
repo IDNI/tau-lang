@@ -71,33 +71,31 @@ inline bool collect_conjunction(tref n,
 }
 
 /// The real variables x0…x_{dim-1} of a QF_LRA query.
-inline std::vector<cvc5::Term> lra_vars(size_t dim) {
+inline std::vector<cvc5::Term> lra_vars(size_t dim,
+		cvc5::TermManager& tm = cvc5_term_manager) {
 	std::vector<cvc5::Term> vars(dim);
+	const auto real = tm.getRealSort();
 	for (size_t i = 0; i < dim; ++i)
-		vars[i] = cvc5_term_manager.mkConst(
-			cvc5_term_manager.getRealSort(),
-			"x" + std::to_string(i));
+		vars[i] = tm.mkConst(real, "x" + std::to_string(i));
 	return vars;
 }
 
 /// The cvc5 term of @p c over @p vars. Every value enters cvc5 as its exact
 /// fraction.
 inline cvc5::Term lra_constraint_term(const linear_constraint& c,
-		const std::vector<cvc5::Term>& vars) {
-	auto mk_rational = [](const hsb_rational& v) -> cvc5::Term {
-		return cvc5_term_manager.mkReal(v.to_fraction_string());
+		const std::vector<cvc5::Term>& vars,
+		cvc5::TermManager& tm = cvc5_term_manager) {
+	auto mk_rational = [&](const hsb_rational& v) {
+		return tm.mkReal(v.to_fraction_string());
 	};
 	cvc5::Term sum = mk_rational(c.b);
 	for (size_t i = 0; i < std::min(c.w.size(), vars.size()); ++i) {
 		if (c.w[i].is_zero()) continue;
-		cvc5::Term prod = cvc5_term_manager.mkTerm(
-			cvc5::Kind::MULT, {mk_rational(c.w[i]), vars[i]});
-		sum = cvc5_term_manager.mkTerm(cvc5::Kind::ADD, {sum, prod});
+		auto prod = tm.mkTerm(cvc5::Kind::MULT, {mk_rational(c.w[i]), vars[i]});
+		sum = tm.mkTerm(cvc5::Kind::ADD, {sum, prod});
 	}
-	cvc5::Term zero = cvc5_term_manager.mkReal(0);
-	return c.strict
-		? cvc5_term_manager.mkTerm(cvc5::Kind::LT,  {sum, zero})
-		: cvc5_term_manager.mkTerm(cvc5::Kind::LEQ, {sum, zero});
+	return tm.mkTerm(c.strict ? cvc5::Kind::LT : cvc5::Kind::LEQ,
+		{sum, tm.mkReal(0)});
 }
 
 /// Set up a cvc5 QF_LRA solver, create the variables, assert all constraints
@@ -105,11 +103,11 @@ inline cvc5::Term lra_constraint_term(const linear_constraint& c,
 inline std::vector<cvc5::Term> setup_lra_solver(
 		cvc5::Solver& solver,
 		const std::vector<linear_constraint>& cs,
-		size_t dim) {
+		size_t dim, cvc5::TermManager& tm = cvc5_term_manager) {
 	solver.setOption("produce-models", "true");
 	solver.setLogic("QF_LRA");
-	auto vars = lra_vars(dim);
-	for (auto& c : cs) solver.assertFormula(lra_constraint_term(c, vars));
+	auto vars = lra_vars(dim, tm);
+	for (const auto& c : cs) solver.assertFormula(lra_constraint_term(c, vars, tm));
 	return vars;
 }
 
@@ -209,8 +207,12 @@ find_feasible_point(const std::vector<linear_constraint>& cs, size_t dim) {
 	if (cs.empty())
 		return std::vector<hsb_rational>(dim);
 
-	cvc5_solver solver;
-	auto vars = setup_lra_solver(solver, cs, dim);
+	// A point chooses the split. Earlier queries and memo hits can change
+	// the term IDs cvc5 uses to break ties even with a fresh solver.
+	// Build this search from scratch and return only exact rationals.
+	cvc5::TermManager tm;
+	cvc5_solver solver(tm);
+	auto vars = setup_lra_solver(solver, cs, dim, tm);
 
 	check_limits();
 	const auto r = solver.checkSat();

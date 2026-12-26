@@ -347,6 +347,24 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK((*pt)[0] >= 3);
 	}
 
+	// Repeating a search may keep choosing the same point by chance.
+	// Compare two gaps between fresh constants in the stored manager.
+	// Extracting the point in between must allocate no terms there.
+	TEST_CASE("a point search leaves the stored term numbering alone") {
+		auto& tm = idni::tau_lang::cvc5_term_manager;
+		const auto real = tm.getRealSort();
+		const auto a = tm.mkConst(real, "probe");
+		const auto b = tm.mkConst(real, "probe");
+		// 3x = 1 and y > 0. Only the first coordinate is forced.
+		const auto pt = hd::find_feasible_point({
+			{{3}, -1, false}, {{-3}, 1, false}, {{0, -1}, 0, true}}, 2);
+		const auto c = tm.mkConst(real, "probe");
+		CHECK(c.getId() - b.getId() == b.getId() - a.getId());
+		REQUIRE(pt.has_value());
+		CHECK((*pt)[0] * 3 == 1);
+		CHECK((*pt)[1] > 0);
+	}
+
 	TEST_CASE("find_second_feasible_point: below the given value") {
 		// x[0] >= 0
 		std::vector<hd::linear_constraint> cs{ { {-1}, 0, false } };
