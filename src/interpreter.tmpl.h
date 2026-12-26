@@ -4217,7 +4217,6 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	output_prefer_constants_scope<node> prefer_values(
 		std::move(preferred_points));
 
-	bool auto_continue = false;
 	// A tau value read on a stream whose values flow into the update
 	// stream u (update_carrying_streams) is an update the run carries
 	// when it reads a step before the one it is read at
@@ -4243,6 +4242,10 @@ interpreter<node>::take_step_(const assignment<node>& values,
 				get_ba_type_id<node>(tau_type<node>()));
 		}
 	};
+	// Continue through the lookback and the fixed or time-constrained
+	// first steps even when no stream supplied an input.
+	const bool auto_continue = !values.empty() || time_point < formula_time_point
+		|| time_point < last_unasked_step();
 	// Save inputs in memory
 	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
@@ -4253,8 +4256,6 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			return r.with_error(code::invalid_argument,
 				"a step takes the values of inputs, and the run chooses "
 				"those of outputs", {{label::name, get_var_name<node>(var)}});
-		// If there is at least one input, continue automatically in execution
-		auto_continue = true;
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
 		TAU_TRY(tref read, read_input_constants(value));
@@ -4326,23 +4327,18 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	solution<node> global;
 	for (const auto& [var, raw_value] : produced.value()) {
 		TAU_TRY(tref value, canonicalize_committed_value<node>(raw_value));
-		// Check if we are dealing with a stream variable
+		bool hidden = false;
 		if (tt(var) | tau::variable | tau::io_var) {
 			assert(tau::get(value).is(tau::bf));
-			// a negative time is a lookback coordinate before the run
-			// started: not a value any step produced
-			if (const int_t vt = get_io_time_point<node>(tau::trim(var));
-				vt >= 0 && vt <= time_point)
-			{
-				memory.emplace(var, value);
-				// Exclude temporary streams in solution
-				if (!is_excluded_output(tau::trim(var)))
-					global.emplace(var, value);
-			}
-		} else {
-			memory.emplace(var, value);
-			global.emplace(var, value);
+			// A negative lookback precedes the run. Future values
+			// have not been played either.
+			tref io = tau::trim(var);
+			const int_t at = get_io_time_point<node>(io);
+			if (at < 0 || at > time_point) continue;
+			hidden = is_excluded_output(io);
 		}
+		memory.emplace(var, value);
+		if (!hidden) global.emplace(var, value);
 	}
 	// An output no strategy names is asked for nothing, and is 0.
 	for (const auto& [o, _] : outputs) {
@@ -4357,20 +4353,8 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";
-	// update time_point and formula_time_point
-	const int_t completed_time_point = time_point;
-	if (time_point < formula_time_point) {
-		// auto continue until lookback
-		auto_continue = true;
-		++time_point;
-	} else {
-		// auto continue until highest initial position, and through the
-		// first steps of a spec with time constraints
-		if (time_point < std::max(highest_initial_pos, first_steps_until_))
-			auto_continue = true;
-		++time_point;
-		formula_time_point = time_point;
-	}
+	const int_t completed_time_point = time_point++;
+	formula_time_point = std::max(formula_time_point, time_point);
 	record_history(completed_time_point);
 	// Before the memory of the step can be pruned: the goals it fulfils.
 	record_fulfilled_goals(completed_time_point);
@@ -4395,7 +4379,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	LOG_DEBUG << "Step " << completed_time_point << " done, continue "
 		"without input: " << LOG_VAL(auto_continue);
 	LOG_TRACE << "step/global: " << LOG_VAL(global);
-	return r.with_assert_check_value(step_result{ global, auto_continue });
+	return r.with_assert_check_value(step_result{ std::move(global), auto_continue });
 }
 
 /** @internal @copydoc interpreter::step() @endinternal */
@@ -13301,7 +13285,6 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	const std::function<void(bool)>& idle_hook,
 	const std::function<void(report&&)>& step_report)
 {
-	auto& intrprtr = *this;
 	result<bool> r;
 	// The report of a step that went through leaves the loop once the step
 	// is done: kept in r, a run would hold one per step.
@@ -13346,18 +13329,13 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		whole_or_nothing taken(*this);
 		// the update of the step is read with the types of the run as well
 		run_session_scope<node> session(ctx);
-		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
+		auto step_r = limited_step<node>([&] { return step(); });
 		if (!step_r.has_value()) {
-			// End of input is the normal exit. Every other failure
-			// must reach the caller, as in the REPL run loop -- merged
-			// into r's own report rather than only printed, since
-			// every caller here already treats a valueless r the same
-			// as a `false` one.
-			if (intrprtr.input_ended
-				&& step_awaiting_input(step_r.report()))
-			{
+			// End of input is normal only for a step awaiting input.
+			const bool waiting = step_awaiting_input(step_r.report());
+			if (input_ended && waiting) {
 				LOG_DEBUG << "The input ended at step "
-					<< intrprtr.time_point << ": the run stops";
+					<< time_point << ": the run stops";
 				if (const std::string why = file_without_row(); !why.empty())
 					LOG_INFO << why;
 				tell_unread();
@@ -13365,13 +13343,11 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			}
 			// a value the user can give again: the step is entered
 			// again and asks for it
-			const auto stream = std::ranges::find_if(inputs,
-				[&](const auto& in) { return get_var_name<node>(in.first)
-					== failed_read_stream; });
-			if (!failed_read_stream.empty() && stream != inputs.end()
-				&& stream->second->asks_again()
-				&& step_awaiting_input(step_r.report())
-				&& !report_has_code(step_r.report(), code::io_error))
+			if (waiting && !failed_read_stream.empty()
+				&& !report_has_code(step_r.report(), code::io_error)
+				&& std::ranges::any_of(inputs, [&](const auto& in) {
+					return get_var_name<node>(in.first) == failed_read_stream
+						&& in.second->asks_again(); }))
 			{
 				report refused_value = std::move(step_r).report();
 				prepare_for_print(refused_value);
@@ -13382,18 +13358,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			r.merge(std::move(step_r));
 			return r;
 		}
-		auto step_val = std::move(step_r.value());
+		// A successful step always has outputs, possibly an empty map.
+		auto [output, auto_continue] = std::move(step_r.value());
 		report step_rep = std::move(step_r).report();
-		auto& [output, auto_continue] = step_val;
-
-		// If the user provided empty input for an input stream, quit
-		if (!output.has_value()) {
-			hand_over(std::move(step_rep));
-			break;
-		}
-		auto write_r = limited_step<node>([&] {
-			return intrprtr.write(output.value());
-		});
+		auto write_r = limited_step<node>([&] { return write(*output); });
 		if (!write_r.has_value()) {
 			r.append(std::move(step_rep));
 			r.merge(std::move(write_r));
@@ -13404,7 +13372,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		if (auto_continue) to_come = {};
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0
-			&& !(reads_files_alone() && to_come.any(intrprtr)))
+			&& !(reads_files_alone() && to_come.any(*this)))
 		{
 			// -q: stop instead of prompting once the loop goes idle.
 			if (quit_on_idle) { tell_unread(), taken.keep(); break; }
@@ -13449,7 +13417,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// step to come reads
 			if (ended && !stop) {
 				stop = values_that_wait(typed.values, typed,
-					stream_pos(time_point)).empty() || !to_come.any(intrprtr);
+					stream_pos(time_point)).empty() || !to_come.any(*this);
 				if (stop) tell_unread();
 			}
 			if (stop) {
@@ -13458,10 +13426,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			}
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
-		update_after_step(output.value(), r, hand_over, nullptr);
+		update_after_step(*output, r, hand_over, nullptr);
 		if (r.has_error()) return r;
 		taken.keep();
-		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
+		if (steps != 0 && std::cmp_equal(time_point, steps)) break;
 	}
 	return r.with_assert_check_value(true);
 }

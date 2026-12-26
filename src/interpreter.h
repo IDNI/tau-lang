@@ -1245,8 +1245,7 @@ public:
 		const trefs& live_probe_atoms = {},
 		const std::vector<std::pair<tref, tref>>& constants = {});
 
-	/// The outputs of a step, and whether the step read an input (the
-	/// caller then continues without prompting).
+	/// The outputs of a step and whether to continue without prompting.
 	using step_result = std::pair<std::optional<assignment<node>>, bool>;
 
 	/**
@@ -1263,7 +1262,8 @@ public:
 	 * @param values Input variable assignments for this step; stored in
 	 *        `memory`. A value for an output is an `invalid_argument` error.
 	 * @return The step's outputs (always present on success) and whether
-	 * @p values was non-empty; an `unsat` error when the step
+	 * to continue automatically (input supplied, or still within the
+	 * lookback or initial steps). An `unsat` error when the step
 	 * provider finds no solution. Advances the time point on success and
 	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
 	 * memory as it was, so a step at the same time point may follow. The
