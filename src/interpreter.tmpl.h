@@ -2225,19 +2225,22 @@ tref block_reading_constant(tref fm,
 // function of the text, and a `{ }` block that reads a constant is still
 // in them (block_reading_constant).
 template <NodeType node>
-inline thread_local trefs constant_choice_texts{};
+inline trefs& constant_choice_texts() {
+	static thread_local trefs texts;
+	return texts;
+}
 
 template <NodeType node>
 struct constant_choice_text_scope {
-	trefs outer = constant_choice_texts<node>;
+	trefs outer = constant_choice_texts<node>();
 	// The text as the user wrote it wins: an outer scope (the caller that
 	// has the specification before it is folded) is kept, and an inner
 	// one only fills in when there is none.
 	explicit constant_choice_text_scope(trefs texts, bool as_written = false) {
 		std::erase(texts, nullptr);
 		if (!texts.empty()
-			&& (as_written || constant_choice_texts<node>.empty()))
-			constant_choice_texts<node> = std::move(texts);
+			&& (as_written || constant_choice_texts<node>().empty()))
+			constant_choice_texts<node>() = std::move(texts);
 	}
 	explicit constant_choice_text_scope(tref text, bool as_written = false)
 		: constant_choice_text_scope(text ? trefs{ text } : trefs{},
@@ -2246,7 +2249,7 @@ struct constant_choice_text_scope {
 	constant_choice_text_scope& operator=(
 		const constant_choice_text_scope&) = delete;
 	~constant_choice_text_scope() {
-		constant_choice_texts<node> = std::move(outer);
+		constant_choice_texts<node>() = std::move(outer);
 	}
 };
 
@@ -3218,10 +3221,10 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// else as it reaches here
 	constant_choice_text_scope<node> choice_text(spec);
 	const std::vector<std::string> constant_order =
-		constants_in_text_order<node>(constant_choice_texts<node>);
+		constants_in_text_order<node>(constant_choice_texts<node>());
 	// the constants of that text, typed as written there
 	std::vector<htref> text_constants;
-	for (tref text : constant_choice_texts<node>)
+	for (tref text : constant_choice_texts<node>())
 		for (tref c : constants_deep<node>(text))
 			text_constants.push_back(tau::geth(c));
 	spec = fixed_copy_event<node>(spec);
@@ -3921,7 +3924,7 @@ result<tref> computed_step_value(tref value) {
 // stream `u`, which takes the greatest (solution_with_max_update). The values
 // a strategy starts from before step 0 are chosen alike, step by step.
 template <NodeType node>
-result<std::optional<solution<node>>> nearest_step_outputs(tref fm, int_t t) {
+result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm, int_t t) {
 	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
 	auto none = [&](report why) {
