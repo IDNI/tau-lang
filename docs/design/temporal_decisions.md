@@ -111,8 +111,12 @@ with Zielonka's algorithm for parity games. One step back is
 
     for every input there is an output such that the next position is in the region
 
-which is two quantifiers over data, and Tau's own elimination removes them. A
-region is held in one of two forms: a decision diagram over codes when each stream
+The game can eliminate these two quantifiers or keep them in the formula.
+In the latter case the algebra of the type decides the closed questions.
+If the initial history of zeros loses, the algebra supplies a model for the
+earlier outputs and the strategy checks it against the initial region.
+
+A region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
 through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.

@@ -319,6 +319,34 @@ static bool one_closed_group(tref f,
 	return true;
 }
 
+// A failed owner decision matters only if normalization also leaves the
+// question open. Keep the two reports in the order of the attempts.
+template <NodeType node>
+static std::optional<bool> normalized_truth(tref f, auto& rep,
+	report* why = nullptr)
+{
+	using tau = tree<node>;
+	auto n = normalize_non_temp<node>(f);
+	std::optional<bool> out;
+	if (n.has_value() && n.value()) {
+		if (tau::get(n.value()).equals_T()) out = true;
+		else if (tau::get(n.value()).equals_F()) out = false;
+	}
+	if (!out && why) rep.append(std::move(*why));
+	rep.append(std::move(n).report());
+	return out;
+}
+
+template <NodeType node>
+static std::optional<size_t> closed_owner(tref f) {
+	using tau = tree<node>;
+	const auto vars = tau::get(f).select_top(is<node, tau::variable>);
+	if (vars.empty()) return std::nullopt;
+	const size_t tid = find_ba_type<node>(vars.front());
+	if (!pack_type_decides_closed<node>(tid)) return std::nullopt;
+	return tid;
+}
+
 // A closed formula whose variables fall in several groups, decided group
 // by group. Each quantifier is pushed into the parts of its own group, so
 // the formula becomes a Boolean combination of closed parts of one group
@@ -438,38 +466,22 @@ struct closed_group_split {
 		return tau::build_wff_and(out, tau::build_wff_and(rest));
 	}
 
-	// The truth of a closed formula of one group.
-	std::optional<bool> decide_part(tref f) {
+	// An owner may leave a question without quantifiers to the normalizer.
+	std::optional<bool> decide_part(tref f, std::optional<size_t> tid = {}) {
 		const auto& t = tau::get(f);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
 		if (!t.get_free_vars().empty()) return std::nullopt;
+		if (!tid) tid = closed_owner<node>(f);
+		if (!tid) return normalized_truth<node>(f, rep);
+		auto v = pack_decide_closed<node>(*tid, f);
+		if (v.has_value() && v.value()) return v.value();
 		report why;
-		const auto vars = t.select_top(is<node, tau::variable>);
-		if (!vars.empty()) {
-			const size_t tid = find_ba_type<node>(vars.front());
-			if (pack_type_decides_closed<node>(tid)) {
-				auto v = pack_decide_closed<node>(tid, f);
-				if (v.has_value() && v.value()) return v.value();
-				// The cause of a failed decision (a refusal, a
-				// translation error) is reported unless the normalizer
-				// decides the part instead.
-				if (!v.has_value()) why = std::move(v).report();
-				if (t.find_top(is_quantifier<node>)) {
-					rep.append(std::move(why));
-					return std::nullopt;
-				}
-			}
-		}
-		auto n = normalize_non_temp<node>(f);
-		std::optional<bool> out;
-		if (n.has_value() && n.value()) {
-			if (tau::get(n.value()).equals_T()) out = true;
-			else if (tau::get(n.value()).equals_F()) out = false;
-		}
-		if (!out) rep.append(std::move(why));
-		rep.append(std::move(n).report());
-		return out;
+		if (!v.has_value()) why = std::move(v).report();
+		if (!t.find_top(is_quantifier<node>))
+			return normalized_truth<node>(f, rep, &why);
+		rep.append(std::move(why));
+		return std::nullopt;
 	}
 
 	// The truth of `f`, a closed result of separate.
@@ -502,6 +514,32 @@ static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
 	tref f = s.separate(q);
 	if (!f) return std::nullopt;
 	return s.eval(f);
+}
+
+// A region knows its owner and can bound its questions. Other closed
+// formulas try normalization first and take the owner from the variables.
+template <NodeType node>
+static std::optional<bool> decide_groups(tref q, report& rep,
+	std::optional<size_t> tid, size_t* quick_left = nullptr)
+{
+	if (!q) return std::nullopt;
+	if (tid) {
+		const auto& t = tree<node>::get(q);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+	} else if (auto v = normalized_truth<node>(q, rep)) return v;
+	std::optional<closed_group> g;
+	if (!one_closed_group<node>(q, &g)
+		|| (tid && g && *g != closed_group_of<node>(*tid)))
+		return decide_closed_by_groups<node>(q, rep);
+	if (!tid) tid = closed_owner<node>(q);
+	if (!tid || (quick_left && !*quick_left)) return std::nullopt;
+	if (quick_left) --*quick_left;
+	auto v = pack_decide_closed<node>(*tid, q, quick_left
+		? closed_decision::quick : closed_decision::plain);
+	if (v.has_value()) return v.value();
+	rep.append(std::move(v).report());
+	return std::nullopt;
 }
 
 // The comparisons `v[t] < v[t-1]` and `v[t] > v[t-1]` of the streams v of a
@@ -679,29 +717,9 @@ struct formula_regions {
 			: tau::build_wff_all(var, body);
 	}
 
-	// The truth of the closed formula `q`, when decided: by the owner of
-	// `closed_type` whole, or group by group when it reads another group.
-	// The cause of a failed decision (a refusal, a translation error) goes
-	// to `rep`, so the regions it fails report it rather than an undecided
-	// game.
 	std::optional<bool> decide(tref q) {
-		if (!q) return std::nullopt;
-		const auto& t = tau::get(q);
-		if (t.equals_T()) return true;
-		if (t.equals_F()) return false;
-		std::optional<closed_group> g;
-		if (one_closed_group<node>(q, &g)
-			&& (!g || *g == closed_group_of<node>(*closed_type)))
-		{
-			if (quick_left && !*quick_left) return std::nullopt;
-			if (quick_left) --*quick_left;
-			auto v = pack_decide_closed<node>(*closed_type, q, quick_left
-				? closed_decision::quick : closed_decision::plain);
-			if (v.has_value()) return v.value();
-			rep.append(std::move(v).report());
-			return std::nullopt;
-		}
-		return decide_closed_by_groups<node>(q, rep);
+		return decide_groups<node>(q, rep, closed_type,
+			quick_left ? &*quick_left : nullptr);
 	}
 	// `op` on both texts of its regions, once where they are one.
 	template <typename Op>
@@ -1712,13 +1730,9 @@ static bool set_constants(code_window::set_group& g, const trefs& read, size_t t
 		tref inside = tau::build_bf_and(atom->get(), x);
 		if (auto short_form = normalize_ba<node>(inside); short_form.has_value())
 			inside = short_form.value();
-		auto none = normalize_non_temp<node>(tau::build_bf_eq_0(inside));
-		const bool known = none.has_value() && none.value();
-		const bool yes = known && tau::get(none.value()).equals_T(),
-			no = known && tau::get(none.value()).equals_F();
-		rep.append(std::move(none).report());
-		if (!yes && !no) return std::nullopt;
-		return yes ? nullptr : inside;
+		auto empty = normalized_truth<node>(tau::build_bf_eq_0(inside), rep);
+		if (!empty) return std::nullopt;
+		return *empty ? nullptr : inside;
 	};
 	auto too_many = [&] {
 		g.constants = static_cast<size_t>(std::bit_width(g.atoms.size() - 1));
@@ -2003,24 +2017,7 @@ inline constexpr size_t max_window_vars = 1024;
 // when they fall in several; nullopt when none decides it.
 template <NodeType node>
 static std::optional<bool> decide_closed_formula(tref q, report& rep) {
-	using tau = tree<node>;
-	if (!q) return std::nullopt;
-	auto n = normalize_non_temp<node>(q);
-	tref out = n.has_value() ? n.value() : nullptr;
-	rep.append(std::move(n).report());
-	if (out && tau::get(out).equals_T()) return true;
-	if (out && tau::get(out).equals_F()) return false;
-	if (!one_closed_group<node>(q))
-		return decide_closed_by_groups<node>(q, rep);
-	const auto vars = tau::get(q).select_top(is<node, tau::variable>);
-	if (vars.empty()) return std::nullopt;
-	const size_t tid = find_ba_type<node>(vars.front());
-	if (!pack_type_decides_closed<node>(tid)) return std::nullopt;
-	// the cause of a failed decision goes to `rep` for the caller to report
-	auto v = pack_decide_closed<node>(tid, q);
-	if (v.has_value()) return v.value();
-	rep.append(std::move(v).report());
-	return std::nullopt;
+	return decide_groups<node>(q, rep, std::nullopt);
 }
 
 // The condition of the class `f`, a conjunction of comparisons over the
@@ -3382,16 +3379,9 @@ struct code_regions {
 					cube = bdd.conj(cube, bdd.var(w.var(x.s, x.k, b),
 						c >> b & 1));
 			}
-			auto n = normalize_non_temp<node>(rewriter::replace<node>(cmp, m));
-			if (!n.has_value() || !n.value()) {
-				rep.append(std::move(n).report());
-				return std::nullopt;
-			}
-			tref normed = n.value();
-			rep.append(std::move(n).report());
-			const auto& t = tau::get(normed);
-			if (!t.equals_T() && !t.equals_F()) return std::nullopt;
-			if (t.equals_T()) r = bdd.disj(r, cube);
+			auto holds = normalized_truth<node>(rewriter::replace<node>(cmp, m), rep);
+			if (!holds) return std::nullopt;
+			if (*holds) r = bdd.disj(r, cube);
 		}
 		return r;
 	}
@@ -5769,17 +5759,7 @@ protected:
 	// Whether two values are equal; nullopt when undecided.
 	std::optional<bool> same(tref x, tref y) {
 		if (tau::subtree_equals(x, y)) return true;
-		auto n = normalize_non_temp<node>(tau::build_bf_eq(x, y));
-		if (!n.has_value() || !n.value()) {
-			rep.append(std::move(n).report());
-			return std::nullopt;
-		}
-		const auto& t = tau::get(n.value());
-		std::optional<bool> out;
-		if (t.equals_T()) out = true;
-		else if (t.equals_F()) out = false;
-		rep.append(std::move(n).report());
-		return out;
+		return normalized_truth<node>(tau::build_bf_eq(x, y), rep);
 	}
 
 	// Whether the moves can tell the constant `c`, 0 or 1, from the other values
@@ -5885,17 +5865,10 @@ protected:
 					// the class: which of its comparisons the value holds
 					std::vector<bool> h;
 					for (const auto& sh : ws.shapes) {
-						auto n = normalize_non_temp<node>(
-							ws.template at<node>(sh->get(), x));
-						if (!n.has_value() || !n.value()) {
-							r.append(std::move(n).report());
-							return r.with_value(std::nullopt);
-						}
-						const auto& t = tau::get(n.value());
-						const bool known = t.equals_T() || t.equals_F();
-						h.push_back(t.equals_T());
-						r.append(std::move(n).report());
-						if (!known) return r.with_value(std::nullopt);
+						auto holds = normalized_truth<node>(
+							ws.template at<node>(sh->get(), x), r);
+						if (!holds) return r.with_value(std::nullopt);
+						h.push_back(*holds);
 					}
 					c = 0;
 					while (c < ws.holds.size() && ws.holds[c] != h) ++c;
@@ -7876,20 +7849,16 @@ protected:
 		return rewriter::replace<node>(f, m);
 	}
 
-	// The truth of `f` at the values of `win`; nullopt when the normalizer
-	// leaves it open.
-	std::optional<bool> truth(tref f, const window& win) {
-		auto n = normalize_non_temp<node>(at_step(f, win, 0));
-		if (!n.has_value() || !n.value()) {
-			rep.append(std::move(n).report());
-			return std::nullopt;
-		}
-		const auto& t = tau::get(n.value());
-		std::optional<bool> out;
-		if (t.equals_T()) out = true;
-		else if (t.equals_F()) out = false;
-		rep.append(std::move(n).report());
-		return out;
+	virtual std::optional<bool> decide(tref q) {
+		return normalized_truth<node>(q, rep);
+	}
+
+	result<std::optional<bool>> truth(tref f, const window& win) {
+		result<std::optional<bool>> r;
+		auto v = decide(at_step(f, win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
 	}
 
 	// A value that is not known counts as one that can be any, so what reads one
@@ -7920,11 +7889,7 @@ protected:
 	}
 
 	result<std::optional<bool>> won_from(const window& win) override {
-		result<std::optional<bool>> r;
-		auto v = truth(won_init->get(), win);
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
+		return truth(won_init->get(), win);
 	}
 
 	std::vector<bool> find_slots(size_t i) const override {
@@ -7941,21 +7906,13 @@ protected:
 	result<std::optional<bool>> holds_label(size_t i, size_t j, const window& win)
 		override
 	{
-		result<std::optional<bool>> r;
-		auto v = truth(labels[i][j]->get(), win);
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
+		return truth(labels[i][j]->get(), win);
 	}
 
 	result<std::optional<bool>> holds_move(size_t i, size_t j, const window& win)
 		override
 	{
-		result<std::optional<bool>> r;
-		auto v = truth(moves[i][j]->get(), win);
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
+		return truth(moves[i][j]->get(), win);
 	}
 
 	result<tref> values_left(size_t i, const window& win, size_t, tref) override {
@@ -7968,6 +7925,11 @@ protected:
 	result<bool> choose_before(typename base::place& p,
 		const solver_fn& solve) override
 	{
+		return choose_initial<false>(p, [&](tref q) { return solve(q, 0); });
+	}
+
+	template <bool verify, typename Solve>
+	result<bool> choose_initial(typename base::place& p, Solve solve) {
 		result<bool> r;
 		auto& before = p.before;
 		const size_t n = streams.size();
@@ -7983,18 +7945,31 @@ protected:
 					pack_type_is_dense_order<node>(tid))
 				: this->before_var(s, k, tid)));
 		}
-		TAU_TRY(auto sol, solve(rewriter::replace<node>(won_init->get(), m), 0));
+		TAU_TRY(auto sol, solve(rewriter::replace<node>(won_init->get(), m)));
 		if (!sol) return r.with_value(false);
+		window win;
+		if constexpr (verify)
+			win.assign(n, std::vector<tref>(this->depth + 1, nullptr));
 		before.assign(n, {});
 		for (size_t s = 0; s < n; ++s)
 			for (size_t k = 1; k <= this->depth; ++k) {
 				const size_t tid = streams[s].tid;
-				before[s].push_back(tau::geth(streams[s].input
+				tref x = streams[s].input
 					? input_before_start<node>(tid,
 						pack_type_is_dense_order<node>(tid))
-					: this->value_of(*sol, this->before_var(s, k, tid),
-						tid)));
+					: this->value_of(*sol, this->before_var(s, k, tid), tid);
+				before[s].push_back(tau::geth(x));
+				if constexpr (verify) win[s][k] = x;
 			}
+		if constexpr (verify) {
+			TAU_TRY(auto won, won_from(win));
+			if (!won) return r.with_error(code::solver_error,
+				"the data game strategy cannot decide whether its values "
+				"before step 0 reach the region it has won");
+			if (!*won) return r.with_error(code::internal_error,
+				"the values the data game strategy chose before step 0 do "
+				"not reach the region it has won");
+		}
 		return r.with_value(true);
 	}
 };
@@ -8014,63 +7989,25 @@ static bool closed_regions_give_moves(size_t tid) {
 			}).value_or(false);
 }
 
-// The strategy of a game won on formula_regions that keep their quantifiers,
-// played online. Its labels and moves are those regions, never normalized:
-// with the values of the window in place, each question of a step is a
-// closed formula over the type that its algebra decides whole, and the
-// outputs of a move are a model the algebra's solver gives of the existential
-// question "some outputs keep the move" (closed_regions_give_moves). Each
-// choice, the outputs of a step and the values before step 0, is decided
-// against its region again before it is played: a choice that does not keep
-// the region is an internal error, never an output.
+// The owner decides the closed questions of a step. Keep its model of
+// the initial region and check that choice against the region too.
 template <NodeType node>
 struct closed_formula_strategy : formula_strategy<node> {
 	using base = formula_strategy<node>;
 	using tau = tree<node>;
-	using typename base::window;
 	using typename base::values;
 	using typename base::solver_fn;
-	using base::streams;
 	using base::rep;
-	using base::moves;
-	using base::won_init;
 
-	// the type whose algebra decides and solves the regions
 	size_t closed_type = 0;
 
 	explicit closed_formula_strategy(size_t tid) : closed_type(tid) {}
 
 protected:
 
-	// The truth of the closed formula `q`; nullopt when it is not closed (a
-	// value it reads is missing) or undecided. One without quantifiers the
-	// algebra does not read (a comparison of 0 and 1 alone names no constant
-	// of the type) is the normalizer's.
-	std::optional<bool> decide(tref q) {
+	std::optional<bool> decide(tref q) override {
 		poll_limits();
-		const auto& t = tau::get(q);
-		if (t.equals_T()) return true;
-		if (t.equals_F()) return false;
-		if (!t.get_free_vars().empty()) return std::nullopt;
-		auto v = pack_decide_closed<node>(closed_type, q);
-		if (v.has_value() && v.value()) return v.value();
-		// The cause of a failed decision (a refusal, a translation error)
-		// is reported unless the normalizer decides the question instead.
-		report why;
-		if (!v.has_value()) why = std::move(v).report();
-		if (t.find_top(is_quantifier<node>)) {
-			rep.append(std::move(why));
-			return std::nullopt;
-		}
-		auto n = normalize_non_temp<node>(q);
-		std::optional<bool> out;
-		if (n.has_value() && n.value()) {
-			if (tau::get(n.value()).equals_T()) out = true;
-			else if (tau::get(n.value()).equals_F()) out = false;
-		}
-		if (!out) rep.append(std::move(why));
-		rep.append(std::move(n).report());
-		return out;
+		return closed_group_split<node>{ rep }.decide_part(q, closed_type);
 	}
 
 	// A model of `q`, whose free variables are outputs, from the solver of
@@ -8102,77 +8039,9 @@ protected:
 		return r.with_value(std::move(sol));
 	}
 
-	result<std::optional<bool>> won_from(const window& win) override {
-		result<std::optional<bool>> r;
-		auto v = decide(this->at_step(won_init->get(), win, 0));
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
-	}
-
-	result<std::optional<bool>> holds_label(size_t i, size_t j,
-		const window& win) override
-	{
-		result<std::optional<bool>> r;
-		auto v = decide(this->at_step(this->labels[i][j]->get(), win, 0));
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
-	}
-
-	result<std::optional<bool>> holds_move(size_t i, size_t j,
-		const window& win) override
-	{
-		result<std::optional<bool>> r;
-		auto v = decide(this->at_step(moves[i][j]->get(), win, 0));
-		r.append(std::move(rep));
-		rep.clear();
-		return r.with_value(v);
-	}
-
-	// The values before step 0: the inputs 0, as for formula_strategy,
-	// and the outputs a model of the initial region with those inputs.
-	result<bool> choose_before(typename base::place& p, const solver_fn&)
-		override
-	{
-		result<bool> r;
-		auto& before = p.before;
-		const size_t n = streams.size();
-		subtree_map<node, tref> m;
-		for (tref x : tau::get(won_init->get()).select_top(
-			is_child<node, tau::io_var>))
-		{
-			const size_t s = this->index.at(get_var_name<node>(x));
-			const size_t k = (size_t)get_io_var_shift<node>(x);
-			const size_t tid = streams[s].tid;
-			m.emplace(x, tau::trim(streams[s].input
-				? input_before_start<node>(tid,
-					pack_type_is_dense_order<node>(tid))
-				: this->before_var(s, k, tid)));
-		}
-		TAU_TRY(auto sol, model(rewriter::replace<node>(won_init->get(), m)));
-		if (!sol) return r.with_value(false);
-		window win(n, std::vector<tref>(this->depth + 1, nullptr));
-		before.assign(n, {});
-		for (size_t s = 0; s < n; ++s)
-			for (size_t k = 1; k <= this->depth; ++k) {
-				const size_t tid = streams[s].tid;
-				tref x = streams[s].input
-					? input_before_start<node>(tid,
-						pack_type_is_dense_order<node>(tid))
-					: this->value_of(*sol, this->before_var(s, k, tid),
-						tid);
-				before[s].push_back(tau::geth(x));
-				win[s][k] = x;
-			}
-		TAU_TRY(auto won, won_from(win));
-		if (!won) return r.with_error(code::solver_error,
-			"the data game strategy cannot decide whether its values "
-			"before step 0 reach the region it has won");
-		if (!*won) return r.with_error(code::internal_error,
-			"the values the data game strategy chose before step 0 do "
-			"not reach the region it has won");
-		return r.with_value(true);
+	result<bool> choose_before(typename base::place& p, const solver_fn&) override {
+		return this->template choose_initial<true>(p,
+			[&](tref q) { return model(q); });
 	}
 };
 
