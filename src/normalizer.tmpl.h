@@ -3698,7 +3698,7 @@ struct recurrence_values {
 					fresh_name += "_";
 		moves_t moves(arity);
 		moves[0] = true;
-		place_of(main_at(0), moves);
+		place_of(main_at(0), moves, std::vector<int_t>(arity));
 	}
 
 	// The class of the value of the fixed point call at index @p i.
@@ -4121,14 +4121,10 @@ private:
 		comparable_from = std::max(comparable_from, step);
 	}
 
-	// The place in `values` of the call @p call of which @p moves tells what moves.
-	size_t place_of(tref call, const moves_t& moves) {
+	// A moving index is recorded by its distance below the largest moving
+	// index. At the initial step all indexes and distances are zero.
+	size_t place_of(tref call, const moves_t& moves, std::vector<int_t> below) {
 		const tref ref = ref_of(call);
-		const indexes at = indexes_of_ref<node>(ref);
-		const int_t top = top_of(at, moves);
-		std::vector<int_t> below;
-		for (size_t k = 0; k != at.size(); ++k)
-			below.push_back(moves[k] ? top - at[k].value : at[k].value);
 		const auto& t = tau::get(call);
 		const tref args = tt(ref) | tau::ref_args | tt::ref;
 		const size_t place = places[{ get_rr_sig<node>(ref), t.get_ba_type(), moves,
@@ -4149,7 +4145,10 @@ private:
 		size_t c = 0;
 		const indexes at = indexes_of_ref<node>(ref_of(f.call));
 		if (const int_t top = top_of(at, f.moves); top >= 0) {
-			const size_t place = place_of(f.call, f.moves);
+			std::vector<int_t> below(at.size());
+			for (size_t k = 0; k != at.size(); ++k)
+				below[k] = f.moves[k] ? top - at[k].value : at[k].value;
+			const size_t place = place_of(f.call, f.moves, std::move(below));
 			TAU_TRY(c, class_of(values[place], v));
 			v = values[place].reps[c];
 			classes[top][place] = c;
