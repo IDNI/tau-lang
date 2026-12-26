@@ -1856,3 +1856,17 @@ core_behind_a_condition_names_only_the_clash
 constant_that_reads_before_its_first_step_and_names_a_late_one
 	right text always \(.*o1\[199999\]:bv\[1\] = 0
 	> n {G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 0}:tau
+
+# No bit x is every value of the inner y. The rule of o1 and that of o2 are
+# parted, and the value y that `x = y` offers would be captured by `all y`.
+value_that_an_inner_quantifier_would_capture
+	right F
+	> sat G (ex y:bv[1] ((ex x:bv[1] (x = y && (all y:bv[1] x = y))) && o1[t]:bv[1] = 0 && o2[t+1]:bv[1] = 0))
+
+value_that_an_inner_quantifier_would_capture_over_sbf
+	right F
+	> realizable G (ex y:sbf ((ex x:sbf (x = y && (all y:sbf x = y))) && o1[t]:sbf = 0 && o2[t+1]:sbf = 0))
+
+value_that_no_inner_quantifier_captures
+	right T
+	> sat G (ex y:bv[1] ((ex x:bv[1] (x = y && (all z:bv[1] x = y))) && o1[t]:bv[1] = 0 && o2[t+1]:bv[1] = 0))
