@@ -399,13 +399,12 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (!t.is(tau::bf) || !(t.child_is(tau::op_call)
 			|| t.child_is(tau::op_comp)))
 		{
-			trefs ch;
 			const bool binder = is_logical_or_functional_quant<node>(n);
 			const auto name = binder ? bound.insert(name_of(t.first()))
 				: bound.end();
-			for (tref c : t.children()) ch.push_back(replaced(c));
+			tref out = map_children<node>(n, [this](tref c) { return replaced(c); });
 			if (binder) bound.erase(name);
-			return rebuilt(n, ch);
+			return out;
 		}
 		size_t complements = 0;
 		tref call = t.first();
@@ -616,9 +615,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			if (!t.is(tau::spec) && !t.is(tau::main)
 				&& !t.is(tau::fm_or_term) && x != n) return x;
-			trefs ch;
-			for (tref c : t.children()) ch.push_back(placed ? c : put(c));
-			return rebuilt(x, ch);
+			return map_children<node>(x, [&](tref c) { return placed ? c : put(c); });
 		};
 		tref out = put(n);
 		if (!placed) fail("an operator that is a constant stands in a term: it is "
@@ -632,11 +629,8 @@ struct constant_operator_pass : operator_syntax<node> {
 				if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>); s)
 					definitions_here.emplace(tau::get(s).get_string(),
 						std::pair{ tau::get(d).first(), tau::get(d).second() });
-		if (t.is(tau::cli) || t.is(tau::cli_command)) {
-			trefs ch;
-			for (tref c : t.children()) ch.push_back(run(c));
-			return rebuilt(n, ch);
-		}
+		if (t.is(tau::cli) || t.is(tau::cli_command))
+			return map_children<node>(n, [this](tref c) { return run(c); });
 		read_kinds(n);
 		if (takes_facts(n))
 			return with_facts(replaced(n), t.is(tau::valid_cmd));
@@ -668,7 +662,7 @@ template <NodeType node>
 struct axioms : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
-	using base::rebuilt, base::bf, base::term, base::make, base::both,
+	using base::bf, base::term, base::make, base::both,
 		base::bit_term, base::annotation, base::name_of;
 
 	tref n;                             // the first quantifier of the block
@@ -765,14 +759,12 @@ struct axioms : operator_syntax<node> {
 		if (tref y = turn(w); y) return y;
 		const auto& t = tau::get(w);
 		if (!t.has_child()) return w;
-		std::map<std::string, hemi> hidden;
+		typename decltype(hemis)::node_type hidden;
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all))
-			if (auto it = hemis.find(name_of(t.first())); it != hemis.end())
-				hidden.insert(hemis.extract(it));
-		trefs ch;
-		for (tref c : t.children()) ch.push_back(replaced(c, turn));
-		hemis.merge(hidden);
-		return rebuilt(w, ch);
+			hidden = hemis.extract(name_of(t.first()));
+		tref out = map_children<node>(w, [&](tref c) { return replaced(c, turn); });
+		if (hidden) hemis.insert(std::move(hidden));
+		return out;
 	}
 	/// The hemis whose values make up that of @p h in the case @p holds, "" for
 	/// the identity.
@@ -817,9 +809,8 @@ struct axioms : operator_syntax<node> {
 	tref apart(tref w) {
 		const auto& t = tau::get(w);
 		if (!t.has_child()) return w;
-		tref v = nullptr;
-		if (is_logical_or_functional_quant<node>(w)) if (const std::string name = name_of(t.first());
-			hemis.contains(name))
+		if (is_logical_or_functional_quant<node>(w))
+		if (const std::string name = name_of(t.first()); hemis.contains(name))
 		{
 			auto used = [&](const std::string& s) {
 				return tau::get(n).find_top([&](tref x) {
@@ -828,12 +819,9 @@ struct axioms : operator_syntax<node> {
 			size_t i = 1;
 			while (used(name + "_" + std::to_string(i))) ++i;
 			const std::string now = name + "_" + std::to_string(i);
-			v = with_name<node>(t.first(), name, now);
-			w = rebuilt(w, { v, with_name<node>(t.second(), name, now) });
+			w = map_children<node>(w, [&](tref c) { return with_name<node>(c, name, now); });
 		}
-		trefs ch;
-		for (tref c : tau::get(w).children()) ch.push_back(apart(c));
-		return rebuilt(w, ch);
+		return map_children<node>(w, [this](tref c) { return apart(c); });
 	}
 	std::set<std::string> names; // given by apart
 
@@ -1360,7 +1348,8 @@ struct operator_linker : operator_syntax<node> {
 			else refuse_type(annotation(c.get()));
 			return n;
 		}
-		if (c.is(tau::bf_fall) || c.is(tau::bf_fex)) {
+		const bool binds = c.is(tau::bf_fall) || c.is(tau::bf_fex);
+		if (binds) {
 			const std::string x = name_of(c.first());
 			// the name of a value stands outside the term
 			if (tref y = tau::get(c.second()).find_top([&](tref y) {
@@ -1370,14 +1359,10 @@ struct operator_linker : operator_syntax<node> {
 				"argument of an operator, in " + text(y) + ", which is not "
 				"supported yet");
 			scope.push_back({ .name = x });
-			trefs ch;
-			for (tref y : c.children()) ch.push_back(rec(y));
-			scope.pop_back();
-			return rebuilt(n, { rebuilt(c.get(), ch) });
 		}
-		trefs ch;
-		for (tref y : c.children()) ch.push_back(rec(y));
-		return rebuilt(n, { rebuilt(c.get(), ch) });
+		tref out = map_children<node>(c.get(), [this](tref y) { return rec(y); });
+		if (binds) scope.pop_back();
+		return rebuilt(n, { out });
 	}
 
 	/// The quantifier @p n, over an operator or not.
@@ -1442,62 +1427,38 @@ struct operator_linker : operator_syntax<node> {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return n;
 		if (t.is(tau::bf)) return rec_term(n);
-		if (t.is(tau::wff)) {
-			const size_t from = values.size();
-			tref r = rec_in(n);
-			// the body in place of a quantifier that said nothing
-			if (tau::get(r).child_is(tau::wff)) r = tau::get(r).first();
-			return with_values(r, from, [](const value& v) { return v.here; });
-		}
-		return rec_in(n);
-	}
-	tref rec_in(tref n) {
-		const auto& t = tau::get(n);
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) return quantifier(n);
-		if (t.is(tau::rec_relation) && !in_definition) {
+		if (t.is(tau::rec_relation)) {
 			in_definition = true;
-			tref r = rec_in(n);
-			in_definition = false;
-			return r;
-		}
-		// a body that is one call is a term or a formula: which, the types say
-		if (t.is(tau::rec_relation) && (tau::get(t.second()).is(tau::bf)
-			|| tau::get(t.second()).is(tau::ref)))
-		{
-			if (t[0].find_top(is<node, tau::offsets>) && applies(t.second()))
+			// a body that is one call is a term or a formula: which, the types say
+			in_function = tau::get(t.second()).is(tau::bf)
+				|| tau::get(t.second()).is(tau::ref);
+			if (in_function && t[0].find_top(is<node, tau::offsets>) && applies(t.second()))
 				fail("an operator in the definition of a recurrence is not "
 					"supported yet, in " + text(n));
-			in_function = true;
-			tref head = rec(t.first()), body = rec(t.second());
-			in_function = false;
-			return rebuilt(n, { head, body });
 		}
 		if (t.is(tau::type)) refuse_type(n);
-		const std::string around = over_time;
-		if (t.is(tau::ref) && t.child_is(tau::sym) && over_time.empty()
-			&& applies(n))
-		{
-			const std::string name = t[0].get_string();
+		bool entered = false;
+		if (t.is(tau::ref) && t.child_is(tau::sym) && over_time.empty() && applies(n)) {
+			const auto& name = t[0].get_string();
 			if (std::set<std::string> seen; !lookup(name)
-				&& has_temporal(name, seen)) over_time = name;
+				&& has_temporal(name, seen)) entered = true, over_time = name;
 		}
-		trefs ch;
 		const size_t from = values.size();
-		for (tref c : t.children()) {
+		tref out = map_children<node>(n, [&](tref c) {
 			tref x = rec(c);
 			// the value at each step, or for the whole statement
-			if (tau::get(x).is(tau::wff) && !is_connective(n))
-				x = with_all_values(x, from);
-			ch.push_back(x);
-		}
-		over_time = around;
-		return rebuilt(n, ch);
+			return tau::get(x).is(tau::wff) && !is_connective(n)
+				? with_all_values(x, from) : x;
+		});
+		if (entered) over_time.clear();
+		if (t.is(tau::rec_relation)) in_definition = in_function = false;
+		if (!t.is(tau::wff)) return out;
+		// the body in place of a quantifier that said nothing
+		if (tau::get(out).child_is(tau::wff)) out = tau::get(out).first();
+		return with_values(out, from, [](const value& v) { return v.here; });
 	}
 };
-
-} // namespace detail
-
-namespace detail {
 
 /// The names of the variables bound in @p n in the order of the text, and no more
 /// than @p most and one of them.
