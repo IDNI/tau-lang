@@ -1165,6 +1165,20 @@ TEST_SUITE("syntactic_path_simplification_ranges") {
 
 	tref swept(const char* src) { return swept(parsed(src)); }
 
+	TEST_CASE("the path's time range decides bounds inside another connective") {
+		// Before 3 the first alternative holds. After 2 the second
+		// conjunction cannot hold. The other clock stays independent.
+		CHECK(matches_tree_mod_and_or(
+			swept("[t < 3] && ([t <= 2] || [run < 1])."),
+			parsed("[t < 3].")));
+		CHECK(matches_tree_mod_and_or(
+			swept("[t <= 2] || ([t < 3] && [run < 1])."),
+			parsed("[t <= 2].")));
+		CHECK(matches_tree_mod_and_or(
+			swept("[t > 2] && ([3 > t] || [run < 1])."),
+			parsed("[t > 2] && [run < 1].")));
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("the weaker bound of a conjunction folds, in either order") {
 		tref a = swept("c:bv[8] < { 2 }:bv[8] && c:bv[8] < { 5 }:bv[8].");
