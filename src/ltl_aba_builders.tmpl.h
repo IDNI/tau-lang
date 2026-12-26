@@ -2240,23 +2240,6 @@ result<tref> ltl_data_game_constants_condition(tref fm) {
 //       guard's output conditions.
 // A reader of the bits knows them by their prefix.
 
-// A state bit is set to the carrier type's one, not to the numeric constant 1:
-// at a one-bit carrier those coincide and `= { 1 }` normalizes to `x' = 0`,
-// which the atom's consumers no longer recognize.
-template <NodeType node>
-static tref build_state_bit_eq(const std::string& name, int shift, bool set)
-{
-	using tau = tree<node>;
-	DBG(assert(shift <= 0 && "build_state_bit_eq: shift must be <= 0");)
-	const size_t tid = get_ba_type_id<node>(bool_carrier_type<node>());
-	tref var = shift == 0
-		? build_out_var_at_t<node>(build_var_name<node>(name), tid)
-		: build_out_var_at_t_minus<node>(name,
-			static_cast<size_t>(-shift), tid);
-	return tau::build_bf_eq(var, set ? build_bf_t_type<node>(tid)
-					 : build_bf_f_type<node>(tid));
-}
-
 // The conjunction (@p conj) or disjunction of @p fms as a balanced tree, T or
 // F when there are none: its depth grows with the logarithm of their number.
 // A left fold of the k(k-1)/2 exclusions of a one-hot constraint was that
@@ -2266,14 +2249,14 @@ template <NodeType node>
 tref build_balanced(std::vector<tref> fms, bool conj) {
 	using tau = tree<node>;
 	if (fms.empty()) return conj ? tau::_T() : tau::_F();
+	// Each round writes behind the unread pairs.
 	while (fms.size() > 1) {
-		std::vector<tref> next;
-		next.reserve((fms.size() + 1) / 2);
+		size_t next = 0;
 		for (size_t i = 0; i + 1 < fms.size(); i += 2)
-			next.push_back(conj ? tau::build_wff_and(fms[i], fms[i + 1])
-				: tau::build_wff_or(fms[i], fms[i + 1]));
-		if (fms.size() % 2) next.push_back(fms.back());
-		fms = std::move(next);
+			fms[next++] = conj ? tau::build_wff_and(fms[i], fms[i + 1])
+				: tau::build_wff_or(fms[i], fms[i + 1]);
+		if (fms.size() % 2) fms[next++] = fms.back();
+		fms.resize(next);
 	}
 	return fms.front();
 }
@@ -2408,9 +2391,7 @@ inline std::string strategy_refusal_in(const report& rep) {
 // The number of state bits of a strategy of @p k states: the least m with
 // 2^m >= k, and at least one.
 inline size_t mealy_state_bit_count(size_t k) {
-	size_t m = 1;
-	while (m < 64 && (size_t{1} << m) < k) ++m;
-	return m;
+	return k <= 2 ? 1 : static_cast<size_t>(std::bit_width(k - 1));
 }
 
 // The names of the state bits of a strategy of @p k states, bit 0 first.
@@ -2432,7 +2413,12 @@ template <NodeType node>
 static tref mealy_state_literal(const std::string& name, int shift, bool one)
 {
 	using tau = tree<node>;
-	tref is_one = build_state_bit_eq<node>(name, shift, true);
+	DBG(assert(shift <= 0 && "build_state_bit_eq: shift must be <= 0");)
+	const size_t tid = get_ba_type_id<node>(bool_carrier_type<node>());
+	tref var = shift == 0
+		? build_out_var_at_t<node>(build_var_name<node>(name), tid)
+		: build_out_var_at_t_minus<node>(name, static_cast<size_t>(-shift), tid);
+	tref is_one = tau::build_bf_eq(var, build_bf_t_type<node>(tid));
 	return one ? is_one : tau::build_wff_neg(is_one);
 }
 
@@ -2445,8 +2431,7 @@ static tref mealy_state_is(const std::vector<std::string>& sv, size_t s,
 	std::vector<tref> lits;
 	lits.reserve(sv.size());
 	for (size_t i = 0; i < sv.size(); ++i)
-		lits.push_back(mealy_state_literal<node>(sv[i], shift,
-			i < 64 && ((s >> i) & 1)));
+		lits.push_back(mealy_state_literal<node>(sv[i], shift, (s >> i) & 1));
 	return build_balanced<node>(std::move(lits), true);
 }
 
@@ -2460,7 +2445,8 @@ template <NodeType node>
 static tref mealy_valid_state(const std::vector<std::string>& sv, size_t k) {
 	using tau = tree<node>;
 	const size_t m = sv.size();
-	if (m >= 64 || k >= (size_t{1} << m)) return tau::_T();
+	if (m >= std::numeric_limits<size_t>::digits || k >= (size_t{1} << m))
+		return tau::_T();
 	tref lt = nullptr;   // F
 	for (size_t i = 0; i < m; ++i) {
 		tref zero = mealy_state_literal<node>(sv[i], 0, false);
@@ -2483,21 +2469,17 @@ static result<std::vector<std::pair<tref, bool>>>
 	for (const auto& edges : aut.edges) for (const auto& e : edges) {
 		auto cubes = hoa_label::to_dnf(e.guard_label);
 		if (!cubes) return r.with_value({});
-		// the literals of this label: those in every cube of it
-		std::optional<std::map<size_t, bool>> label;
+		// Intersect across all cubes of all edges. An unsatisfiable
+		// label has no cube and therefore contributes no restriction.
 		for (const auto& c : *cubes) {
 			std::map<size_t, bool> lits;
 			for (const auto& l : c) lits.emplace(l.ap, l.pos);
-			if (!label) { label = std::move(lits); continue; }
-			std::erase_if(*label, [&](const auto& kv) {
+			if (!common) common = std::move(lits);
+			else std::erase_if(*common, [&](const auto& kv) {
 				auto it = lits.find(kv.first);
 				return it == lits.end() || it->second != kv.second; });
+			if (common->empty()) return r.with_value({});
 		}
-		if (!label) continue;   // an unsatisfiable label constrains nothing
-		if (!common) { common = std::move(label); continue; }
-		std::erase_if(*common, [&](const auto& kv) {
-			auto it = label->find(kv.first);
-			return it == label->end() || it->second != kv.second; });
 	}
 	std::vector<std::pair<tref, bool>> out;
 	if (!common) return r.with_value(std::move(out));
