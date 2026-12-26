@@ -205,10 +205,6 @@ definition_head_non_parameter Bool
 definition_head_non_parameter bv_Bool
 definition_head_non_parameter bv_sbf
 definition_head_non_parameter sbf_Bool
-definition_no_call_finds Bool
-definition_no_call_finds bv_Bool
-definition_no_call_finds bv_sbf
-definition_no_call_finds sbf_Bool
 definitions_in_reach Bool
 definitions_in_reach bv_Bool
 definitions_in_reach bv_sbf

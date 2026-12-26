@@ -166,6 +166,22 @@ inline const std::string& history_position_out_of_range() {
 	return m;
 }
 
+// A call G(p(x)) reads as the operator over a parenthesized formula.
+// A longer name such as Ok is not reserved.
+template <NodeType node>
+std::string temporal_word_definition(tref ref) {
+	const auto& name = tree<node>::get(ref).first_tree().get_string();
+	return is_temporal_word(name) ? name : std::string{};
+}
+
+// Keep the first of each kind. A bound constant anywhere in the input takes
+// precedence, even over an earlier fault in a definition.
+struct definition_issues {
+	std::string reserved;
+	tref hidden = nullptr;
+	std::pair<tref, tref> non_parameter{};
+};
+
 // The uninterpreted constant <:c> that @p root binds, with a description of
 // the binding, or nullptr when there is none. A constant is a symbol of the
 // signature: binding it would make a second object of the same name. It is
@@ -174,7 +190,9 @@ inline const std::string& history_position_out_of_range() {
 // constant elsewhere in a head (inside a pattern, an offset or a fallback)
 // or in the index of a bound stream variable binds nothing.
 template <NodeType node>
-std::pair<tref, const char*> bound_uconst(tref root) {
+std::pair<tref, const char*> bound_uconst(tref root,
+	definition_issues* issues = nullptr)
+{
 	using tau = tree<node>;
 	auto as_uconst = [](tref t) -> tref {
 		if (tau::get(t).is(tau::bf) && tau::get(t).children_size() == 1)
@@ -183,10 +201,8 @@ std::pair<tref, const char*> bound_uconst(tref root) {
 			&& tau::get(t).child_is(tau::uconst_name) ? t : nullptr;
 	};
 	auto binders = tau::get(root).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff_all) || t.is(tau::wff_ex)
-			|| t.is(tau::bf_fall) || t.is(tau::bf_fex)
-			|| t.is(tau::rec_relation);
+		return is_logical_or_functional_quant<node>(n)
+			|| tau::get(n).is(tau::rec_relation);
 	});
 	for (tref b : binders) {
 		const auto& t = tau::get(b);
@@ -196,15 +212,30 @@ std::pair<tref, const char*> bound_uconst(tref root) {
 			continue;
 		}
 		// the head's own reference, not one in a pattern of it
-		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
-			: tau::get(t.first()).find_top(is<node, tau::ref>);
-		tref args = ref ? tau::get(ref).find_top(is<node, tau::ref_args>)
-			: nullptr;
-		if (args) for (tref arg : tau::get(args).get_children())
+		tref head = t.first();
+		tref ref = tau::get(head).is(tau::ref) ? head
+			: tau::get(head).find_top(is<node, tau::ref>);
+		if (!ref) continue;
+		const auto& call = tau::get(ref);
+		tref args = call.find_top(is<node, tau::ref_args>);
+		if (args) for (tref arg : tau::get(args).children())
 			if (tref c = as_uconst(tau::get(arg).is(tau::ref_arg)
 					&& tau::get(arg).children_size() == 1
 					? tau::get(arg).first() : arg))
 				return { c, "as a parameter of a definition" };
+		if (!issues || !issues->reserved.empty()) continue;
+		if (call.child_is(tau::sym)) {
+			issues->reserved = temporal_word_definition<node>(ref);
+			// Only the unindexed binary min and max are always builtins.
+			if (!issues->hidden && args && call[1].is(tau::ref_args)
+				&& tau::get(args).children_size() == 2) {
+				const auto& name = call.first_tree().get_string();
+				if (name == "min" || name == "max") issues->hidden = ref;
+			}
+		}
+		if (!issues->non_parameter.first)
+			if (tref arg = definition_head_non_parameter<node>(ref))
+				issues->non_parameter = { head, arg };
 	}
 	return { nullptr, nullptr };
 }
@@ -221,59 +252,12 @@ tref indexed_call_with_fallback(tref root) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::ref)) return false;
 		bool index = false, fallback = false;
-		for (tref c : t.get_children()) {
+		for (tref c : t.children()) {
 			index = index || tau::get(c).is(tau::offsets);
 			fallback = fallback || tau::get(c).is(tau::fp_fallback);
 		}
 		return index && fallback;
 	});
-}
-
-// The name of the first definition under @p root whose head is named by a
-// prefix temporal operator word, or the empty string when there is none.
-// The grammar reads a call of such a name whose argument is also a formula,
-// `G(p(x))`, as the operator over the parenthesized formula, so a definition
-// of that name could be called only by some of its calls. The names are
-// reserved instead: no definition takes one. The words are the grammar's
-// temporal_word (parser/tau.tgf); a name that only starts with one, such as
-// Ok, is not reserved, and the grammar never reads its call as the operator.
-template <NodeType node>
-std::string temporal_word_definition(tref root) {
-	using tau = tree<node>;
-	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
-		const auto& t = tau::get(d);
-		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
-			: tau::get(t.first()).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
-		const std::string name = tau::get(ref).first_tree().get_string();
-		if (is_temporal_word(name)) return name;
-	}
-	return {};
-}
-
-// The head of a definition that no call finds, or null: a definition of `min(x, y)`
-// or `max(x, y)`, which are the builtin operations whatever is defined. One with
-// an index, `max[0](x, y)`, is found by its calls, and so is a definition with the
-// name of any other builtin operation (declared_names.h).
-template <NodeType node>
-tref definition_no_call_finds(tref root) {
-	using tau = tree<node>;
-	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
-		tref head = tau::get(d).first();
-		tref ref = tau::get(head).is(tau::ref) ? head
-			: tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
-		const std::string name = tau::get(ref).first_tree().get_string();
-		if (name != "min" && name != "max") continue;
-		bool indexed = false;
-		size_t arguments = 0;
-		for (tref c : tau::get(ref).children())
-			if (tau::get(c).is(tau::offsets)) indexed = true;
-			else if (tau::get(c).is(tau::ref_args))
-				arguments = tau::get(c).children_size();
-		if (!indexed && arguments == 2) return ref;
-	}
-	return nullptr;
 }
 
 // The error for the constant @p c that bound_uconst found bound @p where.
@@ -716,8 +700,14 @@ inline std::unordered_set<tref> products_like_applications(tref shaped,
 	return out;
 }
 
-/// Definitions by name and number of arguments.
-using definition_names = std::set<std::pair<std::string, size_t>>;
+template <NodeType node>
+void add_definition_heads(definition_names& names, const std::vector<htref>* heads) {
+	if (heads) for (const htref& h : *heads)
+		if (tref head = unwrap_to_ref<node>(h->get())) {
+			const auto sig = get_rr_sig<node>(head);
+			names.emplace(dict(sig.name), sig.arg_arity);
+		}
+}
 
 /// While a text is read, the definitions it can call. A constant of type tau in it
 /// is read from its own text meanwhile, which calls them as well (its calls are
@@ -750,11 +740,7 @@ definition_names definitions_in_reach(
 		return true;
 	};
 	post_order<tau_parser::pnode>(shaped.get()).search(look);
-	if (heads) for (const htref& h : *heads)
-		if (tref head = unwrap_to_ref<node>(h->get()); head) {
-			const auto sig = get_rr_sig<node>(head);
-			out.emplace(dict(sig.name), sig.arg_arity);
-		}
+	add_definition_heads<node>(out, heads);
 	return out;
 }
 
@@ -768,12 +754,7 @@ std::string with_names_marked(const std::string& text,
 	names_before before = {}, const std::vector<htref>* type_defs = nullptr,
 	bool cli = false)
 {
-	if (heads) for (const htref& h : *heads)
-		if (tref head = unwrap_to_ref<node>(h->get()); head) {
-			const auto sig = get_rr_sig<node>(head);
-			before.definitions.emplace(dict(sig.name),
-				sig.arg_arity);
-		}
+	add_definition_heads<node>(before.definitions, heads);
 	if (text.find('?') != text.npos) {
 		for (const auto n : node::ba::type_names()) before.types.emplace(n);
 		if (type_defs) for (const htref& h : *type_defs)
@@ -1617,14 +1598,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			? second_order::plain_products<node>(transformed) : transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
 
-		if (auto [c, where] = bound_uconst<node>(transformed); c) {
+		definition_issues issues;
+		if (auto [c, where] = bound_uconst<node>(transformed, &issues); c) {
 			r.error(code::type_error,
 				bound_uconst_message<node>(c, where));
 			return r;
 		}
-		if (auto name = temporal_word_definition<node>(transformed);
-			!name.empty())
-		{
+		if (const auto& name = issues.reserved; !name.empty()) {
 			r.error(code::invalid_argument, "The name " + name + " is "
 				"reserved for a temporal operator and cannot name a "
 				"definition: " + name + "(...) reads as the operator "
@@ -1632,7 +1612,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				"definition.", {{label::name, name}});
 			return r;
 		}
-		if (tref head = definition_no_call_finds<node>(transformed); head)
+		if (tref head = issues.hidden)
 			r.warning("`" + truncate_for_message(TAU_TO_STR(head))
 				+ "` is read as the builtin operation, so no call finds "
 				"this definition: give it another name");
@@ -1642,12 +1622,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 			return r;
 		}
-		// A definition takes only variables as its arguments: refused
-		// here, every definition (REPL, spec file, API text) is parsed
-		// before it is used or stored.
-		if (auto [head, arg] = definition_with_non_parameter_head<node>(
-			transformed); head)
-		{
+		if (auto [head, arg] = issues.non_parameter; head) {
 			r.error(code::invalid_argument,
 				definition_head_non_parameter_message<node>(head, arg),
 				{{label::name, truncate_for_message(TAU_TO_STR(head))},

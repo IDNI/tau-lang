@@ -553,21 +553,6 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 		"a recurrence with an index, as p[0](x) and p[n](x)";
 }
 
-// The first definition under @p root whose head has an argument that is not
-// a parameter (definition_head_non_parameter), as its head and that
-// argument, or nullptrs when there is none.
-template <NodeType node>
-std::pair<tref, tref> definition_with_non_parameter_head(tref root) {
-	using tau = tree<node>;
-	if (!root) return { nullptr, nullptr };
-	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
-		tref head = tau::get(d).first();
-		if (tref arg = definition_head_non_parameter<node>(head))
-			return { head, arg };
-	}
-	return { nullptr, nullptr };
-}
-
 // Checks the definition @p head := @p body before it is registered beside
 // the rules @p registered, as the api and the REPL register one: its head
 // against the other cases of its recurrence family
