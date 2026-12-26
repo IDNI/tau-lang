@@ -8471,6 +8471,48 @@ static tref asked_from_step(tref fm, const int_t from) {
 	return started.empty() ? fm : rewriter::replace<node>(fm, started);
 }
 
+// Only outer statements count. G F p is a rule, never a separate goal.
+// Candidate construction needs whole statements and rejects F or an
+// unrecognised conjunct. Pointwise revision collects just the bodies,
+// including a bare F, and keeps a lone G as written through @p single.
+template <NodeType node>
+static bool revision_statements(tref f, trefs& rules, trefs* goals,
+	trefs* choices = nullptr, tref* single = nullptr)
+{
+	using tau = tree<node>;
+	// Whether @p choice is built with `&&` and `||` alone from step formulas and
+	// from always and sometimes statements of step formulas.
+	auto is_choice = [](tref choice) {
+		std::function<bool(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
+				return walk(t[0].first()) && walk(t[0].second());
+			if (t.child_is(tau::wff_always)
+				|| t.child_is(tau::wff_sometimes))
+					n = tau::trim2(n);
+			return !goal_body_nests_temporal<node>(n);
+		};
+		return tau::get(choice).child_is(tau::wff_or) && walk(choice);
+	};
+	bool only = true;
+	const bool bodies = single != nullptr;
+	visit_top_conjuncts<node>(f, [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_always)) {
+			if (single) *single = n;
+			rules.push_back(bodies ? tau::trim2(n) : n);
+		} else if (t.child_is(tau::wff_sometimes)) {
+			if (goals) goals->push_back(n);
+		} else if (t.equals_T()) return;
+		else if (!bodies && t.equals_F()) only = false;
+		else if (choices && is_choice(n)) choices->push_back(n);
+		else if (!goal_body_nests_temporal<node>(n))
+			rules.push_back(bodies ? n : build_wff_always<node>(n));
+		else only = false;
+	});
+	return only;
+}
+
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -9240,48 +9282,8 @@ result<typename interpreter<node>::update_plan>
 	// is then "undecided", not "unsat".
 	bool undecided = false;
 	std::vector<candidate> candidates;
-	// Whether @p f is built with `&&` and `||` alone from step formulas and
-	// from always and sometimes statements of step formulas.
-	auto is_choice = [](tref f) {
-		std::function<bool(tref)> walk = [&](tref n) {
-			const auto& t = tau::get(n);
-			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
-				return walk(t[0].first()) && walk(t[0].second());
-			if (t.child_is(tau::wff_always)
-				|| t.child_is(tau::wff_sometimes))
-					n = tau::trim2(n);
-			return !goal_body_nests_temporal<node>(n);
-		};
-		return tau::get(f).child_is(tau::wff_or) && walk(f);
-	};
-	// The always and the sometimes statements of a conjunction of them
-	// (the conjunctions nested in any way); false when a conjunct is of
-	// another kind, such as a disjunction or an until, whose statements
-	// are not the formula's own. With @p choices a disjunction of such
-	// statements goes there. Any other conjunct about fixed steps or constants
-	// only is an always statement (pwr_always_part).
-	auto statements = [&](tref f, trefs& alws, trefs& sts,
-		trefs* choices = nullptr)
-	{
-		bool only = true;
-		std::function<void(tref)> walk = [&](tref n) {
-			const auto& t = tau::get(n);
-			if (t.child_is(tau::wff_and)) {
-				walk(t[0].first());
-				walk(t[0].second());
-			} else if (t.child_is(tau::wff_always))
-				alws.push_back(n);
-			else if (t.child_is(tau::wff_sometimes))
-				sts.push_back(n);
-			else if (t.equals_T()) return;
-			else if (t.equals_F()) only = false;
-			else if (choices && is_choice(n)) choices->push_back(n);
-			else if (!goal_body_nests_temporal<node>(n))
-				alws.push_back(build_wff_always<node>(n));
-			else only = false;
-		};
-		walk(f);
-		return only;
+	auto statements = [](tref f, trefs& rules, trefs& goals, trefs* choices = nullptr) {
+		return revision_statements<node>(f, rules, &goals, choices);
 	};
 	// shared by the revisions of every update clause: a candidate one of
 	// them already gave is not played again
@@ -11387,25 +11389,6 @@ tref interpreter<node>::rule_not_carried() const {
 	return nullptr;
 }
 
-// The statements of a clause of the pointwise revision whose operator is
-// @p nt (always or sometimes): its conjuncts with that operator. An operator below another temporal operator, as the F of
-// `G (c -> F p)` or the G of `F G p`, is none: it stays in the body of the
-// statement that holds it.
-template <NodeType node>
-static trefs pwr_statements(tref clause, size_t nt) {
-	using tau = tree<node>;
-	trefs found;
-	std::function<void(tref)> collect = [&](tref n) {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_and)) {
-			collect(t[0].first());
-			collect(t[0].second());
-		} else if (t.child_is(nt)) found.push_back(n);
-	};
-	collect(clause);
-	return found;
-}
-
 // The always part of a clause of the pointwise revision: its always
 // statement, or, when the clause conjoins several (`G A && G B`, which the
 // normalizer keeps apart when a body nests a temporal operator, as in
@@ -11416,18 +11399,10 @@ static trefs pwr_statements(tref clause, size_t nt) {
 // clause has neither. The revision rebuilds each clause from this one always part
 // and the sometimes clauses, so what is not in either is dropped.
 template <NodeType node>
-static tref pwr_always_part(tref clause) {
-	using tau = tree<node>;
-	trefs conjuncts, bodies;
-	::idni::tau_lang::gather_top_conjuncts<node>(clause, conjuncts);
+static tref pwr_always_part(tref clause, trefs* goals) {
+	trefs bodies;
 	tref always = nullptr;
-	for (tref c : conjuncts) {
-		if (tau::get(c).child_is(tau::wff_always)) {
-			always = c;
-			bodies.push_back(tau::trim2(c));
-		} else if (!tau::get(c).equals_T()
-			&& !goal_body_nests_temporal<node>(c)) bodies.push_back(c);
-	}
+	revision_statements<node>(clause, bodies, goals, nullptr, &always);
 	if (bodies.empty()) return nullptr;
 	if (bodies.size() == 1 && always) return always;
 	return build_wff_always<node>(build_wff_and<node>(bodies));
@@ -11756,9 +11731,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	// content (see pointwise_revision.h for the delegated-path twin).
 	pwr_sat_memo memo;
 	for (tref clause : expression_paths<node>(update)) {
-		tref upd_always = pwr_always_part<node>(clause);
-		trefs upd_sometime = pwr_statements<node>(clause,
-			tau::wff_sometimes);
+		trefs upd_sometime;
+		tref upd_always = pwr_always_part<node>(clause, &upd_sometime);
 
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
@@ -11816,13 +11790,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		trefs whole(n, nullptr);
 		bool any_always = false;
 		for (size_t i = 0; i < n; ++i) {
-			if (tref aw = pwr_always_part<node>(alts[i]); aw)
+			if (tref aw = pwr_always_part<node>(alts[i], &alt_sometimes[i]); aw)
 			{
 				bodies[i] = tau::trim2(aw);
 				any_always = true;
 			}
-			alt_sometimes[i] = pwr_statements<node>(alts[i],
-				tau::wff_sometimes);
 		}
 
 		// the goals of an alternative stand beside what is made of its rules
@@ -11922,9 +11894,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				result<trefs> r;
 				std::vector<bool> keep(in.size(), true);
 				if (std::ranges::all_of(in, [](tref alt) {
-					tref aw = pwr_always_part<node>(alt);
-					return aw && pwr_statements<node>(alt,
-						tau::wff_sometimes).empty()
+					trefs goals;
+					tref aw = pwr_always_part<node>(alt, &goals);
+					return aw && goals.empty()
 						&& pwr_reads_its_step_only<node>(
 							tau::trim2(aw)); }))
 				{

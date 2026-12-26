@@ -34,7 +34,7 @@ namespace idni::tau_lang {
 template <NodeType node>
 static bool pwr_contains_arith_content(tref f);
 template <NodeType node>
-static tref pwr_always_part(tref clause);
+static tref pwr_always_part(tref clause, trefs* goals = nullptr);
 
 /// The first step of each stretch of steps, from @p start on, over which every
 /// time constraint of @p bodies reads alike.

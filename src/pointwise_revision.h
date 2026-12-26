@@ -220,6 +220,29 @@ tref rebuild_from_roles(temporal_op op, tref inv, tref commit) {
 	}
 }
 
+// Visit the conjuncts in written order without building a second list.
+template <NodeType node>
+void visit_top_conjuncts(tref fm, const auto& visit) {
+	using tau = tree<node>;
+	// Explicit stack instead of recursion: a long flat conjunction nests one
+	// wff_and per conjunct, so a recursive walk would overflow the call
+	// stack.  Children are pushed last-first to keep left-to-right order.
+	trefs todo;
+	for (;;) {
+		if (fm) {
+			const auto& t = tau::get(fm);
+			if (t.has_child() && t[0].value.nt == tau::wff_and) {
+				const auto& op = t[0];
+				for (size_t i = op.children_size(); i-- > 0; )
+					todo.push_back(op.child(i));
+			} else visit(fm);
+		}
+		if (todo.empty()) break;
+		fm = todo.back();
+		todo.pop_back();
+	}
+}
+
 /**
  * @brief Gather top-level conjuncts from a conjunction chain.
  *
@@ -232,22 +255,7 @@ tref rebuild_from_roles(temporal_op op, tref inv, tref commit) {
 
 template <NodeType node>
 void gather_top_conjuncts(tref fm, std::vector<tref>& out) {
-	using tau = tree<node>;
-	// Explicit stack instead of recursion: a long flat conjunction nests one
-	// wff_and per conjunct, so a recursive walk would overflow the call
-	// stack.  Children are pushed last-first to keep left-to-right order.
-	std::vector<tref> todo{ fm };
-	while (!todo.empty()) {
-		tref cur = todo.back();
-		todo.pop_back();
-		if (!cur) continue;
-		const auto& t = tau::get(cur);
-		if (t.has_child() && t[0].value.nt == tau::wff_and) {
-			const auto& op = t[0];
-			for (size_t i = op.children_size(); i-- > 0; )
-				todo.push_back(op.child(i));
-		} else out.push_back(cur);
-	}
+	visit_top_conjuncts<node>(fm, [&](tref c) { out.push_back(c); });
 }
 
 /**
