@@ -2861,6 +2861,8 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		&& (output || ltl_witness_held);
 	// a strategy shown is one of the games a run plays
 	const bool shown = exported || told;
+	// a verdict takes a read before step 0 as the constant it is in the pipeline
+	if (!shown) fm = output_reads_before_start_as_constants<node>(fm);
 	const trefs games = fr::games_of<node>(fm, shown);
 	const ltl_part_scope parts(games.size() > 1);
 	fixpoint_verdict v = fixpoint_verdict::realizable;

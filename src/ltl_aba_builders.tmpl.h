@@ -1504,9 +1504,7 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
 // With @p introduced, the constants put in are added to it, each as the
 // variable of its bf.
 template <NodeType node>
-tref output_reads_before_start_as_constants(tref fm,
-	trefs* introduced = nullptr)
-{
+tref output_reads_before_start_as_constants(tref fm, trefs* introduced) {
 	using tau = tree<node>;
 	trefs before;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {

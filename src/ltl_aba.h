@@ -472,6 +472,18 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	int_t start_time, bool output = true);
 
 /**
+ * @brief @p fm with each output it reads at a fixed step before step 0 as an
+ * uninterpreted constant, a value the system chooses once, before the play.
+ * @tparam node Tree node type.
+ * @param fm The formula, its inputs before step 0 read as outputs
+ * (inputs_before_start_as_outputs); with another it is given back as it is.
+ * @param introduced The constants put in are added to it.
+ */
+template <NodeType node>
+tref output_reads_before_start_as_constants(tref fm,
+	trefs* introduced = nullptr);
+
+/**
  * @brief The realizability of @p fm from step 0 as the direct fixpoint route
  * finds it with a bounded amount of work, or `not_taken`: no other program is
  * asked. The work is counted and not timed, so the same question ends the same way

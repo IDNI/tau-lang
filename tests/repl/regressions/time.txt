@@ -1851,3 +1851,8 @@ core_behind_a_condition_names_only_the_clash
 	right text always \(\[t > 0\] -> o1\[t\]:bv\[1\] = 0\)\s+always \(\[t > 0\] -> o1\[t\]:bv\[1\] = 1\)
 	right no -> o2
 	> unrealizable_core always ([t > 0] -> (o1[t]:bv[1] = 0 && o1[t] = 1 && o2[t]:bv[1] = 0))
+
+# The value before step 0 is chosen once: the steps up to the last one are not gone through.
+constant_that_reads_before_its_first_step_and_names_a_late_one
+	right text always \(.*o1\[199999\]:bv\[1\] = 0
+	> n {G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 0}:tau
