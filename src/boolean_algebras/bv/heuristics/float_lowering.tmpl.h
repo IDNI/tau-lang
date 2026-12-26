@@ -86,8 +86,14 @@ struct builder {
 	word least_normal() const {
 		return float_core::numbers::power(f.width(), f.fraction()); }
 
-	/// Both directions name a first for solve. Beside a constant either
-	/// order works and the formula for > is shorter.
+	/// Whether the bits @p a are before the bits @p b in the total order, or
+	/// after them when @p greater.
+	///
+	/// Both name a first, so that a comparison names its operands in the order
+	/// in which they are written: that order is the one of the coordinates of
+	/// `solve --min` and `--max`, which are read from the typed tree, also from
+	/// that of a history entry. Beside a constant there is no order to keep,
+	/// and the formula of `>` is shorter.
 	tref ordered(tref a, tref b, bool greater = false) const {
 		if (!greater && (ts::value(a) || ts::value(b))) {
 			std::swap(a, b);
@@ -422,6 +428,7 @@ struct float_raiser {
 		const size_t own = float_type_id<node>(c.of);
 		for (auto [nt, op] : builder<node>::infix)
 			if (op == c.op) return as_type(raw(nt, 0, x, own, tau::bf), type);
+		// one written as a call: the operation alone, as it is parsed
 		return as_type(raw(tau::bf_float_op, float_core::call{ c.op }.pack(),
 			x, own, tau::bf), type);
 	}

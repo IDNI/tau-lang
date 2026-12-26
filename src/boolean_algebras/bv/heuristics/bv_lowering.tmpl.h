@@ -200,7 +200,9 @@ struct terms {
 	}
 };
 
-/// Wait for inference to give every operand a width.
+/// Whether the meaning of the operator node @p o over `int[n]` operands
+/// depends on the reading. An operand that inference has not typed yet has
+/// no width: the operator is read once it has one.
 template <NodeType node>
 bool reads_sign(const tree<node>& o) {
 	using tau = tree<node>;
@@ -658,6 +660,7 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			if (type) {
 				auto [l, ml] = as_read(t[0].first(), type);
 				auto [r, mr] = as_read(t[0].second(), type);
+				// (the terms under a cast are rebuilt already)
 				if (ml || mr) return tau::get(tau::wff, tau::get(
 					static_cast<typename node::type>(t[0].value.nt),
 					bv_written_view<node>(l, written),
@@ -665,6 +668,7 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			}
 		}
 		tref n = rebuild();
+		// the operands of a call are of the types it takes again
 		return n && is_float_call<node>(n) ? float_call_operands<node>(n) : n;
 	});
 }
@@ -791,6 +795,9 @@ struct raiser {
 		}
 	};
 
+	/// Gives @p emit each term of the sum @p t with whether it is taken away.
+	/// A sum over `int[n]` in it is a term of its own, but for a comparison
+	/// (@p deep).
 	template <typename Emit>
 	static void each_term(tref t, bool away, bool deep, Emit emit) {
 		std::vector<std::pair<tref, bool>> todo{ { t, away } };
@@ -882,6 +889,7 @@ struct raiser {
 		return tau::get_raw(v, ch.data(), ch.size());
 	}
 
+	/// The signed terms a sum is read as.
 	struct reading {
 		trefs sides[2]; // added, subtracted
 		bool computed = false; // an operator beyond a cast
@@ -949,7 +957,9 @@ struct raiser {
 		return out;
 	}
 
-	/// A candidate counts only if its lowering fits the remaining sum.
+	/// Takes the signed operator of type @p t whose lowering holds the term
+	/// @p x of @p rest, with the plain form @p key; nullptr when there is
+	/// none. A candidate counts only if all of its lowering is in @p rest.
 	static tref operator_of(sum& rest, tref key, tref x, size_t t) {
 		const bool masked = is_xor(x);
 		for (tref q : masked ? xor_terms(x) : trefs{ x }) {
@@ -972,6 +982,7 @@ struct raiser {
 						if (tref a = coded(arg(q, 0)))
 							return candidate(a, ts::constant(*v, t));
 				} else if (is_xor(arg(q, 0))) {
+					// by an unsigned amount, printed as the value it is
 					tref a = bits(unsigned_first(arg(q, 0)), true);
 					if (a && candidate(a, raw(tau::bf_cast, { k }, t, false)))
 						return raw(nt, { a, shift_count(k, t) }, t, exact);
@@ -984,6 +995,7 @@ struct raiser {
 		return nullptr;
 	}
 
+	/// The terms of @p rest read as terms of type @p t, and taken out of it.
 	static reading take_all(sum& rest, size_t t) {
 		reading out;
 		// Consume operators before their parts. A successful take only
@@ -1054,6 +1066,7 @@ struct raiser {
 		for (tref x : positive)
 			out = out ? raw(tau::bf_add, { out, x }, t, exact) : x;
 		for (tref x : negative) {
+			// (an operator, not the call: a candidate is lowered)
 			if (!out) out = tau::get_typed(tau::bf,
 				tau::get_typed(tau::bf_f, t), t);
 			out = raw(tau::bf_sub, { out, x }, t, exact);
@@ -1225,7 +1238,8 @@ tref raise_bv_readings(tref fm) {
 			return binary(l, r);
 		}
 		const size_t type = ts::type_of(x);
-		// In the text the count must keep its own reading.
+		// Term typing gives an unsigned count the working type of the
+		// shift. In the text the count must keep its own reading.
 		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
 			tref k = raiser::arg(x, 1);
 			tref of = ts::is_op(k, tau::bf_cast) ? raiser::arg(k, 0) : nullptr;
@@ -1234,6 +1248,7 @@ tref raise_bv_readings(tref fm) {
 					? raiser::shift_count(of, type)
 					: ts::cast(k, bv_type_id<node>(ts::width(type))));
 		}
+		// the bits of an unsigned term read as a signed one
 		if (o.is(tau::bf_cast) && is_int_type_family<node>(type)) {
 			tref u = raiser::arg(x, 0);
 			if (ts::type_of(u) != bv_type_id<node>(ts::width(type))) return x;
