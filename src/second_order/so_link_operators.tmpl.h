@@ -29,11 +29,11 @@ template <NodeType node>
 tref value_names_apart(tref n) {
 	using tau = tree<node>;
 	if (!n || !tau::get(n).find_top(names_value<node>)) return n;
-	std::set<std::string> taken;
+	// A null entry means never bound. The original name denotes itself
+	// outside its first scope too, so only later binders need restoring.
+	std::map<std::string_view, tref> now;
 	for (tref v : tau::get(n).select_all(names_value<node>))
-		taken.insert(get_var_name<node>(v));
-	std::set<std::string> bound;            // by a quantifier read before
-	std::map<std::string, std::string> now; // the names in the scope being read
+		now.emplace(tau::get(v)[0].get_string(), nullptr);
 	subtree_unordered_set<node> plain;      // without a name of a value
 	size_t last = 0, met = 0;
 	std::function<tref(tref)> rec = [&](tref x) -> tref {
@@ -42,31 +42,31 @@ tref value_names_apart(tref n) {
 		const auto& t = tau::get(x);
 		if (names_value<node>(x)) {
 			++met;
-			auto it = now.find(get_var_name<node>(x));
-			if (it == now.end() || it->second == it->first) return x;
+			tref name = now.at(t[0].get_string());
+			if (!name || tau::get(name).get_string_id() == t[0].get_string_id()) return x;
 			trefs ch = t.get_children();
-			ch[0] = tau::build_var_name(it->second);
+			ch[0] = name;
 			return tau::get(t.value, ch);
 		}
 		const size_t before = met;
-		std::string name, outer;
-		if (is_logical_or_functional_quant<node>(x)
-			&& names_value<node>(t.first()))
-		{
-			name = get_var_name<node>(t.first());
-			std::string own = name;
-			if (!bound.insert(name).second) do own = value_prefix
-				+ std::to_string(++last); while (!taken.insert(own).second);
-			outer = std::exchange(now[name], own);
+		tref outer = nullptr;
+		if (is_logical_or_functional_quant<node>(x) && names_value<node>(t.first())) {
+			auto& name = now.at(t[0][0].get_string());
+			if (!name) name = t[0].first();
+			else {
+				std::string own;
+				do own = value_prefix + std::to_string(++last); while (now.contains(own));
+				outer = std::exchange(name, tau::build_var_name(own));
+			}
 		}
-		trefs ch;
+		trefs ch = t.get_children();
 		bool same = true;
-		for (tref c : t.get_children()) {
-			ch.push_back(rec(c));
-			same = same && ch.back() == tau::trim_right_sibling(c);
+		for (tref& c : ch) {
+			tref old = c;
+			c = rec(c);
+			same = same && c == tau::trim_right_sibling(old);
 		}
-		if (outer.size()) now[name] = outer;
-		else if (name.size()) now.erase(name);
+		if (outer) now.at(t[0][0].get_string()) = outer;
 		if (met == before) plain.insert(x);
 		return same ? x : tau::get(t.value, ch);
 	};
