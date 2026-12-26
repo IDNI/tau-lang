@@ -358,3 +358,12 @@ or_beside_a_semantic_and
 and_beside_a_semantic_or
 	right T
 	> sat T ||| F && F
+
+# S is the first letter of the name and not `since`: the text reads back as it was typed.
+eventually_of_a_call_with_the_first_letter_of_an_operator_before_until
+	right text %1: F \(Sp\(x\)\) U x = 0\n
+	> (F (Sp(x))) U (x = 0)
+
+eventually_of_a_call_before_until_needs_no_parentheses
+	right text %1: F p\(x\) U x = 0\n
+	> (F (p(x))) U (x = 0)

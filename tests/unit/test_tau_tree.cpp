@@ -2951,6 +2951,13 @@ TEST_SUITE("tree printers") {
 		}
 	}
 
+	TEST_CASE("a call after F keeps its name beside a temporal sign") {
+		for (std::string name : { "S", "T", "U", "R", "W" })
+			for (std::string sign : { "S", "T", "U", "R", "W" })
+				copy_result("(F (" + name + "p(x))) " + sign + " (x = 0).");
+		copy_result("(F (p(x))) U (x = 0).");
+	}
+
 	TEST_CASE("an initial product stays a history entry") {
 		copy_result("n & o1[0]:tau = 0", tau::cli);
 		copy_result("r & o1[0]:tau = 0", tau::cli);

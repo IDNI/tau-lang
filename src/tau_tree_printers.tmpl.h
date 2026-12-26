@@ -1826,12 +1826,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		return position{ .syntax = pos };
 	};
 	// A prefix can start any formula. An infix can start here too if
-	// the text already ends in a formula, as in F Up(x).
+	// the text already ends in a formula, as in F Up(x). After F alone the sign
+	// that follows the call goes with the rest: F S (p(x) U x = 0).
 	auto splits_name = [&](const tau& t, const context& pos) {
 		if (t.is(bf) && since_wff) return false;
 		const auto h = leading_name(t);
 		return splits(h.name, prefix_words, h.call)
-			|| (formula_ends[0] && splits(h.name, pos.candidates(), h.operand(pos.right)));
+			|| (formula_ends[0] && splits(h.name,
+				pos.candidates(false, !pos.left), h.operand(pos.right)));
 	};
 	// The spaces of a binder are compulsory. Close the term if one of
 	// them would expose an operator, even in the name of a call.
