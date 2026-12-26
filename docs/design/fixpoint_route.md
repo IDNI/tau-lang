@@ -423,6 +423,11 @@ every machine. One with a product of two terms that vary, of more than four bits
 algebra longer than the game takes (`can_take_long`), so it is not asked, and the values are
 written out.
 
+The one-step game and the question about a quantified number collect plain
+`always` bodies together (`always_together`). The one-step strategy keeps
+the last rule first. Both a window of outputs and an input followed by an
+output use `close_step` to bind the reads of the step.
+
 **Where no `always` carries a value on there is no game** (`closed_question`). Without an
 input, and when each `always` reads one step, the steps fall into parts: every step owes
 the rules, a `sometimes` holds somewhere exactly when the steps it reads can have values
