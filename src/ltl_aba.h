@@ -850,9 +850,9 @@ static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
 	bool has_input);
 
 /**
- * @brief Multi-state Mealy strategy -> always(phi) with auxiliary state
- * bits `o__ltl_ms<i>__` that hold the state in binary, ceil(log2 k) of them
- * for k states (mealy_state_bits; see the block comment at the definition).
+ * @brief Encode a Mealy strategy as always(phi). One state needs only
+ * its self-loop guards. For k > 1, ceil(log2 k) auxiliary outputs
+ * `o__ltl_ms<i>__` hold the state in binary (mealy_state_bits).
  * @tparam node Tree node type.
  * @param sol Strategy solution to encode.
  * @param max_depth The most nodes from the root to a leaf of the encoding,
