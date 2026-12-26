@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -1212,6 +1213,47 @@ int_t constraint_numeral(tref c) {
 	const auto& t = tau::get(c);
 	return get_payload_int<node>(
 		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
+// The RANGE tests once the endpoints compare. Both the path sweep and
+// construction of a formula use them (the sweep stops at a temporal operator).
+inline bool tighter(bool upper, std::strong_ordering comparison,
+	bool stricter_at_equality = false)
+{
+	return comparison == 0 ? stricter_at_equality
+		: upper ? comparison < 0 : comparison > 0;
+}
+
+inline bool range_crosses(std::strong_ordering comparison, bool strict)
+{
+	return comparison < 0 || (comparison == 0 && strict);
+}
+
+// An upper bound is t < cut, a lower one t >= cut. The cut after a
+// numeral fits in uint64_t even at the largest node payload. Keep cut 0:
+// a past operator of an update can ask about steps before its origin.
+struct time_bound {
+	tref clock;
+	uint64_t cut;
+	bool upper;
+};
+
+template <NodeType node>
+std::optional<time_bound> time_bound_of(tref w) {
+	using tau = tree<node>;
+	const auto& t = tau::get(w);
+	if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return {};
+	const auto& op = t[0][0];
+	const bool reversed = op[0].is(tau::num);
+	const auto& v = op[reversed ? 1 : 0];
+	const auto& n = op[reversed ? 0 : 1];
+	if (!v.is(tau::ctnvar) || !n.is(tau::num)) return {};
+	const bool less = op.is(tau::ctn_lt) || op.is(tau::ctn_lteq);
+	if (!less && !op.is(tau::ctn_gt) && !op.is(tau::ctn_gteq)) return {};
+	const bool upper = less != reversed;
+	const bool strict = op.is(tau::ctn_lt) || op.is(tau::ctn_gt);
+	return time_bound{ tau::trim_right_sibling(v.get()),
+		n.get_num() + (upper != strict), upper };
 }
 
 /** @internal @copydoc get_io_shift @endinternal */
@@ -7478,13 +7520,6 @@ static bool reads_ahead_negated(tref fm, bool negated = false) {
 // statement that reads ahead moved into the statement, where one stands under a
 // negation; @p fm itself elsewhere. With @p negation the negation of @p fm is
 // what is decided, and its statements are the ones brought to that form.
-//
-// A statement delayed by a forward reference keeps its start by a literal, which
-// holds only where `&&` and `||` join statements that occur positively
-// (pin_written_warm_ups). Under a negation a run lost it where the body folds,
-// or two bodies joined do: of `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1
-// at a step from 1 on, `o1[0] = 1` was taken for that step. A statement that
-// reads nothing ahead has no start to lose, and is left as written.
 template <NodeType node>
 tref negations_moved_in(tref fm, bool negation) {
 	using tau = tree<node>;

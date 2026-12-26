@@ -42,7 +42,7 @@ result<tref> resolve_values(tref n);
 
 /// @p phi without its quantifiers over functions; @p phi itself when it has
 /// none. An error when a function ranges over a type that is no Boolean
-/// algebra, or has more arguments than its coefficients can be written for.
+/// algebra.
 template <NodeType node>
 result<tref> eliminate_functions(tref phi);
 
@@ -55,7 +55,6 @@ result<tref> eliminate_functions(tref phi);
 /// coefficients have none of these letters.
 template <NodeType node>
 struct asked_functions {
-	struct one { tref f; bool bits; trefs coefficients; };
 	/// The unknown v is U_a parts[a] X^a over the letters X, by coefficients
 	/// for a function; with `letters`, v is a variable of type sbf that is
 	/// applied and its parts are functions of the first `arity` letters.
@@ -65,15 +64,14 @@ struct asked_functions {
 	struct mark { tref f; size_t arity; };
 	tref written; ///< the formula with its functions
 	tref formula;
-	std::vector<one> functions;
+	std::vector<detail::function_table> functions;
 	std::vector<split> splits;
 	std::vector<mark> unused; ///< asked for, but any function will do
 	bool empty() const {
 		return functions.empty() && splits.empty() && unused.empty(); }
 };
 
-/// Takes the free functions out of @p phi. An error when one has too many
-/// arguments for its coefficients to be written.
+/// Takes the free functions out of @p phi.
 template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi);
 

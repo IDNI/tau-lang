@@ -156,10 +156,12 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 		if (const auto& t = tau::get(f.def); t.is(tau::type)) {
 			f.result.is_tuple = true;
 			reg.tuple_of_[name_sid] = name_sid;
-			for (size_t i = 1; i <= t[1].get_num(); ++i)
+			for (size_t i = 1; i <= t[1].get_num(); ++i) {
+				poll_limits();
 				f.result.level_members.push_back({
 					.name = dict("r" + std::to_string(i)),
 					.base_type = tau::get(tau::typed, t.first()) });
+			}
 			return f;
 		}
 		f.body = tt(f.def) | tau::type_body | tt::ref;

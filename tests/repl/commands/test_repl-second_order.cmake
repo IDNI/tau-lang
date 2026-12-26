@@ -24,7 +24,7 @@ add_repl_test(second_order-function_two_results
 	"sat ex f:bf<sbf>[2->2] f(0,1) = 1" ": T" NO_TRACE)
 add_repl_test(second_order-function_no_result
 	"sat ex f:bf[1->0] f(0):sbf = 1"
-	"the number k of values is from 1 to 16" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
+	"the number k of values is at least 1" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
 add_repl_test(second_order-function_nested_results
 	"sat ex f:bf<bf<sbf>[1->2]>[1->1] f = 0"
 	"elements of a Boolean algebra, not tuples" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")

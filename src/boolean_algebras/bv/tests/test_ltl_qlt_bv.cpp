@@ -289,9 +289,9 @@ TEST_SUITE("qlt_execution") {
 	}
 	TEST_CASE("QE-07: G(o1=i1[t-1]) mirrors previous input") {
 		strings inputs = {"0", "1/2", "1/3", "2/3", "3/4"};
-		auto vals = run_qlt_with_i1("G (o1[t]:qlt = i1[t-1]:qlt).", inputs, 5);
+		auto vals = run_qlt_with_i1("G ([t > 0] -> (o1[t]:qlt = i1[t-1]:qlt)).", inputs, 5);
 		REQUIRE(vals.size() == 5);
-		// First output mirrors i[-1] (default init), skip it; check rest mirror shifted
+		// The first output is free, each later one mirrors the input before it.
 		for (size_t i = 1; i < vals.size(); ++i)
 			CHECK(vals[i] == inputs[i-1]);
 	}
@@ -344,14 +344,14 @@ TEST_SUITE("qlt_execution") {
 	}
 
 	TEST_CASE("QE-13: G(o1[t-1]<o1[t]:qlt) strictly increasing") {
-		auto vals = run_qlt_no_input("G (o1[t-1]:qlt < o1[t]:qlt).", 5);
+		auto vals = run_qlt_no_input("G ([t > 0] -> (o1[t-1]:qlt < o1[t]:qlt)).", 5);
 		REQUIRE(vals.size() == 5);
 		for (size_t i = 1; i < vals.size(); ++i)
 			CHECK(parse_rational(vals[i-1]) < parse_rational(vals[i]));
 	}
 
 	TEST_CASE("QE-14: G(o1>o1[t-1]:qlt) strictly increasing") {
-		auto vals = run_qlt_no_input("G (o1[t]:qlt > o1[t-1]:qlt).", 5);
+		auto vals = run_qlt_no_input("G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt)).", 5);
 		REQUIRE(vals.size() == 5);
 		for (size_t i = 1; i < vals.size(); ++i)
 			CHECK(parse_rational(vals[i-1]) < parse_rational(vals[i]));
@@ -373,7 +373,7 @@ TEST_SUITE("qlt_execution") {
 	}
 
 	TEST_CASE("QE-16: G(o1!=o1[t-1]:qlt) changes every step") {
-		auto vals = run_qlt_no_input("G (o1[t]:qlt != o1[t-1]:qlt).", 5);
+		auto vals = run_qlt_no_input("G ([t > 0] -> (o1[t]:qlt != o1[t-1]:qlt)).", 5);
 		REQUIRE(vals.size() == 5);
 		for (size_t i = 1; i < vals.size(); ++i)
 			CHECK(vals[i-1] != vals[i]);
@@ -400,7 +400,7 @@ TEST_SUITE("qlt_execution") {
 	}
 
 	TEST_CASE("QE-19: G(o1[t-1]={1/2}:qlt -> o1={2/3}:qlt) conditional implication") {
-		auto vals = run_qlt_no_input("G (o1[t-1]:qlt = {1/2}:qlt -> o1[t]:qlt = {2/3}:qlt).", 6);
+		auto vals = run_qlt_no_input("G ([t > 0] -> (o1[t-1]:qlt = {1/2}:qlt -> o1[t]:qlt = {2/3}:qlt)).", 6);
 		REQUIRE(vals.size() == 6);
 		for (size_t i = 1; i < vals.size(); ++i)
 			if (vals[i-1] == "1/2") CHECK(vals[i] == "2/3");
@@ -574,7 +574,7 @@ TEST_SUITE("bv_execution") {
 
 	TEST_CASE("BE-04: G(o1=i1[t-1]:bv[8]) mirrors previous input") {
 		strings inputs = {"0", "181", "240", "15", "85"};
-		auto vals = run_bv_with_i1("G (o1[t]:bv[8] = i1[t-1]:bv[8]).", inputs, 5);
+		auto vals = run_bv_with_i1("G ([t > 0] -> (o1[t]:bv[8] = i1[t-1]:bv[8])).", inputs, 5);
 		REQUIRE(vals.size() == 5);
 		// Check step 1 onward mirrors previous input
 		for (size_t i = 1; i < vals.size(); ++i) CHECK(vals[i] == inputs[i-1]);

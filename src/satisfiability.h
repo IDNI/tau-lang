@@ -5,8 +5,8 @@
  * @brief Temporal satisfiability checking for Tau formulas.
  *
  * Declares the public interface: `fm_at_time_point`,
- * `transform_to_execution`, `is_tau_formula_sat`, `pin_written_warm_ups`, `is_tau_impl`,
- * `are_tau_equivalent`, and `simp_tau_unsat_valid`. Template implementations and internal helpers
+ * `transform_to_execution`, `is_tau_formula_sat`, `is_tau_impl`, `are_tau_equivalent`,
+ * and `simp_tau_unsat_valid`. Template implementations and internal helpers
  * reside in `satisfiability.tmpl.h`.
  */
 
@@ -376,71 +376,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
  */
 template <NodeType node>
 tref inputs_before_start_as_outputs(tref fm);
-
-
-/**
- * @brief Keep the warm-up of each clause of @p fm at its lookback as written.
- *
- * A clause asks nothing before the deepest lookback it reads (README
- * "Lookback initialization"). The clauses of a written conjunction are its
- * always part (every always statement whose body has no temporal operator,
- * merged), each other conjunct headed by `always`, `sometimes`, `U`, `R` or
- * `W`, or the whole formula when it has no temporal operator. Normalization
- * can drop the literal that carries that lookback, a tautology such as
- * `o1[t-2] = o1[t-2]` or one absorbed by another always statement; whether
- * it does is read off the body rebuilt through the construction hooks,
- * the tree the decision procedures normalize. Such a clause gets the
- * literal `o__warmup[t-k] = 0` on a fresh output of the
- * Boolean carrier type, `k` the written lookback; execution never prints
- * this stream. A clause read positively gets it conjoined to its body. A
- * clause read under a negation gets its negation disjoined, so that the
- * marker is conjoined once the negation is pushed through the temporal
- * operator; there each always statement of the always part keeps the always
- * part's lookback. Clauses under `<->`, `^` or `?:`, full-LTL clauses under
- * a negation and clauses that call a definition are left as they are.
- * Over finite traces every clause starts at step 0, so @p fm is returned as it
- * is.
- *
- * Run it on the formula that is decided, as written: after any negation the
- * decision applies and before the construction hooks fold it (`tau::reget`,
- * `api::simplify`). A formula pinned for one polarity must not be negated
- * afterwards.
- * @tparam node Tree node type.
- * @param fm Formula, typed but not yet rebuilt through the hooks.
- * @return @p fm with the clauses pinned, built without the hooks, or the
- * error of a normalization that failed.
- *
- * @par Example
- * @code{.cpp}
- * // (always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)
- * // becomes (always o2[t] = 1 && o1[t-2] = o1[t-2] && o__warmup[t-2] = 0)
- * //         && (sometimes o2[t-1] = 0)
- * // and under a negation the always body becomes
- * // (o2[t] = 1 && o1[t-2] = o1[t-2]) || o__warmup[t-2] != 0
- * @endcode
- */
-template <NodeType node>
-result<tref> pin_written_warm_ups(tref fm);
-
-/**
- * @brief @p fm with each always statement among its top-level conjuncts asked
- * from step @p warm_up on, when its body reads less far back.
- *
- * The body gets the marker `o__warmup[t-warm_up] = 0` of pin_written_warm_ups,
- * a fresh output that holds at every step. The game starts a clause at the
- * deepest lookback it reads (skeleton_clause_start), so the marker starts the
- * statement where the safety route starts it with the same warm-up
- * (transform_to_execution); unlike a tautology on a stream of the body, no
- * normalization folds it. An always statement under a disjunction or a negation
- * keeps its own lookback.
- * @tparam node Tree node type.
- * @param fm Formula with its statements as top-level conjuncts.
- * @param warm_up Step the always statements start at.
- * @return The formula, built without the hooks; @p fm itself when nothing
- * changes.
- */
-template <NodeType node>
-tref always_statements_from_warm_up(tref fm, const int_t warm_up);
 
 /**
  * @brief Check whether temporal formula @p f1 implies @p f2 on every trace.

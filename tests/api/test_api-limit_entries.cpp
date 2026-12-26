@@ -412,9 +412,8 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 			TAU_ENTRY("simplify(htref)", tau_api::simplify(hfm)),
 			TAU_ENTRY("simplify_as_written",
 				tau_api::simplify_as_written(fm)),
-			TAU_ENTRY("pin_main", tau_api::pin_main(fm)),
-			TAU_ENTRY("simplify_keeping_warm_ups",
-				tau_api::simplify_keeping_warm_ups(fm)),
+			TAU_ENTRY("prepare_decision",
+				tau_api::prepare_decision(fm)),
 			// the store, last: they drop the definitions, and reset frees
 			// every node no htref holds
 			TAU_ENTRY("tref_count", tau_api::tref_count()),

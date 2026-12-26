@@ -723,25 +723,12 @@ trefs clauses_of_specification(tref fm);
  * update of o1 would revise it. So can `o8 = i && (i = 0 || o1 = 1)`, as
  * `o8 = i && (o8 = 0 || o1 = 1)`. Where a clause of the normal form names
  * outputs of two parts of @p fm, each part is normalized on its own.
- *
- * The always statements of a specification start together, at the deepest
- * lookback of any of them. Beside each other the parts still do. A part whose
- * normal form is a disjunction does not: each of its disjuncts starts at its own
- * lookback, so `(o1[0] = 0 || i1[0] = 1) && G (o1[t] = 1)` would ask
- * `o1[0] = 1` once the literal that starts it at step 1 is in another part. With
- * @p from_its_start such a part gets the marker of pin_written_warm_ups. A
- * specification that takes updates (it has the stream `u`) gets none: with
- * the marker in two such parts, an update of one can take the choice of the
- * other away. Its rules are delayed one by one, with their first steps written
- * out (delay_alone).
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.
- * @param from_its_start Whether @p fm is a specification that is played from its
- * start. An update is not: at its first step the past it reads is there.
  * @return As `normalizer(tref)`.
  */
 template <NodeType node>
-result<tref> normalizer_keeping_parts(tref fm, bool from_its_start = false);
+result<tref> normalizer_keeping_parts(tref fm);
 
 /**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.

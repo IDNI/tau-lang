@@ -59,9 +59,8 @@ struct tau_spec {
 	 *
 	 * Types are inferred against the global definitions, whose io context
 	 * and global scope this updates; a spec it refuses leaves them as they
-	 * were. The build follows the mode set by
-	 * keep_warm_ups() or keep_as_written(); by default construction hooks
-	 * run and quantifier ids are canonized.
+	 * were. By default construction hooks run and quantifier ids are
+	 * canonized (keep_as_written()).
 	 * @return The spec tree; an error when input is still pending (recorded
 	 * in errors() until a later parse() continues it), when a parse error is
 	 * recorded, when there is no main formula or several, or when
@@ -116,18 +115,11 @@ struct tau_spec {
 	 */
 	result<rr<node>> get_nso_rr();
 	/**
-	 * @brief Keep the warm-up of each clause of the main formula at its
-	 * lookback as written (pin_written_warm_ups) in what get() builds,
-	 * read positively. Execution sets it.
-	 */
-	void keep_warm_ups() { mode_ = build_mode::pinned; }
-	/**
 	 * @brief Build the specification as written: types inferred, no
-	 * construction hook run, so a decision procedure can still read the
-	 * warm-up of each clause (pin_written_warm_ups) under the polarity it
-	 * decides. The procedures that decide it fold it themselves.
+	 * construction hook run. The procedures that decide it fold it
+	 * themselves.
 	 */
-	void keep_as_written() { mode_ = build_mode::as_written; }
+	void keep_as_written() { unfolded_ = true; }
 	/// Check the parsed main before a rewrite can change its time indices.
 	void check_spec_time(result<bool> (*check)(tref)) { check_time_ = check; }
 	/// The parsed text is decided or run, or asked to be valid: a constant
@@ -231,8 +223,7 @@ private:
 	// without ADT flattening, and get() flattens what was added
 	// (added_unflattened)
 	bool added_spec_type_def_ = false;
-	enum class build_mode { folded, as_written, pinned };
-	build_mode mode_ = build_mode::folded;
+	bool unfolded_ = false; // no construction hook runs (keep_as_written)
 	bool warn_implicit_always_ = true;
 	result<bool> (*check_time_)(tref) = nullptr;
 	typename tree<node>::facts_place operator_facts_

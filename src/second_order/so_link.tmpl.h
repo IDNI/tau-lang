@@ -16,6 +16,7 @@
 #include <set>
 
 #include "so_link_terms.h"
+#include "so_coefficients.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -29,18 +30,57 @@ bool is_application(tref n) {
 
 namespace detail {
 
+template <NodeType node>
+struct function_syntax {
+	using tau = tree<node>;
+	/// The name of a plain variable, or "" for a stream or a constant.
+	static std::string name_of(tref v) {
+		const auto& t = tau::get(v);
+		return t.is(tau::variable) && t.child_is(tau::var_name)
+			? t[0].get_string() : std::string();
+	}
+	/// The `type` node of an annotated variable or application, or nullptr.
+	static tref annotation(tref v) {
+		for (tref c : tau::get(v).children())
+			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
+				return tau::get(c).first();
+		return nullptr;
+	}
+	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
+	/// A type as it is written, `hemi<bv[2],sbf>`.
+	static std::string type_text(tref type) {
+		std::string s = tau::get(type).get_string(), in;
+		if (s == "bf") return TAU_TO_STR(type);
+		for (tref c : tau::get(type).children()) {
+			const auto& t = tau::get(c);
+			if (t.is(tau::subtype) && t.has_child())
+				s += "[" + std::to_string(t[0].get_num()) + "]";
+			else if (t.is(tau::type)) in += (in.empty() ? "" : ",") + type_text(c);
+		}
+		return in.empty() ? s : s + "<" + in + ">";
+	}
+};
+
 /// @p n with the applications in it as nodes of type @p to.
 template <NodeType node>
 tref applications_as(tref n, size_t to) {
 	using tau = tree<node>;
-	auto turn = [to](tref x) -> tref {
+	bool temporal = false;
+	auto turn = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
+		if (to == tau::application && is_temporal_quantifier<node>(x))
+			temporal = true;
 		if (t.is(to) || !is_application<node>(x)) return x;
 		const trefs ch = t.get_children();
 		return tau::get_raw(node(to, t.value.data, t.value.term,
 			t.value.ba_type, t.value.ext), ch.data(), ch.size());
 	};
-	return post_order<node>(n).apply_unique(turn);
+	n = post_order<node>(n).apply_unique(turn);
+	// Before a value held across steps can be moved or enumerated, its
+	// quantifier must bind elements of the algebra.
+	if (!temporal) return n;
+	size_t names = last_name<node>(n);
+	return expand_functions<node>(n, names, true);
 }
 
 } // namespace detail
@@ -161,32 +201,37 @@ std::string function_type(tref v, tref body) {
 	return "bf" + (base.empty() ? "" : "<" + base + ">") + function_arity(k);
 }
 
-template <NodeType node>
-trefs free_functions(tref n) {
+namespace detail {
+
+/// The names applied outside a binder, one for each call.
+template <NodeType node, typename Call, typename Binder>
+trefs free_heads(tref n, Call call, Binder binder) {
 	using tau = tree<node>;
-	auto name = [](tref x) -> std::string {
-		const auto& t = tau::get(x);
-		return t.is(tau::variable) && t.has_child() && t[0].is(tau::var_name)
-			? t[0].get_string() : std::string();
-	};
+	const auto name = function_syntax<node>::name_of;
 	trefs out;
 	std::vector<std::string> bound;
 	std::function<void(tref)> read = [&](tref x) {
 		const auto& t = tau::get(x);
-		if (is_application<node>(x)) {
-			tref f = applied_variable<node>(x);
-			if (f && !name(f).empty()
-				&& std::ranges::find(bound, name(f)) == bound.end())
-					out.push_back(f);
+		if (call(x)) if (tref f = applied_variable<node>(x)) {
+			const auto key = name(f);
+			if (!key.empty() && std::ranges::find(bound, key) == bound.end())
+				out.push_back(f);
 		}
-		const bool binds = t.is(tau::wff_ex) || t.is(tau::wff_all)
-			|| t.is(tau::bf_fex) || t.is(tau::bf_fall);
+		const bool binds = binder(x);
 		if (binds) bound.push_back(name(t.first()));
 		for (tref c : t.children()) read(c);
 		if (binds) bound.pop_back();
 	};
 	read(n);
 	return out;
+}
+
+} // namespace detail
+
+template <NodeType node>
+trefs free_functions(tref n) {
+	return detail::free_heads<node>(n, is_application<node>,
+		is_logical_or_functional_quant<node>);
 }
 
 template <NodeType node>
@@ -259,15 +304,6 @@ std::string function_error(tref n) {
 
 namespace detail {
 
-/// Does @p n bind a variable, its first child?
-template <NodeType node>
-bool binds_variable(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fall)
-		|| t.is(tau::bf_fex);
-}
-
 /// @p n, before its functions are linked, with the name @p now in place of
 /// @p old, of a variable or of what is applied, where it is not bound again.
 template <NodeType node>
@@ -278,7 +314,7 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 		return tau::build_var_name(now);
 	if (t.is(tau::sym) && t.get_string() == old) return tau::build_sym(now);
 	if (!t.has_child()) return n;
-	if (binds_variable<node>(n) && tau::get(t.first()).is(tau::variable)
+	if (is_logical_or_functional_quant<node>(n) && tau::get(t.first()).is(tau::variable)
 		&& tau::get(t.first()).child_is(tau::var_name)
 		&& tau::get(t.first())[0].get_string() == old) return n;
 	trefs ch;
@@ -291,7 +327,11 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 }
 
 template <NodeType node>
-struct linker {
+struct linker : function_syntax<node> {
+	using function_syntax<node>::name_of;
+	using function_syntax<node>::annotation;
+	using function_syntax<node>::text;
+	using function_syntax<node>::type_text;
 	using tau = tree<node>;
 	using dims_t = std::vector<size_t>; // bf<bf<B>[m->1]>[k->1]: k, m; 0 unknown
 
@@ -340,21 +380,6 @@ struct linker {
 			if (it->name == name) return &*it;
 		return nullptr;
 	}
-	/// The name of a plain variable, or "" for a stream or a constant.
-	static std::string name_of(tref v) {
-		const auto& t = tau::get(v);
-		if (!t.is(tau::variable) || !t.has_child() || !t[0].is(tau::var_name))
-			return "";
-		return t[0].get_string();
-	}
-	/// The `type` node of an annotated variable, or nullptr.
-	static tref annotation(tref v) {
-		for (tref c : tau::get(v).children())
-			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
-				return tau::get(c).first();
-		return nullptr;
-	}
-	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
 	static tref rebuilt(tref n, const trefs& ch) {
 		const auto& t = tau::get(n);
 		if (std::ranges::equal(t.get_children(), ch)) return n;
@@ -397,18 +422,6 @@ struct linker {
 		else if (inner && is_function_type(inner))
 			read_bf(inner, dims, base, bits);
 		else base = inner;
-	}
-	/// A type as it is written, `bf<bv[2]>[2->1]`.
-	static std::string type_text(tref type) {
-		std::string s = tau::get(type).get_string();
-		if (s == "bf") return TAU_TO_STR(type);
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child())
-				s += "[" + std::to_string(t[0].get_num()) + "]";
-			else if (t.is(tau::type)) s += "<" + type_text(c) + ">";
-		}
-		return s;
 	}
 	static bool has_parameter(tref type) {
 		for (tref c : tau::get(type).children())
@@ -457,24 +470,40 @@ struct linker {
 			+ (e.type ? "" : ": write it where it is bound"));
 	}
 
+	/// The one-argument spelling a:sbf(t) is parsed as an adjacent
+	/// product. With several arguments the parser gives a typed call.
+	static tref applied_element(const tau& c) {
+		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
+			|| !c[0].child_is(tau::variable)) return nullptr;
+		const tref v = c[0].first(), type = annotation(v);
+		return type && tau::get(type).get_string() == "sbf"
+			&& !has_parameter(type) ? v : nullptr;
+	}
+
 	/// How many arguments `name(...)` is called with where @p name is not
-	/// bound again; a second count is an error.
-	void calls(tref n, const std::string& name, std::optional<size_t>& k) {
+	/// bound again. Separate scopes can project different numbers of
+	/// letters of the same free element.
+	void calls(tref n, const std::string& name, std::optional<size_t>& k,
+		bool projections = false)
+	{
 		trefs todo{ n };
 		while (!todo.empty()) {
 			tref x = todo.back();
 			todo.pop_back();
 			const auto& t = tau::get(x);
-			if ((t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fex)
-				|| t.is(tau::bf_fall)) && name_of(t.first()) == name) continue;
-			if (t.is(tau::bf_ref) && plain_call_args<node>(t.first())
-				&& tau::get(t.first())[0].get_string() == name)
+			if (is_logical_or_functional_quant<node>(x)
+				&& name_of(t.first()) == name) continue;
+			const tref element = applied_element(t);
+			if (element ? name_of(element) == name
+				: t.is(tau::bf_ref) && plain_call_args<node>(t.first())
+					&& tau::get(t.first())[0].get_string() == name)
 			{
-				const size_t a = call_arguments<node>(t.first()).size();
-				if (k && *k != a) fail(name + " is applied to "
+				const size_t a = element ? 1 : call_arguments<node>(t.first()).size();
+				if (k && *k != a && (!projections || !a || !*k))
+					fail(name + " is applied to "
 					+ std::to_string(*k) + " and to " + std::to_string(a)
 					+ " arguments");
-				k = a;
+				k = std::max(k.value_or(0), a);
 			}
 			for (tref c : t.children()) todo.push_back(c);
 		}
@@ -488,7 +517,7 @@ struct linker {
 		const std::string tname = type ? tau::get(type).get_string() : "";
 		const bool sbf = tname == "sbf";
 		std::optional<size_t> k;
-		calls(body, e.name, k);
+		calls(body, e.name, k, e.free && sbf && !has_parameter(type));
 		dims_t dims;
 		tref base = nullptr;
 		if (type && is_function_type(type)) read_bf(type, dims, base, e.bits);
@@ -518,21 +547,9 @@ struct linker {
 		}
 		if (k && *k != dims[0]) fail(e.name + " takes " + std::to_string(dims[0])
 			+ " argument(s), but is applied to " + std::to_string(*k));
-		if (points(dims) > max_arguments) {
-			fail(e.name + " takes " + std::to_string(points(dims))
-				+ " arguments in all: a function has at most "
-				+ std::to_string(max_arguments) + ", since it is given by its "
-				"values at the 2^n tuples of 0 and 1");
-			dims.assign(1, 1);
-		}
 		e.fn = true;
 		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;
-		if (!e.free && tau::get(body).find_top(is_temporal_quantifier<node>))
-			fail("the quantifier over the function " + e.name + " holds a "
-				"temporal operator: one function for all time steps is not "
-				"supported yet. A function chosen at each step is written "
-				"under the operator, as in always (ex " + e.name + " ...)");
 		// the variable keeps the type of its base algebra
 		if (e.letters) base = tau::get(node(tau::type, dict("sbf")));
 		else if (auto it = found_base.find(e.binder);
@@ -562,7 +579,7 @@ struct linker {
 		const entry* e = lookup(tau::get(ref_node.first())[0].get_string());
 		if (ref_node.children_size() > 1 && ref_node[1].is(tau::variable)) {
 			tref type = annotation(ref_node.second());
-			if (!is_function_type(type))
+			if (!is_function_type(type) && tau::get(type).get_string() != "sbf")
 				fail(text(ref_node.second()) + " is an element, applied to arguments");
 			else if (!e) fail(has_definition(name_of(ref_node.second())));
 			else check_use(*e, type);
@@ -671,6 +688,15 @@ struct linker {
 		return tau::get(tau::bf, tau::get(tau::variable, ch));
 	}
 
+	/// A missing argument of an element stands for its own letter.
+	static tref at_letters(const entry& e, trefs args, tref typed = nullptr) {
+		while (args.size() <= e.dims.front())
+			args.push_back(tau::get(tau::bf, tau::get(tau::ba_constant,
+				tau::get(tau::source, "x" + std::to_string(args.size())),
+				tau::get(tau::typed, tau::get(node(tau::type, dict("sbf")))))));
+		return apply(e.apply, args, typed);
+	}
+
 	/// The term t at the point @p z, for a term of function type @p d; both
 	/// are empty for a term over elements.
 	tref at(tref t, const dims_t& d, const trefs& z) {
@@ -742,10 +768,16 @@ struct linker {
 			tref typed = nullptr;
 			for (tref x : tau::get(c.first()).children())
 				if (tau::get(x).is(tau::typed)) typed = x;
-			return apply(f.apply, args, typed);
+			return f.letters ? at_letters(f, std::move(args), typed)
+				: apply(f.apply, args, typed);
 		}
 		// a product written like an application of its first factor
 		if (c.is(tau::bf_and) && c.value.data) {
+			if (tref v = applied_element(c)) {
+				const entry* e = lookup(name_of(v));
+				if ((e && e->letters) || tau::get(v).child_is(tau::io_var))
+					return applied_at(t, { 1 }, d, z);
+			}
 			const dims_t f = applied_term(c);
 			if (const entry* e = letters_in(c.first())) {
 				fail(e->name + " is an element that is also applied, so a "
@@ -819,7 +851,7 @@ struct linker {
 				&& e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
 		}
 		if (!applied_term(c).empty()) return takes_bits(c.first(), used + 1);
-		const std::string bound = binds_variable<node>(c.get())
+		const std::string bound = is_logical_or_functional_quant<node>(c.get())
 			? name_of(c.first()) : "";
 		for (tref x : c.children())
 			if (const entry* e = takes_bits(x, used); e && e->name != bound)
@@ -860,9 +892,8 @@ struct linker {
 				size_t j = i + 1;
 				while (j < s.size()
 					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
-				if (s[i] != 'x' || j == i + 1 || j > i + 4
-					|| s[i + 1] == '0') return false;
-				if (std::stoul(s.substr(i + 1, j - i - 1)) > n) return false;
+				const size_t x = letter_number(s, i, j);
+				if (!x || x > n) return false;
 				i = j;
 			}
 			return true;
@@ -892,7 +923,13 @@ struct linker {
 				check_argument(entry(*e), a);
 			trefs args{ at(a, inner, z) };
 			args.insert(args.end(), z.begin(), z.end());
-			tref value = at(c.first(), f, args);
+			tref value;
+			if (tref v = applied_element(c)) {
+				const entry* e = lookup(name_of(v));
+				value = e && e->letters
+					? at_letters(*e, { function_term(*e), args.front() })
+					: apply(apply_letters, { c.first(), args.front() });
+			} else value = at(c.first(), f, args);
 			for (size_t i = 0; i < complements; ++i)
 				value = tau::get(tau::bf, tau::get(tau::bf_neg, value));
 			return value;
@@ -909,15 +946,8 @@ struct linker {
 				+ ", which is for the variables of ex and all");
 			return t;
 		}
-		if (e && e->letters && d.empty()) {
-			// an element of sbf is its value at its own letters
-			trefs args{ function_term(*e) };
-			for (size_t i = 1; i <= e->dims[0]; ++i)
-				args.push_back(tau::get(tau::bf, tau::get(tau::ba_constant,
-					tau::get(tau::source, "x" + std::to_string(i)),
-					tau::get(tau::typed, tau::get(node(tau::type, dict("sbf")))))));
-			return apply(e->apply, args);
-		}
+		if (e && e->letters && d.empty())
+			return at_letters(*e, { function_term(*e) });
 		if (e && e->open) { // without a call; enter has the error
 			if (!d.empty() && found.try_emplace(e->binder, d).second)
 				changed = true;
@@ -1113,14 +1143,13 @@ struct linker {
 		// the first type on a free variable: `f:sbf = a && f(0) = 1` applies
 		// the element f
 		std::map<std::string, tref> written;
+		std::set<std::string> called;
 		std::function<void(tref)> read = [&](tref x) {
 			const auto& t = tau::get(x);
 			auto is_free = [&](const std::string& name) {
 				return !name.empty() && !lookup(name) && !defined.contains(name)
 					&& std::ranges::find(bound, name) == bound.end(); };
-			if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::bf_fex)
-				|| t.is(tau::bf_fall))
-			{
+			if (is_logical_or_functional_quant<node>(x)) {
 				bound.push_back(name_of(t.first()));
 				read(t.second());
 				bound.pop_back();
@@ -1128,9 +1157,10 @@ struct linker {
 			}
 			if (t.is(tau::variable)) {
 				const tref type = annotation(x);
-				if (!type || (!solve && !is_function_type(type))) return;
+				if (!type) return;
 				if (const std::string name = name_of(x); is_free(name)) {
-					if (solve) written.try_emplace(name, type);
+					if (solve || tau::get(type).get_string() == "sbf")
+						written.try_emplace(name, type);
 					if (is_function_type(type)) ask(name, type);
 				}
 				return;
@@ -1138,9 +1168,15 @@ struct linker {
 			// A call alone may still get a definition. Only solve needs
 			// its value now. An annotation or comparison settles the name
 			// throughout the expression, including in plain calls.
-			if (solve && t.is(tau::bf_ref))
+			if (t.is(tau::bf_ref)) {
 				if (auto name = function_call_name<node>(t.first());
-					name && is_free(*name)) ask(*name, nullptr);
+					name && is_free(*name)) {
+					if (solve) ask(*name, nullptr);
+					else called.insert(*name);
+				}
+			} else if (tref v = applied_element(t)) {
+				if (auto name = name_of(v); is_free(name)) ask(name, annotation(v));
+			}
 			// A history entry can provide the type for another use.
 			if (!solve && t.is(tau::application))
 				if (tref v = applied_variable<node>(x))
@@ -1148,6 +1184,8 @@ struct linker {
 			for (tref c : t.children()) read(c);
 		};
 		read(n);
+		for (const auto& [name, type] : written)
+			if (called.contains(name)) ask(name, type);
 		if (solve) for (asked_name& a : *asks) if (!a.type)
 			if (auto it = written.find(a.name); it != written.end())
 				a.type = it->second;
@@ -1164,19 +1202,15 @@ struct linker {
 			tref f = applied_variable<node>(x);
 			return f && name_of(f) == a.name; }))
 		{
-			std::optional<size_t> k;
-			calls(n, a.name, k);
-			const size_t dims = call_arguments<node>(before).size() - 1;
-			if (k && *k != dims) fail(a.name + " is applied to "
-				+ std::to_string(dims) + " and to " + std::to_string(*k)
-				+ " arguments");
 			e.fn = true;
-			e.dims = { dims };
 			e.apply = tau::get(before)[0].get_string();
 			if (e.apply.starts_with(asked_prefix))
 				e.apply.erase(0, std::string(asked_prefix).size());
 			e.letters = e.apply == apply_letters;
 			e.bits = e.apply == apply_sbf;
+			std::optional<size_t> k = call_arguments<node>(before).size() - 1;
+			calls(n, a.name, k, e.letters);
+			e.dims = { *k };
 			const size_t type = tau::get(applied_variable<node>(before))
 				.get_ba_type();
 			if (type && type != untyped_type_id<node>())
@@ -1224,9 +1258,14 @@ struct linker {
 		bool call = false, place = asked;
 		return tau::get(n).find_top([&](tref x) {
 			const auto& t = tau::get(x);
-			if (t.is(tau::type)) return t.get_string() == "bf"
-				|| (t.get_string() == "sbf" && has_parameter(x));
-			if (operator_term<node>::read(x)) return true;
+			if (t.is(tau::type)) {
+				if (t.get_string() == "bf") return true;
+				if (t.get_string() == "sbf") {
+					if (has_parameter(x)) return true;
+					place = true;
+				}
+			}
+			if (applied_element(t) || operator_term<node>::read(x)) return true;
 			if (t.is(tau::bf_ref)) call = true;
 			else if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::application)
 				|| t.is(tau::solve_cmd)) place = true;

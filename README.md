@@ -1283,16 +1283,10 @@ where the whole formula goes first and gives it no strategy, it plays the
 parts, if each has a data-game strategy.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
-of its clause, the deepest lookback the clause reads: the part gets the
-tautology `x[t-k] = x[t-k]` on one of its streams. In `run`, a part without
+of its clause, the deepest lookback `k` the clause reads: one that reads less
+far back becomes `[t < k] || ...`. In `run`, a part without
 a temporal game operator, or without an output, joins another part, since the
 data game plays only parts that have both.
-
-A conjunct that reads the step in a time constraint and no stream at a
-relative step has no stream for that tautology: beside a conjunct that
-reads `t-1`, `[t >= 1]` holds from the start of the clause on, and as a part
-of its own it would fail at step 0. Such a conjunction is decided, and run,
-whole.
 
 An update of such a run revises only the parts that share an output with
 it. The other parts keep their strategies and their states. `run` plays
@@ -3560,22 +3554,29 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 | `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
 | `sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf` | `T` |
 
-This needs a formula without free variables; beside them it is not decided yet.
-`ex f:sbf f(0) = a` says of `a` that it does not have the letter `x1`, which is
-`a(0) = a(1)`: `sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))` is `T`, but Tau
-does not give that formula itself. `solve` gives values and no formula, so there free
-variables are allowed. With streams, `sat` answers when the formula reads output
-streams only, all at the current step: `sat always ex f:sbf f(0) = o1[t]` is `T`.
-Most other formulas with streams are refused, such as those that read `o1[t-1]`.
-`sbf[n]` and `bf<sbf>[n->1]` have no such restrictions.
+For a free element, write the type on the first application, as in
+`a:sbf(0) = a(1)`. This asks whether replacing `x1` by 0 and by 1 gives the
+same value. You can use the answer of `qelim` as a formula. When two
+conditions on a free element supply different numbers of arguments,
+the remaining letters keep their values. For example, `a:sbf(0)` has the
+same value as `a:sbf(0, {x2}:sbf)`.
+
+| Command | Condition or answer |
+|---|---|
+| `qelim ex f:sbf f(0) = a` | `a:sbf(0) = a(1)` |
+| `qelim ex f:sbf (f(0) = a && f(1) = b)` | `a:sbf(0) = a(1) && b:sbf(0) = b(1)` |
+| `realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)` | `F` |
+| `realizable always ex f:sbf f(i1[t]:sbf) = o1[t]:sbf` | `T` |
+
+A stream can carry any element of its algebra. In the third row the input
+can carry `{x1}:sbf`. In the last row the output can copy the input.
 
 ### Transformations
 
 `f:bf<B>[n->k]` with k > 1 is k Boolean functions of n arguments with one name, a
-transformation. Its algebra has to be written, and k is at most 16. Its value
-`f(x, y)` is the [tuple](#tuples) of the k values: it is compared by position, and
-as the argument of a function it counts as k arguments, so `g(f(x, y))` is
-composition.
+transformation. Its algebra has to be written. Its value `f(x, y)` is the
+[tuple](#tuples) of the k values: it is compared by position, and as the argument of
+a function it counts as k arguments, so `g(f(x, y))` is composition.
 
 | Command | Answer | Why |
 |---|---|---|
@@ -3695,31 +3696,45 @@ which `x1`, `x2`, ... are the arguments.
 
 The options `--min` and `--max` are not available with functions.
 
+### One function for all steps
+
+`ex f always` chooses the function once. In `always ex f` the choice can
+depend on the step. For a function of one argument over `sbf`, choosing it
+once means choosing two elements once, its values at 0 and 1.
+
+```
+realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = o1[t]:sbf
+realizable ex b0:sbf ex b1:sbf always (i1[t]:sbf b1 | i1[t]' b0) = o1[t]:sbf
+```
+
+Both answers are `T`. Requiring `o1[t] != i1[t]` as well still gives `T`
+with the complement. Replacing the output by a second input gives `F`,
+since the inputs can have any values independently.
+
+A [transformation](#transformations) is chosen once in the same way:
+
+```
+realizable ex f:bf<sbf>[2->2] always f(i1[t]:sbf, i2[t]:sbf) = (o1[t]:sbf, o2[t]:sbf)
+realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
+```
+
+The first is `T`: the outputs can copy the inputs. The second is `F`, since no
+function of the first input gives the second.
+
 ### What is not supported
 
-These are refused with a message:
-
-* one function for all steps, as in `ex f always ...`. A function can be chosen
-at each step, as in `always ex f:bf<sbf>[1->1] f(o1[t]) = 1`,
-* streams whose values are functions, and functions passed to definitions,
-* operations between tuples, such as `f(x) & g(x)` for transformations f and g: only
-`=` and `!=` take tuples,
-* more than 16 arguments, those of the values included when these are functions: a
-function is given by its values at the 2^n tuples of 0 and 1,
-* functions over a type that is no Boolean algebra, such as `qlt`,
-* an applied variable of type `sbf` without a number in a formula with free
-variables outside of `solve`, or with streams, except in `sat` when only output
-streams are read, all at the current step.
-
-What is refused depends on these features alone. When formulas are accepted, so
-are their negation, conjunction and disjunction. A hard formula is not refused,
-but it can take long.
+The arguments and results must belong to a Boolean algebra. Tau refuses
+streams whose values are functions and functions passed to definitions. It refuses
+operations between tuples too, such as `f(x) & g(x)` for transformations f and g:
+only `=` and `!=` take tuples.
 
 ### How it is decided
 
 A quantifier over functions is always replaced by a condition on elements, so
 nothing is approximated. In the worst case the condition ranges over the 2^k
-values at 0 and 1. Tau first looks for shorter ways:
+values at 0 and 1. There is no fixed upper bound on the number of arguments.
+A call at a tuple of zeros and ones needs just one of those values. Tau first
+looks for shorter ways:
 
 * functions that occur in one equation or under one block of quantifiers are
 removed by naming their values, without writing out all 2^k of them,
@@ -3874,8 +3889,6 @@ definition of `p` has a temporal operator, since a call stands for its definitio
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
-* an operator of another kind between functions with more than 16 arguments together,
-except a `hom` from `sbf[k]` to `sbf[m]`,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
@@ -7328,15 +7341,14 @@ reserved: a name that merely starts with one, such as `Ok`, `Gate` or
 stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
-definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
-and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
+definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`.
+`realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the
 same error, before any verdict. Each reads its input in full and as written: the
 main formula and every definition given with it, called or not, before
 simplification could fold the name away. A definition entered in the REPL is
-refused when it is entered. A name Tau gives its own streams, such as the
-`o__warmup` of a warm-up it keeps, is never the user's: the input is checked
-once, before Tau adds any.
+refused when it is entered. A name Tau gives its own streams is never the
+user's: the input is checked once, before Tau adds any.
 
 # **Command line interface**
 

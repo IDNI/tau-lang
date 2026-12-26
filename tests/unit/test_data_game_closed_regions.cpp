@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
+#include <string>
 
 using namespace idni::tau_lang;
 
@@ -26,22 +28,6 @@ ltl_aba_solution<node_t> solution_of(tref fm) {
 	ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
 	REQUIRE_FALSE(s.game_skeleton.empty());
 	return s;
-}
-
-// The main formula of @p spec with the warm-up markers of its written
-// lookbacks pinned (pin_written_warm_ups), normalized, as the realizability
-// check reads it.
-tref pinned_main(const std::string& spec) {
-	tau_spec<node_t> sp;
-	REQUIRE(sp.parse(spec));
-	sp.keep_warm_ups();
-	auto built = sp.get();
-	REQUIRE(built.has_value());
-	auto nso_rr = get_nso_rr<node_t>(built.value());
-	REQUIRE(nso_rr.has_value());
-	auto nf = api<node_t>::normalize_formula(nso_rr.value().main->get());
-	REQUIRE(nf.has_value());
-	return nf.value();
 }
 
 // The type of each stream the atoms of @p s read, by name.
@@ -196,27 +182,18 @@ TEST_SUITE("data game: closed regions") {
 		CHECK(v.value() == data_game_verdict::realizable);
 	}
 
-	// Every stream the specification writes is of bv[2]. Its second clause
-	// reads i1 two steps back and holds for every bv[2] value, so
-	// normalization folds it away, and pin_written_warm_ups keeps its
-	// warm-up in Tau's marker o__warmup, a stream of the Boolean carrier
-	// type bv[1]. The marker is what makes the atoms read two types of bv;
-	// the game is the unrealizable until of the first case.
-	TEST_CASE("a lookback that folds away leaves the marker, and the game "
-		"is decided" * doctest::skip(!ltlsynt_available()))
+	// The second clause reads i1 two steps back and holds for every bv[2]
+	// value, so it folds away and leaves no stream behind: the game is the
+	// unrealizable until of the first case.
+	TEST_CASE("a lookback that folds away leaves the game as it is"
+		* doctest::skip(!ltlsynt_available()))
 	{
-		const auto s = solution_of(pinned_main("G((o3[t]:bv[2] = 0) U "
+		const auto s = solution_of(spec_main("G((o3[t]:bv[2] = 0) U "
 			"(o2[t]:bv[2] < i1[t]:bv[2])) && "
 			"G(i1[t-2]:bv[2] <= {3}:bv[2])."));
-		const auto types = stream_types(s);
-		const auto marker = std::ranges::find_if(types, [](const auto& p) {
-			return p.first.starts_with("o__warmup"); });
-		REQUIRE(marker != types.end());
-		REQUIRE(types.contains("i1"));
-		CHECK(marker->second != types.at("i1"));
-		// bv says that it decides a formula over several of its types
-		CHECK(pack_type_decides_closed_across_types<node_t>(types.at("i1")));
-		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
+		std::set<std::string> streams;
+		for (const auto& [name, _] : stream_types(s)) streams.insert(name);
+		CHECK(streams == std::set<std::string>{ "i1", "o2", "o3" });
 		auto v = on_formula_regions(s);
 		REQUIRE(v.has_value());
 		CHECK(v.value() == data_game_verdict::unrealizable);

@@ -894,8 +894,8 @@ if (TAU_BUILD_UNIT_TESTS)
 	# The compiled program against `tau` over the same input tape, for six
 	# fixtures of distinct shapes, inputs of three algebras and tapes of
 	# several steps (an output that reads its own past, a lookback of two,
-	# two inputs and two outputs, an eventuality, a strategy that reads
-	# further back than its atoms, tuple-typed streams), and for the
+	# two inputs and two outputs, an eventuality, a read of an
+	# earlier step that folds away, tuple-typed streams), and for the
 	# step-guard spec. The REPL's compile_run cases compare specs with no input. Each
 	# test builds a program, so it counts as a compile test.
 	if (TARGET test_codegen_parity AND TARGET ${TAU_EXECUTABLE_NAME}

@@ -295,10 +295,6 @@ TEST_SUITE("program_set by the runs of the literals") {
 		CHECK( api_detail::semantic_options_fingerprint<node_t>()
 			== before );
 	}
-	// the body of a constant may bear the name of that stream
-	TEST_CASE("a stream named as the note of a start") {
-		CHECK( runs("{ always o__warmup[t]:bv[1] = 1 }:tau") != F );
-	}
 	TEST_CASE("a very large union is left to the compiled specification") {
 		const size_t most = program_set_max_disjuncts_param;
 		program_set_max_disjuncts_param = 1;

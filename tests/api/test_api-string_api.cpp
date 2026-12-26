@@ -2413,12 +2413,11 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(tree<node_t>::get(written.value()).to_str().find("o63[t-1]") != std::string::npos);
 	}
 
-	TEST_CASE_FIXTURE(api_fixture, "simplify_keeping_warm_ups keeps a tautology of a lookback") {
-		// the verdict hangs on the warm-up of the clause as written
+	TEST_CASE_FIXTURE(api_fixture, "prepare_decision keeps a read of an earlier step") {
 		const std::string spec = "always o60[t] = o60[t-1]";
 		auto fm = tau_api::get_formula_or_term(spec);
 		REQUIRE(fm.has_value());
-		auto kept = tau_api::simplify_keeping_warm_ups(fm.value());
+		auto kept = tau_api::prepare_decision(fm.value());
 		REQUIRE(kept.has_value());
 		CHECK(tree<node_t>::get(kept.value()).to_str().find("t-1") != std::string::npos);
 	}
@@ -2428,7 +2427,7 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 				"(always o61[t] = 0) && (always o61[t] = 1)" }) {
 			auto fm = tau_api::get_formula_or_term(spec);
 			REQUIRE(fm.has_value());
-			auto prepared = tau_api::simplify_keeping_warm_ups(fm.value());
+			auto prepared = tau_api::prepare_decision(fm.value());
 			REQUIRE(prepared.has_value());
 			auto a = tau_api::sat_prepared(prepared.value());
 			auto b = tau_api::sat(spec);

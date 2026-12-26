@@ -2362,7 +2362,7 @@ template <NodeType node>
 result<tref> api<node>::prepare_realizability(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
+		TAU_TRY(auto simplified, prepare_decision(fm));
 		// G(A) ∧ G(B) ≡ G(A ∧ B): merge top-level G-conjuncts before
 		// normalization so the downstream pipeline sees a single wff_always,
 		// whose warm-up is the deepest lookback of the merged statements.
@@ -3067,38 +3067,25 @@ result<std::vector<program_set_part>> api<node>::prepared_parts(
 		return r.with_value(inputs_before_start_as_outputs<node>(
 			flatten_always_conjuncts<node>(fm)));
 	};
-	// the streams of a formula that bear a name Tau keeps for its own
-	auto own_streams = [](tref fm) {
-		return tau::get(fm).select_top([](tref v) {
+	// whether a stream of a formula bears a name Tau keeps for its own
+	auto has_own_stream = [](tref fm) {
+		return tau::get(fm).find_top([](tref v) {
 			if (!is_child<node, tau::io_var>(v)) return false;
 			const std::string& name = get_var_name<node>(v);
 			return is_reserved_stream_name(name)
 				|| is_engine_hidden_stream_name(name);
-		});
+		}) != nullptr;
 	};
-	for (auto& part : parts) {
-		// A stream Tau adds to a formula is right for the formula as it
-		// stands: a complement would be broken by the values of that stream.
-		// The marker of a warm-up (pin_written_warm_ups) is held at the 0 it
-		// asks for, and there the formula says what its literal does. A
-		// literal with another such stream is left to the compiled
-		// specification, and so is one that was written with such a name: the
-		// body of a constant may name the marker and ask another value of it.
-		std::set<size_t> markers;
+	// A stream Tau adds to a formula is right for the formula as it stands: a
+	// complement would be broken by the values of that stream. A literal with
+	// one is left to the compiled specification.
+	for (auto& part : parts)
 		for (trefs* of : { &part.realized, &part.broken })
 			for (tref& f : *of) {
-				if (!own_streams(f).empty()) return r.with_value({});
+				if (has_own_stream(f)) return r.with_value({});
 				TAU_TRY(f, prepare(f));
-				for (tref v : own_streams(f)) {
-					if (get_var_name<node>(v) != "o__warmup")
-						return r.with_value({});
-					markers.insert(tau::get(v).get_ba_type());
-				}
+				if (has_own_stream(f)) return r.with_value({});
 			}
-		for (size_t type : markers) part.realized.push_back(
-			tau::build_wff_always(tau::build_bf_eq_0(build_out_var_at_t<node>(
-				tau::build_var_name("o__warmup"), type))));
-	}
 	return r.with_value(std::move(parts));
 }
 
@@ -3695,7 +3682,7 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
-		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
+		TAU_TRY(auto simplified, prepare_decision(fm));
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
 		if (simplified && tau::get(simplified).is(tau::spec)) {
@@ -3918,8 +3905,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			return r.with_assert_check_value(std::move(ops));
 		}
 		const tref as_given = fm;
-		// Each checked subset keeps the warm-ups its conjuncts are
-		// written with (sat and realizable read them). Definitions are
+		// The parts are those of the formula as written. Definitions are
 		// matched on the folded spec, so a main formula that calls one
 		// is read folded.
 		TAU_TRY(tref written, simplify_as_written(fm));
@@ -4055,12 +4041,10 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// the formula as written: a T of its negation is checked on the
 		// program `run` makes of that negation as written
 		const tref written = fm;
-		// Validity decides the negation: its clauses keep the warm-ups
-		// they are written with, read under that negation.
 		{
 			// the calls applied here read ahead under the negation
 			const validity_asked_scope asked;
-			TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
+			TAU_TRY(fm, prepare_decision(fm));
 		}
 		// valid() and valid_spec() are both public: the shape check sits
 		// here so neither can hand a term to formula negation or to a
@@ -4121,11 +4105,9 @@ result<bool> api<node>::decide_valid(tref fm) {
 					definitions<node>::instance().get_io_context()));
 			};
 			TAU_TRY(tref negation, negation_of(fm));
-			// The negation is Tau's: a clause that keeps its warm-up
-			// carries the marker o__warmup, which `run` refuses from the
-			// user, so it is decided unchecked. A T of it is checked on the
-			// program `run` makes of the negation as written, which pins
-			// that warm-up itself.
+			// The negation is Tau's, so it is decided unchecked. A T of
+			// it is checked on the program `run` makes of the negation as
+			// written.
 			tref program = negation;
 			if (written && (tau::get(written).is(tau::wff)
 				|| tau::get(written).is(tau::spec)))
@@ -4564,9 +4546,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 // A stream of @p written, a specification, formula or definition as written,
 // that bears a name Tau keeps for its own streams (is_reserved_stream_name):
 // the interpreter would solve such an output and never write it. As
-// written: the warm-ups pinned later are named this way too, and
-// simplification could fold a name away. Any stream: only the prefixes i and
-// o tell an input from an output.
+// written: simplification could fold a name away. Any stream: only the
+// prefixes i and o tell an input from an output.
 template <NodeType node>
 result<bool> reserved_stream_refusal(tref written) {
 	using tau = tree<node>;
@@ -4778,8 +4759,7 @@ result<tref> run_tree(tref spec, bool started) {
 	if (!started) {
 		TAU_TRY(spec, run_program<node>::start(spec));
 	}
-	TAU_TRY(tref pinned, api<node>::pin_main(spec));
-	tref built = reget_canonized<node>(pinned);
+	tref built = reget_canonized<node>(spec);
 	if (!built) return r.with_error(code::internal_error,
 		"simplification failed (reget)");
 	return r.with_value(built);
@@ -4918,12 +4898,11 @@ result<bool> check_spec_time(tref input) {
 
 // The normal form `run` builds its program from, of @p spec (run_input_of),
 // read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
-// its warm-ups kept, its definitions applied, normalized; a failure is the
-// error `run` gives. Null when its main formula, as written, calls no
-// definition and names no variable that can be free (a stream or an
-// uninterpreted constant cannot): normalization leaves none free then
-// either, so most specifications are not normalized for the free-variable
-// check.
+// its definitions applied, normalized; a failure is the error `run` gives.
+// Null when its main formula, as written, calls no definition and names no
+// variable that can be free (a stream or an uninterpreted constant cannot):
+// normalization leaves none free then either, so most specifications are not
+// normalized for the free-variable check.
 template <NodeType node>
 result<tref> run_normal_form_if_open(tref spec) {
 	using tau = tree<node>;
@@ -4937,7 +4916,6 @@ result<tref> run_normal_form_if_open(tref spec) {
 			return !is_child<node>(v, tau::io_var)
 				&& !is_child<node>(v, tau::uconst_name);
 		})) return r.with_value(nullptr);
-	run_spec.keep_warm_ups();
 	TAU_TRY(auto nso_rr, run_spec.get_nso_rr());
 	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
 	return r.with_value(normalized);
@@ -4977,21 +4955,21 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec) {
 }
 
 template <NodeType node>
-result<interpreter<node>> api<node>::get_interpreter(tref spec,
-	interpreter_options& options)
+result<interpreter<node>> interpreter_from_formula(tref spec,
+	const interpreter_options& options, bool started)
 {
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
 		// Assign the remaps into the global io_context only after every
 		// validation step succeeds, so a failed call leaves it unchanged.
 		auto& ctx = *definitions<node>::instance().get_io_context();
-		// The specification as the caller gave it, before pin_main and
-		// the hooks rebuild it: the values of its uninterpreted constants
+		// The specification as the caller gave it, before the hooks
+		// rebuild it: the values of its uninterpreted constants
 		// are chosen from this text, and a `{ }` block that reads one is
 		// still in it (constant_choice_texts).
 		constant_choice_text_scope<node> choice_text(spec);
-		// Before pin_main rebuilds the spec, whose hooks rewrite the time
-		// constraints the user wrote.
+		// Before the hooks rewrite the time constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
 		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
@@ -5003,14 +4981,21 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
 		const tref written = spec;
-		TAU_TRY(spec, run_tree<node>(spec, false));
-		TAU_TRY(auto nso_rr, get_nso_rr(spec));
+		TAU_TRY(spec, run_tree<node>(spec, started));
+		TAU_TRY(auto nso_rr, api<node>::get_nso_rr(spec));
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options, written),
 			code::solver_error,
 			"the specification could not be compiled");
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::get_interpreter(tref spec,
+	interpreter_options& options)
+{
+	return interpreter_from_formula<node>(spec, options, false);
 }
 
 template <NodeType node>
@@ -5120,8 +5105,7 @@ result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	// The input in full, as `run` reads a spec file: its main formula and
 	// every definition given with it, called or not. Every stream is the
 	// user's: what Tau compiles or prepares (a program set's hidden
-	// streams, a kept warm-up's marker) is decided unchecked, and never
-	// comes here.
+	// streams) is decided unchecked, and never comes here.
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
@@ -5263,46 +5247,14 @@ result<tref> api<node>::simplify(tref expr, bool use_defaults) {
 template <NodeType node>
 result<tref> api<node>::simplify_as_written(tref expr) {
 	return with_budget<node>([&] {
-		// Inference only: no construction hook folds a literal and the
-		// lookback it is written with (pin_written_warm_ups).
+		// Inference only: no construction hook folds a literal.
 		use_hooks_guard<node> hooks_off(false);
 		return infer(expr);
 	});
 }
 
 template <NodeType node>
-result<tref> api<node>::pin_main(tref expr, bool negate) {
-	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		using tt = typename tau::traverser;
-		const bool spec = tau::get(expr).is(tau::spec);
-		tref main = spec ? (tt(expr) | tau::main | tau::wff | tt::ref)
-			: expr;
-		// A term has no clause to pin; the caller's shape check rejects it.
-		if (!main || !tau::get(main).is(tau::wff))
-			return r.with_assert_check_value(expr);
-		tref decided = main;
-		if (negate) {
-			use_hooks_guard<node> hooks_off(false);
-			decided = negation_decided<node>(main);
-		}
-		TAU_TRY(tref pinned, pin_written_warm_ups<node>(decided));
-		if (pinned == decided) return r.with_assert_check_value(expr);
-		use_hooks_guard<node> hooks_off(false);
-		// Negated back: the main formula again, with the markers its
-		// negation needs.
-		if (negate) pinned = tau::build_wff_neg(pinned);
-		if (!spec) return r.with_assert_check_value(pinned);
-		return r.with_assert_check_value(
-			rewriter::replace<node>(expr, main, pinned));
-	});
-}
-
-template <NodeType node>
-result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
+result<tref> api<node>::prepare_decision(tref expr) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		const tref joined = join_registered_definitions<node>(expr);
@@ -5313,8 +5265,7 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		// (warn_implicit_always_of_input)
 		if (!tau::get(inferred).find_top(is_future_temporal_quantifier<node>))
 			warn_implicit_always<node>(inferred, r);
-		TAU_TRY(tref pinned, pin_main(inferred, negate));
-		tref e = reget_canonized<node>(pinned);
+		tref e = reget_canonized<node>(inferred);
 		if (!e) r.error(code::internal_error, "Simplification failed");
 		else {
 			tref checked = e;

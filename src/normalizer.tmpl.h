@@ -46,10 +46,6 @@ inline size_t max_probe_steps = 0;
 template <NodeType node>
 inline tref flatten_always_conjuncts(tref fm);
 
-/// Declared for normalizer_keeping_parts; documented in satisfiability.h.
-template <NodeType node>
-tref always_statements_from_warm_up(tref fm, const int_t warm_up);
-
 /// Whether @p n holds a temporal operator (`is_temporal_quantifier`). One
 /// function, so that its callers share the cache of `cached_find_top`.
 template <NodeType node>
@@ -2920,11 +2916,8 @@ result<tref> apply_defs_to_spec(tref spec) {
  * and the session's applied.
  *
  * A call stays in the constant as written, so the reads ahead of the body it
- * brings in are moved back here and not when the constant is read. The
- * delayed statement keeps its start with a time constraint, as one written in
- * the constant does (tau_constant_shift): the literal `x[t-k] = x[t-k]`, which
- * keeps it elsewhere, reads before step 0, and the normalization of a constant
- * drops it.
+ * brings in are moved back here and not when the constant is read
+ * (tau_constant_shift).
  * @tparam node Tree node type.
  * @param nso_rr The definitions of the constant and its main formula.
  * @param as_value Whether the constant is a stream value (tau_value_shift).
@@ -5066,7 +5059,7 @@ trefs clauses_of_specification(tref fm) {
 
 /** @internal @copydoc normalizer_keeping_parts @endinternal */
 template <NodeType node>
-result<tref> normalizer_keeping_parts(tref fm, bool from_its_start) {
+result<tref> normalizer_keeping_parts(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	TAU_TRY(tref whole, normalizer<node>(fm));
@@ -5096,41 +5089,9 @@ result<tref> normalizer_keeping_parts(tref fm, bool from_its_start) {
 		return r.with_value(whole);
 	LOG_DEBUG << "The normal form names an output of one part in another, "
 		"so each part is normalized on its own: " << LOG_FM(whole);
-	// None beside updates: with the marker in two such parts, an update of
-	// one can take the choice of the other away.
-	if (from_its_start) for (tref v : tau::get(fm).select_top(
-		is_child<node, tau::io_var>))
-			if (get_var_name<node>(v) == "u") from_its_start = false;
-	// The step the always statements start at together: their deepest
-	// lookback, where a lag on a program-set stream does not count.
-	int_t start = 0;
-	if (from_its_start) for (const trefs& part : parts) for (tref c : part) {
-		if (!tau::get(c).child_is(tau::wff_always)) continue;
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
-			if (!is_program_set_stream(get_var_name<node>(v)))
-				start = std::max(start, get_io_var_shift<node>(v));
-	}
-	auto always_in_disjunct = [](tref n) {
-		trefs conjuncts;
-		collect_top_and_conjuncts<node>(n, conjuncts);
-		return std::ranges::any_of(conjuncts, [](tref c) {
-			return !tau::get(c).child_is(tau::wff_always)
-				&& tau::get(c).find_top(is<node, tau::wff_always>);
-		});
-	};
 	trefs normalized;
 	for (const trefs& part : parts) {
-		const tref text = tau::build_wff_and(part);
-		TAU_TRY(tref n, normalizer<node>(text));
-		// flatten_always_conjuncts joins only always statements that stand
-		// beside each other, so the others carry the start themselves
-		if (start > 0 && always_in_disjunct(n)) {
-			const tref started =
-				always_statements_from_warm_up<node>(text, start);
-			if (started != text) {
-				TAU_TRY(n, normalizer<node>(started));
-			}
-		}
+		TAU_TRY(tref n, normalizer<node>(tau::build_wff_and(part)));
 		normalized.push_back(n);
 	}
 	return r.with_value(flatten_always_conjuncts<node>(

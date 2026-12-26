@@ -219,7 +219,10 @@ std::set<std::string> formula_value_names(tref f) {
 // found them: each is, or is the negation of, a comparison of another
 // proposition. The skeleton walk that follows the extraction reads them too.
 template <NodeType node>
-inline thread_local subtree_set<node> shared_comparisons;
+inline subtree_set<node>& shared_comparisons() {
+	static thread_local subtree_set<node> found;
+	return found;
+}
 
 // The extent of one decision that builds a skeleton. Finding the comparisons,
 // and the walk, can ask the algebra whether two values of type tau differ, a
@@ -227,10 +230,10 @@ inline thread_local subtree_set<node> shared_comparisons;
 // are back when it ends, whatever streams the values read.
 template <NodeType node>
 struct shared_comparisons_scope {
-	subtree_set<node> outer = std::exchange(shared_comparisons<node>, {});
+	subtree_set<node> outer = std::exchange(shared_comparisons<node>(), {});
 	shared_comparisons_scope() = default;
 	~shared_comparisons_scope() {
-		shared_comparisons<node> = std::move(outer);
+		shared_comparisons<node>() = std::move(outer);
 	}
 	shared_comparisons_scope(const shared_comparisons_scope&) = delete;
 	shared_comparisons_scope& operator=(
@@ -240,8 +243,8 @@ struct shared_comparisons_scope {
 // Whether @p n is a comparison the hybrid propositions keep apart.
 template <NodeType node>
 static bool is_shared_comparison(tref n) {
-	return !shared_comparisons<node>.empty() && is_aba_comparison<node>(n)
-		&& shared_comparisons<node>.contains(n);
+	return !shared_comparisons<node>().empty() && is_aba_comparison<node>(n)
+		&& shared_comparisons<node>().contains(n);
 }
 
 // A node the skeleton keeps.
@@ -345,7 +348,7 @@ static bool is_data_proposition(tref n) {
 	if (!ltl_subformula_propositions() || !t.is(tau::wff)
 		|| t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 			return false;
-	if (!shared_comparisons<node>.empty()
+	if (!shared_comparisons<node>().empty()
 		&& t.find_top(is_shared_comparison<node>)) return false;
 	return !t.find_top([](tref m) {
 		const auto& x = tau::get(m);
@@ -649,7 +652,7 @@ static bool ground_comparisons_overlap(tref a, tref b) {
 template <NodeType node>
 std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	std::vector<std::pair<tref, std::string>> atoms;
-	shared_comparisons<node>.clear();
+	shared_comparisons<node>().clear();
 	collect_atoms<node>(fm, atoms, false);
 	if (!ltl_hybrid_propositions()) return atoms;
 	using tau = tree<node>;
@@ -705,7 +708,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 		for (size_t i = 0; i < atoms.size(); ++i) {
 			if (is_aba_comparison<node>(atoms[i].first)) continue;
 			for (tref c : cmps[i]) {
-				if (shared_comparisons<node>.contains(c)) continue;
+				if (shared_comparisons<node>().contains(c)) continue;
 				bool shared = false;
 				for (size_t j = 0; j < atoms.size() && !shared; ++j)
 					if (j != i) for (tref d : cmps[j])
@@ -713,7 +716,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 				if (!shared) continue;
 				LOG_DEBUG << "Comparison taken out of a data subformula, "
 					"it belongs to another proposition: " << LOG_FM(c);
-				shared_comparisons<node>.insert(c);
+				shared_comparisons<node>().insert(c);
 				grew = true;
 			}
 		}
@@ -802,31 +805,6 @@ static int_t body_max_lookback(tref body) {
 		if (!is_program_set_stream(get_var_name<node>(v)))
 			io_vars.push_back(v);
 	return get_max_shift<node>(io_vars, false);
-}
-
-// `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
-// always body at step k. It is built without the hooks, which would fold
-// it. nullptr when @p fm reads fixed steps only, or no stream whose lookback
-// counts: a program-set stream (a frozen constant among them) is skipped
-// by body_max_lookback and pin_written_warm_ups, so an anchor on it would
-// start nothing (with <:c> frozen into such a stream,
-// `G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))` split under
-// ltl-compositional gave F; T is right).
-template <NodeType node>
-static tref lookback_anchor(tref fm, int_t k) {
-	using tau = tree<node>;
-	use_hooks_guard<node> hooks_off(false);
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)
-			|| is_program_set_stream(get_var_name<node>(v))) continue;
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		tref x = tau::get(v).is_input_variable()
-			? build_in_var_at_t_minus<node>(name, (size_t)k, type)
-			: build_out_var_at_t_minus<node>(name, (size_t)k, type);
-		return tau::build_bf_eq(x, x);
-	}
-	return nullptr;
 }
 
 // A literal reading lookback k has no value before step k: it is not

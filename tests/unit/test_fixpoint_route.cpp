@@ -33,7 +33,7 @@ tref prepared(const char* spec) {
 	const definitions_scope<node_t> session;
 	auto written = api<node_t>::get_spec_as_written(spec);
 	REQUIRE(written.has_value());
-	auto kept = api<node_t>::simplify_keeping_warm_ups(written.value());
+	auto kept = api<node_t>::prepare_decision(written.value());
 	REQUIRE(kept.has_value());
 	tref fm = kept.value();
 	if (tau::get(fm).is(tau::spec)) {

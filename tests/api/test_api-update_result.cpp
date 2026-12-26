@@ -164,7 +164,6 @@ TEST_SUITE("the result of an update") {
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		const std::string spec = tau_api::current_spec(built.value());
 		INFO(spec);
-		CHECK(spec.find("o__warmup") == std::string::npos);
 		CHECK(spec.find("all ") != std::string::npos);
 		auto again = tau_api::get_interpreter(spec + ".");
 		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));

@@ -773,8 +773,7 @@ private:
 	/// @param run As in get_applied().
 	tref get_any(tref arg, bool run = false) const;
 	/// @brief get_any() for the commands that decide or run a
-	/// specification: every literal as written, so that each clause keeps
-	/// its warm-up (pin_written_warm_ups).
+	/// specification: every literal as written.
 	/// @param start_at_zero The command decides or runs the specification
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
 	/// explain, run, and ltl, which prints realizable's verdict).

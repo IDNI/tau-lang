@@ -18,7 +18,7 @@ set(_refuses_like_run_marker "{2}:bv[2]")
 set(_refuses_like_run_marked "%1: \\{ 2 \\}:bv\\[2\\]")
 set(_refuses_like_run_fail "%[0-9]+: [TF]|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted")
 set(_refuses_like_run_free "y is a free variable\\. A specification cannot have one: write <:y> for an uninterpreted constant, or bind y with a quantifier\\.")
-set(_refuses_like_run_reserved "Stream name uses a reserved internal prefix \\(name=o__warmup\\)")
+set(_refuses_like_run_reserved "Stream name uses a reserved internal prefix \\(name=o__ltl_s1\\)")
 
 # add_refuses_like_run_test(<name> <command> <spec> <error> [add_repl_test options])
 function(add_refuses_like_run_test name command spec error)
@@ -59,16 +59,16 @@ add_refuses_like_run_test(realizable_free_variable_no_stream realizable
 
 # A reserved stream name. Before: the internal error of the check, and with
 # the check off, T.
-set(_reserved_safety "G(o__warmup[t]:bv[2] = i1[t]:bv[2])")
+set(_reserved_safety "G(o__ltl_s1[t]:bv[2] = i1[t]:bv[2])")
 add_refuses_like_run_test(realizable_reserved_safety realizable
 	"${_reserved_safety}" "${_refuses_like_run_reserved}" REQUIRES bv)
 add_refuses_like_run_test(realizable_reserved_unchecked realizable
 	"${_reserved_safety}" "${_refuses_like_run_reserved}"
 	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
 add_refuses_like_run_test(realizable_reserved_game realizable
-	"G F(o__warmup[t]:bv[2] = i1[t-1]:bv[2])" "${_refuses_like_run_reserved}"
+	"G F(o__ltl_s1[t]:bv[2] = i1[t-1]:bv[2])" "${_refuses_like_run_reserved}"
 	REQUIRES ltlsynt bv)
-set(_reserved_output "G(o__warmup[t]:bv[2] = {1}:bv[2])")
+set(_reserved_output "G(o__ltl_s1[t]:bv[2] = {1}:bv[2])")
 foreach(cmd sat unsat valid)
 	add_refuses_like_run_test(${cmd}_reserved ${cmd}
 		"${_reserved_output}" "${_refuses_like_run_reserved}" REQUIRES bv)
@@ -97,14 +97,14 @@ add_repl_test(refuses_like_run-definition_is_closed
 # once, as written, and valid decides the negation as Tau prepared it. The
 # until holds on a trace of two steps with o2[1] = 1, so its negation is not
 # valid. The formula is read over finite traces.
-set(_generated_marker "!((o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2]))")
-add_repl_test(refuses_like_run-valid_generated_marker
-	"set ltl-semantics finite. valid ${_generated_marker}."
+set(_negated_until "!((o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2]))")
+add_repl_test(refuses_like_run-valid_negated_until
+	"set ltl-semantics finite. valid ${_negated_until}."
 	"\n%1: F\n"
 	FAIL_REGEX "reserved|%1: T|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted"
 	NO_TRACE REQUIRES ltlsynt bv)
-add_repl_test(refuses_like_run-valid_generated_marker_unchecked
-	"set ltl-semantics finite. valid ${_generated_marker}."
+add_repl_test(refuses_like_run-valid_negated_until_unchecked
+	"set ltl-semantics finite. valid ${_negated_until}."
 	"\n%1: F\n"
 	FAIL_REGEX "reserved|%1: T|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted"
 	FLAGS --ltl-self-check-steps 0 NO_TRACE REQUIRES ltlsynt bv)
@@ -114,7 +114,7 @@ add_repl_test(refuses_like_run-valid_generated_marker_unchecked
 # specification is checked. Before: T with the check off, the internal
 # error with it on. The free variable y is refused first, by `run` and by
 # every command that decides, sat and valid in words of their own.
-set(_program_set_prefix "G(w_psfoo[t]:bv[2] = y:bv[2]) && G(o__warmup[t]:bv[2] = {1}:bv[2])")
+set(_program_set_prefix "G(w_psfoo[t]:bv[2] = y:bv[2]) && G(o__ltl_s1[t]:bv[2] = {1}:bv[2])")
 set(_refuses_like_run_free_y "y is a free variable: write <:y> for an uninterpreted constant[^\n]*")
 foreach(cmd realizable unrealizable_core)
 	add_refuses_like_run_test(${cmd}_program_set_prefix ${cmd}
@@ -137,19 +137,19 @@ add_refuses_like_run_test(realizable_program_set_prefix_unchecked realizable
 # calls it. Before: realizable answered T, and `run` ran in the REPL what
 # it refuses from a file.
 add_refuses_like_run_test(realizable_definition_in_input realizable
-	"g(v:sbf) := o__warmup[t]:sbf = v. G(o1[t]:sbf = 0)"
-	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
+	"g(v:sbf) := o__ltl_s1[t]:sbf = v. G(o1[t]:sbf = 0)"
+	"Stream name uses a reserved internal prefix \\(name=o__ltl_s1\\)"
 	REQUIRES bv sbf)
 add_repl_test(refuses_like_run-definition_entered
-	"g(v:sbf) := o__warmup[t]:sbf = v. realizable G(o1[t]:sbf = 0)."
-	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)\n(.*\n)?%1: T\n"
+	"g(v:sbf) := o__ltl_s1[t]:sbf = v. realizable G(o1[t]:sbf = 0)."
+	"Stream name uses a reserved internal prefix \\(name=o__ltl_s1\\)\n(.*\n)?%1: T\n"
 	FAIL_REGEX "\\[1\\] g|%1: F|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted"
 	NO_TRACE REQUIRES sbf)
 # The AIGER export checks its input as written, before simplification
 # folds the reserved name away. Before: it wrote the circuit.
 add_raw_repl_test(refuses_like_run-aiger_checks_input_as_written
-	"d=$(mktemp -d) && cd $d && printf 'G((o__warmup[t]:bv[1] = o__warmup[t]:bv[1]) && o1[t]:bv[1] = i1[t]:bv[1]).\\n' | ${TAU_RUN} gen --aiger -; ls $d; rm -rf $d"
-	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
+	"d=$(mktemp -d) && cd $d && printf 'G((o__ltl_s1[t]:bv[1] = o__ltl_s1[t]:bv[1]) && o1[t]:bv[1] = i1[t]:bv[1]).\\n' | ${TAU_RUN} gen --aiger -; ls $d; rm -rf $d"
+	"Stream name uses a reserved internal prefix \\(name=o__ltl_s1\\)"
 	FAIL_REGEX "generated:|a[.]aag|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 

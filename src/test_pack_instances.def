@@ -146,7 +146,6 @@ TAU_TEST_PACK_LIB(0, idni::diagnostics::result<tref> normalizer<test_node_t >(rr
 TAU_TEST_PACK_LIB(7, idni::diagnostics::result<tref> normalizer<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> nso_rr_apply<test_node_t >(rr<test_node_t > const&))
 TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> pack_widen_arithmetic<test_node_t, tref>(tref))
-TAU_TEST_PACK_LIB(7, idni::diagnostics::result<tref> pin_written_warm_ups<test_node_t >(tref))
 TAU_TEST_PACK_INST(4, idni::diagnostics::result<tref> rec_term_boole_decomposition<test_node_t >(tref, std::vector<tref, std::allocator<tref> > const&, size_t, bool))
 TAU_TEST_PACK_LIB(5, idni::diagnostics::result<tref> rec_term_boole_decomposition<test_node_t >(tref, std::vector<tref, std::allocator<tref> > const&, size_t, bool, std::vector<std::unordered_map<tref, tref, std::hash<tref>, std::equal_to<tref>, std::allocator<std::pair<tref const, tref> > >, std::allocator<std::unordered_map<tref, tref, std::hash<tref>, std::equal_to<tref>, std::allocator<std::pair<tref const, tref> > > > >&))
 TAU_TEST_PACK_LIB(4, idni::diagnostics::result<tref> rec_term_boole_decomposition_step<test_node_t >(tref, std::vector<tref, std::allocator<tref> > const&, size_t, bool, std::vector<std::unordered_map<tref, tref, std::hash<tref>, std::equal_to<tref>, std::allocator<std::pair<tref const, tref> > >, std::allocator<std::unordered_map<tref, tref, std::hash<tref>, std::equal_to<tref>, std::allocator<std::pair<tref const, tref> > > > >&))

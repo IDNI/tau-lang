@@ -26,6 +26,8 @@ the work is to do better than writing out 2^k elements.
 | file | job |
 |---|---|
 | `so_link` | brings a parsed formula into the form below, before types are inferred |
+| `so_points` | points of a table and the expansion at the corners reached by the arguments |
+| `so_coefficients` | one table for all occurrences of a function in a Tau tree |
 | `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
 | `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
@@ -131,15 +133,22 @@ not time, so the same formula takes the same way on every machine. When it is
 spent, the coefficients are written out and the formula goes on. The budgets in
 `elimination_options` choose a method and never refuse a formula.
 
-**What is refused depends on the features of a formula, never on how hard it
-is.** At most 16 arguments, no streams of functions, no function given to a
-definition, no function shared by all steps (`ex f always ...`), only over Boolean
-algebras. None of these looks at a
-negation, at `ex` against `all`, or at what stands beside the quantifier. So
-whatever Tau accepts, it accepts under `!`, `&&` and `||` as well, and
-specifications with function quantifiers still form a Boolean algebra as values
-of type `tau`. A limit on the size of the coefficients once broke this: a formula
-could be accepted alone and refused in a conjunction.
+**The number of arguments is independent of the method.** The linker
+records the arity. A rule that uses only the calls need never enumerate a
+table. When a table is needed, `at_corners` follows just one branch at an
+argument that is already 0 or 1. The key is a vector of bits, one per
+argument. The calls of one function share a coefficient at each point.
+A complete table can still cost 2^k elements.
+
+**The position of the quantifier determines when the choice is made.**
+After type inference, `expand_functions` writes a function bound across
+time over its coefficients at the same quantifier. The temporal passes
+then see elements held across steps. For `sbf[n]` each coefficient is 0
+or 1. This condition restricts the witnesses of `ex` and the instances of
+`all`. An applied `sbf` already denotes a single element.
+
+Functions require Boolean algebras. Streams of functions and passing a
+function to a definition are unsupported.
 
 **A free function follows the same rule as a free element.** Decisions and runs
 require a closed formula. `spec_free_variables` collects the free names together
@@ -166,8 +175,13 @@ bitvector values are compared as unsigned numbers, as single values are.
 `x2`, ... are the arguments and other letters stay, which is what applying a
 written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
 `ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
-Such a formula is not worked out yet, so this case is refused where one has to
-come back (free variables, streams) and accepted in closed formulas and in `solve`.
+The first application in the answer carries the type, `a:sbf(0) = a(1)`.
+An element or stream read from outside the block has fixed values at
+these points. A bound element has a variable at each point. Only a
+shared bound value carries the split from one atom to another. A term
+outside the block can itself be read at the points. Inside a term the
+translation leaves intact, the tree expansion reads each coefficient
+with the argument letters set to zero.
 
 **Functions that stand in each other's bounds leave together.** In
 `all x f(x) ^ g(x) = x` both bounds of f hold `g(x)`. Taken one after the other, each
@@ -225,12 +239,10 @@ function nothing is written twice, and they leave one by one.
 
 ## What is missing
 
-- Past the first two rules `sbf[k]` always costs 2^k variables. From about eight
-  arguments on it is slow even for a question about two points, where `bf[k->1]` is fast.
+- A call of `sbf[k]` with k varying arguments can still reach all 2^k
+  coefficients.
 - Over a finite algebra the solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
-- One function for all steps, streams whose values are functions, and functions given
-  to definitions.
 - Constraints that fall into the easy classes of propositional logic (two literals
   per clause, parity) are not recognized. They go the general way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
@@ -243,7 +255,8 @@ function nothing is written twice, and they leave one by one.
   algebras with one to a few atoms (`tests/unit/second_order_oracle.h`).
 - `tests/second_order_oracle/`: a second oracle, written apart from the code in
   Python, that generates the `test_repl-second_order_independent_*` cases.
-- `test_repl-second_order.cmake`: the commands as a user types them.
+- `test_repl-second_order.cmake` and `tests/repl/regressions/function_values.txt`
+  ask the commands as a user types them.
 
 A rule that is wrong only over two atoms, or only with two functions, passes
 hand-made examples. Add a rule together with a random family for the oracle.

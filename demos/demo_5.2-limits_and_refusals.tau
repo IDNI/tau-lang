@@ -21,14 +21,14 @@ n a1 b1 | a2 b2
 set memory-limit 0
 
 # Tau keeps some stream names for streams of its own: the names that start
-# with w_, o__ltl_s, o__ltl_ms, o__ltl_ctr, _e or _f, and the name o__warmup.
+# with w_, o__ltl_s, o__ltl_ms, o__ltl_ctr, _e or _f.
 # A stream definition refuses them, and so do run, sat and the other
 # commands that take a specification, before any verdict:
 
 w_a:bv[1] := in console
-o__warmup:bv[1] := out console
+o__ltl_s1:bv[1] := out console
 run always o__ltl_s1[t]:bv[1] = 1
-sat always o__warmup[t]:bv[1] = 1
+sat always o__ltl_s1[t]:bv[1] = 1
 
 # A head that repeats a variable is matched by the text of the arguments of
 # a call (demo_1.7). A call whose argument holds a variable is refused, since

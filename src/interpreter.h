@@ -2352,6 +2352,12 @@ template <NodeType node>
 result<interpreter<node>> interpreter_from_spec(tau_spec<node>& spec,
 	const interpreter_options& options, bool started);
 
+/// The same for a formula. With @p started its reads before step 0 are
+/// prepared already, as in a specification that Tau has compiled.
+template <NodeType node>
+result<interpreter<node>> interpreter_from_formula(tref spec,
+	const interpreter_options& options, bool started);
+
 /// The same application of the definitions gives the rules a revision
 /// reads and the formula a strategy plays.
 template <NodeType node>

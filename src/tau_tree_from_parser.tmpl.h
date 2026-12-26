@@ -1259,12 +1259,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				x = get(node(tau_parser::type, dict("bf"), is_term,
 					ba_type), ch);
 				// bf<B>[n->k] is the type of k functions with one name
-				const uint64_t k = outputs ? m_get(outputs).data() : 1;
-				constexpr uint64_t most = second_order::max_arguments;
-				if (k < 1 || k > most) r.error(code::invalid_argument,
-					"in bf<B>[n->k] the number k of values is from 1 to "
-						+ std::to_string(most),
-					{{label::value, parse_tree::get(outputs).get_terminals()}});
+				const uint64_t k = outputs ? checked_count(outputs) : 1;
+				if (outputs && !m_get(outputs).data())
+					r.error(code::invalid_argument, "in bf<B>[n->k] "
+						"the number k of values is at least 1");
 				else if (k > 1 && !base) r.error(code::invalid_argument,
 					"a function with several values names its algebra, as in "
 						"bf<sbf>[2->" + std::to_string(k) + "]");

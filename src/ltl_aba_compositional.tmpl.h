@@ -160,6 +160,22 @@ trefs ltl_output_groups(tref fm) {
 	int_t start = 0;
 	for (tref clause : clauses) if (is_always(clause))
 		start = std::max(start, skeleton_clause_start<node>(clause));
+	const tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+		tau::get_num(static_cast<size_t>(start)));
+	// Whether the always statement of the body @p b starts there by itself: it
+	// reads as far back, says so by a time constraint, or reads no step that
+	// moves and holds at every step or at none.
+	auto starts = [&](tref b) {
+		return body_max_lookback<node>(b) >= start
+			|| std::ranges::any_of(get_dnf_wff_clauses<node>(b),
+				[&](tref d) {
+					const auto bound = time_bound_of<node>(d);
+					return bound && bound->upper
+						&& bound->cut >= static_cast<uint64_t>(start);
+				})
+			|| (!reads_step(b) && std::ranges::all_of(io_vars(b),
+				is_io_initial<node>));
+	};
 	// A piece is a clause, or a conjunct of the body of an always clause,
 	// which then starts with the always part.
 	struct piece { tref fm; bool in_always; };
@@ -168,8 +184,7 @@ trefs ltl_output_groups(tref fm) {
 		// A clause outside any temporal operator reads fixed steps only,
 		// which hold at every step or at none. One that also reads the
 		// step in a time constraint would be asked from step 0 as a part
-		// of its own, with no stream to start it with the always part:
-		// the conjunction is decided whole.
+		// of its own: the conjunction is decided whole.
 		if (!tau::get(clause).find_top(is_temporal_quantifier<node>)) {
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
@@ -184,8 +199,8 @@ trefs ltl_output_groups(tref fm) {
 			conjuncts);
 		for (tref c : conjuncts) pieces.push_back({ c, true });
 	}
-	// The pieces joined by a shared output or a shared constant; inputs and
-	// the warm-up marker of pin_written_warm_ups join none.
+	// The pieces joined by a shared output or a shared constant; inputs join
+	// none.
 	std::vector<size_t> parent(pieces.size());
 	std::iota(parent.begin(), parent.end(), 0);
 	auto find = [&](size_t i) {
@@ -193,19 +208,12 @@ trefs ltl_output_groups(tref fm) {
 		return i;
 	};
 	std::map<std::string, size_t> owner;
-	std::vector<bool> marker_only(pieces.size(), false);
 	for (size_t i = 0; i < pieces.size(); ++i) {
-		bool marker_read = false, other_read = false;
 		for (tref v : io_vars(pieces[i].fm)) {
-			const std::string name = get_var_name<node>(v);
-			if (name == "o__warmup") { marker_read = true; continue; }
-			other_read = true;
 			if (tau::get(v).is_input_variable()) continue;
-			auto [it, fresh] = owner.emplace(name, i);
+			auto [it, fresh] = owner.emplace(get_var_name<node>(v), i);
 			if (!fresh) parent[find(i)] = find(it->second);
 		}
-		// a piece that is the marker alone gives way to the anchor below
-		marker_only[i] = pieces[i].in_always && marker_read && !other_read;
 		const auto rigid = rigid_names<node>(pieces[i].fm);
 		if (!rigid) return {};
 		for (const auto& name : *rigid) {
@@ -215,8 +223,7 @@ trefs ltl_output_groups(tref fm) {
 		}
 	}
 	std::map<size_t, std::vector<size_t>> groups;
-	for (size_t i = 0; i < pieces.size(); ++i)
-		if (!marker_only[i]) groups[find(i)].push_back(i);
+	for (size_t i = 0; i < pieces.size(); ++i) groups[find(i)].push_back(i);
 	if (groups.size() < 2) return {};
 	use_hooks_guard<node> hooks_off(false);
 	auto conjunction = [](const trefs& fms) {
@@ -231,23 +238,8 @@ trefs ltl_output_groups(tref fm) {
 		for (size_t i : members) {
 			const piece& p = pieces[i];
 			if (!p.in_always) { part.push_back(p.fm); continue; }
-			// A piece starts with the always part: the anchor of its
-			// lookback on one of its streams starts it there. A piece
-			// with no stream at a relative step has none to anchor.
-			// Reading fixed steps only, it holds at every step or at
-			// none. Reading the step in a time constraint, it would be
-			// asked from step 0, where `[t >= 1]` fails though the
-			// always part starts later: the conjunction is decided whole.
-			// The Tau fixpoints fold the anchor, so a part they decide
-			// has its warm-up pinned first (decide_ltl_aba_realizable).
-			tref b = p.fm;
-			if (body_max_lookback<node>(b) < start) {
-				if (tref a = lookback_anchor<node>(b, start))
-					b = tau::build_wff_and(b, a);
-				else if (tau::get(b).find_top(is<node, tau::constraint>))
-					return {};
-			}
-			part.push_back(tau::build_wff_always(b));
+			part.push_back(tau::build_wff_always(starts(p.fm) ? p.fm
+				: tau::build_wff_or(before, p.fm)));
 		}
 		out.push_back(conjunction(part));
 	}
@@ -293,7 +285,7 @@ trefs ltl_copies_over_time(tref fm) {
 	for (tref v : io_vars(fm)) {
 		const std::string name = get_var_name<node>(v);
 		if (is_ltl_guard_stream(name) || is_program_set_stream(name)
-			|| name == "o__warmup" || forward_offset<node>(v) > 0
+			|| forward_offset<node>(v) > 0
 			|| (is_io_initial<node>(v)
 				&& get_io_time_point<node>(v) < 0)) return {};
 	}

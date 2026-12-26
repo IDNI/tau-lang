@@ -2264,10 +2264,4 @@ TEST_SUITE("Tau API - tref - argument guards (single pair)") {
 		CHECK(!r2.has_value());
 		CHECK(report_has_code(r2.report(), code::invalid_argument));
 	}
-
-	TEST_CASE_FIXTURE(api_fixture, "pin_main refuses a null tree") {
-		auto r = tau_api::pin_main(static_cast<tref>(nullptr));
-		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::invalid_argument));
-	}
 }
