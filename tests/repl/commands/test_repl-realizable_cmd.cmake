@@ -1685,26 +1685,24 @@ add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c>[:a-z]*\\[?[0-9]*\\]? := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
 	FAIL_REGEX "<:c>[:a-z]*\\[?[0-9]*\\]? := .*<:c>[:a-z]*\\[?[0-9]*\\]? := |<:d>[:a-z]*\\[?[0-9]*\\]? := .*<:d>[:a-z]*\\[?[0-9]*\\]? := |<:c>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c>[:a-z]*\\[?[0-9]*\\]? := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
-# Under the least-model rule an sbf value other than 0 that the condition
-# does not force is the least in the canonical order of sbf values over
-# the atoms of the condition (choose_constant_values): of a and b, b, which
-# leaves out the row a b' that a takes in. The cases below pin it in every
-# session.
+# Of a and b neither is the least, and none is above both: which of them is taken
+# follows from the condition as it is written (README, Uninterpreted constants), and
+# the cases below pin that it is the same one, a, in every session.
 # 5: the value is a function of the specification: fresh, after other
 # commands, whatever the order of independent conjuncts. Renamed, the
 # value moves with the name the solver gives the default.
 add_multiline_repl_test(realizable_cmd-constant_value_fresh
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_primed
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 	STDIN "{de}:sbf.\\n{b}:sbf.\\nrun 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_conjunct_order
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n].*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 	STDIN "run 1 steps G((o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})) && o2[t]:sbf = {de}:sbf).\\nrun 1 steps G(o2[t]:sbf = {de}:sbf && (o1[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b}))).\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|Assertion|Segmentation fault|terminate called")
 add_multiline_repl_test(realizable_cmd-constant_value_renamed
 	"steps G[(]o[^\r\n]*<:a>:bv\\[2\\] &&.*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n].*steps G[(]o[^\r\n]*<:b>:bv\\[2\\] &&.*<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]+<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[2] = <:a>:bv[2] && <:a> != <:b>:bv[2]).\\nrun 1 steps G(o[t]:bv[2] = <:b>:bv[2] && <:b> != <:a>:bv[2]).\\nq\\n"
@@ -1733,17 +1731,16 @@ add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refus
 # function of the specification alone: the same after either primer, and
 # through a history entry, whose printed order follows the session.
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 	STDIN "{a}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
-# (Devel chose a after this primer and b after the other; both take b
-# now, the least of the two.)
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+# (Devel chose a after this primer and b after the other.)
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_b_via_history
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 	STDIN "{b}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps \\045.\\nq\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
-# A value strictly between 0 and 1: the condition names no atom, so the
-# least value is over x1, the splitter of 1: x1', whatever the session met
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+# A value strictly between 0 and 1: none is the least and 1 is not allowed, so it is
+# 1 without the new part x1: x1', whatever the session met
 # before (devel gave a' after {a} and b' after {b}, and x1' in a fresh
 # session).
 foreach(_tag fresh a b)
@@ -1751,7 +1748,7 @@ foreach(_tag fresh a b)
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_takes_the_least_${_tag}
+	add_multiline_repl_test(realizable_cmd-constant_strictly_inside_is_one_in_every_session_${_tag}
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\nq\\n"
 	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
@@ -1871,9 +1868,9 @@ add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant
 # (Both sessions take b, the least of the two values.)
 foreach(_met a b)
 	add_multiline_repl_test(realizable_cmd-constant_value_after_primer_${_met}_via_a_reference_in_a_formula
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n]"
 		STDIN "{${_met}}:sbf.\\nn G(o[t]:sbf = <:c>:sbf && (<:c> = {a} || <:c> = {b})).\\nrun 1 steps (\\045) && G(o2[t]:sbf = 0).\\nq\\nq\\n"
-	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "UNKNOWN|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 endforeach()
 # The setup refuses a block that reads a constant only when the run holds
 # that constant (the specification as it reaches the run still reads it).
