@@ -4086,6 +4086,50 @@ static std::set<std::string> update_carrying_streams(tref fm) {
 	return carriers;
 }
 
+// A step can pass a rule to u without deciding whether it has a
+// program. For one that needs earlier steps, or whose decision is
+// open, carry its normal form (tau_ba::run_update). The revision
+// can refuse it without losing the step that wrote it.
+template <NodeType node>
+tref interpreter<node>::carried_update(tref var, tref value,
+	std::optional<std::set<std::string>>& carriers) const
+{
+	const auto& c = tau::get(tau::trim(value));
+	if (!c.is_ba_constant() || !is_tau_type<node>(ctx.type_of(var))) return value;
+	const auto constant = c.get_ba_constant_shared();
+	return std::visit([&](const auto& x) -> tref {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (!is_tau_ba_v<BA>) return value;
+		else {
+			if (x.run_update || !x.nso_rr.main) return value;
+			// A bare T or F needs no history and no decision. In
+			// particular a row of F need not walk the running rules.
+			const tref main = x.nso_rr.main->get();
+			if (!x.term && x.nso_rr.rec_relations.empty()
+				&& (tau::get(main).equals_F() || tau::get(main).equals_T()))
+					return value;
+			if (!carriers) carriers = update_carrying_streams<node>(current_spec_fm());
+			if (!carriers->contains(get_var_name<node>(tau::trim(var)))) return value;
+			auto marked = node::ba::as_run_update(*constant);
+			if (!marked) {
+				// A quantifier that stays over time may still have a
+				// verdict from the rest of the formula. Keep it if so.
+				auto open = [](tref fm) { return tau::get(fm).find_top(
+					is_quantifier_kept_over_time<node>) != nullptr; };
+				if (!open(main) && std::ranges::none_of(
+					x.nso_rr.rec_relations, [&](const auto& rule) {
+						return open(rule.second->get()); }))
+					return value;
+				if (normalize_ba<node>(value).has_value()) return value;
+				marked.emplace(std::in_place_type<BA>, x, true);
+			}
+			LOG_DEBUG << "An update the run carries: " << LOG_FM(var);
+			return build_bf_ba_constant<node>(*marked,
+				get_ba_type_id<node>(tau_type<node>()));
+		}
+	}, *constant);
+}
+
 // Whether the value of the tau stream @p name at a step reaches the update
 // stream `u` of @p fm at that step only: every atom reads the tau streams it
 // flows through (update_carrying_streams) at the current step, or all of them at
@@ -4217,52 +4261,12 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	output_prefer_constants_scope<node> prefer_values(
 		std::move(preferred_points));
 
-	// A step can pass a rule to u without deciding whether it has a
-	// program. For one that needs earlier steps, or whose decision is
-	// open, carry its normal form (tau_ba::run_update). The revision
-	// can refuse it without losing the step that wrote it.
-	std::optional<std::set<std::string>> carriers;
-	auto carried = [&](tref var, tref value) -> tref {
-		if constexpr (!pack_has_tau_ba_v<node>) return value;
-		else {
-			const auto& c = tau::get(tau::trim(value));
-			if (!c.is_ba_constant() || ctx.type_of(var)
-				!= get_ba_type_id<node>(tau_type<node>()))
-				return value;
-			if (!carriers) carriers =
-				update_carrying_streams<node>(current_spec_fm());
-			if (!carriers->contains(get_var_name<node>(tau::trim(var))))
-				return value;
-			const auto constant = c.get_ba_constant_shared();
-			auto marked = node::ba::as_run_update(*constant);
-			// A quantifier that stays over time may still have a
-			// verdict from the rest of the formula. Keep that verdict
-			// whenever ordinary normalization succeeds.
-			if (!marked) std::visit([&](const auto& x) {
-				using BA = std::decay_t<decltype(x)>;
-				if constexpr (is_tau_ba_v<BA>) {
-					auto open = [](tref fm) {
-						return fm && tau::get(fm).find_top(
-							is_quantifier_kept_over_time<node>); };
-					if (x.run_update || !x.nso_rr.main) return;
-					if (!open(x.nso_rr.main->get()) && std::ranges::none_of(
-						x.nso_rr.rec_relations, [&](const auto& rule) {
-							return open(rule.second->get()); })) return;
-					if (!normalize_ba<node>(value).has_value())
-						marked.emplace(std::in_place_type<BA>, x, true);
-				}
-			}, *constant);
-			if (!marked) return value;
-			LOG_DEBUG << "An update the run carries: " << LOG_FM(var);
-			return build_bf_ba_constant<node>(*marked,
-				get_ba_type_id<node>(tau_type<node>()));
-		}
-	};
 	// Continue through the lookback and the fixed or time-constrained
 	// first steps even when no stream supplied an input.
 	const bool auto_continue = !values.empty() || time_point < formula_time_point
 		|| time_point < last_unasked_step();
 	// Save inputs in memory
+	std::optional<std::set<std::string>> carriers;
 	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
@@ -4275,7 +4279,9 @@ interpreter<node>::take_step_(const assignment<node>& values,
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
 		TAU_TRY(tref read, read_input_constants(value));
-		memory[var] = carried(var, read);
+		if constexpr (pack_has_tau_ba_v<node>)
+			read = carried_update(var, read, carriers);
+		memory[var] = read;
 	}
 	inputs_from_text_.clear();
 	inputs_texts_.clear();

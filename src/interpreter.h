@@ -2121,6 +2121,11 @@ private:
 	/// run no longer keeps (decide_missing_reads_).
 	void refuse_missing_read_(report& to, const decided_reads& reads);
 
+	/// Mark an input that needs its decision left to the revision. Find
+	/// the streams that reach u only once per step, and only if needed.
+	tref carried_update(tref var, tref value,
+		std::optional<std::set<std::string>>& carriers) const;
+
 	/// Both callers have opened whole_or_nothing. Only the stream
 	/// reader has already looked for the specification input.
 	result<step_result> take_step_(const assignment<node>& values,
