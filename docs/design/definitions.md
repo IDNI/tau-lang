@@ -120,9 +120,11 @@ one that can, gets `T`, or `0` where a value stands. A read inside such a call d
 by hand nobody could write that text, since it has no end, so there is nothing to compare with.
 Names and indexes tell of most calls that they cannot come back. For the others the rules are
 followed that take the call and those in its body (`can_come_back`): with `a(x, x) := x = 0` and
-`a(x, y) := a(x, y)` the text of `a(0, 0)` ends, and that of `a(0, 1)` does not. A rule that is
-met again at the same indexes counts as a circle, whatever its arguments are by then. So the
-walk ends, and a call that would end after such a second visit gets `T` too.
+`a(x, y) := a(x, y)` the text of `a(0, 0)` ends, and that of `a(0, 1)` does not. A call is met
+again when its rule is, at the same indexes. The arguments count only where a head that repeats
+a parameter is on the way back: with `a(x, x) := x = 0` and `a(x, y) := a(x - {1}, y)` the call
+`a({2}, {0})` ends, since `a({1}, {0})` is another call. An argument whose value is not known
+tells no call from another.
 
 Every other call gets its body, also when it has no say. With `a():sbf := o1[t-1]` the question
 `sat G (a() = a())` is refused like `sat G (o1[t-1]:sbf = o1[t-1]:sbf)`.
@@ -209,6 +211,8 @@ stores a formula, leaves a call that can come back to itself as it stands
 
 The rounds go from the outside in, and each writes out only what the round before brought in.
 The evaluation expands the same calls a second time, with folding (`expand_until_settled`).
+Over finite traces nothing may be folded where a call reads another step, until each comparison
+has its constraint. There the evaluation takes this text too.
 
 ## Which recurrences are allowed
 

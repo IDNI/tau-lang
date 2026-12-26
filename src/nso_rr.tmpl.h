@@ -1601,6 +1601,20 @@ bool has_partial_body(const rewriter::rules& rules) {
 	});
 }
 
+// The call @p c with its bound variables numbered in the order they appear in it:
+// with `p(x) := ex y p(y)` each round asks the same call.
+template <NodeType node>
+tref bound_by_order(tref c) {
+	using tau = tree<node>;
+	subtree_map<node, tref> numbered;
+	for (tref v : tau::get(c).select_all(is<node, tau::variable>))
+		if (is_bound_var_name(get_var_name<node>(v)))
+			numbered.try_emplace(v, tau::build_variable(
+				std::to_string(numbered.size()),
+				tau::get(v).get_ba_type()));
+	return rewriter::replace<node>(c, numbered);
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until no rule takes a call.
@@ -1609,10 +1623,12 @@ bool has_partial_body(const rewriter::rules& rules) {
  *  one alone (`a(x) := a(x).`), is a cycle. It is no result: the formula
  *  reached would still hold unexpanded calls, which looks like a real answer
  *  to every caller, so it is an error that blames the definitions, as in
- *  expand_defs_until_settled. So is a call left of which the arguments do not
- *  tell the rule (rule_fit::open), unless @p keep_open. An expansion that keeps
- *  growing never repeats a state: it runs until a limit of the
- *  command is reached (global_limits.h).
+ *  expand_defs_until_settled. So is one whose calls come back while the formula
+ *  grows around them, `p(x) := ex y p(y)`: as in call_writer, a call that ends does so
+ *  in fewer rounds than there are different calls. So is a call left of which the
+ *  arguments do not tell the rule (rule_fit::open), unless @p keep_open. An expansion
+ *  that asks new calls for ever runs until a limit of the command is reached
+ *  (global_limits.h).
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
@@ -1632,6 +1648,8 @@ result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 	// builds and does not fold with the hooks off, and up to repeated
 	// operands of a chain (expansion_state)
 	std::unordered_set<tref> visited{ expansion_state<node>(fm) };
+	subtree_map<node, tref> asked; // the calls of all rounds, each as it came first
+	size_t idle = 0;               // the rounds in a row without a new one
 	for (;;) {
 		check_limits();
 		const expansion_round round = expand_once<node>(rules, fm);
@@ -1647,6 +1665,19 @@ result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 		}
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
+		const trefs calls = tree<node>::get(fm).select_top([&rules](tref n) {
+			return !rules.candidates(n).empty(); });
+		if (calls.empty()) continue;
+		const size_t known = asked.size();
+		bool renamed = false;
+		for (tref c : calls) {
+			const tref state = expansion_state<node>(c);
+			renamed |= !tree<node>::subtree_equals(state, asked.try_emplace(
+				bound_by_order<node>(state), state).first->second);
+		}
+		idle = asked.size() == known ? idle + 1 : 0;
+		if (idle > asked.size())
+			return definition_expansion_cycles<node>(calls.front(), renamed);
 	}
 }
 
@@ -1733,7 +1764,7 @@ struct call_writer {
 					const tref asked =
 						expansion_state<node>(folded(c, true));
 					const tref before = states.try_emplace(
-						bound_by_order(asked), asked).first->second;
+						bound_by_order<node>(asked), asked).first->second;
 					if (idle > states.size())
 						return definition_expansion_cycles<node>(c,
 							!tau::subtree_equals(asked, before));
@@ -1768,8 +1799,6 @@ private:
 	const expansion_rules<node>& rules;
 	const bool circles;
 	subtree_map<node, bool> endless; // by the call, whether it can come back
-	// the rules that can_come_back is following, each with the indexes of its call
-	std::vector<std::pair<size_t, tref>> above;
 	std::set<uint64_t> free_names; // of the bodies
 	// Whether a comparison can read a step that does not exist. What reads another
 	// step is folded only beside T or F then.
@@ -1810,48 +1839,76 @@ private:
 		return post_order<node>(n).apply_unique(fold, enter);
 	}
 
-	// The call @p c with its bound variables numbered in the order they appear in it:
-	// with `p(x) := ex y p(y)` each round asks the same call.
-	static tref bound_by_order(tref c) {
-		subtree_map<node, tref> numbered;
-		for (tref v : tau::get(c).select_all(is<node, tau::variable>))
-			if (is_bound_var_name(get_var_name<node>(v)))
-				numbered.try_emplace(v, tau::build_variable(
-					std::to_string(numbered.size()),
-					tau::get(v).get_ba_type()));
-		return rewriter::replace<node>(c, numbered);
-	}
-
 	static subtree_set<node> set_of(const trefs& ns) {
 		return subtree_set<node>(ns.begin(), ns.end());
 	}
 
+	// Whether a call of @p sig comes back by way of a head that repeats a parameter, so
+	// that its arguments tell whether it does.
+	bool told_by_arguments(const rr_sig& sig) const {
+		auto any_head = [this](const rr_sig& from, auto&& holds) {
+			return std::ranges::any_of(rules_reached<node>(
+				std::vector<rr_sig>{ from }, rules.ordered),
+				[&](const rewriter::rule& rule) { return holds(
+					unwrap_to_ref<node>(rule.first->get())); });
+		};
+		return any_head(sig, [&](tref h) { return !takes_any_arguments<node>(h)
+			&& any_head(get_rr_sig<node>(h), [&](tref back) {
+				return get_rr_sig<node>(back) == sig; }); });
+	}
+
+	// The value of the argument @p a, or nullptr where it is not known.
+	tref known_value(tref a) const {
+		if (tau::get(a).find_top(is<node>({ tau::variable, tau::capture,
+			tau::ref }))) return nullptr;
+		const tref v = folded(a, true);
+		const auto& t = tau::get(v);
+		// two texts of one program are not told to be one value here
+		return t.get_ba_type() != tau_type_id<node>() || t.equals_0()
+			|| t.equals_1() ? v : nullptr;
+	}
+
 	// Whether writing out @p c may have no end. Where names and indexes leave it
-	// open, the rules are followed that take the call and those in its body: it
-	// has an end unless one of them is met again at its indexes.
+	// open, the rules are followed that take the call and those in its body, round
+	// by round: more rounds than different calls have met one of these again. Calls
+	// differ in their rule, their indexes and, where the arguments tell, the values
+	// known of these.
 	bool can_come_back(tref c, expansion_pass<node>& pass) {
 		if (!circles) return false;
-		if (const auto it = endless.find(c); it != endless.end())
-			return it->second;
-		bool back = calls_can_come_back<node>(
-			rr<node>(rules.ordered, tau::geth(c)));
-		if (back) if (const auto taken = pass.rule_of(c);
-			taken.fit == rule_fit::takes)
-		{
-			const tref at = tt(unwrap_to_ref<node>(c)) | tau::offsets | tt::ref;
-			back = std::ranges::any_of(above, [&](const auto& a) {
-				return a.first == taken.rule && (!at
-					|| tau::subtree_equals(a.second, at)); });
-			if (!back) {
-				above.emplace_back(taken.rule, at);
-				back = std::ranges::any_of(calls(taken.body),
-					[&](tref b) { return can_come_back(b, pass); });
-				above.pop_back();
+		const auto [it, fresh] = endless.try_emplace(c, false);
+		if (!fresh) return it->second;
+		auto by_name = [this](tref b) { return calls_can_come_back<node>(
+			rr<node>(rules.ordered, tau::geth(b))); };
+		if (!by_name(c)) return false;
+		std::set<std::pair<size_t, trefs>> met;
+		trefs walked;
+		size_t rounds = 0;
+		for (trefs now{ c }; !now.empty(); ++rounds) {
+			check_limits();
+			if (rounds > met.size()) return it->second = true;
+			std::set<std::pair<size_t, trefs>> here;
+			trefs next;
+			for (tref b : now) {
+				const auto taken = pass.rule_of(b);
+				if (taken.fit != rule_fit::takes) {
+					if (by_name(b)) return it->second = true;
+					continue;
+				}
+				const tref ref = unwrap_to_ref<node>(b);
+				const tref at = tt(ref) | tau::offsets | tt::ref;
+				trefs known{ at ? tau::trim_right_sibling(at) : at };
+				if (told_by_arguments(get_rr_sig<node>(ref)))
+					for (tref a : ref_arg_terms<node>(ref))
+						known.push_back(known_value(a));
+				if (!here.emplace(taken.rule, known).second) continue;
+				met.emplace(taken.rule, known);
+				walked.push_back(b);
+				std::ranges::copy(calls(taken.body), std::back_inserter(next));
 			}
+			now = std::move(next);
 		}
-		// below another call a yes can come from the rules above alone
-		if (!back || above.empty()) endless.emplace(c, back);
-		return back;
+		for (tref b : walked) endless.try_emplace(b, false);
+		return false;
 	}
 
 	// What a round puts in place of the call @p c: the body of the rule that takes
@@ -2082,9 +2139,17 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate(rr_.main->get());
 	}));
-	// Substitute function and recurrence relation definitions.
+	// Substitute function and recurrence relation definitions. A recursion ends
+	// where a call has no say, and a formula of which nothing is folded over finite
+	// traces does not tell: the writer of the text does.
+	auto expand = [&](tref fm) {
+		return finite && !tau::use_hooks && !rules->partial
+			? calls_written_out<node>(rr<node>(nso_rr.rec_relations,
+				tau::geth(fm)))
+			: expand_until_settled<node>(*rules, fm);
+	};
 	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
-		return expand_until_settled<node>(*rules, main);
+		return expand(main);
 	}));
 	// The fixpoint pass above saw only the calls written in the main
 	// formula. A call that a definition body brings in (`p(y) := h(y)` for
@@ -2107,7 +2172,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			if (again == new_main || !seen.insert(
 				expansion_state<node>(again)).second) break;
 			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
-				return expand_until_settled<node>(*rules, again);
+				return expand(again);
 			}));
 			seen.insert(expansion_state<node>(new_main));
 		}

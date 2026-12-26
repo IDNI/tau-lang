@@ -896,6 +896,16 @@ TEST_SUITE("the text of a formula with calls") {
 		CHECK(text(s + "0 = 0 || sa(y, y).") == text("0 = 0 || y = 0."));
 		CHECK(text(s + "0 = 0 || sb(y).") == text("0 = 0 || y = 0."));
 		CHECK(text(s + "0 = 0 || sa(0, 1).") == text("0 = 0 || T."));
+		// a rule is met again with other values: (0, 1, 0, 0), (1, 0, 0, 1)
+		// and (0, 0, 1, 0)
+		const std::string q = "sc(x, x, y, z) := x = 0. "
+			"sc(x, y, z, w) := sc(y, z, w, w'). ";
+		CHECK(text(q + "0 = 0 || sc(0, 1, 0, 0).") == text("0 = 0 || 0 = 0."));
+		// with the same ones, and with one that no value is known of
+		CHECK(text("se(x, x) := x = 0. se(x, y) := se(x'', y''). "
+			"0 = 0 || se(0, 1).") == text("0 = 0 || T."));
+		CHECK(text("sf(x, x, y) := x = 0. sf(x, y, z) := sf(x, y, z'). "
+			"0 = 0 || sf(0, 1, v).") == text("0 = 0 || T."));
 	}
 
 	TEST_CASE("a call without a say gets no body where the text has no end") {

@@ -425,11 +425,17 @@ normal_form_of_a_quantifier_over_time_keeps_step_zero
 	> n (ex x:bv[1] always o1[t]:bv[1] = x) && o1[1]:bv[1] = 1
 	> sat %1 && o1[0]:bv[1] = 0
 
-# A read ahead in the text itself still needs its original time scope.
+# The result says itself that o2 is free at step 0, so it can be asked as its text can
+# (README, Lookback initialization).
 normal_form_of_a_quantifier_over_time_with_a_written_shift
-	right refused
+	right T
 	> n (ex x:bv[1] always o1[t]:bv[1] = x) && (always o2[t+1]:bv[1] = 1)
-	> sat %
+	> sat %1 && o2[0]:bv[1] = 0
+
+normal_form_of_a_quantifier_over_time_with_a_written_shift_holds_from_step_1
+	right F
+	> n (ex x:bv[1] always o1[t]:bv[1] = x) && (always o2[t+1]:bv[1] = 1)
+	> sat %1 && o2[1]:bv[1] = 0
 
 # o1 takes both values.
 normal_form_of_all_over_a_goal_can_be_asked
@@ -548,7 +554,6 @@ weak_until_nothing_against_a_start
 	> realizable ((o1[t]:bv[1] = i1[t]:bv[1]) W (F)) && (o1[0]:bv[1] = 0)
 
 core_over_finite_traces_names_only_what_was_written
-	open
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
@@ -619,11 +624,21 @@ explicit_form_of_a_rule_that_looks_back
 
 # As core_over_finite_traces_names_only_what_was_written.
 explanation_over_finite_traces_names_only_what_was_written
-	open
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
 	> explain (F (o9[t]:qint <= 0:qint)) && (F (i9[t+1]:qint > i9[t]:qint))
+
+# Two reads of step t+1, each with a condition of its own.
+core_over_finite_traces_with_two_reads_of_the_next_step
+	right text always F \(o1\[t\+1\]:sbf = i1\[t\]:sbf && i1\[t\+1\]:sbf = 0\)
+	> set ltl-semantics finite
+	> unrealizable_core G F (o1[t+1]:sbf = i1[t]:sbf && i1[t+1]:sbf = 0)
+
+core_that_reads_no_other_step_is_shown_as_typed
+	right text always i1\[t\]:sbf = 0
+	> set ltl-semantics finite
+	> unrealizable_core G (i1[t]:sbf = 0)
 
 # If i1 is 0 again and again, o1 = 1 at these steps; if not, i1 is 1 from some step on.
 strategy_for_the_steps_where_the_input_is_0
@@ -1493,10 +1508,19 @@ starred_read_beside_a_plain_one_that_decides_is_refused
 	> realizable G (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1)
 
 # o1 = 0 and o2 = i1 at every step meets both. The start of the rule of o1 is a time
-# constraint, so the rule of o2 does not have to remember 48 steps.
+# constraint, so the rule of o2 does not have to remember 48 steps. The run is asked below.
 rule_that_reads_far_ahead_beside_another
+	unplayed
 	right T
 	> realizable G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
+
+run_of_a_rule_that_reads_far_ahead_beside_another
+	open
+	flags --time-limit 5
+	right o2 1 0 1
+	input i1 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
 
 # The rule leaves o1[0] free, so its normal form is not `always o1[t] = 0`.
 normal_form_says_where_a_rule_that_reads_ahead_starts
@@ -1798,9 +1822,18 @@ value_of_the_step_is_one_value
 	> realizable G ([t >= 1] -> (a[1] = 1 && b[t] = 0 -> o[t] = 1)) && G ([t >= 1] -> (b[t-1] = 0 && a[1] = 0 -> o[t] = 0))
 
 # From step 4 on the inner goal is still to come: it is met at a later step as well.
+# The run is asked below.
 sometimes_from_a_step_on_of_a_sometimes
+	unplayed
 	right T
 	> sat F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
+
+run_of_a_product_over_five_steps_from_a_step_on
+	open
+	flags --time-limit 5
+	right ends
+	right no time limit reached
+	> run 3 steps F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
 
 # o1 and o2 are 1 at two steps, and never at one.
 sometimes_of_two_sometimes_that_never_meet
