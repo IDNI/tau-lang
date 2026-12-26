@@ -338,7 +338,6 @@ tref int_symbol(tref symbol, bool fold) {
 	const size_t type = ts::type_of(a), n = ts::width(type);
 	const size_t carrier = bv_type_id<node>(n);
 	const bool exact = o.value.ext != 0;
-	const bv m = ts::power(n, n - 1);
 	const size_t nt = o.value.nt;
 	if (nt == tau::bf_cast)
 		return lower_int_extension<node>(a, o.get_ba_type(), exact);
@@ -346,7 +345,7 @@ tref int_symbol(tref symbol, bool fold) {
 	switch (nt) {
 	case tau::bf_min: case tau::bf_max:
 		return ts::cast(ts::plus(ts::op(nt, { ts::order_code(a),
-			ts::order_code(b) }, carrier, exact), m), type);
+			ts::order_code(b) }, carrier, exact), ts::power(n, n - 1)), type);
 	case tau::bf_shr: {
 		tref count = bv_carrier_term<node>(b);
 		if (const auto k = ts::value(count)) {
@@ -906,9 +905,8 @@ struct raiser {
 		// Its operands can themselves be raised operators or extensions.
 		auto l = lower_bv_readings<node>(c);
 		tref lowered = l.has_value() && l.value() ? l.value() : c;
-		const size_t n = ts::width(ts::type_of(c));
-		sum of = sum_of(ts::order_code(lowered));
-		of.add_number(ts::power(n, n - 1), true);
+		// The sum needs the bits, without the bias used for comparisons.
+		const sum of = sum_of(bv_carrier_term<node>(lowered));
 		const long sign = rest.count(key) > 0 ? 1 : -1;
 		if (of.count(key) != 1) return nullptr;
 		for (const auto& p : of.parts) {
