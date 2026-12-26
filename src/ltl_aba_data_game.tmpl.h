@@ -1968,9 +1968,12 @@ std::optional<trefs> finite_elements(size_t tid, size_t max,
 // (solve_data_game_once).
 
 // The widest modular type whose streams take their bits as codes in the
-// first window. A wider one takes a class code there when its comparisons
-// allow one; the window built again gives the bits of a modular type of at
-// most max_code_width bits to its streams when they take no class code.
+// first window, however they are read. A wider one takes a class code there
+// when its comparisons allow one, else its bits when they ask for nothing but
+// whether values are equal and between which constants they lie
+// (width_does_not_matter). The window built again gives the bits of a modular
+// type of at most max_code_width bits to its streams when they take no class
+// code.
 inline constexpr size_t max_blasted_width = 16;
 
 // The widest modular type whose values are codes at all: a code is read as
@@ -2214,6 +2217,39 @@ bool class_code(code_window& w, size_t s,
 	return true;
 }
 
+// Whether the comparisons of @p atoms ask of the values of type @p tid only
+// whether two of them are equal and how one lies to a constant. The constants cut
+// the type into a few ranges, so a game over such values takes as many rounds in a
+// wide type as in a narrow one, and the diagram of a comparison has a few nodes for
+// each bit.
+template <NodeType node>
+static bool width_does_not_matter(const code_window& w, size_t tid,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	auto as_it_stands = [](tref x) {
+		const auto& b = tau::get(x);
+		return b.is(tau::bf) && b.children_size() == 1
+			&& (b.equals_0() || b.equals_1()
+				|| is_child<node, tau::io_var>(b.first())
+				|| tau::get(b.first()).is_ba_constant());
+	};
+	for (const auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_top(is_data_letter<node>)) {
+			const trefs read = tau::get(c).select_top(
+				is_child<node, tau::io_var>);
+			if (std::ranges::none_of(read, [&](tref v) {
+				return w.streams[w.index.at(get_var_name<node>(v))].tid
+					== tid; })) continue;
+			bool equal, flip;
+			if (code_equality<node>(c, equal, flip, true)) continue;
+			if (!is_aba_comparison<node>(c) || read.size() > 1
+				|| !std::ranges::all_of(tau::get(c)[0].get_children(),
+					as_it_stands)) return false;
+		}
+	return true;
+}
+
 // The point of `w` an operand of an order comparison stands for: a slot of
 // an order stream or a constant of the same type; SIZE_MAX for anything
 // else.
@@ -2429,8 +2465,9 @@ std::optional<code_window> make_code_window(
 			if (s.tid == tid && !s.two && !set_modular(s, width)) return false;
 		return true;
 	};
-	// Try the elements, then class codes. In the window built again a
-	// modular type can take its bits if one stream has no class code.
+	// Try the elements, then class codes. Where one stream has no class
+	// code, a modular type can take its bits in the window built again, and
+	// in the first one where its width does not matter.
 	auto value_codes = [&](size_t tid, bool try_sets) {
 		if (auto els = finite_elements<node>(tid, 16, rep)) {
 			for (auto& s : w.streams)
@@ -2444,7 +2481,9 @@ std::optional<code_window> make_code_window(
 			if (class_code<node>(w, s, atoms, rep, preferred)) continue;
 			// Drop partial codes and their conditions before each retry.
 			const size_t m = pack_modular_width<node>(tid);
-			if (!preferred && m && m <= max_code_width) {
+			if (m && m <= max_code_width && (!preferred
+				|| width_does_not_matter<node>(before, tid, atoms)))
+			{
 				w = before;
 				if (modular_type(tid, m)) return true;
 			}

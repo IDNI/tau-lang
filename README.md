@@ -1744,7 +1744,9 @@ uninterpreted constants from that strategy, adds 1 to the count
    well, each value its bits, and the comparisons, bitwise operators, `+`,
    `-`, shifts, `min`, `max` and, while they stay small, `*`, `/`, `%` and
    every floating-point operation circuits over them, and a quantifier inside a
-   proposition ranges over the bits of its variable), or has a dense
+   proposition ranges over the bits of its variable), has such a type of up to 64
+   bits whose values are only compared with each other by `=` and `!=` and with
+   constants (`o1[t]:bv[24] = i1[t-1]`, `i1[t]:bv[24] > {1000}`), or has a dense
    order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of

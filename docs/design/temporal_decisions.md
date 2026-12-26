@@ -121,6 +121,14 @@ has a code (a small type, a bitvector up to 16 bits, a dense order, values read 
 through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
+The 16 bits keep products and long counters out of the first try. Where the values are
+only compared for equality with each other and for their order with constants, neither can
+occur, so a bitvector of up to 64 bits has its code at once (`width_does_not_matter`): the
+diagram of `x > c` has a few nodes for each bit, and the constants cut the type into a few
+ranges, whatever its width. As formulas such games grow with the product of the ranges.
+Whether one specification follows from another with ten thresholds on a `bv[24]` had no end
+that way.
+
 Codes for values read only through equalities need a type with enough values for all
 streams of a window to differ. That is a count, not a question for the solver: an
 atomless algebra has any number of values, as has `str`, an algebra of `m` atoms has
