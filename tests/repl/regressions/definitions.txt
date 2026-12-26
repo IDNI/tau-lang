@@ -5088,7 +5088,7 @@ undefined_calls_of_one_name_in_a_recurrence
 
 # Two rounds that differ and take turns: p(y) and F p(y).
 undefined_call_in_two_rounds_that_take_turns
-	right text %1: F$
+	right F
 	> r[0](y:sbf) := p(y)
 	> r[1](y:sbf) := F p(y)
 	> r[n](y:sbf) := r[n-2](y)
