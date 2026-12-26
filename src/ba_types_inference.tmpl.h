@@ -1873,15 +1873,11 @@ bool off_directive_is_off(tref n) {
 	return tau::get(n).find_top(is<node, tau::overflow_off>) != nullptr;
 }
 
-/** @internal @copydoc off_after_command @endinternal */
+// The mode after an overflow directive. Widening prevents switching it off.
 template <NodeType node>
 bool off_after_command(tref c) {
-	using tau = tree<node>;
-	if (tau::get(c).find_top(is<node, tau::overflow_directive>))
-		return off_directive_is_off<node>(c)
-			&& (!pack_widening_active<node>() || arith_overflow_off);
-	return tau::get(c).find_top(is<node, tau::reset_cmd>)
-		? !overflow_on_by_default : arith_overflow_off;
+	return off_directive_is_off<node>(c)
+		&& (!pack_widening_active<node>() || arith_overflow_off);
 }
 
 // An uninterpreted constant <:c> is a symbol of the signature: one name is one
@@ -2352,8 +2348,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	subtree_map<node, size_t> global;
 	if (global_scope) global = *global_scope;
 
-	if (!n || (arith_planned_run && tau::get(n).is(tau::cli))
-		|| !off_has_directive_parts<node>(n))
+	if (!n || !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global,
 			available_function_symbols, params, options);
 
@@ -2485,7 +2480,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	} guard{ uc };
 	overflow_mode_scope keep_mode(arith_overflow_off);
 	rounding_mode_scope keep_rounding(rounding_mode);
-	const bool modes = !arith_planned_run && off_has_directive_parts<node>(n);
+	const bool modes = off_has_directive_parts<node>(n);
 	subtree_map<node, size_t> scope;
 	if (global_scope) scope = *global_scope;
 	// Until a command declares a rule, read the caller's table directly.

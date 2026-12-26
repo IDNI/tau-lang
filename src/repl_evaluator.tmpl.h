@@ -3859,16 +3859,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// the grammar, which tells them from the `#` of a {#b...} constant, and
 	// a byte no rule takes, a control byte say, is reported where it is.
 	const std::string& filt = src;
-	// The line is typed under the session's arithmetic, or, for a run that
-	// eval planned, under the run's mode (which a `reset` at its start may
-	// have changed), as a whole.
-	arith_overflow_off = run_mode_ ? *run_mode_ : opt.overflow_off;
+	arith_overflow_off = opt.overflow_off;
 	rounding_mode = opt.rounding;
-	struct planned_scope {
-		bool saved = arith_planned_run;
-		explicit planned_scope(bool on) { arith_planned_run = on; }
-		~planned_scope() { arith_planned_run = saved; }
-	} planned(run_mode_.has_value());
 	std::string marked = names_marked(filt);
 	limited_reading text(marked, deadline_due(reading_deadline_));
 	tau_parser::result result = parse_repl_text(text, marked,
