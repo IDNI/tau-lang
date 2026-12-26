@@ -3267,7 +3267,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						get_rr_sig<node>(h),
 						off_head_params<node>(h));
 	}
-	subtree_map<node, tref> transformed;
+	// Identical subtrees can have different types under different binders.
+	// Each map receives only the direct children's replacements. The first
+	// receives the root, including a root typed entirely on entry.
+	std::vector<subtree_map<node, tref>> child_maps(1);
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
 	// most formulas have no function to look for where a scope closes
@@ -3275,9 +3278,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		second_order::is_application<node>) != nullptr;
 	const bool has_operators = tau::get(n).find_top(
 		second_order::is_operator_call<node>) != nullptr;
-	// The top level terms whose scope is open, innermost last: the bf case
-	// of enter_node opens one and that of leave_node closes it.
-	trefs open_terms;
 	// The arguments of applications of functions: unlike those of a call they
 	// have the type of the term around them and are typed with it.
 	std::unordered_set<tref> application_args;
@@ -3321,7 +3321,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto& map = std::get<typeables_type_id_map<node>>(typeables);
 		open<node>(resolver, {map[tau::ref], map[tau::ba_constant],
 			map[tau::bf_t], map[tau::bf_f], map[tau::bf_cast]});
-		if (standalone) open_terms.push_back(x);
 		if (take_error(error, insert<node>(resolver, {map[tau::variable]}))) return;
 		if (take_error(error, constrain_signatures(resolver,
 				available_function_symbols, map[tau::ref]))) return;
@@ -3409,7 +3408,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				state.guards[tau::trim_right_sibling(args)].push_back(
 					condition_of_comparison<node>(g));
 		}
-		transformed.insert_or_assign(args, tau::get(tau::ref_args, ch));
+		child_maps.back().insert_or_assign(args, tau::get(tau::ref_args, ch));
 	};
 	// Type the whole operation before the walk visits its children.
 	auto type_unit = [&](tref n, tref relation = nullptr) {
@@ -3429,7 +3428,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			? ty.type_term(n, required) : ty.type_atom(n);
 		if (failed(ty)) return;
 		if (!ok) { unresolved(ty, n); return; }
-		if (typed != n) transformed.insert_or_assign(n, typed);
+		if (typed != n) child_maps.back().insert_or_assign(n, typed);
 		// A definition is evaluated where it is called. Its casts
 		// remain in the body for the enclosing comparison.
 		if (ty.wrapping || relation) return;
@@ -3464,7 +3463,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				off->guards.erase(it);
 			}
 		if (gs.empty()) return;
-		tref cur = transformed.contains(n) ? transformed[n] : n;
+		auto& transformed = child_maps.back();
+		auto found = transformed.find(n);
+		tref cur = found == transformed.end() ? n : found->second;
 		if (tau::get(cur).is(tau::wff)) {
 			tref w = cur;
 			for (tref g : gs) w = tau::build_wff_and(w, g);
@@ -3475,54 +3476,31 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 	};
 
-	// We gather info about types and scopes while entering nodes
-	auto enter_node = [&](tref n, tref parent) {
+	auto on_enter = [&](tref n, tref parent) {
+		poll_limits();
 		DBG(assert(n != nullptr);)
-
-		// Stop traversal on error
 		if (error) return false;
-
-		// if set to true, we skip traversing the children
+		// The sibling link distinguishes the head even in f(x) := f(x).
+		if (parent && tau::get(parent).is(tau::rec_relation))
+			declaring = n == tau::get(parent).first()
+				? unwrap_to_ref<node>(n) : nullptr;
 		bool skip = false;
-
-		// Get the node type
-		auto t = tau::get(n);
-		size_t nt = t.get_type();
-		// Depoending on the node type...
+		const auto& t = tau::get(n);
+		const size_t nt = t.get_type();
 		switch (nt) {
 			case tau::input_def: case tau::output_def: {
-				// Samples:
-				// i1 : tau = in console
-				// o1 : bv[8] = out console
-				// ...
-				// Extract typed annotation if present and seed resolver with io var type
-				{
-					auto& io_def = tau::get(n);
-					tref io_var_name_child = io_def.first();
-					auto io_var = tau::get(tau::variable,
-						tau::get(tau::io_var, io_var_name_child));
-					auto canonized_io_var = canonize<node>(io_var);
-					for (auto c : io_def.get_children()) {
-						if (tau::get(c).is(tau::typed)) {
-							// A child tref carries its right sibling, the stream,
-							// which the registry would keep in the type tree.
-							auto type_id = get_ba_type_id<node>(
-								tau::trim_right_sibling(c));
-							resolver.insert(canonized_io_var);
-							// An io var has no merge to complete a bare
-							// family from, unlike an atom's cast.
-							if (type_needs_param<node>(type_id)) {
-								error = incomplete_type_error{n, type_id};
-							} else if (auto assigned = resolver.assign(
-									canonized_io_var, type_id);
-									std::holds_alternative<inference_error>(assigned)) {
-								error = std::get<inference_error>(assigned);
-							}
-							break;
-						}
-					}
+				auto var = canonize<node>(tau::get(tau::variable,
+					tau::get(tau::io_var, t.first())));
+				for (tref c : t.children()) if (tau::get(c).is(tau::typed)) {
+					// Keep the stream sibling out of the type registry.
+					auto type = get_ba_type_id<node>(tau::trim_right_sibling(c));
+					if (type_needs_param<node>(type))
+						error = incomplete_type_error{n, type};
+					else take_error(error, resolver.assign(var, type));
+					break;
 				}
-				skip = true; break;
+				skip = true;
+				break;
 			}
 			case tau::rec_relation: {
 				// Samples:
@@ -3678,63 +3656,34 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				open_term(n, false);
 				break;
 			}
-			default:
-			// Otherwise, we continue the traversal of children
-			// without doing anything special in this node.
-			break;
+			default: break;
 		}
-
 		if (error) {
 			if (auto e = std::get_if<inference_error>(&*error))
 				explain_point_conflict<node>(*e, n);
 			report(error.value());
 		}
 
-		// Stop traversal on error
-		return !error && !skip;
+		// Skipped nodes get no leave callback and need no child map.
+		if (error || skip) return false;
+		child_maps.emplace_back();
+		return true;
 	};
 
-	// We update types (changing nodes while leaving them) while closing scopes
-	auto leave_node = [&] (tref n, tref parent) {
-		// We use transformed map to update children if they were any changes
-		// and add the current node if resulted changed.
-		DBG(assert(n != nullptr);)
-		// Records the tref @p updated holds as the replacement of @p m when
-		// it differs from @p m; false, with `error` set, when it holds an
-		// error.
-		auto take_update = [&](tref m,
-				const std::variant<tref, inference_error, parse_error>& updated) {
-			if (take_error(error, updated)) return false;
-			if (tref u = std::get<tref>(updated); u != m)
-				transformed.insert_or_assign(m, u);
+	auto leave_node = [&](tref n, tref parent) {
+		if (error) return;
+		auto& transformed = child_maps.back();
+		auto take_update = [&](const std::variant<tref, inference_error, parse_error>& u) {
+			if (take_error(error, u)) return false;
+			if (tref typed = std::get<tref>(u); typed != n)
+				transformed.insert_or_assign(n, typed);
 			return true;
 		};
-
-		// Stop traversal on error
-		if (error) return;
-		// Get the node type
 		const auto& t = tau::get(n);
-		size_t nt = t.get_type();
-		// Depoending on the node type...
+		const size_t nt = t.get_type();
+		const tref new_n = update_default<node>(n, transformed);
 		switch (nt) {
-			case tau::input_def: case tau::output_def: {
-				// Strip the typed structural child (type info already seeded in on_enter)
-				auto t2 = tau::get(n);
-				trefs filtered_ch;
-				for (auto c : t2.get_children())
-					if (!tau::get(c).is(tau::typed)) filtered_ch.push_back(c);
-				if (filtered_ch.size() != t2.get_children().size()) {
-					tref new_n = filtered_ch.empty()
-						? tau::get(t2.value)
-						: tau::get_raw(t2.value, filtered_ch.data(), filtered_ch.size());
-					transformed.insert_or_assign(n, new_n);
-				}
-				break;
-			}
 			case tau::rec_relation: {
-				// We need to adjust the wrapping around refs in the body and
-				// the header accordingly.
-				auto new_n = update_default<node>(n, transformed);
 				// a predicate body that is a bare call is no formula yet:
 				// the conditions of the divisions in its arguments wait for
 				// the formula update_predicate_rr wraps it in
@@ -3790,21 +3739,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				LOG_DEBUG << "Definition typed: "
 					<< LOG_FM(std::get<tref>(updated));
-				if (resolver.close()) {
-					error = scope_error{n};
-					break;
-				}
+				if (resolver.close()) error = scope_error{n};
 				break;
 			}
 			case tau::wff_all: case tau::wff_ex: {
-				tref new_n = update_default<node>(n, transformed);
-				if (second_order::names_value<node>(
-					tau::get(new_n).child(0)))
-				{
-					// it has no scope to close (see on_enter)
-					if (new_n != n) transformed.insert_or_assign(n, new_n);
-					break;
-				}
+				if (second_order::names_value<node>(tau::get(new_n).first())) break;
 				// Resolve a conditional type before the ordinary default.
 				if (!resolver.defaults.empty())
 					for (tref v : resolver.scoped.innermost_members()) {
@@ -3820,7 +3759,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// Earlier rounds leave it open in the tree.
 				const bool settle = !options.use_defaults && state.round == state.finish;
 				auto update_scope = [&] {
-					return take_update(n, update<node>(resolver, new_n,
+					return take_update(update<node>(resolver, new_n,
 						{ tau::variable }, options));
 				};
 				if (!settle && !update_scope()) break;
@@ -3877,14 +3816,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (error.has_value()) break;
 				}
 				if (settle && !update_scope()) break;
-				if (resolver.close()) {
-					error = scope_error{n};
-					break;
-				}
+				if (resolver.close()) error = scope_error{n};
 				break;
 			}
 			case tau::ref: {
-				tref new_n = update_default<node>(n, transformed);
 				// A predicate call binds no names. Its arguments and
 				// fallback get their variables from the enclosing scope
 				// when it closes. Wrap a bare formula just once.
@@ -3897,17 +3832,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (n != declaring && parent && is<node, tau::wff_ref>(parent)) break;
 				// A predicate declares its parameters before its body.
 				// Only the caller can leave that declaration open.
-				auto updated = update<node>(resolver, new_n, { tau::variable },
-					n == declaring ? user_options : options);
-				if (!take_update(n, updated)) break;
+				take_update(update<node>(resolver, new_n, { tau::variable },
+					n == declaring ? user_options : options));
 				break;
 			}
 			case tau::ref_arg:
-				if (application_args.contains(n)) {
-					if (tref u = update_default<node>(n, transformed); u != n)
-						transformed.insert_or_assign(n, u);
-					break;
-				}
+				if (application_args.contains(n)) break;
 				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
@@ -3915,38 +3845,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
 			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
-				tref new_n = update_default<node>(n, transformed);
-				auto updated = update<node>(resolver, new_n, { tau::ref, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
-				if (!take_update(n, updated)) break;
-				if (resolver.close()) {
-					error = scope_error{n};
-				}
+				if (take_update(update<node>(resolver, new_n, { tau::ref,
+						tau::ba_constant, tau::bf_t, tau::bf_f }, options))
+					&& resolver.close()) error = scope_error{n};
 				break;
 			}
 			case tau::bf: {
-				tref new_n = update_default<node>(n, transformed);
-				if (top_level_bf(parent)) {
-					// The term's variables live in the enclosing
-					// scopes (insert never puts a new one in the
-					// term's own), its constants in its own scope,
-					// which wins.
-					auto types = resolver.all_types();
-					for (auto& [k, t] : resolver.current_types())
-						types.insert_or_assign(k, t);
-					auto updated = update<node>(resolver, new_n,
-						std::set<size_t>{ tau::variable, tau::ba_constant,
-							tau::bf_t, tau::bf_f }, types, options);
-					if (!take_update(n, updated)) break;
-				} else {
-					if (new_n != n) transformed.insert_or_assign(n, new_n);
-				}
-				if (!open_terms.empty() && open_terms.back() == n) {
-					open_terms.pop_back();
-					if (resolver.close()) error = scope_error{n};
-				}
+				// Only standalone terms opened on entry reach here.
+				// all_types resolves each name in its innermost active scope.
+				if (take_update(update<node>(resolver, new_n,
+						{ tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f },
+						resolver.all_types(), options)) && resolver.close())
+					error = scope_error{n};
 				break;
 			}
-			default: update_default<node>(n, transformed);
+			default: break;
 		}
 
 		// The root closes the outermost scope, whatever node it is: the
@@ -3958,48 +3871,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			outermost.use_defaults = options.use_defaults
 				&& nt != tau::rec_relation;
 			auto it = transformed.find(n);
-			take_update(n, update<node>(resolver,
+			take_update(update<node>(resolver,
 				it == transformed.end() ? n : it->second,
 				{ tau::variable }, outermost));
 		}
 
 		off_place_guards(n);
-
 		if (error) report(error.value());
-
-		return;
 	};
 
-	// Each node is rebuilt from the replacements of its own children only.
-	// One subtree can stand in two scopes with two types, as the two x = 0
-	// in ex x:tau (x = 0 && (all x:sbf (x = 0))) do. With one map for the
-	// whole walk, the replacement of the inner one, recorded last, also
-	// replaced the outer one. So each node being visited gets its own map:
-	// leave_node sees the map of the node it leaves as transformed, and the
-	// node's own replacement then goes to its parent's map. A node whose
-	// children enter_node skips gets no leave_node, so it needs no map.
-	// The first map receives the root, even when it is typed on entry.
-	std::vector<subtree_map<node, tref>> child_maps(1);
-	auto on_enter = [&](tref n, tref parent) {
-		poll_limits();
-		// A skipped head has no leave or between callback. The sibling
-		// link distinguishes the head even in f(x) := f(x).
-		if (parent && tau::get(parent).is(tau::rec_relation))
-			declaring = n == tau::get(parent).first()
-				? unwrap_to_ref<node>(n) : nullptr;
-		transformed = std::move(child_maps.back());
-		const bool walk = enter_node(n, parent);
-		child_maps.back() = std::move(transformed);
-		if (!walk) return false;
-		child_maps.emplace_back();
-		return true;
-	};
 	auto on_leave = [&](tref n, tref parent) {
-		transformed = std::move(child_maps.back());
-		child_maps.pop_back();
 		leave_node(n, parent);
-		if (auto it = transformed.find(n); it != transformed.end())
-			child_maps.back().insert_or_assign(n, it->second);
+		const auto& changes = child_maps.back();
+		if (auto it = changes.find(n); it != changes.end())
+			child_maps[child_maps.size() - 2].insert_or_assign(n, it->second);
+		child_maps.pop_back();
 	};
 
 	// Under `overflow off` a round types an atom only with the variable
