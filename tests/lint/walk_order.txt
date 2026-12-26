@@ -72,8 +72,6 @@ COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t program_set_decision_d
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline thread_local size_t ltl_undecided_checks_depth = 0;	a depth: back to its value when the scope ends
-COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline size_t window_oracle_paths_checked = 0;	for tests and reports only
-COUNTER	1	src/ltl_aba_normalization.tmpl.h	inline size_t window_oracle_guards_prepared = 0;	for tests and reports only
 COUNTER	1	src/ltl_aba_synthesis.tmpl.h	inline thread_local size_t ltl_strategy_export_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/ltl_self_check.h	static thread_local int d = 0;	a depth: back to its value when the scope ends
 RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed

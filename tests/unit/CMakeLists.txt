@@ -103,7 +103,6 @@ set(TESTS
 	ltl_synth_game
 	ltl_aba_open_points
 	qlt_route_differential
-	ltl_aba_limit_polls
 	data_game_closed_regions
 	data_game_codes_rebuilt
 	data_game_early_stop

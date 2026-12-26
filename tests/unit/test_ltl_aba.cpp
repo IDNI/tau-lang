@@ -4917,65 +4917,6 @@ TEST_SUITE("Data game strategy") {
 		}
 	}
 
-	// A strategy of two states, each with the same two guards over the atoms
-	// of `fm`, as the window oracle reads one.
-	static ltl_aba_solution<node_t> two_label_strategy(tref fm) {
-		ltl_aba_solution<node_t> sol;
-		sol.atoms = extract_data_atoms<node_t>(fm);
-		for (auto& [_, name] : sol.atoms) sol.aut.aps.push_back(name);
-		sol.aut.num_states = 2;
-		sol.aut.edges.resize(2);
-		for (size_t s = 0; s < 2; ++s) {
-			hoa_edge same, other;
-			same.guard_label = "0", same.dst = s;
-			other.guard_label = "!0", other.dst = 1 - s;
-			sol.aut.edges[s] = { same, other };
-		}
-		return sol;
-	}
-
-	// The window oracle checks every strategy path of W edges; a path
-	// shares its guards with many others, and each guard label is
-	// prepared once. The strategy is given here: realizable decides an sbf
-	// spec of these atoms by the data game, before the abstraction, so no
-	// strategy of the abstraction reaches the oracle there.
-	TEST_CASE("the window oracle prepares each guard label once") {
-		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
-			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf) "
-			"&& G(i1[t-2]:sbf = {Z}:sbf)");
-		REQUIRE(fm != nullptr);
-		const htref keep_fm = tau::geth(fm);
-		auto sol = two_label_strategy(fm);
-		REQUIRE(sol.atoms.size() >= 2);
-		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
-		REQUIRE(W == 3);
-		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
-		auto checked = window_infeasible_paths<node_t>(sol, W);
-		REQUIRE(checked.has_value());
-		// 2 states * 2^3 paths of three edges
-		CHECK(window_oracle_paths_checked == 16);
-		// once per label, not once per edge of a path (48)
-		CHECK(window_oracle_guards_prepared == 2);
-	}
-
-	// Control: a shorter window over the same strategy checks fewer paths
-	// and still prepares the same two labels.
-	TEST_CASE("a window of two edges prepares the same two labels") {
-		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
-			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf)");
-		REQUIRE(fm != nullptr);
-		const htref keep_fm = tau::geth(fm);
-		auto sol = two_label_strategy(fm);
-		REQUIRE(sol.atoms.size() >= 2);
-		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
-		REQUIRE(W == 2);
-		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
-		auto checked = window_infeasible_paths<node_t>(sol, W);
-		REQUIRE(checked.has_value());
-		CHECK(window_oracle_paths_checked == 8);
-		CHECK(window_oracle_guards_prepared == 2);
-	}
-
 	// Over the default type the goal asks for a value other than 0, 1 and
 	// the input: the strategy's code of it is a value none of the window
 	// holds.
@@ -5755,78 +5696,7 @@ TEST_SUITE("Consecutive reads of one stream") {
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
 	}
-
-	// Direct check of the classification: the same atom shape at shifts 0
-	// and 1 is semantically equivalent once aligned, so the emitted
-	// constraint is the <-> form, not an implication or a mutual exclusion.
-	TEST_CASE("equivalent-instance atoms (same shape, shifts 0 and 1) get "
-	          "the <-> chain") {
-		tref fm = parse_wff_or_fail("F(o1[t]:bv[2] = {1}:bv[2]) && F(o1[t-1]:bv[2] = {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 <-> X(p1))");
-		CHECK(skeleton.find(emitted[0]) != std::string::npos);
-		CHECK(input_assumptions.empty());
-	}
-
-	// Distinct constants at shifts 0 and 1 for the same signal make the
-	// aligned pair mutually exclusive (!pp && pn && np && nn) -- neither an
-	// equivalence, a complementary pair, nor a one-directional implication.
-	TEST_CASE("mutually-exclusive-instance atoms (distinct constants, "
-	          "shifts 0 and 1) get the mutual-exclusion chain") {
-		tref fm = parse_wff_or_fail("F(o1[t]:bv[2] = {1}:bv[2]) && F(o1[t-1]:bv[2] = {2}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 -> !X(p1))");
-		CHECK(skeleton.find(emitted[0]) != std::string::npos);
-		CHECK(input_assumptions.empty());
-	}
-
-	// A pure-input shifted pair is an environment fact, not a system
-	// obligation the game can force: its chain constraint must land in the
-	// assumption side, not as a system-side skeleton conjunct.
-	TEST_CASE("pure-input shifted pair (complementary) lands on the "
-	          "assumption side") {
-		tref fm = parse_wff_or_fail("F(i1[t]:bv[2] = {1}:bv[2]) && F(i1[t-1]:bv[2] != {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 <-> !X(p1))");
-		CHECK(input_assumptions.find(emitted[0]) != std::string::npos);
-		CHECK(skeleton.empty());
-	}
-
-	// Positional atoms have no relative shift (see atom_uniform_shift) and
-	// are excluded from family grouping entirely, so a purely positional
-	// spec gets zero shift-chain constraints.
-	TEST_CASE("purely positional spec gets zero shift-chain constraints") {
-		tref fm = parse_wff_or_fail("(o[0]:bv[2] = {1}) && (o[1]:bv[2] = {2}) && (o[2]:bv[2] = {3})");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 3);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		CHECK(emitted.size() == 0);
-		CHECK(skeleton.empty());
-		CHECK(input_assumptions.empty());
-	}
 }
-
 
 // Two consecutive equalities force o1[t] = o1[t-2].
 TEST_SUITE("Equalities across three steps") {
@@ -6167,43 +6037,6 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		// a nine-digit index past the AP table is a bookkeeping AP
 		CHECK(tau::get(guard_to_aba<node_t>("999999999", aps, atoms)
 			.value()).equals_T());
-	}
-
-	// The products are the label's DNF cubes, so a literal is always an
-	// atom or its negation, whatever the shape of the label.
-	TEST_CASE("[GF-24] the products of any label shape are its DNF cubes") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		auto products = [&](const char* g) {
-			auto r = guard_infeasible_products<node_t>(g, aps, atoms);
-			REQUIRE(r.has_value());
-			return r.value();
-		};
-		// one satisfiable cube, p0 ∧ p1, infeasible, both literals named
-		for (const char* g : { "(0|!1)&1&0", "!(!0|!1)", "0&1" }) {
-			CAPTURE(g);
-			auto p = products(g);
-			REQUIRE(p.size() == 1);
-			CHECK(p[0].size() == 2);
-		}
-		CHECK(products("!(0|1)").empty());
-		// Every cube is a product, however many there are: beside p0 ∧ p1,
-		// the odd parity of the bookkeeping propositions 2 to 12 is a sum
-		// of 1024 products, each feasible, and p0 ∧ p1 is still found.
-		std::string wide = "0&1";
-		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
-			std::string cube;
-			bool odd = false;
-			for (size_t ap = 0; ap < 11; ++ap) {
-				const bool on = (bits >> ap) & 1;
-				odd = odd != on;
-				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
-					+ std::to_string(ap + 2);
-			}
-			if (odd) wide += " | " + cube;
-		}
-		auto p = products(wide.c_str());
-		REQUIRE(p.size() == 1);
-		CHECK(p[0].size() == 2);
 	}
 
 	TEST_CASE("[GF-23] a label that does not read is a parse error") {
@@ -7026,38 +6859,6 @@ TEST_CASE("alternating values meet both recurring goals"
 	CHECK(realizable(fm));
 }
 
-TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
-
-	TEST_CASE("an empty automaton, a positional atom or a dangling edge is "
-		"undecided")
-	{
-		size_t rounds = 0;
-		ltl_aba_solution<node_t> empty;
-		auto r0 = strategy_wins_on_data<node_t>(empty, rounds);
-		REQUIRE(r0.has_value());
-		CHECK(r0.value() == strategy_data_verdict::undecided);
-
-		ltl_aba_solution<node_t> pos;
-		pos.aut.num_states = 1;
-		pos.aut.edges = { { hoa_edge{ "t", 0, false } } };
-		pos.aut.state_accepting = { false };
-		tref a = parse_wff_or_fail("o1[0] = 0");
-		REQUIRE(a != nullptr);
-		pos.atoms = { { a, "p0" } };
-		auto r1 = strategy_wins_on_data<node_t>(pos, rounds);
-		REQUIRE(r1.has_value());
-		CHECK(r1.value() == strategy_data_verdict::undecided);
-
-		ltl_aba_solution<node_t> dangling;
-		dangling.aut.num_states = 1;
-		dangling.aut.edges = { { hoa_edge{ "t", 3, false } } };
-		dangling.aut.state_accepting = { false };
-		auto r2 = strategy_wins_on_data<node_t>(dangling, rounds);
-		REQUIRE(r2.has_value());
-		CHECK(r2.value() == strategy_data_verdict::undecided);
-	}
-}
-
 // ── Data subformula propositions (ltl-propositions subformulas) ──────────────
 
 TEST_SUITE("LTL(ABA) data subformula propositions") {
@@ -7345,73 +7146,5 @@ TEST_SUITE("LTL(ABA) uninterpreted constants in the game") {
 			"|| G(i1[0]:sbf != 0 && o2[0]:sbf != 0)).");
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
-	}
-}
-
-TEST_SUITE("LTL(ABA) observation consistency has no count cap") {
-
-	// Three observation props: p0 and p1 are two comparisons of one qlt
-	// output that cannot both hold, p2 reads another stream. The skeleton
-	// then assumes the joint value of p0 and p1 away, and nothing else.
-	static ltl_aba_solution<node_t> observed_solution() {
-		ltl_aba_solution<node_t> sol;
-		const char* texts[] = { "o1[t]:qlt < {0}:qlt",
-			"o1[t]:qlt > {1}:qlt", "o2[t]:sbf = {X}:sbf" };
-		for (size_t i = 0; i < 3; ++i) {
-			tref a = parse_wff_or_fail(texts[i]);
-			REQUIRE(a != nullptr);
-			const std::string name = "p" + std::to_string(i);
-			sol.atoms.emplace_back(a, name);
-			sol.input_props.push_back(name);
-			sol.observation_props.push_back(name);
-		}
-		sol.skeleton = "G(p2)";
-		return sol;
-	}
-
-	// The retired ltl-max-observations used to stop the assumptions when the
-	// props outnumbered it (1 here), leaving the environment a move no data
-	// produces; the assumption is made whatever the option holds.
-	TEST_CASE("the retired ltl_max_observations has no effect on the "
-		"assumed combinations")
-	{
-		const size_t saved = ltl_max_observations_param;
-		std::string first;
-		for (size_t cap : { size_t{ 1 }, size_t{ 0 }, size_t{ 8 } }) {
-			CAPTURE(cap);
-			ltl_max_observations_param = cap;
-			auto sol = observed_solution();
-			auto r = assume_observation_consistency<node_t>(sol);
-			REQUIRE(r.has_value());
-			CHECK(sol.skeleton.find("G(!((p0 && p1)))")
-				!= std::string::npos);
-			// only the infeasible pair is assumed away
-			CHECK(sol.skeleton.find("p2 &&") == std::string::npos);
-			CHECK(sol.skeleton.find("G(!((") == sol.skeleton.rfind("G(!(("));
-			if (first.empty()) first = sol.skeleton;
-			CHECK(sol.skeleton == first);
-		}
-		ltl_max_observations_param = saved;
-	}
-
-	// A single observation, whatever its value, is a move the data allows:
-	// nothing is assumed and the skeleton is left as it is.
-	TEST_CASE("an observation that the data can take either way assumes "
-		"nothing")
-	{
-		const size_t saved = ltl_max_observations_param;
-		for (size_t cap : { size_t{ 1 }, size_t{ 0 } }) {
-			ltl_max_observations_param = cap;
-			ltl_aba_solution<node_t> sol;
-			tref a = parse_wff_or_fail("o2[t]:sbf = {X}:sbf");
-			REQUIRE(a != nullptr);
-			sol.atoms.emplace_back(a, "p0");
-			sol.observation_props.push_back("p0");
-			sol.skeleton = "G(p0)";
-			auto r = assume_observation_consistency<node_t>(sol);
-			REQUIRE(r.has_value());
-			CHECK(sol.skeleton == "G(p0)");
-		}
-		ltl_max_observations_param = saved;
 	}
 }

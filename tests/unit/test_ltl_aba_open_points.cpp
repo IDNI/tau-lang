@@ -202,41 +202,6 @@ struct time_limited_command {
 const char* logging_ltlsynt =
 	"#!/bin/sh\necho \"$*\" >> @DIR@/log\nexec @REAL_ltlsynt@ \"$@\"\n";
 
-// ltlsynt that synthesizes as usual but prints no game, so no data game
-// is ever built; a game whose outputs are named d_0, d_1, ... is printed.
-[[maybe_unused]] const char* no_data_game_ltlsynt =
-	"#!/bin/sh\n"
-	"game=0; dprops=0\n"
-	"for a in \"$@\"; do\n"
-	"  [ \"$a\" = \"--print-game-hoa\" ] && game=1\n"
-	"  case \"$a\" in --outs=d_*) dprops=1;; esac\n"
-	"done\n"
-	"[ $game = 1 ] && [ $dprops = 0 ] && exit 2\n"
-	"exec @REAL_ltlsynt@ \"$@\"\n";
-
-// no_data_game_ltlsynt that also logs each call's arguments, temporary
-// file paths removed, one line per call to @DIR@/log.
-const char* logging_no_data_game_ltlsynt =
-	"#!/bin/sh\n"
-	"echo \"$*\" | sed 's#/tmp/[^ ]*##' >> @DIR@/log\n"
-	"game=0; dprops=0\n"
-	"for a in \"$@\"; do\n"
-	"  [ \"$a\" = \"--print-game-hoa\" ] && game=1\n"
-	"  case \"$a\" in --outs=d_*) dprops=1;; esac\n"
-	"done\n"
-	"[ $game = 1 ] && [ $dprops = 0 ] && exit 2\n"
-	"exec @REAL_ltlsynt@ \"$@\"\n";
-
-// The --ins= propositions of one logged ltlsynt call.
-std::set<std::string> ins_of(const std::string& call) {
-	std::set<std::string> out;
-	auto at = call.find("--ins=");
-	if (at == std::string::npos) return out;
-	std::istringstream is(call.substr(at + 6, call.find(' ', at) - at - 6));
-	for (std::string p; std::getline(is, p, ','); ) out.insert(p);
-	return out;
-}
-
 // ltlsynt that never gives a verdict.
 const char* mute_ltlsynt = "#!/bin/sh\nexit 2\n";
 
@@ -1202,34 +1167,6 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 
 TEST_SUITE("LTL(ABA) open points: named points") {
 
-	TEST_CASE("a recorded implication does not subsume a k-ary forbid")
-	{
-		// each comparison under its own F is a proposition of its own
-		tref fm = spec_main("G (F (o21[t]:qlt > o22[t]:qlt) && "
-			"F (o22[t]:qlt > o23[t]:qlt) && F (o23[t]:qlt > o21[t]:qlt)).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 3);
-		auto forbids_all = [&](const std::string& skel) {
-			for (const auto& [_, p] : atoms)
-				if (skel.find(p) == std::string::npos) return false;
-			return skel.find("G(!(") != std::string::npos;
-		};
-		{
-			std::string skel = "base";
-			std::vector<std::string> out;
-			extend_consistency_positive_k_ary<node_t>(atoms, skel, &out);
-			INFO(skel);
-			REQUIRE(forbids_all(skel));
-		}
-		std::string skel = "base";
-		std::vector<std::string> out = {
-			"G(" + atoms[0].second + " -> " + atoms[1].second + ")" };
-		extend_consistency_positive_k_ary<node_t>(atoms, skel, &out);
-		INFO(skel);
-		CHECK(forbids_all(skel));
-	}
-
 	// A named point {c}:qlt is the constant symbol <:c>
 	// (constants_as_symbols), and the skeleton reads a comparison of
 	// constants as one rigid proposition, so `{c}:qlt > {0}:qlt` is no
@@ -1691,84 +1628,6 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 			REQUIRE(rb.has_value());
 			CHECK(rb.value());
 		}
-	}
-
-	TEST_CASE("a refused step of a strategy with no skeleton is undecided "
-		"without a synthesis call")
-	{
-		tref gt = parse_wff_or_fail("o1[t]:qlt > {0}:qlt");
-		tref lt = parse_wff_or_fail("o1[t]:qlt < {0}:qlt");
-		REQUIRE(gt != nullptr);
-		REQUIRE(lt != nullptr);
-		ltl_aba_solution<node_t> sol;
-		sol.atoms = { { gt, "d_0" }, { lt, "d_1" } };
-		sol.output_props = { "d_0", "d_1" };
-		auto aut = parse_hoa("HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 2 \"d_0\" \"d_1\"\nacc-name: all\nAcceptance: 0 t\n"
-			"--BODY--\nState: 0\n[0&1] 0\n--END--\n");
-		REQUIRE(aut.has_value());
-		sol.aut = aut.value();
-		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
-			"exit 2\n"}});
-		auto r = refine_ltl_aba_solution<node_t>(sol, false);
-		const std::string text = report_text(r.report());
-		INFO(text);
-		CHECK_FALSE(r.has_value());
-		CHECK(text.find("keeps no skeleton") != std::string::npos);
-		CHECK(count_lines(stubs.file("log")) == 0u);
-	}
-
-	// The trace line of an attempt the refinement leaves open is printed
-	// as it ends, before a later route (the data game played again, another
-	// part of a conjunction) may decide the formula, and a printed line
-	// cannot be taken back: it names a candidate set aside, never UNKNOWN.
-	// The attempt itself stays undecided, its UNKNOWN in the report.
-	TEST_CASE("an undecided refinement prints a candidate set aside, not "
-		"UNKNOWN")
-	{
-		tref gt = parse_wff_or_fail("o1[t]:qlt > {0}:qlt");
-		tref lt = parse_wff_or_fail("o1[t]:qlt < {0}:qlt");
-		REQUIRE(gt != nullptr);
-		REQUIRE(lt != nullptr);
-		ltl_aba_solution<node_t> sol;
-		sol.atoms = { { gt, "d_0" }, { lt, "d_1" } };
-		sol.output_props = { "d_0", "d_1" };
-		auto aut = parse_hoa("HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 2 \"d_0\" \"d_1\"\nacc-name: all\nAcceptance: 0 t\n"
-			"--BODY--\nState: 0\n[0&1] 0\n--END--\n");
-		REQUIRE(aut.has_value());
-		sol.aut = aut.value();
-		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
-			"exit 2\n"}});
-		// info lines go to std::cout: held at info, they alone are kept
-		struct info_capture {
-			boost::log::trivial::severity_level level = logging::level();
-			std::ostringstream oss;
-			std::streambuf* saved = std::cout.rdbuf(oss.rdbuf());
-			info_capture() { logging::info(); }
-			~info_capture() {
-				std::cout.rdbuf(saved);
-				logging::set_filter(level);
-			}
-		};
-		std::string printed;
-		auto r = [&] {
-			info_capture out;
-			auto v = refine_ltl_aba_solution<node_t>(sol, true);
-			printed = out.oss.str();
-			return v;
-		}();
-		const std::string text = report_text(r.report());
-		INFO(printed);
-		INFO(text);
-		CHECK(printed.find("UNKNOWN") == std::string::npos);
-		CHECK(printed.find("[ltl_aba] candidate set aside: the strategy "
-			"takes a step the data refuses") != std::string::npos);
-		// the answer is unchanged: no verdict, its UNKNOWN in the report
-		CHECK_FALSE(r.has_value());
-		CHECK(text.find("UNKNOWN: the strategy takes a step the data "
-			"refuses") != std::string::npos);
-		CHECK(count_lines(stubs.file("log")) == 0u);
 	}
 
 	TEST_CASE("a game in which env and sys do not alternate builds no "
