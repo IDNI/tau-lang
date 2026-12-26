@@ -607,6 +607,69 @@ result<tref> open_letters(tref n, size_t& names,
 	return r.with_value(tr.back(*parts));
 }
 
+/// Solve for the values forced by the clauses. A symbolic value is tied
+/// to its parameter term in the same problem as the conflict condition,
+/// so the ordinary solver chooses the parameters just once.
+template <NodeType node>
+void open_horn(asked_functions<node>& out, trefs& fs, size_t& names) {
+	using tau = tree<node>;
+	if (fs.empty() || !out.splits.empty()) return;
+	const auto& root = tau::get(out.formula);
+	if (!root.child_is(tau::wff_all) && !(root.child_is(tau::wff_and)
+		&& root.find_top(is<node, tau::wff_all>))) return;
+	const size_t type = tau::get(fs.front()).get_ba_type();
+	for (tref f : fs) if (tau::get(f).get_ba_type() != type) return;
+	size_t fresh = names;
+	translation<node> tr(type, fresh);
+	tref n = names_apart<node>(tau::trim_right_sibling(out.formula), fresh);
+	tr.read_heads(n);
+	vidset F, taken;
+	for (tref f : fs) F.insert(tr.id_of(f));
+	std::vector<fid> parts;
+	auto record = [&](const horn_matrix& h, vid v) {
+		function_table table{ tr.variable(v), tr.g.vars[v].arity };
+		table.dual = h.dual(v);
+		for (tid t : h.samples(v)) {
+			if (t == tr.g.zero() || t == tr.g.one()) {
+				table.samples.push_back(tr.back_t(t));
+				continue;
+			}
+			const vid c = tr.g.fresh("c");
+			table.samples.push_back(tr.variable(c));
+			parts.push_back(tr.g.eq(tr.g.var(c), t));
+		}
+		out.functions.push_back(std::move(table));
+		taken.insert(v);
+	};
+	const auto ms = tr.op.members(tr.formula(n), fk::conj);
+	for (const auto& part : tr.op.grouped(ms, F)) {
+		fid q = tr.g.conj(part);
+		if (tr.g.f(q).k == fk::all) {
+			vidset in;
+			for (vid v : tr.g.fv(q)) if (F.contains(v)) in.insert(v);
+			if (!in.empty()) {
+				horn_matrix h(tr.g);
+				if (auto r = h.run(in, q, &tr.op)) {
+					q = *r;
+					for (vid v : in) if (!tr.g.mentions(q, v)) record(h, v);
+				}
+			}
+		}
+		parts.push_back(q);
+	}
+	if (taken.empty()) return;
+	const fid rest = tr.g.conj(std::move(parts));
+	std::erase_if(fs, [&](tref f) {
+		const vid v = tr.id_of(f);
+		if (taken.contains(v)) return true;
+		if (tr.g.mentions(rest, v)) return false;
+		out.unused.push_back({ f, tr.g.vars[v].arity });
+		return true;
+	});
+	out.formula = tr.back(rest);
+	names = fresh;
+}
+
 /// Renames the letters x1, x2, ... in the constants of @p solution that the
 /// solver made, where they would read as the arguments of a function.
 template <NodeType node>
@@ -787,6 +850,7 @@ result<tref> eliminate_in(tref n, size_t& names) {
 			<< e.st.naming << ", tuple " << e.st.tuple << ", pairs "
 			<< e.st.pairs << ", pinned " << e.st.pinned << ", inequations "
 			<< e.st.inequations << ", prefix " << e.st.prefix << ", horn " << e.st.horn
+			<< ", Horn clauses " << e.st.horn_clauses
 			<< ", fold " << e.st.fold << ", opened "
 			<< e.st.opened << ", coefficients " << e.st.coefficients
 			<< ", decided " << e.st.decided << ", left " << e.st.failed;
@@ -797,6 +861,31 @@ result<tref> eliminate_in(tref n, size_t& names) {
 }
 
 } // namespace detail
+
+template <NodeType node>
+tref horn_bits(tref phi) {
+	using tau = tree<node>;
+	auto prefix = [](tref n) -> tref {
+		if (!is_child_quantifier<node>(n)) return n;
+		const size_t type = tau::get(tau::get(n)[0].first()).get_ba_type();
+		if (!type || type == untyped_type_id<node>()
+			|| pack_modular_width<node>(type) != 1 || has_application<node>(n)
+			|| !get_free_vars<node>(n).empty()) return n;
+		size_t names = 0;
+		detail::translation<node> tr(type, names);
+		const fid f = tr.formula(n);
+		if (!tr.leaves.empty() || !tr.opaques.empty()) return n;
+		const auto r = horn_matrix(tr.g).run({}, f);
+		return r ? tr.back(*r) : n;
+	};
+	// A temporal body can contain several such sentences. Try each
+	// prefix once, never its successive suffixes.
+	if (is_child_quantifier<node>(phi)) return prefix(phi);
+	auto enter = [](tref n) {
+		return while_is_formula<node>(n) && !is_quantifier<node>(n);
+	};
+	return pre_order<node>(phi).apply_unique_until_change(prefix, enter);
+}
 
 template <NodeType node>
 result<tref> resolve_values(tref n) {
@@ -866,8 +955,11 @@ result<asked_functions<node>> open_functions(tref phi) {
 	size_t names = detail::last_name<node>(phi);
 	TAU_TRY(out.formula, detail::open_letters<node>(out.formula, names,
 		out.splits));
-	for (tref v : trefs(get_free_vars<node>(out.formula))) {
-		if (!application_of<node>(out.formula, v)) continue;
+	trefs fs;
+	for (tref v : trefs(get_free_vars<node>(out.formula)))
+		if (application_of<node>(out.formula, v)) fs.push_back(v);
+	detail::open_horn<node>(out, fs, names);
+	for (tref v : fs) {
 		detail::function_table f{ v };
 		out.formula = detail::open_table<node>(out.formula, f, names);
 		if (f.coefficients.empty()) continue;
@@ -898,6 +990,23 @@ void close_functions(const asked_functions<node>& asked,
 		solution.insert_or_assign(tau::get(tau::bf, v), value); };
 	subtree_map<node, detail::coefficient_map> coefficients;
 	for (const auto& f : asked.functions) {
+		if (!f.samples.empty()) {
+			const size_t type = tau::get(f.f).get_ba_type();
+			auto sample = [&](size_t i) {
+				tref t = f.samples[i];
+				return tau::get(t).is(tau::variable) ? take(t) : t;
+			};
+			tref value = sample(0);
+			for (size_t i = 1; i < f.samples.size(); ++i) {
+				tref x = tau::get(tau::bf, tau::build_variable(
+					"x" + std::to_string(i), type));
+				tref a = sample(i);
+				value = f.dual ? tau::build_bf_or(value, tau::build_bf_and(x, a))
+					: tau::build_bf_and(value, tau::build_bf_or(x, a));
+			}
+			give(f.f, value);
+			continue;
+		}
 		auto& cs = coefficients[f.f];
 		for (const auto& [p, c] : f.coefficients) {
 			tref v = take(c);

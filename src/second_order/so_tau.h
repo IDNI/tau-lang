@@ -46,8 +46,14 @@ result<tref> resolve_values(tref n);
 template <NodeType node>
 result<tref> eliminate_functions(tref phi);
 
-/// The free functions of a formula to solve, written over their minterm
-/// coefficients: `formula` has the coefficients as free variables.
+/// Decide closed Horn prefixes over bits in @p phi before their binders
+/// are pushed apart. Leave any other prefix intact.
+template <NodeType node>
+tref horn_bits(tref phi);
+
+/// The free functions of a formula to solve. For a Horn matrix `formula`
+/// constrains the values at one corner and its neighbours. Otherwise it
+/// has the minterm coefficients as free variables.
 ///
 /// Where an applied variable of type sbf is among them, the unknowns of type
 /// sbf are split by the letters x1 .. xk first (so_letters.h), and `formula` is
@@ -76,8 +82,8 @@ template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi);
 
 /// Puts into @p solution, for each function of @p asked, its value in place
-/// of its coefficients: in minterm normal form over those of x1, x2, ... that
-/// it depends on, or as the constant it is for a variable of type sbf. A
+/// of its coefficients: the meet or join of its Horn values, a minterm
+/// expansion over x1, x2, ... or a constant for a variable of type sbf. A
 /// coefficient the solution leaves out may have any value and is 0.
 ///
 /// The solver names the letters it needs x1, x2, ... as well. A solution stays

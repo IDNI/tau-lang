@@ -11,11 +11,13 @@
  * values or minterm coefficients. `all F phi` is `!ex F !phi`.
  *
  * The rules stand in a table, `eliminator::rules`, for the loop of so_rules.h.
- * Quantifiers are narrowed first (`ex F` goes over a disjunction, leaves the
- * conjuncts without F outside, and splits into groups of conjuncts that share a
- * function). Then the rules below are tried, cheapest first, and again after
- * every step:
+ * After trying Horn clauses, quantifiers are narrowed (`ex F` goes over a
+ * disjunction, leaves the conjuncts without F outside, and splits into
+ * groups of conjuncts that share a function). The other rules follow,
+ * cheapest first, and again after every step:
  *
+ *   Horn clauses  one tuple per function, at most one positive literal per
+ *                 clause (or the dual): use the common corner and its neighbours.
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
  *   dropped       phi is all v psi, and v fills the same places of every
@@ -99,7 +101,7 @@ namespace idni::tau_lang::second_order {
 struct elimination_options {
 	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
 		pairs = true, pinned = true, inequations = true, prefix = true,
-		horn = true, fold = true, open = true;
+		horn = true, horn_clauses = true, fold = true, open = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
 	size_t substitute_max = 3;
@@ -126,7 +128,7 @@ struct elimination_options {
 struct elimination_stats {
 	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, inequations = 0, prefix = 0, horn = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
-		failed = 0;
+		horn_clauses = 0, failed = 0;
 };
 
 struct eliminator {
@@ -193,6 +195,8 @@ struct eliminator {
 			{ "unread terms", &E::unread },
 			{ "coefficients", &E::gives<&E::coefficients, done, refused>, {},
 				[](E& e, const B& b) { return b.round == e.o.max_rounds; } },
+			// Read the clauses before a decision diagram changes their spelling.
+			{ "Horn clauses", &E::horn_clauses, &O::horn_clauses },
 			{ "Horn step", &E::on_elements, &O::horn },
 			{ "narrowing", &E::narrowing },
 			{ "parts", &E::parts },
@@ -230,8 +234,9 @@ struct eliminator {
 
 private:
 	fid horn(fid phi, const vidset& keep) {
-		horn_eliminator h(g, op);
+		horn_eliminator h(g, op, o.horn_clauses);
 		const fid r = h.run(phi, keep);
+		st.horn_clauses += h.clause_blocks;
 		st.horn += h.eliminated;
 		return r;
 	}
@@ -251,9 +256,10 @@ private:
 		if (!e) return e;
 		vids all;
 		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
-		horn_eliminator h(g, op);
+		horn_eliminator h(g, op, o.horn_clauses);
 		const fid r = h.run(g.ex(std::move(all), *e));
 		if (!op.bound_in(r).empty()) return std::nullopt;
+		st.horn_clauses += h.clause_blocks;
 		st.horn += h.eliminated;
 		return r;
 	}
@@ -294,6 +300,37 @@ private:
 
 	after unread(quantified& b) {
 		return op.hidden_in_leaf(b.phi, b.F) ? after::refused : after::next;
+	}
+	/**
+	 * ex G all X (H = 1), H a conjunction of clauses with at most one
+	 * positive literal each among the X_i and the G_j(X_Dj), one fixed
+	 * tuple D_j per function. The clauses are solved together at X = 1
+	 * and at each X with a single zero, where a function has one value for
+	 * one tuple. Forward chaining gives the least values, and the sentence
+	 * holds iff the join of the conflicts is 0.
+	 *
+	 * The G_j have their coefficients in the whole algebra: with 0 and 1
+	 * alone, ex g all x (g(x) & x = p & x) would ask for p in {0,1}. The
+	 * terms without X and G can be any terms over the algebra. An
+	 * existential element in the prefix is a function of the universals
+	 * before it. A universal function is not covered:
+	 * all f all x (f(1)' | f(x)) = 1 is false. Under one block of
+	 * universals, parts that share no function are read each by itself.
+	 * The dual has at most one negative literal in a clause, X = 0 and
+	 * each X with a single 1, and join in place of meet.
+	 *
+	 * After E. Grädel, "Capturing complexity classes by fragments of
+	 * second-order logic", Theoretical Computer Science 101 (1992), who has
+	 * one universal block before the existentials; see also Theorem 3.2.16
+	 * in Finite Model Theory and Its Applications, ch. 3.
+	 */
+	after horn_clauses(quantified& b) {
+		if (g.f(b.phi).k != fk::all) return after::next;
+		const auto r = horn_matrix(g).run(b.F, b.phi, &op);
+		if (!r) return after::next;
+		++st.horn_clauses;
+		b.phi = *r;
+		return op.meets(g.fv(b.phi), b.F) ? after::next : after::done;
 	}
 	after on_elements(quantified& b) {
 		b.phi = horn(b.phi, op.argument_vars(b.phi, b.F));

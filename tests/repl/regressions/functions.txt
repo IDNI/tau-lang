@@ -1117,3 +1117,111 @@ definition_over_a_transformation
 	right refused
 	right text a definition or a member of a tuple over functions is not supported
 	> g(f:bf<sbf>[1->2]) := f(0) = (0, 1)
+
+# At (1,0), x forces g(1), then h(0), then y.
+horn_chain_forces_the_missing_bit
+	right F
+	> sat ex g, h:bf<sbf>[1->1] all x, y ((x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y)) = 1
+
+# Without the last clause, g(x) = x and h(y) = 1 work.
+horn_chain_without_the_upper_bound
+	right T
+	> sat ex g, h:bf<sbf>[1->1] all x, y ((x' | g(x)) & (g(x)' | h(y))) = 1
+
+# Each row alone allows g(y) = x. At a fixed y, the two x require opposite values.
+horn_same_argument_must_share_a_value
+	right F
+	> sat ex g:bf<sbf>[1->1] all x, y ((x' | g(y)) & (g(y)' | x)) = 1
+
+# At (0,1) the two clauses require g(0,1) to be both 1 and 0.
+horn_two_bounds_disagree_at_a_neighbour
+	right F
+	> sat ex g:bf<sbf>[2->1] all x, y ((y' | g(x,y)) & (g(x,y)' | x)) = 1
+
+# g(x,y) = x & y satisfies both implications.
+horn_two_premises_force_the_meet
+	right T
+	> sat ex g:bf<sbf>[2->1] all x, y ((x' | y' | g(x,y)) & (g(x,y)' | x' | y)) = 1
+
+# At x = 1 and y = 0 the chain says p <= q. Conversely take g(x) = p & x, h(y) = p.
+horn_chain_leaves_exactly_the_parameter_order
+	right T
+	> valid all p:sbf, q:sbf ((ex g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x, y ((p' | x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y | q)) = 1) <-> (p & q' = 0))
+
+# The same chain with q = 0 leaves p = 0.
+horn_chain_keeps_a_free_parameter
+	right ends
+	right text %1: p(:sbf)? = 0
+	> qelim ex g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x, y ((p' | x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y)) = 1
+
+# g = x works on 11, 10, 01. The first clause needs g(0,0) = 1,
+# the second needs 0. The last clause rules out the dual reading too.
+almost_horn_needs_two_zeros
+	right F
+	> sat ex g:bf<sbf>[2->1] all x, y ((x | y | g(x,y)) & (g(x,y)' | x) & (x' | y' | g(x,y))) = 1
+
+# The dual has a clash at 01. The first clause needs g = 0 and the second g = 1.
+dual_horn_needs_the_point_with_one_one
+	right F
+	> sat ex g:bf<sbf>[2->1] all x, y ((x | g(x,y)') & (g(x,y) | y') & (x | y | g(x,y)')) = 1
+
+# A universal function can be the identity. At x = 0 its value is below f(1).
+horn_universal_function_is_no_choice_of_values
+	right F
+	> sat all f:bf<sbf>[1->1] all x (f(1)' | f(x)) = 1
+
+# At x = 1 the clauses ask for y = z, but y is chosen before z.
+horn_bit_prefix_cannot_read_a_later_universal
+	right F
+	> sat all x:bv[1] ex y:bv[1] all z:bv[1] ((x' | z' | y) & (y' | z)) = 1
+
+# For x = 1, z = 1 forces g(1) = y = 1, but z = 0 requires the same y to be 0.
+horn_function_reads_z_but_the_earlier_bit_cannot
+	right F
+	> sat ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((z' | g(z)) & (g(z)' | x' | y) & (y' | z)) = 1
+
+# Each y can copy the corresponding x. There are no function applications.
+horn_forty_bits_in_two_blocks
+	right T
+	> sat all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] ((x1' | y1) & (x2' | y2) & (x3' | y3) & (x4' | y4) & (x5' | y5) & (x6' | y6) & (x7' | y7) & (x8' | y8) & (x9' | y9) & (x10' | y10) & (x11' | y11) & (x12' | y12) & (x13' | y13) & (x14' | y14) & (x15' | y15) & (x16' | y16) & (x17' | y17) & (x18' | y18) & (x19' | y19) & (x20' | y20) & (y1' | x1) & (y2' | x2) & (y3' | x3) & (y4' | x4) & (y5' | x5) & (y6' | x6) & (y7' | x7) & (y8' | x8) & (y9' | x9) & (y10' | x10) & (y11' | x11) & (y12' | x12) & (y13' | x13) & (y14' | x14) & (y15' | x15) & (y16' | x16) & (y17' | x17) & (y18' | x18) & (y19' | x19) & (y20' | x20)) = 1
+
+# Only 11 forces 1. The two neighbours give 0, so the witness is x1 & x2.
+horn_solve_gives_the_meet_of_two_arguments
+	right ends
+	right text g\(x1, *x2\) := (x1[ &]*x2|x2[ &]*x1)
+	right no y@
+	> solve all x, y (x' | y' | g:bf<sbf>[2->1](x,y)) = 1
+
+# The implication forces g(1) and leaves g(0) at 0. The XOR fixes h(x) = x.
+horn_solve_joins_samples_and_coefficients
+	right ends
+	right text g\(x1\) := x1
+	right text h\(x1\) := x1
+	right no y@
+	> solve all x ((x' | g:bf<sbf>[1->1](x)) & (h:bf<sbf>[1->1](x) ^ x)') = 1
+
+# p is forced to 1. The least values of g are then 0 at 0 and p at 1.
+horn_solve_reads_the_parameter_in_the_witness
+	right ends
+	right text g\(x1\) := x1
+	right no y@
+	> solve all x ((p' | x' | g:bf<sbf>[1->1](x)) & p) = 1
+
+# The two parts share x and y but no function. For g only 11 forces 1.
+# For h only 00 forces 0. The dual therefore gives the join.
+horn_solve_chooses_the_polarity_in_each_part
+	right ends
+	right text g\(x1, *x2\) := (x1[ &]*x2|x2[ &]*x1)
+	right text h\(x1, *x2\) := (x1 *\| *x2|x2 *\| *x1)
+	right no y@
+	> solve all x, y ((x' | y' | g:bf<sbf>[2->1](x,y)) & (x | y | h:bf<sbf>[2->1](x,y)')) = 1
+
+# Each g is the meet of its two neighbours. If all hold, x1 holds.
+horn_neighbours_20
+	right T
+	> sat ex g1:bf<sbf>[2->1] ex g2:bf<sbf>[2->1] ex g3:bf<sbf>[2->1] ex g4:bf<sbf>[2->1] ex g5:bf<sbf>[2->1] ex g6:bf<sbf>[2->1] ex g7:bf<sbf>[2->1] ex g8:bf<sbf>[2->1] ex g9:bf<sbf>[2->1] ex g10:bf<sbf>[2->1] ex g11:bf<sbf>[2->1] ex g12:bf<sbf>[2->1] ex g13:bf<sbf>[2->1] ex g14:bf<sbf>[2->1] ex g15:bf<sbf>[2->1] ex g16:bf<sbf>[2->1] ex g17:bf<sbf>[2->1] ex g18:bf<sbf>[2->1] ex g19:bf<sbf>[2->1] ex g20:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20 ((x1' | x2' | g1(x1,x2)) & (x2' | x3' | g2(x2,x3)) & (x3' | x4' | g3(x3,x4)) & (x4' | x5' | g4(x4,x5)) & (x5' | x6' | g5(x5,x6)) & (x6' | x7' | g6(x6,x7)) & (x7' | x8' | g7(x7,x8)) & (x8' | x9' | g8(x8,x9)) & (x9' | x10' | g9(x9,x10)) & (x10' | x11' | g10(x10,x11)) & (x11' | x12' | g11(x11,x12)) & (x12' | x13' | g12(x12,x13)) & (x13' | x14' | g13(x13,x14)) & (x14' | x15' | g14(x14,x15)) & (x15' | x16' | g15(x15,x16)) & (x16' | x17' | g16(x16,x17)) & (x17' | x18' | g17(x17,x18)) & (x18' | x19' | g18(x18,x19)) & (x19' | x20' | g19(x19,x20)) & (x20' | x1' | g20(x20,x1)) & (g1(x1,x2)' | g2(x2,x3)' | g3(x3,x4)' | g4(x4,x5)' | g5(x5,x6)' | g6(x6,x7)' | g7(x7,x8)' | g8(x8,x9)' | g9(x9,x10)' | g10(x10,x11)' | g11(x11,x12)' | g12(x12,x13)' | g13(x13,x14)' | g14(x14,x15)' | g15(x15,x16)' | g16(x16,x17)' | g17(x17,x18)' | g18(x18,x19)' | g19(x19,x20)' | g20(x20,x1)' | x1)) = 1
+
+# When all x are 1, every g must be 1 and their meet must be 0.
+horn_neighbours_40
+	right F
+	> sat ex g1:bf<sbf>[2->1] ex g2:bf<sbf>[2->1] ex g3:bf<sbf>[2->1] ex g4:bf<sbf>[2->1] ex g5:bf<sbf>[2->1] ex g6:bf<sbf>[2->1] ex g7:bf<sbf>[2->1] ex g8:bf<sbf>[2->1] ex g9:bf<sbf>[2->1] ex g10:bf<sbf>[2->1] ex g11:bf<sbf>[2->1] ex g12:bf<sbf>[2->1] ex g13:bf<sbf>[2->1] ex g14:bf<sbf>[2->1] ex g15:bf<sbf>[2->1] ex g16:bf<sbf>[2->1] ex g17:bf<sbf>[2->1] ex g18:bf<sbf>[2->1] ex g19:bf<sbf>[2->1] ex g20:bf<sbf>[2->1] ex g21:bf<sbf>[2->1] ex g22:bf<sbf>[2->1] ex g23:bf<sbf>[2->1] ex g24:bf<sbf>[2->1] ex g25:bf<sbf>[2->1] ex g26:bf<sbf>[2->1] ex g27:bf<sbf>[2->1] ex g28:bf<sbf>[2->1] ex g29:bf<sbf>[2->1] ex g30:bf<sbf>[2->1] ex g31:bf<sbf>[2->1] ex g32:bf<sbf>[2->1] ex g33:bf<sbf>[2->1] ex g34:bf<sbf>[2->1] ex g35:bf<sbf>[2->1] ex g36:bf<sbf>[2->1] ex g37:bf<sbf>[2->1] ex g38:bf<sbf>[2->1] ex g39:bf<sbf>[2->1] ex g40:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40 ((x1' | x2' | g1(x1,x2)) & (x2' | x3' | g2(x2,x3)) & (x3' | x4' | g3(x3,x4)) & (x4' | x5' | g4(x4,x5)) & (x5' | x6' | g5(x5,x6)) & (x6' | x7' | g6(x6,x7)) & (x7' | x8' | g7(x7,x8)) & (x8' | x9' | g8(x8,x9)) & (x9' | x10' | g9(x9,x10)) & (x10' | x11' | g10(x10,x11)) & (x11' | x12' | g11(x11,x12)) & (x12' | x13' | g12(x12,x13)) & (x13' | x14' | g13(x13,x14)) & (x14' | x15' | g14(x14,x15)) & (x15' | x16' | g15(x15,x16)) & (x16' | x17' | g16(x16,x17)) & (x17' | x18' | g17(x17,x18)) & (x18' | x19' | g18(x18,x19)) & (x19' | x20' | g19(x19,x20)) & (x20' | x21' | g20(x20,x21)) & (x21' | x22' | g21(x21,x22)) & (x22' | x23' | g22(x22,x23)) & (x23' | x24' | g23(x23,x24)) & (x24' | x25' | g24(x24,x25)) & (x25' | x26' | g25(x25,x26)) & (x26' | x27' | g26(x26,x27)) & (x27' | x28' | g27(x27,x28)) & (x28' | x29' | g28(x28,x29)) & (x29' | x30' | g29(x29,x30)) & (x30' | x31' | g30(x30,x31)) & (x31' | x32' | g31(x31,x32)) & (x32' | x33' | g32(x32,x33)) & (x33' | x34' | g33(x33,x34)) & (x34' | x35' | g34(x34,x35)) & (x35' | x36' | g35(x35,x36)) & (x36' | x37' | g36(x36,x37)) & (x37' | x38' | g37(x37,x38)) & (x38' | x39' | g38(x38,x39)) & (x39' | x40' | g39(x39,x40)) & (x40' | x1' | g40(x40,x1)) & (g1(x1,x2)' | g2(x2,x3)' | g3(x3,x4)' | g4(x4,x5)' | g5(x5,x6)' | g6(x6,x7)' | g7(x7,x8)' | g8(x8,x9)' | g9(x9,x10)' | g10(x10,x11)' | g11(x11,x12)' | g12(x12,x13)' | g13(x13,x14)' | g14(x14,x15)' | g15(x15,x16)' | g16(x16,x17)' | g17(x17,x18)' | g18(x18,x19)' | g19(x19,x20)' | g20(x20,x21)' | g21(x21,x22)' | g22(x22,x23)' | g23(x23,x24)' | g24(x24,x25)' | g25(x25,x26)' | g26(x26,x27)' | g27(x27,x28)' | g28(x28,x29)' | g29(x29,x30)' | g30(x30,x31)' | g31(x31,x32)' | g32(x32,x33)' | g33(x33,x34)' | g34(x34,x35)' | g35(x35,x36)' | g36(x36,x37)' | g37(x37,x38)' | g38(x38,x39)' | g39(x39,x40)' | g40(x40,x1)')) = 1
