@@ -972,14 +972,10 @@ using definition_parameter_types =
 inline void merge_definition_parameters(definition_parameter_types& known,
 	const rr_sig& sig, std::vector<size_t> types)
 {
-	auto [it, inserted] = known.try_emplace(sig, types);
-	if (inserted) return;
-	if (it->second.size() != types.size()) {
-		it->second = std::move(types);
-		return;
-	}
-	for (size_t i = 0; i < types.size(); ++i)
-		if (types[i]) it->second[i] = types[i];
+	auto& prior = known[sig];
+	if (prior.size() != types.size()) prior = std::move(types);
+	else for (size_t i = 0; i < types.size(); ++i)
+		if (types[i]) prior[i] = types[i];
 }
 
 template <NodeType node>
@@ -2169,27 +2165,20 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
-	auto seeded = [&](type_scoped_resolver<node>& resolver) {
-		// We only insert io streams into the global scope
-		for (auto [var, type] : global) {
-			if (!is_io_var<node>(var)) continue;
-			auto untyped = canonize<node>(var);
-			resolver.insert(untyped);
-			resolver.assign(untyped, type);
-		}
-		// and the firm types of the constants known in this outermost
-		// inference (uconst_types), so that an untyped use takes them
-		for (const auto& [key, e] : uconst_types<node>::instance().types) {
-			if (e.weak || type_needs_param<node>(e.type)) continue;
-			resolver.insert(key);
-			resolver.assign(key, e.type);
-		}
-	};
 	term_typing_state<node> st;
 	st.wrapping = !arith_overflow_off;
-	st.params = params;
-	type_inference_options o = options;
+	st.params = std::move(params);
+	auto o = options;
 	o.term_state = &st;
+	// Only streams and firm constants cross a scope reset.
+	auto run = [&](tref tree_to_type) {
+		type_scoped_resolver<node> resolver;
+		for (const auto& [var, type] : global)
+			if (is_io_var<node>(var)) resolver.assign(canonize<node>(var), type);
+		for (const auto& [key, e] : uconst_types<node>::instance().types)
+			if (!e.weak && !type_needs_param<node>(e.type)) resolver.assign(key, e.type);
+		return infer_ba_types<node>(tree_to_type, symbols, resolver, o);
+	};
 	tref cur = n;
 	// Rounds without term defaults while they make progress: each one types
 	// the terms whose widths the previous ones determined. A round that
@@ -2201,9 +2190,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		poll_limits();
 		st.pending.reset();
 		st.guards.clear();
-		type_scoped_resolver<node> resolver;
-		seeded(resolver);
-		auto r = infer_ba_types<node>(cur, symbols, resolver, o);
+		auto r = run(cur);
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
 		cur = r.first;
@@ -2219,40 +2206,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	}
 	st.round = st.finish;
 	st.guards.clear();
-	type_scoped_resolver<node> resolver;
-	seeded(resolver);
-	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
-	if (st.wrapping) {
-		// A function typed only through the body of a definition that
-		// comes after its own (`c() := 0. b() := c(). ... b() = 0`) is
-		// still untyped when its definition is typed: type the result once
-		// more, with the function types now known. Without it the
-		// definition kept an untyped head, and expanding c() inside b() = 0
-		// left `0 = 0` undecided.
-		auto untyped_function_left = [&](tref m) {
-			for (tref rel : tau::get(m).select_all(
-					is<node, tau::rec_relation>))
-			{
-				// a bare head, or one wrapped untyped (update_functional_rr)
-				tref head = tau::get(rel).first();
-				const auto& h = tau::get(head);
-				if (!h.is(tau::ref) && !(h.is(tau::bf)
-					&& h.child_is(tau::bf_ref)
-					&& is_untyped<node>(h.get_ba_type()))) continue;
-				auto it = symbols.find(get_rr_sig<node>(head));
-				if (it != symbols.end() && !is_untyped<node>(it->second))
-					return true;
-			}
-			return false;
-		};
-		if (r.first && untyped_function_left(r.first)) {
-			type_scoped_resolver<node> again;
-			seeded(again);
-			auto second = infer_ba_types<node>(r.first, symbols, again, o);
-			if (!second.first) return second;
-			r = std::move(second);
-		}
-	}
+	auto r = run(cur);
+	// A later definition can settle an earlier alias in the final round.
+	auto untyped_head = [&](tref rel) {
+		const auto& t = tau::get(rel);
+		if (!t.is(tau::rec_relation)) return false;
+		const auto& h = t.first_tree();
+		if (!h.is(tau::ref) && !(h.is(tau::bf) && h.child_is(tau::bf_ref)
+			&& is_untyped<node>(h.get_ba_type()))) return false;
+		auto it = symbols.find(get_rr_sig<node>(t.first()));
+		return it != symbols.end() && !is_untyped<node>(it->second);
+	};
+	if (st.wrapping && r.first && tau::get(r.first).find_top(untyped_head))
+		r = run(r.first);
 	params = std::move(st.params);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
@@ -2362,11 +2328,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		}
 	}
 	subtree_map<node, size_t> global;
-	if (global_scope) global = *global_scope;
-
 	if (!n || !off_has_directive_parts<node>(n))
-		return infer_ba_types_region<node>(n, global,
+		return infer_ba_types_region<node>(n, global_scope ? *global_scope : global,
 			available_function_symbols, params, options);
+	if (global_scope) global = *global_scope;
 
 	// A directive among the commands of a line or the parts of a
 	// specification: each command or part is typed in the mode in force
@@ -2376,7 +2341,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	auto part = [&](tref c) -> tref {
 		auto r = infer_ba_types_region<node>(c, global,
 			available_function_symbols, params, options);
-		if (!r.first) return nullptr;
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
 		type_inference_options here = options;
@@ -3285,11 +3249,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 	}
 
-	term_typing_state<node> local;
-	local.wrapping = true;
-	local.round = local.finish;
-	auto& state = options.term_state
-		? *static_cast<term_typing_state<node>*>(options.term_state) : local;
+	// infer_ba_types_region owns the state for all rounds of this walk.
+	DBG(assert(options.term_state);)
+	auto& state = *static_cast<term_typing_state<node>*>(options.term_state);
 	if (state.round != state.finish) options.use_defaults = false;
 	auto* off = state.wrapping ? nullptr : &state;
 	// A declaration is a position. The very same reference can be a
