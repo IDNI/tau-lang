@@ -288,6 +288,21 @@ inline size_t declared_function_type(
 	return it == symbols.end() ? 0 : it->second;
 }
 
+// The type that the definitions give a call of @p sig, 0 for none. The fixed point of
+// an indexed family has the type written at its call. Without an argument there is no
+// name whose type would be open, and it has the type of the family, unless one of the
+// @p heads of the text is a definition of its own for it.
+template <NodeType node>
+size_t called_function_type(const std::map<rr_sig, size_t>& symbols,
+	const std::set<rr_sig>& heads, const rr_sig& sig)
+{
+	if (sig.offset_arity || sig.arg_arity || heads.contains(sig))
+		return declared_function_type(symbols, sig);
+	auto it = find_called(symbols, sig, [](const size_t& type) {
+		return type != 0 && !is_untyped<node>(type); });
+	return it == symbols.end() ? 0 : it->second;
+}
+
 // A signature recorded without a type still identifies a function.
 template<NodeType node>
 bool is_functional_ref(tref n, const auto& function_symbols) {
@@ -1186,9 +1201,9 @@ std::variant<tref, inference_error, parse_error> update(
 template <NodeType node>
 std::optional<inference_error> constrain_signatures(
 		type_scoped_resolver<node>& resolver, const auto& symbols,
-		const subtree_map<node, size_t>& refs) {
+		const std::set<rr_sig>& heads, const subtree_map<node, size_t>& refs) {
 	for (const auto& [ref, _] : refs) {
-		const size_t required = declared_function_type(symbols,
+		const size_t required = called_function_type<node>(symbols, heads,
 			get_rr_sig<node>(ref));
 		if (!required || is_untyped<node>(required)) continue;
 		auto a = resolver.assign(ref, required);
@@ -1464,7 +1479,8 @@ template <NodeType node>
 std::optional<inference_error> open_function_scope(
 		type_scoped_resolver<node>& resolver, tref n,
 		const typeables_type_id_map<node>& arguments_map, size_t header_type,
-		std::map<rr_sig, size_t>& available_function_symbols) {
+		std::map<rr_sig, size_t>& available_function_symbols,
+		const std::set<rr_sig>& heads) {
 	using tau = tree<node>;
 
 	auto unified = unify<node>(arguments_map, header_type);
@@ -1483,7 +1499,7 @@ std::optional<inference_error> open_function_scope(
 	// We merge all the header and the body typeables together.
 	auto merged_type = merge<node>(resolver, rec_type_ids_map);
 	if (auto e = std::get_if<inference_error>(&merged_type)) return *e;
-	return constrain_signatures(resolver, available_function_symbols,
+	return constrain_signatures(resolver, available_function_symbols, heads,
 		rec_type_ids_map[tau::ref]);
 }
 
@@ -3158,6 +3174,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// infer_ba_types_region owns the state for all rounds of this walk.
 	DBG(assert(options.term_state);)
 	auto& state = *static_cast<term_typing_state<node>*>(options.term_state);
+	state.heads = std::move(heads);
 	if (state.round != state.finish) options.use_defaults = false;
 	auto* off = state.wrapping ? nullptr : &state;
 	// A declaration is a position. The very same reference can be a
@@ -3223,7 +3240,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			map[tau::bf_t], map[tau::bf_f], map[tau::bf_cast]});
 		if (take_error(error, insert<node>(resolver, {map[tau::variable]}))) return;
 		if (take_error(error, constrain_signatures(resolver,
-				available_function_symbols, map[tau::ref]))) return;
+				available_function_symbols, state.heads, map[tau::ref]))) return;
 		auto merged = merge<node>(resolver, map);
 		if (take_error(error, merged)) return;
 		const size_t type = std::get<size_t>(merged);
@@ -3424,7 +3441,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					LOG_DEBUG << "Function definition, its head, arguments "
 						"and body share one scope: " << LOG_FM(t[0].get());
 					take_error(error, open_function_scope<node>(resolver, n,
-						arguments_map, header_type, available_function_symbols));
+						arguments_map, header_type, available_function_symbols,
+						state.heads));
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope
@@ -3586,7 +3604,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (tref ref = unwrap_to_ref<node>(rel.second()); ref
 						&& !second_order::is_step_call<node>(ref)) {
 						const auto sig = get_rr_sig<node>(ref);
-						if (heads.contains(sig) && !declared_function_type(
+						if (state.heads.contains(sig) && !declared_function_type(
 								available_function_symbols, sig))
 							available_function_symbols[sig] = rel[0].get_ba_type();
 					}

@@ -5106,3 +5106,78 @@ undefined_call_beside_a_round_that_holds
 	> r[0](y:sbf) := T
 	> r[n](y:sbf) := G (p(y) || r[n-1](y))
 	> n r(y:sbf)
+
+# v() is the fixed point of the family v[n](), 0 and then {a}. No name in the call is
+# left without a type, so the call has the type of the family.
+fixed_point_without_arguments_or_a_type
+	right text %1: \{ a \}:sbf
+	right text %2: F
+	right text %3: T
+	> v[0]():sbf := 0
+	> v[n]():sbf := v[n-1]() | {a}:sbf
+	> n v()
+	> valid v() = 0
+	> valid 0 = v()' & {a}:sbf
+
+fixed_point_without_arguments_or_a_type_in_a_specification
+	right text %1: \{ a \}:sbf
+	> v[0]():sbf := 0. v[n]():sbf := v[n-1]() | {a}:sbf. n v()
+
+fixed_point_without_arguments_typed_by_the_bodies
+	right text %1: \{ a \}:sbf
+	> m[0]() := {a}:sbf. m[n]() := m[n-1]()
+	> n m()
+
+# {1} | {2} is 3, a number of four bits.
+fixed_point_without_arguments_beside_a_number
+	right text %1: T
+	right text %2: \{ 3 \}:bv\[4\]
+	> k[0]():bv[4] := {1}. k[n]():bv[4] := k[n-1]() | {2}
+	> valid k() = {3}
+	> n k()
+
+fixed_point_without_arguments_beside_a_number_under_overflow_off
+	right T
+	> k[0]():bv[4] := {3}. k[n]():bv[4] := k[n-1]()
+	> overflow off
+	> valid k() + {1} = {4}
+
+fixed_point_without_arguments_in_a_body
+	right text %1: \{ a \}:sbf
+	right text %2: T
+	> v[0]():sbf := 0. v[n]():sbf := v[n-1]() | {a}:sbf
+	> j() := v()
+	> n j()
+	> valid ex x (x = v() && x != 0)
+
+fixed_point_without_arguments_in_a_constant
+	right T
+	> sat { v[0]():sbf := {a}:sbf. v[n]():sbf := v[n-1](). G (v() != 1) }:tau != 0
+
+# The family with the fewest indexes gives the fixed point, and its type.
+fixed_point_without_arguments_of_two_families
+	right text %1: \{ a \}:sbf
+	> v[0]():sbf := {a}:sbf. v[n]():sbf := v[n-1](). v[n,m]():tau := 1
+	> n v()
+
+# Another type than that of the family is refused at the call.
+fixed_point_without_arguments_of_another_type
+	right refused
+	right text expected :sbf, found :tau
+	> v[0]():sbf := 0. v[n]():sbf := v[n-1]() | {a}:sbf
+	> n v():tau
+
+# f() has a definition of its own, whose text gives it the type tau.
+definition_without_an_index_beside_a_family_keeps_its_type
+	right text %1: 0
+	right no %1: 0:bv
+	right text %2: \{ 1 \}:bv\[16\]
+	> g() := f(). f[0]():bv[16] := {1}. f() := 0
+	> n g()
+	> n f[0]()
+
+# With an argument the call still takes the type written on it.
+fixed_point_with_an_argument_and_no_type
+	right refused
+	> v[0](x):sbf := x. v[n](x):sbf := v[n-1](x)
+	> n v(a)

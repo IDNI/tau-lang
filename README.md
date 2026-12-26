@@ -5225,7 +5225,8 @@ recurrence. The one stated later then has the calls without an index: `h(x) := .
 and a rule of the recurrence stated after `h(x)` removes `h(x)`, with a warning in the REPL.
 A relation with a type takes it on the call: after the `rotate` rules above,
 `rotate(x,y,z):sbf` is a fixpoint call, while `rotate(x,y,z)` is refused with "the
-call disagrees with the argument types of its definition".
+call disagrees with the argument types of its definition". A call without arguments needs
+no type.
 The calls in the arguments of a fixpoint call are expanded first: after
 `c(z) := z'`, `normalize h(c(x),y,z,w)` is `normalize h(x',y,z,w)`. A fixpoint
 call that a rule brings in, as `w[n](x) := s[n-1](h(x))` does, counts with its
@@ -5959,7 +5960,9 @@ context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
 with "the call disagrees with the argument types of its definition", while
 `p(a:sbf)` and `p(a) && a = {x}:sbf` are accepted. An indexed call of a function,
 `g[1](a, b)`, takes the type of the function, and a fixpoint call takes the type
-written on it (see [Functions and predicates](#functions-and-predicates)).
+written on it (see [Functions and predicates](#functions-and-predicates)). One without
+arguments, `v()` after `v[0]():sbf := 0` and `v[n]():sbf := v[n-1]() | {a}:sbf`, holds
+no name whose type could be open, and takes the type of the function as well.
 
 #### `tau` — atomless Boolean algebra of sets of programs
 

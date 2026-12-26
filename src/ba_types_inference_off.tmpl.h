@@ -56,6 +56,8 @@ struct term_typing_state {
 	std::optional<phase> pending;
 	/// The parameter types of the definitions known so far.
 	std::map<rr_sig, std::vector<size_t>> params;
+	/// The heads of the definitions in the text that is typed.
+	std::set<rr_sig> heads;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
@@ -1000,7 +1002,8 @@ struct term_typer {
 			tref ref = in.first();
 			it.sig = get_rr_sig<node>(ref);
 			segs[find(s)].nonzero_leaf = true;
-			set_type(s, declared_function_type(fsyms, it.sig), bfn);
+			set_type(s, called_function_type<node>(fsyms, st.heads, it.sig),
+				bfn);
 			// A written result type must agree with the declaration
 			// even when the call is itself the source of a conversion.
 			const size_t own = get_effective_ba_type<node>(ref);
