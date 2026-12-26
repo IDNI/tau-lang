@@ -3746,7 +3746,10 @@ struct code_regions {
 		if (auto it = parts_read.find(f); it != parts_read.end())
 			return it->second;
 		auto r = eval_new(f);
-		if (r && !bdd.full) parts_read.emplace(f, *r);
+		// A full table has no value for any part. Reading on would keep none
+		// either, and read a shared part again at each place it stands at.
+		if (bdd.full) return std::nullopt;
+		if (r) parts_read.emplace(f, *r);
 		return r;
 	}
 
