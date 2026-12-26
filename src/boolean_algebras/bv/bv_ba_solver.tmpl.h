@@ -1775,7 +1775,7 @@ struct bv_child_values {
  * @endinternal
  */
 template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model_with_report(const bv& expr,
+std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status, [[maybe_unused]] diag::report& failure)
 {
@@ -1864,15 +1864,6 @@ std::optional<subtree_map<node, bv>> bv_model_with_report(const bv& expr,
 	return std::nullopt;
 }
 
-// The original entry points have no report of their own. solve_bv_model
-// passes its report through the initial search and every tightening step.
-template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
-	const subtree_map<node, bv>& free_vars, bool alternating, bv_sat_status& status)
-{
-	return bv_model_with_report<node>(expr, free_vars, alternating, status, pending_report());
-}
-
 /**
  * @internal
  * @brief Moves @p model to the extreme of @p expr, bit by bit from the top.
@@ -1880,7 +1871,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
  * @endinternal
  */
 template <NodeType node>
-bool bv_tighten_model_with_report(bv expr,
+bool bv_tighten_model(bv expr,
 	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
 	subtree_map<node, bv>& model, const trefs& order, diag::report& failure)
 {
@@ -1917,7 +1908,7 @@ bool bv_tighten_model_with_report(bv expr,
 				continue;
 			}
 			bv_sat_status status = bv_sat_status::unknown;
-			auto better = bv_model_with_report<node>(wanted, free_vars,
+			auto better = bv_model<node>(wanted, free_vars,
 				alternating, status, failure);
 			if (better) {
 				model = std::move(*better);
@@ -1950,23 +1941,6 @@ bool bv_tighten_model_with_report(bv expr,
 	for (const auto& [_, it] : vars)
 		if (!tighten_variable(it->first, it->second)) return false;
 	return true;
-}
-
-template <NodeType node>
-bool bv_tighten_model_in_order(bv expr,
-	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
-	subtree_map<node, bv>& model, const trefs& order)
-{
-	return bv_tighten_model_with_report<node>(std::move(expr), free_vars,
-		alternating, maximum, model, order, pending_report());
-}
-
-template <NodeType node>
-bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
-	bool alternating, bool maximum, subtree_map<node, bv>& model)
-{
-	return bv_tighten_model_in_order<node>(std::move(expr), free_vars,
-		alternating, maximum, model, {});
 }
 
 /**
@@ -2017,7 +1991,7 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	LOG_DEBUG << "Formula to solve, translated to cvc5: " << expr.value();
 
 	bv_sat_status status = bv_sat_status::unknown;
-	auto model = bv_model_with_report<node>(expr.value(), free_vars,
+	auto model = bv_model<node>(expr.value(), free_vars,
 		alternating, status, r.report());
 	if (!model) {
 		if (r.has_error()) return r;
@@ -2033,7 +2007,7 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 	}
 	if (maximum) {
-		const bool tightened = bv_tighten_model_with_report<node>(expr.value(),
+		const bool tightened = bv_tighten_model<node>(expr.value(),
 			free_vars, alternating, *maximum, *model, order, r.report());
 		if (r.has_error()) return r;
 		// As for the model above: a step stopped by a time limit has

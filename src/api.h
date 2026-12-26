@@ -1290,9 +1290,8 @@ struct api {
 	/// avoid the case. A specification is checked as its main formula,
 	/// its definitions applied. A case whose check gives no verdict warns
 	/// that it could not be decided; the reports of the checks join @p r
-	/// with no message of theirs printed. Off with `overflow-warnings`; at
-	/// most overflow_warnings_max operations are checked. The REPL's
-	/// `realizable` and `unrealizable` and the string API call it.
+	/// with no message of theirs printed. Off with `overflow-warnings`. The
+	/// REPL's `realizable` and `unrealizable` and the string API call it.
 	static void add_overflow_warnings(tref spec, result<bool>& r);
 	/// Append to @p r, the result of a satisfiability check of @p spec, a
 	/// hint when the verdict is false and @p spec holds a `sometimes` or a

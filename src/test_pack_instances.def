@@ -462,7 +462,6 @@ TAU_TEST_PACK_INST(6, void anti_prenexing::join_builder<test_node_t, true>::resu
 TAU_TEST_PACK_LIB(5, void get_leaves<test_node_t>(tref, test_node_t::type, std::vector<tref, std::allocator<tref>>&, std::vector<tref, std::allocator<tref>>*))
 
 #if defined(TAU_PACK_HAS_BA_BV)
-TAU_TEST_PACK_INST(1, bool bv_tighten_model<test_node_t >(bv, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > const&, bool, bool, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > >&))
 TAU_TEST_PACK_INST(0, bool has_alternating_quantifiers<test_node_t >(tref))
 TAU_TEST_PACK_INST(4, bool is_bare_storage_side<test_node_t >(tref))
 TAU_TEST_PACK_INST(4, bool is_bv_solvable_formula<test_node_t >(tref, bv_unsolvable_reason&))
@@ -482,7 +481,6 @@ TAU_TEST_PACK_INST(4, idni::diagnostics::result<void> bv_bind_options<node<bv, B
 TAU_TEST_PACK_INST(4, idni::diagnostics::result<void> bv_bind_options<test_node_t >(idni::options_repository&))
 TAU_TEST_PACK_INST(3, idni::diagnostics::result<void> tau_init<node<bv, Bool> >())
 TAU_TEST_PACK_INST(1, size_t verdict_budget_fingerprint<node<bv, Bool> >())
-TAU_TEST_PACK_LIB(5, std::optional<std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > > bv_model<test_node_t >(bv const&, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > const&, bool, bv_sat_status&))
 TAU_TEST_PACK_INST(0, tref bv_type<test_node_t >(size_t))
 TAU_TEST_PACK_INST(0, tref widen_term<test_node_t >(tref, size_t, size_t))
 TAU_TEST_PACK_INST(6, void bv_clear_caches<node<bv, Bool> >())

@@ -138,10 +138,6 @@ inline bool ltl_compositional_param = false;
  */
 inline bool overflow_warnings_param = true;
 
-/// The most operations of one specification the overflow warnings check;
-/// each costs a satisfiability and a realizability question.
-inline constexpr size_t overflow_warnings_max = 8;
-
 /**
  * @brief Retired: the option `--ltl-window-max-paths` (REPL
  * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
