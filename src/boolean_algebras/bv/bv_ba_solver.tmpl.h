@@ -1705,15 +1705,15 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
  * @endinternal
  */
 template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
+std::optional<subtree_map<node, bv>> bv_model_bits_until(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bv_sat_status& status,
-	bool& late)
+	bool& late, std::chrono::steady_clock::time_point deadline)
 {
 	late = false;
 	if (!bv_bitblast_max_nodes) return std::nullopt;
 	std::unordered_map<cvc5::Term, std::string> bits;
 	auto v = bv_try_bits(expr, bv_bitblast_max_width, bv_bitblast_max_nodes,
-		bv_question_deadline(), late, true, &bits);
+		deadline, late, true, &bits);
 	if (!v) return std::nullopt;
 	if (!*v) {
 		status = bv_sat_status::unsat;
@@ -1732,6 +1732,13 @@ std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	status = bv_sat_status::sat;
 	LOG_DEBUG << "Model found on the bits (BDD)";
 	return model;
+}
+
+template <NodeType node>
+std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
+	const subtree_map<node, bv>& free_vars, bv_sat_status& status, bool& late)
+{
+	return bv_model_bits_until<node>(expr, free_vars, status, late, bv_question_deadline());
 }
 
 #ifdef TAU_HAS_BOUNDED_CALL
@@ -1797,11 +1804,14 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 {
 	check_limits();
 	bool ran_out = false, own_bound = false;
+	// The bits, copying the question and all solver slices spend one
+	// question budget. A fallback must not start a fresh clock.
+	const auto deadline = bv_question_deadline(&own_bound);
 	// Under alternation cvc5's instantiation can run past any bound on a
 	// question the bits decide at once (bv_model_on_bits): the bits first.
 	if (alternating) {
 		bv_sat_status on_bits = bv_sat_status::unknown;
-		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, ran_out);
+		auto m = bv_model_bits_until<node>(expr, free_vars, on_bits, ran_out, deadline);
 		check_limits();
 		if (on_bits != bv_sat_status::unknown) {
 			status = on_bits;
@@ -1810,10 +1820,14 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		if (ran_out) {
 			LOG_DEBUG << "Time budget spent while solving on the bits: "
 				"no model";
-			bv_question_deadline(&own_bound);
 			status = bv_time_up(ran_out, own_bound);
 			return std::nullopt;
 		}
+	}
+	if (deadline != std::chrono::steady_clock::time_point::max()
+		&& std::chrono::steady_clock::now() >= deadline) {
+		status = bv_time_up(ran_out, own_bound);
+		return std::nullopt;
 	}
 	// A fresh Solver alone still sees term IDs assigned by earlier
 	// questions and cache hits. They can break ties between witnesses.
@@ -1839,7 +1853,6 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		return s.solver;
 	};
 	auto& first = start();
-	const auto deadline = bv_question_deadline(&own_bound);
 	std::optional<bv_sat_status> child;
 	const char* values = nullptr;
 #ifdef TAU_HAS_BOUNDED_CALL

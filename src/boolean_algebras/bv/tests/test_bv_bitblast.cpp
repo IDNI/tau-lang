@@ -678,6 +678,17 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK(bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat);
 	}
 
+	TEST_CASE("a model search with no question time left starts no solver") {
+		tref f = tau::get("x:bv[8] = {23}:bv[8]", wff_opts).value_or(nullptr);
+		REQUIRE(f);
+		const auto created = cvc5_solvers_created.load();
+		time_budget_handled spent(std::chrono::seconds(0));
+		CHECK_FALSE(solve_bv<node_t>(f).value().has_value());
+		CHECK(spent.ran_out());
+		CHECK_FALSE(spent.own_bound());
+		CHECK(cvc5_solvers_created.load() == created);
+	}
+
 	TEST_CASE("a question past its budget is unknown and noted") {
 		const size_t timeout = bv_solve_timeout;
 		const size_t nodes = bv_bitblast_max_nodes;
