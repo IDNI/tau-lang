@@ -781,7 +781,7 @@ struct linker : function_syntax<node> {
 			if (const entry* e = sbf_in<sbf_kind::letters>(c.first())) {
 				fail(e->name + " is an element that is also applied, so a "
 					"parenthesis after it can hold its argument or a factor: "
-					"write " + e->name + "(0) to apply it, and & for a product");
+					"write " + e->name + ":sbf(0) to apply it, and & for a product");
 				return t;
 			}
 			if (!f.empty() && !(c.value.data & adjacent_product)) {

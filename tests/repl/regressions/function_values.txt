@@ -60,6 +60,33 @@ plain_parameter_applied_is_refused
 	> p(a:sbf) := a(0) = 0
 	> valid p(1)
 
+# A member of a tuple is such a parameter, and such a variable, too. With x.a = 1 the
+# value at 0 is 1, the product with 0 is 0.
+typed_member_of_a_parameter_applied_is_no_product
+	right refused
+	right text x\.a is an element here of type sbf, but it is applied
+	> type P = {a:sbf, b:sbf}
+	> p(x:P) := x.a:sbf(0) = 0
+	> valid p((1, 1))
+
+typed_member_applied_is_no_product
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex x:P x.a:sbf(0) = 1
+
+typed_member_in_a_parenthesis_applied_is_no_product
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex x:P (x.a:sbf)(0) = 1
+
+# x.a(1) could be the product, so the message says how to write each of the two.
+member_applied_with_its_type_and_without
+	right refused
+	right text write x\.a:sbf\(0\) to apply it, and & for a product
+	> sat type P = {a:sbf, b:sbf}. ex x:P x.a:sbf(0) = x.a(1)
+
+typed_bitvector_member_before_a_parenthesis_is_a_factor
+	right T
+	> valid type P = {a:bv[2], b:bv[2]}. all x:P x.a:bv[2](x.b) = x.a & x.b
+
 # The union of the values at 0 of all elements is 1, the one of the products x & 0 is 0.
 typed_variable_of_fex_applied_is_no_product
 	right refused

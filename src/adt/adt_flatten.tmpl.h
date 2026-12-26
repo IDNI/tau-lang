@@ -514,7 +514,8 @@ tref adt_flatten_rewrite_constant(tref n, const adt_registry<node>& reg) {
 	return tau::get_typed(t.get_type(), children, t.get_ba_type());
 }
 
-// The binder keeps the annotation of a printed member as written.
+// The binder keeps the annotation of a printed member as written, and so does a
+// use of it: x.a:sbf(y) is x.a applied, the product x.a(y) is not.
 // Elsewhere an alias after a dotted name denotes its base type.
 template <NodeType node>
 tref adt_scalar_variable(tref v, const adt_resolution<node>& res,
@@ -523,7 +524,8 @@ tref adt_scalar_variable(tref v, const adt_resolution<node>& res,
 	using tau = tree<node>;
 	if (res.base_type)
 		return adt_flatten_build_flat_var<node>(res.head, res.flat_name,
-			res.base_type, binder || !res.is_bound);
+			res.base_type, binder || !res.is_bound
+				|| adt_flatten_find_child<node>(v, tau::typed));
 	if (res.alias_target) return res.locally_typed
 		? tau::get(tau::variable, res.head, res.alias_target) : v;
 	return adt_flatten_fold_uconst_member<node>(
@@ -705,7 +707,7 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 }
 
 // The binder carries the type of every member it binds. Its occurrences
-// in the body stay bare, just as occurrences of a scalar binder do.
+// in the body have the types written there, just as those of a scalar binder do.
 template <NodeType node>
 result<std::vector<tref>> adt_flatten_open_quantifier(tref n,
 		const adt_registry<node>& reg, adt_scope_stack& scopes)
