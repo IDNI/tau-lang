@@ -2012,7 +2012,7 @@ TEST_SUITE("variable_order_for_simplification") {
 		auto at = [&](bool in, const char* name, int_t step) {
 			return var_of(in ? tau::build_in_var_at_n(std::string(name), step, ty)
 				: tau::build_out_var_at_n(std::string(name), step, ty)); };
-		auto back = [&](bool in, const char* name, int_t shift) {
+		auto back = [&](bool in, const char* name, size_t shift) {
 			return var_of(in ? tau::build_in_var_at_t_minus(std::string(name), shift, ty)
 				: tau::build_out_var_at_t_minus(std::string(name), shift, ty)); };
 		auto now = [&](bool in, const char* name) {
