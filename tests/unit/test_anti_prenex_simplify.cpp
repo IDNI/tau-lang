@@ -820,6 +820,20 @@ TEST_CASE("S12e: the equations rewritten say what the input said") {
 	} while (std::next_permutation(names.begin(), names.end()));
 }
 
+TEST_CASE("One substitution witnesses a whole existential prefix") {
+	const tref x = bvar("x"), y = bvar("y"), z = bvar("z");
+	const tref links = conj(eq(x, y), eq(y, z));
+	auto simplify_prefix = [](tref body) {
+		for (const char* name : { "z", "y", "x" })
+			body = tau::build_wff_ex(fvar(name), body, false);
+		return ap::simplify<node_t>(body, ap::regime::plain, {}, true);
+	};
+	// Any common value works. A pin on a parameter cannot witness it.
+	CHECK(tau::get(simplify_prefix(links)).equals_T());
+	CHECK_FALSE(tau::get(simplify_prefix(conj(links,
+		eq0(bvar("a"))))).equals_T());
+}
+
 TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
 	tref x = bvar("x"), y = bvar("y"), z = bvar("z"), a = bvar("a");
 	// `x = y ∧ y = z ∧ z = a`: no conjunct loses the variable it pins,

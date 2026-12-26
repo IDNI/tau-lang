@@ -26,6 +26,20 @@ def cases(seed):
         inputs = [min(7, n), n]
         yield f"rules-{n}", ['i1:bv[16] := in file("i1")',
                              "run 2 steps " + rules], inputs, [values[k] for k in inputs]
+    for n in (10, 50, 100, 200, 400):
+        variables = [f"x{i}" for i in range(1, n + 1)]
+        prefix = "".join(f"ex {x} " for x in variables)
+        if seed:
+            rng.shuffle(variables)
+        links = [f"{x} = {y}" for x, y in zip(variables, variables[1:])]
+        if seed:
+            rng.shuffle(links)
+        # All zero is a witness. Unequal ends contradict transitivity.
+        question = "qelim " + prefix + "(" + " && ".join(links)
+        yield f"chain-{n}", [question + ")"], [], ["T"]
+        if seed:
+            ends = f" && {variables[0]} != {variables[-1]})"
+            yield f"chain-conflict-{n}", [question + ends], [], ["F"]
 
 
 def ask(tau, lines, inputs, timeout):

@@ -40,6 +40,7 @@
 #include <functional>
 #include <limits>
 #include <queue>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -590,23 +591,36 @@ private:
 	const bool ref_args;
 	const pin_admission admit;
 
-	/// THE PIN ENVIRONMENT: the admitted pins, the active ones in
-	/// `substitute`'s own parameter form (§3). A value type, because the
-	/// pass holds one LIVE environment, `env`, while stage 2 takes the later
-	/// pins of it alone per pinning leaf (`rewrite_by_later`).
+	// The reverse index includes suspended pins. Admission reads active
+	// ones only, in their original order, and undo restores both indexes.
 	struct environment {
 		std::vector<pin_state> pins;
-		subtree_map<node, tref> changes;
-		/// The index of each ACTIVE pin by its variable, what the width
-		/// guard looks an atom's free variables up in.
 		subtree_unordered_map<node, size_t> entry;
-		/// The constant entries, in `changes` as well. A fact of the
-		/// algebra: never suspended, outside the cap and the width guard.
+		subtree_unordered_map<node, std::set<size_t>> readers;
 		std::vector<constant_state> constants;
-		/// A fresh number at every change of the pins or the constant
-		/// entries, live or scratch, so one version is one content: the
-		/// name of a prepared substitution and the store's fast key.
 		size_t version = 0;
+
+		bool empty() const { return entry.empty() && constants.empty(); }
+
+		void index(size_t i, tref w) {
+			for (tref v : get_free_vars<node>(w)) readers[v].insert(i);
+		}
+
+		void unindex(size_t i) {
+			for (tref v : get_free_vars<node>(pins[i].witness)) {
+				auto it = readers.find(v);
+				it->second.erase(i);
+				if (it->second.empty()) readers.erase(it);
+			}
+		}
+
+		void replace(size_t i, tref w, bool arithmetic, bool affine) {
+			unindex(i);
+			pins[i].witness = w;
+			pins[i].arithmetic = arithmetic;
+			pins[i].affine = affine;
+			index(i, w);
+		}
 	};
 
 	/// A VALUE (§3): the constant a value equation gives its term, in
@@ -643,77 +657,64 @@ private:
 	/// Scratch of `facts_of`, kept to spare an allocation per node.
 	std::vector<size_t> relevant;
 	subtree_unordered_map<node, std::optional<pin<node>>> pin_memo;
-	/// Environment version → its changes prepared as one substitution,
-	/// whose spellings, compose list and argument memo every atom
-	/// rewritten at that version shares.
+	/// Shared by every atom that reads the same facts, across versions.
 	std::unordered_map<size_t, typename tau::substitution> prepared;
-#ifdef DEBUG
-	/// The changes each version was prepared from.
-	std::unordered_map<size_t, subtree_map<node, tref>> prepared_from;
-#endif
 	size_t next_version = 0;
 	bool no_descend = false;
 
 	// --- rewriting ---------------------------------------------------------
 
-	/// §3: an atom rewritten by the environment `e` and re-emitted through
-	/// `SIMPLIFY_ATOM` — which unwraps one `¬` itself — whenever the
-	/// environment changed it, or always in `ref_args` mode. A pin reaches
-	/// a reference argument like any other occurrence, and the substitution
-	/// re-simplifies an argument it changed (`resimplify_argument`). In
-	/// `ref_args` mode EVERY reference argument inside the atom's terms
-	/// goes through `SIMPLIFY_TERM` besides: a reference is a leaf to the
-	/// atom simplifier, so nothing else reaches them.
-	tref rewrite_under(const environment& e, tref a,
-		bool* refused = nullptr)
-	{
-		const tref bare = tau::trim_right_sibling(a);
-		// §3 the width guard: a refused atom keeps its spelling, sound
-		// since the pinning conjuncts stay and constrain their variables.
-		const bool admitted = e.changes.empty() || width_admits(e, bare);
-		if (refused) *refused = !admitted;
-		tref res = bare;
-		if (admitted && !e.changes.empty())
-			res = tau::substitute(bare, prepared_for(e),
-				resimplify_argument<node>());
-		// A constant entry meets no width guard (§3).
-		else if (!admitted && !e.constants.empty()) {
-			subtree_map<node, tref> only;
-			for (const constant_state& c : e.constants) put(only, c);
-			res = tau::get(bare).substitute(only,
-				resimplify_argument<node>());
+	// Only the free variables of the atom can read a pin. Its fact set
+	// already names exactly those substitutions, including constant entries.
+	tref substitute(tref a, size_t begin = 0) {
+		const size_t facts = facts_of(a, begin);
+		if (!facts) return a;
+		auto it = prepared.find(facts);
+		if (it == prepared.end()) {
+			subtree_map<node, tref> changes;
+			for (size_t i : relevant) {
+				const pin_state& ps = env.pins[i];
+				changes.emplace(ps.key, ps.witness);
+			}
+			for (const auto& c : env.constants) put(changes, c);
+			it = prepared.emplace(facts, tau::prepare(root, changes)).first;
 		}
-		if (ref_args) res = simplify_reference_arguments(res);
-		if (res != bare || ref_args)
-			return simplify_atom<node>(res, rg);
-		return bare;
+		return tau::substitute(a, it->second, resimplify_argument<node>());
 	}
 
-	/// The same under the LIVE environment, which is what every caller
-	/// outside stage 2's back substitution wants.
-	tref rewrite_atom(tref a) { return rewrite_under(env, a); }
+	// A refused atom still reads the constant entries. In ref_args mode
+	// even an unchanged reference needs its arguments simplified.
+	tref rewrite_atom(tref a, size_t begin = 0, bool* refused = nullptr) {
+		const tref bare = tau::trim_right_sibling(a);
+		const bool admitted = env.entry.empty() || width_admits(bare, begin);
+		if (refused) *refused = !admitted;
+		tref res = substitute(bare, admitted ? begin : env.pins.size());
+		if (ref_args) res = simplify_reference_arguments(res);
+		return res != bare || ref_args ? simplify_atom<node>(res, rg) : bare;
+	}
 
-	/// §3 the width guard on the rewrite of the atom `a` by `e`; no guard
+	/// §3 the width guard on the rewrite of the atom `a` by the active pins; no guard
 	/// unless an entry whose variable `a` mentions is arithmetic.
-	bool width_admits(const environment& e, tref a) const {
+	bool width_admits(tref a, size_t begin) const {
 		const trefs& fa = get_free_vars<node>(a);
 		bool arithmetic = false;
 		for (tref v : fa)
-			if (const auto it = e.entry.find(v); it != e.entry.end()) {
-				const pin_state& ps = e.pins[it->second];
+			if (const auto it = env.entry.find(v); it != env.entry.end()
+				&& it->second >= begin) {
+				const pin_state& ps = env.pins[it->second];
 				if (ps.arithmetic && !ps.affine) return false;
 				arithmetic |= ps.arithmetic;
 			}
 		if (!arithmetic) return true;
 		trefs rewritten;
 		for (tref v : fa) {
-			const auto it = e.entry.find(v);
-			if (it == e.entry.end()) {
+			const auto it = env.entry.find(v);
+			if (it == env.entry.end() || it->second < begin) {
 				rewritten.push_back(v);
 				continue;
 			}
 			const trefs& ft = get_free_vars<node>(
-				e.pins[it->second].witness);
+				env.pins[it->second].witness);
 			rewritten.insert(rewritten.end(), ft.begin(), ft.end());
 		}
 		std::ranges::sort(rewritten, tau::subtree_less);
@@ -722,63 +723,8 @@ private:
 		return width_admitted(fa.size(), rewritten.size() - dup.size());
 	}
 
-	/**
-	 * @brief §3 BACK SUBSTITUTION: the pinning conjunct of the pin at index
-	 * `own`, in its stage-1 form `first`, rewritten by the pins admitted
-	 * AFTER its own.
-	 *
-	 * Stage 1 solves the frame's equations into a triangle: `first` holds
-	 * no variable pinned before it, and the range of a later pin, kept
-	 * normalised by every admission, holds no pinned variable at all. So
-	 * the later pins leave the conjunct's own variable alone, and each of
-	 * them is what its own conjunct says IN THE RESULT.
-	 *
-	 * Never the pins an environment WITHOUT this conjunct would hold: they
-	 * are read off the other conjuncts as they stood before the pass, and
-	 * those are rewritten by this one. In `a = b c ∧ d = c ^ a` the second
-	 * alone defines `c ↦ d ^ a`, and `a = b (d ^ a)` beside
-	 * `d = c ^ b c` no longer says `a = b c`.
-	 */
-	tref rewrite_by_later(tref first, size_t own) {
-		environment e;
-		for (size_t i = own + 1; i < env.pins.size(); ++i) {
-			const pin_state& ps = env.pins[i];
-			if (!ps.active) continue;
-			e.entry[ps.var] = e.pins.size();
-			e.changes[ps.key] = ps.witness;
-			e.pins.push_back(ps);
-		}
-		for (const constant_state& c : env.constants) {
-			e.constants.push_back(c);
-			put(e.changes, c);
-		}
-		e.version = ++next_version;
-		const tref res = rewrite_under(e, first);
-		// The scratch version is never met again.
-		prepared.erase(e.version);
-		DBG(prepared_from.erase(e.version);)
-		return res;
-	}
-
-	/// The environment `e` prepared as one substitution, once per version
-	/// (§3), against the pass's root.
-	const typename tau::substitution& prepared_for(const environment& e) {
-		auto it = prepared.find(e.version);
-		if (it == prepared.end()) {
-			it = prepared.emplace(e.version,
-				tau::prepare(root, e.changes)).first;
-			DBG(prepared_from.emplace(e.version, e.changes);)
-		}
-		// A prepared environment serves the version it was prepared at.
-		DBG(assert(prepared_from.at(e.version) == e.changes);)
-		return it->second;
-	}
-
-	/// `ref_args` mode: every `bf` argument of a reference below `n`
-	/// through `SIMPLIFY_TERM`, changed by a pin or not (§3). `n` is a
-	/// `wff_ref` node, or an atom whose terms may hold a `bf_ref`
-	/// (`rewrite_under`). Post-order, so a reference nested inside an
-	/// argument is finished first.
+	// A reference is a leaf to the atom simplifier. Finish nested
+	// arguments first so the outer ones read their simplified terms.
 	tref simplify_reference_arguments(tref n) {
 		auto f = [this](tref m) {
 			const tau& t = tau::get(m);
@@ -819,13 +765,11 @@ private:
 		// A variable already pinned IN FORCE cannot be pinned again:
 		// its occurrences are rewritten before they are ever matched.
 		// (One only SUSPENDED may be, and the two undo in order.)
-		if (e.changes.contains(key)) return {};
+		if (e.entry.contains(p->var)) return {};
 		// The new range under the environment in force, so that the
 		// environment stays idempotent.
 		tref w = p->witness;
-		if (!e.changes.empty()) w = simplify_term<node>(
-			tau::substitute(w, prepared_for(e),
-				resimplify_argument<node>()), rg);
+		if (!e.empty()) w = simplify_term<node>(substitute(w), rg);
 		// THE CAP (§3), per pin: a witness past the factor times its own
 		// equation, as it joins or as a later pin rewrites it, refuses
 		// the pin, and the match goes on. Precision, never soundness.
@@ -838,7 +782,8 @@ private:
 		one.emplace(key, w);
 		std::optional<typename tau::substitution> by_new;
 		std::vector<std::pair<size_t, tref>> rewritten;
-		for (size_t i = 0; i < e.pins.size(); ++i) {
+		const auto readers = e.readers.find(p->var);
+		if (readers != e.readers.end()) for (size_t i : readers->second) {
 			const pin_state& ps = e.pins[i];
 			// A range whose variable does not occur in the conjunction
 			// is never read below it (§3): it stays, and refuses nothing.
@@ -847,7 +792,7 @@ private:
 			// §3 the width guard, the entry `y ← r` read as an atom: a
 			// range it may not rewrite refuses the pin, so that the
 			// environment stays idempotent where it is read.
-			if (guard.arithmetic && free_in<node>(r, p->var)
+			if (guard.arithmetic
 				&& (!guard.affine || !width_admitted(
 					get_free_vars<node>(r).size()
 						+ !free_in<node>(r, ps.var),
@@ -867,16 +812,13 @@ private:
 			if (rec) rec->push_back({ i, false, ps.witness,
 				ps.arithmetic, ps.affine });
 			const width_guard<node> now(ps.var, r);
-			ps.witness = r;
-			ps.arithmetic = now.arithmetic;
-			ps.affine = now.affine;
-			e.changes[ps.key] = r;
+			e.replace(i, r, now.arithmetic, now.affine);
 		}
 		if (rec) rec->push_back({ e.pins.size(), true });
 		e.entry[p->var] = e.pins.size();
 		e.pins.push_back(pin_state{ p->var, key, w, true, own,
 			guard.arithmetic, guard.affine });
-		e.changes[key] = w;
+		e.index(e.pins.size() - 1, w);
 		e.version = ++next_version;
 		return e.pins.size() - 1;
 	}
@@ -927,10 +869,7 @@ private:
 			if (rec) rec->push_back({ i, false, ps.witness,
 				ps.arithmetic, ps.affine });
 			const width_guard<node> now(ps.var, r);
-			ps.witness = r;
-			ps.arithmetic = now.arithmetic;
-			ps.affine = now.affine;
-			e.changes[ps.key] = r;
+			e.replace(i, r, now.arithmetic, now.affine);
 		}
 		for (size_t i = 0; i < e.constants.size(); ++i) {
 			constant_state& k = e.constants[i];
@@ -938,12 +877,10 @@ private:
 			if (rec) rec->push_back({ i, false, k.to, false, true,
 				true });
 			k.to = c1;
-			put(e.changes, k);
 		}
 		if (rec) rec->push_back({ e.constants.size(), true, nullptr,
 			false, true, true });
 		e.constants.push_back(c);
-		put(e.changes, c);
 		e.version = ++next_version;
 	}
 
@@ -953,30 +890,19 @@ private:
 			undo.pop_back();
 			if (u.constant) {
 				if (u.added) {
-					const constant_state& c =
-						env.constants.back();
-					env.changes.erase(c.from);
-					if (c.stored) env.changes.erase(c.stored);
 					env.constants.pop_back();
 					continue;
 				}
 				env.constants[u.index].to = u.witness;
-				put(env.changes, env.constants[u.index]);
 				continue;
 			}
 			if (u.added) {
-				if (env.pins.back().active) {
-					env.changes.erase(env.pins.back().key);
-					env.entry.erase(env.pins.back().var);
-				}
+				env.unindex(u.index);
+				if (env.pins.back().active) env.entry.erase(env.pins.back().var);
 				env.pins.pop_back();
 				continue;
 			}
-			env.pins[u.index].witness = u.witness;
-			env.pins[u.index].arithmetic = u.arithmetic;
-			env.pins[u.index].affine = u.affine;
-			if (env.pins[u.index].active)
-				env.changes[env.pins[u.index].key] = u.witness;
+			env.replace(u.index, u.witness, u.arithmetic, u.affine);
 		}
 	}
 
@@ -986,7 +912,8 @@ private:
 	/// the active pins whose variable is free in @p n, by variable, then
 	/// the constant entries in order. Content, not place, so the same
 	/// facts met anywhere give the same number.
-	size_t facts_of(tref n) {
+	size_t facts_of(tref n, size_t begin = 0) {
+		if (env.empty()) return 0;
 		size_t id = 0;
 		auto add = [&](tref from, tref to, size_t own) {
 			id = sets.add(id, fact{ from, to, own });
@@ -998,10 +925,11 @@ private:
 		if (fv.size() <= env.entry.size()) {
 			for (tref v : fv)
 				if (const auto it = env.entry.find(v);
-					it != env.entry.end()) relevant.push_back(it->second);
+					it != env.entry.end() && it->second >= begin)
+						relevant.push_back(it->second);
 		} else {
 			for (const auto& [v, i] : env.entry)
-				if (free_in<node>(n, v)) relevant.push_back(i);
+				if (i >= begin && free_in<node>(n, v)) relevant.push_back(i);
 			std::ranges::sort(relevant, [this](size_t i, size_t j) {
 				return tau::subtree_less(env.pins[i].var,
 					env.pins[j].var); });
@@ -1227,6 +1155,32 @@ private:
 		return order;
 	}
 
+	// A simultaneous witness for a whole existential prefix. The remaining
+	// variables may take any value. Check the original equations, including
+	// any residuals, before dropping the block.
+	bool witnesses(tref matrix, const trefs& eqs) {
+		if (env.pins.empty() || !env.constants.empty()
+			|| !is_child<node>(root, tau::wff_ex)) return false;
+		subtree_unordered_set<node> bound;
+		tref body = root;
+		while (is_child<node>(body, tau::wff_ex)) {
+			bound.insert(binder_var<node>(body));
+			body = binder_body<node>(body);
+		}
+		if (body != matrix) return false;
+		for (const pin_state& ps : env.pins) {
+			if (!bound.contains(ps.var) || env.readers.contains(ps.var))
+				return false;
+			const tref w = ps.witness;
+			if (!pack_term_is_domain_element<node>(tau::get(ps.var).get_ba_type(),
+				get_free_vars<node>(w).empty() ? fuse_constants<node>(w) : w))
+				return false;
+		}
+		for (tref e : eqs)
+			if (!tau::get(rewrite_atom(e)).equals_T()) return false;
+		return true;
+	}
+
 	/**
 	 * @brief §3: the conjunction is where pins are matched and admitted,
 	 * in TWO STAGES, both here, before the traversal descends.
@@ -1249,7 +1203,7 @@ private:
 	 * and one `SIMPLIFY_ATOM` per equation. A leaf that admitted nothing
 	 * takes the final environment as it stands. One that admitted a pin
 	 * would be erased by it, and takes its stage-1 form under the pins
-	 * admitted after its own (`rewrite_by_later`), so `z = y` under a later
+	 * admitted after its own only, so `z = y` under a later
 	 * `y ↦ a` becomes `z = a`. A leaf after which nothing joined keeps its
 	 * stage-1 form.
 	 *
@@ -1283,8 +1237,7 @@ private:
 		// The constant the side @p s becomes under the entries in force,
 		// or nullptr.
 		auto becomes = [this](tref s) -> tref {
-			const tref r = simplify_term<node>(tau::substitute(s,
-				prepared_for(env), resimplify_argument<node>()), rg);
+			const tref r = simplify_term<node>(substitute(s), rg);
 			return literal_key_detail::is_constant_side<node>(r) ? r
 				: nullptr;
 		};
@@ -1292,7 +1245,7 @@ private:
 			const bool candidate = !fv_meets<node>(e, X);
 			bool refused = false;
 			const size_t constants_at = env.constants.size();
-			const tref first = rewrite_under(env, e, &refused);
+			const tref first = rewrite_atom(e, 0, &refused);
 			// A leaf that only BECOMES a pin once rewritten joins
 			// the environment like any other (§3); one the width
 			// guard keeps as it stands is no candidate.
@@ -1304,7 +1257,7 @@ private:
 			// A candidate the pins in force rewrote into an equation
 			// of two different constants: its rewrite is the
 			// comparison.
-			if (candidate && !refused && !env.changes.empty()
+			if (candidate && !refused && !env.empty()
 				&& (ft.equals_T() || ft.equals_F()))
 			{
 				const tau& eq = tau::get(e)[0];
@@ -1313,7 +1266,7 @@ private:
 				const tref b = a ? becomes(tau::trim_right_sibling(
 					eq.second())) : nullptr;
 				if (b && !tau::subtree_equals(a, b)) {
-					if (ft.equals_F()) return decided_false(m);
+					if (ft.equals_F()) return decided(m, tau::_F());
 					const bool a_stays = survives(a, b);
 					admit_constant(env, a_stays ? b : a,
 						a_stays ? a : b, &undo);
@@ -1349,11 +1302,16 @@ private:
 			const tref c1 = k_stays ? k : v, c2 = k_stays ? v : k;
 			const tref outcome = simplify_atom<node>(
 				build_bf_eq<node>(c1, c2), rg);
-			if (tau::get(outcome).equals_F()) return decided_false(m);
+			if (tau::get(outcome).equals_F()) return decided(m, tau::_F());
 			if (!tau::get(outcome).equals_T()) continue;
 			admit_constant(env, c2, c1, &undo);
 			set_value(t, c1);
 		}
+		if (ref_args && eqs.size() == leaves.size() && witnesses(n, eqs))
+			return decided(m, tau::_T());
+		// Substitution is triangular. In a = b c, d = c ^ a the second
+		// equation already reads the first pin, so the first can use
+		// only the LATER pins on its stage-1 form, never its own.
 		// --- stage 2 -----------------------------------------------
 		for (tref e : eqs) {
 			const auto it = stage1.find(e);
@@ -1364,7 +1322,7 @@ private:
 				&& ml.constants_at == env.constants.size())
 					frames.back().pending.emplace(e, ml.first);
 			else frames.back().pending.emplace(e, ml.own
-				? rewrite_by_later(ml.first, *ml.own)
+				? rewrite_atom(ml.first, *ml.own + 1)
 				: rewrite_atom(e));
 		}
 		frames.back().own_noted = markers.back().noted.size();
@@ -1402,18 +1360,17 @@ private:
 		}
 	}
 
-	/// §3: a comparison decided the open frame's conjunction `F` before the
-	/// traversal descended: the frame closes with `F` as its result.
-	tref decided_false(marker m) {
+	/// The frame was decided before the traversal descended.
+	tref decided(marker m, tref result) {
 		const frame& fr = frames.back();
 		undo_to(fr.undo_mark);
 		env.version = fr.version_before;
 		close_values(fr.values_mark);
 		frames.pop_back();
-		// `F` rests on the conjunction's own lookups made so far.
+		// The decision rests on the conjunction's own lookups made so far.
 		m.noted = std::move(markers.back().noted);
 		markers.pop_back();
-		return finish(std::move(m), tau::_F());
+		return finish(std::move(m), result);
 	}
 
 	/// §4: `SIMPLIFY` descends into a unit's body, with a pin SUSPENDED
@@ -1429,7 +1386,6 @@ private:
 			if (!tau::subtree_equals(env.pins[i].var, v)
 				&& !free_in<node>(env.pins[i].witness, v)) continue;
 			env.pins[i].active = false;
-			env.changes.erase(env.pins[i].key);
 			env.entry.erase(env.pins[i].var);
 			suspended.push_back(i);
 		}
@@ -1451,7 +1407,6 @@ private:
 		case binder_: {
 			for (size_t i : suspensions.back()) {
 				env.pins[i].active = true;
-				env.changes[env.pins[i].key] = env.pins[i].witness;
 				env.entry[env.pins[i].var] = i;
 			}
 			suspensions.pop_back();
