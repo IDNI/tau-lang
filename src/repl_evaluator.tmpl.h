@@ -5152,24 +5152,20 @@ const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
 inline std::string stream_written_without_type(const std::string& src,
 	const std::string& name)
 {
-	auto word = [](char c) {
-		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-	auto space = [](char c) {
-		return std::isspace(static_cast<unsigned char>(c)) != 0; };
+	using declared_names_detail::in_word;
 	std::string first;
 	for (size_t at = src.find(name); at != std::string::npos;
 		at = src.find(name, at + 1))
 	{
 		size_t end = at + name.size();
-		if ((at && word(src[at - 1]))
-			|| (end < src.size() && word(src[end]))) continue;
+		if ((at && in_word(src[at - 1]))
+			|| (end < src.size() && in_word(src[end]))) continue;
 		if (end < src.size() && src[end] == '[') {
 			end = src.find(']', end);
 			if (end == std::string::npos) break;
 			++end;
 		}
-		size_t next = end;
-		while (next < src.size() && space(src[next])) ++next;
+		const size_t next = parse_hint_detail::skip_space(src, end);
 		if (next < src.size() && src[next] == ':'
 			&& (next + 1 == src.size() || src[next + 1] != '='))
 				return {};
