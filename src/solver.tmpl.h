@@ -344,13 +344,11 @@ result<solution<node>> lgrs(equality eq) {
 	LOG_DEBUG << "Particular solution Z for LGRS (Theorem 1.8): "
 		<< LOG_VAL(s.value());
 	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
-	solution<node> phi;
-	for (auto [x_i, z_i] : s.value()) {
-		TAU_TRY(phi[x_i], solver_reduce<node>(
-			((tau::get(z_i) & tau::get(f))
-				+ (tau::get(x_i) & ~tau::get(f))).get()));
+	auto& phi = *s;
+	for (auto& [x, z] : phi) {
+		TAU_TRY(z, solver_reduce<node>(
+			((tau::get(z) & tau::get(f)) + (tau::get(x) & ~tau::get(f))).get()));
 	}
-
 	LOG_TRACE << "lgrs/phi: " << LOG_VAL(phi);
 
 	return r.with_assert_check_value(std::move(phi));
@@ -1633,6 +1631,14 @@ result<std::optional<solution<node>>> solve_inequality_system(
 	return r.with_value(std::nullopt);
 }
 
+// Transfer the new coordinates. For a shared one keep its original
+// key and take the new value.
+template <NodeType node>
+void overlay_solution(solution<node>& dest, solution<node>& src) {
+	dest.merge(src);
+	for (auto [v, value] : src) dest[v] = value;
+}
+
 /**
  * @brief Core LGRS composition for a mixed system f = 0, {g_i != 0}:
  * computes the LGRS phi of the equality, rewrites every inequality to
@@ -1650,25 +1656,10 @@ result<std::optional<solution<node>>> solve_general_system(
 	const equation_system<node>& system, const solver_options& options)
 {
 	result<std::optional<solution<node>>> r;
-	// As in the Taba book, we consider
-	// 		f (X) = 0
-	//		{g_i (X) ̸= 0}i∈I
-	// and let ϕ be the LGRS of f (wrt some arbitrarily chosen single zero of
-	// f), and assume that a solution to the whole system, exists. Set h_i (X) =
-	// g_i (ϕ (X)) and suppose T satisfies {h_i (T) ̸= 0}i∈I , then f (ϕ (T)) = 0 because
-	// the LGRS is reproductive (cf. remark 1.2). So to solve the
-	// original system we only need to solve {h_i (T) ̸= 0}i∈I and the solution
-	// to the original system is then ϕ (T).
-
-	// TODO (HIGH) check for constant equalities/inequalities and remove them if
-	// they are true, return empty solution otherwise
-
 	using tau = tree<node>;
 
-	LOG_TRACE << "solve_general_system/system.first: "
-		<< LOG_VAL(system.first);
-	LOG_TRACE << "solve_general_system/system.second: "
-		<< LOG_VAL(system.second);
+	LOG_TRACE << "solve_general_system/system.first: " << LOG_VAL(system.first);
+	LOG_TRACE << "solve_general_system/system.second: " << LOG_VAL(system.second);
 
 	if (!system.first)
 		return solve_inequality_system<node>(system.second, options);
@@ -1685,54 +1676,36 @@ result<std::optional<solution<node>>> solve_general_system(
 		<< LOG_VAL(phi);
 
 	inequality_system<node> inequalities;
-	// for each inequality g_i we apply the transformation given by lgrs solution
-	// of the equality
 	for (tref g_i : system.second) {
-		TAU_TRY(tref ng_i, solver_reduce<node>(
-			rewriter::replace<node>(g_i, phi)));
+		TAU_TRY(tref ng_i, solver_reduce<node>(rewriter::replace<node>(g_i, phi)));
 		if (tau::get(ng_i).equals_F()) {
 			LOG_DEBUG << "Inequality " << LOG_FM(g_i)
 				<< " is F under phi, the system is unsat";
 			return r.with_value(std::nullopt);
 		}
-		else if (tau::get(ng_i).equals_T()) continue;
-		inequalities.insert(ng_i);
+		if (!tau::get(ng_i).equals_T()) inequalities.insert(ng_i);
 	}
 
 	LOG_DEBUG << "Inequalities h_i = g_i(phi(X)) to solve for T: "
 		<< LOG_VAL(inequalities);
 
-	// solve the given system  of inequalities
-	TAU_TRY(auto inequality_solution, solve_inequality_system<node>(inequalities, options));
-	if (!inequality_solution) {
+	TAU_TRY(auto witness, solve_inequality_system<node>(inequalities, options));
+	if (!witness) {
 		LOG_DEBUG << "No T solves the rewritten inequalities";
 		return r.with_value(std::nullopt);
 	}
-	LOG_DEBUG << "Solution T of the rewritten inequalities: "
-		<< LOG_VAL(inequality_solution.value());
+	LOG_DEBUG << "Solution T of the rewritten inequalities: " << LOG_VAL(*witness);
 
-	// and finally, apply the solution to lgrs solution to get the final one (ϕ (T)).
-	// Solutions coming from inequality_solution for variables appearing also
-	// in the equality part will be replaced in the next step
-	solution<node> solution = inequality_solution.value();
-
-	// Now we need to add solutions for variables in the lgrs
-	for (auto [var, func]: phi) {
-		tref func_with_neq_assgm = rewriter::replace<node>(func,
-						inequality_solution.value());
-		// Now assign the remaining variables to 0 and compute
-		// resulting value for var
-		TAU_TRY(solution[var], solver_reduce<node>(
-			replace_free_vars_by<node>(func_with_neq_assgm,
-				tau::_0_trimmed(
-					find_ba_type<node>(func_with_neq_assgm)))));
+	// Every component of phi must see the same T.
+	for (auto& [var, func] : phi) {
+		tref t = rewriter::replace<node>(func, *witness);
+		TAU_TRY(func, solver_reduce<node>(replace_free_vars_by<node>(t,
+			tau::_0_trimmed(find_ba_type<node>(t)))));
 	}
-
-	LOG_DEBUG << "Solution phi(T), free variables set to 0: "
-		<< LOG_VAL(solution);
-	LOG_TRACE << "solve_general_system/solution: " << LOG_VAL(solution);
-
-	return r.with_value(std::move(solution));
+	overlay_solution<node>(*witness, phi);
+	LOG_DEBUG << "Solution phi(T), free variables set to 0: " << LOG_VAL(*witness);
+	LOG_TRACE << "solve_general_system/solution: " << LOG_VAL(*witness);
+	return r.with_value(std::move(witness));
 }
 
 template <NodeType node>
@@ -1940,7 +1913,7 @@ result<solution<node>> solve_parameter_form(tref form,
 		return r.with_error(code::internal_error,
 			messages::solution_failed_its_check);
 	TAU_TRY(auto model, std::move(found));
-	for (const auto& [var, value] : values) model.insert_or_assign(var, value);
+	overlay_solution<node>(model, values);
 	if (mode == general) return r.with_value(std::move(model));
 	// Several values of a point type are ordered lexicographically, in
 	// the order they are written, and several bitvectors in the variable
@@ -2379,7 +2352,7 @@ result<std::optional<solution<node>>> solve_arithmetic_partition(
 		for (const auto& [width, sum] : sums) {
 			TAU_TRY(auto zero, find_solution<node>(*sum));
 			if (!zero) return r.with_value(std::nullopt);
-			for (auto [v, a] : *zero) values[v] = a;
+			overlay_solution<node>(values, *zero);
 		}
 	} else if constexpr (pack_has_arithmetic_theory_v<node>) {
 		tref form = tau::build_wff_and(pending);
@@ -2402,7 +2375,7 @@ result<std::optional<solution<node>>> solve_arithmetic_partition(
 		}
 		TAU_TRY(auto s, std::move(answer));
 		if (!s) return r.with_value(std::nullopt);
-		for (auto [v, a] : *s) values[v] = a;
+		overlay_solution<node>(values, *s);
 	} else return r.with_value(std::nullopt);
 	return r.with_value(std::move(values));
 }
@@ -3201,8 +3174,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			}
 			TAU_TRY(auto s, std::move(part));
 			if (!s) { skip = true; break; }
-			clause_solution.merge(*s);
-			for (auto [v, a] : *s) clause_solution[v] = a;
+			overlay_solution<node>(clause_solution, *s);
 		}
 		if (skip) {
 			LOG_DEBUG << "Path has no solution, next path";
