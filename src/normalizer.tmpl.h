@@ -3343,29 +3343,24 @@ struct index_relation {
 		std::vector<call_index> at;
 	};
 	struct rule {
-		rr_sig sig;
 		std::vector<call_index> at;
 		bool any_arguments;
 		std::vector<call> calls; // as written
 	};
 	std::vector<rule> rules;
-	std::map<rr_sig, std::vector<size_t>> of; // the most specific first
+	std::map<rr_sig, std::vector<size_t>> of;
 
-	// @p rs with captures
-	explicit index_relation(const rewriter::rules& rs) {
-		for (const auto& [head, body]
-			: order_rules_most_specific_first<node>(rs))
-		{
+	// The fixed point search already has a rule number. Only the cycle
+	// check needs to find the possible rules of a call by signature.
+	explicit index_relation(const rewriter::rules& ordered, bool by_signature) {
+		for (const auto& [head, body] : ordered) {
 			tref h = get_ref<node>(head->get());
 			if (!h) continue;
-			rule r{ get_rr_sig<node>(h), indexes_of_ref<node>(h),
-				takes_any_arguments<node>(h), {} };
-			for (tref ref : tau::get(body->get()).select_all(
-				is<node, tau::ref>))
-					r.calls.push_back({ get_rr_sig<node>(ref),
-						indexes_of_ref<node>(ref) });
-			of[r.sig].push_back(rules.size());
-			rules.push_back(std::move(r));
+			if (by_signature) of[get_rr_sig<node>(h)].push_back(rules.size());
+			auto& r = rules.emplace_back(rule{ indexes_of_ref<node>(h),
+				by_signature && takes_any_arguments<node>(h), {} });
+			for (tref ref : tau::get(body->get()).select_all(is<node, tau::ref>))
+				r.calls.push_back({ get_rr_sig<node>(ref), indexes_of_ref<node>(ref) });
 		}
 	}
 
@@ -3511,7 +3506,8 @@ bool calls_can_come_back(const rr<node>& defs) {
 	using relation_t = index_relation<node>;
 	using state = typename relation_t::state_t;
 	const rr<node> captured = transform_ref_args_to_captures<node>(defs);
-	const relation_t relation(captured.rec_relations);
+	const relation_t relation(order_rules_most_specific_first<node>(
+		captured.rec_relations), true);
 	std::map<state, bool> done;
 	return std::ranges::any_of(
 		tau::get(captured.main->get()).select_all(is<node, tau::ref>),
@@ -3613,8 +3609,8 @@ struct recurrence_values {
 
 	const tref form; // the fixed point call, with @p arity indexes
 	const size_t arity;
-	const index_relation<node> relation;
 	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
+	const index_relation<node> relation;
 	// the relations that select their rule by the arguments, and with them those that
 	// are remembered at the values of their arguments
 	const std::set<rr_sig> selects, at_values;
@@ -3661,9 +3657,10 @@ struct recurrence_values {
 	bool arguments_move = false; // whether an argument can read the step it stands at
 
 	recurrence_values(const rr<node>& defs, const rr<node>& reached, tref form,
-		size_t arity) : form(form), arity(arity), relation(reached.rec_relations),
+		size_t arity) : form(form), arity(arity),
 		rules(rules_of<node>(reached.rec_relations)),
 		untyped_rules(rules_of<node>(without_types(reached.rec_relations))),
+		relation(rules->ordered, false),
 		selects(selecting(reached.rec_relations, std::identity{})),
 		at_values(selecting(reached.rec_relations, std::identity{},
 			&rules->fixed_points)), others(defs)

@@ -248,8 +248,11 @@ all the same. Nor does a fixed point need it.
 A fixed point has no value when the value of one of its steps holds a call that needs its own.
 Which calls a value holds is told when all is put in: `T || f[n](x)` holds none. So a circle
 among relations and indexes that no step needs does not count, and no walk over names and
-indexes decides it. That walk (`circle_from`) serves only the check of a definition, which is
-read before its arguments are known.
+indexes decides it. That walk (`circle_from`) serves the check of a definition before its
+arguments are known and the writer's check of a recursive call that
+falls away. Only that walk groups the index rules by signature. A step
+of a fixed point already has the number of the rule that took its call,
+so it reads the indexes in the order of the expansion rules.
 
 ## Fixed points and loops
 
