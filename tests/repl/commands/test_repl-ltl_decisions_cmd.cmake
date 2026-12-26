@@ -125,7 +125,7 @@ add_repl_test(ltl_decisions-positional_under_F_with_input_latched
 # ltl prints the latch in the skeleton, and the verdict
 add_repl_test(ltl_decisions-ltl_positional_under_F_latched
 	"ltl F (o1[0] = 1)"
-	"LTL skeleton: \\(F\\(o__ltl_ctr_latch0__\\)\\).*\nREALIZABLE"
+	"LTL skeleton: F\\(o__ltl_ctr_latch0__\\) .*\nREALIZABLE"
 	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 # the game of the direct fixpoint route reads the step itself
 add_repl_test(ltl_decisions-ltl_positional_under_F_game
@@ -233,7 +233,7 @@ set(_ltl_w_o_g_props
 	"  p0  :=  o1\\[t\\]:bv\\[1\\] = 1\n  p1  :=  i1\\[t\\]:bv\\[1\\] = 1\n\nInput propositions:  p1\n")
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	"${_ltl_w_o_g}"
-	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
+	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(p0 W G\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX "__past|Error|UNREALIZABLE"
 	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 # `φ S ψ ≡ ψ` for a persistent ψ drops φ: when φ reads further back than ψ,
@@ -256,7 +256,7 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
 # constant stays in its atoms, a free symbol, with no stream of its own
 add_repl_test(ltl_decisions-ltl_constant_stays_free
 	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
-	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
+	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\) & F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
@@ -271,7 +271,7 @@ add_repl_test(ltl_decisions-ltl_past_only_read_at_step_0
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(ltl_decisions-ltl_past_under_always_held_at_every_step
 	"ltl G ((H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1)))"
-	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
+	"LTL skeleton: G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
 	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 

@@ -1454,7 +1454,7 @@ TEST_SUITE("with inputs and outputs") {
 		auto o1 = run_latch("always ([t > 1] -> ((o1[0]:sbf = 0) && (o1[1]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? (o1[t]:sbf = o1[t-2]:sbf | 1)"
 			" : (o1[t]:sbf = o1[t-2]:sbf)))).",
-			{ "0", "1", "0" }, sbf_type_id<node_t>(), 5);
+			{ "0", "1", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "0", "1", "1" } );
 	}
@@ -1463,7 +1463,7 @@ TEST_SUITE("with inputs and outputs") {
 	TEST_CASE("guarded set with toggle-else and init is satisfiable (#100)") {
 		auto o1 = run_latch("always ([t > 0] -> ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = 1) : (o1[t]:sbf = o1[t-1]:sbf')))).",
-			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
+			{ "0", "1", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "0", "1", "1" } );
 	}
@@ -1547,14 +1547,15 @@ TEST_SUITE("with inputs and outputs") {
 	// run prefix) before substituting memory, and took tens of seconds at
 	// step 5 and minutes at step 6. Input 0 holds; input 1 clears when the
 	// two previous values are 1, sets when only the previous one is, and
-	// copies o1[t-3] when the previous is 0. An input is read only at a step
-	// where the branches give different values, so later inputs shift.
+	// copies o1[t-3] when the previous is 0. The list of inputs begins at
+	// step 4, the first where the branches give different values; step 8
+	// does not read its value.
 	TEST_CASE("depth-3 guard on the history, lookback 3, three inits (#100, #115)") {
 		auto o1 = run_latch("always ([t > 2] -> ((o1[0]:sbf = 0) && (o1[1]:sbf = 0) && (o1[2]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? ((o1[t-1]:sbf = 1) ? ((o1[t-2]:sbf = 1)"
 			" ? (o1[t]:sbf = 0) : (o1[t]:sbf = 1)) : (o1[t]:sbf = o1[t-3]:sbf))"
 			" : (o1[t]:sbf = o1[t-1]:sbf)))).",
-			{ "0", "1", "0", "1", "0", "1", "0", "1", "0", "1", "0", "1" },
+			{ "0", "1", "0", "1", "1", "0", "1", "0" },
 			sbf_type_id<node_t>(), 12);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "1", "0",

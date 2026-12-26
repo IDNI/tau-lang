@@ -218,7 +218,7 @@ endforeach()
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
 add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"
-	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(\\(p0 U p1\\)\\).*\nREALIZABLE"
+	"LTL skeleton: \\(G\\(!p0\\) & \\(p0 U p1\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 include(../stubs/bit_games.cmake)

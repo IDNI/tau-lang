@@ -3233,7 +3233,6 @@ choice_of_three_with_one_side_left_stays_decided_at_an_update
 
 # Copying o1 can keep the only side left after step 0, so both outputs are 1.
 choice_stays_decided_when_an_update_copies_the_remaining_output
-	open
 	right o1 1 1 1 1
 	right o3 x 1 1 1
 	> i0:tau := in console
@@ -3245,7 +3244,6 @@ choice_stays_decided_when_an_update_copies_the_remaining_output
 
 # Setting o2 to 1 from step 1 on cannot make it 1 at step 0. The rule for o1 still holds.
 choice_stays_decided_when_an_update_sets_the_other_output
-	open
 	right o1 1 1 1 1
 	right o2 0 1 1 1
 	> i0:tau := in console

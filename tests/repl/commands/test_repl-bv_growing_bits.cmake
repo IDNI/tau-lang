@@ -85,5 +85,7 @@ add_repl_test(bv_growing_bits-model_with_alternation
 	"sat always ([t > 0] -> ((i9[t]:bv[2] * (o9[t-1]:bv[2] | o9[t]:bv[2])) < ((o9[t-1]:bv[2] & i9[t]:bv[2]) ^ {3}:bv[2])))"
 	"%1: T[\r\n]" NO_TRACE
 	FLAGS --time-limit 60 --bv-solve-timeout 10
-	FAIL_REGEX "%1: F|limit reached|undecided|contradict|${_bits_fail}"
+	# self_check_reads_undecided counts the always clause, which no finite
+	# trace makes true
+	FAIL_REGEX "%1: F|limit reached|[^_]undecided|contradict|${_bits_fail}"
 	TIMEOUT 120 REQUIRES bv)

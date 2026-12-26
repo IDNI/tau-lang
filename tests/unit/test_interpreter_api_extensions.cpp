@@ -1197,7 +1197,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		auto ur = i->update(psi);
 		REQUIRE(ur.has_value());
 		CHECK_FALSE(ur.value());
-		CHECK(report_text(ur).find("below 0") != std::string::npos);
+		CHECK(report_text(ur).find("before step 0") != std::string::npos);
 		CHECK(i->current_spec() == before);
 	}
 
@@ -1250,7 +1250,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		auto r2 = i->update(early);
 		REQUIRE(r2.has_value());
 		CHECK_FALSE(r2.value());
-		CHECK(report_text(r2).find("below 0") != std::string::npos);
+		CHECK(report_text(r2).find("before step 0") != std::string::npos);
 
 		// o5 was never committed, so its value one step back is unknown.
 		tref unknown = parse_formula("o5[-1] = 1");

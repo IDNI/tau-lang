@@ -95,15 +95,23 @@ finite_guard_test(output_infinite
 # verdict. The control, with a numeral the loop finishes, keeps its answer.
 # The fixed step is 1, not 0: every statement starts at step 0, where the
 # guard is false, so a read of i1[0] makes the formula F at step 0 before
-# any instance is built (infinite semantics), and the limit is never met.
+# any instance is built, and the limit is never met. Over infinite traces no
+# instance is built at all: the environment sets i1[1] to 0, F at once.
+add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_stops_at_the_time_limit_finite
+	"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
+	"time limit reached" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+		TAU_LTL_FIXPOINT_ROUTE=off
+	FLAGS --time-limit 1
+	FAIL_REGEX "%1: [TF]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN"
+	TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_infinite
+	"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
+	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+		TAU_LTL_FIXPOINT_ROUTE=off
+	FLAGS --time-limit 1
+	FAIL_REGEX "%1: T|limit|ssertion|terminate called|Segmentation|Aborted|UNKNOWN"
+	TIMEOUT 60 REQUIRES ltlsynt bv)
 foreach(_sem infinite finite)
-	add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_stops_at_the_time_limit_${_sem}
-		"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
-		"time limit reached" NO_TRACE ENV TAU_LTL_SEMANTICS=${_sem}
-			TAU_LTL_FIXPOINT_ROUTE=off
-		FLAGS --time-limit 1
-		FAIL_REGEX "%1: [TF]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN"
-		TIMEOUT 60 REQUIRES ltlsynt bv)
 	# the direct fixpoint route builds no instance: a stretch of steps read
 	# alike is one step that repeats. The comparison is asked at step 0, and
 	# the environment sets i1[1] to 0

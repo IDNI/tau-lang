@@ -227,8 +227,12 @@ add_repl_test(second_order-sbf_two_arities
 	"f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
 	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-sbf_free_variable
-	"n ex f:sbf f(0) = a" "a variable of type sbf is applied to arguments in a formula with free variables"
-	NO_FAIL_REGEX NO_TRACE)
+	"n ex f:sbf f(0) = a" "%1: a:sbf\\(0\\) = a\\(1\\)" NO_TRACE)
+# f(0) is any value that does not read the first letter: 0, 1, and {x2} too
+add_repl_test(second_order-sbf_free_variable_same
+	"valid all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))" "%1: T" NO_TRACE)
+add_repl_test(second_order-sbf_free_variable_more_than_two_values
+	"sat ex a:sbf (a(0) = a(1) && a != 0 && a != 1)" "%1: T" NO_TRACE)
 # the letters x1, x2 of a written value are its arguments
 add_repl_test(second_order-letters
 	"valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))"
@@ -613,9 +617,7 @@ add_repl_test(second_order-algebra_unknown_shadowed
 add_repl_test(second_order-algebra_from_an_argument
 	"sat ex f f({p}:sbf) = 1" ": T" NO_TRACE)
 add_repl_test(second_order-over_time
-	"sat ex f:bf<sbf>[1->1] always f(o1[t]) = 0"
-	"one function for all time steps is not supported yet"
-	NO_FAIL_REGEX NO_TRACE)
+	"sat ex f:bf<sbf>[1->1] always f(o1[t]) = 0" "%1: T" NO_TRACE)
 add_repl_test(second_order-stream
 	"o1:bf<sbf> := out console. sat T"
 	"the type bf<sbf> is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)

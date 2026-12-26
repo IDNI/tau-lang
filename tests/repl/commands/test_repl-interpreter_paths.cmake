@@ -866,19 +866,17 @@ add_multiline_repl_test(interpreter_paths-update_of_a_fixed_step_beside_a_goal
 	REQUIRES sbf)
 
 # The type of a stream can also come from a constant it is compared with: the
-# update reads i1 as bv[16], the run as bv[8], and i1 is not annotated, so the
-# input is taken and the update is refused at the end of the step. Before that,
-# the step compares u[0] with i0[0], which are one set written in two ways,
-# while o1[0] is still open: that decision takes i1 at the type the update gives
-# it (literal_stream_types_scope). The run then plays the next steps.
+# update reads i1 as bv[16], the run as bv[8], and i1 is not annotated. The value
+# is refused while it is read, and the same step asks for another one, which it
+# plays. The next step takes an update as before.
 add_multiline_repl_test(interpreter_paths-update_of_other_inferred_type_compared_then_refused
-	"i1:bv\\[16\\] in the update, i1:bv\\[8\\] in the run.*u\\[1\\] +:= F"
-	STDIN "run 2 steps always (u[t] = i0[t] && (i1[t]:bv[8] = { 1 }:bv[8] -> o1[t]:bv[8] = { 1 }:bv[8]))\\nalways (i1[t] = ({ 5 }:bv[16]) -> o2[t]:bv[8] = { 1 }:bv[8])\\n0\\nF\\n0\\nq\\nq\\n"
+	"i1:bv\\[16\\] in the input, i1:bv\\[8\\] in the run.*u\\[0\\] +:= 0.*u\\[1\\] +:= F"
+	STDIN "run 2 steps always (u[t] = i0[t] && (i1[t]:bv[8] = { 1 }:bv[8] -> o1[t]:bv[8] = { 1 }:bv[8]))\\nalways (i1[t] = ({ 5 }:bv[16]) -> o2[t]:bv[8] = { 1 }:bv[8])\\n0\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Incompatible type information|could not be decided|Updated specification|Assertion|Aborted"
 	REQUIRES bv)
 # as above with an update that reads an uninterpreted constant
 add_multiline_repl_test(interpreter_paths-update_with_constant_of_other_inferred_type_compared
-	"i1:bv\\[16\\] in the update, i1:bv\\[8\\] in the run.*u\\[1\\] +:= F"
-	STDIN "run 2 steps always (u[t] = i0[t] && (i1[t]:bv[8] = { 1 }:bv[8] -> o1[t]:bv[8] = { 1 }:bv[8]))\\nalways (i1[t] = ({ 5 }:bv[16]) -> o2[t]:bv[8] = <:c>:bv[8])\\n0\\nF\\n0\\nq\\nq\\n"
+	"i1:bv\\[16\\] in the input, i1:bv\\[8\\] in the run.*u\\[0\\] +:= 0.*u\\[1\\] +:= F"
+	STDIN "run 2 steps always (u[t] = i0[t] && (i1[t]:bv[8] = { 1 }:bv[8] -> o1[t]:bv[8] = { 1 }:bv[8]))\\nalways (i1[t] = ({ 5 }:bv[16]) -> o2[t]:bv[8] = <:c>:bv[8])\\n0\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Incompatible type information|could not be decided|Updated specification|Assertion|Aborted"
 	REQUIRES bv)
