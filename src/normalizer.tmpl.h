@@ -2857,13 +2857,8 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	std::unordered_set<tref> visited;
 	for (size_t pass = 0; ; ++pass) {
 		check_limits();
-		// Unresolved symbol is still present
-		if (!tau::get(fm).find_top(is<node, tau::ref>)) {
-			LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
-			return r.with_value(fm);
-		}
-		TAU_TRY(tref pre_fm, pre(fm));
-		fm = pre_fm;
+		if (!tau::get(fm).find_top(is<node, tau::ref>)) break;
+		fm = pre(fm);
 		TAU_TRY(tref expanded, apply_defs_to_spec<node>(fm));
 		// Structural comparison: unfolding may rebuild equal nodes.
 		if (tau::get(expanded) == tau::get(fm)) {
@@ -2872,17 +2867,17 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 				return definition_expansion_cycles<node>(fm);
 			LOG_DEBUG << "Definition expansion settled, no definition "
 				"applies after passes: " << LOG_VAL(pass);
-			LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
-			return r.with_value(fm);
+			break;
 		}
-		TAU_TRY(tref post_fm, post(expanded));
-		fm = post_fm;
+		TAU_TRY(fm, post(expanded));
 		LOG_DEBUG << "Definition expansion pass " << LOG_VAL(pass)
 			<< " simplified to: " << LOG_FM(fm);
 		// compared as expand_until_settled compares its rounds
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
 	}
+	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
+	return r.with_value(fm);
 }
 
 // Folds constants out of quantifiers, negations and the binary connectives:
@@ -3169,14 +3164,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// Apply present function/predicate definitions
 	{
 		auto sg = r.open("expand_definitions");
-		TAU_TRY(tref expanded_fm, expand_defs_until_settled<node>(fm,
-			[](tref n) -> result<tref> {
-				return result<tref>(n);
-			},
-			[](tref n) -> result<tref> {
-				return normalize<node>(n);
-			}));
-		fm = expanded_fm;
+		TAU_TRY(fm, expand_defs_until_settled<node>(fm, std::identity{}, normalize<node>));
 	}
 
 	LOG_DEBUG << "After expanding the definitions: " << LOG_FM(fm);
@@ -4667,15 +4655,12 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 	bf = syntactic_path_simplification<node>(bf);
 	TAU_TRY(tref reduced, bf_reduced_dnf<node>(bf));
 	LOG_DEBUG << "Reduced DNF of the Boolean function: " << LOG_FM(reduced);
-	// Apply present function/predicate definitions
+	auto reduce_term = [](tref n) {
+		return bf_reduced_dnf<node>(fuse_constants<node>(
+			eliminate_functional_quantifiers<node>(n)));
+	};
 	TAU_TRY(tref expanded, expand_defs_until_settled<node>(reduced,
-		[](tref n) -> result<tref> {
-			return result<tref>(syntactic_path_simplification<node>(n));
-		},
-		[](tref n) -> result<tref> {
-			return bf_reduced_dnf<node>(fuse_constants<node>(
-				eliminate_functional_quantifiers<node>(n)));
-		}));
+		syntactic_path_simplification<node>, reduce_term));
 
 	// No definition applies any more, so a call that is left is read by the
 	// values of its function, as anti_prenex() reads it in a formula.
@@ -4683,8 +4668,7 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 		if (tref read = anti_prenexing::calls_at_corners<node>(expanded);
 			read != expanded)
 		{
-			TAU_TRY(expanded, bf_reduced_dnf<node>(fuse_constants<node>(
-				eliminate_functional_quantifiers<node>(read))));
+			TAU_TRY(expanded, reduce_term(read));
 			LOG_DEBUG << "Calls under fex and fall read at 0 and 1: "
 				<< LOG_FM(expanded);
 		}
