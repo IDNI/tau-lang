@@ -26,10 +26,10 @@
  * it was when a number needed them, and the operator over a number takes a
  * space, `G 2 = x`. `G0` and `G1` stay the operator over a truth value of the
  * algebra. And a name that a quantifier of the text binds is that variable:
- * `ex Gun Gun = 1` speaks of Gun (@ref mark_variables).
+ * `ex Gun Gun = 1` speaks of Gun (@ref declared_names_detail::mark_variables).
  *
  * And in a text with a conditional the ':' before the name of a type, one of an
- * algebra or a declared one, is that of the type (@ref mark_type_colons).
+ * algebra or a declared one, is that of the type (@ref declared_names_detail::mark_variables).
  */
 
 #ifndef __IDNI__TAU__DECLARED_NAMES_H__
@@ -44,7 +44,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "tau_brace_body.h"
 
@@ -108,23 +107,50 @@ inline bool is_space(char c) {
 	return std::isspace(static_cast<unsigned char>(c));
 }
 
-/// @p text with `~` for each character of a comment and of what stands in braces,
-/// the text of a constant: no name in either is marked. The text of a constant
-/// takes printable characters only, and is marked when it is read on its own.
-inline std::string outside_constants(const std::string& text) {
-	std::string out = text;
-	for (size_t i = 0; i < text.size(); ++i) {
-		if (text[i] == '#') {
-			for (; i < text.size() && text[i] != '\n'; ++i) out[i] = '~';
-			continue;
-		}
-		if (text[i] != '{') continue;
-		const size_t end = brace_group_end(text, i);
-		if (end == text.npos) continue; // no constant: it does not close
-		for (++i; i + 1 < end; ++i) out[i] = '~';
-	}
-	return out;
+inline bool blank(char c) { return is_space(c) || c == '~'; }
+inline bool digit(char c) { return c >= '0' && c <= '9'; }
+
+inline size_t past(std::string_view text, size_t at, auto accepts) {
+	while (at < text.size() && accepts(text[at])) ++at;
+	return at;
 }
+
+inline size_t back(std::string_view text, size_t at, auto accepts, size_t from = 0) {
+	while (at > from && accepts(text[at - 1])) --at;
+	return at;
+}
+
+inline std::string_view word(std::string_view text, size_t& at) {
+	const size_t from = at;
+	at = past(text, at, in_word);
+	return text.substr(from, at - from);
+}
+
+/// A text with `~` for each character of a comment and of what stands in braces,
+/// the text of a constant: no name in either is marked, and all searches see the
+/// positions of the original. The text of a constant is marked when it is read on
+/// its own. The original is borrowed when there is nothing to hide.
+struct outside_constants {
+	std::string masked;
+	const std::string& text;
+
+	outside_constants(const outside_constants&) = delete; // text may be its own
+	explicit outside_constants(const std::string& written)
+		: text(written.find_first_of("#{") == written.npos ? written : masked)
+	{
+		if (&text == &written) return;
+		masked = written;
+		for (size_t i = 0; i < text.size(); ++i) {
+			if (text[i] == '#') {
+				while (i < text.size() && text[i] != '\n') masked[i++] = '~';
+			} else if (text[i] == '{') {
+				const size_t end = brace_group_end(text, i);
+				if (end == text.npos) continue; // no closing brace
+				for (++i; i + 1 < end; ++i) masked[i] = '~';
+			}
+		}
+	}
+};
 
 /// Whether what follows the `[` at @p open is an index and no constraint: with
 /// a stream named G declared, `G[t]` is the stream and `G[t > 0]` is not.
@@ -133,23 +159,11 @@ inline bool opens_index(const std::string& text, size_t open) {
 	return at != text.npos && text[at] == ']';
 }
 
-} // namespace declared_names_detail
-
-/// Whether @p word is an operator over one formula, a temporal_word of
-/// parser/tau.tgf.
-inline bool is_temporal_word(std::string_view word) {
-	using declared_names_detail::prefix_words;
-	return std::ranges::find(prefix_words, word) != prefix_words.end();
-}
-
-/// The names @p written declares as streams: `Hot` in `Hot:sbf := out console`.
-inline declared_name_set declared_names_in(const std::string& written) {
-	using namespace declared_names_detail;
-	const std::string text = outside_constants(written);
-	declared_name_set out;
+/// The last word before the type: a command can stand before it,
+/// `run 2 steps Hot:sbf := out console`.
+inline void add_streams(declared_name_set& out, const std::string& text) {
 	for (size_t p = text.find(":="); p != text.npos; p = text.find(":=", p + 2)) {
-		size_t right = p + 2;
-		while (right < text.size() && is_space(text[right])) ++right;
+		const size_t right = past(text, p + 2, is_space);
 		const size_t length = text.compare(right, 2, "in") == 0 ? 2
 			: text.compare(right, 3, "out") == 0 ? 3 : 0;
 		if (!length || right + length >= text.size()
@@ -158,53 +172,35 @@ inline declared_name_set declared_names_in(const std::string& written) {
 		size_t left = p;
 		while (left > 0 && text[left - 1] != '\n'
 			&& !(text[left - 1] == '.' && is_space(text[left]))) --left;
-		// the last word before the type: a command can stand before it,
-		// `run 2 steps Hot:sbf := out console`
-		size_t end = std::min(text.find(':', left), p);
-		while (end > left && is_space(text[end - 1])) --end;
-		size_t at = end;
-		while (at > left && in_word(text[at - 1])) --at;
+		const size_t end = back(text, text.find(':', left), is_space, left);
+		const size_t at = back(text, end, in_word, left);
 		if (end > at) out.emplace(text, at, end - at);
 	}
-	return out;
 }
 
-/**
- * @brief @p written with a mark for the first letter of each name of a declared
- * stream that starts like an operator and stands before its index.
- *
- * A word that is no declared name is read as operators and a declared name
- * where it can be: with Hot declared `GHot[t]` is `G Hot[t]`.
- * @param written The text to parse.
- * @param declared Whether a name is declared before @p written. The names
- * @p written declares itself count as well.
- */
-inline std::string mark_declared_names(const std::string& written,
+/// With Hot declared, `GHot[t]` is `G Hot[t]`. Only look up local declarations
+/// when a stream name actually needs disambiguating.
+inline void mark_streams(const std::string& text, std::string& out,
 	const std::function<bool(std::string_view)>& declared)
 {
-	using namespace declared_names_detail;
-	const std::string text = outside_constants(written);
-	std::string out = written;
 	// one of these characters in the text itself is no mark: it becomes
 	// another that the grammar has no place for, and is an error as before
-	for (size_t i = out.find_first_of(marks); i != out.npos;
-		i = out.find_first_of(marks, i + 1)) out[i] = foreign;
 	for (char& c : out)
-		if (c == decimal_point || c == type_colon || c == type_keyword)
-			c = foreign;
+		if (static_cast<unsigned char>(c) <= type_keyword
+			&& (c == decimal_point || c == type_colon || c == type_keyword
+				|| marks.contains(c))) c = foreign;
 	std::optional<declared_name_set> here;
 	for (size_t open = text.find('['); open != text.npos;
 		open = text.find('[', open + 1))
 	{
-		size_t at = open;
-		while (at > 0 && in_word(text[at - 1])) --at;
+		size_t at = back(text, open, in_word);
 		while (at < open && !std::isalpha(static_cast<unsigned char>(text[at])))
 			++at;
 		while (at < open) {
 			const std::string_view name(text.data() + at, open - at);
 			const size_t length = operator_prefix(name);
 			if (!length) break; // the grammar reads it as a name
-			if (!here) here = declared_names_in(written);
+			if (!here) add_streams(here.emplace(), text);
 			if (here->contains(name) || declared(name)) {
 				if (length < name.size() || opens_index(text, open))
 					out[at] = marks[letters.find(text[at])];
@@ -213,156 +209,68 @@ inline std::string mark_declared_names(const std::string& written,
 			at += length;
 		}
 	}
-	return out;
-}
-
-/// Puts the mark @ref declared_names_detail::decimal_point into @p out, a copy of
-/// @p written with other marks, for each '.' between two digits before which only
-/// digits stand: `0.5` and `10.25`, not `x5.1`, `T.1` or the second one of
-/// `1.2.3`. Constants, comments and quoted texts have none.
-inline void mark_decimal_points(const std::string& written, std::string& out) {
-	using namespace declared_names_detail;
-	auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
-	const std::string text = outside_constants(written);
-	bool quoted = false;
-	for (size_t i = 0; i + 1 < text.size(); ++i) {
-		if (text[i] == '"') quoted = !quoted;
-		if (quoted || text[i] != '.' || !is_digit(text[i + 1])) continue;
-		size_t at = i;
-		while (at > 0 && in_word(text[at - 1])) --at;
-		if (at < i && std::all_of(text.data() + at, text.data() + i, is_digit)
-			&& !(at > 0 && out[at - 1] == decimal_point))
-				out[i] = decimal_point;
-	}
 }
 
 /// Type names introduced by this text, including forward declarations.
-inline void add_type_names(declared_name_set& types, const std::string& written,
+inline void add_type_names(declared_name_set& types, const std::string& text,
 	std::string* marked = nullptr)
 {
-	using namespace declared_names_detail;
-	if (written.find("type") == written.npos) return;
-	const auto text = outside_constants(written);
 	bool quoted = false;
 	size_t pos = 0;
 	for (size_t at = text.find("type"); at != text.npos;
 		at = text.find("type", at + 4))
 	{
 		for (; pos < at; ++pos) if (text[pos] == '"') quoted = !quoted;
-		size_t first = at + 4;
-		if (quoted || (at && in_word(text[at - 1])) || first == text.size()
-			|| !is_space(text[first])) continue;
-		while (first < text.size() && is_space(text[first])) ++first;
-		if (first == text.size()
-			|| !std::isalpha(static_cast<unsigned char>(text[first]))) continue;
-		size_t end = first;
-		while (end < text.size() && in_word(text[end])) ++end;
-		size_t body = end;
-		while (body < text.size() && is_space(text[body])) ++body;
-		if (body < text.size()
-			&& (text[body] == '=' || text[body] == '/'
-				|| text.compare(body, 2, "is") == 0
-				|| text.compare(body, 2, "of") == 0)) {
-			types.emplace(text, first, end - first);
+		if (quoted || (at && in_word(text[at - 1])) || !is_space(text[at + 4]))
+			continue;
+		size_t end = past(text, at + 4, is_space);
+		if (!std::isalpha(static_cast<unsigned char>(text[end]))) continue;
+		const auto name = word(text, end);
+		const size_t body = past(text, end, is_space);
+		if (text[body] == '=' || text[body] == '/' || text.compare(body, 2, "is") == 0
+			|| text.compare(body, 2, "of") == 0) {
+			types.emplace(name);
 			if (marked) (*marked)[at] = type_keyword;
 		}
 	}
 }
 
-/// Puts the mark @ref declared_names_detail::type_colon into @p out, a copy of
-/// @p written with other marks, for each ':' directly before one of the names
-/// @p types or of a type that @p written declares. A conditional `a ? b : c` has a
-/// ':' of its own, and what follows the one of a type can be read as its last part:
-/// in `a ? r = {2}:bv[2] : r = {3}` the stream `bv` at step 2, of a type `r`. Only a
-/// text with a '?' is marked. `<a:sbf>` is the name of a constant.
-inline void mark_type_colons(const std::string& written, std::string& out,
-	const declared_name_set& types)
-{
-	using namespace declared_names_detail;
-	const std::string text = outside_constants(written);
-	if (text.find('?') == text.npos) return;
-	for (size_t at = text.find(':'); at != text.npos;
-		at = text.find(':', at + 1))
-	{
-		size_t from = at, end = at + 1;
-		while (end < text.size() && in_word(text[end])) ++end;
-		if (!types.contains(std::string_view(text).substr(at + 1,
-			end - at - 1))) continue;
-		while (from > 0 && in_word(text[from - 1])) --from;
-		while (from > 0 && is_space(text[from - 1])) --from;
-		while (end < text.size() && is_space(text[end])) ++end;
-		if (from > 0 && text[from - 1] == '<' && end < text.size()
-			&& text[end] == '>') continue;
-		out[at] = type_colon;
-	}
-}
-
-namespace declared_names_detail {
-
-/// Whether @p s is a number that stands without braces: 0 and 1 alone are the
-/// bottom and the top of an algebra, which an operator took before as well.
-inline bool is_bare_number(std::string_view s) {
-	return !s.empty() && s != "0" && s != "1"
-		&& std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
-}
-
 /// Skip the base and the numbers of a type, including nested function types.
-inline void skip_type_parameters(const std::string& text, size_t& at) {
-	auto blanks = [&] {
-		while (at < text.size() && (is_space(text[at]) || text[at] == '~')) ++at;
-	};
-	blanks();
-	if (at < text.size() && text[at] == '<') {
+inline size_t past_type(const std::string& text, size_t colon, bool comments) {
+	size_t at = past(text, colon + 1, comments ? blank : is_space);
+	at = past(text, past(text, at, in_word), blank);
+	if (text[at] == '<') {
 		size_t depth = 1;
 		for (++at; at < text.size() && depth; ++at) {
 			if (text[at] == '<') ++depth;
 			else if (text[at] == '>' && text[at - 1] != '-') --depth;
 		}
-		blanks();
+		at = past(text, at, blank);
 	}
-	if (at < text.size() && text[at] == '[') {
-		const size_t end = text.find(']', at);
-		at = end == text.npos ? text.size() : end + 1;
-		blanks();
-	}
+	if (text[at] != '[') return at;
+	const size_t end = text.find(']', at);
+	return end == text.npos ? text.size() : past(text, end + 1, blank);
 }
 
-/// The names that the quantifiers of @p text bind, `x` and `Gun` in
-/// `ex x:bv[8], Gun x = Gun`. @p text is one of outside_constants.
+/// The names that quantifiers bind, `x` and `Gun` in `ex x:bv[8], Gun x = Gun`.
 inline declared_name_set bound_names_in(const std::string& text) {
 	declared_name_set out;
-	size_t at = 0;
-	auto skip_space = [&] {
-		while (at < text.size() && is_space(text[at])) ++at; };
-	auto word = [&] {
-		const size_t from = at;
-		while (at < text.size() && in_word(text[at])) ++at;
-		return std::string_view(text).substr(from, at - from);
+	auto quantifier = [](std::string_view w) {
+		return w == "ex" || w == "all" || w == "fex" || w == "fall";
 	};
-	while (at < text.size()) {
+	for (size_t at = 0; at < text.size(); ) {
 		if (!in_word(text[at])) { ++at; continue; }
-		const std::string_view w = word();
-		if (w != "ex" && w != "all" && w != "fex" && w != "fall") continue;
-		for (bool more = true; more; ) {
-			skip_space();
-			const size_t from = at;
-			const std::string_view name = word();
-			if (name.empty()) break;
-			// `ex ex x`: the second word is a quantifier again
-			if (name == "ex" || name == "all" || name == "fex"
-				|| name == "fall") { at = from; break; }
+		if (!quantifier(word(text, at))) continue;
+		for (;;) {
+			size_t end = past(text, at, is_space);
+			auto name = word(text, end);
+			if (name.empty() || quantifier(name)) break; // ex ex x
 			out.emplace(name);
-			const size_t after = at;
-			skip_space();
-			if (at < text.size() && text[at] == ':') {
-				++at;
-				skip_space();
-				word();
-				skip_type_parameters(text, at);
-			}
-			more = at < text.size() && text[at] == ',';
-			if (more) ++at;
-			else at = after;
+			at = end;
+			end = past(text, end, is_space);
+			if (text[end] == ':') end = past_type(text, end, false);
+			if (text[end] != ',') break;
+			at = end + 1;
 		}
 	}
 	return out;
@@ -384,48 +292,32 @@ inline bool opens_replacement(const std::string& text, size_t open) {
 /// @p at is what a declaration or a definition is about, as in
 /// `oG2:bv[8] := out console`.
 inline bool states_word(const std::string& text, size_t at) {
-	auto skip = [&](auto of_kind) {
-		while (at < text.size() && of_kind(text[at])) ++at; };
-	auto blank = [](char c) { return is_space(c) || c == '~'; };
-	if (text.compare(at, 2, ":=") == 0) return true;
-	if (at >= text.size() || text[at] != ':') return false;
-	++at;
-	skip(blank);
-	skip(in_word);
-	skip_type_parameters(text, at);
-	return text.compare(at, 2, ":=") == 0;
+	if (text[at] != ':') return false;
+	return text[at + 1] == '=' || text.compare(past_type(text, at, true), 2, ":=") == 0;
 }
 
 /// Whether the ':' at @p colon stands in an uninterpreted constant whose name
 /// ends at @p right, `<: G2>` or `<a : G2>`.
 inline bool in_constant_name(const std::string& text, size_t colon, size_t right) {
-	if (right >= text.size() || text[right] != '>') return false;
-	size_t at = colon;
-	while (at > 0 && is_space(text[at - 1])) --at;
-	while (at > 0 && in_word(text[at - 1])) --at;
-	while (at > 0 && is_space(text[at - 1])) --at;
-	return at > 0 && text[at - 1] == '<';
+	if (text[right] != '>') return false;
+	size_t at = back(text, back(text, colon, in_word), is_space);
+	return at && text[at - 1] == '<';
 }
 
-} // namespace declared_names_detail
-
-/// Puts a mark into @p out, a copy of @p written with other marks, for the first
+/// Puts a mark into @p out for the first
 /// letter of each variable that the grammar would read as an operator: a name
 /// that a quantifier of the text binds, and an operator with a number right
 /// behind it where the number would start a comparison, `G2 = x` and
-/// `historically12:bv[8] < x`. As in mark_declared_names, a word that is no such
+/// `historically12:bv[8] < x`. As in mark_streams, a word that is no such
 /// name is read as operators and one where it can be, `GG2 = 1` as `G G2 = 1`.
 /// With whole words for names the grammar takes a mark inside a word for a letter
 /// where a term stands, so `x = HO2` has the one variable HO2.
 /// A name of another kind has no mark: one of a stream or a call, which `[` or
 /// `(` follows, of a type, of a constant `<:G2>`, of a member or of a step.
-inline void mark_variables(const std::string& written, std::string& out) {
-	using namespace declared_names_detail;
-	const std::string text = outside_constants(written);
-	const declared_name_set bound = bound_names_in(text);
-	auto starts_variable = [](char c) { // no variable starts with F or T
-		return c != 'F' && c != 'T'; };
-	const bool conditional = text.find('?') != text.npos;
+inline void mark_variables(const std::string& text, std::string& out,
+	const declared_name_set& types, bool conditional)
+{
+	const auto bound = bound_names_in(text);
 	bool quoted = false;
 	std::string_view before; // the word before
 	for (size_t from = 0, end = 0; from < text.size(); from = end) {
@@ -434,12 +326,22 @@ inline void mark_variables(const std::string& written, std::string& out) {
 			end = from + 1;
 			continue;
 		}
-		for (end = from; end < text.size() && in_word(text[end]); ) ++end;
-		const std::string_view previous = std::exchange(before,
-			std::string_view(text).substr(from, end - from));
-		if (quoted || previous == "type") continue;
-		size_t left = from;
-		while (left > 0 && is_space(text[left - 1])) --left;
+		end = from;
+		const auto previous = std::exchange(before, word(text, end));
+		// In a conditional a colon directly before a known type belongs
+		// to it, except in a constant name such as <a:sbf>. Without the
+		// mark `a ? r = {2}:bv[2] : r = {3}` could be read with the stream
+		// `bv` at step 2, of a type `r`, as its last part.
+		if (conditional && from && text[from - 1] == ':' && types.contains(before)
+			&& !in_constant_name(text, from - 1, past(text, end, is_space)))
+			out[from - 1] = type_colon;
+		if (quoted) continue;
+		// A decimal point follows a whole number, not x5 or the 2 in 1.2.3.
+		if (text[end] == '.' && digit(text[end + 1])
+			&& (!from || out[from - 1] != decimal_point)
+			&& std::ranges::all_of(before, digit)) out[end] = decimal_point;
+		if (previous == "type" || text[end] == '[' || text[end] == '(') continue;
+		const size_t left = back(text, from, is_space);
 		const char ahead = left ? text[left - 1] : '\0';
 		// `x:G2` and `<:G2>`, but the last part of a conditional in
 		// `a ? b : G2 = 1` and `a ? b: G2 = 1`
@@ -448,18 +350,13 @@ inline void mark_variables(const std::string& written, std::string& out) {
 		if (names_type || ahead == '<'
 			|| (ahead == '[' && !opens_replacement(text, left - 1))
 			|| (left == from && (ahead == '.' || ahead == '$'))) continue;
-		if (end < text.size() && (text[end] == '[' || text[end] == '('))
-			continue;
-		size_t right = end; // past a comment too
-		while (right < text.size()
-			&& (is_space(text[right]) || text[right] == '~')) ++right;
+		const size_t right = past(text, end, blank);
 		// a declared stream, and its type in `p : H2 := in console` beside a
 		// conditional
 		if (states_word(text, right)
-			|| (ahead == ':' && in_constant_name(text, left - 1, right)))
-				continue;
-		const bool compared = right < text.size()
-			&& std::string_view("'=!<>+-*/%|^&:").contains(text[right]);
+			|| (ahead == ':' && in_constant_name(text,
+				back(text, left - 1, is_space), right))) continue;
+		const bool compared = std::string_view("'=!<>+-*/%|^&:").contains(text[right]);
 		for (size_t at = from; at < end; ) {
 			const std::string_view name(text.data() + at, end - at);
 			const size_t length = operator_prefix(name);
@@ -469,9 +366,11 @@ inline void mark_variables(const std::string& written, std::string& out) {
 					static_cast<unsigned char>(text[at])); ) ++at;
 				continue;
 			}
-			if (starts_variable(name[0]) && length < name.size()
+			const auto number = name.substr(length);
+			if (name[0] != 'F' && name[0] != 'T' && !number.empty()
 				&& (bound.contains(name) || (compared
-					&& is_bare_number(name.substr(length)))))
+					&& number != "0" && number != "1"
+					&& std::ranges::all_of(number, digit))))
 			{
 				if (out[at] == text[at])
 					out[at] = marks[letters.find(text[at])];
@@ -480,6 +379,43 @@ inline void mark_variables(const std::string& written, std::string& out) {
 			at += length;
 		}
 	}
+}
+
+} // namespace declared_names_detail
+
+/// Whether @p name is a prefix temporal operator (temporal_word in parser/tau.tgf).
+inline bool is_temporal_word(std::string_view name) {
+	return std::ranges::contains(declared_names_detail::prefix_words, name);
+}
+
+/// The names @p written declares as streams: `Hot` in `Hot:sbf := out console`.
+inline declared_name_set declared_names_in(const std::string& written) {
+	declared_name_set out;
+	using namespace declared_names_detail;
+	add_streams(out, outside_constants(written).text);
+	return out;
+}
+
+/// @p written with a mark for the first letter of each name of a stream that
+/// starts like an operator and stands before its index. @p declared says whether
+/// a name is declared before @p written; what @p written declares counts as well.
+inline std::string mark_declared_names(const std::string& written,
+	const std::function<bool(std::string_view)>& declared)
+{
+	using namespace declared_names_detail;
+	std::string out = written;
+	mark_streams(outside_constants(written).text, out, declared);
+	return out;
+}
+
+/// Whether the grammar reads a call of @p name as something else: as a value
+/// operation, or, in a term, as an operator over the rest, `Fun(1) = 0` as
+/// `F un(1) = 0`. An operator word alone names no definition.
+inline bool needs_definition_first(std::string_view name) {
+	using namespace declared_names_detail;
+	const size_t length = operator_prefix(name);
+	return (length && length < name.size())
+		|| std::ranges::contains(value_operations, name);
 }
 
 /// The definitions of a text or a session, by name and number of arguments.
@@ -501,22 +437,12 @@ inline std::pair<size_t, size_t> group(const std::string& text, size_t open) {
 	return { std::string::npos, parts };
 }
 
-/// Whether the grammar reads a call of @p name as something else: as a value
-/// operation, or, in a term, as an operator over the rest, `Fun(1) = 0` as
-/// `F un(1) = 0`. An operator word alone names no definition.
-inline bool read_otherwise(std::string_view name) {
-	const size_t length = operator_prefix(name);
-	return (length && length < name.size())
-		|| std::ranges::find(value_operations, name)
-			!= value_operations.end();
-}
-
 /// Calls @p found for each call in @p text of a name that @p named accepts, with
 /// the place of the name, the name, its number of arguments and whether `:=`
 /// follows, so that it is the head of a definition.
-template <typename named_t, typename found_t>
-void named_calls(const std::string& text, named_t named, found_t found) {
-	for (size_t open = text.find('('); open != text.npos;
+inline void named_calls(const std::string& text, auto named, auto found,
+	size_t until = std::string::npos) {
+	for (size_t open = text.find('('); open < until;
 		open = text.find('(', open + 1))
 	{
 		// the index of a recurrence stands before the arguments
@@ -525,38 +451,32 @@ void named_calls(const std::string& text, named_t named, found_t found) {
 			name_end = text.rfind('[', open);
 			if (name_end == text.npos) continue;
 		}
-		size_t at = name_end;
-		while (at > 0 && in_word(text[at - 1])) --at;
+		const size_t at = back(text, name_end, in_word);
 		const std::string_view name(text.data() + at, name_end - at);
 		if (!named(name)) continue;
 		auto [end, arguments] = group(text, open);
 		if (end == text.npos) continue;
 		// a head may have a type: `neg(x:bv[8]):bv[8] := x`
-		size_t p = end;
-		auto skip = [&](auto of_kind) {
-			while (p < text.size() && of_kind(text[p])) ++p; };
-		skip(is_space);
-		if (p < text.size() && text[p] == ':'
-			&& text.compare(p, 2, ":=") != 0)
-		{
-			++p;
-			skip(is_space);
-			skip(in_word);
-			if (p < text.size() && text[p] == '[') {
+		size_t p = past(text, end, is_space);
+		if (text[p] == ':' && text[p + 1] != '=') {
+			p = past(text, past(text, p + 1, is_space), in_word);
+			if (text[p] == '[') {
 				p = group(text, p).first;
 				if (p == text.npos) continue;
 			}
-			skip(is_space);
+			p = past(text, p, is_space);
 		}
 		found(at, name, arguments, text.compare(p, 2, ":=") == 0);
 	}
 }
 
-/// @ref named_calls outside the constants of @p written, for the names that the
-/// grammar reads otherwise. A constant is marked when its own text is read.
-template <typename found_t>
-void calls_read_otherwise(const std::string& written, found_t found) {
-	named_calls(outside_constants(written), read_otherwise, found);
+inline void add_definitions(definition_names& names, const std::string& text) {
+	// A head cannot start in the formula following the last definition.
+	const size_t last = text.rfind(":=");
+	if (last != text.npos) named_calls(text, needs_definition_first,
+		[&](size_t, std::string_view name, size_t args, bool head) {
+			if (head) names.emplace(name, args);
+		}, last);
 }
 
 } // namespace declared_names_detail
@@ -566,19 +486,14 @@ void calls_read_otherwise(const std::string& written, found_t found) {
 inline bool mark_pending_calls(std::string& marked) {
 	using namespace declared_names_detail;
 	bool changed = false;
-	calls_read_otherwise(marked, [&](size_t at, std::string_view name,
-		size_t, bool head) {
-		if (head || !std::ranges::contains(value_operations, name)) return;
-		marked[at] = marks[letters.find(name.front())];
-		changed = true;
-	});
+	named_calls(outside_constants(marked).text,
+		[](std::string_view name) { return std::ranges::contains(value_operations, name); },
+		[&](size_t at, std::string_view name, size_t, bool head) {
+			if (head) return;
+			marked[at] = marks[letters.find(name.front())];
+			changed = true;
+		});
 	return changed;
-}
-
-/// Whether the grammar reads a call of @p name as an operator or a builtin where
-/// no definition of that name is known.
-inline bool needs_definition_first(std::string_view name) {
-	return declared_names_detail::read_otherwise(name);
 }
 
 /// Whether @p text, a definition, calls @p name with @p arguments arguments, in a
@@ -588,19 +503,10 @@ inline bool definition_calls(const std::string& text, std::string_view name,
 {
 	bool calls = false;
 	declared_names_detail::named_calls(text,
-		[name](std::string_view n) { return n == name; },
+		[&](std::string_view n) { return !calls && n == name; },
 		[&](size_t, std::string_view, size_t n, bool head) {
-			calls = calls || (!head && n == arguments); });
+			calls = !head && n == arguments; });
 	return calls;
-}
-
-/// The definitions @p text states whose calls the grammar reads otherwise.
-inline definition_names value_definitions_in(const std::string& text) {
-	definition_names out;
-	declared_names_detail::calls_read_otherwise(text, [&](size_t,
-		std::string_view name, size_t arguments, bool head) {
-			if (head) out.emplace(name, arguments); });
-	return out;
 }
 
 /// What a part of a text can name beside what it states itself: the whole text it
@@ -611,49 +517,39 @@ struct names_before {
 	/// The names of the types, those of the algebras and declared ones.
 	declared_name_set types{};
 
-	/// Adds what @p text states.
-	void add(const std::string& text) {
-		streams.merge(declared_names_in(text));
-		definitions.merge(value_definitions_in(text));
-		add_type_names(types, text);
+	/// Adds what @p written states.
+	void add(const std::string& written) {
+		using namespace declared_names_detail;
+		const outside_constants source(written);
+		add_streams(streams, source.text);
+		add_definitions(definitions, source.text);
+		add_type_names(types, source.text);
 	}
 };
 
-/**
- * @brief @p text with a mark for the first letter of each declared stream's name
- * that starts like an operator (@ref mark_declared_names) and of each call of a
- * definition that has the name of a value operation, and for the '.' of each
- * number (@ref mark_decimal_points), the ':' of a type in a conditional
- * (@ref mark_type_colons) and the variables that start like an operator
- * (@ref mark_variables).
- * @param text The text to parse.
- * @param declared Whether a stream is declared before @p text.
- * @param before What else the text can name.
- * @param cli Prefer type declarations to products before a command separator.
- */
-inline std::string mark_names(const std::string& text,
+/// Mark names known from the session or defined anywhere in this text.
+/// In a command prefer type declarations to products before a separator.
+inline std::string mark_names(const std::string& written,
 	const std::function<bool(std::string_view)>& declared,
 	names_before before, bool cli = false)
 {
 	using namespace declared_names_detail;
-	std::string out = mark_declared_names(text, [&](std::string_view name) {
+	const outside_constants source(written);
+	const auto& text = source.text;
+	std::string out = written;
+	mark_streams(text, out, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });
-	mark_decimal_points(text, out);
+	cli = cli && written.find('.') != written.npos;
 	const bool conditional = text.find('?') != text.npos;
-	cli = cli && text.find('.') != text.npos;
-	if (conditional || cli)
+	if (cli || conditional)
 		add_type_names(before.types, text, cli ? &out : nullptr);
-	if (conditional) mark_type_colons(text, out, before.types);
-	mark_variables(text, out);
-	const definition_names here = value_definitions_in(text);
-	if (here.empty() && before.definitions.empty()) return out;
-	calls_read_otherwise(text, [&](size_t at, std::string_view name,
-		size_t arguments, bool)
-	{
-		const std::pair<std::string, size_t> call{ name, arguments };
-		if (here.contains(call) || before.definitions.contains(call))
-			out[at] = marks[letters.find(text[at])];
-	});
+	mark_variables(text, out, before.types, conditional);
+	add_definitions(before.definitions, text);
+	if (!before.definitions.empty()) named_calls(text, needs_definition_first,
+		[&](size_t at, std::string_view name, size_t arguments, bool) {
+			if (before.definitions.contains({ std::string(name), arguments }))
+				out[at] = marks[letters.find(text[at])];
+		});
 	return out;
 }
 
