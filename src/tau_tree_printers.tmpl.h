@@ -230,34 +230,23 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 	os << node::name(n.nt);
 #ifdef DEBUG
 	auto is_typeable = [](size_t nt) {
-		return nt == tau::ba_constant
-			|| nt == tau::variable
-			|| nt == tau::bf
-			|| print_syntax::atom(nt)
-			|| (print_syntax::of(nt).term() && !print_syntax::of(nt).quantifier())
-			|| nt == tau::bf_min
-			|| nt == tau::bf_max
-			|| nt == tau::bf_float_op
-			|| nt == tau::bf_f
-			|| nt == tau::bf_t
-			// added for debugging purposes in overloading
-			|| nt == tau::input_def
-			|| nt == tau::output_def
-			|| nt == tau::io_var_name
-			|| nt == tau::fp_fallback
-			|| nt == tau::ref
-			|| nt == tau::bf_ref
-			|| nt == tau::wff_ref
-			|| nt == tau::ref_args
-			|| nt == tau::ref_arg
-			|| nt == tau::offset;
+		const auto op = print_syntax::of(nt);
+		if (print_syntax::atom(nt) || (op.term() && !op.quantifier())) return true;
+		switch (nt) {
+			case tau::ba_constant: case tau::variable: case tau::bf:
+			case tau::bf_min: case tau::bf_max: case tau::bf_float_op:
+			case tau::bf_f: case tau::bf_t: case tau::input_def:
+			case tau::output_def: case tau::io_var_name: case tau::fp_fallback:
+			case tau::ref: case tau::bf_ref: case tau::wff_ref:
+			case tau::ref_args: case tau::ref_arg: case tau::offset: return true;
+			default: return false;
+		}
 	};
 	if (n.term == 0 && n.ba_type == tau_type_id<node>()
 		&& n.nt == tau_parser::ref)
 		os << LOG_WARNING_COLOR << "?" << TC.CLEAR();
 	if (n.data) os << "[" << n.data << "]";
-	if (bool print_ba_type = true; print_ba_type && is_typeable(n.nt))
-						os << " " << LOG_BA_TYPE(n.ba_type);
+	if (is_typeable(n.nt)) os << " " << LOG_BA_TYPE(n.ba_type);
 #endif
 	if (n.nt == tau::integer) os << " { " << n.as_int() << " }";
 	else if (n.nt == tau::ba_constant) {
@@ -280,7 +269,6 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 	} else if (tau::is_string_nt(n.nt)) {
 		os << " { \"" << dict(n.get_string_id()) << "\" }";
 	}
- 	// else if (n.ext) os << "{EXT}";
 	if (n.nt == tau::io_var) {
 		if (n.data == 1) os << " IN";
 		else if (n.data == 2) os << " OUT";
@@ -348,17 +336,14 @@ std::ostream& operator<<(std::ostream& os, const io_context<node>& ctx) {
 	for (const auto& [var, s] : ctx.inputs)  print_io(var->get(), s, false);
 	for (const auto& [var, s] : ctx.outputs) print_io(var->get(), s, true);
 
-	if (ctx.input_remaps.size()) {
-		os << "Input remaps: ";
-		for (const auto& [name, _] : ctx.input_remaps) os << " " << name;
+	auto remaps = [&](const char* title, const auto& names) {
+		if (names.empty()) return;
+		os << title;
+		for (const auto& [name, _] : names) os << " " << name;
 		os << "\n";
-	}
-
-	if (ctx.output_remaps.size()) {
-		os << "Output remaps:";
-		for (const auto& [name, _] : ctx.output_remaps) os << " " << name;
-		os << "\n";
-	}
+	};
+	remaps("Input remaps: ", ctx.input_remaps);
+	remaps("Output remaps:", ctx.output_remaps);
 	return os << "\n";
 }
 
@@ -461,26 +446,23 @@ std::ostream& print(std::ostream& os, const rr<node>& rr_) {
 	return os;
 }
 
-/** @internal @copydoc to_str(const rewriter::rule&) @endinternal */
-template <NodeType node>
-std::string to_str(const rewriter::rule& r) {
+namespace print_syntax {
+
+template <typename T>
+std::string render(const T& value, std::ostream& (*write)(std::ostream&, const std::type_identity_t<T>&)) {
 	std::stringstream ss;
-	return print<node>(ss, r), ss.str();
+	write(ss, value);
+	return ss.str();
 }
 
-/** @internal @copydoc to_str(const rewriter::rules&) @endinternal */
-template <NodeType node>
-std::string to_str(const rewriter::rules& rs) {
-	std::stringstream ss;
-	return print<node>(ss, rs), ss.str();
-}
+} // namespace print_syntax
 
-/** @internal @copydoc to_str(const rr<node>&) @endinternal */
 template <NodeType node>
-std::string to_str(const rr<node>& rr_) {
-	std::stringstream ss;
-	return print<node>(ss, rr_), ss.str();
-}
+std::string to_str(const rewriter::rule& r) { return print_syntax::render(r, print<node>); }
+template <NodeType node>
+std::string to_str(const rewriter::rules& rs) { return print_syntax::render(rs, print<node>); }
+template <NodeType node>
+std::string to_str(const rr<node>& r) { return print_syntax::render(r, print<node>); }
 
 // Nodes of @p t unfolded as the printer writes it, counted up to just past
 // @p cap: a shared subterm is counted once per occurrence, each distinct
@@ -567,26 +549,12 @@ std::ostream& dump(std::ostream& os, const rr<node>& rr_) {
 	return os;
 }
 
-/** @internal @copydoc dump_to_str(const rewriter::rule&) @endinternal */
 template <NodeType node>
-std::string dump_to_str(const rewriter::rule& r) {
-	std::stringstream ss;
-	return dump<node>(ss, r), ss.str();
-}
-
-/** @internal @copydoc dump_to_str(const rewriter::rules&) @endinternal */
+std::string dump_to_str(const rewriter::rule& r) { return print_syntax::render(r, dump<node>); }
 template <NodeType node>
-std::string dump_to_str(const rewriter::rules& rs) {
-	std::stringstream ss;
-	return dump<node>(ss, rs), ss.str();
-}
-
-/** @internal @copydoc dump_to_str(const rr<node>&) @endinternal */
+std::string dump_to_str(const rewriter::rules& rs) { return print_syntax::render(rs, dump<node>); }
 template <NodeType node>
-std::string dump_to_str(const rr<node>& rr_) {
-	std::stringstream ss;
-	return dump<node>(ss, rr_), ss.str();
-}
+std::string dump_to_str(const rr<node>& r) { return print_syntax::render(r, dump<node>); }
 
 /** @internal @copydoc tree::print_tree @endinternal */
 template <NodeType node>
@@ -751,14 +719,6 @@ template <NodeType node>
 std::ostream& tree<node>::dump(std::ostream& os, tref n, bool subtree) {
 	const auto& t = get(n);
 	t.print(os) << " \t\t " << t.value;
-	if (bool print_lcrs_pointers = false;
-		print_lcrs_pointers)
-	{
-		os << " [" << n ;
-		if (t.has_right_sibling()) os << " >> " << t.right_sibling();
-		if (t.has_child())         os << " __ " << t.left_child();
-		os << "] ";
-	}
 	if (subtree) t.print_in_line(os << " \t#\t");
 	return os;
 }
@@ -771,8 +731,6 @@ std::ostream& tree<node>::dump(std::ostream& os, tref n, bool subtree) {
 // names from id + 1.
 template <NodeType node>
 int_t get_max_var_name_b_id(tref fm) {
-	// Find all occurrences of bn where n is some number in fm
-	// and return the maximal such n
 	using tau = tree<node>;
 	int_t id = 0;
 	auto f = [&](tref n) {
@@ -1190,68 +1148,49 @@ struct printer : tau_parser_nonterminals {
 			return pack_type_with_width<node>(ty,
 				static_cast<unsigned short>(n)).value_or(0);
 		};
-		std::optional<size_t> ta = known_free_type(ch[0]);
-		if (is_shift(c)) {
-			const auto k = amount_of(ch[1]);
-			if (!k) return pl;
-			if (c.is(bf_shl) && w > *k) {
-				pl.narrowed[0] = narrowed_const(ch[0], w - *k);
-				if (pl.narrowed[0]) ta = pl.narrowed[0];
+		const bool shift = is_shift(c);
+		const auto count = shift ? amount_of(ch[1]) : std::optional<size_t>{0};
+		if (!count) return pl;
+		std::optional<size_t> types[2] = { known_free_type(ch[0]), std::nullopt };
+		if (!shift) types[1] = known_free_type(ch[1]);
+		const size_t arity = shift ? 1 : 2;
+		for (size_t i = 0; i < arity; ++i) {
+			size_t& narrow = pl.narrowed[i];
+			if (shift) {
+				if (c.is(bf_shl) && w > *count)
+					narrow = narrowed_const(ch[i], w - *count);
+			} else {
+				// Bare 0 and unsigned 1 have no width of their own.
+				const auto& n = get(ch[i]);
+				const size_t t = bf_type(ch[i]);
+				if (type_width(t) && (n.child_is(bf_f)
+					|| (n.child_is(bf_t) && !is_signed(t)))) narrow = t;
+				if ((c.is(bf_add) || c.is(bf_sub)) && w > 1) {
+					if (size_t smaller = narrowed_const(ch[i], w - 1))
+						narrow = smaller;
+				} else if (c.is(bf_mul) && n.child_is(ba_constant)
+					&& !get(ch[1 - i]).child_is(ba_constant) && types[1 - i]) {
+					// The other operand needs a sign bit in a signed product.
+					const size_t other = *types[1 - i];
+					if (auto width = type_width(other)) {
+						size_t used = *width + (is_signed(ty) && !is_signed(other));
+						if (w > used) narrow = narrowed_const(ch[i], w - used);
+					}
+				}
 			}
-			const auto wa = ta ? type_width(*ta) : std::nullopt;
-			if (wa) {
-				const auto a = word_type{ *wa, is_signed(*ta) };
-				const auto result = exact_width(arithmetic_of<tau>(c.get_type()),
-					a, a, *k).result;
-				pl.known = true;
-				pl.type = like(result.width, result.is_signed);
-			}
-			return pl;
 		}
-		std::optional<size_t> tb = known_free_type(ch[1]);
-		// the width the operand of type @p t is computed at in this
-		// operator: one bit more for an unsigned one in a signed operator
-		auto width_in = [&](const std::optional<size_t>& t)
-			-> std::optional<size_t>
-		{
-			const auto n = t ? type_width(*t) : std::nullopt;
-			if (!n) return std::nullopt;
-			return *n + (is_signed(ty) && !is_signed(*t) ? 1 : 0);
-		};
-		// A 0 or a 1 prints its type: alone it has no width.
-		for (size_t i = 0; i < 2; ++i) {
-			const auto& n = get(ch[i]);
-			const size_t t = bf_type(ch[i]);
-			if (type_width(t) && (n.child_is(bf_f)
-				|| (n.child_is(bf_t) && !is_signed(t))))
-					pl.narrowed[i] = t;
+		word_type operands[2]{};
+		for (size_t i = 0; i < arity; ++i) {
+			const size_t type = pl.narrowed[i] ? pl.narrowed[i] : types[i].value_or(0);
+			const auto width = type_width(type);
+			if (!width) return pl;
+			operands[i] = { *width, is_signed(type) };
 		}
-		if ((c.is(bf_add) || c.is(bf_sub)) && w > 1) {
-			for (size_t i = 0; i < 2; ++i)
-				if (const size_t t = narrowed_const(ch[i], w - 1))
-					pl.narrowed[i] = t;
-		} else if (c.is(bf_mul)) {
-			// a constant beside an operand that is none
-			auto is_const = [](tref x) {
-				return get(x).child_is(ba_constant);
-			};
-			const auto wa = width_in(ta), wb = width_in(tb);
-			if (is_const(ch[0]) && !is_const(ch[1]) && wb && w > *wb)
-				pl.narrowed[0] = narrowed_const(ch[0], w - *wb);
-			if (is_const(ch[1]) && !is_const(ch[0]) && wa && w > *wa)
-				pl.narrowed[1] = narrowed_const(ch[1], w - *wa);
-		}
-		if (pl.narrowed[0]) ta = pl.narrowed[0];
-		if (pl.narrowed[1]) tb = pl.narrowed[1];
-		const auto na = ta ? type_width(*ta) : std::nullopt;
-		const auto nb = tb ? type_width(*tb) : std::nullopt;
-		if (!na || !nb) return pl;
 		pl.known = true;
-		const bool sa = is_signed(*ta), sb = is_signed(*tb);
-		// an order needs both sides of one family
-		if ((c.is(bf_min) || c.is(bf_max)) && sa != sb) return pl;
+		const auto [a, b] = operands;
+		if ((c.is(bf_min) || c.is(bf_max)) && a.is_signed != b.is_signed) return pl;
 		const auto result = exact_width(arithmetic_of<tau>(c.get_type()),
-			{ *na, sa }, { *nb, sb }).result;
+			a, shift ? a : b, *count).result;
 		pl.type = like(result.width, result.is_signed);
 		return pl;
 	}
@@ -2155,9 +2094,8 @@ struct printer : tau_parser_nonterminals {
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
 			case ref_args:          open_arguments(parent, pos); break;
-			case constraint:
-			case subtype:
-			case offsets:           out("["); break;
+			case constraint: case subtype: case offsets:
+			case inst_group: case subst_group: out("["); break;
 			case offset:            if (pnt == io_var) out("[");
 						break;
 			case ba_constant:       write_constant(ref, t); break;
@@ -2188,34 +2126,22 @@ struct printer : tau_parser_nonterminals {
 
 			case rel_history:       out("%-"); break;
 			case abs_history:       out("%"); break;
-			case dnf_cmd:           out("dnf "); break;
-			case cnf_cmd:           out("cnf "); break;
-			case pnf_cmd:           out("pnf "); break;
-			case nnf_cmd:           out("nnf "); break;
-			case mnf_cmd:           out("mnf "); break;
-			case onf_cmd:           out("onf "); break;
+#define TAU_COMMAND(word) case word##_cmd: out(#word " "); break;
+			TAU_COMMAND(dnf) TAU_COMMAND(cnf) TAU_COMMAND(pnf)
+			TAU_COMMAND(nnf) TAU_COMMAND(mnf) TAU_COMMAND(onf)
+			TAU_COMMAND(get) TAU_COMMAND(set) TAU_COMMAND(toggle)
+			TAU_COMMAND(quit) TAU_COMMAND(version) TAU_COMMAND(clear)
+			TAU_COMMAND(help) TAU_COMMAND(valid) TAU_COMMAND(sat)
+			TAU_COMMAND(unsat) TAU_COMMAND(solve) TAU_COMMAND(run)
+			TAU_COMMAND(normalize)
+#undef TAU_COMMAND
 			case def_print_cmd:
 			case def_rr_cmd:
 			case def_list_cmd:      out("defs "); break;
 			case history_list_cmd:
 			case history_print_cmd: out("history "); break;
-			case get_cmd:           out("get "); break;
-			case set_cmd:           out("set "); break;
-			case toggle_cmd:        out("toggle "); break;
-			case quit_cmd:          out("quit "); break;
-			case version_cmd:       out("version "); break;
-			case clear_cmd:         out("clear "); break;
-			case help_cmd:          out("help "); break;
-			case valid_cmd:         out("valid "); break;
-			case sat_cmd:           out("sat "); break;
-			case unsat_cmd:         out("unsat "); break;
-			case solve_cmd:         out("solve "); break;
-			case run_cmd:           out("run "); break;
-			case normalize_cmd:     out("normalize "); break;
 			case inst_cmd:          out("instantiate "); break;
 			case subst_cmd:         out("substitute "); break;
-			case inst_group:
-			case subst_group:       out("["); break;
 			case source:            break; // write_constant emits the source
 			case member_name: {
 				if (pnt == member_path) out(".");
@@ -2397,14 +2323,14 @@ struct printer : tau_parser_nonterminals {
 
 		switch (pnt) {
 			case bf_and:            separate_factors(left, p, syntax); break;
-			case ctn_neq:           out(" != "); break;
-			case ctn_eq:            out(" = "); break;
-			case ctn_gteq:          out(" >= "); break;
-			case ctn_gt:            out(" > "); break;
-			case ctn_lteq:          out(" <= "); break;
-			case ctn_lt:            out(" < "); break;
+			case ctn_neq: out(print_syntax::of(bf_neq).sign); break;
+			case ctn_eq: out(print_syntax::of(bf_eq).sign); break;
+			case ctn_gteq: out(print_syntax::of(bf_gteq).sign); break;
+			case ctn_gt: out(print_syntax::of(bf_gt).sign); break;
+			case ctn_lteq: out(print_syntax::of(bf_lteq).sign); break;
+			case ctn_lt: out(print_syntax::of(bf_lt).sign); break;
 
-			case op_pair:           out(" -> "); break;
+			case op_pair: out(print_syntax::of(wff_imply).sign); break;
 			case step_op:
 			case bf_tuple:
 			case gh_op:             out(", "); break;
@@ -2578,12 +2504,10 @@ struct printer : tau_parser_nonterminals {
 			case type_def:
 				if (pnt != nul && pnt != def_type_cmd) out(".");
 				break;
-			case constraint:
-			case offsets:
-			case subtype:           out("]"); break;
-			case inst_group:
-			case subst_group:       out("]"); break;
-			case type_parents:      out(")"); break;
+			case constraint: case offsets: case subtype:
+			case inst_group: case subst_group: out("]"); break;
+			case type_parents: case step_op: case bf_tuple: case op_call:
+			case bf_min: case bf_float_test: case bf_max: out(")"); break;
 			case tuple:             out("}"); break;
 			case offset:            if (pnt == io_var) out("]");
 						break;
@@ -2593,9 +2517,6 @@ struct printer : tau_parser_nonterminals {
 				if (t.child_is(subtype) && t.get_string() == "bf")
 					out(second_order::function_arity(t[0][0].get_num()));
 				break;
-			case step_op:
-			case bf_tuple:
-			case op_call:           out(")"); break;
 			case gh_op:             out("):gh"); break;
 			case op_comp:           out("'"); break;
 			case ref_args:
@@ -2610,9 +2531,6 @@ struct printer : tau_parser_nonterminals {
 				if (pos.conversion) --in_cast;
 				out(pos.conversion ? "))" : ")");
 				break;
-			case bf_min:
-			case bf_float_test:
-			case bf_max:            out(")"); break;
 			case bf_f:
 			case bf_t:              write_bit_type(ref, t, nt); break;
 			case variable:          write_variable_type(ref, parent, pnt, t); break;

@@ -25,6 +25,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "splitter_types.h"
@@ -43,6 +44,56 @@ namespace idni::tau_lang {
  */
 template <typename BA, typename Node>
 struct ba_descriptor;
+
+template <typename Descriptor, typename BA, typename Node>
+struct ba_descriptor_named;
+
+/// Opt in when the grammar reads a single named type, its symbols and terms
+/// need no rewriting and its values have a stable witness order. Override
+/// witness_order when the value comparison depends on storage order.
+template <typename BA, typename Node, auto Parse, auto Incomplete>
+struct ba_literal_descriptor
+	: ba_descriptor_named<ba_descriptor<BA, Node>, BA, Node>
+{
+	static constexpr int default_type_priority = 50;
+	static std::weak_ordering witness_order(const BA& x, const BA& y) {
+		return x <=> y;
+	}
+
+	static tref simplify_symbol(tref sym) { return sym; }
+	static result<tref> simplify_term(tref term) { return result<tref>{term}; }
+
+	static result<typename Node::constant_with_type> parse(const std::string& src, tref) {
+		return Parse(src);
+	}
+	// The REPL continues reading a truncated literal, but refuses a bad one.
+	static bool literal_incomplete(const std::string& src) { return Incomplete(src); }
+};
+
+/// The syntax decides both ends for a canonical representation.
+template <typename BA, auto One, auto Zero>
+struct ba_canonical_ends {
+	static bool is_syntactic_one(const BA& x) { return One(x); }
+	static bool is_syntactic_zero(const BA& x) { return Zero(x); }
+	static result<bool> is_one(const BA& x) { return result<bool>{One(x)}; }
+	static result<bool> is_zero(const BA& x) { return result<bool>{Zero(x)}; }
+};
+
+/// A descriptor may receive either a bf or its constant child.
+template <typename Tree>
+const Tree& ba_operand(tref c) {
+	const auto& t = Tree::get(c);
+	return t.is(Tree::bf) && t.has_child() ? t[0] : t;
+}
+
+template <typename BA, typename Tree>
+std::optional<BA> ba_operand_value(tref c) {
+	const auto& x = ba_operand<Tree>(c);
+	if (!x.is_ba_constant()) return std::nullopt;
+	auto v = x.get_ba_constant();
+	if (auto* a = std::get_if<BA>(&v)) return std::move(*a);
+	return std::nullopt;
+}
 
 /**
  * @brief Per-BA hook extensions; specialize in `<ba>_ba_hooks_ext.tmpl.h`.
@@ -770,63 +821,39 @@ concept ba_has_lower_readings = ba_has_descriptor_v<Node, BA>
  * gcc 13.3 ICEs (cp/pt.cc:1747) on a requires-expression nested in a fold's
  * per-element lambda, and a name is what the conformance test enumerates.
  */
+#define TAU_BA_FLAG(name, member) \
+	template <typename Node, typename BA> \
+	constexpr bool name = [] { \
+		if constexpr (ba_has_descriptor_v<Node, BA> && requires { \
+			{ ba_descriptor<BA, Node>::member } -> std::convertible_to<bool>; }) \
+			return static_cast<bool>(ba_descriptor<BA, Node>::member); \
+		else return false; \
+	}();
+
 /// @brief The grammar's arithmetic term operators apply to @p BA's type.
 /// On a type of modular_width n > 0 they compute unsigned modulo 2^n:
 /// + - * modulo 2^n, / % unsigned, shifts logical, the comparisons unsigned,
 /// and a cast to it keeps the value mod 2^n. They compute at the type's width
 /// once an atom is elaborated by widening; a caller reading raw unelaborated
 /// atoms asks pack_widening_active itself.
-template <typename Node, typename BA>
-constexpr bool ba_arith_ops_v = [] {
-	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
-		{ ba_descriptor<BA, Node>::arith_ops } -> std::convertible_to<bool>; })
-		return static_cast<bool>(ba_descriptor<BA, Node>::arith_ops);
-	else return false;
-}();
+TAU_BA_FLAG(ba_arith_ops_v, arith_ops)
 
 /// @brief One of @p BA's types can hold a plain 0/1 (a Boolean carrier).
-template <typename Node, typename BA>
-constexpr bool ba_can_host_bool_v = [] {
-	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
-		{ ba_descriptor<BA, Node>::can_host_bool }
-			-> std::convertible_to<bool>; })
-		return static_cast<bool>(ba_descriptor<BA, Node>::can_host_bool);
-	else return false;
-}();
+TAU_BA_FLAG(ba_can_host_bool_v, can_host_bool)
 
 /// @brief Deciding a question over @p BA leaves the process, so
 /// comparison-based conformance checks skip it.
-template <typename Node, typename BA>
-constexpr bool ba_uses_oracle_v = [] {
-	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
-		{ ba_descriptor<BA, Node>::uses_oracle }
-			-> std::convertible_to<bool>; })
-		return static_cast<bool>(ba_descriptor<BA, Node>::uses_oracle);
-	else return false;
-}();
+TAU_BA_FLAG(ba_uses_oracle_v, uses_oracle)
 
 /// @brief A system can always meet an output constraint of @p BA's type by
 /// choosing its output (`output_always_satisfiable_by_system`).
-template <typename Node, typename BA>
-constexpr bool ba_output_always_satisfiable_v = [] {
-	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
-		{ ba_descriptor<BA, Node>::output_always_satisfiable_by_system }
-			-> std::convertible_to<bool>; })
-		return static_cast<bool>(
-			ba_descriptor<BA, Node>::output_always_satisfiable_by_system);
-	else return false;
-}();
+TAU_BA_FLAG(ba_output_always_satisfiable_v, output_always_satisfiable_by_system)
 
 /// @brief Every type of @p BA is the two-element algebra, so 1 is its one
 /// atom and needs no splitter.
-template <typename Node, typename BA>
-constexpr bool ba_two_element_v = [] {
-	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
-		{ ba_descriptor<BA, Node>::two_element }
-			-> std::convertible_to<bool>; })
-		return static_cast<bool>(ba_descriptor<BA, Node>::two_element);
-	else return false;
-}();
+TAU_BA_FLAG(ba_two_element_v, two_element)
+
+#undef TAU_BA_FLAG
 
 /**
  * @brief The surface every descriptor must provide.
@@ -838,108 +865,50 @@ constexpr bool ba_two_element_v = [] {
  */
 template <typename BA, typename Node>
 concept ba_descriptor_complete =
-	// node<BAs...> keeps constants in a std::variant<BAs...> that generic
-	// code compares directly, so every BA value type must compare equal.
 	std::equality_comparable<BA>
-	// the tree printer streams whichever alternative a constant holds
- && requires(std::ostream& os, const BA& x) {
-        { os << x } -> std::same_as<std::ostream&>;                  }
-	// constants live in a hashed variant, so the value type must hash
- && requires(const BA& x) {
-        { std::hash<BA>{}(x) } -> std::convertible_to<size_t>;       }
-	// an optional hash_constant is the 64-bit, platform-independent hash
- && ba_hash_constant_well_typed_v<Node, BA>
-	// core compares constants against plain truth values; `x == b` is true
-	// only when it is decided, and is_one / is_zero carry the report
- && requires(const BA& x, bool b) {
-        { x == b } -> std::convertible_to<bool>;                     }
-	// binary/unary operators core dispatches directly on a BA's value type
- && requires(const BA& x, const BA& y) {
-        { x & y } -> std::convertible_to<BA>;                        }
- && requires(const BA& x, const BA& y) {
-        { x | y } -> std::convertible_to<BA>;                        }
- && requires(const BA& x, const BA& y) {
-        { x ^ y } -> std::convertible_to<BA>;                        }
- && requires(const BA& x) {
-        { ~x } -> std::convertible_to<BA>;                           }
-	// identity and classification
- && requires { { ba_descriptor<BA, Node>::type_name }
-                   -> std::convertible_to<const char*>;              }
- && requires { { ba_descriptor<BA, Node>::default_type_priority }
-                   -> std::convertible_to<int>;                      }
- && requires { { ba_descriptor<BA, Node>::atomless }
-                   -> std::convertible_to<bool>;                     }
- && requires { { ba_descriptor<BA, Node>::non_aba_omcat }
-                   -> std::convertible_to<bool>;                     }
-	// anti-prenexing eliminates a block by its type's row, so every BA takes
-	// exactly one: atomless, finite (modular_bits) or non_aba_omcat
- && (ba_descriptor<BA, Node>::atomless + ba_descriptor<BA, Node>::non_aba_omcat
-        + ba_has_modular_bits<Node, BA>) == 1
-	// type system
- && requires(tref t) {
-        { ba_descriptor<BA, Node>::matches_type(t) }
-            -> std::convertible_to<bool>;                            }
- && requires { ba_descriptor<BA, Node>::type_tree();                 }
- && requires(size_t n) {
-        { ba_descriptor<BA, Node>::owns_type(n) }
-            -> std::convertible_to<bool>;                            }
-	// constants and closedness -- is_syntactic_one/zero stay plain bool
-	// (purely syntactic, cannot fail); is_one/is_zero/is_closed can run a
-	// full decision procedure, so each returns a result carrying why a
-	// failed decision could not be made
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::is_syntactic_one(x) }
-            -> std::convertible_to<bool>;                            }
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::is_syntactic_zero(x) }
-            -> std::convertible_to<bool>;                            }
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::is_one(x) }
-            -> std::same_as<result<bool>>;                           }
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::is_zero(x) }
-            -> std::same_as<result<bool>>;                           }
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::is_closed(x) }
-            -> std::same_as<result<bool>>;                           }
-	// literals
- && requires(tref t) {
-        { ba_descriptor<BA, Node>::literal_one(t) }
-            -> std::convertible_to<std::string>;                     }
- && requires(tref t) {
-        { ba_descriptor<BA, Node>::literal_zero(t) }
-            -> std::convertible_to<std::string>;                     }
-	// normalization and splitting; both can run a full normalization, so
-	// each returns a result carrying why a failed one could not be made
- && requires(const BA& x) {
-        { ba_descriptor<BA, Node>::normalize(x) }
-            -> std::same_as<result<BA>>;                             }
-	// the minterm solver refutes a system only by splitting coefficients
-	// down to atoms, so every BA splits, unless it is two-element (1 is
-	// its one atom) or not atomless with a solve of its own (bv), which
-	// the solver asks instead
- && !(ba_descriptor<BA, Node>::atomless && ba_two_element_v<Node, BA>)
- && ((!ba_descriptor<BA, Node>::atomless
+	&& ba_hash_constant_well_typed_v<Node, BA>
+	&& requires(std::ostream& os, const BA& x, const BA& y, bool b) {
+		{ os << x } -> std::same_as<std::ostream&>;
+		{ std::hash<BA>{}(x) } -> std::convertible_to<size_t>;
+		{ x == b } -> std::convertible_to<bool>;
+		{ x & y } -> std::convertible_to<BA>;
+		{ x | y } -> std::convertible_to<BA>;
+		{ x ^ y } -> std::convertible_to<BA>;
+		{ ~x } -> std::convertible_to<BA>;
+	}
+	&& requires(tref t, size_t n, const BA& x, const std::string& src) {
+		{ ba_descriptor<BA, Node>::type_name } -> std::convertible_to<const char*>;
+		{ ba_descriptor<BA, Node>::default_type_priority } -> std::convertible_to<int>;
+		{ ba_descriptor<BA, Node>::atomless } -> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::non_aba_omcat } -> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::matches_type(t) } -> std::convertible_to<bool>;
+		ba_descriptor<BA, Node>::type_tree();
+		{ ba_descriptor<BA, Node>::owns_type(n) } -> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::is_syntactic_one(x) } -> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::is_syntactic_zero(x) } -> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::is_one(x) } -> std::same_as<result<bool>>;
+		{ ba_descriptor<BA, Node>::is_zero(x) } -> std::same_as<result<bool>>;
+		{ ba_descriptor<BA, Node>::is_closed(x) } -> std::same_as<result<bool>>;
+		{ ba_descriptor<BA, Node>::literal_one(t) } -> std::convertible_to<std::string>;
+		{ ba_descriptor<BA, Node>::literal_zero(t) } -> std::convertible_to<std::string>;
+		{ ba_descriptor<BA, Node>::normalize(x) } -> std::same_as<result<BA>>;
+		ba_descriptor<BA, Node>::simplify_symbol(t);
+		{ ba_descriptor<BA, Node>::simplify_term(t) } -> std::same_as<result<tref>>;
+		{ ba_descriptor<BA, Node>::parse(src, t) }
+			-> std::same_as<result<typename Node::constant_with_type>>;
+	}
+	// Anti-prenexing needs exactly one classification per algebra.
+	&& (ba_descriptor<BA, Node>::atomless + ba_descriptor<BA, Node>::non_aba_omcat
+		+ ba_has_modular_bits<Node, BA>) == 1
+	&& !(ba_descriptor<BA, Node>::atomless && ba_two_element_v<Node, BA>)
+	// The minterm solver splits coefficients down to atoms unless the
+	// algebra is two-element or a non-atomless algebra solves for itself.
+	&& ((!ba_descriptor<BA, Node>::atomless
 		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
-	|| requires(const BA& x, splitter_type st) {
-        { ba_descriptor<BA, Node>::splitter(x, st) }
-            -> std::same_as<result<BA>>;                             })
- && ((!ba_descriptor<BA, Node>::atomless
-		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
-	|| requires(tref t) {
-        ba_descriptor<BA, Node>::splitter_one(t);                    })
-	// symbol and term simplification -- simplify_term returns a result, so
-	// a BA whose simplification can fail says why
- && requires(tref t) {
-        ba_descriptor<BA, Node>::simplify_symbol(t);                 }
- && requires(tref t) {
-        { ba_descriptor<BA, Node>::simplify_term(t) }
-            -> std::same_as<result<tref>>;                           }
-	// parsing: a `result` carries the parsed constant, or, on refusal, a
-	// report explaining why -- never a bare empty optional
- && requires(const std::string& src, tref t) {
-        { ba_descriptor<BA, Node>::parse(src, t) }
-            -> std::same_as<result<typename Node::constant_with_type>>;  };
+		|| requires(const BA& x, splitter_type st, tref t) {
+			{ ba_descriptor<BA, Node>::splitter(x, st) } -> std::same_as<result<BA>>;
+			ba_descriptor<BA, Node>::splitter_one(t);
+		});
 
 /** @internal @brief Fold of `ba_descriptor_complete` over the pack. */
 template <typename Node, std::size_t... Is>

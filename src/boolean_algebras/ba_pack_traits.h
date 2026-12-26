@@ -38,13 +38,25 @@ struct is_tau_ba : std::false_type {};
 template <typename T>
 inline constexpr bool is_tau_ba_v = is_tau_ba<T>::value;
 
+template <typename Node>
+using pack_indices = std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>;
+
+/// Visit in pack order up to and including the first match.
+template <typename Node, typename Predicate, size_t... Is>
+constexpr bool pack_any(Predicate&& test, std::index_sequence<Is...>) {
+	using pack = typename Node::bas_tuple;
+	return (test.template operator()<std::tuple_element_t<Is, pack>>() || ...);
+}
+
+template <typename Node, typename Predicate>
+constexpr bool pack_any(Predicate&& test) {
+	return pack_any<Node>(test, pack_indices<Node>{});
+}
+
 /** @brief `true` when some BA of @p Node's pack is the wrapper. */
 template <typename Node>
 inline constexpr bool pack_has_tau_ba_v =
-	[]<std::size_t... Is>(std::index_sequence<Is...>) {
-		return (is_tau_ba_v<std::tuple_element_t<Is,
-			typename Node::bas_tuple>> || ...);
-	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
+	pack_any<Node>([]<typename BA>() { return is_tau_ba_v<BA>; });
 
 /**
  * @brief `true` when @p BA brings arithmetic terms and its own decision
@@ -58,33 +70,29 @@ inline constexpr bool ba_has_arithmetic_theory_v =
 
 /** @internal @brief Fold of @ref ba_has_arithmetic_theory_v over a pack. */
 template <typename Node, std::size_t... Is>
-constexpr bool pack_has_arithmetic_theory_impl(std::index_sequence<Is...>) {
-	using pack = typename Node::bas_tuple;
-	return (ba_has_arithmetic_theory_v<Node, std::tuple_element_t<Is, pack>>
-		|| ...);
+constexpr bool pack_has_arithmetic_theory_impl(std::index_sequence<Is...> indices) {
+	return pack_any<Node>([]<typename BA>() {
+		return ba_has_arithmetic_theory_v<Node, BA>;
+	}, indices);
 }
 
 /** @brief `true` when any BA of @p Node's pack has an arithmetic theory. */
 template <typename Node>
 inline constexpr bool pack_has_arithmetic_theory_v =
-	pack_has_arithmetic_theory_impl<Node>(
-		std::make_index_sequence<
-			std::tuple_size_v<typename Node::bas_tuple>>{});
+	pack_has_arithmetic_theory_impl<Node>(pack_indices<Node>{});
 
 /** @internal @brief Fold of @ref ba_has_ground_decision over a pack. */
 template <typename Node, std::size_t... Is>
-constexpr bool pack_has_ground_decision_impl(std::index_sequence<Is...>) {
-	using pack = typename Node::bas_tuple;
-	return (ba_has_ground_decision<Node, std::tuple_element_t<Is, pack>>
-		|| ...);
+constexpr bool pack_has_ground_decision_impl(std::index_sequence<Is...> indices) {
+	return pack_any<Node>([]<typename BA>() {
+		return ba_has_ground_decision<Node, BA>;
+	}, indices);
 }
 
 /** @brief `true` when any BA of @p Node's pack declares a ground decision. */
 template <typename Node>
 inline constexpr bool pack_has_ground_decision_v =
-	pack_has_ground_decision_impl<Node>(
-		std::make_index_sequence<
-			std::tuple_size_v<typename Node::bas_tuple>>{});
+	pack_has_ground_decision_impl<Node>(pack_indices<Node>{});
 
 /**
  * @brief Result of @p probe on the first BA of @p Node's pack that returns one.
@@ -95,16 +103,13 @@ inline constexpr bool pack_has_ground_decision_v =
  */
 template <typename Node, typename Probe>
 auto pack_first_owner(Probe&& probe) {
-	using pack = typename Node::bas_tuple;
-	return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-		using result_t = decltype(probe.template operator()<
-			std::tuple_element_t<0, pack>>());
-		result_t out = std::nullopt;
-		(void)((out = probe.template operator()<
-			std::tuple_element_t<Is, pack>>(), out.has_value())
-				|| ...);
-		return out;
-	}(std::make_index_sequence<std::tuple_size_v<pack>>{});
+	using first = std::tuple_element_t<0, typename Node::bas_tuple>;
+	decltype(probe.template operator()<first>()) out = std::nullopt;
+	pack_any<Node>([&]<typename BA>() {
+		out = probe.template operator()<BA>();
+		return out.has_value();
+	});
+	return out;
 }
 
 /**
@@ -122,7 +127,27 @@ constexpr void pack_visit_all(Visit&& visit) {
 	using pack = typename Node::bas_tuple;
 	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
 		(visit.template operator()<std::tuple_element_t<Is, pack>>(), ...);
-	}(std::make_index_sequence<std::tuple_size_v<pack>>{});
+	}(pack_indices<Node>{});
+}
+
+// Stop at the owner even when it has no answer. Keep the lambda outside
+// the fold pattern (clang 17 and 19).
+template <typename Node, typename Visit>
+void pack_visit_owner(size_t type, Visit&& visit) {
+	if (!type) return;
+	using pack = typename Node::bas_tuple;
+	auto step = [&]<size_t I>() {
+		using BA = std::tuple_element_t<I, pack>;
+		if constexpr (ba_has_descriptor_v<Node, BA>)
+			if (ba_descriptor<BA, Node>::owns_type(type)) {
+				visit.template operator()<BA>(I);
+				return true;
+			}
+		return false;
+	};
+	[&]<size_t... Is>(std::index_sequence<Is...>) {
+		(void)(step.template operator()<Is>() || ...);
+	}(pack_indices<Node>{});
 }
 
 /**
@@ -141,25 +166,11 @@ constexpr void pack_visit_all(Visit&& visit) {
  */
 template <typename Node, typename F>
 auto pack_owner_apply(size_t ba_type, F&& f) {
-	using pack = typename Node::bas_tuple;
-	using result_t = decltype(f.template operator()<
-		std::tuple_element_t<0, pack>>());
-	result_t out = std::nullopt;
-	if (!ba_type) return out;
-	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
-		bool done = false;
-		// A lambda called inside the fold pattern crashes clang 17 and 19.
-		auto step = [&]<std::size_t I>() {
-			using BA = std::tuple_element_t<I, pack>;
-			if (done) return;
-			if constexpr (ba_has_descriptor_v<Node, BA>)
-				if (ba_descriptor<BA, Node>::owns_type(ba_type)) {
-					done = true;
-					out = f.template operator()<BA>();
-				}
-		};
-		(step.template operator()<Is>(), ...);
-	}(std::make_index_sequence<std::tuple_size_v<pack>>{});
+	using first = std::tuple_element_t<0, typename Node::bas_tuple>;
+	decltype(f.template operator()<first>()) out = std::nullopt;
+	pack_visit_owner<Node>(ba_type, [&]<typename BA>(size_t) {
+		out = f.template operator()<BA>();
+	});
 	return out;
 }
 
@@ -173,20 +184,25 @@ auto pack_owner_apply(size_t ba_type, F&& f) {
  */
 template <typename Node>
 std::optional<size_t> pack_owner_index(size_t ba_type) {
-	using pack = typename Node::bas_tuple;
 	std::optional<size_t> out;
-	if (!ba_type) return out;
-	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
-		// A lambda called inside the fold pattern crashes clang 17 and 19.
-		auto step = [&]<std::size_t I>() {
-			using BA = std::tuple_element_t<I, pack>;
-			if (out) return;
-			if constexpr (ba_has_descriptor_v<Node, BA>)
-				if (ba_descriptor<BA, Node>::owns_type(ba_type)) out = I;
-		};
-		(step.template operator()<Is>(), ...);
-	}(std::make_index_sequence<std::tuple_size_v<pack>>{});
+	pack_visit_owner<Node>(ba_type, [&]<typename BA>(size_t index) { out = index; });
 	return out;
+}
+
+template <typename Solution, typename Answer>
+result<std::optional<Solution>> pack_solution(Answer&& answer) {
+	using owner_t = typename std::remove_cvref_t<Answer>::value_type;
+	static_assert(std::is_convertible_v<owner_t, std::optional<Solution>>,
+		"pack_solve: the owner's solve() answer does not convert to the caller's solution type");
+	return std::forward<Answer>(answer).transform(
+		[](owner_t&& v) -> std::optional<Solution> { return std::move(v); });
+}
+
+template <typename Node, typename Solution, typename Ask>
+result<std::optional<Solution>> pack_solver_answer(size_t type, Ask&& ask) {
+	auto out = pack_owner_apply<Node>(type, ask);
+	if (!out) return result<std::optional<Solution>>{ std::optional<Solution>{} };
+	return std::move(*out);
 }
 
 /**
@@ -204,24 +220,12 @@ std::optional<size_t> pack_owner_index(size_t ba_type) {
  */
 template <typename Node, typename Solution, typename Form>
 result<std::optional<Solution>> pack_solve(size_t ba_type, Form form) {
-	using answer_t = result<std::optional<Solution>>;
-	auto out = pack_owner_apply<Node>(ba_type,
-		[&]<typename BA>() -> std::optional<answer_t> {
-			if constexpr (ba_has_solve<Node, BA>) {
-				using owner_t = typename decltype(
-					ba_descriptor<BA, Node>::solve(form))::value_type;
-				static_assert(std::is_convertible_v<owner_t,
-						std::optional<Solution>>,
-					"pack_solve: the owner's solve() answer does not "
-					"convert to the caller's solution type");
-				return ba_descriptor<BA, Node>::solve(form).transform(
-					[](owner_t&& v) -> std::optional<Solution> {
-						return std::move(v); });
-			}
+	return pack_solver_answer<Node, Solution>(ba_type,
+		[&]<typename BA>() -> std::optional<result<std::optional<Solution>>> {
+			if constexpr (ba_has_solve<Node, BA>)
+				return pack_solution<Solution>(ba_descriptor<BA, Node>::solve(form));
 			return std::nullopt;
 		});
-	if (!out) return answer_t{ std::optional<Solution>{} };
-	return std::move(*out);
 }
 
 /** @brief `true` when the BA owning @p ba_type has an arithmetic theory
@@ -229,23 +233,21 @@ result<std::optional<Solution>> pack_solve(size_t ba_type, Form form) {
  * `solve` decides them, so @ref pack_solve's nullopt is its "no solution". */
 template <typename Node>
 bool pack_type_has_arithmetic_theory(size_t ba_type) {
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_arithmetic_theory_v<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::owns_type(ba_type);
+			return ba_descriptor<BA, Node>::owns_type(ba_type);
+		return false;
 	});
-	return out;
 }
 
 /** @brief `true` when the BA owning @p ba_type declares `solve_extreme`. */
 template <typename Node>
 bool pack_type_solves_extreme(size_t ba_type) {
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_solve_extreme<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::owns_type(ba_type);
+			return ba_descriptor<BA, Node>::owns_type(ba_type);
+		return false;
 	});
-	return out;
 }
 
 /// @brief @p BA gives a hint for a decision left open over a formula:
@@ -300,34 +302,17 @@ template <typename Node, typename Solution, typename Form>
 result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 	bool maximum, const trefs& order)
 {
-	using answer_t = result<std::optional<Solution>>;
-	auto out = pack_owner_apply<Node>(ba_type,
-		[&]<typename BA>() -> std::optional<answer_t> {
+	return pack_solver_answer<Node, Solution>(ba_type,
+		[&]<typename BA>() -> std::optional<result<std::optional<Solution>>> {
 			if constexpr (ba_has_solve_extreme_in_order<Node, BA, Form>)
-			{
-				using owner_t = typename decltype(
-					tau_solve_extreme_in_order(
-						static_cast<const BA*>(nullptr),
-						static_cast<const Node*>(nullptr),
-						form, maximum, order))::value_type;
-				return tau_solve_extreme_in_order(
-					static_cast<const BA*>(nullptr),
-					static_cast<const Node*>(nullptr), form,
-					maximum, order).transform([](owner_t&& v)
-						-> std::optional<Solution> {
-							return std::move(v); });
-			} else if constexpr (ba_has_solve_extreme<Node, BA>) {
-				using owner_t = typename decltype(ba_descriptor<BA,
-					Node>::solve_extreme(form, maximum))::value_type;
-				return ba_descriptor<BA, Node>::solve_extreme(form,
-					maximum).transform([](owner_t&& v)
-						-> std::optional<Solution> {
-							return std::move(v); });
-			}
+				return pack_solution<Solution>(tau_solve_extreme_in_order(
+					static_cast<const BA*>(nullptr), static_cast<const Node*>(nullptr),
+					form, maximum, order));
+			else if constexpr (ba_has_solve_extreme<Node, BA>)
+				return pack_solution<Solution>(
+					ba_descriptor<BA, Node>::solve_extreme(form, maximum));
 			return std::nullopt;
 		});
-	if (!out) return answer_t{ std::optional<Solution>{} };
-	return std::move(*out);
 }
 
 /**
@@ -352,7 +337,7 @@ constexpr std::size_t pack_theory_solver_count() {
 				std::tuple_element_t<Is, typename Node::bas_tuple>>
 			|| ba_has_sat_status<Node,
 				std::tuple_element_t<Is, typename Node::bas_tuple>>});
-	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
+	}(pack_indices<Node>{});
 }
 
 /** @brief `true` when some BA in the pack can solve @p form at all. The BA
@@ -362,12 +347,11 @@ template <typename Node, typename Form>
 bool pack_can_solve(Form form) {
 	static_assert(pack_theory_solver_count<Node>() <= 1,
 		"two BAs declare can_solve or sat_status");
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_can_solve<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::can_solve(form);
+			return ba_descriptor<BA, Node>::can_solve(form);
+		return false;
 	});
-	return out;
 }
 
 /**
@@ -383,12 +367,11 @@ bool pack_can_solve(Form form) {
  */
 template <typename Node, typename Form>
 bool pack_has_preprocessing_residue(Form form) {
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_preprocessing_residue<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::has_preprocessing_residue(form);
+			return ba_descriptor<BA, Node>::has_preprocessing_residue(form);
+		return false;
 	});
-	return out;
 }
 
 /**
@@ -545,13 +528,24 @@ result<tref> pack_pin_atom_widths(tref form) {
  */
 template <typename Node>
 bool pack_widening_active() {
-	bool active = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_widening_state<Node, BA>)
-			active = active || ba_descriptor<BA, Node>::widening_state();
+			return ba_descriptor<BA, Node>::widening_state();
+		return false;
 	});
-	return active;
 }
+
+// Single-capability queries use exactly the same owner fold. Keep the
+// optional until the caller chooses its fallback (which can itself be null).
+#define TAU_OWNER_CALL(id, T, capability, call) \
+	pack_owner_apply<Node>(id, [&]<typename BA>() -> std::optional<T> { \
+		if constexpr (capability<Node, BA>) return ba_descriptor<BA, Node>::call; \
+		else return std::nullopt; \
+	})
+#define TAU_OWNER_TEST(id, ...) \
+	pack_owner_apply<Node>(id, []<typename BA>() -> std::optional<bool> { \
+		return __VA_ARGS__; \
+	}).value_or(false)
 
 /**
  * @brief Whether the owner of @p ba_type holds a fold whose value depends on
@@ -563,12 +557,8 @@ bool pack_widening_active() {
  */
 template <typename Node>
 bool pack_widening_holds_folds(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_widening_fold_gate<Node, BA>)
-				return ba_descriptor<BA, Node>::widening_holds_folds();
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_widening_fold_gate,
+		widening_holds_folds()).value_or(false);
 }
 
 /**
@@ -607,12 +597,8 @@ auto pack_at_own_width(size_t ba_type, F&& f) -> decltype(f()) {
  */
 template <typename Node>
 bool pack_widening_exceeds_type(size_t ba_type, tref term) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_widening_fold_gate<Node, BA>)
-				return ba_descriptor<BA, Node>::widening_exceeds_type(term);
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_widening_fold_gate,
+		widening_exceeds_type(term)).value_or(false);
 }
 
 /**
@@ -742,28 +728,25 @@ result<void> pack_bind_options(options_repository& repo) {
  */
 template <typename Node>
 bool pack_ba_component_factoring_enabled() {
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_component_factoring<Node, BA>)
-			if (!out) out = ba_descriptor<BA, Node>::ba_component_factoring_enabled();
+			return ba_descriptor<BA, Node>::ba_component_factoring_enabled();
+		return false;
 	});
-	return out;
 }
 
 /** @internal @brief Shared body of the two @ref pack_type_has_arith_ops. */
 template <typename Node, typename Type>
 bool pack_type_has_arith_ops_impl(Type type) {
 	if constexpr (std::is_same_v<Type, size_t>) if (!type) return false;
-	bool out = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_arith_ops_v<Node, BA>) {
-			if (out) return;
 			if constexpr (std::is_same_v<Type, size_t>)
-				out = ba_descriptor<BA, Node>::owns_type(type);
-			else out = ba_descriptor<BA, Node>::matches_type(type);
+				return ba_descriptor<BA, Node>::owns_type(type);
+			else return ba_descriptor<BA, Node>::matches_type(type);
 		}
+		return false;
 	});
-	return out;
 }
 
 /** @brief `true` when the BA owning type id @p ba_type declares arith_ops. */
@@ -788,10 +771,7 @@ bool pack_type_has_arith_ops(tref type) {
  */
 template <typename Node>
 bool pack_type_is_atomless(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_descriptor<BA, Node>::atomless;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_descriptor<BA, Node>::atomless);
 }
 
 /**
@@ -800,10 +780,7 @@ bool pack_type_is_atomless(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_is_two_element(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_two_element_v<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_two_element_v<Node, BA>);
 }
 
 /**
@@ -812,11 +789,7 @@ bool pack_type_is_two_element(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_has_splitter(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_splitter<Node, BA>) return true;
-			else return false;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_splitter<Node, BA>);
 }
 
 /**
@@ -828,10 +801,7 @@ bool pack_type_has_splitter(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_is_atomic(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return !ba_descriptor<BA, Node>::atomless;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, !ba_descriptor<BA, Node>::atomless);
 }
 
 /**
@@ -857,12 +827,8 @@ bool folds_exactly(const auto& c) {
  */
 template <typename Node>
 tref pack_zero_constant(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_zero_constant<Node, BA>)
-				return ba_descriptor<BA, Node>::zero_constant(ba_type);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_zero_constant,
+		zero_constant(ba_type)).value_or(nullptr);
 }
 
 /**
@@ -874,13 +840,8 @@ tref pack_zero_constant(size_t ba_type) {
  */
 template <typename Node>
 tref pack_value_constant(size_t ba_type, size_t value) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_value_constant<Node, BA>)
-				return ba_descriptor<BA, Node>::value_constant(
-					ba_type, value);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_value_constant,
+		value_constant(ba_type, value)).value_or(nullptr);
 }
 
 /**
@@ -890,12 +851,8 @@ tref pack_value_constant(size_t ba_type, size_t value) {
  */
 template <typename Node>
 tref pack_first_value(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_value_enumeration<Node, BA>)
-				return ba_descriptor<BA, Node>::first_value(ba_type);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_value_enumeration,
+		first_value(ba_type)).value_or(nullptr);
 }
 
 /**
@@ -905,12 +862,8 @@ tref pack_first_value(size_t ba_type) {
  */
 template <typename Node>
 std::optional<tref> pack_next_value(size_t ba_type, tref c) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::optional<tref>> {
-			if constexpr (ba_has_value_enumeration<Node, BA>)
-				return ba_descriptor<BA, Node>::next_value(ba_type, c);
-			return std::nullopt;
-		}).value_or(std::nullopt);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_value_enumeration,
+		next_value(ba_type, c));
 }
 
 /**
@@ -924,12 +877,8 @@ std::optional<tref> pack_next_value(size_t ba_type, tref c) {
  */
 template <typename Node>
 size_t pack_modular_width(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<size_t> {
-			if constexpr (ba_has_modular_bits<Node, BA>)
-				return ba_descriptor<BA, Node>::modular_width(ba_type);
-			return std::nullopt;
-		}).value_or(0);
+	return TAU_OWNER_CALL(ba_type, size_t, ba_has_modular_bits,
+		modular_width(ba_type)).value_or(0);
 }
 
 /**
@@ -938,23 +887,13 @@ size_t pack_modular_width(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_decides_closed(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_closed_decision<Node, BA>)
-				return true;
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_closed_decision<Node, BA>);
 }
 
 /// Whether the owner of @p ba_type declares decide_closed_quick.
 template <typename Node>
 bool pack_type_decides_closed_quickly(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_closed_quick_decision<Node, BA>)
-				return true;
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_closed_quick_decision<Node, BA>);
 }
 
 /**
@@ -964,12 +903,7 @@ bool pack_type_decides_closed_quickly(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_decides_closed_across_types(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_closed_decision_across_types<Node, BA>)
-				return true;
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_closed_decision_across_types<Node, BA>);
 }
 
 /**
@@ -1016,12 +950,8 @@ result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form,
  */
 template <typename Node>
 std::optional<bool> pack_decide_ground(size_t ba_type, tref form) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_ground_decision<Node, BA>)
-				return ba_descriptor<BA, Node>::decide_ground(form);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_ground_decision,
+		decide_ground(form));
 }
 
 /**
@@ -1031,12 +961,8 @@ std::optional<bool> pack_decide_ground(size_t ba_type, tref form) {
  */
 template <typename Node>
 std::optional<std::string> pack_modular_bits(size_t ba_type, tref c) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::string> {
-			if constexpr (ba_has_modular_bits<Node, BA>)
-				return ba_descriptor<BA, Node>::modular_bits(ba_type, c);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, std::string, ba_has_modular_bits,
+		modular_bits(ba_type, c));
 }
 
 /**
@@ -1046,13 +972,8 @@ std::optional<std::string> pack_modular_bits(size_t ba_type, tref c) {
  */
 template <typename Node>
 tref pack_modular_constant(size_t ba_type, std::string_view bits) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_modular_bits<Node, BA>)
-				return ba_descriptor<BA, Node>::modular_constant(
-					ba_type, bits);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_modular_bits,
+		modular_constant(ba_type, bits)).value_or(nullptr);
 }
 
 /**
@@ -1064,12 +985,8 @@ template <typename Node>
 tref pack_constant_at_letters(size_t ba_type, tref c,
 	const std::vector<bool>& bits)
 {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_letters<Node, BA>)
-				return ba_descriptor<BA, Node>::constant_at_letters(c, bits);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_letters,
+		constant_at_letters(c, bits)).value_or(nullptr);
 }
 
 /**
@@ -1080,24 +997,16 @@ template <typename Node>
 std::optional<std::set<std::string>> pack_constant_letters(size_t ba_type,
 	tref c)
 {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::set<std::string>> {
-			if constexpr (ba_has_letters<Node, BA>)
-				return ba_descriptor<BA, Node>::constant_letters(c);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, std::set<std::string>, ba_has_letters,
+		constant_letters(c));
 }
 
 /// The constant of @p ba_type that is the letter @p name; nullptr when the
 /// values of the type have no letters.
 template <typename Node>
 tref pack_letter_constant(size_t ba_type, const std::string& name) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_letters<Node, BA>)
-				return ba_descriptor<BA, Node>::letter_constant(name);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_letters,
+		letter_constant(name)).value_or(nullptr);
 }
 
 /// The constant @p c of @p ba_type with its letters renamed as @p to says;
@@ -1106,12 +1015,8 @@ template <typename Node>
 tref pack_constant_with_letters(size_t ba_type, tref c,
 	const std::map<std::string, std::string>& to)
 {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_letters<Node, BA>)
-				return ba_descriptor<BA, Node>::constant_with_letters(c, to);
-			return std::nullopt;
-		}).value_or(c);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_letters,
+		constant_with_letters(c, to)).value_or(c);
 }
 
 /**
@@ -1120,10 +1025,7 @@ tref pack_constant_with_letters(size_t ba_type, tref c,
  */
 template <typename Node>
 bool pack_type_is_dense_order(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_has_dense_order<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_dense_order<Node, BA>);
 }
 
 /**
@@ -1133,13 +1035,8 @@ bool pack_type_is_dense_order(size_t ba_type) {
  */
 template <typename Node>
 std::optional<int> pack_dense_order_compare(size_t ba_type, tref a, tref b) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<int> {
-			if constexpr (ba_has_dense_order<Node, BA>)
-				return ba_descriptor<BA, Node>::dense_order_compare(
-					ba_type, a, b);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, int, ba_has_dense_order,
+		dense_order_compare(ba_type, a, b));
 }
 
 /**
@@ -1152,16 +1049,8 @@ template <typename Node>
 std::optional<std::vector<tref>> pack_dense_order_candidates(size_t ba_type,
 	tref fm)
 {
-	using list = std::optional<std::vector<tref>>;
-	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<list> {
-			if constexpr (ba_has_dense_order_candidates<Node, BA>)
-				return std::optional<list>(std::in_place,
-					ba_descriptor<BA, Node>::dense_order_candidates(
-						ba_type, fm));
-			return std::nullopt;
-		});
-	return out ? *out : list{};
+	return TAU_OWNER_CALL(ba_type, std::vector<tref>, ba_has_dense_order_candidates,
+		dense_order_candidates(ba_type, fm));
 }
 
 /**
@@ -1189,12 +1078,8 @@ std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
  */
 template <typename Node>
 std::optional<std::vector<tref>> pack_constant_atoms(size_t ba_type, tref c) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::vector<tref>> {
-			if constexpr (ba_has_constant_atoms<Node, BA>)
-				return ba_descriptor<BA, Node>::constant_atoms(c);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, std::vector<tref>, ba_has_constant_atoms,
+		constant_atoms(c));
 }
 
 /**
@@ -1204,12 +1089,8 @@ std::optional<std::vector<tref>> pack_constant_atoms(size_t ba_type, tref c) {
  */
 template <typename Node>
 std::optional<std::string> pack_constant_symbol(size_t ba_type, tref c) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::string> {
-			if constexpr (ba_has_constant_symbol<Node, BA>)
-				return ba_descriptor<BA, Node>::constant_symbol(c);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, std::string, ba_has_constant_symbol,
+		constant_symbol(c));
 }
 
 /**
@@ -1219,13 +1100,8 @@ std::optional<std::string> pack_constant_symbol(size_t ba_type, tref c) {
  */
 template <typename Node>
 tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_dense_order<Node, BA>)
-				return ba_descriptor<BA, Node>::dense_order_between(
-					ba_type, lo, hi);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_dense_order,
+		dense_order_between(ba_type, lo, hi)).value_or(nullptr);
 }
 
 
@@ -1270,10 +1146,7 @@ std::optional<int> pack_order_compare(size_t ba_type, tref a, tref b) {
  */
 template <typename Node>
 bool pack_type_is_finite(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_has_modular_bits<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_modular_bits<Node, BA>);
 }
 
 /**
@@ -1286,13 +1159,8 @@ bool pack_type_is_finite(size_t ba_type) {
  */
 template <typename Node>
 bool pack_term_is_domain_element(size_t ba_type, tref t) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_term_is_domain_element<Node, BA>)
-				return ba_descriptor<BA, Node>
-					::term_is_domain_element(ba_type, t);
-			return std::nullopt;
-		}).value_or(true);
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_term_is_domain_element,
+		term_is_domain_element(ba_type, t)).value_or(true);
 }
 
 /**
@@ -1304,13 +1172,8 @@ bool pack_term_is_domain_element(size_t ba_type, tref t) {
  */
 template <typename Node>
 bool pack_order_is_total(size_t ba_type, tref a, tref b) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_order_is_total<Node, BA>)
-				return ba_descriptor<BA, Node>
-					::order_is_total(ba_type, a, b);
-			return std::nullopt;
-		}).value_or(false);
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_order_is_total,
+		order_is_total(ba_type, a, b)).value_or(false);
 }
 
 /**
@@ -1322,10 +1185,7 @@ bool pack_order_is_total(size_t ba_type, tref a, tref b) {
  */
 template <typename Node>
 bool pack_type_is_non_aba_omcat(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_descriptor<BA, Node>::non_aba_omcat;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_descriptor<BA, Node>::non_aba_omcat);
 }
 
 /**
@@ -1334,10 +1194,7 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
  */
 template <typename Node>
 bool pack_type_is_equality_only(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_has_fresh_point<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_has_fresh_point<Node, BA>);
 }
 
 /**
@@ -1347,12 +1204,8 @@ bool pack_type_is_equality_only(size_t ba_type) {
  */
 template <typename Node>
 tref pack_fresh_point(size_t ba_type, const std::vector<tref>& used) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_fresh_point<Node, BA>)
-				return ba_descriptor<BA, Node>::fresh_point(ba_type, used);
-			return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_fresh_point,
+		fresh_point(ba_type, used)).value_or(nullptr);
 }
 
 /// @brief @p BA's descriptor reads a bare `0` or `1` of one of its types as
@@ -1371,13 +1224,8 @@ concept ba_has_bare_end_point = requires(size_t t, bool b) {
  */
 template <typename Node>
 tref pack_bare_end_point(size_t ba_type, bool one) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_bare_end_point<Node, BA>)
-				return ba_descriptor<BA, Node>::bare_end_point(
-					ba_type, one);
-			else return std::optional<tref>{ nullptr };
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type, tref, ba_has_bare_end_point,
+		bare_end_point(ba_type, one)).value_or(nullptr);
 }
 
 /**
@@ -1404,13 +1252,8 @@ bool pack_print_typed_constant(std::ostream& os, const Constant& x,
  */
 template <typename Node>
 std::string pack_bare_one_refusal(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::string> {
-			if constexpr (ba_has_bare_one_refusal<Node, BA>)
-				return ba_descriptor<BA, Node>::bare_one_refusal(
-					ba_type);
-			else return std::nullopt;
-		}).value_or(std::string());
+	return TAU_OWNER_CALL(ba_type, std::string, ba_has_bare_one_refusal,
+		bare_one_refusal(ba_type)).value_or(std::string());
 }
 
 /**
@@ -1419,12 +1262,8 @@ std::string pack_bare_one_refusal(size_t ba_type) {
  */
 template <typename Node>
 std::string pack_bare_one_note(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<std::string> {
-			if constexpr (ba_has_bare_one_note<Node, BA>)
-				return ba_descriptor<BA, Node>::bare_one_note(ba_type);
-			else return std::nullopt;
-		}).value_or(std::string());
+	return TAU_OWNER_CALL(ba_type, std::string, ba_has_bare_one_note,
+		bare_one_note(ba_type)).value_or(std::string());
 }
 
 /**
@@ -1434,12 +1273,8 @@ std::string pack_bare_one_note(size_t ba_type) {
  */
 template <typename Node>
 bool pack_ends_order(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_ends_order<Node, BA>)
-				return ba_descriptor<BA, Node>::ends_order(ba_type);
-			else return std::nullopt;
-		}).value_or(true);
+	return TAU_OWNER_CALL(ba_type, bool, ba_has_ends_order,
+		ends_order(ba_type)).value_or(true);
 }
 
 /**
@@ -1449,13 +1284,8 @@ bool pack_ends_order(size_t ba_type) {
  */
 template <typename Node>
 tref pack_order_end(size_t ba_type, bool greatest) {
-	tref end = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_order_end<Node, BA>)
-				return ba_descriptor<BA, Node>::order_end(ba_type,
-					greatest);
-			else return std::nullopt;
-		}).value_or(nullptr);
+	tref end = TAU_OWNER_CALL(ba_type, tref, ba_has_order_end,
+		order_end(ba_type, greatest)).value_or(nullptr);
 	if (end) return end;
 	return greatest ? tree<Node>::_1(ba_type) : tree<Node>::_0(ba_type);
 }
@@ -1466,12 +1296,8 @@ tref pack_order_end(size_t ba_type, bool greatest) {
  */
 template <typename Node>
 bool pack_keeps_type(size_t ba_type) {
-	return ba_type && pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_keeps_type<Node, BA>)
-				return ba_descriptor<BA, Node>::keeps_type(ba_type);
-			else return std::nullopt;
-		}).value_or(false);
+	return ba_type && TAU_OWNER_CALL(ba_type, bool, ba_has_keeps_type,
+		keeps_type(ba_type)).value_or(false);
 }
 
 /**
@@ -1481,12 +1307,8 @@ bool pack_keeps_type(size_t ba_type) {
  */
 template <typename Node>
 tref pack_cast_guard(tref t, size_t target) {
-	return pack_owner_apply<Node>(target, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_keeps_type<Node, BA>)
-				return ba_descriptor<BA, Node>::cast_guard(t, target);
-			else return std::nullopt;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(target, tref, ba_has_keeps_type,
+		cast_guard(t, target)).value_or(nullptr);
 }
 
 /**
@@ -1511,26 +1333,22 @@ result<tref> pack_lower_readings(tref fm, bool all = true) {
 /// @p x (ba_has_lower_readings).
 template <typename Node>
 bool pack_lowers(tref x) {
-	bool lowers = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_lower_readings<Node, BA>)
-			lowers = lowers
-				|| ba_descriptor<BA, Node>::lowers(x);
+			return ba_descriptor<BA, Node>::lowers(x);
+		return false;
 	});
-	return lowers;
 }
 
 /// @brief Whether the comparison @p x can be one of several that
 /// pack_lower_readings wrote for one (ba_has_lower_readings).
 template <typename Node>
 bool pack_is_lowered_comparison(tref x) {
-	bool lowered = false;
-	pack_visit_all<Node>([&]<typename BA>() {
+	return pack_any<Node>([&]<typename BA>() -> bool {
 		if constexpr (ba_has_lower_readings<Node, BA>)
-			lowered = lowered
-				|| ba_descriptor<BA, Node>::is_lowered_comparison(x);
+			return ba_descriptor<BA, Node>::is_lowered_comparison(x);
+		return false;
 	});
-	return lowered;
 }
 
 /**
@@ -1589,10 +1407,7 @@ tref pack_raise_readings(tref fm) {
 	}; \
 	template <typename Node> \
 	bool pack_ba_type_has_##mem##_hook(size_t ba_type) { \
-		return pack_owner_apply<Node>(ba_type, []<typename BA>() \
-			-> std::optional<bool> { \
-				return ba_has_##mem##_hook_v<Node, BA>; \
-			}).value_or(false); \
+		return TAU_OWNER_TEST(ba_type, ba_has_##mem##_hook_v<Node, BA>); \
 	}
 
 TAU_PACK_TRAITS_WFF_HOOK(wff_lt)
@@ -1642,12 +1457,7 @@ tref ba_bool_carrier_type() {
 /** @brief `true` when some BA in @p Node's pack can host a Boolean. */
 template <typename Node>
 constexpr bool pack_can_host_bool() {
-	return []<std::size_t... Is>(std::index_sequence<Is...>) {
-		return (ba_can_host_bool_v<Node,
-			std::tuple_element_t<Is, typename Node::bas_tuple>>
-				|| ...);
-	}(std::make_index_sequence<
-		std::tuple_size_v<typename Node::bas_tuple>>{});
+	return pack_any<Node>([]<typename BA>() { return ba_can_host_bool_v<Node, BA>; });
 }
 
 /**
@@ -1719,12 +1529,8 @@ tref pack_bool_carrier_type() {
  */
 template <typename Node>
 std::optional<bool> pack_omcat_qe(size_t ba_type_id, tref var, tref body) {
-	return pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
-		-> std::optional<bool> {
-			if constexpr (ba_has_omcat_qe<Node, BA>)
-				return ba_descriptor<BA, Node>::omcat_qe(var, body);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type_id, bool, ba_has_omcat_qe,
+		omcat_qe(var, body));
 }
 
 /**
@@ -1738,13 +1544,8 @@ std::optional<bool> pack_omcat_qe(size_t ba_type_id, tref var, tref body) {
  */
 template <typename Node>
 tref pack_omcat_qe_residual(size_t ba_type_id, tref var, tref body) {
-	return pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_omcat_qe_residual<Node, BA>)
-				return ba_descriptor<BA, Node>
-					::omcat_qe_residual(var, body);
-			return nullptr;
-		}).value_or(nullptr);
+	return TAU_OWNER_CALL(ba_type_id, tref, ba_has_omcat_qe_residual,
+		omcat_qe_residual(var, body)).value_or(nullptr);
 }
 
 /**
@@ -1755,13 +1556,8 @@ template <typename Node>
 std::optional<tref> pack_codegen_witness(size_t ba_type_id, tref var,
 	tref conj)
 {
-	return pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
-		-> std::optional<tref> {
-			if constexpr (ba_has_codegen_witness<Node, BA>)
-				return ba_descriptor<BA, Node>
-					::codegen_witness(var, conj);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type_id, tref, ba_has_codegen_witness,
+		codegen_witness(var, conj));
 }
 
 /**
@@ -1774,10 +1570,7 @@ std::optional<tref> pack_codegen_witness(size_t ba_type_id, tref var,
  */
 template <typename Node>
 bool pack_type_has_codegen_witness(size_t ba_type_id) {
-	return pack_owner_apply<Node>(ba_type_id, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_has_codegen_witness<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type_id, ba_has_codegen_witness<Node, BA>);
 }
 
 /**
@@ -1886,12 +1679,8 @@ bool pack_type_family_incomplete(size_t ba_type, tref type_tree) {
  */
 template <typename Node>
 std::optional<unsigned short> pack_type_width(size_t ba_type, tref type_tree) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<unsigned short> {
-			if constexpr (ba_has_type_tree_for<Node, BA>)
-				return ba_descriptor<BA, Node>::type_param(type_tree);
-			return std::nullopt;
-		});
+	return TAU_OWNER_CALL(ba_type, unsigned short, ba_has_type_tree_for,
+		type_param(type_tree));
 }
 
 /**
@@ -1938,12 +1727,8 @@ std::optional<size_t> pack_type_of_reading(size_t ba_type, bool is_signed,
  */
 template <typename Node>
 size_t pack_type_max_width(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<size_t> {
-			if constexpr (ba_has_max_width<Node, BA>)
-				return ba_descriptor<BA, Node>::max_width();
-			return std::nullopt;
-		}).value_or(0xffff);
+	return TAU_OWNER_CALL(ba_type, size_t, ba_has_max_width,
+		max_width()).value_or(0xffff);
 }
 
 /**
@@ -2023,11 +1808,11 @@ std::string pack_constant_form(tref type_tree) {
  */
 template <typename Node>
 bool pack_type_output_always_satisfiable(size_t ba_type) {
-	return pack_owner_apply<Node>(ba_type, []<typename BA>()
-		-> std::optional<bool> {
-			return ba_output_always_satisfiable_v<Node, BA>;
-		}).value_or(false);
+	return TAU_OWNER_TEST(ba_type, ba_output_always_satisfiable_v<Node, BA>);
 }
+
+#undef TAU_OWNER_CALL
+#undef TAU_OWNER_TEST
 
 /**
  * @brief The spec of every option the BAs of @p Node's pack declare, in pack

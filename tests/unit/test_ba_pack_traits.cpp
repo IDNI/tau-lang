@@ -60,6 +60,20 @@ struct ba_descriptor<two_solvers::no_solver, two_solvers::fake_node> {
 TEST_SUITE("pack_solve routes by the owner of the type") {
 	using namespace two_solvers;
 
+	TEST_CASE("an owner can abstain, but a general probe continues to the first answer") {
+		size_t visits = 0;
+		auto probe = [&]<typename BA>() -> std::optional<bool> {
+			++visits;
+			if constexpr (std::is_same_v<BA, solver_a>) return std::nullopt;
+			return !std::is_same_v<BA, solver_b>;
+		};
+		CHECK_FALSE(pack_owner_apply<fake_node>(a_8, probe).has_value());
+		CHECK(visits == 1);
+		visits = 0;
+		CHECK(pack_first_owner<fake_node>(probe) == std::optional<bool>{false});
+		CHECK(visits == 2);
+	}
+
 	TEST_CASE("each solver answers for its own types only") {
 		static_assert(ba_has_solve<fake_node, solver_a>);
 		static_assert(ba_has_solve<fake_node, solver_b>);

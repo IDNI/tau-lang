@@ -22,26 +22,15 @@ namespace idni::tau_lang {
  */
 template <typename... PackBAs>
 struct ba_descriptor<nlang_ba, node<PackBAs...>>
-	: ba_descriptor_named<ba_descriptor<nlang_ba, node<PackBAs...>>,
-		nlang_ba, node<PackBAs...>>
+	: ba_literal_descriptor<nlang_ba, node<PackBAs...>,
+		parse_nlang<PackBAs...>, literal_incomplete_with<nlang_parser>>
 {
-	/// The node type of the pack.
 	using node_t = node<PackBAs...>;
-	/// The tree type of the pack.
 	using tau = tree<node_t>;
-	/// The members derived from type_name (ba_descriptor_named).
 	using named = ba_descriptor_named<ba_descriptor, nlang_ba, node_t>;
 	using named::bf_constant;
 
-	/// Type name used in annotations (`:nlang`).
 	static constexpr const char* type_name = "nlang";
-	/// The value order for atomless witness selection, independent of pool ids.
-	static std::weak_ordering witness_order(const nlang_ba& x, const nlang_ba& y) {
-		return x <=> y;
-	}
-
-	/// Default-type priority; lower wins.
-	static constexpr int default_type_priority = 50;
 
 	/** @brief The 64-bit content hash: std::hash<nlang_ba> keeps 32 bits on wasm32. */
 	static std::uint64_t hash_constant(const nlang_ba& x) { return nlang_hash(x); }
@@ -112,33 +101,6 @@ struct ba_descriptor<nlang_ba, node<PackBAs...>>
 	/// @brief The splitter of one, as a bf constant tree of the nlang type.
 	static tref splitter_one(tref) {
 		return bf_constant(nlang_splitter_one());
-	}
-
-	/// @brief Returns @p sym: nlang has no symbol simplification.
-	static tref simplify_symbol(tref sym) {
-		return simplify_nlang_symbol(sym);
-	}
-
-	/// @brief Returns @p term: nlang has no term simplification.
-	static result<tref> simplify_term(tref term) { return result<tref>{simplify_nlang_term(term)}; }
-
-	/**
-	 * @brief Parses @p src as an nlang constant; the type tree is ignored.
-	 * @return The constant with the nlang type, or the parse error.
-	 */
-	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref)
-	{
-		return parse_nlang<PackBAs...>(src);
-	}
-	/**
-	 * @brief `true` when @p src is a truncated nlang literal, not a bad one.
-	 *
-	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
-	 * keeps reading on truncation and stops on a genuine syntax error.
-	 */
-	static bool literal_incomplete(const std::string& src) {
-		return literal_incomplete_with<nlang_parser>(src);
 	}
 };
 

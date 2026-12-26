@@ -77,6 +77,24 @@ result<std::string> api<node>::apply_def(
 	});
 }
 
+// A failed expression parse is a rejected candidate only if the
+// specification succeeds. Otherwise both reports stay, in attempt order.
+inline std::optional<tref> spec_after_expression(result<tref>& r,
+	const std::string& expr, result<tref>&& expression, result<tref>&& spec)
+{
+	if (!spec.has_value()) {
+		r.merge(std::move(expression));
+		r.merge(std::move(spec));
+		DBG(assert(r.is_well_formed());)
+		return std::nullopt;
+	}
+	tref parsed = spec.value();
+	r.merge(std::move(spec));
+	append_rejected_candidate(r, "the input is not a single formula or term",
+		expr, std::move(expression).report());
+	return parsed;
+}
+
 // Read the expression of apply_defs or apply_all_defs without defaults,
 // even with a trailing dot. A text with definitions needs the spec parser.
 // A bare call is a function call when @p heads holds a function of its
@@ -90,24 +108,11 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 	if (size_t last = text.find_last_not_of(" \t\r\n");
 		last != std::string::npos && text[last] == '.')
 			text.resize(last);
-	tref parsed = nullptr;
 	auto fot = api<node>::get_formula_or_term(text);
-	if (fot.has_value()) {
-		parsed = fot.value();
-		r.merge(std::move(fot));
-	} else {
-		auto spec = api<node>::get_spec_or_term(expr);
-		if (!spec.has_value()) {
-			r.merge(std::move(fot));
-			r.merge(std::move(spec));
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
-		parsed = spec.value();
-		r.merge(std::move(spec));
-		append_rejected_candidate(r, "the input is not a single "
-			"formula or term", expr, std::move(fot).report());
-	}
+	auto value = fot.has_value() ? r.merge_take(std::move(fot))
+		: spec_after_expression(r, expr, std::move(fot), api<node>::get_spec_or_term(expr));
+	if (!value) return r;
+	tref parsed = *value;
 	if (tref call = tau::get(parsed).is(tau::wff)
 		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
 	{
@@ -215,13 +220,13 @@ result<tref> substitution_argument(const std::string& text) {
 	as_written.reget_with_hooks = false;
 	TAU_TRY(tref e, tau::get(text, as_written));
 	if (!e) return r.with_assert_check_error(code::parse_error,
-		"Failed to parse formula or term");
+		messages::failed_to_parse_formula_or_term);
 	e = tau::trim(e);
 	if (tau::get(e).is(tau::wff))
 		e = resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), e);
 	if (!e) return r.with_assert_check_error(code::internal_error,
-		"Failed to parse formula or term");
+		messages::failed_to_parse_formula_or_term);
 	return r.with_assert_check_value(e);
 }
 
@@ -269,38 +274,32 @@ result<std::string> api<node>::substitute(
 }
 
 
-// Normal forms
-// ------------------------------------------------------------
+// Unary transformations and the grammar each one accepts.
+#define TAU_API_OPERATION(name, parse) \
+	template <NodeType node> \
+	result<std::string> api<node>::name(const std::string& expr) { \
+		return parse_apply_print<node>(expr, \
+			[](const std::string& e) { return parse(e); }, \
+			[](tref e) { return name(e); }); \
+	} \
+	template <NodeType node> \
+	result<htref> api<node>::name(htref expr) { \
+		return lift_htref<node>([](tref e) { return name(e); }, expr); \
+	}
 
-template <NodeType node>
-result<std::string> api<node>::boole_normal_form(const std::string& expr)
-{
-	// The tref overload runs simplify first, so both overloads agree.
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula_or_term(e); },
-		[](tref e) { return boole_normal_form(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::dnf(const std::string& expr) {
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula_or_term(e); },
-		[](tref e) { return dnf(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::cnf(const std::string& expr) {
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula_or_term(e); },
-		[](tref e) { return cnf(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::nnf(const std::string& expr) {
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula_or_term(e); },
-		[](tref e) { return nnf(e); });
-}
+TAU_API_OPERATION(boole_normal_form, get_formula_or_term)
+TAU_API_OPERATION(dnf, get_formula_or_term)
+TAU_API_OPERATION(cnf, get_formula_or_term)
+TAU_API_OPERATION(nnf, get_formula_or_term)
+TAU_API_OPERATION(mnf, get_formula_or_term)
+TAU_API_OPERATION(pnf, get_formula)
+TAU_API_OPERATION(syntactic_term_simplification, get_term)
+TAU_API_OPERATION(syntactic_formula_simplification, get_formula)
+TAU_API_OPERATION(normalize_term, get_term)
+TAU_API_OPERATION(normalize_formula, get_formula)
+TAU_API_OPERATION(anti_prenex, get_formula)
+TAU_API_OPERATION(eliminate_quantifiers, get_formula)
+#undef TAU_API_OPERATION
 
 template <NodeType node>
 result<std::string> api<node>::onf(const std::string& fm, const std::string& var) {
@@ -315,102 +314,25 @@ result<std::string> api<node>::onf(const std::string& fm, const std::string& var
 }
 
 template <NodeType node>
-result<std::string> api<node>::pnf(const std::string& fm) {
-	return parse_apply_print<node>(fm,
-		[](const std::string& e) { return get_formula(e); },
-		[](tref e) { return pnf(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::mnf(const std::string& expr) {
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula_or_term(e); },
-		[](tref e) { return mnf(e); });
-}
-
-// Procedures
-// ------------------------------------------------------------
-
-template <NodeType node>
-result<std::string> api<node>::syntactic_term_simplification(
-	const std::string& term)
-{
-	return parse_apply_print<node>(term,
-		[](const std::string& e) { return get_term(e); },
-		[](tref e) { return syntactic_term_simplification(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::syntactic_formula_simplification(
-	const std::string& fm)
-{
-	return parse_apply_print<node>(fm,
-		[](const std::string& e) { return get_formula(e); },
-		[](tref e) { return syntactic_formula_simplification(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::normalize_term(const std::string& expr)
-{
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_term(e); },
-		[](tref e) { return normalize_term(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::normalize_formula(
-	const std::string& expr)
-{
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula(e); },
-		[](tref e) { return normalize_formula(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::anti_prenex(const std::string& expr) {
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula(e); },
-		[](tref e) { return anti_prenex(e); });
-}
-
-template <NodeType node>
-result<std::string> api<node>::eliminate_quantifiers(
-	const std::string& expr)
-{
-	return parse_apply_print<node>(expr,
-		[](const std::string& e) { return get_formula(e); },
-		[](tref e) { return eliminate_quantifiers(e); });
-}
-
-template <NodeType node>
 result<tref> api<node>::parse_as_written(const std::string& expr, bool check_time,
 	typename tree<node>::facts_place facts)
 {
-	result<tref> r;
 	auto fot = [&expr, check_time, facts] {
 		use_hooks_guard<node> hooks_off(false);
 		return read_formula_or_term<node>(expr, true, check_time, false,
 			facts);
 	}();
 	if (fot.has_value()) return fot;
-	auto spec = get_spec(expr, true, check_time, facts);
-	if (!spec.has_value()) {
-		r.merge(std::move(fot));
-		r.merge(std::move(spec));
-		DBG(assert(r.is_well_formed());)
-		return r;
-	}
-	tref parsed = spec.value();
-	r.merge(std::move(spec));
-	// The input is read as a specification: why it is no formula is for
-	// the debug log, not a warning about valid input.
-	append_rejected_candidate(r, "the input is not a single formula or term",
-		expr, std::move(fot).report());
+	result<tref> r;
+	auto parsed = spec_after_expression(r, expr, std::move(fot),
+		get_spec(expr, true, check_time, facts));
+	if (!parsed) return r;
+	// Only the debug log needs the failed attempt on a valid specification.
 	hide_rejected_candidates(r.report(), [](const std::string& m) {
 		TAU_LOG_DEBUG << "The input is read as a specification, not as "
 			"a formula: " << m;
 	});
-	return r.with_assert_check_value(parsed);
+	return r.with_assert_check_value(*parsed);
 }
 
 template <NodeType node>
@@ -1518,11 +1440,9 @@ template <NodeType node>
 result<std::string> api<node>::simplify(const std::string& expr,
 	bool use_defaults)
 {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr).and_then(
-			[use_defaults](tref e) { return simplify(e, use_defaults); }
-		).transform([](tref v) { return to_str(v); });
-	});
+	return parse_apply_print<node>(expr,
+		[](const std::string& e) { return get_formula_or_term(e); },
+		[use_defaults](tref e) { return simplify(e, use_defaults); });
 }
 
 } // namespace idni::tau_lang

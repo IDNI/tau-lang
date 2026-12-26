@@ -78,22 +78,15 @@ static std::optional<int> qlt_singleton_cmp(
  */
 template <typename... PackBAs>
 struct ba_descriptor<qlt, node<PackBAs...>>
-	: ba_descriptor_named<ba_descriptor<qlt, node<PackBAs...>>,
-		qlt, node<PackBAs...>>
+	: ba_literal_descriptor<qlt, node<PackBAs...>,
+		parse_qlt<PackBAs...>, literal_incomplete_with<qlt_parser>>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
-	/// The members derived from type_name (ba_descriptor_named).
 	using named = ba_descriptor_named<ba_descriptor, qlt, node_t>;
 	using named::bf_constant;
 
 	static constexpr const char* type_name = "qlt";
-	/// The value order for atomless witness selection, independent of pool ids.
-	static std::weak_ordering witness_order(const qlt& x, const qlt& y) {
-		return x <=> y;
-	}
-
-	static constexpr int default_type_priority = 50;
 
 	/** @brief The 64-bit content hash: std::hash<qlt> keeps 32 bits on wasm32. */
 	static std::uint64_t hash_constant(const qlt& x) { return qlt_hash(x); }
@@ -169,34 +162,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 			typename node_t::constant(qlt_splitter_one()), ba_type));
 	}
 
-	/// @brief Return @p sym unchanged: qlt has no symbol simplification.
-	static tref simplify_symbol(tref sym) { return simplify_qlt_symbol(sym); }
-
-	/// @brief Return @p term unchanged: qlt has no term simplification.
-	static result<tref> simplify_term(tref term) { return result<tref>{simplify_qlt_term(term)}; }
-
-	/**
-	 * @brief Parse the qlt literal @p src.
-	 * @param src The literal text; the type annotation is ignored.
-	 * @return The constant typed `qlt`, or an error naming why @p src is not
-	 * one.
-	 */
-	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref)
-	{
-		return parse_qlt<PackBAs...>(src);
-	}
-
-	/**
-	 * @brief `true` when @p src is a truncated qlt literal, not a bad one.
-	 *
-	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
-	 * keeps reading on truncation and stops on a genuine syntax error.
-	 */
-	static bool literal_incomplete(const std::string& src) {
-		return literal_incomplete_with<qlt_parser>(src);
-	}
-
 	/** @brief What a constant of the type is, for a refused one. */
 	static std::string constant_form(tref) {
 		return "a rational such as 3/2, or a name";
@@ -209,13 +174,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * finite rational 0 rather than bf_f.
 	 */
 	static tref zero_constant(size_t ba_type) {
-		qlt z;
-		qlt_piece p;
-		p.lo = qlt_endpoint{qlt_rational(0, 1), qlt_bound::CLOSED};
-		p.hi = qlt_endpoint{qlt_rational(0, 1), qlt_bound::CLOSED};
-		z.pieces.push_back(p);
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			typename node_t::constant(z), ba_type) });
+		return tau::get(tau::bf, { point_constant(ba_type, qlt_rational(0, 1)) });
 	}
 
 	/**
@@ -248,13 +207,10 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * not a qlt constant.
 	 */
 	static std::optional<std::vector<std::string>> constant_names(tref c) {
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		if (!x.is_ba_constant()) return std::nullopt;
-		auto v = x.get_ba_constant();
-		if (!std::holds_alternative<qlt>(v)) return std::nullopt;
+		const auto value = ba_operand_value<qlt, tau>(c);
+		if (!value) return std::nullopt;
 		std::vector<std::string> names;
-		for (const auto& piece : std::get<qlt>(v).pieces)
+		for (const auto& piece : value->pieces)
 			for (const auto& e : { piece.lo.val, piece.hi.val })
 				if (e.is_sym()) names.push_back(e.sym);
 		std::sort(names.begin(), names.end());
@@ -271,12 +227,9 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * constant.
 	 */
 	static std::optional<std::string> constant_symbol(tref c) {
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		if (!x.is_ba_constant()) return std::nullopt;
-		auto v = x.get_ba_constant();
-		if (!std::holds_alternative<qlt>(v)) return std::nullopt;
-		const qlt& q = std::get<qlt>(v);
+		const auto value = ba_operand_value<qlt, tau>(c);
+		if (!value) return std::nullopt;
+		const qlt& q = *value;
 		if (!tau_constant_is_value(q) || !q.pieces[0].lo.val.is_sym())
 			return std::nullopt;
 		return q.pieces[0].lo.val.sym;
@@ -291,12 +244,8 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * determined.
 	 */
 	static std::optional<int> dense_order_compare(size_t, tref a, tref b) {
-		auto operand = [](tref c) -> const tau& {
-			const auto& t = tau::get(c);
-			return t.is(tau::bf) && t.has_child() ? t[0] : t;
-		};
-		const auto& x = operand(a);
-		const auto& y = operand(b);
+		const auto& x = ba_operand<tau>(a);
+		const auto& y = ba_operand<tau>(b);
 		if (!x.is_ba_constant() || !y.is_ba_constant()) return std::nullopt;
 		return qlt_singleton_cmp<node_t>(x, y);
 	}
@@ -308,8 +257,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * and a compound term are no point.
 	 */
 	static bool term_is_domain_element(size_t ba_type, tref t) {
-		const auto& x = tau::get(t);
-		const auto& v = x.is(tau::bf) && x.has_child() ? x[0] : x;
+		const auto& v = ba_operand<tau>(t);
 		if (v.is(tau::variable)) return true;
 		return dense_order_compare(ba_type, t, t) == 0
 			&& exact_constant(std::get<qlt>(v.get_ba_constant()));
@@ -335,12 +283,9 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 */
 	static tref dense_order_between(size_t ba_type, tref lo, tref hi) {
 		auto point = [](tref c) -> std::optional<qlt_rational> {
-			const auto& t = tau::get(c);
-			const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-			if (!x.is_ba_constant()) return std::nullopt;
-			auto v = x.get_ba_constant();
-			if (!std::holds_alternative<qlt>(v)) return std::nullopt;
-			return qlt_point_of(std::get<qlt>(v));
+			const auto value = ba_operand_value<qlt, tau>(c);
+			if (!value) return std::nullopt;
+			return qlt_point_of(*value);
 		};
 		std::optional<qlt_rational> a, b;
 		if (lo && !(a = point(lo))) return nullptr;
@@ -352,14 +297,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		// data game then places no value, its constraint is F).
 		auto picked = a && b && *a == *b ? a : qlt_pick_point(a, b);
 		if (!picked) return nullptr;
-		const qlt_rational v = *picked;
-		qlt z;
-		qlt_piece p;
-		p.lo = qlt_endpoint{ v, qlt_bound::CLOSED };
-		p.hi = qlt_endpoint{ v, qlt_bound::CLOSED };
-		z.pieces.push_back(p);
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			typename node_t::constant(z), ba_type) });
+		return tau::get(tau::bf, { point_constant(ba_type, *picked) });
 	}
 
 	/**

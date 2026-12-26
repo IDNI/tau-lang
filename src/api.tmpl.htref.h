@@ -52,88 +52,31 @@ auto lift_htref(F&& f, const H&... handles) {
 	});
 }
 
-// ------------------------------------------------------------
-// htref API — GC-safe handle wrappers
-// ------------------------------------------------------------
-// Each method delegates to the corresponding tref overload and wraps
-// the result with tau::geth() to produce a GC-safe shared-pointer handle.
-// A null handle argument is an invalid_argument error (false for the
-// boolean queries), but for a definition given to apply_def or apply_defs,
-// which is skipped.
+// Parsing has no handles to unwrap. The same lift owns the budget and
+// turns the parse result into a live handle.
+#define TAU_HANDLE_PARSER(kind) \
+	template <NodeType node> \
+	result<htref> api<node>::geth_##kind(const std::string& input, bool simplified) { \
+		return lift_htref<node>([&] { return get_##kind(input, simplified); }); \
+	}
 
-// Parsing
-// ------------------------------------------------------------
-
-template <NodeType node>
-result<htref> api<node>::geth_term(const std::string& input, bool simplified) {
-	return with_budget<node>([&] {
-		return get_term(input, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
+TAU_HANDLE_PARSER(term)
+TAU_HANDLE_PARSER(formula)
+TAU_HANDLE_PARSER(function_def)
+TAU_HANDLE_PARSER(predicate_def)
+TAU_HANDLE_PARSER(definition)
+TAU_HANDLE_PARSER(spec_or_term)
+TAU_HANDLE_PARSER(formula_or_term)
+#undef TAU_HANDLE_PARSER
 
 template <NodeType node>
-result<htref> api<node>::geth_formula(const std::string& input, bool simplified) {
-	return with_budget<node>([&] {
-		return get_formula(input, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_function_def(const std::string& function_def, bool simplified) {
-	return with_budget<node>([&] {
-		return get_function_def(function_def, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_predicate_def(const std::string& predicate_def, bool simplified) {
-	return with_budget<node>([&] {
-		return get_predicate_def(predicate_def, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_stream_def(const std::string& stream_def) {
-	return with_budget<node>([&] {
-		return get_stream_def(stream_def).transform(
-			[](tref v) { return tau::geth(v); });
-	});
+result<htref> api<node>::geth_stream_def(const std::string& input) {
+	return lift_htref<node>([&] { return get_stream_def(input); });
 }
 
 template <NodeType node>
 result<htref> api<node>::geth_spec(const std::string& src) {
-	return with_budget<node>([&] {
-		return get_spec(src).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_definition(const std::string& definition, bool simplified) {
-	return with_budget<node>([&] {
-		return get_definition(definition, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_spec_or_term(const std::string& expr, bool simplified) {
-	return with_budget<node>([&] {
-		return get_spec_or_term(expr, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
-}
-
-template <NodeType node>
-result<htref> api<node>::geth_formula_or_term(const std::string& expr, bool simplified) {
-	return with_budget<node>([&] {
-		return get_formula_or_term(expr, simplified).transform(
-			[](tref v) { return tau::geth(v); });
-	});
+	return lift_htref<node>([&] { return get_spec(src); });
 }
 
 // Querying
@@ -141,20 +84,17 @@ result<htref> api<node>::geth_formula_or_term(const std::string& expr, bool simp
 
 template <NodeType node>
 bool api<node>::contains(htref expr, typename node::type nt) {
-	if (!expr) return false;
-	return contains(expr->get(), nt);
+	return expr && contains(expr->get(), nt);
 }
 
 template <NodeType node>
 bool api<node>::is_term(htref term) {
-	if (!term) return false;
-	return is_term(term->get());
+	return term && is_term(term->get());
 }
 
 template <NodeType node>
 bool api<node>::is_formula(htref fm) {
-	if (!fm) return false;
-	return is_formula(fm->get());
+	return fm && is_formula(fm->get());
 }
 
 // Using definitions
@@ -169,16 +109,12 @@ result<htref> api<node>::apply_def(htref def, htref expression) {
 
 template <NodeType node>
 result<htref> api<node>::apply_defs(const std::set<htref>& defs, htref expression) {
-	return with_budget<node>([&] {
-		if (!expression) {
-			result<htref> r;
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
+	return lift_htref<node>([&](tref expr) {
+		// Null definitions are skipped, as in the tree overload.
 		subtree_set<node> tdefs;
 		for (htref def : defs) if (def) tdefs.insert(def->get());
-		return apply_defs(tdefs, expression->get()).transform(
-			[](tref v) { return tau::geth(v); });
-	});
+		return apply_defs(tdefs, expr);
+	}, expression);
 }
 
 template <NodeType node>
@@ -215,144 +151,39 @@ result<htref> api<node>::substitute(htref expr, htref that, htref with) {
 
 template <NodeType node>
 result<htref> api<node>::substitute(htref expr, std::map<htref, htref> that_with) {
-	return with_budget<node>([&] {
-		result<htref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		// Unwrap htref to tref, then apply all pairs in one simultaneous
-		// pass -- matches the tref overload's semantics (see api.tmpl.h).
+	return lift_htref<node>([&](tref input) -> result<tref> {
 		std::map<tref, tref> unwrapped;
 		for (auto [that, with] : that_with) {
 			if (!that || !with) {
-				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+				result<tref> r;
+				return r.with_assert_check_error(code::invalid_argument,
+					messages::invalid_arguments);
 			}
 			unwrapped.emplace(that->get(), with->get());
 		}
-		return substitute(expr->get(), unwrapped).transform(
-			[](tref v) { return tau::geth(v); });
-	});
+		return substitute(input, std::move(unwrapped));
+	}, expr);
 }
 
-// Normal forms
-// ------------------------------------------------------------
-
-template <NodeType node>
-result<htref> api<node>::boole_normal_form(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return boole_normal_form(expr); }, expr);
-}
-
-template <NodeType node>
-result<htref> api<node>::dnf(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return dnf(expr); }, expr);
-}
-
-template <NodeType node>
-result<htref> api<node>::cnf(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return cnf(expr); }, expr);
-}
-
-template <NodeType node>
-result<htref> api<node>::nnf(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return nnf(expr); }, expr);
-}
-
+// The unary transformations are defined alongside their string overloads.
 template <NodeType node>
 result<htref> api<node>::onf(htref expr, htref var) {
-	return lift_htref<node>([](tref expr, tref var) {
-		return onf(expr, var); }, expr, var);
+	return lift_htref<node>([](tref e, tref v) { return onf(e, v); }, expr, var);
 }
 
-template <NodeType node>
-result<htref> api<node>::pnf(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return pnf(expr); }, expr);
-}
+#define TAU_HANDLE_VERDICT(name) \
+	template <NodeType node> \
+	result<bool> api<node>::name(htref fm) { \
+		return lift_htref<node>([](tref t) { return name(t); }, fm); \
+	}
 
-template <NodeType node>
-result<htref> api<node>::mnf(htref expr) {
-	return lift_htref<node>([](tref expr) {
-		return mnf(expr); }, expr);
-}
-
-// Procedures
-// ------------------------------------------------------------
-
-template <NodeType node>
-result<htref> api<node>::syntactic_term_simplification(htref term) {
-	return lift_htref<node>([](tref term) {
-		return syntactic_term_simplification(term); }, term);
-}
-
-template <NodeType node>
-result<htref> api<node>::syntactic_formula_simplification(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return syntactic_formula_simplification(fm); }, fm);
-}
-
-template <NodeType node>
-result<htref> api<node>::normalize_formula(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return normalize_formula(fm); }, fm);
-}
-
-template <NodeType node>
-result<htref> api<node>::normalize_term(htref term) {
-	return lift_htref<node>([](tref term) {
-		return normalize_term(term); }, term);
-}
-
-template <NodeType node>
-result<htref> api<node>::anti_prenex(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return anti_prenex(fm); }, fm);
-}
-
-template <NodeType node>
-result<htref> api<node>::eliminate_quantifiers(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return eliminate_quantifiers(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::realizable(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return realizable(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::unrealizable(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return unrealizable(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::sat(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return sat(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::unsat(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return unsat(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::valid(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return valid(fm); }, fm);
-}
-
-template <NodeType node>
-result<bool> api<node>::valid_spec(htref fm) {
-	return lift_htref<node>([](tref fm) {
-		return valid_spec(fm); }, fm);
-}
+TAU_HANDLE_VERDICT(realizable)
+TAU_HANDLE_VERDICT(unrealizable)
+TAU_HANDLE_VERDICT(sat)
+TAU_HANDLE_VERDICT(unsat)
+TAU_HANDLE_VERDICT(valid)
+TAU_HANDLE_VERDICT(valid_spec)
+#undef TAU_HANDLE_VERDICT
 
 // Solving
 // ------------------------------------------------------------
@@ -361,14 +192,7 @@ template <NodeType node>
 result<subtree_htref_map<node, htref>> api<node>::solve(htref fm,
 	solver_mode mode)
 {
-	return with_budget<node>([&] {
-		if (!fm) {
-			result<subtree_htref_map<node, htref>> r;
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		return solve(fm->get(), mode).transform(
-			[](const subtree_map<node, tref>& m) { return geth<node>(m); });
-	});
+	return lift_htref<node>([mode](tref t) { return solve(t, mode); }, fm);
 }
 
 template <NodeType node>

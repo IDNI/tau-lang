@@ -7,7 +7,7 @@
 #include "normal_forms.h"
 
 #include "tau_diagnostics.h"
-#include <functional>
+#include <memory>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "nso_ba"
@@ -55,36 +55,46 @@ static const tree<node>& nso_ba_fold_mixed(const tree<node>& lt,
 	return tau::get(eq ? tau::build_bf_eq_0(lhs) : tau::build_bf_neq_0(lhs));
 }
 
+// A mixed pair uses the same operation on trees as a pair of constants
+// uses on values. The builders are selected at compile time.
+template <tref (*Term)(tref, tref), tref (*Formula)(tref, tref),
+	NodeType node, typename Op>
+static const tree<node>* nso_ba_binary(const tree<node>& lt,
+	const tree<node>& rt, Op op, std::string_view name)
+{
+	using tau = tree<node>;
+	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
+		&& !pack_type_is_non_aba_omcat<node>(lt[0].get_ba_type()))
+	{
+		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
+			&& lt[0].get_ba_type() > 0);)
+		return std::addressof(tau::get(tau::build_bf_ba_constant(
+			op(lt[0].get_ba_constant(), rt[0].get_ba_constant()),
+			lt[0].get_ba_type())));
+	}
+	if (lt.is(tau::bf) && rt.is(tau::bf))
+		return std::addressof(tau::get(Term(lt.get(), rt.get())));
+	if (lt.is(tau::wff) && rt.is(tau::wff))
+		return std::addressof(tau::get(Formula(lt.get(), rt.get())));
+	if ((lt.is(tau::bf) && rt.is(tau::wff))
+		|| (lt.is(tau::wff) && rt.is(tau::bf)))
+		return std::addressof(nso_ba_fold_mixed(lt, rt, op, name));
+	return nullptr;
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 	const tree<node<BAs...>>& rt)
 {
 	using tau = tree<node<BAs...>>;
-
-	// trivial cases
 	if (lt.equals_0() || rt.equals_0()) return tau::get_0(
 		nso_ba_fold_type(lt, rt));
 	if (lt.equals_1()) return rt;
 	if (rt.equals_1()) return lt;
-	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
-			lt[0].get_ba_type()))
-	{
-		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
-			&& lt[0].get_ba_type() > 0);)
-		return tau::get(tau::build_bf_ba_constant(
-			lt[0].get_ba_constant() & rt[0].get_ba_constant(),
-			lt[0].get_ba_type()));
-	}
-	if (lt.is(tau::bf) && rt.is(tau::bf))
-		return tau::get(tau::build_bf_and(lt.get(), rt.get()));
-	if (lt.is(tau::wff) && rt.is(tau::wff))
-		return tau::get(tau::build_wff_and(lt.get(), rt.get()));
-	if ((lt.is(tau::bf) && rt.is(tau::wff))
-		|| (lt.is(tau::wff) && rt.is(tau::bf)))
-		return nso_ba_fold_mixed(lt, rt, std::bit_and<>{}, "and");
+	if (auto* folded = nso_ba_binary<tau::build_bf_and, tau::build_wff_and>(
+		lt, rt, [](const auto& x, const auto& y) -> decltype(auto) { return x & y; },
+		"and")) return *folded;
 	DBG(assert(false && "nso_ba and: wrong types");)
 	return lt;
 }
@@ -96,29 +106,12 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 {
 	using tau = tree<node<BAs...>>;
 
-
-	// trivial cases
 	if (lt.equals_1() || rt.equals_1()) return tau::get_1(nso_ba_fold_type(lt, rt));
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
-	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
-			lt[0].get_ba_type()))
-	{
-		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
-			&& lt[0].get_ba_type() > 0);)
-		return tau::get(tau::build_bf_ba_constant(
-			lt[0].get_ba_constant() | rt[0].get_ba_constant(),
-			lt[0].get_ba_type()));
-	}
-	if (lt.is(tau::bf) && rt.is(tau::bf))
-		return tau::get(tau::build_bf_or(lt.get(), rt.get()));
-	if (lt.is(tau::wff) && rt.is(tau::wff))
-		return tau::get(tau::build_wff_or(lt.get(), rt.get()));
-	if ((lt.is(tau::bf) && rt.is(tau::wff))
-		|| (lt.is(tau::wff) && rt.is(tau::bf)))
-		return nso_ba_fold_mixed(lt, rt, std::bit_or<>{}, "or");
+	if (auto* folded = nso_ba_binary<tau::build_bf_or, tau::build_wff_or>(
+		lt, rt, [](const auto& x, const auto& y) -> decltype(auto) { return x | y; },
+		"or")) return *folded;
 	DBG(assert(false && "nso_ba or: wrong types");)
 	return lt;
 }
@@ -128,12 +121,9 @@ requires BAsPack<BAs...>
 const tree<node<BAs...>>& operator~(const tree<node<BAs...>>& lt) {
 	using tau = tree<node<BAs...>>;
 
-
-	// trivial cases
 	if (lt.equals_0()) return tau::get_1(find_ba_type<node<BAs...>>(lt.get()));
 	if (lt.equals_1()) return tau::get_0(find_ba_type<node<BAs...>>(lt.get()));
 
-	// more elaborate cases
 	if (lt[0].is_ba_constant()
 		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
 			lt[0].get_ba_type()))
@@ -144,13 +134,11 @@ const tree<node<BAs...>>& operator~(const tree<node<BAs...>>& lt) {
 	}
 	if (lt.is(tau::bf))
 		return tau::get(tau::build_bf_neg(lt.get()));
-	if (lt[0].is(tau::bf_eq)) {
-		tau n_lt = tau::get(norm_equation<node<BAs...>>(lt.get()));
-		return tau::get(tau::build_bf_eq_0((~n_lt[0][0]).get()));
-	}
-	if (lt[0].is(tau::bf_neq)) {
-		tau n_lt = tau::get(norm_equation<node<BAs...>>(lt.get()));
-		return tau::get(tau::build_bf_neq_0((~n_lt[0][0]).get()));
+	const bool eq = lt[0].is(tau::bf_eq);
+	if (eq || lt[0].is(tau::bf_neq)) {
+		tau normalized = tau::get(norm_equation<node<BAs...>>(lt.get()));
+		tref lhs = (~normalized[0][0]).get();
+		return tau::get(eq ? tau::build_bf_eq_0(lhs) : tau::build_bf_neq_0(lhs));
 	}
 	if (lt.is(tau::wff))
 		return tau::get(tau::build_wff_neg(lt.get()));
@@ -165,29 +153,12 @@ const tree<node<BAs...>>& operator^(const tree<node<BAs...>>& lt,
 {
 	using tau = tree<node<BAs...>>;
 
-
-	// trivial cases
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
 
-	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& !pack_type_is_non_aba_omcat<node<BAs...>>(
-			lt[0].get_ba_type()))
-	{
-		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
-			&& lt[0].get_ba_type() > 0);)
-		return tau::get(tau::build_bf_ba_constant(
-			lt[0].get_ba_constant() ^ rt[0].get_ba_constant(),
-			lt[0].get_ba_type()));
-	}
-	if (lt.is(tau::bf) && rt.is(tau::bf))
-		return tau::get(tau::build_bf_xor(lt.get(), rt.get()));
-	if (lt.is(tau::wff) && rt.is(tau::wff))
-		return tau::get(tau::build_wff_xor(lt.get(), rt.get()));
-	if ((lt.is(tau::bf) && rt.is(tau::wff))
-		|| (lt.is(tau::wff) && rt.is(tau::bf)))
-		return nso_ba_fold_mixed(lt, rt, std::bit_xor<>{}, "xor");
+	if (auto* folded = nso_ba_binary<tau::build_bf_xor, tau::build_wff_xor>(
+		lt, rt, [](const auto& x, const auto& y) -> decltype(auto) { return x ^ y; },
+		"xor")) return *folded;
 	DBG(assert(false && "nso_ba xor: wrong types");)
 	return lt;
 }
@@ -200,44 +171,33 @@ const tree<node<BAs...>>& operator+(const tree<node<BAs...>>& lt,
 	return lt ^ rt;
 }
 
-template <typename... BAs>
-requires BAsPack<BAs...>
-result<bool> decide_zero(const tree<node<BAs...>>& lt) {
-	using node = node<BAs...>;
+template <bool one, NodeType node>
+static result<bool> nso_ba_decide_end(const tree<node>& t) {
 	using tau = tree<node>;
 	result<bool> r;
-
-	// trivial cases
-	if (lt.equals_0()) return r.with_value(true);
-	if (lt.equals_1()) return r.with_value(false);
-
-	// more elaborate cases
-	if (lt[0].is_ba_constant())
-		return node::ba::is_zero(lt[0].get_ba_constant());
-	if (lt.is(tau::bf))  return r.with_value(lt.equals_0());
-	if (lt.is(tau::wff)) return r.with_value(lt.equals_F());
-	DBG(assert(false && "nso_ba decide_zero: wrong types");)
+	if (t.equals_0()) return r.with_value(!one);
+	if (t.equals_1()) return r.with_value(one);
+	if (t[0].is_ba_constant()) {
+		if constexpr (one) return node::ba::is_one(t[0].get_ba_constant());
+		else return node::ba::is_zero(t[0].get_ba_constant());
+	}
+	if (t.is(tau::bf)) return r.with_value(false);
+	if (t.is(tau::wff)) return r.with_value(one ? t.equals_T() : t.equals_F());
+	DBG(if constexpr (one) { assert(false && "nso_ba decide_one: wrong types"); }
+		else { assert(false && "nso_ba decide_zero: wrong types"); })
 	return r.with_value(false);
 }
 
 template <typename... BAs>
 requires BAsPack<BAs...>
+result<bool> decide_zero(const tree<node<BAs...>>& lt) {
+	return nso_ba_decide_end<false>(lt);
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
 result<bool> decide_one(const tree<node<BAs...>>& lt) {
-	using node = node<BAs...>;
-	using tau = tree<node>;
-	result<bool> r;
-
-	// trivial cases
-	if (lt.equals_0()) return r.with_value(false);
-	if (lt.equals_1()) return r.with_value(true);
-
-	// more elaborate cases
-	if (lt[0].is_ba_constant())
-		return node::ba::is_one(lt[0].get_ba_constant());
-	if (lt.is(tau::bf))  return r.with_value(lt.equals_1());
-	if (lt.is(tau::wff)) return r.with_value(lt.equals_T());
-	DBG(assert(false && "nso_ba decide_one: wrong types");)
-	return r.with_value(false);
+	return nso_ba_decide_end<true>(lt);
 }
 
 // The bool predicates have no channel for a report: an undecided constant

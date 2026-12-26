@@ -22,24 +22,15 @@ namespace idni::tau_lang {
  */
 template <typename... PackBAs>
 struct ba_descriptor<hsb, node<PackBAs...>>
-	: ba_descriptor_named<ba_descriptor<hsb, node<PackBAs...>>,
-		hsb, node<PackBAs...>>
+	: ba_literal_descriptor<hsb, node<PackBAs...>,
+		parse_hsb<PackBAs...>, literal_incomplete_with<hsb_parser>>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
-	/// The members derived from type_name (ba_descriptor_named).
 	using named = ba_descriptor_named<ba_descriptor, hsb, node_t>;
 	using named::bf_constant;
 
-	/// Type name the pack registers for hsb.
 	static constexpr const char* type_name = "hsb";
-	/// The value order for atomless witness selection, independent of pool ids.
-	static std::weak_ordering witness_order(const hsb& x, const hsb& y) {
-		return x <=> y;
-	}
-
-	/// Default-type priority (lower wins); 50 like every non-core BA.
-	static constexpr int default_type_priority = 50;
 
 	/// The platform-independent 64-bit content hash of @p x.
 	static std::uint64_t hash_constant(const hsb& x) { return x.content_hash(); }
@@ -150,29 +141,6 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 	/// The fixed seed `{x[0] < 0}`, a proper part of top, as an hsb bf constant.
 	static tref splitter_one(tref) {
 		return bf_constant(hsb_splitter_one());
-	}
-
-	/// Returns @p sym unchanged: hsb has no symbol simplification.
-	static tref simplify_symbol(tref sym) { return simplify_hsb_symbol(sym); }
-
-	/// Returns @p term unchanged: hsb has no term simplification.
-	static result<tref> simplify_term(tref term) { return result<tref>{simplify_hsb_term(term)}; }
-
-	/// Parses an hsb literal @p src into a constant with its type; the type
-	/// argument is ignored. An error carries the parse failure.
-	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref)
-	{
-		return parse_hsb<PackBAs...>(src);
-	}
-	/**
-	 * @brief `true` when @p src is a truncated hsb literal, not a bad one.
-	 *
-	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
-	 * keeps reading on truncation and stops on a genuine syntax error.
-	 */
-	static bool literal_incomplete(const std::string& src) {
-		return literal_incomplete_with<hsb_parser>(src);
 	}
 
 	/** @brief What a constant of the type is, for a refused one. */

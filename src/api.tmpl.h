@@ -131,12 +131,6 @@ void api<node>::set_charvar(bool charvar) {
 }
 
 template <NodeType node>
-void api<node>::set_preprocessing(bool enabled) {
-	option_change_guard<node> guard;
-	preprocessing = enabled;
-}
-
-template <NodeType node>
 void api<node>::set_preprocess_placement(int site) {
 	option_change_guard<node> guard;
 	preprocess_placement = (site >= static_cast<int>(preprocess_site::per_leaf)
@@ -173,72 +167,93 @@ void api<node>::set_cvc5_options(int set) {
 	anti_prenexing::flush_solver_dependent<node>();
 }
 
-// The two block budgets keep SIZE_MAX as their internal "unlimited" sentinel
-// (their loops decrement them); the option surface says 0 = unlimited, so the
-// setters translate.
-template <NodeType node>
-void api<node>::set_block_max_splits(size_t n) {
-	option_change_guard<node> guard;
-	block_boole_max_splits = n ? n : std::numeric_limits<size_t>::max();
+namespace api_detail {
+
+// Decrementing budgets use SIZE_MAX internally for an unlimited count.
+inline size_t cap_or_zero(size_t n) {
+	return n == std::numeric_limits<size_t>::max() ? 0 : n;
 }
 
+} // namespace api_detail
+
+// Binding order. Each row gives the public name, the storage and, where
+// different, the effective value. Only semantic options invalidate caches.
+#define TAU_COUNT_LIMITS(X) \
+	X(CAP, block_max_splits, block_boole_max_splits) \
+	X(CAP, block_max_rounds, block_max_rounds) \
+	X(CAP, cqe_max_clauses, cqe_max_clauses) \
+	X(CAP, lgrs_max_vars, lgrs_max_vars) \
+	X(SEMANTIC, max_blast_reentry_depth, max_blast_reentry_depth) \
+	X(SEMANTIC, block_squeeze_cap, block_squeeze_cap) \
+	X(SEMANTIC, max_def_passes, max_def_passes) \
+	X(SEMANTIC, max_enum_steps, max_enum_steps) \
+	X(SEMANTIC, max_probe_steps, max_probe_steps) \
+	X(SEMANTIC, max_rewrite_rounds, max_rewrite_rounds) \
+	X(LOCAL, gc_min_size, interpreter<node>::gc_min_size) \
+	X(BOUNDED, time_limit, time_limit_param, time_limit_max) \
+	X(BOUNDED, update_time_limit, update_time_limit_param, time_limit_max) \
+	X(BOUNDED, memory_limit, memory_limit_param, memory_limit_max) \
+	X(LOCAL, spec_size_warn, interpreter<node>::spec_size_warn_threshold) \
+	X(LOCAL, revision_history_steps, interpreter<node>::revision_history_steps) \
+	X(COUNT, max_consistency_subsets, max_consistency_subsets_param) \
+	X(LOCAL, cache_bound, cache_bound) \
+	X(COUNT, max_cover_products, max_cover_products_param) \
+	X(COUNT, ltl_max_refinement_rounds, ltl_max_refinement_rounds_param) \
+	X(EFFECTIVE, ltl_self_check_steps, ltl_self_check_steps()) \
+	X(EFFECTIVE, ltl_strategy_max_states, ltl_strategy_max_states()) \
+	X(EFFECTIVE, ltl_fixed_step_split_max_bits, ltl_fixed_step_split_max_bits()) \
+	X(EFFECTIVE, ltl_max_game_aps, static_cast<size_t>(ltl_max_game_aps())) \
+	X(COUNT, ltl_window_max_paths, ltl_window_max_paths_param) \
+	X(COUNT, program_set_max_disjuncts, program_set_max_disjuncts_param) \
+	X(COUNT, ltl_max_observations, ltl_max_observations_param) \
+	X(COUNT, ltl_mealy_max_states, data_game_mealy_max_states) \
+	X(COUNT, ltl_mealy_max_edges, data_game_mealy_max_edges) \
+	X(LOCAL, compile_max_table_edges, compile_max_table_edges) \
+	X(LOCAL, compile_build_timeout, compile_build_timeout) \
+	X(SEMANTIC, normalize_timeout, anti_prenexing::time_limit_sec) \
+	X(SEMANTIC, bf_dependence_max_nodes, bf_dependence_max_nodes) \
+	X(LOCAL, log_max_nodes, log_max_nodes) \
+	X(LIMIT, ba_decision_pins, pack_set_ba_decision_pins<node>(n), pack_ba_decision_pins<node>())
+
+#define TAU_LIMIT(name, write, read) \
+	template <NodeType node> void api<node>::set_##name(size_t n) { write; } \
+	template <NodeType node> size_t api<node>::get_##name() { return read; }
+#define TAU_GUARDED(name, field, value, read) \
+	TAU_LIMIT(name, option_change_guard<node> guard; field = value, read)
+#define TAU_CAP(name, field) \
+	TAU_GUARDED(name, field, n ? n : std::numeric_limits<size_t>::max(), api_detail::cap_or_zero(field))
+#define TAU_SEMANTIC(name, field) TAU_GUARDED(name, field, n, field)
+#define TAU_COUNT(name, field) TAU_GUARDED(name, field, api_count_param(n), field)
+#define TAU_EFFECTIVE(name, read) TAU_GUARDED(name, name##_param, api_count_param(n), read)
+#define TAU_LOCAL(name, field) TAU_LIMIT(name, field = n, field)
+#define TAU_BOUNDED(name, field, bound) TAU_LIMIT(name, field = std::min(n, bound), field)
+#define TAU_DEFINE_LIMIT(policy, ...) TAU_##policy(__VA_ARGS__)
+TAU_COUNT_LIMITS(TAU_DEFINE_LIMIT)
+#undef TAU_DEFINE_LIMIT
+#undef TAU_EFFECTIVE
+#undef TAU_BOUNDED
+#undef TAU_LOCAL
+#undef TAU_COUNT
+#undef TAU_SEMANTIC
+#undef TAU_CAP
+#undef TAU_GUARDED
+#undef TAU_LIMIT
+
+#define TAU_LIMIT_ENTRY(policy, name, ...) { #name, &a::set_##name, &a::get_##name },
 template <NodeType node>
-void api<node>::set_block_max_rounds(size_t n) {
-	option_change_guard<node> guard;
-	block_max_rounds = n ? n : std::numeric_limits<size_t>::max();
+std::span<const typename api<node>::count_limit> api<node>::count_limits() {
+	using a = api<node>;
+	static const count_limit limits[] = {
+		TAU_COUNT_LIMITS(TAU_LIMIT_ENTRY)
+	};
+	return limits;
 }
+#undef TAU_LIMIT_ENTRY
+#undef TAU_COUNT_LIMITS
 
 template <NodeType node>
-void api<node>::set_cqe_max_clauses(size_t n) {
-	option_change_guard<node> guard;
-	cqe_max_clauses = n ? n : std::numeric_limits<size_t>::max();
-}
-
-template <NodeType node>
-void api<node>::set_lgrs_max_vars(size_t n) {
-	option_change_guard<node> guard;
-	lgrs_max_vars = n ? n : std::numeric_limits<size_t>::max();
-}
-
-template <NodeType node>
-void api<node>::set_max_blast_reentry_depth(size_t n) {
-	option_change_guard<node> guard;
-	max_blast_reentry_depth = n;
-}
-
-template <NodeType node>
-void api<node>::set_block_squeeze_cap(size_t n) {
-	option_change_guard<node> guard;
-	block_squeeze_cap = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_def_passes(size_t n) {
-	option_change_guard<node> guard;
-	max_def_passes = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_enum_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_enum_steps = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_probe_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_probe_steps = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_rewrite_rounds(size_t n) {
-	option_change_guard<node> guard;
-	max_rewrite_rounds = n;
-}
-
-template <NodeType node>
-void api<node>::set_gc_min_size(size_t n) {
-	interpreter<node>::gc_min_size = n;
+size_t api<node>::tref_count() {
+	return tau_lang::tref_count<node>();
 }
 
 template <NodeType node>
@@ -247,51 +262,8 @@ void api<node>::set_gc_growth_factor(double f) {
 }
 
 template <NodeType node>
-void api<node>::set_time_limit(size_t seconds) {
-	time_limit_param = std::min(seconds, time_limit_max);
-}
-
-template <NodeType node>
-void api<node>::set_update_time_limit(size_t seconds) {
-	update_time_limit_param = std::min(seconds, time_limit_max);
-}
-
-template <NodeType node>
-void api<node>::set_memory_limit(size_t megabytes) {
-	memory_limit_param = std::min(megabytes, memory_limit_max);
-}
-
-template <NodeType node>
-size_t api<node>::tref_count() {
-	return tau_lang::tref_count<node>();
-}
-
-template <NodeType node>
-void api<node>::set_spec_size_warn(size_t n) {
-	interpreter<node>::spec_size_warn_threshold = n;
-}
-
-template <NodeType node>
-void api<node>::set_revision_history_steps(size_t n) {
-	// what a run keeps; no normalization or decision reads it
-	interpreter<node>::revision_history_steps = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_consistency_subsets(size_t n) {
-	option_change_guard<node> guard;
-	max_consistency_subsets_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_cache_bound(size_t n) {
-	cache_bound = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_cover_products(size_t n) {
-	option_change_guard<node> guard;
-	max_cover_products_param = api_count_param(n);
+double api<node>::get_gc_growth_factor() {
+	return interpreter<node>::gc_growth_factor;
 }
 
 template <NodeType node>
@@ -299,6 +271,12 @@ void api<node>::set_ltl_algorithm(const std::string& alg) {
 	option_change_guard<node> guard;
 	ltl_algorithm_param = alg;
 	warn_ltl_alg_retired();
+}
+
+template <NodeType node>
+std::string api<node>::get_ltl_algorithm() {
+	const std::string a = ltl_algorithm_choice();
+	return a.empty() ? "auto" : a;
 }
 
 template <NodeType node>
@@ -314,84 +292,8 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_max_refinement_rounds(size_t n) {
-	option_change_guard<node> guard;
-	ltl_max_refinement_rounds_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_self_check_steps(size_t n) {
-	option_change_guard<node> guard;
-	ltl_self_check_steps_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_strategy_max_states(size_t n) {
-	option_change_guard<node> guard;
-	ltl_strategy_max_states_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_fixed_step_split_max_bits(size_t n) {
-	option_change_guard<node> guard;
-	ltl_fixed_step_split_max_bits_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_max_game_aps(size_t n) {
-	option_change_guard<node> guard;
-	ltl_max_game_aps_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_window_max_paths(size_t n) {
-	option_change_guard<node> guard;
-	ltl_window_max_paths_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_max_observations(size_t n) {
-	option_change_guard<node> guard;
-	ltl_max_observations_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_mealy_max_states(size_t n) {
-	option_change_guard<node> guard;
-	data_game_mealy_max_states = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_mealy_max_edges(size_t n) {
-	option_change_guard<node> guard;
-	data_game_mealy_max_edges = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_compile_max_table_edges(size_t n) {
-	compile_max_table_edges = n;
-}
-
-template <NodeType node>
-void api<node>::set_compile_build_timeout(size_t seconds) {
-	compile_build_timeout = seconds;
-}
-
-template <NodeType node>
-void api<node>::set_normalize_timeout(size_t seconds) {
-	option_change_guard<node> guard;
-	anti_prenexing::time_limit_sec = seconds;
-}
-
-template <NodeType node>
-void api<node>::set_bf_dependence_max_nodes(size_t n) {
-	option_change_guard<node> guard;
-	bf_dependence_max_nodes = n;
-}
-
-template <NodeType node>
-void api<node>::set_log_max_nodes(size_t n) {
-	log_max_nodes = n;
+std::string api<node>::get_ltl_propositions() {
+	return ltl_propositions_param;
 }
 
 template <NodeType node>
@@ -402,315 +304,30 @@ void api<node>::set_pwr_semantic_fallback(bool on) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_compositional(bool on) {
-	option_change_guard<node> guard;
-	ltl_compositional_param = on;
-}
-
-template <NodeType node>
-void api<node>::set_ltl_minimize_strategy(bool on) {
-	option_change_guard<node> guard;
-	ltl_minimize_strategy_param = on;
-}
-
-template <NodeType node>
-void api<node>::set_ltl_verify_strategy(bool on) {
-	option_change_guard<node> guard;
-	ltl_verify_strategy_param = on;
-}
-
-template <NodeType node>
-void api<node>::set_step_definitional_propagation(bool on) {
-	option_change_guard<node> guard;
-	interpreter<node>::definitional_propagation = on;
-}
-
-template <NodeType node>
-void api<node>::set_revision_by_rule(bool on) {
-	// what a revision makes; no normalization or decision reads it
-	interpreter<node>::revision_by_rule = on;
-}
-
-template <NodeType node>
-void api<node>::set_indenting(bool indenting) {
-	pretty_printer_indenting = indenting;
-}
-
-template <NodeType node>
 void api<node>::set_ba_component_factoring(bool state) {
 	option_change_guard<node> guard;
 	pack_set_ba_component_factoring<node>(state);
 }
 
-template <NodeType node>
-void api<node>::set_ba_decision_pins(size_t n) {
-	pack_set_ba_decision_pins<node>(n);
-}
+#define TAU_API_FLAG(name, field, ...) \
+	template <NodeType node> void api<node>::set_##name(bool on) { \
+		__VA_ARGS__ field = on; \
+	} \
+	template <NodeType node> bool api<node>::get_##name() { return field; }
+#define TAU_SEMANTIC_FLAG(name, field) TAU_API_FLAG(name, field, option_change_guard<node> guard;)
+TAU_SEMANTIC_FLAG(preprocessing, preprocessing)
+TAU_SEMANTIC_FLAG(ltl_compositional, ltl_compositional_param)
+TAU_SEMANTIC_FLAG(ltl_minimize_strategy, ltl_minimize_strategy_param)
+TAU_SEMANTIC_FLAG(ltl_verify_strategy, ltl_verify_strategy_param)
+TAU_SEMANTIC_FLAG(step_definitional_propagation, interpreter<node>::definitional_propagation)
+TAU_API_FLAG(revision_by_rule, interpreter<node>::revision_by_rule)
+TAU_API_FLAG(indenting, pretty_printer_indenting)
+TAU_API_FLAG(highlighting, pretty_printer_highlighting)
+TAU_API_FLAG(print_types, pretty_printer_all_types)
+#undef TAU_SEMANTIC_FLAG
+#undef TAU_API_FLAG
 
-namespace api_detail {
-
-// The budgets whose loops decrement them keep SIZE_MAX as "unlimited"; the
-// option surface reads it as 0.
-inline size_t cap_or_zero(size_t n) {
-	return n == std::numeric_limits<size_t>::max() ? 0 : n;
-}
-
-} // namespace api_detail
-
-template <NodeType node>
-size_t api<node>::get_block_max_splits() {
-	return api_detail::cap_or_zero(block_boole_max_splits);
-}
-
-template <NodeType node>
-size_t api<node>::get_block_max_rounds() {
-	return api_detail::cap_or_zero(block_max_rounds);
-}
-
-template <NodeType node>
-size_t api<node>::get_cqe_max_clauses() {
-	return api_detail::cap_or_zero(cqe_max_clauses);
-}
-
-template <NodeType node>
-size_t api<node>::get_lgrs_max_vars() {
-	return api_detail::cap_or_zero(lgrs_max_vars);
-}
-
-template <NodeType node>
-size_t api<node>::get_max_blast_reentry_depth() {
-	return max_blast_reentry_depth;
-}
-
-template <NodeType node>
-size_t api<node>::get_block_squeeze_cap() { return block_squeeze_cap; }
-
-template <NodeType node>
-size_t api<node>::get_max_def_passes() { return max_def_passes; }
-
-template <NodeType node>
-size_t api<node>::get_max_enum_steps() { return max_enum_steps; }
-
-template <NodeType node>
-size_t api<node>::get_max_probe_steps() { return max_probe_steps; }
-
-template <NodeType node>
-size_t api<node>::get_max_rewrite_rounds() { return max_rewrite_rounds; }
-
-template <NodeType node>
-size_t api<node>::get_gc_min_size() {
-	return interpreter<node>::gc_min_size;
-}
-
-template <NodeType node>
-double api<node>::get_gc_growth_factor() {
-	return interpreter<node>::gc_growth_factor;
-}
-
-template <NodeType node>
-size_t api<node>::get_time_limit() { return time_limit_param; }
-
-template <NodeType node>
-size_t api<node>::get_update_time_limit() { return update_time_limit_param; }
-
-template <NodeType node>
-size_t api<node>::get_memory_limit() { return memory_limit_param; }
-
-template <NodeType node>
-size_t api<node>::get_spec_size_warn() {
-	return interpreter<node>::spec_size_warn_threshold;
-}
-
-template <NodeType node>
-size_t api<node>::get_revision_history_steps() {
-	return interpreter<node>::revision_history_steps;
-}
-
-template <NodeType node>
-size_t api<node>::get_max_consistency_subsets() {
-	return max_consistency_subsets_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_cache_bound() { return cache_bound; }
-
-template <NodeType node>
-size_t api<node>::get_max_cover_products() { return max_cover_products_param; }
-
-template <NodeType node>
-std::string api<node>::get_ltl_algorithm() {
-	const std::string a = ltl_algorithm_choice();
-	return a.empty() ? "auto" : a;
-}
-
-template <NodeType node>
-std::string api<node>::get_ltl_propositions() {
-	return ltl_propositions_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_self_check_steps() {
-	return ltl_self_check_steps();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_strategy_max_states() {
-	return ltl_strategy_max_states();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_fixed_step_split_max_bits() {
-	return ltl_fixed_step_split_max_bits();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_max_game_aps() {
-	return (size_t) ltl_max_game_aps();
-}
-
-template <NodeType node>
-void api<node>::set_program_set_max_disjuncts(size_t n) {
-	option_change_guard<node> guard;
-	program_set_max_disjuncts_param = api_count_param(n);
-}
-
-template <NodeType node>
-size_t api<node>::get_program_set_max_disjuncts() {
-	return program_set_max_disjuncts_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_window_max_paths() {
-	return ltl_window_max_paths_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_max_observations() {
-	return ltl_max_observations_param;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_mealy_max_states() {
-	return data_game_mealy_max_states;
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_mealy_max_edges() {
-	return data_game_mealy_max_edges;
-}
-
-template <NodeType node>
-size_t api<node>::get_compile_max_table_edges() {
-	return compile_max_table_edges;
-}
-
-template <NodeType node>
-size_t api<node>::get_compile_build_timeout() {
-	return compile_build_timeout;
-}
-
-template <NodeType node>
-size_t api<node>::get_normalize_timeout() {
-	return anti_prenexing::time_limit_sec;
-}
-
-template <NodeType node>
-size_t api<node>::get_bf_dependence_max_nodes() {
-	return bf_dependence_max_nodes;
-}
-
-template <NodeType node>
-size_t api<node>::get_log_max_nodes() {
-	return log_max_nodes;
-}
-
-template <NodeType node>
-size_t api<node>::get_ba_decision_pins() {
-	return pack_ba_decision_pins<node>();
-}
-
-template <NodeType node>
-std::span<const typename api<node>::count_limit> api<node>::count_limits() {
-	using a = api<node>;
-	static const count_limit limits[] = {
-		{ "block_max_splits", &a::set_block_max_splits,
-			&a::get_block_max_splits },
-		{ "block_max_rounds", &a::set_block_max_rounds,
-			&a::get_block_max_rounds },
-		{ "cqe_max_clauses", &a::set_cqe_max_clauses,
-			&a::get_cqe_max_clauses },
-		{ "lgrs_max_vars", &a::set_lgrs_max_vars, &a::get_lgrs_max_vars },
-		{ "max_blast_reentry_depth", &a::set_max_blast_reentry_depth,
-			&a::get_max_blast_reentry_depth },
-		{ "block_squeeze_cap", &a::set_block_squeeze_cap,
-			&a::get_block_squeeze_cap },
-		{ "max_def_passes", &a::set_max_def_passes, &a::get_max_def_passes },
-		{ "max_enum_steps", &a::set_max_enum_steps, &a::get_max_enum_steps },
-		{ "max_probe_steps", &a::set_max_probe_steps,
-			&a::get_max_probe_steps },
-		{ "max_rewrite_rounds", &a::set_max_rewrite_rounds,
-			&a::get_max_rewrite_rounds },
-		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
-		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
-		{ "update_time_limit", &a::set_update_time_limit,
-			&a::get_update_time_limit },
-		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
-		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
-		{ "revision_history_steps", &a::set_revision_history_steps,
-			&a::get_revision_history_steps },
-		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
-			&a::get_max_consistency_subsets },
-		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
-		{ "max_cover_products", &a::set_max_cover_products,
-			&a::get_max_cover_products },
-		{ "ltl_max_refinement_rounds", &a::set_ltl_max_refinement_rounds,
-			&a::get_ltl_max_refinement_rounds },
-		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
-			&a::get_ltl_self_check_steps },
-		{ "ltl_strategy_max_states", &a::set_ltl_strategy_max_states,
-			&a::get_ltl_strategy_max_states },
-		{ "ltl_fixed_step_split_max_bits",
-			&a::set_ltl_fixed_step_split_max_bits,
-			&a::get_ltl_fixed_step_split_max_bits },
-		{ "ltl_max_game_aps", &a::set_ltl_max_game_aps,
-			&a::get_ltl_max_game_aps },
-		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
-			&a::get_ltl_window_max_paths },
-		{ "program_set_max_disjuncts", &a::set_program_set_max_disjuncts,
-			&a::get_program_set_max_disjuncts },
-		{ "ltl_max_observations", &a::set_ltl_max_observations,
-			&a::get_ltl_max_observations },
-		{ "ltl_mealy_max_states", &a::set_ltl_mealy_max_states,
-			&a::get_ltl_mealy_max_states },
-		{ "ltl_mealy_max_edges", &a::set_ltl_mealy_max_edges,
-			&a::get_ltl_mealy_max_edges },
-		{ "compile_max_table_edges", &a::set_compile_max_table_edges,
-			&a::get_compile_max_table_edges },
-		{ "compile_build_timeout", &a::set_compile_build_timeout,
-			&a::get_compile_build_timeout },
-		{ "normalize_timeout", &a::set_normalize_timeout,
-			&a::get_normalize_timeout },
-		{ "bf_dependence_max_nodes", &a::set_bf_dependence_max_nodes,
-			&a::get_bf_dependence_max_nodes },
-		{ "log_max_nodes", &a::set_log_max_nodes, &a::get_log_max_nodes },
-		{ "ba_decision_pins", &a::set_ba_decision_pins,
-			&a::get_ba_decision_pins },
-	};
-	return limits;
-}
-
-template <NodeType node>
-void api<node>::set_highlighting(bool highlighting) {
-	pretty_printer_highlighting = highlighting;
-}
-
-// pretty_printer_highlighting above is the tree printer; this is the terminal
-// colour used by diagnostics rendering (idni::TC, term_colors.h).
+// Terminal colour for diagnostics is independent of tree highlighting.
 template <NodeType node>
 void api<node>::set_colors(bool colors) {
 	idni::TC.set(colors);
@@ -768,18 +385,8 @@ void api<node>::set_severity(boost::log::trivial::severity_level level) {
 }
 
 template <NodeType node>
-void api<node>::set_print_types(bool state) {
-	pretty_printer_all_types = state;
-}
-
-template <NodeType node>
 bool api<node>::get_charvar() {
 	return pretty_printer_charvar;
-}
-
-template <NodeType node>
-bool api<node>::get_preprocessing() {
-	return preprocessing;
 }
 
 template <NodeType node>
@@ -808,48 +415,8 @@ bool api<node>::get_pwr_semantic_fallback() {
 }
 
 template <NodeType node>
-bool api<node>::get_ltl_compositional() {
-	return ltl_compositional_param;
-}
-
-template <NodeType node>
-bool api<node>::get_ltl_minimize_strategy() {
-	return ltl_minimize_strategy_param;
-}
-
-template <NodeType node>
-bool api<node>::get_ltl_verify_strategy() {
-	return ltl_verify_strategy_param;
-}
-
-template <NodeType node>
-bool api<node>::get_step_definitional_propagation() {
-	return interpreter<node>::definitional_propagation;
-}
-
-template <NodeType node>
-bool api<node>::get_revision_by_rule() {
-	return interpreter<node>::revision_by_rule;
-}
-
-template <NodeType node>
-bool api<node>::get_indenting() {
-	return pretty_printer_indenting;
-}
-
-template <NodeType node>
 bool api<node>::get_ba_component_factoring() {
 	return pack_ba_component_factoring<node>();
-}
-
-template <NodeType node>
-bool api<node>::get_highlighting() {
-	return pretty_printer_highlighting;
-}
-
-template <NodeType node>
-bool api<node>::get_print_types() {
-	return pretty_printer_all_types;
 }
 
 template <NodeType node>
@@ -1895,41 +1462,27 @@ result<tref> api<node>::boole_normal_form(tref expr) {
 	});
 }
 
+template <NodeType node, bool cnf, bool wff>
+result<tref> reduced_normal_form(tref a) {
+	result<tref> r;
+	TAU_TRY(auto form, (cnf ? to_cnf<node, wff>(a) : to_dnf<node, wff>(a)));
+	TAU_TRY(tref reduced, (reduce<node, cnf>(form)));
+	return r.with_assert_check_value(reduced);
+}
+
 template <NodeType node>
 result<tref> api<node>::dnf(tref expr) {
 	return with_budget<node>([&] {
-		return normal_form<node>(expr,
-			[](tref a) -> result<tref> {
-				result<tref> r;
-				TAU_TRY(auto dn, to_dnf<node>(a));
-				TAU_TRY(tref d, reduce<node>(dn));
-				return r.with_assert_check_value(d);
-			},
-			[](tref a) -> result<tref> {
-				result<tref> r;
-				TAU_TRY(auto dn, (to_dnf<node, false>(a)));
-				TAU_TRY(tref d, reduce<node>(dn));
-				return r.with_assert_check_value(d);
-			}, "DNF");
+		return normal_form<node>(expr, reduced_normal_form<node, false, true>,
+			reduced_normal_form<node, false, false>, "DNF");
 	});
 }
 
 template <NodeType node>
 result<tref> api<node>::cnf(tref expr) {
 	return with_budget<node>([&] {
-		return normal_form<node>(expr,
-			[](tref a) -> result<tref> {
-				result<tref> r;
-				TAU_TRY(auto cn, to_cnf<node>(a));
-				TAU_TRY(tref c, (reduce<node, true>(cn)));
-				return r.with_assert_check_value(c);
-			},
-			[](tref a) -> result<tref> {
-				result<tref> r;
-				TAU_TRY(auto cn, (to_cnf<node, false>(a)));
-				TAU_TRY(tref c, (reduce<node, true>(cn)));
-				return r.with_assert_check_value(c);
-			}, "CNF");
+		return normal_form<node>(expr, reduced_normal_form<node, true, true>,
+			reduced_normal_form<node, true, false>, "CNF");
 	});
 }
 

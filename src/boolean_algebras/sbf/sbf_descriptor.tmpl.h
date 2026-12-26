@@ -28,16 +28,15 @@ inline std::optional<sbf_ba> sbf_codegen_constant(const std::string& text);
 /// The descriptor of the BDD-backed simple Boolean formula algebra (`sbf`).
 template <typename... PackBAs>
 struct ba_descriptor<sbf_ba, node<PackBAs...>>
-	: ba_descriptor_named<ba_descriptor<sbf_ba, node<PackBAs...>>,
-		sbf_ba, node<PackBAs...>>
+	: ba_literal_descriptor<sbf_ba, node<PackBAs...>,
+		parse_sbf<PackBAs...>, literal_incomplete_with<sbf_parser>>,
+	  ba_canonical_ends<sbf_ba, is_sbf_one, is_sbf_zero>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
-	/// The members derived from type_name (ba_descriptor_named).
 	using named = ba_descriptor_named<ba_descriptor, sbf_ba, node_t>;
 	using named::bf_constant;
 
-	/// The type name, `sbf`.
 	static constexpr const char* type_name = "sbf";
 	/// The value order for atomless witness selection, independent of pool ids.
 	static std::weak_ordering witness_order(const sbf_ba& x, const sbf_ba& y) {
@@ -48,13 +47,10 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	/// that variable, in the canonical order of sbf atoms (by name);
 	/// nullopt for a node that is no sbf constant.
 	static std::optional<std::vector<tref>> constant_atoms(tref c) {
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		if (!x.is_ba_constant()) return std::nullopt;
-		auto v = x.get_ba_constant();
-		if (!std::holds_alternative<sbf_ba>(v)) return std::nullopt;
+		const auto f = value_of_constant(c);
+		if (!f) return std::nullopt;
 		std::vector<tref> atoms;
-		for (int_t a : sbf_canonical_atoms(std::get<sbf_ba>(v)))
+		for (int_t a : sbf_canonical_atoms(*f))
 			atoms.push_back(bf_constant(
 				bdd_handle<Bool>::bit(true, lit_var(a))));
 		return atoms;
@@ -83,19 +79,6 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		sbf_charvar = charvar;
 	}
 
-	/// Whether @p x is the BDD true; BDDs are canonical, so this is also
-	/// the semantic answer.
-	static bool is_syntactic_one(const sbf_ba& x) { return is_sbf_one(x); }
-
-	/// Whether @p x is the BDD false.
-	static bool is_syntactic_zero(const sbf_ba& x) { return is_sbf_zero(x); }
-
-	/// Whether @p x is one; always decided, never an error.
-	static result<bool> is_one(const sbf_ba& x) { return result<bool>{is_sbf_one(x)}; }
-
-	/// Whether @p x is zero; always decided, never an error.
-	static result<bool> is_zero(const sbf_ba& x) { return result<bool>{is_sbf_zero(x)}; }
-
 	/// The spelling of the sbf one, `1`.
 	static std::string literal_one(tref) { return "1"; }
 
@@ -110,12 +93,7 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 
 	/// The value of the bf or ba_constant @p c; none when it is no sbf constant.
 	static std::optional<sbf_ba> value_of_constant(tref c) {
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		if (!x.is_ba_constant()) return std::nullopt;
-		const auto v = x.get_ba_constant();
-		const sbf_ba* f = std::get_if<sbf_ba>(&v);
-		return f ? std::optional<sbf_ba>(*f) : std::nullopt;
+		return ba_operand_value<sbf_ba, tau>(c);
 	}
 
 	/// The sbf that is the letter @p name.
@@ -178,29 +156,6 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	/// A bad splitter of one, wrapped as an sbf bf constant.
 	static tref splitter_one(tref) {
 		return bf_constant(sbf_splitter_one());
-	}
-
-	/// @p sym unchanged: sbf has no symbol simplification.
-	static tref simplify_symbol(tref sym) { return simplify_sbf_symbol(sym); }
-
-	/// @p term unchanged: sbf has no term simplification.
-	static result<tref> simplify_term(tref term) { return result<tref>{simplify_sbf_term(term)}; }
-
-	/// Parse @p src as an sbf literal; the type tree argument is ignored.
-	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref)
-	{
-		return parse_sbf<PackBAs...>(src);
-	}
-
-	/**
-	 * @brief `true` when @p src is a truncated sbf literal, not a bad one.
-	 *
-	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
-	 * keeps reading on truncation and stops on a genuine syntax error.
-	 */
-	static bool literal_incomplete(const std::string& src) {
-		return literal_incomplete_with<sbf_parser>(src);
 	}
 
 	/** @brief What a constant of the type is, for a refused one. */
