@@ -390,21 +390,23 @@ std::string mixed_readings_hint(size_t a, size_t b) {
 		+ ")` on both keeps the numbers";
 }
 
+template <NodeType node>
+bool top_needs_literal(tref x) {
+	const auto& t = tree<node>::get(x);
+	return t.is(tree<node>::bf_t) && t.get_ba_type()
+		&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
+}
+
 // The bare `1`s of a tree typed before, at a type that refuses a bare `1`
 // (all ones of int[n]), as the constants they stand for: every `1` of such a
 // type that the inference of @p n then leaves is one the text writes.
 template <NodeType node>
 tref typed_tops_as_constants(tref n) {
 	using tau = tree<node>;
-	auto is_top = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf_t) && t.get_ba_type() != 0
-			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
-	};
-	if (!n || !tau::get(n).find_top(is_top)) return n;
+	if (!n || !tau::get(n).find_top(top_needs_literal<node>)) return n;
 	subtree_map<node, tref> changes;
 	use_hooks_guard<node> hooks_off(false);
-	for (tref x : tau::get(n).select_all(is_top)) {
+	for (tref x : tau::get(n).select_all(top_needs_literal<node>)) {
 		const size_t type = tau::get(x).get_ba_type();
 		auto text = node::ba::one(get_ba_type_tree<node>(type));
 		if (!text.has_value()) continue;
@@ -412,34 +414,6 @@ tref typed_tops_as_constants(tref n) {
 		if (c.has_value() && c.value()) changes.emplace(x, c.value());
 	}
 	return changes.empty() ? n : rewriter::replace<node>(n, changes);
-}
-
-// The refusal of a bare `1` written at a type where it would not be the
-// number one nor the greatest value (int[n]: all ones is -1), with the `1`;
-// nullopt when @p n has none.
-template <NodeType node>
-std::optional<std::pair<tref, std::string>> bare_one_refused(tref n) {
-	using tau = tree<node>;
-	tref bad = tau::get(n).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf_t) && t.get_ba_type() != 0
-			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
-	});
-	if (!bad) return std::nullopt;
-	return std::pair{ bad, pack_bare_one_refusal<node>(
-		tau::get(bad).get_ba_type()) };
-}
-
-// Whether the text of @p n writes a `1` without its type. In a tree typed
-// before, a definition of the session or an entry of the history, each has one.
-template <NodeType node>
-bool writes_bare_one(tref n) {
-	return tree<node>::get(n).find_top([](tref x) {
-		const auto& t = tree<node>::get(x);
-		// the type written with it, as in `1:bv[3]`, is its child
-		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0
-			&& !t.has_child();
-	}) != nullptr;
 }
 
 // The warnings for the bare `1`s of the typed tree @p n that stand where a
@@ -450,9 +424,6 @@ bool writes_bare_one(tref n) {
 template <NodeType node>
 std::vector<std::string> bare_one_notes(tref n) {
 	using tau = tree<node>;
-	auto one = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf) && t.has_child() && t.child_is(tau::bf_t); };
 	auto boolean = [](tref x) {
 		const auto& t = tau::get(x);
 		if (!t.is(tau::bf) || !t.has_child()) return false;
@@ -469,13 +440,12 @@ std::vector<std::string> bare_one_notes(tref n) {
 		const auto& t = tau::get(x);
 		// `1'` is 0, however it is meant
 		if (t.is(tau::bf_neg)) return true;
-		const trefs ch = t.get_children();
-		for (size_t i = 0; i < ch.size(); ++i) {
-			if (!one(ch[i])) continue;
-			if ((t.is(tau::bf_eq) || t.is(tau::bf_neq)) && ch.size() == 2
-				&& boolean(ch[1 - i])) continue;
-			std::string note = pack_bare_one_note<node>(
-				tau::get(ch[i]).get_ba_type());
+		for (tref c : t.children()) {
+			const auto& operand = tau::get(c);
+			if (!operand.is(tau::bf) || !operand.child_is(tau::bf_t)) continue;
+			if ((t.is(tau::bf_eq) || t.is(tau::bf_neq)) && t.children_size() == 2
+				&& boolean(c == t.first() ? t.second() : t.first())) continue;
+			std::string note = pack_bare_one_note<node>(operand.get_ba_type());
 			if (!note.empty() && std::ranges::find(notes, note)
 				== notes.end()) notes.push_back(std::move(note));
 		}
@@ -3055,7 +3025,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	n = second_order::value_names_apart<node>(n);
 	n = functional_binders_apart<node>(n, written);
 	n = typed_tops_as_constants<node>(n);
-	const bool bare_ones = options.diagnostics && writes_bare_one<node>(n);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -3078,7 +3047,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// does not depend on whether the definition or its first use is seen
 	// first. The type is left untyped: this only settles predicate versus
 	// function, the type comes from the definition itself.
-	for (tref bf_ref : tau::get(n).select_all(is<node, tau::bf_ref>))
+	bool bare_ones = false, has_functions = false, has_operators = false;
+	auto term_use = [&](tref x) {
+		const auto& t = tau::get(x);
+		// A written annotation is a child, an inherited type is on the node.
+		if (t.is(tau::bf_t) && !t.get_ba_type() && !t.has_child()) bare_ones = true;
+		if (t.is(tau::ref) || t.is(tau::application)) {
+			has_functions = has_functions || second_order::is_application<node>(x);
+			has_operators = has_operators || second_order::is_operator_call<node>(x);
+		}
+		return t.is(tau::bf_ref);
+	};
+	for (tref bf_ref : tau::get(n).select_all(term_use))
 		if (tref ref = unwrap_to_ref<node>(bf_ref); ref)
 			available_function_symbols.try_emplace(
 				get_rr_sig<node>(ref),
@@ -3148,11 +3128,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
-	// most formulas have no function to look for where a scope closes
-	const bool has_functions = tau::get(n).find_top(
-		second_order::is_application<node>) != nullptr;
-	const bool has_operators = tau::get(n).find_top(
-		second_order::is_operator_call<node>) != nullptr;
 	// The arguments of applications of functions: unlike those of a call they
 	// have the type of the term around them and are typed with it.
 	std::unordered_set<tref> application_args;
@@ -3858,14 +3833,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
-	if (auto bad = bare_one_refused<node>(new_n)) {
-		if (options.diagnostics)
-			options.diagnostics->error(code::type_error, bad->second);
-		else LOG_ERROR << bad->second << "\n";
+	if (tref bad = tau::get(new_n).find_top(top_needs_literal<node>)) {
+		auto msg = pack_bare_one_refusal<node>(tau::get(bad).get_ba_type());
+		if (options.diagnostics) options.diagnostics->error(code::type_error, msg);
+		else LOG_ERROR << msg << "\n";
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
-	if (bare_ones) for (const std::string& note : bare_one_notes<node>(new_n))
+	if (options.diagnostics && bare_ones) for (const auto& note : bare_one_notes<node>(new_n))
 		if (std::ranges::none_of(options.diagnostics->nodes(),
 			[&](const auto& said) {
 				return options.diagnostics->str(said.key) == note; }))
