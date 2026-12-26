@@ -205,12 +205,12 @@ add_multiline_repl_test(ltl_temporal-once_in_lookback_clause_run
 	"reads? before step 0"
 	STDIN "run 4 steps always (o2[t]:bv[1] = o2[t-1]:bv[1] && ((once (i1[t]:bv[1] = 1)) -> o1[t]:bv[1] = 1) && ((!(once (i1[t]:bv[1] = 1))) -> o1[t]:bv[1] = 0)).\\n1\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault" REQUIRES ltlsynt bv)
-# `once` holds through the warm-up step o3[0] = 1 that the lookback leaves
-# free: realizable says so, and the run plays it.
+# o3 is 0 at every step, so `once` fails at step 0 whatever o2[t-1] is there:
+# the run says so, as sat does, and does not ask for a guard.
 add_multiline_repl_test(ltl_temporal-once_through_warm_up_step_runs
-	"reads? before step 0|unsat"
+	"not executable: it is unrealizable"
 	STDIN "run 3 steps always (o2[t]:bv[1] = o2[t-1]:bv[1] && o3[t]:bv[1] = 0 && (once (o3[t]:bv[1] = 1))).\\nq\\nq\\n"
-	FAIL_REGEX "o3\\[0\\] :=|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	FAIL_REGEX "o3\\[0\\] :=|before step 0|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 
 # A formula without a future operator speaks of step 0 only (no implicit
 # always), and `valid` reads it so under its negation: at step 0 `H` and `O`
@@ -648,19 +648,19 @@ add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 # lookback leaves i3 unread, and for i2 and i3 at each later step. Before:
 # "not executable: no strategy was synthesised".
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
-	"reads? before step 0|Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
+	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
 	STDIN "run 3 steps ${_hidden_win}.\\n1\\n0\\n1\\n0\\n1\\nq\\nq\\n"
-	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Assertion|Segmentation fault"
+	FAIL_REGEX "unrealizable|unsat|not executable|before step 0|UNKNOWN|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
-# The same clause beside an output that must copy i2 from step 1 on, where
-# the lookback starts the always part: the system's testers still lose, and
+# The same clause beside an output that must copy i2: the system's testers
+# still lose, and
 # the strategy of the hidden ones has to read the right stream. i2 and i3
 # differ at steps 1 and 2, so o1 = 0 then 1 shows that it reads i2, and
 # neither i3 nor the hidden tester in its place; a constant output fails
 # too. Before: "not executable: no strategy was synthesised", and with the
 # default self-check, `realizable` gave the internal error. Every statement
 # starts at step 0, where i2[t-1] reads a missing sample under O. The clause
-# holds on every run, so realizable is T; run refuses the read and takes no step.
+# holds on every run whatever that sample is, so realizable is T and the run plays.
 set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])")
 add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	"realizable ${_hidden_win_copy}"
@@ -668,21 +668,21 @@ add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	FAIL_REGEX "%1: F|read before step 0|UNKNOWN|not supported|contradicts itself|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
-	"reads? before step 0"
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 1\n"
 	STDIN "run 3 steps ${_hidden_win_copy}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
-	FAIL_REGEX "unrealizable|unsat|UNKNOWN|o1\\[[0-9]+\\] := |Assertion|Segmentation fault"
+	FAIL_REGEX "unrealizable|unsat|UNKNOWN|before step 0|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 # The same clause beside an output that copies an uninterpreted constant:
 # the values of the constants come from the game the run plays, the one of
 # the testers hidden from the system, which is won for every value, while
-# the system's testers lose. o1 has the one value at steps 1 and 2. Before:
+# the system's testers lose. o1 has the one value at every step. Before:
 # "UNKNOWN: the values of the uninterpreted constants ... could not be
-# computed". From step 0 it is refused, as the clause above.
+# computed".
 set(_hidden_win_constant "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = <:c>:bv[1])")
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_constant
-	"reads? before step 0"
+	"o1\\[0\\] := (0\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 0|1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1)\n"
 	STDIN "run 3 steps ${_hidden_win_constant}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
-	FAIL_REGEX "unrealizable|unsat|UNKNOWN|o1\\[[0-9]+\\] := |Assertion|Segmentation fault"
+	FAIL_REGEX "unrealizable|unsat|UNKNOWN|before step 0|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 # Control: the exact game of a past tester over an input's future that is
 # lost for every value of the constant still refutes the run.
