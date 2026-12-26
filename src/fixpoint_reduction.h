@@ -52,6 +52,7 @@
 #include <optional>
 #include <set>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -153,9 +154,7 @@ public:
 		size_t first_work = verdict_work)
 		: l_(letters), longest_(longest), first_work_(first_work)
 	{
-		false_ = letter(0), true_ = letter(1);
-		bottom_ = make_expr({ junction::none, false, about::event, 0, {} });
-		top_ = make_expr({ junction::none, true, about::event, 0, {} });
+		for (int value : { false_, true_ }) statement(f_[letter(value)]);
 	}
 
 	/// The first work for a verdict, and for a program: the game of a stronger
@@ -397,15 +396,15 @@ private:
 
 	// ── formulas ─────────────────────────────────────────────────────────
 
-	// the last two read the future in an operand, up to followed();
+	// since_ahead and trigger_ahead read the future until followed();
 	// now and before are a since of a clause and its value one step back,
 	// by the number of its flag
 	enum class op { letter, fixed, neg, conj, disj, since, prev, now, before,
-		until, weak, since_ahead, trigger_ahead };
+		until, weak, since_ahead, trigger_ahead, event, recurrence, start };
 	struct formula {
 		op k;
 		int a, b;
-		bool operator==(const formula&) const = default;
+		auto operator<=>(const formula&) const = default;
 	};
 	struct formula_hash {
 		size_t operator()(const formula& f) const {
@@ -419,7 +418,7 @@ private:
 	int_vector<bool> past_;
 	std::unordered_map<formula, int, formula_hash> formula_ids_;
 	std::map<int, int> neg_; // of the untils
-	int false_ = 0, true_ = 0;
+	static constexpr int false_ = 0, true_ = 1;
 
 	bool is_past(int x) const { return past_[x]; }
 	int make(const formula& f) {
@@ -445,8 +444,7 @@ private:
 	// flat and sorted, its letters one, those over fixed steps one for each last
 	// step they read, no operand another one implies
 	int join(op k, int x, int y) {
-		const int unit = k == op::conj ? true_ : false_;
-		const int zero = k == op::conj ? false_ : true_;
+		const int unit = k == op::conj, zero = !unit;
 		if (x == zero || y == zero) return zero;
 		if (x == unit || x == y) return y;
 		if (y == unit) return x;
@@ -455,11 +453,10 @@ private:
 		return join(k, all);
 	}
 	int join(op k, const std::set<int>& all) {
-		const int unit = k == op::conj ? true_ : false_;
-		const int zero = k == op::conj ? false_ : true_;
+		const int unit = k == op::conj, zero = !unit;
 		const op other = k == op::conj ? op::disj : op::conj;
 		std::set<int> xs;
-		int value = k == op::conj ? 1 : 0;
+		int value = unit;
 		auto joined_with = [&](int a, int b) {
 			return k == op::conj ? l_.conj(a, b) : l_.disj(a, b); };
 		std::map<int, int> at_step;
@@ -587,71 +584,58 @@ private:
 		return f_[x].k == op::until && f_[x].a == true_;
 	}
 
-	// ── expressions over literals, by number ─────────────────────────────
-
-	enum class junction { none, literal, all, any };
-	enum class about { event, recurrence, start };
-	struct expr {
-		junction j;
-		bool holds;             // of a literal; the value of none
-		about k;
-		int of;                 // the past formula, once placed the row
-		std::vector<int> parts; // sorted
-		auto key() const { return std::tie(j, holds, k, of, parts); }
-		bool operator<(const expr& o) const { return key() < o.key(); }
+	// Statements use the same formulas, numbered separately so a row never
+	// counts as work on a past formula. Keep all operands of a connective
+	// together: deciding one event should not build every prefix again.
+	struct flat : formula {
+		std::vector<int> parts;
+		auto operator<=>(const flat&) const = default;
 	};
-	int_vector<expr> e_;
-	std::map<expr, int> expr_ids_;
-	int bottom_ = 0, top_ = 0;
-
-	int make_expr(const expr& e) {
-		auto [it, fresh] = expr_ids_.try_emplace(e, (int) e_.size());
-		if (fresh) e_.push_back(e);
+	int_vector<flat> e_;
+	std::map<flat, int> statements_;
+	int statement(formula f, std::vector<int> parts = {}) {
+		auto [it, fresh] = statements_.try_emplace(flat{ f, std::move(parts) },
+			(int) e_.size());
+		if (fresh) e_.push_back(it->first);
 		return it->second;
 	}
-	int literal(about k, int of) {
-		return make_expr({ junction::literal, true, k, of, {} });
+	// a is the past formula (once placed, the row), b its required truth
+	int literal(op k, int of) { return statement({ k, of, true }); }
+	int past_literal(op k, int p) {
+		return p == false_ || p == true_ ? p : literal(k, p);
 	}
-	int past_literal(about k, int p) {
-		return p == false_ ? bottom_ : p == true_ ? top_ : literal(k, p);
-	}
-	std::map<int, int> negated_; // of the connectives, which share operands
+	std::map<int, int> negated_;
 	int negated(int e) {
-		if (e == top_) return bottom_;
-		if (e == bottom_) return top_;
-		expr x = e_[e];
-		if (x.j == junction::literal)
-			return x.holds = !x.holds, make_expr(x);
-		if (auto it = negated_.find(e); it != negated_.end())
-			return it->second;
-		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(negated(p));
-		const int n = joined(x.j == junction::all ? junction::any
-			: junction::all, parts);
-		return negated_[e] = n;
+		const formula x = e_[e];
+		if (x.k == op::letter) return !e;
+		if (x.k >= op::event) return statement({ x.k, x.a, !x.b });
+		if (auto it = negated_.find(e); it != negated_.end()) return it->second;
+		return negated_[e] = join_each(x.k == op::conj ? op::disj : op::conj,
+			e_[e].parts, [&](int p) { return negated(p); });
 	}
-	int joined(junction j, const std::vector<int>& xs) {
-		const int unit = j == junction::all ? top_ : bottom_;
-		const int zero = j == junction::all ? bottom_ : top_;
+	int join(op k, const std::vector<int>& xs) {
+		const int unit = k == op::conj, zero = !unit;
 		std::set<int> out;
 		for (int x : xs) {
 			if (x == zero) return zero;
 			if (x == unit) continue;
-			if (e_[x].j == j) out.insert(e_[x].parts.begin(),
-				e_[x].parts.end());
+			if (e_[x].k == k) out.insert(e_[x].parts.begin(), e_[x].parts.end());
 			else out.insert(x);
 		}
-		for (int x : out) if (e_[x].j == junction::literal && e_[x].holds
+		for (int x : out) if (e_[x].k >= op::event && e_[x].b
 			&& out.contains(negated(x))) return zero;
 		if (out.empty()) return unit;
 		if (out.size() == 1) return *out.begin();
-		return make_expr({ j, true, about::event, 0,
-			{ out.begin(), out.end() } });
+		return statement({ k, -1, -1 }, { out.begin(), out.end() });
 	}
-	int all(const std::vector<int>& xs) { return joined(junction::all, xs); }
-	int any(const std::vector<int>& xs) { return joined(junction::any, xs); }
+	int join_each(op k, std::vector<int> parts, auto change) {
+		for (int& p : parts) p = change(p);
+		return join(k, parts);
+	}
+	int all(const std::vector<int>& xs) { return join(op::conj, xs); }
+	int any(const std::vector<int>& xs) { return join(op::disj, xs); }
 	void literals(int e, std::vector<int>& out) const {
-		if (e_[e].j == junction::literal) out.push_back(e);
+		if (e_[e].k >= op::event) out.push_back(e);
 		for (int p : e_[e].parts) literals(p, out);
 	}
 
@@ -675,18 +659,18 @@ private:
 	};
 	template <typename F>
 	int once(found& of, int x, F describe) {
-		if (stopped()) return bottom_;
+		if (stopped()) return false_;
 		if (auto it = of.known.find(x); it != of.known.end())
 			return it->second;
 		if (depth_ > 0 ? of.no_rule.contains(x)
 			: of.too_long.contains(x) && of.too_long.at(x) >= most_)
-				return no_rule(bottom_);
+				return no_rule(false_);
 		const int e = describe();
 		if (!no_rule_) return of.known[x] = e;
-		if (spent()) return bottom_;
+		if (spent()) return false_;
 		if (depth_ > 0) of.no_rule.insert(x);
 		else of.too_long[x] = most_;
-		return bottom_;
+		return false_;
 	}
 	found events_, recurrences_, at_starts_;
 
@@ -758,7 +742,7 @@ private:
 	template <typename V>
 	int by_constant(int x, V value) {
 		const int c = constant_in(x);
-		if (c < 0) return no_rule(bottom_);
+		if (c < 0) return no_rule(false_);
 		const int v = constant_value(c);
 		return any({ all({ v, value(replaced(x, c, true_)) }),
 			all({ negated(v), value(replaced(x, c, false_)) }) });
@@ -896,7 +880,7 @@ private:
 	}
 	int event_by_rule(const cube& c) {
 		tick();
-		if (c.past == false_) return bottom_;
+		if (c.past == false_) return false_;
 		// invariant: the past formula held from the event on; todo: the
 		// clauses held from there on that are not read yet
 		int invariant = true_;
@@ -950,16 +934,16 @@ private:
 				return any({ all({ recurs, with(true_) }),
 					with(disj(held, until_(true_, conj(goal, held)))) });
 			}
-			if (waits) return no_rule(bottom_);
+			if (waits) return no_rule(false_);
 			return with(disj(always_(past), until_(past, always)));
 		}
-		if (invariant == false_) return bottom_;
+		if (invariant == false_) return false_;
 		if (c.until.empty()) {
 			if (invariant == true_)
-				return past_literal(about::event, c.past);
+				return past_literal(op::event, c.past);
 			// some event has the invariant from it on: from some step
 			// on, the last event is served without a break
-			return negated(past_literal(about::recurrence, neg(since_(
+			return negated(past_literal(op::recurrence, neg(since_(
 				invariant, conj(invariant, c.past)))));
 		}
 		const int held = always_(invariant);
@@ -967,7 +951,7 @@ private:
 			c.until.end(), [&](const auto& u) { return u.first != true_; }))
 		{
 			auto one = first_two_untils(c.until);
-			if (no_rule_) return bottom_;
+			if (no_rule_) return false_;
 			std::vector<until_t> rest(c.until.begin() + 2, c.until.end());
 			return event_of(conj(formula_of(c.past, {}, rest),
 				conj(held, until_(one.first, one.second))));
@@ -1069,7 +1053,7 @@ private:
 	}
 	int recurrence_by_rule(const cube& c) {
 		tick();
-		if (c.past == false_) return bottom_;
+		if (c.past == false_) return false_;
 		std::vector<int> out;
 		for (int b : c.always)
 			out.push_back(negated(recurrence_of(neg(b))));
@@ -1078,12 +1062,12 @@ private:
 			if (u.first == true_) out.push_back(recurrence_of(u.second));
 			else us.push_back(u);
 		if (us.empty()) {
-			out.push_back(past_literal(about::recurrence, c.past));
+			out.push_back(past_literal(op::recurrence, c.past));
 			return all(out);
 		}
 		if (us.size() > 1) {
 			const auto one = first_two_untils(us);
-			if (no_rule_) return bottom_;
+			if (no_rule_) return false_;
 			us.erase(us.begin(), us.begin() + 2);
 			us.push_back(one);
 			out.push_back(recurrence_of(formula_of(c.past, {}, us)));
@@ -1103,7 +1087,7 @@ private:
 			// each q ends the waits before it
 			if (is_past(p)) {
 				const int wait = conj(p, neg(q));
-				out.push_back(past_literal(about::recurrence, conj(q,
+				out.push_back(past_literal(op::recurrence, conj(q,
 					disj(c.past, prev(since_(wait,
 						conj(wait, c.past)))))));
 			} else out.push_back(recurrence_of(conj(q,
@@ -1137,7 +1121,7 @@ private:
 	}
 	int at_start_by_rule(int x) {
 		const formula f = f_[x];
-		if (is_past(x)) return past_literal(about::start, x);
+		if (is_past(x)) return past_literal(op::start, x);
 		if (f.k == op::conj)
 			return all({ at_start(f.a), at_start(f.b) });
 		if (f.k == op::disj)
@@ -1180,7 +1164,7 @@ private:
 	// are left where they take far more work than following the whole.
 	template <typename R, typename F>
 	int or_tracked(R by_rule, F tracked) {
-		if (no_rule_) return bottom_;
+		if (no_rule_) return false_;
 		const size_t outer = most_work_;
 		if (depth_ == 0 && worked() + some_work < outer)
 			most_work_ = worked() + some_work;
@@ -1188,12 +1172,12 @@ private:
 		int e = by_rule();
 		--depth_;
 		most_work_ = outer;
-		if (!no_rule_ || depth_ > 0) return no_rule_ ? bottom_ : e;
+		if (!no_rule_ || depth_ > 0) return no_rule_ ? false_ : e;
 		no_rule_ = false;
 		if (most_ != no_limit) return shorter(by_rule, tracked, most_);
 		for (size_t most = 16;; most *= 2) {
 			e = shorter(by_rule, tracked, most);
-			if (spent()) return no_rule(bottom_);
+			if (spent()) return no_rule(false_);
 			if (!std::exchange(no_rule_, false)) return e;
 		}
 	}
@@ -1216,7 +1200,7 @@ private:
 		const auto parts = within(by_rule, whole
 			? std::min(most, flags_of(*whole)) : most,
 			some_work + 64 * (worked() - before));
-		if (!parts) return whole ? *whole : no_rule(bottom_);
+		if (!parts) return whole ? *whole : no_rule(false_);
 		const size_t flags = flags_of(*parts);
 		if (!whole) whole = within(tracked, flags);
 		return whole && flags_of(*whole) <= flags ? *whole : *parts;
@@ -1229,7 +1213,7 @@ private:
 	size_t flags_of(int e) const {
 		std::vector<int> todo;
 		literals(e, todo);
-		for (int& x : todo) x = e_[x].of;
+		for (int& x : todo) x = e_[x].a;
 		return flags_in(std::move(todo));
 	}
 	size_t flags_in(int x) const { return flags_in(std::vector<int>{ x }); }
@@ -1256,18 +1240,18 @@ private:
 	int recurrence_tracked(int x) {
 		if (auto it = recurrences_tracked_.find(x);
 			it != recurrences_tracked_.end()) return it->second;
-		const int e = no_rule_ ? bottom_ : recurrence_by_cases(x);
-		return no_rule_ ? bottom_ : recurrences_tracked_[x] = e;
+		const int e = no_rule_ ? false_ : recurrence_by_cases(x);
+		return no_rule_ ? false_ : recurrences_tracked_[x] = e;
 	}
 	int at_start_tracked(int x) {
 		if (auto it = starts_tracked_.find(x); it != starts_tracked_.end())
 			return it->second;
-		const int e = no_rule_ ? bottom_ : at_start_by_cases(x);
-		return no_rule_ ? bottom_ : starts_tracked_[x] = e;
+		const int e = no_rule_ ? false_ : at_start_by_cases(x);
+		return no_rule_ ? false_ : starts_tracked_[x] = e;
 	}
 	int recurrence_by_cases(int x) {
 		auto recurs = [&](int y) { return recurrence_tracked(y); };
-		if (is_past(x)) return past_literal(about::recurrence, x);
+		if (is_past(x)) return past_literal(op::recurrence, x);
 		if (f_[x].k == op::disj) {
 			std::set<int> parts;
 			operands(op::disj, x, parts);
@@ -1286,23 +1270,23 @@ private:
 		// one x after another, each from the step after the last was met
 		const auto asked = after_step(until_(true_, x));
 		const auto open = disjunctions(asked);
-		if (no_rule_) return bottom_;
+		if (no_rule_) return false_;
 		int waits = false_;
 		for (const auto& [d, flag] : open) waits = disj(waits, prev(flag));
 		follow(open, asked, neg(waits), true_);
 		int met = true_;
 		for (const auto& [d, flag] : open) met = conj(met, neg(flag));
-		return past_literal(about::recurrence, met);
+		return past_literal(op::recurrence, met);
 	}
 	int at_start_by_cases(int x) {
 		auto start = [&](int y) { return at_start_tracked(y); };
-		if (is_past(x)) return past_literal(about::start, x);
+		if (is_past(x)) return past_literal(op::start, x);
 		if (f_[x].k == op::conj || f_[x].k == op::disj) {
 			std::set<int> parts;
 			operands(f_[x].k, x, parts);
 			std::vector<int> es;
 			for (int y : parts) es.push_back(start(y));
-			return f_[x].k == op::conj ? all(es) : any(es);
+			return join(f_[x].k, es);
 		}
 		if (constant_in(x) >= 0) return by_constant(x, start);
 		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c, start);
@@ -1330,12 +1314,12 @@ private:
 		}
 		const auto asked = after_step(x);
 		const auto open = disjunctions(asked);
-		if (no_rule_) return bottom_;
+		if (no_rule_) return false_;
 		follow(open, asked, neg(prev(true_)), true_);
 		if (find(x, op::weak) < 0) {
 			int met = true_;
 			for (const auto& [d, flag] : open) met = conj(met, neg(flag));
-			return past_literal(about::event, met);
+			return past_literal(op::event, met);
 		}
 		// from some step on the weak untils alone hold: `run` while those
 		// asked at one step do, else those of the next step are tried
@@ -1346,7 +1330,7 @@ private:
 			add(tried, weak, flag);
 		}
 		auto held = disjunctions(tried);
-		if (no_rule_) return bottom_;
+		if (no_rule_) return false_;
 		const std::set<int> nothing;
 		const int run = held.contains(nothing) ? held.at(nothing)
 			: make_flag();
@@ -1361,7 +1345,7 @@ private:
 			none == tried.end() ? true_ : neg(none->second)));
 		tried.erase(nothing);
 		follow(held, tried, neg(before), before, run);
-		return negated(past_literal(about::recurrence, neg(run)));
+		return negated(past_literal(op::recurrence, neg(run)));
 	}
 	// The value of x is read at one step, the first with `over`, off the
 	// disjunctions still open there: one with a weak until holds. They are
@@ -1369,15 +1353,15 @@ private:
 	// takes fewer flags.
 	std::map<std::array<int, 3>, int> at_ends_;
 	int at_end(int x, int over, int runs) {
-		if (is_past(x)) return past_literal(about::start, x);
+		if (is_past(x)) return past_literal(op::start, x);
 		const std::array<int, 3> key{ x, over, runs };
 		if (auto it = at_ends_.find(key); it != at_ends_.end())
 			return it->second;
 		const int e = at_end_new(x, over, runs);
-		return no_rule_ || spent() ? no_rule(bottom_) : at_ends_[key] = e;
+		return no_rule_ || spent() ? no_rule(false_) : at_ends_[key] = e;
 	}
 	int at_end_new(int x, int over, int runs) {
-		auto met = [&](int value) { return past_literal(about::event,
+		auto met = [&](int value) { return past_literal(op::event,
 			conj(conj(over, runs), value)); };
 		const op k = f_[x].k;
 		if (k == op::conj || k == op::disj) {
@@ -1395,7 +1379,7 @@ private:
 				read = true;
 			}
 			if (read) es.push_back(met(value));
-			return k == op::conj ? all(es) : any(es);
+			return join(k, es);
 		}
 		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c,
 			[&](int y) { return at_end(y, over, runs); });
@@ -1438,7 +1422,7 @@ private:
 	}
 	template <typename V>
 	int by_fixed(int x, int c, V value) {
-		const int v = past_literal(about::start, c);
+		const int v = past_literal(op::start, c);
 		return any({ all({ v, value(with_fixed(x, c, true_)) }),
 			all({ negated(v), value(with_fixed(x, c, false_)) }) });
 	}
@@ -1837,9 +1821,9 @@ private:
 			literals(exprs_[i], ls);
 			at.insert({ start, start + 1 });
 			for (int l : ls) {
-				if (e_[l].k == about::start)
+				if (e_[l].k == op::start)
 					first_steps_ = std::max(first_steps_, start + 1);
-				each_node(e_[l].of, nodes, [&](int x) {
+				each_node(e_[l].a, nodes, [&](int x) {
 					const formula f = f_[x];
 					if (f.k != op::letter && f.k != op::fixed) return;
 					l_.changes(f.a, at);
@@ -1867,15 +1851,14 @@ private:
 	int_vector<flag> flags_;
 	std::map<std::pair<int, int>, int> flag_ids_; // since, first step
 
-	int row_literal(about k, const int_vector<int>& row) {
-		if (k == about::recurrence) {
-			if (row.back() == false_) return bottom_;
-			if (row.back() == true_) return top_;
+	int row_literal(op k, const int_vector<int>& row) {
+		if (k == op::recurrence) {
+			if (row.back() == false_ || row.back() == true_) return row.back();
 		} else {
 			if (std::find(row.begin(), row.end(), true_) != row.end())
-				return top_;
+				return true_;
 			if (std::all_of(row.begin(), row.end(),
-				[&](int x) { return x == false_; })) return bottom_;
+				[&](int x) { return x == false_; })) return false_;
 		}
 		auto [it, fresh] = row_ids_.try_emplace(row, (int) rows_.size());
 		if (fresh) rows_.push_back(row);
@@ -1993,7 +1976,7 @@ private:
 	std::map<int, int> placed_fixed_;
 	int placed_fixed(int x) {
 		// comparisons of one step, joined, can hold always or never
-		if (x == true_ || x == false_) return x == true_ ? top_ : bottom_;
+		if (x == true_ || x == false_) return x;
 		if (auto it = placed_fixed_.find(x); it != placed_fixed_.end())
 			return it->second;
 		tick();
@@ -2002,11 +1985,11 @@ private:
 		if (f.k == op::fixed) {
 			int_vector<int> row(from_.size(), false_);
 			row[number_of(l_.fixed_step(f.a))] = letter(l_.fixed_instance(f.a));
-			e = row_literal(about::event, row);
+			e = row_literal(op::event, row);
 		} else if (f.k == op::neg) e = negated(placed_fixed(f.a));
 		else {
 			const int a = placed_fixed(f.a), b = placed_fixed(f.b);
-			e = f.k == op::conj ? all({ a, b }) : any({ a, b });
+			e = join(f.k, std::vector{ a, b });
 		}
 		return placed_fixed_[x] = e;
 	}
@@ -2024,9 +2007,9 @@ private:
 		return { k == op::conj ? op::disj : op::conj, turned };
 	}
 	std::map<std::array<int, 3>, int> placed_;
-	int placed(about k, int p, int start) {
-		if (refused_ || p == false_) return bottom_;
-		if (p == true_) return top_;
+	int placed(op k, int p, int start) {
+		if (refused_ || p == false_) return false_;
+		if (p == true_) return true_;
 		if (over_fixed(p)) return placed_fixed(p);
 		const std::array<int, 3> key{ static_cast<int>(k), p, start };
 		if (auto it = placed_.find(key); it != placed_.end())
@@ -2061,7 +2044,7 @@ private:
 	// The parts over fixed steps have one value for the whole trace: they
 	// stand outside where they are operands. Others are recalled, each by one flag,
 	// where the statement starts no earlier, and else are told by cases.
-	int placed_beside_fixed(about k, int p, int start) {
+	int placed_beside_fixed(op k, int p, int start) {
 		const auto [o, xs] = opened(p);
 		if (o == op::conj || o == op::disj) {
 			std::vector<int> es;
@@ -2075,7 +2058,7 @@ private:
 			if (!es.empty()) {
 				if (!rest.empty())
 					es.push_back(placed(k, join(o, rest), start));
-				return o == op::conj ? all(es) : any(es);
+				return join(o, es);
 			}
 		}
 		if (fixed_by(p, start)) return placed_moving(k, rebuilt(p, [&](int y) {
@@ -2102,28 +2085,25 @@ private:
 			all({ negated(v),
 				placed(k, with_fixed(p, c, false_), start) }) });
 	}
-	int placed_moving(about k, int p, int start) {
+	int placed_moving(op k, int p, int start) {
 		int_vector<int> row(from_.size(), false_);
 		const int first = number_of(start);
-		const int from = k == about::recurrence ? last_ : first;
-		const int to = k == about::start ? first : last_;
+		const int from = k == op::recurrence ? last_ : first;
+		const int to = k == op::start ? first : last_;
 		for (int i = from; i <= to; ++i) {
 			tick();
 			const auto [v, at] = read_at(p, i, start);
 			row[at] = disj(row[at], v);
 		}
-		return row_literal(k == about::recurrence ? k : about::event, row);
+		return row_literal(k == op::recurrence ? k : op::event, row);
 	}
 	int placed(int e, int start) {
-		const expr x = e_[e];
-		if (x.j == junction::none) return e;
-		if (x.j == junction::literal) {
-			const int v = placed(x.k, x.of, start);
-			return x.holds ? v : negated(v);
-		}
-		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(placed(p, start));
-		return joined(x.j, parts);
+		const formula x = e_[e];
+		if (x.k == op::letter) return e;
+		if (x.k < op::event) return join_each(x.k, e_[e].parts,
+			[&](int p) { return placed(p, start); });
+		const int v = placed(x.k, x.a, start);
+		return x.b ? v : negated(v);
 	}
 	// @p c with the clauses of a connective that start and end together as one
 	// clause: the end is one step, so what they say of it is one event.
@@ -2166,8 +2146,8 @@ private:
 			return placed(exprs_[c.clause], starts_[c.clause].start);
 		std::vector<int> parts;
 		for (const auto& p : c.of) parts.push_back(placed(p));
-		return joined(c.k == clause_expr::kind::all ? junction::all
-			: junction::any, parts);
+		return join(c.k == clause_expr::kind::all ? op::conj
+			: op::disj, parts);
 	}
 	// events of a disjunction as one event, the same of recurrences, and of
 	// their negations in a conjunction
@@ -2179,30 +2159,28 @@ private:
 		return merged_[e] = m;
 	}
 	int merged_new(int e) {
-		const expr x = e_[e];
-		if (x.j != junction::all && x.j != junction::any) return e;
-		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(merged(p));
-		const int j = joined(x.j, parts);
-		if (e_[j].j != x.j) return j;
-		const bool holds = x.j == junction::any;
-		std::map<about, int_vector<int>> rows;
+		const op k = e_[e].k;
+		if (e_[e].parts.empty()) return e;
+		const int j = join_each(k, e_[e].parts, [&](int p) { return merged(p); });
+		if (e_[j].k != k) return j;
+		const bool holds = k == op::disj;
+		std::map<op, int_vector<int>> rows;
 		std::vector<int> out;
 		for (int p : e_[j].parts) {
-			const expr y = e_[p];
-			if (y.j != junction::literal || y.holds != holds) {
+			const formula y = e_[p];
+			if (y.k < op::event || y.b != holds) {
 				out.push_back(p);
 				continue;
 			}
-			auto [it, fresh] = rows.try_emplace(y.k, rows_[y.of]);
+			auto [it, fresh] = rows.try_emplace(y.k, rows_[y.a]);
 			if (!fresh) for (size_t t = 0; t < it->second.size(); ++t)
-				it->second[t] = disj(it->second[t], rows_[y.of][t]);
+				it->second[t] = disj(it->second[t], rows_[y.a][t]);
 		}
-		for (const auto& [k, row] : rows) {
-			const int v = row_literal(k, row);
+		for (const auto& [kind, row] : rows) {
+			const int v = row_literal(kind, row);
 			out.push_back(holds ? v : negated(v));
 		}
-		return joined(x.j, out);
+		return join(k, out);
 	}
 
 	// An expression that many events decide one after the other has a vertex for
@@ -2210,15 +2188,15 @@ private:
 	// that o1 took. With the flags in bits it is one recurrence, of what it says when
 	// no event but those so far comes: that stays as it is once the last one has come.
 	int events_in_flags(int e) {
-		const expr x = e_[e];
-		if (x.j != junction::all && x.j != junction::any) return e;
+		const flat x = e_[e];
+		if (x.parts.empty()) return e;
 		std::vector<int> events, rest;
 		size_t many = 0;
 		for (int p : x.parts) {
 			std::vector<int> ls;
 			literals(p, ls);
 			if (std::all_of(ls.begin(), ls.end(), [&](int l) {
-				return e_[l].k == about::event; }))
+				return e_[l].k == op::event; }))
 					events.push_back(p), many += ls.size();
 			else rest.push_back(events_in_flags(p));
 		}
@@ -2226,24 +2204,24 @@ private:
 			rest.insert(rest.end(), events.begin(), events.end());
 		else {
 			int_vector<int> row(from_.size(), false_);
-			row.back() = so_far(joined(x.j, events));
-			rest.push_back(row_literal(about::recurrence, row));
+			row.back() = so_far(join(x.k, events));
+			rest.push_back(row_literal(op::recurrence, row));
 		}
-		return joined(x.j, rest);
+		return join(x.k, rest);
 	}
 	// What an expression over events says when none but those so far comes.
 	int so_far(int e) {
-		const expr x = e_[e];
-		if (x.j == junction::none) return x.holds ? true_ : false_;
-		if (x.j == junction::literal) {
-			auto [it, fresh] = came_.try_emplace(x.of, (int) flags_.size());
+		const flat& x = e_[e];
+		if (x.k == op::letter) return e;
+		if (x.k >= op::event) {
+			auto [it, fresh] = came_.try_emplace(x.a, (int) flags_.size());
 			if (fresh) flags_.push_back(
-				{ int_vector<int>(from_.size(), true_), rows_[x.of] });
+				{ int_vector<int>(from_.size(), true_), rows_[x.a] });
 			const int came = make({ op::now, it->second, -1 });
-			return x.holds ? came : neg(came);
+			return x.b ? came : neg(came);
 		}
-		int out = x.j == junction::all ? true_ : false_;
-		for (int p : x.parts) out = x.j == junction::all
+		int out = x.k == op::conj ? true_ : false_;
+		for (int p : x.parts) out = x.k == op::conj
 			? conj(out, so_far(p)) : disj(out, so_far(p));
 		return out;
 	}
@@ -2261,7 +2239,7 @@ private:
 		return a;
 	}
 	std::optional<reduced_arena> made_of(const clause_expr& c) {
-		exprs_.assign(starts_.size(), bottom_);
+		exprs_.assign(starts_.size(), false_);
 		std::set<int> used;
 		clauses_in(c, used);
 		for (int i : used) {
@@ -2559,48 +2537,38 @@ private:
 		to.insert(to.end(), from.begin(), from.end());
 	}
 	// a literal of an expression, its value left out
-	using subject = std::pair<about, int>;
-	// e with a literal decided, or renamed to another row
+	using subject = std::pair<op, int>;
+	// Replace a subject by its verdict or by the first row at its vertex.
 	std::map<std::tuple<int, subject, int>, int> decided_, renamed_;
-	int decided(int e, const subject& l, bool value) {
-		const expr x = e_[e];
-		if (x.j == junction::none) return e;
-		if (x.j == junction::literal) return subject{ x.k, x.of } != l ? e
-			: value == x.holds ? top_ : bottom_;
-		auto [it, fresh] = decided_.try_emplace({ e, l, value }, e);
-		if (!fresh) return it->second;
-		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(decided(p, l, value));
-		return it->second = joined(x.j, parts);
-	}
-	int renamed(int e, const subject& l, int row) {
-		const expr x = e_[e];
-		if (x.j == junction::none) return e;
-		if (x.j == junction::literal) {
-			if (subject{ x.k, x.of } != l) return e;
-			const int y = literal(x.k, row);
-			return x.holds ? y : negated(y);
+	int replaced(int e, const subject& l, auto value) {
+		constexpr bool verdict = std::is_same_v<decltype(value), bool>;
+		const formula x = e_[e];
+		if (x.k == op::letter) return e;
+		if (x.k >= op::event) {
+			if (subject{ x.k, x.a } != l) return e;
+			const int v = verdict ? value : literal(x.k, value);
+			return x.b ? v : negated(v);
 		}
-		auto [it, fresh] = renamed_.try_emplace({ e, l, row }, e);
-		if (!fresh) return it->second;
-		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(renamed(p, l, row));
-		return it->second = joined(x.j, parts);
+		auto& memo = verdict ? decided_ : renamed_;
+		auto [it, fresh] = memo.try_emplace({ e, l, value }, e);
+		if (fresh) it->second = join_each(x.k, e_[e].parts,
+			[&](int p) { return replaced(p, l, value); });
+		return it->second;
 	}
 	// the literals of e, each once, its events first
 	std::map<int, std::vector<subject>> subjects_;
 	const std::vector<subject>& subjects(int e) {
 		auto [it, fresh] = subjects_.try_emplace(e);
 		if (!fresh) return it->second;
-		for (about k : { about::event, about::recurrence })
+		for (op k : { op::event, op::recurrence })
 			for (int row : rows_of(e, k)) it->second.emplace_back(k, row);
 		return it->second;
 	}
 	// the rows of e of one kind, each once, in the order they stand
-	std::vector<int> rows_of(int e, about k) const {
+	std::vector<int> rows_of(int e, op k) const {
 		std::vector<int> ls, out;
 		literals(e, ls);
-		for (int l : ls) if (e_[l].k == k) add_new(out, { e_[l].of });
+		for (int l : ls) if (e_[l].k == k) add_new(out, { e_[l].a });
 		return out;
 	}
 
@@ -2650,17 +2618,17 @@ private:
 	std::vector<condition> conditions(int e, const std::vector<int>& rows) {
 		tick();
 		if (spent()) return {};
-		const expr& x = e_[e];
-		if (e == top_) return { {} };
-		if (e == bottom_) return {};
-		if (x.j == junction::literal) {
+		const flat& x = e_[e];
+		if (e == true_) return { {} };
+		if (e == false_) return {};
+		if (x.k >= op::event) {
 			const auto c = static_cast<size_t>(std::find(rows.begin(),
-				rows.end(), x.of) - rows.begin());
-			return { x.holds ? condition{ { c }, {} }
+				rows.end(), x.a) - rows.begin());
+			return { x.b ? condition{ { c }, {} }
 				: condition{ {}, { c } } };
 		}
 		std::vector<condition> out;
-		if (x.j == junction::any) {
+		if (x.k == op::disj) {
 			for (int p : x.parts) for (auto& c : conditions(p, rows))
 				out.push_back(std::move(c));
 			return absorb(out), out;
@@ -2686,9 +2654,9 @@ private:
 			return it->second;
 		zielonka z;
 		int e = residual;
-		for (int row : rows_of(e, about::event))
-			e = decided(e, { about::event, row }, false);
-		z.rows = rows_of(e, about::recurrence);
+		for (int row : rows_of(e, op::event))
+			e = replaced(e, { op::event, row }, false);
+		z.rows = rows_of(e, op::recurrence);
 		const auto holds = conditions(e, z.rows);
 		const auto fails = conditions(negated(e), z.rows);
 		colours full;
@@ -2823,10 +2791,10 @@ private:
 					if (in_bits_) {
 						const int yes = l_.conj(when, v);
 						const int no = l_.conj(when, l_.neg(v));
-						const bool never = k == about::event && std::all_of(
+						const bool never = k == op::event && std::all_of(
 							rows_[row].begin() + next, rows_[row].end(),
 							[&](int x) { return x == false_; });
-						edges.add(l_, yes, k == about::event
+						edges.add(l_, yes, k == op::event
 							? reduced_arena::system_wins
 							: vertex({ next, { 0 } }, true));
 						return edges.add(l_, no, never
@@ -2860,7 +2828,7 @@ private:
 					};
 					const int yes = l_.conj(when, v);
 					const int no = l_.conj(when, l_.neg(v));
-					if (k == about::recurrence) {
+					if (k == op::recurrence) {
 						with_flags(with_flags, yes, true, 0);
 						return with_flags(with_flags, no, false, 0);
 					}
@@ -3021,20 +2989,20 @@ private:
 			const place* from, auto&& add) -> void
 		{
 			std::map<subject, size_t> stands;
-			std::map<std::pair<about, size_t>, int> first;
+			std::map<std::pair<op, size_t>, int> first;
 			for (size_t i = 0; i < of.size(); ++i) {
 				if (at[i] <= reduced_arena::environment_wins) {
-					left = decided(left, of[i],
+					left = replaced(left, of[i],
 						at[i] == reduced_arena::system_wins);
 					continue;
 				}
 				stands[of[i]] = at[i];
 				const auto [it, fresh] = first.try_emplace({ of[i].first,
 					at[i] }, of[i].second);
-				if (!fresh) left = renamed(left, of[i], it->second);
+				if (!fresh) left = replaced(left, of[i], it->second);
 			}
-			if (left == top_) return add(label, reduced_arena::system_wins);
-			if (left == bottom_)
+			if (left == true_) return add(label, reduced_arena::system_wins);
+			if (left == false_)
 				return add(label, reduced_arena::environment_wins);
 			place to{ left, {}, 0 };
 			for (const subject& l : subjects(left)) to.at.push_back(stands.at(l));
@@ -3044,7 +3012,7 @@ private:
 			std::vector<int> met_by;
 			for (int row : z.rows) {
 				const auto i = std::find(of.begin(), of.end(),
-					subject{ about::recurrence, row }) - of.begin();
+					subject{ op::recurrence, row }) - of.begin();
 				met_by.push_back(met[static_cast<size_t>(i)]);
 			}
 			auto any_met = [&](const colours& cs) {
@@ -3079,9 +3047,9 @@ private:
 			auto with = [&](auto&& self, int label, int left, size_t i) -> void {
 				tick();
 				if (label == 0 || spent()) return;
-				if (left == top_) return add(label,
+				if (left == true_) return add(label,
 					reduced_arena::system_wins);
-				if (left == bottom_) return add(label,
+				if (left == false_) return add(label,
 					reduced_arena::environment_wins);
 				if (i == of.size())
 					return enter(label, s.left, of, at, met, &s, add);
@@ -3089,7 +3057,7 @@ private:
 					at[i] = m.dst, met[i] = m.met;
 					self(self, l_.conj(label, m.by), m.dst
 						> reduced_arena::environment_wins ? left
-						: decided(left, of[i],
+						: replaced(left, of[i],
 							m.dst == reduced_arena::system_wins), i + 1);
 				}
 			};

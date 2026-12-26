@@ -21,8 +21,8 @@ and over finite traces.
 
 ## How it works
 
-**1. A formula becomes a Boolean expression over events and recurrences.** Both are
-about a *past* formula p, one whose truth at a step is known at that step:
+**1. A formula becomes a Boolean combination of statements.** Its leaves say
+one of three things about a *past* formula p, whose truth is known at its step.
 
 | literal | meaning |
 |---|---|
@@ -37,6 +37,10 @@ sometimes always B                not recurrence (not B)
 p until q                         event (q, and p at every step before)
 always (r -> sometimes g)         recurrence (no request r is waiting for a g)
 ```
+
+The reduction numbers these formulas separately. A connective keeps its sorted
+operands together so deciding a literal at a vertex takes one pass over them.
+Only the temporal reduction needs the implication checks between operands.
 
 **2. What a past formula remembers is one flag for each `since`.** `once` and
 `historically` are kinds of `since`. The flag is the usual one,
