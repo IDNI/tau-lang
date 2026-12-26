@@ -1391,6 +1391,52 @@ inline bool bv_quick_circuit(const cvc5::Term& form, bool both_signs) {
 	return true;
 }
 
+// A formula without binders is its own matrix. A positive existential
+// can become a free constant. A closed universal
+// holds exactly when its negated matrix is unsatisfiable, so invert the
+// verdict too. With a free y this would require every y to work, where
+// satisfiability asks only for some y. Keep the binders in that case.
+template <NodeType node>
+tref bv_decision_matrix(tref form, bool& invert) {
+	using tau = tree<node>;
+	const bool ex = tau::get(form).find_top(is<node, tau::wff_ex>) != nullptr;
+	const bool all = tau::get(form).find_top(is<node, tau::wff_all>) != nullptr;
+	if (!ex && !all) return form;
+	if (all && (ex || !get_free_vars<node>(form).empty())) return nullptr;
+
+	const auto kind = all ? tau::wff_all : tau::wff_ex;
+	subtree_map<node, int> bound;
+	std::vector<std::pair<tref, bool>> stack{{form, false}};
+	while (!stack.empty()) {
+		poll_limits();
+		auto [n, negated] = stack.back();
+		stack.pop_back();
+		if (!n) continue;
+		const tau& t = tau::get(n);
+		if (t.is(tau::wff_neg)) negated = true;
+		if (t.is(kind) && (negated || !is<node>(t.first(), tau::variable)
+			|| ++bound[t.first()] > 1)) return nullptr;
+		for (tref c : t.children()) stack.emplace_back(c, negated);
+	}
+	// Pulling ex x across A needs x absent from FV(A). With distinct
+	// binders every outside occurrence is free in the whole formula.
+	if (ex)
+		for (tref v : get_free_vars<node>(form))
+			if (bound.contains(v)) return nullptr;
+
+	auto drop = [kind](tref n) -> tref {
+		const tau& t = tau::get(n);
+		return t.is(tau::wff) && t.child_is(kind) ? t[0].second() : n;
+	};
+	for (;;) { // binders nest; peel until none is left
+		tref next = pre_order<node>(form).apply_unique(drop, while_is_formula<node>);
+		if (next == form) break;
+		form = next;
+	}
+	invert = all;
+	return all ? tau::build_wff_neg(form) : form;
+}
+
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
@@ -1404,8 +1450,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	const bool linear = decision == closed_decision::linear;
 	LOG_TRACE << "bv_formula_sat_status/linear: " << LOG_VAL(linear);
 	const bool quick = decision == closed_decision::quick;
-	auto bounded = [&](cvc5::Solver& s) {
-		if (quick) s.setOption("rlimit", std::to_string(bv_quick_units)); };
+	bool ran_out = false;
 
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
@@ -1428,162 +1473,37 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	cache_t& cache = linear ? linear_cache : quick ? quick_cache : plain_cache;
 	tref key = tau::trim_right_sibling(form);
 	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
-	bool ran_out = false;
-	auto memo = [&cache, &key, &ran_out](std::optional<bv_sat_status> r) {
+#endif
+	auto memo = [&](std::optional<bv_sat_status> r) {
+#ifdef TAU_CACHE
 		if (!ran_out) cache.emplace(key, r);
+#endif
 		return res{}.with_value(r);
 	};
-#else
-	bool ran_out = false;
-	auto memo = [](std::optional<bv_sat_status> r) {
-		return res{}.with_value(r);
-	};
-#endif // TAU_CACHE
 	// Once a budget ran out, the unit of work asking has no answer to
 	// give, and nothing it asks later can change that.
-	if (!time_budget_exhausted().empty()) {
-		ran_out = true;
-		return memo(bv_sat_status::unknown);
-	}
+	if (!time_budget_exhausted().empty())
+		return res{}.with_value(bv_sat_status::unknown);
 
-	bool own_bound = false;
+	bool own_bound = false, invert = false;
 	const auto deadline = bv_question_deadline(&own_bound);
-	subtree_map<node, bv> vars, free_vars;
-	// Quantifier-free decision (bv_quantifier_free_decision). A formula
-	// without quantifiers is its own matrix: its free constants stand for
-	// values that are there, as those of an existential closure do. A closed
-	// formula whose binders are all existential, all in positive polarity and
-	// each variable bound once, is satisfiable exactly when its matrix is, so
-	// the binders are dropped and the variables become free constants; one
-	// whose binders are all universal is satisfiable exactly when the negated
-	// matrix is unsatisfiable, so it is negated as well and the verdict
-	// inverted. Either way the matrix is decided on its bits first, as the
-	// quantified path decides a narrow formula below, and cvc5 then sees a
-	// QF_BV problem and bitblasts it eagerly, instead of running its
-	// quantifier instantiation on a formula that has no alternation to
-	// instantiate. Anything else -- both kinds, a binder under a negation,
-	// a variable bound twice -- takes the path below unchanged. Both
-	// decisions take it, and its checks end by the question's deadline.
-	if (bv_quantifier_free_decision) {
-		const bool has_ex = tau::get(form).find_top(is<node, tau::wff_ex>) != nullptr;
-		const bool has_all = tau::get(form).find_top(is<node, tau::wff_all>) != nullptr;
-		if (!has_ex || !has_all) {
-			const auto kind = has_all ? tau::wff_all : tau::wff_ex;
-			// The universal identity sat(all x phi) == !sat(!phi) holds
-			// only for a closed formula: with a free y, sat(all x phi(x, y))
-			// asks for some y that works for every x, whereas !sat(!phi)
-			// asks that phi hold for every x and every y. Every caller
-			// closes the formula before asking, but the pass must not
-			// depend on that, so a universal with a free variable takes
-			// the quantified path. For existentials, a free variable
-			// may stay free only if no dropped binder uses it.
-			bool eligible = !has_all || get_free_vars<node>(form).empty();
-			// a functional quantifier is a binder of both kinds (see
-			// has_alternating_quantifiers): it takes the quantified path
-			if (tau::get(form).find_top(is_functional_quantifier<node>))
-				eligible = false;
-			subtree_map<node, int> bound;
-			std::vector<std::pair<tref, bool>> stack{{form, false}};
-			while (!stack.empty() && eligible) {
-				poll_limits();
-				auto [n, under_neg] = stack.back(); stack.pop_back();
-				if (!n) continue;
-				const tau& t = tau::get(n);
-				if (t.is(tau::wff_neg)) under_neg = true;
-				if (t.is(kind)) {
-					if (under_neg || !is<node>(t.first(), tau::variable)
-						|| ++bound[t.first()] > 1) eligible = false;
-				}
-				for (tref c : t.children()) stack.push_back({c, under_neg});
-			}
-			// Pulling ex x across A needs x absent from FV(A).
-			// With distinct binders, every outside occurrence is
-			// free in the whole formula. Keep the scopes if any such
-			// occurrence would share the witness in the matrix.
-			if (eligible && has_ex)
-				for (tref v : get_free_vars<node>(form))
-					if (bound.contains(v)) {
-						eligible = false;
-						break;
-					}
-			if (eligible) {
-				auto drop_binder = [kind](tref n) -> tref {
-					const tau& t = tau::get(n);
-					if (t.is(tau::wff) && t.child_is(kind)) return t[0].second();
-					return n;
-				};
-				tref matrix = form;
-				for (;;) { // binders nest; peel until none is left
-					tref next = pre_order<node>(matrix).apply_unique(drop_binder, while_is_formula<node>);
-					if (next == matrix) break;
-					matrix = next;
-				}
-				const bool invert = has_all;
-				if (invert) matrix = tau::build_wff_neg(matrix);
-				LOG_DEBUG << "Binders dropped, deciding the quantifier-free matrix"
-					<< (invert ? " (universal: negated, verdict inverted)" : "")
-					<< ": " << LOG_FM(matrix);
-				auto qf_expr = rep.merge_take(bv_eval_node<node>(tt(matrix), vars, free_vars));
-				if (rep.has_error()) return rep;
-				// declined as on the quantified path below: the caller
-				// decides the formula another way
-				if (!qf_expr.has_value()) {
-					LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(matrix);
-					return memo(std::nullopt);
-				}
-				if (quick && !bv_quick_circuit(qf_expr.value(), false))
-					return memo(bv_sat_status::unknown);
-				// The bits first, as below, within the budget of a
-				// matrix: a narrow one is decided there in a fraction of
-				// the construction of a solver, which the many small
-				// questions of a normalization would pay each time; a
-				// wide one goes to the solver before its bits cost more
-				// than the solver does.
-				if (bv_bitblast_qf_max_nodes) {
-					bool late = false;
-					if (auto v = cvc5_bitblast_sat(qf_expr.value(),
-						bv_bitblast_max_width, bv_bitblast_qf_max_nodes,
-						deadline, &late))
-					{
-						LOG_DEBUG << "Quantifier-free matrix decided on the "
-							"bits (BDD): " << (*v ? "sat" : "unsat");
-						return memo(*v != invert ? bv_sat_status::sat
-							: bv_sat_status::unsat);
-					}
-					if (late) {
-						LOG_DEBUG << "Time budget spent while deciding the "
-							"matrix on the bits: unknown";
-						return memo(bv_time_up(ran_out, own_bound));
-					}
-				}
-				auto holding = [&] {
-					auto s = std::make_unique<cvc5_solver>();
-					config_cvc5_solver_quantifier_free(*s);
-					bounded(*s);
-					s->assertFormula(qf_expr.value());
-					return s;
-				};
-				++bv_quantifier_free_decisions;
-				auto qf_result = bv_check_sat(*holding(), deadline, ran_out,
-					own_bound, holding);
-				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
-					<< (qf_result == bv_sat_status::sat ? "sat"
-						: qf_result == bv_sat_status::unsat ? "unsat"
-						: "unknown");
-				if (qf_result == bv_sat_status::sat) return memo(invert ? bv_sat_status::unsat : bv_sat_status::sat);
-				if (qf_result == bv_sat_status::unknown) {
-					return memo(bv_sat_status::unknown);
-				}
-				return memo(invert ? bv_sat_status::sat : bv_sat_status::unsat);
-			}
-		}
+	// A functional quantifier binds in both polarities. Otherwise an
+	// eligible matrix lets cvc5 bitblast eagerly in QF_BV.
+	const bool functional =
+		tau::get(form).find_top(is_functional_quantifier<node>) != nullptr;
+	const tref matrix = bv_quantifier_free_decision && !functional
+		? bv_decision_matrix<node>(form, invert) : nullptr;
+	const bool qf = matrix != nullptr;
+	if (qf) {
+		form = matrix;
+		LOG_DEBUG << "Binders dropped, deciding the quantifier-free matrix"
+			<< (invert ? " (universal: negated, verdict inverted)" : "")
+			<< ": " << LOG_FM(form);
 	}
 	// Whether each step of twelve numbers in a chain can be answered takes cvc5 10 ms
 	// and the tables of the bits five seconds and half a gigabyte. So a little work
 	// of cvc5's comes before those tables.
-	if (decision == closed_decision::plain
-		&& !tau::get(form).find_top(is_functional_quantifier<node>))
-	{
+	if (!qf && !functional && decision == closed_decision::plain) {
 		const auto early = bv_formula_sat_status<node>(form,
 			closed_decision::quick).value_or(std::nullopt);
 		if (early && *early != bv_sat_status::unknown) return memo(early);
@@ -1597,24 +1517,30 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// quantifier of one kind must sit *below* one of the other kind.
 	// Non-alternating shapes such as `(ex x P(x)) && (all y Q(y))` would
 	// pay the strategy change's cost (see config_cvc5_solver) for no benefit.
-	const bool alternating = has_alternating_quantifiers<node>(form);
+	const bool alternating = !qf && has_alternating_quantifiers<node>(form);
 	// decision_only: this function only ever reads the checkSat verdict,
 	// never a model, so satisfiability-preserving preprocessing is admissible
 	// here (see cvc5_option_set::decision_no_models).
 	const cvc5_option_set set = linear ? cvc5_option_set::nested_qe
 		: cvc5_options;
 
+	subtree_map<node, bv> vars, free_vars;
 	auto expr = rep.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
 	if (rep.has_error()) return rep;
 	if (!expr.has_value()) {
 		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
 		return memo(std::nullopt);
 	}
-	if (quick && !bv_quick_circuit(expr.value(), free_vars.empty()))
+	const auto& question = expr.value();
+	const bool both_signs = !qf && free_vars.empty();
+	if (quick && !bv_quick_circuit(question, both_signs))
 		return memo(bv_sat_status::unknown);
-	LOG_DEBUG << "Formula translated to cvc5"
+	if (!qf) LOG_DEBUG << "Formula translated to cvc5"
 		<< (alternating ? " (alternating quantifiers)" : "")
-		<< ": " << expr.value();
+		<< ": " << question;
+	auto verdict = [invert](bool sat) {
+		return sat != invert ? bv_sat_status::sat : bv_sat_status::unsat;
+	};
 	// Exact on the bits of narrow values, where cvc5's quantifier
 	// instantiation can run for minutes; what the BDD cannot hold goes on
 	// to cvc5.
@@ -1627,18 +1553,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// On the bits each is one quantification of a circuit, so a question
 	// that holds one is tried there at any width; the node budget and the
 	// time budget still bound it.
-	const bool functional =
-		tau::get(form).find_top(is_functional_quantifier<node>) != nullptr;
+	// A small matrix costs less on the bits than constructing a solver;
+	// a wide one gets a smaller table so it reaches the solver cheaply.
 	const size_t bits_width = bv_bitblast_max_width && functional
-		? std::numeric_limits<size_t>::max() : bv_bitblast_max_width;
-	const size_t bits_nodes = quick
-		? std::min(bv_bitblast_max_nodes, bv_bitblast_qf_max_nodes)
-		: bv_bitblast_max_nodes;
-	if (!linear && bits_nodes) {
+		? SIZE_MAX : bv_bitblast_max_width;
+	size_t bits_nodes = bv_bitblast_max_nodes;
+	if (qf) bits_nodes = bv_bitblast_qf_max_nodes;
+	else if (linear) bits_nodes = 0;
+	else if (quick) bits_nodes = std::min(bits_nodes, bv_bitblast_qf_max_nodes);
+	if (bits_nodes) {
 		bool late = false, outgrown = false;
-		auto v = cvc5_bitblast_sat(expr.value(), bits_width,
-			bits_nodes, deadline, &late,
-			cvc5_bitblast_product_width, &outgrown);
+		auto v = cvc5_bitblast_sat(question, bits_width, bits_nodes, deadline,
+			&late, cvc5_bitblast_product_width, &outgrown);
 		// Under quantifier alternation or a functional quantifier cvc5's
 		// instantiation does not finish past a few bits on what the bits
 		// declined for want of room (`all x ex y (y * y = x * x)` at 16
@@ -1651,16 +1577,16 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		// bits of wider values that outgrew the first table hardly fit in
 		// any.
 		if (!v && !late && outgrown && !quick && (alternating || functional))
-			v = bv_decide_on_growing_bits(expr.value(),
-				bv_bitblast_max_width, deadline, late);
+			v = bv_decide_on_growing_bits(question, bv_bitblast_max_width,
+				deadline, late);
 		if (v) {
-			LOG_DEBUG << "Decided on the bits (BDD): "
-				<< (*v ? "sat" : "unsat");
-			return memo(*v ? bv_sat_status::sat
-				: bv_sat_status::unsat);
+			LOG_DEBUG << (qf ? "Quantifier-free matrix decided" : "Decided")
+				<< " on the bits (BDD): " << (*v ? "sat" : "unsat");
+			return memo(verdict(*v));
 		}
 		if (late) {
-			LOG_DEBUG << "Time budget spent while deciding on the bits: unknown";
+			LOG_DEBUG << "Time budget spent while deciding "
+				<< (qf ? "the matrix " : "") << "on the bits: unknown";
 			return memo(bv_time_up(ran_out, own_bound));
 		}
 	}
@@ -1672,49 +1598,45 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// times larger on bv[64] stress. The engine construction cost per
 	// query is the price of the non-incremental option set, which is the
 	// larger win.
-	auto holding = [&](const cvc5::Term& question, bool gate) {
+	auto holding = [set, qf, quick](const cvc5::Term& term, bool gate) {
 		auto s = std::make_unique<cvc5_solver>();
-		config_cvc5_solver(*s, true, gate, set);
-		bounded(*s);
-		s->assertFormula(question);
+		if (qf) config_cvc5_solver_quantifier_free(*s);
+		else config_cvc5_solver(*s, true, gate, set);
+		if (quick) s->setOption("rlimit", std::to_string(bv_quick_units));
+		s->assertFormula(term);
 		return s;
 	};
-	// A bounded search over quantifiers may end in a plain `sat` of a formula
-	// that has no model (config_cvc5_solver), so only a refutation counts, of
-	// the formula or of its negation.
-	if (quick) {
-		for (const bool negated : { false, true }) {
-			if (negated && !free_vars.empty()) break;
-			auto asked = [&] { return holding(negated
-				? expr.value().notTerm() : expr.value(), alternating); };
-			if (bv_check_sat(*asked(), deadline, ran_out, own_bound, asked)
-				== bv_sat_status::unsat) return memo(negated
-					? bv_sat_status::sat : bv_sat_status::unsat);
-			if (ran_out) break;
-		}
-		return memo(bv_sat_status::unknown);
-	}
-	// The caller of the linear decision takes turns of its own.
+	auto ask = [&](const cvc5::Term& term) {
+		auto again = [&] { return holding(term, alternating); };
+		return bv_check_sat(*again(), deadline, ran_out, own_bound, std::cref(again));
+	};
 	std::optional<bv_sat_status> in_turns;
-	if (!linear && free_vars.empty())
-		in_turns = bv_check_sat_or_negation(expr.value(), alternating,
-			holding, deadline);
-	auto asked = [&] { return holding(expr.value(), alternating); };
-	const bv_sat_status result = in_turns ? *in_turns
-		: bv_check_sat(*asked(), deadline, ran_out, own_bound, asked);
-	LOG_DEBUG << "Verdict of cvc5: "
-		<< (result == bv_sat_status::sat ? "sat"
+	if (qf) ++bv_quantifier_free_decisions;
+	else if (quick) {
+		// A bounded quantified search may say sat without a model.
+		// Only a refutation counts, in either polarity of a closed question.
+		if (ask(question) == bv_sat_status::unsat) return memo(bv_sat_status::unsat);
+		if (!ran_out && both_signs && ask(question.notTerm()) == bv_sat_status::unsat)
+			return memo(bv_sat_status::sat);
+		return memo(bv_sat_status::unknown);
+	} else if (!linear && both_signs)
+		in_turns = bv_check_sat_or_negation(question, alternating, holding, deadline);
+	const auto result = in_turns ? *in_turns : ask(question);
+	LOG_DEBUG << "Verdict of cvc5" << (qf ? " on the quantifier-free matrix" : "")
+		<< ": " << (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
+	if (result != bv_sat_status::unknown)
+		return memo(verdict(result == bv_sat_status::sat));
 	// cvc5's own unknown, with no budget spent, is no answer of the
 	// question: its bits decide it, at any width and on tables bounded only
 	// by the limits the user set, which end the command when reached. Only
 	// the question's own time passing there is a budget spent, as above.
 	// The caller of the linear decision takes its turns with its own sweep
 	// of the bits.
-	if (result == bv_sat_status::unknown && !ran_out && !linear) {
+	if (!qf && !ran_out && !linear) {
 		bool late = false;
-		if (auto v = bv_decide_what_cvc5_left(expr.value(), deadline, late))
-			return memo(*v ? bv_sat_status::sat : bv_sat_status::unsat);
+		if (auto v = bv_decide_what_cvc5_left(question, deadline, late))
+			return memo(verdict(*v));
 		if (late) return memo(bv_time_up(ran_out, own_bound));
 	}
 	return memo(result);
