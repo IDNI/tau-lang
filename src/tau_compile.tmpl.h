@@ -12,7 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
-#include <limits>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -766,19 +766,15 @@ stream_types spec_outputs(tref fm) {
 // whose path names no platform (the flat Windows zip) falls back to the
 // marker beside its cmake/.
 inline std::string box_platform(const std::filesystem::path& sdk_dir) {
-	namespace fs = std::filesystem;
-	if (sdk_dir.filename() == "sdk")
-		return sdk_dir.parent_path().filename().string();
-	if (sdk_dir.filename() == "Tau"
-		&& sdk_dir.parent_path().filename() == "cmake"
-		&& sdk_dir.parent_path().parent_path().filename() == "lib")
-		return sdk_dir.parent_path().parent_path().parent_path()
-			.filename().string();
+	const auto parent = sdk_dir.parent_path();
+	if (sdk_dir.filename() == "sdk") return parent.filename().string();
+	if (sdk_dir.filename() == "Tau" && parent.filename() == "cmake"
+		&& parent.parent_path().filename() == "lib")
+		return parent.parent_path().parent_path().filename().string();
 	std::ifstream f(sdk_dir / "cmake" / "tau-this-platform.txt");
 	std::string line;
-	if (!f || !std::getline(f, line)) return {};
-	while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-		line.pop_back();
+	if (!std::getline(f, line)) return {};
+	while (!line.empty() && line.back() == '\r') line.pop_back();
 	return line;
 }
 
@@ -838,16 +834,15 @@ inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
 	const auto lib = exe_dir / ".." / "lib";
 	candidates.push_back(lib / box);
 	candidates.push_back(exe_dir / ".." / "lib64" / box);
-	std::vector<fs::path> multi;
+	const auto multi = std::ssize(candidates);
 	std::error_code ec;
 	for (fs::directory_iterator it(lib, ec), end; !ec && it != end;
 		it.increment(ec)) {
 		std::error_code dir_ec;
 		if (it->is_directory(dir_ec) && !dir_ec)
-			multi.push_back(it->path() / box);
+			candidates.push_back(it->path() / box);
 	}
-	std::ranges::sort(multi);
-	candidates.insert(candidates.end(), multi.begin(), multi.end());
+	std::ranges::sort(candidates.begin() + multi, candidates.end());
 	if (!platform.empty()) candidates.push_back(exe_dir / "sdk");
 	candidates.push_back(exe_dir / "cmake" / "Tau");
 	for (const auto& candidate : candidates) {
@@ -917,14 +912,11 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 
 	auto found = compile_detail::find_sdk_box(exe_dir, platform);
 	if (!found.empty()) return r.with_value(std::move(found));
+	const auto suffix = compile_detail::sdk_package_suffix(platform);
 	return r.with_error(code::not_found,
-		"no SDK for " + (platform.empty() ? std::string("this platform")
-			: platform) + "; install tau-sdk"
-		+ compile_detail::sdk_package_suffix(platform)
-		+ " or build it with ./dev preset "
-		+ (platform.empty()
-			? "release" + compile_detail::sdk_package_suffix(platform)
-			: platform));
+		"no SDK for " + (platform.empty() ? "this platform" : platform)
+		+ "; install tau-sdk" + suffix + " or build it with ./dev preset "
+		+ (platform.empty() ? "release" + suffix : platform));
 #endif
 }
 
