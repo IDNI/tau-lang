@@ -849,14 +849,16 @@ tref call_of_the_time(tref root) {
 				return tau::get(c).get_children();
 		return trefs{};
 	};
-	auto takes_time = [&arguments](tref call) {
+	auto named_t = [](tref v) {
+		return tau::get(v).child_is(tau::var_name)
+			&& tau::get(v)[0].get_string() == "t";
+	};
+	auto takes_time = [&](tref call) {
 		if (!tau::get(call).is(tau::ref)) return false;
 		for (tref a : arguments(call))
-			for (tref v : tau::get(a).select_top(is<node, tau::variable>)) {
-				const auto& t = tau::get(v);
-				if (t.children_size() == 1 && t.child_is(tau::var_name)
-					&& t[0].get_string() == "t") return true;
-			}
+			for (tref v : tau::get(a).select_top(is<node, tau::variable>))
+				if (tau::get(v).children_size() == 1 && named_t(v))
+					return true;
 		return false;
 	};
 	if (!root || !tau::get(root).find_top(takes_time)) return nullptr;
@@ -898,9 +900,11 @@ tref call_of_the_time(tref root) {
 		return false;
 	};
 	tref found = nullptr;
-	auto outside_binders = [&takes_time](tref n) {
+	// a head binds its parameter t, whether it is written with a type or not
+	auto outside_binders = [&named_t](tref n) {
 		return !binds_name<node>(n, "t") && !(tau::get(n).is(tau::rec_relation)
-			&& takes_time(tau::get(n).first()));
+			&& std::ranges::any_of(tau::get(tau::get(n).first())
+				.select_top(is<node, tau::variable>), named_t));
 	};
 	auto called = [&](tref n) {
 		if (takes_time(n) && has_value(n, "t")) found = n;

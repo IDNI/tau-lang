@@ -161,7 +161,7 @@ add_repl_test(spec_free_variable-time_argument_sat
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-t_as_a_value_refused
 	"q(k:sbf) := k = 0. sat G (o1[t]:sbf = 1 && q(t))"
-	"t is a free variable: write <:t>" NO_TRACE
+	"The time t cannot be an argument of a definition" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # Nothing free (control).
 add_repl_test(spec_free_variable-sat_closed
