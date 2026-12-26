@@ -2913,8 +2913,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// specification as written when the caller gave it (the REPL's run),
 	// else as it reaches here
 	constant_choice_text_scope<node> choice_text(spec);
-	const std::vector<std::string> constant_order =
-		constants_in_text_order<node>(constant_choice_texts<node>());
+	auto constant_order = constants_in_text_order<node>(constant_choice_texts<node>());
 	// the constants of that text, typed as written there
 	std::vector<htref> text_constants;
 	for (tref text : constant_choice_texts<node>())
@@ -2932,7 +2931,6 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// outputs, and the run is routed through the LTL pipeline
 	// (witness_ltl_route), as the decision of its realizability is.
 	bool witness_ltl_route = false;
-	io_context<node> ctx_with_witnesses;
 	// in the session until the run is built
 	std::optional<run_session_scope<node>> session;
 	// the run's term as written, which `this` and a printed specification
@@ -2957,19 +2955,14 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 			|| !compiled.universe_inputs.empty())
 		{
 			witness_ltl_route = true;
-			ctx_with_witnesses = ctx;
-			register_compiled_streams<node>(ctx_with_witnesses, compiled);
-			session.emplace(ctx_with_witnesses);
+			register_compiled_streams<node>(ctx, compiled);
+			session.emplace(ctx);
 		}
-		spec = resolve_io_vars<node>(
-			witness_ltl_route ? ctx_with_witnesses : ctx,
-			compiled.formula);
+		spec = resolve_io_vars<node>(ctx, compiled.formula);
 	}
 	// the hidden 0/1 streams of the run, in the carrier the spec's types
 	// name; kept on the interpreter for the steps
 	bool_carrier_scope<node> carrier(spec);
-	const io_context<node>& ctx_eff =
-		witness_ltl_route ? ctx_with_witnesses : ctx;
 	// The values the run chose for the uninterpreted constants of a
 	// specification the game plays (choose below), kept on the run.
 	std::vector<std::pair<htref, htref>> game_constants;
@@ -2977,7 +2970,6 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// in: a value can drop a stream from a formula (G(o1[t] & <:c> = 0) at
 	// <:c> := 0 is T), and the run still writes and reads that stream.
 	tref spec_with_constants = nullptr;
-	const tref spec_as_given = spec;
 	// The answer without a verdict, the error `msg` with code `c`. No error
 	// of the report reads as a refutation: one nested in a failure that did
 	// not decide the answer (the solver found no model before a budget
@@ -3018,7 +3010,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 			LOG_DEBUG << "The run plays the specification with its "
 				"undecided parts false: " << LOG_FM(played);
 			auto kept = i.value().keep_written_outputs(spec);
-			i.value().written_spec_ = tau::geth(spec_as_given);
+			i.value().written_spec_ = tau::geth(spec);
 			if (kept.has_value()) return i;
 		}
 	}
@@ -3121,12 +3113,12 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	auto play_game = [&](std::shared_ptr<step_provider<node>> provider,
 		std::optional<ltl_aba_solution<node>> view) -> decltype(r)
 	{
-		interpreter i{ ctx_eff };
+		interpreter i{ ctx };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
-		i.constants_ = game_constants;
-		i.constant_order_ = constant_order;
-		i.text_constants_ = text_constants;
-		i.written_terms_ = written_terms;
+		i.constants_ = std::move(game_constants);
+		i.constant_order_ = std::move(constant_order);
+		i.text_constants_ = std::move(text_constants);
+		i.written_terms_ = std::move(written_terms);
 		// the Mealy view, when the strategy plays one
 		if (view) i.cached_solution = std::move(view);
 		i.provider_ = std::move(provider);
@@ -3143,7 +3135,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 			|| !r.merge_take(i.rebuild_outputs(output_streams)))
 				return std::move(r);
 		// the values, printed once the run is accepted
-		print_chosen_constants<node>(i.constants_, constant_order);
+		print_chosen_constants<node>(i.constants_, i.constant_order_);
 		return r.with_assert_check_value(std::move(i));
 	};
 	// The parts of the specification that share no output
