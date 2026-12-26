@@ -280,16 +280,16 @@ void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
 				|| tau::get(typed).find_top(is_quantifier_over_time<node>))
 			? typed : value;
 	};
-	const history_entry now{ tau::geth(o),
+	history_entry now{ tau::geth(o),
 		before_shift ? tau::geth(before_shift) : htref{},
-		current_->texts, relative, !ltl_finite_routing() };
+		std::move(current_->texts), relative, !ltl_finite_routing() };
 	const bool same = H.size() && H.back().value == now.value
 		&& moved_from(H.back().typed ? H.back().typed->get() : nullptr, o)
 			== moved_from(before_shift, o)
 		&& H.back().relative == relative
 		&& (H.back().infinite == now.infinite
 			|| (!relative && !holds_tau_value<node>(o)));
-	if (new_position || !same) H.push_back(now);
+	if (new_position || !same) H.push_back(std::move(now));
 	if (opt.print_history_store) print_history(H.size() - 1, false);
 }
 
@@ -322,7 +322,7 @@ void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 			before_shift = c[0].first();
 	// A typed formula can be read again under either trace semantics
 	// unless it already incorporates a result tied to one of them.
-	bool relative = std::ranges::any_of(named_entries(command.value()),
+	bool relative = std::ranges::any_of(current_->entries,
 		[this](size_t pos) { return H[pos].relative; });
 	if (!relative && !before_shift && tau::get(stored).is(tau::wff)
 		&& !open_time_fragment<node>(stored))
@@ -496,17 +496,6 @@ bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
 		[&](const auto& d) { return relative(d.second); });
 }
 
-/** @internal @copydoc repl_evaluator::named_entries @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-std::vector<size_t> repl_evaluator<BAs...>::named_entries(tref fm) const {
-	std::vector<size_t> out;
-	for (tref h : tau::get(fm).select_all(is<node, tau::history>))
-		if (auto pos = history_retrieve(tt(h), true)) out.push_back(*pos);
-	out.insert(out.end(), current_->entries.begin(), current_->entries.end());
-	return out;
-}
-
 /** @internal @copydoc repl_evaluator::derived_relative @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -537,7 +526,7 @@ bool repl_evaluator<BAs...>::derived_relative(const tt& command,
 	if (reads_relative(as_read_now(current_->before_shift))) return true;
 	// the entries it names, as an argument or inside a formula, as stored
 	// and as typed, and what they were derived from
-	return std::ranges::any_of(named_entries(command.value()), [this](size_t pos) {
+	return std::ranges::any_of(current_->entries, [this](size_t pos) {
 		return H[pos].relative || reads_relative(H[pos].value->get())
 			|| reads_relative(as_read_now(history_as_typed(pos)));
 	});
@@ -1379,10 +1368,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			trefs texts;
 			for (size_t i = 1; i < current_->texts.size(); ++i)
 				texts.push_back(current_->texts[i]->get());
-			if (!current_->texts.empty())
-				texts.push_back(current_->texts.front()->get());
+			texts.push_back(current_->texts.front()->get());
 			if (!by_reference) texts.push_back(value);
-			if (texts.empty()) texts.push_back(value);
 			constant_choice_text_scope<node> choice_text(
 				std::move(texts), true);
 			gi = interpreter_from_spec<node>(spec, {}, true);
@@ -2389,7 +2376,7 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 		return true;
 	}
 	// inside a formula an entry keeps its variables free
-	if (written == arg && free.names.size() == 1) for (size_t pos : current_->entries)
+	if (written == arg && free.names.size() == 1) for (size_t pos : current_->expanded)
 		for (const auto& n : spec_free_variables<node>(
 			history_as_typed(pos)).names)
 	{
@@ -3168,7 +3155,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 		// Only a solver treats each read as a value.
 		if (!parsed.solves() && !history_trace_matches(pos, ref)) return false;
 		if (!formula) continue;
-		if (!console) current_->entries.push_back(pos);
+		if (!console) current_->expanded.push_back(pos);
 		// A formula of the history stays a reference in a command:
 		// make_cli splices it in its place, as it was typed
 		// (history_lookup).
@@ -3474,7 +3461,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		tref typed = history_as_typed(*pos);
 		// A structural operation takes the normal form it was shown.
 		// Only a decision needs to start its quantified input again.
-		if (typed != entry.value->get() && !entry.texts.empty()
+		if (typed != entry.value->get()
 			&& tau::get(entry.texts.front()).is(tau::normalize_cmd)
 			&& !decides_or_runs(parsed.kind))
 			typed = entry.value->get();
@@ -3860,18 +3847,24 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		else command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
-	// The command as the user wrote it (typed, no construction hook run),
-	// then the texts of the history entries it refers to: what a history
-	// entry it stores came from (history_entry::texts).
-	current_->texts.push_back(tau::geth(command.value()));
-	{
-		auto add_entry = [&](size_t pos) {
-			if (H[pos].texts.empty())
-				current_->texts.push_back(H[pos].value);
-			else for (const htref& t : H[pos].texts)
-				current_->texts.push_back(t);
-		};
-		for (size_t pos : named_entries(command.value())) add_entry(pos);
+	// Resolve direct references before storing any answer could change
+	// what % means. Every entry starts with the typed command (no hooks),
+	// then the texts of direct references and finally the expanded ones.
+	// run_cmd needs that order to choose values for constants.
+	auto& entries = current_->entries;
+	const auto& expanded = current_->expanded;
+	for (tref h : command.value_tree().select_all(is<node, tau::history>))
+		if (auto pos = history_retrieve(tt(h), true)) entries.push_back(*pos);
+	entries.insert(entries.end(), expanded.begin(), expanded.end());
+	// This vector moves into history. Reserve just the entries it keeps.
+	auto& texts = current_->texts;
+	size_t count = 1;
+	for (size_t pos : entries) count += H[pos].texts.size();
+	texts.reserve(count);
+	texts.push_back(tau::geth(command.value()));
+	for (size_t pos : entries) {
+		const auto& from = H[pos].texts;
+		texts.insert(texts.end(), from.begin(), from.end());
 	}
 	tref result = 0;
 	// A definition written inside a command is local to it: the command

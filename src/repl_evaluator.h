@@ -613,9 +613,6 @@ private:
 	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
 	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
-	/// @brief The 0-based positions of the history entries that @p fm
-	/// names as history references.
-	std::vector<size_t> named_entries(tref fm) const;
 	/// @brief Whether the result depends on the trace semantics of a
 	/// relative read in the command, its result or an entry it names.
 	/// @p before receives the equivalent formula before a stream was
@@ -837,7 +834,9 @@ private:
 		std::string text{};
 		tref written = nullptr, before_shift = nullptr;
 		std::optional<after_question> after{};
-		std::vector<size_t> entries{};
+		// Entries inside formulas explain free names. All entries,
+		// direct references first, determine the origin of a result.
+		std::vector<size_t> expanded{}, entries{};
 		std::vector<annotated_text> annotations{};
 		std::string type_option{};
 		// What a result came from, including the entries it names.
