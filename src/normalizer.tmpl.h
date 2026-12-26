@@ -3263,22 +3263,17 @@ tref get_unbindable_relative_offset(tref head, tref body) {
 	// Captures and variables share a name id (transform_ref_args_to_captures
 	// builds a capture from its var_name's data), so one set covers this
 	// running either before or after that transformation.
-	auto offset_vars = [](tref n, std::set<size_t>& out) {
-		for (tref offsets : tau::get(n).select_all(is<node, tau::offsets>))
-			for (tref v : tau::get(offsets).select_all(
-				is<node>({ tau::var_name, tau::capture }))) {
-				// The name id is a pool index, stored as size_t.
-				const uint64_t sid = tau::get(v).data();
-				out.insert(static_cast<size_t>(sid));
-			}
-	};
+	auto name = [](tref v) { return is<node>(v, { tau::var_name, tau::capture }); };
+	auto offsets = [](tref n) { return tau::get(n).select_all(is<node, tau::offsets>); };
 	std::set<size_t> bound;
-	offset_vars(head, bound);
-	for (tref ref : tau::get(body).select_all(is<node, tau::ref>)) {
-		std::set<size_t> used;
-		offset_vars(ref, used);
-		for (size_t v : used) if (!bound.contains(v)) return ref;
-	}
+	for (tref at : offsets(head))
+		for (tref v : tau::get(at).select_all(name))
+			bound.insert(static_cast<size_t>(tau::get(v).data()));
+	for (tref ref : tau::get(body).select_all(is<node, tau::ref>))
+		for (tref at : offsets(ref))
+			if (tau::get(at).find_top([&](tref v) {
+				return name(v) && !bound.contains(static_cast<size_t>(tau::get(v).data()));
+			})) return ref;
 	return nullptr;
 }
 
