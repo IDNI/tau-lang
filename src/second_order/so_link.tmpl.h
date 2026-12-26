@@ -722,7 +722,7 @@ struct linker : function_syntax<node> {
 				+ shape(d));
 			return t;
 		}
-		// Keep the arguments until apply_constants, even for 0 and 1
+		// Keep the arguments until resolve_values, even for 0 and 1
 		// and for the constant a definition will give.
 		auto constant = [&](tref value, const char* kind) {
 			if (d.empty()) return value;

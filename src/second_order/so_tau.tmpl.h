@@ -299,7 +299,7 @@ struct translation : Symbols {
 			if (!g.is_fn(f) || g.vars[f].arity != as.size()) return leaf(t);
 			return g.app(f, std::move(as));
 		}
-		return leaf(t); // a constant (apply_constants has written it out)
+		return leaf(t); // a constant (resolve_values has written it out)
 	}
 
 	fid formula(tref w) {
@@ -535,7 +535,7 @@ tref names_apart(tref n, size_t& names) {
 
 /// A constant uses only the arguments whose letters occur in it.
 template <NodeType node>
-tref constant_at(tref c, const trefs& zs) {
+tref constant_at(tref c, std::span<const tref> zs) {
 	using tau = tree<node>;
 	const size_t type = tau::get(c).get_ba_type();
 	c = tau::trim_right_sibling(c);
@@ -566,7 +566,7 @@ bool applies_letters(tref a) {
 /// where a call in it is not expanded yet. An element that is no constant is an
 /// error, as it is where it is compared with a function directly.
 template <NodeType node>
-tref value_at(tref t, const trefs& zs, result<tref>& r, bool letters = false) {
+tref value_at(tref t, std::span<const tref> zs, result<tref>& r, bool letters = false) {
 	using tau = tree<node>;
 	const auto& b = tau::get(t);
 	const auto& c = b[0];
@@ -609,27 +609,6 @@ tref value_at(tref t, const trefs& zs, result<tref>& r, bool letters = false) {
 	return nullptr;
 }
 
-/// @p n with every constant that is applied to arguments written out, and
-/// every value of a definition that is read as a function.
-template <NodeType node>
-tref apply_constants(tref n, result<tref>& r) {
-	using tau = tree<node>;
-	auto write = [&r](tref y) -> tref {
-		const auto& b = tau::get(y);
-		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
-			|| !is_application<node>(b[0].first())
-			|| applied_variable<node>(b[0].first())) return y;
-		const trefs args = call_arguments<node>(b[0].first());
-		const trefs zs(args.begin() + 1, args.end());
-		const auto& kind = tau::get(b[0].first())[0].get_string();
-		tref u = kind == apply_value || kind == apply_letters
-			? value_at<node>(args[0], zs, r, kind == apply_letters)
-			: constant_at<node>(args[0], zs);
-		return u ? u : y;
-	};
-	return post_order<node>(n).apply_unique(write);
-}
-
 /// @p n without the marks for the functions that are asked for (so_link.h),
 /// which go to @p marks.
 template <NodeType node>
@@ -643,20 +622,16 @@ tref take_marks(tref n,
 	if (!has_application<node>(n) || !tau::get(n).find_top(is_mark)) return n;
 	// 0 for the term and not T for its atom, which may have become a part of
 	// another one
-	auto take = [&](tref x) -> tref {
-		const auto& t = tau::get(x);
-		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)
-			|| !is_mark(t[0].first())) return x;
-		tref a = t[0].first(), f = applied_variable<node>(a);
-		const bool letters = tau::get(a)[0].get_string().ends_with(
-			apply_letters);
+	return rewrite_applications<node>(n, [&](tref x, tref a) -> tref {
+		const auto& name = tau::get(a)[0].get_string();
+		if (!name.starts_with(asked_prefix)) return x;
+		tref f = applied_variable<node>(a);
 		if (std::ranges::none_of(marks, [f](const auto& m) {
 			return tau::subtree_equals(m.f, f); }))
-				marks.push_back({ tau::trim_right_sibling(f), letters ? 0
-					: application_arity<node>(a) });
+				marks.push_back({ tau::trim_right_sibling(f),
+					name.ends_with(apply_letters) ? 0 : application_arity<node>(a) });
 		return tau::_0(tau::get(f).get_ba_type());
-	};
-	return post_order<node>(n).apply_unique(take);
+	});
 }
 
 /// @p n, a formula to solve, about the parts of its unknowns of type sbf, when
@@ -975,11 +950,22 @@ tref horn_bits(tref phi) {
 	return pre_order<node>(phi).apply_unique_until_change(prefix, enter);
 }
 
+/// @p n with every constant that is applied to arguments written out, and
+/// every value of a definition that is read as a function.
 template <NodeType node>
 result<tref> resolve_values(tref n) {
 	result<tref> r;
 	if (!has_application<node>(n)) return r.with_value(n);
-	tref out = detail::apply_constants<node>(n, r);
+	tref out = detail::rewrite_applications<node>(n, [&r](tref y, tref a) {
+		if (applied_variable<node>(a)) return y;
+		const trefs args = call_arguments<node>(a);
+		const auto zs = std::span(args).subspan(1);
+		const auto& kind = tree<node>::get(a)[0].get_string();
+		tref u = kind == apply_value || kind == apply_letters
+			? detail::value_at<node>(args[0], zs, r, kind == apply_letters)
+			: detail::constant_at<node>(args[0], zs);
+		return u ? u : y;
+	});
 	if (r.has_error()) return r;
 	return r.with_value(out);
 }

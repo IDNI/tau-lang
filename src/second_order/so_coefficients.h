@@ -4,6 +4,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_COEFFICIENTS_H__
 
 #include <cstdlib>
+#include <span>
 
 #include "so_points.h"
 
@@ -32,7 +33,7 @@ tref fresh_variable(size_t& names, size_t type) {
 /// A table read at the arguments @p zs. Only the points they reach need
 /// values. The values and the arguments are terms of the same algebra.
 template <NodeType node, typename Value>
-tref table_at(const trefs& zs, Value value) {
+tref table_at(std::span<const tref> zs, Value value) {
 	using tau = tree<node>;
 	return at_corners(zs, [](tref x) -> std::optional<bool> {
 		if (tau::get(x).equals_0()) return false;
@@ -60,22 +61,29 @@ tref projection(tref value, const std::vector<bool>& bits) {
 	return build_application<node>(apply_letters, args, type);
 }
 
+/// Visit each applied term once, innermost first, with its call.
+template <NodeType node, typename Value, typename... Enter>
+tref rewrite_applications(tref n, Value value, Enter... enter) {
+	using tau = tree<node>;
+	auto write = [&](tref y) -> tref {
+		const auto& b = tau::get(y);
+		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)) return y;
+		tref a = b[0].first();
+		return is_application<node>(a) ? value(y, a) : y;
+	};
+	return post_order<node>(n).apply_unique(write, enter...);
+}
+
 /// Replace the applications of @p f in its own scope, innermost first.
 template <NodeType node, typename Value>
 tref at_applications(tref n, tref f, Value value) {
 	using tau = tree<node>;
-	auto write = [&](tref y) -> tref {
-		const auto& b = tau::get(y);
-		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
-			|| !is_application<node>(b[0].first())) return y;
-		const tref h = applied_variable<node>(b[0].first());
-		if (!h || !tau::subtree_equals(h, f)) return y;
-		return value(y, b[0].first());
-	};
-	auto inside = [f](tref x) {
+	return rewrite_applications<node>(n, [&](tref y, tref a) {
+		tref h = applied_variable<node>(a);
+		return h && tau::subtree_equals(h, f) ? value(y, a) : y;
+	}, [f](tref x) {
 		return !is_logical_or_functional_quant<node>(x) || !tau::subtree_equals(
-			tau::get(x).first(), f); };
-	return post_order<node>(n).apply_unique(write, inside);
+			tau::get(x).first(), f); });
 }
 
 /// `c = 0 || c = 1`: the coefficient of a function with coefficients 0 and 1.
@@ -119,7 +127,7 @@ tref open_table(tref body, function_table& table, size_t& names,
 		bits = kind == apply_sbf;
 		const trefs args = call_arguments<node>(call);
 		table.arity = args.size() - 1;
-		return table_at<node>(trefs(args.begin() + 1, args.end()), [&](const auto& p) {
+		return table_at<node>(std::span(args).subspan(1), [&](const auto& p) {
 			auto [it, fresh] = table.coefficients.try_emplace(p);
 			if (fresh) it->second = fresh_variable<node>(names, type);
 			tref c = tau::get_typed(tau::bf, it->second, type);
