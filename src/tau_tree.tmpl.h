@@ -244,6 +244,10 @@ const std::string& get_var_name(tref var);
 template <NodeType node>
 size_t get_var_name_sid(tref var);
 
+/// True iff @p io_var addresses an absolute (integer) time point (steps.h).
+template <NodeType node>
+bool is_io_initial(tref io_var);
+
 /**
  * @brief Return the free variables and captures of @p n, deduplicated
  * and sorted by `subtree_less`, excluding bound occurrences and the
