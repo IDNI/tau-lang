@@ -1216,49 +1216,41 @@ tref raise_bv_readings(tref fm) {
 	auto f = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
 		if (any_float) if (tref y = raise_float_reading<node>(x)) return y;
-		if (t.is(tau::wff) && t.children_size() == 1) {
-			const auto& o = t.first_tree();
-			const bool eq = o.is(tau::bf_eq) || o.is(tau::bf_neq);
-			if (!eq && !ts::order_of(o.value.nt)) return x;
-			const auto [l, r] = raiser::comparison(tau::trim_right_sibling(
-				o.first()), tau::trim_right_sibling(o.second()), eq);
+		if ((!t.is(tau::bf) && !t.is(tau::wff)) || t.children_size() != 1)
+			return x;
+		const auto& o = t.first_tree();
+		auto binary = [&](tref l, tref r) {
 			if (!l || !r) return x;
 			const tref sides[]{ l, r };
-			tref atom = tau::get_raw(o.value, sides, 2);
-			return tau::get_raw(t.value, &atom, 1);
+			tref op = tau::get_raw(o.value, sides, 2);
+			return tau::get_raw(t.value, &op, 1);
+		};
+		if (t.is(tau::wff)) {
+			const bool eq = o.is(tau::bf_eq) || o.is(tau::bf_neq);
+			if (!eq && !ts::order_of(o.value.nt)) return x;
+			const auto [l, r] = raiser::comparison(
+				raiser::arg(x, 0), raiser::arg(x, 1), eq);
+			return binary(l, r);
 		}
-		if (!t.is(tau::bf) || t.children_size() != 1) return x;
-		const auto& o = t.first_tree();
 		const size_t type = ts::type_of(x);
-		// Term typing gives an unsigned count the working type
-		// of the shift. In the text the count must keep its own reading.
+		// In the text the count must keep its own reading.
 		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
-			tref k = tau::trim_right_sibling(o.second());
-			tref of = ts::is_op(k, tau::bf_cast)
-				? tau::trim_right_sibling(ts::op_of(k).first()) : nullptr;
-			const trefs ch{ tau::trim_right_sibling(o.first()),
+			tref k = raiser::arg(x, 1);
+			tref of = ts::is_op(k, tau::bf_cast) ? raiser::arg(k, 0) : nullptr;
+			return binary(raiser::arg(x, 0),
 				of && raiser::is_unsigned(ts::type_of(of))
 					? raiser::shift_count(of, type)
-					: raiser::raw(tau::bf_cast, { k },
-						bv_type_id<node>(ts::width(type)), false) };
-			tref shift = tau::get_raw(o.value, ch.data(), 2);
-			return tau::get_raw(t.value, &shift, 1);
+					: ts::cast(k, bv_type_id<node>(ts::width(type))));
 		}
-		if (is_opposite(o)) return raiser::opposite(
-			tau::trim_right_sibling(o.second()), type, o.value.ext != 0);
-		// the bits of an unsigned term read as a signed one
 		if (o.is(tau::bf_cast) && is_int_type_family<node>(type)) {
-			tref u = tau::trim_right_sibling(o.first());
-			if (ts::type_of(u) != bv_type_id<node>(ts::width(type)))
-				return x;
-			tref a = raiser::bits(u);
-			if (!a) return x;
-			const auto& read = ts::op_of(a);
-			return is_opposite(read) ? raiser::opposite(
-				tau::trim_right_sibling(read.second()), type,
-				read.value.ext != 0) : a;
+			tref u = raiser::arg(x, 0);
+			if (ts::type_of(u) != bv_type_id<node>(ts::width(type))) return x;
+			if (tref a = raiser::bits(u)) x = a;
 		}
-		// a signed value extended to a wider unsigned type
+		const auto& read = ts::op_of(x);
+		if (is_opposite(read))
+			return raiser::opposite(raiser::arg(x, 1), type, read.value.ext);
+		// A signed value extended to a wider unsigned type.
 		if (raiser::is_sum(x))
 			if (tref a = raiser::bits(tau::trim_right_sibling(x));
 				a && ts::is_op(a, tau::bf_cast)) {
@@ -1266,8 +1258,7 @@ tref raise_bv_readings(tref fm) {
 				const size_t src = ts::type_of(c.first());
 				if (is_int_type_family<node>(src)
 					&& ts::width(src) < ts::width(type))
-					return ts::cast(tau::trim_right_sibling(c.first()),
-						type, c.value.ext != 0);
+					return ts::cast(raiser::arg(a, 0), type, c.value.ext);
 			}
 		return x;
 	};
