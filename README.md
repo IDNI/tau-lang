@@ -2575,7 +2575,9 @@ it then has no effect.
   - One value for all steps, of a body that reads step `t` alone, over infinite traces:
     `realizable ex x:sbf always i1[t]:sbf != x` is `F`, since the inputs can take every
     value one after the other. The answer is `T` exactly when some value of `x` has, for
-    all inputs of a step, outputs that meet the body.
+    all inputs of a step, outputs that meet the body. This rule gives a verdict and no
+    strategy: with `ltl-witness`, `ltl-export-strategy` or `explain`, and with
+    `ltl-fixpoint-route off`, a formula that no other rule settles is refused.
   - No `always` carries a value from one step to the next and there is no input:
     `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`, since the values of a type can be
     written one after the other. `run` has no program for it, which would need a memory

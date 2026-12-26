@@ -1661,15 +1661,7 @@ public:
 	/// beforehand, or where a value is carried on. @p exact is false where
 	/// only a yes to the question is an answer.
 	static tref of(tref fm, bool& exact) {
-		const auto& t = tau::get(fm);
-		if (!t.is(tau::wff) || !plain_reads<node>(fm, false)
-			|| !std::ranges::all_of(t.get_free_vars(), is_child<node, tau::io_var>))
-				return nullptr;
-		// The reads change under the binders, the widths of the atoms stay.
-		[[maybe_unused]] pack_own_width_scopes<node> widths;
-		// a name inside a constant is one value for all parts
-		if (const auto rigid = rigid_names<node>(fm);
-			!rigid || !rigid->empty()) return nullptr;
+		if (!plain_reads<node>(fm, false)) return nullptr;
 		// every read spelled one way: the rules and what they are asked
 		// beside speak of the same value where they read the same step, and
 		// a parsed `t` is another tree than a built one
@@ -1698,11 +1690,7 @@ public:
 template <NodeType node>
 tref one_value_for_all_steps(tref fm) {
 	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || !plain_reads<node>(fm, true)
-		|| !std::ranges::all_of(t.get_free_vars(), is_child<node, tau::io_var>))
-			return nullptr;
-	[[maybe_unused]] pack_own_width_scopes<node> widths;
+	if (!plain_reads<node>(fm, true)) return nullptr;
 	int_t ids = find_biggest_var_id<node>(fm);
 	bool any = false;
 	trefs of;
@@ -1720,10 +1708,22 @@ tref one_value_for_all_steps(tref fm) {
 	return any ? tau::build_wff_or(of) : nullptr;
 }
 
+// Whether a verdict asked from @p start_time may come from a question without time:
+// nothing is asked beside it that only a game gives.
+inline bool verdict_without_game(int_t start_time) {
+	return ltl_fixpoint_route_param && start_time == 0 && !ltlsynt_outputs_asked();
+}
+
 // The question without time that @p fm is, asked from step 0 over infinite traces;
 // nullptr where it is none. @p exact is as in closed_question::of.
 template <NodeType node>
 tref question_without_time(tref fm, bool& exact) {
+	if (!tree<node>::get(fm).is(tree<node>::wff)) return nullptr;
+	// A free variable or a name inside a constant is one value for all parts.
+	if (const auto rigid = rigid_names<node>(fm); !rigid || !rigid->empty())
+		return nullptr;
+	// The reads change under the binders, the widths of the atoms stay.
+	[[maybe_unused]] pack_own_width_scopes<node> widths;
 	if (const tref question = closed_question<node>::of(fm, exact))
 		return question;
 	exact = true;
@@ -2163,9 +2163,8 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::optional<game<node>>* played)
 {
 	result<fixpoint_verdict> r;
-	const bool verdict_alone = ltl_fixpoint_route_param && !strategy
-		&& !needs_machine && !played && start_time == 0
-		&& !ltlsynt_outputs_asked();
+	const bool verdict_alone = !strategy && !needs_machine && !played
+		&& verdict_without_game(start_time);
 	auto by_game = [&] { return play_game<node>(fm, start_time,
 		strategy, needs_machine, played, verdict_alone); };
 	if (!verdict_alone || ltl_finite_routing()) return by_game();
@@ -2411,7 +2410,7 @@ template <NodeType node>
 bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 	return std::ranges::all_of(games, [&](tref part) {
 		bool exact = true;
-		if (!program && !start_time
+		if (!program && verdict_without_game(start_time)
 			&& question_without_time<node>(part, exact)) return true;
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(part, start_time, false, {},

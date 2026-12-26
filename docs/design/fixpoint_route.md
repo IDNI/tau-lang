@@ -469,6 +469,10 @@ both in turn, so one of the two has to be won alone. It does not hold
 - where A reads another step: the outputs so far can keep a value from being refuted;
 - for `all y ex x always A`, where the same outputs serve every y.
 
+Both questions are asked in one place (`question_without_time`), of a formula without a
+free variable and without a name inside a constant, and only for a verdict alone
+(`verdict_without_game`): a strategy that is asked for beside it comes from a game.
+
 **A finite trace is ended where that wins.** Over finite traces the system ends the trace
 when it likes, and most formulas are won in the first steps. The game of a formula that
 reads an input at step 3 follows a copy of it all the same, over `sbf` with a region for
