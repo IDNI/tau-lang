@@ -57,10 +57,23 @@ GR(1) it says which goal is served next and which assumption is awaited.
 
 **5. Vertices that play alike are merged**, and the data game solves the result.
 
-Steps that the formula names (`[t = 1000000]`, `o1[7]`) are played one by one near
-their place. A stretch of more than 64 steps between them, all read alike, is one
-step that repeats: a step back over it is the same map each time, and there are
-finitely many regions, so the solver finds the period and jumps.
+`letters::changes` marks a named step and its successor. Between those
+boundaries `count_first_steps` keeps a stretch of more than 64 steps that
+read alike as one repeating step. `in_layers` records how many times it plays.
+The data game solves the tail first. Then `play_layers` works backwards,
+choosing outputs inside the choice of inputs at each step. Once the whole
+vector of winning regions repeats, the same moves through the layer give
+the same cycle again. Only the remainder of the distance modulo the period
+is left to play. An alternating output thus keeps its parity at step 100001.
+
+`placed_fixed` puts a comparison of fixed positions at the last position
+it needs. On an infinite trace the comparison has one truth value under
+`sometimes`, under `always` and beside them. A validity check can leave it
+where it stands when it asks for a trace that refutes the formula.
+`placed_beside_fixed` separates fixed alternatives from moving ones.
+`placed_moving` reads the latter at the stretches where they apply.
+Thus a `sometimes` that mentions only the current inputs and outputs
+and time guards needs no separate search through the numerals.
 
 The files: `fixpoint_reduction.h` does steps 1 to 5 and knows no Tau type; its
 letters are numbers. `fixpoint_reading.h` prepares finite traces.
@@ -273,16 +286,25 @@ A loop has a value only where that is sure:
 the fallback where two of its rounds surely differ, `first` and `last` where no pair of
 rounds was left undecided.
 
-**A fixed step read at every step is held.** `always o1[t] = o1[0]` would need
-every step since 0 in the memory. A hidden output is kept equal to `o1[0]` instead,
-made only when a letter needs it.
+**A fixed step read at every step is held.** For a moving read beside a fixed
+one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
+comparison. Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
+A hidden stream copies the value at the fixed step and keeps it. The comparison
+is read when both values are known, so a program still has to choose each
+earlier output before it sees later inputs.
+For a fixed step k this second pass writes a case for each step before k.
+The repetition of layers saves work **after** this construction. This is
+why the [clause checks](temporal_decisions.md) still try a witness or a
+constant input when such a comparison occurs in an event.
 
 **A statement over far fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
 o1[2001] = 1` says the same at every step, under `always` as beside it. A letter reads
 all its steps at the last one, so the two in one letter had a window of 1001 steps, and
 whether they shared one depended on the brackets. Now each comparison is a letter of its
 own, and those of a conjunction or disjunction with the same last step are one: their
-windows are no longer than they were. How far apart the steps are no longer matters.
+windows are no longer than they were. The distance between separate
+comparisons can be skipped. A single comparison such as `o1[0] = o1[100000]`
+still reads both positions in one window.
 A statement whose steps lie at most eight apart, or no further than the formula looks
 back anyway, stays one letter. Beside a rule that looks back,
 `[t = 0] -> (o1[t] = 1 <-> i1[t] = 0)` is one about step 0: comparison by comparison,

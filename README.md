@@ -1630,11 +1630,11 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
   operator.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
-`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. It serves to compare
-the two. Only the program of plain `always` statements still comes from the direct
-route: there is no temporal operator to make a game of, and `run` needs no
-`ltlsynt` for them. Two kinds of question are refused there, both over finite traces: a
-read ahead inside `S`, `T`, `once` or `historically`, and one that needs the
+`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula to the pipeline first so
+the two routes can be compared. The pipeline still uses the direct game for
+the program of plain `always` statements and can use it for a clause with a
+[distant fixed step](#satisfiability). Over finite traces the pipeline refuses
+a read ahead inside `S`, `T`, `once` or `historically`, and a question that needs the
 values of a constant `<:c>` of infinitely many values at which a constant of type
 `tau` that reads it is 0. The direct route alone answers them.
 
@@ -2002,7 +2002,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: by the Tau fixpoints, the game deciding only what they leave open; `game`: by the game, as every other temporal formula, the fixpoints deciding only what it leaves open and a formula without streams (needs ltlsynt; without it the fixpoints decide). Any other word is an error. |
-| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, every formula goes through the LTL pipeline, but for the program of plain `always` statements (see [Direct fixpoint route](#direct-fixpoint-route)). |
+| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, the LTL pipeline goes first. It can still use the game for distant steps and for the program of plain `always` statements (see [Direct fixpoint route](#direct-fixpoint-route)). |
 | `ltl-falling-quantity` | false | End the game of a quantity that only falls or only grows, such as `o1[t] < o1[t-1]`, in one step instead of one for each of its values. |
 | `program-set-route` | `streams` | `streams`, `runs` or `both`: how an expression over values of type `tau` is found empty or not. `streams`: by one specification with hidden streams that predict the inputs a complement is broken on, or as with `runs` where only `ltlsynt` could decide that specification; `runs`: by one game on the runs of its specifications, without hidden streams and without `ltlsynt`, the other way deciding what it leaves open; `both`: each way, a difference being an internal error (see [Program-level combination of specifications](#program-level-combination-of-specifications)). |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -3223,21 +3223,18 @@ so that `valid φ` implies `sat φ`. For example `valid sometimes i1[t] = 1` is
 F, since the input can stay 0 at every step, and `G (F i1[t] = 1)` is neither
 valid nor satisfiable: the inputs can stay 0, and the system cannot make them 1.
 
-A fixed step far from step 0, such as `[t = 100001]` or `o2[100000]`, in an
-`always` specification with no `sometimes` clause is decided quickly by `sat`,
-`realizable` and `valid`: the steps are walked backward from the far step, and
-a stretch between two fixed steps over which the state repeats is jumped by
-its period, so its length and parity are kept exactly. Where that is not exact
-(a state that keeps a quantifier, too many fixed steps, a fixed step that
-reads outside one lookback window, a read of a later fixed step) the check
-walks every step as before, which is slow but gives the same answer; only the
-time and memory limits stop it. Under such a limit the outcome can differ from
-the step-by-step check alone: the walk may answer where that check would reach
-the limit, and a walk given back adds its own time to the check's. `run`, and
-the self-check of a T (`ltl-self-check-steps`), play the game of the specification, which takes the
-steps before a far one that read alike as one. With `sat`, the line
-that reports the fixpoint of such a spec prints the condition on its first
-steps that the walk found, not a program.
+A distant fixed step such as `[t = 100001]` or `o2[100000]` need not cost
+one game position per step. The game represents a stretch of more than 64
+steps that read alike by one repeated step. Working backwards from the end
+of the stretch, the solver skips whole periods once the same winning
+positions recur. This preserves the exact distance, including which steps
+are odd and which are even. The same game can give the strategy for `run`.
+
+Even with `ltl-fixpoint-route off`, the pipeline can ask the game about an
+`always` or `sometimes` clause on infinite traces before expanding its first
+steps. It does so when a fixed position or a change of a time guard is at
+least 32 steps from the start. If the game cannot decide the clause, the
+step-by-step search still runs.
 
 An `always` body that reads its own step alone, such as
 `G([t > 100000] -> o1[t] = i1[t])`, starts quickly whatever else it holds,

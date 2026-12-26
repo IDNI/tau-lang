@@ -561,8 +561,8 @@ inline std::string ltl_safety_route_param = "fixpoints";
 
 /// `ltl-fixpoint-route`: play the game that the direct fixpoint reduction
 /// gives for a temporal formula (fixpoint_route.h) before ltlsynt is asked
-/// for one. Off, every formula goes through the LTL pipeline, so the two can
-/// be compared; both decide realizability.
+/// for one. Off, the pipeline goes first. It still uses the game for a
+/// plain always program and can ask it about a clause with a distant step.
 inline bool ltl_fixpoint_route_param = true;
 
 /// `program-set-route`: how a set of programs, an expression over values of

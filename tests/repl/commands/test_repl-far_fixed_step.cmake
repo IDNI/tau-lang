@@ -1,13 +1,7 @@
 #
-# A fixed step far from step 0: a numeral such as [t > 100000] or a fixed
-# position such as o2[100000]. The check of the always part runs the
-# continuation from the first step up to one past the last fixed step, and
-# the time constraint gets one initial condition for each step up to its
-# numeral. Such a command takes long, but it gives the right answer or stops
-# at the user's limit; it never crashes and never answers wrongly. The gap
-# up to the far step is not shortened: a parity over the steps in between
-# decides the answer (the odd and even controls below).
-#
+# A time guard or a fixed position can be far from step 0. The game skips
+# complete periods between changes. Parity and period three check that the
+# remaining distance is exact.
 
 include(add_repl_test)
 
@@ -85,9 +79,7 @@ far_run(read_back_state_and_input
 
 # o1 alternates from o1[0] = 0, so it is 1 at every odd step: the spec is
 # unsat for an odd fixed step and sat for an even one. A shortened gap would
-# lose the parity. The far cases below are decided by the backward walk of
-# the verdict (satisfiability.tmpl.h): they get no time limit, and reaching
-# one fails them.
+# lose the parity.
 add_repl_test(far_fixed_step-parity_odd
 	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 11] -> o1[t]:sbf = 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_crash}")
@@ -109,13 +101,8 @@ add_repl_test(far_fixed_step-parity_even_past_the_last_check
 	FLAGS --ltl-self-check-steps 0 TIMEOUT 120)
 
 # ---------------------------------------------------------------------------
-# The backward walk for a far fixed step.
-# Each row answers within its TIMEOUT, with no time limit. The
-# answers are worked out by hand from the semantics of a clause asked from
-# its deepest lookback (README "Lookback initialization"). A T is checked by
-# running the program `run` builds, which is built step by step as before and
-# is as slow as before for a far step, so every row that expects T turns that
-# check off; an F is not checked.
+# The verdicts follow from the recurrences and the order of the moves.
+# Separate rows below also check the program of a winning specification.
 set(_far_fail "limit reached|${_far_crash}")
 set(_far_t "--ltl-self-check-steps" "0")
 
@@ -223,10 +210,9 @@ far_sat(input_irrelevant
 far_sat(fixed_input_far
 	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
 
-# Counterexamples found while designing this walk. Every statement starts at
-# step 0, so the guards [t > k-1] write the start each clause had at its
-# deepest lookback. CX1: the clause starts at
-# 100, so o1[99] is free and o2[100] = o1[99] can be 1; o1 is 0 from 100 on.
+# Every statement starts at step 0. The guards [t > k-1] let the clause
+# read k steps back. In CX1 o1[99] is free and o2[100] = o1[99] can be 1.
+# The rule forces o1 to 0 from 100 on.
 set(_cx1 "G([t > 99] -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1])) && o2[100]:bv[1] = 1 && G([t > 99] -> o3[t]:bv[1] = o3[t-100]:bv[1])")
 far_sat(cx1_near_sat "sat ${_cx1}" T REQUIRES bv)
 far_sat(cx1_far_unsat "sat ${_cx1} && o2[100000]:bv[1] = 1" F REQUIRES bv)
@@ -245,19 +231,18 @@ far_sat(cx3_live_dead_ok
 	"sat o2[0]:sbf = 0 && G([t > 1] -> (([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf')) && o2[100002]:sbf = 0" T)
 far_sat(cx3_live_dead_bad
 	"sat o2[0]:sbf = 0 && G([t > 1] -> (([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf')) && o2[100001]:sbf = 0" F)
-# CX4: a fixed conjunct reaching over more than one window takes the step by
-# step check; near, it is fast. o1 constant: o1[50] = o1[100]. o1 alternating:
+# CX4: with o1 constant, o1[50] = o1[100]. With o1 alternating,
 # 49 steps apart differ, 50 apart agree.
 far_sat(cx4_near_const "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[50]:sbf = o1[100]:sbf'" F)
 far_sat(cx4_near_odd "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[51]:sbf = o1[100]:sbf'" T)
 far_sat(cx4_near_even "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[50]:sbf = o1[100]:sbf'" F)
-# Within one window it is walked backward.
+# The positions can also be one step apart.
 far_sat(cx4_in_window_const
 	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[99999]:sbf = o1[100000]:sbf'" F)
 far_sat(cx4_in_window_alt
 	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[99999]:sbf = o1[100000]:sbf'" T)
-# Far shapes the walk does not read take the step by step check: they stop at
-# the time limit or give its answer, never the other one.
+# A wide comparison and a moving read beside a fixed one. Under a short
+# time limit, only the correct answer or the limit is acceptable.
 add_repl_test(far_fixed_step-cx4_far
 	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[50000]:sbf = o1[100000]:sbf'"
 	"time limit reached|%1: F[\r\n]" NO_TRACE FLAGS --time-limit 2
@@ -300,12 +285,7 @@ far_verdict(valid_parity_far_odd
 far_verdict(valid_parity_relative_event
 	"valid !(F(o1[t]:sbf = 0) && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf'))" F)
 
-# The self-check of a T stays on here. It plays the program `run` builds,
-# step by step up to the fixed one whichever route gave the verdict, and each
-# step costs more than the one before: 4, 17 and 47 s of processor time for the
-# parity at 10, 16 and 22. The direct route (ltl-fixpoint-route) answers these
-# formulas however far the step is, so near steps check as much as far ones.
-# The check must find nothing wrong with the verdict.
+# The self-check of a T plays the program the game builds.
 set(_mid_fail "internal|contradict|could not run|: F[\r\n]|${_far_fail}")
 set(_parity "o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = NUM] -> o1[t]:sbf = 0))")
 foreach(_cmd sat realizable)
@@ -319,10 +299,8 @@ foreach(_cmd sat realizable)
 		TIMEOUT 120)
 endforeach()
 
-# The backward walk answers only where the direct route does not, so it is
-# turned off here, and only for a run of more than
-# continuation_schedule_min_run = 32 steps: just past that number, at an even
-# and an odd step, at a multiple of 3 and beside one.
+# The pipeline can ask the game about a clause with a distant guard.
+# Exercise both parities and a multiple of three beside a nonmultiple.
 foreach(_c_v "42;parity;T" "41;parity;F" "36;period3;T" "37;period3;F")
 	list(GET _c_v 0 _c)
 	list(GET _c_v 1 _s)
@@ -340,8 +318,7 @@ foreach(_c_v "42;parity;T" "41;parity;F" "36;period3;T" "37;period3;F")
 			FAIL_REGEX "%1: ${_other}|${_far_fail}" TIMEOUT 120)
 	endforeach()
 endforeach()
-# One verdict of the walk with its self-check, at a step little past 32: the
-# check costs more with every step.
+# Keep the self-check on for one pipeline verdict.
 string(REPLACE "NUM" "34" _spec "${_parity}")
 add_repl_test(far_fixed_step-self_check_on_walk_parity_sat "sat ${_spec}"
 	": T[\r\n]" NO_TRACE FLAGS --ltl-fixpoint-route off
@@ -368,18 +345,8 @@ add_repl_test(far_fixed_step-cx3_run_near
 	FAIL_REGEX "no solution|${_far_fail}" TIMEOUT 300 REQUIRES bv)
 
 # ---------------------------------------------------------------------------
-# The run of a far fixed step. A part over output streams alone is built with
-# the walk of its own conjuncts, and each step before its last fixed position
-# solves a formula of the size of its window, with the same solutions as the
-# step-by-step program under the values played. Each far row takes seconds:
-# its time limit is far above that, and reaching it fails the row. A part that
-# reads an input or plays its time constraints on the run's clock (the first
-# row of this file) is built step by step as before. Every statement starts
-# at step 0: a read back is written as a forward read (x[t+1] = x[t] for the
-# former x[t] = x[t-1]), which the shift moves back to the always part the
-# run side read before, with the start its lookback gave it, or behind a
-# guard [t > k-1] (the guarded rows below). The update row guards the part
-# of u and o1 alone, as the other update rows do.
+# A run must play the right prefix even when a far step determines it.
+# Both a forward read and a guarded lookback can express a delayed rule.
 set(_run_fail "limit reached|no solution|No valid witness|${_far_crash}")
 
 # The reported command: o2 is a part of its own, o4 follows this.
@@ -404,14 +371,12 @@ add_repl_test(far_fixed_step-run_fast_parity
 	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0" NO_TRACE
 	FLAGS --time-limit 60
 	FAIL_REGEX "o1\\[0\\] *:= 1|${_run_fail}" TIMEOUT 120 REQUIRES bv)
-# The run of the shape above that starts at 5, where o2[5] = o1[4] = 1; the steps
-# before it read the fixed conjunct o1[4] = 1 below the walk's first step.
+# The rule starts at 5, so the fixed o1[4] = 1 forces o2[5] = 1.
 add_repl_test(far_fixed_step-run_fast_below_first_step
 	"run 6 steps G(o2[t+5]:bv[1] = o1[t+4]:bv[1] && o3[t+5]:bv[1] = o3[t]:bv[1]) && o1[4]:bv[1] = 1 && o2[100000]:bv[1] = 1."
 	"o1\\[4\\] *:= 1.*o2\\[5\\] *:= 1" NO_TRACE FLAGS --time-limit 60
 	FAIL_REGEX "o2\\[5\\] *:= 0|${_run_fail}" TIMEOUT 120 REQUIRES bv)
-# Near controls: more than 32 steps to the last fixed step, so the run is
-# built the same way; they play what the step-by-step program plays.
+# Near controls for the same recurrences.
 add_repl_test(far_fixed_step-run_fast_near_lookahead
 	"run 3 steps G(o1[t+1]:bv[1] = o1[t]:bv[1]) && o1[40]:bv[1] = 1."
 	"o1\\[0\\] *:= 1.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1" NO_TRACE
@@ -422,11 +387,7 @@ add_repl_test(far_fixed_step-run_fast_near_parity
 	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1" NO_TRACE
 	FAIL_REGEX "o1\\[0\\] *:= 1|o1\\[1\\] *:= 0|${_run_fail}"
 	TIMEOUT 300 REQUIRES bv)
-# The read back guarded as start at zero has it written: the flag of the
-# guard keeps its last initial value, which puts a variable at the last fixed
-# position of the executable, so the part is built with its walk as the
-# forward form is. Far steps 4000 and 100000; the step-by-step build takes
-# minutes at 4000.
+# A guarded lookback must force the same prefix as the forward read.
 add_repl_test(far_fixed_step-run_fast_guarded_4000
 	"run 3 steps G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[4000]:bv[1] = 1 ."
 	"o1\\[0\\] *:= 1.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1" NO_TRACE
@@ -467,14 +428,9 @@ add_multiline_repl_test(far_fixed_step-run_fast_update_beside
 	FLAGS --time-limit 60 TIMEOUT 120 REQUIRES bv)
 
 # ---------------------------------------------------------------------------
-# A sometimes met at one step given by a time constraint, [t = k]. The flags
-# of the constraint get an initial condition for each step up to k, which the
-# search for the step that meets the sometimes asks once per run and not at
-# each of its steps: asked at each step, the search took time quadratic in k
-# (a minute at k = 60 in a Devel build, hours at k = 1000). The witness is
-# o1[300] = 1, so the answer is T; its self-check runs every step up to 300
-# and is turned off, as for the far rows above. The TIMEOUT applies to
-# optimized builds only (add_repl_test.cmake).
+# The guard fixes the only possible witness at 300, where the system
+# can choose 1. The game can skip the repeated steps before the guard.
+# The self-check would run each step, so it is off as for the far rows above.
 add_repl_test(far_fixed_step-sometimes_at_time_constraint
 	"sat F(o1[t]:bv[1] = 1 && [t = 300])"
 	"%1: T[\r\n]" NO_TRACE FLAGS ${_far_t}

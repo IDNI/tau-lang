@@ -87,8 +87,6 @@ COUNTER	1	src/option_codecs.h	inline std::atomic<std::size_t> ba_options_generat
 COUNTER	1	src/program_set.tmpl.h	inline size_t set_parts_decided = 0;	for tests and reports only
 ADDR	1	src/program_set.tmpl.h	for (const expr& x : program_set_intersections<node>(prepared, max)) {	a vector in the order of the expression
 CLOCK	1	src/repl_evaluator.tmpl.h	-	times in a report
-COUNTER	1	src/satisfiability.h	inline size_t continuation_schedule_engaged = 0;	for tests and reports only
-COUNTER	1	src/satisfiability.h	inline size_t continuation_schedule_answered = 0;	read as a difference; where a memo hides an answer the value kept is one for every reader
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decisions = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decided_nodes = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t clause_verdict_route_asked = 0;	for tests and reports only

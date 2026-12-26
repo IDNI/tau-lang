@@ -55,89 +55,8 @@ namespace idni::tau_lang {
 template <NodeType node>
 result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time_point);
 
-/// Settings of the backward walk for far fixed steps. `automatic`
-/// takes it for a far fixed step (`continuation_schedule_min_run`), `off`
-/// never, `force` whenever its shape applies, however near the steps are.
-enum class continuation_schedule_setting : int { automatic, off, force };
-
-/// Why a backward walk gave the decision back to the step-by-step
-/// computation; indexes `continuation_schedule_fallback`.
-enum class continuation_schedule_fallback_reason : size_t {
-	quantifier, normalize, size, tail
-};
-
-// Internal hooks of the backward walk (tests only; no option sets them). The
-// walk is exact where it answers, so they steer time, never a verdict; they
-// are still mixed into `verdict_budget_fingerprint`, so the memos drop their
-// entries when a test changes them.
-/// Whether the walk is taken (`automatic` by default).
-inline continuation_schedule_setting continuation_schedule_mode =
-	continuation_schedule_setting::automatic;
-/// `automatic` walks backward only when the steps from the clause's first
-/// step to the step after its last fixed step are more than this many.
-inline int_t continuation_schedule_min_run = 32;
-/// A stretch between fixed steps of more than this many steps is jumped, a
-/// shorter one walked step by step; 0 means `max(2 * lookback + 2, 8)`.
-inline int_t continuation_schedule_short_gap = 0;
-/// The most fixed steps, and the most states kept while one stretch looks
-/// for its period, before the walk gives the decision back.
-inline size_t continuation_schedule_max_entries = 4096;
-/// Debug counters: walks taken, and walks given back by reason.
-inline size_t continuation_schedule_engaged = 0;
-inline size_t continuation_schedule_fallback[4] = { 0, 0, 0, 0 };
-/// Walks that answered, never reset: `transform_to_execution` compares it
-/// before and after a request to know whether its value may come from a walk.
-inline size_t continuation_schedule_answered = 0;
-/// Debug record of the last walk taken: one `(mu, lambda)` per jumped
-/// stretch, from the last stretch to the first; a stretch walked out with no
-/// period found is recorded as `(n, 0)`.
-inline std::vector<std::pair<size_t, size_t>> continuation_schedule_periods;
-
-/// What one step of a jumped stretch gave (`jump_stretch`).
-enum class schedule_step_outcome : int {
-	ok, is_false, keeps_quantifier, normalize_failed
-};
-
-/// The result of `jump_stretch`.
-template <typename S>
-struct schedule_jump {
-	enum class kind : int { period, walked_out, is_false, fallback };
-	kind what = kind::fallback;
-	continuation_schedule_fallback_reason reason =
-		continuation_schedule_fallback_reason::size;
-	/// For `period`: the iterates from `mu` on repeat with period `lambda`.
-	size_t mu = 0, lambda = 0;
-	/// The iterates computed, `seq[0]` the start; never past index `n`.
-	std::vector<S> seq;
-	/// The iterate equivalent to the one at index @p n.
-	const S& at(int64_t n) const;
-};
-
-/**
- * @brief Iterate a step from @p x0 at most @p n times and find where the
- * iterates repeat (Brent's search, by identity and by @p equiv).
- *
- * @p step maps the previous iterate to the next one, or says it is false,
- * keeps a quantifier or failed. An iterate equal (by @p Less) to an earlier
- * one, or decided equivalent by @p equiv to the tortoise of a Brent round
- * once that tortoise is the 15th iterate or later, ends the search with
- * `(mu, lambda)`: every later iterate is equivalent to the one at
- * `mu + (j - mu) mod lambda`. No iterate past index @p n is ever computed, so
- * an iterate that is false is false within the @p n steps. With no repeat
- * found within @p n steps the result is `walked_out`, and more than
- * @p max_entries iterates give `fallback` with reason `size`.
- * @tparam S The iterate type.
- * @tparam Less Strict order of iterates, for the identity index.
- * @param x0 The first iterate.
- * @param n The number of steps; at least 1.
- * @param max_entries The most iterates computed.
- * @param step `schedule_step_outcome(const S& prev, S& next)`.
- * @param equiv `bool(const S& a, const S& b)`: true only when decided
- * equivalent; an undecided equivalence is false.
- */
-template <typename S, typename Less, typename Step, typename Equiv>
-schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
-	const Step& step, const Equiv& equiv);
+/// Beyond this distance the clause and fixed_copy_event avoid unrolling.
+inline constexpr int_t continuation_schedule_min_run = 32;
 
 /// A scope of work that may be dropped: the bitvector time budget that runs out in it
 /// and the pending reports it adds are kept from the boundary of the unit of work then.
@@ -191,7 +110,8 @@ struct far_attempt_budget {
  * @param start_time Starting time step (default: 0).
  * @param output When `true`, print diagnostic messages (default: `false`).
  * @param ask_route Try the direct fixpoint route before unrolling. Leave
- * it off for paths of a formula the route has already considered.
+ * it off for paths of a formula the route has already considered. A distant
+ * step still calls for the game's repeated layers before unrolling.
  * @return `F` when @p fm has no satisfiable continuation. Any other value
  * witnesses satisfiability and may be just `T`. An error if @p fm is null,
  * still holds a function or predicate reference, nests a temporal operator inside an
