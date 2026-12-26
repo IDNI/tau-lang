@@ -2,6 +2,12 @@
 # of eliminations that are gone.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# Take g constantly zero and h the identity. The last two sentences must
+# get different truth values even though each argument shadows a hemi.
+hemi_axiom_lost_when_its_argument_shadows_an_operator
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) <= h(x)) && (all g:sbf g <= h(g)) && !(all h:sbf h <= g(h)))
+
 # The values of x + y are all four, so their join is 3, and x is 3.
 join_of_a_sum_over_all_values
 	right T

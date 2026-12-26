@@ -715,19 +715,14 @@ struct axioms : operator_syntax<node> {
 	}
 	std::string applied_to(tref t, const std::string& x) const {
 		auto [h, arg] = application(t);
-		return h && is_name(arg, x) ? *h : "";
+		// x hides only the operator of that name. After apart it has a fresh name.
+		return h && *h != x && is_name(arg, x) ? *h : "";
 	}
 	static bool is_name(tref t, const std::string& x) {
 		const auto& b = tau::get(t);
 		return b.is(tau::bf) && b.child_is(tau::variable)
 			&& name_of(b.first()) == x;
 	}
-	static tref complemented(tref t) {
-		const auto& b = tau::get(t);
-		return b.is(tau::bf) && b.child_is(tau::bf_neg) ? b[0].first() : nullptr;
-	}
-	static bool is_zero(tref t) {
-		return tau::get(t).is(tau::bf) && tau::get(t).child_is(tau::bf_f); }
 
 	/// @p w read as one of the sentences, and whether it says that it holds.
 	std::optional<std::pair<sentence, bool>> read(tref w) const {
@@ -735,7 +730,7 @@ struct axioms : operator_syntax<node> {
 		if (!t.is(tau::wff) || !(t.child_is(tau::wff_all)
 			|| t.child_is(tau::wff_ex))) return {};
 		const std::string x = name_of(t[0].first());
-		if (x.empty() || x == witness || hemis.contains(x)) return {};
+		if (x.empty() || x == witness) return {};
 		bool holds = true;
 		tref a = t[0].second();
 		while (tau::get(a).child_is(tau::wff_neg) || tau::get(a).child_is(tau::wff)) {
@@ -753,13 +748,14 @@ struct axioms : operator_syntax<node> {
 		case tau::bf_gteq: low = c.second(), high = c.first(), order = true; break;
 		case tau::bf_neq: holds = !holds; [[fallthrough]];
 		case tau::bf_eq: {
-			if (!is_zero(c.second()) || !tau::get(c.first()).child_is(tau::bf_and))
-				return {};
-			const auto& m = tau::get(c.first())[0];
-			high = complemented(m.second()), low = m.first();
-			if (!high || applied_to(high, x).empty())
-				high = complemented(m.first()), low = m.second();
-			if (!high) return {};
+			if (!c[1].is(tau::bf) || !c[1].child_is(tau::bf_f)
+				|| !c[0].child_is(tau::bf_and)) return {};
+			const auto& m = c[0][0];
+			low = m.first(), high = m.second();
+			if (!tau::get(high).child_is(tau::bf_neg)) std::swap(low, high);
+			const auto& b = tau::get(high);
+			if (!b.is(tau::bf) || !b.child_is(tau::bf_neg)) return {};
+			high = b[0].first();
 			break;
 		}
 		default: return {};
