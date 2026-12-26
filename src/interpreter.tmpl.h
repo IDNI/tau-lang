@@ -8426,6 +8426,15 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	return r.with_value(out);
 }
 
+// Shift a formula between the run and game clocks. Only a positive
+// move can overflow. A negative move can name a played step in @p before.
+template <NodeType node>
+static tref pwr_moved_in_time(tref fm, int_t by, tref* before = nullptr) {
+	if (by > 0 && moved_past_last_time_point<node>(fm, by)) return nullptr;
+	fm = fixed_steps_later<node>(fm, by, before);
+	return fm ? shift_time_constraints<node>(fm, by) : nullptr;
+}
+
 // @p fm with the always statements of a specification that reads ahead asked
 // from step @p from of the run on, in its text. Such a specification is
 // written with its statements delayed: `always o1[t+2] = 1` is `always o1[t] =
@@ -9198,17 +9207,6 @@ result<typename interpreter<node>::update_plan>
 	if (revised) r.append(std::move(revision_r).report());
 	else if (!told_by_rules) failures.emplace_back(revised_part,
 		std::move(revision_r).report());
-	// The game counts the steps from the one the revision is made at: a
-	// fixed step moves back by time_point, and one before it is refused.
-	// So does every time constraint, which the candidate holds on the
-	// run's clock: `[t > 3]` of a part running from step 0 is `[t > 1]`
-	// in a game played from step 2.
-	// the played step the last refused rebase read
-	tref rebase_unread = nullptr;
-	auto rebase = [&](tref fm) -> tref {
-		fm = fixed_steps_later<node>(fm, -time_point, &rebase_unread);
-		return fm ? shift_time_constraints<node>(fm, -time_point) : nullptr;
-	};
 	// A step the run dropped that the update still reads once the steps the run
 	// keeps are put into its past operators (plan_update asked every other
 	// update before).
@@ -9797,9 +9795,7 @@ result<typename interpreter<node>::update_plan>
 	// keeps is then given up, as the candidate without the running goals
 	// gives them all up.
 	auto goal_game_won = [&](tref fm) {
-		tref unread_before = rebase_unread;
-		tref rebased = rebase(played(fm));
-		rebase_unread = unread_before;
+		tref rebased = pwr_moved_in_time<node>(played(fm), -time_point);
 		if (!rebased) return false;
 		if (ltl_past_over_future_rewrite)
 			rebased = rewrite_past_over_future<node>(rebased, true);
@@ -10195,14 +10191,17 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, hidden_free_message<node>(given)}});
 			return cand.whole_choice;
 		};
-		tref rebased = rebase(alt);
+		// The game counts from this step. Both fixed reads and time
+		// constraints move back, e.g. [t > 3] becomes [t > 1] at step 2.
+		tref rebase_unread = nullptr;
+		tref rebased = pwr_moved_in_time<node>(alt, -time_point, &rebase_unread);
 		if (!rebased) {
 			// an input no step read as nothing depended on it
 			if (tref known = for_every_unread_input<node>(alt,
 				(int_t)time_point, oldest_kept_step()); known != alt)
 			{
 				alt = known;
-				rebased = rebase(alt);
+				rebased = pwr_moved_in_time<node>(alt, -time_point, &rebase_unread);
 			}
 		}
 		if (!rebased) {
@@ -11488,17 +11487,6 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 	return true;
 }
 
-// @p fm with its fixed steps and its time constraints moved @p by steps later,
-// earlier when @p by is negative. nullopt when that takes a fixed step before
-// step 0, or one past the last step Tau represents.
-template <NodeType node>
-static std::optional<tref> pwr_moved_in_time(tref fm, const int_t by) {
-	if (moved_past_last_time_point<node>(fm, by)) return std::nullopt;
-	fm = fixed_steps_later<node>(fm, by);
-	if (!fm) return std::nullopt;
-	return shift_time_constraints<node>(fm, by);
-}
-
 // Whether each step of a run that plays the alternatives @p alts from step
 // @p played_from on meets the update clause @p clause, asked from step
 // @p start on, whatever was played before @p start.
@@ -11599,7 +11587,7 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 		trefs steps;
 		for (int_t i = 0; i <= read_back; ++i)
 			steps.push_back(tau::build_wff_imply(from(first_played + i),
-				earlier(*played_then, i)));
+				earlier(played_then, i)));
 		tref played_there = tau::build_wff_and(steps);
 		for (tref s : statements) {
 			const auto body = moved(tau::trim2(s));
@@ -11608,9 +11596,9 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 				? from(first)
 				: tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
 					at(std::max(first_played, first
-						+ get_deepest_lookback<node>(*body))));
+						+ get_deepest_lookback<node>(body))));
 			asked.push_back(tau::build_wff_imply(
-				tau::build_wff_and(where, played_there), *body));
+				tau::build_wff_and(where, played_there), body));
 		}
 		// the inputs are read as outputs: under universally read inputs,
 		// a clause that differs from the specification only for some
