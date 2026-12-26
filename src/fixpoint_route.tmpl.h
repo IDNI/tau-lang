@@ -52,17 +52,6 @@ int_t last_constraint_numeral(tref f) {
 	return last;
 }
 
-// @p f with its time constraints decided at step @p t.
-template <NodeType node>
-tref constraints_at(tref f, int_t t) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
-		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
-			? tau::_T() : tau::_F()));
-	return values.empty() ? f : rewriter::replace<node>(f, values);
-}
-
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
 // fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game

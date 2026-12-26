@@ -1141,80 +1141,6 @@ size_t get_var_name_sid(tref var) {
 	return static_cast<size_t>(sid);
 }
 
-// -----------------------------------------------------------------------------
-// Helpers for variables having io_var as child
-
-// Accept either the `variable` node wrapping `io_var` (the documented
-// contract below) or a bare `io_var` node directly -- mirroring is_io_var's
-// own dual acceptance (tau_tree_queries.tmpl.h). Callers such as
-// interpreter::prune_memory/step key their memory map by whatever shape a
-// variable happens to have where it was captured (some already unwrapped
-// to the bare `variable(io_var(...))` node, others still `bf`-wrapped) and
-// use tau::trim() to peel one wrapper level before querying these helpers;
-// that peels a `bf` wrapper down to `variable(io_var(...))` correctly, but
-// over-strips an already-unwrapped `variable(io_var(...))` down to a bare
-// `io_var(...)`. Normalizing here keeps both trimmed forms working.
-template <NodeType node>
-static tref io_var_node(tref v) {
-	using tau = tree<node>;
-	return tau::get(v).is(tau::io_var) ? v : tau::get(v).child(0);
-}
-
-// The io variable `v` with `at` as the child of its offset. It keeps its
-// direction, resolved or not: a spec is shifted while it is parsed, before
-// resolve_io_vars stamps directions, and built as an output there, a delayed
-// input was an output of the spec as written, to which `run` gave a stream of
-// its own and a value at every step (interpreter::keep_written_outputs). It
-// keeps the type written on it too, a child of its own until the types are
-// inferred: the body of a constant is shifted before that.
-template <NodeType node>
-static tref io_var_read_at(tref v, tref at) {
-	using tau = tree<node>;
-	const auto& io = tau::get(io_var_node<node>(v));
-	trefs ch = tau::get(v).get_children();
-	ch[0] = tau::get(io.value, get_var_name_node<node>(v),
-		tau::get(tau::offset, at));
-	return tau::get(tau::get(v).value, ch);
-}
-
-/** @internal @copydoc is_io_initial @endinternal */
-template <NodeType node>
-bool is_io_initial(tref io_var) {
-	return tree<node>::get(io_var_node<node>(io_var))[1][0].is_integer();
-}
-
-/** @internal @copydoc is_io_shift @endinternal */
-template <NodeType node>
-bool is_io_shift(tref io_var) {
-	using tau = tree<node>;
-	return tau::get(io_var_node<node>(io_var))[1][0].is(tau::shift);
-}
-
-/** @internal @copydoc get_io_time_point @endinternal */
-template <NodeType node>
-int_t get_io_time_point(tref io_var) {
-	using tau = tree<node>;
-	return tau::get(io_var_node<node>(io_var))[1][0].get_integer();
-}
-
-/** @internal @copydoc get_payload_int @endinternal */
-template <NodeType node>
-int_t get_payload_int(const tree<node>& n) {
-	const uint64_t payload = n.data();
-	DBG(assert(payload <= static_cast<uint64_t>(
-		std::numeric_limits<int_t>::max()));)
-	return static_cast<int_t>(payload);
-}
-
-// The numeral of the time constraint @p c.
-template <NodeType node>
-int_t constraint_numeral(tref c) {
-	using tau = tree<node>;
-	const auto& t = tau::get(c);
-	return get_payload_int<node>(
-		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
-}
-
 // The RANGE tests once the endpoints compare. Both the path sweep and
 // construction of a formula use them (the sweep stops at a temporal operator).
 inline bool tighter(bool upper, std::strong_ordering comparison,
@@ -1256,21 +1182,6 @@ std::optional<time_bound> time_bound_of(tref w) {
 		n.get_num() + (upper != strict), upper };
 }
 
-/** @internal @copydoc get_io_shift @endinternal */
-template <NodeType node>
-int_t get_io_shift(tref io_var) {
-	return get_payload_int<node>(
-		tree<node>::get(io_var_node<node>(io_var))[1][0][1]);
-}
-
-/** @internal @copydoc get_io_var_shift @endinternal */
-template <NodeType node>
-int_t get_io_var_shift(tref io_var) {
-	// If there is a shift
-	if (is_io_shift<node>(io_var)) return get_io_shift<node>(io_var);
-	return 0;
-}
-
 /** @internal @copydoc condition_of_comparison @endinternal */
 template <NodeType node>
 tref condition_of_comparison(tref c, bool mark) {
@@ -1303,16 +1214,6 @@ tref conditions_unmarked(tref fm) {
 	return post_order<node>(fm).apply_unique(unmarked);
 }
 
-// Whether the io variable @p io_var is read weakly, `x[t+k*]`, `x[t-k*]` or
-// `x[k*]`: a comparison reading it holds where the read falls outside the
-// trace. A plain read is strong: the comparison is false there.
-template <NodeType node>
-static bool is_weak_read(tref io_var) {
-	using tau = tree<node>;
-	const auto& off = tau::get(io_var_node<node>(io_var))[1];
-	return off.children_size() > 1 && off[1].is(tau::weak_mark);
-}
-
 // Whether a read in @p fm is weak (is_weak_read).
 template <NodeType node>
 static bool has_weak_read(tref fm) {
@@ -1332,39 +1233,6 @@ static tref strip_weak_marks(tref fm) {
 			m[o] = tau::get(tau::offset, t.child(0));
 	}
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
-}
-
-/** @internal @copydoc get_max_shift @endinternal */
-template <NodeType node>
-int_t get_max_shift(const trefs& io_vars, bool ignore_temps) {
-	int_t max_shift = 0;
-	for (tref v : io_vars) {
-		if (ignore_temps && get_var_name<node>(v)[0] == '_')
-			continue;
-		max_shift = std::max(max_shift, get_io_var_shift<node>(v));
-	}
-	return max_shift;
-}
-
-/** @internal @copydoc get_deepest_lookback @endinternal */
-template <NodeType node>
-int_t get_deepest_lookback(tref fm) {
-	using tau = tree<node>;
-	return get_max_shift<node>(
-		tau::get(fm).select_top(is_child<node, tau::io_var>));
-}
-
-/** @internal @copydoc get_max_initial @endinternal */
-template <NodeType node>
-int_t get_max_initial(const trefs& io_vars) {
-	int_t max_init = -1;
-	for (tref v : io_vars) {
-		if (is_io_initial<node>(v)) {
-			int_t init = get_io_time_point<node>(v);
-			max_init = std::max(max_init, init);
-		}
-	}
-	return max_init;
 }
 
 /// The one cache `get_free_vars` fills and `cached_free_vars` reads: a node's
@@ -3875,66 +3743,6 @@ void warn_implicit_always_of_input(tref fm, R& r) {
 	}
 }
 
-/**
- * @internal
- * @brief Evaluate a constant-time constraint (e.g. `t <= 3`) at a concrete
- * time point.
- * @tparam node Tree node type.
- * @param constraint Constraint node comparing `t` against a fixed numeral
- * (`ctn_eq`, `ctn_neq`, `ctn_lt`, `ctn_lteq`, `ctn_gt`, or `ctn_gteq`);
- * must not be null.
- * @param time_point Concrete value substituted for `t`.
- * @return `true` if the constraint holds at `time_point`.
- * @endinternal
- *
- * @par Example
- * For the constraint `t <= 3`, `time_point = 2` evaluates `2 <= 3` and
- * returns `true`; `time_point = 5` evaluates `5 <= 3` and returns `false`.
- */
-template <NodeType node>
-bool ctn_holds_at(tref constraint, int_t time_point) {
-	DBG(assert(constraint != nullptr);)
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	const auto& ctn = tau::get(constraint);
-	tt t = ctn();
-	int_t condition;
-	bool is_left;
-	if (ctn[0][0].is(tau::num))
-		is_left = true,  condition = get_payload_int<node>(ctn[0][0]);
-	else    is_left = false, condition = get_payload_int<node>(ctn[0][1]);
-
-	if (t | tau::ctn_neq) return condition != time_point;
-	if (t | tau::ctn_eq)  return condition == time_point;
-	if (t | tau::ctn_gteq)
-		return is_left ? condition >= time_point : time_point >= condition;
-	if (t | tau::ctn_gt)
-		return is_left ? condition > time_point : time_point > condition;
-	if (t | tau::ctn_lteq)
-		return is_left ? condition <= time_point : time_point <= condition;
-	if (t | tau::ctn_lt)
-		return is_left ? condition < time_point : time_point < condition;
-	// The above is exhaustive for the possible children of a constraint;
-	// the grammar admits only these kinds, so an unrecognized one is a
-	// shape error caught in debug. Return false to keep the caller total.
-	DBG(assert(false && "Unrecognized constraint kind");)
-	return false;
-}
-
-// True when the constant-time constraint holds at some time point from
-// @p start on. Each kind is constant past its numeral, so the start, the
-// numeral and the point after both decide it.
-template <NodeType node>
-bool ctn_holds_from(tref constraint, int_t start) {
-	const auto& ctn = tree<node>::get(constraint);
-	const int_t c = ctn[0][0].is(tree<node>::num)
-		? get_payload_int<node>(ctn[0][0])
-		: get_payload_int<node>(ctn[0][1]);
-	return ctn_holds_at<node>(constraint, start)
-		|| (c >= start && ctn_holds_at<node>(constraint, c))
-		|| ctn_holds_at<node>(constraint, std::max(start, c) + 1);
-}
-
 // Whether the constraints @p a and @p b on one numeral, the two sides of a
 // disjunction, are `t < c` and `t > c`: how the hooks write `t != c`.
 template <NodeType node>
@@ -3992,36 +3800,6 @@ void warn_dead_time_constraints(tref fm, R& r) {
 		r.warning("this time constraint never holds: no step from 0 on "
 			"satisfies it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ctn))}});
-}
-
-// How far ahead the io variable `v` reads: k for `x[t+k]`, else 0.
-template <NodeType node>
-static int_t forward_offset(tref v) {
-	const auto& off = tree<node>::get(io_var_node<node>(v))[1][0];
-	return off.is(tree<node>::fwd_shift) ? get_payload_int<node>(off[1]) : 0;
-}
-
-// The steps relative to t that @p conjuncts read: the deepest lookback and
-// lookahead of their strong reads, then of their weak reads. A read at a
-// fixed step is no relative read. Two always bodies of one reach start and
-// end at the same steps, under a decision that gives each body its own
-// start as under one that merges them.
-template <NodeType node>
-static std::array<int_t, 4> relative_reach(const trefs& conjuncts) {
-	using tau = tree<node>;
-	std::array<int_t, 4> reach{};
-	for (tref c : conjuncts)
-		for (tref v : tau::get(c).select_top(
-			is_child<node, tau::io_var>))
-		{
-			if (is_io_initial<node>(v)) continue;
-			const size_t w = is_weak_read<node>(v) ? 2 : 0;
-			reach[w] = std::max(reach[w],
-				get_io_var_shift<node>(v));
-			reach[w + 1] = std::max(reach[w + 1],
-				forward_offset<node>(v));
-		}
-	return reach;
 }
 
 /** @internal @copydoc drop_repeated_conjuncts @endinternal */
@@ -4387,11 +4165,6 @@ static bool reads_other_steps(tref n) {
 		if (lookback_of_trace<node>(v) > 0) return true;
 	return false;
 }
-
-// The time variable of a constraint that counts from step 0 of the run, where
-// the others of an update count from the step it takes effect at. In a formula
-// decided or run from step 0 it says the same as they do.
-inline constexpr std::string_view run_time_variable = "run";
 
 // Steps that a read needs, or that are known to exist where a formula is asked:
 // t-from, t+ahead and the fixed step `fixed`, and with each those between it and
@@ -5136,71 +4909,6 @@ tref without_starts(tref fm) {
 		changed = true;
 	}
 	return changed ? tau::build_wff_and(conjuncts) : fm;
-}
-
-// Adds to @p m each time constraint of @p part with its numbers @p delta later.
-template <NodeType node>
-static void constraints_later(tref part, int_t delta, subtree_map<node, tref>& m) {
-	using tau = tree<node>;
-	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
-		const auto& op = tau::get(c)[0];
-		trefs ch;
-		for (size_t i = 0; i < op.children_size(); ++i) {
-			tref x = op.child(i);
-			ch.push_back(tau::get(x).is(tau::num) ? tau::get_num(
-				static_cast<size_t>(get_payload_int<node>(tau::get(x))
-					+ delta)) : x);
-		}
-		m[c] = tau::get(tau::constraint, tau::get(op.get_type(), ch));
-	}
-}
-
-// `part` read `delta` steps later: every relative io variable reads `delta`
-// steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
-// constraint's numeral grows by `delta`. Fixed positions are kept.
-//
-// Only the step of a read changes: its time variable is the read's own
-// node, spelled as it was. The parser and type inference leave the time
-// variable of every offset untyped, while build_io_time_offset types it
-// nat, and io variables are compared as whole trees (when atoms are merged
-// or interned and when pairs of atoms are checked for consistency): a
-// delayed `o1[t+1]` built as `o1[t:nat]` would be another variable than the
-// formula's `o1[t]`, as a fixed position moved to step t or a held copy's
-// definition reads it, and a contradiction between them would be missed.
-// A read built with the nat time variable (such as the guard of a read past
-// the end of a finite trace) keeps it, and so stays the variable that its
-// definition reads.
-template <NodeType node>
-tref delay_part(tref part, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		const int_t back = off.is(tau::shift) ? get_io_shift<node>(v)
-			: -forward_offset<node>(v);
-		tref tv = shifted ? off.first() : off.get();
-		const size_t sh = static_cast<size_t>(back + delta);
-		m[v] = io_var_read_at<node>(v, sh == 0 ? tv
-			: tau::get(tau::shift, tv, tau::get_num(sh)));
-	}
-	constraints_later<node>(part, delta, m);
-	return m.empty() ? part : rewriter::replace<node>(part, m);
-}
-
-// The part @p part on a clock that starts @p delta steps later: its time constraints
-// and the steps it reads by their number move, and a read of its own step or of one
-// before it stays.
-template <NodeType node>
-static tref on_later_clock(tref part, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v)) m[v] = io_var_read_at<node>(v,
-			tau::get_integer(get_io_time_point<node>(v) + delta));
-	constraints_later<node>(part, delta, m);
-	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
 // `part`, read `delta` steps later by delay_part, with each since and

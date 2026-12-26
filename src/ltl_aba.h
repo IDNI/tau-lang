@@ -777,10 +777,6 @@ bool ltl_parts_first(tref fm);
 // only needs to be complete at instantiation sites (interpreter.tmpl.h,
 // cpp_codegen.tmpl.h), which include the tmpl chain that defines it.
 
-// Defined in tau_tree_extractors.tmpl.h.
-template <NodeType node>
-bool ctn_holds_at(tref constraint, int_t time_point);
-
 // ── Interpreter-facing helpers ───────────────────────────────────────────────
 //
 // Defined in ltl_aba_builders.tmpl.h / ltl_aba_normalization.tmpl.h; declared

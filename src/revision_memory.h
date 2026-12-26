@@ -30,10 +30,6 @@
 
 namespace idni::tau_lang {
 
-// Defined in interpreter.tmpl.h.
-template <NodeType node>
-tref shift_time_constraints(tref f, const int_t by, const bool update = false);
-
 /// The past operators of rules that begin at step @p start, before which no step
 /// counts for them (fold_run_history): two that say the same from there on are one.
 template <NodeType node>

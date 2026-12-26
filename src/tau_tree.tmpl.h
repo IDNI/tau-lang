@@ -244,61 +244,6 @@ const std::string& get_var_name(tref var);
 template <NodeType node>
 size_t get_var_name_sid(tref var);
 
-// The io_var helpers below expect the enclosing `variable` node whose
-// first child is an `io_var` carrying an offset: x[3] addresses an
-// absolute time point ("initial position"), x[t] the current step and
-// x[t-N] a lookback of N steps ("shift").
-/** @brief True iff @p io_var addresses an absolute (integer) time point. */
-template <NodeType node>
-bool is_io_initial(tref io_var);
-/** @brief True iff @p io_var's offset is a shift of the form t-N. */
-template <NodeType node>
-bool is_io_shift(tref io_var);
-/**
- * @brief Return the absolute time point of an initial-position variable.
- * Only valid when is_io_initial holds.
- */
-template <NodeType node>
-int_t get_io_time_point(tref io_var);
-/**
- * @brief Return the lookback N of a shifted offset t-N. Only valid when
- * is_io_shift holds.
- */
-template <NodeType node>
-int_t get_io_shift(tref io_var);
-/**
- * @brief Read a node's inline payload as `int_t`.
- * The shift, time-point and capture-name payloads it reads are small
- * non-negative values, so one past `int_t`'s range is a caller bug.
- */
-template <NodeType node>
-int_t get_payload_int(const tree<node>& n);
-/**
- * @brief Return the lookback N for an offset of the form t-N, and 0 for
- * any other offset form (current step or absolute time point).
- */
-template <NodeType node>
-int_t get_io_var_shift(tref io_var);
-/**
- * @brief Return the largest lookback (get_io_var_shift) over @p io_vars,
- * 0 when none is shifted. With @p ignore_temps, streams whose name
- * begins with '_' (interpreter temporaries) are skipped.
- */
-template <NodeType node>
-int_t get_max_shift(const trefs& io_vars, bool ignore_temps = false);
-/**
- * @brief Return the deepest lookback of @p fm: the largest get_io_var_shift
- * over every io variable in it, nested temporal operators included.
- */
-template <NodeType node>
-int_t get_deepest_lookback(tref fm);
-/**
- * @brief Return the largest absolute time point among the
- * initial-position variables of @p io_vars, or -1 when there is none.
- */
-template <NodeType node>
-int_t get_max_initial(const trefs& io_vars);
-
 /**
  * @brief Return the free variables and captures of @p n, deduplicated
  * and sorted by `subtree_less`, excluding bound occurrences and the
@@ -911,6 +856,9 @@ namespace idni::tau_lang {
 // ADT flattener declarations; same split as adt_types.h/.tmpl.h, for the
 // same reason -- see adt_flatten.h's file header.
 #include "adt/adt_flatten.h"
+
+// The numbers of steps, asked by the printers and everything after them.
+#include "steps.h"
 
 #include "tau_tree_node.tmpl.h"
 #include "tau_tree_traverser.tmpl.h"

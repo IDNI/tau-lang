@@ -5817,51 +5817,8 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 	return { step_inputs, has_this_stream };
 }
 
-// @p f with its time constraints moved onto a clock whose step 0 is step
-// @p by of theirs: the step g of the new clock is the step g - by of the old,
-// so `[t > c]` becomes `[t > c + by]`, and `[c > t]` `[c + by > t]`. An update
-// moves onto the run's clock (by the step it takes effect at), and a revision
-// onto its game's (by minus that step). A constraint whose numeral the move
-// takes below 0 reads only steps past its numeral from step 0 on, where every
-// kind of constraint is constant: it is that constant, T or F. With @p
-// update, @p f is an update moved onto the run's clock: its constraints on
-// run_time_variable are there already, and become constraints on `t`.
-template <NodeType node>
-tref shift_time_constraints(tref f, const int_t by, const bool update)
-{
-	using tau = tree<node>;
-	if (!by && !update) return f;
-	subtree_map<node, tref> moved;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
-		const auto& rel = tau::get(c)[0];
-		const bool num_left = rel[0].is(tau::num);
-		if (update && rel[num_left ? 1 : 0].get_string() == run_time_variable)
-		{
-			tref t = tau::get(tau::ctnvar, "t");
-			moved.emplace(c, tau::get(tau::constraint, tau::get(
-				rel.get_type(), num_left ? trefs{ rel.first(), t }
-					: trefs{ t, rel.second() })));
-			continue;
-		}
-		const int_t k = get_payload_int<node>(num_left ? rel[0] : rel[1]);
-		if (k + by < 0) {
-			moved.emplace(c, tau::trim(ctn_holds_at<node>(c, k + 1)
-				? tau::_T() : tau::_F()));
-			continue;
-		}
-		tref num = tau::get_num(static_cast<uint64_t>(k + by));
-		tref var = num_left ? rel.second() : rel.first();
-		moved.emplace(c, tau::get(tau::constraint, tau::get(rel.get_type(),
-			num_left ? trefs{ num, var } : trefs{ var, num })));
-	}
-	return moved.empty() ? f : rewriter::replace<node>(f, moved);
-}
-
 template <NodeType node>
 static tref asked_from_step(tref fm, const int_t from);
-
-template <NodeType node>
-std::optional<std::string> moved_past_last_time_point(tref f, const int_t by);
 
 // Two texts of always statements as a revision compares them
 // (compared_after_every_past), and what the switch in them obeys, nullptr where
@@ -5975,32 +5932,6 @@ static compared_texts compared_after_every_past(tref a, tref b,
 		tau::build_wff_or(tau::build_wff_neg(is_on(1, "t")),
 			is_on(0, "t"))));
 	return { on_own_clock(a), on_own_clock(b), stays_on };
-}
-
-// The refusal of moving @p f @p by steps later, as shift_time_constraints
-// and shift_const_io_vars_in_fm do, when a fixed step or the numeral of a
-// time constraint of @p f lands past the last time point Tau represents,
-// where the sum would wrap around to a negative time point; nullopt when
-// every one of them lands at or before it.
-template <NodeType node>
-std::optional<std::string> moved_past_last_time_point(tref f,
-	const int_t by)
-{
-	using tau = tree<node>;
-	int64_t furthest = -1;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v)) furthest = std::max(furthest,
-			int64_t{ get_io_time_point<node>(v) });
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
-		const auto& rel = tau::get(c)[0];
-		furthest = std::max(furthest, int64_t{ get_payload_int<node>(
-			rel[0].is(tau::num) ? rel[0] : rel[1]) });
-	}
-	if (furthest < 0 || furthest + by <= last_time_point)
-		return std::nullopt;
-	return "the update needs time point " + std::to_string(furthest + by)
-		+ ", past " + std::to_string(last_time_point)
-		+ ", the last one Tau represents";
 }
 
 // @p f at step @p t: each io variable read through a shift back from it, and

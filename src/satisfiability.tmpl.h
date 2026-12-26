@@ -34,15 +34,6 @@ namespace idni::tau_lang {
 namespace fixpoint_route_detail {
 }
 
-// Time points are int_t. The temporal normalization makes time points as
-// sums of the time points of a spec: the step after its last fixed step, a
-// lookback past it, the step a search starts from. Each such sum is made in
-// 64 bits and checked where it is made. A sum past the last time point an
-// int_t holds is an error that names the time point needed, where the sum
-// would wrap around to a negative time point and the search would go on
-// from there.
-inline constexpr int64_t last_time_point = std::numeric_limits<int_t>::max();
-
 /// How the refusal of a time point past last_time_point starts.
 inline constexpr std::string_view no_time_point_words =
 	"the search needs time point ";
