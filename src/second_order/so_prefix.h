@@ -200,7 +200,7 @@ struct prefix_planner {
 		std::pair<size_t, size_t> cost() const {
 			return { created, end.leaves.size() }; }
 	};
-	using conflict = std::set<move>; ///< the openings that act on it directly
+	using conflict = std::vector<move>; ///< the openings that act on it directly
 
 	prefix_planner(ir& g, const std::vector<prefix_block>& blocks) : g(g),
 		blocks(blocks)
@@ -302,12 +302,10 @@ struct prefix_planner {
 			const std::set<vid>& d = held(*i);
 			const size_t inc = incomplete(*i);
 			conflict late;
-			for (vid v : d) if (block_of[v] > inc) late.insert({ *i, v });
+			for (vid v : d) if (block_of[v] > inc) late.push_back({ *i, v });
 			if (!late.empty()) out.push_back(std::move(late));
-			for (auto j = s.begin(); j != i; ++j) {
-				const auto& c = between(*i, *j);
-				out.insert(out.end(), c.begin(), c.end());
-			}
+			for (auto j = s.begin(); j != i; ++j)
+				if (const auto& c = between(*i, *j); !c.empty()) out.push_back(c);
 		}
 		return out;
 	}
@@ -342,7 +340,7 @@ private:
 	};
 	std::map<tid, std::set<vid>> held_memo;
 	std::map<std::pair<tid, tid>, bool> clash_memo;
-	std::map<std::pair<tid, tid>, std::vector<conflict>> pair_memo;
+	std::map<std::pair<tid, tid>, conflict> pair_memo;
 
 	/// The first `all` block x does not hold entirely, or blocks.size().
 	size_t incomplete(tid x) {
@@ -377,33 +375,32 @@ private:
 		}
 		return false;
 	}
-	/// The conflicts of two leaves with each other.
-	const std::vector<conflict>& between(tid x, tid y) {
+	/// Both kinds of pair conflict have the same two sides. The search
+	/// can keep both leaves only when neither conflict occurs.
+	const conflict& between(tid x, tid y) {
 		auto [it, fresh] = pair_memo.try_emplace({ x, y });
 		auto& out = it->second;
 		if (!fresh) return out;
 		const auto &dx = held(x), &dy = held(y);
 		if (g.t(x).a == g.t(y).a && !clash(x, y)) {
-			conflict c;
 			const auto &p = g.t(x).ch, &q = g.t(y).ch;
 			for (vid v : dx) {
 				if (!dy.contains(v) || !blocks[block_of[v]].all) continue;
 				bool common = false;
 				for (size_t k = 0; k < p.size(); ++k)
 					common = common || (p[k] == q[k] && p[k] == g.var(v));
-				if (!common) c.insert({ x, v }), c.insert({ y, v });
+				if (!common) out.insert(out.end(), { { x, v }, { y, v } });
 			}
-			if (!c.empty()) out.push_back(std::move(c));
 		}
 		if (const size_t b = incomplete(x); b < blocks.size() && b == incomplete(y)) {
 			conflict cx, cy;
 			for (vid v : blocks[b].vars) {
-				if (dx.contains(v) && !dy.contains(v)) cx.insert({ x, v });
-				if (dy.contains(v) && !dx.contains(v)) cy.insert({ y, v });
+				const bool a = dx.contains(v), other = dy.contains(v);
+				if (a != other) (a ? cx : cy).push_back({ a ? x : y, v });
 			}
 			if (!cx.empty() && !cy.empty()) {
-				cx.insert(cy.begin(), cy.end());
-				out.push_back(std::move(cx));
+				out.insert(out.end(), cx.begin(), cx.end());
+				out.insert(out.end(), cy.begin(), cy.end());
 			}
 		}
 		return out;
