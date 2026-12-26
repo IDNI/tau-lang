@@ -25,8 +25,9 @@
  * `G (2 = x)`: an operator with a number right behind it is the variable G2, as
  * it was when a number needed them, and the operator over a number takes a
  * space, `G 2 = x`. `G0` and `G1` stay the operator over a truth value of the
- * algebra. And a name that a quantifier of the text binds is that variable:
- * `ex Gun Gun = 1` speaks of Gun (@ref declared_names_detail::mark_variables).
+ * algebra. And a name that a quantifier of the text binds is that variable, or
+ * the function it applies: `ex Gun Gun = 1` and `ex Gun Gun(0) = 1` speak of Gun
+ * (@ref declared_names_detail::mark_variables, @ref mark_names).
  *
  * And in a text with a conditional the ':' before the name of a type, one of an
  * algebra or a declared one, is that of the type (@ref declared_names_detail::mark_variables).
@@ -315,9 +316,9 @@ inline bool in_constant_name(const std::string& text, size_t colon, size_t right
 /// A name of another kind has no mark: one of a stream or a call, which `[` or
 /// `(` follows, of a type, of a constant `<:G2>`, of a member or of a step.
 inline void mark_variables(const std::string& text, std::string& out,
-	const declared_name_set& types, bool conditional)
+	const declared_name_set& bound, const declared_name_set& types,
+	bool conditional)
 {
-	const auto bound = bound_names_in(text);
 	bool quoted = false;
 	std::string_view before; // the word before
 	for (size_t from = 0, end = 0; from < text.size(); from = end) {
@@ -527,7 +528,8 @@ struct names_before {
 	}
 };
 
-/// Mark names known from the session or defined anywhere in this text.
+/// Mark names known from the session, or defined or bound anywhere in this text.
+/// Whose call one with the name of a builtin operation is, the tree tells.
 /// In a command prefer type declarations to products before a separator.
 inline std::string mark_names(const std::string& written,
 	const std::function<bool(std::string_view)>& declared,
@@ -543,12 +545,15 @@ inline std::string mark_names(const std::string& written,
 	const bool conditional = text.find('?') != text.npos;
 	if (cli || conditional)
 		add_type_names(before.types, text, cli ? &out : nullptr);
-	mark_variables(text, out, before.types, conditional);
+	const auto bound = bound_names_in(text);
+	mark_variables(text, out, bound, before.types, conditional);
 	add_definitions(before.definitions, text);
-	if (!before.definitions.empty()) named_calls(text, needs_definition_first,
+	if (!before.definitions.empty() || !bound.empty())
+		named_calls(text, needs_definition_first,
 		[&](size_t at, std::string_view name, size_t arguments, bool) {
-			if (before.definitions.contains({ std::string(name), arguments }))
-				out[at] = marks[letters.find(text[at])];
+			if (before.definitions.contains({ std::string(name), arguments })
+				|| (operator_prefix(name) && bound.contains(name)))
+					out[at] = marks[letters.find(text[at])];
 		});
 	return out;
 }

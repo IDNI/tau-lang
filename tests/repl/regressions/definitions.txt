@@ -3645,10 +3645,32 @@ declared_type_of_the_session_in_a_constant
 
 # neg is the bound function here, not the operation: some function maps 3 to 5.
 quantified_function_with_the_name_of_an_operation
-	open
 	right T
 	> set charvar off
 	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
+
+# Outside the quantifier neg is the operation: neg({3}) is 253.
+operation_beside_a_quantified_function_of_its_name
+	right T
+	> set charvar off
+	> sat neg({3}:bv[8]) = {253}:bv[8] && ex neg neg({3}:bv[8]) = {5}:bv[8]
+
+# sqrt is any function here, not the root.
+quantified_function_with_the_name_of_an_operation_on_floats
+	right F
+	> set charvar off
+	> valid all sqrt sqrt({3}:bv[8]) = {5}:bv[8]
+
+# f and Gf are two functions: Gf(0) is no G over f(0).
+quantified_function_whose_name_starts_like_an_operator
+	right T
+	> set charvar off
+	> sat ex f, Gf (f(0:sbf) = 0 && Gf(0:sbf) = 1)
+
+quantified_function_whose_name_starts_like_an_operator_for_all
+	right F
+	> set charvar off
+	> valid all f, Gf (f(0:sbf) = 1 -> Gf(0:sbf) = 1)
 
 # neg is the definition: p = (0, 0) meets it.
 definition_over_a_tuple_with_the_name_of_an_operation

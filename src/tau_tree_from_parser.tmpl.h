@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <map>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
 
@@ -725,6 +726,36 @@ definition_names definitions_in_reach(
 	return out;
 }
 
+// The stretches of the text @p shaped below a quantifier that binds the name of a
+// builtin operation, `ex neg`, by that name. A call there applies what is bound.
+inline std::multimap<std::string, std::array<size_t, 2>> operations_bound_in(
+	const tau_parser::tree& shaped)
+{
+	using parse_tree = tau_parser::tree;
+	std::multimap<std::string, std::array<size_t, 2>> out;
+	auto look = [&out](tref t) {
+		const auto& p = parse_tree::get(t);
+		if (p.is_t() || !p.has_child()) return true;
+		const auto& vars = p.first_tree();
+		if (vars.is_t() || !vars.is(tau_parser::q_vars)) return true;
+		for (tref v : vars.children()) {
+			const auto& var = parse_tree::get(v);
+			if (var.is_t() || !var.is(tau_parser::variable)
+				|| !var.first_tree().is_nt()
+				|| !var.first_tree().is(tau_parser::var_name)) continue;
+			std::string name = unmarked(var.first_tree().get_terminals());
+			if (std::ranges::contains(
+				declared_names_detail::value_operations, name)
+				|| std::ranges::contains(float_core::named_operations,
+					name, &float_core::named_operation::name))
+						out.emplace(std::move(name), p.get_location());
+		}
+		return true;
+	};
+	post_order<tau_parser::pnode>(shaped.get()).search(look);
+	return out;
+}
+
 // @p text with its names marked for the parse (declared_names.h): the streams
 // declared in @p context, if there is one, the definitions of @p heads, if any,
 // the types in @p type_defs, if any, and what @p before
@@ -850,6 +881,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		~around_scope() { definitions_around = before; }
 	} around(own);
 
+	// Whether a quantifier around the call @p at binds its name @p name.
+	const auto bound = operations_bound_in(ptr);
+	auto applies_bound = [&bound](const std::string& name, const parse_tree& at) {
+		const auto place = at.get_location();
+		const auto binders = bound.equal_range(name);
+		return std::any_of(binders.first, binders.second, [&](const auto& b) {
+			return b.second[0] <= place[0] && place[1] <= b.second[1]; });
+	};
+
 	// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the operator
 	// marks it as such a call until the tree is typed: abs of an unsigned
 	// value is refused then.
@@ -864,14 +904,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// operation on floating-point values, a node bf_float_op or
 	// bf_float_test, or a marked cast for bits(x) and frombits(b). It stands
 	// as a term or as a formula as @p as_term says, or alone where either
-	// can (nullopt). nullptr when it is a call of another name, or of a
-	// definition (own).
+	// can (nullopt). nullptr when it is a call of another name, of a
+	// definition (own), or of a name bound around @p at, its place.
 	const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
 		&& ptr.first_tree().children_size() == 1
 		&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
 	std::map<std::pair<std::string, size_t>, bool> readings;
-	auto builtin_call_of = [&r, &own, &sign_operation, storing, &readings](tref ref,
-		std::optional<bool> as_term) -> tref
+	auto builtin_call_of = [&r, &own, &applies_bound, &sign_operation, storing,
+		&readings](tref ref, const parse_tree& at, std::optional<bool> as_term)
+		-> tref
 	{
 		using tau = tree<node>;
 		const auto& t = tau::get(ref);
@@ -887,7 +928,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			else if (ct.is(tau::typed)) typed = tau::trim_right_sibling(c);
 			else if (!ct.is(tau::sym)) return nullptr;
 		}
-		if (own.contains({ name, args.size() })) return nullptr;
+		if (own.contains({ name, args.size() }) || applies_bound(name, at))
+			return nullptr;
 		auto refuse = [&](const std::string& why) {
 			r.error(code::type_error, why, {{label::value,
 				truncate_for_message(TAU_TO_STR(ref))}});
@@ -1182,7 +1224,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				tref a = m.at(ptr.only_child());
 				const bool magnitude = nt == tau_parser::bf_abs;
 				const std::string name = magnitude ? "abs" : "neg";
-				x = own.contains({ name, 1 })
+				x = own.contains({ name, 1 }) || applies_bound(name, ptr)
 					? get(bf_ref, get(ref, trefs{
 						get(node(sym, dict(name))),
 						get(ref_args, get(ref_arg, a)) }))
@@ -1267,7 +1309,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				if (nt != bf_ref && nt != wff_ref)
 					for (size_t i = nt == rec_relation; i < ch.size(); ++i)
 						if (tree<node>::get(ch[i]).is(tree<node>::ref))
-							if (tref c = builtin_call_of(ch[i], std::nullopt);
+							if (tref c = builtin_call_of(ch[i], ptr, std::nullopt);
 								c && c != ch[i])
 									ch[i] = get(tree<node>::get(c).is(
 										tree<node>::bf_float_test)
@@ -1300,7 +1342,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// a call of a builtin operation
 				if ((nt == bf_ref || nt == wff_ref) && ch.size() == 1
 					&& tree<node>::get(ch[0]).is(tree<node>::ref))
-						if (tref c = builtin_call_of(ch[0], nt == bf_ref))
+						if (tref c = builtin_call_of(ch[0], ptr, nt == bf_ref))
 							x = c;
 
 				// A stream Tau makes for itself (engine_streams.h) is
