@@ -112,7 +112,7 @@ inline call_scope::~call_scope() { detail::call = std::move(saved); }
 template <NodeType node>
 bool call_should_stop() {
 	using clock = std::chrono::steady_clock;
-	if (detail::call.failed) {
+	if (detail::call.failed || limits_due()) {
 		taint<node>();
 		return true;
 	}

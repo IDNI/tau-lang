@@ -659,12 +659,14 @@ inline void poll_limits() {
 
 /// Whether a limit of the command is reached now, noted as reached as
 /// @ref check_limits notes it, but without throwing: for code an exception
-/// must not leave, as the parser's reading (limited_reading.h). False
+/// must not leave, as the parser's reading (limited_reading.h) and a sweep
+/// over bits. Also true once the question has its answer another way. False
 /// outside a command. A failed allocation while measuring is the memory
 /// limit, as in a command.
 inline bool limits_due() noexcept {
 	try { check_limits(); }
 	catch (const limit_reached&) { return true; }
+	catch (const question_answered&) { return true; }
 	catch (...) { note_memory_exhausted(); return true; }
 	return false;
 }

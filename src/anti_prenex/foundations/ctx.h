@@ -196,10 +196,11 @@ private:
 
 /**
  * @brief §3 a CHECK POINT: should the running call stop? Yes once it met a
- * FAIL (§7), and once its deadline is reached, which marks it expired. A yes
- * taints (§1 cache scope) each time it is given, so every computation the
- * caller's graceful exit cuts short stays out of the taint-aware tables. One
- * clock read under a limit, none without one or after a FAIL.
+ * FAIL (§7), once a limit of the command is reached (global_limits.h), and
+ * once its deadline is reached, which marks it expired. A yes taints (§1
+ * cache scope) each time it is given, so every computation the caller's
+ * graceful exit cuts short stays out of the taint-aware tables. One clock
+ * read for each of the two limits that is set, none after a FAIL.
  */
 template <NodeType node>
 bool call_should_stop();

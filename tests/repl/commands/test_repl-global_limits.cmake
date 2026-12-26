@@ -48,6 +48,23 @@ add_repl_test(global_limits-time_until
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES bv)
 
+# The elimination of a quantifier sweeps over the bits of its variable. The
+# sweep asked its own deadline alone, so these ran on past the limits.
+set(_sweep "ex y:bv[32] ex w:bv[32] (y / {7}:bv[32] + x:bv[32] / {7}:bv[32] = {6}:bv[32] && w / {7}:bv[32] + (x + {1}:bv[32]) / {7}:bv[32] = {6}:bv[32])")
+set(_sweep_in_time "always (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {6}:bv[32])")
+foreach(_cmd "normalize ${_sweep}" "sat ${_sweep_in_time}"
+		"realizable ${_sweep_in_time}")
+	string(REGEX MATCH "^[a-z]+" _name "${_cmd}")
+	add_repl_test(global_limits-time_sweep_${_name}
+		"${_cmd}" "time limit reached .time-limit, 2 s." NO_TRACE
+		FAIL_REGEX "%[0-9]+: |UNKNOWN" TIMEOUT 60
+		FLAGS --time-limit 2 REQUIRES bv)
+	add_repl_test(global_limits-memory_sweep_${_name}
+		"${_cmd}" "memory limit reached" NO_TRACE
+		FAIL_REGEX "%[0-9]+: |UNKNOWN|bad_alloc" TIMEOUT 60
+		FLAGS --memory-limit 64 --time-limit 30 REQUIRES bv)
+endforeach()
+
 # A fex or fall of a very wide body is one quantifier per bit of it, each over
 # a constant and a value of the body's width: quadratic in the width, with a
 # BDD that stays tiny, so neither its node budget nor its deadline saw the
