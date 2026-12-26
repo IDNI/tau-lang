@@ -163,6 +163,14 @@ fex_can_choose_distinct_values
 	right T
 	> valid (fex x:sbf (x(0) ^ x(1))) = 1
 
+# The same join as a standalone term. The term normalizer substitutes
+# whole elements before resolving their applications.
+normalize_join_of_distinct_sbf_values_as_a_term
+	open
+	right ends
+	right text %1: 1(:sbf)?\n
+	> n fex x:sbf (x(0) ^ x(1))
+
 fall_can_choose_distinct_values
 	right F
 	> valid (fall x:sbf (x(0) | x(1)')) = 1
