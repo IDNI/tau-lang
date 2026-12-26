@@ -48,27 +48,30 @@ struct ops {
 	struct dd {
 		explicit dd(ir& g) : g(g) {}
 		ir& g;
-		struct dnode { int level; uint32_t lo, hi; cid c; };
+		struct dnode {
+			int level;
+			uint32_t lo, hi;
+			cid c = 0;
+			auto operator<=>(const dnode&) const = default;
+		};
 		std::vector<dnode> nodes;
-		std::map<std::tuple<int, uint32_t, uint32_t, cid>, uint32_t> uniq;
+		std::map<dnode, uint32_t> uniq;
 		std::map<tid, int> level_of;
 		std::map<std::tuple<int, uint32_t, uint32_t>, uint32_t> apply_memo;
 		std::map<tid, std::optional<uint32_t>> build_memo;
 		size_t cap = 200000;
 
-		uint32_t leaf(cid c) { return mk(-1, 0, 0, c); }
-		uint32_t mk(int level, uint32_t lo, uint32_t hi, cid c) {
-			if (level >= 0 && lo == hi) return lo;
-			auto key = std::make_tuple(level, lo, hi, level < 0 ? c : 0);
-			if (auto it = uniq.find(key); it != uniq.end()) return it->second;
-			nodes.push_back({ level, lo, hi, level < 0 ? c : 0 });
-			const uint32_t id = static_cast<uint32_t>(nodes.size() - 1);
-			uniq.emplace(key, id);
-			return id;
+		uint32_t leaf(cid c) { return mk({ -1, 0, 0, c }); }
+		uint32_t mk(dnode n) {
+			auto [it, fresh] = uniq.try_emplace(n, static_cast<uint32_t>(nodes.size()));
+			if (fresh) nodes.push_back(n);
+			return it->second;
 		}
+		uint32_t branch(int level, uint32_t lo, uint32_t hi) {
+			return lo == hi ? lo : mk({ level, lo, hi }); }
 		uint32_t point(tid p) {
 			auto [it, fresh] = level_of.try_emplace(p, static_cast<int>(level_of.size()));
-			return mk(it->second, leaf(g.C.zero()), leaf(g.C.one()), 0);
+			return branch(it->second, leaf(g.C.zero()), leaf(g.C.one()));
 		}
 		// op: 0 meet, 1 join, 2 ring sum, 3 complement (b unused)
 		std::optional<uint32_t> apply(int op, uint32_t a, uint32_t b) {
@@ -78,16 +81,13 @@ struct ops {
 			const dnode x = nodes[a];
 			const dnode y = op == 3 ? x : nodes[b];
 			uint32_t r;
-			if (x.level < 0 && (op == 3 || y.level < 0)) {
+			if (x.level < 0 && y.level < 0) {
 				cid c = op == 0 ? g.C.meet(x.c, y.c) : op == 1 ? g.C.join(x.c, y.c)
 					: op == 2 ? g.C.ring_sum(x.c, y.c) : g.C.complement(x.c);
 				r = leaf(c);
 			} else {
-				int lv;
-				if (op == 3) lv = x.level;
-				else if (x.level < 0) lv = y.level;
-				else if (y.level < 0) lv = x.level;
-				else lv = std::min(x.level, y.level);
+				const int lv = x.level < 0 ? y.level : y.level < 0 ? x.level
+					: std::min(x.level, y.level);
 				auto cofs = [&](const dnode& n, uint32_t id) {
 					return n.level == lv ? std::make_pair(n.lo, n.hi) : std::make_pair(id, id);
 				};
@@ -96,32 +96,28 @@ struct ops {
 				auto l = apply(op, xl, yl);
 				auto h = l ? apply(op, xh, yh) : std::nullopt;
 				if (!l || !h) return std::nullopt;
-				r = mk(lv, *l, *h, 0);
+				r = branch(lv, *l, *h);
 			}
 			apply_memo.emplace(key, r);
 			return r;
 		}
 		std::optional<uint32_t> build(tid t) {
-			if (auto it = build_memo.find(t); it != build_memo.end()) return it->second;
-			const tnode n = g.t(t);
-			std::optional<uint32_t> r;
+			auto [it, fresh] = build_memo.try_emplace(t);
+			auto& r = it->second;
+			if (!fresh) return r;
+			const tnode& n = g.t(t);
 			switch (n.k) {
-			case tk::zero: r = leaf(g.C.zero()); break;
-			case tk::one: r = leaf(g.C.one()); break;
-			case tk::cst: r = leaf(n.a); break;
-			case tk::var: case tk::leaf: case tk::app: r = point(t); break;
-			case tk::neg: {
-				auto a = build(n.ch[0]);
-				if (a) r = apply(3, *a, 0);
-				break;
+			case tk::zero: return r = leaf(g.C.zero());
+			case tk::one: return r = leaf(g.C.one());
+			case tk::cst: return r = leaf(n.a);
+			case tk::var: case tk::leaf: case tk::app: return r = point(t);
+			default: break;
 			}
-			default: {
-				auto a = build(n.ch[0]);
-				auto b = a ? build(n.ch[1]) : std::nullopt;
-				if (a && b) r = apply(n.k == tk::conj ? 0 : n.k == tk::disj ? 1 : 2, *a, *b);
-			}
-			}
-			build_memo[t] = r;
+			auto a = build(n.ch[0]);
+			if (!a) return r;
+			if (n.k == tk::neg) return r = apply(3, *a, 0);
+			if (auto b = build(n.ch[1]))
+				r = apply(n.k == tk::conj ? 0 : n.k == tk::disj ? 1 : 2, *a, *b);
 			return r;
 		}
 		/// Puts the points @p ps in this order, before any other.
@@ -134,36 +130,33 @@ struct ops {
 			if (it == level_of.end()) return root;
 			const int lv = it->second;
 			std::map<uint32_t, std::optional<uint32_t>> memo;
-			std::function<std::optional<uint32_t>(uint32_t)> rec =
-				[&](uint32_t x) -> std::optional<uint32_t>
-			{
+			auto rec = [&](auto& self, uint32_t x) -> std::optional<uint32_t> {
 				const dnode n = nodes[x];
 				if (n.level < 0 || n.level > lv) return x;
-				if (auto m = memo.find(x); m != memo.end()) return m->second;
-				std::optional<uint32_t> r;
-				if (n.level == lv) r = apply(op, n.lo, n.hi);
-				else {
-					auto l = rec(n.lo);
-					auto h = l ? rec(n.hi) : std::nullopt;
-					if (h) r = mk(n.level, *l, *h, 0);
-				}
-				return memo[x] = r;
+				auto [m, fresh] = memo.try_emplace(x);
+				auto& r = m->second;
+				if (!fresh) return r;
+				if (n.level == lv) return r = apply(op, n.lo, n.hi);
+				if (auto l = self(self, n.lo)) if (auto h = self(self, n.hi))
+					r = branch(n.level, *l, *h);
+				return r;
 			};
-			return rec(root);
+			return rec(rec, root);
 		}
 		/// The term of a diagram.
 		tid term(uint32_t root) {
 			std::vector<tid> at(level_of.size());
 			for (auto [p, l] : level_of) at[static_cast<size_t>(l)] = p;
 			std::map<uint32_t, tid> memo;
-			std::function<tid(uint32_t)> rec = [&](uint32_t x) -> tid {
-				if (auto m = memo.find(x); m != memo.end()) return m->second;
-				const dnode n = nodes[x];
-				tid r;
+			auto rec = [&](auto& self, uint32_t x) -> tid {
+				auto [it, fresh] = memo.try_emplace(x);
+				tid& r = it->second;
+				if (!fresh) return r;
+				const dnode& n = nodes[x];
 				if (n.level < 0) r = g.cst(n.c);
 				else {
 					const tid p = at[static_cast<size_t>(n.level)];
-					const tid l = rec(n.lo), h = rec(n.hi);
+					const tid l = self(self, n.lo), h = self(self, n.hi);
 					if (l == g.zero()) r = g.conj(p, h);
 					else if (h == g.zero()) r = g.conj(g.neg(p), l);
 					else if (l == g.one()) r = g.disj(g.neg(p), h);
@@ -171,26 +164,25 @@ struct ops {
 					else if (h == g.neg(l)) r = g.xr(p, l);
 					else r = g.disj({ g.conj(p, h), g.conj(g.neg(p), l) });
 				}
-				return memo[x] = r;
+				return r;
 			};
-			return rec(root);
+			return rec(rec, root);
 		}
 		std::optional<bool> all_leaves_zero(uint32_t root) {
 			std::set<uint32_t> seen;
 			std::vector<uint32_t> st{ root };
-			bool undecided = false;
+			std::optional<bool> zero = true;
 			while (!st.empty()) {
 				uint32_t x = st.back(); st.pop_back();
 				if (!seen.insert(x).second) continue;
 				const dnode& n = nodes[x];
 				if (n.level < 0) {
 					auto z = g.C.is_zero(n.c);
-					if (!z) undecided = true;
+					if (!z) zero.reset();
 					else if (!*z) return false;
 				} else { st.push_back(n.lo); st.push_back(n.hi); }
 			}
-			if (undecided) return std::nullopt;
-			return true;
+			return zero;
 		}
 	};
 
