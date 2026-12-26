@@ -1087,7 +1087,6 @@ two_rounds_of_a_quotient_and_a_remainder_of_a_sum_with_a_counter
 
 # The last step has no next one, so both rounds fail on every finite trace.
 two_rounds_of_products_ahead_over_finite_traces
-	open
 	right F
 	> set ltl-semantics finite
 	> r[0]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {6}:bv[16])

@@ -2099,9 +2099,32 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 	auto reads_of = [](tref fm) {
 		return tau::get(fm).select_top(is_child<node, tau::io_var>);
 	};
+	// Over finite traces the last step has no next one: `always p` is F where p
+	// asks for it, whatever else p says.
+	auto at_last_step = [&](tref fm) {
+		if (!ltl_finite_routing() || !is_child<node>(fm, tau::wff_always))
+			return fm;
+		const tref p = tau::trim2(fm);
+		if (holds(p, is_temporal_quantifier<node>)) return fm;
+		auto asks_next = [](tref n) {
+			if (!tau::get(n).is(tau::bf) || !is_child<node>(n, tau::variable))
+				return false;
+			const tref x = tau::get(n).first();
+			return is_child<node>(x, tau::io_var) && !is_io_initial<node>(x)
+				&& get_var_name<node>(x) == ltl_alive_stream
+				&& steps_ahead<node>(x) > 0;
+		};
+		subtree_map<node, tref> ended;
+		for (tref guard : tau::get(p).select_top(asks_next))
+			ended.emplace(guard, build_bf_f_type<node>(
+				tau::get(tau::get(guard).first()).get_ba_type()));
+		return tau::get(rewriter::replace<node>(p, ended)).equals_F()
+			? tau::_F() : fm;
+	};
 	// a and b, which may hold calls no rule resolves
 	auto compare = [&](tref a, tref b) -> result<bool> {
 		result<bool> r;
+		a = at_last_step(a), b = at_last_step(b);
 		if (tau::get(a) == tau::get(b)) return r.with_value(true);
 		if (!reads_time(a) && !reads_time(b))
 			return are_nso_equivalent<node>(a, b);
