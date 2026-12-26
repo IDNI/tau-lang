@@ -228,6 +228,34 @@ bool is_written_call(const tree<node>& o) {
 	return (o.is(tau::bf_sub) || o.is(tau::bf_max)) && o.value.data != 0;
 }
 
+/// A step sees the original node and can rebuild it from the changed
+/// children, optionally with a new value. Without a change it returns
+/// nullptr. Rebuilding must not run the construction hooks.
+template <NodeType node, typename Step>
+tref rewrite(tref fm, Step step) {
+	using tau = tree<node>;
+	subtree_map<node, tref> changes;
+	auto visit = [&](tref x) {
+		auto rebuild = [&](const node* value = nullptr) -> tref {
+			const auto& t = tau::get(x);
+			trefs ch;
+			bool changed = value != nullptr;
+			for (tref c : t.children()) {
+				auto it = changes.find(c);
+				changed |= it != changes.end();
+				ch.push_back(it == changes.end() ? c : it->second);
+			}
+			return changed ? tau::get_raw(value ? *value : t.value,
+				ch.data(), ch.size()) : nullptr;
+		};
+		if (tref n = step(x, rebuild)) changes.insert_or_assign(x, n);
+		return true;
+	};
+	post_order<node>(fm).search(visit);
+	auto it = changes.find(fm);
+	return it == changes.end() ? fm : it->second;
+}
+
 } // namespace bv_lowering_detail
 
 /** @internal @copydoc bv_carrier_term @endinternal */
@@ -371,8 +399,6 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 	using ts = bv_lowering_detail::terms<node>;
 	using namespace bv_lowering_detail;
 	result<tref> r;
-	auto is_marked = [](const tau& o) {
-		return o.is(tau::bf_cast) && o.value.data != cast_lowered; };
 	auto concerns = [&](tref x) {
 		const auto& o = tau::get(x);
 		return lowers_bv_reading<node>(x)
@@ -398,18 +424,6 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 	if (partial) {
 		TAU_TRY(fm, guard_partial_casts<node>(fm));
 	}
-	subtree_map<node, tref> changes;
-	auto rebuild = [&changes](tref x) {
-		trefs ch;
-		bool changed = false;
-		for (tref c : tau::get(x).children()) {
-			auto it = changes.find(c);
-			changed = changed || it != changes.end();
-			ch.push_back(it != changes.end() ? it->second : c);
-		}
-		return changed ? tau::get_raw(tau::get(x).value, ch.data(),
-			ch.size()) : x;
-	};
 	// A comparison that holds for every value, `x <= {127}` over int[8] or
 	// `!feq(x, {nan})`, or for none, folds as it is built, and so can a part of
 	// it. Its variables would be gone before anyone reads the formula: `solve
@@ -454,47 +468,43 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 				return int_symbol<node>(x, false);
 		return c;
 	};
-	auto f = [&](tref x) {
-		tref n = rebuild(x);
+	auto lower = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::bf) && t.children_size() == 1) {
-			const auto& o = t.first_tree();
-			// Still in a definition, waiting for an atom at the call.
-			if (o.is(tau::bf_cast) && o.value.data == cast_partial) {
-				if (n != x) changes.insert_or_assign(x, n);
-				return true;
-			}
-			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
-			else if (reads_sign<node>(o)) {
-				if (all) n = evaluated(n);
-			} else if (is_written_call<node>(o) || is_marked(o)) {
+		if (!t.is(tau::bf) && !(all && t.is(tau::wff))) return n;
+		if (t.children_size() != 1) return n;
+		const auto& o = t.first_tree();
+		if (t.is(tau::bf)) {
+			// A partial cast in a definition waits for an atom at the call.
+			if (o.is(tau::bf_cast) && o.value.data == cast_partial)
+				return n;
+			if (reads_float<node>(o)) return lower_float_symbol<node>(n);
+			if (reads_sign<node>(o)) return all ? evaluated(n) : n;
+			if (is_written_call<node>(o)
+				|| (o.is(tau::bf_cast) && o.value.data != cast_lowered)) {
 				trefs ch = o.get_children();
 				tref plain = tau::get_raw(o.value.replace_data(0),
 					ch.data(), ch.size());
-				n = tau::get_raw(t.value, &plain, 1);
+				return tau::get_raw(t.value, &plain, 1);
 			}
-		} else if (all && t.is(tau::wff) && t.children_size() == 1
-			&& reads_float<node>(t.first_tree()))
-				n = with_its_names(t.first_tree().get_children(), true, [&] {
-					return lower_float_atom<node>(t.first_tree()); });
-		else if (all && t.is(tau::wff) && t.children_size() == 1
-			&& reads_sign<node>(t.first_tree()))
-		{
-			const auto& o = t.first_tree();
+		} else {
 			auto side = [&](size_t i) {
 				return tau::trim_right_sibling(o.child(i)); };
-			if (o.is(tau::bf_interval))
-				n = tau::build_wff_and(
+			if (reads_float<node>(o))
+				return with_its_names(o.get_children(), true, [&] {
+					return lower_float_atom<node>(o); });
+			if (reads_sign<node>(o))
+				return o.is(tau::bf_interval) ? tau::build_wff_and(
 					compared(tau::bf_lteq, side(0), side(1)),
-					compared(tau::bf_lteq, side(1), side(2)));
-			else n = compared(o.value.nt, side(0), side(1));
+					compared(tau::bf_lteq, side(1), side(2)))
+					: compared(o.value.nt, side(0), side(1));
 		}
-		if (n != x) changes.insert_or_assign(x, n);
-		return true;
+		return n;
 	};
-	post_order<node>(fm).search(f);
-	auto it = changes.find(fm);
-	return r.with_value(it == changes.end() ? fm : it->second);
+	return r.with_value(rewrite<node>(fm, [&](tref x, const auto& rebuild) {
+		tref n = rebuild();
+		tref y = lower(n ? n : x);
+		return y == x ? nullptr : y;
+	}));
 }
 
 /** @internal @copydoc bv_carrier_view @endinternal */
@@ -532,36 +542,25 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 		written.insert_or_assign(u, tau::trim_right_sibling(v));
 	}
 	use_hooks_guard<node> hooks_off(false);
-	subtree_map<node, tref> changes;
-	auto f = [&](tref x) {
+	return bv_lowering_detail::rewrite<node>(lowered.value(),
+		[&](tref x, const auto& rebuild) -> tref {
+		if (auto it = views.find(x); it != views.end()) return it->second;
 		const auto& t = tau::get(x);
-		if (auto it = views.find(x); it != views.end())
-			return changes.insert_or_assign(x, it->second), true;
-		trefs ch;
-		bool changed = signed_node(x);
-		for (tref c : t.children()) {
-			auto it = changes.find(c);
-			changed = changed || it != changes.end();
-			ch.push_back(it != changes.end() ? it->second : c);
-		}
-		if (!changed) return true;
-		const auto value = signed_node(x) ? t.value.ba_retype(
+		const bool retype = signed_node(x);
+		const node value = retype ? t.value.ba_retype(
 			unsigned_type(t.get_ba_type())) : t.value;
-		tref n = tau::get_raw(value, ch.data(), ch.size());
+		tref n = rebuild(retype ? &value : nullptr);
+		if (!n) return nullptr;
 		// a cast that kept the bits is one to the operand's own type now;
 		// that over a call stays, as no engine reads the call
 		if (t.is(tau::bf) && ts::is_op(n, tau::bf_cast)) {
 			tref o = tau::trim_right_sibling(ts::op_of(n).first());
 			if (!is_float_call<node>(o) && ts::type_of(o) == ts::type_of(n)
-				&& (signed_node(x) || (t[0].has_child()
+				&& (retype || (t[0].has_child()
 					&& signed_node(t[0].first())))) n = o;
 		}
-		changes.insert_or_assign(x, n);
-		return true;
-	};
-	post_order<node>(lowered.value()).search(f);
-	auto it = changes.find(lowered.value());
-	return it == changes.end() ? lowered.value() : it->second;
+		return n;
+	});
 }
 
 /** @internal @copydoc bv_written_view @endinternal */
@@ -572,6 +571,10 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	if (!fm || written.empty()) return fm;
 	// the elimination answers with its terms as trees, no longer as BDDs
 	DBG(assert(!tau::get(fm).find_top(is<node, tau::BDD_ID>));)
+	auto original = [&](tref v) {
+		auto it = written.find(v);
+		return it == written.end() ? nullptr : it->second;
+	};
 	// The type of a variable of @p written in the term @p t outside its
 	// casts, 0 when there is none.
 	auto written_type = [&](tref t) -> size_t {
@@ -581,8 +584,7 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			todo.pop_back();
 			if (x.is(tau::bf_cast)) continue;
 			if (x.is(tau::variable)) {
-				if (auto it = written.find(x.get()); it != written.end())
-					return tau::get(it->second).get_ba_type();
+				if (tref v = original(x.get())) return tau::get(v).get_ba_type();
 				continue;
 			}
 			for (tref c : x.children()) todo.push_back(c);
@@ -598,11 +600,10 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	// type together with its binder. With the binder alone changed,
 	// `fex b1:int[8] (bv[8]) b1+(bv[8]) y` would be of two types, which no
 	// reading of the result accepts, not even as `%1`.
-	auto binds_written = [&](const tau& o) -> size_t {
-		if (!is_functional_quantifier<node>(o.get())) return 0;
-		auto it = written.find(tau::trim_right_sibling(o.first()));
-		return it == written.end() ? 0
-			: tau::get(it->second).get_ba_type(); };
+	auto binder = [&](const tau& o) {
+		return is_functional_quantifier<node>(o.get())
+			? original(tau::trim_right_sibling(o.first())) : nullptr;
+	};
 	std::function<std::pair<tref, bool>(tref, size_t)> as_read =
 		[&](tref t, size_t type) -> std::pair<tref, bool>
 	{
@@ -611,22 +612,19 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			return { ts::constant(*v, type), false };
 		const auto& o = ts::op_of(t);
 		if (o.is(tau::variable))
-			if (auto it = written.find(o.get()); it != written.end()
-				&& tau::get(it->second).get_ba_type() == type)
-				return { tau::get_typed(tau::bf, it->second, type), true };
-		if (binds_written(o) == type) {
-			const trefs ch{ written.find(tau::trim_right_sibling(
-				o.first()))->second, as_read(o.second(), type).first };
+			if (tref v = original(o.get()); v && tau::get(v).get_ba_type() == type)
+				return { tau::get_typed(tau::bf, v, type), true };
+		if (tref v = binder(o); v && tau::get(v).get_ba_type() == type) {
+			const trefs ch{ v, as_read(o.second(), type).first };
 			return { tau::get_typed(tau::bf, tau::get(
 				o.value.ba_retype(type), ch), type), true };
 		}
 		switch (o.value.nt) {
-		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
-		case tau::bf_neg: case tau::bf_add: case tau::bf_sub:
-		case tau::bf_mul: {
+		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+			if (!is_int_type_family<node>(type)) break;
+			[[fallthrough]];
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor: case tau::bf_neg: {
 			if (o.value.ext) break;
-			if (!is_int_type_family<node>(type) && (o.is(tau::bf_add)
-				|| o.is(tau::bf_sub) || o.is(tau::bf_mul))) break;
 			trefs ch;
 			bool met = false;
 			for (tref c : o.children()) {
@@ -641,30 +639,20 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 		}
 		return { ts::cast(t, type), false };
 	};
-	subtree_map<node, tref> changes;
-	auto f = [&](tref x) {
+	return bv_lowering_detail::rewrite<node>(fm,
+		[&](tref x, const auto& rebuild) -> tref {
 		const auto& t = tau::get(x);
-		// a binder names the variable itself
-		if (t.is(tau::variable)) {
-			if (auto it = written.find(x); it != written.end())
-				changes.insert_or_assign(x, it->second);
-			return true;
-		}
+		// A binder names the variable itself, a term needs its bits.
+		if (t.is(tau::variable)) return original(x);
 		if (t.is(tau::bf) && t.child_is(tau::variable)) {
-			if (auto it = written.find(t.first()); it != written.end())
-				changes.insert_or_assign(x, ts::cast(tau::get_typed(
-					tau::bf, it->second, ts::type_of(
-						tau::get(tau::bf, it->second))),
-					ts::type_of(x)));
-			return true;
+			tref v = original(t.first());
+			return v ? ts::cast(tau::get_typed(tau::bf, v,
+				tau::get(v).get_ba_type()), ts::type_of(x)) : nullptr;
 		}
 		if (t.is(tau::bf) && t.children_size() == 1)
-			if (const size_t type = binds_written(t[0]); type) {
-				changes.insert_or_assign(x, ts::cast(
-					bv_written_view<node>(as_read(x, type).first,
-						written), ts::type_of(x)));
-				return true;
-			}
+			if (tref v = binder(t[0]))
+				return ts::cast(bv_written_view<node>(as_read(x,
+					tau::get(v).get_ba_type()).first, written), ts::type_of(x));
 		if (t.is(tau::wff) && (t.child_is(tau::bf_eq)
 			|| t.child_is(tau::bf_neq))
 			&& is_bv_type_family<node>(ts::type_of(t[0].first()))
@@ -672,38 +660,18 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 		{
 			size_t type = written_type(t[0].first());
 			if (!type) type = written_type(t[0].second());
-			auto [l, ml] = type ? as_read(t[0].first(), type)
-				: std::pair<tref, bool>{};
-			auto [r, mr] = type ? as_read(t[0].second(), type)
-				: std::pair<tref, bool>{};
-			// (the terms under a cast are rebuilt already)
-			if (ml || mr) {
-				auto inner = [&](tref s) {
-					return bv_written_view<node>(s, written); };
-				changes.insert_or_assign(x, tau::get(tau::wff,
-					tau::get(static_cast<typename node::type>(
-						t[0].value.nt), inner(l), inner(r))));
-				return true;
+			if (type) {
+				auto [l, ml] = as_read(t[0].first(), type);
+				auto [r, mr] = as_read(t[0].second(), type);
+				if (ml || mr) return tau::get(tau::wff, tau::get(
+					static_cast<typename node::type>(t[0].value.nt),
+					bv_written_view<node>(l, written),
+					bv_written_view<node>(r, written)));
 			}
 		}
-		trefs ch;
-		bool changed = false;
-		for (tref c : t.children()) {
-			auto it = changes.find(c);
-			changed = changed || it != changes.end();
-			ch.push_back(it != changes.end() ? it->second : c);
-		}
-		if (changed) {
-			tref n = tau::get_raw(t.value, ch.data(), ch.size());
-			// the operands of a call are of the types it takes again
-			if (is_float_call<node>(n)) n = float_call_operands<node>(n);
-			changes.insert_or_assign(x, n);
-		}
-		return true;
-	};
-	post_order<node>(fm).search(f);
-	auto it = changes.find(fm);
-	return it == changes.end() ? fm : it->second;
+		tref n = rebuild();
+		return n && is_float_call<node>(n) ? float_call_operands<node>(n) : n;
+	});
 }
 
 namespace bv_lowering_detail {
@@ -1208,34 +1176,20 @@ struct raiser {
 	/// @p fm with no arithmetic marked as that of the width rule: a text of
 	/// `overflow on`.
 	static tref unmarked(tref fm) {
-		subtree_map<node, tref> changes;
-		auto f = [&](tref x) {
-			const auto& t = tau::get(x);
-			bool changed = false;
-			switch (t.value.nt) {
+		return rewrite<node>(fm, [](tref x, const auto& rebuild) {
+			const auto& v = tau::get(x).value;
+			if (v.ext) switch (v.nt) {
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_min: case tau::bf_max: case tau::bf_div:
 			case tau::bf_mod: case tau::bf_shl: case tau::bf_shr:
-			case tau::bf_cast: changed = t.value.ext != 0; break;
+			case tau::bf_cast: {
+				const node plain(v.nt, v.data, v.term, v.ba_type);
+				return rebuild(&plain);
+			}
 			default: break;
 			}
-			const bool mark = changed;
-			trefs ch;
-			for (tref c : t.children()) {
-				auto it = changes.find(c);
-				changed = changed || it != changes.end();
-				ch.push_back(it != changes.end() ? it->second : c);
-			}
-			if (!changed) return true;
-			const node v(t.value.nt, t.value.data, t.value.term,
-				t.value.ba_type, mark ? 0 : t.value.ext);
-			changes.insert_or_assign(x,
-				tau::get_raw(v, ch.data(), ch.size()));
-			return true;
-		};
-		post_order<node>(fm).search(f);
-		auto it = changes.find(fm);
-		return it == changes.end() ? fm : it->second;
+			return rebuild();
+		});
 	}
 
 	static void forget() {
