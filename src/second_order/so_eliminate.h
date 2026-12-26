@@ -443,8 +443,7 @@ private:
 	/// Replaces the functions a constant can stand for. An application inside
 	/// an argument counts as both directions.
 	std::optional<fid> constant(const vidset& F, fid phi) {
-		struct choice { bool zero, one; };
-		std::map<vid, choice> can;
+		std::map<vid, ops::extremes> can;
 		for (vid f : F) can[f] = { true, true };
 		for (tid a : op.apps(phi))
 			for (tid c : g.t(a).ch)
@@ -452,23 +451,18 @@ private:
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
 			if (n.is_atom()) for (tid p : op.apps_of(n.a, F)) {
-				auto& [zero, one] = can[g.t(p).a];
-				if (!zero && !one) continue;
-				int d = op.polarity(n.a, p);
-				if (n.k == fk::ne0 && d != 2) d = -d;
-				// an equation holds longer when a monotone term shrinks
-				if (d != 2 && d != 1) zero = false;
-				if (d != 2 && d != -1) one = false;
+				auto& d = can[g.t(p).a];
+				if (d.low || d.high) d.restrict_to(op.polarity(n.a, p, ops::prefers(n.k)));
 			}
 			return true;
 		});
-		std::erase_if(can, [](const auto& p) { return !p.second.zero && !p.second.one; });
+		std::erase_if(can, [](const auto& p) { return !p.second.low && !p.second.high; });
 		if (can.empty()) return std::nullopt;
 		st.constant += can.size();
 		return g.over_terms(phi, once<tid>([&](tid t, auto& self) {
 			const tnode& n = g.t(t);
 			if (n.k == tk::app) if (auto i = can.find(n.a); i != can.end())
-				return i->second.zero ? g.zero() : g.one();
+				return i->second.low ? g.zero() : g.one();
 			return g.over(t, self);
 		}));
 	}

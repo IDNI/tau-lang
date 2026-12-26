@@ -407,15 +407,24 @@ struct ops {
 	}
 	bool surely_zero(tid t) { auto z = is_zero(t); return z && *z; }
 
-	/// The monotonicity of t in an application or its fresh name:
-	/// +1 monotone (t[p:=0] <= t[p:=1]), -1 antitone,
-	/// 0 binate or undecided, 2 independent of p.
-	int polarity(tid t, tid p) {
+	/// Which extremes can replace a value without making the atom harder
+	/// to satisfy. An equation likes a smaller term, an inequation a larger one.
+	struct extremes {
+		bool low, high;
+		void restrict_to(extremes d) { low = low && d.low; high = high && d.high; }
+	};
+	static extremes prefers(fk k) { return { k == fk::eq0, k == fk::ne0 }; }
+	/// For an application or its fresh name p, keep the direction of t
+	/// when monotone (t[p:=0] <= t[p:=1]), reverse it when antitone.
+	/// Both extremes work for an independent point, neither for a binate
+	/// or undecided one.
+	extremes polarity(tid t, tid p, extremes d) {
 		const auto [a, b] = halves(t, p);
-		if (a == b) return 2;
+		if (a == b) return { true, true };
 		const bool up = surely_zero(g.conj(a, g.neg(b)));
 		const bool down = surely_zero(g.conj(b, g.neg(a)));
-		return up && down ? 2 : int(up) - int(down);
+		if (up == down) return { up, down };
+		return up ? d : extremes{ d.high, d.low };
 	}
 
 private:

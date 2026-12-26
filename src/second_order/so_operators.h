@@ -375,14 +375,12 @@ private:
 
 	/// Replaces a hemi that may be 0 everywhere, or as large as can be.
 	after direction(quantified& b) {
-		struct can { bool shrink = true, grow = true; };
-		std::map<vid, can> may;
-		for (vid h : b.F) may[h] = { g.vars[h].op == opkind::hemi,
-			g.vars[h].op == opkind::hemi };
-		// up: the place likes a larger value; down: a smaller one
+		using extremes = ops::extremes;
+		std::map<vid, extremes> may;
+		for (vid h : b.F) if (g.vars[h].op == opkind::hemi) may[h] = { true, true };
 		std::set<std::tuple<tid, bool, bool>> seen;
-		std::function<void(tid, bool, bool)> read = [&](tid t, bool up, bool down) {
-			if (!seen.insert({ t, up, down }).second) return;
+		std::function<void(tid, extremes)> read = [&](tid t, extremes wanted) {
+			if (!seen.insert({ t, wanted.low, wanted.high }).second) return;
 			// Give each outer application a point of its own. In P' & g(P)
 			// the first P and g(P) then have independent polarities.
 			substitution s;
@@ -395,29 +393,24 @@ private:
 			});
 			const tid opened = op.replaced(t, s);
 			for (tid a : outer) {
-				const int d = op.polarity(opened, s.apps.at(a));
-				if (d == 2) continue;
-				const bool u = d == 1 ? up : d == -1 ? down : true;
-				const bool w = d == 1 ? down : d == -1 ? up : true;
+				auto d = op.polarity(opened, s.apps.at(a), wanted);
+				if (d.low && d.high) continue;
 				const tnode& n = g.t(a);
-				if (b.F.contains(n.a)) {
-					if (u) may[n.a].shrink = false;
-					if (w) may[n.a].grow = false;
-				}
+				if (auto it = may.find(n.a); it != may.end()) it->second.restrict_to(d);
 				const opkind k = g.vars[n.a].op;
-				const bool monotone = k == opkind::hemi || k == opkind::hom;
-				for (tid c : n.ch) read(c, monotone ? u : true, monotone ? w : true);
+				if (k != opkind::hemi && k != opkind::hom) d = { false, false };
+				for (tid c : n.ch) read(c, d);
 			}
 		};
 		g.visit(b.phi, [&](fid x) {
 			const fnode& n = g.f(x);
-			if (n.is_atom()) read(n.a, n.k == fk::ne0, n.k == fk::eq0);
+			if (n.is_atom()) read(n.a, ops::prefers(n.k));
 			return true;
 		});
-		for (const auto& [h, c] : may) if (c.shrink || c.grow) {
+		for (const auto& [h, c] : may) if (c.low || c.high) {
 			++st.direction;
 			std::vector<tid> all;
-			if (!c.shrink) all.push_back(g.one());
+			if (!c.low) all.push_back(g.one());
 			b.phi = by_pairs(h, b.phi, all, all, b.M);
 			return after::again;
 		}

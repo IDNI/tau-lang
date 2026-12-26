@@ -61,6 +61,13 @@ variable is **opened** out of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0
 and the rules are tried again. There are finitely many bound variables, and once none
 sits in an argument every value has a name, so the loop ends.
 
+The constant rule for functions and the one-direction rule for operators use
+the same two cofactors as bounds. For each occurrence, `ops::polarity` says
+whether the smallest value, the largest value, both or neither can replace
+it. Each rule keeps the choices that work at every occurrence. They differ
+on nested applications. A function inside an argument loses both choices,
+while a monotone operator passes its direction on to its argument.
+
 ## Why it is done this way
 
 **Functions are Boolean functions, not arbitrary tables.** Over `bv[8]`,
