@@ -30,6 +30,17 @@ static void check_flat(const std::string& src, const std::string& expected) {
 	CHECK(tau::get(a.value()).to_str()
 		== tau::get(b.value()).to_str());
 }
+// The same for functions, which are linked right after flattening: both texts as
+// the parser gives them.
+static std::string linked(const std::string& src) {
+	auto r = tau::get(src, { .infer_ba_types = false });
+	return r.has_value() ? tau::get(r.value()).to_str() : std::string();
+}
+static void check_linked(const std::string& src, const std::string& expected) {
+	const std::string a = linked(src), b = linked(expected);
+	REQUIRE(!b.empty());
+	CHECK(a == b);
+}
 #define PT "type Point = {a: bool, b: bool}. "
 
 TEST_SUITE("adt flatten") {
@@ -105,6 +116,53 @@ TEST_SUITE("adt flatten") {
 			"ex l:Line ex x:Point l.p = x.",
 			"ex l.p.a:bool, l.p.b:bool, l.q.a:bool, l.q.b:bool "
 			"ex x.a:bool, x.b:bool (l.p.a = x.a && l.p.b = x.b).");
+	}
+	TEST_CASE("a written tuple is compared by position") {
+		check_flat("(x, y) = (u, v).", "x = u && y = v.");
+		check_flat("(x, y) != (u, v).", "x != u || y != v.");
+		check_flat("((x, y), z) = 0.", "x = 0 && y = 0 && z = 0.");
+		check_flat(PT "ex x:Point x = (u, v).",
+			"ex x.a:bool, x.b:bool (x.a = u && x.b = v).");
+		check_flat(PT "ex x:Point (x, u) = (v, x).",
+			"ex x.a:bool, x.b:bool (x.a = v && x.b = x.a && u = x.b).");
+	}
+	TEST_CASE("a written tuple of another number of members fails") {
+		CHECK(flat("(x, y) = (x, y, z).").has_error());
+		CHECK(flat("(x, y) = z.").has_error());
+		CHECK(flat(PT "ex x:Point x = (u, v, w).").has_error());
+	}
+	TEST_CASE("a tuple as an argument counts as its members") {
+		check_flat("g((x, y)) = 0.", "g(x, y) = 0.");
+		check_flat("g(z, ((x, y), z)) = 0.", "g(z, x, y, z) = 0.");
+		check_flat(PT "ex x:Point g(x, (u, x)) = 0.",
+			"ex x.a:bool, x.b:bool g(x.a, x.b, u, x.a, x.b) = 0.");
+	}
+	TEST_CASE("a transformation is a function for each value") {
+#define F1 "f.r1:bf<bv[2]>[2->1]"
+#define F2 "f.r2:bf<bv[2]>[2->1]"
+		check_linked("ex f:bf<bv[2]>[2->2] all x, y f(x, y) = (y, x).",
+			"ex " F1 ", " F2 " all x, y (" F1 "(x, y) = y && " F2 "(x, y) = x).");
+		check_linked("ex f:bf<bv[2]>[2->2] f = 0.",
+			"ex " F1 ", " F2 " (f.r1 = 0 && f.r2 = 0).");
+		check_linked("ex f:bf<bv[2]>[2->2] f(f(0, 1)) = 0.",
+			"ex " F1 ", " F2 " (" F1 "(" F1 "(0, 1), " F2 "(0, 1)) = 0 && "
+				F2 "(" F1 "(0, 1), " F2 "(0, 1)) = 0).");
+		check_linked("type A = bv[2]. type F = bf<A>[2->2]. "
+				"ex f:F f(0, 1) = f:bf<bv[2]>[2->2](1, 0).",
+			"ex " F1 ", " F2 " (" F1 "(0, 1) = " F1 "(1, 0) && "
+				F2 "(0, 1) = " F2 "(1, 0)).");
+#undef F1
+#undef F2
+	}
+	TEST_CASE("a transformation out of its place fails") {
+#define F "ex f:bf<bv[2]>[1->2] "
+		CHECK(linked(F "f(0) = (0, 1).") != "");
+		CHECK(linked(F "f(0, 1) = (0, 1).") == "");
+		CHECK(linked(F "f(0) = (0, 1, 1).") == "");
+		CHECK(linked(F "f(0) & f(1) = 0.") == "");
+		CHECK(linked(F "f(0)' = 0.") == "");
+		CHECK(linked(F "f(0) < f(1).") == "");
+#undef F
 	}
 	TEST_CASE("conflicting annotations")     { CHECK(flat(PT "type Q = {a: bool}. ex x:Point x.a = 0 && x:Q x.a = 1.").has_error()); }
 	TEST_CASE("idempotent") {

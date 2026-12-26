@@ -78,7 +78,204 @@ fid clause(ir& g, generator& r, int n, vid c) {
 	return r.chance(50) ? g.neg(f) : f;
 }
 
+/// Sample without replacement. An optional parameter is independent of
+/// the choice of head. Complementing every bound literal gives the dual.
+tid random_clause(ir& g, generator& r, std::vector<tid> atoms, bool dual, tid parameter) {
+	tid c = r.chance(40) ? g.lit(parameter, r.chance(50)) : g.zero();
+	bool head = r.chance(80);
+	for (int n = r.roll(1, static_cast<int>(atoms.size())); n > 0; --n) {
+		const tid a = r.pick(atoms);
+		std::erase(atoms, a);
+		c = g.disj(c, g.lit(a, head != dual));
+		head = false;
+	}
+	return c;
+}
+
 } // namespace
+
+TEST_SUITE("second order: Horn clauses at the corner and its neighbours") {
+	TEST_CASE("fixed tuples and parameters against enumeration, with and without the row") {
+		size_t truths = 0, total = 0;
+		for (size_t i = 0; i < 300 * rounds(); ++i) {
+			const unsigned w = i % 8 ? 1 : 2;
+			mask_constants k(w);
+			ir g(k);
+			generator r(g, k.full, 43 + static_cast<uint32_t>(i) * 7919u);
+			const bool dual = r.chance(50);
+			const vid x = r.element(), y = r.element(), p = r.element();
+			const tid a = g.var(x), b = g.var(y);
+			const vid f = r.function(1);
+			const bool binary = w == 1 && r.chance(50);
+			const vid h = r.function(binary ? 2u : 1u);
+			const tid u = g.app(f, { r.chance(50) ? a : b });
+			std::vector<tid> args{ b };
+			if (binary) args.push_back(r.chance(80) ? a : b);
+			const tid v = g.app(h, args);
+			// Keep the two choices in one component, even with one random clause.
+			tid H = g.conj(g.disj(g.lit(a, dual), g.lit(u, !dual)),
+				g.disj(g.lit(u, dual), g.lit(v, !dual)));
+			for (int j = r.roll(1, 5); j > 0; --j)
+				H = g.conj(H, random_clause(g, r, { a, b, u, v }, dual, g.var(p)));
+			const fid phi = g.ex({ f, h }, g.all({ x, y }, g.eq(H, g.one())));
+			INFO("case ", i, " W=", w, ": ", g.str(phi));
+			for (bool on : { true, false }) {
+				elimination_options o;
+				o.horn_clauses = on;
+				eliminator e(g, o);
+				const fid out = e.eliminate_all(phi);
+				REQUIRE(e.st.failed == 0);
+				REQUIRE((e.st.horn_clauses != 0) == on);
+				if (on) {
+					CHECK(e.st.opened == 0);
+					CHECK(e.st.coefficients == 0);
+					CHECK_FALSE(quantified(g, out));
+				}
+				// The oracle ranges over the original coefficient vectors
+				// and all values of x, y and the free parameter.
+				REQUIRE(agree(g, w, phi, out, truths) == true);
+				total += g.mentions(phi, p) ? k.full + 1 : 1;
+			}
+		}
+		CHECK(truths > 0);
+		CHECK(truths < total);
+	}
+
+	TEST_CASE("a bit can depend only on universals to its left") {
+		size_t truths = 0;
+		for (size_t i = 0; i < 250 * rounds(); ++i) {
+			mask_constants k(1);
+			ir g(k);
+			generator r(g, k.full, 44 + static_cast<uint32_t>(i) * 7919u);
+			const bool dual = r.chance(50);
+			vids xs;
+			std::vector<tid> atoms;
+			for (int j = 0; j < 6; ++j) {
+				xs.push_back(r.element());
+				atoms.push_back(g.var(xs.back()));
+			}
+			tid H = g.one();
+			for (int j = 0; j < 8; ++j)
+				H = g.conj(H, random_clause(g, r, atoms, dual, g.zero()));
+			fid phi = g.eq(H, g.one());
+			for (vid x : xs) phi = r.chance(50) ? g.ex({ x }, phi) : g.all({ x }, phi);
+			INFO("case ", i, ": ", g.str(phi));
+			eliminator e(g);
+			const fid out = e.eliminate_all(phi);
+			if (g.f(phi).binds()) CHECK(e.st.horn_clauses == 1);
+			REQUIRE(agree(g, 1, phi, out, truths) == true);
+		}
+	}
+
+	TEST_CASE("a function sees its tuple and an element sees only earlier universals") {
+		for (unsigned w : { 1u, 2u }) {
+			mask_constants k(w);
+			ir g(k);
+			const vid f = g.new_fn("f", 1), x = g.new_var("x");
+			const vid y = g.new_var("y"), z = g.new_var("z");
+			const tid a = g.var(x), b = g.var(y), c = g.var(z);
+			const tid u = g.app(f, { c }), p = g.var(g.new_var("p"));
+			// z <= f(z), x & f(z) <= y, y <= z | p.
+			const fid H = g.eq0(g.disj({ g.conj(c, g.neg(u)),
+				g.conj({ a, u, g.neg(b) }), g.conj({ b, g.neg(c), g.neg(p) }) }));
+			for (bool early : { true, false }) {
+				// With x = 1, playing z = 1 and z = 0 forces 1 <= y <= p
+				// for an early y. A late y can be x & z. Take f(z) = z.
+				const fid body = early ? g.ex({ y }, g.all({ z }, H))
+					: g.all({ z }, g.ex({ y }, H));
+				const fid phi = g.ex({ f }, g.all({ x }, body));
+				eliminator e(g);
+				const fid out = e.eliminate_all(phi);
+				CHECK(e.st.horn_clauses == 1);
+				size_t truths = 0;
+				REQUIRE(agree(g, w, phi, out, truths) == true);
+				CHECK(truths == (early ? 1u : k.full + 1));
+			}
+		}
+	}
+
+	TEST_CASE("a wide all-ex prefix leaves no diagram to build") {
+		mask_constants k(1);
+		ir g(k);
+		vids xs, ys;
+		tid H = g.one();
+		for (size_t i = 0; i < 30; ++i) {
+			xs.push_back(g.fresh("x"));
+			ys.push_back(g.fresh("y"));
+			const tid x = g.var(xs.back()), y = g.var(ys.back());
+			H = g.conj(H, g.disj(g.neg(x), y));
+			H = g.conj(H, g.disj(g.neg(y), x));
+		}
+		// Each y can copy its x, but y0 cannot also imply x29.
+		for (bool clash : { false, true }) {
+			const tid extra = g.disj(g.neg(g.var(ys.front())), g.var(xs.back()));
+			const fid phi = g.all(xs, g.ex(ys, g.eq(clash ? g.conj(H, extra) : H, g.one())));
+			eliminator e(g);
+			CHECK(e.eliminate_all(phi) == (clash ? g.F() : g.T()));
+			CHECK(e.st.horn_clauses == 1);
+		}
+	}
+
+	TEST_CASE("independent functions sharing an equation and its universal variables") {
+		mask_constants k(2);
+		ir g(k);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y"), p = g.new_var("p");
+		const tid a = g.var(x), b = g.var(y), u = g.app(f, { a });
+		// p & x <= f(x) <= y forces p = 0. The other part just asks for h(x) = x.
+		const tid bad = g.disj({ g.conj({ g.var(p), a, g.neg(u) }),
+			g.conj(u, g.neg(b)), g.xr(g.app(h, { a }), a) });
+		const fid phi = g.ex({ f, h }, g.all({ x, y }, g.eq0(bad)));
+		eliminator e(g);
+		const fid out = e.eliminate_all(phi);
+		CHECK(e.st.horn_clauses > 0);
+		size_t truths = 0;
+		REQUIRE(agree(g, 2, phi, out, truths) == true);
+		CHECK(truths == 1);
+	}
+
+	TEST_CASE("a guarded cycle gives samples in argument order") {
+		mask_constants k(2);
+		ir g(k);
+		const vid f = g.new_fn("f", 2), h = g.new_fn("h", 1);
+		const vid x = g.new_var("x"), y = g.new_var("y");
+		const tid a = g.var(x), b = g.var(y), p = g.var(g.new_var("p"));
+		const tid q = g.var(g.new_var("q"));
+		const tid u = g.app(f, { b, a }), v = g.app(h, { b });
+		// p & x <= f(y,x) <= h(y), q & h(y) <= f(y,x).
+		// The least h is p, the least f is p & (x | q).
+		const tid bad = g.disj({ g.conj({ p, a, g.neg(u) }),
+			g.conj(u, g.neg(v)), g.conj({ q, v, g.neg(u) }) });
+		horn_matrix matrix(g);
+		REQUIRE(matrix.run({ f, h }, g.all({ x, y }, g.eq0(bad))) == g.T());
+		const auto fs = matrix.samples(f), hs = matrix.samples(h);
+		REQUIRE(fs.size() == 3);
+		REQUIRE(hs.size() == 2);
+		size_t truths = 0;
+		for (tid t : { fs[0], fs[1], hs[0], hs[1] })
+			CHECK(agree(g, 2, g.eq(t, p), g.T(), truths) == true);
+		CHECK(agree(g, 2, g.eq(fs[2], g.conj(p, q)), g.T(), truths) == true);
+	}
+
+	TEST_CASE("the neighbours are insufficient outside the hypotheses") {
+		mask_constants k(1);
+		ir g(k);
+		const vid f = g.new_fn("f", 2), x = g.new_var("x"), y = g.new_var("y");
+		const tid a = g.var(x), b = g.var(y), u = g.app(f, { a, b });
+		auto all = [&](tid H) { return g.all({ x, y }, g.eq(H, g.one())); };
+		const fid almost = all(g.conj({ g.disj({ a, b, u }), g.disj(g.neg(u), a),
+			g.disj({ g.neg(a), g.neg(b), u }) }));
+		CHECK_FALSE(horn_matrix(g).run({ f }, almost));
+		CHECK(eliminator(g).eliminate_all(g.ex({ f }, almost)) == g.F());
+		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.disj(g.neg(u), g.app(f, { b, a })))));
+		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.app(f, { a, g.neg(b) }))));
+		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.disj(u, g.leaf(g.new_leaf({ x }))))));
+		CHECK_FALSE(horn_matrix(g).run({}, all(u)));
+		CHECK_FALSE(horn_matrix(g).run({}, g.all({ f }, all(u))));
+		g.vars[f].bool_coeffs = true;
+		CHECK_FALSE(horn_matrix(g).run({ f }, all(u)));
+	}
+}
 
 TEST_SUITE("second order: at most one inequation") {
 

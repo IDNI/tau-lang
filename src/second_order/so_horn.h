@@ -35,14 +35,17 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_HORN_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_HORN_H__
 
-#include "so_ops.h"
+#include "so_horn_clauses.h"
 
 namespace idni::tau_lang::second_order {
 
 struct horn_eliminator {
-	horn_eliminator(ir& g, ops& op) : g(g), op(op) {}
+	horn_eliminator(ir& g, ops& op, bool clauses = true)
+		: g(g), op(op), clauses(clauses) {}
 	ir& g;
 	ops& op;
+	bool clauses;
+	size_t clause_blocks = 0;
 	size_t max_nodes = 100000; ///< of one diagram
 	size_t eliminated = 0;     ///< variables that left
 	size_t refused = 0;        ///< variables met by several inequations
@@ -52,34 +55,20 @@ struct horn_eliminator {
 	/// variables and those in arguments of applications or in leaves.
 	fid run(fid phi, const std::set<vid>& keep = {}) {
 		kept = &keep;
-		if (g.C.bits() == 1) phi = one_bit(phi);
+		if (g.C.bits() == 1) {
+			phi = bit_equation(g, phi);
+			if (clauses && keep.empty() && g.f(phi).binds())
+				if (auto r = horn_matrix(g).run({}, phi)) {
+					++clause_blocks;
+					return *r;
+				}
+		}
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
 			if (n.k == fk::ex) return some(n.vars, self(n.ch[0]));
 			if (n.k == fk::all) return g.neg(some(n.vars, g.neg(self(n.ch[0]))));
 			const fid r = g.over(x, self);
-			return n.joins() && g.C.bits() == 1 ? one_bit(r) : r;
-		})(phi);
-	}
-	/// Over one atom: phi with every literal an equation, joined where no
-	/// quantifier stands between.
-	fid one_bit(fid phi) {
-		return once<fid>([&](fid x, auto& self) -> fid {
-			const fnode& n = g.f(x);
-			if (n.k == fk::ne0) return g.eq0(g.neg(n.a));
-			if (!n.joins()) return g.over(x, self);
-			const bool all = n.k == fk::conj;
-			tid t = all ? g.zero() : g.one();
-			std::vector<fid> rest;
-			bool any = false;
-			for (fid c : n.ch) {
-				const fid d = self(c);
-				if (g.f(d).k != fk::eq0) { rest.push_back(d); continue; }
-				t = all ? g.disj(t, g.f(d).a) : g.conj(t, g.f(d).a);
-				any = true;
-			}
-			if (any) rest.push_back(g.eq0(t));
-			return g.junction(n.k, std::move(rest));
+			return n.joins() && g.C.bits() == 1 ? bit_equation(g, r) : r;
 		})(phi);
 	}
 

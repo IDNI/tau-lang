@@ -2279,6 +2279,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				} else out(t.get_string());
 				break;
 			case tau_parser::type:
+				if (adt_is_transformation<node>(ref)) {
+					out(t.get_string()); // its name is its text
+					path.pop_back(); // skipping the children skips on_leave too
+					return false;
+				}
 				// a type of two numbers prints whole, by its short name
 				// when it has one: `f32`, `float[4,4]`. The second child
 				// of a function type is its base type, no number.
@@ -2303,7 +2308,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			// an operator as it was typed, before it is linked
 			// (so_link_operators.h)
 			case step_op:           out("hemi("); break;
-			case gh_op:             out("("); break;
+			case gh_op:
+			case bf_tuple:          out("("); break;
 			case lh_op:             out("{ "); break;
 			default:
 				if (is_string_nt(nt)) {
@@ -2510,6 +2516,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 			case op_pair:           out(" -> "); break;
 			case step_op:
+			case bf_tuple:
 			case gh_op:             out(", "); break;
 			case lh_op:             out(" }:"); break;
 			case op_call:           if (p.children_size() < 3
@@ -2684,6 +2691,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					out(second_order::function_arity(t[0][0].get_num()));
 				break;
 			case step_op:
+			case bf_tuple:
 			case op_call:           out(")"); break;
 			case gh_op:             out("):gh"); break;
 			case op_comp:           out("'"); break;

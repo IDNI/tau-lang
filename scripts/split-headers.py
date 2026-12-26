@@ -30,7 +30,7 @@ once over the headers with all bodies, adds it to the library, and leaves the na
 in OUT/inner_found.txt for the units of the next build. The file --inner names may
 hold them beforehand, one `name kind` a line.
 """
-import argparse, hashlib, json, multiprocessing, os, pickle, re, shlex, shutil, subprocess, sys, time
+import argparse, hashlib, json, multiprocessing.pool, os, pickle, re, shlex, shutil, subprocess, sys, time
 
 LIMIT = 400          # characters of a body, spacing aside
 UNIT = 60000         # characters of bodies in one unit, about
@@ -346,6 +346,11 @@ def include_order(files, pack_header):
 		return p
 	return order, shared, includable
 
+def free_memory():
+	"the bytes a new process can use, 0 where the system does not tell"
+	try: return next(int(l.split()[1]) << 10 for l in open('/proc/meminfo') if l.startswith('MemAvailable'))
+	except (OSError, StopIteration): return 0
+
 def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
 	"""compiles the functions of found over whole headers, one object for each kind, into the archive; the units of the
 	next build hold them. What they call in turn comes with them, since no body is missing there."""
@@ -362,7 +367,7 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		if w[i] not in (c['file'], '-MD'): r.append(w[i].replace(out + '/include', whole + '/include').replace(out + '/src', whole + '/src'))
 		i += 1
 	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
-	add_inner(a.out + '/inner_found.txt', found); objects = []   # noted first: a build that is interrupted here has them in their units the next time
+	add_inner(a.out + '/inner_found.txt', found); units = []   # noted first: a build that is interrupted here has them in their units the next time
 	for k in sorted({k for _, k in found}):
 		names = {n: {k} for n, x in found if x == k}; at = {}
 		for p, i in moved:
@@ -371,10 +376,13 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		o += [f'#include "{q}"' for q in dict.fromkeys(includable(p) for p in files if p in at and p not in shared)]
 		for p in files:
 			if p in at: o += context(p, at[p], insts(names))
-		unit = f'{whole}/split_found_{k}'; write(unit + '.cpp', '\n'.join(o) + '\n')
-		# one after the other: the build does not count these compiles among its jobs, and each takes 2 to 3 GB
-		e = subprocess.run([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory']).returncode; objects.append(unit + '.o')
-		if e: sys.exit(f'split-headers: {unit}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
+		units.append(f'{whole}/split_found_{k}'); write(units[-1] + '.cpp', '\n'.join(o) + '\n')
+	# the build does not count these compiles among its jobs, and each takes 2 to 3 GB: as many at once as the free memory holds
+	with multiprocessing.pool.ThreadPool(max(1, min(len(units), os.cpu_count() or 1, free_memory() // (3 << 30)))) as pool:
+		exits = pool.map(lambda u: subprocess.run([*r, '-c', u + '.cpp', '-o', u + '.o'], cwd=c['directory']).returncode, units)
+	for u, e in zip(units, exits):
+		if e: sys.exit(f'split-headers: {u}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
+	objects = [u + '.o' for u in units]
 	subprocess.run([a.ar, 'rs', a.finish, *objects], check=True, stderr=subprocess.DEVNULL)
 	left = missing([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))

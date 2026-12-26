@@ -3487,9 +3487,10 @@ does not have:
 ### Types
 
 In `bf<B>[n->k]`, B is the algebra, n the number of arguments and k the
-number of results. Only `k = 1` is supported. For example, `bf<sbf>[2->1]`
-takes two elements of `sbf` and returns one. You can omit the algebra or the
-brackets when applications and comparisons determine them.
+number of values. For example, `bf<sbf>[2->1]` takes two elements of `sbf` and
+returns one. With more than one value it is a [transformation](#transformations).
+You can omit the algebra or the brackets of a function with one value when
+applications and comparisons determine them.
 
 | Type | Functions |
 |---|---|
@@ -3497,6 +3498,7 @@ brackets when applications and comparisons determine them.
 | `bf[2->1]` | of two arguments |
 | `bf<sbf>`, `bf<bv[8]>[2->1]` | with arguments and values in the algebra named |
 | `bf<bf<sbf>[1->1]>[1->1]` | whose arguments and values are functions themselves |
+| `bf<sbf>[2->3]` | of two arguments with three values, see [Transformations](#transformations) |
 | `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
 | `bf<sbf[1]>[1->1]` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}:sbf` and `{x1'}:sbf` |
 | `sbf` | an element of `sbf` with any letters, see below |
@@ -3510,8 +3512,8 @@ algebra, unlike an element, which is of type `tau` when nothing types it. Refuse
 as well is a function that is applied to different numbers of arguments, compared
 with an element, or written with a type other than the one it is bound with. A
 declared type stands for its definition here as well: with `type A = sbf`,
-`ex f:bf<A>[1->1]` is `ex f:bf<sbf>[1->1]`. A function takes elements of one algebra, no
-tuples: a tuple as an argument counts as its members.
+`ex f:bf<A>[1->1]` is `ex f:bf<sbf>[1->1]`. A function takes elements of one algebra, and
+a [tuple](#tuples) as an argument counts as its members, in their order.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
 `ex f` applies this f, also when there is a definition of the same name, and is
@@ -3568,6 +3570,25 @@ same value as `a:sbf(0, {x2}:sbf)`.
 
 A stream can carry any element of its algebra. In the third row the input
 can carry `{x1}:sbf`. In the last row the output can copy the input.
+
+### Transformations
+
+`f:bf<B>[n->k]` with k > 1 is k Boolean functions of n arguments with one name, a
+transformation. Its algebra has to be written. Its value `f(x, y)` is the
+[tuple](#tuples) of the k values: it is compared by position, and as the argument of
+a function it counts as k arguments, so `g(f(x, y))` is composition.
+
+| Command | Answer | Why |
+|---|---|---|
+| `sat ex f:bf<sbf>[2->2] all x, y f(x, y) = (y, x)` | `T` | the exchange of two elements is one |
+| `sat ex f:bf<sbf>[2->2] (f(0, 0) = (0, 1) && f(0, 0) = (1, 1))` | `F` | the first value would be 0 and 1 |
+| `valid all g:bf<sbf>[2->1] ex f:bf<sbf>[2->2] all x, y g(f(x, y)) = g(y, x)` | `T` | f is the exchange |
+| `valid all f:bf<sbf>[2->2] all g:bf<sbf>[2->2] (f = g <-> (all x, y f(x, y) = g(x, y)))` | `T` | two transformations are compared at all arguments |
+
+A number of arguments or members that does not fit is refused with both numbers:
+`sat ex f:bf<sbf>[2->2] f(0) = (0, 1)` says that f takes 2 arguments and is applied
+to 1. An answer that keeps a free transformation f names its functions `f.r1`, ...,
+`f.rk`, each with its type.
 
 ### `ex` and `all` beside `fex` and `fall`
 
@@ -3690,10 +3711,22 @@ Both answers are `T`. Requiring `o1[t] != i1[t]` as well still gives `T`
 with the complement. Replacing the output by a second input gives `F`,
 since the inputs can have any values independently.
 
+A [transformation](#transformations) is chosen once in the same way:
+
+```
+realizable ex f:bf<sbf>[2->2] always f(i1[t]:sbf, i2[t]:sbf) = (o1[t]:sbf, o2[t]:sbf)
+realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
+```
+
+The first is `T`: the outputs can copy the inputs. The second is `F`, since no
+function of the first input gives the second.
+
 ### What is not supported
 
 The arguments and results must belong to a Boolean algebra. Tau refuses
-streams whose values are functions and functions passed to definitions.
+streams whose values are functions and functions passed to definitions. It refuses
+operations between tuples too, such as `f(x) & g(x)` for transformations f and g:
+only `=` and `!=` take tuples.
 
 ### How it is decided
 
@@ -6593,6 +6626,21 @@ type Point = {a: sbf, b: sbf}.
 An equality between two values of a tuple type expands member-wise, and the
 expansion happens at parse time, before any normalization: `x:Point = y:Point`
 is read as `x.a = y.a && x.b = y.b`.
+
+A tuple is also written by its members, two or more, as in `(x, y)`. The members
+are any terms, also tuples. A written tuple stands on a side of `=` or `!=`, as an
+argument, or as a member of another tuple. It is compared by position with any
+tuple of the same number of members; two tuples of declared types must also agree
+in the names of their members. As an argument a tuple counts as its members, in
+their order: for `X:Point`, `f(X)`, `f((X.a, X.b))` and `f(X.a, X.b)` are the same.
+Beside a temporal operator an equation that begins with a written tuple stands in
+parentheses, as in `G ((x, y) = z)`, since `G(x, y)` is a call.
+
+| Command | Answer |
+|---|---|
+| `valid all x:sbf, y:sbf ((x, y) = (y, x) <-> x = y)` | `T` |
+| `valid type Point = {a: sbf, b: sbf}. all X:Point (X = (X.b, X.a) <-> X.a = X.b)` | `T` |
+| `valid type Point = {a: sbf, b: sbf}. all f:bf<sbf>[2->1] all X:Point f(X) = f((X.a, X.b))` | `T` |
 
 An individual member is reached with the `.` operator: `p.a` is member `a` of
 `p`. Member types may themselves be tuple types, nesting to arbitrary depth,

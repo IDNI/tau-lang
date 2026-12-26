@@ -41,6 +41,7 @@ GROUPS = [
     ('scaling', 'g_scaling', 'Second order, independent suite (j): scaling families with fixed time limits'),
     ('rulings', 'g_rulings', 'Second order, independent suite (k): applied sbf, letters of written values, undeterminable algebras, the unsigned order of bv'),
     ('calls', 'g_calls', 'Second order, independent suite (q): a quantified element in an argument of a function that nobody defined'),
+    ('transformations', 'g_transformations', 'Second order, independent suite (r): transformations bf<B>[n->k] and tuples by position'),
     ('closure', 'g_closure', 'Second order, independent suite (l): Boolean combinations of accepted formulas sharing a function symbol'),
 ]
 

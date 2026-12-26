@@ -33,6 +33,7 @@ the work is to do better than writing out 2^k elements.
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
+| `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
 | `so_letters` | an `sbf` variable that is applied (`f:sbf`, no number of arguments) |
 | `so_cegar` | what is left over a finite algebra, by a SAT solver |
@@ -46,7 +47,8 @@ tried: each with a name, its switch, and when it may be tried. A rule sees the b
 and says what follows: the next rule, the table from its first row, the end with a
 result, or the end without one. The loop (`by_rules`) knows none of them, so a new rule
 is a function and a row, and its place in the table is the only decision about order.
-The first rows narrow the scope of `ex f`: it goes over `||`, leaves out the
+The clause rule reads the equation before a decision diagram changes its form.
+The next rows narrow the scope of `ex f` so it goes over `||`, leaves out the
 conjuncts without `f`, and splits conjuncts that share no function. The others follow,
 cheapest first. The file header lists them. The central one is **bounds**: an
 equation with one `f(t)` in it gives that value a lower and an upper bound, and a
@@ -118,6 +120,41 @@ ones, and they are common, so `so_horn` looks for them at every step, also behin
 a spelling that hides them (one inequation that follows from another is dropped).
 A finite algebra then needs no solver for them.
 
+**Horn clauses inside an equation.** In `ex G all x (H = 1)`, each
+function must admit coefficients from the whole algebra and have one
+fixed tuple of universal arguments. The tuples can overlap in any way.
+If each clause has at most one positive literal among the bound variables
+and applications, ask the clauses together at the all-ones tuple and at
+each tuple with one zero. The same function at the same argument must
+have the same value across these questions. An existential element
+between universals has precisely the preceding universals as arguments.
+
+Forward chaining gives the least values at these points. A parameter
+term guards a rule on the part of the algebra where the term holds.
+The answer is that the join of all conflicts is zero. With corner value
+`a` and neighbours `b_i`, `solve` gives the function
+`a & (x1 | b_1) & ... & (xk | b_k)`. The least sampled values can give
+a function larger than the least witness. For example, `x <= g(x,y)`
+and `y <= g(x,y)` force all three samples to 1, so this construction
+gives 1 even though `x | y` suffices. With at most one negative literal
+per clause, start at zero and join the values instead. The reference is
+at `eliminator::horn_clauses`. The rule for one inequation above still
+applies to arbitrary Boolean terms, and bounds still allow several
+argument tuples of the same function.
+
+Over one bit, a closed prefix can use this rule without any applications.
+The operator pass in `expand_calls` leaves it intact. The bit pass in
+`run_phases` reads it before negations and quantifiers move inwards.
+`qelim` reaches this pass through `anti_prenex`. For `sat` and `valid`,
+the bitvector solver can answer the whole question first. On the
+normalization route, `normalize_parts` sends time-free parts, including
+those under temporal operators, to `normalize_non_temp`. Temporal
+`valid` asks `sat` about the negation. Any part left by the quick
+decision goes to `anti_prenex` as for `qelim`. On both routes,
+`in_independent_parts` can split an equation under the prefix and
+rebuilds the same binders around the result. The bit pass looks under
+connectives for the head of each such prefix.
+
 **What is left of a closed sentence over a finite algebra goes to a SAT solver, one bit
 at a time in the terms but not in the questions.** Over `bv[m]` every operation of a term acts on
 each bit alone, so a function is m tables of 2^k bits. The formula itself is not
@@ -149,6 +186,10 @@ or 1. This condition restricts the witnesses of `ex` and the instances of
 
 Functions require Boolean algebras. Streams of functions and passing a
 function to a definition are unsupported.
+
+**A function with several values is several functions.** `f:bf<B>[n->k]` is a tuple
+of k functions `f.r1`, ..., `f.rk`. `src/adt` takes it apart with all other tuples,
+before anything here reads the formula, so none of this knows of k.
 
 **A free function follows the same rule as a free element.** Decisions and runs
 require a closed formula. `spec_free_variables` collects the free names together
@@ -255,8 +296,8 @@ function nothing is written twice, and they leave one by one.
   algebras with one to a few atoms (`tests/unit/second_order_oracle.h`).
 - `tests/second_order_oracle/`: a second oracle, written apart from the code in
   Python, that generates the `test_repl-second_order_independent_*` cases.
-- `test_repl-second_order.cmake` and `tests/repl/regressions/function_values.txt`
-  ask the commands as a user types them.
+- `test_repl-second_order.cmake`, `tests/repl/regressions/functions.txt` and
+  `tests/repl/regressions/function_values.txt` ask the commands as a user types them.
 
 A rule that is wrong only over two atoms, or only with two functions, passes
 hand-made examples. Add a rule together with a random family for the oracle.

@@ -800,6 +800,29 @@
 + sat always ex f:sbf f(0) = o1[t]
 = T
 
+[Transformations]
+
+> sat ex f:bf<sbf>[2->2] all x, y f(x, y) = (y, x)
+= T
+
+> sat ex f:bf<sbf>[2->2] (f(0, 0) = (0, 1) && f(0, 0) = (1, 1))
+= F
+
+> valid all g:bf<sbf>[2->1] ex f:bf<sbf>[2->2] all x, y g(f(x, y)) = g(y, x)
+= T
+
+> valid all f:bf<sbf>[2->2] all g:bf<sbf>[2->2] (f = g <-> (all x, y f(x, y) = g(x, y)))
+= T
+
+> sat ex f:bf<sbf>[2->2] f(0) = (0, 1)
+~ f takes 2 argument(s), but is applied to 1
+
++ n f:bf<sbf>[2->2](x, y) = (y, x)
+~ f.r2:bf<sbf>[2->1](x, y)
+
++ sat ex f:bf<sbf>[1->2] f(0) & f(1) = 0
+~ no operation takes tuples
+
 [ex and all beside fex and fall]
 
 > valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
@@ -904,6 +927,12 @@
 = T
 
 + realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf
+= F
+
+> realizable ex f:bf<sbf>[2->2] always f(i1[t]:sbf, i2[t]:sbf) = (o1[t]:sbf, o2[t]:sbf)
+= T
+
+> realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
 = F
 
 + sat always ex f:bf<sbf>[1->1] f(o1[t]) = 1
@@ -2315,6 +2344,15 @@
 ~ a type cannot be declared with the name of a base type
 
 [Tuples]
+
+> valid all x:sbf, y:sbf ((x, y) = (y, x) <-> x = y)
+= T
+
+> valid type Point = {a: sbf, b: sbf}. all X:Point (X = (X.b, X.a) <-> X.a = X.b)
+= T
+
+> valid type Point = {a: sbf, b: sbf}. all f:bf<sbf>[2->1] all X:Point f(X) = f((X.a, X.b))
+= T
 
 > type Point = {a: sbf, b: sbf}
 > n x:Point = y:Point
