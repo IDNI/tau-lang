@@ -1,4 +1,4 @@
-# Reading a specification for execution
+# Where a specification starts
 
 A formula given to `interpreter::make_interpreter`, `run` or
 `api::get_interpreter` starts at step 0. The same applies to a main
@@ -21,16 +21,16 @@ The tests of invariant bodies in `test_integration-interpreter.cpp` also
 pass fragments such as `o1[t] = o1[t-1]` to the constructor. A fragment
 has no temporal scope. The prompt and `run` refuse free time.
 
-## Other C++ entries
+## Decisions
 
-These are examples from reading the entry points, with infinite traces.
-A tree here means a formula read by `api::get_formula` before a command
-has started it. The handle overloads forward to the tree overloads.
+`api::sat`, `unsat`, `realizable`, `unrealizable`, `valid`, `valid_spec` and
+`unsat_core` start a formula at step 0 too, whether they are given a text, a
+tree or a handle. `verdict_from_zero` reads it with a mark for each comparison
+that is left open before step 0 and asks the bound that settles the verdict,
+as the prompt does. `unsat_core` takes no open read, as at the prompt: a read
+can matter to one part and not to another.
 
-| Entry | Example | Difference from the prompt |
-| --- | --- | --- |
-| `sat`, `realizable`, `unsat`, `unrealizable` on trees | `G o1[t-1]:sbf = 0` | The delayed rule has a constant-zero program. The prompt refuses the missing comparison. |
-| `valid`, `valid_spec` on trees | `G o1[t-1]:sbf = 0` | The delayed rule has a counterexample. The prompt refuses the missing comparison. |
-| `unsat_core(tref)` | `G o1[t-1]:sbf = 0` | The delayed rule has an empty core. The prompt refuses the read before looking for a core. |
-| `sat`, `realizable`, `unsat`, `unrealizable` on strings | `(G o1[t] = 1) && (G (o1[t-1] = 1 -> o1[t] = 1))` | The text reader can refuse the comparison before the decision. The prompt gives T, T, F, F respectively. |
-| `valid`, `valid_spec` on strings | `(G (o1[t] = 1 && o2[t-1] = 1)) -> (G o1[t] = 1)` | The text reader can refuse the comparison. The prompt gives T. |
+A caller whose formula is started already says so: the prompt, the text
+entries, and `decide_sat`, `decide_realizable` and `decide_valid`, which take
+no other. A second start would refuse the streams that Tau has added itself,
+as in a compiled set of programs.

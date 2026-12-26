@@ -716,15 +716,10 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK( !tau_api::valid(spec).has_value() );
 		CHECK( !tau_api::valid("(always o2[t] = 1) -> "
 			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").has_value() );
-		// Known gap, not the rule's answer: no choice of the missing
-		// samples changes the truth of this implication (whenever its
-		// antecedent holds, o2 is 1 at every step), so the rule decides it,
-		// valid (T). Only the sat, unsat and valid commands of the REPL
-		// bound a comparison that reads before step 0 (there it is T); an
-		// entry point of the library refuses it, naming the read. Expect T
-		// here once the library bounds it too.
-		CHECK( !tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-			"-> (always o2[t] = 1)").has_value() );
+		// No choice of the missing samples changes the truth of this
+		// implication: whenever its antecedent holds, o2 is 1 at every step.
+		CHECK( tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
+			"-> (always o2[t] = 1)").value_or(false) );
 		CHECK( !tau_api::unrealizable(spec).has_value() );
 		auto core = tau_api::unsat_core(std::string(spec) + ".", false);
 		CHECK( !core.has_value() );

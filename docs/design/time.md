@@ -4,7 +4,8 @@ Code: the start pass in `src/tau_tree_extractors.tmpl.h`
 (`start_reads_at_zero`, `zero_nnf`, `zero_unroll`), called when a formula that a
 command decides or runs is parsed; the scope checks beside it
 (`check_spec_time`, `missing_temp_quants`); `src/early_time.*` for the command
-`explicit`. The rules as the user meets them are in the README, [Lookback
+`explicit`. Which entry of the library starts what it is given:
+[run-entry-points.md](run-entry-points.md). The rules as the user meets them are in the README, [Lookback
 initialization](../../README.md#lookback-initialization).
 
 ## What it does
