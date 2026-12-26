@@ -2651,6 +2651,31 @@ private:
 		}
 	};
 
+	// One system vertex per state, one environment vertex per incoming
+	// priority. The map owns the states throughout the search.
+	template <typename State>
+	struct vertices {
+		reduced_arena& a;
+		std::map<State, size_t> system;
+		std::map<std::pair<size_t, int>, size_t> environment;
+		std::vector<const std::pair<const State, size_t>*> todo;
+
+		explicit vertices(reduced_arena& arena) : a(arena) {}
+		size_t operator()(const State& s, int priority) {
+			auto [to, unseen] = system.try_emplace(s, a.v.size());
+			if (unseen) a.v.push_back({ true, 0, {} }), todo.push_back(&*to);
+			auto [it, fresh] = environment.try_emplace({ to->second, priority },
+				a.v.size());
+			if (fresh) a.v.push_back({ false, priority, { { 1, to->second } } });
+			return it->second;
+		}
+		const auto& next() {
+			const auto* s = todo.back();
+			todo.pop_back();
+			return *s;
+		}
+	};
+
 	// The game of each literal alone, all in one arena: an event is won when
 	// it happens, a recurrence when it is met for ever, which priority 1 says
 	// of the step before. `starts` gets the first vertex of each.
@@ -2661,29 +2686,18 @@ private:
 		const flags_t no_flag(flags_.size(), false);
 		for (const auto& [k, row] : ls) {
 			using key = std::pair<int, std::vector<int>>; // the flags that hold
-			std::map<key, size_t> system_of;
-			std::map<std::pair<size_t, bool>, size_t> environment_of;
-			std::vector<key> todo;
-			auto vertex = [&](const key& s, bool met) {
-				auto [to, unseen] = system_of.try_emplace(s, a.v.size());
-				if (unseen) a.v.push_back({ true, 0, {} }), todo.push_back(s);
-				auto [it, fresh] = environment_of.try_emplace({ to->second,
-					met }, a.v.size());
-				if (fresh) a.v.push_back({ false, met, { { 1, to->second } } });
-				return it->second;
-			};
+			vertices<key> vertex(a);
 			starts.push_back(vertex({ 0, {} }, false));
 			state s{ 0, no_flag };
-			while (!todo.empty() && !spent()) {
-				const key at = todo.back();
-				todo.pop_back();
+			while (!vertex.todo.empty() && !spent()) {
+				const auto& [at, id] = vertex.next();
 				s.step = at.first;
 				// with the flags in bits, {} is the first step and {0} later
 				s.first = in_bits_ && at.second.empty();
 				if (!in_bits_) for (int i : at.second) s.flags[i] = true;
 				read_next_state();
 				if (in_bits_) {
-					auto& bits = a.v[system_of.at(at)].bits;
+					auto& bits = a.v[id].bits;
 					for (int f : flags_read(row, repeats(s.step) ? s.step
 						: std::min(s.step + 1, last_)))
 							bits.emplace_back(f, next_flag(f, s));
@@ -2692,62 +2706,50 @@ private:
 				const int v = value_at(rows_[row][s.step], s);
 				// the step before one of stretch `next`, where `when` holds
 				auto step = [&](int when, int next) {
-					if (in_bits_) {
+					auto outcomes = [&](auto onward) {
 						const int yes = l_.conj(when, v);
 						const int no = l_.conj(when, l_.neg(v));
-						const bool never = k == op::event && std::all_of(
-							rows_[row].begin() + next, rows_[row].end(),
-							[&](int x) { return x == false_; });
-						edges.add(l_, yes, k == op::event
-							? reduced_arena::system_wins
-							: vertex({ next, { 0 } }, true));
-						return edges.add(l_, no, never
-							? reduced_arena::environment_wins
-							: vertex({ next, { 0 } }, false));
-					}
+						if (k == op::event)
+							edges.add(l_, yes, reduced_arena::system_wins);
+						else onward(yes, true);
+						if (k == op::event && std::all_of(rows_[row].begin() + next,
+							rows_[row].end(), [](int x) { return x == false_; }))
+								edges.add(l_, no, reduced_arena::environment_wins);
+						else onward(no, false);
+					};
+					if (in_bits_) return outcomes([&](int by, bool met) {
+						edges.add(l_, by, vertex({ next, { 0 } }, met)); });
 					// the flags of the next step, those with one letter at once
 					std::map<int, std::vector<int>> flags_by;
 					for (int f : flags_read(row, next))
 						flags_by[next_flag(f, s)].push_back(f);
-					const std::vector<std::pair<int, std::vector<int>>> by(
-						flags_by.begin(), flags_by.end());
 					flags_t flags = no_flag;
 					auto with_flags = [&](auto&& self, int label, bool met,
-						size_t i) -> void
+						auto it) -> void
 					{
 						tick();
 						if (label == 0 || spent()) return;
-						if (i < by.size()) {
-							const auto& [w, fs] = by[i];
+						if (it != flags_by.end()) {
+							const auto& [w, fs] = *it++;
 							for (int f : fs) flags[f] = true;
-							self(self, l_.conj(label, w), met, i + 1);
+							self(self, l_.conj(label, w), met, it);
 							for (int f : fs) flags[f] = false;
-							return self(self, l_.conj(label, l_.neg(w)), met,
-								i + 1);
+							return self(self, l_.conj(label, l_.neg(w)), met, it);
 						}
 						std::vector<int> holds;
 						for (int f : flags_read(row, next, flags))
 							if (flags[f]) holds.push_back(f);
-						edges.add(l_, label, vertex({ next, holds }, met));
+						edges.add(l_, label, vertex({ next, std::move(holds) }, met));
 					};
-					const int yes = l_.conj(when, v);
-					const int no = l_.conj(when, l_.neg(v));
-					if (k == op::recurrence) {
-						with_flags(with_flags, yes, true, 0);
-						return with_flags(with_flags, no, false, 0);
-					}
-					edges.add(l_, yes, reduced_arena::system_wins);
-					if (std::all_of(rows_[row].begin() + next,
-						rows_[row].end(), [&](int x) { return x == false_; }))
-							edges.add(l_, no, reduced_arena::environment_wins);
-					else with_flags(with_flags, no, false, 0);
+					outcomes([&](int by, bool met) {
+						with_flags(with_flags, by, met, flags_by.begin()); });
 				};
 				if (repeats(s.step)) {
 					step(l_.neg(l_.clock()), s.step);
 					step(l_.clock(), s.step + 1);
 				} else step(1, std::min(s.step + 1, last_));
 				if (!in_bits_) for (int i : at.second) s.flags[i] = false;
-				a.v[system_of.at(at)].edges = edges.all();
+				a.v[id].edges = edges.all();
 			}
 		}
 		return a;
@@ -2834,7 +2836,7 @@ private:
 	// that has one winner from there on is decided, and two of a kind at one
 	// vertex are one.
 	reduced_arena build(int e) {
-		const std::vector<subject> all = subjects(e);
+		const auto& all = subjects(e);
 		std::vector<size_t> starts;
 		reduced_arena each = alone(all, starts);
 		if (spent()) return each;
@@ -2843,23 +2845,10 @@ private:
 			int left;
 			std::vector<size_t> at; // for each of its literals
 			size_t leaf;
-			auto key() const { return std::tie(left, at, leaf); }
-			bool operator<(const place& o) const { return key() < o.key(); }
+			auto operator<=>(const place&) const = default;
 		};
 		reduced_arena a = sinks();
-		std::map<place, size_t> system_of;
-		std::map<std::pair<size_t, int>, size_t> environment_of;
-		std::vector<std::pair<place, size_t>> todo;
-		auto vertex = [&](const place& s, int priority) {
-			auto [to, unseen] = system_of.try_emplace(s, a.v.size());
-			if (unseen) a.v.push_back({ true, 0, {} }),
-				todo.emplace_back(s, to->second);
-			auto [it, fresh] = environment_of.try_emplace({ to->second,
-				priority }, a.v.size());
-			if (fresh) a.v.push_back({ false, priority,
-				{ { 1, to->second } } });
-			return it->second;
-		};
+		vertices<place> vertex(a);
 		// where a step from the vertex x of a literal's game can lead: a sink
 		// or the system vertex after it, on `by`, and `met` where the
 		// recurrence is met
@@ -2940,10 +2929,9 @@ private:
 		for (size_t& x : starts) x = after(x);
 		enter(1, e, all, starts, {}, nullptr,
 			[&](int, size_t x) { a.init = x; });
-		while (!todo.empty() && !spent()) {
-			const auto [s, id] = todo.back();
-			todo.pop_back();
-			const std::vector<subject> of = subjects(s.left);
+		while (!vertex.todo.empty() && !spent()) {
+			const auto& [s, id] = vertex.next();
+			const auto& of = subjects(s.left);
 			std::vector<size_t> at(of.size());
 			std::vector<int> met(of.size());
 			edges_to edges;

@@ -61,7 +61,9 @@ clauses and for the conjunctions in the rules. Equal alternatives keep
 their first occurrence.
 
 **4. The game.** Each event and each recurrence first gets a small game of its own.
-The game of the expression walks them side by side. When one side has won a literal
+The game of the expression walks them side by side. Both constructions
+keep one system vertex per state and one environment vertex per pair of
+a system vertex and an incoming priority. When one side has won a literal
 it is replaced by its value, and the expression shrinks. The recurrences of what is
 left are played on its Zielonka tree, where an event that is still open counts as
 not happened. The tree gives the smallest memory a parity game for them can use; for
