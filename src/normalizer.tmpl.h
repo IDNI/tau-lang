@@ -974,46 +974,28 @@ result<tref> normalize_non_temp(tref fm) {
 template <NodeType node>
 tref get_new_uninterpreted_constant(tref fm, const std::string& name, size_t type) {
 	using tau = tree<node>;
-	trefs uninter_consts
-		= tau::get(fm).select_top(is<node, tau::uconst_name>);
-	auto is_number = [](const std::string& s) static {
-		if (s.empty()) return false;
-		for (const char c : s)
-			// isdigit wants the value as an unsigned char, so a
-			// negative char does not reach it as a negative int.
-			if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-		return true;
-	};
-	// build_bf_uconst("", name + id, type) stores the name as ":" + name + id
-	// (see build_bf_uconst); only uconsts matching that exact prefix followed
-	// by a numeric suffix belong to this family and should be numbered.
 	const std::string prefix = ":" + name;
-	std::set ids{ 0 };
-	for (tref uninter_const : uninter_consts) {
-		const auto& tmp = tau::get(uninter_const).get_string();
-		if (tmp.size() <= prefix.size()
-			|| tmp.compare(0, prefix.size(), prefix) != 0) continue;
-		std::string id = tmp.substr(prefix.size());
-		// An over-long user-written digit suffix (e.g.
-		// :split99999999999999) does not fit int and is skipped.
-		if (is_number(id))
-			if (auto v = parse_whole_integer<int>(id)) ids.insert(*v);
+	int largest = 0;
+	for (tref n : tau::get(fm).select_top(is<node, tau::uconst_name>)) {
+		const std::string_view text = tau::get(n).get_string();
+		if (!text.starts_with(prefix)) continue;
+		// A negative suffix cannot raise the floor. An overlong one is ignored.
+		if (auto id = parse_whole_integer<int>(text.substr(prefix.size())))
+			largest = std::max(largest, *id);
 	}
 	// Process-wide floor per name family, combined with the per-fm scan
 	// above: two calls minting from different formulas can never land on
 	// the same numeral.
 	static std::mutex mtx;
 	static std::map<std::string, size_t> next_by_family;
-	size_t local_next = static_cast<size_t>(*ids.rbegin()) + 1;
-	size_t id_num;
+	size_t id = static_cast<size_t>(largest) + 1;
 	{
-		std::lock_guard<std::mutex> lock(mtx);
-		size_t& global_next = next_by_family[name];
-		id_num = std::max(global_next, local_next);
-		global_next = id_num + 1;
+		std::lock_guard lock(mtx);
+		size_t& next = next_by_family[name];
+		id = std::max(next, id);
+		next = id + 1;
 	}
-	tref uninter_const = tau::build_bf_uconst("", name + std::to_string(id_num), type);
-	return uninter_const;
+	return tau::build_bf_uconst("", name + std::to_string(id), type);
 }
 
 /**
