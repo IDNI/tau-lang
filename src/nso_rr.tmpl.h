@@ -1601,6 +1601,20 @@ bool has_partial_body(const rewriter::rules& rules) {
 	});
 }
 
+// The call @p c with its bound variables numbered in the order they appear in it:
+// with `p(x) := ex y p(y)` each round asks the same call.
+template <NodeType node>
+tref bound_by_order(tref c) {
+	using tau = tree<node>;
+	subtree_map<node, tref> numbered;
+	for (tref v : tau::get(c).select_all(is<node, tau::variable>))
+		if (is_bound_var_name(get_var_name<node>(v)))
+			numbered.try_emplace(v, tau::build_variable(
+				std::to_string(numbered.size()),
+				tau::get(v).get_ba_type()));
+	return rewriter::replace<node>(c, numbered);
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until no rule takes a call.
@@ -1733,7 +1747,7 @@ struct call_writer {
 					const tref asked =
 						expansion_state<node>(folded(c, true));
 					const tref before = states.try_emplace(
-						bound_by_order(asked), asked).first->second;
+						bound_by_order<node>(asked), asked).first->second;
 					if (idle > states.size())
 						return definition_expansion_cycles<node>(c,
 							!tau::subtree_equals(asked, before));
@@ -1806,18 +1820,6 @@ private:
 			return tau::get(t.value, ch);
 		};
 		return post_order<node>(n).apply_unique(fold, enter);
-	}
-
-	// The call @p c with its bound variables numbered in the order they appear in it:
-	// with `p(x) := ex y p(y)` each round asks the same call.
-	static tref bound_by_order(tref c) {
-		subtree_map<node, tref> numbered;
-		for (tref v : tau::get(c).select_all(is<node, tau::variable>))
-			if (is_bound_var_name(get_var_name<node>(v)))
-				numbered.try_emplace(v, tau::build_variable(
-					std::to_string(numbered.size()),
-					tau::get(v).get_ba_type()));
-		return rewriter::replace<node>(c, numbered);
 	}
 
 	static subtree_set<node> set_of(const trefs& ns) {
