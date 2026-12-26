@@ -2085,16 +2085,28 @@ result<tref> strategy_constants_condition(tref fm,
 	return r.with_value(condition);
 }
 
-// ltl_constants_condition; with `exact`, only a condition that is exactly
-// the set of values the data game is won for, else nullptr: the condition
-// of the strategy of the abstraction, the game whose past testers over the
-// future of an input are the system's, and a game won with no condition
-// and no strategy to read one from give none.
-//
-// A strategy of the abstraction that gives no condition before the data
-// game has decided goes to @p abstraction_tried, not to the report: the
-// caller hides its messages when the game then gives the answer
-// (ltl_constants_condition). Without it, it joins the report at once.
+// A failed strategy explains a missing condition only until the game
+// answers. A quantified condition already stands when the run tries to
+// find a simpler one.
+inline void reject_constants_strategy(result<tref>& r, std::string_view candidate,
+	report&& tried, bool quantified = false)
+{
+	report kept;
+	append_rejected_candidate(kept, quantified
+		? "the strategy of the abstraction is not shown to win on the data "
+			"for some values of the constants; the condition of the data game stands"
+		: "the strategy of the abstraction is not shown to win on the data "
+			"for some values of the constants", candidate, std::move(tried));
+	if (quantified || (r.has_value() && r.value()))
+		hide_rejected_candidates(kept, [](const std::string& m) {
+			LOG_DEBUG << "The strategy of the abstraction gave no condition: " << m;
+		});
+	r.append(std::move(kept));
+}
+
+// An exact question needs all winning assignments. A run can also use
+// the assignments of a single checked strategy and holds its failure in
+// abstraction_tried until the final condition is known.
 template <NodeType node>
 result<tref> game_constants_condition(tref fm, bool exact,
 	std::optional<report>* abstraction_tried = nullptr)
@@ -2150,197 +2162,116 @@ result<tref> game_constants_condition(tref fm, bool exact,
 	// testers from the system (ltl_past_testers_by_environment).
 	const bool bounded = !ltl_past_testers_by_environment
 		&& past_testers_predict_inputs<node>(fm, false);
-	// the verdict, the strategy of a game won over formulas, the
-	// condition of a game decided over class codes that read the
-	// constants, and the abstraction, its ltlsynt call made when read
-	using played = std::tuple<data_game_verdict,
-		std::shared_ptr<data_game_strategy<node>>, htref,
-		ltl_abstraction<node>>;
-	// The report of a data game whose ltlsynt games gave no arena. That is
-	// the old undecided result: the abstraction below can still give the
-	// condition, and the report stays as warnings then; it is the error of
-	// the decision only when nothing else gives one.
-	std::optional<report> no_arena;
-	// The game on the formula regions, or, `again`, on the codes alone
-	// built again at once past the bounds of the first codes, which can
-	// take long and so come last (solve_data_game_once).
+	using enum data_game_verdict;
+	struct played {
+		ltl_abstraction<node> abstraction;
+		data_game_verdict verdict = undecided;
+		std::shared_ptr<data_game_strategy<node>> won{};
+		htref condition{};
+		std::optional<report> no_arena{};
+	};
+	// Formula regions first, then rebuilt codes alone. Each attempt
+	// builds its own abstraction, including any requested ltlsynt output.
 	auto play = [&](bool again) -> std::optional<played> {
-		auto solved = r.merge_take(abstract_ltl_aba<node>(fm));
-		if (!solved) return std::nullopt;
-		const ltl_aba_solution<node>& s = solved->shape();
-		if (s.game_skeleton.empty()) return played{
-			data_game_verdict::undecided,
-			std::shared_ptr<data_game_strategy<node>>{}, htref{},
-			std::move(*solved) };
-		// atoms without a constant: any value wins where the game is won
-		std::shared_ptr<data_game_strategy<node>> won;
-		htref condition;
-		auto once = again
-			? solve_data_game_once<node>(s.game_skeleton, s.atoms,
-				s.input_props, s.output_props, false, &won, &condition,
-				nullptr, true)
-			: solve_data_game_once<node>(s.game_skeleton, s.atoms,
-				s.input_props, s.output_props, true, &won, &condition,
-				nullptr, false, true, false);
-		if (!once.has_value() && data_game_gave_no_arena(once.report())) {
-			no_arena = std::move(once).report();
-			return played{ data_game_verdict::undecided,
-				std::shared_ptr<data_game_strategy<node>>{}, htref{},
-				std::move(*solved) };
+		auto a = r.merge_take(abstract_ltl_aba<node>(fm));
+		if (!a) return std::nullopt;
+		played g{ std::move(*a) };
+		const auto& s = g.abstraction.shape();
+		if (s.game_skeleton.empty()) return g;
+		auto once = solve_data_game_once<node>(s.game_skeleton, s.atoms,
+			s.input_props, s.output_props, !again, &g.won, &g.condition,
+			nullptr, again, true, again);
+		if (!once.has_value() && data_game_gave_no_arena(once.report()))
+			g.no_arena = std::move(once).report();
+		else {
+			auto verdict = r.merge_take(std::move(once));
+			if (!verdict) return std::nullopt;
+			g.verdict = *verdict;
 		}
-		auto game = r.merge_take(std::move(once));
-		if (!game) return std::nullopt;
-		return played{ *game, std::move(won), condition,
-			std::move(*solved) };
+		return g;
 	};
-	auto lower = play(false);
-	if (!lower) return r;
-	// the strategy of the abstraction of `p`, its ltlsynt call made now,
-	// or nullopt without one; nullopt when that call fails
-	auto abstraction_strategy = [&r](played& p)
-		-> std::optional<std::optional<ltl_aba_solution<node>>>
-	{
-		auto& a = std::get<3>(p);
-		if (!r.merge_ok(synthesize_abstraction<node>(a)))
-			return std::nullopt;
-		return *a.solved;
+	auto set_aside = [&](played& g) {
+		if (g.no_arena) append_rejected_candidate(r, "the data game "
+			"builds no arena", TAU_TO_STR(fm), std::move(*g.no_arena));
 	};
-	// A region of the formula game keeps a quantifier the normalizer
-	// cannot eliminate (the system's outputs, which the environment's
-	// attractor quantifies universally, beside a constant): realizable
-	// then plays the strategy of the abstraction against the data, which
-	// quantifies the outputs existentially, and the values of the
-	// constants that strategy wins for keep the formula. The codes built
-	// again come last.
-	if (std::get<0>(*lower) == data_game_verdict::undecided) {
-		std::optional<std::optional<ltl_aba_solution<node>>> abstraction;
+	// The strategy quantifies outputs existentially where the environment's
+	// attractor needs a universal quantifier the normalizer may leave open.
+	// A failed synthesis is an error. A strategy without a condition leaves
+	// the question to the game.
+	auto by_strategy = [&](played& g) -> std::optional<tref> {
+		auto& a = g.abstraction;
+		if (!r.merge_ok(synthesize_abstraction<node>(a))) return std::nullopt;
+		if (!*a.solved) return nullptr;
+		auto tried = strategy_constants_condition<node>(fm, std::move(**a.solved));
+		if (tried.has_value() && tried.value()) {
+			tref condition = tried.value();
+			r.append(std::move(tried).report());
+			set_aside(g);
+			return condition;
+		}
+		if (g.verdict == undecided && abstraction_tried)
+			*abstraction_tried = std::move(tried).report();
+		else reject_constants_strategy(r, TAU_TO_STR(fm),
+			std::move(tried).report(), g.verdict != undecided);
+		return nullptr;
+	};
+	auto game = play(false);
+	if (!game) return r;
+	if (game->verdict == undecided) {
 		if (!exact) {
-			abstraction = abstraction_strategy(*lower);
-			if (!abstraction) return r;
+			auto condition = by_strategy(*game);
+			if (!condition) return r;
+			if (*condition) return r.with_value(*condition);
 		}
-		if (abstraction && *abstraction) {
-			auto by_strategy = strategy_constants_condition<node>(fm,
-				std::move(**abstraction));
-			if (by_strategy.has_value() && by_strategy.value()) {
-				tref condition = by_strategy.value();
-				r.append(std::move(by_strategy).report());
-				if (no_arena) append_rejected_candidate(r, "the data game "
-					"builds no arena", TAU_TO_STR(fm),
-					std::move(*no_arena));
-				return r.with_value(condition);
-			}
-			if (abstraction_tried)
-				*abstraction_tried = std::move(by_strategy).report();
-			else append_rejected_candidate(r, "the strategy of the "
-				"abstraction is not shown to win on the data for some "
-				"values of the constants", TAU_TO_STR(fm),
-				std::move(by_strategy).report());
-		}
-		if (!no_arena) {
-			lower = play(true);
-			if (!lower) return r;
+		if (!game->no_arena) {
+			game = play(true);
+			if (!game) return r;
 		}
 	}
-	if (std::get<0>(*lower) == data_game_verdict::unrealizable && !bounded)
-		return r.with_value(tau::_F());
-	// The exact game is played when the system's testers lose, decide
-	// nothing, or win where only the exact set of values will do; a win
-	// of theirs stands against its loss, as in is_ltl_aba_realizable. Its
-	// condition and strategy are read with the testers still hidden.
+	// A win of the system's testers stands against a loss with hidden
+	// testers, but cannot give the exact set. Keep the hidden game in
+	// scope through the reading of its strategy and condition.
 	std::optional<ltl_enabled> hidden;
-	if (bounded && (exact
-		|| std::get<0>(*lower) != data_game_verdict::realizable))
-	{
-		// the report of the system's game that gave no arena, kept apart
-		// from the exact game's own
-		std::optional<report> lower_no_arena =
-			std::exchange(no_arena, std::nullopt);
-		auto keep_lower_no_arena = [&] {
-			if (lower_no_arena) append_rejected_candidate(r, "the data game "
-				"builds no arena", TAU_TO_STR(fm),
-				std::move(*lower_no_arena));
-			lower_no_arena.reset();
-		};
+	if (bounded && (exact || game->verdict != realizable)) {
 		hidden.emplace(ltl_past_testers_by_environment);
 		auto upper = play(false);
-		if (upper && std::get<0>(*upper) == data_game_verdict::undecided
-			&& !no_arena) upper = play(true);
-		if (!upper) {
-			keep_lower_no_arena();
-			return r;
-		}
-		if (std::get<0>(*upper) == data_game_verdict::unrealizable
-			&& std::get<0>(*lower) != data_game_verdict::realizable)
-		{
-			keep_lower_no_arena();
+		if (upper && upper->verdict == undecided && !upper->no_arena)
+			upper = play(true);
+		// With two undecided games, report the hidden game's missing
+		// arena if any, otherwise the first game's.
+		if (upper && upper->verdict == undecided && game->verdict == undecided
+			&& !upper->no_arena) upper->no_arena.swap(game->no_arena);
+		set_aside(*game);
+		if (!upper) return r;
+		if (upper->verdict == unrealizable && game->verdict != realizable)
 			return r.with_value(tau::_F());
-		}
-		if (std::get<0>(*upper) == data_game_verdict::realizable) {
-			keep_lower_no_arena();
-			lower = std::move(upper);
-		} else if (std::get<0>(*lower) != data_game_verdict::undecided) {
-			keep_lower_no_arena();
-			if (no_arena) append_rejected_candidate(r, "the data game "
-				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
+		if (upper->verdict != realizable && game->verdict != undecided) {
+			set_aside(*upper);
 			return r.with_value(nullptr);
-		} else if (!no_arena) no_arena = std::move(lower_no_arena);
-		else keep_lower_no_arena();
-	}
-	// the abstraction, the fourth, is read through abstraction_strategy
-	[[maybe_unused]] auto& [verdict, won, by_codes, abstracted] = *lower;
-	if (verdict != data_game_verdict::realizable) {
-		if (no_arena) {
-			r.append(std::move(*no_arena));
-			return r;
 		}
-		return r.with_value(nullptr);
+		game = std::move(upper);
 	}
-	// won over class codes whose comparisons read the constants, or on
-	// regions that keep their quantifiers and hold the constants rigid:
-	// the game is won exactly for the values that satisfy the condition
-	// it gives (code_regions::condition_formula, formula_regions::won_for)
-	if (by_codes) {
-		tref cond = by_codes->get();
-		// A quantifier the normalizer leaves standing in it, as the steps
-		// before step 0 of the rigid regions can: a run chooses its values
-		// first from the strategy of the abstraction, whose condition
-		// keeps none (strategy_constants_condition), as for an undecided
-		// game.
-		const bool quantified = tau::get(cond).find_top([](tref n) {
+	if (game->verdict == unrealizable) return r.with_value(tau::_F());
+	if (game->verdict == undecided) {
+		if (!game->no_arena) return r.with_value(nullptr);
+		r.append(std::move(*game->no_arena));
+		return r;
+	}
+	if (game->condition) {
+		tref cond = game->condition->get();
+		if (!exact && tau::get(cond).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all);
-		}) != nullptr;
-		std::optional<std::optional<ltl_aba_solution<node>>> abstraction;
-		if (!exact && quantified) {
-			abstraction = abstraction_strategy(*lower);
-			if (!abstraction) return r;
-		}
-		if (abstraction && *abstraction) {
-			auto by_strategy = strategy_constants_condition<node>(fm,
-				std::move(**abstraction));
-			if (by_strategy.has_value() && by_strategy.value()) {
-				tref condition = by_strategy.value();
-				r.append(std::move(by_strategy).report());
-				return r.with_value(condition);
-			}
-			// The game has decided, and its condition is the answer: the
-			// check of the abstraction's strategy that gave none, as one
-			// left undecided, is no message of it.
-			report kept;
-			append_rejected_candidate(kept, "the strategy of the "
-				"abstraction is not shown to win on the data for some "
-				"values of the constants; the condition of the data game "
-				"stands", TAU_TO_STR(fm), std::move(by_strategy).report());
-			hide_rejected_candidates(kept, [](const std::string& m) {
-				LOG_DEBUG << "The strategy of the abstraction gave no "
-					"condition: " << m; });
-			r.append(std::move(kept));
+		})) {
+			auto condition = by_strategy(*game);
+			if (!condition) return r;
+			if (*condition) return r.with_value(*condition);
 		}
 		LOG_DEBUG << "The values of the constants the game is won for, "
 			"from its class codes or rigid regions: " << LOG_FM(cond);
 		return r.with_value(cond);
 	}
-	TAU_TRY(tref condition, won_game_condition<node>(won.get(), exact));
+	TAU_TRY(tref condition, won_game_condition<node>(game->won.get(), exact));
 	return r.with_value(condition);
 }
 
@@ -2351,12 +2282,6 @@ result<tref> ltl_constants_condition(tref fm) {
 	auto condition = game_constants_condition<node>(fm, false,
 		&abstraction_tried);
 	if (!abstraction_tried) return condition;
-	// The strategy of the abstraction gave no condition while the data
-	// game was undecided. When the game played after it gives the
-	// condition, or shows that no value wins, that answer stands and the
-	// check of the strategy is no message of it; otherwise the check tells
-	// why none was found.
-	const bool answered = condition.has_value() && condition.value();
 	// A specification compiled from a union or complement value reads
 	// hidden streams and choice constants, whose names only decide
 	// realizability and are never shown: it is described instead.
@@ -2370,17 +2295,10 @@ result<tref> ltl_constants_condition(tref fm) {
 			&& tau::get(n).child_is(tau::io_var)
 			&& is_program_set_stream(get_var_name<node>(n));
 	}) != nullptr;
-	report kept;
-	append_rejected_candidate(kept, "the strategy of the abstraction is not "
-		"shown to win on the data for some values of the constants",
+	reject_constants_strategy(condition,
 		hidden ? std::string("(a specification over the streams Tau adds "
 			"to decide a union or complement value, not shown)")
 			: TAU_TO_STR(fm), std::move(*abstraction_tried));
-	if (answered) hide_rejected_candidates(kept,
-		[](const std::string& m) {
-			LOG_DEBUG << "The strategy of the abstraction gave no "
-				"condition: " << m; });
-	condition.append(std::move(kept));
 	return condition;
 }
 
