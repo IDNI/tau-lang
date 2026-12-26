@@ -6864,9 +6864,11 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 }
 
 // The formula @p fm and the definitions @p rules it calls typed as one text, as the
-// evaluation types a command with the definitions of the session (tau_spec::get):
-// what one of them leaves open can be told by another. A definition called at other
-// types than its own is an error, in the words of the evaluation.
+// evaluation types a command with the definitions of the session (api::infer): what
+// one of them leaves open can be told by another, and what all leave open has the
+// default type. So every constant is read, those of an argument that no body reads
+// too. A definition called at other types than its own is an error, in the words of
+// the evaluation.
 template <NodeType node>
 static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& rules) {
 	using tau = tree<node>;
@@ -6883,8 +6885,8 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 	const tref joined = join_registered_definitions<node>(fm, rules);
 	const text_around_scope around(joined);
 	const tref text = infer_ba_types<node>(joined, defs.get_global_scope(),
-		defs.get_definition_heads(), { .use_defaults = false,
-			.diagnostics = &r.report(), .comparisons_wait = true }).first;
+		defs.get_definition_heads(), { .diagnostics = &r.report(),
+			.comparisons_wait = true }).first;
 	if (!text) {
 		if (!r.has_error()) r.error(code::type_error,
 			"a formula does not type with the definitions it calls",
@@ -6901,6 +6903,23 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 	return r.with_value(std::move(read));
 }
 
+// The names free in the formula @p fm, which calls the definitions @p called, when
+// @p written, @p fm with the calls written out, has lost one of them: a name in an
+// argument that no body reads. None when the evaluation finds them all in @p written.
+// The time t given to a definition that reads a stream at it is no variable
+// (spec_free_variables).
+template <NodeType node>
+static specification_variables<node> names_lost_with_calls(tref fm,
+	const call_definitions<node>& called, tref written)
+{
+	const auto left = variables_as_written<node>(written, called).names;
+	auto out = variables_as_written<node>(fm, called);
+	std::erase(out.names, "t");
+	if (std::ranges::all_of(out.names, [&left](const std::string& name) {
+		return std::ranges::find(left, name) != left.end(); })) return {};
+	return out;
+}
+
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)
 // written out (calls_written_out), typed with them (typed_with_definitions), and
 // the text is read as the parse reads a formula typed so. A call is short for its
@@ -6910,8 +6929,9 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 // - it asks for the fixed point of a recurrence;
 // - a starred read is left, which is decided before the start.
 // @p why then says which calls these are, as in "the call of @p why".
-// An error when the types do not match, when the call comes back to itself, or when
-// its arguments leave open which rule takes it.
+// An error when the types do not match, when the call comes back to itself, when its
+// arguments leave open which rule takes it, or when a name is free that the text has no
+// more (names_lost_with_calls).
 template <NodeType node>
 static result<tref> write_calls_out(tref fm,
 	const call_definitions<node>& called, std::string_view* why = nullptr)
@@ -6933,6 +6953,9 @@ static result<tref> write_calls_out(tref fm,
 	}
 	TAU_TRY(rr<node> typed, typed_with_definitions<node>(fm, rules));
 	TAU_TRY(tref e, calls_written_out<node>(std::move(typed)));
+	if (const auto free = names_lost_with_calls<node>(fm, called, e); !free.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message<node>(free));
 	for (tref c : tau::get(e).select_all(is<node, tau::ref>))
 		if (std::ranges::any_of(called, [s = get_rr_sig<node>(c)](const auto& d) {
 			const rr_sig h = get_rr_sig<node>(d.first);

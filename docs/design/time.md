@@ -136,7 +136,9 @@ A call is short for its body, so the pass puts the body there
 (`write_calls_out`) and starts the formula as if it had been typed so. The formula and
 the definitions it calls are typed as one text before (`typed_with_definitions`), with
 the inference and the checks of the evaluation: a stream without a type in a body can
-have one in the formula, and a call at other types is the same type error. A definition
+have one in the formula, and a call at other types is the same type error. An argument
+that no body reads is gone from the text the evaluation gets, so its constants are read
+and its names looked for before (`names_lost_with_calls`). A definition
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
 parse. What the text of a
@@ -144,8 +146,7 @@ call is, and which calls have none, is in [definitions.md](definitions.md). Whic
 is started is told by its place, the main part, and never by comparing it with the
 definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
 equal trees are one node (`top_formulas`). Refused here
-is a recurrence called without its index. So is a call where a constant that still waits
-for its type tells which rule takes it: it has no value yet.
+is a recurrence called without its index.
 
 Which formula of a specification is started is told by its place, the main part, and
 never by comparing it with the definitions: in `p() := ... . p()` the main part is the

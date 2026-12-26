@@ -2466,9 +2466,8 @@ left: each comparison says itself whether the step it reads exists (see
 10. **Refused as not supported yet** beside a read back: a quantifier with a
    temporal operator in its scope whose value no step names, and a call whose body
    reads a stream at a relative step or holds a time constraint, where the
-   call asks for the fixpoint of a recurrence (it has no index), or a constant
-   without a type tells which of its rules is meant, as in `a(2, 0)` with a rule
-   `a(x, x) := ...`. Write such calls out.
+   call asks for the fixpoint of a recurrence (it has no index). Write such calls
+   out.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,

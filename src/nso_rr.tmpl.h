@@ -825,8 +825,8 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nso_rr_apply<node>(rewriter::rules{ r }, n);
 }
 
-// The error at @p call, of which the arguments, a constant index or a constant that
-// waits for its type leave open which rule takes it (rule_fit::open).
+// The error at @p call, of which the arguments or a constant index leave open which
+// rule takes it (rule_fit::open).
 template <NodeType node>
 result<tref> rule_depends_on_values(tref call) {
 	using tau = tree<node>;
@@ -837,12 +837,6 @@ result<tref> rule_depends_on_values(tref call) {
 			"the index of this call is a constant whose value is not known, "
 			"so no rule of its definition is taken for it; write the index "
 			"as a number, as in f[3](x)",
-			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-	if (tau::get(call).find_top(is_unread_tau_constant<node>))
-		return r.with_error(code::type_error,
-			"which definition rule applies to this call depends on the "
-			"value of a constant that has no type here; write its type, as "
-			"in {2}:bv[8]",
 			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 	return r.with_error(code::unsupported_operation,
 		"which definition rule applies to this call depends on the "

@@ -4459,14 +4459,26 @@ call_beside_itself_inside_a_definition_whose_rule_is_open
 	right refused
 	> a(x,x) := o1[t-1]:sbf. a(x,y) := x. b(x) := a(x,0). sat G (all x:sbf b(x) = b(x))
 
-# Whether 2 is 0 is not told before 2 has a type.
+# No type is written for x, and tau has no minus.
+untyped_countdown_from_0_beside_a_read_back
+	right refused
+	right text The type :tau has no arithmetic operations
+	> a(x,x) := o1[t-1]. a(x,y) := a(x-1,y). sat G ([t < 1] || a(0,0) = 0)
+
+# 2 has no value without a type, as in a(2,0) = 0 beside no read back.
 number_without_a_type_that_tells_the_rule
-	right text value of a constant that has no type
+	right refused
+	right text The number 2 is no constant of type tau
 	> a(x,x) := o1[t-1]. a(x,y) := 0. sat G ([t < 1] || a(2,0) = 0)
 
+# {F} is 0 of type tau and not 1.
 specification_without_a_type_that_tells_the_rule
-	right refused
+	right text %1: T
+	right text %2: F
+	right text %3: T
 	> p(x,x) := o1[t-1] = 0. p(x,y) := T. sat G ([t < 1] || p({F},0))
+	> sat G ([t < 1] || (p({F},0) && o1[t-1] = 1))
+	> sat G ([t < 1] || (p({F},1) && o1[t-1] = 1))
 
 typed_countdown_to_a_read_of_the_step_before
 	right T
@@ -4584,3 +4596,78 @@ call_at_an_index_that_no_rule_has_beside_a_read_back
 	right no not supported
 	> f[1](x:sbf) := o2[t]:sbf = x
 	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G f[2](0)
+
+# The body reads nothing of its argument, which is refused all the same, as it is
+# where the body reads o1[t].
+number_in_an_argument_left_out_beside_a_read_back
+	right refused
+	right text The number 2 is no constant of type tau
+	> c(x) := o1[t-1]. sat G ([t < 1] || c(2) = 0)
+
+number_in_an_argument_of_a_predicate_left_out_beside_a_read_back
+	right refused
+	right text The number 2 is no constant of type tau
+	> p(x) := o1[t-1] = 0. realizable G ([t < 1] || p(2))
+
+number_in_an_argument_left_out_by_a_call_in_a_body
+	right refused
+	right text The number 2 is no constant of type tau
+	> c(x) := o1[t-1]. k(x) := x. valid G ([t < 1] || c(k(2)) = c(k(2)))
+
+text_of_no_specification_in_an_argument_left_out_beside_a_read_back
+	right refused
+	right text as a constant of type tau
+	> c(x) := o1[t-1]. sat G ([t < 1] || c({ G ) }) = 0)
+
+free_variable_in_an_argument_left_out_beside_a_read_back
+	right refused
+	right text y is a free variable
+	> c(x) := o1[t-1]. sat G ([t < 1] || c(y) = 0)
+
+# An entry and a command that decides nothing may have y.
+free_variable_in_an_argument_left_out_of_an_entry_beside_a_read_back
+	right text %1: always \(\[t < 1\] \|\| c\(y\) = 0\)
+	right text y is a free variable
+	right no %2: T
+	> c(x) := o1[t-1]
+	> G ([t < 1] || c(y) = 0)
+	> sat %1
+
+free_variable_in_an_argument_left_out_of_a_validity_beside_a_read_back
+	right refused
+	right text y is a free variable
+	> c(x) := o1[t-1]. valid G ([t < 1] || c(y) = c(y))
+
+free_variable_in_an_argument_left_out_of_a_run_beside_a_read_back
+	right refused
+	right text y is a free variable
+	> c(x) := o1[t-1]. run 2 steps G ([t < 1] || c(y) = 0)
+
+call_without_a_definition_in_an_argument_left_out_beside_a_read_back
+	right refused
+	right text no definition applies to it
+	> c(x) := o1[t-1]. sat G ([t < 1] || c(foo(1)) = 0)
+
+# These can stand there, and o1 is 0 and not 1.
+arguments_left_out_beside_a_read_back
+	right text %1: T
+	right text %2: F
+	right text %3: T
+	right text %4: F
+	right text %5: T
+	right text %6: F
+	> c(x) := o1[t-1]
+	> sat G ([t < 1] || c({ G (o2[t] = 0) }) = 0)
+	> sat G ([t < 1] || (c(<:y>) = 0 && c(0) = 1))
+	> sat G ([t < 1] || (ex y c(y) = 0))
+	> sat G ([t < 1] || (ex y (c(y) = 0 && c(1) = 1)))
+	> sat G ([t < 1] || c(o2[t]) = 0) && G (o2[t] = 1)
+	> sat G ([t < 1] || c(o2[t]) = 0) && G (o1[t] = 1)
+
+# The time t given to p is no variable.
+time_as_an_argument_left_out_beside_a_read_back
+	right text %1: T
+	right text %2: F
+	> p(t) := o1[t-1] = 0
+	> sat G ([t < 1] || p(t))
+	> sat G ([t < 1] || p(t)) && G (o1[t] = 1)
