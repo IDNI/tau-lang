@@ -5029,21 +5029,18 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
 		auto& ctx = *definitions<node>::instance().get_io_context();
-		tref written = spec.main();
-		if (!written) {
-			TAU_TRY(written, read_run_spec<node>(spec));
-		}
-		tref whole = written;
+		tref written;
 		if (spec.main()) {
-			if (!spec.added_definitions().empty())
-				whole = tau::get(tau::spec, tau::get(tau::definitions,
-					spec.added_definitions()), tau::get(tau::main, written));
-			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(whole));
+			spec.keep_as_written();
+			TAU_TRY(written, spec.get());
+			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(written));
+		} else {
+			TAU_TRY(written, read_run_spec<node>(spec));
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
 		warn_implicit_always<node>(written, r);
-		if (auto names = spec_free_variables<node>(whole); !names.empty())
+		if (auto names = spec_free_variables<node>(written); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
 		// The values of the uninterpreted constants are chosen from the
@@ -5052,23 +5049,11 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 		// here with nothing folded yet (constant_choice_texts). A caller
 		// that has the text itself (the REPL's run) gave it already.
 		constant_choice_text_scope<node> choice_text(written);
-		// The input in full: a parsed spec is its whole tree, definitions
-		// included; an assembled one (the REPL's, the self-check's) is its
-		// main formula and the definitions added to it.
 		TAU_TRY([[maybe_unused]] bool named,
 			reserved_stream_refusal<node>(written));
-		for (tref def : spec.added_definitions()) {
-			TAU_TRY([[maybe_unused]] bool def_named,
-				reserved_stream_refusal<node>(def));
-		}
-		tref built = written;
-		if (spec.main()) {
-			spec.keep_as_written();
-			TAU_TRY(built, spec.get());
-		}
 		// A parsed main starts in the parser. A main supplied by add()
 		// starts here unless its command has already started it.
-		TAU_TRY(built, run_tree<node>(built, started || !spec.main()));
+		TAU_TRY(tref built, run_tree<node>(written, started || !spec.main()));
 		TAU_TRY(auto nso_rr, get_nso_rr<node>(ctx, built));
 		// The outputs as written: the hooks fold a constraint true for
 		// every value, and its stream with it. Those of the main formula

@@ -69,11 +69,12 @@ struct tau_spec {
 	result<tref> get();
 	/**
 	 * @brief Append a pre-built tree @p expr to the specification.
+	 * The specification keeps its main formula and definitions alive.
 	 *
 	 * A `spec` contributes its main formula and definitions (its type
 	 * definitions included), a `wff` or `bf` becomes the main formula, an
 	 * io def or `rec_relation` a definition, and a `type_def` replaces any
-	 * earlier type of the same name.
+	 * earlier type of the same name. Formulas added together are conjoined.
 	 *
 	 * get() flattens the ADTs of the main formula and the definitions
 	 * given here, after the parsed parts, with every type the spec
@@ -98,8 +99,8 @@ struct tau_spec {
 	 * known as one to the parsed parts unless an earlier build registered
 	 * it.
 	 * @param expr Tree to add; may be null.
-	 * @return `false` when @p expr is null, of another node kind, or a second
-	 * main formula (recorded in errors()); `true` otherwise.
+	 * @return `false` when @p expr is null, of another node kind, or cannot
+	 * join an earlier main formula; `true` otherwise.
 	 */
 	bool add(tref expr);
 	/// Add the command's session relations before its own definitions.
@@ -130,11 +131,15 @@ struct tau_spec {
 	/// @brief Give no warning about bare conjuncts read at step 0 only
 	/// (warn_implicit_always_of_input), as for a constant of type tau.
 	void no_implicit_always_warning() { warn_implicit_always_ = false; }
-	/// @brief The main formula as it was added, or `nullptr` until a
-	/// parsed spec is built.
-	tref main() const { return main_; }
+	/// @brief The main formula supplied by add(), or `nullptr`.
+	tref main() const { return main_ ? main_->get() : nullptr; }
 	/// @brief The definitions added so far (add), in order.
-	const trefs& added_definitions() const { return defs_; }
+	trefs added_definitions() const {
+		trefs out;
+		out.reserve(defs_.size());
+		for (const auto& d : defs_) out.push_back(d->get());
+		return out;
+	}
 	/// @brief The parsed specification as written (before type inference
 	/// and the forward-reference shift), built by the last get(); `nullptr`
 	/// before, when that get() failed before the transform, and when a
@@ -206,9 +211,9 @@ private:
 	// where the last parse_() that failed gave up in its input
 	size_t last_stop_ = 0;
 	std::vector<std::string> errors_{};
-	trefs defs_{};
+	htrefs defs_{};
 	size_t session_relations_ = 0;
-	tref main_ = nullptr;
+	htref main_{};
 	// the number of parts parsed when main_ was given by add(): the
 	// `overflow` and `rounding` modes in force there are those it is typed in
 	size_t main_at_ = 0;

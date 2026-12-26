@@ -154,8 +154,8 @@ result<tref> tau_spec<node>::build() {
 	// naming a declared type, a member access), so it is flattened here
 	// with the types this spec declares, as the parsed parts were. A tree
 	// that was flattened already is joined as given (added_unflattened).
-	tref added_main = main_;
-	trefs added_defs = defs_;
+	tref added_main = this->main();
+	trefs added_defs = added_definitions();
 	if (flatten && !r.merge_take(flatten_added(added_main, added_defs,
 		declared.defs, added_spec_type_def_ || declared.parsed)))
 	{
@@ -312,7 +312,7 @@ bool tau_spec<node>::added_unflattened(const htrefs& declared) const {
 	// and a tuple into its members. A member access alone is no sign of
 	// one: the dotted name of a flattened member, printed and read again,
 	// is a member access that flattening leaves as it is.
-	auto unflattened = [&is_declared](tref n) {
+	auto unflattened = [&is_declared](const htref& n) {
 		return tau::get(n).find_top([&is_declared](tref m) {
 			return tau::get(m).is(tau::typed) && is_declared(
 				tt(m) | tau::type | tt::data);
@@ -325,8 +325,8 @@ bool tau_spec<node>::added_unflattened(const htrefs& declared) const {
 template <NodeType node>
 void tau_spec<node>::record_added_formals(const htrefs& declared) const {
 	trefs rrs;
-	for (tref d : defs_)
-		if (tau::get(d).is(tau::rec_relation)) rrs.push_back(d);
+	for (const auto& d : defs_)
+		if (tau::get(d).is(tau::rec_relation)) rrs.push_back(d->get());
 	if (rrs.empty()) return;
 	// adt_flatten drops the record of each definition it reads and
 	// records the members of its tuple formals (io_context::adt_formals),
@@ -415,7 +415,7 @@ bool tau_spec<node>::add(tref expr) {
 	auto t = tt(expr);
 	auto nt = t || tt::nt;
 	auto add_def = [this](tref def) {
-		defs_.push_back(def);
+		defs_.push_back(tau::geth(def));
 		TAU_LOG_DEBUG << "Definition added: " << LOG_FM(def);
 	};
 	// Several main formulas are the statements of one specification: their
@@ -425,11 +425,11 @@ bool tau_spec<node>::add(tref expr) {
 			if (!tau::get(main_).is(tau::wff) || !tau::get(main).is(tau::wff)
 				|| main_at_ != parts_.size()) return false;
 			use_hooks_guard<node> hooks_off(false);
-			main = tau::build_wff_and(main_, main);
+			main = tau::build_wff_and(main_->get(), main);
 		}
-		main_ = main;
+		main_ = tau::geth(main);
 		main_at_ = parts_.size();
-		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main_);
+		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main);
 		return true;
 	};
 	// Recorded into this spec's own context (not defs_/spec_defs: a
@@ -464,7 +464,7 @@ bool tau_spec<node>::add(tref expr) {
 		if (tref wff = t | tau::main | tt::first | tt::ref; wff)
 			if (!set_main(wff)) {
 				errors_.push_back("Multiple main formulas: \""
-					+ TAU_TO_STR(main_) + "\" and \""
+					+ TAU_TO_STR(main()) + "\" and \""
 					+ TAU_TO_STR(wff) + "\"");
 				return false;
 			}
@@ -494,7 +494,7 @@ bool tau_spec<node>::add(tref expr) {
 	case tau::wff:
 		if (!set_main(expr)) {
 			errors_.push_back("Multiple main formulas: \""
-				+ TAU_TO_STR(main_) + "\" and \""
+				+ TAU_TO_STR(main()) + "\" and \""
 				+ TAU_TO_STR(expr) + "\"");
 			return false;
 		}
@@ -837,7 +837,7 @@ result<tref> tau_spec<node>::build_parse_tree() {
 					std::stringstream ss; ss
 						<< "Multiple main formulas: \""
 						<< (main ? ptree_to_str(main)
-							: TAU_TO_STR(main_))
+							: TAU_TO_STR(main_->get()))
 						<< "\" and \""
 						<<ptree_to_str(c) << "\"";
 					if (!main_) ss << "; a statement ends with a "
