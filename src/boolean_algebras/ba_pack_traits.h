@@ -130,7 +130,7 @@ constexpr void pack_visit_all(Visit&& visit) {
 	}(pack_indices<Node>{});
 }
 
-// Stop at the owner even when it has no answer. Keep the lambda outside
+// Stop at the algebra of the type even when it has no answer. Keep the lambda outside
 // the fold pattern (clang 17 and 19).
 template <typename Node, typename Visit>
 void pack_visit_owner(size_t type, Visit&& visit) {
@@ -535,7 +535,7 @@ bool pack_widening_active() {
 	});
 }
 
-// Single-capability queries use exactly the same owner fold. Keep the
+// Single-capability queries use exactly the same fold over the algebras. Keep the
 // optional until the caller chooses its fallback (which can itself be null).
 #define TAU_OWNER_CALL(id, T, capability, call) \
 	pack_owner_apply<Node>(id, [&]<typename BA>() -> std::optional<T> { \
