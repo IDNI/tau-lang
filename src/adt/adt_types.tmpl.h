@@ -495,52 +495,46 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 /** @internal @copydoc adt_registry::select_prefix @endinternal */
 template <NodeType node>
 std::vector<const adt_member<node>*> adt_registry<node>::select_prefix(
-	const std::vector<adt_member<node>>& mems, member_index& idx,
+	const std::vector<adt_member<node>>& mems, std::optional<member_index>& idx,
 	const std::vector<size_t>& prefix)
 {
-	std::vector<const adt_member<node>*> out;
-	auto starts_with_prefix = [&](const adt_member<node>& m) {
-		return m.path.size() >= prefix.size()
-			&& std::equal(prefix.begin(), prefix.end(), m.path.begin());
-	};
-	if (prefix.empty()) {
-		for (const auto& m : mems) out.push_back(&m);
-		return out;
-	}
-	if (!idx.built) {
-		// One pass: the entries of the path of the previous leaf stay open
-		// while the next leaf shares them, so each prefix is hashed once,
-		// when its first leaf opens it.
-		idx.built = true;
-		std::vector<typename member_index::range*> open;
-		const std::vector<size_t>* prev = nullptr;
-		for (size_t i = 0; i < mems.size() && idx.contiguous; ++i) {
+	// first[d] is the first leaf sharing the current path through d.
+	// Only the prefixes shared with the next leaf stay open.
+	auto build_index = [&]() -> member_index {
+		member_index ranges;
+		std::vector<size_t> first;
+		for (size_t i = 0; i < mems.size(); ++i) {
 			const auto& p = mems[i].path;
-			size_t common = 0;
-			while (prev && common < prev->size() && common < p.size()
-				&& (*prev)[common] == p[common]) ++common;
-			open.resize(common);
-			for (auto* e : open) e->hi = i + 1;
-			for (size_t l = common; l < p.size(); ++l) {
-				auto [it, fresh] = idx.ranges.try_emplace(
-					std::vector<size_t>(p.begin(),
-						p.begin() + static_cast<std::ptrdiff_t>(l + 1)),
-					typename member_index::range{ i, i + 1 });
-				if (!fresh) { idx.contiguous = false; break; }
-				open.push_back(&it->second);
+			first.resize(p.size(), i);
+			size_t common = i + 1 == mems.size() ? 0 : static_cast<size_t>(
+				std::ranges::mismatch(p, mems[i + 1].path).in1 - p.begin());
+			while (first.size() > common) {
+				auto end = p.begin() + static_cast<std::ptrdiff_t>(first.size());
+				// A pinned layout can visit the same prefix in separate runs.
+				if (!ranges.try_emplace(std::vector<size_t>(p.begin(), end),
+					member_range{ first.back(), i + 1 }).second) return {};
+				first.pop_back();
 			}
-			prev = &p;
 		}
-		if (!idx.contiguous) idx.ranges.clear();
+		return ranges;
+	};
+	std::vector<const adt_member<node>*> out;
+	member_range selected{ 0, mems.size() };
+	if (!prefix.empty()) {
+		if (!idx) idx.emplace(build_index());
+		if (idx->empty()) {
+			for (const auto& m : mems)
+				if (m.path.size() >= prefix.size()
+					&& std::equal(prefix.begin(), prefix.end(), m.path.begin()))
+					out.push_back(&m);
+			return out;
+		}
+		auto it = idx->find(prefix);
+		if (it == idx->end()) return out;
+		selected = it->second;
 	}
-	if (!idx.contiguous) {
-		for (const auto& m : mems)
-			if (starts_with_prefix(m)) out.push_back(&m);
-		return out;
-	}
-	if (auto it = idx.ranges.find(prefix); it != idx.ranges.end())
-		for (size_t i = it->second.lo; i < it->second.hi; ++i)
-			out.push_back(&mems[i]);
+	out.reserve(selected.hi - selected.lo);
+	for (size_t i = selected.lo; i < selected.hi; ++i) out.push_back(&mems[i]);
 	return out;
 }
 

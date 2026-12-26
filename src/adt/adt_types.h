@@ -226,26 +226,14 @@ private:
 			return static_cast<size_t>(h);
 		}
 	};
-	/**
-	 * @brief The flat leaves of a member list that share a path prefix, as
-	 * the range of positions they take in it.
-	 *
-	 * The list is a depth-first walk of the nested members, so the leaves
-	 * below one link are next to each other and a prefix names one range.
-	 * Built once, by one pass over the list, when a prefix is first looked
-	 * up; a list in which some prefix is not contiguous (none a walk of a
-	 * type produces) is not indexed and is scanned instead.
-	 */
-	struct member_index {
-		struct range { size_t lo = 0, hi = 0; };
-		bool built = false;
-		bool contiguous = true;
-		std::unordered_map<std::vector<size_t>, range, path_hash> ranges{};
-	};
+	// Each prefix occupies one range in a depth-first walk. An empty
+	// index after construction means the layout needs a scan.
+	struct member_range { size_t lo, hi; };
+	using member_index = std::unordered_map<std::vector<size_t>, member_range, path_hash>;
 	/// Members of @p mems with @p prefix as the start of their path, in list
 	/// order, through @p idx (see `member_index`).
 	static std::vector<const adt_member<node>*> select_prefix(
-		const std::vector<adt_member<node>>& mems, member_index& idx,
+		const std::vector<adt_member<node>>& mems, std::optional<member_index>& idx,
 		const std::vector<size_t>& prefix);
 
 	/// A stream's declared layout (see `pin_stream`).
@@ -253,7 +241,7 @@ private:
 		size_t type_sid = 0;
 		std::vector<adt_member<node>> members{};
 		/// Index of `members`, built on the first lookup by path.
-		mutable member_index index{};
+		mutable std::optional<member_index> index{};
 	};
 	/// @brief stream root name dict id -> its declared layout.
 	std::unordered_map<size_t, stream_pin> stream_pins_{};
@@ -281,7 +269,7 @@ private:
 		/// least one member).
 		mutable std::vector<adt_member<node>> members{};
 		/// Index of `members`, built on the first lookup by path.
-		mutable member_index index{};
+		mutable std::optional<member_index> index{};
 		/// The leaves `members` will hold and the sum of the lengths of
 		/// their paths, saturated: counted by `build` from the types of
 		/// the members, without walking them, so that the memory the
