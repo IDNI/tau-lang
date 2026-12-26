@@ -87,7 +87,6 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
-#include <array>
 #include <bit>
 
 #include "so_horn.h"
@@ -519,7 +518,7 @@ private:
 
 	// --- colouring -----------------------------------------------------------------------
 
-	struct datum { vid f; std::vector<tid> at; tid value; };
+	using datum = std::pair<tid, tid>; // application, value
 
 	/// The arguments of the application a, where they are different variables of V.
 	template <typename Vars>
@@ -558,7 +557,7 @@ private:
 		const auto [t0, t1] = op.halves(n.a, as[0]);
 		if (!g.fv_t(t0).empty()) return std::nullopt;
 		if (!op.surely_zero(g.neg(g.xr(t0, t1)))) return std::nullopt;
-		return datum{ a.a, a.ch, t0 };
+		return datum{ as[0], t0 };
 	}
 	std::optional<fid> colouring(const vidset& F, fid phi) {
 		if (F.size() < 2) return std::nullopt;
@@ -574,18 +573,17 @@ private:
 		}
 		// two data of one function clash where their points agree and their
 		// values do not; every test must be decided
-		std::map<std::array<size_t, 4>, bool> clash;
+		std::set<std::pair<datum, datum>> clash;
 		for (size_t i = 0; i < cls.size(); ++i)
 			for (size_t j = 0; j < i; ++j)
-				for (size_t p = 0; p < cls[i].size(); ++p)
-					for (size_t q = 0; q < cls[j].size(); ++q) {
-						const datum &a = cls[i][p], &b = cls[j][q];
-						if (a.f != b.f) continue;
-						auto z = op.is_zero(g.conj({ g.exponent(a.at, b.at),
-							g.xr(a.value, b.value) }));
-						if (!z) return std::nullopt;
-						clash[{ i, p, j, q }] = !*z;
-					}
+				for (const auto& a : cls[i]) for (const auto& b : cls[j]) {
+					const auto &x = g.t(a.first), &y = g.t(b.first);
+					if (x.a != y.a) continue;
+					auto z = op.is_zero(g.conj({ g.exponent(x.ch, y.ch),
+						g.xr(a.second, b.second) }));
+					if (!z) return std::nullopt;
+					if (!*z) clash.emplace(a, b);
+				}
 		std::vector<size_t> pick(cls.size(), 0);
 		size_t steps = 0, i = 0;
 		while (i < cls.size()) {
@@ -598,8 +596,7 @@ private:
 			}
 			bool ok = true;
 			for (size_t j = 0; j < i && ok; ++j)
-				if (auto it = clash.find({ i, pick[i], j, pick[j] });
-					it != clash.end() && it->second) ok = false;
+				ok = !clash.contains({ cls[i][pick[i]], cls[j][pick[j]] });
 			if (ok) ++i;
 			else ++pick[i];
 		}
