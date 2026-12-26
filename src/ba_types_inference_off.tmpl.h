@@ -590,43 +590,30 @@ struct term_typer {
 		return false;
 	}
 
-	/// Whether the constant @p c is a written nonzero number.
-	bool nonzero_constant(tref bfn) {
+	// Only a written nonzero number discharges a divisor guard. A cast
+	// can establish zero by truncation, but otherwise keeps its guard.
+	enum class divisor_value { unknown, zero, nonzero };
+	divisor_value divisor_of(tref bfn) {
 		const auto& b = tau::get(bfn);
-		if (!b.is(tau::bf) || b.children_size() != 1) return false;
+		if (!b.is(tau::bf) || b.children_size() != 1) return divisor_value::unknown;
 		const auto& l = b.first_tree();
-		if (!l.is(tau::ba_constant)) return false;
-		auto v = literal_amount(bfn);
-		return v && *v != 0;
-	}
-
-	/// Whether the term @p bfn is a written 0, or a written cast of a
-	/// constant whose value at the cast's width is 0 (`(bv[3]) 0:bv[2]`,
-	/// `(bv[2]) {4}:bv[3]`).
-	bool zero_constant(tref bfn) {
-		const auto& b = tau::get(bfn);
-		if (!b.is(tau::bf) || b.children_size() != 1) return false;
-		const auto& l = b.first_tree();
-		if (l.is(tau::bf_f)) return true;
-		if (l.is(tau::bf_cast) && l.children_size() == 1) {
-			tref operand = l.first();
-			if (zero_constant(operand)) return true;
-			const auto& o = tau::get(operand);
-			if (!o.is(tau::bf) || o.children_size() != 1
-				|| !(o.first_tree().is(tau::ba_constant)
-					|| o.first_tree().is(tau::bf_t))) return false;
-			auto v = literal_amount(operand);
-			auto w = off_width<node>(l.get_ba_type());
-			if (!v || !w || *v == std::numeric_limits<size_t>::max())
-				return false;
-			if (*w >= static_cast<size_t>(
-					std::numeric_limits<size_t>::digits))
-				return *v == 0;
-			return (*v & ((size_t{ 1 } << *w) - 1)) == 0;
+		if (l.is(tau::bf_f)) return divisor_value::zero;
+		if (l.is(tau::ba_constant)) {
+			auto v = literal_amount(bfn);
+			return !v ? divisor_value::unknown : *v ? divisor_value::nonzero : divisor_value::zero;
 		}
-		if (!l.is(tau::ba_constant)) return false;
-		auto v = literal_amount(bfn);
-		return v && *v == 0;
+		if (!l.is(tau::bf_cast) || l.children_size() != 1) return divisor_value::unknown;
+		tref operand = l.first();
+		if (divisor_of(operand) == divisor_value::zero) return divisor_value::zero;
+		const auto& o = tau::get(operand);
+		if (!o.is(tau::bf) || o.children_size() != 1
+			|| !(o.child_is(tau::ba_constant) || o.child_is(tau::bf_t))) return divisor_value::unknown;
+		auto v = literal_amount(operand);
+		auto w = off_width<node>(l.get_ba_type());
+		if (!v || !w || *v == std::numeric_limits<size_t>::max()) return divisor_value::unknown;
+		if (*w < static_cast<size_t>(std::numeric_limits<size_t>::digits))
+			*v &= (size_t{1} << *w) - 1;
+		return *v ? divisor_value::unknown : divisor_value::zero;
 	}
 
 	item& itm(int i) { return items[static_cast<size_t>(i)]; }
@@ -1956,32 +1943,28 @@ struct term_typer {
 		if (i < 0) return;
 		const item& it = itm(i);
 		const size_t first = guards_out.size();
-		int built = -1;
-		if (it.divides()) {
-			int d = it.ch[1];
-			if (!zero_of(d)) built = d;
-			if (zero_of(d) || zero_constant(itm(d).bf)) {
-				zero_divisor = true;
-				guards_out.push_back(tau::_F());
-			} else if (!nonzero_constant(itm(d).bf)) {
-				size_t dt = type_of(d);
-				if (tref b = build(d); b) guards_out.push_back(
-					tau::get(tau::wff, tau::get(tau::bf_neq, b, wrap(
-						tau::get(node::ba_typed(tau::bf_f, dt)), dt))));
-			}
-		}
-		// a divisor built above has the conditions of its own divisions
-		// already: it is not visited again
+		// A divisor built for its guard already brought its own conditions.
+		int built = it.divides() ? add_guard(it.ch[1]) : -1;
 		for (int c : it.ch) if (c != built) zero_guards(c);
 		if (it.kind == i_quant) close_guards(it, type_of(i), first);
 	}
 
-	/// The divisor @p b (item @p d, built at @p mt) must not be 0.
-	void add_guard(int d, tref b, size_t mt) {
-		if (!zero_of(d) && nonzero_constant(itm(d).bf)) return;
-		if (zero_of(d) || zero_constant(itm(d).bf)) zero_divisor = true;
-		guards_out.push_back(tau::get(tau::wff, tau::get(tau::bf_neq, b,
+	// A width-zero parent supplies no working operand. Build just the
+	// divisor if its value is needed, and keep visiting a width-zero one.
+	int add_guard(int d, tref b = nullptr, size_t mt = 0) {
+		const bool empty = zero_of(d);
+		const auto value = empty ? divisor_value::zero : divisor_of(itm(d).bf);
+		if (value == divisor_value::nonzero) return d;
+		if (value == divisor_value::zero) {
+			zero_divisor = true;
+			if (!b) guards_out.push_back(tau::_F());
+		} else if (!b) {
+			mt = type_of(d);
+			b = build(d);
+		}
+		if (b) guards_out.push_back(tau::get(tau::wff, tau::get(tau::bf_neq, b,
 			wrap(tau::get(node::ba_typed(tau::bf_f, mt)), mt))));
+		return empty ? -1 : d;
 	}
 
 	/// The written amount @p k of a shift as a constant of type @p t.
