@@ -134,7 +134,7 @@ private:
 			const fnode& n = g.f(x);
 			if (refused || !n.binds()) return refused ? x : g.over(x, self);
 			const bool ex = n.k == fk::ex;
-			if (auto d = closed(ex ? x : g.neg(x))) return *d == ex ? g.T() : g.F();
+			if (auto d = closed(ex ? x : g.neg(x))) return (*d == g.T()) == ex ? g.T() : g.F();
 			const fid body = self(n.ch[0]);
 			if (refused) return x;
 			vidset H;
@@ -150,30 +150,20 @@ private:
 	/// The truth of a sentence whose quantifiers are all `ex`, those of the
 	/// operators included, where the sets of types can tell it. A block inside
 	/// it sees the elements bound further out as given ones, and names values.
-	std::optional<bool> closed(fid phi) {
+	std::optional<fid> closed(fid phi) {
 		if (!o.types || !g.fv(phi).empty()) return std::nullopt;
-		vidset H, M;
+		vidset H;
 		binders_apart apart(g, op);
-		const fid body = opened(apart.run(defined(phi)), H, M);
-		if (!apart.shared.empty()) return std::nullopt;
-		if (H.empty() || !op.bound_in(body).empty() || op.hidden_in_leaf(body, H))
-			return std::nullopt;
-		std::vector<op_table> tables;
-		vidset names;
-		const fid named = with_names(H, body, tables, names);
-		type_elimination e(g, A);
-		const auto r = e.decide(named, tables);
-		if (r) ++st.types;
-		return r;
-	}
-	/// phi without its quantifiers `ex` that no `all` encloses; phi is apart.
-	fid opened(fid phi, vidset& H, vidset& M) {
-		return once<fid>([&](fid x, auto& self) -> fid {
+		// Open just the existentials outside every universal.
+		const fid body = once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
 			if (n.k != fk::ex) return n.joins() ? g.over(x, self) : x;
-			for (vid v : n.vars) (g.is_op(v) ? H : M).insert(v);
+			for (vid v : n.vars) if (g.is_op(v)) H.insert(v);
 			return self(n.ch[0]);
-		})(phi);
+		})(apart.run(defined(phi)));
+		if (!apart.shared.empty() || H.empty() || !op.bound_in(body).empty()
+			|| op.hidden_in_leaf(body, H)) return std::nullopt;
+		return values(H, body, nullptr);
 	}
 
 	// --- definitions ---------------------------------------------------------------
@@ -194,9 +184,7 @@ private:
 				for (size_t i = left.size(); i-- > 0; ) {
 					const auto t = definition(left[i], r, ex);
 					if (!t) continue;
-					substitution s;
-					s.vars[left[i]] = *t;
-					const auto y = op.subst(r, s);
+					const auto y = op.subst(r, { { { left[i], *t } }, {} });
 					if (!y) continue;
 					r = *y;
 					left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
@@ -213,7 +201,7 @@ private:
 	fid names_kept(vids& vs, fid phi, bool ex) {
 		std::map<vid, tid> defs;
 		for (vid v : vs) if (auto t = definition(v, phi, ex)) defs.emplace(v, *t);
-		std::vector<fid> rest;
+		std::vector<fid> rest, eqs;
 		vids inner; // from the inside out
 		while (true) {
 			auto it = std::ranges::find_if(defs, [&](const auto& d) {
@@ -222,11 +210,10 @@ private:
 			});
 			if (it == defs.end()) break;
 			inner.push_back(it->first);
+			eqs.push_back(g.eq({ g.var(it->first), it->second }));
 			defs.erase(it);
 		}
 		if (inner.empty()) return phi;
-		std::vector<fid> eqs;
-		for (vid v : inner) eqs.push_back(g.eq({ g.var(v), *definition(v, phi, ex) }));
 		for (fid c : op.members(phi, ex ? fk::conj : fk::disj))
 			if (std::ranges::find(eqs, ex ? c : g.neg(c)) == eqs.end())
 				rest.push_back(c);
@@ -241,9 +228,9 @@ private:
 	std::optional<tid> definition(vid v, fid phi, bool ex) {
 		const tid x = g.var(v);
 		for (fid c : op.members(phi, ex ? fk::conj : fk::disj)) {
-			const fnode n = g.f(c);
+			const fnode& n = g.f(c);
 			if (n.k != (ex ? fk::eq0 : fk::ne0)) continue;
-			const tnode t = g.t(n.a);
+			const tnode& t = g.t(n.a);
 			if (t.k != tk::xr) continue;
 			for (size_t i = 0; i < 2; ++i) {
 				const tid a = t.ch[1 - i];
@@ -267,7 +254,7 @@ private:
 	}
 	after parts(quantified& b) { return by_parts(*this, b); }
 	after below_ex(quantified& b) {
-		const fnode n = g.f(b.phi);
+		const fnode& n = g.f(b.phi);
 		if (n.k != fk::ex) return after::next;
 		b.M.insert(n.vars.begin(), n.vars.end());
 		b.phi = n.ch[0];
@@ -413,7 +400,7 @@ private:
 				if (d == 2) continue;
 				const bool u = d == 1 ? up : d == -1 ? down : true;
 				const bool w = d == 1 ? down : d == -1 ? up : true;
-				const tnode n = g.t(a);
+				const tnode& n = g.t(a);
 				if (b.F.contains(n.a)) {
 					if (u) may[n.a].shrink = false;
 					if (w) may[n.a].grow = false;
@@ -477,10 +464,12 @@ private:
 
 	// --- values -----------------------------------------------------------------------------
 
-	/// phi with names for the values of the operators H, by operator.
-	fid with_names(const vidset& H, fid phi, std::vector<op_table>& tables,
-		vidset& names)
-	{
+	/// Try the sets of types on the named values. With a block M, write
+	/// the conditions on those values if the types do not decide it.
+	std::optional<fid> values(const vidset& H, fid phi, vidset* M) {
+		const bool types = o.types && (!M || std::ranges::all_of(g.fv(phi),
+			[&](vid v) { return H.contains(v) || (M->contains(v) && !g.is_fn(v)); }));
+		std::vector<op_table> tables;
 		substitution s;
 		for (tid a : op.apps_of(phi, H)) { // innermost first
 			const vid h = g.t(a).a;
@@ -488,31 +477,24 @@ private:
 			if (it == tables.end())
 				it = tables.insert(tables.end(), op_table{ h, {}, {} });
 			const vid y = value_name(h);
-			names.insert(y);
+			if (M) M->insert(y);
 			it->at.push_back(op.replaced(g.t(a).ch[0], s));
 			it->value.push_back(s.apps[a] = g.var(y));
 		}
-		return op.replaced(phi, s);
-	}
-	after by_values(quantified& b) {
-		std::vector<op_table> tables;
-		vidset names;
-		const fid named = with_names(b.F, b.phi, tables, names);
-		const bool closed = std::ranges::all_of(g.fv(b.phi), [&](vid v) {
-			return b.F.contains(v) || (b.M.contains(v) && !g.is_fn(v)); });
-		if (o.types && closed) {
-			type_elimination e(g, A);
-			if (auto r = e.decide(named, tables)) {
-				++st.types;
-				b.phi = *r ? g.T() : g.F();
-				return after::done;
-			}
+		const fid named = op.replaced(phi, s);
+		s.apps.clear();
+		if (types) if (auto r = type_elimination(g, A).decide(named, tables)) {
+			++st.types;
+			return *r ? g.T() : g.F();
 		}
+		if (!M) return std::nullopt;
 		++st.values;
 		std::vector<fid> parts{ named };
 		for (const op_table& t : tables) parts.push_back(condition(t));
-		names.insert(b.M.begin(), b.M.end());
-		b.phi = ex(names, g.conj(std::move(parts)));
+		return ex(*M, g.conj(std::move(parts)));
+	}
+	after by_values(quantified& b) {
+		b.phi = *values(b.F, b.phi, &b.M);
 		return after::done;
 	}
 
