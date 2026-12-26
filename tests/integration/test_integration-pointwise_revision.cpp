@@ -581,26 +581,6 @@ TEST_CASE("pwr/history: the fold stops at the time limit of the command") {
 	CHECK( reads == 0 );
 }
 
-// A value the run could not carry because the tree node budget stopped the
-// fold (carry_past_operators), once the steps that led to it are dropped, is
-// unknown for that budget: a reading it leaves undecided reports the budget
-// (budget_loss), not a step the run dropped, and the fold reads on rather
-// than stopping as if the budget were reached now. Here the carry is of
-// step 1, so `O (i2 = 1)` at step 1 is that unknown value.
-TEST_CASE("pwr/history: a value the budget kept from being carried") {
-	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
-	const std::string why = "memory budget exhausted (--tref-budget)";
-	fold_run_history<node_t> fold(0, 2,
-		[](tref, int_t) -> tref { return nullptr; }, 0,
-		[&](tref) -> std::optional<carried_past> {
-			return carried_past{ 1, -1, why, true };
-		});
-	CHECK_FALSE( fold(fm) );
-	CHECK_FALSE( fold.ran_out() );
-	CHECK( fold.budget_loss == why );
-	CHECK_FALSE( fold.dropped );
-}
-
 // In an update a comparison that reads a sample the run does not have is
 // unknown (fold_run_history::guess_fn), and the reading names it. The run has
 // i2 at step 1 alone: 1 there settles `O (i2 = 1)`, and 0 leaves it to step
@@ -643,92 +623,17 @@ auto bit_samples(std::set<std::string> ones) {
 
 // The carry is of step 0 and i2 is 1 at step 1, so `O (i2 != 0)` is
 // true at step 1 whatever the value carried from step 0.
-// A carry the budget kept unknown made every later reading fail, even with
-// the budget raised.
-TEST_CASE("pwr/history: a value the budget kept unknown is read past") {
+TEST_CASE("pwr/history: an unknown carry is read past") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] != 0)).");
-	const std::string why = "memory budget exhausted (--tref-budget)";
 	fold_run_history<node_t> fold(0, 2, bit_samples({ "i2" }), 0,
 		[&](tref) -> std::optional<carried_past> {
-			return carried_past{ 0, -1, why, true };
+			return carried_past{ 0, -1, {} };
 		});
 	CHECK( fold(fm) );
-	CHECK_FALSE( fold.ran_out() );
 	CHECK( fold.failure.empty() );
 }
 
-// What the run keeps for a past operator whose value at a step the budget
-// kept the carry from reading (plan_budget_carry), the steps before
-// kept_from being dropped right after. A carry the steps kept still lead on
-// from stays, so a later carry, under a budget raised or a store swept,
-// reads on from it: the budget stopping the carry at step 9 replaced the
-// carry of step 8 (or of step 6, with steps 7 to 9 kept) with an unknown
-// value, which every later revision then read as the budget's error. With
-// no carry, the part's own start still kept is enough. Only when the steps
-// that led to the value are gone is it kept unknown, for the budget.
-TEST_CASE("pwr/history: a carry the budget stopped keeps what it can") {
-	const carried_past at8{ 8, 1, {}, false }, at6{ 6, 0, {}, false };
-	using before_t = std::vector<std::optional<carried_past>>;
-	const std::vector<std::vector<size_t>> alone(1);
-	// the steps from 7 on are kept: the carry of step 8 or 6 stays
-	for (const carried_past& c : { at8, at6 }) {
-		CAPTURE( c.step );
-		CHECK( plan_budget_carry(before_t{ c }, alone, { true }, 0, 7)
-			== std::vector{ budget_carry::keep } );
-	}
-	// no carry, and the part started at step 7, which is kept
-	CHECK( plan_budget_carry(before_t{ std::nullopt }, alone, { true }, 7, 7)
-		== std::vector{ budget_carry::keep } );
-	// the steps after the carry, or after the part's start, are dropped
-	for (const std::optional<carried_past>& c
-		: { std::optional<carried_past>(at6), std::optional<carried_past>() })
-		CHECK( plan_budget_carry(before_t{ c }, alone, { true }, 0, 8)
-			== std::vector{ budget_carry::lost } );
-	// an operator the budget did not keep from being read is read
-	CHECK( plan_budget_carry(before_t{ at6 }, alone, { false }, 0, 8)
-		== std::vector{ budget_carry::read } );
-}
-
-// An operator inside one the budget kept from being read keeps its carry
-// with it. With p1 = `a S b` and p2 = `p1 S c`, and p1 met first (in
-// `p1 && p2`, select_all visits p1 once, before p2), the budget stopping the
-// carry at step 9 while it read p2 moved p1 to step 9 and kept p2 at step 8.
-// A later carry or revision reads p2 from step 8, so p1 at step 9, which a
-// carry of p1 at a later step does not give: p1 was read from the start of
-// the part, whose steps the run had dropped, and p2 stayed unknown at step 8
-// for good, each later revision warning of a dropped step even under a
-// budget raised. Both stay at step 8 now. When the steps after the carry of
-// p1 are dropped, p2, which reads them, is kept unknown for the budget, and
-// p1 is read: p2 then reads p1 from step 10 on.
-TEST_CASE("pwr/history: an operator inside one the budget stopped stays") {
-	const carried_past at8{ 8, 1, {}, false }, at5{ 5, 1, {}, false };
-	using before_t = std::vector<std::optional<carried_past>>;
-	// p1 is operator 0 and p2 operator 1, p1 inside p2
-	const std::vector<std::vector<size_t>> inside{ {}, { 0 } };
-	const std::vector<bool> p2_unread{ false, true };
-	using plan_t = std::vector<budget_carry>;
-	// the steps from 7 on are kept, after both carries
-	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, p2_unread, 0, 7)
-		== plan_t{ budget_carry::keep, budget_carry::keep } );
-	// the steps from 7 on are kept, and p1 was carried to step 5 only, as
-	// when earlier carries, reading p2 before p1, stopped between them
-	CHECK( plan_budget_carry(before_t{ at5, at8 }, inside, p2_unread, 0, 7)
-		== plan_t{ budget_carry::read, budget_carry::lost } );
-	// the steps from 10 on are kept: those after step 8 are dropped
-	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, p2_unread, 0, 10)
-		== plan_t{ budget_carry::read, budget_carry::lost } );
-	// p1 carried to step 10 and p2 to step 8, as the budget left them:
-	// p2 cannot read p1 at step 9 from there, so it is kept unknown for the
-	// budget rather than at step 8 for good, and reads p1 on from step 10
-	const carried_past at10{ 10, 1, {}, false };
-	CHECK( plan_budget_carry(before_t{ at10, at8 }, inside, p2_unread, 0, 7)
-		== plan_t{ budget_carry::read, budget_carry::lost } );
-	// p1 unread, inside p2 read: p1 alone stays
-	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, { true, false },
-		0, 7) == plan_t{ budget_carry::keep, budget_carry::read } );
-}
-
-// What the carries above give the fold at step 11, the run keeping the
+// At step 11 the run keeps the
 // steps from 7 on and no sample of its streams: with p1 = `O (i2 = 1)` and
 // p2 = `p1 S (i3 = 1)`, `=` is false at each step kept, so from step 8 on
 // p1 keeps its value and p2 is p1 && p2 the step before. Carried to step 8,
@@ -751,12 +656,9 @@ TEST_CASE("pwr/history: a carry moved past the one over it reads a dropped "
 		fold_run_history<node_t> fold(0, 11,
 			[](tref, int_t) -> tref { return nullptr; }, 7,
 			[&](tref op) -> std::optional<carried_past> {
-				return carried_past{ is_p2(op) ? 8 : p1_step, 1, {},
-					false };
+				return carried_past{ is_p2(op) ? 8 : p1_step, 1, {} };
 			});
 		tref out = fold(fm);
-		CHECK_FALSE( fold.ran_out() );
-		CHECK( fold.budget_loss.empty() );
 		CHECK( fold.failure.empty() );
 		if (p1_step == 8) {
 			CHECK( out );
@@ -769,20 +671,11 @@ TEST_CASE("pwr/history: a carry moved past the one over it reads a dropped "
 	}
 }
 
-// A value the budget kept unknown that the steps since decide leaves no
-// reading undecided, so a reading undecided for a step the run dropped
-// reports that step, not the budget: the revision is warned of and not
-// made, rather than ending with the budget's error. With the run keeping
-// the steps from 1 on, i2 = 1 and i3 = 0, in `O (O (i2 != 0) && (i3 = 1))` the
-// inner `O`, unknown at step 1 for the budget, is true at step 2, where
-// `i2 != 0` holds; the outer one reads step 0, dropped, and `i3 = 1` is
-// false at steps 1 and 2, so it is unknown at step 2 because of step 0
-// alone (at step 1 the inner value is unknown but `i3 = 1` false). The
-// budget's reason was taken as soon as the value was read.
-TEST_CASE("pwr/history: a value the budget kept unknown, decided since") {
+// With i2 = 1 and i3 = 0 from step 1 on, the inner O is settled at
+// step 2 despite its unknown carry. The outer O still needs step 0.
+TEST_CASE("pwr/history: a dropped step matters after an unknown carry is settled") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> "
 		"O((O(i2[t]:bv[1] != 0)) && (i3[t]:bv[1] = 1))).");
-	const std::string why = "memory budget exhausted (--tref-budget)";
 	// the inner `O` has no other inside it, the outer one has
 	auto is_inner = [](tref op) {
 		return tau::get(op).select_all([](tref n) {
@@ -794,12 +687,10 @@ TEST_CASE("pwr/history: a value the budget kept unknown, decided since") {
 		[&](tref op) -> std::optional<carried_past> {
 			if (!is_inner(op)) return std::nullopt;
 			read_inner = true;
-			return carried_past{ 1, -1, why, true };
+			return carried_past{ 1, -1, {} };
 		});
 	CHECK_FALSE( fold(fm) );
 	CHECK( read_inner );
-	CHECK_FALSE( fold.ran_out() );
-	CHECK( fold.budget_loss.empty() );
 	CHECK( fold.failure.empty() );
 	REQUIRE( fold.dropped );
 	CHECK( *fold.dropped == 0 );
