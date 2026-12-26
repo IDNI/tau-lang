@@ -896,3 +896,34 @@ var_name[var]          => [ (alpha & ~'T' & ~'F') (alnum | '_')* ]
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
                            | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
                            | '\x1a')*.
+
+# A tuple written by its members, `(x, y)`: a side of = and !=, an argument, a member
+# of another tuple, and the arguments behind a function that has its type beside it. It
+# is an operand of no operator on terms. The tree holds it below a bf (bf_tuple).
+bf_tuple               => '(' _ tuple_member (_ ',' _ tuple_member)+ _ ')'
+                        | '(' _ bf_tuple _ ')'.
+tuple_member           => bf | bf_tuple.
+ref_arg                => bf_tuple.
+bf_eq                  => bf _ '='  _ bf_tuple.
+bf_neq                 => bf _ "!=" _ bf_tuple.
+# On the left it needs parentheses beside a temporal word: `G(x, y) = z` and
+# `p() S(x, y) = z` hold calls. So it is no wff_or_operand, which such a word takes.
+tuple_eq               => bf_tuple _ '='  _ tuple_member.
+tuple_neq              => bf_tuple _ "!=" _ tuple_member.
+tuple_wff              => tuple_eq | tuple_neq.
+wff[general]           => tuple_wff.
+wff_neg                => '!' _ tuple_wff.
+wff_and[general]       => (wff_or_operand & ~wff_and) _ "&&" _ tuple_wff
+                        | tuple_wff _ "&&" _ (wff_or_operand | tuple_wff).
+wff_xor                => (wff_or_operand & ~wff_xor) _ "^^" _ tuple_wff
+                        | tuple_wff _ "^^" _ (wff_or_operand | tuple_wff).
+wff_or                 => tuple_wff _ "||" _ wff_or_rhs.
+wff_or_rhs             => tuple_wff.
+wff_or_tail            => tuple_wff.
+wff_scoped_or          => tuple_wff _ "||" _ wff_nsem.
+@inline tuple_member, tuple_wff.
+# `f:bf<B>[2->1]((x, y))`, and a function named as a member of a tuple or in an answer,
+# `f.r1(x, y)`. Without its type the latter is read on a REPL line only: elsewhere the
+# '.' ends a definition, as in `f(x) := x.g(y, z) = 0`.
+bf_ref[has_call]       => var_name typed bf_tuple | var_name member_path typed bf_tuple.
+bf_ref[strictdot]      => var_name member_path bf_tuple.

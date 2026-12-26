@@ -1044,6 +1044,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					nt = tau_parser::bf_and; break;
 				case bf_and_nosep:
 					nt = bf_and; break;
+				case tau_parser::tuple_eq:
+					nt = tau_parser::bf_eq; break;
+				case tau_parser::tuple_neq:
+					nt = tau_parser::bf_neq; break;
 				case io_var_name:
 					nt = var_name; break;
 				// type_ref is the open counterpart of type, used
@@ -1249,15 +1253,21 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					else if (part.is(tau_parser::digits)) outputs = c;
 				}
 				if (arity && !outputs) require_function_arrow();
-				if (outputs && m_get(outputs).data() != 1)
-					r.error(code::invalid_argument,
-						"Only k = 1 is supported in bf<B>[n->k].",
-						{{label::value, parse_tree::get(outputs).get_terminals()}});
 				trefs ch;
 				if (arity) ch.push_back(arity);
 				if (base) ch.push_back(base);
 				x = get(node(tau_parser::type, dict("bf"), is_term,
 					ba_type), ch);
+				// bf<B>[n->k] is the type of k functions with one name
+				const uint64_t k = outputs ? checked_count(outputs) : 1;
+				if (outputs && !m_get(outputs).data())
+					r.error(code::invalid_argument, "in bf<B>[n->k] "
+						"the number k of values is at least 1");
+				else if (k > 1 && !base) r.error(code::invalid_argument,
+					"a function with several values names its algebra, as in "
+						"bf<sbf>[2->" + std::to_string(k) + "]");
+				else if (k > 1) x = adt_transformation_type<node>(x,
+					tree<node>::get_num(k));
 				break;
 			}
 			// hemi<A,C>: the type hemi with its two algebras. The
@@ -1474,9 +1484,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// The type before a tuple of arguments belongs to the
 				// function. Keep it on the variable until linking.
 				if (nt == bf_ref && ch.size() > 1 && get(ch[0]).is(var_name)) {
-					tref call = get(ref, build_sym(get(ch[0]).get_string()),
-						get(ref_args, trefs(ch.begin() + 2, ch.end())));
-					x = get(bf_ref, call, get(variable, ch[0], ch[1]));
+					std::string name = get(ch[0]).get_string();
+					tref typed = nullptr;
+					trefs args;
+					for (size_t i = 1; i < ch.size(); ++i) {
+						const auto& part = get(ch[i]);
+						if (part.is(tau_parser::member_path))
+							for (tref m : part.children())
+								name += "." + get(m).get_string();
+						else if (part.is(tau_parser::typed)) typed = ch[i];
+						else args.push_back(part.is(ref_arg) ? ch[i]
+							: get(ref_arg, ch[i]));
+					}
+					trefs f{ get(ref, build_sym(name), get(ref_args, args)) };
+					if (typed) f.push_back(get(variable,
+						build_var_name(name), typed));
+					x = get(bf_ref, f);
 					break;
 				}
 				if (nt == tau_parser::ba_constant && !letters_warned
@@ -1531,6 +1554,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 							"the history reference cannot be used here");
 					}
 				x = nt == wff && entry ? entry : getx(ch);
+				if (nt == tau_parser::bf_tuple) x = get(bf, x);
 				if (const size_t how = like_application(t, ptr); how) {
 					x = get(node(nt, how, is_term, ba_type), ch);
 					written_like_applications = true;

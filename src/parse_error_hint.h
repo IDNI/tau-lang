@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "declared_names.h"
 #include "tau_brace_body.h"
 
 namespace idni::tau_lang {
@@ -1219,6 +1220,39 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	const bool goes_on = (c == prev && (c == '&' || c == '|' || c == '^'))
 		|| (c == '>' && prev == '-') || (c == '-' && prev == '<');
 	const bool missing = !goes_on && !sign.empty();
+
+	// `(x, y) & z = 0`, `f (x, y) = z`: a written tuple has been read
+	const auto ends_with_tuple = [&](size_t end) {
+		const size_t close = trimmed_to(t, end).size();
+		const size_t open = close && t[close - 1] == ')'
+			? open_bracket(t, close - 1, begin) : t.npos;
+		if (open == t.npos || (open && word_char(t[open - 1]))) return false;
+		std::string_view word = trimmed_to(t, open);
+		size_t k = word.size();
+		while (k && word_char(word[k - 1])) --k;
+		word.remove_prefix(k);
+		if (word == "ex" || word == "all") return false;
+		for (k = t.find(',', open); k < close; k = t.find(',', k + 1))
+			if (open_bracket(t, k, begin) == open) return true;
+		return false;
+	};
+	if (c != ':' && ends_with_tuple(stop))
+		return "a tuple as `(x, y)` is a side of `=` and `!=`, an argument or a "
+			"member of another tuple: no operation takes one, and a function "
+			"stands right before its parenthesis, as in `f(x, y)`";
+	// `G (x, y) = z`: `G(x, y) = z` holds a call
+	const auto temporal = [&t](const text_word& w) {
+		const std::string_view s = t.substr(w.begin, w.end - w.begin);
+		return is_temporal_word(s) || std::ranges::find(
+			declared_names_detail::infix_words, s)
+				!= declared_names_detail::infix_words.end();
+	};
+	if (const size_t equal = stop ? t.rfind('=', stop - 1) : t.npos;
+		equal != t.npos && equal > begin
+		&& ends_with_tuple(t[equal - 1] == '!' ? equal - 1 : equal)
+		&& std::ranges::any_of(free_standing_words(t, begin, stop), temporal))
+			return "beside a temporal operator an equation that begins with a "
+				"tuple stands in parentheses, as in `G ((x, y) = z)`";
 	// `y = -x`, `abs(-x)`; in the brackets of a stream a `-` belongs to the step
 	if (c == '-' && next != '>' && (bracket == std::string_view::npos
 			|| t[bracket] != '[')

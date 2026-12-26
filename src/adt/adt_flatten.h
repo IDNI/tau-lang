@@ -40,10 +40,15 @@ namespace idni::tau_lang {
  *    known ADT type anywhere in scope is an error.
  * 2. bottom-up rewrite: a full member path to a base member becomes a plain
  *    variable named after the dotted path; `=`/`!=` with a tuple-typed side
- *    expand into a conjunction/disjunction of member-wise atoms; a
+ *    expand into a conjunction/disjunction of member-wise atoms, by position; a
+ *    tuple argument becomes its members; a
  *    quantifier over a tuple-typed variable expands into one binder per flat
  *    member; an alias annotation is rewritten to its base-type target;
  *    `type_def` statements are erased.
+ *
+ * A tuple is a variable of a tuple type, 0 or 1, a written tuple `(x, y)`, or the
+ * value `f(x)` of a transformation `f:bf<B>[n->k]`, k > 1. The type of the latter is
+ * a tuple type of k functions (adt_transformation_type), so f itself is one too.
  *
  * @tparam node Tree node type satisfying `NodeType`.
  * @param spec Parsed spec tree (as produced by `tau::get` with
@@ -60,9 +65,10 @@ namespace idni::tau_lang {
  * @return The flattened tree as the report's value (@p spec itself when no
  * type is declared), or a report carrying an error on any spec error (registry error, conflicting annotation,
  * untyped/unknown member access, member access on a non-tuple, shape
- * mismatch, a tuple-typed term used outside `=`/`!=`/a quantifier
- * binder/a ref argument, an io def head with a member path, or an io stream
- * file name holding a quote).
+ * mismatch, a transformation applied to a wrong number of arguments, a
+ * tuple-typed term used outside `=`/`!=`/a quantifier binder/a ref argument, an
+ * io def head with a member path or over functions, or an io stream file name
+ * holding a quote).
  */
 template <NodeType node>
 result<tref> adt_flatten(tref spec, io_context<node>* ctx = nullptr,

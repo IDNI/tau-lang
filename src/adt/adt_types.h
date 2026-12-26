@@ -77,6 +77,19 @@ struct adt_level_member {
 };
 
 /**
+ * @brief The type `bf<B>[n->k]`, k > 1, of @p k functions of the type @p one,
+ * `bf<B>[n->1]`: a type node with the children @p one and @p k whose name is its
+ * text. No declaration can have such a name. In the registry it is a tuple type
+ * that declares itself, with the members r1, .., rk of the type @p one.
+ */
+template <NodeType node>
+tref adt_transformation_type(tref one, tref k);
+
+/// Whether @p n is a type made by @ref adt_transformation_type.
+template <NodeType node>
+bool adt_is_transformation(tref n);
+
+/**
  * @brief Registry mapping ADT type names to their resolved definition.
  *
  * Built once per spec from every `type_def` reachable under it, resolved
@@ -90,7 +103,8 @@ template <NodeType node>
 struct adt_registry {
 	/**
 	 * @brief Collect every `type_def` under @p spec, plus every tree in
-	 * @p session_type_defs, and resolve all of them.
+	 * @p session_type_defs, and resolve all of them, with every
+	 * `bf<B>[n->k]`, k > 1, that one of them names.
 	 *
 	 * @p session_type_defs supplies declarations from earlier, separately
 	 * parsed statements (a REPL session's own accumulated `type_def`s) so
@@ -131,6 +145,8 @@ struct adt_registry {
 	 * does not define.
 	 */
 	bool is_alias(size_t name_sid) const;
+	/** @brief The n of a name for `bf<B>[n->k]`, k > 1; 0 for any other name. */
+	size_t arguments(size_t name_sid) const;
 	/** @brief Return the aliased base type tree for @p name_sid. @pre `is_alias(name_sid)`. */
 	tref alias_target(size_t name_sid) const;
 	/** @brief Return the flat member list for @p name_sid. @pre `is_tuple(name_sid)`. */

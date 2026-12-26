@@ -18,6 +18,23 @@
 
 namespace idni::tau_lang {
 
+/** @internal @copydoc adt_transformation_type @endinternal */
+template <NodeType node>
+tref adt_transformation_type(tref one, tref k) {
+	using tau = tree<node>;
+	std::string name = tau::get(one).to_str(); // `bf<B>[n->1]`
+	name.replace(name.size() - 2, 1, std::to_string(tau::get(k).get_num()));
+	return tau::get(node(tau::type, dict(name)), one, k);
+}
+
+/** @internal @copydoc adt_is_transformation @endinternal */
+template <NodeType node>
+bool adt_is_transformation(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::type) && t.children_size() == 2 && t[1].is(tau::num);
+}
+
 // -----------------------------------------------------------------------------
 // adt_registry<node>::build
 //
@@ -68,13 +85,22 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 			order.push_back(name_sid);
 		}
 	};
-	if (session_type_defs)
-		for (const htref& h : *session_type_defs) declare(h->get());
+	// bf<B>[n->k] declares itself: its type node is its definition
+	auto declare_transformations = [&](tref n) {
+		for (tref t : tau::get(n).select_all(adt_is_transformation<node>))
+			if (defs.emplace(tau::get(t).get_string_id(), t).second)
+				order.push_back(tau::get(t).get_string_id());
+	};
+	if (session_type_defs) for (const htref& h : *session_type_defs) {
+		declare(h->get());
+		declare_transformations(h->get());
+	}
 	bool declares_locally = false;
 	for (tref td : tau::get(spec).select_all(is<node, tau::type_def>)) {
 		declares_locally = true;
 		declare(td);
 	}
+	declare_transformations(spec);
 
 	// A declared type is a new name (README, "Aliases"): the name of a base
 	// type would change what every annotation with that name means. Core
@@ -127,6 +153,17 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 		frame f;
 		f.name_sid = name_sid;
 		f.def = defs.at(name_sid);
+		if (const auto& t = tau::get(f.def); t.is(tau::type)) {
+			f.result.is_tuple = true;
+			reg.tuple_of_[name_sid] = name_sid;
+			for (size_t i = 1; i <= t[1].get_num(); ++i) {
+				poll_limits();
+				f.result.level_members.push_back({
+					.name = dict("r" + std::to_string(i)),
+					.base_type = tau::get(tau::typed, t.first()) });
+			}
+			return f;
+		}
 		f.body = tt(f.def) | tau::type_body | tt::ref;
 		f.tuple_ref = tt(f.body) | tau::tuple | tt::ref;
 		if (f.tuple_ref) {
@@ -173,6 +210,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 	// step is kept, so it is taken again when @p dep is done.
 	auto advance = [&](frame& f, size_t& dep) -> progress {
 		size_t name_sid = f.name_sid;
+		if (!f.body) return progress::done; // bf<B>[n->k]
 		if (f.tuple_ref) {
 			// Parents' own members come first, in declaration order; a
 			// parent's OWN resolution already carries its own ancestors, so
@@ -342,6 +380,16 @@ template <NodeType node>
 bool adt_registry<node>::is_alias(size_t name_sid) const {
 	auto it = resolved_.find(name_sid);
 	return it != resolved_.end() && !it->second.is_tuple;
+}
+
+/** @internal @copydoc adt_registry::arguments @endinternal */
+template <NodeType node>
+size_t adt_registry<node>::arguments(size_t name_sid) const {
+	using tau = tree<node>;
+	auto it = tuple_of_.find(name_sid);
+	if (it == tuple_of_.end() || !dict(it->second).starts_with("bf<")) return 0;
+	const auto& one = tau::get(members(name_sid).front().base_type)[0];
+	return static_cast<size_t>(one[0][0].get_num());
 }
 
 /** @internal @copydoc adt_registry::same_type @endinternal */
