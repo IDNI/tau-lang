@@ -219,8 +219,9 @@ result<tref> tau_spec<node>::build() {
 	TAU_TRY_VOID(defs.get_io_context()->update_types(result.second));
 	defs.set_global_scope(std::move(result.second));
 	TAU_LOG_DEBUG << "Spec after type inference: " << LOG_FM(spec);
-	if constexpr (pack_has_tau_ba_v<node>) if (main_ || !defs_.empty()) {
-		// a part given by add() was read without the others
+	if constexpr (pack_has_tau_ba_v<node>) {
+		// The inference above reads the constants, which waited for the
+		// definitions around them.
 		TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
 			defs.get_io_context(), defs.read_with ? session_relations_ : 0));
 	}
