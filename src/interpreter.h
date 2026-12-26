@@ -2086,18 +2086,15 @@ private:
 		subtree_map<node, size_t>& out_sources,
 		const subtree_map<node, size_t>* candidate_inputs = nullptr) const;
 
-	/// @brief Collect all input stream variables from @p dnf into @p current_inputs.
-	/// The report names an input stream that must be typed.
-	result<bool> collect_input_streams(tref dnf,
-		subtree_map<node, size_t>& current_inputs);
-	/// @brief Return the set of input stream variables present in @p dnf.
-	result<subtree_map<node, size_t>> collect_input_streams(tref dnf);
-	/// @brief Collect all output stream variables from @p dnf into @p current_outputs.
-	/// The report names an output stream that must be typed.
-	result<bool> collect_output_streams(tref dnf,
-		subtree_map<node, size_t>& current_outputs);
-	/// @brief Return the set of output stream variables present in @p dnf.
-	result<subtree_map<node, size_t>> collect_output_streams(tref dnf);
+	/// Register streams in the run and collect their source ids.
+	result<bool> collect_streams(tref fm, subtree_map<node, size_t>& current,
+		bool input);
+	result<bool> collect_input_streams(tref fm, subtree_map<node, size_t>& ins) {
+		return collect_streams(fm, ins, true);
+	}
+	result<bool> collect_output_streams(tref fm, subtree_map<node, size_t>& outs) {
+		return collect_streams(fm, outs, false);
+	}
 
 	/// @brief The names of the streams of the run.
 	std::set<std::string> stream_names_() const;

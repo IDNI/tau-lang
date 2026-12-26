@@ -933,11 +933,7 @@ result<bool> interpreter<node>::keep_written_outputs(tref written) {
 		// no type, its own or a declared one: no stream the run can write
 		if (type_id == 0) continue;
 		ctx.take_type(var, type_id);
-		auto it = ctx.outputs.find(var);
-		if (it == ctx.outputs.end()) {
-			ctx.add_output_console(get_var_name<node>(var), type_id);
-			it = ctx.outputs.find(var);
-		}
+		auto it = ctx.outputs.try_emplace(tau::geth(var), 0).first;
 		LOG_DEBUG << "Output written in the specification that no part of "
 			"the run plays, kept: " << LOG_FM(var);
 		dropped.emplace(var, it->second);
@@ -3136,27 +3132,15 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		i.provider_ = std::move(provider);
 		i.compute_lookback_and_initial();
 		subtree_map<node, size_t> output_streams, input_streams;
-		if (auto collected = r.merge_take(
-			i.collect_output_streams(spec, output_streams));
-			!collected) return std::move(r);
-		if (auto collected = r.merge_take(
-			i.collect_input_streams(spec, input_streams));
-			!collected) return std::move(r);
-		if (spec_with_constants) {
-			if (auto collected = r.merge_take(i.collect_output_streams(
-				spec_with_constants, output_streams)); !collected)
-					return std::move(r);
-			if (auto collected = r.merge_take(i.collect_input_streams(
-				spec_with_constants, input_streams)); !collected)
+		for (tref fm : { spec, spec_with_constants }) {
+			if (!fm) continue;
+			if (!r.merge_take(i.collect_output_streams(fm, output_streams))
+				|| !r.merge_take(i.collect_input_streams(fm, input_streams)))
 					return std::move(r);
 		}
-		// Inputs first: opening an output file truncates it, and a run
-		// whose input is missing must leave it alone.
-		if (auto rebuilt = r.merge_take(
-			i.rebuild_inputs(input_streams)); !rebuilt)
-				return std::move(r);
-		if (auto rebuilt = r.merge_take(
-			i.rebuild_outputs(output_streams)); !rebuilt)
+		// A missing input must leave every output file untouched.
+		if (!r.merge_take(i.rebuild_inputs(input_streams))
+			|| !r.merge_take(i.rebuild_outputs(output_streams)))
 				return std::move(r);
 		// the values, printed once the run is accepted
 		print_chosen_constants<node>(i.constants_, constant_order);
@@ -13662,129 +13646,55 @@ typename interpreter<node>::update_plan interpreter<node>::make_update_plan(
 	return plan;
 }
 
-/** @internal @copydoc interpreter::collect_input_streams(tref, subtree_map<node, size_t>&) @endinternal */
 template <NodeType node>
-result<bool> interpreter<node>::collect_input_streams(tref dnf,
-	subtree_map<node, size_t>& current_inputs)
+result<bool> interpreter<node>::collect_streams(tref fm,
+	subtree_map<node, size_t>& current, bool input)
 {
 	result<bool> r;
-	using tau = tree<node>;
-	// select current input variables
-	auto is_in_var = [](tref n) {
-		const tau& tn = tau::get(n);
-		if (!tn.is(tau::variable)) return false;
-		return io_var_direction<node>(tn.child(0)) == 1;
-	};
-	trefs in_vars = tau::get(dnf).select_all(is_in_var);
-	// An update the specification assigns to u reads these inputs when it
-	// is applied, so they are opened and recorded like the inputs of the
-	// specification (their quote types them).
-	{
+	auto vars = tau::get(fm).select_all([&](tref n) {
+		const auto& v = tau::get(n);
+		return v.is(tau::variable)
+			&& io_var_direction<node>(v.child(0)) == (input ? 1u : 2u);
+	});
+	if (input) {
+		// A quoted update needs history before its own step. Later
+		// fixed reads belong to the updated specification.
 		std::vector<std::pair<tref, int_t>> quoted;
-		quoted_update_input_reads<node>(dnf, quoted);
-		// only a read before the update's own step needs the stream now;
-		// a later fixed step is a read of the updated specification
+		quoted_update_input_reads<node>(fm, quoted);
 		for (const auto& [v, pos] : quoted)
-			if (pos < 0) in_vars.push_back(v);
+			if (pos < 0) vars.push_back(v);
 	}
-	for (tref var_node : in_vars) {
-		size_t type_id = tau::get(var_node).get_ba_type();
-		if (type_id == 0)
-			return r.with_error(code::invalid_input_stream,
-				"the type of the input stream is not known: "
-				"write it, as in i1[t]:sbf",
-				{{label::value, truncate_for_message(
-					tau::get(var_node).to_str())}});
-		tref var = canonize<node>(var_node);
-		// update current input streams by known stream id
-		if (auto it = ctx.inputs.find(var); it != ctx.inputs.end()) {
-			current_inputs[var] = it->second;
-			// The declaration of a tuple stream registers its members
-			// without a type (adt_flatten_rewrite_io_def), so one that
-			// an update of the run names first gets its type here: a
-			// step asks for an input, and finds its value in the step
-			// formula, by the variable of the type ctx has for it.
-			ctx.types.emplace(tau::geth(var), type_id);
+	const auto& registered = input ? ctx.inputs : ctx.outputs;
+	for (tref v : vars) {
+		// Registering a hidden output here would have the step
+		// complete it with zero and print it on the console.
+		if (!input && is_excluded_output(v)) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		if (!type)
+			return r.with_error(input ? code::invalid_input_stream
+				: code::invalid_output_stream,
+				input ? "the type of the input stream is not known: "
+					"write it, as in i1[t]:sbf"
+					: "the type of the output stream is not known: "
+					"write it, as in o1[t]:sbf",
+				{{label::value, truncate_for_message(tau::get(v).to_str())}});
+		tref var = canonize<node>(v);
+		if (auto it = registered.find(var); it != registered.end()) {
+			current[var] = it->second;
+			// A tuple declaration can leave a member untyped. A step
+			// must look up its input or complete its output by the
+			// same typed variable that the formula uses.
+			ctx.types.emplace(tau::geth(var), type);
 		} else {
-			// or default to console input stream
-			LOG_DEBUG << "Input stream with no registered source, read "
-				"from the console: " << LOG_FM(var);
-			ctx.add_input_console(get_var_name<node>(var), type_id);
-			current_inputs[var] = ctx.inputs.find(var)->second;
+			LOG_DEBUG << (input ? "Input stream with no registered source, "
+				"read from the console: " : "Output stream with no registered "
+				"target, written to the console: ") << LOG_FM(var);
+			if (input) ctx.add_input_console(get_var_name<node>(var), type);
+			else ctx.add_output_console(get_var_name<node>(var), type);
+			current[var] = 0;
 		}
 	}
 	return r.with_value(true);
-}
-
-/** @internal @copydoc interpreter::collect_input_streams(tref) @endinternal */
-template<NodeType node>
-result<subtree_map<node, size_t>>
-	interpreter<node>::collect_input_streams(tref dnf) {
-	result<subtree_map<node, size_t>> r;
-	subtree_map<node, size_t> current_inputs;
-	if (auto collected = r.merge_take(
-		collect_input_streams(dnf, current_inputs)); !collected)
-		return r;
-	return r.with_value(std::move(current_inputs));
-}
-
-/** @internal @copydoc interpreter::collect_output_streams(tref, subtree_map<node, size_t>&) @endinternal */
-template <NodeType node>
-result<bool> interpreter<node>::collect_output_streams(tref dnf,
-	subtree_map<node, size_t>& current_outputs)
-{
-	result<bool> r;
-	using tau = tree<node>;
-	// select current output variables
-	auto is_out_var = [](tref n) {
-		const tau& tn = tau::get(n);
-		if (!tn.is(tau::variable)) return false;
-		return io_var_direction<node>(tn.child(0)) == 2;
-	};
-	trefs out_vars = tau::get(dnf).select_all(is_out_var);
-	for (tref var_node : out_vars) {
-		// The internal streams (LTL state bits, program-set streams,
-		// ...) are no user streams: registered here they would become
-		// console outputs that step() completes with zeros. A hidden
-		// stream of a program set is registered where its compilation
-		// names it.
-		if (is_excluded_output(var_node)) continue;
-		size_t type_id = tau::get(var_node).get_ba_type();
-		if (type_id == 0)
-			return r.with_error(code::invalid_output_stream,
-				"the type of the output stream is not known: "
-				"write it, as in o1[t]:sbf",
-				{{label::value, truncate_for_message(
-					tau::get(var_node).to_str())}});
-		tref var = canonize<node>(var_node);
-		// update current output streams by known stream id
-		if (auto it = ctx.outputs.find(var); it != ctx.outputs.end()) {
-			current_outputs[var] = it->second;
-			// a member of a tuple may have no type yet, as an input in
-			// collect_input_streams: without it a step would complete
-			// the output with a second variable, of no type and value 0
-			ctx.types.emplace(tau::geth(var), type_id);
-		} else {
-			// or default to console output stream
-			LOG_DEBUG << "Output stream with no registered target, "
-				"written to the console: " << LOG_FM(var);
-			ctx.add_output_console(get_var_name<node>(var), type_id);
-			current_outputs[var] = ctx.outputs.find(var)->second;
-		}
-	}
-	return r.with_value(true);
-}
-
-/** @internal @copydoc interpreter::collect_output_streams(tref) @endinternal */
-template<NodeType node>
-result<subtree_map<node, size_t>>
-	interpreter<node>::collect_output_streams(tref dnf) {
-	result<subtree_map<node, size_t>> r;
-	subtree_map<node, size_t> current_outputs;
-	if (auto collected = r.merge_take(
-		collect_output_streams(dnf, current_outputs)); !collected)
-		return r;
-	return r.with_value(std::move(current_outputs));
 }
 
 /** @internal @copydoc interpreter::dump @endinternal */
