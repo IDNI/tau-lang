@@ -20,6 +20,62 @@
 
 namespace idni::tau_lang {
 
+// Children before their parent, from left to right. IDs only identify
+// sharing in the source DAG. They never order the destination terms.
+template<typename Value, typename Build>
+inline void cvc5_build_terms(const cvc5::Term& root,
+	std::unordered_map<uint64_t, Value>& built, Build build)
+{
+	std::vector<std::pair<cvc5::Term, bool>> stack{ { root, false } };
+	while (!stack.empty()) {
+		poll_limits();
+		auto [x, expanded] = std::move(stack.back());
+		stack.pop_back();
+		if (built.contains(x.getId())) continue;
+		if (!expanded && x.getNumChildren()) {
+			stack.emplace_back(x, true);
+			for (size_t i = x.getNumChildren(); i-- > 0; )
+				stack.emplace_back(x[i], false);
+		} else built.emplace(x.getId(), build(x));
+	}
+}
+
+// A model search only needs a copy in another manager. Rebuild directly
+// instead of formatting and parsing a request. Keep the correspondence
+// for the free constants, which can be distinct even with the same name.
+inline std::unordered_map<uint64_t, cvc5::Term> cvc5_copy_bv_terms(
+	const cvc5::Term& root, cvc5::TermManager& tm)
+{
+	using namespace cvc5;
+	std::unordered_map<uint64_t, Term> copy;
+	std::vector<Term> children;
+	cvc5_build_terms(root, copy, [&](const Term& x) -> Term {
+		const Kind k = x.getKind();
+		if (k == Kind::CONST_BOOLEAN) return tm.mkBoolean(x.getBooleanValue());
+		if (k == Kind::CONST_BITVECTOR)
+			return tm.mkBitVector(x.getSort().getBitVectorSize(),
+				x.getBitVectorValue(2), 2);
+		if (k == Kind::CONSTANT || k == Kind::VARIABLE) {
+			const Sort s = x.getSort();
+			const Sort sort = s.isBoolean() ? tm.getBooleanSort()
+				: tm.mkBitVectorSort(s.getBitVectorSize());
+			const auto name = x.hasSymbol() ? std::optional(x.getSymbol()) : std::nullopt;
+			return k == Kind::CONSTANT ? tm.mkConst(sort, name) : tm.mkVar(sort, name);
+		}
+		children.clear();
+		for (size_t i = 0; i < x.getNumChildren(); ++i)
+			children.push_back(copy.at(x[i].getId()));
+		if (!x.hasOp() || !x.getOp().isIndexed()) return tm.mkTerm(k, children);
+		// Tau's extracts and extensions have unsigned 32-bit indices.
+		Op op = x.getOp();
+		std::vector<uint32_t> indices;
+		for (size_t i = 0; i < op.getNumIndices(); ++i)
+			indices.push_back(op[i].getUInt32Value());
+		return tm.mkTerm(tm.mkOp(k, indices), children);
+	});
+	return copy;
+}
+
 /**
  * @brief Writes @p t as text that cvc5_term_from_text builds again.
  *
@@ -33,20 +89,10 @@ namespace idni::tau_lang {
 inline std::optional<std::string> cvc5_term_to_text(const cvc5::Term& t) {
 	std::unordered_map<uint64_t, size_t> index;
 	std::vector<cvc5::Term> order;
-	std::vector<std::pair<cvc5::Term, bool>> stack{ { t, false } };
-	while (!stack.empty()) {
-		auto [x, expanded] = stack.back();
-		stack.pop_back();
-		if (index.contains(x.getId())) continue;
-		if (!expanded) {
-			stack.push_back({ x, true });
-			for (size_t i = x.getNumChildren(); i-- > 0; )
-				stack.push_back({ x[i], false });
-			continue;
-		}
-		index.emplace(x.getId(), order.size());
+	cvc5_build_terms(t, index, [&](const cvc5::Term& x) {
 		order.push_back(x);
-	}
+		return order.size() - 1;
+	});
 	std::ostringstream os;
 	os << order.size() << '\n';
 	for (const auto& x : order) {

@@ -76,6 +76,31 @@ std::vector<std::pair<cvc5::Term, bool>> questions() {
 
 TEST_SUITE("bounded child") {
 
+	// Repeating an underconstrained search cannot prove independence of
+	// allocation history. Check the invariant the fresh manager needs:
+	// distinct constants stay distinct and every reference to one of them
+	// reaches the same copy, including under an indexed operator.
+	TEST_CASE("a model question keeps sharing and separates equal names") {
+		using K = cvc5::Kind;
+		auto& tm = cvc5_term_manager;
+		auto a = tm.mkConst(bv_sort(8), "same");
+		auto b = tm.mkConst(bv_sort(8), "same");
+		auto low = tm.mkTerm(tm.mkOp(K::BITVECTOR_EXTRACT, { 3, 0 }), { a });
+		auto q = tm.mkTerm(K::AND, {
+			tm.mkTerm(K::DISTINCT, { a, b }),
+			tm.mkTerm(K::EQUAL, { low, bv_value(4, 9) }) });
+		cvc5::TermManager local;
+		const auto copy = cvc5_copy_bv_terms(q, local);
+		const auto& term = copy.at(q.getId());
+		CHECK(term[0][0] == term[1][0][0]);
+		CHECK(term[0][0] != term[0][1]);
+		cvc5_solver solver(local);
+		config_cvc5_solver(solver);
+		solver.assertFormula(term);
+		REQUIRE(solver.checkSat().isSat());
+		CHECK(solver.getValue(copy.at(low.getId())).getBitVectorValue(2) == "1001");
+	}
+
 	TEST_CASE("a cvc5 term built again from its text is the same term") {
 		for (const auto& [q, alternating] : questions()) {
 			auto text = cvc5_term_to_text(q);

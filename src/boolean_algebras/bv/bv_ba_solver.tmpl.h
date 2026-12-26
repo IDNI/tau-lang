@@ -1000,6 +1000,27 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	return bv_time_up(ran_out, own_bound);
 }
 
+// A restart can replace the whole term manager along with the solver.
+template<typename Restart>
+inline bv_sat_status bv_model_slices(cvc5::Solver& first, Restart restart,
+	std::chrono::steady_clock::time_point deadline, bool& ran_out, bool own_bound)
+{
+	using namespace std::chrono;
+	auto* solver = &first;
+	if (bv_check_is_watched()) {
+		const auto at = bv_check_deadline(deadline);
+		// the last slice is the check with its deadline, below
+		for (milliseconds slice = bv_cancel_slice;
+			at - steady_clock::now() > slice; slice *= 2)
+		{
+			if (auto v = bv_check_sat_within(*solver, slice)) return *v;
+			check_limits();
+			solver = &restart();
+		}
+	}
+	return bv_check_sat(*solver, deadline, ran_out, own_bound);
+}
+
 /**
  * @brief bv_check_sat for a check whose model is read from @p solver after it,
  * which a child process could not give back.
@@ -1019,19 +1040,10 @@ inline bv_sat_status bv_check_sat_in_slices(
 	std::chrono::steady_clock::time_point deadline, bool& ran_out,
 	bool own_bound)
 {
-	using namespace std::chrono;
-	if (bv_check_is_watched()) {
-		const auto at = bv_check_deadline(deadline);
-		// the last slice is the check with its deadline, below
-		for (milliseconds slice = bv_cancel_slice;
-			at - steady_clock::now() > slice; slice *= 2)
-		{
-			if (auto v = bv_check_sat_within(*solver, slice)) return *v;
-			check_limits();
-			solver = again();
-		}
-	}
-	return bv_check_sat(*solver, deadline, ran_out, own_bound);
+	return bv_model_slices(*solver, [&]() -> cvc5::Solver& {
+		solver = again();
+		return *solver;
+	}, deadline, ran_out, own_bound);
 }
 
 /**
@@ -1711,19 +1723,42 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 			return std::nullopt;
 		}
 	}
-	auto holding = [&] {
-		auto s = std::make_unique<cvc5_solver>();
-		config_cvc5_solver(*s, false, alternating);
-		s->assertFormula(expr);
-		return s;
+	// A fresh Solver alone still sees term IDs assigned by earlier
+	// questions and cache hits. They can break ties between witnesses.
+	// Even a discarded slice must leave no IDs in the next search.
+	struct search {
+		cvc5::TermManager tm;
+		cvc5_solver solver{ tm };
+		std::vector<bv> vars;
 	};
-	auto solver = holding();
+	std::optional<search> held;
+	auto start = [&]() -> cvc5::Solver& {
+		auto& s = held.emplace();
+		config_cvc5_solver(s.solver, false, alternating);
+		const auto copy = cvc5_copy_bv_terms(expr, s.tm);
+		s.solver.assertFormula(copy.at(expr.getId()));
+		s.vars.reserve(free_vars.size());
+		for (const auto& [_, x] : free_vars) {
+			auto it = copy.find(x.getId());
+			// A free variable absent from the circuit may take zero.
+			s.vars.push_back(it == copy.end() ? bv{} : it->second);
+		}
+		return s.solver;
+	};
+	auto& first = start();
 	const auto deadline = bv_question_deadline(&own_bound);
-	status = bv_check_sat_in_slices(solver, holding, deadline, ran_out, own_bound);
+	status = bv_model_slices(first, start, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
-		for (const auto& [tau_var, bv_var] : free_vars)
-			model.emplace(tau_var, solver->getValue(bv_var));
+		size_t i = 0;
+		for (const auto& [var, x] : free_vars) {
+			const bv& local = held->vars[i++];
+			const auto width = x.getSort().getBitVectorSize();
+			model.emplace(var, local.isNull()
+				? cvc5_term_manager.mkBitVector(width, uint64_t{ 0 })
+				: cvc5_term_manager.mkBitVector(width,
+					held->solver.getValue(local).getBitVectorValue(2), 2));
+		}
 		return model;
 	}
 	if (status == bv_sat_status::unknown)

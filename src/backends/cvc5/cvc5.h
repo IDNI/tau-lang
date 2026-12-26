@@ -3,7 +3,7 @@
 // cvc5 wrapper layer: makes cvc5::Term usable as a Boolean algebra element
 // (alias `bv`, content-based hashing, overloaded BA operators) and provides
 // the make_term_*/make_bitvector_* builders that every bv term goes through.
-// All terms are created in the single global `cvc5_term_manager`.
+// Terms retained by Tau live in the global `cvc5_term_manager`.
 
 #ifndef __IDNI__TAU__BACKENDS__CVC5_H__
 #define __IDNI__TAU__BACKENDS__CVC5_H__
@@ -30,17 +30,18 @@ using bv = cvc5::Term;
 /// both versions and ends the process (cvc5_version.cpp).
 cvc5::TermManager& make_cvc5_term_manager();
 
-/// The one term manager every bv term is created in; never destroyed, so
-/// terms stay valid until process exit.
+/// The manager of stored terms. A model search has its own manager and
+/// copies the values back here, where they stay valid until process exit.
 inline cvc5::TermManager& cvc5_term_manager = make_cvc5_term_manager();
 /// How many cvc5 solvers this process has created.
 inline std::atomic<size_t> cvc5_solvers_created{ 0 };
 
-/// A cvc5 solver over cvc5_term_manager that counts itself in
+/// A cvc5 solver that counts itself in
 /// cvc5_solvers_created. Tau creates every solver as one, so a test can
 /// tell whether a decision brought up the solver.
 struct cvc5_solver : cvc5::Solver {
-	cvc5_solver() : cvc5::Solver(cvc5_term_manager) {
+	cvc5_solver() : cvc5_solver(cvc5_term_manager) {}
+	explicit cvc5_solver(cvc5::TermManager& tm) : cvc5::Solver(tm) {
 		++cvc5_solvers_created;
 	}
 };
