@@ -868,15 +868,21 @@ tref call_of_the_time(tref root) {
 			&& std::ranges::any_of(tau::get(tau::get(n).first())
 				.select_top(is<node, tau::variable>), named_t));
 	};
-	// A history entry means what it prints: its types stand in the nodes, and one
-	// that is not printed, as the default of a t without a type, says nothing.
-	auto typed_t = [&named_t](tref n) {
-		if (!named_t(n)) return false;
-		const size_t type = tau::get(n).get_ba_type();
-		return tau::get(n).children_size() > 1
-			|| (type && !is_reserved_ba_type<node>(type));
+	auto written_t = [&named_t](tref n) {
+		return named_t(n) && tau::get(n).children_size() > 1;
 	};
-	if (tau::get(root).find_top_until(typed_t, binds_t)) return nullptr;
+	// In a history entry the type is in the node. A reserved one can be the default,
+	// and one in the arguments of a function that of the call: nobody wrote them.
+	auto stored_t = [&named_t](tref n) {
+		const size_t type = tau::get(n).get_ba_type();
+		return named_t(n) && type && !is_reserved_ba_type<node>(type);
+	};
+	auto no_value = [&binds_t](tref n) {
+		return binds_t(n) || is<node, tau::offset>(n);
+	};
+	if (tau::get(root).find_top_until(written_t, no_value)
+		|| tau::get(root).find_top_until(stored_t, [&no_value](tref n) {
+			return no_value(n) || is<node, tau::bf_ref>(n); })) return nullptr;
 	const call_definitions<node> defs = definitions_read_by_calls<node>(root);
 	// The variable that the argument @p a is, or nullptr for a larger term.
 	auto variable_of = [](tref a) -> tref {

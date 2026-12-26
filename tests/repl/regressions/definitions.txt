@@ -1292,7 +1292,13 @@ typed_t_behind_a_call_is_its_argument
 	> p(x:sbf) := x = 0
 	> n G (p(t) && t:sbf = 0)
 
-# An entry of the history means what it prints, always p(t:sbf).
+typed_t_beside_a_read_at_the_time
+	right text %1: always \(o1\[t\]:sbf = 0 && t:sbf = 0\)\n
+	right no argument of a definition
+	> p(x:sbf) := x = 0
+	> n G (p(t) && t:sbf = 0 && o1[t]:sbf = 0)
+
+# The history has the type of t in the tree and no longer beside the name.
 typed_t_of_a_history_entry_is_an_argument
 	right text %2: t:sbf = 0\n
 	right no argument of a definition
@@ -1301,19 +1307,34 @@ typed_t_of_a_history_entry_is_an_argument
 	> n %1
 
 typed_t_of_a_history_entry_types_the_t_beside_it
-	right text %1: t:sbf = 0\n
-	right no argument of a definition
+	right T
 	> p(x:sbf) := x = 0
 	> t:sbf = 0
-	> n %1 && G p(t)
+	> n (%1 && G p(t)) <-> %1
 
-# This entry prints always r(t), so its t is the time.
+# Nobody wrote the types that these three t have in the history: the default one, and
+# twice the one that the call of a function has.
 time_of_a_history_entry_is_no_argument
 	right refused
 	right text time t cannot be an argument of a definition
 	> G r(t)
 	> r(x) := x = 0
 	> n %1
+
+time_of_a_history_entry_is_no_argument_of_a_function
+	right refused
+	right text time t cannot be an argument of a definition
+	> G u(t) = o1[t]:sbf
+	> u(x:sbf):sbf := x
+	> n %1
+
+time_that_a_function_reads_with_is_no_argument_beside_it
+	right refused
+	right text time t cannot be an argument of a definition
+	> rd(n) := o1[n]:sbf
+	> G rd(t) = 0
+	> p(x:sbf) := x = 0
+	> n %1 && G p(t)
 
 typed_t_of_a_quantifier_types_no_other_t
 	right refused
