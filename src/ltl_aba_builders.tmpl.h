@@ -1439,7 +1439,7 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
 // command refuses such a read; it is in the text of a Tau constant, as in an
 // update, which reads the steps before the one it takes effect at. Whether
 // such a constant is 0 is decided over a play that starts at step 0. The
-// safety pipeline (transform_to_execution) reads o1[-1] as a value the
+// safety pipeline (is_clause_sat) reads o1[-1] as a value the
 // system chooses before step 0, so before every input of step 0, and once:
 // the formula is started at step 0 (constant_at_step_zero), so no other read of it
 // reaches that step. The game reads an uninterpreted constant the same way
@@ -2883,7 +2883,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 			"other than G (always): it goes to the safety pipeline, "
 			"without a game\n";
 		// Fall through to the existing safety pipeline. An error here
-		// (e.g. transform_to_execution's multiple-sometimes refusal) is
+		// (e.g. is_clause_sat's multiple-sometimes refusal) is
 		// undecided, not a decided UNREALIZABLE.
 		auto sat_r = decide ? decide()
 			: is_tau_formula_sat<node>(fm, 0, false);

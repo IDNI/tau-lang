@@ -490,7 +490,7 @@ result<tref> boole_normal_form(tref formula) {
 
 // Whether every stream of fm is read at step t: no lookback and no fixed
 // step. The continuation of every clause of such a formula starts at step 0
-// (transform_to_execution), so its `&&` and `||` above the temporal operators
+// (is_clause_sat), so its `&&` and `||` above the temporal operators
 // are the Boolean ones there too.
 template <NodeType node>
 static bool streams_read_step_t_only(tref fm) {
@@ -642,7 +642,7 @@ bool temporal_layer_left_as_written(tref fm) {
 	// translate, while the LTL pipeline reads the formula as written. Only
 	// a formula whose streams all read step t is left as is: the always
 	// part merged in normalize_temporal_quantifiers gives statements with
-	// lookbacks one start (transform_to_execution). A time
+	// lookbacks one start (is_clause_sat). A time
 	// constraint is let through in statements that are independent of the
 	// nested ones (time_constraints_stand_apart).
 	auto nested = [](tref n) {

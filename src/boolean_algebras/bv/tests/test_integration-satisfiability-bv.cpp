@@ -51,21 +51,21 @@ TEST_SUITE("Alignments bv[16]") {
 	}
 	TEST_CASE("equal_lookback_two_st") {
 		tref spec = spec_or_fail("(always o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 }).");
-		auto exec = transform_to_execution<node_t>(spec);
+		auto exec = is_clause_sat<node_t>(spec);
 		REQUIRE(exec.has_value());
-		CHECK(exec.value() == tau::_F());
+		CHECK_FALSE(exec.value());
 	}
 	TEST_CASE("simple_conditional_case") {
 		tref spec = spec_or_fail("(always (i1[t]:bv[16] = { 1 } ? o1[t]:bv[16] = { 0 } : o1[t]:bv[16] = { 1 })).");
-		auto exec = transform_to_execution<node_t>(spec);
+		auto exec = is_clause_sat<node_t>(spec);
 		REQUIRE(exec.has_value());
-		CHECK(exec.value() != tau::_F());
+		CHECK(exec.value());
 	}
 	TEST_CASE("simple_andreis_test_case") {
 		tref spec = spec_or_fail("always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])').");
-		auto exec = transform_to_execution<node_t>(spec);
+		auto exec = is_clause_sat<node_t>(spec);
 		REQUIRE(exec.has_value());
-		CHECK(exec.value() != tau::_F());
+		CHECK(exec.value());
 	}
 }
 

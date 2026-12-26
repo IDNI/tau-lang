@@ -4,7 +4,7 @@
 //
 // Coverage gap closed by this file: before it, the only entry points of
 // satisfiability.tmpl.h exercised anywhere in the test-suite were
-// `is_tau_formula_sat` and `transform_to_execution` (see
+// `is_tau_formula_sat` and `is_clause_sat` (see
 // test_integration-satisfiability1.cpp .. 5.cpp). The public functions
 // `is_tau_impl`, `are_tau_equivalent` and `simp_tau_unsat_valid` had no direct
 // test at all, and none of the internal helpers had one either.
@@ -679,25 +679,27 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
 	}
 
-	TEST_CASE("transform_to_execution: unsatisfiable always-part yields F") {
+	TEST_CASE("is_clause_sat: unsatisfiable always-part") {
 		// o1[t] = 0 with o1[t-1] = o1[t] forces o1[t-1] = 0, contradicting
 		// o1[t-1] != 0.
-		auto res = transform_to_execution<node_t>(spec_or_fail(
+		auto res = is_clause_sat<node_t>(spec_or_fail(
 			"always (o1[t] = 0 && o1[t-1] = o1[t] && o1[t-1] != 0)."));
 		REQUIRE( res.has_value() );
-		CHECK( res.value() == tau::_F() );
+		CHECK_FALSE( res.value() );
 	}
 
-	TEST_CASE("transform_to_execution: satisfiable always-part is not F") {
+	TEST_CASE("is_clause_sat: satisfiable always-part") {
 		// Always-part of "smaller_lookback_one_st"
 		// (test_integration-satisfiability-bool.cpp): o1 constantly 1.
-		auto res = transform_to_execution<node_t>(spec_or_fail(
+		auto res = is_clause_sat<node_t>(spec_or_fail(
 			"always (o1[t] = o1[t-1] && o1[t-1] = 1)."));
 		REQUIRE( res.has_value() );
-		CHECK( !tau::get(res.value()).equals_F() );
+		CHECK( res.value() );
 	}
 
-	// The direct fixpoint route writes no time point, and answers.
+	// The stream copies its complement at every step, also at the last one a
+	// time point can name: the direct fixpoint route decides the clause by a
+	// state of its histories and writes no time point.
 	TEST_CASE("is_tau_formula_sat: asked from the last time point") {
 		for (const char* on : { "true", "false" }) {
 			option_text_guard route("ltl-fixpoint-route", on);
@@ -737,48 +739,49 @@ TEST_SUITE("satisfiability helpers") {
 TEST_SUITE("satisfiability regression") {
 
 	// An unresolved function/predicate symbol has no definition to decide
-	// it: transform_to_execution reports an error and gives no verdict
+	// it: is_clause_sat reports an error and gives no verdict
 	// (issue #196: answering F turned `sat k() = 7` into F and
 	// `valid k() != 7` into T).
-	TEST_CASE("transform_to_execution: unresolved ref is an error, not a verdict") {
+	TEST_CASE("is_clause_sat: unresolved ref is an error, not a verdict") {
 		// `f` has no recurrence relation defining it, so it survives as a
 		// `ref` node under `wff_ref` (the bare `f(x).` spec shape is the one
 		// used in test_integration-nso_rr_fixed_point.cpp:84).
 		tref fm = spec_or_fail("f(x).");
 		REQUIRE( fm != nullptr );
 		REQUIRE( tau::get(fm).find_top(is<node_t, tau::ref>) != nullptr );
-		auto r = transform_to_execution<node_t>(fm);
+		auto r = is_clause_sat<node_t>(fm);
 		REQUIRE( r.has_error() );
 	}
 
 	// A clause without a temporal operator reads fixed steps, so it says the
 	// same at every step and is asked as an always part is.
-	TEST_CASE("transform_to_execution: non-temporal unsatisfiable formula returns F") {
+	TEST_CASE("is_clause_sat: non-temporal unsatisfiable formula") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0] && o1[1] != 0.");
 		REQUIRE( fm != nullptr );
 		REQUIRE( tau::get(fm)
 			.find_top(is_child<node_t, tau::wff_always>) == nullptr );
 		REQUIRE( tau::get(fm)
 			.find_top(is_child<node_t, tau::wff_sometimes>) == nullptr );
-		CHECK( transform_to_execution<node_t>(fm).value() == tau::_F() );
+		CHECK_FALSE( is_clause_sat<node_t>(fm).value() );
 	}
 
-	TEST_CASE("transform_to_execution: non-temporal satisfiable formula returns T") {
+	// Its callers read a truth value, not the formula that it came from.
+	TEST_CASE("is_clause_sat: non-temporal satisfiable formula") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0].");
 		REQUIRE( fm != nullptr );
-		CHECK( transform_to_execution<node_t>(fm).value() == tau::_T() );
+		CHECK( is_clause_sat<node_t>(fm).value() );
 	}
 
 	// The inputs of a step are given before its outputs and before every later
 	// step, also in a clause without a temporal operator. It was asked for some
 	// value of each stream, inputs too.
-	TEST_CASE("transform_to_execution: a non-temporal clause has its inputs given") {
+	TEST_CASE("is_clause_sat: a non-temporal clause has its inputs given") {
 		auto refused = [&](const char* text) {
 			tref fm = spec_or_fail(text);
 			REQUIRE( fm != nullptr );
-			auto res = transform_to_execution<node_t>(fm);
+			auto res = is_clause_sat<node_t>(fm);
 			REQUIRE( res.has_value() );
-			return tau::get(res.value()).equals_F();
+			return !res.value();
 		};
 		CHECK( refused("i1[0] = 1.") );
 		CHECK( refused("o2[0] = 0 && i1[2] != 0.") );
@@ -799,7 +802,7 @@ TEST_SUITE("satisfiability argument guards and limits") {
 	TEST_CASE("a null formula is an invalid argument everywhere") {
 		CHECK( rejected_with(is_tau_formula_sat<node_t>(nullptr, 0, false),
 			code::invalid_argument) );
-		CHECK( rejected_with(transform_to_execution<node_t>(nullptr),
+		CHECK( rejected_with(is_clause_sat<node_t>(nullptr),
 			code::invalid_argument) );
 		CHECK( rejected_with(is_tau_impl<node_t>(nullptr, tau::_T()),
 			code::invalid_argument) );
@@ -1317,32 +1320,20 @@ std::optional<size_t> carrier_solvers_of(const std::string& worker) {
 
 TEST_SUITE("the carrier of a decision") {
 	// The clause names sbf alone; the carrier comes from the specification
-	// it is a part of. Asked first beside a bitvector and then alone, its
-	// flags are of the carrier of the question, not of the first one.
+	// it is a part of. Asked beside a bitvector and alone, its verdict is one.
 	TEST_CASE("a clause asked under two carriers") {
 		// the flag tells the steps from 1 on
 		tref fm = spec_or_fail("o1[0]:sbf = 0 && (always "
 			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).");
 		REQUIRE( fm != nullptr );
-		auto carries = [&](const char* of) {
+		for (const char* of : { "o1[0]:sbf = 0 && o2[0]:bv[8] = 0.",
+			"o1[0]:sbf = 0." })
+		{
 			const bool_carrier_scope<node_t> carrier(spec_or_fail(of));
-			const size_t type
-				= get_ba_type_id<node_t>(bool_carrier_type<node_t>());
-			auto r = transform_to_execution<node_t>(fm);
+			auto r = is_clause_sat<node_t>(fm);
 			REQUIRE( r.has_value() );
-			size_t flags = 0;
-			for (tref v : io_vars_of(r.value())) {
-				if (!get_var_name<node_t>(v).starts_with("_")) continue;
-				++flags;
-				CHECK( tau::get(v).get_ba_type() == type );
-			}
-			CHECK( flags > 0 );
-			return type;
-		};
-		const size_t bv = carries("o1[0]:sbf = 0 && o2[0]:bv[8] = 0.");
-		const size_t sbf = carries("o1[0]:sbf = 0.");
-		CHECK( bv != sbf );
-		CHECK( carries("o1[0]:sbf = 0 && o2[0]:bv[8] = 0.") == bv );
+			CHECK( r.value() );
+		}
 	}
 	TEST_CASE("carrier solver worker sbf") {
 		carrier_solver_worker("(always o1[t]:sbf = o1[t-1]:sbf) && "

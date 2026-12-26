@@ -1255,7 +1255,7 @@ result<tref> reduce(tref fm) {
  * Below the root of the temporal layer a clause still meets the conjuncts
  * distributed over it further up. An always statement among them joins the
  * always part of the clause, whose continuation then starts at a deeper lookback
- * (transform_to_execution). Nothing follows from an always part before
+ * (is_clause_sat). Nothing follows from an always part before
  * that: once its start is delayed, `G x && F !x` is no contradiction,
  * `G x || F !x` no tautology, and `c` does not absorb `c && G x`. So clauses
  * are reduced together only when they have the same always part, and with

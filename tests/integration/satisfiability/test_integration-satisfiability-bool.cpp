@@ -15,9 +15,9 @@ TEST_SUITE("Alignments: one stream") {
 	}
 	TEST_CASE("equal_lookback_two_st") {
 		tref spec = spec_or_fail("(always o1[t] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t] = 1).");
-		auto exec = transform_to_execution<node_t>(spec);
+		auto exec = is_clause_sat<node_t>(spec);
 		REQUIRE(exec.has_value());
-		CHECK(exec.value() == tau::_F());
+		CHECK_FALSE(exec.value());
 	}
 	TEST_CASE("greater_lookback_two_st_1") {
 		CHECK_FALSE(sat_or_fail("(always (o1[t] = 1 && o2[t] = 1)) && (sometimes ([t > 0] && o1[t-1] = 1)) && (sometimes ([t > 1] && o2[t-2] = 0))."));

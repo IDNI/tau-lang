@@ -5445,7 +5445,7 @@ tref delay_alone(tref fm) {
 // start in the text, as a time constraint (with_start). So the text says when a
 // statement starts, whatever becomes of its reads.
 //
-// The continuation of an always part (transform_to_execution) starts at its
+// The continuation of an always part (is_clause_sat) starts at its
 // deepest lookback, whatever the bodies of its statements. Those that
 // delay_alone left are delayed together there, by the furthest forward
 // reference among them, and so is a conjunct with a statement that joins them
@@ -5892,7 +5892,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   statements is read like a conjunction, each statement where it stands;
 //   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
 //   the same from any start up to K, where the continuation of an always part
-//   beside it starts (transform_to_execution), and a U, R or W there is
+//   beside it starts (is_clause_sat), and a U, R or W there is
 //   written out (zero_unroll).
 // - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step,
@@ -6647,7 +6647,7 @@ static tref from_first_read(tref b, int_t K) {
 // step 0 and appended to @p out (start_reads_at_zero). K is the deepest
 // lookback of the whole formula. With @p under_or a disjunction is above @p c:
 // the continuation of the always part beside it can then start anywhere up to K
-// (transform_to_execution), so a sometimes statement takes the instances up to
+// (is_clause_sat), so a sometimes statement takes the instances up to
 // K, with which it is as true from any start up to K, and a statement that only
 // holds from step 0 is written out (zero_unroll). Its value is T when a
 // disjunct is.

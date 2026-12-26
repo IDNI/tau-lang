@@ -626,12 +626,12 @@ add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
 add_multiline_repl_test(interpreter_paths-file_setup_without_benchmarks
 	"Tau specification is unsat"
 	STDIN "F.\\n" NO_X FLAGS --benchmarks false -q -
-	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution")
+	FAIL_REGEX "µs|calculate_fixed_points|is_clause_sat")
 add_multiline_repl_test(interpreter_paths-file_input_without_benchmarks
 	"failed to open file"
 	STDIN "i1 : tau := in file(\"/nonexistent-tau-test-dir/in.txt\").\\nalways (u[t] = i1[t] && o1[t] = 0).\\n"
 	NO_X FLAGS --benchmarks false -q -
-	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution" REQUIRES hostfs)
+	FAIL_REGEX "µs|calculate_fixed_points|is_clause_sat" REQUIRES hostfs)
 add_multiline_repl_test(interpreter_paths-file_setup_with_benchmarks
 	"Tau specification is unsat.*reading input.*calculate_fixed_points"
 	STDIN "F.\\n" NO_X FLAGS --benchmarks true -q -

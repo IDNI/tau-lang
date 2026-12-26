@@ -5,7 +5,7 @@
 // Used for the string-keyed synthesis cache of `call_ltlsynt_game`
 // (ltl_aba_synthesis.tmpl.h), in runtime-bound mode with the bound
 // `cache_bound` below, and, with the same bound, for the verdict memos of
-// is_tau_formula_sat and transform_to_execution (satisfiability.tmpl.h),
+// is_tau_formula_sat and is_clause_sat (satisfiability.tmpl.h),
 // keyed on a start time, which a running specification's updates keep
 // adding. The other tref-keyed caches made with `create_cache` (e.g. in
 // src/normal_forms.tmpl.h) use a plain `std::map`, unbounded apart from the

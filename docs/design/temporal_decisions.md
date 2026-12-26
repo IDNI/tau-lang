@@ -462,7 +462,7 @@ on and the user may.
     formula there and refuses only a read of `t` that no operator stands around. The
     start at step 0 of a formula with a read back writes such a part too. The decision
     sends it to the game (`is_quantifier_kept_over_time`), which answers as above or
-    refuses it. The road over paths (`transform_to_execution`) has no reading of
+    refuses it. The road over paths (`is_clause_sat`) has no reading of
     a quantifier around a temporal operator and refuses it, whoever asks.
   - *An update* revises what was written, so a specification with `u`, or one that
     reads itself, is not played by a formula that implies it. Through the API any run

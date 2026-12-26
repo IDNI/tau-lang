@@ -435,7 +435,7 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 }
 
 // The always statements of a clause are one always part, whose continuation starts
-// at its deepest lookback (transform_to_execution), so they are merged before each
+// at its deepest lookback (is_clause_sat), so they are merged before each
 // reduce, which reads every statement as a variable of its own. When every statement of the formula
 // starts at the same step, 0 or a common lookback k, a statement means the
 // same alone as in any always part: the part starts at k whichever of them

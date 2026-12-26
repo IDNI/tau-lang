@@ -80,7 +80,7 @@ inline size_t max_cover_products_param = 0;
  * @brief Fingerprint of every runtime parameter that can change a
  * satisfiability or realizability verdict.
  *
- * The verdict memos (`is_tau_formula_sat`, `transform_to_execution`, the
+ * The verdict memos (`is_tau_formula_sat`, `is_clause_sat`, the
  * oracle feasibility caches) are keyed on the formula only; a budget change
  * between two queries would otherwise return the first query's bounded
  * give-up as the second's answer. Each memo compares this fingerprint with

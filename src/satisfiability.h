@@ -5,7 +5,7 @@
  * @brief Temporal satisfiability checking for Tau formulas.
  *
  * Declares the public interface: `fm_at_time_point`,
- * `transform_to_execution`, `is_tau_formula_sat`, `is_tau_impl`, `are_tau_equivalent`,
+ * `is_clause_sat`, `is_tau_formula_sat`, `is_tau_impl`, `are_tau_equivalent`,
  * and `simp_tau_unsat_valid`. Template implementations and internal helpers
  * reside in `satisfiability.tmpl.h`.
  */
@@ -98,7 +98,7 @@ struct far_attempt_budget {
 };
 
 /**
- * @brief Decide whether a normalized clause has a continuation.
+ * @brief Whether one clause of a normalized formula is satisfiable.
  *
  * The direct fixpoint route decides a clause with a temporal operator or a
  * stream (`fixpoint_route_realizable`), also with `ltl-fixpoint-route off`.
@@ -107,8 +107,7 @@ struct far_attempt_budget {
  * @tparam node Tree node type.
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
- * @return `T` when @p fm has a satisfiable continuation, `F` when it has
- * none. An error if @p fm is null, still holds a function or predicate
+ * @return Whether @p fm is satisfiable. An error if @p fm is null, still holds a function or predicate
  * reference or a data quantifier around a temporal operator, or when the
  * route gives no verdict.
  *
@@ -119,18 +118,18 @@ struct far_attempt_budget {
  * // tests/integration/satisfiability/test_integration-satisfiability-bool.cpp)
  * tref fm = create_spec(
  *     "(always o1[t] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t] = 1).");
- * CHECK(transform_to_execution<node_t>(fm).value() == tau::_F());
+ * CHECK_FALSE(is_clause_sat<node_t>(fm).value());
  *
  * // Satisfiable bitvector conditional: holds for every possible input
  * // (see the REPL test realizable_cmd-bv-simple_conditional_case in
  * // tests/repl/commands/test_repl-realizable_cmd.cmake)
  * tref fm2 = create_spec(
  *     "(always i1[t]:bv[16] = { 1 } ? o1[t]:bv[16] = { 0 } : o1[t]:bv[16] = { 1 }).");
- * CHECK(transform_to_execution<node_t>(fm2).value() != tau::_F());
+ * CHECK(is_clause_sat<node_t>(fm2).value());
  * @endcode
  */
 template <NodeType node>
-result<tref> transform_to_execution(tref fm, const int_t start_time = 0);
+result<bool> is_clause_sat(tref fm, const int_t start_time = 0);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no
@@ -182,7 +181,7 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * Full-LTL formulas (and Boolean
  * combinations of models whose paths decide nothing alone) go to the
  * LTL(ABA) realizability check; the rest is normalized and each DNF path is
- * decided by `transform_to_execution`. With `TAU_CACHE` the verdict is
+ * decided by `is_clause_sat`. With `TAU_CACHE` the verdict is
  * memoized per (formula, start time) unless @p output
  * is set, and the memo is dropped when `verdict_budget_fingerprint` changes.
  * @tparam node Tree node type.

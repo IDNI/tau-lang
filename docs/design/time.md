@@ -68,7 +68,7 @@ the bits `signbit(x)` is `x >= m`, a negated comparison.
 engine below asks every clause from step 0 on and refuses no read. The start pass
 rewrites the formula into one that reads no missing sample, and that, with K its
 deepest lookback, means the same under every start from 0 to K (the continuation of
-an always part is computed from step K on, `transform_to_execution`):
+an always part is computed from step K on, `is_clause_sat`):
 `always B` becomes the instances of B at the steps 0 to K-1, and
 `always ([t > K-1] -> B)`. An `until`, or an operator inside another, is written out
 over the first K steps in the same way, and each operator goes on from step K. The

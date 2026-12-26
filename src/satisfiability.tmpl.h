@@ -432,11 +432,11 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 	return v == fixpoint_verdict::realizable;
 }
 
-/** @internal @copydoc transform_to_execution @endinternal */
+/** @internal @copydoc is_clause_sat @endinternal */
 template <NodeType node>
-result<tref> transform_to_execution(tref fm, const int_t start_time)
+result<bool> is_clause_sat(tref fm, const int_t start_time)
 {
-	result<tref> r;
+	result<bool> r;
 	using tau = tree<node>;
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -451,25 +451,23 @@ result<tref> transform_to_execution(tref fm, const int_t start_time)
 			messages::quantifier_around_time,
 			{{ label::value, truncate_for_message(TAU_TO_STR(q)) }});
 	fm = scope_bare_conjuncts_of_clause<node>(fm);
-	auto verdict = [](bool sat) { return sat ? tau::_T() : tau::_F(); };
 #ifdef TAU_CACHE
-	// bounded: a running specification's updates ask at new start times.
-	// The whole specification chooses the carrier of the hidden streams.
-	using memo_key_t = std::tuple<int_t, size_t, decltype(decision_reading())>;
+	// bounded: a running specification's updates ask at new start times
+	using memo_key_t = std::pair<int_t, decltype(decision_reading())>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, bool,
 		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const auto cache_key = std::make_pair(fm, memo_key_t{ start_time,
-		get_ba_type_id<node>(bool_carrier_type<node>()), decision_reading() });
+	const auto cache_key = std::make_pair(fm,
+		memo_key_t{ start_time, decision_reading() });
 	// The verdict depends on the runtime budgets (the synthesis knobs, the
 	// algebras' options); a change between two queries must not return the
 	// first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	drop_rows_of_other_budgets<node>(cache, cache_budget);
 	if (auto it = cache.find(cache_key); it != cache.end())
-		return r.with_assert_check_value(verdict(it->second));
+		return r.with_assert_check_value(it->second);
 #endif // TAU_CACHE
-	LOG_TRACE << "transform_to_execution/fm: " << LOG_FM(fm);
+	LOG_TRACE << "is_clause_sat/fm: " << LOG_FM(fm);
 	std::optional<bool> sat;
 	if (tau::get(fm).find_top([](tref n) {
 		return is_temporal_quantifier<node>(n) || is_io_var<node>(n); }))
@@ -488,7 +486,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time)
 			2 * back + 2, last_fixed_step<node>(fm) + back + 1);
 		if (last > last_time_point)
 			return r.with_error(code::unsupported_operation,
-				"the search needs time point " + std::to_string(last)
+				"a clause that looks back " + std::to_string(back)
+				+ " steps needs time point " + std::to_string(last)
 				+ ", past " + std::to_string(last_time_point)
 				+ ", the last one Tau represents");
 		return r.with_error(code::solver_error, "the direct fixpoint route "
@@ -500,7 +499,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time)
 	cache.emplace(cache_key, *sat);
 #endif // TAU_CACHE
 	LOG_DEBUG << "Clause decided: " << LOG_VAL(*sat);
-	return r.with_value(verdict(*sat));
+	return r.with_value(*sat);
 }
 
 // fm with every input stream read as an output: satisfiable exactly when
@@ -753,14 +752,12 @@ bool for_each_path(tref fm, const auto& f) {
 }
 
 // Decides the paths of `fm` with `decide` until one is satisfiable and
-// answers whether one is. `decide` gives the execution of a path, F when the
-// path is unsatisfiable. A path without a verdict does not stop the scan --
+// answers whether one is. A path without a verdict does not stop the scan --
 // a later satisfiable one still decides the disjunction -- and each joins
 // the report as a rejected candidate: demoted when a path is satisfiable,
 // as the failure of the answer when none is.
 template <NodeType node>
 result<bool> some_path_sat(tref fm, const auto& decide) {
-	using tau = tree<node>;
 	result<bool> r;
 	std::vector<std::pair<tref, report>> undecided;
 	// true while no path is satisfiable
@@ -770,7 +767,7 @@ result<bool> some_path_sat(tref fm, const auto& decide) {
 			undecided.emplace_back(clause, std::move(val).report());
 			return true;
 		}
-		bool unsat = tau::get(val.value()).equals_F();
+		const bool unsat = !val.value();
 		LOG_DEBUG << "Path " << LOG_FM(clause)
 			<< (unsat ? " is unsat" : " is sat");
 		r.merge(std::move(val));
@@ -784,7 +781,7 @@ result<bool> some_path_sat(tref fm, const auto& decide) {
 			TAU_TO_STR(clause), std::move(rep), sat);
 	}
 	if (sat || undecided.empty()) return r.with_assert_check_value(sat);
-	if (!failed) r.error(code::internal_error, "transform_to_execution "
+	if (!failed) r.error(code::internal_error, "is_clause_sat "
 		"returned neither a value nor an error while deciding a path");
 	return r;
 }
@@ -868,7 +865,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// content routes a query through the full LTL(ABA) pipeline -- one
 	// ltlsynt subprocess per call -- and the pointwise revision asks the
 	// same (formula, start_time) query again on every later update. Memoise
-	// the verdict under TAU_CACHE, keyed like `transform_to_execution`'s
+	// the verdict under TAU_CACHE, keyed like `is_clause_sat`'s
 	// cache and invalidated by the tree GC like every other create_cache
 	// table. The `output` flag only adds logging/exports on top of the same
 	// verdict, so it is not part of the key -- but an output=true call
@@ -961,7 +958,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			LOG_DEBUG << "The game gave no verdict: looking for a "
 				"disjunct satisfiable alone in " << LOG_FM(paths);
 			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
-				return transform_to_execution<node>(clause, start_time);
+				return is_clause_sat<node>(clause, start_time);
 			});
 			if (by_path.has_value() && by_path.value()) {
 				append_rejected_candidate(r, "the game gave no verdict; "
@@ -1030,7 +1027,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		auto _s = r.open("expression_paths");
 		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
 			[&](tref clause) {
-				return transform_to_execution<node>(clause, start_time);
+				return is_clause_sat<node>(clause, start_time);
 			}));
 		if (sat) {
 			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
@@ -1069,7 +1066,7 @@ static bool simultaneous_trace_witness(tref clause) {
  * @brief Whether the normalized check @p fm of `is_tau_impl` or
  * `are_tau_equivalent` has a model over traces: every input stream is read
  * as an output (`inputs_as_outputs`) and the formula is decided, the safety
- * fragment path by path by `transform_to_execution`, a check with full-LTL
+ * fragment path by path by `is_clause_sat`, a check with full-LTL
  * operators by `is_tau_formula_sat`, on the same trace reading. The
  * renaming comes after the normalization, so the normalization of the check
  * shares its memos with every other reading of the formula, and two checks
@@ -1093,7 +1090,7 @@ result<bool> trace_check_sat(tref fm) {
 		std::numeric_limits<size_t>::max() / 2);
 	LOG_DEBUG << "Decided over traces, inputs read as outputs: "
 		<< LOG_FM(check);
-	// transform_to_execution decides the safety fragment only; what sat
+	// is_clause_sat decides the safety fragment only; what sat
 	// routes to the LTL pipeline is decided there
 	if (sat_has_ltl_operators<node>(check))
 		return is_tau_formula_sat<node>(check);
@@ -1102,8 +1099,8 @@ result<bool> trace_check_sat(tref fm) {
 	auto _s = r.open("expression_paths");
 	TAU_TRY(bool sat, some_path_sat<node>(check, [](tref c) {
 		if (simultaneous_trace_witness<node>(c))
-			return result<tref>{tree<node>::_T()};
-		return transform_to_execution<node>(c);
+			return result<bool>{true};
+		return is_clause_sat<node>(c);
 	}));
 	return r.with_value(sat);
 }
@@ -1431,41 +1428,31 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				return true;
 			}
 			tref started = from_zero.value();
-			if (started != clause || sat_has_ltl_operators<node>(clause)
-				|| !temporal_layer_is_positive<node>(clause))
-			{
-				auto sat = is_tau_formula_sat<node>(started, start_time,
-					output);
-				if (!sat.has_value()) {
-					failed.emplace(result<tref>{});
-					failed->merge(std::move(sat));
-					return false;
-				}
-				if (sat.value()) clauses.push_back(clause);
-				r.merge(std::move(sat));
-				return true;
-			}
-			// only F is read: the output is built from the
-			// clauses themselves, which keep their input reads
-			// before step 0 for the run to fill; the decision reads
-			// them as is_tau_formula_sat does
-			auto val = transform_to_execution<node>(
-				inputs_before_start_as_outputs<node>(clause),
-				start_time);
-			if (!val.has_value()) {
-				failed.emplace(std::move(val));
+			// The clauses keep their input reads before step 0 for
+			// the run to fill; the decision reads them as
+			// is_tau_formula_sat does.
+			auto sat = started != clause
+				|| sat_has_ltl_operators<node>(clause)
+				|| !temporal_layer_is_positive<node>(clause)
+				? is_tau_formula_sat<node>(started, start_time,
+					output)
+				: is_clause_sat<node>(
+					inputs_before_start_as_outputs<node>(clause),
+					start_time);
+			if (!sat.has_value()) {
+				failed.emplace(result<tref>{});
+				failed->merge(std::move(sat));
 				return false;
 			}
-			bool is_f = tau::get(val.value()).equals_F();
-			r.merge(std::move(val));
-			if (!is_f) clauses.push_back(clause);
+			if (sat.value()) clauses.push_back(clause);
+			r.merge(std::move(sat));
 			return true;
 		};
 		for (tref c : paths) if (!keep_sat(c)) break;
 		if (failed) {
 			TAU_TRY_OR(tref unused, std::move(*failed),
 				code::internal_error,
-				"transform_to_execution returned neither a "
+				"is_clause_sat returned neither a "
 				"value nor an error while simplifying a "
 				"disjunct");
 			(void)unused;

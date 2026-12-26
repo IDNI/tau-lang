@@ -663,7 +663,7 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	auto push = [](tref n) {
 		return tau::get(n).is(tau::wff) ? push_negation_one_in<node>(n) : n;
 	};
-	// Split into clauses, the continuation of an always (transform_to_execution)
+	// Split into clauses, the continuation of an always (is_clause_sat)
 	// starts at the deepest lookback of the always statements of its clause, so a
 	// start never moves past
 	// `deepest`, and moves at all only when the formula is not `uniform`.
@@ -2974,7 +2974,7 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	LOG_DEBUG << "Non-temporal part of the clause: " << LOG_FM(new_clause);
 
 	// The continuation starts each part at its own lookback
-	// (transform_to_execution).
+	// (is_clause_sat).
 	auto lookback = get_deepest_lookback<node>;
 	// Eliminate parts in a group that are implied by another part in the same group.
 	// repr(parts[i]) returns the formula to use for implication checking.
