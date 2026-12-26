@@ -164,12 +164,13 @@ wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) 
                         | wff_and.
 wff_and[general]       => ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand).
 # One level, grouped to the right. A binary temporal left operand needs
-# parentheses.
-wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
-                        | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
-                        | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
-                        | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
-                        | (wff_temporal_lhs _ ("T" | "trigger") _ wff_or_operand)    :wff_trigger
+# parentheses. An operator with a space on both sides stands here, one that
+# touches an operand at the end (wff_joined_until).
+wff_tight_op           => (wff_temporal_lhs __ ("U" | "until") __ wff_or_operand)      :wff_until
+                        | (wff_temporal_lhs __ ("R" | "release") __ wff_or_operand)    :wff_release
+                        | (wff_temporal_lhs __ ("W" | "weak_until") __ wff_or_operand) :wff_weak_until
+                        | (wff_temporal_lhs __ ("S" | "since") __ wff_or_operand)      :wff_since
+                        | (wff_temporal_lhs __ ("T" | "trigger") __ wff_or_operand)    :wff_trigger
                         | ('!' _ wff_or_operand)                     :wff_neg
                         | (("sometimes" | "<>" | "F") _ wff_or_operand) :wff_sometimes
                         | (("always" | "[]" | "G") _ wff_or_operand)    :wff_always
@@ -196,8 +197,6 @@ wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand) 
                           # a term: `x %2` is the remainder of x by 2
                         |                                     history
                         |                                     capture.
-wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
-                        & ~wff_weak_until & ~wff_since & ~wff_trigger.
 
 # relational operators for base types
 #
@@ -938,3 +937,26 @@ typed_application      => typed_name typed_argument.
 typed_name             => (io_var | var_name) [ member_path ] typed.
 typed_argument         => bf_parenthesis | typed_argument _ "'".
 @inline bf_ref > typed_application, typed_argument > bf_parenthesis > bf.
+
+# A temporal operator that touches one of its operands, as in `y = 0U z = 0` or
+# `(p())U(q())`. A name can hold the letters of an operator, and of two readings the
+# one of the earlier rule is taken: these stand after the operators that are words
+# of their own, so that `foo = bar weak_until baz = 0` has the operator weak_until and
+# no factor weak_ before until, and `x = 0 W Up(x)` the operator W and no factor W
+# before U. The tree holds each as the operator it is.
+wff_tight_op           => wff_joined_until | wff_joined_release | wff_joined_weak_until
+                        | wff_joined_since | wff_joined_trigger.
+wff_joined_until       => wff_temporal_lhs (("U" | "until") _ | __ ("U" | "until"))
+                          wff_or_operand.
+wff_joined_release     => wff_temporal_lhs (("R" | "release") _ | __ ("R" | "release"))
+                          wff_or_operand.
+wff_joined_weak_until  => wff_temporal_lhs (("W" | "weak_until") _ | __ ("W" | "weak_until"))
+                          wff_or_operand.
+wff_joined_since       => wff_temporal_lhs (("S" | "since") _ | __ ("S" | "since"))
+                          wff_or_operand.
+wff_joined_trigger     => wff_temporal_lhs (("T" | "trigger") _ | __ ("T" | "trigger"))
+                          wff_or_operand.
+wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
+                        & ~wff_weak_until & ~wff_since & ~wff_trigger
+                        & ~wff_joined_until & ~wff_joined_release & ~wff_joined_weak_until
+                        & ~wff_joined_since & ~wff_joined_trigger.

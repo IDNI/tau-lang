@@ -43,16 +43,20 @@ check("expression_commands", sorted(commands), sorted(table(printer, "expression
 check("prefix_words", sorted(quoted(" ".join(rules["temporal_word"]))),
       sorted(table(names, "prefix_words")))
 tight = " ".join(rules["wff_tight_op"])
-pairs = re.findall(r"wff_temporal_lhs _ \((.*?)\) _ wff_or_operand", tight)
+pairs = re.findall(r"wff_temporal_lhs __ \((.*?)\) __ wff_or_operand", tight)
 check("infix_words in production order", quoted(" ".join(pairs)), table(names, "infix_words"))
 check("two spellings per temporal sign", [2] * len(pairs), [len(quoted(p)) for p in pairs])
 signs = re.findall(r'level::temporal, " (\w) "', printer)
+check("the same signs joined to an operand",
+      [f"wff_temporal_lhs (({p}) _ | __ ({p})) wff_or_operand" for p in pairs],
+      [body for name in rules if name.startswith("wff_joined_") for body in rules[name]])
 check("printed temporal signs", [quoted(p)[0] for p in pairs], signs)
 
 # Inspect every alternative of an expression, including unnamed references
 # and the intermediate levels. The parser lowers or removes the forms below
 # before the printer sees them. Every other operation needs a binding level.
-levels = {n for n in rules if re.fullmatch(r"bf_\w+_(level|first)", n) and n != "bf_open_first"}
+levels = {n for n in rules if re.fullmatch(r"bf_\w+_(level|first)|wff_joined_\w+", n)
+          and n != "bf_open_first"}
 levels.update("bf bf_factor bf_primary wff wff_or_operand wff_tight_op".split())
 forms = " ".join(body for n in levels for body in rules[n])
 unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", "", forms)

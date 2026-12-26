@@ -5655,6 +5655,10 @@ disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Any other number righ
 letter belongs to the name: `G2 = x` speaks of the variable `G2`, and `G 2 = x` is `G (2 = x)`.
 So it is behind `U`, `S`, `W`, `R` and the operators that are words: `y = z U U2 = x` is
 `(y = z) U (U2 = x)`. No variable starts with `F` or `T`.
+Between two formulas, an operator with a space on both sides is read before one that touches a
+name: `x = 0 W Up(x)` is `(x = 0) W (Up(x))`, and with `charvar` disabled `foo = dataU W baz = 0`
+is `(foo = dataU) W (baz = 0)`. Where only one that touches a name fits, it is read:
+`x = 0U y = 0` is `(x = 0) U (y = 0)`.
 Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
 `x & Goo = 0` the variable `Goo` with it disabled. A name that a quantifier of the text binds is

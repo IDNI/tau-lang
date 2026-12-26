@@ -327,20 +327,62 @@ until_before_a_name_that_begins_with_another_operator
 	> set charvar off
 	> foo = bar U Wide(baz)
 
-# With long names the term takes weak_ as a factor, and until is left as the operator.
+# The operator is the word between two spaces, not until with a factor weak_ before it.
 # The right operand can hold immediately by setting o2 to zero.
 weak_until_is_one_operator_after_a_term
-	open
 	right T
 	> set charvar off
 	> realizable o1[t]:sbf = i1[t] weak_until o2[t]:sbf = 0
 
 weak_until_keeps_its_whole_name
-	open
 	right text %1: foo = bar W baz = 0
 	right no %1: [^\n]*weak_
 	> set charvar off
 	> foo = bar weak_until baz = 0
+
+# The operator is W, and Up a call, not a factor W, then U and a call of p.
+weak_until_before_a_call_whose_name_begins_with_until
+	right text %1: \(?x = 0\)? W \(?Up\(x\)
+	right no W U p
+	> x = 0 W Up(x)
+
+# The name dataU ends in the letter of an operator.
+weak_until_after_a_name_that_ends_with_until
+	right text %1: foo = dataU W baz = 0
+	> set charvar off
+	> foo = dataU W baz = 0
+
+# As it is printed after charvar off: the name weak_until stands before the operator U.
+until_after_a_name_that_is_an_operator_word
+	right text %1: foo = weak_until U baz = 0
+	> set charvar off
+	> foo = weak_until U baz = 0
+
+weak_until_before_a_product_with_a_name_that_begins_with_an_operator_word
+	right text %1: foo = 0 W weak_untilx ?& ?baz = 0
+	> set charvar off
+	> foo = 0 W weak_untilx & baz = 0
+
+# With single letters y S z and zU are products, and the U between two spaces the operator.
+until_after_a_product_that_holds_the_letter_of_another_operator
+	right text %1: x = y ?S ?z U w = 0
+	> x = ySz U w = 0
+
+# An operator that touches an operand stays one, where nothing else can be meant.
+until_without_spaces
+	right text %1: x = 0 U y = 0
+	right text %2: p\(\) W q\(\)
+	right text %3: x = 0 U \(y = 0 S z = 0\)
+	> x = 0U y = 0
+	> p()W(q())
+	> x = 0 U(y = 0)S z = 0
+
+# weak_until needs a formula on its right, which "= 0" is none.
+weak_until_without_a_right_operand
+	right refused
+	right text Syntax Error
+	> set charvar off
+	> foo = bar weak_until = 0
 
 # A prime complements the variable. A cast requires an operand after
 # the closing parenthesis.

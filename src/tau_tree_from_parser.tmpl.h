@@ -996,6 +996,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (is_parsed_wff(nt)) nt = wff;
 		else switch (nt) {
 			case tau_parser::wff_scoped_or: nt = wff_or; break;
+			case tau_parser::wff_joined_until: nt = wff_until; break;
+			case tau_parser::wff_joined_release: nt = wff_release; break;
+			case tau_parser::wff_joined_weak_until: nt = wff_weak_until; break;
+			case tau_parser::wff_joined_since: nt = wff_since; break;
+			case tau_parser::wff_joined_trigger: nt = wff_trigger; break;
 			// Precedence levels and operands all wrap a term.
 			case tau_parser::bf_add_level: case tau_parser::bf_mul_level:
 			case tau_parser::bf_nor_level: case tau_parser::bf_xnor_level:
