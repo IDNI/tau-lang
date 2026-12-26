@@ -3134,14 +3134,12 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::temp_normalization_produced_no_formula);
 	}
-	tref normalized_fm = nullptr;
 	{
 		auto sg = r.open("normalize");
-		TAU_TRY_OR(normalized_fm, normalize<node>(fm),
+		TAU_TRY_OR(fm, normalize<node>(fm),
 			code::internal_error,
 			"quantifier/temporal normalization failed");
 	}
-	fm = normalized_fm;
 	LOG_DEBUG << "Normalized quantifier and temporal layers: " << LOG_FM(fm);
 	// Substitution based eliminations rebuild nodes without running the
 	// construction hooks, so trivially foldable residues (constant
@@ -3158,16 +3156,15 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	TAU_TRY(fm, normalize_ba_terms<node>(fm));
 	LOG_DEBUG << "After normalizing the BA constants of each term: "
 		<< LOG_FM(fm);
-	if (tau::get(fm).equals_T() || tau::get(fm).equals_F()) {
+	auto temporal = [&] {
+		const auto& t = tau::get(fm);
+		return !t.equals_T() && !t.equals_F() && t.find_top(is_temporal_quantifier<node>);
+	};
+	auto done = [&] {
 		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
 		return r.with_assert_check_value(fm);
-	}
-	// If after normalization no temporal quantifier is present, the formula
-	// is non-temporal
-	if (!tau::get(fm).find_top(is_temporal_quantifier<node>)) {
-		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-		return r.with_assert_check_value(fm);
-	}
+	};
+	if (!temporal()) return done();
 	// A formula normalize_temporal_quantifiers leaves as written (a
 	// full-LTL operator, or nested temporal operators reading step
 	// t only) still has its negations in place and its temporal layer is
@@ -3178,8 +3175,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		LOG_DEBUG << "Full LTL operator, or nested temporal "
 			"operators, present: the temporal layer is left to the LTL "
 			"pipeline";
-		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-		return r.with_assert_check_value(fm);
+		return done();
 	}
 	// The temporal layer in reduced DNF before its clauses are read one
 	// by one. reduce reads each always and sometimes statement as a
@@ -3199,18 +3195,11 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// meaning.
 	{
 		auto sg = r.open("temporal_layer_to_dnf");
-		TAU_TRY(tref dnf, temporal_layer_to_dnf<node>(fm));
-		dnf = merge_clause_always_statements<node>(dnf);
-		TAU_TRY(dnf, reduce<node>(dnf));
-		fm = dnf;
+		TAU_TRY(fm, temporal_layer_to_dnf<node>(fm));
+		TAU_TRY(fm, reduce<node>(merge_clause_always_statements<node>(fm)));
 	}
 	LOG_DEBUG << "Temporal layer in reduced DNF: " << LOG_FM(fm);
-	if (tau::get(fm).equals_T() || tau::get(fm).equals_F()
-		|| !tau::get(fm).find_top(is_temporal_quantifier<node>))
-	{
-		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-		return r.with_assert_check_value(fm);
-	}
+	if (!temporal()) return done();
 	tref nn = tau::_F();
 	for (tref clause : expression_paths<node>(fm)) {
 		// A path can take an always member from each of several chains.
@@ -4678,7 +4667,19 @@ result<tref> bf_normalizer_with_rec_relation(const rr<node> &bf) {
 	return r.with_value(result);
 }
 
-// REVIEW (HIGH) review overall execution
+template <NodeType node, bool with_rules>
+void finish_normalization(result<tref>& r, tref fm) {
+	if (auto res = r.take_or_error(normalize_with_temp_simp<node>(fm),
+		code::internal_error, "Normalization failed"))
+	{
+		r = *res;
+		if constexpr (with_rules) { LOG_DEBUG << "Normalization result: " << LOG_FM(*res); }
+		LOG_TRACE << "normalizer/result: " << LOG_FM(*res);
+	}
+	if (rule_counting) flush_rule_counts<node>(r.report());
+	DBG(assert(r.is_well_formed());)
+}
+
 /** @internal @copydoc normalizer(const rr<node>&) @endinternal */
 template <NodeType node>
 result<tref> normalizer(const rr<node>& nso_rr) {
@@ -4691,15 +4692,7 @@ result<tref> normalizer(const rr<node>& nso_rr) {
 		code::internal_error, "Failed to apply recurrence relations");
 	LOG_DEBUG << "Recurrence relations applied, formula to normalize: "
 		<< LOG_FM(fm);
-	auto res = r.take_or_error(normalize_with_temp_simp<node>(fm),
-		code::internal_error, "Normalization failed");
-	if (res) {
-		r = *res;
-		LOG_DEBUG << "Normalization result: " << LOG_FM(*res);
-		LOG_TRACE << "normalizer/result: " << LOG_FM(*res);
-	}
-	if (rule_counting) flush_rule_counts<node>(r.report());
-	DBG(assert(r.is_well_formed());)
+	finish_normalization<node, true>(r, fm);
 	return r;
 }
 
@@ -4731,14 +4724,7 @@ result<tref> normalizer(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalizer/fm: " << LOG_FM(fm);
-	auto res = r.take_or_error(normalize_with_temp_simp<node>(fm),
-		code::internal_error, "Normalization failed");
-	if (res) {
-		r = *res;
-		LOG_TRACE << "normalizer/result: " << LOG_FM(*res);
-	}
-	if (rule_counting) flush_rule_counts<node>(r.report());
-	DBG(assert(r.is_well_formed());)
+	finish_normalization<node, false>(r, fm);
 	return r;
 }
 
