@@ -730,14 +730,18 @@ private:
 		};
 		return in(in, x);
 	}
-	// value(x) by the two values of a constant in it
-	template <typename V>
-	int by_constant(int x, V value) {
-		const int c = constant_in(x);
+	// Split on one truth for the whole trace. A fixed comparison can
+	// stand inside the past, a future constant cannot.
+	int by_value(int x, int c, auto value) {
 		if (c < 0) return no_rule(false_);
-		const int v = constant_value(c);
-		return any({ all({ v, value(replaced(x, c, true_)) }),
-			all({ negated(v), value(replaced(x, c, false_)) }) });
+		const bool fixed = is_past(c);
+		const int v = fixed ? past_literal(op::start, c) : constant_value(c);
+		auto with = [&](int b) { return value(fixed
+			? with_fixed(x, c, b) : replaced(x, c, b)); };
+		return any({ all({ v, with(true_) }), all({ negated(v), with(false_) }) });
+	}
+	int by_constant(int x, auto value) {
+		return by_value(x, constant_in(x), value);
 	}
 
 	// a disjunct of a formula: a past formula, bodies of always, and untils
@@ -868,8 +872,8 @@ private:
 				[&] { return Recurs ? recurrence_by_rule(c) : event_by_rule(c); },
 				[&] {
 					const int y = formula_of(c.past, c.always, c.until);
-					return Recurs ? recurrence_tracked(y)
-						: at_start_tracked(until_(true_, y));
+					return Recurs ? tracked(op::recurrence, y)
+						: tracked(op::start, until_(true_, y));
 				}));
 			return any(es);
 		});
@@ -1095,15 +1099,13 @@ private:
 	int at_start_new(int x) {
 		const formula f = f_[x];
 		if (is_past(x)) return past_literal(op::start, x);
-		if (f.k == op::conj)
-			return all({ at_start(f.a), at_start(f.b) });
-		if (f.k == op::disj)
-			return any({ at_start(f.a), at_start(f.b) });
+		if (f.k == op::conj || f.k == op::disj)
+			return join(f.k, std::vector{ at_start(f.a), at_start(f.b) });
 		if (is_always(x)) return negated(event_of(neg(f.a)));
 		return or_tracked([&] { return at_start_by_rule(x); }, [&] {
 			// A fixed step outside takes fewer flags than following both values.
 			const int c = fixed_in(x);
-			return c < 0 ? at_start_tracked(x) : by_fixed(x, c,
+			return c < 0 ? tracked(op::start, x) : by_value(x, c,
 				[&](int y) { return at_start(y); });
 		});
 	}
@@ -1121,8 +1123,8 @@ private:
 			if (g.k == op::weak) return all({ event_of(neg(g.a)),
 				negated(at_start(until_(g.a, g.b))) });
 		}
-		if (constant_in(f.a) >= 0)
-			return by_constant(x, [&](int y) { return at_start(y); });
+		if (const int c = constant_in(f.a); c >= 0)
+			return by_value(x, c, [&](int y) { return at_start(y); });
 		if (auto s = split_left(f.a, f.b))
 			return at_start(until_(s->first, s->second));
 		const int first = neg(prev(true_));
@@ -1145,7 +1147,7 @@ private:
 	// flags at first, then with twice as many, until there is one. The rules
 	// are left where they take far more work than following the whole.
 	template <typename R, typename F>
-	int or_tracked(R by_rule, F tracked) {
+	int or_tracked(R by_rule, F whole_formula) {
 		if (no_rule_) return false_;
 		const size_t outer = most_work_;
 		if (depth_ == 0 && worked() + some_work < outer)
@@ -1156,15 +1158,15 @@ private:
 		most_work_ = outer;
 		if (!no_rule_ || depth_ > 0) return no_rule_ ? false_ : e;
 		no_rule_ = false;
-		if (most_ != no_limit) return shorter(by_rule, tracked, most_);
+		if (most_ != no_limit) return shorter(by_rule, whole_formula, most_);
 		for (size_t most = 16;; most *= 2) {
-			e = shorter(by_rule, tracked, most);
+			e = shorter(by_rule, whole_formula, most);
 			if (spent()) return no_rule(false_);
 			if (!std::exchange(no_rule_, false)) return e;
 		}
 	}
 	template <typename R, typename F>
-	int shorter(R by_rule, F tracked, size_t most) {
+	int shorter(R by_rule, F whole_formula, size_t most) {
 		auto within = [&](auto make, size_t flags, size_t work = no_limit)
 			-> std::optional<int>
 		{
@@ -1178,13 +1180,13 @@ private:
 			return e;
 		};
 		const size_t before = worked();
-		auto whole = within(tracked, most);
+		auto whole = within(whole_formula, most);
 		const auto parts = within(by_rule, whole
 			? std::min(most, flags_of(*whole)) : most,
 			some_work + 64 * (worked() - before));
 		if (!parts) return whole ? *whole : no_rule(false_);
 		const size_t flags = flags_of(*parts);
-		if (!whole) whole = within(tracked, flags);
+		if (!whole) whole = within(whole_formula, flags);
 		return whole && flags_of(*whole) <= flags ? *whole : *parts;
 	}
 	static constexpr size_t some_work = size_t{1} << 14;
@@ -1218,91 +1220,101 @@ private:
 	int find(int x, op k) const {
 		return find(x, [&](int y) { return f_[y].k == k; });
 	}
+	// One flag per open disjunction. Start once, or start a new search
+	// after each success. On a finite trace stop at the first end.
+	using guarded = std::map<std::set<int>, int>;
+	guarded open_waits(int x, bool repeat, int runs = -1) {
+		const auto asked = after_step(repeat ? until_(true_, x) : x);
+		auto open = disjunctions(asked);
+		if (no_rule_) return {};
+		int before = repeat ? false_ : prev(true_);
+		if (repeat) for (const auto& [d, flag] : open)
+			before = disj(before, prev(flag));
+		if (runs < 0) follow(open, asked, neg(before), true_);
+		else follow(open, asked, conj(runs, neg(before)), runs);
+		return open;
+	}
 	std::map<int, int> recurrences_tracked_, starts_tracked_;
-	int recurrence_tracked(int x) {
-		if (auto it = recurrences_tracked_.find(x);
-			it != recurrences_tracked_.end()) return it->second;
-		const int e = no_rule_ ? false_ : recurrence_by_cases(x);
-		return no_rule_ ? false_ : recurrences_tracked_[x] = e;
+	std::map<std::array<int, 3>, int> at_ends_;
+	int tracked(op k, int x, int over = -1, int runs = -1) {
+		if (over >= 0) {
+			if (is_past(x)) return past_literal(k, x);
+			const std::array<int, 3> key{ x, over, runs };
+			if (auto it = at_ends_.find(key); it != at_ends_.end())
+				return it->second;
+			const int e = by_cases(k, x, over, runs);
+			return stopped() ? false_ : at_ends_[key] = e;
+		}
+		auto& known = k == op::start ? starts_tracked_ : recurrences_tracked_;
+		if (auto it = known.find(x); it != known.end()) return it->second;
+		const int e = no_rule_ ? false_ : by_cases(k, x, over, runs);
+		return no_rule_ ? false_ : known[x] = e;
 	}
-	int at_start_tracked(int x) {
-		if (auto it = starts_tracked_.find(x); it != starts_tracked_.end())
-			return it->second;
-		const int e = no_rule_ ? false_ : at_start_by_cases(x);
-		return no_rule_ ? false_ : starts_tracked_[x] = e;
-	}
-	int recurrence_by_cases(int x) {
-		auto recurs = [&](int y) { return recurrence_tracked(y); };
-		if (is_past(x)) return past_literal(op::recurrence, x);
-		if (f_[x].k == op::disj) {
+	int by_cases(op k, int x, int over, int runs) {
+		if (is_past(x)) return past_literal(k, x);
+		auto ask = [&](int y) { return tracked(k, y, over, runs); };
+		auto at_end = [&](int value) { return past_literal(op::event,
+			conj(conj(over, runs), value)); };
+		const op o = f_[x].k;
+		if (o == op::disj || (o == op::conj && k == op::start)) {
 			std::set<int> parts;
-			operands(op::disj, x, parts);
+			operands(o, x, parts);
 			std::vector<int> es;
-			for (int y : parts) es.push_back(recurs(y));
-			return any(es);
+			// What is read at the same end is one event.
+			int value = o == op::conj;
+			for (int y : parts) {
+				if (over >= 0 && read_at_end(y))
+					value = join(o, value, end_value(y, runs));
+				else es.push_back(ask(y));
+			}
+			if (es.size() < parts.size()) es.push_back(at_end(value));
+			return join(o, es);
 		}
-		if (constant_in(x) >= 0) return by_constant(x, recurs);
-		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c, recurs);
-		if (const int w = find(x, op::weak); w >= 0) {
-			const formula f = f_[w];
-			return any({ recurs(replaced(x, w, until_(f.a, f.b))),
-				all({ negated(recurs(neg(f.a))),
-					recurs(replaced(x, w, true_)) }) });
+		if (over < 0)
+			if (const int c = constant_in(x); c >= 0) return by_value(x, c, ask);
+		if (const int c = fixed_in(x); c >= 0) return by_value(x, c, ask);
+		if (over >= 0) return at_end(end_value(x, runs));
+		const bool repeat = k == op::recurrence;
+		if (repeat) {
+			if (const int w = find(x, op::weak); w >= 0) {
+				const formula f = f_[w];
+				return any({ ask(replaced(x, w, until_(f.a, f.b))),
+					all({ negated(ask(neg(f.a))), ask(replaced(x, w, true_)) }) });
+			}
+		} else {
+			if (find(x, op::until) < 0) return negated(ask(neg(x)));
+			if (const int w = weak_over_until(x); w >= 0) {
+				const formula f = f_[w];
+				int u = -1;
+				each_of(f.a, [&](int y) {
+					if (f_[y].k == op::until && (u < 0 || y < u)) u = y; });
+				if (u < 0) return ask(replaced(x, w,
+					disj(until_(f.a, f.b), always_(f.a))));
+				// the goal of u recurs, or u is false from some step on
+				return any({ all({ recurrence_of(f_[u].b), ask(replaced(x, u,
+						weak_(f_[u].a, f_[u].b))) }),
+					ask(replaced(x, w, until_(f.a, disj(f.b,
+						always_(replaced(f.a, u, false_)))))) });
+			}
 		}
-		// one x after another, each from the step after the last was met
-		const auto asked = after_step(until_(true_, x));
-		const auto open = disjunctions(asked);
+		const auto open = open_waits(x, repeat);
 		if (no_rule_) return false_;
-		int waits = false_;
-		for (const auto& [d, flag] : open) waits = disj(waits, prev(flag));
-		follow(open, asked, neg(waits), true_);
-		int met = true_;
-		for (const auto& [d, flag] : open) met = conj(met, neg(flag));
-		return past_literal(op::recurrence, met);
-	}
-	int at_start_by_cases(int x) {
-		auto start = [&](int y) { return at_start_tracked(y); };
-		if (is_past(x)) return past_literal(op::start, x);
-		if (f_[x].k == op::conj || f_[x].k == op::disj) {
-			std::set<int> parts;
-			operands(f_[x].k, x, parts);
-			std::vector<int> es;
-			for (int y : parts) es.push_back(start(y));
-			return join(f_[x].k, es);
-		}
-		if (constant_in(x) >= 0) return by_constant(x, start);
-		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c, start);
-		if (find(x, op::until) < 0) return negated(at_start_tracked(neg(x)));
-		// an outermost weak until over an until, and an innermost until of its
-		// left side, by their numbers: a formula has a larger one than its
-		// operands. Another choice may bring back a case it came from.
-		std::vector<int> over;
-		each_of(x, [&](int y) { if (f_[y].k == op::weak
-			&& find(y, op::until) >= 0) over.push_back(y); });
-		if (!over.empty()) {
-			const int w = *std::max_element(over.begin(), over.end());
-			const formula f = f_[w];
-			std::vector<int> untils;
-			each_of(f.a, [&](int y) {
-				if (f_[y].k == op::until) untils.push_back(y); });
-			if (untils.empty()) return start(replaced(x, w,
-				disj(until_(f.a, f.b), always_(f.a))));
-			const int u = *std::min_element(untils.begin(), untils.end());
-			// the goal of u recurs, or u is false from some step on
-			return any({ all({ recurrence_of(f_[u].b), start(replaced(x, u,
-					weak_(f_[u].a, f_[u].b))) }),
-				start(replaced(x, w, until_(f.a, disj(f.b,
-					always_(replaced(f.a, u, false_)))))) });
-		}
-		const auto asked = after_step(x);
-		const auto open = disjunctions(asked);
-		if (no_rule_) return false_;
-		follow(open, asked, neg(prev(true_)), true_);
-		if (find(x, op::weak) < 0) {
+		if (repeat || find(x, op::weak) < 0) {
 			int met = true_;
 			for (const auto& [d, flag] : open) met = conj(met, neg(flag));
-			return past_literal(op::event, met);
+			return past_literal(repeat ? k : op::event, met);
 		}
+		return weak_only(open);
+	}
+	// Largest weak until over an until, then smallest until on its left.
+	// An operand has a smaller number. Another choice can repeat a case.
+	int weak_over_until(int x) const {
+		int w = -1;
+		each_of(x, [&](int y) {
+			if (y > w && f_[y].k == op::weak && find(y, op::until) >= 0) w = y; });
+		return w;
+	}
+	int weak_only(const guarded& open) {
 		// from some step on the weak untils alone hold: `run` while those
 		// asked at one step do, else those of the next step are tried
 		guarded tried;
@@ -1329,44 +1341,6 @@ private:
 		follow(held, tried, neg(before), before, run);
 		return negated(past_literal(op::recurrence, neg(run)));
 	}
-	// The value of x is read at one step, the first with `over`, off the
-	// disjunctions still open there: one with a weak until holds. They are
-	// followed while `runs` holds, those of x or of its negation, whichever
-	// takes fewer flags.
-	std::map<std::array<int, 3>, int> at_ends_;
-	int at_end(int x, int over, int runs) {
-		if (is_past(x)) return past_literal(op::start, x);
-		const std::array<int, 3> key{ x, over, runs };
-		if (auto it = at_ends_.find(key); it != at_ends_.end())
-			return it->second;
-		const int e = at_end_new(x, over, runs);
-		return no_rule_ || spent() ? no_rule(false_) : at_ends_[key] = e;
-	}
-	int at_end_new(int x, int over, int runs) {
-		auto met = [&](int value) { return past_literal(op::event,
-			conj(conj(over, runs), value)); };
-		const op k = f_[x].k;
-		if (k == op::conj || k == op::disj) {
-			std::set<int> parts;
-			operands(k, x, parts);
-			std::vector<int> es;
-			// what is read at one step is one event
-			int value = k == op::conj ? true_ : false_;
-			bool read = false;
-			for (int y : parts) if (!read_at_end(y))
-				es.push_back(at_end(y, over, runs));
-			else {
-				const int v = end_value(y, runs);
-				value = k == op::conj ? conj(value, v) : disj(value, v);
-				read = true;
-			}
-			if (read) es.push_back(met(value));
-			return join(k, es);
-		}
-		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c,
-			[&](int y) { return at_end(y, over, runs); });
-		return met(end_value(x, runs));
-	}
 	// whether the value of x is that of its untils alone
 	bool read_at_end(int x) const {
 		const formula f = f_[x];
@@ -1374,17 +1348,17 @@ private:
 		return f.k == op::conj || f.k == op::disj
 			? read_at_end(f.a) && read_at_end(f.b) : fixed_in(x) < 0;
 	}
+	// At the end an open disjunction holds iff it has a weak until.
+	// Follow x or its negation, whichever takes fewer flags.
 	int end_value(int x, int runs) {
 		if (f_[x].k == op::conj || f_[x].k == op::disj)
 			return join_each(f_[x].k, x,
 				[&](int y) { return end_value(y, runs); });
 		auto within = [&](int y, size_t flags) -> std::optional<int> {
 			most_ = flags;
-			const auto asked = after_step(y);
-			const auto open = disjunctions(asked);
+			const auto open = open_waits(y, false, runs);
 			most_ = no_limit;
 			if (std::exchange(no_rule_, false)) return std::nullopt;
-			follow(open, asked, conj(runs, neg(prev(true_))), runs);
 			int broken = false_;
 			for (const auto& [d, flag] : open)
 				if (std::none_of(d.begin(), d.end(), [&](int z) {
@@ -1401,12 +1375,6 @@ private:
 				return *one;
 			if (other) return *other;
 		}
-	}
-	template <typename V>
-	int by_fixed(int x, int c, V value) {
-		const int v = past_literal(op::start, c);
-		return any({ all({ v, value(with_fixed(x, c, true_)) }),
-			all({ negated(v), value(with_fixed(x, c, false_)) }) });
 	}
 
 	// Guards are past formulas that grow as products of sums. Each is read
@@ -1450,7 +1418,6 @@ private:
 
 	// a conjunction of disjunctions asked from the next step on, each where
 	// a past formula holds at this one
-	using guarded = std::map<std::set<int>, int>;
 	std::map<int, guarded> after_step_;
 	void add(guarded& to, const std::set<int>& d, int where) {
 		if (where == false_) return;
@@ -2229,7 +2196,7 @@ private:
 			if (refused_) break;
 			const int y = followed(x);
 			exprs_[i] = over < 0 ? at_start(y)
-				: at_end(y, over, conj(runs, neg(prev(since_(true_,
+				: tracked(op::start, y, over, conj(runs, neg(prev(since_(true_,
 					disj(over, neg(runs)))))));
 			if (std::exchange(no_rule_, false)) return std::nullopt;
 		}

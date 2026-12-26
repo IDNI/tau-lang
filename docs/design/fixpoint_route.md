@@ -50,7 +50,10 @@ Only the temporal reduction needs the implication checks between operands.
 operator over a future one, the formula is *followed*: after each step what it still
 asks is a conjunction of disjunctions of its untils, and one flag says which
 disjunction is open. Splitting into cases by what recurs first brings every formula
-to a shape where these flags decide it.
+to a shape where these flags decide it. `tracked` splits the cases and
+`open_waits` sets the flags. A start asks once, an event asks for a goal
+from the start, and a recurrence asks for it again after each success.
+At a finite end only disjunctions containing a weak until may remain open.
 
 **4. The game.** Each event and each recurrence first gets a small game of its own.
 The game of the expression walks them side by side. When one side has won a literal
