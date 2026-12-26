@@ -44,19 +44,6 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return sbf_canonical_compare(x, y) <=> 0;
 	}
 
-	/// The variables of the sbf constant @p c, each as the sbf constant of
-	/// that variable, in the canonical order of sbf atoms (by name);
-	/// nullopt for a node that is no sbf constant.
-	static std::optional<std::vector<tref>> constant_atoms(tref c) {
-		const auto f = value_of_constant(c);
-		if (!f) return std::nullopt;
-		std::vector<tref> atoms;
-		for (int_t a : sbf_canonical_atoms(*f))
-			atoms.push_back(bf_constant(
-				bdd_handle<Bool>::bit(true, lit_var(a))));
-		return atoms;
-	}
-
 	/// Priority for the pack's default type (lower wins).
 	static constexpr int default_type_priority = 1;
 
