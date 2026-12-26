@@ -163,54 +163,6 @@ result<std::vector<rule_of_output>> rules_of_outputs(tref body, tref update,
 	return r.with_value(std::move(rules));
 }
 
-/**
- * @brief @p body with each conjunct that reads fixed steps alone, one of them
- * still to come, stated at the last step it reads on the clock of the run.
- *
- * `o1[7] = 0` asks nothing but of step 7, so it is `[t = 7] -> o1[t] = 0`, and
- * `o1[7] = o2[6]` is `[t = 7] -> o1[t] = o2[t-1]`. The revision rule by rule
- * reads what a rule says of the outputs of its own step (@ref
- * rules_of_outputs), and an exception for one step is as often written the
- * first way as the second: `open[0] = 0`, "closed tomorrow". Left as it is, it
- * would send the part to the revision as a whole, which gives up every rule
- * the exception is connected with at that step, a counter among them, and
- * leaves two alternatives behind, so that no later update could be made rule
- * by rule either.
- * @tparam node Tree node type.
- * @param body An always body.
- * @param start The first step to come. A conjunct that reads steps before it
- * alone is settled, and kept as it is (body_in_stretch leaves it out).
- * @param beside The formula whose time variable the reads get (pwr_time_of).
- * @return The body; a conjunct that reads the time or holds a time constraint is
- * kept as it is.
- */
-template <NodeType node>
-tref fixed_steps_on_clock(tref body, const int_t start, tref beside) {
-	using tau = tree<node>;
-	trefs stated;
-	bool changed = false;
-	for (tref c : get_cnf_wff_clauses<node>(body)) {
-		stated.push_back(c);
-		const trefs reads = tau::get(c).select_top(
-			is_child<node, tau::io_var>);
-		if (!std::ranges::all_of(reads, is_io_initial<node>)
-			|| tau::get(c).find_top(is<node, tau::constraint>)) continue;
-		const int_t last = get_max_initial<node>(reads);
-		if (last < start) continue;
-		subtree_map<node, tref> on_clock;
-		for (tref v : reads) on_clock.emplace(v, io_var_read_at<node>(v,
-			step_after<node>(pwr_time_of<node>(beside, v),
-				get_io_time_point<node>(v) - last)));
-		tref at_last = tau::build_wff_ctn_eq(
-			tau::get(tau::ctnvar, relative_time_variable<node>(beside)),
-			tau::get_num(static_cast<uint64_t>(last)));
-		stated.back() = build_wff_or<node>(build_wff_neg<node>(at_last),
-			rewriter::replace<node>(c, on_clock));
-		changed = true;
-	}
-	return changed ? build_wff_and<node>(stated) : body;
-}
-
 /// An always body revised rule by rule (revise_rule_by_rule).
 struct rule_revision {
 	/// The revised body; null when the revision is not made this way.
@@ -245,7 +197,7 @@ struct rule_revision {
  * @return The revision; its body is null when the written rules or the update
  * are not of this form, the written rules are not shown to say what @p body
  * does, or a rule or the update reads a later step. A statement about fixed
- * steps to come is read on the clock of the run (fixed_steps_on_clock).
+ * steps to come is read on the clock of the run (pwr_fixed_at_their_step).
  */
 template <NodeType node>
 result<rule_revision> revise_rule_by_rule(tref body, tref update,
@@ -258,9 +210,9 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 	rule_revision done;
 	{
 		tref all = build_wff_and<node>(body, update);
-		body = fixed_steps_on_clock<node>(body, start, all);
-		update = fixed_steps_on_clock<node>(update, start, all);
-		written = fixed_steps_on_clock<node>(written, start, all);
+		body = pwr_fixed_at_their_step<node>(body, start, all);
+		update = pwr_fixed_at_their_step<node>(update, start, all);
+		written = pwr_fixed_at_their_step<node>(written, start, all);
 	}
 	const std::set<int_t> stretches = constraint_stretches<node>(
 		trefs{ body, update, written }, start);

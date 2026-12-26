@@ -7041,17 +7041,9 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 			use_hooks_guard<node> hooks_on(true);
 			c = tau::reget(rewriter::replace<node>(c, values));
 		}
-		if (!is_fact_of_steps<node>(c)) continue;
-		const trefs reads = tau::get(c).select_top(
-			is_child<node, tau::io_var>);
-		const int_t last = get_max_initial<node>(reads);
-		subtree_map<node, tref> back;
-		for (tref v : reads) back.emplace(v, io_var_read_at<node>(v,
-			step_after<node>(tv, get_io_time_point<node>(v) - last)));
-		c = build_wff_or<node>(tau::build_wff_ctn_neq(
-			tau::get(tau::ctnvar, get_var_name<node>(tv)),
-			tau::get_num(static_cast<uint64_t>(last))),
-			rewriter::replace<node>(c, back));
+		if (is_fact_of_steps<node>(c))
+			c = fixed_step_clause<node>(c).guarded(tv,
+				fixed_step_clause<node>::form::lookback);
 	}
 	return tau::build_wff_always(conjuncts.size() == 1 ? conjuncts.front()
 		: build_wff_and<node>(conjuncts));

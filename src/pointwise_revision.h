@@ -496,6 +496,55 @@ tref pwr_time_of(tref body, tref v) {
 	return any ? any : build_variable<node>("t", untyped_type_id<node>());
 }
 
+// A statement about fixed steps alone is asked at the last of them.
+// Only a one-step stretch (asked_from) may also have relative reads.
+template <NodeType node>
+struct fixed_step_clause {
+	using tau = tree<node>;
+	tref clause;
+	trefs reads;
+	int_t last = -1;
+	bool moves = false;
+
+	explicit fixed_step_clause(tref c, bool allow_relative = false)
+		: clause(c), reads(tau::get(c).select_top(is_child<node, tau::io_var>))
+	{
+		for (tref v : reads)
+			if (is_io_initial<node>(v))
+				last = std::max(last, get_io_time_point<node>(v));
+			else {
+				moves = true;
+				if (!allow_relative) break;
+			}
+	}
+
+	tref read_from_step(int_t step, const auto& read) const {
+		subtree_map<node, tref> back;
+		for (tref v : reads) if (!moves || is_io_initial<node>(v))
+			if (tref x = read(v, int64_t{ step } - get_io_time_point<node>(v)))
+				back.emplace(v, x);
+		return rewriter::replace<node>(clause, back);
+	}
+
+	// Pointwise revision keeps earlier fixed reads. A rule reads them
+	// back on its own clock, and a played formula uses one time variable.
+	enum class form { pointwise, rule, lookback };
+	tref guarded(tref clock, form how) const {
+		tref asked = read_from_step(last, [&](tref v, int64_t back) -> tref {
+			if (back && how == form::pointwise) return nullptr;
+			tref t = how == form::lookback ? clock : pwr_time_of<node>(clock, v);
+			return io_var_read_at<node>(v, step_after<node>(t, static_cast<int_t>(-back)));
+		});
+		tref time = tau::get(tau::ctnvar, how == form::lookback
+			? get_var_name<node>(clock) : relative_time_variable<node>(
+				how == form::rule ? clock : asked));
+		tref n = tau::get_num(static_cast<uint64_t>(last));
+		return build_wff_or<node>(how == form::rule
+			? build_wff_neg<node>(tau::build_wff_ctn_eq(time, n))
+			: tau::build_wff_ctn_neq(time, n), asked);
+	}
+};
+
 /**
  * @brief @p body with each conjunct that reads streams at fixed steps only
  * asked at the last step it names: `o1[3] = 0` as `[t != 3] || o1[t] = 0`.
@@ -509,33 +558,27 @@ tref pwr_time_of(tref body, tref v) {
  * @param body A non-temporal formula, an always body.
  * @param start_time The first step the body is asked at; a conjunct whose
  * steps are all before it stays as written.
+ * @param beside For revision by rule, the rules whose clock to use.
+ * With that clock o1[7] = o2[6] reads o1[t] = o2[t-1] at step 7.
+ * Otherwise only o1[7] becomes relative, leaving o2[6] fixed.
  * @return The body, or @p body itself when it has no such conjunct.
  */
 template <NodeType node>
-tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
+tref pwr_fixed_at_their_step(tref body, const int_t start_time, tref beside = nullptr) {
 	using tau = tree<node>;
+	using form = typename fixed_step_clause<node>::form;
 	trefs conjuncts;
-	gather_top_conjuncts<node>(body, conjuncts);
+	if (beside) conjuncts = get_cnf_wff_clauses<node>(body);
+	else gather_top_conjuncts<node>(body, conjuncts);
 	bool changed = false;
 	for (tref& c : conjuncts) {
-		if (tau::get(c).find_top(is<node, tau::constraint>)) continue;
-		const trefs reads = tau::get(c).select_top(
-			is_child<node, tau::io_var>);
-		int_t last = -1;
-		bool fixed = !reads.empty();
-		for (tref v : reads) {
-			fixed = fixed && is_io_initial<node>(v);
-			if (fixed) last = std::max(last, get_io_time_point<node>(v));
-		}
-		if (!fixed || last < start_time) continue;
-		subtree_map<node, tref> now;
-		for (tref v : reads) if (get_io_time_point<node>(v) == last)
-			now.emplace(v, io_var_read_at<node>(v,
-				pwr_time_of<node>(body, v)));
-		tref asked = rewriter::replace<node>(c, now);
-		c = build_wff_or<node>(tau::build_wff_ctn_neq(
-			tau::get(tau::ctnvar, relative_time_variable<node>(asked)),
-			tau::get_num(static_cast<uint64_t>(last))), asked);
+		auto constrained = [c] { return tau::get(c).find_top(is<node, tau::constraint>); };
+		if (!beside && constrained()) continue;
+		fixed_step_clause<node> fact(c);
+		if (fact.moves || fact.last < start_time || (beside && constrained()))
+			continue;
+		c = beside ? fact.guarded(beside, form::rule)
+			: fact.guarded(body, form::pointwise);
 		changed = true;
 	}
 	return changed ? build_wff_and<node>(conjuncts) : body;

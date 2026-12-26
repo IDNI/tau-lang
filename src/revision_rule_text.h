@@ -171,24 +171,17 @@ std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start)
 		::idni::tau_lang::gather_top_conjuncts<node>(
 			asked_at_step<node>(body, s), conjuncts);
 		for (tref c : conjuncts) {
-			int_t last = -1;
-			bool moves = false;
-			for (tref v : reads(c)) if (!is_io_initial<node>(v)) moves = true;
-				else last = std::max(last, get_io_time_point<node>(v));
-			if (last < 0) {
+			const fixed_step_clause<node> fact(c, true);
+			if (fact.last < 0) {
 				it->second.push_back(c);
 				continue;
 			}
-			if (moves && (last > s || next == asked.end()
+			if (fact.moves && (fact.last > s || next == asked.end()
 				|| next->first != s + 1)) return std::nullopt;
 			// what reads fixed steps alone is asked at the last of them
-			const int_t at = moves ? s : last;
+			const int_t at = fact.moves ? s : fact.last;
 			if (at < start) return std::nullopt;
-			subtree_map<node, tref> back;
-			for (tref v : reads(c)) if (is_io_initial<node>(v))
-				back.emplace(v, read_steps_back<node>(v,
-					at - get_io_time_point<node>(v)));
-			asked[at].push_back(rewriter::replace<node>(c, back));
+			asked[at].push_back(fact.read_from_step(at, read_steps_back<node>));
 		}
 	}
 	std::vector<asked_steps> out;
