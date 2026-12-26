@@ -304,6 +304,23 @@ std::string function_error(tref n) {
 
 namespace detail {
 
+/// Preserve the original node when all its children stay. While linking,
+/// construction hooks must leave the spelling of the text alone.
+template <NodeType node, bool Raw = true, typename Fn>
+tref map_children(tref n, Fn&& fn, bool keep_first = false) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	trefs ch;
+	bool same = true;
+	for (tref c : t.children()) {
+		ch.push_back(keep_first && ch.empty() ? c : fn(c));
+		same = same && ch.back() == c;
+	}
+	if (same) return n;
+	if constexpr (Raw) return tau::get_raw(t.value, ch.data(), ch.size());
+	else return tau::get(t.value, ch);
+}
+
 /// @p n, before its functions are linked, with the name @p now in place of
 /// @p old, of a variable or of what is applied, where it is not bound again.
 template <NodeType node>
@@ -317,13 +334,7 @@ tref with_name(tref n, const std::string& old, const std::string& now) {
 	if (is_logical_or_functional_quant<node>(n) && tau::get(t.first()).is(tau::variable)
 		&& tau::get(t.first()).child_is(tau::var_name)
 		&& tau::get(t.first())[0].get_string() == old) return n;
-	trefs ch;
-	bool same = true;
-	for (tref c : t.children()) {
-		ch.push_back(with_name<node>(c, old, now));
-		same = same && ch.back() == c;
-	}
-	return same ? n : tau::get_raw(t.value, ch.data(), ch.size());
+	return map_children<node>(n, [&](tref c) { return with_name<node>(c, old, now); });
 }
 
 template <NodeType node>
@@ -792,11 +803,10 @@ struct linker : function_syntax<node> {
 		}
 		if (tref apart = binder_apart(t, z); apart != t) return at(apart, d, z);
 		const bool binds = enter_term_quantifier(c);
-		trefs ch;
-		for (tref x : c.children())
-			ch.push_back(tau::get(x).is(tau::bf) ? at(x, d, z) : x);
+		tref value = map_children<node>(c.get(), [&](tref x) {
+			return tau::get(x).is(tau::bf) ? at(x, d, z) : x; });
 		if (binds) scope.pop_back();
-		return rebuilt(t, { rebuilt(c.get(), ch) });
+		return rebuilt(t, { value });
 	}
 	/// The term @p t, a `fall x u` or `fex x u` whose variable has a name that one
 	/// of the arguments @p z uses, with another name for it; any other term as it
@@ -1021,41 +1031,34 @@ struct linker : function_syntax<node> {
 			scope.pop_back();
 			return rebuilt(n, { v, body });
 		}
+		auto child = [this](tref c) { return rec(c); };
 		if (t.is(tau::application)) {
 			// A stored application is linked already. Its arguments may
 			// still hold calls that solve reads as functions.
-			trefs ch;
-			for (tref c : t.children()) {
-				if (!tau::get(c).is(tau::ref_args)) { ch.push_back(c); continue; }
-				trefs args;
-				for (tref a : tau::get(c).children())
-					args.push_back(args.empty() ? a : rec(a)); // the function
-				ch.push_back(rebuilt(c, args));
-			}
-			return rebuilt(n, ch);
+			return map_children<node>(n, [&](tref c) {
+				return tau::get(c).is(tau::ref_args)
+					? map_children<node>(c, child, true) : c; });
 		}
 		if (t.is(tau::cli)) {
 			// A command knows the definitions that stand before it.
-			trefs ch;
-			for (tref c : t.children()) {
-				ch.push_back(rec(c));
+			return map_children<node>(n, [&](tref c) {
+				tref r = rec(c);
 				const auto& command = tau::get(c);
 				if (command.find_top(is<node, tau::reset_cmd>)) defined.clear();
 				else if (tref d = command.find_top(is<node, tau::def_rr_cmd>); d)
 					if (tref rel = tau::get(d).find_top(
 						is<node, tau::rec_relation>); rel)
 							define(tau::get(rel).first());
-			}
-			return rebuilt(n, ch);
+				return r;
+			});
 		}
 		if (t.is(tau::spec)) {
 			// A specification sees all its definitions, in any order.
 			auto outside = defined;
 			for (tref head : stated_heads<node>(n)) define(head);
-			trefs ch;
-			for (tref c : t.children()) ch.push_back(rec(c));
+			tref r = map_children<node>(n, child);
 			defined = std::move(outside);
-			return rebuilt(n, ch);
+			return r;
 		}
 		if (t.is(tau::rec_relation)) {
 			// a parameter is an element
@@ -1069,21 +1072,18 @@ struct linker : function_syntax<node> {
 			// a type over functions in the head is refused
 			for (tref x : tau::get(t.first()).select_all(is<node, tau::type>))
 				rec(x);
-			trefs ch{ t.first() };
-			for (size_t i = 1; i < t.children_size(); ++i)
-				ch.push_back(rec(t.child(i)));
+			tref r = map_children<node>(n, child, true);
 			scope.resize(outside);
-			return rebuilt(n, ch);
+			return r;
 		}
 		if (t.is(tau::solve_cmd)) {
 			tref options = t.find_top(is<node, tau::solve_options>);
 			option = options ? tau::get(options).find_top(is<node, tau::type>)
 				: nullptr;
-			trefs ch;
-			for (tref c : t.children())
-				ch.push_back(tau::get(c).is(tau::wff) ? expression(c, true) : rec(c));
+			tref r = map_children<node>(n, [&](tref c) {
+				return tau::get(c).is(tau::wff) ? expression(c, true) : rec(c); });
 			option = nullptr;
-			return rebuilt(n, ch);
+			return r;
 		}
 		// `type F = bf<sbf>[1->1]` names a type of functions
 		if (t.is(tau::type_def) && !t.find_top(is<node, tau::tuple>)) return n;
@@ -1091,10 +1091,7 @@ struct linker : function_syntax<node> {
 			+ type_text(n) + " is for the functions of ex and all: a stream, a "
 			"definition or a member of a tuple over functions is not supported "
 			"yet");
-		if (!t.has_child()) return n;
-		trefs ch;
-		for (tref c : t.children()) ch.push_back(rec(c));
-		return rebuilt(n, ch);
+		return t.has_child() ? map_children<node>(n, child) : n;
 	}
 
 	/// The definition with the head @p head is known from here on.

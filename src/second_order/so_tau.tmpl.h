@@ -1022,12 +1022,7 @@ result<tref> eliminate_functions(tref phi) {
 			auto e = detail::eliminate_in<node>(n, names);
 			if (e.has_value()) out = e.value();
 			r.merge(std::move(e));
-		} else {
-			trefs ch;
-			for (tref c : t.children()) ch.push_back(rec(c));
-			if (!std::ranges::equal(ch, t.get_children()))
-				out = tau::get(t.value, ch);
-		}
+		} else out = detail::map_children<node, false>(n, rec);
 		memo.emplace(tau::trim_right_sibling(n), out);
 		return out;
 	};
