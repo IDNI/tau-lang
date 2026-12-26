@@ -3552,7 +3552,11 @@ For a free element, write the type on the first application, as in
 same value. You can use the answer of `qelim` as a formula. When two
 conditions on a free element supply different numbers of arguments,
 the remaining letters keep their values. For example, `a:sbf(0)` has the
-same value as `a:sbf(0, {x2}:sbf)`.
+same value as `a:sbf(0, {x2}:sbf)`. A parameter of a definition and the variable of
+`fex` or `fall` take no arguments: there `a(0)`, `a:sbf(0)` and `(a:sbf)(0)` are
+refused, and none of them is read as a product. For a name that has a definition,
+`a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is the
+product, as above, and it is refused where `a` is applied as well.
 
 | Command | Condition or answer |
 |---|---|

@@ -478,12 +478,14 @@ struct linker : function_syntax<node> {
 
 	/// The one-argument spelling a:sbf(t) is parsed as an adjacent
 	/// product. With several arguments the parser gives a typed call.
+	/// A constant <:c> takes no arguments: (<:c>:sbf)(t) is a product.
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
 			|| !c[0].child_is(tau::variable)) return nullptr;
 		const tref v = c[0].first(), type = annotation(v);
 		return type && tau::get(type).get_string() == "sbf"
-			&& !has_parameter(type) ? v : nullptr;
+			&& !has_parameter(type)
+			&& !tau::get(v).child_is(tau::uconst_name) ? v : nullptr;
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
@@ -573,6 +575,26 @@ struct linker : function_syntax<node> {
 			s = (s.empty() ? "bf" : "bf<" + s + ">") + function_arity(*i);
 		return s;
 	}
+	/// Does the name with the entry @p e take arguments? This one place answers it
+	/// for a(0), a:sbf(0), (a:sbf)(0) and a:sbf(0,1), and gives the error where it
+	/// takes none, for the plain a(0) only when @p writing. @p typed is the name
+	/// with the type written where it is applied, or nullptr.
+	bool takes_arguments(const entry* e, tref typed, bool writing) {
+		if (typed) {
+			tref type = annotation(typed);
+			if (!is_function_type(type) && tau::get(type).get_string() != "sbf")
+				fail(text(typed) + " is an element, applied to arguments");
+			else if (!e) fail(has_definition(name_of(typed)));
+			else check_use(*e, type);
+		}
+		if (!e || e->open) return false;
+		if (e->dims.empty() && writing)
+			fail(e->name + " is an element here" + (e->type ? " of type "
+				+ type_text(e->type) : "") + ", but it is applied to arguments: a "
+				"function " + (e->free ? "has" : "is bound by ex or all, with")
+				+ " a type as in " + e->name + ":bf<sbf>[1->1]");
+		return !e->dims.empty();
+	}
 	/// A bf_ref is a value of an operator (including composition), a
 	/// function application or an ordinary call. A bound element shadows
 	/// even a definition with the same name.
@@ -584,21 +606,8 @@ struct linker : function_syntax<node> {
 		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
 		if (!plain_call_args<node>(c.first())) return {};
 		const entry* e = lookup(c[0][0].get_string());
-		if (c.children_size() > 1 && c[1].is(tau::variable)) {
-			tref type = annotation(c.second());
-			if (!is_function_type(type) && tau::get(type).get_string() != "sbf")
-				fail(text(c.second()) + " is an element, applied to arguments");
-			else if (!e) fail(has_definition(name_of(c.second())));
-			else check_use(*e, type);
-		}
-		if (!e || e->open) return {};
-		if (e->dims.empty()) {
-			if (writing) fail(e->name + " is an element here" + (e->type ? " of type "
-				+ type_text(e->type) : "") + ", but it is applied to arguments: a "
-				"function " + (e->free ? "has" : "is bound by ex or all, with")
-				+ " a type as in " + e->name + ":bf<sbf>[1->1]");
-			return {};
-		}
+		const bool typed = c.children_size() > 1 && c[1].is(tau::variable);
+		if (!takes_arguments(e, typed ? c.second() : nullptr, writing)) return {};
 		if (e->dims.size() != 1) return { e };
 		// type_of can push a binder and move the entries of scope.
 		const size_t i = static_cast<size_t>(e - scope.data());
@@ -764,11 +773,10 @@ struct linker : function_syntax<node> {
 		}
 		// a product written like an application of its first factor
 		if (c.is(tau::bf_and) && c.value.data) {
-			if (tref v = applied_element(c)) {
-				const entry* e = lookup(name_of(v));
-				if ((e && e->letters) || tau::get(v).child_is(tau::io_var))
-					return applied_at(t, { 1 }, d, z);
-			}
+			if (tref v = applied_element(c))
+				return tau::get(v).child_is(tau::io_var)
+					|| takes_arguments(lookup(name_of(v)), v, true)
+						? applied_at(t, { 1 }, d, z) : t;
 			const dims_t f = applied_term(c);
 			if (const entry* e = sbf_in<sbf_kind::letters>(c.first())) {
 				fail(e->name + " is an element that is also applied, so a "
@@ -830,8 +838,9 @@ struct linker : function_syntax<node> {
 			if constexpr (What == sbf_kind::letters) return e && e->letters ? e : nullptr;
 			return e && e->bits && e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
 		}
-		if constexpr (What == sbf_kind::bits)
+		if constexpr (What == sbf_kind::bits) {
 			if (!applied_term(c).empty()) return sbf_in<What>(c.first(), used + 1);
+		} else if (applied_element(c)) return nullptr; // a call too
 		const bool binds = What == sbf_kind::bits ? is_logical_or_functional_quant<node>(c.get())
 			: is_functional_quantifier<node>(c.get());
 		const std::string bound = binds ? name_of(c.first()) : "";

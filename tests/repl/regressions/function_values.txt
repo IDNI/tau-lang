@@ -40,6 +40,64 @@ typed_stream_applied_has_no_first_letter
 	right F
 	> sat G o1[t]:sbf(0) = {x1}:sbf
 
+# A parameter takes no arguments. Read as the product 1 & 0 the answer was T; the
+# value of 1 at 0 is 1.
+typed_parameter_applied_is_no_product
+	right refused
+	right text a is an element here of type sbf, but it is applied
+	> p(a:sbf) := a:sbf(0) = 0
+	> valid p(1)
+
+typed_parameter_in_a_parenthesis_applied_is_no_product
+	right refused
+	right text a is an element here of type sbf, but it is applied
+	> p(a:sbf) := (a:sbf)(0) = 0
+	> valid p(1)
+
+plain_parameter_applied_is_refused
+	right refused
+	right text a is an element here of type sbf, but it is applied
+	> p(a:sbf) := a(0) = 0
+	> valid p(1)
+
+# The union of the values at 0 of all elements is 1, the one of the products x & 0 is 0.
+typed_variable_of_fex_applied_is_no_product
+	right refused
+	right text x is an element here[^\n]*, but it is applied
+	> valid (fex x:sbf x:sbf(0)) = 1
+
+# Here a(0) is the call of the definition, 0 = 0.
+typed_name_with_a_definition_applied_is_no_product
+	right refused
+	right text a has a definition
+	> a(x:sbf) := x = 0
+	> valid a:sbf(0) = 0
+
+# A constant <:c> takes no arguments: behind it a parenthesis is a factor.
+constant_in_a_parenthesis_before_a_parenthesis_is_a_factor
+	right T
+	> valid all x:sbf (<:c>:sbf)(x) = <:c> & x
+
+# The value a(0) is an element, and a parenthesis behind an element is a factor.
+value_of_an_applied_element_before_a_parenthesis_is_a_factor
+	right T
+	> valid all a:sbf all b:sbf ((a(0)(b) = 0) <-> (a(0) & b = 0))
+
+value_of_a_typed_applied_element_before_a_parenthesis_is_a_factor
+	right T
+	> valid all a:sbf all b:sbf ((a:sbf(0)(b) = 0) <-> (a(0) & b = 0))
+
+# With b = 0 the product is 0, whatever a(0) is.
+factor_behind_the_value_of_an_applied_element_counts
+	right F
+	> valid all a:sbf all b:sbf ((a:sbf(0)(b) = 0) <-> (a(0) = 0))
+
+# The option and the type written behind x differ: the message says how to write it.
+option_against_the_type_of_a_name_before_a_parenthesis
+	right refused
+	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
+	> solve --bv[8] x:bv[16](y) = 0
+
 # An element that is not of sbf has no arguments: this is the product.
 typed_bitvector_before_a_parenthesis_is_a_factor
 	right T
