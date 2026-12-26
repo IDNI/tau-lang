@@ -294,11 +294,12 @@ struct operator_syntax : function_syntax<node> {
 		return tau::get(tau::wff, tau::get(nt, a, b)); }
 	static tref both(tref a, tref b) {
 		return a ? make(tau::wff_and, a, b) : b; }
-	static tref variable(const std::string& name, tref type = nullptr) {
-		trefs ch{ tau::build_var_name(name) };
-		if (type) ch.push_back(tau::get(tau::typed, type));
-		return tau::get(tau::variable, ch);
+	static tref variable(tref name, tref type) {
+		return type ? tau::get(tau::variable, name, tau::get(tau::typed, type))
+			: tau::get(tau::variable, name);
 	}
+	static tref variable(const std::string& name, tref type = nullptr) {
+		return variable(tau::build_var_name(name), type); }
 	static tref call(const std::string& name, const trefs& args) {
 		return bf(tau::get(tau::bf_ref, tau::build_ref(name, args))); }
 	static bool is_semantic(tref n) {
@@ -358,20 +359,17 @@ struct constant_operator_pass : operator_syntax<node> {
 	typename tau::facts_place place = tau::facts_place::refused;
 
 	static std::string shown(const std::string& name) { return "<" + name + ">"; }
-	static tref constant_term(const std::string& name, tref type) {
-		trefs ch{ tau::get(tau::uconst_name, name) };
-		if (type) ch.push_back(tau::get(tau::typed, type));
-		return bf(tau::get(tau::variable, ch));
-	}
 	/// The names bound around the term being read.
 	std::multiset<std::string> bound;
 	operator_definitions<node> defs;
 
 	/// The kinds and the algebras that the constants applied in @p n are written
 	/// with.
-	void read_kinds(tref n) {
+	bool read_kinds(tref n) {
 		constants.clear();
 		const trefs calls = tau::get(n).select_all(is<node, tau::op_call>);
+		// A text inside braces can mention an outer constant without applying it.
+		if (calls.empty()) return operator_constants::any_outside();
 		for (tref x : calls) {
 			if (!tau::get(x).child_is(tau::uconst_name)) continue;
 			tref type = annotation(x);
@@ -402,6 +400,7 @@ struct constant_operator_pass : operator_syntax<node> {
 					if (tau::get(s).is(tau::subtype) && tau::get(s).has_child())
 						k.atoms = tau::get(s)[0].get_num();
 		}
+		if (constants.empty()) return true; // products and complemented calls
 		for (tref x : calls) if (tref type = annotation(x);
 			tau::get(x).child_is(tau::uconst_name) && type
 			&& base::operator_name(type).empty()
@@ -411,6 +410,7 @@ struct constant_operator_pass : operator_syntax<node> {
 					+ " as well, which is not that of an operator");
 		if (auto* o = operator_constants::in_force; o)
 			for (const auto& [name, k] : constants) o->names.insert(name);
+		return true;
 	}
 
 	/// @p n without the constants that are applied: a constant followed by a
@@ -444,22 +444,20 @@ struct constant_operator_pass : operator_syntax<node> {
 		tref call = t.first();
 		for (; tau::get(call).is(tau::op_comp); ++complements)
 			call = tau::get(call).first();
-		auto complemented = [&complements](tref y) {
-			for (size_t i = 0; i < complements; ++i)
-				y = bf(tau::get(tau::bf_neg, y));
-			return y;
-		};
 		const auto& c = tau::get(call);
 		trefs ch;
 		for (tref y : c.children()) ch.push_back(replaced(y));
-		if (!c.child_is(tau::uconst_name))
-			return complemented(bf(rebuilt(call, ch)));
-		tref arg = ch.back();
-		if (auto k = constants.find(c[0].get_string()); k != constants.end())
-			return complemented(value(n, k->first, k->second, arg));
-		ch.pop_back();
-		return term(tau::bf_and, bf(tau::get(tau::variable, ch)),
-			complemented(arg));
+		tref y = ch.back(), factor = nullptr;
+		if (!c.child_is(tau::uconst_name)) y = bf(rebuilt(call, ch));
+		else if (auto k = constants.find(c[0].get_string()); k != constants.end())
+			y = value(n, k->first, k->second, y);
+		else {
+			// In a product the primes belong to the parenthesized factor.
+			ch.pop_back();
+			factor = bf(tau::get(tau::variable, ch));
+		}
+		for (; complements; --complements) y = bf(tau::get(tau::bf_neg, y));
+		return factor ? term(tau::bf_and, factor, y) : y;
 	}
 
 	/// The constant that is the value of @p k at @p arg, named after it.
@@ -472,7 +470,8 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (of.size() > 40 || of.find('.') != std::string::npos)
 			of = std::to_string(k.at.size() + 1);
 		while (!k.names.insert(of).second) of += "_";
-		k.at.emplace_back(arg, constant_term(name + "(" + of + ")", k.range));
+		tref v = tau::get(tau::uconst_name, name + "(" + of + ")");
+		k.at.emplace_back(arg, bf(variable(v, k.range)));
 		return k.at.back().second;
 	}
 	/// Does a definition that @p n calls, or one that this calls, read a stream or
@@ -506,26 +505,26 @@ struct constant_operator_pass : operator_syntax<node> {
 					tau::get(tau::source, bits), tau::get(tau::typed, k.domain)));
 				named_value(name, k, p, bits);
 			}
-			auto pair = [](const auto& a) {
-				return tau::get(tau::op_pair, a.first, a.second); };
 			auto applied = [&](const trefs& pairs) {
 				return bf(tau::get(tau::op_call,
 					tau::get(tau::step_op, pairs), arg)); };
+			// An xhemi takes the ring sum of the values at the atoms in the argument.
+			const bool ring = k.op == apply_xhemi;
 			trefs pairs;
-			for (const auto& a : k.at) pairs.push_back(pair(a));
-			if (k.op != apply_xhemi) return applied(pairs);
-			// the ring sum of the values at the atoms in the argument
 			tref sum = nullptr;
-			for (tref p : pairs) sum = sum
-				? term(tau::bf_xor, sum, applied({ p })) : applied({ p });
-			return sum;
+			for (auto [x, y] : k.at) {
+				tref p = tau::get(tau::op_pair, x, y);
+				if (!ring) pairs.push_back(p);
+				else sum = sum ? term(tau::bf_xor, sum, applied({ p })) : applied({ p });
+			}
+			return sum ? sum : applied(pairs);
 		}
+		auto finite = [&] { return "unless the algebra of the arguments is "
+			"finite and written, as in " + shown(name) + ":hemi<bv[4],sbf>(x)"; };
 		if (base::can_lack_value(arg)) {
 			fail("the operator " + shown(name) + " is applied in " + text(t)
 				+ " to an argument with a division, a remainder or a cast, "
-				"which can have no value. That is not supported yet, unless "
-				"the algebra of the arguments is finite and written, as in "
-				+ shown(name) + ":hemi<bv[4],sbf>(x)");
+				"which can have no value. That is not supported yet, " + finite());
 			return t;
 		}
 		if (tref v = tau::get(arg).find_top([this](tref x) {
@@ -533,20 +532,18 @@ struct constant_operator_pass : operator_syntax<node> {
 			return (y.is(tau::variable) && !y.child_is(tau::uconst_name))
 				|| (y.is(tau::sym) && bound.contains(y.get_string())); }))
 		{
-			const std::string finite = "unless the algebra of the arguments is "
-				"finite and written, as in " + shown(name) + ":hemi<bv[4],sbf>(x)";
 			fail(tau::get(v).child_is(tau::io_var)
 				? "the operator " + shown(name) + " is one for all time steps "
 					"and is applied to the stream value " + text(v) + ". "
 					"Specifications of this kind are undecidable in general, "
-					+ finite + ". An operator chosen at each step is written "
+					+ finite() + ". An operator chosen at each step is written "
 					"always (ex h:hemi ...)"
 				: "the operator " + shown(name) + " is applied to an argument "
 					"with the variable " + (tau::get(v).is(tau::sym)
 						? tau::get(v).get_string() : text(v))
 					+ ", in " + text(t) + ". A "
 					"formula is supported together with its negation, and "
-					"formulas of this shape are undecidable in general, " + finite
+					"formulas of this shape are undecidable in general, " + finite()
 					+ ". Bind the operator, ex h:hemi ..., or take a constant in "
 					"place of the variable");
 			return t;
@@ -556,8 +553,7 @@ struct constant_operator_pass : operator_syntax<node> {
 				+ " to a call whose definition reads a stream, or a variable "
 				"that is not one of its parameters. The operator is one for the "
 				"whole specification, and its argument has to be given with it, "
-				"unless the algebra of the arguments is finite and written, as "
-				"in " + shown(name) + ":hemi<bv[4],sbf>(x)");
+				+ finite());
 			return t;
 		}
 		for (const auto& [a, y] : k.at) if (tau::subtree_equals(a, arg)) return y;
@@ -618,9 +614,11 @@ struct constant_operator_pass : operator_syntax<node> {
 	/// valid, a conjunct of any other formula.
 	tref with_facts(tref n, bool premise) {
 		tref facts = nullptr;
-		const std::string some = constants.empty() ? "" : free_name(n);
-		for (const auto& [name, k] : constants)
+		std::string some;
+		for (const auto& [name, k] : constants) {
+			if (!k.atoms && some.empty()) some = free_name(n);
 			if (tref f = fact(k, some); f) facts = both(facts, f);
+		}
 		if (!facts) return n;
 		bool placed = false;
 		// the formula first: it tells the types of the constants
@@ -647,15 +645,16 @@ struct constant_operator_pass : operator_syntax<node> {
 		const auto& t = tau::get(n);
 		if (t.is(tau::cli) || t.is(tau::cli_command))
 			return map_children<node>(n, [this](tref c) { return run(c); });
-		read_kinds(n);
+		if (!read_kinds(n)) return n;
+		if (constants.empty()) return replaced(n);
 		if (takes_facts(n))
 			return with_facts(replaced(n), t.is(tau::valid_cmd));
 		if (place != tau::facts_place::refused && !in_definition(n)
 			&& (t.is(tau::wff) || t.is(tau::fm_or_term) || t.is(tau::spec)))
 				return with_facts(replaced(n),
 					place == tau::facts_place::premise);
-		if (!constants.empty()) fail("the operator "
-			+ shown(constants.begin()->first) + " is a constant. What is known of "
+		fail("the operator " + shown(constants.begin()->first)
+			+ " is a constant. What is known of "
 			"it concerns the whole specification, so it is supported in the "
 			"formula of a specification that is run and of the commands sat, "
 			"unsat, valid, realizable, unrealizable, explain, run and solve, not "
