@@ -62,7 +62,7 @@ bool wins(const char* spec, int_t start_time = 0) {
 		const tref opposite = ltl_finite_routing()
 			? fr::environment_specification_over_finite_traces<node_t>(fm)
 			: fr::environment_specification<node_t>(fm);
-		const infinite_traces_scope infinite;
+		const fr::infinite_traces_scope infinite;
 		const auto other = fr::play<node_t>(opposite, 0, nullptr, false);
 		REQUIRE(other.has_value());
 		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
