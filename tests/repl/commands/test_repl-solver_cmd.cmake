@@ -141,11 +141,10 @@ add_repl_test(solver_cmd-unguarded_parameter_block_still_constrains
 	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
 	REQUIRES qlt ltlsynt)
 # Control: the second path bounds c without fixing it, so no path is
-# specialized. The greatest is (5, 1); the solver may still give no
-# answer here, but never the smaller (1, 5).
+# specialized. The greatest is (5, 1), not the smaller (1, 5).
 add_repl_test(solver_cmd-unguarded_parameter_not_fixed_on_a_path
 	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> <= {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
-	"x := \\{ 5 \\}:qlt|UNKNOWN|no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	"x := \\{ 5 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|no solution|Assertion|Segmentation"
 	REQUIRES qlt ltlsynt)
 # No greatest solution over several types is said in the words of any other

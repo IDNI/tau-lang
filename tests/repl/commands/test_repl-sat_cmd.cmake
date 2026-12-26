@@ -868,7 +868,7 @@ add_repl_test(sat_cmd-block_condition_bv_nonempty_for_some_values_unknown
 # a sometimes that needs c != 0 has no program for c = 0
 add_repl_test(sat_cmd-block_condition_sometimes_nonempty_for_some_values_unknown
 	"sat { sometimes (o1[t]:sbf = <:c>:sbf && o1[t]:sbf != 0) }:tau != 0 && <:c>:sbf = 0"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: F" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
 # Blocks that need the value fixed over time: a read at the current step
 # cannot show them nonempty for every value, the read at step 0 does (T on

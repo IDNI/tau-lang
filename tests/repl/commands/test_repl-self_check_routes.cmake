@@ -7,18 +7,11 @@
 # specification answered without a run. A verdict decided part by part was
 # checked on a run of the parts, while `run` played the whole.
 #
-# Each case asks the verdict and then runs the specification, and accepts
-# the two consistent outcomes: the internal error of the check, Tau
-# contradicting itself, naming the step (or the program that cannot be
-# built), then a run that stops (or is refused); or the verdict, then a run
-# that takes every step. The specifications have goals that read
-# an output two steps back; on devel their run stops on the Mealy route
-# (a node table of 16 nodes, TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
-# tests, caps the data game, which plays them otherwise), so they take the
-# first outcome. The start-at-zero cutover
-# fixes that runner fault, and there they take the second. The fail pattern
-# rejects the inconsistent pairs: a verdict beside a run that stops (the old
-# answer), and the internal error beside a run that takes every step.
+# Each case asks the verdict and then runs the specification: the verdict has
+# to hold and the run to take every step. The specifications have goals that
+# read an output two steps back, on which the run once stopped. A node table
+# of 16 nodes (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests) caps the data
+# game, which decides them otherwise.
 #
 
 include(add_repl_test)
@@ -27,14 +20,14 @@ include(add_repl_test)
 tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
 
 set(_self_check_routes_goals "G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)")
-set(_self_check_routes_fail "%1: T\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: F|ssert|Segmentation|Aborted")
+set(_self_check_routes_fail "contradicts itself|found no solution|%1: F|ssert|Segmentation|Aborted")
 
 # `sat` decides a temporal specification through the realizability
 # pipeline, and its T is checked as `realizable`'s is. Before: %1: T, then
 # the run stops at step 1.
 add_repl_test(self_check_routes-sat
 	"sat ${_self_check_routes_goals}. run 6 steps ${_self_check_routes_goals}."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
@@ -43,9 +36,9 @@ add_repl_test(self_check_routes-sat
 # Before: %1: F, then the run stops at step 1.
 add_repl_test(self_check_routes-unsat
 	"unsat ${_self_check_routes_goals}. run 6 steps ${_self_check_routes_goals}."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
+	"%1: F\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
-	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
+	FAIL_REGEX "contradicts itself|found no solution|%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 
@@ -54,7 +47,7 @@ add_repl_test(self_check_routes-unsat
 # realizability verdict, gave F). The run is ψ's, as above.
 add_repl_test(self_check_routes-semantic_complement
 	"realizable -(${_self_check_routes_goals}). run 6 steps ${_self_check_routes_goals}."
-	"%1: T\n.*(Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|o1\\[5\\] := )"
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
@@ -66,8 +59,8 @@ add_repl_test(self_check_routes-semantic_complement
 # refused.
 add_repl_test(self_check_routes-sat_fallback
 	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8])). run 3 steps F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8]))."
-	"Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*Tau specification is not executable|%1: T\n.*o1\\[2\\] := "
-	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	"%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "contradicts itself|not executable|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
 # An input-free specification the LTL pipeline gives no verdict for: a
@@ -108,19 +101,17 @@ add_repl_test(self_check_routes-over_a_constant_data_game_decides_sat
 set(_self_check_routes_pairs "${_self_check_routes_goals} && G F(o2[t]:sbf = {a}:sbf) && G F(o2[t-2]:sbf = {b}:sbf) && G F(o3[t]:sbf = {a}:sbf) && G F(o3[t-2]:sbf = {b}:sbf) && G F(o4[t]:sbf = {a}:sbf) && G F(o4[t-2]:sbf = {b}:sbf) && G F(o5[t]:sbf = {a}:sbf) && G F(o5[t-2]:sbf = {b}:sbf)")
 add_repl_test(self_check_routes-split_verdict
 	"realizable ${_self_check_routes_pairs}. run 6 steps ${_self_check_routes_pairs}."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=64
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 
 # A part with no data-game strategy (o1's, under a cap of 16 nodes) makes
-# `run` play the whole, and the check runs the whole too: the internal
-# error, then the run stops at step 1, before and after (before, the check
-# of the parts stopped on o1's part).
+# `run` play the whole, and the check runs the whole too.
 set(_self_check_routes_parts "${_self_check_routes_goals} && G F(o2[t]:sbf = {a}:sbf) && G F(o3[t]:sbf = {a}:sbf) && G F(o4[t]:sbf = {a}:sbf) && G F(o5[t]:sbf = {a}:sbf) && G F(o6[t]:sbf = {a}:sbf) && G F(o7[t]:sbf = {a}:sbf) && G F(o8[t]:sbf = {a}:sbf)")
 add_repl_test(self_check_routes-split_verdict_part_without_data_game
 	"realizable ${_self_check_routes_parts}. run 6 steps ${_self_check_routes_parts}."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)

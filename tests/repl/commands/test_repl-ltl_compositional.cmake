@@ -61,7 +61,7 @@ add_repl_test(ltl_compositional-small_node_table_whole_decides
 # parts that share a constant are decided together
 add_repl_test(ltl_compositional-shared_constant_keeps_parts_together
 	"realizable (G (o1[t]:qlt > {a}:qlt)) && (F (o1[t]:qlt < {b}:qlt)) && (G (o2[t]:qlt > {b}:qlt)) && (F (o2[t]:qlt < {a}:qlt))"
-	"UNKNOWN|: F" FAIL_REGEX "ltl_compositional_parts|: T"
+	": F" FAIL_REGEX "ltl_compositional_parts|: T"
 	${_comp} REQUIRES ltlsynt qlt)
 
 # What is chosen once for all joins the parts that name it: a constant, an operator,

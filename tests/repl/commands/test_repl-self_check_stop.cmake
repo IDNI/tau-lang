@@ -8,17 +8,11 @@
 # the check read the clauses over the steps taken, found none violated, and
 # the verdict stayed T while `run` of the same specification stopped.
 #
-# Each stop case asks the verdict and then runs the specification, and
-# accepts the two consistent outcomes: the internal error naming the step,
-# then a run that stops ("Step provider found no solution"), or T and a run
-# that takes every step. The specifications have goals that read an output two or three steps
-# back; on devel their run stops on the Mealy route (a node table of 16
-# nodes, TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests, caps the data
-# game, which plays the small ones otherwise), so they take
-# the first outcome. A later change that starts every clause at step 0
-# fixes that runner fault, and there they take the second. The fail
-# pattern rejects the inconsistent pairs: T beside a run that stops (the old
-# answer), and the internal error beside a run that takes every step.
+# Each stop case asks the verdict and then runs the specification: the verdict
+# has to hold and the run to take every step. The specifications have goals
+# that read an output two or three steps back, on which the run once stopped.
+# A node table of 16 nodes (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests)
+# caps the data game, which decides the small ones otherwise.
 #
 
 include(add_repl_test)
@@ -26,20 +20,20 @@ include(add_repl_test)
 # These cases are about the LTL pipeline.
 tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
 
-set(_self_check_stop_fail "%1: T\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: F|ssert|Segmentation|Aborted")
+set(_self_check_stop_fail "contradicts itself|found no solution|%1: F|ssert|Segmentation|Aborted")
 
 # Four goals, one reading two steps back; the data game does not decide it,
 # so no cap is needed. Before: %1: T, then the run stops at step 1.
 add_repl_test(self_check_stop-four_goals_two_back
 	"realizable G F(o1[t]:sbf = {a}:sbf && o1[t-2]:sbf = {b}:sbf) && G F(o1[t]:sbf = {c}:sbf) && G F(o1[t]:sbf = {d}:sbf) && G F(o1[t]:sbf = {e}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf && o1[t-2]:sbf = {b}:sbf) && G F(o1[t]:sbf = {c}:sbf) && G F(o1[t]:sbf = {d}:sbf) && G F(o1[t]:sbf = {e}:sbf)."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
 
 # The smallest form. Before: %1: T, then the run stops at step 1.
 add_repl_test(self_check_stop-two_back
 	"realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
@@ -48,7 +42,7 @@ add_repl_test(self_check_stop-two_back
 # run stops at step 2.
 add_repl_test(self_check_stop-three_back
 	"realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-3]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-3]:sbf = {b}:sbf)."
-	"Tau contradicts itself: [^\n]*could not run step 2: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
@@ -56,7 +50,7 @@ add_repl_test(self_check_stop-three_back
 # The same on bv. Before: %1: T, then the run stops at step 1.
 add_repl_test(self_check_stop-two_back_bv
 	"realizable G F(o1[t]:bv[2] = {3}:bv[2]) && G F(o1[t-2]:bv[2] = {1}:bv[2]). run 6 steps G F(o1[t]:bv[2] = {3}:bv[2]) && G F(o1[t-2]:bv[2] = {1}:bv[2])."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
@@ -65,9 +59,9 @@ add_repl_test(self_check_stop-two_back_bv
 # stays one. Before: %1: F, then the run stops at step 1.
 add_repl_test(self_check_stop-unrealizable_cmd
 	"unrealizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
+	"%1: F\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
-	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
+	FAIL_REGEX "%1: F\n.*found no solution|contradicts itself|%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 # A set of programs is decided by `realizable` of its compiled formula, so it
@@ -76,7 +70,7 @@ add_repl_test(self_check_stop-unrealizable_cmd
 # it.)
 add_repl_test(self_check_stop-program_set
 	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
+	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
@@ -86,9 +80,9 @@ add_repl_test(self_check_stop-program_set
 # the run stops at step 1.
 add_repl_test(self_check_stop-unrealizable_core
 	"unrealizable_core G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|\nrealizable\n.*o1\\[5\\] := "
+	"\nrealizable\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
-	FAIL_REGEX "\nrealizable\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |unrealizable core:|ssert|Segmentation|Aborted"
+	FAIL_REGEX "\nrealizable\n.*found no solution|contradicts itself|unrealizable core:|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 # Controls, the same before and after. One step back: the run takes every
@@ -135,8 +129,8 @@ add_repl_test(self_check_stop-qlt_input_takes_points
 # Before: %1: T, then the run stops at step 0.
 add_repl_test(self_check_stop-witness_past_the_rationals
 	"realizable F(o1[t]:qlt > {9223372036854775807}:qlt). run 3 steps F(o1[t]:qlt > {9223372036854775807}:qlt)."
-	"Tau contradicts itself: [^\n]*could not run step 0: [^\n]+\n.*found no solution|%1: T\n.*o1\\[2\\] := "
-	FAIL_REGEX "%1: T\n.*found no solution|could not run step [0-9]+: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	"%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "%1: T\n.*found no solution|contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 # A program the check cannot build at all: the check cannot start, which
@@ -148,8 +142,8 @@ add_repl_test(self_check_stop-witness_past_the_rationals
 # that takes every step. Before: %1: T, then the run is refused.
 add_repl_test(self_check_stop-program_not_made
 	"realizable (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1))). run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))."
-	"Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*Tau specification is not executable|%1: T\n.*o1\\[2\\] := "
-	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	"%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "%1: T\n.*not executable|contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A win of the hidden testers (README "Past over future in `run`"): the

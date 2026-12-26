@@ -118,7 +118,7 @@ add_repl_test(ltl_temporal-top_level_trigger_step_0_sat
 	": T" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-top_level_trigger_step_0_run
 	"run 3 steps (o2[t+1]:bv[1] = 1) T (o1[t+1]:bv[1] = 1 && o1[t]:bv[1] = 0)"
-	"not supported yet|o1\\[1\\] := 1"
+	"o1\\[1\\] := 1"
 	FAIL_REGEX "unsat|unrealizable|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # under always it is the invariant no trace gives
 add_repl_test(ltl_temporal-always_trigger_invariant_sat

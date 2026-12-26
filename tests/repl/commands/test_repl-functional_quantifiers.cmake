@@ -65,7 +65,7 @@ foreach(_pre false true)
 endforeach()
 # x + 1 reads no bound variable, and blasting it answered F as well.
 add_repl_test(functional_quantifiers-bv_sum_beside_bound_variable
-	"valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)" "UNKNOWN|%[0-9]+: T"
+	"valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)" "%[0-9]+: T"
 	FLAGS -c false --preprocessing true --bv-widening false NO_TRACE
 	FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
 
