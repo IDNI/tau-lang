@@ -667,31 +667,21 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	return r.with_assert_check_value(true);
 }
 
-// The shared body of rebuild_inputs and rebuild_outputs. The current maps
-// are handed to build as the previous state it may reuse streams from (a
-// fresh file_output_stream opens with truncation), and restored verbatim on
-// failure so a rejected rebuild leaves the interpreter exactly as it was.
+// Build beside the current streams. A tuple can reuse its physical
+// stream and cursor, a file need not be reopened and emptied, and a
+// failed build leaves both maps in place.
 template <typename streams_t, typename sources_t>
 result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
 	auto&& build)
 {
-	result<bool> r;
-	streams_t previous_streams = std::move(streams);
-	sources_t previous_sources = std::move(sources);
-	streams.clear();
-	sources.clear();
 	streams_t new_streams;
 	sources_t new_sources;
-	if (auto built = r.merge_take(build(previous_streams, previous_sources,
-		new_streams, new_sources)); !built)
-	{
-		streams = std::move(previous_streams);
-		sources = std::move(previous_sources);
-		return r;
+	auto built = build(streams, sources, new_streams, new_sources);
+	if (built.has_value()) {
+		streams = std::move(new_streams);
+		sources = std::move(new_sources);
 	}
-	streams = std::move(new_streams);
-	sources = std::move(new_sources);
-	return r.with_value(true);
+	return built;
 }
 
 // A scalar and a tuple root have the same physical stream rules. Only
