@@ -55,6 +55,46 @@ static size_t qlt_negated_op(size_t op) {
 	return op;
 }
 
+// The solver numbers the two sides in their written order. Elimination
+// asks for var on the left, so every bound on it reads the same way.
+struct qlt_atom {
+	size_t op;
+	tref lhs, rhs;
+};
+
+template<NodeType node>
+static bool qlt_bare_var(tref side, tref var) {
+	using tau = tree<node>;
+	const auto& t = tau::get(side);
+	return t.is(tau::bf) && t.has_child() && tau::get(t.first()) == tau::get(var);
+}
+
+template<NodeType node>
+static std::optional<qlt_atom> qlt_read_atom(tref n, tref var = nullptr) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
+	const bool neg = t[0].is(tau::wff_neg);
+	const auto& fm = neg ? tau::get(t[0].first()) : t;
+	if (!fm.is(tau::wff) || !fm.has_child()) return std::nullopt;
+	const auto& c = fm[0];
+	size_t op = qlt_positive_op<node>(c.value.get_nt());
+	if (!qlt_is_comparison_op<node>(op)) return std::nullopt;
+	if (neg) op = qlt_negated_op<node>(op);
+	tref lhs = c.first(), rhs = c.second();
+	if (var) {
+		const bool left = contains<node>(lhs, var);
+		if (left == contains<node>(rhs, var)) return std::nullopt;
+		if (!left) {
+			std::swap(lhs, rhs);
+			op = qlt_swapped_op<node>(op);
+		}
+		// A compound such as x & {3} is no bound on x.
+		if (!qlt_bare_var<node>(lhs, var)) return std::nullopt;
+	}
+	return qlt_atom{ op, lhs, rhs };
+}
+
 // Open and closed ends belong to elimination. Adjacent satisfying cells
 // form a run whose outer ends determine the residual comparisons.
 struct qlt_endpoint {
@@ -150,8 +190,7 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 		if (t.equals_F()) { acc.impossible = true; return; }
 		if (!t.is(tau::wff)) { undetermined = true; return; }
 		if (!t.has_child()) return;
-		size_t op = t[0].value.get_nt();
-		if (op == tau::wff_and) {
+		if (t[0].is(tau::wff_and)) {
 			collect(t[0].first());
 			collect(t[0].second());
 			return;
@@ -164,89 +203,38 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 			}
 			return;
 		}
-		// raw_op read as `var op other`: swapped when var is on the right,
-		// negated under a negation.
-		auto orient = [](size_t raw_op, bool var_in_rhs, bool negate) {
-			size_t op = var_in_rhs ? qlt_swapped_op<node>(raw_op) : raw_op;
-			return negate ? qlt_negated_op<node>(op) : op;
-		};
-		// Helper lambda: given (raw_op, lhs, rhs, negate), accumulate the
-		// corresponding DLO interval into acc. raw_op is the comparison
-		// operator before direction-flip and optional negation.
-		auto accumulate_interval = [&](size_t raw_op, tref lhs_t, tref rhs_t, bool negate) {
-			bool var_in_lhs = contains<node>(lhs_t, var);
-			bool var_in_rhs = contains<node>(rhs_t, var);
-			if (var_in_lhs && var_in_rhs) { undetermined = true; return; }
-			// The side holding var must be var itself: a compound such
-			// as `x & {3}` is no bound on x.
-			const auto& var_side = tau::get(var_in_lhs ? lhs_t : rhs_t);
-			if (!var_side.is(tau::bf) || !var_side.has_child()
-				|| tau::get(var_side.first()) != tau::get(var)) {
-				undetermined = true; return;
-			}
-			const auto& cst = tau::get(var_in_lhs ? rhs_t : lhs_t)[0];
-			// the typed 0 and 1 are the rationals 0 and 1
-			const bool end = cst.is(tau::bf_f) || cst.is(tau::bf_t);
-			if (!cst.is_ba_constant() && !end) {
-				// ∃x.(x ≠ free_var) ≡ T over DLO for any free_var.
-				// bf_neq is symmetric so direction flip doesn't change it.
-				if (symbolic) *symbolic = true;
-				if (raw_op == tau::bf_neq && !negate) {
-					neq_free.insert(var_in_lhs ? rhs_t
-						: lhs_t);
-					return;
-				}
-				// Only a variable is a symbolic endpoint: another term
-				// (`y & {3}`) need not denote a point.
-				if (!cst.is(tau::variable)) { undetermined = true; return; }
-				// Symbolic free-variable endpoints: classify into lower/upper
-				// bounds so we can detect contradictions like a<var && var<a.
-				// Determine effective direction (normalise to var <op> fv).
-				tref fv_tree = var_in_lhs ? rhs_t : lhs_t;
-				const size_t eff_op = orient(raw_op, var_in_rhs, negate);
-				// eff_op is now in "var <op> fv" form.
-				if      (eff_op == tau::bf_lt)    upper_strict.insert(fv_tree);
-				else if (eff_op == tau::bf_lteq)  upper_nonstrict.insert(fv_tree);
-				else if (eff_op == tau::bf_gt)    lower_strict.insert(fv_tree);
-				else if (eff_op == tau::bf_gteq)  lower_nonstrict.insert(fv_tree);
-				else if (eff_op == tau::bf_eq)    eq_free.insert(fv_tree);
-				else if (eff_op == tau::bf_neq)   neq_free.insert(fv_tree);
-				else { undetermined = true; }
-				return;
-			}
-			const auto point = qlt_rational_of<node>(cst);
-			if (!point) { undetermined = true; return; }
-			const qlt_rational& c = *point;
-			const size_t eff_op = orient(raw_op, var_in_rhs, negate);
-			if (eff_op == tau::bf_neq) acc.excluded.insert(c);
-			if (eff_op == tau::bf_lt) acc.upper(c, qlt_bound::OPEN);
-			if (eff_op == tau::bf_gt) acc.lower(c, qlt_bound::OPEN);
-			if (eff_op == tau::bf_lteq || eff_op == tau::bf_eq)
-				acc.upper(c, qlt_bound::CLOSED);
-			if (eff_op == tau::bf_gteq || eff_op == tau::bf_eq)
-				acc.lower(c, qlt_bound::CLOSED);
-		};
-		// Handle negated comparison: ¬(var op c) → var op' c
-		if (op == tau::wff_neg) {
-			tref inner = t[0].first();
-			const auto& ti = tau::get(inner);
-			if (!ti.is(tau::wff) || !ti.has_child()) {
-				undetermined = true; return;
-			}
-			const size_t iop = qlt_positive_op<node>(ti[0].value.get_nt());
-			if (!qlt_is_comparison_op<node>(iop)) {
-				undetermined = true; return;
-			}
-			accumulate_interval(iop, ti[0].first(), ti[0].second(), true);
+		auto atom = qlt_read_atom<node>(n, var);
+		if (!atom) { undetermined = true; return; }
+		const size_t op = atom->op;
+		const tref other = atom->rhs;
+		const auto& c = tau::get(other)[0];
+		if (!c.is_ba_constant() && !c.is(tau::bf_f) && !c.is(tau::bf_t)) {
+			if (symbolic) *symbolic = true;
+			// A disequality excludes at most one point. Other bounds
+			// must be variables to detect cycles through a free point.
+			if (!c.is(tau::variable)
+				&& (op != tau::bf_neq || t[0].is(tau::wff_neg)))
+				undetermined = true;
+			else if (op == tau::bf_lt) upper_strict.insert(other);
+			else if (op == tau::bf_lteq) upper_nonstrict.insert(other);
+			else if (op == tau::bf_gt) lower_strict.insert(other);
+			else if (op == tau::bf_gteq) lower_nonstrict.insert(other);
+			else if (op == tau::bf_eq) eq_free.insert(other);
+			else neq_free.insert(other);
 			return;
 		}
-		// NNF converts ¬(x op c) to bf_nXxx(x,c).
-		op = qlt_positive_op<node>(op);
-		if (!qlt_is_comparison_op<node>(op)) {
-			undetermined = true; return;
+		auto v = qlt_rational_of<node>(c);
+		if (!v) { undetermined = true; return; }
+		if (op == tau::bf_neq) {
+			acc.excluded.insert(std::move(*v));
+			return;
 		}
-		// Comparison atom: wff(bf_op(lhs_bf, rhs_bf))
-		accumulate_interval(op, t[0].first(), t[0].second(), false);
+		if (op == tau::bf_lt) acc.upper(*v, qlt_bound::OPEN);
+		if (op == tau::bf_gt) acc.lower(*v, qlt_bound::OPEN);
+		if (op == tau::bf_lteq || op == tau::bf_eq)
+			acc.upper(*v, qlt_bound::CLOSED);
+		if (op == tau::bf_gteq || op == tau::bf_eq)
+			acc.lower(*v, qlt_bound::CLOSED);
 	};
 	collect(body);
 	// Symbolic contradiction detection via free-variable endpoints.
@@ -273,8 +261,7 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	 || has_same(upper_strict, eq_free)
 	 || pinned_and_excluded())
 		acc.impossible = true;
-	// Two distinct equalities to different free vars → contradictory iff
-	// we can't prove they're equal. Stay undetermined in this case.
+	// Two different free variables may or may not have the same value.
 	if (eq_free.size() > 1) undetermined = true;
 	// AN-1: symbolic endpoints are recorded above but never
 	// intersected into `acc`, so a non-empty verdict is sound only
@@ -826,11 +813,6 @@ static std::optional<bool> qlt_ground_truth(tref fm) {
 template<NodeType node>
 static bool qlt_only_excludes(tref var, tref body) {
 	using tau = tree<node>;
-	auto is_bare_var = [&](tref side) {
-		const auto& t = tau::get(side);
-		return t.child_is(tau::variable)
-			&& tau::get(t.first()) == tau::get(var);
-	};
 	bool any = false;
 	std::function<bool(tref)> check = [&](tref n) {
 		const auto& t = tau::get(n);
@@ -838,17 +820,8 @@ static bool qlt_only_excludes(tref var, tref body) {
 		if (!t.is(tau::wff) || !t.has_child()) return false;
 		if (t[0].is(tau::wff_and))
 			return check(t[0].first()) && check(t[0].second());
-		const tree<node>* at = &t[0];
-		if (t[0].is(tau::wff_neg)) {
-			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()
-				|| !ti[0].is(tau::bf_eq)) return false;
-			at = &ti[0];
-		} else if (!t[0].is(tau::bf_neq)) return false;
-		tref lhs = at->first(), rhs = at->second();
-		const bool in_l = contains<node>(lhs, var);
-		const bool in_r = contains<node>(rhs, var);
-		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs)) return false;
+		auto atom = qlt_read_atom<node>(n, var);
+		if (!atom || atom->op != tau::bf_neq) return false;
 		return any = true;
 	};
 	return check(body) && any;
@@ -875,11 +848,6 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 	bool universal)
 {
 	using tau = tree<node>;
-	auto is_bare_var = [&](tref side) {
-		const auto& t = tau::get(side);
-		return t.child_is(tau::variable)
-			&& tau::get(t.first()) == tau::get(var);
-	};
 	int side = 0; // -1: upper bounds of var, +1: lower bounds
 	bool any = false;
 	std::function<std::optional<bool>(tref)> eval
@@ -900,14 +868,9 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 		const bool less = c.is(tau::bf_lt) || c.is(tau::bf_lteq);
 		if (!less && !c.is(tau::bf_gt) && !c.is(tau::bf_gteq))
 			return std::nullopt;
-		tref lhs = c.first(), rhs = c.second();
-		const bool in_l = contains<node>(lhs, var);
-		const bool in_r = contains<node>(rhs, var);
-		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs)
-			|| !qlt_is_point_term<node>(in_l ? rhs : lhs))
-				return std::nullopt;
-		// `var < t` and `t > var` bound var from above
-		const int s = in_l == less ? -1 : 1;
+		auto atom = qlt_read_atom<node>(n, var);
+		if (!atom || !qlt_is_point_term<node>(atom->rhs)) return std::nullopt;
+		const int s = atom->op == tau::bf_lt || atom->op == tau::bf_lteq ? -1 : 1;
 		if (side && side != s) return std::nullopt;
 		side = s, any = true;
 		return !universal;
@@ -982,53 +945,17 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
 	std::vector<std::pair<tref, bool>> lower, upper; // (term, strict)
-	auto is_bare_var = [&](tref side) {
-		const auto& st = tau::get(side);
-		return st.is(tau::bf) && st.has_child()
-			&& tau::get(st.first()) == tau::get(var);
+	auto read_bound = [&](tref n) -> std::optional<qlt_atom> {
+		auto a = qlt_read_atom<node>(n, var);
+		if (!a || a->op == tau::bf_neq) return a;
+		// Only a direct equality pins var here. Leave a negated
+		// disequality for the general test-point pass.
+		if (a->op == tau::bf_eq && tau::get(n).child_is(tau::wff_neg))
+			return std::nullopt;
+		if (!qlt_is_point_term<node>(a->rhs)) return std::nullopt;
+		return a;
 	};
-	auto is_point = [](tref term) { return qlt_is_point_term<node>(term); };
-	// A bound on var read off one atom, normalised to `var op other` with
-	// op among <, <=, >, >= and =; nullopt for any other atom.
-	struct bound { typename node::T op; tref other; };
-	auto read_bound = [&](tref n) -> std::optional<bound> {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
-		size_t op = t[0].value.get_nt();
-		bool negate = false;
-		const tree<node>* at = &t[0];
-		if (op == tau::wff_neg) {
-			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()) return std::nullopt;
-			at = &ti[0];
-			op = ti[0].value.get_nt();
-			negate = true;
-		}
-		op = qlt_positive_op<node>(op);
-		if (op == tau::bf_eq && negate) return std::nullopt;
-		if (op != tau::bf_lt && op != tau::bf_lteq && op != tau::bf_eq
-			&& op != tau::bf_gt && op != tau::bf_gteq) return std::nullopt;
-		tref lhs = at->first(), rhs = at->second();
-		const bool in_l = contains<node>(lhs, var);
-		const bool in_r = contains<node>(rhs, var);
-		if (in_l == in_r) return std::nullopt;
-		if (!is_bare_var(in_l ? lhs : rhs)) return std::nullopt;
-		tref other = in_l ? rhs : lhs;
-		if (!is_point(other)) return std::nullopt;
-		// Normalise to `var op other`.
-		if (in_r) op = qlt_swapped_op<node>(op);
-		if (negate) op = qlt_negated_op<node>(op);
-		return bound{ static_cast<size_t>(op), other };
-	};
-	trefs conjs;
-	std::function<void(tref)> flatten = [&](tref n) {
-		const auto& t = tau::get(n);
-		if (t.is(tau::wff) && t.has_child()
-			&& t[0].value.nt == tau::wff_and)
-			flatten(t[0].first()), flatten(t[0].second());
-		else conjs.push_back(n);
-	};
-	flatten(inner);
+	const auto conjs = get_cnf_wff_clauses<node>(inner);
 	// ex var (var = t && phi) == phi[var := t], and t <= var <= t is var = t.
 	// The pin must not be rebound inside the scope, or substituting it there
 	// would capture it. Nor may it read a stream at the current step (`o1[t]`)
@@ -1049,52 +976,33 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		auto b = read_bound(c);
 		if (!b) continue;
 		tref pin = nullptr;
-		if (b->op == tau::bf_eq) pin = b->other;
+		if (b->op == tau::bf_eq) pin = b->rhs;
 		else if (b->op == tau::bf_lteq) {
-			for (tref g : ge) if (tau::get(g) == tau::get(b->other)) pin = g;
-			le.push_back(b->other);
+			for (tref g : ge) if (tau::get(g) == tau::get(b->rhs)) pin = g;
+			le.push_back(b->rhs);
 		} else if (b->op == tau::bf_gteq) {
-			for (tref l : le) if (tau::get(l) == tau::get(b->other)) pin = l;
-			ge.push_back(b->other);
+			for (tref l : le) if (tau::get(l) == tau::get(b->rhs)) pin = l;
+			ge.push_back(b->rhs);
 		}
-		if (pin && is_point(pin) && !rebinds(pin)
+		if (pin && !rebinds(pin)
 			&& !moves_witness_out_of_context<node>(var, pin, inner))
 		{
 			subtree_map<node, tref> changes;
-			for (tref occ : tau::get(inner).select_all(is_bare_var))
+			for (tref occ : tau::get(inner).select_all(
+				[&](tref x) { return qlt_bare_var<node>(x, var); }))
 				changes.emplace(occ, pin);
 			return rewriter::replace<node>(inner, changes);
 		}
 	}
-	// The c of a disequality `var != c`, spelled `var != c` or `!(var = c)`.
-	auto read_excluded = [&](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return nullptr;
-		const tree<node>* at = &t[0];
-		if (t[0].is(tau::wff_neg)) {
-			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()
-				|| !ti[0].is(tau::bf_eq)) return nullptr;
-			at = &ti[0];
-		} else if (!t[0].is(tau::bf_neq)) return nullptr;
-		tref lhs = at->first(), rhs = at->second();
-		const bool in_l = contains<node>(lhs, var);
-		const bool in_r = contains<node>(rhs, var);
-		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs)) return nullptr;
-		return in_l ? rhs : lhs;
-	};
 	trefs excluded;
 	for (tref c : conjs) {
 		if (tau::get(c).equals_T()) continue;
-		if (auto b = read_bound(c); b && b->op != tau::bf_eq) {
-			if (b->op == tau::bf_lt || b->op == tau::bf_lteq)
-				upper.emplace_back(b->other, b->op == tau::bf_lt);
-			else lower.emplace_back(b->other, b->op == tau::bf_gt);
-			continue;
-		}
-		tref e = read_excluded(c);
-		if (!e) return nullptr;
-		excluded.push_back(e);
+		auto b = read_bound(c);
+		if (!b || b->op == tau::bf_eq) return nullptr;
+		if (b->op == tau::bf_neq) excluded.push_back(b->rhs);
+		else if (b->op == tau::bf_lt || b->op == tau::bf_lteq)
+			upper.emplace_back(b->rhs, b->op == tau::bf_lt);
+		else lower.emplace_back(b->rhs, b->op == tau::bf_gt);
 	}
 	// Bounds on one side only: the order has no ends, so infinitely many
 	// points satisfy them, whatever finitely many points are excluded.
@@ -1185,29 +1093,7 @@ template<NodeType node>
 tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
-	auto is_bare_var = [&](tref side) {
-		const auto& st = tau::get(side);
-		return st.is(tau::bf) && st.has_child()
-			&& tau::get(st.first()) == tau::get(var);
-	};
 	auto same = [](tref a, tref b) { return tau::get(a) == tau::get(b); };
-	// The atom n as (op, r) for `var op r`, op positive; nullopt when n is
-	// no comparison or var is not one bare side of it.
-	auto read_atom = [&](tref n) -> std::optional<std::pair<size_t, tref>> {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
-		size_t op = qlt_positive_op<node>(t[0].value.get_nt());
-		if (!qlt_is_comparison_op<node>(op)) return std::nullopt;
-		tref lhs = t[0].first(), rhs = t[0].second();
-		const bool in_l = contains<node>(lhs, var);
-		const bool in_r = contains<node>(rhs, var);
-		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs))
-			return std::nullopt;
-		tref other = in_l ? rhs : lhs;
-		if (!qlt_is_point_term<node>(other)) return std::nullopt;
-		if (in_r) op = qlt_swapped_op<node>(op);
-		return std::pair{ op, other };
-	};
 	trefs terms;
 	std::function<bool(tref)> scan = [&](tref n) {
 		if (!contains<node>(n, var)) return true;
@@ -1218,23 +1104,15 @@ tref qlt_test_point_residual(tref var, tref body) {
 				if (!scan(c)) return false;
 			return true;
 		}
-		auto a = read_atom(n);
-		if (!a) return false;
+		auto a = qlt_read_atom<node>(n, var);
+		if (!a || !qlt_is_point_term<node>(a->rhs)) return false;
 		if (std::ranges::none_of(terms,
-			[&](tref u) { return same(u, a->second); }))
-			terms.push_back(a->second);
+			[&](tref u) { return same(u, a->rhs); }))
+			terms.push_back(a->rhs);
 		return true;
 	};
-	trefs conjs, keep, mine;
-	std::function<void(tref)> flatten = [&](tref n) {
-		const auto& t = tau::get(n);
-		if (t.is(tau::wff) && t.has_child()
-			&& t[0].value.nt == tau::wff_and)
-			flatten(t[0].first()), flatten(t[0].second());
-		else conjs.push_back(n);
-	};
-	flatten(inner);
-	for (tref c : conjs)
+	trefs keep, mine;
+	for (tref c : get_cnf_wff_clauses<node>(inner))
 		(contains<node>(c, var) ? mine : keep).push_back(c);
 	for (tref c : mine) if (!scan(c)) return nullptr;
 	// The test point: -inf, a term t, or t+ just above it.
@@ -1270,8 +1148,8 @@ tref qlt_test_point_residual(tref var, tref body) {
 		const auto& c = tau::get(n)[0];
 		const auto op = c.value.get_nt();
 		if (!is_connective(op)) {
-			auto a = read_atom(n);
-			return atom_at(a->first, a->second, where, t);
+			auto a = qlt_read_atom<node>(n, var);
+			return atom_at(a->op, a->rhs, where, t);
 		}
 		return connective_value(op, formula_algebra<node>{},
 			[&](size_t i) { return subst(c.child(i), where, t); });

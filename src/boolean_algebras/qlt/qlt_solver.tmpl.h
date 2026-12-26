@@ -95,41 +95,21 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 	struct atom { size_t a, b; size_t op; }; // a op b, op in lt/lteq/eq/neq
 	std::vector<atom> atoms;
 	for (tref n : sys) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return {};
-		size_t op = t[0].value.get_nt();
-		tref lhs, rhs;
-		bool neg = false;
-		if (op == tau::wff_neg) {
-			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()) return {};
-			op = ti[0].value.get_nt(), lhs = ti[0].first(), rhs = ti[0].second();
-			neg = true;
-		} else lhs = t[0].first(), rhs = t[0].second();
-		if      (op == tau::bf_nlt)   op = tau::bf_lt,   neg = !neg;
-		else if (op == tau::bf_ngt)   op = tau::bf_gt,   neg = !neg;
-		else if (op == tau::bf_nlteq) op = tau::bf_lteq, neg = !neg;
-		else if (op == tau::bf_ngteq) op = tau::bf_gteq, neg = !neg;
-		if (op != tau::bf_lt && op != tau::bf_gt && op != tau::bf_lteq
-			&& op != tau::bf_gteq && op != tau::bf_eq
-			&& op != tau::bf_neq) return {};
-		auto a = side(lhs), b = side(rhs);
-		const bool is_neq = neg ? op == tau::bf_eq : op == tau::bf_neq;
+		auto cmp = qlt_read_atom<node>(n);
+		if (!cmp) return {};
+		size_t op = cmp->op;
+		auto a = side(cmp->lhs), b = side(cmp->rhs);
 		// We can try a model without a disequality we cannot read:
 		// distinct classes get distinct values off every constant,
 		// and the caller verifies the model against every atom.
-		if ((!a || !b) && is_neq) { collect_endpoints(n); continue; }
+		if ((!a || !b) && op == tau::bf_neq) {
+			collect_endpoints(n);
+			continue;
+		}
 		if (!a || !b) return {};
 		// orient > and >= as < and <=
 		if (op == tau::bf_gt)   op = tau::bf_lt,   std::swap(a, b);
 		if (op == tau::bf_gteq) op = tau::bf_lteq, std::swap(a, b);
-		// negate over a total order: !(a<b) = b<=a, !(a<=b) = b<a
-		if (neg) {
-			if      (op == tau::bf_lt)   op = tau::bf_lteq, std::swap(a, b);
-			else if (op == tau::bf_lteq) op = tau::bf_lt,   std::swap(a, b);
-			else if (op == tau::bf_eq)   op = tau::bf_neq;
-			else                         op = tau::bf_eq;
-		}
 		atoms.push_back({ *a, *b, op });
 	}
 	const size_t n = node_val.size();
