@@ -223,7 +223,9 @@ bitvector values are compared as unsigned numbers, as single values are.
 `x2`, ... are the arguments and other letters stay, which is what applying a
 written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
 `ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
-The first application in the answer carries the type, `a:sbf(0) = a(1)`.
+The first application in the answer carries the type, `a:sbf(0) = a(1)`. A typed name
+and the parenthesis behind it are one factor in the grammar (`typed_application`): a
+product without a separator may end a type at any letter, and read `a:s & bf(0)`.
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a
 shared bound value carries the split from one atom to another. A term

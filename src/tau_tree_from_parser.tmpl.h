@@ -846,6 +846,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (p.is(tau_parser::bf_and)) return options.like_applications
 			&& options.like_applications->contains(t)
 				? second_order::spaced_product : 0;
+		if (p.is(tau_parser::typed_application)) {
+			size_t how = second_order::adjacent_product;
+			for (const parse_tree* s = &p.second_tree();
+				s->is(tau_parser::typed_argument); s = &s->first_tree())
+					how += second_order::outer_complement;
+			return how;
+		}
 		if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
 		// (f)(0): the parenthesis of the second factor ends the product
 		const parse_tree* s = &p.second_tree();
@@ -1005,7 +1012,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case tau_parser::bare_constant: nt = tau_parser::ba_constant; break;
 			case tau_parser::bare_number: nt = tau_parser::source; break;
 			case tau_parser::bare_neg: nt = bf_neg; break;
-			case tau_parser::bare_and: case bf_and_nosep: nt = bf_and; break;
+			case tau_parser::bare_and: case bf_and_nosep:
+			case tau_parser::typed_application: nt = bf_and; break;
 			case tau_parser::tuple_eq: nt = bf_eq; break;
 			case tau_parser::tuple_neq: nt = bf_neq; break;
 			case io_var_name: nt = var_name; break;
@@ -1215,6 +1223,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 			case bf_t: case bf_f:
 				x = get(nt, mapped_children());
+				break;
+			case tau_parser::typed_name:
+				x = get(bf, get(variable, mapped_children()));
+				break;
+			// its complement: the parenthesis alone is inlined
+			case tau_parser::typed_argument:
+				x = get(bf, get(bf_neg, m.at(ptr.first())));
 				break;
 
 			// neg(a) and abs(a) in a term: the builtin, or the call of a

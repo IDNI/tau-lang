@@ -15,15 +15,43 @@ qelim_returns_both_independent_sbf_conditions
 
 # Read that condition back. An element independent of x1 is its own value at 0.
 qelim_reads_the_condition_on_a_free_sbf
-	open
 	right T
 	> qelim (ex f:sbf f(0) = a) <-> (a:sbf(0) = a(1))
 
 # The same condition with the quantifier dualized and a disjunction.
 qelim_reads_sbf_parts_under_negation
-	open
 	right T
 	> qelim (all f:sbf (f(0) != a || f(1) != b)) <-> !(a:sbf(0) = a(1) && b:sbf(0) = b(1))
+
+# A type of one word ends before the parenthesis: neither of these is a:s & bf(0).
+typed_element_applied_beside_another_factor
+	right T
+	> valid all a:sbf all b:sbf ((a:sbf(0)b:sbf(1) = 0) <-> (a(0) & b(1) = 0))
+
+typed_element_applied_and_complemented
+	right T
+	> valid all a:sbf a:sbf(0)' = (a(0))'
+
+typed_stream_applied
+	right T
+	> sat G (o1[t]:sbf(0) = {x2}:sbf && o1[t]:sbf(1) = {x2'}:sbf)
+
+typed_stream_applied_has_no_first_letter
+	right F
+	> sat G o1[t]:sbf(0) = {x1}:sbf
+
+# An element that is not of sbf has no arguments: this is the product.
+typed_bitvector_before_a_parenthesis_is_a_factor
+	right T
+	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y) = 0) <-> (x & y = 0))
+
+typed_bitvector_before_a_complemented_parenthesis_is_a_factor
+	right T
+	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y)' = 0) <-> (x & y' = 0))
+
+typed_function_applied_beside_another_factor
+	right T
+	> valid all f:bf<sbf>[1->1] ((f:bf<sbf>[1->1](0)f(1)' = 0) <-> f(0) <= f(1))
 
 # A value at (0,1) is independent of both letters. This also reads the
 # type on a call with several arguments.
@@ -81,7 +109,6 @@ solve_uses_only_the_named_point_of_a_wide_function
 
 # The second letter stays in a(0). The two longer calls give its two values.
 solve_keeps_the_unsupplied_letter_of_a_free_element
-	open
 	right ends
 	right text a :=
 	right no no solution|y@
