@@ -696,7 +696,7 @@ ELIMINATE(φ):                          // phases 1–5, same callback and deadl
                                        //   it re-simplifies what it touched
                                        //   (§1)
     if φ carries no quantifier:
-        return FUSE_NEGATIONS(FUSE_CONSTANTS(DECIDE_LEFTOVERS(φ)))
+        return FUSE_NEGATIONS(RESORTED(FUSE_CONSTANTS(DECIDE_LEFTOVERS(φ))))
                                        // neither a formula binder nor a
                                        //   functional quantifier: nothing
                                        //   to push — a SIMPLIFICATION, with
@@ -750,12 +750,18 @@ ELIMINATE(φ):                          // phases 1–5, same callback and deadl
                                        //   complements pushed into the
                                        //   constants and each chain's
                                        //   constants merged (§3)
-    φ ← FUSE_NEGATIONS(φ)              // every formula-level ¬ over an atom
+    φ ← CANONICALISE_BINDER_IDS(φ)
+    φ ← RESORTED(φ)                    // the parts of every ∧ and ∨ in order by
+                                       //   what they say now, nothing joined:
+                                       //   SIMPLIFY respells an atom and
+                                       //   shortens a part where it stands, and
+                                       //   does not sort. So the normal form of
+                                       //   a normal form is itself
+    return FUSE_NEGATIONS(φ)           // every formula-level ¬ over an atom
                                        //   fused into its negated operator
                                        //   (≠, ≮, …), the spelling callers
                                        //   read; nothing inside the call
                                        //   sees it
-    return CANONICALISE_BINDER_IDS(φ)
 
 WHERE A QUANTIFIER IS LEFT, and no limit cut the call short:
     ψ ← the φ returned

@@ -86,6 +86,19 @@ namespace idni::tau_lang::anti_prenexing {
 // --- the representation boundary (PREPARE_TERMS) ---------------------------------
 
 /**
+ * @brief @p phi with every ∧/∨ chain put in CONTENT ORDER again, nothing
+ * joined, factored or absorbed: its members are the ones that stood there.
+ *
+ * For the steps that respell atoms where they stand, which makes the order of
+ * the chain around them stale. One walk, memoised per chain top.
+ *
+ * @param phi a `wff`
+ * @param atom what is done to each node before the chain above it is sorted
+ */
+template <NodeType node>
+tref resorted(tref phi, const std::function<tref(tref)>& atom = std::identity{});
+
+/**
  * @brief §3 primitive `PREPARE_TERMS(φ)`: phase 4's ONE conversion, at its
  * start — the whole formula put into §1's term representation, which it
  * keeps until phase 5's spelling.

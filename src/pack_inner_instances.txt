@@ -660,6 +660,10 @@ resolve_plain_chains Bool
 resolve_plain_chains bv_Bool
 resolve_plain_chains bv_sbf
 resolve_plain_chains sbf_Bool
+resorted Bool
+resorted bv_Bool
+resorted bv_sbf
+resorted sbf_Bool
 rule_depends_on_values Bool
 rule_depends_on_values bv_Bool
 rule_depends_on_values bv_sbf

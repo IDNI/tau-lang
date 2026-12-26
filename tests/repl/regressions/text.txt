@@ -437,3 +437,15 @@ a_guard_exposes_a_value_for_its_siblings
 	right no %1: [^\n]*\|\|
 	> n always ((o4s[t]:sbf != 0 -> i1[t-1]:bv[4] = {3}:bv[4]) && o4s[t]:sbf != 0 && (i1[t-1]:bv[4] >= {5}:bv[4] || i2[t]:bv[4] = i1[t]:bv[4]))
 	> n %1
+
+# The normal form of a normal form is itself: `n %1` gives %1 again and no new
+# entry. A comparison `x > {3}` is written `x !< {4}` by the time it is printed, and a
+# part that got shorter has another place among the others.
+normal_form_of_comparisons_is_its_own
+	right no %2:
+	> n always ((i3[t]:bv[4] = {3}:bv[4] || i4[t]:bv[4] > {7}:bv[4]) && (i1[t]:bv[4] = {1}:bv[4] || i4[t]:bv[4] > {3}:bv[4]) && (i2[t]:bv[4] = {2}:bv[4] || i4[t]:bv[4] > {5}:bv[4]))
+	> n %1
+normal_form_of_parts_of_unlike_length_is_its_own
+	right no %2:
+	> n always ([t > 0] -> ((((o1[t-1]:bv[4] != {13}:bv[4]) && (i2s[t]:sbf != 0)) || (i2[t-1]:bv[4] < {12}:bv[4])) && ((i3[t]:bv[4] < {1}:bv[4]) || ((i3[t]:bv[4] = {3}:bv[4]) || (o2s[t]:sbf != 0)))))
+	> n %1

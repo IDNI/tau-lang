@@ -301,14 +301,21 @@ result<tref> eliminate(tref phi, const keep_functional_fn<node>& kf) {
 	phi = second_order::horn_bits<node>(phi);
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
+	//    The last step of both exits: the parts in order by what they say now,
+	//    then each negation fused into its atom. The order given above does not
+	//    last, since SIMPLIFY respells an atom and shortens a part where it
+	//    stands: the normal form of a normal form would be another text, and a
+	//    run would not see that a value typed is the value it committed. The
+	//    parts are only sorted: joined once more they would be factored in
+	//    another way, which can double the text.
+	auto finished = [](tref m) {
+		return tau_lang::to_nnf<node>(resorted<node>(m)); };
 	// Nothing to push: the formula leaves simplified, its constant-only
 	// pieces decided and its BA constants fused. With no unit it meets no
 	// FAIL, so only the expired flag is read (§3).
 	if (!anti_prenex_detail::carries_quantifier<node>(phi)) {
 		phi = decide_leftovers<node>(phi);
-		phi = fuse_constants<node>(phi);
-		phi = tau_lang::to_nnf<node>(phi);
-		return r.with_assert_check_value(phi);
+		return r.with_assert_check_value(finished(fuse_constants<node>(phi)));
 	}
 	// 2. The deep witness pass, then the global simplification it
 	//    leaves to its caller (§3, `TRY_WITNESS_DEEP`).
@@ -363,8 +370,7 @@ result<tref> eliminate(tref phi, const keep_functional_fn<node>& kf) {
 	}) == nullptr);)
 	phi = fuse_constants<node>(phi);
 	phi = fold_degenerate_binders<node>(phi);
-	phi = tau_lang::to_nnf<node>(phi);
-	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
+	return r.with_assert_check_value(finished(canonicalise_binder_ids<node>(phi)));
 }
 
 template <NodeType node>
