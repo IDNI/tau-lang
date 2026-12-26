@@ -7483,11 +7483,6 @@ template <NodeType node>
 result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	result<tref> r;
 	const bool reads_past = holds_past_operator<node>(update);
-	// an update that reduced to F
-	if (tau::get(update).equals_F()) {
-		r.warning("the update reduces to F; no update was performed");
-		return r.with_value(nullptr);
-	}
 	// the constant time positions in update are seen relative to
 	// time_point, i.e. time point 0 is shifted to time_point. So are its
 	// time constraints: an update's clock counts the step it takes effect
@@ -7498,10 +7493,20 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	// is refused, where it would wrap around to a negative time point.
 	if (auto past = moved_past_last_time_point<node>(update, time_point))
 		return r.with_error(code::unsupported_operation, *past);
-	tref shifted = on_run_clock<node>(update, time_point);
-	if (tau::get(shifted).equals_F()) {
-		r.warning("the constant time position is below 0; no update was performed");
+	tref before = nullptr;
+	tref shifted = on_run_clock<node>(update, time_point, &before);
+	if (before) {
+		r.warning("the update reads " + get_var_name<node>(before)
+			+ " at step " + std::to_string(time_point
+				+ get_io_time_point<node>(before))
+			+ ", before step 0; no update was performed",
+			{{label::value, TAU_TO_STR(before)}});
 		last_update.reason = update_refusal::history;
+		return r.with_value(nullptr);
+	}
+	// an update that reduced to F
+	if (tau::get(shifted).equals_F()) {
+		r.warning("the update reduces to F; no update was performed");
 		return r.with_value(nullptr);
 	}
 	trefs io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
@@ -13094,6 +13099,8 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 		}
 		tref main = unpack_tau_constant<node>(b);
 		if (!main) continue;
+		const tref on_run = shift_time_constraints<node>(main,
+			time_point, true);
 		subtree_map<node, tref> played;
 		for (tref v : tau::get(main).select_top(
 			is_child<node, tau::io_var>))
@@ -13113,6 +13120,9 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 				x = it != memory.end() ? it->second
 					: history_.value(name, type, in, at);
 			}
+			// the time constraints beside it hold at no step: any value does
+			if (!x && !contains<node>(on_run, v))
+				x = build_bf_f_type<node>(tau::get(v).get_ba_type());
 			if (!x) {
 				r.warning("the update reads " + name + " at step "
 					+ std::to_string(at) + ", a value the run does not "

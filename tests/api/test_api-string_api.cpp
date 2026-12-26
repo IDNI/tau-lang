@@ -963,9 +963,8 @@ TEST_SUITE("Tau API - string - execution") {
 		const std::string spec = tau_api::current_spec(i);
 
 		// update() refuses this one: it takes effect at step 3, where the
-		// fixed position -4 is step -1, before the run started ("the
-		// constant time position is below 0"). The step still succeeds,
-		// but nothing may move. (Position -2 is step 1, which the run
+		// fixed position -4 is step -1, before the run started. The step
+		// still succeeds, but nothing may move. (Position -2 is step 1, which the run
 		// played; the update reads it from the run's history.)
 		CHECK(submit("u[-4] = i[-4].").has_value());
 		CHECK(tau_api::spec_revision(i) == revision);

@@ -653,9 +653,17 @@ update_beside_a_step_before_the_run_that_nothing_depends_on
 	> F
 	> F
 
-# The same update as one side of a union.
+# Without the time constraints the truth depends on the value, and the refusal names it.
+update_that_depends_on_a_step_before_the_run
+	right text o1 at step -4[^\n]*no update was performed
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t])
+	> G(o1[-5]:bv[1] = 1 || o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
-	open
 	right no no update was performed
 	> i0:tau := in console
 	> run 3 steps G(u[t] = i0[t])

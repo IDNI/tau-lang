@@ -432,12 +432,12 @@ tref fixed_steps_later(tref f, const int_t by, tref* before = nullptr) {
 
 // The update @p f on the clock of the run, which takes it at step @p at: step 0 of the
 // update is that step, for its time constraints and its fixed steps alike. F when it
-// reads a step before step 0 of the run.
+// reads a step before step 0 of the run, which is @p before then.
 template <NodeType node>
-tref on_run_clock(tref f, const int_t at) {
+tref on_run_clock(tref f, const int_t at, tref* before = nullptr) {
 	f = shift_time_constraints<node>(f, at, true);
 	if (at == 0) return f;
-	f = fixed_steps_later<node>(f, at);
+	f = fixed_steps_later<node>(f, at, before);
 	return f ? f : tree<node>::_F();
 }
 
