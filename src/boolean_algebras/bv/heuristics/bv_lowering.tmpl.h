@@ -153,25 +153,17 @@ struct terms {
 		return op(tau::bf_add, { t, constant(c, type) }, type, true);
 	}
 
-	/// @p a - @p b.
-	static tref minus(tref a, tref b) {
+	/// The two steps of conditional negation. Only subtraction carries
+	/// the exact mark, and only xor can drop a zero on the left.
+	static tref sign_op(size_t nt, tref a, tref b) {
 		const size_t type = type_of(a);
 		const auto x = value(a), y = value(b);
-		if (x && y) return constant(normalize_bv(
-			make_bitvector_sub(*x, *y)), type);
+		const bool sub = nt == tau::bf_sub;
+		if (x && y) return constant(normalize_bv(sub
+			? make_bitvector_sub(*x, *y) : make_bitvector_xor(*x, *y)), type);
 		if (y && is_zero(*y)) return a;
-		return op(tau::bf_sub, { a, b }, type, true);
-	}
-
-	/// The bits of @p a and @p b that differ.
-	static tref differ(tref a, tref b) {
-		const size_t type = type_of(a);
-		const auto x = value(a), y = value(b);
-		if (x && y) return constant(normalize_bv(
-			make_bitvector_xor(*x, *y)), type);
-		if (y && is_zero(*y)) return a;
-		if (x && is_zero(*x)) return b;
-		return op(tau::bf_xor, { a, b }, type, false);
+		if (!sub && x && is_zero(*x)) return b;
+		return op(nt, { a, b }, type, sub);
 	}
 
 	/// All ones where the unsigned term @p a reads as a negative number,
@@ -179,18 +171,21 @@ struct terms {
 	static tref sign(tref a) {
 		const size_t type = type_of(a), n = width(type);
 		if (const auto v = value(a)) {
-			const bool neg = v->getBitVectorValue(2).size() == n
-				&& v->getBitVectorValue(2).front() == '1';
+			const auto bits = v->getBitVectorValue(2);
+			const bool neg = bits.size() == n && bits.front() == '1';
 			return constant(neg ? make_bitvector_top_elem(n)
 				: make_bitvector_bottom_elem(n), type);
 		}
 		tref top = n == 1 ? a : op(tau::bf_shr, { a,
 			constant(make_bitvector_value(n, n - 1), type) }, type, true);
-		return minus(constant(make_bitvector_bottom_elem(n), type), top);
+		return sign_op(tau::bf_sub,
+			constant(make_bitvector_bottom_elem(n), type), top);
 	}
 
 	/// @p a negated where @p s is all ones, as it is where @p s is 0.
-	static tref with_sign(tref a, tref s) { return minus(differ(a, s), s); }
+	static tref with_sign(tref a, tref s) {
+		return sign_op(tau::bf_sub, sign_op(tau::bf_xor, a, s), s);
+	}
 
 	/// The unsigned term whose order is the signed order of the term @p t
 	/// of type `int[n]`: its bits plus 2^(n - 1).
@@ -365,8 +360,9 @@ tref int_symbol(tref symbol, bool fold) {
 		}
 		// the complement of a negative number shifts in zeros
 		tref x = bv_carrier_term<node>(a), s = ts::sign(x);
-		return ts::cast(ts::differ(ts::op(tau::bf_shr,
-			{ ts::differ(x, s), count }, carrier, exact), s), type);
+		tref u = ts::op(nt, { ts::sign_op(tau::bf_xor, x, s), count },
+			carrier, exact);
+		return ts::cast(ts::sign_op(tau::bf_xor, u, s), type);
 	}
 	case tau::bf_div: case tau::bf_mod: {
 		tref x = bv_carrier_term<node>(a), y = bv_carrier_term<node>(b);
@@ -374,7 +370,7 @@ tref int_symbol(tref symbol, bool fold) {
 		tref q = ts::op(nt, { ts::with_sign(x, sx), ts::with_sign(y, sy) },
 			carrier, exact);
 		return ts::cast(ts::with_sign(q, nt == tau::bf_mod ? sx
-			: ts::differ(sx, sy)), type);
+			: ts::sign_op(tau::bf_xor, sx, sy)), type);
 	}
 	default: return symbol;
 	}
