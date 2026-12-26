@@ -1391,10 +1391,15 @@ struct fixed_point_patterned_scope {
 //   inexact names why, for the error of a question nothing else settles.
 // A call a registered definition rewrites is no unresolved call: then no
 // reading is made (has_calls false).
+// With @p over_time the two are compared at every step of every trace, where a
+// definition can read a stream: every fresh variable is then the read of a fresh
+// stream, and a temporal operator binds nothing.
 template <NodeType node>
 struct unresolved_call_readings {
 	bool has_calls = false;
 	bool binders = false;
+	// no binder gives a call another value at each binding
+	bool one_value = true;
 	// some function is called on two different arguments
 	bool shared = false;
 	tref a_by_call = nullptr, b_by_call = nullptr;
@@ -1406,7 +1411,9 @@ struct unresolved_call_readings {
 };
 
 template <NodeType node>
-unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
+unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2,
+	bool over_time)
+{
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	unresolved_call_readings<node> cr;
@@ -1422,14 +1429,22 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	for (tref c : calls)
 		if (registered_def_rewrites<node>(c)) return cr;
 	cr.has_calls = true;
-	auto binder = [](tref n) {
-		return is_logical_or_functional_quant<node>(n)
-			|| is_temporal_quantifier<node>(n);
+	auto quantifier = [](tref n) {
+		return is_logical_or_functional_quant<node>(n); };
+	auto binder = [&](tref n) {
+		return quantifier(n) || is_temporal_quantifier<node>(n); };
+	auto holds = [&](const auto& what) {
+		return tau::get(n1).find_top(what) != nullptr
+			|| tau::get(n2).find_top(what) != nullptr;
 	};
-	cr.binders = tau::get(n1).find_top(binder) != nullptr
-		|| tau::get(n2).find_top(binder) != nullptr;
+	cr.binders = holds(binder);
+	cr.one_value = over_time ? !holds(quantifier) : !cr.binders;
 	auto name = unused_names<node>("rc", { n1, n2 });
-	auto fresh = [&](size_t type) { return tau::build_bf_variable(name(), type); };
+	auto fresh = [&](size_t type) {
+		return over_time
+			? build_out_var_at_t<node>(build_var_name<node>(name()), type)
+			: tau::build_bf_variable(name(), type);
+	};
 	struct call_info {
 		bool predicate;
 		size_t type;
@@ -1494,7 +1509,7 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	cr.a_by_call = rewriter::replace<node>(n1, by_call);
 	cr.b_by_call = rewriter::replace<node>(n2, by_call);
 	// the reading by corners, where it is made (see above)
-	if (cr.binders) cr.inexact = "a quantifier or a temporal operator "
+	if (!cr.one_value) cr.inexact = "a quantifier or a temporal operator "
 		"binds a variable the calls may read";
 	else if (!free_meaning) cr.inexact = "a rule fixes the relation "
 		"called at some arguments";
@@ -1589,9 +1604,9 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 // of these settles is an error naming the two.
 template <NodeType node, typename F>
 result<bool> same_over_unresolved_calls(tref n1, tref n2,
-	const char* what, F&& same)
+	const char* what, F&& same, bool over_time = false)
 {
-	const auto cr = read_unresolved_calls<node>(n1, n2);
+	const auto cr = read_unresolved_calls<node>(n1, n2, over_time);
 	if (!cr.has_calls) return same(n1, n2);
 	result<bool> r;
 	// the first question left undecided, the error when nothing settles
@@ -1613,7 +1628,7 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 			if (!eq || cr.corner_same) return r.with_value(eq);
 		}
 	}
-	if (!cr.binders) {
+	if (cr.one_value) {
 		LOG_DEBUG << "Calls read as variables, one per call: "
 			<< LOG_FM(cr.a_by_call) << " and " << LOG_FM(cr.b_by_call);
 		if (auto eq = ask(cr.a_by_call, cr.b_by_call)) {
@@ -2031,9 +2046,10 @@ result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 			|| (t.is(tau::io_var)
 				&& get_var_name<node>(n) == ltl_alive_stream);
 	};
-	// what can have another value at another step
+	// What can have another value at another step. A call no rule resolves can, once
+	// it has a definition.
 	auto moves = [&](tref n) {
-		return no_value(n)
+		return no_value(n) || is_definition_call<node>(n)
 			|| (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n));
 	};
 	// an operator over what stands still says what its operand says
@@ -2042,14 +2058,12 @@ result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 			|| (is_temporal_quantifier<node>(n) && holds(n, moves));
 	};
 	auto reads_time = [&](tref fm) { return holds(fm, is_time); };
-	// Two that read no time are compared without their operators over time. A call no
-	// rule resolves can read time, once it has a definition: what holds one stays.
+	// Two that read no time are compared without their operators over time.
 	std::array<subtree_map<node, tref>, 2> written;
 	auto without_time = [&](tref fm) {
 		subtree_map<node, tref> parts;
-		for (tref part : tau::get(fm).select_top([&](tref n) {
-			return is_child_temporal_quantifier<node>(n)
-				&& !holds(n, is_definition_call<node>); }))
+		for (tref part : tau::get(fm).select_top(
+			is_child_temporal_quantifier<node>))
 			parts.emplace(part, at_repeated_step<node>(part, 0, false,
 				written, [](tref n, size_t) { return n; }));
 		return rewriter::replace<node>(fm, parts);
@@ -2066,9 +2080,6 @@ result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 		while (holds(a, begins_with_it) || holds(b, begins_with_it))
 			name += "_";
 		return name;
-	};
-	auto reads_of = [](tref fm) {
-		return tau::get(fm).select_top(is_child<node, tau::io_var>);
 	};
 	// Over finite traces the last step has no next one: `always p` is F where p
 	// asks for it, whatever else p says.
@@ -2102,8 +2113,7 @@ result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 		auto always_body = [&](tref fm) -> tref {
 			if (is_child<node>(fm, tau::wff_always))
 				return tau::trim2(fm);
-			return std::ranges::all_of(reads_of(fm), is_io_initial<node>)
-				? fm : nullptr;
+			return holds(fm, moves) ? nullptr : fm;
 		};
 		// a read past the end of a finite trace without the guard that says so
 		auto unguarded = [&](tref fm) {
@@ -2212,7 +2222,8 @@ result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 			"specifications is built in, which two rounds of a recurrence "
 			"are compared with over the traces");
 	};
-	auto same = same_over_unresolved_calls<node>(v, w, "equivalence", compare);
+	auto same = same_over_unresolved_calls<node>(v, w, "equivalence", compare,
+		true);
 	if (same.has_value()) return same;
 	r.merge(std::move(same));
 	as_values = are_nso_equivalent<node>(v, w).has_value();

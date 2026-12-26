@@ -5039,3 +5039,70 @@ call_beside_true_in_a_constant_of_a_definition_stated_later
 	> h() := { G (o1[t]:sbf = 0 && (later(1:sbf) || T)) }:tau != 0
 	> later(x:sbf) := x = 0
 	> sat h()
+
+# p has no definition yet. One that is typed later can read a stream, so p(y) can have
+# another value at each step: `G p(y)` is not `p(y)`, and neither is `F p(y)`.
+undefined_call_below_always_in_a_recurrence
+	right text %1: always p\(y
+	> r[0](y:sbf) := p(y)
+	> r[n](y:sbf) := G r[n-1](y)
+	> n r(y:sbf)
+
+undefined_call_below_sometimes_in_a_recurrence
+	right text %1: .*F p\(y
+	> r[0](y:sbf) := p(y)
+	> r[n](y:sbf) := F r[n-1](y)
+	> n r(y:sbf)
+
+undefined_function_below_sometimes_in_a_recurrence
+	right text %1: .*F g\(y.* = 0
+	> r[0](y:sbf) := g(y):sbf = 0
+	> r[n](y:sbf) := F r[n-1](y)
+	> n r(y:sbf)
+
+undefined_call_beside_the_round_before
+	right text %1: .*F p\(y
+	> r[0](y:sbf) := F
+	> r[n](y:sbf) := r[n-1](y) || F p(y)
+	> n r(y:sbf)
+
+undefined_call_beside_a_stream_in_a_recurrence
+	right text %1: .*F p\(y.*o1\[t\]
+	> r[0](y:sbf) := p(y)
+	> r[n](y:sbf) := (F r[n-1](y)) && F (o1[t]:sbf = y)
+	> n r(y:sbf)
+
+# The element of p is another one at each value of x, and p can still move.
+undefined_call_below_a_quantifier_and_sometimes
+	right text %1: .*F .*ex .* p\(
+	> r[0](y:sbf) := ex x:sbf p(x)
+	> r[n](y:sbf) := F r[n-1](y)
+	> n r(y:sbf)
+
+# The arguments change places in each round, which `&&` does not see.
+undefined_calls_of_one_name_in_a_recurrence
+	right text %1: .*F .*p\(
+	> r[0](y:sbf, z:sbf) := p(y) && p(z)
+	> r[n](y:sbf, z:sbf) := F r[n-1](z, y)
+	> n r(y:sbf, z:sbf)
+
+# Two rounds that differ and take turns: p(y) and F p(y).
+undefined_call_in_two_rounds_that_take_turns
+	right text %1: F$
+	> r[0](y:sbf) := p(y)
+	> r[1](y:sbf) := F p(y)
+	> r[n](y:sbf) := r[n-2](y)
+	> n r(y:sbf) fallback F
+
+# What p says does not matter in these two.
+undefined_call_before_an_until_that_holds_at_once
+	right T
+	> r[0](y:sbf) := T
+	> r[n](y:sbf) := p(y) U r[n-1](y)
+	> n r(y:sbf)
+
+undefined_call_beside_a_round_that_holds
+	right T
+	> r[0](y:sbf) := T
+	> r[n](y:sbf) := G (p(y) || r[n-1](y))
+	> n r(y:sbf)

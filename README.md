@@ -5333,7 +5333,10 @@ meaning that they do not add to the general expressiveness.
   This is exact, and decides, when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with at most 6
   arguments, each of the call's own type and holding no call, and without a
-  `fallback`; when no quantifier or temporal operator is in the two values; and when no rule
+  `fallback`; when no quantifier or temporal operator is in the two values (two
+  rounds of a formula recurrence may hold temporal operators: there a call can have
+  another value at each step, since a definition may read a stream, so
+  `r[0]() := p()`, `r[n]() := G r[n-1]()` is `always p()` and not `p()`); and when no rule
   fixes the relation at some arguments. Over a type with arithmetic (`bv`),
   whose functions need not be Boolean, it decides only that two values
   differ. So with
