@@ -1101,9 +1101,8 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm, tref written) {
 		if (!seen.insert(name).second) continue;
 		const size_t tid = find_ba_type<node>(x);
 		const bool in = tau::get(x).is_input_variable();
-		tref var = in
-			? tau::build_in_var_at_t(build_var_name<node>(name), tid)
-			: tau::build_out_var_at_t(build_var_name<node>(name), tid);
+		tref var = stream_steps_back<node>(build_var_name<node>(name),
+			tid, in, 0);
 		const auto p = g.props.find(name);
 		const std::string& prop = p == g.props.end() ? name : p->second;
 		sol.atoms.emplace_back(tau::build_bf_eq(var,

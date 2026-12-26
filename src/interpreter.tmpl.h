@@ -4082,10 +4082,8 @@ struct data_game_step_provider : step_provider<node> {
 		return [&memory, this](const std::string& name, size_t tid, bool input,
 			int_t time) -> tref
 		{
-			tref key = input
-				? build_in_var_at_n<node>(name, time + offset, tid)
-				: build_out_var_at_n<node>(name, time + offset, tid);
-			auto it = memory.find(key);
+			auto it = memory.find(stream_at_step<node>(
+				name, tid, input, time + offset));
 			return it == memory.end() ? nullptr : it->second;
 		};
 	}
@@ -4098,9 +4096,8 @@ struct data_game_step_provider : step_provider<node> {
 		const int_t t = time_point - offset;
 		solution<node> moved;
 		for (const auto& x : strategy->streams) {
-			auto var = [&](int_t at) { return x.input
-				? build_in_var_at_n<node>(x.name, at, x.tid)
-				: build_out_var_at_n<node>(x.name, at, x.tid); };
+			auto var = [&](int_t at) { return stream_at_step<node>(
+				x.name, x.tid, x.input, at); };
 			if (auto it = out.find(var(t)); it != out.end())
 				moved.emplace(var(time_point), it->second);
 		}
@@ -4170,9 +4167,8 @@ struct data_game_step_provider : step_provider<node> {
 				// `next` can look back further than the strategy that
 				// plays: the run has those steps from before it
 				if (!v) {
-					auto it = memory.find(x.input
-						? build_in_var_at_n<node>(x.name, at, x.tid)
-						: build_out_var_at_n<node>(x.name, at, x.tid));
+					auto it = memory.find(stream_at_step<node>(
+						x.name, x.tid, x.input, at));
 					if (it != memory.end()) v = it->second;
 				}
 				// a stream the run never had has no value before the
@@ -5528,9 +5524,8 @@ step_missing interpreter<node>::missing_in_update_at(int_t start,
 		size_t tid = tau::get(v).get_ba_type();
 		if (!tid) tid = ctx.type_of(v);
 		for (const bool input : { true, false })
-			if ((!before && memory.contains(input
-					? build_in_var_at_n<node>(name, at, tid)
-					: build_out_var_at_n<node>(name, at, tid)))
+			if ((!before && memory.contains(
+					stream_at_step<node>(name, tid, input, at)))
 				|| history_.value(name, tid, input, at)) return false;
 		return true;
 	}, start };
@@ -5586,10 +5581,8 @@ typename interpreter<node>::decided_reads
 			return false;
 		size_t tid = tau::get(v).get_ba_type();
 		if (!tid) tid = ctx.type_of(v);
-		const bool input = tau::get(v).is_input_variable();
-		return !memory.contains(input
-			? build_in_var_at_n<node>(name, at, tid)
-			: build_out_var_at_n<node>(name, at, tid));
+		return !memory.contains(stream_at_step<node>(
+			name, tid, tau::get(v).is_input_variable(), at));
 	};
 	const step_missing missing([&is_dropped,
 		none = missing_in_update_at(time_point, dropped)](tref v, int_t j)
@@ -9941,9 +9934,8 @@ result<typename interpreter<node>::update_plan>
 			for (size_t k = 1; k <= g.depth; ++k) {
 				const int_t at = (int_t)time_point - (int_t)k;
 				if (at < oldest) break;
-				tref key = x.input
-					? build_in_var_at_n<node>(x.name, at, x.tid)
-					: build_out_var_at_n<node>(x.name, at, x.tid);
+				tref key = stream_at_step<node>(
+					x.name, x.tid, x.input, at);
 				if (m.contains(key)) continue;
 				if (tref v = history_.value(x.name, x.tid, x.input,
 					at)) m.emplace(key, v);
@@ -13053,9 +13045,8 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			const bool in = tau::get(v).is_input_variable();
 			tref x = nullptr;
 			if (type && at >= oldest_kept_step()) {
-				tref var = in ? build_in_var_at_n<node>(name, at, type)
-					: build_out_var_at_n<node>(name, at, type);
-				auto it = memory.find(var);
+				auto it = memory.find(
+					stream_at_step<node>(name, type, in, at));
 				x = it != memory.end() ? it->second
 					: history_.value(name, type, in, at);
 			}

@@ -1804,9 +1804,8 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 			+ std::to_string(known.emplace(q, known.size())
 				.first->second) + "_" + std::to_string(i);
 		const size_t type = tau::get(op.first()).get_ba_type();
-		return put_value<node>(op.second(), op.first(), tau::trim(ours
-			? build_out_var_at_n<node>(name, 0, type)
-			: build_in_var_at_n<node>(name, 0, type)));
+		return put_value<node>(op.second(), op.first(), tau::trim(
+			stream_at_step<node>(name, type, !ours, 0)));
 	};
 	bool possible = true, several = false;
 	auto reads_any = [](tref n, const trefs& vars) {
