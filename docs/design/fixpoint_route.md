@@ -68,6 +68,10 @@ not happened. The tree gives the smallest memory a parity game for them can use;
 GR(1) it says which goal is served next and which assumption is awaited.
 
 **5. Vertices that play alike are merged**, and the data game solves the result.
+The reduction visits strongly connected components in closing order. It
+collects both possible winners in one pass, sending vertices with one
+possible winner to that winner's sink. Priority reduction and merging
+share the decomposition of each unchanged arena.
 
 `letters::changes` marks each named step and its successor and returns the
 start of the steady tail. The questions without time use `constraint_steps`

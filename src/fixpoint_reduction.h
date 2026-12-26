@@ -50,6 +50,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -2980,6 +2981,18 @@ public:
 	struct components {
 		std::vector<size_t> of;
 		std::vector<bool> cyclic;
+		bool on_cycle(size_t x) const {
+			return of[x] < cyclic.size() && cyclic[of[x]];
+		}
+		// On the whole arena. Preserve vertex order inside each component.
+		void each(auto visit) const {
+			std::vector<size_t> start(cyclic.size() + 1), xs(of.size());
+			for (size_t k : of) ++start[k];
+			for (size_t k = 1; k < start.size(); ++k) start[k] += start[k - 1];
+			for (size_t x = of.size(); x-- > 0;) xs[--start[of[x]]] = x;
+			for (size_t k = 0; k < cyclic.size(); ++k)
+				visit(k, std::span(xs).subspan(start[k], start[k + 1] - start[k]));
+		}
 	};
 	static components components_of(const reduced_arena& a,
 		const std::vector<bool>& in)
@@ -3020,86 +3033,77 @@ public:
 		return c;
 	}
 private:
-
+	static components components_of(const reduced_arena& a) {
+		return components_of(a, std::vector<bool>(a.v.size(), true));
+	}
 	// The least priorities that give every play its winner, over the vertices
-	// `in` alone; -1 where no play passes twice (Carton and Maceiras,
+	// of the given components; -1 where no play passes twice (Carton and Maceiras,
 	// Computing the Rabin index of a parity automaton, 1999).
 	static std::vector<int> least_priorities(const reduced_arena& a,
-		const std::vector<bool>& in)
+		const components& c)
 	{
 		const size_t n = a.v.size();
-		const auto c = components_of(a, in);
-		std::vector<int> least(n, -1), top(c.cyclic.size(), -1), below = top;
+		std::vector<int> top(c.cyclic.size(), -1), below = top;
 		std::vector<bool> rest(n, false);
 		bool more = false;
-		for (size_t x = 0; x < n; ++x) if (in[x] && c.cyclic[c.of[x]])
+		for (size_t x = 0; x < n; ++x) if (c.on_cycle(x))
 			top[c.of[x]] = std::max(top[c.of[x]], a.v[x].priority);
-		for (size_t x = 0; x < n; ++x) if (in[x] && c.cyclic[c.of[x]]
+		for (size_t x = 0; x < n; ++x) if (c.on_cycle(x)
 			&& a.v[x].priority < top[c.of[x]]) rest[x] = more = true;
-		if (more) least = least_priorities(a, rest);
+		auto least = more ? least_priorities(a, components_of(a, rest))
+			: std::vector<int>(n, -1);
 		for (size_t x = 0; x < n; ++x) if (least[x] >= 0)
 			below[c.of[x]] = std::max(below[c.of[x]], least[x]);
 		for (size_t x = 0; x < n; ++x)
-			if (in[x] && c.cyclic[c.of[x]] && least[x] < 0) {
+			if (c.on_cycle(x) && least[x] < 0) {
 				const int b = below[c.of[x]], p = top[c.of[x]] % 2;
 				least[x] = b < 0 ? p : b + (b % 2 != p);
 			}
 		return least;
 	}
-	static std::vector<int> least_priorities(const reduced_arena& a) {
-		return least_priorities(a, std::vector<bool>(a.v.size(), true));
-	}
-
-	// The vertices that are still reached, in their order, and the sinks.
-	static void only_reached(reduced_arena& a, std::vector<size_t>& starts) {
-		std::vector<bool> reached(a.v.size(), false);
-		std::vector<size_t> todo{ 0, 1 }, id(a.v.size());
-		todo.insert(todo.end(), starts.begin(), starts.end());
-		for (size_t x : todo) reached[x] = true;
+	// Redirect the starts and edges, keeping the reachable vertices in order
+	// and both sinks.
+	static void only_reached(reduced_arena& a, std::vector<size_t>& starts,
+		auto target)
+	{
+		std::vector<size_t> todo{ 0, 1 }, id(a.v.size(), 0);
+		id[0] = id[1] = 1;
+		auto redirect = [&](size_t& x) {
+			x = target(x);
+			if (!id[x]) id[x] = 1, todo.push_back(x);
+		};
+		for (size_t& x : starts) redirect(x);
 		while (!todo.empty()) {
 			const size_t x = todo.back();
 			todo.pop_back();
-			for (const auto& e : a.v[x].edges) if (!reached[e.dst])
-				reached[e.dst] = true, todo.push_back(e.dst);
+			for (auto& e : a.v[x].edges) redirect(e.dst);
 		}
 		size_t n = 0;
-		for (size_t x = 0; x < a.v.size(); ++x) if (reached[x])
+		for (size_t x = 0; x < a.v.size(); ++x) if (id[x])
 			id[x] = n, std::swap(a.v[n++], a.v[x]);
 		a.v.resize(n);
 		for (size_t& x : starts) x = id[x];
 		for (auto& v : a.v) for (auto& e : v.edges) e.dst = id[e.dst];
 	}
 
-	// A vertex whose plays all have one winner is the sink of that player.
+	// Every vertex of a component reaches the same parities, its own
+	// and those of the components it leads to, already closed.
 	static void settle(reduced_arena& a, std::vector<size_t>& starts) {
-		const size_t n = a.v.size();
-		const auto least = least_priorities(a);
-		std::vector<std::vector<size_t>> from(n);
-		for (size_t x = 0; x < n; ++x) for (const auto& e : a.v[x].edges)
-			from[e.dst].push_back(x);
-		auto some_play = [&](int parity) {
-			std::vector<bool> some(n, false);
-			std::vector<size_t> todo;
-			auto meet = [&](size_t x) {
-				if (!some[x]) some[x] = true, todo.push_back(x);
-			};
-			for (size_t x = 0; x < n; ++x)
-				if (least[x] >= 0 && least[x] % 2 == parity) meet(x);
-			while (!todo.empty()) {
-				const size_t x = todo.back();
-				todo.pop_back();
-				for (size_t y : from[x]) meet(y);
+		const auto c = components_of(a);
+		const auto least = least_priorities(a, c);
+		constexpr int even = 1, odd = 2;
+		std::vector<int> winners(c.cyclic.size());
+		c.each([&](size_t k, auto xs) {
+			for (size_t x : xs) {
+				if (least[x] >= 0) winners[k] |= least[x] % 2 ? odd : even;
+				for (const auto& e : a.v[x].edges) winners[k] |= winners[c.of[e.dst]];
 			}
-			return some;
-		};
-		const auto won = some_play(1), lost = some_play(0);
-		auto settled = [&](size_t x) {
-			return !won[x] ? reduced_arena::environment_wins
-				: !lost[x] ? reduced_arena::system_wins : x;
-		};
-		for (auto& v : a.v) for (auto& e : v.edges) e.dst = settled(e.dst);
-		for (size_t& x : starts) x = settled(x);
-		only_reached(a, starts);
+		});
+		only_reached(a, starts, [&](size_t x) {
+			const int w = winners[c.of[x]];
+			return !(w & odd) ? reduced_arena::environment_wins
+				: !(w & even) ? reduced_arena::system_wins : x;
+		});
 	}
 
 	// one label to each target, by the numbers `of` the targets
@@ -3121,23 +3125,19 @@ private:
 	// The priorities shifted, so that those of a component are the largest
 	// up to those it leads to: what plays alike then has the same (Loeding,
 	// Efficient minimization of deterministic weak omega-automata, 2001).
-	static std::vector<int> levels(const reduced_arena& a, const components& c,
-		const std::vector<int>& least)
-	{
-		std::vector<std::vector<size_t>> members(c.cyclic.size());
-		for (size_t x = 0; x < a.v.size(); ++x) members[c.of[x]].push_back(x);
-		std::vector<int> level(a.v.size(), 0);
-		for (size_t k = 0; k < members.size(); ++k) {
+	static std::vector<int> levels(const reduced_arena& a, const components& c) {
+		auto level = least_priorities(a, c);
+		c.each([&](size_t k, auto xs) {
 			int next = 1, top = 0;
-			for (size_t x : members[k]) {
-				top = std::max(top, least[x]);
+			for (size_t x : xs) {
+				top = std::max(top, level[x]);
 				for (const auto& e : a.v[x].edges) if (c.of[e.dst] != k)
 					next = std::min(next, level[e.dst]);
 			}
 			const int room = next - top, shift = room - (room & 1);
-			for (size_t x : members[k])
-				level[x] = c.cyclic[k] ? least[x] + shift : next;
-		}
+			for (size_t x : xs)
+				level[x] = c.cyclic[k] ? level[x] + shift : next;
+		});
 		const int lowest = *std::min_element(level.begin(), level.end());
 		for (int& p : level) p += -lowest + (lowest & 1);
 		return level;
@@ -3151,9 +3151,7 @@ private:
 		settle(a, starts);
 		while (true) {
 			const size_t n = a.v.size();
-			const auto least = least_priorities(a);
-			const auto level = levels(a, components_of(a,
-				std::vector<bool>(n, true)), least);
+			const auto level = levels(a, components_of(a));
 			std::vector<size_t> group(n);
 			size_t groups = 0;
 			auto split = [&](auto signature_of) {
@@ -3171,20 +3169,20 @@ private:
 			while (split([&](size_t x) { tick();
 				return signature{ group[x], moves(a, x, group) }; }));
 			reduced_arena q;
-			q.v.resize(groups);
-			std::vector<bool> made(groups, false);
+			q.v.reserve(groups);
+			// A group gets its number on its first occurrence.
 			for (size_t x = 0; x < n; ++x) {
-				if (made[group[x]]) continue;
-				made[group[x]] = true;
-				auto& v = q.v[group[x]];
-				v.system = a.v[x].system, v.bits = a.v[x].bits;
+				if (group[x] < q.v.size()) continue;
+				auto& v = q.v.emplace_back();
+				v.system = a.v[x].system, v.bits = std::move(a.v[x].bits);
 				v.priority = v.system ? 0 : level[x];
 				for (const auto& [y, label] : moves(a, x, group))
 					v.edges.push_back({ label, y });
 			}
 			for (size_t& x : starts) x = group[x];
-			if (!joined_to_components(q, starts)) {
-				const auto last = least_priorities(q);
+			const auto c = components_of(q);
+			if (!joined_to_components(q, starts, c)) {
+				const auto last = least_priorities(q, c);
 				for (size_t x = 0; x < q.v.size(); ++x)
 					q.v[x].priority = q.v[x].system ? 0
 						: std::max(last[x], 0);
@@ -3195,26 +3193,24 @@ private:
 	}
 	// The priority of a vertex that a play passes once counts for nothing: it
 	// joins one with the same moves.
-	bool joined_to_components(reduced_arena& a, std::vector<size_t>& starts) {
+	bool joined_to_components(reduced_arena& a, std::vector<size_t>& starts,
+		const components& c)
+	{
 		const size_t n = a.v.size();
-		const auto c = components_of(a, std::vector<bool>(n, true));
-		std::vector<std::vector<size_t>> members(c.cyclic.size());
-		for (size_t x = 0; x < n; ++x) members[c.of[x]].push_back(x);
 		std::vector<size_t> as(n);
 		for (size_t x = 0; x < n; ++x) as[x] = x;
 		std::map<std::tuple<bool, std::vector<std::pair<int, int>>,
 			std::vector<std::pair<size_t, int>>>, size_t> ids;
 		bool joined = false;
-		for (size_t k = 0; k < members.size(); ++k) for (size_t x : members[k])
-		{
-			const auto [it, fresh] = ids.try_emplace({ a.v[x].system,
-				a.v[x].bits, moves(a, x, as) }, x);
-			if (!fresh && !c.cyclic[k]) as[x] = it->second, joined = true;
-		}
-		if (!joined) return false;
-		for (auto& v : a.v) for (auto& e : v.edges) e.dst = as[e.dst];
-		for (size_t& x : starts) x = as[x];
-		return only_reached(a, starts), true;
+		c.each([&](size_t k, auto xs) {
+			for (size_t x : xs) {
+				const auto [it, fresh] = ids.try_emplace({ a.v[x].system,
+					a.v[x].bits, moves(a, x, as) }, x);
+				if (!fresh && !c.cyclic[k]) as[x] = it->second, joined = true;
+			}
+		});
+		if (joined) only_reached(a, starts, [&](size_t x) { return as[x]; });
+		return joined;
 	}
 };
 
