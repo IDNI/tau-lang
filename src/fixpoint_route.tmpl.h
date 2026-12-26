@@ -1224,6 +1224,8 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 	return values;
 }
 
+using rest_of_game = std::function<bool(const std::function<bool()>&)>;
+
 // The game of @p fm as asked from @p start_time, when the route takes it. Over finite
 // traces the game has the hidden stream that says where the trace ends. With
 // @p step_vertices each step of a stretch that reads alike is a vertex of its
@@ -1242,8 +1244,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	const std::function<std::optional<bool>(const game<node>&, size_t)>&
 		won = {},
 	bool asks_only = false, bool program = false,
-	const std::function<bool(const std::function<bool(
-		const std::function<bool()>&)>&)>& beside = {})
+	const std::function<bool(const rest_of_game&)>& beside = {})
 {
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
@@ -1813,6 +1814,17 @@ void reject_game(result<T>& r, const char* why, tref fm, report&& tried) {
 		std::move(tried));
 }
 
+// A failed construction is a rejected candidate, wherever the game was asked.
+template <NodeType node, typename T>
+std::optional<game<node>> take_game(result<T>& r, tref fm,
+	result<std::optional<game<node>>>&& made)
+{
+	if (made.has_value()) return r.merge_take(std::move(made)).value();
+	reject_game<node>(r, "the game of the direct fixpoint route could "
+		"not be built", fm, std::move(made).report());
+	return std::nullopt;
+}
+
 // Who wins @p g, true for the system; nullopt when the data game does not tell
 // with @p work, counted in steps of the reduction (0 is no bound). With @p formulas
 // the regions may be formulas too, where one question to the algebra is not counted.
@@ -1913,7 +1925,6 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
 	}
 	std::optional<report> undecided;
-	std::optional<bool> by_ltlsynt;
 	// Over finite traces the system ends the trace, and most formulas are won in its
 	// first steps, while the game of one that reads an input at step 3 follows a copy
 	// of it from step 0 on. Others are lost, which the automaton of ltlsynt shows with
@@ -1966,8 +1977,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		return false;
 	};
 	// the decision that `ltl-fixpoint-route off` makes, with @p meanwhile beside it
-	auto by_pipeline = [&](const std::function<
-		bool(const std::function<bool()>&)>& meanwhile) -> bool
+	auto by_pipeline = [&](const rest_of_game& meanwhile) -> bool
 	{
 		if (pipeline_asked) return false;
 		// the game goes on as it stood
@@ -1979,8 +1989,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		const strategy_export_scope apart;
 		const ltl_witness_suppressed_scope quiet(true);
 		bool through = false;
-		const std::function<bool(const std::function<bool()>&)> work =
-			[&](const std::function<bool()>& ended) {
+		const rest_of_game work = [&](const std::function<bool()>& ended) {
 				const auto game_reading = asked_as(depth, decision, true);
 				const use_hooks_guard<node> hooks(true);
 				return through = through || meanwhile(ended); };
@@ -1994,7 +2003,6 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		beside_game = v.value();
 		return true;
 	};
-	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
 	// A machine is read off the first codes alone: the formula regions give
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
@@ -2008,20 +2016,11 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		// here too, not by ltlsynt, which reads fm over infinite traces.
 		finite_verdict ? [&](const rest_of_game& rest) {
 				return ended_at_once() || by_pipeline(rest); }
-			: strategy || needs_machine || start_time > 0
-			|| ltl_finite_routing() || ltlsynt_outputs_asked()
-			? std::function<bool(const rest_of_game&)>{}
+			: !verdict_alone ? std::function<bool(const rest_of_game&)>{}
 			: [&](const rest_of_game& rest) {
-				by_ltlsynt = ltlsynt_verdict_beside<node>(fm, rest);
-				return by_ltlsynt.has_value();
+				beside_game = ltlsynt_verdict_beside<node>(fm, rest);
+				return beside_game.has_value();
 			});
-	if (by_ltlsynt) {
-		auto _s = r.open("fixpoint_route");
-		r.report().count("ltlsynt_calls", (size_t) 1);
-		count_ltl_route("ltlsynt beside the direct fixpoints");
-		return r.with_value(*by_ltlsynt ? fixpoint_verdict::realizable
-			: fixpoint_verdict::unrealizable);
-	}
 	if (finite_verdict && !beside_game && made.has_value() && made.value()) {
 		const game<node>& whole = *made.value();
 		std::optional<report> tried;
@@ -2040,18 +2039,17 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	}
 	if (beside_game) {
 		auto _s = r.open("fixpoint_route");
+		if (!finite_verdict) {
+			r.report().count("ltlsynt_calls", (size_t) 1);
+			count_ltl_route("ltlsynt beside the direct fixpoints");
+		}
 		return r.with_value(*beside_game ? fixpoint_verdict::realizable
 			: fixpoint_verdict::unrealizable);
 	}
 	if (undecided)
 		reject_game<node>(r, "a game near that of the direct fixpoint route "
 			"could not be decided", fm, std::move(*undecided));
-	if (!made.has_value()) {
-		reject_game<node>(r, "the game of the direct fixpoint route could "
-			"not be built", fm, std::move(made).report());
-		return r.with_value(fixpoint_verdict::not_taken);
-	}
-	auto g = r.merge_take(std::move(made)).value();
+	auto g = take_game<node>(r, fm, std::move(made));
 	if (!g) return r.with_value(fixpoint_verdict::not_taken);
 	// a value that only equality tells apart is chosen by the rules of its output
 	if (strategy && tree<node>::get(fm).find_top([](tref n) {
@@ -2090,15 +2088,12 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	}
 	const data_game_verdict v = game.value();
 	r.merge(std::move(game));
-	if (v == data_game_verdict::unrealizable) {
+	if (v == data_game_verdict::unrealizable
+		|| (v == data_game_verdict::realizable && (!strategy
+			|| (*strategy && (!needs_machine || (*strategy)->view))))) {
 		count_ltl_route("direct fixpoints");
-		return r.with_value(fixpoint_verdict::unrealizable);
-	}
-	const bool playable = !strategy
-		|| (*strategy && (!needs_machine || (*strategy)->view));
-	if (v == data_game_verdict::realizable && playable) {
-		count_ltl_route("direct fixpoints");
-		return r.with_value(fixpoint_verdict::realizable);
+		return r.with_value(v == data_game_verdict::realizable
+			? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable);
 	}
 	if (strategy) *strategy = nullptr;
 	LOG_DEBUG << "Fixpoint route: the data game leaves the game undecided "
@@ -2319,13 +2314,7 @@ result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 template <NodeType node>
 result<std::optional<tref>> won_for(tref fm, bool exact) {
 	result<std::optional<tref>> r;
-	auto made = game_of<node>(fm, 0);
-	if (!made.has_value()) {
-		reject_game<node>(r, "the game of the direct fixpoint route could "
-			"not be built", fm, std::move(made).report());
-		return r.with_value(std::nullopt);
-	}
-	const auto g = r.merge_take(std::move(made)).value();
+	const auto g = take_game<node>(r, fm, game_of<node>(fm, 0));
 	if (!g) return r.with_value(std::nullopt);
 	// the game of a formula over finite traces is one over infinite traces
 	// that hold their end (game_of), as in play
@@ -2791,7 +2780,6 @@ result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_verdict_within/fm: " << LOG_FM(fm);
 	namespace fr = fixpoint_route_detail;
-	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
 	const bool_carrier_scope<node> carrier(fm);
 	std::optional<report> undecided;
 	// A formula region is asked of the algebra whole, which no count ends, so a game
@@ -2805,15 +2793,13 @@ result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
 			false, formulas, undecided);
 	};
 	auto made = fr::game_of<node>(fm, 0, false, won, false, false,
-		[work](const rest_of_game& rest) {
+		[work](const fr::rest_of_game& rest) {
 			// asked once in 64 steps of the reduction (fixpoint_reduction)
 			size_t asked = 0;
 			return !rest([&] { return ++asked > work / 64; });
 		});
 	fixpoint_verdict v = fixpoint_verdict::not_taken;
-	if (!made.has_value()) fr::reject_game<node>(r, "the game of the direct "
-		"fixpoint route could not be built", fm, std::move(made).report());
-	else if (const auto g = r.merge_take(std::move(made)).value())
+	if (const auto g = fr::take_game<node>(r, fm, std::move(made)))
 		if (const auto wins = won(*g, work)) v = *wins
 			? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable;
 	if (undecided) fr::reject_game<node>(r, "a game of the direct fixpoint "
@@ -2855,32 +2841,31 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	std::vector<std::string> machines;
 	// the conjunction is realizable exactly when every part is, so a lost part
 	// decides it, also behind one the route leaves
-	const bool played = v == fixpoint_verdict::realizable;
-	bool left = !played;
-	for (tref part : games) {
-		if (!played || v == fixpoint_verdict::unrealizable) break;
+	if (v == fixpoint_verdict::realizable) for (tref part : games) {
+		fixpoint_verdict one;
 		std::shared_ptr<data_game_strategy<node>> strategy;
 		{
 			const machine_chooses_scope chooses;
-			TAU_TRY(v, fr::play<node>(part, start_time,
+			TAU_TRY(one, fr::play<node>(part, start_time,
 				exported ? &strategy : nullptr, exported));
 		}
 		// the verdict does not need the machine asked for beside it
-		if (exported && v == fixpoint_verdict::not_taken) {
+		if (exported && one == fixpoint_verdict::not_taken) {
 			strategy = nullptr;
-			TAU_TRY(v, fr::play<node>(part, start_time, nullptr, false));
-			if (v == fixpoint_verdict::realizable)
+			TAU_TRY(one, fr::play<node>(part, start_time, nullptr, false));
+			if (one == fixpoint_verdict::realizable)
 				r.warning(fr::strategy_without_machine);
 		}
 		if (strategy && strategy->view)
 			machines.push_back(fr::exported_strategy<node>(
 				*strategy->view));
-		if (v == fixpoint_verdict::unrealizable && told)
-			TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time));
-		left = left || v == fixpoint_verdict::not_taken;
+		if (one != fixpoint_verdict::realizable) v = one;
+		if (v == fixpoint_verdict::unrealizable) {
+			if (told)
+				TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time));
+			break;
+		}
 	}
-	if (left && v == fixpoint_verdict::realizable)
-		v = fixpoint_verdict::not_taken;
 	if (v == fixpoint_verdict::realizable)
 		fr::export_machines(r.report(), std::move(machines));
 	if (games.size() > 1 && v != fixpoint_verdict::not_taken)
