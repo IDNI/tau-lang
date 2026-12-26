@@ -1623,10 +1623,12 @@ tref bound_by_order(tref c) {
  *  one alone (`a(x) := a(x).`), is a cycle. It is no result: the formula
  *  reached would still hold unexpanded calls, which looks like a real answer
  *  to every caller, so it is an error that blames the definitions, as in
- *  expand_defs_until_settled. So is a call left of which the arguments do not
- *  tell the rule (rule_fit::open), unless @p keep_open. An expansion that keeps
- *  growing never repeats a state: it runs until a limit of the
- *  command is reached (global_limits.h).
+ *  expand_defs_until_settled. So is one whose calls come back while the formula
+ *  grows around them, `p(x) := ex y p(y)`: as in call_writer, a call that ends does so
+ *  in fewer rounds than there are different calls. So is a call left of which the
+ *  arguments do not tell the rule (rule_fit::open), unless @p keep_open. An expansion
+ *  that asks new calls for ever runs until a limit of the command is reached
+ *  (global_limits.h).
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
@@ -1646,6 +1648,8 @@ result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 	// builds and does not fold with the hooks off, and up to repeated
 	// operands of a chain (expansion_state)
 	std::unordered_set<tref> visited{ expansion_state<node>(fm) };
+	subtree_map<node, tref> asked; // the calls of all rounds, each as it came first
+	size_t idle = 0;               // the rounds in a row without a new one
 	for (;;) {
 		check_limits();
 		const expansion_round round = expand_once<node>(rules, fm);
@@ -1661,6 +1665,19 @@ result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 		}
 		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
+		const trefs calls = tree<node>::get(fm).select_top([&rules](tref n) {
+			return !rules.candidates(n).empty(); });
+		if (calls.empty()) continue;
+		const size_t known = asked.size();
+		bool renamed = false;
+		for (tref c : calls) {
+			const tref state = expansion_state<node>(c);
+			renamed |= !tree<node>::subtree_equals(state, asked.try_emplace(
+				bound_by_order<node>(state), state).first->second);
+		}
+		idle = asked.size() == known ? idle + 1 : 0;
+		if (idle > asked.size())
+			return definition_expansion_cycles<node>(calls.front(), renamed);
 	}
 }
 

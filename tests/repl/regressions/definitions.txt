@@ -2936,12 +2936,31 @@ call_that_comes_back_under_a_quantifier_and_reads_back
 
 # The same without a read back.
 call_that_comes_back_under_a_quantifier
-	open
 	flags --time-limit 10
 	right refused
 	right no time limit reached
 	> p(x:bv[2]) := ex y:bv[2] p(y)
 	> sat p({0}:bv[2])
+
+# The formula grows with each round.
+call_that_comes_back_under_a_quantifier_beside_a_comparison
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	> p(x:bv[2]) := x = {1} || (ex y:bv[2] (y != x && p(y)))
+	> sat p({0}:bv[2])
+
+calls_under_quantifiers_that_end
+	right T
+	> p(x:bv[2]) := ex y:bv[2] (y = {1} && q(y))
+	> q(x:bv[2]) := ex y:bv[2] (y = x)
+	> sat p({0}:bv[2])
+
+# Four numbers, each asked once: 3, 2, 1 and 0.
+recursion_under_a_quantifier_that_ends
+	right T
+	> p(x:bv[2]) := x = {0} || (ex y:bv[2] (y = x && p(x - {1})))
+	> sat p({3}:bv[2])
 
 call_under_a_quantifier_that_ends_by_a_comparison
 	flags --time-limit 10
