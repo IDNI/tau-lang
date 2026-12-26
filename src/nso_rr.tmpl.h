@@ -1065,67 +1065,34 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 		return v.child_is(tau::uconst_name)
 			|| (v.child_is(tau::io_var) && is_io_initial<node>(var));
 	};
-	auto transformer = [&matches_itself](tref n) -> tref {
+	auto capture = [](const tau& var) { return tau::get(node(tau::capture, var[0].data())); };
+	auto transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::offset) && t[0].is(tau::variable)
-			&& !matches_itself(t.first()))
-			return tau::get(tau::offset,
-				tau::get(node(tau::capture, t[0][0].data())));
-		if (t.is(tau::shift) && t[0].is(tau::variable)
-			&& !matches_itself(t.first()))
-			return tau::get(tau::shift, {
-				tau::get(node(tau::capture, t[0][0].data())),
-				t[0].right_sibling() });
-		return n;
+		if (!(t.is(tau::offset) || t.is(tau::shift)) || !t[0].is(tau::variable)
+			|| matches_itself(t.first())) return n;
+		tref index = capture(t[0]);
+		return t.is(tau::offset) ? tau::get(tau::offset, index)
+			: tau::get(tau::shift, { index, t[0].right_sibling() });
 	};
 	subtree_set<node> head_vars;
 	bool collecting = false;
-	// The head variable whose occurrences a walk of a body turns into
-	// captures; nullptr while the walk takes every head variable at once.
-	tref param = nullptr;
-	auto is_param = [&](tref var) {
-		return param ? tau::subtree_equals(var, param)
-			: head_vars.contains(var);
-	};
+	tref param = nullptr; // one parameter when a binder can hide it
 	auto def_transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::ref_arg) && t[0][0].is(tau::variable)
-			&& !matches_itself(t[0].first()))
-		{
-			// If we collect head variables, save it; in a body
-			// only a variable the head declared is a pattern hole
-			// -- a bound variable of the body handed to a nested
-			// call (`p(a) := ex c q(c)`) is a value, and turning
-			// it into a capture would leave an unbound capture in
-			// the expansion.
-			if (collecting) head_vars.insert(tau::trim(n));
-			else if (!is_param(tau::trim(n))) return n;
-			auto type = t[0][0].get_ba_type();
-			return tau::get_typed(tau::ref_arg,
-				tau::get_typed(tau::bf,
-					tau::get(node(tau::capture,	t[0][0][0].data()))
-				, type)
-			, type);
-		}
-		if (t.is(tau::bf) && t[0].is(tau::variable)
-			&& !matches_itself(t.first()))
-		{
-			// A variable under a compound argument of the head (the x
-			// of `f(x') := x`) is a pattern hole too, so the body reads
-			// it as one; in a body only a head variable is.
-			if (collecting) head_vars.insert(n);
-			else if (!is_param(n)) return n;
-			auto type = t[0].get_ba_type();
-			return tau::get_typed(tau::bf,
-				tau::get(node(tau::capture,	t[0][0].data())), type);
-		}
-		return n;
+		const bool arg = t.is(tau::ref_arg);
+		if (!arg && !t.is(tau::bf)) return n;
+		const tref term = arg ? t.first() : n;
+		const auto& bf = tau::get(term);
+		if (!bf.child_is(tau::variable) || matches_itself(bf.first())) return n;
+		// In p(a) := ex c q(c), the c passed to q is a value.
+		if (collecting) head_vars.insert(term);
+		else if (param ? !tau::subtree_equals(term, param) : !head_vars.contains(term))
+			return n;
+		const auto type = bf[0].get_ba_type();
+		const tref hole = tau::get_typed(tau::bf, capture(bf[0]), type);
+		return arg ? tau::get_typed(tau::ref_arg, hole, type) : hole;
 	};
-	// We need to skip IO stream variables
-	auto visit = [](tref n) {
-		if (is_io_var<node>(n)) return false;
-		return true;
-	};
+	auto visit = [](tref n) { return !is_io_var<node>(n); };
 	// A fex or fall of the body that binds the name of param hides param
 	// below it: there the name is the bound variable, which keeps it. The
 	// variables of ex and all are numbered before this (as by
@@ -1153,17 +1120,15 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			param = nullptr;
 		} else if (def) n = pre_order<node>(n)
 				.apply_unique_until_change(def_transformer, visit);
-		if (n != h->get()) return tau::geth(n);
-		return h;
+		return n == h->get() ? h : tau::geth(n);
 	};
 	rr<node> ret(nso_rr);
-	for (auto& r : ret.rec_relations) {
+	for (auto& [head, body] : ret.rec_relations) {
 		head_vars.clear();
 		collecting = true;
-		r .first = transform(r.first, true);
+		head = transform(head, true);
 		collecting = false;
-		// Only convert vars to capture that appear in the head of the definition
-		r.second = transform(r.second, true);
+		body = transform(body, true);
 	}
 	ret.main = transform(nso_rr.main);
 	LOG_TRACE << "transform_ref_args_to_captures/ret: " << LOG_RR(ret);
