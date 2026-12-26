@@ -154,6 +154,23 @@ foreach(_i RANGE 321 640)
 endforeach()
 if(NOT WIN32)
 	set(_timing "${CMAKE_CURRENT_SOURCE_DIR}/../check_limit_timing.sh")
+	# Preprocessing a wide product can outlast cvc5's own time check.
+	# Both a verdict and a model are bounded by the command's clock.
+	foreach(_ask "sat ex x, y (${_values})" "solve ${_values}" "run 1 steps always (${_streams}).")
+		string(REGEX MATCH "^[a-z]+" _verb "${_ask}")
+		add_raw_repl_test(global_limits-time_cvc5_${_verb}
+			"${_timing} 2 3 3 ${TAU_RUN} --time-limit 2 -e \"${_ask}\""
+			"limit timing: within the margins"
+			FAIL_REGEX "past a margin|no message|%[0-9]+: |:= |UNKNOWN|bitvector time limit reached"
+			TIMEOUT 60 REQUIRES bv)
+	endforeach()
+	# The limit of the single question inside solve can end before
+	# the command. Only that limit is reported.
+	add_raw_repl_test(global_limits-time_cvc5_question
+		"${_timing} 2 3 3 ${TAU_RUN} --bv-solve-timeout 2 -e \"solve ${_values}\""
+		"bitvector time limit reached.*limit timing: within the margins"
+		FAIL_REGEX "past a margin|no message|bounded child|:= |UNKNOWN"
+		TIMEOUT 60 REQUIRES bv)
 	add_raw_repl_test(global_limits-time_reading_stopped
 		"${_timing} 1 10 30 ${TAU_RUN} --time-limit 1 -e \"whatis (${_longest})\""
 		"limit timing: within the margins"

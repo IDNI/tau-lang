@@ -658,6 +658,26 @@ TEST_SUITE("bounded bitvector decision") {
 	using tau = tree<node_t>;
 	tau::get_options wff_opts{ .parse = { .start = tau::wff } };
 
+	// A question timeout can be handled by the caller. A command deadline
+	// stops even a probe, whether it needs a solver or has a cached answer.
+	TEST_CASE("an expired command stops the next question before its cache or solver") {
+		using clock = std::chrono::steady_clock;
+		tref f = tau::get("x:bv[8] = {23}:bv[8]", wff_opts).value_or(nullptr);
+		REQUIRE(f);
+		REQUIRE(bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat);
+		const auto created = cvc5_solvers_created.load();
+		{
+			limits_scope command(clock::now() - std::chrono::seconds(1));
+			time_budget_handled probe;
+			CHECK_THROWS_AS(bv_formula_sat_status<node_t>(f), limit_reached);
+			CHECK_THROWS_AS(solve_bv<node_t>(f), limit_reached);
+			CHECK(limits_scope::reached() == limit_kind::time);
+			CHECK_FALSE(probe.ran_out());
+			CHECK(cvc5_solvers_created.load() == created);
+		}
+		CHECK(bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat);
+	}
+
 	TEST_CASE("a question past its budget is unknown and noted") {
 		const size_t timeout = bv_solve_timeout;
 		const size_t nodes = bv_bitblast_max_nodes;

@@ -155,9 +155,21 @@ TEST_SUITE("cvc5_solve simple") {
 		CHECK( !report_has_code(s.report(), code::unsat) );
 	}
 
-	// Under a limit of the command the search for a model runs in slices of
-	// cvc5's own time limit (bv_check_sat_in_slices), and finds what it finds
-	// without one.
+	// A deadline must not change the values. In particular a child
+	// returning bits must preserve leading zeroes and field boundaries.
+	TEST_CASE("a timed model keeps each variable's own width") {
+		tref f = tau::get("x:bv[7] = {3}:bv[7] && y:bv[80] = "
+			"{18446744073709551617}:bv[80]", parse_opts_wff_no_hooks)
+			.value_or(nullptr);
+		REQUIRE(f);
+		limits_scope command(std::chrono::steady_clock::now() + std::chrono::seconds(30));
+		auto found = solve_bv<node_t>(f);
+		REQUIRE(found.has_value());
+		REQUIRE(found.value().has_value());
+		CHECK(found.value()->size() == 2);
+		CHECK(satisfies(f, *found.value()));
+	}
+
 	TEST_CASE("under a command limit a model is found and none is made up") {
 		// restored also when a REQUIRE below leaves the case
 		struct time_limit_set {

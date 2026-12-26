@@ -14,6 +14,9 @@
 #include <limits>
 #include <memory>
 #include <unordered_set>
+#ifdef TAU_HAS_BOUNDED_CALL
+#include <sys/mman.h>
+#endif
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_ba_solver"
@@ -764,6 +767,8 @@ inline std::chrono::steady_clock::time_point bv_check_deadline(
 inline bv_sat_status bv_time_up(bool& ran_out, bool own_bound,
 	diag::report&& detail = {})
 {
+	// A command limit must escape even a probe that handles its own timeout.
+	check_limits();
 	ran_out = true;
 	note_time_budget_exhausted(bv_solve_timeout_message(), std::move(detail),
 		own_bound);
@@ -917,11 +922,13 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
 /// was cut off, also where cvc5 says something: a search it stops in the middle can
 /// end in a plain `sat` of a question that has no model. So the check runs under a
 /// `tlimit-per` of the turn plus twice `bv_clock_tolerance`, and is judged by
-/// `bv_check_cut_off`. Every check of cvc5 with a bound is made here.
+/// `bv_check_cut_off`. This guards the result, but cannot interrupt a
+/// long preprocessing step during which cvc5 does not consult its clock.
 inline std::optional<bv_sat_status> bv_check_sat_within(cvc5::Solver& solver,
 	std::chrono::milliseconds turn)
 {
 	using namespace std::chrono;
+	check_limits();
 	if (turn <= milliseconds::zero()) return std::nullopt;
 	const auto limit = ceil<milliseconds>(turn + 2 * bv_clock_tolerance(turn));
 	solver.setOption("tlimit-per", std::to_string(limit.count()));
@@ -930,6 +937,7 @@ inline std::optional<bv_sat_status> bv_check_sat_within(cvc5::Solver& solver,
 	const auto r = solver.checkSat();
 	const auto system_end = system_clock::now();
 	const auto steady_end = steady_clock::now();
+	check_limits();
 	if (bv_check_cut_off(steady_end - steady_start, system_end - system_start,
 			turn)
 		|| (r.isUnknown() && r.getUnknownExplanation()
@@ -937,10 +945,43 @@ inline std::optional<bv_sat_status> bv_check_sat_within(cvc5::Solver& solver,
 	return bv_status_of(r);
 }
 
+// A user's clock must run even during cvc5 preprocessing. Internal
+// turns alone do not justify forking every small check.
+inline bool bv_timed_child(std::chrono::steady_clock::time_point deadline) {
+	return bounded_calls_available() && (limits_deadline()
+		|| (bv_solve_timeout && deadline != std::chrono::steady_clock::time_point::max()));
+}
+
+// run_bounded enforces the command deadline in the parent, including
+// while cvc5 is preprocessing. Only the possibly earlier question or
+// turn deadline has to be passed to it. Failure to run leaves the same
+// check to the in-process path.
+inline std::optional<bv_sat_status> bv_child_check(
+	const std::function<bv_sat_status()>& work,
+	std::chrono::steady_clock::time_point deadline, bool& ran_out, bool own_bound)
+{
+	using namespace std::chrono;
+	check_limits();
+	const auto now = steady_clock::now();
+	if (deadline <= now) return bv_time_up(ran_out, own_bound);
+	const auto left = deadline == steady_clock::time_point::max()
+		? no_bound_ms : static_cast<uint64_t>(ceil<milliseconds>(deadline - now).count());
+	auto out = run_bounded([&] { return static_cast<uint8_t>(work()); }, left);
+	check_limits();
+	if (out.status == bounded_outcome::failed) return std::nullopt;
+	if (out.status == bounded_outcome::timed_out || steady_clock::now() >= deadline) {
+		// The message of a question timeout names the user's option.
+		// A handled probe must not leave a child error at the boundary.
+		if (bv_timed_child(deadline)) return bv_time_up(ran_out, own_bound);
+		return bv_time_up(ran_out, own_bound, std::move(out.rep));
+	}
+	return static_cast<bv_sat_status>(out.value);
+}
+
 /**
  * @brief The verdict of @p solver's single checkSat, cut off at @p deadline.
  *
- * A check with a deadline is made by `bv_check_sat_within`. One cut off gives
+ * A check with a deadline in the process uses `bv_check_sat_within`. One cut off gives
  * unknown, sets @p ran_out and notes the budget for the boundary of the unit of
  * work (`note_time_budget_exhausted`).
  * @param solver Solver holding the asserted question.
@@ -966,7 +1007,11 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 {
 	using namespace std::chrono;
 	const auto at = bv_check_deadline(deadline);
-	if (again && bv_check_is_watched() && bounded_calls_available()
+	if (again && bv_timed_child(deadline)) {
+		// Even a first slice can overrun a command deadline.
+		if (auto v = bv_child_check([&] { return bv_status_of(solver.checkSat()); },
+			deadline, ran_out, own_bound)) return *v;
+	} else if (again && bounded_calls_available() && bv_check_is_watched()
 		&& at - steady_clock::now() > bv_cancel_slice)
 	{
 		// one the solver decides at once pays no child
@@ -975,27 +1020,23 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 		check_limits();
 		LOG_DEBUG << "Bitvector check not decided in its first slice: "
 			"asked in a child process";
-		const auto left = deadline == steady_clock::time_point::max()
-			? no_bound_ms : static_cast<uint64_t>(std::max<int64_t>(1,
-				ceil<milliseconds>(deadline - steady_clock::now())
-					.count()));
-		auto out = run_bounded([&] {
-			return static_cast<uint8_t>(bv_status_of(again()->checkSat()));
-		}, left);
-		if (out.status != bounded_outcome::failed) {
-			diag::report failure;
-			return bv_bounded_verdict(std::move(out), ran_out,
-				failure);
-		}
+		if (auto v = bv_child_check([&] { return bv_status_of(again()->checkSat()); },
+			deadline, ran_out, own_bound)) return *v;
 		// no child could be made: asked here, as without a token
 		return bv_check_sat(*again(), deadline, ran_out, own_bound);
 	}
-	if (at == steady_clock::time_point::max())
-		return bv_status_of(solver.checkSat());
-	if (auto v = bv_check_sat_within(solver, duration_cast<milliseconds>(
-		at - steady_clock::now()))) return *v;
-	// past the deadline of the command, its limit ends it
-	check_limits();
+	if (at == steady_clock::time_point::max()) {
+		check_limits();
+		const auto result = solver.checkSat();
+		check_limits();
+		return bv_status_of(result);
+	}
+	// Rounding down the last fraction of a command millisecond would
+	// report a bit-vector timeout before the command clock expired.
+	const auto left = at - steady_clock::now();
+	const auto turn = at < deadline ? ceil<milliseconds>(left)
+		: duration_cast<milliseconds>(left);
+	if (auto v = bv_check_sat_within(solver, turn)) return *v;
 	LOG_DEBUG << "Bitvector check cut off at its turn: unknown";
 	return bv_time_up(ran_out, own_bound);
 }
@@ -1442,6 +1483,8 @@ template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	closed_decision decision)
 {
+	// A cached verdict or a small circuit may reach no polling loop.
+	check_limits();
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	using res = result<std::optional<bv_sat_status>>;
@@ -1475,6 +1518,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
 #endif
 	auto memo = [&](std::optional<bv_sat_status> r) {
+		check_limits();
 #ifdef TAU_CACHE
 		if (!ran_out) cache.emplace(key, r);
 #endif
@@ -1506,6 +1550,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (!qf && !functional && decision == closed_decision::plain) {
 		const auto early = bv_formula_sat_status<node>(form,
 			closed_decision::quick).value_or(std::nullopt);
+		if (!time_budget_exhausted().empty())
+			return res{}.with_value(bv_sat_status::unknown);
 		if (early && *early != bv_sat_status::unknown) return memo(early);
 	}
 	// Interleaved all/ex over bitvectors needs cvc5 to instantiate outer
@@ -1585,6 +1631,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// query is the price of the non-incremental option set, which is the
 	// larger win.
 	auto holding = [set, qf, quick](const cvc5::Term& term, bool gate) {
+		check_limits();
 		auto s = std::make_unique<cvc5_solver>();
 		if (qf) config_cvc5_solver_quantifier_free(*s);
 		else config_cvc5_solver(*s, true, gate, set);
@@ -1687,6 +1734,49 @@ std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	return model;
 }
 
+#ifdef TAU_HAS_BOUNDED_CALL
+// The parent reads only after the child's verdict byte arrives. The
+// child's cvc5 terms cannot cross the fork, but their widths are known
+// before the check, so the values fit in one shared buffer.
+struct bv_child_values {
+	char* bits = nullptr;
+	size_t size = 0;
+	~bv_child_values() { if (bits) ::munmap(bits, size); }
+	bv_child_values() = default;
+	bv_child_values(const bv_child_values&) = delete;
+	bv_child_values& operator=(const bv_child_values&) = delete;
+
+	std::optional<bv_sat_status> check(cvc5::Solver& solver, const std::vector<bv>& vars,
+		std::chrono::steady_clock::time_point deadline, bool& ran_out, bool own_bound)
+	{
+		for (const auto& x : vars) if (!x.isNull()) {
+			poll_limits();
+			const auto width = x.getSort().getBitVectorSize();
+			if (width > SIZE_MAX - size) return std::nullopt;
+			size += width;
+		}
+		if (size) {
+			if (limits_memory()) require_memory(size);
+			void* p = ::mmap(nullptr, size, PROT_READ | PROT_WRITE,
+				MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+			if (p == MAP_FAILED) return std::nullopt;
+			bits = static_cast<char*>(p);
+		}
+		return bv_child_check([&] {
+			const auto verdict = bv_status_of(solver.checkSat());
+			if (verdict == bv_sat_status::sat) {
+				char* dst = bits;
+				for (const auto& x : vars) if (!x.isNull()) {
+					const auto value = solver.getValue(x).getBitVectorValue(2);
+					dst = std::copy(value.begin(), value.end(), dst);
+				}
+			}
+			return verdict;
+		}, deadline, ran_out, own_bound);
+	}
+};
+#endif
+
 /**
  * @internal
  * @brief The model of @p expr, one value per entry of @p free_vars.
@@ -1705,12 +1795,14 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status)
 {
+	check_limits();
 	bool ran_out = false, own_bound = false;
 	// Under alternation cvc5's instantiation can run past any bound on a
 	// question the bits decide at once (bv_model_on_bits): the bits first.
 	if (alternating) {
 		bv_sat_status on_bits = bv_sat_status::unknown;
 		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, ran_out);
+		check_limits();
 		if (on_bits != bv_sat_status::unknown) {
 			status = on_bits;
 			return m;
@@ -1733,6 +1825,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	};
 	std::optional<search> held;
 	auto start = [&]() -> cvc5::Solver& {
+		check_limits();
 		auto& s = held.emplace();
 		config_cvc5_solver(s.solver, false, alternating);
 		const auto copy = cvc5_copy_bv_terms(expr, s.tm);
@@ -1747,18 +1840,33 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	};
 	auto& first = start();
 	const auto deadline = bv_question_deadline(&own_bound);
-	status = bv_model_slices(first, start, deadline, ran_out, own_bound);
+	std::optional<bv_sat_status> child;
+	const char* values = nullptr;
+#ifdef TAU_HAS_BOUNDED_CALL
+	bv_child_values shared;
+	if (bv_timed_child(deadline)) {
+		child = shared.check(first, held->vars, deadline, ran_out, own_bound);
+		if (child) values = shared.bits;
+	}
+#endif
+	status = child ? *child : bv_model_slices(first, start, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		size_t i = 0;
 		for (const auto& [var, x] : free_vars) {
+			poll_limits();
 			const bv& local = held->vars[i++];
 			const auto width = x.getSort().getBitVectorSize();
-			model.emplace(var, local.isNull()
-				? cvc5_term_manager.mkBitVector(width, uint64_t{ 0 })
-				: cvc5_term_manager.mkBitVector(width,
-					held->solver.getValue(local).getBitVectorValue(2), 2));
+			if (local.isNull())
+				model.emplace(var, cvc5_term_manager.mkBitVector(width, uint64_t{ 0 }));
+			else {
+				const auto bits = values ? std::string(values, width)
+					: held->solver.getValue(local).getBitVectorValue(2);
+				if (values) values += width;
+				model.emplace(var, cvc5_term_manager.mkBitVector(width, bits, 2));
+			}
 		}
+		check_limits();
 		return model;
 	}
 	if (status == bv_sat_status::unknown)
@@ -1870,6 +1978,7 @@ template <NodeType node>
 result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	std::optional<bool> maximum, const trefs& order = {})
 {
+	check_limits();
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	using res = result<std::optional<solution<node>>>;
