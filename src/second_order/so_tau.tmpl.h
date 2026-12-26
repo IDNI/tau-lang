@@ -425,9 +425,14 @@ struct translation : Symbols {
 		case tk::cst: r = C.back(n.a, s); break;
 		case tk::leaf: r = leaves[n.a]; break;
 		case tk::neg: r = tau::build_bf_neg(ch(0)); break;
-		case tk::conj: r = tau::build_bf_and(ch(0), ch(1)); break;
-		case tk::disj: r = tau::build_bf_or(ch(0), ch(1)); break;
-		case tk::xr: r = tau::build_bf_xor(ch(0), ch(1)); break;
+		case tk::conj: case tk::disj: case tk::xr: {
+			// the first operand first: a new variable is named when it is met
+			const tref a = ch(0), b = ch(1);
+			r = n.k == tk::conj ? tau::build_bf_and(a, b)
+				: n.k == tk::disj ? tau::build_bf_or(a, b)
+				: tau::build_bf_xor(a, b);
+			break;
+		}
 		case tk::app:
 			if constexpr (functions) {
 				trefs args{ tau::get(tau::bf, variable(n.a)) };
@@ -459,9 +464,10 @@ struct translation : Symbols {
 		case fk::eq0: case fk::ne0: {
 			const tnode t = g.t(n.a);
 			const sid s = sort(n.a).value_or(0);
-			r = t.k == tk::xr
-				? tau::build_bf_eq(back_t(t.ch[0], s), back_t(t.ch[1], s))
-				: tau::build_bf_eq_0(back_t(n.a, s));
+			if (t.k == tk::xr) {
+				const tref a = back_t(t.ch[0], s), b = back_t(t.ch[1], s);
+				r = tau::build_bf_eq(a, b);
+			} else r = tau::build_bf_eq_0(back_t(n.a, s));
 			if (n.k == fk::ne0) r = tau::build_wff_neg(r);
 			break;
 		}
