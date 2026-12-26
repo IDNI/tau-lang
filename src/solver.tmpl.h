@@ -177,11 +177,7 @@ trefs get_variables(equality eq) {
  */
 template <NodeType node>
 trefs get_variables(const equation_system<node>& system) {
-	trefs vars;
-	if (system.first.has_value()) {
-		trefs vs = get_variables<node>(system.first.value());
-		vars.insert(vars.end(), vs.begin(), vs.end());
-	}
+	trefs vars = system.first ? get_variables<node>(*system.first) : trefs{};
 	for (inequality t : system.second) {
 		trefs vs = get_variables<node>(t);
 		vars.insert(vars.end(), vs.begin(), vs.end());
@@ -1490,10 +1486,8 @@ trefs atomless_stable_sort(trefs xs) {
 		if (auto c = a.first <=> b.first; c != 0) return c < 0;
 		return atomless_tree_order<node>(a.second, b.second) < 0;
 	});
-	trefs sorted;
-	sorted.reserve(xs.size());
-	for (auto& [key, x] : keyed) sorted.push_back(x);
-	return sorted;
+	for (size_t i = 0; i < xs.size(); ++i) xs[i] = keyed[i].second;
+	return xs;
 }
 
 // The functions g_i of an inequality system {g_i != 0}, as both solvers read
@@ -1533,9 +1527,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 	const inequality_system<node>& system, const solver_options& options)
 {
 	// TABA cor. Multivariate-BFs-over: over an atomless BA, {g_i != 0} has a
-	// common nonzero iff no g_i is identically zero -- no product-of-choices
-	// witness search, unlike the general minterm-odometer path below.
-	using tau = tree<node>;
+	// common nonzero iff no g_i is identically zero.
 	result<std::optional<solution<node>>> r;
 
 	if (system.empty()) return r.with_value(solution<node>{});
@@ -1556,8 +1548,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 	{
 		subtree_set<node> vs;
 		for (tref g : gs) {
-			trefs found = tau::get(g)
-				.select_top(is_child<node, tau::variable>);
+			auto found = get_variables<node>(g);
 			vs.insert(found.begin(), found.end());
 		}
 		vars.assign(vs.begin(), vs.end());
@@ -2268,29 +2259,25 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 template <NodeType node>
 bool check_var_assignment(auto& var_assignments, tref var, tref term) {
 	using tau = tree<node>;
-	// If the variable is already assigned, we cannot add it
 	if (var_assignments.contains(var)) return false;
 	trefs term_vars = get_free_vars<node>(term);
-	// Add bf node in order to align with var and term structure
-	for (tref& tv : term_vars) tv = tau::get(tau::bf, tv);
-	// Make sure that term does not contain var
-	for (tref tv : term_vars) if (tau::get(tv) == tau::get(var))
-		return false;
+	if (term_vars.empty()) return var_assignments.try_emplace(var).second;
+	for (tref& tv : term_vars) {
+		tv = tau::get(tau::bf, tv);
+		if (tau::get(tv) == tau::get(var)) return false;
+	}
 	// Close the new assignment's reach set transitively first: existing
 	// entries' sets are already closed (this function's invariant), so one
 	// merge pass suffices, and cycle detection does not depend on map
 	// order.
 	subtree_set<node> term_cv(term_vars.begin(), term_vars.end());
 	for (const auto& [v, cv] : var_assignments)
-		if (term_cv.contains(v))
-			for (tref el : cv) term_cv.insert(el);
+		if (term_cv.contains(v)) term_cv.insert(cv.begin(), cv.end());
 	// var reachable from its own term through any chain -> cycle
 	if (term_cv.contains(var)) return false;
 	// Propagate the CLOSED reach set into every predecessor of var
 	for (auto& [v, cv] : var_assignments)
-		if (cv.contains(var))
-			for (tref el : term_cv) cv.insert(el);
-	// Finally add variable assignment
+		if (cv.contains(var)) cv.insert(term_cv.begin(), term_cv.end());
 	var_assignments.emplace(var, std::move(term_cv));
 	return true;
 }
@@ -2299,18 +2286,13 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term) {
 template <NodeType node>
 void normalize_and_add_assignment(subtree_map<node, tref>& var_assignments, tref var, tref term) {
 	using tau = tree<node>;
-	// For each variable in term, get replacement from var_assignment
-	const trefs& term_vars = get_free_vars<node>(term);
-	for (tref tv : term_vars) {
+	for (tref tv : get_free_vars<node>(term)) {
 		tv = tau::get(tau::bf, tv);
 		if (auto it = var_assignments.find(tv); it != var_assignments.end())
 			term = rewriter::replace<node>(term, tv, it->second);
 	}
-	// Now term is replaced by assignments from var_assignment
-	// Update current variable assignments with new term
 	for (auto& [_, t] : var_assignments)
 		t = rewriter::replace<node>(t, var, term);
-	// Add assignment
 	var_assignments.emplace(var, term);
 }
 
