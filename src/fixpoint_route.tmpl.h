@@ -158,6 +158,14 @@ class letters {
 			return number_connective(tau::wff_or, t.children_size(), *this, x);
 		return atom(f);
 	}
+	// Numbers @p fs, a predicate with its copies and the time constraints met before
+	// each, in one place. With a place of its own each constraint of
+	// `([t = 0] -> o1[t] = o2[5]) && ([t = 1] -> o1[t] = o2[6]) && ...` would stand
+	// before or after all these copies, and the table would double with each.
+	void number_together(const trefs& fs) {
+		const uint32_t at = new_place();
+		for (tref f : fs) places_.try_emplace(at_its_latest(f), at), number(f);
+	}
 	int last_fixed_in(tref f) const {
 		const int_t last = last_fixed_step<node>(f);
 		return static_cast<int>(last < 0 ? -1 : last - from_);
@@ -175,7 +183,7 @@ class letters {
 		letters l(from, {});
 		l.over_time_ = true;
 		l.functions_.max_nodes = l.functions_.limit = most;
-		for (uint32_t v : order) for (tref f : read[v]) l.number(f);
+		for (uint32_t v : order) l.number_together(read[v]);
 		int all = 1;
 		for (tref f : fms) if (all = l.conj(all, l.number(f)); l.functions_.full)
 			return SIZE_MAX - l.numbered_;
@@ -259,7 +267,7 @@ class letters {
 			if (beside < as_read) order = close;
 			break;
 		}
-		for (uint32_t v : order) for (tref f : read[v]) number(f);
+		for (uint32_t v : order) number_together(read[v]);
 	}
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.

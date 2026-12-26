@@ -849,6 +849,14 @@ foreach(_i RANGE 0 29)
 endforeach()
 list(JOIN _cases " && " _cases)
 add_repl_test(fixpoint_route-a_case_for_each_of_30_steps "sat always (${_cases})" ": T")
+# The same with one stream, read at a fixed step in each case: these comparisons are
+# copies of one, and each constraint stands beside its own copy.
+set(_cases "")
+foreach(_i RANGE 0 29)
+	list(APPEND _cases "([t = ${_i}] -> o1[t]:sbf = i1[${_i}]:sbf)")
+endforeach()
+list(JOIN _cases " && " _cases)
+add_repl_test(fixpoint_route-a_case_for_each_of_30_fixed_steps "sat always (${_cases})" ": T")
 unset(_cases)
 # a value at every step beside one 50 steps on, which has a case for each step before it
 add_repl_test(fixpoint_route-every_step_beside_step_50
