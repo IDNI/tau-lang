@@ -784,21 +784,17 @@ tref eliminate_functional_quantifiers(tref fm) {
 			// captured; leaving the rest alone keeps the pass idempotent.
 			// select_all cannot count it: it visits equal subtrees once,
 			// and a free and a bound occurrence of a name are equal.
-			std::unordered_map<tref, bool> memo;
-			std::function<bool(tref)> occurs_free = [&](tref m) {
-				if (auto it = memo.find(m); it != memo.end())
-					return it->second;
+			std::unordered_set<tref> seen;
+			auto occurs_free = [&](auto& self, tref m) -> bool {
+				if (!seen.insert(m).second) return false;
 				const auto& mt = tau::get(m);
-				bool found = mt == tau::get(var);
-				if (!found && !((mt.is(tau::bf_fex) || mt.is(tau::bf_fall))
-					&& tau::get(mt.first()) == tau::get(var)))
-				{
-					for (tref c : mt.children())
-						if (occurs_free(c)) { found = true; break; }
-				}
-				return memo[m] = found;
+				if (mt == tau::get(var)) return true;
+				if (is_functional_quantifier<node>(m)
+					&& tau::get(mt.first()) == tau::get(var)) return false;
+				for (tref c : mt.children()) if (self(self, c)) return true;
+				return false;
 			};
-			if (!occurs_free(fm)) return n;
+			if (!occurs_free(occurs_free, fm)) return n;
 			tref nv = tau::build_variable(fresh(), tau::get(var).get_ba_type());
 			tref nb = tau::get(body).replace(var, nv);
 			return ex ? tau::build_bf_fex(nv, nb)
