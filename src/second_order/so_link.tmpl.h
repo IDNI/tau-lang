@@ -664,22 +664,6 @@ struct linker : function_syntax<node> {
 		// a product of functions of one type is none
 		return f.empty() || type_of(c.second()) == f ? dims_t{} : f;
 	}
-	/// An sbf that is applied elsewhere and stands in @p t outside arguments.
-	const entry* letters_in(tref t) {
-		const auto& b = tau::get(t);
-		if (!b.is(tau::bf) || !b.has_child() || b.child_is(tau::bf_ref))
-			return nullptr;
-		if (b.child_is(tau::variable)) {
-			const entry* e = lookup(name_of(b.first()));
-			return e && e->letters ? e : nullptr;
-		}
-		const bool binds = is_functional_quantifier<node>(b.first());
-		const std::string bound = binds ? name_of(b[0].first()) : "";
-		for (tref x : b[0].children())
-			if (const entry* e = letters_in(x); e && e->name != bound) return e;
-		return nullptr;
-	}
-
 	/// @p typed is the type written after the call, or nullptr.
 	static tref apply(const std::string& name, const trefs& args,
 		tref typed = nullptr)
@@ -786,7 +770,7 @@ struct linker : function_syntax<node> {
 					return applied_at(t, { 1 }, d, z);
 			}
 			const dims_t f = applied_term(c);
-			if (const entry* e = letters_in(c.first())) {
+			if (const entry* e = sbf_in<sbf_kind::letters>(c.first())) {
 				fail(e->name + " is an element that is also applied, so a "
 					"parenthesis after it can hold its argument or a factor: "
 					"write " + e->name + "(0) to apply it, and & for a product");
@@ -831,25 +815,28 @@ struct linker : function_syntax<node> {
 			with_name<node>(c.first(), x, now),
 			with_name<node>(c.second(), x, now) }) });
 	}
-	/// A function in the term @p t, outside all arguments, that is over sbf[n]
-	/// once @p used of its levels have their arguments, or nullptr: the term
-	/// takes what this function takes.
-	const entry* takes_bits(tref t, size_t used = 0) {
+	/// Outside arguments, look for an sbf applied elsewhere (letters), or
+	/// a function over sbf[n] after @p used levels of application (bits).
+	enum class sbf_kind { letters, bits };
+	template <sbf_kind What>
+	const entry* sbf_in(tref t, size_t used = 0) {
 		const auto& b = tau::get(t);
 		if (!b.is(tau::bf) || !b.has_child()) return nullptr;
 		const auto& c = b[0];
-		if (c.is(tau::variable) || c.is(tau::bf_ref)) {
-			const bool call = c.is(tau::bf_ref);
+		const bool call = c.is(tau::bf_ref);
+		if (call || c.is(tau::variable)) {
+			if (call && What == sbf_kind::letters) return nullptr;
 			const entry* e = call ? read_call(c).fn : lookup(name_of(c.get()));
-			return e && e->bits
-				&& e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
+			if constexpr (What == sbf_kind::letters) return e && e->letters ? e : nullptr;
+			return e && e->bits && e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
 		}
-		if (!applied_term(c).empty()) return takes_bits(c.first(), used + 1);
-		const std::string bound = is_logical_or_functional_quant<node>(c.get())
-			? name_of(c.first()) : "";
+		if constexpr (What == sbf_kind::bits)
+			if (!applied_term(c).empty()) return sbf_in<What>(c.first(), used + 1);
+		const bool binds = What == sbf_kind::bits ? is_logical_or_functional_quant<node>(c.get())
+			: is_functional_quantifier<node>(c.get());
+		const std::string bound = binds ? name_of(c.first()) : "";
 		for (tref x : c.children())
-			if (const entry* e = takes_bits(x, used); e && e->name != bound)
-				return e;
+			if (const entry* e = sbf_in<What>(x, used); e && e->name != bound) return e;
 		return nullptr;
 	}
 	/// The arguments of a function over sbf[n] are elements of it, which are
@@ -899,7 +886,7 @@ struct linker : function_syntax<node> {
 			+ (inner.empty() ? "an element" : shape(inner)));
 		else {
 			// as in f(a): (f)(a) asks no less of a
-			if (const entry* e = takes_bits(c.first()); e)
+			if (const entry* e = sbf_in<sbf_kind::bits>(c.first()))
 				check_argument(entry(*e), a);
 			trefs args{ at(a, inner, z) };
 			args.insert(args.end(), z.begin(), z.end());
