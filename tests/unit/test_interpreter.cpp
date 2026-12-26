@@ -335,8 +335,9 @@ TEST_SUITE("interpreter") {
 		// and so is the flag of its constraint
 		const bool_carrier_scope<node_t> carrier(fm);
 		tref initials = nullptr, rules = tau::_T();
+		size_t next_flag = 0;
 		auto flagged = transform_ctn_to_streams<node_t>(fm, initials, rules,
-			1, 0, true);
+			1, 0, next_flag);
 		REQUIRE(flagged.has_value());
 		size_t flags = 0;
 		for (tref read : tau::get(flagged.value()).select_top(
