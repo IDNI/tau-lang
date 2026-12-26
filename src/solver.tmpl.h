@@ -2472,6 +2472,10 @@ void squeeze_equality(std::optional<equality>& sum, tref eq) {
 	}
 }
 
+template <NodeType node>
+result<std::optional<solution<node>>> solve_arithmetic_partition(
+	size_t type, equations<node> pending, solver_mode mode, const trefs& order);
+
 /** @internal @copydoc solve(const equations<node>&, const solver_options&) @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -2489,15 +2493,20 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			<< "point solver answers: " << LOG_VAL(eqs);
 		return omcat_solve_verified<node>(eqs, options);
 	}
-	// The squeeze below, find_solution and the minterm path read an atom
-	// as `f = 0` or `f != 0`, so an equation of a type without arithmetic
-	// is brought to that shape first, as solve_paths does.
-	const bool normalize_atoms
-		= !pack_type_has_arith_ops<node>(options.type_id);
+	if (pack_type_has_arithmetic_theory<node>(options.type_id))
+		return solve_arithmetic_partition<node>(options.type_id, eqs,
+			options.mode, options.asked_points);
+	// The Boolean solver reads only the left side of an equality.
 	equation_system<node> system;
 	inequality_system<node> ords;
 	for (tref eq : eqs) {
-		if (normalize_atoms && !is_ordering_atom<node>(eq))
+		DBG(if (is_atomic_fm<node>(eq)) {
+			for (tref side : tau::get(eq)[0].children()) {
+				const size_t type = tau::get(side).get_ba_type();
+				assert(!type || type == options.type_id);
+			}
+		})
+		if (!is_ordering_atom<node>(eq))
 			eq = apply_all_xor_def<node>(norm_equation<node>(eq));
 		if (tau::get(eq).child_is(tau::bf_eq)) {
 			squeeze_equality<node>(system.first, eq);
@@ -2516,35 +2525,7 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// atoms the system is undecided: an error, never nullopt, which
 	// solve_paths reads as no solution. Only a rest without solutions
 	// refutes the system, since every solution of the system solves it.
-	//
-	// The ordering atoms that reach this point are those of a type whose
-	// algebra defines its order itself (the wff_<op> hooks; every other
-	// type's comparison is built as its Boolean-lattice equation). Of the
-	// types with an arithmetic theory that order is the order of the
-	// numbers, which the theory solver of the type decides: it answers the
-	// whole system, as solve_paths asks it, and its nullopt is its proof
-	// that there is no solution. A type with arithmetic whose owner
-	// declares no solve, or no extreme solve in an extreme mode, is
-	// answered by the tries below.
 	if (!ords.empty()) {
-		if constexpr (pack_has_arithmetic_theory_v<node>) {
-			if (pack_type_has_arithmetic_theory<node>(
-				options.type_id))
-			{
-				tref whole = tau::build_wff_and(
-					trefs(eqs.begin(), eqs.end()));
-				LOG_DEBUG << "Ordering atoms of a type with arithmetic, "
-					<< "solved by the theory solver of the type: "
-					<< LOG_FM(whole);
-				if (options.mode == solver_mode::general)
-					return pack_solve<node, solution<node>>(
-						options.type_id, whole);
-				if (pack_type_solves_extreme<node>(options.type_id))
-					return pack_solve_extreme<node, solution<node>>(
-						options.type_id, whole,
-						options.mode == solver_mode::maximum);
-			}
-		}
 		LOG_DEBUG << "Ordering atoms set aside, checked on the solution "
 			<< "of the rest: " << LOG_VAL(ords);
 		TAU_TRY(auto sol, solve_system<node>(system, options));
@@ -2564,10 +2545,8 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			auto value = sol.value().find(v);
 			if (value == sol.value().end()) continue;
 			tref off = build_bf_neq<node>(v, value->second);
-			if (normalize_atoms)
-				off = apply_all_xor_def<node>(norm_equation<node>(off));
 			equation_system<node> other = system;
-			other.second.insert(off);
+			other.second.insert(apply_all_xor_def<node>(norm_equation<node>(off)));
 			LOG_DEBUG << "Solving the rest again with " << LOG_FM(off);
 			TAU_TRY(auto alt, solve_system<node>(other, options));
 			if (!alt) continue;
@@ -2730,6 +2709,14 @@ result<std::optional<solution<node>>> solve_arithmetic_partition(
 		equations<node> next;
 		bool changed = false;
 		for (tref atom : pending) {
+			// A cast may link different widths of the same owner.
+			DBG(if (is_atomic_fm<node>(atom)) {
+				for (tref side : tau::get(atom)[0].children()) {
+					const size_t t = tau::get(side).get_ba_type();
+					assert(!t || pack_owner_index<node>(t)
+						== pack_owner_index<node>(type));
+				}
+			})
 			tref c = values.empty() ? atom : rewriter::replace<node>(atom, values);
 			if (tau::get(c).equals_F()) return r.with_value(std::nullopt);
 			auto [v, a] = constant_equation<node>(c, true);
@@ -3042,14 +3029,16 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	}
 
 	LOG_TRACE << "solve_form/form: " << LOG_FM(form);
-	// Temporal quantifiers (always/sometimes) may wrap atomic equations
-	// and are unwrapped per-conjunct after path splitting below.
+	const trefs before_normalization = options.mode == solver_mode::general
+		? trefs{} : get_free_vars<node>(form);
 	// The full-LTL operators (U, R, W, S, T) have no representation in a
 	// solution: refuse them in every build, or a release build would solve
 	// a formula it misread.
 	{
-		auto is_unsupported_temporal = [](tref n) {
+		bool wrapped = false;
+		auto is_unsupported_temporal = [&](tref n) {
 			const auto& t = tree<node>::get(n);
+			if (t.is(tau::wff_always) || t.is(tau::wff_sometimes)) wrapped = true;
 			return t.is(tau::wff_until)
 				|| t.is(tau::wff_release) || t.is(tau::wff_weak_until)
 				|| t.is(tau::wff_since) || t.is(tau::wff_trigger);
@@ -3059,9 +3048,11 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				"solve: the formula contains a full-LTL operator "
 				"(U, R, W, S or T) the solver cannot represent");
 		}
+		// A timeless disjunction under sometimes or always still forks.
+		if (wrapped && !has_temp_var<node>(form)) {
+			TAU_TRY(form, scope_temporal_layer<node>(form));
+		}
 	}
-	const trefs before_normalization = options.mode == solver_mode::general
-		? trefs{} : get_free_vars<node>(form);
 	TAU_TRY_OR(form, normalize_non_temp<node>(form),
 		code::internal_error, "Normalization failed");
 	LOG_DEBUG << "Solving in "
@@ -3630,7 +3621,10 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		subtree_map<node, subtree_set<node>> assignment_check;
 		auto assign = [&](tref n) {
 			const auto& eq = tau::get(n);
-			if (!eq.is(tau::bf_eq)) return true;
+			// Only a positive conjunct gives an assignment for the path.
+			if (!eq.is(tau::bf_eq)) return eq.is(tau::wff)
+				|| eq.is(tau::wff_and) || eq.is(tau::wff_always)
+				|| eq.is(tau::wff_sometimes);
 			// Extracting x = t here would give every bitvector left free
 			// in t all ones. In plain solve the arithmetic partition uses
 			// that seed for pure equalities and the theory model for
@@ -3641,16 +3635,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				normalize_and_add_assignment<node>(var_assignments, v, a);
 			return false;
 		};
-		// Do not look into the scope of a quantifier: an equation there
-		// holds only for the values of its bound variable, so reading it
-		// off as an unconditional assignment is unsound, and substituting
-		// a bound variable for a free one would capture it.
-		auto outside_quantifier = [](tref n) {
-			return while_is_formula<node>(n)
-				&& !is_child_quantifier<node>(n);
-		};
-		pre_order<node>(path).visit_unique(
-			assign, outside_quantifier, identity);
+		pre_order<node>(path).visit_unique(assign);
 		// Replace found variables with chosen terms
 		LOG_DEBUG << "Expression path: " << LOG_FM(path)
 			<< ", variable assignments read off: "
@@ -4121,6 +4106,7 @@ static result<solution<node>> solve_groups(const std::vector<trefs>& groups,
 		auto r = solve_part(tree<node>::build_wff_and(groups[g]), asked[g]);
 		if (r.has_value()) {
 			all.merge(r.value());
+			DBG(assert(r.value().empty());)
 			answer.append(std::move(r).report());
 			continue;
 		}

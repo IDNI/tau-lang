@@ -158,13 +158,11 @@ result<std::optional<solution<node>>> solve_system(
  * For a non-ABA omega-categorical type, whose variables are points, the
  * owning BA's point solver (`omcat_solve_inequality_system`) answers the
  * whole system, and its model is checked against every atom before it is
- * returned. Otherwise an atom is solved as written: for a type without
- * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
- * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms of a
- * type with an arithmetic theory (arithmetic terms and a solve of its own)
- * are decided with the rest of the system by the theory solver of the
- * type. Those of any other type (a type whose algebra
- * defines its own order) are left out of the system and checked against
+ * returned. A type with an arithmetic theory uses the same solver as
+ * an arithmetic partition of a formula, including for equalities alone.
+ * The Boolean solver brings `l = r` and `l != r` to `l + r = 0` and
+ * `l + r != 0` first and squeezes the equalities into one. It leaves
+ * ordering atoms out of the system and checks them against
  * its solution afterwards; when that solution fails one, the system is
  * solved again once for each variable of the ordering atoms the solution
  * assigns, kept off the value it gave, and the first solution that meets
