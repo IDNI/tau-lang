@@ -37,6 +37,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
+#include "independent_parts.h"
 #include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
@@ -583,6 +584,28 @@ TEST_CASE("N23: past a zero limit the step sweeps nothing") {
 	CHECK(bv_equivalent(r.value(), phi));
 	CHECK(entries<ap::table::qbf_memo>() == swept);
 	CHECK(entries<ap::table::solver_memo>() == asked);
+}
+
+TEST_CASE("N24: the bit prefix survives operator elimination and is read under a connective") {
+	// For x = 1 the choice of y would have to predict z.
+	const tref phi = parse("all x:bv[1] ex y:bv[1] all z:bv[1] "
+		"((x' | z' | y) & (y' | z)) = 1.");
+	const auto untouched = second_order::eliminate_operators<node_t>(phi);
+	REQUIRE(untouched.has_value());
+	CHECK(untouched.value() == phi);
+	const tref part = in_independent_parts<node_t>(phi);
+	REQUIRE(binder_count(part) == 3);
+	CHECK(tau::get(second_order::horn_bits<node_t>(part)).equals_F());
+	const tref negated = tau::build_wff_neg(part);
+	const tref got = bv_anti_prenexed(negated);
+	resolved(got);
+	CHECK(tau::get(got).equals_T());
+	// A closed prefix can also share a temporal body with a stream.
+	const tref stream = parse("always o1[t]:bv[1] = 0.");
+	const tref body = tau::build_wff_or(tau::trim2(stream), part);
+	const tref out = second_order::horn_bits<node_t>(tau::build_wff_always(body));
+	resolved(out);
+	CHECK(tau::subtree_equals(out, stream));
 }
 
 } // TEST_SUITE

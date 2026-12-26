@@ -44,6 +44,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.inequations += e.st.inequations;
 	total.prefix += e.st.prefix;
 	total.horn += e.st.horn;
+	total.horn_clauses += e.st.horn_clauses;
 	total.fold += e.st.fold;
 	total.opened += e.st.opened;
 	total.flattened += e.st.flattened;
@@ -130,7 +131,8 @@ void print_tally(const char* name, const tally& t) {
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
-		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " fold " << t.st.fold << " opened " << t.st.opened
+		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " clauses " << t.st.horn_clauses
+		<< " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
 		<< t.st.coefficients << "\n";
 }
@@ -142,7 +144,7 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
-	o.pinned = o.inequations = o.prefix = o.horn = false;
+	o.pinned = o.inequations = o.prefix = o.horn = o.horn_clauses = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -1640,7 +1642,7 @@ TEST_SUITE("second order") {
 	}
 	TEST_CASE("a value that one conjunct bounds and another says is not 0") {
 		// ex f all x (c f(0) != 0 && x | f(x) | (x ^ f(a)) = 0 && f(a) != 0)
-		for (const uint64_t c0 : { 1u, 3u }) {
+		for (const cid c0 : { 1u, 3u }) {
 			mask_constants c(2);
 			ir g(c);
 			const vid f = g.new_fn("f", 1), a = g.new_var("a"), x = g.new_var("x");
