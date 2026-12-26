@@ -9782,6 +9782,15 @@ result<typename interpreter<node>::update_plan>
 				unread)
 			: dg->prior_values(g, played, (int_t)time_point, unread);
 	};
+	// A missing history lets a full game restart. A separate rule must
+	// instead defer to the game of the whole candidate.
+	auto start_game = [&](data_game_strategy<node>& g, tref on_game_clock)
+		-> std::optional<result<bool>>
+	{
+		auto prior = prior_of(g, on_game_clock);
+		if (!prior) return std::nullopt;
+		return g.start_from(*prior);
+	};
 	// Whether a candidate keeping running goals is won as the loop below
 	// decides the candidate it plays: its data game is won, from the values
 	// already played when the run has every value it reads. So a goal the
@@ -9806,10 +9815,8 @@ result<typename interpreter<node>::update_plan>
 			&unrealizable);
 		if (!game.has_value() || !won || unrealizable) return false;
 		if (time_point == 0) return true;
-		const auto prior = prior_of(*won, rebased);
-		if (!prior) return true;
-		const auto started = won->start_from(*prior);
-		return started.has_value() && started.value();
+		const auto started = start_game(*won, rebased);
+		return !started || (started->has_value() && started->value());
 	};
 	// The update with its rules as they are written, on the clock of the run: its normal
 	// form says `o1 = 0 && o2 = 0` where they say `o1 = 0 && o2 = o1`.
@@ -9848,17 +9855,9 @@ result<typename interpreter<node>::update_plan>
 		} else plan.provider = std::move(players.front());
 		return plan;
 	};
-	// Whether the values played let the game @p g of the rule @p rule begin; nullopt
-	// where the run has no value of a step it reads.
-	auto begins = [&](data_game_strategy<node>& g, tref rule)
-		-> result<std::optional<bool>>
-	{
-		result<std::optional<bool>> r;
-		const auto before = prior_of(g,
-			shift_time_constraints<node>(rule, -(int_t)time_point));
-		if (!before) return r.with_value(std::nullopt);
-		TAU_TRY(const bool won, g.start_from(*before));
-		return r.with_value(won);
+	// Rule strategies need their initial values even at step zero.
+	auto begin_rule = [&](data_game_strategy<node>& g, tref rule) {
+		return start_game(g, shift_time_constraints<node>(rule, -time_point));
 	};
 	// The update where the rules that stay are played as they are, each group of
 	// outputs by itself, from the values played. nullopt with goals beside them, or
@@ -9889,9 +9888,10 @@ result<typename interpreter<node>::update_plan>
 		for (const auto& rule : stay.rules) {
 			const tref text = build_wff_always<node>(rule.body);
 			auto strategy = strategy_of_rule<node>(rule);
-			TAU_TRY(const auto won, begins(*strategy, text));
-			if (!won) return r.with_value(std::nullopt);
-			lost = lost || !*won;
+			auto start = begin_rule(*strategy, text);
+			if (!start) return r.with_value(std::nullopt);
+			TAU_TRY(const bool won, std::move(*start));
+			lost = lost || !won;
 			players.push_back(std::make_shared<data_game_step_provider<node>>(
 				std::move(strategy), text, (int_t)time_point));
 		}
@@ -9966,11 +9966,11 @@ result<typename interpreter<node>::update_plan>
 			goals, [&](tref after) {
 				typename rules_that_stay<node>::one rule{
 					{ { after } }, after, after };
-				auto now = begins(*strategy_of_rule<node>(rule),
+				auto now = begin_rule(*strategy_of_rule<node>(rule),
 					build_wff_always<node>(after));
-				const bool yes = now.has_value() && now.value()
-					&& *now.value();
-				report rep = std::move(now).report();
+				if (!now) return false;
+				const bool yes = now->has_value() && now->value();
+				report rep = std::move(*now).report();
 				rep.demote_errors_to_warnings();
 				r.append(std::move(rep));
 				return yes;
@@ -10424,15 +10424,15 @@ result<typename interpreter<node>::update_plan>
 		// step the game reads (one older than the steps it keeps) does the
 		// revised specification restart.
 		if (time_point > 0) {
-			auto prior = prior_of(*next, rebased);
-			if (!prior)
+			auto start = start_game(*next, rebased);
+			if (!start)
 				r.info("the revised specification reads a step the run "
 					"has no value of; it restarts, its game starting from "
 					"values of its own",
 					{{label::value, truncate_for_message(
 						hidden_free_text<node>(alt))}});
 			else {
-				TAU_TRY(const bool started, next->start_from(*prior));
+				TAU_TRY(const bool started, std::move(*start));
 				// The builder suppresses a loss when a tester must
 				// predict inputs, and so does a loss from this history.
 				if (!started && past_testers_predict_inputs<node>(rebased)) {
