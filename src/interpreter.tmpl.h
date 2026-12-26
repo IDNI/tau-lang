@@ -745,30 +745,134 @@ result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
 	return r.with_value(true);
 }
 
-// The reader of the file @p id: in a detached run (io_context::detached) one
-// that has no values, and no file is opened.
-template <NodeType node>
-static result<std::shared_ptr<serialized_constant_input_stream>>
-	open_input_file(const io_context<node>& ctx, size_t id)
+// A scalar and a tuple root have the same physical stream rules. Only
+// the tuple takes sole ownership and gives each member a path into it.
+template <NodeType node, typename Stream>
+static result<bool> build_streams(const io_context<node>& ctx,
+	const subtree_map<node, size_t>& current,
+	const subtree_map<node, std::shared_ptr<Stream>>& previous,
+	const subtree_map<node, size_t>& sources,
+	subtree_map<node, std::shared_ptr<Stream>>& out,
+	subtree_map<node, size_t>& out_sources,
+	const std::map<std::string, std::shared_ptr<Stream>>& remaps,
+	const auto& factory, auto&& fresh)
 {
-	result<std::shared_ptr<serialized_constant_input_stream>> r;
-	if (ctx.detached) return r.with_value(
-		std::make_shared<vector_input_stream>(std::vector<std::string>{}));
-	TAU_TRY(auto file, file_input_stream::make(dict(id)));
-	return r.with_value(std::move(file));
-}
+	result<bool> r;
+	constexpr bool input = std::is_same_v<Stream, serialized_constant_input_stream>;
+	using prompt = std::conditional_t<input, console_prompt_input_stream,
+		console_prompt_output_stream>;
+	using bridge = std::conditional_t<input, adt_shared_physical_input_stream,
+		adt_shared_physical_output_stream>;
+	using group = std::conditional_t<input, adt_tuple_reader<node>,
+		adt_tuple_writer<node>>;
+	using member = std::conditional_t<input, adt_member_input_stream<node>,
+		adt_member_output_stream<node>>;
+	const auto& registered = input ? ctx.inputs : ctx.outputs;
 
-// The writer of the file @p id, which open_deferred_outputs() opens; in a
-// detached run one that keeps nothing.
-template <NodeType node>
-static result<std::shared_ptr<serialized_constant_output_stream>>
-	open_output_file(const io_context<node>& ctx, size_t id)
-{
-	result<std::shared_ptr<serialized_constant_output_stream>> r;
-	if (ctx.detached)
-		return r.with_value(std::make_shared<silent_output_stream>());
-	TAU_TRY(auto file, file_output_stream::make(dict(id), true));
-	return r.with_value(std::move(file));
+	// Layouts can change between builds. Measure this build alone, by
+	// root name. Remapped inputs count, remapped and hidden outputs do not.
+	subtree_map<node, size_t> roots;
+	for (const auto& [root, layout] : ctx.adt_streams)
+		if (layout.is_input == input)
+			for (const auto& c : layout.components)
+				roots[c.io_var->get()] = root;
+	size_t width = 0;
+	for (const auto& [v, id] : current) {
+		tref var = canonize<node>(v);
+		auto root = roots.find(var);
+		const bool tuple = root != roots.end();
+		if (tuple ? ctx.adt_streams.at(root->second).stream_id : id) continue;
+		if (!input && !tuple && interpreter<node>::is_excluded_output(var))
+			continue;
+		const auto& name = tuple ? dict(root->second) : get_var_name<node>(var);
+		if (input || !remaps.contains(name)) width = std::max(width, name.size());
+	}
+
+	std::map<size_t, std::shared_ptr<group>> groups;
+	for (const auto& [v, id] : current) {
+		tref var = canonize<node>(v);
+		if (!registered.contains(var))
+			return r.with_error(input ? code::invalid_input_stream
+				: code::invalid_output_stream,
+				input ? "no input stream is registered for the stream"
+					: "no output stream is registered for the stream",
+				{{label::name, get_var_name<node>(var)}});
+
+		auto root = roots.find(var);
+		const auto* layout = root == roots.end() ? nullptr
+			: &ctx.adt_streams.at(root->second);
+		const auto& name = layout ? dict(root->second) : get_var_name<node>(var);
+		const size_t sid = layout ? layout->stream_id : id;
+		auto remap = remaps.find(name);
+		const bool mapped = remap != remaps.end();
+		auto* shared = layout ? &groups[root->second] : nullptr;
+		if (!shared || !*shared) {
+			// A remap keeps its cursor. A declared file keeps it only
+			// when the source matches. A new console gets the new width.
+			auto prior = [&](tref key) -> const std::shared_ptr<Stream>* {
+				if (!mapped) {
+					auto old = sources.find(key);
+					if (old == sources.end() || old->second != sid) return nullptr;
+				}
+				auto it = previous.find(key);
+				return it == previous.end() ? nullptr : &it->second;
+			};
+			std::shared_ptr<Stream> stream;
+			std::unique_ptr<Stream> physical;
+			if (!mapped && !sid) {
+				if (factory) stream = factory(name);
+				else if (layout) physical = std::make_unique<prompt>(name, width);
+				else stream = std::make_shared<prompt>(name, width);
+			} else {
+				// Rebuild for the current layout. Any old member
+				// can supply the physical stream and its position.
+				const auto* old_scalar = layout ? nullptr : prior(var);
+				if (layout) {
+					for (const auto& c : layout->components) {
+						auto old = prior(c.io_var->get());
+						if (!old) continue;
+						auto m = std::dynamic_pointer_cast<member>(*old);
+						if (!m) continue;
+						if constexpr (input) stream = physical_input<node>(m);
+						else stream = physical_output(m->writer->physical_stream());
+						break;
+					}
+				}
+				if (old_scalar) stream = *old_scalar;
+				else if (!stream) {
+					TAU_TRY(stream, fresh(sid, mapped ? &remap->second : nullptr));
+				}
+			}
+			if (!layout) out.emplace(var, std::move(stream));
+			else {
+				if (!physical) physical = std::make_unique<bridge>(std::move(stream));
+				if constexpr (input)
+					*shared = std::make_shared<group>(std::move(physical), *layout);
+				else *shared = std::make_shared<group>(std::move(physical),
+					*layout, current);
+			}
+		}
+		if (layout) {
+			auto comp = std::ranges::find_if(layout->components,
+				[&](const auto& c) { return c.io_var->get() == var; });
+			DBG(assert(comp != layout->components.end());)
+			auto adapter = std::make_shared<member>();
+			if constexpr (input) adapter->reader = *shared;
+			else adapter->writer = *shared;
+			adapter->path = comp->path;
+			out.emplace(var, std::move(adapter));
+		}
+		if (!mapped) {
+			if (sid) out_sources[var] = sid;
+		} else if constexpr (input) {
+			// Protect the file actually read from truncation. For a
+			// tuple the remap names the file and out holds an adapter.
+			if (auto f = std::dynamic_pointer_cast<file_input_stream>(
+				layout ? remap->second : out.at(var)))
+					out_sources[var] = dict(f->path());
+		}
+	}
+	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::rebuild_inputs @endinternal */
@@ -791,206 +895,18 @@ result<bool> interpreter<node>::build_inputs(
 	input_streams<node>& out_inputs,
 	subtree_map<node, size_t>& out_sources) const
 {
-	result<bool> r;
-	// Reverse index from a flattened tuple member's own (canonized) io var
-	// to the adt_stream_layout root it belongs to (ctx.adt_streams),
-	// so a member below is routed to its group instead of getting a private
-	// stream of its own. Rebuilt fresh each call -- cheap, a handful of
-	// layouts/components -- rather than cached, since ctx.adt_streams can
-	// change between calls to build_inputs (e.g. directly from
-	// interpreter::update, or via rebuild_inputs at construction).
-	subtree_map<node, size_t> adt_member_root; // member io var -> root_name_sid
-	for (auto& [root_sid, layout] : ctx.adt_streams)
-		if (layout.is_input)
-			for (auto& c : layout.components)
-				adt_member_root[c.io_var->get()] = root_sid;
-	// Width of the label column the console prompts of this build share:
-	// the longest name among the streams built for the console, so the
-	// padding depends on this build's streams alone, not on what was
-	// constructed earlier in the process.
-	size_t label_width = 0;
-	for (auto& [cv, sid] : current_inputs) {
-		tref v = canonize<node>(cv);
-		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
-		{
-			if (ctx.adt_streams.at(rit->second).stream_id == 0)
-				label_width = std::max(label_width,
-					dict(rit->second).length());
-		} else if (sid == 0) label_width = std::max(label_width,
-			get_var_name<node>(v).length());
-	}
-	// One shared reader (and therefore one physical stream) per active
-	// root, built the first time one of its members is seen below -- this
-	// groups a root's members BEFORE its physical stream is instantiated,
-	// so the physical stream is built exactly once per root rather than
-	// once per member, regardless of current_inputs' iteration order.
-	std::map<size_t, std::shared_ptr<adt_tuple_reader<node>>> adt_readers;
-
-	// open the corresponding streams for input and store them in streams
-	for (auto& [current_var, stream_id] : current_inputs) {
-		tref var = canonize<node>(current_var);
-		auto it = ctx.inputs.find(var);
-		if (it == ctx.inputs.end()) {
-			return r.with_error(code::invalid_input_stream,
-				"no input stream is registered for the stream",
-				{{label::name, get_var_name<node>(var)}});
-		}
-		std::string vn = get_var_name<node>(var);
-
-		if (auto rit = adt_member_root.find(var);
-			rit != adt_member_root.end())
-		{
-			size_t root_sid = rit->second;
-			auto& layout = ctx.adt_streams.at(root_sid);
-			auto reader_it = adt_readers.find(root_sid);
-			if (reader_it == adt_readers.end()) {
-				// Build the group's ONE physical stream, exactly the object
-				// the non-ADT branch below would build for this stream_id/
-				// direction, keyed by the ROOT's own name (not a member's
-				// dotted name) so a caller-supplied remap addresses the
-				// whole tuple stream.
-				// Explicit if/else, not a ternary: the branches build
-				// DIFFERENT concrete unique_ptr specializations (sibling
-				// types with no common type of their own), so each must
-				// convert to the base-typed `physical` on its own
-				// assignment rather than needing a common type between them.
-				std::string root_name = dict(root_sid);
-				std::unique_ptr<serialized_constant_input_stream> physical;
-				if (auto remap = ctx.input_remaps.find(root_name);
-					remap != ctx.input_remaps.end())
-				{
-					// Continuity, as for a plain remap: the group's
-					// previous physical stream, through a previous member
-					// adapter of this root.
-					std::shared_ptr<serialized_constant_input_stream>
-						old_physical;
-					for (auto& c : layout.components) {
-						auto pv = previous_inputs.find(c.io_var->get());
-						if (pv == previous_inputs.end()) continue;
-						if (auto m = std::dynamic_pointer_cast<
-							adt_member_input_stream<node>>(pv->second))
-						{
-							old_physical = physical_input<node>(m);
-							break;
-						}
-					}
-					physical = std::make_unique<
-						adt_shared_physical_input_stream>(old_physical
-							? std::move(old_physical)
-							: remap->second->rebuild());
-				}
-				else if (layout.stream_id != 0) {
-					// Same continuity rule as the plain file branch
-					// below: reuse the group's previous physical file
-					// stream, reachable through any previous member
-					// adapter of this root. The reader itself is
-					// rebuilt against the current layout; only the
-					// physical stream (and its position) carries over.
-					std::shared_ptr<serialized_constant_input_stream>
-						old_physical;
-					for (auto& c : layout.components) {
-						auto ps = previous_sources.find(
-								c.io_var->get());
-						if (ps == previous_sources.end()
-							|| ps->second != layout.stream_id)
-								continue;
-						auto pv = previous_inputs.find(
-								c.io_var->get());
-						if (pv == previous_inputs.end()) continue;
-						if (auto m = std::dynamic_pointer_cast<
-							adt_member_input_stream<node>>(
-								pv->second))
-						{
-							old_physical = physical_input<node>(m);
-							break;
-						}
-					}
-					if (old_physical) physical = std::make_unique<
-						adt_shared_physical_input_stream>(
-							std::move(old_physical));
-					else {
-						auto f = r.merge_take(
-							open_input_file(ctx,
-								layout.stream_id));
-						if (!f) return r;
-						physical = std::make_unique<
-							adt_shared_physical_input_stream>(
-								std::move(*f));
-					}
-				}
-				else if (ctx.console_input_factory)
-					physical = std::make_unique<
-						adt_shared_physical_input_stream>(
-							ctx.console_input_factory(root_name));
-				else
-					physical = std::make_unique<console_prompt_input_stream>(
-						root_name, label_width);
-				reader_it = adt_readers.emplace(root_sid,
-					std::make_shared<adt_tuple_reader<node>>(
-						std::move(physical), layout)).first;
-			}
-			auto comp = std::ranges::find_if(layout.components,
-				[&](const auto& c) { return c.io_var->get() == var; });
-			DBG(assert(comp != layout.components.end());)
-			auto adapter = std::make_shared<adt_member_input_stream<node>>();
-			adapter->reader = reader_it->second;
-			adapter->path = comp->path;
-			out_inputs.emplace(var, std::move(adapter));
-			if (auto remap = ctx.input_remaps.find(dict(root_sid));
-				remap != ctx.input_remaps.end())
-			{
-				// a remapped reader of a file reads that file
-				if (auto f = std::dynamic_pointer_cast<file_input_stream>(
-					remap->second); f)
-						out_sources[var] = dict(f->path());
-			}
-			else if (layout.stream_id != 0)
-				out_sources[var] = layout.stream_id;
-			continue;
-		}
-
-		if (auto it = ctx.input_remaps.find(vn); it != ctx.input_remaps.end()) {
-			// Continuity across update rebuilds, as for a file below: a
-			// variable that already read from its remapped stream keeps
-			// that stream. rebuild() makes one for a variable new to the
-			// run only: a file_input_stream's rebuild() opens its file
-			// again at the first row.
-			if (auto pv = previous_inputs.find(var);
-				pv != previous_inputs.end())
-				out_inputs.emplace(var, pv->second);
-			else out_inputs.emplace(var, std::move(it->second->rebuild()));
-			// The file a remapped file reader reads is its source, not
-			// the declared one: an output opened over it would empty it.
-			if (auto f = std::dynamic_pointer_cast<file_input_stream>(
-				out_inputs.at(var)); f)
-					out_sources[var] = dict(f->path());
-		} else {
-			if (stream_id == 0) out_inputs.emplace(var,
-				ctx.console_input_factory
-					? ctx.console_input_factory(vn)
-					: std::make_shared<console_prompt_input_stream>(vn,
-						label_width));
-			else {
-				// Continuity across update rebuilds: keep the
-				// previous stream object when this variable already
-				// read from the same file, instead of reopening it.
-				auto ps = previous_sources.find(var);
-				auto pv = previous_inputs.find(var);
-				if (ps != previous_sources.end()
-					&& ps->second == stream_id
-					&& pv != previous_inputs.end())
-					out_inputs.emplace(var, pv->second);
-				else {
-					auto f = r.merge_take(
-						open_input_file(ctx, stream_id));
-					if (!f) return r;
-					out_inputs.emplace(var, std::move(*f));
-				}
-				out_sources[var] = stream_id;
-			}
-		}
-	}
-	return r.with_value(true);
+	using reader = std::shared_ptr<serialized_constant_input_stream>;
+	auto fresh = [&](size_t id, const reader* remap) -> result<reader> {
+		result<reader> r;
+		if (remap) return r.with_value((*remap)->rebuild());
+		// A detached run opens no declared file and sees no rows.
+		if (ctx.detached) return r.with_value(
+			std::make_shared<vector_input_stream>(std::vector<std::string>{}));
+		TAU_TRY(auto file, file_input_stream::make(dict(id)));
+		return r.with_value(std::move(file));
+	};
+	return build_streams(ctx, current_inputs, previous_inputs, previous_sources,
+		out_inputs, out_sources, ctx.input_remaps, ctx.console_input_factory, fresh);
 }
 
 /** @internal @copydoc interpreter::keep_written_outputs @endinternal */
@@ -1082,27 +998,6 @@ result<bool> interpreter<node>::open_deferred_outputs(
 	return r.with_value(true);
 }
 
-// A new writer for a remapped output stream. A remapped file writer is
-// rebuilt deferred, as a declared file output is: its file is opened, and
-// so emptied, only when the plan it belongs to commits
-// (open_deferred_outputs), never for a plan that is dropped (a rejected
-// candidate, can_extend). A file that cannot be opened (a directory, say)
-// is an error of the plan: rebuilt the old way, the writer would open its
-// file at once and fail only at its first value, after the plan had
-// emptied the files of the other new outputs.
-inline result<std::shared_ptr<serialized_constant_output_stream>>
-	rebuild_remapped_output(
-		const std::shared_ptr<serialized_constant_output_stream>& remap)
-{
-	result<std::shared_ptr<serialized_constant_output_stream>> r;
-	if (auto f = std::dynamic_pointer_cast<file_output_stream>(remap); f) {
-		auto d = r.merge_take(file_output_stream::make(f->path(), true));
-		if (!d) return r;
-		return r.with_value(std::move(*d));
-	}
-	return r.with_value(remap->rebuild());
-}
-
 /** @internal @copydoc interpreter::build_outputs @endinternal */
 template<NodeType node>
 result<bool> interpreter<node>::build_outputs(
@@ -1113,234 +1008,39 @@ result<bool> interpreter<node>::build_outputs(
 	subtree_map<node, size_t>& out_sources,
 	const subtree_map<node, size_t>* candidate_inputs) const
 {
-	result<bool> r;
-	// Opening the output would truncate the input the run reads: an
-	// active one, or one the update candidate adds (opened after the
-	// outputs, so not in input_stream_sources yet).
-	auto reads = [&](const subtree_map<node, size_t>& ins, size_t stream_id) {
-		for (const auto& [_, in_id] : ins) {
+	// Only a new writer can truncate a file. Check active inputs and
+	// those of the candidate, including aliases of the same file.
+	auto reads = [](const subtree_map<node, size_t>& ins, size_t id) {
+		for (const auto& [_, in] : ins) {
 			std::error_code ec;
-			if (in_id == stream_id || std::filesystem::equivalent(
-				dict(in_id), dict(stream_id), ec)) return true;
+			if (in == id || std::filesystem::equivalent(dict(in), dict(id), ec))
+				return true;
 		}
 		return false;
 	};
-	auto read_as_input = [&](size_t stream_id) {
-		return reads(input_stream_sources, stream_id)
-			|| (candidate_inputs && reads(*candidate_inputs, stream_id));
-	};
-	// Same grouping as build_inputs above, mirrored for the output side.
-	// Called both from rebuild_outputs (construction) and directly from
-	// interpreter::update, so this is rebuilt fresh each call rather than
-	// cached -- ctx.adt_streams can change between calls.
-	// A new file stream is built deferred: its file is opened, and so
-	// emptied, by open_deferred_outputs when the plan it belongs to
-	// commits (update(), construction), never for a plan that is dropped
-	// (a rejected candidate, can_extend).
-	subtree_map<node, size_t> adt_member_root; // member io var -> root_name_sid
-	for (auto& [root_sid, layout] : ctx.adt_streams)
-		if (!layout.is_input)
-			for (auto& c : layout.components)
-				adt_member_root[c.io_var->get()] = root_sid;
-	// Width of the label column the console prompts of this build share:
-	// the longest name among the streams built for the console, so the
-	// padding depends on this build's streams alone, not on what was
-	// constructed earlier in the process.
-	// A remapped output and an excluded one print no label: a table
-	// interpreter is given them with the console ones
-	// (make_table_interpreter), where `run` leaves them out
-	// (collect_output_streams).
-	size_t label_width = 0;
-	for (auto& [cv, sid] : current_outputs) {
-		tref v = canonize<node>(cv);
-		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
-		{
-			if (ctx.adt_streams.at(rit->second).stream_id == 0
-				&& !ctx.output_remaps.contains(
-					std::string(dict(rit->second))))
-					label_width = std::max(label_width,
-						dict(rit->second).length());
-		} else if (sid == 0 && !is_excluded_output(v)
-			&& !ctx.output_remaps.contains(get_var_name<node>(v)))
-				label_width = std::max(label_width,
-					get_var_name<node>(v).length());
-	}
-	std::map<size_t, std::shared_ptr<adt_tuple_writer<node>>> adt_writers;
-
-	// open the corresponding streams for output and store them in streams
-	for (auto& [current_var, stream_id] : current_outputs) {
-		tref var = canonize<node>(current_var);
-		auto it = ctx.outputs.find(var);
-		if (it == ctx.outputs.end()) {
+	using writer = std::shared_ptr<serialized_constant_output_stream>;
+	auto fresh = [&](size_t id, const writer* remap) -> result<writer> {
+		result<writer> r;
+		// A remapped file must also wait for open_deferred_outputs:
+		// rebuild() would empty it even for a rejected plan, and a
+		// file that cannot be opened would be told only at its first
+		// value, after the plan had emptied the other new files.
+		if (remap) {
+			auto file = std::dynamic_pointer_cast<file_output_stream>(*remap);
+			if (!file) return r.with_value((*remap)->rebuild());
+			id = dict(file->path());
+		}
+		if (reads(input_stream_sources, id)
+			|| (candidate_inputs && reads(*candidate_inputs, id)))
 			return r.with_error(code::invalid_output_stream,
-				"no output stream is registered for the stream",
-				{{label::name, get_var_name<node>(var)}});
-		}
-		std::string vn = get_var_name<node>(var);
-
-		if (auto rit = adt_member_root.find(var);
-			rit != adt_member_root.end())
-		{
-			size_t root_sid = rit->second;
-			auto& layout = ctx.adt_streams.at(root_sid);
-			auto writer_it = adt_writers.find(root_sid);
-			if (writer_it == adt_writers.end()) {
-				std::string root_name = dict(root_sid);
-				std::unique_ptr<serialized_constant_output_stream> physical;
-				if (auto remap = ctx.output_remaps.find(root_name);
-					remap != ctx.output_remaps.end())
-				{
-					// Continuity, as for the inputs.
-					std::shared_ptr<serialized_constant_output_stream>
-						old_physical;
-					for (auto& c : layout.components) {
-						auto pv = previous_outputs.find(c.io_var->get());
-						if (pv == previous_outputs.end()) continue;
-						if (auto m = std::dynamic_pointer_cast<
-							adt_member_output_stream<node>>(pv->second))
-						{
-							old_physical = physical_output(
-								m->writer->physical_stream());
-							break;
-						}
-					}
-					// A new writer of a file empties it when its plan
-					// commits: the file must be none an input reads.
-					if (!old_physical) {
-						if (auto f = std::dynamic_pointer_cast<
-							file_output_stream>(remap->second); f
-							&& read_as_input(dict(f->path())))
-								return r.with_error(
-									code::invalid_output_stream,
-									messages::input_and_output_on_one_file,
-									{{label::name, f->path()}});
-						auto fresh = r.merge_take(
-							rebuild_remapped_output(remap->second));
-						if (!fresh) return r;
-						old_physical = std::move(*fresh);
-					}
-					physical = std::make_unique<
-						adt_shared_physical_output_stream>(
-							std::move(old_physical));
-				}
-				else if (layout.stream_id == 0
-					&& ctx.console_output_factory)
-					physical = std::make_unique<
-						adt_shared_physical_output_stream>(
-							ctx.console_output_factory(root_name));
-				else if (layout.stream_id == 0)
-					physical = std::make_unique<
-						console_prompt_output_stream>(root_name,
-							label_width);
-				else {
-					// Continuity: reuse the group's previous physical
-					// file stream (see build_inputs' ADT branch).
-					std::shared_ptr<serialized_constant_output_stream>
-						old_physical;
-					for (auto& c : layout.components) {
-						auto ps = previous_sources.find(
-								c.io_var->get());
-						if (ps == previous_sources.end()
-							|| ps->second != layout.stream_id)
-								continue;
-						auto pv = previous_outputs.find(
-								c.io_var->get());
-						if (pv == previous_outputs.end()) continue;
-						if (auto m = std::dynamic_pointer_cast<
-							adt_member_output_stream<node>>(
-								pv->second))
-						{
-							old_physical = physical_output(
-								m->writer->physical_stream());
-							break;
-						}
-					}
-					if (old_physical) physical = std::make_unique<
-						adt_shared_physical_output_stream>(
-							std::move(old_physical));
-					else {
-						if (read_as_input(layout.stream_id))
-							return r.with_error(
-								code::invalid_output_stream,
-								messages::input_and_output_on_one_file,
-								{{label::name, dict(layout.stream_id)}});
-						auto f = r.merge_take(
-							open_output_file(ctx,
-								layout.stream_id));
-						if (!f) return r;
-						physical = std::make_unique<
-							adt_shared_physical_output_stream>(
-								std::move(*f));
-					}
-				}
-				writer_it = adt_writers.emplace(root_sid,
-					std::make_shared<adt_tuple_writer<node>>(
-						std::move(physical), layout, current_outputs)).first;
-			}
-			auto comp = std::ranges::find_if(layout.components,
-				[&](const auto& c) { return c.io_var->get() == var; });
-			DBG(assert(comp != layout.components.end());)
-			auto adapter = std::make_shared<adt_member_output_stream<node>>();
-			adapter->writer = writer_it->second;
-			adapter->path = comp->path;
-			out_outputs.emplace(var, std::move(adapter));
-			if (layout.stream_id != 0 && !ctx.output_remaps.contains(
-					dict(root_sid)))
-				out_sources[var] = layout.stream_id;
-			continue;
-		}
-
-		if (auto it = ctx.output_remaps.find(vn); it != ctx.output_remaps.end()) {
-			// Continuity, as for the inputs: a file_output_stream's
-			// rebuild() opens, and so empties, its file again.
-			if (auto pv = previous_outputs.find(var);
-				pv != previous_outputs.end())
-				out_outputs.emplace(var, pv->second);
-			else {
-				// A new writer of a file empties it when its plan
-				// commits: the file must be none an input reads.
-				if (auto f = std::dynamic_pointer_cast<file_output_stream>(
-					it->second); f && read_as_input(dict(f->path())))
-						return r.with_error(code::invalid_output_stream,
-							messages::input_and_output_on_one_file,
-							{{label::name, f->path()}});
-				auto fresh = r.merge_take(
-					rebuild_remapped_output(it->second));
-				if (!fresh) return r;
-				out_outputs.emplace(var, std::move(*fresh));
-			}
-		} else {
-			if (stream_id == 0) out_outputs.emplace(var,
-				ctx.console_output_factory
-					? ctx.console_output_factory(vn)
-					: std::make_shared<console_prompt_output_stream>(
-						vn, label_width));
-			else {
-				// Continuity across update rebuilds: keep the
-				// previous stream object when this variable already
-				// wrote to the same file, instead of truncating it.
-				auto ps = previous_sources.find(var);
-				auto pv = previous_outputs.find(var);
-				if (ps != previous_sources.end()
-					&& ps->second == stream_id
-					&& pv != previous_outputs.end())
-					out_outputs.emplace(var, pv->second);
-				else {
-					if (read_as_input(stream_id))
-						return r.with_error(
-							code::invalid_output_stream,
-							messages::input_and_output_on_one_file,
-							{{label::name, dict(stream_id)}});
-					auto f = r.merge_take(
-						open_output_file(ctx, stream_id));
-					if (!f) return r;
-					out_outputs.emplace(var, std::move(*f));
-				}
-				out_sources[var] = stream_id;
-			}
-		}
-	}
-	return r.with_value(true);
+				messages::input_and_output_on_one_file, {{label::name, dict(id)}});
+		if (!remap && ctx.detached)
+			return r.with_value(std::make_shared<silent_output_stream>());
+		TAU_TRY(auto file, file_output_stream::make(dict(id), true));
+		return r.with_value(std::move(file));
+	};
+	return build_streams(ctx, current_outputs, previous_outputs, previous_sources,
+		out_outputs, out_sources, ctx.output_remaps, ctx.console_output_factory, fresh);
 }
 
 // -----------------------------------------------------------------------------
