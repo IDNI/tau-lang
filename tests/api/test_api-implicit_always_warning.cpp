@@ -95,7 +95,7 @@ TEST_SUITE("Tau API - implicit always warning") {
 		ctx.add_output("o1", tau_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
 		auto r = run<node_t>(spec_or_fail(
-			"always (o1[t] = 0 && o__warmup[t] = 0)."), ctx, 1);
+			"always (o1[t] = 0 && o__ltl_s1[t] = 0)."), ctx, 1);
 		CHECK( !r.has_value() );
 		CHECK( says(r.report(), "reserved internal prefix") );
 	}

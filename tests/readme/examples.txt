@@ -2564,7 +2564,7 @@
 + neg(x) := x
 ~ [1] neg(x) := x.
 
-+ sat G(o__warmup[t] = 0)
++ sat G(o__ltl_s1[t] = 0)
 ~ Stream name uses a reserved internal prefix
 
 + T(x) := x = 0

@@ -135,9 +135,7 @@ TEST_CASE("a parsed subformula takes its time scope from its caller"
 }
 
 // The streams are named for this file: a stream's type holds for the whole
-// process. o__warmup is a bv[1] stream here, the type of the marker Tau
-// gives a kept warm-up: a user's o__warmup of another type, though refused,
-// keeps its type for the process, and the marker then fails type inference.
+// process.
 TEST_SUITE("verdicts refuse what run refuses") {
 
 	TEST_CASE("a reserved stream name gets the error of run"
@@ -145,12 +143,12 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	{
 		for (const std::string text : {
 			// the safety route
-			"G(o__warmup[t]:bv[1] = i161[t]:bv[1])",
+			"G(o__ltl_s1[t]:bv[1] = i161[t]:bv[1])",
 			// the game
-			"G F(o__warmup[t]:bv[1] = i161[t-1]:bv[1])" })
+			"G F(o__ltl_s1[t]:bv[1] = i161[t-1]:bv[1])" })
 		{
 			CAPTURE(text);
-			run_refuses(text, reserved("o__warmup"));
+			run_refuses(text, reserved("o__ltl_s1"));
 			auto fm = api<node_t>::get_formula(text);
 			REQUIRE(fm.has_value());
 			for (const auto& [name, verdict] : {
@@ -162,12 +160,12 @@ TEST_SUITE("verdicts refuse what run refuses") {
 				std::pair{ "valid", api<node_t>::valid(fm.value()) } })
 			{
 				CAPTURE(name);
-				refused(verdict, reserved("o__warmup"));
+				refused(verdict, reserved("o__ltl_s1"));
 			}
 			for (bool realizability : { true, false }) {
 				CAPTURE(realizability);
 				refused(api<node_t>::unsat_core(fm.value(), realizability),
-					reserved("o__warmup"));
+					reserved("o__ltl_s1"));
 			}
 		}
 	}
@@ -176,10 +174,10 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// it needs no solver.
 	TEST_CASE("the C++ run of a formula gets the error of run") {
 		auto fm = api<node_t>::get_formula(
-			"G(o__warmup[t]:bv[1] = i161[t]:bv[1])");
+			"G(o__ltl_s1[t]:bv[1] = i161[t]:bv[1])");
 		REQUIRE(fm.has_value());
 		io_context<node_t> ctx;
-		refused(run<node_t>(fm.value(), ctx, 1), reserved("o__warmup"));
+		refused(run<node_t>(fm.value(), ctx, 1), reserved("o__ltl_s1"));
 	}
 
 	TEST_CASE("a free variable gets the error of run from realizable"
@@ -264,10 +262,8 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		}
 	}
 
-	// valid decides the negation of its input, whose clause keeps its
-	// warm-up with the marker o__warmup (pin_written_warm_ups). The input
-	// is checked once, as written; the negation is Tau's own. Before: the
-	// refusal of o__warmup, then UNKNOWN. The until holds on a trace
+	// valid decides the negation of its input. The input is checked once,
+	// as written; the negation is Tau's own. The until holds on a trace
 	// of two steps with o170 = 1 at step 1, so its negation is not valid. The formula is
 	// read over finite traces.
 	TEST_CASE("a name Tau generates is no name of the user's"
@@ -277,8 +273,6 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		struct restore { std::string s; ~restore() {
 			ltl_semantics_param = s; } } restore_semantics{ saved_semantics };
 		ltl_semantics_param = "finite";
-		// as written, as the REPL reads it: the construction hooks would
-		// fold the clause that keeps the warm-up
 		const std::string text = "!((o169[t]:bv[2] = {1}:bv[2]) "
 			"U ((o170[t]:bv[2] = {1}:bv[2]) "
 			"&& o171[t-1]:bv[2] = o171[t-1]:bv[2]))";
@@ -300,7 +294,7 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// whole specification, and realizable answered T with the check off.
 	TEST_CASE("a stream named like a program set's hidden one is refused") {
 		const std::string text = "G(w_psfoo[t]:bv[2] = y:bv[2]) && "
-			"G(o__warmup[t]:bv[1] = {1}:bv[1])";
+			"G(o__ltl_s1[t]:bv[1] = {1}:bv[1])";
 		// `run` refuses the free variable y first (review/ohad-prs)
 		run_refuses(text, free_y());
 		auto fm = api<node_t>::get_formula(text);

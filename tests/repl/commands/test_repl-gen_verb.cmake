@@ -102,8 +102,8 @@ add_raw_repl_test(gen_verb-spec_from_pipe
 	"generated:" FAIL_REGEX "Cannot open file|Spec file is empty" REQUIRES hostfs bv ltlsynt)
 # `gen` refuses what `run` refuses: a stream named as Tau names its own.
 add_raw_repl_test(gen_verb-reserved_stream_name_refused
-	"d=$(mktemp -d) && printf 'G(o__warmup[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
-	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
+	"d=$(mktemp -d) && printf 'G(o__ltl_s1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"Stream name uses a reserved internal prefix \\(name=o__ltl_s1\\)"
 	FAIL_REGEX "exit=0|main.cpp|generated:" REQUIRES hostfs)
 # So is a call that no definition applies to, with the error sat gives (it
 # said that the LTL skeleton has no proposition for it).

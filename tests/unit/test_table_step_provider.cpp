@@ -215,13 +215,13 @@ TEST_SUITE("table_step_provider") {
 		for (auto& v : table_vals) CHECK(v == "0");
 	}
 
-	// A table program keeps a stream it does not print (its warm-up,
-	// o__warmup, or a program-set stream) in a vector beside its console
+	// A table program keeps a stream it does not print (one of a program
+	// set) in a vector beside its console
 	// outputs (streams_of in program_main.cpp): such a stream prints no
 	// label, so its longer name does not widen the label column, as in
 	// `run`, which writes `o1[0] := 0`. Here the stream kept in a vector is
 	// an output the specification writes, so the table plays it.
-	TEST_CASE("a table program's warm-up does not widen the label column"
+	TEST_CASE("a stream that is not printed does not widen the label column"
 		* doctest::skip(!ltlsynt_available())) {
 		std::string ct = carrier_type_str();
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());

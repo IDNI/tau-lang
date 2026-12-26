@@ -1368,9 +1368,9 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
 	}
 
-	TEST_CASE("a sometimes member keeps its warm-up pin") {
-		const char* fm = "(always (o1[t-1] = 0 && o__warmup[t-1] = 0)) && "
-			"(sometimes (o2[t] = 0 && o__warmup[t-1] = 0))";
+	TEST_CASE("a sometimes member keeps the literal that it starts with") {
+		const char* fm = "(always (o1[t-1] = 0 && o3[t-1] = 0)) && "
+			"(sometimes (o2[t] = 0 && o3[t-1] = 0))";
 		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
 	}
 

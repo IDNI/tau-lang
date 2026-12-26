@@ -35,48 +35,45 @@ add_multiline_repl_test(io_definition_cmd-undefined_stream_leaves_no_trace
 
 # a reserved output name is refused on every path, or it would be solved and
 # never written
-# The refused command must not have given Tau's own one-bit warm-up marker a
+# The refused command must not have given Tau's own one-bit stream a
 # two-bit type, nor refuse the command after it. The query is read over finite
 # traces: over infinite traces an until beside a read back is refused as not
 # supported yet.
-set(_warmup_query "sat (o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2])")
-add_multiline_repl_test(io_def_reserved_prefix-warmup_after_run
+set(_later_query "sat (o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2])")
+add_multiline_repl_test(io_def_reserved_prefix-after_run
 	"reserved internal prefix.*%1: T[\r\n]"
-	"run 1 steps G(o__warmup[t]:bv[2] = {1}:bv[2])"
-	"set ltl-semantics finite" "${_warmup_query}"
+	"run 1 steps G(o__ltl_s1[t]:bv[2] = {1}:bv[2])"
+	"set ltl-semantics finite" "${_later_query}"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%1: F" REQUIRES bv)
-add_multiline_repl_test(io_def_reserved_prefix-warmup_after_def
+add_multiline_repl_test(io_def_reserved_prefix-after_def
 	"reserved internal prefix.*%1: T[\r\n]"
-	"o__warmup:bv[2] := out console"
-	"set ltl-semantics finite" "${_warmup_query}"
+	"o__ltl_s1:bv[2] := out console"
+	"set ltl-semantics finite" "${_later_query}"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%1: F" REQUIRES bv)
-# A successful query may already have registered the internal output.
 # A refused input must not change its direction, even at the same width.
-add_multiline_repl_test(io_def_reserved_prefix-warmup_after_query
+add_multiline_repl_test(io_def_reserved_prefix-after_query
 	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
-	"set ltl-semantics finite" "${_warmup_query}" "o__warmup:bv[1] := in console" "${_warmup_query}"
+	"set ltl-semantics finite" "${_later_query}" "o__ltl_s1:bv[1] := in console" "${_later_query}"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
-add_multiline_repl_test(io_def_reserved_prefix-warmup_other_stream
+add_multiline_repl_test(io_def_reserved_prefix-other_stream
 	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
-	"set ltl-semantics finite" "${_warmup_query}" "set ltl-semantics infinite"
-	"run 1 steps G(o__warmup[t]:bv[1] = o9[t]:bv[1])"
+	"set ltl-semantics finite" "${_later_query}" "set ltl-semantics infinite"
+	"run 1 steps G(o__ltl_s1[t]:bv[1] = o9[t]:bv[1])"
 	"realizable o9[0]:sbf=0"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
 # Only the reserved stream is put back: a stream declared beside it on the
 # same line keeps its type, and the next commands still use both.
-add_multiline_repl_test(io_def_reserved_prefix-warmup_beside_a_declaration
+add_multiline_repl_test(io_def_reserved_prefix-beside_a_declaration
 	"reserved internal prefix.*%[0-9]+: T.*%[0-9]+: T[\r\n]"
-	"i5:bv[2] := in console. o__warmup:bv[2] := out console."
-	"set ltl-semantics finite" "${_warmup_query}" "set ltl-semantics infinite"
+	"i5:bv[2] := in console. o__ltl_s1:bv[2] := out console."
+	"set ltl-semantics finite" "${_later_query}" "set ltl-semantics infinite"
 	"sat G(o4[t] = i5[t])"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[0-9]+: F" REQUIRES bv)
-unset(_warmup_query)
+unset(_later_query)
 
-add_repl_test(io_def_reserved_prefix-warmup "o__warmup := out console."
-	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(io_def_reserved_prefix-state_bit "o__ltl_ms0__ := out console."
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(io_def_reserved_prefix-bare_in_run "run always o__warmup[t]:bv[8] = 1"
+add_repl_test(io_def_reserved_prefix-bare_in_run "run always o__ltl_s1[t]:bv[8] = 1"
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
 # Failure to open o3 must leave the previous contents of o2 intact.
 add_raw_repl_test(io_definition_cmd-rejected_update_keeps_every_output_file

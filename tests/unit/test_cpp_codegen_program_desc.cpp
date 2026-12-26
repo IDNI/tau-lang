@@ -870,12 +870,11 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK_FALSE(has(m, "program::run_table("));
 	}
 
-	// Every atom of the view reads the step played, but the strategy
-	// reads two steps back (the warm-up of o1[t-2]): the table starts
-	// from that lookback, as run does.
+	// The strategy reads two steps back (o1[t-2]): the table starts from
+	// that lookback, as run does.
 	TEST_CASE("compile_spec: a table starts from the lookback of its strategy") {
 		const std::string m = emitted_main(
-			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau))) "
+			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t]:tau = o1[t-2]:tau))) "
 			"&& (F ([t > 0] && o2[t-1]:tau = 0))", "warm_up_lookback");
 		REQUIRE(has(m, "t.from_start = true;"));
 		CHECK(has(m, "t.lookback = 2;"));
