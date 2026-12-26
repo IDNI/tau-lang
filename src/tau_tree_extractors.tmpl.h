@@ -5695,21 +5695,27 @@ static bool holds_past_operator(tref fm) {
 			|| t.child_is(tau::wff_historically); }) != nullptr;
 }
 
+// @p x asked from step @p k of the time variable @p t on: `[t < k] || x` for what has
+// to hold, `[t >= k] && x` for what has to be met.
+template <NodeType node>
+static tref from_step(tref x, int_t k, bool holds, const std::string& t) {
+	using tau = tree<node>;
+	tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, t),
+		tau::get_num(static_cast<size_t>(k)));
+	return holds ? tau::build_wff_or(before, x)
+		: tau::build_wff_and(tau::build_wff_neg(before), x);
+}
+
 // The temporal statement @p s asked from step @p k on, with its operands as @p moved
-// gives them: `G p` as `G ([t < k] || moved(p))`, `F p` as `F (moved(p) && [t >= k])`
-// and `a U b` as `([t < k] || moved(a)) U (moved(b) && [t >= k])`. nullptr where it
-// holds a past operator, which would range over the steps before k.
+// gives them: `G p` as `G ([t < k] || moved(p))`, `F p` as `F ([t >= k] && moved(p))`
+// and `a U b` as `([t < k] || moved(a)) U ([t >= k] && moved(b))`. A past operator in
+// it still sees the steps before k. nullptr for a since or a trigger.
 template <NodeType node>
 static tref statement_from(tref s, int_t k, const auto& moved) {
 	using tau = tree<node>;
-	if (holds_past_operator<node>(s)) return nullptr;
-	tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
-	tref before = tau::build_wff_ctn_lt(v,
-		tau::get_num(static_cast<size_t>(k)));
-	auto kept = [&](tref x) { return tau::build_wff_or(before,
-		moved(x)); };
-	auto met = [&](tref x) { return tau::build_wff_and(
-		tau::build_wff_neg(before), moved(x)); };
+	const std::string v = relative_time_variable<node>(s);
+	auto kept = [&](tref x) { return from_step<node>(moved(x), k, true, v); };
+	auto met = [&](tref x) { return from_step<node>(moved(x), k, false, v); };
 	const auto& t = tau::get(s);
 	if (t.child_is(tau::wff_always))
 		return tau::build_wff_always(kept(t[0].first()));
@@ -5732,6 +5738,7 @@ static tref statement_from(tref s, int_t k, const auto& moved) {
 // operator, which would range over the steps the delay adds.
 template <NodeType node>
 static tref statement_later(tref s, int_t k) {
+	if (holds_past_operator<node>(s)) return nullptr;
 	return statement_from<node>(s, k, [&](tref x) {
 		return delay_part<node>(x, k); });
 }
@@ -6454,6 +6461,14 @@ static bool zero_has_temporal(tref n) {
 	}) != nullptr;
 }
 
+// The largest formulas in @p fm without a temporal operator.
+template <NodeType node>
+static trefs plain_parts(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).select_top([](tref x) {
+		return tau::get(x).is(tau::wff) && !zero_has_temporal<node>(x); });
+}
+
 // The deepest lookback k of a read `x[t-k]` under @p n, 0 when there is none.
 template <NodeType node>
 static int_t zero_lookback(tref n) {
@@ -7115,6 +7130,21 @@ struct marking_run_scope {
 	marking_run_scope& operator=(const marking_run_scope&) = delete;
 };
 
+// Whether @p m, without temporal operators, says the same at the steps before @p k
+// whatever stood before step 0. It needs no guard then: it does not look back, or has
+// a guard of its own.
+template <NodeType node>
+static bool told_from_0(tref m, int_t k) {
+	// a read before step 0 is left open here, neither the past nor marked
+	struct open_reads_scope {
+		const bool saved = std::exchange(reads_before_start_are_past, false);
+		~open_reads_scope() { reads_before_start_are_past = saved; }
+	} open;
+	for (int_t u = 0; u < k; ++u)
+		if (zero_at<node>(m, u).kind == zero_value::open_v) return false;
+	return true;
+}
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
@@ -7213,20 +7243,6 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			tau::_F()));
 		return r.with_value(tau::_T());
 	}
-	// Whether @p m says the same at the steps before @p k whatever stood before step
-	// 0. It needs no guard then: it does not look back, or has a guard of its own.
-	auto told_from_0 = [](tref m, int_t k) {
-		// a read before step 0 is left open here, neither the past nor marked
-		struct open_reads_scope {
-			const bool saved = std::exchange(
-				reads_before_start_are_past, false);
-			~open_reads_scope() { reads_before_start_are_past = saved; }
-		} open;
-		for (int_t u = 0; u < k; ++u)
-			if (zero_at<node>(m, u).kind == zero_value::open_v)
-				return false;
-		return true;
-	};
 	// The statement is met by its first steps and asks nothing more. A run still plays
 	// the outputs that it names.
 	auto met = [&] {
@@ -7267,7 +7283,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
 		trefs later;
 		for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
-			told_from_0(m, K) ? m : tau::build_wff_imply(after, m));
+			told_from_0<node>(m, K) ? m : tau::build_wff_imply(after, m));
 		out.push_back(tau::build_wff_always(
 			zero_balanced<node>(later, 0, later.size(), false)));
 		return r.with_value(tau::_T());
@@ -7289,7 +7305,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (!instances.empty()) ++early_steps_written;
 		tref alts = instances.empty() ? nullptr
 			: zero_balanced<node>(instances, 0, instances.size(), true);
-		tref later = tau::build_wff_sometimes(told_from_0(b, k) ? b
+		tref later = tau::build_wff_sometimes(told_from_0<node>(b, k) ? b
 			: tau::build_wff_and(zero_after<node>(
 				relative_time_variable<node>(b), k - 1), b));
 		out.push_back(alts

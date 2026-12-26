@@ -160,8 +160,6 @@ trefs ltl_output_groups(tref fm) {
 	int_t start = 0;
 	for (tref clause : clauses) if (is_always(clause))
 		start = std::max(start, skeleton_clause_start<node>(clause));
-	const tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
-		tau::get_num(static_cast<size_t>(start)));
 	// Whether the always statement of the body @p b starts there by itself: it
 	// reads as far back, says so by a time constraint, or reads no step that
 	// moves and holds at every step or at none.
@@ -239,7 +237,8 @@ trefs ltl_output_groups(tref fm) {
 			const piece& p = pieces[i];
 			if (!p.in_always) { part.push_back(p.fm); continue; }
 			part.push_back(tau::build_wff_always(starts(p.fm) ? p.fm
-				: tau::build_wff_or(before, p.fm)));
+				: from_step<node>(p.fm, start, true,
+					relative_time_variable<node>(p.fm))));
 		}
 		out.push_back(conjunction(part));
 	}
