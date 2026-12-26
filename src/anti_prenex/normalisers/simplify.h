@@ -5,8 +5,9 @@
  * @brief §3 `SIMPLIFY` — equality propagation, then the path sweep — and the
  * pin match and the width guard it shares with the other pin sites.
  *
- * TWO PASSES over an NNF formula, in this order (§3): EQUALITY PROPAGATION,
- * then the PATH SWEEP. Neither re-spells an atom (invariant 4), and neither
+ * EQUALITY PROPAGATION then the PATH SWEEP on an NNF formula (§3). A
+ * structural fold can expose new conjuncts, so both passes see them too.
+ * Neither re-spells an atom (invariant 4), and neither
  * re-assembles a chain: absorption and canonical assembly belong to the
  * result joins at the construction sites, so a conjunction keeps its nesting
  * with its members rewritten in place (§10).

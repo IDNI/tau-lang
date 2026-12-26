@@ -409,3 +409,14 @@ eventually_of_a_call_with_the_first_letter_of_an_operator_before_until
 eventually_of_a_call_before_until_needs_no_parentheses
 	right text %1: F p\(x\) U x = 0\n
 	> (F (p(x))) U (x = 0)
+
+# o4s is nonzero, so the implication puts 3 in the previous input.
+# Since 3 < 5 the two current inputs have to agree.
+a_guard_exposes_a_value_for_its_siblings
+	right text %1: [^\n]*i2\[t\]
+	right text %1: [^\n]*o4s
+	right text %1: [^\n]*\{ *3 *\}
+	right no %1: [^\n]*\{ *5 *\}
+	right no %1: [^\n]*\|\|
+	> n always ((o4s[t]:sbf != 0 -> i1[t-1]:bv[4] = {3}:bv[4]) && o4s[t]:sbf != 0 && (i1[t-1]:bv[4] >= {5}:bv[4] || i2[t]:bv[4] = i1[t]:bv[4]))
+	> n %1

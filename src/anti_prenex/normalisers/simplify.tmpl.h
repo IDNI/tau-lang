@@ -432,7 +432,7 @@ namespace detail {
  * @brief §3 `SIMPLIFY`'s first pass: equality propagation, one `pre_order`
  * traversal per call.
  *
- * DEEP, ONE PASS, CHAINED (§3). A conjunction is handled in TWO STAGES before
+ * A conjunction is handled in TWO STAGES before
  * the traversal descends into it: its X-free equation members are MATCHED in
  * dependency order, each under the pins admitted before it, so chained pins
  * propagate within the pass; then every equation member is REWRITTEN under the
@@ -441,9 +441,7 @@ namespace detail {
  * where it sorted. The environment is kept idempotent where it is read — a new
  * witness is rewritten by the pins in force, and the ranges of the pins whose
  * variable occurs in the conjunction are rewritten by the new pin — and each
- * witness is CAPPED by `propagate_growth` against its own equation. It is
- * still not a fixpoint: a pin that only surfaces once the sweep has folded
- * something waits for the next construction site.
+ * witness is CAPPED by `propagate_growth` against its own equation.
  */
 template <NodeType node>
 struct propagation {
@@ -453,7 +451,7 @@ struct propagation {
 		pin_admission admit)
 		: rg(rg), X(X), ref_args(ref_args), admit(admit) {}
 
-	tref run(tref phi) {
+	tref run(tref phi, bool& alternatives) {
 		root = phi;
 		auto f = [this](tref n) { return down(n); };
 		auto visit = [this](tref n) {
@@ -467,6 +465,7 @@ struct propagation {
 		// `apply`, not `apply_unique`: the file header says why.
 		tref res = pre_order<node>(phi).apply(f, visit, u);
 		DBG(assert(markers.empty() && frames.empty());)
+		alternatives = may_expose;
 		return res;
 	}
 
@@ -661,6 +660,7 @@ private:
 	std::unordered_map<size_t, typename tau::substitution> prepared;
 	size_t next_version = 0;
 	bool no_descend = false;
+	bool may_expose = false;
 
 	// --- rewriting ---------------------------------------------------------
 
@@ -1225,8 +1225,11 @@ private:
 		m.kind = frame_top;
 		markers.push_back(m);
 		trefs eqs;
-		for (tref l : leaves)
+		for (tref l : leaves) {
 			if (is_positive_equation<node>(l)) eqs.push_back(l);
+			else if (is_child<node>(l, tau::wff_or)
+				|| is_child_quantifier<node>(l)) may_expose = true;
+		}
 		// --- stage 1 -----------------------------------------------
 		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
 		eqs = dependency_order(eqs);
@@ -1481,12 +1484,21 @@ tref simplify(tref phi, regime rg, const block& X, bool ref_args,
 	// A term input has nothing to propagate — the traversal's continuation
 	// predicate stops on it and hands it back — and goes straight to the
 	// sweep.
-	const tref propagated = detail::propagation<node>(rg, X, ref_args,
-		admit).run(phi);
-	// A compound guard is a sweep key with its `neg`, like a literal.
-	return syntactic_path_simplification_unchanged_negations<node>(
-		propagated, [](tref m) { return guard_neg<node>(m); },
-		guard_size_max, rg == regime::backed);
+	for (;;) {
+		bool alternatives = false;
+		const tref propagated = detail::propagation<node>(rg, X, ref_args,
+			admit).run(phi, alternatives);
+		const tref swept = syntactic_path_simplification_unchanged_negations<node>(
+			propagated, [](tref m) { return guard_neg<node>(m); },
+			guard_size_max, rg == regime::backed);
+		// A collapsed alternative can bring an equation into its
+		// enclosing conjunction. Reopen with fresh scopes only on
+		// structural progress, never for a change of spelling alone.
+		if (!alternatives || swept == phi || is_literal<node>(swept)
+			|| formula_size<node>(swept) >= formula_size<node>(phi))
+			return swept;
+		phi = swept;
+	}
 }
 
 } // namespace idni::tau_lang::anti_prenexing

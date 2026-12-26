@@ -24,6 +24,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "test_anti_prenex_helpers.h"
 #include "anti_prenex/normalisers/simplify.h"
 
 using namespace idni::tau_lang;
@@ -1255,6 +1256,19 @@ TEST_CASE("S19a: a complemented variable alone takes the complement of the "
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("A value exposed by one branch decides the next comparison") {
+	// Each guard fails once the preceding one has exposed its equation.
+	const tref input = parse_wff_or_fail(
+		"a:bv[4] != 0 && (a:bv[4] = 0 || x:bv[4] = {3}:bv[4]) && "
+		"({4}:bv[4] < x:bv[4] || y:bv[4] = {2}:bv[4]) && "
+		"({3}:bv[4] < y:bv[4] || b:bv[4] = 0)");
+	const tref result = simp(normalised(input));
+	const tref want = parse_wff_or_fail("a:bv[4] != 0 && x:bv[4] = {3}:bv[4] "
+		"&& y:bv[4] = {2}:bv[4] && b:bv[4] = 0");
+	CHECK(matches_tree_mod_and_or(result, normalised(want)));
+	CHECK(same(simp(result), result));
+}
+
 TEST_CASE("S19b: an obvious pin with a non-affine witness") {
 	// `x` is pinned to `y ^ (z << 3) ^ (u % 6)`, which is not affine: the
 	// width guard refuses the rewrite of `w = x | 1`, and nothing changes.
