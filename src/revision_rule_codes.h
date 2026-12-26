@@ -309,12 +309,8 @@ private:
 
 	tref value(const slot& s) const {
 		const auto& x = codes->w.streams[at[s.stream]];
-		const tref name = build_var_name<node>(x.name);
-		return x.input
-			? s.back ? tau::build_in_var_at_t_minus(name, s.back, x.tid)
-				: tau::build_in_var_at_t(name, x.tid)
-			: s.back ? tau::build_out_var_at_t_minus(name, s.back, x.tid)
-				: tau::build_out_var_at_t(name, x.tid);
+		return stream_steps_back<node>(build_var_name<node>(x.name), x.tid,
+			x.input, s.back);
 	}
 	tref number(const slot& s, uint64_t n) const {
 		const auto& x = codes->w.streams[at[s.stream]];

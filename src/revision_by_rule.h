@@ -198,13 +198,8 @@ tref fixed_steps_on_clock(tref body, const int_t start, tref beside) {
 		const int_t last = get_max_initial<node>(reads);
 		if (last < start) continue;
 		subtree_map<node, tref> on_clock;
-		for (tref v : reads) {
-			const size_t back = static_cast<size_t>(
-				last - get_io_time_point<node>(v));
-			tref now = pwr_time_of<node>(beside, v);
-			on_clock.emplace(v, io_var_read_at<node>(v, back == 0 ? now
-				: tau::get(tau::shift, now, tau::get_num(back))));
-		}
+		for (tref v : reads) on_clock.emplace(v, io_var_read_before<node>(v,
+			pwr_time_of<node>(beside, v), last - get_io_time_point<node>(v)));
 		tref at_last = tau::build_wff_ctn_eq(
 			tau::get(tau::ctnvar, relative_time_var<node>(beside)),
 			tau::get_num(static_cast<uint64_t>(last)));

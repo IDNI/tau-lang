@@ -492,19 +492,11 @@ result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time
  */
 template <NodeType node>
 tref shift_state_io_vars(tref fm, int_t from, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> changes;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+	return with_reads<node>(fm, [&](tref v) {
 		DBG(assert(is_io_initial<node>(v));)
 		const int_t tp = get_io_time_point<node>(v);
-		if (tp < from || changes.contains(v)) continue;
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
-			? build_in_var_at_n<node>(name, tp + delta, type)
-			: build_out_var_at_n<node>(name, tp + delta, type)));
-	}
-	return rewriter::replace<node>(fm, changes);
+		return tp < from ? nullptr : read_at_step<node>(v, tp + delta);
+	});
 }
 
 /**
@@ -1133,36 +1125,15 @@ tref transform_back_non_initials(tref fm, const int_t highest_init_cond) {
 	// First, make quantifiers canonical again
 	fm = canonize_quantifier_ids<node>(fm);
 	// Find lookback
-	auto current_io_vars = tau::get(fm).select_top(
-			is_child<node, tau::io_var>);
-	int_t lookback = get_lookback_after_normalization<node>(current_io_vars);
-
-	subtree_map<node, tref> changes;
+	const int_t lookback = get_lookback_after_normalization<node>(
+		tau::get(fm).select_top(is_child<node, tau::io_var>));
 	// Get time positions which are higher than highest_init_cond and transform back to
 	// time variable depending on t
-	for (tref io_var : current_io_vars) {
-		int_t time_point = get_io_time_point<node>(io_var);
-		if (time_point <= highest_init_cond) continue;
-		tref transformed_var;
-		size_t type = tau::get(io_var).get_ba_type();
-		if (time_point - lookback != 0) {
-			// The shift argument is a size_t; abs makes it non-negative here.
-			const size_t shift = static_cast<size_t>(abs(time_point - lookback));
-			transformed_var = tau::get(io_var).is_input_variable()
-				? tau::trim(build_in_var_at_t_minus<node>(
-					get_var_name_node<node>(io_var), shift, type, "t"))
-				: tau::trim(build_out_var_at_t_minus<node>(
-					get_var_name_node<node>(io_var), shift, type, "t"));
-		}
-		else
-			transformed_var = tau::get(io_var).is_input_variable()
-				? tau::trim(build_in_var_at_t<node>(
-					get_var_name_node<node>(io_var), type, "t"))
-				: tau::trim(build_out_var_at_t<node>(
-					get_var_name_node<node>(io_var), type, "t"));
-		changes.emplace(io_var, transformed_var);
-	}
-	return rewriter::replace<node>(fm, changes);
+	return with_reads<node>(fm, [&](tref v) {
+		const int_t time_point = get_io_time_point<node>(v);
+		return time_point <= highest_init_cond ? nullptr
+			: read_steps_back<node>(v, abs(time_point - lookback));
+	});
 }
 
 /**

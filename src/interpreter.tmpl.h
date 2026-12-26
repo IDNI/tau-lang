@@ -7094,12 +7094,8 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 			is_child<node, tau::io_var>);
 		const int_t last = get_max_initial<node>(reads);
 		subtree_map<node, tref> back;
-		for (tref v : reads) {
-			const int_t k = last - get_io_time_point<node>(v);
-			back.emplace(v, io_var_read_at<node>(v, k == 0 ? tv
-				: tau::get(tau::shift, tv, tau::get_num(
-					static_cast<uint64_t>(k)))));
-		}
+		for (tref v : reads) back.emplace(v, io_var_read_before<node>(v, tv,
+			last - get_io_time_point<node>(v)));
 		c = build_wff_or<node>(tau::build_wff_ctn_neq(
 			tau::get(tau::ctnvar, get_var_name<node>(tv)),
 			tau::get_num(static_cast<uint64_t>(last))),

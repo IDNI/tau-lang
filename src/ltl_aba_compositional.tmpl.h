@@ -341,29 +341,10 @@ trefs ltl_copies_over_time(tref fm) {
 			is<node, tau::constraint>))
 				m[c] = tau::trim(constraint_on_copy<node>(c,
 					int64_t{ copy } + x.latest, every));
-		for (tref v : io_vars(x.body)) {
-			const size_t type = find_ba_type<node>(v);
-			const std::string& name = get_var_name<node>(v);
-			const bool in = is_input_stream<node>(v);
-			if (is_io_initial<node>(v)) {
-				const int_t at = get_io_time_point<node>(v) / every;
-				m[v] = tau::trim(in
-					? tau::build_in_var_at_n(name, at, type)
-					: tau::build_out_var_at_n(name, at, type));
-				continue;
-			}
-			const int_t back = (get_io_var_shift<node>(v) - x.latest)
-				/ every;
-			const tref read = back == 0 ? (in
-				? tau::build_in_var_at_t(build_var_name<node>(name), type)
-				: tau::build_out_var_at_t(build_var_name<node>(name),
-					type)) : (in
-				? tau::build_in_var_at_t_minus(name,
-					static_cast<size_t>(back), type)
-				: tau::build_out_var_at_t_minus(name,
-					static_cast<size_t>(back), type));
-			m[v] = tau::trim(read);
-		}
+		for (tref v : io_vars(x.body)) m[v] = is_io_initial<node>(v)
+			? read_at_step<node>(v, get_io_time_point<node>(v) / every)
+			: read_steps_back<node>(v,
+				(get_io_var_shift<node>(v) - x.latest) / every);
 		tref body = m.empty() ? x.body
 			: rewriter::replace<node>(x.body, m);
 		return x.always ? tau::build_wff_always(body) : body;

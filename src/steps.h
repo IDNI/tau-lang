@@ -130,6 +130,14 @@ static tref io_var_read_at(tref v, tref at) {
 	return tau::get(tau::get(v).value, ch);
 }
 
+// The io variable `v` read @p back steps before the time variable @p time.
+template <NodeType node>
+static tref io_var_read_before(tref v, tref time, const int_t back) {
+	using tau = tree<node>;
+	return io_var_read_at<node>(v, back == 0 ? time : tau::get(tau::shift,
+		time, tau::get_num(static_cast<size_t>(back))));
+}
+
 /**
  * @brief Return the largest lookback (get_io_var_shift) over @p io_vars,
  * 0 when none is shifted. With @p ignore_temps, streams whose name
@@ -352,98 +360,85 @@ static bool is_input_stream(tref v) {
 	return io_var_direction<node>(tree<node>::trim(v)) == 1;
 }
 
-// Every relative io_var of `fm` moved `delta` steps later (x[t-j] becomes
-// x[t-j+delta]), rebuilt in one spelling so that equal formulas compare
-// equal; each variable keeps its input or output side. The caller keeps
-// every shift >= 0. The variables are built with the hooks on whatever the
-// caller has: only then does the node of the offset take the type of what is
-// in it, and a read with that type is another tree than one without. The rest
-// of the formula is rebuilt as the caller has it.
+// The stream @p name of type @p type, an input or an output, at the fixed step @p n.
 template <NodeType node>
-tref shift_io_vars(tref fm, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		int_t sh = get_io_var_shift<node>(v) - delta;
-		DBG(assert(sh >= 0);)
-		size_t tid = find_ba_type<node>(v);
-		const std::string& name = get_var_name<node>(v);
-		m[v] = sh == 0
-			? tau::trim(is_input_stream<node>(v)
-				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
-				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
-			: tau::trim(is_input_stream<node>(v)
-				? tau::build_in_var_at_t_minus(name, (size_t)sh, tid)
-				: tau::build_out_var_at_t_minus(name, (size_t)sh, tid));
-	}
-	one_spelling.reset();
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+tref stream_at_step(const auto& name, const size_t type, const bool input,
+	const int_t n)
+{
+	return input ? build_in_var_at_n<node>(name, n, type)
+		: build_out_var_at_n<node>(name, n, type);
 }
 
-/**
- * @brief Deepen the lookback of the io variables of a formula.
- *
- * Every non-initial io variable `x[t-k]` of @p io_vars is replaced in @p fm
- * by `x[t-(k+shift)]`; initial conditions (`x[n]`) are kept.
- * @param fm Formula to rewrite.
- * @param io_vars The io variables of @p fm to shift.
- * @param shift How many steps to add; @p fm is returned unchanged when it
- *        is not positive.
- * @return The rewritten formula.
- */
+// The stream @p name of type @p type, an input or an output, @p back steps before
+// step t. It is built with the hooks on, whatever the caller has: only then does the
+// node of the offset take the type of what is in it, and a read with that type is
+// another tree than one without. So equal reads are equal trees.
+template <NodeType node>
+tref stream_steps_back(tref name, const size_t type, const bool input,
+	const size_t back)
+{
+	use_hooks_guard<node> one_spelling(true);
+	if (back == 0) return input ? build_in_var_at_t<node>(name, type)
+		: build_out_var_at_t<node>(name, type);
+	return input ? build_in_var_at_t_minus<node>(name, back, type)
+		: build_out_var_at_t_minus<node>(name, back, type);
+}
+
+// The read @p v at the fixed step @p n instead.
+template <NodeType node>
+tref read_at_step(tref v, const int_t n) {
+	return tree<node>::trim(stream_at_step<node>(get_var_name_node<node>(v),
+		tree<node>::get(v).get_ba_type(), is_input_stream<node>(v), n));
+}
+
+// The read @p v @p back steps before step t instead.
+template <NodeType node>
+tref read_steps_back(tref v, const int64_t back) {
+	DBG(assert(back >= 0);)
+	return tree<node>::trim(stream_steps_back<node>(
+		build_var_name<node>(get_var_name<node>(v)), find_ba_type<node>(v),
+		is_input_stream<node>(v), static_cast<size_t>(back)));
+}
+
+// @p f with each stream read v of it as @p to(v), where that is one.
+template <NodeType node>
+static tref with_reads(tref f, const auto& to) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (tref x = to(v)) m.emplace(v, x);
+	return m.empty() ? f : rewriter::replace<node>(f, m);
+}
+
+// Every relative read of `fm` moved `delta` steps later: x[t-j] becomes x[t-j+delta].
+// The caller keeps every shift >= 0. The rest of the formula is rebuilt as the caller
+// has the hooks.
+template <NodeType node>
+tref shift_io_vars(tref fm, int_t delta) {
+	return with_reads<node>(fm, [&](tref v) { return is_io_initial<node>(v)
+		? nullptr : read_steps_back<node>(v, get_io_var_shift<node>(v) - delta); });
+}
+
+// @p fm with its relative reads @p io_vars @p shift steps further back.
 template <NodeType node>
 tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
-	using tau = tree<node>;
 	if (shift <= 0) return fm;
 	subtree_map<node, tref> changes;
-	for (tref io_var : io_vars) {
-		// Skip initial conditions
-		if (is_io_initial<node>(io_var)) continue;
-		// shift is positive here and get_io_var_shift is a lookback
-		// magnitude, so their sum, made in 64 bits so that it cannot
-		// wrap around, is a valid size_t shift.
-		const size_t new_shift = static_cast<size_t>(
-			int64_t{ get_io_var_shift<node>(io_var) } + shift);
-		size_t type = tau::get(io_var).get_ba_type();
-		changes[io_var] = tau::get(io_var).is_input_variable()
-			? tau::trim(build_in_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type))
-			: tau::trim(build_out_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type));
-	}
+	for (tref v : io_vars) if (!is_io_initial<node>(v))
+		changes[v] = read_steps_back<node>(v,
+			int64_t{ get_io_var_shift<node>(v) } + shift);
 	return rewriter::replace<node>(fm, changes);
 }
 
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
-// fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
-// reads it at step s, where every position it reads is known. The reads are built with
-// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
+// fixed step p <= s is spelled x[t-(s-p)]. The game reads it at step s, where every
+// position it reads is known.
 template <NodeType node>
 tref read_from(tref f, int_t t, int_t s) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-		const int_t back = is_io_initial<node>(v)
-			? s - get_io_time_point<node>(v)
-			: get_io_var_shift<node>(v) + (s - t);
-		DBG(assert(back >= 0);)
-		const size_t tid = find_ba_type<node>(v);
-		const std::string& name = get_var_name<node>(v);
-		const bool in = is_input_stream<node>(v);
-		m[v] = back == 0
-			? tau::trim(in
-				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
-				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
-			: tau::trim(in
-				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
-				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
-	}
-	one_spelling.reset();
-	return m.empty() ? f : rewriter::replace<node>(f, m);
+	return with_reads<node>(f, [&](tref v) { return read_steps_back<node>(v,
+		is_io_initial<node>(v) ? s - get_io_time_point<node>(v)
+			: get_io_var_shift<node>(v) + (s - t)); });
 }
 
 // `part` read `delta` steps later: every relative io variable reads `delta`
@@ -469,12 +464,8 @@ tref delay_part(tref part, int_t delta) {
 		if (is_io_initial<node>(v)) continue;
 		const auto& off = tau::get(io_var_node<node>(v))[1][0];
 		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		const int_t back = off.is(tau::shift) ? get_io_shift<node>(v)
-			: -forward_offset<node>(v);
-		tref tv = shifted ? off.first() : off.get();
-		const size_t sh = static_cast<size_t>(back + delta);
-		m[v] = io_var_read_at<node>(v, sh == 0 ? tv
-			: tau::get(tau::shift, tv, tau::get_num(sh)));
+		m[v] = io_var_read_before<node>(v, shifted ? off.first() : off.get(),
+			get_io_var_shift<node>(v) - forward_offset<node>(v) + delta);
 	}
 	constraints_later<node>(part, delta, m);
 	return m.empty() ? part : rewriter::replace<node>(part, m);
@@ -516,11 +507,7 @@ tref fixed_steps_later(tref f, const int_t by, tref* before = nullptr) {
 			if (before) *before = v;
 			return nullptr;
 		}
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		moved.emplace(v, tau::trim(tau::get(v).is_input_variable()
-			? build_in_var_at_n<node>(name, at, type)
-			: build_out_var_at_n<node>(name, at, type)));
+		moved.emplace(v, read_at_step<node>(v, at));
 	}
 	return rewriter::replace<node>(f, moved);
 }

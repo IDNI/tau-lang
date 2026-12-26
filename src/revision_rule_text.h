@@ -185,18 +185,9 @@ std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start)
 			const int_t at = moves ? s : last;
 			if (at < start) return std::nullopt;
 			subtree_map<node, tref> back;
-			for (tref v : reads(c)) if (is_io_initial<node>(v)) {
-				const auto k = static_cast<size_t>(
-					at - get_io_time_point<node>(v));
-				const size_t type = tau::get(v).get_ba_type();
-				tref name = get_var_name_node<node>(v);
-				const bool in = is_input_stream<node>(v);
-				back.emplace(v, tau::trim(!k
-					? in ? build_in_var_at_t<node>(name, type)
-						: build_out_var_at_t<node>(name, type)
-					: in ? build_in_var_at_t_minus<node>(name, k, type)
-						: build_out_var_at_t_minus<node>(name, k, type)));
-			}
+			for (tref v : reads(c)) if (is_io_initial<node>(v))
+				back.emplace(v, read_steps_back<node>(v,
+					at - get_io_time_point<node>(v)));
 			asked[at].push_back(rewriter::replace<node>(c, back));
 		}
 	}
@@ -227,16 +218,10 @@ tref time_variable_of(const trefs& rules) {
 /// do, and as the text of the rule it is compared with does.
 template <NodeType node>
 tref read_at_time(tref fm, tref time) {
-	using tau = tree<node>;
-	subtree_map<node, tref> reads;
 	fm = shift_io_vars<node>(fm, 0);
-	if (time) for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const int_t back = get_io_var_shift<node>(v);
-		reads.emplace(v, io_var_read_at<node>(v, !back ? time : tau::get(
-			tau::shift, time, tau::get_num(static_cast<uint64_t>(back)))));
-	}
-	return reads.empty() ? fm : rewriter::replace<node>(fm, reads);
+	return !time ? fm : with_reads<node>(fm, [&](tref v) {
+		return is_io_initial<node>(v) ? nullptr : io_var_read_before<node>(v,
+			time, get_io_var_shift<node>(v)); });
 }
 
 /// The body of the always statement that asks @p asks from step @p start on.
