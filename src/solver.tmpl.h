@@ -1642,8 +1642,9 @@ void overlay_solution(solution<node>& dest, solution<node>& src) {
 /**
  * @brief Core LGRS composition for a mixed system f = 0, {g_i != 0}:
  * computes the LGRS phi of the equality, rewrites every inequality to
- * h_i = g_i(phi(X)), solves {h_i != 0} for some T, and returns phi(T) —
- * reproductivity of the LGRS guarantees f(phi(T)) = 0 (see the body).
+ * h_i = g_i(phi(X)), solves {h_i != 0} for some T, and returns phi(T).
+ * The LGRS is reproductive, so f(phi(T)) = 0 whatever T is, and phi(T)
+ * reaches every zero of f: the inequalities alone decide T.
  *
  * Degenerate systems are delegated: with no equality to
  * solve_inequality_system, with no inequalities to find_solution.
