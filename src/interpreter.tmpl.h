@@ -12818,6 +12818,9 @@ result<void> interpreter<node>::reset() {
 	// A part that already starts at step zero can wait until commit.
 	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
 		result<void> r;
+		// Folded first: an equation of a read with itself (lookback_anchor)
+		// asks nothing, also where the read is one before step 0.
+		fm = tau::reget(fm);
 		if (!ltl_finite_reading() && start_lookback<node>(fm)) {
 			TAU_TRY(fm, start_at_step_zero<node>(fm));
 			fm = tau::reget(fm);
