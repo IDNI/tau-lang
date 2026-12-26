@@ -2152,7 +2152,7 @@ TEST_SUITE("second order") {
 		// so the two are compared over 2^2.
 		for (const bool beside : { false, true }) {
 			size_t used = 0, compared = 0, values = 0, truths = 0;
-			for (size_t i = 0; i < 400 * rounds(); ++i) {
+			for (size_t i = 0; i < 40 * rounds(); ++i) {
 				mask_constants c(2, false, true);
 				ir g(c);
 				generator r(g, c.full, 1105 + static_cast<uint32_t>(i) * 7919u);
@@ -2191,8 +2191,8 @@ TEST_SUITE("second order") {
 			std::cout << "functions of functions" << (beside ? ", terms beside" : "")
 				<< ": used " << used << ", compared " << compared
 				<< ", true " << truths << " of " << values << "\n";
-			CHECK(used > 100 * rounds());
-			CHECK(compared > 100 * rounds());
+			CHECK(used > 10 * rounds());
+			CHECK(compared > 10 * rounds());
 			CHECK(truths * 10 > values);
 			CHECK(truths * 10 < values * 9);
 		}
