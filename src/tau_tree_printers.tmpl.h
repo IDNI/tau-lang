@@ -891,16 +891,17 @@ struct printer : tau_parser_nonterminals {
 	// it keeps the bits, and `(T) x` would read back as the conversion of the
 	// number, so it is written with bits(x) and frombits(b); over the call of
 	// an operation of its own type it is not written at all.
-	enum class float_cast : unsigned char { no, hidden, bits, frombits, rebits };
+	struct float_cast {
+		bool bits = false, frombits = false, hidden = false;
+	};
 	static float_cast float_cast_of(const tau& c) {
 		if (c.value.data == cast_written || c.value.data == cast_partial || !c.has_child())
-			return float_cast::no;
+			return {};
 		// the family and, of `float[e,p]`, the format
-		using reading = std::pair<std::string, float_core::format>;
+		using reading = std::pair<std::string_view, float_core::format>;
 		auto read = [](size_t type) -> reading {
-			tref tree_of = type ? ba_types<node>::type_tree_or_null(type)
-				: nullptr;
-			if (!tree_of) return { {}, { 0, 0 } };
+			tref tree_of = type ? ba_types<node>::type_tree_or_null(type) : nullptr;
+			if (!tree_of) return {};
 			const auto& ty = get(tree_of)[0];
 			reading of{ ty.get_string(), { 0, 0 } };
 			if (of.first == "float" && ty.children_size() == 2)
@@ -910,23 +911,19 @@ struct printer : tau_parser_nonterminals {
 		};
 		const reading to = read(c.get_ba_type());
 		const bool to_float = to.first == "float";
-		if (c.value.data == cast_bits)
-			return to_float ? float_cast::frombits : float_cast::bits;
+		if (c.value.data == cast_bits) return { .bits = !to_float, .frombits = to_float };
 		reading from;
 		const auto& operand = c.first_tree();
-		if (operand.has_child() && operand[0].is(bf_float_op)) {
+		if (operand.child_is(bf_float_op)) {
 			const auto k = float_core::call::unpack(operand[0].value.data);
 			using float_core::operation;
 			from = k.op == operation::to_unsigned
 				? reading{ "bv", { 0, 0 } } : k.op == operation::to_signed
 				? reading{ "int", { 0, 0 } } : reading{ "float",
 					k.op == operation::convert ? k.to : k.of };
-			if (from == to) return float_cast::hidden;
+			if (from == to) return { .hidden = true };
 		} else from = read(bf_type(c.first()));
-		const bool from_float = from.first == "float";
-		return from_float && to_float ? float_cast::rebits
-			: from_float ? float_cast::bits
-			: to_float ? float_cast::frombits : float_cast::no;
+		return { .bits = from.first == "float", .frombits = to_float };
 	}
 	static bool is_exact_cast(const tau& c) {
 		return c.is(bf_cast) && c.value.ext != 0;
@@ -977,13 +974,6 @@ struct printer : tau_parser_nonterminals {
 		tref r = nullptr;
 		for (tref ch : c.children()) if (get(ch).is(bf)) r = ch;
 		return r;
-	}
-	// the operands of the operator @p c whose widths give its width: both,
-	// or the shifted term of a shift (its amount adds a number)
-	static trefs op_operands(const tau& c) {
-		trefs ch = c.get_children();
-		if (is_shift(c) && ch.size() > 1) ch.resize(1);
-		return ch;
 	}
 	// the decimal digits of the constant @p c as it prints (its source or
 	// its value), with the sign of a negative one, empty when it is written
@@ -1053,249 +1043,178 @@ struct printer : tau_parser_nonterminals {
 		const auto& c = n.first_tree();
 		if (!c.is(ba_constant) && !c.is(bf_f)) return 0;
 		const size_t ty = c.is(bf_f) ? bf_type(b) : c.get_ba_type();
-		if (!ty || is_untyped<node>(ty)
-			|| !pack_type_has_arith_ops<node>(ty)) return 0;
+		if (!off_arith_type<node>(ty)) return 0;
 		const auto w = type_width(ty);
 		if (!w || target >= *w) return 0;
 		if (!c.is(bf_f)) {
-			const std::string s = decimal_text(c);
-			if (s.empty()) return 0;
-			const auto needed = width_needed(s, ty);
+			const auto needed = width_needed(decimal_text(c), ty);
 			if (!needed || *needed > target) return 0;
 		}
-		const auto id = pack_type_with_width<node>(ty,
-			static_cast<unsigned short>(target));
-		return id ? *id : 0;
+		return pack_type_with_width<node>(ty,
+			static_cast<unsigned short>(target)).value_or(0);
 	}
-	// the written amount of the shift whose amount is the term @p b
-	static auto amount_of(tref b) -> std::optional<size_t> {
+	// As in inference, read only a machine word. Only a printed decimal
+	// or a bare zero can supply the shift count here.
+	static std::optional<size_t> amount_of(tref b) {
 		const auto& n = get(b);
-		if (!n.has_child()) return std::nullopt;
-		const auto& c = n.first_tree();
-		if (c.is(bf_f)) return 0;
-		if (!c.is(ba_constant)) return std::nullopt;
-		const std::string s = decimal_text(c);
-		if (s.empty()) return std::nullopt;
-		const auto bits = natural_bits::of_numeral(s);
-		if (!bits) return std::nullopt;
-		const auto k = natural_bits::to_size(*bits);
-		if (!k || *k > 0xffff) return std::nullopt;
-		return k;
+		if (n.child_is(bf_f)) return 0;
+		if (!n.child_is(ba_constant)) return std::nullopt;
+		const auto k = off_detail::numeral(decimal_text(n[0]));
+		return k && *k <= 0xffff ? k : std::nullopt;
 	}
-	// The type of the text of the term @p b printed where any type that
-	// holds its value will do (an operand of an operator of the rule, the
-	// operand of a cast), as the rule of `overflow off` reads it; nullopt
-	// when not known (a 0 or 1 prints its type or not by its place).
-	// Computed by free_type below.
-	std::unordered_map<tref, std::optional<size_t>> free_types;
-	auto known_free_type(tref b) -> std::optional<size_t> {
-		auto it = free_types.find(b);
-		return it == free_types.end() ? std::nullopt : it->second;
-	}
+	// In a free position any width preserving the value will do. Cache
+	// only the type of that spelling (0 if unknown), never a decision
+	// about a particular occurrence of a shared term.
+	std::unordered_map<tref, size_t> free_types;
+	struct arith_frame {
+		tref op = nullptr; // first child of the bf
+		size_t literal = 0, cast_to = 0;
+		size_t narrowed[2]{};
+		unsigned char entered = 0;
+		bool free_operands = false, omit_cast = false;
+	};
+	std::vector<arith_frame> arith_frames;
 	// whether every number of the type @p from is one of the type @p to
 	static bool holds_all(size_t from, size_t to) {
-		const auto f = type_width(from), t = type_width(to);
 		if (from == to) return true;
+		const auto f = type_width(from), t = type_width(to);
 		if (!f || !t) return false;
 		if (is_signed(from) == is_signed(to)) return *f <= *t;
 		return is_signed(to) && *f < *t;
 	}
-	// How the exact operator @p c of type @p ty prints its operands: whether
-	// their types are known, the type the rule gives it from them (0: none
-	// that @p ty is like), and the type each constant operand prints at (0:
-	// its own). A constant operand prints at the width that gives the
-	// operator its own width when its value fits there:
-	// `{ 200 }:bv[8]+y:bv[8]`, `x:bv[4]*{ 3 }:bv[4]`.
-	struct op_plan {
-		bool known = false;
-		size_t type = 0;
-		size_t narrowed[2] = { 0, 0 };
-	};
-	op_plan plan_op(const tau& c, size_t ty) {
-		op_plan pl;
-		const trefs ch = c.get_children();
-		const auto own = type_width(ty);
-		if (ch.size() != 2 || !own) return pl;
-		const size_t w = *own;
-		// the type of width n of the family of ty, when signed is its
-		// reading
-		auto like = [&](size_t n, bool sgn) -> size_t {
-			if (sgn != is_signed(ty) || n > 0xffff) return 0;
-			return pack_type_with_width<node>(ty,
-				static_cast<unsigned short>(n)).value_or(0);
-		};
+	// A constant prints at the width that gives the operator its own
+	// width if it fits there: `{ 200 }:bv[8]+y:bv[8]`, `x:bv[4]*{ 3 }:bv[4]`.
+	// Once both widths are known, even a result outside this type family
+	// (return 0) lets us print those operands and cast the result.
+	size_t plan_op(const tau& c, size_t ty, size_t w, arith_frame& f) {
+		if (c.children_size() != 2) return 0;
+		const tref ch[] = { c.first(), c.second() };
+		const auto op = arithmetic_of<tau>(c.get_type());
 		const bool shift = is_shift(c);
-		const auto count = shift ? amount_of(ch[1]) : std::optional<size_t>{0};
-		if (!count) return pl;
-		std::optional<size_t> types[2] = { known_free_type(ch[0]), std::nullopt };
-		if (!shift) types[1] = known_free_type(ch[1]);
-		const size_t arity = shift ? 1 : 2;
-		for (size_t i = 0; i < arity; ++i) {
-			size_t& narrow = pl.narrowed[i];
-			if (shift) {
-				if (c.is(bf_shl) && w > *count)
-					narrow = narrowed_const(ch[i], w - *count);
-			} else {
-				// Bare 0 and unsigned 1 have no width of their own.
-				const auto& n = get(ch[i]);
+		const auto count = shift ? amount_of(ch[1]) : std::optional<size_t>(0);
+		if (!count) return 0;
+		const size_t operands = shift ? 1 : 2;
+		for (size_t i = 0; i < operands; ++i) {
+			const auto& n = get(ch[i]);
+			const auto other = ch[1 - i];
+			size_t used = w;
+			if (c.is(bf_add) || c.is(bf_sub)) used = 1;
+			else if (c.is(bf_shl)) used = *count;
+			else if (c.is(bf_mul) && n.child_is(ba_constant)
+				&& !get(other).child_is(ba_constant)) {
+				// An unsigned factor needs one extra bit in a signed product.
+				const auto t = free_types.at(other);
+				if (auto width = type_width(t))
+					used = *width + (is_signed(ty) && !is_signed(t));
+			}
+			if (w > used)
+				f.narrowed[i] = narrowed_const(ch[i], w - used);
+			// A bare 0 or unsigned 1 has no width of its own.
+			if (!shift && !f.narrowed[i] && (n.child_is(bf_f) || n.child_is(bf_t))) {
 				const size_t t = bf_type(ch[i]);
-				if (type_width(t) && (n.child_is(bf_f)
-					|| (n.child_is(bf_t) && !is_signed(t)))) narrow = t;
-				if ((c.is(bf_add) || c.is(bf_sub)) && w > 1) {
-					if (size_t smaller = narrowed_const(ch[i], w - 1))
-						narrow = smaller;
-				} else if (c.is(bf_mul) && n.child_is(ba_constant)
-					&& !get(ch[1 - i]).child_is(ba_constant) && types[1 - i]) {
-					// The other operand needs a sign bit in a signed product.
-					const size_t other = *types[1 - i];
-					if (auto width = type_width(other)) {
-						size_t used = *width + (is_signed(ty) && !is_signed(other));
-						if (w > used) narrow = narrowed_const(ch[i], w - used);
-					}
-				}
+				if (type_width(t) && (n.child_is(bf_f) || !is_signed(t)))
+					f.narrowed[i] = t;
 			}
 		}
-		word_type operands[2]{};
-		for (size_t i = 0; i < arity; ++i) {
-			const size_t type = pl.narrowed[i] ? pl.narrowed[i] : types[i].value_or(0);
-			const auto width = type_width(type);
-			if (!width) return pl;
-			operands[i] = { *width, is_signed(type) };
+		word_type inputs[2]{};
+		for (size_t i = 0; i < operands; ++i) {
+			const size_t t = f.narrowed[i] ? f.narrowed[i]
+				: free_types.at(ch[i]);
+			const auto width = type_width(t);
+			if (!width) return 0;
+			inputs[i] = { *width, is_signed(t) };
 		}
-		pl.known = true;
-		const auto [a, b] = operands;
-		if ((c.is(bf_min) || c.is(bf_max)) && a.is_signed != b.is_signed) return pl;
-		const auto result = exact_width(arithmetic_of<tau>(c.get_type()),
-			a, shift ? a : b, *count).result;
-		pl.type = like(result.width, result.is_signed);
-		return pl;
+		f.free_operands = true;
+		// An order needs both sides of one family.
+		if (op == arithmetic_op::c_max && inputs[0].is_signed != inputs[1].is_signed)
+			return 0;
+		const auto result = exact_width(op, inputs[0],
+			shift ? inputs[0] : inputs[1], *count).result;
+		if (result.is_signed == is_signed(ty) && result.width <= 0xffff)
+			return pack_type_with_width<node>(ty,
+				static_cast<unsigned short>(result.width)).value_or(0);
+		return 0;
 	}
-	// the free type of @p b, its operands' computed already
-	auto free_type_of(tref b) -> std::optional<size_t> {
-		const auto& n = get(b);
+	// Given the free types of the operands, decide what to write and
+	// return the type that spelling gives. Outside a free position the
+	// result must have its own type, even if a narrower one would fit.
+	size_t plan_term(tref b, bool free, arith_frame& f) {
+		const auto& t = get(b);
 		const size_t ty = bf_type(b);
-		if (!type_width(ty)) return std::nullopt;
-		if (!n.has_child()) return ty;
-		const auto& c = n.first_tree();
-		// all ones of a signed type prints as the number -1 of its type
-		if (c.is(bf_f) || (c.is(bf_t) && !is_signed(ty)))
-			return std::nullopt;
+		const auto w = type_width(ty);
+		if (!w || !t.has_child()) return w ? ty : 0;
+		const auto& c = t[0];
+		// All ones of a signed type prints as -1 of that type.
+		if (c.is(bf_f) || (c.is(bf_t) && !is_signed(ty))) return 0;
+		size_t as = 0;
 		if (is_exact_cast(c)) {
-			// left out when its operand fits
-			const tref o = cast_operand(c);
-			const auto st = o ? known_free_type(o) : std::nullopt;
-			return st && holds_all(*st, ty) ? *st : ty;
+			if (tref o = cast_operand(c)) as = free_types.at(o);
+		} else if (is_exact_op(c)) as = plan_op(c, ty, *w, f);
+		else return ty;
+		if (as && (free ? holds_all(as, ty) : as == ty)) {
+			f.omit_cast = c.is(bf_cast);
+			return as;
 		}
-		if (is_exact_op(c)) {
-			// as written when that does not wrap, else under a cast
-			const size_t r = plan_op(c, ty).type;
-			return r && holds_all(r, ty) ? r : ty;
-		}
+		if (f.free_operands && !c.is(bf_cast)) f.cast_to = ty;
 		return ty;
 	}
-	// Computed with a stack of its own: a term is as deep as the input
-	// writes it.
-	auto free_type(tref root) -> std::optional<size_t> {
-		std::vector<std::pair<tref, bool>> st{ { root, false } };
-		while (!st.empty()) {
-			const auto [b, ready] = st.back();
-			if (free_types.contains(b)) { st.pop_back(); continue; }
-			if (ready) {
-				st.pop_back();
-				free_types.emplace(b, free_type_of(b));
-				continue;
+	// A term may be as deep as the input. Schedule only the operands
+	// contributing a width (a shift count contributes a number instead).
+	static void width_operands(const tau& c, auto visit) {
+		if (is_exact_cast(c)) {
+			if (tref b = cast_operand(c)) visit(b);
+		} else if (is_exact_op(c)) {
+			for (tref b : c.children()) {
+				visit(b);
+				if (is_shift(c)) break;
 			}
-			st.back().second = true;
-			const auto& n = get(b);
-			if (!n.has_child()) continue;
-			const auto& c = n.first_tree();
-			trefs deps;
-			if (is_exact_cast(c)) {
-				if (tref o = cast_operand(c)) deps.push_back(o);
-			} else if (is_exact_op(c)) deps = op_operands(c);
-			for (tref d : deps)
-				if (!free_types.contains(d)) st.push_back({ d, false });
 		}
-		return known_free_type(root);
 	}
-	// How each term being printed is printed (off_text): its cast left
-	// out or printed, its operator as written, under a cast to its width
-	// or as before (a width not known), its constant at a narrower width.
-	enum class arith_print : unsigned char { other, cast_out, cast_kept,
-		op_written, op_cast, op_as_is, const_narrow };
-	struct arith_frame {
-		tref ref;
-		arith_print how = arith_print::other;
-		// op_cast and const_narrow: the type printed
-		size_t type = 0;
-		// an operator: the types of its constant operands (op_plan)
-		size_t narrowed[2] = { 0, 0 };
-		// the operands entered so far
-		size_t entered = 0;
-	};
-	// the terms (bf) being printed, innermost last
-	std::vector<arith_frame> arith_frames;
-	// The frame of the term @p ref (a bf) whose parent is @p parent. A
-	// term in a free place (an operand of an operator printed as written
-	// or under a cast, but not a shift amount, or the operand of a cast)
-	// may print at any width that keeps its value; any other must print
-	// at its own width.
-	arith_frame arith_frame_of(tref ref, tref parent) {
-		bool free_place = false;
-		size_t narrowed = 0;
-		if (!arith_frames.empty() && parent) {
-			arith_frame& up = arith_frames.back();
-			const auto& ub = get(up.ref);
-			if (ub.has_child() && ub.first() == parent) {
-				const size_t i = up.entered++;
-				const auto& p = get(parent);
-				switch (up.how) {
-				case arith_print::cast_out:
-				case arith_print::cast_kept: free_place = true; break;
-				case arith_print::op_written:
-				case arith_print::op_cast:
-					free_place = !(is_shift(p) && i == 1);
-					if (i < 2) narrowed = up.narrowed[i];
-					break;
-				default: break;
+	void prepare_operands(const tau& op) {
+		std::vector<std::pair<tref, bool>> todo;
+		auto push = [&](tref b) {
+			if (!free_types.contains(b)) todo.emplace_back(b, false);
+		};
+		width_operands(op, [&](tref root) {
+			push(root);
+			while (!todo.empty()) {
+				const auto [b, ready] = todo.back();
+				todo.pop_back();
+				if (free_types.contains(b)) continue;
+				if (!ready && get(b).has_child()) {
+					todo.emplace_back(b, true);
+					width_operands(get(b)[0], push);
+				} else {
+					arith_frame operand;
+					free_types.emplace(b, plan_term(b, true, operand));
 				}
 			}
+		});
+	}
+	arith_frame* arith_frame_at(tref op) {
+		return op && !arith_frames.empty() && arith_frames.back().op == op
+			? &arith_frames.back() : nullptr;
+	}
+	arith_frame arith_frame_of(tref ref, tref parent) {
+		arith_frame f;
+		bool free = false;
+		if (auto* up = arith_frame_at(parent); up && up->free_operands) {
+			// A cast has one operand, a known operation exactly two.
+			const auto i = up->entered++;
+			free = !(i == 1 && is_shift(get(parent)));
+			if (i < 2) f.literal = up->narrowed[i];
 		}
-		arith_frame f{ ref };
 		const auto& t = get(ref);
-		if (!t.has_child()) return f;
-		const size_t ty = bf_type(ref);
-		// where any type that holds the value will do, else its own
-		auto prints = [&](size_t as) {
-			return as && (free_place ? holds_all(as, ty) : as == ty); };
-		const auto& c = t.first_tree();
-		if (narrowed) {
-			f.how = arith_print::const_narrow, f.type = narrowed;
-		} else if (c.is(bf_cast)) {
-			f.how = arith_print::cast_kept;
-			if (!is_exact_cast(c)) return f;
-			const tref o = cast_operand(c);
-			const auto st = o ? free_type(o) : std::nullopt;
-			if (st && prints(*st)) f.how = arith_print::cast_out;
-		} else if (is_exact_op(c)) {
-			for (tref o : op_operands(c)) free_type(o);
-			const op_plan pl = type_width(ty) ? plan_op(c, ty) : op_plan{};
-			if (!pl.known) f.how = arith_print::op_as_is;
-			else {
-				f.narrowed[0] = pl.narrowed[0];
-				f.narrowed[1] = pl.narrowed[1];
-				if (prints(pl.type)) f.how = arith_print::op_written;
-				else f.how = arith_print::op_cast, f.type = ty;
-			}
+		if (!t.has_child()) return {};
+		f.op = t.first();
+		if (f.literal) return f;
+		const auto& c = t[0];
+		f.free_operands = c.is(bf_cast);
+		if (is_exact_cast(c) || is_exact_op(c)) {
+			prepare_operands(c);
+			plan_term(ref, free, f);
 		}
 		return f;
-	}
-	// the frame of the term @p ref when it is the one being printed
-	auto arith_frame_at(tref ref) -> const arith_frame* {
-		if (!off_text || arith_frames.empty()) return nullptr;
-		const arith_frame& f = arith_frames.back();
-		const auto& b = get(f.ref);
-		return b.has_child() && b.first() == ref ? &f : nullptr;
 	}
 	// Whether the text of the node @p r may end in a type annotation
 	// (`x:sbf`, `{ a }:bv[8]`, `s[t]:sbf`): the rightmost path of the
@@ -1647,7 +1566,7 @@ struct printer : tau_parser_nonterminals {
 		bool opens_scope = false, wrapped = false;
 		bool indented = false, highlighted = false;
 		bool applied = false, step = false, conversion = false;
-		float_cast cast = float_cast::no;
+		float_cast cast{};
 	};
 	std::vector<position> path;
 	// At its right edge a comparison can absorb another factor even
@@ -1893,7 +1812,7 @@ struct printer : tau_parser_nonterminals {
 		out(" }");
 		if (const size_t ty = t.get_ba_type(); !is_untyped<node>(ty)) {
 			const auto* f = arith_frame_at(ref);
-			if (f && f->how == arith_print::const_narrow) write_type(f->type);
+			if (f && f->literal) write_type(f->literal);
 			else write_type(ty, true);
 		}
 		type_end = written;
@@ -1903,7 +1822,7 @@ struct printer : tau_parser_nonterminals {
 		const size_t nt = t.get_type();
 		if (!t.has_child()) return;
 		auto& syntax = pos.syntax;
-		const bool cast = off_text && nt == bf && arith_frames.back().how == arith_print::op_cast;
+		const bool cast = off_text && nt == bf && arith_frames.back().cast_to;
 		const size_t op = cast ? size_t{ bf_cast } : size_t{ t.first_tree().get_type() };
 		const size_t index = path[path.size() - 2].child;
 		const auto inner = print_syntax::of(op);
@@ -1941,7 +1860,7 @@ struct printer : tau_parser_nonterminals {
 		}
 		if (nt == wff) since_wff = 0, since_wff_head.clear();
 		if (cast) {
-			cast_target(arith_frames.back().type, true);
+			cast_target(arith_frames.back().cast_to, true);
 			++in_cast;
 		}
 	}
@@ -1955,16 +1874,13 @@ struct printer : tau_parser_nonterminals {
 	}
 
 	void open_cast(tref ref, const tau& t, position& pos) {
-		const auto* f = arith_frame_at(ref);
 		pos.cast = float_cast_of(t);
-		switch (pos.cast) {
-		case float_cast::no:
-			if (!f || f->how != arith_print::cast_out) cast_target(t.get_ba_type());
-			break;
-		case float_cast::frombits: out("frombits("); break;
-		case float_cast::bits:     out("bits("); break;
-		case float_cast::rebits:   out("frombits("); out("bits("); break;
-		case float_cast::hidden:   break;
+		const auto how = pos.cast;
+		if (how.frombits) out("frombits(");
+		if (how.bits) out("bits(");
+		if (!how.bits && !how.frombits && !how.hidden) {
+			const auto* f = arith_frame_at(ref);
+			if (!f || !f->omit_cast) cast_target(t.get_ba_type());
 		}
 		++in_cast; // even an elided cast has an independently typed operand
 	}
@@ -2377,16 +2293,12 @@ struct printer : tau_parser_nonterminals {
 
 	void close_cast(const tau& t, float_cast how) {
 		--in_cast;
-		if (how == float_cast::no || how == float_cast::hidden)
-			return;
-		out(how == float_cast::rebits ? "))" : ")");
-		// a bare `float` is no type to write: its format is given
-		// by the position
-		if (how != float_cast::bits)
-			if (tref type_tree = ba_types<node>::type_tree_or_null(
-				t.get_ba_type()); type_tree
-				&& get(type_tree)[0].children_size() == 2)
-					out(get(type_tree));
+		if (!how.bits && !how.frombits) return;
+		out(how.bits && how.frombits ? "))" : ")");
+		// A bare float has no format to write. Its position supplies it.
+		if (!how.frombits) return;
+		tref type = ba_types<node>::type_tree_or_null(t.get_ba_type());
+		if (type && get(type)[0].children_size() == 2) out(get(type));
 	}
 
 	// A variable and a Boolean end can each supply the missing annotation
@@ -2402,10 +2314,8 @@ struct printer : tau_parser_nonterminals {
 
 	void write_bit_type(tref ref, const tau& t, size_t nt) {
 		if (nt == bf_t && is_signed(t.get_ba_type())) return; // write_one
-		if (const auto* f = arith_frame_at(ref);
-			f && f->how == arith_print::const_narrow)
-		{
-			if (write_type(f->type)) type_printed = true;
+		if (const auto* f = arith_frame_at(ref); f && f->literal) {
+			if (write_type(f->literal)) type_printed = true;
 			return;
 		}
 		const bool scalar_free = scope_needs_type()
@@ -2543,7 +2453,7 @@ struct printer : tau_parser_nonterminals {
 		if (pos.opens_scope) type_scopes.pop_back();
 		if (quant_binder(t)) scope_binders.pop_back();
 		if (off_text && nt == bf) {
-			if (arith_frames.back().how == arith_print::op_cast)
+			if (arith_frames.back().cast_to)
 				out(")"), --in_cast;
 			arith_frames.pop_back();
 		}
