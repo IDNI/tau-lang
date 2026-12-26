@@ -526,13 +526,10 @@ round_test(always_of_another_relation "${_other}. q[n](y:sbf) := G q[n-1](y)" F 
 
 # but for the one argument it is called with where that is the caller's own, here the
 # variable z: each q of one value is F from q[1] on, and those of a stream are all different.
-# A comparison of rounds with a temporal operator over fixed reads ends undecided
-# today. F is right: the open questions `round_of_the_argument_of_its_caller_*` of
-# ../regressions/definitions.txt.
 foreach(_sem infinite finite)
 	add_repl_test(ltl_finite_kept_reads-round_argument_of_the_caller_${_sem}
 		"set ltl-semantics ${_sem}. q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)"
-		"UNKNOWN: normalization could not decide" FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
+		"%1: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
 endforeach()
 
 # Over infinite traces a read back can be of a step before step 0, where the comparison has a

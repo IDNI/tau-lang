@@ -228,7 +228,6 @@ least_solution_of_a_union_of_values
 
 # Typed under "overflow off", the sum of the constant is 4, not 0.
 constant_typed_without_wrap_around_keeps_its_meaning
-	open
 	right T
 	> overflow off
 	> q(x) := x = { (bv[3]) ({3}:bv[2] + {1}:bv[2]) = {4}:bv[3] }

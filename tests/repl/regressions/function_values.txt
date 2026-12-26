@@ -123,7 +123,7 @@ factor_behind_the_value_of_an_applied_element_counts
 option_against_the_type_of_a_name_before_a_parenthesis
 	right refused
 	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
-	> solve --bv[8] x:bv[16](y) = 0
+	> solve --bv[8] (x:bv[16](y) = 0)
 
 # An element that is not of sbf has no arguments: this is the product.
 typed_bitvector_before_a_parenthesis_is_a_factor

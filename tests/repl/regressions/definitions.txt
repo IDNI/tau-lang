@@ -1507,7 +1507,6 @@ fixed_point_beside_a_fixed_point_that_reads_a_stream
 
 # o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
 round_of_the_argument_of_its_caller_infinite
-	open
 	right F
 	needs ltlsynt
 	flags --ltl-semantics infinite
@@ -1515,7 +1514,6 @@ round_of_the_argument_of_its_caller_infinite
 
 # o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
 round_of_the_argument_of_its_caller_finite
-	open
 	right F
 	needs ltlsynt
 	flags --ltl-semantics finite
