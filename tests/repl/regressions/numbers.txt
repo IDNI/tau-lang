@@ -85,6 +85,23 @@ product_with_the_input_beside_a_goal
 	right T
 	> realizable G(o1[t]:bv[9] * i1[t]:bv[9] = o2[t]:bv[9]) && (sometimes o2[t]:bv[9] != 0 || always i1[t]:bv[9] = 0) && G F o1[t]:bv[9] = {3}:bv[9]
 
+# 1 and 6 take turns.
+product_with_the_step_before_at_12_bits
+	unplayed
+	right T
+	> sat G ([t > 0] -> o1[t]:bv[12] * o1[t-1] = {6})
+
+product_with_the_step_before_at_12_bits_without_an_input
+	unplayed
+	right T
+	> realizable G ([t > 0] -> o1[t]:bv[12] * o1[t-1] = {6})
+
+# 2 and 3 take turns.
+product_with_the_step_before_beside_a_goal
+	unplayed
+	right T
+	> sat G ([t > 0] -> o1[t]:bv[12] * o1[t-1] = {6}) && F (o1[t] = {3})
+
 # o2 is 1 & 1 = 1, not 0.
 equation_that_uses_the_one_before_it
 	right F
