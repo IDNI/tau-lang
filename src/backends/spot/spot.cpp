@@ -231,17 +231,6 @@ std::string rename_spot_names(const std::string& text,
 	return out;
 }
 
-// Whether @p ins, @p outs and @p unobservable, as add_ltlsynt_propositions
-// writes them, fit a command line.
-static bool proposition_lists_fit(const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs,
-	const std::vector<std::string>& unobservable)
-{
-	std::vector<std::string> argv;
-	return add_ltlsynt_propositions(argv, ins, outs, unobservable)
-		.has_value();
-}
-
 // The formula and propositions to hand to ltlsynt. Unchanged when
 // add_ltlsynt_propositions can write the lists. Otherwise every
 // proposition of the lists gets a short name in the formula and the lists:
@@ -261,11 +250,10 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	const std::vector<std::string>& unobservable)
 {
 	result<ltlsynt_names> r;
-	if (proposition_lists_fit(ins, outs, unobservable))
+	if (std::vector<std::string> argv;
+		add_ltlsynt_propositions(argv, ins, outs, unobservable).has_value())
 		return r.with_value(ltlsynt_names{ formula, ins, outs,
 			unobservable, {} });
-	const std::set<std::string> hidden(unobservable.begin(),
-		unobservable.end());
 	// the names the short ones must differ from
 	std::set<std::string> used;
 	rename_spot_names(formula, {}, &used);
@@ -274,41 +262,36 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	used.insert(unobservable.begin(), unobservable.end());
 	std::map<std::string, std::string> to;
 	ltlsynt_names names;
-	// the next number of each kind
-	std::map<char, size_t> number;
-	auto shorten = [&](const std::string& name, char kind,
-		std::vector<std::string>& list) -> bool
+	// Assign hidden inputs first. If one occurs in ins too it already
+	// has a name, just like a repeated member of the same list.
+	auto shorten = [&](const std::vector<std::string>& from, char kind,
+		std::vector<std::string>& list) -> result<void>
 	{
-		if (const auto it = to.find(name); it != to.end()) {
-			// a name twice in one list is one proposition
-			if (it->second.front() == kind) return true;
-			return false;
+		result<void> r;
+		size_t next = 0;
+		for (const auto& name : from) {
+			auto [it, fresh] = to.try_emplace(name);
+			auto& s = it->second;
+			if (fresh) {
+				do s = kind + std::to_string(next++);
+				while (used.contains(s));
+				names.original.emplace(s, name);
+				list.push_back(s);
+				continue;
+			}
+			if (s.front() == kind || (kind == 'i' && s.front() == 'u'))
+				continue;
+			return r.with_error(code::solver_error, "the proposition "
+				+ truncate_for_message(name) + " is given to ltlsynt as "
+				"more than one kind of proposition (an input, an output or "
+				"a hidden input), so it cannot be given short names",
+				{{label::name, truncate_for_message(name)}});
 		}
-		std::string s;
-		do s = std::string(1, kind) + std::to_string(number[kind]++);
-		while (used.contains(s));
-		names.original.emplace(s, name);
-		list.push_back(s);
-		to.emplace(name, std::move(s));
-		return true;
+		return r;
 	};
-	auto refuse = [&](const std::string& name) {
-		return r.with_error(code::solver_error, "the proposition "
-			+ truncate_for_message(name) + " is given to ltlsynt as "
-			"more than one kind of proposition (an input, an output or "
-			"a hidden input), so it cannot be given short names",
-			{{label::name, truncate_for_message(name)}});
-	};
-	for (const auto& p : unobservable)
-		if (!shorten(p, 'u', names.unobservable)) return refuse(p);
-	for (const auto& p : ins) {
-		// the hidden ones are in the list of ins when the caller gives them
-		// there too
-		if (hidden.contains(p)) continue;
-		if (!shorten(p, 'i', names.ins)) return refuse(p);
-	}
-	for (const auto& p : outs)
-		if (!shorten(p, 'o', names.outs)) return refuse(p);
+	TAU_TRY_VOID(shorten(unobservable, 'u', names.unobservable));
+	TAU_TRY_VOID(shorten(ins, 'i', names.ins));
+	TAU_TRY_VOID(shorten(outs, 'o', names.outs));
 	names.formula = rename_spot_names(formula, to);
 	return r.with_value(std::move(names));
 }
