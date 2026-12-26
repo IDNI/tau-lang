@@ -839,3 +839,19 @@ foreach(_n 20 40)
 	defined_outputs(one_never_kept
 		"(always (${_rules})) && (always ([t > 0] -> k1[t] = 0))" F)
 endforeach()
+
+# A time constraint stands beside what it is read with. Before all comparisons, 30 of
+# them would be remembered together: a table of 2^30 nodes.
+set(_cases "")
+foreach(_i RANGE 0 29)
+	math(EXPR _in "${_i} + 1")
+	list(APPEND _cases "([t = ${_i}] -> o1[t]:sbf = i${_in}[t]:sbf)")
+endforeach()
+list(JOIN _cases " && " _cases)
+add_repl_test(fixpoint_route-a_case_for_each_of_30_steps "sat always (${_cases})" ": T")
+unset(_cases)
+# a value at every step beside one 50 steps on, which has a case for each step before it
+add_repl_test(fixpoint_route-every_step_beside_step_50
+	"sat always (o1[t]:sbf = o1[50]:sbf')" ": F")
+add_repl_test(fixpoint_route-every_step_beside_step_50_kept
+	"sat always (([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[t]:sbf = o1[50]:sbf)" ": T")

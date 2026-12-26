@@ -189,11 +189,15 @@ class letters {
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
 	// remembers all the outputs before it reads the first a. But with the a that every
 	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
-	// the cases, it remembers each case before that. The time constraints come first: any
-	// number of parts can read `[t > 0]`, which would draw all they read to one place.
+	// the cases, it remembers each case before that. A time constraint draws nothing to
+	// itself, since any number of parts can read `[t > 0]`: it stands with the predicate
+	// met after it. Before all of them it would not do: `([t = 0] -> a) && ([t = 1] -> b)
+	// && ...` remembers every constraint before it reads the first predicate.
 	void number_close(const trefs& fms) {
-		// the predicates of each place, the places as they are met; first the constraints
-		std::vector<trefs> read(1);
+		// the predicates of each place, the places as they are met, and the constraints
+		// met since the last predicate
+		std::vector<trefs> read;
+		trefs waiting;
 		subtree_map<node, uint32_t> place_of;
 		std::vector<std::vector<uint32_t>> parts;
 		subtree_map<node, std::set<uint32_t>> known;
@@ -203,7 +207,7 @@ class letters {
 			const auto& t = tau::get(f)[0];
 			const auto operands = t.get_children();
 			if (operands.empty()) {}
-			else if (t.is(tau::constraint)) read[0].push_back(f);
+			else if (t.is(tau::constraint)) waiting.push_back(f);
 			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
 				auto it = place_of.find(at_its_latest(f));
 				if (it == place_of.end()) it = place_of.find(
@@ -214,7 +218,10 @@ class letters {
 					read.emplace_back();
 				}
 				all.insert(it->second);
-				read[it->second].push_back(f);
+				trefs& here = read[it->second];
+				waiting.push_back(f);
+				here.insert(here.end(), waiting.begin(), waiting.end());
+				waiting.clear();
 			} else {
 				// a chain of one connective is one part
 				subtree_set<node> met;
@@ -239,6 +246,7 @@ class letters {
 			return known.emplace(f, std::move(all)).first->second;
 		};
 		for (tref fm : fms) of(of, fm);
+		if (!waiting.empty()) read.push_back(std::move(waiting));
 		std::vector<uint32_t> order(read.size());
 		std::iota(order.begin(), order.end(), 0u);
 		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
