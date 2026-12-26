@@ -1247,12 +1247,9 @@ void inference_error_message(
 
 	if (auto we = std::get_if<width_error>(&error)) {
 		emit(code::type_error, we->message);
-	} else if (std::holds_alternative<parse_error>(error)
-		&& !std::get<parse_error>(error).message.empty())
-	{
-		emit(code::type_error, std::get<parse_error>(error).message);
-	} else if (std::holds_alternative<parse_error>(error)) {
-		auto parse_err = std::get<parse_error>(error);
+	} else if (auto parsed = std::get_if<parse_error>(&error)) {
+		const auto& parse_err = *parsed;
+		if (!parse_err.message.empty()) return emit(code::type_error, parse_err.message);
 		// The element is still untyped here, which its printed suffix says
 		// and the written type does not.
 		std::string element = TAU_TO_STR(parse_err.element);
@@ -1336,10 +1333,8 @@ void inference_error_message(
 			if (parse_err.detail && parse_err.detail->has_error())
 				LOG_ERROR << *parse_err.detail;
 		}
-	} else if (std::holds_alternative<scope_error>(error)) {
-		auto scope_err = std::get<scope_error>(error);
-		emit(code::type_error, "Improper closed scope in "
-			+ element_of(scope_err.element) + ".");
+	} else if (auto scope = std::get_if<scope_error>(&error)) {
+		emit(code::type_error, "Improper closed scope in " + element_of(scope->element) + ".");
 	} else if (std::holds_alternative<incomplete_type_error>(error)) {
 		auto incomplete_err = std::get<incomplete_type_error>(error);
 		// a parameter the family does not take reads as none: say which
@@ -3763,11 +3758,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	if (off && off->round == off->retry && !error) off_prelearn();
 
-	// We visit the tree and return the transformed root if no error happened.
-	// If an error happened we return nullptr.
 	pre_order<node>(n).visit(on_enter, idni::all, on_leave);
-	if (error) return
-		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	if (error) return { nullptr, {} };
 	DBG(assert(child_maps.size() == 1);)
 	const auto& roots = child_maps.front();
 	const auto replacement = roots.find(n);
@@ -3776,70 +3768,46 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
 		<< LOG_VAL(new_n);
 
-	if (new_n == nullptr) return
-		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	if (!new_n) return { nullptr, {} };
+	auto refuse = [&](const std::string& msg, tref element = nullptr)
+			-> std::pair<tref, subtree_map<node, size_t>> {
+		if (auto* d = options.diagnostics) {
+			if (element) d->error(code::type_error, msg,
+				{{label::value, truncate_for_message(TAU_TO_STR(element))}});
+			else d->error(code::type_error, msg);
+		} else if (element) LOG_ERROR << msg << ", in " << tau::get(element) << ".\n";
+		else LOG_ERROR << msg << "\n";
+		return { nullptr, {} };
+	};
 	// Scopes have settled the leaves. Check the operators and calls even
 	// below an already typed parent, whose arguments may have been replaced.
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
-	if (!std::holds_alternative<tref>(updated)) {
-		// An operator without a type that can be expected of it: one that
-		// nothing typed, or one over a type without arithmetic. Any other
-		// error is a conflict of two types.
-		auto err = std::get_if<inference_error>(&updated);
-		if (err && is_untyped<node>(err->expected))
-			err->element = restored(err->element);
-		else err = nullptr;
-		if (err && off && is_untyped<node>(err->found)) {
-			// an arithmetic operator nothing typed under `overflow off`
-			const std::string msg = "the width of `"
-				+ off_str<node>(err->element) + "` is not determined: "
-				"write the types of its operands (overflow off)";
-			if (options.diagnostics)
-				options.diagnostics->error(code::type_error, msg);
-			else LOG_ERROR << msg << "\n";
-		} else if (err) {
-			auto found_nm = ba_types<node>::name(err->found);
-			if (!found_nm.has_value() && options.diagnostics)
-				options.diagnostics->append(found_nm.report());
-			const std::string msg = no_arithmetic_message<node>(
-				found_nm.has_value() ? found_nm.value() : "INVALID");
-			if (options.diagnostics)
-				options.diagnostics->error(code::type_error, msg,
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(err->element))}});
-			else LOG_ERROR << msg << ", in " << tau::get(err->element) << ".\n";
-		} else if (take_error(error, updated)) report(error.value());
-		return
-			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	if (auto e = std::get_if<inference_error>(&updated); e && is_untyped<node>(e->expected)) {
+		tref element = restored(e->element);
+		if (off && is_untyped<node>(e->found))
+			return refuse("the width of `" + off_str<node>(element)
+				+ "` is not determined: write the types of its operands (overflow off)");
+		auto name = ba_types<node>::name(e->found);
+		if (!name.has_value() && options.diagnostics)
+			options.diagnostics->append(name.report());
+		return refuse(no_arithmetic_message<node>(
+			name.has_value() ? name.value() : "INVALID"), element);
 	}
-
+	if (take_error(error, updated)) {
+		report(error.value());
+		return { nullptr, {} };
+	}
 	new_n = restored(std::get<tref>(updated));
 
-	// A type whose values are the points of an order that is no Boolean
-	// algebra (qlt: one rational each) takes no Boolean operator and no
-	// bare 0 or 1. Checked here, before hooks can rewrite `x & x` to `x`.
+	// Check point types before hooks can simplify a Boolean operation away.
 	if (auto bad = point_type_misuse<node>(new_n)) {
-		auto type_nm = ba_types<node>::name(find_ba_type<node>(bad->first));
-		const std::string nm = type_nm.has_value() ? type_nm.value()
-			: std::string("INVALID");
-		const std::string msg = point_type_misuse_message(nm, bad->second,
-			pack_type_is_equality_only<node>(
-				find_ba_type<node>(bad->first)));
-		if (options.diagnostics)
-			options.diagnostics->error(code::type_error, msg,
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(bad->first))}});
-		else LOG_ERROR << msg << ", in " << tau::get(bad->first) << ".\n";
-		return
-			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+		const size_t type = find_ba_type<node>(bad->first);
+		auto name = ba_types<node>::name(type);
+		return refuse(point_type_misuse_message(name.has_value() ? name.value() : "INVALID",
+			bad->second, pack_type_is_equality_only<node>(type)), bad->first);
 	}
-	if (tref bad = tau::get(new_n).find_top(top_needs_literal<node>)) {
-		auto msg = pack_bare_one_refusal<node>(tau::get(bad).get_ba_type());
-		if (options.diagnostics) options.diagnostics->error(code::type_error, msg);
-		else LOG_ERROR << msg << "\n";
-		return
-			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
-	}
+	if (tref bad = tau::get(new_n).find_top(top_needs_literal<node>))
+		return refuse(pack_bare_one_refusal<node>(tau::get(bad).get_ba_type()));
 	if (options.diagnostics && bare_ones) for (const auto& note : bare_one_notes<node>(new_n))
 		if (std::ranges::none_of(options.diagnostics->nodes(),
 			[&](const auto& said) {
