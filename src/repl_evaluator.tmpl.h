@@ -2731,15 +2731,12 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	open_read_bounds<node> bounds;
 	auto bound = bounds.bind(arg, written);
 	if (bound.has_error()) { fail(bound); return nullptr; }
-	auto read = [&](tref fm, bool validity) {
-		// a stored formula, and the calls applied here, are read as the
-		// negation valid decides reads them
-		std::optional<validity_asked_scope> asked;
-		if (validity) asked.emplace();
-		return get_spec_as_written(fm, true);
-	};
-	const bool validity = kind == tau::valid_cmd;
-	tref value = read(validity ? bounds.strong : bounds.weak, validity);
+	tref value;
+	if (kind == tau::valid_cmd) {
+		// Read stored formulas and calls as the negation valid decides.
+		validity_asked_scope asked;
+		value = get_spec_as_written(bounds.strong, true);
+	} else value = get_spec_as_written(bounds.weak, true);
 	if (!value) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
@@ -4430,20 +4427,14 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		[](tref v) { return tau_api::valid(v, true); }); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::unsat(v, true); }); break;
-	case tau::realizable_cmd: result = verdict_cmd(command,
-		[this](tref v) {
-			if (after_) return tau_api::realizable_after(after_->formula,
-				after_->played);
-			auto r = tau_api::realizable(v, true);
-			tau_api::add_overflow_warnings(v, r);
-			return r;
-		}, true); break;
+	case tau::realizable_cmd:
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[this](tref v) {
+		[this, command_type](tref v) {
 			auto r = after_ ? tau_api::realizable_after(after_->formula,
 				after_->played) : tau_api::realizable(v, true);
 			if (!after_) tau_api::add_overflow_warnings(v, r);
-			if (r.has_value()) r = !r.value();
+			if (command_type == tau::unrealizable_cmd && r.has_value())
+				r = !r.value();
 			return r;
 		}, true); break;
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
