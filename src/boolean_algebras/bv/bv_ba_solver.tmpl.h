@@ -1495,6 +1495,11 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	const bool quick = decision == closed_decision::quick;
 	bool ran_out = false;
 
+	// Once a budget ran out the unit of work has no answer to give,
+	// even if a later question happens to be in the cache.
+	if (!time_budget_exhausted().empty())
+		return res{}.with_value(bv_sat_status::unknown);
+
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
 	// ask repeatedly. The answer depends only on `form` and the
@@ -1507,8 +1512,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// same way every time, and re-deriving that costs a full tree walk.
 	// An unknown left by a spent time budget is not: it is an answer of that
 	// budget, not of the formula, and a later ask under a fresh budget must
-	// decide again. While the budget stays spent, the check below answers
-	// without the cache.
+	// decide again.
 	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
 	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
 	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
@@ -1524,11 +1528,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 #endif
 		return res{}.with_value(r);
 	};
-	// Once a budget ran out, the unit of work asking has no answer to
-	// give, and nothing it asks later can change that.
-	if (!time_budget_exhausted().empty())
-		return res{}.with_value(bv_sat_status::unknown);
-
 	bool own_bound = false, invert = false;
 	const auto deadline = bv_question_deadline(&own_bound);
 	// A functional quantifier binds in both polarities. Otherwise an

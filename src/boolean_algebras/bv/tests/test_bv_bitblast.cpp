@@ -678,6 +678,19 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK(bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat);
 	}
 
+	TEST_CASE("a spent budget stops even a cached decision until its scope ends") {
+		tref f = tau::get("ex x:bv[8] x = {9}:bv[8]", wff_opts).value_or(nullptr);
+		REQUIRE(f);
+		auto decide = [&] { return bv_formula_sat_status<node_t>(f).value(); };
+		REQUIRE(decide() == bv_sat_status::sat);
+		{
+			time_budget_handled probe;
+			note_time_budget_exhausted("earlier");
+			CHECK(decide() == bv_sat_status::unknown);
+		}
+		CHECK(decide() == bv_sat_status::sat);
+	}
+
 	TEST_CASE("a model search with no question time left starts no solver") {
 		tref f = tau::get("x:bv[8] = {23}:bv[8]", wff_opts).value_or(nullptr);
 		REQUIRE(f);
