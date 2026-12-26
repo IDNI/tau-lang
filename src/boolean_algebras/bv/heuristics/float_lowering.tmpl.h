@@ -165,15 +165,6 @@ struct builder {
 			: o::sub(o::number(wide, 0), o::number(wide, 1)), true);
 		return both(ordered(constant(low), a), ordered(a, constant(high)));
 	}
-
-	/// The call @p c of @p x as the value of the type @p type.
-	static tref call_term(const float_core::call& c, const trefs& x,
-		size_t type)
-	{
-		const size_t bits_type = bv_type_id<node>(c.result_width());
-		tref op = tau::get(node(tau::bf_float_op, c.pack(), 1, bits_type), x);
-		return ts::cast(tau::get_typed(tau::bf, op, bits_type), type);
-	}
 };
 
 template <NodeType node>
@@ -285,9 +276,10 @@ tref lower_float_symbol(tref symbol) {
 	const size_t from = ts::operand_type(o);
 	const auto f = float_format<node>(from);
 	float_core::call c;
-	c.mode = rounding_mode;
+	size_t type = from;
 	if (o.is(tau::bf_cast)) {
-		const size_t type = o.get_ba_type();
+		type = o.get_ba_type();
+		c.mode = rounding_mode;
 		const auto to = float_format<node>(type);
 		if (o.value.data == cast_bits) return ts::cast(x[0], type);
 		if (f && to) {
@@ -303,25 +295,25 @@ tref lower_float_symbol(tref symbol) {
 				: operation::from_unsigned;
 			c.of = *to;
 		}
-		return builder<node>::call_term(c, x, type);
+	} else {
+		c.op = operation_of<node>(o), c.of = *f;
+		if (c.op == operation::neg || c.op == operation::abs
+			|| c.op == operation::copysign) {
+			const auto sign = builder<node>(*f).k.sign_mask();
+			auto masked = [&](tref a, const auto& mask, size_t nt = tau::bf_and) {
+				return ts::op(nt, { a, ts::constant(value_of(mask), from) },
+					from, false); };
+			// The operand of a marked 0 - x is its second one.
+			if (c.op == operation::neg) return masked(x[1], sign, tau::bf_xor);
+			tref magnitude = masked(x[0], float_core::numbers::bnot(sign));
+			return c.op == operation::abs ? magnitude : ts::op(tau::bf_or,
+				{ magnitude, masked(x[1], sign) }, from, false);
+		}
+		// Irrelevant rounding modes must give the same node.
+		if (float_core::rounds(c.op)) c.mode = rounding_mode;
 	}
-	c.op = operation_of<node>(o), c.of = *f;
-	if (c.op == operation::neg || c.op == operation::abs
-		|| c.op == operation::copysign) {
-		const auto sign = builder<node>(*f).k.sign_mask();
-		auto masked = [&](tref a, const auto& mask, size_t nt = tau::bf_and) {
-			return ts::op(nt, { a, ts::constant(value_of(mask), from) },
-				from, false); };
-		// The operand of a marked 0 - x is its second one.
-		if (c.op == operation::neg) return masked(x[1], sign, tau::bf_xor);
-		tref magnitude = masked(x[0], float_core::numbers::bnot(sign));
-		return c.op == operation::abs ? magnitude : ts::op(tau::bf_or,
-			{ magnitude, masked(x[1], sign) }, from, false);
-	}
-	// one node for one meaning: a mode the value does not depend on is not
-	// told apart
-	if (!float_core::rounds(c.op)) c.mode = float_core::rounding::even;
-	return builder<node>::call_term(c, x, from);
+	const size_t bits = bv_type_id<node>(c.result_width());
+	return ts::cast(ts::op(tau::bf_float_op, x, bits, false, c.pack()), type);
 }
 
 /** @internal @copydoc float_cast_guard @endinternal */
@@ -395,7 +387,7 @@ struct float_raiser {
 	using ts = bv_lowering_detail::terms<node>;
 
 	/// A node without the hooks, which would lower it again.
-	static tref raw(size_t nt, size_t data, const trefs& ch, size_t type,
+	static tref raw(size_t nt, std::uint64_t data, const trefs& ch, size_t type,
 		size_t outer)
 	{
 		use_hooks_guard<node> hooks_off(false);

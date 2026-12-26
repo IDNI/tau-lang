@@ -9,6 +9,7 @@
 #include "overflow_mode.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <optional>
@@ -131,7 +132,7 @@ struct terms {
 	/// The operator @p nt over @p ch at the type @p type, marked exact when
 	/// @p exact (the `ext` bit).
 	static tref op(size_t nt, const trefs& ch, size_t type, bool exact,
-		size_t data = 0, size_t outer = tau::bf)
+		std::uint64_t data = 0, size_t outer = tau::bf)
 	{
 		tref o = tau::get(node(nt, data, true, type, exact), ch);
 		return outer == tau::wff ? tau::get(tau::wff, o)
