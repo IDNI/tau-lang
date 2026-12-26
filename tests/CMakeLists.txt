@@ -100,7 +100,6 @@ set(TAU_SKIP_TESTS
 	test_integration-satisfiability-mixed
 	test_ltl_benchmarks
 	test_by_grammar
-	test_tau_tree_printers
 	test_integration-quantifiers
 	CACHE STRING "C++ test targets not built by default, because the REPL tests cover the same ground. test_ltl_benchmarks is one: the realizable_cmd REPL cases run its ten formulas. The other LTL suites, the qlt-solver and the hsb suites are built, as the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
 

@@ -207,7 +207,7 @@ TEST_SUITE("pretty printer") {
 		CHECK( text.find("::") == std::string::npos );
 		CHECK( text.find("untyped") == std::string::npos );
 		CHECK( text.find("o1[t]") != std::string::npos );
-		CHECK( text.find("o1[arg") == std::string::npos );
+		CHECK( text.find("o1[a") == std::string::npos );
 		CHECK( tau::get(text + ".", opts).value_or(nullptr) != nullptr );
 		// beside a read of an earlier step a definition reads no stream
 		const std::string back = tau::get(tau::build_wff_and(fm,
