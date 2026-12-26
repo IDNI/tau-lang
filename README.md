@@ -7229,8 +7229,7 @@ brings are read by its value, not by its words: `o1[t] = 0 && o2[t] = o1[t]` is 
 The run then also says when nothing settles what an output is where its rule gives way.
 
 **The parts an update does not touch** play on as if there had been none: their rules, time constraints and
-goals read the clock and the values of the run as before, and of a choice between statements a side that a
-step has broken stays out. An update that asks nothing new, after every past, leaves all as
+goals read the clock and the values of the run as before. An update that asks nothing new, after every past, leaves all as
 it is. A past counts here also when this run has not reached it: with `o1[t]:sbf = 1` running,
 `o1[t]:sbf = o1[t-1]:sbf` is new, since after a step with `o1 = 0` it asks for 0. So with
 `[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on, a

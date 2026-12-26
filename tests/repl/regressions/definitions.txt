@@ -1920,6 +1920,7 @@ read_before_step_0_two_calls_deep
 
 # The way from a(2,0) back to a goes through b.
 read_before_step_0_two_calls_deep_through_another_definition
+	open
 	right refused
 	> a(x:bv[2],x:bv[2]) := o1[t-1]:sbf = 0
 	> a(x:bv[2],y:bv[2]) := b(x,y)
@@ -2687,6 +2688,7 @@ read_before_step_0_in_an_argument_that_the_body_does_not_use
 # Over finite traces nothing is folded while a call that reads another step is written
 # out. The recursion ends at 0 all the same, and o1 = 0 keeps the rule.
 recursion_that_reads_back_over_finite_traces
+	open
 	flags --time-limit 10
 	right T
 	> set ltl-semantics finite
@@ -2694,6 +2696,7 @@ recursion_that_reads_back_over_finite_traces
 	> sat G ([t > 0] -> p({2}:bv[4]))
 
 recursion_that_reads_back_a_1_over_finite_traces
+	open
 	flags --time-limit 10
 	right F
 	> set ltl-semantics finite
