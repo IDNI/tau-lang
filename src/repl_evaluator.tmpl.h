@@ -2196,14 +2196,13 @@ bool contradictory_solver_options(tref options, solver_mode& mode) {
 	return false;
 }
 
-/// @brief Print a solve command's result to @p out: "no solution" for
-/// nullopt, otherwise one `var := value` line per assignment. bf_t/bf_f
+/// @brief Print one `var := value` line per assignment. bf_t/bf_f
 /// values are rendered as the typed one/zero constant of the variable's own
 /// annotated type when it has one, falling back to @p type_id (the
 /// command's type). A value that cannot be rendered reports to @p err.
 template <NodeType node>
 void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
-		std::optional<solution<node>>& solution, size_t type_id)
+		const solution<node>& solved, size_t type_id)
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -2211,10 +2210,8 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 	// type's one/zero (see the ba_constant case in tau_tree_printers). This
 	// also covers the general ba_constant case, unlike a narrower dedicated
 	// bf_t/bf_f branch; type_id is the fallback for untyped variables.
-	if (!solution) { out << "no solution\n"; return; }
-
 	out << "solution: {\n";
-	for (auto [var, value]: solution.value()) {
+	for (auto [var, value] : solved) {
 		// a constant, or the value of a function: a term in x1, x2, ...
 		if ((tt(value) | tau::ba_constant)
 			|| tau::get(value).find_top(is<node, tau::variable>)) {
@@ -2225,9 +2222,7 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 		if (t == 0) t = type_id;
 		std::stringstream ss;
 		auto ser = serialize_constant<node>(ss, value, t);
-		if (ser.has_error()) {
-			ser.report().print(err);
-		}
+		if (ser.has_error()) ser.report().print(err);
 		if (!ser.has_value() || !ser.value())
 			print_binding<node>(out, var, value);
 		else {
@@ -2235,9 +2230,7 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 			if (nm.has_value())
 				out << "\t" << tau::get(var).to_str() << " := { "
 					<< ss.str() << " }" << nm.value() << "\n";
-			else if (nm.has_error()) {
-				nm.report().print(err);
-			}
+			else if (nm.has_error()) nm.report().print(err);
 		}
 	}
 	out << "}\n";
@@ -2290,7 +2283,7 @@ void repl_evaluator<BAs...>::memory_cmd() {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_solver_result(
-	result<subtree_map<node, tref>>& res, tref value)
+	const result<subtree_map<node, tref>>& res, tref value)
 {
 	print_benchmarks(res);
 	if (!res.has_value()) {
@@ -2304,8 +2297,7 @@ void repl_evaluator<BAs...>::print_solver_result(
 		return;
 	}
 	print_warnings(res.report());
-	std::optional<solution<node>> solution = std::move(res).value();
-	print_solver_cmd_solution<node>(out, err, solution,
+	print_solver_cmd_solution<node>(out, err, res.value(),
 		find_ba_type_or_default<node>(value));
 }
 
@@ -2462,8 +2454,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		const reads_as_written_scope values;
 		if (tau::get(value).equals_T())
 			if (tref written = get_spec_as_written(arg)) value = written;
-		auto res = tau_api::lgrs(value);
-		return print_solver_result(res, value);
+		return print_solver_result(tau_api::lgrs(value), value);
 	}
 	// `solve --min x = y` (`--` read as two semantic negations) is
 	// refused where the semantic operators are read
@@ -2530,8 +2521,8 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// Reading the argument registered the definitions it calls simplified
 	// (get_applied); the coordinates are asked of their text.
 	if (mode != solver_mode::general) register_session_defs();
-	auto res = solve_as_written<node>(value, mode, written, untyped_as);
-	print_solver_result(res, value);
+	print_solver_result(solve_as_written<node>(value, mode, written, untyped_as),
+		value);
 }
 
 /** @internal @copydoc repl_evaluator::written_arg @endinternal */

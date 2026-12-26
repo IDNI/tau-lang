@@ -437,7 +437,7 @@ private:
 	void solve_cmd(const tt& n);
 	/// @brief Print the solution @p res of @p value, "no solution" when
 	/// unsat is its only error, or the error.
-	void print_solver_result(result<subtree_map<node, tref>>& res,
+	void print_solver_result(const result<subtree_map<node, tref>>& res,
 		tref value);
 	/// @brief Report that the type option of `solve` contradicts the type
 	/// of @p typed, a variable or constant of its formula, naming the
