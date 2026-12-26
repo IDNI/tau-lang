@@ -4379,6 +4379,16 @@ untyped_countdown_to_a_read_before_step_0
 	right refused
 	> a(x,x) := o1[t-1]. a(x,y) := a(x-1,y). sat G (a(2,0) = a(2,0))
 
+# Which rule a call takes hangs on x here, so what the call reads is not known, and the
+# equation of the call with itself is not T: it may read before step 0.
+call_beside_itself_whose_rule_is_open
+	right refused
+	> a(x,x) := o1[t-1]:sbf. a(x,y) := x. sat G (all x:sbf a(x,0) = a(x,0))
+
+call_beside_itself_inside_a_definition_whose_rule_is_open
+	right refused
+	> a(x,x) := o1[t-1]:sbf. a(x,y) := x. b(x) := a(x,0). sat G (all x:sbf b(x) = b(x))
+
 # Whether 2 is 0 is not told before 2 has a type.
 number_without_a_type_that_tells_the_rule
 	right text value of a constant that has no type

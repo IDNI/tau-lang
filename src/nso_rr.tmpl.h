@@ -1627,7 +1627,7 @@ struct call_writer {
 		// in fewer rounds than there are states.
 		size_t idle = 0;
 		for (trefs todo = calls(fm); !todo.empty(); ) {
-			const subtree_set<node> say = set_of(calls(copy));
+			subtree_set<node> say = set_of(calls(copy));
 			const size_t known = states.size();
 			auto& texts = rounds.emplace_back();
 			subtree_map<node, tref> values; // the texts, folded
@@ -1644,9 +1644,13 @@ struct call_writer {
 						expansion_state<node>(folded(c, true));
 					const tref before = states.try_emplace(
 						bound_by_order<node>(asked), asked).first->second;
-					if (idle > states.size())
-						return definition_expansion_cycles<node>(c,
-							!tau::subtree_equals(asked, before));
+					if (idle > states.size()) {
+						endless_with_say.insert(c);
+						copy = folded(copy, false);
+						if (say = set_of(calls(copy)); say.contains(c))
+							return definition_expansion_cycles<node>(c,
+								!tau::subtree_equals(asked, before));
+					}
 				}
 				const tref text = step(c, say, pass);
 				texts.emplace(c, text);
@@ -1657,11 +1661,8 @@ struct call_writer {
 			idle = states.size() == known ? idle + 1 : 0;
 			// Over finite traces fold the inserted bodies with their
 			// context, so each comparison keeps the steps it reads.
-			if (finite) copy = folded(rewriter::replace<node>(copy, texts), false);
-			else {
-				use_hooks_guard<node> hooks(true);
-				copy = rewriter::replace<node>(copy, values);
-			}
+			copy = folded(rewriter::replace<node>(copy,
+				finite ? texts : values), false);
 			todo = std::move(brought);
 		}
 		if (tref c = tau::get(copy).find_top([this](tref n) {
@@ -1688,6 +1689,8 @@ private:
 	// numbered in order (bound_by_order)
 	subtree_map<node, tref> states;
 	subtree_set<node> left;   // the calls without a rule
+	// the calls with a say that come back to themselves, and so have no text
+	subtree_set<node> endless_with_say;
 
 	bool is_call(tref n) const { return !rules.candidates(n).empty(); }
 
@@ -1704,6 +1707,15 @@ private:
 				return !calls(t.get()).empty(); });
 	}
 
+	// Whether @p t is a comparison with a call in it, which may stand for a read before
+	// step 0: `f(1) = f(1)` is T once the calls are written out, and not before. It is T
+	// at once where f(1) comes back to itself: no text of it holds a read.
+	bool compares_a_call(const tau& t) const {
+		return t.is(tau::wff) && is_atomic_fm<node>(t.get())
+			&& std::ranges::any_of(calls(t.get()), [this](tref c) {
+				return !endless_with_say.contains(c); });
+	}
+
 	// The hook runs on the wff. Its operator holds the folded operands.
 	static bool beside_constant(const tau& t) {
 		if (t.is(tau::wff)) for (tref a : t[0].children())
@@ -1716,8 +1728,8 @@ private:
 		auto enter = [&](tref m) { return inside || !is_call(m); };
 		auto fold = [this](tref m) {
 			const auto& t = tau::get(m);
-			use_hooks_guard<node> hooks(!finite || beside_constant(t)
-				|| !reads_other_steps<node>(m));
+			use_hooks_guard<node> hooks(!compares_a_call(t) && (!finite
+				|| beside_constant(t) || !reads_other_steps<node>(m)));
 			return tau::get(t.value, t.get_children());
 		};
 		return post_order<node>(n).apply_unique(fold, enter);
