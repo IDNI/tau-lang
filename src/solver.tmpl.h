@@ -819,38 +819,29 @@ result<std::optional<solution<node>>> solve_minterm_system(
 	return solve_minterms_on_parts<node>(system, options);
 }
 
-// Splitter for a ba_constant coefficient, as for minterm_split:
-// options.splitter_one for the top element, tau_splitter
-// otherwise. Re-normalizes first since red_and's AND of two DNF operands
-// isn't itself in DNF, which tau_splitter requires.
+// A meet of DNF operands may need reduction before splitting. A bad
+// splitter uses a fresh symbol and requires an actual constant even at 1.
 template <NodeType node>
-result<tref> atomless_coefficient_splitter(tref cte, const solver_options& options) {
+result<tref> atomless_splitter(tref cte, splitter_type how, tref one = nullptr) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<tref> r;
 	TAU_TRY(cte, solver_reduce<node>(cte));
-	if (tau::get(cte).equals_1()) return r.with_value(options.splitter_one);
+	if (how != splitter_type::bad && tau::get(cte).equals_1()) return r.with_value(one);
 	tref value = tt(cte) | tau::ba_constant | tt::ref;
 	if (!value) return r.with_value(nullptr);
-	TAU_TRY(tref sr, tau_splitter(tau::get(value)));
+	TAU_TRY(tref sr, tau_splitter(tau::get(value), how));
 	return r.with_value(sr);
 }
 
-// Bad-splitter fallback for a ba_constant coefficient: conjoins a test of
-// an output stream the constant does not read into cte (tau_splitter with
-// splitter_type::bad). A tau constant is closed, so the stream needs to be
-// fresh for that constant only. The caller (atomless_choose_value) still
-// verifies properness itself.
+template <NodeType node>
+result<tref> atomless_coefficient_splitter(tref cte, const solver_options& options) {
+	return atomless_splitter<node>(cte, splitter_type::upper, options.splitter_one);
+}
+
 template <NodeType node>
 result<tref> atomless_bad_splitter(tref cte) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	result<tref> r;
-	TAU_TRY(cte, solver_reduce<node>(cte));
-	tref value = tt(cte) | tau::ba_constant | tt::ref;
-	if (!value) return r.with_value(nullptr);
-	TAU_TRY(tref sr, tau_splitter(tau::get(value), splitter_type::bad));
-	return r.with_value(sr);
+	return atomless_splitter<node>(cte, splitter_type::bad);
 }
 
 // Ledger-backed fast path for a per-coordinate exclusion system:
@@ -1221,18 +1212,7 @@ result<std::optional<tref>> atomless_choose_value(
 	// computed lazily once and reused across every row of this call: covers
 	// the case where a row's coefficient sits entirely on one side of
 	// options.splitter_one, making it useless as a splitter for that row.
-	tref splitter_two = nullptr;
-	bool splitter_two_tried = false;
-	auto get_splitter_two = [&]() -> result<tref> {
-		result<tref> r;
-		if (!splitter_two_tried) {
-			splitter_two_tried = true;
-			if (options.splitter_one) {
-				TAU_TRY(splitter_two, atomless_bad_splitter<node>(options.splitter_one));
-			}
-		}
-		return r.with_value(splitter_two);
-	};
+	std::optional<tref> splitter_two;
 
 	for (const auto& [c0, c1] : cofactors) {
 		if (failed) return r;
@@ -1288,8 +1268,8 @@ result<std::optional<tref>> atomless_choose_value(
 		// them: try tau_splitter, options.splitter_one, splitter_two, then
 		// the bad splitter, on each overlapping rep in turn, verifying every
 		// candidate (nonzero, proper subset of c) before trusting it.
-		bool split_done = false;
-		for (size_t j = 0; j < reps.size() && !split_done; ++j) {
+		const size_t previous = reps.size();
+		for (size_t j = 0; j < previous; ++j) {
 			if (is_and_zero(b, reps[j])) continue;
 			tref c = red_and(b, reps[j]);
 
@@ -1305,26 +1285,27 @@ result<std::optional<tref>> atomless_choose_value(
 				reps.push_back(s);
 				is_c1_side.push_back(c1_side);
 				DBG(exclusion_log.push_back(s);)
-				return split_done = true;
+				return true;
 			};
 
 			TAU_TRY(tref s_coeff, atomless_coefficient_splitter<node>(c, options));
 			if (try_split(s_coeff)) break;
-			if (options.splitter_one) {
-				tref one = options.splitter_one;
-				if (try_split(red_and(c, one))) break;
-				if (try_split(red_and(c, red_not(one)))) break;
-			}
-			TAU_TRY(tref two, get_splitter_two());
-			if (two) {
-				if (try_split(red_and(c, two))) break;
-				if (try_split(red_and(c, red_not(two)))) break;
+			if (tref one = options.splitter_one) {
+				auto try_both = [&](tref s) {
+					return try_split(red_and(c, s))
+						|| try_split(red_and(c, red_not(s)));
+				};
+				if (try_both(one)) break;
+				if (!splitter_two) {
+					TAU_TRY(splitter_two, atomless_bad_splitter<node>(one));
+				}
+				if (*splitter_two && try_both(*splitter_two)) break;
 			}
 			TAU_TRY(tref s_bad, atomless_bad_splitter<node>(c));
 			if (try_split(s_bad)) break;
 		}
 		if (failed) return r;
-		if (!split_done) {
+		if (reps.size() == previous) {
 			LOG_DEBUG << "No splitter separates the representatives of "
 				<< LOG_FM(b);
 			// An atomless type has a nonempty proper part of every nonzero
