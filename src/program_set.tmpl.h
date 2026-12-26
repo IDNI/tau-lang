@@ -712,26 +712,19 @@ void split_clauses(tref fm, trefs& out) {
 	} else out.push_back(fm);
 }
 
-// The body of @p clause when it is an `always`, a statement of the always
-// part of its specification; nullptr otherwise. A parenthesis around the
-// statement is read through.
+// The body of @p clause when it is an `always` with no temporal operator
+// inside, a statement of the always part of its specification; nullptr
+// otherwise. A parenthesis around the statement is read through.
 template <NodeType node>
-tref always_clause_body(tref clause) {
+tref always_part_body(tref clause) {
 	using tau = tree<node>;
 	while (tau::get(clause).child_is(tau::wff_parenthesis))
 		clause = tau::get(clause)[0].first();
 	const auto& t = tau::get(clause);
-	return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-}
-
-// The body of @p clause when it is an `always` with no temporal operator
-// inside; nullptr otherwise.
-template <NodeType node>
-tref always_part_body(tref clause) {
-	using tau = tree<node>;
-	tref body = always_clause_body<node>(clause);
-	return body && !tau::get(body).find_top(is_temporal_quantifier<node>)
-		? body : nullptr;
+	if (!t.child_is(tau::wff_always)) return nullptr;
+	const tref body = t[0].first();
+	return tau::get(body).find_top(is_temporal_quantifier<node>)
+		? nullptr : body;
 }
 
 // A distinct literal of an expression with a symmetric difference, and the

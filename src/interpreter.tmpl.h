@@ -10479,18 +10479,19 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, hidden_free_message<node>(given)}});
 			continue;
 		}
-		// The revision keeping every running goal is refuted. A goal the
-		// update does not rule out need not give way with the one it
-		// rules out: each running goal is added back, in the order of
-		// the alternative, when the alternative with it and the goals
-		// kept before it is won as this loop decides a candidate
+		// The revision keeping every running goal is refuted. A goal
+		// the update does not rule out need not give way with the one
+		// it rules out: each running goal is added back, in the order
+		// of the alternative, when the alternative with it and the
+		// goals kept before it is won as this loop decides a candidate
 		// (goal_game_won): from the values already played, so a goal
 		// those values rule out is given up here, and the candidate of
 		// the goals kept is won from them as well. Adding a goal only
 		// asks more of the system, so a goal refused here is refused
 		// with any more goals too. With every other goal kept, the last
-		// one would make the refuted revision again. The candidate without any running goal follows, and is
-		// tried when this one is refuted.
+		// one would make the refuted revision again. The candidate
+		// without any running goal follows, and is tried when this one
+		// is refuted.
 		if (cand.running.size() > 1) {
 			trefs kept_goals;
 			for (tref goal : cand.running) {

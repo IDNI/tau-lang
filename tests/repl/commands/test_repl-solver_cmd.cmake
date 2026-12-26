@@ -954,7 +954,7 @@ add_repl_test(solver_cmd-tau_complement_is_not_empty_finite
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
 	REQUIRES ltlsynt)
 # The same laws over infinite traces: every always statement of a meet and of a
-# complement is asked at step 0 there too (complement_own_starts).
+# complement is asked at step 0 there too.
 add_repl_test(solver_cmd-tau_meet_below_its_operand_with_lookback_infinite
 	"sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau) & {G o1[t]:sbf = 0}:tau' = 0"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"

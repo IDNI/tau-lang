@@ -5855,12 +5855,13 @@ tref delay_alone(tref fm) {
 // start in the text, as a time constraint (with_start). So the text says when a
 // statement starts, whatever becomes of its reads.
 //
-// The continuation of an always part (transform_to_execution) starts at its deepest
-// lookback, whatever the bodies of its statements. Those that delay_alone left are
-// delayed together there, by the furthest forward reference among them, and so is a conjunct with a statement that joins them from under `||`,
-// `!` or `->`: none would lose its first steps then. The caller clears @p together for
-// a formula that no decision takes on the line it is read on. There, in a constant and
-// in an update each rule is delayed alone.
+// The continuation of an always part (transform_to_execution) starts at its
+// deepest lookback, whatever the bodies of its statements. Those that
+// delay_alone left are delayed together there, by the furthest forward
+// reference among them, and so is a conjunct with a statement that joins them
+// from under `||`, `!` or `->`: none would lose its first steps then. The
+// caller clears @p together for a formula that no decision takes on the line it
+// is read on. There, in a constant and in an update each rule is delayed alone.
 template <NodeType node>
 result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	using tau = tree<node>;
@@ -6126,24 +6127,24 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	return r.with_value(all_of_them<node>(conjuncts));
 }
 
-// A starred lookback `x[t-k*]` makes its comparison true at a step t < k
-// (an atomic one; a negated one false there), where a plain lookback
-// cannot be read. Beside a plain read as deep, which a time constraint keeps from
-// the steps before k, the star is the plain read. In a constant of type tau over infinite traces it can fall
-// there, and reads the past as the plain read beside it does. A formula that starts at step 0 and an update have their
-// starred lookbacks decided before (guard_reads_outside_trace). That holds where
-// its comparison reads k or more steps back with a plain read, or where the
-// body of the always statement that holds it does, the body having no
+// A starred lookback `x[t-k*]` makes its comparison true at a step t < k (an
+// atomic one; a negated one false there), where a plain lookback cannot be
+// read. Beside a plain read as deep, which a time constraint keeps from the
+// steps before k, the star is the plain read. In a constant of type tau over
+// infinite traces it can fall there, and reads the past as the plain read
+// beside it does. A formula that starts at step 0 and an update have their
+// starred lookbacks decided before (guard_reads_outside_trace). That holds
+// where its comparison reads k or more steps back with a plain read, or where
+// the body of the always statement that holds it does, the body having no
 // temporal operator. Inside a past operator or a definition the body of an
 // always statement can be read at other steps, so there only the comparison
-// counts. In a
-// comparison a plain read that falls before step 0 decides it whatever its
-// starred reads give, as a plain read past the end of a finite trace does
-// beside a starred one (guard_reads_outside_trace). Returns @p fm with those
-// stars removed, or the refusal of any other starred lookback, and of a starred negative position
-// (`x[-k*]`), which reads the history of a running specification. Over
-// @p finite traces every other one is decided where it stands
-// (guard_reads_outside_trace) and keeps its star here.
+// counts. In a comparison a plain read that falls before step 0 decides it
+// whatever its starred reads give, as a plain read past the end of a finite
+// trace does beside a starred one (guard_reads_outside_trace). Returns @p fm
+// with those stars removed, or the refusal of any other starred lookback, and
+// of a starred negative position (`x[-k*]`), which reads the history of a
+// running specification. Over @p finite traces every other one is decided where
+// it stands (guard_reads_outside_trace) and keeps its star here.
 template <NodeType node>
 static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 	using tau = tree<node>;
@@ -6351,9 +6352,10 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // The result reads a relative stream back only where a time constraint of its
 // own covers the read, under `[t > K-1]`, under `[t > k-1]` in its own
 // statement, or in `G F` and `F G`. A formula with no read back is left as it
-// is. One that reads back and holds a capture is refused. The caller leaves a formula read over finite traces as it is:
-// there each comparison says itself whether the step it reads exists
-// (guard_reads_outside_trace), and every statement is asked from step 0 on.
+// is. One that reads back and holds a capture is refused. The caller leaves a
+// formula read over finite traces as it is: there each comparison says itself
+// whether the step it reads exists (guard_reads_outside_trace), and every
+// statement is asked from step 0 on.
 //
 // Why step 0, and why such a read is refused: docs/design/time.md.
 
@@ -7115,14 +7117,15 @@ static tref from_first_read(tref b, int_t K) {
 	return zero_balanced<node>(later, 0, later.size(), false);
 }
 
-// The parts of the statement @p c, neither a conjunction nor a disjunction,
-// of a formula in negation normal form above its temporal statements,
-// started at step 0 and appended to @p out (start_reads_at_zero). K is the
-// deepest lookback of the whole formula. With @p under_or a disjunction is
-// above @p c: the continuation of the always part beside it can then start
-// anywhere up to K (transform_to_execution), so a sometimes statement takes the instances up to K, with which it is
-// as true from any start up to K, and a statement that only holds from step 0
-// is written out (zero_unroll). Its value is T when a disjunct is.
+// The parts of the statement @p c, neither a conjunction nor a disjunction, of
+// a formula in negation normal form above its temporal statements, started at
+// step 0 and appended to @p out (start_reads_at_zero). K is the deepest
+// lookback of the whole formula. With @p under_or a disjunction is above @p c:
+// the continuation of the always part beside it can then start anywhere up to K
+// (transform_to_execution), so a sometimes statement takes the instances up to
+// K, with which it is as true from any start up to K, and a statement that only
+// holds from step 0 is written out (zero_unroll). Its value is T when a
+// disjunct is.
 template <NodeType node>
 static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	bool mark, trefs& out)
