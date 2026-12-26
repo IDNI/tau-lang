@@ -76,9 +76,11 @@ struct bits {
 			: name).first->second;
 	}
 
-	std::string at(const std::string& name, int_t back, bool input) {
+	std::string at(const std::string& name, bool input, bool absolute, int_t back) {
 		(input ? inputs : outputs).insert(name);
-		const std::string& p = prop(name);
+		const auto& p = prop(name);
+		if (absolute) return fixed.emplace(std::make_pair(name, back),
+			"__f_" + p + "_" + std::to_string(back)).first->second;
 		if (back == 0) return quoted(p);
 		// one entry per step back: a lookback up to the largest index
 		// is valid, so the user's limit must be able to end the fill
@@ -88,12 +90,6 @@ struct bits {
 				"__h_" + p + "_" + std::to_string(k));
 		}
 		return history.at({ name, back });
-	}
-
-	std::string at_step(const std::string& name, int_t k, bool input) {
-		(input ? inputs : outputs).insert(name);
-		return fixed.emplace(std::make_pair(name, k), "__f_" + prop(name)
-			+ "_" + std::to_string(k)).first->second;
 	}
 };
 
@@ -125,22 +121,17 @@ result<std::string> bit_term(tref n, bits& b) {
 		case tau::variable: {
 			tref v = t.first();
 			if (!tau::get(v).child_is(tau::io_var)) break;
-			if (is_io_initial<node>(v)) {
-				const int_t k = get_io_time_point<node>(v);
-				const bool in = tau::get(v).is_input_variable();
-				// the copy is chosen at step 0, before a later input
-				// is read
-				if (in && k > 0) return r.with_error(
-					code::unsupported_operation,
-					"the AIGER export does not take an input at a "
-					"fixed position after step 0",
-					{{label::value, truncate_for_message(TAU_TO_STR(n))}});
-				return r.with_value(b.at_step(get_var_name<node>(v), k,
-					in));
-			}
-			return r.with_value(b.at(get_var_name<node>(v),
-				get_io_var_shift<node>(v),
-				tau::get(v).is_input_variable()));
+			const bool in = tau::get(v).is_input_variable();
+			const bool absolute = is_io_initial<node>(v);
+			const int_t k = absolute ? get_io_time_point<node>(v)
+				: get_io_var_shift<node>(v);
+			// The copy is chosen at step 0, before a later input is read.
+			if (absolute && in && k > 0) return r.with_error(
+				code::unsupported_operation,
+				"the AIGER export does not take an input at a "
+				"fixed position after step 0",
+				{{label::value, truncate_for_message(TAU_TO_STR(n))}});
+			return r.with_value(b.at(get_var_name<node>(v), in, absolute, k));
 		}
 		case tau::ba_constant: {
 			TAU_TRY(bool zero, decide_zero(t));
@@ -168,25 +159,8 @@ result<std::string> bit_atom(tref atom, bits& b) {
 	if (t.has_child()) {
 		const auto& op = t[0];
 		auto sub = [&](size_t i) { return bit_atom<node>(op.child(i), b); };
-		auto nary = [&](const char* s) -> result<std::string> {
-			result<std::string> r;
-			std::string out;
-			for (size_t i = 0; i < op.children_size(); ++i) {
-				TAU_TRY(auto x, sub(i));
-				out += (i ? s : "") + x;
-			}
-			return r.with_value("(" + out + ")");
-		};
-		auto bin = [&](size_t a, const char* s, size_t c, bool neg_a)
-			-> result<std::string>
-		{
-			result<std::string> r;
-			TAU_TRY(auto x, sub(a));
-			TAU_TRY(auto y, sub(c));
-			return r.with_value("(" + std::string(neg_a ? "!" : "") + x
-				+ s + y + ")");
-		};
-		switch (op.get_type()) {
+		const auto nt = op.get_type();
+		switch (nt) {
 		case tau::wff_t: return r.with_value("1");
 		case tau::wff_f: return r.with_value("0");
 		case tau::wff_parenthesis: return sub(0);
@@ -194,12 +168,26 @@ result<std::string> bit_atom(tref atom, bits& b) {
 			TAU_TRY(auto x, sub(0));
 			return r.with_value("!" + x);
 		}
-		case tau::wff_and: return nary(" & ");
-		case tau::wff_or: return nary(" | ");
-		case tau::wff_imply: return bin(0, " | ", 1, true);
-		case tau::wff_rimply: return bin(1, " | ", 0, true);
-		case tau::wff_equiv: return bin(0, " <-> ", 1, false);
-		case tau::wff_xor: return bin(0, " xor ", 1, false);
+		case tau::wff_and: case tau::wff_or: {
+			std::string out = "(";
+			for (size_t i = 0; i < op.children_size(); ++i) {
+				TAU_TRY(auto x, sub(i));
+				if (i) out += nt == tau::wff_and ? " & " : " | ";
+				out += x;
+			}
+			out += ')';
+			return r.with_value(std::move(out));
+		}
+		case tau::wff_equiv: case tau::wff_xor:
+		case tau::wff_imply: case tau::wff_rimply: {
+			// Visit the premise first. The visit numbers uppercase names.
+			const bool reverse = nt == tau::wff_rimply;
+			TAU_TRY(auto x, sub(reverse ? 1 : 0));
+			TAU_TRY(auto y, sub(reverse ? 0 : 1));
+			if (nt == tau::wff_equiv) return r.with_value("(" + x + " <-> " + y + ")");
+			if (nt == tau::wff_xor) return r.with_value("(" + x + " xor " + y + ")");
+			return r.with_value("(!" + x + " | " + y + ")");
+		}
 		case tau::wff_conditional: {
 			TAU_TRY(auto c, sub(0));
 			TAU_TRY(auto x, sub(1));
@@ -209,29 +197,28 @@ result<std::string> bit_atom(tref atom, bits& b) {
 		}
 		default: break;
 		}
-	}
-	if (!t.has_child() || t[0].children_size() != 2)
-		return r.with_error(code::unsupported_operation,
-			"the AIGER export takes comparisons of bits only",
-			{{label::value, truncate_for_message(TAU_TO_STR(atom))}});
-	const auto& c = t[0];
-	TAU_TRY(auto x, bit_term<node>(c.child(0), b));
-	TAU_TRY(auto y, bit_term<node>(c.child(1), b));
-	auto f = [&]() -> std::optional<std::string> {
-		switch (c.get_type()) {
-		case tau::bf_eq:   return "(" + x + " <-> " + y + ")";
-		case tau::bf_neq:  return "!(" + x + " <-> " + y + ")";
-		case tau::bf_lt:   case tau::bf_ngteq: return "(!" + x + " & " + y + ")";
-		case tau::bf_lteq: case tau::bf_ngt:   return "(!" + x + " | " + y + ")";
-		case tau::bf_gt:   case tau::bf_nlteq: return "(" + x + " & !" + y + ")";
-		case tau::bf_gteq: case tau::bf_nlt:   return "(" + x + " | !" + y + ")";
-		default: return std::nullopt;
+		if (op.children_size() == 2) {
+			TAU_TRY(auto x, bit_term<node>(op.first(), b));
+			TAU_TRY(auto y, bit_term<node>(op.second(), b));
+			switch (nt) {
+			case tau::bf_eq:
+				return r.with_value("(" + x + " <-> " + y + ")");
+			case tau::bf_neq: return r.with_value("!(" + x + " <-> " + y + ")");
+			case tau::bf_lt: case tau::bf_ngteq:
+				return r.with_value("(!" + x + " & " + y + ")");
+			case tau::bf_lteq: case tau::bf_ngt:
+				return r.with_value("(!" + x + " | " + y + ")");
+			case tau::bf_gt: case tau::bf_nlteq:
+				return r.with_value("(" + x + " & !" + y + ")");
+			case tau::bf_gteq: case tau::bf_nlt:
+				return r.with_value("(" + x + " | !" + y + ")");
+			default: break;
+			}
 		}
-	}();
-	if (!f) return r.with_error(code::unsupported_operation,
+	}
+	return r.with_error(code::unsupported_operation,
 		"the AIGER export takes comparisons of bits only",
 		{{label::value, truncate_for_message(TAU_TO_STR(atom))}});
-	return r.with_value(*f);
 }
 
 // Both the output filter and the player read ASCII AIGER. Check each
@@ -371,11 +358,11 @@ result<bool> bit_formula(tref n, const std::function<size_t(tref)>& bit_of,
 	result<bool> r;
 	const auto& t = tau::get(n);
 	if (!t.has_child()) return r.with_value(false);
-	auto add = [&out](kind k, size_t ap, size_t lhs, size_t rhs) {
-		out.nodes.push_back({ k, ap, lhs, rhs });
+	auto add = [&out](kind k, size_t lhs = 0, size_t rhs = 0) {
+		out.nodes.push_back({ k, 0, lhs, rhs });
 		return out.nodes.size() - 1;
 	};
-	std::vector<size_t> of;
+	size_t of[2] = {};
 	const auto op = t[0].get_type();
 	const bool two = op == tau::bf_and || op == tau::bf_eq
 		|| op == tau::bf_neq || op == tau::wff_and;
@@ -386,37 +373,37 @@ result<bool> bit_formula(tref n, const std::function<size_t(tref)>& bit_of,
 			TAU_TRY(const bool known, bit_formula<node>(t[0].child(i),
 				bit_of, out));
 			if (!known) return r.with_value(false);
-			of.push_back(out.nodes.size() - 1);
+			of[i] = out.nodes.size() - 1;
 		}
 	}
 	switch (op) {
 	case tau::variable:
 		if (!tau::get(t.first()).child_is(tau::io_var))
 			return r.with_value(false);
-		add(kind::ap, bit_of(t.first()), 0, 0);
+		out.nodes.push_back({ kind::ap, bit_of(t.first()) });
 		break;
-	case tau::bf_t: case tau::wff_t: add(kind::tt, 0, 0, 0); break;
-	case tau::bf_f: case tau::wff_f: add(kind::ff, 0, 0, 0); break;
+	case tau::bf_t: case tau::wff_t: add(kind::tt); break;
+	case tau::bf_f: case tau::wff_f: add(kind::ff); break;
 	case tau::ba_constant: {
 		TAU_TRY(const bool zero, decide_zero(t));
 		if (!zero) {
 			TAU_TRY(const bool one, decide_one(t));
 			if (!one) return r.with_value(false);
 		}
-		add(zero ? kind::ff : kind::tt, 0, 0, 0);
+		add(zero ? kind::ff : kind::tt);
 		break;
 	}
-	case tau::bf_neg: case tau::wff_neg: add(kind::neg, 0, of[0], 0); break;
+	case tau::bf_neg: case tau::wff_neg: add(kind::neg, of[0]); break;
 	case tau::bf_and: case tau::wff_and:
-		add(kind::conj, 0, of[0], of[1]);
+		add(kind::conj, of[0], of[1]);
 		break;
 	case tau::bf_eq: case tau::bf_neq: {
 		// differ: one of them holds, and not both
-		const size_t some = add(kind::disj, 0, of[0], of[1]);
-		const size_t both = add(kind::conj, 0, of[0], of[1]);
-		const size_t open = add(kind::neg, 0, both, 0);
-		const size_t differ = add(kind::conj, 0, some, open);
-		if (op == tau::bf_eq) add(kind::neg, 0, differ, 0);
+		const size_t some = add(kind::disj, of[0], of[1]);
+		const size_t both = add(kind::conj, of[0], of[1]);
+		const size_t open = add(kind::neg, both);
+		const size_t differ = add(kind::conj, some, open);
+		if (op == tau::bf_eq) add(kind::neg, differ);
 		break;
 	}
 	default: return r.with_value(false);
