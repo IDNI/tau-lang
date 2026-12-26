@@ -140,8 +140,7 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
 # reads 2147483646 steps back from step 2147483646 on, and the search after
 # that step asks 2147483648. Its literal stops at the parser, as the cases
 # above do. In range, a forward read and a lookback no longer reach the last
-# time point together: every statement starts at step 0, and a lookback
-# past 16384 steps is refused first (start_at_zero-deep_lookback_refused,
+# time point together (start_at_zero-deep_lookback_ends_at_the_time_limit,
 # o1[t+1073741823] = o1[t-1073741823]).
 add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
 	"sat always o1[t+2147483646]:bv[1] = o1[t]:bv[1]"

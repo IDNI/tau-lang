@@ -2387,12 +2387,9 @@ left: each comparison says itself whether the step it reads exists (see
    left open, see 7. A refusal names the read and the step. `always o1[t] = o1[t-1]` is
    refused: at step 0 its truth depends on the value chosen for
    `o1[t-1]`. Write `always ([t > 0] -> o1[t] = o1[t-1])`, or the forward
-   form `always o1[t+1] = o1[t]`. A statement that would be written out at
-   more than 16384 steps is refused before any is written (`sat always
-   o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]` too, time constraint
-   or not), and so is a formula whose last step written out, the lookback less 1
-   plus the furthest forward read, is past the last time point Tau
-   represents.
+   form `always o1[t+1] = o1[t]`. How far back a read goes is not limited. Only a
+   formula whose last step written out, the lookback less 1 plus the furthest
+   forward read, is past the last time point Tau represents is refused.
 3. **`always sometimes` and `sometimes always`** over a formula without
    temporal operators are accepted with any read in it: on infinite traces
    neither depends on finitely many steps. So

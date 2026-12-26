@@ -824,8 +824,7 @@ result<tref> start_at_step_zero(tref fm);
  * fixed step before step 0, a value of the past: so the formula at step 0
  * says of the past what it says of any step before, and formulas that are
  * equivalent stay so once started. An error for a formula the start is not
- * written out for (a capture beside a read back, a read further back than
- * zero_start_max_lookback): read from another step it would be another value.
+ * written out for (a capture beside a read back): read from another step it would be another value.
  * A formula read over finite traces is returned as it is: there each
  * comparison says itself whether the step it reads exists
  * (guard_reads_outside_trace).

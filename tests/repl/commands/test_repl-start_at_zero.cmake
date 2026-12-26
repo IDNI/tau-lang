@@ -801,17 +801,26 @@ add_repl_test(start_at_zero-negated_until_beside_read_back
 
 # ── a deep lookback ─────────────────────────────────────────────────────────
 
-# The start writes a statement out at each step before its lookback: a
-# lookback past the cap is refused at once, with a time constraint too,
-# never after a billion instances.
-add_repl_test(start_at_zero-deep_lookback_refused
+# How far back a read goes is limited by the time and memory of the command alone.
+# The steps before a far guard are passed at once, and those where a sample is
+# missing are read one by one, under the time limit.
+add_repl_test(start_at_zero-deep_lookback_under_a_guard
+	"sat always ([t > 16999] -> o1[t]:bv[1] = o1[t-17000]:bv[1])"
+	"%1: T[\r\n]" FAIL_REGEX "not supported|%1: F" TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_of_a_sometimes
+	"sat sometimes ([t > 19999] && o1[t]:bv[1] = o1[t-20000]:bv[1])"
+	"%1: T[\r\n]" FAIL_REGEX "not supported|%1: F" TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_that_cannot_be_met
+	"sat always ([t > 16999] -> o1[t]:bv[1] = o1[t-17000]:bv[1] && o1[t]:bv[1] != o1[t-17000]:bv[1])"
+	"%1: F[\r\n]" FAIL_REGEX "not supported|%1: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_without_a_sample_is_refused
+	"run 1 steps always o1[t]:bv[1] = o1[t-17000]:bv[1]"
+	"the read o1\\[t-17000\\][^ ]* at step 0 is a read before step 0"
+	TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_ends_at_the_time_limit
 	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
-	"a read 1073741823 steps before the current step is not supported"
-	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
-add_repl_test(start_at_zero-deep_lookback_refused_covered
-	"sat always ([t > 1073741822] -> o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1])"
-	"a read 1073741823 steps before the current step is not supported"
-	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
+	"time limit reached" FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv
+	FLAGS --time-limit 5)
 # A thousand steps back are written out as one statement, in time: valid
 # fixes each comparison read at a step before its lookback to F, and the
 # formula, F for that choice, is refused naming the reads.

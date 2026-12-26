@@ -74,9 +74,10 @@ an always part is computed from step K on, `transform_to_execution`):
 over the first K steps in the same way, and each operator goes on from step K. The
 alternative was to teach the start to every engine: two fixpoint searches, the
 temporal pipeline, the data game, the interpreter and code generation. One pass is
-one place to be right. The cost is a longer formula when K is large, so more than
-16384 steps are refused for a statement that is written out. `always sometimes o1[t] =
-o1[t-20000]` is not. `valid` decides the negation of its formula, so the pass starts
+one place to be right. The cost is a longer formula when K is large. A stretch of steps
+at which the time constraints alone make the statement true, as those before a far
+guard, is passed at once (`at_first_steps`), and the limits of the command are read at
+each step that is written. `valid` decides the negation of its formula, so the pass starts
 that one, with the negation moved into its statements, and negates the result back.
 
 **A verdict needs at most two questions, a run needs the formula itself.** Every open
@@ -282,8 +283,7 @@ chooses, over finite traces as over infinite ones.
 - The engine starts all `always` statements of a formula together, at the deepest look
   back among them, so those that cannot be delayed alone are delayed by one amount, the
   furthest read ahead among them. That is left for a specification with a call that has
-  no text or with a capture, one with a quantifier over a temporal operator, one whose
-  reads ahead and back pass 16384 steps together, which the start does not write out, and
+  no text or with a capture, one with a quantifier over a temporal operator, and
   one where a since or a trigger that reads ahead stands in another statement or under a
   connective: it would range over the steps the delay adds.
 - A since or a trigger outside every statement is asked at step 0 only. One that reads

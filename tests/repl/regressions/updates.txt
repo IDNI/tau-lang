@@ -5585,3 +5585,14 @@ played_side_that_can_no_longer_go_on
 	> F
 	> F
 	> F
+
+# No step the starred read asks for exists while the run is this young, so the
+# comparison is true, and o1 has to be 1.
+a_starred_read_far_back_in_an_update
+	right o1 0 1 1
+	> i0 : tau := in console
+	> o1 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G (o1[t-17000*]:bv[1] = 0 -> o1[t]:bv[1] = 1)
+	> F
+	> F
