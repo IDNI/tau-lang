@@ -182,6 +182,14 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 	return r.with_value(res);
 }
 
+// Only always and sometimes participate in merging temporal units.
+template <NodeType node>
+inline bool binary_temporal_operator(size_t nt) {
+	using tau = tree<node>;
+	return nt == tau::wff_until || nt == tau::wff_release || nt == tau::wff_weak_until
+		|| nt == tau::wff_since || nt == tau::wff_trigger;
+}
+
 /** @internal @copydoc scope_temporal_layer @endinternal */
 template <NodeType node>
 result<tref> scope_temporal_layer(tref fm) {
@@ -191,9 +199,7 @@ result<tref> scope_temporal_layer(tref fm) {
 	tref res = fm;
 	// An LTL operator keeps its own temporal scope.
 	if (!may_read_time<node>(fm) && !tau::get(fm).find_top([](tref n) {
-		return is_temporal_quantifier<node>(n)
-			&& !tau::get(n).is(tau::wff_always)
-			&& !tau::get(n).is(tau::wff_sometimes); }))
+		return binary_temporal_operator<node>(tau::get(n).value.nt); }))
 	{
 		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
 		res = drop_temporal_wrappers<node>(fm);
@@ -601,15 +607,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	// formula with no temporal operator is one clause body.
 	TAU_TRY(fm, scope_temporal_layer<node>(fm));
 	LOG_DEBUG << "Temporal layer scoped: " << LOG_FM(fm);
-	// Full LTL operators manage their own temporal scope (kept in sync
-	// with is_temporal_quantifier).
 	auto is_ltl_op_node = [](tref n) {
-		const auto& t = tree<node>::get(n);
-		if (!t.has_child()) return false;
-		auto nt = t[0].value.nt;
-		return nt == tree<node>::wff_until
-		    || nt == tree<node>::wff_release || nt == tree<node>::wff_weak_until
-		    || nt == tree<node>::wff_since || nt == tree<node>::wff_trigger;
+		const auto& t = tau::get(n);
+		return t.has_child() && binary_temporal_operator<node>(t[0].value.nt);
 	};
 	const bool had_ltl = tau::get(fm).find_top(is_ltl_op_node) != nullptr;
 	if (had_ltl) {
@@ -1068,32 +1068,15 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 	if (!n) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	// LTL formulas are routed to is_ltl_aba_realizable; don't reject them here.
-	auto is_ltl_op = [](tref x) {
+	const auto& fm = tau::get(n);
+	if (fm.find_top([](tref x) {
 		const auto& t = tau::get(x);
-		if (!t.has_child()) return false;
-		auto nt = t[0].value.nt;
-		return nt == tau::wff_sometimes || nt == tau::wff_until
-		    || nt == tau::wff_release || nt == tau::wff_weak_until
-		    || nt == tau::wff_since || nt == tau::wff_trigger;
-	};
-	bool ok = true;
-	if (!tau::get(n).find_top(is_ltl_op)) {
-		const auto& fm = tau::get(n);
-		if (is<node>(fm.first(), tau::wff_always)) {
-			// check that there is no wff_always or wff_sometimes in the subtree
-			if (fm[0][0].find_top(is<node, tau::wff_always>))
-				ok = false;
-			else if (fm[0][0].find_top(is<node, tau::wff_sometimes>))
-				ok = false;
-		} else {
-			if (fm.find_top(is<node, tau::wff_always>))
-				ok = false;
-			else if (fm.find_top(is<node, tau::wff_sometimes>))
-				ok = false;
-		}
-	}
-	return r.with_assert_check_value(ok);
+		return t.has_child() && (t[0].value.nt == tau::wff_sometimes
+			|| binary_temporal_operator<node>(t[0].value.nt));
+	})) return r.with_assert_check_value(true);
+	const auto& body = fm.child_is(tau::wff_always) ? fm[0][0] : fm;
+	return r.with_assert_check_value(!body.find_top(is<node, tau::wff_always>)
+		&& !body.find_top(is<node, tau::wff_sometimes>));
 }
 
 /**
