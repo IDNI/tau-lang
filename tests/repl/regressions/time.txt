@@ -1508,10 +1508,19 @@ starred_read_beside_a_plain_one_that_decides_is_refused
 	> realizable G (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1)
 
 # o1 = 0 and o2 = i1 at every step meets both. The start of the rule of o1 is a time
-# constraint, so the rule of o2 does not have to remember 48 steps.
+# constraint, so the rule of o2 does not have to remember 48 steps. The run is asked below.
 rule_that_reads_far_ahead_beside_another
+	unplayed
 	right T
 	> realizable G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
+
+run_of_a_rule_that_reads_far_ahead_beside_another
+	open
+	flags --time-limit 5
+	right o2 1 0 1
+	input i1 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
 
 # The rule leaves o1[0] free, so its normal form is not `always o1[t] = 0`.
 normal_form_says_where_a_rule_that_reads_ahead_starts
@@ -1813,9 +1822,18 @@ value_of_the_step_is_one_value
 	> realizable G ([t >= 1] -> (a[1] = 1 && b[t] = 0 -> o[t] = 1)) && G ([t >= 1] -> (b[t-1] = 0 && a[1] = 0 -> o[t] = 0))
 
 # From step 4 on the inner goal is still to come: it is met at a later step as well.
+# The run is asked below.
 sometimes_from_a_step_on_of_a_sometimes
+	unplayed
 	right T
 	> sat F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
+
+run_of_a_product_over_five_steps_from_a_step_on
+	open
+	flags --time-limit 5
+	right ends
+	right no time limit reached
+	> run 3 steps F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
 
 # o1 and o2 are 1 at two steps, and never at one.
 sometimes_of_two_sometimes_that_never_meet
