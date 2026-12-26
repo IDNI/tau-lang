@@ -1870,3 +1870,13 @@ value_that_an_inner_quantifier_would_capture_over_sbf
 value_that_no_inner_quantifier_captures
 	right T
 	> sat G (ex y:bv[1] ((ex x:bv[1] (x = y && (all z:bv[1] x = y))) && o1[t]:bv[1] = 0 && o2[t+1]:bv[1] = 0))
+
+# Reads 16,385 steps on both sides of a step: a constant output meets it.
+reads_far_ahead_and_far_back_in_one_equation
+	right T
+	> sat always ([t > 16384] -> o1[t+16385]:bv[1] = o1[t-16385]:bv[1])
+
+# One fixed step for each rule: the time grew twofold with each of them.
+thirty_fixed_steps_that_each_read_an_input
+	right T
+	> sat always (([t = 0] -> o1[t]:sbf = i1[0]:sbf) && ([t = 1] -> o1[t]:sbf = i1[1]:sbf) && ([t = 2] -> o1[t]:sbf = i1[2]:sbf) && ([t = 3] -> o1[t]:sbf = i1[3]:sbf) && ([t = 4] -> o1[t]:sbf = i1[4]:sbf) && ([t = 5] -> o1[t]:sbf = i1[5]:sbf) && ([t = 6] -> o1[t]:sbf = i1[6]:sbf) && ([t = 7] -> o1[t]:sbf = i1[7]:sbf) && ([t = 8] -> o1[t]:sbf = i1[8]:sbf) && ([t = 9] -> o1[t]:sbf = i1[9]:sbf) && ([t = 10] -> o1[t]:sbf = i1[10]:sbf) && ([t = 11] -> o1[t]:sbf = i1[11]:sbf) && ([t = 12] -> o1[t]:sbf = i1[12]:sbf) && ([t = 13] -> o1[t]:sbf = i1[13]:sbf) && ([t = 14] -> o1[t]:sbf = i1[14]:sbf) && ([t = 15] -> o1[t]:sbf = i1[15]:sbf) && ([t = 16] -> o1[t]:sbf = i1[16]:sbf) && ([t = 17] -> o1[t]:sbf = i1[17]:sbf) && ([t = 18] -> o1[t]:sbf = i1[18]:sbf) && ([t = 19] -> o1[t]:sbf = i1[19]:sbf) && ([t = 20] -> o1[t]:sbf = i1[20]:sbf) && ([t = 21] -> o1[t]:sbf = i1[21]:sbf) && ([t = 22] -> o1[t]:sbf = i1[22]:sbf) && ([t = 23] -> o1[t]:sbf = i1[23]:sbf) && ([t = 24] -> o1[t]:sbf = i1[24]:sbf) && ([t = 25] -> o1[t]:sbf = i1[25]:sbf) && ([t = 26] -> o1[t]:sbf = i1[26]:sbf) && ([t = 27] -> o1[t]:sbf = i1[27]:sbf) && ([t = 28] -> o1[t]:sbf = i1[28]:sbf) && ([t = 29] -> o1[t]:sbf = i1[29]:sbf))

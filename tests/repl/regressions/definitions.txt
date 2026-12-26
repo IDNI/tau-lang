@@ -4185,3 +4185,31 @@ local_constant_type_does_not_reach_the_next_command
 predicate_replaces_a_function_on_one_line
 	right T
 	> p(x:sbf):sbf := x. p(y:sbf) := y = 0. sat p(0:sbf)
+
+# The command has a k(x) of its own beside the stored k[n](x): a call without an
+# index means the later one, and k[1] stays callable.
+recurrence_beside_a_definition_of_the_command_with_its_name
+	right T
+	> k[0](y:sbf) := T. k[n](y:sbf) := k[n-1](y)
+	> sat k(y:sbf) := F. !k(0:sbf) && k[1](0:sbf)
+
+# h(x,x,x) speaks of three equal arguments only.
+definition_with_a_repeated_parameter_leaves_the_others
+	right T
+	> h(x,x,x) := F. h(x,y,z) := T. valid all a h(a,0,1)
+
+# The stored h calls Tau's neg; the neg of the constant counts for it.
+operation_defined_in_a_constant_counts_for_a_stored_definition
+	right T
+	> h(x:bv[8]) := neg(x) = {3}:bv[8]
+	> sat { neg(x:bv[8]):bv[8] := x. h({3}:bv[8]) }:tau != 0
+
+definition_that_comes_back_through_a_constant_in_one_command
+	right refused
+	> sat p(x:tau) := x = { G p(0) }:tau. p({F}:tau)
+
+# The numbers have no type, so no rule can count down to the first case.
+untyped_countdown_to_a_read_before_step_0
+	open
+	right refused
+	> a(x,x) := o1[t-1]. a(x,y) := a(x-1,y). sat G (a(2,0) = a(2,0))
