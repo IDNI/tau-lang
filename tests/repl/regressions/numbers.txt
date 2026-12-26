@@ -1445,7 +1445,7 @@ overflow_warning_prints_no_verdict_of_its_own
 	right text the inputs can force it on every controller
 	right no UNREALIZABLE
 	> set ltl-fixpoint-route off
-	> realizable G (o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> realizable (o2[t]:bv[4] = 0) U (o1[t]:bv[4] = {5}:bv[4] / i1[t]:bv[4])
 
 # There is no input, and nothing forces the case but the specification.
 overflow_warning_where_every_run_divides_by_zero
