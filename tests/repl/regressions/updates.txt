@@ -3337,14 +3337,26 @@ update_that_repeats_the_rule_is_not_called_an_update
 	> F
 	> F
 
-# With the update or without it, the rule of o1 goes on.
+# Passing a rule to u does not require deciding it. The rule of o1
+# goes on, including the step that writes the undecided update.
 update_that_is_not_decided_leaves_the_run_going
-	open
-	right text o1\[2\] := 1
+	right o1 1 1 1
+	right no Updated specification
 	> i1:tau := in console
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
 	> G(all x:sbf F(o3[t]:sbf = x))
 	> F
+	> F
+
+# Refusing the second row consumes that row alone. The replacement
+# written at step 2 first requires 0 at step 3.
+undecided_update_leaves_the_next_update_at_its_own_step
+	right o1 1 1 1 0
+	> i1:tau := in console
+	> run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
+	> F
+	> G(all x:sbf F(o3[t]:sbf = x))
+	> G(o1[t]:sbf = 0)
 	> F
 
 # The second goal begins at step 2, whatever o2 was at step 1. A run may meet it

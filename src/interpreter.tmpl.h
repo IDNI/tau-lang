@@ -4217,12 +4217,10 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	output_prefer_constants_scope<node> prefer_values(
 		std::move(preferred_points));
 
-	// A tau value read on a stream whose values flow into the update
-	// stream u (update_carrying_streams) is an update the run carries
-	// when it reads a step before the one it is read at
-	// (tau_ba::run_update): the step reads it by its normalization alone,
-	// writes it to u as it is, and the revision decides it with the run's
-	// steps. Any other tau value is decided from step 0.
+	// A step can pass a rule to u without deciding whether it has a
+	// program. For one that needs earlier steps, or whose decision is
+	// open, carry its normal form (tau_ba::run_update). The revision
+	// can refuse it without losing the step that wrote it.
 	std::optional<std::set<std::string>> carriers;
 	auto carried = [&](tref var, tref value) -> tref {
 		if constexpr (!pack_has_tau_ba_v<node>) return value;
@@ -4235,7 +4233,25 @@ interpreter<node>::take_step_(const assignment<node>& values,
 				update_carrying_streams<node>(current_spec_fm());
 			if (!carriers->contains(get_var_name<node>(tau::trim(var))))
 				return value;
-			auto marked = node::ba::as_run_update(c.get_ba_constant());
+			const auto constant = c.get_ba_constant_shared();
+			auto marked = node::ba::as_run_update(*constant);
+			// A quantifier that stays over time may still have a
+			// verdict from the rest of the formula. Keep that verdict
+			// whenever ordinary normalization succeeds.
+			if (!marked) std::visit([&](const auto& x) {
+				using BA = std::decay_t<decltype(x)>;
+				if constexpr (is_tau_ba_v<BA>) {
+					auto open = [](tref fm) {
+						return fm && tau::get(fm).find_top(
+							is_quantifier_kept_over_time<node>); };
+					if (x.run_update || !x.nso_rr.main) return;
+					if (!open(x.nso_rr.main->get()) && std::ranges::none_of(
+						x.nso_rr.rec_relations, [&](const auto& rule) {
+							return open(rule.second->get()); })) return;
+					if (!normalize_ba<node>(value).has_value())
+						marked.emplace(std::in_place_type<BA>, x, true);
+				}
+			}, *constant);
 			if (!marked) return value;
 			LOG_DEBUG << "An update the run carries: " << LOG_FM(var);
 			return build_bf_ba_constant<node>(*marked,
