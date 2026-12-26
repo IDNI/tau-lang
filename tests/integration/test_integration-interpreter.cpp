@@ -1692,19 +1692,12 @@ TEST_SUITE("with inputs and outputs") {
 
 }
 
-// A step over tau values chooses an output by testing which of its
-// candidate parts overlap. Of two values that are one formula over parameters
-// each, that is decided on their atoms, with no intersection built. A value
-// that is a union or a complement stays an expression, and its tests build
-// the intersection.
 TEST_SUITE("overlap tests of tau values") {
 
-	struct run_result {
-		strings out;
-		size_t built, decided, disagreements;
-	};
-
-	static run_result run_steps(const strings& inputs, bool check) {
+	// Once the input and previous output are known, one output remains.
+	// The search for its first admissible value needs no solver witness.
+	TEST_CASE("a run excludes its previous tau output") {
+		const strings inputs{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
 		auto spec = spec_or_fail("always ([t > 0] -> (o1[t] != o1[t-1] "
 			"&& o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])).");
 		io_context<node_t> ctx;
@@ -1712,14 +1705,11 @@ TEST_SUITE("overlap tests of tau values") {
 			std::make_shared<vector_input_stream>(inputs));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
-		check_overlap_bdd = check;
-		overlap_intersections_built = overlap_bdd_decisions
-			= overlap_bdd_disagreements = 0;
-		auto maybe_i = run<node_t>(spec, ctx, inputs.size() + 1);
-		check_overlap_bdd = false;
-		CHECK( maybe_i.has_value() );
-		return { o1->get_values(), overlap_intersections_built,
-			overlap_bdd_decisions, overlap_bdd_disagreements };
+		REQUIRE( run<node_t>(spec, ctx, inputs.size() + 1).has_value() );
+		const auto out = o1->get_values();
+		REQUIRE( out.size() == 4 );
+		for (size_t i = 1; i < out.size(); ++i)
+			CHECK( out[i] != out[i - 1] );
 	}
 
 	TEST_CASE("a splitter may change between two temporal witnesses") {
@@ -1746,29 +1736,32 @@ TEST_SUITE("overlap tests of tau values") {
 			other).has_value());
 	}
 
-	TEST_CASE("the overlap tests of a run are decided on atoms where they can be") {
-		const strings in{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
-		auto r = run_steps(in, false);
-		CHECK( r.out.size() == 4 );
-		CHECK( r.decided > 0 );
-		// each step differs from the one before it
-		for (size_t i = 1; i < r.out.size(); ++i)
-			CHECK( r.out[i] != r.out[i - 1] );
-	}
-
-	// Decided both ways, the answers agree; the tests decided on atoms are
-	// among those built.
+	// Ask for a witness directly, with the same reading of tau values as
+	// in a step. Each A is nonempty, so x = 1 meets every x & A != 0.
 	TEST_CASE("the atoms decide as the built intersections do") {
+		run_values_scope step;
+		const solver_options options{
+			.splitter_one = node_t::ba::splitter_one(tau_type<node_t>()),
+			.type_id = tau_type_id<node_t>() };
 		for (const strings& in : { strings{ "<:a1> != 0", "<:a2> != 0",
 				"<:a3> != 0" },
 			strings{ "<:a1> != 0", "<:a1> != 0", "<:a1> != 0" },
 			strings{ "<:a1> = 0", "<:a2> != 0 && <:a1> = 0",
 				"<:a2> = 0 || <:a3> != 0" } })
 		{
-			auto r = run_steps(in, true);
-			CHECK( r.disagreements == 0 );
-			CHECK( r.built >= r.decided );
-			CHECK( r.decided > 0 );
+			inequality_system<node_t> rows;
+			for (const auto& a : in)
+				rows.insert(spec_or_fail(("o1[t]:tau & {" + a + "}:tau != 0.").c_str()));
+			overlap_intersections_built = overlap_bdd_decisions
+				= overlap_bdd_disagreements = 0;
+			check_overlap_bdd = true;
+			auto witness = solve_inequality_system_atomless<node_t>(rows, options);
+			check_overlap_bdd = false;
+			REQUIRE( witness.has_value() );
+			CHECK( witness.value().has_value() );
+			CHECK( overlap_bdd_decisions > 0 );
+			CHECK( overlap_intersections_built >= overlap_bdd_decisions );
+			CHECK( overlap_bdd_disagreements == 0 );
 		}
 	}
 }
