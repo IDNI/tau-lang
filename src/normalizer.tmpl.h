@@ -3419,27 +3419,25 @@ struct index_relation {
 	// Whether the calls that the rules can make lead from @p start into a circle.
 	// @p done holds the calls known to lead into none; a call that the walk
 	// is below has false there.
-	bool circle_from(const state_t& start, std::map<state_t, bool>& done) const {
-		std::vector<std::pair<state_t, std::vector<state_t>>> path;
-		auto enter = [&](const state_t& s) {
-			check_limits();
-			done.emplace(s, false);
-			path.emplace_back(s, calls_of(s));
-		};
-		if (!done.contains(start)) enter(start);
-		while (!path.empty()) {
-			auto& [at, todo] = path.back();
-			if (todo.empty()) {
-				done[at] = true;
+	bool circle_from(state_t start, std::map<state_t, bool>& done) const {
+		// The map owns each state and keeps its completion flag stable.
+		struct level { bool* finished; std::vector<state_t> todo; };
+		std::vector<level> path;
+		for (;;) {
+			auto [it, fresh] = done.try_emplace(std::move(start), false);
+			if (fresh) {
+				check_limits();
+				path.push_back({ &it->second, calls_of(it->first) });
+			} else if (!it->second) return true;
+			while (!path.empty() && path.back().todo.empty()) {
+				*path.back().finished = true;
 				path.pop_back();
-				continue;
 			}
-			const state_t s = std::move(todo.back());
+			if (path.empty()) return false;
+			auto& todo = path.back().todo;
+			start = std::move(todo.back());
 			todo.pop_back();
-			if (auto it = done.find(s); it == done.end()) enter(s);
-			else if (!it->second) return true;
 		}
-		return false;
 	}
 };
 
@@ -3518,7 +3516,7 @@ bool calls_can_come_back(const rr<node>& defs) {
 				return i.kind == call_index::number; }))
 					for (const call_index& i : at)
 						start.second.push_back(i.value);
-			return relation.circle_from(start, done);
+			return relation.circle_from(std::move(start), done);
 		});
 }
 
