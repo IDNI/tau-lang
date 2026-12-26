@@ -1897,6 +1897,17 @@ static tref specialize_fixed_block_parameters(tref fm,
 	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
 }
 
+inline std::string_view extreme_message(bool maximum, bool gave_up) {
+	if (gave_up) return maximum ? messages::no_maximum_found : messages::no_minimum_found;
+	return maximum ? messages::no_greatest_solution : messages::no_least_solution;
+}
+
+inline std::string unbounded_rival_message(bool maximum, bool gave_up) {
+	return std::string(extreme_message(maximum, gave_up))
+		+ (maximum ? ": a solution is not below the only candidate"
+			: ": a solution is not above the only candidate");
+}
+
 // A variable absent on a path takes the endpoint used in comparisons.
 // Captures are existential and never coordinates of the answer.
 template <NodeType node>
@@ -2063,14 +2074,10 @@ result<solution<node>> solve_parameter_form(tref form,
 		return r.with_value(std::move(model));
 	if (!other.has_value()) return other;
 	if (one_type)
-		return r.with_error(code::solver_error, std::string(maximum
-			? messages::no_maximum_found : messages::no_minimum_found)
+		return r.with_error(code::solver_error, std::string(extreme_message(maximum, true))
 			+ ": the solver of the type orders the variables, and a "
 			"constant read inside a block is solved before them");
-	return r.with_error(code::solver_error, std::string(maximum
-		? messages::no_greatest_solution : messages::no_least_solution)
-		+ (maximum ? ": a solution is not below the only candidate"
-			: ": a solution is not above the only candidate"));
+	return r.with_error(code::solver_error, unbounded_rival_message(maximum, false));
 }
 
 template <NodeType node>
@@ -2653,46 +2660,37 @@ static trefs arithmetic_extreme_order(tref form, const solver_options& options) 
 	return ordered;
 }
 
-// The entry point (below): solve_paths, and in minimum and maximum mode the
-// check of the extreme against the whole formula.
-template <NodeType node>
-result<solution<node>> solve_form(tref form, solver_options options);
-
-// Whether every failure in @p rep, one no_extreme_reason reads, proves
-// that there is no least or greatest solution (no_least_solution,
-// no_greatest_solution), and is no give-up of a search that found none
-// (no_minimum_found, no_maximum_found).
-inline bool no_extreme_proven(const report& rep) {
-	for (const auto& n : rep.nodes()) {
-		if (!diag::is_error(n.tag)) continue;
-		const std::string text(rep.str(n.key));
-		if (!text.starts_with(messages::no_least_solution)
-			&& !text.starts_with(messages::no_greatest_solution))
-				return false;
-	}
-	return true;
-}
-
-// Whether the failure @p rep says only that solutions exist with no
-// least or greatest one, or that none was found, and if so the reason it
-// gives after the message (no_extreme_proven tells the two apart).
-inline std::optional<std::string> no_extreme_reason(const report& rep) {
+// Only errors of these four forms say there are solutions. Keep the
+// first explanation, but a give-up anywhere prevents a proof.
+inline std::optional<std::string> no_extreme_reason(const report& rep,
+	bool* gave_up = nullptr)
+{
 	std::optional<std::string> reason;
 	for (const auto& n : rep.nodes()) {
 		if (!diag::is_error(n.tag)) continue;
 		if (n.tag != code::solver_error) return std::nullopt;
-		const std::string text(rep.str(n.key));
-		std::optional<std::string> rest;
-		for (std::string_view m : { messages::no_minimum_found,
-			messages::no_maximum_found, messages::no_least_solution,
-			messages::no_greatest_solution })
-			if (text.starts_with(m)) rest = text.substr(m.size());
-		if (!rest) return std::nullopt;
-		if (auto v = node_attr_text(rep, n, label::value))
-			*rest += " (" + *v + ")";
-		if (!reason) reason = std::move(rest);
+		const std::string_view text = rep.str(n.key);
+		std::string_view prefix;
+		for (bool unknown : { false, true })
+			for (bool maximum : { false, true })
+				if (auto m = extreme_message(maximum, unknown); text.starts_with(m)) {
+					prefix = m;
+					if (unknown && gave_up) *gave_up = true;
+				}
+		if (prefix.empty()) return std::nullopt;
+		if (reason) continue;
+		reason.emplace(text.substr(prefix.size()));
+		if (auto v = node_attr_text(rep, n, label::value)) *reason += " (" + *v + ")";
 	}
 	return reason;
+}
+
+inline bool no_extreme_proven(const report& rep) {
+	return std::ranges::all_of(rep.nodes(), [&](const auto& n) {
+		return !diag::is_error(n.tag)
+			|| rep.str(n.key).starts_with(extreme_message(false, false))
+			|| rep.str(n.key).starts_with(extreme_message(true, false));
+	});
 }
 
 // The answer of solve_paths when no path gave a solution, in general mode,
@@ -2724,8 +2722,7 @@ result<solution<node>> answer_without_candidate(
 		return std::move(r);
 	}
 	if (found) return r.with_assert_check_error(code::solver_error,
-		mode == solver_mode::minimum ? messages::no_minimum_found
-			: messages::no_maximum_found);
+		extreme_message(mode != solver_mode::minimum, true));
 	LOG_DEBUG << "No path has a solution, the formula is unsat";
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
 }
@@ -2767,8 +2764,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	};
 	const bool maximum = options.mode == solver_mode::maximum;
 	auto no_extreme_of = [&](tref var, const trefs& free_vars) {
-		std::string said = std::string(maximum
-			? messages::no_greatest_solution : messages::no_least_solution)
+		std::string said = std::string(extreme_message(maximum, false))
 			+ ": nothing bounds the variable";
 		if (std::ranges::all_of(options.asked_points, point_coordinate)
 			&& std::ranges::all_of(free_vars, point_coordinate))
@@ -3025,11 +3021,10 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			}
 			using model = result<solution<node>>;
 			using failure = std::shared_ptr<model>;
-			enum class kind { value, fixed, empty, lacking, gave_up, open };
 			struct answer {
-				kind k = kind::value;
-				solution<node> sol;
-				failure why;
+				// Empty, a model, an undecided part, or a reason for no extreme.
+				std::variant<std::monostate, solution<node>, failure, std::string> value;
+				bool fixed = false, gave_up = false;
 			};
 			// A part that sets each of its variables to a constant, one
 			// equation each, has that assignment as its only solution,
@@ -3066,7 +3061,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			std::map<std::pair<size_t, tref>, answer> part_answers;
 			std::vector<live_path> live;
 			std::vector<std::pair<tref, failure>> open;
-			failure lacking;
+			const std::string* lacking = nullptr;
 			bool gave_up = false;
 			for (auto& pc : split_paths) {
 				if (pc.untyped) {
@@ -3084,7 +3079,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				// gave up. Only count failures after all parts are known.
 				live_path lp;
 				bool empty = false, path_gave_up = false;
-				failure path_open, path_lacking;
+				failure path_open;
+				const std::string* path_lacking = nullptr;
 				for (size_t i = 0; i < groups.size(); ++i) {
 					const auto& gr = groups[i];
 					auto it = atoms.find(gr.key);
@@ -3096,34 +3092,32 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						auto fixed = it == atoms.end() ? std::nullopt
 							: fixed_part(it->second, gr.asked);
 						if (fixed) {
-							a.sol = std::move(*fixed);
-							a.k = kind::fixed;
+							a.value = std::move(*fixed);
+							a.fixed = true;
 						} else {
 							solver_options one = any;
 							one.mode = options.mode;
 							one.asked_points = gr.asked;
 							one.one_group = true;
 							auto e = solve<node>(f, std::move(one));
-							if (e.has_value()) a.sol = std::move(e).value();
-							else if (report_fails_only_with(e.report(), code::unsat))
-								a.k = kind::empty;
-							else {
-								a.k = !no_extreme_reason(e.report()) ? kind::open
-									: no_extreme_proven(e.report()) ? kind::lacking : kind::gave_up;
-								a.why = std::make_shared<model>(std::move(e));
+							if (e.has_value()) a.value = std::move(e).value();
+							else if (!report_fails_only_with(e.report(), code::unsat)) {
+								if (auto why = no_extreme_reason(e.report(), &a.gave_up))
+									a.value = std::move(*why);
+								else a.value = std::make_shared<model>(std::move(e));
 							}
 						}
 					}
-					if (a.k == kind::empty) { empty = true; break; }
-					if (a.k == kind::open) {
-						if (!path_open) path_open = a.why;
-					} else if (a.why) {
-						if (!path_lacking) path_lacking = a.why;
-						path_gave_up |= a.k == kind::gave_up;
-					}
-					lp.parts.push_back({ i, f, a.k == kind::fixed });
-					for (const auto& [var, value] : a.sol)
-						lp.cand.insert_or_assign(var, value);
+					if (auto sol = std::get_if<solution<node>>(&a.value)) {
+						for (const auto& [var, value] : *sol)
+							lp.cand.insert_or_assign(var, value);
+					} else if (auto why = std::get_if<failure>(&a.value)) {
+						if (!path_open) path_open = *why;
+					} else if (auto reason = std::get_if<std::string>(&a.value)) {
+						if (!path_lacking) path_lacking = reason;
+						path_gave_up |= a.gave_up;
+					} else { empty = true; break; }
+					lp.parts.push_back({ i, f, a.fixed });
 				}
 				if (empty) continue;
 				gave_up |= path_gave_up;
@@ -3133,27 +3127,17 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				}
 				lp.has_extreme = !path_lacking;
 				if (path_lacking) {
-					if (!lacking) lacking = std::move(path_lacking);
+					if (!lacking) lacking = path_lacking;
 				} else {
 					TAU_TRY(bool better, improves(lp.cand));
 					if (better) extreme = lp.cand;
 				}
 				live.push_back(std::move(lp));
 			}
-			// A proof that there is no extreme solution, worded as one
-			// only when no part of a path with solutions gave up: a
-			// part that gave up may hold the extreme.
-			auto no_extreme = [&](const std::string& why) {
-				return r.with_error(code::solver_error, std::string(maximum
-					? (gave_up ? messages::no_maximum_found
-						: messages::no_greatest_solution)
-					: (gave_up ? messages::no_minimum_found
-						: messages::no_least_solution)) + why);
-			};
 			if (!extreme) {
 				if (!open.empty()) return std::move(*open.front().second);
-				if (lacking)
-					return no_extreme(*no_extreme_reason(lacking->report()));
+				if (lacking) return r.with_error(code::solver_error,
+					std::string(extreme_message(maximum, gave_up)) + *lacking);
 				return r.with_assert_check_error(code::unsat,
 					messages::no_solution_found);
 			}
@@ -3177,6 +3161,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			}
 			// Only the first undecided check of a known nonempty path
 			// can answer. Open paths below retain their own failures.
+			enum class kind { value, empty, open };
 			std::map<tref, kind> rivals;
 			failure uncertain;
 			auto rival = [&](tref f, const trefs& b) {
@@ -3225,9 +3210,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			for (const auto& [path, why] : open)
 				if (rival(path, all_bounds) != kind::empty && !still_open) still_open = why;
 			if (still_open) return std::move(*still_open);
-			if (beyond) return no_extreme(maximum
-				? ": a solution is not below the only candidate"
-				: ": a solution is not above the only candidate");
+			if (beyond) return r.with_error(code::solver_error,
+				unbounded_rival_message(maximum, gave_up));
 			if (uncertain) return std::move(*uncertain);
 			if (whole_extreme) *whole_extreme = true;
 			return r.with_assert_check_value(std::move(*extreme));
