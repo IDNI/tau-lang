@@ -1034,11 +1034,115 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_ex(ref x, const trefs& v,
 			bdd_ex(child(x, false), v, i, memo))).first->second;
 }
 
+// If y separates L \\ H from H \\ L, then
+//   x H | x' L = (H | L) (x ^ y) | H L.
+// Any separating literal must be forced on every path of L \\ H. Try
+// the forced edges of one path and verify them on both whole functions.
+template<NodeType node>
+tref tau_term_bdd<node>::separator(ref h, ref l) {
+	using tau = tree<node>;
+	const ref on = bdd_and(l, bdd_not(h)), off = bdd_and(h, bdd_not(l));
+	if (on == F || off == F) return nullptr;
+	for (ref p = on; !leaf(p); ) {
+		const ref a = child(p, true), b = child(p, false);
+		const bool bit = a != F;
+		if (a == F || b == F) {
+			const tref y = get_var(p);
+			if (bdd_cofactor(off, y, bit) == F
+				&& bdd_cofactor(on, y, !bit) == F)
+				return bit ? get_var_term(p) : tau::build_bf_neg(get_var_term(p));
+		}
+		p = bit ? a : b;
+	}
+	return nullptr;
+}
+
+// Count decisions in the ordinary spelling only as far as the comparison
+// needs. Complementary cofactors contribute only the low branch.
+template<NodeType node>
+bool tau_term_bdd<node>::at_least(ref x, size_t count) {
+	refs todo{ x };
+	while (!todo.empty()) {
+		const ref p = todo.back();
+		todo.pop_back();
+		if (leaf(p)) continue;
+		if (--count == 0) return true;
+		const ref h = child(p, true), l = child(p, false);
+		if (h != bdd_not(l)) todo.push_back(h);
+		todo.push_back(l);
+	}
+	return false;
+}
+
+// An apply visits pairs of cofactor nodes. Bound the total work of
+// factoring by the input diagram, even when two orders interleave badly.
+template<NodeType node>
+bool tau_term_bdd<node>::pair_budget(ref h, ref l, size_t& left) {
+	using pair = std::array<ref, 2>;
+	std::unordered_set<pair> seen;
+	std::vector<pair> todo{ pair{ h, l } };
+	while (!todo.empty()) {
+		const auto [a, b] = todo.back();
+		todo.pop_back();
+		if (leaf(a) || leaf(b) || a == b || a == bdd_not(b)
+			|| !seen.insert({ a, b }).second) continue;
+		if (!left) return false;
+		--left;
+		const tref u = get_var(a), v = get_var(b);
+		const bool take_a = !less_then(v, u), take_b = !less_then(u, v);
+		for (bool bit : { false, true })
+			todo.push_back({ take_a ? child(a, bit) : a,
+				take_b ? child(b, bit) : b });
+	}
+	return true;
+}
+
+// The common factor of successive splits is written once. The remainder
+// lies below it, so each new difference goes inside the same product.
+template<NodeType node>
+tref tau_term_bdd<node>::factored_term(ref x, size_t type) {
+	using tau = tree<node>;
+	if (leaf(x) || leaf(child(x, true)) || leaf(child(x, false))
+		|| child(x, true) == bdd_not(child(x, false)) || !at_least(x, 64))
+		return nullptr;
+	size_t left = 0;
+	auto decision = [&](ref, bool is_leaf) { ++left; return !is_leaf; };
+	if (!visit_nodes(x, decision)) return nullptr;
+	left *= 4;
+	ref guard;
+	trefs differences;
+	for (ref p = x; p != F; ) {
+		if (leaf(p)) return nullptr;
+		const ref h = child(p, true), l = child(p, false);
+		if (!pair_budget(h, l, left)) return nullptr;
+		const ref join = bdd_or(h, l);
+		if (differences.empty()) guard = join;
+		else if (join != guard) return nullptr;
+		const tref y = separator(h, l);
+		if (!y) return nullptr;
+		differences.push_back(tau::build_bf_xor(get_var_term(p), y));
+		p = bdd_and(h, l);
+	}
+	// The guard must itself have a linear spelling.
+	for (ref g = guard; !leaf(g); ) {
+		const ref h = child(g, true), l = child(g, false);
+		if (!leaf(h) && !leaf(l) && h != bdd_not(l)) return nullptr;
+		g = leaf(l) ? h : l;
+	}
+	std::unordered_map<ref, tref> memo;
+	const tref r = tau::build_bf_and(to_tau_term(guard, type, memo),
+		tau::build_bf_or(differences, type));
+	// Each old decision prints at least one character. Never expand
+	// that text merely to find its length.
+	return at_least(x, tau::get(r).to_str().size() + 1) ? r : nullptr;
+}
+
 /** @internal @copydoc tau_term_bdd::to_tau_term(ref, size_t) @endinternal */
 template<NodeType node>
 tref tau_term_bdd<node>::to_tau_term(ref x, size_t term_type) {
 	std::unordered_map<ref, tref> memo;
-	const tref r = to_tau_term(x, term_type, memo);
+	tref r = factored_term(x, term_type);
+	if (!r) r = to_tau_term(x, term_type, memo);
 	// The spelling is the BDD's own term: a wrong ring sum would build back
 	// into another BDD.
 	DBG(assert(build_bdd(r) == x);)

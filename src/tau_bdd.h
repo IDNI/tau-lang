@@ -376,7 +376,8 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 * cofactors are complements (`f₁ = f₀′`), else `v·f₁ ∪ v′·f₀`; a leaf is
 	 * its term, `T` / `F` are `_1` / `_0` of the type. Memoised per
 	 * reference, so a shared node is spelled once; the construction hooks
-	 * fold `0` and `1`.
+	 * fold `0` and `1`. A common factor of successive cofactor pairs
+	 * can instead be spelled once with their separating literals.
 	 */
 	static tref to_tau_term(ref x, size_t term_type);
 
@@ -491,6 +492,10 @@ private:
 	/// The sort key of the `variable` node @p v, kept per node under
 	/// TAU_CACHE, since `less_then` runs at every apply step.
 	static sort_key sort_key_of(tref v);
+	static tref separator(ref h, ref l);
+	static bool at_least(ref x, size_t count);
+	static bool pair_budget(ref h, ref l, size_t& left);
+	static tref factored_term(ref x, size_t type);
 	// Memoised worker for to_tau_term(ref, size_t): shared BDD nodes are
 	// rebuilt once per top-level call instead of once per path.
 	static tref to_tau_term(ref x, size_t term_type,

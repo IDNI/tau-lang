@@ -764,7 +764,6 @@ quantifier_over_one_of_twelve_differences_leaves_a_short_text
 
 # (z & a) = b for eight pairs: b <= a, and the pairs agree where they meet.
 quantifier_over_eight_equations_leaves_a_short_text
-	open
 	right text %1: [^\n]*b8
 	right no %1: [^\n]*ex[ ]
 	right no b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2[^\n]*b2

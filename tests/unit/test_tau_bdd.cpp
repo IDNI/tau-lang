@@ -1938,3 +1938,17 @@ TEST_SUITE("Stored term diagrams") {
 		hbdd::U.insert(std::move(entry));
 	}
 }
+
+TEST_CASE("A shared condition on eight differences is spelled once") {
+	using bdd = tau_term_bdd<node_t>;
+	tau::get_options opts = { .parse = { .start = tau::bf } };
+	// At each atom z is either 0 (all b vanish) or 1 (all a equal b).
+	const char* term = "(i|j|k|l|m|n|o|p) & ((a^i)|(b^j)|(c^k)|(d^l)"
+		"|(e^m)|(f^n)|(g^o)|(h^p))";
+	const tref input = tau::get(term, opts).value_or(nullptr);
+	REQUIRE(input != nullptr);
+	const auto x = bdd::build_bdd(input);
+	const tref out = bdd::to_tau_term(x, find_ba_type<node_t>(input));
+	CHECK(bdd::build_bdd(out) == x);
+	CHECK(tau::get(out).to_str().size() < 128);
+}
