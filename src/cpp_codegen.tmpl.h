@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -471,20 +472,24 @@ struct table_layout {
 			props[a.aps[i]].index = i + 1;
 	}
 
-	void slot(const std::string& name, bool negate = false) {
-		slots.emplace_back(props[name].index, negate);
+	table_prop& slot(const std::string& name, bool negate = false) {
+		auto& p = props[name];
+		slots.emplace_back(p.index, negate);
+		return p;
 	}
 
 	// Index a cube once. In guard order a missing literal stays free and
 	// the sign of a flag testing zero is reversed. Each consumer supplies
 	// only what it does with the signed output atoms.
-	template <typename Edge, typename Values>
-	result<void> build_edges(std::vector<std::vector<Edge>>& rows, Values values) {
+	template <typename Edge, typename Values = std::nullptr_t>
+	result<void> build_edges(std::vector<std::vector<Edge>>& rows, Values values = {}) {
 		result<void> r;
 		rows.resize(aut.num_states);
 		std::vector<const table_prop*> by_ap;
-		for (const auto& p : aut.aps) by_ap.push_back(&props.at(p));
-		std::vector<std::int8_t> bits(by_ap.size() + 1);
+		constexpr bool with_values = !std::is_null_pointer_v<Values>;
+		if constexpr (with_values)
+			for (const auto& p : aut.aps) by_ap.push_back(&props.at(p));
+		std::vector<std::int8_t> bits(aut.aps.size() + 1);
 		std::vector<output_literal> outputs;
 		for (size_t s = 0; s < rows.size() && s < aut.edges.size(); ++s)
 			for (const auto& e : aut.edges[s]) {
@@ -492,9 +497,9 @@ struct table_layout {
 				for (const auto& cube : cubes) {
 					outputs.clear();
 					for (auto [i, pos] : cube) {
-						if (i >= by_ap.size()) continue;
+						if (i >= aut.aps.size()) continue;
 						bits[i + 1] = pos ? 1 : -1;
-						if (by_ap[i]->kind != field_kind::flag)
+						if (with_values && by_ap[i]->kind != field_kind::flag)
 							outputs.push_back({aut.aps[i], *by_ap[i], pos});
 					}
 					auto& edge = rows[s].emplace_back();
@@ -503,22 +508,16 @@ struct table_layout {
 					for (auto [index, flip] : slots)
 						edge.guard.push_back(static_cast<std::int8_t>(
 							flip ? -bits[index] : bits[index]));
-					TAU_TRY_VOID(values(s, edge, outputs));
+					if constexpr (with_values) {
+						TAU_TRY_VOID(values(s, edge, outputs));
+					}
 					for (auto lit : cube)
-						if (lit.ap < by_ap.size()) bits[lit.ap + 1] = 0;
+						if (lit.ap < aut.aps.size()) bits[lit.ap + 1] = 0;
 				}
 			}
 		return r.with_value();
 	}
 };
-
-// How many of `d.outputs`' leading entries are flag fields (by construction
-// flag fields always come first — see build_program_desc/build_program_desc_prop).
-inline size_t num_flag_outputs(const program_desc& d) {
-	size_t n = 0;
-	for (auto& f : d.outputs) { if (f.kind != field_kind::flag) break; ++n; }
-	return n;
-}
 
 } // namespace codegen_detail
 
@@ -539,21 +538,16 @@ inline result<program_desc> build_program_desc_prop(
 	d.initial_state = aut.initial_state;
 	d.revisable = revisable;
 	table_layout table(aut);
-	std::set<std::string> named;
 	auto add = [&](auto& fields, const std::string& p) {
 		fields.push_back({p, sanitize(p)});
-		named.insert(p);
-		table.slot(p);
+		table.slot(p).written = true;
 	};
 	for (const auto& p : input_props) add(d.inputs, p);
 	for (const auto& p : output_props) add(d.outputs, p);
 	// The caller's lists may leave an AP unnamed. It is an extra output.
 	for (const auto& p : aut.aps)
-		if (!named.contains(p)) add(d.outputs, p);
-	TAU_TRY_VOID(table.build_edges(d.edges, [](size_t, auto&, const auto&) {
-		result<void> done;
-		return done.with_value();
-	}));
+		if (!table.props.at(p).written) add(d.outputs, p);
+	TAU_TRY_VOID(table.build_edges(d.edges));
 	return r.with_value(std::move(d));
 }
 
@@ -1153,8 +1147,6 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	using namespace codegen_detail;
 	result<bool> r;
 
-	const size_t nflag = num_flag_outputs(d);
-	const bool revisable = d.revisable && nflag == d.outputs.size();
 	const size_t matched = d.inputs.size() + d.step_guard_ks.size();
 
 	// The standalone step() reads its atoms from step `lookback` on, with
@@ -1169,6 +1161,8 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	// A witness-template output's value is solved at runtime from the atom
 	// templates; this standalone step() has no solver, so such programs run
 	// through the interpreter's table_step_provider instead.
+	// Only the leading flags have guard slots.
+	size_t nflag = 0;
 	std::map<std::string_view, std::string_view> witness_member;
 	for (const auto& f : d.outputs) {
 		if (f.kind == field_kind::witness_template)
@@ -1178,7 +1172,9 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 				"program through the interpreter's table step provider",
 				{{label::name, f.prop}});
 		if (f.kind == field_kind::witness) witness_member[f.prop] = f.cpp_name;
+		else if (witness_member.empty()) ++nflag;
 	}
+	const bool revisable = d.revisable && witness_member.empty();
 	size_t width = 0;
 	for (const auto& row : d.edges)
 		for (const auto& e : row) {
