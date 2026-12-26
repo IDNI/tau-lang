@@ -38,7 +38,7 @@ text ─ parse ─ types ─ start at step 0 ─ definitions
                      ┌───────────────────────┴───────────────────────┐
               is there a program?                             play it: run
         route 1  game from the formula            a strategy of that game, or, for plain
-        route 2  Tau fixpoints                    always statements, each step on its own
+        route 2  its paths by the same game       always statements, each step on its own
         route 3  ltlsynt, then the data game               │
                      │                             a value on u: revise, go on
                      └── every question about data ────────┘

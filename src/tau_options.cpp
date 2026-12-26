@@ -167,9 +167,8 @@ const option_set tau_core_option_set{ {
 		"subformula split into its comparisons when another proposition "
 		"holds one of them: atoms, subformulas or hybrid" },
 	{ "ltl-safety-route", "ltl", std::string("fixpoints"),
-		"how sat decides a safety formula: by the Tau fixpoints, the "
-		"game deciding what they leave open, or by the game alone: "
-		"fixpoints or game" },
+		"how sat decides a safety formula: path by path by the direct "
+		"fixpoint route, or by the game of ltlsynt: fixpoints or game" },
 	{ "ltl-fixpoint-route", "ltl", bool{ ltl_fixpoint_route_param },
 		"decide and run a temporal formula by the game of its direct "
 		"fixpoint reduction where it has one, without ltlsynt "

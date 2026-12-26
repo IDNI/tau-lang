@@ -4132,8 +4132,7 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 			}));
 		bind("charvar", repo.bind("charvar", opt.charvar,
 			[this] { api<node>::set_charvar(opt.charvar); }));
-		bind("benchmarks", repo.bind("benchmarks", opt.print_benchmarks,
-			[this] { fixpoint_lines_on = opt.print_benchmarks; }));
+		bind("benchmarks", repo.bind("benchmarks", opt.print_benchmarks));
 #ifdef DEBUG
 		bind("debug", repo.bind("debug", opt.debug_repl));
 #endif // DEBUG

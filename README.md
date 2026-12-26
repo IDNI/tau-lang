@@ -1632,8 +1632,8 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
 `TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula to the pipeline first so
 the two routes can be compared. The pipeline still uses the direct game for
-the program of plain `always` statements and can use it for a clause with a
-[distant fixed step](#satisfiability). Over finite traces the pipeline refuses
+the program of plain `always` statements and for a clause of un-nested `always`
+and `sometimes` statements. Over finite traces the pipeline refuses
 a read ahead inside `S`, `T`, `once` or `historically`, and a question that needs the
 values of a constant `<:c>` of infinitely many values at which a constant of type
 `tau` that reads it is 0. The direct route alone answers them.
@@ -2003,8 +2003,8 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one, or one of any other type, reads a held copy there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
-| `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: by the Tau fixpoints, the game deciding only what they leave open; `game`: by the game, as every other temporal formula, the fixpoints deciding only what it leaves open and a formula without streams (needs ltlsynt; without it the fixpoints decide). Any other word is an error. |
-| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, the LTL pipeline goes first. It can still use the game for distant steps and for the program of plain `always` statements (see [Direct fixpoint route](#direct-fixpoint-route)). |
+| `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: each path of the normalized formula by the game of the direct fixpoint reduction; `game`: by the game of ltlsynt, as every other temporal formula, the paths deciding only a formula without streams (needs ltlsynt; without it the paths decide). Any other word is an error. |
+| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, the LTL pipeline goes first. It still uses the game for a clause of un-nested `always` and `sometimes` statements and for the program of plain `always` statements (see [Direct fixpoint route](#direct-fixpoint-route)). |
 | `ltl-falling-quantity` | false | End the game of a quantity that only falls or only grows, such as `o1[t] < o1[t-1]`, in one step instead of one for each of its values. |
 | `program-set-route` | `streams` | `streams`, `runs` or `both`: how an expression over values of type `tau` is found empty or not. `streams`: by one specification with hidden streams that predict the inputs a complement is broken on, or as with `runs` where only `ltlsynt` could decide that specification; `runs`: by one game on the runs of its specifications, without hidden streams and without `ltlsynt`, the other way deciding what it leaves open; `both`: each way, a difference being an internal error (see [Program-level combination of specifications](#program-level-combination-of-specifications)). |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -3239,11 +3239,8 @@ of the stretch, the solver skips whole periods once the same winning
 positions recur. This preserves the exact distance, including which steps
 are odd and which are even. The same game can give the strategy for `run`.
 
-Even with `ltl-fixpoint-route off`, the pipeline can ask the game about an
-`always` or `sometimes` clause on infinite traces before expanding its first
-steps. It does so when a fixed position or a change of a time guard is at
-least 32 steps from the start. If the game cannot decide the clause, the
-step-by-step search still runs.
+Even with `ltl-fixpoint-route off`, the pipeline asks the game about a clause
+of un-nested `always` and `sometimes` statements on infinite traces.
 
 An `always` body that reads its own step alone, such as
 `G([t > 100000] -> o1[t] = i1[t])`, starts quickly whatever else it holds,
@@ -7410,7 +7407,7 @@ The general options are the following:
 | -I, --indenting    | indent formulas in output                               |
 | --print-types      | print the type of every variable and constant that is not `tau`, so that the printed text reads back with the types it has (off by default) |
 | -H, --highlighting | syntax highlighting                                     |
-| -b, --benchmarks   | print timings and fixpoint lines (enabled by default)   |
+| -b, --benchmarks   | print timings (enabled by default)                      |
 | -q, --quit         | with a specification file, end the run at a step that reads no input instead of asking whether to go on |
 
 `-e` takes the whole input: `tau -e 'sat T. sat F'` runs both commands, a
@@ -7494,7 +7491,7 @@ over the variable:
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
 |     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
 |     --ltl-propositions        | what one proposition of an LTL skeleton stands for: a comparison over a stream, a data subformula, or a data subformula split into its comparisons when another proposition holds one of them: atoms, subformulas or hybrid (default hybrid) |
-|     --ltl-safety-route        | how sat decides a safety formula: by the Tau fixpoints, the game deciding what they leave open, or by the game alone: fixpoints or game (default fixpoints) |
+|     --ltl-safety-route        | how sat decides a safety formula: path by path by the direct fixpoint route, or by the game of ltlsynt: fixpoints or game (default fixpoints) |
 |     --ltl-fixpoint-route      | decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without ltlsynt (default true) |
 |     --program-set-route       | how an expression over values of type tau is found empty or not: by one specification with hidden streams, by a game on the runs of its specifications, or by both, a difference being an error: streams, runs or both (default streams) |
 |     --ltl-falling-quantity    | end the game of a quantity that only falls or only grows in one step instead of one for each of its values (off by default) |
@@ -8086,9 +8083,9 @@ The same option is `--ltl-propositions`, `TAU_LTL_PROPOSITIONS`,
 `api::set_ltl_propositions` / `api::get_ltl_propositions` and
 `set_ltl_propositions` / `get_ltl_propositions` in the Python binding.
 * `ltl-safety-route`: `fixpoints` or `game`, how `sat` decides a formula
-the safety pipeline can take, where `ltl-fixpoint-route` leaves it: by the
-Tau fixpoints, or by the game, as every other temporal formula, the fixpoints deciding only what it leaves
-open and a formula without streams. `fixpoints` by default. The same option is
+the safety pipeline can take, where `ltl-fixpoint-route` leaves it: path by
+path by the game of the direct fixpoint reduction, or by the game of ltlsynt, as
+every other temporal formula. `fixpoints` by default. The same option is
 `--ltl-safety-route` and `TAU_LTL_SAFETY_ROUTE`.
 * `ltl-fixpoint-route`: whether a temporal formula is decided and run by the
 game of its direct fixpoint reduction where it has one, without needing
@@ -9251,10 +9248,8 @@ This is a short list of known issues that will be fixed in a subsequent release:
   * Equalities between variables are propagated only through plain
     conjunctions and disjunctions, not under quantifiers, temporal operators,
     `->`, `<-`, `<->`, `^^` or `?:`, so such formulas can grow before they simplify.
-* The satisfiability fixpoint search and the eventual-flag search have no
-  step cap: on every built-in algebra but `nlang` they reach their fixpoint,
-  and the time limit and the memory limit bound them. The fixpoint enumeration
-  of recurrence relations has no cap on its steps either: a recurrence whose
+* The fixpoint enumeration
+  of recurrence relations has no cap on its steps: a recurrence whose
   steps keep changing without reaching a fixpoint or a loop runs until the
   `time-limit` or the `memory-limit` of the command is reached, or is refused as
   undecided when comparing its steps over the traces takes too much work (see

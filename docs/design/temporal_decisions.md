@@ -32,7 +32,7 @@ them so, now and for ever.
 | route | takes | code |
 |---|---|---|
 | 1. direct fixpoint route | every temporal operator, nested in any way; on by default | [fixpoint_route.md](fixpoint_route.md) |
-| 2. Tau fixpoints | where route 1 does not answer: `always` and `sometimes` that are not nested (`sat`), plain `always` (`realizable`) | `satisfiability.tmpl.h` |
+| 2. path by path | where route 1 does not answer: `always` and `sometimes` that are not nested; each path of the normalized formula is asked of route 1 | `satisfiability.tmpl.h` |
 | 3. `ltlsynt`, then the data game | everything else | `ltl_aba*`, `backends/spot` |
 
 Routes 1 and 3 build the temporal game in two different ways and play it with the
@@ -45,22 +45,11 @@ values of type `tau`; `api::realizable` goes from route 1 to the pipeline of rou
 (`decide_realizability`), which takes route 2 for plain `always` formulas.
 
 A validity check, an implication or the simplification of a constant of type
-`tau` can ask about one normalized clause directly. On infinite traces
-`clause_verdict_without_continuation` asks route 1 before unrolling it.
-For example, a 16-bit stream cannot increase strictly for ever. Route 2
-can take 65536 steps to prove this, normalizing a formula and proving an
-implication each time. The data game can take the same steps on a decision
-diagram. It chooses between diagrams and formulas itself, including for
-products, quotients and remainders (below).
-
-A path of a formula already offered to route 1 usually goes straight to
-route 2. A distant step is the exception, even with `ltl-fixpoint-route off`.
-Unrolling would write an initial condition for each step up to a time guard.
-When the clause names a position at least 32 steps from the start, or a guard
-can change that far away, the pipeline asks the game about the clause first.
-The game can skip whole periods between changes
-([how it works](fixpoint_route.md#how-it-works)). If it gives no verdict,
-route 2 still has the full clause.
+`tau` asks about one normalized clause directly
+(`clause_verdict_without_continuation`). A path of a formula already offered to
+route 1 is asked again, since a clause can have a game where the whole formula had
+none, also with `ltl-fixpoint-route off`. A clause that route 1 leaves has no
+verdict on route 2; `realizable` then asks route 3.
 
 For `sometimes ([t = 100001] && o1[t] = i1[t])` the game tries the
 response where the guard holds. For `sometimes (o1[100000] = 0 || i1[t] = 1)`
@@ -73,30 +62,16 @@ There is a cost before the game for a **single comparison** of a moving
 read and a later fixed read. `hold_fixed_steps_beside_relative` writes
 one case for each earlier step. Two fixed reads in one comparison also
 need a window as wide as their distance. So for a mixed comparison or
-one spanning at least 32 fixed steps, a clause can still take a short proof
-first. `fixed_output_witnesses_event` can satisfy a fixed alternative by
-outputs alone. On a trace, `simultaneous_trace_witness` can meet all events
-at the first step with enough history. Both use `output_witness` on plain
-bodies. A failed witness leaves the clause intact. Conversely,
-`constant_input_prevents_event` rules out an event requiring
-`i1[t] != i1[100000]` because the environment can keep that input constant.
-These checks apply at the start of an infinite trace.
+one spanning at least 32 fixed steps a trace gets a short proof first:
+`simultaneous_trace_witness` can meet all events at the first step with enough
+history (`output_witness` on plain bodies). A failed witness leaves the clause
+intact.
 
 Route 2 asks every clause in one way: the inputs of a step before its outputs, one step
 after the other. A clause that reads fixed steps only, as the disjunct `i1[0] = 1` of a
 formula, says the same at every step, so it is asked as `always i1[0] = 1`
 (`scope_bare_conjuncts_of_clause`). There is no second question for it that would ask
 for some value of each stream and so choose the inputs as well.
-
-The fixed point of route 2 says from which histories the rules can be kept for ever, "for
-all inputs of the next step there are outputs" again and again. A fixed step is a constant
-in it. Where a rule reads an input at a fixed step still ahead, as `i1[t] = i1[5]`, the input
-of step 5 would stand in it twice, once as that constant and once as the next input, and the
-fixed point would ask for an answer to both. So it is asked from step 5 on, and the steps
-before by the rules themselves (`last_fixed_input`). The continuation guards
-the fixed point with `[t < 5] ||` to say when it applies. The guard preserves the
-lookback, since a deeper lookback would delay the other parts of the clause too. An output at a
-fixed step needs none of this, as the program can take one value for both.
 
 `run` plays the strategy of the game that decided the specification, also one of plain
 `always` statements: there is no goal that could be put off, and the region it stays in is
@@ -515,17 +490,17 @@ on and the user may.
   The interpreter reads the update with `read_history` and substitutes the
   values already played in the running rules (`played`). Route 1 declines
   a fixed read still before its start or a past operator that needs earlier
-  history. Route 2 keeps its invariant and goal searches for clauses it can
-  read when the game declines. A run gets its strategy from the game.
+  history. A run gets its strategy from the game.
 
 ## Where it is checked
 
 - `tests/temporal_oracle/`: an explicit-state solver written in Python that shares
   nothing with Tau or Spot. It decides each specification in two ways and
   generates the `test_repl-temporal_independent_*` cases.
-- `ltl-fixpoint-route off` selects the pipeline first. Near steps compare the
-  two methods independently. The pipeline can still use the direct game for
-  distant steps, and a run uses it for plain `always` statements.
+- `ltl-fixpoint-route off` selects the pipeline first, which still uses the direct
+  game for a clause of un-nested `always` and `sometimes` statements;
+  `ltl-safety-route game` beside it gives these to ltlsynt too, so that the two
+  methods can be compared.
 - `tests/integration/test_integration-far_fixed_steps.cpp` compares the two
   routes on a grid of near steps and checks far steps against recurrences.
 - `tests/sweep/`, `tests/unit/test_ltl_*`, `test_data_game_*`.

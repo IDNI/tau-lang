@@ -338,7 +338,7 @@ tref get_new_uninterpreted_constant(tref fm, const std::string& name, size_t typ
  * so e.g. `(sometimes a) && (sometimes b)` passes the predicate. Otherwise a
  * formula passes when it is a single top-level `always` with no temporal
  * quantifier below it, or has no temporal quantifier at all. Besides DBG
- * asserts, the LTL(ABA) fast path and `to_unbounded_continuation` read it.
+ * asserts, the LTL(ABA) fast path reads it.
  * @tparam node Tree node type.
  * @param n Formula to inspect; must not be null.
  * @return `true` if no Boolean combination of models is present; an

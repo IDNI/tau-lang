@@ -543,17 +543,16 @@ inline std::string ltl_propositions_param = "hybrid";
 
 /// `ltl-safety-route`: how sat decides a formula the safety pipeline can
 /// take (no temporal operator beyond un-nested always and sometimes, no
-/// Boolean combination of models). `fixpoints` (or empty): by the Tau
-/// fixpoints, the game deciding only what they leave open; `game`: by the
-/// game, ltlsynt's parity game of the skeleton played on the data, as every
-/// other temporal formula, the fixpoints deciding only what it leaves open
-/// and a formula without streams. Read through @ref ltl_safety_by_game.
+/// Boolean combination of models). `fixpoints` (or empty): path by path by
+/// the game of the direct fixpoint reduction; `game`: by the game, ltlsynt's
+/// parity game of the skeleton played on the data, as every other temporal
+/// formula. Read through @ref ltl_safety_by_game.
 inline std::string ltl_safety_route_param = "fixpoints";
 
 /// `ltl-fixpoint-route`: play the game that the direct fixpoint reduction
 /// gives for a temporal formula (fixpoint_route.h) before ltlsynt is asked
 /// for one. Off, the pipeline goes first. It still uses the game for a
-/// plain always program and can ask it about a clause with a distant step.
+/// plain always program and for a clause of un-nested always and sometimes.
 inline bool ltl_fixpoint_route_param = true;
 
 /// `program-set-route`: how a set of programs, an expression over values of

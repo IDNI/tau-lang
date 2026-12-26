@@ -846,7 +846,6 @@ int tau_main(int argc, char** argv) {
 	// Rule counting piggybacks on the benchmarks flag: both paths below
 	// (file spec and REPL) read it from the same "benchmarks" option.
 	rule_counting = repo.get<bool>("benchmarks");
-	fixpoint_lines_on = repo.get<bool>("benchmarks");
 
 	if (files.size() > 1)
 		return error("exactly one spec file is expected");

@@ -43,8 +43,8 @@ differs between standard libraries. `tests/unit/test_hash_order.cpp` pins the va
 
 **Names are counted from the formula.** A pass that needs new variables opens a
 `fresh_name_scope` over the formulas it works on and takes `_X<n>` from it, n counting from
-the first number none of them uses. The flags of the unrolling (`transform_ctn_to_streams`)
-and the bits of the blasting are numbered by their place in the question in the same way. A
+the first number none of them uses. The bits of the blasting are numbered by their place in
+the question in the same way. A
 counter of the process would do for being fresh, and it did not do for the rest: the name
 enters the hash and the hash the order, so the same question took its variables in another
 order the second time it was asked.

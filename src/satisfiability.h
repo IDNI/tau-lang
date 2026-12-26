@@ -55,7 +55,8 @@ namespace idni::tau_lang {
 template <NodeType node>
 result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time_point);
 
-/// Beyond this distance the clause and fixed_copy_event avoid unrolling.
+/// Beyond this distance simultaneous_trace_witness and fixed_copy_event avoid
+/// writing out the steps.
 inline constexpr int_t continuation_schedule_min_run = 32;
 
 /// A scope of work that may be dropped: the bitvector time budget that runs out in it
@@ -99,26 +100,17 @@ struct far_attempt_budget {
 /**
  * @brief Decide whether a normalized clause has a continuation.
  *
- * Replaces the always part by its unbounded continuation and folds the
- * `sometimes` clauses into eventual-variable flags whose raising is then
- * searched. With two or more `sometimes` clauses each is first decided
- * alone with the always part, and one refuted alone refutes @p fm.
+ * The direct fixpoint route decides a clause with a temporal operator or a
+ * stream (`fixpoint_route_realizable`), also with `ltl-fixpoint-route off`.
  * With `TAU_CACHE` the memo is dropped when `verdict_budget_fingerprint`
  * changes.
  * @tparam node Tree node type.
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
- * @param output When `true`, print diagnostic messages (default: `false`).
- * @param ask_route Try the direct fixpoint route before unrolling. Leave
- * it off for paths of a formula the route has already considered. A distant
- * step still calls for the game's repeated layers before unrolling.
- * @return `F` when @p fm has no satisfiable continuation. Any other value
- * witnesses satisfiability and may be just `T`. An error if @p fm is null,
- * still holds a function or predicate reference, nests a temporal operator inside an
- * `always` or `sometimes` clause, has a temporal operator below a negation
- * or another connective than a conjunction (`temporal_layer_is_positive`),
- * or when the time budget or a normalization stops the search
- * before a verdict.
+ * @return `T` when @p fm has a satisfiable continuation, `F` when it has
+ * none. An error if @p fm is null, still holds a function or predicate
+ * reference or a data quantifier around a temporal operator, or when the
+ * route gives no verdict.
  *
  * @par Example
  * @code{.cpp}
@@ -138,8 +130,7 @@ struct far_attempt_budget {
  * @endcode
  */
 template <NodeType node>
-result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false, const bool ask_route = false);
+result<tref> transform_to_execution(tref fm, const int_t start_time = 0);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no
@@ -148,9 +139,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
  * conjunctions and disjunctions.
  *
  * Each path of such a formula (`expression_paths`) is a conjunction whose
- * temporal conjuncts are temporal operators themselves, which is what the
- * always/sometimes machinery reads: it takes the `always` and the
- * `sometimes` statements found in a clause as the statements of that clause.
+ * temporal conjuncts are temporal operators themselves: the `always` and the
+ * `sometimes` statements found in the clause are the statements of the clause.
  * A formula the normalizer leaves as written can fail this: in
  * `!((always X) || (Y U Z))` the `always X` is no statement of the clause,
  * and reading it as one decides another formula. The bodies of temporal
@@ -164,9 +154,9 @@ bool temporal_layer_is_positive(tref fm);
 
 /**
  * @brief True iff the realizability of @p fm needs the game although it has
- * no operator beyond the safety pipeline.
+ * no operator beyond un-nested always and sometimes.
  *
- * The safety pipeline decides each disjunct of a formula alone, which is
+ * is_tau_formula_sat decides each disjunct of such a formula alone, which is
  * exact only without inputs: a strategy may wait for the inputs before it
  * picks the disjunct to fulfil, as in `(G A) -> (G B)` over an input. True
  * when @p normalized, the normalized @p fm, has more than one path, @p fm
@@ -187,10 +177,10 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * realizability. The name is older than this meaning.
  *
  * The direct fixpoint route is asked first where it reads the formula, then
- * the Tau fixpoints, then the LTL pipeline.
+ * the paths of the normalized formula, then the LTL pipeline.
  *
  * Full-LTL formulas (and Boolean
- * combinations of models the safety pipeline cannot read) go to the
+ * combinations of models whose paths decide nothing alone) go to the
  * LTL(ABA) realizability check; the rest is normalized and each DNF path is
  * decided by `transform_to_execution`. With `TAU_CACHE` the verdict is
  * memoized per (formula, start time) unless @p output
