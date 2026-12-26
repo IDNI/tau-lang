@@ -188,10 +188,14 @@ Not every rule belongs in the diagram. A product, a quotient or a remainder of t
 streams grows about threefold with every bit, in any order of the variables: a quotient
 has 55 thousand nodes at 8 bits and 3.6 million at 12. Above 8 bits such a term
 gets room for 65 thousand nodes and no more when formulas are asked next, where
-cvc5 answers about two 16-bit values at once. A game that must give a machine asks no
+cvc5 answers about two 16-bit values at once. Where it does not, it gets a hint: it cannot
+solve a product for one factor, and does not try by itself what the question names.
+Whether `o1[t] * o1[t-1] = 6` can always go on is settled by the value before the last,
+which the question holds already. So every value one quantifier names is offered to the
+others (`bv_share_named_values`). A game that must give a machine asks no
 formulas and keeps the larger room. When the formulas leave the game open, the
-diagram is built again with no such bound, so the bound chooses a method and never costs an
-answer.
+diagram is built again with no such bound. A question on which cvc5 does not end keeps the
+game from getting there.
 
 ## Why it is done this way
 

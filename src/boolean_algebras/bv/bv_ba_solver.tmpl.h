@@ -1257,17 +1257,70 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
 	}
 }
 
-/// The longest turn cvc5 gets on a closed question as it stands, before it gets
-/// one on the negation (bv_check_sat_or_negation).
+/**
+ * @brief @p question with a hint for cvc5: every value a quantifier names is
+ * tried in every other quantifier over the same type.
+ *
+ * `ex x (ex v v * x = 6 && !(ex y (y * x = 6 && ex z z * y = 6)))` is refuted
+ * by y = v and then z = x. cvc5 computes its instances from the atoms and does
+ * not come to these where it cannot solve an atom for the variable, as in a
+ * product of two values. So the quantifiers of one type share a pool: the value
+ * cvc5 introduces for one goes into it, and each is instantiated with what is
+ * there. The hint is no part of the formula, so a verdict is one of the
+ * question. But with it cvc5 leaves formulas unknown that it finds satisfiable
+ * without: it is for a second attempt, not for the first.
+ * @param question A Boolean cvc5 term whose quantifiers bind one variable each,
+ * as the translation makes them.
+ */
+inline cvc5::Term bv_share_named_values(const cvc5::Term& question) {
+	using cvc5::Kind;
+	using cvc5::Term;
+	std::unordered_map<Term, Term> done;
+	std::unordered_map<cvc5::Sort, Term> pools;
+	std::vector<Term> todo{ question };
+	while (!todo.empty()) {
+		poll_limits();
+		const Term t = todo.back();
+		std::vector<Term> parts;
+		const size_t open = todo.size();
+		// a list of variables and the terms of an atom stay as they are
+		for (size_t i = 0; i < t.getNumChildren(); ++i)
+			if (!t[i].getSort().isBoolean()) parts.push_back(t[i]);
+			else if (auto it = done.find(t[i]); it != done.end())
+				parts.push_back(it->second);
+			else todo.push_back(t[i]);
+		if (todo.size() > open) continue;
+		todo.pop_back();
+		const Kind k = t.getKind();
+		if (k == Kind::FORALL || k == Kind::EXISTS) {
+			const Term x = t[0][0];
+			auto& pool = pools[x.getSort()];
+			if (pool.isNull()) pool = cvc5_term_manager.mkConst(
+				cvc5_term_manager.mkSetSort(x.getSort()), "values");
+			parts.push_back(cvc5_term_manager.mkTerm(
+				Kind::INST_PATTERN_LIST, {
+				cvc5_term_manager.mkTerm(Kind::INST_POOL, { pool }),
+				cvc5_term_manager.mkTerm(Kind::SKOLEM_ADD_TO_POOL,
+					{ x, pool }) }));
+		}
+		done.emplace(t, parts.empty() ? t
+			: cvc5_term_manager.mkTerm(t.getOp(), parts));
+	}
+	return done.at(question);
+}
+
+/// The longest turn cvc5 gets on a closed question as it stands, and the longest
+/// with the hint, before it gets one on the negation (bv_check_sat_or_negation).
 inline constexpr std::chrono::seconds bv_question_turn{ 1 };
 /// The longest turn cvc5 gets on that negation.
 inline constexpr std::chrono::seconds bv_negation_turn{ 10 };
-/// Under a deadline neither turn is longer than the time left divided by this.
+/// Under a deadline no turn is longer than the time left divided by this.
 inline constexpr int bv_turn_share = 4;
 
 /**
  * @brief The verdict of the closed, quantified @p question by a turn of cvc5
- * on it and, when that turn is cut off, one on its negation.
+ * on it and, when that turn is cut off, one on it with the values it names as a
+ * hint (bv_share_named_values) and then one on its negation.
  *
  * cvc5 shows a quantified formula unsatisfiable by finitely many instances. To
  * show one satisfiable it has to know that no instance is left to try, and its
@@ -1282,9 +1335,9 @@ inline constexpr int bv_turn_share = 4;
  * @param holding Makes a new solver that holds the given term, behind the gate
  * or not.
  * @param deadline When the question's own time is up; a limit of the command
- * bounds both turns too (bv_check_sat).
+ * bounds every turn too (bv_check_sat).
  * @return What cvc5 says of @p question in its own turn, its unknown included;
- * else the verdict that follows from the negation; nullopt when neither turn
+ * else the verdict with the hint, or that of the negation; nullopt when no turn
  * gave one, and the question is then still to be asked without a turn. No
  * budget is noted: a turn is no limit of the user's.
  */
@@ -1315,6 +1368,9 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 	};
 	if (const auto own = turn(question, alternating, bv_question_turn))
 		return own;
+	if (const auto hinted = turn(bv_share_named_values(question), alternating,
+			bv_question_turn); hinted && *hinted != bv_sat_status::unknown)
+		return hinted;
 	const auto other = turn(make_term_not(question), true, bv_negation_turn);
 	if (!other || *other == bv_sat_status::unknown) return std::nullopt;
 	const bool holds = *other == bv_sat_status::unsat;
