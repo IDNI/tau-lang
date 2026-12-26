@@ -19,18 +19,8 @@
 
 namespace idni::tau_lang {
 
-// The one point @p r as an element of qlt.
-inline qlt qlt_point(const qlt_rational& r) {
-	qlt_piece p;
-	p.lo = qlt_endpoint{ r, qlt_bound::CLOSED };
-	p.hi = p.lo;
-	return qlt{{ p }};
-}
-
-// The codegen_witness capability: a point satisfying the conjunction of
-// ordering atoms on var; nullopt when the
-// elimination cannot determine the interval or none of its pieces holds a
-// rational, which the emitter reports as unsupported.
+// A point satisfying the conjunction of order atoms on var, if the
+// interval is determined and non-empty.
 template <NodeType node>
 static std::optional<tref> qlt_codegen_witness(tref var, tref conj) {
 	auto interval = qlt_dlo_qe_interval<node>(var, conj);
@@ -38,16 +28,16 @@ static std::optional<tref> qlt_codegen_witness(tref var, tref conj) {
 	auto witness = interval->witness();
 	if (!witness) return std::nullopt;
 	return tree<node>::get_ba_constant(
-		typename node::constant(qlt_point(*witness)),
+		typename node::constant(qlt{std::move(*witness)}),
 		ba_descriptor<qlt, node>::type_tree());
 }
 
 // The codegen_constant_text capability: the rational of @p x, exact, as
-// `p/q`, when it is one closed, finite point; nullopt otherwise.
+// `p/q`, when it is known; nullopt otherwise.
 inline std::optional<std::string> qlt_codegen_constant_text(const qlt& x) {
-	auto r = qlt_point_of(x);
-	if (!r) return std::nullopt;
-	return r->p.to_string() + "/" + r->q.to_string();
+	if (!x.has_value() || x.value().is_sym()) return std::nullopt;
+	const auto& r = x.value();
+	return r.p.to_string() + "/" + r.q.to_string();
 }
 
 // The codegen_constant capability: the point qlt_codegen_constant_text wrote.
@@ -57,7 +47,7 @@ inline std::optional<qlt> qlt_codegen_constant(const std::string& text) {
 	auto p = big_int::from_string(text.substr(0, slash));
 	auto q = big_int::from_string(text.substr(slash + 1));
 	if (!p || !q || *q <= 0) return std::nullopt;
-	return qlt_point(qlt_rational(*p, *q));
+	return qlt{qlt_rational(std::move(*p), std::move(*q))};
 }
 
 } // namespace idni::tau_lang

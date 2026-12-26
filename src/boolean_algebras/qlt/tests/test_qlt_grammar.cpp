@@ -3,6 +3,8 @@
 #include "test_init.h"
 #include "tau_pack.h"
 #include "test_tau_helpers.h"
+#include "boolean_algebras/ba_pack_traits.h"
+#include "boolean_algebras/variant_ba.h"
 #include "boolean_algebras/qlt/parser/qlt_parser.generated.h"
 #include "test_grammar_helpers.h"
 
@@ -18,7 +20,7 @@ TEST_SUITE("qlt grammar parsing") {
 TEST_CASE_TEMPLATE_INVOKE(grammar_constants, qlt_parser);
 
 // ===========================================================================
-// Singleton notation (bare rational or identifier -> [r, r])
+// Singleton notation (bare rational or identifier)
 // ===========================================================================
 
 TEST_CASE("qlt: parse singleton integer '0'") { CHECK(grammar_parses<qlt_parser>("0")); }
@@ -239,10 +241,9 @@ TEST_CASE("qlt: dispatcher parse_qlt singleton identifier") {
 	auto result = parse_qlt<TAU_PACK_BASE_BAS>("{myconst}");
 	REQUIRE(result.has_value());
 	auto val = std::get<qlt>(result->first);
-	CHECK(val.pieces.size() == 1);
-	CHECK(val.pieces[0].lo.val.is_sym());
-	CHECK(val.pieces[0].lo.val.sym == "myconst");
-	CHECK(val.pieces[0].lo == val.pieces[0].hi);
+	REQUIRE(tau_constant_is_value(val));
+	CHECK(val.value().is_sym());
+	CHECK(val.value().sym == "myconst");
 }
 
 TEST_CASE("qlt: a point may carry a leading +") {
@@ -301,16 +302,25 @@ TEST_CASE("qlt: control: the descriptor's splitter_one is the point 1/2") {
 	CHECK(*p == qlt_rational(1, 2));
 }
 
+// A BDD may try the complement of a point when looking for a shared
+// leaf. The pack must decline that fold and the pool must refuse it.
+TEST_CASE("qlt: a Boolean fold gives no value") {
+	const size_t q = ba_types<node_t>::id(qlt_type<node_t>());
+	const node_t::constant a(qlt_splitter_one());
+	const node_t::constant b(qlt{qlt_rational(1, 1)});
+	CHECK(folds_exactly<node_t>(a));
+	for (const auto& v : { ~a, a & b, a | b, a ^ b }) {
+		CHECK_FALSE(folds_exactly<node_t>(v));
+		CHECK(tau::get_ba_constant(v, q) == nullptr);
+	}
+}
+
 // The pool interns a constant only under a type that holds it, in every
-// build: a set is no qlt value, and a qint interval's pool id given the
-// type qlt is refused instead of read as a qlt constant.
-TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
+// build. An infinity and a qint interval's pool id are both refused.
+TEST_CASE("qlt: the pool refuses an infinity and a qint interval retagged as qlt") {
 	const size_t qlt_id = ba_types<node_t>::id(qlt_type<node_t>());
-	const qlt_endpoint zero{ qlt_rational(0, 1), qlt_bound::OPEN };
-	const qlt_endpoint one{ qlt_rational(1, 1), qlt_bound::OPEN };
-	const qlt open_unit{ { { zero, one } } };
-	CHECK(tau::get_ba_constant(node_t::constant(open_unit), qlt_id)
-		== nullptr);
+	for (auto end : { qlt_rational::make_neg_inf(), qlt_rational::make_pos_inf() })
+		CHECK(tau::get_ba_constant(node_t::constant(qlt{end}), qlt_id) == nullptr);
 	auto interval = tau::get_ba_constant(std::string("[0,1)"),
 		qint_type<node_t>());
 	REQUIRE(interval.has_value());
@@ -331,15 +341,11 @@ TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
 // Control: a point is wrapped as a bf whose child is the pool's node.
 TEST_CASE("qlt: the bf wrapping of a refused constant is no node") {
 	const size_t qlt_id = ba_types<node_t>::id(qlt_type<node_t>());
-	const qlt_endpoint zero{ qlt_rational(0, 1), qlt_bound::OPEN };
-	const qlt_endpoint one{ qlt_rational(1, 1), qlt_bound::OPEN };
-	const qlt open_unit{ { { zero, one } } };
-	tref wrapped = tau::build_bf_ba_constant(
-		node_t::constant(open_unit), qlt_id);
+	const node_t::constant half(qlt_splitter_one());
+	tref wrapped = tau::build_bf_ba_constant(~half, qlt_id);
 	CHECK_MESSAGE(wrapped == nullptr,
 		"wrapped: " << (wrapped ? tau::get(wrapped).to_str()
 					: std::string("no node")));
-	const node_t::constant half(qlt_splitter_one());
 	tref pt = tau::get_ba_constant(half, qlt_id);
 	REQUIRE(pt != nullptr);
 	tref bf = tau::build_bf_ba_constant(half, qlt_id);
@@ -389,9 +395,8 @@ TEST_CASE("qlt: the tree makes no constant node of an id under a type that does 
 TEST_CASE("qlt: a name below an untyped 1 stays open") {
 	qlt_rational name;
 	REQUIRE(qlt_rational::parse("c", name));
-	const qlt_endpoint c{ name, qlt_bound::CLOSED };
 	tref ct = tau::get(tau::bf, tau::get_ba_constant(
-		node_t::constant(qlt{ { { c, c } } }),
+		node_t::constant(qlt{name}),
 		ba_types<node_t>::id(qlt_type<node_t>())));
 	tref lt = tau::build_bf_lt(ct, tau::_1(0));
 	REQUIRE(lt != nullptr);
@@ -412,9 +417,7 @@ TEST_CASE("qlt: no witness in an empty gap") {
 	const size_t q = ba_types<node_t>::id(qlt_type<node_t>());
 	auto point = [&](long long v) {
 		return tau::get(tau::bf, tau::get_ba_constant(
-			node_t::constant(qlt{ { { { qlt_rational(v, 1),
-				qlt_bound::CLOSED }, { qlt_rational(v, 1),
-				qlt_bound::CLOSED } } } }), q));
+			node_t::constant(qlt{qlt_rational(v, 1)}), q));
 	};
 	tref two = point(2), zero = point(0);
 	tref w = desc::dense_order_between(q, two, zero);
@@ -446,19 +449,14 @@ TEST_CASE("qlt: a pick refuses an unresolved exclusion") {
 
 // A point term of qlt is recognised explicitly: a variable, the typed 0 and
 // 1 (the rationals, which were rejected), and a constant that is a value of
-// qlt. An inexact singleton is no value, and the pool does not take it.
+// qlt. The pool refuses a Boolean fold, as checked above.
 TEST_CASE("qlt: point terms are recognised explicitly") {
 	const size_t q = ba_types<node_t>::id(qlt_type<node_t>());
 	CHECK(is_point_term<node_t>(q, build_bf_t_type<node_t>(q)));
 	CHECK(is_point_term<node_t>(q, build_bf_f_type<node_t>(q)));
-	const qlt_endpoint two{ qlt_rational(2, 1), qlt_bound::CLOSED };
-	tref pt = tau::get_ba_constant(node_t::constant(qlt{ { { two, two } } }),
-		q);
+	tref pt = tau::get_ba_constant(node_t::constant(qlt{qlt_rational(2, 1)}), q);
 	REQUIRE(pt != nullptr);
 	CHECK(is_point_term<node_t>(q, tau::get(tau::bf, pt)));
-	qlt inexact{ { { two, two } } };
-	inexact.inexact = true;
-	CHECK(tau::get_ba_constant(node_t::constant(inexact), q) == nullptr);
 }
 
 TEST_CASE("qlt: reject malformed interval (missing closing bracket)") { CHECK_FALSE(grammar_parses<qlt_parser>("[0, 1")); }

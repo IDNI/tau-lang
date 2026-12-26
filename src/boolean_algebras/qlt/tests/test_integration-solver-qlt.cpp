@@ -36,9 +36,8 @@ TEST_SUITE("points") {
 			REQUIRE( c.is_ba_constant() );
 			const auto v = c.get_ba_constant();
 			const qlt& q = std::get<qlt>(v);
-			REQUIRE( q.pieces.size() == 1 );
-			REQUIRE( q.pieces[0].lo.val == q.pieces[0].hi.val );
-			out[tau::get(var).to_str()] = q.pieces[0].lo.val.to_string();
+			REQUIRE( tau_constant_is_value(q) );
+			out[tau::get(var).to_str()] = q.to_string();
 		}
 		return out;
 	}
@@ -183,9 +182,8 @@ TEST_SUITE("solve") {
 					std::holds_alternative<qlt>(v))
 				{
 					const qlt& q = std::get<qlt>(v);
-					REQUIRE( q.pieces.size() == 1 );
-					REQUIRE( q.pieces[0].lo.val == q.pieces[0].hi.val );
-					text = q.pieces[0].lo.val.to_string();
+					REQUIRE( tau_constant_is_value(q) );
+					text = q.to_string();
 				}
 			out[tau::get(var).to_str()] = text;
 		}
@@ -440,8 +438,6 @@ TEST_SUITE("SO-1 mixed ordering systems") {
 	}
 }
 
-// SO-14: the DLO ordering path (is_qlt_ordering_atom gate,
-// solve_qlt_ordering_system, qlt_pick_witness) had zero direct coverage.
 TEST_SUITE("SO-14 qlt ordering systems") {
 
 	TEST_CASE("bounded interval yields a witness inside it") {

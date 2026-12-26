@@ -55,6 +55,19 @@ static size_t qlt_negated_op(size_t op) {
 	return op;
 }
 
+// Open and closed ends belong to elimination. Adjacent satisfying cells
+// form a run whose outer ends determine the residual comparisons.
+struct qlt_endpoint {
+	qlt_rational val;
+	qlt_bound bound;
+	bool operator==(const qlt_endpoint&) const = default;
+};
+
+struct qlt_piece {
+	qlt_endpoint lo, hi;
+	bool operator==(const qlt_piece&) const = default;
+};
+
 // A conjunction cuts out one interval minus finitely many points. Only
 // numeric bounds enter here. Free variables are handled separately below.
 struct qlt_interval {
@@ -398,11 +411,6 @@ inline bool simpler(const qlt_rational& a, const qlt_rational& b) {
 	return a.p > b.p;
 }
 
-// The qlt constant {v}.
-inline qlt point_set(const qlt_rational& v) {
-	return qlt{ { { { v, qlt_bound::CLOSED }, { v, qlt_bound::CLOSED } } } };
-}
-
 } // namespace qlt_cells_detail
 
 /**
@@ -659,53 +667,6 @@ static std::optional<trefs> qlt_point_params(tref var, tref body) {
 	return params;
 }
 
-// body with each meet of two qlt variables compared with 0 read for points:
-// `x & y' = 0` is `x = y`, `x & y = 0` is `x != y` and `x' & y' = 0` is F,
-// their disequalities the negations.
-template<NodeType node>
-tref qlt_point_meets(tref body) {
-	using tau = tree<node>;
-	// (the variable's bf, complemented) of a bare or complemented variable
-	auto operand = [](tref n) -> std::optional<std::pair<tref, bool>> {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
-		bool neg = false;
-		tref v = n;
-		if (t[0].is(tau::bf_neg)) neg = true, v = t[0].first();
-		const auto& vt = tau::get(v);
-		if (!vt.is(tau::bf) || !vt.child_is(tau::variable)
-			|| !qlt_point_eval<node>::is_point_var(vt.first()))
-			return std::nullopt;
-		return std::pair{ v, neg };
-	};
-	subtree_map<node, tref> changes;
-	for (tref a : tau::get(body).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.has_child()
-			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)); }))
-	{
-		const auto& at = tau::get(a)[0];
-		tref l = at.first(), rr = at.second();
-		if (tau::get(l).child_is(tau::bf_f)) std::swap(l, rr);
-		if (!tau::get(rr).child_is(tau::bf_f)
-			|| !tau::get(l).child_is(tau::bf_and)) continue;
-		const auto& m = tau::get(l)[0];
-		auto u = operand(m.first()), v = operand(m.second());
-		if (!u || !v) continue;
-		const bool eq = at.is(tau::bf_eq);
-		tref out;
-		if (u->second && v->second) out = eq ? tau::_F() : tau::_T();
-		else if (u->second == v->second)
-			out = eq ? tau::build_bf_neq(u->first, v->first)
-				: tau::build_bf_eq(u->first, v->first);
-		else out = eq ? tau::build_bf_eq(u->first, v->first)
-				: tau::build_bf_neq(u->first, v->first);
-		changes.emplace(a, out);
-	}
-	if (changes.empty()) return body;
-	return rewriter::replace<node>(body, changes);
-}
-
 // `ex var body` (`all var body` when universal) decided by cells, when it has
 // the same truth for every value of the other free variables of body and for
 // every position of its named endpoints; nullopt otherwise.
@@ -748,6 +709,13 @@ static tref qlt_binder_body(tref var, tref body, bool* universal = nullptr) {
 	if (!tau::subtree_equals(t[0].first(), var)) return body;
 	if (op == tau::wff_all) *universal = true;
 	return t[0].second();
+}
+
+// A point as a bf, for both residual formulas and models.
+template <NodeType node>
+static tref qlt_point_constant(const qlt_rational& v, size_t type_id) {
+	using tau = tree<node>;
+	return tau::get(tau::bf, ba_descriptor<qlt, node>::point_constant(type_id, v));
 }
 
 // `ex var body` with one other free variable y, as a formula over y: the
@@ -802,8 +770,7 @@ tref qlt_cells_residual(tref var, tref body) {
 	if (!decided || !sat) return nullptr;
 	const size_t type = tau::get(y).get_ba_type();
 	auto point = [&](const qlt_rational& v) {
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			typename tau::constant(qlt_cells_detail::point_set(v)), type) });
+		return qlt_point_constant<node>(v, type);
 	};
 	const tref yb = tau::get(tau::bf, y);
 	trefs runs;
@@ -961,7 +928,6 @@ template<NodeType node>
 std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 	bool universal = false;
 	tref inner = qlt_binder_body<node>(var, body, &universal);
-	inner = qlt_point_meets<node>(inner);
 	bool symbolic = false, foreign = false;
 	if (auto interval = qlt_dlo_qe_interval<node>(var, inner, &symbolic,
 		&foreign))
@@ -1023,9 +989,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	};
 	auto is_point = [](tref term) { return qlt_is_point_term<node>(term); };
 	// A bound on var read off one atom, normalised to `var op other` with
-	// op among <, <=, >, >= and =; nullopt for any other atom. A
-	// bound must be a point: against a constant holding several points the
-	// order reads every one of them.
+	// op among <, <=, >, >= and =; nullopt for any other atom.
 	struct bound { typename node::T op; tref other; };
 	auto read_bound = [&](tref n) -> std::optional<bound> {
 		const auto& t = tau::get(n);
@@ -1216,8 +1180,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 // F; at t an atom reads `t op r`. Conjuncts without var are kept once
 // outside the disjunction. nullptr when var occurs anywhere else: under a
 // binder or a temporal operator (whose terms read other scopes or steps), in
-// a compound term, or beside a term that is no point (against a set the
-// order reads every one of its points, so its truth changes at two ends).
+// a compound term, or beside a term that is no point.
 template<NodeType node>
 tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;

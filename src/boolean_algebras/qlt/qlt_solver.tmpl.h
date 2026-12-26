@@ -43,24 +43,7 @@ namespace qlt_dlo_detail {
 // stronger, so the closure keeps the max.
 enum class rel : uint8_t { none = 0, le = 1, lt = 2 };
 
-// A rational strictly inside (lo, hi), not in `used`: qlt_pick_point.
-inline std::optional<qlt_rational> pick_between(
-	const std::optional<qlt_rational>& lo,
-	const std::optional<qlt_rational>& hi,
-	const std::vector<qlt_rational>& used)
-{
-	return qlt_pick_point(lo, hi, used);
-}
-
 } // namespace qlt_dlo_detail
-
-// The single-point constant of type_id holding v.
-template <NodeType node>
-static tref qlt_point_constant(const qlt_rational& v, size_t type_id) {
-	using tau = tree<node>;
-	typename tau::constant c = qlt_cells_detail::point_set(v);
-	return tau::get(tau::bf, ba_constants<node>::get(c, type_id));
-}
 
 // Solves a pure DLO ordering system jointly (see above): a model mapping
 // each variable's bf node to a singleton qlt constant of options.type_id, or
@@ -132,11 +115,9 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 			&& op != tau::bf_neq) return {};
 		auto a = side(lhs), b = side(rhs);
 		const bool is_neq = neg ? op == tau::bf_eq : op == tau::bf_neq;
-		// A disequality normalization rendered in XOR form (`x != {c}`
-		// becomes `x{c}' | x'{c} != 0`) is not read here. Skipping it is
-		// safe: distinct classes get distinct values off every constant,
-		// so it can fail only if its sides are forced equal, and the
-		// caller verifies the model against every atom anyway.
+		// We can try a model without a disequality we cannot read:
+		// distinct classes get distinct values off every constant,
+		// and the caller verifies the model against every atom.
 		if ((!a || !b) && is_neq) { collect_endpoints(n); continue; }
 		if (!a || !b) return {};
 		// orient > and >= as < and <=
@@ -211,7 +192,7 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 			// hi is a constant, hence reached by `lo`'s class too:
 			// the closure makes lo < hi (defensive check).
 			if (lo && hi && !(*lo < *hi)) return {};
-			val[v] = pick_between(lo, hi, used);
+			val[v] = qlt_pick_point(lo, hi, used);
 			if (!val[v]) return {};
 			used.push_back(*val[v]);
 		} else if (lo && !(*lo < *val[v])) return {};

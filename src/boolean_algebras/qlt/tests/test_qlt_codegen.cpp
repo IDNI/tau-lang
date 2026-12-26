@@ -87,7 +87,7 @@ TEST_SUITE("qlt_codegen") {
 
 	TEST_CASE("codegen_constant_text: a point is p/q, however large") {
 		auto text = [](const qlt_rational& r) {
-			return qlt_codegen_constant_text(qlt_point(r)).value_or("");
+			return qlt_codegen_constant_text(qlt{r}).value_or("");
 		};
 		CHECK(text(qlt_rational(1, 2)) == "1/2");
 		CHECK(text(qlt_rational(-6, 4)) == "-3/2");
@@ -96,11 +96,9 @@ TEST_SUITE("qlt_codegen") {
 		CHECK(text(big_gap_witness()) == "2/9223372036854775809");
 	}
 
-	TEST_CASE("codegen_constant_text: an interval has no text") {
-		qlt_piece p;
-		p.lo = qlt_endpoint{ qlt_rational(0, 1), qlt_bound::CLOSED };
-		p.hi = qlt_endpoint{ qlt_rational(1, 1), qlt_bound::CLOSED };
-		CHECK_FALSE(qlt_codegen_constant_text(qlt{{ p }}).has_value());
+	TEST_CASE("codegen_constant_text: a name has no numeric text") {
+		const qlt name{qlt_rational::make_sym("c")};
+		CHECK_FALSE(qlt_codegen_constant_text(name).has_value());
 	}
 
 	TEST_CASE("codegen_constant: a text that is no point is refused") {
