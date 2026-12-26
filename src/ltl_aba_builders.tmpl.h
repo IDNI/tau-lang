@@ -1099,17 +1099,9 @@ template <NodeType node>
 result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	bool output, bool split = true, bool fixpoints = true)
 {
-	using tau = tree<node>;
 	result<bool> r;
 	LOG_TRACE << "is_ltl_aba_realizable/fm: " << LOG_FM(fm);
 	ltl_semantics_scope semantics;
-
-	// This function is called directly by api::realizable as well as by
-	// is_tau_formula_sat. Called where a call gave no verdict: its error,
-	// already in r, says why, and goes to every caller as it is.
-	auto backend_failed = [&]() -> result<bool> {
-		return pass_on_no_verdict(r);
-	};
 
 	// ltl-compositional: the parts sharing no output are realizable each
 	// for itself exactly when the conjunction is (decide_ltl_aba_parts).
@@ -1125,8 +1117,10 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// when each has a data-game strategy, first where they go first here,
 	// and second where the whole formula gives it no strategy. The check
 	// of a verdict runs that program.
-	if (split && !ltl_compositional_part && !ltl_finite_decision
-		&& realizability_has_game_operators<node>(fm))
+	const bool parts_allowed = split && !ltl_compositional_part;
+	const bool game_ops = !ltl_finite_decision && (parts_allowed || fixpoints)
+		&& realizability_has_game_operators<node>(fm);
+	if (parts_allowed && game_ops)
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
 	{
 		const bool parts_first = ltl_parts_first<node>(fm);
@@ -1139,9 +1133,7 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		auto first = decide(parts_first);
 		if (first.has_value()) {
 			if (parts_first) count_ltl_route("parts");
-			const bool verdict = first.value();
-			r.merge(std::move(first));
-			return r.with_value(verdict);
+			return first;
 		}
 		LOG_DEBUG << (parts_first ? "Undecided part by part: deciding the "
 			"conjunction as one game" : "Undecided as one game: deciding "
@@ -1156,62 +1148,35 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		append_rejected_candidate(r, parts_first ? "the conjunction part by "
 			"part" : "the conjunction as one game", TAU_TO_STR(fm),
 			std::move(tried));
-		auto verdict = r.merge_take(std::move(second));
-		if (!verdict) return r;
+		TAU_TRY(bool verdict, std::move(second));
 		if (!parts_first) count_ltl_route("parts");
-		return r.with_value(*verdict);
+		return r.with_value(verdict);
 	}
 
-	// Safety fast-path: if the formula has no full-LTL operators AND
-	// no Boolean combinations of models, it is a pure G/safety formula
-	// the safety pipeline can decide on its own.  In that case the
-	// entire six-phase LTL pipeline (data-atom extraction →
-	// propositional skeleton → ltlsynt subprocess → HOA parse → ABA
-	// oracle on every transition) reduces to a single
-	// is_tau_formula_sat call.  Skipping ltlsynt (5–50 ms per call) on
-	// pure safety specs is the largest single per-call win on the
-	// synthesis hot path.
-	//
-	// The Boolean-combs-of-models guard is what prevents an infinite
-	// recursion with is_tau_formula_sat: that function routes formulas
-	// like `(G A) || (G B)` here precisely because it can't handle
-	// them itself.  Without the guard, this fast-path would route back.
+	// The fixpoints send Boolean combinations of models back here, so
+	// only a plain safety formula can go to them. Over finite traces
+	// the system can choose to end the trace and needs the game too.
+	const bool safety_route = fixpoints && !ltl_finite_decision && !game_ops;
+	auto game_only = [&] {
+		return decide_ltl_aba_realizable<node>(fm, start_time, output, false, false);
+	};
 	auto no_bool_combs = [&] {
 		auto nbc = has_no_boolean_combs_of_models<node>(fm);
-		if (nbc.has_value()) {
-			bool v = nbc.value();
-			r.merge(std::move(nbc));
-			return v;
-		}
-		// the six-phase pipeline is the fallback: a rejected candidate
+		if (nbc.has_value()) return *r.merge_take(std::move(nbc));
 		append_rejected_candidate(r, "the formula could not be checked for "
 			"Boolean combinations of models", TAU_TO_STR(fm),
 			std::move(nbc).report());
 		return false;
 	};
-	// over finite traces a safety formula is a game too: the system may
-	// end the trace at any step
-	// `ltl-safety-route game`: the game decides a safety formula first, and
-	// the Tau fixpoints below only what it leaves open (a part without
-	// streams the skeleton has no proposition for). Each decides
-	// realizability, so they agree where both decide. A limit that stopped
-	// the game is the answer, as it would stop the fixpoints too.
-	if (fixpoints && ltl_safety_by_game() && !ltl_finite_decision
-		&& !realizability_has_game_operators<node>(fm))
-	{
-		auto game = decide_ltl_aba_realizable<node>(fm, start_time,
-			output, split, false);
-		if (game.has_value() || !time_budget_exhausted().empty()) {
-			auto verdict = r.merge_take(std::move(game));
-			if (!verdict) return r;
-			return r.with_value(*verdict);
-		}
+	// A limit that stopped the game stops the fixpoints too.
+	if (safety_route && ltl_safety_by_game()) {
+		auto game = game_only();
+		if (game.has_value() || !time_budget_exhausted().empty()) return game;
 		append_rejected_candidate(r, "ltl-safety-route game: the game "
 			"gave no verdict; the Tau fixpoints decide the safety formula",
 			TAU_TO_STR(fm), std::move(game).report());
 	}
-	if (fixpoints && !ltl_finite_decision
-		&& !realizability_has_game_operators<node>(fm) && no_bool_combs()) {
+	if (safety_route && no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
 		const size_t held = env_counter_strategies_held();
@@ -1238,12 +1203,11 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// set that stopped them is the answer, as it stops the game too.
 		if (!time_budget_exhausted().empty()) {
 			r.merge(std::move(safety));
-			return backend_failed();
+			return pass_on_no_verdict(r);
 		}
 		LOG_DEBUG << "The Tau fixpoints gave no verdict: deciding the "
 			"safety formula by the game";
-		auto game = decide_ltl_aba_realizable<node>(fm, start_time,
-			output, split, false);
+		auto game = game_only();
 		// the game answers what the fixpoints left open: their UNKNOWN is
 		// no answer beside its verdict
 		report tried = std::move(safety).report();
@@ -1251,9 +1215,8 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		append_rejected_candidate(r, "the Tau fixpoints gave no verdict; "
 			"the game decides the safety formula", TAU_TO_STR(fm),
 			std::move(tried));
-		auto verdict = r.merge_take(std::move(game));
-		if (!verdict) return r;
-		return r.with_value(*verdict);
+		TAU_TRY(bool verdict, std::move(game));
+		return r.with_value(verdict);
 	}
 
 	ltl_verdict_scope verdict_scope;
@@ -1293,10 +1256,10 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.merge_take(abstract_ltl_aba<node>(fm));
 	}();
 	// a refused shape is an error that names its cause
-	if (!abstraction_opt) return backend_failed();
+	if (!abstraction_opt) return pass_on_no_verdict(r);
 	auto& abstraction = *abstraction_opt;
 	data_game_attempts<node, bool> attempts{ r, fm, abstraction, output };
-	if (!attempts.select()) return backend_failed();
+	if (!attempts.select()) return pass_on_no_verdict(r);
 	if (attempts.by_data) return r.with_value(!attempts.lost);
 	if (attempts.exact) {
 		if (!*abstraction.solved)
@@ -1332,7 +1295,7 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// only on the same abstraction: both flags hold throughout
 		ltl_enabled observed{ ltl_observed_abstraction }, twins{ ltl_input_twins };
 		auto sound = r.merge_take(solve_ltl_aba<node>(fm));
-		if (!sound) return backend_failed();
+		if (!sound) return pass_on_no_verdict(r);
 		if (!*sound) return unrealizable(how);
 		(*sound)->observed = true;
 		auto refined = r.merge_take(
