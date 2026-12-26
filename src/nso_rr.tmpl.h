@@ -62,11 +62,9 @@ template <NodeType node>
 trefs ref_arg_terms(tref ref) {
 	using tau = tree<node>;
 	trefs args;
-	const auto& t = tau::get(ref);
-	for (size_t i = 0; i < t.children_size(); ++i)
-		if (const auto& c = t[i]; c.is(tau::ref_args))
-			for (size_t j = 0; j < c.children_size(); ++j)
-				args.push_back(c[j].first());
+	for (tref c : tau::get(ref).children())
+		if (tau::get(c).is(tau::ref_args))
+			for (tref a : tau::get(c).children()) args.push_back(tau::get(a).first());
 	return args;
 }
 
@@ -104,18 +102,16 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 		for (const auto& o : (tt(h) | tau::offsets || tau::offset)())
 			if (o[0].is(tau::capture)) indexes.insert(o[0].data());
 		key[i].first = indexes.size();
-		std::map<size_t, size_t> uses;
-		std::function<void(tref)> count = [&](tref m) {
+		// Every node counts except the first occurrence of each parameter.
+		std::set<size_t> parameters;
+		auto count = [&](auto& self, tref m) -> void {
 			const auto& t = tau::get(m);
-			if (t.is(tau::capture)) {
-				++uses[static_cast<size_t>(t.data())];
-				return;
-			}
 			++key[i].second;
-			for (tref c : t.children()) count(c);
+			if (t.is(tau::capture)) parameters.insert(static_cast<size_t>(t.data()));
+			else for (tref c : t.children()) self(self, c);
 		};
-		for (tref a : ref_arg_terms<node>(h)) count(a);
-		for (const auto& u : uses) key[i].second += u.second - 1;
+		for (tref a : ref_arg_terms<node>(h)) count(count, a);
+		key[i].second -= parameters.size();
 	}
 	rewriter::rules out = rs;
 	for (const auto& [sig, at] : places) {

@@ -59,6 +59,10 @@ A predicate in a formula stored in the history can be defined on a later line.
 If the grammar cannot read the line, `parse_repl_text` tries value names as
 calls in the stored formula. Its calls get their time scope at use.
 
+Specificity compares the number of distinct index variables first, fewer
+first. Among ties, the larger argument pattern wins. Its size is the number
+of nodes in the argument terms minus the number of distinct parameters.
+
 The most specific rule whose head has the name and the types of the call, at an index from
 which its body can be built, and whose repeated parameters stand at equal arguments.
 `rule_of` tells it from the call and the set of rules alone. It answers
