@@ -568,15 +568,7 @@ struct term_typer {
 		size_t own = get_effective_ba_type<node>(l.get());
 		if (!own || is_untyped<node>(own)) return true;
 		if (bad_annotation(own, l.get())) return false;
-		// the written width of the amount is a width of the term too
-		if (auto w = off_width<node>(own); w && off_arith_type<node>(own)
-			&& *w > pack_type_max_width<node>(own))
-		{
-			fail("`" + off_str<node>(l.get()) + "` has width "
-				+ std::to_string(*w) + ", over the widest bitvector type (width "
-				+ std::to_string(pack_type_max_width<node>(own)) + ")");
-			return false;
-		}
+		if (!width_allowed(own, l.get())) return false;
 		if (reads_signed(own)) {
 			fail(signed_amount_message<node>(bfn));
 			return false;
@@ -937,7 +929,8 @@ struct term_typer {
 				if (own) set_type(s, own, inner);
 				return add_item(std::move(it));
 			}
-			if (auto f = var_seg.find(k); f != var_seg.end()) {
+			auto [f, added] = var_seg.try_emplace(k, s);
+			if (!added) {
 				if (segs[find(s)].cast_source) {
 					set_type(s, own, k);
 					merge(s, f->second, k);
@@ -945,23 +938,20 @@ struct term_typer {
 				}
 				merge(f->second, s, inner);
 			} else {
-				var_seg.emplace(k, s);
 				var_keys.emplace_back(k, s);
 				segs[find(s)].name = true;
-				size_t known = resolver.type_id_of(k);
-				if (known && !is_untyped<node>(known))
-					set_type(s, known, k);
+				set_type(s, resolver.type_id_of(k), k);
 			}
 			if (own) set_type(s, own, segs[find(s)].cast_source ? k : inner);
 			return add_item(std::move(it));
 		}
-		case tau::ba_constant: {
-			it.kind = i_const;
-			size_t own = get_effective_ba_type<node>(inner);
+		case tau::ba_constant: case tau::bf_t: case tau::bf_f: {
+			it.kind = nt == tau::ba_constant ? i_const : nt == tau::bf_t ? i_top : i_bottom;
+			const size_t own = get_effective_ba_type<node>(inner);
 			if (bad_annotation(own, inner)) return -1;
-			// A zero-width expression can vanish during emission. A
-			// written literal must still fit its own type.
-			if (own && !type_needs_param<node>(own) && !in.data()) {
+			const bool fixed = own && !type_needs_param<node>(own);
+			// A literal must fit even if a width-zero term disappears.
+			if (it.kind == i_const && fixed && !in.data()) {
 				auto value = read_constant_as<node>(inner, own);
 				if (auto bad = std::get_if<parse_error>(&value)) {
 					err = *bad;
@@ -969,22 +959,11 @@ struct term_typer {
 				}
 				it.inner = std::get<tref>(value);
 			}
-			segs[find(s)].nonzero_leaf = true;
 			set_type(s, own, inner);
-			if ((!own || type_needs_param<node>(own))
-				&& !segs[find(s)].culprit) segs[find(s)].culprit = inner;
-			return add_item(std::move(it));
-		}
-		case tau::bf_t: case tau::bf_f: {
-			it.kind = nt == tau::bf_t ? i_top : i_bottom;
-			size_t own = get_effective_ba_type<node>(inner);
-			if (bad_annotation(own, inner)) return -1;
-			set_type(s, own, inner);
-			if (own && !type_needs_param<node>(own)) {
-				segs[find(s)].nonzero_leaf = true;
-			} else if (nt == tau::bf_t) {
-				segs[find(s)].nonzero_leaf = true;
-				if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			if (fixed || it.kind != i_bottom) {
+				auto& group = segs[find(s)];
+				group.nonzero_leaf = true;
+				if (!fixed && !group.culprit) group.culprit = inner;
 			}
 			return add_item(std::move(it));
 		}
@@ -1138,32 +1117,27 @@ struct term_typer {
 	// ---- solving ----------------------------------------------------
 
 	bool resolved(size_t s) {
-		s = find(s);
-		if (segs[s].zero) return true;
-		size_t t = segs[s].type;
-		if (!t) return false;
-		if (type_needs_param<node>(t)) return false;
-		return true;
+		const auto& group = segs[find(s)];
+		return group.zero || (group.type && !type_needs_param<node>(group.type));
 	}
 
-	/// The width of a resolved segment: 0 for zero, nullopt when its type
-	/// has no width.
 	std::optional<size_t> width(size_t s) {
-		s = find(s);
-		if (segs[s].type && !type_needs_param<node>(segs[s].type))
-			return off_width<node>(segs[s].type);
-		if (segs[s].zero) return 0;
+		const auto& group = segs[find(s)];
+		if (group.type && !type_needs_param<node>(group.type))
+			return off_width<node>(group.type);
+		if (group.zero) return 0;
 		return std::nullopt;
 	}
 
-	/// Whether a type of the family of @p like has the width @p w, which the
-	/// term @p where needs; else that is the error of @p where. Asked before
-	/// a width becomes the narrower number a type is named by.
-	bool width_exists(size_t like, size_t w, tref where) {
-		const size_t cap = pack_type_max_width<node>(like);
-		if (w <= cap) return true;
-		fail("`" + off_str<node>(where) + "` needs width "
-			+ std::to_string(w) + ", over the widest bitvector type (width "
+	// Check a computed width before narrowing it to a type parameter.
+	// An existing width (including a shift count's) has its own wording.
+	bool width_allowed(size_t type, tref where, std::optional<size_t> needed = {}) {
+		auto w = needed ? needed : off_width<node>(type);
+		if (!w || (!needed && !off_arith_type<node>(type))) return true;
+		const size_t cap = pack_type_max_width<node>(type);
+		if (*w <= cap) return true;
+		fail("`" + off_str<node>(where) + (needed ? "` needs width " : "` has width ")
+			+ std::to_string(*w) + ", over the widest bitvector type (width "
 			+ std::to_string(cap) + ")");
 		return false;
 	}
@@ -1527,7 +1501,7 @@ struct term_typer {
 			segs[s].zero = true;
 			return true;
 		}
-		if (!width_exists(like, w, itm(c.item).bf)) return false;
+		if (!width_allowed(like, itm(c.item).bf, w)) return false;
 		const auto t = pack_type_of_reading<node>(like, sgn,
 			static_cast<unsigned short>(w));
 		if (!t) return false;
@@ -1659,7 +1633,7 @@ struct term_typer {
 			auto& it = itm(c.item);
 			it.work = 0;
 			if (!err && plan.work > width(r).value_or(0) && !segs[r].zero) {
-				if (!width_exists(like, plan.work, it.bf)) return false;
+				if (!width_allowed(like, it.bf, plan.work)) return false;
 				it.work = pack_type_with_width<node>(segs[r].type,
 					static_cast<unsigned short>(plan.work)).value_or(0);
 			}
@@ -2198,16 +2172,8 @@ struct term_typer {
 	void check_arith_types() {
 		for (size_t g = 0; g < segs.size(); ++g) {
 			if (find(g) != g || !segs[g].type) continue;
-			auto w = off_width<node>(segs[g].type);
-			if (!w || !off_arith_type<node>(segs[g].type)) continue;
-			const size_t cap = pack_type_max_width<node>(segs[g].type);
-			if (*w <= cap) continue;
-			tref where = segs[g].culprit ? segs[g].culprit
-				: (top_bf ? top_bf : atom);
-			fail("`" + off_str<node>(where) + "` has width "
-				+ std::to_string(*w) + ", over the widest bitvector type (width "
-				+ std::to_string(cap) + ")");
-			return;
+			tref where = segs[g].culprit ? segs[g].culprit : (top_bf ? top_bf : atom);
+			if (!width_allowed(segs[g].type, where)) return;
 		}
 	}
 
