@@ -53,19 +53,16 @@ constant_beside_always(qlt "G(o1[t]:qlt > <:c>) && <:c> = {2}:qlt"
 	"3" REQUIRES qlt)
 
 # Two ways to meet the condition that read no value written in the text
-# (a|b and a|c are computed from {a}, {b} and {c}): the least in the
-# canonical order of sbf values (atoms a, b, c by name, a row of the truth
-# table left out before it is taken in) is a|c, which leaves out a' b c'
-# where a|b takes it in, in every session (the first build chose by the
-# printed form, a|b fresh and a|c after {c}:sbf., and a later one refused
-# the run).
+# (a|b and a|c are computed from {a}, {b} and {c}). Neither is the least: a|b
+# is taken, in every session (the first build chose by the printed form, a|b
+# fresh and a|c after {c}:sbf., and a later one refused the run).
 foreach(_tag fresh c)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_take_the_least_${_tag}
-		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\| c \\}:sbf[\r\n].*o\\[0\\] *:= a \\| c[\r\n]"
+	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_are_one_in_every_session_${_tag}
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\| b \\}:sbf[\r\n].*o\\[0\\] *:= a \\| b[\r\n]"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf | {b}:sbf || <:c> = {a}:sbf | {c}:sbf)).\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
@@ -78,19 +75,19 @@ add_multiline_repl_test(constant_solve-history_entry_keeps_its_first_text
 	STDIN "n G(o1[t]:bv[2] = <:a>:bv[2] && o2[t]:bv[2] = <:b>:bv[2] && <:a> != <:b>).\\nn G(o2[t]:bv[2] = <:b>:bv[2] && o1[t]:bv[2] = <:a>:bv[2] && <:a> != <:b>).\\nrun 1 steps \\0451.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:b>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # Two ways of meeting the condition that read the same written values,
-# each tying c and d to them the other way round: c, written first, takes
-# the least value some d allows, a' b', and d then the least value left,
-# a' b' too, in every session (the second build of the solved values gave
-# c = a', d = b' in a fresh session and c = b', d = a' after {b}:sbf., and
-# a later one refused the run).
+# each tying c and d to them the other way round. No value is the least, since a part
+# other than 0 of an allowed value is allowed too: c takes the greatest that the equations
+# of the second way leave, b', and d then a', in every session (the second build of
+# the solved values gave c = a', d = b' in a fresh session and c = b', d = a' after
+# {b}:sbf., and a later one refused the run).
 set(_w2 "G(o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf && o3[t]:sbf = {a|b}:sbf && <:c> != 0 && <:d> != 0 && (<:c> & {a}:sbf | <:d> & {b}:sbf = 0 || <:c> & {b}:sbf | <:d> & {a}:sbf = 0))")
 foreach(_tag fresh b)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-crossed_values_take_the_least_${_tag}
-		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' \\}:sbf[\r\n].*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' \\}:sbf[\r\n]"
+	add_multiline_repl_test(constant_solve-crossed_values_take_the_greatest_of_their_equations_${_tag}
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b' \\}:sbf[\r\n].*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' \\}:sbf[\r\n]"
 		STDIN "${_primer}run 1 steps ${_w2}.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
@@ -98,7 +95,7 @@ endforeach()
 # The least model: each constant in
 # the order it first appears in the text takes the least value of its type
 # that keeps the condition satisfiable; sbf and tau take their zero, else
-# the least value in the canonical order of their values (below).
+# the least value where there is one (below, and README, Uninterpreted constants).
 set(_least_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|Assertion|Segmentation fault|terminate called")
 # 0 or 1 over sbf: 0 (the third review found this refused)
 add_multiline_repl_test(constant_solve-least_sbf_zero_or_one
@@ -185,20 +182,17 @@ add_multiline_repl_test(constant_solve-least_in_the_order_of_the_names_swapped
 	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
 	STDIN "run 1 steps G(o2[t]:bv[2] = <:a>:bv[2] && o1[t]:bv[2] = <:z>:bv[2] && <:z> != <:a>).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{")
-# sbf values have no order of their own: a value other than 0 that the
-# condition does not force is the least in the canonical order of sbf
-# values over the atoms of the condition (the first atom by name most
-# significant, a row of the truth table left out before it is taken in),
-# else over those atoms and one more, x1, the splitter of each row. These
-# were refused (UNKNOWN), against the rule that a supported request gets a
-# verdict. Strictly between 0 and 1, no atom is written: x1'.
-add_multiline_repl_test(constant_solve-least_sbf_strictly_inside
+# sbf values have no order of their own: where 0 is not allowed and no value is the
+# least, the greatest that the equations leave is taken, and where that is not allowed
+# either, it without a new part x1. These were refused (UNKNOWN), against the rule that
+# a supported request gets a verdict. Strictly between 0 and 1: x1'.
+add_multiline_repl_test(constant_solve-sbf_strictly_inside_without_a_least
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
-# a or b: b, which leaves out the row a b' that a takes in
-add_multiline_repl_test(constant_solve-least_sbf_one_of_two
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*o\\[0\\] *:= b[\r\n]"
+# a or b: neither is the least; a
+add_multiline_repl_test(constant_solve-sbf_one_of_two_without_a_least
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n].*o\\[0\\] *:= a[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf || <:c> = {b}:sbf)).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 # Neither 0 nor a: none is the least, so 1, the same in a fresh session and after the
@@ -209,7 +203,7 @@ foreach(_tag fresh met_names)
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{z}:sbf.\\n{b}:sbf.\\n{a}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-least_sbf_other_than_0_and_a_${_tag}
+	add_multiline_repl_test(constant_solve-sbf_other_than_0_and_a_without_a_least_${_tag}
 		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o\\[0\\] *:= 1[\r\n]"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != {a}:sbf).\\nq\\n"
 		FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
