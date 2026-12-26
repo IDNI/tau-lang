@@ -1073,7 +1073,7 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
 	auto options = spot_spawn_options();
 	options.stderr_path = err.path();
-	auto spawned = spawn_capture(argv, watchdog, [sat](int c) {
+	auto spawned = spawn_capture(argv, watchdog, [&](int c) {
 		return c == 0 || c == 1 || (sat && c == 2);
 	}, options);
 	auto text = r.merge_take(std::move(spawned));
