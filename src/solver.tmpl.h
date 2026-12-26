@@ -1792,6 +1792,9 @@ static tref specialize_fixed_block_parameters(tref fm,
 	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
 }
 
+inline constexpr std::string_view ambiguous_capture =
+	"a free capture is compared with values of two types, so it has no one type";
+
 inline std::string_view extreme_message(bool maximum, bool gave_up) {
 	if (gave_up) return maximum ? messages::no_maximum_found : messages::no_minimum_found;
 	return maximum ? messages::no_greatest_solution : messages::no_least_solution;
@@ -2475,12 +2478,12 @@ static trefs solve_variables(tref fm) {
 			for (tref c : names_of<node>(n)) add(tau::trim(c));
 			return false;
 		}
-		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+		if (is_logical_or_functional_quant<node>(n))
 			scoped.insert(tau::trim(n));
 		return true;
 	};
 	auto up = [&](tref n) {
-		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+		if (is_logical_or_functional_quant<node>(n))
 			if (auto it = scoped.find(tau::trim(n)); it != scoped.end())
 				scoped.erase(it);
 	};
@@ -2856,17 +2859,12 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						// A free capture of the group that atoms of two types
 						// read has no one type: the formula is ill-typed,
 						// which the error says.
-						std::string capture;
 						for (const auto& [k, cts] : capture_types)
 							if (cts.size() > 1 && links.root(k) == g) {
-								capture = k.substr(1);
-								break;
+								if (k.size() == 1) break;
+								return r.with_error(code::type_error, ambiguous_capture,
+									{{label::value, k.substr(1)}});
 							}
-						if (!capture.empty())
-							return r.with_error(code::type_error,
-								"a free capture is compared with values of "
-								"two types, so it has no one type",
-								{{label::value, capture}});
 						return r.with_error(code::unsupported_operation,
 							"--min and --max do not order a value of a "
 							"point type that an atom relates to a value "
@@ -3412,10 +3410,16 @@ result<tref> type_solve_captures(tref form, trefs& vars,
 	using tau = tree<node>;
 	result<tref> r;
 	if (!form) return r.with_value(form);
-	std::map<std::string, tref> free;
+	struct capture {
+		tref original;
+		size_t type = 0;
+		bool read = false, mixed = false, arithmetic = true, nested = false;
+		bool binds() const { return read && !mixed && !nested; }
+	};
+	std::map<std::string, capture> free;
 	for (tref v : get_free_vars<node>(form))
 		if (tau::get(v).is(tau::capture))
-			free.emplace(tau::get(v).to_str(), v);
+			free.try_emplace(tau::get(v).to_str(), capture{ v });
 	if (free.empty()) return r.with_value(form);
 	// Rename bound occurrences before replacing free ones. A capture
 	// may occur in both roles, even in the same conjunction.
@@ -3426,41 +3430,31 @@ result<tref> type_solve_captures(tref form, trefs& vars,
 	// that is a whole side of a comparison inherits its width. Keep the
 	// existing path solver for a capture inside such a term or compared
 	// at several widths, where an independent path can still succeed.
-	std::map<std::string, std::set<size_t>> types;
-	std::set<std::string> nested_bv;
-	for (tref atom : tau::get(form).select_all([](tref n) {
-		return is_atomic_fm<node>(n); }))
-	{
+	for (tref atom : tau::get(form).select_all(is_atomic_fm<node>)) {
 		const size_t t = find_ba_type<node>(atom);
 		const auto& cmp = tau::get(atom)[0];
 		for (tref side : { cmp.first(), cmp.second() }) {
 			const auto& s = tau::get(side);
 			for (tref c : s.select_all(is<node, tau::capture>)) {
-				const auto name = tau::get(c).to_str();
-				if (!free.contains(name)) continue;
-				auto& ts = types[name];
+				auto it = free.find(tau::get(c).to_str());
+				if (it == free.end()) continue;
+				auto& info = it->second;
+				info.read = true;
 				if (!t || t == untyped_type_id<node>()) continue;
-				ts.insert(t);
-				if (pack_type_has_arith_ops<node>(t)
-					&& !s.child_is(tau::capture))
-					nested_bv.insert(name);
+				if (info.type && info.type != t) info.mixed = true;
+				info.type = t;
+				if (!pack_type_has_arith_ops<node>(t)) info.arithmetic = false;
+				else if (!s.child_is(tau::capture)) info.nested = true;
 			}
 		}
 	}
 	subtree_map<node, tref> changes;
-	std::set<std::string> names;
-	for (const auto& [name, ts] : types) {
-		if (ts.size() > 1) {
-			if (std::ranges::all_of(ts, [](size_t t) {
-				return pack_type_has_arith_ops<node>(t); })) continue;
-			return r.with_error(code::type_error,
-				"a free capture is compared with values of two types, "
-				"so it has no one type", {{label::value, name}});
-		}
-		if (nested_bv.contains(name)) continue;
-		names.insert(name);
-		changes.emplace(free.at(name), build_variable<node>(
-			name, ts.empty() ? untyped_type_id<node>() : *ts.begin()));
+	for (const auto& [name, info] : free) {
+		if (info.mixed && !info.arithmetic)
+			return r.with_error(code::type_error, ambiguous_capture, {{label::value, name}});
+		if (!info.binds()) continue;
+		changes.emplace(info.original, build_variable<node>(
+			name, info.type ? info.type : untyped_type_id<node>()));
 	}
 	if (changes.empty()) return r.with_value(form);
 	auto& defs = definitions<node>::instance();
@@ -3475,10 +3469,11 @@ result<tref> type_solve_captures(tref form, trefs& vars,
 		if (!typed) return r.with_error(code::type_error,
 			"the free captures have no consistent type");
 	}
-	for (tref v : get_free_vars<node>(typed))
-		if (tau::get(v).is(tau::variable)
-			&& names.contains(variable_key<node>(v)))
-			vars.push_back(v);
+	for (tref v : get_free_vars<node>(typed)) {
+		if (!tau::get(v).is(tau::variable)) continue;
+		auto it = free.find(variable_key<node>(v));
+		if (it != free.end() && it->second.binds()) vars.push_back(v);
+	}
 	return r.with_value(typed);
 }
 
@@ -3495,7 +3490,7 @@ result<tref> bind_solve_captures(tref form) {
 	trefs out;
 	for (const auto& group : group_by_shared_vars<node>(conjs, vars)) {
 		tref body = tau::build_wff_and(group);
-		const auto free = get_free_vars<node>(body);
+		const auto& free = get_free_vars<node>(body);
 		trefs bound;
 		for (tref v : vars)
 			if (subtree_vec_contains<node>(free, v)) bound.push_back(v);
@@ -3515,9 +3510,7 @@ tref close_free_captures(tref form) {
 	using tau = tree<node>;
 	if (!form || !tau::get(form).find_top(is<node, tau::capture>)) return form;
 	std::map<std::string, std::set<size_t>> types;
-	for (tref atom : tau::get(form).select_all([](tref n) {
-		return is_atomic_fm<node>(n); }))
-	{
+	for (tref atom : tau::get(form).select_all(is_atomic_fm<node>)) {
 		size_t t = find_ba_type<node>(atom);
 		if (!t || t == untyped_type_id<node>())
 			t = tau_type_id<node>();
