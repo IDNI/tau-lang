@@ -295,6 +295,19 @@ struct operator_syntax : function_syntax<node> {
 		return tau::get(tau::wff, tau::get(nt, a, b)); }
 	static tref both(tref a, tref b) {
 		return a ? make(tau::wff_and, a, b) : b; }
+	/// The images of disjoint pieces of 1 under a hom partition 1. In a
+	/// constant's facts the new image stands first, in a table it stands last.
+	static tref partition(tref says, size_t count, const auto& image, bool newest_first) {
+		tref all = nullptr;
+		for (size_t i = 0; i < count; ++i) {
+			tref y = image(i);
+			for (size_t j = 0; j < i; ++j) says = both(says, make(tau::bf_eq,
+				newest_first ? term(tau::bf_and, y, image(j))
+					: term(tau::bf_and, image(j), y), bit_term(false)));
+			all = all ? term(tau::bf_or, all, y) : y;
+		}
+		return all ? both(says, make(tau::bf_eq, all, bit_term(true))) : says;
+	}
 	static tref variable(tref name, tref type) {
 		return type ? tau::get(tau::variable, name, tau::get(tau::typed, type))
 			: tau::get(tau::variable, name);
@@ -342,8 +355,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
 	using base::fail, base::text, base::rebuilt, base::bf, base::term, base::make,
-		base::both, base::variable, base::annotation, base::bit_term,
-		base::name_of;
+		base::both, base::variable, base::annotation, base::name_of;
 
 	/// An operator that is a constant, by its name `:r`.
 	struct constant {
@@ -578,19 +590,10 @@ struct constant_operator_pass : operator_syntax<node> {
 	/// What is true of the values of the constant @p k: an operator, here called
 	/// @p some, has them.
 	static tref fact(const constant& k, const std::string& some) {
+		// any values at the atoms are those of a hemi or an xhemi
+		if (k.atoms) return k.op != apply_hom ? nullptr : base::partition(nullptr,
+			k.at.size(), [&](size_t i) { return k.at[i].second; }, true);
 		tref all = nullptr;
-		if (k.atoms) {
-			// any values at the atoms are those of a hemi or an xhemi
-			if (k.op != apply_hom) return nullptr;
-			tref u = nullptr;
-			for (size_t i = 0; i < k.at.size(); ++i) {
-				tref y = k.at[i].second;
-				for (size_t j = 0; j < i; ++j) all = both(all, make(tau::bf_eq,
-					term(tau::bf_and, y, k.at[j].second), bit_term(false)));
-				u = u ? term(tau::bf_or, u, y) : y;
-			}
-			return u ? both(all, make(tau::bf_eq, u, bit_term(true))) : nullptr;
-		}
 		for (const auto& [t, y] : k.at)
 			all = both(all, make(tau::bf_eq, base::call(some, { t }), y));
 		return all ? make(tau::wff_ex, variable(some, k.type), all) : nullptr;
@@ -678,8 +681,7 @@ template <NodeType node>
 struct axioms : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
-	using base::bf, base::term, base::make, base::both,
-		base::bit_term, base::annotation, base::name_of;
+	using base::bf, base::term, base::make, base::bit_term, base::annotation, base::name_of;
 
 	tref n;                             // the first quantifier of the block
 	trefs block;
@@ -890,8 +892,7 @@ struct operator_linker : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
 	using base::fail, base::text, base::rebuilt, base::bf, base::term, base::make,
-		base::both, base::variable, base::annotation, base::bit_term,
-		base::name_of;
+		base::variable, base::annotation, base::bit_term, base::name_of;
 
 	using shape = typename base::shape;
 	using fn = operator_term<node>;
@@ -904,7 +905,7 @@ struct operator_linker : operator_syntax<node> {
 		bool used = false;      // the operator is applied
 		bool on_functions() const { return domain.functions || range.functions; }
 		bool kernel() const { return op == term_kernel || op == term_ring_kernel; }
-		bool partition() const { return op == apply_hom && domain.functions; }
+		bool needs_partition() const { return op == apply_hom && domain.functions; }
 	};
 	std::vector<entry> scope;
 	/// The names given to values whose formula is still being read, each with
@@ -1080,37 +1081,29 @@ struct operator_linker : operator_syntax<node> {
 		if (e.op == term_subst) {
 			for (size_t i = 1; i <= D.n; ++i)
 				out.push_back(variable(part(e.name, i, 0), C.type));
-			return { out, nullptr };
+			return { std::move(out), nullptr };
 		}
 		if (e.kernel()) {
 			const size_t n = D.n + C.n;
-			out.push_back(variable(part(e.name, 0, 0), D.bits && C.bits
+			return { { variable(part(e.name, 0, 0), D.bits && C.bits
 				? base::named_type("sbf", n)
-				: base::named_type("bf", n, scalar(D, C))));
-			return { out, nullptr };
+				: base::named_type("bf", n, scalar(D, C))) }, nullptr };
 		}
-		tref says = nullptr;
+		tref says = nullptr, type = values_type(e);
 		for (point b(C.n); b; ++b) {
 			trefs pieces;
 			for (point a(D.n); a; ++a) {
 				const std::string name = part(e.name, a.index, b.index);
-				if (D.bits) out.push_back(variable(name, values_type(e)));
-				else for (const auto& [suffix, type] : {
-					std::pair{ domain_suffix, D.base },
-					std::pair{ range_suffix, values_type(e) } })
-						out.push_back(variable(name + suffix, type));
-				if (!e.partition()) continue;
+				if (!D.bits) out.push_back(variable(name + domain_suffix, D.base));
+				out.push_back(D.bits ? variable(name, type) : variable(name + range_suffix, type));
+				if (!e.needs_partition()) continue;
 				const std::string u = D.bits ? name : part(e.name, a.index, b.index, "u");
-				if (!D.bits) out.push_back(variable(u, values_type(e)));
-				for (tref x : pieces) says = both(says, make(tau::bf_eq,
-					term(tau::bf_and, x, bf(variable(u))), bit_term(false)));
+				if (!D.bits) out.push_back(variable(u, type));
 				pieces.push_back(bf(variable(u)));
 			}
-			tref all = nullptr;
-			for (tref x : pieces) all = all ? term(tau::bf_or, all, x) : x;
-			if (all) says = both(says, make(tau::bf_eq, all, bit_term(true)));
+			says = base::partition(says, pieces.size(), [&](size_t i) { return pieces[i]; }, false);
 		}
-		return { out, says };
+		return { std::move(out), says };
 	}
 	/// The value at @p arg of the operator on functions @p e.
 	tref value_on_functions(const entry& e, tref arg) {
@@ -1125,6 +1118,7 @@ struct operator_linker : operator_syntax<node> {
 		if (e.kernel()) return fn::build(e.op.data(), D.n, C.n,
 			{ bf(variable(part(e.name, 0, 0))), arg }, D.bits);
 		trefs table;
+		tref type = D.bits ? nullptr : values_type(e);
 		for (point b(C.n); b; ++b) {
 			tref all = nullptr;
 			for (point a(D.n); a; ++a) {
@@ -1137,8 +1131,8 @@ struct operator_linker : operator_syntax<node> {
 					x = fn::build(term_point, D.n, 0, at, D.bits);
 				}
 				tref y = D.bits ? chosen(x, bf(variable(name)), true)
-					: value_at(e.op, name, x, values_type(e));
-				if (e.partition() && !D.bits)
+					: value_at(e.op, name, x, type);
+				if (e.needs_partition() && !D.bits)
 					y = term(tau::bf_and, bf(variable(part(e.name, a.index, b.index, "u"))), y);
 				all = all ? term(e.op == apply_xhemi ? tau::bf_xor : tau::bf_or,
 					all, y) : y;
