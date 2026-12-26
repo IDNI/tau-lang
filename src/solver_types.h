@@ -259,6 +259,11 @@ struct solver_options {
 	/// no other one lies strictly beyond in the order of their solver, and
 	/// the caller checks it in the product order.
 	bool one_group = false;
+
+	// An existence question needs no coordinate order.
+	solver_options any_solution() const {
+		return { splitter_one, general, type_id, ledger, {}, one_group };
+	}
 };
 
 } // namespace idni::tau_lang

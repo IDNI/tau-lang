@@ -1738,16 +1738,6 @@ result<std::optional<solution<node>>> solve_general_system(
 template <NodeType node>
 result<solution<node>> solve_plain_form(tref form, solver_options options);
 
-template <NodeType node>
-static tref expose_solve_guards(tref fm, solver_options options) {
-	options.mode = solver_mode::general;
-	options.asked_points.clear();
-	return expose_parameter_guards<node>(fm, [&](tref held) {
-		auto s = solve_plain_form<node>(held, options);
-		return !s.has_value() && report_fails_only_with(s.report(), code::unsat);
-	});
-}
-
 // Orient a variable equation once, preferring the left side when both
 // sides are names. A point can take only another point.
 template <NodeType node>
@@ -1841,15 +1831,23 @@ result<solution<node>> solve_parameter_form(tref form,
 		// solves give it no value.
 		if (tau::get(v).is(tau::capture)) continue;
 		if (!tau::get(v).is(tau::variable))
-			return solve_plain_form<node>(form, options);
+			return solve_plain_form<node>(form, std::move(options));
 		if (!parameters.contains(tau::get(tau::bf, v)))
 			ordinary.push_back(v);
 	}
+	const auto mode = options.mode;
+	const auto any = options.any_solution();
+	auto impossible = [&](tref held) {
+		auto s = solve_plain_form<node>(held, any);
+		return !s.has_value() && report_fails_only_with(s.report(), code::unsat);
+	};
 	const size_t type = find_ba_type<node>(*parameters.begin());
 	auto other_type = [type](tref v) { return find_ba_type<node>(v) != type; };
 	const bool one_type = std::ranges::none_of(parameters, other_type)
 		&& std::ranges::none_of(ordinary, other_type)
 		&& std::ranges::none_of(options.asked_points, other_type);
+	const bool lexicographic = one_type && mode != general
+		&& (pack_type_is_non_aba_omcat<node>(type) || pack_type_has_arith_ops<node>(type));
 	// The extreme over one type is in the order of that type, which for
 	// several points takes the variables as written and for bitvectors
 	// the variable order of the bitvector solver; the parameters first
@@ -1859,18 +1857,16 @@ result<solution<node>> solve_parameter_form(tref form,
 	// split on them reads its parameters only outside blocks, where each
 	// is a variable like any other, and the plain solver answers it in the
 	// order of its type.
-	if (options.mode != solver_mode::general && one_type) {
-		tref exposed = expose_solve_guards<node>(form, options);
+	if (mode != solver_mode::general && one_type) {
+		tref exposed = expose_parameter_guards<node>(form, impossible);
 		const auto left = parameters_in_values<node>(exposed);
-		if (left.empty()) return solve_plain_form<node>(exposed, options);
+		if (left.empty()) return solve_plain_form<node>(exposed, std::move(options));
 		// Solving the parameters first, then the fiber, is another order
 		// than the written one of a lexicographic type; a path that fixes
 		// each parameter a block reads keeps the written order.
-		if (pack_type_is_non_aba_omcat<node>(type)
-			|| pack_type_has_arith_ops<node>(type))
-		{
+		if (lexicographic) {
 			if (tref fixed = specialize_fixed_block_parameters<node>(
-				exposed, left)) return solve_plain_form<node>(fixed, options);
+				exposed, left)) return solve_plain_form<node>(fixed, std::move(options));
 		}
 	}
 	// Eliminate the ordinary variables with the algebra coefficients held
@@ -1879,11 +1875,11 @@ result<solution<node>> solve_parameter_form(tref form,
 	tref projection = ordinary.empty() ? form
 		: tau::build_wff_ex_many(ordinary, form);
 	TAU_TRY(projection, normalize_non_temp<node>(projection));
-	projection = expose_solve_guards<node>(projection, options);
+	projection = expose_parameter_guards<node>(projection, impossible);
 
 	solver_options po{ .splitter_one = options.splitter_one,
-		.mode = options.mode, .type_id = options.type_id, .ledger = options.ledger };
-	const bool maximum = options.mode == solver_mode::maximum;
+		.mode = mode, .type_id = options.type_id, .ledger = options.ledger };
+	const bool maximum = mode == solver_mode::maximum;
 	// The points asked for order the lexicographic extreme of a point
 	// type: first those the caller asks for, in its order (the order in
 	// which they are written), then any other. The set of parameters
@@ -1895,14 +1891,13 @@ result<solution<node>> solve_parameter_form(tref form,
 	trefs unasked;
 	for (tref p : parameters)
 		if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(p))
-			&& std::ranges::none_of(po.asked_points, [&](tref v) {
-				return tau::subtree_equals(v, tau::trim(p)); }))
+			&& !subtree_vec_contains<node>(po.asked_points, tau::trim(p)))
 			unasked.push_back(tau::trim(p));
 	std::ranges::stable_sort(unasked, [](tref a, tref b) {
 		return tau::get(a).to_str() < tau::get(b).to_str(); });
 	po.asked_points.insert(po.asked_points.end(), unasked.begin(),
 		unasked.end());
-	TAU_TRY(auto assigned, solve_plain_form<node>(projection, po));
+	TAU_TRY(auto assigned, solve_plain_form<node>(projection, std::move(po)));
 	solution<node> values;
 	for (const auto& [key, value] : assigned) {
 		tref p = tau::get(tau::bf, tau::trim(key));
@@ -1926,18 +1921,16 @@ result<solution<node>> solve_parameter_form(tref form,
 	for (tref p : parameters) {
 		if (values.contains(p)) continue;
 		const size_t type = find_ba_type<node>(p);
-		tref value = options.mode != solver_mode::general
-				&& !pack_ends_order<node>(type)
+		tref value = mode != general && !pack_ends_order<node>(type)
 			? pack_order_end<node>(type, maximum)
 			: maximum ? tau::_1(type) : pack_zero_constant<node>(type);
 		values.emplace(p, value ? value : tau::_0(type));
 	}
 
 	tref fixed = bind_parameters<node>(form, values);
-	solver_options fiber = options;
-	std::erase_if(fiber.asked_points, [&](tref v) {
+	std::erase_if(options.asked_points, [&](tref v) {
 		return parameters.contains(tau::get(tau::bf, v)); });
-	auto found = solve_plain_form<node>(fixed, fiber);
+	auto found = solve_plain_form<node>(fixed, std::move(options));
 	// The parameters solved the projection, so some extension must exist.
 	if (!found.has_value()
 		&& report_fails_only_with(found.report(), code::unsat))
@@ -1945,14 +1938,11 @@ result<solution<node>> solve_parameter_form(tref form,
 			messages::solution_failed_its_check);
 	TAU_TRY(auto model, std::move(found));
 	for (const auto& [var, value] : values) model.insert_or_assign(var, value);
-	if (options.mode == solver_mode::general)
-		return r.with_value(std::move(model));
+	if (mode == general) return r.with_value(std::move(model));
 	// Several values of a point type are ordered lexicographically, in
 	// the order they are written, and several bitvectors in the variable
 	// order of the bitvector solver; the model puts the parameters first,
 	// which is neither in general.
-	const bool lexicographic = pack_type_is_non_aba_omcat<node>(type)
-		|| pack_type_has_arith_ops<node>(type);
 	if (one_type && (!lexicographic || ordinary.empty())) {
 		// A dominator would improve the parameter projection or, at
 		// the same parameters, improve the fiber model. Each is extreme.
@@ -1969,9 +1959,6 @@ result<solution<node>> solve_parameter_form(tref form,
 			: tau::build_bf_lteq(value, v));
 	tref rival = tau::build_wff_and(form,
 		tau::build_wff_neg(tau::build_wff_and(bounds)));
-	solver_options any = options;
-	any.mode = solver_mode::general;
-	any.asked_points.clear();
 	auto other = solve<node>(rival, any);
 	// Bounding every solution, the model is the product extreme, and so
 	// also the lexicographic one.
@@ -1988,7 +1975,7 @@ result<solution<node>> solve_parameter_form(tref form,
 template <NodeType node>
 result<solution<node>> solve_form(tref form, solver_options options) {
 	const auto parameters = parameters_in_values<node>(form);
-	if (parameters.empty()) return solve_plain_form<node>(form, options);
+	if (parameters.empty()) return solve_plain_form<node>(form, std::move(options));
 	// Normalizing a formula whose blocks still read a parameter beside
 	// streams, the comparison hooks note that the block's emptiness has
 	// no condition on the parameter they can give, and leave the atom
@@ -1999,7 +1986,7 @@ result<solution<node>> solve_form(tref form, solver_options options) {
 	// explain. A definite no solution decided every path as well: an atom
 	// left undecided fails with its own error, not unsat.
 	report before = take_pending_report();
-	auto out = solve_parameter_form<node>(form, options, parameters);
+	auto out = solve_parameter_form<node>(form, std::move(options), parameters);
 	report during = take_pending_report();
 	note_pending_report(std::move(before));
 	const bool decided = out.has_value()
@@ -2737,10 +2724,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		for (tref v : free_vars) present.insert(variable_key<node>(v));
 		for (tref v : options.asked_points) {
 			if (!point_coordinate(v) || present.contains(variable_key<node>(v))) continue;
-			solver_options any = options;
-			any.mode = general;
-			any.asked_points.clear();
-			auto found = solve_form<node>(form, any);
+			auto found = solve_form<node>(form, options.any_solution());
 			if (!found.has_value()) return found;
 			return no_extreme_of(v, free_vars);
 		}
@@ -2791,10 +2775,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			// number of paths and groups, never exponentially. A solution
 			// the candidate does not bound shows that no g exists, unless
 			// a path left undecided might hold it.
-			solver_options any = options;
-			any.mode = solver_mode::general;
-			any.asked_points.clear();
-			any.one_group = false;
+			const auto any = options.any_solution();
 			// A formula normalized to F has no solution, and no path.
 			if (tau::get(form).equals_F())
 				return r.with_assert_check_error(code::unsat,
@@ -3105,12 +3086,11 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		// it no longer has is solved, and they take the extreme value of
 		// their type.
 		if (!folded.empty()) {
-			solver_options inner = options;
 			std::set<std::string> gone;
 			for (tref v : folded) gone.insert(variable_key<node>(v));
-			std::erase_if(inner.asked_points, [&](tref v) {
+			std::erase_if(options.asked_points, [&](tref v) {
 				return gone.contains(variable_key<node>(v)); });
-			TAU_TRY(auto sol, solve_paths<node>(form, inner, whole_extreme, order));
+			TAU_TRY(auto sol, solve_paths<node>(form, std::move(options), whole_extreme, order));
 			for (tref v : folded)
 				sol.emplace(tau::get(tau::bf, v),
 					pack_order_end<node>(find_ba_type<node>(v), maximum));
@@ -3300,9 +3280,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	std::optional<result<solution<node>>> found;
 	if (options.mode != solver_mode::general) {
 		LOG_DEBUG << "No extreme solution, is there any solution at all";
-		solver_options any = options;
-		any.mode = solver_mode::general;
-		found.emplace(solve_paths<node>(form, any));
+		found.emplace(solve_paths<node>(form, options.any_solution()));
 	}
 	return answer_without_candidate<node>(r, options.mode, std::move(found),
 		std::move(undecided));
@@ -3380,8 +3358,6 @@ result<solution<node>> solve_plain_form(tref form, solver_options options) {
 		return first;
 	result<solution<node>> r;
 	TAU_TRY(auto cand, std::move(first));
-	solver_options any = options;
-	any.mode = solver_mode::general;
 	auto beyond_in_order = [&](const solution<node>& s) {
 		tref beyond = tau::_F();
 		for (auto it = order.rbegin(); it != order.rend(); ++it) {
@@ -3399,7 +3375,7 @@ result<solution<node>> solve_plain_form(tref form, solver_options options) {
 			: beyond_in_order(cand);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
-		auto above = solve_paths<node>(narrowed, any);
+		auto above = solve_paths<node>(narrowed, options.any_solution());
 		if (!above.has_value()) {
 			if (!report_fails_only_with(above.report(), code::unsat)) {
 				r.merge(std::move(above));
@@ -3671,11 +3647,11 @@ result<solution<node>> solve(tref form, solver_options options) {
 	// An extreme answers for the variables as written, which a group
 	// may have lost to a fold.
 	if (options.mode != solver_mode::general)
-		return solve_form<node>(form, options);
+		return solve_form<node>(form, std::move(options));
 	std::vector<trefs> asked;
 	const auto groups = independent_conjuncts<node>(
 		get_cnf_wff_clauses<node>(form), options.asked_points, asked);
-	if (groups.empty()) return solve_form<node>(form, options);
+	if (groups.empty()) return solve_form<node>(form, std::move(options));
 	return solve_groups<node>(groups, asked, [&](tref part, trefs& points) {
 		options.asked_points = std::move(points);
 		return solve_form<node>(part, options);
@@ -3690,7 +3666,7 @@ result<solution<node>> solve(const trefs& forms, solver_options options) {
 	if (forms.empty()) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	return solve<node>(tau::build_wff_and(forms), options);
+	return solve<node>(tau::build_wff_and(forms), std::move(options));
 }
 
 } // namespace idni::tau_lang
