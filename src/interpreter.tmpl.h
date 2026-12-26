@@ -14134,33 +14134,25 @@ result<bool> has_free_vars(tref fm) {
 /** @internal @copydoc spec_free_variables @endinternal */
 template <NodeType node>
 specification_variables<node> spec_free_variables(tref spec) {
-	std::vector<std::pair<tref, tref>> defs;
-	for (const auto& [head, body] :
-		definitions<node>::instance().get_sym_defs())
-			defs.emplace_back(head->get(), body->get());
-	auto out = variables_as_written<node>(spec, defs);
+	using tau = tree<node>;
+	if (!spec) return {};
+	if (tau::get(spec).is(tau::start) && tau::get(spec).child_is(tau::spec))
+		spec = tau::get(spec).first();
+	const auto given = definitions_beside<node>(stated_heads<node>(spec),
+		definitions<node>::instance().get_sym_defs());
+	auto out = variables_as_written<node>(spec, heads_and_bodies<node>(given));
 	auto& names = out.names;
 	// The time t given to a definition that reads a stream at it, as in
 	// `p(t) := o1[t] = 0. always p(t)`, is no variable: with the calls
 	// applied no t is left but in the streams. A t of any other call is one.
 	auto time = std::ranges::find(names, "t");
-	if (time == names.end()
-		|| !tree<node>::get(spec).find_top(is<node, tree<node>::ref>))
-			return out;
-	const auto& t = tree<node>::get(spec);
-	rr<node> calls;
-	if (t.is(tree<node>::spec) || (t.is(tree<node>::start)
-		&& t.child_is(tree<node>::spec)))
-	{
-		auto own = get_nso_rr<node>(
-			*definitions<node>::instance().get_io_context(),
-			t.is(tree<node>::spec) ? spec : t.first());
-		if (!own.has_value()) return out;
-		calls = own.value();
-	} else calls.main = tree<node>::geth(spec);
-	add_given_definitions<node>(calls.rec_relations,
-		definitions<node>::instance().get_sym_defs());
-	auto applied = nso_rr_apply<node>(calls);
+	if (time == names.end() || !tau::get(spec).find_top(is<node, tau::ref>))
+		return out;
+	auto calls = get_nso_rr<node>(spec);
+	if (!calls.has_value()) return out;
+	auto& rules = calls.value().rec_relations;
+	rules.insert(rules.end(), given.begin(), given.end());
+	auto applied = nso_rr_apply<node>(calls.value());
 	if (!applied.has_value() || !applied.value()) return out;
 	const auto left = variables_as_written<node>(applied.value(), {});
 	if (std::ranges::find(left.names, "t") == left.names.end()) names.erase(time);
@@ -14203,8 +14195,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	// before they are applied and cleared below. A term of type tau or a
 	// set of programs is checked by neither, as api::run_accepts takes it.
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
-	// a specification has no free variable (the definitions are cleared)
-	if (auto names = variables_as_written<node>(form, {}); !names.empty())
+	if (auto names = spec_free_variables<node>(form); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
 	if (tref written = run_input_of<node>(form)) {

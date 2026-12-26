@@ -209,6 +209,22 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(s.get(2) == std::optional<std::string>(std::string{}));
 	}
 
+	TEST_CASE("a time point that is not read keeps its value") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c", "d"});
+		CHECK(s.get(0) == std::optional<std::string>("a"));
+		CHECK(s.get(3) == std::optional<std::string>("d"));
+		CHECK(s.get(4) == std::optional<std::string>(std::string{}));
+		CHECK(s.get(5) == std::optional<std::string>(std::string{}));
+		s.put("e");
+		CHECK(s.get(4) == std::optional<std::string>("e"));
+	}
+
+	// The first read of a run can come at a later step.
+	TEST_CASE("the first value is the one of step 0") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
+		CHECK(s.get(2) == std::optional<std::string>("c"));
+	}
+
 	TEST_CASE("an exhausted time point takes a value put later") {
 		vector_input_stream s;
 		CHECK(s.get(0) == std::optional<std::string>(std::string{}));

@@ -330,6 +330,34 @@ TEST_SUITE("TauSpecAdd") {
 }
 
 TEST_SUITE("TauSpecAddAndEof") {
+	TEST_CASE("add keeps the main and definitions through collection") {
+		tau_spec<node_t> spec;
+		{
+			tau_spec<node_t> source;
+			REQUIRE( source.parse("gc_f(x) := x. gc_f(y) = 0.") );
+			auto tree = source.get();
+			REQUIRE( tree.has_value() );
+			REQUIRE( spec.add(tree.value()) );
+		}
+		SUBCASE("one statement") {}
+		SUBCASE("the conjunction made by add") {
+			REQUIRE( spec.add(spec_or_fail("z = 1.")) );
+			REQUIRE( tau::get(spec.main()).child_is(tau::wff_and) );
+		}
+		REQUIRE( spec.added_definitions().size() == 1 );
+		std::weak_ptr main = tau::geth(spec.main());
+		std::weak_ptr def = tau::geth(spec.added_definitions().front());
+		std::unordered_set<tref> keep;
+		definitions<node_t>::instance().collect_live_refs(keep);
+		tau_term_bdd<node_t>::collect_live_refs(keep);
+		tau::gc(keep);
+		REQUIRE_FALSE( main.expired() );
+		REQUIRE_FALSE( def.expired() );
+		auto built = spec.get();
+		REQUIRE( built.has_value() );
+		CHECK( tau::get(built.value()).find_top(is<node_t, tau::rec_relation>) );
+	}
+
 	// GR-R3: add() used to swallow a second main and still return true.
 	TEST_CASE("[GR-R3] add() keeps a second main") {
 		tau_spec<node_t> helper1, helper2;

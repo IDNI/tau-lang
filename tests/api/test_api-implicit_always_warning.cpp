@@ -47,6 +47,34 @@ result<interpreter<node_t>> run_one_step(const char* spec) {
 
 TEST_SUITE("Tau API - implicit always warning") {
 
+	TEST_CASE("the C++ run checks registered bodies before the first step") {
+		// Substituting 0 would hide the free y in both bodies.
+		struct { const char* text; const char* closed; const char* open; } cases[] = {
+			{ "f(0) = 0", "f(x) := x", "f(x) := x & y" },
+			{ "always (o1[t] = 0 && p(0))", "p(x) := x = 0", "p(x) := x & y = 0" }
+		};
+		for (const auto& [text, closed, open] : cases) {
+			CAPTURE( text );
+			tau_api::reset_definitions();
+			REQUIRE( tau_api::get_definition(closed).has_value() );
+			auto fm = tau_api::get_formula(text);
+			REQUIRE( fm.has_value() );
+			CHECK( run_one_step(fm.value()).has_value() );
+
+			REQUIRE( tau_api::get_definition(open).has_value() );
+			auto again = tau_api::get_formula(text);
+			REQUIRE( again.has_value() );
+			io_context<node_t> ctx;
+			auto out = std::make_shared<vector_output_stream>();
+			ctx.add_output("o1", tau_type_id<node_t>(), out);
+			auto r = run<node_t>(again.value(), ctx, 1);
+			CHECK_FALSE( r.has_value() );
+			CHECK( says(r.report(), "y is a free variable") );
+			CHECK( out->get_values().empty() );
+		}
+		tau_api::reset_definitions();
+	}
+
 	TEST_CASE("the C++ run of a time t outside a temporal operator is refused") {
 		auto r = run_one_step("o1[t] = 0.");
 		CHECK( !r.has_value() );

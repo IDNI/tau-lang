@@ -1544,6 +1544,26 @@ TEST_SUITE("solver entry points") {
 		}
 	}
 
+	// x cannot be zero, so the second alternative must hold.
+	TEST_CASE("solve keeps the alternatives under sometimes") {
+		auto check = [](const char* alternatives, const char* rest,
+			const char* required) {
+			CAPTURE(alternatives);
+			tref fm = tau::build_wff_and(
+				tau::build_wff_sometimes(spec_or_fail(alternatives)),
+				spec_or_fail(rest));
+			auto s = solve<node_t>(fm, solver_options{});
+			REQUIRE( s.has_value() );
+			auto holds = normalizer<node_t>(rewriter::replace<node_t>(
+				spec_or_fail(required), s.value()));
+			REQUIRE( holds.has_value() );
+			CHECK( tau::get(holds.value()).equals_T() );
+		};
+		check("x = 0 || y = 0.", "x != 0.", "x != 0 && y = 0.");
+		check("x = 0 || o1[0] = 0.", "o1[0] = 0 && x != 0.",
+			"x != 0 && o1[0] = 0.");
+	}
+
 	TEST_CASE("solve does not solve an unresolved reference") {
 		tref fm = spec_or_fail("p(x) && x = 0.");
 		REQUIRE( fm != nullptr );
@@ -1594,6 +1614,30 @@ TEST_SUITE("solver entry points") {
 
 TEST_SUITE("solve over a set of atoms") {
 
+#if defined(DEBUG) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+	TEST_CASE("the Boolean solver checks the declared type of its atoms") {
+		tref eq = spec_or_fail("x:sbf = 0.");
+		REQUIRE( eq != nullptr );
+		equations<node_t> eqs{ eq };
+		CHECK( dies_by_sigabrt([&] {
+			(void) solve<node_t>(eqs, { .type_id = tau_type_id<node_t>() });
+		}) );
+	}
+
+	TEST_CASE("independent groups cannot both assign the same variable") {
+		const size_t type = sbf_type_id<node_t>();
+		tref x = tau::get(tau::bf, tau::build_variable(type));
+		std::vector<trefs> groups(2, trefs{ tau::_T() }), asked(2);
+		auto same = [x, type](tref, const trefs&) {
+			result<solution<node_t>> r;
+			return r.with_value(solution<node_t>{ { x, tau::_0(type) } });
+		};
+		CHECK( dies_by_sigabrt([&] {
+			(void) solve_groups<node_t>(groups, asked, same);
+		}) );
+	}
+#endif
+
 	// Each atom is solved as written: `x = {a}` asks x to be {a}, not 0.
 	TEST_CASE("equations with a constant side are solved as written") {
 		tref ex = spec_or_fail("x:sbf = {a}:sbf.");
@@ -1634,6 +1678,47 @@ TEST_SUITE("solve over a set of atoms") {
 #endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
+#if defined(DEBUG) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+	TEST_CASE("an arithmetic partition checks the owner of its atoms") {
+		tref eq = spec_or_fail("x:sbf = 0.");
+		REQUIRE( eq != nullptr );
+		equations<node_t> eqs{ eq };
+		CHECK( dies_by_sigabrt([&] {
+			(void) solve<node_t>(eqs, { .type_id = bv_type_id<node_t>(4) });
+		}) );
+	}
+#endif
+
+	// The right side fixes x to 3 even without an ordering atom.
+	TEST_CASE("a bitvector equality alone is solved as written") {
+		tref eq = spec_or_fail("x:bv[4] = {3}:bv[4].");
+		REQUIRE( eq != nullptr );
+		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		equations<node_t> eqs{ eq };
+		for (auto mode : { solver_mode::general, solver_mode::minimum,
+			solver_mode::maximum }) {
+			auto s = solve<node_t>(eqs, { .mode = mode,
+				.type_id = find_ba_type<node_t>(eq) });
+			REQUIRE( s.has_value() );
+			REQUIRE( s.value().has_value() );
+			auto holds = normalizer<node_t>(
+				rewriter::replace<node_t>(eq, *s.value()));
+			REQUIRE( holds.has_value() );
+			CHECK( tau::get(holds.value()).equals_T() );
+		}
+	}
+
+	TEST_CASE("one bitvector cannot equal both 2 and 3") {
+		tref a = spec_or_fail("x:bv[4] = {2}:bv[4].");
+		tref b = spec_or_fail("x:bv[4] = {3}:bv[4].");
+		REQUIRE( a != nullptr );
+		REQUIRE( b != nullptr );
+		equations<node_t> eqs{ a, b };
+		auto s = solve<node_t>(eqs, { .type_id = find_ba_type<node_t>(a) });
+		REQUIRE( s.has_value() );
+		CHECK( !s.value().has_value() );
+	}
+
 	// A bitvector comparison is the order of the numbers, which the theory
 	// solver of the type decides: x < 3 has the solutions 0, 1 and 2. It
 	// was answered with no solution, checked against the empty solution

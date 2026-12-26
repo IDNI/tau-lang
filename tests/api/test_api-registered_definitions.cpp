@@ -358,6 +358,62 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	TEST_CASE("an added main calls a parsed definition") {
+		for (bool chain : { false, true }) for (bool open : { false, true }) {
+			CAPTURE( chain );
+			CAPTURE( open );
+			tau_api::reset_definitions();
+			tau_spec<node_t> spec;
+			if (!chain) {
+				auto main = tau_api::get_formula("f(0) = 0");
+				REQUIRE( main.has_value() );
+				REQUIRE( spec.add(main.value()) );
+				REQUIRE( spec.parse(open ? "f(x) := x & y." : "f(x) := x.") );
+			} else {
+				REQUIRE( tau_api::get_definition(open ? "h(x) := x & y"
+					: "h(x) := x").has_value() );
+				auto added = tau_api::get_spec_as_written(
+					"g(x) := f(x)'. always o1[t] = g(0).");
+				REQUIRE( added.has_value() );
+				REQUIRE( spec.add(added.value()) );
+				REQUIRE( spec.parse("f(x) := h(x)'.") );
+			}
+			auto i = tau_api::get_interpreter(spec);
+			INFO( printed(i.report()) );
+			if (open) {
+				CHECK_FALSE( i.has_value() );
+				CHECK( printed(i.report()).find("y is a free variable")
+					!= std::string::npos );
+			} else {
+				REQUIRE( i.has_value() );
+				if (chain) CHECK( step_with(i.value())["o1"] == "F" );
+			}
+		}
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("only the definition that applies can contribute a free name") {
+		for (bool open : { false, true }) {
+			CAPTURE( open );
+			tau_api::reset_definitions();
+			REQUIRE( tau_api::get_definition(open ? "f(x) := x"
+				: "f(x) := x & y").has_value() );
+			auto i = tau_api::get_interpreter(open
+				? "f(x) := x & y. always o1[t] = f(0)."
+				: "f(x) := x. always o1[t] = f(0).");
+			INFO( printed(i.report()) );
+			if (open) {
+				CHECK_FALSE( i.has_value() );
+				CHECK( printed(i.report()).find("y is a free variable")
+					!= std::string::npos );
+			} else {
+				REQUIRE( i.has_value() );
+				CHECK( step_with(i.value())["o1"] == "F" );
+			}
+		}
+		tau_api::reset_definitions();
+	}
+
 	// tau_spec::add keeps the definitions of a specification apart from its
 	// main formula: an interpreter of it runs with them, as one of the text
 	// does, and names a free variable of either.
@@ -373,8 +429,6 @@ TEST_SUITE("Tau API - registered definitions") {
 			CAPTURE( text );
 			auto written = tau_api::get_spec_as_written(text);
 			REQUIRE( written.has_value() );
-			// a step of the other run may collect a tree that nothing holds
-			const htref held = tree<node_t>::geth(written.value());
 			tau_spec<node_t> added, parsed;
 			REQUIRE( added.add(written.value()) );
 			REQUIRE( parsed.parse(text) );
