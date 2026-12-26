@@ -1790,6 +1790,15 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 			+ TAU_TO_STR(n2))}});
 }
 
+// Both implication and equivalence compare the bodies of outer always operators.
+template <NodeType node>
+inline tref comparison_operand(tref n) {
+	DBG(auto valid = has_no_boolean_combs_of_models<node>(n);
+		assert(valid.has_value() && valid.value());)
+	const auto& op = tree<node>::get(n)[0];
+	return op.is(tree<node>::wff_always) ? op.first() : n;
+}
+
 // An implication left undecided is an error, not "not equivalent": the
 // splitter would take a candidate equivalent to the formula it splits, and
 // calculate_fixed_point would open a class for a value it has seen.
@@ -1801,22 +1810,8 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 	LOG_TRACE << "are_nso_equivalent/n1: " << LOG_FM(n1);
 	LOG_TRACE << "are_nso_equivalent/n2: " << LOG_FM(n2);
 
-	// If this method is called on a formula that has Boolean combinations of models, it is used incorrectly
-	DBG(
-		assert([&] {
-			auto no_bool_combs = [](tref n) {
-				auto nr = has_no_boolean_combs_of_models<node>(n);
-				return nr.has_value() && nr.value();
-			};
-			return no_bool_combs(n1) && no_bool_combs(n2);
-		}());
-	)
-
-	const auto& t1 = tau::get(n1);
-	const auto& t2 = tau::get(n2);
-	if (t1[0].is(tau::wff_always)) n1 = t1[0].first();
-	if (t2[0].is(tau::wff_always)) n2 = t2[0].first();
-
+	n1 = comparison_operand<node>(n1);
+	n2 = comparison_operand<node>(n2);
 	if (tau::get(n1) == tau::get(n2)) {
 		LOG_DEBUG << "Equivalent: the formulas are identical";
 		return r.with_value(true);
@@ -1827,20 +1822,14 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 	// the answer, naming the implication.
 	auto equivalent = [](tref m1, tref m2) -> result<bool> {
 		result<bool> er;
-		auto implies = [&er](tref a, tref b) -> std::optional<bool> {
-			auto holds = nso_impl<node>(a, b, "are_nso_equivalent");
-			if (!holds.has_value()) {
-				er.merge(std::move(holds));
-				er.error(code::solver_error, "the equivalence could "
-					"not be decided: an implication between the "
-					"formulas stayed undecided",
-					{{label::value, truncate_for_message(TAU_TO_STR(
-						tau::build_wff_imply(a, b)))}});
-				return std::nullopt;
-			}
-			const bool v = holds.value();
-			er.merge(std::move(holds));
-			return v;
+		auto implies = [&er](tref a, tref b) {
+			auto holds = er.merge_take(nso_impl<node>(a, b, "are_nso_equivalent"));
+			if (!holds) er.error(code::solver_error, "the equivalence could "
+				"not be decided: an implication between the "
+				"formulas stayed undecided",
+				{{label::value, truncate_for_message(TAU_TO_STR(
+					tau::build_wff_imply(a, b)))}});
+			return holds;
 		};
 		auto forward = implies(m1, m2);
 		if (!forward) return er;
@@ -2405,22 +2394,8 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 
-	// If this method is called on a formula that has Boolean combinations of models, it is used incorrectly
-	DBG(
-		assert([&] {
-			auto no_bool_combs = [](tref n) {
-				auto nr = has_no_boolean_combs_of_models<node>(n);
-				return nr.has_value() && nr.value();
-			};
-			return no_bool_combs(n1) && no_bool_combs(n2);
-		}());
-	)
-
-	const auto& t1 = tau::get(n1);
-	const auto& t2 = tau::get(n2);
-	if (t1[0].is(tau::wff_always)) n1 = t1[0].first();
-	if (t2[0].is(tau::wff_always)) n2 = t2[0].first();
-
+	n1 = comparison_operand<node>(n1);
+	n2 = comparison_operand<node>(n2);
 	if (tau::get(n1) == tau::get(n2)) {
 		LOG_DEBUG << "Implication holds: the formulas are identical";
 		return r.with_assert_check_value(true);
@@ -2538,24 +2513,9 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 		for (tref c : groups[gi])
 			(cons_set.contains(c) ? group_cons : group_ante)[gi]
 				.push_back(c);
-	auto ante_of = [&](size_t gi) -> tref {
-		return group_ante[gi].empty() ? tau::_T()
-			: tau::build_wff_and(group_ante[gi]);
-	};
-	// Lazily decided unsatisfiability of each group's antecedent part.
-	std::vector<std::optional<bool>> group_unsat(groups.size());
-	auto is_group_unsat = [&](size_t gi) -> std::optional<bool> {
-		if (group_ante[gi].empty()) return false;
-		if (!group_unsat[gi]) {
-			auto h = closed_impl_holds(ante_of(gi), tau::_F());
-			if (!h) return std::nullopt;
-			group_unsat[gi] = *h;
-		}
-		return *group_unsat[gi];
-	};
 	for (size_t gi = 0; gi < groups.size(); ++gi) {
 		if (group_cons[gi].empty()) continue;
-		auto implied = closed_impl_holds(ante_of(gi),
+		auto implied = closed_impl_holds(tau::build_wff_and(group_ante[gi]),
 			tau::build_wff_and(group_cons[gi]));
 		if (!implied) {
 			DBG(assert(r.is_well_formed());)
@@ -2564,17 +2524,14 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 		if (*implied) continue;
 		// Not implied within its component: the implication still
 		// holds if some other component's antecedent is unsatisfiable.
-		bool found_unsat = false;
-		for (size_t gj = 0; gj < groups.size() && !found_unsat; ++gj) {
-			if (gj == gi) continue;
-			auto unsat = is_group_unsat(gj);
+		for (size_t gj = 0; gj < groups.size(); ++gj) {
+			if (gj == gi || group_ante[gj].empty()) continue;
+			auto unsat = closed_impl_holds(tau::build_wff_and(group_ante[gj]), tau::_F());
 			if (!unsat) {
 				DBG(assert(r.is_well_formed());)
 				return r;
 			}
-			if (*unsat) found_unsat = true;
-		}
-		if (found_unsat) {
+			if (!*unsat) continue;
 			LOG_DEBUG << "Implication holds: the antecedent of another "
 				"component is unsatisfiable";
 			return r.with_assert_check_value(true);
