@@ -520,11 +520,16 @@ private:
 		vids out;
 		for (tid c : g.t(a).ch) {
 			const tnode& n = g.t(c);
-			if (n.k != tk::var || std::ranges::find(V, n.a) == std::ranges::end(V)
-				|| std::ranges::find(out, n.a) != out.end()) return std::nullopt;
+			if (n.k != tk::var || std::ranges::find(out, n.a) != out.end()) return std::nullopt;
+			if constexpr (std::is_same_v<Vars, vidset>) {
+				if (!V.contains(n.a)) return std::nullopt;
+			} else if (std::ranges::find(V, n.a) == V.end()) return std::nullopt;
 			out.push_back(n.a);
 		}
 		return out;
+	}
+	bool full_tuple(tid a, const auto& V) {
+		return g.t(a).ch.size() == V.size() && tuple_of(a, V).has_value();
 	}
 	/// Does an argument of the application a hold a function of F?
 	bool nested(tid a, const vidset& F) {
@@ -780,8 +785,7 @@ private:
 			for (tid a : op.apps_of(E, F)) {
 				const vid h = g.t(a).a;
 				if (at.contains(h)) continue;
-				const auto Y = tuple_of(a, in);
-				if (!Y || Y->size() != X.size()) continue;
+				if (!full_tuple(a, in)) continue;
 				at.emplace(h, a);
 				if (!g.mentions(rest, h)) continue;
 				bounded b = bounds_of(h, F, rest, false);
@@ -939,8 +943,7 @@ private:
 		for (const auto& q : n.blocks) Z.insert(Z.end(), q.vars.begin(), q.vars.end());
 		const auto as = op.apps_of(n.term, { f });
 		if (as.size() != 1 || op.hidden_in_leaf(n.term, Z)) return std::nullopt;
-		const auto z = tuple_of(as[0], Z);
-		if (!z || z->size() != Z.size()) return std::nullopt;
+		if (!full_tuple(as[0], Z)) return std::nullopt;
 		const auto& at = g.t(as[0]).ch;
 		const auto [n0, n1] = op.halves(n.term, as[0]);
 		const tid lo = placed(b.lo, b.V, at), nhi = placed(b.nhi, b.V, at);
@@ -1081,16 +1084,9 @@ private:
 		if (in.size() > o.fold_max || op.hidden_in_leaf(t, in)) return false;
 		bool whole = false;
 		for (tid a : op.apps(t)) {
-			const tnode& n = g.t(a);
 			if (!op.meets(g.fv_t(a), in)) continue;
-			vidset got;
-			for (tid c : n.ch) {
-				const tnode& x = g.t(c);
-				if (x.k != tk::var || !in.contains(x.a) || !got.insert(x.a).second)
-					return false;
-			}
-			if (got != in) return false;
-			if (F.contains(n.a)) whole = true;
+			if (!full_tuple(a, in)) return false;
+			if (F.contains(g.t(a).a)) whole = true;
 		}
 		return whole;
 	}
