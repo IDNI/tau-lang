@@ -300,47 +300,39 @@ struct output_prefer_constants_scope {
 
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
-result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
-	const trefs& in_vars, int_t time_step)
+result<assignment<node>> interpreter<node>::read(
+	trefs& in_vars, int_t time_step)
 {
-	using read_result = std::pair<std::optional<assignment<node>>, bool>;
-	result<read_result> r;
+	result<assignment<node>> r;
 
 	LOG_TRACE << "read/in_vars: " << LOG_VAL(in_vars);
 	LOG_TRACE << "read/time_step: " << time_step;
 
-	trefs sorted_in_vars = in_vars;
-	std::ranges::sort(sorted_in_vars, constant_io_comp<node>);
+	std::ranges::sort(in_vars, constant_io_comp<node>);
 	// The files before the console, so that no typed value goes to a step for
 	// which a file has no row; among those that are typed the names decide.
-	std::ranges::stable_partition(sorted_in_vars, [&](tref v) {
+	std::ranges::stable_partition(in_vars, [&](tref v) {
 		const auto it = inputs.find(canonize<node>(v));
 		return it != inputs.end() && it->second
 			&& !it->second->asks_again();
 	});
 	assignment<node> value;
-	failed_read_stream.clear();
-	for (tref var : sorted_in_vars) {
+	for (tref var : in_vars) {
+		if (tau::get(var).is_output_variable()
+			|| get_io_time_point<node>(tau::trim(var)) > time_step) continue;
 		tref vn = canonize<node>(var);
-
-		// Skip output stream variables
-		if (tau::get(var).is_output_variable())
-			continue;
-		// Skip input stream variables with time point greater time_step
-		if (get_io_time_point<node>(tau::trim(var)) > time_step)
-			continue;
 		// named until its value is taken: any failure below is this
 		// stream's
 		failed_read_stream = get_var_name<node>(var);
 
 		auto it = inputs.find(vn);
-		if (it == inputs.end())  {
+		if (it == inputs.end()) {
 			return r.with_assert_check_error(code::invalid_input_stream,
 				"failed to find the input stream for the stream",
 				{{label::name, failed_read_stream}});
 		}
-		// Query with the parameter, not the member: a lookback pre-read
-		// with time_step != time_point must read its own step.
+		// The row belongs to the step requesting the value, even
+		// when the variable names an earlier position.
 		auto maybe_line = it->second->get(stream_pos(time_step));
 		if (!maybe_line.has_value()) {
 			// the cause a stream left behind, since get() has no channel:
@@ -365,8 +357,8 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)
 				<< ": the input ends, values read so far: " << LOG_VAL(value);
 			ended_stream = std::move(failed_read_stream);
-			failed_read_stream.clear();
-			return r.with_assert_check_value(read_result{ std::move(value), true });
+			input_ended = true;
+			break;
 		}
 		// Reject only a row we got. On retry the stream must give
 		// its correction, while earlier streams keep their rows.
@@ -380,9 +372,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		value[var] = *parsed;
 	}
 
-	LOG_TRACE << "read/value: " << LOG_VAL(value);
+	if (!input_ended) LOG_TRACE << "read/value: " << LOG_VAL(value);
 	failed_read_stream.clear();
-	return r.with_assert_check_value(read_result{ std::move(value), false });
+	return r.with_assert_check_value(std::move(value));
 }
 
 template <NodeType node>
@@ -4144,7 +4136,9 @@ interpreter<node>::step(const assignment<node>& values)
 
 template <NodeType node>
 result<typename interpreter<node>::step_result>
-interpreter<node>::take_step_(const assignment<node>& values) {
+interpreter<node>::take_step_(const assignment<node>& values,
+	std::optional<bool> has_this)
+{
 	// A `{ }` block a value of the step reads is decided as on devel, not
 	// lifted into a condition on the constants it reads (run_values_scope):
 	// the step's formula is the specification and its inputs at the values
@@ -4263,16 +4257,15 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 		auto_continue = true;
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
-		auto read_r = read_input_constants(value);
-		TAU_TRY(tref read, std::move(read_r));
+		TAU_TRY(tref read, read_input_constants(value));
 		memory[var] = carried(var, read);
 	}
 	inputs_from_text_.clear();
 	inputs_texts_.clear();
 
-	bool has_this_stream = has_this_input_stream();
-	// If the "this" input stream is present, write the current spec into it
-	if (has_this_stream) {
+	if (!has_this) has_this = std::ranges::any_of(inputs,
+		[&](const auto& entry) { return is_this_input(entry.first); });
+	if (*has_this) {
 		if constexpr (!pack_has_tau_ba_v<node>) {
 			return r.with_error(code::unsupported_operation,
 				"the `this` stream needs the type tau, which this "
@@ -4423,10 +4416,8 @@ interpreter<node>::step()
 	ended_stream.clear();
 	failed_read_stream.clear();
 	// Get inputs for this step
-	auto [step_inputs, _] = build_inputs_for_step(time_point);
-	if (auto reads = provider_->read_set(step_inputs, memory,
-		(int_t)time_point))
-	{
+	auto [step_inputs, has_this] = build_inputs_for_step(time_point);
+	if (auto reads = provider_->read_set(step_inputs, memory, time_point)) {
 		// A provider keeps the streams its strategy reads. A stream a
 		// quoted update reads before its own step is read at every step
 		// too: the update takes it from the run's history.
@@ -4435,39 +4426,24 @@ interpreter<node>::step()
 				&& std::ranges::none_of(*reads, [&](tref n) {
 					return tau::get(n) == tau::get(v); }))
 						reads->push_back(v);
-		step_inputs = *reads;
+		step_inputs = std::move(*reads);
 	} else {
 		TAU_TRY(step_inputs, appear_within_lookback(step_inputs));
 	}
-	// Get values for inputs which do not exceed time_point
-	std::optional<std::pair<std::optional<assignment<node>>, bool>> read_v;
+	std::optional<assignment<node>> values;
 	{
 		auto sc = r.open("read_step_inputs");
-		read_v = r.merge_take(read(step_inputs, time_point));
+		values = r.merge_take(read(step_inputs, time_point));
 	}
-	// Hard error reading/parsing an input (its report is merged above):
-	// stop like the quit case below, not a "successful", auto-continuing
-	// empty step -- that made every caller's driver loop treat a read
-	// error as ordinary progress and keep looping on it instead of
-	// stopping. invalid_state, not io_error: a rejected input value is
-	// the same "awaiting a valid value" state as the quit case, and lets
-	// continue_running() re-prompt for it instead of ending the run.
-	if (!read_v) {
-		return r.with_assert_check_error(code::invalid_state, messages::failed_to_read_step_input);
-	}
-	auto& [values, is_quit] = *read_v;
-	LOG_DEBUG << "Inputs read at step " << time_point << ": "
-		<< LOG_VAL(values);
-	// Empty input: clean end-of-inputs/quit signal
-	if (is_quit) {
-		input_ended = true;
-		return r.with_assert_check_error(code::invalid_state, "no more input; the stream has ended");
-	}
-	if (!values.has_value()) {
-		return r.with_assert_check_error(code::invalid_state, messages::failed_to_read_step_input);
-	}
+	// Both a refusal and EOF leave the step awaiting input. The
+	// driver can ask again after a refusal, and stops on input_ended.
+	if (!values) return r.with_assert_check_error(code::invalid_state,
+		messages::failed_to_read_step_input);
+	LOG_DEBUG << "Inputs read at step " << time_point << ": " << LOG_VAL(values);
+	if (input_ended) return r.with_assert_check_error(code::invalid_state,
+		"no more input; the stream has ended");
 
-	TAU_TRY_OR(r, step(values.value()), code::internal_error,
+	TAU_TRY_OR(r, take_step_(*values, has_this), code::internal_error,
 		"Step did not produce a result");
 	DBG(assert(r.is_well_formed());)
 	taken.keep();
@@ -5340,15 +5316,10 @@ typename interpreter<node>::decided_reads
 		: rewriter::replace<node>(update, m) };
 }
 
-/** @internal @copydoc interpreter::has_this_input_stream @endinternal */
 template <NodeType node>
-bool interpreter<node>::has_this_input_stream() const {
-	for (const auto& [var, _] : inputs)
-		if (get_var_name<node>(var) == "this"
-			&& ctx.type_of(var) == get_ba_type_id<node>(
-							tau_type<node>()))
-			return true;
-	return false;
+bool interpreter<node>::is_this_input(tref var) const {
+	return get_var_name<node>(var) == "this"
+		&& ctx.type_of(var) == get_ba_type_id<node>(tau_type<node>());
 }
 
 /** @internal @copydoc interpreter::build_inputs_for_step @endinternal */
@@ -5360,18 +5331,15 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 	trefs step_inputs;
 	bool has_this_stream = false;
 	for (auto& [var, _] : inputs) {
-		if (get_var_name<node>(var) == "this") {
-			if (size_t vt = ctx.type_of(var);
-				vt == get_ba_type_id<node>(tau_type<node>())) {
-				has_this_stream = true;
-				continue;
-			}
+		if (is_this_input(var)) {
+			has_this_stream = true;
+			continue;
 		}
 		step_inputs.emplace_back(build_in_var_at_n<node>(
 			get_var_name_node<node>(var), t, ctx.type_of(var)));
 	}
 	LOG_TRACE << "build_inputs_for_step/step_inputs: " << LOG_VAL(step_inputs);
-	return { step_inputs, has_this_stream };
+	return { std::move(step_inputs), has_this_stream };
 }
 
 template <NodeType node>

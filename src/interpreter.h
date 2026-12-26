@@ -2036,13 +2036,9 @@ private:
 	static std::vector<std::pair<htref, htref>>
 	create_spec_partition(tref spec, auto& output_partition);
 
-	/// @brief Read input variables at the given @p time_step.
-	/// @return On success, the assignment (always present) and whether
-	/// the stream signalled quit. On a hard read/parse failure the
-	/// result carries no value; the report says why, including any
-	/// child diagnostic (e.g. from ba_constants<node>::get).
-	result<std::pair<std::optional<assignment<node>>, bool>> read(
-		const trefs& in_vars, int_t time_step);
+	/// Sort and read the step's inputs. At end of input set input_ended
+	/// and return the values read so far. A refusal gives only a report.
+	result<assignment<node>> read(trefs& in_vars, int_t time_step);
 	/// Validate one nonempty row of failed_read_stream before accepting it.
 	result<tref> read_value(tref var, const std::string& line, size_t type);
 	/// @brief Write output assignments to the output context.
@@ -2123,8 +2119,10 @@ private:
 	/// run no longer keeps (decide_missing_reads_).
 	void refuse_missing_read_(report& to, const decided_reads& reads);
 
-	/// @brief step(values), taken back as a whole when it fails.
-	result<step_result> take_step_(const assignment<node>& values);
+	/// Both callers have opened whole_or_nothing. Only the stream
+	/// reader has already looked for the specification input.
+	result<step_result> take_step_(const assignment<node>& values,
+		std::optional<bool> has_this = {});
 
 	/// Apply u after writing a step. Only the API asks for a refusal reason.
 	void update_after_step(const assignment<node>& output, auto& r,
@@ -2134,8 +2132,8 @@ private:
 	/// `this` input stream is registered.
 	std::pair<trefs, bool> build_inputs_for_step(const int_t t);
 
-	/** @brief Return `true` if a tau-typed `this` input stream is registered. */
-	bool has_this_input_stream() const;
+	/// A tau-typed `this` input takes its value from the specification.
+	bool is_this_input(tref var) const;
 
 	/// @brief Return `true` if every io var of @p io_vars at a fixed time
 	/// point below the current one has a value in `memory`.
