@@ -10,6 +10,7 @@
 #include "so_tau.h"
 
 #include <bit>
+#include <type_traits>
 
 // The solver for closed sentences over a finite algebra calls CaDiCaL, which
 // is part of the cvc5 library: there where a pack links it, and where a
@@ -37,7 +38,12 @@ struct tree_constants : constants {
 	std::map<cid, std::optional<bool>> judged;
 	cid zero_ = 0, one_ = 0;
 
-	cid add(tref t) {
+	// what typed_constants answers for several algebras; here there is one
+	static sid sort_of(size_t) { return 0; }
+	static sid of_constant(cid) { return 0; }
+	size_t type_of(sid) const { return type; }
+	tref back(cid c, sid) const { return table[c]; }
+	cid add(tref t, sid = 0) {
 		t = tau::trim_right_sibling(t);
 		auto [it, fresh] = ids.try_emplace(t, static_cast<cid>(table.size()));
 		if (fresh) table.push_back(t);
@@ -96,39 +102,26 @@ struct tree_constants : constants {
 	std::string to_string(cid a) override { return TAU_TO_STR(table[a]); }
 };
 
-/// The translation of one formula over one base type, there and back.
+/// The functions of a formula over one algebra, for the translation.
 template <NodeType node>
-struct translation {
+struct function_symbols {
 	using tau = tree<node>;
 	struct head { unsigned arity; std::string apply; };
 
-	translation(size_t type, size_t& names) : type(type), C(type), g(C), op(g),
-		names(names) {}
-	size_t type;
+	explicit function_symbols(size_t type) : C(type) {}
 	tree_constants<node> C;
-	ir g;
-	ops op;
-	size_t& names;                       // the counter of fresh names
 	/// Has the formula to read no free variable?
 	bool closed = false;
 	/// The widest numbers whose order is read bit by bit. A comparison of wider
 	/// ones is not refused: functions in it leave by their coefficients.
 	static constexpr unsigned max_order_bits = 16;
 	subtree_map<node, head> heads;       // the functions over this type
-	subtree_map<node, vid> ids;
-	std::map<vid, tref> variables;
-	trefs leaves, opaques;
-	subtree_unordered_map<node, tid> tmemo;
-	subtree_unordered_map<node, fid> fmemo;
-	std::map<tid, tref> tback;
-	std::map<tid, letter_spread::projection> projections;
-	std::map<fid, tref> fback;
 
 	/// Records the functions applied anywhere in @p n over this type.
 	void read_heads(tref n) {
 		for (tref a : tau::get(n).select_all(is_application<node>)) {
 			tref v = applied_variable<node>(a);
-			if (!v || tau::get(v).get_ba_type() != type) continue;
+			if (!v || tau::get(v).get_ba_type() != C.type) continue;
 			const unsigned k = static_cast<unsigned>(call_arguments<node>(a).size() - 1);
 			auto [it, fresh] = heads.try_emplace(tau::trim_right_sibling(v),
 				head{ k, tau::get(a)[0].get_string() });
@@ -137,16 +130,58 @@ struct translation {
 		}
 	}
 
-	// --- there --------------------------------------------------------------------
-
-	vid id_of(tref v) {
-		v = tau::trim_right_sibling(v);
-		if (auto it = ids.find(v); it != ids.end()) return it->second;
+	bool is_algebra(size_t type) const { return type == C.type; }
+	/// Is the order in the comparison @p w read? Over one bit and without bits
+	/// it is the algebra's; over more it is the order of numbers. That one is
+	/// read bit by bit where a function stands in it or the whole formula is to
+	/// be decided, and otherwise stays the comparison that it is.
+	bool reads_order(tref w, size_t) {
+		const unsigned m = C.bits();
+		return m <= 1 || (m <= max_order_bits && (closed
+			|| tau::get(w).find_top(is_application<node>)));
+	}
+	vid new_variable(ir& g, tref v) const {
 		const std::string name = TAU_TO_STR(v);
 		auto h = heads.find(v);
 		const vid x = h == heads.end() ? g.new_var(name)
 			: g.new_fn(name, h->second.arity, h->second.apply == apply_sbf);
 		if (h != heads.end()) g.vars[x].letters = h->second.apply == apply_letters;
+		return x;
+	}
+};
+
+/// The translation of one formula, there and back. @p Symbols has the constants
+/// of the algebras and knows what a variable stands for: an element, and besides a
+/// function over one algebra (function_symbols) or an operator between two
+/// (operator_symbols in so_tau_operators.tmpl.h).
+template <NodeType node, typename Symbols = function_symbols<node>>
+struct translation : Symbols {
+	using tau = tree<node>;
+	using Symbols::C;
+	/// A function is applied in a term, an operator in an atom of its own.
+	static constexpr bool functions =
+		std::is_same_v<Symbols, function_symbols<node>>;
+
+	translation(const auto& over, size_t& names)
+		: Symbols(over), g(C), op(g), names(names) {}
+	ir g;
+	ops op;
+	size_t& names;                       // the counter of fresh names
+	subtree_map<node, vid> ids;
+	std::map<vid, tref> variables;
+	trefs leaves, opaques;
+	subtree_unordered_map<node, tid> tmemo;
+	subtree_unordered_map<node, fid> fmemo;
+	std::map<std::pair<tid, sid>, tref> tback;
+	std::map<tid, letter_spread::projection> projections;
+	std::map<fid, tref> fback;
+
+	// --- there --------------------------------------------------------------------
+
+	vid id_of(tref v) {
+		v = tau::trim_right_sibling(v);
+		if (auto it = ids.find(v); it != ids.end()) return it->second;
+		const vid x = this->new_variable(g, v);
 		ids.emplace(v, x);
 		variables[x] = v;
 		return x;
@@ -164,12 +199,15 @@ struct translation {
 			return t.is(tau::variable) && t.has_child() && x.has_child()
 				&& tau::subtree_equals(t.first(), x.first()); }) != nullptr;
 	}
+	/// The algebra of the term @p t.
+	sid algebra_of(tref t) { return C.sort_of(tau::get(t).get_ba_type()); }
 	tid leaf(tref t) {
+		const sid s = algebra_of(t);
 		const varset fv = free_of(t);
 		if (fv.empty() && !tau::get(t).find_top([](tref n) {
 			const auto& x = tau::get(n);
 			return x.is(tau::ref) || x.is(tau::capture) || x.is(tau::variable); }))
-				return g.cst(C.add(t));
+				return g.cst(C.add(t, s));
 		leaves.push_back(tau::trim_right_sibling(t));
 		return g.leaf(g.new_leaf(fv));
 	}
@@ -188,7 +226,7 @@ struct translation {
 	/// An omitted argument of an element is its own letter.
 	tid at_letters(vid v, std::vector<tid> args = {}) {
 		while (args.size() < g.vars[v].arity)
-			args.push_back(g.cst(C.add(pack_letter_constant<node>(type,
+			args.push_back(g.cst(C.add(pack_letter_constant<node>(C.type,
 				"x" + std::to_string(args.size() + 1)))));
 		return g.app(v, std::move(args));
 	}
@@ -208,22 +246,26 @@ struct translation {
 		case tau::bf_nand: return g.neg(g.conj({ l(), r() }));
 		case tau::bf_nor: return g.neg(g.disj({ l(), r() }));
 		case tau::bf_xnor: return g.neg(g.xr({ l(), r() }));
-		case tau::ba_constant: return g.cst(C.add(t));
-		case tau::variable: {
-			if (c.get_ba_type() != type) return leaf(t);
-			for (tref v : trefs(get_free_vars<node>(t))) {
-				const vid x = id_of(v);
-				if (g.vars[x].letters) return at_letters(x);
-				return g.is_fn(x) ? leaf(t) : g.var(x);
+		case tau::ba_constant: return g.cst(C.add(t, algebra_of(t)));
+		case tau::variable:
+			// a constant <:c> is an element that is given, like a free variable
+			if constexpr (!functions) return g.var(id_of(c.get()));
+			else {
+				if (c.get_ba_type() != C.type) return leaf(t);
+				for (tref v : trefs(get_free_vars<node>(t))) {
+					const vid x = id_of(v);
+					if (g.vars[x].letters) return at_letters(x);
+					return g.is_fn(x) ? leaf(t) : g.var(x);
+				}
+				return leaf(t); // a constant <:c>, a symbol with a value of its own
 			}
-			return leaf(t); // a constant <:c>, a symbol with a value of its own
-		}
 		case tau::bf_ref:
-			if (is_application<node>(c.first())) return application(t, c.first());
+			if constexpr (functions)
+				if (is_application<node>(c.first())) return application(t, c.first());
 			return leaf(t);
 		case tau::bf_fall: case tau::bf_fex: {
 			const tid u = term(c.second());
-			for (tref v : trefs(get_free_vars<node>(tau::get(c.second()).get()))) {
+			for (tref v : trefs(get_free_vars<node>(c.second()))) {
 				if (!tau::subtree_equals(v, c.first())) continue;
 				substitution s0, s1;
 				s0.vars[id_of(v)] = g.zero();
@@ -242,7 +284,7 @@ struct translation {
 		std::vector<tid> as;
 		for (size_t i = 1; i < args.size(); ++i) as.push_back(term(args[i]));
 		if (tref v = applied_variable<node>(call); v) {
-			if (tau::get(v).get_ba_type() != type) return leaf(t);
+			if (tau::get(v).get_ba_type() != C.type) return leaf(t);
 			const vid f = id_of(v);
 			if (g.vars[f].letters) return at_letters(f, std::move(as));
 			if (!g.is_fn(f) || g.vars[f].arity != as.size()) return leaf(t);
@@ -257,44 +299,50 @@ struct translation {
 		fmemo.emplace(tau::trim_right_sibling(w), r);
 		return r;
 	}
+	/// @hemi(@in(h, t), @out(h', y)) is h(t) = y.
+	fid application(tref w) {
+		tref in = Symbols::part(w, 0), out = Symbols::part(w, 1);
+		if (!in || !out) return opaque(w);
+		tref h = applied_variable<node>(in);
+		const trefs t = call_arguments<node>(in), y = call_arguments<node>(out);
+		if (!h || t.size() != 2 || y.size() != 2) return opaque(w);
+		return g.eq({ g.app(id_of(h), { term(t[1]) }), term(y[1]) });
+	}
 	fid read_formula(tref w) {
 		const auto& b = tau::get(w);
 		if (b.equals_T()) return g.T();
 		if (b.equals_F()) return g.F();
+		if constexpr (!functions)
+			if (Symbols::is_atom(w)) return application(w);
 		if (!b.is(tau::wff) || !b.has_child()) return opaque(w);
 		const auto& c = b[0];
 		auto l = [&] { return formula(c.first()); };
 		auto r = [&] { return formula(c.second()); };
-		// the atom reads this algebra
+		// an atom of two terms of one algebra
 		auto here = [&] {
-			return tau::get(c.first()).get_ba_type() == type
-				&& tau::get(c.second()).get_ba_type() == type; };
-		// its order is the algebra's over one bit and without bits; over more
-		// it is the order of numbers. That one is read bit by bit where a
-		// function stands in it or the whole formula is to be decided, and
-		// otherwise stays the comparison that it is
-		const unsigned m = C.bits();
-		auto below = [&](tref x, tref y) -> std::optional<fid> {
-			const tid a = term(x), b = term(y);
-			if (m <= 1) return g.eq0(g.conj(a, g.neg(b)));
-			if (op.holds_leaf(a) || op.holds_leaf(b)) return std::nullopt;
-			return op.numeric_below(a, b);
-		};
-		auto strictly = [&](tref x, tref y) -> std::optional<fid> {
-			if (m > 1) { // a total order
-				const auto f = below(y, x);
-				return f ? std::optional<fid>(g.neg(*f)) : f;
+			const size_t type = tau::get(c.first()).get_ba_type();
+			return type == tau::get(c.second()).get_ba_type()
+				&& this->is_algebra(type); };
+		auto order = [&](bool swap, bool strict, bool negated) {
+			const size_t type = tau::get(c.first()).get_ba_type();
+			if (!here() || !this->reads_order(w, type)) return opaque(w);
+			tref x = swap ? c.second() : c.first(),
+				y = swap ? c.first() : c.second();
+			fid f;
+			if (pack_modular_width<node>(type) > 1) {
+				// a total order: x < y is !(y <= x)
+				if (strict) std::swap(x, y);
+				const tid a = term(x), b = term(y);
+				if (op.holds_leaf(a) || op.holds_leaf(b)) return opaque(w);
+				const auto below = op.numeric_below(a, b);
+				if (!below) return opaque(w);
+				f = strict ? g.neg(*below) : *below;
+			} else {
+				const tid a = term(x), b = term(y);
+				f = g.eq0(g.conj(a, g.neg(b)));
+				if (strict) f = g.conj(f, g.ne0(g.xr(a, b)));
 			}
-			return g.conj({ *below(x, y), g.ne0(g.xr({ term(x), term(y) })) });
-		};
-		auto order = [&](const auto& holds, bool swap, bool negated) {
-			if (!here() || (m > 1 && (m > max_order_bits
-				|| !(closed || tau::get(w).find_top(is_application<node>)))))
-					return opaque(w);
-			const auto f = swap ? holds(c.second(), c.first())
-				: holds(c.first(), c.second());
-			if (!f) return opaque(w);
-			return negated ? g.neg(*f) : *f;
+			return negated ? g.neg(f) : f;
 		};
 		switch (c.get_type()) {
 		case tau::wff_and: return g.conj({ l(), r() });
@@ -306,30 +354,37 @@ struct translation {
 			return g.conj({ g.disj(g.neg(x), y), g.disj(x, g.neg(y)) }); }
 		case tau::wff_xor: { const fid x = l(), y = r();
 			return g.conj({ g.disj(x, y), g.disj({ g.neg(x), g.neg(y) }) }); }
+		case tau::wff_conditional: {
+			const fid x = l(), y = r(), z = formula(c.third());
+			return g.conj({ g.disj(g.neg(x), y), g.disj(x, z) }); }
 		case tau::wff_ex: case tau::wff_all: {
+			// the operator is bound by the quantifier over its first variable
+			if constexpr (!functions)
+				if (this->ranges.contains(c.first())) return r();
 			for (tref v : trefs(get_free_vars<node>(c.second())))
 				if (tau::subtree_equals(v, c.first())) {
 					const vid x = id_of(c.first());
 					const fid m = r();
 					return c.is(tau::wff_ex) ? g.ex({ x }, m) : g.all({ x }, m);
 				}
-			// a variable that does not occur binds nothing; one of time
-			// occurs, but not as a free variable: such a block is not read
+			// a variable that occurs nowhere says nothing, since no algebra is
+			// empty; one of time occurs, but not as a free variable: such a
+			// block is not read
 			return occurs(c.first(), c.second()) ? opaque(w) : r();
 		}
-		case tau::bf_eq:
-			return here() ? g.eq({ term(c.first()), term(c.second()) }) : opaque(w);
-		case tau::bf_neq:
-			return here() ? g.neg(g.eq({ term(c.first()), term(c.second()) }))
-				: opaque(w);
-		case tau::bf_lteq: return order(below, false, false);
-		case tau::bf_gteq: return order(below, true, false);
-		case tau::bf_nlteq: return order(below, false, true);
-		case tau::bf_ngteq: return order(below, true, true);
-		case tau::bf_lt: return order(strictly, false, false);
-		case tau::bf_gt: return order(strictly, true, false);
-		case tau::bf_nlt: return order(strictly, false, true);
-		case tau::bf_ngt: return order(strictly, true, true);
+		case tau::bf_eq: case tau::bf_neq: {
+			if (!here()) return opaque(w);
+			const fid eq = g.eq({ term(c.first()), term(c.second()) });
+			return c.is(tau::bf_eq) ? eq : g.neg(eq);
+		}
+		case tau::bf_lteq: return order(false, false, false);
+		case tau::bf_gteq: return order(true, false, false);
+		case tau::bf_nlteq: return order(false, false, true);
+		case tau::bf_ngteq: return order(true, false, true);
+		case tau::bf_lt: return order(false, true, false);
+		case tau::bf_gt: return order(true, true, false);
+		case tau::bf_nlt: return order(false, true, true);
+		case tau::bf_ngt: return order(true, true, true);
 		default: break;
 		}
 		return opaque(w);
@@ -337,39 +392,54 @@ struct translation {
 
 	// --- and back --------------------------------------------------------------------
 
+	/// The algebra of a term; every term but 0 and 1 has one.
+	std::optional<sid> sort(tid t) {
+		const tnode& n = g.t(t);
+		switch (n.k) {
+		case tk::var: case tk::app: return g.vars[n.a].sort;
+		case tk::cst: return C.of_constant(n.a);
+		case tk::leaf: return algebra_of(leaves[n.a]);
+		default:
+			for (tid c : n.ch) if (auto s = sort(c)) return s;
+			return std::nullopt;
+		}
+	}
 	tref variable(vid x) {
 		auto [it, fresh] = variables.try_emplace(x, nullptr);
-		if (fresh) it->second = fresh_variable<node>(names, type);
+		if (fresh) it->second = fresh_variable<node>(names, C.type_of(g.vars[x].sort));
 		return it->second;
 	}
-	tref back_t(tid t) {
-		if (auto it = tback.find(t); it != tback.end()) return it->second;
+	tref back_t(tid t, sid s = 0) {
+		if (auto it = tback.find({ t, s }); it != tback.end()) return it->second;
 		const tnode n = g.t(t);
+		auto ch = [&](size_t i) { return back_t(n.ch[i], s); };
 		tref r = nullptr;
 		switch (n.k) {
-		case tk::zero: r = tau::_0(type); break;
-		case tk::one: r = tau::_1(type); break;
+		case tk::zero: r = tau::_0(C.type_of(s)); break;
+		case tk::one: r = tau::_1(C.type_of(s)); break;
 		case tk::var:
 			if (auto it = projections.find(t); it != projections.end())
-				r = projection<node>(back_t(it->second.term), it->second.bits);
+				r = projection<node>(back_t(it->second.term, s), it->second.bits);
 			else r = tau::get(tau::bf, variable(n.a));
 			break;
-		case tk::cst: r = C.table[n.a]; break;
+		case tk::cst: r = C.back(n.a, s); break;
 		case tk::leaf: r = leaves[n.a]; break;
-		case tk::neg: r = tau::build_bf_neg(back_t(n.ch[0])); break;
-		case tk::conj: r = tau::build_bf_and(back_t(n.ch[0]), back_t(n.ch[1])); break;
-		case tk::disj: r = tau::build_bf_or(back_t(n.ch[0]), back_t(n.ch[1])); break;
-		case tk::xr: r = tau::build_bf_xor(back_t(n.ch[0]), back_t(n.ch[1])); break;
-		case tk::app: {
-			trefs args{ tau::get(tau::bf, variable(n.a)) };
-			for (tid c : n.ch) args.push_back(back_t(c));
-			const auto& f = g.vars[n.a];
-			r = build_application<node>(f.letters ? apply_letters
-				: f.bool_coeffs ? apply_sbf : apply_bf, args, type);
-			break;
+		case tk::neg: r = tau::build_bf_neg(ch(0)); break;
+		case tk::conj: r = tau::build_bf_and(ch(0), ch(1)); break;
+		case tk::disj: r = tau::build_bf_or(ch(0), ch(1)); break;
+		case tk::xr: r = tau::build_bf_xor(ch(0), ch(1)); break;
+		case tk::app:
+			if constexpr (functions) {
+				trefs args{ tau::get(tau::bf, variable(n.a)) };
+				for (size_t i = 0; i < n.ch.size(); ++i) args.push_back(ch(i));
+				const auto& f = g.vars[n.a];
+				r = build_application<node>(f.letters ? apply_letters
+					: f.bool_coeffs ? apply_sbf : apply_bf, args, C.type);
+			}
+			break; // of an operator none is left
 		}
-		}
-		tback[t] = r;
+		DBG(assert(r != nullptr);)
+		tback[{ t, s }] = r;
 		return r;
 	}
 	std::optional<fid> spread(letter_spread& s, fid phi,
@@ -388,9 +458,10 @@ struct translation {
 		case fk::f: r = tau::_F(); break;
 		case fk::eq0: case fk::ne0: {
 			const tnode t = g.t(n.a);
+			const sid s = sort(n.a).value_or(0);
 			r = t.k == tk::xr
-				? tau::build_bf_eq(back_t(t.ch[0]), back_t(t.ch[1]))
-				: tau::build_bf_eq_0(back_t(n.a));
+				? tau::build_bf_eq(back_t(t.ch[0], s), back_t(t.ch[1], s))
+				: tau::build_bf_eq_0(back_t(n.a, s));
 			if (n.k == fk::ne0) r = tau::build_wff_neg(r);
 			break;
 		}
@@ -417,25 +488,41 @@ struct translation {
 	}
 };
 
+/// The variable that the quantifier @p x binds, over a formula or in a term, or
+/// nullptr where @p x is no quantifier.
+template <NodeType node>
+tref bound_variable(tref x) {
+	using tau = tree<node>;
+	const auto& t = tau::get(x);
+	if (!t.has_child() || !is_logical_or_functional_quant<node>(t.first()))
+		return nullptr;
+	tref v = tau::trim_right_sibling(t[0].first());
+	return tau::get(v).is(tau::variable) ? v : nullptr;
+}
+
+/// The quantifier @p x with its variable under the name @p name.
+template <NodeType node>
+tref with_binder_named(tref x, const std::string& name) {
+	using tau = tree<node>;
+	const auto& t = tau::get(x);
+	const auto& q = t[0];
+	tref v = tau::trim_right_sibling(q.first());
+	tref w = tau::build_variable(name, tau::get(v).get_ba_type());
+	return tau::get(t.value, tau::get(q.value, w, tau_lang::substitute<node>(
+		tau::trim_right_sibling(q.second()),
+		tau::get(tau::bf, v), tau::get(tau::bf, w))));
+}
+
 /// @p n with every bound variable renamed to a name no other binder has.
 template <NodeType node>
 tref names_apart(tref n, size_t& names) {
 	using tau = tree<node>;
 	auto rename = [&names](tref x) -> tref {
-		const auto& t = tau::get(x);
-		if (!t.has_child()) return x;
-		const auto& q = t[0];
-		const bool formula = q.is(tau::wff_ex) || q.is(tau::wff_all);
-		if (!formula && !q.is(tau::bf_fex) && !q.is(tau::bf_fall)) return x;
-		tref v = tau::trim_right_sibling(q.first()), body = q.second();
-		if (!tau::get(v).is(tau::variable)) return x;
-		if (std::ranges::none_of(get_free_vars<node>(body), [v](tref w) {
-			return tau::subtree_equals(v, w); })) return x;
-		tref w = tau::build_variable("b@" + std::to_string(++names),
-			tau::get(v).get_ba_type());
-		body = tau_lang::substitute<node>(tau::trim_right_sibling(body),
-			tau::get(tau::bf, v), tau::get(tau::bf, w));
-		return tau::get(t.value, tau::get(q.value, w, body));
+		tref v = bound_variable<node>(x);
+		if (!v || std::ranges::none_of(
+			get_free_vars<node>(tau::get(x)[0].second()),
+			[v](tref w) { return tau::subtree_equals(v, w); })) return x;
+		return with_binder_named<node>(x, "b@" + std::to_string(++names));
 	};
 	return post_order<node>(n).apply_unique(rename);
 }

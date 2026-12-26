@@ -1,10 +1,10 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // Unit tests for src/anti_prenex/push/fast_paths.h: §6's sign census, the two
-// whole-formula fast paths 2a and 2b, the distribution to the atoms, and §3's
-// SQUEEZE_POSITIVES behind 2b. Spec: anti_prenex.md §6 (SIGN_CENSUS,
-// TRY_FAST_PATHS, DISTRIBUTE_TO_ATOMS), §3 (SQUEEZE_POSITIVES, the result
-// joins), §1 (the PURE (¬)equation), §7 (EX_DISTRIBUTES_OVER_NEGATIVES),
+// whole-formula fast paths 2a and 2b, the distribution to the atoms, and
+// PROJECT_POSITIVES behind 2b. Spec: anti_prenex.md §6 (SIGN_CENSUS,
+// TRY_FAST_PATHS, DISTRIBUTE_TO_ATOMS), §3 (the result joins),
+// §1 (the PURE (¬)equation), §7 (EX_DISTRIBUTES_OVER_NEGATIVES),
 // invariants 1, 6, 7 and 8.
 //
 // The harness is the push suite's: parse `∃P.ψ`, normalise `ψ` the way phases
@@ -41,7 +41,6 @@ namespace ap = idni::tau_lang::anti_prenexing;
 
 namespace {
 
-using tb = tau_term_bdd<node_t>;
 using th = term_handle<node_t>;
 
 tref parse(const char* sample) {
@@ -92,13 +91,6 @@ size_t binder_count(tref n) {
 /// The formula with every stored BDD spelled out (§3 `FINISH_TERMS`), which
 /// is what a result is compared in.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
-
-/// Semantic equality of two terms: equal ROBDDs (leaves opaque), both
-/// finished first.
-bool same_function(tref a, tref b) {
-	return tb::build_bdd(th::convert_to_tau_terms(a))
-		== tb::build_bdd(th::convert_to_tau_terms(b));
-}
 
 /// NO FREE VARIABLE ESCAPED: `FV(out) ⊆ FV(in)`.
 bool no_escape(tref out, tref in) {
@@ -388,14 +380,12 @@ TEST_CASE("A5: an equation not pure relative to the block counts as other") {
 // --- 2b ---------------------------------------------------------------------------
 
 TEST_CASE("B1: 2b squeezes a positive skeleton on terms") {
-	// Four DNF clauses, so four terms and four one-atom clauses.
 	fixture f = make("ex x ((x a = 0 || x b = 0) && (x c = 0 || x d = 0)).");
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
 	REQUIRE(k.pos == 4);
 	REQUIRE(k.neg == 0);
 	REQUIRE(k.free == 0);
 	REQUIRE(k.other == 0);
-	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 4);
 	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
 	REQUIRE(got.has_value());
 	check_against_source(*got, f);
@@ -455,40 +445,6 @@ TEST_CASE("D2: a literal that decided folds through the skeleton") {
 	CHECK(tau::get(got).equals_T());
 }
 
-// --- SQUEEZE_POSITIVES --------------------------------------------------------------
-
-TEST_CASE("Q1: a conjunction squeezes to the union, a disjunction to the list") {
-	// `(a = 0 ∨ b = 0) ∧ c = 0` is `a ∪ c = 0 ∨ b ∪ c = 0`.
-	fixture f = make("ex a ex b ex c ((a = 0 || b = 0) && c = 0).");
-	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
-	REQUIRE(ts.size() == 2);
-	REQUIRE(ts[0].size() == 1);
-	REQUIRE(ts[1].size() == 1);
-	REQUIRE(f.P.size() == 3);
-	const tref ac = build_bf_or<node_t>(as_bf(f.P[0]), as_bf(f.P[2]));
-	const tref bc = build_bf_or<node_t>(as_bf(f.P[1]), as_bf(f.P[2]));
-	CHECK((same_function(ts[0][0], ac) || same_function(ts[0][0], bc)));
-	CHECK((same_function(ts[1][0], ac) || same_function(ts[1][0], bc)));
-	CHECK(!same_function(ts[0][0], ts[1][0]));
-}
-
-TEST_CASE("Q2: a single equation squeezes to its own term") {
-	fixture f = make("ex a (a c = 0).");
-	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
-	REQUIRE(ts.size() == 1);
-	REQUIRE(ts[0].size() == 1);
-	CHECK(same_function(ts[0][0],
-		ap::term_of<node_t>(f.clause)));
-}
-
-TEST_CASE("Q3: the list is as long as the skeleton has DNF clauses") {
-	// Three binary disjunctions: 2³ clauses, the honest cost of 2b
-	// (invariant 8).
-	fixture f = make("ex a ex b ex c ex d ex e ex g "
-		"((a = 0 || b = 0) && (c = 0 || d = 0) && (e = 0 || g = 0)).");
-	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 8);
-}
-
 // --- PROJECT_POSITIVES --------------------------------------------------------------
 
 TEST_CASE("P1: a chain keeps the choices of its open variable alone") {
@@ -499,7 +455,6 @@ TEST_CASE("P1: a chain keeps the choices of its open variable alone") {
 		"&& (b c = 0 || b' c' = 0) && (c d = 0 || c' d' = 0) "
 		"&& (d e = 0 || d' e' z = 0)).");
 	REQUIRE(f.P.size() == 5);
-	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 32);
 	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
 	REQUIRE(es.has_value());
 	CHECK(es->size() <= 2);
@@ -512,7 +467,6 @@ TEST_CASE("P2: a disjunct another one lies below is implied and goes") {
 	// `a ∪ c` alone.
 	fixture f = make("ex a ex b ex c "
 		"((a = 0 || (a | b) = 0) && (c | (a b)) = 0).");
-	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 2);
 	const auto es = ap::project_positives<node_t>(f.clause, f.P, f.c);
 	REQUIRE(es.has_value());
 	CHECK(es->size() == 1);
@@ -684,23 +638,6 @@ TEST_CASE("P4: the projected disjuncts are the block") {
 const char* const two_widths = "ex x ex y ((x:bv[2] | a:bv[2] = { 0 }:bv[2] "
 	"|| x:bv[2] | b:bv[2] = { 0 }:bv[2]) "
 	"&& y:bv[4] | c:bv[4] = { 0 }:bv[4]).";
-
-TEST_CASE("Q4: terms of two value types never unite") {
-	// Two DNF clauses, each one union per type: `x ∪ a` or `x ∪ b` over
-	// bv[2], and `y ∪ c` over bv[4].
-	fixture f = make(two_widths);
-	const std::vector<trefs> ts = ap::squeeze_positives<node_t>(f.clause);
-	REQUIRE(ts.size() == 2);
-	for (const trefs& E : ts) {
-		REQUIRE(E.size() == 2);
-		const size_t two = find_ba_type<node_t>(E[0])
-			== bv_type_id<node_t>(2) ? 0 : 1;
-		CHECK(find_ba_type<node_t>(E[two]) == bv_type_id<node_t>(2));
-		CHECK(find_ba_type<node_t>(E[1 - two]) == bv_type_id<node_t>(4));
-		CHECK(get_free_vars<node_t>(E[two]).size() == 2);
-		CHECK(get_free_vars<node_t>(E[1 - two]).size() == 2);
-	}
-}
 
 TEST_CASE("B4: 2b over two value types eliminates one atom per type") {
 	fixture f = make(two_widths);

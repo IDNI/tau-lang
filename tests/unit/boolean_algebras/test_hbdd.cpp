@@ -524,45 +524,6 @@ TEST_SUITE("quantify") {
 	}
 }
 
-TEST_SUITE("descending variable order") {
-	TEST_CASE("quantifying a variable above the top does not answer for one "
-		"below it") {
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| INV_ORDER>::create();
-		using engine = bdd<Bool, o>;
-		using handle = bdd_handle<Bool, o>;
-		bdd_init<Bool, o>();
-		auto var = [](uint_t v) {
-			return handle::get(engine::add(v, engine::T, engine::F));
-		};
-		// The top of x5·x3 is 5. Variable 7 lies above it and 3 below,
-		// and their shifted cache keys differ.
-		const hbdd<Bool, o> f = var(5) & var(3);
-		CHECK((f->ex(7) == f));
-		CHECK((f->ex(3) == var(5)));
-		CHECK((f->all(7) == f));
-		CHECK((f->all(3) == handle::hfalse));
-	}
-
-	TEST_CASE("variables as far above the top as below it keep apart") {
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| INV_ORDER>::create();
-		using engine = bdd<Bool, o>;
-		using handle = bdd_handle<Bool, o>;
-		bdd_init<Bool, o>();
-		auto var = [](uint_t v) {
-			return handle::get(engine::add(v, engine::T, engine::F));
-		};
-		// The cache keys of x6·x2 count from 7: variable 8 lies one step
-		// above it, the top 6 one step below.
-		const hbdd<Bool, o> g = var(6) & var(2);
-		CHECK((g->ex(8) == g));
-		CHECK((g->ex(6) == var(2)));
-		CHECK((g->all(8) == g));
-		CHECK((g->all(6) == handle::hfalse));
-	}
-}
-
 namespace {
 
 /// `x ^ y` and `x + y` against `(y & ~x) | (x & ~y)` under the options @p o:
@@ -614,20 +575,13 @@ void check_xor() {
 TEST_SUITE("exclusive or") {
 	TEST_CASE("the engine's exclusive or is the symmetric difference under "
 		"every option set") {
-		// VARSHIFT, which the engine's references need, with every
-		// combination of INV_IN, INV_OUT, INV_ORDER and NODE_CAP at the
-		// default widths; then the sweep's set.
-		[]<size_t... i>(std::index_sequence<i...>) {
-			(check_xor<bdd_options<static_cast<uint8_t>(VARSHIFT
-				| (i & 3) | (i & 12) << 1)>::create()>(), ...);
-		}(std::make_index_sequence<16>{});
-		check_xor<bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>
-			::create(40, 22)>();
+		check_xor<bdd_options<>::create()>();
+		check_xor<bdd_options<NODE_CAP>::create()>();
+		check_xor<bdd_options<NODE_CAP>::create(40, 22)>();
 	}
 
 	TEST_CASE("a raised flag stores no exclusive or") {
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| NODE_CAP>::create(40, 22);
+		constexpr auto o = bdd_options<NODE_CAP>::create(40, 22);
 		using engine = bdd<Bool, o>;
 		using handle = bdd_handle<Bool, o>;
 		bdd_init<Bool, o>();
@@ -712,17 +666,13 @@ void check_and_exists() {
 TEST_SUITE("and_exists") {
 	TEST_CASE("the relational product is the conjunction quantified, under "
 		"every option set") {
-		[]<size_t... i>(std::index_sequence<i...>) {
-			(check_and_exists<bdd_options<static_cast<uint8_t>(VARSHIFT
-				| (i & 3) | (i & 12) << 1)>::create()>(), ...);
-		}(std::make_index_sequence<16>{});
-		check_and_exists<bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>
-			::create(40, 22)>();
+		check_and_exists<bdd_options<>::create()>();
+		check_and_exists<bdd_options<NODE_CAP>::create()>();
+		check_and_exists<bdd_options<NODE_CAP>::create(40, 22)>();
 	}
 
 	TEST_CASE("a raised flag stores no relational product") {
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| NODE_CAP>::create(40, 22);
+		constexpr auto o = bdd_options<NODE_CAP>::create(40, 22);
 		using engine = bdd<Bool, o>;
 		using handle = bdd_handle<Bool, o>;
 		bdd_init<Bool, o>();
@@ -890,8 +840,7 @@ TEST_SUITE("bdd_reset") {
 	TEST_CASE("a reset universe holds its seed alone and rebuilds every "
 		"function as before") {
 		// An option set no other case uses: the reset reaches no other case.
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| NODE_CAP>::create(40, 21);
+		constexpr auto o = bdd_options<NODE_CAP>::create(40, 21);
 		using engine = bdd<Bool, o>;
 		using handle = bdd_handle<Bool, o>;
 		using h = hbdd<Bool, o>;
@@ -962,8 +911,7 @@ TEST_SUITE("stop hook") {
 	TEST_CASE("a stop cuts an operation short and leaves the universe and "
 		"the memos exact") {
 		// An option set no other case uses: the reset reaches no other case.
-		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
-			| NODE_CAP>::create(40, 20);
+		constexpr auto o = bdd_options<NODE_CAP>::create(40, 20);
 		using engine = bdd<Bool, o>;
 		using handle = bdd_handle<Bool, o>;
 		using h = hbdd<Bool, o>;

@@ -53,13 +53,13 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
-/// The sweep's BDD universe: variable shifters on, since under slice-major
-/// ids the slices of one pure term are shifted copies of one skeleton, which
-/// the shifters store once; the node cap on, so that the node budget and the
-/// call's clock stop an operation as it runs; 2^40 nodes, so that the node
-/// budget is the only limit on size; 2^22 variable ids.
+/// The sweep's BDD universe. Under slice-major ids the slices of one pure term
+/// are shifted copies of one skeleton, which is stored once. The node cap is on,
+/// so that the node budget and the call's clock stop an operation as it runs;
+/// 2^40 nodes, so that the node budget is the only limit on size; 2^22 variable
+/// ids.
 inline constexpr auto sweep_options =
-	bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>::create(40, 22);
+	bdd_options<NODE_CAP>::create(40, 22);
 
 /**
  * @brief §7 `DECIDE_FINITE(q, ctx)`: the truth of the CLOSED pure or LINEAR
