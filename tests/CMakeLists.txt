@@ -56,15 +56,32 @@ endif ()
 if (NOT EXISTS "${DOCTEST_HEADER}")
 	set(DOCTEST_URL "https://raw.githubusercontent.com/doctest/doctest/${DOCTEST_VERSION}/doctest/doctest.h")
 	message(STATUS "Downloading doctest ${DOCTEST_VERSION} to '${DOCTEST_HEADER}'")
-	file(DOWNLOAD "${DOCTEST_URL}" "${DOCTEST_HEADER}"
-		EXPECTED_HASH SHA256=${DOCTEST_SHA256}
-		STATUS DOCTEST_DOWNLOAD_STATUS
-		TLS_VERIFY ON)
-	list(GET DOCTEST_DOWNLOAD_STATUS 0 DOCTEST_DOWNLOAD_RESULT)
-	if(NOT DOCTEST_DOWNLOAD_RESULT EQUAL 0)
+	# EXPECTED_HASH would make the first failed download fail the configure, so
+	# the hash is compared here.
+	foreach (_tau_doctest_try RANGE 1 6)
+		file(DOWNLOAD "${DOCTEST_URL}" "${DOCTEST_HEADER}"
+			INACTIVITY_TIMEOUT 60
+			STATUS DOCTEST_DOWNLOAD_STATUS
+			TLS_VERIFY ON)
+		list(GET DOCTEST_DOWNLOAD_STATUS 0 DOCTEST_DOWNLOAD_RESULT)
 		list(GET DOCTEST_DOWNLOAD_STATUS 1 DOCTEST_DOWNLOAD_MESSAGE)
+		if (DOCTEST_DOWNLOAD_RESULT EQUAL 0)
+			file(SHA256 "${DOCTEST_HEADER}" _tau_doctest_sha256)
+			if (_tau_doctest_sha256 STREQUAL DOCTEST_SHA256)
+				break()
+			endif ()
+			set(DOCTEST_DOWNLOAD_RESULT 1)
+			set(DOCTEST_DOWNLOAD_MESSAGE "SHA256 is ${_tau_doctest_sha256}, expected ${DOCTEST_SHA256}")
+		endif ()
+		file(REMOVE "${DOCTEST_HEADER}")
+		message(STATUS "Download ${_tau_doctest_try} of 6 failed: ${DOCTEST_DOWNLOAD_MESSAGE}")
+		if (_tau_doctest_try LESS 6)
+			execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 10)
+		endif ()
+	endforeach ()
+	if (NOT DOCTEST_DOWNLOAD_RESULT EQUAL 0)
 		message(FATAL_ERROR "Failed to download doctest ${DOCTEST_VERSION}: ${DOCTEST_DOWNLOAD_MESSAGE}")
-	endif()
+	endif ()
 endif ()
 
 add_library(doctest INTERFACE)
