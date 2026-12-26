@@ -161,8 +161,8 @@ struct live_text {
 	bool sure = true;
 	/// The `{` of a constant that does not end, or npos.
 	size_t unclosed_brace = std::string::npos;
-	/// Each `}` that ends no constant.
-	std::vector<size_t> stray_braces;
+	/// Only the first stray closing bracket can explain a parse failure.
+	size_t stray_brace = std::string::npos;
 };
 
 /// @p s scanned the way the grammar reads it (live_text). A backslash in a
@@ -203,7 +203,7 @@ inline live_text scan_live_text(std::string_view s) {
 				l.unclosed_brace = i, blank(i + 1, n), i = n;
 			else blank(i + 1, j - 1), i = j;
 		} else {
-			if (c == '}') l.stray_braces.push_back(i);
+			if (c == '}' && l.stray_brace == s.npos) l.stray_brace = i;
 			++i;
 		}
 	}
@@ -1726,45 +1726,33 @@ inline std::string classify_parse_error(const std::string& formula,
 		if (std::string h = parse_hint_detail::printed_sign_hint(formula,
 			stop); !h.empty()) return h;
 
-	// `run 3 G (...)`: the number of steps without the word
+	const std::string_view text = live.text;
 	if (located && live.sure) {
-		const std::string& text = live.text;
-		const size_t begin = parse_hint_detail::statement_start(text, stop);
-		size_t k = begin;
-		while (k < stop && is_space(text[k])) ++k;
-		const size_t word = k;
-		while (k < stop && std::isalpha(static_cast<unsigned char>(text[k])))
-			++k;
-		const std::string_view w(text.data() + word, k - word);
-		while (k < stop && is_space(text[k])) ++k;
-		const size_t number = k;
-		while (k < stop && std::isdigit(static_cast<unsigned char>(text[k])))
-			++k;
-		const std::string n = text.substr(number, k - number);
-		while (k < stop && is_space(text[k])) ++k;
+		// The command may run straight into the digits, as in run3.
+		const auto prefix = text.substr(0, stop);
+		const size_t start = statement_start(text, stop);
+		const auto line = prefix.substr(skip_space(prefix, start));
+		const size_t run = line.starts_with("run") ? 3 : line.starts_with('r') ? 1 : 0;
 		const char c = stop < text.size() ? text[stop] : '(';
-		if ((w == "run" || w == "r") && !n.empty() && k == stop
-			&& (std::isalpha(static_cast<unsigned char>(c))
-				|| std::string_view("([{!.").find(c) != std::string_view::npos))
-			return "the number of steps is followed by the word `steps`: `run "
-				+ n + " steps ...`";
-	}
-
-	// The parser stopped inside parentheses opened right after a lone `X`
-	// or `Y`, as in `G (i1[t] = 1 -> X (o1[t] = 1))`: Tau has no next or
-	// previous operator, and `X (` reads as the start of a call, whose
-	// argument is no formula. (Without the parentheses, `X o1[t]` reads as
-	// a variable conjoined with o1[t]: warn_next_operator_names.)
-	if (located && live.sure && stop <= live.text.size()) {
-		const std::string& text = live.text;
-		std::vector<size_t> open;
-		for (size_t i = 0; i < stop; ++i)
-			if (text[i] == '(') open.push_back(i);
-			else if (text[i] == ')' && !open.empty()) open.pop_back();
-		for (auto it = open.rbegin(); it != open.rend(); ++it) {
-			size_t k = *it;
-			while (k > 0 && (text[k - 1] == ' ' || text[k - 1] == '\t'))
-				--k;
+		if (run && (std::isalpha(static_cast<unsigned char>(c))
+			|| std::string_view("([{!.").find(c) != text.npos))
+		{
+			const size_t number = skip_space(line, run);
+			size_t k = number;
+			while (k < line.size()
+				&& std::isdigit(static_cast<unsigned char>(line[k]))) ++k;
+			if (k > number && skip_space(line, k) == line.size())
+				return "the number of steps is followed by the word `steps`: `run "
+					+ std::string(line.substr(number, k - number)) + " steps ...`";
+		}
+		// A lone X or Y before an unmatched parenthesis, innermost first.
+		// Square brackets do not participate in this reading.
+		for (size_t i = stop, depth = 0; i-- > 0; ) {
+			if (text[i] == ')') ++depth;
+			if (text[i] != '(') continue;
+			if (depth) { --depth; continue; }
+			size_t k = i;
+			while (k && (text[k - 1] == ' ' || text[k - 1] == '\t')) --k;
 			if (k == 0) continue;
 			const char op = text[k - 1];
 			if ((op != 'X' && op != 'Y')
@@ -1777,40 +1765,30 @@ inline std::string classify_parse_error(const std::string& formula,
 		}
 	}
 
-	// A bracket that is not closed, or that closes nothing: the parser
-	// reports where it gave up (often the end of the input), not where the
-	// bracket is. Only the brackets the grammar reads as brackets count
-	// (live.text), only when the scan is sure of them, and only when the
-	// parser gave up where the bracket makes it give up: at a bracket that
-	// closes nothing, or at the end for one that is not closed.
-	if (live.sure) {
-		const std::string& text = live.text;
-		struct opened { char c; size_t at; };
-		std::vector<opened> stack;
-		// the bracket that closes nothing, or npos
-		size_t stray = std::string::npos;
-		char wanted = 0;
-		for (size_t i = 0; i < text.size() && stray == std::string::npos;
-			++i)
-		{
+	// Only the first mismatch counts, even when the parser stopped elsewhere.
+	if (live.sure && (at_end || text[stop] == ')' || text[stop] == ']'
+		|| stop == live.stray_brace)) {
+		std::vector<size_t> stack;
+		for (size_t i = 0; i < text.size(); ++i) {
 			const char c = text[i];
-			if (c == '(' || c == '[' || (c == '{'
-				&& i == live.unclosed_brace)) stack.push_back({ c, i });
-			else if (c == ')' || c == ']') {
-				wanted = c == ')' ? '(' : '[';
-				if (stack.empty() || stack.back().c != wanted) stray = i;
-				else stack.pop_back();
-			} else if (c == '}' && std::ranges::find(live.stray_braces, i)
-				!= live.stray_braces.end()) wanted = '{', stray = i;
+			if (c == '(' || c == '[' || i == live.unclosed_brace)
+				stack.push_back(i);
+			else if (c == ')' || c == ']' || i == live.stray_brace) {
+				const char wanted = c == ')' ? '(' : c == ']' ? '[' : '{';
+				if (!stack.empty() && text[stack.back()] == wanted) {
+					stack.pop_back();
+					continue;
+				}
+				if (!located || stop == i)
+					return std::string("the '") + c + "' at " + position(formula, i)
+						+ " closes no '" + wanted + "'";
+				stack.clear();
+				break;
+			}
 		}
-		if (stray != std::string::npos) {
-			if (!located || stop == stray)
-				return std::string("the '") + text[stray] + "' at "
-					+ position(formula, stray) + " closes no '" + wanted
-					+ "'";
-		} else if (!stack.empty() && at_end)
-			return std::string("the '") + stack.back().c + "' at "
-				+ position(formula, stack.back().at) + " is not closed";
+		if (!stack.empty() && at_end)
+			return std::string("the '") + text[stack.back()] + "' at "
+				+ position(formula, stack.back()) + " is not closed";
 	}
 
 	// Input that ends with an operator: its operand is missing, and the
