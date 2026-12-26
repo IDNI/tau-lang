@@ -8541,6 +8541,17 @@ result<data_game_verdict> solve_data_game_once(
 	std::optional<bool> wins;
 	// whether class codes that read a constant decided the game
 	bool constants_won = false;
+	auto needs_moves = [&] {
+		return keep && wins && *wins && !have_strategy && !constants_won; };
+	// Eliminate the quantifiers before step 0 where possible. The
+	// remaining condition still names the constants the game reads.
+	auto condition = [&](tref f) {
+		if (!f || tau::get(f).equals_T() || tau::get(f).equals_F()) return f;
+		auto n = normalize_non_temp<node>(f);
+		if (n.has_value() && n.value()) f = n.value();
+		drops.append(std::move(n).report());
+		return f;
+	};
 	// the codes ran out of a table the memory limit made smaller than the
 	// bound of the route
 	bool codes_capped_out = false;
@@ -8601,14 +8612,7 @@ result<data_game_verdict> solve_data_game_once(
 			} else if (w) won = codes.before_start(w->sys[arena.init]);
 			if (won) {
 				// the values of the constants the game is won for
-				tref cond = codes.condition_formula(*won);
-				if (cond && !tau::get(cond).equals_T()
-					&& !tau::get(cond).equals_F())
-				{
-					auto n = normalize_non_temp<node>(cond);
-					if (n.has_value() && n.value()) cond = n.value();
-					drops.append(std::move(n).report());
-				}
+				tref cond = condition(codes.condition_formula(*won));
 				if (cond) {
 					LOG_DEBUG << "Data game over class codes with "
 						"conditions on the constants: won exactly for "
@@ -8740,18 +8744,8 @@ result<data_game_verdict> solve_data_game_once(
 			// an initial region that reads no constant is won for every
 			// value or for none
 			if (rigid && w && (regions.won_for || wins)) {
-				tref cond = regions.won_for ? regions.won_for
-					: *wins ? tau::_T() : tau::_F();
-				// the quantifiers of the steps before step 0 are
-				// eliminated where the normalizer can, as on class codes;
-				// those it leaves stand
-				if (!tau::get(cond).equals_T()
-					&& !tau::get(cond).equals_F())
-				{
-					auto n = normalize_non_temp<node>(cond);
-					if (n.has_value() && n.value()) cond = n.value();
-					drops.append(std::move(n).report());
-				}
+				tref cond = condition(regions.won_for ? regions.won_for
+					: *wins ? tau::_T() : tau::_F());
 				LOG_DEBUG << "Data game on regions that keep their "
 					"quantifiers and hold the constants rigid: won "
 					"exactly for " << LOG_FM(cond);
@@ -8826,7 +8820,7 @@ result<data_game_verdict> solve_data_game_once(
 				end = on_codes(*window, { turn.nodes, size.memo, false,
 					false, data_game_turn_collections }, true);
 				count_solve(true, turn.nodes);
-				if (keep && wins && *wins && !have_strategy && !constants_won)
+				if (needs_moves())
 					std::swap(known, wins), end->full = true;
 				// Codes that decline the game do so in any table. A circuit past
 				// its share of a small one, as a sum of floats, can fit a large one.
@@ -8868,8 +8862,7 @@ result<data_game_verdict> solve_data_game_once(
 		// read on the normalized formulas, is solved again for its moves
 		// alone: on the normalized formulas, then on regions that keep
 		// quantifiers where those give moves
-		const bool moves_only = wins && *wins && keep && !have_strategy
-			&& !constants_won;
+		const bool moves_only = needs_moves();
 		if (!formulas || (wins && !moves_only)) break;
 		// Regions that keep quantifiers ask whether one is another or lies
 		// in it, and each holds the whole step again, below more of them. A
@@ -8892,47 +8885,27 @@ result<data_game_verdict> solve_data_game_once(
 		on_formulas(regions, moves_only);
 		drops.append(std::move(regions.rep));
 	}
-	// The game is still open, after the formula regions or with none to
-	// follow, and a bound of the first codes, or of their window, kept them
-	// from it: the codes are built again with none of those bounds, and only
-	// the limits of the command end them (on_codes). A caller that asks for
-	// the codes alone (`formulas` and `codes_only` unset) has the formula
-	// regions to come, and they come first; one that unsets `codes_again`
-	// builds the codes again later itself.
-	if (!wins && ((formulas && codes_again) || codes_only) && again
-		&& !data_game_most_work)
+	// Rebuild the codes past the bounds of the first table once, either
+	// to decide an open game or to recover the moves of a known win.
+	const bool for_moves = needs_moves() && !atoms_read_constants && !codes_unbounded;
+	if (((formulas && codes_again) || codes_only)
+		&& (for_moves || (!wins && again && !data_game_most_work)))
 	{
 		if (!window) make_wide();
-		if (const code_window* win = window ? &*window
-			: wide ? &*wide : nullptr)
-		{
-			LOG_DEBUG << "Data game open: its codes are built again without "
-				"the bounds of the first table";
-			// what stopped the strategy of the first codes stops none now
-			missing.clear();
+		if (const code_window* win = window ? &*window : wide ? &*wide : nullptr) {
+			if (for_moves) {
+				LOG_DEBUG << "Data game won with no strategy: its codes are "
+					"built again without the bounds of the first table for its "
+					"moves";
+			} else {
+				LOG_DEBUG << "Data game open: its codes are built again without "
+					"the bounds of the first table";
+				missing.clear();
+			}
 			const data_game_bdd_size size = data_game_bdd_caps(false);
-			(void) on_codes(*win, size, false);
-			count_solve(true, size.nodes);
-		}
-	}
-	// A game won with no strategy, its moves past the bounds of the first
-	// codes and unread on the formula regions: the codes are built again
-	// without those bounds for its moves alone, as above, and its verdict
-	// stands whatever they give.
-	if (keep && wins && *wins && !have_strategy && !constants_won
-		&& !atoms_read_constants && !codes_unbounded
-		&& ((formulas && codes_again) || codes_only))
-	{
-		if (!window) make_wide();
-		if (const code_window* win = window ? &*window
-			: wide ? &*wide : nullptr)
-		{
-			LOG_DEBUG << "Data game won with no strategy: its codes are "
-				"built again without the bounds of the first table for its "
-				"moves";
-			const std::optional<bool> verdict = wins;
-			(void) on_codes(*win, data_game_bdd_caps(false), false, true);
-			wins = verdict;
+			(void) on_codes(*win, size, false, for_moves);
+			if (for_moves) wins = true;
+			else count_solve(true, size.nodes);
 		}
 	}
 	if (unbuilt && keep && wins && *wins && !have_strategy)

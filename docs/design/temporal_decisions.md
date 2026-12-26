@@ -295,6 +295,12 @@ table: the smaller tables before it are begun anew each time, and with the formu
 turns between them cost about as much again (a delay of ten steps that the
 environment wins: 8 s in place of 4 s).
 
+With a command limit, the first attempts leave half the remaining time and
+memory for the abstraction. If that share stops the game and the abstraction
+leaves it open, the game tries formulas and then rebuilt codes with the rest.
+A caller that needs moves can retry a known win for its strategy alone. The
+verdict stands even if the moves do not fit.
+
 **A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
 and "another one", and which it is, or whether two are equal, is a question about all runs of a
 specification. The window of a run that takes updates holds the updates themselves (`u[t-1]`,
