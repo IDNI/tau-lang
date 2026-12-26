@@ -3742,16 +3742,14 @@ tref drop_repeated_conjuncts(tref fm) {
 	// clauses of the spec it keeps. Each copy multiplies the paths the
 	// decisions of the spec expand (a DNF over its clauses): the copies of
 	// a spec replayed a few times would stall a run.
-	auto contains = [](const trefs& v, tref x) {
-		return std::ranges::any_of(v, [&](tref y) {
-			return tau::subtree_equals(x, y); });
-	};
 	const trefs clauses = get_cnf_wff_clauses<node>(fm);
-	trefs seen, out;
+	subtree_unordered_set<node> seen;
+	trefs out;
 	// The conjuncts of each always body, and their reach once it is asked for:
 	// that walks the whole body, and only a conjunct of two bodies asks.
 	struct always_body {
-		trefs conjuncts;
+		trefs conjuncts = {};
+		subtree_unordered_set<node> held = {};
 		std::optional<std::array<int_t, 4>> known = {};
 		const std::array<int_t, 4>& reach() {
 			if (!known) known = relative_reach<node>(conjuncts);
@@ -3761,29 +3759,30 @@ tref drop_repeated_conjuncts(tref fm) {
 	std::vector<always_body> bodies;
 	bool dropped = false;
 	for (tref c : clauses) {
-		if (contains(seen, c)) {
+		if (!seen.insert(c).second) {
 			dropped = true;
 			continue;
 		}
-		seen.push_back(c);
 		if (!tau::get(c).child_is(tau::wff_always)) {
 			out.push_back(c);
 			continue;
 		}
 		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(c));
-		trefs uniq;
-		for (tref b : body) if (!contains(uniq, b)) uniq.push_back(b);
-		always_body own{ uniq };
+		always_body own;
+		for (tref b : body)
+			if (own.held.insert(b).second) own.conjuncts.push_back(b);
 		trefs rest;
-		for (tref b : uniq)
+		for (tref b : own.conjuncts)
 			if (std::ranges::none_of(bodies, [&](always_body& earlier) {
-				return contains(earlier.conjuncts, b)
+				return earlier.held.contains(b)
 					&& earlier.reach() == own.reach(); }))
 				rest.push_back(b);
 		// Without the conjuncts an earlier body holds, this body must
 		// still read as far: else it would start or end at other steps.
-		const trefs& kept = (rest.empty() || rest.size() == uniq.size()
-			|| relative_reach<node>(rest) == own.reach()) ? rest : uniq;
+		const trefs kept = (rest.empty()
+			|| rest.size() == own.conjuncts.size()
+			|| relative_reach<node>(rest) == own.reach())
+				? rest : own.conjuncts;
 		bodies.push_back(std::move(own));
 		if (kept.size() == body.size()) {
 			out.push_back(c);
