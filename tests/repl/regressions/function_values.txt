@@ -40,31 +40,83 @@ typed_stream_applied_has_no_first_letter
 	right F
 	> sat G o1[t]:sbf(0) = {x1}:sbf
 
-# A parameter takes no arguments. Read as the product 1 & 0 the answer was T; the
-# value of 1 at 0 is 1.
+# The constant function 1 has value 1 at 0 in all three spellings.
 typed_parameter_applied_is_no_product
-	right refused
-	right text a is an element here of type sbf, but it is applied
+	right F
 	> p(a:sbf) := a:sbf(0) = 0
 	> valid p(1)
 
 typed_parameter_in_a_parenthesis_applied_is_no_product
-	right refused
-	right text a is an element here of type sbf, but it is applied
+	right F
 	> p(a:sbf) := (a:sbf)(0) = 0
 	> valid p(1)
 
-plain_parameter_applied_is_refused
-	right refused
-	right text a is an element here of type sbf, but it is applied
+plain_parameter_applied_is_no_product
+	right F
 	> p(a:sbf) := a(0) = 0
 	> valid p(1)
+
+# Only the first letter is replaced.
+applied_parameter_replaces_the_first_letter
+	right T
+	> p(a:sbf) := a(0) = 0
+	> valid p({x1}:sbf)
+
+applied_parameter_keeps_the_second_letter
+	right F
+	> p(a:sbf) := a(0) = 0
+	> sat p({x2}:sbf)
+
+# Substitution gives precisely the right side.
+applied_parameter_is_the_bound_element
+	right T
+	> p(a:sbf) := a(0) = 0
+	> valid all x:sbf (p(x) <-> x(0) = 0)
+
+# The argument y stays outside the inner ex. A Boolean function takes
+# the value 0 somewhere exactly when the meet of its two values is 0.
+applied_parameter_avoids_capture
+	right T
+	> q(a:sbf) := ex y:sbf a(y) = 0
+	> valid all y:sbf (q(y) <-> (y(0) & y(1)) = 0)
+
+# The argument replaces x1 only once, leaving its own x1 intact.
+applied_parameter_keeps_the_letter_of_its_argument
+	right F
+	> r(a:sbf, b:sbf) := a(b) = 0
+	> valid r({x1}:sbf, {x1}:sbf')
+
+# Swapping the letters of x1 & x2' gives x2 & x1'.
+applied_parameter_replaces_letters_simultaneously
+	right T
+	> p(a:sbf) := a:sbf({x2}:sbf, {x1}:sbf) = {x2 x1'}:sbf
+	> valid p({x1 x2'}:sbf)
+
+# Application determines the algebra of the parameter. At 1, x1 is 1.
+applied_parameter_uses_its_inferred_type
+	right T
+	> p(a) := a(1) = 1:sbf
+	> valid p({x1}:sbf)
+
+# The inner definition returns its parameter at 0. For the complement
+# of x1 this gives 1, including when that call is its entire body.
+applied_parameter_as_the_body_of_a_called_definition
+	right T
+	> h(a:sbf) := a(0)
+	> p(b:sbf) := h(b') = 1
+	> valid p({x1}:sbf)
+
+# At step one the argument of step zero is x1', whose value at 0 is 1.
+applied_parameter_in_a_recurrence
+	right F
+	> p[0](a:sbf) := a(0) = 0
+	> p[n](a:sbf) := p[n-1](a')
+	> valid p[1]({x1}:sbf)
 
 # A member of a tuple is such a parameter, and such a variable, too. With x.a = 1 the
 # value at 0 is 1, the product with 0 is 0.
 typed_member_of_a_parameter_applied_is_no_product
-	right refused
-	right text x\.a is an element here of type sbf, but it is applied
+	right F
 	> type P = {a:sbf, b:sbf}
 	> p(x:P) := x.a:sbf(0) = 0
 	> valid p((1, 1))

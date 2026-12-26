@@ -356,7 +356,7 @@ struct linker : function_syntax<node> {
 		bool open = false;     // a function whose dims nothing has said yet
 		dims_t dims{};         // empty for an element
 		size_t binder = 0;     // the binder's number in the order of the walk
-		bool annotated = false;// an element with a type of its own
+		bool element = false;  // known to be an element
 		tref type = nullptr;   // the type written where it is bound
 		tref base = nullptr;   // of a function: its algebra, when written
 		bool free = false;
@@ -491,7 +491,7 @@ struct linker : function_syntax<node> {
 
 	/// How many arguments `name(...)` is called with where @p name is not
 	/// bound again. Separate scopes can project different numbers of
-	/// letters of the same free element.
+	/// letters of the same element.
 	void calls(tref n, const std::string& name, std::optional<size_t>& k,
 		bool projections = false)
 	{
@@ -521,13 +521,17 @@ struct linker : function_syntax<node> {
 	tref enter(tref v, tref body, entry& e) {
 		tref type = annotation(v);
 		e.type = type;
-		const bool sbf = type && tau::get(type).get_string() == "sbf";
+		// An application can only mean letter substitution where the
+		// binder already says it binds an element, even without a type.
+		const bool sbf = type ? tau::get(type).get_string() == "sbf"
+			&& !has_parameter(type) : e.element;
+		if (e.element && !sbf) return v;
 		std::optional<size_t> k;
-		calls(body, e.name, k, e.free && sbf && !has_parameter(type));
+		calls(body, e.name, k, sbf && (e.free || e.element));
 		auto& dims = e.dims;
 		tref base = nullptr;
 		if (type && is_function_type(type)) read_bf(type, dims, base, e.bits);
-		else if (type && (!sbf || !k)) { e.annotated = true; return v; }
+		else if ((type || e.element) && (!sbf || !k)) { e.element = true; return v; }
 		else if (sbf) {
 			dims = { *k };
 			e.letters = true;
@@ -560,7 +564,14 @@ struct linker : function_syntax<node> {
 		e.base = base;
 		trefs ch{ tau::get(v).first() };
 		if (base) ch.push_back(tau::get(tau::typed, base));
+		if (e.letters && !type) e.typed = ch.back();
 		return tau::get_raw(tau::get(v).value, ch.data(), ch.size());
+	}
+
+	void enter_element(tref v, tref body) {
+		entry e{ .name = name_of(v), .element = true };
+		if (!e.name.empty()) enter(v, body, e);
+		scope.push_back(std::move(e));
 	}
 
 	// --- terms ---------------------------------------------------------------------
@@ -661,7 +672,7 @@ struct linker : function_syntax<node> {
 	/// Opens the scope of a `fall x` or `fex x`, whose x is an element.
 	bool enter_term_quantifier(const tau& c) {
 		if (!is_functional_quantifier<node>(c.get())) return false;
-		scope.push_back({ .name = name_of(c.first()), .annotated = true });
+		scope.push_back({ .name = name_of(c.first()), .element = true });
 		return true;
 	}
 
@@ -944,7 +955,7 @@ struct linker : function_syntax<node> {
 		}
 		if (d.empty()) return t;
 		// compared with a function: a name without a type is one as well
-		if (name.empty() || annotation(v) || (e && (e->annotated || e->letters))) {
+		if (name.empty() || annotation(v) || (e && (e->element || e->letters))) {
 			fail(text(v) + " is an element, compared with a function of type "
 				+ shape(d));
 			return t;
@@ -1027,18 +1038,25 @@ struct linker : function_syntax<node> {
 			return r;
 		}
 		if (t.is(tau::rec_relation)) {
-			// a parameter is an element
 			const size_t outside = scope.size();
 			tref head = tau::get(t.first()).find_top(is<node, tau::ref>);
+			tref body = t.second();
+			// A call alone on the right of := has no term wrapper yet.
+			const auto* called = function_call_name<node>(body);
 			if (head) for (tref a : call_arguments<node>(head))
-				if (tau::get(a).child_is(tau::variable))
-					if (std::string p = name_of(tau::get(a).first()); !p.empty())
-						scope.push_back({ .name = p, .annotated = true,
-							.type = annotation(tau::get(a).first()) });
+				if (tau::get(a).child_is(tau::variable)) {
+					tref v = tau::get(a).first();
+					if (name_of(v).empty()) continue;
+					if (called && *called == name_of(v)) {
+						body = tau::get(tau::bf, tau::get(tau::bf_ref, body));
+						called = nullptr;
+					}
+					enter_element(v, body);
+				}
 			// a type over functions in the head is refused
 			for (tref x : tau::get(t.first()).select_all(is<node, tau::type>))
 				rec(x);
-			tref r = map_children<node>(n, child, true);
+			tref r = rebuilt(n, { t.first(), rec(body) });
 			scope.resize(outside);
 			return r;
 		}
@@ -1207,7 +1225,10 @@ struct linker : function_syntax<node> {
 				}
 			}
 			if (applied_element(t) || operator_term<node>::read(x)) return true;
-			if (t.is(tau::bf_ref)) call = true;
+			if (t.is(tau::rec_relation)) {
+				if (function_call_name<node>(t.second())) return true;
+				place = true;
+			} else if (t.is(tau::bf_ref)) call = true;
 			else if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::application)
 				|| t.is(tau::solve_cmd)) place = true;
 			return call && place;

@@ -275,9 +275,11 @@ and the parenthesis behind it are one factor in the grammar (`typed_application`
 product without a separator may end a type at any letter, and read `a:s & bf(0)`.
 The tree keeps the product, marked, and the linker asks one place
 (`takes_arguments`) whether the name takes arguments, for `a(0)`, `a:sbf(0)` and
-`(a:sbf)(0)` alike. A parameter of a definition, the variable of `fex` and a name with
-a definition do not, and the text is refused: read as the product, `a:sbf(0) = 0`
-would hold of every `a`.
+`(a:sbf)(0)` alike. A parameter is an element, so applying it determines
+its algebra when the head leaves it out. The first argument of `@letters`
+is the parameter itself. Expansion substitutes the caller's term there,
+and `resolve_values` reads that term at the given arguments. A name with
+a definition still names a call.
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a
 shared bound value carries the split from one atom to another. A term
