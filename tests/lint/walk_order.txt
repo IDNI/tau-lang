@@ -81,6 +81,7 @@ RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed
 HASH	1	src/ltl_strategy_minimize.cpp	groups[s].push_back({ dst, { ids.begin(), ids.end() } });	the ids are sorted
 CLOCK	1	src/main.cpp	-	a limit the user sets, and times in a report
 HASH	1	src/normal_forms_boole.tmpl.h	for (size_t i : holders[*ops[j].begin()]) {	a vector of positions; which part is absorbed does not depend on the order
+HASH	1	src/normalizer.tmpl.h	for (tref arg : (tt(ref) | tau::ref_args || tau::ref_arg).values())	the arguments of one call, a vector in their order
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : applies)	counts for a report, which orders them by name
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : hits)	counts for a report, which orders them by name
 COUNTER	1	src/option_codecs.h	inline std::atomic<std::size_t> ba_options_generation{ 0 };	compared for equality only, to empty what other options filled

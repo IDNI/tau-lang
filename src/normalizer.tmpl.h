@@ -297,7 +297,30 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 	return r.with_value(out);
 }
 
-// IDEA (HIGH) rewrite steps as a tuple to optimize the execution
+#ifdef TAU_CACHE
+// Separate instances for the temporal and non-temporal normal forms.
+// A hit replays the warnings of the original normalization.
+template <NodeType node>
+struct normalization_cache {
+	using values_t = subtree_unordered_map<node, tref>;
+	using reports_t = subtree_unordered_map<node, report>;
+	values_t& values = tree<node>::template create_cache<values_t>();
+	reports_t& reports = tree<node>::template create_cache<reports_t>();
+
+	std::optional<tref> find(tref fm, report& out) const {
+		auto it = values.find(fm);
+		if (it == values.end()) return {};
+		if (auto msg = reports.find(fm); msg != reports.end()) out.append(msg->second);
+		return it->second;
+	}
+
+	void keep(tref fm, tref value, const report* messages = nullptr) const {
+		values.emplace(fm, value);
+		if (messages) keep_messages_for_hits(reports, fm, *messages);
+	}
+};
+#endif // TAU_CACHE
+
 /** @internal @copydoc normalize @endinternal */
 template <NodeType node>
 result<tref> normalize(tref form) {
@@ -315,38 +338,25 @@ result<tref> normalize(tref form) {
 	// idempotent and returns form unchanged when widening is off.
 	TAU_TRY(form, pack_widen_arithmetic<node>(form));
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	// The first computation can leave user-facing warnings (a limit hit
-	// while eliminating quantifiers): a hit tells them
-	// again, as boole_normal_form does, so a repeated request explains an
-	// undecided answer the same way the first one did.
-	using report_cache_t = subtree_unordered_map<node, report>;
-	static report_cache_t& report_cache
-		= tau::template create_cache<report_cache_t>();
-	if (auto it = cache.find(form); it != cache.end()) {
-		if (auto rit = report_cache.find(form); rit != report_cache.end())
-			r.report().append(rit->second);
-		return r.with_assert_check_value(it->second);
-	}
-	// Key the memo on the original input: `form` is reassigned below.
-	const tref cache_key = form;
+	static const normalization_cache<node> cache;
+	if (auto hit = cache.find(form, r.report())) return r.with_assert_check_value(*hit);
 #endif // TAU_CACHE
 	// A data quantifier whose scope holds a temporal operator goes under
 	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
 	// the elimination below reaches it.
-	form = commute_quantifiers_over_time<node>(form);
+	const tref scoped = commute_quantifiers_over_time<node>(form);
+	tref result;
 	// A quantifier over time the exchanges leave, whose variable has
 	// finitely many values, is its expansion, normalized as a whole: the
 	// instances may hold quantifiers the elimination then reaches. The
 	// expansion leaves no such quantifier, so this recurses once.
-	if (tau::get(form).find_top(is_temporal_quantifier<node>)
-		&& tau::get(form).find_top(is_finite_quantifier_over_time<node>))
+	if (tau::get(scoped).find_top(is_temporal_quantifier<node>)
+		&& tau::get(scoped).find_top(is_finite_quantifier_over_time<node>))
 	{
-		tref expanded = nullptr, normalized = nullptr;
+		tref expanded;
 		{
 			auto sg = r.open("eliminate_quantifiers_over_time");
-			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(form));
+			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(scoped));
 		}
 		if (!expanded || tau::get(expanded).find_top(
 			is_finite_quantifier_over_time<node>))
@@ -354,28 +364,17 @@ result<tref> normalize(tref form) {
 					"the expansion of a quantified variable over its "
 					"values left a quantifier over time of finitely "
 					"many values");
-		TAU_TRY(normalized, normalize<node>(expanded));
-#ifdef TAU_CACHE
-		cache.emplace(cache_key, normalized);
-		keep_messages_for_hits(report_cache, cache_key, r.report());
-#endif // TAU_CACHE
-		LOG_TRACE << "normalize/result: " << LOG_FM(normalized);
-		return r.with_assert_check_value(normalized);
-	}
-	// Now normalize the temporal layer and convert the formulas below the temporal
-	// quantifiers to Boole normal form
-	tref result;
-	{
+		TAU_TRY(result, normalize<node>(expanded));
+	} else {
 		auto sg = r.open("normalize_temporal_quantifiers");
-		TAU_TRY(result, normalize_temporal_quantifiers<node>(form));
+		TAU_TRY(result, normalize_temporal_quantifiers<node>(scoped));
 	}
 	if (!result) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::normalization_produced_no_formula);
 	}
 #ifdef TAU_CACHE
-	cache.emplace(cache_key, result);
-	keep_messages_for_hits(report_cache, cache_key, r.report());
+	cache.keep(form, result, &r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -913,23 +912,14 @@ result<tref> normalize_non_temp(tref fm) {
 			messages::non_temp_normalization_produced_no_formula);
 	}
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	// A hit tells the first computation's messages again (see normalize).
-	using report_cache_t = subtree_unordered_map<node, report>;
-	static report_cache_t& report_cache
-		= tau::template create_cache<report_cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) {
-		if (auto rit = report_cache.find(fm); rit != report_cache.end())
-			r.report().append(rit->second);
-		return r.with_assert_check_value(it->second);
-	}
+	static const normalization_cache<node> cache;
+	if (auto hit = cache.find(fm, r.report())) return r.with_assert_check_value(*hit);
 #endif // TAU_CACHE
 	tref result;
 	if (const auto holds = quick_closed_truth<node>(fm)) {
 		result = *holds ? tau::_T() : tau::_F();
 #ifdef TAU_CACHE
-		cache.emplace(fm, result);
+		cache.keep(fm, result);
 #endif // TAU_CACHE
 		return r.with_assert_check_value(result);
 	}
@@ -972,10 +962,7 @@ result<tref> normalize_non_temp(tref fm) {
 	if (undecided) note_time_budget_exhausted(cut_off);
 #ifdef TAU_CACHE
 	// one left undecided is asked again: the next question may have more time
-	if (!undecided) {
-		cache.emplace(fm, result);
-		keep_messages_for_hits(report_cache, fm, r.report());
-	}
+	if (!undecided) cache.keep(fm, result, &r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
