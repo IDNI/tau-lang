@@ -902,12 +902,17 @@ tref with_written_sign_calls(tref n) {
 	return pre_order<node>(n).apply_unique(as_call);
 }
 
-/** @internal @copydoc tree::print @endinternal */
+namespace print_syntax {
+
 template <NodeType node>
-std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
-	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
-		return get(with_written_sign_calls<node>(pack_raise_readings<node>(
-			this->get()))).print(os, true);
+struct printer : tau_parser_nonterminals {
+	using tau = tree<node>;
+	using tt = typename tau::tt;
+	static const tau& get(tref r) { return tau::get(r); }
+	std::ostream& os;
+	const tref root;
+
+	printer(std::ostream& os, tref root) : os(os), root(root) {}
 
 // TODO review indenting and syntax highlighting
 
@@ -1007,7 +1012,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// no text of the width rule: `n x:int[8] + {100}:int[8] < 0` printed the
 	// constant 28 at the 7 bits that the rule would widen, and the text was
 	// refused beside the 8 bits of x.
-	auto rule_mark = [](tref x) {
+	static bool rule_mark(tref x) {
 		const auto& n = get(x);
 		if (n.value.ext == 0) return false;
 		if (arith_overflow_off || n.is(bf_cast) || !n.has_child())
@@ -1015,25 +1020,25 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		for (tref c : n.children())
 			if (get(c).get_ba_type() != n.get_ba_type()) return true;
 		return false;
-	};
+	}
 	const bool off_text = (pretty_printer_read_back_types
 		|| pretty_printer_all_types)
-		&& get(this->get()).find_top(rule_mark) != nullptr;
-	const auto type_width = off_width<node>;
+		&& get(root).find_top(rule_mark) != nullptr;
+	static constexpr auto type_width = off_width<node>;
 	// the type of the term @p b (a bf), or of what it holds
-	auto bf_type = [](tref b) {
+	static size_t bf_type(tref b) {
 		const auto& n = get(b);
 		size_t ty = n.get_ba_type();
 		if ((!ty || is_untyped<node>(ty)) && n.has_child())
 			ty = n.first_tree().get_ba_type();
 		return ty;
-	};
+	}
 	// How a cast from or to a floating-point type is written. In a typed tree
 	// it keeps the bits, and `(T) x` would read back as the conversion of the
 	// number, so it is written with bits(x) and frombits(b); over the call of
 	// an operation of its own type it is not written at all.
 	enum class float_cast { no, hidden, bits, frombits, rebits };
-	auto float_cast_of = [&bf_type](const tau& c) {
+	static float_cast float_cast_of(const tau& c) {
 		if (!c.is(bf_cast) || c.value.data == cast_written
 			|| c.value.data == cast_partial || !c.has_child())
 			return float_cast::no;
@@ -1069,70 +1074,70 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		return from_float && to_float ? float_cast::rebits
 			: from_float ? float_cast::bits
 			: to_float ? float_cast::frombits : float_cast::no;
-	};
-	auto is_exact_cast = [](const tau& c) {
+	}
+	static bool is_exact_cast(const tau& c) {
 		return c.is(bf_cast) && c.value.ext != 0;
-	};
-	auto is_exact_op = [](const tau& c) {
+	}
+	static bool is_exact_op(const tau& c) {
 		return c.value.ext
 			&& arithmetic_of<tau>(c.get_type()) != arithmetic_op::c_none;
-	};
+	}
 	// Whether the reference @p r is a signed operator written as a call,
 	// `neg(x)` or `abs(x)`. No definition types its operand, which is a term
 	// of the atom, as those of `-` are.
-	auto is_operator_call = [](tref r) {
+	static bool is_operator_call(tref r) {
 		if (!r || !get(r).is(tau::ref)) return false;
 		const auto& c = get(r);
 		if (c.children_size() != 2 || !c[0].is(sym) || !c[1].is(ref_args)
 			|| c[1].children_size() != 1) return false;
 		const std::string name = c[0].get_string();
 		return name == "neg" || name == "abs";
-	};
+	}
 	// An annotation supplies the type in its scope. A cast or an operator
 	// of the width rule supplies its result type and starts a new scope
 	// for its operands. The same boundaries apply when typing a binder.
-	auto annotation = [](const tau& t) {
+	static bool annotation(const tau& t) {
 		return t.is(ba_constant) || t.is(typed)
 			|| (t.is(variable) && t.child_is(io_var));
-	};
-	auto typed_operation = [&](const tau& t) {
+	}
+	bool typed_operation(const tau& t) {
 		return t.is(bf_cast) || (off_text && is_exact_op(t))
 			|| (arith_overflow_off && t.is(tau::ref) && is_operator_call(t.get()));
-	};
-	const auto is_signed = has_signed_reading<node>;
+	}
+	static constexpr auto is_signed = has_signed_reading<node>;
 	// An annotation in the count of a signed shift gives no type to
 	// the shifted term, and conversely.
-	auto separate_amount = [&](tref ref, const tau& p) {
+	static bool separate_amount(tref ref, const tau& p) {
 		return (p.is(bf_shl) || p.is(bf_shr)) && p.children_size() == 2
 			&& p.second() == ref && is_signed(bf_type(p.first()));
-	};
+	}
 	// An operand with its own type scope. A count stored at the signed
 	// working type prints as a bare number and needs no scope.
-	auto is_exact_operand = [&](tref ref, tref parent) {
+	bool is_exact_operand(tref ref, tref parent) {
 		if (!parent || !get(ref).is(bf)) return false;
 		const auto& p = get(parent);
 		if (separate_amount(ref, p)) return !is_signed(bf_type(ref));
 		return off_text && is_exact_op(p) && !((p.is(bf_shl) || p.is(bf_shr))
 			&& p.children_size() == 2 && p[1].get() == ref);
-	};
+	}
 	// the operand (a bf) of the cast @p c
-	auto cast_operand = [](const tau& c) -> tref {
+	static auto cast_operand(const tau& c) -> tref {
 		tref r = nullptr;
 		for (tref ch : c.children()) if (get(ch).is(bf)) r = ch;
 		return r;
-	};
+	}
 	// the operands of the operator @p c whose widths give its width: both,
 	// or the shifted term of a shift (its amount adds a number)
-	auto op_operands = [](const tau& c) {
+	static trefs op_operands(const tau& c) {
 		trefs ch = c.get_children();
 		if ((c.is(bf_shl) || c.is(bf_shr)) && ch.size() > 1) ch.resize(1);
 		return ch;
-	};
+	}
 	// the decimal digits of the constant @p c as it prints (its source or
 	// its value), with the sign of a negative one, empty when it is written
 	// otherwise (`#b...`): a width is only given to a number written in
 	// decimal
-	auto decimal_text = [](const tau& c) -> std::string {
+	static auto decimal_text(const tau& c) -> std::string {
 		std::string s;
 		if (tref src = tt(c.get()) | source | tt::ref; src)
 			s = get(src).get_string();
@@ -1147,20 +1152,20 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)
 			if (s[i] < '0' || s[i] > '9') return {};
 		return s == "-" ? std::string() : s;
-	};
+	}
 	// Whether @p ref, a child of the operator @p p, is the written amount of a
 	// shift of a signed value. The tree gives it the type of that value, but it is
 	// the number its bits say and prints as that number, without a
 	// type: with one it would read as a signed amount, which is refused.
-	auto is_bare_amount = [&](tref ref, const tau& p) {
+	static bool is_bare_amount(tref ref, const tau& p) {
 		const auto& a = get(ref);
 		return (p.is(bf_shl) || p.is(bf_shr)) && p.children_size() == 2
 			&& p[1].get() == ref && a.is(bf) && a.has_child()
 			&& (a[0].is(ba_constant) || a[0].is(bf_t) || a[0].is(bf_f))
 			&& is_signed(a[0].get_ba_type());
-	};
+	}
 	// The text of the constant @p c of such an amount.
-	auto amount_text = [&](const tau& c) {
+	static std::string amount_text(const tau& c) {
 		std::string s = c.is(bf_f) ? "0" : c.is(bf_t) ? "-1" : decimal_text(c);
 		const auto w = type_width(c.get_ba_type());
 		if (s.starts_with("-") && w && *w < 64 && s.size() < 20)
@@ -1170,11 +1175,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		else if (tref src = tt(c.get()) | source | tt::ref; s.empty() && src)
 			s = get(src).get_string();
 		return "{ " + s + " }";
-	};
+	}
 	// The least width a type like @p ty needs to hold the number written
 	// @p s: a signed type takes one bit for the sign, but for -2^k, whose
 	// magnitude alone has k + 1 bits.
-	auto width_needed = [&](const std::string& s, size_t ty)
+	static auto width_needed(const std::string& s, size_t ty)
 		-> std::optional<size_t>
 	{
 		const bool negative = s.starts_with("-");
@@ -1185,13 +1190,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			: std::optional<size_t>(bits->size());
 		return bits->size() + (negative
 			&& std::count(bits->begin(), bits->end(), '1') == 1 ? 0 : 1);
-	};
+	}
 	// The constant held by the term @p b printed at the width @p target,
 	// narrower than its type, when its value fits: that type. A constant
 	// folded from a cast of the rule (`{ 200 }:bv[9]` after `x =
 	// {200}:bv[8]`) would widen its operator printed at its own width, and
 	// so would a 0 that prints its type (`(bv[4]) (0:bv[4]-z:bv[4])`).
-	auto narrowed_const = [&](tref b, size_t target) -> size_t {
+	static auto narrowed_const(tref b, size_t target) -> size_t {
 		const auto& n = get(b);
 		if (target == 0 || !n.has_child()) return 0;
 		const auto& c = n.first_tree();
@@ -1210,9 +1215,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const auto id = pack_type_with_width<node>(ty,
 			static_cast<unsigned short>(target));
 		return id ? *id : 0;
-	};
+	}
 	// the written amount of the shift whose amount is the term @p b
-	auto amount_of = [&](tref b) -> std::optional<size_t> {
+	static auto amount_of(tref b) -> std::optional<size_t> {
 		const auto& n = get(b);
 		if (!n.has_child()) return std::nullopt;
 		const auto& c = n.first_tree();
@@ -1225,25 +1230,25 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const auto k = natural_bits::to_size(*bits);
 		if (!k || *k > 0xffff) return std::nullopt;
 		return k;
-	};
+	}
 	// The type of the text of the term @p b printed where any type that
 	// holds its value will do (an operand of an operator of the rule, the
 	// operand of a cast), as the rule of `overflow off` reads it; nullopt
 	// when not known (a 0 or 1 prints its type or not by its place).
 	// Computed by free_type below.
 	std::unordered_map<tref, std::optional<size_t>> free_types;
-	auto known_free_type = [&](tref b) -> std::optional<size_t> {
+	auto known_free_type(tref b) -> std::optional<size_t> {
 		auto it = free_types.find(b);
 		return it == free_types.end() ? std::nullopt : it->second;
-	};
+	}
 	// whether every number of the type @p from is one of the type @p to
-	auto holds_all = [&](size_t from, size_t to) {
+	static bool holds_all(size_t from, size_t to) {
 		const auto f = type_width(from), t = type_width(to);
 		if (from == to) return true;
 		if (!f || !t) return false;
 		if (is_signed(from) == is_signed(to)) return *f <= *t;
 		return is_signed(to) && *f < *t;
-	};
+	}
 	// How the exact operator @p c of type @p ty prints its operands: whether
 	// their types are known, the type the rule gives it from them (0: none
 	// that @p ty is like), and the type each constant operand prints at (0:
@@ -1255,7 +1260,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		size_t type = 0;
 		size_t narrowed[2] = { 0, 0 };
 	};
-	auto plan_op = [&](const tau& c, size_t ty) {
+	op_plan plan_op(const tau& c, size_t ty) {
 		op_plan pl;
 		const trefs ch = c.get_children();
 		const auto own = type_width(ty);
@@ -1332,9 +1337,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			{ *na, sa }, { *nb, sb }).result;
 		pl.type = like(result.width, result.is_signed);
 		return pl;
-	};
+	}
 	// the free type of @p b, its operands' computed already
-	auto free_type_of = [&](tref b) -> std::optional<size_t> {
+	auto free_type_of(tref b) -> std::optional<size_t> {
 		const auto& n = get(b);
 		const size_t ty = bf_type(b);
 		if (!type_width(ty)) return std::nullopt;
@@ -1355,10 +1360,10 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			return r && holds_all(r, ty) ? r : ty;
 		}
 		return ty;
-	};
+	}
 	// Computed with a stack of its own: a term is as deep as the input
 	// writes it.
-	auto free_type = [&](tref root) -> std::optional<size_t> {
+	auto free_type(tref root) -> std::optional<size_t> {
 		std::vector<std::pair<tref, bool>> st{ { root, false } };
 		while (!st.empty()) {
 			const auto [b, ready] = st.back();
@@ -1380,7 +1385,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (!free_types.contains(d)) st.push_back({ d, false });
 		}
 		return known_free_type(root);
-	};
+	}
 	// How each term being printed is printed (off_text): its cast left
 	// out or printed, its operator as written, under a cast to its width
 	// or as before (a width not known), its constant at a narrower width.
@@ -1403,7 +1408,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// or under a cast, but not a shift amount, or the operand of a cast)
 	// may print at any width that keeps its value; any other must print
 	// at its own width.
-	auto arith_frame_of = [&](tref ref, tref parent) {
+	arith_frame arith_frame_of(tref ref, tref parent) {
 		bool free_place = false;
 		size_t narrowed = 0;
 		if (!arith_frames.empty() && parent) {
@@ -1453,27 +1458,20 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			}
 		}
 		return f;
-	};
+	}
 	// the frame of the term @p ref when it is the one being printed
-	auto arith_frame_at = [&](tref ref) -> const arith_frame* {
+	auto arith_frame_at(tref ref) -> const arith_frame* {
 		if (!off_text || arith_frames.empty()) return nullptr;
 		const arith_frame& f = arith_frames.back();
 		const auto& b = get(f.ref);
 		return b.has_child() && b.first() == ref ? &f : nullptr;
-	};
-	using print_syntax::level;
-	using print_syntax::wrap;
-	using print_syntax::words;
-	using print_syntax::all_words;
-	using print_syntax::infix_words;
-	using print_syntax::prefix_words;
-	using print_syntax::splits;
+	}
 	// Whether the text of the node @p r may end in a type annotation
 	// (`x:sbf`, `{ a }:bv[8]`, `s[t]:sbf`): the rightmost path of the
 	// node reaches a typed node, a constant or a variable that is printed
 	// with a type. A `:` written right after it, as the separator of a
 	// conditional, would read as part of that annotation.
-	auto ends_in_type = [&](tref r) {
+	static bool ends_in_type(tref r) {
 		while (r) {
 			const auto& n = get(r);
 			if (n.is(typed)) return true;
@@ -1491,17 +1489,17 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			if (is_bare_amount(r, n)) return false;
 		}
 		return false;
-	};
+	}
 	// the output position right after the last type, which outlives
 	// type_printed: closing a bf_and clears that one
 	size_t written = 0, type_end = 0;
 	// Keep the suffix that could spell a word across implicit products.
 	// At distance k, a set bit means a formula could end just before the
 	// last k characters. Thus ySi can split at S, but Si cannot.
-	constexpr std::string_view fallback_word = "fallback";
-	constexpr size_t suffix_size = std::max(fallback_word.size(),
+	static constexpr std::string_view fallback_word = "fallback";
+	static constexpr size_t suffix_size = std::max(fallback_word.size(),
 		print_syntax::longest(infix_words));
-	constexpr size_t head_size = std::max(print_syntax::longest(prefix_words),
+	static constexpr size_t head_size = std::max(print_syntax::longest(prefix_words),
 		print_syntax::longest(print_syntax::expression_commands));
 	std::string last_text;
 	std::bitset<suffix_size + 1> formula_ends;
@@ -1516,7 +1514,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// term or command starts a formula too.
 	size_t since_wff = 0;
 	std::string since_wff_head;
-	int_t bound_var_id_offset = get_max_var_name_b_id<node>(get());
+	int_t bound_var_id_offset = get_max_var_name_b_id<node>(root);
 	// The printed names of bound variables. A bound variable is named
 	// b<id + offset> as before; a name that some free variable or another
 	// bound variable already has, which a saturated sum gave
@@ -1528,12 +1526,12 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	std::unordered_map<std::string, std::string> bound_names;
 	// The name of the variable the quantifier @p c binds, or null when @p c
 	// is no quantifier or binds a stream.
-	auto quant_binder = [](const tau& c) -> const std::string* {
+	static auto quant_binder(const tau& c) -> const std::string* {
 		if (c.child_is(variable) && print_syntax::of(c.get_type()).quantifier()
 			&& c[0].child_is(var_name))
 				return &c[0][0].get_string();
 		return nullptr;
-	};
+	}
 	// The names that the quantifiers around the node being printed bind,
 	// innermost last. A variable is bound by the name only inside the body
 	// of its quantifier: a functional binder (fex, fall) keeps its written
@@ -1541,31 +1539,34 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// binder's type does not reach that free variable
 	// (`x:bv[1] != 0 && (fex x:sbf x) != 0` reads its free x as bv[1]).
 	std::vector<std::string> scope_binders;
-	auto in_scope = [](const std::vector<std::string>& names,
+	static bool in_scope(const std::vector<std::string>& names,
 		const std::string& nm)
 	{
 		return std::find(names.begin(), names.end(), nm) != names.end();
-	};
-	auto collect_binders = [&](tref n) {
-		if (const std::string* nm = quant_binder(tau::get(n));
-			nm && !is_bound_var_name(*nm)
-			&& !is_readable_var_name(*nm, pretty_printer_charvar))
-				renamed_binders.insert(*nm);
-	};
-	pre_order<node>(get()).visit_unique(collect_binders);
-	auto collect_free = [&](tref n) {
-		const auto& c = tau::get(n);
-		if (!c.is(variable) || !c.has_child() || !c[0].is(var_name)) return;
-		const std::string& nm = c[0].get_string();
-		if (!is_bound_var_name(nm) && !renamed_binders.contains(nm))
-			used_names.insert(nm);
-	};
-	pre_order<node>(get()).visit_unique(collect_free);
+	}
+	void collect_names() {
+		auto collect_binders = [&](tref n) {
+			if (const std::string* nm = quant_binder(tau::get(n));
+				nm && !is_bound_var_name(*nm)
+				&& !is_readable_var_name(*nm, pretty_printer_charvar))
+					renamed_binders.insert(*nm);
+		};
+		pre_order<node>(root).visit_unique(collect_binders);
+		auto collect_free = [&](tref n) {
+			const auto& c = tau::get(n);
+			if (!c.is(variable) || !c.has_child() || !c[0].is(var_name)) return;
+			const std::string& nm = c[0].get_string();
+			if (!is_bound_var_name(nm) && !renamed_binders.contains(nm))
+				used_names.insert(nm);
+		};
+		pre_order<node>(root).visit_unique(collect_free);
+	}
+
 	// A scope can omit its annotation if some part of it supplies the
 	// type. Otherwise prefer a free name to a Boolean end. In print-types
 	// mode every non-default name supplies its type, even inside a cast.
 	enum class source_of_type { supplied, name, literal };
-	auto type_source = [&](tref r, bool calls) {
+	source_of_type type_source(tref r, bool calls) {
 		auto supply = source_of_type::literal;
 		std::vector<std::string> bound;
 		if (!pretty_printer_all_types) bound = scope_binders;
@@ -1623,8 +1624,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						todo.push_back({ c, bound.size() });
 		}
 		return supply;
-	};
-	auto open_type_scope = [&](tref r, bool operand, bool standalone) {
+	}
+	void open_type_scope(tref r, bool operand, bool standalone) {
 		type_scope s;
 		s.operand = operand;
 		s.calls = in_call;
@@ -1636,16 +1637,16 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		s.scalar = standalone || (s.in_calls && !operand
 			&& supply == source_of_type::literal);
 		type_scopes.push_back(s);
-	};
+	}
 	// Whether a type is still to be printed for the scope being printed, and
 	// here is a place for it.
-	auto scope_needs_type = [&] {
+	bool scope_needs_type() {
 		if (pretty_printer_all_types || type_scopes.empty()
 			|| in_cast || in_application) return false;
 		const type_scope& s = type_scopes.back();
 		return s.needs && (s.in_calls || in_call == s.calls);
-	};
-	auto bound_name = [&](const std::string& internal) {
+	}
+	std::string bound_name(const std::string& internal) {
 		if (auto it = bound_names.find(internal); it != bound_names.end())
 			return it->second;
 		std::string digits = "1";
@@ -1660,17 +1661,66 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			digits = decimal_sum(digits, "1");
 		used_names.insert("b" + digits);
 		return bound_names[internal] = "b" + digits;
-	};
+	}
 
-	auto indent = [&depth, &os]() {
+	// Whether the body @p body of a quantifier gives its bound variable
+	// @p var its type back when the text is read without the binder's
+	// annotation. Inference gives a variable one type in its scope, taken
+	// from an atom where it stands beside something typed: a `{ ... }`
+	// constant, an annotation, a stream, or a cast (of its target type).
+	// The operand of a cast is a typing scope of its own, typed before the
+	// atom around it: an occurrence of the variable there takes nothing
+	// from outside the cast, so the binder needs its annotation
+	// (`all b1:bv[1] (bv[2]) b1 = 0 && b1 = i[0]:bv[1]`).
+	bool body_types_binder(tref body, tref var) {
+		const auto& v = get(var);
+		const std::string name = v.has_child() && v[0].is(var_name)
+			? v[0].get_string() : std::string();
+		if (name.empty()) return false;
+		auto is_var = [&](const tau& d) {
+			return d.is(variable) && d.has_child() && d[0].is(var_name)
+				&& d[0].get_string() == name;
+		};
+		bool given = false, under_cast = false;
+		std::vector<tref> todo{ body };
+		while (!todo.empty()) {
+			tref n = todo.back();
+			todo.pop_back();
+			const auto& c = get(n);
+			if (!print_syntax::atom(c.get_type())) {
+				for (tref ch : c.children()) todo.push_back(ch);
+				continue;
+			}
+			bool has_var = false, typed_part = false;
+			std::vector<std::pair<tref, bool>> parts{ { n, false } };
+			while (!parts.empty()) {
+				auto [m, in_cast] = parts.back();
+				parts.pop_back();
+				const auto& d = get(m);
+				if (is_var(d)) {
+					if (in_cast) under_cast = true;
+					else has_var = true;
+					continue;
+				}
+				const bool independent = typed_operation(d);
+				if (!in_cast && (annotation(d) || independent)) typed_part = true;
+				for (tref ch : d.children()) if (!separate_amount(ch, d))
+					parts.push_back({ ch, in_cast || independent });
+			}
+			if (has_var && typed_part) given = true;
+		}
+		return given && !under_cast;
+	}
+
+	void indent() {
 		if (!pretty_printer_indenting) return;
 		for (size_t i = 0; i < depth; ++i) os << "\t";
-	};
-	auto break_line = [&os, &indent]() {
+	}
+	void break_line() {
 		if (!pretty_printer_indenting) return;
 		os << "\n", indent();
-	};
-	auto inc_indent = [&](size_t nt) {
+	}
+	bool inc_indent(size_t nt) {
 		static const std::vector<size_t> indents = {
 			wff_sometimes, wff_always, wff_conditional,
 			wff_all, wff_ex, wff_imply, wff_equiv
@@ -1680,12 +1730,12 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 							!= indents.end();
 		if (ret) depth++;
 		return ret;
-	};
+	}
 
 	// The colors, not their codes: TC gives a code, or nothing when colors
 	// are off, at each print, so a print follows the switch in force.
-	using idni::term::color;
-	static const std::map<size_t, color> hl_colors = {
+	using color = idni::term::color;
+	inline static const std::map<size_t, color> hl_colors = {
 		{ bf,            color::LIGHT_GREEN },
 		{ variable,      color::WHITE },
 		{ capture,       color::BLUE },
@@ -1697,14 +1747,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		{ io_var,        color::WHITE },
 		{ ba_constant,   color::LIGHT_CYAN }
 	};
-	auto syntax_highlight = [&](size_t nt) {
+	bool syntax_highlight(size_t nt) {
 		if (!pretty_printer_highlighting) return false;
 		if (auto it = hl_colors.find(nt); it == hl_colors.end())
 			return false;
 		else return hl_path.push_back(nt), os << TC(it->second), true;
-	};
+	}
 
-	auto emit = [&](std::string_view str) {
+	void emit(std::string_view str) {
 		if (str.empty()) return;
 		last_written_char = str.back();
 		written += str.size();
@@ -1723,8 +1773,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		std::cerr << "<" << str << ">";
 #endif
 		os << str;
-	};
-	auto out = [&](const auto& what) {
+	}
+	void out(const auto& what) {
 		if constexpr (std::is_convertible_v<decltype(what), std::string_view>)
 			emit(what);
 		else if constexpr (std::is_same_v<decltype(what), const char&>)
@@ -1734,7 +1784,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			ss << what;
 			emit(ss.str());
 		}
-	};
+	}
 
 	struct initial_name {
 		std::string_view name;
@@ -1749,7 +1799,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				&& (term || (args[0].child_is(bf) && args[0][0].child_is(bf_ref)));
 		}
 	};
-	auto leading_name = [&](const tau& c) -> initial_name {
+	static auto leading_name(const tau& c) -> initial_name {
 		if (!c.has_child()) return {};
 		const auto& f = c[0];
 		if (f.is(variable)) {
@@ -1765,7 +1815,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		if ((f.is(bf_ref) || f.is(wff_ref)) && f.has_child() && f[0].child_is(sym))
 			return { f[0][0].get_string(), &f[0] };
 		return {};
-	};
+	}
 	// An occurrence inherits the syntax still open around it. A parenthesis
 	// ends that context. In particular a shared subtree can be an argument
 	// of a predicate in one place and a term of a comparison in another.
@@ -1790,16 +1840,16 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		bool indented = false, highlighted = false;
 		bool applied = false, step = false;
 	};
-	std::vector<position> path(1);
+	std::vector<position> path = std::vector<position>(1);
 	// At its right edge a comparison can absorb another factor even
 	// under F. At its left edge only a prefix made of variables can join it.
-	auto comparison = [&](tref n, bool left) {
+	static bool comparison(tref n, bool left) {
 		while (get(n).child_is(wff_always) || (left && get(n).child_is(wff_sometimes)))
 			n = get(n)[0].first();
 		return get(n).has_child()
 			&& print_syntax::of(get(n)[0].get_type()).binding == level::comparison;
-	};
-	auto enter = [&](const tau& t, size_t pnt) {
+	}
+	position enter(const tau& t, size_t pnt) {
 		context pos = path.back().syntax;
 		const auto op = print_syntax::of(pnt);
 		if (t.has_right_sibling() || op.binding == level::complement)
@@ -1824,18 +1874,18 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			if (t.has_right_sibling()) pos.right = all_words;
 		}
 		return position{ .syntax = pos };
-	};
+	}
 	// A prefix can start any formula. An infix can start here too if
 	// the text already ends in a formula, as in F Up(x).
-	auto splits_name = [&](const tau& t, const context& pos) {
+	bool splits_name(const tau& t, const context& pos) {
 		if (t.is(bf) && since_wff) return false;
 		const auto h = leading_name(t);
 		return splits(h.name, prefix_words, h.call)
 			|| (formula_ends[0] && splits(h.name, pos.candidates(), h.operand(pos.right)));
-	};
+	}
 	// The spaces of a binder are compulsory. Close the term if one of
 	// them would expose an operator, even in the name of a call.
-	auto split_quantifier = [&](const tau& q, const context& pos) {
+	static bool split_quantifier(const tau& q, const context& pos) {
 		if (!pos.left || q.children_size() != 2) return false;
 		if (const auto* name = quant_binder(q);
 			pos.right && name && splits(*name, pos.candidates(), true)) return true;
@@ -1853,11 +1903,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			&& first == q.second();
 		return (pos.right || predicate)
 			&& splits(h.name, pos.candidates(false, predicate), last || h.operand(pos.right));
-	};
+	}
 	// A fallback can take all the text that follows the call. Even first
 	// and last can start a term. A temporal sign between two formulas can
 	// extend it just as a term operator can (first U x = 0).
-	auto open_fallback = [&](const tau& t, size_t pnt, level following) {
+	static bool open_fallback(const tau& t, size_t pnt, level following) {
 		const auto op = print_syntax::of(pnt);
 		if (op.binding == level::none
 			|| op.binding == level::delimited || !t.has_child()
@@ -1883,41 +1933,30 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			return false;
 		}
 		return false;
-	};
+	}
 
 	// The function of the application being entered: its node has the type of
 	// the algebra, which is not the function's, and its binder prints its own.
 	tref applied = nullptr, application_of_name = nullptr;
 	std::unordered_set<size_t> printed_functions;
-	auto needs_function_type = [&](tref v) {
+	bool needs_function_type(tref v) {
 		if (!v) return false;
 		const auto& f = get(v);
 		return f.child_is(var_name) && f.children_size() == 1
 			&& !in_scope(scope_binders, f[0].get_string())
 			&& !printed_functions.contains(f[0].get_string_id());
-	};
+	}
 	// The variables that quantifiers bind to functions, with the types that
 	// their applications give: the node has the type of the algebra only.
-	const bool has_functions = second_order::has_application<node>(this->get());
+	const bool has_functions = second_order::has_application<node>(root);
 	std::unordered_map<tref, std::string> function_binders;
 	std::unordered_set<tref> not_printed;
 	// The constant of the written amount being entered (is_bare_amount).
 	tref bare_amount = nullptr;
-	auto on_enter = [&](tref ref, tref parent) {
-		DBG(assert(ref != nullptr);)
+
+	void enter_scopes(tref ref, tref parent, size_t pnt, position& pos) {
 		const auto& t = get(ref);
-		size_t nt = t.get_type();
-		size_t pnt = parent ? get(parent).get_type() : nul;
-		// The first child holds the arity, printed after the base on leave.
-		if (nt == subtype && pnt == tau_parser::type
-			&& get(parent).get_string() == "bf") return false;
-		auto& pos = path.emplace_back(enter(t, pnt));
-#ifdef PRETTY_PRINTER_LOGGING_ENABLED
-		std::cerr << "[" << node::name(nt)
-			  << " " << node::name(pnt) << "]";
-		// t.print_in_line(std::cerr << "<") << ">";
-#endif
-		pos.indented = inc_indent(nt);
+		const size_t nt = t.get_type();
 		if (nt == rec_relation) ++in_definition;
 		if (nt == tau::ref) {
 			pos.syntax.args = arguments::shared;
@@ -1965,30 +2004,295 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			arith_frames.push_back(arith_frame_of(ref, parent));
 		if (nt == bf && parent && is_bare_amount(ref, get(parent)))
 			bare_amount = t.first();
-		pos.highlighted = syntax_highlight(nt);
-		if (ref == bare_amount) {
-			out(amount_text(t));
-			return true;
-		}
+	}
 
+	void open_arguments(tref parent, position& pos) {
+		// f(x), kept as a call `apply(f, x)`
+		// (so_link.h), is written as it was typed
+		pos.applied = parent && second_order::is_application<node>(parent);
+		if (pos.applied) {
+			applied = second_order::applied_variable<node>(parent);
+			application_of_name = parent;
+			++in_application;
+		} else out("(");
+		pos.step = parent && get(parent).child_is(sym)
+			&& get(parent)[0].get_string()
+				== second_order::apply_step;
+		// the head of a definition types its
+		// parameters itself (in_def_head)
+		if (parent && parent == def_head
+			&& !def_head_done)
+			++in_def_head;
+		else if (!is_operator_call(parent)) ++in_call;
+	}
+
+	void write_one(const tau& t) {
+		// all ones of a type that reads it as a number (-1 in
+		// int[n]) prints as that number, never as a bare 1
+		if (const size_t ty = t.get_ba_type(); is_signed(ty)) {
+			tref type_tree = ba_types<node>::type_tree_or_null(ty);
+			const auto top = type_tree
+				? node::ba::one(type_tree) : result<std::string>{};
+			if (top.has_value()) {
+				out("{ "), out(top.value()), out(" }");
+				out(tau::get(type_tree));
+				type_printed = true;
+				type_end = written;
+				return;
+			}
+		}
+		out('1');
+	}
+
+	void write_constant(tref ref, const tau& t) {
+		// A value of type tau that is an expression, a term over
+		// literals the operations built, has no source and
+		// prints as its term, without braces or type: braces
+		// around a term of type tau are a syntax error. The
+		// constant `1` or `0` written so is a literal.
+		tref src = tt(ref) | source | tt::ref;
+		bool expression = false;
+		if (!src && is_tau_type<node>(t.get_ba_type()))
+			std::visit([&](const auto& v) {
+				if constexpr (requires {
+					v.term; v.nso_rr; v.is_term_form(); })
+					if (v.is_term_form()) {
+						const auto& tt0 = tau::get(v.term->get());
+						expression = !tt0.child_is(tau::bf_t)
+							&& !tt0.child_is(tau::bf_f);
+					}
+			}, *tau::get(ref).get_ba_constant_shared());
+		if (expression) {
+			out(*tau::get(ref).get_ba_constant_shared());
+			type_end = written;
+			return;
+		}
+		out("{ ");
+		if (src) out(tau::get(src).get_string());
+		else {
+			std::ostringstream value;
+			print_typed_constant(value, *tau::get(ref)
+				.get_ba_constant_shared(), t.get_ba_type());
+			out(value.str());
+		}
+		out(" }");
+		// A constant inference has not typed yet (the body of a
+		// stored definition) prints as written: `:untyped` does
+		// not read back. An operand of an operator of the
+		// width rule may print at the width that gives the
+		// operator its own (off_text, op_plan).
+		const arith_frame* f = arith_frame_at(ref);
+		if (const size_t ty = t.get_ba_type();
+			is_untyped<node>(ty)) {}
+		else if (f && f->how == arith_print::const_narrow) {
+			if (tref ba_type_tree = ba_types<node>::
+				type_tree_or_null(f->type); ba_type_tree)
+					out(tau::get(ba_type_tree));
+		}
+		else if (tref ba_type_tree =
+			ba_types<node>::type_tree_or_null(ty); ba_type_tree)
+				out(tau::get(ba_type_tree));
+		else out(std::string("INVALID"));
+		type_end = written;
+	}
+
+	void open_expression(tref ref, tref parent, size_t pnt, position& pos) {
+		const auto& t = get(ref);
+		const size_t nt = t.get_type();
+		if (!t.has_child()) return;
+		auto& syntax = pos.syntax;
+		// The width rule can make a cast the outermost operation.
+		const size_t op = off_text && nt == bf
+			&& arith_frames.back().how == arith_print::op_cast
+				? size_t{ bf_cast } : t.first_tree().get_type();
+		const size_t index = path[path.size() - 2].child;
+		const auto inner = print_syntax::of(op);
+		if (nt == wff) {
+			// F alone is false. A temporal sign after a comparison
+			// can be its last factor instead.
+			if (pnt == wff_sometimes) syntax.left = 0;
+			if (pnt == wff_sometimes || syntax.left) formula_ends.set(0);
+		}
+		pos.wrapped = parent && (wrap(op, pnt, index == 1)
+			|| splits_name(t, syntax)
+			// Close q_vars before a comma can open another argument.
+			|| (syntax.comma && inner.quantifier()
+				&& t[0].children_size() == 2 && t[0][1].child_is(op))
+			|| (inner.term() && inner.quantifier() && split_quantifier(t[0], syntax))
+			|| open_fallback(t, pnt, syntax.following)
+			// A conditional groups to the right. A type at the end
+			// of the then branch can take in its separating colon.
+			|| (pnt == wff_conditional && ((index == 0
+				&& op == wff_conditional) || (index == 1 && ends_in_type(ref)))));
+		const auto outer = print_syntax::of(pnt);
+		syntax.continued = !pos.wrapped && op == pnt && inner.quantifier();
+		if (outer.quantifier()) {
+			// Only the immediate body can continue the binder list.
+			out(syntax.continued ? ", " : " ");
+			if (outer.term() && syntax.left)
+				formula_ends.set(0);
+		}
+		if (pos.wrapped) {
+			out("(");
+			if (nt == wff) depth++, break_line();
+			syntax.following = level::none;
+			syntax.left = syntax.right = 0;
+			syntax.comma = false;
+		}
+		if (nt == wff) since_wff = 0, since_wff_head.clear();
+	}
+
+	void open_cast(tref ref, const tau& t) {
+		// the target type's children, i.e. the
+		// annotation without its leading ':'; a cast of the
+		// width rule that the rule builds again prints
+		// nothing, but its operand still prints its types
+		// (off_text)
+		const arith_frame* f = arith_frame_at(ref);
+		if (const auto how = float_cast_of(t); how != float_cast::no)
+		{
+			if (how == float_cast::frombits
+				|| how == float_cast::rebits) out("frombits(");
+			if (how == float_cast::bits
+				|| how == float_cast::rebits) out("bits(");
+		} else if (!f || f->how != arith_print::cast_out) {
+			out("(");
+			if (tref ba_type_tree = ba_types<node>::
+				type_tree_or_null(t.get_ba_type());
+				ba_type_tree)
+				for (tref c : get(ba_type_tree).children())
+					out(get(c));
+			out(") ");
+		}
+		++in_cast;
+	}
+
+	void open_float(const tau& t) {
+		// as it is read back: an operator in parentheses, a
+		// conversion as a cast, whose operand is a typing scope of
+		// its own, or a call
+		using float_core::operation;
+		const auto k = float_core::call::unpack(t.value.data);
+		switch (k.op) {
+		case operation::add: case operation::sub:
+		case operation::mul: case operation::div:
+			out("("); break;
+		case operation::from_unsigned: case operation::from_signed:
+			out("((" + float_core::type_name(k.of) + ") ("), ++in_cast;
+			break;
+		case operation::convert:
+			out("((" + float_core::type_name(k.to) + ") ("), ++in_cast;
+			break;
+		case operation::to_unsigned: case operation::to_signed:
+			out(std::string(k.op == operation::to_signed ? "((int["
+				: "((bv[") + std::to_string(k.width) + "]) (");
+			++in_cast;
+			break;
+		default:
+			out(std::string(float_core::operation_name(k.op)) + "(");
+		}
+	}
+
+	void write_variable_name(const tau& t, size_t pnt) {
+		// Only bound variable names are numbers
+		if (is_bound_var_name(t.get_string())
+			|| (pnt == variable
+				&& renamed_binders.contains(t.get_string())))
+		{
+			out(bound_name(t.get_string()));
+		} else if (pnt == io_var
+				&& t.get_string().find('.') != std::string::npos) {
+			// A flattened ADT member folds its dotted member path
+			// into the io_var's own var_name
+			// (adt_flatten_build_flat_var, src/adt/adt_flatten.tmpl.h
+			// -- so canonize<node> keeps telling members apart; see
+			// adt_stream_component::io_var's comment, io_context.h).
+			// Restore the source round-trip form here: print only
+			// the base name now (before the offset bracket); the
+			// dotted member suffix prints after the bracket closes,
+			// in io_var's own on_leave case below -- together
+			// rendering `p[t].a`, which re-parses as io_var `p[t]`
+			// + member_path `.a` and re-flattens back to this exact
+			// tree.
+			const std::string& s = t.get_string();
+			out(s.substr(0, s.find('.')));
+		} else out(t.get_string());
+	}
+
+	bool open_type(tref ref, const tau& t) {
+		if (adt_is_transformation<node>(ref)) {
+			out(t.get_string()); // its name is its text
+			path.pop_back(); // skipping the children skips on_leave too
+			return false;
+		}
+		// a type of two numbers prints whole, by its short name
+		// when it has one: `f32`, `float[4,4]`. The second child
+		// of a function type is its base type, no number.
+		if (t.children_size() == 2 && t[1].is(tau_parser::subtype)) {
+			const uint64_t e = t[0][0].get_num(),
+				p = t[1][0].get_num();
+			out(t.get_string() == "float"
+				&& float_core::is_format(e, p)
+				? float_core::type_name({ static_cast<size_t>(e),
+					static_cast<size_t>(p) })
+				: t.get_string() + "[" + std::to_string(e) + ","
+					+ std::to_string(p) + "]");
+			path.pop_back(); // skipping the children skips on_leave too
+			return false;
+		}
+		out(t.get_string());
+		// the algebras of a type of functions or operators,
+		// `bf<sbf>[2->1]`, `hemi<bv[4],sbf>`
+		if (t.child_is(tau_parser::type) || t.children_size() == 2)
+			out("<");
+		return true;
+	}
+
+	void write_leaf(const tau& t, size_t nt) {
+		if (tau::is_string_nt(nt)) {
+			const std::string& s = t.get_string();
+			// `<:_x>` does not read back (a name of an
+			// uninterpreted constant starts with a letter):
+			// such a constant is a named qlt point `{_x}`
+			// (constants_as_symbols), printed as one
+			if (nt == uconst_name && s.starts_with(":_"))
+				out("{ " + s.substr(1) + " }");
+			else if (nt == uconst_name) {
+				// A member of a tuple constant (`:c.a`,
+				// adt_flatten_build_flat_var) prints as
+				// `<:c>.a`, which reads back as that member
+				// (adt_flatten_fold_uconst_member).
+				const size_t dot = s.find('.', s.find(':'));
+				if (dot == std::string::npos) out("<" + s + ">");
+				else out("<" + s.substr(0, dot) + ">" + s.substr(dot));
+			}
+			// the name of a file stream reads back in its call
+			else if (nt == file_name) out("file(\"" + s + "\")");
+			// printed as its first argument, the function
+			else if (nt == sym
+				&& second_order::is_application_name(s)) ;
+			else if (nt == sym
+				&& s == second_order::apply_step) out("hemi");
+			// a definition of the body of a constant, renamed
+			// apart for the typing of its command, is named as
+			// written in what that typing says
+			// (tau_body_definition_names)
+			else if (nt == sym && tau_stream_typing_in_force
+				&& tau_stream_typing_in_force->typing
+				&& tau_body_definition_names.contains(s))
+					out(tau_body_definition_names.at(s));
+			else out(s);
+		}
+		else if (tau::is_digital_nt(nt)) out(t.data());
+		else if (t.is_integer()) out(t.get_integer());
+	}
+
+	bool write_prefix(tref ref, tref parent, size_t pnt, position& pos) {
+		const auto& t = get(ref);
+		const size_t nt = t.get_type();
 		switch (nt) {
 			case bf_f:              out('0'); break;
-			case bf_t:
-				// all ones of a type that reads it as a number (-1 in
-				// int[n]) prints as that number, never as a bare 1
-				if (const size_t ty = t.get_ba_type(); is_signed(ty)) {
-					tref type_tree = ba_types<node>::type_tree_or_null(ty);
-					const auto top = type_tree
-						? node::ba::one(type_tree) : result<std::string>{};
-					if (top.has_value()) {
-						out("{ "), out(top.value()), out(" }");
-						out(tau::get(type_tree));
-						type_printed = true;
-						type_end = written;
-						break;
-					}
-				}
-				out('1'); break;
+			case bf_t:              write_one(t); break;
 			case BDD_ID:            out(t.data()); break;
 			case wff_f:             out('F'); break;
 			case wff_t:             out('T'); break;
@@ -2000,82 +2304,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case weak_mark:         out("*"); break;
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
-			case ref_args:
-						// f(x), kept as a call `apply(f, x)`
-						// (so_link.h), is written as it was typed
-						pos.applied = parent && second_order::is_application<node>(parent);
-						if (pos.applied) {
-							applied = second_order::applied_variable<node>(parent);
-							application_of_name = parent;
-							++in_application;
-						} else out("(");
-						pos.step = parent && get(parent).child_is(sym)
-							&& get(parent)[0].get_string()
-								== second_order::apply_step;
-						// the head of a definition types its
-						// parameters itself (in_def_head)
-						if (parent && parent == def_head
-							&& !def_head_done)
-							++in_def_head;
-						else if (!is_operator_call(parent)) ++in_call;
-						break;
+			case ref_args:          open_arguments(parent, pos); break;
 			case constraint:
 			case subtype:
 			case offsets:           out("["); break;
 			case offset:            if (pnt == io_var) out("[");
 						break;
-			case ba_constant: {
-				// A value of type tau that is an expression, a term over
-				// literals the operations built, has no source and
-				// prints as its term, without braces or type: braces
-				// around a term of type tau are a syntax error. The
-				// constant `1` or `0` written so is a literal.
-				tref src = tt(ref) | source | tt::ref;
-				bool expression = false;
-				if (!src && is_tau_type<node>(t.get_ba_type()))
-					std::visit([&](const auto& v) {
-						if constexpr (requires {
-							v.term; v.nso_rr; v.is_term_form(); })
-							if (v.is_term_form()) {
-								const auto& tt0 = tau::get(v.term->get());
-								expression = !tt0.child_is(tau::bf_t)
-									&& !tt0.child_is(tau::bf_f);
-							}
-					}, *tau::get(ref).get_ba_constant_shared());
-				if (expression) {
-					out(*tau::get(ref).get_ba_constant_shared());
-					type_end = written;
-					break;
-				}
-				out("{ ");
-				if (src) out(tau::get(src).get_string());
-				else {
-					std::ostringstream value;
-					print_typed_constant(value, *tau::get(ref)
-						.get_ba_constant_shared(), t.get_ba_type());
-					out(value.str());
-				}
-				out(" }");
-				// A constant inference has not typed yet (the body of a
-				// stored definition) prints as written: `:untyped` does
-				// not read back. An operand of an operator of the
-				// width rule may print at the width that gives the
-				// operator its own (off_text, op_plan).
-				const arith_frame* f = arith_frame_at(ref);
-				if (const size_t ty = t.get_ba_type();
-					is_untyped<node>(ty)) {}
-				else if (f && f->how == arith_print::const_narrow) {
-					if (tref ba_type_tree = ba_types<node>::
-						type_tree_or_null(f->type); ba_type_tree)
-							out(tau::get(ba_type_tree));
-				}
-				else if (tref ba_type_tree =
-					ba_types<node>::type_tree_or_null(ty); ba_type_tree)
-						out(tau::get(ba_type_tree));
-				else out(std::string("INVALID"));
-				type_end = written;
-				break;
-			}
+			case ba_constant:       write_constant(ref, t); break;
 			case typed:
 				type_printed = true;
 				out(":"); break;
@@ -2107,110 +2342,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				else if (pnt == output_def) out(" := out ");
 				break;
 			case wff:
-			case bf: {
-				if (!t.has_child()) break;
-				auto& syntax = pos.syntax;
-				// The width rule can make a cast the outermost operation.
-				const size_t op = off_text && nt == bf
-					&& arith_frames.back().how == arith_print::op_cast
-						? size_t{ bf_cast } : t.first_tree().get_type();
-				const size_t index = path[path.size() - 2].child;
-				const auto inner = print_syntax::of(op);
-				if (nt == wff) {
-					// F alone is false. A temporal sign after a comparison
-					// can be its last factor instead.
-					if (pnt == wff_sometimes) syntax.left = 0;
-					if (pnt == wff_sometimes || syntax.left) formula_ends.set(0);
-				}
-				pos.wrapped = parent && (wrap(op, pnt, index == 1)
-					|| splits_name(t, syntax)
-					// Close q_vars before a comma can open another argument.
-					|| (syntax.comma && inner.quantifier()
-						&& t[0].children_size() == 2 && t[0][1].child_is(op))
-					|| (inner.term() && inner.quantifier() && split_quantifier(t[0], syntax))
-					|| open_fallback(t, pnt, syntax.following)
-					// A conditional groups to the right. A type at the end
-					// of the then branch can take in its separating colon.
-					|| (pnt == wff_conditional && ((index == 0
-						&& op == wff_conditional) || (index == 1 && ends_in_type(ref)))));
-				const auto outer = print_syntax::of(pnt);
-				syntax.continued = !pos.wrapped && op == pnt && inner.quantifier();
-				if (outer.quantifier()) {
-					// Only the immediate body can continue the binder list.
-					out(syntax.continued ? ", " : " ");
-					if (outer.term() && syntax.left)
-						formula_ends.set(0);
-				}
-				if (pos.wrapped) {
-					out("(");
-					if (nt == wff) depth++, break_line();
-					syntax.following = level::none;
-					syntax.left = syntax.right = 0;
-					syntax.comma = false;
-				}
-				if (nt == wff) since_wff = 0, since_wff_head.clear();
-				break;
-			}
+			case bf:                open_expression(ref, parent, pnt, pos); break;
 			case wff_all: case wff_ex: case bf_fall: case bf_fex:
 				if (!pos.syntax.continued) out(print_syntax::of(nt).sign);
 				break;
-
-			case bf_cast: {
-				// the target type's children, i.e. the
-				// annotation without its leading ':'; a cast of the
-				// width rule that the rule builds again prints
-				// nothing, but its operand still prints its types
-				// (off_text)
-				const arith_frame* f = arith_frame_at(ref);
-				if (const auto how = float_cast_of(t); how != float_cast::no)
-				{
-					if (how == float_cast::frombits
-						|| how == float_cast::rebits) out("frombits(");
-					if (how == float_cast::bits
-						|| how == float_cast::rebits) out("bits(");
-				} else if (!f || f->how != arith_print::cast_out) {
-					out("(");
-					if (tref ba_type_tree = ba_types<node>::
-						type_tree_or_null(t.get_ba_type());
-						ba_type_tree)
-						for (tref c : get(ba_type_tree).children())
-							out(get(c));
-					out(") ");
-				}
-				++in_cast;
-				break;
-			}
-
+			case bf_cast:           open_cast(ref, t); break;
 			case bf_min:            out("min("); break;
 			case bf_max:            out("max("); break;
 			case bf_float_op:
-			case bf_float_test: {
-				// as it is read back: an operator in parentheses, a
-				// conversion as a cast, whose operand is a typing scope of
-				// its own, or a call
-				using float_core::operation;
-				const auto k = float_core::call::unpack(t.value.data);
-				switch (k.op) {
-				case operation::add: case operation::sub:
-				case operation::mul: case operation::div:
-					out("("); break;
-				case operation::from_unsigned: case operation::from_signed:
-					out("((" + float_core::type_name(k.of) + ") ("), ++in_cast;
-					break;
-				case operation::convert:
-					out("((" + float_core::type_name(k.to) + ") ("), ++in_cast;
-					break;
-				case operation::to_unsigned: case operation::to_signed:
-					out(std::string(k.op == operation::to_signed ? "((int["
-						: "((bv[") + std::to_string(k.width) + "]) (");
-					++in_cast;
-					break;
-				default:
-					out(std::string(float_core::operation_name(k.op)) + "(");
-				}
-				break;
-			}
-
+			case bf_float_test:     open_float(t); break;
 			case wff_sometimes:     out("F "); break;
 			case wff_always:        out("always "); break;
 
@@ -2253,102 +2393,41 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				out(t.get_string());
 				break;
 			}
-			case var_name:
-				// Only bound variable names are numbers
-				if (is_bound_var_name(t.get_string())
-					|| (pnt == variable
-						&& renamed_binders.contains(t.get_string())))
-				{
-					out(bound_name(t.get_string()));
-				} else if (pnt == io_var
-						&& t.get_string().find('.') != std::string::npos) {
-					// A flattened ADT member folds its dotted member path
-					// into the io_var's own var_name
-					// (adt_flatten_build_flat_var, src/adt/adt_flatten.tmpl.h
-					// -- so canonize<node> keeps telling members apart; see
-					// adt_stream_component::io_var's comment, io_context.h).
-					// Restore the source round-trip form here: print only
-					// the base name now (before the offset bracket); the
-					// dotted member suffix prints after the bracket closes,
-					// in io_var's own on_leave case below -- together
-					// rendering `p[t].a`, which re-parses as io_var `p[t]`
-					// + member_path `.a` and re-flattens back to this exact
-					// tree.
-					const std::string& s = t.get_string();
-					out(s.substr(0, s.find('.')));
-				} else out(t.get_string());
-				break;
-			case tau_parser::type:
-				if (adt_is_transformation<node>(ref)) {
-					out(t.get_string()); // its name is its text
-					path.pop_back(); // skipping the children skips on_leave too
-					return false;
-				}
-				// a type of two numbers prints whole, by its short name
-				// when it has one: `f32`, `float[4,4]`. The second child
-				// of a function type is its base type, no number.
-				if (t.children_size() == 2 && t[1].is(tau_parser::subtype)) {
-					const uint64_t e = t[0][0].get_num(),
-						p = t[1][0].get_num();
-					out(t.get_string() == "float"
-						&& float_core::is_format(e, p)
-						? float_core::type_name({ static_cast<size_t>(e),
-							static_cast<size_t>(p) })
-						: t.get_string() + "[" + std::to_string(e) + ","
-							+ std::to_string(p) + "]");
-					path.pop_back(); // skipping the children skips on_leave too
-					return false;
-				}
-				out(t.get_string());
-				// the algebras of a type of functions or operators,
-				// `bf<sbf>[2->1]`, `hemi<bv[4],sbf>`
-				if (t.child_is(tau_parser::type) || t.children_size() == 2)
-					out("<");
-				break;
+			case var_name:          write_variable_name(t, pnt); break;
+			case tau_parser::type:  return open_type(ref, t);
 			// an operator as it was typed, before it is linked
 			// (so_link_operators.h)
 			case step_op:           out("hemi("); break;
 			case gh_op:
 			case bf_tuple:          out("("); break;
 			case lh_op:             out("{ "); break;
-			default:
-				if (is_string_nt(nt)) {
-					const std::string& s = t.get_string();
-					// `<:_x>` does not read back (a name of an
-					// uninterpreted constant starts with a letter):
-					// such a constant is a named qlt point `{_x}`
-					// (constants_as_symbols), printed as one
-					if (nt == uconst_name && s.starts_with(":_"))
-						out("{ " + s.substr(1) + " }");
-					else if (nt == uconst_name) {
-						// A member of a tuple constant (`:c.a`,
-						// adt_flatten_build_flat_var) prints as
-						// `<:c>.a`, which reads back as that member
-						// (adt_flatten_fold_uconst_member).
-						const size_t dot = s.find('.', s.find(':'));
-						if (dot == std::string::npos) out("<" + s + ">");
-						else out("<" + s.substr(0, dot) + ">" + s.substr(dot));
-					}
-					// the name of a file stream reads back in its call
-					else if (nt == file_name) out("file(\"" + s + "\")");
-					// printed as its first argument, the function
-					else if (nt == sym
-						&& second_order::is_application_name(s)) ;
-					else if (nt == sym
-						&& s == second_order::apply_step) out("hemi");
-					// a definition of the body of a constant, renamed
-					// apart for the typing of its command, is named as
-					// written in what that typing says
-					// (tau_body_definition_names)
-					else if (nt == sym && tau_stream_typing_in_force
-						&& tau_stream_typing_in_force->typing
-						&& tau_body_definition_names.contains(s))
-							out(tau_body_definition_names.at(s));
-					else out(s);
-				}
-				else if (is_digital_nt(nt)) out(t.data());
-				else if (t.is_integer()) out(t.get_integer());
+			default:                write_leaf(t, nt);
 		}
+		return true;
+	}
+
+	bool on_enter(tref ref, tref parent) {
+		DBG(assert(ref != nullptr);)
+		const auto& t = get(ref);
+		size_t nt = t.get_type();
+		size_t pnt = parent ? get(parent).get_type() : nul;
+		// The first child holds the arity, printed after the base on leave.
+		if (nt == subtype && pnt == tau_parser::type
+			&& get(parent).get_string() == "bf") return false;
+		auto& pos = path.emplace_back(enter(t, pnt));
+#ifdef PRETTY_PRINTER_LOGGING_ENABLED
+		std::cerr << "[" << node::name(nt)
+			  << " " << node::name(pnt) << "]";
+		// t.print_in_line(std::cerr << "<") << ">";
+#endif
+		pos.indented = inc_indent(nt);
+		enter_scopes(ref, parent, pnt, pos);
+		pos.highlighted = syntax_highlight(nt);
+		if (ref == bare_amount) {
+			out(amount_text(t));
+			return true;
+		}
+		if (!write_prefix(ref, parent, pnt, pos)) return false;
 		// an operator of the width rule under a cast to its own width,
 		// inside the parenthesis the term may have (off_text)
 		if (off_text && nt == bf && arith_frames.back().how
@@ -2363,8 +2442,132 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			++in_cast;
 		}
 		return true;
-	};
-	auto on_between = [&](tref left, tref parent) {
+	}
+
+	// A word can span several factors. A call at its left edge
+	// is a formula even without the comparison to its left.
+	bool ends_infix(const context& syntax,
+		std::string_view next = {}, bool last = false,
+		bool call = false) {
+		if (formula_ends.none()) return false;
+		const auto tail = std::string_view(last_text);
+		const auto candidates = syntax.candidates(true, call);
+		const bool letter = (last && next.size() == 1) || (next.size() == 2
+			&& (next[1] == '0' || next[1] == '1'));
+		for (size_t i = 0; i < candidates.size(); ++i) {
+			const auto word = candidates[i];
+			auto starts = [&](size_t k) {
+				return formula_ends[k] && (!syntax.left || i < syntax.left
+					|| (call_end && written == call_end + k));
+			};
+			if (starts(word.size()) && tail.ends_with(word)) return true;
+			// The last letter can carry a subscript (unti and l1).
+			const auto k = word.size() - 1;
+			if (letter && k && starts(k) && tail.size() >= k && print_syntax::joins_word(
+				tail.substr(tail.size() - k), next, word, last)) return true;
+		}
+		return false;
+	}
+
+	void separate_factors(tref left, const tau& p, const context& syntax) {
+		const auto& t = get(left);
+		if (!pretty_printer_charvar) {
+			out("&");
+			return;
+		}
+		// bf_and and bf_and_nosep meet at the last factor of
+		// the left side and the first factor of the right side.
+		tref end = left, start = p[1].get();
+		while (get(end).child_is(bf_and)) end = get(end)[0][1].get();
+		while (get(start).child_is(bf_and)) start = get(start)[0][0].get();
+		const auto& l = get(end);
+		const bool bit_alone = get(start).child_is(bf_t)
+			|| get(start).child_is(bf_f);
+		// A complement follows its operand, so look through it
+		// until a parenthesis or the first token.
+		bool wrapped_next = wrap(get(start)[0].get_type(), bf_and);
+		while (get(start).child_is(bf_neg)) {
+			const auto& inner = get(start)[0][0];
+			if (wrap(inner[0].get_type(), bf_neg)) {
+				wrapped_next = true;
+				break;
+			}
+			start = inner.get();
+		}
+		const auto& r = get(start);
+		const bool after_name = declared_names_detail::in_word(last_written_char);
+		const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
+		const bool stream = r.child_is(variable) && r[0].has_child()
+			&& r[0][0].is(io_var);
+		// the member name is part of the variable's name, or a
+		// member_path beside it (src/adt/adt_flatten.tmpl.h)
+		const bool after_member = after_name && [&l] {
+			if (!l.child_is(variable) || !l[0].has_child())
+				return false;
+			for (tref c : l[0].children())
+				if (get(c).is(member_path)) return true;
+			const auto& head = l[0][0];
+			const auto& name = head.is(io_var) && head.has_child()
+				? head[0] : head;
+			return (name.is(var_name) || name.is(uconst_name))
+				&& name.get_string().find('.')
+					!= std::string::npos;
+		}();
+		const auto h = leading_name(r);
+		const auto next = h.name;
+		// A word can start, end or straddle this boundary. In
+		// x = GU R y = z even the final U has a right operand.
+		auto infix = [&] {
+			if (!syntax.right && !h.call) return false;
+			const bool last = !h.call && !stream && syntax.right
+				&& syntax.following == level::temporal && start == p[1].get();
+			if ((syntax.left || l.child_is(bf_ref))
+				&& splits(next, syntax.candidates(l.child_is(bf_ref), h.call),
+					last || h.operand(syntax.right)))
+					return true;
+			return ends_infix(syntax, h.call || stream ? std::string_view{} : next, last, h.call);
+		};
+		// a f:B(x) without a separator would apply (a f:B) to x.
+		if (l.child_is(bf_cast) || r.child_is(bf_cast)
+			|| (r.child_is(bf_ref) && r[0].child_is(application)
+				&& needs_function_type(second_order::applied_variable<node>(
+					r[0].first())))
+			|| infix()
+			|| (since_wff == since_wff_head.size()
+				&& std::ranges::any_of(prefix_words, [&](auto word) {
+					return since_wff_head == word || print_syntax::joins_word(
+						since_wff_head, next, word);
+				})))
+				out("&");
+		else if (type_printed || (type_end && type_end == written)
+			|| isdigit(static_cast<unsigned char>(last_written_char))
+			|| t.child_is(tau::ba_constant)
+			|| bit_alone || (after_member && !wrapped_next)
+			|| (after_name && (stream || bit
+				|| r.child_is(bf_min) || r.child_is(bf_max)
+				|| r.child_is(bf_float_op)
+				|| r.child_is(bf_ref)))) {
+			// Space can complete a quantifier or introduce a
+			// fallback after a reference. In either case keep &.
+			const bool keyword = (pretty_printer_read_back_types
+				&& written == since_wff_head.size()
+				&& std::ranges::find(print_syntax::expression_commands,
+					since_wff_head) != std::end(print_syntax::expression_commands))
+				|| last_text.ends_with("ex")
+				|| last_text.ends_with("all")
+				|| (call_end && written == call_end + fallback_word.size()
+					&& last_text.ends_with(fallback_word));
+			out(keyword ? "&" : " ");
+		} else if (wrapped_next && last_written_char != '\'')
+			out("&"); // no complement is the name of a call
+		if (last_written_char != '&') {
+			if (l.child_is(bf_ref)) call_end = written;
+			if (syntax.left || call_end == written)
+				formula_ends.set(0);
+		}
+	}
+
+	bool on_between(tref left, tref parent) {
 		if (parent == nullptr) return true;
 		const auto& t = get(left), p = get(parent);
 		size_t pnt = p.get_type();
@@ -2376,32 +2579,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		const size_t index = path.back().child++;
 		const auto production = print_syntax::of(pnt);
 		auto& syntax = path.back().syntax;
-		// A word can span several factors. A call at its left edge
-		// is a formula even without the comparison to its left.
-		auto ends_infix = [&](std::string_view next = {}, bool last = false,
-			bool call = false) {
-			if (formula_ends.none()) return false;
-			const auto tail = std::string_view(last_text);
-			const auto candidates = syntax.candidates(true, call);
-			const bool letter = (last && next.size() == 1) || (next.size() == 2
-				&& (next[1] == '0' || next[1] == '1'));
-			for (size_t i = 0; i < candidates.size(); ++i) {
-				const auto word = candidates[i];
-				auto starts = [&](size_t k) {
-					return formula_ends[k] && (!syntax.left || i < syntax.left
-						|| (call_end && written == call_end + k));
-				};
-				if (starts(word.size()) && tail.ends_with(word)) return true;
-				// The last letter can carry a subscript (unti and l1).
-				const auto k = word.size() - 1;
-				if (letter && k && starts(k) && tail.size() >= k && print_syntax::joins_word(
-					tail.substr(tail.size() - k), next, word, last)) return true;
-			}
-			return false;
-		};
 		if (!production.sign.empty() && !production.quantifier()) {
 			// Like F, T can be a formula where one is expected (x = yU T Sp(x)).
-			const bool truth = pnt == wff_trigger && ends_infix();
+			const bool truth = pnt == wff_trigger && ends_infix(syntax);
 			if (production.binding == level::temporal && comparison(left, true))
 				syntax.left = print_syntax::competing(production, false);
 			out(production.sign);
@@ -2410,103 +2590,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		}
 
 		switch (pnt) {
-			case bf_and: {
-				if (!pretty_printer_charvar) {
-					out("&");
-					break;
-				}
-				// bf_and and bf_and_nosep meet at the last factor of
-				// the left side and the first factor of the right side.
-				tref end = left, start = p[1].get();
-				while (get(end).child_is(bf_and)) end = get(end)[0][1].get();
-				while (get(start).child_is(bf_and)) start = get(start)[0][0].get();
-				const auto& l = get(end);
-				const bool bit_alone = get(start).child_is(bf_t)
-					|| get(start).child_is(bf_f);
-				// A complement follows its operand, so look through it
-				// until a parenthesis or the first token.
-				bool wrapped_next = wrap(get(start)[0].get_type(), bf_and);
-				while (get(start).child_is(bf_neg)) {
-					const auto& inner = get(start)[0][0];
-					if (wrap(inner[0].get_type(), bf_neg)) {
-						wrapped_next = true;
-						break;
-					}
-					start = inner.get();
-				}
-				const auto& r = get(start);
-				const bool after_name = declared_names_detail::in_word(last_written_char);
-				const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
-				const bool stream = r.child_is(variable) && r[0].has_child()
-					&& r[0][0].is(io_var);
-				// the member name is part of the variable's name, or a
-				// member_path beside it (src/adt/adt_flatten.tmpl.h)
-				const bool after_member = after_name && [&l] {
-					if (!l.child_is(variable) || !l[0].has_child())
-						return false;
-					for (tref c : l[0].children())
-						if (get(c).is(member_path)) return true;
-					const auto& head = l[0][0];
-					const auto& name = head.is(io_var) && head.has_child()
-						? head[0] : head;
-					return (name.is(var_name) || name.is(uconst_name))
-						&& name.get_string().find('.')
-							!= std::string::npos;
-				}();
-				const auto h = leading_name(r);
-				const auto next = h.name;
-				// A word can start, end or straddle this boundary. In
-				// x = GU R y = z even the final U has a right operand.
-				auto infix = [&] {
-					if (!syntax.right && !h.call) return false;
-					const bool last = !h.call && !stream && syntax.right
-						&& syntax.following == level::temporal && start == p[1].get();
-					if ((syntax.left || l.child_is(bf_ref))
-						&& splits(next, syntax.candidates(l.child_is(bf_ref), h.call),
-							last || h.operand(syntax.right)))
-							return true;
-					return ends_infix(h.call || stream ? std::string_view{} : next, last, h.call);
-				};
-				// a f:B(x) without a separator would apply (a f:B) to x.
-				if (l.child_is(bf_cast) || r.child_is(bf_cast)
-					|| (r.child_is(bf_ref) && r[0].child_is(application)
-						&& needs_function_type(second_order::applied_variable<node>(
-							r[0].first())))
-					|| infix()
-					|| (since_wff == since_wff_head.size()
-						&& std::ranges::any_of(prefix_words, [&](auto word) {
-							return since_wff_head == word || print_syntax::joins_word(
-								since_wff_head, next, word);
-						})))
-						out("&");
-				else if (type_printed || (type_end && type_end == written)
-					|| isdigit(static_cast<unsigned char>(last_written_char))
-					|| t.child_is(tau::ba_constant)
-					|| bit_alone || (after_member && !wrapped_next)
-					|| (after_name && (stream || bit
-						|| r.child_is(bf_min) || r.child_is(bf_max)
-						|| r.child_is(bf_float_op)
-						|| r.child_is(bf_ref)))) {
-					// Space can complete a quantifier or introduce a
-					// fallback after a reference. In either case keep &.
-					const bool keyword = (pretty_printer_read_back_types
-						&& written == since_wff_head.size()
-						&& std::ranges::find(print_syntax::expression_commands,
-							since_wff_head) != std::end(print_syntax::expression_commands))
-						|| last_text.ends_with("ex")
-						|| last_text.ends_with("all")
-						|| (call_end && written == call_end + fallback_word.size()
-							&& last_text.ends_with(fallback_word));
-					out(keyword ? "&" : " ");
-				} else if (wrapped_next && last_written_char != '\'')
-					out("&"); // no complement is the name of a call
-				if (last_written_char != '&') {
-					if (l.child_is(bf_ref)) call_end = written;
-					if (syntax.left || call_end == written)
-						formula_ends.set(0);
-				}
-				break;
-			}
+			case bf_and:            separate_factors(left, p, syntax); break;
 			case ctn_neq:           out(" != "); break;
 			case ctn_eq:            out(" = "); break;
 			case ctn_gteq:          out(" >= "); break;
@@ -2578,91 +2662,168 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 		};
 		return true;
-	};
-	// Whether the body @p body of a quantifier gives its bound variable
-	// @p var its type back when the text is read without the binder's
-	// annotation. Inference gives a variable one type in its scope, taken
-	// from an atom where it stands beside something typed: a `{ ... }`
-	// constant, an annotation, a stream, or a cast (of its target type).
-	// The operand of a cast is a typing scope of its own, typed before the
-	// atom around it: an occurrence of the variable there takes nothing
-	// from outside the cast, so the binder needs its annotation
-	// (`all b1:bv[1] (bv[2]) b1 = 0 && b1 = i[0]:bv[1]`).
-	auto body_types_binder = [&](tref body, tref var) {
-		const auto& v = get(var);
-		const std::string name = v.has_child() && v[0].is(var_name)
-			? v[0].get_string() : std::string();
-		if (name.empty()) return false;
-		auto is_var = [&](const tau& d) {
-			return d.is(variable) && d.has_child() && d[0].is(var_name)
-				&& d[0].get_string() == name;
-		};
-		bool given = false, under_cast = false;
-		std::vector<tref> todo{ body };
-		while (!todo.empty()) {
-			tref n = todo.back();
-			todo.pop_back();
-			const auto& c = get(n);
-			if (!print_syntax::atom(c.get_type())) {
-				for (tref ch : c.children()) todo.push_back(ch);
-				continue;
-			}
-			bool has_var = false, typed_part = false;
-			std::vector<std::pair<tref, bool>> parts{ { n, false } };
-			while (!parts.empty()) {
-				auto [m, in_cast] = parts.back();
-				parts.pop_back();
-				const auto& d = get(m);
-				if (is_var(d)) {
-					if (in_cast) under_cast = true;
-					else has_var = true;
-					continue;
-				}
-				const bool independent = typed_operation(d);
-				if (!in_cast && (annotation(d) || independent)) typed_part = true;
-				for (tref ch : d.children()) if (!separate_amount(ch, d))
-					parts.push_back({ ch, in_cast || independent });
-			}
-			if (has_var && typed_part) given = true;
+	}
+
+	void close_cast(const tau& t) {
+		--in_cast;
+		const auto how = float_cast_of(t);
+		if (how == float_cast::no || how == float_cast::hidden)
+			return;
+		out(how == float_cast::rebits ? "))" : ")");
+		// a bare `float` is no type to write: its format is given
+		// by the position
+		if (how != float_cast::bits)
+			if (tref type_tree = ba_types<node>::type_tree_or_null(
+				t.get_ba_type()); type_tree
+				&& get(type_tree)[0].children_size() == 2)
+					out(get(type_tree));
+	}
+
+	void write_bit_type(tref ref, const tau& t, size_t nt) {
+		// (printed with its type already)
+		if (t.is(bf_t) && is_signed(t.get_ba_type())) return;
+		// a 0 at the width that gives its operator its own
+		// (off_text, op_plan)
+		if (const arith_frame* f = arith_frame_at(ref);
+			f && f->how == arith_print::const_narrow)
+		{
+			if (tref type_tree = ba_types<node>
+				::type_tree_or_null(f->type); type_tree)
+					out(get(type_tree)), type_printed = true;
+			return;
 		}
-		return given && !under_cast;
-	};
-	auto on_leave = [&](tref ref, tref parent) {
+		// A typed end needs its type inside a cast or if the
+		// surrounding scope has no other source for it. A zero
+		// operand of the width rule is the number zero.
+		const bool scalar_free = scope_needs_type()
+			&& (type_scopes.back().scalar
+				|| (type_scopes.back().operand && nt == bf_t));
+		if (!in_cast && !scalar_free && (!pretty_printer_all_types
+			|| (!type_scopes.empty() && !type_scopes.back().needs))) return;
+		const size_t ty = t.get_ba_type();
+		if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
+			return;
+		if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+			out(get(type_tree));
+			type_printed = true;
+			if (scalar_free) type_scopes.back().needs = false;
+		}
+	}
+
+	void write_variable_type(tref ref, tref parent, size_t pnt, const tau& t) {
+		if (ref == applied) {
+			applied = nullptr;
+			if (needs_function_type(ref)) {
+				printed_functions.insert(t[0].get_string_id());
+				out(":" + second_order::function_type<node>(ref,
+					application_of_name));
+			}
+			return;
+		}
+		if ((pnt == wff_ex || pnt == wff_all)
+			&& function_binders.contains(ref))
+		{
+			out(":" + function_binders.at(ref));
+			type_printed = true;
+			return;
+		}
+		// pretty_printer_all_types: the type of a variable that is
+		// not a stream, which inference keeps in the node and not in
+		// a `typed` child. The default type, tau, needs none.
+		// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
+		// written without one: the grammar has no type there.
+		// A binder (`all x:bv[1] ...`) prints its type when its
+		// body does not give it back (body_types_binder): without
+		// it the text quantifies over tau. `ex b1 b1 != { 1 }:qlt`
+		// and `ex b1 b1 = (bv[2]) i[0]:bv[1]` need none.
+		const bool binder = print_syntax::of(pnt).quantifier()
+			&& !body_types_binder(get(parent)[1].get(), ref);
+		// An uninterpreted constant prints its type always: the
+		// name and the type together name the constant, and
+		// `{ <:c> = 0 }:tau` read back names the tau constant,
+		// not the sbf one that was printed.
+		const bool constant = t.has_child()
+			&& get(t.first()).is(uconst_name);
+		// A member of a tuple prints its type in a formula: the
+		// annotation that typed it is not in the printed text, and
+		// `x.a` read alone is tau. That holds for a flattened member
+		// (`x.a` from `x:K`, one name with a dot) and for the same
+		// member read back from printed text (`x` and the member
+		// path `.a`). A member printed alone, the name of a
+		// solution, needs none (one shown as a term prints it as
+		// any variable alone does).
+		const bool alone = ref == root || (get(root).is(bf)
+			&& get(root).children_size() == 1
+			&& get(root).first() == ref);
+		bool has_path = false;
+		for (tref c : t.children())
+			if (get(c).is(member_path)) has_path = true;
+		const bool member = !alone && t.has_child()
+			&& get(t.first()).is(var_name)
+			&& (has_path || get(t.first()).get_string().find('.')
+				!= std::string::npos);
+		// The first free variable of an atom that prints no type
+		// otherwise (type_scopes), outside a cast.
+		const bool atom_free = scope_needs_type()
+			&& t.has_child() && get(t.first()).is(var_name)
+			&& !in_scope(scope_binders,
+				get(t.first()).get_string());
+		// A parameter in the head of a definition (in_def_head),
+		// outside a call in it.
+		const bool head_param = in_def_head && !in_call;
+		if (!(pretty_printer_all_types || in_cast || binder
+			|| constant || member || atom_free || head_param)
+			|| !t.has_child()
+			|| get(t.first()).is(io_var) || pnt == offset
+			|| pnt == offsets || pnt == shift
+			|| pnt == fwd_shift) return;
+		bool annotated = false;
+		for (tref c : t.children())
+			if (get(c).is(typed)) annotated = true;
+		const size_t ty = t.get_ba_type();
+		if (annotated || !ty || is_untyped<node>(ty)
+			|| is_tau_type<node>(ty)) return;
+		if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+			out(get(type_tree));
+			type_printed = true;
+			if (atom_free) type_scopes.back().needs = false;
+		}
+	}
+
+	void finish_stream(const tau& t, tref parent) {
+		// Counterpart to the var_name case in on_enter above: print
+		// the dotted member suffix (if any) now that the offset
+		// bracket has closed -- a flattened member's var_name
+		// printed only its base name earlier (e.g. "p" out of
+		// "p.a"), so print the rest here (".a"), together
+		// rendering `p[t].a` / `l[t-1].p.x`.
+		const std::string& full = get(t.first()).get_string();
+		if (auto dot = full.find('.'); dot != std::string::npos)
+			out(full.substr(dot));
+		// Print type information if present. Guarded against
+		// "untyped": pre-inference (the syntactic `typed` child, if
+		// any, not yet stripped), the variable's own `ba_type`
+		// field is still its default/untyped value, and printing
+		// it unconditionally would double-annotate any io_var
+		// occurrence that carries a syntactic `typed` child (which
+		// prints separately below, via `case typed:`) -- e.g. a
+		// flattened ADT member (always explicitly typed by
+		// adt_flatten_build_flat_var) or a user writing
+		// `p[t]:sbf = 0` and printing pre-inference.
+		if (parent && !is_untyped<node>(tau::get(parent).get_ba_type())) {
+			if (tref ba_type_tree = ba_types<node>::type_tree_or_null(
+				tau::get(parent).get_ba_type()); ba_type_tree)
+					out(tau::get(ba_type_tree));
+			else out(std::string("INVALID"));
+			type_printed = true;
+		}
+	}
+
+	void write_suffix(tref ref, tref parent, size_t pnt, const position& pos) {
 		const auto& t = get(ref);
-		size_t nt = t.get_type(),
-			pnt = parent ? get(parent).get_type() : nul;
-#ifdef PRETTY_PRINTER_LOGGING_ENABLED
-		std::cerr << "\n\t[/" << node::name(nt)
-			  << " "      << node::name(pnt) << "]";
-#endif
-		const auto pos = path.back();
-		path.pop_back();
-		if (nt == rec_relation) --in_definition;
-		if (pos.opens_scope) type_scopes.pop_back();
-		if (quant_binder(t)) scope_binders.pop_back();
-		if (off_text && nt == bf) {
-			if (arith_frames.back().how == arith_print::op_cast)
-				out(")"), --in_cast;
-			arith_frames.pop_back();
-		}
-		// A count printed as a number needs no trailing type, even in a cast.
-		if (ref == bare_amount) bare_amount = nullptr;
-		else switch (nt) {
-			case bf_cast: {
-				--in_cast;
-				const auto how = float_cast_of(t);
-				if (how == float_cast::no || how == float_cast::hidden)
-					break;
-				out(how == float_cast::rebits ? "))" : ")");
-				// a bare `float` is no type to write: its format is given
-				// by the position
-				if (how != float_cast::bits)
-					if (tref type_tree = ba_types<node>::type_tree_or_null(
-						t.get_ba_type()); type_tree
-						&& get(type_tree)[0].children_size() == 2)
-							out(get(type_tree));
-				break;
-			}
+		const size_t nt = t.get_type();
+		switch (nt) {
+			case bf_cast:           close_cast(t); break;
 			case bf_neg:            out("'"); break;
 			case main:
 			case input_def:
@@ -2721,147 +2882,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case bf_float_test:
 			case bf_max:            out(")"); break;
 			case bf_f:
-			case bf_t: {
-				// (printed with its type already)
-				if (t.is(bf_t) && is_signed(t.get_ba_type())) break;
-				// a 0 at the width that gives its operator its own
-				// (off_text, op_plan)
-				if (const arith_frame* f = arith_frame_at(ref);
-					f && f->how == arith_print::const_narrow)
-				{
-					if (tref type_tree = ba_types<node>
-						::type_tree_or_null(f->type); type_tree)
-							out(get(type_tree)), type_printed = true;
-					break;
-				}
-				// A typed end needs its type inside a cast or if the
-				// surrounding scope has no other source for it. A zero
-				// operand of the width rule is the number zero.
-				const bool scalar_free = scope_needs_type()
-					&& (type_scopes.back().scalar
-						|| (type_scopes.back().operand && nt == bf_t));
-				if (!in_cast && !scalar_free && (!pretty_printer_all_types
-					|| (!type_scopes.empty() && !type_scopes.back().needs))) break;
-				const size_t ty = t.get_ba_type();
-				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
-					break;
-				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
-					out(get(type_tree));
-					type_printed = true;
-					if (scalar_free) type_scopes.back().needs = false;
-				}
-				break;
-			}
-			case variable: {
-				if (ref == applied) {
-					applied = nullptr;
-					if (needs_function_type(ref)) {
-						printed_functions.insert(t[0].get_string_id());
-						out(":" + second_order::function_type<node>(ref,
-							application_of_name));
-					}
-					break;
-				}
-				if ((pnt == wff_ex || pnt == wff_all)
-					&& function_binders.contains(ref))
-				{
-					out(":" + function_binders.at(ref));
-					type_printed = true;
-					break;
-				}
-				// pretty_printer_all_types: the type of a variable that is
-				// not a stream, which inference keeps in the node and not in
-				// a `typed` child. The default type, tau, needs none.
-				// A time variable (`t` of `o1[t]`, `n` of `f[n]`) is
-				// written without one: the grammar has no type there.
-				// A binder (`all x:bv[1] ...`) prints its type when its
-				// body does not give it back (body_types_binder): without
-				// it the text quantifies over tau. `ex b1 b1 != { 1 }:qlt`
-				// and `ex b1 b1 = (bv[2]) i[0]:bv[1]` need none.
-				const bool binder = print_syntax::of(pnt).quantifier()
-					&& !body_types_binder(get(parent)[1].get(), ref);
-				// An uninterpreted constant prints its type always: the
-				// name and the type together name the constant, and
-				// `{ <:c> = 0 }:tau` read back names the tau constant,
-				// not the sbf one that was printed.
-				const bool constant = t.has_child()
-					&& get(t.first()).is(uconst_name);
-				// A member of a tuple prints its type in a formula: the
-				// annotation that typed it is not in the printed text, and
-				// `x.a` read alone is tau. That holds for a flattened member
-				// (`x.a` from `x:K`, one name with a dot) and for the same
-				// member read back from printed text (`x` and the member
-				// path `.a`). A member printed alone, the name of a
-				// solution, needs none (one shown as a term prints it as
-				// any variable alone does).
-				const tref root = this->get();
-				const bool alone = ref == root || (get(root).is(bf)
-					&& get(root).children_size() == 1
-					&& get(root).first() == ref);
-				bool has_path = false;
-				for (tref c : t.children())
-					if (get(c).is(member_path)) has_path = true;
-				const bool member = !alone && t.has_child()
-					&& get(t.first()).is(var_name)
-					&& (has_path || get(t.first()).get_string().find('.')
-						!= std::string::npos);
-				// The first free variable of an atom that prints no type
-				// otherwise (type_scopes), outside a cast.
-				const bool atom_free = scope_needs_type()
-					&& t.has_child() && get(t.first()).is(var_name)
-					&& !in_scope(scope_binders,
-						get(t.first()).get_string());
-				// A parameter in the head of a definition (in_def_head),
-				// outside a call in it.
-				const bool head_param = in_def_head && !in_call;
-				if (!(pretty_printer_all_types || in_cast || binder
-					|| constant || member || atom_free || head_param)
-					|| !t.has_child()
-					|| get(t.first()).is(io_var) || pnt == offset
-					|| pnt == offsets || pnt == shift
-					|| pnt == fwd_shift) break;
-				bool annotated = false;
-				for (tref c : t.children())
-					if (get(c).is(typed)) annotated = true;
-				const size_t ty = t.get_ba_type();
-				if (annotated || !ty || is_untyped<node>(ty)
-					|| is_tau_type<node>(ty)) break;
-				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
-					out(get(type_tree));
-					type_printed = true;
-					if (atom_free) type_scopes.back().needs = false;
-				}
-				break;
-			}
-			case io_var: {
-				// Counterpart to the var_name case in on_enter above: print
-				// the dotted member suffix (if any) now that the offset
-				// bracket has closed -- a flattened member's var_name
-				// printed only its base name earlier (e.g. "p" out of
-				// "p.a"), so print the rest here (".a"), together
-				// rendering `p[t].a` / `l[t-1].p.x`.
-				const std::string& full = get(t.first()).get_string();
-				if (auto dot = full.find('.'); dot != std::string::npos)
-					out(full.substr(dot));
-				// Print type information if present. Guarded against
-				// "untyped": pre-inference (the syntactic `typed` child, if
-				// any, not yet stripped), the variable's own `ba_type`
-				// field is still its default/untyped value, and printing
-				// it unconditionally would double-annotate any io_var
-				// occurrence that carries a syntactic `typed` child (which
-				// prints separately below, via `case typed:`) -- e.g. a
-				// flattened ADT member (always explicitly typed by
-				// adt_flatten_build_flat_var) or a user writing
-				// `p[t]:sbf = 0` and printing pre-inference.
-				if (parent && !is_untyped<node>(tau::get(parent).get_ba_type())) {
-					if (tref ba_type_tree = ba_types<node>::type_tree_or_null(
-						tau::get(parent).get_ba_type()); ba_type_tree)
-							out(tau::get(ba_type_tree));
-					else out(std::string("INVALID"));
-					type_printed = true;
-				}
-				break;
-			}
+			case bf_t:              write_bit_type(ref, t, nt); break;
+			case variable:          write_variable_type(ref, parent, pnt, t); break;
+			case io_var:            finish_stream(t, parent); break;
 			case bf_and:
 				if (type_printed) type_end = written;
 				type_printed = false;
@@ -2875,15 +2898,53 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				}
 				break;
 		}
+	}
+
+	void on_leave(tref ref, tref parent) {
+		const auto& t = get(ref);
+		size_t nt = t.get_type(),
+			pnt = parent ? get(parent).get_type() : nul;
+#ifdef PRETTY_PRINTER_LOGGING_ENABLED
+		std::cerr << "\n\t[/" << node::name(nt)
+			  << " "      << node::name(pnt) << "]";
+#endif
+		const auto pos = path.back();
+		path.pop_back();
+		if (nt == rec_relation) --in_definition;
+		if (pos.opens_scope) type_scopes.pop_back();
+		if (quant_binder(t)) scope_binders.pop_back();
+		if (off_text && nt == bf) {
+			if (arith_frames.back().how == arith_print::op_cast)
+				out(")"), --in_cast;
+			arith_frames.pop_back();
+		}
+		// A count printed as a number needs no trailing type, even in a cast.
+		if (ref == bare_amount) bare_amount = nullptr;
+		else write_suffix(ref, parent, pnt, pos);
 		if (pos.highlighted) {
 			hl_path.pop_back(), os << TC.CLEAR();
 			if (hl_path.size()) os << TC(hl_colors.at(hl_path.back()));
 		}
 		if (pos.indented) --depth;
-	};
-	auto is_printed = [&](tref n) { return !not_printed.contains(n); };
-	pre_order<node>(this->get()).visit(on_enter, is_printed,
-						on_leave, on_between);
+	}
+};
+
+} // namespace print_syntax
+
+/** @internal @copydoc tree::print @endinternal */
+template <NodeType node>
+std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
+	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
+		return get(with_written_sign_calls<node>(pack_raise_readings<node>(
+			this->get()))).print(os, true);
+
+	print_syntax::printer<node> p(os, get());
+	p.collect_names();
+	auto enter = [&](tref r, tref parent) { return p.on_enter(r, parent); };
+	auto printed = [&](tref r) { return !p.not_printed.contains(r); };
+	auto between = [&](tref r, tref parent) { return p.on_between(r, parent); };
+	auto leave = [&](tref r, tref parent) { p.on_leave(r, parent); };
+	pre_order<node>(get()).visit(enter, printed, leave, between);
 	return os;
 }
 
