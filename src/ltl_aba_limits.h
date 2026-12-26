@@ -848,7 +848,7 @@ struct tau_stream_typing {
 	/// session records (typing_on_its_own)
 	bool on_its_own = false;
 	std::map<std::string, size_t> types;
-	/// the streams a constant read on its own writes a type at
+	/// the streams that the text of a constant read on its own gives a type
 	std::set<std::string> annotated;
 	/// the value of each constant read (of the reader's node type), by its
 	/// source text, whether it is read as a stream value, and the modes it

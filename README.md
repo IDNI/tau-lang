@@ -7058,8 +7058,9 @@ session and the text, as `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[
 `o3 : sbf := out console`, exactly as `sat always o3[t]:bv[1] = 0` is there; and with `o1` declared `bv[1]`
 and `o2` declared `sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused
 and asked for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
-one that annotates a stream of the run with another type is refused by the run with
-`o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
+one that gives a stream of the run another type is refused by the run with
+`o1:tau in the input, o1:sbf in the run`, also where the type stands at a value beside it, as in
+`G (o1[t] = {3}:bv[16])`. A stream reached only through a call of a definition, not
 written in the constant, is not seen by this typing.
 
 ### The *this* input stream

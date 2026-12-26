@@ -2688,17 +2688,19 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 // the session leaves untyped, and a stream nothing types has the default
 // type, tau. Two types for a stream, from the text or from the session and
 // the text, are the type error, reported in @p options. A value read on
-// its own (@p text_first: a stream value, a constant of an API call) keeps
-// the types its text gives, the declared streams of the session but those
-// binding, for the run's own check of the value to report a type other
-// than the run's. Gives the scope to type the command in, @p base with the
-// types found, and every type by name; nullopt on an error.
+// its own (a stream value, a constant of an API call) keeps the types its
+// text gives, the declared streams of the session but those binding, for the
+// run's own check of the value to report a type other than the run's:
+// @p by_text gets the names of the streams with such a type. Gives the scope
+// to type the command in, @p base with the types found, and every type by
+// name; nullopt on an error.
 template <NodeType node>
 std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	size_t>>> command_stream_types(tref n, const trefs& bodies,
 		const subtree_map<node, size_t>* base,
 		const std::vector<htref>* definition_heads,
-		const type_inference_options& options, bool text_first = false)
+		const type_inference_options& options,
+		std::set<std::string>* by_text = nullptr)
 {
 	using tau = tree<node>;
 	trefs parts, regions;
@@ -2772,7 +2774,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	std::map<std::string, size_t> types;
 	// a command: typed once, in the session
 	bool again = true;
-	if (text_first) {
+	if (by_text) {
 		// what the text gives: typed without the session's types but
 		// those of its declared streams; a failure here leaves the
 		// session's types as they are, for the typing below to report
@@ -2793,8 +2795,10 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 			if (!is_io_var<node>(kv.first)) return false;
 			auto it = types.find(get_var_name<node>(kv.first));
 			return it != types.end() && it->second; });
-		for (const auto& [name, ty] : types) if (ty)
+		for (const auto& [name, ty] : types) if (ty) {
 			scope.emplace(build_canonized_io_var<node>(name), ty);
+			by_text->insert(name);
+		}
 		// with the session's types of the streams the text leaves
 		// untyped
 		std::set<std::string> in_session;
@@ -2822,7 +2826,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 
 // The typing of a constant of type tau that is read on its own, a stream value or a
 // constant of an API call with the source @p src: by its text first and then by the
-// session (command_stream_types, text_first), for the run to check it against its own
+// session (command_stream_types), for the run to check it against its own
 // types.
 template <NodeType node>
 result<tau_stream_typing> typing_on_its_own(const std::string& src) {
@@ -2833,9 +2837,10 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 	const trefs bodies = tau_constant_bodies<node>(nullptr, { src },
 		defs.get_definition_heads());
 	report rep;
+	std::set<std::string> by_text;
 	auto typed = command_stream_types<node>(nullptr, bodies,
 		defs.get_global_scope(), defs.get_definition_heads(),
-		{ .diagnostics = &rep }, true);
+		{ .diagnostics = &rep }, &by_text);
 	if (!typed) {
 		r.append(std::move(rep));
 		if (!r.has_error()) r.error(code::type_error, "the streams of "
@@ -2850,9 +2855,8 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 			const auto& t = tau::get(x);
 			return t.is(tau::variable) && t.has_child()
 				&& t.child_is(tau::io_var); }))
-					for (tref c : tau::get(v).children())
-						if (tau::get(c).is(tau::typed)) typing.annotated
-							.insert(get_var_name<node>(v));
+					if (by_text.contains(get_var_name<node>(v)))
+						typing.annotated.insert(get_var_name<node>(v));
 	return r.with_value(std::move(typing));
 }
 

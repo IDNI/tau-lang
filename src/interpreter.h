@@ -1649,7 +1649,7 @@ public:
 	result<bool> check_stream_types(tref typed) const;
 
 	/// @brief The same of the streams an input, typed by @p typing
-	/// (typing_of_value), writes a type at. A stream it names without a type
+	/// (typing_of_value), gives a type by its text. Any other stream it names
 	/// is the run's stream of that name, of the run's type (one namespace of
 	/// streams). read() refuses an input it fails and asks for another; the
 	/// run goes on.

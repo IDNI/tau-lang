@@ -3275,13 +3275,30 @@ goal_against_a_rule_shows_no_hidden_name
 # o1 is bv[8] in the run, so the input is no update and is asked for again, as with
 # the width written at the stream.
 update_with_another_width_is_refused_on_reading
-	open
 	right o1 0 0
 	right text still reading values
 	> i1:tau := in console
 	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
 	> G(o1[t] = {3}:bv[16])
 	> F
+	> F
+
+# The type comes from the stream beside it.
+update_with_the_width_of_another_stream_is_refused_on_reading
+	right o1 0 0
+	right text still reading values
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t] = o2[t]:bv[16])
+	> F
+	> F
+
+# A number without a width has the one of the run.
+update_with_a_number_without_a_width_takes_the_one_of_the_run
+	right o1 0 3
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t] = {3})
 	> F
 
 update_with_another_written_width_is_refused_on_reading
