@@ -361,6 +361,8 @@ call_definitions<node> called_definitions(tref fm,
  */
 template <NodeType node>
 trefs stated_heads(tref fm);
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm);
 
 /**
  * @brief The definitions of @p registered that @p fm, a formula, a term or

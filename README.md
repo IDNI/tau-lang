@@ -8960,9 +8960,7 @@ the logical procedures, the normal forms and the execution of specifications
 (`get_interpreter`, `get_inputs_for_step`, `step`). These operations come in
 three overload families, on text, on a tree (`tref`) and on a handle that
 keeps its tree alive (`htref`, which the `geth_*` parsers give), and they
-return a `result<T>` that carries the value or a report. A parameter without a type
-is of type `tau` here too: after `p(x) := x = 0`, applying the definition to
-`p(z:sbf)` is a type error. `get_interpreter` applies
+return a `result<T>` that carries the value or a report. `get_interpreter` applies
 a definition registered with `get_definition` to a call of it, as the REPL's
 `run` applies a session definition. An interpreter keeps the definitions
 registered when it was built: one registered later changes neither its steps

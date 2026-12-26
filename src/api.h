@@ -882,10 +882,12 @@ struct api {
 	/// registering it and returns the main expression of a specification.
 	///
 	/// The expression and the definitions it calls are typed together.
-	/// A parameter takes its type from its own definition, and is of type
-	/// `tau` where that leaves it open, as in the language: with
-	/// `g(x) := x = 0`, the call `g(z:sbf)` is refused and `g(z)` reads z
-	/// as a `tau`. Write `g(x:sbf) := x = 0` for the other.
+	/// A parameter left open at registration can take the argument's
+	/// type. With `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)`, the two
+	/// calls in `g(z:sbf) && g(w:tau)` calculate the fixed point at their
+	/// respective types. A free variable in a body has one type across
+	/// all calls. With `p(x) := x = y`, the calls in `p(z:sbf) && p(w:tau)`
+	/// would give y two types and are refused.
 	/// @return The rewritten expression, or a structured error on failure
 	///         (invalid_argument for a null expression, type_error for a
 	///         call its definition's parameter types refuse,

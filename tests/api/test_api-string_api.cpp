@@ -1682,9 +1682,9 @@ TEST_SUITE("Tau API - string - substitution success paths") {
 	// it malformed definitions.
 	TEST_CASE_FIXTURE(api_fixture, "apply_defs expands a valid definition") {
 		auto r = tau_api::apply_defs(
-			std::set<std::string>{ "f(x) := x'" }, "f(y)");
+			std::set<std::string>{ "f(x) := x + 1" }, "f(y)");
 		REQUIRE( r.has_value() );
-		CHECK( *r == "y'" );
+		CHECK( *r == "y+1" );
 	}
 }
 
@@ -2293,17 +2293,10 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			"str_apply_def_f(y)");
 		REQUIRE(a.has_value());
 		CHECK(a.value() == "y'");
-		// `tau` has no addition, so a parameter that is added to needs a type
 		auto b = tau_api::apply_def("str_apply_def_g(x) := x + 1",
 			"str_apply_def_g(y)");
-		CHECK(!b.has_value());
-		CHECK(report_has_code(b.report(), code::type_error));
-#ifdef TAU_PACK_HAS_BA_BV
-		auto c = tau_api::apply_def("str_apply_def_g(x:bv[8]) := x + 1",
-			"str_apply_def_g(y:bv[8])");
-		REQUIRE(c.has_value());
-		CHECK(c.value() == "y+1");
-#endif
+		REQUIRE(b.has_value());
+		CHECK(b.value() == "y+1");
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "apply_def expands a call inside a formula") {
@@ -2334,10 +2327,10 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		REQUIRE(a.has_value());
 		CHECK(a.value() == "y' = 0");
 		auto b = tau_api::apply_defs(
-			std::set<std::string>{ "str_apply_defs_once(x) := x'" },
+			std::set<std::string>{ "str_apply_defs_once(x) := x + 1" },
 			"str_apply_defs_once(y) = 0");
 		REQUIRE(b.has_value());
-		CHECK(b.value() == "y' = 0");
+		CHECK(b.value() == "y+1 = 0");
 		auto c = tau_api::apply_all_defs(
 			"str_apply_def_once(y) = 0 && str_apply_defs_once(y) = 0");
 		REQUIRE(c.has_value());

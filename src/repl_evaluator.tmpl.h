@@ -2766,8 +2766,8 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 		auto again = read_definition(i, *defs.get_definition_heads(), before_shift);
 		if (again.has_value() && again.value()
 			&& validate_new_definition<node>(defs.get_sym_defs(),
-				tau::get(again.value()).first(),
-				tau::get(again.value()).second()).has_value()) {
+				tau::get(again.value()).first(), tau::get(again.value()).second(),
+				true).has_value()) {
 			rr_defs[i] = tau::geth(again.value());
 			// and as typed, for the other trace semantics (session_def)
 			rr_defs_typed[i] = before_shift ? tau::geth(before_shift) : rr_defs[i];
