@@ -1975,11 +1975,21 @@ result<bool> goes_on_alone(tref p, tref q) {
 	TAU_TRY(const bool within,
 		are_nso_equivalent<node>(tau::build_wff_and(p, q), p));
 	if (within) return r.with_value(false);
+	auto is_long = [](tref fm, tref x) {
+		auto is_x = [x](tref m) { return tau::subtree_equals(m, x); };
+		return std::ranges::any_of(long_operations<node>(fm), [&](tref n) {
+			return tau::get(n).find_top(is_x) != nullptr; });
+	};
+	// (a quantifier over o2 makes `(o1[t] + o2[t]) / {7}` one of o2 alone)
 	std::set<std::string> repeated;
-	for (tref n : long_operations<node>(p))
-		for (tref x : tau::get(n).select_top(moves))
-			if (const auto name = get_var_name<node>(x);
-				step_of(x) == latest.at(name)) repeated.insert(name);
+	for (tref x : reads)
+		if (const auto name = get_var_name<node>(x);
+			step_of(x) == latest.at(name) && is_long(p, x))
+		{
+			const auto alone = anti_prenexing::renamed_alone<node>({ p }, x,
+				anti_prenexing::regime::plain);
+			if (!alone || is_long(alone->front(), x)) repeated.insert(name);
+		}
 	// what each stream is at a step
 	std::map<std::pair<std::string, int_t>, tref> values;
 	auto value = [&](tref x, int_t step) -> tref {

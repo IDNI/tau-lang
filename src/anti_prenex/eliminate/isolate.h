@@ -180,6 +180,10 @@ struct isolation {
  * part's other atoms mentioning `x` too. A refused SOLVE leaves `e` as it
  * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`.
  *
+ * Before that, `renamed_alone` where it leaves the part without a free variable:
+ * `∃x.(x ⊞ y)/7 = 3` is `∃x.x/7 = 3`, and the solver is asked without a second
+ * quantifier over `y`.
+ *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
  * it entered, with the SAFE moves alone — COUNT, FM, and SOLVE with `v = 0`
@@ -207,6 +211,15 @@ struct isolation {
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
 	const block& X);
+
+/**
+ * @brief RENAME below every operator: @p fms, without a quantifier, with
+ * `c⁻¹·(x ⊟ r)` for @p x where `c·x ⊞ r`, `c` odd and `r` free of `x`, is the
+ * only form that holds `x` in them; nothing where there is no such form, or it
+ * is `x` alone. `∃x.⋀fms` stays the same, as `x ↦ c·x ⊞ r` is a bijection.
+ */
+template <NodeType node>
+std::optional<trefs> renamed_alone(const trefs& fms, tref x, regime rg);
 
 } // namespace idni::tau_lang::anti_prenexing
 

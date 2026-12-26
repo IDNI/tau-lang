@@ -64,3 +64,37 @@ sat_of_many_independent_bits_and_one_without_a_value
 product_of_two_wide_numbers_in_both_orders
 	right T
 	> valid all x:bv[16], y:bv[16] x * y = y * x
+
+# x + y takes every value as y does, 21 too.
+quotient_of_a_sum_with_the_bound_variable
+	right T
+	> sat all x:bv[32] ex y:bv[32] (x + y) / {7}:bv[32] = {3}:bv[32]
+
+# The largest quotient by 7 is 613566756.
+quotient_of_a_sum_that_is_too_large
+	right F
+	> sat ex x:bv[32], y:bv[32] (x + y) / {7}:bv[32] = {613566757}:bv[32]
+
+too_large_quotient_of_a_sum_for_every_value
+	right T
+	> sat all x:bv[32] !(ex y:bv[32] (x + y) / {7}:bv[32] = {613566757}:bv[32])
+
+# x + 3y takes every value, and of 21 to 27 there are 21 and 26 with the remainder 1.
+quotient_and_remainder_of_one_sum
+	right T
+	> sat all x:bv[32] ex y:bv[32] ((x + {3}:bv[32] * y) / {7}:bv[32] = {3}:bv[32] && (x + {3}:bv[32] * y) % {5}:bv[32] = {1}:bv[32])
+
+# Of 12 to 15 none has the remainder 1.
+quotient_and_remainder_of_one_sum_that_exclude_each_other
+	right F
+	> sat ex x:bv[32], y:bv[32] ((x + {3}:bv[32] * y) / {4}:bv[32] = {3}:bv[32] && (x + {3}:bv[32] * y) % {5}:bv[32] = {1}:bv[32])
+
+# x + 2y takes every value with the last bit of x: 21 where x is odd, 22 where it is even.
+quotient_of_a_sum_with_an_even_factor
+	right T
+	> sat all x:bv[8] ex y:bv[8] (x + {2}:bv[8] * y) / {7}:bv[8] = {3}:bv[8]
+
+# x + 2y is even where x is 0, so it is not 3.
+one_value_of_a_sum_with_an_even_factor
+	right F
+	> sat all x:bv[8] ex y:bv[8] (x + {2}:bv[8] * y) / {1}:bv[8] = {3}:bv[8]

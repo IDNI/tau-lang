@@ -1068,6 +1068,23 @@ two_rounds_of_a_counter_beside_a_quotient_that_both_fail
 	> r[n]() := r[n-2]()
 	> sat r() fallback T
 
+# o2 is what brings the sum to 21 or to 28, whatever o1 is: each round holds, for
+# other values, so there is no fixed point.
+two_rounds_of_a_quotient_of_a_sum_with_a_counter
+	right F
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {4}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r()
+
+# As before, with a factor that has an inverse, and a remainder of the same sum.
+two_rounds_of_a_quotient_and_a_remainder_of_a_sum_with_a_counter
+	right F
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) % {5}:bv[32] = {1}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r()
+
 # The last step has no next one, so both rounds fail on every finite trace.
 two_rounds_of_products_ahead_over_finite_traces
 	open

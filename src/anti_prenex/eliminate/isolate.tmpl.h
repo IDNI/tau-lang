@@ -1063,6 +1063,22 @@ bool takes_part(const part<node>& p, const block& xs) {
 	});
 }
 
+/// The conjuncts of @p p after a `renamed_alone` that takes the last free
+/// variable out of them; nothing where none does.
+template <NodeType node>
+std::optional<trefs> closed_by_rename(const part<node>& p) {
+	auto is_closed = [&p](tref m) {
+		return std::ranges::all_of(get_free_vars<node>(m), [&p](tref v) {
+			return std::ranges::any_of(p.vars, [v](tref x) {
+				return tree<node>::subtree_equals(x, v); }); });
+	};
+	if (std::ranges::all_of(p.conjuncts, is_closed)) return {};
+	for (tref x : p.vars)
+		if (auto r = renamed_alone<node>(p.conjuncts, x, regime::backed);
+			r && std::ranges::all_of(*r, is_closed)) return r;
+	return {};
+}
+
 /// The conjuncts of the joined @p r.
 template <NodeType node>
 trefs conjuncts_of(tref r) {
@@ -1083,11 +1099,13 @@ std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
 	std::ranges::sort(xs, subtree_less<node>{});
 	if (std::ranges::none_of(conjuncts, [&xs](tref m) {
 		return has_candidate<node>(m, xs); })) return std::nullopt;
-	const std::vector<part<node>> ps = parts<node>(conjuncts, X);
+	std::vector<part<node>> ps = parts<node>(conjuncts, X);
 	std::vector<std::optional<tref>> rs(ps.size());
 	bool moved = false;
 	for (size_t i = 0; i < ps.size(); ++i) {
 		if (!takes_part<node>(ps[i], xs)) continue;
+		if (auto r = closed_by_rename<node>(ps[i]))
+			ps[i].conjuncts = std::move(*r), moved = true;
 		part_isolation<node> all(ps[i].conjuncts, ps[i].vars, move_set::all);
 		rs[i] = all.run();
 		// THE TRANSACTION. With no unsafe move fired, a SOLVE the SAFE
@@ -1110,6 +1128,67 @@ std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
 	const tref k = kept.result();
 	return isolation<node>{ indep.result(), conjuncts_of<node>(k),
 		fv_intersect<node>(k, X) };
+}
+
+template <NodeType node>
+std::optional<trefs> renamed_alone(const trefs& fms, tref x, regime rg) {
+	using tau = tree<node>;
+	x = tau::trim_right_sibling(x);
+	const size_t type = tau::get(x).get_ba_type();
+	// The one form, and the place of `x` in it.
+	const arith_form* form = nullptr;
+	size_t at = 0;
+	trefs open;
+	for (tref fm : fms) {
+		// `r` must not come below a binder of one of its variables
+		if (tau::get(fm).find_top(is_logical_or_functional_quant<node>))
+			return {};
+		for (tref s : tau::get(fm).select_top(is<node, tau::bf>))
+			open.push_back(s);
+	}
+	subtree_unordered_set<node> seen;
+	while (!open.empty()) {
+		const tref s = tau::trim_right_sibling(open.back());
+		open.pop_back();
+		if (!free_in<node>(s, x) || !seen.insert(s).second) continue;
+		const arith_form* f = term_handle<node>::is_bdd_backed(s)
+			|| tau::get(s).get_ba_type() != type
+				? nullptr : arith_form_of<node>(s);
+		if (!f) return {};
+		// `x` is a summand of `f` or stands below the operators in it.
+		trefs in;
+		size_t own = f->terms.size();
+		for (size_t i = 0; i < f->terms.size(); ++i)
+			for (tref a : f->terms[i].m) {
+				if (!free_in<node>(a, x)) continue;
+				const tau& op = tau::get(a)[0];
+				if (op.is(tau::variable)) {
+					if (f->terms[i].m.size() != 1
+						|| f->terms[i].c.valuation() != 0) return {};
+					own = i;
+				} else for (tref n : op.get_children()) in.push_back(n);
+			}
+		open.insert(open.end(), in.begin(), in.end());
+		if (own == f->terms.size()) continue;
+		if (!in.empty()) return {};
+		if (!form) form = f, at = own;
+		const arith_signed_form both[] = { { form, false }, { f, true } };
+		if (const arith_form d = arith_form_sum<node>(both);
+			!d.terms.empty() || !d.constant.is_zero()) return {};
+	}
+	if (!form || (form->terms.size() == 1 && form->constant.is_zero()
+		&& form->terms[at].c == modular_word(form->constant.width(), 1)))
+			return {};
+	// `c⁻¹·x − c⁻¹·r`
+	const modular_word k = form->terms[at].c.inverse();
+	arith_form t(-(form->constant * k));
+	for (size_t i = 0; i < form->terms.size(); ++i)
+		t.terms.push_back({ form->terms[i].m,
+			i == at ? k : -(form->terms[i].c * k) });
+	const tref by = arith_form_term<node>(t, type);
+	trefs r;
+	for (tref fm : fms) r.push_back(subst_var<node>(fm, x, by, rg));
+	return r;
 }
 
 } // namespace idni::tau_lang::anti_prenexing

@@ -1511,6 +1511,36 @@ TEST_CASE("S6: RENAME, an affine form") {
 	}
 }
 
+TEST_CASE("S6b: RENAME below every operator") {
+	SUBCASE("the clause is left without a free variable") {
+		for (const char* src : {
+			"ex x ((x:bv[8] + y:bv[8]) / { 7 }:bv[8] = { 3 }:bv[8]).",
+			"ex x ((x:bv[8] * { 3 }:bv[8] + y:bv[8]) / { 7 }:bv[8] "
+				"= { 3 }:bv[8] && !((x:bv[8] * { 3 }:bv[8] + y:bv[8]) "
+				"% { 5 }:bv[8] = { 1 }:bv[8])).",
+			"ex x ((y:bv[8] * z:bv[8] - x:bv[8]) / { 7 }:bv[8] "
+				"= { 40 }:bv[8]).",
+			"ex x (((x:bv[8] + y:bv[8]) / { 7 }:bv[8]) "
+				"% { 5 }:bv[8] = { 3 }:bv[8] "
+				"&& x:bv[8] + y:bv[8] < { 24 }:bv[8])." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			const auto iso = isolate(f);
+			for (tref m : iso.conjuncts)
+				CHECK(!ap::free_in<node_t>(m, var8("y")));
+			check_against_source(isolated(iso), f);
+			check_against_source(ap::eliminate_finite_clause<node_t>(
+				f.conjuncts, f.P, f.c), f);
+		}
+	}
+	SUBCASE("x in two forms, or a free variable outside the form") {
+		check_declined("ex x ((x:bv[8] + y:bv[8]) / { 7 }:bv[8] = { 3 }:bv[8] "
+			"&& (x:bv[8] - y:bv[8]) / { 7 }:bv[8] = { 3 }:bv[8]).");
+		check_declined("ex x ((x:bv[8] + y:bv[8]) / { 7 }:bv[8] = y:bv[8]).");
+	}
+}
+
 TEST_CASE("S7: RENAME, a slot") {
 	SUBCASE("(x & a) ⊞ y = z: x ⊞ y = z and the cube x·a′ = 0, then SOLVE") {
 		fixture f = make("ex x ((x:bv[8] & a:bv[8]) + y:bv[8] = z:bv[8]).");
