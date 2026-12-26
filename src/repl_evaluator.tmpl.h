@@ -1939,41 +1939,37 @@ void repl_evaluator<BAs...>::continue_running(
 		// (through update() -> pointwise_revision); a backend failure
 		// there is a result<T> error on `st`, ended below by the same
 		// genuine-step-failure path as any other step error.
-		result<std::map<stream_at, std::string>> st =
-			tau_api::step(running->interp);
-
+		auto st = tau_api::step(running->interp);
+		auto fail_step = [&] {
+			fail(st);
+			s.close();
+			running.reset();
+		};
+		// Flush the step's output before its report and the next step's header.
+		auto finished = [&] {
+			if (opt.print_benchmarks) {
+				out.flush();
+				st.report().print(err);
+			} else print_warnings(st.report());
+			out << "\n";
+			out.flush();
+			first = false;
+		};
 		if (!st.has_value()) {
-			const bool produced =
-				running->interp.time_point != tp_before;
+			const bool produced = running->interp.time_point != tp_before;
+			if (!step_awaiting_input(st.report())) return fail_step();
 			// Input-independent step: output already written.
 			// "continue?" prompt, mirroring C++ run(fm, ctx, N).
 			// A write or serialization failure also leaves `produced`
 			// set; only an awaiting stop counts the step.
 			// So does a run whose inputs all come from files, for a row to come.
-			if (produced && step_awaiting_input(st.report())
-				&& (running->steps_to_run
+			if (produced && (running->steps_to_run
 					|| (running->interp.reads_files_alone()
 						&& to_come.any(running->interp)))) {
 				++running->steps_done;
 				hide_step_pause(st.report());
-				// timings on standard error, as after every step
-				if (opt.print_benchmarks) {
-					out.flush();
-					st.report().print(err);
-				} else print_warnings(st.report());
-				out << "\n";
-				out.flush();
-				first = false;
+				finished();
 				continue;
-			}
-			if (!step_awaiting_input(st.report())) {
-				// A genuine step failure, not a wait for input
-				// (including a synthesis backend failure mid-run):
-				// report it and end the run.
-				fail(st);
-				s.close();
-				running.reset();
-				return;
 			}
 			// a console input stream stopped the step needing a value:
 			// find it and prompt for that value (label/type are ours).
@@ -2074,12 +2070,7 @@ void repl_evaluator<BAs...>::continue_running(
 			if (!running->interp.input_ended
 				&& (!running->interp.failed_read_stream.empty()
 					|| step_read_failed(st.report())))
-			{
-				fail(st);
-				s.close();
-				running.reset();
-				return;
-			}
+				return fail_step();
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
 			if (running->steps_to_run) return;
 			// The warnings of a step taken before the pause, such as an
@@ -2090,20 +2081,9 @@ void repl_evaluator<BAs...>::continue_running(
 			reprompt();
 			return; // suspend: wait for the answer
 		}
-		// this step produced output: print its timing right after, on
-		// standard error as the file runner does (values on standard
-		// output, timings and diagnostics on standard error); standard
-		// output is flushed first, so the timing follows the step it
-		// measures, before the next "Execution step". Then a blank line.
 		++running->steps_done;
 		to_come = {};
-		if (opt.print_benchmarks) {
-			out.flush();
-			st.report().print(err);
-		} else print_warnings(st.report());
-		out << "\n";
-		out.flush(); // the next step's header follows this step's lines
-		first = false;
+		finished();
 	}
 }
 
