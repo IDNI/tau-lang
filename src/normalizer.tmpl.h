@@ -4736,7 +4736,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		if (from < steps.comparable_from) continue;
 
 		// The values repeat from `from` on, every i - from steps.
-		std::vector<size_t> loop(classes.begin()
+		const auto loop = std::ranges::subrange(classes.begin()
 			+ static_cast<std::ptrdiff_t>(from - start), classes.end() - 1);
 		const std::set<size_t> looped(loop.begin(), loop.end());
 		if (looped.size() == 1) {
@@ -4751,10 +4751,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return std::ranges::any_of(looped, [&](size_t k) {
 				return steps.holds_open_call(values.reps[k], own); }); };
 		// whether the values go round hangs on the very value asked for
-		if (holds_open(true)) {
-			r.merge(steps.cyclic().value);
-			return r;
-		}
+		auto fail = [&](result<tref>&& why) {
+			r.merge(std::move(why));
+			return std::move(r);
+		};
+		if (holds_open(true)) return fail(steps.cyclic().value);
 		const bool open = holds_open(false);
 		if (open && std::ranges::none_of(looped, [&](size_t a) {
 			return std::ranges::any_of(looped, [&](size_t b) {
@@ -4777,42 +4778,40 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// from later on, or a number is written that the loop does not need.
 		// Where a call without a value leaves open whether a step belongs to the loop,
 		// each step it can begin at has its say.
-		size_t begin = from;
-		std::optional<size_t> asked; // the step of the first or last value
-		std::set<size_t> can_be;     // the classes of that value
-		bool itself = false;         // whether the call left open is this one
+		// The phase moves back through the recorded period, even before start.
+		size_t begin = from, asked = i, chosen = 0;
+		bool itself = false, varies = false;
+		auto head = loop.begin();
+		auto tail = [&] { return head == loop.begin() ? loop.end() - 1 : head - 1; };
 		auto may_begin = [&] {
-			if (!asked) asked = first ? begin : begin + loop.size() - 1;
-			can_be.insert(first ? loop.front() : loop.back());
+			const auto value = first ? *head : *tail();
+			if (asked == i) asked = first ? begin : begin + loop.size() - 1;
+			else varies |= value != chosen;
+			chosen = value;
 		};
 		if (first || last) for (; begin; --begin) {
 			size_t before;
 			if (begin > start) before = classes[begin - 1 - start];
-			else if (auto step = steps.at_step(begin - 1); step.has_value())
-				before = *r.merge_take(std::move(step));
-			else if (steps.needs_itself) {
-				steps.not_needed(r, form, std::move(step).report());
-				break;
-			} else {
-				r.merge(std::move(step));
-				return r;
+			else {
+				auto step = steps.at_step(begin - 1);
+				if (!step.has_value() && steps.needs_itself) {
+					steps.not_needed(r, form, std::move(step).report());
+					break;
+				}
+				TAU_TRY(before, std::move(step));
 			}
-			if (before != loop.back()) {
+			if (before != *tail()) {
 				const tref v = values.reps[before];
 				const bool own = steps.holds_open_call(v, true);
 				if (!(open || own || steps.holds_open_call(v))
-					|| surely_differ(before, loop.back())) break;
+					|| surely_differ(before, *tail())) break;
 				itself = itself || own;
 				may_begin();
 			}
-			std::ranges::rotate(loop, loop.end() - 1);
+			head = tail();
 		}
 		may_begin();
-		if (can_be.size() > 1) {
-			if (!itself) return r.with_value(form);
-			r.merge(steps.cyclic().value);
-			return r;
-		}
+		if (varies) return itself ? fail(steps.cyclic().value) : r.with_value(form);
 		// Where all its values may be equal, the loop may be a fixed point.
 		// Where two of them may be, the values may repeat from an earlier step
 		// on, whose first and last value can be others.
@@ -4820,15 +4819,12 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			: std::ranges::none_of(values.differ, [&](const auto& d) {
 				return looped.contains(d.first)
 					&& looped.contains(d.second); }))
-		{
-			r.merge(steps.undecided_rounds(values.reps[c]));
-			return r;
-		}
+			return fail(steps.undecided_rounds(values.reps[c]));
 		if (first || last) {
-			TAU_TRY(tref one, steps.value_at(*asked, *can_be.begin()));
+			TAU_TRY(tref one, steps.value_at(asked, chosen));
 			LOG_DEBUG << "Loop without fixed point, returning its "
 				<< (first ? "first" : "last") << " value, of step "
-				<< LOG_VAL(*asked) << ": " << LOG_FM(one);
+				<< LOG_VAL(asked) << ": " << LOG_FM(one);
 			return r.with_value(one);
 		}
 		LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)

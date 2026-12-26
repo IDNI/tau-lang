@@ -290,8 +290,10 @@ the one a turn later. A step without a value ends the way back.
 A step before the loop can call a name without a definition or an index without a rule. After
 `p[0]() := u(0) = 0`, `p[1]() := F` and `p[n]() := !p[n-1]()` the loop begins at step 0 if u(0)
 is 0, and at step 1 if not. Then the search goes on as if the step belonged to the loop, and
-notes what `first` or `last` is at each step where the loop can begin. One value is the answer,
-and with several the call stays as it was written.
+walks backwards around the recorded period. The first possible beginning it
+meets supplies the step to print. The search keeps comparing the selected
+class at every possible beginning. If it varies, the call stays as written
+unless it depends on itself.
 
 ## What has to stay true
 
