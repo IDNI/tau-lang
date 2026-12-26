@@ -1,8 +1,9 @@
 """Builder only. Run with python3 tests/benchmark/long_formulas.py /path/to/tau.
 
-Each row starts a fresh process. Keep the two output directories to compare
-spellings and lengths, e.g. --save before and --save after. Seed 0 gives the
-fixed questions. Other seeds permute the rules and choose new output words.
+Each row starts a fresh process. Capture an earlier build with --save before
+--baseline, then use --save after --compare before. Seed 0 gives the fixed
+questions. Other seeds permute the equations, guards and variable histories.
+With both directories, changes.md records the differing answers in full.
 """
 import argparse
 import random
@@ -40,22 +41,74 @@ def cases(seed):
         if seed:
             ends = f" && {variables[0]} != {variables[-1]})"
             yield f"chain-conflict-{n}", [question + ends], [], ["F"]
+    for n in (1, 2, 4, 6, 8):
+        pairs = [f"(z & a{i}:sbf) = b{i}:sbf" for i in range(1, n + 1)]
+        if seed:
+            rng.shuffle(pairs)
+        # Per atom a solution is either z=0 (all b vanish) or z=1 (a=b).
+        yield f"equations-{n}", ["qelim ex z:sbf (" + " && ".join(pairs) + ")"], [], None
+    for i in range(12 if seed else 1):
+        k = rng.randrange(1, 14) if seed else 3
+        threshold = rng.randrange(k + 1, 16) if seed else 5
+        guard = ["(o4s[t]:sbf != 0 -> i1[t-1]:bv[4] = " + f"{{{k}}}:bv[4])",
+                 "o4s[t]:sbf != 0",
+                 f"(i1[t-1]:bv[4] >= {{{threshold}}}:bv[4] || "
+                 "i2[t]:bv[4] = i1[t]:bv[4])"]
+        if seed:
+            rng.shuffle(guard)
+        yield f"guard-{i}", ["n always (" + " && ".join(guard) + ")", "n %1"], [], None
+    for n in (6, 8, 9, 12, 16):
+        names = [f"{letter}{i}" for i in range(n) for letter in "ab"]
+        pairs = " & ".join(f"(a{i} | b{i})" for i in range(n))
+        if seed:
+            rng.shuffle(names)
+        for order, atoms in (("forward", names), ("reverse", reversed(names))):
+            yield f"pairs-{n}-{order}", ["n {" + " ".join(atoms) + "}:sbf",
+                                         "n {" + pairs + "}:sbf"], [], None
 
 
-def ask(tau, lines, inputs, timeout):
+def ask(tau, lines, inputs, timeout, rss):
     with tempfile.TemporaryDirectory() as work:
         Path(work, "i1").write_text("".join(f"{i}\n" for i in inputs))
+        command = [tau, "--benchmarks", "false", "-X"]
+        if rss:
+            command = ["/usr/bin/time", "-f", "%M", "-o", "peak", *command]
         start = time.monotonic()
-        result = subprocess.run([tau, "--benchmarks", "false", "-X"], cwd=work,
+        result = subprocess.run(command, cwd=work,
                                 text=True, input="\n".join([*lines, "q", ""]),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=timeout, check=True)
         elapsed = time.monotonic() - start
+        peak = Path(work, "peak").read_text().strip() + " KiB" if rss else ""
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
     if inputs:
         words = re.findall(r"^o1\[\d+\].*?:=\s*\{?\s*(\d+)", text, re.M)
-        return elapsed, list(map(int, words))
-    return elapsed, re.findall(r"^%\d+: (.*)$", text, re.M)
+        return elapsed, peak, list(map(int, words))
+    return elapsed, peak, re.findall(r"^%\d+: (.*)$", text, re.M)
+
+
+def record(args, name, lines, inputs, text, failed):
+    question = "\n".join(lines) + "\n"
+    if inputs:
+        question = "file i1 = " + " ".join(map(str, inputs)) + "\n" + question
+    if args.save:
+        (args.save / name).write_text(text + "\n")
+        (args.save / (name + ".in")).write_text(question)
+    if not args.compare:
+        return
+    if (args.compare / (name + ".in")).read_text() != question:
+        raise ValueError(f"{name} has a different input in the baseline")
+    old = (args.compare / name).read_text().rstrip("\n")
+    if old == text:
+        return
+    print(f"  changed from {len(old)} chars")
+    if len(old) < len(text):
+        failed.append(name + " grew")
+    if args.save:
+        with (args.save / "changes.md").open("a") as out:
+            print(f"\n## {name}\n\n```\n{question}```", file=out)
+            for label, answer in (("Before", old), ("After", text)):
+                print(f"\n{label} ({len(answer)} characters)\n\n```\n{answer}\n```", file=out)
 
 
 def main():
@@ -63,21 +116,49 @@ def main():
     parser.add_argument("tau", type=Path)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--save", type=Path)
+    parser.add_argument("--compare", type=Path)
+    parser.add_argument("--rss", action="store_true", help="use GNU time for peak memory")
+    parser.add_argument("--baseline", action="store_true", help="allow known spelling faults")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", default="")
     args = parser.parse_args()
     if args.save:
+        if args.compare and args.save.resolve() == args.compare.resolve():
+            parser.error("Choose different directories for --save and --compare")
         args.save.mkdir(parents=True, exist_ok=True)
+        if args.compare:
+            (args.save / "changes.md").write_text("# Changed answers\n")
+    histories = {}
+    failed = []
     for name, lines, inputs, expected in cases(args.seed):
         if not re.search(args.only, name):
             continue
-        elapsed, answers = ask(args.tau.resolve(), lines, inputs, args.timeout)
-        text = "\n".join(map(str, answers))
-        print(f"{name}\t{elapsed:.4f}s\t{len(text)} chars", flush=True)
-        if args.save:
-            (args.save / name).write_text(text + "\n")
-        if answers != expected:
-            raise ValueError(f"{name} returned {text[:300]}")
+        elapsed, peak, answers = ask(args.tau.resolve(), lines, inputs, args.timeout, args.rss)
+        if not answers:
+            raise ValueError(f"{name} returned no answers")
+        text = "\n".join(map(str, answers)) if inputs else answers[-1]
+        if name.startswith("guard-"):
+            text = answers[0]
+        print(f"{name}\t{elapsed:.4f}s\t{len(text)} chars\t{peak}", flush=True)
+        record(args, name, lines, inputs, text, failed)
+        if expected is not None and answers != expected:
+            failed.append(name + " returned " + text[:300])
+        if args.baseline:
+            continue
+        if name.startswith("pairs-"):
+            group = name.rsplit("-", 1)[0]
+            if histories.setdefault(group, text) != text or "..." in text:
+                failed.append(name + " differs by history or was truncated")
+        elif name.startswith("guard-"):
+            if (len(answers) != 2 or answers[-1] != text or "||" in text
+                    or "i2[t]" not in text or "o4s[t]" not in text):
+                failed.append(name + " did not reach the expected normal form")
+        elif name.startswith("equations-"):
+            n = int(name.split("-")[1])
+            if "ex " in text or f"b{n}" not in text or (n == 8 and len(text) > 512):
+                failed.append(name + " did not return a short projection")
+    if failed:
+        raise SystemExit("\n".join(failed))
 
 
 if __name__ == "__main__":
