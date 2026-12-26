@@ -3125,7 +3125,8 @@ ltl_strategy_as_safety_formula(tref fm,
 				data_game_test_no_formulas = codes;
 			}
 		} switches;
-		TAU_TRY(const auto arena, arena_of_machine<node>(sol));
+		data_arena<node> arena;
+		TAU_TRY_VOID(game_of_machine<node>(sol, arena));
 		auto game = solve_data_game<node>(std::string{}, sol.atoms, {}, {},
 			true, data_strategy, nullptr, false, true, &arena);
 		if (*data_strategy) r.merge(std::move(game));
@@ -3142,7 +3143,9 @@ ltl_strategy_as_safety_formula(tref fm,
 			return std::ranges::contains(sol.atoms, p,
 				&std::pair<tref, std::string>::second); }))
 	{
-		TAU_TRY(*data_strategy, strategy_of_machine<node>(sol));
+		auto st = std::make_shared<formula_strategy<node>>();
+		TAU_TRY_VOID(game_of_machine<node>(sol, *st));
+		*data_strategy = std::move(st);
 		plays_abstraction();
 		return nothing();
 	}

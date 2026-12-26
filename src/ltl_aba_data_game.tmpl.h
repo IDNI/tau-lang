@@ -4860,7 +4860,7 @@ struct data_game_strategy {
 	// The Mealy view, when built for display or export.
 	std::shared_ptr<ltl_aba_solution<node>> view;
 	// The strategy is the machine of the view itself: vertex q, where a step
-	// starts, is its state q (strategy_of_machine).
+	// starts, is its state q (game_of_machine).
 	bool vertex_is_state = false;
 
 	virtual ~data_game_strategy() = default;
@@ -8168,80 +8168,66 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_step(tref rule) {
 	return st;
 }
 
-// The machine of @p sol as a strategy that plays its moves. A state is two
-// vertices: the one a step starts at, whatever the inputs are, and the one the
-// outputs are chosen at, whose moves are the edges of the state. For an exact
-// abstraction (abstraction_is_exact): each proposition tests a stream of its
-// own at the step played, so every edge has outputs, and the start is won
-// whatever came before it.
-template <NodeType node>
-result<std::shared_ptr<data_game_strategy<node>>> strategy_of_machine(
-	const ltl_aba_solution<node>& sol)
-{
-	using tau = tree<node>;
-	result<std::shared_ptr<data_game_strategy<node>>> r;
-	auto st = std::make_shared<formula_strategy<node>>();
-	describe_strategy<node>(*st, data_arena<node>{}, sol.atoms);
-	const htref any = tau::geth(tau::_T());
-	const auto& edges = sol.aut.edges;
-	// a machine without a state asks nothing of any step
-	const size_t states = std::max<size_t>(edges.size(), 1);
-	st->v.resize(2 * states);
-	st->labels.resize(2 * states), st->moves.resize(2 * states);
-	for (size_t q = 0; q < states; ++q) {
-		const size_t outputs = states + q;
-		st->v[q] = { 0, { outputs } }, st->v[outputs].picks = 1;
-		st->labels[q].push_back(any);
-		if (edges.empty()) st->v[outputs].dst.push_back(q),
-			st->moves[outputs].push_back(any);
-		else for (const auto& e : edges[q]) {
-			TAU_TRY(tref move, guard_to_aba<node>(e.guard_label,
-				sol.aut.aps, sol.atoms));
-			st->v[outputs].dst.push_back(e.dst);
-			st->moves[outputs].push_back(tau::geth(move));
-		}
-	}
-	st->init = edges.empty() ? 0 : sol.aut.initial_state;
-	st->won_init = any;
-	st->view = std::make_shared<ltl_aba_solution<node>>(sol);
-	st->vertex_is_state = true;
-	return r.with_value(std::move(st));
-}
-
-// The game on the machine of @p sol: a step takes an edge of the state it begins in,
-// and the system loses where the values leave it none.
-template <NodeType node>
-result<data_arena<node>> arena_of_machine(const ltl_aba_solution<node>& sol) {
+// State q starts a step at q and chooses outputs at states + q. An exact
+// machine already gives the moves. Only the arena needs a losing edge for
+// the values that leave no move.
+template <NodeType node, typename Game>
+result<void> game_of_machine(const ltl_aba_solution<node>& sol, Game& g) {
 	using tau = tree<node>;
 	using arena = data_arena<node>;
-	result<arena> r;
-	arena a;
+	constexpr bool solve = std::is_same_v<Game, arena>;
+	result<void> r;
 	const auto& edges = sol.aut.edges;
-	// a machine without a state asks nothing of any step
+	// A machine without a state asks nothing of any step.
 	const size_t states = std::max<size_t>(edges.size(), 1);
 	const size_t lost = 2 * states;
-	a.v.resize(2 * states + 1);
-	a.init = edges.empty() ? 0 : sol.aut.initial_state;
+	if constexpr (!solve) {
+		describe_strategy<node>(g, arena{}, sol.atoms);
+		g.won_init = tau::geth(tau::_T());
+		g.labels.resize(lost), g.moves.resize(lost);
+		g.vertex_is_state = true;
+	}
+	g.v.resize(lost + solve);
+	g.init = edges.empty() ? 0 : sol.aut.initial_state;
 	for (size_t q = 0; q < states; ++q) {
-		auto& step = a.v[q];
-		auto& outputs = a.v[states + q];
-		step.priority = outputs.priority = 1;
-		step.picks = arena::chooser::inputs;
-		step.edges.push_back({ tau::_T(), states + q, false });
-		outputs.mover = 1, outputs.picks = arena::chooser::outputs;
-		tref covered = edges.empty() ? tau::_T() : tau::_F();
-		if (edges.empty()) outputs.edges.push_back({ covered, q, true });
+		const size_t at = states + q;
+		auto& outputs = g.v[at];
+		if constexpr (solve) {
+			g.v[q].priority = 1;
+			g.v[q].picks = arena::chooser::inputs;
+			g.v[q].edges.push_back({ tau::_T(), at, false });
+			outputs.priority = outputs.mover = 1;
+			outputs.picks = arena::chooser::outputs;
+		} else {
+			g.v[q] = { 0, { at } }, outputs.picks = 1;
+			g.labels[q].push_back(g.won_init);
+		}
+		tref covered = nullptr;
+		if constexpr (solve) covered = edges.empty() ? tau::_T() : tau::_F();
+		auto add = [&](tref move, size_t dst) {
+			if constexpr (solve) {
+				outputs.edges.push_back({ move, dst, true });
+			} else {
+				outputs.dst.push_back(dst);
+				g.moves[at].push_back(tau::geth(move));
+			}
+		};
+		if (edges.empty()) add(tau::_T(), q);
 		else for (const auto& e : edges[q]) {
 			TAU_TRY(tref move, guard_to_aba<node>(e.guard_label,
 				sol.aut.aps, sol.atoms));
-			move = shift_io_vars<node>(move, 0);
-			covered = tau::build_wff_or(covered, move);
-			outputs.edges.push_back({ move, e.dst, true });
+			if constexpr (solve) {
+				move = shift_io_vars<node>(move, 0);
+				covered = tau::build_wff_or(covered, move);
+			}
+			add(move, e.dst);
 		}
-		outputs.edges.push_back({ tau::build_wff_neg(covered), lost, true });
+		if constexpr (solve)
+			outputs.edges.push_back({ tau::build_wff_neg(covered), lost, true });
 	}
-	a.v[lost].edges.push_back({ tau::_T(), lost, false });
-	return r.with_value(std::move(a));
+	if constexpr (solve) g.v[lost].edges.push_back({ tau::_T(), lost, false });
+	else g.view = std::make_shared<ltl_aba_solution<node>>(sol);
+	return r;
 }
 
 // Gives the strategy `st` of `arena`, whose vertices, labels and moves are
