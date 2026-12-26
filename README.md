@@ -8610,7 +8610,8 @@ prints the error.
 
 * `unrealizable_core <repl_memory|tau|term>`: prints a subset-minimal set of the
   top-level conjuncts of a specification that is already unrealizable
-  (`always (A && B)` counts as `always A` and `always B`), the REPL form of
+  (`always (A && B)` counts as `always A` and `always B`, and `c -> A && B` as
+  `c -> A` and `c -> B`), the REPL form of
   `api::unsat_core`; it prints `realizable` for a realizable specification.
   Every statement starts at step 0, as for `realizable` (see
   [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`

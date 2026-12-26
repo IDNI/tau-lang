@@ -3800,7 +3800,8 @@ result<bool> api<node>::unsat(tref fm, bool started) {
 }
 
 /// The operands of fm's top-level `&&`, each `always (A && B)` split into
-/// `always A` and `always B`, parentheses peeled.
+/// `always A` and `always B` and each `c -> A && B` into `c -> A` and `c -> B`,
+/// so that a read stays with the time constraint before it; parentheses peeled.
 template <NodeType node>
 void collect_core_conjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
@@ -3822,6 +3823,13 @@ void collect_core_conjuncts(tref fm, trefs& out) {
 				&& bt[0].value.nt == tau::wff_always
 				? b : tau::build_wff_always(b));
 		}
+	} else if (nt == tau::wff_imply) {
+		trefs then;
+		collect_core_conjuncts<node>(t[0].second(), then);
+		use_hooks_guard<node> as_written(false);
+		if (then.size() == 1) out.push_back(fm);
+		else for (tref b : then)
+			out.push_back(tau::build_wff_imply(t[0].first(), b));
 	} else out.push_back(fm);
 }
 

@@ -1845,3 +1845,9 @@ read_before_step_0_of_a_rule_that_reads_ahead_as_written
 	right text reads o1\[t-2\][^ ]* at step 0 and o1\[t-2\][^ ]* at step 1 are.*\[t > 1\] ->
 	right no t-4
 	> valid always o1[t+2]:bv[1] = o1[t-2]:bv[1]
+
+# o2 has no part in the clash of the two values of o1, and the condition stays before each.
+core_behind_a_condition_names_only_the_clash
+	right text always \(\[t > 0\] -> o1\[t\]:bv\[1\] = 0\)\s+always \(\[t > 0\] -> o1\[t\]:bv\[1\] = 1\)
+	right no -> o2
+	> unrealizable_core always ([t > 0] -> (o1[t]:bv[1] = 0 && o1[t] = 1 && o2[t]:bv[1] = 0))
