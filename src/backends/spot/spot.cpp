@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include "utility/temp_file.h"
 #include "hoa_scan.h"
 
@@ -604,7 +605,7 @@ static std::string file_head(const std::string& path, size_t max = 65536) {
 }
 
 // The line of a construction that gave up (ltlsynt_give_up_line), from
-// the error synthesize_once or synthesize_game_once made of it in @p rep;
+// the error ltlsynt_once made of it in @p rep;
 // nullopt when @p rep holds no such error.
 static std::optional<std::string> ltlsynt_give_up(const report& rep) {
 	for (const auto& n : rep.nodes())
@@ -700,8 +701,9 @@ static result<T> all_gave_up_refusal(
 // strategy may itself be rejected. used then starts the strategy search.
 template <typename T>
 static result<T> ask_constructions(result<T>& r, synthesis_options& used,
-	bool game, auto ask)
+	auto ask)
 {
+	constexpr bool game = std::is_same_v<T, std::string>;
 	auto got = ask(used);
 	if (got.has_value()) return got;
 	const auto why = ltlsynt_give_up(got.report());
@@ -1025,138 +1027,155 @@ std::vector<std::string> strategy_constructions(
 	return constructions(first, { "acd", "ps", "ds", "sd", "lar.old", "lar" });
 }
 
-// ── public surface ───────────────────────────────────────────────────────
+// ── one request to ltlsynt ──────────────────────────────────────────────
 
-// One ltlsynt call of `synthesize`, on the formula in the file @p path,
-// without the check of `opts.check`, under a watchdog of @p watchdog
-// seconds (0 for none). @p watchdog is nullopt once the time of the request,
-// @p timeout_sec, is spent, and then ltlsynt does not start. Either way the
-// request has reached the time limit its caller set, and the error says so
-// (with `label::timeout`).
-// @p exited_without_verdict is set when ltlsynt ran and exited with an
-// error code, neither missing from PATH nor stopped by the watchdog.
-// @p original: the names that the short names of the file, @p ins, @p outs
-// and `opts.unobservable_ins` stand for (ltlsynt_names::original); the
-// strategy comes back under the names they stand for.
-static result<synthesis_verdict> synthesize_once(const std::string& path,
-	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, std::optional<int> watchdog,
-	int timeout_sec, const synthesis_options& opts,
-	bool& exited_without_verdict,
-	const std::map<std::string, std::string>& original = {})
+static result<synthesis_verdict> read_strategy(std::string body,
+	const synthesis_options& opts,
+	const std::map<std::string, std::string>& original)
 {
 	result<synthesis_verdict> r;
-	exited_without_verdict = false;
-	if (!watchdog)
-		return r.with_error(code::solver_error, "ltlsynt was not started: "
-			+ request_time_limit_reached(timeout_sec),
-			{{label::timeout, timeout_sec}});
-
-	std::vector<std::string> argv = {"ltlsynt", "-F", path};
-	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs,
-		opts.unobservable_ins)))
-		return r.with_error(code::internal_error, "internal error: "
-			"ltlsynt was not started, and gave no verdict");
-	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
-	if (!opts.decompose.empty())
-		argv.push_back("--decompose=" + opts.decompose);
-	if (!opts.simplify.empty())
-		argv.push_back("--simplify=" + opts.simplify);
-	if (opts.moore) argv.push_back("--semantics=Moore");
-	if (opts.aiger) argv.push_back("--aiger");
-	if (opts.aiger || opts.verify) argv.push_back("--verify");
-	// Spot 2.16's global equivalence is off in every call: it replaces an
-	// output equivalent to an input without reading --unobservable-ins, so
-	// G(o0 <-> h) comes out REALIZABLE with h hidden; and up to 2.16.3 it
-	// reads a disjunction at the first step as one at every step, so
-	// Fp & (i | p) & (!i | !p) comes out UNREALIZABLE, which the patch 0005
-	// of scripts/dep/common/spot/patches fixes. The game of
-	// synthesize_game turns it off too.
-	argv.push_back("--global-equivalence=no");
-
-	// Under a SAT level of --simplify, Spot 2.16 prints the verdict, warns
-	// that two internal options were not used and exits 2; the verdict line
-	// required below still tells that run from a failed one, and stderr a
-	// construction that gave up.
-	const bool sat_level = opts.simplify.find("sat") != std::string::npos;
-	auto exit_ok = [sat_level](int c) {
-		return c == 0 || c == 1 || (sat_level && c == 2);
-	};
-	// what ltlsynt writes on stderr tells a construction that gave up on
-	// the formula from a tool that failed
-	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
-	spawn_options with_err = spot_spawn_options();
-	with_err.stderr_path = err.path();
-	auto spawned = spawn_capture(argv, *watchdog, exit_ok, with_err);
-	if (!spawned.has_value()) {
-		// spawn_capture decided the process-level fact (not found, killed,
-		// exited oddly) and recorded it; this adds what that means for a
-		// realizability request, on top of the merged child report.
-		bool not_found = report_has_code(spawned.report(), code::not_found);
-		bool timed_out = report_has_attr(spawned.report(), label::timeout);
-		exited_without_verdict = !not_found && !timed_out;
-		r.merge(std::move(spawned));
-		if (exited_without_verdict)
-			if (auto why = ltlsynt_give_up_line(file_head(err.path()));
-				!why.empty())
-				return r.with_error(code::unsupported_operation,
-					"ltlsynt gave up on this formula with the "
-					"construction " + construction_name(opts) + ": "
-					+ why, {{label::value, why}});
-		if (not_found)
-			return r.with_error(code::solver_error,
-				ltlsynt_missing_message());
-		if (timed_out)
-			return r.with_error(code::solver_error,
-				"ltlsynt gave no verdict: "
-				+ request_time_limit_reached(timeout_sec),
-				{{label::timeout, timeout_sec}});
-		return r.with_error(code::internal_error,
-			"internal error: ltlsynt exited without a verdict");
-	}
-
-	auto verdict = parse_verdict_line(spawned.value());
-	// under a SAT level, exit_ok accepts the exit 2 of a construction that
-	// gave up too, and only stderr tells that run
-	if (!verdict)
-		if (auto why = ltlsynt_give_up_line(file_head(err.path()));
-			!why.empty())
-		{
-			exited_without_verdict = true;
-			return r.with_error(code::unsupported_operation,
-				"ltlsynt gave up on this formula with the construction "
-				+ construction_name(opts) + ": " + why,
-				{{label::value, why}});
-		}
-	if (!verdict)
-		return r.with_error(code::internal_error,
-			"internal error: the output of ltlsynt carried no verdict "
-			"line", {{label::value, truncate_for_message(
-				spawned.value())}});
-	if (!verdict->realizable)
-		return r.with_value(synthesis_verdict{false, std::string()});
 	// --verify follows the strategy with a note on a line of its own; a
 	// strategy without it is one Spot did not verify.
 	if (opts.aiger || opts.verify) {
 		const bool circuit = opts.aiger;
-		if (!cut_at_note(verdict->body, circuit ? "Circuit was verified"
+		if (!cut_at_note(body, circuit ? "Circuit was verified"
 			: "/*Strategy was verified*/"))
 			return r.with_error(code::internal_error, circuit
 				? "internal error: ltlsynt did not verify the AIGER "
 					"circuit"
 				: "internal error: ltlsynt did not verify the strategy",
-				{{label::value, truncate_for_message(verdict->body)}});
+				{{label::value, truncate_for_message(body)}});
 	}
-	if (original.empty())
-		return r.with_value(synthesis_verdict{true,
-			std::move(verdict->body)});
-	// the strategy names the propositions as the caller gave them
-	if (opts.aiger)
-		return r.with_value(synthesis_verdict{true,
-			restore_aiger_names(verdict->body, original)});
-	TAU_TRY(auto strategy, restore_hoa_names(verdict->body, original));
-	return r.with_value(synthesis_verdict{true, std::move(strategy)});
+	if (!original.empty()) {
+		if (opts.aiger) body = restore_aiger_names(body, original);
+		else {
+			TAU_TRY(body, restore_hoa_names(body, original));
+		}
+	}
+	return r.with_value(synthesis_verdict{ true, std::move(body) });
 }
+
+// -F avoids shell escaping and the Linux MAX_ARG_STRLEN limit on a
+// formula over many constants. The file lasts for the whole synthesis,
+// or one game. Only the single verdict runs alongside another solver.
+using meanwhile_fn = decltype(spawn_options::meanwhile);
+
+template <typename T>
+static result<T> ltlsynt_once(const ltlsynt_names& names,
+	const synthesis_options& opts, const std::string& path,
+	const tool_budget& budget, int watchdog,
+	bool* retry_undecomposed = nullptr, const meanwhile_fn& meanwhile = {})
+{
+	constexpr bool game = std::is_same_v<T, std::string>;
+	constexpr bool verdict_only = std::is_same_v<T, bool>;
+	constexpr bool strategy = std::is_same_v<T, synthesis_verdict>;
+	result<T> r;
+	std::vector<std::string> argv{ "ltlsynt", "-F", path };
+	// Spot 2.16's global equivalence replaces an output equivalent to an
+	// input without reading --unobservable-ins, so G(o0 <-> h) comes out
+	// REALIZABLE with h hidden. Up to 2.16.3 it reads a disjunction at the
+	// first step as one at every step, so Fp & (i | p) & (!i | !p) comes
+	// out UNREALIZABLE (patch 0005 of scripts/dep/common/spot/patches).
+	const char* no_equivalence = "--global-equivalence=no";
+	if (game) {
+		// Keep every system alternative and real acceptance for a
+		// re-solve on data (ALG-D-28). Decomposition prints several games,
+		// and equivalence and bypass can change the letters of the game.
+		argv.insert(argv.end(), { "--polarity=no", "--decompose=no",
+			no_equivalence, "--bypass=no", "--print-game-hoa" });
+	} else if (verdict_only)
+		argv.insert(argv.end(), { "--realizability", no_equivalence });
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, names.ins, names.outs,
+		names.unobservable))) {
+		if (verdict_only) return r;
+		if (game) return r.with_error(code::solver_error,
+			"ltlsynt was not started; the parity game could not be built");
+		return r.with_error(code::internal_error, "internal error: "
+			"ltlsynt was not started, and gave no verdict");
+	}
+	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
+	if (!opts.decompose.empty())
+		argv.push_back("--decompose=" + opts.decompose);
+	if (!opts.simplify.empty())
+		argv.push_back("--simplify=" + opts.simplify);
+	if (strategy) {
+		if (opts.moore) argv.push_back("--semantics=Moore");
+		if (opts.aiger) argv.push_back("--aiger");
+		if (opts.aiger || opts.verify) argv.push_back("--verify");
+		argv.push_back(no_equivalence);
+	}
+
+	// At a SAT level of --simplify, Spot 2.16 prints the verdict, warns
+	// that two internal options were not used and exits 2. Require the
+	// verdict line below: exit 2 can also mean too many acceptance sets.
+	const bool sat = strategy && opts.simplify.find("sat") != std::string::npos;
+	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
+	auto options = spot_spawn_options();
+	options.stderr_path = err.path();
+	if (verdict_only) {
+		options.meanwhile = meanwhile;
+		watchdog = budget.left().value_or(0);
+	}
+	auto spawned = spawn_capture(argv, watchdog, [sat](int c) {
+		return c == 0 || c == 1 || (sat && c == 2);
+	}, options);
+	auto text = r.merge_take(std::move(spawned));
+	if (!text) {
+		// The other solver continues on any failure, including cancellation.
+		if (verdict_only) return r;
+		if (report_has_code(r.report(), code::not_found))
+			return r.with_error(code::solver_error, ltlsynt_missing_message());
+		if (report_has_attr(r.report(), label::timeout))
+			return r.with_error(code::solver_error,
+				(game ? "ltlsynt --print-game-hoa printed no game: "
+					: "ltlsynt gave no verdict: ")
+				+ request_time_limit_reached(budget.seconds),
+				{{label::timeout, budget.seconds}});
+	} else if constexpr (game) {
+		if (!names.original.empty()) {
+			TAU_TRY(*text, restore_hoa_names(*text, names.original));
+		}
+		return r.with_value(std::move(*text));
+	} else {
+		auto verdict = parse_verdict_line(*text);
+		if constexpr (verdict_only) {
+			if (!verdict) return r.with_error(code::solver_error,
+				"ltlsynt --realizability printed no verdict",
+				{{label::value, truncate_for_message(*text)}});
+			return r.with_value(bool{ verdict->realizable });
+		} else if (verdict) {
+			if (!verdict->realizable)
+				return r.with_value(synthesis_verdict{ false, {} });
+			TAU_TRY(auto answer, read_strategy(std::move(verdict->body),
+				opts, names.original));
+			return r.with_value(std::move(answer));
+		}
+	}
+	// Only stderr distinguishes a construction that gave up from a tool
+	// failure, even when the SAT exit code was accepted.
+	if (auto why = ltlsynt_give_up_line(file_head(err.path())); !why.empty())
+		return r.with_error(code::unsupported_operation,
+			std::string("ltlsynt gave up on ") + (game ? "the game of " : "")
+			+ "this formula with the construction " + construction_name(opts)
+			+ ": " + why, {{label::value, why}});
+	if (game) return r.with_error(code::solver_error,
+		"ltlsynt --print-game-hoa produced no game");
+	if (text) return r.with_error(code::internal_error,
+		"internal error: the output of ltlsynt carried no verdict line",
+		{{label::value, truncate_for_message(*text)}});
+	if (retry_undecomposed) *retry_undecomposed = opts.decompose != "no";
+	return r.with_error(code::internal_error,
+		"internal error: ltlsynt exited without a verdict");
+}
+
+template <typename T>
+static result<T> ltlsynt_not_started(int seconds) {
+	result<T> r;
+	return r.with_error(code::solver_error, "ltlsynt was not started: "
+		+ request_time_limit_reached(seconds), {{label::timeout, seconds}});
+}
+
+// ── public surface ───────────────────────────────────────────────────────
 
 result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& ins,
@@ -1177,20 +1196,12 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	// no verdict of an ltlsynt that answers some formulas wrongly
 	TAU_TRY_VOID(check_ltlsynt(budget));
 
-	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
-	// limit (131072) that an inline --formula="..." argument hits once a
-	// formula grows (a skeleton over many constants).
-	// Propositions that do not fit a command line go to ltlsynt under
-	// short names, and its strategy comes back under theirs. The check reads
-	// the strategy under the names of the caller.
 	TAU_TRY(auto names, ltlsynt_names_for(formula, ins, outs,
 		opts.unobservable_ins));
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", names.formula + "\n"));
 	synthesis_options used = opts;
-	used.unobservable_ins = std::move(names.unobservable);
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang",
-		names.formula + "\n"));
+	used.unobservable_ins.clear();
 
-	bool exited = false;
 	// One ltlsynt call with @p o under the watchdog @p watchdog. Spot
 	// 2.16.3 decomposes some formulas, such as G(i & q) -> (Gq & Gi), into
 	// a part it simplifies to true, and then exits with "access to
@@ -1199,21 +1210,19 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	// that gave up, is asked once more with the decomposition off. The
 	// formula is realizable exactly when every part is, so only how the
 	// verdict is found changes.
-	auto once = [&](const synthesis_options& o,
-		std::optional<int> watchdog) -> result<synthesis_verdict>
-	{
-		auto got = synthesize_once(tmp.path(), names.ins, names.outs,
-			watchdog, timeout_sec, o, exited, names.original);
-		if (got.has_value() || !exited || o.decompose == "no"
-			|| ltlsynt_give_up(got.report()))
-			return got;
-		synthesis_options undecomposed = o;
-		undecomposed.decompose = "no";
-		return synthesize_once(tmp.path(), names.ins, names.outs,
-			budget.left(), timeout_sec, undecomposed, exited,
-			names.original);
+	auto once = [&](synthesis_options o, std::optional<int> watchdog) {
+		for (;;) {
+			if (!watchdog)
+				return ltlsynt_not_started<synthesis_verdict>(timeout_sec);
+			bool retry = false;
+			auto got = ltlsynt_once<synthesis_verdict>(names, o, tmp.path(),
+				budget, *watchdog, &retry);
+			if (!retry) return got;
+			o.decompose = "no";
+			watchdog = budget.left();
+		}
 	};
-	auto first = ask_constructions(r, used, false, [&](const auto& o) {
+	auto first = ask_constructions(r, used, [&](const auto& o) {
 		return once(o, budget.left());
 	});
 	// ltlsynt checks an AIGER circuit, and a strategy asked with --verify,
@@ -1263,7 +1272,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			if (!left) return out_of_time();
 			r.report().count("ltlsynt_relaunches", (size_t) 1);
 		}
-		auto got = k == 0 ? std::move(first) : once(now, left);
+		auto got = k == 0 ? std::move(first) : once(std::move(now), left);
 		if (!got.has_value() || !got.value().realizable) {
 			const bool answered = got.has_value();
 			// a construction the time ran out on leaves none to the next
@@ -1356,103 +1365,12 @@ result<bool> realizability(const std::string& formula,
 		opts.unobservable_ins));
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang",
 		names.formula + "\n"));
-	// as in synthesize_once
-	std::vector<std::string> argv = { "ltlsynt", "-F", tmp.path(),
-		"--realizability", "--global-equivalence=no" };
-	if (!r.merge_ok(add_ltlsynt_propositions(argv, names.ins, names.outs,
-		names.unobservable))) return r;
-	// sd answers UNREALIZABLE for some realizable formulas
-	// (sd_not_asked_warning)
-	if (!opts.algo.empty()) argv.push_back("--algo="
-		+ (opts.algo == "sd" ? "acd" : opts.algo));
-	if (!opts.decompose.empty())
-		argv.push_back("--decompose=" + opts.decompose);
-	if (!opts.simplify.empty())
-		argv.push_back("--simplify=" + opts.simplify);
-	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
-	spawn_options beside = spot_spawn_options();
-	beside.stderr_path = err.path();
-	beside.meanwhile = meanwhile;
-	TAU_TRY(auto text, spawn_capture(argv, budget.left().value_or(0),
-		[](int c) { return c == 0 || c == 1; }, beside));
-	const auto verdict = parse_verdict_line(text);
-	if (!verdict) return r.with_error(code::solver_error,
-		"ltlsynt --realizability printed no verdict",
-		{{label::value, truncate_for_message(text)}});
-	return r.with_value(bool{ verdict->realizable });
-}
-
-// One ltlsynt call of `synthesize_game`, with the construction @p algo,
-// under a watchdog of what @p budget, the time of the request, leaves.
-// When it leaves nothing, or the watchdog stops ltlsynt, the request has
-// reached the time limit its caller set, and the error says so (with
-// `label::timeout`).
-static result<std::string> synthesize_game_once(const std::string& formula,
-	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, const tool_budget& budget,
-	const std::string& algo,
-	const std::vector<std::string>& unobservable_ins,
-	const std::map<std::string, std::string>& original = {})
-{
-	result<std::string> r;
-	const auto watchdog = budget.left();
-	if (!watchdog)
-		return r.with_error(code::solver_error, "ltlsynt was not started: "
-			+ request_time_limit_reached(budget.seconds),
-			{{label::timeout, budget.seconds}});
-
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang_game", formula + "\n"));
-
-	// --polarity=no: keep the genuine arena (every sys alternative, real
-	// acceptance) instead of ltlsynt's constant-output-substituted one, so
-	// a re-solve under a different feasibility notion is sound (ALG-D-28).
-	// --decompose=no: a decomposed spec prints one game per part; the
-	// data game needs a single game carrying every atom.
-	// --global-equivalence=no and --bypass=no: both preprocessings keep
-	// the propositional winner but may change the letters the game reads,
-	// and the data game plays those letters on the data, so it needs the
-	// exact language of the skeleton.
-	std::vector<std::string> argv = {
-	    "ltlsynt", "-F", tmp.path(),
-	    "--polarity=no", "--decompose=no", "--global-equivalence=no",
-	    "--bypass=no", "--print-game-hoa"};
-	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs,
-		unobservable_ins)))
-		return r.with_error(code::solver_error, "ltlsynt was not started; "
-			"the parity game could not be built");
-	if (!algo.empty()) argv.push_back("--algo=" + algo);
-
-	auto exit_ok = [](int c) { return c == 0 || c == 1; };
-	// as in synthesize_once: stderr tells a construction that gave up
-	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
-	spawn_options with_err = spot_spawn_options();
-	with_err.stderr_path = err.path();
-	auto spawned = spawn_capture(argv, *watchdog, exit_ok, with_err);
-	if (!spawned.has_value()) {
-		bool not_found = report_has_code(spawned.report(), code::not_found);
-		bool timed_out = report_has_attr(spawned.report(), label::timeout);
-		r.merge(std::move(spawned));
-		if (!not_found && !timed_out)
-			if (auto why = ltlsynt_give_up_line(file_head(err.path()));
-				!why.empty())
-				return r.with_error(code::unsupported_operation,
-					"ltlsynt gave up on the game of this formula with the "
-					"construction " + construction_name(algo) + ": " + why,
-					{{label::value, why}});
-		if (not_found)
-			return r.with_error(code::solver_error,
-				ltlsynt_missing_message());
-		if (timed_out)
-			return r.with_error(code::solver_error,
-				"ltlsynt --print-game-hoa printed no game: "
-				+ request_time_limit_reached(budget.seconds),
-				{{label::timeout, budget.seconds}});
-		return r.with_error(code::solver_error,
-			"ltlsynt --print-game-hoa produced no game");
-	}
-	// the game names the propositions as the caller gave them
-	TAU_TRY(auto game, restore_hoa_names(spawned.value(), original));
-	return r.with_value(std::move(game));
+	// sd can give a wrong verdict (sd_not_asked_warning).
+	synthesis_options sent{ opts.algo == "sd" ? "acd" : opts.algo,
+		opts.decompose, opts.simplify };
+	TAU_TRY(auto answer, ltlsynt_once<bool>(names, sent, tmp.path(),
+		budget, 0, nullptr, meanwhile));
+	return r.with_value(std::move(answer));
 }
 
 result<std::string> synthesize_game(const std::string& formula,
@@ -1473,10 +1391,17 @@ result<std::string> synthesize_game(const std::string& formula,
 	TAU_TRY(auto names, ltlsynt_names_for(formula, ins, outs, unobservable_ins));
 	synthesis_options used;
 	used.algo = algo;
-	TAU_TRY(auto game, ask_constructions(r, used, true, [&](const auto& o) {
-		return synthesize_game_once(names.formula, names.ins, names.outs,
-			budget, o.algo, names.unobservable, names.original);
-	}));
+	auto once = [&](const synthesis_options& o) -> result<std::string> {
+		const auto left = budget.left();
+		if (!left) return ltlsynt_not_started<std::string>(timeout_sec);
+		result<std::string> r;
+		TAU_TRY(auto tmp, fs::temp_file::create("tau_lang_game",
+			names.formula + "\n"));
+		TAU_TRY(auto hoa, ltlsynt_once<std::string>(names, o, tmp.path(),
+			budget, *left));
+		return r.with_value(std::move(hoa));
+	};
+	TAU_TRY(auto game, ask_constructions(r, used, once));
 	return r.with_value(std::move(game));
 }
 
