@@ -1870,6 +1870,29 @@ value_that_no_inner_quantifier_captures
 	right T
 	> sat G (ex y:bv[1] ((ex x:bv[1] (x = y && (all z:bv[1] x = y))) && o1[t]:bv[1] = 0 && o2[t+1]:bv[1] = 0))
 
+# The u of fex and fall is another one than the u around it. fex u i1[t] is i1[t], so
+# the first rule asks for the input 1 and the second for the input 0.
+fex_that_binds_the_name_of_the_value_around_it
+	right F
+	> sat G (ex u:bv[1] (u = i1[t]:bv[1] && u = o2[t+1]:bv[1] && (fex u:bv[1] (i1[t]:bv[1])) != 0))
+
+fall_that_binds_the_name_of_the_value_around_it
+	right F
+	> sat G (ex u:bv[1] (u = i1[t]:bv[1] && u = o2[t+1]:bv[1] && (fall u:bv[1] (i1[t]:bv[1])) = 0))
+
+fex_that_binds_the_name_of_a_value_handed_on_over_sbf
+	right F
+	> realizable G (ex y:sbf (y = o2[t+1]:sbf && (ex x:sbf (x = y && (ex u:sbf ((fex u:sbf (i1[t]:sbf)) != 0 && x = u)))) && i1[t]:sbf = y))
+
+# fex u (u & i1[t]) is i1[t], whatever the u around it is.
+fex_over_the_name_of_the_value_around_it
+	right T
+	> sat G (ex u:bv[1] (u = i1[t]:bv[1] && u = o2[t+1]:bv[1] && (fex u:bv[1] (u & i1[t]:bv[1])) = i1[t]:bv[1]))
+
+fall_over_the_name_of_the_value_around_it
+	right T
+	> sat G (ex u:bv[1] (u = i1[t]:bv[1] && u = o2[t+1]:bv[1] && (fall u:bv[1] (u | i1[t]:bv[1])) = i1[t]:bv[1]))
+
 # Reads 16,385 steps on both sides of a step: a constant output meets it.
 reads_far_ahead_and_far_back_in_one_equation
 	right T

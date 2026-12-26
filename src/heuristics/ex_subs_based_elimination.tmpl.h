@@ -167,16 +167,13 @@ tref ex_subs_based_elimination(tref var, tref ex_clause)
 				<< " rejected, a binder in the clause would capture it";
 			return memo(ex_clause);
 		}
-		// Scope-aware replacement: skip quantifiers that bind var to avoid
-		// replacing their bound variable (variable capture prevention).
-		// The bound variable is compared as a subtree: its tref also
-		// carries the scope as its sibling.
+		// Below a quantifier that binds the same name, fex and fall too, var is
+		// another variable. With i1[t] written for the u of `fex u i1[t]` the
+		// quantifier would range over the input. The bound variable is compared
+		// as a subtree: its tref also carries the scope as its sibling.
 		auto query = [&var](tref n) -> bool {
-			if (is<node>(n, tau::wff_all) || is<node>(n, tau::wff_ex)) {
-				tref bound = tau::get(n).child(0);
-				if (tau::subtree_equals(bound, var)) return false;
-			}
-			return true;
+			return !is_logical_or_functional_quant<node>(n)
+				|| !tau::subtree_equals(tau::get(n).child(0), var);
 		};
 		auto replaced = rewriter::replace_if<node>(ex_clause, var, res, query);
 		LOG_DEBUG << "Existential eliminated by substituting its witness "
