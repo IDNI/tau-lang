@@ -3858,19 +3858,6 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	return r.with_value(bound);
 }
 
-/**
- * @brief Raw text of @p n's option_name node, or nullopt when @p n names no
- * option at all (the bare `get` form).
- */
-template <NodeType node>
-std::optional<std::string> option_name_str(
-	const typename tree<node>::traverser& n)
-{
-	auto o = n | tau_parser::option_name;
-	if (!o) return std::nullopt;
-	return o | tree<node>::traverser::string;
-}
-
 /// @brief Whether @p spec is an option of a REPL session: an option of the
 /// owners limits, solver, ltl, gc, run and ui, or of a BA of the pack. The options of
 /// the command line alone (global, cli) are not.
@@ -3915,111 +3902,61 @@ void repl_evaluator<BAs...>::refuse_option(const report& rep,
 	print_warning("hint: `" + name + "` " + option_takes(*spec));
 }
 
-/** @internal @copydoc repl_evaluator::print_option @endinternal */
+/** @internal @copydoc repl_evaluator::option_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::print_option(const std::string& name) {
-	auto text = idni::options().get_text(name);
-	if (!text.has_value()) {
-		refuse_option(text.report(), name);
-		return false;
-	}
-	out << name << ": " << text.value() << "\n";
-	return true;
-}
-
-/** @internal @copydoc repl_evaluator::get_cmd(const tt&) @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::get_cmd(const tt& n) {
-	if (auto name = option_name_str<node>(n)) {
-		print_option(*name);
-		return;
-	}
-	for (const auto& name : session_option_names<node>())
-		print_option(name);
-}
-
-/** @internal @copydoc repl_evaluator::set_cmd(const tt&) @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::set_cmd(const tt& n) {
-	auto name = option_name_str<node>(n);
-	auto ov = n | tau::option_value;
-	if (!name || !ov) { err << "Invalid value\n"; return; }
-	if (refuse_command_line_option(*name)) return;
-	const bool finite = ltl_finite_routing();
-	// the quotes stay, so set_text() reads a quoted text as a TGF string
-	auto set = idni::options().set_text(*name, ov | tt::string);
-	if (!set.has_value()) {
-		// a rejected API key is not echoed
-		redact_secret_option_values(set.report());
-		refuse_option(set.report(), *name);
-		return;
-	}
-	print_option(*name);
-	if (ltl_finite_routing() != finite) register_session_defs();
-}
-
-/** @internal @copydoc repl_evaluator::update_bool_opt_cmd(const tt&, const std::function<bool(bool&)>&) @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
-	const std::function<bool(bool&)>& update_fn)
-{
-	auto name = option_name_str<node>(n);
-	if (!name) return;
+void repl_evaluator<BAs...>::option_cmd(const tt& n, size_t kind) {
 	auto& repo = idni::options();
-	const auto spec = repo.find(*name);
+	auto print = [&](const std::string& name) {
+		auto text = repo.get_text(name);
+		if (!text.has_value()) return refuse_option(text.report(), name);
+		out << name << ": " << text.value() << "\n";
+	};
+	auto named = n | tau::option_name;
+	if (!named) {
+		if (kind == tau::get_cmd)
+			for (const auto& name : session_option_names<node>()) print(name);
+		else if (kind == tau::set_cmd) err << "Invalid value\n";
+		return;
+	}
+	const std::string name = named | tt::string;
+	if (kind == tau::get_cmd) return print(name);
+	const auto spec = repo.find(name);
+	if (spec && !is_session_option<node>(*spec))
+		return print_error(code::invalid_argument, "this option is read only when tau "
+			"starts: give it on the command line", {{label::name, name}});
+	if (kind == tau::set_cmd) {
+		auto value = n | tau::option_value;
+		if (!value) { err << "Invalid value\n"; return; }
+		const bool finite = ltl_finite_routing();
+		// Keep the quotes for the TGF string codec.
+		auto set = repo.set_text(name, value | tt::string);
+		if (!set.has_value()) {
+			redact_secret_option_values(set.report());
+			return refuse_option(set.report(), name);
+		}
+		print(name);
+		if (ltl_finite_routing() != finite) register_session_defs();
+		return;
+	}
 	if (!spec) {
 		report rep;
-		rep.error(code::not_found,
-			parser_strings::messages::option_not_found,
-			{{label::name, *name}});
-		refuse_option(rep, *name);
-		return;
+		rep.error(code::not_found, parser_strings::messages::option_not_found,
+			{{label::name, name}});
+		return refuse_option(rep, name);
 	}
-	if (refuse_command_line_option(*name)) return;
-	if (kind_of(*spec) != option_kind::flag) {
-		print_error(code::invalid_argument,
+	if (kind_of(*spec) != option_kind::flag)
+		return print_error(code::invalid_argument,
 			kind_of(*spec) == option_kind::numeric
-				? "This option takes a count, not a flag: use `set " + *name
-					+ " <n>`"
-				: "This option takes a value, not a flag: use `set " + *name
-					+ " <value>`",
-			{{label::name, *name}});
-		return;
-	}
-	bool v = std::get<bool>(repo.value(*name));
-	update_fn(v);
-	auto set = repo.set_text(*name, v ? "true" : "false");
-	if (!set.has_value()) {
-		set.report().print(err);
-		error = true;
-		return;
-	}
-	print_option(*name);
-}
-
-/** @internal @copydoc repl_evaluator::refuse_command_line_option @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::refuse_command_line_option(
-	const std::string& name)
-{
-	const auto spec = idni::options().find(name);
-	if (!spec || is_session_option<node>(*spec)) return false;
-	print_error(code::invalid_argument, "this option is read only when tau "
-		"starts: give it on the command line", {{label::name, name}});
-	return true;
-}
-
-/** @internal @copydoc repl_evaluator::update_charvar @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::update_charvar(bool value) {
-	api<node>::set_charvar(opt.charvar = value);
-	return value;
+				? "This option takes a count, not a flag: use `set " + name + " <n>`"
+				: "This option takes a value, not a flag: use `set " + name + " <value>`",
+			{{label::name, name}});
+	const bool on = kind == tau::enable_cmd
+		|| (kind == tau::toggle_cmd && !std::get<bool>(repo.value(name)));
+	auto set = repo.set_text(name, on ? "true" : "false");
+	if (set.has_value()) return print(name);
+	set.report().print(err);
+	error = true;
 }
 
 /** @internal @copydoc repl_evaluator::reject_unsupported_spec @endinternal */
@@ -4247,17 +4184,12 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		break;
 	case tau::help_cmd:           help_cmd(command); break;
 	case tau::version_cmd:        version_cmd(); break;
-	case tau::get_cmd:            get_cmd(command); break;
-	case tau::set_cmd:            set_cmd(command);
-					overflow_widening_guard(); break;
-	case tau::enable_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = true; });
-					overflow_widening_guard(); break;
-	case tau::disable_cmd:        update_bool_opt_cmd(command,
-					[](bool& b){ return b = false; });break;
-	case tau::toggle_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = !b; });
-					overflow_widening_guard(); break;
+	case tau::get_cmd: case tau::set_cmd: case tau::enable_cmd:
+	case tau::disable_cmd: case tau::toggle_cmd:
+		option_cmd(command, command_type);
+		if (command_type != tau::disable_cmd && command_type != tau::get_cmd)
+			overflow_widening_guard();
+		break;
 	case tau::overflow_cmd:       overflow_cmd(command); break;
 	case tau::rounding_cmd:       rounding_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
@@ -4418,7 +4350,7 @@ repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 	logging::set_filter(this->opt.severity);
 	if (this->opt.experimental) out << "\n!!! Experimental features "
 		"enabled (expect unstable behavior) !!!\n\n";
-	update_charvar(this->opt.charvar);
+	tau_api::set_charvar(this->opt.charvar);
 	definitions<node>::instance().as_typed = true; // register_session_defs
 	// console input streams resolve through the REPL cycle, never blocking
 	definitions<node>::instance().get_io_context()->console_input_factory =

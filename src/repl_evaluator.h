@@ -276,30 +276,13 @@ private:
 	void history_list_cmd();
 
 	// options
-	/// @brief Execute the `get` command @p n: print the option it names, or
-	/// every session option, sorted by name, when it names none.
-	void get_cmd(const tt& n);
-	/// @brief Execute the `set` command @p n: write the value text through
-	/// the option's codec and hook, then print the option's new value. An
-	/// option only the command line reads is an error.
-	void set_cmd(const tt& n);
-	/// @brief Execute the `enable`/`disable`/`toggle` command @p n with
-	/// @p update_fn, then print the option's new value. An option that is
-	/// no flag, or that only the command line reads, is an error.
-	void update_bool_opt_cmd(const tt& n,
-		const std::function<bool(bool&)>& update_fn);
-	/// @brief Print an error when @p name is an option only the command
-	/// line reads (an option of the executable alone, which
-	/// `is_session_option` rejects): a session cannot change it.
-	/// @return True when the option was refused.
-	bool refuse_command_line_option(const std::string& name);
+	/// @brief Read or update a session option through its codec and hook.
+	/// A bare get lists the session options. A flag command takes no value.
+	void option_cmd(const tt& n, size_t kind);
 	/// @brief Print @p rep, the refusal of the option @p name or of a value
 	/// for it, and what to write instead: the names like it, or what the
 	/// option takes and what it is.
 	void refuse_option(const report& rep, const std::string& name);
-	/// @brief Print `<name>: <value>` for the option @p name.
-	/// @return False, with the error printed, when no option has the name.
-	bool print_option(const std::string& name);
 	// substitution and instantiation of formulas
 	/// @brief Execute the `subst` command @p n: each bracket group of
 	/// match/replace pairs applies simultaneously to the previous group's
@@ -583,10 +566,6 @@ private:
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
-
-	/// @brief Set the charvar option and the library's to @p value.
-	/// @return @p value.
-	bool update_charvar(bool value);
 
 	/// @brief Bind the fields of `opt` to their options. A failure goes to
 	/// the error stream.
