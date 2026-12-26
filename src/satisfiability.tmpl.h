@@ -1524,15 +1524,8 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 	})) return p;
 	// every read is x[t], x[t-k] or x[k], none weak
 	const trefs io_vars = body.select_top(is_child<node, tau::io_var>);
-	for (tref v : io_vars) {
-		const auto& io = tau::get(v).is(tau::io_var)
-			? tau::get(v) : tau::get(v)[0];
-		const auto& off = io[1];
-		if (off.children_size() != 1) return p;
-		const auto& o = off[0];
-		if (!o.is_integer() && !o.is(tau::shift)
-			&& !o.is(tau::variable) && !o.is(tau::capture)) return p;
-	}
+	for (tref v : io_vars)
+		if (is_weak_read<node>(v) || is_io_ahead<node>(v)) return p;
 	// s: the step the always part is first asked at, as the step-by-step
 	// computation takes it (its lookback, at least the warm-up)
 	const int64_t s64 = int64_t{ start_time }

@@ -446,7 +446,6 @@ template <NodeType node>
 std::pair<int, int> compute_auto_continue_bounds(
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
-	using tau = tree<node>;
 	int lookback = 0, highest_initial_pos = 0;
 	for (auto& [atom_ref, prop] : atoms) {
 		if (atom_is_positional<node>(atom_ref)) {

@@ -2318,21 +2318,9 @@ tref past_scope(tref fm, bool some) {
 // is false for want of a step before.
 template <NodeType node>
 tref one_step_earlier(tref v) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(x)) continue;
-		const auto& io = tau::get(io_var_node<node>(x));
-		const auto& at = io[1][0];
-		const tref t = at.is(tau::shift) || at.is(tau::fwd_shift)
-			? at.first() : at.get();
-		trefs ch = tau::get(x).get_children();
-		ch[0] = tau::get(io.value, get_var_name_node<node>(x),
-			tau::get(tau::offset, trefs{ tau::get(tau::shift, t,
-				tau::get_num(size_t{ 1 })), tau::get(tau::weak_mark) }));
-		m[x] = tau::get(tau::get(x).value, ch);
-	}
-	return rewriter::replace<node>(v, m);
+	return with_reads<node>(v, [](tref x) { return is_io_initial<node>(x)
+		? nullptr : io_var_read_at<node>(x,
+			step_after<node>(time_of_read<node>(x), -1), true); });
 }
 
 // The term @p v one step later. Its latest relative read, at the current step
@@ -2345,28 +2333,13 @@ tref one_step_later(tref v) {
 	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>))
 		if (!is_io_initial<node>(x))
 			latest = std::max(latest, steps_ahead<node>(x));
-	subtree_map<node, tref> m;
-	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(x)) continue;
-		const auto& io = tau::get(io_var_node<node>(x));
-		const auto& at = io[1][0];
+	// a starred read that still lies before the current step keeps its star
+	return with_reads<node>(v, [latest](tref x) {
 		const int_t ahead = steps_ahead<node>(x);
-		const tref t = at.is(tau::shift) || at.is(tau::fwd_shift)
-			? at.first() : at.get();
-		trefs offset{ ahead >= 0
-			? tau::get(tau::fwd_shift, t,
-				tau::get_num(static_cast<size_t>(ahead + 1)))
-			: ahead == -1 ? t : tau::get(tau::shift, t,
-				tau::get_num(static_cast<size_t>(-ahead - 1))) };
-		// a starred read that still lies before the current step keeps its star
-		if (ahead == latest || (ahead < -1 && is_weak_read<node>(x)))
-			offset.push_back(tau::get(tau::weak_mark));
-		trefs ch = tau::get(x).get_children();
-		ch[0] = tau::get(io.value, get_var_name_node<node>(x),
-			tau::get(tau::offset, offset));
-		m[x] = tau::get(tau::get(x).value, ch);
-	}
-	return rewriter::replace<node>(v, m);
+		return is_io_initial<node>(x) ? nullptr : io_var_read_at<node>(x,
+			step_after<node>(time_of_read<node>(x), ahead + 1),
+			ahead == latest || (ahead < -1 && is_weak_read<node>(x)));
+	});
 }
 
 // The operands of the conjunction @p scope of a `G`, with @p some those of the
@@ -3865,9 +3838,8 @@ static bool reads_outside_trace(tref n, bool guards = true) {
 	using tau = tree<node>;
 	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
 		if (!guards && is_ltl_guard_stream(get_var_name<node>(v))) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		if (off.is(tau::fwd_shift)
-			|| (off.is_integer() && off.get_integer() > 0)) return true;
+		if (is_io_ahead<node>(v) || (is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) > 0)) return true;
 	}
 	return false;
 }
@@ -3976,15 +3948,9 @@ static int_t lookback_of_trace(tref v) {
 // `x[t-k]`).
 template <NodeType node>
 static tref strip_lookback_marks(tref n) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	for (tref o : tau::get(n).select_all(is<node, tau::offset>)) {
-		const auto& t = tau::get(o);
-		if (t.children_size() > 1 && t[1].is(tau::weak_mark)
-			&& t[0].is(tau::shift))
-			m[o] = tau::get(tau::offset, t.child(0));
-	}
-	return m.empty() ? n : rewriter::replace<node>(n, m);
+	return with_reads<node>(n, [](tref v) {
+		return !is_io_shift<node>(v) || !is_weak_read<node>(v) ? nullptr
+			: io_var_read_at<node>(v, step_of_read<node>(v)); });
 }
 
 // The conjunction `a <= b && b <= c` that the interval @p n, `a <= b <= c`,
@@ -4229,11 +4195,9 @@ static known_steps steps_known(tref n, bool value,
 	const trefs reads = t.select_top(is_child<node, tau::io_var>);
 	for (tref v : reads) {
 		if (!is_ltl_guard_stream(get_var_name<node>(v))) return known;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		if (off.is(tau::fwd_shift)) read.ahead = std::max(read.ahead,
-			get_payload_int<node>(off[1]));
-		else if (off.is_integer()) read.fixed = std::max(read.fixed,
-			static_cast<int_t>(off.get_integer()));
+		read.ahead = std::max(read.ahead, forward_offset<node>(v));
+		if (is_io_initial<node>(v)) read.fixed = std::max(read.fixed,
+			get_io_time_point<node>(v));
 	}
 	if (reads.empty()) return known;
 	// the value the comparison has where the hidden stream is 1
@@ -4506,9 +4470,9 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		needed s{ { ctx, "t" } };
 		for (tref v : of) {
 			if (is_ltl_guard_stream(get_var_name<node>(v))) continue;
-			const auto& off = tau::get(io_var_node<node>(v))[1][0];
 			const int_t back = lookback_of_trace<node>(v);
-			const bool before = off.is_integer() && off.get_integer() < 0;
+			const bool fixed = is_io_initial<node>(v),
+				before = fixed && get_io_time_point<node>(v) < 0;
 			const bool star = is_weak_read<node>(v);
 			known_steps k;
 			if (g.update && static_cast<size_t>(back) > zero_start_max_lookback)
@@ -4517,12 +4481,10 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 				k = steps_of_update<node>(v, *g.update, ctx == 2);
 			else if (back > 0) k.from = back;
 			else if (g.infinite) s.left = s.left || (star && before);
-			else if (off.is(tau::fwd_shift))
-				k.ahead = get_payload_int<node>(off[1]);
-			else if (off.is_integer() && !before)
-				k.fixed = static_cast<int_t>(off.get_integer());
-			if (off.is(tau::shift) || off.is(tau::fwd_shift))
-				s.at.time = get_var_name<node>(off.first());
+			else if (!fixed) k.ahead = forward_offset<node>(v);
+			else if (!before) k.fixed = get_io_time_point<node>(v);
+			if (is_io_shift<node>(v) || is_io_ahead<node>(v))
+				s.at.time = get_var_name<node>(time_of_read<node>(v));
 			(star ? s.starred : s.plain).also(k);
 			k.but_for(known);
 			if (!star && !k.none()) s.lacking.push_back(v);
@@ -4571,12 +4533,11 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 
 	// names the read @p v of the comparison @p c, which can lack its step
 	auto warn = [&r](tref v, tref c) {
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const std::string why = off.is(tau::fwd_shift)
+		const std::string why = is_io_ahead<node>(v)
 			? "reads past the end of a finite trace at its last steps, where "
 				"the comparison is false; a starred read (x[t+k*]) is true "
 				"there"
-			: off.is_integer()
+			: is_io_initial<node>(v)
 			? "reads a step a shorter finite trace does not have, where the "
 				"comparison is false; a starred read (x[k*]) is true there"
 			: "reads before step 0 at its first steps, where the comparison "
@@ -5818,11 +5779,9 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto is_lookback = [finite](tref v) {
-		return !finite && tau::get(v)[1][0].is(tau::shift); };
+		return !finite && is_io_shift<node>(v); };
 	auto is_negative = [](tref v) {
-		const auto& off = tau::get(v)[1][0];
-		return off.is_integer() && off.get_integer() < 0;
-	};
+		return is_io_initial<node>(v) && get_io_time_point<node>(v) < 0; };
 	bool any = false;
 	for (tref v : tau::get(fm).select_all(is<node, tau::io_var>))
 		if (is_weak_read<node>(v) && (is_lookback(v) || is_negative(v))) {
@@ -5852,7 +5811,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 			const std::string name = get_var_name<node>(v);
 			if (name.empty() || name[0] == '_' || name.starts_with("o__")
 				|| name.starts_with("w_ps")) continue;
-			k = std::max(k, get_payload_int<node>(tau::get(v)[1][0][1]));
+			k = std::max(k, get_io_shift<node>(v));
 		}
 		return k;
 	};
@@ -5910,7 +5869,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 				if (!is_weak_read<node>(v)) continue;
 				if (is_negative(v)) { refused = v; return; }
 				if (!is_lookback(v)) continue;
-				if (get_payload_int<node>(tau::get(v)[1][0][1]) > have)
+				if (get_io_shift<node>(v) > have)
 				{
 					refused = v;
 					return;
@@ -6115,9 +6074,7 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const int_t j = off.is(tau::shift) ? -get_io_shift<node>(v)
-			: forward_offset<node>(v);
+		const int_t j = steps_ahead<node>(v);
 		if (u + j < 0 && mark) {
 			const size_t type = tau::get(v).get_ba_type();
 			const std::string name = std::string(zero_open_mark_prefix)
@@ -7475,9 +7432,7 @@ static tref bare_reads_at_zero(tref n) {
 	auto fixed = [&before](tref v) -> tref {
 		if (!is_child<node, tau::io_var>(v) || is_io_initial<node>(v))
 			return v;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const int_t j = off.is(tau::shift) ? -get_io_shift<node>(v)
-			: forward_offset<node>(v);
+		const int_t j = steps_ahead<node>(v);
 		if (j < 0) before = true;
 		return j < 0 ? v : io_var_read_at<node>(v, tau::get_integer(j));
 	};

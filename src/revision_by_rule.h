@@ -198,10 +198,11 @@ tref fixed_steps_on_clock(tref body, const int_t start, tref beside) {
 		const int_t last = get_max_initial<node>(reads);
 		if (last < start) continue;
 		subtree_map<node, tref> on_clock;
-		for (tref v : reads) on_clock.emplace(v, io_var_read_before<node>(v,
-			pwr_time_of<node>(beside, v), last - get_io_time_point<node>(v)));
+		for (tref v : reads) on_clock.emplace(v, io_var_read_at<node>(v,
+			step_after<node>(pwr_time_of<node>(beside, v),
+				get_io_time_point<node>(v) - last)));
 		tref at_last = tau::build_wff_ctn_eq(
-			tau::get(tau::ctnvar, relative_time_var<node>(beside)),
+			tau::get(tau::ctnvar, relative_time_variable<node>(beside)),
 			tau::get_num(static_cast<uint64_t>(last)));
 		stated.back() = build_wff_or<node>(build_wff_neg<node>(at_last),
 			rewriter::replace<node>(c, on_clock));
@@ -266,15 +267,14 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 	auto implies = [](tref a, tref b) {
 		auto i = is_nso_impl<node>(a, b);
 		return i.has_value() && i.value(); };
-	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
+	tref tv = tau::get(tau::ctnvar, relative_time_variable<node>(
 		build_wff_and<node>(body, update)));
 	auto reads_ahead = [&](tref fm) {
 		return std::ranges::any_of(tau::get(fm).select_top(
 			is_child<node, tau::io_var>), [&](tref v) {
 				if (is_io_initial<node>(v))
 					return get_io_time_point<node>(v) >= start;
-				return tau::get(tau::get(v).child(0))[1][0]
-					.is(tau::fwd_shift); });
+				return is_io_ahead<node>(v); });
 	};
 	std::map<std::string, rules_given_way> given;
 	tref revised = tau::_T();

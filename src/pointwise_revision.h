@@ -146,25 +146,6 @@ bool pinned_steps(tref fm, std::set<int_t>& steps) {
 	return !steps.empty();
 }
 
-/**
- * @brief The name of the time variable of the first relative stream read
- * in @p fm, `t` when it reads fixed steps only.
- * @tparam node Tree node type.
- * @param fm Formula to inspect.
- * @return The time variable name.
- */
-template <NodeType node>
-std::string relative_time_var(tref fm) {
-	using tau = tree<node>;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(tau::get(v).child(0))[1][0];
-		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		return get_var_name<node>(shifted ? off.first() : off.get());
-	}
-	return "t";
-}
-
 // ---------------------------------------------------------------------------
 // Role decomposition: invariant side vs commitment side
 // ---------------------------------------------------------------------------
@@ -508,9 +489,7 @@ tref pwr_time_of(tref body, tref v) {
 	tref any = nullptr;
 	for (tref x : tau::get(body).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(x)) continue;
-		const auto& off = tau::get(io_var_node<node>(x))[1][0];
-		tref tv = off.is(tau::shift) || off.is(tau::fwd_shift)
-			? off.first() : off.get();
+		tref tv = time_of_read<node>(x);
 		if (get_var_name<node>(x) == get_var_name<node>(v)) return tv;
 		if (!any) any = tv;
 	}
@@ -555,7 +534,7 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
 				pwr_time_of<node>(body, v)));
 		tref asked = rewriter::replace<node>(c, now);
 		c = build_wff_or<node>(tau::build_wff_ctn_neq(
-			tau::get(tau::ctnvar, relative_time_var<node>(asked)),
+			tau::get(tau::ctnvar, relative_time_variable<node>(asked)),
 			tau::get_num(static_cast<uint64_t>(last))), asked);
 		changed = true;
 	}
@@ -628,7 +607,7 @@ result<tref> pwr_free_where_named(tref written, tref update,
 		cut(static_cast<size_t>(p) + 1);
 	cuts.insert(start_time);
 
-	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
+	tref tv = tau::get(tau::ctnvar, relative_time_variable<node>(
 		build_wff_and<node>(body, update)));
 	auto num = [](int_t k) {
 		return tau::get_num(static_cast<uint64_t>(k)); };
@@ -1027,7 +1006,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		std::set<int_t> pinned;
 		if (pinned_steps<node>(psi, pinned)) {
 			tref inner_phi = tau::get(phi)[0].first();
-			const std::string tv = relative_time_var<node>(inner_phi);
+			const std::string tv = relative_time_variable<node>(inner_phi);
 			tref freed = inner_phi;
 			for (int_t k : pinned)
 				freed = build_wff_or<node>(freed,

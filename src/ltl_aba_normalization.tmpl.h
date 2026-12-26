@@ -2094,13 +2094,9 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	// of a stream gives its side in a text, and in the specification of the
 	// environment an input of the system is an output
 	auto on_side_of = [](tref v, tref x) {
-		const std::string& name = get_var_name<node>(v);
-		subtree_map<node, tref> m;
-		for (tref w : tau::get(x).select_top(is_child<node, tau::io_var>))
-			if (get_var_name<node>(w) == name)
-				m[w] = io_var_read_at<node>(v,
-					tau::get(io_var_node<node>(w))[1].first());
-		return m.empty() ? x : rewriter::replace<node>(x, m);
+		return with_reads<node>(x, [v](tref w) {
+			return get_var_name<node>(w) != get_var_name<node>(v) ? nullptr
+				: io_var_read_at<node>(v, step_of_read<node>(w)); });
 	};
 	// the variable node of a term holding one stream variable, read as
 	// written: a term is not shifted, a formula is

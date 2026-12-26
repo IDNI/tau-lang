@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string>
@@ -50,6 +51,13 @@ template <NodeType node>
 bool is_io_shift(tref io_var) {
 	using tau = tree<node>;
 	return tau::get(io_var_node<node>(io_var))[1][0].is(tau::shift);
+}
+
+/** @brief True iff @p io_var's offset is a shift of the form t+N. */
+template <NodeType node>
+bool is_io_ahead(tref io_var) {
+	using tau = tree<node>;
+	return tau::get(io_var_node<node>(io_var))[1][0].is(tau::fwd_shift);
 }
 
 /**
@@ -107,24 +115,21 @@ static int_t forward_offset(tref v) {
 // step is, negative for a step back.
 template <NodeType node>
 int_t steps_ahead(tref x) {
-	using tau = tree<node>;
-	const auto& at = tau::get(io_var_node<node>(x))[1][0];
-	return at.is(tau::fwd_shift) ? static_cast<int_t>(at[1].get_num())
-		: -get_io_var_shift<node>(x);
+	return forward_offset<node>(x) - get_io_var_shift<node>(x);
 }
 
-// The time variable of the first relative io variable of `part`, `t` when
-// it reads fixed positions only.
+// The step of the read @p v as its offset holds it (io_var_read_at).
 template <NodeType node>
-static std::string relative_time_variable(tref part) {
-	using tau = tree<node>;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		return get_var_name<node>(shifted ? off.first() : off.get());
-	}
-	return "t";
+static tref step_of_read(tref v) {
+	return tree<node>::get(io_var_node<node>(v))[1].first();
+}
+
+// The time variable that the read @p v at a relative step counts from.
+template <NodeType node>
+static tref time_of_read(tref v) {
+	const tref at = step_of_read<node>(v);
+	return is_io_shift<node>(v) || is_io_ahead<node>(v)
+		? tree<node>::get(at).first() : at;
 }
 
 // The time variable of the first of @p rules that reads a stream at the step.
@@ -132,12 +137,17 @@ template <NodeType node>
 tref time_variable_of(const trefs& rules) {
 	using tau = tree<node>;
 	for (tref f : rules)
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-			if (is_io_initial<node>(v)) continue;
-			const auto& at = tau::get(io_var_node<node>(v))[1][0];
-			return at.is(tau::shift) ? at.first() : at.get();
-		}
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v)) return time_of_read<node>(v);
 	return nullptr;
+}
+
+// The time variable of the first relative io variable of `part`, `t` when
+// it reads fixed positions only.
+template <NodeType node>
+static std::string relative_time_variable(tref part) {
+	tref time = time_variable_of<node>(trefs{ part });
+	return time ? get_var_name<node>(time) : "t";
 }
 
 // Whether the io variable @p io_var is read weakly, `x[t+k*]`, `x[t-k*]` or
@@ -158,21 +168,23 @@ static bool is_weak_read(tref io_var) {
 // keeps the type written on it too, a child of its own until the types are
 // inferred: the body of a constant is shifted before that.
 template <NodeType node>
-static tref io_var_read_at(tref v, tref at) {
+static tref io_var_read_at(tref v, tref at, const bool weak = false) {
 	using tau = tree<node>;
 	const auto& io = tau::get(io_var_node<node>(v));
 	trefs ch = tau::get(v).get_children();
 	ch[0] = tau::get(io.value, get_var_name_node<node>(v),
-		tau::get(tau::offset, at));
+		weak ? tau::get(tau::offset, trefs{ at, tau::get(tau::weak_mark) })
+			: tau::get(tau::offset, at));
 	return tau::get(tau::get(v).value, ch);
 }
 
-// The io variable `v` read @p back steps before the time variable @p time.
+// The step @p ahead steps after the one of the time variable @p time, before it when
+// @p ahead is negative, as the offset of an io variable holds it (io_var_read_at).
 template <NodeType node>
-static tref io_var_read_before(tref v, tref time, const int_t back) {
+static tref step_after(tref time, const int_t ahead) {
 	using tau = tree<node>;
-	return io_var_read_at<node>(v, back == 0 ? time : tau::get(tau::shift,
-		time, tau::get_num(static_cast<size_t>(back))));
+	return ahead == 0 ? time : tau::get(ahead > 0 ? tau::fwd_shift : tau::shift,
+		time, tau::get_num(static_cast<size_t>(std::abs(ahead))));
 }
 
 /**
@@ -499,10 +511,8 @@ tref delay_part(tref part, int_t delta) {
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		m[v] = io_var_read_before<node>(v, shifted ? off.first() : off.get(),
-			get_io_var_shift<node>(v) - forward_offset<node>(v) + delta);
+		m[v] = io_var_read_at<node>(v, step_after<node>(
+			time_of_read<node>(v), steps_ahead<node>(v) - delta));
 	}
 	constraints_later<node>(part, delta, m);
 	return m.empty() ? part : rewriter::replace<node>(part, m);

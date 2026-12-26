@@ -144,7 +144,7 @@ result<rules_given_way> rules_given_way_to(tref rules, tref update,
 	}
 	const trefs all{ rules, update };
 	const std::set<int_t> stretches = constraint_stretches<node>(all, start);
-	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(
+	tref tv = tau::get(tau::ctnvar, relative_time_variable<node>(
 		build_wff_and<node>(all)));
 	bool everywhere = true, somewhere = false;
 	tref where = tau::_F();

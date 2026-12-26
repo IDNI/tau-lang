@@ -122,7 +122,7 @@ private:
 		if (!back) return tau::build_wff_since(x.a, x.b);
 		auto before = [&](tref f) { return shift_time_constraints<node>(
 			shift_io_vars<node>(f, -back), back); };
-		const tref t = tau::get(tau::ctnvar, relative_time_var<node>(x.is(0)));
+		const tref t = tau::get(tau::ctnvar, relative_time_variable<node>(x.is(0)));
 		return tau::build_wff_since(before(x.a), build_wff_and<node>(
 			tau::build_wff_ctn_gt(t, tau::get_num(static_cast<uint64_t>(start))),
 			before(x.b)));

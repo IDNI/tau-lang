@@ -2461,19 +2461,9 @@ bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 template <NodeType node>
 tref read_by_other_player(tref v, int_t later) {
 	using tau = tree<node>;
-	const auto& at = tau::get(io_var_node<node>(v))[1][0];
-	tref offset;
-	if (is_io_initial<node>(v))
-		offset = tau::get_integer(get_io_time_point<node>(v) + later);
-	else {
-		const bool shifted = at.is(tau::shift) || at.is(tau::fwd_shift);
-		const tref t = shifted ? at.first() : at.get();
-		const int_t k = forward_offset<node>(v)
-			- get_io_var_shift<node>(v) + later;
-		offset = k == 0 ? t : tau::get(k > 0 ? tau::fwd_shift
-			: tau::shift, t, tau::get_num(
-				static_cast<size_t>(k > 0 ? k : -k)));
-	}
+	const tref offset = is_io_initial<node>(v)
+		? tau::get_integer(get_io_time_point<node>(v) + later)
+		: step_after<node>(time_of_read<node>(v), steps_ahead<node>(v) + later);
 	return tau::trim(build_io_var_at<node>(is_input_stream<node>(v)
 			? node::output_variable() : node::input_variable(),
 		build_var_name<node>(get_var_name<node>(v)), offset,

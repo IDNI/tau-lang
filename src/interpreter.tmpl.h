@@ -7053,14 +7053,7 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 			tau::get(st).child_is(tau::wff_always) ? tau::trim2(st) : st,
 			conjuncts);
 	// the time variable of the reads beside it, as streams are compared as trees
-	tref tv = nullptr;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		tv = off.is(tau::shift) || off.is(tau::fwd_shift)
-			? off.first() : off.get();
-		break;
-	}
+	tref tv = time_variable_of<node>(trefs{ fm });
 	if (!tv) tv = build_variable<node>("t", untyped_type_id<node>());
 	for (tref& c : conjuncts) {
 		subtree_map<node, tref> values;
@@ -7081,8 +7074,8 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 			is_child<node, tau::io_var>);
 		const int_t last = get_max_initial<node>(reads);
 		subtree_map<node, tref> back;
-		for (tref v : reads) back.emplace(v, io_var_read_before<node>(v, tv,
-			last - get_io_time_point<node>(v)));
+		for (tref v : reads) back.emplace(v, io_var_read_at<node>(v,
+			step_after<node>(tv, get_io_time_point<node>(v) - last)));
 		c = build_wff_or<node>(tau::build_wff_ctn_neq(
 			tau::get(tau::ctnvar, get_var_name<node>(tv)),
 			tau::get_num(static_cast<uint64_t>(last))),
@@ -9985,8 +9978,7 @@ result<typename interpreter<node>::update_plan>
 		for (tref v : tau::get(fm).select_all(
 			is_child<node, tau::io_var>))
 		{
-			if (tau::get(v).find_top(is<node, tau::fwd_shift>))
-				ahead = true;
+			ahead = ahead || is_io_ahead<node>(v);
 			names.insert(get_var_name<node>(v));
 			if (tau::get(v).is_input_variable())
 				inputs.insert(get_var_name<node>(v));
@@ -11414,14 +11406,12 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 	// stays as it is, and one with a time constraint on a variable of another name.
 	auto reads_ahead = [](tref fm) {
 		return std::ranges::any_of(tau::get(fm).select_top(
-			is_child<node, tau::io_var>), [](tref v) {
-				return tau::get(io_var_node<node>(v))[1][0].is(
-					tau::fwd_shift); }); };
+			is_child<node, tau::io_var>), is_io_ahead<node>); };
 	tref time = nullptr;
 	auto at_one_time = [&](tref fm) {
 		if (reads_ahead(fm)) return fm;
 		if (!time) time = time_variable_of<node>(trefs{ fm });
-		if (!time || (relative_time_var<node>(fm) != get_var_name<node>(time)
+		if (!time || (relative_time_variable<node>(fm) != get_var_name<node>(time)
 			&& tau::get(fm).find_top(is<node, tau::ctnvar>))) return fm;
 		return read_at_time<node>(fm, time);
 	};

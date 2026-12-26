@@ -207,8 +207,8 @@ template <NodeType node>
 tref read_at_time(tref fm, tref time) {
 	fm = shift_io_vars<node>(fm, 0);
 	return !time ? fm : with_reads<node>(fm, [&](tref v) {
-		return is_io_initial<node>(v) ? nullptr : io_var_read_before<node>(v,
-			time, get_io_var_shift<node>(v)); });
+		return is_io_initial<node>(v) ? nullptr : io_var_read_at<node>(v,
+			step_after<node>(time, steps_ahead<node>(v))); });
 }
 
 /// The body of the always statement that asks @p asks from step @p start on.
@@ -218,7 +218,7 @@ tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
 	if (asks.size() == 1) return asks[0].asks;
 	trefs all;
 	for (const auto& x : asks) all.push_back(x.asks);
-	const tref t = tau::get(tau::ctnvar, relative_time_var<node>(
+	const tref t = tau::get(tau::ctnvar, relative_time_variable<node>(
 		build_wff_and<node>(all)));
 	all.clear();
 	for (const auto& x : asks) {
