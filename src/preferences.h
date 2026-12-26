@@ -81,7 +81,7 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 	// candidate comes back unrealizable or undecided: no preference can be
 	// blamed for that when the spec is unrealizable without any. A spec
 	// whose normal form is F is unrealizable at once; another is decided
-	// by the entry the candidates are decided with (decide_realizable).
+	// by the entry the candidates are decided with (realizable).
 	std::optional<std::optional<bool>> spec_alone;
 	auto spec_is_unrealizable = [&]() {
 		if (!spec_alone) {
@@ -89,7 +89,7 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 				idni::diagnostics::result<bool> r;
 				TAU_TRY(tref nf, normalizer<node>(spec));
 				if (tau::get(nf).equals_F()) return r.with_value(false);
-				TAU_TRY(bool real, api<node>::decide_realizable(spec));
+				TAU_TRY(bool real, api<node>::realizable(spec));
 				return r.with_value(real);
 			}();
 			spec_alone = v.has_value()
@@ -152,7 +152,7 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 		// normalization) and the same
 		// fallbacks (the satisfiability of a formula that reads no
 		// input), not the bare LTL(ABA) pipeline on its normal form.
-		auto verdict = api<node>::decide_realizable(candidate);
+		auto verdict = api<node>::realizable(candidate);
 		const std::optional<bool> decided = verdict.has_value()
 			? std::optional<bool>(verdict.value()) : std::nullopt;
 		cand.append(std::move(verdict).report());

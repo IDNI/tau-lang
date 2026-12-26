@@ -413,19 +413,31 @@ result<tref> api<node>::parse_as_written(const std::string& expr, bool check_tim
 	return r.with_assert_check_value(parsed);
 }
 
-// Each decision on text below reads its input in a definitions_scope: the
-// question types no stream for the specifications given after it.
+template <NodeType node>
+template <typename F>
+result<bool> api<node>::verdict_of_text(const std::string& expr, bool validity,
+	F&& decide)
+{
+	return with_budget<node>([&] {
+		definitions_scope<node> session;
+		const auto facts = validity ? tau::facts_place::premise
+			: tau::facts_place::conjunct;
+		return verdict_from_zero<node>(validity, [&] {
+			return parse_as_written(expr, true, facts).and_then(
+				[](tref e) { return decision_input<node>(e, true); });
+		}, [&]() -> tref {
+			auto typed = parse_as_written(expr, false, facts);
+			return typed.has_value() ? typed.value() : nullptr;
+		}, decide);
+	});
+}
 
 template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::conjunct).and_then([](tref e) {
-			auto r = realizable(e);
-			add_overflow_warnings(e, r);
-			return r;
-		});
+	return verdict_of_text(expr, false, [](tref e) {
+		auto r = realizable(e, true);
+		add_overflow_warnings(e, r);
+		return r;
 	});
 }
 
@@ -471,66 +483,35 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 
 template <NodeType node>
 result<bool> api<node>::unrealizable(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::conjunct).and_then([](tref e) {
-			auto r = realizable(e);
-			add_overflow_warnings(e, r);
-			if (r.has_value()) r = !r.value();
-			return r;
-		});
-	});
+	auto r = realizable(expr);
+	if (r.has_value()) r = !r.value();
+	return r;
 }
 
 template <NodeType node>
 result<bool> api<node>::sat(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::conjunct).and_then(
-			[](tref e) { return sat(e); });
-	});
+	return verdict_of_text(expr, false,
+		[](tref e) { return sat(e, true); });
 }
 
 template <NodeType node>
 result<bool> api<node>::unsat(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		return parse_as_written(expr, true,
-			tau::facts_place::conjunct).and_then(
-			[](tref e) { return unsat(e); });
-	});
+	auto r = sat(expr);
+	if (r.has_value()) r = !r.value();
+	return r;
 }
 
 template <NodeType node>
 result<bool> api<node>::valid(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		auto read = [&expr] {
-			const validity_asked_scope asked;
-			return parse_as_written(expr, true,
-				tau::facts_place::premise);
-		}();
-		return std::move(read).and_then(
-			[](tref e) { return valid(e); });
-	});
+	return verdict_of_text(expr, true,
+		[](tref e) { return valid(e, true); });
 }
 
 template <NodeType node>
 result<bool> api<node>::valid_spec(const std::string& expr) {
-	return with_budget<node>([&] {
-		definitions_scope<node> session;
-		auto read = [&expr] {
-			const validity_asked_scope asked;
-			return parse_as_written(expr, true,
-				tau::facts_place::premise);
-		}();
-		return std::move(read).and_then(
-			[](tref e) { return valid_spec(e); });
-	});
+	return verdict_of_text(expr, true,
+		[](tref e) { return valid_spec(e, true); });
 }
-
 
 template <NodeType node>
 result<std::vector<std::string>> api<node>::unsat_core(
@@ -539,8 +520,10 @@ result<std::vector<std::string>> api<node>::unsat_core(
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
 		return get_spec(spec, true, true,
-			tau::facts_place::conjunct).and_then([&](tref e) {
-			return unsat_core(e, realizability);
+			tau::facts_place::conjunct).and_then([](tref e) {
+			return decision_input<node>(e, true);
+		}).and_then([&](tref e) {
+			return unsat_core(e, realizability, true);
 		}).transform([](const trefs& core) {
 			// each conjunct reads back with its types: a renamed bound
 			// variable has none in the text otherwise, and `ex b1 b1 != 0

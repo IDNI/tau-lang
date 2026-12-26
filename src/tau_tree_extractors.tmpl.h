@@ -7117,17 +7117,19 @@ static result<void> first_steps_can_be_written(tref c, int_t k) {
 		{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 }
 
-// A run can check a missing comparison on the whole formula, like a
-// verdict. It must still keep the outputs and revisable rules of a run.
-inline thread_local bool marking_run = false;
+// Who bounds the comparisons left open before step 0 in a formula that stands under no
+// command: nobody, a verdict, or a run, which must still keep the outputs and the
+// revisable rules.
+enum class marking { none, verdict, run };
+inline thread_local marking marked_for = marking::none;
 
-struct marking_run_scope {
-	const bool previous;
-	explicit marking_run_scope(bool on = true)
-		: previous(std::exchange(marking_run, on)) {}
-	~marking_run_scope() { marking_run = previous; }
-	marking_run_scope(const marking_run_scope&) = delete;
-	marking_run_scope& operator=(const marking_run_scope&) = delete;
+struct marking_scope {
+	const marking previous;
+	explicit marking_scope(marking by)
+		: previous(std::exchange(marked_for, by)) {}
+	~marking_scope() { marked_for = previous; }
+	marking_scope(const marking_scope&) = delete;
+	marking_scope& operator=(const marking_scope&) = delete;
 };
 
 // Whether @p m, without temporal operators, says the same at the steps before @p k
@@ -7226,8 +7228,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// update of a run overrules a rule at one step alone, where `φ W F` would
 	// end for good. So the p of `always (p && q)` without such an operator stays
 	// an always statement.
-	if (((mark && !marking_run) || reads_before_start_are_past) && !under_or
-		&& is_op(o, tau::wff_always) && !b && zero_lookback<node>(c) == 0)
+	if (((mark && marked_for != marking::run) || reads_before_start_are_past)
+		&& !under_or && is_op(o, tau::wff_always) && !b
+		&& zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
 		trefs plain, nested;
@@ -7246,8 +7249,10 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// The statement is met by its first steps and asks nothing more. A run still plays
 	// the outputs that it names.
 	auto met = [&] {
+		if (under_or || (mark && marked_for != marking::run))
+			return tau::_T();
 		std::set<std::string> names;
-		if ((!mark || marking_run) && !under_or) for (tref v : tau::get(c)
+		for (tref v : tau::get(c)
 			.select_top(is_child<node, tau::io_var>))
 		{
 			const std::string& name = get_var_name<node>(v);
@@ -8063,7 +8068,8 @@ result<tref> shift_forward_references(tref fm) {
 			for (tref a : input_specifications<node>(f)) if (!finite)
 				for (tref w : top_formulas<node>(a)) {
 					out.insert(w);
-					if (marked && marking_run) marked->insert(w);
+					if (marked && marked_for != marking::none)
+						marked->insert(w);
 				}
 			return out;
 		}
@@ -8139,7 +8145,7 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			subtree_map<node, tref> m;
 			for (tref w : zero) {
-				const marking_run_scope run(marking_run || played.contains(w));
+				const marking_scope by(played.contains(w) ? marking::run : marked_for);
 				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
 					marked.contains(w)));
 				over_infinite.insert(z);
@@ -8213,7 +8219,7 @@ result<tref> shift_forward_references(tref fm) {
 		tref z = w;
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
-			const marking_run_scope run(marking_run || played.contains(w));
+			const marking_scope by(played.contains(w) ? marking::run : marked_for);
 			const bool mark = marked.contains(w);
 			const size_t written = zero_open_marks.size();
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));

@@ -648,13 +648,12 @@ result<bit_game> bit_game_of(tref fm) {
 // An error unless `realizable` gives, on the specification as written
 // (@p written), the verdict ltlsynt gave on the bit game. The verdict is
 // asked of the specification as written, not of the prepared formula of the
-// game: that formula holds internal streams (the warm-up of a clause that
-// keeps its later start), which the self-check of a realizable verdict
-// refuses in a specification.
+// game, which can hold streams of Tau's own: the self-check of a realizable
+// verdict refuses those in a specification.
 template <NodeType node>
 result<bool> same_verdict(tref written, bool realizable) {
 	result<bool> r;
-	TAU_TRY(bool tau_real, api<node>::realizable(written));
+	TAU_TRY(bool tau_real, api<node>::realizable(written, true));
 	if (tau_real != realizable)
 		return r.with_error(code::internal_error,
 			"the AIGER export and `realizable` disagree on this "

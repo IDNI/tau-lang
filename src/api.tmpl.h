@@ -2424,8 +2424,16 @@ result<tref> api<node>::realizability_target(tref fm) {
 	});
 }
 
+// The verdict of @p decide on @p fm, a formula, a specification or a term of type tau.
+// Unless it is @p started, its statements are started at step 0 first and its reads before
+// it are bounded, as those of a text are at the prompt (verdict_from_zero).
+template <NodeType node, typename F>
+result<bool> verdict_of_tree(tref fm, bool started, bool validity, F&& decide);
 template <NodeType node>
-result<bool> api<node>::realizable(tref fm) {
+result<tref> decision_input(tref spec, bool started);
+
+template <NodeType node>
+result<bool> api<node>::realizable(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// The user's input, checked here once: a specification `run`
@@ -2434,7 +2442,8 @@ result<bool> api<node>::realizable(tref fm) {
 		// the question whether `run` can execute it, and no program of it
 		// exists to check a T on. What is decided is Tau's from here on.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, true));
-		auto v = r.merge_take(decide_realizable(fm));
+		auto v = r.merge_take(verdict_of_tree<node>(fm, started, false,
+			[](tref e) { return decide_realizable(e); }));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
@@ -3628,20 +3637,20 @@ result<bool> api<node>::program_set_realizable(
 }
 
 template <NodeType node>
-result<bool> api<node>::unrealizable(tref fm) {
+result<bool> api<node>::unrealizable(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// AP1-11: null input is invalid, not "unrealizable".
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto real, realizable(fm));
+		TAU_TRY(auto real, realizable(fm, started));
 		return r.with_assert_check_value(!real);
 	});
 }
 
 template <NodeType node>
-result<bool> api<node>::sat(tref fm) {
+result<bool> api<node>::sat(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, as -, &&& and ||| over specifications give
@@ -3651,12 +3660,13 @@ result<bool> api<node>::sat(tref fm) {
 		if (tref set = spec_tau_term_main<node>(fm); set
 			&& tau::get(set).is(tau::bf)
 			&& is_tau_type<node>(tau::get(set).get_ba_type()))
-			return realizable(fm);
+			return realizable(fm, started);
 		// The user's input, checked here once: a stream name `run` refuses
 		// as the user's error is refused with the same error, and so is a
 		// free variable (README "Variables and uninterpreted constants").
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto v = r.merge_take(decide_sat(fm));
+		auto v = r.merge_take(verdict_of_tree<node>(fm, started, false,
+			[](tref e) { return decide_sat(e); }));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
@@ -3799,7 +3809,7 @@ result<bool> api<node>::sat_prepared(tref fm) {
 }
 
 template <NodeType node>
-result<bool> api<node>::unsat(tref fm) {
+result<bool> api<node>::unsat(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// AP1-11: null input is invalid, not "unsatisfiable" (see
@@ -3807,7 +3817,7 @@ result<bool> api<node>::unsat(tref fm) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto s, sat(fm));
+		TAU_TRY(auto s, sat(fm, started));
 		return r.with_assert_check_value(!s);
 	});
 }
@@ -3839,7 +3849,7 @@ void collect_core_conjuncts(tref fm, trefs& out) {
 }
 
 template <NodeType node>
-result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
+result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 	return with_budget<node>([&] {
 		result<trefs> r;
 		if (!fm) return r.with_assert_check_error(
@@ -3905,6 +3915,9 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			return r.with_assert_check_value(std::move(ops));
 		}
 		const tref as_given = fm;
+		// A read before step 0 that is left open is refused here: the parts
+		// are asked one by one, and it can matter to one and not to another.
+		if (!started) { TAU_TRY(fm, decision_input<node>(fm, false)); }
 		// The parts are those of the formula as written. Definitions are
 		// matched on the folded spec, so a main formula that calls one
 		// is read folded.
@@ -3984,7 +3997,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 }
 
 template <NodeType node>
-result<bool> api<node>::valid(tref fm) {
+result<bool> api<node>::valid(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, a set of programs (sat above): valid asks
@@ -4000,26 +4013,31 @@ result<bool> api<node>::valid(tref fm) {
 		// `run` refuses as the user's error is refused, and a free
 		// variable, as sat refuses them.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		TAU_TRY(auto simplified, simplify_as_written(fm));
-		{
-			use_hooks_guard<node> hooks_off(false);
-			fm = flatten_always_conjuncts<node>(simplified);
-		}
-		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
-		}
-		TAU_TRY(auto vs, decide_valid(fm));
-		return r.with_assert_check_value(vs);
+		auto decide = [](tref e) {
+			result<bool> r;
+			TAU_TRY(auto simplified, simplify_as_written(e));
+			{
+				use_hooks_guard<node> hooks_off(false);
+				e = flatten_always_conjuncts<node>(simplified);
+			}
+			if (!e) return r.with_assert_check_error(
+				code::invalid_argument, no_formula_message<node>(e));
+			TAU_TRY(auto vs, decide_valid(e));
+			return r.with_assert_check_value(vs);
+		};
+		TAU_TRY(bool v, verdict_of_tree<node>(fm, started, true, decide));
+		return r.with_assert_check_value(v);
 	});
 }
 
 template <NodeType node>
-result<bool> api<node>::valid_spec(tref fm) {
+result<bool> api<node>::valid_spec(tref fm, bool started) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// the user's input, checked as valid() checks it
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		TAU_TRY(auto vs, decide_valid(fm));
+		TAU_TRY(auto vs, verdict_of_tree<node>(fm, started, true,
+			[](tref e) { return decide_valid(e); }));
 		return r.with_assert_check_value(vs);
 	});
 }
@@ -4586,7 +4604,7 @@ result<bool> free_variable_refusal(tref normalized) {
 template <NodeType node>
 struct open_read_bounds {
 	using tau = tree<node>;
-	tref weak, strong;
+	tref fm, written, weak, strong;
 	struct choice {
 		tref variable, low, high;
 		std::string read;
@@ -4594,9 +4612,11 @@ struct open_read_bounds {
 	std::vector<choice> choices;
 	std::vector<zero_open_mark> reads;
 
-	result<void> bind(tref fm, tref written, size_t first = 0) {
+	// @p started holds the marks from @p first on, @p as_written none of them.
+	result<void> bind(tref started, tref as_written, size_t first = 0) {
 		result<void> r;
-		weak = strong = fm;
+		fm = weak = strong = started;
+		written = as_written;
 		if (first == zero_open_marks.size()) return r.with_value();
 		auto marks = tau::get(fm).select_all([](tref x) {
 			const auto& t = tau::get(x);
@@ -4631,7 +4651,7 @@ struct open_read_bounds {
 
 	// Both readings refer to the same trace. Validity, unlike a game
 	// against the inputs, ranges over every such trace.
-	result<void> check(tref fm, tref written) const {
+	result<void> check() const {
 		result<void> r;
 		if (reads.empty()) return r.with_value();
 		using tt = typename tau::traverser;
@@ -4650,7 +4670,7 @@ struct open_read_bounds {
 				if (fm != main(fm))
 					either = rewriter::replace<node>(fm, main(fm), either);
 			}
-			return api<node>::valid(either);
+			return api<node>::valid(either, true);
 		};
 		TAU_TRY(bool agree, same(strong, weak));
 		if (agree) return r.with_value();
@@ -4708,34 +4728,101 @@ struct open_read_bounds {
 	}
 };
 
-// An API call can run within a command. Its marks live only until the
+// The specification @p read gives, started at step 0, with its bounds. @p written gives
+// it unstarted. An API call can run within a command. Its marks live only until the
 // specification has been read and must leave the command's marks intact.
 template <NodeType node>
-result<tref> read_run_spec(auto&& read, auto&& written) {
-	result<tref> r;
+result<open_read_bounds<node>> read_with_bounds(marking by, auto&& read,
+	auto&& written)
+{
+	result<open_read_bounds<node>> r;
 	struct local_marks {
 		size_t first = zero_open_marks.size();
 		~local_marks() { zero_open_marks.resize(first); }
 	} marks;
 	auto started = [&] {
-		const marking_run_scope run;
+		const marking_scope marked(by);
 		return read();
 	}();
 	TAU_TRY(tref fm, std::move(started));
 	open_read_bounds<node> bounds;
-	TAU_TRY_VOID(bounds.bind(fm, written(), marks.first));
-	TAU_TRY_VOID(bounds.check(fm, written()));
+	TAU_TRY_VOID(bounds.bind(fm, zero_open_marks.size() == marks.first
+		? fm : written(), marks.first));
+	return r.with_value(std::move(bounds));
+}
+
+template <NodeType node>
+result<tref> read_run_spec(auto&& read, auto&& written) {
+	result<tref> r;
+	TAU_TRY(auto bounds, read_with_bounds<node>(marking::run, read, written));
+	TAU_TRY_VOID(bounds.check());
 	return r.with_value(bounds.weak);
+}
+
+// What @p decide says of the specification @p read gives, started at step 0
+// (read_with_bounds): with @p validity whether it holds on every trace, else whether it
+// can be met. What holds in the strongest reading holds in each, and what cannot be met
+// in the weakest one can be met in none. Any other verdict stands when no read before
+// step 0 matters.
+template <NodeType node>
+result<bool> verdict_from_zero(bool validity, auto&& read, auto&& written,
+	auto&& decide)
+{
+	result<bool> r;
+	auto started = [&] {
+		std::optional<validity_asked_scope> asked;
+		if (validity) asked.emplace();
+		return read_with_bounds<node>(marking::verdict, read, written);
+	}();
+	TAU_TRY(auto bounds, std::move(started));
+	TAU_TRY(const bool v, decide(validity ? bounds.strong : bounds.weak));
+	if (v != validity) { TAU_TRY_VOID(bounds.check()); }
+	return r.with_value(v);
+}
+
+// @p spec with every statement started at step 0 (README "Lookback initialization").
+// Over finite traces each comparison says itself whether the step it reads exists.
+template <NodeType node>
+result<tref> statements_from_zero(tref spec) {
+	if (ltl_finite_routing()) return result<tref>{}.with_value(spec);
+	const start_reads_at_zero_scope zero;
+	use_hooks_guard<node> hooks_off(false);
+	return shift_forward_references<node>(spec);
 }
 
 template <NodeType node>
 result<tref> run_program<node>::start(tref spec) {
-	if (ltl_finite_routing()) return result<tref>{}.with_value(spec);
 	return read_run_spec<node>([&] {
-		const start_reads_at_zero_scope zero;
-		use_hooks_guard<node> hooks_off(false);
-		return shift_forward_references<node>(spec);
-	}, [&] { return spec; });
+		return statements_from_zero<node>(spec); }, [&] { return spec; });
+}
+
+// @p spec, a formula, a specification or a term, as a decision takes it: typed with the
+// registered definitions its calls reach, and started at step 0 with them. A text comes
+// @p started, and only such definitions make it start again. A formula comes back as one.
+template <NodeType node>
+result<tref> decision_input(tref spec, bool started) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<tref> r;
+	// a term of type tau is a set of programs, each started as it is compiled
+	const tref input = tau_term_of<node>(spec) ? nullptr
+		: run_input_of<node>(spec);
+	if (!input) return r.with_value(spec);
+	const tref joined = join_registered_definitions<node>(input);
+	if (started && joined == input) return r.with_value(input);
+	TAU_TRY(tref typed, api<node>::simplify_as_written(joined));
+	TAU_TRY(typed, statements_from_zero<node>(typed));
+	return r.with_value(tau::get(input).is(tau::wff)
+		&& tau::get(typed).is(tau::spec)
+			? (tt(typed) | tau::main | tau::wff | tt::ref) : typed);
+}
+
+template <NodeType node, typename F>
+result<bool> verdict_of_tree(tref fm, bool started, bool validity, F&& decide) {
+	if (started) return decide(fm);
+	return verdict_from_zero<node>(validity,
+		[&] { return decision_input<node>(fm, false); },
+		[&] { return fm; }, decide);
 }
 
 template <NodeType node>
