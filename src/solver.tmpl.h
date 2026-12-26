@@ -2490,30 +2490,29 @@ static std::string variable_key(tref var) {
 template <NodeType node>
 static trefs arithmetic_extreme_order(tref form, const solver_options& options) {
 	using tau = tree<node>;
-	if (!form || options.mode == solver_mode::general || options.one_group
-		|| options.asked_points.empty()) return {};
-	const size_t type = find_ba_type<node>(options.asked_points.front());
-	if (!type || !pack_type_has_arith_ops<node>(type)
-		|| !pack_type_solves_extreme<node>(type)) return {};
-	auto other_type = [type](tref v) { return find_ba_type<node>(v) != type; };
-	if (std::ranges::any_of(options.asked_points, other_type)) return {};
-	subtree_set<node> vars;
+	const auto& asked = options.asked_points;
+	if (!form || options.mode == general || options.one_group || asked.empty()) return {};
+	const size_t type = find_ba_type<node>(asked.front());
+	if (!type || !pack_type_has_arith_ops<node>(type) || !pack_type_solves_extreme<node>(type))
+		return {};
+	for (tref v : asked) if (find_ba_type<node>(v) != type) return {};
+	const auto& vars = get_free_vars<node>(form);
 	subtree_map<node, tref> unlisted;
-	for (tref v : get_free_vars<node>(form)) {
+	for (tref v : vars) {
 		if (!tau::get(v).is(tau::variable)) continue;
-		if (other_type(v)) return {};
-		vars.insert(v);
+		if (find_ba_type<node>(v) != type) return {};
 		unlisted.emplace(untype<node>(v), v);
 	}
 	trefs ordered;
-	for (tref v : options.asked_points)
-		if (auto it = unlisted.find(untype<node>(v)); it != unlisted.end()) {
-			ordered.push_back(it->second);
-			unlisted.erase(it);
+	for (tref v : asked)
+		if (auto entry = unlisted.extract(untype<node>(v))) {
+			ordered.push_back(entry.mapped());
+			if (unlisted.empty()) return ordered;
 		}
-	// The theory solver's fallback is the subtree order of its free variables.
+	// get_free_vars already supplies the theory solver's fallback order.
 	for (tref v : vars)
-		if (unlisted.contains(untype<node>(v))) ordered.push_back(v);
+		if (tau::get(v).is(tau::variable) && unlisted.contains(untype<node>(v)))
+			ordered.push_back(v);
 	return ordered;
 }
 
