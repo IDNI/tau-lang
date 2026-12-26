@@ -64,6 +64,16 @@ endforeach()
 foreach(_t _tables _start _grammar)
 	string(REPLACE "\ninline " "\n__attribute__((init_priority(101))) " ${_t} "${${_t}}")
 endforeach()
+# One call for each of thousands of rules: optimized, it takes minutes to compile
+# and fills the tables no faster.
+set(_rules "\nidni::prods<char_type, terminal_type>& productions() {")
+string(REPLACE "${_rules}" "
+#ifdef __clang__
+__attribute__((optnone))
+#else
+__attribute__((optimize(0)))
+#endif${_rules}" _s "${_s}")
+string(FIND "${_s}" "\n#endif" _q REVERSE)
 string(SUBSTRING "${_s}" 0 ${_q} _s1)
 string(SUBSTRING "${_s}" ${_q} -1 _s2)
 string(REPLACE "\n#ifndef TAU_PARSER_BUILD_HEADER_ONLY\n" "\n#ifndef TAU_PARSER_BUILD_HEADER_ONLY\n${_tables}${_start}\n" _s1 "${_s1}")

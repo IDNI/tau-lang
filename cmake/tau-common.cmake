@@ -86,10 +86,15 @@ else()
 endif()
 
 # Grammar tables are data, so their sources build without optimization. cl
-# keeps its /O2: a /Od of one source over it is a D9025 warning.
+# keeps its /O2: a /Od of one source over it is a D9025 warning. On Linux the
+# source fills the tables at every start, so there parser-tables.cmake leaves
+# only the long function of the rules without optimization.
 set(TAU_GENERATED_PARSER_OPTIONS "")
 if(TAU_IS_GNU_OR_CLANG)
 	set(TAU_GENERATED_PARSER_OPTIONS "-O0;-fno-lto")
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		set(TAU_GENERATED_PARSER_OPTIONS "-fno-lto")
+	endif()
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	set(TAU_GENERATED_PARSER_OPTIONS "/Od")
 endif()
