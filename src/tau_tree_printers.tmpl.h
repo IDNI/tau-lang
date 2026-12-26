@@ -108,10 +108,6 @@ constexpr production of(size_t nt) {
 	}
 }
 
-constexpr bool atom(size_t nt) {
-	return of(nt).binding == level::comparison || nt == tau_parser::bf_float_test;
-}
-
 // cli_command followed directly by __ spec_arg, wff_cmd_arg or nf_cmd_arg.
 // A space at this boundary runs a command. Commands requiring a further
 // argument (as in 's ... [x/y]') cannot take an ordinary product.
@@ -230,8 +226,7 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 	os << node::name(n.nt);
 #ifdef DEBUG
 	auto is_typeable = [](size_t nt) {
-		const auto op = print_syntax::of(nt);
-		if (print_syntax::atom(nt) || (op.term() && !op.quantifier())) return true;
+		// Include the nodes useful when tracing overload resolution.
 		switch (nt) {
 			case tau::ba_constant: case tau::variable: case tau::bf:
 			case tau::bf_min: case tau::bf_max: case tau::bf_float_op:
@@ -239,8 +234,9 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 			case tau::output_def: case tau::io_var_name: case tau::fp_fallback:
 			case tau::ref: case tau::bf_ref: case tau::wff_ref:
 			case tau::ref_args: case tau::ref_arg: case tau::offset: return true;
-			default: return false;
 		}
+		const auto op = print_syntax::of(nt);
+		return inference_atom<node>(nt) || (op.term() && !op.quantifier());
 	};
 	if (n.term == 0 && n.ba_type == tau_type_id<node>()
 		&& n.nt == tau_parser::ref)
@@ -847,16 +843,13 @@ struct printer : tau_parser_nonterminals {
 	// atoms, exact operands and arguments without a definition to type them.
 	size_t in_cast = 0;
 	struct type_scope {
-		// no type is printed yet, and one is needed
-		bool needs = false;
-		bool operand = false;
-		// the calls around it (in_call), and whether the arguments of a
-		// call in it are parts of it
-		size_t calls = 0;
-		bool in_calls = false;
+		// The calls around it and whether a nested call shares this scope.
+		size_t calls;
+		bool in_calls;
+		bool needs, operand; // still needs a type, and is an exact operand
 		// no free variable can print the type, so a 0 or 1 does (an
 		// operand prints that of a 1 anyway, and a 0 there has no width)
-		bool scalar = false;
+		bool scalar;
 	};
 	std::vector<type_scope> type_scopes;
 	// How deep the node is in the arguments of a call, in those of a bound
@@ -962,12 +955,6 @@ struct printer : tau_parser_nonterminals {
 	// The count of a signed shift cannot type the shifted term.
 	static bool separate_amount(tref ref, const tau& p) {
 		return shift_count(ref, p) && is_signed(bf_type(p.first()));
-	}
-	bool is_exact_operand(tref ref, tref parent) {
-		if (!parent || !get(ref).is(bf)) return false;
-		const auto& p = get(parent);
-		if (shift_count(ref, p)) return is_signed(bf_type(p.first())) && !is_signed(bf_type(ref));
-		return off_text && is_exact_op(p);
 	}
 	// the operand (a bf) of the cast @p c
 	static auto cast_operand(const tau& c) -> tref {
@@ -1271,14 +1258,10 @@ struct printer : tau_parser_nonterminals {
 				return &c[0][0].get_string();
 		return nullptr;
 	}
-	// A functional binder can share a name with a free variable of
-	// another type. Only the names bound on the current path count.
-	std::vector<std::string> scope_binders;
-	static bool in_scope(const std::vector<std::string>& names,
-		const std::string& nm)
-	{
-		return std::find(names.begin(), names.end(), nm) != names.end();
-	}
+	// Only names bound on the current path count. Dictionary strings
+	// are interned and have stable addresses, even as the table grows.
+	using names = std::vector<const std::string*>;
+	names scope_binders;
 	void collect_names() {
 		const bool types = pretty_printer_read_back_types || pretty_printer_all_types;
 		auto collect = [&](tref n) {
@@ -1310,22 +1293,20 @@ struct printer : tau_parser_nonterminals {
 	enum class source_of_type { supplied, name, literal };
 	source_of_type type_source(tref r, bool calls) {
 		auto supply = source_of_type::literal;
-		std::vector<std::string> bound;
+		names bound;
 		if (!pretty_printer_all_types) bound = scope_binders;
 		// each node to visit with the number of names of bound in scope
 		// at it: the depth first walk keeps the names of the quantifiers
 		// on the path to the node in that prefix of bound
-		std::vector<std::pair<tref, size_t>> todo{
-			{ r, bound.size() } };
+		std::vector<std::pair<tref, size_t>> todo{ { r, bound.size() } };
 		while (!todo.empty()) {
 			const auto [m, scope] = todo.back();
 			todo.pop_back();
 			const auto& n = get(m);
 			if (pretty_printer_all_types) {
-				const size_t ty = n.get_ba_type();
-				if (n.is(ba_constant) || n.is(typed) || (n.is(variable)
-					&& nondefault(ty)))
-						return source_of_type::supplied;
+				if (n.is(ba_constant) || n.is(typed)
+					|| (n.is(variable) && nondefault(n.get_ba_type())))
+					return source_of_type::supplied;
 				for (tref c : n.children())
 					if (!is_bare_amount(c, n)) todo.emplace_back(c, 0);
 				continue;
@@ -1349,16 +1330,14 @@ struct printer : tau_parser_nonterminals {
 				const auto& c = n[0];
 				for (tref ch : n.children())
 					if (get(ch).is(typed)) return source_of_type::supplied;
-				const size_t ty = n.get_ba_type();
-				const bool not_tau = nondefault(ty);
-				if (not_tau && (c.is(uconst_name) || (c.is(var_name)
-					&& in_scope(bound, c.get_string()))))
-						return source_of_type::supplied;
-				if (not_tau && c.is(var_name)) supply = source_of_type::name;
+				if (!nondefault(n.get_ba_type())) continue;
+				if (c.is(uconst_name) || (c.is(var_name)
+					&& std::ranges::contains(bound, &c.get_string())))
+					return source_of_type::supplied;
+				if (c.is(var_name)) supply = source_of_type::name;
 				continue;
 			}
-			if (const std::string* nm = quant_binder(n))
-				bound.push_back(*nm);
+			if (auto nm = quant_binder(n)) bound.push_back(nm);
 			for (tref c : n.children())
 				if ((!n.is(application) || !get(c).is(ref_args))
 					&& !separate_amount(c, n))
@@ -1366,18 +1345,33 @@ struct printer : tau_parser_nonterminals {
 		}
 		return supply;
 	}
-	void open_type_scope(tref r, bool operand, bool standalone) {
-		type_scope s;
-		s.operand = operand;
-		s.calls = in_call;
-		s.in_calls = !in_definition && !arith_overflow_off;
-		const auto supply = type_source(r, s.in_calls);
-		s.needs = supply != source_of_type::supplied;
+	// A top-level term (including the main term of a specification)
+	// has no surrounding atom. An argument can have its own scope too.
+	enum class arguments : unsigned char { shared, independent, operands };
+	bool open_type_scope(tref r, size_t nt, tref parent, size_t pnt, arguments args) {
+		if (!pretty_printer_all_types && !pretty_printer_read_back_types) return false;
+		bool operand = false, standalone = false;
+		if (nt == bf && !pretty_printer_all_types) {
+			standalone = !parent || pnt == main || pnt == history_store_cmd
+				|| (pnt == ref_arg && args == arguments::independent);
+			if (pnt == ref_arg) operand = args == arguments::operands;
+			else if (!standalone) {
+				const auto& p = get(parent);
+				operand = shift_count(r, p)
+					? is_signed(bf_type(p.first())) && !is_signed(bf_type(r))
+					: off_text && is_exact_op(p);
+			}
+			if (!standalone && !operand) return false;
+		} else if (!inference_atom<node>(nt)) return false;
+		const bool calls = !in_definition && !arith_overflow_off;
+		const auto supply = type_source(r, calls);
 		// An argument or a term printed alone needs its own type even
 		// when the whole term is a single 0 or 1.
-		s.scalar = standalone || (s.in_calls && !operand
-			&& supply == source_of_type::literal);
-		type_scopes.push_back(s);
+		type_scopes.push_back({ .calls = in_call, .in_calls = calls,
+			.needs = supply != source_of_type::supplied, .operand = operand,
+			.scalar = standalone || (calls && !operand
+				&& supply == source_of_type::literal) });
+		return true;
 	}
 	// Whether a type is still to be printed for the scope being printed, and
 	// here is a place for it.
@@ -1404,21 +1398,16 @@ struct printer : tau_parser_nonterminals {
 	// An occurrence below a cast cannot inherit a type from the enclosing
 	// atom, even if a different occurrence does.
 	bool body_types_binder(tref body, tref var) {
-		const auto& v = get(var);
-		const std::string name = v.has_child() && v[0].is(var_name)
-			? v[0].get_string() : std::string();
+		if (!get(var).child_is(var_name)) return false;
+		const auto& name = get(var)[0].get_string();
 		if (name.empty()) return false;
-		auto is_var = [&](const tau& d) {
-			return d.is(variable) && d.has_child() && d[0].is(var_name)
-				&& d[0].get_string() == name;
-		};
-		bool given = false, under_cast = false;
+		bool given = false;
 		std::vector<tref> todo{ body };
 		while (!todo.empty()) {
 			tref n = todo.back();
 			todo.pop_back();
 			const auto& c = get(n);
-			if (!print_syntax::atom(c.get_type())) {
+			if (!inference_atom<node>(c.get_type())) {
 				for (tref ch : c.children()) todo.push_back(ch);
 				continue;
 			}
@@ -1428,9 +1417,9 @@ struct printer : tau_parser_nonterminals {
 				auto [m, in_cast] = parts.back();
 				parts.pop_back();
 				const auto& d = get(m);
-				if (is_var(d)) {
-					if (in_cast) under_cast = true;
-					else has_var = true;
+				if (d.is(variable) && d.child_is(var_name) && &d[0].get_string() == &name) {
+					if (in_cast) return false;
+					has_var = true;
 					continue;
 				}
 				const bool independent = typed_operation(d);
@@ -1440,7 +1429,7 @@ struct printer : tau_parser_nonterminals {
 			}
 			if (has_var && typed_part) given = true;
 		}
-		return given && !under_cast;
+		return given;
 	}
 
 	void indent() {
@@ -1546,7 +1535,6 @@ struct printer : tau_parser_nonterminals {
 	// An occurrence inherits the syntax still open around it. A parenthesis
 	// ends that context. In particular a shared subtree can be an argument
 	// of a predicate in one place and a term of a comparison in another.
-	enum class arguments : unsigned char { shared, independent, operands };
 	struct context {
 		level following = level::none;
 		arguments args = arguments::shared;
@@ -1588,7 +1576,7 @@ struct printer : tau_parser_nonterminals {
 			const auto& rhs = t.right_sibling_tree();
 			if (comparison(rhs.get(), false))
 				pos.right = print_syntax::competing(op, true);
-			if (rhs.has_child() && !print_syntax::atom(rhs[0].get_type())
+			if (rhs.has_child() && !inference_atom<node>(rhs[0].get_type())
 				&& !rhs.child_is(wff_ref) && !rhs.child_is(wff_always))
 					pos.following = level::delimited;
 		}
@@ -1673,7 +1661,7 @@ struct printer : tau_parser_nonterminals {
 		if (!v) return false;
 		const auto& f = get(v);
 		return f.child_is(var_name) && f.children_size() == 1
-			&& !in_scope(scope_binders, f[0].get_string())
+			&& !std::ranges::contains(scope_binders, &f[0].get_string())
 			&& !printed_functions.contains(f[0].get_string_id());
 	}
 	// The variables that quantifiers bind to functions, with the types that
@@ -1694,19 +1682,8 @@ struct printer : tau_parser_nonterminals {
 				&& !second_order::is_application<node>(ref))
 					pos.syntax.args = arguments::independent;
 		}
-		// The main term of a specification has no surrounding atom,
-		// just like a term printed on its own.
-		const bool arg = pnt == ref_arg && nt == bf;
-		const bool operand = (arg && pos.syntax.args == arguments::operands)
-			|| is_exact_operand(ref, parent);
-		const bool standalone = (arg && pos.syntax.args == arguments::independent)
-			|| (nt == bf && (!parent || pnt == main || pnt == history_store_cmd));
-		pos.opens_scope = pretty_printer_all_types ? print_syntax::atom(nt)
-			: pretty_printer_read_back_types
-				&& (operand || standalone || print_syntax::atom(nt));
-		if (pos.opens_scope) open_type_scope(ref, operand, standalone);
-		if (const std::string* nm = quant_binder(t))
-			scope_binders.push_back(*nm);
+		pos.opens_scope = open_type_scope(ref, nt, parent, pnt, pos.syntax.args);
+		if (auto nm = quant_binder(t)) scope_binders.push_back(nm);
 		if (has_functions && (nt == wff_ex || nt == wff_all)) {
 			std::string type = second_order::function_type<node>(t.first(),
 				t.second());
@@ -2347,9 +2324,7 @@ struct printer : tau_parser_nonterminals {
 			}
 			return;
 		}
-		if ((pnt == wff_ex || pnt == wff_all)
-			&& function_binders.contains(ref))
-		{
+		if ((pnt == wff_ex || pnt == wff_all) && function_binders.contains(ref)) {
 			out(":" + function_binders.at(ref));
 			type_printed = true;
 			return;
@@ -2358,16 +2333,16 @@ struct printer : tau_parser_nonterminals {
 		// variable no place for an annotation.
 		if (!t.has_child() || t[0].is(io_var) || pnt == offset
 			|| pnt == offsets || pnt == shift || pnt == fwd_shift) return;
-		const bool binder = print_syntax::of(pnt).quantifier()
-			&& !body_types_binder(get(parent)[1].get(), ref);
 		const bool free = t[0].is(var_name) && scope_needs_type()
-			&& !in_scope(scope_binders, t[0].get_string());
+			&& !std::ranges::contains(scope_binders, &t[0].get_string());
 		// A standalone member can be the name of a solution.
 		const bool alone = ref == root || (get(root).is(bf)
 			&& get(root).children_size() == 1 && get(root).first() == ref);
-		if (!(pretty_printer_all_types || in_cast || binder || free
-			|| t[0].is(uconst_name) || (in_def_head && !in_call)
-			|| (!alone && t[0].is(var_name) && has_member(t)))) return;
+		if (!(pretty_printer_all_types || in_cast || free || t[0].is(uconst_name)
+			|| (in_def_head && !in_call)
+			|| (!alone && t[0].is(var_name) && has_member(t))
+			|| (print_syntax::of(pnt).quantifier()
+				&& !body_types_binder(get(parent).second(), ref)))) return;
 		for (tref c : t.children()) if (get(c).is(typed)) return;
 		annotate(t.get_ba_type(), free);
 	}
