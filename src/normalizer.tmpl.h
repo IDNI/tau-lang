@@ -3861,7 +3861,7 @@ struct recurrence_values {
 	static bool differ_at_a_place(const std::array<tref, 3>& a,
 		const std::array<tref, 3>& b)
 	{
-		for (size_t i : { 0, 1 }) if (a[i] && b[i]
+		for (size_t i = 0; i < 2; ++i) if (a[i] && b[i]
 			&& tau::get(tau::build_bf_eq(a[i], b[i])).equals_F()) return true;
 		return false;
 	}
