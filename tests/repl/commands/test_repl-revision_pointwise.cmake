@@ -2439,6 +2439,13 @@ add_multiline_repl_test(revision_pointwise-two_steps_after_the_last_step_a_chain
 	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G ([t < 6] -> o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[2-4]\\] := 1|o5\\[[5-7]\\] := 0|o7\\[[1-6]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+# A counter that has to stay below a bound for a thousand steps shares no part with the
+# older rule. What it needs at each of them is not worked out: that takes hours.
+add_multiline_repl_test(revision_pointwise-two_steps_beside_a_counter_with_a_bound
+	"o5\\[1\\] := 0\n.*o5\\[2\\] := 1\n.*o3\\[3\\] := 2\n.*o5\\[3\\] := 1\n.*o3\\[4\\] := 3\n.*o5\\[4\\] := 0\n"
+	STDIN "run 5 steps ${_u_takes} && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG ([t = 0] -> o3[t]:bv[16] = { 0 }) && G ([t > 0] -> o3[t]:bv[16] = o3[t-1]:bv[16] + { 1 }) && G ([t < 1000] -> o3[t]:bv[16] <= { 2000 })\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[14]\\] := 1|o5\\[[23]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # A rule that can be split keeps its other half too, where the update overrules the
 # rule of o5: o7 follows i2 = 0 0 1 1 a step later, o5 stays 0. Under a condition
 # (i9 is 1), and with a local value, in whatever order its equations stand.
