@@ -45,24 +45,16 @@ namespace idni::tau_lang {
 inline bounded_outcome run_bounded_child(const std::string& kind,
 	const std::string& request, uint64_t timeout_ms)
 {
-	using clock = std::chrono::steady_clock;
-	const auto start = clock::now();
-	bounded_outcome out;
-	auto finish = [&](bounded_outcome::kind k) {
-		out.status = k;
-		out.seconds = std::chrono::duration<double>(
-			clock::now() - start).count();
-		return out;
-	};
+	bounded_run run;
 	if (!bounded_children_available()) {
-		out.rep.error(code::not_found, "no program is known to run "
+		run.out.rep.error(code::not_found, "no program is known to run "
 			"a bounded child", {{ label::name, kind }});
-		return finish(bounded_outcome::failed);
+		return run.finish(bounded_outcome::failed);
 	}
 	auto tmp = fs::temp_file::create("tau_bounded", request);
 	if (!tmp.has_value()) {
-		out.rep.append(std::move(tmp).report());
-		return finish(bounded_outcome::failed);
+		run.out.rep.append(std::move(tmp).report());
+		return run.finish(bounded_outcome::failed);
 	}
 	// The child is killed at the bound to the millisecond, as run_bounded
 	// kills a forked one: a question with 50 ms of a shared budget left
@@ -83,8 +75,8 @@ inline bounded_outcome run_bounded_child(const std::string& kind,
 		[](int c) { return c == 0; }, opts);
 	if (!r.has_value()) {
 		const bool timed_out = report_has_attr(r.report(), label::timeout);
-		out.rep.append(std::move(r).report());
-		return finish(timed_out ? bounded_outcome::timed_out
+		run.out.rep.append(std::move(r).report());
+		return run.finish(timed_out ? bounded_outcome::timed_out
 			: bounded_outcome::failed);
 	}
 	const std::string& text = r.value();
@@ -93,13 +85,13 @@ inline bounded_outcome run_bounded_child(const std::string& kind,
 	unsigned v = 0;
 	auto [p, ec] = std::from_chars(text.data(), end, v);
 	if (ec != std::errc{} || p != end || v > 255) {
-		out.rep.error(code::runtime_error, "the answer of the bounded "
+		run.out.rep.error(code::runtime_error, "the answer of the bounded "
 			"child is not a number", {{ label::name, kind },
 			{ label::value, truncate_for_message(text) }});
-		return finish(bounded_outcome::failed);
+		return run.finish(bounded_outcome::failed);
 	}
-	out.value = static_cast<uint8_t>(v);
-	return finish(bounded_outcome::done);
+	run.out.value = static_cast<uint8_t>(v);
+	return run.finish(bounded_outcome::done);
 }
 
 } // namespace idni::tau_lang

@@ -53,7 +53,6 @@ HASH	1	src/bounded_cache.h	iterator begin() { return map_.begin(); }	the map has
 HASH	1	src/bounded_cache.h	const_iterator begin() const { return map_.begin(); }	the map has the order the key gives it
 CLOCK	1	src/bounded_call.h	-	a limit the user sets; the share of it a route may take (docs/design/same_answer.md)
 RANDOM	1	src/bounded_call.h	-	the child asks whether its parent still lives
-CLOCK	1	src/bounded_child.h	-	a limit the user sets
 ADDR	1	src/early_time.tmpl.h	for (tref c : tau_read) other.erase(c);	deletes from a set
 COUNTER	1	src/engine_streams.h	inline thread_local size_t engine_stream_names_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/engine_streams.h	inline thread_local size_t tau_constant_body_depth = 0;	a depth: back to its value when the scope ends

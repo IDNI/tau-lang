@@ -20,10 +20,10 @@
  * A caller that reads a missing answer as "undecided" and nothing else can
  * keep its result with @ref time_budget_handled.
  *
- * Without fork (Windows) a program that runs itself as a child
- * (@ref enable_bounded_children) sends a registered job as text to a new
- * process of itself instead (bounded_child.h). Without either (wasm, a
- * library in another program) the work runs in the process, unbounded.
+ * Without fork (Windows, wasm), @ref run_bounded calls the work in the
+ * process without enforcing a bound. Programs that can run themselves
+ * as a child (@ref enable_bounded_children) can explicitly send a
+ * registered job as text with run_bounded_child (bounded_child.h).
  *
  * Within a command the child also gets what is left of the command's time
  * limit, and the pages it does not share with tau count in the command's
@@ -84,6 +84,18 @@ struct bounded_outcome {
 	diag::report rep;
 };
 
+struct bounded_run {
+	using clock = std::chrono::steady_clock;
+	const clock::time_point start = clock::now();
+	bounded_outcome out;
+
+	bounded_outcome finish(bounded_outcome::kind status) {
+		out.status = status;
+		out.seconds = std::chrono::duration<double>(clock::now() - start).count();
+		return std::move(out);
+	}
+};
+
 /// Whether @ref run_bounded can bound the work it runs.
 constexpr bool bounded_calls_available() {
 #ifdef TAU_HAS_BOUNDED_CALL
@@ -121,40 +133,33 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	uint64_t timeout_ms,
 	const std::function<bool(const std::function<bool()>&)>& meanwhile = {})
 {
-	using clock = std::chrono::steady_clock;
-	const auto start = clock::now();
-	bounded_outcome out;
-	auto finish = [&](bounded_outcome::kind k) {
-		out.status = k;
-		out.seconds = std::chrono::duration<double>(
-			clock::now() - start).count();
-		return out;
-	};
+	bounded_run run;
 #ifdef TAU_HAS_BOUNDED_CALL
+	using clock = bounded_run::clock;
 	int fd[2];
 	if (::pipe(fd) != 0) {
-		out.rep.error(code::io_error, "the pipe to a bounded child "
+		run.out.rep.error(code::io_error, "the pipe to a bounded child "
 			"could not be made", {{ label::value, std::strerror(errno) }});
-		return finish(bounded_outcome::failed);
+		return run.finish(bounded_outcome::failed);
 	}
 	const pid_t parent = ::getpid();
 	// the bound of the call, or of the command when that ends first
 	const child_limits command = child_limits::of_command();
 	const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(
-		clock::time_point::max() - start);
+		clock::time_point::max() - run.start);
 	const auto own = timeout_ms == no_bound_ms
 		|| timeout_ms >= static_cast<uint64_t>(most.count())
 		? clock::time_point::max()
-		: start + std::chrono::milliseconds(timeout_ms);
+		: run.start + std::chrono::milliseconds(timeout_ms);
 	const auto deadline = command.deadline
 		? std::min(own, *command.deadline) : own;
 	const pid_t pid = ::fork();
 	if (pid < 0) {
 		const int e = errno;
 		::close(fd[0]); ::close(fd[1]);
-		out.rep.error(code::runtime_error, "the bounded child could not "
+		run.out.rep.error(code::runtime_error, "the bounded child could not "
 			"be started", {{ label::value, std::strerror(e) }});
-		return finish(bounded_outcome::failed);
+		return run.finish(bounded_outcome::failed);
 	}
 	if (pid == 0) {
 		// The child leaves through _exit: no destructor, atexit handler or
@@ -212,7 +217,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		}
 		if (!needed) {
 			end_child();
-			return finish(bounded_outcome::failed);
+			return run.finish(bounded_outcome::failed);
 		}
 	}
 	bool answered = false, timed_out = false;
@@ -264,7 +269,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			break;
 		}
 		ssize_t r;
-		do r = ::read(fd[0], &out.value, 1); while (r < 0 && errno == EINTR);
+		do r = ::read(fd[0], &run.out.value, 1); while (r < 0 && errno == EINTR);
 		answered = r == 1;
 		break;
 	}
@@ -273,7 +278,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	listed.release();
 	int st = 0;
 	while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-	if (answered) return finish(bounded_outcome::done);
+	if (answered) return run.finish(bounded_outcome::done);
 	// the child reached a limit of the command itself, or failed to
 	// allocate, which in a command is its memory limit too
 	if (stopped == limit_kind::none && WIFEXITED(st) && limits().depth) {
@@ -284,21 +289,21 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	if (timed_out) {
 		// attr_in takes size_t, and uint64_t is another type on macOS
 		static_assert(sizeof(size_t) >= sizeof(uint64_t));
-		out.rep.error(code::runtime_error, "the bounded child was killed "
+		run.out.rep.error(code::runtime_error, "the bounded child was killed "
 			"at its bound (ms)",
 			{{ label::timeout, static_cast<size_t>(timeout_ms) }});
-		return finish(bounded_outcome::timed_out);
+		return run.finish(bounded_outcome::timed_out);
 	}
 	// a shell's convention: a signal shows as 128 plus its number
 	const int status = WIFSIGNALED(st) ? 128 + WTERMSIG(st)
 		: WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-	out.rep.error(code::runtime_error, "the bounded child ended without "
+	run.out.rep.error(code::runtime_error, "the bounded child ended without "
 		"an answer", {{ label::exit_code, status }});
-	return finish(bounded_outcome::failed);
+	return run.finish(bounded_outcome::failed);
 #else
 	(void)timeout_ms, (void)meanwhile;
-	out.value = work();
-	return finish(bounded_outcome::done);
+	run.out.value = work();
+	return run.finish(bounded_outcome::done);
 #endif
 }
 
