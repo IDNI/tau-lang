@@ -1031,19 +1031,13 @@ struct overlap_bdd {
 			}
 		} else if (n.child_is(tau::wff_neg)) {
 			if (auto x = sub(0)) r = bdd.neg(*x);
-		} else if (n.child_is(tau::wff_and) || n.child_is(tau::wff_or)
-			|| n.child_is(tau::wff_xor) || n.child_is(tau::wff_imply)
-			|| n.child_is(tau::wff_equiv))
+		} else if (auto op = n[0].value.nt; is_connective(op)
+			&& op != tau::wff_rimply && op != tau::wff_conditional)
 		{
+			// A direct XOR keeps the bounded BDD from also allocating its complement.
 			auto x = sub(0), y = sub(1);
-			if (x && y) {
-				if (n.child_is(tau::wff_and)) r = bdd.conj(*x, *y);
-				else if (n.child_is(tau::wff_or)) r = bdd.disj(*x, *y);
-				else if (n.child_is(tau::wff_xor)) r = bdd.exor(*x, *y);
-				else if (n.child_is(tau::wff_imply))
-					r = bdd.disj(bdd.neg(*x), *y);
-				else r = bdd.iff(*x, *y);
-			}
+			if (x && y) r = op == tau::wff_xor ? bdd.exor(*x, *y)
+				: connective_value(op, bdd, [&](size_t i) { return i ? *y : *x; });
 		} else if (n.child_is(tau::bf_eq) || n.child_is(tau::bf_neq)) {
 			tref lhs = n[0].first(), rhs = n[0].second();
 			if (tau::get(lhs).equals_0()) std::swap(lhs, rhs);
@@ -1157,44 +1151,23 @@ result<std::optional<tref>> atomless_choose_value(
 	// misses for them. Keyed on the unordered tref pair, scoped to this
 	// call only.
 	std::map<std::pair<uintptr_t, uintptr_t>, bool> and_zero_memo;
-	// Over tau, inside a run's step or update, a test whose operands
-	// overlap_bdd reads is decided on its BDD, unless the call already
-	// failed (then red_and is called as before, for its effect on
-	// `failed`).
-	// Outside a run a constant an element reads is not free (tau_ba
-	// is_zero gives a condition on its value, or unknown), so there every
-	// test goes through red_and.
-	overlap_bdd<node> overlaps;
-	const bool overlaps_on = is_tau_type<node>(type)
-		&& run_values_depth > 0;
-	auto meet_is_zero = [&](tref a, tref b) -> std::optional<bool> {
-		if (!overlaps_on || failed) return std::nullopt;
-		return overlaps.meet_is_zero(a, b);
-	};
-	auto is_and_zero = [&](tref a, tref b) -> bool {
-		// Keyed on the tref bit pattern, not the pointers themselves:
-		// comparing unrelated pointers with < is undefined behavior. This
-		// key only affects cache lookup speed, not any decision.
-		auto ua = reinterpret_cast<uintptr_t>(a);
-		auto ub = reinterpret_cast<uintptr_t>(b);
-		auto key = ua <= ub ? std::pair(ua, ub) : std::pair(ub, ua);
-		if (auto it = and_zero_memo.find(key); it != and_zero_memo.end())
-			return it->second;
-		bool z;
-		if (auto d = meet_is_zero(a, b)) {
-			++overlap_bdd_decisions;
-			z = *d;
-			if (check_overlap_bdd) {
-				++overlap_intersections_built;
-				if (is_zero(red_and(a, b)) != z)
-					++overlap_bdd_disagreements;
-			}
-		} else {
+	// Only inside a run are the named constants free for a BDD decision.
+	std::optional<overlap_bdd<node>> overlaps;
+	if (is_tau_type<node>(type) && run_values_depth > 0) overlaps.emplace();
+	auto is_and_zero = [&](tref a, tref b) {
+		// The addresses affect cache hits only.
+		auto ua = reinterpret_cast<uintptr_t>(a), ub = reinterpret_cast<uintptr_t>(b);
+		auto [it, fresh] = and_zero_memo.try_emplace(std::minmax(ua, ub));
+		if (!fresh) return it->second;
+		auto d = overlaps && !failed ? overlaps->meet_is_zero(a, b) : std::nullopt;
+		if (d) ++overlap_bdd_decisions;
+		if (!d || check_overlap_bdd) {
 			++overlap_intersections_built;
-			z = is_zero(red_and(a, b));
+			bool zero = is_zero(red_and(a, b));
+			if (!d) d = zero;
+			else if (*d != zero) ++overlap_bdd_disagreements;
 		}
-		and_zero_memo.emplace(key, z);
-		return z;
+		return it->second = *d;
 	};
 
 	std::vector<tref> reps;

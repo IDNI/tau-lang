@@ -16,7 +16,6 @@
 #include "tau_diagnostics.h"
 #include "tau_tree.h"
 #include "solver_types.h"
-#include "tau_diagnostics.h"
 
 namespace idni::tau_lang {
 
@@ -38,7 +37,7 @@ inline size_t lgrs_max_vars = 8;
 inline size_t overlap_intersections_built = 0;
 inline size_t overlap_bdd_decisions = 0;
 /// For tests: decide each overlap test both ways and count the answers
-/// that differ in `overlap_bdd_disagreements`; the built one is used.
+/// that differ in `overlap_bdd_disagreements`. Keep the BDD decision.
 inline bool check_overlap_bdd = false;
 inline size_t overlap_bdd_disagreements = 0;
 
