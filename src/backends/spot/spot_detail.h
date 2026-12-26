@@ -36,7 +36,7 @@ struct ltlsynt_names {
 };
 
 // A verdict line is "REALIZABLE\n<hoa>" or "UNREALIZABLE\n", anywhere else
-// there is no verdict. Used only by `synthesize`.
+// there is no verdict.
 struct verdict_line { bool realizable; std::string body; };
 
 result<void> add_proposition_lists(std::vector<std::string>& argv,
