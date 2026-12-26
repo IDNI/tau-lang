@@ -946,7 +946,8 @@ struct run_step {
 		htref by = {};
 		int_t by_start = 0;
 	};
-	/// One record per running goal and start (running_goals), and one per
+	/// One record per running goal and start (running_goals), one per `always`
+	/// statement in a choice, for a step that breaks it, and one per
 	/// goal that a running `always` statement has asked for and that is not
 	/// met. A revision drops the met ones from the spec it revises, and asks
 	/// for the others beside it (still_asked). Cleared by reset().
