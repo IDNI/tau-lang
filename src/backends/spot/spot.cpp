@@ -102,12 +102,15 @@ static result<std::string> spawn_within(const tool_budget& budget,
 
 // ── argv / CSV helpers ───────────────────────────────────────────────────
 
-// ltlsynt's --ins=/--outs= take a single comma-joined argument; this is the
-// only place in the backend that needs it.
-static std::string csv_join(const std::vector<std::string>& v) {
-	std::string s;
-	for (size_t i = 0; i < v.size(); ++i) { if (i) s += ","; s += v[i]; }
-	return s;
+static std::string join_names(const std::vector<std::string>& names,
+	std::string_view separator = ",")
+{
+	std::string text;
+	for (size_t i = 0; i < names.size(); ++i) {
+		if (i) text += separator;
+		text += names[i];
+	}
+	return text;
 }
 
 // Appends --ins= and --outs= to @p argv. When the two, with @p reserved
@@ -123,8 +126,8 @@ result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& outs, size_t reserved)
 {
 	result<void> r;
-	std::string i = ins.empty() ? "" : "--ins=" + csv_join(ins);
-	std::string o = outs.empty() ? "" : "--outs=" + csv_join(outs);
+	std::string i = ins.empty() ? "" : "--ins=" + join_names(ins);
+	std::string o = outs.empty() ? "" : "--outs=" + join_names(outs);
 	if (reserved + i.size() + o.size() > ltlsynt_max_list_chars) {
 		const bool ins_shorter = i.size() < o.size();
 		const std::string& shorter = ins_shorter ? i : o;
@@ -159,7 +162,7 @@ result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 		unobservable.end());
 	std::vector<std::string> seen;
 	for (const auto& p : ins) if (!hidden.contains(p)) seen.push_back(p);
-	std::string u = "--unobservable-ins=" + csv_join(unobservable);
+	std::string u = "--unobservable-ins=" + join_names(unobservable);
 	if (!r.merge_ok(add_proposition_lists(argv, seen, outs, u.size())))
 		return r;
 	argv.push_back(std::move(u));
@@ -680,10 +683,9 @@ static result<T> all_gave_up_refusal(
 	const std::vector<std::string>& names, const std::string& why)
 {
 	result<T> r;
-	std::string asked;
-	for (const auto& n : names) asked += (asked.empty() ? "" : "; ") + n;
 	const std::string msg = "ltlsynt cannot decide this formula: every "
-		"construction asked (" + asked + ") needs more acceptance sets "
+		"construction asked (" + join_names(names, "; ")
+		+ ") needs more acceptance sets "
 		"than its Spot allows (" + why + "). That limit is set when Spot "
 		"is built, not by the formula, and no option of Tau raises it: a "
 		"Spot with the patches of the Tau package, configured with a "
@@ -1230,9 +1232,8 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	if (!opts.check || opts.aiger || opts.verify || !first.has_value()
 		|| !first.value().realizable)
 	{
-		auto answer = r.merge_take(std::move(first));
-		if (!answer) return r;
-		return r.with_value(std::move(*answer));
+		TAU_TRY(auto answer, std::move(first));
+		return r.with_value(std::move(answer));
 	}
 	// The verdict is ltlsynt's, and its strategy is used only when it
 	// satisfies the formula: Spot 2.16 answers some formulas REALIZABLE,
@@ -1240,10 +1241,6 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	// A wrong strategy would be run, and the check of a strategy against
 	// the data would trust it.
 	const auto algos = strategy_constructions(used.algo);
-	auto name = [](const std::string& a) {
-		return a.empty() ? std::string("the default construction")
-			: "--algo=" + a;
-	};
 	// The time limit of the request reached before a strategy was checked:
 	// no construction was left to ask, or a check was stopped. That limit
 	// is the answer, never an internal error.
@@ -1254,101 +1251,77 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			"satisfies the formula (ltl-verify-strategy)",
 			{{label::timeout, timeout_sec}});
 	};
-	// a check that failed because the time of the request ran out
-	auto stopped = [](const report& rep) {
-		return report_has_attr(rep, label::timeout);
-	};
-	// the constructions whose strategy was not used, in order, and the
-	// ones among them, sd aside, that answered UNREALIZABLE: sd answers
-	// UNREALIZABLE for some realizable formulas (sd_not_asked_warning)
+	// sd can contradict a correct verdict (sd_not_asked_warning).
 	std::vector<std::string> rejected, contradicting;
 	for (size_t k = 0; k < algos.size(); ++k) {
-		synthesis_options now = used;
-		now.algo = algos[k];
-		// a further construction is one more launch of ltlsynt, when the
-		// time of the request leaves room for it
 		const auto left = budget.left();
 		if (k > 0) {
 			if (!left) return out_of_time();
 			r.report().count("ltlsynt_relaunches", (size_t) 1);
+			used.algo = algos[k];
 		}
-		auto got = k == 0 ? std::move(first) : once(std::move(now), left);
-		if (!got.has_value() || !got.value().realizable) {
-			const bool answered = got.has_value();
-			// a construction the time ran out on leaves none to the next
-			const bool timed_out = !answered
-				&& report_has_attr(got.report(), label::timeout);
-			append_rejected_candidate(r, answered
-				? "ltlsynt answered UNREALIZABLE after REALIZABLE"
-				: "ltlsynt gave no strategy", name(algos[k]),
-				std::move(got).report());
-			if (timed_out) return out_of_time();
-			rejected.push_back(name(algos[k]));
-			if (answered && algos[k] != "sd")
-				contradicting.push_back(name(algos[k]));
-			continue;
-		}
-		auto checked = strategy_satisfies(formula, got.value().hoa, budget);
-		if (!checked.has_value()) {
-			// no rejection: the same tools would fail on the strategy
-			// of another construction
-			const bool limit = stopped(checked.report());
-			r.append(std::move(got).report());
-			r.merge(std::move(checked));
-			if (limit) return out_of_time();
-			return r.with_error(code::internal_error, "internal error: "
-				"the strategy of ltlsynt could not be checked against "
-				"its formula (ltl-verify-strategy; false uses it "
-				"unchecked)");
-		}
-		bool satisfies = checked.value();
-		r.append(std::move(checked).report());
-		// its runs satisfy the formula, and it has a run for every input
-		if (satisfies) {
-			auto answers = strategy_answers_every_input(
-				got.value().hoa, outs, budget, ltlsynt_max_list_chars);
-			if (!answers.has_value()) {
-				const bool limit = stopped(answers.report());
-				r.append(std::move(got).report());
-				r.merge(std::move(answers));
-				if (limit) return out_of_time();
-				return r.with_error(code::internal_error, "internal "
-					"error: the strategy of ltlsynt could not be checked "
-					"against its inputs (ltl-verify-strategy; false uses "
-					"it unchecked)");
+		auto got = k == 0 ? std::move(first) : once(used, left);
+		const bool answered = got.has_value();
+		if (answered && got.value().realizable) {
+			// A strategy can satisfy its formula by having no run for
+			// an input. Check completeness only after checking its runs.
+			const auto& hoa = got.value().hoa;
+			auto checked = strategy_satisfies(formula, hoa, budget);
+			const bool inputs = checked.has_value() && checked.value();
+			if (inputs) {
+				r.append(std::move(checked).report());
+				checked = strategy_answers_every_input(hoa, outs, budget,
+					ltlsynt_max_list_chars);
 			}
-			satisfies = answers.value();
+			if (!checked.has_value()) {
+				// The same tools would fail on another strategy.
+				const bool limit = report_has_attr(checked.report(),
+					label::timeout);
+				r.append(std::move(got).report());
+				r.merge(std::move(checked));
+				if (limit) return out_of_time();
+				return r.with_error(code::internal_error,
+					std::string("internal error: the strategy of ltlsynt "
+						"could not be checked against its ")
+					+ (inputs ? "inputs" : "formula")
+					+ " (ltl-verify-strategy; false uses it unchecked)");
+			}
+			const bool satisfies = checked.value();
+			if (!inputs) r.append(std::move(checked).report());
+			if (satisfies) {
+				TAU_TRY(auto answer, std::move(got));
+				return r.with_value(std::move(answer));
+			}
+			r.report().count("ltlsynt_rejected_strategies", (size_t) 1);
 		}
-		if (satisfies) {
-			synthesis_verdict v = std::move(got.value());
-			r.append(std::move(got).report());
-			return r.with_value(std::move(v));
-		}
-		r.report().count("ltlsynt_rejected_strategies", (size_t) 1);
-		append_rejected_candidate(r, "the strategy does not satisfy the "
-			"formula", name(algos[k]), std::move(got).report());
-		rejected.push_back(name(algos[k]));
+		const bool timeout = !answered
+			&& report_has_attr(got.report(), label::timeout);
+		const bool contradicts = answered && !got.value().realizable;
+		rejected.push_back(used.algo.empty() ? "the default construction"
+			: "--algo=" + used.algo);
+		if (contradicts && used.algo != "sd")
+			contradicting.push_back(rejected.back());
+		append_rejected_candidate(r, !answered ? "ltlsynt gave no strategy"
+			: contradicts ? "ltlsynt answered UNREALIZABLE after REALIZABLE"
+			: "the strategy does not satisfy the formula",
+			rejected.back(), std::move(got).report());
+		if (timeout) return out_of_time();
 	}
-	auto listed = [](const std::vector<std::string>& names) {
-		std::string text;
-		for (const auto& n : names) text += (text.empty() ? "" : ", ") + n;
-		return text;
-	};
 	// No strategy is used, and the verdict stands on ltlsynt's word, as it
 	// does with the check off; not when a construction contradicts it, as
 	// then ltlsynt has answered both ways and neither answer is checked.
 	if (!contradicting.empty())
 		return r.with_error(code::internal_error, "internal error: ltlsynt "
 			"answered REALIZABLE, then UNREALIZABLE with "
-			+ listed(contradicting) + ", and no construction of it gave a "
-			"strategy that satisfies the formula (ltl-verify-strategy)");
+			+ join_names(contradicting, ", ") + ", and no construction of it "
+			"gave a strategy that satisfies the formula (ltl-verify-strategy)");
 	// The verdict comes without a strategy: a caller that runs or refines
 	// one refuses the formula (call_ltlsynt), and this warning names the
 	// constructions whose strategy was rejected.
 	r.warning("ltlsynt answered REALIZABLE, and no construction of it gave "
 		"a strategy that satisfies the formula (ltl-verify-strategy; "
-		"rejected: " + listed(rejected) + "): the verdict comes without a "
-		"strategy");
+		"rejected: " + join_names(rejected, ", ") + "): the verdict comes "
+		"without a strategy");
 	return r.with_value(synthesis_verdict{ true, std::string() });
 }
 
