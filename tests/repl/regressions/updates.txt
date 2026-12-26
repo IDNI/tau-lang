@@ -642,6 +642,27 @@ update_that_looks_back_further_than_the_run_keeps
 	> F
 	> F
 
+# The run has no o1[-4]. The two time constraints beside that read hold at no step together, so
+# no value of it changes what the update asks: o2 = 1.
+update_beside_a_step_before_the_run_that_nothing_depends_on
+	right o2 x 1 1
+	right no no update was performed
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t])
+	> G(([run < 1] && [t >= 0] && o1[-5]:bv[1] = 1) || o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# The same update as one side of a union.
+union_beside_a_step_before_the_run_that_nothing_depends_on
+	open
+	right no no update was performed
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t])
+	> { G(([run < 1] && [t >= 0] && o1[-5]:bv[1] = 1) || o2[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
 # The value of i2[-1] would decide, so the update is refused.
 update_that_asks_for_an_input_before_the_start
 	right text refus|cannot|not performed|no update
