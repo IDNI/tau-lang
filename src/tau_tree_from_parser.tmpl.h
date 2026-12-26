@@ -837,9 +837,10 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 // A call in @p root that hands the time `t` to a definition as a value, `p(t)` or
 // `p(t + 1)` under a temporal operator, or nullptr. A parameter that the definition
 // has only in the brackets of reads and constraints, as in `p(t) := o1[t] = 0`, is
-// the time itself and takes `t`. A `t` with a type, one that a quantifier binds and
-// a parameter `t` of a definition are variables like any other. A definition whose
-// body is not known here, one of the text around a constant, is not judged.
+// the time itself and takes `t`. A free `t` that is written with a type anywhere in
+// @p root, one that a quantifier binds and a parameter `t` of a definition are
+// variables like any other. A definition whose body is not known here, one of the
+// text around a constant, is not judged.
 template <NodeType node>
 tref call_of_the_time(tref root) {
 	using tau = tree<node>;
@@ -856,12 +857,26 @@ tref call_of_the_time(tref root) {
 	auto takes_time = [&](tref call) {
 		if (!tau::get(call).is(tau::ref)) return false;
 		for (tref a : arguments(call))
-			for (tref v : tau::get(a).select_top(is<node, tau::variable>))
-				if (tau::get(v).children_size() == 1 && named_t(v))
-					return true;
+			if (std::ranges::any_of(tau::get(a).select_top(
+				is<node, tau::variable>), named_t)) return true;
 		return false;
 	};
 	if (!root || !tau::get(root).find_top(takes_time)) return nullptr;
+	// a head binds its parameter t, whether it is written with a type or not
+	auto binds_t = [&named_t](tref n) {
+		return binds_name<node>(n, "t") || (tau::get(n).is(tau::rec_relation)
+			&& std::ranges::any_of(tau::get(tau::get(n).first())
+				.select_top(is<node, tau::variable>), named_t));
+	};
+	// A history entry means what it prints: its types stand in the nodes, and one
+	// that is not printed, as the default of a t without a type, says nothing.
+	auto typed_t = [&named_t](tref n) {
+		if (!is<node, tau::variable>(n) || !named_t(n)) return false;
+		const size_t type = tau::get(n).get_ba_type();
+		return tau::get(n).children_size() > 1
+			|| (type && !is_reserved_ba_type<node>(type));
+	};
+	if (tau::get(root).find_top_until(typed_t, binds_t)) return nullptr;
 	const call_definitions<node> defs = definitions_read_by_calls<node>(root);
 	// The variable that the argument @p a is, or nullptr for a larger term.
 	auto variable_of = [](tref a) -> tref {
@@ -900,12 +915,7 @@ tref call_of_the_time(tref root) {
 		return false;
 	};
 	tref found = nullptr;
-	// a head binds its parameter t, whether it is written with a type or not
-	auto outside_binders = [&named_t](tref n) {
-		return !binds_name<node>(n, "t") && !(tau::get(n).is(tau::rec_relation)
-			&& std::ranges::any_of(tau::get(tau::get(n).first())
-				.select_top(is<node, tau::variable>), named_t));
-	};
+	auto outside_binders = [&binds_t](tref n) { return !binds_t(n); };
 	auto called = [&](tref n) {
 		if (takes_time(n) && has_value(n, "t")) found = n;
 		return n;
