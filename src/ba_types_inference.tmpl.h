@@ -87,8 +87,7 @@ template<NodeType node>
 using typeables_type_id_map = std::map<size_t, subtree_map<node, size_t>>;
 
 // True for the node kinds that can carry a BA type and take part in
-// inference: variables, BA constants, bf_t/bf_f and references. Default
-// query of get_typeable_type_ids_by_type.
+// inference: variables, BA constants, bf_t/bf_f and references.
 template<NodeType node>
 bool is_typeable(tref t) {
 	using tau = tree<node>;
@@ -162,15 +161,6 @@ tref canonize(tref t) {
 	if (auto var_name = tt(new_t) | tau::io_var | tau::var_name | tt::ref; var_name)
 		new_t = tau::get(tau::variable, tau::get(tau::io_var, { var_name }));
 	return new_t;
-}
-
-// Element-wise canonize.
-template<NodeType node>
-trefs canonize(trefs ts) {
-	trefs new_ts;
-	for (auto t : ts)
-		new_ts.push_back(canonize<node>(t));
-	return new_ts;
 }
 
 // A variable can carry the reading of a bare cast between rounds.
@@ -248,17 +238,6 @@ bool is_top_level_bf(tref parent) {
 	return !term_operator_nt<node>(nt) && !inference_atom<node>(nt);
 }
 
-// Rebuilds @p n with its value retyped to @p new_type; the children are
-// kept as they are.
-template<NodeType node>
-tref retype(tref n, const size_t new_type) {
-	using tau = tree<node>;
-	auto t = tau::get(n);
-	return (tau::get(n).has_child())
-		? tau::get(t.value.ba_retype(new_type), t.get_children())
-		: tau::get(t.value.ba_retype(new_type));
-};
-
 // A repeated name in a scope must have compatible annotations.
 template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> collect_typeables(
@@ -278,19 +257,13 @@ std::variant<typeables_type_id_map<node>, inference_error> collect_typeables(
 	return by_kind;
 }
 
+// Only variables bind in a definition head or a quantifier.
 template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> get_typeable_type_ids_by_type(
-		tref n,	const std::function<bool(tref)>& query = is_typeable<node>,
-		const std::function<bool(tref)>& stop = is<node, tree<node>::offset>) {
-	return collect_typeables<node>(tree<node>::get(n).select_all_until(query, stop));
-}
-
-// Convenience overload: collect exactly the node kinds listed in
-// @p types.
-template <NodeType node>
-std::variant<typeables_type_id_map<node>, inference_error> get_typeable_type_ids_by_type(
-		tref n, const std::initializer_list<size_t>& types) {
-	return get_typeable_type_ids_by_type<node>(n, is<node>(types));
+		tref binder) {
+	using tau = tree<node>;
+	return collect_typeables<node>(tau::get(binder).select_all_until(
+		is<node, tau::variable>, is<node, tau::offset>));
 }
 
 // Classifies a rec_relation as a function definition (true) or a
@@ -3490,25 +3463,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::rec_relation: {
-				// Samples:
-				// p(x):sbf := x'    (F) head is typed, body is bf
-				// p(x):sbf := q(x)  (F) head is typed, body is ref
-				// p(x) := x' ^1:sbf (E) head is untyped, body is bf
-				// p(x:sbf) := q(x)  (P) head untyped, body is a ref
-				// p(x:sbf) := x = 0 (P) head untyped, body is a wff
-				// p(x) := x = 0     (E) x is untyped
-				// p(x) := x = 1:sbf (P) x is sbf typed in body
-				// ...
-				// p(x) := q(x):sbf  (F) x is sbf typed in body
-				// p(x, y) := x + y  (F) x and y are typed in body
-
-				// We open a new scope with all the vars in the header.
-				auto header_type = has_ba_type<node>(t[0].get())
-					? get_effective_ba_type<node>(t[0].get())
-					: get_effective_ba_type<node>(t[1].get());
-				auto arguments = get_typeable_type_ids_by_type<node>(t[0].get(), { tau::variable });
+				auto header_type = has_ba_type<node>(t.first())
+					? get_effective_ba_type<node>(t.first())
+					: get_effective_ba_type<node>(t.second());
+				auto arguments = get_typeable_type_ids_by_type<node>(t.first());
 				if (take_error(error, arguments)) break;
-				auto arguments_map = get<typeables_type_id_map<node>>(arguments);
+				const auto& arguments_map = std::get<typeables_type_id_map<node>>(arguments);
 				// Under `overflow off` a function is a Boolean function: one
 				// type for its result and its parameters, as under
 				// `overflow on`, and it cannot do arithmetic (a present
@@ -3552,16 +3512,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::wff_all: case tau::wff_ex: {
-				// Samples:
-				// all x:sbf x = 0
-				// ex x x = 0:sbf
-				//...
-
-				// We open a new scope, we get all the quantified variables,
-				// add them to the scope (with the given type if any).
-				auto quantified_vars = get_typeable_type_ids_by_type<node>(t.child(0), { tau::variable });
-				if (take_error(error, quantified_vars)) break;
-				auto quantified_vars_map = std::get<typeables_type_id_map<node>>(quantified_vars);
+				auto vars = get_typeable_type_ids_by_type<node>(t.first());
+				if (take_error(error, vars)) break;
+				const auto& quantified_vars_map = std::get<typeables_type_id_map<node>>(vars);
 				// the name of an operator's value has the type of the
 				// operator's range, which the formula around may tell:
 				// it lives in the scope around, and no other quantifier
@@ -3775,18 +3728,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// default type even with defaults off, and so does every free
 				// variable unified with it: a later different type is a mismatch.
 				if (!options.use_defaults) {
-					auto bound = get_typeable_type_ids_by_type<node>(
-						tau::get(new_n).child(0), { tau::variable });
+					auto bound = get_typeable_type_ids_by_type<node>(tau::get(new_n).first());
 					if (take_error(error, bound)) break;
 					for (const auto& [_, vars] : std::get<typeables_type_id_map<node>>(bound))
-						for (const auto& [v, tid] : vars) {
-							if (error.has_value()
-								|| resolver.type_id_of(v) != untyped_type_id<node>())
-								continue;
-							auto a = resolver.assign(v, default_type_id<node>());
-							if (std::holds_alternative<inference_error>(a))
-								error = std::get<inference_error>(a);
-						}
+						for (const auto& [key, type] : vars)
+							if (!error && resolver.type_id_of(key) == untyped_type_id<node>())
+								take_error(error, resolver.assign(key, default_type_id<node>()));
 					// nor does a function get the default of an element
 					for (tref f : open)
 						if (!error.has_value() && resolver.type_id_of(
