@@ -117,6 +117,14 @@ tref drop_temporal_wrappers(tref fm) {
 	return pre_order<node>(fm).apply_unique(strip);
 }
 
+// Visit each and/or spine as a whole, stopping at temporal-free parts.
+template <NodeType node>
+inline bool enter_temporal_part(tref n, tref parent) {
+	using tau = tree<node>;
+	if (!tau::get(n).is(tau::wff)) return parent && tau::get(parent).is(tau::wff);
+	return is_spine<node>(n, parent) || has_temporal_operator<node>(n);
+}
+
 /** @internal @copydoc normalize_parts @endinternal */
 template <NodeType node, typename part_fn_t>
 result<tref> normalize_parts(tref fm, part_fn_t&& part) {
@@ -128,20 +136,11 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 		const auto v = r.merge_take(part(p));
 		return v && *v ? *v : p;
 	};
-	if (!has_temporal_operator<node>(fm)) {
-		tref res = norm(fm);
-		if (r.has_error()) return r;
-		LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
-		return r.with_value(res);
-	}
 	auto f = [&](tref n) {
 		return scope_onto_temporal_free_members<node>(r, n);
 	};
 	auto enter = [&](tref n, tref parent) {
-		if (r.has_error()) return false;
-		if (!tau::get(n).is(tau::wff))
-			return parent && tau::get(parent).is(tau::wff);
-		return is_spine<node>(n, parent) || has_temporal_operator<node>(n);
+		return !r.has_error() && enter_temporal_part<node>(n, parent);
 	};
 	auto up = [&](tref n, tref parent) -> tref {
 		if (r.has_error()) return n;
@@ -167,17 +166,17 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 		}
 		// a chain is rebuilt at its head
 		if (t.is(tau::wff_and) || t.is(tau::wff_or)) return n;
-		trefs ch;
+		trefs ch = t.get_children();
 		bool changed = false;
-		for (tref c : t.get_children()) {
-			const tref nc = tau::get(c).is(tau::wff)
-				&& !has_temporal_operator<node>(c) ? norm(c) : c;
-			changed |= nc != c;
-			ch.push_back(nc);
+		for (tref& c : ch) if (tau::get(c).is(tau::wff) && !has_temporal_operator<node>(c)) {
+			const tref before = c;
+			c = norm(c);
+			changed |= c != before;
 		}
 		return changed ? tau::get(t.value, ch) : n;
 	};
-	tref res = pre_order<node>(fm).apply(f, enter, up);
+	tref res = has_temporal_operator<node>(fm)
+		? pre_order<node>(fm).apply(f, enter, up) : norm(fm);
 	if (r.has_error()) return r;
 	LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
 	return r.with_value(res);
@@ -220,15 +219,7 @@ result<tref> scope_temporal_layer(tref fm) {
 			if (is_temporal_quantifier<node>(n)) ++depth;
 			return n;
 		};
-		auto enter = [&](tref n, tref parent) {
-			if (r.has_error()) return false;
-			if (!tau::get(n).is(tau::wff))
-				return parent && tau::get(parent).is(tau::wff);
-			return is_spine<node>(n, parent)
-				|| has_temporal_operator<node>(n);
-		};
 		auto up = [&](tref n, tref parent) -> tref {
-			if (r.has_error()) return n;
 			if (is_temporal_quantifier<node>(n)) {
 				--depth;
 				return n;
@@ -241,8 +232,7 @@ result<tref> scope_temporal_layer(tref fm) {
 				})) return flatten_always_conjuncts<node>(n);
 			return n;
 		};
-		res = pre_order<node>(fm).apply(f, enter, up);
-		if (r.has_error()) return r;
+		res = pre_order<node>(fm).apply(f, enter_temporal_part<node>, up);
 		LOG_DEBUG << "Temporal layer scoped: " << LOG_FM(res);
 	}
 	// Otherwise only past operators: the formula is read at step 0, as
