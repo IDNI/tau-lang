@@ -6052,6 +6052,24 @@ std::string constant_types_text(tref c, size_t running,
 		+ text + type_name(running) + " in the run";
 }
 
+// A name has one type in the run. With no conflicting type, the name
+// belongs to the specification but still has no value.
+template <NodeType node, typename T>
+static result<T> unreadable_input_constant(result<T>& r, tref c,
+	std::optional<size_t> other = {})
+{
+	if (other) return r.with_error(code::type_error,
+		"the input names an uninterpreted constant the run has "
+		"chosen, with another type than the run's; annotate the "
+		"constant in the input with its type",
+		{{label::value, constant_types_text<node>(c, *other, "the input")}});
+	return r.with_error(code::unsupported_operation,
+		"the input names an uninterpreted constant the "
+		"specification reads, and the run has no value for it; "
+		"the input is refused",
+		{{label::value, TAU_TO_STR(c)}});
+}
+
 /** @internal @copydoc interpreter::read_input_constants @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
@@ -6073,84 +6091,54 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 				inputs_as_written_.emplace_back(tau::geth(m), written);
 			return r.with_value(value);
 		}
-	// The checks below repeat check_input_constants on the value, for a
-	// caller that hands step() its values without their text.
-	// the constants the value names, inside its blocks too, in the order
-	// of its text
+	// A caller may give step() a value without text. Check the actual
+	// constants, including those in blocks, in printed order.
 	trefs named = constants_deep<node>(value);
-	{
+	if (named.size() > 1) {
 		const std::string text = TAU_TO_STR(value);
-		auto key = [&](tref c) {
-			tref u = tau::get(c).find_top(is_uconst<node>);
-			const std::string n = u ? tau::get(u).get_string() : "";
+		std::ranges::stable_sort(named, {}, [&](tref c) {
+			auto name = uconst_name_and_type<node>(c).first;
 			return std::pair{ text_position<node>(text,
-				constant_text<node>(n)), n };
-		};
-		std::ranges::stable_sort(named, [&](tref x, tref y) {
-			return key(x) < key(y); });
+				constant_text<node>(name)), name };
+		});
 	}
+	auto chosen = chosen_constants();
 	for (tref c : named) {
-		const assignment<node> chosen = chosen_constants();
 		if (std::ranges::any_of(chosen, [&](const auto& kv) {
 			return tau::subtree_equals(kv.first, c); })) continue;
-		tref u = tau::get(c).find_top(is_uconst<node>);
-		const std::string name = u ? tau::get(u).get_string() : "";
-		// A name is one constant of one type: an input that names a
-		// constant of the run with another type is refused (one without
-		// an annotation gets the default type tau).
-		if (auto k = std::ranges::find_if(chosen, [&](const auto& kv) {
-			return uconst_name_and_type<node>(kv.first).first == name; });
-			k != chosen.end())
-			return r.with_error(code::type_error,
-				"the input names an uninterpreted constant the run has "
-				"chosen, with another type than the run's; annotate the "
-				"constant in the input with its type",
-				{{label::value, constant_types_text<node>(c,
-					uconst_name_and_type<node>(k->first).second,
-					"the input")}});
-		// A name of the run's text the run has no value for: no part of
-		// the specification reads it (every constant a part reads is
-		// chosen at setup), so it takes its type's default now, as setup
-		// gives a constant no part constrains (value_text_constant).
+		const auto name = uconst_name_and_type<node>(c).first;
+		for (const auto& [k, _] : chosen)
+			if (auto key = uconst_name_and_type<node>(k); key.first == name)
+				return unreadable_input_constant<node>(r, c, key.second);
+		// A constant folded away from the specification takes its
+		// default. Other names stay labels, so distinct inputs such as
+		// `<:x> = 0` and `<:y> = 0` do not both turn into T.
 		TAU_TRY(bool valued, value_text_constant(c));
-		if (valued) continue;
-		if (std::ranges::find(constant_order_, name)
-			!= constant_order_.end())
-			return r.with_error(code::unsupported_operation,
-				"the input names an uninterpreted constant the "
-				"specification reads, and the run has no value for it; "
-				"the input is refused",
-				{{label::value, TAU_TO_STR(c)}});
-		// A name neither the run nor its specification has: devel reads
-		// it as written, a label of the input, and 53 cases of the suites
-		// pin that (inputs `<:x> = 0`, `<:y> = 0` copied as distinct
-		// values). Choosing it here (choose_constant_at_first_sight, kept
-		// until the rule is settled) would read them all as T. Until it
-		// is settled, it is left as written.
-		continue;
+		if (valued) {
+			chosen.clear();
+			chosen = chosen_constants();
+		} else if (std::ranges::find(constant_order_, name) != constant_order_.end())
+			return unreadable_input_constant<node>(r, c);
 	}
-	tref read = read_chosen_constants_deep<node>(value, chosen_constants());
+	tref read = chosen.empty() ? value
+		: read_chosen_constants_deep<node>(value, chosen);
+	chosen.clear();
 	// the input as written, kept beside it: an update read at the run's
 	// values can lose a stream it names, which the run keeps
 	// (inputs_as_written_, plan_update)
-	if (read != value) {
-		tref m_read = unpack_tau_constant<node>(read);
-		// a value the run's values make false is built as the bare 0,
-		// no `{ }` block: it is the formula F
-		if (!m_read && tau::get(read).equals_0()) m_read = tau::_F();
-		tref m_value = unpack_tau_constant<node>(value);
-		if (m_read && m_value) inputs_as_written_.emplace_back(
-			tau::geth(m_read), tau::geth(m_value));
-	}
-	// the input's text as written, kept for the run (input_texts_of): an
-	// update the run reads takes the order of its values from it. Not
-	// among inputs_as_written_, whose fallback gives an update the
-	// streams of every input of its step.
-	for (const auto& [built, text] : inputs_texts_) {
-		if (!tau::subtree_equals(built->get(), value)) continue;
-		tref m = unpack_tau_constant<node>(read);
-		if (!m && tau::get(read).equals_0()) m = tau::_F();
-		if (!m) break;
+	auto text = std::ranges::find_if(inputs_texts_, [&](const auto& entry) {
+		return tau::subtree_equals(entry.first->get(), value); });
+	if (read == value && text == inputs_texts_.end()) return r.with_value(read);
+	tref m = unpack_tau_constant<node>(read);
+	// A value made false is the bare 0, with no block.
+	if (!m && tau::get(read).equals_0()) m = tau::_F();
+	if (!m) return r.with_value(read);
+	if (read != value)
+		if (tref original = unpack_tau_constant<node>(value))
+			inputs_as_written_.emplace_back(tau::geth(m), tau::geth(original));
+	// Keep the order of values apart from inputs_as_written_, whose
+	// fallback gives an update the streams of every input of its step.
+	if (text != inputs_texts_.end()) {
 		// An input read again as the same formula from the same text
 		// adds nothing (input_texts_of finds the first such pair): kept
 		// once, so a run that reads the same input at every step does
@@ -6158,9 +6146,8 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		// length.
 		if (std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
 			return tau::subtree_equals(kept.first->get(), m)
-				&& tau::subtree_equals(kept.second->get(), text->get());
-		})) run_input_texts_.emplace_back(tau::geth(m), text);
-		break;
+				&& tau::subtree_equals(kept.second->get(), text->second->get());
+		})) run_input_texts_.emplace_back(tau::geth(m), text->second);
 	}
 	return r.with_value(read);
 }
@@ -6242,9 +6229,6 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	return out;
 }
 
-template <NodeType node>
-static std::pair<std::string, size_t> uconst_name_and_type(tref n);
-
 /** @internal @copydoc interpreter::check_input_constants @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_input_constants(tref as_written) const
@@ -6264,19 +6248,8 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 			else other = ktype;
 		}
 		if (same) continue;
-		if (other) return r.with_error(code::type_error,
-			"the input names an uninterpreted constant the run has "
-			"chosen, with another type than the run's; annotate the "
-			"constant in the input with its type",
-			{{label::value, constant_types_text<node>(c, *other,
-				"the input")}});
-		if (std::ranges::find(constant_order_, name)
-			!= constant_order_.end())
-			return r.with_error(code::unsupported_operation,
-				"the input names an uninterpreted constant the "
-				"specification reads, and the run has no value for it; "
-				"the input is refused",
-				{{label::value, TAU_TO_STR(c)}});
+		if (other || std::ranges::find(constant_order_, name) != constant_order_.end())
+			return unreadable_input_constant<node>(r, c, other);
 	}
 	return r.with_value(true);
 }
