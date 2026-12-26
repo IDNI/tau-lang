@@ -122,7 +122,7 @@ struct function_symbols {
 		for (tref a : tau::get(n).select_all(is_application<node>)) {
 			tref v = applied_variable<node>(a);
 			if (!v || tau::get(v).get_ba_type() != C.type) continue;
-			const unsigned k = static_cast<unsigned>(call_arguments<node>(a).size() - 1);
+			const unsigned k = static_cast<unsigned>(application_arity<node>(a));
 			auto [it, fresh] = heads.try_emplace(tau::trim_right_sibling(v),
 				head{ k, tau::get(a)[0].get_string() });
 			if (!fresh && it->second.apply == apply_letters)
@@ -653,7 +653,7 @@ tref take_marks(tref n,
 		if (std::ranges::none_of(marks, [f](const auto& m) {
 			return tau::subtree_equals(m.f, f); }))
 				marks.push_back({ tau::trim_right_sibling(f), letters ? 0
-					: call_arguments<node>(a).size() - 1 });
+					: application_arity<node>(a) });
 		return tau::_0(tau::get(f).get_ba_type());
 	};
 	return post_order<node>(n).apply_unique(take);

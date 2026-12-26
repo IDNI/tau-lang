@@ -150,35 +150,38 @@ bool has_application(tref n) {
 		is<node, tree<node>::application>) != nullptr;
 }
 
-template <NodeType node>
-tref application_of(tref n, tref v) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([v](tref x) {
+namespace detail {
+
+/// The first application whose variable satisfies @p matches.
+template <NodeType node, typename Matches>
+tref find_application(tref n, Matches matches) {
+	return tree<node>::get(n).find_top([&](tref x) {
 		if (!is_application<node>(x)) return false;
 		tref f = applied_variable<node>(x);
-		return f && tau::subtree_equals(f, v);
+		return f && matches(f);
 	});
 }
 
-namespace detail {
-
-/// An application in @p n of a function with the name of the variable @p v, or
-/// nullptr: before the types are inferred only the binder has its annotation.
+/// Before inference only the binder has its annotation.
 template <NodeType node>
 tref application_by_name(tref n, tref v) {
 	using tau = tree<node>;
-	auto name = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.has_child() ? t.first() : nullptr;
-	};
-	return tau::get(n).find_top([&](tref x) {
-		if (!is_application<node>(x)) return false;
-		tref f = applied_variable<node>(x);
-		return f && name(f) && tau::subtree_equals(name(f), name(v));
-	});
+	return find_application<node>(n, [v](tref f) {
+		return tau::get(f).has_child() && tau::get(v).has_child()
+			&& tau::subtree_equals(tau::get(f).first(), tau::get(v).first()); });
 }
 
+/// The first argument of an application is the function itself.
+template <NodeType node>
+size_t application_arity(tref a) { return tree<node>::get(a)[1].children_size() - 1; }
+
 } // namespace detail
+
+template <NodeType node>
+tref application_of(tref n, tref v) {
+	return detail::find_application<node>(n,
+		[v](tref f) { return tree<node>::subtree_equals(f, v); });
+}
 
 template <NodeType node>
 std::string function_type(tref v, tref body) {
@@ -188,7 +191,7 @@ std::string function_type(tref v, tref body) {
 	if (!a) return "";
 	const std::string& kind = tau::get(a)[0].get_string();
 	if (kind == apply_letters) return "sbf";
-	const size_t k = tau::get(a)[1].children_size() - 1;
+	const size_t k = detail::application_arity<node>(a);
 	if (kind == apply_sbf) return "sbf[" + std::to_string(k) + "]";
 	std::string base;
 	for (tref c : tau::get(v).children())
@@ -241,7 +244,7 @@ std::string unknown_algebra(tref v, tref n) {
 	const std::string f = t.has_child() && t[0].is(tau::var_name)
 		? t[0].get_string() : t.to_str();
 	tref a = n ? detail::application_by_name<node>(n, v) : nullptr;
-	const size_t k = a ? call_arguments<node>(a).size() - 1 : 1;
+	const size_t k = a ? detail::application_arity<node>(a) : 1;
 	// the type after the call can be written for any number of arguments, and
 	// where no quantifier binds f
 	std::string xs = "x1";
@@ -294,10 +297,8 @@ std::string no_boolean_algebra(tref n) {
 template <NodeType node>
 std::string function_error(tref n) {
 	using tau = tree<node>;
-	if (tref call = tau::get(n).find_top([](tref x) {
-		if (!is_application<node>(x)) return false;
-		tref f = applied_variable<node>(x);
-		return f && tau::get(f).get_ba_type() == untyped_type_id<node>(); }))
+	if (tref call = detail::find_application<node>(n, [](tref f) {
+		return tau::get(f).get_ba_type() == untyped_type_id<node>(); }))
 			return unknown_algebra<node>(applied_variable<node>(call), n);
 	return no_boolean_algebra<node>(n);
 }
@@ -500,11 +501,9 @@ struct linker : function_syntax<node> {
 			if (is_logical_or_functional_quant<node>(x)
 				&& name_of(t.first()) == name) continue;
 			const tref element = applied_element(t);
-			if (element ? name_of(element) == name
-				: t.is(tau::bf_ref) && plain_call_args<node>(t.first())
-					&& tau::get(t.first())[0].get_string() == name)
-			{
-				const size_t a = element ? 1 : call_arguments<node>(t.first()).size();
+			const tref args = t.is(tau::bf_ref) ? plain_call_args<node>(t.first()) : nullptr;
+			if (element ? name_of(element) == name : args && t[0][0].get_string() == name) {
+				const size_t a = element ? 1 : tau::get(args).children_size();
 				if (k && *k != a && (!projections || !a || !*k))
 					fail(name + " is applied to "
 					+ std::to_string(*k) + " and to " + std::to_string(a)
@@ -1160,17 +1159,14 @@ struct linker : function_syntax<node> {
 		e.binder = a.binder;
 		e.free = true;
 		// n can apply it already, when this call comes from a definition
-		if (tref before = tau::get(n).find_top([&a](tref x) {
-			if (!is_application<node>(x)) return false;
-			tref f = applied_variable<node>(x);
-			return f && name_of(f) == a.name; }))
-		{
+		if (tref before = find_application<node>(n,
+			[&a](tref f) { return name_of(f) == a.name; })) {
 			e.apply = tau::get(before)[0].get_string();
 			if (e.apply.starts_with(asked_prefix))
 				e.apply.erase(0, std::string(asked_prefix).size());
 			e.letters = e.apply == apply_letters;
 			e.bits = e.apply == apply_sbf;
-			std::optional<size_t> k = call_arguments<node>(before).size() - 1;
+			std::optional<size_t> k = application_arity<node>(before);
 			calls(n, a.name, k, e.letters);
 			e.dims = { *k };
 			const size_t type = tau::get(applied_variable<node>(before))
