@@ -221,18 +221,13 @@ result<std::vector<ba_type_entry>> snapshot_ba_type_registry() {
 	std::vector<ba_type_entry> table;
 	for (size_t i = 0; i < ba_types<node>::count(); ++i) {
 		TAU_TRY(tref t, ba_types<node>::type_tree(i));
-		ba_type_entry e;
+		auto& e = table.emplace_back();
 		e.id = i;
-		if (t == untyped_type<node>()) {
-			e.kind = ba_type_entry::recipe::reserved;
-			e.name = "untyped";
-		} else if (t == tau_type<node>()) {
-			e.kind = ba_type_entry::recipe::reserved;
-			e.name = "tau";
-		} else if (t == nat_type<node>()) {
-			e.kind = ba_type_entry::recipe::reserved;
-			e.name = "nat";
-		} else if (auto fp = pack_type_family_param<node>(t);
+		e.kind = ba_type_entry::recipe::reserved;
+		if (t == untyped_type<node>()) e.name = "untyped";
+		else if (t == tau_type<node>()) e.name = "tau";
+		else if (t == nat_type<node>()) e.name = "nat";
+		else if (auto fp = pack_type_family_param<node>(t);
 			fp && pack_type_tree<node>(fp->first, fp->second) == t)
 		{
 			e.kind = ba_type_entry::recipe::family;
@@ -250,9 +245,8 @@ result<std::vector<ba_type_entry>> snapshot_ba_type_registry() {
 					{{label::type_name, type_name}});
 			}
 			e.kind = ba_type_entry::recipe::syntactic;
-			e.name = nm;
+			e.name = std::move(nm);
 		}
-		table.push_back(std::move(e));
 	}
 	return r.with_assert_check_value(std::move(table));
 }
@@ -908,19 +902,17 @@ result<program_desc> build_program_desc(
 		if (stream_ctx) for (const auto& [root_sid, layout]
 			: stream_ctx->adt_streams)
 		{
-			adt_stream_desc ad;
+			auto& ad = d.adt_streams.emplace_back();
 			ad.root = dict(root_sid);
 			ad.type = dict(layout.type_sid);
 			ad.is_input = layout.is_input;
 			if (layout.stream_id != 0) ad.filename = dict(layout.stream_id);
 			for (const auto& c : layout.components) {
-				adt_stream_desc::member m;
+				auto& m = ad.members.emplace_back();
 				for (size_t sid : c.path) m.path.push_back(dict(sid));
 				m.name = get_var_name<node>(c.io_var->get());
 				m.ba_type = get_ba_type_id<node>(c.base_type);
-				ad.members.push_back(std::move(m));
 			}
-			d.adt_streams.push_back(std::move(ad));
 		}
 	}
 	TAU_TRY(d.ba_type_table, snapshot_ba_type_registry<node>());
