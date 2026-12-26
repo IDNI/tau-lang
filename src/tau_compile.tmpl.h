@@ -61,17 +61,22 @@ inline bool has_sdk_config(const std::filesystem::path& dir) {
 	return found && !ec;
 }
 
+// A target name can itself contain the placeholder.
+inline std::string substitute(std::string text, std::string_view from,
+	const std::string& to)
+{
+	for (size_t at = 0; (at = text.find(from, at)) != std::string::npos;
+		at += to.size())
+		text.replace(at, from.size(), to);
+	return text;
+}
+
 // The artifact CMakeLists text, from the template compiled into tau, with the
 // executable target name substituted. One source of the text for the writer
 // and a test that checks the emitted contract.
 inline std::string artifact_cmake_text(const std::string& exe_name) {
-	std::string text(tau_artifact_cmake_template);
-	const std::string placeholder = "@TAU_ARTIFACT_EXE_NAME@";
-	for (size_t pos = text.find(placeholder); pos != std::string::npos; ) {
-		text.replace(pos, placeholder.size(), exe_name);
-		pos = text.find(placeholder, pos + exe_name.size());
-	}
-	return text;
+	return substitute(std::string(tau_artifact_cmake_template),
+		"@TAU_ARTIFACT_EXE_NAME@", exe_name);
 }
 
 // The Emscripten loader asks for the module it was linked with, by name:
@@ -91,11 +96,7 @@ inline std::string retarget_wasm_loader(std::string loader,
 		else if (c == '\r') escaped += "\\r";
 		else escaped.push_back(c);
 	}
-	const std::string from = "program.wasm", to = escaped + ".wasm";
-	for (size_t at = 0; (at = loader.find(from, at)) != std::string::npos;
-		at += to.size())
-		loader.replace(at, from.size(), to);
-	return loader;
+	return substitute(std::move(loader), "program.wasm", escaped + ".wasm");
 }
 
 // Runs the SDK's build script through the portable process helper. The script
@@ -255,15 +256,14 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 				+ (built(stage.loader) ? wasm : out_exe));
 
 	// The loader names its module as built; make it name the installed one.
-	{
+	if (const auto base = fs::path(out_exe).filename().string(); base != "program") {
 		std::ifstream in(stage.loader, std::ios::binary);
 		std::ostringstream text;
 		text << in.rdbuf();
-		const auto base = fs::path(out_exe).filename().string();
-		const auto original = std::move(text).str();
-		const auto loader = retarget_wasm_loader(original, base);
 		in.close();
-		if (loader != original) {
+		auto loader = std::move(text).str();
+		if (loader.contains("program.wasm")) {
+			loader = retarget_wasm_loader(std::move(loader), base);
 			std::ofstream out(stage.loader, std::ios::binary | std::ios::trunc);
 			out << loader;
 			out.close();
