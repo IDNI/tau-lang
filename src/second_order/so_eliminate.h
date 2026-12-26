@@ -341,7 +341,7 @@ private:
 		return after::done;
 	}
 	after below_ex(quantified& b) {
-		const fnode n = g.f(b.phi);
+		const fnode& n = g.f(b.phi);
 		return n.k == fk::ex ? below(n.vars, n.ch[0], b) : after::next;
 	}
 	/// Functions with coefficients 0 and 1 go to them.
@@ -477,7 +477,7 @@ private:
 	// --- dropped ---------------------------------------------------------------------------
 
 	std::optional<fid> dropped(const vidset& F, fid phi) {
-		const fnode n = g.f(phi);
+		const fnode& n = g.f(phi);
 		if (n.k != fk::all) return std::nullopt;
 		const auto as = op.apps(n.ch[0]);
 		for (vid v : n.vars) {
@@ -552,14 +552,14 @@ private:
 	}
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
-		const fnode n = g.f(atom);
+		const fnode& n = g.f(atom);
 		if (n.k != fk::eq0) return std::nullopt;
 		const auto as = op.apps_of(n.a, F);
 		if (as.size() != 1) return std::nullopt;
 		// "not identically 0" is "not 0" for constants only: a leaf may be 0
 		// or not, whether or not it holds a variable
 		if (op.holds_leaf(n.a)) return std::nullopt;
-		const tnode a = g.t(as[0]);
+		const tnode& a = g.t(as[0]);
 		for (tid c : a.ch) if (!g.fv_t(c).empty()) return std::nullopt;
 		const auto [t0, t1] = op.halves(n.a, as[0]);
 		if (!g.fv_t(t0).empty()) return std::nullopt;
@@ -669,10 +669,10 @@ private:
 		}
 	}
 
-	/// lo <= f(at) and f(at) & nhi = 0, for all values of V.
-	struct bound { vids V; std::vector<tid> at; tid lo, nhi; };
+	/// lo <= app and app & nhi = 0, for all values of V.
+	struct bound { vids V; tid app, lo, nhi; };
 	/// What the conjuncts of a formula say about one function: the bounds at the
-	/// bound tuple (@p everywhere: there are some) and at other arguments, its
+	/// bound tuple (when whole.V is nonempty) and at other arguments, its
 	/// inequations, and the conjuncts without and with a bound argument.
 	struct bounded {
 		bound whole;
@@ -680,7 +680,7 @@ private:
 		std::vector<bound> images{};
 		std::vector<prefixed> nes{};
 		std::vector<fid> plain{}, open{};
-		bool everywhere = false, other = false; // other: a conjunct of no such form
+		bool other = false; // a conjunct of no such form
 	};
 
 	/// Distinct applications of one function at points independent of the block.
@@ -716,11 +716,7 @@ private:
 		for (vid f : fs) {
 			if (!g.mentions(phi, f)) continue;
 			bounded is = bounds_of(f, F, phi);
-			if (is.everywhere) {
-				const auto [lo, nhi] = op.halves(is.E, g.app(f, is.whole.at));
-				is.whole.lo = lo, is.whole.nhi = nhi;
-			}
-			auto r = o.pinned && is.everywhere ? known(f, is) : std::nullopt;
+			auto r = o.pinned && !is.whole.V.empty() ? known(f, is) : std::nullopt;
 			if (r) r = settled(F, *r);
 			else r = together(f, is, F, front, g.f(phi).k == fk::all);
 			if (!r) r = alone(f, F, std::move(is), front);
@@ -732,17 +728,15 @@ private:
 	/// The bounds that phi has for f. An equation with one f(t) in it is a lower and
 	/// an upper one: E[f(t) := 0] <= f(t) <= E[f(t) := 1]'. Those at the bound tuple
 	/// are left as one equation, all that `together` asks of the others.
-	bounded bounds_of(vid f, const vidset& F, fid phi) {
+	bounded bounds_of(vid f, const vidset& F, fid phi, bool split = true) {
 		bounded is{ { {}, {}, g.zero(), g.zero() }, g.zero() };
-		auto& [whole, E_X, images, nes, plain, open, everywhere, other] = is;
-		auto closed = [&](tid a, const auto& V) {
-			return std::ranges::none_of(V, [&](vid v) { return g.mentions_t(a, v); }); };
+		auto& [whole, E_X, images, nes, plain, open, other] = is;
 		auto bounds_in = [&](const vids& V, tid E) {
 			const fid m = g.all(V, g.eq0(E));
 			std::optional<tid> a;
 			bool another = false;
 			for (tid p : op.apps_of(E, F)) {
-				if (closed(p, V)) continue;
+				if (!op.meets(g.fv_t(p), V)) continue;
 				if (g.t(p).a != f) { another = true; continue; }
 				if (a) { open.push_back(m); other = true; return; }
 				a = p;
@@ -756,16 +750,15 @@ private:
 					return y.contains(v) || !in.contains(v); })
 					? without(E, V, y) : std::nullopt;
 				if (e && !op.hidden_in_leaf(*e, *Y)) {
-					if (!everywhere) whole.V = *Y, whole.at = g.t(*a).ch;
-					E_X = g.disj(E_X, *Y == whole.V ? *e : placed(*e, *Y, whole.at));
-					everywhere = true;
+					if (whole.V.empty()) whole.V = *Y, whole.app = *a;
+					E_X = g.disj(E_X, *Y == whole.V ? *e : placed(*e, *Y, g.t(whole.app).ch));
 					return;
 				}
 			}
 			open.push_back(m);
 			if (another || op.hidden_in_leaf(E, V)) { other = true; return; }
 			const auto [lo, nhi] = op.halves(E, *a);
-			images.push_back({ V, g.t(*a).ch, lo, nhi });
+			images.push_back({ V, *a, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
 		for (fid m : op.members(phi, fk::conj)) {
@@ -778,7 +771,7 @@ private:
 			}
 			const vidset in = op.bound_in(m);
 			if (std::ranges::all_of(op.apps_of(m, { f }),
-				[&](tid a) { return closed(a, in); })) {
+				[&](tid a) { return !op.meets(g.fv_t(a), in); })) {
 				plain.push_back(m);
 				continue;
 			}
@@ -787,6 +780,8 @@ private:
 			if (!p || p->eq) other = true;
 			else nes.push_back(std::move(*p));
 		}
+		if (split && !whole.V.empty())
+			std::tie(whole.lo, whole.nhi) = op.halves(E_X, whole.app);
 		return is;
 	}
 	/// `ex G phi` as `ex front r`, for f with the bounds @p is and the functions that
@@ -796,16 +791,16 @@ private:
 	std::optional<fid> together(vid f, const bounded& is, const vidset& F,
 		vids& front, bool single)
 	{
-		if (!o.tuple || F.size() < 2 || !is.everywhere || !is.open.empty()) return std::nullopt;
+		if (!o.tuple || F.size() < 2 || is.whole.V.empty() || !is.open.empty()) return std::nullopt;
 		const vids& X = is.whole.V;
 		auto joined = [&](tid t) {
 			return std::ranges::any_of(op.apps_of(t, F), [&](tid a) {
-				return std::ranges::any_of(X, [&](vid v) { return g.mentions_t(a, v); }); }); };
+				return op.meets(g.fv_t(a), X); }); };
 		if (!single && (!joined(is.whole.lo) || !joined(is.whole.nhi))) return std::nullopt;
 		const vidset in(X.begin(), X.end());
 		tid E = is.E;
 		fid rest = g.conj(is.plain);
-		std::map<vid, tid> at{ { f, g.app(f, is.whole.at) } };
+		std::map<vid, tid> at{ { f, is.whole.app } };
 		// Only the conjuncts still outside E need to be read for a new partner.
 		for (bool more = true; more; ) {
 			more = false;
@@ -816,9 +811,9 @@ private:
 				if (!Y || Y->size() != X.size()) continue;
 				at.emplace(h, a);
 				if (!g.mentions(rest, h)) continue;
-				bounded b = bounds_of(h, F, rest);
+				bounded b = bounds_of(h, F, rest, false);
 				if (!b.open.empty()) return std::nullopt;
-				if (!b.everywhere) continue;
+				if (b.whole.V.empty()) continue;
 				rest = g.conj(std::move(b.plain));
 				E = g.disj(E, placed(b.E, b.whole.V, g.t(a).ch));
 				more = true;
@@ -881,17 +876,18 @@ private:
 	/// arguments in which nothing bound stands the value has a name, and is a bound
 	/// from both sides there.
 	std::optional<fid> alone(vid f, const vidset& F, bounded is, vids& front) {
-		auto& [whole, E, images, nes, plain, open, everywhere, other] = is;
+		auto& [whole, E, images, nes, plain, open, other] = is;
 		const vids& X = whole.V;
 		auto eq_all = [&](const vids& V, tid t) { return g.all(V, g.eq0(t)); };
 		// no lower bound of a meets an upper one of b, nor the other way round
 		auto apart = [&](const bound& a, const bound& b) {
 			return g.disj({ g.conj(a.lo, b.nhi), g.conj(b.lo, a.nhi) }); };
-		auto whole_at = [&](const std::vector<tid>& t) { return bound{ {}, t,
-			placed(whole.lo, X, t), placed(whole.nhi, X, t) }; };
+		auto whole_at = [&](tid a) { return bound{ {}, a,
+			placed(whole.lo, X, g.t(a).ch), placed(whole.nhi, X, g.t(a).ch) }; };
+		const bool tuple = !X.empty();
 
 		if (other || (!images.empty() && !o.pairs)
-			|| (nes.empty() && !(everywhere ? o.tuple || o.pairs : o.naming))) return std::nullopt;
+			|| (nes.empty() && !(tuple ? o.tuple || o.pairs : o.naming))) return std::nullopt;
 
 		// the values at closed arguments, wherever they are asked for
 		const fid rest = g.conj(std::move(plain));
@@ -926,17 +922,17 @@ private:
 			replace(whole);
 			std::ranges::for_each(images, replace);
 		}
-		if (everywhere) out.push_back(eq_all(X, g.conj(whole.lo, whole.nhi)));
+		if (tuple) out.push_back(eq_all(X, g.conj(whole.lo, whole.nhi)));
 		for (size_t p = 0; p < tb.points.size(); ++p) {
 			const tid y = tb.values[f][p];
-			const bound at_p{ {}, tb.points[p], y, g.neg(y) };
-			if (everywhere) side = g.disj(side, apart(whole_at(at_p.at), at_p));
+			const bound at_p{ {}, as[p], y, g.neg(y) };
+			if (tuple) side = g.disj(side, apart(whole_at(at_p.app), at_p));
 			for (const bound& b : images) out.push_back(eq_all(b.V,
-				g.conj({ g.exponent(b.at, at_p.at), apart(b, at_p) })));
+				g.conj({ g.exponent(g.t(b.app).ch, tb.points[p]), apart(b, at_p) })));
 		}
 		for (size_t i = 0; i < images.size(); ++i) {
 			const bound& a = images[i];
-			if (everywhere) out.push_back(eq_all(a.V, apart(whole_at(a.at), a)));
+			if (tuple) out.push_back(eq_all(a.V, apart(whole_at(a.app), a)));
 			for (size_t j = 0; j <= i; ++j) {
 				// the second over its own copy of its variables; one with itself, once
 				const bound& b = images[j];
@@ -947,16 +943,16 @@ private:
 					copy.vars[v] = g.var(both.back());
 				}
 				auto own = [&](tid t) { return op.replaced(t, copy); };
-				const auto at = each(b.at, own);
+				const auto at = each(g.t(b.app).ch, own);
 				tid clash = g.conj(a.lo, own(b.nhi));
 				if (i != j) clash = g.disj(clash, g.conj(own(b.lo), a.nhi));
-				out.push_back(eq_all(both, g.conj(g.exponent(a.at, at), clash)));
+				out.push_back(eq_all(both, g.conj(g.exponent(g.t(a.app).ch, at), clash)));
 			}
 		}
 		out.push_back(g.eq0(side));
 		out.push_back(op.replaced(rest, s));
 		if (!images.empty()) ++st.pairs;
-		else if (everywhere) ++st.tuple;
+		else if (tuple) ++st.tuple;
 		else if (!as.empty()) ++st.naming;
 		return g.conj(std::move(out));
 	}
@@ -969,7 +965,7 @@ private:
 		if (as.size() != 1 || op.hidden_in_leaf(n.term, Z)) return std::nullopt;
 		const auto z = tuple_of(as[0], Z);
 		if (!z || z->size() != Z.size()) return std::nullopt;
-		const auto at = g.t(as[0]).ch;
+		const auto& at = g.t(as[0]).ch;
 		const auto [n0, n1] = op.halves(n.term, as[0]);
 		const tid lo = placed(b.lo, b.V, at), nhi = placed(b.nhi, b.V, at);
 		fid some = g.ne0(g.disj({ g.conj(g.neg(lo), n0), g.conj(g.neg(nhi), n1) }));
@@ -980,12 +976,12 @@ private:
 	/// The other conjuncts with f written out, where the bounds at X leave no choice,
 	/// by themselves or with equations at one closed argument each: X^s times those.
 	std::optional<fid> known(vid f, const bounded& is) {
-		const auto& [at_tuple, E, images, nes, plain, open, everywhere, other] = is;
-		bound whole = at_tuple;
+		const auto& [at_tuple, E, images, nes, plain, open, other] = is;
+		tid lo = at_tuple.lo, nhi = at_tuple.nhi;
 		if (open.empty() && plain.empty()) return std::nullopt; // nowhere to write it
-		if (g.mentions_t(whole.lo, f) || g.mentions_t(whole.nhi, f)) return std::nullopt;
+		if (g.mentions_t(lo, f) || g.mentions_t(nhi, f)) return std::nullopt;
 		auto settled_everywhere = [&] {
-			return op.surely_zero(g.neg(g.disj(whole.lo, whole.nhi))); };
+			return op.surely_zero(g.neg(g.disj(lo, nhi))); };
 		std::vector<fid> rest = open;
 		if (!settled_everywhere()) {
 			bool data = false;
@@ -993,23 +989,23 @@ private:
 				const fnode& n = g.f(m);
 				const auto as = n.k == fk::eq0 ? op.apps_of(n.a, { f }) : std::vector<tid>{};
 				if (as.size() != 1 || nested(as[0], { f })) { rest.push_back(m); continue; }
-				const auto [lo, nhi] = op.halves(n.a, as[0]);
-				const tid here = g.exponent(whole.at, g.t(as[0]).ch);
-				whole.lo = g.disj(whole.lo, g.conj(here, lo));
-				whole.nhi = g.disj(whole.nhi, g.conj(here, nhi));
+				const auto [lower, upper_neg] = op.halves(n.a, as[0]);
+				const tid here = g.exponent(g.t(at_tuple.app).ch, g.t(as[0]).ch);
+				lo = g.disj(lo, g.conj(here, lower));
+				nhi = g.disj(nhi, g.conj(here, upper_neg));
 				data = true;
 			}
 			if (!data || !settled_everywhere()) return std::nullopt;
 		} else rest.insert(rest.end(), plain.begin(), plain.end());
-		const tid value = g.neg(whole.nhi);
+		const tid value = g.neg(nhi);
 		auto written = once<tid>([&](tid t, auto& self) -> tid {
 			const tnode& n = g.t(t);
 			if (!g.mentions_t(t, f)) return t;
-			return n.k == tk::app && n.a == f ? placed(value, whole.V, each(n.ch, self))
+			return n.k == tk::app && n.a == f ? placed(value, at_tuple.V, each(n.ch, self))
 				: g.over(t, self);
 		});
 		rest = each(rest, [&](fid m) { return g.over_terms(m, written); });
-		rest.push_back(g.all(whole.V, g.eq0(g.conj(whole.lo, whole.nhi))));
+		rest.push_back(g.all(at_tuple.V, g.eq0(g.conj(lo, nhi))));
 		++st.pinned;
 		return g.conj(std::move(rest));
 	}
@@ -1024,10 +1020,7 @@ private:
 			for (vid f : F) {
 				if (g.vars[f].arity > n.vars.size() || !g.mentions(m, f)) continue;
 				bounded b = bounds_of(f, { f }, m);
-				if (!b.everywhere) continue;
-				const auto [lo, nhi] = op.halves(b.E, g.app(f, b.whole.at));
-				b.whole.lo = lo;
-				b.whole.nhi = nhi;
+				if (b.whole.V.empty()) continue;
 				for (fid c : ms) if (c != m) b.open.push_back(c);
 				if (auto r = known(f, b)) return r;
 			}
