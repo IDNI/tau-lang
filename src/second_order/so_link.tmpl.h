@@ -385,14 +385,6 @@ struct linker : function_syntax<node> {
 		if (std::ranges::equal(t.get_children(), ch)) return n;
 		return tau::get_raw(t.value, ch.data(), ch.size());
 	}
-	static bool is_atom(size_t nt) {
-		switch (nt) {
-		case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
-		case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-		case tau::bf_lt: case tau::bf_nlt: case tau::bf_interval: return true;
-		default: return false;
-		}
-	}
 
 	// --- types --------------------------------------------------------------------
 
@@ -624,6 +616,12 @@ struct linker : function_syntax<node> {
 			return dims_t(f.begin() + 1, f.end()); // see applied_term
 		}
 		const bool binds = enter_term_quantifier(c);
+		dims_t out = common_type(t, c);
+		if (binds) scope.pop_back();
+		return out;
+	}
+	/// The common function type of the operands of a term or comparison.
+	dims_t common_type(tref t, const tau& c) {
 		dims_t out;
 		for (tref x : c.children()) {
 			dims_t d = type_of(x);
@@ -632,12 +630,11 @@ struct linker : function_syntax<node> {
 				+ shape(out) + " and " + shape(d) + ", in " + text(t));
 			out = std::move(d);
 		}
-		if (binds) scope.pop_back();
 		return out;
 	}
 	/// Opens the scope of a `fall x` or `fex x`, whose x is an element.
 	bool enter_term_quantifier(const tau& c) {
-		if (!c.is(tau::bf_fall) && !c.is(tau::bf_fex)) return false;
+		if (!is_functional_quantifier<node>(c.get())) return false;
 		scope.push_back({ .name = name_of(c.first()), .annotated = true });
 		return true;
 	}
@@ -660,7 +657,7 @@ struct linker : function_syntax<node> {
 			const entry* e = lookup(name_of(b.first()));
 			return e && e->letters ? e : nullptr;
 		}
-		const bool binds = b[0].is(tau::bf_fall) || b[0].is(tau::bf_fex);
+		const bool binds = is_functional_quantifier<node>(b.first());
 		const std::string bound = binds ? name_of(b[0].first()) : "";
 		for (tref x : b[0].children())
 			if (const entry* e = letters_in(x); e && e->name != bound) return e;
@@ -807,7 +804,7 @@ struct linker : function_syntax<node> {
 	/// second one is not bound.
 	tref binder_apart(tref t, const trefs& z) {
 		const auto& c = tau::get(t)[0];
-		if (z.empty() || !(c.is(tau::bf_fall) || c.is(tau::bf_fex))) return t;
+		if (z.empty() || !is_functional_quantifier<node>(c.get())) return t;
 		const std::string x = name_of(c.first());
 		auto uses = [](tref n, const std::string& name) {
 			return tau::get(n).find_top([&](tref v) {
@@ -986,16 +983,9 @@ struct linker : function_syntax<node> {
 
 	tref atom(tref w, tref a) {
 		const auto& t = tau::get(a);
-		dims_t d;
-		for (tref x : t.children()) {
-			const dims_t dx = type_of(x);
-			if (dx.empty()) continue;
-			if (!d.empty() && d != dx) fail("functions of different types, "
-				+ shape(d) + " and " + shape(dx) + ", in " + text(w));
-			d = dx;
-		}
+		const dims_t d = common_type(w, t);
 		trefs z, zv;
-		for (size_t i = 0; i < points(d); ++i) {
+		for (size_t i = 0, k = points(d); i < k; ++i) {
 			tref v = tau::get(tau::variable, tau::build_var_name(
 				"z@" + std::to_string(++tuples)));
 			zv.push_back(v);
@@ -1004,32 +994,24 @@ struct linker : function_syntax<node> {
 		trefs ch;
 		for (tref x : t.children()) ch.push_back(at(x, d, z));
 		if (d.empty()) return rebuilt(w, { rebuilt(a, ch) });
-		auto make = [&](size_t nt, bool all) {
-			tref r = tau::get(tau::wff, tau::get(node(nt), ch));
-			for (size_t i = zv.size(); i-- > 0; )
-				r = tau::get(tau::wff, tau::get(
-					all ? tau::wff_all : tau::wff_ex, zv[i], r));
-			return r;
-		};
-		// a comparison holds of functions when it holds at every argument, and
-		// its negation when it fails at one
-		switch (t.get_type()) {
-		case tau::bf_neq: return make(tau::bf_neq, false);
-		case tau::bf_nlteq: return make(tau::bf_nlteq, false);
-		case tau::bf_ngteq: return make(tau::bf_ngteq, false);
-		case tau::bf_nlt: return make(tau::bf_nlt, false);
-		case tau::bf_ngt: return make(tau::bf_ngt, false);
-		default: return make(t.get_type(), true);
-		}
+		// A comparison holds at every argument, its negation at one.
+		const bool negated = t.is(tau::bf_neq) || t.is(tau::bf_nlteq)
+			|| t.is(tau::bf_ngteq) || t.is(tau::bf_nlt) || t.is(tau::bf_ngt);
+		tref r = tau::get(tau::wff, tau::get(node(t.get_type()), ch));
+		for (size_t i = zv.size(); i-- > 0; )
+			r = tau::get(tau::wff, tau::get(
+				negated ? tau::wff_ex : tau::wff_all, zv[i], r));
+		return r;
 	}
 	tref rec(tref n) {
 		const auto& t = tau::get(n);
 		if (!asks && (t.is(tau::wff) || t.is(tau::bf)))
 			return expression(n, false);
 		if (t.is(tau::bf)) return at(n, {}, {});
-		if (t.is(tau::wff) && t.has_child() && is_atom(t[0].get_type()))
+		if (t.is(tau::wff) && t.has_child()
+			&& (is_atomic_fm<node>(n) || t[0].is(tau::bf_interval)))
 			return atom(n, t.first());
-		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) {
+		if (is_quantifier<node>(n)) {
 			entry e;
 			e.name = name_of(t.first());
 			e.binder = ++binders;
