@@ -1023,12 +1023,12 @@ result<codegen_result> gen_spec(
 	// program plays its compiled specification, as `run` plays it
 	// (make_interpreter, verdict_machine), its hidden streams solved and
 	// never printed, its universe inputs fed by the program itself.
-	// the warnings `run` gives about the spec as written (get_interpreter),
-	// and after them those of the reading
+	// The warnings of the reading, and after them those that `run` gives
+	// about the spec as written (interpreter_from_spec).
+	r.append(std::move(read).report());
 	warn_dead_time_constraints<Node>(spec_tree, r);
 	warn_next_operator_names<Node>(spec_tree, r);
 	warn_implicit_always<Node>(spec_tree, r);
-	r.append(std::move(read).report());
 	// As written, as `run` checks it (get_interpreter): a free variable,
 	// and a stream that bears a name Tau keeps for its own streams.
 	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
