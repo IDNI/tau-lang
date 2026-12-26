@@ -3731,7 +3731,7 @@ A call means the body with the given functions in place of the parameters:
 A parameter without a type of functions is an element. A call with an element where
 a function is taken is refused, and so is a call with a function over another algebra
 or with another number of arguments. For this, `bf<bf<sbf>[1->1]>[1->1]` has two
-arguments. A function bound without a type gets the type in the head:
+arguments, and `bf<sbf[2]>[1->1]` has the three of `sbf[3]`. A function bound without a type gets the type in the head:
 `sat ex g thrice(g)`. A term is given a name first: for `thrice(f | g)` write
 `ex h:bf<sbf>[1->1] (h = f | g && thrice(h))`. A definition can take a
 [transformation](#transformations) in the same way.

@@ -426,12 +426,16 @@ struct linker : function_syntax<node> {
 		size_t kind = 0;     // of a function (function_kind), 0 of an element
 		tref base = nullptr; // the algebra of a function, when the head says it
 	};
-	/// What the definitions here take, by name and number of arguments.
+	/// What the definitions here take, by name and number of arguments. Under the
+	/// name h[0] stands what the start of the recurrence h takes.
 	using definitions_t = std::map<std::string,
 		std::map<size_t, std::vector<parameter>>>;
 	/// A function whose number of arguments only the body of the definition says.
 	static constexpr size_t some_function = 1;
 	definitions_t defined;
+	// the heads whose bodies say more than they do: as written -> linked, of the
+	// reading before for the definitions that stand before them, and of this one
+	subtree_map<node, tref> said, says;
 
 	void fail(const std::string& what) { if (!error) error = what; }
 
@@ -1031,15 +1035,35 @@ struct linker : function_syntax<node> {
 		return p.kind == some_function ? "a function"
 			: "a function of type " + parameter_type(p);
 	}
-	/// The definition with the head @p head is known from here on.
-	void define(tref head) {
+	/// The definition with the head @p head is known from here on. Does the head
+	/// say everything of the functions that it takes?
+	bool define(tref head) {
 		tref ref = tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) return;
+		if (!ref || !tau::get(ref).child_is(tau::sym)) return true;
 		std::vector<parameter> takes;
-		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::ref_args))
-			for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
-		const size_t n = takes.size();
-		defined[tau::get(ref)[0].get_string()][n] = std::move(takes);
+		tref index = nullptr;
+		for (tref c : tau::get(ref).children())
+			if (tau::get(c).is(tau::offsets)) index = c;
+			else if (tau::get(c).is(tau::ref_args))
+				for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
+		const std::string name = tau::get(ref)[0].get_string();
+		if (index) {
+			// h[n] hands its functions on to h[0], which can say more of them
+			auto& start = defined[name + "[0]"][takes.size()];
+			bool first = true;
+			for (tref o : tau::get(index).children())
+				first = first && tau::get(o)[0].is_integer();
+			if (first) start = takes;
+			else if (!start.empty()) for (size_t i = 0; i < takes.size(); ++i)
+				if (parameter& p = takes[i]; p.kind && start[i].kind) {
+					if (p.kind == some_function) p.kind = start[i].kind;
+					if (!p.base) p.base = start[i].base;
+				}
+		}
+		const bool complete = std::ranges::none_of(takes, [](const parameter& p) {
+			return p.kind && (p.kind == some_function || !p.base); });
+		defined[name][takes.size()] = std::move(takes);
+		return complete;
 	}
 	/// The parameter @p a of a head, linked or as it is written.
 	parameter taken_by(tref a) {
@@ -1090,7 +1114,8 @@ struct linker : function_syntax<node> {
 			if (!args.is(tau::ref_args)) return rec(c);
 			std::optional<std::vector<parameter>> takes;
 			// a bound function hides a definition with its name
-			if (auto d = defined.find(name); d != defined.end() && !lookup(name))
+			const entry* e = lookup(name);
+			if (auto d = defined.find(name); d != defined.end() && !(e && e->open))
 				if (auto k = d->second.find(args.children_size());
 					k != d->second.end()) takes = k->second;
 			size_t i = 0;
@@ -1200,7 +1225,10 @@ struct linker : function_syntax<node> {
 		if (t.is(tau::spec)) {
 			// A specification sees all its definitions, in any order.
 			auto outside = defined;
-			for (tref head : stated_heads<node>(n)) define(head);
+			for (tref head : stated_heads<node>(n)) {
+				auto it = said.find(head);
+				define(it == said.end() ? head : it->second);
+			}
 			tref r = map_children<node>(n, child);
 			defined = std::move(outside);
 			return r;
@@ -1208,8 +1236,10 @@ struct linker : function_syntax<node> {
 		if (t.is(tau::rec_relation)) {
 			const size_t outside = scope.size();
 			tref body = t.second();
+			const bool known = define(t.first());
 			tref head = parameters(t.first(), body);
 			define(head); // the body can call it
+			if (!known) says.insert_or_assign(t.first(), head);
 			tref r = rebuilt(n, { head, rec(body) });
 			scope.resize(outside);
 			return r;
@@ -1412,8 +1442,9 @@ result<tref> link_functions(tref n, bool asked,
 		l.scope.clear();
 		l.binders = l.tuples = l.arguments = 0;
 		l.defined = defined;
+		l.said = std::exchange(l.says, {});
 		out = asked ? l.expression(n, true) : l.rec(n);
-	} while (l.changed);
+	} while (l.changed || l.says != l.said);
 	if (l.error) {
 		r.error(code::type_error, *l.error);
 		return r;

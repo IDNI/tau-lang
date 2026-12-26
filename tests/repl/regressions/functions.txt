@@ -1387,6 +1387,54 @@ number_of_arguments_said_by_the_body_of_a_definition_on_the_same_line
 	right T
 	> q(g:bf<sbf>) := g(0) = 1. p(f:bf<sbf>) := q(f). sat ex h:bf<sbf>[1->1] p(h)
 
+# The same with q after p: a specification sees all its definitions, in any order.
+number_of_arguments_said_by_the_body_of_a_later_definition
+	right T
+	> sat { p(f:bf<sbf>) := q(f). q(g:bf<sbf>) := g(0) = 1. ex h:bf<sbf>[1->1] p(h). }:tau != 0
+
+# It says h(0) = 1 and not h(0) = 1.
+number_of_arguments_said_by_a_later_definition_through_two_others
+	right F
+	> sat { p(f:bf<sbf>) := q(f) && r(f). q(g:bf<sbf>) := !r(g). r(g:bf<sbf>) := g(0) = 1. ex h:bf<sbf>[1->1] p(h). }:tau != 0
+
+# Each step hands the function on, so h[2](g) says what h[0](g) does.
+recurrence_hands_its_function_on
+	right T
+	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f:bf<sbf>) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+recurrence_hands_its_function_on_and_keeps_what_it_says
+	right F
+	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f:bf<sbf>) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
+
+# The algebra is handed on as well.
+recurrence_hands_the_algebra_of_its_function_on
+	right T
+	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f:bf) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+# The old h takes a function of one argument, and says nothing of the new one.
+recurrence_written_again_over_functions_of_two_arguments
+	right T
+	> k(g:bf<sbf>[2->1]) := g(0,0) = 1
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f:bf<sbf>[1->1]) := h[n-1](f)
+	> h[0](f:bf<sbf>) := k(f). h[n](f:bf<sbf>) := h[n-1](f) && k(f)
+	> sat ex g:bf<sbf>[2->1] h[2](g)
+
+recurrence_written_again_in_two_commands_over_functions_of_two_arguments
+	right T
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f:bf<sbf>[1->1]) := h[n-1](f)
+	> h[0](f:bf<sbf>) := f(0,0) = 1
+	> h[n](f:bf<sbf>) := h[n-1](f)
+	> sat ex g:bf<sbf>[2->1] h[2](g)
+
+# An element does not hide a predicate of its name: it cannot be called.
+element_with_the_name_of_a_definition_that_takes_a_function
+	right T
+	> p(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex p:sbf (p = 1 && ex g p(g))
+
 # r says that f has one argument. The h of solve is another function.
 function_to_solve_for_after_a_definition_that_is_one_call
 	right ends
