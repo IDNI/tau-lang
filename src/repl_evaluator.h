@@ -64,8 +64,7 @@ struct repl_evaluator {
 #ifdef TAU_PARSER_HAS_FTXUI
 	friend struct repl_ftxui<repl_evaluator<BAs...>>;
 #endif
-	using history = htref;
-	using history_ref = std::optional<std::pair<history, size_t>>;
+	using history_ref = std::optional<std::pair<htref, size_t>>;
 
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
 	using tau_api = api<node>;
@@ -653,16 +652,16 @@ private:
 	// history
 	/// @brief Retrieve the history entry @p n references.
 	/// @param silent Do not print why the location does not exist.
-	/// @return The entry and its 0-based position, or nullopt (with an
-	/// error printed) when it does not exist.
-	history_ref history_retrieve(const tt& n, bool silent = false) const;
+	/// @return Its 0-based position, or nullopt (with an error printed) when it
+	/// does not exist.
+	std::optional<size_t> history_retrieve(const tt& n, bool silent = false) const;
 	/// @brief The history entry @p n references as a command reads it under
 	/// the trace semantics in force. Over finite traces an entry stored
-	/// under `ltl-semantics infinite` (H_infinite) is the formula as it was
-	/// typed (H_before_shift), read again: the entry itself has its reads
+	/// under `ltl-semantics infinite` (history_entry::infinite) is the formula as it was
+	/// typed (history_entry::typed), read again: the entry itself has its reads
 	/// ahead moved back and has lost its stars, which finite traces tell
 	/// apart. Such an entry that was derived from a formula that reads at
-	/// another step (H_relative) is refused. A solver, for which a read is a
+	/// another step (history_entry::relative) is refused. A solver, for which a read is a
 	/// value (reads_as_written), gets no constraint of a read
 	/// (where_all_reads_exist), nor the start of a formula that reads ahead. An
 	/// entry typed alone keeps a quantifier whose value a stream keeps as
@@ -674,21 +673,18 @@ private:
 	/// infinite traces, for `solve` and `lgrs`: without the start of the formula it
 	/// was made from, a time constraint (without_starts, start_left_out_).
 	tref for_solver(size_t pos) const;
-	/// @brief Whether the entry at 0-based position @p pos was stored while
-	/// decisions read infinite traces (H_infinite).
-	bool history_infinite(size_t pos) const;
 	/// @brief Whether the relative reads of an entry can be used under
 	/// the current trace semantics, including a floating-point order
 	/// already written over its bits (refuse_orders_over_bits).
 	bool history_trace_matches(size_t pos, const std::string& ref,
 		bool silent = false) const;
 	/// @brief Append @p value to the history unless the last entry is the
-	/// same, also as typed (history_as_typed) and in H_relative (always
+	/// same, also as typed (history_as_typed) and in history_entry::relative (always
 	/// when @p new_position, as `select` asks), and print the last entry
 	/// when `print_history_store` is on.
 	/// @param before_shift The formula @p value stands for as typed, before
-	/// its forward references were shifted (H_before_shift), or nullptr.
-	/// @param relative The result depends on the trace semantics (H_relative).
+	/// its forward references were shifted (history_entry::typed), or nullptr.
+	/// @param relative The result depends on the trace semantics (history_entry::relative).
 	void history_store(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
 	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
@@ -703,11 +699,9 @@ private:
 	/// @p before receives the equivalent formula before a stream was
 	/// introduced to keep a quantified value.
 	bool derived_relative(const tt& command, tref result, tref& before) const;
-	/// @brief Print the history entry @p mem at 0-based position @p id of
-	/// @p size entries, as `%id+1`, and also its relative index when
-	/// @p print_relative_index.
-	void print_history(const htref& mem, const size_t id,
-		const size_t size, bool print_relative_index = true) const;
+	/// @brief Print the history entry at 0-based position @p id, as `%id+1`,
+	/// and also its relative index when @p print_relative_index.
+	void print_history(const size_t id, bool print_relative_index = true) const;
 	/// @brief The 0-based index of the history location @p n (`%n`,
 	/// 1-based, or `%-n`, counted back from the last) in a history of
 	/// @p size entries.
@@ -780,7 +774,7 @@ private:
 	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
-	/// its forward references were shifted (H_before_shift); the entry
+	/// its forward references were shifted (history_entry::typed); the entry
 	/// itself otherwise. A reference inside a larger formula stands for
 	/// it, so that the shift, and the start at step 0 of a decision over
 	/// infinite traces, read it once, as they read the formula written in
@@ -831,29 +825,33 @@ private:
 	/// annotations and resolved BA type ids.
 	bool equal_modulo_types(tref a, tref b) const;
 
+	/// An entry of the history.
+	struct history_entry {
+		/// The formula or term as it is shown, with its reads ahead moved
+		/// back over infinite traces.
+		htref value;
+		/// For a formula typed alone, or a normal form whose only shifts
+		/// keep quantified values, the formula before its forward references
+		/// were shifted and its operators written over the types the engines
+		/// read (get_options::before_shift); empty for any other entry. A
+		/// decision or a run reads this formula (history_lookup).
+		htref typed;
+		/// The texts it came from as the user wrote them: the command that
+		/// stored it, and the texts of the entries that command referred to.
+		/// A stored result is folded and normalized, in an order that follows
+		/// the session; a `run` of a history reference chooses the values of
+		/// its uninterpreted constants from these texts and checks their `{ }`
+		/// blocks (constant_choice_texts).
+		htrefs texts;
+		/// A result derived from a relative read may have lost the comparison
+		/// that says what happens at a missing step. Keep it under the trace
+		/// semantics that gave it (history_trace_matches).
+		bool relative;
+		/// Whether it was stored while decisions read infinite traces.
+		bool infinite;
+	};
 	/// The history, oldest first.
-	std::vector<history> H;
-	/// For each history entry, the texts it came from as the user wrote
-	/// them: the command that stored it, and the texts of the entries that
-	/// command referred to. A stored result is folded and normalized, in an
-	/// order that follows the session; a `run` of a history reference
-	/// chooses the values of its uninterpreted constants from these texts
-	/// and checks their `{ }` blocks (constant_choice_texts).
-	std::vector<htrefs> H_texts;
-	/// For a formula typed alone, or a normal form whose only shifts
-	/// keep quantified values, the formula before its forward references were
-	/// shifted and its operators written over the types the engines read
-	/// (get_options::before_shift); empty for any other entry. A
-	/// decision or a run reads this formula (history_lookup): the entry
-	/// itself has the reads ahead already moved back.
-	std::vector<htref> H_before_shift;
-	/// A result derived from a relative read may have lost the
-	/// comparison that says what happens at a missing step. Keep it
-	/// under the trace semantics that gave it (history_trace_matches).
-	std::vector<bool> H_relative;
-	/// For each history entry, whether it was stored while decisions read
-	/// infinite traces.
-	std::vector<bool> H_infinite;
+	std::vector<history_entry> H;
 	/// The texts of the command being evaluated: the command as written,
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
@@ -993,7 +991,7 @@ private:
 	decltype(io_context<node>::adt_formals) adt_formals_before_;
 	/// The command line typed and scoped, before its forward references
 	/// were shifted, from the last make_cli(); and the command of it that
-	/// eval_cmd() is evaluating (H_before_shift).
+	/// eval_cmd() is evaluating (history_entry::typed).
 	htref cli_before_shift_;
 	tref cmd_before_shift_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
