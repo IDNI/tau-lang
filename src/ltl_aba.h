@@ -704,18 +704,6 @@ template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start);
 
 /**
- * @brief @p fm with each top-level conjunct `φ S ψ` or `φ T ψ` whose operands
- * read the future, negated or not, asked at the step k its always part
- * starts at (README "Lookback initialization"), as `G([t = k] -> c)`: the
- * conjunct belongs to that part and sees the steps before k. @p fm itself
- * when the part starts at step 0 or no conjunct has that shape.
- * @tparam node Tree node type.
- * @param fm Formula read from step 0.
- */
-template <NodeType node>
-tref root_past_over_future_at_always_start(tref fm);
-
-/**
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *

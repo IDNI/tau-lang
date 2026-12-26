@@ -5770,26 +5770,6 @@ static tref after_free_steps(tref fm, int_t k) {
 	return rewriter::replace<node>(fm, later);
 }
 
-// The formula @p fm with each of its outermost temporal statements that looks back
-// less than @p depth steps read later (statement_later), so that all of them look
-// back as far: a clause that starts there asks each what it asks from step 0 on.
-// nullptr with a past operator, which is asked at the start of its clause.
-template <NodeType node>
-tref statements_looking_back(tref fm, int_t depth) {
-	using tau = tree<node>;
-	if (holds_past_operator<node>(fm)) return nullptr;
-	use_hooks_guard<node> hooks_off(false);
-	subtree_map<node, tref> later;
-	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
-		const int_t k = depth - zero_lookback<node>(s);
-		if (k <= 0) continue;
-		tref x = statement_later<node>(s, k);
-		if (!x) return nullptr;
-		later.emplace(s, x);
-	}
-	return later.empty() ? fm : rewriter::replace<node>(fm, later);
-}
-
 // The clause @p c with each of its outermost temporal statements that reads ahead
 // read later by as many steps as it does itself: `G (p[t] -> F q[t+1])` as
 // `G ([t < 1] || (p[t-1] -> F q[t]))` (statement_later). Each says what it said, so
@@ -7431,14 +7411,6 @@ static result<tref> write_calls_out(tref fm,
 		return no_text("a definition with or beside a starred read such as "
 			"`o1[t+1*]`");
 	return r.with_value(unnest_nested_always<node>(e));
-}
-
-// How many first steps the start at step 0 writes out for the formula @p fm: up to
-// its deepest lookback, or that of the values beside it (start_lookback_beside).
-template <NodeType node>
-static int_t start_lookback(tref fm) {
-	return std::max(zero_lookback<node>(fm),
-		static_cast<int_t>(start_lookback_beside));
 }
 
 // The text the start at step 0 reads for the formula @p fm: @p fm itself when

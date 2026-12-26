@@ -939,26 +939,6 @@ const char* unplayable(tref fm, int_t start_time, bool finite) {
 	return nullptr;
 }
 
-// @p fm with each always statement among its top-level conjuncts holding from
-// step @p from on.
-template <NodeType node>
-tref always_statements_from(tref fm, int_t from) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_parenthesis))
-		return always_statements_from<node>(t[0].first(), from);
-	if (t.child_is(tau::wff_and)) {
-		trefs of;
-		for (tref c : t[0].get_children())
-			of.push_back(always_statements_from<node>(c, from));
-		return tau::build_wff_and(of);
-	}
-	if (!t.child_is(tau::wff_always)) return fm;
-	return tau::build_wff_always(tau::build_wff_or(
-		tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
-			tau::get_num(static_cast<uint64_t>(from))), t[0].first()));
-}
-
 // The atoms are widened while the streams stand in them, as the normalizer
 // widens them for the pipeline: an equation with one bare stream side stores
 // its other side cut to the width of the stream, and the game puts values in

@@ -803,26 +803,6 @@ static int_t body_max_lookback(tref body) {
 	return get_max_shift<node>(io_vars, false);
 }
 
-// A literal reading lookback k has no value before step k: it is not
-// enforced there where it must hold, and cannot witness there where it
-// must be found (see skel_ctx). Each such k under a temporal operator gets
-// a step guard.
-template <NodeType node>
-std::set<int_t> collect_step_guards(tref fm) {
-	using tau = tree<node>;
-	std::set<int_t> ks;
-	for (tref op : tau::get(fm).select_all(is_child_temporal_quantifier<node>))
-		for (tref a : tau::get(op).select_all([](tref n) {
-			return is_aba_comparison<node>(n) && has_io_var<node>(n); }))
-			if (int_t k = body_max_lookback<node>(a); k > 0) ks.insert(k);
-	return ks;
-}
-
-// Every step guard of `fm`: its lookbacks' and its time constraints'
-// (defined with time_constraint_skeleton).
-template <NodeType node>
-static std::set<int_t> collect_all_step_guards(tref fm);
-
 // Groups relative-time atoms by (io_var name set, BA type) -- the family a
 // shift-chain constraint can relate. Positional atoms and atoms mixing
 // io_vars at different shifts are excluded (see atom_uniform_shift).
@@ -1134,19 +1114,6 @@ inline std::string step_guard_prop(int_t k) {
 	return "__step_ge" + std::to_string(k);
 }
 
-// Guards a literal reading lookback k (the safety engine's rule: a clause is
-// active from the deepest lookback it reads): as an obligation it holds
-// vacuously before step k, as a witness it cannot fire there. The atom's
-// text sits under the literal's negation, so the guard is chosen for the
-// effective literal: `g -> p` when polarity and mode agree, `g & p` else.
-inline std::string step_guarded(int_t k, const std::string& p,
-	const skel_ctx& c)
-{
-	if (k <= 0 || !c.temporal || ltl_skeleton_without_warm_up) return p;
-	std::string g = step_guard_prop(k);
-	return "(" + g + (c.pos == c.univ ? " -> " : " & ") + p + ")";
-}
-
 // The propositions the skeleton walker adds while it walks
 // (proposition_for). solve_ltl_aba sets it for its walk.
 template <NodeType node>
@@ -1189,83 +1156,6 @@ static bool latched_atoms_exclusive(tref a, tref b) {
 		&& !tau::subtree_equals(tau::get(ca).first(), tau::get(cb).first());
 }
 
-// @p n with each comparison reading lookback @p L or more replaced by a
-// constant: @p value where the comparison sits under an even number of
-// negations, its complement under an odd one. nullptr for a node the
-// replacement does not cross.
-template <NodeType node>
-tref inactive_variant(tref n, int_t L, bool value) {
-	using tau = tree<node>;
-	auto inactive = [L](tref m) {
-		return is_aba_comparison<node>(m) && has_io_var<node>(m)
-			&& body_max_lookback<node>(m) >= L;
-	};
-	if (inactive(n)) return value ? tau::_T() : tau::_F();
-	const auto& t = tau::get(n);
-	if (!t.has_child() || !t.find_top(inactive)) return n;
-	const auto& op = t[0];
-	auto var = [&](tref x, bool v) { return inactive_variant<node>(x, L, v); };
-	auto both = [](tref a, tref b) { return a && b; };
-	switch (op.value.nt) {
-	case tau::wff_parenthesis: return var(op.first(), value);
-	case tau::wff_neg: {
-		tref x = var(op.first(), !value);
-		return x ? tau::build_wff_neg(x) : nullptr;
-	}
-	case tau::wff_and:
-	case tau::wff_or: {
-		tref out = nullptr;
-		for (size_t i = 0; i < op.children_size(); ++i) {
-			tref x = var(op.child(i), value);
-			if (!x) return nullptr;
-			out = !out ? x : op.value.nt == tau::wff_and
-				? tau::build_wff_and(out, x) : tau::build_wff_or(out, x);
-		}
-		return out;
-	}
-	case tau::wff_imply: {
-		tref a = var(op.first(), !value), b = var(op.second(), value);
-		return both(a, b) ? tau::build_wff_or(tau::build_wff_neg(a), b)
-			: nullptr;
-	}
-	case tau::wff_rimply: {
-		tref a = var(op.second(), !value), b = var(op.first(), value);
-		return both(a, b) ? tau::build_wff_or(tau::build_wff_neg(a), b)
-			: nullptr;
-	}
-	// both polarities: expanded, then each occurrence replaced on its own
-	case tau::wff_equiv:
-	case tau::wff_xor: {
-		tref a = op.first(), b = op.second();
-		tref na = tau::build_wff_neg(a), nb = tau::build_wff_neg(b);
-		tref e = op.value.nt == tau::wff_equiv
-			? tau::build_wff_or(tau::build_wff_and(a, b),
-				tau::build_wff_and(na, nb))
-			: tau::build_wff_or(tau::build_wff_and(a, nb),
-				tau::build_wff_and(na, b));
-		return var(e, value);
-	}
-	case tau::wff_conditional: {
-		tref cnd = op.first();
-		return var(tau::build_wff_or(
-			tau::build_wff_and(cnd, op.second()),
-			tau::build_wff_and(tau::build_wff_neg(cnd), op.third())),
-			value);
-	}
-	// a quantified proposition (is_closed_quantified_proposition): its
-	// body keeps the polarity, and the quantifier stays over it
-	case tau::wff_ex:
-	case tau::wff_all: {
-		tref body = var(op.second(), value);
-		if (!body) return nullptr;
-		return op.value.nt == tau::wff_ex
-			? tau::build_wff_ex(op.first(), body, false)
-			: tau::build_wff_all(op.first(), body, false);
-	}
-	default: return nullptr;
-	}
-}
-
 // The name of the proposition for @p f, added through skeleton_added_props
 // when no proposition of @p atoms or of the added ones is equal to it; ""
 // when it has to be added and no walk collects added propositions.
@@ -1292,53 +1182,6 @@ std::string proposition_for(tref f,
 	LOG_DEBUG << "Data subformula added as " << name
 		<< ": " << LOG_FM(f);
 	return name;
-}
-
-// The skeleton of the proposition @p p for the data subformula @p n in
-// context @p c. A comparison reading lookback k is inactive before step k,
-// as step_guarded reads it. A subformula whose comparisons read lookbacks
-// L1 < … < Lm stands, before step Lj, for its variant with the comparisons
-// reading Lj or more inactive (inactive_variant): each such variant is a
-// proposition of its own, or a constant, under the guard of its step.
-template <NodeType node>
-result<std::string> guarded_proposition(tref n, const std::string& p,
-	const skel_ctx& c,
-	const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	using tau = tree<node>;
-	result<std::string> r;
-	if (is_aba_comparison<node>(n))
-		return r.with_value(step_guarded(body_max_lookback<node>(n), p, c));
-	if (!c.temporal || ltl_skeleton_without_warm_up) return r.with_value(p);
-	std::set<int_t> levels;
-	for (tref m : tau::get(n).select_all([](tref x) {
-		return is_aba_comparison<node>(x) && has_io_var<node>(x); }))
-			if (int_t k = body_max_lookback<node>(m); k > 0)
-				levels.insert(k);
-	// the value an inactive comparison takes makes its literal hold where
-	// it is asked for and fail where it would witness
-	const bool value = c.pos == c.univ;
-	std::string out = p;
-	for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
-		const std::string g = step_guard_prop(*it);
-		tref v = inactive_variant<node>(n, *it, value);
-		// every node of a data proposition is one inactive_variant crosses
-		if (!v) return r.with_error(code::internal_error,
-			"a part of the formula whose comparisons read different "
-			"numbers of steps back has no reading at the first steps",
-			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
-		TAU_TRY(tref nv, normalize_non_temp<node>(v));
-		if (tau::get(nv).equals_T()) { out = "(" + g + " -> " + out + ")"; continue; }
-		if (tau::get(nv).equals_F()) { out = "(" + g + " & " + out + ")"; continue; }
-		std::string q = proposition_for<node>(v, atoms);
-		// the walk that builds the skeleton collects what it adds
-		if (q.empty()) return r.with_error(code::internal_error,
-			"no proposition was added for the first steps of a part of the "
-			"formula whose comparisons read different numbers of steps back",
-			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
-		out = "((" + g + " & " + out + ") | (!" + g + " & " + q + "))";
-	}
-	return r.with_value(out);
 }
 
 // Whether an operand of the S or T node @p op holds a future operator.
@@ -1428,24 +1271,6 @@ bool past_operands_read_ahead(const tree<node>& op) {
 		|| tau::get(op.second()).find_top(ahead);
 }
 
-// The guard of a whole operand of S or T, which reads lookback k: a witness
-// cannot fire before step k, whatever the polarity of the literals inside it,
-// and an obligation asks nothing there. A plain literal needs none of this:
-// step_guarded reads its polarity.
-template <NodeType node>
-std::string guarded_past_operand(tref operand, const std::string& p,
-	bool witness)
-{
-	using tau = tree<node>;
-	const int_t k = body_max_lookback<node>(operand);
-	if (k <= 0 || ltl_skeleton_without_warm_up
-		|| !tau::get(operand).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger); })) return p;
-	return "(" + step_guard_prop(k) + (witness ? " & " : " -> ") + p + ")";
-}
-
 // A time constraint over the step guards, which count absolute steps:
 // `[t > k]` is "step >= k + 1", and so on.
 // Adds each guard it reads to @p ks when given.
@@ -1487,54 +1312,6 @@ static std::set<int_t> collect_time_guards(tref fm) {
 }
 
 template <NodeType node>
-static std::set<int_t> collect_all_step_guards(tref fm) {
-	auto ks = collect_step_guards<node>(fm);
-	ks.merge(collect_time_guards<node>(fm));
-	return ks;
-}
-
-// The step guards the skeleton of @p fm drives: under
-// ltl_skeleton_without_warm_up the literals keep no lookback guard, and
-// only the time constraints read one.
-template <NodeType node>
-static std::set<int_t> skeleton_step_guards(tref fm) {
-	return ltl_skeleton_without_warm_up ? collect_time_guards<node>(fm)
-		: collect_all_step_guards<node>(fm);
-}
-
-// The step from which the skeleton asks the clause @p fm: its deepest
-// lookback, the warm-up of README "Lookback initialization", or step 0
-// under ltl_skeleton_without_warm_up and over finite traces. A clause with
-// no temporal operator has no step guard but reads its lookback all the same.
-// The parts of a split conjunction take their start from it too
-// (ltl_output_groups), so that they start where the whole formula does.
-template <NodeType node>
-static int_t skeleton_clause_start(tref fm) {
-	if (ltl_skeleton_without_warm_up) return 0;
-	const auto ks = collect_step_guards<node>(fm);
-	return std::max(ks.empty() ? 0 : *ks.rbegin(),
-		body_max_lookback<node>(fm));
-}
-
-// The start of the clause of @p fm that holds @p c, the earliest one when
-// several do. The clauses are the operands of the top-level conjunctions,
-// disjunctions and parentheses, as ltl_skeleton_with_testers splits them.
-template <NodeType node>
-static int_t clause_start_of(tref fm, tref c) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_parenthesis))
-		return clause_start_of<node>(t[0].first(), c);
-	int_t start = -1;
-	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
-		for (size_t i = 0; i < t[0].children_size(); ++i) {
-			tref x = t[0].child(i);
-			if (!contains<node>(x, c)) continue;
-			const int_t k = clause_start_of<node>(x, c);
-			start = start < 0 ? k : std::min(start, k);
-		}
-	return start < 0 ? skeleton_clause_start<node>(fm) : start;
-}
 
 // The words a message gives for a formula of kind @p nt that has no
 // proposition in the skeleton: what the user writes, not the node name.
