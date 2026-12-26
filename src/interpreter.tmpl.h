@@ -1145,9 +1145,10 @@ result<bool> interpreter<node>::build_outputs(
 	// the longest name among the streams built for the console, so the
 	// padding depends on this build's streams alone, not on what was
 	// constructed earlier in the process.
-	// A remapped output and an excluded one print no label: a table interpreter
-	// is given them with the console ones (make_table_interpreter), where
-	// `run` leaves them out (collect_output_streams).
+	// A remapped output and an excluded one print no label: a table
+	// interpreter is given them with the console ones
+	// (make_table_interpreter), where `run` leaves them out
+	// (collect_output_streams).
 	size_t label_width = 0;
 	for (auto& [cv, sid] : current_outputs) {
 		tref v = canonize<node>(cv);
@@ -3145,9 +3146,8 @@ static tref fixed_copy_event(tref fm) {
 	return tau::build_wff_always(at.value());
 }
 
-// The direct
-// fixpoint route plays the original formula, whose normal form can need
-// more events than the route can represent.
+// The direct fixpoint route plays the original formula, whose normal form
+// can need more events than the route can represent.
 template <NodeType node>
 result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
 	if (from_its_start && (tree<node>::get(applied).is(tree<node>::bf)

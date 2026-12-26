@@ -1160,9 +1160,9 @@ struct api {
 	 * same code (invalid_argument) and offending name. Every stream of
 	 * @p spec is read as the
 	 * user's: what Tau builds of the input (a program set's compiled
-	 * specification) is decided by decide_realizable() and its kin, unchecked. A term of
-	 * type tau (the set of programs it denotes), which `run` reads itself,
-	 * is taken.
+	 * specification) is decided by decide_realizable() and its kin,
+	 * unchecked. A term of type tau (the set of programs it denotes),
+	 * which `run` reads itself, is taken.
 	 * The REPL's `ltl` asks both before it explains a specification.
 	 * @return true; `run`'s error for a refused specification, and the
 	 * error `run` gives where it cannot build that normal form.
@@ -1187,8 +1187,9 @@ struct api {
 	 * refused too.
 	 */
 	static result<tref> bit_spec(const std::string& spec);
-	/// The formula realizable(spec) decides: the spec simplified, its always
-	/// statements merged into one always part, then normalized. The REPL's `ltl` explains this one.
+	/// The formula realizable(spec) decides: the spec simplified, its
+	/// always statements merged into one always part, then normalized. The
+	/// REPL's `ltl` explains this one.
 	static result<tref> realizability_target(tref spec);
 	/// The formula the decision procedures get from a prepared spec:
 	/// realizability_target() after its prefix. The self-check reads the
@@ -1896,8 +1897,8 @@ private:
 		bool check_time = false, typename tree<node>::facts_place facts
 			= tree<node>::facts_place::refused);
 	/// get_formula_or_term() without the construction hooks, for the
-	/// decision procedures; an input that is no formula or term, a spec with definitions, reads through
-	/// get_spec_as_written().
+	/// decision procedures; an input that is no formula or term, a spec
+	/// with definitions, reads through get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr,
 		bool check_time = true, typename tree<node>::facts_place facts
 			= tree<node>::facts_place::refused);

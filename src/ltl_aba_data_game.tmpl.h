@@ -8484,7 +8484,8 @@ void read_compared_points(data_game_strategy<node>& st,
 							k = std::max(k, (size_t)get_io_var_shift<node>(x));
 						}
 				for (size_t side = 0; side < 2; ++side)
-					if (tref x = point_as_constant<node>(tid, cmp.child(side)))
+					if (tref x = point_as_constant<node>(tid,
+						tau::get(c)[0].child(side)))
 							named.emplace_back(g, tau::geth(x));
 			}
 	std::ranges::stable_sort(named, [](const auto& a, const auto& b) {

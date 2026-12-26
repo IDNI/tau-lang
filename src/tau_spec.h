@@ -59,8 +59,8 @@ struct tau_spec {
 	 *
 	 * Types are inferred against the global definitions, whose io context
 	 * and global scope this updates; a spec it refuses leaves them as they
-	 * were. By default construction hooks run
-	 * and quantifier ids are canonized (keep_as_written()).
+	 * were. By default construction hooks run and quantifier ids are
+	 * canonized (keep_as_written()).
 	 * @return The spec tree; an error when input is still pending (recorded
 	 * in errors() until a later parse() continues it), when a parse error is
 	 * recorded, when there is no main formula or several, or when

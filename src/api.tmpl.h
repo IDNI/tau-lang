@@ -4898,11 +4898,11 @@ result<bool> check_spec_time(tref input) {
 
 // The normal form `run` builds its program from, of @p spec (run_input_of),
 // read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
-// its definitions applied, normalized; a failure is the error `run` gives. Null when its main formula, as written, calls no
-// definition and names no variable that can be free (a stream or an
-// uninterpreted constant cannot): normalization leaves none free then
-// either, so most specifications are not normalized for the free-variable
-// check.
+// its definitions applied, normalized; a failure is the error `run` gives.
+// Null when its main formula, as written, calls no definition and names no
+// variable that can be free (a stream or an uninterpreted constant cannot):
+// normalization leaves none free then either, so most specifications are not
+// normalized for the free-variable check.
 template <NodeType node>
 result<tref> run_normal_form_if_open(tref spec) {
 	using tau = tree<node>;
