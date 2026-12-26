@@ -1486,10 +1486,10 @@ and the self-check runs that strategy. So `realizable G(F(o1[t]:bv[1] =
 1))` with `ltl-fixpoint-route off`, whose formula ltlsynt alone then decides
 with the check off, answers T from
 the data game when every strategy of ltlsynt fails the check; the warning
-still names the constructions rejected, and no refusal is printed. `run`,
-and so `gen` and `compile`, play the data game before they ask ltlsynt for
-a strategy, and build the program of that formula from the game's own
-strategy.
+still names the constructions rejected, and no refusal is printed.
+For independent propositions like these, `run`, `gen` and `compile` also
+try the exact abstraction first. If ltlsynt gives no checked strategy,
+they can build the program from the data game's own strategy.
 Should another construction (`sd` aside, which answers UNREALIZABLE for some
 realizable formulas) answer UNREALIZABLE, the command ends with an internal
 error. So does a check that cannot be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration

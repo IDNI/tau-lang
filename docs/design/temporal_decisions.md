@@ -272,13 +272,29 @@ comparisons mean together is left to the side that knows data. Over `bv[1]`,
 know. On route 3, where a letter hides a comparison that another part of the
 formula also reads, it is split (`ltl-propositions hybrid`).
 
-**The data game decides, not the abstraction.** Before the data game existed,
-`ltlsynt` gave a strategy for letters without meaning, and the strategy was checked
-against the data and corrected in rounds. When that failed, the answer was often
-"unknown". The game on the data is exact, so it is asked first, and the older loop
-runs only where it leaves a game open. One case keeps the abstraction in front:
-letters that are independent of each other, where it is exact too and much faster
-(a conjunction of `n` requests and answers took minutes from `n = 7` on).
+**Choosing the game.** On route 3, `data_game_attempts` in
+`ltl_aba_builders.tmpl.h` chooses the game for a verdict and for a run.
+When each letter tests a separate stream and can take either truth value
+independently, the abstraction is exact. Solving it first saves minutes
+on a conjunction of seven requests and answers. A revision still asks the
+data game first because the plan it prints and revises depends on that game.
+
+Otherwise Tau tries codes, then formula regions. If neither gives the
+answer the caller needs, Tau checks the abstract strategy against the data
+and refines it. Rebuilding the codes beyond the first table's bounds comes
+last. A run can need another attempt for moves even after a win.
+
+A verdict with uninterpreted constants and the question of which assignments
+win start the data game at the formula pass, which also admits class codes
+with conditions. The latter question needs the regions themselves, so
+`play_data_game` bypasses saved moves. A run can choose constants from the
+condition of one checked strategy. An exact set of assignments needs all
+winning choices, including those that need different strategies.
+
+If a past tester would have to predict inputs, Tau tries it as the system's
+output first. A win suffices for a verdict or a run. Otherwise Tau hides
+the tester from the system and requires its definition of the environment.
+The exact set of assignments needs this second game even after a win.
 
 **Codes and formulas take turns.** A game that both forms of a region can hold is
 tried in turns: codes in a small table, formulas with a small budget of work, then

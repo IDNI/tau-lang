@@ -955,35 +955,48 @@ result<bool> decide_ltl_aba_parts(const trefs& parts,
 	return r;
 }
 
-// Readies @p rep, the report of a data game that could not be built, to be
-// kept as a rejected candidate before the abstraction is asked: what it
-// found missing is hidden, since the abstraction needs ltlsynt as well and
-// says so itself. Returns whether the game fails on formula regions too:
-// its ltlsynt games give no arena, ltlsynt printed no game tau reads, or a
-// tool it needs is missing.
-static inline bool set_aside_unbuilt_data_game(const report& rep) {
-	const bool unbuildable = data_game_gave_no_arena(rep)
-		|| ltlsynt_gave_no_game(rep)
-		|| missing_configuration(rep).has_value();
-	hide_replaced_route_configuration(rep);
-	return unbuildable;
+// Only a replay after a limit share asks for formulas and rebuilt codes
+// together. A condition needs the actual regions, even if a previous
+// decision kept the strategy for a run.
+enum class data_game_pass { codes, formulas, rebuilt, remaining };
+
+inline bool uses_formula_regions(data_game_pass pass) {
+	return pass == data_game_pass::formulas || pass == data_game_pass::remaining;
 }
 
-// A verdict and a strategy try the data game in the same order. The
-// caller decides what counts as an answer, in particular on a win that
-// left no room for moves.
 template <NodeType node>
-struct data_game_attempts {
-	bool unbuilt = false, undecided = false, stopped = false;
-	std::vector<std::pair<size_t, size_t>> rejected;
+static result<data_game_verdict> play_data_game(const ltl_aba_solution<node>& s,
+	data_game_pass pass, std::shared_ptr<data_game_strategy<node>>* moves,
+	htref* condition = nullptr)
+{
+	using enum data_game_pass;
+	const bool regions = uses_formula_regions(pass);
+	if (condition) return solve_data_game_once<node>(s.game_skeleton, s.atoms,
+		s.input_props, s.output_props, regions, moves, condition, nullptr,
+		pass == rebuilt, true, pass == rebuilt);
+	return solve_data_game<node>(s.game_skeleton, s.atoms, s.input_props,
+		s.output_props, regions, moves, nullptr, pass == rebuilt, pass == remaining);
+}
 
-	template <typename T>
-	void failed(result<T>& r, tref fm, report tried) {
-		unbuilt = set_aside_unbuilt_data_game(tried);
-		const size_t from = r.report().nodes().size();
-		append_rejected_candidate(r, "the data game could not be built",
-			tree<node>::get(fm).to_str(), std::move(tried));
-		rejected.emplace_back(from, r.report().nodes().size());
+// Choose between the same exact abstraction, game and refinement for a
+// verdict and for execution. A verdict needs no moves. A run can retry a
+// win on codes for moves, and keeps the original game through refinement.
+template <NodeType node, typename T>
+struct data_game_attempts {
+	static constexpr bool verdict = std::same_as<T, bool>;
+	result<T>& r;
+	tref fm;
+	ltl_abstraction<node>& abstraction;
+	bool output;
+	std::shared_ptr<data_game_strategy<node>>* moves = nullptr;
+	bool* unrealizable = nullptr;
+	const ltl_aba_solution<node>& source = abstraction.shape();
+	bool exact = false, by_data = false, lost = false, decided = false;
+	bool unbuilt = false, undecided = false, stopped = false;
+	std::vector<std::pair<size_t, size_t>> rejected{};
+
+	void reject(std::string_view why, report tried) {
+		append_rejected_candidate(r, why, TAU_TO_STR(fm), std::move(tried));
 	}
 
 	void answered(const report& rep) {
@@ -991,38 +1004,134 @@ struct data_game_attempts {
 		rejected.clear();
 	}
 
+	bool play(const ltl_aba_solution<node>& s, data_game_pass pass) {
+		auto game = play_data_game<node>(s, pass, moves);
+		if (!game.has_value()) {
+			// A missing tool will be reported by the abstraction if needed.
+			const auto& rep = game.report();
+			unbuilt = data_game_gave_no_arena(rep) || ltlsynt_gave_no_game(rep)
+				|| missing_configuration(rep).has_value();
+			hide_replaced_route_configuration(rep);
+			const size_t from = r.report().nodes().size();
+			reject("the data game could not be built", std::move(game).report());
+			rejected.emplace_back(from, r.report().nodes().size());
+			return false;
+		}
+		const bool formulas = uses_formula_regions(pass);
+		undecided = game.value() == data_game_verdict::undecided;
+		lost = game.value() == data_game_verdict::unrealizable;
+		const bool have_moves = moves && *moves;
+		decided = !undecided && (verdict || formulas || lost || have_moves);
+		if (lost && unrealizable) *unrealizable = true;
+		if (decided || have_moves) answered(r.report());
+		r.merge(std::move(game));
+		if constexpr (!verdict) return have_moves;
+		if (undecided) return false;
+		if (lost) report_env_counter_strategy(r.report(), false,
+			"the verdict rests on the data game, which builds a strategy "
+			"for the system only, none for the environment");
+		count_ltl_route(formulas ? "data game on formulas" : "data game on codes");
+		if (output) LOG_INFO << "[ltl_aba] " << (lost
+			? "UNREALIZABLE" : "REALIZABLE") << " (data game)";
+		return true;
+	}
+
+	bool ask(data_game_pass pass) {
+		undecided = false;
+		if constexpr (verdict) {
+			const auto& s = abstraction.shape();
+			if (s.game_skeleton.empty()) return false;
+			auto sc = r.open("data_game");
+			return play(s, pass);
+		} else return moves && !decided && !unbuilt && !source.game_skeleton.empty()
+			&& play(source, pass);
+	}
+
 	// Reserve half of each command limit for the abstraction. A formula
 	// game may give up at a cap based on the remaining memory even when
 	// the share did not stop it.
-	template <typename Ask>
-	auto before_abstraction(Ask& ask, bool constants = false) {
-		auto shared = [&](bool formulas) {
-			if (!limits_bound()) return ask(formulas);
-			decltype(ask(formulas)) v{};
-			limits_share share(50);
-			try { v = ask(formulas); } catch (const limit_reached&) {}
-			const bool hit = share.end();
-			check_limits();
-			if (!v && (hit || (formulas && undecided))) {
-				stopped = true;
-				tree<node>::clear_caches();
-				LOG_DEBUG << "The data game stopped at its share of the limits: "
-					"the abstraction is asked first";
-			}
-			return v;
-		};
-		auto v = shared(constants);
-		if (!v && !constants && !unbuilt && !stopped) v = shared(true);
+	bool shared(data_game_pass pass) {
+		if (!limits_bound()) return ask(pass);
+		bool v = false;
+		limits_share share(50);
+		try { v = ask(pass); } catch (const limit_reached&) {}
+		const bool hit = share.end();
+		check_limits();
+		if (!v && (hit || (pass == data_game_pass::formulas && undecided))) {
+			stopped = true;
+			tree<node>::clear_caches();
+			LOG_DEBUG << "The data game stopped at its share of the limits: "
+				"the abstraction is asked first";
+		}
 		return v;
 	}
 
-	// A stopped game gets all that remains, formulas then unbounded
-	// codes. Otherwise only the unbounded codes are left to try.
-	template <typename Ask>
-	auto replay(Ask& ask) {
-		if (std::exchange(stopped, false)) return ask(true, false, true);
-		if (unbuilt) return decltype(ask(false)){};
-		return ask(false, true);
+	bool before_abstraction() {
+		// Runs have chosen their constants. A verdict still reading one
+		// starts at the regions that can give a condition on it.
+		const bool constants = verdict && reads_constant<node>(fm);
+		bool v = !constants && shared(data_game_pass::codes);
+		if (!v && !unbuilt && !stopped) v = shared(data_game_pass::formulas);
+		by_data = v || (!verdict && lost);
+		return by_data;
+	}
+
+	bool replay() {
+		bool v = false;
+		if (std::exchange(stopped, false)) v = ask(data_game_pass::remaining);
+		else if (!unbuilt) v = ask(data_game_pass::rebuilt);
+		by_data = verdict ? v : moves && (*moves || lost);
+		return by_data;
+	}
+
+	// Independent propositions are cheaper to solve directly. A revision
+	// needs the plan of the data game, even over independent propositions.
+	bool select() {
+		exact = (verdict || (moves && !ltl_revision_planned))
+			&& abstraction_is_exact<node>(source, r);
+		if (!exact && before_abstraction()) {
+			if constexpr (!verdict) LOG_DEBUG << (*moves
+				? "The data game gives the strategy to execute"
+				: "The data game shows no strategy exists");
+			return true;
+		}
+		auto made = synthesize_abstraction<node>(abstraction);
+		// If exact synthesis failed, keep its refusal only when the game
+		// cannot answer. Execution can still recover moves on rebuilt codes.
+		if (exact && !made.has_value()
+			&& (before_abstraction() || (!verdict && replay()))) {
+			report tried = std::move(made).report();
+			if constexpr (!verdict) hide_superseded_unknowns(tried);
+			ltlsynt_strategy_refusals_hidden(tried);
+			reject(verdict ? "the abstraction gave no verdict"
+				: "ltlsynt gave no strategy to play over the exact abstraction",
+				std::move(tried));
+			return true;
+		}
+		if constexpr (verdict) {
+			auto sc = r.open("ltl_abstraction");
+			if (exact && !made.has_value()) {
+				r.append(std::move(made).report());
+				return false;
+			}
+			if (!r.merge_ok(std::move(made))) return false;
+			LOG_DEBUG << "Abstraction solved, winning strategy found: "
+				<< LOG_VAL(abstraction.solved->has_value());
+		} else if (!exact || !made.has_value()) return r.merge_ok(std::move(made));
+		if (exact) count_ltl_route("exact abstraction");
+		return true;
+	}
+
+	std::optional<bool> refine() {
+		auto check = refine_or_observe<node>(fm, **abstraction.solved, output);
+		if ((!check.has_value() || !check.value()) && replay()) {
+			report tried = std::move(check).report();
+			hide_superseded_unknowns(tried);
+			reject(verdict ? "the abstraction gave no verdict the data confirms"
+				: "the ABA refinement of the strategy gave none to play", std::move(tried));
+			return false;
+		}
+		return r.merge_take(std::move(check));
 	}
 };
 
@@ -1197,7 +1306,7 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// as the environment's proposition, set step by step: their loss
 		// is no proof when the system chooses the constant. Only the data
 		// game, which keeps the constant one symbol, refutes such a
-		// formula (on_data returns its verdict itself).
+		// formula (the data game returns its verdict directly).
 		if (reads_constant<node>(fm)) {
 			if (shows_undecided_line(output))
 				LOG_INFO << "[ltl_aba] candidate set aside: no winning "
@@ -1229,86 +1338,16 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// a refused shape is an error that names its cause
 	if (!abstraction_opt) return backend_failed();
 	auto& abstraction = *abstraction_opt;
-	// The report of an ltlsynt call of the abstraction that failed before
-	// the data game (the exact abstraction below): the game is played, and
-	// the abstraction then fails with this report, its call not made again.
-	std::optional<report> unsynthesized;
-	auto synthesized = [&](bool hold_failure = false) -> bool {
-		if (unsynthesized) {
-			auto sc = r.open("ltl_abstraction");
-			r.append(std::move(*unsynthesized));
-			unsynthesized.reset();
-			return false;
-		}
-		auto made = synthesize_abstraction<node>(abstraction);
-		if (hold_failure && !made.has_value()) {
-			unsynthesized = std::move(made).report();
-			return false;
-		}
-		auto sc = r.open("ltl_abstraction");
-		if (!r.merge_ok(std::move(made))) return false;
-		LOG_DEBUG << "Abstraction solved, winning strategy found: "
-			<< LOG_VAL(abstraction.solved->has_value());
-		return true;
-	};
-
-	// Over independent propositions the abstraction is exact, and its
-	// verdict needs no data game, whose regions grow with every atom: a
-	// conjunction of n response properties G(a -> F b) took seconds from
-	// n = 6 on, minutes from n = 7, all of it in the data game. Where its
-	// ltlsynt call fails, the data game decides as for any other formula.
-	if (abstraction_is_exact<node>(abstraction.shape(), r)
-		&& synthesized(true))
-	{
-		count_ltl_route("exact abstraction");
+	data_game_attempts<node, bool> attempts{ r, fm, abstraction, output };
+	if (!attempts.select()) return backend_failed();
+	if (attempts.by_data) return r.with_value(!attempts.lost);
+	if (attempts.exact) {
 		if (!*abstraction.solved)
 			return unrealizable("independent propositions");
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
 			"propositions)";
 		return r.with_value(true);
 	}
-
-	// The data game decides exactly, on codes and then on formulas, whose
-	// quantifier elimination can be slow. The abstraction decides only
-	// what it leaves open. With `codes_only`, the codes alone, built again
-	// at once past the bounds of the first codes; without `codes_again`,
-	// formula regions that leave the game open leave those codes to a
-	// later call, after the abstraction (solve_data_game_once).
-	data_game_attempts<node> attempts;
-	auto on_data = [&](bool formulas, bool codes_only = false,
-		bool codes_again = false) -> std::optional<bool>
-	{
-		attempts.undecided = false;
-		const auto& s = abstraction.shape();
-		if (s.game_skeleton.empty()) return std::nullopt;
-		auto sc = r.open("data_game");
-		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, formulas, nullptr, nullptr,
-			codes_only, codes_again);
-		if (!game.has_value()) {
-			attempts.failed(r, fm, std::move(game).report());
-			return std::nullopt;
-		}
-		if (game.value() == data_game_verdict::undecided) {
-			attempts.undecided = true;
-			r.merge(std::move(game));
-			return std::nullopt;
-		}
-		const bool wins = game.value() == data_game_verdict::realizable;
-		attempts.answered(r.report());
-		r.merge(std::move(game));
-		// The game keeps the strategy of the system alone: a loss names
-		// no strategy of the environment, and what an ltlsynt call on the
-		// abstraction left before it is no counter-strategy on the data.
-		if (!wins) report_env_counter_strategy(r.report(), false,
-			"the verdict rests on the data game, which builds a strategy "
-			"for the system only, none for the environment");
-		count_ltl_route(formulas ? "data game on formulas"
-			: "data game on codes");
-		if (output) LOG_INFO << "[ltl_aba] " << (wins
-			? "REALIZABLE" : "UNREALIZABLE") << " (data game)";
-		return wins;
-	};
 
 	// The default abstraction without a winning strategy proves nothing:
 	// its consistency constraints quantify the inputs universally and so
@@ -1319,10 +1358,9 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// data, played on data chosen to match the input props, gives the
 	// props a play that abstraction allows. Its UNREALIZABLE, refined by
 	// clauses that also block only what no data realizes, is a proof.
-	auto unrealizable_on_sound_abstraction = [&](const char* how,
-		const ltl_aba_solution<node>& s) -> result<bool>
-	{
-		if (!input_atoms_read_one_step<node>(s.atoms)) {
+	auto unrealizable_on_sound_abstraction = [&](const char* how) -> result<bool> {
+		// The shape before refinement is already in built.
+		if (!input_atoms_read_one_step<node>(abstraction.built.atoms)) {
 			if (shows_undecided_line(output))
 				LOG_INFO << "[ltl_aba] candidate set aside: no winning "
 					"strategy (" << how << "), but an input atom reads "
@@ -1347,74 +1385,26 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return unrealizable(how);
 	};
 
-	// An atom that reads a constant takes a code of the BDD only as a
-	// class code with conditions on the constants (class_code); otherwise
-	// such a formula is played on formula regions at once, which decide it
-	// for every value of its constants.
-	const bool constants = reads_constant<node>(fm);
-	auto by_data = attempts.before_abstraction(on_data, constants);
-	if (by_data) {
-		// The game decides on its own: ltlsynt gives it the game arena
-		// alone, which tau solves, and the self-check plays the strategy
-		// tau builds from it. So with ltl-verify-strategy on, a refusal of
-		// the exact abstraction because every strategy of ltlsynt failed
-		// the check (call_ltlsynt) is no refusal of the formula, and is
-		// kept out of every print: its warning that names the rejected
-		// constructions stays.
-		if (unsynthesized) {
-			ltlsynt_strategy_refusals_hidden(*unsynthesized);
-			append_rejected_candidate(r, "the abstraction gave no "
-				"verdict", tau::get(fm).to_str(),
-				std::move(*unsynthesized));
-		}
-		attempts.answered(r.report());
-		return r.with_value(*by_data);
-	}
-
-	bool replay_decided = false;
-	auto replayed = [&] {
-		auto v = attempts.replay(on_data);
-		replay_decided = v.has_value();
-		return v;
-	};
 	auto by_abstraction = [&]() -> result<bool> {
-		if (!synthesized()) return backend_failed();
 		if (!*abstraction.solved) {
-			// a formula with no data atom has no game skeleton, and
-			// ltlsynt decides its skeleton exactly
 			if (abstraction.built.game_skeleton.empty())
 				return unrealizable("propositional");
-			if (auto v = replayed()) return r.with_value(*v);
-			return unrealizable_on_sound_abstraction("propositional",
-				abstraction.built);
+			if (attempts.replay()) return r.with_value(!attempts.lost);
+			return unrealizable_on_sound_abstraction("propositional");
 		}
-		const ltl_aba_solution<node> before = **abstraction.solved;
-		auto refining = refine_or_observe<node>(fm, **abstraction.solved,
-			output);
-		if (!refining.has_value() || !refining.value())
-			if (auto v = replayed()) {
-				// the game answers what the refinement left open: the
-				// UNKNOWN that closed it is no answer beside its verdict
-				report tried = std::move(refining).report();
-				hide_superseded_unknowns(tried);
-				append_rejected_candidate(r, "the abstraction gave no "
-					"verdict the data confirms", tau::get(fm).to_str(),
-					std::move(tried));
-				return r.with_value(*v);
-			}
-		auto refined = r.merge_take(std::move(refining));
+		auto refined = attempts.refine();
+		if (attempts.by_data) return r.with_value(!attempts.lost);
 		if (!refined) return std::move(r);
-		if (!*refined)
-			return unrealizable_on_sound_abstraction("ABA-refined", before);
+		if (!*refined) return unrealizable_on_sound_abstraction("ABA-refined");
 		return r.with_value(true);
 	};
 	// counted where the data game was asked: the abstraction of a formula
 	// with no data atom, or of a route with no game, is its own verdict
-	const bool after_game = !abstraction.shape().game_skeleton.empty();
+	const bool after_game = !attempts.source.game_skeleton.empty();
 	auto verdict = by_abstraction();
 	// verdict holds the nodes of r, in their order
 	if (verdict.has_value()) attempts.answered(verdict.report());
-	if (after_game && verdict.has_value() && !replay_decided) {
+	if (after_game && verdict.has_value() && !attempts.by_data) {
 		count_ltl_route("abstraction");
 		verdict.report().count("ltl_abstraction_decided", (size_t) 1);
 	}
@@ -2172,15 +2162,13 @@ result<tref> game_constants_condition(tref fm, bool exact,
 	};
 	// Formula regions first, then rebuilt codes alone. Each attempt
 	// builds its own abstraction, including any requested ltlsynt output.
-	auto play = [&](bool again) -> std::optional<played> {
+	auto play = [&](data_game_pass pass) -> std::optional<played> {
 		auto a = r.merge_take(abstract_ltl_aba<node>(fm));
 		if (!a) return std::nullopt;
 		played g{ std::move(*a) };
 		const auto& s = g.abstraction.shape();
 		if (s.game_skeleton.empty()) return g;
-		auto once = solve_data_game_once<node>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, !again, &g.won, &g.condition,
-			nullptr, again, true, again);
+		auto once = play_data_game<node>(s, pass, &g.won, &g.condition);
 		if (!once.has_value() && data_game_gave_no_arena(once.report()))
 			g.no_arena = std::move(once).report();
 		else {
@@ -2215,7 +2203,7 @@ result<tref> game_constants_condition(tref fm, bool exact,
 			std::move(tried).report(), g.verdict != undecided);
 		return nullptr;
 	};
-	auto game = play(false);
+	auto game = play(data_game_pass::formulas);
 	if (!game) return r;
 	if (game->verdict == undecided) {
 		if (!exact) {
@@ -2224,7 +2212,7 @@ result<tref> game_constants_condition(tref fm, bool exact,
 			if (*condition) return r.with_value(*condition);
 		}
 		if (!game->no_arena) {
-			game = play(true);
+			game = play(data_game_pass::rebuilt);
 			if (!game) return r;
 		}
 	}
@@ -2234,9 +2222,9 @@ result<tref> game_constants_condition(tref fm, bool exact,
 	std::optional<ltl_enabled> hidden;
 	if (bounded && (exact || game->verdict != realizable)) {
 		hidden.emplace(ltl_past_testers_by_environment);
-		auto upper = play(false);
+		auto upper = play(data_game_pass::formulas);
 		if (upper && upper->verdict == undecided && !upper->no_arena)
-			upper = play(true);
+			upper = play(data_game_pass::rebuilt);
 		// With two undecided games, report the hidden game's missing
 		// arena if any, otherwise the first game's.
 		if (upper && upper->verdict == undecided && game->verdict == undecided
@@ -2780,12 +2768,6 @@ ltl_strategy_as_safety_formula(tref fm,
 	using full_t = std::pair<tref, std::optional<ltl_aba_solution<node>>>;
 	result<full_t> r;
 	auto nothing = [&r]() { return r.with_value(full_t{}); };
-	// A losing candidate whose report folds into the answer another route
-	// gives.
-	auto rejected = [&](std::string_view why, report rep) {
-		append_rejected_candidate(r, why, tau::get(fm).to_str(),
-			std::move(rep));
-	};
 	// each pass decides on its own: a check the other pass left
 	// undecided does not keep this one's loss from refuting
 	ltl_verdict_scope verdict_scope;
@@ -2843,102 +2825,17 @@ ltl_strategy_as_safety_formula(tref fm,
 		TAU_TRY(abstraction.solved, solve_ltl_aba<node>(fm,
 			&abstraction.built));
 	}
-	// A game the system loses shows `fm` unrealizable only when the system
-	// predicts no input: a past tester over the future of an input is the
-	// system's here, so its loss is a lower bound (is_ltl_aba_realizable,
-	// and @p predicts, which leaves `unrealizable` null).
-	// With `data_strategy`, execution plays the strategy of the data game
-	// whenever that game gives one, on codes and then on formulas, before
-	// the abstraction is asked for its strategy.
-	const ltl_aba_solution<node>& game_source = abstraction.shape();
-	bool data_decided = false, data_unrealizable = false;
-	data_game_attempts<node> attempts;
-	auto on_data = [&](bool formulas, bool codes_only = false,
-		bool codes_again = false)
-	{
-		attempts.undecided = false;
-		if (!data_strategy || data_decided || attempts.unbuilt
-			|| game_source.game_skeleton.empty()) return false;
-		auto game = solve_data_game<node>(game_source.game_skeleton,
-			game_source.atoms, game_source.input_props,
-			game_source.output_props, formulas, data_strategy, nullptr,
-			codes_only, codes_again);
-		if (!game.has_value()) {
-			attempts.failed(r, fm, std::move(game).report());
-			return false;
-		}
-		data_unrealizable = game.value() == data_game_verdict::unrealizable;
-		attempts.undecided = game.value() == data_game_verdict::undecided;
-		// a game won on the codes whose strategy did not fit them leaves
-		// the game on formulas to build one
-		data_decided = !attempts.undecided
-			&& (formulas || data_unrealizable || *data_strategy);
-		if (unrealizable && data_unrealizable)
-			*unrealizable = true;
-		if (data_decided || *data_strategy) attempts.answered(r.report());
-		r.merge(std::move(game));
-		return *data_strategy != nullptr;
-	};
-	auto replayed = [&] {
-		attempts.replay(on_data);
-		return data_strategy && (*data_strategy || data_unrealizable);
-	};
-	// Over independent propositions the abstraction is exact
-	// (abstraction_is_exact), as the realizability check reads it: its
-	// strategy plays on the data as it is, and the data game, whose regions
-	// grow with every atom, is not asked first. A disjunction of five
-	// `a_k && G b_k` under G took no time to decide and minutes to run.
-	// Where ltlsynt gives no strategy, the game is played as below. The
-	// candidate of a revision (ltl_revision_planned) asks the data game
-	// first: its plan is printed, and revised later, as the specification
-	// that game plays, not as one ltlsynt strategy.
-	const bool exact = data_strategy && !ltl_revision_planned
-		&& abstraction_is_exact<node>(game_source, r);
-	if (!exact && attempts.before_abstraction(on_data)) {
-		LOG_DEBUG << "The data game gives the strategy to execute";
-		return nothing();
-	}
-	// The data game decides exactly: no strategy of the abstraction is
-	// executed once it has shown that none exists, and refining one can
-	// take minutes.
-	if (data_unrealizable) {
-		LOG_DEBUG << "The data game shows no strategy exists";
-		return nothing();
-	}
-	if (exact) {
-		// ltlsynt gives no strategy (none that ltl-verify-strategy
-		// accepts, say): the data game is played before the error is the
-		// answer
-		auto synthesized = synthesize_abstraction<node>(abstraction);
-		if (!synthesized.has_value()) {
-			// the game stopped at its share of a limit plays again on all
-			// that is left, as where the abstraction gives no strategy
-			const bool game_plays = attempts.before_abstraction(on_data)
-				|| (!data_unrealizable && replayed());
-			if (game_plays || data_unrealizable) {
-				report tried = std::move(synthesized).report();
-				hide_superseded_unknowns(tried);
-				// a refusal for want of a strategy that passes
-				// ltl-verify-strategy is no refusal of the formula once
-				// the data game plays it; the warning that names the
-				// rejected constructions stays
-				ltlsynt_strategy_refusals_hidden(tried);
-				rejected("ltlsynt gave no strategy to play over the "
-					"exact abstraction", std::move(tried));
-				return nothing();
-			}
-			TAU_TRY_VOID(std::move(synthesized));
-		}
-		// counted where ltlsynt's strategy is the one to play
-		count_ltl_route("exact abstraction");
-	} else TAU_TRY_VOID(synthesize_abstraction<node>(abstraction));
+	data_game_attempts<node, full_t> attempts{ r, fm, abstraction, false,
+		data_strategy, unrealizable };
+	if (!attempts.select()) return r;
+	if (attempts.by_data) return nothing();
 	if (!*abstraction.solved) {
 		LOG_DEBUG << "The abstraction has no winning strategy";
 		// with no game skeleton the abstraction's loss is the verdict,
 		// as the realizability check takes it
 		if (unrealizable && abstraction.built.game_skeleton.empty()
 			&& !ltl_verdict_undecided) *unrealizable = true;
-		replayed();
+		attempts.replay();
 		return nothing();
 	}
 
@@ -2948,35 +2845,20 @@ ltl_strategy_as_safety_formula(tref fm,
 	// ltl_abstraction_decided shows a verdict of realizable. A formula
 	// with no game skeleton, or a call that asks for no data game, has the
 	// abstraction as its only route.
-	const bool after_game = data_strategy && !exact
-		&& !game_source.game_skeleton.empty();
+	const bool after_game = data_strategy && !attempts.exact
+		&& !attempts.source.game_skeleton.empty();
 	auto plays_abstraction = [&]() {
 		if (!after_game) return;
 		count_ltl_route("abstraction strategy");
 		r.report().count("ltl_abstraction_strategy", (size_t) 1);
 	};
-	// Execute the strategy the realizability check accepts, not ltlsynt's
-	// first one, which may take an edge the ABA rules out.
-	auto refined = refine_or_observe<node>(fm, sol, false);
-	if (!refined.has_value() || !refined.value()) if (replayed()) {
-		// the game gives the strategy to play, or shows that none
-		// exists: the UNKNOWN that closed the refinement is no answer
-		report tried = std::move(refined).report();
-		hide_superseded_unknowns(tried);
-		rejected("the ABA refinement of the strategy gave none to play",
-			std::move(tried));
-		return nothing();
-	}
-	if (!refined.has_value()) {
-		r.merge(std::move(refined));
-		return std::move(r);
-	}
-	if (!refined.value()) {
+	auto refined = attempts.refine();
+	if (attempts.by_data) return nothing();
+	if (!refined) return r;
+	if (!*refined) {
 		LOG_DEBUG << "No strategy survives the ABA refinement";
-		r.merge(std::move(refined));
 		return nothing();
 	}
-	r.merge(std::move(refined));
 
 	// The machine is played by the game on it, whose moves are its edges: the values
 	// chosen at a step leave an edge at every later one. The switches of the tests that
@@ -2996,7 +2878,7 @@ ltl_strategy_as_safety_formula(tref fm,
 		auto game = solve_data_game<node>(std::string{}, sol.atoms, {}, {},
 			true, data_strategy, nullptr, false, true, &arena);
 		if (*data_strategy) r.merge(std::move(game));
-		else rejected("the game on the machine of the abstraction gives no "
+		else attempts.reject("the game on the machine of the abstraction gives no "
 			"strategy to play", std::move(game).report());
 		return r;
 	};
@@ -3004,7 +2886,7 @@ ltl_strategy_as_safety_formula(tref fm,
 	// edge by the data alone, so every proposition of the environment has to
 	// be one of the data, which a past tester of it is not.
 	if (data_strategy
-		&& (exact || sol.atoms.empty() || !sol.aut.num_states)
+		&& (attempts.exact || sol.atoms.empty() || !sol.aut.num_states)
 		&& std::ranges::all_of(sol.input_props, [&](const auto& p) {
 			return std::ranges::contains(sol.atoms, p,
 				&std::pair<tref, std::string>::second); }))
@@ -3041,8 +2923,8 @@ ltl_strategy_as_safety_formula(tref fm,
 		// A strategy that cannot run as a safety formula (one too large
 		// to execute, or a degraded automaton) is no answer while the
 		// data game gives the strategy to play or shows that none exists.
-		if (replayed()) {
-			rejected("the strategy of the abstraction cannot run as a "
+		if (attempts.replay()) {
+			attempts.reject("the strategy of the abstraction cannot run as a "
 				"safety formula", std::move(encoded).report());
 			return nothing();
 		}

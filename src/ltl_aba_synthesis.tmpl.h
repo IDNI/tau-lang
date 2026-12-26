@@ -628,8 +628,8 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	// which takes from ltlsynt the game arena alone, solves it and builds
 	// its own strategy, and so answers `realizable G(F(o1[t]:bv[1] = 1))`
 	// T with this refusal kept out of its print
-	// (ltlsynt_strategy_refusals_hidden); `run` plays that game before it
-	// asks for this call's strategy.
+	// (ltlsynt_strategy_refusals_hidden). A run can use the same fallback
+	// after exact synthesis fails (data_game_attempts::select).
 	if (opts.check && verdict.hoa.empty())
 		return r.with_error(code::unsupported_operation,
 			std::string(ltlsynt_no_checked_strategy_message));
