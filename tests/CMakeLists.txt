@@ -1287,6 +1287,16 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
+# The files test_repl-second_order_independent_*.cmake are what their generator
+# writes, with every answer computed again (no build, no tau, a quarter of a minute).
+#
+if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_second_order_suite_fresh
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/second_order_oracle/gen_suite.py" --check)
+endif ()
+
+#
 # README.md and the table of its examples fit together: every example the table
 # says is in the README stands there, and the blocks, the table rows and the
 # sentences that give an example its T or F agree with the entries (textual, no

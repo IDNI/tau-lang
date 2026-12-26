@@ -99,8 +99,7 @@ def build(R):
     # Such a formula was refused once. It has a meaning like any other, and
     # `sat` answers it where each step is decided by itself: the values of the
     # streams at that step are bound there, as by `ex`. No answer is wrong for
-    # being given, so what is asked for is the answer. Beside a read of an
-    # earlier step the formula is still refused.
+    # being given, so what is asked for is the answer.
     V('sbf_applied_stream', 'always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
       'sbf applied to a stream', doc=True,
       proof='o1[t] = 1 and f = {x1} at every step').extra['no_run'] = True
@@ -111,10 +110,20 @@ def build(R):
     R.refuse(G, 'sbf_applied_stream_back',
              'sat always (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0)))',
              'sbf applied beside a read of an earlier step',
-             'refused with a message that suggests sbf[n] or bf<sbf>[n->1]', regex='sbf\\\\[')
-    R.refuse(G, 'sbf_applied_free_variable', 'n ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))',
-             'sbf applied with a free variable in its scope',
-             'refused with a message that suggests sbf[n] or bf<sbf>[n->1]', regex='sbf\\\\[')
+             'step 0 reads o1[-1] and is refused by that read',
+             regex='the read o1\\\\[t-1\\\\]:sbf at step 0 is a read before step 0')
+    V('sbf_applied_stream_back_from_step_1',
+      'always ([t > 0] -> (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0))))',
+      'the same from step 1 on', doc=True, proof='o1 = 0')
+    V('sbf_applied_stream_back_from_step_1_lost',
+      '(o1[0]:sbf = 1) && always ([t > 0] -> '
+      '(ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0) && o1[t]:sbf = 0)))',
+      'the same with fixed outputs', doc=False, proof='o1[0] = 1 = f(o1[1]) = f(0) = 0')
+    R.gone(G, 'sbf_applied_free_variable', 'ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))',
+           'sbf applied with a free variable in its scope')
+    V('sbf_applied_free_variable_is_zero',
+      'all a:sbf ((ex f:sbf (f(a) = 0 && f(1) = 1)) <-> a = 0)',
+      'f(1) = 1 gives f(a) = f(0) & a\' | a, which can be 0 for a = 0 only', doc=True, verb='valid')
     V('bf_applied_stream', 'always (ex f:bf<sbf>[1->1] ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
       'the same with bf<sbf>[1->1] is accepted, a function chosen at each step', doc=True,
       proof='o1[t] = 1 and f = x1 at every step')

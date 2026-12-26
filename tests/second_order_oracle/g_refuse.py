@@ -1,6 +1,7 @@
 """(i) Refusals: a free variable in sat or valid (function variables
 included) is refused; input outside what is supported gets a clear message,
-never a verdict."""
+never a verdict. Beside them stand functions chosen for all time steps, which
+the oracle does not read."""
 
 G = 'refuse'
 
@@ -48,17 +49,27 @@ def build(R):
         F(slug, cmd, comment, why, regex, check=cmd.split(' ', 1)[1], section=sec if first else None)
         first = False
 
+    sec = 'one function for all time steps'
+    decided = [
+        ('function_over_time', 'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)', True, 'f = 0'),
+        ('function_over_time_with_both_values',
+         'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0 && f(0) = 1 && f(1) = 1)', False,
+         'f(0) = f(1) = 1 leaves f = 1 only'),
+        ('function_over_time_sometimes',
+         'ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])', True, 'f(x) = x'),
+        ('function_over_time_against_an_input',
+         'ex f:bf<bv[2]>[1->1] always (f(i1[t]) = i1[t] && f(0) != 0)', False,
+         'an input 0 asks f(0) = 0'),
+        ('function_over_time_realizable',
+         'ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))', True, 'f = 0 and o1 = 0'),
+    ]
+    for slug, text, expect, proof in decided:
+        c = R.verdict(G, slug, text, 'chosen before the run', expect=expect, how='proof: ' + proof,
+                      verb='realizable' if slug.endswith('realizable') else 'sat')
+        c.extra['section'] = sec
+
     sec = 'not supported: a clear message, no verdict'
     unsupported = [
-        ('function_over_time', 'sat ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)',
-         'one function for all time steps: a function quantifier over a temporal operator',
-         'one function for all time steps is not supported yet'),
-        ('function_over_time_sometimes', 'sat ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])',
-         'one function for all time steps, under sometimes',
-         'one function for all time steps is not supported yet'),
-        ('function_over_time_realizable', 'realizable ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))',
-         'a function fixed before the run, chosen once: who chooses the table is not settled',
-         'one function for all time steps is not supported yet'),
         ('stream_of_functions', 'i1:bf<bv[2]>[2->1] := in console.',
          'a stream whose values are functions',
          'the type bf<bv.2.>.2->1. is for the functions of ex and all'),

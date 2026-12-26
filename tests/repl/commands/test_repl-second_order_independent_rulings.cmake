@@ -157,31 +157,32 @@ add_repl_test(so_indep_rulings-sbf_applied_stream_letter
 	"sat always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# sbf applied beside a read of an earlier step: step 0 reads o1[-1], so it is refused by that
-# read; with the time constraint T by o1 = 0, and F where o1[0] = 1 = f(o1[1]) = f(0) = 0
+# sbf applied beside a read of an earlier step; step 0 reads o1[-1] and is refused by that read
 add_repl_test(so_indep_rulings-sbf_applied_stream_back
 	"sat always (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0)))"
 	"the read o1\\[t-1\\]:sbf at step 0 is a read before step 0" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+
+# the same from step 1 on; answer by proof: o1 = 0
 add_repl_test(so_indep_rulings-sbf_applied_stream_back_from_step_1
 	"sat always ([t > 0] -> (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0))))"
-	"%1: T" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: F|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
+
+# the same with fixed outputs; answer by proof: o1[0] = 1 = f(o1[1]) = f(0) = 0
 add_repl_test(so_indep_rulings-sbf_applied_stream_back_from_step_1_lost
 	"sat (o1[0]:sbf = 1) && always ([t > 0] -> (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0) && o1[t]:sbf = 0)))"
-	"%1: F" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: T|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": F" NO_TRACE TIMEOUT 60)
 
-# sbf applied with a free variable in its scope: f(1) = 1 gives f(a) = f(0) & a' | a, which can be
-# 0 for a = 0 only
+# sbf applied with a free variable in its scope; no quantifier is left
 add_repl_test(so_indep_rulings-sbf_applied_free_variable
-	"n ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))"
-	"%1: a:sbf\\(0\\) = 0 && a\\(1\\) = 0" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: [TF]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	"qelim ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))"
+	"%1: " NO_TRACE TIMEOUT 60
+	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+
+# f(1) = 1 gives f(a) = f(0) & a' | a, which can be 0 for a = 0 only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_free_variable_is_zero
 	"valid all a:sbf ((ex f:sbf (f(a) = 0 && f(1) = 1)) <-> a = 0)"
-	"%1: T" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: F|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
 
 # the same with bf<sbf>[1->1] is accepted, a function chosen at each step; answer by proof: o1[t] = 1 and f = x1 at every step
 add_repl_test(so_indep_rulings-bf_applied_stream

@@ -81,35 +81,36 @@ add_repl_test(so_indep_refuse-free_two
 	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# --- not supported: a clear message, no verdict
+# --- one function for all time steps
 
 
-# one function for all time steps: T by f = 0; and F where f(0) = f(1) = 1 leaves f = 1 only
+# chosen before the run; answer by proof: f = 0
 add_repl_test(so_indep_refuse-function_over_time
 	"sat ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)"
-	"%1: T" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: F|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
+
+# chosen before the run; answer by proof: f(0) = f(1) = 1 leaves f = 1 only
 add_repl_test(so_indep_refuse-function_over_time_with_both_values
 	"sat ex f:bf<sbf>[1->1] always (f(o1[t]) = 0 && f(0) = 1 && f(1) = 1)"
-	"%1: F" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: T|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": F" NO_TRACE TIMEOUT 60)
 
-# one function for all time steps, under sometimes: T by f(x) = x; and under always with f(0) != 0
-# F, an input 0 asks f(0) = 0
+# chosen before the run; answer by proof: f(x) = x
 add_repl_test(so_indep_refuse-function_over_time_sometimes
 	"sat ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])"
-	"%1: T" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: F|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
+
+# chosen before the run; answer by proof: an input 0 asks f(0) = 0
 add_repl_test(so_indep_refuse-function_over_time_against_an_input
 	"sat ex f:bf<bv[2]>[1->1] always (f(i1[t]) = i1[t] && f(0) != 0)"
-	"%1: F" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: T|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": F" NO_TRACE TIMEOUT 60)
 
-# a function fixed before the run, chosen once: T by f = 0 and o1 = 0
+# chosen before the run; answer by proof: f = 0 and o1 = 0
 add_repl_test(so_indep_refuse-function_over_time_realizable
 	"realizable ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))"
-	"%1: T" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: F|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
+
+# --- not supported: a clear message, no verdict
+
 
 # a stream whose values are functions; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-stream_of_functions
