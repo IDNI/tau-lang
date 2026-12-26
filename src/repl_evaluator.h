@@ -720,12 +720,7 @@ private:
 	/// entry @p n names does not exist.
 	/// @return The tree, or nullptr when the type does not match or the
 	/// entry does not exist.
-	tref get_(typename node::type nt, tref n, bool suppress_error = false)
-									const;
-	/// @brief get_() for a term (bf).
-	tref get_bf(tref n, bool suppress_error = false) const;
-	/// @brief get_() for a formula (wff), printing a wrong type.
-	tref get_wff(tref n) const;
+	tref subst_arg(typename node::type nt, tref n, bool suppress_error = false) const;
 	/// @brief The applied tree shifted for the current trace, or nullptr.
 	/// @param run As in get_applied().
 	tref get_any(tref arg, bool run = false) const;

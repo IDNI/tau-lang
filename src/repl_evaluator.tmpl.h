@@ -344,49 +344,27 @@ void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 	history_store(stored, false, before_shift, relative);
 }
 
-/** @internal @copydoc repl_evaluator::get_ @endinternal */
+/** @internal @copydoc repl_evaluator::subst_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
+tref repl_evaluator<BAs...>::subst_arg(typename node::type nt, tref n,
 	bool suppress_error) const
 {
-	// @p n is @p held, or a history reference to it
-	auto wrong_type = [&](tref held) {
+	const bool history = tau::get(n).is(tau::history);
+	auto entry = history ? history_read_now(n, suppress_error) : history_ref{};
+	if (history && !entry) return nullptr;
+	tref held = entry ? entry->first->get() : n;
+	if (tau::get(held).is(nt))
+		return !entry || history_usable(entry->second, tau::get(n).to_str())
+			? held : nullptr;
+	if (!suppress_error)
 		print_error(code::invalid_argument, "Argument has a wrong type: `"
 			+ truncate_for_message(tau::get(n).to_str()) + "` is "
 			+ (tau::get(held).is(tau::bf) ? "a term"
 				: tau::get(held).is(tau::wff) ? "a formula" : "neither")
 			+ ", and a " + (nt == tau::bf ? "term" : "formula")
 			+ " is expected");
-	};
-	if (tau::get(n).is(nt)) return n;
-	else if (tau::get(n).is(tau::history)) {
-		// with suppress_error, a missing entry is left to the reading
-		// that follows, which reports it
-		auto check = history_read_now(n, suppress_error);
-		if (!check) return nullptr;
-		const auto& [h, pos] = check.value();
-		if (tau::get(h).is(nt))
-			return history_usable(pos, tau::get(n).to_str())
-				? h->get() : nullptr;
-		else if (!suppress_error) wrong_type(h->get());
-		return nullptr;
-	}
-	if (!suppress_error) wrong_type(n);
 	return nullptr;
-}
-
-/** @internal @copydoc repl_evaluator::get_bf @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_bf(tref n, bool suppress_error) const {
-	return get_(tau::bf, n, suppress_error);
-}
-/** @internal @copydoc repl_evaluator::get_wff @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_wff(tref n) const {
-	return get_(tau::wff, n, false);
 }
 
 // Matching is sensitive to the resolved BA type id on each node. A history
@@ -891,42 +869,25 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	size_t sz = t.children_size();
 	DBG(assert(sz >= 3);)
 
-	// A bare call (f(x), p(y)), typed or taken from the history, is a ref,
-	// which neither get_bf nor get_wff takes: nf_cmd_arg offers it first,
-	// and every other command that takes one applies it (get_any). It is
-	// read the same way here, and is then the bf or the wff it stands for.
-	// Type inference hands the call over wrapped (wff > wff_ref > ref, or
-	// bf > bf_ref > ref), and a history entry keeps it so: the wrappers
-	// are looked through, or the call is substituted into unapplied.
-	const tref arg = t.second();
-	// whether @p n is a term, or a reference to an entry that is one
-	auto holds_bf = [this](tref n) {
-		if (!tau::get(n).is(tau::history)) return tau::get(n).is(tau::bf);
-		auto h = history_retrieve(n, true);
-		return h && tau::get(H[*h].value).is(tau::bf);
+	// Try a term first. An unusable term from history has already
+	// been refused. Only a formula gets a second reading.
+	auto read = [&](tref arg, bool& term) -> tref {
+		tref value = subst_arg(tau::bf, arg, true);
+		tref written = value ? value : written_arg(arg);
+		term = written && tau::get(written).is(tau::bf);
+		if (term) return value;
+		return subst_arg(tau::wff, arg);
 	};
-	const bool is_call = tau::get(arg).is(tau::history)
-		? [&] { auto h = history_retrieve(arg, true);
-			return h && unwrap_to_ref<node>(H[*h].value->get()); }()
-		: unwrap_to_ref<node>(arg) != nullptr;
-	tref in = nullptr;
-	bool bf_in = false;
-	if (is_call) {
-		in = get_any(arg);
-		if (!in) return nullptr;
+	const tref arg = t.second(), written = written_arg(arg);
+	tref in;
+	bool bf_in;
+	// Apply even a wrapped call from history before matching against it.
+	if (written && unwrap_to_ref<node>(written)) {
+		if (!(in = get_any(arg))) return nullptr;
 		in = unwrap_term(in);
 		bf_in = tau::get(in).is(tau::bf);
 		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
-	} else {
-		// Since the history command cannot be type-checked we do it here
-		// a term, or else a formula; an entry that is a term and may not be
-		// used (history_usable) has been refused by the first reading
-		in = get_bf(arg, true);
-		bf_in = in != nullptr;
-		if (!bf_in && holds_bf(arg)) return nullptr;
-		if (!bf_in) in = get_wff(arg);
-		if (!in) return nullptr;
-	}
+	} else if (!(in = read(arg, bf_in))) return nullptr;
 	// a formula the command line left as written is shifted now
 	if (!(in = shift_now(in))) return nullptr;
 	// A stream read keeps its direction (input or output) in the data of
@@ -1076,20 +1037,11 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		};
 		std::vector<std::pair<tref, tref>> resolved;
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
-			tref thiz, with;
-			if (bf_in) {
-				// a bf input takes only bf pairs
-				thiz = get_bf(pairs[i]),
-				with = get_bf(pairs[i + 1]);
-			} else {
-				// a wff input takes a bf/bf or a wff/wff
-				// pair, decided per pair
-				thiz = get_bf(pairs[i], true);
-				if (thiz || holds_bf(pairs[i]))
-					with = thiz ? get_bf(pairs[i + 1]) : nullptr;
-				else thiz = get_wff(pairs[i]),
-					with = get_wff(pairs[i + 1]);
-			}
+			bool term = bf_in;
+			tref thiz = bf_in ? subst_arg(tau::bf, pairs[i])
+				: read(pairs[i], term);
+			if (!bf_in && term && !thiz) return nullptr;
+			tref with = subst_arg(term ? tau::bf : tau::wff, pairs[i + 1]);
 			if (!thiz || !with) return nullptr;
 			thiz = stamp(thiz), with = stamp(with);
 			resolved.emplace_back(thiz, with);
