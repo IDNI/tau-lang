@@ -832,10 +832,6 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 
-namespace tau_ba_detail {
-
-} // namespace tau_ba_detail
-
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
@@ -1429,9 +1425,6 @@ namespace tau_ba_detail {
 
 using program_set_detail::floating_literals_scope;
 
-} // namespace tau_ba_detail
-
-namespace tau_ba_detail {
 // defined below, with the function of a term it reads
 template <typename... BAs>
 std::optional<bool> emptiness_of_independent_literals(tref key);
@@ -1599,10 +1592,6 @@ result<tref> decided_condition(tref cond) {
 	return r.with_value(d);
 }
 
-} // namespace tau_ba_detail
-
-namespace tau_ba_detail {
-
 // Whether the normalization of @p x is T (@p one) or F; with @p again also
 // whether the normalization of that is. The first writes `o != 1` as
 // `o = 0`, and then has `always o = 0` beside `!always o = 0`, which only the
@@ -1760,10 +1749,6 @@ bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
 		element_term_tree(x)));
 	return one ? t.equals_1() : t.equals_0();
 }
-
-} // namespace tau_ba_detail
-
-namespace tau_ba_detail {
 
 // Whether a literal of the expression @p x calls a definition.
 template <typename... BAs>
@@ -2315,9 +2300,6 @@ result<bool> tau_ba<BAs...>::is_one() const {
 }
 
 namespace tau_ba_detail {
-
-template <typename... BAs>
-static bool element_reads_uconst(const tau_ba<BAs...>& x);
 
 // The main of @p x with its own rules and the session's definitions
 // applied: a constant read only in a definition's body is read by the
@@ -3026,10 +3008,6 @@ static std::optional<tau_ba<BAs...>> with_constants_for_values(
 }
 
 } // namespace tau_ba_detail
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x);
 
 /**
  * @internal
