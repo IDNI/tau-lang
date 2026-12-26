@@ -860,11 +860,11 @@ add_repl_test(run_cmd-initial_value_constant_stream_with_sometimes
 # the read. It gave the always part a two-step warm-up before.
 add_repl_test(run_cmd-warm_up_tautology
 	"o2:tau := out console. run 3 steps always (o2[t] = 1 && o1[t-2] = o1[t-2])."
-	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0"
+	"the reads o1\\[t-2\\][^ ]* at step 0[^\n]* are reads before step 0"
 	FAIL_REGEX "Execution step|o2\\[[0-9]+\\] :=|Assertion|Segmentation fault")
 add_repl_test(run_cmd-warm_up_tautology_sometimes
 	"o2:tau := out console. run 3 steps (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes (o2[t-1] = 0))."
-	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0"
+	"the reads o1\\[t-2\\][^ ]* at step 0[^\n]* are reads before step 0"
 	FAIL_REGEX "Execution step|o2\\[[0-9]+\\] :=|Assertion|Segmentation fault")
 
 # Two outputs take the value of one input: the second commit of the same value
