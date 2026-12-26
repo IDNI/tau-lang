@@ -51,6 +51,9 @@ struct ba_descriptor_named;
 /// Opt in when the grammar reads a single named type, its symbols and terms
 /// need no rewriting and its values have a stable witness order. Override
 /// witness_order when the value comparison depends on storage order.
+/// Parse is a lambda around the parser of the algebra, not its address: a
+/// descriptor is also named in a pack without the algebra, where taking the
+/// address would compile a parser whose value that pack cannot hold.
 template <typename BA, typename Node, auto Parse, auto Incomplete>
 struct ba_literal_descriptor
 	: ba_descriptor_named<ba_descriptor<BA, Node>, BA, Node>

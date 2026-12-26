@@ -29,7 +29,8 @@ inline std::optional<sbf_ba> sbf_codegen_constant(const std::string& text);
 template <typename... PackBAs>
 struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	: ba_literal_descriptor<sbf_ba, node<PackBAs...>,
-		parse_sbf<PackBAs...>, literal_incomplete_with<sbf_parser>>,
+		[](const auto& src) { return parse_sbf<PackBAs...>(src); },
+		literal_incomplete_with<sbf_parser>>,
 	  ba_canonical_ends<sbf_ba, is_sbf_one, is_sbf_zero>
 {
 	using node_t = node<PackBAs...>;

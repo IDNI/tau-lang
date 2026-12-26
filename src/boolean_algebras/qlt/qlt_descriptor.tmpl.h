@@ -79,7 +79,8 @@ static std::optional<int> qlt_singleton_cmp(
 template <typename... PackBAs>
 struct ba_descriptor<qlt, node<PackBAs...>>
 	: ba_literal_descriptor<qlt, node<PackBAs...>,
-		parse_qlt<PackBAs...>, literal_incomplete_with<qlt_parser>>
+		[](const auto& src) { return parse_qlt<PackBAs...>(src); },
+		literal_incomplete_with<qlt_parser>>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;

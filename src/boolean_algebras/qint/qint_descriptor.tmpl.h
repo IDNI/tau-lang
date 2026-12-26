@@ -23,7 +23,8 @@ namespace idni::tau_lang {
 template <typename... PackBAs>
 struct ba_descriptor<qint, node<PackBAs...>>
 	: ba_literal_descriptor<qint, node<PackBAs...>,
-		parse_qint<PackBAs...>, literal_incomplete_with<qint_parser>>,
+		[](const auto& src) { return parse_qint<PackBAs...>(src); },
+		literal_incomplete_with<qint_parser>>,
 	  ba_canonical_ends<qint, is_qint_one, is_qint_zero>
 {
 	using node_t = node<PackBAs...>;

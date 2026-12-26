@@ -23,7 +23,8 @@ namespace idni::tau_lang {
 template <typename... PackBAs>
 struct ba_descriptor<nlang_ba, node<PackBAs...>>
 	: ba_literal_descriptor<nlang_ba, node<PackBAs...>,
-		parse_nlang<PackBAs...>, literal_incomplete_with<nlang_parser>>
+		[](const auto& src) { return parse_nlang<PackBAs...>(src); },
+		literal_incomplete_with<nlang_parser>>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
