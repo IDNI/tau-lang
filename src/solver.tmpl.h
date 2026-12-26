@@ -2709,7 +2709,7 @@ result<std::optional<solution<node>>> solve_arithmetic_partition(
 		equations<node> next;
 		bool changed = false;
 		for (tref atom : pending) {
-			// A cast may link different widths of the same owner.
+			// A cast may link different widths of the same algebra.
 			DBG(if (is_atomic_fm<node>(atom)) {
 				for (tref side : tau::get(atom)[0].children()) {
 					const size_t t = tau::get(side).get_ba_type();
