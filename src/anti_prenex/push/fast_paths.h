@@ -4,8 +4,8 @@
  * @file fast_paths.h
  * @brief §6 the two WHOLE-FORMULA fast paths — 2a, which distributes `∃X` to
  * every negated atom in one pass, and 2b, which collapses a positive
- * skeleton on TERMS — the sign census that says which one may fire, and §3's
- * `SQUEEZE_POSITIVES` behind 2b.
+ * skeleton on TERMS — the sign census that says which one may fire, and the
+ * projection of positive equations behind 2b.
  *
  * Both end in SMALL CLAUSES handed to §7 — one atom, or the top-level
  * positives plus one — and neither eliminates anything itself. Both classify
@@ -104,25 +104,6 @@ tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
 	const trefs& P);
 
 /**
- * @brief §3 `SQUEEZE_POSITIVES(φ)`: disjuncts `E₁ … E_k` with
- * `φ ≡ E₁ ∨ … ∨ E_k`, each `Eⱼ` the terms `t` of a conjunction of
- * equations `t = 0`, one per value type, for an ∧/∨ skeleton whose leaves
- * are positive equations (Debug-asserted).
- *
- * ∧ is distributed over ∨ on TERMS, a conjunction squeezing to one union per
- * value type (`prop:squeeze-pos`) — terms of two types never unite — so the
- * list is as long as the skeleton has DNF clauses, the honest cost of 2b
- * (invariant 8). One type, the common case, gives one term per disjunct. A
- * shared sub-skeleton is squeezed once.
- *
- * Each union is the library's `bdd_or` of the two terms' BDDs, and the list
- * is NOT deduplicated — an equal disjunct elsewhere in the list is left
- * standing.
- */
-template <NodeType node>
-std::vector<trefs> squeeze_positives(tref phi);
-
-/**
  * @brief §6 `PROJECT_POSITIVES(φ, X, ctx)`: 2b's disjuncts, `E₁ … E_k` with
  * `∃X.φ ≡ ∃X.E₁ ∨ … ∨ ∃X.E_k`, without the cross product of φ's conjuncts.
  *
@@ -141,7 +122,7 @@ std::vector<trefs> squeeze_positives(tref phi);
  * when a list stays longer than 256: the block is then not 2b's.
  *
  * In keep mode, and over a type that is no Boolean algebra, no variable is
- * quantified here: the disjuncts are `SQUEEZE_POSITIVES(φ)`'s, deduplicated.
+ * quantified here; equal disjuncts are still one.
  */
 template <NodeType node>
 std::optional<std::vector<trefs>> project_positives(tref phi, const block& X,

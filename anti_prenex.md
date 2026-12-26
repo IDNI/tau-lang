@@ -1750,12 +1750,6 @@ The remaining primitives are defined by their contracts alone:
   BDD-backed term the union over its leaves, for a plain term its whole `FV`.
   The leaf-hazard test (§1) is `LEAF_FV(t) ∩ X ≠ ∅`, read behind `usable`
   (`COF`, §6) and the methods' `opaque?` (§7).
-- `SQUEEZE_POSITIVES(φ)` — for an ∧/∨ skeleton whose leaves are positive
-  equations, conjunctions `E₁ … E_k` of one equation `t = 0` per value type
-  with `φ ≡ E₁ ∨ … ∨ E_k`, obtained by distributing ∧ over ∨ on terms, a
-  conjunction squeezing to one union per value type — terms of two types
-  never unite (prop:squeeze-pos; §6, 2b). One type, the common case, gives
-  one equation per disjunct.
 - `SPLIT_ARITHMETIC(clause, L, X)` — `(A, X_A), (B, X_B)`: `A` the impure
   conjuncts — neither PURE RELATIVE TO X nor in the accepted LINEAR set
   `L` — closed under the variables reaching them, to a fixpoint, with `X_A`
@@ -2694,11 +2688,14 @@ ONE_TERM(φ, X) → t with ∃X.φ ≡ t = 0:
     // An open block keeps the lists, whose disjuncts are smaller conditions.
 
 PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k] | ⊥:
-    // SQUEEZE_POSITIVES without the cross product. A list of partial unions
-    // is a LIVE SET, pruned wherever two lists meet: equal unions once, one
-    // whose node test says nonzero dropped (g = 0 is F), and over a Boolean
-    // algebra g dropped when another h ≤ g is there: g = 0 implies h = 0,
-    // through every later union and ∀ₓ, both monotone.
+    // φ is an ∧/∨ skeleton of positive equations. Each Eⱼ is a conjunction
+    // of one equation t = 0 per value type: ∧ goes over ∨ on terms, and a
+    // conjunction squeezes to one union per type, since terms of two types
+    // never unite (prop:squeeze-pos), but no cross product is written out.
+    // A list of partial unions is a LIVE SET, pruned wherever two lists meet:
+    // equal unions once, one whose node test says nonzero dropped (g = 0 is
+    // F), and over a Boolean algebra g dropped when another h ≤ g is there:
+    // g = 0 implies h = 0, through every later union and ∀ₓ, both monotone.
     // At a top-level ∧ the conjuncts come one after another, in EXPAND's
     // order, and
     //     ∀ₓ(h ∪ g) = ∀ₓh ∪ g                    for x ∉ FV(g)
