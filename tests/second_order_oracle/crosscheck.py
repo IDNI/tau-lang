@@ -210,7 +210,7 @@ def main(argv):
         for c in R.cases:
             if c.kind != 'verdict' or (c.how or '').startswith('proof'):
                 continue
-            text = c.cmd.split(' ', 1)[1]
+            text = c.extra.get('by_hand') or c.cmd.split(' ', 1)[1]
             s = P.parse(text)
             if O.is_atomless(s.tree) or O.cost(s.tree) > budget:
                 skipped += 1
