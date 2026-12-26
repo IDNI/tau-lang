@@ -543,16 +543,16 @@ static std::optional<bool> decide_groups(tref q, report& rep,
 }
 
 // The comparisons `v[t] < v[t-1]` and `v[t] > v[t-1]` of the streams v of a
-// wide modular type that an atom of @p labels reads at two steps: a quantity
+// wide modular type that an edge label reads at two steps: a quantity
 // that a play may only lower or only raise, and so not for ever
 // (data_game_solver::attractor).
 template <NodeType node>
-trefs falling_comparisons(const trefs& labels) {
+trefs falling_comparisons(const data_arena<node>& a) {
 	using tau = tree<node>;
 	std::map<std::string, std::pair<tref, std::set<int_t>>> read;
 	subtree_set<node> seen;
-	for (tref l : labels)
-		for (tref c : tau::get(l).select_top(is_aba_comparison<node>)) {
+	for (const auto& x : a.v) for (const auto& e : x.edges)
+		for (tref c : tau::get(e.label).select_top(is_aba_comparison<node>)) {
 			if (!seen.insert(c).second) continue;
 			std::map<std::string, std::set<int_t>> steps;
 			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
@@ -814,23 +814,27 @@ struct formula_regions {
 		won_for = rewriter::replace<node>(q, fresh);
 		return decide(close_over_constants<node>(q, true));
 	}
-	// The positions from which the chooser of vertex `i` takes edge `j`
-	// into `Y`.
-	// With `C` too, those from which it leads into `C` where the step meets
-	// `falls`.
-	region move(size_t i, size_t j, const std::vector<region>& Y) {
-		return move(i, j, Y, nullptr, bottom());
-	}
-	region move(size_t i, size_t j, const std::vector<region>& Y,
+	// The target of an edge, including a fall into C. No quantity falls
+	// at a sink where no further step is taken.
+	tref target(const typename arena::edge& e, tref to, tref region::* text,
 		const std::vector<region>* C, const region& falls)
+	{
+		if (e.shift) to = shift_io_vars<node>(to, 1);
+		if (!C) return to;
+		tref c = (*C)[e.dst].*text;
+		if (e.shift) c = tau::build_wff_and(falls.*text, shift_io_vars<node>(c, 1));
+		else if (a.rests(e.dst)) c = tau::_F();
+		return tau::build_wff_or(to, c);
+	}
+
+	region move(size_t i, size_t j, const std::vector<region>& Y,
+		const std::vector<region>* C = nullptr,
+		const region& falls = { nullptr, nullptr })
 	{
 		const auto& e = a.v[i].edges[j];
 		auto of = [&](tref region::* text) {
-			tref to = Y[e.dst].*text;
-			if (e.shift) to = shift_io_vars<node>(to, 1);
-			if (C) to = tau::build_wff_or(to,
-				falling_into(e, *C, falls, text));
-			return norm(tau::build_wff_and(e.label, to));
+			return norm(tau::build_wff_and(e.label,
+				target(e, Y[e.dst].*text, text, C, falls)));
 		};
 		tref asked = of(&region::asked);
 		return { asked, Y[e.dst].one()
@@ -915,21 +919,10 @@ struct formula_regions {
 		}
 		return f;
 	}
-	tref falling_into(const auto& e, const std::vector<region>& C,
-		const region& falls, tref region::* text)
-	{
-		// no quantity falls where no step is taken any more
-		if (!e.shift) return a.rests(e.dst) ? tau::_F() : C[e.dst].*text;
-		return tau::build_wff_and(falls.*text,
-			shift_io_vars<node>(C[e.dst].*text, 1));
-	}
 	// What a step may meet that no play meets for ever (falling_comparisons).
 	std::vector<region> falling() {
-		trefs labels;
-		for (const auto& x : a.v) for (const auto& e : x.edges)
-			labels.push_back(e.label);
 		std::vector<region> found;
-		for (tref f : falling_comparisons<node>(labels))
+		for (tref f : falling_comparisons<node>(a))
 			found.push_back({ f, f });
 		return found;
 	}
@@ -956,9 +949,7 @@ struct formula_regions {
 		for (const auto& e : x.edges) {
 			tref tgt = mine ? Y[e.dst].*text : tau::build_wff_or(
 				Y[e.dst].*text, tau::build_wff_neg(G[e.dst].*text));
-			if (e.shift) tgt = shift_io_vars<node>(tgt, 1);
-			if (C) tgt = tau::build_wff_or(tgt,
-				falling_into(e, *C, falls, text));
+			tgt = target(e, tgt, text, C, falls);
 			tref step = along(e.label, tgt,
 				fixed ? picks(e.label) : trefs{}, mine);
 			body = mine ? tau::build_wff_or(body, step)
@@ -977,13 +968,8 @@ struct formula_regions {
 		return norm(body);
 	}
 	region pre(int p, size_t i, const std::vector<region>& Y,
-		const std::vector<region>& G)
-	{
-		return pre(p, i, Y, G, nullptr, bottom());
-	}
-	region pre(int p, size_t i, const std::vector<region>& Y,
-		const std::vector<region>& G, const std::vector<region>* C,
-		const region& falls)
+		const std::vector<region>& G, const std::vector<region>* C = nullptr,
+		const region& falls = { nullptr, nullptr })
 	{
 		if (!closed_type) {
 			tref f = pre_text(p, i, Y, G, &region::shown, false, C, falls);
@@ -3914,8 +3900,23 @@ struct code_regions {
 		return ok;
 	}
 
-	// The controllable predecessor, as formula_regions::pre. A shift the
-	// BDD cannot rename declines the regions.
+	// A shift the table cannot rename declines the regions.
+	std::optional<region> target(const typename arena::edge& e, region to,
+		const std::vector<region>* C, region falls)
+	{
+		bool ok = true;
+		if (e.shift) to = shifted(to, ok);
+		if (!ok) { failed = declined = true; return std::nullopt; }
+		if (!C) return to;
+		region c = (*C)[e.dst];
+		if (e.shift) {
+			c = shifted(c, ok);
+			if (!ok) failed = declined = true;
+			c = ok ? bdd.conj(falls, c) : data_bdd::F;
+		} else if (a.rests(e.dst)) c = data_bdd::F;
+		return bdd.disj(to, c);
+	}
+
 	region pre(int p, size_t i, const std::vector<region>& Y,
 		const std::vector<region>& G,
 		const std::vector<region>* C = nullptr, region falls = data_bdd::F)
@@ -3925,16 +3926,12 @@ struct code_regions {
 		region body = mine ? data_bdd::F : data_bdd::T;
 		for (size_t j = 0; j < x.edges.size(); ++j) {
 			const auto& e = x.edges[j];
-			region tgt = mine ? Y[e.dst] : bdd.disj(Y[e.dst], bdd.neg(G[e.dst]));
-			if (e.shift) {
-				bool ok = true;
-				tgt = shifted(tgt, ok);
-				if (!ok) { failed = declined = true; return data_bdd::F; }
-			}
-			if (C) tgt = bdd.disj(tgt, falling_into(e, *C, falls));
+			auto tgt = target(e, mine ? Y[e.dst] : bdd.disj(Y[e.dst],
+				bdd.neg(G[e.dst])), C, falls);
+			if (!tgt) return data_bdd::F;
 			const region l = labels[edge_base[i] + j];
-			body = mine ? bdd.disj(body, bdd.conj(l, tgt))
-				: bdd.conj(body, bdd.disj(bdd.neg(l), tgt));
+			body = mine ? bdd.disj(body, bdd.conj(l, *tgt))
+				: bdd.conj(body, bdd.disj(bdd.neg(l), *tgt));
 		}
 		if (x.picks != arena::chooser::none)
 			body = quantify_step(body, 0,
@@ -3947,31 +3944,14 @@ struct code_regions {
 		const std::vector<region>* C = nullptr, region falls = data_bdd::F)
 	{
 		const auto& e = a.v[i].edges[j];
-		region tgt = Y[e.dst];
-		if (e.shift) {
-			bool ok = true;
-			tgt = shifted(tgt, ok);
-			if (!ok) { failed = declined = true; return data_bdd::F; }
-		}
-		if (C) tgt = bdd.disj(tgt, falling_into(e, *C, falls));
-		return check(bdd.conj(labels[edge_base[i] + j], tgt));
-	}
-	region falling_into(const auto& e, const std::vector<region>& C,
-		region falls)
-	{
-		if (!e.shift) return a.rests(e.dst) ? data_bdd::F : C[e.dst];
-		bool ok = true;
-		const region to = shifted(C[e.dst], ok);
-		if (!ok) failed = declined = true;
-		return ok ? bdd.conj(falls, to) : data_bdd::F;
+		auto tgt = target(e, Y[e.dst], C, falls);
+		if (!tgt) return data_bdd::F;
+		return check(bdd.conj(labels[edge_base[i] + j], *tgt));
 	}
 	// As formula_regions::falling, of the streams whose codes are their bits.
 	std::vector<region> falling() {
-		trefs all;
-		for (const auto& x : a.v) for (const auto& e : x.edges)
-			all.push_back(e.label);
 		std::vector<region> out;
-		for (tref f : falling_comparisons<node>(all)) {
+		for (tref f : falling_comparisons<node>(a)) {
 			const auto& s = w.streams[w.index.at(get_var_name<node>(
 				tau::get(f).find_top(is_child<node, tau::io_var>)))];
 			if (!s.modular || !s.values.empty()) continue;
