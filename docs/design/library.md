@@ -103,7 +103,9 @@ Without fork, including on Windows, Tau checks the limits around the call
 and gives cvc5 a time limit for the search. Preprocessing can run past
 the deadline before cvc5 checks its clock. Tau discards a late answer.
 The earlier of the question and command deadlines applies to every attempt.
-A cut-off search supplies neither a verdict nor a model.
+A cut-off search supplies neither a verdict nor a model. If the child fails,
+Tau reports its error. Repeating the search in the parent could crash the
+session.
 
 **One call at a time.** The store of trees is shared by the process. The C++ API does not
 synchronize: a host with several threads has to let one call in at a time. The Python

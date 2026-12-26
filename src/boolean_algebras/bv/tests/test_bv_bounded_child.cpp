@@ -123,6 +123,44 @@ TEST_SUITE("bounded child") {
 		}
 	}
 
+	// A missing optional used to tell both the verdict and model paths
+	// to run the same failing search again inside the user's process.
+	TEST_CASE("an exited solver child stops the search and leaves the next question usable") {
+		if (!bounded_calls_available()) return;
+		const auto never = std::chrono::steady_clock::time_point::max();
+		bool cut = false;
+		const auto failed = bv_child_check([]() -> bv_sat_status {
+			std::_Exit(7);
+		}, never, cut, false);
+		auto failure = take_pending_report();
+		CHECK(failed == bv_sat_status::unknown);
+		CHECK_FALSE(cut);
+		CHECK(time_budget_exhausted().empty());
+		CHECK(report_has_code(failure, code::internal_error));
+		CHECK(report_attr_value(failure, tau_lang::label::exit_code) == 7);
+		CHECK(bv_child_check([] { return bv_sat_status::sat; },
+			never, cut, false) == bv_sat_status::sat);
+	}
+
+#ifdef TAU_HAS_BOUNDED_CALL
+	TEST_CASE("a child that fails reading the model requests no in-process retry") {
+		// Decision-only cvc5 forbids getValue. The child reaches sat,
+		// but cannot send a model and must not send a sat verdict alone.
+		cvc5_solver solver;
+		config_cvc5_solver_quantifier_free(solver);
+		const auto x = cvc5_term_manager.mkConst(bv_sort(8), "x");
+		solver.assertFormula(make_term_equal(x, bv_value(8, 7)));
+		bool cut = false;
+		bv_child_values values;
+		auto status = values.check(solver, {x},
+			std::chrono::steady_clock::time_point::max(), cut, false);
+		auto failure = take_pending_report();
+		CHECK(status == bv_sat_status::unknown);
+		CHECK_FALSE(cut);
+		CHECK(report_has_code(failure, code::internal_error));
+	}
+#endif
+
 	// A child that ended without an answer met no limit of the user's, and
 	// is no verdict: it gives unknown and an internal_error that carries the
 	// child's error, notes no time budget (it was noted as one, and the
