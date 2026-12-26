@@ -58,12 +58,15 @@ add_repl_test(parse_chains-short_chain_control
 	"sat ex x (x:sbf = 0 && x:sbf != 0 && x:sbf = 0)" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
 
-# In multi-letter mode the full grammar prefers the temporal operator
-# over the variable yUT. Even a late operand can change the reading.
+# With long names yUT is a name. No name begins with a digit, so in 0UT the U
+# is the temporal operator. Even a late operand can change the reading.
 chain(_before_until 34 " && " "a = b")
 add_repl_test(parse_chains-until_inside_a_name
-	"${_before_until} && x=yUT" "x = y U T"
-	FLAGS --charvar=false NO_TRACE FAIL_REGEX "x = yUT|Error")
+	"${_before_until} && x=yUT" "x = yUT"
+	FLAGS --charvar=false NO_TRACE FAIL_REGEX "x = y U T|Error")
+add_repl_test(parse_chains-until_after_a_digit
+	"${_before_until} && x=0UT" "x = 0 U T"
+	FLAGS --charvar=false NO_TRACE FAIL_REGEX "Error")
 
 # The operators of a term bind as the README lists them, two of one level
 # before two tighter ones too: the value tells which way a chain is read.
