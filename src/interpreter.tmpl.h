@@ -12,6 +12,7 @@
 #include <sstream>
 #include <chrono>
 #include <string>
+#include <type_traits>
 #ifdef __linux__
 #include <malloc.h>
 #endif
@@ -12954,7 +12955,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// its constancy is `<:s> = <:s>`, true.
 	//
 	// When the choice is made: u is read at the step just played,
-	// time_point - 1 (update_stream in the run loop and api get_update),
+	// time_point - 1 (get_update),
 	// and the update takes effect at time_point: that step is its step 0
 	// (prepare_update_at_time_point counts its fixed steps and time
 	// constraints from there), and every candidate of its revision is
@@ -13661,6 +13662,90 @@ std::string interpreter<node>::file_without_row() const {
 	return {};
 }
 
+// The prompt times the update from the lookup of u. The API times
+// decoding separately and measures the whole update from before the lookup.
+template <NodeType node>
+result<tref> read_update_stream(interpreter<node>& i, const assignment<node>& output,
+	limits_state::clock::time_point* began)
+{
+	const auto type = get_ba_type_id<node>(tau_type<node>());
+	const auto u = build_out_var_at_n<node>("u", i.time_point - 1, type);
+	if (i.ctx.type_of(u) != type || !type) return result<tref>{}.with_value(nullptr);
+	auto it = output.find(u);
+	if (began) *began = limits_state::clock::now();
+	if (it == output.end() || !it->second || tree<node>::get(it->second).equals_0()
+		|| tree<node>::get(it->second).equals_F())
+			return result<tref>{}.with_value(nullptr);
+	return work_on_update(i, began ? *began : limits_state::clock::now(),
+		[&]() -> result<tref> {
+			if (is_update_value_zero<node>(it->second))
+				return result<tref>{}.with_value(nullptr);
+			return i.update_specification(it->second);
+		});
+}
+
+template <NodeType node>
+result<tref> get_update(interpreter<node>& i, const assignment<node>& output) {
+	return read_update_stream<node>(i, output, nullptr);
+}
+
+// An undecided update is refused and the step stands. An accepted
+// update whose file cannot be opened fails the step.
+template <NodeType node>
+void interpreter<node>::update_after_step(const assignment<node>& output,
+	auto& r, const auto& hand_over, auto explain)
+{
+	constexpr bool prompt = std::is_null_pointer_v<decltype(explain)>;
+	limits_state::clock::time_point began;
+	if constexpr (!prompt) began = limits_state::clock::now();
+	auto read = prompt ? read_update_stream<node>(*this, output, &began)
+		: get_update<node>(*this, output);
+	auto refuse = [&](report&& why) {
+		demote_errors(why);
+		constexpr auto message = "the update was not decided and is refused; "
+			"the running specification stays";
+		if constexpr (prompt) why.warning(message);
+		hand_over(std::move(why));
+		if constexpr (!prompt) r.warning(message);
+		last_update = update_result::refused(spec_revision(), update_refusal::failed);
+	};
+	if (prompt ? read.has_error() : !read.has_value())
+		return refuse(std::move(read).report());
+	const tref rule = read.has_value() ? read.value() : nullptr;
+	if constexpr (!prompt) r.append(std::move(read).report());
+	if (!rule) {
+		if constexpr (!prompt) explain(nullptr);
+		// The zero test here runs outside the update's limits, so never
+		// repeat one that ran out of time.
+		return warn_if_update_dropped<node>(*this, output);
+	}
+	if constexpr (prompt) {
+		LOG_DEBUG << "Output u carries a spec update: " << LOG_FM(rule);
+	}
+	auto refused = work_on_update(*this, began, [&] {
+		return update_time_refusal<node>(*this, current_spec_fm()); });
+	if (refused.has_error()) {
+		if constexpr (!prompt)
+			last_update = update_result::refused(spec_revision(), update_refusal::open_time);
+		demote_errors_with_code(refused.report(), code::invalid_argument);
+		if (refused.report().has_error()) return refuse(std::move(refused).report());
+		return hand_over(std::move(refused).report());
+	}
+	auto written = implicit_always_update_warnings<node>(*this, current_spec_fm());
+	auto updated = work_on_update(*this, began, [&] { return update(rule); });
+	demote_errors_with_code(updated.report(), code::type_error);
+	for (const auto& w : written) LOG_WARNING << w;
+	if (updated.report().has_error() && !report_has_code(updated.report(), code::io_error))
+		return refuse(std::move(updated).report());
+	if constexpr (prompt) {
+		if (!updated.report().has_error()) return hand_over(std::move(updated).report());
+	}
+	r.merge(std::move(updated));
+	if constexpr (!prompt) {
+		if (!r.has_error()) explain(rule);
+	}
+}
+
 /** @internal @copydoc interpreter::run_loop @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
@@ -13824,105 +13909,8 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			}
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
-		// Update interpreter in case the output stream u is present and unequal to 0
-		bool fired = false;
-		auto update_stream = build_out_var_at_n<node>(
-			"u", intrprtr.time_point - 1, get_ba_type_id<node>(tau_type<node>()));
-		// Update only if u is of type tau
-		if (size_t t = intrprtr.ctx.type_of(update_stream);
-			t != 0 && t == get_ba_type_id<node>(tau_type<node>()))
-		{
-			auto it = output.value().find(update_stream);
-			// u is 0 by the zero test of its value, kept as written
-			// (is_update_value_zero); a union or a complement is
-			// compiled into one specification (update_specification)
-			const auto began = limits_state::clock::now();
-			const bool given = it != output.value().end() && it->second
-				&& !tree<node>::get(it->second).equals_0()
-				&& !tree<node>::get(it->second).equals_F();
-			auto spec_r = !given ? result<tref>{}.with_value(nullptr)
-				: work_on_update(intrprtr, began, [&]() -> result<tref> {
-					if (is_update_value_zero<node>(it->second))
-						return result<tref>{}.with_value(nullptr);
-					return intrprtr.update_specification(it->second);
-				});
-			// An update can come from anybody who gives the run an input:
-			// one that is not decided, for whatever reason, is refused
-			// with its errors as warnings, and the run goes on.
-			auto refuse_undecided = [&](report&& why) {
-				demote_errors(why);
-				why.warning("the update was not decided and is refused; "
-					"the running specification stays");
-				hand_over(std::move(why));
-				last_update = update_result::refused(spec_revision(),
-					update_refusal::failed);
-			};
-			if (spec_r.has_error()) {
-				fired = true;
-				refuse_undecided(std::move(spec_r).report());
-			} else if (spec_r.has_value())
-			{
-				if (tref update = spec_r.value(); update != nullptr)
-				{
-					fired = true;
-					LOG_DEBUG << "Output u carries a spec update: "
-						<< LOG_FM(update);
-					// An update with a time t outside every
-					// temporal operator is too open, as in
-					// api::update: it is not performed, and,
-					// as in api::step, the refusal is a
-					// warning of the step and the run goes on.
-					auto refused = work_on_update(intrprtr, began, [&] {
-						return update_time_refusal<node>(
-							intrprtr,
-							intrprtr.current_spec_fm());
-					});
-					if (refused.has_error()) {
-						demote_errors_with_code(
-							refused.report(),
-							code::invalid_argument);
-						if (refused.report().has_error())
-							refuse_undecided(std::move(refused)
-								.report());
-						else hand_over(std::move(refused).report());
-					} else {
-						auto written =
-							implicit_always_update_warnings(
-								intrprtr,
-								intrprtr.current_spec_fm());
-						auto updated = work_on_update(intrprtr, began,
-							[&] {
-							return intrprtr.update(update);
-						});
-						for (const auto& w : written)
-							LOG_WARNING << w;
-						// An update that gives a stream of
-						// the run another type is declined
-						// with a warning, as in api::step,
-						// and the run goes on; so it does when
-						// the update is not decided. One that
-						// was accepted and whose file cannot be
-						// opened stops the loop.
-						demote_errors_with_code(
-							updated.report(),
-							code::type_error);
-						if (!updated.report().has_error())
-							hand_over(std::move(updated).report());
-						else if (report_has_code(updated.report(),
-							code::io_error))
-						{
-							r.merge(std::move(updated));
-							return r;
-						} else refuse_undecided(
-							std::move(updated).report());
-					}
-				}
-			}
-		}
-		// It asks again whether u is 0, under no limit, so only of a value
-		// the zero test above has decided to be: one it could not decide in
-		// the time of a step would hold the run here, after it was refused.
-		if (!fired) warn_if_update_dropped(intrprtr, output.value());
+		update_after_step(output.value(), r, hand_over, nullptr);
+		if (r.has_error()) return r;
 		taken.keep();
 		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
 	}

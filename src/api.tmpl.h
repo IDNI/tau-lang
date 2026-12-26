@@ -70,36 +70,6 @@ inline size_t api_count_param(size_t n) {
 	return std::min(n, static_cast<size_t>(std::numeric_limits<long>::max()));
 }
 
-// Extracts the spec update carried by the step's outputs: the
-// specification of the tau value assigned to the `u` output stream at the
-// just-finished time point (interpreter::update_specification: a union or
-// a complement compiled into one, with hidden streams). nullptr when the
-// context types `u` as anything but tau or the assignment is absent or 0
-// (is_update_value_zero: no update requested); the error of a value that
-// does not compile.
-template <NodeType node>
-result<tref> get_update(interpreter<node>& i, const assignment<node>& output) {
-	result<tref> r;
-	auto update_stream = build_out_var_at_n<node>(
-		"u", i.time_point - 1, get_ba_type_id<node>(tau_type<node>()));
-	// Update only if u is of type tau
-	if (size_t t = i.ctx.type_of(update_stream);
-		t != 0 && t == get_ba_type_id<node>(tau_type<node>()))
-	{
-		auto it = output.find(update_stream);
-		if (it != output.end() && it->second
-			&& !tree<node>::get(it->second).equals_0()
-			&& !tree<node>::get(it->second).equals_F())
-			return work_on_update(i, limits_state::clock::now(),
-				[&]() -> result<tref> {
-				if (is_update_value_zero<node>(it->second))
-					return result<tref>{}.with_value(nullptr);
-				return i.update_specification(it->second);
-			});
-	}
-	return r.with_value(nullptr);
-}
-
 // ------------------------------------------------------------
 // common API settings
 // ------------------------------------------------------------

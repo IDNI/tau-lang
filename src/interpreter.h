@@ -2125,6 +2125,10 @@ private:
 	/// @brief step(values), taken back as a whole when it fails.
 	result<step_result> take_step_(const assignment<node>& values);
 
+	/// Apply u after writing a step. Only the API asks for a refusal reason.
+	void update_after_step(const assignment<node>& output, auto& r,
+		const auto& hand_over, auto explain);
+
 	/// @brief The input variables step @p t reads, and whether a tau-typed
 	/// `this` input stream is registered.
 	std::pair<trefs, bool> build_inputs_for_step(const int_t t);
