@@ -668,27 +668,32 @@ void append_statements(tref fm, bool always, trefs& out) {
 	else out.push_back(always ? tau::build_wff_always(fm) : fm);
 }
 
-// The statements the literal @p spec is the conjunction of, prepared as the
-// compilation prepares it (prepare_literal), each once: a program is in it
-// when it keeps each. One that reads what is chosen before the first input is
-// one statement, as is one with no conjunction, and stands as written. Nullopt
-// where not all it reads is seen (choices_of), or it is refused.
+// Keep the prepared whole as well as its statements. Either may go into
+// the next intersection. A choice before the first input ties them together.
+struct operand {
+	tref spec;
+	std::vector<statement> parts;
+};
+
 template <NodeType node>
-std::optional<std::vector<statement>> statements_of_literal(tref spec) {
-	auto prepared = prepare_literal<node>(spec);
-	if (!prepared.has_value()) return std::nullopt;
-	auto read = choices_of<node>(prepared.value());
+std::optional<operand> read_operand(tref spec, bool prepared) {
+	if (!prepared) {
+		auto started = prepare_literal<node>(spec);
+		if (!started.has_value()) return std::nullopt;
+		spec = started.value();
+	}
+	auto read = choices_of<node>(spec);
 	if (!read) return std::nullopt;
 	trefs parts;
 	use_hooks_guard<node> hooks_off(false);
 	if (read->first.empty())
-		append_statements<node>(prepared.value(), false, parts);
+		append_statements<node>(spec, false, parts);
+	operand out{ spec, {} };
 	if (parts.size() < 2)
-		return std::vector<statement>{ { spec, std::move(*read) } };
-	std::vector<statement> out;
-	for (tref fm : parts)
-		if (std::ranges::find(out, fm, &statement::fm) == out.end())
-			out.push_back({ fm, *choices_of<node>(fm) });
+		out.parts.push_back({ spec, std::move(*read) });
+	else for (tref fm : parts)
+		if (std::ranges::find(out.parts, fm, &statement::fm) == out.parts.end())
+			out.parts.push_back({ fm, *choices_of<node>(fm) });
 	return out;
 }
 
@@ -1005,6 +1010,8 @@ template <NodeType node>
 result<program_set_expr<node>> prepare_literals(
 	const program_set_expr<node>& e, const bool in_run = false)
 {
+	if (e.prepared_intersection && !in_run)
+		return result<program_set_expr<node>>{ e };
 	std::map<tref, tref> prepared;
 	return map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
@@ -1160,35 +1167,38 @@ std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
 	return out;
 }
 
-/** @internal @copydoc split_program_set @endinternal */
+namespace program_set_detail {
+
+// Each child omits a group, a complement or at least one statement of
+// the complement. Regrouping the remaining statements under always cannot
+// add any. Starting them at step zero again could restore a removed one.
 template <NodeType node>
-std::optional<program_set_split<node>> split_program_set(
+std::optional<program_set_split<node>> split_intersection(
 	const program_set_expr<node>& e)
 {
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
 	using split = program_set_split<node>;
-	using statements = std::vector<program_set_detail::statement>;
-	auto sets = program_set_intersections<node>(e,
-		std::max(program_set_max_disjuncts_param, size_t{ 1 }));
-	if (sets.size() > 1) return split{ false, std::move(sets) };
-	if (sets.empty()) return std::nullopt;
-	// the end of finite traces is chosen once for all
+	using statements = std::vector<statement>;
+	// The end of finite traces is chosen once for all.
 	if (ltl_finite_routing()) return std::nullopt;
 	// X, the literals a program has to be in, and Y1, Y2, .., those it has to
 	// be outside
-	struct operand { tref spec; statements parts; };
 	std::vector<operand> in, outside;
 	auto read = [&](const auto& self, const expr& x) -> bool {
 		if (x.op == kind::intersection) return self(self, x.args[0])
 			&& self(self, x.args[1]);
 		const tref spec = x.op == kind::literal ? x.spec : x.args[0].spec;
-		auto parts = program_set_detail::statements_of_literal<node>(spec);
-		if (parts) (x.op == kind::literal ? in : outside).push_back({
-			spec, std::move(*parts) });
-		return parts.has_value();
+		auto part = read_operand<node>(spec, e.prepared_intersection);
+		if (!part) return false;
+		(x.op == kind::literal ? in : outside).push_back(std::move(*part));
+		return true;
 	};
-	if (!read(read, sets[0])) return std::nullopt;
+	if (!read(read, e)) return std::nullopt;
+	auto add = [](split& out, expr part) {
+		part.prepared_intersection = true;
+		out.sets.push_back(std::move(part));
+	};
 	// What shares a choice stands together. The statements of one Y do: a
 	// program outside it breaks one of them, whichever.
 	using together = union_find_by_less<std::string>;
@@ -1231,12 +1241,11 @@ std::optional<program_set_split<node>> split_program_set(
 					if (std::ranges::find(apart, fm) == apart.end())
 						apart.push_back(fm);
 			}
-			if (!apart.empty()) meet(part, program_set_detail
-				::literal_of_statements<node>(apart));
+			if (!apart.empty()) meet(part, literal_of_statements<node>(apart));
 			for (const auto& y : outside)
 				if (group(whole, y.parts[0]) == root) meet(part,
 					expr::complement(expr::literal(y.spec)));
-			out.sets.push_back(std::move(*part));
+			add(out, std::move(*part));
 		}
 		return out;
 	}
@@ -1260,7 +1269,7 @@ std::optional<program_set_split<node>> split_program_set(
 		for (const auto& y : outside) {
 			for (const auto& p : y.parts) for (const auto& c : p.read.first)
 				if (!first.insert(c).second) return std::nullopt;
-			out.sets.push_back(beside_x(expr::literal(y.spec)));
+			add(out, beside_x(expr::literal(y.spec)));
 		}
 		return out;
 	}
@@ -1269,8 +1278,8 @@ std::optional<program_set_split<node>> split_program_set(
 	// choice stay together.
 	auto in_x = [&](const auto& p) {
 		return std::ranges::any_of(in, [&](const auto& l) {
-			return std::ranges::find(l.parts, p.fm,
-				&program_set_detail::statement::fm) != l.parts.end(); }); };
+			return std::ranges::find(l.parts, p.fm, &statement::fm)
+				!= l.parts.end(); }); };
 	statements& y = outside[0].parts;
 	const size_t repeated = std::erase_if(y, in_x);
 	tie(shared, y, false);
@@ -1284,9 +1293,25 @@ std::optional<program_set_split<node>> split_program_set(
 	}
 	if (!repeated && broken.size() == 1) return std::nullopt;
 	split out{ false, {} };
-	for (const auto& [_, parts] : broken) out.sets.push_back(beside_x(
-		program_set_detail::literal_of_statements<node>(parts)));
+	for (const auto& [_, parts] : broken)
+		add(out, beside_x(literal_of_statements<node>(parts)));
 	return out;
+}
+
+} // namespace program_set_detail
+
+/** @internal @copydoc split_program_set @endinternal */
+template <NodeType node>
+std::optional<program_set_split<node>> split_program_set(
+	const program_set_expr<node>& e)
+{
+	if (e.prepared_intersection)
+		return program_set_detail::split_intersection<node>(e);
+	auto sets = program_set_intersections<node>(e,
+		std::max(program_set_max_disjuncts_param, size_t{ 1 }));
+	if (sets.size() > 1) return program_set_split<node>{ false, std::move(sets) };
+	if (sets.empty()) return std::nullopt;
+	return program_set_detail::split_intersection<node>(sets[0]);
 }
 
 /** @internal @copydoc compile_program_set @endinternal */

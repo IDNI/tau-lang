@@ -39,6 +39,9 @@ struct program_set_expr {
 		symmetric_difference };
 
 	kind op = kind::literal;              ///< The operation of this node.
+	/// A part cut from an intersection already started at step zero.
+	/// All its literals, including the ones kept whole, have that start.
+	bool prepared_intersection = false;
 	tref spec = nullptr;                  ///< The specification of a literal.
 	std::vector<program_set_expr> args;   ///< The operands of an operation.
 
@@ -192,8 +195,10 @@ struct program_set_split {
 /**
  * @brief Splits the question whether the set @p e holds a program.
  *
- * In turn, the first that applies; what comes of it is split again by whoever
- * asks (api::program_set_realizable):
+ * A union gives intersections. Within an intersection every part has fewer
+ * statement occurrences, counted after starting the literals at step zero.
+ * The parts keep that start through further splits and compilation.
+ * In turn, the first that applies (api::program_set_realizable):
  * - a union, or a symmetric difference, is asked as its intersections
  *   (program_set_intersections, at most program_set_max_disjuncts_param): one
  *   of them holds a program;

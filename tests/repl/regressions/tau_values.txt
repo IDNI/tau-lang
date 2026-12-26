@@ -2,6 +2,16 @@
 # below another, or a value is 0.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# The run copies the union to u. The first side starts o1 at 1 and
+# keeps it there, the second keeps it at 2. Comparing the value used to
+# recreate the step-zero statement just removed from a complement.
+copy_union_restarts_a_split_statement
+	right ends
+	right text u\[0\] +:= .*o1.*\|.*o1
+	> i1 : tau := in console
+	> run 1 step G (u[t]:tau = i1[t]:tau)
+	> { G (([t = 0] -> o1[t]:bv[2] = {1}:bv[2]) && ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2])) }:tau | { G (o1[t]:bv[2] = {2}:bv[2]) }:tau
+
 # A quotation keeps the trace semantics of the line that gave it a value.
 definition_with_a_finite_constant_used_over_infinite_traces
 	right refused

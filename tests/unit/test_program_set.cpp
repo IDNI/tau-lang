@@ -212,6 +212,42 @@ TEST_SUITE("program_set symmetric difference") {
 			set_of("always o2[t]:sbf = <:d>:sbf."))) == 2 );
 	}
 
+	// Both lookbacks write o1[0] = 0. Removing that common statement
+	// from Y leaves its invariant and the guarded read. Starting those
+	// again would write o1[0] = 0 again and give the very same split.
+	TEST_CASE("a split complement keeps the start of its statements") {
+		const expr x = set_of("always (([t = 0] -> o1[t]:sbf = 0)"
+			" && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)).");
+		const expr y = set_of("always (o1[t]:sbf = 0"
+			" && ([t > 0] -> o1[t-1]:sbf = 0)).");
+		const expr e = expr::intersection(x, expr::complement(y));
+		auto s = split_program_set<node_t>(e);
+		REQUIRE(s.has_value());
+		CHECK_FALSE(s->all);
+		REQUIRE(s->sets.size() == 1);
+		const expr& part = s->sets.front();
+		REQUIRE_FALSE(split_program_set<node_t>(part).has_value());
+		// Both routes must keep the shortened complement. Giving the
+		// compiler an input exposes the literal its prediction breaks.
+		REQUIRE(part.op == expr::kind::intersection);
+		REQUIRE(part.args[1].op == expr::kind::complement);
+		const tref remaining = part.args[1].args[0].spec;
+		auto compiled = compile_program_set<node_t>(part,
+			{ { "i1", sbf_type_id<node_t>() } });
+		REQUIRE(compiled.has_value());
+		REQUIRE(compiled.value().negatives.size() == 1);
+		CHECK(tau::subtree_equals(compiled.value().negatives[0].spec, remaining));
+		auto runs = program_set_parts<node_t>(part, 1);
+		REQUIRE(runs.has_value());
+		REQUIRE(runs.value().size() == 1);
+		REQUIRE(runs.value()[0].broken.size() == 1);
+		CHECK(tau::subtree_equals(runs.value()[0].broken[0], remaining));
+		// Alternating 0 and 1 is in X and outside Y.
+		auto answer = api<node_t>::program_set_realizable(e);
+		REQUIRE(answer.has_value());
+		CHECK(answer.value());
+	}
+
 	// The value of a run that takes a part of its last value at every step
 	// gets one literal more each time: only that one is a new question, also
 	// where the number of complements passes a power of two and the whole
