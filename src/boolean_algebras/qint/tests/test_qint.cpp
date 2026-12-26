@@ -963,11 +963,11 @@ TEST_CASE("a malformed endpoint is rejected") {
 	CHECK(rejects("1/0"));
 	CHECK(rejects("1.2.3"));
 	CHECK(rejects("abc"));
-	CHECK(rejects("1e10001"));
 }
 
 TEST_CASE("endpoints past 64 bits parse exactly") {
 	CHECK(ep("1e40") == qint_rational(big_int::pow(10, 40)));
+	CHECK(ep("1e10001") == qint_rational(big_int::pow(10, 10001)));
 	CHECK(ep("0.00000000000000000000000000000000000000001")
 		== *qint_rational::fraction(1, big_int::pow(10, 41)));
 	CHECK(ep("99999999999999999999")
