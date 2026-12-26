@@ -1005,9 +1005,11 @@ result<tref> definitions_specialized(tref joined, tref expr,
 		if (fresh) {
 			if (f.names.size() > 1) {
 				const std::string from = dict(sig.name);
-				at->second = from + "#" + std::to_string(sig.offset_arity);
-				for (size_t type : at->first)
-					at->second += "_" + std::to_string(type);
+				// Its place among the typings of this text: the numbers of
+				// the types hang on what the session met before.
+				at->second = from + "#" + std::to_string(sig.offset_arity)
+					+ "_" + std::to_string(sig.arg_arity)
+					+ "_" + std::to_string(f.names.size());
 				copied_from.emplace(at->second, from);
 			}
 			pending.emplace_back(&f, &*at);

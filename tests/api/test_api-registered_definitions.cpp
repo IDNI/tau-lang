@@ -1129,7 +1129,34 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
-	// The name of a copy (rd_g#<type ids>) is written as the name it was
+	// A session numbers the types as it meets them. The text alone names the
+	// copies of a definition it calls at two types.
+	TEST_CASE("the names of copies do not depend on the types met before") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_n(x) := x = 0").has_value() );
+		auto copies = [](const std::string& text) {
+			CAPTURE( text );
+			std::map<std::string, std::string> copied_from;
+			auto fm = tau_api::get_formula(text);
+			INFO( printed(fm.report()) );
+			REQUIRE( fm.has_value() );
+			use_hooks_guard<node_t> hooks_off(false);
+			auto typed = definitions_specialized<node_t>(
+				join_registered_definitions<node_t>(fm.value()),
+				fm.value(), copied_from);
+			CHECK( typed.has_value() );
+			return copied_from;
+		};
+		// the second type of the one text is met before its first
+		REQUIRE( tau_api::get_formula("a:bv[43] = 0").has_value() );
+		const auto one = copies("rd_n(a:bv[41]) && rd_n(b:bv[43])");
+		const auto other = copies("rd_n(a:bv[45]) && rd_n(b:bv[47])");
+		CHECK( one.size() == 1 );
+		CHECK( one == other );
+		tau_api::reset_definitions();
+	}
+
+	// The name of a copy (rd_g#<numbers>) is written as the name it was
 	// copied from in a report too, as a standalone name only.
 	TEST_CASE("an error names a copy as the definition it was copied from") {
 		const std::map<std::string, std::string> copied_from{
