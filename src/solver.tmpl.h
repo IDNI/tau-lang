@@ -3023,14 +3023,13 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				for (tref v : options.asked_points) ask(v);
 				for (tref v : coords) if (point_coordinate(v)) ask(v);
 			}
-			using failure = std::shared_ptr<result<solution<node>>>;
-			enum class kind { value, empty, lacking, open };
+			using model = result<solution<node>>;
+			using failure = std::shared_ptr<model>;
+			enum class kind { value, fixed, empty, lacking, gave_up, open };
 			struct answer {
-				kind k;
+				kind k = kind::value;
 				solution<node> sol;
 				failure why;
-				// the part sets each of its variables to a constant
-				bool fixed = false;
 			};
 			// A part that sets each of its variables to a constant, one
 			// equation each, has that assignment as its only solution,
@@ -3055,104 +3054,86 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						return std::nullopt;
 				return a;
 			};
-			// the answer of each distinct part of a group
-			std::map<std::pair<std::string, tref>, answer> part_answers;
+			// Index groups by position, keeping the order of the first
+			// coordinate. Only a part with atoms or requested points
+			// needs space on a path.
+			struct part { size_t group; tref form; bool fixed; };
 			struct live_path {
-				tref path;
-				// the part of each group with atoms or points on it
-				std::map<std::string, tref> parts;
-				kind k;
+				std::vector<part> parts;
 				solution<node> cand;
-				failure why;
+				bool has_extreme = true;
 			};
+			std::map<std::pair<size_t, tref>, answer> part_answers;
 			std::vector<live_path> live;
-			// the first path left undecided, and the first path whose
-			// solutions have no extreme
-			failure open, lacking;
-			// a part of a path with solutions only gave up looking for
-			// its extreme: then no answer below proves there is none
+			std::vector<std::pair<tref, failure>> open;
+			failure lacking;
 			bool gave_up = false;
 			for (auto& pc : split_paths) {
-				live_path lp{ pc.path, {}, kind::value, {}, nullptr };
 				if (pc.untyped) {
-					// a clause with no type and no variable: the path is
-					// asked whole below
-					lp.k = kind::open;
-					result<solution<node>> u;
-					lp.why = std::make_shared<result<solution<node>>>(
-						u.with_error(code::solver_error,
-							"a clause of the path has no type, so its "
-							"path is not decided",
-							{{label::value, truncate_for_message(
-								tau::get(pc.path).to_str())}}));
-					if (!open) open = lp.why;
-					live.push_back(std::move(lp));
+					auto why = std::make_shared<model>();
+					why->error(code::solver_error,
+						"a clause of the path has no type, so its path is not decided",
+						{{label::value, truncate_for_message(tau::get(pc.path).to_str())}});
+					open.emplace_back(pc.path, std::move(why));
 					continue;
 				}
 				std::map<std::string, trefs> atoms;
 				for (const auto& [clause, k] : pc.clauses)
 					atoms[links.root(k)].push_back(clause);
-				// A part with no solution empties the path, whatever
-				// another part left undecided or without an extreme,
-				// so every part is asked before the path counts as one
-				// of those.
-				bool empty = false;
-				bool path_gave_up = false;
+				// An empty part refutes even a path whose earlier parts
+				// gave up. Only count failures after all parts are known.
+				live_path lp;
+				bool empty = false, path_gave_up = false;
 				failure path_open, path_lacking;
-				for (const auto& gr : groups) {
+				for (size_t i = 0; i < groups.size(); ++i) {
+					const auto& gr = groups[i];
 					auto it = atoms.find(gr.key);
-					// A group with no atom on this path: a value that is
-					// no point takes the default of the mode (below),
-					// and a point is unbounded.
 					if (it == atoms.end() && gr.asked.empty()) continue;
-					tref part = it == atoms.end() ? tau::_T()
-						: tau::build_wff_and(it->second);
-					lp.parts.emplace(gr.key, part);
-					auto found = part_answers.find({ gr.key, part });
-					if (found == part_answers.end()) {
-						answer a{ kind::value, {}, nullptr, false };
-						auto f = it == atoms.end()
-							? std::optional<solution<node>>{}
+					tref f = it == atoms.end() ? tau::_T() : tau::build_wff_and(it->second);
+					auto [pos, fresh] = part_answers.try_emplace(std::pair{i, f});
+					auto& a = pos->second;
+					if (fresh) {
+						auto fixed = it == atoms.end() ? std::nullopt
 							: fixed_part(it->second, gr.asked);
-						if (f) a.sol = std::move(*f), a.fixed = true;
-						else {
-							solver_options one = options;
+						if (fixed) {
+							a.sol = std::move(*fixed);
+							a.k = kind::fixed;
+						} else {
+							solver_options one = any;
+							one.mode = options.mode;
 							one.asked_points = gr.asked;
 							one.one_group = true;
-							auto e = solve<node>(part, one);
+							auto e = solve<node>(f, std::move(one));
 							if (e.has_value()) a.sol = std::move(e).value();
-							else if (report_fails_only_with(e.report(),
-								code::unsat)) a.k = kind::empty;
+							else if (report_fails_only_with(e.report(), code::unsat))
+								a.k = kind::empty;
 							else {
-								a.k = no_extreme_reason(e.report())
-									? kind::lacking : kind::open;
-								a.why = std::make_shared<
-									result<solution<node>>>(std::move(e));
+								a.k = !no_extreme_reason(e.report()) ? kind::open
+									: no_extreme_proven(e.report()) ? kind::lacking : kind::gave_up;
+								a.why = std::make_shared<model>(std::move(e));
 							}
 						}
-						found = part_answers.emplace(std::pair{ gr.key,
-							part }, std::move(a)).first;
 					}
-					const answer& a = found->second;
 					if (a.k == kind::empty) { empty = true; break; }
-					if (a.k == kind::open && !path_open) path_open = a.why;
-					if (a.k == kind::lacking && !path_lacking)
-						path_lacking = a.why;
-					if (a.k == kind::lacking
-						&& !no_extreme_proven(a.why->report()))
-							path_gave_up = true;
-					if (a.k == kind::value)
-						for (const auto& [var, value] : a.sol)
-							lp.cand.insert_or_assign(var, value);
+					if (a.k == kind::open) {
+						if (!path_open) path_open = a.why;
+					} else if (a.why) {
+						if (!path_lacking) path_lacking = a.why;
+						path_gave_up |= a.k == kind::gave_up;
+					}
+					lp.parts.push_back({ i, f, a.k == kind::fixed });
+					for (const auto& [var, value] : a.sol)
+						lp.cand.insert_or_assign(var, value);
 				}
 				if (empty) continue;
-				if (path_gave_up) gave_up = true;
+				gave_up |= path_gave_up;
 				if (path_open) {
-					lp.k = kind::open, lp.why = path_open;
-					if (!open) open = path_open;
-				} else if (path_lacking) {
-					lp.k = kind::lacking, lp.why = path_lacking;
-					if (!lacking) lacking = path_lacking;
+					open.emplace_back(pc.path, std::move(path_open));
+					continue;
+				}
+				lp.has_extreme = !path_lacking;
+				if (path_lacking) {
+					if (!lacking) lacking = std::move(path_lacking);
 				} else {
 					TAU_TRY(bool better, improves(lp.cand));
 					if (better) extreme = lp.cand;
@@ -3170,7 +3151,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						: messages::no_least_solution)) + why);
 			};
 			if (!extreme) {
-				if (open) return std::move(*open);
+				if (!open.empty()) return std::move(*open.front().second);
 				if (lacking)
 					return no_extreme(*no_extreme_reason(lacking->report()));
 				return r.with_assert_check_error(code::unsat,
@@ -3194,34 +3175,30 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 					.push_back(bound);
 				all_bounds.push_back(bound);
 			}
-			// whether a solution of f lies outside the bounds b:
-			// 1 there is one, 0 there is none, -1 undecided (with why)
-			std::map<tref, std::pair<int, failure>> rival_answers;
-			auto rival = [&](tref f, const trefs& b)
-				-> const std::pair<int, failure>&
-			{
+			// Only the first undecided check of a known nonempty path
+			// can answer. Open paths below retain their own failures.
+			std::map<tref, kind> rivals;
+			failure uncertain;
+			auto rival = [&](tref f, const trefs& b) {
 				tref q = tau::build_wff_and(f,
 					tau::build_wff_neg(tau::build_wff_and(b)));
-				if (auto it = rival_answers.find(q);
-					it != rival_answers.end()) return it->second;
+				auto [it, fresh] = rivals.try_emplace(q, kind::value);
+				if (!fresh) return it->second;
 				auto s = solve<node>(q, any);
-				std::pair<int, failure> a{ 1, nullptr };
 				if (!s.has_value()) {
 					if (report_fails_only_with(s.report(), code::unsat))
-						a.first = 0;
-					else a = { -1, std::make_shared<
-						result<solution<node>>>(std::move(s)) };
+						it->second = kind::empty;
+					else {
+						it->second = kind::open;
+						if (!uncertain)
+							uncertain = std::make_shared<model>(std::move(s));
+					}
 				}
-				return rival_answers.emplace(q, std::move(a))
-					.first->second;
+				return it->second;
 			};
 			bool beyond = false;
-			// the first question about a path known to have solutions
-			// that was left undecided
-			failure uncertain;
 			for (const auto& lp : live) {
 				if (beyond) break;
-				if (lp.k == kind::open) continue;
 				// When the candidate bounds the extreme of the path, a
 				// value it leaves out taken at the default of the mode, it
 				// bounds every solution of a part that is its own only
@@ -3229,33 +3206,24 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				// comparison that is not settled counts as not bounded,
 				// and then every part is asked.
 				bool bounded = false;
-				if (lp.k == kind::value) {
+				if (lp.has_extreme) {
 					TAU_TRY(bool below, covers(*extreme, lp.cand));
 					bounded = below;
 				}
-				for (const auto& gr : groups) {
-					auto b = bounds.find(gr.key);
-					if (b == bounds.end()) continue;
-					auto p = lp.parts.find(gr.key);
-					if (bounded && (p == lp.parts.end() || part_answers.at(
-						{ gr.key, p->second }).fixed)) continue;
-					const auto& [k, why] = rival(p == lp.parts.end()
-						? tau::_T() : p->second, b->second);
-					if (k == 1) { beyond = true; break; }
-					if (k == -1 && !uncertain) uncertain = why;
+				auto p = lp.parts.begin();
+				for (size_t i = 0; i < groups.size(); ++i) {
+					const part* here = nullptr;
+					if (p != lp.parts.end() && p->group == i) here = &*p++;
+					if (bounded && (!here || here->fixed)) continue;
+					auto b = bounds.find(groups[i].key);
+					if (b != bounds.end() && rival(here ? here->form : tau::_T(),
+						b->second) == kind::value) { beyond = true; break; }
 				}
 			}
-			// A path left undecided is asked whole; one with no solution
-			// beyond the candidate cannot hold another greatest one.
+			// An undecided path can be dismissed only as a whole.
 			failure still_open;
-			for (const auto& lp : live) {
-				if (lp.k != kind::open) continue;
-				// one with a solution beyond might hold a greatest one
-				// beyond that solution
-				const auto& [k, why] = rival(lp.path, all_bounds);
-				if (k == 1) beyond = true;
-				if (k != 0 && !still_open) still_open = lp.why;
-			}
+			for (const auto& [path, why] : open)
+				if (rival(path, all_bounds) != kind::empty && !still_open) still_open = why;
 			if (still_open) return std::move(*still_open);
 			if (beyond) return no_extreme(maximum
 				? ": a solution is not below the only candidate"
