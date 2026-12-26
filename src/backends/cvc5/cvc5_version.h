@@ -21,6 +21,7 @@
 #define __IDNI__TAU__BACKENDS__CVC5_VERSION_H__
 
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -35,23 +36,16 @@ inline std::optional<std::array<unsigned, 3>> parse_cvc5_version(
 	std::string_view v)
 {
 	std::array<unsigned, 3> r{};
-	size_t i = 0;
-	for (size_t k = 0; k < 3; ++k) {
-		if (k > 0) {
-			if (i >= v.size() || v[i] != '.') return std::nullopt;
-			++i;
-		}
-		const size_t start = i;
-		unsigned n = 0;
-		while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
-			if (i - start >= 6) return std::nullopt;
-			n = n * 10 + static_cast<unsigned>(v[i] - '0');
-			++i;
-		}
-		if (i == start) return std::nullopt;
-		r[k] = n;
+	for (size_t i = 0; i < r.size(); ++i) {
+		if (v.empty() || (i && v.front() != '.')) return std::nullopt;
+		if (i) v.remove_prefix(1);
+		// Read at most one digit beyond the six allowed per component.
+		const auto part = v.substr(0, 7);
+		const auto [end, ec] = std::from_chars(part.data(),
+			part.data() + part.size(), r[i]);
+		if (ec != std::errc{} || end - part.data() > 6) return std::nullopt;
+		v.remove_prefix(static_cast<size_t>(end - part.data()));
 	}
-	// the digit loops read whole numbers, so "1.3.10" reads as 1.3.10
 	return r;
 }
 
