@@ -613,45 +613,32 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	}
 	std::ranges::sort(io_vars, constant_io_comp<node>);
 
-	// // For formatting, get the maximal length of an output stream name with type information
-	// int_t max_length = 0;
-	// for (tref io_var : io_vars)
-	// 	max_length = std::max(max_length, (int_t)TAU_TO_STR(io_var).length());
-	// for each stream in out.streams, write the value from the solution
 	for (tref io_var : io_vars) {
-		// get the BA element associated with io_var_name
 		tref vn = canonize<node>(io_var);
 		assert(vn != nullptr);
 		auto it = outputs.find(vn);
-		if (it == outputs.end()) {
+		if (it == outputs.end())
 			return r.with_assert_check_error(code::invalid_output_stream,
 				"failed to find the output stream for the stream",
 				{{label::value, TAU_TO_STR(io_var)}});
-		}
 		std::stringstream ss;
+		// Console formatting can split a tau value over several lines.
+		// A file reader takes each line as a separate value.
 		const bool highlighting = pretty_printer_highlighting;
-		pretty_printer_highlighting = highlighting
-			&& it->second->shows_highlighting();
-		// a value is one row of a file, whatever the console shows:
-		// indenting would break a tau value over several lines, which a
-		// reader of the file takes for several values. The console keeps
-		// its indentation, as it keeps its highlighting.
 		const bool indenting = pretty_printer_indenting;
-		pretty_printer_indenting = indenting
-			&& it->second->shows_highlighting();
+		if ((highlighting || indenting) && !it->second->shows_highlighting())
+			pretty_printer_highlighting = pretty_printer_indenting = false;
 		auto ser = r.merge_take(serialize_constant<node>(ss,
 			output_values.find(io_var)->second, ctx.type_of(vn)));
 		pretty_printer_highlighting = highlighting;
 		pretty_printer_indenting = indenting;
 		if (!ser) return r;
-		if (!*ser) {
-			return r.with_assert_check_error(code::invalid_output_stream,
-				messages::no_ba_element_assigned_to_output,
-				{{label::value, TAU_TO_STR(io_var)}});
-		}
-		// write value to output stream
-		LOG_DEBUG << "Write " << LOG_FM(io_var) << " := " << ss.str();
-		if (!it->second->put(ss.str(),
+		if (!*ser) return r.with_assert_check_error(code::invalid_output_stream,
+			messages::no_ba_element_assigned_to_output,
+			{{label::value, TAU_TO_STR(io_var)}});
+		const auto row = std::move(ss).str();
+		LOG_DEBUG << "Write " << LOG_FM(io_var) << " := " << row;
+		if (!it->second->put(row,
 			stream_pos(get_io_time_point<node>(tau::trim(io_var)))))
 		{
 			r.error(code::invalid_output_stream,
