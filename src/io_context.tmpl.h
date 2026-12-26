@@ -653,10 +653,8 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	// The copy keeps its own re-delivery cache: it serves a step entered
-	// again within one run, and a new run (an interpreter built from the
-	// same context) must not replay what the earlier run last took, only
-	// continue at the shared cursor.
+	// A new run (an interpreter built from the same context) counts its
+	// steps from the shared cursor on.
 	return std::make_shared<vector_input_stream>(values, current);
 }
 
@@ -671,19 +669,14 @@ inline std::optional<std::string> vector_input_stream::get() {
 }
 
 inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
-	// interpreter::read() stops a step at the first stream with no value,
-	// and the step is entered again once it has one: the value this step
-	// took then is its value again, and the next one belongs to the next
-	// step (as repl_pending_input_stream does for the REPL's console)
-	if (*delivered && (*delivered)->first == time_point)
-		return (*delivered)->second;
-	auto value = get();
-	if (value && !value->empty()) *delivered = std::make_pair(time_point, *value);
-	return value;
+	// As the rows of a file: a step that did not read its value has one too.
+	if (!start) start = *current;
+	*current = std::min(*start + time_point, values->size());
+	return get();
 }
 
 inline void vector_input_stream::reject(size_t time_point) {
-	if (*delivered && (*delivered)->first == time_point) delivered->reset();
+	if (start && *current == *start + time_point + 1) ++*start;
 }
 
 inline void vector_input_stream::put(const std::string& value) {

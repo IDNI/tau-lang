@@ -501,9 +501,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief Return the next value, or "" when exhausted (never nullopt). */
 	virtual std::optional<std::string> get() override;
-	/** @brief Return the next value for @p time_point, as `get()`. A step
-	 *  entered again for the same @p time_point, as after another stream had
-	 *  no value yet, gets the value it already took. */
+	/** @brief Return the value of the step @p time_point, or "" where the list
+	 *  has none yet. Every step has its value, as it has its row in a file,
+	 *  also a step that did not read it. */
 	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief The value @p time_point took was refused: the step entered
 	 *  again reads the next value. */
@@ -514,11 +514,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
-	/// The value last taken by `get(time_point)`, and its step; kept per
-	/// stream, so a rebuilt copy (a new run) does not replay it, though it
-	/// shares the cursor.
-	std::shared_ptr<std::optional<std::pair<size_t, std::string>>> delivered
-		= std::make_shared<std::optional<std::pair<size_t, std::string>>>();
+	/// Where the value of step 0 stands: at the cursor when this stream is
+	/// first asked for a step, and one further on for each refused value.
+	std::optional<size_t> start;
 };
 
 /**
