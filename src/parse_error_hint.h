@@ -417,6 +417,11 @@ inline size_t word_end(std::string_view t, size_t k) {
 	return k;
 }
 
+inline size_t word_start(std::string_view t, size_t end) {
+	while (end && in_word(t[end - 1])) --end;
+	return end;
+}
+
 inline std::string_view word_from(std::string_view t, size_t k) {
 	return t.substr(k, word_end(t, k) - k);
 }
@@ -684,8 +689,7 @@ inline std::string stream_without_step_hint(const std::string& t, size_t stop) {
 	size_t e = std::min(stop, t.size());
 	while (e > 0 && is_space(t[e - 1])) --e;
 	e = word_end(t, e);
-	size_t b = e;
-	while (b > 0 && in_word(t[b - 1])) --b;
+	const size_t b = word_start(t, e);
 	const std::string w = t.substr(b, e - b);
 	if (w.size() < 2 || w.find_first_of("TF") == std::string::npos
 		|| (e < t.size() && (t[e] == '[' || t[e] == '('))
@@ -1011,15 +1015,18 @@ inline size_t statement_start(std::string_view t, size_t end) {
 	return 0;
 }
 
-/// The offset of the innermost bracket that is open at @p at, or npos.
-inline size_t open_bracket(std::string_view t, size_t at, size_t begin) {
+/// The innermost opening bracket at @p at and, when asked, whether its
+/// contents have a comma outside any nested brackets.
+inline size_t open_bracket(std::string_view t, size_t at, size_t begin,
+	bool* comma = nullptr)
+{
 	size_t depth = 0;
 	for (size_t k = std::min(at, t.size()); k-- > begin; )
 		if (t[k] == ')' || t[k] == ']') ++depth;
 		else if (t[k] == '(' || t[k] == '[') {
 			if (!depth) return k;
 			--depth;
-		}
+		} else if (comma && !depth && t[k] == ',') *comma = true;
 	return std::string_view::npos;
 }
 
@@ -1150,7 +1157,7 @@ inline size_t last_choice(std::string_view t, size_t from, size_t to) {
 inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	const auto at = [&t](size_t k) { return k < t.size() ? t[k] : '\0'; };
 	const char c = at(stop), next = at(stop + 1);
-	const char prev = stop > 0 ? t[stop - 1] : '\0';
+	const char prev = stop ? t[stop - 1] : '\0';
 	const char prev2 = stop > 1 ? t[stop - 2] : '\0';
 
 	if ((c == '/' && (next == '/' || prev == '/' || next == '*'))
@@ -1195,17 +1202,12 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	// `(x, y) & z = 0`, `f (x, y) = z`: a written tuple has been read
 	const auto ends_with_tuple = [&](size_t end) {
 		const size_t close = trimmed_to(t, end).size();
-		const size_t open = close && t[close - 1] == ')'
-			? open_bracket(t, close - 1, begin) : t.npos;
-		if (open == t.npos || (open && in_word(t[open - 1]))) return false;
-		std::string_view word = trimmed_to(t, open);
-		size_t k = word.size();
-		while (k && in_word(word[k - 1])) --k;
-		word.remove_prefix(k);
-		if (logical_binder(word)) return false;
-		for (k = t.find(',', open); k < close; k = t.find(',', k + 1))
-			if (open_bracket(t, k, begin) == open) return true;
-		return false;
+		if (!close || t[close - 1] != ')') return false;
+		bool comma = false;
+		const size_t open = open_bracket(t, close - 1, begin, &comma);
+		if (!comma || open == t.npos || (open && in_word(t[open - 1]))) return false;
+		const auto left = trimmed_to(t, open);
+		return !logical_binder(left.substr(word_start(left, left.size())));
 	};
 	if (c != ':' && ends_with_tuple(stop))
 		return "a tuple as `(x, y)` is a side of `=` and `!=`, an argument or a "
@@ -1257,8 +1259,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	if (bracket != std::string_view::npos && t[bracket] == '[' && bracket > 0
 		&& in_word(t[bracket - 1]))
 	{
-		size_t b = bracket;
-		while (b > 0 && in_word(t[b - 1])) --b;
+		const size_t b = word_start(t, bracket);
 		const std::string_view name = t.substr(b, bracket - b);
 		const bool width = trimmed_to(t, b).ends_with(':') || name == "bv"
 			|| name == "int" || name == "float";
@@ -1398,26 +1399,6 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		&& find_comparison(t, from, stop) != std::string_view::npos)
 			return "formulas are joined by `&&` (and) or `||` (or), not by "
 				"`,`";
-	if (comparison && !missing) {
-		const size_t part = formula_start(t, from, stop);
-		size_t depth = 0, joined = std::string_view::npos;
-		for (size_t k = stop; k-- > part; ) {
-			const char d = t[k];
-			if (d == ')' || d == ']') ++depth;
-			else if (d == '(' || d == '[') --depth;
-			else if (depth || (d != '&' && d != '|' && d != '^')) continue;
-			else { joined = k; break; }
-		}
-		if (joined != std::string_view::npos) {
-			// the comparison before it
-			if (find_comparison(t, part, joined) != std::string_view::npos) {
-				const std::string op(1, t[joined]);
-				return "`" + op + "` joins the values beside it; two "
-					"comparisons are joined by `" + op + op + "`";
-			}
-		}
-	}
-
 	// `(x = 0) & (y = 0)`: a formula stands before the single `&`
 	if (missing && (ahead.ends_with("&") || ahead.ends_with("|")
 		|| ahead.ends_with("^")))
@@ -1436,32 +1417,42 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 						"before it: formulas are joined by `" + op + op + "`";
 	}
 
-	// `T = T`, `(x = y) = (y = x)`, `x = y = z`: a formula has been read, and
-	// no comparison goes on from one
 	if (comparison && !missing) {
-		const std::string_view before = ahead;
-		const std::string_view last = before.empty() ? before
-			: before.substr(before.size() - 1);
+		const size_t part = formula_start(t, from, stop);
+		size_t depth = 0, joined = std::string_view::npos;
+		for (size_t k = stop; k-- > part; ) {
+			const char d = t[k];
+			if (d == ')' || d == ']') ++depth;
+			else if (d == '(' || d == '[') --depth;
+			else if (depth || (d != '&' && d != '|' && d != '^')) continue;
+			else { joined = k; break; }
+		}
+		if (joined != t.npos && find_comparison(t, part, joined) != t.npos) {
+			const std::string op(1, t[joined]);
+			return "`" + op + "` joins the values beside it; two "
+				"comparisons are joined by `" + op + op + "`";
+		}
+		// A formula before a comparison, or a chain like x = y = z.
+		const auto last = tail(ahead, 1);
 		// a word of its own, and no type (`x:T`) or member (`x.T`)
-		const std::string_view left = trimmed_to(before,
-			before.size() - last.size());
-		const bool letter = before.size() < 2
-			|| !(in_word(before[before.size() - 2])
-				|| left.ends_with(":") || left.ends_with("."));
-		bool formula = (last == "T" || last == "F") && letter;
-		if (last == ")") {
-			const size_t open = open_bracket(t, before.size() - 1, begin);
-			formula = open != std::string_view::npos
-				&& (open == 0 || is_space(t[open - 1]) || t[open - 1] == '(')
-				&& find_comparison(t, open + 1, before.size() - 1)
-					!= std::string_view::npos;
+		bool formula = last == "T" || last == "F";
+		if (formula && ahead.size() > 1) {
+			const auto left = trimmed_to(ahead, ahead.size() - 1);
+			formula = !in_word(ahead[ahead.size() - 2])
+				&& !left.ends_with(":") && !left.ends_with(".");
+		} else if (last == ")") {
+			const size_t open = open_bracket(t, ahead.size() - 1, begin);
+			formula = open != t.npos
+				&& (!open || is_space(t[open - 1]) || t[open - 1] == '(')
+				&& find_comparison(t, open + 1, ahead.size() - 1) != t.npos;
 		}
 		if (formula) return "a formula stands before the comparison: two "
 			"formulas are compared by `<->`, two values by `=`";
-		if (find_comparison(t, formula_start(t, from, before.size()),
-			before.size()) != std::string_view::npos)
-				return "a comparison has two sides: `a = b = c` is written "
-					"`a = b && b = c`, and `&&` joins two comparisons";
+		const size_t start = ahead.size() == stop ? part
+			: formula_start(t, from, ahead.size());
+		if (find_comparison(t, start, ahead.size()) != t.npos)
+			return "a comparison has two sides: `a = b = c` is written "
+				"`a = b && b = c`, and `&&` joins two comparisons";
 	}
 
 	// `[t = 0 && x = 0]`, `[t]`: what stands in brackets of its own, other
