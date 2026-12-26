@@ -1197,3 +1197,23 @@ add_multiline_repl_test(run_cmd-value_typed_at_continue_after_a_refused_one
 	"o1\\[2\\][^\n]*:= 6\n.*o1\\[4\\][^\n]*:= 7\n"
 	STDIN "i1 : bv[8] := in console\\no1 : bv[8] := out console\\nrun (always ([t >= 1] -> (o2[t-1]:bv[1] = 1 ? o1[t] = i1[t] : o1[t] = 0))) && o1[0] = 0 && o2[0] = 0 && (always ([t >= 1] -> o2[t] = o2[t-1]'))\\nx y z\\n6\\n7\\n"
 	NO_FAIL_REGEX REQUIRES bv)
+
+# A run that replaces one on its own line replaces the value that one waits
+# for too: the next line is a command, not the value of i1.
+add_multiline_repl_test(run_cmd-new_run_drops_the_awaited_input
+	"o2\\[1\\] := 0.*%1: T"
+	STDIN "run always o1[t]:sbf = i1[t]:sbf. run 2 steps always o2[t]:sbf = 0.\\nsat T\\nq\\n")
+# and so does a run that goes on with the waiting one for some steps
+add_multiline_repl_test(run_cmd-more_steps_drop_the_question_to_continue
+	"o1\\[2\\] := 0.*%1: T"
+	STDIN "run always o1[t]:sbf = 0. run 2 steps\\nsat T\\nq\\n")
+
+# A syntax error after a step count is an error of its line, at its place: the
+# next line is a command of its own.
+add_multiline_repl_test(run_cmd-syntax_error_after_a_step_count
+	"Unexpected '=' at 1:32 [(]32[)]: run 3 steps always o1\\[t\\]:sbf = =.*%1: T"
+	"run 3 steps always o1[t]:sbf = = 0" "sat T" NO_FAIL_REGEX)
+# and a specification that is not finished still waits for its next line
+add_multiline_repl_test(run_cmd-step_count_before_an_unfinished_line
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*%1: T"
+	"run 2 steps always (o1[t]:sbf" "= 0)" "sat T")

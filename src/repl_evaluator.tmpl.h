@@ -2095,6 +2095,9 @@ void repl_evaluator<BAs...>::continue_running(
 	std::optional<pending_request> retry)
 {
 	if (!running) return;
+	// Another `run` on the line of a run that waits: what it goes on with is
+	// asked for below, where a step still needs it.
+	pending.reset();
 	// Times exactly this invocation's synchronous work: continue_running()
 	// never blocks for input, it suspends via `pending` and returns, so
 	// this scope never spans the interactive wait between invocations.
@@ -3849,6 +3852,29 @@ void restore_reserved_streams(io_context<node>& now,
 	reset(scope, scope_before, reserved_var);
 }
 
+/// @p text with the count of each `run N steps` as blanks, so that every other
+/// character stays where it is.
+inline std::string without_step_counts(std::string text) {
+	auto before = [&text](size_t i, auto&& of) {
+		while (i && of(static_cast<unsigned char>(text[i - 1]))) --i;
+		return i;
+	};
+	auto blank = [](unsigned char c) { return std::isspace(c) != 0; };
+	auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
+	auto letter = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+	for (size_t at = 0; (at = text.find("step", at)) != text.npos; ++at) {
+		const size_t num_end = before(at, blank), num = before(num_end, digit),
+			run_end = before(num, blank), run = before(run_end, letter),
+			end = at + (text.compare(at, 5, "steps") ? 4 : 5);
+		const auto command = std::string_view(text).substr(run, run_end - run);
+		if (num_end < at && num < num_end && run_end < num
+			&& (command == "run" || command == "r")
+			&& (end == text.size() || !letter(text[end])))
+				std::fill(text.begin() + num, text.begin() + end, ' ');
+	}
+	return text;
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
@@ -3874,12 +3900,35 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r;
 	}
 	if (!result.found) {
-		auto msg = unmarked_error(result.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC),
-			filt, result.parse_error.loc);
+		constexpr auto basic = tau_parser::error::info_lvl::INFO_BASIC;
+		tau_parser::error pe = result.parse_error;
+		std::string msg = pe.to_str(basic);
+		// The grammar keeps `3 steps` out of the specification of
+		// `run 3 steps SPEC` by a rule that reads on to the end of any text
+		// (steps_lead), so an error in SPEC looks like a line that ends too
+		// early. The line without its counts has the error where it is.
+		if (std::string uncounted = pe.at_eof()
+			? without_step_counts(marked) : marked; uncounted != marked)
+		{
+			limited_reading rest(uncounted, deadline_due(reading_deadline_));
+			const auto again = parse_repl_text(rest, uncounted,
+				{ .start = tau::cli, .dynamic_ctx = &names });
+			if (!again.found && !rest.stopped()
+				&& !again.parse_error.at_eof())
+			{
+				pe = again.parse_error;
+				msg = pe.to_str(basic);
+				// it ends in the line up to the error, shown as typed
+				size_t j = std::min(pe.loc + 1, uncounted.size());
+				for (size_t i = msg.size(); i && j
+					&& msg[i - 1] == uncounted[j - 1]; --i, --j)
+						msg[i - 1] = marked[j - 1];
+			}
+		}
+		msg = unmarked_error(msg, filt, pe.loc);
 		// a command that ends too early waits for its next line, unless
 		// no line follows
-		if (whole_input_ || !result.parse_error.at_eof())
+		if (whole_input_ || !pe.at_eof())
 		{
 			// the session's declared types are valid annotations
 			std::vector<std::string> declared;
@@ -3887,9 +3936,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 				declared.push_back(dict(tt(hd->get())
 					| tau::new_type_name | tt::data));
 			// the hint is about the place where the parser gave up
-			const size_t stop = result.parse_error.at_eof()
-				? filt.size()
-				: std::min(result.parse_error.loc, filt.size());
+			const size_t stop = pe.at_eof() ? filt.size()
+				: std::min(pe.loc, filt.size());
 			const typed_text_scope typed(filt, &is_declared_stream<node>);
 			std::string hint = classify_parse_error<node>(filt,
 				declared, { .offset = stop });
@@ -3901,7 +3949,6 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			// outside ASCII alone, half of a character: the report
 			// counts characters, quotes whole ones, and writes a byte
 			// that is no text as \xNN.
-			const auto& pe = result.parse_error;
 			r.error(code::parse_error, visible_utf8(
 				parse_error_in_characters(msg, filt, pe.line,
 					pe.col, pe.loc)
