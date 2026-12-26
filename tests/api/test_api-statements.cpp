@@ -267,5 +267,23 @@ TEST_SUITE("several statements") {
 		CHECK(text_of(r.report()).find("one rounding mode")
 			!= std::string::npos);
 	}
+
+	TEST_CASE("a definition after a directive types its streams") {
+		for (const char* directive : { "overflow off. ", "rounding down. " })
+		{
+			CAPTURE(directive);
+			tau_api::reset_definitions();
+			auto r = tau_api::get_interpreter(std::string(directive)
+				+ "p() := always o1[t]:bv[8] = o2[t]:bv[8]. p().");
+			INFO(text_of(r.report()));
+			CHECK(r.has_value());
+			// a stream that the definition leaves open takes no
+			// default type: the main formula gives it another
+			tau_api::reset_definitions();
+			CHECK(tau_api::get_interpreter(std::string(directive)
+				+ "q() := always o1[t] = o2[t]. "
+				"always o1[t]:bv[8] = {2}:bv[8].").has_value());
+		}
+	}
 #endif // TAU_PACK_HAS_BA_BV
 }
