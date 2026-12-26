@@ -316,20 +316,10 @@ decides nothing except in that last case.
 - Over finite traces a statement of a constant starts at step 0 as one of a formula
   does, and a comparison says itself whether the step it reads exists
   ([time.md](time.md#finite-traces)), so an operation combines the formulas as they are.
-- Values decided together start together. Each is started at step 0 by itself, and the
-  normal form then gives all always parts of one clause one start, the deepest
-  lookback in it, also of one that stands under `||` in another value. So a value
-  that could lose its first steps to it is read as far back, or, where it has plain
-  statements only, has its first steps written out (`start_literals_together`), or its
-  always part is delayed (`delay_always_part`). A plain statement is not read later: an
-  update of a run overrules `always o1[t] = 1` at one step alone, and could not do that
-  with `always o1[t-1] = 1`. For the same reason the update itself is left as written.
-  Nor can it end `(p && q) W F` at one step alone: of `always (p && q)`, q with a
-  temporal operator, p stays an always statement and q alone becomes `q W F`.
-- The hidden bit of a union or of `^` is one bit from before step 0 on. A clause can
-  start as late as the deepest lookback of the sets asked, also one under `||`, so the
-  bit is held equal back to there (`constancy`). A step it is not tied at is a step at
-  which neither side is asked.
+- Each value is started at step 0 by itself, and no clause starts later by what stands
+  beside it. So values decided together are joined as they are.
+- The hidden bit of a union or of `^` is one bit from before step 0 on
+  (`always b[t] = b[t-1]`).
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 

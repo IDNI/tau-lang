@@ -65,8 +65,10 @@ starred read they wait for it in type inference, as over finite traces (below): 
 the bits `signbit(x)` is `x >= m`, a negated comparison.
 
 **The rule is written into the formula once, before anything else sees it.** The
-engine below still starts a clause at its deepest lookback K. The start pass
-rewrites the formula into one that means the same under every start from 0 to K:
+engine below asks every clause from step 0 on and refuses no read. The start pass
+rewrites the formula into one that reads no missing sample, and that, with K its
+deepest lookback, means the same under every start from 0 to K (the continuation of
+an always part is computed from step K on, `transform_to_execution`):
 `always B` becomes the instances of B at the steps 0 to K-1, and
 `always ([t > K-1] -> B)`. An `until`, or an operator inside another, is written out
 over the first K steps in the same way, and each operator goes on from step K. The
@@ -133,8 +135,7 @@ A call is short for its body, so the pass puts the body there
 (`write_calls_out`) and starts the formula as if it had been typed so. A definition
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
-parse. Values that are decided together have one start (`start_lookback_beside`), so a
-call in one of them is written out as well where another looks back. What the text of a
+parse. What the text of a
 call is, and which calls have none, is in [definitions.md](definitions.md). Which formula
 is started is told by its place, the main part, and never by comparing it with the
 definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and

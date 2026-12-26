@@ -346,7 +346,7 @@ on and the user may.
   road. A second one, by the normal form of the formula itself, wrote thousands of
   clauses for an equivalence of a few statements and did not end. The negation has to be the one a
   user would type: `!p || !q` for `!(p && q)`, each part asked from step 0 on. A clause
-  that begins with `!` is one clause with one start, its deepest lookback, and a
+  that begins with `!` is one clause, and a
   statement in it that a forward reference delays loses the literal that says from which
   step it is asked. So the start pass moves the negation in before it starts anything
   ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its

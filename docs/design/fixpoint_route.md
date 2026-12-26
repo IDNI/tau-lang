@@ -63,8 +63,8 @@ step that repeats: a step back over it is the same map each time, and there are
 finitely many regions, so the solver finds the period and jumps.
 
 The files: `fixpoint_reduction.h` does steps 1 to 5 and knows no Tau type; its
-letters are numbers. `fixpoint_reading.h` prepares finite traces and, over infinite
-ones, clauses that start later. `fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
+letters are numbers. `fixpoint_reading.h` prepares finite traces.
+`fixpoint_route.tmpl.h` reads a Tau formula into them, gives the
 letters their meaning and calls the data game.
 
 **6. A set of programs is one game over several formulas.** The game of a formula reads
@@ -188,8 +188,7 @@ input (for a verdict also an output) with one value that is the worst (the best)
 *all* the comparisons that read it, each of them of this stream alone. `ltlsynt`
 does the same with propositions; here two comparisons of one stream depend on each
 other, so a solver is asked whether the value exists. The comparisons are decided
-when the formula is lowered, not in its text: a clause starts at its deepest
-lookback, and a read that is gone would move that start. A program found so
+when the formula is lowered, not in its text. A program found so
 answers requests that were not made, so its own game is tried first here too.
 
 **Work is counted, never timed.** The choice between descriptions, neighbours and
@@ -315,15 +314,12 @@ wins, and what it plays is a program for the negated formula with inputs and out
 swapped (`environment_specification`). The environment picks the inputs of a step
 before it sees the outputs of that step, while a program reads the inputs first. So
 in the swapped formula each output comes one step later, all it says of step t is
-asked at step t + 1, and each clause starts one step later than in the original:
-a clause that started where its reads allow would read the output of a step that
+asked at step t + 1, and a time constraint starts each clause one step later than
+in the original: asked at step 0 it would read the output of a step that
 never was. One solver and one kind of machine then serve both players, and a game
 that neither player wins would show at once as an internal error. Over finite traces
 the formula is first read over infinite ones, and `alive` is an input for the
-environment. That formula says with a time constraint from which step on each clause
-is asked, so its game takes no start from the reads (`play_environment`): started at
-its deepest lookback, `[t < 1] || !([t < 2] || o1[t-2] = 1)` would not be asked at
-step 1, where the environment loses it.
+environment.
 
 **Parts that share no output are games of their own.** One game over all parts is their
 product. A verdict splits whatever the size of the formula: with a bound of 8 stream
