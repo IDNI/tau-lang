@@ -60,6 +60,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		|| !tau::get(spec).find_top(is_child<node, tau::io_var>))
 			return keep_checks();
 	const bool realizable_verdict = r.value();
+	const bool has_input = atom_has_any_input<node>(spec);
 	// Under widening a subtraction below 0 and a shift that loses bits are
 	// the cases the overflow-free widths do not cover; a division or a
 	// remainder by 0 has no exact value in either mode.
@@ -225,8 +226,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		tref body = t[0].first();
 		step = step ? tau::build_wff_and(step, body) : body;
 	}
-	// the trace printed is the one of the specification, not its checks
-	fixpoint_trace_scope quiet(false);
+	// what prints is the decision of the specification, not of its checks
+	const inner_question_scope quiet;
 	// The warnings are optional: a question of theirs that passes a time
 	// budget (bv-solve-timeout) has no answer and drops its own warning,
 	// but never the verdict in r. The flag the budget leaves would reach
@@ -319,7 +320,9 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				? "; whether a controller can avoid it could not be "
 					"decided" + because()
 				: *avoided ? "; a controller can avoid it"
-				: "; the inputs can force it on every controller";
+				: has_input
+				? "; the inputs can force it on every controller"
+				: "; every run reaches it";
 		}
 		std::string example;
 		if (step)

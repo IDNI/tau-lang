@@ -13172,7 +13172,7 @@ std::optional<int_t> interpreter<node>::next_read(int_t within) const {
 		TAU_TRY(auto ahead, detached());
 		// the steps ahead are not announced
 		ahead.announce_no_output = false;
-		fixpoint_trace_scope quiet(false);
+		const inner_question_scope quiet;
 		for (int_t k = 0; k < within; ++k) {
 			const int_t at = ahead.announced_step_ = ahead.time_point;
 			if (!ahead.step().has_value()) return r.with_value(

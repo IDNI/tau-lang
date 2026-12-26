@@ -1456,7 +1456,7 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		print_fixpoint_info("not printed", "not printed", false);
 		{
 			// a check that a decision asks itself prints no trace
-			fixpoint_trace_scope quiet(false);
+			const inner_question_scope quiet;
 			print_fixpoint_info("not printed", "not printed", true);
 		}
 		use_debug_output_in_sat = saved;

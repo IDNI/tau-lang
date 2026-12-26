@@ -2075,9 +2075,11 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// it is another formula, as is_tau_formula_sat asks it for sat.
 		auto pipeline = [&] {
 			return tau::subtree_equals(target, fm)
-				? is_ltl_aba_realizable<node>(target, 0, true)
+				? is_ltl_aba_realizable<node>(target, 0,
+					ltl_decision_output_on)
 				: decide_realizability<node>(
-					inputs_before_start_as_outputs<node>(target), 0, true);
+					inputs_before_start_as_outputs<node>(target), 0,
+					ltl_decision_output_on);
 		};
 		// With no input an F of the pipeline is unsatisfiability too, and
 		// its counter-strategy is the one of no model, whichever route
@@ -2671,7 +2673,8 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		tref target = (sat_has_ltl_operators<node>(fm)
 			&& tau::get(nf).find_top(is_quantifier<node>))
 			? fm : nf;
-		TAU_TRY_OR(r, is_tau_formula_sat<node>(target, 0, true),
+		TAU_TRY_OR(r, is_tau_formula_sat<node>(target, 0,
+				ltl_decision_output_on),
 			code::internal_error,
 			"is_tau_formula_sat returned neither a value nor an "
 			"error while checking satisfiability");
@@ -2836,7 +2839,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 			// and its trace
 			auto v = [&] {
 				quiet_implicit_always quiet;
-				fixpoint_trace_scope no_trace(false);
+				const inner_question_scope no_output;
 				return realizability ? decide_realizable(conj)
 					: decide_sat(conj);
 			}();
@@ -3553,7 +3556,6 @@ struct open_read_bounds {
 			return tau::get(f).is(tau::spec)
 				? (tt(f) | tau::main | tau::wff | tt::ref) : f;
 		};
-		const fixpoint_trace_scope no_trace(false);
 		const inner_question_scope quiet;
 		definitions_scope<node> session;
 		auto same = [&](tref lo, tref hi) -> result<bool> {

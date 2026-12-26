@@ -1437,3 +1437,19 @@ exponent_whose_digits_take_longer_than_the_limit
 	right refused
 	right text time limit reached
 	> sat {1e1000000000000}:qlt = {0}:qlt
+
+# Whether a controller can avoid the case is a question of the warning: its
+# answer, F here, is not the answer of the command and is not printed.
+overflow_warning_prints_no_verdict_of_its_own
+	right T
+	right text the inputs can force it on every controller
+	right no UNREALIZABLE
+	> set ltl-fixpoint-route off
+	> realizable G (o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+
+# There is no input, and nothing forces the case but the specification.
+overflow_warning_where_every_run_divides_by_zero
+	right T
+	right text and a run of the specification reaches it .*; every run reaches it
+	right no the inputs can force
+	> realizable G (o1[t]:bv[8] = {5}:bv[8] / o2[t]:bv[8] && o2[t]:bv[8] = 0)

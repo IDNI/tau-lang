@@ -4348,7 +4348,7 @@ overflow: the divisor is 0, where the quotient is the maximum of its type, and a
 The example writes each value as a `solve` solution does: all ones is
 `{ 255 }:bv[8]`, never a bare `1`. For a realizable specification the
 warning says whether a controller can avoid the case or the inputs can force
-it. Each operation costs a
+it; without an input, that every run reaches it. Each operation costs a
 satisfiability question, and one that a run reaches also a `solve` for the
 example and, after a realizable verdict, a realizability question. A
 question that passes `bv-solve-timeout`, or that fails, leaves the verdict as

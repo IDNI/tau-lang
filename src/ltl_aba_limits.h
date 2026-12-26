@@ -419,14 +419,15 @@ inline std::string ltl_export_strategy_param;
 /// Empty writes no file.
 inline std::string ltl_export_strategy_file_param;
 
-/// Whether a decision exports its strategy (`ltl-export-strategy` and its
-/// file) and warns of a capped consistency walk. The self-check turns it
-/// off for the program it runs, which can decide the specification again:
-/// what prints is what the decision decided.
+/// Whether a decision prints: the line with its verdict, its fixpoints, its
+/// strategy (`ltl-export-strategy` and its file) and the warning of a capped
+/// consistency walk. A question asked beside a decision turns it off
+/// (inner_question_scope): what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
-/// A question asked beside a decision, for its lifetime: neither a strategy nor a
-/// counter-strategy of it is shown, since those shown are the decision's own.
+/// A question asked beside a decision, for its lifetime: neither its verdict nor a
+/// strategy or counter-strategy of it is shown, since those shown are the
+/// decision's own.
 struct inner_question_scope {
 	const bool outer = std::exchange(ltl_decision_output_on, false);
 	const ltl_witness_suppressed_scope no_witness{ true };

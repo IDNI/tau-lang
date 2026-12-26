@@ -890,7 +890,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		}
 	}
 	tr.length = steps;
-	fixpoint_trace_scope no_trace(false);
+	const inner_question_scope quiet;
 	sc::eval_memo memo;
 	tref clause = sc::first_violated_clause<node>(spec, tr, memo);
 	if (!clause) return r.with_value(true);

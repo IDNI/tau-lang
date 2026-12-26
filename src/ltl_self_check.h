@@ -606,7 +606,6 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// a counter-strategy an ltlsynt call of it finds on an abstraction
 	// (ltl-witness, `explain`): the verdict checked here is a T, which
 	// shows none.
-	fixpoint_trace_scope no_trace(false);
 	const inner_question_scope quiet;
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;

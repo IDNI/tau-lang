@@ -70,22 +70,6 @@ inline static bool use_debug_output_in_sat = false;
 /// `benchmarks`, which these lines on the work of the engine belong to.
 inline std::atomic<bool> fixpoint_lines_on = true;
 
-/// Whether `print_fixpoint_info` prints: a check that a decision asks itself
-/// (an overflow check, a subset of an unrealizable core) turns it off, so
-/// the trace printed is the one of the formula decided.
-inline thread_local bool fixpoint_trace_on = true;
-
-/// Sets whether `print_fixpoint_info` prints, while alive.
-struct fixpoint_trace_scope {
-	explicit fixpoint_trace_scope(bool on)
-		: saved(std::exchange(fixpoint_trace_on, on)) {}
-	~fixpoint_trace_scope() { fixpoint_trace_on = saved; }
-	fixpoint_trace_scope(const fixpoint_trace_scope&) = delete;
-	fixpoint_trace_scope& operator=(const fixpoint_trace_scope&) = delete;
-private:
-	bool saved;
-};
-
 /// Prints one fixpoint line, via `LOG_INFO` or std::cerr.
 inline void emit_fixpoint_info(const std::string& message,
 	const std::string& result)
@@ -197,13 +181,13 @@ void drop_rows_of_other_budgets(auto& cache, uint64_t& budget) {
  * true)`, printing that message either via `LOG_INFO` or `std::cerr`
  * depending on the `use_debug_output_in_sat` flag. With the default
  * `output = false` (as used by every example above), the call does
- * nothing, and so it does inside a `fixpoint_trace_scope` that turns the
- * trace off and while `fixpoint_lines_on` is off.
+ * nothing, and so it does inside an `inner_question_scope` and while
+ * `fixpoint_lines_on` is off.
  */
 inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
-	if (!output || !fixpoint_trace_on || !fixpoint_lines_on) return;
+	if (!output || !ltl_decision_output_on || !fixpoint_lines_on) return;
 	emit_fixpoint_info(message, result);
 }
 
