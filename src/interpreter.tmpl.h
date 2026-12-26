@@ -5175,19 +5175,10 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 			trefs ways{ tau::build_wff_and(c,
 				tau::build_wff_ctn_gteq(t, step(from + k))) };
 			for (int_t u = from; u < from + k; ++u) {
-				subtree_map<node, tref> before;
-				for (tref v : tau::get(c).select_top(
-					is_child<node, tau::io_var>))
-				{
+				const tref here = played(with_reads<node>(c, [&](tref v) {
 					const int_t at = u - get_io_var_shift<node>(v);
-					if (is_io_initial<node>(v) || at >= from) continue;
-					const tref name = get_var_name_node<node>(v);
-					const size_t type = tau::get(v).get_ba_type();
-					before.emplace(v, tau::trim(tau::get(v).is_input_variable()
-						? build_in_var_at_n<node>(name, at, type)
-						: build_out_var_at_n<node>(name, at, type)));
-				}
-				const tref here = played(rewriter::replace<node>(c, before));
+					return is_io_initial<node>(v) || at >= from ? nullptr
+						: read_at_step<node>(v, at); }));
 				if (tau::get(here).find_top([&](tref v) {
 					return is_child<node, tau::io_var>(v)
 						&& is_io_initial<node>(v)
@@ -5874,11 +5865,7 @@ static compared_texts compared_after_every_past(tref a, tref b,
 				+ std::to_string(at) + "_" + get_var_name<node>(v));
 			moved.emplace(v, tau::trim(
 				build_out_var_at_n<node>(name, 0, type)));
-		} else moved.emplace(v, tau::get(v).is_input_variable()
-			? tau::trim(build_in_var_at_n<node>(
-				get_var_name_node<node>(v), here, type))
-			: tau::trim(build_out_var_at_n<node>(
-				get_var_name_node<node>(v), here, type)));
+		} else moved.emplace(v, read_at_step<node>(v, here));
 	}
 	const std::string on = new_name("o_from_here");
 	const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -8753,10 +8740,8 @@ result<typename interpreter<node>::update_plan>
 		const int_t tp = get_io_time_point<node>(v);
 		const size_t type = tau::get(v).get_ba_type();
 		const bool input = tau::get(v).is_input_variable();
-		tref name = get_var_name_node<node>(v);
-		auto it = memory.find(input
-			? build_in_var_at_n<node>(name, tp, type)
-			: build_out_var_at_n<node>(name, tp, type));
+		auto it = memory.find(stream_at_step<node>(
+			get_var_name_node<node>(v), type, input, tp));
 		if (it != memory.end()) return tau::trim(it->second);
 		tref x = history_.value(get_var_name<node>(v), type, input, tp);
 		return x ? tau::trim(x) : nullptr;
@@ -9112,10 +9097,7 @@ result<typename interpreter<node>::update_plan>
 						const int_t at = u - get_io_var_shift<node>(v);
 						if (tau::get(v).is_input_variable()
 							&& at >= 0 && at < (int_t)time_point
-							&& !played_value(tau::trim(
-								build_in_var_at_n<node>(
-									get_var_name_node<node>(v), at,
-									tau::get(v).get_ba_type())))) {
+							&& !played_value(read_at_step<node>(v, at))) {
 							if (!asked) asked = update_reads();
 							if (asked->contains({ get_var_name<node>(v), at }))
 								missing.push_back(v);
@@ -9252,11 +9234,7 @@ result<typename interpreter<node>::update_plan>
 		};
 		auto value_at = [&](tref v, int_t step) -> tref {
 			const size_t type = tau::get(v).get_ba_type();
-			const bool input = tau::get(v).is_input_variable();
-			tref name = get_var_name_node<node>(v);
-			if (tref x = played_value(tau::trim(input
-				? build_in_var_at_n<node>(name, step, type)
-				: build_out_var_at_n<node>(name, step, type)))) return x;
+			if (tref x = played_value(read_at_step<node>(v, step))) return x;
 			// a stream that is new to the run
 			auto is_it = [&](const auto& s) {
 				return get_var_name<node>(s.first) == get_var_name<node>(v); };

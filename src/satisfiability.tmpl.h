@@ -286,17 +286,13 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 	result<tref> r;
 	// Check if io_var has constant time point
 	if (is_io_initial<node>(io_var)) return r.with_value(io_var);
-	int_t shift = get_io_var_shift<node>(io_var);
-	size_t type = tau::get(io_var).get_ba_type();
 	// The input/output data bit is assigned while parsing a *spec*; it is not
 	// derived from the `i`/`o` name prefix. An unclassified variable is an
 	// error.
-	if (tau::get(io_var).is_input_variable())
-		return r.with_value(tau::trim(build_in_var_at_n<node>(
-			get_var_name_node<node>(io_var), time_point - shift, type)));
-	if (tau::get(io_var).is_output_variable())
-		return r.with_value(tau::trim(build_out_var_at_n<node>(
-			get_var_name_node<node>(io_var), time_point - shift, type)));
+	if (tau::get(io_var).is_input_variable()
+		|| tau::get(io_var).is_output_variable())
+			return r.with_value(read_at_step<node>(io_var,
+				time_point - get_io_var_shift<node>(io_var)));
 	DBG(assert(false && "transform_io_var: io_var is neither input nor output");)
 	return r.with_error(code::internal_error,
 		"the io variable is classified neither as input nor as output; "
@@ -333,11 +329,7 @@ tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
 		// Do not quantify time steps which are predefined by initial conditions
 		if (initials.contains({
 			get_var_name<node>(io_var), time_point })) continue;
-		size_t type = tau::get(io_var).get_ba_type();
-		tref name = get_var_name_node<node>(io_var);
-		tref var = tau::trim(outputs
-			? build_out_var_at_n<node>(name, time_point, type)
-			: build_in_var_at_n<node>(name, time_point, type));
+		tref var = read_at_step<node>(io_var, time_point);
 		// The bound variables are the stream positions themselves, not
 		// renamed (see existentially_quantify_output_streams)
 		if (cache.emplace(var).second) fm = outputs
