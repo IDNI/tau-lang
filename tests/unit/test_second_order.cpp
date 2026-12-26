@@ -36,6 +36,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 {
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
+	total.own += e.st.own;
 	total.constant += e.st.constant;
 	total.dropped += e.st.dropped;
 	total.colouring += e.st.colouring;
@@ -131,7 +132,8 @@ tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
 
 void print_tally(const char* name, const tally& t) {
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
-		<< ", kept " << t.kept << ", true " << t.truths << " | constant " << t.st.constant
+		<< ", kept " << t.kept << ", true " << t.truths << " | own " << t.st.own
+		<< " constant " << t.st.constant
 		<< " dropped " << t.st.dropped
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
@@ -147,7 +149,7 @@ void print_tally(const char* name, const tally& t) {
 elimination_options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
 	elimination_options o;
 	o.constant = constant;
-	o.colouring = o.dropped = false;
+	o.own = o.colouring = o.dropped = false;
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
@@ -504,6 +506,55 @@ TEST_SUITE("second order") {
 		print_tally("dropped", t);
 		CHECK(t.st.dropped > 300);
 		CHECK(t.st.dropped < t.same); // the control cases keep v
+	}
+	TEST_CASE("functions applied to variables of their own") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.own = true;
+		const tally t = run(600, 29, o, [](ir& g, generator& r, unsigned w) {
+			const unsigned k = w == 2 ? 2 : 3;
+			std::vector<vid> fs{ r.function(k) };
+			if (w == 1 && r.chance(20)) fs.push_back(r.function(k));
+			std::vector<tid> leaves{ g.var(r.element()) };
+			std::vector<std::vector<vid>> tuples(r.chance(70) ? 2 : 1);
+			for (auto& X : tuples) {
+				std::vector<tid> at;
+				for (unsigned j = 0; j < k; ++j) {
+					X.push_back(r.element());
+					at.push_back(g.var(X.back()));
+				}
+				for (vid f : fs) leaves.push_back(g.app(f, at));
+			}
+			if (r.chance(40)) {
+				std::vector<tid> at;
+				for (unsigned j = 0; j < k; ++j)
+					at.push_back(r.chance(50) ? g.one() : g.zero());
+				leaves.push_back(g.app(fs[0], at));
+			}
+			// the control: this variable stands in no application as well
+			if (r.chance(10)) leaves.push_back(g.var(tuples[0][0]));
+			auto leaf = [&] {
+				const tid t = r.pick(leaves);
+				return r.chance(40) ? g.neg(t) : t;
+			};
+			auto atom = [&] {
+				tid t = leaf();
+				for (int n = 0; n < 3; ++n) {
+					const tid u = leaf();
+					t = r.chance(30) ? g.xr(t, u) : r.chance(50) ? g.conj(t, u)
+						: g.disj(t, u);
+				}
+				return r.chance(60) ? g.eq0(t) : g.ne0(t);
+			};
+			fid phi = atom();
+			for (int n = 0; n < 2; ++n) phi = r.chance(50) ? g.conj(phi, atom())
+				: g.disj(phi, atom());
+			for (auto& X : tuples) phi = r.chance(50) ? g.all(X, phi) : g.ex(X, phi);
+			return g.ex(fs, phi);
+		});
+		print_tally("own variables", t);
+		CHECK(t.st.own > 150);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
 	}
 	TEST_CASE("sentences with known answers") {
 		// each one is a mistake some rule could make

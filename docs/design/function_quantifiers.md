@@ -162,6 +162,15 @@ at `eliminator::horn_clauses`. The rule for one inequation above still
 applies to arbitrary Boolean terms, and bounds still allow several
 argument tuples of the same function.
 
+**A function applied to variables of its own needs one argument.** In
+`all x1, x2 ex y1, y2 (f(x1,x2) ^ f(y1,y2)) = 1` nothing but the set of all values of f
+counts, and that lies between the meet and the join of its coefficients. A function of
+one argument has every such pair. With n functions on the same variables it is the
+joint values that count, and n arguments give them all; rows that are named, `f(0,1)`,
+take a few more (`own_variables`). The rest of the arguments become 0, so none of them
+has to be opened. The rule comes before an `ex` in front is taken away, since that
+`ex` can be the quantifier of such variables.
+
 **Values that follow from each other are not written out** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
 through the step, so each variable that is opened doubles the applications, and 12
