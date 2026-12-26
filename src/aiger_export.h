@@ -318,20 +318,6 @@ inline result<std::string> keep_outputs(const std::string& aag,
 	return r.with_value(out.str());
 }
 
-// ltlsynt's verified circuit for formula, or nullopt when it is
-// unrealizable.
-inline result<std::optional<std::string>> synthesize_aiger(
-	const std::string& formula, const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, int timeout_sec,
-	synthesis_options opts)
-{
-	result<std::optional<std::string>> r;
-	opts.aiger = true;
-	TAU_TRY(auto v, synthesize(formula, ins, outs, timeout_sec, opts));
-	if (!v.realizable) return r.with_value(std::nullopt);
-	return r.with_value(std::move(v.hoa));
-}
-
 // @p skel with each proposition of @p subst replaced by its value, in one
 // pass. A value names streams, and a stream may spell another proposition
 // of the skeleton (a stream named p1): replaced one proposition at a time,
@@ -353,30 +339,6 @@ inline std::string replace_propositions(const std::string& skel,
 	}
 	out.append(skel, last, std::string::npos);
 	return out;
-}
-
-// An error unless @p fm is a specification a circuit can follow, as far as its
-// streams, its constants and the traces it is read over tell.
-template <NodeType node>
-result<void> takes_circuit(tref fm) {
-	using tau = tree<node>;
-	result<void> r;
-	if (ltl_finite_semantics())
-		return r.with_error(code::unsupported_operation,
-			"a circuit follows a strategy over infinite traces, so it "
-			"needs ltl-semantics infinite");
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (get_var_name<node>(v) == "u")
-			return r.with_error(code::unsupported_operation,
-				"the AIGER export does not take the update stream u");
-		TAU_TRY(auto tname, get_ba_type_name<node>(find_ba_type<node>(v)));
-		if (tname != ":bv[1]")
-			return r.with_error(code::unsupported_operation,
-				"the AIGER export takes bv[1] streams only",
-				{{label::name, get_var_name<node>(v)},
-				 {label::type_name, tname}});
-	}
-	return r.with_value();
 }
 
 // Writes @p n, a term or a comparison of a machine of the data game over bits,
@@ -543,6 +505,22 @@ result<std::optional<bit_machine>> machine_over_bits(
 template <NodeType node>
 result<std::shared_ptr<ltl_aba_solution<node>>> route_machine(tref fm) {
 	result<std::shared_ptr<ltl_aba_solution<node>>> r;
+	using tau = tree<node>;
+	if (ltl_finite_semantics())
+		return r.with_error(code::unsupported_operation,
+			"a circuit follows a strategy over infinite traces, so it "
+			"needs ltl-semantics infinite");
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (get_var_name<node>(v) == "u")
+			return r.with_error(code::unsupported_operation,
+				"the AIGER export does not take the update stream u");
+		TAU_TRY(auto tname, get_ba_type_name<node>(find_ba_type<node>(v)));
+		if (tname != ":bv[1]")
+			return r.with_error(code::unsupported_operation,
+				"the AIGER export takes bv[1] streams only",
+				{{label::name, get_var_name<node>(v)},
+				 {label::type_name, tname}});
+	}
 	// a circuit has no input that chooses the constants
 	if (tree<node>::get(fm).find_top(is_uconst<node>))
 		return r.with_value(nullptr);
@@ -581,64 +559,53 @@ result<bit_game> bit_game_of(tref fm) {
 	bits b;
 	// bit formulas are exact, so the game needs none of the consistency
 	// constraints and shift chains ltlsynt reads over atom propositions
-	std::string skel = sol.game_skeleton.empty() ? sol.skeleton
+	const auto& skel = sol.game_skeleton.empty() ? sol.skeleton
 		: sol.game_skeleton;
-	std::set<std::string> atom_props;
 	std::map<std::string, std::string> subst;
 	for (const auto& [atom, prop] : sol.atoms) {
 		TAU_TRY(auto f, bit_atom<node>(atom, b));
-		atom_props.insert(prop);
 		subst[prop] = "(" + f + ")";
 	}
-	// a proposition that is no atom, an output of the skeleton's own, gets
-	// a name no stream spells, as the history bits do
-	auto own = [](const std::string& p) { return "__s_" + p; };
-	for (const auto& p : sol.output_props)
-		if (!atom_props.contains(p)) subst[p] = own(p);
-	skel = replace_propositions(skel, subst);
 	for (const auto& p : sol.input_props)
-		if (!atom_props.contains(p))
+		if (!subst.contains(p))
 			return r.with_error(code::unsupported_operation,
 				"the AIGER export does not take this specification: "
 				"its skeleton has an input that is no stream",
 				{{label::name, p}});
+	// Give each output of the skeleton itself a name no stream spells.
+	std::set<std::string> outset;
+	for (const auto& p : sol.output_props)
+		if (!subst.contains(p)) outset.insert(subst[p] = "__s_" + p);
+	bit_game g;
+	g.formula = "(" + replace_propositions(skel, subst) + ")";
 	// The constraints are appended to the skeleton once, not wrapped around
 	// it one by one: a wrap copies the whole formula and nests it one
 	// parenthesis deeper, which is quadratic for a long lookback.
-	std::string constraints;
 	for (const auto& [key, h] : b.history) {
 		poll_limits();
 		const auto& [name, k] = key;
 		const std::string prev = k == 1 ? bits::quoted(b.prop(name))
 			: b.history.at({ name, k - 1 });
-		constraints += " & G(" + prev + " <-> X(" + h + "))";
+		g.formula += " & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
 		// X^k, grown by one letter a step, not by prepending
-		std::string xs;
-		for (int_t j = 0; j < k; ++j) poll_limits(), xs += 'X';
-		constraints += " & " + xs + "(" + f + " <-> "
+		g.formula += " & ";
+		for (int_t j = 0; j < k; ++j) poll_limits(), g.formula += 'X';
+		g.formula += "(" + f + " <-> "
 			+ bits::quoted(b.prop(name)) + ") & G(" + f + " <-> X(" + f
 			+ "))";
 	}
-	skel = "(" + skel + ")" + constraints;
-	bit_game g;
-	g.formula = std::move(skel);
 	for (const auto& a : b.inputs) g.ins.push_back(b.prop(a));
-	std::set<std::string> outset;
 	for (const auto& a : b.outputs) outset.insert(b.prop(a));
 	for (const auto& [_, h] : b.history) outset.insert(h);
 	for (const auto& [_, f] : b.fixed) outset.insert(f);
-	for (const auto& p : sol.output_props)
-		if (!atom_props.contains(p)) outset.insert(own(p));
 	// a stream no atom reads is still an output of the circuit
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		const std::string name = get_var_name<node>(v);
-		if (!tau::get(v).is_input_variable()) {
-			outset.insert(b.prop(name));
-		} else if (!b.inputs.contains(name))
-			g.ins.push_back(b.prop(name)), b.inputs.insert(name);
+		const auto& name = get_var_name<node>(v);
+		if (!tau::get(v).is_input_variable()) outset.insert(b.prop(name));
+		else if (b.inputs.insert(name).second) g.ins.push_back(b.prop(name));
 	}
 	g.outs.assign(outset.begin(), outset.end());
 	g.props = std::move(b.props);
@@ -663,6 +630,18 @@ result<bool> same_verdict(tref written, bool realizable) {
 	if (!realizable) return r.with_error(code::unsat,
 		"the specification is unrealizable: there is no circuit");
 	return r.with_value(true);
+}
+
+// --aiger includes verification. For a table ask Spot to verify the HOA.
+template <NodeType node>
+result<std::string> verified_strategy(const bit_game& g, tref written, bool aiger) {
+	result<std::string> r;
+	auto opts = ltlsynt_options();
+	opts.aiger = aiger;
+	opts.verify = !aiger;
+	TAU_TRY(auto v, synthesize(g.formula, g.ins, g.outs, 0, opts));
+	TAU_TRY([[maybe_unused]] bool agreed, same_verdict<node>(written, v.realizable));
+	return r.with_value(std::move(v.hoa));
 }
 
 // An AIGER circuit (ASCII `aag`) to play step by step: its inputs, latches,
@@ -1010,7 +989,6 @@ result<std::string> aiger_of(tref fm, tref written) {
 	using namespace aiger_detail;
 	using tau = tree<node>;
 	result<std::string> r;
-	TAU_TRY_VOID(takes_circuit<node>(fm));
 	std::optional<std::string> circuit;
 	std::map<std::string, std::string> stream_of;
 	TAU_TRY(const auto machine, route_machine<node>(fm));
@@ -1020,11 +998,7 @@ result<std::string> aiger_of(tref fm, tref written) {
 	}
 	if (!circuit) {
 		TAU_TRY(auto g, bit_game_of<node>(fm));
-		TAU_TRY(circuit, synthesize_aiger(g.formula, g.ins, g.outs,
-			0, ltlsynt_options()));
-		TAU_TRY(bool agreed, same_verdict<node>(written,
-			circuit.has_value()));
-		(void)agreed;
+		TAU_TRY(circuit, verified_strategy<node>(g, written, true));
 		for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
 	}
 	// The outputs are the streams of the specification: an internal stream
@@ -1058,9 +1032,8 @@ result<std::string> aiger_of(tref fm, tref written) {
 	TAU_TRY(auto kept, keep_outputs(*circuit, outputs, stream_of, free));
 	// The circuit written, played on the self-check's traces: a strategy, or
 	// the circuit ltlsynt verified, is not this text.
-	TAU_TRY(bool keeps, circuit_keeps_spec<node>(kept, *circuit, stream_of,
-		fm));
-	(void)keeps;
+	TAU_TRY([[maybe_unused]] bool keeps,
+		circuit_keeps_spec<node>(kept, *circuit, stream_of, fm));
 	return r.with_value(std::move(kept));
 }
 
@@ -1084,27 +1057,22 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm, tref written) {
 	using tau = tree<node>;
 	using namespace aiger_detail;
 	result<ltl_aba_solution<node>> r;
-	TAU_TRY_VOID(takes_circuit<node>(fm));
 	TAU_TRY(const auto machine, route_machine<node>(fm));
 	if (machine) return r.with_value(*machine);
 	TAU_TRY(auto g, bit_game_of<node>(fm));
-	auto opts = ltlsynt_options();
-	opts.verify = true;
-	TAU_TRY(auto v, synthesize(g.formula, g.ins, g.outs, 0, opts));
-	TAU_TRY(bool agreed, same_verdict<node>(written, v.realizable));
-	(void)agreed;
+	TAU_TRY(auto hoa, verified_strategy<node>(g, written, false));
 	ltl_aba_solution<node> sol;
-	TAU_TRY(sol.aut, parse_hoa(v.hoa));
-	std::set<std::string> seen;
+	TAU_TRY(sol.aut, parse_hoa(hoa));
 	for (tref x : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		const std::string& name = get_var_name<node>(x);
-		if (!seen.insert(name).second) continue;
+		// bit_game_of names every stream, even one no atom reads.
+		auto entry = g.props.extract(name);
+		if (!entry) continue;
+		const auto& prop = entry.mapped();
 		const size_t tid = find_ba_type<node>(x);
 		const bool in = tau::get(x).is_input_variable();
 		tref var = stream_steps_back<node>(build_var_name<node>(name),
 			tid, in, 0);
-		const auto p = g.props.find(name);
-		const std::string& prop = p == g.props.end() ? name : p->second;
 		sol.atoms.emplace_back(tau::build_bf_eq(var,
 			build_bf_t_type<node>(tid)), prop);
 		(in ? sol.input_props : sol.output_props).push_back(prop);
