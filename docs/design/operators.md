@@ -45,7 +45,7 @@ The way of a formula: `constant_operators` and `link_operators` when the text is
 before `link_functions` and type inference; `eliminate_operators` when the definitions have
 been applied (`nso_rr_apply`), and again as the first step of `anti_prenex`. A formula without
 definitions passes `nso_rr_apply` for its operators alone, also when a program gives it to the
-library (`simplify_keeping_warm_ups`): what comes after takes a call for one that no definition
+library (`prepare_decision`): what comes after takes a call for one that no definition
 applies to.
 
 **An application becomes an atom.** `h(t)` in an atom is replaced by a name `@vN`, and

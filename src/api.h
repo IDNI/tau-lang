@@ -1861,7 +1861,7 @@ struct api {
 	/// which it keeps for a head it defines itself. The prefix of the
 	/// decision procedures: a formula or a term with a call that no
 	/// definition applies to is refused (refuse_unresolved_calls).
-	static result<tref> simplify_keeping_warm_ups(tref expr);
+	static result<tref> prepare_decision(tref expr);
 
 private:
 	/// Apply the rules in force for apply_defs() or apply_all_defs().
@@ -1915,7 +1915,7 @@ private:
 	static result<T> ask_of_revision(interpreter<node>& i,
 		const std::string& given, const T& refused, const auto& ask,
 		subtree_map<node, size_t>* types = nullptr);
-	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
+	/// realizable()'s prefix: prepare_decision() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);

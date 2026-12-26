@@ -2362,7 +2362,7 @@ template <NodeType node>
 result<tref> api<node>::prepare_realizability(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
+		TAU_TRY(auto simplified, prepare_decision(fm));
 		// G(A) ∧ G(B) ≡ G(A ∧ B): merge top-level G-conjuncts before
 		// normalization so the downstream pipeline sees a single wff_always,
 		// whose warm-up is the deepest lookback of the merged statements.
@@ -3682,7 +3682,7 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
-		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
+		TAU_TRY(auto simplified, prepare_decision(fm));
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
 		if (simplified && tau::get(simplified).is(tau::spec)) {
@@ -4044,7 +4044,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 		{
 			// the calls applied here read ahead under the negation
 			const validity_asked_scope asked;
-			TAU_TRY(fm, simplify_keeping_warm_ups(fm));
+			TAU_TRY(fm, prepare_decision(fm));
 		}
 		// valid() and valid_spec() are both public: the shape check sits
 		// here so neither can hand a term to formula negation or to a
@@ -5246,7 +5246,7 @@ result<tref> api<node>::simplify_as_written(tref expr) {
 }
 
 template <NodeType node>
-result<tref> api<node>::simplify_keeping_warm_ups(tref expr) {
+result<tref> api<node>::prepare_decision(tref expr) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		const tref joined = join_registered_definitions<node>(expr);
