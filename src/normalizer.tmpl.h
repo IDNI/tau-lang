@@ -4493,11 +4493,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
 	auto& values = steps.values[0];
-	// Whether the values of two classes differ whatever the calls in them stand for.
+	// Whether the values of two classes differ, at some values of the variables,
+	// whatever the calls in them stand for.
 	auto surely_differ = [&](size_t a, size_t b) {
 		const tref va = values.reps[a], vb = values.reps[b];
-		auto never = are_nso_equivalent<node>(nt == tau::wff
-			? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb), tau::_F());
+		tref same = nt == tau::wff
+			? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);
+		if (!has_temporal_operator<node>(same))
+			same = tau::build_wff_all_many(get_free_vars<node>(same), same);
+		auto never = are_nso_equivalent<node>(same, tau::_F());
 		return never.has_value() && *never;
 	};
 	const size_t start = steps.max_lookback - std::min(steps.max_lookback,

@@ -1331,3 +1331,30 @@ add_repl_test(normalize_cmd-eliminated_disequation_of_a_constant_is_its_conditio
 add_repl_test(normalize_cmd-condition_of_a_constant_meets_the_other_conjuncts
 	"n ex z:sbf (z = <:c>:sbf && {always <:c>:sbf = 0}:tau != 0 && z != 0)"
 	"%1: F[\r\n]" NO_TRACE)
+
+# With no rule for g[0] the steps are g[0](x), !g[0](x) && x = 0, g[0](x) && x = 0,
+# ...: at x = 0 they go round whatever g[0] is, so the call is its fallback.
+set(_open_loop "g[n](x:sbf) := !g[n-1](x) && x = 0")
+add_repl_test(normalize_cmd-fp_loop_at_one_value_without_a_base_rule
+	"${_open_loop}. normalize g(x:sbf) fallback T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
+# so at the steps where o1 is 1
+add_repl_test(normalize_cmd-fp_loop_at_some_steps_without_a_base_rule
+	"r[n](x:sbf) := !r[n-1](x) && o1[t]:sbf = x. sat G r(1) fallback T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|unresolved")
+# Which step is the last of the loop hangs on g[0]: with `g[0](x) := x = 0` the
+# loop begins at step 0 and ends with F, with `g[0](x) := T` it ends with x = 0.
+add_repl_test(normalize_cmd-fp_loop_whose_last_step_is_open
+	"${_open_loop}. normalize g(x:sbf) fallback last"
+	"%1: g\\(x:sbf\\) fallback last[\r\n]")
+# These steps are one where g[0] does not tell its arguments apart, and a loop
+# where it does. An answer is there only where the fallback is one of the steps.
+add_repl_test(normalize_cmd-fp_loop_by_the_missing_base_rule
+	"g[n](x:sbf, y:sbf):sbf := g[n-1](y, x). valid all x:sbf, y:sbf g(x, y) = 0"
+	"unresolved function or predicate symbol" FAIL_REGEX "%1:")
+add_repl_test(normalize_cmd-fp_loop_by_the_missing_base_rule_with_a_fallback
+	"r[n](x:sbf, y:sbf) := r[n-1](y, x). sat G r(1, 0) fallback T"
+	"unresolved function or predicate symbol" FAIL_REGEX "%1:")
+add_repl_test(normalize_cmd-fp_loop_by_one_of_two_base_rules_at_its_fallback
+	"r[1](x:sbf) := x = 1. r[n](x:sbf) := r[n-2](x). sat G r(1) fallback T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
