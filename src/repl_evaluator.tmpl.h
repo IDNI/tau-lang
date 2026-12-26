@@ -81,14 +81,14 @@ inline std::optional<size_t> history_position(bool relative, size_t k,
 	return relative ? size - k - 1 : k - 1;
 }
 
-/** @internal @copydoc repl_evaluator::get_history_index @endinternal */
+/** @internal @copydoc repl_evaluator::history_retrieve @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<size_t> repl_evaluator<BAs...>::get_history_index(
-	const tt& n, const size_t size, bool silent) const
+std::optional<size_t> repl_evaluator<BAs...>::history_retrieve(
+	const tt& n, bool silent) const
 {
-	if (size == 0) {
-		if (!silent) out << "history is empty\n";
+	if (H.empty()) {
+		if (!silent) out_history_missing({});
 		return {};
 	}
 	auto mem_type = n | tt::only_child | tt::nt;
@@ -103,12 +103,13 @@ std::optional<size_t> repl_evaluator<BAs...>::get_history_index(
 			? static_cast<size_t>(n)
 			: std::numeric_limits<size_t>::max();
 	}
-	auto pos = history_position(is_relative, idx, size);
+	auto pos = history_position(is_relative, idx, H.size());
 	if (!pos && !silent) {
 		out << "history location " << TC_OUTPUT
 			<< (is_relative ? "%-" : "%");
 		if (!is_relative || idx) out << idx;
 		out << TC.CLEAR() << " does not exist\n";
+		print_error(code::invalid_argument, "History location does not exist");
 	}
 	return pos;
 }
@@ -121,19 +122,6 @@ void repl_evaluator<BAs...>::out_history_missing(const std::string& ref) const {
 	else out << "history location " << TC_OUTPUT << ref << TC.CLEAR()
 		<< " does not exist\n";
 	print_error(code::invalid_argument, "History location does not exist");
-}
-
-/** @internal @copydoc repl_evaluator::history_retrieve @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-std::optional<size_t> repl_evaluator<BAs...>::history_retrieve(
-	const tt& n, bool silent) const
-{
-	auto pos = get_history_index(n, H.size(), silent);
-	if (!pos && !silent)
-		print_error(code::invalid_argument,
-			"History location does not exist");
-	return pos;
 }
 
 /** @internal @copydoc repl_evaluator::history_read_now @endinternal */
@@ -460,9 +448,8 @@ bool repl_evaluator<BAs...>::equal_modulo_types(tref a, tref b) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_any(tref arg, bool run) const {
-	if (auto check = get_type_and_arg(arg, false, true, nullptr, run); check)
-		return check.value().second;
-	return nullptr;
+	const tref value = get_applied(arg, run);
+	return value ? shift_now(value) : nullptr;
 }
 
 /** @internal @copydoc repl_evaluator::get_spec_as_written @endinternal */
@@ -495,13 +482,11 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// written that fails is read folded too, which refuses what it
 	// refused, or folds it away, and prints its own messages.
 	report as_written_failure;
-	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure,
-			start_at_zero);
-		check && !tau::get(check.value().second).find_top(
-			is<node, tau::ref>))
+	if (tref value = get_applied(arg, start_at_zero, &as_written_failure);
+		value && !tau::get(value).find_top(is<node, tau::ref>))
 	{
 		print_warnings(as_written_failure);
-		return shift_now(check.value().second);
+		return shift_now(value);
 	}
 	if (as_written_failure.has_error()) {
 		// the benchmarks show the rejected reading, not its messages
@@ -785,12 +770,19 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 /** @internal @copydoc repl_evaluator::get_applied @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
-	report* failure, bool run) const
+tref repl_evaluator<BAs...>::get_applied(tref arg, bool run,
+	report* failure) const
 {
+	TAU_LOG_TRACE << "get_type_and_arg/n: " << TAU_LOG_FM(arg);
+	if (tau::get(arg).is(tau::history)) {
+		auto entry = history_read_now(tt(arg));
+		if (!entry || !history_usable(entry->second, tau::get(arg).to_str()))
+			return nullptr;
+		arg = entry->first->get();
+	}
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
-	if (as_written) spec.keep_as_written();
+	if (failure) spec.keep_as_written();
 	if (!add_session_defs(spec, arg, failure)) return nullptr;
 	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
@@ -806,7 +798,7 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 	}
 	// add defs to global definitions; the definitions read as written
 	// are the same ones, left unfolded:
-	if (!as_written) for (rewriter::rule& r : maybe_nso_rr.value().rec_relations) {
+	if (!failure) for (rewriter::rule& r : maybe_nso_rr.value().rec_relations) {
 		defs.add(r.first, r.second);
 		TAU_LOG_DEBUG << "Definition added to the global definitions: "
 			<< TAU_LOG_RULE(r);
@@ -831,35 +823,6 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 	}
 	TAU_LOG_TRACE << "get_applied/applied: " << TAU_LOG_FM(applied);
 	return applied;
-}
-
-/** @internal @copydoc repl_evaluator::get_type_and_arg @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-std::optional<std::pair<size_t, tref>>
-	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written, bool shift, report* failure, bool run) const
-{
-	auto nt = n | tt::nt;
-	tref r = nullptr;
-	TAU_LOG_TRACE << "get_type_and_arg/n: " << TAU_LOG_FM(n | tt::ref);
-	switch (nt) {
-		case tau::history:
-			if (auto check = history_read_now(n); check) {
-				auto [value, pos] = check.value();
-				if (!history_usable(pos,
-					tau::get(n | tt::ref).to_str())) return {};
-				nt = tt(value) | tt::nt;
-				r = value->get();
-				break;
-			} else return {};
-		default: r = n | tt::ref;
-	}
-	r = get_applied(r, as_written, failure, run);
-	if (!r) return {};
-	// get_spec_as_written shifts the tree read as written once it keeps it
-	if (shift && !as_written && !(r = shift_now(r))) return {};
-	return { { tau::get(r).get_type(), r } };
 }
 
 /** @internal @copydoc repl_evaluator::print_benchmarks(const result<T>&) @endinternal */
@@ -1493,10 +1456,9 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::normalize_cmd(const tt& n) {
-	tref arg = n[1].get();
-	auto check = get_type_and_arg(arg);
-	if (!check) return nullptr;
-	auto [type, value] = check.value();
+	tref value = get_any(n[1].get());
+	if (!value) return nullptr;
+	size_t type = tau::get(value).get_type();
 	if (reject_unsupported_spec(value)) return nullptr;
 	// A call written as the whole argument parses as a formula; when its
 	// definition is a function, type inference leaves the applied call as
@@ -1640,9 +1602,9 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	// (also when its calls are expanded, nso_rr_apply)
 	defer_past_forward_shift_scope defer;
 	const quantified_values_as_written_scope as_written;
-	auto check = get_type_and_arg(arg, false, false);
-	if (!check) return nullptr;
-	auto [type, value] = check.value();
+	tref value = get_applied(arg);
+	if (!value) return nullptr;
+	const auto type = tau::get(value).get_type();
 	const std::string& node_type = tau::get(value).get_type_name();
 	out << "node type: " << node_type;
 	if (type == tau::bf || type == tau::wff) {
@@ -2561,8 +2523,6 @@ void repl_evaluator<BAs...>::print_solver_result(
 		return;
 	}
 	print_warnings(res.report());
-	// the printer needs the BA type of the solution, not the grammar
-	// nonterminal of the argument that get_type_and_arg also returns
 	std::optional<solution<node>> solution = std::move(res).value();
 	print_solver_cmd_solution<node>(out, err, solution,
 		find_ba_type_or_default<node>(value));
@@ -4008,7 +3968,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.reget_with_hooks = false,
 		// the trace semantics of a forward reference under since or
 		// trigger are those of the command that takes the formula
-		// (get_type_and_arg), not those of the line when it is read
+		// (get_any), not those of the line when it is read
 		.defer_past_forward_shift = true,
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),

@@ -697,13 +697,6 @@ private:
 	/// @brief Print the history entry at 0-based position @p id, as `%id+1`,
 	/// and also its relative index when @p print_relative_index.
 	void print_history(const size_t id, bool print_relative_index = true) const;
-	/// @brief The 0-based index of the history location @p n (`%n`,
-	/// 1-based, or `%-n`, counted back from the last) in a history of
-	/// @p size entries.
-	/// @param silent Do not print why the location does not exist.
-	/// @return The index, or `std::nullopt` when it is out of range.
-	std::optional<size_t> get_history_index(const tt& n, const size_t size,
-						bool silent = false) const;
 
 	/// @brief Whether the stored io def @p d declares a tuple-typed (ADT)
 	/// stream, which was flattened and registered per member when it was
@@ -721,29 +714,12 @@ private:
 	/// @return False when a definition could not be read.
 	bool add_session_defs(tau_spec<node>& spec, tref main,
 		report* failure = nullptr) const;
-	/// @brief @p arg with the session's stored ADT types, recurrence
-	/// relations and streams added and the relations applied; unless
-	/// @p as_written, the relations are also added to the global
-	/// definitions.
-	/// @param as_written As in tau_spec::keep_as_written.
-	/// @param failure When given, receives the report of a failure, which
-	/// is then not printed.
-	/// @param run The formula is one that a decision or a run takes from
-	/// step 0 (nso_rr_apply_to_run).
-	/// @return The applied formula or term, or nullptr (with the report
-	/// printed, or in @p failure) when the spec does not build.
-	tref get_applied(tref arg, bool as_written = false,
-		report* failure = nullptr, bool run = false) const;
-	/// @brief The argument @p n, or the history entry it names, applied by
-	/// get_applied() and, when @p shift and not @p as_written, shifted by
-	/// shift_now().
-	/// @param failure As in get_applied().
-	/// @param run As in get_applied().
-	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
-	/// the applied tree, or nullopt on failure.
-	std::optional<std::pair<size_t, tref>> get_type_and_arg(
-		const tt& n, bool as_written = false, bool shift = true,
-		report* failure = nullptr, bool run = false) const;
+	/// @brief Resolve a history reference and apply the session definitions.
+	/// @param run Read from step 0 (nso_rr_apply_to_run).
+	/// @param failure For a tentative reading as written, collect its report
+	/// and leave the global definitions alone. Otherwise register the folded
+	/// definitions and print diagnostics directly.
+	tref get_applied(tref arg, bool run = false, report* failure = nullptr) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type", nor that the history
@@ -756,7 +732,7 @@ private:
 	tref get_bf(tref n, bool suppress_error = false) const;
 	/// @brief get_() for a formula (wff), printing a wrong type.
 	tref get_wff(tref n) const;
-	/// @brief The applied tree of get_type_and_arg(), or nullptr.
+	/// @brief The applied tree shifted for the current trace, or nullptr.
 	/// @param run As in get_applied().
 	tref get_any(tref arg, bool run = false) const;
 	/// @brief get_any() for the commands that decide or run a
