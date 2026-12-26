@@ -2363,6 +2363,26 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 		"question is given");
 }
 
+// Whether @p same holds for one of @p previous. A question left open is the answer
+// only where no other one is answered yes.
+inline result<bool> holds_for_any_of(const trefs& previous, const auto& same) {
+	result<bool> r;
+	std::optional<result<bool>> undecided;
+	for (tref p : previous) {
+		auto eq = same(p);
+		if (!eq.has_value()) {
+			if (!undecided) undecided.emplace(std::move(eq));
+			continue;
+		}
+		if (*r.merge_take(std::move(eq))) return r.with_value(true);
+	}
+	if (undecided) {
+		r.merge(std::move(*undecided));
+		return r;
+	}
+	return r.with_value(false);
+}
+
 /**
  * @internal
  * @brief Returns `true` if @p n is logically equivalent to any formula in @p previous.
@@ -2388,21 +2408,8 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
  */
 template <NodeType node>
 result<bool> is_nso_equivalent_to_any_of(tref n, trefs& previous) {
-	result<bool> r;
-	std::optional<result<bool>> undecided;
-	for (tref p : previous) {
-		auto eq = are_nso_equivalent<node>(n, p);
-		if (!eq.has_value()) {
-			if (!undecided) undecided.emplace(std::move(eq));
-			continue;
-		}
-		if (*r.merge_take(std::move(eq))) return r.with_value(true);
-	}
-	if (undecided) {
-		r.merge(std::move(*undecided));
-		return r;
-	}
-	return r.with_value(false);
+	return holds_for_any_of(previous,
+		[n](tref p) { return are_nso_equivalent<node>(n, p); });
 }
 
 // Decides n1 -> n2 as is_nso_impl does. An implication normalization
@@ -2716,21 +2723,8 @@ result<bool> are_bf_equal(tref n1, tref n2) {
  */
 template <NodeType node>
 result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
-	result<bool> r;
-	std::optional<result<bool>> undecided;
-	for (tref p : previous) {
-		auto eq = are_bf_equal<node>(n, p);
-		if (!eq.has_value()) {
-			if (!undecided) undecided.emplace(std::move(eq));
-			continue;
-		}
-		if (*r.merge_take(std::move(eq))) return r.with_value(true);
-	}
-	if (undecided) {
-		r.merge(std::move(*undecided));
-		return r;
-	}
-	return r.with_value(false);
+	return holds_for_any_of(previous,
+		[n](tref p) { return are_bf_equal<node>(n, p); });
 }
 
 // Whether the two arguments of each pair are one value. The question is the comparison

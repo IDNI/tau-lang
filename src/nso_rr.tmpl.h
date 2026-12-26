@@ -1395,10 +1395,7 @@ result<tref> refuse_value_as_formula(tref fm, bool whole) {
 	}
 	// the nodes whose operands are formulas; the last child of a quantifier
 	auto takes_formulas = [&wraps](const tau& t) {
-		return wraps(t) || t.is(tau::wff_neg) || t.is(tau::wff_and)
-			|| t.is(tau::wff_or) || t.is(tau::wff_xor)
-			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply)
-			|| t.is(tau::wff_equiv) || t.is(tau::wff_conditional)
+		return wraps(t) || is_connective(t.value.nt)
 			|| t.is(tau::wff_ex) || t.is(tau::wff_all)
 			|| is_temporal_quantifier<node>(t.get());
 	};

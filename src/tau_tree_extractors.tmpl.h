@@ -2598,14 +2598,8 @@ template <NodeType node>
 bool is_connective(tref fm) {
 	using tau = tree<node>;
 	const tau& t = tau::get(fm);
-	if (!t.is(tau::wff) || !t.has_child()) return false;
-	switch (t[0].value.nt) {
-	case tau::wff_parenthesis: case tau::wff_neg: case tau::wff_and:
-	case tau::wff_or: case tau::wff_xor: case tau::wff_equiv:
-	case tau::wff_imply: case tau::wff_rimply: case tau::wff_conditional:
-		return true;
-	default: return false;
-	}
+	return t.is(tau::wff) && t.has_child() && (t[0].is(tau::wff_parenthesis)
+		|| tau_lang::is_connective(t[0].value.nt));
 }
 
 // An outermost part of @p fm under connectives alone that holds a temporal operator
@@ -3201,15 +3195,8 @@ result<bool> missing_temp_quants(tref fm) {
 	auto atom = [](tref n) {
 		const tau& n_t = tau::get(n);
 		// A constant does not depend on time, so it needs no scope.
-		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-			n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
-			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
-			n_t.is(tau::wff_xor)     ||
-			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
-			n_t.is(tau::wff_equiv)   ||
-			n_t.is(tau::wff_conditional))
-			return false;
-		return true;
+		return !n_t.is(tau::wff_t) && !n_t.is(tau::wff_f)
+			&& !n_t.is(tau::wff) && !tau_lang::is_connective(n_t.value.nt);
 	};
 	// A part that reads streams only at fixed steps (`o2[0] = 1`), or none at
 	// all (`x = 0`, `all x (x = x)`), has the same value at every step, so it
@@ -3561,17 +3548,11 @@ trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 		}
 		if (!tc.has_child()) return;
 		const auto& op = tc[0];
-		switch (op.value.nt) {
-		case tau::wff_and: case tau::wff_or: case tau::wff_neg:
-		case tau::wff_imply: case tau::wff_rimply: case tau::wff_equiv:
-		case tau::wff_xor: case tau::wff_conditional:
-		case tau::wff_parenthesis: case tau::wff_ex: case tau::wff_all:
-			for (tref ch : op.children())
-				if (tau::get(ch).is(tau::wff)) walk(ch);
-			return;
 		// a temporal operator, a call: what is below it is in its scope
-		default: return;
-		}
+		if (tau_lang::is_connective(op.value.nt) || op.is(tau::wff_parenthesis)
+			|| op.is(tau::wff_ex) || op.is(tau::wff_all))
+				for (tref ch : op.children())
+					if (tau::get(ch).is(tau::wff)) walk(ch);
 	};
 	walk(fm);
 	return out;
@@ -4322,12 +4303,9 @@ struct asked_as {
 	// The operand @p i of the formula with the operator @p op.
 	asked_as operand(size_t op, size_t i) const {
 		using tau = tau_parser;
+		const int way = operand_way(op, i);
+		if (way <= 0) return way ? negated() : both();
 		switch (op) {
-		case tau::wff_neg: return negated();
-		case tau::wff_imply: return i == 0 ? negated() : *this;
-		case tau::wff_rimply: return i == 1 ? negated() : *this;
-		case tau::wff_conditional: return i == 0 ? both() : *this;
-		case tau::wff_equiv: case tau::wff_xor: return both();
 		case tau::wff_always: case tau::wff_historically: return below(true);
 		case tau::wff_sometimes: case tau::wff_once: return below(false);
 		case tau::wff_until: case tau::wff_weak_until: case tau::wff_since:
@@ -5568,50 +5546,22 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 			const auto& t = tau::get(n);
 			if (!t.is(tau::wff) || !t.has_child()) continue;
 			const auto& op = t[0];
-			const int negated = read == 3 ? 3 : 3 - read;
-			switch (op.value.nt) {
-			case tau::wff_always:
-				if (read & 1) return true;
-				break;
-			case tau::wff_sometimes:
-				if (read & 2) return true;
-				break;
-			case tau::wff_parenthesis:
-			case tau::wff_and:
-			case tau::wff_or:
-				for (tref x : op.get_children()) todo.emplace_back(x, read);
-				break;
-			case tau::wff_neg:
-				todo.emplace_back(op.first(), negated);
-				break;
-			case tau::wff_imply:
-				todo.emplace_back(op.first(), negated);
-				todo.emplace_back(op.second(), read);
-				break;
-			case tau::wff_rimply:
-				todo.emplace_back(op.first(), read);
-				todo.emplace_back(op.second(), negated);
-				break;
-			case tau::wff_equiv:
-			case tau::wff_xor:
-				for (tref x : op.get_children()) todo.emplace_back(x, 3);
-				break;
-			case tau::wff_conditional:
-				todo.emplace_back(op.child(0), 3);
-				todo.emplace_back(op.child(1), read);
-				todo.emplace_back(op.child(2), read);
-				break;
+			if ((op.is(tau::wff_always) && (read & 1))
+				|| (op.is(tau::wff_sometimes) && (read & 2))) return true;
 			// The normalizer takes an always statement out of a quantifier
 			// that does not bind in it, and one under `all` with it: `all x
-			// always (x = 1 || o2[t] = 1)` is `always o2[t] = 1`.
-			case tau::wff_all:
-			case tau::wff_ex:
+			// always (x = 1 || o2[t] = 1)` is `always o2[t] = 1`. A temporal
+			// operator or a comparison: what is below it does not join the
+			// always part of the clause.
+			if (op.is(tau::wff_all) || op.is(tau::wff_ex))
 				todo.emplace_back(op.second(), read);
-				break;
-			// a temporal operator or a comparison: what is below it does
-			// not join the always part of the clause
-			default: break;
-			}
+			else if (op.is(tau::wff_parenthesis)
+				|| tau_lang::is_connective(op.value.nt))
+				for (size_t i = 0; i < op.children_size(); ++i) {
+					const int way = operand_way(op.value.nt, i);
+					todo.emplace_back(op.child(i), way > 0 || read == 3
+						? read : way < 0 ? 3 - read : 3);
+				}
 		}
 		return false;
 	};
@@ -6349,6 +6299,17 @@ struct zero_unroll {
 	// @p v names the time variable of the constraints it adds.
 	zero_unroll(int_t K, std::string v) : K(K), var(std::move(v)) {}
 
+	// the values as an algebra (connective_value)
+	static zv neg(const zv& x) { return zero_not<node>(x); }
+	static zv conj(const zv& x, const zv& y) {
+		return x.kind == zv::formula_v && y.kind == zv::formula_v
+			&& x.fm == y.fm ? x : zero_and<node>(x, y);
+	}
+	static zv disj(const zv& x, const zv& y) {
+		return x.kind == zv::formula_v && y.kind == zv::formula_v
+			&& x.fm == y.fm ? x : zero_or<node>(x, y);
+	}
+
 	zv at(tref w, int_t u, polarity_t p) {
 		const auto key = std::make_tuple(w, u, p);
 		if (auto it = values_.find(key); it != values_.end())
@@ -6377,14 +6338,6 @@ private:
 	static polarity_t flip(polarity_t p) {
 		return p == no_mark ? p : p == positive ? negative : positive;
 	}
-	static zv both(const zv& x, const zv& y) {
-		return x.kind == zv::formula_v && y.kind == zv::formula_v
-			&& x.fm == y.fm ? x : zero_and<node>(x, y);
-	}
-	static zv either(const zv& x, const zv& y) {
-		return x.kind == zv::formula_v && y.kind == zv::formula_v
-			&& x.fm == y.fm ? x : zero_or<node>(x, y);
-	}
 	static bool is_past(const tau& t) {
 		return t.is(tau::wff_since) || t.is(tau::wff_trigger)
 			|| t.is(tau::wff_once) || t.is(tau::wff_historically);
@@ -6407,28 +6360,9 @@ private:
 	// index of the operand and its polarity.
 	template <typename operand_t>
 	zv connective(const tau& t, polarity_t p, const operand_t& of) {
-		auto not_ = [](const zv& x) { return zero_not<node>(x); };
-		if (t.is(tau::wff_neg)) return not_(of(0, flip(p)));
-		if (t.is(tau::wff_and)) return both(of(0, p), of(1, p));
-		if (t.is(tau::wff_or)) return either(of(0, p), of(1, p));
-		if (t.is(tau::wff_imply))
-			return either(not_(of(0, flip(p))), of(1, p));
-		if (t.is(tau::wff_rimply))
-			return either(not_(of(1, flip(p))), of(0, p));
-		if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
-			const zv a = of(0, no_mark), b = of(1, no_mark);
-			const zv same = either(both(a, b), both(not_(a), not_(b)));
-			return t.is(tau::wff_equiv) ? same : not_(same);
-		}
-		// a conditional
-		const zv c = of(0, no_mark);
-		return either(both(c, of(1, p)), both(not_(c), of(2, p)));
-	}
-	static bool is_connective(const tau& t) {
-		return t.is(tau::wff_neg) || t.is(tau::wff_and)
-			|| t.is(tau::wff_or) || t.is(tau::wff_imply)
-			|| t.is(tau::wff_rimply) || t.is(tau::wff_equiv)
-			|| t.is(tau::wff_xor) || t.is(tau::wff_conditional);
+		return connective_value(t.value.nt, *this, [&](size_t i) {
+			const int way = operand_way(t.value.nt, i);
+			return of(i, way > 0 ? p : way < 0 ? flip(p) : no_mark); });
 	}
 	// `G F a` and `F G a`: on infinite traces the same at every step
 	static bool is_recurrence(const tau& t) {
@@ -6455,7 +6389,7 @@ private:
 		if (!zero_has_temporal<node>(w))
 			return zero_at<node>(w, u, p != no_mark, p == positive);
 		const auto& t = tau::get(zero_op<node>(w));
-		if (is_connective(t)) return connective(t, p,
+		if (tau_lang::is_connective(t.value.nt)) return connective(t, p,
 			[&](size_t i, polarity_t q) { return at(t.child(i), u, q); });
 		if (is_quantifier(t)) return quantified(t,
 			at(t.child(t.children_size() - 1), u, p));
@@ -6498,7 +6432,7 @@ private:
 			return { yes(), a };
 		const zv b = at(t.child(1), j, p);
 		if (t.is(tau::wff_release) || t.is(tau::wff_trigger))
-			return { b, both(a, b) };
+			return { b, conj(a, b) };
 		return { a, b };
 	}
 
@@ -6512,8 +6446,8 @@ private:
 		const step_t l = part(w, lo, mid, p, past);
 		const step_t h = part(w, mid, hi, p, past);
 		const step_t &outer = past ? h : l, &inner = past ? l : h;
-		const step_t x{ both(outer.a, inner.a),
-			either(outer.b, both(outer.a, inner.b)) };
+		const step_t x{ conj(outer.a, inner.a),
+			disj(outer.b, conj(outer.a, inner.b)) };
 		parts_.emplace(key, x);
 		return x;
 	}
@@ -6526,7 +6460,7 @@ private:
 	{
 		if (past ? hi - 1 <= u : u <= lo) {
 			const step_t s = part(w, lo, hi, p, past);
-			return either(s.b, both(s.a, x));
+			return disj(s.b, conj(s.a, x));
 		}
 		const int_t mid = lo + (hi - lo) / 2;
 		if (past) {
@@ -6554,7 +6488,7 @@ private:
 		if (!o) return formula(w);
 		const auto& t = tau::get(o);
 		if (t.is(tau::constraint)) return constraint_from_k(w, o);
-		if (is_connective(t)) return connective(t, p,
+		if (tau_lang::is_connective(t.value.nt)) return connective(t, p,
 			[&](size_t i, polarity_t q) {
 				return from_k(t.child(i), q); });
 		if (!zero_has_temporal<node>(w)) return formula(w);
@@ -6593,13 +6527,13 @@ private:
 		if (a.kind == zv::open_v) return a;
 		if (b.kind == zv::open_v) return b;
 		if (t.is(tau::wff_since) || t.is(tau::wff_once)) {
-			const zv goal = either(late_or(b, true),
-				both(formula(first()), both(a, before)));
+			const zv goal = disj(late_or(b, true),
+				conj(formula(first()), conj(a, before)));
 			return past(t, a, goal);
 		}
-		const zv held = one ? before : either(a, before);
-		const zv kept = both(late_or(b, false),
-			either(zero_not<node>(formula(first())), held));
+		const zv held = one ? before : disj(a, before);
+		const zv kept = conj(late_or(b, false),
+			disj(neg(formula(first())), held));
 		// `kept` holds at the steps before K, so the value there does not
 		// depend on `a`. Where `a` reads back it says so itself: a start
 		// written over this one (delay_and_start) would find a
@@ -7067,15 +7001,13 @@ static bool reads_ahead_negated(tref fm, bool negated = false) {
 	tref o = zero_op<node>(fm);
 	if (!o) return negated;
 	const auto& t = tau::get(o);
-	auto at = [&](size_t i, bool n) {
-		return reads_ahead_negated<node>(t.child(i), n); };
-	if (t.is(tau::wff_neg)) return at(0, !negated);
-	if (t.is(tau::wff_and) || t.is(tau::wff_or))
-		return at(0, negated) || at(1, negated);
-	if (t.is(tau::wff_imply)) return at(0, !negated) || at(1, negated);
-	if (t.is(tau::wff_rimply)) return at(0, negated) || at(1, !negated);
-	return negated || t.is(tau::wff_equiv) || t.is(tau::wff_xor)
-		|| t.is(tau::wff_conditional);
+	if (!is_connective(t.value.nt)) return negated;
+	// `<->`, `^^` and `? :` read an operand both ways
+	if (operand_way(t.value.nt, 0) == 0) return true;
+	for (size_t i = 0; i < t.children_size(); ++i)
+		if (reads_ahead_negated<node>(t.child(i),
+			negated != (operand_way(t.value.nt, i) < 0))) return true;
+	return false;
 }
 
 // The formula @p fm, which reads nothing back, with every negation above a

@@ -855,25 +855,12 @@ std::vector<tref> collect_hoist_conjuncts(
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return true;
 		const auto& op = t[0];
-		switch (op.value.nt) {
-		case tau::wff_t:
-		case tau::wff_f:
-		case tau::constraint:
+		if (op.is(tau::wff_t) || op.is(tau::wff_f) || op.is(tau::constraint))
 			return true;
-		case tau::wff_neg:
-		case tau::wff_and:
-		case tau::wff_or:
-		case tau::wff_xor:
-		case tau::wff_imply:
-		case tau::wff_equiv:
-		case tau::wff_rimply:
-		case tau::wff_conditional:
-			for (size_t i = 0; i < op.children_size(); ++i)
-				if (!guard_renders(op.child(i))) return false;
-			return true;
-		default:
-			return false;
-		}
+		if (!is_connective(op.value.nt)) return false;
+		for (size_t i = 0; i < op.children_size(); ++i)
+			if (!guard_renders(op.child(i))) return false;
+		return true;
 	};
 	// the leaf conjuncts holding a positional atom, each with its atoms and
 	// whether it can be hoisted
@@ -1529,35 +1516,30 @@ result<std::string> skeleton_wff_with_testers(
 		}
 		return r.with_value("(" + out + ")");
 	}
-	case tau::wff_imply: {
-		TAU_TRY(auto phi, sk(inner.first(), c.neg()));
-		TAU_TRY(auto psi, sk(inner.second(), c));
-		return r.with_value("(" + phi + " -> " + psi + ")");
-	}
-	case tau::wff_rimply: {
-		TAU_TRY(auto phi, sk(inner.second(), c.neg()));
-		TAU_TRY(auto psi, sk(inner.first(), c));
+	case tau::wff_imply: case tau::wff_rimply: {
+		const size_t from = nt == tau::wff_imply ? 0 : 1;
+		TAU_TRY(auto phi, sk(inner.child(from), c.neg()));
+		TAU_TRY(auto psi, sk(inner.child(1 - from), c));
 		return r.with_value("(" + phi + " -> " + psi + ")");
 	}
 	case tau::wff_xor:
 	case tau::wff_equiv: {
 		tref a = inner.first(), b = inner.second();
+		const bool same = nt == tau::wff_equiv;
 		if (!reads_ahead(a) && !reads_ahead(b)) {
 			TAU_TRY(auto phi, sk(a, c.both_ways()));
 			TAU_TRY(auto psi, sk(b, c.both_ways()));
-			return r.with_value("(" + phi + (nt == tau::wff_xor
-				? " ^ " : " <-> ") + psi + ")");
+			return r.with_value("(" + phi + (same ? " <-> " : " ^ ")
+				+ psi + ")");
 		}
 		// a <-> b = (a & b) | (!a & !b);  a ^ b = (a & !b) | (!a & b)
 		TAU_TRY(auto ap, sk(a, c));
 		TAU_TRY(auto an, sk(a, c.neg()));
 		TAU_TRY(auto bp, sk(b, c));
 		TAU_TRY(auto bn, sk(b, c.neg()));
-		if (nt == tau::wff_equiv)
-			return r.with_value("((" + ap + " & " + bp + ") | (!"
-				+ an + " & !" + bn + "))");
-		return r.with_value("((" + ap + " & !" + bn + ") | (!"
-			+ an + " & " + bp + "))");
+		bn = "!" + bn;
+		return r.with_value("((" + ap + " & " + (same ? bp : bn) + ") | (!"
+			+ an + " & " + (same ? bn : bp) + "))");
 	}
 	case tau::wff_conditional: {
 		tref cnd = inner.first();
@@ -1577,33 +1559,23 @@ result<std::string> skeleton_wff_with_testers(
 	// In an operand of S or T over finite traces (c.alive) each future
 	// operator reads the steps of the trace only: the witness of F and U
 	// is alive, the obligation of G, R and W ends with the trace.
-	case tau::wff_always: {
-		TAU_TRY(auto phi, sk(inner.first(), c.scope()));
-		if (c.alive) phi = "!" + std::string(ltl_alive_prop) + " | " + phi;
-		return r.with_value("G(" + phi + ")");
-	}
-	case tau::wff_sometimes: {
-		TAU_TRY(auto phi, sk(inner.first(), c.scope()));
-		if (c.alive) phi = std::string(ltl_alive_prop) + " & " + phi;
-		return r.with_value("F(" + phi + ")");
-	}
-	case tau::wff_until: {
-		TAU_TRY(auto phi, sk(inner.first(), c.scope()));
-		TAU_TRY(auto psi, sk(inner.second(), c.scope()));
-		if (c.alive) psi = "(" + std::string(ltl_alive_prop) + " & " + psi + ")";
-		return r.with_value("(" + phi + " U " + psi + ")");
-	}
-	case tau::wff_release: {
-		TAU_TRY(auto phi, sk(inner.first(), c.scope()));
-		TAU_TRY(auto psi, sk(inner.second(), c.scope()));
-		if (c.alive) psi = "(!" + std::string(ltl_alive_prop) + " | " + psi + ")";
-		return r.with_value("(" + phi + " R " + psi + ")");
-	}
-	case tau::wff_weak_until: {
-		TAU_TRY(auto phi, sk(inner.first(), c.scope()));
-		TAU_TRY(auto psi, sk(inner.second(), c.scope()));
-		if (c.alive) psi = "(!" + std::string(ltl_alive_prop) + " | " + psi + ")";
-		return r.with_value("(" + phi + " W " + psi + ")");
+	case tau::wff_always: case tau::wff_sometimes: case tau::wff_until:
+	case tau::wff_release: case tau::wff_weak_until: {
+		std::string left;
+		if (inner.children_size() == 2) {
+			TAU_TRY(auto phi, sk(inner.first(), c.scope()));
+			left = std::move(phi);
+		}
+		TAU_TRY(auto psi, sk(inner.child(inner.children_size() - 1),
+			c.scope()));
+		const bool witness = nt == tau::wff_sometimes || nt == tau::wff_until;
+		if (c.alive) psi = (witness ? "(" : "(!")
+			+ std::string(ltl_alive_prop) + (witness ? " & " : " | ")
+			+ psi + ")";
+		if (left.empty()) return r.with_value(
+			(witness ? "F(" : "G(") + psi + ")");
+		return r.with_value("(" + left + (witness ? " U "
+			: nt == tau::wff_release ? " R " : " W ") + psi + ")");
 	}
 
 	// ── ppLTLTT temporal testers for past operators ──────────────────
@@ -1620,29 +1592,21 @@ result<std::string> skeleton_wff_with_testers(
 	// the next step.  !s at t=0 encodes (φ S ψ)(−1) = false.
 	// φ S ψ needs a ψ witness and φ at every step after it; φ T ψ, its
 	// dual, needs ψ at every step back to a φ witness.
-	case tau::wff_since: {
+	// φ T ψ = ¬(¬φ S ¬ψ): its state tracks ¬φ S ¬ψ.
+	case tau::wff_since: case tau::wff_trigger: {
+		const bool dual = nt == tau::wff_trigger;
 		TAU_TRY(auto phi_skel, sk(inner.first(), past_operand_ctx(c.scope())));
 		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope())));
 		const bool future = past_operands_read_ahead<node>(inner);
-		std::string svar = past_tester_name('s', testers.size(), future);
+		std::string svar = past_tester_name(dual ? 't' : 's', testers.size(),
+			future);
+		const std::string no = dual ? "!" : "";
 		// Transition: next-step state = current evaluation of the S recurrence
-		std::string eval = "(" + psi_skel + " | (" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, eval, false, future, c.polarity()});
+		std::string eval = "(" + no + psi_skel + " | (" + no + phi_skel
+			+ " & " + svar + "))";
+		testers.push_back({svar, false, eval, dual, future, c.polarity()});
 		// Return the CURRENT-step evaluation (not the state variable)
-		return r.with_value(eval);
-	}
-	case tau::wff_trigger: {
-		// φ T ψ = ¬(¬φ S ¬ψ)
-		TAU_TRY(auto phi_skel, sk(inner.first(), past_operand_ctx(c.scope())));
-		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope())));
-		const bool future = past_operands_read_ahead<node>(inner);
-		std::string svar = past_tester_name('t', testers.size(), future);
-		// State tracks ¬φ S ¬ψ from the previous step
-		std::string neg_eval = "(!" + psi_skel + " | (!" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, neg_eval, true, future,
-			c.polarity()});
-		// T = ¬S(¬,¬): negate the current evaluation of the inner S
-		return r.with_value("(!" + neg_eval + ")");
+		return r.with_value(dual ? "(!" + eval + ")" : eval);
 	}
 
 	case tau::constraint:

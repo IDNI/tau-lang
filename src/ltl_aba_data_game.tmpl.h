@@ -3744,11 +3744,6 @@ struct code_regions {
 		const auto& op = t[0];
 		auto sub = [&](size_t i) { return eval(op.child(i)); };
 		if (nt == tau::wff_parenthesis) return sub(0);
-		if (nt == tau::wff_neg) {
-			auto x = sub(0);
-			if (!x) return std::nullopt;
-			return bdd.neg(*x);
-		}
 		// A label disjoins its cubes one nesting level each, so a chain of
 		// one operator is walked with a stack: recursion on it overflows
 		// the call stack for a game of many props.
@@ -3788,22 +3783,14 @@ struct code_regions {
 			for (size_t i = 1; i < tests.size(); ++i) tail = join(tail, tests[i]);
 			return join(acc, tail);
 		}
-		if (nt == tau::wff_imply || nt == tau::wff_rimply
-			|| nt == tau::wff_equiv || nt == tau::wff_xor)
-		{
-			if (op.children_size() != 2) return std::nullopt;
-			auto x = sub(0), y = sub(1);
-			if (!x || !y) return std::nullopt;
-			if (nt == tau::wff_imply) return bdd.disj(bdd.neg(*x), *y);
-			if (nt == tau::wff_rimply) return bdd.disj(*x, bdd.neg(*y));
-			region same = bdd.disj(bdd.conj(*x, *y),
-				bdd.conj(bdd.neg(*x), bdd.neg(*y)));
-			return nt == tau::wff_equiv ? same : bdd.neg(same);
-		}
-		if (nt == tau::wff_conditional) {
-			auto c = sub(0), x = sub(1), y = sub(2);
-			if (!c || !x || !y) return std::nullopt;
-			return bdd.ite(*c, *x, *y);
+		if (is_connective(nt)) {
+			std::vector<region> x;
+			for (size_t i = 0; i < op.children_size(); ++i) {
+				const auto v = sub(i);
+				if (!v) return std::nullopt;
+				x.push_back(*v);
+			}
+			return connective_value(nt, bdd, [&](size_t i) { return x[i]; });
 		}
 		++data_game_comparisons_read;
 		// what a bound gives up here the values below may still tabulate

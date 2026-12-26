@@ -129,13 +129,9 @@ bool has_negated_sometimes(tref w, bool pos) {
 		|| t.is(tau::constraint)) return false;
 	for (size_t i = 0; i < t.children_size(); ++i) {
 		tref c = t.child(i);
-		const bool both = t.is(tau::wff_equiv) || t.is(tau::wff_xor)
-			|| (t.is(tau::wff_conditional) && i == 0);
-		const bool flip = t.is(tau::wff_neg)
-			|| (t.is(tau::wff_imply) && i == 0)
-			|| (t.is(tau::wff_rimply) && i == 1);
-		if (has_negated_sometimes<node>(c, flip ? !pos : pos)) return true;
-		if (both && has_negated_sometimes<node>(c, !pos)) return true;
+		const int way = operand_way(t.value.nt, i);
+		if (way >= 0 && has_negated_sometimes<node>(c, pos)) return true;
+		if (way <= 0 && has_negated_sometimes<node>(c, !pos)) return true;
 	}
 	return false;
 }
@@ -206,6 +202,25 @@ step_set constraint_steps(tref constraint) {
 	return step_set::all();
 }
 
+// The steps where a formula may be true, and where it may be false.
+struct truth_step_sets {
+	using value = std::pair<step_set, step_set>;
+	static value neg(const value& x) { return { x.second, x.first }; }
+	static value conj(const value& x, const value& y) {
+		return { intersect(x.first, y.first), unite(x.second, y.second) };
+	}
+	static value disj(const value& x, const value& y) {
+		return neg(conj(neg(x), neg(y)));
+	}
+	// where the condition is open both branches have to be false
+	static value ite(const value& c, const value& x, const value& y) {
+		return { unite(intersect(c.first, x.first),
+				intersect(c.second, y.first)),
+			unite(intersect(c.first, x.second),
+				intersect(c.second, y.second)) };
+	}
+};
+
 // The steps where w may be true and where it may be false, as far as its
 // time constraints say: exact for a Boolean combination of constraints
 // (`[t != 0] && [t != 1]` holds from step 2 on), every step for anything else.
@@ -223,33 +238,8 @@ std::pair<step_set, step_set> truth_steps(tref w) {
 		step_set s = constraint_steps<node>(o);
 		return { s, complement(s) };
 	}
-	if (t.is(tau::wff_neg)) { auto [T, F] = c(0); return { F, T }; }
-	if (t.is(tau::wff_and)) {
-		auto [Ta, Fa] = c(0); auto [Tb, Fb] = c(1);
-		return { intersect(Ta, Tb), unite(Fa, Fb) };
-	}
-	if (t.is(tau::wff_or)) {
-		auto [Ta, Fa] = c(0); auto [Tb, Fb] = c(1);
-		return { unite(Ta, Tb), intersect(Fa, Fb) };
-	}
-	// a -> b is !a || b; b <- a the same with the sides swapped
-	if (t.is(tau::wff_imply) || t.is(tau::wff_rimply)) {
-		const size_t a = t.is(tau::wff_imply) ? 0 : 1;
-		auto [Ta, Fa] = c(a); auto [Tb, Fb] = c(1 - a);
-		return { unite(Fa, Tb), intersect(Ta, Fb) };
-	}
-	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
-		auto [Ta, Fa] = c(0); auto [Tb, Fb] = c(1);
-		step_set same = unite(intersect(Ta, Tb), intersect(Fa, Fb));
-		step_set diff = unite(intersect(Ta, Fb), intersect(Fa, Tb));
-		return t.is(tau::wff_equiv) ? std::pair{ same, diff }
-			: std::pair{ diff, same };
-	}
-	if (t.is(tau::wff_conditional)) {
-		auto [Tc, Fc] = c(0); auto [Tx, Fx] = c(1); auto [Ty, Fy] = c(2);
-		return { unite(intersect(Tc, Tx), intersect(Fc, Ty)),
-			unite(intersect(Tc, Fx), intersect(Fc, Fy)) };
-	}
+	if (is_connective(t.value.nt))
+		return connective_value(t.value.nt, truth_step_sets{}, c);
 	if (t.is(tau::wff_t)) return { step_set::all(), step_set::none() };
 	if (t.is(tau::wff_f)) return { step_set::none(), step_set::all() };
 	// the steps do not depend on the quantified variable
@@ -331,19 +321,16 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 		} else if (is_future_op<node>(ot)) {
 			for (size_t i = 0; i < ot.children_size(); ++i)
 				go(i, upward(C));
-		} else if (ot.is(tau::wff_and)) {
-			go(0, intersect(C, T(1)));
-			go(1, intersect(C, T(0)));
-		} else if (ot.is(tau::wff_or)) {
-			go(0, intersect(C, F_(1)));
-			go(1, intersect(C, F_(0)));
-		} else if (ot.is(tau::wff_imply)) {
-			go(0, intersect(C, F_(1)));
-			go(1, intersect(C, T(0)));
-		} else if (ot.is(tau::wff_rimply)) {
-			// `phi <- guard`
-			go(0, intersect(C, T(1)));
-			go(1, intersect(C, F_(0)));
+		} else if (is_connective(ot.value.nt) && ot.children_size() == 2
+			&& operand_way(ot.value.nt, 0) != 0)
+		{
+			// An operand of `a && b` counts where the other one can be
+			// true, one of `a || b` where it can be false; `a -> b` is
+			// `!a || b`.
+			for (size_t i : { 0u, 1u })
+				go(i, intersect(C, ot.is(tau::wff_and)
+					== (operand_way(ot.value.nt, 1 - i) > 0)
+						? T(1 - i) : F_(1 - i)));
 		} else if (ot.is(tau::wff_conditional)) {
 			go(0, C);
 			go(1, intersect(C, T(0)));
@@ -729,15 +716,11 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 		p.refuse("a statement under a past operator");
 		return w;
 	}
-	if (ot.is(tau::wff_equiv) || ot.is(tau::wff_xor)
-		|| ot.is(tau::wff_conditional))
-	{
+	if (operand_way(ot.value.nt, 0) == 0) {
 		p.refuse("a statement under <->, ^^ or ?:");
 		return w;
 	}
-	if (!(ot.is(tau::wff_neg) || ot.is(tau::wff_and) || ot.is(tau::wff_or)
-		|| ot.is(tau::wff_imply) || ot.is(tau::wff_rimply)))
-	{
+	if (!is_connective(ot.value.nt)) {
 		p.refuse("a statement under a quantifier");
 		return w;
 	}
@@ -757,9 +740,7 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 	const size_t id = splits ? p.next_disj++ : 0;
 	for (size_t i = 0; i < ch.size(); ++i) {
 		if (!tau::get(ch[i]).is(tau::wff)) continue;
-		const bool flip = ot.is(tau::wff_neg)
-			|| (ot.is(tau::wff_imply) && i == 0)
-			|| (ot.is(tau::wff_rimply) && i == 1);
+		const bool flip = operand_way(ot.value.nt, i) < 0;
 		if (splits) p.path.push_back({ id, i });
 		tref n = visit<node>(ch[i], flip ? !pos : pos,
 			disj || !conjunctive,

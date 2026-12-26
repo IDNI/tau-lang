@@ -343,6 +343,76 @@ bool is_atomic_fm(tref n) {
 	       || child.is(tau::bf_nlt);
 }
 
+// The connectives of formulas. What each of them means is said here and nowhere
+// else: a reader of formulas in an algebra of its own (a diagram, three truth
+// values, the steps where a formula can be true) brings the negation, conjunction
+// and disjunction of that algebra (connective_value), and one that only walks a
+// formula asks how a connective depends on an operand (operand_way).
+
+// Whether @p nt is a connective: `!`, `&&`, `||`, `->`, `<-`, `<->`, `^^`, `? :`.
+constexpr bool is_connective(size_t nt) {
+	using tau = tau_parser;
+	return nt == tau::wff_neg || nt == tau::wff_and || nt == tau::wff_or
+		|| nt == tau::wff_imply || nt == tau::wff_rimply
+		|| nt == tau::wff_equiv || nt == tau::wff_xor
+		|| nt == tau::wff_conditional;
+}
+
+// 1 where the connective @p nt grows with its operand @p i, -1 where it falls
+// with it, 0 where it may do both. 1 for every node that is no connective.
+constexpr int operand_way(size_t nt, size_t i) {
+	using tau = tau_parser;
+	switch (nt) {
+	case tau::wff_neg: return -1;
+	case tau::wff_imply: return i == 0 ? -1 : 1;
+	case tau::wff_rimply: return i == 1 ? -1 : 1;
+	case tau::wff_conditional: return i == 0 ? 0 : 1;
+	case tau::wff_equiv: case tau::wff_xor: return 0;
+	default: return 1;
+	}
+}
+
+// The value of the connective @p nt in the algebra @p a, with of(i) the value of
+// its operand i, asked for once each and in order. `a <- b` is `b -> a`, as the
+// hooks build it. An algebra may have an `iff` and an `ite` of its own.
+template <typename A, typename F>
+auto connective_value(size_t nt, A&& a, F&& of) {
+	using tau = tau_parser;
+	const auto x = of(0);
+	if (nt == tau::wff_neg) return a.neg(x);
+	const auto y = of(1);
+	if (nt == tau::wff_and) return a.conj(x, y);
+	if (nt == tau::wff_or) return a.disj(x, y);
+	if (nt == tau::wff_imply) return a.disj(a.neg(x), y);
+	if (nt == tau::wff_rimply) return a.disj(a.neg(y), x);
+	if (nt == tau::wff_conditional) {
+		const auto z = of(2);
+		if constexpr (requires { a.ite(x, y, z); }) return a.ite(x, y, z);
+		else return a.disj(a.conj(x, y), a.conj(a.neg(x), z));
+	}
+	const bool same = nt == tau::wff_equiv;
+	if constexpr (requires { a.iff(x, y); })
+		return same ? a.iff(x, y) : a.neg(a.iff(x, y));
+	else {
+		const auto not_x = a.neg(x), not_y = a.neg(y);
+		return a.disj(a.conj(x, same ? y : not_y),
+			a.conj(not_x, same ? not_y : y));
+	}
+}
+
+// Formulas themselves, with T and F folded under a negation.
+template <NodeType node>
+struct formula_algebra {
+	using tau = tree<node>;
+	static tref neg(tref a) {
+		const auto& t = tau::get(a);
+		return t.equals_T() ? tau::_F() : t.equals_F() ? tau::_T()
+			: tau::build_wff_neg(a);
+	}
+	static tref conj(tref a, tref b) { return tau::build_wff_and(a, b); }
+	static tref disj(tref a, tref b) { return tau::build_wff_or(a, b); }
+};
+
 /** @internal @copydoc is_cli_cmd @endinternal */
 template <NodeType node>
 bool is_cli_cmd(tref n) {

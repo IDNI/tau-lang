@@ -301,33 +301,38 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// independent of var, both cofactors equal func1[var := 0] in every
 	// Boolean algebra, so that one stands for the two, reduced only while
 	// the BDD says its reduced DNF stays small.
-	size_t paths1 = 0;
-	const auto dep1 = bf_var_dependence<node>(func1, var, paths1);
-	if (dep1 == bf_dependence::zero)
-		func1 = tau::_0(find_ba_type<node>(func1));
-	else if (dep1 == bf_dependence::one)
-		func1 = tau::_1(find_ba_type<node>(func1));
-	else if (dep1 == bf_dependence::independent) {
-		TAU_TRY(func1, independent_side_simplification<node>(
-			func1, var, paths1));
-	} else if (dep1 == bf_dependence::unknown) {
-		// Make sure that it works only on Boolean parts by using replace_if
-		tref func1_v_0 = rewriter::replace_if<node>(func1, var,
-			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
-		TAU_TRY(func1_v_0, bf_reduce_canonical<node>()(func1_v_0));
-		tref func1_v_1 = rewriter::replace_if<node>(func1, var,
-			_1<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
-		TAU_TRY(func1_v_1, bf_reduce_canonical<node>()(func1_v_1));
-		// Is func syntactically identically 0
-		if (tau::get(func1_v_0).equals_0() && tau::get(func1_v_1).equals_0())
-			func1 = tau::_0(find_ba_type<node>(func1));
-		// Is func syntactically identically 1
-		else if (tau::get(func1_v_0).equals_1() && tau::get(func1_v_1).equals_1())
-			func1 = tau::_1(find_ba_type<node>(func1));
-		// func is not dependent on var
-		else if (tau::get(func1_v_0) == tau::get(func1_v_1) && !contains<node>(func1_v_0, var))
-			func1 = func1_v_0;
-	}
+	auto simplified = [&](tref func) -> result<tref> {
+		result<tref> r;
+		size_t paths = 0;
+		const auto dep = bf_var_dependence<node>(func, var, paths);
+		if (dep == bf_dependence::zero)
+			func = tau::_0(find_ba_type<node>(func));
+		else if (dep == bf_dependence::one)
+			func = tau::_1(find_ba_type<node>(func));
+		else if (dep == bf_dependence::independent) {
+			TAU_TRY(func, independent_side_simplification<node>(
+				func, var, paths));
+		} else if (dep == bf_dependence::unknown) {
+			// Make sure that it works only on Boolean parts by using replace_if
+			tref func_v_0 = rewriter::replace_if<node>(func, var,
+				_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
+			TAU_TRY(func_v_0, bf_reduce_canonical<node>()(func_v_0));
+			tref func_v_1 = rewriter::replace_if<node>(func, var,
+				_1<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
+			TAU_TRY(func_v_1, bf_reduce_canonical<node>()(func_v_1));
+			// Is func syntactically identically 0
+			if (tau::get(func_v_0).equals_0() && tau::get(func_v_1).equals_0())
+				func = tau::_0(find_ba_type<node>(func));
+			// Is func syntactically identically 1
+			else if (tau::get(func_v_0).equals_1() && tau::get(func_v_1).equals_1())
+				func = tau::_1(find_ba_type<node>(func));
+			// func is not dependent on var
+			else if (tau::get(func_v_0) == tau::get(func_v_1) && !contains<node>(func_v_0, var))
+				func = func_v_0;
+		}
+		return r.with_value(func);
+	};
+	TAU_TRY(func1, simplified(func1));
 	if (tau::get(func2).equals_0()) {
 		tref res = denorm_equation<node>(
 			tau::get(tau::wff, tau::get(atm_type, func1, func2)));
@@ -337,32 +342,7 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// Simplify func2. Reached only for bf_lt/bf_lteq atoms: norm_equation
 	// zeroes the right-hand side of every bf_eq/bf_neq, which the return above
 	// then catches.
-	size_t paths2 = 0;
-	const auto dep2 = bf_var_dependence<node>(func2, var, paths2);
-	if (dep2 == bf_dependence::zero)
-		func2 = tau::_0(find_ba_type<node>(func2));
-	else if (dep2 == bf_dependence::one)
-		func2 = tau::_1(find_ba_type<node>(func2));
-	else if (dep2 == bf_dependence::independent) {
-		TAU_TRY(func2, independent_side_simplification<node>(
-			func2, var, paths2));
-	} else if (dep2 == bf_dependence::unknown) {
-		tref func2_v_0 = rewriter::replace_if<node>(func2, var,
-			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
-		TAU_TRY(func2_v_0, bf_reduce_canonical<node>()(func2_v_0));
-		tref func2_v_1 = rewriter::replace_if<node>(func2, var,
-			_1<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
-		TAU_TRY(func2_v_1, bf_reduce_canonical<node>()(func2_v_1));
-		// Is func syntactically identically 0
-		if (tau::get(func2_v_0).equals_0() && tau::get(func2_v_1).equals_0())
-			func2 = tau::_0(find_ba_type<node>(func2));
-		// Is func syntactically identically 1
-		else if (tau::get(func2_v_0).equals_1() && tau::get(func2_v_1).equals_1())
-			func2 = tau::_1(find_ba_type<node>(func2));
-		// func is not dependent on var
-		else if (tau::get(func2_v_0) == tau::get(func2_v_1) && !contains<node>(func2_v_0, var))
-			func2 = func2_v_0;
-	}
+	TAU_TRY(func2, simplified(func2));
 	tref res = tau::get(tau::wff, tau::get(atm_type, func1, func2));
 	LOG_TRACE << "syntactic_variable_simplification/res: " << LOG_FM(res);
 	return memo(res);

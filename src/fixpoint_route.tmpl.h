@@ -145,27 +145,17 @@ class letters {
 		};
 		switch (t.value.nt) {
 		case tau::wff_parenthesis: return x(0);
-		case tau::wff_neg: return neg(x(0));
 		case tau::wff_and: return fold([&](int a, int b) {
 			return conj(a, b); });
 		case tau::wff_or: return fold([&](int a, int b) {
 			return disj(a, b); });
-		case tau::wff_imply: return disj(neg(x(0)), x(1));
-		case tau::wff_rimply: return disj(x(0), neg(x(1)));
-		case tau::wff_equiv: return equiv(x(0), x(1));
-		case tau::wff_xor: return neg(equiv(x(0), x(1)));
-		case tau::wff_conditional: {
-			const int c = x(0);
-			return disj(conj(c, x(1)), conj(neg(c), x(2)));
-		}
 		default:
+			if (is_connective(t.value.nt))
+				return connective_value(t.value.nt, *this, x);
 			if (over_time_ && over_formulas(t)) return fold([&](int a, int b) {
 				return disj(a, b); });
 			return atom(f);
 		}
-	}
-	int equiv(int a, int b) {
-		return spell(functions_.iff(id(a), id(b)), connective::equiv, a, b);
 	}
 	int last_fixed_in(tref f) const {
 		const int_t last = last_fixed_step<node>(f);
@@ -298,6 +288,9 @@ public:
 	int disj(int a, int b) {
 		return spell(functions_.disj(id(a), id(b)), connective::disj, a, b);
 	}
+	int iff(int a, int b) {
+		return spell(functions_.iff(id(a), id(b)), connective::equiv, a, b);
+	}
 	int first_steps(int l) {
 		tref f = formula(l);
 		return static_cast<int>(std::max({
@@ -330,7 +323,7 @@ public:
 		const int x = s.k == connective::neg ? neg(a)
 			: s.k == connective::conj ? conj(a, clocked(s.b, last))
 			: s.k == connective::disj ? disj(a, clocked(s.b, last))
-			: equiv(a, clocked(s.b, last));
+			: iff(a, clocked(s.b, last));
 		return clocked_[{ l, last }] = x;
 	}
 	// bit i of a game that remembers what is asked in bits, @p back steps
@@ -593,11 +586,7 @@ class lowering {
 		default: return temporal ? -1 : over_fixed
 			? f_.fixed(l_.number(n)) : f_.letter(l_.number(n));
 		}
-		auto same = [&](int a, int b) {
-			return f_.disj(f_.conj(a, b), f_.conj(f_.neg(a), f_.neg(b)));
-		};
 		switch (t.value.nt) {
-		case tau::wff_neg: return f_.neg(x[0]);
 		case tau::wff_and: case tau::wff_or: {
 			const bool all = t.is(tau::wff_and);
 			int out = x[0];
@@ -605,12 +594,10 @@ class lowering {
 				out = all ? f_.conj(out, x[i]) : f_.disj(out, x[i]);
 			return out;
 		}
-		case tau::wff_imply: return f_.disj(f_.neg(x[0]), x[1]);
-		case tau::wff_rimply: return f_.disj(x[0], f_.neg(x[1]));
-		case tau::wff_equiv: return same(x[0], x[1]);
-		case tau::wff_xor: return same(x[0], f_.neg(x[1]));
-		case tau::wff_conditional: return f_.disj(f_.conj(x[0], x[1]),
-			f_.conj(f_.neg(x[0]), x[2]));
+		case tau::wff_neg: case tau::wff_imply: case tau::wff_rimply:
+		case tau::wff_equiv: case tau::wff_xor: case tau::wff_conditional:
+			return connective_value(t.value.nt, f_,
+				[&](size_t i) { return x[i]; });
 		case tau::wff_always: return f_.always(x[0]);
 		case tau::wff_sometimes: return f_.sometimes(x[0]);
 		case tau::wff_until: return f_.until(x[0], x[1]);
@@ -941,9 +928,7 @@ class dominated_number {
 			}
 			for (size_t i = 0; i < t.children_size(); ++i) {
 				const tref c = t.child(i);
-				const bool turned = t.is(tau::wff_neg)
-					|| (t.is(tau::wff_imply) && i == 0)
-					|| (t.is(tau::wff_rimply) && i == 1);
+				const bool turned = operand_way(t.value.nt, i) < 0;
 				of.push_back(tau::get(c).is(tau::wff)
 					? each_part(c, grows != turned, by) : c);
 			}
@@ -1214,29 +1199,15 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return;
 		const auto& o = t[0];
-		auto operands = [&](auto way_of) {
-			for (size_t i = 0; i < o.children_size(); ++i)
-				if (tau::get(o.child(i)).is(tau::wff))
-					self(self, o.child(i), way_of(i));
-		};
-		switch (o.value.nt) {
-		case tau::wff_parenthesis: case tau::wff_and: case tau::wff_or:
-		case tau::wff_always: case tau::wff_sometimes: case tau::wff_until:
-		case tau::wff_release: case tau::wff_weak_until: case tau::wff_once:
-		case tau::wff_historically: case tau::wff_since:
-		case tau::wff_trigger: case tau::wff_all: case tau::wff_ex:
-			return operands([&](size_t) { return way; });
-		case tau::wff_neg: return operands([&](size_t) { return -way; });
-		case tau::wff_imply: return operands([&](size_t i) {
-			return i == 0 ? -way : way; });
-		case tau::wff_rimply: return operands([&](size_t i) {
-			return i == 1 ? -way : way; });
-		case tau::wff_equiv: case tau::wff_xor:
-			return operands([](size_t) { return 0; });
-		case tau::wff_conditional: return operands([&](size_t i) {
-			return i == 0 ? 0 : way; });
-		default: return leaf(n, way);
-		}
+		if (!is_connective(o.value.nt) && !is<node>(o.get(), {
+			tau::wff_parenthesis,
+			tau::wff_always, tau::wff_sometimes, tau::wff_until,
+			tau::wff_release, tau::wff_weak_until, tau::wff_once,
+			tau::wff_historically, tau::wff_since, tau::wff_trigger,
+			tau::wff_all, tau::wff_ex })) return leaf(n, way);
+		for (size_t i = 0; i < o.children_size(); ++i)
+			if (tau::get(o.child(i)).is(tau::wff))
+				self(self, o.child(i), way * operand_way(o.value.nt, i));
 	};
 	walk(walk, fm, 1);
 	subtree_map<node, tref> values;

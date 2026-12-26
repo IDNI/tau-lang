@@ -1435,12 +1435,8 @@ struct operator_linker : operator_syntax<node> {
 	}
 
 	static bool is_connective(tref n) {
-		switch (tau::get(n).get_type()) {
-		case tau::wff: case tau::wff_and: case tau::wff_or: case tau::wff_neg:
-		case tau::wff_imply: case tau::wff_rimply: case tau::wff_equiv:
-		case tau::wff_xor: case tau::wff_conditional: return true;
-		default: return false;
-		}
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) || tau_lang::is_connective(t.value.nt);
 	}
 	tref rec(tref n) {
 		const auto& t = tau::get(n);

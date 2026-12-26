@@ -539,11 +539,7 @@ struct path_sweep_level<node, true> {
 	/// Connectives the sweep descends through; everything else is a leaf
 	/// (atoms, references, temporal operators, constants -- rulings 1, 2).
 	static bool is_connective(const tau& c) {
-		return c.is(tau::wff_and) || c.is(tau::wff_or)
-			|| c.is(tau::wff_neg) || is_binder(c)
-			|| c.is(tau::wff_imply) || c.is(tau::wff_rimply)
-			|| c.is(tau::wff_equiv) || c.is(tau::wff_xor)
-			|| c.is(tau::wff_conditional);
+		return is_binder(c) || tau_lang::is_connective(c.value.nt);
 	}
 	static bool is_true(tref n)  { return tau::get(n).equals_T(); }
 	static bool is_false(tref n) { return tau::get(n).equals_F(); }

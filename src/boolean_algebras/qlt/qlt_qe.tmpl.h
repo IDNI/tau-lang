@@ -1396,12 +1396,6 @@ tref qlt_test_point_residual(tref var, tref body) {
 		if (in_r) op = qlt_swapped_op<node>(op);
 		return std::pair{ op, other };
 	};
-	auto is_connective = [](size_t op) {
-		return op == tau::wff_and || op == tau::wff_or
-			|| op == tau::wff_neg || op == tau::wff_imply
-			|| op == tau::wff_rimply || op == tau::wff_equiv
-			|| op == tau::wff_xor || op == tau::wff_conditional;
-	};
 	trefs terms;
 	std::function<bool(tref)> scan = [&](tref n) {
 		if (!contains<node>(n, var)) return true;
@@ -1433,11 +1427,6 @@ tref qlt_test_point_residual(tref var, tref body) {
 	for (tref c : mine) if (!scan(c)) return nullptr;
 	// The test point: -inf, a term t, or t+ just above it.
 	enum class at { minus_inf, term, above };
-	auto neg = [](tref a) {
-		if (a == tau::_T()) return tau::_F();
-		if (a == tau::_F()) return tau::_T();
-		return tau::build_wff_neg(a);
-	};
 	auto atom_at = [&](size_t op, tref r, at where, tref t) -> tref {
 		const bool below = op == tau::bf_lt || op == tau::bf_lteq;
 		if (where == at::minus_inf) {
@@ -1472,21 +1461,8 @@ tref qlt_test_point_residual(tref var, tref body) {
 			auto a = read_atom(n);
 			return atom_at(a->first, a->second, where, t);
 		}
-		if (op == tau::wff_neg) return neg(subst(c.first(), where, t));
-		tref a = subst(c.first(), where, t);
-		tref b = subst(c.second(), where, t);
-		if (op == tau::wff_and) return tau::build_wff_and(a, b);
-		if (op == tau::wff_or) return tau::build_wff_or(a, b);
-		if (op == tau::wff_imply) return tau::build_wff_or(neg(a), b);
-		if (op == tau::wff_rimply) return tau::build_wff_or(a, neg(b));
-		if (op == tau::wff_conditional) {
-			tref e = subst(c.third(), where, t);
-			return tau::build_wff_or(tau::build_wff_and(a, b),
-				tau::build_wff_and(neg(a), e));
-		}
-		tref same_truth = tau::build_wff_or(tau::build_wff_and(a, b),
-			tau::build_wff_and(neg(a), neg(b)));
-		return op == tau::wff_equiv ? same_truth : neg(same_truth);
+		return connective_value(op, formula_algebra<node>{},
+			[&](size_t i) { return subst(c.child(i), where, t); });
 	};
 	auto phi_at = [&](at where, tref t) {
 		trefs out;

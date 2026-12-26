@@ -72,19 +72,12 @@ struct str_elimination {
 				return std::nullopt;
 		return t[0].is(tau::bf_eq);
 	}
-	static bool connective(size_t op) {
-		return op == tau::wff_and || op == tau::wff_or || op == tau::wff_neg
-			|| op == tau::wff_imply || op == tau::wff_rimply
-			|| op == tau::wff_equiv || op == tau::wff_xor
-			|| op == tau::wff_conditional;
-	}
-
 	/// Collects T from @p n; false when x occurs in @p n outside an atom.
 	bool scan(tref n, trefs& terms) const {
 		if (!contains<node>(n, var)) return true;
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
-		if (connective(t[0].value.nt)) {
+		if (is_connective(t[0].value.nt)) {
 			for (tref c : t[0].get_children())
 				if (!scan(c, terms)) return false;
 			return true;
@@ -99,37 +92,21 @@ struct str_elimination {
 	}
 
 	static tref truth(bool b) { return b ? tau::_T() : tau::_F(); }
-	static tref neg(tref a) {
-		const auto& t = tau::get(a);
-		if (t.equals_T() || t.equals_F()) return truth(t.equals_F());
-		return tau::build_wff_neg(a);
-	}
 	/// phi[t] for the body @p n that `scan` accepted, or phi[*] when @p t is
 	/// null.
 	tref at(tref n, tref t) const {
 		if (!contains<node>(n, var)) return n;
 		const auto& c = tau::get(n)[0];
 		const size_t op = c.value.nt;
-		if (!connective(op)) {
+		if (!is_connective(op)) {
 			if (const auto r = reflexive(n)) return truth(*r);
 			const auto a = atom(n);
 			if (!t) return truth(!a->first);
 			return a->first ? tau::build_bf_eq(t, a->second)
 				: tau::build_bf_neq(t, a->second);
 		}
-		tref a = at(c.first(), t);
-		if (op == tau::wff_neg) return neg(a);
-		tref b = at(c.second(), t);
-		if (op == tau::wff_and) return tau::build_wff_and(a, b);
-		if (op == tau::wff_or) return tau::build_wff_or(a, b);
-		if (op == tau::wff_imply) return tau::build_wff_or(neg(a), b);
-		if (op == tau::wff_rimply) return tau::build_wff_or(a, neg(b));
-		if (op == tau::wff_conditional)
-			return tau::build_wff_or(tau::build_wff_and(a, b),
-				tau::build_wff_and(neg(a), at(c.third(), t)));
-		tref same = tau::build_wff_or(tau::build_wff_and(a, b),
-			tau::build_wff_and(neg(a), neg(b)));
-		return op == tau::wff_equiv ? same : neg(same);
+		return connective_value(op, formula_algebra<node>{},
+			[&](size_t i) { return at(c.child(i), t); });
 	}
 
 	/// A formula without x equivalent to `ex x body`; nullptr when x occurs
@@ -182,8 +159,8 @@ tref str_eliminate(tref var, tref body) {
 	if (!(ex || all) || !tau::subtree_equals(t[0].first(), var))
 		return e.eliminate(body);
 	if (ex) return e.eliminate(t[0].second());
-	tref r = e.eliminate(elimination::neg(t[0].second()));
-	return r ? elimination::neg(r) : nullptr;
+	tref r = e.eliminate(formula_algebra<node>::neg(t[0].second()));
+	return r ? formula_algebra<node>::neg(r) : nullptr;
 }
 
 /// The truth of the quantified formula str_eliminate reads when it holds, or

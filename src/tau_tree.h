@@ -1727,6 +1727,9 @@ std::string dump_to_str(const rr<node>& rr_);
 // Query free functions (tau_tree_queries.tmpl.h)
 // ---------------------------------------------------------------------------
 
+/** @brief Return `true` if @p nt is a connective of formulas. */
+constexpr bool is_connective(size_t nt);
+
 /** @brief Return `true` if @p n has nonterminal id @p nt. */
 template <NodeType node>
 bool is(tref n, size_t nt);
