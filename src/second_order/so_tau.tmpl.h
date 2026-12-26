@@ -150,6 +150,13 @@ struct function_symbols {
 	}
 };
 
+/// Whether the body uses the variable of this term or formula quantifier.
+template <NodeType node>
+bool uses_binder(const tree<node>& q) {
+	return std::ranges::any_of(get_free_vars<node>(q.second()),
+		[v = q.first()](tref x) { return tree<node>::subtree_equals(x, v); });
+}
+
 /// The translation of one formula, there and back. @p Symbols has the constants
 /// of the algebras and knows what a variable stands for: an element, and besides a
 /// function over one algebra (function_symbols) or an operator between two
@@ -252,12 +259,11 @@ struct translation : Symbols {
 			if constexpr (!functions) return g.var(id_of(c.get()));
 			else {
 				if (c.get_ba_type() != C.type) return leaf(t);
-				for (tref v : trefs(get_free_vars<node>(t))) {
-					const vid x = id_of(v);
-					if (g.vars[x].letters) return at_letters(x);
-					return g.is_fn(x) ? leaf(t) : g.var(x);
-				}
-				return leaf(t); // a constant <:c>, a symbol with a value of its own
+				const auto& vs = get_free_vars<node>(t);
+				if (vs.empty()) return leaf(t); // a constant <:c> with its own value
+				const vid x = id_of(vs.front());
+				if (g.vars[x].letters) return at_letters(x);
+				return g.is_fn(x) ? leaf(t) : g.var(x);
 			}
 		case tau::bf_ref:
 			if constexpr (functions)
@@ -265,16 +271,12 @@ struct translation : Symbols {
 			return leaf(t);
 		case tau::bf_fall: case tau::bf_fex: {
 			const tid u = term(c.second());
-			for (tref v : trefs(get_free_vars<node>(c.second()))) {
-				if (!tau::subtree_equals(v, c.first())) continue;
-				substitution s0, s1;
-				s0.vars[id_of(v)] = g.zero();
-				s1.vars[id_of(v)] = g.one();
-				auto a = op.subst(u, s0), b1 = op.subst(u, s1);
-				if (!a || !b1) return leaf(t);
-				return c.is(tau::bf_fall) ? g.conj(*a, *b1) : g.disj(*a, *b1);
-			}
-			return u;
+			if (!uses_binder<node>(c)) return u;
+			const vid v = id_of(c.first());
+			auto a = op.subst(u, { { { v, g.zero() } }, {} });
+			auto b1 = op.subst(u, { { { v, g.one() } }, {} });
+			if (!a || !b1) return leaf(t);
+			return c.is(tau::bf_fall) ? g.conj(*a, *b1) : g.disj(*a, *b1);
 		}
 		default: return leaf(t);
 		}
@@ -361,16 +363,10 @@ struct translation : Symbols {
 			// the operator is bound by the quantifier over its first variable
 			if constexpr (!functions)
 				if (this->ranges.contains(c.first())) return r();
-			for (tref v : trefs(get_free_vars<node>(c.second())))
-				if (tau::subtree_equals(v, c.first())) {
-					const vid x = id_of(c.first());
-					const fid m = r();
-					return c.is(tau::wff_ex) ? g.ex({ x }, m) : g.all({ x }, m);
-				}
-			// a variable that occurs nowhere says nothing, since no algebra is
-			// empty; one of time occurs, but not as a free variable: such a
-			// block is not read
-			return occurs(c.first(), c.second()) ? opaque(w) : r();
+			// A time variable can occur without being free. Leave its block unread.
+			if (!uses_binder<node>(c)) return occurs(c.first(), c.second()) ? opaque(w) : r();
+			const vid x = id_of(c.first());
+			return g.quant(c.is(tau::wff_ex) ? fk::ex : fk::all, { x }, r());
 		}
 		case tau::bf_eq: case tau::bf_neq: {
 			if (!here()) return opaque(w);
@@ -411,7 +407,7 @@ struct translation : Symbols {
 	}
 	tref back_t(tid t, sid s = 0) {
 		if (auto it = tback.find({ t, s }); it != tback.end()) return it->second;
-		const tnode n = g.t(t);
+		const tnode& n = g.t(t);
 		auto ch = [&](size_t i) { return back_t(n.ch[i], s); };
 		tref r = nullptr;
 		switch (n.k) {
@@ -456,13 +452,13 @@ struct translation : Symbols {
 	}
 	tref back(fid f) {
 		if (auto it = fback.find(f); it != fback.end()) return it->second;
-		const fnode n = g.f(f);
+		const fnode& n = g.f(f);
 		tref r = nullptr;
 		switch (n.k) {
 		case fk::t: r = tau::_T(); break;
 		case fk::f: r = tau::_F(); break;
 		case fk::eq0: case fk::ne0: {
-			const tnode t = g.t(n.a);
+			const tnode& t = g.t(n.a);
 			const sid s = sort(n.a).value_or(0);
 			if (t.k == tk::xr) {
 				const tref a = back_t(t.ch[0], s), b = back_t(t.ch[1], s);
@@ -524,10 +520,7 @@ template <NodeType node>
 tref names_apart(tref n, size_t& names) {
 	using tau = tree<node>;
 	auto rename = [&names](tref x) -> tref {
-		tref v = bound_variable<node>(x);
-		if (!v || std::ranges::none_of(
-			get_free_vars<node>(tau::get(x)[0].second()),
-			[v](tref w) { return tau::subtree_equals(v, w); })) return x;
+		if (!bound_variable<node>(x) || !uses_binder<node>(tau::get(x)[0])) return x;
 		return with_binder_named<node>(x, "b@" + std::to_string(++names));
 	};
 	return post_order<node>(n).apply_unique(rename);
@@ -899,9 +892,7 @@ result<tref> eliminate_in(tref n, size_t& names) {
 	n = names_apart<node>(tau::trim_right_sibling(n), names);
 	// the base types of the functions bound in n
 	std::set<size_t> types;
-	for (tref q : tau::get(n).select_all([](tref x) {
-		return tau::get(x).is(tau::wff_ex) || tau::get(x).is(tau::wff_all); }))
-	{
+	for (tref q : tau::get(n).select_all(is_quantifier<node>)) {
 		tref v = tau::get(q).first();
 		if (application_of<node>(tau::get(q).second(), v))
 			types.insert(tau::get(v).get_ba_type());
@@ -998,10 +989,7 @@ result<tref> eliminate_functions(tref phi) {
 	size_t names = detail::last_name<node>(phi);
 	subtree_unordered_map<node, tref> memo;
 	auto binds_function = [](tref n) {
-		while (tau::get(n).is(tau::wff) && tau::get(n).has_child()
-			&& (tau::get(n)[0].is(tau::wff_ex)
-				|| tau::get(n)[0].is(tau::wff_all)))
-		{
+		while (tau::get(n).is(tau::wff) && is_child_quantifier<node>(n)) {
 			const auto& q = tau::get(n)[0];
 			if (application_of<node>(q.second(), q.first())) return true;
 			n = q.second();
