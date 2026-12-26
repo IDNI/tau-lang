@@ -48,6 +48,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.prefix += e.st.prefix;
 	total.horn += e.st.horn;
 	total.horn_clauses += e.st.horn_clauses;
+	total.inner += e.st.inner;
 	total.fold += e.st.fold;
 	total.opened += e.st.opened;
 	total.flattened += e.st.flattened;
@@ -137,6 +138,7 @@ void print_tally(const char* name, const tally& t) {
 		<< " pinned " << t.st.pinned << " closure " << t.st.closure
 		<< " inequations " << t.st.inequations
 		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " clauses " << t.st.horn_clauses
+		<< " inner " << t.st.inner
 		<< " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
 		<< t.st.coefficients << "\n";
@@ -149,7 +151,7 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
-	o.pinned = o.closure = o.inequations = o.prefix = o.horn = o.horn_clauses = false;
+	o.pinned = o.closure = o.inequations = o.prefix = o.horn = o.horn_clauses = o.inner = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -2082,6 +2084,168 @@ TEST_SUITE("second order") {
 			}
 			REQUIRE(!x.gave_up);
 		}
+	}
+	/// phi, over an atomless algebra, without the elements that leave there:
+	/// all z t(z) = 0 is t(0) | t(1) = 0, also below a free function.
+	fid without_elements(ir& g, fid phi) {
+		ops op(g);
+		horn_eliminator h(g, op);
+		return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (!n.binds()) return g.over(x, self);
+			const fnode& b = g.f(n.ch[0]);
+			if (b.k != (n.k == fk::all ? fk::eq0 : fk::ne0)) return x;
+			tid t = b.a;
+			for (vid z : n.vars) t = g.disj(op.subst_var(t, z, g.zero()),
+				op.subst_var(t, z, g.one()));
+			return g.atom(b.k, t);
+		})(h.run(op.narrowed(phi, ops::scopes::own)));
+	}
+	/// A formula over functions of k arguments and functions of these. With
+	/// @p beside a free function, a free element, a constant and z stand in the terms.
+	fid functions_of_functions(ir& g, generator& r, unsigned k, bool beside) {
+		vids inner, outer;
+		std::vector<std::pair<fk, vid>> prefix;
+		for (int i = r.roll(2, 3); i > 0; --i) {
+			const bool out = outer.empty() && r.chance(55);
+			(out ? outer : inner).push_back(r.function(out ? k + 1 : k));
+			prefix.push_back({ r.chance(50) ? fk::ex : fk::all,
+				out ? outer.back() : inner.back() });
+		}
+		const vid h = r.function(k), y = r.element();
+		const auto atom = [&] {
+			vids zs; // of this atom alone
+			while (zs.size() < k) zs.push_back(r.element());
+			const auto at = each(zs, [&](vid z) { return g.var(z); });
+			std::vector<tid> leaves = each(inner, [&](vid f) { return g.app(f, at); });
+			if (beside) for (tid t : { g.app(h, at), at[0], g.var(y), r.constant() })
+				leaves.push_back(t);
+			if (leaves.empty()) leaves.push_back(g.one());
+			const auto term = [&](auto& self, int depth) -> tid {
+				if (depth <= 0 || r.chance(20)) return r.pick(leaves);
+				const tid a = self(self, depth - 1);
+				if (!outer.empty() && r.chance(45)) {
+					std::vector<tid> args{ a };
+					args.insert(args.end(), at.begin(), at.end());
+					return g.app(outer[0], args);
+				}
+				if (r.chance(25)) return g.neg(a);
+				const tid b = self(self, depth - 1);
+				return r.chance(50) ? g.conj(a, b) : g.xr(a, b);
+			};
+			const tid t = term(term, 3);
+			if (r.chance(50)) std::ranges::reverse(zs); // the order of a binder says nothing
+			return r.chance(60) ? g.all(zs, g.eq0(t)) : g.ex(zs, g.ne0(t));
+		};
+		const auto matrix = [&](auto& self, int depth) -> fid {
+			if (depth <= 0 || r.chance(35)) return atom();
+			const fid a = self(self, depth - 1), b = self(self, depth - 1);
+			return r.chance(50) ? g.conj(a, b) : g.disj(a, b);
+		};
+		fid phi = matrix(matrix, 2);
+		for (const auto& [q, f] : prefix) phi = g.quant(q, { f }, phi);
+		return phi;
+	}
+	TEST_CASE("functions of functions over an atomless algebra") {
+		// The same formula with the rule and without it. An answer without
+		// quantifiers that is right in an atomless algebra is right in every one,
+		// so the two are compared over 2^2.
+		for (const bool beside : { false, true }) {
+			size_t used = 0, compared = 0, values = 0, truths = 0;
+			for (size_t i = 0; i < 400 * rounds(); ++i) {
+				mask_constants c(2, false, true);
+				ir g(c);
+				generator r(g, c.full, 1105 + static_cast<uint32_t>(i) * 7919u);
+				const fid phi = functions_of_functions(g, r, i % 4 ? 1 : 2, beside);
+				INFO("case ", i, ": ", g.str(phi));
+				elimination_options without;
+				without.inner = false;
+				eliminator a(g), b(g, without);
+				const fid x = without_elements(g, a.eliminate_all(phi)),
+					y = without_elements(g, b.eliminate_all(phi));
+				CHECK(a.st.failed == 0);
+				used += a.st.inner > 0;
+				if (!ops(g).bound_in(x).empty() || !ops(g).bound_in(y).empty())
+					continue;
+				++compared;
+				vids free;
+				for (vid v : g.fv(phi)) free.push_back(v);
+				for (vid v : g.fv(x)) CHECK(g.mentions(phi, v));
+				oracle o(g, 2);
+				o.env.resize(g.vars.size());
+				bool same = true;
+				const auto walk = [&](auto& self, size_t j) -> void {
+					if (j < free.size()) {
+						o.any_value(free[j], [&] { self(self, j + 1); return !same; });
+						return;
+					}
+					const bool v = o.eval(x);
+					same = v == o.eval(y);
+					++values;
+					truths += v;
+				};
+				walk(walk, 0);
+				CHECK_FALSE(o.gave_up);
+				CHECK_MESSAGE(same, "into ", g.str(x), " and ", g.str(y));
+			}
+			std::cout << "functions of functions" << (beside ? ", terms beside" : "")
+				<< ": used " << used << ", compared " << compared
+				<< ", true " << truths << " of " << values << "\n";
+			CHECK(used > 100 * rounds());
+			CHECK(compared > 100 * rounds());
+			CHECK(truths * 10 > values);
+			CHECK(truths * 10 < values * 9);
+		}
+	}
+	TEST_CASE("functions of functions: where they are not read as elements") {
+		for (const bool no_atoms : { false, true }) {
+			mask_constants c(1, false, no_atoms);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 2),
+				x = g.new_var("x"), z = g.new_var("z");
+			const tid tz = g.var(z), at = g.app(f, { tz });
+			const auto is = [&](fid phi, bool right) {
+				INFO(g.str(phi), no_atoms ? ", atomless" : "");
+				eliminator e(g);
+				const fid r = without_elements(g, e.eliminate_all(phi));
+				CHECK(e.st.inner == 0);
+				CHECK(r == (right ? g.T() : g.F()));
+			};
+			// every function is constant
+			is(g.all({ f }, g.ex({ x }, g.all({ z }, g.eq(at, g.var(x))))), false);
+			// h(f) = f, or f(0) != 0: applied to something else than z
+			is(g.ex({ h }, g.all({ f }, g.disj(g.ne0(g.app(f, { g.zero() })),
+				g.all({ z }, g.eq(g.app(h, { at, tz }), at))))), true);
+			// some function is neither 0 nor 1
+			if (!no_atoms) is(g.ex({ f }, g.conj(g.ex({ z }, g.ne0(at)),
+				g.ex({ z }, g.ne0(g.neg(at))))), true);
+		}
+	}
+	TEST_CASE("functions of functions: a name that is free and bound is two") {
+		// ex h (all z h(f(z), z) = f(z)' && ex g ex z g(z) != 0), and g is f or not
+		mask_constants c(2, false, true);
+		ir g(c);
+		ops op(g);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 2), z = g.new_var("z");
+		const tid tz = g.var(z), at = g.app(f, { tz });
+		for (const vid b : { f, g.new_fn("g", 1) })
+			CHECK(inner_functions(g, op).read(g.ex({ h }, g.conj(
+				g.all({ z }, g.eq(g.app(h, { at, tz }), g.neg(at))),
+				g.ex({ b }, g.ex({ z }, g.ne0(g.app(b, { tz })))))))
+					.has_value() == (b != f));
+	}
+	TEST_CASE("functions of functions: the new functions have one order") {
+		// ex p, q, x q(p(x), x) != 0: q stands before p in the term
+		mask_constants c(2, false, true);
+		ir g(c);
+		ops op(g);
+		const vid p = g.new_fn("p", 1), q = g.new_fn("q", 2), x = g.new_var("x");
+		const tid tx = g.var(x);
+		const auto r = inner_functions(g, op).read(g.ex({ p, q, x },
+			g.ne0(g.app(q, { g.app(p, { tx }), tx }))));
+		REQUIRE(r);
+		const tnode& outer = g.t(g.f(g.f(*r).ch[0]).a);
+		CHECK(outer.a < g.t(outer.ch[0]).a);
 	}
 	TEST_CASE("a function hidden in a leaf keeps its quantifier") {
 		mask_constants c(1);

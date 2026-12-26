@@ -917,7 +917,8 @@ result<tref> eliminate_in(tref n, size_t& names) {
 			<< ", Horn clauses " << e.st.horn_clauses
 			<< ", fold " << e.st.fold << ", opened "
 			<< e.st.opened << ", coefficients " << e.st.coefficients
-			<< ", decided " << e.st.decided << ", left " << e.st.failed;
+			<< ", decided " << e.st.decided << ", over functions " << e.st.inner
+			<< ", left " << e.st.failed;
 		n = tr.back(psi);
 	}
 	// what sits in a term or an atom that is not read

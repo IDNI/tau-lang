@@ -1078,3 +1078,18 @@ values_closed_under_turning
 two_colours_along_adding_one
 	right T
 	> sat ex f:bf<sbf>[8->1] all x1, x2, x3, x4, x5, x6, x7, x8 f(x1, x2, x3, x4, x5, x6, x7, x8) = f(x1', x2 ^ (x1), x3 ^ (x1 & x2), x4 ^ (x1 & x2 & x3), x5 ^ (x1 & x2 & x3 & x4), x6 ^ (x1 & x2 & x3 & x4 & x5), x7 ^ (x1 & x2 & x3 & x4 & x5 & x6), x8 ^ (x1 & x2 & x3 & x4 & x5 & x6 & x7))'
+
+# With g = 0 the last part says 1 <= 0.
+function_of_functions_that_grows_from_g_to_its_complement
+	right F
+	> sat ex u:bf<bf<sbf>[4->1]>[1->1] (u(0) = 1 && u(1) = 0 && all g:bf<sbf>[4->1] u(g) <= u(g'))
+
+# The functions over sbf have no atoms: half of a coefficient that is not 0 is less.
+functions_over_sbf_have_no_atoms
+	right T
+	> valid all g:bf<sbf>[6->1] (g = 0 || ex h:bf<sbf>[6->1] (h != 0 && h <= g && h != g))
+
+# An element is a constant function only: f(x) = x is none.
+function_that_is_no_element
+	right F
+	> valid all f:bf<sbf>[1->1] ex x:sbf all z:sbf f(z) = x

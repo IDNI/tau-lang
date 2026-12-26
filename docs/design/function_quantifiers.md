@@ -33,6 +33,7 @@ the work is to do better than writing out 2^k elements.
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_closure` | equations whose values follow from each other, `f(x) <= f(step(x))`: no variable opened, no coefficient written |
+| `so_inner` | functions of functions over an atomless algebra: the arguments that all have alike are left out |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
@@ -92,6 +93,17 @@ its own in the pack. It does not fit: whether an algebra is atomless is a consta
 of its C++ type here, and `bf<B>[2->1]` is atomless exactly when B is; and
 `bf<bf<B>[1->1]>[1->1]` would need a C++ type for each depth of nesting. A nested
 function is flattened instead: `F(g)(z)` is a function of the arguments of both.
+
+**Functions of functions are read back as such over an atomless algebra** (`so_inner`).
+Flattened, `all g F(g) <= F(g')` with `g:bf<sbf>[3->1]` gives F four arguments and g eight
+coefficients. When every function has the same variables z at its last places, bound right in
+front of the equation, the formula speaks of elements and functions of the algebra
+`bf<sbf>[3->1]`, and there F has one argument and g is an element. That algebra has no
+atoms, as sbf has none, and the question is asked over sbf itself. Over a finite algebra it
+would need another one with more atoms: the two do not agree there, and the other rules are
+fast enough. An element of sbf that is bound around the equation stops the rule, since it
+stands for the constant functions only. What is free and holds z comes back into the answer,
+which may have no quantifier over it then; if one is left the formula goes the usual way.
 
 **It runs before the push of anti-prenexing, not as a row of its table of
 types.** Anti-prenexing hands a method one clause, after it has split the formula.
@@ -286,10 +298,12 @@ function nothing is written twice, and they leave one by one.
 - Every rule is an equivalence, in every algebra unless the header of
   `so_eliminate.h` says otherwise. Each rule listed there has a flag in
   `elimination_options`, so that a test can run it alone against the oracle.
-- Every binder of the representation introduces variables that no other binder
-  has. Substitution never captures because of this, and only this. Only a variable that a term
-  not read holds may be bound twice, since that term cannot be written with another name, but not
-  inside its own scope. So `lifted` leaves its quantifier in place while another place binds the
+- No binder of the representation stands in the scope of another one of the same variable.
+  Substitution never captures because of this, and only this. Two binders beside each other can
+  share a variable: `all z` goes to both sides of `&&`, and `so_inner` binds one tuple again at
+  every atom. A step that takes binders out of their places gives each its own variable first
+  (`binders_apart`), except a function and one that a term not read holds, which cannot be written
+  with another name. So `lifted` leaves its quantifier in place while another place binds the
   name: free and bound at once, it would send the whole block to its coefficients.
 - A text has no such rule. When `so_link` applies a term, `(fex x f)(t)`, the argument moves
   below the binders in the term, and one whose name t uses gets another name before

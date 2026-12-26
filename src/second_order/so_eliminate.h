@@ -58,6 +58,10 @@
  *   flatten       f(.. h(t) ..) with f and h of the block and nothing bound
  *                 in t: h(t) gets a name.
  *
+ * Before the blocks, a part of the formula with functions of functions, F(g) = h over
+ * an atomless algebra, is asked with the arguments left out that all functions have
+ * alike (so_inner.h).
+ *
  * Every rule is an equivalence in every Boolean algebra unless it says
  * otherwise.
  *
@@ -95,6 +99,7 @@
 
 #include "so_closure.h"
 #include "so_horn.h"
+#include "so_inner.h"
 #include "so_rules.h"
 
 namespace idni::tau_lang::second_order {
@@ -104,7 +109,7 @@ namespace idni::tau_lang::second_order {
 struct elimination_options {
 	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
 		pairs = true, pinned = true, closure = true, inequations = true, prefix = true,
-		horn = true, horn_clauses = true, fold = true, open = true;
+		horn = true, horn_clauses = true, fold = true, open = true, inner = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
 	size_t substitute_max = 3;
@@ -132,7 +137,7 @@ struct elimination_options {
 struct elimination_stats {
 	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, closure = 0, inequations = 0, prefix = 0, horn = 0, horn_clauses = 0,
-		fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0;
+		inner = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0;
 };
 
 struct eliminator {
@@ -267,10 +272,22 @@ private:
 	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
 	// --- the block ---------------------------------------------------------------------
 
+	/// phi, whose functions are elements and functions of an algebra bf[k]<B>, asked
+	/// there; nullopt where they are not, or where the answer cannot be written over B.
+	std::optional<fid> over_functions(fid phi) {
+		const elimination_stats before = st;
+		inner_functions in(g, op);
+		auto r = in.read(phi);
+		if (r) r = in.back(*horn(innermost_first(*r), {}));
+		if (r) ++st.inner;
+		else st = before; // of an answer that is not used
+		return r;
+	}
 	fid innermost_first(fid phi) {
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
 			if (!n.binds()) return g.over(x, self);
+			if (o.inner) if (const auto r = over_functions(x)) return *r;
 			fid body = self(n.ch[0]);
 			vids fs, xs;
 			for (vid v : n.vars) (g.is_fn(v) ? fs : xs).push_back(v);

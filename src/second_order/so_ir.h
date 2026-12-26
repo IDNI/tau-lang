@@ -25,11 +25,11 @@
  * read, with a polarity and its free variables).
  *
  * Invariants: nodes are hash-consed, so equal content is one id; the
- * builders fold constants and units; every binder introduces variables no
- * other binder of the same formula introduces (the translation and the
- * method only ever create fresh variables), so substitution never captures.
- * A variable that a term not read holds is the exception, since it cannot be
- * renamed: it may be bound twice, but not inside its own scope.
+ * builders fold constants and units; no variable is bound inside its own scope
+ * (the translation and the method only ever create fresh variables), so
+ * substitution never captures. Two binders beside each other can share one, and
+ * a step that takes binders out of their places renames them first, except a
+ * function and a variable that a term not read holds, which cannot be renamed.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
