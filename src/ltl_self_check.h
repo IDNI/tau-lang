@@ -14,7 +14,6 @@
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
 #include <algorithm>
-#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -333,20 +332,15 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 } // namespace self_check_detail
 
 /// What a self-check found against a realizable verdict: a clause the trace
-/// violates, a run that stopped before the horizon, or a program that could
-/// not be built. Each is Tau contradicting itself: the verdict promises a
-/// program that keeps the specification, and the program built from it does
-/// not. A time or memory limit the user set, met during the check, is no
-/// finding: the check returns that limit's own error instead. Nor is a
-/// program or a setting the program needs and the user has not set up
-/// (missing_configuration): the check then leaves a warning. Nor is a
-/// program of a conjunction of parts sharing no output, whose verdict the
-/// parts decided, that `run` refuses (unsupported_operation: a program it
-/// cannot express, or a game with no strategy that passes
-/// ltl-verify-strategy) while the program of each part runs and keeps it:
-/// a warning says that `run` refuses the program of the whole.
+/// violates, or a refutation where the verdict promises a program: `run`
+/// answers that none exists, or a step of the program that no value of the
+/// outputs keeps it. Each is Tau contradicting itself. A program or a step
+/// that failed for any other reason (a question left undecided, a strategy
+/// too large to execute, a tool or a setting that is missing) says nothing
+/// against the verdict: the check then leaves a warning, and a time or memory
+/// limit the user set gives that limit's own error.
 struct self_check_finding {
-	/// true: the run stopped at @ref step; false: a clause is violated
+	/// true: the program has no step @ref step; false: a clause is violated
 	bool stopped = false;
 	/// the step the run could not take (a stop only)
 	int_t step = 0;
@@ -355,28 +349,23 @@ struct self_check_finding {
 	std::string text;
 	/// a stop before the first step: the program could not be built
 	bool not_made = false;
-	/// a program not built because `run` refuted the specification (it is
-	/// unsat, or unrealizable): the verdict T is then contradicted, not
-	/// merely unchecked
-	bool refuted = false;
+	/// What became of "the program of that verdict".
+	std::string outcome() const {
+		return !stopped ? "violates the specification when run"
+			: (not_made ? "could not be built"
+				: "could not run step " + std::to_string(step))
+			+ ": " + text;
+	}
 	/// The finding as one sentence, as `ltl_self_check` returns it.
 	std::string message() const {
-		if (!stopped) return text;
-		if (not_made) return "the synthesized program could not be "
-			"built: " + text;
-		return "the synthesized program could not run step "
-			+ std::to_string(step) + ": " + text;
+		return stopped ? "the synthesized program " + outcome() : text;
 	}
 	/// The internal error the finding makes of a realizable verdict: Tau
 	/// contradicts itself, and the user is asked to report it. The error
 	/// names a violated clause by its value (label::value, @ref text).
 	std::string contradiction() const {
-		const std::string what = !stopped
-			? std::string("violates the specification when run")
-			: not_made ? "could not be built: " + text
-			: "could not run step " + std::to_string(step) + ": " + text;
 		return "Tau contradicts itself: it found this specification "
-			"realizable, but the program of that verdict " + what
+			"realizable, but the program of that verdict " + outcome()
 			+ ". Please report this as a bug (self-check, "
 			"--ltl-self-check-steps)";
 	}
@@ -387,7 +376,7 @@ namespace self_check_detail {
 /// Why a step failed, from its report: its last error, which says what
 /// failed, after its first one, which is usually the cause (a value past
 /// the range of a solver, say), when the two differ. Without an error, the
-/// last warning; empty when there is neither.
+/// last warning.
 inline std::string failure_text(const report& rep) {
 	const auto& ns = rep.nodes();
 	std::optional<size_t> first, last;
@@ -400,30 +389,12 @@ inline std::string failure_text(const report& rep) {
 		for (size_t k = ns.size(); k-- > 0; )
 			if (is_warning(ns[k].tag)) return truncate_for_message(
 				rep.format_message(k), 240);
-	if (!last) return {};
+	if (!last) return "no reason was given";
 	std::string out = truncate_for_message(rep.format_message(*last), 240);
 	if (const std::string cause = truncate_for_message(
 		rep.format_message(*first), 240); *first != *last && cause != out)
 			out += " (first error: " + cause + ")";
 	return out;
-}
-
-/// Whether @p rep, the report of a program `run` did not build, says that
-/// `run` refuted the specification: its last error, the error of the call
-/// that refused (the errors of its parts come before it), has code unsat or
-/// says that the specification is unsat or unrealizable. An error before it
-/// (a candidate rejected on the way, whose unsat error was kept) is not
-/// that call's answer, and does not count.
-inline bool refutes_specification(const report& rep) {
-	const auto& ns = rep.nodes();
-	for (size_t k = ns.size(); k-- > 0; ) {
-		if (!is_error(ns[k].tag)) continue;
-		if (ns[k].tag == code::unsat) return true;
-		const std::string text = rep.format_message(k);
-		return text.find("is unsat") != std::string::npos
-			|| text.find("unrealizable") != std::string::npos;
-	}
-	return false;
 }
 
 /// Whether @p rep failed on a limit the user sets: time (an error with a
@@ -442,31 +413,28 @@ bool user_limit_met(const report& rep) {
 }
 
 /// The warning of a check that stopped at @p step, before or during the
-/// run, because the program needs @p what, which is not set up here.
-inline std::string unchecked_for_configuration(int_t step,
-	const std::string& what)
-{
-	std::string why = ": the program of this verdict needs " + what
-		+ ", which is missing or not set up here";
-	// what the nlang oracle lacks: its algebra is defunct, which the
-	// warning says too
-	if (what.rfind("nlang-", 0) == 0)
-		why += "; " + std::string(messages::nlang_defunct);
-	if (step == 0) return "the self-check did not run, so the verdict is "
-		"not checked" + why;
-	return "the self-check stopped at step " + std::to_string(step)
-		+ ", so the verdict is checked on the steps before it only" + why;
-}
-
-/// The warning of a check that stopped at @p step, before or during the
-/// run, because `run` refused a strategy whose encoding is too large to
-/// execute (ltl_executable_max_depth, ltl_executable_max_width), for the
-/// reason @p why (build_too_large).
-inline std::string unchecked_for_size(int_t step, const std::string& why) {
+/// run, for the reason @p why, which shows nothing against the verdict.
+inline std::string unchecked_from(int_t step, const std::string& why) {
 	if (step == 0) return "the self-check did not run, so the verdict is "
 		"not checked: " + why;
 	return "the self-check stopped at step " + std::to_string(step)
 		+ ", so the verdict is checked on the steps before it only: " + why;
+}
+
+/// Why the check ends at @p failed, whose report @p rep refutes nothing: what
+/// the program needs and the user has not set up, else the failure itself.
+inline std::string unchecked_reason(const self_check_finding& failed,
+	const report& rep)
+{
+	const auto what = missing_configuration(rep);
+	if (!what) return "the program of this verdict " + failed.outcome();
+	std::string why = "the program of this verdict needs " + *what
+		+ ", which is missing or not set up here";
+	// what the nlang oracle lacks: its algebra is defunct, which the
+	// warning says too
+	if (what->rfind("nlang-", 0) == 0)
+		why += "; " + std::string(messages::nlang_defunct);
+	return why;
 }
 
 /// The warning of a check that does not run because the formula looks
@@ -476,45 +444,18 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
 	auto counted = [](auto n) {
 		return std::to_string(n) + (n == 1 ? " step" : " steps");
 	};
-	return "the self-check did not run, so the verdict is not checked: the "
-		"formula looks " + counted(lookback) + " back, and the check runs "
-		+ counted(steps) + "; set ltl-self-check-steps above "
-		+ std::to_string(lookback) + " to check it";
+	return unchecked_from(0, "the formula looks " + counted(lookback)
+		+ " back, and the check runs " + counted(steps)
+		+ "; set ltl-self-check-steps above " + std::to_string(lookback)
+		+ " to check it");
 }
 
 /// The warning of a check that does not run because `run` has no program
 /// for a specification that reads a stream at a fixed step before step 0, for the
 /// reason @p why (stream_before_start_message).
 inline std::string unchecked_for_start(const std::string& why) {
-	return "the self-check did not run, so the verdict is not checked: "
-		"`run` has no program for a specification that reads a stream at a fixed "
-		"step before step 0 (" + why + ")";
-}
-
-/// Whether the build that @p rep reports was refused by `run`, as a program
-/// it cannot express or a game with no strategy that passes
-/// ltl-verify-strategy (call_ltlsynt): its last error, the error of the build itself (the
-/// errors of its parts come before it), is code::unsupported_operation.
-inline bool build_unsupported(const report& rep) {
-	std::optional<code> last;
-	for (const auto& n : rep.nodes())
-		if (is_error(n.tag)) last = n.tag;
-	return last == code::unsupported_operation;
-}
-
-/// Why the build or the step that @p rep reports was refused because the
-/// encoding of its strategy is too large to execute
-/// (ltl_executable_max_depth, ltl_executable_max_width): its last error has
-/// code::out_of_range, and @p rep holds the refusal of the encoding
-/// (strategy_refusal_in), whose reason is returned; empty otherwise. Read
-/// from the report alone, so a refusal of another build, or of an encoding
-/// a later one of this build replaced, is not taken for this one.
-inline std::string build_too_large(const report& rep) {
-	std::optional<code> last;
-	for (const auto& n : rep.nodes())
-		if (is_error(n.tag)) last = n.tag;
-	if (last != code::out_of_range) return {};
-	return strategy_refusal_in(rep);
+	return unchecked_from(0, "`run` has no program for a specification that "
+		"reads a stream at a fixed step before step 0 (" + why + ")");
 }
 
 /// Whether the verdict whose report is @p rep was decided part by part, on
@@ -599,39 +540,22 @@ public:
  * read are those of the formula the decision decides
  * (api::realizability_target_of).
  *
- * A run that stops before @p steps steps is a finding of its own: the
- * strategy the verdict promises could not be played on, so the verdict is
- * not confirmed. So is a program that cannot be built at all
- * (`get_interpreter` refuses @p program): a check that cannot start proves
- * nothing. A stopped run used to end the check with nothing found, which
- * let a realizable verdict through whose program `run` cannot execute.
- * One exception: when @p verdict_by_parts says that the verdict was
- * decided part by part, on the parts of the formula that share no output
- * (ltl_output_groups, decided_by_parts), and the program of the whole is
- * refused by `run` (its build ends with code::unsupported_operation: a
- * program it cannot express, or a game with no strategy that passes
- * ltl-verify-strategy), that refusal is no finding by itself: each part is
- * checked on a run of its own program instead, and with no finding in any,
- * a warning says that `run` refuses the program of the whole. A build that fails with any other code, or a verdict the whole
- * formula decided, is a finding as before.
- * The check finds nothing only when the run takes every step and violates
- * no clause, or when the program needs a program or a setting the user has
- * not set up (missing_configuration: a tool this build or installation
- * cannot start, such as ltlsynt missing from PATH or any tool without a
- * process model, or the API key of the nlang oracle), at its build or at a
- * step: the check cannot go on here, which shows nothing against the
- * verdict, and it leaves a warning that names what is missing. A clause the
- * steps taken before already violate is still a finding.
- *
- * A build or a step that fails on a time or memory limit the user set
- * (@ref self_check_detail::user_limit_met), the tree store counting under
- * the memory limit, is no finding: the program was not shown
- * wrong, so the result is an error carrying that limit's own report, unless
- * the steps taken before it already violate a clause.
- * Nor is a program refused because the encoding of its strategy is too
- * large to execute (ltl_executable_max_depth, ltl_executable_max_width,
- * build_too_large): the check does not run, or stops at the step that met
- * it, and a warning names the size.
+ * A program that `run` refutes is a finding: `run` answers that none exists,
+ * or a step of the run has no solution (code::unsat). A build or a step that
+ * fails otherwise shows nothing against the verdict. A time or memory limit
+ * the user set (@ref self_check_detail::user_limit_met), the tree store
+ * counting under the memory limit, is the answer then, with its own error. Any
+ * other failure (what `run` leaves undecided, a program or a setting that is
+ * missing, a strategy too large to execute) ends the check with a warning that
+ * says why, and from which step on the verdict is not checked. A clause the
+ * steps taken before already violate is a finding in each case.
+ * Where @p verdict_by_parts says that the verdict was decided part by part, on
+ * the parts of the formula that share no output (ltl_output_groups,
+ * decided_by_parts), and `run` refuses the program of the whole
+ * (code::unsupported_operation: a program it cannot express, or a game with no
+ * strategy that passes ltl-verify-strategy), each part is checked on a run of
+ * its own program instead, and with no finding in any a warning says that
+ * `run` refuses the program of the whole.
  * A formula that looks back @p steps steps or more is not checked: the
  * clause that reads that far starts after the last step. A warning says so,
  * and the program is not built.
@@ -640,10 +564,8 @@ public:
  * @param program The specification as written; @p fm when null.
  * @param verdict_by_parts Whether the verdict was decided part by part
  * (decided_by_parts).
- * @return The first clause the trace violates, else the run's stop;
- * nullopt when there is neither, when the check stopped for what is not
- * set up, or when it did not run for the lookback or for a read before
- * step 0; an error when a user
+ * @return The first clause the trace violates, else the refutation of the
+ * program or of a step; nullopt when there is neither; an error when a user
  * limit was met.
  */
 template <NodeType node>
@@ -686,19 +608,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// shows none.
 	fixpoint_trace_scope no_trace(false);
 	const inner_question_scope quiet;
-	// the run's report is the check's own business. A program that cannot
-	// be built is a check that cannot start, which proves nothing either:
-	// a stop before the first step.
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
-	// the reason an encoding of this build is refused for its size
-	struct not_executable_scope {
-		not_executable_scope() { ltl_strategy_not_executable.clear(); }
-		~not_executable_scope() { ltl_strategy_not_executable.clear(); }
-		not_executable_scope(const not_executable_scope&) = delete;
-		not_executable_scope& operator=(const not_executable_scope&)
-			= delete;
-	} not_executable;
 	// The formula the decision decides, whose clauses are read on the
 	// trace below. A time constraint keeps a read `x[t-k]` from the steps
 	// before k, so where the formula looks back as far as the check runs, or
@@ -736,66 +647,48 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			"of the verdict has no text of its own to give for it");
 		return r.with_value(std::nullopt);
 	}
+	// the step the run stopped at, and why
+	std::optional<self_check_finding> stop;
+	// the error of a user limit the check met, which ends it
+	report limit;
+	// the warning of a check that ended with nothing found
+	std::string unchecked;
+	auto failed = [&](int_t step, bool not_made, const report& rep) {
+		if (user_limit_met<node>(rep)) {
+			limit.append(report(rep));
+			return;
+		}
+		self_check_finding at{ true, step, failure_text(rep), not_made };
+		if (last_error_code(rep) == code::unsat) stop = std::move(at);
+		else unchecked = unchecked_from(step, unchecked_reason(at, rep));
+	};
+	auto ended = [&]() -> result<std::optional<self_check_finding>> {
+		if (limit.has_error()) {
+			r.report().append(std::move(limit));
+			return std::move(r);
+		}
+		if (!unchecked.empty()) r.warning(unchecked);
+		return r.with_value(std::move(stop));
+	};
 	auto interp = compiled_program_set
 		? interpreter_from_formula<node>(fm, memory_only.options, true)
 		: interpreter_from_spec<node>(run_spec, memory_only.options, true);
 	if (!interp.has_value()) {
-		// a user limit met while the program was built shows nothing
-		// against the verdict: the limit's own error is the answer
-		if (user_limit_met<node>(interp.report())) {
-			r.merge(std::move(interp));
-			return r;
-		}
-		// a program or a setting the program needs that the user has not
-		// set up: the check cannot run, which shows nothing against the
-		// verdict
-		if (auto what = missing_configuration(interp.report())) {
-			r.warning(unchecked_for_configuration(0, *what));
-			return r.with_value(std::nullopt);
-		}
-		// a strategy whose encoding is too large to execute
-		// (ltl_executable_max_depth, ltl_executable_max_width): `run` refuses it with its size
-		// rather than overflow the stack, which shows nothing against
-		// the verdict either
-		if (const std::string why = build_too_large(interp.report());
-			!why.empty())
-		{
-			r.warning(unchecked_for_size(0, why));
-			return r.with_value(std::nullopt);
-		}
-		self_check_finding not_made{ true, 0,
-			failure_text(interp.report()) };
-		// `run` refutes the specification with its own final error: of
-		// code unsat (a refusal without a verdict leaves none), or saying
-		// that it is unsat or unrealizable
-		not_made.refuted = refutes_specification(interp.report());
-		if (not_made.text.empty()) not_made.text = "no reason was given";
-		not_made.not_made = true;
+		failed(0, true, interp.report());
 		// Parts that share no output are realizable each for itself
 		// exactly when their conjunction is, and the verdict decides them
 		// so (ltl_output_groups): a part with no game operator by the Tau
 		// fixpoints, which read nodes the game does not, such as a data
 		// quantifier over a fixed step. `run` plays such a part inside a
 		// game part (make_interpreter), whose program may then be refused
-		// where the program of each part is not. Each part is then
-		// checked on a run of its own program: a finding of a part is the
-		// finding, and with none the verdict stands, with a warning that
-		// `run` cannot build the program of the whole.
-		// Only a program `run` refuses (unsupported_operation, the code of
-		// the build's own error, its last) of a verdict the parts decided
-		// (decided_by_parts): one it cannot express, or one whose game as
-		// a whole has no strategy that passes ltl-verify-strategy
-		// (call_ltlsynt), while each part's own does. A refusal for
-		// another reason, such as a game shown unrealizable or an internal
-		// error, and a verdict the whole formula decided as one game, stay
-		// a finding.
+		// where the program of each part is not.
 		static thread_local bool checking_parts = false;
 		const trefs parts = verdict_by_parts && !checking_parts
-			&& !compiled_program_set && keep_target
-			&& build_unsupported(interp.report())
+			&& !compiled_program_set && keep_target && !limit.has_error()
+			&& last_error_code(interp.report()) == code::unsupported_operation
 			&& realizability_has_game_operators<node>(keep_target->get())
 				? ltl_output_groups<node>(keep_target->get()) : trefs{};
-		if (parts.size() < 2) return r.with_value(std::move(not_made));
+		if (parts.size() < 2) return ended();
 		struct parts_scope {
 			parts_scope() { checking_parts = true; }
 			~parts_scope() { checking_parts = false; }
@@ -810,7 +703,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			if (*of_part) return r.with_value(std::move(*of_part));
 		}
 		r.warning("`run` refuses the program of the whole specification ("
-			+ not_made.text + "); its "
+			+ failure_text(interp.report()) + "); its "
 			+ std::to_string(parts.size()) + " parts, which share no "
 			"output, were each checked on a run of their own program");
 		return r.with_value(std::nullopt);
@@ -940,35 +833,13 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				return mid[(drawn >> 2) % mid.size()]->get();
 		return one ? tau::_1(type) : tau::_0(type);
 	};
-	// the step the run stopped at, and why
-	std::optional<self_check_finding> stop;
-	// the error of a user limit the run met, which ends it with no finding
-	report limit;
-	// the step that needed what the user has not set up, and its name,
-	// which end the run with no finding
-	std::optional<std::pair<int_t, std::string>> unset;
-	// the step at which `run` refused a strategy whose encoding is too
-	// large to execute (a revision or a reset encodes one), and why: no
-	// finding either
-	std::optional<std::pair<int_t, std::string>> too_large;
-	auto stop_at = [&stop](int_t step, std::string why) {
-		if (why.empty()) why = "the step gave no reason";
-		stop = self_check_finding{ true, step, std::move(why) };
-	};
 	for (size_t k = 0; k < steps; ++k) {
 		// the trees held here cannot survive a sweep, so the store only
 		// grows: it counts under the memory limit of the command, which
 		// stops the check as any work, with that limit's own error
 		auto needed = api<node>::get_inputs_for_step(i);
 		if (!needed.has_value()) {
-			if (user_limit_met<node>(needed.report()))
-				limit.append(std::move(needed.report()));
-			else if (auto what = missing_configuration(needed.report()))
-				unset.emplace(i.time_point, std::move(*what));
-			else if (std::string why = build_too_large(needed.report());
-				!why.empty())
-					too_large.emplace(i.time_point, std::move(why));
-			else stop_at(i.time_point, failure_text(needed.report()));
+			failed(i.time_point, false, needed.report());
 			break;
 		}
 		assignment<node> values;
@@ -1002,18 +873,12 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
 		if (!stepped.has_value()) {
-			if (user_limit_met<node>(stepped.report()))
-				limit.append(std::move(stepped.report()));
-			else if (auto what = missing_configuration(stepped.report()))
-				unset.emplace(now, std::move(*what));
-			else if (std::string why = build_too_large(stepped.report());
-				!why.empty())
-					too_large.emplace(now, std::move(why));
-			else stop_at(now, failure_text(stepped.report()));
+			failed(now, false, stepped.report());
 			break;
 		}
 		if (!stepped.value().first) {
-			stop_at(now, "the step gave no outputs");
+			stop = self_check_finding{ true, now,
+				"the step gave no outputs" };
 			break;
 		}
 		for (const auto& [out, val] : *stepped.value().first) {
@@ -1037,28 +902,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		}
 		tr.length = now + 1;
 	}
-	// a stop is reported after the clauses: a clause the steps taken
-	// already violate is the stronger finding. A user limit the run met
-	// is no finding: its error is the answer. Nor is what the user has not
-	// set up: a warning says so.
-	auto stop_or_limit = [&]() -> result<std::optional<self_check_finding>> {
-		if (limit.has_error()) {
-			r.report().append(std::move(limit));
-			return std::move(r);
-		}
-		if (unset) {
-			r.warning(unchecked_for_configuration(unset->first,
-				unset->second));
-			return r.with_value(std::nullopt);
-		}
-		if (too_large) {
-			r.warning(unchecked_for_size(too_large->first,
-				too_large->second));
-			return r.with_value(std::nullopt);
-		}
-		return r.with_value(std::move(stop));
-	};
-	if (tr.length == 0) return stop_or_limit();
+	// What ended the run is said after the clauses: a clause the steps taken
+	// already violate is the stronger finding.
+	if (tr.length == 0) return ended();
 	// An input the strategy never read leaves its outputs as they are for
 	// any value of it, so it is drawn here; a clause over it is then read
 	// like the others instead of staying open.
@@ -1076,7 +922,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		// a user limit met here is no finding either
 		if (user_limit_met<node>(target.report()) || limit.has_error()) {
 			limit.append(std::move(target.report()));
-			return stop_or_limit();
+			return ended();
 		}
 		r.merge(std::move(target));
 		return r;
@@ -1085,7 +931,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	tref spec = keep_target ? keep_target->get() : nullptr;
 	if (spec && tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
-	if (!spec) return stop_or_limit();
+	if (!spec) return ended();
 	// The run chose one value for each uninterpreted constant, and a
 	// comparison is read with it (eval_step). Left free, a constant was
 	// chosen anew in every comparison: `0 = <:c>` passed as satisfiable
@@ -1112,7 +958,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			+ std::to_string(tr.length) + " steps violates "
 			+ truncate_for_message(TAU_TO_STR(c)) });
 	counted();
-	return stop_or_limit();
+	return ended();
 }
 
 /**
@@ -1150,31 +996,13 @@ bool self_check_applies(tref fm) {
  * @brief @p verdict, an answer to "is @p fm realizable?", checked when it is
  * T: @ref ltl_self_check_finding runs the program `run` makes of
  * @p program (the specification as written; @p fm when null) and reads
- * @p fm's clauses on the trace. A violated clause, a run that stops before
- * its last step, or a program that cannot be built turns T into an internal
- * error: Tau contradicts itself (@ref self_check_finding::contradiction). A
- * time or memory limit the user set, met during the check, gives that
- * limit's own error. A program or a setting the program needs and the user
- * has not set up (missing_configuration) leaves the verdict as it is, with a
- * warning that it was not checked and why.
- *
- * A T that is the satisfiability of a specification reading no input,
- * taken because the LTL pipeline gave no verdict, rests on no strategy, and
- * `run` may have none to play (a data quantifier under a temporal
- * operator). @p by_satisfiability, asked only when the program of a T
- * cannot be built, says whether the T is such a one; its error (a user
- * limit met while asking) is the answer. A program that cannot
- * be built is then no finding: the verdict stands, with a warning that it
- * was not checked. A run that stops or breaks a clause still is one, and so
- * is a program that `run` does not build because it refutes the
- * specification (unsat, unrealizable): that contradicts the T.
- *
- * A second program that cannot be built is no contradiction: that of a verdict
- * decided part by part, on the parts of @p fm that share no output
- * (decided_by_parts), which `run` refuses (code::unsupported_operation).
- * The program of each part is then run instead, and with no finding in any
- * the T stands, with a warning that `run` refuses the program of the whole
- * (ltl_self_check_finding).
+ * @p fm's clauses on the trace. A violated clause, a step without a solution, or
+ * `run` answering that no program exists turns T into an internal error: Tau
+ * contradicts itself (@ref self_check_finding::contradiction). A time or
+ * memory limit the user set, met during the check, gives that limit's own
+ * error. Anything else that keeps the program from being built or from taking
+ * a step leaves the verdict as it is, with a warning that it was not checked
+ * and why: a question `run` leaves undecided contradicts no answer.
  *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes and `sat`. So `sat` and `realizable` take the same check.
@@ -1187,8 +1015,7 @@ bool self_check_applies(tref fm) {
  */
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
-	result<bool>&& verdict,
-	const std::function<result<bool>()>& by_satisfiability)
+	result<bool>&& verdict)
 {
 	if (!verdict.has_value() || !verdict.value()
 		|| !self_check_applies<node>(fm))
@@ -1217,35 +1044,6 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	sc.close();
 	// a user limit met in the check: its own error
 	if (!found) return r;
-	// A finding is Tau contradicting itself: the program the verdict
-	// promises breaks the specification, stops before the horizon, or
-	// cannot be built (but for the program of the whole of a verdict the
-	// parts decided, ltl_self_check_finding). There is no verdict to give,
-	// and the user is asked to report it.
-	auto taken_from_sat = [&by_satisfiability] {
-		// asking may decide again: its trace and output, a
-		// counter-strategy included, are not the verdict's
-		fixpoint_trace_scope no_trace(false);
-		const inner_question_scope quiet;
-		return by_satisfiability();
-	};
-	if (*found && (*found)->not_made && !(*found)->refuted
-		&& by_satisfiability)
-	{
-		auto from_sat = taken_from_sat();
-		// a user limit met while asking: its own error
-		if (!from_sat.has_value()) {
-			r.merge(std::move(from_sat));
-			return pass_on_no_verdict(r);
-		}
-		if (from_sat.value()) {
-			r.warning("the self-check did not run, so the verdict is "
-				"not checked: the verdict is the satisfiability of a "
-				"specification that reads no input, and `run` has no "
-				"program for it (" + (*found)->text + ")");
-			return r.with_assert_check_value(true);
-		}
-	}
 	if (*found && (*found)->stopped)
 		return r.with_error(code::internal_error,
 			(*found)->contradiction());

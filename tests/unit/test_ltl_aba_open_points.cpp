@@ -1296,17 +1296,15 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(after == 0);
 	}
 
-	// A self-check that cannot start proves nothing. The stub answers the
-	// first two ltlsynt calls, enough for the verdict (the game the capped
-	// data game reads on codes alone, and the strategy of the abstraction),
-	// and refuses every later one, so the program the check makes has no
-	// strategy ("no strategy was synthesised"): Tau contradicts itself, and
-	// realizable is an internal error saying the program could not be
-	// built. Before, the check found
-	// nothing and the verdict was T. o121 is typed here only: a stream's
-	// type holds for the whole process.
-	TEST_CASE("realizable is an internal error when its check cannot build "
-		"the program" * doctest::skip(!ltlsynt_available()))
+	// A self-check that cannot start says nothing against the verdict. The
+	// stub answers the first two ltlsynt calls, enough for the verdict (the
+	// game the capped data game reads on codes alone, and the strategy of the
+	// abstraction), and refuses every later one, so the program the check makes
+	// has no strategy ("no strategy was synthesised"): the T stands, and a
+	// warning says that it is not checked and why. o121 is typed here only:
+	// a stream's type holds for the whole process.
+	TEST_CASE("a T stands unchecked when ltlsynt fails while its program is "
+		"built" * doctest::skip(!ltlsynt_available()))
 	{
 		const char* refusing_after_two =
 			"#!/bin/sh\n"
@@ -1326,11 +1324,12 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		INFO(text);
 		const auto calls = read_lines(stubs.file("count"));
 		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
-		CHECK_FALSE(rz.has_value());
-		CHECK(report_has_code(rz.report(), code::internal_error));
-		CHECK(text.find("Tau contradicts itself: it found this "
-			"specification realizable, but the program of that verdict "
-			"could not be built: ") != std::string::npos);
+		REQUIRE(rz.has_value());
+		CHECK(rz.value());
+		CHECK(text.find("the self-check did not run, so the verdict is not "
+			"checked: the program of this verdict could not be built: ")
+			!= std::string::npos);
+		CHECK(text.find("contradicts itself") == std::string::npos);
 	}
 
 	// A time limit the user set, met while the check builds its program,

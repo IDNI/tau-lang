@@ -165,7 +165,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 # command text used to name by hand.
 add_raw_repl_test(realizable-data_game_no_game_stays_in_the_report
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T"
+	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*the self-check did not run, so the verdict is not checked: the program of this verdict could not be built: [^\n]*\n.*%1: T"
 	FAIL_REGEX "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 

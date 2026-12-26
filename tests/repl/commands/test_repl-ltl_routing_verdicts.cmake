@@ -165,7 +165,7 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 set(_qlt_stub_env "TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
 set(_qlt_stub_fail "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped")
 set(_qlt_stub_sat_fail "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped")
-set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T")
+set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: the program of this verdict could not be built: [^\n]*\n.*%1: T")
 add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
 	"internal error: ltlsynt exited without a verdict\n.*${_qlt_stub_sat_unchecked}"

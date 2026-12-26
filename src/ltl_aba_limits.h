@@ -47,16 +47,10 @@ inline size_t ltl_max_refinement_rounds_param = 0;
 /**
  * @brief Steps of the run that checks a realizable verdict, whichever
  * procedure gave it (checked_realizable_verdict): a clause the run of the
- * program `run` makes violates, a run that stops before its last step, or a
- * program that cannot be built turns the verdict into an internal error,
- * unless what stopped it is a program or setting that is missing
- * (missing_configuration) or a strategy whose encoding is too large to
- * execute (ltl_executable_max_depth, ltl_executable_max_width): the verdict
- * then stands, with a warning, before the run or at the step that met it.
- * So it does when the parts that share no output decided the verdict and `run`
- * refuses the program of the whole (unsupported_operation), while
- * a run of the program of each part finds nothing. A formula that looks
- * back as many steps or more is not checked, with a warning.
+ * program `run` makes violates, a step without a solution, or `run` answering
+ * that no program exists turns the verdict into an internal error. Where the
+ * program cannot be built or take a step for another reason, or the formula
+ * looks back as many steps or more, the verdict stands, with a warning.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no

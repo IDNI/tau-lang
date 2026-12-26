@@ -338,12 +338,11 @@ struct api {
 	/**
 	 * @brief Steps of the run that checks a realizable or satisfiable
 	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
-	 * a run that stops before its last step, or a program that cannot be
-	 * built makes the answer an internal error (Tau contradicts itself); a
-	 * time or memory limit met during the check gives its own error, and a
-	 * program or setting it needs that is missing leaves the verdict
-	 * unchecked, with a warning. 0 = no check, the default (the tests run
-	 * with 64).
+	 * a step without a solution, or `run` answering that no program exists
+	 * makes the answer an internal error (Tau contradicts itself); a time
+	 * or memory limit met during the check gives its own error, and
+	 * anything else that ends the check leaves the verdict unchecked, with
+	 * a warning. 0 = no check, the default (the tests run with 64).
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**

@@ -75,14 +75,12 @@ const option_set tau_core_option_set{ {
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
-		"satisfiable verdict; a violated clause, a run that stops before "
-		"them, or a program that cannot be built is an internal error, "
-		"but for a verdict decided on the parts that share no output, "
-		"whose whole program run refuses: then the program of "
-		"each part is run, and the verdict stands with a warning; "
-		"a formula that looks back as many steps or more is not checked, "
-		"with a warning (0 = no check, the default; the tests run "
-		"with 64)" },
+		"satisfiable verdict; a violated clause, a step without a "
+		"solution, or run answering that there is no program is an "
+		"internal error; where the program cannot be built for another "
+		"reason, or the formula looks back as many steps or more, the "
+		"verdict stands unchecked, with a warning (0 = no check, the "
+		"default; the tests run with 64)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },

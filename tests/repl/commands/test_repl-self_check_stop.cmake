@@ -1,10 +1,10 @@
 #
 # The self-check of a realizable verdict (--ltl-self-check-steps) runs the
 # synthesized program on generated inputs. A run that stops before the
-# horizon is no pass: the program the verdict promises could not be played
-# on. Tau then contradicts itself, so the answer is an internal error that
-# names the step and the reason and asks for a bug report. There is no
-# UNKNOWN: the only limits are the time and memory the user sets. Before,
+# horizon is no pass. A step without a solution is Tau contradicting itself:
+# an internal error that names the step and the reason and asks for a bug
+# report. A stop for another reason leaves the verdict standing, with a
+# warning, on which every case fails that does not expect it. Before,
 # the check read the clauses over the steps taken, found none violated, and
 # the verdict stayed T while `run` of the same specification stopped.
 #

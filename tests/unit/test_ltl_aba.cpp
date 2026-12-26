@@ -6832,10 +6832,8 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		CHECK(ltl_strategy_not_executable == "the strategy of 150 states "
 			"encodes into a formula with a conjunction or disjunction of "
 			"more than 64 operands before its normalization");
-		// the refusal is read from the report, as the self-check reads it
+		// the refusal is read from the report, as `run` reads it
 		CHECK(strategy_refusal_in(wide.report())
-			== ltl_strategy_not_executable);
-		CHECK(self_check_detail::build_too_large(wide.report())
 			== ltl_strategy_not_executable);
 		ltl_strategy_not_executable.clear();
 	}
@@ -6890,42 +6888,23 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		CHECK(ltl_strategy_not_executable.empty());
 	}
 
-	// The self-check reads a refusal for size from the report of the build
-	// or of the step: the latest error has code out_of_range and the
-	// refusal is in the report. Another error, or a refusal followed by an
-	// error of another code, is not one.
-	TEST_CASE("build_too_large tells a refusal for size from other errors") {
+	// Only a refutation contradicts a verdict. A strategy too large to
+	// execute, named by the last error of the build, leaves it unchecked.
+	TEST_CASE("a refusal for size leaves the verdict unchecked") {
 		namespace sc = self_check_detail;
-		const std::string why = "the strategy of 9 states encodes into a "
-			"formula more than 2048 nodes deep in a warm-up step";
 		report refused;
-		refused.error(code::out_of_range, why + "; it is too large to "
-			"execute");
-		CHECK(sc::build_too_large(refused) == why);
-		// as `run` wraps it: a later error of the same code
-		report wrapped;
-		wrapped.error(code::out_of_range, "Tau specification is not "
-			"executable: " + why + "; it is too large to execute");
-		CHECK(sc::build_too_large(wrapped) == why);
-		// an out_of_range error that is no refusal for size
-		report other;
-		other.error(code::out_of_range, "an edge goes to state 5 of 2");
-		CHECK(sc::build_too_large(other).empty());
-		// a refusal the build went past, failing for another reason
-		report past;
-		past.error(code::out_of_range, why + "; it is too large to "
-			"execute");
-		past.error(code::internal_error, "something else failed");
-		CHECK(sc::build_too_large(past).empty());
-		// the reason a thread-local holds does not count, only the report
-		ltl_strategy_not_executable = why;
-		CHECK(sc::build_too_large(other).empty());
-		ltl_strategy_not_executable.clear();
-		CHECK(sc::unchecked_for_size(0, why) == "the self-check did not "
-			"run, so the verdict is not checked: " + why);
-		CHECK(sc::unchecked_for_size(3, why) == "the self-check stopped at "
-			"step 3, so the verdict is checked on the steps before it "
-			"only: " + why);
+		refused.error(code::out_of_range, "Tau specification is not "
+			"executable: the strategy of 9 states encodes into a formula "
+			"more than 2048 nodes deep in a warm-up step; it is too large "
+			"to execute");
+		CHECK(last_error_code(refused) != code::unsat);
+		const std::string why = sc::unchecked_reason({ true, 3,
+			sc::failure_text(refused), false }, refused);
+		CHECK(sc::unchecked_from(3, why).starts_with("the self-check "
+			"stopped at step 3, so the verdict is checked on the steps "
+			"before it only: the program of this verdict could not run "
+			"step 3: "));
+		CHECK(why.find("the strategy of 9 states") != std::string::npos);
 	}
 
 	TEST_CASE("a formula of an encoding is refused for its depth or for the "

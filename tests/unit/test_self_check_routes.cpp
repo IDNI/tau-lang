@@ -87,11 +87,9 @@ TEST_SUITE("self-check of every route") {
 		CHECK(self_checked(r.report()));
 	}
 
-	// A T is checked on the program `run` makes, and the two agree: either
-	// both have an answer, or the check fails as `run` does. The bitvector
-	// quantifier under F is one proposition of the skeleton, so the LTL
-	// pipeline decides it; before it had none, satisfiability gave T, and
-	// `run` refused the formula.
+	// A T is checked on the program `run` makes. The bitvector quantifier
+	// under F is one proposition of the skeleton, so the LTL pipeline
+	// decides it and `run` has its program.
 	TEST_CASE("the sat fallback agrees with run") {
 		const std::string text =
 			"F(all x:bv[8] (o147[t]:bv[8] * x = {0}:bv[8]))";
@@ -101,12 +99,9 @@ TEST_SUITE("self-check of every route") {
 		INFO(report_of(r.report()));
 		auto program = api<node_t>::get_interpreter(text + ".");
 		INFO(report_of(program.report()));
-		CHECK(r.has_value() == program.has_value());
-		if (!r.has_value()) CHECK(report_of(r.report()).find(
-			"Tau contradicts itself: it found this specification "
-			"realizable, but the program of that verdict could not be "
-			"built") != std::string::npos);
-		else CHECK(r.value());
+		CHECK(program.has_value());
+		REQUIRE(r.has_value());
+		CHECK(r.value());
 	}
 
 	// An input-free formula with a quantifier over an uninterpreted
@@ -152,8 +147,8 @@ TEST_SUITE("self-check of every route") {
 		auto fm = api<node_t>::get_formula(text);
 		REQUIRE(fm.has_value());
 		const std::string unchecked = "the self-check did not run, so the "
-			"verdict is not checked: the verdict is the satisfiability of "
-			"a specification that reads no input";
+			"verdict is not checked: the program of this verdict could not "
+			"be built: ";
 		for (const bool realizable : { true, false }) {
 			CAPTURE(realizable);
 			auto r = realizable ? api<node_t>::realizable(fm.value())
@@ -167,11 +162,9 @@ TEST_SUITE("self-check of every route") {
 		}
 	}
 
-	// A T that `run` refutes is contradicted, not merely unchecked, even
-	// when it is taken from the satisfiability of an input-free formula:
-	// the program is not built because the specification is unsat, and the
-	// answer is the internal error of the check. Whether the T is taken
-	// from sat is then not asked. The formula is unsat (o148 is 1 at every
+	// A T that `run` refutes is contradicted, not merely unchecked: the
+	// program is not built because the specification is unsat, and the
+	// answer is the internal error of the check. The formula is unsat (o148 is 1 at every
 	// step from step 1 on and 0 at every step before one: written forward,
 	// as every statement starts at step 0), and the T is forged.
 	TEST_CASE("a T that run refutes stays an internal error") {
@@ -183,14 +176,9 @@ TEST_SUITE("self-check of every route") {
 		const std::string refusal = report_of(program.report());
 		INFO(refusal);
 		REQUIRE_FALSE(program.has_value());
-		REQUIRE(self_check_detail::refutes_specification(
-			program.report()));
-		bool asked = false;
+		REQUIRE(last_error_code(program.report()) == code::unsat);
 		auto r = checked_realizable_verdict<node_t>(nullptr, fm.value(),
-			result<bool>(true), [&asked] {
-				asked = true;
-				return result<bool>(true);
-			});
+			result<bool>(true));
 		INFO(report_of(r.report()));
 		CHECK_FALSE(r.has_value());
 		CHECK(report_has_code(r.report(), code::internal_error));
@@ -199,7 +187,6 @@ TEST_SUITE("self-check of every route") {
 			"that verdict could not be built") != std::string::npos);
 		CHECK(report_of(r.report()).find("the self-check did not run")
 			== std::string::npos);
-		CHECK_FALSE(asked);
 	}
 
 	// Controls, the same before and after: an F runs no check, nor does a
@@ -231,15 +218,11 @@ TEST_SUITE("self-check of every route") {
 		CHECK_FALSE(self_checked(off.report()));
 	}
 
-	// ltl_self_check gives a finding as one sentence. `run` builds no
-	// program for a data quantifier over sbf, whose values are not listed,
-	// with a `sometimes` in its scope under G: no exchange moves it, and the
-	// skeleton has no proposition for it.
-	TEST_CASE("ltl_self_check names a program that cannot be built"
-		* doctest::skip(!ltlsynt_available()))
-	{
+	// ltl_self_check gives a finding as one sentence. `run` refutes the
+	// formula: o151 is 1 from step 1 on and 0 at every step before one.
+	TEST_CASE("ltl_self_check names a program that cannot be built") {
 		auto fm = api<node_t>::get_formula(
-			"G(all x:sbf F(o151[t]:sbf = x))");
+			"G(o151[t+1]:bv[1] = 1 && o151[t]:bv[1] = 0)");
 		REQUIRE(fm.has_value());
 		auto found = ltl_self_check<node_t>(fm.value(), 4);
 		INFO(report_of(found.report()));
@@ -247,6 +230,27 @@ TEST_SUITE("self-check of every route") {
 		REQUIRE(found.value().has_value());
 		CHECK(found.value()->starts_with(
 			"the synthesized program could not be built: "));
+	}
+
+	// `run` decides neither way for a data quantifier over sbf, whose values
+	// are not listed, with a `sometimes` in its scope under G: no exchange
+	// moves it, and the skeleton has no proposition for it. An undecided
+	// question contradicts no verdict: a T of it stands, unchecked, and the
+	// warning gives the reason.
+	TEST_CASE("a program that run leaves undecided contradicts nothing") {
+		auto fm = api<node_t>::get_formula(
+			"G(all x:sbf F(o155[t]:sbf = x))");
+		REQUIRE(fm.has_value());
+		auto r = checked_realizable_verdict<node_t>(nullptr, fm.value(),
+			result<bool>(true));
+		const std::string rep = report_of(r.report());
+		INFO(rep);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(rep.find("the self-check did not run, so the verdict is not "
+			"checked: the program of this verdict could not be built: ")
+			!= std::string::npos);
+		CHECK(rep.find("contradicts itself") == std::string::npos);
 	}
 
 	// Under a cap of 16 nodes on the data game (a hook of the tests) the

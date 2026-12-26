@@ -2003,20 +2003,11 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// Every realizable verdict, whichever route below gives it, is
 		// checked on a run of the program `run` makes of the specification
 		// as written (checked_realizable_verdict), whose clauses are read
-		// as prepared: a violated clause, a run that stops before the
-		// horizon, or a program that cannot be built makes it an internal
-		// error, Tau contradicting itself. The run reads infinite traces,
-		// so a verdict over finite ones is not checked.
-		// by_satisfiability: the verdict is the satisfiability of an
-		// input-free formula the LTL pipeline gave no verdict for (by_sat)
-		auto checked = [&, written = fm](result<bool>&& verdict,
-			bool by_satisfiability = false) -> result<bool>
-		{
+		// as prepared. The run reads infinite traces, so a verdict over
+		// finite ones is not checked.
+		auto checked = [&, written = fm](result<bool>&& verdict) {
 			return adopt(checked_realizable_verdict<node>(written, fm,
-				std::move(verdict), by_satisfiability
-					? std::function<result<bool>()>(
-						[] { return result<bool>(true); })
-					: std::function<result<bool>()>()));
+				std::move(verdict)));
 		};
 		// A verdict that satisfiability gives: an F means no trace
 		// satisfies the formula, so any inputs win for the environment,
@@ -2143,7 +2134,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// realizability procedure directly.
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict))
-				return checked(by_satisfiability(*v), true);
+				return checked(by_satisfiability(*v));
 			keep_sat(verdict);
 			return checked(no_input_loss(std::move(verdict)));
 		} else if (is_formula(fm) && sat_once().has_value()
@@ -2169,7 +2160,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// construction for.
 		auto verdict = pipeline();
 		if (auto v = by_sat(verdict))
-			return checked(by_satisfiability(*v), true);
+			return checked(by_satisfiability(*v));
 		keep_sat(verdict);
 		return checked(no_input_loss(std::move(verdict)));
 	});
@@ -2633,37 +2624,8 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
-		auto verdict = sat_prepared(fm);
-		// With no input stream the satisfiability is the realizability,
-		// and realizable takes it from sat when the LTL pipeline gives no
-		// verdict. Such a T, which `run` has no program for, stands with
-		// a warning, as it does there. Whether the pipeline gives one is
-		// asked only when the program of a T cannot be built: a T the
-		// pipeline gives is checked as realizable checks it.
-		auto pipeline_gives_no_verdict = [fm]() -> result<bool> {
-			if (atom_has_any_input<node>(fm) || !is_formula(fm))
-					return result<bool>(false);
-			auto target = realizability_target_of(fm);
-			if (!target.has_value() || !target.value())
-				return result<bool>(false);
-			auto pipeline = is_ltl_aba_realizable<node>(
-				target.value(), 0, false);
-			// A limit of the user's met while asking is that limit:
-			// the command's limit when it is reached, else (a bounded
-			// call's timeout) the pipeline's own error, as the
-			// self-check answers a limit met in it.
-			if (!pipeline.has_value()
-				&& self_check_detail::user_limit_met<node>(
-					pipeline.report())) {
-				check_limits();
-				result<bool> limit;
-				limit.merge(std::move(pipeline));
-				return pass_on_no_verdict(limit);
-			}
-			return result<bool>(!pipeline.has_value());
-		};
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
-			std::move(verdict), pipeline_gives_no_verdict));
+			sat_prepared(fm)));
 		return r.with_assert_check_value(v);
 	});
 	if (final_verdict.has_value() && final_verdict.value())

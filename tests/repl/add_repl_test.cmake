@@ -7,6 +7,11 @@ include("${CMAKE_CURRENT_LIST_DIR}/tau_repl_open.cmake")
 string(ASCII 27 _tau_repl_esc)
 set(TAU_REPL_DEFAULT_FAIL_REGEX "Error|${_tau_repl_esc}\\[31m")
 
+# A T whose program `run` cannot make stands with this warning. It is no error,
+# and a gap all the same: a case fails on it, whatever its FAIL_REGEX, unless
+# its pass regex expects it.
+set(TAU_REPL_NO_PROGRAM "the program of this verdict could not")
+
 # The options of every helper here that checks the output of tau.
 set(TAU_REPL_CHECK_OPTIONS NO_FAIL_REGEX)
 set(TAU_REPL_CHECK_ONE_VALUE TIMEOUT)
@@ -76,6 +81,9 @@ function(tau_repl_check_case test regex)
 		set(_fail "${TAU_REPL_ABNORMAL_END};${_fail}")
 	else()
 		set(_fail "${TAU_REPL_ABNORMAL_END}")
+	endif()
+	if(NOT "${regex}" MATCHES "${TAU_REPL_NO_PROGRAM}")
+		set(_fail "${TAU_REPL_NO_PROGRAM};${_fail}")
 	endif()
 	tau_repl_refuse_many_groups("${test}" "${_fail}")
 	set_tests_properties("${test}" PROPERTIES FAIL_REGULAR_EXPRESSION "${_fail}")
