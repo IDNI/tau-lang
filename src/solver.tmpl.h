@@ -888,26 +888,12 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 			return r.with_value(std::nullopt); // not exclusion-shaped
 		if (tau::get(c0).equals_0() || tau::get(c0).equals_1())
 			continue; // var!=0 / var!=1 are free (nonzero+proper mint below)
-		if (options.ledger->is_committed(c0)) {
-			// Monotone-scope check: structural only, no solver call --
-			// append-only committed history makes this trivially true.
-			DBG(if (auto gi = options.ledger->committed_generator(c0)) {
-				trefs current;
-				current.reserve(options.ledger->committed_index.size());
-				for (auto& [k, idx] : options.ledger->committed_index)
-					current.push_back(
-						options.ledger->generators.at(idx).value);
-				options.ledger->consult(*gi, current);
-			})
-			continue; // category (a): free by freeness
-		}
-		external.push_back(c0);
+		if (auto gi = options.ledger->committed_generator(c0)) {
+			DBG(options.ledger->consult(*gi, options.ledger->committed_values());)
+		} else external.push_back(c0);
 	}
 
-	auto fresh = options.ledger->fresh_regions.find(type);
-	tref region = fresh != options.ledger->fresh_regions.end()
-		? fresh->second->get() : nullptr;
-	if (!region) region = tau::_1(type);
+	tref region = options.ledger->region<node>(type);
 	for (tref v : external) {
 		TAU_TRY(tref not_v, red_not(v));
 		TAU_TRY(region, red_and(region, not_v));
@@ -970,10 +956,7 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	if (ledger.is_committed(value)) return r.with_value();
 	ledger.pin(tau::geth(value));
 	ledger.register_committed(value);
-	auto fresh = ledger.fresh_regions.find(type);
-	tref region = fresh != ledger.fresh_regions.end()
-		? fresh->second->get() : nullptr;
-	if (!region) region = tau::_1(type);
+	tref region = ledger.region<node>(type);
 	TAU_TRY(tref next, solver_reduce<node>(
 		(tau::get(region) & ~tau::get(value)).get()));
 	ledger.fresh_regions[type] = tau::geth(next);

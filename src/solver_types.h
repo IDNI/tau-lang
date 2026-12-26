@@ -173,9 +173,7 @@ struct fresh_element_ledger {
 	void forget_since(extent&& e) {
 		std::erase_if(committed_index, [&e](const auto& kv) {
 			return kv.second >= e.generators; });
-		if (generators.size() > e.generators) generators.erase(
-			generators.begin() + (std::ptrdiff_t)e.generators,
-			generators.end());
+		if (generators.size() > e.generators) generators.resize(e.generators);
 		if (pins.size() > e.pins) pins.resize(e.pins);
 		fresh_regions.swap(e.regions);
 	}
@@ -187,6 +185,15 @@ struct fresh_element_ledger {
 	// itself (comparing unrelated pointers with < is UB).
 	std::map<uintptr_t, size_t> committed_index;
 
+	// Only the debug scope checks read the exclusion history.
+	trefs committed_values() const {
+		trefs values;
+		DBG(values.reserve(committed_index.size());
+		for (const auto& kv : committed_index)
+			values.push_back(generators.at(kv.second).value);)
+		return values;
+	}
+
 	// Marks value as ledger-expressed for the rest of this run, recording a
 	// generator entry (disjoint_from = every value committed before it, in
 	// DEBUG builds) so consult() can still answer a later monotone-scope
@@ -195,14 +202,7 @@ struct fresh_element_ledger {
 	// node must stay rooted while the ledger lives: ledger_commit_witness,
 	// the one caller, pins it first.
 	size_t register_committed(tref value) {
-		// disjoint_from is read by consult() in DEBUG builds only. Copying
-		// every earlier value per commit made the commits quadratic, so
-		// other builds record it empty.
-		trefs committed;
-		DBG(committed.reserve(committed_index.size());
-		for (const auto& kv : committed_index)
-			committed.push_back(generators.at(kv.second).value);)
-		size_t index = mint(value, std::move(committed));
+		size_t index = mint(value, committed_values());
 		committed_index.emplace(reinterpret_cast<uintptr_t>(value), index);
 		return index;
 	}
@@ -210,7 +210,7 @@ struct fresh_element_ledger {
 	// True iff value was registered via register_committed this run --
 	// category (a) in the fast exclusion path's partition.
 	bool is_committed(tref value) const {
-		return committed_index.contains(reinterpret_cast<uintptr_t>(value));
+		return committed_generator(value).has_value();
 	}
 
 	// Generator index of a previously committed value, for consult().
@@ -229,6 +229,12 @@ struct fresh_element_ledger {
 	// complement of a constant folds into a new constant); those are pinned
 	// on their own (ledger_commit_witness).
 	std::map<size_t, htref> fresh_regions;
+	template <NodeType node>
+	tref region(size_t type) const {
+		auto it = fresh_regions.find(type);
+		tref v = it == fresh_regions.end() ? nullptr : it->second->get();
+		return v ? v : tree<node>::_1(type);
+	}
 };
 
 /**
