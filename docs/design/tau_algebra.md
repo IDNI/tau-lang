@@ -287,7 +287,7 @@ decides nothing except in that last case.
   before step 0 inside braces, `o1[-1]` or `o1[t-1]` at step 0, is a value the program
   chooses, once for all the constants of an expression. So a route that takes an
   expression apart must keep together the constants that read one stream before step
-  0, an input too (`program_set_independent_parts`).
+  0, an input too (`split_program_set`).
 - Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
   saves time and decides nothing the game would decide otherwise.
   Constants cannot hold and fail together where the meet of those that hold lies below

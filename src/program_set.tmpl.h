@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "union_find.h"
 #include "value_parameters.h"
 #include "backends/bdds/boolean_expr.h"
 
@@ -712,19 +713,109 @@ void split_clauses(tref fm, trefs& out) {
 	} else out.push_back(fm);
 }
 
-// The body of @p clause when it is an `always` with no temporal operator
-// inside, a statement of the always part of its specification; nullptr
-// otherwise. A parenthesis around the statement is read through.
+// What a program chooses once, for all the steps at which a formula started at
+// step 0 (constant_at_step_zero) reads it: an output stream, the value of a
+// stream before step 0, of an input too, and a constant or any other variable
+// that nothing binds. A formula that reads none of this has the name "":
+// whether it holds is no choice of the program.
+struct choices {
+	std::set<std::string> names;
+	// those among them that are chosen before the first input, a value before
+	// step 0 by its stream and step
+	std::set<std::string> first;
+};
+
+// The choices the formula @p fm reads. Nullopt where a walk does not see what
+// it reads: in a call, a capture and a value of type tau, and for `this`, a
+// hidden stream and a stream of no known direction.
 template <NodeType node>
-tref always_part_body(tref clause) {
+std::optional<choices> choices_of(tref fm) {
 	using tau = tree<node>;
-	while (tau::get(clause).child_is(tau::wff_parenthesis))
-		clause = tau::get(clause)[0].first();
-	const auto& t = tau::get(clause);
-	if (!t.child_is(tau::wff_always)) return nullptr;
-	const tref body = t[0].first();
-	return tau::get(body).find_top(is_temporal_quantifier<node>)
-		? nullptr : body;
+	if (tau::get(fm).find_top([](tref n) {
+		const auto& x = tau::get(n);
+		return x.is(tau::ref) || x.is(tau::capture) || (x.is_ba_constant()
+			&& is_spec_type<node>(x.get_ba_type())); })) return std::nullopt;
+	choices read;
+	for (tref v : get_free_vars<node>(fm)) {
+		const std::string& name = get_var_name<node>(v);
+		if (name.empty()) return std::nullopt;
+		if (!tau::get(v).child_is(tau::io_var)) {
+			read.names.insert("<>" + name);
+			if (tau::get(v).child_is(tau::uconst_name))
+				read.first.insert("<>" + name);
+			continue;
+		}
+		const size_t direction = io_var_direction<node>(tau::trim(v));
+		if (!direction || name == "this" || is_reserved_stream_name(name)
+			|| is_engine_hidden_stream_name(name)) return std::nullopt;
+		const bool past = is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) < 0;
+		if (past) read.first.insert(name
+			+ std::to_string(get_io_time_point<node>(v)));
+		if (past || direction == 2) read.names.insert(name);
+	}
+	if (read.names.empty()) read.names.insert("");
+	return read;
+}
+
+// A statement of a specification, with what it reads.
+struct statement {
+	tref fm = nullptr;
+	choices read;
+};
+
+// Appends to @p out the statements @p fm is the conjunction of, under `always`
+// when @p always is set: `always` holds of several when it holds of each.
+template <NodeType node>
+void append_statements(tref fm, bool always, trefs& out) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_always))
+		append_statements<node>(t[0].first(),
+			always || t.child_is(tau::wff_always), out);
+	else if (t.child_is(tau::wff_and))
+		for (tref c : t[0].get_children())
+			append_statements<node>(c, always, out);
+	else out.push_back(always ? tau::build_wff_always(fm) : fm);
+}
+
+// The statements the literal @p spec is the conjunction of, prepared as the
+// compilation prepares it (prepare_literal), each once: a program is in it
+// when it keeps each. One that reads what is chosen before the first input is
+// one statement, as is one with no conjunction, and stands as written. Nullopt
+// where not all it reads is seen (choices_of), or it is refused.
+template <NodeType node>
+std::optional<std::vector<statement>> statements_of_literal(tref spec) {
+	auto prepared = prepare_literal<node>(spec);
+	if (!prepared.has_value()) return std::nullopt;
+	auto read = choices_of<node>(prepared.value());
+	if (!read) return std::nullopt;
+	trefs parts;
+	use_hooks_guard<node> hooks_off(false);
+	if (read->first.empty())
+		append_statements<node>(prepared.value(), false, parts);
+	if (parts.size() < 2)
+		return std::vector<statement>{ { spec, std::move(*read) } };
+	std::vector<statement> out;
+	for (tref fm : parts)
+		if (std::ranges::find(out, fm, &statement::fm) == out.end())
+			out.push_back({ fm, *choices_of<node>(fm) });
+	return out;
+}
+
+// The statements @p parts as one literal, those under `always` under one.
+template <NodeType node>
+program_set_expr<node> literal_of_statements(const trefs& parts) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	trefs always, all;
+	for (tref fm : parts)
+		if (tau::get(fm).child_is(tau::wff_always))
+			always.push_back(tau::get(fm)[0].first());
+		else all.push_back(fm);
+	if (!always.empty()) all.insert(all.begin(),
+		tau::build_wff_always(tau::build_wff_and(always)));
+	return program_set_expr<node>::literal(tau::build_wff_and(all));
 }
 
 // A distinct literal of an expression with a symmetric difference, and the
@@ -1177,6 +1268,141 @@ std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
 			return p.first == name; }))
 			out.emplace_back(std::move(name), type);
 	}
+	return out;
+}
+
+/** @internal @copydoc split_program_set @endinternal */
+template <NodeType node>
+std::optional<program_set_split<node>> split_program_set(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	using split = program_set_split<node>;
+	using statements = std::vector<program_set_detail::statement>;
+	auto sets = program_set_intersections<node>(e,
+		std::max(program_set_max_disjuncts_param, size_t{ 1 }));
+	if (sets.size() > 1) return split{ false, std::move(sets) };
+	if (sets.empty()) {
+		// A long chain of ^ has more intersections than the bound also when
+		// only two of its literals occur an odd number of times.
+		if (auto fewer = program_set_detail::cancel_repeated_literals<node>(e))
+			return split{ true, { std::move(*fewer) } };
+		return std::nullopt;
+	}
+	// the end of finite traces is chosen once for all
+	if (ltl_finite_routing()) return std::nullopt;
+	// X, the literals a program has to be in, and Y1, Y2, .., those it has to
+	// be outside
+	struct operand { tref spec; statements parts; };
+	std::vector<operand> in, outside;
+	auto read = [&](const auto& self, const expr& x) -> bool {
+		if (x.op == kind::intersection) return self(self, x.args[0])
+			&& self(self, x.args[1]);
+		const tref spec = x.op == kind::literal ? x.spec : x.args[0].spec;
+		auto parts = program_set_detail::statements_of_literal<node>(spec);
+		if (parts) (x.op == kind::literal ? in : outside).push_back({
+			spec, std::move(*parts) });
+		return parts.has_value();
+	};
+	if (!read(read, sets[0])) return std::nullopt;
+	// What shares a choice stands together. The statements of one Y do: a
+	// program outside it breaks one of them, whichever.
+	using together = union_find_by_less<std::string>;
+	auto tie = [](together& t, const statements& parts, bool all) {
+		for (const auto& p : parts) for (const auto& name : p.read.names)
+			t.merge(*(all ? parts[0] : p).read.names.begin(), name);
+	};
+	auto group = [](together& t, const auto& p) {
+		return t.root(*p.read.names.begin()); };
+	together shared;
+	for (const auto& x : in) tie(shared, x.parts, false);
+	together whole = shared;
+	for (const auto& y : outside) tie(whole, y.parts, true);
+	auto meet = [](std::optional<expr>& a, expr b) {
+		a = a ? expr::intersection(std::move(*a), std::move(b))
+			: std::move(b);
+	};
+	// 1. Parts that share nothing: a program of each makes one of all. Those
+	// with a complement come first, as they are the ones that can be empty
+	// where X is not.
+	std::vector<std::string> roots;
+	auto met = [&](const std::string& root) {
+		if (std::ranges::find(roots, root) == roots.end())
+			roots.push_back(root); };
+	for (const auto& y : outside) met(group(whole, y.parts[0]));
+	for (const auto& x : in) for (const auto& p : x.parts)
+		met(group(whole, p));
+	if (roots.size() > 1) {
+		split out{ true, {} };
+		for (const auto& root : roots) {
+			std::optional<expr> part;
+			trefs apart;
+			for (const auto& x : in) {
+				trefs here;
+				for (const auto& p : x.parts)
+					if (group(whole, p) == root) here.push_back(p.fm);
+				if (here.size() == x.parts.size())
+					meet(part, expr::literal(x.spec));
+				else for (tref fm : here)
+					if (std::ranges::find(apart, fm) == apart.end())
+						apart.push_back(fm);
+			}
+			if (!apart.empty()) meet(part, program_set_detail
+				::literal_of_statements<node>(apart));
+			for (const auto& y : outside)
+				if (group(whole, y.parts[0]) == root) meet(part,
+					expr::complement(expr::literal(y.spec)));
+			out.sets.push_back(std::move(*part));
+		}
+		return out;
+	}
+	if (outside.empty()) return std::nullopt;
+	std::optional<expr> x;
+	for (const auto& l : in) meet(x, expr::literal(l.spec));
+	auto beside_x = [&](expr outside_of) {
+		auto part = x;
+		meet(part, expr::complement(std::move(outside_of)));
+		return std::move(*part);
+	};
+	// 2. Several complements: a program breaks each on inputs of its own, so X
+	// with each alone is asked, unless what is chosen before the first input
+	// is read by X or by two of them. No program of the whole comes of it.
+	if (outside.size() > 1) {
+		if (ltlsynt_outputs_asked()) return std::nullopt;
+		split out{ true, {} };
+		std::set<std::string> first;
+		for (const auto& l : in) for (const auto& p : l.parts)
+			if (!p.read.first.empty()) return std::nullopt;
+		for (const auto& y : outside) {
+			for (const auto& p : y.parts) for (const auto& c : p.read.first)
+				if (!first.insert(c).second) return std::nullopt;
+			out.sets.push_back(beside_x(expr::literal(y.spec)));
+		}
+		return out;
+	}
+	// 3. One complement of several statements: a program is outside Y when it
+	// breaks one of them. Those of X are not broken, and those that share a
+	// choice stay together.
+	auto in_x = [&](const auto& p) {
+		return std::ranges::any_of(in, [&](const auto& l) {
+			return std::ranges::find(l.parts, p.fm,
+				&program_set_detail::statement::fm) != l.parts.end(); }); };
+	statements& y = outside[0].parts;
+	const size_t repeated = std::erase_if(y, in_x);
+	tie(shared, y, false);
+	std::vector<std::pair<std::string, trefs>> broken;
+	for (const auto& p : y) {
+		const auto root = group(shared, p);
+		auto it = std::ranges::find(broken, root,
+			&std::pair<std::string, trefs>::first);
+		if (it == broken.end()) broken.push_back({ root, { p.fm } });
+		else it->second.push_back(p.fm);
+	}
+	if (!repeated && broken.size() == 1) return std::nullopt;
+	split out{ false, {} };
+	for (const auto& [_, parts] : broken) out.sets.push_back(beside_x(
+		program_set_detail::literal_of_statements<node>(parts)));
 	return out;
 }
 

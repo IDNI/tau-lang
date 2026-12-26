@@ -1242,22 +1242,10 @@ struct api {
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref),
 	 * sat(tref) and their cores ask this for a term of type tau, and
-	 * valid(tref) asks it of the complement. A union
-	 * or a symmetric difference over inputs is decided as its
-	 * intersections (program_set_intersections), each alone over the
-	 * inputs of the whole: T at the first nonempty one, F when each is
-	 * empty, and the whole compiled specification when one gives no
-	 * verdict and none is nonempty. An intersection with no parameter, at
-	 * most one complement, and always statements that read every stream
-	 * at step t is decided per group of the output streams they write
-	 * (api_detail::program_set_output_groups): nonempty when the
-	 * complement breaks on one group and every other group is nonempty.
-	 * One with several complements is nonempty when it is with each of
-	 * them alone, and is decided so. It is decided whole over finite
-	 * traces, where a strategy is asked for, and where a literal reads a
-	 * step before 0, an uninterpreted constant or `this`, calls a
-	 * definition or holds a constant of type tau
-	 * (api_detail::program_set_single_complements).
+	 * valid(tref) asks it of the complement. An expression that falls
+	 * into sets of its own (split_program_set) is decided by them, each
+	 * alone over the inputs of the whole, and whole where one of them
+	 * gives no verdict and none settles it.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.

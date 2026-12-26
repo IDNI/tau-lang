@@ -1506,9 +1506,8 @@ result<bool> term_is_zero(tref key) {
 	// A run that takes a part of its last value at every step asks about a
 	// term with one literal more each time. The memo above has never seen
 	// it, but every part of it except the new one was decided before
-	// (program_set_independent_parts, program_set_single_complements): the
-	// verdicts of the parts are kept too, until a limit that a decision
-	// depends on changes.
+	// (split_program_set): the verdicts of the parts are kept too, until a
+	// limit that a decision depends on changes.
 	static cache_t& parts = tree<node>::template create_cache<cache_t>();
 	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>();
@@ -4796,23 +4795,20 @@ struct term_function {
 // Whether the expression @p key is empty by its form, or has a path to true
 // over independent literals. Otherwise nullopt.
 //
-// The literals of the path are independent when no two share an output
-// stream or an uninterpreted constant, and none is empty or holds every
-// program. The other literals can share outputs freely.
+// The literals of the path are independent when no two share what a program
+// chooses once (program_set_detail::choices_of), and none is empty or holds
+// every program. The other literals can share outputs freely.
 //
 // A value the solver computes in a run is of this kind: each literal
 // speaks of a splitter stream or a constant of its own. Compiled, one such
 // expression took a hidden stream or a goal per complement and a normal form
 // over all of them.
 //
-// Not seen: a call, a value of type tau quoted inside a literal (it can name
-// the constants of another one), `this`, an input read at an earlier step (its
-// value before step 0 is one for all literals), and finite traces, which end
-// for all literals together.
+// Not seen: what choices_of does not see, and finite traces, which end for all
+// literals together.
 template <typename... BAs>
 std::optional<bool> emptiness_of_independent_literals(tref key) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	if (ltl_finite_semantics() || ltl_finite_routing()) return std::nullopt;
 	term_function<BAs...> fn;
 	const auto p = fn.read(key);
@@ -4822,7 +4818,7 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 	if (fn.empty(p.f)) return true;
 	if (fn.s.bdd.full) return std::nullopt;
 	std::vector<tau_ba<BAs...>> literals;
-	std::set<std::string> taken; // the outputs and constants of literals read
+	std::set<std::string> taken; // the choices of the literals read
 	for (auto n = p.f; n != data_bdd::T; ) {
 		const auto x = fn.s.bdd.nodes[n];
 		n = fn.take_high(x) ? x.hi : x.lo;
@@ -4830,26 +4826,13 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 		auto c = constant_of_term<BAs...>(l);
 		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
 			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;
-		const auto& fm = tau::get(c->nso_rr.main->get());
-		if (fm.find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::ref) || (t.is_ba_constant()
-				&& is_spec_type<node>(t.get_ba_type())); }))
-					return std::nullopt;
-		std::set<std::string> own;
-		for (tref v : fm.select_top(is_child<node, tau::io_var>)) {
-			const std::string& name = get_var_name<node>(v);
-			const size_t direction = io_var_direction<node>(tau::trim(v));
-			if (direction == 2) own.insert(name);
-			else if (direction != 1 || name == "this"
-				|| (is_io_initial<node>(v)
-					? get_io_time_point<node>(v) < 0
-					: get_io_var_shift<node>(v) != 0))
-						return std::nullopt;
-		}
-		for (tref u : fm.select_top(is_uconst<node>))
-			own.insert("<" + tau::get(u).get_string());
-		for (const std::string& name : own)
+		const auto started = constant_at_step_zero<node>(
+			c->nso_rr.main->get());
+		if (!started.has_value() || !started.value()) return std::nullopt;
+		const auto read = program_set_detail::choices_of<node>(
+			started.value());
+		if (!read) return std::nullopt;
+		for (const std::string& name : read->names)
 			if (!taken.insert(name).second) return std::nullopt;
 		literals.push_back(std::move(*c));
 	}

@@ -178,6 +178,56 @@ std::vector<program_set_expr<node>> program_set_intersections(
 	const program_set_expr<node>& e, size_t max);
 
 /**
+ * @brief What the question whether a set holds a program falls into.
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct program_set_split {
+	/// True: the set holds a program exactly when each of @c sets does.
+	/// False: when one of them does, so never when there is none.
+	bool all = false;
+	std::vector<program_set_expr<node>> sets; ///< The sets to ask about.
+};
+
+/**
+ * @brief Splits the question whether the set @p e holds a program.
+ *
+ * In turn, the first that applies; what comes of it is split again by whoever
+ * asks (api::program_set_realizable):
+ * - a union, or a symmetric difference, is asked as its intersections
+ *   (program_set_intersections, at most program_set_max_disjuncts_param): one
+ *   of them holds a program;
+ * - an intersection falls into parts that share nothing a program chooses
+ *   once, an output, a value before step 0 or a constant: each holds one, as
+ *   the programs of the parts play side by side. A specification is the
+ *   intersection of its statements, `always (a && b)` of `always a` and
+ *   `always b`, so its statements part, too;
+ * - `X & Y1' & Y2'` is asked as `X & Y1'` and `X & Y2'`: a program breaks each
+ *   Y on inputs of its own. Together the complements are one game with a
+ *   prediction of every input for each of them, the product of their sizes,
+ *   and alone each is one that other values ask about, too. This rests on the
+ *   fixed universe of programs (compile_program_set, the universe inputs), and
+ *   fails for what is chosen before the first input: `{o1[-1] = 0}:tau' &
+ *   {o1[-1] != 0}:tau'` is empty, and neither complement is. A read back is
+ *   such a read at the first steps. So X must read none of it and no two
+ *   complements the same;
+ * - `X & {a && b}:tau'` is asked as `X & {a}:tau'` and `X & {b}:tau'`, one of
+ *   which holds a program. A statement that X holds, too, is not asked, so
+ *   that two spellings of one value need no game.
+ *
+ * Kept whole are an intersection over finite traces, whose end a program
+ * chooses once, and one with a literal in which not all it reads is seen: one
+ * with a capture, a value of type tau, `this` or a hidden stream; and several
+ * complements where a strategy is asked for, as none of the whole is built.
+ * @tparam node Tree node type.
+ * @param e Expression to split.
+ * @return The sets it falls into, or nullopt when it is asked whole.
+ */
+template <NodeType node>
+std::optional<program_set_split<node>> split_program_set(
+	const program_set_expr<node>& e);
+
+/**
  * @brief The parameters of the literals of @p e (program_set_parameter),
  * in the order they are first met; one entry per distinct name.
  * @tparam node Tree node type.

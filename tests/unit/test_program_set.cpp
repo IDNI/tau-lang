@@ -184,8 +184,8 @@ TEST_SUITE("program_set symmetric difference") {
 
 	TEST_CASE("an intersection falls into parts that share no output") {
 		auto parts = [](const expr& e) {
-			return api_detail::program_set_independent_parts<node_t>(e)
-				.size();
+			auto s = split_program_set<node_t>(e);
+			return s && s->all ? s->sets.size() : 0;
 		};
 		auto outside = [](const char* spec) {
 			return expr::complement(set_of(spec)); };
@@ -198,7 +198,8 @@ TEST_SUITE("program_set symmetric difference") {
 		CHECK( parts(expr::intersection(expr::intersection(a, c),
 			expr::intersection(b, d))) == 3 );
 		// o1 is written by both
-		CHECK( parts(expr::intersection(a, b)) == 0 );
+		CHECK( parts(expr::intersection(a, set_of(
+			"sometimes o1[t]:sbf = 0."))) == 0 );
 		CHECK( parts(a) == 0 );
 		// a union is split into intersections first
 		CHECK( parts(expr::set_union(a, c)) == 0 );
@@ -289,8 +290,8 @@ TEST_SUITE("program_set symmetric difference") {
 		auto outside = [](const char* spec) {
 			return expr::complement(set_of(spec)); };
 		auto split = [](const expr& e) {
-			return api_detail::program_set_single_complements<node_t>(e)
-				.size(); };
+			auto s = split_program_set<node_t>(e);
+			return s && s->all ? s->sets.size() : 0; };
 		// the answer of the parts, and of the whole as one game
 		auto nonempty = [](const expr& e) {
 			program_set_detail::floating_literals_scope floating;
@@ -348,7 +349,11 @@ TEST_SUITE("program_set symmetric difference") {
 		// so is a constant
 		CHECK( split(expr::intersection(
 			outside("always o1[t]:sbf = <:c>:sbf."),
-			outside("always o1[t]:sbf = 0."))) == 0 );
+			outside("always o1[t]:sbf = <:c>:sbf'."))) == 0 );
+		e = expr::intersection(outside("always o1[t]:sbf = <:c>:sbf."),
+			outside("always o1[t]:sbf = 0."));
+		CHECK( split(e) == 2 );
+		CHECK( nonempty(e) );
 		{
 			const std::string saved = ltl_semantics_param;
 			struct restore { const std::string& s; ~restore() {
