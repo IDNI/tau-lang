@@ -46,6 +46,16 @@ take part even when the question asks only for the session definitions it needs.
 For instance, with a local `p() := T`, the types and time constraints of a stored
 `p[n]()` reach `p[1]()` alone.
 
+**A definition with the name of an operation.** `neg(p)` can be a call of a definition or the
+operation on numbers, and `Go(p)` a call or `G` over `o(p)`. Two places decide, each what it
+can know. Before the parse a defined name is marked as a name, whatever the number of its
+arguments (`mark_names`), so the grammar reads every call of it as a call. The number is not
+known there: a tuple stands for as many arguments as it has members, and its type may be
+declared later. In the tree, once the tuples are spread, `with_operations` replaces the calls
+that no definition with that number of arguments answers by the operation. A name that no
+definition has is decided before the tuples are spread, since no operation takes one.
+Counting the members in the text would need the types of the arguments before the parse.
+
 A name such as `abs` can stand for a user definition throughout a question.
 `definitions_for` reads a stored body that used the operation with the local heads
 in scope. A quotation uses the same lookup. The session keeps its earlier reading.

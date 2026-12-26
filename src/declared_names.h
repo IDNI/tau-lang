@@ -15,11 +15,13 @@
  * tree, or an error from the parser, puts the letters back (@ref unmarked).
  * `H ot[t]`, written with the space, is the operator as before.
  *
- * In the same way a definition with the name and the number of arguments of a
- * builtin operation that gives a number, `neg(x:sbf) := x = 0`, wins over the
- * builtin: the grammar reads `neg(0)` as a term only, and marked it is a call as
- * any other, which can stand for a formula. The same holds for a definition whose
- * name starts like an operator: `Fun(1) = 0` calls Fun where it is defined.
+ * In the same way a definition with the name of a builtin operation that gives a
+ * number, `neg(x:sbf) := x = 0`, wins over the builtin: the grammar reads `neg(0)`
+ * as a term only, and marked it is a call as any other, which can stand for a
+ * formula. The same holds for a definition whose name starts like an operator:
+ * `Fun(1) = 0` calls Fun where it is defined. The number of arguments does not count
+ * here, since a tuple stands for as many as it has members: the tree tells by it
+ * whether `neg` is the definition or the builtin.
  *
  * A variable needs it too. A number stands without braces, so `G2 = x` could be
  * `G (2 = x)`: an operator with a number right behind it is the variable G2, as
@@ -424,7 +426,8 @@ inline bool needs_definition_first(std::string_view name) {
 		|| std::ranges::contains(value_operations, name);
 }
 
-/// The definitions of a text or a session, by name and number of arguments.
+/// The definitions of a text or a session, by name and number of arguments, with one
+/// for each member of a tuple.
 using definition_names = std::set<std::pair<std::string, size_t>>;
 
 namespace declared_names_detail {
@@ -476,12 +479,12 @@ inline void named_calls(const std::string& text, auto named, auto found,
 	}
 }
 
-inline void add_definitions(definition_names& names, const std::string& text) {
+inline void add_definitions(declared_name_set& names, const std::string& text) {
 	// A head cannot start in the formula following the last definition.
 	const size_t last = text.rfind(":=");
 	if (last != text.npos) named_calls(text, needs_definition_first,
-		[&](size_t, std::string_view name, size_t args, bool head) {
-			if (head) names.emplace(name, args);
+		[&](size_t, std::string_view name, size_t, bool head) {
+			if (head) names.emplace(name);
 		}, last);
 }
 
@@ -519,7 +522,7 @@ inline bool definition_calls(const std::string& text, std::string_view name,
 /// stands in counts, what follows the part too.
 struct names_before {
 	declared_name_set streams{};
-	definition_names definitions{};
+	declared_name_set definitions{};
 	/// The names of the types, those of the algebras and declared ones.
 	declared_name_set types{};
 
@@ -534,7 +537,8 @@ struct names_before {
 };
 
 /// Mark names known from the session, or defined or bound anywhere in this text.
-/// Whose call one with the name of a builtin operation is, the tree tells.
+/// Whose call one with the name of a builtin operation is, the tree tells
+/// (with_operations, tau_tree_from_parser.tmpl.h).
 /// In a command prefer type declarations to products before a separator.
 inline std::string mark_names(const std::string& written,
 	const std::function<bool(std::string_view)>& declared,
@@ -555,8 +559,8 @@ inline std::string mark_names(const std::string& written,
 	add_definitions(before.definitions, text);
 	if (!before.definitions.empty() || !bound.empty())
 		named_calls(text, needs_definition_first,
-		[&](size_t at, std::string_view name, size_t arguments, bool) {
-			if (before.definitions.contains({ std::string(name), arguments })
+		[&](size_t at, std::string_view name, size_t, bool) {
+			if (before.definitions.contains(name)
 				|| (operator_prefix(name) && bound.contains(name)))
 					out[at] = marks[letters.find(text[at])];
 		});

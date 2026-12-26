@@ -7334,6 +7334,9 @@ operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the oth
 [Floating point](#floating-point), are not reserved: a function or a predicate you
 define with such a name and as many arguments as the call has is what the call
 means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+A tuple counts as many arguments as it has members: after `type P = {a:sbf, b:sbf}`
+and `neg(p:P) := p.a = 0`, the call `neg(p)` is that predicate, and `neg(x)` of a
+number the builtin.
 As for any name, it may be defined after the definitions that call it, if the
 builtin takes the types they give it; otherwise they are refused until it is.
 A definition that is read again for this keeps the modes it was typed in
@@ -7344,7 +7347,8 @@ operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Gate` or
 `alwaysOn`, is an ordinary name, and `Ok(1)` calls it, in a term too, as
-`Ok(1) = 0`, where a function `Ok` is defined. In the same way `Ok[t]` is the
+`Ok(1) = 0`, where a function `Ok` is defined, whatever the number of its arguments.
+In the same way `Ok[t]` is the
 stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream

@@ -93,10 +93,10 @@ TEST_CASE("a definition with the name of a builtin value is what its call means"
 		== "^rem[0](x, y) := x. ^rem[n](x, y) := y. ^rem(f(a, b), {1, 2})" );
 }
 
-TEST_CASE("and with another number of arguments or name it is not") {
+TEST_CASE("the number of arguments does not count, the name does") {
 	for (const char* s : { "neg(x)", "neg(x, y) + xneg(x)", "neg()", "neg(",
 		"n neg(x)\nlamp := out console" }) CHECK( called(s, "") == s );
-	CHECK( called("neg(x, y) := x. neg(x)") == "^neg(x, y) := x. neg(x)" );
+	CHECK( called("neg(x, y) := x. neg(x)") == "^neg(x, y) := x. ^neg(x)" );
 	CHECK( called("negate(x) := x. neg(x)") == "negate(x) := x. neg(x)" );
 	CHECK( called("neg(x) = y:bv[8]. k(x) := x") == "neg(x) = y:bv[8]. k(x) := x" );
 }
@@ -145,7 +145,10 @@ TEST_CASE("a definition whose name starts like an operator") {
 	CHECK( called("Fun(x) := x'. Fun(1) = 0") == "^Fun(x) := x'. ^Fun(1) = 0" );
 	CHECK( called("alwaysOn[0](x) := x. alwaysOn[n](x) := alwaysOn[n-1](x)")
 		== "^alwaysOn[0](x) := x. ^alwaysOn[n](x) := ^alwaysOn[n-1](x)" );
-	for (const char* s : { "Fun(1) = 0", "G(x = 0)", "F un(1) = 0" })
+	// a tuple stands for as many arguments as it has members
+	CHECK( called("Go(p) = 0", "Go(p:P):sbf := p.a.") == "^Go(p) = 0" );
+	CHECK( called("Fun(1) = 0", "Fun(x, y) := x. un(x) := x.") == "^Fun(1) = 0" );
+	for (const char* s : { "G(x = 0)", "F un(1) = 0" })
 		CHECK( called(s, "Fun(x, y) := x. un(x) := x.") == s );
 	CHECK( called("G(p(x)) && F(x = 0)", "G1(x) := x.") == "G(p(x)) && F(x = 0)" );
 }

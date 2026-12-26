@@ -1033,18 +1033,66 @@ constant_with_a_free_variable_in_a_call_without_a_definition
 
 # p with p.a = 0 exists.
 predicate_named_neg_of_a_tuple
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> neg(p:P) := p.a = 0
 	> sat ex p:P neg(p)
 
 predicate_named_neg_of_a_tuple_that_fails
-	open
 	right F
 	> type P = {a:sbf, b:sbf}
 	> neg(p:P) := p.a = 0
 	> sat ex p:P (neg(p) && p.a = 1)
+
+# The call opens the line, where the operation could stand too.
+predicate_named_neg_of_a_tuple_before_a_connective
+	right T
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> valid all p:P (neg(p) <-> p.a = 0)
+
+predicate_that_calls_one_named_neg_of_a_tuple
+	right F
+	> type P = {a:sbf, b:sbf}
+	> neg(p:P) := p.a = 0
+	> f(p:P) := neg(p)
+	> sat ex p:P (f(p) && p.a = 1)
+
+# neg takes two arguments where it is defined, so with one it is the operation: 15 is 0 - 1.
+operation_neg_beside_a_predicate_of_that_name_over_a_tuple
+	right T
+	> type P = {a:bv[4], b:bv[4]}
+	> neg(p:P) := p.a = {0}:bv[4]
+	> valid neg({1}:bv[4]) = {15}:bv[4]
+
+# The operation gives a value, and the definition has another number of arguments.
+operation_neg_in_the_place_of_a_formula
+	right refused
+	right text gives a value
+	> neg(x:sbf, y:sbf) := x = y
+	> sat neg(x:bv[4]) && x = 0
+
+# Go is the function defined, not G over a call of o.
+function_over_a_tuple_whose_name_starts_like_an_operator
+	right T
+	> type P = {a:sbf, b:sbf}
+	> Go(p:P):sbf := p.a & p.b
+	> valid all p:P (Go(p) = 0 <-> p.a & p.b = 0)
+
+# The tuple stands for its two members beside another argument.
+function_over_a_tuple_and_a_value_whose_name_starts_like_an_operator
+	right T
+	> type P = {a:sbf, b:sbf}
+	> Go(p:P, x:sbf):sbf := p.a & x
+	> valid all p:P all x:sbf (Go(p, x) = 0 <-> p.a & x = 0)
+
+# Fun has two arguments, and a function un does not make F un(1) of a call with one.
+call_with_too_few_arguments_of_a_name_that_starts_like_an_operator
+	right refused
+	right no F un
+	> Fun(x:sbf, y:sbf):sbf := x
+	> un(x:sbf):sbf := x
+	> sat Fun(1) = 0
 
 # neg stands for a formula and for a number in one line, so nothing is stored, and a
 # definition typed later gives it no answer.
@@ -3696,7 +3744,6 @@ quantified_function_whose_name_starts_like_an_operator_for_all
 
 # neg is the definition: p = (0, 0) meets it.
 definition_over_a_tuple_with_the_name_of_an_operation
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> neg(p:P) := p.a = 0
