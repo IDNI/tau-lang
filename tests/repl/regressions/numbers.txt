@@ -1460,3 +1460,73 @@ overflow_warning_after_eight_safe_divisions
 	right text the divisor is 0, where the quotient is the maximum of its type
 	right no further operations were not checked
 	> realizable G (o2[t]:bv[4] = {1}:bv[4] && o3[t]:bv[4] = 0 && o1[t]:bv[4] = (({1}:bv[4] / o2[t]) | ({2}:bv[4] / o2[t]) | ({3}:bv[4] / o2[t]) | ({4}:bv[4] / o2[t]) | ({5}:bv[4] / o2[t]) | ({6}:bv[4] / o2[t]) | ({7}:bv[4] / o2[t]) | ({8}:bv[4] / o2[t]) | ({9}:bv[4] / o3[t])))
+# A quotient by 0 has no value under overflow off, so a comparison with it is
+# false, and one written as a negation is the negation of that.
+negated_comparison_with_a_quotient_by_zero
+	right T
+	> overflow off
+	> valid all x:bv[2] all y:bv[2] all z:bv[2] ((x / y != z <-> !(x / y = z)) && (x / y !< z <-> !(x / y < z)) && (x / y !<= z <-> !(x / y <= z)) && (x % y !> z <-> !(x % y > z)) && (x % y !>= z <-> !(x % y >= z)))
+plain_comparison_with_a_quotient_by_zero
+	right F
+	> overflow off
+	> sat ex x:bv[4] ex y:bv[4] (x / {0}:bv[4] = y || x / {0}:bv[4] < y || x / {0}:bv[4] <= y || x / {0}:bv[4] > y || x % {0}:bv[4] >= y)
+negated_comparison_with_a_quotient_by_zero_in_a_definition
+	right T
+	> overflow off
+	> p(x:bv[4]) := x / {0}:bv[4] != x
+	> valid all x:bv[4] p(x)
+# A NaN and the numbers past the ends have no value in bv[2].
+negated_comparison_with_a_cast_without_a_value
+	right T
+	> overflow off
+	> valid all x:float[3,2] ((bv[2]) x != {1}:bv[2] <-> !((bv[2]) x = {1}:bv[2]))
+# At a step with i2 = 0 every o1 will do, at any other step one of three.
+output_other_than_a_quotient_of_inputs
+	right T
+	> overflow off
+	> sat always (i1[t]:bv[2] / i2[t]:bv[2] != o1[t]:bv[2])
+
+# (a+1)*(b+c) = (a+1)*b + (a+1)*c for all values, at any width.
+law_of_multiplication_with_a_sum_as_factor
+	right text %1: T
+	right text %2: F
+	right text %3: F
+	> valid all a:bv[32] all b:bv[32] all c:bv[32] (a + {1}) * (b + c) = (a + {1}) * b + (a + {1}) * c
+	> sat ex a:bv[32] ex b:bv[32] ex c:bv[32] (a + {1}) * (b + c) != (a + {1}) * b + (a + {1}) * c
+	> valid all a:bv[32] all b:bv[32] all c:bv[32] (a + {1}) * (b + c) = (a + {1}) * b + a * c
+
+law_of_multiplication_for_two_sums
+	right text %1: T
+	right text %2: T
+	right text %3: T
+	> valid all a:bv[32] all b:bv[32] (a + b) * (a + b) = a * a + {2}:bv[32] * a * b + b * b
+	> valid all a:bv[32] all b:bv[32] (a + b) * (a - b) = a * a - b * b
+	> valid all a:bv[128] all b:bv[128] (a + {1}) * (b' + {1}) = 0 - a * b - b
+
+# Three factors, the middle one a sum in a sum.
+law_of_multiplication_for_a_sum_in_a_sum
+	right T
+	> valid all a:bv[32] all b:bv[32] all c:bv[32] ((a + {1}) * b + c) * (a + c) = (a + {1}) * a * b + (a + {1}) * b * c + a * c + c * c
+
+# The sides differ by 3, so no value makes them equal.
+two_products_of_sums_with_a_constant_between_them
+	right F
+	> sat ex a:bv[32] ex b:bv[32] ex c:bv[32] (a + {1}) * (b + c) = a * b + a * c + b + c + {3}:bv[32]
+
+# a = 1, b = c = 0 makes the sides 2 and 0.
+product_of_sums_that_differs_at_one_value
+	right T
+	> sat ex a:bv[32] ex b:bv[32] ex c:bv[32] (a + {1}) * (b + c + {1}) != b + c
+
+# The factor 3 has the type bv[8], the sum around it bv[16]: 3 * 2 = 6.
+sum_as_factor_below_a_cast
+	right T
+	> sat ex x:bv[8] ex y:bv[8] ex z:bv[16] (x = 2 && y = 2 && (z + {1}) * (bv[16]) ((x + {1}) * y) = {6}:bv[16])
+
+# o1[1] = o1[0] + 1 puts a sum in the place of a factor in the second round.
+loop_of_two_rounds_with_a_counter_and_the_law_of_multiplication
+	right T
+	> r[0]() := o1[1]:bv[32] = o1[0]:bv[32] + {1} && o1[0]:bv[32] * (o2[0]:bv[32] + o4[0]:bv[32]) = o1[0]:bv[32] * o2[0]:bv[32] + o1[0]:bv[32] * o4[0]:bv[32]
+	> r[1]() := o1[1]:bv[32] = o1[0]:bv[32] + {1} && o1[1]:bv[32] * (o2[0]:bv[32] + o4[0]:bv[32]) = o1[1]:bv[32] * o2[0]:bv[32] + o1[1]:bv[32] * o4[0]:bv[32]
+	> r[n]() := r[n-2]()
+	> sat r() fallback F

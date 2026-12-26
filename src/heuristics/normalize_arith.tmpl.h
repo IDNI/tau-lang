@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,6 +51,72 @@ inline form complement(const form& f) {
 	form r = scaled(f, -one);
 	r.constant = r.constant - one;
 	return r;
+}
+
+/// A value to try for an atom: a polynomial in y modulo y^16 + y^5 + y^3 + y + 1,
+/// its coefficients words, that of 1 first. Modulo 2 these are a field of 2^16
+/// elements. With words alone a product of many sums is nearly always 0 in `bv[8]`,
+/// since half of all words are even; here it seldom is.
+using trial_value = std::vector<modular_word>;
+
+inline trial_value trial_product(const trial_value& a, const trial_value& b) {
+	const size_t n = a.size();
+	trial_value r(2 * n - 1, modular_word(a[0].width()));
+	for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < n; ++j)
+		r[i + j] = r[i + j] + a[i] * b[j];
+	for (size_t i = r.size(); i-- > n;)
+		for (size_t power : { 0u, 1u, 3u, 5u })
+			r[i - n + power] = r[i - n + power] - r[i];
+	r.resize(n, r[0]);
+	return r;
+}
+
+/// The value of @p f where the atom `a` has the value @p value_of(a).
+inline trial_value trial_of(const form& f, const auto& value_of) {
+	const modular_word zero(f.constant.width());
+	auto number = [&zero](const modular_word& c) {
+		trial_value v(16, zero);
+		v[0] = c;
+		return v;
+	};
+	trial_value sum = number(f.constant);
+	for (const summand& s : f.terms) {
+		poll_limits();
+		trial_value product = number(s.c);
+		for (tref a : s.m) product = trial_product(product, value_of(a));
+		for (size_t i = 0; i < sum.size(); ++i) sum[i] = sum[i] + product[i];
+	}
+	return sum;
+}
+
+/// @p f where the first factor @p atom of each monomial is multiplied out, @p sum
+/// being its form.
+template <NodeType node>
+form multiplied_out(const form& f, tref atom, const form& sum) {
+	form r(f.constant);
+	for (const summand& s : f.terms) {
+		poll_limits();
+		const auto at = std::ranges::find_if(s.m, [atom](tref a) {
+			return tree<node>::subtree_equals(a, atom); });
+		if (at == s.m.end()) {
+			r.terms.push_back(s);
+			continue;
+		}
+		monomial rest(s.m.begin(), at);
+		rest.insert(rest.end(), std::next(at), s.m.end());
+		for (const summand& t : sum.terms) {
+			monomial m;
+			m.reserve(rest.size() + t.m.size());
+			std::ranges::merge(rest, t.m, std::back_inserter(m),
+				subtree_less<node>{});
+			r.terms.push_back({ std::move(m), s.c * t.c });
+		}
+		const modular_word c = s.c * sum.constant;
+		if (rest.empty()) r.constant = r.constant + c;
+		else r.terms.push_back({ std::move(rest), c });
+	}
+	const signed_form parts[] = { { &r, false } };
+	return arith_form_sum<node>(parts);
 }
 
 /// The form of one summand alone.
@@ -133,6 +200,9 @@ struct pass {
 	/// The spellings built so far, read back as their forms when a rebuilt
 	/// atom comes out as one of them.
 	subtree_unordered_map<node, const form*> spelled_forms;
+	/// The sums of any type met as factors of a product, each with its form. One
+	/// that is an atom of another's form stands before it.
+	std::vector<std::pair<tref, const form*>> sums;
 	/// The forms of children read as constants or atoms, not as nodes of
 	/// the form's own type; a deque keeps references to them stable.
 	std::deque<form> loose;
@@ -313,8 +383,10 @@ struct pass {
 		if (b.terms.empty()) return scaled(a, b.constant);
 		const modular_word one(width_of(type), 1);
 		auto factor = [&](const form& f, tref c) {
-			return f.terms.size() == 1 && f.constant.is_zero()
-				? f.terms[0] : summand{ { out(c) }, one };
+			if (f.terms.size() == 1 && f.constant.is_zero())
+				return f.terms[0];
+			sums.emplace_back(out(c), &f);
+			return summand{ { sums.back().first }, one };
 		};
 		const summand fa = factor(a, l), fb = factor(b, r);
 		form p(modular_word(width_of(type)));
@@ -326,6 +398,55 @@ struct pass {
 			p.terms.push_back({ std::move(m), std::move(c) });
 		}
 		return p;
+	}
+
+	/// The value of @p f, a form of this pass, when it is the same for all values
+	/// of the atoms that are no sums, as that of `(a + 1) * b - a * b - b`: the
+	/// constant left when every product of sums is multiplied out.
+	std::optional<modular_word> constant_value(const form& f) const {
+		if (f.terms.empty()) return f.constant;
+		if (sums.empty() || !has_one_value_at_points(f)) return std::nullopt;
+		form r = f;
+		for (const auto& entry : sums | std::views::reverse) {
+			const tref atom = entry.first;
+			auto has_it = [atom](const summand& s) {
+				return std::ranges::any_of(s.m, [atom](tref a) {
+					return tau::subtree_equals(a, atom); });
+			};
+			while (std::ranges::any_of(r.terms, has_it))
+				r = multiplied_out<node>(r, atom, *entry.second);
+		}
+		if (!r.terms.empty()) return std::nullopt;
+		return r.constant;
+	}
+
+	/// Whether @p f has one value at two points, the same ones in every run. If
+	/// not, it is no constant, and multiplying it out, which can take long, is
+	/// spared.
+	bool has_one_value_at_points(const form& f) const {
+		const size_t width = f.constant.width();
+		uint64_t state = 0;
+		auto word = [&state, width] {
+			// splitmix64
+			uint64_t z = (state += 0x9e3779b97f4a7c15ull);
+			z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+			z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+			return modular_word(width, z ^ (z >> 31));
+		};
+		auto value = [&] {
+			subtree_unordered_map<node, trial_value> values;
+			auto value_of = [&](tref a) -> const trial_value& {
+				trial_value& v = values[a];
+				while (v.size() < 16) v.push_back(word());
+				return v;
+			};
+			for (const auto& [atom, sum] : sums)
+				if (sum->constant.width() == width) values.insert_or_assign(
+					atom, trial_of(*sum, value_of));
+			return trial_of(f, value_of);
+		};
+		const trial_value first = value();
+		return first == value();
 	}
 
 	/// The form of the child @p c of a node of @p type.
@@ -541,8 +662,8 @@ arith_equation normalize_arith_equation(tref l, tref r,
 	const signed_form parts[] = { { &fl, false },
 		{ &p.form_of(r, type), true } };
 	form d = arith_form_sum<node>(parts);
-	if (d.terms.empty())
-		return { nullptr, nullptr, d.constant.is_zero() };
+	if (const auto c = p.constant_value(d))
+		return { nullptr, nullptr, c->is_zero() };
 	const modular_word one(width, 1);
 	if (const auto s = std::ranges::find_if(d.terms,
 		[](const summand& m) { return !m.c.is_half(); });

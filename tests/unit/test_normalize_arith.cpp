@@ -425,6 +425,56 @@ TEST_SUITE("normalize_arith_equation") {
 		CHECK(same(z.rhs, k(0)));
 	}
 
+	TEST_CASE("an equation with one value is decided with its products multiplied out") {
+		const tref a = bvvar("a"), b = bvvar("b"), c = bvvar("c");
+		const tref a1 = add(a, k(1));
+		CHECK(spell(mul(a1, add(b, c)), add(mul(a1, b), mul(a1, c))).holds
+			== true);
+		CHECK(spell(mul(add(a, b), add(a, b)), add(add(mul(a, a),
+			mul(k(2), mul(a, b))), mul(b, b))).holds == true);
+		CHECK(spell(mul(add(a, b), sub(a, b)),
+			sub(mul(a, a), mul(b, b))).holds == true);
+		CHECK(spell(mul(cmp(a), b), sub(k(0), mul(a1, b))).holds == true);
+		// a sum within a sum, and a power of one
+		const tref n = add(mul(a1, b), c);
+		CHECK(spell(mul(n, n), add(mul(n, mul(a, b)), mul(n, add(b, c)))).holds
+			== true);
+		CHECK(spell(mul(a1, b), add(mul(a, b), add(b, k(3)))).holds == false);
+	}
+
+	TEST_CASE("an equation with several values keeps its products of sums") {
+		const tref a = bvvar("a"), b = bvvar("b"), c = bvvar("c");
+		const tref p = mul(add(a, k(1)), add(b, c));
+		const arith_equation e = spell(p, add(mul(a, b), c));
+		CHECK(!e.holds);
+		CHECK(same(e.lhs, normalize_arith<node_t>(p, keep)));
+		// 2^40 summands if it were multiplied out
+		tref long_one = k(1);
+		for (size_t i = 0; i < 40; ++i) long_one = mul(long_one,
+			add(bvvar(("l" + std::to_string(i)).c_str()),
+				bvvar(("r" + std::to_string(i)).c_str())));
+		CHECK(!spell(long_one, mul(a, b)).holds);
+		CHECK(!spell(long_one, k(5)).holds);
+	}
+
+	TEST_CASE("a sum as a factor below a cast has a width of its own") {
+		const tref x = bvvar("x", 128), y = bvvar("y", 128);
+		const tref z = bvvar("z"), u = bvvar("u");
+		const tref low = build_bf_cast<node_t>(mul(add(x, k(1, 128)), y),
+			bvt(8));
+		CHECK(spell(mul(add(z, k(1)), add(u, low)), add(mul(z, u),
+			add(mul(z, low), add(u, low)))).holds == true);
+	}
+
+	TEST_CASE("bv[128]: products multiplied out") {
+		const tref a = bvvar("a", 128), b = bvvar("b", 128);
+		const tref big = k(modular_word(128, 1).shl(100));
+		const tref s = add(a, big);
+		CHECK(spell(mul(s, s), add(mul(a, a), mul(k(2, 128),
+			mul(a, big)))).holds == true);
+		CHECK(!spell(mul(s, b), mul(a, b)).holds);
+	}
+
 	TEST_CASE("a type of width 1 or none gets normalize_arith per side") {
 		const tref x = bvvar("x", 1), y = bvvar("y", 1);
 		std::vector<tref> seen;
