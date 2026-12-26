@@ -76,22 +76,17 @@ struct builder {
 	word least_normal() const {
 		return float_core::numbers::power(f.width(), f.fraction()); }
 
-	/// Whether the bits @p a are after the bits @p b in the total order.
-	///
-	/// This and `before` name a first, so that a comparison names its
-	/// operands in the order in which they are written: that order is the one
-	/// of the coordinates of `solve --min` and `--max`, which are read from the
-	/// typed tree, also from that of a history entry.
-	tref after(tref a, tref b) const {
+	/// Both directions name a first for solve. Beside a constant either
+	/// order works and the formula for > is shorter.
+	tref ordered(tref a, tref b, bool greater = false) const {
+		if (!greater && (ts::value(a) || ts::value(b))) {
+			std::swap(a, b);
+			greater = true;
+		}
 		const word m = k.sign_mask();
-		return either(both(below(a, m), either(from(b, m), less(b, a))),
-			both(from(a, m), less(a, b)));
-	}
-	/// Whether the bits @p a are before the bits @p b in the total order. Beside
-	/// a constant there is no order to keep, and `after` has the shorter form.
-	tref before(tref a, tref b) const {
-		if (ts::value(a) || ts::value(b)) return after(b, a);
-		const word m = k.sign_mask();
+		if (greater)
+			return either(both(below(a, m), either(from(b, m), less(b, a))),
+				both(from(a, m), less(a, b)));
 		return either(both(from(a, m), either(below(b, m), less(b, a))),
 			both(less(a, b), below(b, m)));
 	}
@@ -109,19 +104,6 @@ struct builder {
 		return either(both(from(a, low), below(a, high)),
 			both(from(a, minus(low)), below(a, minus(high))));
 	}
-	/// C's comparison: none is a NaN, and a is before b, or the same number
-	/// when @p or_equal.
-	tref less_number(tref a, tref b, bool or_equal) const {
-		tref zeros = both(is_zero(a), is_zero(b));
-		return both(both(no(is_nan(a)), no(is_nan(b))), or_equal
-			? either(zeros, no(after(a, b))) : both(no(zeros), before(a, b)));
-	}
-	/// The same with a after b.
-	tref greater_number(tref a, tref b, bool or_equal) const {
-		tref zeros = both(is_zero(a), is_zero(b));
-		return both(both(no(is_nan(a)), no(is_nan(b))), or_equal
-			? either(zeros, no(before(a, b))) : both(no(zeros), after(a, b)));
-	}
 
 	/// The formula of the test @p op of @p x.
 	tref test(const float_core::call& c, const trefs& x) const {
@@ -130,10 +112,16 @@ struct builder {
 		switch (c.op) {
 		case operation::feq: return both(both(no(is_nan(a)), no(is_nan(b))),
 			either(same(a, b), both(is_zero(a), is_zero(b))));
-		case operation::flt: return less_number(a, b, false);
-		case operation::fle: return less_number(a, b, true);
-		case operation::fgt: return greater_number(a, b, false);
-		case operation::fge: return greater_number(a, b, true);
+		case operation::flt: case operation::fle:
+		case operation::fgt: case operation::fge: {
+			// C excludes NaNs and treats the two zeros as equal.
+			const bool equal = c.op == operation::fle || c.op == operation::fge;
+			const bool greater = c.op == operation::fgt || c.op == operation::fle;
+			tref zeros = both(is_zero(a), is_zero(b));
+			return both(both(no(is_nan(a)), no(is_nan(b))), equal
+				? either(zeros, no(ordered(a, b, greater)))
+				: both(no(zeros), ordered(a, b, greater)));
+		}
 		case operation::isnan: return is_nan(a);
 		case operation::isinf: return either(same(a, constant(k.infinity())),
 			same(a, constant(minus(k.infinity()))));
@@ -165,7 +153,7 @@ struct builder {
 			? o::sub(o::sub(o::number(wide, 0), o::power(wide, w - 1)),
 				o::number(wide, 1))
 			: o::sub(o::number(wide, 0), o::number(wide, 1)), true);
-		return both(before(constant(low), a), before(a, constant(high)));
+		return both(ordered(constant(low), a), ordered(a, constant(high)));
 	}
 
 	/// The call @p c of @p x as the value of the type @p type.
@@ -187,14 +175,8 @@ size_t operand_type(const tree<node>& o) {
 
 template <NodeType node>
 bool is_order(const tree<node>& o) {
-	using tau = tree<node>;
-	switch (o.value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq:
-	case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
-	case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_interval:
-		return true;
-	default: return false;
-	}
+	return o.is(tree<node>::bf_interval)
+		|| bv_lowering_detail::terms<node>::order_of(o.value.nt);
 }
 
 /// The operation the operator node @p o over a floating-point type is.
@@ -282,15 +264,14 @@ tref lower_float_atom(const tree<node>& o) {
 	use_hooks_guard<node> hooks_as_called(as_called
 		|| std::ranges::all_of(x, [](tref t) {
 			return ts::value(t).has_value(); }));
-	switch (o.value.nt) {
-	case tau::bf_lt: case tau::bf_ngteq: return b.before(x[0], x[1]);
-	case tau::bf_nlt: case tau::bf_gteq: return b.no(b.before(x[0], x[1]));
-	case tau::bf_gt: case tau::bf_nlteq: return b.after(x[0], x[1]);
-	case tau::bf_ngt: case tau::bf_lteq: return b.no(b.after(x[0], x[1]));
-	case tau::bf_interval: return b.both(b.no(b.after(x[0], x[1])),
-		b.no(b.after(x[1], x[2])));
-	default: return b.test(float_core::call::unpack(o.value.data), x);
+	if (const auto cmp = ts::order_of(o.value.nt)) {
+		tref order = b.ordered(x[0], x[1], cmp->greater);
+		return cmp->negated ? b.no(order) : order;
 	}
+	if (o.is(tau::bf_interval))
+		return b.both(b.no(b.ordered(x[0], x[1], true)),
+			b.no(b.ordered(x[1], x[2], true)));
+	return b.test(float_core::call::unpack(o.value.data), x);
 }
 
 /** @internal @copydoc lower_float_symbol @endinternal */
@@ -603,31 +584,24 @@ struct float_raiser {
 				tau::trim_right_sibling(a)));
 		};
 		std::string a = id(t.first()), b = id(t.second());
-		auto less = [&](std::string l, std::string r, bool no) {
+		if (const auto cmp = ts::order_of(t.value.nt)) {
+			if (cmp->greater) std::swap(a, b);
+			negated ^= cmp->negated;
 			// c < x is !(x < c + 1), but for the greatest c
-			if (l.front() == '#' && r.front() != '#'
-				&& l.find('0') != std::string::npos)
-			{
-				const size_t i = l.rfind('0');
-				l[i] = '1';
-				for (size_t j = i + 1; j < l.size(); ++j) l[j] = '0';
-				std::swap(l, r), no = !no;
-			}
-			return (no != negated ? "!<" : "<") + l + "," + r;
-		};
-		switch (t.value.nt) {
-		case tau::bf_lt: return less(a, b, false);
-		case tau::bf_nlt: case tau::bf_gteq: return less(a, b, true);
-		case tau::bf_gt: return less(b, a, false);
-		case tau::bf_ngt: case tau::bf_lteq: return less(b, a, true);
-		case tau::bf_ngteq: return less(a, b, false);
-		case tau::bf_nlteq: return less(b, a, false);
-		case tau::bf_eq: case tau::bf_neq:
+			if (a.front() == '#' && b.front() != '#')
+				if (const size_t i = a.rfind('0'); i != a.npos) {
+					a[i] = '1';
+					for (size_t j = i + 1; j < a.size(); ++j) a[j] = '0';
+					std::swap(a, b);
+					negated = !negated;
+				}
+			return (negated ? "!<" : "<") + a + "," + b;
+		}
+		if (t.is(tau::bf_eq) || t.is(tau::bf_neq)) {
 			if (b < a) std::swap(a, b);
 			return (t.is(tau::bf_neq) != negated ? "!=" : "=") + a + "," + b;
-		default: return "?" + std::to_string(
-			reinterpret_cast<std::uintptr_t>(x));
 		}
+		return "?" + std::to_string(reinterpret_cast<std::uintptr_t>(x));
 	}
 
 	/// The comparison or the test the formula @p x is the lowering of.

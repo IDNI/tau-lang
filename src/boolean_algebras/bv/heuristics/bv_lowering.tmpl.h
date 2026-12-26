@@ -28,10 +28,24 @@ bool is_read_apart(size_t type) {
 	return is_int_type_family<node>(type) || is_float_type_family<node>(type);
 }
 
+/// A binary order is < or >, possibly negated. Keep the written operands
+/// in place, since their first occurrences order the coordinates of solve.
+struct order { bool greater, negated; };
+
 /// The builders of the lowering and of its inverse, over terms (`bf` nodes).
 template <NodeType node>
 struct terms {
 	using tau = tree<node>;
+
+	static std::optional<order> order_of(size_t nt) {
+		switch (nt) {
+		case tau::bf_lt: case tau::bf_ngteq: return order{ false, false };
+		case tau::bf_nlt: case tau::bf_gteq: return order{ false, true };
+		case tau::bf_gt: case tau::bf_nlteq: return order{ true, false };
+		case tau::bf_ngt: case tau::bf_lteq: return order{ true, true };
+		default: return std::nullopt;
+		}
+	}
 
 	/// The type of the term @p t.
 	static size_t type_of(tref t) {
@@ -207,16 +221,14 @@ template <NodeType node>
 bool reads_sign(const tree<node>& o) {
 	using tau = tree<node>;
 	switch (o.value.nt) {
-	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq:
-	case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
-	case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_interval:
+	case tau::bf_interval:
 	case tau::bf_min: case tau::bf_max: case tau::bf_div:
 	case tau::bf_mod: case tau::bf_shr:
 		return over_int<node>(o);
 	case tau::bf_cast:
 		return over_int<node>(o) && terms<node>::width(o.get_ba_type())
 			> terms<node>::width(terms<node>::type_of(o.first()));
-	default: return false;
+	default: return terms<node>::order_of(o.value.nt) && over_int<node>(o);
 	}
 }
 
@@ -282,15 +294,11 @@ tref lower_int_comparison(size_t nt, tref l, tref r) {
 	if (const auto x = ts::value(a), y = ts::value(b); x && y) {
 		const std::string s = x->getBitVectorValue(2),
 			t = y->getBitVectorValue(2);
-		bool holds = false;
-		switch (nt) {
-		case tau::bf_lt: case tau::bf_ngteq: holds = s < t; break;
-		case tau::bf_nlt: case tau::bf_gteq: holds = s >= t; break;
-		case tau::bf_gt: case tau::bf_nlteq: holds = s > t; break;
-		default: DBG(assert(nt == tau::bf_lteq || nt == tau::bf_ngt);)
-			holds = s <= t;
-		}
-		if (s.size() == t.size()) return holds ? tau::_T() : tau::_F();
+		const auto cmp = ts::order_of(nt);
+		DBG(assert(cmp);)
+		if (cmp && s.size() == t.size())
+			return ((cmp->greater ? s > t : s < t) != cmp->negated)
+				? tau::_T() : tau::_F();
 	}
 	// A formula read as written keeps a comparison that is always true, and
 	// the streams and variables in it.
@@ -1150,18 +1158,23 @@ struct raiser {
 	/// The term of type `int[n]` whose order_code is @p u.
 	static tref coded(tref u) { return read(u, true, false); }
 
-	/// The sides of `l = r` over `bv[n]` as an equation over `int[n]`, when
-	/// it holds a signed operator and nothing that is no signed term.
-	static std::optional<std::pair<tref, tref>> equation(tref l, tref r) {
+	/// Orders keep their two sides. An equation can move a summand from
+	/// one side to the other when that recovers a signed operator.
+	static std::pair<tref, tref> comparison(tref l, tref r, bool equality) {
+		if (!equality) {
+			if (is_int_type_family<node>(ts::type_of(l))
+				|| (ts::value(l) && ts::value(r))) return {};
+			return { coded(l), coded(r) };
+		}
 		const size_t type = ts::type_of(l);
 		if (!is_unsigned(type) || ts::type_of(r) != type)
-			return std::nullopt;
+			return {};
 		const size_t t = int_type_id<node>(ts::width(type));
 		sum rest = sum_of(l);
 		add_to(rest, r, true);
-		if (rest.is_number()) return std::nullopt;
+		if (rest.is_number()) return {};
 		const reading found = take_all(rest, t);
-		if (!found.computed || !rest.is_number()) return std::nullopt;
+		if (!found.computed || !rest.is_number()) return {};
 		std::vector<std::pair<tref, bool>> sides[2];
 		for (const auto& [x, away] : found.terms)
 			sides[away].push_back({ x, false });
@@ -1248,30 +1261,14 @@ tref raise_bv_readings(tref fm) {
 		if (any_float) if (tref y = raise_float_reading<node>(x)) return y;
 		if (t.is(tau::wff) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
-			switch (o.value.nt) {
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq:
-			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
-			case tau::bf_gteq: case tau::bf_ngteq: {
-				tref l = tau::trim_right_sibling(o.first());
-				tref r = tau::trim_right_sibling(o.second());
-				if (is_int_type_family<node>(ts::type_of(l))
-					|| (ts::value(l) && ts::value(r))) return x;
-				const trefs sides{ raiser::coded(l), raiser::coded(r) };
-				if (!sides[0] || !sides[1]) return x;
-				tref atom = tau::get_raw(o.value, sides.data(), 2);
-				return tau::get_raw(t.value, &atom, 1);
-			}
-			case tau::bf_eq: case tau::bf_neq: {
-				const auto sides = raiser::equation(
-					tau::trim_right_sibling(o.first()),
-					tau::trim_right_sibling(o.second()));
-				if (!sides) return x;
-				const trefs ch{ sides->first, sides->second };
-				tref atom = tau::get_raw(o.value, ch.data(), 2);
-				return tau::get_raw(t.value, &atom, 1);
-			}
-			default: return x;
-			}
+			const bool eq = o.is(tau::bf_eq) || o.is(tau::bf_neq);
+			if (!eq && !ts::order_of(o.value.nt)) return x;
+			const auto [l, r] = raiser::comparison(tau::trim_right_sibling(
+				o.first()), tau::trim_right_sibling(o.second()), eq);
+			if (!l || !r) return x;
+			const tref sides[]{ l, r };
+			tref atom = tau::get_raw(o.value, sides, 2);
+			return tau::get_raw(t.value, &atom, 1);
 		}
 		if (!t.is(tau::bf) || t.children_size() != 1) return x;
 		const auto& o = t.first_tree();
