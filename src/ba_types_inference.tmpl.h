@@ -1823,13 +1823,6 @@ float_core::rounding rounding_directive_mode(tref n) {
 		: float_core::rounding::even;
 }
 
-// Whether @p n holds a `rounding` directive.
-template <NodeType node>
-bool holds_rounding_directive(tref n) {
-	return tree<node>::get(n).find_top(
-		is<node, tree<node>::rounding_directive>) != nullptr;
-}
-
 // Whether @p n is a REPL line or a specification with an `overflow on|off`
 // or a `rounding` directive among its commands or parts.
 template <NodeType node>
@@ -1837,22 +1830,16 @@ bool off_has_directive_parts(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	const auto& t = tau::get(n);
-	// Only a directive that types a part under `overflow off` splits: an
-	// `overflow off`, or, while the mode is `off`, any directive or a
-	// `reset`. Under `overflow on` a line or specification without one is
-	// typed as a whole, as on devel, whatever `overflow on` or `reset` it
-	// holds. A `rounding` directive always splits.
+	// A reset splits only when a mode needs restoring.
 	if (t.is(tau::cli)) {
-		for (tref c : t.children())
-			if (holds_rounding_directive<node>(c)
-				|| (rounding_mode != float_core::rounding::even
-					&& tau::get(c).find_top(is<node, tau::reset_cmd>))
-				|| tau::get(c).find_top(is<node, tau::overflow_off>)
-				|| (arith_overflow_off
-					&& (tau::get(c).find_top(is<node,
-							tau::overflow_directive>)
-						|| tau::get(c).find_top(is<node, tau::reset_cmd>))))
-				return true;
+		auto splits = [](tref x) {
+			const auto& c = tau::get(x);
+			return c.is(tau::rounding_directive) || c.is(tau::overflow_off)
+				|| (arith_overflow_off && c.is(tau::overflow_directive))
+				|| (c.is(tau::reset_cmd) && (arith_overflow_off
+					|| rounding_mode != float_core::rounding::even));
+		};
+		for (tref c : t.children()) if (tau::get(c).find_top(splits)) return true;
 		return false;
 	}
 	tref parts = t.is(tau::spec) ? tt(n) | tau::definitions | tt::ref
@@ -1873,11 +1860,40 @@ bool off_directive_is_off(tref n) {
 	return tau::get(n).find_top(is<node, tau::overflow_off>) != nullptr;
 }
 
-// The mode after an overflow directive. Widening prevents switching it off.
+// Flush pending commands in their original mode. A rounding directive
+// always splits. A reset belongs to the following run, and an ineffective
+// overflow directive (including one refused by widening) stays in its run.
 template <NodeType node>
-bool off_after_command(tref c) {
-	return off_directive_is_off<node>(c)
-		&& (!pack_widening_active<node>() || arith_overflow_off);
+bool type_commands(tref n, bool modes, trefs& out, const auto& flush,
+		const auto& command) {
+	using tau = tree<node>;
+	for (tref c : tau::get(n).children()) {
+		const auto& t = tau::get(c);
+		if (modes && t.find_top(is<node, tau::rounding_directive>)) {
+			if (!flush()) return false;
+			rounding_mode = rounding_directive_mode<node>(c);
+			out.push_back(c);
+			continue;
+		}
+		if (modes && t.find_top(is<node, tau::overflow_directive>)) {
+			const bool off = off_directive_is_off<node>(c)
+				&& (!pack_widening_active<node>() || arith_overflow_off);
+			if (off != arith_overflow_off) {
+				if (!flush()) return false;
+				arith_overflow_off = off;
+				out.push_back(c);
+				continue;
+			}
+		} else if (modes && t.find_top(is<node, tau::reset_cmd>)
+			&& (arith_overflow_off != !overflow_on_by_default
+				|| rounding_mode != float_core::rounding::even)) {
+			if (!flush()) return false;
+			arith_overflow_off = !overflow_on_by_default;
+			rounding_mode = float_core::rounding::even;
+		}
+		if (!command(c)) return false;
+	}
+	return flush();
 }
 
 // An uninterpreted constant <:c> is a symbol of the signature: one name is one
@@ -2372,11 +2388,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	};
 	const auto& t = tau::get(n);
 	if (t.is(tau::cli)) {
-		// A run of commands is typed as a whole in its mode, as devel types
-		// a line, and is cut only where the effective mode changes between
-		// `on` and `off`: a directive that changes nothing (or that the
-		// REPL refuses, `overflow off` while bv-widening is on) and a
-		// `reset` under `on` stay in the run.
 		trefs out, run;
 		auto flush = [&]() {
 			if (run.empty()) return true;
@@ -2386,34 +2397,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 			for (tref c : tau::get(typed).children()) out.push_back(c);
 			return true;
 		};
-		for (tref c : t.children()) {
-			if (holds_rounding_directive<node>(c)) {
-				if (!flush()) return failed;
-				rounding_mode = rounding_directive_mode<node>(c);
-				out.push_back(c);
-				continue;
-			}
-			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
-				const bool to = off_after_command<node>(c);
-				if (to == arith_overflow_off) { run.push_back(c); continue; }
-				if (!flush()) return failed;
-				arith_overflow_off = to;
-				out.push_back(c);
-				continue;
-			}
-			// `reset` restores the default modes for what follows it
-			if (tau::get(c).find_top(is<node, tau::reset_cmd>)
-				&& (arith_overflow_off != !overflow_on_by_default
-					|| rounding_mode != float_core::rounding::even))
-			{
-				if (!flush()) return failed;
-				arith_overflow_off = !overflow_on_by_default;
-				rounding_mode = float_core::rounding::even;
-			}
-			run.push_back(c);
-		}
-		if (!flush()) return failed;
-		return { tau::get(t.value, out), global };
+		if (!type_commands<node>(n, true, out, flush,
+				[&](tref c) { run.push_back(c); return true; })) return failed;
+		return { tau::get(t.value, out), std::move(global) };
 	}
 	// A parsed multiline body has its parts in order. In an assembled
 	// specification the definitions are grouped ahead of the main.
@@ -2441,7 +2427,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (!typed) return failed;
 		out.push_back(typed);
 	}
-	return { tau::get(t.value, out), global };
+	return { tau::get(t.value, out), std::move(global) };
 }
 
 // Whether the command @p c may hold an uninterpreted constant: one written
@@ -2493,34 +2479,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	type_inference_options command = options;
 	command.in_parts = true;
 	trefs out;
-	for (tref c : tau::get(n).children()) {
-		if (modes && holds_rounding_directive<node>(c)) {
-			rounding_mode = rounding_directive_mode<node>(c);
-			out.push_back(c);
-			continue;
-		}
-		if (modes && tau::get(c).find_top(is<node, tau::overflow_directive>)) {
-			const bool to = off_after_command<node>(c);
-			if (to != arith_overflow_off) {
-				arith_overflow_off = to;
-				out.push_back(c);
-				continue;
-			}
-		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>)) {
-			arith_overflow_off = !overflow_on_by_default;
-			rounding_mode = float_core::rounding::even;
-		}
+	auto type_one = [&](tref c) {
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
 			tau::get(tau::get(n).value, trefs{ c }), &scope, definition_heads,
 			command);
-		if (!line) return { nullptr, {} };
+		if (!line) return false;
 		const tref typed = tau::get(line).first();
 		out.push_back(typed);
 		for (auto& [k, v] : types) scope.insert_or_assign(k, v);
 		// A rule inside a specification belongs to that command alone.
 		const tref def = tau::get(typed).find_top(is<node, tau::def_rr_cmd>);
-		if (!def) continue;
+		if (!def) return true;
 		if (definition_heads != &heads) {
 			if (definition_heads) for (const auto& h : *definition_heads) put(h);
 			definition_heads = &heads;
@@ -2528,7 +2498,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		const auto& rr = tau::get(def).first_tree();
 		put(tau::geth(rr.first()));
 		uc.line_rules.emplace_back(tau::geth(rr.first()), tau::geth(rr.second()));
-	}
+		return true;
+	};
+	if (!type_commands<node>(n, modes, out, [] { return true; }, type_one))
+		return { nullptr, {} };
 	return { tau::get(tau::get(n).value, out), std::move(scope) };
 }
 
