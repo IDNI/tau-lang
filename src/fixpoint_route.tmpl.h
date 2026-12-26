@@ -31,36 +31,6 @@ bool has_temporal_operator(tref n) {
 	}) != nullptr;
 }
 
-// The instance at step @p t of @p f, which has no time constraint, read from
-// step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
-// fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
-// reads it at step s, where every position it reads is known. The reads are built with
-// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
-template <NodeType node>
-tref read_from(tref f, int_t t, int_t s) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-		const int_t back = is_io_initial<node>(v)
-			? s - get_io_time_point<node>(v)
-			: get_io_var_shift<node>(v) + (s - t);
-		DBG(assert(back >= 0);)
-		const size_t tid = find_ba_type<node>(v);
-		const std::string& name = get_var_name<node>(v);
-		const bool in = is_input_stream<node>(v);
-		m[v] = back == 0
-			? tau::trim(in
-				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
-				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
-			: tau::trim(in
-				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
-				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
-	}
-	one_spelling.reset();
-	return m.empty() ? f : rewriter::replace<node>(f, m);
-}
-
 // The letters of the reduction (fixpoint_reduction.h): formulas without
 // temporal operator, by number. The number is the node of the formula as a
 // Boolean function of its atoms, so formulas that the connectives alone make

@@ -511,13 +511,6 @@ static result<bool> aba_existential_proven_feasible(tref fm) {
 		aba_existential_feasibility<node>(fm), false);
 }
 
-// An io_var of an input stream: marked as one, or, where no direction was
-// set (a bare formula), named like one, as is_pure_input_atom reads it.
-template <NodeType node>
-static bool is_input_stream(tref v) {
-	return io_var_direction<node>(tree<node>::trim(v)) == 1;
-}
-
 // Per-step feasibility under an adversarial input: each free stream/time
 // instance is quantified in chronological order (earliest shift outermost),
 // input instances universally, everything else existentially -- a later
@@ -2765,36 +2758,6 @@ result<std::string> apply_step_counter_encoding(
 	}
 
 	return r.with_value(std::move(extra));
-}
-
-// Every relative io_var of `fm` moved `delta` steps later (x[t-j] becomes
-// x[t-j+delta]), rebuilt in one spelling so that equal formulas compare
-// equal; each variable keeps its input or output side. The caller keeps
-// every shift >= 0. The variables are built with the hooks on whatever the
-// caller has: only then does the node of the offset take the type of what is
-// in it, and a read with that type is another tree than one without. The rest
-// of the formula is rebuilt as the caller has it.
-template <NodeType node>
-tref shift_io_vars(tref fm, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		int_t sh = get_io_var_shift<node>(v) - delta;
-		DBG(assert(sh >= 0);)
-		size_t tid = find_ba_type<node>(v);
-		const std::string& name = get_var_name<node>(v);
-		m[v] = sh == 0
-			? tau::trim(is_input_stream<node>(v)
-				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
-				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
-			: tau::trim(is_input_stream<node>(v)
-				? tau::build_in_var_at_t_minus(name, (size_t)sh, tid)
-				: tau::build_out_var_at_t_minus(name, (size_t)sh, tid));
-	}
-	one_spelling.reset();
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
 // ── present-time twins of past-reading atoms ────────────────────────────────

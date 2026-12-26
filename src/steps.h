@@ -345,6 +345,107 @@ static void constraints_later(tref f, const int_t by, subtree_map<node, tref>& m
 	}
 }
 
+// An io_var of an input stream: marked as one, or, where no direction was
+// set (a bare formula), named like one, as is_pure_input_atom reads it.
+template <NodeType node>
+static bool is_input_stream(tref v) {
+	return io_var_direction<node>(tree<node>::trim(v)) == 1;
+}
+
+// Every relative io_var of `fm` moved `delta` steps later (x[t-j] becomes
+// x[t-j+delta]), rebuilt in one spelling so that equal formulas compare
+// equal; each variable keeps its input or output side. The caller keeps
+// every shift >= 0. The variables are built with the hooks on whatever the
+// caller has: only then does the node of the offset take the type of what is
+// in it, and a read with that type is another tree than one without. The rest
+// of the formula is rebuilt as the caller has it.
+template <NodeType node>
+tref shift_io_vars(tref fm, int_t delta) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		int_t sh = get_io_var_shift<node>(v) - delta;
+		DBG(assert(sh >= 0);)
+		size_t tid = find_ba_type<node>(v);
+		const std::string& name = get_var_name<node>(v);
+		m[v] = sh == 0
+			? tau::trim(is_input_stream<node>(v)
+				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
+				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
+			: tau::trim(is_input_stream<node>(v)
+				? tau::build_in_var_at_t_minus(name, (size_t)sh, tid)
+				: tau::build_out_var_at_t_minus(name, (size_t)sh, tid));
+	}
+	one_spelling.reset();
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
+/**
+ * @brief Deepen the lookback of the io variables of a formula.
+ *
+ * Every non-initial io variable `x[t-k]` of @p io_vars is replaced in @p fm
+ * by `x[t-(k+shift)]`; initial conditions (`x[n]`) are kept.
+ * @param fm Formula to rewrite.
+ * @param io_vars The io variables of @p fm to shift.
+ * @param shift How many steps to add; @p fm is returned unchanged when it
+ *        is not positive.
+ * @return The rewritten formula.
+ */
+template <NodeType node>
+tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
+	using tau = tree<node>;
+	if (shift <= 0) return fm;
+	subtree_map<node, tref> changes;
+	for (tref io_var : io_vars) {
+		// Skip initial conditions
+		if (is_io_initial<node>(io_var)) continue;
+		// shift is positive here and get_io_var_shift is a lookback
+		// magnitude, so their sum, made in 64 bits so that it cannot
+		// wrap around, is a valid size_t shift.
+		const size_t new_shift = static_cast<size_t>(
+			int64_t{ get_io_var_shift<node>(io_var) } + shift);
+		size_t type = tau::get(io_var).get_ba_type();
+		changes[io_var] = tau::get(io_var).is_input_variable()
+			? tau::trim(build_in_var_at_t_minus<node>(get_var_name_node<node>(
+				io_var), new_shift, type))
+			: tau::trim(build_out_var_at_t_minus<node>(get_var_name_node<node>(
+				io_var), new_shift, type));
+	}
+	return rewriter::replace<node>(fm, changes);
+}
+
+// The instance at step @p t of @p f, which has no time constraint, read from
+// step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
+// fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
+// reads it at step s, where every position it reads is known. The reads are built with
+// the hooks on, whatever the caller has, so that each has one spelling (shift_io_vars).
+template <NodeType node>
+tref read_from(tref f, int_t t, int_t s) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	std::optional<use_hooks_guard<node>> one_spelling(std::in_place, true);
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		const int_t back = is_io_initial<node>(v)
+			? s - get_io_time_point<node>(v)
+			: get_io_var_shift<node>(v) + (s - t);
+		DBG(assert(back >= 0);)
+		const size_t tid = find_ba_type<node>(v);
+		const std::string& name = get_var_name<node>(v);
+		const bool in = is_input_stream<node>(v);
+		m[v] = back == 0
+			? tau::trim(in
+				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
+				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
+			: tau::trim(in
+				? tau::build_in_var_at_t_minus(name, (size_t)back, tid)
+				: tau::build_out_var_at_t_minus(name, (size_t)back, tid));
+	}
+	one_spelling.reset();
+	return m.empty() ? f : rewriter::replace<node>(f, m);
+}
+
 // `part` read `delta` steps later: every relative io variable reads `delta`
 // steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
 // constraint's numeral grows by `delta`. Fixed positions are kept.

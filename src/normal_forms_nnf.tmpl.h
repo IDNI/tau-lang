@@ -486,40 +486,6 @@ result<tref> to_cnf(tref fm) {
 }
 
 /**
- * @brief Deepen the lookback of the io variables of a formula.
- *
- * Every non-initial io variable `x[t-k]` of @p io_vars is replaced in @p fm
- * by `x[t-(k+shift)]`; initial conditions (`x[n]`) are kept.
- * @param fm Formula to rewrite.
- * @param io_vars The io variables of @p fm to shift.
- * @param shift How many steps to add; @p fm is returned unchanged when it
- *        is not positive.
- * @return The rewritten formula.
- */
-template <NodeType node>
-tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
-	using tau = tree<node>;
-	if (shift <= 0) return fm;
-	subtree_map<node, tref> changes;
-	for (tref io_var : io_vars) {
-		// Skip initial conditions
-		if (is_io_initial<node>(io_var)) continue;
-		// shift is positive here and get_io_var_shift is a lookback
-		// magnitude, so their sum, made in 64 bits so that it cannot
-		// wrap around, is a valid size_t shift.
-		const size_t new_shift = static_cast<size_t>(
-			int64_t{ get_io_var_shift<node>(io_var) } + shift);
-		size_t type = tau::get(io_var).get_ba_type();
-		changes[io_var] = tau::get(io_var).is_input_variable()
-			? tau::trim(build_in_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type))
-			: tau::trim(build_out_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type));
-	}
-	return rewriter::replace<node>(fm, changes);
-}
-
-/**
  * @brief Conjunction of the bodies of two always statements.
  *
  * They form one always part, so the bodies are conjoined as they stand.

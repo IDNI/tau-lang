@@ -267,7 +267,7 @@ TAU_PACK_INST(3792253858, 183639, class idni::tau_lang::fixpoint_reduction<idni:
 TAU_PACK_INST(3365529468, 4087, idni::diagnostics::result<std::optional<long const*>> idni::tau_lang::fixpoint_route_constants<TAU_PACK_NODE>(long const*, bool))
 TAU_PACK_INST(1803167528, 3324, idni::tau_lang::fixpoint_route_detail::game<TAU_PACK_NODE> idni::tau_lang::fixpoint_route_detail::game_on_formulas<TAU_PACK_NODE>(idni::tau_lang::reduced_arena const&, idni::tau_lang::fixpoint_route_detail::letters<TAU_PACK_NODE>&))
 TAU_PACK_INST(3440076306, 5646, idni::diagnostics::result<idni::tau_lang::fixpoint_verdict> idni::tau_lang::fixpoint_route_detail::play<TAU_PACK_NODE>(long const*, int, std::shared_ptr<idni::tau_lang::data_game_strategy<TAU_PACK_NODE>>*, bool, std::optional<idni::tau_lang::fixpoint_route_detail::game<TAU_PACK_NODE>>*))
-TAU_PACK_INST(3691065070, 2499, long const* idni::tau_lang::fixpoint_route_detail::read_from<TAU_PACK_NODE>(long const*, int, int))
+TAU_PACK_INST(3691065070, 2499, long const* idni::tau_lang::read_from<TAU_PACK_NODE>(long const*, int, int))
 TAU_PACK_INST(3706592331, 5992, idni::diagnostics::result<std::optional<long const*>> idni::tau_lang::fixpoint_route_detail::won_for<TAU_PACK_NODE>(long const*, bool))
 TAU_PACK_INST(2420172180, 4093, idni::diagnostics::result<idni::tau_lang::fixpoint_verdict> idni::tau_lang::fixpoint_route_realizable<TAU_PACK_NODE>(long const*, int, bool))
 TAU_PACK_INST(3387233318, 3130, idni::diagnostics::result<idni::tau_lang::fixpoint_verdict> idni::tau_lang::fixpoint_route_strategy<TAU_PACK_NODE>(long const*, std::shared_ptr<idni::tau_lang::data_game_strategy<TAU_PACK_NODE>>&, bool))

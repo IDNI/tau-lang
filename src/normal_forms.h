@@ -34,9 +34,6 @@ template <NodeType node, bool is_wff = true, bool fuse_atoms = true>
 tref push_negation_one_in(tref fm);
 
 template <NodeType node>
-tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift);
-
-template <NodeType node>
 tref always_conjunction(tref fm1_aw, tref fm2_aw);
 
 template <NodeType node>
