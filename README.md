@@ -2029,7 +2029,8 @@ more options bound a single question inside a command: `bv-solve-timeout` one
 question about bitvectors, and `normalize-timeout` one quantifier elimination,
 which can leave the command with UNKNOWN. After a limit the
 caches the interrupted command filled are emptied once, in the REPL after
-its answer is written and before the next line is read. A tau in which a
+its answer is written: at the memory limit at once, at the time limit before the
+next line is run. A tau in which a
 command reached a limit ends without destroying the store it built, so that
 it ends as soon as its output is written. A failed allocation counts
 as reaching the memory limit; with no limit set the command answers

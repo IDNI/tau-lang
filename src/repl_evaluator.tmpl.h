@@ -3524,7 +3524,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	tref bound = r.merge_take(within_reading_deadline(reading_deadline_,
 		stopped, [&] { return tau::get(tau_parser::tree::get(t), opts); }))
 		.value_or(nullptr);
-	if (stopped != limit_kind::none) caches_left_after_limit = true;
+	if (stopped != limit_kind::none) leave_caches_after_limit<node>(stopped);
 	if (bound) {
 		current_->written = tt(as_written) | tau::cli_command | tt::ref;
 		if (before_shift && tau::get(before_shift).is(tau::cli))
@@ -4043,12 +4043,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		if (!error) print_error(code::runtime_error,
 			limit_message(stopped));
 		err.flush();
-		// What the interrupted work computed may sit in any cache. To
-		// empty them takes long after a large command: the next line
-		// empties them before it is read, and the session that ends
-		// here does not wait for it.
-		caches_left_after_limit = true;
 		if (command_type == tau::run_cmd) finish_running();
+		leave_caches_after_limit<node>(stopped);
 	}
 	error = error || error_before;
 	// The api reports a full bdd node table itself; this catches the

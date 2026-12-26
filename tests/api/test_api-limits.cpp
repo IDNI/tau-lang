@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <new>
 #include <set>
 #include <string>
 #include <string_view>
@@ -1251,4 +1252,66 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 	}
 #endif // TAU_PACK_HAS_BA_TAU
+
+	// Operator new calls give_up_memory_reserve when an allocation fails
+	// (global_limits.h). The cases call it themselves: no memory is filled.
+	TEST_CASE("a failed allocation reaches the memory limit of the command") {
+		struct restore {
+			const std::new_handler before = std::get_new_handler();
+			~restore() {
+				std::set_new_handler(before);
+				for (auto& part : memory_reserve)
+					std::free(part.exchange(nullptr));
+				allocation_failed = false;
+			}
+		} guard;
+		auto checked = [] {
+			try { check_limits(); }
+			catch (const limit_reached& e) { return e.kind; }
+			return limit_kind::none;
+		};
+		keep_memory_reserve();
+		REQUIRE_FALSE( memory_reserve_given_up() );
+		SUBCASE("the work goes on to its next check") {
+			limits_scope command;
+			CHECK( checked() == limit_kind::none );
+			CHECK_NOTHROW( give_up_memory_reserve() );
+			CHECK( memory_reserve[1].load() != nullptr );
+			CHECK( checked() == limit_kind::memory );
+		}
+		SUBCASE("a second one before that check ends the work") {
+			limits_scope command;
+			CHECK_NOTHROW( give_up_memory_reserve() );
+			CHECK_THROWS_AS( give_up_memory_reserve(), std::bad_alloc );
+			CHECK( memory_reserve[1].load() == nullptr );
+			CHECK( checked() == limit_kind::memory );
+		}
+		SUBCASE("it counts on whatever thread it failed") {
+			limits_scope command;
+			std::thread([] { give_up_memory_reserve(); }).join();
+			CHECK( checked() == limit_kind::memory );
+		}
+		SUBCASE("the reading of a line outside a command ends at once") {
+			limit_kind stopped = limit_kind::none;
+			const auto r = within_reading_deadline({}, stopped, [] {
+				give_up_memory_reserve();
+				return result<bool>{}.with_value(true);
+			});
+			CHECK_FALSE( r.has_value() );
+			CHECK( stopped == limit_kind::memory );
+		}
+		SUBCASE("a share of the limits leaves the rest to the command") {
+			limits_scope command;
+			limits_share share(50);
+			give_up_memory_reserve();
+			CHECK( checked() == limit_kind::memory );
+			CHECK( share.end() );
+			CHECK( checked() == limit_kind::none );
+		}
+		// the next command has the reserve again and starts afresh
+		CHECK( clear_left_after_limit<node_t>() );
+		CHECK_FALSE( memory_reserve_given_up() );
+		limits_scope next;
+		CHECK( checked() == limit_kind::none );
+	}
 }

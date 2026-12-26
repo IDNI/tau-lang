@@ -108,9 +108,9 @@ bool take_bdd_node_table_exhausted() {
 }
 
 /// Set when the caches were not emptied after a command a limit stopped:
-/// the REPL leaves them to the next line, so that its answer and its end
-/// come at once, and a clear that failed leaves them too. The next command
-/// empties them before it starts.
+/// the REPL leaves them to the next line (leave_caches_after_limit), and a
+/// clear that failed leaves them too. The next command empties them before
+/// it starts.
 inline bool caches_left_after_limit = false;
 
 /**
@@ -131,17 +131,30 @@ void clear_after_limit() noexcept {
 
 /// Empties the caches a stopped command could not, before the next one;
 /// false when they still cannot be: the next command is then refused, as
-/// one that reached its memory limit.
+/// one that reached its memory limit. Where an allocation failed since the last
+/// call, the bdd tables are swept whatever their size, and memory is kept back again.
 template <NodeType node>
 bool clear_left_after_limit() noexcept {
-	if (caches_left_after_limit) clear_after_limit<node>();
+	const bool ran_out = memory_reserve_given_up();
+	if (caches_left_after_limit || ran_out) clear_after_limit<node>();
 	// This boundary also runs before independent API calls, REPL commands
 	// and interpreter steps. Raw references inside BDD operations are gone.
 	if (!caches_left_after_limit) {
-		try { collect_bdd_tables(false); }
+		try { collect_bdd_tables(ran_out); }
 		catch (const std::bad_alloc&) { /* optional sweep, work may proceed */ }
 	}
+	if (ran_out) keep_memory_reserve();
 	return !caches_left_after_limit;
+}
+
+/// What the work that @p stopped ended computed may sit in any cache. To empty
+/// them takes long after a large command, so they are left to the next line:
+/// the answer and the end of the session come at once. Where memory ran out
+/// they are emptied now, as the next line could not be read.
+template <NodeType node>
+void leave_caches_after_limit(limit_kind stopped) noexcept {
+	caches_left_after_limit = true;
+	if (stopped == limit_kind::memory) clear_left_after_limit<node>();
 }
 
 /**

@@ -253,3 +253,39 @@ add_repl_test(global_limits-memory_reached_twice
 add_repl_test(global_limits-memory_control_commands
 	"set memory-limit 1. get memory-limit. set memory-limit 0"
 	"memory-limit: *1\n" NO_TRACE FAIL_REGEX "limit reached")
+
+# Where an allocation fails the session goes on too: the line is answered, by its
+# value or by the memory that ran out, and so is the next one. The shell bounds
+# the memory. The constant's BDD doubles with each pair, so the memory is full
+# while the line is read; the pair of loops fills it with the nodes of formulas
+# while the command runs.
+# It ended with "terminate called after throwing an instance of 'std::bad_alloc'".
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN AND NOT TAU_ADDRESS_SANITIZER)
+	set(_first "")
+	set(_second "")
+	set(_pairs "")
+	foreach(_i RANGE 21)
+		string(APPEND _first "a${_i}&")
+		string(APPEND _second "b${_i}&")
+		string(APPEND _pairs "|(a${_i}&b${_i})")
+	endforeach()
+	set(_count "o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32]")
+	set(_sum "(o1[t]:bv[32] + o2[t]:bv[32]) / {7}:bv[32]")
+	set(_same "G (o4[t]:sbf = 0)")
+	set(_reading "n { (${_first}${_second}1)${_pairs} }:sbf = 0")
+	set(_running "sat F !((G (${_count} && ${_sum} = {3}:bv[32]) && ${_same}) <-> (G (${_count} && ${_sum} = {7}:bv[32]) && ${_same}))")
+	foreach(_case reading running)
+		set(_requires sbf)
+		if(_case STREQUAL running)
+			set(_requires sbf bv)
+		endif()
+		add_raw_repl_test(global_limits-no_memory_${_case}_then_answered
+			"ulimit -v 1500000 || exit 77; printf '%s\\n' 'set ltl-semantics infinite' '${_${_case}}' 'sat T' | ${TAU_RUN}"
+			"%[0-9]+: T" FAIL_REGEX "bad_alloc|terminate" TIMEOUT 300
+			REQUIRES ${_requires})
+		if(TEST test_repl-global_limits-no_memory_${_case}_then_answered)
+			set_tests_properties(test_repl-global_limits-no_memory_${_case}_then_answered
+				PROPERTIES SKIP_RETURN_CODE 77)
+		endif()
+	endforeach()
+endif()

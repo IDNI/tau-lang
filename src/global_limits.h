@@ -55,6 +55,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <limits>
@@ -579,6 +580,47 @@ inline void note_memory_exhausted() {
 	if (s.depth) note_limit(s, limit_kind::memory);
 }
 
+/// Memory the program keeps back for what follows a failed allocation: the first
+/// part lets the work reach its next check, the second is for the end of the work,
+/// its answer and the emptying of the caches. A process that never calls
+/// @ref keep_memory_reserve keeps none.
+inline std::atomic<void*> memory_reserve[2]{};
+
+/// Whether an allocation failed, on any thread, since the reserve was last kept:
+/// the memory limit of the command is then reached (@ref check_limits).
+inline std::atomic<bool> allocation_failed{ false };
+
+/// Whether a line is read outside a command, where no check ends the work.
+inline thread_local bool reading_line = false;
+
+/// What operator new calls when an allocation fails. The first failure gives up the
+/// first part of the reserve, and the allocation is tried again. The next one, or one
+/// larger than that part, gives up the second part and fails, and so does the first
+/// while a line is read.
+inline void give_up_memory_reserve() {
+	allocation_failed = true;
+	void* const first = memory_reserve[0].exchange(nullptr);
+	std::free(first);
+	if (first && (!reading_line || limits().depth)) return;
+	std::free(memory_reserve[1].exchange(nullptr));
+	throw std::bad_alloc();
+}
+
+/// Whether the program gave up a part of its reserve and has not taken it back.
+inline bool memory_reserve_given_up() noexcept {
+	return std::get_new_handler() == give_up_memory_reserve
+		&& !(memory_reserve[0] && memory_reserve[1]);
+}
+
+/// Keeps the reserve, for the first time or again; what there is no memory for is
+/// not kept.
+inline void keep_memory_reserve() noexcept {
+	std::set_new_handler(give_up_memory_reserve);
+	for (auto& part : memory_reserve)
+		if (!part) part = std::malloc(size_t{ 16 } << 20);
+	allocation_failed = false;
+}
+
 /**
  * @brief Whether the exception being handled is the failed allocation of
  * MiniSat, the SAT solver inside cvc5, which throws an exception of its own
@@ -635,6 +677,7 @@ inline void check_limits() {
 		throw question_answered{};
 	if (!s.depth) return;
 	if (s.reached != limit_kind::none) throw limit_reached{ s.reached };
+	if (allocation_failed) reach_limit(limit_kind::memory);
 	if ((s.cancel && s.cancel->is_cancelled())
 		|| (s.interrupted && s.interrupted()))
 			reach_limit(limit_kind::cancelled);
@@ -931,8 +974,10 @@ struct limits_share {
 		open = false;
 		auto& s = limits();
 		s.deadline = deadline, s.memory = memory;
-		if (s.reached == limit_kind::none) return false;
+		if (s.reached == limit_kind::none && !allocation_failed)
+			return false;
 		s.reached = limit_kind::none;
+		if (memory_reserve_given_up()) keep_memory_reserve();
 		if (s.cancel && s.cancel->is_cancelled())
 			s.reached = limit_kind::cancelled;
 		else if (limits_state::clock::now() >= s.deadline)
