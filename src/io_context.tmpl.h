@@ -669,9 +669,10 @@ inline std::optional<std::string> vector_input_stream::get() {
 }
 
 inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
-	const int64_t step = time_point;
+	const int64_t step = int64_t(time_point);
 	if (!ahead) ahead = int64_t(*current) - step;
-	*current = std::clamp<int64_t>(*ahead + step, 0, values->size());
+	*current = size_t(std::clamp(*ahead + step, int64_t(0),
+		int64_t(values->size())));
 	return get();
 }
 

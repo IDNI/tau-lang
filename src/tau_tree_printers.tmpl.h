@@ -1549,7 +1549,8 @@ struct printer : tau_parser_nonterminals {
 			return it->second;
 		uint64_t id = 1;
 		if (auto bid = bound_var_id(internal))
-			id = std::min<uint64_t>(uint64_t(*bid) + bound_var_id_offset,
+			id = std::min<uint64_t>(uint64_t(*bid)
+					+ uint64_t(bound_var_id_offset),
 				std::numeric_limits<int_t>::max());
 		std::string name = "b" + std::to_string(id);
 		while (!used_names.insert(name).second)
