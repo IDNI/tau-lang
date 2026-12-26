@@ -154,6 +154,10 @@ that was accepted, or gives it another meaning.
 - Where a program makes up a string for an output, only the rules of that output count, and those of the outputs that a rule ties to it. A string named in a rule about another output changes nothing, also where both rules read the same input: `always ((o1[t] = { "" }:str || o1[t] = i1[t]:str) && o2[t] != i1[t]:str)` gives `o2` the empty string when `i1` is not empty, where it gave `#x00`. (PRs: none / Issues: none)
 - A run without a number of steps whose inputs all come from files no longer asks whether to go on, or stops where no terminal answers, after a step that reads nothing, while one of the next 100 steps reads a row. (PRs: none / Issues: none)
 - `q` or `quit` typed for a value ends the run of a specification file, as it does at the prompt, unless the type reads the word as a value; it was refused as a syntax error and the value asked for again. (PRs: none / Issues: none)
+- Breaking: a call takes no type from the definition it calls, with `overflow off` as with `overflow on`. After `p(a:bv[8], r:bv[16]) := a * a = r`, `sat ex x, y p(x, y)` is refused and names the type to write; `sat ex x:bv[8], y:bv[16] p(x, y)` is T. (PRs: none / Issues: none)
+- Breaking: a formula of a definition that is called where a value is expected is refused with the reason. With `foo(a) := !bar(a)` and `baz(x) := x`, `normalize baz(foo(1))` gave `!bar(1)`. (PRs: none / Issues: none)
+- Breaking: a line that holds a constant of type tau and was typed before `set ltl-semantics` changed is refused when it is asked again by its number, and has to be typed again. `{ always o1[t+1]:bv[1] = 0 }:tau = 0` asked as `sat %1` after `set ltl-semantics finite` was F, while the same line typed after the change is T. (PRs: none / Issues: none)
+- After a `run` that is refused, the run before it can still be continued, and a warning now says so and names `stop`, which discards it. (PRs: none / Issues: none)
 
 ### Fixed
 
@@ -427,6 +431,11 @@ that was accepted, or gives it another meaning.
 - A cast whose operand mixes widths, such as `(bv[8]) (x:bv[4] & y:bv[2])`, is now a type error, as outside a cast, instead of stopping the solver. (PRs: [#498](https://github.com/IDNI/tau-lang/pull/498) / Issues: none / Commits: [ff7a0758](https://github.com/IDNI/tau-lang/commit/ff7a0758a3142fb742a2bb58b7c51f94443fb646))
 - A definition that names a type no earlier line declared (such as `invb(u):octet := u'` before `type octet = bv[8]`) is now refused when it is entered, naming the type; before, it was stored and every call of it failed. (PRs: [#498](https://github.com/IDNI/tau-lang/pull/498) / Issues: none / Commits: [863fa292](https://github.com/IDNI/tau-lang/commit/863fa29224e19474cf18a0d3f03b92adb4714562))
 - The REPL no longer repeats messages: a fixed-point call on a stream printed a stray warning beside the right answer, and a question that a decision asks several times printed the same UNKNOWN up to four times. (PRs: [#498](https://github.com/IDNI/tau-lang/pull/498) / Issues: none / Commits: [f9f8c711](https://github.com/IDNI/tau-lang/commit/f9f8c711f6fc7384332764e1852a626dfa83ef14))
+- The normal form of a rule that reads ahead says from which step it holds: `n G (o1[t+1]:bv[1] = 0)` gives `always (o1[t] = 0 || [t < 1])`. It gave `always o1[t] = 0`, which also rules out `o1[0] = 1`. (PRs: none / Issues: none)
+- A stream whose name begins with a capital letter and that is used before the line that declares it is reported as undeclared at the prompt. `G Hot[t] = 1. Hot:sbf := out console.` was read as `G H ot[t] = 1`, without a word. (PRs: none / Issues: none)
+- A `fallback` can be the whole body of a definition: with `p[0]() := T`, `p[n]() := !p[n-1]()` and `q() := p() fallback T`, `n q()` is T. The definition was reported as a semantic error. (PRs: none / Issues: none)
+- Rules of a recurrence that stand partly before the braces of a constant and partly inside them count together, and only a rule with the same head is hidden: `sat f[0]() := F. { f[n]() := T. f[0]() }:tau != 0` is F. It was T. (PRs: none / Issues: none)
+- A definition that reads a stream at a relative step beside a temporal operator can be called under `G`: with `q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)`, `sat G (q())` is T. It was refused. (PRs: none / Issues: none)
 
 ### Removed
 
