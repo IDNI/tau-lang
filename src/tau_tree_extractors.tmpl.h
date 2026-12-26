@@ -7520,13 +7520,6 @@ static bool reads_ahead_negated(tref fm, bool negated = false) {
 // statement that reads ahead moved into the statement, where one stands under a
 // negation; @p fm itself elsewhere. With @p negation the negation of @p fm is
 // what is decided, and its statements are the ones brought to that form.
-//
-// A statement delayed by a forward reference keeps its start by a literal, which
-// holds only where `&&` and `||` join statements that occur positively
-// (pin_written_warm_ups). Under a negation a run lost it where the body folds,
-// or two bodies joined do: of `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1
-// at a step from 1 on, `o1[0] = 1` was taken for that step. A statement that
-// reads nothing ahead has no start to lose, and is left as written.
 template <NodeType node>
 tref negations_moved_in(tref fm, bool negation) {
 	using tau = tree<node>;
