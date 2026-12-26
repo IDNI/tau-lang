@@ -999,11 +999,22 @@ definition_typed_again_after_a_recurrence_of_its_name
 
 # foo is defined on the second line and holds of 0 only: o1 = 0 is a program.
 constant_that_calls_a_predicate_defined_later
-	open
 	right F
 	> { always foo(o1[t]:sbf) }:tau = 0
 	> foo(x:sbf) := x = 0
 	> sat %1
+
+# Nothing says what foo is when it is asked.
+constant_that_calls_a_predicate_never_defined
+	right refused
+	right text must be closed
+	> { always foo(o1[t]:sbf) }:tau = 0
+	> sat %1
+
+constant_with_a_free_variable_in_a_call_without_a_definition
+	right refused
+	right text must be closed: y is a free variable
+	> { always foo(y:sbf) }:tau = 0
 
 # p with p.a = 0 exists.
 predicate_named_neg_of_a_tuple
@@ -1419,10 +1430,14 @@ recurrence_that_calls_the_one_below_inside_a_program_does_not_crash
 # f is read when p is there: p(0) is the term 0, and G 0 = 0 holds of every
 # program.
 constant_that_calls_a_name_defined_afterwards_waits
-	open
 	right T
 	> f() := { G p(0:sbf) = 0 }:tau != 0
 	> p(x:sbf) := x
+	> valid f()
+
+constant_of_a_definition_that_calls_a_name_never_defined
+	right refused
+	> f() := { G p(0:sbf) = 0 }:tau != 0
 	> valid f()
 
 # f[1](y) = y and f[2](y) = y, so f(y) is y.

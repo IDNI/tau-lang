@@ -2110,13 +2110,20 @@ static bool is_calling_constant(tref n) {
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
 // (BA constant id 0) are skipped, and so are those that wait for the text around
-// them, which is checked in turn. Fails when is_closed fails.
+// them, which is checked in turn. A line that stores a formula or a definition decides
+// nothing: a constant in it may call a name that is defined later, and the command that
+// takes it asks here again. Fails when is_closed fails.
 template <NodeType node>
 result<bool> has_open_tau_fm_in_constant(tref fm) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<bool> r;
 	trefs consts = tau::get(fm).select_top(is_child<node, tau::ba_constant>);
+	subtree_set<node> stored;
+	for (tref s : tau::get(fm).select_top(is<node>({ tau::def_rr_cmd,
+		tau::history_store_cmd })))
+			for (tref c : tau::get(s).select_top(
+				is_child<node, tau::ba_constant>)) stored.insert(c);
 	for (tref c : consts) {
 		tref ba_const = tt(c) | tau::ba_constant | tt::ref;
 		// Skip a ba_constant not converted to a constant yet; aborting
@@ -2134,6 +2141,8 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 			tref inner = node::ba::unpack_tau_ba(
 				tt(ba_const) | tt::ba_constant);
 			const auto names = free_variable_names<node>(inner);
+			if (names.empty() && stored.contains(c)
+				&& is_calling_constant<node>(ba_const)) continue;
 			r.warning(names.empty()
 				? std::string("a Tau formula constant must be closed")
 				: "a Tau formula constant must be closed: "
