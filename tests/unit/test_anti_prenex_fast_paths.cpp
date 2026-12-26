@@ -588,6 +588,22 @@ TEST_CASE("P5: 2b declines a type of points, which has no union") {
 #endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("Distinct modular values disprove inclusion in both directions") {
+	// Each difference vanishes at its own key and no other one.
+	std::string keys;
+	for (int i = 1; i <= 40; ++i)
+		keys += (i == 1 ? "" : " || ") + std::string("x:bv[16] = {")
+			+ std::to_string(i) + "}:bv[16]";
+	fixture f = make(("ex x (" + keys + ").").c_str());
+	using unions = ap::fast_paths_detail::live_unions<node_t>;
+	unions u{ f.P, f.c, true, {}, {} };
+	const auto rows = u.project(f.clause);
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 40);
+	for (const auto& a : *rows) for (const auto& b : *rows)
+		CHECK(u.told_apart(a, b) == (a != b));
+}
+
 TEST_CASE("P10: a closed block over one bit is one term") {
 	using ap::fast_paths_detail::one_bit_truth;
 	auto truth = [](const char* sample) {

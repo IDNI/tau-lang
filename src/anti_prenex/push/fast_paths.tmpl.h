@@ -44,10 +44,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -128,10 +130,17 @@ struct patterns {
 
 	/// For a block, pattern `j` gives variable `i < 8` the bit `i` of `j`, so
 	/// up to eight variables see every choice; pattern 0 is all 0 and pattern
-	/// 255 all 1 whatever their number. At random, a word has half, a quarter,
-	/// an eighth, a sixteenth of its bits set: a union of many terms is rarely
-	/// 0 at an even choice.
+	/// 255 all 1 whatever their number. After the first two variables,
+	/// thin the random words: a union of many terms is rarely 0 at an
+	/// even choice.
 	bits pattern(size_t i) {
+		// At each digit sample all four assignments to the first two
+		// variables. Distinct word equalities then have equal weight
+		// but different samples.
+		if (!X && i < 2) {
+			const uint64_t a = random();
+			return i ? bits{ a, a, ~a, ~a } : bits{ a, ~a, a, ~a };
+		}
 		bits b = all(false);
 		for (size_t w = 0; w < b.size(); ++w) {
 			if (!X) {
@@ -162,12 +171,35 @@ struct patterns {
 		return { b, b };
 	}
 
+	// A digit of a modular value respects every Boolean operation. It
+	// can refute an implication, but cannot witness a whole equation.
+	bounds leaf_bounds(ref r) const {
+		const bounds unknown{ all(false), all(true) };
+		if (X) return unknown;
+		const tref t = tbdd::get_var_term(ref{ r.b, false });
+		const auto type = find_ba_type<node>(t);
+		if (!pack_type_is_finite<node>(type)) return unknown;
+		const auto k = terms_detail::kind_of_leaf<node>(t);
+		if (k != terms_detail::leaf_kind::constant
+			&& k != terms_detail::leaf_kind::of_constants) return unknown;
+		const auto digits = pack_modular_bits<node>(type,
+			k == terms_detail::leaf_kind::constant ? t : fuse_constants<node>(t));
+		if (!digits || digits->empty()) return unknown;
+		uint64_t word = 0;
+		for (size_t j = 0; j < 64; ++j)
+			if ((*digits)[digits->size() - 1 - j % digits->size()] == '1')
+				word |= uint64_t{ 1 } << j;
+		if (r.inv) word = ~word;
+		const bits b{ word, word, word, word };
+		return { b, b };
+	}
+
 	bounds of(ref r) {
 		if (r == tbdd::F || r == tbdd::T)
 			return { all(r == tbdd::T), all(r == tbdd::T) };
-		if (tbdd::leaf(r)) return { all(false), all(true) };
 		if (const auto it = memo.find(r); it != memo.end())
 			return it->second;
+		if (tbdd::leaf(r)) return memo.emplace(r, leaf_bounds(r)).first->second;
 		const bounds v = variable(tbdd::get_var(r)),
 			h = of(tbdd::child(r, true)),
 			l = of(tbdd::child(r, false));
@@ -532,6 +564,40 @@ struct live_unions {
 	/// Random choices of 0 and 1, which tell most pairs of unions apart.
 	mutable patterns<node> sample{ nullptr, {}, {} };
 
+	// On one slot, inclusion between exact samples of equal weight
+	// requires equality. A missing hash rules out BOTH directions at
+	// once. Collisions and hashes of erased rows only cost a scan.
+	struct frontier {
+		static constexpr int unindexed = -1, mixed = -2;
+		list rows;
+		std::unordered_set<uint64_t> hashes;
+		int weight = unindexed;
+
+		bool incomparable(patterns<node>& p, const disjunct& g) {
+			constexpr size_t start = 8;
+			if (weight == mixed || (weight == unindexed && rows.size() < start))
+				return false;
+			auto record = [&](const disjunct& h) {
+				const auto b = p.of(h.empty() ? tbdd::F : h.front());
+				int count = 0;
+				uint64_t key = 0;
+				for (uint64_t w : b.low) {
+					count += std::popcount(w);
+					idni::hash_combine(key, w);
+				}
+				if (weight == unindexed) weight = count;
+				if (b.low != b.up || count != weight)
+					return weight = mixed, false;
+				return hashes.insert(key).second;
+			};
+			if (weight == unindexed) for (const auto& h : rows) {
+				record(h);
+				if (weight == mixed) return false;
+			}
+			return record(g);
+		}
+	};
+
 	/// Is there a sampled choice at which `h` is 1 and `g` is 0?
 	bool told_apart(const disjunct& h, const disjunct& g) const {
 		using bits = typename patterns<node>::bits;
@@ -571,16 +637,19 @@ struct live_unions {
 		return false;
 	}
 
-	/// @p g joins @p l: THE WEAKEST SURVIVE, as `h ≤ g` makes `g = 0` imply
+	/// @p g joins @p out: THE WEAKEST SURVIVE, as `h ≤ g` makes `g = 0` imply
 	/// `h = 0`, and every later union and `∀_x` is monotone. `false` when the
 	/// list is past `positives_max`.
-	bool add(list& l, disjunct g) const {
+	bool add(frontier& out, disjunct g) const {
 		while (!g.empty() && g.back() == tbdd::F) g.pop_back();
 		if (refuted(g)) return true;
-		for (const disjunct& h : l)
-			if (h == g || (algebra && below(h, g))) return true;
-		if (algebra) std::erase_if(l, [&](const disjunct& h) {
-			return below(g, h); });
+		list& l = out.rows;
+		if (!algebra || !out.incomparable(sample, g)) {
+			for (const disjunct& h : l)
+				if (h == g || (algebra && below(h, g))) return true;
+			if (algebra) std::erase_if(l, [&](const disjunct& h) {
+				return below(g, h); });
+		}
 		l.push_back(std::move(g));
 		return l.size() <= positives_max;
 	}
@@ -595,7 +664,7 @@ struct live_unions {
 
 	/// The disjuncts of @p n, nothing quantified; `nullopt` past the bound.
 	std::optional<list> of(tref n) {
-		list out;
+		frontier out;
 		if (!is_junction<node>(n)) {
 			DBG(assert(is_child<node>(n, tau::bf_eq));)
 			const ba_type_id b = find_ba_type<node>(n);
@@ -605,32 +674,32 @@ struct live_unions {
 			disjunct h(i + 1, tbdd::F);
 			h[i] = tbdd::build_bdd(term_of<node>(n, regime::backed));
 			add(out, std::move(h));
-			return out;
+			return std::move(out.rows);
 		}
 		if (const auto it = seen.find(n); it != seen.end())
 			return it->second;
 		const bool conj = is_child<node>(n, tau::wff_and);
-		if (conj) out.emplace_back();
+		if (conj) out.rows.emplace_back();
 		for (tref m : members<node>(n)) {
 			const std::optional<list> l = of(m);
-			if (!l || !(conj ? multiply(out, *l) : unite(out, *l)))
+			if (!l || !(conj ? multiply(out.rows, *l) : unite(out, *l)))
 				return {};
 		}
-		seen.emplace(n, out);
-		return out;
+		seen.emplace(n, out.rows);
+		return std::move(out.rows);
 	}
 
-	bool unite(list& l, const list& r) const {
+	bool unite(frontier& l, const list& r) const {
 		for (const disjunct& g : r) if (!add(l, g)) return false;
 		return true;
 	}
 
 	bool multiply(list& l, const list& r, const block& retired = {}) const {
-		list out;
+		frontier out;
 		for (const disjunct& h : l) for (const disjunct& g : r)
 			if (!add(out, without_variables(joined(h, g), retired)))
 				return false;
-		l = std::move(out);
+		l = std::move(out.rows);
 		return true;
 	}
 
@@ -649,20 +718,20 @@ struct live_unions {
 	/// Disjuncts `E₁ … E_k` with `∃X.n ≡ ∃X.E₁ ∨ … ∨ ∃X.E_k`.
 	std::optional<list> project(tref n) {
 		if (!is_junction<node>(n)) return of(n);
-		list out;
 		// `∃X` distributes over `∨`: every member quantifies on its own.
 		if (is_child<node>(n, tau::wff_or)) {
+			frontier out;
 			for (tref m : members<node>(n)) {
 				const std::optional<list> l = project(m);
 				if (!l || !unite(out, *l)) return {};
 			}
-			return out;
+			return std::move(out.rows);
 		}
 		// A kept chain needs its body whole.
 		auto [cs, retired] = retirement<node>(n, X, c);
 		if (!algebra || c.keep_functional)
 			for (block& xs : retired) xs.clear();
-		out.emplace_back();
+		list out(1);
 		for (size_t j = 0; j < cs.size() && !out.empty(); ++j) {
 			const std::optional<list> l = of(cs[j]);
 			if (!l || !multiply(out, *l, retired[j])) return {};
