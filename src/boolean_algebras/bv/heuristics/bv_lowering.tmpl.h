@@ -752,13 +752,11 @@ struct raiser {
 				return arg(a, 0);
 		return raw(tau::bf_cast, { a }, bv_type_id<node>(n), false);
 	}
-	/// The operands of @p t, a sum over `bv[n]` or the bits of one over
-	/// `int[n]`, as terms over `bv[n]`; none when it is neither.
-	static trefs summands(tref t) {
-		if (is_sum(t)) return { arg(t, 0), arg(t, 1) };
-		tref a = signed_bits(t);
-		if (!a || !is_ring(a)) return {};
-		return { bits_of(arg(a, 0)), bits_of(arg(a, 1)) };
+	/// Look through the cast of a signed sum only for comparison.
+	static tref sum_root(tref t, bool deep = true) {
+		if (is_sum(t)) return t;
+		tref a = deep ? signed_bits(t) : nullptr;
+		return a && is_ring(a) ? a : nullptr;
 	}
 	static bool is_xor(tref t) {
 		return binary(t, tau::bf_xor) && is_unsigned(ts::type_of(t));
@@ -769,14 +767,12 @@ struct raiser {
 		return arith_overflow_off || ts::op_of(t).value.ext != 0;
 	}
 
-	/// The operands of a tree of the operator that @p of finds, in order.
-	template <typename Of>
-	static trefs flat(tref t, Of&& of) {
+	static trefs xor_terms(tref t) {
 		trefs out, todo{ t };
 		while (!todo.empty()) {
 			tref x = todo.back();
 			todo.pop_back();
-			if (of(x)) todo.push_back(arg(x, 1)), todo.push_back(arg(x, 0));
+			if (is_xor(x)) todo.push_back(arg(x, 1)), todo.push_back(arg(x, 0));
 			else out.push_back(x);
 		}
 		return out;
@@ -787,18 +783,18 @@ struct raiser {
 	struct sum {
 		struct part { tref key, as; long count; };
 		std::vector<part> parts;
-		subtree_map<node, size_t> at;
+		subtree_map<node, size_t> index;
 		bv number;
 
 		explicit sum(size_t n) : number(make_bitvector_bottom_elem(n)) {}
 		void add(tref key, tref as, long count) {
-			auto [it, fresh] = at.emplace(key, parts.size());
+			auto [it, fresh] = index.emplace(key, parts.size());
 			if (fresh) parts.push_back({ key, as, count });
 			else parts[it->second].count += count;
 		}
 		long count(tref key) const {
-			auto it = at.find(key);
-			return it == at.end() ? 0 : parts[it->second].count;
+			auto it = index.find(key);
+			return it == index.end() ? 0 : parts[it->second].count;
 		}
 		void add_number(const bv& v, bool away) {
 			number = ts::sum(number, away ? ts::negative(v) : v); }
@@ -808,33 +804,30 @@ struct raiser {
 		}
 	};
 
-	/// The terms of the sum @p t with whether each is taken away. A sum over
-	/// `int[n]` in it is a term of its own, but for a comparison (@p deep).
-	static std::vector<std::pair<tref, bool>> terms_of(tref t, bool away,
-		bool deep)
-	{
-		std::vector<std::pair<tref, bool>> out, todo{ { t, away } };
+	template <typename Emit>
+	static void each_term(tref t, bool away, bool deep, Emit emit) {
+		std::vector<std::pair<tref, bool>> todo{ { t, away } };
 		while (!todo.empty()) {
 			const auto [x, minus] = todo.back();
 			todo.pop_back();
-			const trefs ch = deep || is_sum(x) ? summands(x) : trefs{};
-			if (ch.empty()) { out.push_back({ x, minus }); continue; }
-			tref a = signed_bits(x);
-			todo.push_back({ ch[1],
-				minus != ts::is_op(a ? a : x, tau::bf_sub) });
-			todo.push_back({ ch[0], minus });
+			tref a = sum_root(x, deep);
+			if (!a) { emit(x, minus); continue; }
+			tref l = arg(a, 0), r = arg(a, 1);
+			if (a != x) l = bits_of(l), r = bits_of(r);
+			todo.emplace_back(r, minus != ts::is_op(a, tau::bf_sub));
+			todo.emplace_back(l, minus);
 		}
-		return out;
 	}
-	/// Adds the term @p t to @p s, or takes it away.
-	static void add_to(sum& s, tref t, bool away = false, bool deep = false) {
-		for (const auto& [x, minus] : terms_of(t, away, deep))
+	static void add_to(sum& s, tref t, bool away, bool deep = false) {
+		each_term(t, away, deep, [&](tref x, bool minus) {
 			if (const auto v = ts::value(x)) s.add_number(*v, minus);
 			else s.add(plain(x), x, minus ? -1 : 1);
+		});
 	}
 	static sum sum_of(tref t, bool deep = false) {
 		sum s(ts::width(ts::type_of(t)));
-		return add_to(s, t, false, deep), s;
+		add_to(s, t, false, deep);
+		return s;
 	}
 
 	/// @p t in a form that two terms have which differ in the marks of the
@@ -849,10 +842,10 @@ struct raiser {
 			const size_t before = todo.size();
 			auto need = [&](tref c) {
 				if (!plains.contains(c)) todo.push_back(c); };
-			if (!summands(x).empty()) {
-				for (const auto& [c, _] : terms_of(x, false, true))
-					if (!ts::value(c)) need(c);
-			} else if (is_xor(x)) for (tref c : flat(x, is_xor)) need(c);
+			if (sum_root(x)) each_term(x, false, true, [&](tref c, bool) {
+				if (!ts::value(c)) need(c);
+			});
+			else if (is_xor(x)) for (tref c : xor_terms(x)) need(c);
 			else for (tref c : tau::get(x).children()) need(c);
 			if (todo.size() != before) continue;
 			todo.pop_back();
@@ -866,13 +859,13 @@ struct raiser {
 	/// The plain form of @p x, whose parts have theirs.
 	static tref ordered(tref x) {
 		const auto& t = tau::get(x);
-		if (!summands(x).empty()) {
+		if (sum_root(x)) {
 			const size_t type = ts::type_of(x);
 			const sum s = sum_of(x, true);
 			tref out = nullptr;
 			if (s.is_number() || !ts::is_zero(s.number))
 				out = ts::constant(s.number, type);
-			for (const auto& [key, i] : s.at) {
+			for (const auto& [key, i] : s.index) {
 				const long n = s.parts[i].count;
 				for (long k = 0; k < std::abs(n); ++k) {
 					if (!out && n > 0) { out = key; continue; }
@@ -884,11 +877,9 @@ struct raiser {
 			}
 			return out;
 		}
-		trefs ch;
 		const bool is_x = is_xor(x);
-		if (is_x) for (tref c : flat(x, is_xor)) ch.push_back(plain(c));
-		else for (tref c : t.children())
-			ch.push_back(tau::trim_right_sibling(plains.at(c)));
+		trefs ch = is_x ? xor_terms(x) : t.get_children();
+		for (tref& c : ch) c = tau::trim_right_sibling(plains.at(c));
 		if (is_x || t.is(tau::bf_min) || t.is(tau::bf_max))
 			std::ranges::stable_sort(ch, [](tref a, tref b) {
 				return tau::subtree_less(a, b); });
@@ -904,37 +895,30 @@ struct raiser {
 		return tau::get_raw(v, ch.data(), ch.size());
 	}
 
-	/// The candidate @p c lowered, with the operands raised for it: one of
-	/// them may be a cast to a wider type, or another operator.
-	static tref lowered(tref c) {
-		auto l = lower_bv_readings<node>(c);
-		return l.has_value() && l.value() ? l.value() : c;
-	}
-
-	/// The signed terms a sum is read as.
 	struct reading {
-		// each with whether it is taken away
-		std::vector<std::pair<tref, bool>> terms;
-		// one of them is computed, not a variable or its cast alone
-		bool computed = false;
+		trefs sides[2]; // added, subtracted
+		bool computed = false; // an operator beyond a cast
 	};
 
 	/// Takes the bits of the signed term @p c, added or taken away as the
 	/// term @p key is in @p rest, out of @p rest, when all of them are in it.
-	static bool take(sum& rest, tref key, tref c) {
+	static tref take(sum& rest, tref key, tref c) {
+		// Its operands can themselves be raised operators or extensions.
+		auto l = lower_bv_readings<node>(c);
+		tref lowered = l.has_value() && l.value() ? l.value() : c;
 		const size_t n = ts::width(ts::type_of(c));
-		sum of = sum_of(ts::order_code(lowered(c)));
+		sum of = sum_of(ts::order_code(lowered));
 		of.add_number(ts::power(n, n - 1), true);
 		const long sign = rest.count(key) > 0 ? 1 : -1;
-		if (of.count(key) != 1) return false;
+		if (of.count(key) != 1) return nullptr;
 		for (const auto& p : of.parts) {
 			const long have = rest.count(p.key) * sign;
-			if (p.count > 0 ? have < p.count : have > p.count) return false;
+			if (p.count > 0 ? have < p.count : have > p.count) return nullptr;
 		}
 		for (const auto& p : of.parts)
-			if (p.count) rest.add(p.key, p.as, -sign * p.count);
+			if (p.count) rest.parts[rest.index.at(p.key)].count -= sign * p.count;
 		rest.add_number(of.number, sign > 0);
-		return true;
+		return c;
 	}
 
 	/// The dividend @p a of a quotient of the type @p t under the width rule,
@@ -958,12 +942,11 @@ struct raiser {
 			&& binary(s.parts[0].as, tau::bf_shr)
 			&& ts::value(arg(s.parts[0].as, 1));
 	}
-	/// The operands of the `^` term @p t, those that are no sign first.
-	static trefs unsigned_first(tref t) {
-		trefs ch = flat(t, is_xor);
-		std::ranges::stable_partition(ch, [](tref x) {
-			return ts::value(x) || !is_sign(x); });
-		return ch;
+	/// The first operand that is no sign, or the first if all are signs.
+	static tref unsigned_first(tref t) {
+		const trefs ch = xor_terms(t);
+		for (tref x : ch) if (ts::value(x) || !is_sign(x)) return x;
+		return ch.front();
 	}
 	/// The signed terms whose absolute value @p u can be.
 	static trefs of_magnitude(tref u, size_t t) {
@@ -975,87 +958,75 @@ struct raiser {
 		}
 		const sum s = sum_of(u);
 		for (const auto& p : s.parts) if (is_xor(p.as))
-			if (tref a = bits(unsigned_first(p.as)[0], true))
+			if (tref a = bits(unsigned_first(p.as), true))
 				out.push_back(a);
 		return out;
 	}
 
-	/// Takes the signed operator of type @p t whose lowering holds the term
-	/// @p x of @p rest, with the plain form @p key; nullptr when there is
-	/// none.
+	/// A candidate counts only if its lowering fits the remaining sum.
 	static tref operator_of(sum& rest, tref key, tref x, size_t t) {
-		const trefs parts = is_xor(x) ? flat(x, is_xor) : trefs{ x };
-		for (tref q : parts) {
+		const bool masked = is_xor(x);
+		for (tref q : masked ? xor_terms(x) : trefs{ x }) {
 			if (ts::value(q)) continue;
 			const size_t nt = ts::op_of(q).value.nt;
 			if (!binary(q, nt)) continue;
 			const bool exact = is_exact(q);
+			auto candidate = [&](tref a, tref b) {
+				return take(rest, key, raw(nt, { a, b }, t, exact)); };
 			if (nt == tau::bf_div || nt == tau::bf_mod) {
 				const trefs bs = of_magnitude(arg(q, 1), t);
 				for (tref a : of_magnitude(arg(q, 0), t)) for (tref b : bs)
-					if (take(rest, key, raw(nt, { a, b }, t, exact)))
-						return raw(nt, { nt == tau::bf_div && exact
-							? dividend(a, t) : a, b }, t, exact);
-			}
-			// a shift by an unsigned amount, printed as the value it is
-			if (nt == tau::bf_shr && is_xor(x) && is_xor(arg(q, 0))) {
+					if (tref c = candidate(a, b))
+						return nt == tau::bf_div && exact
+							? raw(nt, { dividend(a, t), b }, t, exact) : c;
+			} else if (nt == tau::bf_shr) {
 				tref k = arg(q, 1);
-				tref a = bits(unsigned_first(arg(q, 0))[0], true);
-				if (a && take(rest, key, raw(nt, { a,
-					raw(tau::bf_cast, { k }, t, false) }, t, exact)))
+				if (!masked) {
+					if (const auto v = ts::value(k))
+						if (tref a = coded(arg(q, 0)))
+							return candidate(a, ts::constant(*v, t));
+				} else if (is_xor(arg(q, 0))) {
+					tref a = bits(unsigned_first(arg(q, 0)), true);
+					if (a && candidate(a, raw(tau::bf_cast, { k }, t, false)))
 						return raw(nt, { a, shift_count(k, t) }, t, exact);
-			}
-			if (is_xor(x)) continue;
-			// a shift by a written amount
-			if (nt == tau::bf_shr) if (const auto k = ts::value(arg(q, 1)))
-				if (tref a = coded(arg(q, 0))) {
-					tref c = raw(nt, { a, ts::constant(*k, t) }, t, exact);
-					if (take(rest, key, c)) return c;
 				}
-			if (nt == tau::bf_min || nt == tau::bf_max) {
-				tref a = coded(arg(q, 0)), b = a ? coded(arg(q, 1)) : nullptr;
-				tref c = b ? raw(nt, { a, b }, t, exact) : nullptr;
-				if (c && take(rest, key, c)) return c;
+			} else if (!masked && (nt == tau::bf_min || nt == tau::bf_max)) {
+				if (tref a = coded(arg(q, 0)))
+					if (tref b = coded(arg(q, 1))) return candidate(a, b);
 			}
 		}
 		return nullptr;
 	}
 
-	/// The terms of @p rest read as terms of type @p t, and taken out of it.
 	static reading take_all(sum& rest, size_t t) {
 		reading out;
-		// The operators that hold other terms of the sum first. The parts
-		// can grow meanwhile, by none that is left.
-		for (int round = 0; round < 3; ++round)
-			for (size_t i = 0; i < rest.parts.size(); ++i)
-				while (rest.parts[i].count != 0) {
-					const auto [key, x, count] = rest.parts[i];
-					const bool away = count < 0;
-					const bool cast = ts::is_op(x, tau::bf_cast);
-					tref c = nullptr;
-					bool computed = false;
-					if (round < 2 && !cast && is_xor(x) == (round == 0)) {
-						c = operator_of(rest, key, x, t);
-						computed = c != nullptr;
-					} else if (round == 2 && cast) {
-						tref s = arg(x, 0);
-						if (ts::type_of(s) == t) {
-							c = s;
-							rest.add(key, x, away ? 1 : -1);
-						} else if (is_unsigned(ts::type_of(s))
-							&& ts::width(ts::type_of(s)) < ts::width(t))
-						{
-							if (tref a = coded(s)) {
-								tref wide = raw(tau::bf_cast, { a }, t,
-									is_exact(x));
-								if (take(rest, key, wide)) c = wide;
-							}
-						}
-					}
-					if (!c) break;
-					out.terms.push_back({ c, away });
-					out.computed = out.computed || computed;
+		// Consume operators before their parts. A successful take only
+		// subtracts existing parts, so the vector cannot grow.
+		for (int round = 0; round < 3; ++round) for (auto& p : rest.parts) {
+			if (!p.count) continue;
+			tref x = p.as;
+			const bool cast = ts::is_op(x, tau::bf_cast);
+			if (round != (cast ? 2 : is_xor(x) ? 0 : 1)) continue;
+			while (p.count) {
+				const bool away = p.count < 0;
+				tref c = nullptr;
+				if (!cast) c = operator_of(rest, p.key, x, t);
+				else {
+					tref s = arg(x, 0);
+					const size_t from = ts::type_of(s);
+					if (from == t) {
+						c = s;
+						p.count += away ? 1 : -1;
+					} else if (is_unsigned(from) && ts::width(from) < ts::width(t))
+						if (tref a = coded(s))
+							c = take(rest, p.key, raw(tau::bf_cast, { a }, t,
+								is_exact(x)));
 				}
+				if (!c) break;
+				out.sides[away].push_back(c);
+				out.computed |= !cast;
+			}
+		}
 		return out;
 	}
 
@@ -1088,21 +1059,19 @@ struct raiser {
 		return s.front() == '1' ? ts::negative(v).getBitVectorValue(2) : s;
 	}
 
-	/// The sum of @p terms and the number @p k at the type @p t.
-	static tref add_up(const std::vector<std::pair<tref, bool>>& terms,
-		const bv& k, size_t t)
+	/// The sum of the positive terms less the negative ones, plus k.
+	static tref add_up(const trefs& positive, const bv& k, size_t t,
+		const trefs& negative = {})
 	{
 		const bool exact = arith_overflow_off;
 		tref out = nullptr;
-		for (const bool away : { false, true })
-			for (const auto& [x, minus] : terms) if (minus == away) {
-				// (an operator, not the call: a candidate is lowered)
-				if (!out) out = away ? raw(tau::bf_sub, { tau::get_typed(
-						tau::bf, tau::get(node::ba_typed(tau::bf_f, t)),
-						t), x }, t, exact) : x;
-				else out = raw(away ? tau::bf_sub : tau::bf_add,
-					{ out, x }, t, exact);
-			}
+		for (tref x : positive)
+			out = out ? raw(tau::bf_add, { out, x }, t, exact) : x;
+		for (tref x : negative) {
+			if (!out) out = tau::get_typed(tau::bf,
+				tau::get_typed(tau::bf_f, t), t);
+			out = raw(tau::bf_sub, { out, x }, t, exact);
+		}
 		if (!out) return ts::constant(k, t);
 		if (ts::is_zero(k)) return out;
 		// -2^(n-1) is its own opposite
@@ -1126,24 +1095,22 @@ struct raiser {
 		if (auto it = known.find(u); it != known.end()) return it->second;
 		const size_t t = int_type_id<node>(n);
 		sum rest = sum_of(u);
-		const std::string given = magnitude(rest.number);
+		const std::string given = inner ? std::string{} : magnitude(rest.number);
 		if (code) rest.add_number(ts::power(n, n - 1), false);
 		tref out = nullptr;
 		if (rest.is_number()) out = ts::constant(rest.number, t);
 		else {
 			reading r = take_all(rest, t);
 			const bool all = rest.is_number();
-			if (all && (inner || r.computed
-				|| magnitude(rest.number) < given))
-					out = add_up(r.terms, rest.number, t);
-			else if (inner && r.terms.empty())
+			if (inner && !all && r.sides[0].empty() && r.sides[1].empty())
 				out = raw(tau::bf_cast, { u }, t, false);
-			else if (inner && !all) {
-				for (const auto& p : rest.parts)
+			else if (inner || (all && (r.computed
+				|| magnitude(rest.number) < given))) {
+				if (!all) for (const auto& p : rest.parts)
 					for (long k = 0; k < std::abs(p.count); ++k)
-						r.terms.push_back({ raw(tau::bf_cast, { p.as }, t,
-							false), p.count < 0 });
-				out = add_up(r.terms, rest.number, t);
+						r.sides[p.count < 0].push_back(
+							raw(tau::bf_cast, { p.as }, t, false));
+				out = add_up(r.sides[0], rest.number, t, r.sides[1]);
 			}
 		}
 		known.insert_or_assign(u, out);
@@ -1175,15 +1142,11 @@ struct raiser {
 		if (rest.is_number()) return {};
 		const reading found = take_all(rest, t);
 		if (!found.computed || !rest.is_number()) return {};
-		std::vector<std::pair<tref, bool>> sides[2];
-		for (const auto& [x, away] : found.terms)
-			sides[away].push_back({ x, false });
-		bv k = ts::negative(rest.number);
-		if (sides[0].empty())
-			std::swap(sides[0], sides[1]), k = rest.number;
-		return std::pair{ add_up(sides[0],
+		const bool swap = found.sides[0].empty();
+		return { add_up(found.sides[swap],
 				make_bitvector_bottom_elem(ts::width(type)), t),
-			add_up(sides[1], k, t) };
+			add_up(found.sides[!swap], swap ? rest.number
+				: ts::negative(rest.number), t) };
 	}
 
 	/// @p fm with no arithmetic marked as that of the width rule: a text of
