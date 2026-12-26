@@ -35,6 +35,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -421,23 +422,17 @@ result<std::optional<bit_machine>> machine_over_bits(
 	result<std::optional<bit_machine>> r;
 	const auto none = [&] { return r.with_value(std::nullopt); };
 	std::set<std::string> inputs, outputs;
-	auto streams_of = [&](tref f) -> result<bool> {
-		result<bool> r;
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-			TAU_TRY(auto tname, get_ba_type_name<node>(
-				find_ba_type<node>(v)));
-			if (tname != ":bv[1]") return r.with_value(false);
-			(tau::get(v).is_input_variable() ? inputs : outputs).insert(
-				get_var_name<node>(v));
-		}
-		return r.with_value(true);
+	auto record = [&](tref v) {
+		(tau::get(v).is_input_variable() ? inputs : outputs).insert(get_var_name<node>(v));
 	};
-	TAU_TRY(bool of_bits, streams_of(fm));
-	for (const auto& [atom, _] : sol.atoms) {
-		if (!of_bits) return none();
-		TAU_TRY(of_bits, streams_of(atom));
-	}
-	if (!of_bits) return none();
+	// route_machine checked the spec. The strategy can add streams.
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) record(v);
+	for (const auto& [atom, _] : sol.atoms)
+		for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
+			TAU_TRY(auto type, get_ba_type_name<node>(find_ba_type<node>(v)));
+			if (type != ":bv[1]") return none();
+			record(v);
+		}
 	bit_machine m;
 	m.inputs.assign(inputs.begin(), inputs.end());
 	m.outputs.assign(outputs.begin(), outputs.end());
@@ -449,7 +444,7 @@ result<std::optional<bit_machine>> machine_over_bits(
 			- names.begin()) + (in ? 0 : m.inputs.size());
 	};
 	std::map<bit_machine::bit, size_t> index;
-	std::map<std::string, size_t> proposition;
+	std::map<std::string_view, hoa_label::expr> proposition;
 	for (const auto& [atom, prop] : sol.atoms) {
 		if (tau::get(atom).find_top([](tref n) {
 			return is_child<node, tau::io_var>(n) && is_io_initial<node>(n);
@@ -463,8 +458,7 @@ result<std::optional<bit_machine>> machine_over_bits(
 			return it->second;
 		}, e));
 		if (!known) return none();
-		proposition.emplace(prop, m.propositions.size());
-		m.propositions.push_back(std::move(e));
+		proposition.try_emplace(prop, std::move(e));
 	}
 	// a value before step 0 is the one the formula given for it holds for
 	for (tref h : sol.history) {
@@ -481,17 +475,16 @@ result<std::optional<bit_machine>> machine_over_bits(
 		if (!known || !read || reads != 1) return none();
 		const auto holds = [&](bool x) {
 			return hoa_label::eval(e, [x](size_t) { return x; }); };
-		if (holds(true) == holds(false)) return none();
-		m.before[*read] = holds(true);
+		const bool one = holds(true);
+		if (one == holds(false)) return none();
+		m.before[*read] = one;
 	}
 	// the propositions of a label are numbered by the automaton
-	std::vector<hoa_label::expr> numbered;
 	for (const auto& ap : sol.aut.aps) {
 		const auto it = proposition.find(ap);
 		if (it == proposition.end()) return none();
-		numbered.push_back(m.propositions[it->second]);
+		m.propositions.push_back(it->second);
 	}
-	m.propositions = std::move(numbered);
 	m.initial = sol.aut.initial_state;
 	for (const auto& edges : sol.aut.edges) {
 		auto& to = m.states.emplace_back();
