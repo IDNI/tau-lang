@@ -790,6 +790,28 @@ inline std::chrono::steady_clock::time_point bv_question_deadline(
 	return at;
 }
 
+/// A command can shorten a question or a turn, even an unbounded one.
+inline std::chrono::steady_clock::time_point bv_check_deadline(
+	std::chrono::steady_clock::time_point deadline)
+{
+	return std::min(deadline, limits_deadline().value_or(deadline));
+}
+
+inline bv_sat_status bv_time_up(bool& ran_out, bool own_bound,
+	diag::report&& detail = {})
+{
+	ran_out = true;
+	note_time_budget_exhausted(bv_solve_timeout_message(), std::move(detail),
+		own_bound);
+	return bv_sat_status::unknown;
+}
+
+/// The verdict of the check @p r.
+inline bv_sat_status bv_status_of(const cvc5::Result& r) {
+	return r.isSat() ? bv_sat_status::sat
+		: r.isUnknown() ? bv_sat_status::unknown : bv_sat_status::unsat;
+}
+
 /**
  * @brief The request of a bounded child that decides @p question as a solver
  * set up by `config_cvc5_solver(solver, true, alternating, set)` does, or by
@@ -835,9 +857,7 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 	else config_cvc5_solver(solver, true, alternating == 1,
 		static_cast<cvc5_option_set>(options));
 	solver.assertFormula(*question);
-	auto r = solver.checkSat();
-	return static_cast<uint8_t>(r.isSat() ? bv_sat_status::sat
-		: r.isUnknown() ? bv_sat_status::unknown : bv_sat_status::unsat);
+	return static_cast<uint8_t>(bv_status_of(solver.checkSat()));
 }
 
 inline const bool bv_check_sat_child_registered =
@@ -885,12 +905,9 @@ inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
 			"a bitvector question ended without an answer");
 		return bv_sat_status::unknown;
 	}
-	ran_out = true;
 	// the child's error travels with the note to the boundary of the unit
 	// of work, which turns the missing answer into an error
-	note_time_budget_exhausted(bv_solve_timeout_message(),
-		std::move(out.rep));
-	return bv_sat_status::unknown;
+	return bv_time_up(ran_out, false, std::move(out.rep));
 }
 
 /// How long a check works in the process before a command that can be
@@ -901,12 +918,6 @@ inline constexpr std::chrono::milliseconds bv_cancel_slice{ 100 };
 /// command or by its memory limit, neither of which cvc5 looks at.
 inline bool bv_check_is_watched() {
 	return limits_cancellable() || limits_memory() != 0;
-}
-
-/// The verdict of the check @p r.
-inline bv_sat_status bv_status_of(const cvc5::Result& r) {
-	return r.isSat() ? bv_sat_status::sat
-		: r.isUnknown() ? bv_sat_status::unknown : bv_sat_status::unsat;
 }
 
 /// The fixed part of the tolerance between the two clocks of a bounded check.
@@ -989,10 +1000,8 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	bool own_bound = false,
 	const std::function<std::unique_ptr<cvc5_solver>()>& again = {})
 {
-	auto verdict = bv_status_of;
 	using namespace std::chrono;
-	const auto command = limits_deadline();
-	const auto at = command ? std::min(deadline, *command) : deadline;
+	const auto at = bv_check_deadline(deadline);
 	if (again && bv_check_is_watched() && bounded_calls_available()
 		&& at - steady_clock::now() > bv_cancel_slice)
 	{
@@ -1006,9 +1015,8 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			? no_bound_ms : static_cast<uint64_t>(std::max<int64_t>(1,
 				ceil<milliseconds>(deadline - steady_clock::now())
 					.count()));
-		auto out = run_bounded([&]() -> uint8_t {
-			return static_cast<uint8_t>(
-				verdict(again()->checkSat()));
+		auto out = run_bounded([&] {
+			return static_cast<uint8_t>(bv_status_of(again()->checkSat()));
 		}, left);
 		if (out.status != bounded_outcome::failed) {
 			diag::report failure;
@@ -1016,19 +1024,16 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 				failure);
 		}
 		// no child could be made: asked here, as without a token
-		auto fresh = again();
-		return bv_check_sat(*fresh, deadline, ran_out, own_bound);
+		return bv_check_sat(*again(), deadline, ran_out, own_bound);
 	}
 	if (at == steady_clock::time_point::max())
-		return verdict(solver.checkSat());
+		return bv_status_of(solver.checkSat());
 	if (auto v = bv_check_sat_within(solver, duration_cast<milliseconds>(
 		at - steady_clock::now()))) return *v;
 	// past the deadline of the command, its limit ends it
 	check_limits();
 	LOG_DEBUG << "Bitvector check cut off at its turn: unknown";
-	ran_out = true;
-	note_time_budget_exhausted(bv_solve_timeout_message(), {}, own_bound);
-	return bv_sat_status::unknown;
+	return bv_time_up(ran_out, own_bound);
 }
 
 /**
@@ -1052,8 +1057,7 @@ inline bv_sat_status bv_check_sat_in_slices(
 {
 	using namespace std::chrono;
 	if (bv_check_is_watched()) {
-		const auto command = limits_deadline();
-		const auto at = command ? std::min(deadline, *command) : deadline;
+		const auto at = bv_check_deadline(deadline);
 		// the last slice is the check with its deadline, below
 		for (milliseconds slice = bv_cancel_slice;
 			at - steady_clock::now() > slice; slice *= 2)
@@ -1352,8 +1356,7 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 	auto turn = [&](const cvc5::Term& asked, bool gate,
 		clock::duration longest) -> std::optional<bv_sat_status>
 	{
-		const auto command = limits_deadline();
-		const auto end = command ? std::min(deadline, *command) : deadline;
+		const auto end = bv_check_deadline(deadline);
 		const auto now = clock::now();
 		if (end != clock::time_point::max())
 			longest = std::min(longest, (end - now) / bv_turn_share);
@@ -1570,10 +1573,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					if (late) {
 						LOG_DEBUG << "Time budget spent while deciding the "
 							"matrix on the bits: unknown";
-						ran_out = true;
-						note_time_budget_exhausted(bv_solve_timeout_message(),
-							{}, own_bound);
-						return memo(bv_sat_status::unknown);
+						return memo(bv_time_up(ran_out, own_bound));
 					}
 				}
 				auto holding = [&] {
@@ -1681,10 +1681,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		}
 		if (late) {
 			LOG_DEBUG << "Time budget spent while deciding on the bits: unknown";
-			ran_out = true;
-			note_time_budget_exhausted(bv_solve_timeout_message(), {},
-				own_bound);
-			return memo(bv_sat_status::unknown);
+			return memo(bv_time_up(ran_out, own_bound));
 		}
 	}
 	// A fresh solver per query is deliberate, do NOT share one like
@@ -1738,11 +1735,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		bool late = false;
 		if (auto v = bv_decide_what_cvc5_left(expr.value(), deadline, late))
 			return memo(*v ? bv_sat_status::sat : bv_sat_status::unsat);
-		if (late) {
-			ran_out = true;
-			note_time_budget_exhausted(bv_solve_timeout_message(), {},
-				own_bound);
-		}
+		if (late) return memo(bv_time_up(ran_out, own_bound));
 	}
 	return memo(result);
 }
@@ -1841,13 +1834,11 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 			return m;
 		}
 		if (late) {
-			status = bv_sat_status::unknown;
 			LOG_DEBUG << "Time budget spent while solving on the bits: "
 				"no model";
 			bool own_bound = false;
 			bv_question_deadline(&own_bound);
-			note_time_budget_exhausted(bv_solve_timeout_message(), {},
-				own_bound);
+			status = bv_time_up(late, own_bound);
 			return std::nullopt;
 		}
 	}

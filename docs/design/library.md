@@ -91,11 +91,14 @@ callback of the solver or deep in a tree walk, where a returned error would have
 pass through code that cannot carry it. It never leaves an entry of `api`. Any other
 failure travels in `result<T>`, with a report.
 
-**A long solver question runs in a child process** when it has to be bounded
-(`bounded_call.h`), since cvc5 offers no way to stop a check that is running. Where no
-child can be started (WebAssembly, a library on Windows), or a model is needed and not a
-verdict, it is asked in the process in slices of growing length, and a cancellation
-waits for the end of a slice.
+**A running cvc5 check cannot be interrupted.** For a bit-vector verdict under
+cancellation or a memory limit, Tau tries a short check first when it can fork
+and there is time. If that check runs out of time, Tau repeats it in a child
+that it can stop (`bounded_call.h`). Without fork, Tau asks in the process
+and sees cancellation when the check returns. A model must stay in the process,
+so with cancellation or a memory limit Tau doubles the slice length and looks
+for cancellation between slices. The earlier of the question and command
+deadlines bounds each check. A cut-off search supplies neither verdict nor model.
 
 **One call at a time.** The store of trees is shared by the process. The C++ API does not
 synchronize: a host with several threads has to let one call in at a time. The Python
