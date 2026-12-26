@@ -5,7 +5,7 @@
  * @brief qlt's solver for pure ordering systems, which the BA-level
  *        solve_inequality_system cannot handle.
  *
- * Included from qlt_descriptor.tmpl.h and qlt_codegen.tmpl.h.
+ * Included from qlt_descriptor.tmpl.h.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_SOLVER_TMPL_H__
@@ -54,6 +54,14 @@ inline std::optional<qlt_rational> pick_between(
 
 } // namespace qlt_dlo_detail
 
+// The single-point constant of type_id holding v.
+template <NodeType node>
+static tref qlt_point_constant(const qlt_rational& v, size_t type_id) {
+	using tau = tree<node>;
+	typename tau::constant c = qlt_cells_detail::point_set(v);
+	return tau::get(tau::bf, ba_constants<node>::get(c, type_id));
+}
+
 // Solves a pure DLO ordering system jointly (see above): a model mapping
 // each variable's bf node to a singleton qlt constant of options.type_id, or
 // nullopt when it declines.
@@ -83,20 +91,12 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 		node_var.push_back(nullptr), node_val.push_back(c);
 		return node_val.size() - 1;
 	};
-	// Typed 0 / 1 act as the -inf / +inf ends of the order (as in
-	// qlt_dlo_qe_interval); no model value is ever one of them.
-	constexpr size_t NEG_INF = SIZE_MAX, POS_INF = SIZE_MAX - 1;
-	// Finite endpoints of the constants of skipped disequalities: model
-	// values avoid them (see below).
+	// Model values avoid the numbers of skipped disequalities.
 	std::vector<qlt_rational> avoid;
 	auto collect_endpoints = [&](tref n) {
-		for (tref k : tau::get(n).select_all(is<node, tau::ba_constant>)) {
-			auto cv = tau::get(k).get_ba_constant();
-			if (!std::holds_alternative<qlt>(cv)) continue;
-			for (const auto& p : std::get<qlt>(cv).pieces)
-				for (const auto& e : { p.lo.val, p.hi.val })
-					if (e.is_finite()) avoid.push_back(e);
-		}
+		for (tref k : tau::get(n).select_all(is<node, tau::ba_constant>))
+			if (auto x = qlt_rational_of<node>(tau::get(k)))
+				avoid.push_back(std::move(*x));
 	};
 	// A side is a variable or a finite singleton qlt constant.
 	auto side = [&](tref s) -> std::optional<size_t> {
@@ -148,19 +148,6 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 			else if (op == tau::bf_lteq) op = tau::bf_lt,   std::swap(a, b);
 			else if (op == tau::bf_eq)   op = tau::bf_neq;
 			else                         op = tau::bf_eq;
-		}
-		if (*a >= POS_INF || *b >= POS_INF) {
-			// Against an end of the order: decided for every point.
-			// A violated one declines (the value may be the typed
-			// 0 / 1 itself, which the fallback path can find).
-			bool holds;
-			if (op == tau::bf_lt) holds = *a != *b
-				&& (*a == NEG_INF || *b == POS_INF);
-			else if (op == tau::bf_lteq)
-				holds = *a == NEG_INF || *b == POS_INF;
-			else holds = (op == tau::bf_eq) == (*a == *b);
-			if (!holds) return {};
-			continue;
 		}
 		atoms.push_back({ *a, *b, op });
 	}
@@ -233,23 +220,10 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 	solution<node> result;
 	for (size_t i = 0; i < n; ++i) {
 		if (!node_var[i]) continue;
-		qlt_piece p;
-		p.lo = qlt_endpoint{*val[cls[i]], qlt_bound::CLOSED};
-		p.hi = qlt_endpoint{*val[cls[i]], qlt_bound::CLOSED};
-		qlt singleton{{p}};
-		typename tau::constant c = qlt{singleton};
-		tref witness_raw = ba_constants<node>::get(c, options.type_id);
-		result[node_var[i]] = tau::get(tau::bf, witness_raw);
+		result[node_var[i]] = qlt_point_constant<node>(*val[cls[i]],
+			options.type_id);
 	}
 	return result;
-}
-
-// The single-point constant of type_id holding v.
-template <NodeType node>
-static tref qlt_point_constant(const qlt_rational& v, size_t type_id) {
-	using tau = tree<node>;
-	typename tau::constant c = qlt_cells_detail::point_set(v);
-	return tau::get(tau::bf, ba_constants<node>::get(c, type_id));
 }
 
 // True when every atom of sys holds with each variable at its point in s.
@@ -267,9 +241,7 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 		const auto& vt = tau::get(value);
 		if (!kt.child_is(tau::variable) || !vt.has_child()
 			|| !vt[0].is_ba_constant()) return false;
-		auto c = vt[0].get_ba_constant();
-		if (!std::holds_alternative<qlt>(c)) return false;
-		auto x = qlt_point_of(std::get<qlt>(c));
+		auto x = qlt_rational_of<node>(vt[0]);
 		if (!x) return false;
 		ev.env.emplace_back(kt.first(), *x);
 	}
@@ -287,8 +259,7 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // other, which the model gives a value. A function or predicate symbol
 // without a definition is the error satisfiability gives for it. The rest
 // cannot reach the search, so each is an internal error: a constant that is
-// not one rational (only a named endpoint, or an inexact set made from one,
-// is not; a run reads a named point of an input or a preference as its
+// still a name (a run reads a named point of an input or a preference as its
 // constant too), a variable of another type (type checking keeps it out of
 // a qlt atom) and an atom qlt_point_eval does not read (it reads every
 // other atom of a qlt system).
@@ -375,7 +346,7 @@ result<std::optional<solution<node>>> qlt_point_search(
 // the simplest point of a gap or ray (cells_of, between), simplest first
 // (simpler). Every point of a cell gives fm the same truth (qlt_point_eval),
 // so the first candidate a condition holds at is its simplest point.
-// nullopt only when an endpoint is named or inexact.
+// nullopt only when a point is named.
 template <NodeType node>
 static std::optional<std::vector<tref>> qlt_dense_order_candidates(
 	size_t type_id, tref fm)

@@ -129,3 +129,14 @@ equation_with_its_sides_exchanged_is_not_said_twice
 equation_keeps_the_order_of_its_sides
 	right text %1: y:sbf = x
 	> qelim y:sbf = x
+# Nothing is known of q, so the quantifier stays around it.
+quantifier_over_a_fraction_beside_a_relation_without_a_definition
+	right ends
+	right text q\(
+	> n ex x (q(x:qlt) && a:qlt < x:qlt)
+
+# The same with the negated comparison.
+quantifier_over_a_fraction_beside_a_relation_and_no_smaller_value
+	right ends
+	right text q\(
+	> n ex x (q(x:qlt) && !(a:qlt < x:qlt))

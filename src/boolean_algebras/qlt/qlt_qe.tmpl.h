@@ -21,18 +21,6 @@
 
 namespace idni::tau_lang {
 
-/// The positive comparison a negated one `bf_n<op>` stands for (`!<` is
-/// `>=`); any other @p op as is.
-template<NodeType node>
-static size_t qlt_positive_op(size_t op) {
-	using tau = tree<node>;
-	if (op == tau::bf_nlt)   return tau::bf_gteq;
-	if (op == tau::bf_ngt)   return tau::bf_lteq;
-	if (op == tau::bf_ngteq) return tau::bf_lt;
-	if (op == tau::bf_nlteq) return tau::bf_gt;
-	return op;
-}
-
 /// True for the six comparisons <, <=, >, >=, = and !=.
 template<NodeType node>
 static bool qlt_is_comparison_op(size_t op) {
@@ -330,12 +318,6 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	return acc;
 }
 
-// qlt variables denote points and qlt constants sets of points. Where a term
-// combines a variable x with constants, x reads as the singleton {x}: so
-// `c & x != 0` says that x lies in c, `x = c` that c is {x}, and `x = 0`,
-// `x = 1` never hold. `<`, `<=`, `>` and `>=` compare points, the typed 0 and
-// 1 standing below and above every point.
-//
 // The finite endpoints of the constants of a formula cut Q into cells: each
 // endpoint, each open gap between consecutive endpoints and the two rays. An
 // order automorphism of Q that fixes every endpoint fixes every constant, and
@@ -427,10 +409,7 @@ inline qlt point_set(const qlt_rational& v) {
  * @brief The truth of a qlt formula under point values of its variables.
  *
  * Reads Boolean connectives, quantifiers over qlt variables (decided by
- * cells), `=` and `!=` between Boolean combinations of qlt constants,
- * variables and the typed 0 and 1, and the order atoms between variables,
- * constants and the typed 0 and 1 (every point of one side below every point
- * of the other, see qlt_order_holds). A named endpoint is read
+ * cells), and comparisons of points. A named point is read
  * through its value in @ref named. Anything else, a variable or a name
  * without a value is nullopt.
  */
@@ -444,21 +423,16 @@ public:
 	std::vector<std::pair<std::string, qlt_rational>> named;
 
 	/**
-	 * @brief The finite endpoints of the qlt constants @p fm holds, sorted
-	 * and without repeats; nullopt when one is inexact or, unless
-	 * @p skip_names, a named endpoint, whose position in Q is unknown.
+	 * @brief The numeric points of @p fm, sorted and without repeats.
+	 * A named point has unknown position, so decline unless @p skip_names.
 	 */
 	static std::optional<std::vector<qlt_rational>> ends_of(tref fm,
 		bool skip_names = false)
 	{
 		std::vector<qlt_rational> ends;
-		const bool whole = each_constant(fm, [&](const qlt& q) {
-			if (q.inexact) return false;
-			for (const auto& piece : q.pieces)
-				for (const auto& e : { piece.lo.val, piece.hi.val }) {
-					if (e.is_sym() && !skip_names) return false;
-					if (e.is_finite()) ends.push_back(e);
-				}
+		const bool whole = each_constant(fm, [&](const qlt_rational& v) {
+			if (v.is_sym()) return skip_names;
+			ends.push_back(v);
 			return true;
 		});
 		if (!whole) return std::nullopt;
@@ -478,10 +452,8 @@ public:
 	/// The names of the named endpoints of the qlt constants @p fm holds.
 	static std::vector<std::string> names_of(tref fm) {
 		std::vector<std::string> names;
-		each_constant(fm, [&](const qlt& q) {
-			for (const auto& piece : q.pieces)
-				for (const auto& e : { piece.lo.val, piece.hi.val })
-					if (e.is_sym()) names.push_back(e.sym);
+		each_constant(fm, [&](const qlt_rational& v) {
+			if (v.is_sym()) names.push_back(v.sym);
 			return true;
 		});
 		return sorted_unique(std::move(names));
@@ -554,32 +526,14 @@ public:
 		return compare(static_cast<size_t>(op), c.first(), c.second());
 	}
 
-	/// The comparison @p op between the terms @p lhs and @p rhs.
+	/// The comparison @p op between the terms @p lhs and @p rhs; nullopt
+	/// for any other node, whose children need not be terms.
 	std::optional<bool> compare(size_t op, tref lhs, tref rhs) const {
-		if (op == tau::bf_eq || op == tau::bf_neq) {
-			auto a = term(lhs), b = term(rhs);
-			if (!a || !b) return std::nullopt;
-			const qlt d = *a ^ *b;
-			if (d.inexact) return std::nullopt;
-			return d.is_empty() == (op == tau::bf_eq);
-		}
-		bool strict, swap;
-		if (op == tau::bf_lt || op == tau::bf_nlt) strict = true, swap = false;
-		else if (op == tau::bf_lteq || op == tau::bf_nlteq)
-			strict = false, swap = false;
-		else if (op == tau::bf_gt || op == tau::bf_ngt)
-			strict = true, swap = true;
-		else if (op == tau::bf_gteq || op == tau::bf_ngteq)
-			strict = false, swap = true;
-		else return std::nullopt;
-		const bool negate = op == tau::bf_nlt || op == tau::bf_nlteq
-			|| op == tau::bf_ngt || op == tau::bf_ngteq;
-		auto a = operand(lhs), b = operand(rhs);
+		if (!qlt_is_comparison_op<node>(qlt_positive_op<node>(op)))
+			return std::nullopt;
+		auto a = term(lhs), b = term(rhs);
 		if (!a || !b) return std::nullopt;
-		auto h = swap ? qlt_order_holds(*b, *a, strict)
-			: qlt_order_holds(*a, *b, strict);
-		if (!h) return std::nullopt;
-		return *h != negate;
+		return qlt_comparison<node>(op, *a, *b);
 	}
 
 	/// `all var body` when @p universal, `ex var body` otherwise.
@@ -654,9 +608,9 @@ private:
 		for (tref k : tau::get(fm).select_all(
 			is<node, tau::ba_constant>))
 		{
-			auto v = tau::get(k).get_ba_constant();
-			if (std::holds_alternative<qlt>(v)
-				&& !f(std::get<qlt>(v))) return false;
+			auto v = tau::get(k).get_ba_constant_shared();
+			if (auto q = std::get_if<qlt>(v.get()); q && !f(q->value()))
+				return false;
 		}
 		return true;
 	}
@@ -677,94 +631,17 @@ private:
 		return std::nullopt;
 	}
 
-	// e itself, or the value of the named endpoint it names; nullopt for
-	// a name without a value.
-	std::optional<qlt_rational> value_of(const qlt_rational& e) const {
-		if (!e.is_sym()) return e;
-		for (const auto& [name, v] : named) if (name == e.sym) return v;
+	// Typing refuses Boolean operations on points. Only a variable,
+	// a number (including bare 0 and 1) or a name can stand here.
+	std::optional<qlt_rational> term(tref n) const {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		if (t[0].is(tau::variable)) return value_of(t.first());
+		auto point = qlt_constant_side<node>(t[0]);
+		if (!point || !point->is_sym()) return point;
+		for (const auto& [name, v] : named)
+			if (name == point->sym) return v;
 		return std::nullopt;
-	}
-
-	// q with each named endpoint at its value.
-	std::optional<qlt> resolved(const qlt& q) const {
-		bool sym = false;
-		for (const auto& p : q.pieces)
-			sym = sym || p.lo.val.is_sym() || p.hi.val.is_sym();
-		if (!sym) return q;
-		qlt r = qlt::bottom();
-		for (const auto& p : q.pieces) {
-			auto lo = value_of(p.lo.val), hi = value_of(p.hi.val);
-			if (!lo || !hi) return std::nullopt;
-			if (*hi < *lo) continue;
-			r = r | qlt{ { { { *lo, p.lo.bound }, { *hi, p.hi.bound } } } };
-		}
-		if (r.inexact) return std::nullopt;
-		return r;
-	}
-
-	// The qlt set a term denotes under env and named; nullopt for a
-	// shape not read or an inexact result.
-	std::optional<qlt> term(tref n) const {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
-		const auto& c = t[0];
-		// the typed 0 and 1 are the rationals 0 and 1
-		if (c.is(tau::bf_t)) return qlt_cells_detail::point_set(
-			qlt_rational(1, 1));
-		if (c.is(tau::bf_f)) return qlt_cells_detail::point_set(
-			qlt_rational(0, 1));
-		if (c.is(tau::variable)) {
-			auto v = value_of(t.first());
-			if (!v) return std::nullopt;
-			return qlt_cells_detail::point_set(*v);
-		}
-		if (c.is_ba_constant()) {
-			auto v = c.get_ba_constant();
-			if (!std::holds_alternative<qlt>(v)) return std::nullopt;
-			const qlt& q = std::get<qlt>(v);
-			if (q.inexact) return std::nullopt;
-			return resolved(q);
-		}
-		std::optional<qlt> r;
-		if (c.is(tau::bf_neg)) {
-			if (auto a = term(c.first())) r = ~*a;
-		} else if (c.is(tau::bf_and) || c.is(tau::bf_or)
-			|| c.is(tau::bf_xor))
-		{
-			auto a = term(c.first()), b = term(c.second());
-			if (a && b) r = c.is(tau::bf_and) ? *a & *b
-				: c.is(tau::bf_or) ? *a | *b : *a ^ *b;
-		}
-		if (!r || r->inexact) return std::nullopt;
-		return r;
-	}
-
-	// A side of an order atom: the typed 0 or 1, a variable as the set
-	// holding its point, a constant with its named endpoints valued, or any
-	// other term as the set it denotes, the empty and the full set being
-	// the typed 0 and 1 they equal.
-	std::optional<qlt_order_side> operand(tref n) const {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
-		const auto& c = t[0];
-		if (c.is(tau::variable)) {
-			auto v = value_of(t.first());
-			if (!v) return std::nullopt;
-			return qlt_order_side{ 0,
-				qlt_cells_detail::point_set(*v) };
-		}
-		auto side = qlt_constant_side<node>(c);
-		if (!side) {
-			auto q = term(n);
-			if (!q) return std::nullopt;
-			if (q->is_empty()) return qlt_order_side{ -1, {} };
-			if (q->is_full()) return qlt_order_side{ 1, {} };
-			return qlt_order_side{ 0, std::move(*q) };
-		}
-		if (side->end) return side;
-		auto q = resolved(side->points);
-		if (!q) return std::nullopt;
-		return qlt_order_side{ 0, std::move(*q) };
 	}
 };
 
@@ -954,39 +831,6 @@ tref qlt_cells_residual(tref var, tref body) {
 	return tau::build_wff_or(runs);
 }
 
-// The truth of the comparison op between two terms without variables that
-// hold named endpoints, when it is the same for every position of the names
-// among the finite endpoints; nullopt otherwise, or when no name occurs.
-template<NodeType node>
-static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
-	tref rhs)
-{
-	using eval = qlt_point_eval<node>;
-	if (!get_free_vars<node>(lhs).empty()
-		|| !get_free_vars<node>(rhs).empty()) return std::nullopt;
-	auto names = eval::names_of(lhs);
-	for (auto& n : eval::names_of(rhs)) names.push_back(std::move(n));
-	std::sort(names.begin(), names.end());
-	names.erase(std::unique(names.begin(), names.end()), names.end());
-	if (names.empty()) return std::nullopt;
-	auto l = eval::ends_of(lhs, true), r = eval::ends_of(rhs, true);
-	if (!l || !r) return std::nullopt;
-	l->insert(l->end(), r->begin(), r->end());
-	std::sort(l->begin(), l->end());
-	l->erase(std::unique(l->begin(), l->end()), l->end());
-	eval ev(std::move(*l));
-	std::optional<bool> verdict;
-	bool decided = true;
-	ev.each_naming(names, 0, [&] {
-		auto v = ev.compare(op, lhs, rhs);
-		if (!v || (verdict && *verdict != *v)) return decided = false;
-		verdict = v;
-		return true;
-	});
-	if (!decided) return std::nullopt;
-	return verdict;
-}
-
 // The truth of a formula without variables, when it is the same for every
 // position of its named endpoints among the finite endpoints; nullopt
 // otherwise.
@@ -1145,15 +989,7 @@ static bool qlt_is_point_term(tref term) {
 	using tau = tree<node>;
 	const auto& t = tau::get(term);
 	if (!t.is(tau::bf) || !t.has_child()) return false;
-	if (t[0].is(tau::variable)) return true;
-	if (qlt_rational_of<node>(t[0]).has_value()) return true;
-	if (!t[0].is_ba_constant()) return false;
-	auto v = t[0].get_ba_constant();
-	if (!std::holds_alternative<qlt>(v)) return false;
-	const auto& ps = std::get<qlt>(v).pieces;
-	return ps.size() == 1 && ps[0].lo == ps[0].hi
-		&& ps[0].lo.bound == qlt_bound::CLOSED
-		&& ps[0].lo.val.is_sym();
+	return t[0].is(tau::variable) || qlt_constant_side<node>(t[0]).has_value();
 }
 
 // Fourier-Motzkin elimination for the dense order without

@@ -265,6 +265,9 @@ std::optional<qlt_piece> qlt_piece_intersect(const qlt_piece& a, const qlt_piece
  * normalised union of interval pieces.
  */
 struct qlt {
+	/// The point of an interned constant (see tau_constant_is_value).
+	const qlt_rational& value() const { return pieces.front().lo.val; }
+
 	/// The interval pieces.
 	std::vector<qlt_piece> pieces; // sorted by lo, disjoint, normalised
 	/// Set when `pieces` OVER-approximates the true set: an intersection
