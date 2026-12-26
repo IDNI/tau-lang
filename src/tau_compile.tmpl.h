@@ -743,48 +743,36 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			"a table can carry");
 }
 
-// The output streams of fm `run` prints, with their types, in the order fm
-// names them: those of a program whose run was not built.
+using stream_types = std::vector<std::pair<std::string, size_t>>;
+
+// Keep the first occurrence, in the order the spec names its outputs.
+// Only the text as written can still need a type from a declaration.
 template <NodeType Node>
-std::vector<std::pair<std::string, size_t>> spec_outputs(tref fm) {
-	using tau = tree<Node>;
-	std::vector<std::pair<std::string, size_t>> outs;
-	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>)) {
-		if (tau::get(v).is_input_variable()
+void add_outputs(stream_types& outs, const trefs& vars,
+	const io_context<Node>* declarations = nullptr)
+{
+	for (tref v : vars) {
+		if (tree<Node>::get(v).is_input_variable()
 			|| interpreter<Node>::is_excluded_output(v)) continue;
-		std::string name = get_var_name<Node>(v);
-		if (std::ranges::any_of(outs,
-			[&](const auto& o) { return o.first == name; })) continue;
-		outs.emplace_back(std::move(name), find_ba_type<Node>(v));
+		const auto& name = get_var_name<Node>(v);
+		if (std::ranges::contains(outs, name, &stream_types::value_type::first))
+			continue;
+		size_t type = find_ba_type<Node>(v);
+		if (!type && declarations) {
+			type = declarations->type_of(v);
+			if (!type) continue; // no type, no stream the run writes
+		}
+		outs.emplace_back(name, type);
 	}
-	return outs;
 }
 
-// Adds to @p outs the output streams the main formula of the spec @p written
-// names, as written, that it lacks: the normalization folds a constraint true
-// for every value, and its stream with it, which `run` still prints
-// (interpreter::keep_written_outputs). A stream inside a constant (`{ ... }`)
-// is no stream of the run.
+// A program whose run was not built prints the outputs of the played formula.
 template <NodeType Node>
-void add_written_outputs(std::vector<std::pair<std::string, size_t>>& outs,
-	tref written)
-{
-	using tau = tree<Node>;
-	auto& ctx = *definitions<Node>::instance().get_io_context();
-	// a stream is an output by its declaration, by its name only without
-	// one: `o5 := in console` is an input, as `run` reads it
-	for (tref v : streams_as_written<Node>(ctx, written)) {
-		if (tau::get(v).is_input_variable()
-			|| interpreter<Node>::is_excluded_output(v)) continue;
-		std::string name = get_var_name<Node>(v);
-		if (std::ranges::any_of(outs,
-			[&](const auto& o) { return o.first == name; })) continue;
-		size_t type = find_ba_type<Node>(v);
-		if (type == 0) type = ctx.type_of(v);
-		// no type, its own or a declared one: no stream the run writes
-		if (type == 0) continue;
-		outs.emplace_back(std::move(name), type);
-	}
+stream_types spec_outputs(tref fm) {
+	stream_types outs;
+	add_outputs<Node>(outs, tree<Node>::get(fm).select_top(
+		is_child<Node, tree<Node>::io_var>));
+	return outs;
 }
 
 // The platform a box serves, read from its layout: <base>/<platform>/sdk in a
@@ -1060,12 +1048,13 @@ result<codegen_result> gen_spec(
 	bool run_builds_none = false;
 	// the output streams `run` prints and the input streams it opens, with
 	// their types
-	std::vector<std::pair<std::string, size_t>> run_outputs, run_inputs;
+	compile_detail::stream_types run_outputs, run_inputs;
 	// the last step before which `run` asks nobody whether to go on
 	std::optional<int_t> run_unasked;
 	// the uninterpreted constants at the values `run` chose
 	result<std::vector<program_desc::chosen_constant>> constants(
 		std::vector<program_desc::chosen_constant>{});
+	auto* ctx = definitions<Node>::instance().get_io_context();
 	if (machine) {
 		auto played = compile_detail::bit_machine<Node>(spec_src);
 		if (played.has_value()) sol = std::move(played.value());
@@ -1080,8 +1069,7 @@ result<codegen_result> gen_spec(
 		}
 	}
 	if (!sol) {
-		auto run_r = program.open(compile_detail::without_files(
-			*definitions<Node>::instance().get_io_context()), nullptr);
+		auto run_r = program.open(compile_detail::without_files(*ctx), nullptr);
 		if (run_r.has_value()) {
 			const auto& run = run_r.value();
 			compile_detail::add_warnings(warnings, run_r.report());
@@ -1213,9 +1201,7 @@ result<codegen_result> gen_spec(
 	program_desc d;
 	if (sol) {
 		const std::string class_name = "tau_program";
-		auto table = build_program_desc<Node>(*sol, class_name,
-			/*revisable=*/false,
-			definitions<Node>::instance().get_io_context());
+		auto table = build_program_desc<Node>(*sol, class_name, false, ctx);
 		if (table.has_value() && !constants.has_value()) table
 			= result<program_desc>(std::move(constants).report());
 		if (table.has_value()) {
@@ -1254,8 +1240,10 @@ result<codegen_result> gen_spec(
 	// A stream the strategy reads no atom of still prints, as in `run`, and
 	// so does one the spec names that its normalization dropped.
 	if (sol) {
-		compile_detail::add_written_outputs<Node>(run_outputs, written);
-		const auto* ctx = definitions<Node>::instance().get_io_context();
+		// Declarations decide direction even for an input named o5.
+		// streams_as_written skips streams inside constants.
+		compile_detail::add_outputs<Node>(run_outputs,
+			streams_as_written<Node>(*ctx, written), ctx);
 		// An input no atom reads is opened too, and widens the prompts.
 		for (bool input : {false, true}) {
 			std::set<std::string> seen;
