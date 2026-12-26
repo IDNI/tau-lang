@@ -23,10 +23,9 @@
 //
 // The letters are values of the caller, numbers its class L gives a meaning to:
 //   int  neg(int), conj(int, int), disj(int, int)   0 is false, 1 is true
-//   int  first_steps(int l)          the steps before l reads alike at each
-//   void changes(int l, std::set<int>& at)   adds the steps l reads otherwise
-//                                    at than one step before, those it reads
-//                                    a fixed step at, and the steps after
+//   int  changes(int l, std::set<int>& at, bool fixed)
+//                                    marks named steps and their successors,
+//                                    returns the first step of the steady tail
 //   int  clock()                     true at the last step of a stretch
 //   int  clocked(int l, bool last)   l where the clock says that
 //   int  last_fixed(int l, int t)    the last fixed step l reads at step t, -1
@@ -391,12 +390,18 @@ private:
 	// since_ahead and trigger_ahead read the future until followed();
 	// now and before are a since of a clause and its value one step back,
 	// by the number of its flag
-	enum class op { letter, fixed, neg, conj, disj, since, prev, now, before,
+	enum class op : uint8_t { letter, fixed, neg, conj, disj, since, prev, now, before,
 		until, weak, since_ahead, trigger_ahead, event, recurrence, start };
 	struct formula {
 		op k;
+		bool past, fixed, flag;
 		int a, b;
-		auto operator<=>(const formula&) const = default;
+		formula(op kind, int x, int y) : k(kind), past(k < op::until),
+			fixed(k == op::fixed), flag(k == op::since || k == op::prev),
+			a(x), b(y) {}
+		auto key() const { return std::tie(k, a, b); }
+		auto operator<=>(const formula& o) const { return key() <=> o.key(); }
+		bool operator==(const formula& o) const { return key() == o.key(); }
 	};
 	struct formula_hash {
 		size_t operator()(const formula& f) const {
@@ -407,20 +412,24 @@ private:
 		}
 	};
 	int_vector<formula> f_;
-	int_vector<bool> past_;
 	std::unordered_map<formula, int, formula_hash> formula_ids_;
 	std::map<int, int> neg_; // of the untils
 	static constexpr int false_ = 0, true_ = 1;
 
-	bool is_past(int x) const { return past_[x]; }
-	int make(const formula& f) {
+	bool is_past(int x) const { return f_[x].past; }
+	int make(formula f) {
 		++work_;
 		auto [it, fresh] = formula_ids_.try_emplace(f, (int) f_.size());
 		if (!fresh) return it->second;
-		bool past = f.k < op::until;
-		if (f.k == op::neg || f.k == op::conj || f.k == op::disj)
-			past = past_[f.a] && (f.b < 0 || past_[f.b]);
-		f_.push_back(f), past_.push_back(past);
+		// A past formula reads a flag through a since or a previous step.
+		if (f.k == op::neg || f.k == op::conj || f.k == op::disj) {
+			const auto& a = f_[f.a];
+			const auto& b = f.b < 0 ? a : f_[f.b];
+			f.past = a.past && b.past;
+			f.fixed = a.fixed && b.fixed;
+			f.flag = a.flag || b.flag;
+		}
+		f_.push_back(f);
 		return it->second;
 	}
 	void operands(op k, int x, std::set<int>& out) const {
@@ -1194,9 +1203,8 @@ private:
 		while (!todo.empty()) {
 			const int x = todo.back();
 			todo.pop_back();
-			if (x < 0 || !met.insert(x).second) continue;
+			if (x < 0 || !f_[x].flag || !met.insert(x).second) continue;
 			const formula f = f_[x];
-			if (f.k == op::letter || f.k == op::fixed) continue;
 			flags += f.k == op::since;
 			todo.push_back(f.a);
 			if (f.k == op::conj || f.k == op::disj || f.k == op::since)
@@ -1564,7 +1572,7 @@ private:
 		switch (f.k) {
 		case op::letter: return x == true_ || x == false_;
 		case op::fixed: return true;
-		case op::neg: return over_fixed(f.a);
+		case op::neg: return f_[f.a].fixed;
 		case op::conj:
 		case op::disj: return stays(f.a) && stays(f.b);
 		case op::until: return f.a == true_ && stays(f.b);
@@ -1708,8 +1716,7 @@ private:
 	struct asked_clause { int over, runs, x, start; };
 	int_vector<asked_clause> starts_;
 	int_vector<int> exprs_; // of the clauses
-	int first_steps_ = 0; // from this step on every step reads alike
-	// Up to there the steps are counted in stretches, one of a single step or
+	// Up to the steady tail the steps are counted in stretches, one of a single step or
 	// of more than longest_ that read alike; the last one never ends.
 	int_vector<int> from_; // the first step of each
 	int last_ = 0; // the number of the last one
@@ -1732,34 +1739,33 @@ private:
 		if (n.b >= 0) each_node(n.b, seen, f);
 	}
 	void count_first_steps() {
+		int steady = 0;
 		std::set<int> nodes, at;
 		for (int i = 0; i < static_cast<int>(starts_.size()); ++i) {
 			const int start = starts_[i].start;
-			first_steps_ = std::max(first_steps_, start);
+			steady = std::max(steady, start);
 			std::vector<int> ls;
 			literals(exprs_[i], ls);
 			at.insert({ start, start + 1 });
 			for (int l : ls) {
 				if (e_[l].k == op::start)
-					first_steps_ = std::max(first_steps_, start + 1);
+					steady = std::max(steady, start + 1);
 				each_node(e_[l].a, nodes, [&](int x) {
 					const formula f = f_[x];
-					if (f.k != op::letter && f.k != op::fixed) return;
-					l_.changes(f.a, at);
-					first_steps_ = std::max(first_steps_, f.k == op::letter
-						? l_.first_steps(f.a) : l_.fixed_step(f.a) + 1);
+					if (f.k == op::letter || f.k == op::fixed)
+						steady = std::max(steady, l_.changes(f.a, at, f.k == op::fixed));
 				});
 			}
 		}
-		at.insert({ 0, first_steps_ });
-		for (auto it = at.lower_bound(0); *it < first_steps_; ++it) {
+		at.insert({ 0, steady });
+		for (auto it = at.lower_bound(0); *it < steady; ++it) {
 			const int next = *std::next(it);
 			from_.push_back(*it);
 			if (next - *it <= longest_)
 				for (int t = *it + 1; t < next; ++t) from_.push_back(t);
 		}
 		last_ = static_cast<int>(from_.size());
-		from_.push_back(first_steps_);
+		from_.push_back(steady);
 	}
 
 	// the instances of a literal, one for each stretch
@@ -1783,24 +1789,12 @@ private:
 		if (fresh) rows_.push_back(row);
 		return literal(k, it->second);
 	}
-	// whether x reads fixed steps alone: one value for the whole trace
-	mutable std::map<int, bool> over_fixed_;
-	bool over_fixed(int x) const {
-		const formula f = f_[x];
-		if (f.k == op::fixed) return true;
-		if (f.k != op::neg && f.k != op::conj && f.k != op::disj)
-			return false;
-		if (auto it = over_fixed_.find(x); it != over_fixed_.end())
-			return it->second;
-		const bool all = over_fixed(f.a) && (f.b < 0 || over_fixed(f.b));
-		return over_fixed_[x] = all;
-	}
 	// a part of x over fixed steps alone, as large as x has one among the
 	// operands of its connectives; -1 for none
 	int fixed_in(int x) const {
 		std::set<int> seen;
 		auto in = [&](auto&& self, int y) -> int {
-			if (over_fixed(y)) return y;
+			if (f_[y].fixed) return y;
 			const formula f = f_[y];
 			if (f.k == op::letter || f.k == op::now || f.k == op::before
 				|| f.a < 0 || !seen.insert(y).second) return -1;
@@ -1820,13 +1814,6 @@ private:
 		return rebuilt(x, [&](int y) { return y == c ? value
 			: f_[y].k == op::letter || f_[y].k == op::fixed
 				|| own_flags_.contains(y) ? y : -1; });
-	}
-	bool has_flag(int x) const {
-		bool found = false;
-		std::set<int> seen;
-		each_node(x, seen, [&](int y) {
-			found = found || f_[y].k == op::since; });
-		return found;
 	}
 	// the last fixed step x reads at step t, outside its flags
 	std::map<std::pair<int, int>, int> last_fixed_;
@@ -1862,7 +1849,7 @@ private:
 	std::pair<int, int> read_at(int x, int i, int start) {
 		const int t = from_[i], last = last_fixed(x, t);
 		if (last >= 0 && (i == last_ || repeats(i)
-			|| (last > t && has_flag(x)))) {
+			|| (last > t && f_[x].flag))) {
 			return refuse("a statement read at every step compares a fixed "
 				"step with it", 0), std::make_pair(false_, i);
 		}
@@ -1890,6 +1877,11 @@ private:
 		flags_[id] = std::move(s);
 		return id;
 	}
+	int_vector<int> fixed_row(int l) {
+		int_vector<int> row(from_.size(), false_);
+		row[number_of(l_.fixed_step(l))] = letter(l_.fixed_instance(l));
+		return row;
+	}
 	// A formula over fixed steps alone is placed by its connectives, each
 	// comparison at its step.
 	std::map<int, int> placed_fixed_;
@@ -1901,11 +1893,8 @@ private:
 		tick();
 		const formula f = f_[x];
 		int e;
-		if (f.k == op::fixed) {
-			int_vector<int> row(from_.size(), false_);
-			row[number_of(l_.fixed_step(f.a))] = letter(l_.fixed_instance(f.a));
-			e = row_literal(op::event, row);
-		} else if (f.k == op::neg) e = negated(placed_fixed(f.a));
+		if (f.k == op::fixed) e = row_literal(op::event, fixed_row(f.a));
+		else if (f.k == op::neg) e = negated(placed_fixed(f.a));
 		else {
 			const int a = placed_fixed(f.a), b = placed_fixed(f.b);
 			e = join(f.k, std::vector{ a, b });
@@ -1929,13 +1918,14 @@ private:
 	int placed(op k, int p, int start) {
 		if (refused_ || p == false_) return false_;
 		if (p == true_) return true_;
-		if (over_fixed(p)) return placed_fixed(p);
+		if (f_[p].fixed) return placed_fixed(p);
 		const std::array<int, 3> key{ static_cast<int>(k), p, start };
 		if (auto it = placed_.find(key); it != placed_.end())
 			return it->second;
 		tick();
-		const int e = fixed_in(p) < 0 ? placed_moving(k, p, start)
-			: placed_beside_fixed(k, p, start);
+		const int c = fixed_in(p);
+		const int e = c < 0 ? placed_moving(k, p, start)
+			: placed_beside_fixed(k, p, start, c);
 		return placed_[key] = e;
 	}
 	// Whether no step that x fixes is later than @p start.
@@ -1951,25 +1941,20 @@ private:
 	int recalled(int x) {
 		const auto [it, fresh] = flag_ids_.try_emplace({ x, 0 },
 			static_cast<int>(flags_.size()));
-		if (fresh) {
-			flag s{ int_vector<int>(from_.size(), true_),
-				int_vector<int>(from_.size(), false_) };
-			s.b[number_of(l_.fixed_step(f_[x].a))]
-				= letter(l_.fixed_instance(f_[x].a));
-			flags_.push_back(std::move(s));
-		}
+		if (fresh) flags_.push_back(
+			{ int_vector<int>(from_.size(), true_), fixed_row(f_[x].a) });
 		return make({ op::now, it->second, -1 });
 	}
 	// The parts over fixed steps have one value for the whole trace: they
 	// stand outside where they are operands. Others are recalled, each by one flag,
 	// where the statement starts no earlier, and else are told by cases.
-	int placed_beside_fixed(op k, int p, int start) {
+	int placed_beside_fixed(op k, int p, int start, int c) {
 		const auto [o, xs] = opened(p);
 		if (o == op::conj || o == op::disj) {
 			std::vector<int> es;
 			std::set<int> rest;
 			for (int x : xs) {
-				if (over_fixed(x)) es.push_back(placed_fixed(x));
+				if (f_[x].fixed) es.push_back(placed_fixed(x));
 				else if (o == op::disj && fixed_in(x) >= 0)
 					es.push_back(placed(k, x, start));
 				else rest.insert(x);
@@ -1989,7 +1974,7 @@ private:
 				const auto [q, ys] = opened(x);
 				if (q != op::disj) continue;
 				std::set<int> fixed, moving, others = xs;
-				for (int y : ys) (over_fixed(y) ? fixed : moving).insert(y);
+				for (int y : ys) (f_[y].fixed ? fixed : moving).insert(y);
 				if (fixed.empty()) continue;
 				others.erase(x);
 				const int v = placed_fixed(join(op::disj, fixed));
@@ -1999,7 +1984,7 @@ private:
 						join(op::disj, moving)), start) }) });
 			}
 		}
-		const int c = fixed_in(p), v = placed_fixed(c);
+		const int v = placed_fixed(c);
 		return any({ all({ v, placed(k, with_fixed(p, c, true_), start) }),
 			all({ negated(v),
 				placed(k, with_fixed(p, c, false_), start) }) });
@@ -2172,7 +2157,7 @@ private:
 		}
 		if (refused_) return std::nullopt;
 		// what is numbered by the steps of the game made before
-		first_steps_ = 0, from_.clear(), flags_.clear(), flag_ids_.clear();
+		from_.clear(), flags_.clear(), flag_ids_.clear();
 		rows_.clear(), row_ids_.clear(), instances_.clear();
 		placed_.clear(), placed_fixed_.clear(), merged_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();

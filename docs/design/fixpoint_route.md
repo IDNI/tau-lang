@@ -69,8 +69,12 @@ GR(1) it says which goal is served next and which assumption is awaited.
 
 **5. Vertices that play alike are merged**, and the data game solves the result.
 
-`letters::changes` marks a named step and its successor. Between those
-boundaries `count_first_steps` keeps a stretch of more than 64 steps that
+`letters::changes` marks each named step and its successor and returns the
+start of the steady tail. The questions without time use `constraint_steps`
+to sample step zero and both sides of each time constraint, including the
+numeral itself.
+
+Between the marked boundaries `count_first_steps` keeps a stretch of more than 64 steps that
 read alike as one repeating step. `in_layers` records how many times it plays.
 The data game solves the tail first. Then `play_layers` works backwards,
 choosing outputs inside the choice of inputs at each step. Once the whole
@@ -78,8 +82,10 @@ vector of winning regions repeats, the same moves through the layer give
 the same cycle again. Only the remainder of the distance modulo the period
 is left to play. An alternating output thus keeps its parity at step 100001.
 
-`placed_fixed` puts a comparison of fixed positions at the last position
-it needs. On an infinite trace the comparison has one truth value under
+Each numbered past formula records whether it reads fixed positions alone
+and whether it uses a flag. `fixed_row` puts a comparison of fixed positions
+at the last position it needs, both for `placed_fixed` and for a flag
+remembering the comparison. On an infinite trace the comparison has one truth value under
 `sometimes`, under `always` and beside them. A validity check can leave it
 where it stands when it asks for a trace that refutes the formula.
 `placed_beside_fixed` separates fixed alternatives from moving ones.

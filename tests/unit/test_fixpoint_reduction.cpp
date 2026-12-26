@@ -141,15 +141,15 @@ public:
 	int neg(int x) { return number(f_.neg(id(x))); }
 	int conj(int x, int y) { return number(f_.conj(id(x), id(y))); }
 	int disj(int x, int y) { return number(f_.disj(id(x), id(y))); }
-	int first_steps(int x) const {
+	// The reduction asks for the boundaries and the steady tail together.
+	int changes(int x, std::set<int>& at, bool fixed) const {
 		int n = 0;
-		for (const atom_t& a : atoms_in(x))
-			n = std::max(n, a.k == kind::read ? a.b : a.b + 1);
-		return n;
-	}
-	void changes(int x, std::set<int>& at) const {
-		for (const atom_t& a : atoms_in(x))
+		for (const atom_t& a : atoms_in(x)) {
 			if (a.k != kind::read) at.insert({ a.b, a.b + 1 });
+			if (!fixed || a.k == kind::fixed)
+				n = std::max(n, a.k == kind::read ? a.b : a.b + 1);
+		}
+		return n;
 	}
 	int remembered(int i, int) { return atom({ kind::bit, i, 0 }); }
 	int clock() { return atom({ kind::clock, 0, 0 }); }

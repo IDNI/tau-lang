@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -308,22 +309,22 @@ public:
 	int iff(int a, int b) {
 		return spell(functions_.iff(id(a), id(b)), connective::equiv, a, b);
 	}
-	int first_steps(int l) {
+	int changes(int l, std::set<int>& at, bool fixed) {
 		tref f = formula(l);
-		return static_cast<int>(std::max({
-			last_constraint_numeral<node>(f) + 1 - from_,
-			int_t{ last_fixed_in(f) } + 1, body_max_lookback<node>(f) }));
-	}
-	void changes(int l, std::set<int>& at) {
-		tref f = formula(l);
+		int steady = fixed ? 1 : body_max_lookback<node>(f);
 		auto named = [&](int_t step) {
-			at.insert(static_cast<int>(step - from_));
-			at.insert(static_cast<int>(step - from_ + 1));
+			const int t = step - from_;
+			at.insert({ t, t + 1 });
+			return t + 1;
 		};
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v)) named(get_io_time_point<node>(v));
-		for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
-			named(constraint_numeral<node>(c));
+			if (is_io_initial<node>(v))
+				steady = std::max(steady, named(get_io_time_point<node>(v)));
+		for (tref c : tau::get(f).select_all(is<node, tau::constraint>)) {
+			const int after = named(constraint_numeral<node>(c));
+			if (!fixed) steady = std::max(steady, after);
+		}
+		return steady;
 	}
 	int clock() {
 		if (clock_ < 0) clock_ = spell(functions_.var(new_variable(new_place())),
@@ -486,6 +487,19 @@ public:
 			tau::get_integer(k), type_));
 	}
 };
+
+// For a question without time, sample both sides of each change.
+template <NodeType node>
+std::set<int64_t> constraint_steps(const auto& formulas) {
+	using tau = tree<node>;
+	std::set<int64_t> steps{ 0 };
+	for (tref f : formulas) for (tref c : tau::get(f).select_top(
+		is<node, tau::constraint>)) {
+		const int64_t n = constraint_numeral<node>(c);
+		for (auto t : { n - 1, n, n + 1 }) if (t >= 0) steps.insert(t);
+	}
+	return steps;
+}
 
 // The step from which on the time constraint @p c holds, when it holds from
 // some step after the first one on and at none before.
@@ -963,17 +977,6 @@ class dominated_number {
 			out.push_back(tau::build_wff_always(joined(bodies)));
 		return joined(out);
 	}
-	// What the time constraints of @p n make of it at some step.
-	static trefs at_steps(tref n) {
-		std::set<int64_t> steps{ 0 };
-		for (tref c : tau::get(n).select_top(is<node, tau::constraint>))
-			for (int64_t i = -1; i <= 1; ++i)
-				steps.insert(int64_t{ constraint_numeral<node>(c) } + i);
-		trefs of;
-		for (int64_t t : steps) if (t >= 0)
-			of.push_back(constraints_at<node>(n, static_cast<int_t>(t)));
-		return of;
-	}
 	explicit dominated_number(tref var) : var_(var) {}
 
 	// `ex var scope` without the number; nullptr where no value stands for it
@@ -1006,7 +1009,9 @@ class dominated_number {
 			if (!tau::get(v).child_is(tau::io_var)
 				&& !tau::subtree_equals(v, var_)) before.push_back(v);
 		trefs does_all;
-		for (const auto& [p, grows] : parts) for (tref n : at_steps(p)) {
+		for (const auto& [p, grows] : parts)
+		for (int64_t t : constraint_steps<node>(std::array{ p })) {
+			const tref n = constraints_at<node>(p, static_cast<int_t>(t));
 			const tref does = grows ? tau::build_wff_imply(n, of_m(n))
 				: tau::build_wff_imply(of_m(n), n);
 			trefs any;
@@ -1086,7 +1091,6 @@ public:
 // A formula as a game of the route reads it.
 struct readable_formula {
 	tref fm;
-	bool finite;
 	size_t type; // of the stream that says where a finite trace ends
 };
 
@@ -1101,7 +1105,7 @@ result<readable_formula> readable(tref fm, int_t start_time, bool finite,
 	result<readable_formula> r;
 	auto left = [&](const char* reason) {
 		why = reason;
-		return std::move(r).with_value({ nullptr, finite, 0 });
+		return std::move(r).with_value({ nullptr, 0 });
 	};
 	fm = dominated_number<node>::eliminated(fm, r);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
@@ -1138,16 +1142,15 @@ result<readable_formula> readable(tref fm, int_t start_time, bool finite,
 		fm = rewrite_past_over_future<node>(fm,
 			start_time > 0 || !ltl_played_from_later_step);
 	// The steps after the last fixed one that still look back at it.
+	const int_t back = body_max_lookback<node>(fm);
 	if (const int64_t last = last_fixed_step<node>(fm); last >= 0
-		&& last + body_max_lookback<node>(fm)
-			>= std::numeric_limits<int_t>::max())
+		&& last + back >= std::numeric_limits<int_t>::max())
 				return left("a step past the last one Tau represents");
 	// The values of a window as deep as the deepest lookback are all new
 	// after as many steps, and stand still at the earliest after as many more.
-	if (body_max_lookback<node>(fm)
-		> (std::numeric_limits<int_t>::max() - 2) / 2)
+	if (back > (std::numeric_limits<int_t>::max() - 2) / 2)
 			return left("a window past the last step Tau represents");
-	return r.with_value({ fm, finite, type });
+	return r.with_value({ fm, type });
 }
 
 // The comparisons of @p fm, asked from step 0, that one value of their stream
@@ -1446,7 +1449,7 @@ class closed_question {
 	using tau = tree<node>;
 	// `rules_` are the `always` bodies, each reading one step, the current one
 	trefs rules_, fixed_, sometimes_, in_front_;
-	int64_t late_ = 0; // a step after every change of a time constraint
+	int_t late_ = 0; // a step after every change of a time constraint
 	int_t ids_ = 0; // of the numbers taken in front, above all of the sentence
 
 	static trefs reads(tref n) {
@@ -1455,15 +1458,13 @@ class closed_question {
 	static bool timed(tref n) {
 		return tau::get(n).find_top(is<node, tau::constraint>) != nullptr;
 	}
-	static std::set<int_t> steps_back(tref n) {
-		std::set<int_t> back;
-		for (tref v : reads(n)) if (!is_io_initial<node>(v))
-			back.insert(get_io_var_shift<node>(v));
-		return back;
-	}
-	static bool reads_fixed(tref n) {
-		return std::ranges::any_of(reads(n), [](tref v) {
-			return is_io_initial<node>(v); });
+	struct positions { std::set<int_t> back; bool fixed = false; };
+	static positions steps_of(tref n) {
+		positions at;
+		for (tref v : reads(n))
+			if (is_io_initial<node>(v)) at.fixed = true;
+			else at.back.insert(get_io_var_shift<node>(v));
+		return at;
 	}
 	// @p n with a value for each read
 	static tref some(tref n) {
@@ -1477,10 +1478,9 @@ class closed_question {
 		return of.empty() ? tau::_T() : tau::build_wff_and(of);
 	}
 	// What the rules say of step @p step, in the reads of the current step.
-	trefs rules_at(int64_t step) const {
+	trefs rules_at(int_t step) const {
 		trefs of;
-		for (tref x : rules_) of.push_back(constraints_at<node>(x,
-			static_cast<int_t>(step)));
+		for (tref x : rules_) of.push_back(constraints_at<node>(x, step));
 		return of;
 	}
 	// @p n, whose reads are of the current step or fixed, at step @p step.
@@ -1497,8 +1497,8 @@ class closed_question {
 	bool weakest_late(tref n, bool yes = true) const {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !timed(n)) return true;
-		if (t.child_is(tau::constraint)) return yes == ctn_holds_at<node>(
-			t.first(), static_cast<int_t>(late_));
+		if (t.child_is(tau::constraint))
+			return yes == ctn_holds_at<node>(t.first(), late_);
 		if (t.child_is(tau::wff_neg))
 			return weakest_late(t[0].first(), !yes);
 		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or },
@@ -1511,22 +1511,22 @@ class closed_question {
 	// @p n, a `sometimes` or `always` free combination of them, with each
 	// replaced by whether a window meets it and the rules; nullptr for
 	// anything else.
-	tref somewhere(tref n) const {
+	tref somewhere(tref n, const trefs& late) const {
 		const auto& t = tau::get(n);
 		if (!has_temporal_operator<node>(n))
 			return reads(n).empty() && !timed(n) ? n : nullptr;
-		if (t.child_is(tau::wff_parenthesis)) return somewhere(t[0].first());
+		if (t.child_is(tau::wff_parenthesis)) return somewhere(t[0].first(), late);
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
 			trefs of;
 			for (tref c : t[0].get_children()) {
-				of.push_back(somewhere(c));
+				of.push_back(somewhere(c, late));
 				if (!of.back()) return nullptr;
 			}
 			return t.child_is(tau::wff_and) ? tau::build_wff_and(of)
 				: tau::build_wff_or(of);
 		}
 		if (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all)) {
-			const tref body = somewhere(t[0].second());
+			const tref body = somewhere(t[0].second(), late);
 			if (!body) return nullptr;
 			return t.child_is(tau::wff_ex)
 				? tau::build_wff_ex(t[0].first(), body)
@@ -1537,20 +1537,21 @@ class closed_question {
 		while (tau::get(asked).child_is(tau::wff_parenthesis))
 			asked = tau::get(asked)[0].first();
 		if (!weakest_late(asked)) return nullptr;
-		asked = constraints_at<node>(asked, static_cast<int_t>(late_));
+		asked = constraints_at<node>(asked, late_);
 		// `sometimes (sometimes A && [t >= 2])` is `sometimes A`: each of these holds
 		// late where it holds at all
-		if (has_temporal_operator<node>(asked)) return somewhere(asked);
-		if (reads_fixed(asked)) return nullptr;
+		if (has_temporal_operator<node>(asked)) return somewhere(asked, late);
+		const auto [lags, fixed] = steps_of(asked);
+		if (fixed) return nullptr;
 		trefs window{ asked };
-		for (int_t back : steps_back(asked)) for (tref x : rules_at(late_))
+		for (int_t back : lags) for (tref x : late)
 			window.push_back(shift_io_vars<node>(x, -back));
 		return some(all_of(window));
 	}
 	// The conjunct @p c of a statement; false where it carries a value on.
 	bool says(tref c, bool always) {
-		const auto back = steps_back(c);
-		if (reads_fixed(c) || !always) {
+		const auto [back, fixed] = steps_of(c);
+		if (fixed || !always) {
 			// the same at every step
 			if (!back.empty() || timed(c)) return false;
 			fixed_.push_back(c);
@@ -1610,23 +1611,16 @@ class closed_question {
 		std::set<int_t> steps;
 		for (tref x : fixed_) for (tref v : reads(x))
 			steps.insert(get_io_time_point<node>(v));
-		// The steps where a rule says something of its own: before, at and
-		// after each numeral.
-		std::set<int64_t> early{ 0 };
-		for (tref x : rules_) for (tref c : tau::get(x).select_top(
-			is<node, tau::constraint>))
-				for (int64_t i = -1; i <= 1; ++i) early.insert(
-					int64_t{ constraint_numeral<node>(c) } + i);
-		for (int64_t step : early) if (step >= 0 && step < late_
+		for (int64_t step : constraint_steps<node>(rules_)) if (step < late_
 			&& !steps.contains(static_cast<int_t>(step)))
-				of.push_back(some(all_of(rules_at(step))));
+				of.push_back(some(all_of(rules_at(static_cast<int_t>(step)))));
 		trefs window;
 		for (tref x : fixed_) window.push_back(at_fixed(x, 0));
 		for (int_t step : steps) for (tref x : rules_at(step))
 			window.push_back(at_fixed(x, step));
 		if (!window.empty()) of.push_back(some(all_of(window)));
 		for (tref x : sometimes_) {
-			of.push_back(somewhere(x));
+			of.push_back(somewhere(x, late));
 			if (!of.back()) return nullptr;
 		}
 		tref whole = tau::build_wff_and(of);
@@ -1634,7 +1628,7 @@ class closed_question {
 			whole = tau::build_wff_ex(var, whole);
 		return whole;
 	}
-	static tref of_normal_form(tref n, int64_t late, int_t ids, bool& exact) {
+	static tref of_normal_form(tref n, int_t late, int_t ids, bool& exact) {
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_parenthesis))
 			return of_normal_form(t[0].first(), late, ids, exact);
@@ -1686,7 +1680,8 @@ public:
 			+ int64_t{ 2 } + body_max_lookback<node>(fm);
 		if (late > std::numeric_limits<int_t>::max()) return nullptr;
 		exact = true;
-		return of_normal_form(fm, late, find_biggest_var_id<node>(fm), exact);
+		return of_normal_form(fm, static_cast<int_t>(late),
+			find_biggest_var_id<node>(fm), exact);
 	}
 };
 
