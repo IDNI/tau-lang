@@ -726,26 +726,6 @@ std::ostream& tree<node>::dump(std::ostream& os, tref n, bool subtree) {
 //------------------------------------------------------------------------------
 // print
 
-// Return the largest n such that "bn" occurs as a variable name (0 when
-// none does; max - 1 of int_t when n overflows it); callers derive fresh
-// names from id + 1.
-template <NodeType node>
-int_t get_max_var_name_b_id(tref fm) {
-	using tau = tree<node>;
-	int_t id = 0;
-	auto f = [&](tref n) {
-		if (tau::get(n).is(tau::variable)) {
-			const auto& name = get_var_name<node>(n);
-			if (!name.empty() && name[0] == 'b')
-				if (auto v = bound_var_id(name.substr(1)))
-					id = std::max(id, std::min(*v,
-						std::numeric_limits<int_t>::max() - 1));
-		}
-	};
-	pre_order<node>(fm).visit_unique(f);
-	return id;
-}
-
 /// Whether @p s is a variable name the grammar reads back as one name: a
 /// letter and digits with charvar on, a letter and letters, digits or `_`
 /// with charvar off (parser/tau.tgf, var_name).
@@ -854,7 +834,7 @@ struct printer : tau_parser_nonterminals {
 	std::ostream& os;
 	const tref root;
 
-	printer(std::ostream& os, tref root) : os(os), root(root), path(1) {}
+	printer(std::ostream& os, tref root) : os(os), root(root), path(1) { collect_names(); }
 
 	using color = idni::term::color;
 	// Numbers of colors: the type color is an enum without a name of its own,
@@ -890,18 +870,14 @@ struct printer : tau_parser_nonterminals {
 	// Printing inserted extensions literally would widen the result again
 	// on every read. Signed lowering also marks operations in wrapping mode.
 	// Those over operands of their own type need no width reconstruction.
-	static bool rule_mark(tref x) {
-		const auto& n = get(x);
+	static bool rule_mark(const tau& n) {
 		if (n.value.ext == 0) return false;
-		if (arith_overflow_off || n.is(bf_cast) || !n.has_child())
-			return true;
+		if (arith_overflow_off || n.is(bf_cast) || !n.has_child()) return true;
 		for (tref c : n.children())
 			if (get(c).get_ba_type() != n.get_ba_type()) return true;
 		return false;
 	}
-	const bool off_text = (pretty_printer_read_back_types
-		|| pretty_printer_all_types)
-		&& get(root).find_top(rule_mark) != nullptr;
+	bool off_text = false, has_functions = false;
 	static constexpr auto type_width = off_width<node>;
 	// the type of the term @p b (a bf), or of what it holds
 	static size_t bf_type(tref b) {
@@ -1363,7 +1339,7 @@ struct printer : tau_parser_nonterminals {
 	// Keep enough of its start to recognise one across product factors.
 	size_t since_wff = 0;
 	std::string since_wff_head;
-	int_t bound_var_id_offset = get_max_var_name_b_id<node>(root);
+	int_t bound_var_id_offset = 0;
 	// Reserve free names before assigning b<id + offset>. Saturation can
 	// otherwise leave two binders or a binder and a free name alike.
 	std::unordered_set<std::string> used_names, renamed_binders;
@@ -1385,21 +1361,28 @@ struct printer : tau_parser_nonterminals {
 		return std::find(names.begin(), names.end(), nm) != names.end();
 	}
 	void collect_names() {
-		auto collect_binders = [&](tref n) {
-			if (const std::string* nm = quant_binder(tau::get(n));
-				nm && !is_bound_var_name(*nm)
+		const bool types = pretty_printer_read_back_types || pretty_printer_all_types;
+		auto collect = [&](tref n) {
+			const auto& t = get(n);
+			if (t.is(application)) has_functions = true;
+			if (types && !off_text && rule_mark(t)) off_text = true;
+			if (const auto* nm = quant_binder(t); nm && !is_bound_var_name(*nm)
 				&& !is_readable_var_name(*nm, pretty_printer_charvar))
 					renamed_binders.insert(*nm);
+			if (!t.is(variable)) return;
+			// Every b<number> raises the offset, including stream bases.
+			// Only plain names can collide, and b<number> is always
+			// readable, so no later binder can make us rename it.
+			const bool plain = t.child_is(var_name);
+			const auto& name = plain ? t[0].get_string() : get_var_name<node>(n);
+			if (!name.starts_with('b')) return;
+			if (auto id = bound_var_id(name.substr(1))) {
+				bound_var_id_offset = std::max(bound_var_id_offset,
+					std::min(*id, std::numeric_limits<int_t>::max() - 1));
+				if (plain) used_names.insert(name);
+			}
 		};
-		pre_order<node>(root).visit_unique(collect_binders);
-		auto collect_free = [&](tref n) {
-			const auto& c = tau::get(n);
-			if (!c.is(variable) || !c.has_child() || !c[0].is(var_name)) return;
-			const std::string& nm = c[0].get_string();
-			if (!is_bound_var_name(nm) && !renamed_binders.contains(nm))
-				used_names.insert(nm);
-		};
-		pre_order<node>(root).visit_unique(collect_free);
+		pre_order<node>(root).visit_unique(collect);
 	}
 
 	// A scope can omit its annotation if some part of it supplies the
@@ -1776,7 +1759,6 @@ struct printer : tau_parser_nonterminals {
 	}
 	// The variables that quantifiers bind to functions, with the types that
 	// their applications give: the node has the type of the algebra only.
-	const bool has_functions = second_order::has_application<node>(root);
 	std::unordered_map<tref, std::string> function_binders;
 	std::unordered_set<tref> not_printed;
 	// The constant of the written amount being entered (is_bare_amount).
@@ -2587,7 +2569,6 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			this->get()))).print(os, true);
 
 	print_syntax::printer<node> p(os, get());
-	p.collect_names();
 	auto enter = [&](tref r, tref parent) { return p.on_enter(r, parent); };
 	auto printed = [&](tref r) { return !p.not_printed.contains(r); };
 	auto between = [&](tref r, tref parent) { return p.on_between(r, parent); };
