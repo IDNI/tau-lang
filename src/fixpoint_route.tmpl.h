@@ -1153,13 +1153,13 @@ result<readable_formula> readable(tref fm, int_t start_time, bool finite,
 			start_time > 0 || !ltl_played_from_later_step);
 	// The steps after the last fixed one that still look back at it.
 	if (const int64_t last = last_fixed_step<node>(fm); last >= 0
-		&& last + body_max_lookback<node>(fm) + 1
-			> std::numeric_limits<int_t>::max())
+		&& last + body_max_lookback<node>(fm)
+			>= std::numeric_limits<int_t>::max())
 				return left("a step past the last one Tau represents");
 	// The values of a window as deep as the deepest lookback are all new
 	// after as many steps, and stand still at the earliest after as many more.
-	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
-		> std::numeric_limits<int_t>::max())
+	if (body_max_lookback<node>(fm)
+		> (std::numeric_limits<int_t>::max() - 2) / 2)
 			return left("a window past the last step Tau represents");
 	return r.with_value({ fm, finite, type });
 }

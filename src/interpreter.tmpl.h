@@ -5630,7 +5630,7 @@ typename interpreter<node>::decided_reads
 	// step leaves the update without a meaning there. `G F B` and `F G B` do
 	// not depend on B at finitely many steps.
 	auto tail_only = [](tref n) {
-		for (const auto [outer, inner] : {
+		for (const auto& [outer, inner] : {
 			std::pair{ tau::wff_always, tau::wff_sometimes },
 			std::pair{ tau::wff_sometimes, tau::wff_always } })
 		{

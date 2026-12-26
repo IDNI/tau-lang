@@ -1980,7 +1980,7 @@ struct printer : tau_parser_nonterminals {
 		if (!t.has_child()) return;
 		auto& syntax = pos.syntax;
 		const bool cast = off_text && nt == bf && arith_frames.back().how == arith_print::op_cast;
-		const size_t op = cast ? size_t{ bf_cast } : t.first_tree().get_type();
+		const size_t op = cast ? size_t{ bf_cast } : size_t{ t.first_tree().get_type() };
 		const size_t index = path[path.size() - 2].child;
 		const auto inner = print_syntax::of(op);
 		if (nt == wff) {
