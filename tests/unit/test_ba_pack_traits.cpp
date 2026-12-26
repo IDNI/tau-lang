@@ -536,8 +536,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		auto point = [&](long long v) {
 			const qlt_rational r(v, 1);
 			return tau::get(tau::bf, tau::get_ba_constant(
-				typename node_t::constant(qlt{ { { { r, qlt_bound::CLOSED },
-					{ r, qlt_bound::CLOSED } } } }), q));
+				typename node_t::constant(qlt{r}), q));
 		};
 		tref max = point(std::numeric_limits<long long>::max());
 		tref min = point(std::numeric_limits<long long>::min() + 1);
@@ -617,10 +616,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		// A qlt variable is a point, and so is a constant, which is one
 		// rational; the typed 0 and 1 and a compound term are not.
 		const size_t q = qlt_type_id<node_t>();
-		auto interval = [](long long lo, long long hi) {
-			return qlt{ { { { qlt_rational(lo, 1), qlt_bound::CLOSED },
-				{ qlt_rational(hi, 1), qlt_bound::CLOSED } } } };
-		};
+		const qlt one{qlt_rational(1, 1)};
 		auto interned = [&](qlt v) {
 			return tau::get_ba_constant(typename node_t::constant(v), q);
 		};
@@ -628,19 +624,16 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			return pack_term_is_domain_element<node_t>(q, t);
 		};
 		const tref x = tau::build_bf_variable("x", q);
-		REQUIRE(interned(interval(1, 1)) != nullptr);
-		const tref point = tau::get(tau::bf, interned(interval(1, 1)));
+		REQUIRE(interned(one) != nullptr);
+		const tref point = tau::get(tau::bf, interned(one));
 		CHECK(dom(x));
 		CHECK(dom(point));
 		CHECK_FALSE(dom(build_bf_f_type<node_t>(q)));
 		CHECK_FALSE(dom(build_bf_t_type<node_t>(q)));
 		CHECK_FALSE(dom(tau::build_bf_and(x, point)));
-		// A set is no value of the type, and neither is a point that may
-		// over-approximate its value: no constant is made of them.
-		CHECK(interned(interval(0, 1)) == nullptr);
-		qlt inexact = interval(7, 7);
-		inexact.inexact = true;
-		CHECK(interned(inexact) == nullptr);
+		// Neither an infinity nor a failed fold is a point.
+		CHECK(interned(qlt{qlt_rational::make_pos_inf()}) == nullptr);
+		CHECK(interned(~one) == nullptr);
 #endif
 	}
 	TEST_CASE("pack_type_is_atomless agrees with every descriptor's flag") {

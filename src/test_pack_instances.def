@@ -486,7 +486,6 @@ TAU_TEST_PACK_INST(0, idni::diagnostics::result<void> hsb_bind_options<test_node
 
 #if defined(TAU_PACK_HAS_BA_QLT)
 TAU_TEST_PACK_INST(6, idni::diagnostics::result<void> qlt_bind_options<test_node_t >(idni::options_repository&))
-TAU_TEST_PACK_INST(1, std::optional<qlt_rational> qlt_pick_witness<test_node_t >(qlt const&))
 TAU_TEST_PACK_INST(6, std::vector<qlt_rational, std::allocator<qlt_rational>> qlt_point_eval<test_node_t>::sorted_unique<qlt_rational>(std::vector<qlt_rational, std::allocator<qlt_rational>>))
 TAU_TEST_PACK_INST(5, std::vector<std::string, std::allocator<std::string>> qlt_point_eval<test_node_t>::sorted_unique<std::string>(std::vector<std::string, std::allocator<std::string>>))
 #endif

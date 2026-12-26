@@ -570,8 +570,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		const size_t q = tau::get(v).get_ba_type();
 		const qlt_rational three(3, 1);
 		tref want = tau::get(tau::bf, tau::get_ba_constant(
-			typename node_t::constant(qlt{ { { { three, qlt_bound::CLOSED },
-				{ three, qlt_bound::CLOSED } } } }), q));
+			typename node_t::constant(qlt{three}), q));
 		CHECK(pack_dense_order_compare<node_t>(q, v, want) == 0);
 	}
 
@@ -586,8 +585,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		REQUIRE(cond != nullptr);
 		// {2} becomes the named point {a}, behind inference's back
 		const qlt_rational two(2, 1), a = qlt_rational::make_sym("a");
-		const qlt at_two{ { { { two, qlt_bound::CLOSED },
-			{ two, qlt_bound::CLOSED } } } };
+		const qlt at_two{two};
 		subtree_map<node_t, tref> named;
 		for (tref k : tau::get(cond).select_all(
 			is<node_t, tau::ba_constant>))
@@ -595,8 +593,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			auto v = tau::get(k).get_ba_constant();
 			if (std::holds_alternative<qlt>(v) && std::get<qlt>(v) == at_two)
 				named.emplace(k, tau::get_ba_constant(
-					typename node_t::constant(qlt{ { { { a,
-						qlt_bound::CLOSED }, { a, qlt_bound::CLOSED } } } }),
+					typename node_t::constant(qlt{a}),
 					tau::get(k).get_ba_type()));
 		}
 		REQUIRE(named.size() == 1);
