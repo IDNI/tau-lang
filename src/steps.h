@@ -287,16 +287,6 @@ int_t constraint_numeral(tref c) {
 		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
 }
 
-// The largest numeral of a time constraint of @p f, -1 when it has none.
-template <NodeType node>
-int_t last_constraint_numeral(tref f) {
-	using tau = tree<node>;
-	int_t last = -1;
-	for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
-		last = std::max(last, constraint_numeral<node>(c));
-	return last;
-}
-
 /**
  * @internal
  * @brief Evaluate a constant-time constraint (e.g. `t <= 3`) at a concrete
@@ -349,6 +339,31 @@ bool ctn_holds_from(tref constraint, int_t start) {
 	return ctn_holds_at<node>(constraint, start)
 		|| (c >= start && ctn_holds_at<node>(constraint, c))
 		|| ctn_holds_at<node>(constraint, std::max(start, c) + 1);
+}
+
+// The steps at which the time constraint @p c says something else than one step
+// before, at most two of them: 3 for `[t >= 3]`, 4 for `[t > 3]`, both for `[t = 3]`.
+template <NodeType node>
+std::vector<int_t> constraint_changes(tref c) {
+	const int_t n = constraint_numeral<node>(c);
+	std::vector<int_t> at;
+	for (int_t s : { n, n == std::numeric_limits<int_t>::max() ? n : n + 1 })
+		if (s > 0 && (at.empty() || at.back() != s)
+			&& ctn_holds_at<node>(c, s) != ctn_holds_at<node>(c, s - 1))
+				at.push_back(s);
+	return at;
+}
+
+// The last step at which a time constraint of @p f says something else than at the
+// next one, -1 when each says the same at every step. A program that waits one step
+// longer meets a goal beside it one step late.
+template <NodeType node>
+int_t last_constraint_change(tref f) {
+	using tau = tree<node>;
+	int_t last = -1;
+	for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
+		for (int_t s : constraint_changes<node>(c)) last = std::max(last, s - 1);
+	return last;
 }
 
 // @p f with its time constraints decided at step @p t.
@@ -594,11 +609,12 @@ template <NodeType node>
 std::optional<std::string> moved_past_last_time_point(tref f,
 	const int_t by)
 {
-	const int64_t furthest = std::max(last_fixed_step<node>(f),
-		last_constraint_numeral<node>(f));
-	if (furthest < 0 || furthest + by <= last_time_point)
+	int_t furthest = last_fixed_step<node>(f);
+	for (tref c : tree<node>::get(f).select_all(is<node, tree<node>::constraint>))
+		furthest = std::max(furthest, constraint_numeral<node>(c));
+	if (furthest < 0 || int64_t{ furthest } + by <= last_time_point)
 		return std::nullopt;
-	return "the update needs time point " + std::to_string(furthest + by)
+	return "the update needs time point " + std::to_string(int64_t{ furthest } + by)
 		+ ", past " + std::to_string(last_time_point)
 		+ ", the last one Tau represents";
 }

@@ -3536,3 +3536,9 @@ wait_under_since_that_may_not_end
 wait_under_historically_that_ends
 	right T
 	> realizable (always ([t > 1] -> (i3[t]:bv[1] = 1 || i3[t-1]:bv[1] = 1 || i3[t-2]:bv[1] = 1))) -> (always (o2[t]:bv[1] = 1 <-> (historically (i2[t]:bv[1] = 1 || (sometimes i3[t]:bv[1] = 1)))))
+	> run 3 steps G (F (o1[t]:bv[1] = i1[t-1]:bv[1]))
+
+# `[t >= 1]` says what `[t > 0]` says: a goal beside either is met at step 1.
+a_goal_beside_a_bound_is_met_at_the_bound
+	right o1 0 1 1
+	> run 3 steps G (F (o1[t]:bv[1] = 1 && [t >= 1]))

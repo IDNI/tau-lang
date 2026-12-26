@@ -1295,8 +1295,9 @@ tref temporal_binders<node>::clocked() const {
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
 	auto write_out = [&](tref n) -> tref {
 		if (!over_time(n)) return n;
-		const int_t last = last_constraint_numeral<node>(n);
-		if (last < 0 || last == last_time_point) return n;
+		if (!tau::get(n).find_top(is<node, tau::constraint>)) return n;
+		const int_t last = std::max(last_constraint_change<node>(n), 0);
+		if (last == last_time_point) return n;
 		// after the last of them each clock is T or F
 		zero_unroll<node> steps(n, last + 1, false);
 		const zero_value x = steps.at(n, 0, 0);

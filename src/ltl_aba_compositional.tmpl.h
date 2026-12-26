@@ -48,7 +48,7 @@ static const tree<node>& at_step(tref fm, int_t step) {
 // at every late step.
 template <NodeType node>
 static bool fails_late(tref fm) {
-	const int64_t late = int64_t{ last_constraint_numeral<node>(fm) } + 2;
+	const int64_t late = int64_t{ last_constraint_change<node>(fm) } + 2;
 	return late <= std::numeric_limits<int_t>::max()
 		&& at_step<node>(fm, static_cast<int_t>(late)).equals_F();
 }

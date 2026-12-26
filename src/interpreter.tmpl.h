@@ -5268,21 +5268,11 @@ void interpreter<node>::compute_lookback_and_initial() {
 	quoted_inputs_.clear();
 	const tref fm = provider_spec_fm<node>(provider_);
 	if (time_point == 0) {
-		// the last step at which a time constraint changes, its numeral or
-		// the step after it
-		int_t last_change = -1;
-		bool goal = false;
-		if (fm) {
-			goal = realizability_has_game_operators<node>(fm);
-			for (tref c : tau::get(fm).select_all(
-				is<node, tau::constraint>))
-				if (const int_t k = constraint_numeral<node>(c); k < last_time_point)
-						last_change = std::max(last_change, k
-							+ (ctn_holds_at<node>(c, k)
-							!= ctn_holds_at<node>(c, k + 1) ? 1 : 0));
-		}
-		first_steps_until_ = goal || last_change < 0 ? 0
-			: run_reach(last_change, std::max<int_t>(1, lookback));
+		// the first step from which on every time constraint says the same
+		const int_t settled = fm ? last_constraint_change<node>(fm) + 1 : 0;
+		first_steps_until_ = settled == 0
+			|| realizability_has_game_operators<node>(fm) ? 0
+				: run_reach(settled, std::max<int_t>(1, lookback));
 		if (first_steps_until_ > unasked_steps) first_steps_until_ = 0;
 	}
 	if (fm) {
@@ -9382,7 +9372,7 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 		if (is_fact_of_steps<node>(s)) return last;
 		if (!tau::get(s).child_is(tau::wff_always)
 			|| goal_body_nests_temporal<node>(tau::trim2(s))) return -1;
-		last = std::max(last, last_constraint_numeral<node>(s));
+		last = std::max(last, last_constraint_change<node>(s));
 		// every step past the numbers is the same
 		return last >= 0 && tau::get(asked_at_step<node>(tau::trim2(s),
 			last + 1)).equals_T() ? last : -1;

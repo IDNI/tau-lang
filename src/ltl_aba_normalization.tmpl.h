@@ -1196,7 +1196,7 @@ result<std::string> apply_step_counter_encoding(
 		-> result<std::string>
 	{
 		result<std::string> rr;
-		const int_t last = last_constraint_numeral<node>(C);
+		const int_t last = last_constraint_change<node>(C);
 		// The loops below run for as many steps as a numeral of the
 		// formula says and build only text, no tree node, so nothing of
 		// the tree store polls the limits for them: they poll themselves.

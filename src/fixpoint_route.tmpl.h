@@ -316,18 +316,17 @@ public:
 	int changes(int l, std::set<int>& at, bool fixed) {
 		tref f = formula(l);
 		int steady = fixed ? 1 : body_max_lookback<node>(f);
-		auto named = [&](int_t step) {
-			const int t = step - from_;
-			at.insert({ t, t + 1 });
-			return t + 1;
-		};
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v))
-				steady = std::max(steady, named(get_io_time_point<node>(v)));
-		for (tref c : tau::get(f).select_all(is<node, tau::constraint>)) {
-			const int after = named(constraint_numeral<node>(c));
-			if (!fixed) steady = std::max(steady, after);
-		}
+			if (is_io_initial<node>(v)) {
+				const int t = get_io_time_point<node>(v) - from_;
+				at.insert({ t, t + 1 });
+				steady = std::max(steady, t + 1);
+			}
+		for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
+			for (int_t s : constraint_changes<node>(c)) {
+				at.insert(s - from_);
+				if (!fixed) steady = std::max(steady, s - from_);
+			}
 		return steady;
 	}
 	int clock() {
@@ -1713,7 +1712,7 @@ public:
 			fm = shift_io_vars<node>(fm, 0);
 		}
 		fm = to_nnf<node>(temporal_binders<node>::scoped(fm).fm);
-		const int64_t late = last_constraint_numeral<node>(fm)
+		const int64_t late = last_constraint_change<node>(fm)
 			+ int64_t{ 2 } + body_max_lookback<node>(fm);
 		if (late > std::numeric_limits<int_t>::max()) return nullptr;
 		exact = true;
