@@ -6863,19 +6863,55 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 	});
 }
 
+// The formula @p fm and the definitions @p rules it calls typed as one text, as the
+// evaluation types a command with the definitions of the session (tau_spec::get):
+// what one of them leaves open can be told by another. A definition called at other
+// types than its own is an error, in the words of the evaluation.
+template <NodeType node>
+static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& rules) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<rr<node>> r;
+	// a constant read meanwhile is a text of its own: it is not started with @p fm
+	const struct text_of_its_own {
+		const bool zero = std::exchange(start_reads_at_zero_on, false);
+		const bool defer = std::exchange(defer_past_forward_shift, false);
+		~text_of_its_own() {
+			start_reads_at_zero_on = zero, defer_past_forward_shift = defer; }
+	} own;
+	auto& defs = definitions<node>::instance();
+	const tref joined = join_registered_definitions<node>(fm, rules);
+	const text_around_scope around(joined);
+	const tref text = infer_ba_types<node>(joined, defs.get_global_scope(),
+		defs.get_definition_heads(), { .use_defaults = false,
+			.diagnostics = &r.report(), .comparisons_wait = true }).first;
+	if (!text) {
+		if (!r.has_error()) r.error(code::type_error,
+			"a formula does not type with the definitions it calls",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		return r;
+	}
+	rewriter::rules typed;
+	for (tref d : (tt(text) | tau::definitions || tau::rec_relation).values())
+		typed.emplace_back(tau::geth(tau::get(d).first()),
+			tau::geth(tau::get(d).second()));
+	rr<node> read(typed, tau::geth(tt(text) | tau::main | tau::wff | tt::ref));
+	TAU_TRY([[maybe_unused]] const bool cases, validate_rr_case_types<node>(read));
+	TAU_TRY([[maybe_unused]] const bool calls, validate_rr_call_types<node>(read));
+	return r.with_value(std::move(read));
+}
+
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)
-// written out (calls_written_out), and the text is read as the parse reads a
-// formula typed so. A call is short for its body, so the text means what @p fm
-// means, and it can be started at step 0.
+// written out (calls_written_out), typed with them (typed_with_definitions), and
+// the text is read as the parse reads a formula typed so. A call is short for its
+// body, so the text means what @p fm means, and it can be started at step 0. A call
+// that no rule takes stays, and the evaluation says so.
 // nullptr when a call has no such text here:
 // - it asks for the fixed point of a recurrence;
-// - the types of its arguments, or of a stream its body reads, are not those
-//   the definition was read with: the evaluation infers the types of both
-//   together;
 // - a starred read is left, which is decided before the start.
 // @p why then says which calls these are, as in "the call of @p why".
-// An error when the call comes back to itself, or its arguments leave open which
-// rule takes it.
+// An error when the types do not match, when the call comes back to itself, or when
+// its arguments leave open which rule takes it.
 template <NodeType node>
 static result<tref> write_calls_out(tref fm,
 	const call_definitions<node>& called, std::string_view* why = nullptr)
@@ -6886,8 +6922,6 @@ static result<tref> write_calls_out(tref fm,
 		if (why) *why = calls;
 		return r.with_value(nullptr);
 	};
-	constexpr std::string_view other_types
-		= "a definition at other types than it was defined with";
 	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
@@ -6897,23 +6931,13 @@ static result<tref> write_calls_out(tref fm,
 			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
 		rules.emplace_back(tau::geth(head), tau::geth(body));
 	}
-	TAU_TRY(tref e, calls_written_out<node>(rr<node>(rules, tau::geth(fm))));
-	// a call left asks for a fixed point, or no rule has its types
+	TAU_TRY(rr<node> typed, typed_with_definitions<node>(fm, rules));
+	TAU_TRY(tref e, calls_written_out<node>(std::move(typed)));
 	for (tref c : tau::get(e).select_all(is<node, tau::ref>))
-		for (const auto& [head, _] : called) {
-			const rr_sig h = get_rr_sig<node>(head),
-				s = get_rr_sig<node>(c);
-			if (defines_call(h, s))
-				return no_text(h.offset_arity == s.offset_arity
-					? other_types : "an indexed definition "
-						"such as `f[n](x)`");
-		}
-	std::map<std::string, size_t> type_of;
-	for (tref v : tau::get(e).select_all(is_child<node, tau::io_var>)) {
-		const size_t type = tau::get(v).get_ba_type();
-		if (type_of.emplace(get_var_name<node>(v), type).first->second != type)
-			return no_text(other_types);
-	}
+		if (std::ranges::any_of(called, [s = get_rr_sig<node>(c)](const auto& d) {
+			const rr_sig h = get_rr_sig<node>(d.first);
+			return defines_call(h, s) && h.offset_arity != s.offset_arity; }))
+				return no_text("an indexed definition such as `f[n](x)`");
 	// the starred reads of a formula are decided before its start
 	if (tau::get(e).find_top(is<node, tau::weak_mark>))
 		return no_text("a definition with or beside a starred read such as "

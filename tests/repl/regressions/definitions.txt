@@ -4527,3 +4527,60 @@ rounds_of_a_recurrence_under_an_until_settle
 rounds_of_a_recurrence_under_an_until_go_round
 	right F
 	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := F ((F o1[t]:bv[1] = x) && ((o2[t]:bv[1] = y) U !r[n-1](y, x))). sat G r(o2[t], 1)
+
+# The body leaves the type of o2 open, and the formula gives it: bv[4]. The read back
+# of o9 changes nothing.
+stream_of_a_body_typed_by_the_formula_beside_a_read_back
+	right text %1: T
+	right text %2: F
+	> p(x:sbf) := o2[t] = 0 && x = 0
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[4] = 0 && p(o1[t]:sbf))
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[4] != 0 && p(o1[t]:sbf))
+
+stream_of_a_body_that_reads_ahead_typed_by_the_formula_beside_a_read_back
+	right text %1: T
+	right text %2: F
+	> p(x:sbf) := o2[t+1] = 0 && x = 0
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t+1]:bv[4] = 0) && G p(o1[t]:sbf)
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t+1]:bv[4] != 0) && G p(o1[t]:sbf)
+
+stream_of_a_body_typed_by_the_formula_in_a_run_beside_a_read_back
+	right o1 0 0 0
+	right o2 0 0 0
+	> p(x:sbf) := o2[t] = 0 && x = 0
+	> run 3 steps G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[4] = 0) && G p(o1[t]:sbf)
+
+# {3} + {1} is 0 over bv[2] where it wraps, and 4 where it does not.
+sum_of_a_body_typed_by_the_formula_beside_a_read_back
+	right text %1: T
+	> p() := o2[t] + o3[t] = 0
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[2] = {3} && o3[t]:bv[2] = {1} && p())
+
+sum_of_a_body_typed_by_the_formula_with_overflow_off_beside_a_read_back
+	right text %1: F
+	> p() := o2[t] + o3[t] = 0
+	> overflow off
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[2] = {3} && o3[t]:bv[2] = {1} && p())
+
+# The constant of the body is a specification once o2 is of type tau, and the two ask
+# different things of o7.
+constant_of_a_body_typed_by_the_formula_beside_a_read_back
+	right text %1: T
+	right text %2: F
+	> p() := o2[t] = { o7[t]:sbf = 0 }
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { o7[t]:sbf = 0 } && p())
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { o7[t]:sbf = 1 } && p())
+
+call_at_another_type_beside_a_read_back
+	right refused
+	right text argument of type bv\[4\] where the definition .* takes sbf
+	right no not supported
+	> p(x:sbf) := o2[t]:sbf = x
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G p(o1[t]:bv[4])
+
+call_at_an_index_that_no_rule_has_beside_a_read_back
+	right refused
+	right text no definition applies to it
+	right no not supported
+	> f[1](x:sbf) := o2[t]:sbf = x
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G f[2](0)

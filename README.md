@@ -2461,12 +2461,12 @@ left: each comparison says itself whether the step it reads exists (see
    `valid rules() -> (always o1[t] = o1[0])` is the one of the formula with
    the body in place of `rules()`, and
    `p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1` is `F`. So does
-   a recurrence called at an index, as `c[2](0)`.
+   a recurrence called at an index, as `c[2](0)`. A stream that the body names without
+   a type has the type the formula gives it, as without a read back.
 10. **Refused as not supported yet** beside a read back: a quantifier with a
    temporal operator in its scope whose value no step names, and a call whose body
    reads a stream at a relative step or holds a time constraint, where the
-   call asks for the fixpoint of a recurrence (it has no index), a
-   definition is called at other types than it was defined with, or a constant
+   call asks for the fixpoint of a recurrence (it has no index), or a constant
    without a type tells which of its rules is meant, as in `a(2, 0)` with a rule
    `a(x, x) := ...`. Write such calls out.
 

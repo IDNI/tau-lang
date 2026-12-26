@@ -186,11 +186,11 @@ add_multiline_repl_test(first_program-look_back_in_a_name_beside_one_ahead
 	STDIN "r() := G (o5[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && r() && G (o7[t+1]:bv[1] = i2[t]:bv[1])\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[0-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
-# w has no types, so it takes tau; at sbf its call stays refused beside a read back
+# w has no types, so it takes tau; at sbf its call is the same type error beside a read back
 add_repl_test(first_program-recurrence_beside_read_back
 	"w[n](x) := [t = 0] || w[n-1](x). w[0](x) := x = 0. sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf))"
-	"the call of a definition at other types than it was defined with is not supported yet"
-	FAIL_REGEX "${_no_verdict}")
+	"the call w.2..o1.t.:sbf. with an argument of type sbf where the definition .* takes tau"
+	FAIL_REGEX "${_no_verdict}|not supported")
 # A file runs its named rules: o1 gives back the input of the step before.
 add_raw_repl_test(first_program-file_runs_named_rules
 	"d=$(mktemp -d) && printf 'ask : bv[1] := in console.\\nsay : bv[1] := out console.\\nechoed() := [t > 0] -> say[t] = ask[t-1].\\nalways (echoed() && ([t = 0] -> say[t] = 0)).\\n' > $d/s.tau && printf '1\\n0\\n1\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
