@@ -899,7 +899,9 @@ struct printer : tau_parser_nonterminals {
 	printer(std::ostream& os, tref root) : os(os), root(root), path(1) {}
 
 	using color = idni::term::color;
-	std::vector<color> hl_path;
+	// Numbers of colors: the type color is an enum without a name of its own,
+	// and GCC takes no member of such a type.
+	std::vector<int> hl_path;
 	size_t depth = 0;
 	char last_written_char = 0;
 	bool type_printed = false;
@@ -1634,7 +1636,7 @@ struct printer : tau_parser_nonterminals {
 			case ba_constant:  hl_path.push_back(color::LIGHT_CYAN); break;
 			default: return false;
 		}
-		os << TC(hl_path.back());
+		os << TC(static_cast<color>(hl_path.back()));
 		return true;
 	}
 
@@ -2650,7 +2652,8 @@ struct printer : tau_parser_nonterminals {
 		else write_suffix(t, ref, parent, pnt, pos);
 		if (pos.highlighted) {
 			hl_path.pop_back(), os << TC.CLEAR();
-			if (!hl_path.empty()) os << TC(hl_path.back());
+			if (!hl_path.empty())
+				os << TC(static_cast<color>(hl_path.back()));
 		}
 		if (pos.indented) --depth;
 	}
