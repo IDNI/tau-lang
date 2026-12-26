@@ -557,7 +557,6 @@ template <NodeType node>
 std::ostream& tree<node>::print_tree(std::ostream& os, size_t s) const {
 	for (size_t i = 0; i < s; i++) os << "\t";
 	os << this->value;
-	// DBG(os << " *" << get();)
 	os << "\n";
 	for (const auto& ch : children()) get(ch).print_tree(os, s + 1);
 	return os;
