@@ -349,12 +349,11 @@ struct linker : function_syntax<node> {
 	/// What a name stands for in the scope being read.
 	struct entry {
 		std::string name;
-		bool fn = false;
 		std::string apply{};   // the reserved name of its applications
 		bool letters = false;  // an sbf, applied by its letters x1, x2, ...
 		bool bits = false;     // coefficients 0 and 1: sbf[n], bf<sbf[n]>[k->1]
 		bool open = false;     // a function whose dims nothing has said yet
-		dims_t dims{};
+		dims_t dims{};         // empty for an element
 		size_t binder = 0;     // the binder's number in the order of the walk
 		bool annotated = false;// an element with a type of its own
 		tref type = nullptr;   // the type written where it is bound
@@ -432,6 +431,10 @@ struct linker : function_syntax<node> {
 		return false;
 	}
 
+	void infer(size_t binder, const dims_t& d) {
+		if (found.try_emplace(binder, d).second) changed = true;
+	}
+
 	/// The type @p type is written on a use of @p e: an error when it is not
 	/// the one that e is bound with. It can say what the binder leaves out.
 	void check_use(const entry& e, tref type) {
@@ -446,28 +449,28 @@ struct linker : function_syntax<node> {
 					&& found_base.try_emplace(e.binder, base).second)
 						changed = true;
 			};
-			if (!bits && (e.open || (!e.fn && !e.type))
+			if (!bits && (e.open || (e.dims.empty() && !e.type))
 				&& std::ranges::find(d, size_t(0)) == d.end())
 			{
-				if (found.try_emplace(e.binder, d).second) changed = true;
+				infer(e.binder, d);
 				says_algebra();
 				return;
 			}
 			// a number left out is the one of the binder
-			same = e.fn && !e.letters && d.size() == e.dims.size()
+			same = !e.letters && d.size() == e.dims.size()
 				&& bits == e.bits
 				&& (!base || !e.base || type_text(base) == type_text(e.base));
 			for (size_t i = 0; same && i < d.size(); ++i)
 				same = !d[i] || d[i] == e.dims[i];
 			if (same) says_algebra();
-		} else same = !e.fn || (e.letters
+		} else same = e.dims.empty() || (e.letters
 			&& tau::get(type).get_string() == "sbf");
 		if (!same && e.free) fail(e.name + " is written with the type "
 			+ type_text(type) + ", but " + (e.type ? "also with the type "
 				+ type_text(e.type) : "is a function of type "
 				+ shape(e.dims)));
 		else if (!same) fail(e.name + " is bound " + (e.type ? "with the type "
-				+ type_text(e.type) : e.fn ? "as a function of type "
+				+ type_text(e.type) : !e.dims.empty() ? "as a function of type "
 				+ shape(e.dims) : "without a type")
 			+ ", but is written with the type " + type_text(type)
 			+ (e.type ? "" : ": write it where it is bound"));
@@ -517,23 +520,21 @@ struct linker : function_syntax<node> {
 	tref enter(tref v, tref body, entry& e) {
 		tref type = annotation(v);
 		e.type = type;
-		const std::string tname = type ? tau::get(type).get_string() : "";
-		const bool sbf = tname == "sbf";
+		const bool sbf = type && tau::get(type).get_string() == "sbf";
 		std::optional<size_t> k;
 		calls(body, e.name, k, e.free && sbf && !has_parameter(type));
-		dims_t dims;
+		auto& dims = e.dims;
 		tref base = nullptr;
 		if (type && is_function_type(type)) read_bf(type, dims, base, e.bits);
-		else if (type && !sbf) { e.annotated = true; return v; }
+		else if (type && (!sbf || !k)) { e.annotated = true; return v; }
 		else if (sbf) {
-			if (!k) { e.annotated = true; return v; }
 			dims = { *k };
 			e.letters = true;
 		}
 		else if (auto it = found.find(e.binder); it != found.end())
 			dims = it->second;
 		else if (k) dims = { *k };
-		else { e.annotated = type != nullptr; return v; }
+		else return v;
 		if (dims[0] == 0 && k) dims[0] = *k;
 		if (auto it = found.find(e.binder); it != found.end()
 			&& it->second.size() == dims.size())
@@ -550,8 +551,6 @@ struct linker : function_syntax<node> {
 		}
 		if (k && *k != dims[0]) fail(e.name + " takes " + std::to_string(dims[0])
 			+ " argument(s), but is applied to " + std::to_string(*k));
-		e.fn = true;
-		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;
 		// the variable keeps the type of its base algebra
 		if (e.letters) base = tau::get(node(tau::type, dict("sbf")));
@@ -576,33 +575,42 @@ struct linker : function_syntax<node> {
 			s = (s.empty() ? "bf" : "bf<" + s + ">") + function_arity(*i);
 		return s;
 	}
-	const entry* applied(const auto& ref_node) {
-		if (!ref_node.is(tau::bf_ref) || !plain_call_args<node>(ref_node.first()))
-			return nullptr;
-		const entry* e = lookup(tau::get(ref_node.first())[0].get_string());
-		if (ref_node.children_size() > 1 && ref_node[1].is(tau::variable)) {
-			tref type = annotation(ref_node.second());
+	/// A bf_ref is a value of an operator (including composition), a
+	/// function application or an ordinary call. A bound element shadows
+	/// even a definition with the same name.
+	struct call_info {
+		const entry* fn = nullptr;
+		std::optional<operator_term<node>> op{};
+	};
+	call_info read_call(const tau& c, bool writing = false) {
+		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
+		if (!plain_call_args<node>(c.first())) return {};
+		const entry* e = lookup(c[0][0].get_string());
+		if (c.children_size() > 1 && c[1].is(tau::variable)) {
+			tref type = annotation(c.second());
 			if (!is_function_type(type) && tau::get(type).get_string() != "sbf")
-				fail(text(ref_node.second()) + " is an element, applied to arguments");
-			else if (!e) fail(has_definition(name_of(ref_node.second())));
+				fail(text(c.second()) + " is an element, applied to arguments");
+			else if (!e) fail(has_definition(name_of(c.second())));
 			else check_use(*e, type);
 		}
-		return e && e->fn && !e->open ? e : nullptr;
-	}
-
-	/// @p c read as the value of an operator, or as f(g1, .., gk) with functions
-	/// g for an f over elements, the composition.
-	std::optional<operator_term<node>> operator_value(const auto& c) {
-		if (auto f = operator_term<node>::read(c.get()); f) return f;
-		const entry* e = applied(c);
-		if (!e || e->dims.size() != 1) return {};
-		const entry f = *e;
+		if (!e || e->open) return {};
+		if (e->dims.empty()) {
+			if (writing) fail(e->name + " is an element here" + (e->type ? " of type "
+				+ type_text(e->type) : "") + ", but it is applied to arguments: a "
+				"function " + (e->free ? "has" : "is bound by ex or all, with")
+				+ " a type as in " + e->name + ":bf<sbf>[1->1]");
+			return {};
+		}
+		if (e->dims.size() != 1) return { e };
+		// type_of can push a binder and move the entries of scope.
+		const size_t i = static_cast<size_t>(e - scope.data());
 		trefs args = call_arguments<node>(c.first());
 		const size_t k = args.size();
-		if (k != f.dims[0] || std::ranges::none_of(args, [this](tref a) {
-			return !type_of(a).empty(); })) return {};
-		args.insert(args.begin(), function_term(f, c.get_ba_type()));
-		return operator_term<node>{ .kind = term_tuple, .k = k, .args = args };
+		if (k != e->dims[0] || std::ranges::none_of(args, [this](tref a) {
+			return !type_of(a).empty(); })) return { &scope[i] };
+		args.insert(args.begin(), function_term(scope[i], c.get_ba_type()));
+		return { nullptr, operator_term<node>{ .kind = term_tuple, .k = k,
+			.args = std::move(args) } };
 	}
 
 	/// The function type the term t has where a function stands in it outside
@@ -613,12 +621,11 @@ struct linker : function_syntax<node> {
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
 			const entry* e = lookup(name_of(c.get()));
-			return e && e->fn && !e->letters && !e->open ? e->dims : dims_t{};
+			return e && !e->letters && !e->open ? e->dims : dims_t{};
 		}
 		if (c.is(tau::bf_ref)) {
-			if (auto f = operator_value(c); f)
-				return f->type(*this);
-			const entry* e = applied(c);
+			auto [e, f] = read_call(c);
+			if (f) return f->type(*this);
 			return e ? dims_t(e->dims.begin() + 1, e->dims.end()) : dims_t{};
 		}
 		if (c.is(tau::bf_and) && c.value.data) {
@@ -717,17 +724,20 @@ struct linker : function_syntax<node> {
 				+ shape(d));
 			return t;
 		}
-		if (c.is(tau::ba_constant) || c.is(tau::bf_f) || c.is(tau::bf_t)) {
-			if (d.empty()) return t;
-			// A constant function takes typed arguments too. Keep them
-			// until apply_constants, even when its value is 0 or 1.
-			trefs args{ t };
+		// Keep the arguments until apply_constants, even for 0 and 1
+		// and for the constant a definition will give.
+		auto constant = [&](tref value, const char* kind) {
+			if (d.empty()) return value;
+			trefs args{ value };
 			args.insert(args.end(), z.begin(), z.end());
-			return apply(c.is(tau::ba_constant) ? apply_bf : apply_value, args);
-		}
+			return apply(kind, args);
+		};
+		if (c.is(tau::ba_constant)) return constant(t, apply_bf);
+		if (c.is(tau::bf_f) || c.is(tau::bf_t)) return constant(t, apply_value);
 		if (c.is(tau::bf_ref)) {
-			if (auto f = operator_value(c); f) {
-				if (const dims_t is = f->type(*this); is != d) {
+			auto [e, op] = read_call(c, true);
+			if (op) {
+				if (const dims_t is = op->type(*this); is != d) {
 					fail(is.empty() ? "an element stands where a function of "
 							"type " + shape(d) + " does"
 						: "the value of an operator is a function of type "
@@ -735,18 +745,9 @@ struct linker : function_syntax<node> {
 								: "one of type " + shape(d)));
 					return t;
 				}
-				return f->at(*this, z);
+				return op->at(*this, z);
 			}
-			const entry* e = applied(c);
-			if (!e) {
-				check_call(c.first());
-				tref call = rebuilt(t, { rec(c.get()) });
-				if (d.empty()) return call;
-				// the element it gives, read as a function like a constant
-				trefs args{ call };
-				args.insert(args.end(), z.begin(), z.end());
-				return apply(apply_value, args);
-			}
+			if (!e) return constant(rebuilt(t, { rec(c.get()) }), apply_value);
 			const entry f = *e;
 			const dims_t inner(f.dims.begin() + 1, f.dims.end());
 			if (inner != d) {
@@ -832,17 +833,6 @@ struct linker : function_syntax<node> {
 			with_name<node>(c.first(), x, now),
 			with_name<node>(c.second(), x, now) }) });
 	}
-	/// A call of a name that a quantifier or a definition binds to an element is
-	/// no call of a definition that has the same name.
-	void check_call(tref ref) {
-		if (!plain_call_args<node>(ref)) return;
-		const entry* e = lookup(tau::get(ref)[0].get_string());
-		if (!e || e->fn) return;
-		fail(e->name + " is an element here" + (e->type ? " of type "
-			+ type_text(e->type) : "") + ", but it is applied to arguments: a "
-			"function " + (e->free ? "has" : "is bound by ex or all, with")
-			+ " a type as in " + e->name + ":bf<sbf>[1->1]");
-	}
 	/// A function in the term @p t, outside all arguments, that is over sbf[n]
 	/// once @p used of its levels have their arguments, or nullptr: the term
 	/// takes what this function takes.
@@ -852,9 +842,8 @@ struct linker : function_syntax<node> {
 		const auto& c = b[0];
 		if (c.is(tau::variable) || c.is(tau::bf_ref)) {
 			const bool call = c.is(tau::bf_ref);
-			const entry* e = !call ? lookup(name_of(c.get()))
-				: operator_value(c) ? nullptr : applied(c);
-			return e && e->fn && e->bits
+			const entry* e = call ? read_call(c).fn : lookup(name_of(c.get()));
+			return e && e->bits
 				&& e->dims.size() > used + (call ? 2 : 1) ? e : nullptr;
 		}
 		if (!applied_term(c).empty()) return takes_bits(c.first(), used + 1);
@@ -880,12 +869,11 @@ struct linker : function_syntax<node> {
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
 			const entry* e = lookup(name_of(c.get()));
-			return e && e->fn && e->bits;
+			return e && e->bits;
 		}
 		if (c.is(tau::bf_ref)) {
-			if (auto f = operator_value(c); f) return f->in_bits(*this);
-			const entry* e = applied(c);
-			return e && e->bits;
+			auto [e, f] = read_call(c);
+			return f ? f->in_bits(*this) : e && e->bits;
 		}
 		if (c.is(tau::ba_constant)) {
 			// the letters of the constant are x1 .. xn
@@ -956,11 +944,10 @@ struct linker : function_syntax<node> {
 		if (e && e->letters && d.empty())
 			return at_letters(*e, { function_term(*e) });
 		if (e && e->open) { // without a call; enter has the error
-			if (!d.empty() && found.try_emplace(e->binder, d).second)
-				changed = true;
+			if (!d.empty()) infer(e->binder, d);
 			return t;
 		}
-		if (e && e->fn && !e->letters) {
+		if (e && !e->dims.empty() && !e->letters) {
 			if (e->dims != d) {
 				fail(d.empty() ? "the function " + name + " stands where an "
 						"element does. A function is applied, as in " + name
@@ -980,12 +967,9 @@ struct linker : function_syntax<node> {
 				+ shape(d));
 			return t;
 		}
-		if (e) { if (found.try_emplace(e->binder, d).second) changed = true; }
+		if (e) infer(e->binder, d);
 		else if (defined.contains(name)) fail(has_definition(name));
-		else if (asks) {
-			if (found.try_emplace(ask(name, nullptr).binder, d).second)
-				changed = true;
-		}
+		else if (asks) infer(ask(name, nullptr).binder, d);
 		return t;
 	}
 
@@ -1181,7 +1165,6 @@ struct linker : function_syntax<node> {
 			tref f = applied_variable<node>(x);
 			return f && name_of(f) == a.name; }))
 		{
-			e.fn = true;
 			e.apply = tau::get(before)[0].get_string();
 			if (e.apply.starts_with(asked_prefix))
 				e.apply.erase(0, std::string(asked_prefix).size());
@@ -1202,7 +1185,7 @@ struct linker : function_syntax<node> {
 		for (tref c : tau::get(v).children())
 			if (tau::get(c).is(tau::typed)) e.typed = c;
 		// `solve --sbf (f(0) = 1)`: the option types what the text leaves open
-		if (e.fn && !e.typed && option) e.typed = tau::get(tau::typed, option);
+		if (!e.dims.empty() && !e.typed && option) e.typed = tau::get(tau::typed, option);
 		return e;
 	}
 	/// Only solve needs a mark for a function that simplification may drop.
@@ -1217,7 +1200,7 @@ struct linker : function_syntax<node> {
 		tref out = rec(n);
 		if (solve) for (size_t i = outside; i < inside; ++i) {
 			const entry& e = scope[i];
-			if (!e.fn || e.open) continue; // there is an error
+			if (e.dims.empty() || e.open) continue; // there is an error
 			trefs args(points(e.dims) + 1,
 				tau::get(tau::bf, tau::get(tau::bf_f)));
 			args[0] = function_term(e);
