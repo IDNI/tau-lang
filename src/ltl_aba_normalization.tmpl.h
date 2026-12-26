@@ -1,7 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// ltl_aba_normalization.tmpl.h - Guard-to-ABA, feasibility, oracle, consistency, S/T compile
-// Split from ltl_aba.tmpl.h for readability.
+// ltl_aba_normalization.tmpl.h - Data atoms, guards, fixed steps and past operators
 
 #ifndef __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
@@ -89,46 +88,14 @@ result<tref> guard_to_aba(
 
 // ── ABA feasibility checks ───────────────────────────────────────────────────
 //
-// aba_synthesis_feasible (before ltlsynt) quantifies inputs universally,
-// the rest existentially, since the env picks inputs adversarially.
-// aba_existential_feasible (the oracle) quantifies everything existentially,
-// since a guard's own inputs already hold when it fires.
-//
-// Both rest on a tri-state check, where nullopt means the solver could not
-// decide. A caller that adds a constraint or drops a product on
-// infeasibility reads undecided as feasible (the `_feasible` functions); a
-// caller that accepts an edge on feasibility reads it as infeasible
-// (`aba_existential_proven_feasible`). An UNREALIZABLE verdict may rest on
-// either reading, so it sets ltl_verdict_undecided. It may not where the
-// infeasible answer would only add a guarantee of the system or merge two
-// propositions of the system: read as feasible, the check leaves the
-// system a move the data may refuse, and a system that loses with that
-// move loses without it. Such a caller passes `marks` false.
+// An edge's guard is checked with its inputs fixed by the edge. A solver
+// that gives no answer can neither rule out an input nor prove that an
+// output covers it. The two readings meet in guard_is_aba_feasible.
 
-// ── LT-4: joint satisfiability of a conjunction of qlt order atoms ───────────
-//
-// `aba_existential_feasible`'s qlt fast path eliminates each free variable
-// SEPARATELY against the original formula, and `qlt_dlo_qe` only detects a
-// contradiction when the same subtree bounds the eliminated variable from both
-// sides.  A transitivity chain over three or more variables —
-// `o1 < o2 ∧ o2 < o3 ∧ ¬(o1 < o3)` — therefore survives every single
-// elimination while being jointly UNSAT, so the oracle passes an infeasible
-// strategy edge and the specification comes back falsely REALIZABLE.
-//
-// `qlt_dlo_qe`'s API returns an interval, not a residual formula, so the
-// "eliminate sequentially, substituting the residual" variant of the fix is not
-// available.  Instead: qlt's comparisons are a dense linear order, and a
-// conjunction of order literals over one is unsatisfiable exactly when the
-// implied ≤-graph contains a cycle carrying at least one strict edge.  Build
-// that graph over the atoms' operand subtrees — structurally equal operands are
-// interned to the same tref, so identity is the right key — and close it.
-//
-// The check is ONE-DIRECTIONAL by construction: `true` means "provably UNSAT",
-// `false` means only "not proven UNSAT".  Disjunctions, `≠` literals and order
-// facts between distinct constants are ignored, which can only ever hide a
-// contradiction (making the caller fall through to the general solver), never
-// invent one.  That is the safe direction: a spurious "infeasible" would turn
-// into a spurious UNREALIZABLE verdict.
+// A cycle of weak inequalities with a strict edge is impossible in a
+// dense order. Closing the graph catches chains such as a < b < c <= a
+// that eliminating each variable separately misses. Other literals may
+// still make the conjunction empty, so only a contradiction decides it.
 template <NodeType node>
 static bool qlt_order_conj_unsat(tref fm) {
 	using tau = tree<node>;
@@ -336,8 +303,16 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	if (tau::get(fm).equals_T()) return r.with_value(true);
 	if (tau::get(fm).equals_F()) return r.with_value(false);
 #ifdef TAU_CACHE
-	struct existential;
-	auto& cache = feasibility_cache<node, existential>();
+	using cache_t = subtree_unordered_map<node, bool>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static uint64_t budget = ltl_verdict_budget_fingerprint(
+		ba_options_fingerprint());
+	if (const uint64_t fp = ltl_verdict_budget_fingerprint(
+			ba_options_fingerprint()); fp != budget)
+	{
+		cache.clear();
+		budget = fp;
+	}
 	if (auto it = cache.find(fm); it != cache.end())
 		return r.with_value(it->second);
 #endif // TAU_CACHE
@@ -346,38 +321,9 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	// get the verdict without the warning.
 	bool assumed = false;
 	auto compute = [&]() -> std::optional<bool> {
-		// Over a non-aba omcat theory, ask that theory per free variable
-		// rather than the general satisfiability path below.
-		//
-		// LT-4: a per-variable check alone is not enough -- "every variable
-		// is individually non-empty" is NOT joint satisfiability.  The
-		// per-variable elimination only detects a contradiction when the
-		// same subtree appears as both a lower and an upper bound of the
-		// variable being eliminated, so a transitivity chain over three or
-		// more omcat variables — `o1<o2 ∧ o2<o3 ∧ ¬(o1<o3)` — survives every
-		// single elimination while being jointly UNSAT.  The oracle would
-		// then pass an infeasible strategy edge and report a false
-		// REALIZABLE.
-		//
-		// Two complementary guards are applied:
-		//   * `qlt_order_conj_unsat` proves joint UNSAT for order chains --
-		//     it is what actually catches the transitivity case, since
-		//     neither the per-variable QE nor `is_non_temp_nso_satisfiable`
-		//     does; despite its name it is pack-generic (any dense-order
-		//     omcat family), not qlt-specific;
-		//   * the free-variable cap below keeps the per-variable path from
-		//     claiming SAT in the ≥3-variable cases it cannot decide.
-		// With at most two free variables the residual after eliminating one
-		// is a constraint on a single remaining variable, so per-variable
-		// emptiness and joint emptiness coincide and the fast path is exact.
-		// Above that we fall through to the general solver.
-		//
-		// The cap is fixed at 2, the default of the option that set it
-		// before (ltl-qe-max-vars), so no setting changes which path
-		// answers.
-
-		// Joint check first: it is the only thing that catches a
-		// transitivity chain, and it is exact when it fires.
+		// With at most two free variables the residual after eliminating
+		// one is a constraint on a single variable. Larger conjunctions
+		// need the joint order check and the general solver.
 		if (qlt_order_conj_unsat<node>(fm)) return false;
 
 		const trefs& free_vars = tau::get(fm).get_free_vars();
@@ -423,16 +369,9 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 				if (all_determined) return true;
 			}
 		}
-		// A free variable whose algebra can always satisfy its own outputs
-		// makes the formula feasible without asking the solver. Joint
-		// constraints on such a variable are not what this shortcut
-		// decides: the normalizer collapses `o = p && o = q` (and the
-		// input-bearing shapes take the solver path, see
-		// aba_feasible_dispatch). What it does assume is that every
-		// literal of an oracle algebra (nlang) denotes a non-empty
-		// element; offline, nothing checks emptiness. Say so once per decision.
-		// a data subformula may also read a type that is not always
-		// satisfiable, which then decides
+		// An oracle algebra may declare every output satisfiable. Offline,
+		// that assumes nonempty literals. A data subformula can also read
+		// another type, which still needs a check.
 		const trefs& vars = tau::get(fm).get_free_vars();
 		const bool every_var_satisfiable = std::ranges::all_of(vars,
 			[](tref v) { return pack_type_output_always_satisfiable<node>(
@@ -621,7 +560,11 @@ static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
 // that the BA type and the pure-input classification are read off the atom
 // rather than off its negation.
 template <NodeType node>
-struct guard_lit { tref lit; tref atom; bool pure_input; };
+struct guard_lit {
+	tref lit, atom;
+	bool pure_input;
+	size_t ap = 0; // index in the machine for a literal read from an edge
+};
 
 // One live product of a guard: its literals, the pure-input ones among them,
 // and whether the whole product is (provably) feasible.
@@ -648,9 +591,8 @@ static bool propositions_interact(tref a, tref b) {
 	return false;
 }
 
-// One class per formula of @p fs: formulas of different classes are
-// independent (propositions_interact, closed transitively). Under
-// `ltl-propositions atoms` the class is the BA type id.
+// Partition comparisons by algebra. For data subformulas, join those
+// sharing a stream, variable or constant, transitively.
 template <NodeType node>
 std::vector<size_t> independence_classes(const trefs& fs) {
 	std::vector<size_t> cls(fs.size());
@@ -782,7 +724,7 @@ result<std::vector<guard_product<node>>> build_guard_live_products(
 			if (!atom) continue;                // bookkeeping AP
 			tref lit = l.pos ? atom : tau::build_wff_neg(atom);
 			const bool pure_input = is_pure_input_atom<node>(atom);
-			p.lits.push_back({lit, atom, pure_input});
+			p.lits.push_back({lit, atom, pure_input, l.ap});
 			if (pure_input) p.input_lits.push_back(lit);
 		}
 
@@ -1548,12 +1490,8 @@ result<void> add_shift_chain_constraints(
 // equal or complement one another read as one atom or its negation: each
 // such class keeps one atom, an equality where it has one, which reads
 // better where the atoms are shown. Over bv[1], `x = 0`, `x != 1` and
-// `x = 1` form one class. One proposition then stands for the class: a
-// proposition of each, tied only by the consistency constraints, multiplies
-// the propositions of the skeleton, which ltlsynt pays for exponentially,
-// and leaves combinations no data meets to the refinement. Each atom maps
-// straight to the kept one, never through another member. The negation is
-// built and placed with hooks off: they would fold it back into an atom.
+// `x = 1` form one class. Each atom maps straight to the kept one. Build
+// the negation with hooks off so it stays a negation in the skeleton.
 template <NodeType node>
 result<tref> merge_complementary_atoms(tref fm) {
 	using tau = tree<node>;
@@ -2329,10 +2267,8 @@ static inline std::string step_counter_minterm(
 // The step `t` (@p back == 0) or `t - back` of an io variable spelled as
 // the parser reads it: the time variable `t` untyped, as type inference
 // leaves the index variable of every offset. build_io_time_offset types it
-// nat instead, and a moved atom spelled that way would neither equal the
-// formula's own atom over the same reads nor share its variables with the
-// formula's atoms when the pairs of atoms are checked for consistency,
-// which compare io variables as whole trees, type included.
+// nat instead, and a moved atom spelled that way would no longer share
+// its variable with the formula's own atom over the same read.
 template <NodeType node>
 static tref time_step_as_read(int_t back) {
 	return step_after<node>(
@@ -2796,15 +2732,7 @@ void add_input_twins(
 	}
 }
 
-// ── Internal: solve LTL(ABA) problem ─────────────────────────────────────────
-//
-// Bundles the common steps shared by is_ltl_aba_realizable and
-// ltl_to_safety_formula_full: atom extraction, classification, skeleton + ABA
-// consistency constraints, ltlsynt call, HOA parse.
-//
-// Its result, declared in ltl_aba.h: the atoms, the input and output props
-// and the strategy automaton, with what the later passes need. The caller
-// must perform the ABA oracle check if desired.
+// The translation of a formula and, after synthesis, its Mealy machine.
 template <NodeType node>
 struct ltl_aba_solution {
 	std::vector<std::pair<tref, std::string>> atoms;
@@ -2812,9 +2740,8 @@ struct ltl_aba_solution {
 	std::vector<std::string> output_props;
 	std::vector<int_t> step_guard_ks; // thresholds append_step_guard_drivers drove, ascending k
 	std::string skeleton;         // skeleton sent to ltlsynt
-	// The skeleton without the consistency constraints and the shift
-	// chains, which the data game reads off the data itself; empty when
-	// the solution came from another route.
+	// Retained for the data game, table generation and AIGER export.
+	// Empty for a purely propositional solution or one built elsewhere.
 	std::string game_skeleton;
 	std::vector<std::string> shift_chain_constraints;
 	std::vector<std::string> consistency_constraints;
@@ -2856,10 +2783,8 @@ struct ltl_aba_solution {
 // counter steps, so a strategy's value for it elsewhere is a free choice
 // that claims nothing about the data. Each edge label is rewritten so that,
 // in every cube whose counter bits rule out all of the prop's steps, the
-// prop's literal goes unless the rest of the cube forces it; the oracles
-// and the executed strategy then read the labels alike. A label that is
-// not a sum of products, or a cube leaving the step open, keeps its
-// literals.
+// prop's literal goes unless the rest of the cube forces it. A label
+// outside this form or a cube leaving the step open keeps its literals.
 template <NodeType node>
 result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 	result<void> r;
@@ -3603,8 +3528,7 @@ static result<std::optional<tref>> first_unforced_claim(
 				tref claim = tau::_T(), trigger = tau::_T();
 				bool claims = false;
 				for (auto& gl : p.lits) {
-					auto nl = name_literal<node>(gl, sol.atoms);
-					if (gl.pure_input || (nl && inputs.contains(nl->first)))
+					if (gl.pure_input || inputs.contains(sol.aut.aps[gl.ap]))
 						trigger = tau::build_wff_and(trigger, gl.lit);
 					else {
 						claim = tau::build_wff_and(claim, gl.lit);
