@@ -4012,17 +4012,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				break;
 			}
-			default: {
-				tref new_n = update_default<node>(n, transformed);
-				// For the root node, we type untyped variables with the default type.
-				if (!parent) {
-					auto updated = update<node>(resolver, new_n, { tau::variable }, options);
-					if (take_error(error, updated)) break;
-					new_n = std::get<tref>(updated);
-				}
-				if (new_n != n) transformed.insert_or_assign(n, new_n);
-				break;
-			}
+			default: update_default<node>(n, transformed);
+		}
+
+		// The root closes the outermost scope, whatever node it is: the
+		// variables of that scope get their types here. A definition that is
+		// the root is one part of a specification: a later part may type a
+		// stream it leaves open, which gets no default type here.
+		if (!parent && !error) {
+			auto outermost = options;
+			outermost.use_defaults = options.use_defaults
+				&& nt != tau::rec_relation;
+			auto it = transformed.find(n);
+			take_update(n, update<node>(resolver,
+				it == transformed.end() ? n : it->second,
+				{ tau::variable }, outermost));
 		}
 
 		off_place_guards(n);
