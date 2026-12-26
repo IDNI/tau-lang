@@ -163,12 +163,16 @@ trefs ltl_output_groups(tref fm) {
 	const tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
 		tau::get_num(static_cast<size_t>(start)));
 	// Whether the always statement of the body @p b starts there by itself: it
-	// reads as far back, says so (a part that is split again), or reads no step
-	// that moves and holds at every step or at none.
+	// reads as far back, says so by a time constraint, or reads no step that
+	// moves and holds at every step or at none.
 	auto starts = [&](tref b) {
 		return body_max_lookback<node>(b) >= start
 			|| std::ranges::any_of(get_dnf_wff_clauses<node>(b),
-				[&](tref d) { return tau::subtree_equals(d, before); })
+				[&](tref d) {
+					const auto bound = time_bound_of<node>(d);
+					return bound && bound->upper
+						&& bound->cut >= static_cast<uint64_t>(start);
+				})
 			|| (!reads_step(b) && std::ranges::all_of(io_vars(b),
 				is_io_initial<node>));
 	};
