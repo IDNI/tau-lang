@@ -910,18 +910,19 @@ bf_neq                 => bf _ "!=" _ bf_tuple.
 # `p() S(x, y) = z` hold calls. So it is no wff_or_operand, which such a word takes.
 tuple_eq               => bf_tuple _ '='  _ tuple_member.
 tuple_neq              => bf_tuple _ "!=" _ tuple_member.
+# Below a connective it is a formula as any other operand is (is_parsed_wff).
 tuple_wff              => tuple_eq | tuple_neq.
-wff[general]           => tuple_wff.
+wff[general]           => tuple_eq | tuple_neq.
 wff_neg                => '!' _ tuple_wff.
 wff_and[general]       => (wff_or_operand & ~wff_and) _ "&&" _ tuple_wff
                         | tuple_wff _ "&&" _ (wff_or_operand | tuple_wff).
 wff_xor                => (wff_or_operand & ~wff_xor) _ "^^" _ tuple_wff
                         | tuple_wff _ "^^" _ (wff_or_operand | tuple_wff).
 wff_or                 => tuple_wff _ "||" _ wff_or_rhs.
-wff_or_rhs             => tuple_wff.
-wff_or_tail            => tuple_wff.
+wff_or_rhs             => tuple_eq | tuple_neq.
+wff_or_tail            => tuple_eq | tuple_neq.
 wff_scoped_or          => tuple_wff _ "||" _ wff_nsem.
-@inline tuple_member, tuple_wff.
+@inline tuple_member.
 # `f:bf<B>[2->1]((x, y))`, and a function named as a member of a tuple or in an answer,
 # `f.r1(x, y)`. Without its type the latter is read on a REPL line only: elsewhere the
 # '.' ends a definition, as in `f(x) := x.g(y, z) = 0`.

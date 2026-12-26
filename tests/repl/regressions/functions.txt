@@ -1071,6 +1071,11 @@ tuple_on_the_left
 	right T
 	> valid all x:sbf, y:sbf (((x, y) = (y, x) <-> x = y) && ((x, y) != 0 || (x, y) = (0, 0) && !(x, y) = (1, 0)))
 
+# Without parentheses the connective takes the whole equation, not its last member.
+a_connective_before_a_tuple
+	right T
+	> valid all x:sbf, y:sbf ((!(x, y) = (1, 0) <-> (x != 1 || y != 0)) && !((x, y) = (1, 0) ^^ (x = 1 && y = 0)))
+
 # Without a type of functions these hold calls of S, as they did.
 call_of_a_definition_with_the_name_of_an_operator
 	right T

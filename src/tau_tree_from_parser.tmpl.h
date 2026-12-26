@@ -109,7 +109,7 @@ result<tref> with_quantifiers_given_back(tref typed, tref shifted) {
 inline bool is_parsed_wff(size_t nt) {
 	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
 		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail
-		|| nt == tau_parser::and_item;
+		|| nt == tau_parser::and_item || nt == tau_parser::tuple_wff;
 }
 
 /// Whether a history reference right below a node of the kind @p nt stands for
