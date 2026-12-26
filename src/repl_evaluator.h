@@ -262,9 +262,6 @@ private:
 	/// @brief Execute the `help` command @p n: help on its argument, or the
 	/// command overview when it has none.
 	void help_cmd(const tt& n) const;
-	/// @brief Print the help of the command whose symbol is the
-	/// nonterminal @p nt (`help_sym` prints the overview).
-	void help(size_t nt) const;
 
 	// history of previous results
 	/// @brief Print the history entry @p command names (`%n` or `%-n`); a

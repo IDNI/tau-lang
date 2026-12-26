@@ -5252,13 +5252,6 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 	auto arg = n | tau::help_arg | tt::only_child;
 	size_t nt = arg ? (arg | tt::nt) : tau::help_sym;
-	help(nt);
-}
-
-/** @internal @copydoc repl_evaluator::help @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::help(size_t nt) const {
 	// The session options of the repository, sorted by name, with their
 	// help text; only the flags for enable, disable and toggle.
 	auto option_rows = [](std::optional<option_kind> kind) {
@@ -5272,9 +5265,16 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		}
 		return rows;
 	};
-	const std::string all_available_options = option_rows(std::nullopt);
-	const std::string bool_available_options =
-		option_rows(option_kind::flag);
+	auto normal_form = [&](const char* command, const char* form,
+		const char* abbreviation, const char* language) {
+		out << command << " converts a Tau expression to " << form
+			<< " normal form (" << abbreviation << ")\n\nusage:\n"
+			<< "  " << command << " <term>              converts the given term to "
+			<< abbreviation << "\n  " << command << " <tau>               converts the given "
+			<< language << " formula to " << abbreviation << "\n  " << command
+			<< " <repl_history>      converts the Tau expression stored at the specified "
+				"repl history position to " << abbreviation << "\n";
+	};
 	switch (nt) {
 	case tau::help_sym: out
 		<< "General commands:\n"
@@ -5371,27 +5371,27 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "get                       prints all options and their values\n"
 		<< "get <option>              prints the value of the given option\n"
 		<< "\n"
-		<< all_available_options;
+		<< option_rows(std::nullopt);
 		break;
 	case tau::set_sym: out
 		<< "set <option> [=] <value> sets option to value\n"
 		<< "\n"
-		<< all_available_options;
+		<< option_rows(std::nullopt);
 		break;
 	case tau::enable_sym: out
 		<< "enable <option>           enables option\n"
 		<< "\n"
-		<< bool_available_options;
+		<< option_rows(option_kind::flag);
 		break;
 	case tau::disable_sym: out
 		<< "disable <option>          disables option\n"
 		<< "\n"
-		<< bool_available_options;
+		<< option_rows(option_kind::flag);
 		break;
 	case tau::toggle_sym: out
 		<< "toggle <option>           toggles option value\n"
 		<< "\n"
-		<< bool_available_options;
+		<< option_rows(option_kind::flag);
 		break;
 	case tau::history_sym:
 	case tau::abs_history_sym:
@@ -5592,6 +5592,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n"
 		<< "\n";
 		break;
+	case tau::explicit_valid_sym:
 	case tau::explicit_sym: out
 		<< "the explicit command prints a specification with the step each of its\n"
 		<< "statements starts at today written into it: a guard [t > k-1] or a\n"
@@ -5609,7 +5610,6 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a recurrence too) is refused: expand the calls by hand, or write the\n"
 		<< "formula without them\n";
 		break;
-	case tau::explicit_valid_sym: help(tau::explicit_sym); break;
 	case tau::whatis_sym: out
 		<< "the whatis command shows the inferred type of a Tau expression\n"
 		<< "\n"
@@ -5736,38 +5736,10 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  explain <term>                   explains the specification compiled from a term of type tau ({S}:tau)\n"
 		<< "  explain <repl_history>           explains the specification at the given history position\n";
 		break;
-	case tau::dnf_sym: out
-		<< "dnf converts a Tau expression to disjunctive normal form (DNF)\n"
-		<< "\n"
-		<< "usage:\n"
-		<< "  dnf <term>              converts the given term to DNF\n"
-		<< "  dnf <tau>               converts the given Tau formula to DNF\n"
-		<< "  dnf <repl_history>      converts the Tau expression stored at the specified repl history position to DNF\n";
-		break;
-	case tau::cnf_sym: out
-		<< "cnf converts a Tau expression to conjunctive normal form (CNF)\n"
-		<< "\n"
-		<< "usage:\n"
-		<< "  cnf <term>              converts the given term to CNF\n"
-		<< "  cnf <tau>               converts the given Tau formula to CNF\n"
-		<< "  cnf <repl_history>      converts the Tau expression stored at the specified repl history position to CNF\n";
-		break;
-	case tau::nnf_sym: out
-		<< "nnf converts a Tau expression to negation normal form (NNF)\n"
-		<< "\n"
-		<< "usage:\n"
-		<< "  nnf <term>              converts the given term to NNF\n"
-		<< "  nnf <tau>               converts the given tau formula to NNF\n"
-		<< "  nnf <repl_history>      converts the Tau expression stored at the specified repl history position to NNF\n";
-		break;
-	case tau::mnf_sym: out
-		<< "mnf converts a Tau expression to minterm normal form (MNF)\n"
-		<< "\n"
-		<< "usage:\n"
-		<< "  mnf <term>              converts the given term to MNF\n"
-		<< "  mnf <tau>               converts the given tau formula to MNF\n"
-		<< "  mnf <repl_history>      converts the Tau expression stored at the specified repl history position to MNF\n";
-		break;
+	case tau::dnf_sym: normal_form("dnf", "disjunctive", "DNF", "Tau"); break;
+	case tau::cnf_sym: normal_form("cnf", "conjunctive", "CNF", "Tau"); break;
+	case tau::nnf_sym: normal_form("nnf", "negation", "NNF", "tau"); break;
+	case tau::mnf_sym: normal_form("mnf", "minterm", "MNF", "tau"); break;
 	case tau::pnf_sym: out
 		<< "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
 		<< "moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
