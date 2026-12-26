@@ -354,6 +354,7 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * rebuilt over the spelled leaves, a plain side whose BDD branches coming
  * back stored; nothing crosses `=`. An order atom, plain
  * in both regimes, has each side spelled by `normalize_arith`, and `l < r`
+ * is `F` in the plain regime when `l = r` is spelled `T`. It
  * then meets CONSTANT RIGHT, `c < t ↦ ¬(t < c ⊞ 1)` (`F` for `c = 2ⁿ − 1`),
  * and BOUNDARY: `t < 0` is `F`, `t < 1` is `t = 0`, `t < 2ⁿ − 1` is
  * `¬(t = 2ⁿ − 1)`, so `0 < t` is `¬(t = 0)`. Such an equation is spelled as

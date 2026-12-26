@@ -728,6 +728,9 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 		const tref b = bounded(r, r2, c, k);
 		return build_wff_neg<node>(b ? b : build_bf_lt<node>(r2, k));
 	}
+	// Sides with one value, as two products of sums, are not below each other.
+	if (rg == regime::plain && equation_sides(l2, r2).holds == true)
+		return tau::_F();
 	return rebuilt(l2, r2);
 }
 

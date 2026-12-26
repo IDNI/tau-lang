@@ -422,7 +422,7 @@ struct pass {
 
 	/// Whether @p f has one value at two points, the same ones in every run. If
 	/// not, it is no constant, and multiplying it out, which can take long, is
-	/// spared.
+	/// spared: `(a1 + b1) * ... * (a40 + b40) = 5` would be 2^40 summands.
 	bool has_one_value_at_points(const form& f) const {
 		const size_t width = f.constant.width();
 		uint64_t state = 0;
