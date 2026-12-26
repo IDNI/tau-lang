@@ -6611,48 +6611,48 @@ protected:
 			: free_output_value<node>(tid));
 	}
 
+	// The initial region cannot distinguish earlier sets (code_regions::before_start).
+	window initial_window() const {
+		window win(streams.size(), std::vector<tref>(w.depth + 1, nullptr));
+		for (size_t s = 0; s < streams.size(); ++s) {
+			const auto& x = streams[s];
+			if (!x.input && w.streams[s].set == SIZE_MAX) continue;
+			for (size_t k = 1; k <= w.depth; ++k)
+				win[s][k] = x.input ? input_before_start<node>(x.tid, w.streams[s].order)
+					: build_bf_f_type<node>(x.tid);
+		}
+		return win;
+	}
+
+	bool settle_start(std::vector<int>& bits, const std::vector<order_slot>& slots) {
+		return settle(won_init, bits, slots,
+			[&](data_bdd::id rest, std::vector<int>& b) { return pick(rest, b); });
+	}
+
 	result<bool> choose_before(typename base::place& p,
 		const solver_fn& solve) override
 	{
 		result<bool> r;
-		auto& before = p.before;
-		const size_t n = streams.size(), d = w.depth;
-		window win(n, std::vector<tref>(d + 1, nullptr));
-		for (size_t s = 0; s < n; ++s)
-			for (size_t k = 1; k <= d; ++k)
-				if (streams[s].input)
-					win[s][k] = input_before_start<node>(streams[s].tid,
-						w.streams[s].order);
-				// the start does not tell the sets before it apart
-				// (code_regions::before_start)
-				else if (w.streams[s].set != SIZE_MAX)
-					win[s][k] = build_bf_f_type<node>(streams[s].tid);
+		window win = initial_window();
 		std::vector<std::tuple<size_t, size_t, tref>> slots;
-		for (size_t s = 0; s < n; ++s)
-			for (size_t k = 1; k <= d; ++k)
-				if (!win[s][k])
-					slots.emplace_back(s, k,
-						this->before_var(s, k, streams[s].tid));
+		for (size_t s = 0; s < win.size(); ++s)
+			for (size_t k = 1; k <= w.depth; ++k) if (!win[s][k])
+				slots.emplace_back(s, k, this->before_var(s, k, streams[s].tid));
 		TAU_TRY(auto codes, encode(win, true));
 		if (!codes) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
-		std::vector<int> bits = std::move(*codes);
-		if (!settle(won_init, bits, open_slots(win), [&](data_bdd::id rest,
-			std::vector<int>& b) { return pick(rest, b); }))
-			return r.with_value(false);
-		values sol;
+		if (!settle_start(*codes, open_slots(win))) return r.with_value(false);
 		if (!slots.empty()) {
-			TAU_TRY(tref win_bits, decode(bits, win, slots));
-			TAU_TRY(auto got, solve(win_bits, 0));
-			if (!got) return r.with_value(false);
-			sol = std::move(*got);
+			TAU_TRY(tref win_bits, decode(*codes, win, slots));
+			TAU_TRY(auto sol, solve(win_bits, 0));
+			if (!sol) return r.with_value(false);
+			for (auto [s, k, x] : slots)
+				win[s][k] = this->value_of(*sol, x, streams[s].tid);
 		}
-		before.assign(n, {});
-		for (size_t s = 0; s < n; ++s)
-			for (size_t k = 1; k <= d; ++k)
-				before[s].push_back(tau::geth(win[s][k]
-					? win[s][k] : this->value_of(sol, this->before_var(
-						s, k, streams[s].tid), streams[s].tid)));
+		p.before.assign(win.size(), {});
+		for (size_t s = 0; s < win.size(); ++s)
+			for (size_t k = 1; k <= w.depth; ++k)
+				p.before[s].push_back(tau::geth(win[s][k]));
 		return r.with_value(true);
 	}
 };
@@ -7170,14 +7170,10 @@ struct code_strategy<node>::mealy_builder {
 		std::vector<order_slot> start_slots;
 		if (from) start = *from;
 		else if (w.has_order()) {
-			window win(S, std::vector<tref>(d + 1, nullptr));
-			for (size_t s = 0; s < S; ++s)
-				for (size_t k = 1; k <= d; ++k)
-					if (streams[s].input) win[s][k] = input_before_start<node>(
-						streams[s].tid, ordered(s));
+			const auto win = game.initial_window();
 			auto known = game.encode(win, true);
 			const bool have = known.has_value() && known.value();
-			if (have) start = *known.value();
+			if (have) start = std::move(*known.value());
 			game.rep.append(std::move(known).report());
 			if (!have) return false;
 			start_slots = game.open_slots(win);
@@ -7189,9 +7185,7 @@ struct code_strategy<node>::mealy_builder {
 							for (size_t b = 0; b < w.streams[s].width; ++b)
 								start[w.var(s, k, b)] = -1;
 		}
-		if (bdd.full || !game.settle(game.won_init, start, start_slots, [&](
-			data_bdd::id rest, std::vector<int>& b) { return game.pick(rest, b); }))
-				return false;
+		if (bdd.full || !game.settle_start(start, start_slots)) return false;
 		// A run chooses the values before step 0 one by one where 0 for all of them
 		// does not win.
 		if (!from && !machine_chooses) for (uint32_t v = 0; v < w.code_vars(); ++v)
