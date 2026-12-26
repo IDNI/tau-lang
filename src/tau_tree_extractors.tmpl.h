@@ -5024,7 +5024,8 @@ static tref local_values_written(tref f) {
 			if (written)
 				for (tref c : get_cnf_wff_clauses<node>(at_value))
 					if (!says_nothing(c)) beside.push_back(c);
-			if (beside.empty()) return tau::_T();
+			// Left as it is where a binder would capture the value.
+			if (written && beside.empty()) return tau::_T();
 		}
 	}
 	if (!written && beside.empty() && scope == t.second()) return f;
