@@ -4405,3 +4405,18 @@ rounds_that_read_a_fixed_step_and_go_round
 	right text %2: F
 	> q[0](y:bv[2]) := o1[0]:bv[2] = y. q[n](y:bv[2]) := F !q[n-1](y). sat o1[0]:bv[2] = {1} && (q({1}) fallback first)
 	> sat o1[0]:bv[2] = {1} && (q({1}) fallback last)
+
+# With o1[t] = 0 and o2[t] = 0 at every step each round from the first on holds.
+rounds_of_a_recurrence_with_until_and_always_settle
+	right T
+	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = y. r[n](x:bv[1], y:bv[1]) := F (o1[t+1]:bv[1] = y && ((G o2[t]:bv[1] = x) || (G r[n-1](y, y)))). sat G r(0, 0)
+
+# With o1[t] = o2[t] at every step each round from the first on holds.
+rounds_of_a_recurrence_under_an_until_settle
+	right T
+	> r[0](x:bv[1], y:bv[1]) := o2[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o1[t] || ((F r[n-1](y, x)) U (o1[t]:bv[1] = y))). sat G r(1, 0)
+
+# The fourth round is the second one again and not the third, so the call has no value.
+rounds_of_a_recurrence_under_an_until_go_round
+	right F
+	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := F ((F o1[t]:bv[1] = x) && ((o2[t]:bv[1] = y) U !r[n-1](y, x))). sat G r(o2[t], 1)

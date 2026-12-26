@@ -3566,13 +3566,6 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 	return r.with_assert_check_value(!sat);
 }
 
-// The steps of the reduction that the question whether two formulas are equal at
-// every step may take beyond the first ones of a verdict. The games of most pairs of
-// rounds are made with far fewer, and those of the rounds of a recurrence that never
-// repeats pass any bound (docs/design/fixpoint_route.md has the numbers, and what is
-// not counted).
-inline constexpr size_t equality_question_work = size_t{1} << 17;
-
 /** @internal @copydoc are_equal_at_every_step @endinternal */
 template <NodeType node>
 result<bool> are_equal_at_every_step(tref f1, tref f2) {
@@ -3583,6 +3576,7 @@ result<bool> are_equal_at_every_step(tref f1, tref f2) {
 	// a question of its own, also when it comes up in an update of a running
 	// specification: it is asked from step 0
 	const struct own_question {
+		const inner_question_scope no_output;
 		const bool later = std::exchange(ltl_played_from_later_step, false);
 		~own_question() { ltl_played_from_later_step = later; }
 	} own;
@@ -3675,7 +3669,6 @@ result<bool> are_equal_at_every_step(tref f1, tref f2) {
 	// `back` + `ahead` of the traces asked about: every step it reads is one of
 	// theirs, those before step 0 with values of their own, and no read is ahead.
 	auto holds_somewhere = [back, ahead](tref fm) -> result<bool> {
-		result<bool> r;
 		{
 			// nor the start of the question
 			use_hooks_guard<node> hooks_off(false);
@@ -3690,13 +3683,7 @@ result<bool> are_equal_at_every_step(tref f1, tref f2) {
 		}
 		LOG_DEBUG << "Equality at every step, refuted by a model of: "
 			<< LOG_FM(fm);
-		TAU_TRY(const fixpoint_verdict v, fixpoint_route_verdict_within<node>(
-			fm, equality_question_work));
-		if (v == fixpoint_verdict::not_taken) return r.with_error(
-			code::solver_error, "whether two formulas are equal at every "
-			"step could not be decided with the work this question is given",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-		return r.with_value(v == fixpoint_verdict::realizable);
+		return is_tau_formula_sat<node>(fm);
 	};
 	// @p fm with each comparison @p value at the steps where it reads a step
 	// before step 0

@@ -293,41 +293,35 @@ recurrence hands in a term that reads the step it stands at, an argument is a st
 `F (o1[0] = y)` is `o1[0] = y` for a constant y, and not for `o2[t]`. Where none does, it is
 one value, and more rounds are one.
 
-This question alone has a bound on its work (`fixpoint_route_verdict_within`). Where the
-rounds of a recurrence never repeat, as those of
+The question has no bound of its own, and neither has the search. Where the rounds of a
+recurrence never repeat, as those of
 `r[n](x) := F (o1[t] = 0 && F (o1[t] = x && r[n-1](x)))`, each game is larger than the last
-one, so the search would have no end. The bound is 2^17 steps for a game and 64 games for a
-search, one without an answer counting as 8, and past it the call is refused as undecided.
-Over finite traces a question begins with 2^19 steps, as every verdict there does, and the
-bound counts what follows. Of 1,500 random pairs all games were made within it.
-Where the arguments change places at each step, and are compared as streams, about one
-random recurrence in eight does not end within it; four times the work decides one in fifty
-more.
+one, and the search runs until a limit of the command is reached.
 
-What is counted are the steps of the reduction, the entries of the table of the codes and
-the sizes of the formulas in the formula regions, but not the time of one question to the
-algebra. Some operations make one such question take minutes (`long_operations`): a product,
-a quotient, a remainder or a shift by what is no constant (`o1[t-1] * o1[t]`, once 5 and
-once 6, over 12 bits and more), what floating point needs, a quotient of what reads two
-variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the quotients of one comparison
-that are joined there to more and read two variables together (`o1[t] / {7} + o1[t+1] / {7}`,
-out of memory over 32). In comparisons of their own the same quotients are quick, and so is
-one of them against another. Games with one of these are played on the codes alone, whose
-table is counted whole, and above 16 bits, where a value has no code, there is none: such
-rounds are one of the five cases above, or undecided.
+Some operations make a game of two rounds take minutes or fill the memory
+(`long_operations`): a product, a quotient, a remainder or a shift by what is no constant
+(`o1[t-1] * o1[t]`, once 5 and once 6, over 12 bits and more), what floating point needs, a
+quotient of what reads two variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the
+quotients of one comparison that are joined there to more and read two variables together
+(`o1[t] / {7} + o1[t+1] / {7}`, out of memory over 32). In comparisons of their own the same
+quotients are quick, and so is one of them against another.
 
-`goes_on_alone` asks no quantifier over such an operation either. It tries two next values:
-0, as in `o1[t] * o3[t] <= 5` where o1 counts; and the one before it where the stream is
-read at one step only, as in `i1[t] * o2[t] = 10` beside a counter, else the one two steps
-before it. Of 20 loops of rounds with such an operation that the game leaves undecided, the
-two values tell nine apart. In the others all rounds are false (8), or the
-next value has to make up for the counter, as in `(o1[t] + o2[t]) / {7} = {3}`. That a round
-has no trace at all is not asked as a question of its own: with the same bound it was
-settled for one loop of 19.
+`goes_on_alone` asks no quantifier over such an operation. It tries two next values: 0, as
+in `o1[t] * o3[t] <= 5` where o1 counts; and the one before it where the stream is read at
+one step only, as in `i1[t] * o2[t] = 10` beside a counter, else the one two steps before
+it. Of 25 loops of rounds with such an operation, found by a random search, the two values
+tell nine apart. In most of the others all rounds are false, or the next value has to make
+up for the counter, as in `(o1[t] + o2[t]) / {7} = {3}`. There the game decides whether two
+rounds are one: for ten of the 16 within a minute, eight of them within four seconds.
 
-For the other games of arithmetic the formula regions stay: of 70 with sums and orders over
-8 and 16 bits a third were decided there only, and with the bound none took more than four
-seconds.
+A few questions are asked with a bound on their work (`fixpoint_route_verdict_within`):
+there another way answers past it. What is counted are the steps of the reduction, the
+entries of the table of the codes and the sizes of the formulas in the formula regions, but
+not the time of one question to the algebra. So a game with one of these operations is
+played there on the codes alone, whose table is counted whole, and above 16 bits, where a
+value has no code, there is none. For the other games of arithmetic the formula regions
+stay: of 70 with sums and orders over 8 and 16 bits a third were decided there only, and
+with the bound none took more than four seconds.
 
 A loop has a value only where that is sure:
 the fallback where two of its rounds surely differ, `first` and `last` where no pair of

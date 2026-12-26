@@ -592,8 +592,7 @@ round_test(cycle_of_sixteen
 	"sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {0}:bv[4]"
 	"sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {15}:bv[4]")
 # No trace whose steps repeat holds a round where a stream counts: that it can always go on
-# tells the rounds apart. Values of 32 bits have no codes to play a game on, and a loop of
-# sixteen rounds has more pairs than a search has games.
+# tells the rounds apart. Values of 32 bits have no codes to play a game on.
 set(_counts "o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32]")
 set(_scaled "o2[t]:bv[32] = i1[t]:bv[32] * o1[t]:bv[32]")
 set(_shared "(o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32]")
@@ -673,9 +672,9 @@ round_test(equal_at_step_0_only
 # go on differ where p differs at a step.
 #
 # loop_case(<verdict> <algebra> <p with @ for its number> <numbers> [COUNTS] [FINITE]
-# [FALLBACK_T] [BESIDE] [OR_UNDECIDED]): one round for each number, in a loop. COUNTS puts a
-# counter o1 into each round, BESIDE a statement about another stream. With OR_UNDECIDED the
-# question can be refused with the reason, and must not get the other verdict.
+# [FALLBACK_T] [BESIDE] [OR_LIMIT]): one round for each number, in a loop. COUNTS puts a
+# counter o1 into each round, BESIDE a statement about another stream. With OR_LIMIT the
+# question can come to the time limit of its command, and must not get the other verdict.
 set(_loop 0)
 function(loop_case verdict type p numbers)
 	math(EXPR _loop "${_loop} + 1")
@@ -707,13 +706,15 @@ function(loop_case verdict type p numbers)
 	endif()
 	set(_answer "%1: ${verdict}[\r\n]")
 	set(_wrong "could not be decided")
-	if("OR_UNDECIDED" IN_LIST ARGN)
+	set(_limit "")
+	if("OR_LIMIT" IN_LIST ARGN)
 		string(REPLACE "${verdict}" "" _other "TF")
-		set(_answer "${_answer}|could not be decided")
-		set(_wrong "%1: ${_other}[\r\n]")
+		set(_answer "${_answer}|time limit reached")
+		set(_wrong "%1: ${_other}[\r\n]|could not be decided")
+		set(_limit FLAGS --time-limit 10)
 	endif()
 	add_repl_test(ltl_finite_kept_reads-round_loop_found_${_loop} "${_cmd}"
-		"${_answer}" FAIL_REGEX "${_wrong}" REQUIRES ltlsynt bv)
+		"${_answer}" ${_limit} FAIL_REGEX "${_wrong}" REQUIRES ltlsynt bv)
 endfunction()
 # two of the rounds differ: a stream below the operation keeps its value
 loop_case(F bv[32] "i1[t] * o2[t] = {@}" 10,11 COUNTS)
@@ -727,24 +728,24 @@ loop_case(F bv[16] "o2[t] * i1[t] = {@}" 2,4 COUNTS)
 loop_case(T bv[32] "o1[t] * o3[t] <= {@}" 5,1 COUNTS FALLBACK_T)
 loop_case(F bv[16] "i1[t] * o1[t] <= {@}" 11,2 COUNTS)
 # it would have to make up for the counter
-loop_case(F bv[32] "(o1[t] + o2[t+1]) / {10} = {@}" 7,2,10 COUNTS OR_UNDECIDED)
-loop_case(F bv[32] "(o1[t] + i1[t]) / {7} < {@}" 9,8 COUNTS OR_UNDECIDED)
-loop_case(F bv[32] "(o1[t] + o2[t]) / {7} = {@}" 3,7 COUNTS BESIDE OR_UNDECIDED)
+loop_case(F bv[32] "(o1[t] + o2[t+1]) / {10} = {@}" 7,2,10 COUNTS OR_LIMIT)
+loop_case(F bv[32] "(o1[t] + i1[t]) / {7} < {@}" 9,8 COUNTS)
+loop_case(F bv[32] "(o1[t] + o2[t]) / {7} = {@}" 3,7 COUNTS BESIDE OR_LIMIT)
 # every round is false, so they are one, whatever the fallback
-loop_case(F bv[32] "o2[t] * {5} < {@} + o1[t]" 8,4 COUNTS OR_UNDECIDED)
-loop_case(F bv[16] "o3[t] * o1[t] = {@} + o1[t]" 7,9 COUNTS FALLBACK_T OR_UNDECIDED)
-loop_case(F bv[16] "o2[t+1] / {7} + o1[t] / {7} <= {@}" 7,4,10 COUNTS FALLBACK_T OR_UNDECIDED)
-loop_case(F bv[16] "o1[t] * {3} < {@} + i1[t]" 4,10 COUNTS OR_UNDECIDED)
-loop_case(F bv[16] "(o2[t+1] + o3[t]) / {10} = {@} + o1[t]" 9,5 COUNTS OR_UNDECIDED)
-loop_case(F bv[32] "o2[t] / {7} + o1[t] / {7} = {@}" 5,10,11 COUNTS BESIDE OR_UNDECIDED)
-loop_case(F bv[16] "i1[t] * o1[t] = {@} + o1[t]" 1,9 COUNTS FALLBACK_T OR_UNDECIDED)
-loop_case(F bv[32] "o1[t] / {7} + o2[t+1] / {7} < {@}" 9,10,5 COUNTS BESIDE FALLBACK_T OR_UNDECIDED)
-loop_case(F bv[16] "o1[t] * o2[t] = {@} + o1[t]" 8,7 COUNTS OR_UNDECIDED)
-loop_case(F bv[16] "o1[t] / {7} + o2[t+1] / {7} <= {@}" 8,4,3 COUNTS FALLBACK_T OR_UNDECIDED)
-loop_case(F bv[32] "o3[t] / {7} + o1[t] / {7} = {@}" 6,1 COUNTS OR_UNDECIDED)
+loop_case(F bv[32] "o2[t] * {5} < {@} + o1[t]" 8,4 COUNTS OR_LIMIT)
+loop_case(F bv[16] "o3[t] * o1[t] = {@} + o1[t]" 7,9 COUNTS FALLBACK_T)
+loop_case(F bv[16] "o2[t+1] / {7} + o1[t] / {7} <= {@}" 7,4,10 COUNTS FALLBACK_T OR_LIMIT)
+loop_case(F bv[16] "o1[t] * {3} < {@} + i1[t]" 4,10 COUNTS OR_LIMIT)
+loop_case(F bv[16] "(o2[t+1] + o3[t]) / {10} = {@} + o1[t]" 9,5 COUNTS)
+loop_case(F bv[32] "o2[t] / {7} + o1[t] / {7} = {@}" 5,10,11 COUNTS BESIDE OR_LIMIT)
+loop_case(F bv[16] "i1[t] * o1[t] = {@} + o1[t]" 1,9 COUNTS FALLBACK_T)
+loop_case(F bv[32] "o1[t] / {7} + o2[t+1] / {7} < {@}" 9,10,5 COUNTS BESIDE FALLBACK_T OR_LIMIT)
+loop_case(F bv[16] "o1[t] * o2[t] = {@} + o1[t]" 8,7 COUNTS OR_LIMIT)
+loop_case(F bv[16] "o1[t] / {7} + o2[t+1] / {7} <= {@}" 8,4,3 COUNTS FALLBACK_T)
+loop_case(F bv[32] "o3[t] / {7} + o1[t] / {7} = {@}" 6,1 COUNTS OR_LIMIT)
 # over finite traces at the last step, where `<=` has no next value to read
-loop_case(F bv[32] "(o2[t] + o2[t+1*]) / {7} <= {@} + o2[t]" 7,8 FINITE OR_UNDECIDED)
-loop_case(F bv[32] "(o2[t+1*] + o2[t]) / {7} <= {@} + o2[t+1*]" 6,5,3 FINITE BESIDE OR_UNDECIDED)
+loop_case(F bv[32] "(o2[t] + o2[t+1*]) / {7} <= {@} + o2[t]" 7,8 FINITE)
+loop_case(F bv[32] "(o2[t+1*] + o2[t]) / {7} <= {@} + o2[t+1*]" 6,5,3 FINITE BESIDE)
 
 # Recurrences of a random search that the rule "equal where they are the same text" left
 # undecided, with the answer of a search over all short traces.
@@ -809,12 +810,13 @@ foreach(_k 2 4)
 		"R && (F (${_p}))" "T U R" "(${_p}) U R" "R || (F (${_p}) && F (${_p}))" "(!(${_p})) U R" "F F R")
 endforeach()
 
-# Rounds that look further at each step never repeat: the comparisons come to the bound on their
-# work, and the question is refused, not answered and not without an end.
+# Rounds that look further at each step never repeat: only the limit of the command ends the
+# search, and the answer names it.
 foreach(_sem infinite finite)
 	add_repl_test(ltl_finite_kept_reads-round_that_never_repeats_${_sem}
 		"set ltl-semantics ${_sem}. r[n](x:sbf) := F (${_o1} && F (${_x} && r[n-1](x))). r[0](x:sbf) := ${_x}. sat G r(1)"
-		"could not be decided" FAIL_REGEX "%1:" REQUIRES ltlsynt)
+		"time limit reached" NO_TRACE FLAGS --time-limit 5
+		FAIL_REGEX "%1:|could not be decided" REQUIRES ltlsynt)
 endforeach()
 kept_read_test(recurrence_argument_of_a_function_now
 	"f(y:sbf) := o3[t]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" T)

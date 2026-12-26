@@ -2052,15 +2052,10 @@ result<bool> goes_on_alone(tref p, tref q) {
 // outermost temporal part. The game over the traces (are_equal_at_every_step) decides
 // what these leave.
 //
-// An error says that the two were not decided; @p as_values then receives what
-// are_nso_equivalent says of them, where time is read. @p games is how many games the
-// search may still ask for: each question asked of are_equal_at_every_step counts as
-// one, and a game that ends without an answer as many.
+// An error says that the two were not decided; @p as_values then says whether
+// are_nso_equivalent tells of them, where time is read.
 template <NodeType node>
-result<bool> are_rounds_equal(tref v, tref w, size_t& games,
-	std::optional<bool>& as_values)
-{
-	static constexpr size_t undecided_game = 8;
+result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
 	using tau = tree<node>;
 	result<bool> r;
 	if (tau::get(v) == tau::get(w)) return r.with_value(true);
@@ -2248,18 +2243,9 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 			}
 		}
 		if (told_apart(2) || one_goes_on_alone()) return r.with_value(false);
-		if constexpr (pack_has_tau_ba_v<node>) {
-			if (games == 0) return r.with_error(code::solver_error,
-				"the equivalence could not be decided: the search for the "
-				"fixed point of a recurrence has compared as many rounds "
-				"over the traces as it may");
-			--games;
-			auto same = are_equal_at_every_step<node>(a, b);
-			if (!same.has_value()
-				&& report_has_code(same.report(), code::solver_error))
-				games -= std::min(games, undecided_game - 1);
-			return same;
-		} else return r.with_error(code::unsupported_operation,
+		if constexpr (pack_has_tau_ba_v<node>)
+			return are_equal_at_every_step<node>(a, b);
+		else return r.with_error(code::unsupported_operation,
 			"the equivalence could not be decided: no algebra of "
 			"specifications is built in, which two rounds of a recurrence "
 			"are compared with over the traces");
@@ -2267,12 +2253,10 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 	auto same = same_over_unresolved_calls<node>(v, w, "equivalence", compare);
 	if (same.has_value()) return same;
 	r.merge(std::move(same));
-	if (auto values = are_nso_equivalent<node>(v, w); values.has_value())
-		as_values = values.value();
+	as_values = are_nso_equivalent<node>(v, w).has_value();
 	return r.with_error(code::solver_error, "the equivalence could not be decided: "
 		"two rounds of a recurrence are neither told apart nor "
-		"shown to be one at every step of every trace, with the work this "
-		"question is given");
+		"shown to be one at every step of every trace");
 }
 
 // Whether @p same holds for one of @p previous. A question left open is the answer
@@ -3616,13 +3600,7 @@ struct recurrence_values {
 		subtree_map<node, size_t> known = {};
 		// Which classes surely differ. A loop is one only where two values in it do.
 		std::set<std::pair<size_t, size_t>> differ = {};
-		// Two values that are_rounds_equal leaves undecided, and that are equal while
-		// no stream changes, stay apart: the search goes on to one that repeats letter
-		// for letter. A search that makes more of them than most_kept_apart is
-		// undecided, so that one whose values never repeat has an end.
-		size_t kept_apart = 0;
 	};
-	static constexpr size_t most_kept_apart = 4;
 
 	// The value of a call, or why it has none. @p circle: it needs its own.
 	struct answer {
@@ -3683,9 +3661,6 @@ struct recurrence_values {
 	// what the calculations report, and why one failed that has no result to return
 	result<tref> outcome;
 
-	// The comparisons over the traces the search may ask for: they tell the rounds of
-	// a recurrence that never repeats apart for ever.
-	size_t games_left = 64;
 	// Why two classes that are not known to differ were left undecided: none is set
 	// while every two classes surely differ.
 	std::optional<report> not_told;
@@ -3893,7 +3868,6 @@ struct recurrence_values {
 		// of their own (read_unresolved_calls)
 		fixed_point_patterned_scope calls_of_values(&selects);
 		std::optional<result<bool>> undecided;
-		bool apart = false;
 		std::vector<size_t> differs;  // the classes v surely is not in
 		std::optional<report> unsure; // why v may be in another one
 		const auto at = at_places(v);
@@ -3902,9 +3876,9 @@ struct recurrence_values {
 				differs.push_back(c);
 				continue;
 			}
-			std::optional<bool> as_values;
+			bool as_values = false;
 			auto same = of.kind == tau::wff
-				? are_rounds_equal<node>(v, of.reps[c], games_left, as_values)
+				? are_rounds_equal<node>(v, of.reps[c], as_values)
 				: are_bf_equal<node>(v, of.reps[c]);
 			if (same.has_value()) {
 				if (*r.merge_take(std::move(same))) {
@@ -3912,19 +3886,15 @@ struct recurrence_values {
 					return r.with_value(c);
 				}
 				differs.push_back(c);
-			// Equal or not as values, the two stay apart, and nothing is
-			// said of a loop that holds no others.
+			// Equal or not as values, the two stay apart: the search goes
+			// on to one that repeats letter for letter, and nothing is said
+			// of a loop that holds no others.
 			} else if (as_values) {
-				apart = apart || *as_values;
 				if (!unsure) unsure.emplace(std::move(same).report());
 			} else if (!undecided) undecided.emplace(std::move(same));
 		}
 		if (undecided) {
 			r.merge(std::move(*undecided));
-			return r;
-		}
-		if (apart && ++of.kept_apart > most_kept_apart) {
-			r.merge(undecided_rounds(v));
 			return r;
 		}
 		if (unsure && !not_told) not_told = std::move(unsure);

@@ -336,9 +336,8 @@ result<bool> are_tau_equivalent(tref f1, tref f2);
  * compares closed formulas at step 0 only, and are_nso_equivalent reads
  * neither time constraints nor temporal operators as what they say.
  *
- * The direct fixpoint route alone is asked, with a bounded amount of work that is
- * counted and not timed (fixpoint_route_verdict_within). Past it there is no
- * answer, as where the route takes no such question.
+ * It is a question of its own, decided as every other is (is_tau_formula_sat):
+ * only the limits of the command end it early.
  * @tparam node Tree node type.
  * @param f1 First formula, without calls.
  * @param f2 Second formula, without calls.

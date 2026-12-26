@@ -5274,14 +5274,13 @@ recurrence that alternates between the two enters a loop. With
 `r[0](x:sbf) := o1[t]:sbf = x` and `r[n](x:sbf) := once r[n-1](x)` the fixpoint is
 `once (o1[t] = x)`, the value from step 1 on, and with `r[0]() := [t < 2]` and
 `r[n]() := r[n-1]() || [t < 2]` it is `[t < 2]`.
-Steps with a temporal operator or a time constraint are compared over the traces with a
-bounded amount of work, which is counted, not timed, so that the answer is the same on
-every machine. A rule that looks further at each step, such as
+A rule that looks further at each step, such as
 `r[n](x:sbf) := F (o1[t]:sbf = 0 && F (o1[t]:sbf = x && r[n-1](x)))`, has no two equal
-steps at `x = 1`: the comparisons come to that bound, and the call is refused with
-"the equivalence could not be decided". Over infinite traces a comparison can read a value
-before time 0, as `o1[t-1] = x` does at time 0. Two steps that differ, but are equal when
-every such comparison is false there or when every one is true, are not decided either.
+steps at `x = 1`, so the enumeration runs until a limit is reached. Over infinite traces a
+comparison can read a value before time 0, as `o1[t-1] = x` does at time 0. Two steps that
+differ, but are equal when every such comparison is false there or when every one is true,
+are not decided: a call that depends on it is refused with "the equivalence could not be
+decided".
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -5290,10 +5289,9 @@ predicates. For example:
 normalize h(x,y,z,w) fallback last
 ```
 
-Apart from these comparisons over the traces the enumeration of successive steps has no
-cap of its own: a recurrence whose steps reach neither a fixpoint nor a loop runs until the `time-limit` or the
-`memory-limit` of the command is reached, and the answer names that limit (see
-[REPL options](#repl-options)).
+The enumeration of successive steps has no cap of its own: a recurrence whose steps reach
+neither a fixpoint nor a loop runs until the `time-limit` or the `memory-limit` of the
+command is reached, and the answer names that limit (see [REPL options](#repl-options)).
 
 It should be noted that recurrence relations in the Tau language are a conservative extension,
 meaning that they do not add to the general expressiveness.
