@@ -2176,49 +2176,24 @@ repl_key_action repl_evaluator<BAs...>::on_repl_key(const std::string& key) {
 }
 #endif
 
-/// @brief The solver mode the solve command tree @p n requests: minimum or
-/// maximum when a solver_mode node is present, general otherwise.
+/// Repeating an option is harmless. Compare the types as written:
+/// a registry lookup would register even the rejected types.
 template <NodeType node>
-solver_mode get_solver_cmd_mode(tref n) {
+bool contradictory_solver_options(tref options, solver_mode& mode) {
 	using tau = tree<node>;
-	if (tref solver_mode = tau::get(n).find_top(is<node, tau::solver_mode>);
-		solver_mode)
-	{
-		typename node::type mode = tau::get(solver_mode)[0].get_type();
-		return (mode == tau::solver_mode_minimum) ? solver_mode::minimum
-							: solver_mode::maximum;
-	} else return solver_mode::general;
-}
-
-/// @brief The type tree the `--<type>` option of the solve command tree @p n
-/// names, or null without one.
-template <NodeType node>
-tref get_solver_cmd_type(tref n) {
-	using tau = tree<node>;
-	tref options = tau::get(n).find_top(is<node, tau::solve_options>);
-	tref type = options ? tau::get(options).find_top(is<node, tau::type>)
-		: nullptr;
-	// the registry keeps a type as its `typed` wrapper
-	return type ? tau::get(tau::typed, type) : nullptr;
-}
-
-/// @brief Whether the solve command tree @p n gives contradictory options:
-/// both `--min` and `--max`, or two different `--<type>`. Repeating one
-/// option is harmless.
-template <NodeType node>
-bool has_contradictory_solver_options(tref n) {
-	using tau = tree<node>;
-	tref options = tau::get(n).find_top(is<node, tau::solve_options>);
-	if (!options) return false;
-	std::set<typename node::type> modes;
-	for (tref m : tau::get(options).select_all(is<node, tau::solver_mode>))
-		modes.insert(tau::get(m)[0].get_type());
-	// compared as written: looking the trees up in the type registry
-	// would register these raw option trees in it
-	std::set<std::string> types;
-	for (tref t : tau::get(options).select_all(is<node, tau::type>))
-		types.insert(tau::get(t).to_str());
-	return modes.size() > 1 || types.size() > 1;
+	const auto& t = tau::get(options);
+	for (tref m : t.select_all(is<node, tau::solver_mode>)) {
+		const auto asked = tau::get(m)[0].is(tau::solver_mode_minimum)
+			? solver_mode::minimum : solver_mode::maximum;
+		if (mode != solver_mode::general && mode != asked) return true;
+		mode = asked;
+	}
+	const auto types = t.select_all(is<node, tau::type>);
+	if (types.size() < 2) return false;
+	const auto first = tau::get(types.front()).to_str();
+	for (size_t i = 1; i < types.size(); ++i)
+		if (tau::get(types[i]).to_str() != first) return true;
+	return false;
 }
 
 /// @brief Print a solve command's result to @p out: "no solution" for
@@ -2309,62 +2284,6 @@ void repl_evaluator<BAs...>::memory_cmd() {
 		return;
 	}
 	print_memory<node>(out, running->interp.memory);
-}
-
-/** @internal @copydoc repl_evaluator::solver_cmd_arg @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const {
-	tref arg = n.value_tree().first();
-	while (tau::get(arg).has_right_sibling())
-		arg = tau::get(arg).right_sibling();
-	// each read of a stream is a variable, with a value to find
-	const reads_as_written_scope values;
-	if (as_written) return get_spec_as_written(arg);
-	if ((n | tt::nt) != tau::solve_cmd) return get_any(arg);
-	// The free functions of an entry of the history, which was read for no
-	// solve, and of the definitions that are called. They are read here, before
-	// get_any gives what is untyped the default type of an element.
-	std::optional<size_t> type;
-	if (tref t = get_solver_cmd_type<node>(n.value()); t)
-		if (const size_t id = get_ba_type_id<node>(t);
-			pack_owns_ba_type<node>(id)) type = id;
-	tref read = arg;
-	if (tau::get(arg).is(tau::history)) {
-		auto entry = history_read_now(tt(arg), true);
-		if (!entry) return get_any(arg); // reports it
-		if (!history_usable(entry.value().second, tau::get(arg).to_str()))
-			return nullptr;
-		read = entry.value().first->get();
-	}
-	auto functions = read_free_functions<node>(read, type);
-	if (!functions.has_value()) {
-		fail(functions);
-		return nullptr;
-	}
-	return get_any(functions.value() == read ? arg : functions.value());
-}
-
-/** @internal @copydoc repl_evaluator::reject_term_argument @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::reject_term_argument(const tt& n, tref value,
-	std::string_view cmd) const
-{
-	if (tau::get(value).is(tau::wff)) return false;
-	// the argument as parsed, the last child after the options: a history
-	// reference prints as written (`%1`)
-	tref arg = n.value_tree().first();
-	while (tau::get(arg).has_right_sibling())
-		arg = tau::get(arg).right_sibling();
-	const std::string c(cmd);
-	const std::string text = tau::get(arg).to_str();
-	std::string msg = c + " needs a formula, such as an equation, and `"
-		+ text + "` is a term";
-	if (!tau::get(arg).is(tau::history))
-		msg += "; for example: " + c + " " + text + " = 0";
-	print_error(code::invalid_argument, msg);
-	return true;
 }
 
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
@@ -2491,13 +2410,67 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
-	tref value = solver_cmd_arg(n);
-	if (!value || reject_term_argument(n, value, "solve")) return;
+	const bool lgrs = (n | tt::nt) == tau::lgrs_cmd;
+	auto last = [](tref cmd) {
+		tref arg = tau::get(cmd).first();
+		while (tau::get(arg).has_right_sibling())
+			arg = tau::get(arg).right_sibling();
+		return arg;
+	};
+	const tref arg = last(n.value());
+	const tref opts = lgrs ? nullptr
+		: n.value_tree().find_top(is<node, tau::solve_options>);
+	const tref option = opts
+		? tau::get(opts).find_top(is<node, tau::type>) : nullptr;
+	std::optional<size_t> untyped_as;
+	tref value = [&]() -> tref {
+		const reads_as_written_scope values;
+		if (lgrs) return get_any(arg);
+		// Read free functions before get_any gives them a default type.
+		if (option) {
+			const auto id = get_ba_type_id<node>(tau::get(tau::typed, option));
+			if (pack_owns_ba_type<node>(id)) untyped_as = id;
+		}
+		tref read = arg;
+		if (tau::get(arg).is(tau::history)) {
+			auto entry = history_read_now(tt(arg), true);
+			if (!entry) return get_any(arg); // reports it
+			if (!history_usable(entry.value().second, tau::get(arg).to_str()))
+				return nullptr;
+			read = entry.value().first->get();
+		}
+		auto functions = read_free_functions<node>(read, untyped_as);
+		if (!functions.has_value()) {
+			fail(functions);
+			return nullptr;
+		}
+		return get_any(functions.value() == read ? arg : functions.value());
+	}();
+	if (!value) return;
+	if (!tau::get(value).is(tau::wff)) {
+		const std::string cmd = lgrs ? "lgrs" : "solve";
+		const std::string text = tau::get(arg).to_str();
+		std::string msg = cmd + " needs a formula, such as an equation, and `"
+			+ text + "` is a term";
+		if (!tau::get(arg).is(tau::history))
+			msg += "; for example: " + cmd + " " + text + " = 0";
+		print_error(code::invalid_argument, msg);
+		return;
+	}
+	if (lgrs) {
+		// Folding x = x to T loses the x of its identity solution.
+		const reads_as_written_scope values;
+		if (tau::get(value).equals_T())
+			if (tref written = get_spec_as_written(arg)) value = written;
+		auto res = tau_api::lgrs(value);
+		return print_solver_result(res, value);
+	}
 	// `solve --min x = y` (`--` read as two semantic negations) is
 	// refused where the semantic operators are read
 	// (desugar_semantic_operators), with the form that passes the option.
 	// the first option of a kind would win silently over a later one
-	if (has_contradictory_solver_options<node>(n.value())) {
+	solver_mode mode = solver_mode::general;
+	if (opts && contradictory_solver_options<node>(opts, mode)) {
 		print_error(code::invalid_argument, "solve got contradictory "
 			"options: give at most one of --min and --max, and at "
 			"most one type");
@@ -2507,19 +2480,14 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// removed when a constraint folds to T (such as `x <= x`). A
 	// history entry is the formula it stores, as stored: `value` is its
 	// folded form, where `x <= x` is T already.
-	const auto mode = get_solver_cmd_mode<node>(n.value());
-	tref written = n.value_tree().first();
-	while (tau::get(written).has_right_sibling())
-		written = tau::get(written).right_sibling();
+	tref written = arg;
 	// The typed command has already read its constants, and a body such
 	// as { <:s> = <:s> } can already be T. Type the original argument for
 	// the coordinates, as the string API does.
 	if (mode != solver_mode::general && cmd_as_written_
 		&& !tau::get(written).is(tau::history))
 	{
-		tref raw = tau::get(tau::get(cmd_as_written_).first()).first();
-		while (tau::get(raw).has_right_sibling())
-			raw = tau::get(raw).right_sibling();
+		tref raw = last(tau::get(cmd_as_written_).first());
 		if (holds_unread_tau_constant<node>(raw)) written = raw;
 	}
 	if (tau::get(written).is(tau::history)) {
@@ -2528,22 +2496,18 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			written = entry.value().first->get();
 		else written = value;
 	}
-	std::optional<size_t> untyped_as;
-	if (tref t = get_solver_cmd_type<node>(n.value())) {
-		const size_t id = get_ba_type_id<node>(t);
-		if (!pack_owns_ba_type<node>(id)) {
+	if (option) {
+		if (!untyped_as) {
 			print_error(code::invalid_argument,
 				"solve names a type this build does not have",
-				{{label::value, tau::get(t)[0].to_str()},
+				{{label::value, tau::get(tau::get(tau::typed, option))[0].to_str()},
 				 {label::expected, std::string(
 					node::ba::types_joined())}});
 			return;
 		}
 		// value already carries the default type, so the option applies to
 		// the argument as parsed; a history entry has its types for good
-		tref arg = n.value_tree().first();
-		while (tau::get(arg).has_right_sibling())
-			arg = tau::get(arg).right_sibling();
+		const size_t id = *untyped_as;
 		const bool parsed = !tau::get(arg).is(tau::history);
 		// the option types what the formula leaves untyped, and nothing else
 		if (tref typed = tau::get(parsed ? arg : value).find_top([id](tref x) {
@@ -2562,28 +2526,11 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			if (!typed.has_value()) { fail(typed); return; }
 			value = typed.value();
 		}
-		untyped_as = id;
 	}
 	// Reading the argument registered the definitions it calls simplified
 	// (get_applied); the coordinates are asked of their text.
 	if (mode != solver_mode::general) register_session_defs();
 	auto res = solve_as_written<node>(value, mode, written, untyped_as);
-	print_solver_result(res, value);
-}
-
-/** @internal @copydoc repl_evaluator::lgrs_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
-	tref value = solver_cmd_arg(n);
-	if (!value || reject_term_argument(n, value, "lgrs")) return;
-	// An argument that folded to T lost its variables: read it again as
-	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
-	// Only then, so that an argument that cannot be read reports once.
-	if (tau::get(value).equals_T())
-		if (tref written = solver_cmd_arg(n, true); written) value = written;
-	const reads_as_written_scope values;
-	auto res = tau_api::lgrs(value);
 	print_solver_result(res, value);
 }
 
@@ -4330,8 +4277,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::stop_cmd:           stop_cmd(); break;
 	case tau::memory_cmd:         memory_cmd(); break;
 	case tau::ltl_cmd:            ltl_cmd(command); break;
-	case tau::solve_cmd:          solve_cmd(command); break;
-	case tau::lgrs_cmd:           lgrs_cmd(command); break;
+	case tau::solve_cmd:
+	case tau::lgrs_cmd:           solve_cmd(command); break;
 	// substitution and instantiation
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;

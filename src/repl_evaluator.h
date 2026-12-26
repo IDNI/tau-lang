@@ -433,26 +433,8 @@ private:
 	/// @p type_tree, enabling the same continuation as top-level input.
 	bool stream_value_incomplete(const std::string& src,
 		tref type_tree) const;
-	/// @brief Solve the formula in @p n (general, minimum or maximum mode)
-	/// and print the solution, or "no solution".
+	/// @brief Apply the argument of solve or lgrs and print its solution.
 	void solve_cmd(const tt& n);
-	/// @brief Compute and print the LGRS solution of the equation in @p n,
-	/// or "no solution".
-	void lgrs_cmd(const tt& n);
-	/// @brief The argument of the `solve` or `lgrs` command @p n: its last
-	/// child, after the options.
-	/// For `solve` with its free functions read as such, also those of a history
-	/// entry and of the definitions it calls (read_free_functions).
-	/// @param as_written The argument as written (get_spec_as_written), not
-	/// folded, so that `lgrs x = x` keeps its variable.
-	/// @return The argument as applied, or nullptr after an error.
-	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
-	/// @brief Report that @p value, the argument of the `solve` or `lgrs`
-	/// command @p n (named @p cmd), is a term where a formula is needed,
-	/// naming the argument as parsed.
-	/// @return Whether @p value is a term, and so was reported.
-	bool reject_term_argument(const tt& n, tref value,
-		std::string_view cmd) const;
 	/// @brief Print the solution @p res of @p value, "no solution" when
 	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
