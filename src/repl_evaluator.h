@@ -371,8 +371,11 @@ private:
 	// The commands below that return a tref return the result to store in
 	// the history, or nullptr when there is none (an error was printed, or
 	// the argument was rejected).
-	/// @brief Normalize the formula or term in @p n.
-	tref normalize_cmd(const tt& n);
+	/// @brief Report a conversion or substitution and return its history value.
+	tref expression_result(const result<tref>& res) const;
+	/// @brief The term left under a formula wrapper by a function call,
+	/// or the applied expression itself.
+	static tref unwrap_term(tref value);
 	/// @brief Decide the specification in @p n with @p decide, one of
 	/// sat, unsat, valid, realizable and unrealizable of the api. Free
 	/// variables are refused first, in the words of a specification
@@ -392,8 +395,6 @@ private:
 	/// @brief Explain why the specification in @p n is unrealizable: its
 	/// core, then the environment's counter-strategy for the core.
 	void explain_cmd(const tt& n);
-	/// @brief Eliminate the non-temporal quantifiers of the formula in @p n.
-	tref qelim_cmd(const tt& n);
 	/// @brief Execute `run [N steps] [<spec>]` from @p n: start a session
 	/// on the spec and the stored definitions (replacing any stored one),
 	/// or continue the stored session; N bounds the steps of this call.
@@ -460,13 +461,6 @@ private:
 	/// of @p typed, a variable or constant of its formula, naming the
 	/// annotation as the user wrote it and where.
 	void report_contradicted_type(tref typed);
-	// normal forms
-	/// @brief Convert the formula, term or history entry @p arg with the
-	/// normal form @p convert of the api.
-	/// @return The converted expression, or nullptr after an error.
-	template <typename F>
-	tref nf_cmd(tref arg, F&& convert);
-
 	/// @brief Evaluate the single command @p n and store its result in the
 	/// history. A command other than a control command (quit, clear, help,
 	/// version, get, set, enable, disable, toggle, reset) runs under the

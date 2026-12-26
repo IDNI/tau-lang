@@ -855,14 +855,21 @@ void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
 		.error = {}, .warning = &err, .info = {} });
 }
 
-/** @internal @copydoc repl_evaluator::nf_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::unwrap_term @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-template <typename F>
-tref repl_evaluator<BAs...>::nf_cmd(tref arg, F&& convert) {
-	tref value = get_any(arg);
-	if (!value) return nullptr;
-	auto res = convert(value);
+tref repl_evaluator<BAs...>::unwrap_term(tref value) {
+	// A function call parsed as a formula must not acquire an always.
+	if (tau::get(value).is(tau::wff))
+		if (tref term = tt(value) | tau::wff_ref | tau::bf | tt::ref; term)
+			return term;
+	return value;
+}
+
+/** @internal @copydoc repl_evaluator::expression_result @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::expression_result(const result<tref>& res) const {
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
 	print_warnings(res.report());
@@ -907,12 +914,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	if (is_call) {
 		in = get_any(arg);
 		if (!in) return nullptr;
-		// a function call read as a formula is applied to a term left
-		// under the formula's wrapper (wff > wff_ref > bf): it is that
-		// term, as normalize reads it
-		if (tau::get(in).is(tau::wff))
-			if (tref term = tt(in) | tau::wff_ref | tau::bf | tt::ref;
-				term) in = term;
+		in = unwrap_term(in);
 		bf_in = tau::get(in).is(tau::bf);
 		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
 	} else {
@@ -1346,10 +1348,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			return tau_api::substitute(in, std::map<tref, tref>(
 				changes.begin(), changes.end()));
 		}();
-		print_benchmarks(r_res);
-		if (!r_res.has_value()) { fail(r_res); return nullptr; }
-		print_warnings(r_res.report());
-		tref r = r_res.value();
+		tref r = expression_result(r_res);
 		if (!r) return r;
 		// The hooks run only on a result that is typed in full, with
 		// the default types. For an input that was typed, a result that
@@ -1450,62 +1449,6 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 			}
 	}
 	return subst_cmd(n);
-}
-
-/** @internal @copydoc repl_evaluator::normalize_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::normalize_cmd(const tt& n) {
-	tref value = get_any(n[1].get());
-	if (!value) return nullptr;
-	size_t type = tau::get(value).get_type();
-	if (reject_unsupported_spec(value)) return nullptr;
-	// A call written as the whole argument parses as a formula; when its
-	// definition is a function, type inference leaves the applied call as
-	// a term under the formula's wrapper (wff > wff_ref > bf). It is
-	// normalized as that term, as `n i1[t]` is: as a formula reading a
-	// stream it would get an `always`.
-	if (type == tau::wff)
-		if (tref term = tt(value) | tau::wff_ref | tau::bf | tt::ref; term)
-			value = term, type = tau::bf;
-	tref r = nullptr;
-	switch (type) {
-	case tau::wff: {
-		auto res = tau_api::normalize_formula(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { fail(res); return nullptr; }
-		print_warnings(res.report());
-		r = res.value();
-		break;
-	}
-	case tau::bf: {
-		auto res = tau_api::normalize_term(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { fail(res); return nullptr; }
-		print_warnings(res.report());
-		r = res.value();
-		break;
-	}
-	default: return nullptr;
-	}
-	return r;
-}
-
-/** @internal @copydoc repl_evaluator::qelim_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::qelim_cmd(const tt& n) {
-	tref r = nullptr;
-	if (auto value = get_any(n[1].get());
-		value && !reject_unsupported_spec(value))
-	{
-		auto res = tau_api::eliminate_quantifiers(value);
-		print_benchmarks(res);
-		if (!res.has_value()) { fail(res); return nullptr; }
-		print_warnings(res.report());
-		r = res.value();
-	}
-	return r;
 }
 
 /** @internal @copydoc repl_evaluator::subformulas @endinternal */
@@ -4436,6 +4379,10 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	} local_rules(command_type != tau::def_rr_cmd
 		&& command_type != tau::reset_cmd);
 	if (stopped == limit_kind::none) try {
+	auto convert = [&](idni::diagnostics::result<tref> (*fn)(tref)) {
+		if (tref v = get_any(command[1].get()))
+			result = expression_result(fn(v));
+	};
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
 	case tau::clear_cmd:
@@ -4462,8 +4409,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:  history_store_cmd(command); break;
-	// normalization
-	case tau::normalize_cmd:      result = normalize_cmd(command); break;
 	// execution
 	case tau::run_cmd:            run_cmd(command); break;
 	case tau::stop_cmd:           stop_cmd(); break;
@@ -4504,24 +4449,28 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
 	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms
-	case tau::onf_cmd: {
-		// grammar: "onf" __ variable __ onf_cmd_arg. The variable is
-		// taken as parsed: get_any expects a formula or a history entry.
-		tref var = command[1].get();
-		result = nf_cmd(command[2].get(),
-			[var](tref v) { return tau_api::onf(v, var); });
+	case tau::normalize_cmd:
+	case tau::qelim_cmd: {
+		tref v = get_any(command[1].get());
+		if (!v || reject_unsupported_spec(v)) break;
+		if (command_type == tau::qelim_cmd)
+			result = expression_result(tau_api::eliminate_quantifiers(v));
+		else if (tref expr = unwrap_term(v); tau::get(expr).is(tau::bf))
+			result = expression_result(tau_api::normalize_term(expr));
+		else if (tau::get(expr).is(tau::wff))
+			result = expression_result(tau_api::normalize_formula(expr));
 		break;
 	}
-	case tau::dnf_cmd: result = nf_cmd(command[1].get(),
-		[](tref v) { return tau_api::dnf(v); }); break;
-	case tau::cnf_cmd: result = nf_cmd(command[1].get(),
-		[](tref v) { return tau_api::cnf(v); }); break;
-	case tau::nnf_cmd: result = nf_cmd(command[1].get(),
-		[](tref v) { return tau_api::nnf(v); }); break;
-	case tau::pnf_cmd: result = nf_cmd(command[1].get(),
-		[](tref v) { return tau_api::pnf(v); }); break;
-	case tau::mnf_cmd: result = nf_cmd(command[1].get(),
-		[](tref v) { return tau_api::mnf(v); }); break;
+	case tau::onf_cmd:
+		// The variable is taken as parsed, only the formula is applied.
+		if (tref v = get_any(command[2].get()))
+			result = expression_result(tau_api::onf(v, command[1].get()));
+		break;
+	case tau::dnf_cmd: convert(tau_api::dnf); break;
+	case tau::cnf_cmd: convert(tau_api::cnf); break;
+	case tau::nnf_cmd: convert(tau_api::nnf); break;
+	case tau::pnf_cmd: convert(tau_api::pnf); break;
+	case tau::mnf_cmd: convert(tau_api::mnf); break;
 	// definition of rec relations to be included during normalization
 	case tau::def_rr_cmd:         def_rr_cmd(command); break;
 	case tau::def_list_cmd:       def_list_cmd(); break;
@@ -4531,8 +4480,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::def_output_cmd:     def_stream_cmd(command); break;
 	// definition of ADT types
 	case tau::def_type_cmd:       def_type_cmd(command); break;
-	// qelim
-	case tau::qelim_cmd:          result = qelim_cmd(command); break;
 	// subformula selection
 	case tau::subformulas_cmd:    subformulas_cmd(command); break;
 	case tau::select_cmd:         result = select_cmd(command); break;
