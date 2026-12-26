@@ -76,6 +76,7 @@
 
 namespace idni::tau_lang {
 template <NodeType node> struct definitions;
+template <NodeType node> bool is_semantic_operator(tref n);
 }
 
 namespace idni::tau_lang::second_order {

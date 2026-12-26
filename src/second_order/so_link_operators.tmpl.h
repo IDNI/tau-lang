@@ -225,10 +225,9 @@ struct operator_syntax : function_syntax<node> {
 		if (!s.n) fail("the type of the operator " + name + " says a function "
 			"without its number of arguments: write it, as in bf<sbf>[1->1]");
 		s.base = s.bits ? named_type("sbf") : inner;
-		if (inner && (tau::get(inner).get_string() == "bf"
-			|| (tau::get(inner).get_string() == "sbf" && inner_number(inner))))
-				fail("the operator " + name + " is one on functions whose "
-					"values are functions, which is not supported yet");
+		if (inner && linker<node>::is_function_type(inner))
+			fail("the operator " + name + " is one on functions whose "
+				"values are functions, which is not supported yet");
 		return s;
 	}
 	/// A gh and an lh keep the elements that the functions are over: h(c & f) is
@@ -244,11 +243,6 @@ struct operator_syntax : function_syntax<node> {
 			+ (D.base ? type_text(D.base) : std::string("an algebra")) + " and "
 			"keeps its elements, so its values are functions over the same "
 			"algebra, not of type " + type_text(C.type));
-	}
-	static bool inner_number(tref type) {
-		for (tref c : tau::get(type).children())
-			if (tau::get(c).is(tau::subtype)) return true;
-		return false;
 	}
 	/// The type called @p name, with a number and a base if they are given.
 	static tref named_type(const std::string& name, size_t n = 0,
@@ -277,11 +271,6 @@ struct operator_syntax : function_syntax<node> {
 			? ref_symbol<node>(t[0].first()) : nullptr;
 	}
 
-	static tref rebuilt(tref n, const trefs& ch) {
-		const auto& t = tau::get(n);
-		if (std::ranges::equal(t.get_children(), ch)) return n;
-		return tau::get_raw(t.value, ch.data(), ch.size());
-	}
 	static tref bf(tref x) { return tau::get(tau::bf, x); }
 	static tref bit_term(bool one, tref type = nullptr) {
 		const auto nt = one ? tau::bf_t : tau::bf_f;
@@ -316,11 +305,6 @@ struct operator_syntax : function_syntax<node> {
 		return variable(tau::build_var_name(name), type); }
 	static tref call(const std::string& name, const trefs& args) {
 		return bf(tau::get(tau::bf_ref, tau::build_ref(name, args))); }
-	static bool is_semantic(tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff_sem_and) || t.is(tau::wff_sem_or)
-			|| t.is(tau::wff_semantic_neg);
-	}
 };
 
 /// A call can read a definition of this text or one already in the session.
@@ -354,7 +338,7 @@ template <NodeType node>
 struct constant_operator_pass : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
-	using base::fail, base::text, base::rebuilt, base::bf, base::term, base::make,
+	using base::fail, base::text, base::bf, base::term, base::make,
 		base::both, base::variable, base::annotation, base::name_of;
 
 	/// An operator that is a constant, by its name `:r`.
@@ -461,7 +445,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		trefs ch;
 		for (tref y : c.children()) ch.push_back(replaced(y));
 		tref y = ch.back(), factor = nullptr;
-		if (!c.child_is(tau::uconst_name)) y = bf(rebuilt(call, ch));
+		if (!c.child_is(tau::uconst_name)) y = bf(linker<node>::rebuilt(call, ch));
 		else if (auto k = constants.find(c[0].get_string()); k != constants.end())
 			y = value(n, k->first, k->second, y);
 		else {
@@ -630,7 +614,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			const auto& t = tau::get(x);
 			if (t.is(tau::wff)) {
 				placed = true;
-				if (!t.find_top(base::is_semantic)) return make(premise
+				if (!t.find_top(is_semantic_operator<node>)) return make(premise
 					? tau::wff_rimply : tau::wff_and, x, facts);
 				return premise ? make(tau::wff_sem_or, x, tau::get(tau::wff,
 						tau::get(tau::wff_semantic_neg, facts)))
@@ -891,7 +875,7 @@ template <NodeType node>
 struct operator_linker : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	using tau = tree<node>;
-	using base::fail, base::text, base::rebuilt, base::bf, base::term, base::make,
+	using base::fail, base::text, base::bf, base::term, base::make,
 		base::variable, base::annotation, base::bit_term, base::name_of;
 
 	using shape = typename base::shape;
@@ -1329,7 +1313,7 @@ struct operator_linker : operator_syntax<node> {
 		}
 		tref out = map_children<node>(c.get(), [this](tref y) { return rec(y); });
 		if (binds) scope.pop_back();
-		return rebuilt(n, { out });
+		return linker<node>::rebuilt(n, { out });
 	}
 
 	/// The quantifier @p n, over an operator or not.
@@ -1366,7 +1350,7 @@ struct operator_linker : operator_syntax<node> {
 		const entry o = std::move(scope.back());
 		scope.pop_back();
 		body = with_values(body, from, [&](const value& x) { return mentions(x.says, o.name); });
-		if (o.op.empty()) return rebuilt(n, { t.first(), body });
+		if (o.op.empty()) return linker<node>::rebuilt(n, { t.first(), body });
 		// there is an operator between any two algebras: one that is not
 		// applied says nothing
 		if (!o.used) return body;
@@ -1375,7 +1359,7 @@ struct operator_linker : operator_syntax<node> {
 			: make(tau::wff_imply, says, body);
 		for (size_t i = bound.size(); i-- > 1; )
 			body = make(t.get_type(), bound[i], body);
-		return bound.empty() ? body : rebuilt(n, { bound[0], body });
+		return bound.empty() ? body : linker<node>::rebuilt(n, { bound[0], body });
 	}
 
 	static bool is_connective(tref n) {
