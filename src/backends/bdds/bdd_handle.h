@@ -281,7 +281,7 @@ private:
 template<typename B, bdd_options o = bdd_options<>::create()>
 struct bdd_handle : bdd_by_name<bdd_handle<B, o>> {
 	using bdd_by_name<bdd_handle<B, o>>::var_name;
-	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.id_bits(), o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
@@ -584,7 +584,7 @@ private:
 template<bdd_options o>
 struct bdd_handle<Bool, o> : bdd_by_name<bdd_handle<Bool, o>> {
 	using bdd_by_name<bdd_handle<Bool, o>>::var_name;
-	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.id_bits(), o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<Bool, std::shared_ptr<bdd_handle>> mb_type;
@@ -719,8 +719,7 @@ struct bdd_handle<Bool, o> : bdd_by_name<bdd_handle<Bool, o>> {
 
 	/// Disjunction (De Morgan over & with output inverters).
 	hbdd<Bool, o> operator|(const hbdd<Bool, o>& x) const {
-		if constexpr (o.has_inv_out()) return ~((~x) & (~*this));
-		return get(bdd<Bool, o>::bdd_or(x->b, b));
+		return ~((~x) & (~*this));
 	}
 
 	/// Exclusive or.
@@ -1035,29 +1034,20 @@ template<typename B> B get_zero() requires is_sp<B> {
 
 /// Idempotent per-(B, o) engine setup, which must run before the engine is
 /// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
-/// references (with output
-/// inverters both point at universe entry 0, F carrying the out bit;
-/// otherwise F is entry 0 and T entry 1), seeds the universe with the
-/// constant entries and interns the htrue/hfalse handles. Over B the
-/// entry is the constant one, zero being its out-inverted alias. Over
-/// Bool the entries are degenerate sentinel nodes (children pointing at
-/// the constants themselves) in place of leaf values, so constant
+/// references to universe entry 0, F carrying the out bit, seeds the
+/// universe and interns the htrue/hfalse handles. Over B the entry is
+/// the constant one. Over Bool it is a sentinel node so constant
 /// references decode to a node like any other. An engine without NODE_CAP
 /// registers its collect with collect_bdd_tables; one with it is emptied by
 /// the code that set its cap (bdd_reset), which may keep references outside
 /// handles.
 template<typename B, bdd_options o = bdd_options<>::create()> void bdd_init() {
-	using bdd_ref = bdd_reference<o.has_varshift(), o.has_inv_order(), o.id_bits(), o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	using engine = bdd<B, o>;
 
 	if (!engine::V.empty()) return;
-	if constexpr (o.has_inv_out()) {
-		engine::T = bdd_ref(0,0,0);
-		engine::F = bdd_ref(0,1,0);
-	} else {
-		engine::F = bdd_ref(0,0,0);
-		engine::T = bdd_ref(0,0,1);
-	}
+	engine::T = bdd_ref(0,0,0);
+	engine::F = bdd_ref(0,1,0);
 	auto& V = engine::V;
 	const auto& T = engine::T;
 	const auto& F = engine::F;
@@ -1065,26 +1055,9 @@ template<typename B, bdd_options o = bdd_options<>::create()> void bdd_init() {
 		auto one = get_one<B>();
 		V.emplace_back(one);
 		engine::Mb.emplace(one, 0);
-	} else if constexpr (o.has_varshift()) {
-		if constexpr (!o.has_inv_out()) {
-			V.emplace_back(F,F);
-			engine::Mn.emplace(V[0],0);
-			V.emplace_back(T,T);
-			engine::Mn.emplace(V[1],1);
-		} else {
-			V.emplace_back(T,T);
-			engine::Mn.emplace(V[0],0);
-		}
 	} else {
-		if constexpr (!o.has_inv_out()) {
-			V.emplace_back(0,F,F);
-			engine::Mn.emplace(V[0],0);
-			V.emplace_back(0,T,T);
-			engine::Mn.emplace(V[1],1);
-		} else {
-			V.emplace_back(0, T, T);
-			engine::Mn.emplace(V[0], 0);
-		}
+		V.emplace_back(T,T);
+		engine::Mn.emplace(V[0],0);
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(T);
