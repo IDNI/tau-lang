@@ -95,6 +95,10 @@ struct function_table {
 	size_t arity = 0;
 	bool letters = false;
 	coefficient_map coefficients{};
+	/// For a Horn witness the common corner and one value per argument
+	/// suffice. Each is 0, 1 or an element to solve for.
+	trefs samples{};
+	bool dual = false;
 };
 
 /// One element per point used, shared by all the calls of f. Inside

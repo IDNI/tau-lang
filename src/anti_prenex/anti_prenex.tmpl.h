@@ -239,6 +239,9 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 		TAU_TRY(phi, second_order::eliminate_functions<node>(phi));
 		phi = canonicalise_binder_ids<node>(phi);
 	}
+	//    A closed prefix of bits can use the same Horn rule without
+	//    any application. Read it whole, even under a negation.
+	phi = second_order::horn_bits<node>(phi);
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
 	// Nothing to push: the formula leaves simplified, its constant-only
