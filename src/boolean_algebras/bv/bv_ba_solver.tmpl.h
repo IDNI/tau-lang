@@ -1208,6 +1208,30 @@ inline std::optional<bool> bv_decide_on_growing_bits(
 	return v;
 }
 
+// Under quantifier alternation or a functional quantifier cvc5's
+// instantiation does not finish past a few bits on what the bits
+// declined for want of room (`all x ex y (y * y = x * x)` at 16
+// bits, a fex of a product of two values): the bits try again on
+// larger tables first, within a budget of their own under the
+// limits of the command (bv_decide_on_growing_bits). They decide
+// exactly, so the verdict is the question's; past the budget the
+// question goes to cvc5 as before.
+// Only up to bv_bitblast_max_width, also with a fex or fall: the
+// bits of wider values that outgrew the first table hardly fit in
+// any.
+inline std::optional<bool> bv_try_bits(const cvc5::Term& question,
+	size_t width, size_t nodes, std::chrono::steady_clock::time_point deadline,
+	bool& late, bool retry,
+	std::unordered_map<cvc5::Term, std::string>* model = nullptr)
+{
+	bool outgrown = false;
+	auto v = cvc5_bitblast_sat(question, width, nodes, deadline, &late,
+		cvc5_bitblast_product_width, &outgrown, model);
+	if (v || late || !outgrown || !retry) return v;
+	return bv_decide_on_growing_bits(question, bv_bitblast_max_width,
+		deadline, late, model);
+}
+
 /**
  * @brief The verdict of @p question on its bits, for a question cvc5 left
  * unknown with no budget spent.
@@ -1562,23 +1586,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	else if (linear) bits_nodes = 0;
 	else if (quick) bits_nodes = std::min(bits_nodes, bv_bitblast_qf_max_nodes);
 	if (bits_nodes) {
-		bool late = false, outgrown = false;
-		auto v = cvc5_bitblast_sat(question, bits_width, bits_nodes, deadline,
-			&late, cvc5_bitblast_product_width, &outgrown);
-		// Under quantifier alternation or a functional quantifier cvc5's
-		// instantiation does not finish past a few bits on what the bits
-		// declined for want of room (`all x ex y (y * y = x * x)` at 16
-		// bits, a fex of a product of two values): the bits try again on
-		// larger tables first, within a budget of their own under the
-		// limits of the command (bv_decide_on_growing_bits). They decide
-		// exactly, so the verdict is the question's; past the budget the
-		// question goes to cvc5 as before.
-		// Only up to bv_bitblast_max_width, also with a fex or fall: the
-		// bits of wider values that outgrew the first table hardly fit in
-		// any.
-		if (!v && !late && outgrown && !quick && (alternating || functional))
-			v = bv_decide_on_growing_bits(question, bv_bitblast_max_width,
-				deadline, late);
+		bool late = false;
+		auto v = bv_try_bits(question, bits_width, bits_nodes, deadline, late,
+			!quick && (alternating || functional));
 		if (v) {
 			LOG_DEBUG << (qf ? "Quantifier-free matrix decided" : "Decided")
 				<< " on the bits (BDD): " << (*v ? "sat" : "unsat");
@@ -1644,19 +1654,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 /**
  * @internal
- * @brief The model of @p expr, one value per entry of @p free_vars.
- *
- * Every question gets a fresh solver: checkSat() is not safe to replay on a
- * shared or reset solver instance.
- * @param expr The translated formula.
- * @param free_vars The tau variables and their cvc5 terms.
- * @param alternating Whether @p expr has alternating quantifiers.
- * @param status Set to the verdict.
- * @return The model when sat, nullopt for unsat and unknown.
- * @endinternal
- */
-/**
- * @internal
  * @brief A model of @p expr found on the bits (BDD), for a question with
  * alternating quantifiers, or nullopt when the bits decline it.
  *
@@ -1692,14 +1689,8 @@ std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	late = false;
 	if (!bv_bitblast_max_nodes) return std::nullopt;
 	std::unordered_map<cvc5::Term, std::string> bits;
-	bool outgrown = false;
-	const auto deadline = bv_question_deadline();
-	auto v = cvc5_bitblast_sat(expr, bv_bitblast_max_width,
-		bv_bitblast_max_nodes, deadline, &late,
-		cvc5_bitblast_product_width, &outgrown, &bits);
-	if (!v && !late && outgrown)
-		v = bv_decide_on_growing_bits(expr, bv_bitblast_max_width,
-			deadline, late, &bits);
+	auto v = bv_try_bits(expr, bv_bitblast_max_width, bv_bitblast_max_nodes,
+		bv_question_deadline(), late, true, &bits);
 	if (!v) return std::nullopt;
 	if (!*v) {
 		status = bv_sat_status::unsat;
@@ -1720,46 +1711,55 @@ std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	return model;
 }
 
+/**
+ * @internal
+ * @brief The model of @p expr, one value per entry of @p free_vars.
+ *
+ * Every question gets a fresh solver: checkSat() is not safe to replay on a
+ * shared or reset solver instance.
+ * @param expr The translated formula.
+ * @param free_vars The tau variables and their cvc5 terms.
+ * @param alternating Whether @p expr has alternating quantifiers.
+ * @param status Set to the verdict.
+ * @return The model when sat, nullopt for unsat and unknown.
+ * @endinternal
+ */
 template <NodeType node>
 std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status)
 {
+	bool ran_out = false, own_bound = false;
 	// Under alternation cvc5's instantiation can run past any bound on a
 	// question the bits decide at once (bv_model_on_bits): the bits first.
 	if (alternating) {
 		bv_sat_status on_bits = bv_sat_status::unknown;
-		bool late = false;
-		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, late);
-		if (m || on_bits == bv_sat_status::unsat) {
+		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, ran_out);
+		if (on_bits != bv_sat_status::unknown) {
 			status = on_bits;
 			return m;
 		}
-		if (late) {
+		if (ran_out) {
 			LOG_DEBUG << "Time budget spent while solving on the bits: "
 				"no model";
-			bool own_bound = false;
 			bv_question_deadline(&own_bound);
-			status = bv_time_up(late, own_bound);
+			status = bv_time_up(ran_out, own_bound);
 			return std::nullopt;
 		}
 	}
-	auto holding_question = [&] {
+	auto holding = [&] {
 		auto s = std::make_unique<cvc5_solver>();
 		config_cvc5_solver(*s, false, alternating);
 		s->assertFormula(expr);
 		return s;
 	};
-	auto held = holding_question();
-	bool ran_out = false, own_bound = false;
+	auto solver = holding();
 	const auto deadline = bv_question_deadline(&own_bound);
-	status = bv_check_sat_in_slices(held, holding_question, deadline, ran_out,
-		own_bound);
-	cvc5_solver& solver = *held;
+	status = bv_check_sat_in_slices(solver, holding, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		for (const auto& [tau_var, bv_var] : free_vars)
-			model.emplace(tau_var, solver.getValue(bv_var));
+			model.emplace(tau_var, solver->getValue(bv_var));
 		return model;
 	}
 	if (status == bv_sat_status::unknown)
