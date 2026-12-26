@@ -155,7 +155,7 @@ struct eliminator {
 	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
 	fid eliminate_all(fid phi) {
 		fid r = innermost_first(phi);
-		if (o.horn && !g.C.atomless()) r = horn(r, {});
+		if (o.horn && !g.C.atomless()) r = *horn(r, {});
 		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
@@ -193,7 +193,7 @@ struct eliminator {
 		using enum after;
 		static constexpr rule<E> all[] = {
 			{ "unread terms", &E::unread },
-			{ "coefficients", &E::gives<&E::coefficients, done, refused>, {},
+			{ "coefficients", &E::coefficients, {},
 				[](E& e, const B& b) { return b.round == e.o.max_rounds; } },
 			// Read the clauses before a decision diagram changes their spelling.
 			{ "Horn clauses", &E::horn_clauses, &O::horn_clauses },
@@ -227,15 +227,16 @@ struct eliminator {
 			{ "solver", &E::gives<&E::decide, done> },
 			{ "opening", &E::opening, &O::open,
 				[](E& e, const B& b) { return b.opens >= e.o.opens_before_decide; } },
-			{ "coefficients", &E::gives<&E::coefficients, done, refused> }
+			{ "coefficients", &E::coefficients }
 		};
 		return all;
 	}
 
 private:
-	fid horn(fid phi, const vidset& keep) {
+	std::optional<fid> horn(fid phi, const vidset& keep, bool complete = false) {
 		horn_eliminator h(g, op, o.horn_clauses);
 		const fid r = h.run(phi, keep);
+		if (complete && !op.bound_in(r).empty()) return std::nullopt;
 		st.horn_clauses += h.clause_blocks;
 		st.horn += h.eliminated;
 		return r;
@@ -251,17 +252,7 @@ private:
 				return std::nullopt;
 			n += size_t(1) << k;
 		}
-		std::map<vid, vids> cs;
-		auto e = expand(F, phi, cs);
-		if (!e) return e;
-		vids all;
-		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
-		horn_eliminator h(g, op, o.horn_clauses);
-		const fid r = h.run(g.ex(std::move(all), *e));
-		if (!op.bound_in(r).empty()) return std::nullopt;
-		st.horn_clauses += h.clause_blocks;
-		st.horn += h.eliminated;
-		return r;
+		return horn(over_coefficients(F, phi), {}, true);
 	}
 
 	// --- helpers ------------------------------------------------------------------
@@ -286,10 +277,10 @@ private:
 	}
 
 	/// The rule R as a row of the table: what follows when it fits, and when not.
-	template <auto R, after Fits, after Not = after::next>
+	template <auto R, after Fits>
 	after gives(quantified& b) {
 		const auto r = (this->*R)(b.F, b.phi);
-		if (!r) return Not;
+		if (!r) return after::next;
 		b.phi = *r;
 		return Fits;
 	}
@@ -333,7 +324,7 @@ private:
 		return op.meets(g.fv(b.phi), b.F) ? after::next : after::done;
 	}
 	after on_elements(quantified& b) {
-		b.phi = horn(b.phi, op.argument_vars(b.phi, b.F));
+		b.phi = *horn(b.phi, op.argument_vars(b.phi, b.F));
 		return after::next;
 	}
 	after narrowing(quantified& b) {
@@ -358,10 +349,7 @@ private:
 		vidset fs;
 		for (vid f : b.F) if (g.vars[f].bool_coeffs) fs.insert(f);
 		if (fs.empty()) return after::next;
-		const auto r = coefficients(fs, b.phi);
-		if (!r) return after::refused;
-		b.phi = *r;
-		return after::again;
+		return coefficients_of(b, fs, after::again);
 	}
 	/// An ex that no all encloses commutes with ex F.
 	after lifting(quantified& b) {
@@ -369,7 +357,7 @@ private:
 		binders_apart names(g, op);
 		b.phi = names.run(b.phi);
 		if (op.meets(g.fv(b.phi), names.shared))
-			return gives<&eliminator::coefficients, after::done, after::refused>(b);
+			return coefficients(b);
 		const fid body = names.lifted(b.phi, op.argument_vars(b.phi, b.F), front);
 		return front.empty() ? after::next : below(std::move(front), body, b);
 	}
@@ -436,15 +424,19 @@ private:
 		++st.decided;
 		return *r ? g.T() : g.F();
 	}
-	std::optional<fid> coefficients(const vidset& F, fid phi) {
+	fid over_coefficients(const vidset& F, fid phi) {
 		std::map<vid, vids> cs;
-		auto r = expand(F, phi, cs);
-		if (!r) return r;
-		++st.coefficients;
+		const fid body = *expand(F, phi, cs);
 		vids all;
-		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
-		return g.ex(std::move(all), *r);
+		for (const auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
+		return g.ex(std::move(all), body);
 	}
+	after coefficients_of(quantified& b, const vidset& fs, after next) {
+		++st.coefficients;
+		b.phi = over_coefficients(fs, b.phi);
+		return next;
+	}
+	after coefficients(quantified& b) { return coefficients_of(b, b.F, after::done); }
 
 	// --- constant ------------------------------------------------------------------------
 
