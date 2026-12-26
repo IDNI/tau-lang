@@ -1,1 +1,1 @@
-add_nested_tests(bool hbdd bdd_generic tau_ba)
+add_nested_tests(bool hbdd bdd_width tau_ba)
