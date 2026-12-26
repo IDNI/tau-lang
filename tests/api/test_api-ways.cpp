@@ -8,6 +8,7 @@
 #include "test_api-runs.h"
 #include "test_api-ways_games.h"
 
+#include <array>
 #include <optional>
 #include <random>
 
@@ -138,6 +139,41 @@ played_step asked_step(run_t& i, const inputs_t& values) {
 
 constexpr size_t steps_of_a_run = 7;
 
+// What o1 = 1 says about the past of i1 and i2, read up to two steps back and
+// mostly in a way that folds away, and its values by the definition of the
+// operators. A comparison of a starred read holds where the read is before
+// step 0 (README "Lookback initialization").
+struct past_rule {
+	using bits_t = std::vector<std::array<bool, 2>>; // i1 and i2 at each step
+	struct operand { size_t kind, stream, back; };
+	char op; // S, T, H (of a) or O (of a)
+	operand a, b;
+
+	static std::string text(const operand& o) {
+		const std::string x = "i" + std::to_string(o.stream + 1) + "[t"
+			+ (o.back ? "-" + std::to_string(o.back) + "*" : "") + "]:bv[1]";
+		return "(" + (o.kind == 0 ? x + " = " + x
+			: o.kind == 1 ? x + " = 0 && " + x + " = 1"
+			: o.kind == 2 ? x + " = 0 || " + x + " = 1" : x + " = 1") + ")";
+	}
+	std::string text() const {
+		return op == 'H' || op == 'O' ? std::string{ op, ' ' } + text(a)
+			: text(a) + " " + op + " " + text(b);
+	}
+	static bool holds(const operand& o, const bits_t& in, size_t t) {
+		return t < o.back || o.kind == 0 || o.kind == 2
+			|| (o.kind == 3 && in[t - o.back][o.stream]);
+	}
+	bool holds(const bits_t& in, size_t t) const {
+		const bool x = holds(a, in, t), y = holds(b, in, t);
+		auto before = [&](bool at_start) {
+			return t ? holds(in, t - 1) : at_start; };
+		return op == 'S' ? y || (x && before(false))
+			: op == 'T' ? y && (x || before(true))
+			: op == 'H' ? x && before(true) : x || before(false);
+	}
+};
+
 // The inputs of a run: a value of each input at each step.
 std::vector<inputs_t> drawn_inputs(const small_game& g, unsigned seed) {
 	std::mt19937 random(seed);
@@ -245,6 +281,40 @@ TEST_SUITE("the ways to take a step") {
 					auto s = tau_api::step_noninteractive(streamed);
 					REQUIRE_MESSAGE(s.has_value(), text_of(s.report()));
 					CHECK(values_by_name(outputs_of(s.value())) == values_by_name(run[t].out));
+				}
+			}
+		}
+	}
+
+	TEST_CASE("an update that changes nothing keeps a rule about the past") {
+		std::mt19937 rng(1);
+		auto any = [&](size_t n) { return static_cast<size_t>(rng() % n); };
+		auto operand = [&](size_t kinds) {
+			return past_rule::operand{ any(kinds), any(2), any(3) }; };
+		for (size_t n = 0; n < 40; ++n) {
+			// the reads of b all fold away
+			const past_rule rule{ "TTTSHO"[any(6)], operand(4), operand(3) };
+			past_rule::bits_t in(5);
+			for (auto& at : in) at = { any(2) == 1, any(2) == 1 };
+			const std::string spec = "always (o1[t]:bv[1] = 1 <-> ("
+				+ rule.text() + ")).";
+			for (bool updated : { false, true }) {
+				CAPTURE(spec);
+				CAPTURE(updated);
+				tau_api::reset_definitions();
+				run_t i = built(spec);
+				for (size_t t = 0; t < in.size(); ++t) {
+					CAPTURE(t);
+					const auto s = asked_step(i, {
+						{ "i1", in[t][0] ? "1" : "0" },
+						{ "i2", in[t][1] ? "1" : "0" }, { "i3", "0" } });
+					CHECK(number_in(s.out.at("o1"))
+						== size_t{ rule.holds(in, t) });
+					if (!updated || t > 0) continue;
+					auto r = tau_api::update(i, "always "
+						"(i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)");
+					REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
+					CHECK(r.value());
 				}
 			}
 		}
