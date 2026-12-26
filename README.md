@@ -3039,12 +3039,14 @@ wherever the value goes. Let `x` be `{ S }:tau`, not 0.
 
 First it tries the output streams `x` already reads, in the order of their
 names (at most 4 of them): for a stream `o` of type `T`, the candidates are
-`x & { always o[t]:T = c }:tau` for `c` = 0, 1 and, when `T` is atomless
-and not tau, `T`'s own split of 1 (for sbf, `x1`). The first candidate `y`
-with `y != 0` and `x & y' != 0`, both decided by the algebra's own tests, is
-the split. `{ always o1[t]:sbf != 0 }:tau` splits into its programs that
-keep `o1` at 1: some programs of `x` do (so `y != 0`), and some write `x1`
-there (so `y != x`).
+`x & { always o[t]:T = c }:tau` for `c` = 0, 1, when `T` is atomless
+and not tau, `T`'s own split of 1 (for sbf, `x1`), and then the constants of type
+`T` that `x` names. The first candidate `y` with `y != 0` and `x & y' != 0`,
+both decided by the algebra's own tests, is the split. `{ always o1[t]:sbf
+!= 0 }:tau` splits into its programs that keep `o1` at 1: some programs of
+`x` do (so `y != 0`), and some write `x1` there (so `y != x`). `{ always
+(o1[t]:sbf = {a} || o1[t]:sbf = {b}) }:tau` allows neither 0 nor 1 nor `x1`,
+and splits by one of its own two constants.
 
 When none of these candidates serves, a new stream does. A stream that `S`
 fixes cannot split `x`: in `{ always o1[t]:sbf = 0 }:tau` or

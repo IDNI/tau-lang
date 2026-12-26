@@ -692,12 +692,22 @@ part_of_a_value_with_an_alternative_no_program_meets
 	> solve x:tau != 0 && x < {(always i1[t]:sbf = 0) || (always o1[t]:sbf = 0)}:tau
 
 # The programs that keep o1 at {b} are a proper part, over the stream the value has.
-# Only 0, 1 and x1 are tried on o1, and none of them is allowed here.
+# None of 0, 1 and x1 is allowed here.
 part_over_a_value_that_the_specification_names
-	open
 	right text x := 
 	right no o__split
 	> solve x:tau != 0 && x < {always (o1[t]:sbf = {a}:sbf || o1[t]:sbf = {b}:sbf)}:tau
+
+# The same with numbers.
+part_over_a_number_that_the_specification_names
+	right text x :=
+	right no o__split
+	> solve x:tau != 0 && x < {always (o1[t]:bv[8] = {3} || o1[t]:bv[8] = {5})}:tau
+
+# Every program keeps o1 at {a}, so no condition on o1 gives a proper part.
+part_over_the_one_value_that_the_specification_allows
+	right text x := [^\n]*o__split1
+	> solve x:tau != 0 && x < {always o1[t]:sbf = {a}:sbf}:tau
 
 # A side of |||, &&& or - says what the same formula says alone. With ||| F each
 # of these is the formula itself.

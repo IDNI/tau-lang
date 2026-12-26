@@ -3908,7 +3908,8 @@ static std::vector<tref> split_values(size_t type) {
  * A proper nonzero part of the nonzero value @p e over the streams it
  * already reads, or nothing (splitter()). For each output stream o of type
  * T of split_streams(e), in its order, and each value c of
- * split_values(T), in its order, the candidate is C = e & D with D the
+ * split_values(T), in its order, and then each constant of type T that e
+ * names, in the order written, the candidate is C = e & D with D the
  * literal `{ always o[t]:T = c }:tau` (over finite traces
  * `{ sometimes (o[t]:T = c && [t = 0]) }:tau`, the shape of the fresh
  * guard, temporal_split_guard_on). The first candidate with
@@ -3920,9 +3921,9 @@ static std::vector<tref> split_values(size_t type) {
  * fresh guard, is exact). When C != 0 and e & D' = 0, every program of e
  * writes c on o (at every step; at step 0 over finite traces): the other
  * values of o are disjoint from c there, so their candidates are 0 and are
- * skipped. Bound: split_streams_max streams, at most three values each, so
- * at most 12 candidates and 24 zero tests. Deterministic: the order is a
- * function of e alone.
+ * skipped. Bound: split_streams_max streams, at most three values each
+ * beside the constants that e names, and two zero tests for a candidate.
+ * Deterministic: the order is a function of e alone.
  *
  * A value that reads an uninterpreted constant: is_zero gives a verdict
  * only when the condition on the constant's value is T or F, so a decided
@@ -3949,8 +3950,18 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
 	using tau = tree<node>;
 	if ((zero_condition_depth > 0 || run_values_depth > 0)
 		&& element_reads_uconst<BAs...>(e)) return std::nullopt;
+	trefs named;
+	split_avoided<BAs...>(e, named);
 	for (const auto& [name, type] : split_streams<BAs...>(e)) {
-		for (tref c : split_values<BAs...>(type)) {
+		trefs values = split_values<BAs...>(type);
+		for (tref f : named)
+			for (tref c : tau::get(f).select_top(
+				is_child<node, tau::ba_constant>))
+					if (tau::get(c).get_ba_type() == type
+						&& std::ranges::none_of(values, [&](tref v) {
+							return tau::subtree_equals(v, c); }))
+								values.push_back(c);
+		for (tref c : values) {
 			const tau_ba<BAs...> d(temporal_split_guard_on<node>(
 				tau::build_bf_eq(build_out_var_at_t<node>(
 					tau::build_var_name(name), type), c)));
@@ -3978,10 +3989,11 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
  *
  * 1. Over the streams E reads (split_over_read_streams): the first
  *    candidate E & `{ always o[t]:T = c }:tau`, o an output E reads and c
- *    one of 0, 1 and T's own split of 1, that the algebra's zero tests show
- *    strictly between 0 and E. `{ always o1[t]:sbf != 0 }:tau` is split
- *    into its programs that write 1 on o1 (`= 0` gives 0, `= 1` a proper
- *    part). Candidate order and bound: there.
+ *    one of 0, 1, T's own split of 1 and the constants of type T that E
+ *    names, that the algebra's zero tests show strictly between 0 and E.
+ *    `{ always o1[t]:sbf != 0 }:tau` is split into its programs that write 1
+ *    on o1 (`= 0` gives 0, `= 1` a proper part). Candidate order and bound:
+ *    there.
  * 2. Otherwise (E fixes every output it reads, as `{ always o1[t]:sbf = 0
  *    }:tau` or `{ always o1[t]:bv[1] = i1[t]:bv[1] }:tau`, or reads none,
  *    as 1, or a test was undecided): `E & G` with the guard G =
