@@ -707,7 +707,7 @@ for iterating.
 `tau_tree<node_t>` is the central AST type. Key files:
 - `tau_tree.h` / `tau_tree.tmpl.h` — tree structure
 - `tau_tree_builders.h` — constructing trees
-- `steps.h` — the numbers of steps: the step a read asks for, how far a formula reads, what a time constraint says at a step, a formula moved in time
+- `steps.h` — the numbers of steps: the step a read asks for, how far a formula reads, what a time constraint says at a step, a formula moved in time. No other source takes the step of a read apart (`test_read_steps`)
 - `tau_tree_queries.tmpl.h` — querying/traversing trees
 - `tau_tree_printers.tmpl.h` — pretty-printing
 - `tau_tree_from_parser.tmpl.h` — parsing → tree conversion
