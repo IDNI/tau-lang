@@ -2120,9 +2120,17 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate(rr_.main->get());
 	}));
-	// Substitute function and recurrence relation definitions.
+	// Substitute function and recurrence relation definitions. A recursion ends
+	// where a call has no say, and a formula of which nothing is folded over finite
+	// traces does not tell: the writer of the text does.
+	auto expand = [&](tref fm) {
+		return finite && !tau::use_hooks && !rules->partial
+			? calls_written_out<node>(rr<node>(nso_rr.rec_relations,
+				tau::geth(fm)))
+			: expand_until_settled<node>(*rules, fm);
+	};
 	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
-		return expand_until_settled<node>(*rules, main);
+		return expand(main);
 	}));
 	// The fixpoint pass above saw only the calls written in the main
 	// formula. A call that a definition body brings in (`p(y) := h(y)` for
@@ -2145,7 +2153,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			if (again == new_main || !seen.insert(
 				expansion_state<node>(again)).second) break;
 			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
-				return expand_until_settled<node>(*rules, again);
+				return expand(again);
 			}));
 			seen.insert(expansion_state<node>(new_main));
 		}

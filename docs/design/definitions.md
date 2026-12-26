@@ -211,6 +211,8 @@ stores a formula, leaves a call that can come back to itself as it stands
 
 The rounds go from the outside in, and each writes out only what the round before brought in.
 The evaluation expands the same calls a second time, with folding (`expand_until_settled`).
+Over finite traces nothing may be folded where a call reads another step, until each comparison
+has its constraint. There the evaluation takes this text too.
 
 ## Which recurrences are allowed
 

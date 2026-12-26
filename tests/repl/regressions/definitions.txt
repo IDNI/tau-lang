@@ -2663,16 +2663,21 @@ read_before_step_0_in_an_argument_that_the_body_does_not_use
 # Over finite traces nothing is folded while a call that reads another step is written
 # out. The recursion ends at 0 all the same, and o1 = 0 keeps the rule.
 recursion_that_reads_back_over_finite_traces
-	open
 	flags --time-limit 10
 	right T
 	> set ltl-semantics finite
 	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
 	> sat G ([t > 0] -> p({2}:bv[4]))
 
+recursion_that_reads_back_a_1_over_finite_traces
+	flags --time-limit 10
+	right F
+	> set ltl-semantics finite
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat (G ([t > 0] -> p({2}:bv[4]))) && o1[0]:sbf = 1 && F [t = 1]
+
 # p({2}) calls p({2}) again and has no value.
 call_that_comes_back_to_itself_and_reads_back_over_finite_traces
-	open
 	flags --time-limit 10
 	right refused
 	right no time limit reached
