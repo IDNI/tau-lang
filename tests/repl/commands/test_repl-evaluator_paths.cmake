@@ -294,6 +294,191 @@ add_raw_repl_test(evaluator_paths-ltl_export_strategy_file_holds_every_part
 add_raw_repl_test(evaluator_paths-ltl_export_strategy_no_part_when_unrealizable
 	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(o2[t]:bv[1] > i1[t]:bv[1])' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
 	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# add_machine_test(<name> <spec> <lines>)
+#
+# The machine that decides <spec>, as `ltl-export-strategy hoa` shows it: its atoms,
+# its states and the edges of each stand in the order they were found, which is the
+# order of the program written from it. <lines> is a part of that text.
+function(add_machine_test name spec lines)
+	string(REGEX REPLACE "[][{}]" "." lines "${lines}")
+	string(REPLACE "\n" "\r?\n" lines "${lines}")
+	add_repl_test(evaluator_paths-machine_${name} "realizable ${spec}" "${lines}"
+		FLAGS --ltl-export-strategy hoa REQUIRES bv ltlsynt)
+endfunction()
+# An input compared with the constants and with its last value. The value the
+# output takes is a constant, the input itself or its last value.
+add_machine_test(sbf_window
+	"(always (([t = 0] -> o1[t]:sbf = i1[t]:sbf) && ([t > 0] -> o1[t]:sbf = i1[t-1]:sbf))) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:sbf = 0"
+tau-atom: "p1" "i1[t]:sbf = 1"
+tau-atom: "p2" "i1[t]:sbf = i1[t-1]:sbf"
+tau-atom: "p3" "o2[t]:bv[1] = 1"
+tau-atom: "p4" "o1[t]:sbf = 0"
+tau-atom: "p5" "o1[t]:sbf = 1"
+tau-atom: "p6" "o1[t]:sbf = i1[t]:sbf"
+tau-atom: "p7" "o2[t]:bv[1] = 0"
+tau-atom: "p8" "o1[t]:sbf = i1[t-1]:sbf"
+tau-before-start: "i1[-1]:sbf = 0"
+--BODY--
+State: 0
+[0&!1&2&3&4] 1
+[!0&1&!2&3&5] 2
+[!0&!1&!2&3&6] 3
+State: 1
+[0&!1&2&4&7] 1
+[!0&1&!2&4&7] 2
+[!0&!1&!2&4&7] 3
+State: 2
+[0&!1&!2&5&7] 1
+[!0&1&2&5&7] 2
+[!0&!1&!2&5&7] 3
+State: 3
+[0&!1&!2&7&8] 1
+[!0&1&!2&7&8] 2
+[!0&!1&2&7&8] 3
+[!0&!1&!2&7&8] 3
+--END--]=])
+# Of type tau, a 0 or 1 is taken from a stream that has it (o2 from o1) and is
+# written as a constant where none has (o1). Any other value of o1 is the
+# opposite of the input.
+add_machine_test(tau_partner
+	"(always (o1[t]:tau = i1[t]:tau' && o2[t]:tau = o1[t]:tau)) && (sometimes o3[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:tau = 0"
+tau-atom: "p1" "i1[t]:tau = 1"
+tau-atom: "p2" "o1[t]:tau = 1"
+tau-atom: "p3" "o2[t]:tau = o1[t]:tau"
+tau-atom: "p4" "o3[t]:bv[1] = 1"
+tau-atom: "p5" "o1[t]:tau = 0"
+tau-atom: "p6" "o1[t]:tau = i1[t]:tau'"
+tau-atom: "p7" "o3[t]:bv[1] = 0"
+--BODY--
+State: 0
+[0&!1&2&3&4] 1
+[!0&1&3&4&5] 1
+[!0&!1&3&4&6] 1
+State: 1
+[0&!1&2&3&7] 1
+[!0&1&3&5&7] 1
+[!0&!1&3&6&7] 1
+--END--]=])
+# A value unlike the constants and unlike the input.
+add_machine_test(sbf_new_value
+	"(always (o1[t]:sbf != i1[t]:sbf && o1[t]:sbf != 0 && o1[t]:sbf != 1)) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:sbf = 0"
+tau-atom: "p1" "i1[t]:sbf = 1"
+tau-atom: "p2" "o1[t]:sbf != 0"
+tau-atom: "p3" "o1[t]:sbf != 1"
+tau-atom: "p4" "o1[t]:sbf != i1[t]:sbf"
+tau-atom: "p5" "o2[t]:bv[1] = 1"
+tau-atom: "p6" "o2[t]:bv[1] = 0"
+--BODY--
+State: 0
+[0&!1&2&3&4&5] 1
+[!0&1&2&3&4&5] 1
+[!0&!1&2&3&4&5] 1
+State: 1
+[0&!1&2&3&4&6] 1
+[!0&1&2&3&4&6] 1
+[!0&!1&2&3&4&6] 1
+--END--]=])
+# Below, at and above the last value, which is 0 before step 0.
+add_machine_test(qlt_window
+	"(always (([t = 0] -> o1[t]:qlt = i1[t]:qlt) && ([t > 0] -> o1[t]:qlt = i1[t-1]:qlt))) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:qlt < i1[t-1]:qlt"
+tau-atom: "p1" "o1[t]:qlt = i1[t]:qlt"
+tau-atom: "p2" "i1[t]:qlt = i1[t-1]:qlt"
+tau-atom: "p3" "o1[t]:qlt = i1[t-1]:qlt"
+tau-atom: "p4" "i1[t-1]:qlt < i1[t]:qlt"
+tau-before-start: "i1[-1]:qlt = { 0 }:qlt"
+--BODY--
+State: 0
+[0&3] 1
+[1&4] 1
+[2&3] 1
+State: 1
+[0&4] 1
+[1&4] 1
+[2&4] 1
+--END--]=])
+# An output between two inputs: the lower bound stands before the upper one.
+add_machine_test(qlt_between
+	"(always (i1[t]:qlt < i2[t]:qlt -> o1[t]:qlt > i1[t]:qlt && o1[t]:qlt < i2[t]:qlt)) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i2[t]:qlt < i1[t]:qlt"
+tau-atom: "p1" "o1[t]:qlt < i2[t]:qlt"
+tau-atom: "p2" "i2[t]:qlt = i1[t]:qlt"
+tau-atom: "p3" "o1[t]:qlt < i1[t]:qlt"
+tau-atom: "p4" "i1[t]:qlt < i2[t]:qlt"
+tau-atom: "p5" "i1[t]:qlt < o1[t]:qlt"
+--BODY--
+State: 0
+[0&3] 0
+[1&4] 0
+[2&5&3] 0
+--END--]=])
+# The values of a small type one by one.
+add_machine_test(bv_values
+	"(always (o1[t]:bv[2] & i1[t]:bv[2] = 0 && o1[t]:bv[2] != 0 || i1[t]:bv[2] = {3}:bv[2])) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:bv[2] = 0"
+tau-atom: "p1" "i1[t]:bv[2] = { 1 }:bv[2]"
+tau-atom: "p2" "i1[t]:bv[2] = { 2 }:bv[2]"
+tau-atom: "p3" "i1[t]:bv[2] = 1"
+tau-atom: "p4" "o1[t]:bv[2] = { 2 }:bv[2]"
+tau-atom: "p5" "o2[t]:bv[1] = 1"
+tau-atom: "p6" "o1[t]:bv[2] = { 1 }:bv[2]"
+tau-atom: "p7" "o1[t]:bv[2] = 0"
+tau-atom: "p8" "o2[t]:bv[1] = 0"
+--BODY--
+State: 0
+[0&!1&!2&!3&4&5] 1
+[!0&1&!2&!3&4&5] 1
+[!0&!1&2&!3&5&6] 1
+[!0&!1&!2&3&5&7] 1
+State: 1
+[0&!1&!2&!3&4&8] 1
+[!0&1&!2&!3&4&8] 1
+[!0&!1&2&!3&6&8] 1
+[!0&!1&!2&3&7&8] 1
+--END--]=])
+# The bits of a wide type, split one after the other, 0 before 1.
+add_machine_test(bv_bits
+	"(always (o1[t]:bv[5] & {12}:bv[5] = i1[t]:bv[5] & {12}:bv[5])) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "i1[t]:bv[5] { 4 }:bv[5] != 0"
+tau-atom: "p1" "i1[t]:bv[5] { 8 }:bv[5] != 0"
+tau-atom: "p2" "o1[t]:bv[5] = 0"
+tau-atom: "p3" "o2[t]:bv[1] = 1"
+tau-atom: "p4" "o1[t]:bv[5] = { 8 }:bv[5]"
+tau-atom: "p5" "o1[t]:bv[5] = { 4 }:bv[5]"
+tau-atom: "p6" "o1[t]:bv[5] = { 12 }:bv[5]"
+tau-atom: "p7" "o2[t]:bv[1] = 0"
+--BODY--
+State: 0
+[!0&!1&2&3] 1
+[!0&1&3&4] 1
+[0&!1&3&5] 1
+[0&1&3&6] 1
+State: 1
+[!0&!1&2&7] 1
+[!0&1&4&7] 1
+[0&!1&5&7] 1
+[0&1&6&7] 1
+--END--]=])
+# An input read by the class it falls in.
+add_machine_test(sbf_class
+	"(always (o1[t]:bv[1] = 1 <-> (i1[t]:sbf & {X}:sbf = 0))) && (sometimes o2[t]:bv[1] = 1)"
+	[=[tau-atom: "p0" "!i1[t]:sbf { X }:sbf = 0"
+tau-atom: "p1" "i1[t]:sbf { X }:sbf = 0"
+tau-atom: "p2" "o1[t]:bv[1] = 0"
+tau-atom: "p3" "o2[t]:bv[1] = 1"
+tau-atom: "p4" "o1[t]:bv[1] = 1"
+tau-atom: "p5" "o2[t]:bv[1] = 0"
+--BODY--
+State: 0
+[0&!1&2&3] 1
+[!0&1&3&4] 1
+State: 1
+[0&!1&2&5] 1
+[!0&1&4&5] 1
+--END--]=])
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 	"${TAU_RUN} --benchmarks true -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)

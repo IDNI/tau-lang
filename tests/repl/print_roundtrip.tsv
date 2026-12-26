@@ -275,3 +275,19 @@ ok	w		all S:sbf x:sbf <= y & S & z <= 1	echo
 # A leading space after n would be a command, a comma another argument.
 ok	w		n & o1[0]:sbf = 0	echo
 ok	b	g(a:sbf):sbf := a.	g(fex x:sbf fex y:sbf x & y)	echo
+# A bit and a name both need their source width underneath a cast.
+ok	w		(bv[6]) 0:bv[3] = (bv[6]) x:bv[3]	echo
+ok	w		(bv[6]) 1:bv[3] = (bv[6]) y:bv[3]	echo
+ok	w	overflow off.	(bv[7]) (x:bv[3] + y:bv[3]) = { 8 }:bv[7]	echo
+# A count can be a numeral or an independently typed term.
+ok	w		x:int[5] >> { 2 } = y:int[5]	echo
+ok	w		x:int[5] << (y:bv[3] + { 1 }:bv[3]) = z:int[5]	echo
+# A member can meet another member inside a product or at its outer edge.
+ok	w		x.a:tau & y.b:tau & z = 0	echo
+ok	w		x.a:tau & (y.b:tau | z) = 0	echo
+# A conversion and a bit reinterpretation have different delimiters.
+ok	w		(f64) x:f32 = y:f64	echo
+ok	w		bits(x:f32) = y:bv[32]	echo
+ok	w		frombits(x:bv[32]):f32 = y:f32	echo
+# A minimum closes as a call even beside a conversion.
+ok	w		min((bv[5]) x:bv[3], y:bv[5]) = max(y:bv[5], z:bv[5])	echo

@@ -13,6 +13,27 @@ add_repl_test(print_cast_operand-echo_of_a_bit
 	"(bv[2])1:bv[1]!={1}" "%1: [(]bv\\[2\\][)] 1:bv\\[1\\] != [{] 1 [}]:bv\\[2\\]")
 add_repl_test(print_cast_operand-echo_of_a_variable
 	"(bv[16]) x:bv[8] = 0" "%1: [(]bv\\[16\\][)] x:bv\\[8\\] = 0")
+# The two operands infer their widths independently, even when their
+# cast targets agree.
+add_repl_test(print_cast_operand-bit_and_name
+	"(bv[6]) 1:bv[3] = (bv[6]) x:bv[3]"
+	"%1: [(]bv\\[6\\][)] 1:bv\\[3\\] = [(]bv\\[6\\][)] x:bv\\[3\\]" REQUIRES bv)
+# A cast between floats, a number read as the bits of one, and both beside a
+# minimum, each closed by as many parentheses as it opened.
+add_repl_test(print_cast_operand-between_floats
+	"(f64) x:f32 = y:f64" "%1: [(]f64[)] x:f32 = y[\r\n]" REQUIRES bv)
+add_repl_test(print_cast_operand-bits_as_a_float
+	"frombits(bits(x:f32) ^ y:bv[32]):f32 = z:f32"
+	"%1: frombits[(][(]bits[(]x:f32[)].y:bv\\[32\\][)][)]:f32 = z[\r\n]" REQUIRES bv)
+add_repl_test(print_cast_operand-minimum_and_conversion
+	"n min(x:f32, y:f32) = (f32) z:int[8]"
+	"%1: bits[(]min[(]x:f32, y:f32[)][)] = bits[(][(]f32[)] z:int\\[8\\][)][\r\n]"
+	REQUIRES bv)
+# Under overflow off the cast stands around the sum that the rule makes wider.
+add_repl_test(print_cast_operand-around_an_exact_sum
+	"overflow off. (bv[9]) ({ 300 }:bv[9] + y:bv[8]) = z:bv[9]"
+	"%1: [(]bv\\[9\\][)] [(][{] 300 [}]:bv\\[9\\][+]y:bv\\[8\\][)] = z[\r\n]"
+	REQUIRES bv)
 add_raw_repl_test(print_cast_operand-echo_reads_back
 	"c=$(${TAU_RUN} -e '(bv[16]) x:bv[8] = {256}:bv[16]' 2>&1 | grep '^%1' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat ex x ($c)\" 2>&1 | grep -E '^%|Incompatible'"
 	"text=[^~]*%1: F" FAIL_REGEX "%1: T|Incompatible" REQUIRES bv)

@@ -87,6 +87,16 @@ add_compile_same_test(compile_types-qlt_sometimes
 	"(always o1[t]:qlt = i1[t]:qlt) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt = {7}:qlt))."
 	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3"
 	KIND TABLE)
+# Copy the first point twice, then the second point. The current
+# input alone gives the wrong answer after the first step.
+add_compile_same_test(compile_types-qlt_previous_point
+	"(always (([t = 0] -> o1[t]:qlt = i1[t]:qlt) && ([t > 0] -> o1[t]:qlt = i1[t-1]:qlt))) && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "1/2~-3~2" EXPECT "o1[0] := 1/2~o1[1] := 1/2~o1[2] := -3")
+# The first two outputs are named values. The last is the complement
+# of a partner with no name in the specification.
+add_compile_same_test(compile_types-sbf_complement_partner
+	"(always o1[t]:sbf = i1[t]:sbf') && (sometimes o2[t]:bv[1] = 1)."
+	INPUT "0~1~X" EXPECT "o1[0] := 1~o1[1] := 0~o1[2] := X'")
 
 # str: a text, one with a quote and a backslash, and bytes that are no text
 add_compile_same_test(compile_types-str_echo
