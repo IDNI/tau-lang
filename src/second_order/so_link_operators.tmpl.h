@@ -83,29 +83,37 @@ bool is_operator_variable(tref v) {
 			|| t[0].get_string().ends_with(range_suffix));
 }
 
+namespace detail {
+
 template <NodeType node>
-bool is_operator_call(tref n) {
+const std::string* ref_symbol(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	if (!t.is(tau::ref) || !t.has_child() || !t[0].is(tau::sym)) return false;
-	const std::string& s = t[0].get_string();
-	return is_operator_name(s) || s == apply_in || s == apply_out
-		|| s == apply_step;
+	return t.is(tau::ref) && t.child_is(tau::sym) ? &t[0].get_string() : nullptr;
+}
+
+} // namespace detail
+
+template <NodeType node>
+bool is_operator_call(tref n) {
+	const auto* s = detail::ref_symbol<node>(n);
+	return s && (is_operator_name(*s) || *s == apply_in || *s == apply_out
+		|| *s == apply_step);
 }
 
 template <NodeType node>
 bool is_step_call(tref n) {
-	return is_operator_call<node>(n)
-		&& tree<node>::get(n)[0].get_string() == apply_step;
+	const auto* s = detail::ref_symbol<node>(n);
+	return s && *s == apply_step;
 }
 
 template <NodeType node>
 bool is_operator_atom(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.is(tau::wff) && t.child_is(tau::wff_ref)
-		&& is_operator_call<node>(t[0].first())
-		&& is_operator_name(tau::get(t[0].first())[0].get_string());
+	if (!t.is(tau::wff) || !t.child_is(tau::wff_ref)) return false;
+	const auto* s = detail::ref_symbol<node>(t[0].first());
+	return s && is_operator_name(*s);
 }
 
 template <NodeType node>
@@ -125,11 +133,9 @@ bool holds_operator_value(tref n) {
 
 template <NodeType node>
 trefs free_operators(tref n) {
-	using tau = tree<node>;
 	return detail::free_heads<node>(n, [](tref x) {
-		if (!is_operator_call<node>(x)) return false;
-		const auto& name = tau::get(x)[0].get_string();
-		return name == apply_in || name == apply_out;
+		const auto* s = detail::ref_symbol<node>(x);
+		return s && (*s == apply_in || *s == apply_out);
 	}, is_quantifier<node>);
 }
 
@@ -265,6 +271,11 @@ struct operator_syntax : function_syntax<node> {
 	/// The name that @p x applies, as in x(t), or that of a variable, or "".
 	static std::string used_name(tref x) {
 		return tau::get(x).is(tau::sym) ? tau::get(x).get_string() : name_of(x); }
+	static const std::string* term_symbol(tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::bf_ref)
+			? ref_symbol<node>(t[0].first()) : nullptr;
+	}
 
 	static tref rebuilt(tref n, const trefs& ch) {
 		const auto& t = tau::get(n);
@@ -697,15 +708,17 @@ struct axioms : operator_syntax<node> {
 		return s != "bf" && s != "int" && s != "float"
 			&& (s != "bv" || bits == 1);
 	}
-	/// The hemi of the block that is applied to the variable @p x in @p t, or "".
+	/// A hemi of the block and its one argument.
+	std::pair<const std::string*, tref> application(tref t) const {
+		const auto* h = base::term_symbol(t);
+		if (!h || !hemis.contains(*h)) return {};
+		const trefs args = call_arguments<node>(tau::get(t)[0].first());
+		if (args.size() != 1) return {};
+		return { h, args[0] };
+	}
 	std::string applied_to(tref t, const std::string& x) const {
-		const auto& b = tau::get(t);
-		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
-			|| !b[0].child_is(tau::ref) || !b[0][0].child_is(tau::sym)) return "";
-		const std::string name = b[0][0][0].get_string();
-		const trefs args = call_arguments<node>(b[0].first());
-		return hemis.contains(name) && args.size() == 1 && is_name(args[0], x)
-			? name : "";
+		auto [h, arg] = application(t);
+		return h && is_name(arg, x) ? *h : "";
 	}
 	static bool is_name(tref t, const std::string& x) {
 		const auto& b = tau::get(t);
@@ -761,18 +774,16 @@ struct axioms : operator_syntax<node> {
 			|| (order && !hemis.at(h).ordered)) return {};
 		return std::pair{ sentence{ g, h }, holds };
 	}
-	/// @p w with @p turn applied to the parts that it knows, where the names of
-	/// the block are not bound again.
-	tref replaced(tref w, const auto& turn) {
-		if (tref y = turn(w); y) return y;
+	/// Read the sentences in text order where the block's names are in scope.
+	void collect(tref w) {
+		if (auto s = read(w); s && std::ranges::find(found, s->first) == found.end())
+			found.push_back(s->first);
 		const auto& t = tau::get(w);
-		if (!t.has_child()) return w;
+		if (!t.has_child()) return;
 		typename decltype(hemis)::node_type hidden;
-		if (t.is(tau::wff_ex) || t.is(tau::wff_all))
-			hidden = hemis.extract(name_of(t.first()));
-		tref out = map_children<node>(w, [&](tref c) { return replaced(c, turn); });
+		if (is_quantifier<node>(w)) hidden = hemis.extract(name_of(t.first()));
+		for (tref c : t.children()) collect(c);
 		if (hidden) hemis.insert(std::move(hidden));
-		return out;
 	}
 	/// The hemis whose values make up that of @p h in the case @p holds, "" for
 	/// the identity.
@@ -788,29 +799,21 @@ struct axioms : operator_syntax<node> {
 		}
 		return out;
 	}
-	/// @p w in the case @p holds.
+	/// After apart no inner binder hides a name of the block.
 	tref in_case(tref w, const std::vector<bool>& holds) {
-		std::function<tref(tref)> turn = [&](tref x) -> tref {
-			if (auto s = read(x); s) {
-				const size_t i = static_cast<size_t>(
-					std::ranges::find(found, s->first) - found.begin());
-				return tau::get(tau::wff, tau::get(holds[i] == s->second
-					? tau::wff_t : tau::wff_f));
-			}
-			const auto& t = tau::get(x);
-			if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)
-				|| !t[0].child_is(tau::ref) || !t[0][0].child_is(tau::sym)
-				|| !hemis.contains(t[0][0][0].get_string())) return nullptr;
-			const trefs args = call_arguments<node>(t[0].first());
-			if (args.size() != 1) return nullptr;
-			tref arg = replaced(args[0], turn), all = nullptr;
-			for (const std::string& g : below(t[0][0][0].get_string(), holds)) {
-				tref y = g.empty() ? arg : base::call(g, { arg });
-				all = all ? term(tau::bf_or, all, y) : y;
-			}
-			return all;
-		};
-		return replaced(w, turn);
+		if (auto s = read(w)) {
+			const size_t i = static_cast<size_t>(std::ranges::find(found, s->first) - found.begin());
+			return tau::get(tau::wff, tau::get(holds[i] == s->second
+				? tau::wff_t : tau::wff_f));
+		}
+		auto [h, x] = application(w);
+		if (!h) return map_children<node>(w, [&](tref c) { return in_case(c, holds); });
+		tref arg = in_case(x, holds), all = nullptr;
+		for (const std::string& g : below(*h, holds)) {
+			tref y = g.empty() ? arg : base::call(g, { arg });
+			all = all ? term(tau::bf_or, all, y) : y;
+		}
+		return all;
 	}
 	/// @p w with another name for what is bound inside under the name of a hemi
 	/// of the block, whose calls are written there.
@@ -857,11 +860,7 @@ struct axioms : operator_syntax<node> {
 			w = tau::get(body).has_child() ? tau::get(body).first() : body;
 		}
 		if (hemis.empty()) return nullptr;
-		replaced(body, [&](tref x) -> tref {
-			if (auto s = read(x); s && std::ranges::find(found, s->first)
-				== found.end()) found.push_back(s->first);
-			return nullptr;
-		});
+		collect(body);
 		if (found.empty()) return nullptr;
 		body = apart(body);
 		const bool some = q == tau::wff_ex;
@@ -943,16 +942,14 @@ struct operator_linker : operator_syntax<node> {
 	}
 	/// The operator that the term @p n applies, or nullptr.
 	entry* applied(tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return nullptr;
-		const auto& r = tau::get(t[0].first());
-		if (!r.is(tau::ref) || !r.child_is(tau::sym)) return nullptr;
-		entry* e = lookup(r[0].get_string());
+		const auto* name = base::term_symbol(n);
+		entry* e = name ? lookup(*name) : nullptr;
 		return e && !e->kind.empty() ? e : nullptr;
 	}
-	bool applies(tref n) {
-		return tau::get(n).find_top([this](tref x) {
-			return tau::get(x).is(tau::op_call) || applied(x); }) != nullptr;
+	tref applies(tref n, const std::string* using_name = nullptr) {
+		return tau::get(n).find_top([&](tref x) {
+			return (tau::get(x).is(tau::op_call) || applied(x))
+				&& (!using_name || mentions(x, *using_name)); });
 	}
 	/// Does the definition called @p name, or one that it calls, have a temporal
 	/// operator? In a definition one that is not there yet counts as if it had,
@@ -1350,9 +1347,7 @@ struct operator_linker : operator_syntax<node> {
 		if (binds) {
 			const std::string x = name_of(c.first());
 			// the name of a value stands outside the term
-			if (tref y = tau::get(c.second()).find_top([&](tref y) {
-				return (tau::get(y).is(tau::op_call) || applied(y))
-					&& mentions(y, x); }); y) fail("the variable " + x + " of "
+			if (tref y = applies(c.second(), &x)) fail("the variable " + x + " of "
 				+ (c.is(tau::bf_fall) ? "fall" : "fex") + " stands in the "
 				"argument of an operator, in " + text(y) + ", which is not "
 				"supported yet");
@@ -1437,10 +1432,9 @@ struct operator_linker : operator_syntax<node> {
 		}
 		if (t.is(tau::type)) refuse_type(n);
 		bool entered = false;
-		if (t.is(tau::ref) && t.child_is(tau::sym) && over_time.empty() && applies(n)) {
-			const auto& name = t[0].get_string();
-			if (std::set<std::string> seen; !lookup(name)
-				&& has_temporal(name, seen)) entered = true, over_time = name;
+		if (const auto* name = ref_symbol<node>(n); name && over_time.empty() && applies(n)) {
+			if (std::set<std::string> seen; !lookup(*name) && has_temporal(*name, seen))
+				entered = true, over_time = *name;
 		}
 		const size_t from = values.size();
 		tref out = map_children<node>(n, [&](tref c) {
