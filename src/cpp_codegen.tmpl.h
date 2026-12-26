@@ -942,23 +942,22 @@ result<program_desc> build_program_desc(
 		for (size_t k = 0; k < labels.size(); ++k) {
 			auto& props = d.edges[s][k].witness_template_props;
 			if (props.size() < 2) continue;
-			auto read = hoa_label::read(labels[k].guard_label);
-			auto products = read
-				? hoa_label::sum_of_products(*read) : std::nullopt;
+			// edge_cubes already read this label. Each output of the
+			// view is positive and independent of the step counter.
+			const auto& label_text = labels[k].guard_label;
+			auto products = hoa_label::sum_of_products(*hoa_label::read(label_text));
 			if (!products || products->size() != 1) return r.with_error(
 				code::internal_error, "the label of an edge of the data "
-				"game's Mealy view is no conjunction",
-				{{label::value, labels[k].guard_label}});
-			std::map<std::string, size_t> place;
+				"game's Mealy view is no conjunction", {{label::value, label_text}});
+			// Take each name at its first literal, with the multiplicity
+			// of the normalized cube even when the label repeats a test.
+			std::multiset<std::string> pending;
+			for (auto& name : props) pending.insert(std::move(name));
+			props.clear();
 			for (const auto& l : products->front())
 				if (l.k == hoa_label::kind::ap && l.ap < sol.aut.aps.size())
-					place.emplace(sol.aut.aps[l.ap], place.size());
-			// every output atom of such a label is positive and none is
-			// relative to the step counter: the other two lists stay
-			std::ranges::stable_sort(props, {}, [&](const std::string& p) {
-				auto it = place.find(p);
-				return it == place.end() ? place.size() : it->second;
-			});
+					while (auto p = pending.extract(sol.aut.aps[l.ap]))
+						props.push_back(std::move(p.value()));
 		}
 	}
 	// A witness of a stream solved jointly is needed only on edges
