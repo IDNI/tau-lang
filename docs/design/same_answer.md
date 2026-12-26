@@ -97,10 +97,9 @@ the numbers of its terms go on counting from one question to the next.
   counter that has to stay. None that gives a name or an order did, and an assert in
   `fresh_name_scope` fails when a name is asked outside a scope. The addresses are at a random
   place already, by the operating system.
-- **Comparing two runs.** `test_integration-heuristics-bv_predicate_blasting` asks one question
-  before and after others and compares the trees. It finds what somebody thought of. Whether a memo
-  row, an address or a counter can matter has to be read in the code, and the check below is
-  for that.
+- **Comparing two runs.** Asking one question before and after others and comparing the answers
+  finds what somebody thought of. Whether a memo row, an address or a counter can matter has to
+  be read in the code, and the check below is for that.
 
 ## The check
 
