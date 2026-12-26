@@ -11929,7 +11929,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		LOG_DEBUG << "Nested temporal operators: the full temporal "
 			"algorithm revises";
 		TAU_TRY(tref rev, pointwise_revision_temporal<node>(
-			running, update, start_time, 0));
+			running, update, start_time));
 		if (!rev) return r.with_error(code::internal_error,
 			"temporal revision produced no formula");
 		if (tau::get(rev).equals_F())

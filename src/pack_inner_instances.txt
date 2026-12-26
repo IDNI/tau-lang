@@ -766,7 +766,6 @@ write_calls_out Bool
 write_calls_out bv_Bool
 write_calls_out bv_sbf
 write_calls_out sbf_Bool
-zero_constraint_holds Bool
 zero_nnf Bool
 zero_nnf bv_Bool
 zero_nnf bv_sbf

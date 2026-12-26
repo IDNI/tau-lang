@@ -412,9 +412,7 @@ An update written at step s holds from step s+1, which is its own step 0.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
 kept as a constant, so that a later step cannot change its mind. Every operand holds
-from the first step of the update, however far back it reads: the common start that a
-decision gives the operands (`delay_always_part`) would ask one of them for the steps
-before the update, where its output has no value, or one of another rule. The choice
+from the first step of the update, however far back it reads. The choice
 falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. Where every operand is a rule, the rule of
 the revision makes it, as above. The choice is made from the game of

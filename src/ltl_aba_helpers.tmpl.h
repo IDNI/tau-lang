@@ -1303,8 +1303,6 @@ static std::set<int_t> collect_time_guards(tref fm) {
 	return ks;
 }
 
-template <NodeType node>
-
 // The words a message gives for a formula of kind @p nt that has no
 // proposition in the skeleton: what the user writes, not the node name.
 template <NodeType node>

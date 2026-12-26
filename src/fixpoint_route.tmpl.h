@@ -3027,7 +3027,7 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 			"the game that follows these inputs is large";
 	}
 	if (v == fixpoint_verdict::unrealizable && counter_strategy_asked())
-		TAU_TRY_VOID(fr::tell_counter_strategy<node>(fm, 0, 0));
+		TAU_TRY_VOID(fr::tell_counter_strategy<node>(fm, 0));
 	if (v == fixpoint_verdict::realizable && strategy_export_asked()) {
 		if (strategy->view) fr::export_machines(r.report(),
 			{ fr::exported_strategy<node>(*strategy->view) });

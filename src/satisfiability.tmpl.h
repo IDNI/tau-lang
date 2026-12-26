@@ -4256,7 +4256,7 @@ result<bool> trace_check_sat(tref fm) {
 		if (simultaneous_trace_witness<node>(c))
 			return result<tref>{tree<node>::_T()};
 		return transform_to_execution<node>(trace_fixed_conjuncts<node>(c),
-			0, false, 0, continuation_use::verdict);
+			0, false, continuation_use::verdict);
 	}));
 	return r.with_value(sat);
 }
