@@ -1031,6 +1031,89 @@ constant_with_a_free_variable_in_a_call_without_a_definition
 	right text must be closed: y is a free variable
 	> { always foo(y:sbf) }:tau = 0
 
+# A constant is a specification, and a specification is closed. Whether its type is
+# written, and whether it stands in the formula, in an argument or in a body, says
+# nothing about that.
+open_constant_without_a_type_as_an_argument
+	right refused
+	right text must be closed: z is a free variable
+	> k(x) := x
+	> sat k({ G (o3[t] = z) }) = 0
+
+open_constant_without_a_type_as_an_argument_that_nothing_reads
+	right refused
+	right text must be closed: z is a free variable
+	> d(x) := o1[t]
+	> sat G (d({ G (o3[t] = z) }) = 0)
+
+open_constant_without_a_type_as_the_argument_of_a_predicate
+	right refused
+	right text must be closed: z is a free variable
+	> p(x) := o1[t] = 0
+	> sat G p({ G (o3[t] = z) })
+
+open_constant_without_a_type_in_a_body
+	right refused
+	right text must be closed: z is a free variable
+	> e() := { G (o3[t] = z) }
+	> sat e() = 0
+
+open_constants_without_a_type_compared
+	right refused
+	right text must be closed: z is a free variable
+	> k(x) := x
+	> valid k({ G (o3[t] = z) }) = k({ G (o3[t] = z) })
+
+open_constant_without_a_type_beside_T
+	right refused
+	right text must be closed: z is a free variable
+	> n ({ G (o3[t] = z) } = 0) || T
+
+open_constant_without_a_type_as_a_value_of_a_run
+	right refused
+	right text must be closed: z is a free variable
+	> run 2 steps G (o1[t] = { G (o3[t] = z) })
+
+open_constant_without_a_type_in_a_body_that_a_run_calls
+	right refused
+	right text must be closed: z is a free variable
+	> e() := { G (o3[t] = z) }
+	> run 2 steps G (o1[t] = e())
+
+# Nothing says what later is, so there is no value to play.
+constant_without_a_type_that_calls_no_definition_in_a_run
+	right refused
+	right text must be closed
+	> run 2 steps G (o1[t] = { G later() })
+
+open_constant_without_a_type_and_its_type_shown
+	right refused
+	right text must be closed: z is a free variable
+	> whatis { G (o3[t] = z) } = 0
+
+# These are closed. No program makes o3 0 and 1 at once, so the first is 0.
+closed_constant_without_a_type_as_an_argument
+	right T
+	> k(x) := x
+	> sat k({ G (o3[t]:sbf = 0) && G (o3[t]:sbf = 1) }) = 0
+
+constant_without_a_type_with_an_uninterpreted_constant_as_an_argument
+	right F
+	> k(x) := x
+	> sat k({ G (o3[t] = <:z>) }) = 0
+
+constant_without_a_type_in_a_body_calls_a_name_defined_later
+	right F
+	> e() := { G later() }
+	> later() := o3[t]:sbf = 0
+	> sat e() = 0
+
+# The formula does not call e.
+open_constant_in_a_definition_that_nothing_calls
+	right o1 0 0
+	> e() := { G (o3[t] = z) }
+	> run 2 steps G (o1[t]:sbf = 0)
+
 # p with p.a = 0 exists.
 predicate_named_neg_of_a_tuple
 	right T

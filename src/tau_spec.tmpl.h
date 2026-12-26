@@ -224,6 +224,14 @@ result<tref> tau_spec<node>::build() {
 		// definitions around them.
 		TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
 			defs.get_io_context(), defs.read_with ? session_relations_ : 0));
+		// The parse asked this of the constants with a written type only, and
+		// the folding below hides a comparison with an open one.
+		TAU_TRY(const bool open, has_open_tau_fm_in_constant<node>(spec));
+		if (open) {
+			errors_.push_back(std::string(messages::formula_has_semantic_error));
+			return r.with_error(code::type_error,
+				messages::formula_has_semantic_error);
+		}
 	}
 	if (unfolded_) {
 		spec = canonize_quantifier_ids<node>(spec);
