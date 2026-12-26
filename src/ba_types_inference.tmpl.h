@@ -597,19 +597,11 @@ template<NodeType node>
 result<size_t> get_inferred_type(tref n,	tref canonized,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
-	// TODO (LOW) I think this could be simplified
-	result<size_t> r;
-	if (has_ba_type<node>(n)) {
-		// We check that the type is compatible
-		auto current_type = get_effective_ba_type<node>(n);
-		auto inferred_type = types.at(canonized);
-		// a conflict has no value and no error, an invalid id an error
-		return unify<node>(current_type, inferred_type);
-	}
-	return r.with_value(
-		(types.at(canonized) == untyped_type_id<node>()) && options.use_defaults
-		? options.default_type.value_or(default_type_id<node>())
-		: types.at(canonized));
+	const size_t known = types.at(canonized);
+	if (has_ba_type<node>(n))
+		return unify<node>(get_effective_ba_type<node>(n), known);
+	return result<size_t>{}.with_value(options.use_defaults && known == untyped_type_id<node>()
+		? options.default_type.value_or(default_type_id<node>()) : known);
 }
 
 // Moves the error @p v holds, if it holds one, into @p error and returns
@@ -835,9 +827,8 @@ std::variant<tref, parse_error> quotient_as_constant(tref n, size_t type)
 // untyped id -- i.e. the node is about to be typed by default.
 template<NodeType node>
 bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
-	tref canonized = canonize<node>(n);
-	if (!types.contains(canonized)) return false;
-	return types.at(canonized) == untyped_type_id<node>();
+	auto it = types.find(canonize<node>(n));
+	return it != types.end() && it->second == untyped_type_id<node>();
 }
 
 // Rewraps a rec_relation classified as functional: retypes its
@@ -1003,9 +994,10 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 		else ch.push_back(c);
 	}
 
-	if (auto new_n = tau::get(tau::get(n).value, ch); new_n != n)
-		changes.insert_or_assign(n, new_n);
-	return (changes.find(n) != changes.end()) ? changes[n] : n;
+	if (auto rebuilt = tau::get(tau::get(n).value, ch); rebuilt != n)
+		return changes.insert_or_assign(n, rebuilt).first->second;
+	auto it = changes.find(n);
+	return it == changes.end() ? n : it->second;
 };
 
 // The retyping pass infer_ba_types runs when a scope's type information
@@ -1045,8 +1037,15 @@ std::variant<tref, inference_error, parse_error> update(
 
 	subtree_map<node, tref> changes;
 
-	std::optional<std::variant<inference_error, parse_error>> error = std::nullopt;
-	std::vector type_environment = {r};
+	using replacement = std::variant<tref, inference_error, parse_error>;
+	std::optional<replacement> error;
+	const bool log_defaults = options.use_defaults && logging::level() <= boost::log::trivial::debug;
+	trefs type_environment;
+	if (log_defaults) type_environment.push_back(r);
+	auto context = [&](tref n) {
+		return log_defaults && (is_atomic_fm<node>(n)
+			|| tau::get(n).is(tau::rec_relation) || tau::get(n).is(tau::ref));
+	};
 
 	// The snapshot without the names @p q binds, when it binds one.
 	auto without_bound_names = [&](tref q)
@@ -1074,15 +1073,12 @@ std::variant<tref, inference_error, parse_error> update(
 		return inner;
 	};
 
-	// Records the retyped leaf @p updated holds as the replacement of @p n,
-	// or the error it holds.
-	auto take_leaf = [&](tref n,
-			const std::variant<tref, inference_error, parse_error>& updated) {
-		if (take_error(error, updated)) return;
-		tref u = std::get<tref>(updated);
-		if (u != n) changes.insert_or_assign(n, u);
-		if (options.use_defaults && using_default_type<node>(n, types))
-			default_typing_message<node>(u, type_environment.back());
+	auto record = [&](tref n, replacement updated, bool leaf) {
+		if (auto u = std::get_if<tref>(&updated)) {
+			if (*u != n) changes.insert_or_assign(n, *u);
+			if (leaf && log_defaults && using_default_type<node>(n, types))
+				default_typing_message<node>(*u, type_environment.back());
+		} else error = std::move(updated);
 	};
 
 	// Only a closed term may give its type to its parent. The next
@@ -1118,26 +1114,17 @@ std::variant<tref, inference_error, parse_error> update(
 	};
 
 	auto f = [&](tref n) -> bool {
-		auto t = tau::get(n);
-
-		if (is_atomic_fm<node>(n)) type_environment.pop_back();
-		else if (t.is(tau::rec_relation)) type_environment.pop_back();
-		else if (t.is(tau::ref)) type_environment.pop_back();
-		// Do not pop the bf environment
-
-		size_t nt = t.get_type();
-
-		// return error if present
-		if (error.has_value()) return false;
-
+		if (context(n)) type_environment.pop_back();
+		if (error) return false;
+		const size_t nt = tau::get(n).get_type();
 		switch (nt) {
 			case tau::variable: case tau::ba_constant:
 			case tau::bf_t: case tau::bf_f: {
 				if (!to_be_updated.contains(nt) || is_processed<node>(n)) break;
 				// Only a written constant has text to read in its type.
-				take_leaf(n, nt == tau::ba_constant
+				record(n, nt == tau::ba_constant
 					? update_ba_constant<node>(resolver, n, types, options)
-					: update_tref<node>(resolver, n, types, options));
+					: update_tref<node>(resolver, n, types, options), true);
 				break;
 			}
 			case tau::bf_ref: {
@@ -1212,35 +1199,19 @@ std::variant<tref, inference_error, parse_error> update(
 		return !error;
 	};
 
-	// Solution to not printing the entire tau command tree for default typing
-	auto update_type_env = [&](tref n) {
+	auto enter = [&](tref n) {
 		if (error) return false;
-		if (auto inner = without_bound_names(n); inner) {
-			auto updated = update<node>(resolver, n, to_be_updated,
-				inner.value(), options);
-			if (take_error(error, updated)) return false;
-			if (tref u = std::get<tref>(updated); u != n)
-				changes.insert_or_assign(n, u);
+		if (auto inner = without_bound_names(n)) {
+			record(n, update<node>(resolver, n, to_be_updated, *inner, options), false);
 			return false;
 		}
-		const tau& n_t = tau::get(n);
-		if (is_atomic_fm<node>(n)) type_environment.push_back(n);
-		else if (n_t.is(tau::rec_relation)) type_environment.push_back(n);
-		else if (n_t.is(tau::ref)) type_environment.push_back(n);
-		// A single bf needs no push of its own: the environment is seeded
-		// with {r} and pushes/pops are balanced, so it is never empty.
+		if (context(n)) type_environment.push_back(n);
 		return true;
 	};
-	post_order<node>(r).search(f, update_type_env);
-	if (error) {
-		auto error_value = error.value();
-		if (std::holds_alternative<inference_error>(error_value))
-			return std::get<inference_error>(error_value);
-		if (std::holds_alternative<parse_error>(error_value))
-			return std::get<parse_error>(error_value);
-	}
-	bool root_changed = changes.find(r) != changes.end();
-	return root_changed ? changes[r] : r;
+	post_order<node>(r).search(f, enter);
+	if (error) return std::move(*error);
+	auto root = changes.find(r);
+	return root == changes.end() ? r : root->second;
 }
 
 // update() against the snapshot of @p resolver's current scope.
