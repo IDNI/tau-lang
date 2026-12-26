@@ -552,12 +552,10 @@ inline result<void> write_artifact(const std::filesystem::path& dir,
 	return r.with_value();
 }
 
-// Adds to @p said the lines a print of the warnings of @p rep writes, from its
-// node @p from on, each line once.
-inline void add_warnings(std::vector<std::string>& said, const report& rep,
-	size_t from = 0)
+// Keep each printed warning once, in report order.
+inline void add_warnings(std::vector<std::string>& said, const report& rep)
 {
-	for (size_t i = from; i < rep.nodes().size(); ++i)
+	for (size_t i = 0; i < rep.nodes().size(); ++i)
 		if (const auto& n = rep.nodes()[i];
 			!n.printed && diag::is_warning(n.tag))
 				if (std::string line = rep.format_message(i);
@@ -609,6 +607,12 @@ io_context<Node> without_files(const io_context<Node>& ctx) {
 	c.output_remaps.clear();
 	return c;
 }
+
+struct restore_flag {
+	bool& flag;
+	bool saved = flag;
+	~restore_flag() { flag = saved; }
+};
 
 // The machine of the strategy of the game that decides fm, for the program
 // of a spec `run` builds none for: the Mealy view of the data game's
@@ -725,10 +729,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// A compiled program set with hidden streams is played as `run` plays
 	// it: on the game skeleton of the default path, since the
 	// propositional shortcut gives no machine.
-	struct restore_synthesis {
-		bool outer;
-		~restore_synthesis() { ltl_propositional_synthesis = outer; }
-	} restore{ ltl_propositional_synthesis };
+	restore_flag restore{ ltl_propositional_synthesis };
 	if (hidden_streams) ltl_propositional_synthesis = false;
 	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
 		true, &unrealizable, true));
@@ -998,7 +999,6 @@ result<codegen_result> gen_spec(
 	// A program with a table does not read the spec. Keep the warnings
 	// a run gives at startup, in the order it gives them.
 	std::vector<std::string> warnings;
-	const size_t first_warning = r.report().nodes().size();
 	tref spec_tree = read.value();
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
@@ -1029,7 +1029,7 @@ result<codegen_result> gen_spec(
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
 	TAU_TRY(auto program, run_program<Node>::prepare(nso_rr));
 	const tref fm = program.formula->get();
-	compile_detail::add_warnings(warnings, r.report(), first_warning);
+	compile_detail::add_warnings(warnings, r.report());
 
 	// 2. Follow what `run` executes: make_interpreter chooses it, so a
 	// program and a run of the spec make the same moves. When the run
@@ -1042,7 +1042,6 @@ result<codegen_result> gen_spec(
 	// instead. When `run` builds no program, the program plays the machine
 	// of the strategy of the game that decides the spec (verdict_machine).
 	std::optional<ltl_aba_solution<Node>> sol;
-	bool solves_each_step = false;
 	// `run` builds no program, and sol is the machine of the strategy of
 	// the game that decides the spec (verdict_machine)
 	bool run_builds_none = false;
@@ -1055,75 +1054,65 @@ result<codegen_result> gen_spec(
 	result<std::vector<program_desc::chosen_constant>> constants(
 		std::vector<program_desc::chosen_constant>{});
 	auto* ctx = definitions<Node>::instance().get_io_context();
+	// A rejected table is a warning only when the embedded spec can play.
+	auto follow_run = [&](const char* why, report&& cand) {
+		auto sc = r.open(messages::rejected_candidate);
+		r.warning(verb + ": " + why + ", so the program follows `run`",
+			{{label::value, truncate_for_message(spec_src)}});
+		cand.demote_errors_to_warnings();
+		r.append(std::move(cand));
+	};
 	if (machine) {
 		auto played = compile_detail::bit_machine<Node>(spec_src);
 		if (played.has_value()) sol = std::move(played.value());
-		else {
-			auto sc = r.open("rejected candidate");
-			r.warning(verb + ": --machine: the spec has no bit machine "
-				"to play, so the program follows `run`",
-				{{label::value, truncate_for_message(spec_src)}});
-			report cand = std::move(played).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-		}
+		else follow_run("--machine: the spec has no bit machine to play",
+			std::move(played).report());
 	}
 	if (!sol) {
 		auto run_r = program.open(compile_detail::without_files(*ctx), nullptr);
 		if (run_r.has_value()) {
 			const auto& run = run_r.value();
 			compile_detail::add_warnings(warnings, run_r.report());
-			for (const auto& [var, _] : run.outputs)
-				if (!interpreter<Node>::is_excluded_output(var))
-					run_outputs.emplace_back(get_var_name<Node>(var),
-						run.ctx.type_of(var));
-			for (const auto& [var, _] : run.inputs)
-				run_inputs.emplace_back(get_var_name<Node>(var),
-					run.ctx.type_of(var));
-			// a run revises its spec with what the update stream u carries,
-			// and gives the spec to a reader of the input this: only a
-			// solving program has the spec
-			auto has_tau_stream = [](const auto& streams, const char* name) {
-				return std::ranges::any_of(streams, [&](const auto& s) {
-					return s.first == name && s.second
-						== get_ba_type_id<Node>(tau_type<Node>()); });
-			};
-			const bool revises = has_tau_stream(run_outputs, "u");
-			const bool reads_itself = has_tau_stream(run_inputs, "this");
-			// the edges of the table, one per cube of a guard
-			const size_t edges = run.cached_solution
-				? codegen_detail::table_edge_count(
-					run.cached_solution->aut) : 0;
-			const size_t max_edges = compile_max_table_edges;
-			const bool has_table = run.plays_data_game()
-				&& run.cached_solution && run.cached_solution->data_game;
-			if (has_table && !revises && !reads_itself && max_edges > 0
-				&& edges <= max_edges)
-			{
-				sol = *run.cached_solution;
-				run_unasked = run.last_unasked_step();
-				constants = compile_detail::constants_of_run<Node>(
-					run, written);
-			} else {
-				solves_each_step = true;
-				const char* why = revises
-					? "the spec revises itself through `u`"
-					: reads_itself
-					? "the spec reads itself through `this`"
-					: !has_table
-					? "the moves of `run` have no single Mealy machine "
-						"within the current bounds"
-					: max_edges == 0
-					? "compile-max-table-edges is 0"
-					: "the machine has more edges than compile-max-table-edges";
-				if (has_table) {
-					r.warning(verb + ": " + why + ", so the program "
-						"follows `run`",
-						{{label::value, std::to_string(edges)}});
-				} else {
-					r.warning(verb + ": the strategy has no table the program "
-						"can carry because " + why + ", so the program follows `run`");
+			// Only a solving program can give the spec to `this` or
+			// revise it through `u`. Check as we collect the run's streams.
+			auto collect = [&](const auto& streams, bool input) {
+				bool needs_spec = false;
+				auto& list = input ? run_inputs : run_outputs;
+				for (const auto& [var, _] : streams) {
+					if (!input && interpreter<Node>::is_excluded_output(var)) continue;
+					const auto& [name, type] = list.emplace_back(
+						get_var_name<Node>(var), run.ctx.type_of(var));
+					if (name == (input ? "this" : "u")
+						&& type == get_ba_type_id<Node>(tau_type<Node>()))
+						needs_spec = true;
 				}
+				return needs_spec;
+			};
+			const bool revises = collect(run.outputs, false);
+			const bool reads_itself = collect(run.inputs, true);
+			const auto& cached = run.cached_solution;
+			const bool table = run.plays_data_game() && cached && cached->data_game;
+			// Only a candidate table needs a count, one edge per guard cube.
+			const size_t edges = table
+				? codegen_detail::table_edge_count(cached->aut) : 0;
+			const char* why = revises ? "the spec revises itself through `u`"
+				: reads_itself ? "the spec reads itself through `this`"
+				: !table ? "the moves of `run` have no single Mealy machine "
+					"within the current bounds"
+				: !compile_max_table_edges ? "compile-max-table-edges is 0"
+				: edges > compile_max_table_edges
+					? "the machine has more edges than compile-max-table-edges"
+				: nullptr;
+			if (!why) {
+				sol = *cached;
+				run_unasked = run.last_unasked_step();
+				constants = compile_detail::constants_of_run<Node>(run, written);
+			} else if (table) {
+				r.warning(verb + ": " + why + ", so the program follows `run`",
+					{{label::value, std::to_string(edges)}});
+			} else {
+				r.warning(verb + ": the strategy has no table the program "
+					"can carry because " + why + ", so the program follows `run`");
 			}
 			r.merge(std::move(run_r));
 		} else {
@@ -1167,23 +1156,11 @@ result<codegen_result> gen_spec(
 					std::move(played).report());
 				// the verdict `realizable` gives, without its decision
 				// output
-				auto real = [&] {
-					struct quiet_decision {
-						bool saved = std::exchange(
-							ltl_decision_output_on, false);
-						~quiet_decision() {
-							ltl_decision_output_on = saved;
-						}
-					} quiet;
-					return api<Node>::decide_realizable(fm);
-				}();
-				if (!real.has_value()) {
-					r.merge(std::move(real));
-					return close_without_verdict(r, verb + ": ");
-				}
-				const bool realizable = real.value();
-				r.merge(std::move(real));
-				if (!realizable) return r.with_error(code::unsat,
+				compile_detail::restore_flag restore{ ltl_decision_output_on };
+				ltl_decision_output_on = false;
+				auto real = r.merge_take(api<Node>::decide_realizable(fm));
+				if (!real) return close_without_verdict(r, verb + ": ");
+				if (!*real) return r.with_error(code::unsat,
 					verb + ": spec is UNREALIZABLE");
 				return r.with_error(code::unsupported_operation,
 					verb + ": the spec is realizable, but neither `run` nor "
@@ -1193,45 +1170,29 @@ result<codegen_result> gen_spec(
 		}
 	}
 
-	// 3. Build the program_desc of the strategy via the one data-driven
-	// emit path (build_program_desc picks flag-only vs witness-bearing
-	// itself; this wraps that choice rather than repeating it). A
-	// synthesis-time refusal (PWR x witness, or a witness owner that
-	// declines) surfaces here as a compile error, not a crash.
+	// 3. Only a solution whose table and constants can both be written
+	// survives. Without one the program runs the embedded spec.
 	program_desc d;
 	if (sol) {
-		const std::string class_name = "tau_program";
-		auto table = build_program_desc<Node>(*sol, class_name, false, ctx);
+		auto table = build_program_desc<Node>(*sol, "tau_program", false, ctx);
 		if (table.has_value() && !constants.has_value()) table
 			= result<program_desc>(std::move(constants).report());
 		if (table.has_value()) {
 			d = r.merge_take(std::move(table)).value();
 			d.constants = std::move(constants.value());
-		}
-		else if (run_builds_none) {
+		} else if (!run_builds_none && report_has_code(table.report(),
+			code::unsupported_operation)) {
+			// An algebra may have a value it cannot write in C++.
+			follow_run("the strategy has no table the program can carry",
+				std::move(table).report());
+			sol.reset();
+		} else {
 			r.merge(std::move(table));
+			if (!run_builds_none) return r;
 			return r.with_error(code::unsupported_operation, verb + ": "
 				"`run` builds no program for the spec, and the machine of "
 				"the strategy of the game that decides it has no table a "
 				"program can carry (see above), so no program was built");
-		} else if (report_has_code(table.report(),
-			code::unsupported_operation))
-		{
-			// The table cannot be written (an atom holds a constant its
-			// algebra cannot write in C++): the program solves each
-			// step, as `run` does.
-			auto sc = r.open(messages::rejected_candidate);
-			r.warning(verb + ": the strategy has no table the program "
-				"can carry, so the program follows `run`",
-				{{label::value, truncate_for_message(spec_src)}});
-			report cand = std::move(table).report();
-			cand.demote_errors_to_warnings();
-			r.append(std::move(cand));
-			sol.reset();
-			solves_each_step = true;
-		} else {
-			r.merge(std::move(table));
-			return r;
 		}
 	}
 	d.spec_src = spec_src;
@@ -1278,7 +1239,7 @@ result<codegen_result> gen_spec(
 		+ ": " + ec.message());
 
 	TAU_TRY_VOID(compile_detail::write_artifact(bdir, verb, exe_name, d,
-		solves_each_step, warnings));
+		!sol, warnings));
 	return r.with_assert_check_value(codegen_result{ bdir.string() });
 }
 
