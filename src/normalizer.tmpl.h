@@ -1387,9 +1387,9 @@ result<tref> normalize_universal_closure(tref fm) {
 	return normalize_parameter_closure<node>(fm, true);
 }
 
-/** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
-template <NodeType node>
-result<bool> is_non_temp_nso_satisfiable(tref n) {
+template <NodeType node, bool sat>
+result<bool> decide_existential_closure(tref n) {
+	constexpr auto who = sat ? "is_non_temp_nso_satisfiable" : "is_non_temp_nso_unsat";
 	using tau = tree<node>;
 	result<bool> r;
 	if (!n) {
@@ -1400,8 +1400,8 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 	DBG(assert(!fm.find_top(is<node, tau::wff_always>));)
 	DBG(assert(!fm.find_top(is<node, tau::wff_sometimes>));)
 
-	LOG_TRACE << "is_non_temp_nso_satisfiable/n: " << LOG_FM(n);
-	auto lean = lean_capture_conjunction_sat<node>(n);
+	LOG_TRACE << who << "/n: " << LOG_FM(n);
+	const auto lean = sat ? lean_capture_conjunction_sat<node>(n) : std::nullopt;
 	if (lean && !lean_decide_crosscheck_param) {
 		LOG_DEBUG << "Decided by the capture conjunction shortcut, "
 			"satisfiable: " << LOG_VAL(*lean);
@@ -1416,53 +1416,35 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
-	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized)) {
+	if (!check_decided<node>(who, normalized)) {
 		// a call left undecided has no definition (refuse_unresolved_calls)
 		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
 		TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
 		return r.with_error(undecided_code<node>(normalized),
-			undecided_message<node>("satisfiability", normalized));
+			undecided_message<node>(sat ? "satisfiability" : "unsatisfiability", normalized));
 	}
 
-	bool full = tau::get(normalized).equals_T();
+	const bool full = sat ? tau::get(normalized).equals_T() : tau::get(normalized).equals_F();
 	if (lean && *lean != full) {
 		return r.with_error(code::internal_error,
 			"the lean capture-conjunction shortcut disagreed with "
 			"the full normalization",
 			{{label::value, truncate_for_message(fm.to_str())}});
 	}
-	LOG_TRACE << "is_non_temp_nso_satisfiable/full: " << LOG_VAL(full);
+	LOG_TRACE << who << (sat ? "/full: " : "/result: ") << LOG_VAL(full);
 	return r.with_assert_check_value(full);
+}
+
+/** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
+template <NodeType node>
+result<bool> is_non_temp_nso_satisfiable(tref n) {
+	return decide_existential_closure<node, true>(n);
 }
 
 /** @internal @copydoc is_non_temp_nso_unsat @endinternal */
 template <NodeType node>
 result<bool> is_non_temp_nso_unsat(tref n) {
-	result<bool> r;
-	using tau = tree<node>;
-	if (!n) {
-		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-	}
-	DBG(assert(!tau::get(n).find_top(is<node, tau::wff_always>));)
-	DBG(assert(!tau::get(n).find_top(is<node, tau::wff_sometimes>));)
-
-	LOG_TRACE << "is_non_temp_nso_unsat/n: " << LOG_FM(n);
-	TAU_TRY_OR(tref normalized,
-		normalize_existential_closure<node>(n),
-		code::internal_error, "non-temporal normalization failed");
-	if (merge_constant_failure<node>(normalized, r))
-		return pass_on_no_verdict(r);
-	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
-	if (!check_decided<node>("is_non_temp_nso_unsat", normalized)) {
-		// a call left undecided has no definition (refuse_unresolved_calls)
-		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
-		TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
-		return r.with_error(undecided_code<node>(normalized),
-			undecided_message<node>("unsatisfiability", normalized));
-	}
-	LOG_TRACE << "is_non_temp_nso_unsat/result: "
-		<< LOG_VAL(tau::get(normalized).equals_F());
-	return r.with_assert_check_value(tau::get(normalized).equals_F());
+	return decide_existential_closure<node, false>(n);
 }
 
 // Defined with is_nso_impl below.
