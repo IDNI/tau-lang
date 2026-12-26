@@ -785,13 +785,19 @@
 > sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf
 = T
 
-> sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))
++ sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))
 = T
 
-> n ex f:sbf f(0) = a
-~ Write its number of arguments: f:sbf[n]
++ valid a:sbf(0) = a(0, {x2}:sbf)
+= T
 
-> sat always ex f:sbf f(0) = o1[t]
+> realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)
+= F
+
+> realizable always ex f:sbf f(i1[t]:sbf) = o1[t]:sbf
+= T
+
++ sat always ex f:sbf f(0) = o1[t]
 = T
 
 [ex and all beside fex and fall]
@@ -886,13 +892,24 @@
 + solve --min (f(0):sbf = 1 && f(1) = 0)
 ~ solve takes --min and --max only without functions
 
-+ sat ex f always f(o1[t]:sbf) = 1
-~ the quantifier over the function f holds a temporal operator: one function for all time steps is not supported yet. A function chosen at each step is written under the operator, as in always (ex f ...)
+[One function for all steps]
+
+> realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = o1[t]:sbf
+= T
+
+> realizable ex b0:sbf ex b1:sbf always (i1[t]:sbf b1 | i1[t]' b0) = o1[t]:sbf
+= T
+
++ realizable ex f:bf<sbf>[1->1] always (f(i1[t]:sbf) = o1[t]:sbf && o1[t] != i1[t])
+= T
+
++ realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf
+= F
+
++ sat always ex f:bf<sbf>[1->1] f(o1[t]) = 1
+= T
 
 [What is not supported]
-
-> sat always ex f:bf<sbf>[1->1] f(o1[t]) = 1
-= T
 
 + sat ex f:bf<qlt>[1->1] f(0) = 0
 ~ ex and all over functions need a Boolean algebra: :qlt is none

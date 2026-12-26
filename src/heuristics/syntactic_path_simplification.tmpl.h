@@ -419,6 +419,15 @@ std::optional<range_source> range_source_of(tref key,
 {
 	using namespace literal_key_detail;
 	if (handle) *handle = key;
+	if (auto t = time_bound_of<node>(key)) {
+		if (handle) *handle = t->clock;
+		if (!value) return std::nullopt;
+		// The clock is its own handle, distinct from every BA term.
+		// Its cuts compare as unsigned words, without a BA type.
+		const bool upper = t->upper == *value;
+		return range_source{ t->clock, 0, true, upper,
+			{ { modular_word(64, t->cut), nullptr }, upper } };
+	}
 	const auto a = constant_atom_of<node>(key);
 	if (!a) return std::nullopt;
 	const bool equal = a->shape == constant_atom::equal;
@@ -458,11 +467,7 @@ bool tighter(size_t type, bool upper, const order_bound& a,
 	const order_bound& b)
 {
 	const auto c = literal_key_detail::compare<node>(type, a.at, b.at);
-	if (!c) return false;
-	// The smaller upper, the larger lower, strict first at an equal
-	// constant.
-	const int d = upper ? -*c : *c;
-	return d > 0 || (d == 0 && a.strict && !b.strict);
+	return c && tighter(upper, *c <=> 0, a.strict && !b.strict);
 }
 
 template <NodeType node>
@@ -471,27 +476,31 @@ bool range_crosses(size_t type, const order_bound& upper,
 {
 	const auto c = literal_key_detail::compare<node>(type, upper.at,
 		lower.at);
-	return c && (*c < 0 || (*c == 0 && (upper.strict || lower.strict)));
+	return c && range_crosses(*c <=> 0, upper.strict || lower.strict);
 }
 
 template <NodeType node, typename F>
 std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find) {
 	using namespace literal_key_detail;
 	const auto a = constant_atom_of<node>(key);
-	if (!a) return std::nullopt;
+	const auto time = a ? std::nullopt : time_bound_of<node>(key);
+	if (!a && !time) return std::nullopt;
 	const std::optional<term_range<const order_bound*>> r =
-		find(range_term<node>(*a, backed_terms));
+		find(time ? time->clock : range_term<node>(*a, backed_terms));
 	if (!r || (!r->upper && !r->lower)) return std::nullopt;
 	std::optional<range_point> k;
-	bool top = false;
-	if (a->shape == constant_atom::equal) {
+	bool flipped = false;
+	if (time) {
+		k = range_point{ modular_word(64, time->cut), nullptr };
+		flipped = !time->upper; // t >= cut is !(t < cut)
+	} else if (a->shape == constant_atom::equal) {
 		const auto t = boundary_top<node>(*a, r->type);
 		if (!t) return std::nullopt;
-		top = *t;
-		k = range_point{ boundary_word<node>(r->type, top), nullptr };
+		flipped = *t;
+		k = range_point{ boundary_word<node>(r->type, flipped), nullptr };
 	} else k = range_point_of<node>(r->type, r->words, a->constant);
 	if (!k) return std::nullopt;
-	const bool below = a->shape != constant_atom::above;
+	const bool below = time || a->shape != constant_atom::above;
 	// t < k: T when h < k, or h = k strict; F when k ≤ l.
 	// k < t: T when k < l, or k = l strict; F when h ≤ k.
 	const order_bound* near_by = below ? r->upper : r->lower;
@@ -499,12 +508,12 @@ std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find) {
 	if (near_by) {
 		const auto c = below ? compare<node>(r->type, near_by->at, *k)
 			: compare<node>(r->type, *k, near_by->at);
-		if (c && (*c < 0 || (*c == 0 && near_by->strict))) return !top;
+		if (c && (*c < 0 || (*c == 0 && near_by->strict))) return !flipped;
 	}
 	if (far_off) {
 		const auto c = below ? compare<node>(r->type, *k, far_off->at)
 			: compare<node>(r->type, far_off->at, *k);
-		if (c && *c <= 0) return top;
+		if (c && *c <= 0) return flipped;
 	}
 	return std::nullopt;
 }

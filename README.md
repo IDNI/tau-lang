@@ -3552,14 +3552,22 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 | `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
 | `sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf` | `T` |
 
-This needs a formula without free variables; beside them it is not decided yet.
-`ex f:sbf f(0) = a` says of `a` that it does not have the letter `x1`, which is
-`a(0) = a(1)`: `sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))` is `T`, but Tau
-does not give that formula itself. `solve` gives values and no formula, so there free
-variables are allowed. With streams, `sat` answers when the formula reads output
-streams only, all at the current step: `sat always ex f:sbf f(0) = o1[t]` is `T`.
-Most other formulas with streams are refused, such as those that read `o1[t-1]`.
-`sbf[n]` and `bf<sbf>[n->1]` have no such restrictions.
+For a free element, write the type on the first application, as in
+`a:sbf(0) = a(1)`. This asks whether replacing `x1` by 0 and by 1 gives the
+same value. You can use the answer of `qelim` as a formula. When two
+conditions on a free element supply different numbers of arguments,
+the remaining letters keep their values. For example, `a:sbf(0)` has the
+same value as `a:sbf(0, {x2}:sbf)`.
+
+| Command | Condition or answer |
+|---|---|
+| `qelim ex f:sbf f(0) = a` | `a:sbf(0) = a(1)` |
+| `qelim ex f:sbf (f(0) = a && f(1) = b)` | `a:sbf(0) = a(1) && b:sbf(0) = b(1)` |
+| `realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)` | `F` |
+| `realizable always ex f:sbf f(i1[t]:sbf) = o1[t]:sbf` | `T` |
+
+A stream can carry any element of its algebra. In the third row the input
+can carry `{x1}:sbf`. In the last row the output can copy the input.
 
 ### `ex` and `all` beside `fex` and `fall`
 
@@ -3667,29 +3675,33 @@ which `x1`, `x2`, ... are the arguments.
 
 The options `--min` and `--max` are not available with functions.
 
+### One function for all steps
+
+`ex f always` chooses the function once. In `always ex f` the choice can
+depend on the step. For a function of one argument over `sbf`, choosing it
+once means choosing two elements once, its values at 0 and 1.
+
+```
+realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = o1[t]:sbf
+realizable ex b0:sbf ex b1:sbf always (i1[t]:sbf b1 | i1[t]' b0) = o1[t]:sbf
+```
+
+Both answers are `T`. Requiring `o1[t] != i1[t]` as well still gives `T`
+with the complement. Replacing the output by a second input gives `F`,
+since the inputs can have any values independently.
+
 ### What is not supported
 
-These are refused with a message:
-
-* one function for all steps, as in `ex f always ...`. A function can be chosen
-at each step, as in `always ex f:bf<sbf>[1->1] f(o1[t]) = 1`,
-* streams whose values are functions, and functions passed to definitions,
-* more than 16 arguments, those of the values included when these are functions: a
-function is given by its values at the 2^n tuples of 0 and 1,
-* functions over a type that is no Boolean algebra, such as `qlt`,
-* an applied variable of type `sbf` without a number in a formula with free
-variables outside of `solve`, or with streams, except in `sat` when only output
-streams are read, all at the current step.
-
-What is refused depends on these features alone. When formulas are accepted, so
-are their negation, conjunction and disjunction. A hard formula is not refused,
-but it can take long.
+The arguments and results must belong to a Boolean algebra. Tau refuses
+streams whose values are functions and functions passed to definitions.
 
 ### How it is decided
 
 A quantifier over functions is always replaced by a condition on elements, so
 nothing is approximated. In the worst case the condition ranges over the 2^k
-values at 0 and 1. Tau first looks for shorter ways:
+values at 0 and 1. There is no fixed upper bound on the number of arguments.
+A call at a tuple of zeros and ones needs just one of those values. Tau first
+looks for shorter ways:
 
 * functions that occur in one equation or under one block of quantifiers are
 removed by naming their values, without writing out all 2^k of them,
@@ -3844,8 +3856,6 @@ definition of `p` has a temporal operator, since a call stands for its definitio
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
-* an operator of another kind between functions with more than 16 arguments together,
-except a `hom` from `sbf[k]` to `sbf[m]`,
 * streams of operators, operators passed to definitions, and operators in definitions
 of recurrences,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,

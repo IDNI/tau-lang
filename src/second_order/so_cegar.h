@@ -63,7 +63,7 @@
  * leaf or an opaque atom; a function variable used as an element (as `tk::var`;
  * the elimination rewrites such uses into applications first); an
  * application whose number of arguments differs from the arity; a variable
- * bound nowhere (the sentence is not closed); arity above 20.
+ * bound nowhere (the sentence is not closed).
  *
  * CaDiCaL (MIT) is the copy built into the cvc5 library; its header is
  * external/cadical/cadical.hpp at the same release. A build without that
@@ -386,8 +386,6 @@ private:
 
 /// The translation of the sentence into blocks of inputs and an AIG matrix.
 struct translator {
-	static constexpr unsigned max_arity = 20;
-
 	translator(ir& i, aig& a, unsigned m) : I(i), A(a), m(m) {}
 
 	ir& I;
@@ -418,8 +416,15 @@ private:
 		const var_info& vi = I.vars[v];
 		size_t n = m;
 		if (vi.fn) {
-			if (vi.arity > max_arity) { fail = true; return; }
-			n = (size_t(1) << vi.arity) * (vi.bool_coeffs ? 1 : m);
+			// Each input costs one unit, even before the first gate.
+			n = vi.bool_coeffs ? 1 : m;
+			for (unsigned i = 0; i < vi.arity; ++i) {
+				if (n > A.B.left / 2 || n > SIZE_MAX / 2) {
+					fail = true;
+					return;
+				}
+				n *= 2;
+			}
 		}
 		binding b;
 		b.serial = ++serials;

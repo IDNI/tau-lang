@@ -106,3 +106,16 @@ add_test(NAME "test_repl-regression-the_checker_tells_right_from_wrong"
 	COMMAND "${CMAKE_COMMAND}" -DSELFTEST=1 -P "${_rg_checker}")
 set_tests_properties("test_repl-regression-the_checker_tells_right_from_wrong"
 	PROPERTIES FAIL_REGULAR_EXPRESSION "CMake Error" LABELS regression)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND TARGET ${TAU_EXECUTABLE_NAME}
+		AND NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING
+		AND bv IN_LIST TAU_PACK_BA_IDS)
+	add_test(NAME test_repl-time_bounds_independent
+		COMMAND "${Python3_EXECUTABLE}" -I
+			"${CMAKE_CURRENT_LIST_DIR}/../regressions/time_bounds.py"
+			"$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>")
+	set_tests_properties(test_repl-time_bounds_independent PROPERTIES
+		LABELS "regression;browser_skip")
+	tau_repl_measure_case(test_repl-time_bounds_independent)
+endif()

@@ -161,6 +161,68 @@ tref get_hook<node>::wff(const node& v, const tref* ch, size_t len, tref r) {
 	}
 }
 
+// A conjunction needs its bounds true together, a disjunction needs
+// them false together to fail. Keep the tightest side of each clock's
+// range in its original spelling. Only open the join being built: even
+// a bound on the same clock under a temporal operator is another step.
+template <NodeType node>
+static tref join_time_bounds(tref lhs, tref rhs, bool conj) {
+	using tau = tree<node>;
+	const auto join = conj ? tau::wff_and : tau::wff_or;
+	// A link of the chain can stand beside many other operands.
+	// Remember whether it contributes a bound so two ordinary joins
+	// need no flattening. The cache key includes the connective.
+	auto has_bound = [join](auto& self, tref n) -> bool {
+		const auto& t = tau::get(n);
+		if (!t.child_is(join)) return t.child_is(tau::constraint);
+#ifdef TAU_CACHE
+		return cached<node, bool>(n, [&] {
+			return self(self, t[0].first()) || self(self, t[0].second());
+		});
+#else
+		// Without memoization leave the spine to the iterative get_leaves.
+		(void)self;
+		return true;
+#endif
+	};
+	// Ask both as they are built, so the next link has both answers
+	// cached whether the chain grows to the left or to the right.
+	const bool left = has_bound(has_bound, lhs);
+	const bool right = has_bound(has_bound, rhs);
+	if (!left || !right) return nullptr;
+
+	trefs parts;
+	get_leaves<node>(lhs, join, parts);
+	get_leaves<node>(rhs, join, parts);
+	struct side { uint64_t cut; size_t pos; };
+	subtree_map<node, std::array<std::optional<side>, 2>> ranges;
+	bool changed = false;
+	for (size_t i = 0; i < parts.size(); ++i) {
+		const auto t = time_bound_of<node>(parts[i]);
+		if (!t) continue;
+		const bool upper = t->upper == conj;
+		auto& range = ranges[t->clock];
+		auto& same = range[upper];
+		if (same) {
+			changed = true;
+			if (!tighter(upper, t->cut <=> same->cut)) {
+				parts[i] = nullptr;
+				continue;
+			}
+			parts[same->pos] = nullptr;
+		}
+		same = side{ t->cut, i };
+		if (range[0] && range[1]) {
+			const auto lo = range[0]->cut, hi = range[1]->cut;
+			if (range_crosses(hi <=> lo, true))
+				return conj ? tau::_F() : tau::_T();
+		}
+	}
+	if (!changed) return nullptr;
+	std::erase(parts, nullptr);
+	return conj ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
+}
+
 /** @internal @copydoc get_hook::wff_and @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) {
@@ -215,6 +277,8 @@ tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) 
 	}
 	//RULE(BF_EQ_AND_SIMPLIFY_0, "$X != 0 && $X = 0 ::= F.")
 	//RULE(BF_EQ_AND_SIMPLIFY_1, "$X = 0 && $X != 0 ::= F.")
+	if (tref folded = join_time_bounds<node>(lhs, rhs, true))
+		return tau::get(folded, r);
 	return tau::get_raw(v, ch, len, r);
 }
 
@@ -272,6 +336,8 @@ tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
 	}
 	//RULE(BF_EQ_OR_SIMPLIFY_0, "$X != 0 || $X = 0 ::= T.")
 	//RULE(BF_EQ_OR_SIMPLIFY_1, "$X = 0 || $X != 0 ::= T.")
+	if (tref folded = join_time_bounds<node>(lhs, rhs, false))
+		return tau::get(folded, r);
 	return tau::get_raw(v, ch, len, r);
 }
 
