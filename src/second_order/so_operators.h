@@ -378,7 +378,7 @@ private:
 				s.apps[a] = it->second;
 			}
 			if (s.empty()) return atom;
-			defs.push_back(*op.subst(atom, s));
+			defs.push_back(op.replaced(atom, s));
 			return g.ex(std::move(names), g.conj(std::move(defs)));
 		});
 		front.push_back(phi);
@@ -397,12 +397,19 @@ private:
 		std::set<std::tuple<tid, bool, bool>> seen;
 		std::function<void(tid, bool, bool)> read = [&](tid t, bool up, bool down) {
 			if (!seen.insert({ t, up, down }).second) return;
-			const std::vector<tid> outer = outer_apps(t);
-			const auto opened = op.open_applications(t, outer);
+			// Give each outer application a point of its own. In P' & g(P)
+			// the first P and g(P) then have independent polarities.
+			substitution s;
+			std::vector<tid> outer;
+			g.visit(t, [&](tid a) {
+				if (g.t(a).k != tk::app) return true;
+				outer.push_back(a);
+				s.apps[a] = g.var(g.fresh("p", g.vars[g.t(a).a].sort));
+				return false;
+			});
+			const tid opened = op.replaced(t, s);
 			for (tid a : outer) {
-				// nothing is known of a term that is not opened
-				const int d = opened ? op.polarity(opened->t,
-					opened->element.at(a)) : 0;
+				const int d = op.polarity(opened, s.apps.at(a));
 				if (d == 2) continue;
 				const bool u = d == 1 ? up : d == -1 ? down : true;
 				const bool w = d == 1 ? down : d == -1 ? up : true;
@@ -429,16 +436,6 @@ private:
 			return after::again;
 		}
 		return after::next;
-	}
-	/// The applications in t that are in no argument of another one.
-	std::vector<tid> outer_apps(tid t) {
-		std::vector<tid> out;
-		g.visit(t, [&](tid x) {
-			if (g.t(x).k != tk::app) return true;
-			out.push_back(x);
-			return false;
-		});
-		return out;
 	}
 
 	// --- columns ---------------------------------------------------------------------------
@@ -495,7 +492,7 @@ private:
 			it->at.push_back(op.replaced(g.t(a).ch[0], s));
 			it->value.push_back(s.apps[a] = g.var(y));
 		}
-		return *op.subst(phi, s);
+		return op.replaced(phi, s);
 	}
 	after by_values(quantified& b) {
 		std::vector<op_table> tables;

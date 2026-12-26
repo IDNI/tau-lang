@@ -575,7 +575,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 				substitution s;
 				s.apps[a] = g.disj({ g.conj(t, g.app(n.a, std::move(c1))),
 					g.conj({ g.neg(t), g.app(n.a, std::move(c0)) }) });
-				p->term = *op.subst(p->term, s);
+				p->term = op.replaced(p->term, s);
 				again = true;
 			}
 			if (again) break;
@@ -600,7 +600,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	};
 	substitution all;
 	for (tid x : as) if (plan->end.opened.contains(x)) all.apps[x] = write(x);
-	p->term = *op.subst(p->term, all);
+	p->term = op.replaced(p->term, all);
 	opened += plan->end.opened.size();
 	// the named form
 	const auto left = apps();
@@ -622,7 +622,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 		side = g.disj(side, g.conj({ g.exponent(g.t(left[i]).ch, g.t(left[j]).ch),
 			g.xr(s.apps[left[i]], s.apps[left[j]]) }));
 	}
-	const tid named = *op.subst(p->term, s);
+	const tid named = op.replaced(p->term, s);
 	fid r = p->eq ? g.eq0(g.disj(named, side)) : g.ne0(g.conj(named, g.neg(side)));
 	for (size_t i = order.size() + 1; i-- > 0; ) {
 		r = g.ex(after[i], r);

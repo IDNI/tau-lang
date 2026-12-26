@@ -535,16 +535,6 @@ private:
 
 	struct datum { vid f; std::vector<tid> at; tid value; };
 
-	/// t[a := 0] and t[a := 1] for the application a.
-	std::array<tid, 2> halves(tid t, tid a) {
-		std::array<tid, 2> r{};
-		for (size_t bit : { 0u, 1u }) {
-			substitution s;
-			s.apps[a] = bit ? g.one() : g.zero();
-			r[bit] = op.replaced(t, s);
-		}
-		return r;
-	}
 	/// The arguments of the application a, where they are different variables of V.
 	template <typename Vars>
 	std::optional<vids> tuple_of(tid a, const Vars& V) {
@@ -579,7 +569,7 @@ private:
 		if (op.holds_leaf(n.a)) return std::nullopt;
 		const tnode a = g.t(as[0]);
 		for (tid c : a.ch) if (!g.fv_t(c).empty()) return std::nullopt;
-		const auto [t0, t1] = halves(n.a, as[0]);
+		const auto [t0, t1] = op.halves(n.a, as[0]);
 		if (!g.fv_t(t0).empty()) return std::nullopt;
 		if (!op.surely_zero(g.neg(g.xr(t0, t1)))) return std::nullopt;
 		return datum{ a.a, a.ch, t0 };
@@ -722,10 +712,9 @@ private:
 				tid side = g.zero();
 				substitution s;
 				for (const auto& [f, ps] : points) name_points(f, ps, front, side, s);
-				auto r = op.subst(phi, s);
-				if (!r) return r;
+				const fid r = op.replaced(phi, s);
 				++st.naming;
-				return g.ex(front, g.conj(*r, g.eq0(side)));
+				return g.ex(front, g.conj(r, g.eq0(side)));
 			}
 		}
 		for (vid f : F) if (g.mentions(phi, f)) fs.push_back(f);
@@ -736,7 +725,7 @@ private:
 			if (!g.mentions(phi, f)) continue;
 			bounded is = bounds_of(f, F, phi);
 			if (is.everywhere) {
-				const auto [lo, nhi] = halves(is.E, g.app(f, is.whole.at));
+				const auto [lo, nhi] = op.halves(is.E, g.app(f, is.whole.at));
 				is.whole.lo = lo, is.whole.nhi = nhi;
 			}
 			auto r = o.pinned && is.everywhere ? known(f, is) : std::nullopt;
@@ -783,7 +772,7 @@ private:
 			}
 			open.push_back(m);
 			if (another || op.hidden_in_leaf(E, V)) { other = true; return; }
-			const auto [lo, nhi] = halves(E, *a);
+			const auto [lo, nhi] = op.halves(E, *a);
 			images.push_back({ V, g.t(*a).ch, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
@@ -868,7 +857,7 @@ private:
 		if (!as.empty()) name_values(tb, G, front, side);
 		substitution s;
 		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = tb.values[g.t(as[k]).a][where[k]];
-		if (!s.empty()) E = op.replaced(E, s);
+		E = op.replaced(E, s);
 		vids ys;
 		substitution top;
 		for (const auto& [h, a] : at)
@@ -879,10 +868,9 @@ private:
 			for (const auto& [h, a] : at) here.apps[a] = tb.values[h][q];
 			side = g.disj(side, op.replaced(E, here));
 		}
-		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
-		if (!r) return r;
+		const fid r = op.replaced(rest, s);
 		++st.tuple;
-		return g.conj({ *r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(op.replaced(E, top)))) });
+		return g.conj({ r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(op.replaced(E, top)))) });
 	}
 	/// The terms that t joins.
 	std::vector<tid> parts_of(tid t) {
@@ -974,9 +962,7 @@ private:
 			}
 		}
 		out.push_back(g.eq0(side));
-		auto r = s.empty() ? std::optional<fid>(rest) : op.subst(rest, s);
-		if (!r) return r;
-		out.push_back(*r);
+		out.push_back(op.replaced(rest, s));
 		if (!images.empty()) ++st.pairs;
 		else if (everywhere) ++st.tuple;
 		else if (!as.empty()) ++st.naming;
@@ -992,7 +978,7 @@ private:
 		const auto z = tuple_of(as[0], Z);
 		if (!z || z->size() != Z.size()) return std::nullopt;
 		const auto at = g.t(as[0]).ch;
-		const auto [n0, n1] = halves(n.term, as[0]);
+		const auto [n0, n1] = op.halves(n.term, as[0]);
 		const tid lo = placed(b.lo, b.V, at), nhi = placed(b.nhi, b.V, at);
 		fid some = g.ne0(g.disj({ g.conj(g.neg(lo), n0), g.conj(g.neg(nhi), n1) }));
 		for (size_t i = n.blocks.size(); i-- > 0; ) some = n.blocks[i].all
@@ -1015,7 +1001,7 @@ private:
 				const fnode& n = g.f(m);
 				const auto as = n.k == fk::eq0 ? op.apps_of(n.a, { f }) : std::vector<tid>{};
 				if (as.size() != 1 || nested(as[0], { f })) { rest.push_back(m); continue; }
-				const auto [lo, nhi] = halves(n.a, as[0]);
+				const auto [lo, nhi] = op.halves(n.a, as[0]);
 				const tid here = g.exponent(whole.at, g.t(as[0]).ch);
 				whole.lo = g.disj(whole.lo, g.conj(here, lo));
 				whole.nhi = g.disj(whole.nhi, g.conj(here, nhi));
@@ -1047,7 +1033,7 @@ private:
 				if (g.vars[f].arity > n.vars.size() || !g.mentions(m, f)) continue;
 				bounded b = bounds_of(f, { f }, m);
 				if (!b.everywhere) continue;
-				const auto [lo, nhi] = halves(b.E, g.app(f, b.whole.at));
+				const auto [lo, nhi] = op.halves(b.E, g.app(f, b.whole.at));
 				b.whole.lo = lo;
 				b.whole.nhi = nhi;
 				for (fid c : ms) if (c != m) b.open.push_back(c);
@@ -1109,10 +1095,9 @@ private:
 					const vid z = g.fresh(g.vars[g.t(h).a].name);
 					substitution s;
 					s.apps[h] = g.var(z);
-					auto r = op.subst(phi, s);
-					if (!r) return r;
+					const fid r = op.replaced(phi, s);
 					++st.flattened;
-					return g.ex({ z }, g.conj(g.eq0(g.xr(g.var(z), h)), *r));
+					return g.ex({ z }, g.conj(g.eq0(g.xr(g.var(z), h)), r));
 				}
 		return std::nullopt;
 	}

@@ -232,11 +232,23 @@ struct ops {
 		const fid r = subst(f, s, hidden);
 		return hidden ? std::nullopt : std::optional<fid>(r);
 	}
-	/// The same for a term that is known to have no substituted variable in a leaf.
-	tid replaced(tid t, const substitution& s) { return subst(t, s).value_or(t); }
+	/// For a substitution known to miss unread variables, in particular one
+	/// of applications alone.
+	template <typename Id>
+	Id replaced(Id x, const substitution& s) {
+		return s.empty() ? x : subst(x, s).value_or(x);
+	}
 	tid subst_var(tid t, vid v, tid by) {
-		substitution s; s.vars[v] = by;
-		return replaced(t, s);
+		return replaced(t, { { { v, by } }, {} });
+	}
+	/// Cofactors at an application or a fresh element naming one.
+	std::pair<tid, tid> halves(tid t, tid p) {
+		substitution s;
+		tid& by = g.t(p).k == tk::app ? s.apps[p] : s.vars[g.t(p).a];
+		by = g.zero();
+		const tid lo = replaced(t, s);
+		by = g.one();
+		return { lo, replaced(t, s) };
 	}
 
 	// --- applications ------------------------------------------------------------
@@ -407,57 +419,19 @@ struct ops {
 	}
 	bool surely_zero(tid t) { auto z = is_zero(t); return z && *z; }
 
-	/// Are the two argument tuples LINKED, t^s ≢ 0? Undecided counts as
-	/// linked, which every user of the answer reads as the safe side.
-	bool linked(const std::vector<tid>& t, const std::vector<tid>& s) {
-		return !surely_zero(g.exponent(t, s));
-	}
-
-	/// The monotonicity of t in the decision point p (a variable term, an
-	/// application or a leaf): +1 monotone (t[p:=0] <= t[p:=1]), -1 antitone,
+	/// The monotonicity of t in an application or its fresh name:
+	/// +1 monotone (t[p:=0] <= t[p:=1]), -1 antitone,
 	/// 0 binate or undecided, 2 independent of p.
 	int polarity(tid t, tid p) {
-		substitution s0, s1;
-		if (!point_subst(p, g.zero(), s0) || !point_subst(p, g.one(), s1)) return 0;
-		auto a = subst(t, s0), b = subst(t, s1);
-		if (!a || !b) return 0;
-		if (*a == *b) return 2;
-		const bool up = surely_zero(g.conj(*a, g.neg(*b)));
-		const bool down = surely_zero(g.conj(*b, g.neg(*a)));
-		if (up && down) return 2;
-		if (up) return 1;
-		if (down) return -1;
-		return 0;
-	}
-
-	/// t with each application that is in no argument of another one as an
-	/// element of its own, by the application. What one of them does to t is
-	/// then read apart from what it does inside the argument of another one,
-	/// where an operator can move it anywhere: in P' & g(P) the first P is an
-	/// element, and g(P) is another one.
-	struct opened { tid t; std::map<tid, tid> element; };
-	std::optional<opened> open_applications(tid t, const std::vector<tid>& outer) {
-		opened o{ t, {} };
-		substitution s;
-		for (tid a : outer) {
-			const vid x = g.fresh("p", g.vars[g.t(a).a].sort);
-			o.element[a] = s.apps[a] = g.var(x);
-		}
-		auto r = subst(t, s);
-		if (!r) return std::nullopt;
-		o.t = *r;
-		return o;
+		const auto [a, b] = halves(t, p);
+		if (a == b) return 2;
+		const bool up = surely_zero(g.conj(a, g.neg(b)));
+		const bool down = surely_zero(g.conj(b, g.neg(a)));
+		return up && down ? 2 : int(up) - int(down);
 	}
 
 private:
 	std::unordered_map<tid, std::optional<bool>> zero_memo;
-
-	bool point_subst(tid p, tid by, substitution& s) {
-		const tnode& n = g.t(p);
-		if (n.k == tk::var) { s.vars[n.a] = by; return true; }
-		if (n.k == tk::app) { s.apps[p] = by; return true; }
-		return false;
-	}
 
 	/// `ex vs phi` or `all vs phi`, by @p k, as far inside as it goes: all vs in one
 	/// scope, or each in its own and the first one innermost.
@@ -627,7 +601,7 @@ struct binders_apart {
 					if (!kept) s.vars[v] = g.var(front.back());
 				}
 			}
-			return g.ex(stay, s.empty() ? body : *op.subst(body, s));
+			return g.ex(stay, op.replaced(body, s));
 		})(phi);
 	}
 
