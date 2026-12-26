@@ -1899,10 +1899,40 @@ missing_rule_that_an_argument_makes_needless
 # The arguments are (2,0), (1,0) and (0,0), so each side is o1[t-1], read before step 0.
 read_before_step_0_two_calls_deep
 	right refused
-	open
 	> a(x:bv[2],x:bv[2]):bv[2] := o1[t-1]:bv[2]
 	> a(x:bv[2],y:bv[2]):bv[2] := a(x - {1},y)
 	> sat G (a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
+
+# The way from a(2,0) back to a goes through b.
+read_before_step_0_two_calls_deep_through_another_definition
+	right refused
+	> a(x:bv[2],x:bv[2]) := o1[t-1]:sbf = 0
+	> a(x:bv[2],y:bv[2]) := b(x,y)
+	> b(x:bv[2],y:bv[2]) := a(x - {1},y)
+	> sat G (0:sbf = 0 || a({2}:bv[2],{0}:bv[2]))
+
+covered_read_before_step_0_two_calls_deep
+	right T
+	> a(x:bv[2],x:bv[2]):bv[2] := o1[t-1]:bv[2]
+	> a(x:bv[2],y:bv[2]):bv[2] := a(x - {1},y)
+	> sat G ([t > 0] -> a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
+
+# a(1,0) and a(0,1) call each other, so no text of them holds the read.
+two_calls_that_come_back_to_each_other_on_both_sides
+	right T
+	> a(x:sbf,x:sbf):sbf := o1[t-1]:sbf
+	> a(x:sbf,y:sbf):sbf := a(y,x)
+	> sat G (a(1:sbf,0:sbf) = a(1:sbf,0:sbf))
+
+# After p(0) the call p(-1) has no say. Its recursion goes through all numbers, and h,
+# which selects by its arguments, is not on the way back.
+recursion_over_wide_numbers_beside_a_head_that_repeats_a_parameter
+	right T
+	flags --time-limit 20
+	> h(x:bv[32],x:bv[32]) := T
+	> h(x:bv[32],y:bv[32]) := F
+	> p(x:bv[32]) := x = {0} || (h(x,x) && p(x - {1}))
+	> sat p({2}:bv[32])
 
 # The calls of a formula with a time constraint are written out first. No other rule may
 # take a call there in the place of a head that is refused.
