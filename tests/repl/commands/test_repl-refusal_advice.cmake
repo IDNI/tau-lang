@@ -195,7 +195,7 @@ add_repl_test(refusal_advice-timings_and_no_fixpoint_lines_with_benchmarks
 # --- a recurrence called without its index beside a read back -----------------
 
 add_multiline_repl_test(refusal_advice-recursive_call_beside_a_read_back
-	"the call of an indexed definition such as `f.n.[(]x[)]` is not supported yet where an earlier step is read.*write its body in place of the call.*%1: T[\r\n]"
+	"%1: T[\r\n].*%1: T[\r\n]"
 	"h[0](x:sbf) := o1[t]:sbf = x"
 	"h[n](x:sbf) := h[n-1](x) && o2[t]:sbf = x"
 	"sat G ([t > 0] -> o3[t]:sbf = o3[t-1]) && G h(0:sbf)"

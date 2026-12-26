@@ -1826,18 +1826,23 @@ private:
 	}
 };
 
-// The main formula of @p defs with its calls written out by the rules (call_writer).
-// The binders are numbered first: a body is kept apart from an argument by the
+// @p defs with its binders numbered: a body is kept apart from an argument by the
 // numbers, and a text that is being read still has the names it was typed with.
 template <NodeType node>
-result<tref> calls_written_out(rr<node> defs) {
-	using tau = tree<node>;
-	result<tref> r;
+static rr<node> binders_numbered(rr<node> defs) {
 	auto number = [](htref& h) {
-		h = tau::geth(canonize_quantifier_ids<node>(h->get())); };
+		h = tree<node>::geth(canonize_quantifier_ids<node>(h->get())); };
 	for (auto& [_, body] : defs.rec_relations) number(body);
 	number(defs.main);
-	defs = transform_ref_args_to_captures<node>(defs);
+	return defs;
+}
+
+// The main formula of @p defs with its calls written out by the rules (call_writer).
+template <NodeType node>
+result<tref> calls_written_out(rr<node> defs) {
+	result<tref> r;
+	defs = transform_ref_args_to_captures<node>(
+		binders_numbered<node>(std::move(defs)));
 	TAU_TRY_VOID(refuse_shifted_head<node>(
 		rules_reached_from_main<node>(defs).rec_relations));
 	const bool circles = calls_can_come_back<node>(defs);
@@ -1846,6 +1851,34 @@ result<tref> calls_written_out(rr<node> defs) {
 	const auto rules = rules_of<node>(defs.rec_relations);
 	TAU_TRY(tref text, call_writer<node>(*rules, circles)(defs.main->get()));
 	return r.with_value(canonize_quantifier_ids<node>(text));
+}
+
+// As calls_written_out, for a formula over infinite traces, with the value in place of
+// each call that asks for a fixed point, one that a body or a value brings in too. The
+// fixed points come first, as in the evaluation: a call beside one can have no say
+// then. A call that needs its own value stays, and the evaluation says so.
+template <NodeType node>
+result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
+	using tau = tree<node>;
+	result<tref> r;
+	const text_of_its_own_scope own;
+	// infinite traces, also on a line that sets them where the session has finite ones
+	const ltl_semantics_scope decision, reading;
+	defs = binders_numbered<node>(std::move(defs));
+	const auto rules = rules_of<node>(defs.rec_relations);
+	for (std::unordered_set<tref> seen;;) {
+		check_limits();
+		if (rules->holds_fpcall(defs.main->get())) {
+			TAU_TRY(tref main, calculate_all_fixed_points<node>(
+				transform_ref_args_to_captures<node>(defs)));
+			defs.main = tau::geth(main);
+		}
+		TAU_TRY(tref text, calls_written_out<node>(defs));
+		if (!rules->holds_fpcall(text)
+			|| !seen.insert(expansion_state<node>(text)).second)
+				return r.with_value(text);
+		defs.main = tau::geth(text);
+	}
 }
 
 // The rules @p rules as the fixed points are calculated with them over finite

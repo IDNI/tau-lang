@@ -2851,6 +2851,8 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n);
 template <NodeType node>
 result<tref> calls_written_out(rr<node> defs);
 template <NodeType node>
+result<tref> calls_and_fixed_points_written_out(rr<node> defs);
+template <NodeType node>
 bool calls_can_come_back(const rr<node>& defs);
 
 // Whether the arguments of the definition head @p h, a reference with captures,
@@ -2957,26 +2959,20 @@ rewriter::rules rules_for_time_check(tref fm, const trefs& around = {}) {
 // A formula with a call left stays as written: the check reads a call as an atom.
 // So does one with a call that can come back to itself (calls_can_come_back):
 // whether that ends, the command tells when it runs. nullptr when nothing changes.
-//
-// With @p terms the calls of functions are written out as well, and a formula
-// with one left stays as written: the start at step 0 asks for it
-// (zero_write_out_calls). The checks read such a call as a term.
+// The call of a function is a term here, and is no reason to write out a formula.
 template <NodeType node>
-tref expand_calls_for_check(tref fm, bool terms = false)
+tref expand_calls_for_check(tref fm)
 {
 	using tau = tree<node>;
-	auto is_ref = [terms](tref n) {
-		return is<node>(n, tau::wff_ref)
-			|| (terms && is<node>(n, tau::bf_ref)); };
-	if (!tau::get(fm).find_top(is_ref)) return nullptr;
+	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
 	const auto known = rules_for_time_check<node>(fm);
 	std::map<rr_sig, bool> heads;
 	for (const auto& [head, _] : known)
 		if (tref h = unwrap_to_ref<node>(head->get()); h)
 			heads.emplace(get_rr_sig<node>(h), true);
 	// a call some definition may define
-	auto defined = [&heads, &is_ref](tref n) {
-		if (!is_ref(n)) return false;
+	auto defined = [&heads](tref n) {
+		if (!is<node, tau::wff_ref>(n)) return false;
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && find_called(heads, get_rr_sig<node>(ref)) != heads.end();
 	};
@@ -6874,13 +6870,7 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	result<rr<node>> r;
-	// a constant read meanwhile is a text of its own: it is not started with @p fm
-	const struct text_of_its_own {
-		const bool zero = std::exchange(start_reads_at_zero_on, false);
-		const bool defer = std::exchange(defer_past_forward_shift, false);
-		~text_of_its_own() {
-			start_reads_at_zero_on = zero, defer_past_forward_shift = defer; }
-	} own;
+	const text_of_its_own_scope own; // a constant read meanwhile is one
 	auto& defs = definitions<node>::instance();
 	const tref joined = join_registered_definitions<node>(fm, rules);
 	const text_around_scope around(joined);
@@ -6921,17 +6911,41 @@ static specification_variables<node> names_lost_with_calls(tref fm,
 }
 
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)
-// written out (calls_written_out), typed with them (typed_with_definitions), and
-// the text is read as the parse reads a formula typed so. A call is short for its
-// body, so the text means what @p fm means, and it can be started at step 0. A call
-// that no rule takes stays, and the evaluation says so.
-// nullptr when a call has no such text here:
-// - it asks for the fixed point of a recurrence;
-// - a starred read is left, which is decided before the start.
-// @p why then says which calls these are, as in "the call of @p why".
+// written out, typed with them (typed_with_definitions), and the text is read as the
+// parse reads a formula typed so. A call is short for its body, so the text means what
+// @p fm means. A call that no rule takes stays, and the evaluation says so. So does a
+// call that asks for a fixed point where @p fm is no formula over infinite traces
+// (@p infinite): over finite ones the evaluation constrains the comparisons first.
 // An error when the types do not match, when the call comes back to itself, when its
 // arguments leave open which rule takes it, or when a name is free that the text has no
 // more (names_lost_with_calls).
+template <NodeType node>
+static result<tref> text_of_calls(tref fm, const call_definitions<node>& called,
+	bool infinite)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	rewriter::rules rules;
+	for (const auto& [ref, body] : called) {
+		const bool formula = tau::get(body).is(tau::wff);
+		const size_t type = tau::get(body).get_ba_type();
+		const tref head = formula
+			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
+		rules.emplace_back(tau::geth(head), tau::geth(body));
+	}
+	TAU_TRY(rr<node> typed, typed_with_definitions<node>(fm, rules));
+	TAU_TRY(tref e, infinite
+		? calls_and_fixed_points_written_out<node>(std::move(typed))
+		: calls_written_out<node>(std::move(typed)));
+	if (const auto free = names_lost_with_calls<node>(fm, called, e); !free.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message<node>(free));
+	return r.with_value(unnest_nested_always<node>(e));
+}
+
+// The text of the calls of @p fm (text_of_calls) as it can be started at step 0.
+// nullptr when there is none here: a starred read is left, which is decided before the
+// start. @p why then says which calls these are, as in "the call of @p why".
 template <NodeType node>
 static result<tref> write_calls_out(tref fm,
 	const call_definitions<node>& called, std::string_view* why = nullptr)
@@ -6943,29 +6957,11 @@ static result<tref> write_calls_out(tref fm,
 		return r.with_value(nullptr);
 	};
 	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
-	rewriter::rules rules;
-	for (const auto& [ref, body] : called) {
-		const bool formula = tau::get(body).is(tau::wff);
-		const size_t type = tau::get(body).get_ba_type();
-		const tref head = formula
-			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
-		rules.emplace_back(tau::geth(head), tau::geth(body));
-	}
-	TAU_TRY(rr<node> typed, typed_with_definitions<node>(fm, rules));
-	TAU_TRY(tref e, calls_written_out<node>(std::move(typed)));
-	if (const auto free = names_lost_with_calls<node>(fm, called, e); !free.empty())
-		return r.with_error(code::invalid_argument,
-			spec_free_variables_message<node>(free));
-	for (tref c : tau::get(e).select_all(is<node, tau::ref>))
-		if (std::ranges::any_of(called, [s = get_rr_sig<node>(c)](const auto& d) {
-			const rr_sig h = get_rr_sig<node>(d.first);
-			return defines_call(h, s) && h.offset_arity != s.offset_arity; }))
-				return no_text("an indexed definition such as `f[n](x)`");
-	// the starred reads of a formula are decided before its start
-	if (tau::get(e).find_top(is<node, tau::weak_mark>))
+	TAU_TRY(tref text, text_of_calls<node>(fm, called, true));
+	if (tau::get(text).find_top(is<node, tau::weak_mark>))
 		return no_text("a definition with or beside a starred read such as "
 			"`o1[t+1*]`");
-	return r.with_value(unnest_nested_always<node>(e));
+	return r.with_value(text);
 }
 
 // The text the start at step 0 reads for the formula @p fm: @p fm itself when
@@ -7077,10 +7073,9 @@ tref negation_decided(tref fm) {
 }
 
 // Whether the start at step 0 has to move the calls of @p fm
-// (calls_read_their_step) and finds their text only in the command: a recursion
-// over an index, as `c[2](0)`, and a body with a starred read, which is decided
-// before the start. Every other call is written out where the formula starts
-// (calls_written_for_start).
+// (calls_read_their_step) and finds their text only in the command: a body with a
+// starred read, which is decided before the start. Every other call is written out
+// where the formula starts (calls_written_for_start).
 template <NodeType node>
 static bool calls_need_the_command(tref fm, const call_definitions<node>& stated) {
 	using tau = tree<node>;
@@ -7091,8 +7086,7 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 	const auto called = definitions_read_by_calls<node>(fm, stated);
 	return calls_read_their_step<node>(called, get_deepest_lookback<node>(fm))
 		&& std::ranges::any_of(called, [](const auto& d) {
-			return get_rr_sig<node>(d.first).offset_arity != 0
-				|| tau::get(d.second).find_top(is<node, tau::weak_mark>); });
+			return tau::get(d.second).find_top(is<node, tau::weak_mark>); });
 }
 
 // Whether a predicate call of @p fm reads the variable of a quantifier over time.
@@ -7114,17 +7108,17 @@ static bool calls_read_a_value_over_time(tref fm) {
 // formula of @p zero, the formulas that start at step 0, whose calls the
 // start has to move and finds no text for (calls_need_the_command), and in each
 // formula a decision or a run takes whose calls read a value over time
-// (calls_read_a_value_over_time). The text is the one the time check reads
-// (expand_calls_for_check): each call replaced by its body, so the formula
-// starts as the same formula typed without calls does. A command that takes a
-// call alone (`sat p()`), in @p calls as a formula, takes that formula. A
-// formula stays as written when a call would be left in it.
+// (calls_read_a_value_over_time). Each call is replaced by its body
+// (text_of_calls), so the formula starts as the same formula typed without calls
+// does. A command that takes a call alone (`sat p()`), in @p calls as a formula,
+// takes that formula. A formula stays as written when a call would be left in it.
 template <NodeType node>
-static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
+static result<tref> zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	const trefs& calls, const call_definitions<node>& stated)
 {
 	using tau = tree<node>;
-	std::set<tref> moved;
+	result<tref> r;
+	std::set<tref> moved, infinite = zero;
 	for (tref w : zero)
 		if (calls_need_the_command<node>(w, stated)) moved.insert(w);
 	for (tref s : input_specifications<node>(fm))
@@ -7135,20 +7129,20 @@ static tref zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	for (tref w : calls)
 		if (calls_need_the_command<node>(w, stated)) {
 			moved.insert(w);
+			infinite.insert(w);
 			alone[tau::get(w)[0].first()] = w;
 		}
-	if (moved.empty()) return fm;
+	if (moved.empty()) return r.with_value(fm);
 	const tref formulas = with_top_formulas<node>(fm, alone);
-	const tref written = expand_calls_for_check<node>(formulas, true);
-	if (!written) return fm;
-	// the parts a text replaces, in the same order in both
-	const trefs was = top_formulas<node>(formulas);
-	const trefs now = top_formulas<node>(written);
-	if (was.size() != now.size()) return fm;
-	subtree_map<node, tref> m;
-	for (size_t j = 0; j < was.size(); ++j)
-		if (was[j] != now[j] && moved.contains(was[j])) m[was[j]] = now[j];
-	return m.empty() ? fm : with_top_formulas<node>(formulas, m);
+	subtree_map<node, tref> texts;
+	for (tref w : top_formulas<node>(formulas)) {
+		if (!moved.contains(w) || texts.contains(w)) continue;
+		const auto called = definitions_read_by_calls<node>(w, stated);
+		if (called.empty()) continue;
+		TAU_TRY(tref text, text_of_calls<node>(w, called, infinite.contains(w)));
+		if (definitions_read_by_calls<node>(text, stated).empty()) texts[w] = text;
+	}
+	return r.with_value(with_top_formulas<node>(formulas, texts));
 }
 
 // The text of a formula read whole that calls registered definitions, as
@@ -7288,7 +7282,7 @@ static tref lone_calls_as_formulas(tref fm) {
 			// a term's call is no formula
 			const rr_sig s = get_rr_sig<node>(a);
 			if (std::ranges::none_of(called, [&s](const auto& d) {
-				return get_rr_sig<node>(d.first) == s
+				return defines_call(get_rr_sig<node>(d.first), s)
 					&& tau::get(d.second).is(tau::wff); })) continue;
 			a = build_wff_ref<node>(a);
 			changed = true;
@@ -7593,7 +7587,7 @@ result<tref> shift_forward_references(tref fm) {
 		use_hooks_guard<node> hooks_off(false);
 		trefs calls;
 		const std::set<tref> zero = zero_starts(fm, &calls);
-		fm = zero_write_out_calls<node>(fm, zero, calls, stated_of(fm));
+		TAU_TRY(fm, zero_write_out_calls<node>(fm, zero, calls, stated_of(fm)));
 	}
 	if (!keeps_quantifiers_as_written())
 		fm = keep_quantified_values<node>(fm, zero_starts(fm));

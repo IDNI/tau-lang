@@ -145,8 +145,9 @@ parse. What the text of a
 call is, and which calls have none, is in [definitions.md](definitions.md). Which formula
 is started is told by its place, the main part, and never by comparing it with the
 definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
-equal trees are one node (`top_formulas`). Refused here
-is a recurrence called without its index.
+equal trees are one node (`top_formulas`). A recurrence called without its index has no
+text of its own. Its fixed point is calculated first, as the evaluation does, and the
+value stands in the text (`calls_and_fixed_points_written_out`).
 
 Which formula of a specification is started is told by its place, the main part, and
 never by comparing it with the definitions: in `p() := ... . p()` the main part is the

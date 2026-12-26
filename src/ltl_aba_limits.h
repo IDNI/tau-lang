@@ -942,6 +942,18 @@ inline thread_local bool reads_before_start_are_past = false;
 /// constant as it is when none was.
 inline thread_local size_t early_steps_written = 0;
 
+/// The extent of a text that is read while another one is started: it is neither
+/// started nor left to a later command.
+struct text_of_its_own_scope {
+	const bool zero = std::exchange(start_reads_at_zero_on, false);
+	const bool defer = std::exchange(defer_past_forward_shift, false);
+	text_of_its_own_scope() = default;
+	~text_of_its_own_scope() {
+		start_reads_at_zero_on = zero, defer_past_forward_shift = defer; }
+	text_of_its_own_scope(const text_of_its_own_scope&) = delete;
+	text_of_its_own_scope& operator=(const text_of_its_own_scope&) = delete;
+};
+
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {
 	bool saved = start_reads_at_zero_on;

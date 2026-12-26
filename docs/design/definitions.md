@@ -131,7 +131,9 @@ start at step 0 read it, and say of a formula with calls what they say of the te
 **Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
 reads a step before step 0. The same read behind a call has to be refused as well, and a fold
 on the way would take it away. Only an index and an argument without a variable get their
-value: `{1} - {1}` is `{0}`.
+value: `{1} - {1}` is `{0}`. The call of a recurrence without its index has no text. It
+means a value, the fixed point, and that value stands in its place, as the calculation
+gives it (`calls_and_fixed_points_written_out`).
 
 **A recursion that falls away needs no body.** In the text above the call after `{0} = {0}` has
 no say, and nobody could write it out: its recursion has no end. So a copy of the formula is
