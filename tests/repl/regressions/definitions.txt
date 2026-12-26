@@ -2692,6 +2692,22 @@ recursion_that_ends_where_a_comparison_folds_and_reads_back
 	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
 	> sat G ([t > 0] -> p({2}:bv[4]))
 
+# As `{1} = {0} || o1[t-1] = 0` is refused.
+recursion_that_reads_a_step_before_step_0
+	right refused
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat G p({1}:bv[4])
+
+recursion_stated_in_the_command_that_reads_a_step_before_step_0
+	right refused
+	> realizable p(x:sbf) := x = 0 || (o1[t-1]:sbf = 0 && p(x')). G p(1:sbf)
+
+# p({0}) is T without the read.
+recursion_that_ends_before_its_read
+	right T
+	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))
+	> sat G p({0}:bv[4])
+
 recursion_that_ends_where_a_comparison_folds_and_reads_back_a_1
 	right F
 	> p(x:bv[4]) := x = {0} || (o1[t-1]:sbf = 0 && p(x - {1}))

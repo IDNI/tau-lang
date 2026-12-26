@@ -2917,6 +2917,13 @@ result<tref> or_its_negation_at_strongest(tref command) {
 	tref fm = tau::get(typed).is(tau::spec)
 		? tt(typed) | tau::main | tt::first | tt::ref : typed;
 	tref main = tau::get(fm).is(tau::ref) ? build_wff_ref<node>(fm) : fm;
+	// the calls first: in `p(x) || !p(x)` they have no say, and a recursion
+	// without one is not written out (call_writer)
+	call_definitions<node> stated;
+	for (tref d : tau::get(typed).select_top(is<node, tau::rec_relation>))
+		if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
+			stated.emplace_back(h, tau::get(d).second());
+	TAU_TRY(main, calls_written_for_start<node>(main, stated));
 	main = tau::build_wff_or(main, tau::build_wff_neg(main));
 	TAU_TRY(tref line, shift_forward_references<node>(tau::get(tau::cli,
 		tau::get(tau::cli_command, tau::get(tau::valid_cmd, fm == typed
