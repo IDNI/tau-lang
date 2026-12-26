@@ -2088,7 +2088,9 @@ private:
 		return x.b ? v : negated(v);
 	}
 	// @p c with the clauses of a connective that start and end together as one
-	// clause: the end is one step, so what they say of it is one event.
+	// clause: the end is one step, so what they say of it is one event. So is what
+	// clauses over fixed steps alone say of each step. As events of their own the game
+	// would remember which of them came, a vertex for each set.
 	clause_expr ends_joined(const clause_expr& c) {
 		using kind = clause_expr::kind;
 		if (c.k == kind::clause) return c;
@@ -2100,7 +2102,9 @@ private:
 				for (const auto& z : y.of) self(self, z);
 				return;
 			}
-			if (y.k == kind::clause && starts_[y.clause].over >= 0) {
+			if (y.k == kind::clause && (starts_[y.clause].over >= 0
+				|| over_fixed(starts_[y.clause].x)))
+			{
 				const asked_clause s = starts_[y.clause];
 				const auto [it, fresh] = ends.try_emplace(
 					{ s.over, s.runs, s.start }, y.clause);
@@ -2117,7 +2121,7 @@ private:
 		put(put, c);
 		for (const auto& [_, i] : ends)
 			out.of.push_back({ kind::clause, i, {} });
-		return out;
+		return out.of.size() == 1 ? out.of[0] : out;
 	}
 	void clauses_in(const clause_expr& c, std::set<int>& out) const {
 		if (c.k == clause_expr::kind::clause) out.insert(c.clause);

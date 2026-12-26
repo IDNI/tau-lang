@@ -1099,6 +1099,9 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0)"
 				" && (always ([t > 0] -> (o#[t]:bv[1] = 1"
 				" <-> i#[t]:bv[1] = 1)))", { 5, 13 } },
+			// one fixed step after the first, each rule of several comparisons
+			{ "(o#[2]:bv[1] = 1 <-> (i#[2]:bv[1] = 0 && i5#[2]:bv[1] = 0))",
+				{ 5, 9 } },
 			// steps exactly as far apart as the rule looks back
 			{ "(always (([t = 1] -> (o#[t]:bv[1] = 1"
 				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 0)))"
