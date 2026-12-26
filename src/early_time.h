@@ -86,16 +86,6 @@ template <NodeType node>
 std::vector<early_time_read> early_time_uncovered_reads(tref spec);
 
 /**
- * @brief The warning for the first read of @p spec that is not covered, ""
- * when every read is: it names the read and the earliest step it is asked
- * at, says the atom is false there, and prints its statement started at
- * its own deepest lookback k, guarded and (when every offset can move)
- * shifted forward. Both forms are covered.
- */
-template <NodeType node>
-std::string early_time_warning(tref spec);
-
-/**
  * @brief @p spec with the start each statement has today written into it,
  * so that every read of the result is covered (it has the same meaning
  * under the early-time rule) and `sat`, `valid` and `realizable` give the

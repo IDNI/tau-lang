@@ -244,7 +244,6 @@ TAU_PACK_INST(2211871480, 1265, long const* idni::tau_lang::early_time_detail::g
 TAU_PACK_INST(799861863, 1468, long const* idni::tau_lang::early_time_detail::shift_forward<TAU_PACK_NODE>(long const*, unsigned long))
 TAU_PACK_INST(2269342887, 2910, std::pair<idni::tau_lang::early_time_detail::step_set, idni::tau_lang::early_time_detail::step_set> idni::tau_lang::early_time_detail::truth_steps<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(1009085642, 6821, std::vector<idni::tau_lang::early_time_read, std::allocator<idni::tau_lang::early_time_read>> idni::tau_lang::early_time_detail::uncovered_reads<TAU_PACK_NODE>(long const*, std::set<long const*, std::less<long const*>, std::allocator<long const*>> const&))
-TAU_PACK_INST(3856761677, 2961, std::string idni::tau_lang::early_time_warning<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2909011042, 7467, long const* idni::tau_lang::eliminate_functional_quantifiers<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2565356756, 8208, idni::diagnostics::result<long const*> idni::tau_lang::eliminate_quantifiers_over_time<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST_CG(657639800, 2299, idni::diagnostics::result<bool> idni::tau_lang::evaluate_atom<TAU_PACK_NODE>(long const*, std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>> const&, int))

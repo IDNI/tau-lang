@@ -1374,37 +1374,4 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 	return r.with_value(out);
 }
 
-template <NodeType node>
-std::string early_time_warning(tref spec) {
-	using tau = tree<node>;
-	using namespace early_time_detail;
-	auto reads = early_time_uncovered_reads<node>(spec);
-	if (reads.empty()) return {};
-	const auto& rd = reads.front();
-	use_hooks_guard<node> hooks_off(false);
-	// The statement alone, started at its own deepest lookback k: an
-	// always statement `G B` guarded inside, `F B` as
-	// `F ([t > k-1] && B)`, any other (a bare one too) asked at step k.
-	tref st = rd.statement;
-	const size_t k = deepest_lookback<node>(st);
-	const std::string v = time_var<node>(st);
-	tref guarded;
-	if (op_is<node>(st, tau::wff_always))
-		guarded = always_from<node>(st, k);
-	else if (op_is<node>(st, tau::wff_sometimes))
-		guarded = sometimes_from<node>(st, k);
-	else guarded = wff_of<node>(tau::wff_sometimes, { wff_of<node>(
-		tau::wff_and, { ctn<node>(tau::ctn_eq, v, k), st }) });
-	guarded = guard_past<node>(guarded);
-	std::stringstream ss;
-	ss << early_time_read_str<node>(rd.read) << " is read at step "
-		<< rd.bound << ", where it does not exist; the atom is false "
-		"there.\n  If you mean it from step " << k << " on, write: "
-		<< early_time_str<node>(guarded);
-	if (shiftable<node>(st))
-		ss << "\n  or shifted forward: "
-			<< early_time_str<node>(shift_forward<node>(st, k));
-	return ss.str();
-}
-
 } // namespace idni::tau_lang

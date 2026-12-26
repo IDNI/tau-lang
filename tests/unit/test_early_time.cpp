@@ -319,51 +319,6 @@ TEST_SUITE("early_time_uncovered_reads") {
 	}
 }
 
-TEST_SUITE("early_time_warning") {
-
-	TEST_CASE("names the read, the step and both forms") {
-		auto w = early_time_warning<node_t>(written("G o1[t-1] = 0"));
-		CHECK( w.find("o1[t-1] is read at step 0, where it does not "
-			"exist; the atom is false there") != std::string::npos );
-		CHECK( w.find("from step 1 on") != std::string::npos );
-		CHECK( w.find("shifted forward") != std::string::npos );
-	}
-
-	TEST_CASE("no forward form beside a time constraint") {
-		auto w = early_time_warning<node_t>(
-			written("G ([t != 3] -> o1[t-1] = 0)"));
-		CHECK( !w.empty() );
-		CHECK( w.find("shifted forward") == std::string::npos );
-	}
-
-	TEST_CASE("nothing for a covered specification") {
-		CHECK( early_time_warning<node_t>(
-			written("G ([t > 0] -> o1[t-1] = 0)")).empty() );
-	}
-
-	TEST_CASE("each suggestion is covered and parses") {
-		for (const char* src : { "G o1[t-1] = 0",
-			"G ([t != 3] -> o1[t-1] = 0)", "F o1[t-2] = 1",
-			"(o1[t] = 0) U (o1[t-1] = 1)", "G H (o1[t-1] = 0)",
-			"G (o1[t] = 0 S o1[t-1] = 1)" })
-		{
-			auto w = early_time_warning<node_t>(written(src));
-			CAPTURE(src);
-			REQUIRE( !w.empty() );
-			for (const char* lead : { "write: ", "forward: " }) {
-				auto at = w.find(lead);
-				if (at == std::string::npos) continue;
-				auto from = at + std::string(lead).size();
-				std::string form = w.substr(from,
-					w.find('\n', from) - from);
-				CAPTURE(form);
-				CHECK( written(form) != nullptr );
-				CHECK( uncovered(form).empty() );
-			}
-		}
-	}
-}
-
 TEST_SUITE("rewrite_explicit_time") {
 
 	TEST_CASE("a lag on a program set's hidden stream starts nothing later") {
