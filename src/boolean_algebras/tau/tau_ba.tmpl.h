@@ -1608,8 +1608,8 @@ static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
 		for (cache_t*& c : made) c = &tau::template create_cache<cache_t>();
 		return made;
 	}();
-	const size_t question = (one ? 4 : 0) + (again ? 2 : 0)
-		+ (ltl_finite_routing() ? 1 : 0);
+	const size_t question = (one ? 4u : 0u) + (again ? 2u : 0u)
+		+ (ltl_finite_routing() ? 1u : 0u);
 	return cached_tau_ba_predicate(x, *caches[question],
 		[one, again](tref normalized) -> result<bool> {
 			result<bool> r;
