@@ -1732,8 +1732,10 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 // of these settles is an error naming the two.
 template <NodeType node, typename F>
 result<bool> same_over_unresolved_calls(tref n1, tref n2,
-	const unresolved_call_readings<node>& cr, const char* what, F&& same)
+	const char* what, F&& same)
 {
+	const auto cr = read_unresolved_calls<node>(n1, n2);
+	if (!cr.has_calls) return same(n1, n2);
 	result<bool> r;
 	// the first question left undecided, the error when nothing settles
 	std::optional<result<bool>> undecided;
@@ -1854,19 +1856,8 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 		return er.with_value(*backward);
 	};
 
-	// A call no rule resolves is an opaque value (see
-	// read_unresolved_calls): the formulas are equivalent when they are
-	// for every meaning of the calls. Compared as they stand, a predicate
-	// call left the normalization undecided, and a different tree was
-	// read as "not equivalent".
-	const auto calls = read_unresolved_calls<node>(n1, n2);
-	if (calls.has_calls) {
-		TAU_TRY(bool eq, same_over_unresolved_calls<node>(n1, n2, calls,
-			"equivalence", equivalent));
-		LOG_TRACE << "are_nso_equivalent/res: " << LOG_VAL(eq);
-		return r.with_value(eq);
-	}
-	TAU_TRY(bool eq, equivalent(n1, n2));
+	TAU_TRY(bool eq, same_over_unresolved_calls<node>(n1, n2,
+		"equivalence", equivalent));
 	LOG_TRACE << "are_nso_equivalent/res: " << LOG_VAL(eq);
 	return r.with_value(eq);
 }
@@ -2202,12 +2193,6 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 	auto reads_time = [&](tref fm) { return holds(fm, is_time); };
 	if (!reads_time(v) && !reads_time(w))
 		return are_nso_equivalent<node>(v, w);
-	// (The caller says of which round. A round can share parts so often that its
-	// text is too long to write for each pair.)
-	auto undecided = [&](const char* why) {
-		return r.with_error(code::solver_error, std::string(
-			"the equivalence could not be decided: ") + why);
-	};
 	// @p name, longer while a name in @p a or @p b begins with it
 	auto unused = [&holds](std::string name, tref a, tref b) {
 		auto begins_with_it = [&name](tref n) {
@@ -2331,8 +2316,9 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 					if (same.has_value() && same.value()) return same;
 				}
 			}
-			if (told_apart(2) || one_goes_on_alone())
-				return r.with_value(false);
+		}
+		if (told_apart(2) || one_goes_on_alone()) return r.with_value(false);
+		if constexpr (pack_has_tau_ba_v<node>) {
 			if (games == 0) return r.with_error(code::solver_error,
 				"the equivalence could not be decided: the search for the "
 				"fixed point of a recurrence has compared as many rounds "
@@ -2343,22 +2329,18 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 				&& report_has_code(same.report(), code::solver_error))
 				games -= std::min(games, undecided_game - 1);
 			return same;
-		} else if (told_apart(2) || one_goes_on_alone())
-			return r.with_value(false);
-		else return r.with_error(code::unsupported_operation,
+		} else return r.with_error(code::unsupported_operation,
 			"the equivalence could not be decided: no algebra of "
 			"specifications is built in, which two rounds of a recurrence "
 			"are compared with over the traces");
 	};
-	// for every meaning of the calls no rule resolves
-	const auto calls = read_unresolved_calls<node>(v, w);
-	auto same = calls.has_calls ? same_over_unresolved_calls<node>(v, w, calls,
-		"equivalence", compare) : compare(v, w);
+	auto same = same_over_unresolved_calls<node>(v, w, "equivalence", compare);
 	if (same.has_value()) return same;
 	r.merge(std::move(same));
 	if (auto values = are_nso_equivalent<node>(v, w); values.has_value())
 		as_values = values.value();
-	return undecided("two rounds of a recurrence are neither told apart nor "
+	return r.with_error(code::solver_error, "the equivalence could not be decided: "
+		"two rounds of a recurrence are neither told apart nor "
 		"shown to be one at every step of every trace, with the work this "
 		"question is given");
 }
@@ -2681,19 +2663,7 @@ result<bool> are_bf_equal(tref n1, tref n2) {
 		return er.with_value(tau::get(*normalized).equals_T());
 	};
 
-	// A call no rule resolves (a recurrence without base rules leaves its
-	// first calls, `g[0](y)`) is a value the term does not fix, which
-	// normalization keeps as an opaque term and cannot quantify over: the
-	// terms are equal when they are for every meaning of the calls (see
-	// read_unresolved_calls).
-	const auto calls = read_unresolved_calls<node>(n1, n2);
-	if (calls.has_calls) {
-		TAU_TRY(bool eq, same_over_unresolved_calls<node>(n1, n2, calls,
-			"equality", equal));
-		LOG_TRACE << "are_bf_equal/result: " << LOG_VAL(eq);
-		return r.with_value(eq);
-	}
-	TAU_TRY(bool eq, equal(n1, n2));
+	TAU_TRY(bool eq, same_over_unresolved_calls<node>(n1, n2, "equality", equal));
 	LOG_TRACE << "are_bf_equal/result: " << LOG_VAL(eq);
 	return r.with_value(eq);
 }

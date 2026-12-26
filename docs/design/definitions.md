@@ -265,6 +265,11 @@ of calls are different:
   settles at the argument. It is also no Boolean function of its argument, so two such values are
   never compared before the argument is there.
 
+Term equality, formula equivalence and comparison of rounds use
+`same_over_unresolved_calls`. It asks each comparison directly if no
+call needs an interpretation. Otherwise a single interpretation can
+distinguish the two sides, while equality must cover every interpretation.
+
 **A call without a value** needs its own, or no rule takes it where the definitions leave it
 open. That is an error for a value that holds the call when all is put in. For every other value
 the reason stays in the report and is not printed.
