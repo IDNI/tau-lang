@@ -441,10 +441,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// budget the user set (bv-solve-timeout): the check stops there, and
 	// the run has no verdict. The answer is that limit, named last, and no
 	// error unsat.
-	TEST_CASE("a clause stopped at the bv time budget is not refuted"
-		* doctest::skip(!bounded_calls_available()
-			&& !bounded_children_available()))
-	{
+	TEST_CASE("a clause stopped at the bv time budget is not refuted") {
 		option_text_guard budget("bv-solve-timeout", "3");
 		auto i = tau_api::get_interpreter("always ([t > 0] -> (((o82[t]:bv[32] "
 			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
@@ -667,10 +664,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// the answer is the give-up at the time budget the user set for a
 	// bitvector question (bv-solve-timeout). The spec reads no input, so
 	// the safety pipeline decides each disjunct alone.
-	TEST_CASE("an undecided disjunct beside a refuted one is not refuted"
-		* doctest::skip(!bounded_calls_available()
-			&& !bounded_children_available()))
-	{
+	TEST_CASE("an undecided disjunct beside a refuted one is not refuted") {
 		option_text_guard budget("bv-solve-timeout", "3");
 		const std::string undecided = "(always (((o102[t+1]:bv[32] "
 			"* o102[t+1]:bv[32]) <= o101[t]:bv[32]) && ((o101[t+1]:bv[32] "
@@ -691,10 +685,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	}
 
 	// Two parts that both stop at the bv time budget refute nothing.
-	TEST_CASE("two parts that run out of time are no refutation"
-		* doctest::skip(!bounded_calls_available()
-			&& !bounded_children_available()))
-	{
+	TEST_CASE("two parts that run out of time are no refutation") {
 		option_text_guard budget("bv-solve-timeout", "3");
 		auto part = [](const std::string& a, const std::string& b) {
 			return "always ([t > 0] -> (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "

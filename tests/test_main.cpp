@@ -63,8 +63,6 @@ inline idni::diagnostics::result<void> apply_tau_experiment_env() {
 int main(int argc, char** argv) {
 	// ctest reads a pipe, which stdio buffers, and a crash loses that buffer
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
-	if (int rc = bounded_child_main(argc, argv); rc >= 0) return rc;
-	enable_bounded_children();
 	// A worker testing first use must run before tau_init.
 	if (test_child_hook)
 		if (int rc = test_child_hook(argc, argv); rc >= 0) return rc;

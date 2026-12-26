@@ -5,10 +5,8 @@
 
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
-#include "backends/cvc5/cvc5_term_text.h"
 #include "floating_point/float_calls.h"
 #include "boolean_algebras/bv/float/float_terms.h"
-#include "bounded_child.h"
 
 #include <functional>
 #include <limits>
@@ -782,59 +780,8 @@ inline bv_sat_status bv_status_of(const cvc5::Result& r) {
 }
 
 /**
- * @brief The request of a bounded child that decides @p question as a solver
- * set up by `config_cvc5_solver(solver, true, alternating, set)` does, or by
- * `config_cvc5_solver_quantifier_free` when @p quantifier_free: the line
- * `<set> <alternating> <quantifier_free>`, then the text of @p question.
- * @param question The asserted cvc5 term.
- * @param alternating Whether the quantification of @p question alternates.
- * @param quantifier_free Whether the solver is set up quantifier-free.
- * @param set The option set of that solver.
- * @return The request, or nullopt when @p question has no text.
- */
-inline std::optional<std::string> bv_check_sat_request(
-	const cvc5::Term& question, bool alternating, bool quantifier_free,
-	cvc5_option_set set = cvc5_options)
-{
-	auto text = cvc5_term_to_text(question);
-	if (!text) return std::nullopt;
-	return std::to_string(static_cast<int>(set))
-		+ (alternating ? " 1" : " 0")
-		+ (quantifier_free ? " 1\n" : " 0\n") + *text;
-}
-
-/**
- * @brief The job of a bounded child: decides the question of a
- * bv_check_sat_request.
- * @param request The request.
- * @return The verdict as a `bv_sat_status` byte, or nullopt when @p request
- * is not a valid request.
- */
-inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
-	std::istringstream in(request);
-	int options = -1, alternating = -1, quantifier_free = -1;
-	if (!(in >> options >> alternating >> quantifier_free) || options < 0
-		|| options > static_cast<int>(cvc5_option_set::nested_qe)
-		|| (alternating != 0 && alternating != 1)
-		|| (quantifier_free != 0 && quantifier_free != 1))
-		return std::nullopt;
-	auto question = cvc5_term_from_text(std::string(
-		std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
-	if (!question) return std::nullopt;
-	cvc5_solver solver;
-	if (quantifier_free) config_cvc5_solver_quantifier_free(solver);
-	else config_cvc5_solver(solver, true, alternating == 1,
-		static_cast<cvc5_option_set>(options));
-	solver.assertFormula(*question);
-	return static_cast<uint8_t>(bv_status_of(solver.checkSat()));
-}
-
-inline const bool bv_check_sat_child_registered =
-	(register_bounded_child("bv-check-sat", &bv_check_sat_child), true);
-
-/**
  * @brief The verdict of a bitvector question from @p out, what the bounded
- * child asking it gave (run_bounded, run_bounded_child).
+ * child asking it gave (run_bounded).
  *
  * A child killed at its bound passed the time the user gave the question
  * (`bv_solve_timeout`, or the deadline a scope shares): that is unknown,
@@ -1659,6 +1606,54 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		if (late) return memo(bv_time_up(ran_out, own_bound));
 	}
 	return memo(result);
+}
+
+// Copy children before their parent, from left to right. Source IDs
+// identify sharing, including distinct constants with the same name,
+// and never order the new terms.
+inline std::unordered_map<uint64_t, cvc5::Term> cvc5_copy_bv_terms(
+	const cvc5::Term& root, cvc5::TermManager& tm)
+{
+	using namespace cvc5;
+	std::unordered_map<uint64_t, Term> copy;
+	std::vector<Term> children;
+	auto build = [&](const Term& x) -> Term {
+		const Kind k = x.getKind();
+		if (k == Kind::CONST_BOOLEAN) return tm.mkBoolean(x.getBooleanValue());
+		if (k == Kind::CONST_BITVECTOR)
+			return tm.mkBitVector(x.getSort().getBitVectorSize(),
+				x.getBitVectorValue(2), 2);
+		if (k == Kind::CONSTANT || k == Kind::VARIABLE) {
+			const Sort s = x.getSort();
+			const Sort sort = s.isBoolean() ? tm.getBooleanSort()
+				: tm.mkBitVectorSort(s.getBitVectorSize());
+			const auto name = x.hasSymbol() ? std::optional(x.getSymbol()) : std::nullopt;
+			return k == Kind::CONSTANT ? tm.mkConst(sort, name) : tm.mkVar(sort, name);
+		}
+		children.clear();
+		for (size_t i = 0; i < x.getNumChildren(); ++i)
+			children.push_back(copy.at(x[i].getId()));
+		if (!x.hasOp() || !x.getOp().isIndexed()) return tm.mkTerm(k, children);
+		// Tau's extracts and extensions have unsigned 32-bit indices.
+		Op op = x.getOp();
+		std::vector<uint32_t> indices;
+		for (size_t i = 0; i < op.getNumIndices(); ++i)
+			indices.push_back(op[i].getUInt32Value());
+		return tm.mkTerm(tm.mkOp(k, indices), children);
+	};
+	std::vector<std::pair<cvc5::Term, bool>> stack{ { root, false } };
+	while (!stack.empty()) {
+		poll_limits();
+		auto [x, expanded] = std::move(stack.back());
+		stack.pop_back();
+		if (copy.contains(x.getId())) continue;
+		if (!expanded && x.getNumChildren()) {
+			stack.emplace_back(x, true);
+			for (size_t i = x.getNumChildren(); i-- > 0; )
+				stack.emplace_back(x[i], false);
+		} else copy.emplace(x.getId(), build(x));
+	}
+	return copy;
 }
 
 // Only values in the persistent manager may enter a Tau tree. A missing

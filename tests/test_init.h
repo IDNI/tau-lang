@@ -33,9 +33,6 @@
 // backends/cvc5/cvc5_options.h are dependency-free.
 #include "heuristics/preprocess_placement.h"
 #include "backends/cvc5/cvc5_options.h"
-// dependency-free as well: main() (test_main.cpp) starts a bounded child of
-// the suite
-#include "bounded_call.h"
 
 using namespace std;
 

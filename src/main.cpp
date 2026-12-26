@@ -499,8 +499,6 @@ std::string command_line_hint(const options_repository& repo,
 /// @return The exit status: 0 on success, 1 on an error; for `--evaluate`,
 /// the REPL's code (0 done, 1 quit or error with error-quits).
 int tau_main(int argc, char** argv) {
-	if (int rc = bounded_child_main(argc, argv); rc >= 0) return rc;
-	enable_bounded_children();
 	auto& repo = idni::options();
 	auto init = tau_init<node_t>();
 	init.print_pending();

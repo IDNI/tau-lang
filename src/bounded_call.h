@@ -9,8 +9,8 @@
  * can still be bounded from outside: the process forks, the child does the
  * work and writes one byte of answer to a pipe, and the parent kills the
  * child when the bound passes. The child is a copy of the process, so the
- * work reads the parent's state as it stood at the fork and nothing it does
- * reaches the parent.
+ * work reads the parent's state as it stood at the fork. A caller may
+ * also provide shared storage for a result such as the bits of a model.
  *
  * A bound that passes gives no answer. The owner of the work says so with
  * @ref note_time_budget_exhausted, naming the budget, and the boundary of the
@@ -21,9 +21,7 @@
  * keep its result with @ref time_budget_handled.
  *
  * Without fork (Windows, wasm), @ref run_bounded calls the work in the
- * process without enforcing a bound. Programs that can run themselves
- * as a child (@ref enable_bounded_children) can explicitly send a
- * registered job as text with run_bounded_child (bounded_child.h).
+ * process. The caller must enforce any deadline there.
  *
  * Within a command the child also gets what is left of the command's time
  * limit, and the pages it does not share with tau count in the command's
@@ -39,23 +37,14 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <iostream>
-#include <iterator>
-#include <map>
 #include <optional>
 #include <ratio>
 #include <string>
-#include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include "global_limits.h"
-#include "self_exe_path.h"
 #include "tau_diagnostics.h"
-
-#if defined(_WIN32)
-#include <fcntl.h>
-#include <io.h>
-#endif
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 #define TAU_HAS_BOUNDED_CALL 1
@@ -118,8 +107,8 @@ inline constexpr uint64_t no_bound_ms = UINT64_MAX;
  * answering. With no process model, @p work runs in the process. When the
  * command reaches a limit first, the child is killed and reaped, and this
  * throws `limit_reached`.
- * @param work The computation; it runs in a forked child, so its side effects
- * never reach the caller (except with no process model).
+ * @param work The computation. Only writes to shared storage or the pipe
+ * reach the caller from a forked child.
  * @param timeout_ms Wall-clock bound in milliseconds, counted from the call;
  * @ref no_bound_ms for none.
  * @param meanwhile Another way to the answer, on the calling thread while the child
@@ -307,68 +296,6 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 #endif
 }
 
-/// The hidden first argument that makes a program a bounded child.
-inline constexpr std::string_view bounded_child_verb = "--tau-bounded-child";
-
-/// A job a bounded child runs: the request text in, the one-byte answer out;
-/// nullopt when the request is not one the job reads.
-using bounded_child_job = std::optional<uint8_t> (*)(const std::string&);
-
-/// The jobs a bounded child of this program knows, by kind.
-inline std::map<std::string, bounded_child_job, std::less<>>&
-	bounded_child_jobs()
-{
-	static std::map<std::string, bounded_child_job, std::less<>> jobs;
-	return jobs;
-}
-
-/// Makes @p job known to a bounded child as @p kind.
-inline void register_bounded_child(std::string kind, bounded_child_job job) {
-	bounded_child_jobs()[std::move(kind)] = job;
-}
-
-/// The program a bounded child runs; empty when none is known.
-inline std::string& bounded_child_program() {
-	static std::string program;
-	return program;
-}
-
-/// Lets this program run itself as a bounded child. Only a program whose
-/// main() first calls @ref bounded_child_main may call it.
-inline void enable_bounded_children() {
-	bounded_child_program() = self_exe_path();
-}
-
-/// Whether a job can run in a bounded child of this program.
-inline bool bounded_children_available() {
-	return !bounded_child_program().empty();
-}
-
-/**
- * @brief Runs the job a bounded child was started for, when it was.
- *
- * With @ref bounded_child_verb and a kind as the arguments, the job of that
- * kind reads stdin and its answer goes to stdout as a number.
- * @return -1 when @p argv does not start a bounded child; else the exit
- * code: 0 with an answer, 2 for an unknown kind or a refused request.
- */
-inline int bounded_child_main(int argc, char** argv) {
-	if (argc < 2 || argv[1] != bounded_child_verb) return -1;
-	if (argc != 3) return 2;
-	auto it = bounded_child_jobs().find(std::string_view(argv[2]));
-	if (it == bounded_child_jobs().end()) return 2;
-#if defined(_WIN32)
-	// text mode would turn CR LF into LF and stop at a Ctrl-Z byte
-	_setmode(_fileno(stdin), _O_BINARY);
-#endif
-	const std::string request((std::istreambuf_iterator<char>(std::cin)),
-		std::istreambuf_iterator<char>());
-	const auto answer = it->second(request);
-	if (!answer) return 2;
-	std::cout << static_cast<unsigned>(*answer) << '\n' << std::flush;
-	return 0;
-}
-
 /// The message of the first budget that ran out in the current unit of
 /// work; empty when none did.
 inline std::string& time_budget_exhausted() {
@@ -377,7 +304,7 @@ inline std::string& time_budget_exhausted() {
 }
 
 /// The reports of the work that ran past its budgets in the current unit of
-/// work, which say why: the error of a killed or a dead child.
+/// work, which say why: for example the error of a child killed at its bound.
 inline diag::report& time_budget_report() {
 	static diag::report rep;
 	return rep;
