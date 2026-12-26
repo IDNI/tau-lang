@@ -23,7 +23,7 @@
 //
 // TAU_PACK_INSTANCES_PACK tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba
 
-#if defined(__linux__) && defined(__LP64__) && defined(__clang__)
+#if defined(__linux__) && defined(__LP64__)
 
 TAU_PACK_INST(797928621, 4491, idni::diagnostics::result<std::optional<bool>> idni::tau_lang::aba_existential_feasibility<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2043000010, 6222, idni::diagnostics::result<std::optional<bool>> idni::tau_lang::aba_synthesis_feasibility<TAU_PACK_NODE>(long const*))
@@ -1251,4 +1251,4 @@ TAU_PACK_INST_ONE(204218895, 1606, bool idni::tau_lang::tau_ba_detail::reads_inp
 TAU_PACK_INST_ONE(3543110557, 2480, void idni::tau_lang::tau_ba_detail::split_avoided<idni::tau_lang::sbf_ba, idni::tau_lang::qint, idni::tau_lang::qlt, idni::tau_lang::nlang_ba, cvc5::Term, idni::tau_lang::hsb, idni::tau_lang::str_ba>(idni::tau_lang::tau_ba<idni::tau_lang::sbf_ba, idni::tau_lang::qint, idni::tau_lang::qlt, idni::tau_lang::nlang_ba, cvc5::Term, idni::tau_lang::hsb, idni::tau_lang::str_ba> const&, std::vector<long const*, std::allocator<long const*>>&))
 TAU_PACK_INST_ONE(1371987654, 2792, idni::diagnostics::result<bool> idni::tau_lang::term_is_zero<idni::tau_lang::sbf_ba, idni::tau_lang::qint, idni::tau_lang::qlt, idni::tau_lang::nlang_ba, cvc5::Term, idni::tau_lang::hsb, idni::tau_lang::str_ba>(long const*))
 
-#endif // __linux__ && __LP64__ && __clang__
+#endif // __linux__ && __LP64__

@@ -18,10 +18,10 @@
 # declare all of them extern (src/pack_extern.h). The shards replace
 # instantiate_pack.cpp in libTAU.
 #
-# The list holds the spellings one compiler gives one pack, so the layered
-# build needs clang on 64-bit Linux, an optimized build type, in which alone it
-# has been checked, and the pack the list was generated for;
-# elsewhere the option falls back to 0.
+# The lines of the list are plain explicit instantiations, the same for clang
+# and gcc, spelled for 64-bit Linux and for the pack the list was generated
+# for; elsewhere the option falls back to 0, and so it does with clang in a build
+# type that is not optimized, in which it has not been checked.
 #
 # When a listed function is renamed or removed, or its parameters change, the
 # build stops at its line of src/pack_instances.def: correct the line or delete
@@ -47,7 +47,10 @@ if(NOT TAU_PACK_SHARDS MATCHES "^[0-9]*$")
 	message(FATAL_ERROR "TAU_PACK_SHARDS=${TAU_PACK_SHARDS}: expected a number")
 endif()
 
-option(TAU_PACK_PCH "Precompile the headers the shards of a layered build share" ON)
+# CMake marks what it precompiles as system headers, where gcc shows no warning,
+# and the gcc builds are there to show them
+string(COMPARE EQUAL "${CMAKE_CXX_COMPILER_ID}" "Clang" _clang)
+option(TAU_PACK_PCH "Precompile the headers the shards of a layered build share" ${_clang})
 
 set(TAU_PACK_LAYERED OFF)
 set(TAU_PACK_INSTANTIATION_SOURCES instantiate_pack.cpp)
@@ -58,12 +61,12 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tau_pack_def}
 # where it fits and the build is not layered, test_pack_instances_list checks
 # that every entry still names a template (tests/CMakeLists.txt).
 set(_why "")
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC OR EMSCRIPTEN)
-	set(_why "it is generated for clang")
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|GNU)$" OR MSVC OR EMSCRIPTEN)
+	set(_why "it is generated for clang and gcc")
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 	set(_why "it is generated for 64-bit Linux")
-elseif(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
-	set(_why "it is checked in optimized builds only")
+elseif(_clang AND NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+	set(_why "with clang it is checked in optimized builds only")
 else()
 	file(STRINGS "${_tau_pack_def}" _list_pack
 		REGEX "^// TAU_PACK_INSTANCES_PACK ")
