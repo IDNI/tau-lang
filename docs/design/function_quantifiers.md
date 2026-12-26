@@ -58,7 +58,17 @@ function between all of them exists when no lower bound is above an upper one wh
 two arguments agree. `all x (a & x <= f(x) && f(x) <= b)` leaves
 `all x a & x <= b`, which is `a <= b`. Where nothing bound stands in `t` the value
 becomes a new element `y`, which is its own lower and upper bound. That needs one
-element for each application that occurs, not 2^k. When no rule applies, one bound
+element for each application that occurs, not 2^k.
+
+Where the bounds stand at the bound tuple itself and the rest of the formula stays
+true when the function shrinks, the function is its lower bound; where the rest stays
+true when it grows, it is its upper one. That the lower bound is nowhere above the
+upper one stays to be asked. This holds in every algebra and under any quantifiers. The
+bound is written out where the function stood, and the quantifiers there stay, so this
+comes after the closure rule below, which leaves none. It takes what that rule
+cannot read, such as a free function applied to bound variables.
+
+When no rule applies, one bound
 variable is **opened** out of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`,
 and the rules are tried again. There are finitely many bound variables, and once none
 sits in an argument every value has a name, so the loop ends.

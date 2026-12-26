@@ -44,7 +44,9 @@
  *                 that stand in each other's bounds leave together:
  *                 all x ex y E(x, y) = 0.
  *     pairs       t holds bound variables in another way.
- *     pinned      l is u everywhere: f is u, written out in all conjuncts.
+ *     pinned      l is u everywhere: f is u, written out in all conjuncts. What
+ *                 closure leaves is l if the other conjuncts stay true when f
+ *                 shrinks, and u if they do when it grows.
  *     inequations one at a bound tuple of its own takes the better of l and u,
  *                 under its own prefix. Over an atomless algebra several
  *                 inequations are met one by one, over a finite one not:
@@ -127,7 +129,9 @@ struct elimination_options {
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
-	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
+	/// nodes of an atom whose variables leave, and those that a bound written at
+	/// several places adds
+	size_t settle_size = 200;
 	size_t closure_nodes = 100000; ///< of the diagrams of the closure rule
 	/// coefficients the Horn step is tried on; not measured
 	size_t horn_coefficients = 64;
@@ -227,6 +231,8 @@ struct eliminator {
 			// each opening adds values, so it is tried before the first one only
 			{ "closure", &E::gives<&E::closure, done>, &O::closure,
 				[](E&, const B& b) { return !b.opens; } },
+			// a bound that is written out can stand under quantifiers, which stay
+			{ "preferred bound", &E::gives<&E::preferred, again>, &O::pinned },
 			{ "inequations", &E::split_inequations, &O::inequations },
 			// the plan's size is known before a term is rewritten: a closed
 			// sentence with a large one goes to the solver first
@@ -470,9 +476,9 @@ private:
 
 	// --- constant ------------------------------------------------------------------------
 
-	/// Replaces the functions a constant can stand for. An application inside
-	/// an argument counts as both directions.
-	std::optional<fid> constant(const vidset& F, fid phi) {
+	/// Does phi stay true when a function of F shrinks (low), or when it grows
+	/// (high)? An application inside an argument counts as both directions.
+	std::map<vid, ops::extremes> directions(const vidset& F, fid phi) {
 		std::map<vid, ops::extremes> can;
 		for (vid f : F) can[f] = { true, true };
 		for (tid a : op.apps(phi))
@@ -486,6 +492,11 @@ private:
 			}
 			return true;
 		});
+		return can;
+	}
+	/// Replaces the functions a constant can stand for.
+	std::optional<fid> constant(const vidset& F, fid phi) {
+		auto can = directions(F, phi);
 		std::erase_if(can, [](const auto& p) { return !p.second.low && !p.second.high; });
 		if (can.empty()) return std::nullopt;
 		st.constant += can.size();
@@ -1064,9 +1075,10 @@ private:
 			? g.all(n.blocks[i].vars, some) : g.ex(n.blocks[i].vars, some);
 		return some;
 	}
-	/// The other conjuncts with f written out, where the bounds at X leave no choice,
-	/// by themselves or with equations at one closed argument each: X^s times those.
-	std::optional<fid> known(vid f, const bounded& is) {
+	/// The other conjuncts with f written out, where the bounds leave no choice, or with
+	/// @p prefer where the others stay true at the least one or at the greatest. The
+	/// bounds are those at X, and X^s times those of an equation at one closed argument s.
+	std::optional<fid> known(vid f, const bounded& is, bool prefer = false) {
 		const auto& [at_tuple, E, images, nes, plain, open, other] = is;
 		tid lo = at_tuple.lo, nhi = at_tuple.nhi;
 		if (open.empty() && plain.empty()) return std::nullopt; // nowhere to write it
@@ -1074,8 +1086,9 @@ private:
 		auto settled_everywhere = [&] {
 			return op.surely_zero(g.neg(g.disj(lo, nhi))); };
 		std::vector<fid> rest = open;
-		if (!settled_everywhere()) {
-			bool data = false;
+		bool one = settled_everywhere();
+		if (one) rest.insert(rest.end(), plain.begin(), plain.end());
+		else {
 			for (fid m : plain) {
 				const fnode& n = g.f(m);
 				const auto as = n.k == fk::eq0 ? op.apps_of(n.a, { f }) : std::vector<tid>{};
@@ -1084,11 +1097,21 @@ private:
 				const tid here = g.exponent(g.t(at_tuple.app).ch, g.t(as[0]).ch);
 				lo = g.disj(lo, g.conj(here, lower));
 				nhi = g.disj(nhi, g.conj(here, upper_neg));
-				data = true;
 			}
-			if (!data || !settled_everywhere()) return std::nullopt;
-		} else rest.insert(rest.end(), plain.begin(), plain.end());
-		const tid value = g.neg(nhi);
+			one = settled_everywhere();
+		}
+		tid value = g.neg(nhi);
+		if (!one && !prefer) return std::nullopt;
+		if (!one) {
+			const fid others = g.conj(rest);
+			const auto can = directions({ f }, others).at(f);
+			if (!can.low && !can.high) return std::nullopt;
+			if (!can.high) value = lo;
+			// with two values of the next function in each bound the places double
+			const size_t places = op.apps_of(others, { f }).size();
+			if (places > 1 && (places - 1) * size(value, o.settle_size)
+				> o.settle_size) return std::nullopt;
+		}
 		auto written = once<tid>([&](tid t, auto& self) -> tid {
 			const tnode& n = g.t(t);
 			if (!g.mentions_t(t, f)) return t;
@@ -1099,6 +1122,17 @@ private:
 		rest.push_back(g.all(at_tuple.V, g.eq0(g.conj(lo, nhi))));
 		++st.pinned;
 		return g.conj(std::move(rest));
+	}
+
+	/// phi without the functions that can be the bound which the rest prefers.
+	std::optional<fid> preferred(const vidset& F, fid phi) {
+		const fid before = phi;
+		for (vid f : F) if (g.mentions(phi, f)) {
+			const bounded is = bounds_of(f, F, phi);
+			if (is.whole.V.empty()) continue;
+			if (const auto r = known(f, is, true)) phi = settled(F, *r);
+		}
+		return phi == before ? std::nullopt : std::optional<fid>(phi);
 	}
 
 	/// A single conjunct may determine f even where the combined bounds mention f.

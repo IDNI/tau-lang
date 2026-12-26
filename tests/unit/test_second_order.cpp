@@ -1612,6 +1612,114 @@ TEST_SUITE("second order") {
 		print_tally("pinned", t);
 		CHECK(t.st.pinned > 200);
 	}
+	TEST_CASE("a function takes the bound that the other conjuncts prefer") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.pinned = true;
+		const tally t = run(500, 15, o, [](ir& g, generator& r, unsigned w) {
+			const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
+			const vid c = r.element(), f = r.function(k), h = r.function(1);
+			std::vector<vid> V;
+			std::vector<tid> args;
+			for (unsigned j = 0; j < k; ++j) {
+				V.push_back(r.element());
+				args.push_back(g.var(V.back()));
+			}
+			std::vector<vid> in = V;
+			in.push_back(c);
+			const tid at = g.app(f, args);
+			const fid bounds = g.all(V, g.eq0(g.disj(
+				g.conj(r.term(in, { h }, 1), g.neg(at)),
+				g.conj(r.term(in, { h }, 1), at))));
+			// every atom prefers small values of f, or every one large ones
+			const bool small = r.chance(50);
+			const vid y = r.element();
+			auto atom = [&] {
+				std::vector<tid> to;
+				for (unsigned j = 0; j < k; ++j) to.push_back(r.term({ c, y }, {}, 1));
+				const bool eq = r.chance(50);
+				const tid p = g.app(f, to);
+				const tid t = g.disj(g.conj(eq == small ? p : g.neg(p),
+					r.leaf({ c, y })), g.conj(r.leaf({ c, y }), r.leaf({ c, y })));
+				return eq ? g.eq0(t) : g.ne0(t);
+			};
+			const fid a = atom(), b = atom();
+			const fid rest = r.chance(50) ? g.conj(a, b) : g.disj(a, b);
+			return g.ex({ f, h }, g.conj(bounds,
+				r.chance(50) ? g.all({ y }, rest) : g.ex({ y }, rest)));
+		});
+		print_tally("preferred bound", t);
+		CHECK(t.st.pinned > 200);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+	}
+	TEST_CASE("many functions with lower bounds leave without an opening") {
+		// all x_i: f_i <= g_i and g_i & x_i <= f_i, for g_i and f_i at (x_i, x_i+1), and
+		// the meet of all g_i & x_i is below f_1: true with g_i = f_i.
+		for (const size_t n : { 3u, 12u }) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			std::vector<vid> xs, gs;
+			for (size_t i = 0; i <= n; ++i) xs.push_back(g.new_var("x" + std::to_string(i)));
+			tid E = g.zero(), all = g.one(), head = g.zero();
+			for (size_t i = 0; i < n; ++i) {
+				const std::vector<tid> at{ g.var(xs[i]), g.var(xs[i + 1]) };
+				gs.push_back(g.new_fn("g" + std::to_string(i), 2));
+				const tid big = g.app(gs.back(), at),
+					f = g.app(g.new_fn("f" + std::to_string(i), 2), at);
+				if (!i) head = f;
+				const tid both = g.conj(big, at[0]);
+				E = g.disj(E, g.disj(g.conj(f, g.neg(big)), g.conj(both, g.neg(f))));
+				all = g.conj(all, both);
+			}
+			E = g.disj(E, g.conj(all, g.neg(head)));
+			eliminator e(g);
+			const fid r = e.eliminate_all(g.ex(gs, g.all(xs, g.eq0(E))));
+			g.visit(r, [&](fid x) {
+				const fnode& a = g.f(x);
+				if (a.is_atom()) CHECK(e.op.surely_zero(a.a));
+				return true;
+			});
+			// nothing is left to write the last one into
+			CHECK(e.st.pinned + e.st.tuple == n);
+			CHECK(e.st.opened == 0);
+			CHECK(e.st.coefficients == 0);
+		}
+	}
+	TEST_CASE("bounds that double the places are not all written out") {
+		// f_i(x,y) >= f_i+1(s) & f_i+1(t), f_m(x,y) >= x & p, f_0(x,y) & y & q = 0.
+		// Written out, f_i stands at 2^i places. With s, t = (y, x & y), (x | y, x')
+		// the least f_m-1 is y & p and all below it are 0. With (y, x), (x | y, y)
+		// the least f_m-1 is y & p and all below it are x & y & p: p & q = 0.
+		for (const bool vanish : { true, false }) {
+			const size_t m = 12;
+			mask_constants c(2, false, true);
+			ir g(c);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const vid p = g.new_var("p"), q = g.new_var("q");
+			const tid X = g.var(x), Y = g.var(y);
+			std::vector<vid> fs;
+			for (size_t i = 0; i <= m; ++i)
+				fs.push_back(g.new_fn("f" + std::to_string(i), 2));
+			tid E = g.disj(g.conj(g.conj(X, g.var(p)), g.neg(g.app(fs[m], { X, Y }))),
+				g.conj(g.app(fs[0], { X, Y }), g.conj(Y, g.var(q))));
+			for (size_t i = 0; i < m; ++i) E = g.disj(E, g.conj(g.conj(
+				g.app(fs[i + 1], { Y, vanish ? g.conj(X, Y) : X }),
+				g.app(fs[i + 1], { g.disj(X, Y), vanish ? g.neg(X) : Y })),
+				g.neg(g.app(fs[i], { X, Y }))));
+			eliminator e(g);
+			const fid r = e.eliminate_all(g.ex(fs, g.all({ x, y }, g.eq0(E))));
+			CHECK(e.st.pinned < m);
+			CHECK(e.st.opened == 0);
+			CHECK(e.st.coefficients == 0);
+			oracle o(g, 2);
+			o.env.resize(g.vars.size());
+			for (uint32_t v = 0; v < 16; ++v) {
+				o.env[p].assign(1, v & 3), o.env[q].assign(1, v >> 2);
+				CHECK(o.eval(r) == (vanish || !(v & 3 & (v >> 2))));
+			}
+			CHECK_FALSE(o.gave_up);
+		}
+	}
 	TEST_CASE("one definition survives another equation at the same tuple") {
 		mask_constants c(2, false, true);
 		ir g(c);
