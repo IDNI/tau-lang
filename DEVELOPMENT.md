@@ -54,8 +54,8 @@ The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
 | `TAU_USE_CCACHE` | ON | Use ccache for faster rebuilds |
-| `TAU_PACK_SHARDS` | 16 or 0 | Compile the engine's templates once, in this many units; `0` compiles them in one unit and again in every unit that uses them. By default 16 in optimized builds with clang on 64-bit Linux and the default algebras, else 0 |
-| `TAU_SPLIT_HEADERS` | ON | With `TAU_PACK_SHARDS` and Python 3: compile each larger function template of the engine in one unit only, so that a change inside a function rebuilds one unit instead of nearly all. The build does the cutting (`cmake/tau-split.cmake`); a new function needs no entry anywhere |
+| `TAU_PACK_SHARDS` | 16 or 0 | Compile the engine's templates once, in this many units; `0` compiles them in one unit and again in every unit that uses them. By default 16 on 64-bit Linux with the default algebras, with gcc or in optimized builds with clang, else 0 |
+| `TAU_SPLIT_HEADERS` | ON | With `TAU_PACK_SHARDS`, clang and Python 3: compile each larger function template of the engine in one unit only, so that a change inside a function rebuilds one unit instead of nearly all. The build does the cutting (`cmake/tau-split.cmake`); a new function needs no entry anywhere |
 | `TAU_TEST_PCH` | ON with clang and gcc | Precompile the headers every C++ suite includes first |
 | `TAU_ADDRESS_SANITIZER` | OFF | Build with ASan |
 | `TAU_LOG_CHANNELS` | OFF | Enable debug/trace logging channels |

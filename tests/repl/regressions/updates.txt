@@ -115,6 +115,23 @@ trigger_with_a_folded_read_beside_an_update_that_asks_nothing
 	> F
 	> F
 
+# The update speaks of e alone, so the rule of a goes on.
+trigger_goes_on_beside_an_update_of_another_output
+	right a 1 1 1 1 1
+	right e x 1 1 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> a : bv[1] := out console
+	> b : bv[1] := out console
+	> c : bv[1] := out console
+	> e : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> ((b[t-1*]:bv[1] = 0 && b[t-1*]:bv[1] = 1) T (c[t]:bv[1] = 1 || c[t]:bv[1] = 0)))
+	> G (e[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
 # The same update beside S, H and O. The witness of a is at step 0 alone, and
 # b[t-1] = 1 keeps it up to step 2. y holds at step 0 alone, before c is read.
 # z has its first witness at step 1.
@@ -134,6 +151,48 @@ past_operators_with_folded_reads_beside_an_update_that_asks_nothing
 	> z : bv[1] := out console
 	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> (b[t-1*]:bv[1] = 1 S (c[t-1*]:bv[1] = 0 && c[t-1*]:bv[1] = 1))) && G (y[t]:bv[1] = 1 <-> H (c[t-1*]:bv[1] = 0 && c[t-1*]:bv[1] = 1)) && G (z[t]:bv[1] = 1 <-> O ([t >= 1] && c[t-1]:bv[1] = c[t-1]))
 	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# o6[0] = 1 has refuted the second side (both look back). Nothing is left of it in the
+# specification that goes on, also not that it began at step 1.
+side_that_a_step_has_refuted_is_gone_after_an_update
+	right o5 1 1 0
+	right text Updated specification
+	right no \|\| always
+	> i0 : tau := in console
+	> i2 : bv[1] := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1])) || (o6[0]:bv[1] = 0 && G (o5[t]:bv[1] = 0 && o7[t+1]:bv[1] = 0)))
+	> G (o3[t]:bv[1] = 1)
+	> 1
+	> F
+	> 1
+	> F
+	> 0
+
+# o6[0] = 1 leaves the first side alone, whose rule keeps o5 at 1. The update asks
+# for 0 at one step only, and the rule gives way there.
+update_against_the_rule_of_the_side_that_a_step_has_left
+	right o5 1 1 1 0
+	right text the old rule of o5 gives way to the new one
+	right no no update was performed
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])) || (o6[0]:bv[1] = 0 && G (o5[t]:bv[1] = 0)))
+	> G ([t = 2] -> o5[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# The rule of o7 begins at step 2, also for an update that comes before it.
+update_beside_the_rule_of_a_side_that_begins_later
+	right o3 x 0 1 1 1
+	right o7 0 0 1 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (o7[t+2]:bv[1] = 1)) || (o6[0]:bv[1] = 0 && G (o7[t]:bv[1] = 0)))
+	> G (o3[t]:bv[1] = o7[t]:bv[1])
 	> F
 	> F
 	> F
@@ -3141,13 +3200,44 @@ rule_that_names_another_output_keeps_its_meaning
 
 # o2 = 0 at step 0 leaves only "always o1 = 1", and o3 has nothing to do with it.
 choice_that_a_step_has_decided_stays_decided_at_an_update
-	open
 	right o1 1 1 1 1
 	right o3 x 1 1 1
 	> i0:tau := in console
 	> run 4 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0
 	> G(o3[t]:bv[1] = 1)
 	> F
+	> F
+	> F
+
+# The same where the run no longer keeps step 0 when the update comes.
+choice_decided_by_a_step_no_longer_kept_stays_decided_at_an_update
+	right o1 1 1 1 1 1
+	right o3 x x x 1 1
+	> set revision-history-steps 1
+	> i0:tau := in console
+	> run 5 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0
+	> F
+	> F
+	> G(o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# Two of three sides are broken, one of them in one of its two rules.
+choice_of_three_with_one_side_left_stays_decided_at_an_update
+	right o1 1 1 1
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always (o2[t]:bv[1] = 1 && o4[t]:bv[2] = 2)) || (always o5[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && o5[0]:bv[1] = 0
+	> G(o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# The update takes away "always o1 = 1", so the other side comes back, though step 0 broke it.
+choice_whose_other_side_comes_back_when_an_update_takes_one
+	right o1 1 0 0
+	right o2 0 1 1
+	> i0:tau := in console
+	> run 3 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0
+	> G(o1[t]:bv[1] = 0)
 	> F
 	> F
 
@@ -3286,13 +3376,30 @@ goal_against_a_rule_shows_no_hidden_name
 # o1 is bv[8] in the run, so the input is no update and is asked for again, as with
 # the width written at the stream.
 update_with_another_width_is_refused_on_reading
-	open
 	right o1 0 0
 	right text still reading values
 	> i1:tau := in console
 	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
 	> G(o1[t] = {3}:bv[16])
 	> F
+	> F
+
+# The type comes from the stream beside it.
+update_with_the_width_of_another_stream_is_refused_on_reading
+	right o1 0 0
+	right text still reading values
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t] = o2[t]:bv[16])
+	> F
+	> F
+
+# A number without a width has the one of the run.
+update_with_a_number_without_a_width_takes_the_one_of_the_run
+	right o1 0 3
+	> i1:tau := in console
+	> run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = 0)
+	> G(o1[t] = {3})
 	> F
 
 update_with_another_written_width_is_refused_on_reading

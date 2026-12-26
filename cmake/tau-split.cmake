@@ -1,6 +1,7 @@
 # The engine compiled so that a change inside a function rebuilds one unit
-# (-DTAU_SPLIT_HEADERS=ON, the default where a layered build and Python 3 are
-# there; cmake/tau-pack-shards.cmake).
+# (-DTAU_SPLIT_HEADERS=ON, the default where a layered build with clang and
+# Python 3 are there; cmake/tau-pack-shards.cmake). With gcc, which precompiles
+# no header there, each of its many units would parse all of them.
 #
 # scripts/split-headers.py writes the headers of src again into
 # ${TAU_SPLIT_DIR}/src, with the larger function templates only declared, and
@@ -29,7 +30,7 @@ if(TAU_SPLIT_HEADERS AND NOT TAU_PACK_LAYERED AND _why MATCHES "for the pack")
 		"folder is configured with TAU_BAS=${TAU_BAS}. For the default algebras "
 		"configure it again with -U TAU_BAS.")
 endif()
-if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED)
+if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 	find_package(Python3 COMPONENTS Interpreter QUIET)
 	string(REGEX REPLACE "^tau_ba<([^<>]*)>.*$" "\\1" _tau_split_pack "${TAU_PACK_FULL_BAS}")
 	if(NOT Python3_Interpreter_FOUND)

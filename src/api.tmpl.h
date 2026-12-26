@@ -2238,14 +2238,22 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 // top-level query (sat(fm) is exactly exists-free-vars. fm), and only a
 // definite answer is trusted -- an undecided one falls through unchanged.
 
-/// True iff `fm` is non-temporal and the owning BA can solve it whole.
+/// True iff `fm` is non-temporal and the owning BA can solve it whole. A closed
+/// formula where `all` and `ex` alternate goes to the elimination, which asks that BA
+/// for a little work (quick_closed_truth) and then takes the independent parts apart:
+/// the BA has no end on twenty bits x_i and y_i with `all x_i ex y_i y_i = x_i`.
 template <NodeType node>
 bool is_whole_query_ba_solvable(tref fm) {
 	using tau = tree<node>;
 	if constexpr (!pack_has_arithmetic_theory_v<node>) return false;
-	else return fm
-		&& !tau::get(fm).find_top(is_temporal_quantifier<node>)
-		&& pack_can_solve<node>(fm);
+	else {
+		if (!fm || tau::get(fm).find_top(is_temporal_quantifier<node>)
+			|| !pack_can_solve<node>(fm)) return false;
+		const auto& nnf = tau::get(to_nnf<node>(fm));
+		return !nnf.find_top(is<node, tau::wff_all>)
+			|| !nnf.find_top(is<node, tau::wff_ex>)
+			|| !get_free_vars<node>(fm).empty();
+	}
 }
 
 /// Fast path for sat/unsat; nullopt when it does not apply or is undecided.

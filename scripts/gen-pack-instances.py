@@ -467,7 +467,7 @@ lines = [
 	"//",
 	f"// TAU_PACK_INSTANCES_PACK {FULL_BAS}",
 	"",
-	"#if defined(__linux__) && defined(__LP64__) && defined(__clang__)",
+	"#if defined(__linux__) && defined(__LP64__)",
 	""]
 ids = {}
 for w, is_cg, text in entries:
@@ -486,7 +486,7 @@ for w, is_cg, text in entries:
 	if hot and hot.group(1) in HOT_CLASSES and not is_cg:
 		kind = "_HOT" + kind
 	lines.append(f"TAU_PACK_INST{kind}({i}, {w}, {text})")
-lines += ["", "#endif // __linux__ && __LP64__ && __clang__", ""]
+lines += ["", "#endif // __linux__ && __LP64__", ""]
 open(out_path, "w").write("\n".join(lines))
 
 tot = sum(e[0] for e in entries)

@@ -3026,12 +3026,14 @@ wherever the value goes. Let `x` be `{ S }:tau`, not 0.
 
 First it tries the output streams `x` already reads, in the order of their
 names (at most 4 of them): for a stream `o` of type `T`, the candidates are
-`x & { always o[t]:T = c }:tau` for `c` = 0, 1 and, when `T` is atomless
-and not tau, `T`'s own split of 1 (for sbf, `x1`). The first candidate `y`
-with `y != 0` and `x & y' != 0`, both decided by the algebra's own tests, is
-the split. `{ always o1[t]:sbf != 0 }:tau` splits into its programs that
-keep `o1` at 1: some programs of `x` do (so `y != 0`), and some write `x1`
-there (so `y != x`).
+`x & { always o[t]:T = c }:tau` for `c` = 0, 1, when `T` is atomless
+and not tau, `T`'s own split of 1 (for sbf, `x1`), and then the constants of type
+`T` that `x` names. The first candidate `y` with `y != 0` and `x & y' != 0`,
+both decided by the algebra's own tests, is the split. `{ always o1[t]:sbf
+!= 0 }:tau` splits into its programs that keep `o1` at 1: some programs of
+`x` do (so `y != 0`), and some write `x1` there (so `y != x`). `{ always
+(o1[t]:sbf = {a} || o1[t]:sbf = {b}) }:tau` allows neither 0 nor 1 nor `x1`,
+and splits by one of its own two constants.
 
 When none of these candidates serves, a new stream does. A stream that `S`
 fixes cannot split `x`: in `{ always o1[t]:sbf = 0 }:tau` or
@@ -3189,7 +3191,8 @@ answer. A formula without a temporal operator (so one that reads streams
 only at fixed steps) over an algebra whose solver
 decides a whole query (bitvectors) is first asked of that solver once, with
 every stream position read as a value of its own; for `realizable` only
-when the formula reads no input. An unsatisfiable
+when the formula reads no input, and not a closed formula where `all` and `ex`
+alternate, whose independent parts are taken apart first. An unsatisfiable
 answer is F at once: `sat o1[0]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
 the temporal pipeline, since twice a value is even. A satisfiable answer is
 taken only when the formula reads no stream and no time constraint, as a
@@ -7104,8 +7107,9 @@ session and the text, as `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[
 `o3 : sbf := out console`, exactly as `sat always o3[t]:bv[1] = 0` is there; and with `o1` declared `bv[1]`
 and `o2` declared `sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused
 and asked for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
-one that annotates a stream of the run with another type is refused by the run with
-`o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
+one that gives a stream of the run another type is refused by the run with
+`o1:tau in the input, o1:sbf in the run`, also where the type stands at a value beside it, as in
+`G (o1[t] = {3}:bv[16])`. A stream reached only through a call of a definition, not
 written in the constant, is not seen by this typing.
 
 ### The *this* input stream
@@ -7225,7 +7229,8 @@ brings are read by its value, not by its words: `o1[t] = 0 && o2[t] = o1[t]` is 
 The run then also says when nothing settles what an output is where its rule gives way.
 
 **The parts an update does not touch** play on as if there had been none: their rules, time constraints and
-goals read the clock and the values of the run as before. An update that asks nothing new, after every past, leaves all as
+goals read the clock and the values of the run as before, and of a choice between statements a side that a
+step has broken stays out. An update that asks nothing new, after every past, leaves all as
 it is. A past counts here also when this run has not reached it: with `o1[t]:sbf = 1` running,
 `o1[t]:sbf = o1[t-1]:sbf` is new, since after a step with `o1 = 0` it asks for 0. So with
 `[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on, a

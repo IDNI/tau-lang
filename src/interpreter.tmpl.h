@@ -5405,12 +5405,21 @@ static tref for_every_unread_input(tref fm, const int_t from,
 		: rewriter::replace<node>(fm, statements);
 }
 
-// @p fm, a specification, with each side of a choice between its statements gone
-// that holds an always statement no step can keep: `(G o1[t] = 1) || (G (o1[t] = 0 &&
-// o1[t] = 1))` is `G o1[t] = 1`. A choice is kept or given up as a whole by an update,
-// where one statement gives way at a step alone.
+// The goal that a step meets when it breaks the always statement @p st.
 template <NodeType node>
-static tref without_dead_sides(tref fm) {
+static tref goal_of_a_break(tref st) {
+	using tau = tree<node>;
+	return tau::build_wff_sometimes(tau::build_wff_neg(tau::trim2(st)));
+}
+
+// @p fm, a specification, with each side of a choice between its statements gone
+// that holds an always statement no step can keep, or one that is @p broken: `(G o1[t]
+// = 1) || (G (o1[t] = 0 && o1[t] = 1))` is `G o1[t] = 1`. A choice is kept or given up
+// as a whole by an update, where one statement gives way at a step alone.
+template <NodeType node>
+static tref without_dead_sides(tref fm,
+	const std::function<bool(tref)>& broken = {})
+{
 	using tau = tree<node>;
 	auto walk = [&](auto&& self, tref st) -> tref {
 		const auto& t = tau::get(st);
@@ -5428,6 +5437,7 @@ static tref without_dead_sides(tref fm) {
 				: tau::build_wff_or(l, r);
 		}
 		if (!t.child_is(tau::wff_always)) return st;
+		if (broken && broken(st)) return tau::_F();
 		tref body = tau::trim2(st);
 		if (goal_body_nests_temporal<node>(body)) return st;
 		auto n = normalize_non_temp<node>(body);
@@ -6167,7 +6177,13 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
 template <NodeType node>
 void interpreter<node>::sync_goal_records() {
 	std::vector<goal_record> kept;
-	for (const auto& running : running_goals()) {
+	auto goals = running_goals();
+	for (const auto& [c, start] : running_statements())
+		if (tau::get(c).child_is(tau::wff_or))
+			for (tref side : tau::get(c).select_top(
+				is_child<node, tau::wff_always>))
+					goals.emplace_back(goal_of_a_break<node>(side), start);
+	for (const auto& running : goals) {
 		const tref goal = running.first;
 		const int_t start = running.second;
 		// a record moved into `kept` above has no goal any more
@@ -8974,7 +8990,13 @@ result<typename interpreter<node>::update_plan>
 			(hit ? touched : untouched).push_back(part->get());
 		}
 		revised_part = unsqueeze_always(build_wff_and<node>(touched));
-		kept = build_wff_and<node>(untouched);
+		// what the update leaves alone goes on without the sides of a choice that
+		// a step has broken
+		kept = without_dead_sides<node>(build_wff_and<node>(untouched),
+			[&](tref side) {
+				return std::ranges::any_of(started, [&](const auto& part) {
+					return goal_fulfilled(goal_of_a_break<node>(side),
+						part.second); }); });
 	}
 	LOG_DEBUG << "Running part revised by the update: "
 		<< LOG_FM(revised_part) << ", part kept: " << LOG_FM(kept);
@@ -12402,6 +12424,9 @@ result<void> interpreter<node>::reset() {
 	// A part that already starts at step zero can wait until commit.
 	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
 		result<void> r;
+		// Folded first: an equation of a read with itself (lookback_anchor)
+		// asks nothing, also where the read is one before step 0.
+		fm = tau::reget(fm);
 		if (!ltl_finite_reading() && get_deepest_lookback<node>(fm) > 0) {
 			TAU_TRY(fm, start_at_step_zero<node>(fm));
 			fm = tau::reget(fm);

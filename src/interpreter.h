@@ -948,7 +948,8 @@ struct run_step {
 		htref by = {};
 		int_t by_start = 0;
 	};
-	/// One record per running goal and start (running_goals), and one per
+	/// One record per running goal and start (running_goals), one per `always`
+	/// statement in a choice, for a step that breaks it, and one per
 	/// goal that a running `always` statement has asked for and that is not
 	/// met. A revision drops the met ones from the spec it revises, and asks
 	/// for the others beside it (still_asked). Cleared by reset().
@@ -1652,7 +1653,7 @@ public:
 	result<bool> check_stream_types(tref typed) const;
 
 	/// @brief The same of the streams an input, typed by @p typing
-	/// (typing_of_value), writes a type at. A stream it names without a type
+	/// (typing_of_value), gives a type by its text. Any other stream it names
 	/// is the run's stream of that name, of the run's type (one namespace of
 	/// streams). read() refuses an input it fails and asks for another; the
 	/// run goes on.

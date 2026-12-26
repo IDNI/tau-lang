@@ -580,6 +580,25 @@ add_repl_test(tau_one_algebra-type_in_local_definition
 	"sat ({ overflow off. p() := G(o1[t] = o2[t]:bv[8]). p() }:tau & { G(o1[t] = 0) }:tau) != 0"
 	"%1: T[\r\n]" REQUIRES bv)
 
+# A directive before a definition does not change the types of its streams:
+# they are those written in it, which hold in the main formula too.
+foreach(_directive "overflow off." "rounding down.")
+	string(MAKE_C_IDENTIFIER "${_directive}" _name)
+	set(_t "tau_one_algebra-definition_after_${_name}")
+	add_repl_test(${_t}_one_type_written
+		"sat ({ ${_directive} p() := G(o1[t] = o2[t]:bv[8]). p() }:tau) != 0"
+		"%1: T[\r\n]" REQUIRES bv)
+	add_repl_test(${_t}_both_types_written
+		"sat ({ ${_directive} p() := G(o1[t]:bv[8] = o2[t]:bv[8]). p() }:tau) != 0"
+		"%1: T[\r\n]" REQUIRES bv)
+	add_repl_test(${_t}_reads_the_streams_of_the_main
+		"sat ({ ${_directive} p() := G(o1[t]:bv[8] = o2[t]:bv[8]). G(o1[t]:bv[8] = 2 && o2[t]:bv[8] = 3) && p() }:tau) != 0"
+		"%1: F[\r\n]" REQUIRES bv)
+	add_repl_test(${_t}_two_types
+		"sat ({ ${_directive} p() := G(o1[t]:bv[8] = 0). G(o1[t]:sbf = 0) && p() }:tau) != 0"
+		"Incompatible type information in o1" FAIL_REGEX "%1: [TF]" REQUIRES sbf bv)
+endforeach()
+
 # The width travels from o3 through o2 to o1. The two rules then
 # require o1 to be zero and nonzero at the same step.
 add_repl_test(tau_one_algebra-type_across_two_directives
