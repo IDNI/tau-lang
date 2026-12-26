@@ -256,7 +256,9 @@ public:
 		Other other, size_t small, On_bits on_bits, bool follow = false,
 		bool near_by = true, Beside beside = {})
 	{
-		const int_vector<asked_clause> written = starts_;
+		std::vector<int> written;
+		written.reserve(starts_.size());
+		for (const auto& s : starts_) written.push_back(s.x);
 		// making a game costs far less a step than playing one, and
 		// without @p near its own game is the only other answer
 		auto own = [&](size_t work) {
@@ -284,17 +286,7 @@ public:
 		{
 			if (auto b = with_bits(work, large)) return b;
 			if (!near_by || other_ended_ || (large && follow)) return large;
-			for (bool now : { true, false }) {
-				auto b = without_waits(c, won, work, now,
-					large ? large->v.size() / 2 : no_limit);
-				starts_ = written;
-				if (b) return b;
-			}
-			if (auto b = other(work)) return b;
-			if (large || other_ended_) return large;
-			auto b = nearby(c, won, work);
-			starts_ = written;
-			return b;
+			return nearby(c, written, won, work, other, std::move(large));
 		};
 		// the bits ask for just what the formula asks, so a program tries them
 		// after a small part of its first work
@@ -2289,28 +2281,6 @@ private:
 			: f.k == op::until || f.k == op::weak ? weak_(p, q)
 			: ahead(f.k, p, q);
 	}
-	// The game of the clauses without their waits where it settles the winner
-	// and has at most `most` vertices.
-	template <typename Won>
-	std::optional<reduced_arena> without_waits(const clause_expr& c, Won& won,
-		size_t work, bool now, size_t most)
-	{
-		bool waits = false;
-		std::map<int, int> done;
-		for (auto& s : starts_) {
-			const int x = without_waits(s.x, now, done);
-			waits = waits || x != s.x;
-			s.x = x;
-		}
-		if (!waits) return std::nullopt;
-		auto a = game_within(c, work);
-		if (std::exchange(refused_, nullptr) || !a || a->v.size() > most)
-			return std::nullopt;
-		const auto wins = a->init > reduced_arena::environment_wins
-			? won(*a) : a->init == reduced_arena::system_wins;
-		return wins == now ? std::move(a) : std::nullopt;
-	}
-
 	// The formulas one change away from x that imply it, or that it implies,
 	// each with the depth of the change. Below a negation there are past
 	// formulas alone, so what is stronger inside x makes x stronger.
@@ -2356,17 +2326,40 @@ private:
 		each_of(x, [&](int y) { n += f_[y].k >= op::until; });
 		return n;
 	}
-	// The first game with the winner of the clauses among those of stronger
-	// and of weaker ones, the nearest and shortest first, for 4 times `work`
-	// in all. One that settles the winner most often has a small game: each
-	// gets a small part of the work. Below one with a game of its own no other
-	// is asked: what is stronger than a lost one is lost.
-	template <typename Won>
-	std::optional<reduced_arena> nearby(const clause_expr& c, Won& won,
-		size_t work)
+	// First change every wait, even beside a large game. If neither these
+	// nor other settles it and there is no game yet, spend 4 times the work
+	// on single changes, nearest and shortest first.
+	std::optional<reduced_arena> nearby(const clause_expr& c,
+		const std::vector<int>& written, auto& won, size_t work,
+		auto& other, std::optional<reduced_arena> large)
 	{
+		using clauses = std::vector<int>;
+		auto use = [&](const clauses& xs) {
+			for (size_t i = 0; i < xs.size(); ++i) starts_[i].x = xs[i];
+		};
+		auto settles = [&](auto& a, bool stronger) {
+			const auto wins = a.init > reduced_arena::environment_wins
+				? won(a) : a.init == reduced_arena::system_wins;
+			return wins == stronger;
+		};
+		for (bool stronger : { true, false }) {
+			std::map<int, int> done;
+			bool changed = false;
+			for (auto& s : starts_) {
+				const int x = without_waits(s.x, stronger, done);
+				if (std::exchange(s.x, x) != x) changed = true;
+			}
+			if (!changed) continue;
+			auto a = game_within(c, work);
+			const bool take = !std::exchange(refused_, nullptr) && a
+				&& (!large || a->v.size() <= large->v.size() / 2)
+				&& settles(*a, stronger);
+			use(written);
+			if (take) return a;
+		}
+		if (auto a = other(work)) return a;
+		if (large || other_ended_) return large;
 		most_work_ = work / 16;
-		using clauses = std::vector<int>; // the formula of each
 		struct candidate {
 			size_t cost, waits, number;
 			bool stronger;
@@ -2395,8 +2388,6 @@ private:
 				}
 			}
 		};
-		clauses written;
-		for (const auto& s : starts_) written.push_back(s.x);
 		for (bool stronger : { true, false }) open_from(written, stronger, 0);
 		for (size_t done = 0;
 			done < 4 * work && !open.empty() && !other_ended_;
@@ -2404,15 +2395,14 @@ private:
 		{
 			const candidate at = *open.begin();
 			open.erase(open.begin());
-			for (size_t i = 0; i < at.xs.size(); ++i)
-				starts_[static_cast<int>(i)].x = at.xs[i];
+			use(at.xs);
 			auto a = made(c);
 			if (std::exchange(refused_, nullptr)) continue;
-			if (!a) { open_from(at.xs, at.stronger, at.cost); continue; }
-			const auto wins = a->init > reduced_arena::environment_wins
-				? won(*a) : a->init == reduced_arena::system_wins;
-			if (wins == at.stronger) return a;
+			// A stronger version of a lost game is lost too, and dually.
+			if (!a) open_from(at.xs, at.stronger, at.cost);
+			else if (settles(*a, at.stronger)) { use(written); return a; }
 		}
+		use(written);
 		return std::nullopt;
 	}
 
