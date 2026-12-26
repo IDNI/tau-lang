@@ -117,12 +117,11 @@ struct operator_eliminator {
 		op_table s = distinct(t, out);
 		size_t left = o.written;
 		std::vector<fid> cs;
-		if (clauses(s, cs, left)) {
-			out.insert(out.end(), cs.begin(), cs.end());
-			return g.conj(std::move(out));
+		if (clauses(s, cs, left)) out.insert(out.end(), cs.begin(), cs.end());
+		else {
+			++st.selectors;
+			out.push_back(by_selectors(s));
 		}
-		++st.selectors;
-		out.push_back(by_selectors(s));
 		return g.conj(std::move(out));
 	}
 
@@ -522,11 +521,13 @@ private:
 		}
 		return r;
 	}
+	fid clause(tid when, tid then) { return g.disj({ g.ne0(when), g.eq0(then) }); }
+
 	/// The clauses of the condition, except those that others imply; false when
 	/// more than @p left would be needed.
 	bool clauses(const op_table& t, std::vector<fid>& out, size_t& left) {
 		auto add = [&](tid when, tid then) {
-			const fid c = g.disj({ g.ne0(when), g.eq0(then) });
+			const fid c = clause(when, then);
 			if (c == g.T()) return true;
 			if (!left) return false;
 			--left;
@@ -566,14 +567,14 @@ private:
 					if (i == j) continue;
 					// a larger argument has a larger value, and this alone
 					// covers every union that holds it
-					if (op.surely_zero(g.conj(t.at[j], g.neg(t.at[i])))) {
+					if (below(t, j, i)) {
 						if (!add(g.zero(), g.conj(t.value[j], g.neg(t.value[i]))))
 							return false;
 					}
 					else if (!op.surely_zero(g.conj(t.at[j], t.at[i])))
 						with.push_back(i);
 				}
-				if (!unions(t, j, with, 0, {}, t.at[j], t.value[j], add))
+				if (!unions(t, with, 0, {}, t.at[j], t.value[j], add))
 					return false;
 			}
 			return true;
@@ -582,17 +583,17 @@ private:
 	/// The clauses t_j <= U_I t_i -> y_j <= U_I y_i for the I that extend @p in
 	/// by members of with[k..], none of them below another: a member below
 	/// another one adds nothing to the first union and weakens the second.
-	bool unions(const op_table& t, size_t j, const std::vector<size_t>& with,
+	bool unions(const op_table& t, const std::vector<size_t>& with,
 		size_t k, std::vector<size_t> in, tid when, tid then, auto& add)
 	{
 		if (k == with.size()) return add(when, then);
-		if (!unions(t, j, with, k + 1, in, when, then, add)) return false;
+		if (!unions(t, with, k + 1, in, when, then, add)) return false;
 		const size_t i = with[k];
 		for (size_t l : in) if (below(t, i, l) || below(t, l, i)) return true;
 		in.push_back(i);
 		when = g.conj(when, g.neg(t.at[i]));
 		then = g.conj(then, g.neg(t.value[i]));
-		return unions(t, j, with, k + 1, std::move(in), when, then, add);
+		return unions(t, with, k + 1, std::move(in), when, then, add);
 	}
 	bool below(const op_table& t, size_t i, size_t l) {
 		return op.surely_zero(g.conj(t.at[i], g.neg(t.at[l])));
@@ -616,30 +617,20 @@ private:
 				g.conj({ g.eq0(s[i]), g.eq0(r[i]) }),
 				g.conj({ g.eq0(g.neg(s[i])), g.eq0(g.neg(r[i])) }) })));
 		}
-		auto clause = [&](tid when, tid then) {
-			return g.disj({ g.ne0(when), g.eq0(then) }); };
-		tid when = g.zero(), then = g.zero();
-		switch (info.op) {
-		case opkind::hom:
-			when = then = g.one();
+		// Form the selected minterm, sum or union on the two sides in lockstep.
+		tid when = info.op == opkind::hom ? g.one() : g.zero(), then = when;
+		auto fold = [&](auto step) {
 			for (size_t i = 0; i < s.size(); ++i) {
-				when = g.conj(when, g.neg(g.xr(s[i], t.at[i])));
-				then = g.conj(then, g.neg(g.xr(r[i], t.value[i])));
+				when = step(when, s[i], t.at[i]);
+				then = step(then, r[i], t.value[i]);
 			}
-			out.push_back(clause(when, then));
-			break;
-		case opkind::xhemi:
-			for (size_t i = 0; i < s.size(); ++i) {
-				when = g.xr(when, g.conj(s[i], t.at[i]));
-				then = g.xr(then, g.conj(r[i], t.value[i]));
-			}
-			out.push_back(clause(when, then));
-			break;
-		default: {
-			for (size_t i = 0; i < s.size(); ++i) {
-				when = g.disj(when, g.conj(s[i], t.at[i]));
-				then = g.disj(then, g.conj(r[i], t.value[i]));
-			}
+		};
+		if (info.op == opkind::hom)
+			fold([&](tid a, tid b, tid x) { return g.conj(a, g.neg(g.xr(b, x))); });
+		else if (info.op == opkind::xhemi)
+			fold([&](tid a, tid b, tid x) { return g.xr(a, g.conj(b, x)); });
+		else fold([&](tid a, tid b, tid x) { return g.disj(a, g.conj(b, x)); });
+		if (info.op != opkind::hom && info.op != opkind::xhemi) {
 			std::vector<fid> each;
 			for (size_t j = 0; j < s.size(); ++j) {
 				const tid m = g.conj(t.at[j], g.neg(when)),
@@ -647,8 +638,7 @@ private:
 				each.push_back(clause(m, v));
 			}
 			out.push_back(g.conj(std::move(each)));
-		}
-		}
+		} else out.push_back(clause(when, then));
 		return g.all(std::move(all), g.disj(std::move(out)));
 	}
 };
