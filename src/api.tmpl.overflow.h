@@ -72,7 +72,6 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	};
 	std::vector<check> checks;
 	std::set<std::pair<std::string, std::string>> seen;
-	size_t unchecked = 0;
 	auto is_constant = [](tref b) {
 		const auto& t = tau::get(b);
 		return t.has_child() && (t[0].is_ba_constant()
@@ -187,10 +186,6 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 					+ TAU_TO_STR(b);
 				if (!seen.emplace(text + ": " + says,
 					TAU_TO_STR(atom)).second) return;
-				if (checks.size() >= overflow_warnings_max) {
-					++unchecked;
-					return;
-				}
 				checks.push_back({ tau::build_wff_and(when, atom), text,
 					says });
 			};
@@ -215,6 +210,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				"-1, where the quotient wraps to the least number");
 		}
 	}
+	if (checks.empty()) return keep_checks();
 	// One step of the specification: the bodies of its always conjuncts,
 	// without their always, so an example is a step of a run and not only
 	// a solution of the case. Another shape (a conjunct that is not an
@@ -228,9 +224,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	}
 	// what prints is the decision of the specification, not of its checks
 	const inner_question_scope quiet;
-	// The warnings are optional: a question of theirs that passes a time
-	// budget (bv-solve-timeout) has no answer and drops its own warning,
-	// but never the verdict in r. The flag the budget leaves would reach
+	// A question that passes bv-solve-timeout leaves its warning undecided
+	// and keeps the verdict in r. The flag the budget leaves would reach
 	// the boundary of the unit of work, which turns any exhausted budget
 	// into an error without a value, so each question runs in a scope of
 	// its own that keeps the flag (time_budget_handled). What the question
@@ -289,6 +284,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		return k ? statement_from<node>(s, k, [](tref x) { return x; }) : s;
 	};
 	for (const auto& c : checks) {
+		// The command's limits cover all cases, including handled probes.
+		check_limits();
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
 		// value Tau gives the operation is the one the atom reads. sat
@@ -340,10 +337,6 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			"specification reaches it" + example + who,
 			{{ label::value, truncate_for_message(c.text) }});
 	}
-	if (unchecked)
-		r.warning("overflow: " + std::to_string(unchecked) + " further "
-			"operations were not checked (at most "
-			+ std::to_string(overflow_warnings_max) + " are)");
 	keep_checks();
 }
 

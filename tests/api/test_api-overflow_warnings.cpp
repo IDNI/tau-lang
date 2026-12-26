@@ -114,6 +114,25 @@ TEST_SUITE("Tau API - overflow warnings") {
 		CHECK( warns(r.report()) );
 	}
 
+	// All nine divisions in one atom have the same zero divisor.
+	// Every quotient is 15, so their bitwise OR always has a solution.
+	TEST_CASE("a shared zero divisor warns for every distinct operation") {
+		std::string terms;
+		for (int i = 1; i <= 9; ++i) {
+			if (i > 1) terms += " | ";
+			terms += "({" + std::to_string(i) + "}:bv[4] / o990[t]:bv[4])";
+		}
+		auto r = tau_api::realizable("always (o990[t]:bv[4] = 0 && "
+			"o991[t]:bv[4] = (" + terms + "))");
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		size_t warnings = 0;
+		for (const auto& n : r.report().nodes())
+			if (r.report().str(n.key).starts_with(divisor_warning)) ++warnings;
+		CHECK(warnings == 9);
+		CHECK_FALSE(says_undecided(r.report()));
+	}
+
 	TEST_CASE("the option overflow-warnings turns them off") {
 		option_text_guard off("overflow-warnings", "off");
 		auto r = tau_api::realizable(

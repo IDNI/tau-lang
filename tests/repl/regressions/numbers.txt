@@ -1452,3 +1452,11 @@ overflow_warning_where_every_run_divides_by_zero
 	right text and a run of the specification reaches it .*; every run reaches it
 	right no the inputs can force
 	> realizable G (o1[t]:bv[8] = {5}:bv[8] / o2[t]:bv[8] && o2[t]:bv[8] = 0)
+
+# The first eight divisors are one. Only the ninth is zero. Its quotient
+# sets all four bits, so o1 = 15 always satisfies the equality.
+overflow_warning_after_eight_safe_divisions
+	right T
+	right text the divisor is 0, where the quotient is the maximum of its type
+	right no further operations were not checked
+	> realizable G (o2[t]:bv[4] = {1}:bv[4] && o3[t]:bv[4] = 0 && o1[t]:bv[4] = (({1}:bv[4] / o2[t]) | ({2}:bv[4] / o2[t]) | ({3}:bv[4] / o2[t]) | ({4}:bv[4] / o2[t]) | ({5}:bv[4] / o2[t]) | ({6}:bv[4] / o2[t]) | ({7}:bv[4] / o2[t]) | ({8}:bv[4] / o2[t]) | ({9}:bv[4] / o3[t])))

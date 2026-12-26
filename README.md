@@ -4360,10 +4360,8 @@ limit by name or the error of the question:
 overflow: the divisor is 0, where the quotient is the maximum of its type, and whether a run of the specification reaches it could not be decided: bitvector time limit reached (bv-solve-timeout, 1 s) (value=...)
 ```
 
-At most 8
-operations of a specification are checked; past them a warning says how many
-were not (`overflow: 3 further operations were not checked (at most 8
-are)`). `set overflow-warnings off` (`--overflow-warnings false`) turns the
+Tau checks every eligible operation under the command's time and memory
+limits. `set overflow-warnings off` (`--overflow-warnings false`) turns the
 warnings off.
 
 ### Overflow: checked and saturating arithmetic
