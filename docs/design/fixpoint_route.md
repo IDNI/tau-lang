@@ -321,8 +321,15 @@ to the last step. Reading this into the formula once was simpler than a second g
 and the system chooses the end, as LTLf wants. Every clause is asked at step 0: a
 comparison that reads k steps back stands beside `[t >= k]` or `[t < k]`
 ([time.md](time.md#finite-traces)), so a part of a clause that holds no temporal
-operator is one letter, never split into the constraint and the read it covers. The game with the end
-in it also gives the values of the constants it is won for, as over infinite traces
+operator is one letter, never split into the constraint and the read it covers.
+
+A read d steps ahead delays its clause by d steps. Where a past operator occurs,
+the reading writes the delay into the formula that the environment also receives.
+Before step d a moving literal must either hold or fail. One bit records which.
+Negation flips it and a temporal operand sets it according to whether it must hold
+throughout or supply a witness. Without a past operator the clause starts at d.
+
+The game with the end in it also gives the values of the constants it is won for, as over infinite traces
 (`fixpoint_route_constants`).
 What a formula asks of its end is asked
 of one step, so all of it is one event there: `F p`, `G q` and their Boolean

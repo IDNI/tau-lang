@@ -37,8 +37,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
-#include <tuple>
-#include <vector>
+#include <utility>
 
 namespace idni::tau_lang {
 
@@ -78,53 +77,40 @@ private:
 	const bool finite_;
 	int late_ = 0;         // the steps the clause is read late
 	bool written_ = false; // the formula says that it is read late
-	std::map<std::tuple<node, bool, bool>, node> read_;
-	std::map<node, bool> past_, temporal_;
+	// The bit is the value of a moving literal before the delayed start.
+	// Negation flips it. A temporal operand sets it afresh.
+	std::map<std::pair<node, bool>, node> read_;
+	std::map<node, bool> temporal_;
 
-	// Where a subformula stands: `asked` when it has to hold at every step
-	// of the operator around it, not at one of them, under `positive`, an
-	// even number of negations.
-	struct place {
-		bool positive = true, asked = true;
-		place neg() const { return { !positive, asked }; }
-		place of(bool every) const { return { positive, positive == every }; }
-	};
-
-	static bool is_past(op k) { return k == op::since || k == op::trigger; }
 	static int operands(op k) {
 		return k == op::literal ? 0 : k == op::choice ? 3
 			: k == op::neg || k == op::always || k == op::sometimes ? 1 : 2;
 	}
-	// whether an operator that @p is tells stands in @p n
-	template <typename Is>
-	bool has(node n, std::map<node, bool>& known, const Is& is) {
-		if (auto it = known.find(n); it != known.end()) return it->second;
-		const op k = f_.op(n);
-		bool found = is(k);
-		for (int i = 0; i < operands(k) && !found; ++i)
-			found = has(f_.operand(n, i), known, is);
-		return known[n] = found;
-	}
-	bool has_past(node n) { return has(n, past_, is_past); }
 	bool has_temporal(node n) {
-		return has(n, temporal_, [](op k) { return k >= op::always; });
+		if (auto it = temporal_.find(n); it != temporal_.end()) return it->second;
+		const op k = f_.op(n);
+		bool found = k >= op::always;
+		for (int i = 0; i < operands(k) && !found; ++i)
+			found = has_temporal(f_.operand(n, i));
+		return temporal_[n] = found;
 	}
-	int furthest(node n, std::map<node, int>& done) {
+	int furthest(node n, std::map<node, int>& done, bool& past) {
 		if (auto it = done.find(n); it != done.end()) return it->second;
 		const op k = f_.op(n);
-		int d = 0;
-		if (k == op::literal) d = f_.ahead(n);
+		if (k == op::since || k == op::trigger) past = true;
+		int d = k == op::literal ? f_.ahead(n) : 0;
 		for (int i = 0; i < operands(k); ++i)
-			d = std::max(d, furthest(f_.operand(n, i), done));
+			d = std::max(d, furthest(f_.operand(n, i), done, past));
 		return done[n] = d;
 	}
 
 	clause read_clause(node n) {
 		std::map<node, int> done;
-		late_ = furthest(n, done);
-		written_ = late_ > 0 && has_past(n);
+		bool past = false;
+		late_ = furthest(n, done, past);
+		written_ = late_ > 0 && past;
 		read_.clear();
-		node x = read(n, {});
+		node x = read(n, true);
 		if (written_) x = from(x);
 		const node off = f_.neg(f_.alive(0));
 		typename clause::end end{ off, f_.disj(off, f_.alive(0)) };
@@ -146,65 +132,50 @@ private:
 		const node early = f_.before(late_);
 		return asked ? f_.disj(early, x) : f_.conj(f_.neg(early), x);
 	}
-	node literal(node x, const place& at) {
-		return guarded(x, at.positive == at.asked);
-	}
-	node alive(const place& at) { return literal(f_.alive(late_), at); }
-	node read_literal(node n, const place& at) {
-		const node x = late_ > 0 ? f_.later(n, late_) : n;
-		return f_.moves(n) ? literal(x, at) : x;
-	}
-	// an operand of a past operator: it reads the steps of the trace from the
-	// first one on
-	node past_operand(node n, const place& at, bool every) {
-		return guarded(read(n, at.of(every)), every);
-	}
-	node read(node n, const place& at) {
-		const std::tuple key{ n, at.positive, at.asked };
+	node read(node n, bool early) {
+		const std::pair key{ n, written_ && early };
 		if (auto it = read_.find(key); it != read_.end()) return it->second;
-		const node x = read_new(n, at);
+		const node x = read_new(n, early);
 		return read_.emplace(key, x), x;
 	}
-	node read_new(node n, const place& at) {
+	node read_new(node n, bool early) {
 		const op k = f_.op(n);
-		if (k == op::literal) return read_literal(n, at);
+		if (k == op::literal) {
+			const node x = late_ > 0 ? f_.later(n, late_) : n;
+			return written_ && f_.moves(n) ? guarded(x, early) : x;
+		}
 		const node a = f_.operand(n, 0);
 		const node b = operands(k) > 1 ? f_.operand(n, 1) : a;
 		auto pair = [&](node x, node y) {
 			return f_.disj(f_.conj(x, y), f_.conj(f_.neg(x), f_.neg(y)));
 		};
-		auto in = [&](node x, bool every) { return read(x, at.of(every)); };
-		// the steps an operator reads are those of the trace
 		auto goal = [&](node x) {
-			return f_.conj(alive(at.of(false)), in(x, false)); };
+			return f_.conj(guarded(f_.alive(late_), false), read(x, false)); };
 		auto asked = [&](node x, bool every) {
-			return f_.disj(f_.neg(alive(at.of(every).neg())), in(x, every)); };
+			return f_.disj(f_.neg(guarded(f_.alive(late_), !every)),
+				read(x, every)); };
+		auto past = [&](node x, bool every) {
+			return guarded(read(x, every), every); };
 		switch (k) {
-		case op::neg: return f_.neg(read(a, at.neg()));
-		case op::conj: return f_.conj(read(a, at), read(b, at));
-		case op::disj: return f_.disj(read(a, at), read(b, at));
-		case op::imply: return f_.disj(f_.neg(read(a, at.neg())), read(b, at));
+		case op::neg: return f_.neg(read(a, !early));
+		case op::conj: return f_.conj(read(a, early), read(b, early));
+		case op::disj: return f_.disj(read(a, early), read(b, early));
+		case op::imply: return f_.disj(f_.neg(read(a, !early)), read(b, early));
 		case op::equiv:
-			if (!written_) return pair(read(a, at), read(b, at));
-			return f_.disj(f_.conj(read(a, at), read(b, at)), f_.conj(
-				f_.neg(read(a, at.neg())), f_.neg(read(b, at.neg()))));
-		case op::choice: return f_.disj(f_.conj(read(a, at), read(b, at)),
-			f_.conj(f_.neg(read(a, at.neg())), read(f_.operand(n, 2), at)));
-		case op::always: {
-			const node x = asked(a, true);
+			if (!written_) return pair(read(a, early), read(b, early));
+			return f_.disj(f_.conj(read(a, early), read(b, early)), f_.conj(
+				f_.neg(read(a, !early)), f_.neg(read(b, !early))));
+		case op::choice: return f_.disj(f_.conj(read(a, early), read(b, early)),
+			f_.conj(f_.neg(read(a, !early)), read(f_.operand(n, 2), early)));
+		case op::always: case op::sometimes: {
+			const node x = k == op::always ? asked(a, true) : goal(a);
 			return f_.temporal(k, x, x);
 		}
-		case op::sometimes: {
-			const node x = goal(a);
-			return f_.temporal(k, x, x);
-		}
-		case op::until: return f_.temporal(k, in(a, true), goal(b));
-		case op::weak_until: return f_.temporal(k, in(a, true), asked(b, false));
-		case op::release: return f_.temporal(k, in(a, false), asked(b, true));
-		case op::since: return f_.temporal(k, past_operand(a, at, true),
-			past_operand(b, at, false));
-		default: return f_.temporal(k, past_operand(a, at, false),
-			past_operand(b, at, true));
+		case op::until: return f_.temporal(k, read(a, true), goal(b));
+		case op::weak_until: return f_.temporal(k, read(a, true), asked(b, false));
+		case op::release: return f_.temporal(k, read(a, false), asked(b, true));
+		case op::since: return f_.temporal(k, past(a, true), past(b, false));
+		default: return f_.temporal(k, past(a, false), past(b, true));
 		}
 	}
 	// The value of @p x at the step the trace begins, as a formula asked at the first
@@ -214,14 +185,10 @@ private:
 	node from(node x) {
 		const op o = f_.op(x);
 		if (o == op::literal && f_.constant(x)) return x;
-		if (!has_temporal(x)) {
-			const node y = f_.disj(f_.neg(f_.at(late_)), x);
-			return f_.temporal(op::always, y, y);
-		}
 		auto part = [&](int i) { return f_.operand(x, i); };
 		auto skip = [&](int i) { return guarded(part(i), true); };
 		auto wait = [&](int i) { return guarded(part(i), false); };
-		switch (o) {
+		if (has_temporal(x)) switch (o) {
 		case op::neg: return f_.neg(from(part(0)));
 		case op::conj: return f_.conj(from(part(0)), from(part(1)));
 		case op::disj: return f_.disj(from(part(0)), from(part(1)));
@@ -233,11 +200,10 @@ private:
 		case op::until: case op::weak_until:
 			return f_.temporal(o, skip(0), wait(1));
 		case op::release: return f_.temporal(o, wait(0), skip(1));
-		default: {
-			const node y = f_.disj(f_.neg(f_.at(late_)), x);
-			return f_.temporal(op::always, y, y);
+		default: break;
 		}
-		}
+		const node y = f_.disj(f_.neg(f_.at(late_)), x);
+		return f_.temporal(op::always, y, y);
 	}
 };
 
