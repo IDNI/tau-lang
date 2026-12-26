@@ -56,7 +56,8 @@
  * called name without a definition is a free function too. Only solve marks
  * the functions to give values for (asked_prefix).
  *
- *   f:sbf             applied to k arguments, the letters x1 .. xk of f are
+ *   f:sbf             free, a parameter, or bound in a term or formula:
+ *                     applied to k arguments, the letters x1 .. xk of f are
  *                     replaced by them; any other letter stays in the value
  *                     (so_letters.h). Everywhere else f is the element it is,
  *                     which is its value at its own letters,

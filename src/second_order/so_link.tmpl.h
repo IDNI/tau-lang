@@ -672,7 +672,7 @@ struct linker : function_syntax<node> {
 	/// Opens the scope of a `fall x` or `fex x`, whose x is an element.
 	bool enter_term_quantifier(const tau& c) {
 		if (!is_functional_quantifier<node>(c.get())) return false;
-		scope.push_back({ .name = name_of(c.first()), .element = true });
+		enter_element(c.first(), c.second());
 		return true;
 	}
 
@@ -1229,7 +1229,7 @@ struct linker : function_syntax<node> {
 				if (function_call_name<node>(t.second())) return true;
 				place = true;
 			} else if (t.is(tau::bf_ref)) call = true;
-			else if (t.is(tau::wff_ex) || t.is(tau::wff_all) || t.is(tau::application)
+			else if (is_logical_or_functional_quant<node>(x) || t.is(tau::application)
 				|| t.is(tau::solve_cmd)) place = true;
 			return call && place;
 		}) != nullptr;

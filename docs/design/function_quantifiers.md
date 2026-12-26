@@ -280,6 +280,21 @@ its algebra when the head leaves it out. The first argument of `@letters`
 is the parameter itself. Expansion substitutes the caller's term there,
 and `resolve_values` reads that term at the given arguments. A name with
 a definition still names a call.
+
+For `fex` and `fall`, the join or meet is pointwise. At one valuation of
+the letters we can choose any bits for the calls of the bound element
+that agree on equal argument tuples. Each such choice extends to a Boolean
+table on the first k letters, where k is the largest arity used. The other
+letters are fixed at this valuation. A shorter call supplies its missing
+letters, and the bare element supplies all of them.
+
+`quantify_letters` takes the two cofactors at each distinct call. Where
+the tuple agrees with an earlier one and the values differ, the choice
+contributes 0 to a join or 1 to a meet. Outer calls leave before calls in
+their arguments, so both occurrences of an inner call still have one
+value. The number of points depends on the calls in the term, even for
+an element applied to many arguments.
+
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a
 shared bound value carries the split from one atom to another. A term

@@ -36,8 +36,8 @@
 namespace idni::tau_lang::second_order {
 
 /// @p n with what an application of a constant, or of a value that a definition
-/// gave, stands for. A value whose definition is not expanded yet stays; one that
-/// is no constant is an error.
+/// gave, stands for. A value whose definition is not expanded yet stays.
+/// This includes the join or meet over an applied sbf element.
 template <NodeType node>
 result<tref> resolve_values(tref n);
 

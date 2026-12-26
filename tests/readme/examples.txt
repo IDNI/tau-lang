@@ -841,6 +841,9 @@
 > valid all f:bf<sbf>[1->1] ((all x f(x) = 0) <-> (fex x f(x)) = 0)
 = T
 
+> valid (fex x:sbf (x(0) ^ x(1))) = 1
+= T
+
 [Comparing functions]
 
 > valid all f:bf<bv[2]>[1->1] all g:bf<bv[2]>[1->1] (f & g' = 0 -> f <= g)

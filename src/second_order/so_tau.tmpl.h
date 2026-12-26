@@ -280,6 +280,10 @@ struct translation : Symbols {
 			const tid u = term(c.second());
 			if (!uses_binder<node>(c)) return u;
 			const vid v = id_of(c.first());
+			if constexpr (functions) if (g.vars[v].letters) {
+				if (op.hidden_in_leaf(u, vidset{ v })) return leaf(t);
+				return op.quantify_letters(u, v, c.is(tau::bf_fex));
+			}
 			auto a = op.subst(u, { { { v, g.zero() } }, {} });
 			auto b1 = op.subst(u, { { { v, g.one() } }, {} });
 			if (!a || !b1) return leaf(t);
@@ -562,9 +566,23 @@ bool applies_letters(tref a) {
 		&& tree<node>::get(a)[0].get_string() == apply_letters;
 }
 
+/// A term quantifier can stand outside every formula quantifier, and
+/// expansion of a definition can expose the first application of its variable.
+template <NodeType node>
+tref quantified_value(tref t) {
+	using tau = tree<node>;
+	size_t names = last_name<node>(t);
+	translation<node> tr(tau::get(t)[0][0].get_ba_type(), names);
+	tref apart = names_apart<node>(tau::trim_right_sibling(t), names);
+	tr.read_heads(apart);
+	tref value = tr.back_t(tr.term(apart));
+	// A pending definition can still hold the variable.
+	return value == apart ? t : value;
+}
+
 /// The term @p t that a definition gave, at the arguments @p zs, or nullptr
-/// where a call in it is not expanded yet. An element that is no constant is an
-/// error, as it is where it is compared with a function directly.
+/// where a call in it is not expanded yet. A comparison with a function
+/// requires a constant. Letter substitution also accepts an open term.
 template <NodeType node>
 tref value_at(tref t, std::span<const tref> zs, result<tref>& r, bool letters = false) {
 	using tau = tree<node>;
@@ -573,6 +591,13 @@ tref value_at(tref t, std::span<const tref> zs, result<tref>& r, bool letters = 
 	switch (c.get_type()) {
 	case tau::bf_t: case tau::bf_f: return tau::trim_right_sibling(t);
 	case tau::ba_constant: return constant_at<node>(t, zs);
+	case tau::bf_fex: case tau::bf_fall:
+		if (letters) {
+			tref value = quantified_value<node>(t);
+			if (is_functional_quantifier<node>(tau::get(value).first())) return nullptr;
+			return value_at<node>(value, zs, r, true);
+		}
+		break;
 	case tau::bf_neg: case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 	case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor: {
 		trefs ch;
@@ -956,18 +981,28 @@ tref horn_bits(tref phi) {
 /// every value of a definition that is read as a function.
 template <NodeType node>
 result<tref> resolve_values(tref n) {
+	using tau = tree<node>;
 	result<tref> r;
 	if (!has_application<node>(n)) return r.with_value(n);
-	tref out = detail::rewrite_applications<node>(n, [&r](tref y, tref a) {
-		if (applied_variable<node>(a)) return y;
+	auto resolve = [&r](tref y) {
+		const auto& b = tau::get(y);
+		if (!b.is(tau::bf) || !b.has_child()) return y;
+		if (is_functional_quantifier<node>(b.first())) {
+			tref a = application_of<node>(b[0].second(), b[0].first());
+			return a && detail::applies_letters<node>(a)
+				? detail::quantified_value<node>(y) : y;
+		}
+		tref a = detail::term_application<node>(y);
+		if (!a || applied_variable<node>(a)) return y;
 		const trefs args = call_arguments<node>(a);
 		const auto zs = std::span(args).subspan(1);
-		const auto& kind = tree<node>::get(a)[0].get_string();
+		const auto& kind = tau::get(a)[0].get_string();
 		tref u = kind == apply_value || kind == apply_letters
 			? detail::value_at<node>(args[0], zs, r, kind == apply_letters)
 			: detail::constant_at<node>(args[0], zs);
 		return u ? u : y;
-	});
+	};
+	tref out = post_order<node>(n).apply_unique(resolve);
 	if (r.has_error()) return r;
 	return r.with_value(out);
 }

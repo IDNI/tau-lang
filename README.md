@@ -3538,7 +3538,8 @@ conditions on a free element supply different numbers of arguments,
 the remaining letters keep their values. For example, `a:sbf(0)` has the
 same value as `a:sbf(0, {x2}:sbf)`.
 
-The same rule applies to a parameter of a definition. In
+The same rule applies to a parameter of a definition and to a variable
+bound by `fex` or `fall`. In
 `p(a:sbf) := a(0) = 0`, all three spellings `a(0)`, `a:sbf(0)` and `(a:sbf)(0)`
 give the value at 0. For a name that has a definition,
 `a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is the
@@ -3585,6 +3586,10 @@ values. They can be used together:
 valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
 valid all f:bf<sbf>[1->1] ((all x f(x) = 0) <-> (fex x f(x)) = 0)
 ```
+
+For example, `valid (fex x:sbf (x(0) ^ x(1))) = 1` gives `T`.
+The element `{x1}:sbf` has value 0 at 0 and 1 at 1, so it contributes
+1 to the join.
 
 ### Comparing functions
 

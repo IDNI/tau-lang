@@ -61,15 +61,22 @@ tref projection(tref value, const std::vector<bool>& bits) {
 	return build_application<node>(apply_letters, args, type);
 }
 
+/// The application under a term, or nullptr for any other node.
+template <NodeType node>
+tref term_application(tref y) {
+	using tau = tree<node>;
+	const auto& b = tau::get(y);
+	if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)) return nullptr;
+	tref a = b[0].first();
+	return is_application<node>(a) ? a : nullptr;
+}
+
 /// Visit each applied term once, innermost first, with its call.
 template <NodeType node, typename Value, typename... Enter>
 tref rewrite_applications(tref n, Value value, Enter... enter) {
-	using tau = tree<node>;
 	auto write = [&](tref y) -> tref {
-		const auto& b = tau::get(y);
-		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)) return y;
-		tref a = b[0].first();
-		return is_application<node>(a) ? value(y, a) : y;
+		tref a = term_application<node>(y);
+		return a ? value(y, a) : y;
 	};
 	return post_order<node>(n).apply_unique(write, enter...);
 }

@@ -285,6 +285,29 @@ struct ops {
 	std::vector<tid> apps_of(Id x, const vidset& F) const {
 		return apps(x, &F);
 	}
+
+	/// Pointwise join or meet over an sbf element. At a fixed valuation
+	/// its values at the argument tuples are arbitrary bits, subject only
+	/// to agreeing wherever two tuples agree. Every such choice extends
+	/// to a truth table on the argument letters.
+	tid quantify_letters(tid t, vid v, bool join) {
+		const auto as = apps_of(t, { v });
+		// Eliminate an outer call before changing a call in its arguments.
+		for (size_t i = as.size(); i-- > 0; ) {
+			const tid a = as[i];
+			tid clash = g.zero();
+			for (size_t j = 0; j < i; ++j) {
+				const tid b = as[j];
+				const tid same = g.exponent(g.t(a).ch, g.t(b).ch);
+				if (same != g.zero())
+					clash = g.disj(clash, g.conj(same, g.xr(a, b)));
+			}
+			t = join ? g.conj(t, g.neg(clash)) : g.disj(t, clash);
+			const auto [lo, hi] = halves(t, a);
+			t = join ? g.disj(lo, hi) : g.conj(lo, hi);
+		}
+		return t;
+	}
 	/// Does a term or an atom that is not read, somewhere in @p x, hold a variable of V?
 	template <typename Id, typename Vars = vidset>
 	bool hidden_in_leaf(Id x, const Vars& V) {

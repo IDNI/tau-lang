@@ -141,9 +141,77 @@ typed_bitvector_member_before_a_parenthesis_is_a_factor
 
 # The union of the values at 0 of all elements is 1, the one of the products x & 0 is 0.
 typed_variable_of_fex_applied_is_no_product
-	right refused
-	right text x is an element here[^\n]*, but it is applied
+	right T
 	> valid (fex x:sbf x:sbf(0)) = 1
+
+plain_variable_of_fex_applied_is_no_product
+	right T
+	> valid (fex x:sbf x(0)) = 1
+
+# Only sbf elements have a value at 0. The meet includes the constant 0.
+applied_variable_of_fall_infers_sbf
+	right T
+	> valid (fall x x(0)) = 0
+
+# The constant 1 makes the complement of the value at 0 vanish.
+parenthesized_variable_of_fall_applied_is_no_product
+	right T
+	> valid (fall x:sbf (x:sbf)(0)') = 0
+
+# x1 distinguishes 0 and 1. Neither constant element does.
+fex_can_choose_distinct_values
+	right T
+	> valid (fex x:sbf (x(0) ^ x(1))) = 1
+
+fall_can_choose_distinct_values
+	right F
+	> valid (fall x:sbf (x(0) | x(1)')) = 1
+
+# At the valuations where y is 0 both applications agree. Else x1
+# distinguishes the two arguments.
+fex_respects_equal_arguments
+	right T
+	> valid all y:sbf (fex x:sbf (x(0) ^ x(y))) = y
+
+# At x1 = 0, x and x(0) agree. Else x = x1 makes them differ.
+fex_uses_one_element_applied_and_bare
+	right T
+	> valid (fex x:sbf (x ^ x(0))) = {x1}:sbf
+
+# Wherever x(0) is 0 the outer application must also read 0.
+fex_respects_an_argument_of_the_same_element
+	right T
+	> valid (fex x:sbf (x(x(0)) & x(0)')) = 0
+
+# At each valuation x(0) and x(0,0) can differ exactly where x2 is 1.
+fex_keeps_a_missing_argument_letter
+	right T
+	> valid (fex x:sbf (x(0) ^ x(0,0))) = {x2}:sbf
+
+# These points differ only at the last argument. The function x20
+# separates them for every y without enumerating the earlier arguments.
+fex_can_distinguish_wide_argument_tuples
+	right T
+	> valid all y:sbf (fex x:sbf (x(y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,0) ^ x(y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,y,1))) = 1
+
+# After expansion the two applications are of the variable bound by fex.
+fex_applies_an_element_through_a_definition
+	right T
+	> h(a:sbf) := a(0) ^ a(1)
+	> valid (fex x:sbf h(x)) = 1
+
+# The inner variable ranges independently of the parameter. Its two
+# values can differ, while the parameter is the constant 1.
+applied_term_binder_shadows_an_applied_parameter
+	right T
+	> p(x:sbf) := (fex x:sbf (x(0) ^ x(1))) = x(0)
+	> valid p(1)
+
+# The join is x1, and its value at 0 is 0.
+applied_parameter_receives_a_quantified_term
+	right T
+	> p(a:sbf) := a(0) = 0
+	> valid p((fex x:sbf (x & {x1}:sbf)))
 
 # Here a(0) is the call of the definition, 0 = 0.
 typed_name_with_a_definition_applied_is_no_product
