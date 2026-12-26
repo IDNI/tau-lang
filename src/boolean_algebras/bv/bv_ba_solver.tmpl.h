@@ -1675,6 +1675,25 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	return memo(result);
 }
 
+// Only values in the persistent manager may enter a Tau tree. A missing
+// free constant has no bearing on the formula and takes zero.
+template <NodeType node, typename Read>
+inline subtree_map<node, bv> bv_read_model(
+	const subtree_map<node, bv>& free_vars, Read read)
+{
+	subtree_map<node, bv> model;
+	auto& tm = cvc5_term_manager;
+	for (const auto& [var, x] : free_vars) {
+		poll_limits();
+		const auto width = x.getSort().getBitVectorSize();
+		const auto& bits = read(x, width);
+		model.emplace(var, bits.empty() ? tm.mkBitVector(width, uint64_t{ 0 })
+			: tm.mkBitVector(width, bits, 2));
+	}
+	check_limits();
+	return model;
+}
+
 /**
  * @internal
  * @brief A model of @p expr found on the bits (BDD), for a question with
@@ -1720,15 +1739,12 @@ std::optional<subtree_map<node, bv>> bv_model_bits_until(const bv& expr,
 		LOG_DEBUG << "Bitvector system is unsat on the bits: no model";
 		return std::nullopt;
 	}
-	auto& tm = cvc5_term_manager;
-	subtree_map<node, bv> model;
-	for (const auto& [tau_var, bv_var] : free_vars) {
-		const uint32_t width = bv_var.getSort().getBitVectorSize();
-		auto it = bits.find(bv_var);
-		model.emplace(tau_var, it == bits.end()
-			? tm.mkBitVector(width, uint64_t{ 0 })
-			: tm.mkBitVector(width, it->second, 2));
-	}
+	const std::string absent;
+	auto model = bv_read_model<node>(free_vars, [&](const bv& x, uint32_t)
+		-> const std::string& {
+		auto it = bits.find(x);
+		return it == bits.end() ? absent : it->second;
+	});
 	status = bv_sat_status::sat;
 	LOG_DEBUG << "Model found on the bits (BDD)";
 	return model;
@@ -1833,16 +1849,23 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// questions and cache hits. They can break ties between witnesses.
 	// Even a discarded slice must leave no IDs in the next search.
 	struct search {
-		cvc5::TermManager tm;
-		cvc5_solver solver{ tm };
+		std::optional<cvc5::TermManager> tm;
+		cvc5_solver solver;
 		std::vector<bv> vars;
+		// Closed questions have no witness to choose or copy.
+		explicit search(bool closed)
+			: solver(closed ? cvc5_term_manager : tm.emplace()) {}
 	};
 	std::optional<search> held;
 	auto start = [&]() -> cvc5::Solver& {
 		check_limits();
-		auto& s = held.emplace();
+		auto& s = held.emplace(free_vars.empty());
 		config_cvc5_solver(s.solver, false, alternating);
-		const auto copy = cvc5_copy_bv_terms(expr, s.tm);
+		if (!s.tm) {
+			s.solver.assertFormula(expr);
+			return s.solver;
+		}
+		const auto copy = cvc5_copy_bv_terms(expr, *s.tm);
 		s.solver.assertFormula(copy.at(expr.getId()));
 		s.vars.reserve(free_vars.size());
 		for (const auto& [_, x] : free_vars) {
@@ -1864,23 +1887,15 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 #endif
 	status = child ? *child : bv_model_slices(first, start, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
-		subtree_map<node, bv> model;
 		size_t i = 0;
-		for (const auto& [var, x] : free_vars) {
-			poll_limits();
+		return bv_read_model<node>(free_vars, [&](const bv&, uint32_t width) {
 			const bv& local = held->vars[i++];
-			const auto width = x.getSort().getBitVectorSize();
-			if (local.isNull())
-				model.emplace(var, cvc5_term_manager.mkBitVector(width, uint64_t{ 0 }));
-			else {
-				const auto bits = values ? std::string(values, width)
-					: held->solver.getValue(local).getBitVectorValue(2);
-				if (values) values += width;
-				model.emplace(var, cvc5_term_manager.mkBitVector(width, bits, 2));
-			}
-		}
-		check_limits();
-		return model;
+			if (local.isNull()) return std::string{};
+			if (!values) return held->solver.getValue(local).getBitVectorValue(2);
+			const char* field = values;
+			values += width;
+			return std::string(field, width);
+		});
 	}
 	if (status == bv_sat_status::unknown)
 		LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
