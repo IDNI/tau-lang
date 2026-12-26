@@ -176,6 +176,12 @@ foreach(_word "q" "quit")
 		"printf 'i1 : bv[1] := in console.\\nG (o1[t]:bv[1] = i1[t]:bv[1]).\\n' > cli_${_word}.tau && printf '0\\n${_word}\\n0\\n' | ${TAU_RUN} cli_${_word}.tau; r=$?; rm -f cli_${_word}.tau; exit $r"
 		"o1\\[0\\] := 0" FAIL_REGEX "Syntax Error|failed to parse|o1\\[1\\]"
 		REQUIRES hostfs bv)
+	# A tuple has one prompt. A bare quit there ends the run before
+	# decoding any member or asking for the valid row that follows.
+	add_raw_repl_test(cli-${_word}_for_a_tuple_ends_the_run_of_a_file
+		"printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\nalways o[t] = i[t].\\n' > cli_tuple_${_word}.tau && printf '${_word}\\n{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} cli_tuple_${_word}.tau; r=$?; rm -f cli_tuple_${_word}.tau; exit $r"
+		"i\\[0\\] *:= ${_word}" FAIL_REGEX "tuple value|i\\[0\\].*i\\[0\\]|o\\[0\\] *:="
+		REQUIRES hostfs)
 endforeach()
 add_raw_repl_test(cli-quit_for_a_set_ends_the_run_of_a_file
 	"printf 'i1 : sbf := in console.\\nG (o1[t]:sbf = i1[t]:sbf).\\n' > cli_set.tau && printf 'q\\nquit.\\n0\\n' | ${TAU_RUN} cli_set.tau; r=$?; rm -f cli_set.tau; exit $r"

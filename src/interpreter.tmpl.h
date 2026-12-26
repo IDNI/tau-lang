@@ -76,6 +76,21 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 	}
 	void reject(size_t time_point) override { inner->reject(time_point); }
 	bool asks_again() const override { return inner->asks_again(); }
+	bool bare_answer() const override { return inner->bare_answer(); }
+};
+
+// A tuple is decoded before read() sees any member. A bare quit at
+// its prompt is an empty read, just as at a scalar prompt. No tuple
+// literal is a quit word. A named answer or a file row is always data.
+template <typename Source>
+struct tuple_input : Source {
+	using Source::Source;
+	using Source::get;
+	std::optional<std::string> get(size_t step) override {
+		auto row = Source::get(step);
+		if (row && this->bare_answer() && is_quit_answer(*row)) row->clear();
+		return row;
+	}
 };
 
 struct adt_shared_physical_output_stream : serialized_constant_output_stream {
@@ -695,7 +710,8 @@ static result<bool> build_streams(const io_context<node>& ctx,
 	constexpr bool input = std::is_same_v<Stream, serialized_constant_input_stream>;
 	using prompt = std::conditional_t<input, console_prompt_input_stream,
 		console_prompt_output_stream>;
-	using bridge = std::conditional_t<input, adt_shared_physical_input_stream,
+	using tuple_prompt = std::conditional_t<input, tuple_input<prompt>, prompt>;
+	using bridge = std::conditional_t<input, tuple_input<adt_shared_physical_input_stream>,
 		adt_shared_physical_output_stream>;
 	using group = std::conditional_t<input, adt_tuple_reader<node>,
 		adt_tuple_writer<node>>;
@@ -755,7 +771,7 @@ static result<bool> build_streams(const io_context<node>& ctx,
 			std::unique_ptr<Stream> physical;
 			if (!mapped && !sid) {
 				if (factory) stream = factory(name);
-				else if (layout) physical = std::make_unique<prompt>(name, width);
+				else if (layout) physical = std::make_unique<tuple_prompt>(name, width);
 				else stream = std::make_shared<prompt>(name, width);
 			} else {
 				// Rebuild for the current layout. Any old member
