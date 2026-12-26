@@ -2570,7 +2570,7 @@ void repl_evaluator<BAs...>::print_solver_result(
 
 /// A type written in a command: the annotated text (a variable or a
 /// constant) and the type after its `:`, both as offsets of the command.
-struct written_type {
+struct annotated_text {
 	size_t begin, end;  ///< the annotated text, without the annotation
 	std::string type;   ///< the type, without spaces
 	bool variable;      ///< whether the annotated text is a variable
@@ -2579,7 +2579,7 @@ struct written_type {
 /// The types written in the parse tree @p n of @p src, and the text of the
 /// first `--<type>` option of a `solve` command (empty when none).
 inline void collect_written_types(tref n, const std::string& src,
-	std::vector<written_type>& out, std::string& option)
+	std::vector<annotated_text>& out, std::string& option)
 {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
@@ -2624,7 +2624,7 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	// `b1`), so the annotation is looked up in the user's text (cmd_text_):
 	// the first one, in written order, that names the type the option
 	// contradicts.
-	std::vector<written_type> written;
+	std::vector<annotated_text> written;
 	std::string option;
 	if (!cmd_text_.empty()) {
 		const std::string marked = names_marked(cmd_text_);
@@ -2638,7 +2638,7 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 					collect_written_types(*t, cmd_text_, written,
 						option);
 	}
-	std::ranges::sort(written, {}, &written_type::begin);
+	std::ranges::sort(written, {}, &annotated_text::begin);
 	if (option.empty()) option = "the type option";
 	for (const auto& w : written) {
 		if (other.empty() || w.type != other) continue;
@@ -3858,8 +3858,9 @@ inline std::string without_step_counts(std::string text) {
 		const auto command = std::string_view(text).substr(run, run_end - run);
 		if (num_end < at && num < num_end && run_end < num
 			&& (command == "run" || command == "r")
-			&& (end == text.size() || !letter(text[end])))
-				std::fill(text.begin() + num, text.begin() + end, ' ');
+			&& (end == text.size()
+				|| !letter(static_cast<unsigned char>(text[end]))))
+					text.replace(num, end - num, end - num, ' ');
 	}
 	return text;
 }
