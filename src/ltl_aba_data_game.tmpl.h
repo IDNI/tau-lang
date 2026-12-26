@@ -2426,61 +2426,56 @@ std::optional<code_window> make_code_window(
 				tau::get(b)[0].get_ba_constant()) < 0; });
 		for (tref p : points) w.named[s.tid].push_back(tau::geth(p));
 	}
+	// Tabulate small modular types for the comparisons the circuits miss.
+	auto set_modular = [](code_window::stream& s, size_t width) {
+		s.modular = width;
+		if (width <= 4)
+			for (size_t v = 0; v < (size_t{1} << width); ++v) {
+				tref e = pack_value_constant<node>(s.tid, v);
+				if (!e) return false;
+				s.values.push_back(tau::geth(e));
+			}
+		return true;
+	};
 	for (auto& s : w.streams) {
 		if (s.two) continue;
 		if (modular_types.contains(s.tid)) {
-			s.modular = pack_modular_width<node>(s.tid);
-			// few enough values to tabulate what the circuits miss
-			if (s.modular <= 4)
-				for (size_t v = 0; v < (size_t{1} << s.modular); ++v) {
-					tref e = pack_value_constant<node>(s.tid, v);
-					if (!e) return fail();
-					s.values.push_back(tau::geth(e));
-				}
+			if (!set_modular(s, pack_modular_width<node>(s.tid))) return fail();
 		} else if (order_types.contains(s.tid)) s.order = true;
 	}
-	// A type with neither few elements nor a code of its own gives its
-	// streams class codes. In the window built again, a modular type of at
-	// most max_code_width bits whose streams take none gives them their
-	// bits instead, as a narrower one does in the first window.
-	auto class_codes = [&](size_t tid) {
-		const code_window before = w;
-		bool all = true;
-		for (size_t s = 0; s < w.streams.size() && all; ++s)
-			if (w.streams[s].tid == tid && !w.streams[s].two)
-				all = class_code<node>(w, s, atoms, rep, preferred);
-		if (all) return true;
-		const size_t m = pack_modular_width<node>(tid);
-		if (preferred || !m || m > max_code_width) return false;
-		// the class codes given before one failed go, with their conditions
-		w = before;
-		for (auto& s : w.streams) {
-			if (s.tid != tid || s.two) continue;
-			s.modular = m;
-			if (m <= 4)
-				for (size_t v = 0; v < (size_t{1} << m); ++v) {
-					tref e = pack_value_constant<node>(tid, v);
-					if (!e) return false;
-					s.values.push_back(tau::geth(e));
-				}
+	auto modular_type = [&](size_t tid, size_t width) {
+		for (auto& s : w.streams)
+			if (s.tid == tid && !s.two && !set_modular(s, width)) return false;
+		return true;
+	};
+	// Try the elements, then class codes. In the window built again a
+	// modular type can take its bits if one stream has no class code.
+	auto value_codes = [&](size_t tid, bool try_sets) {
+		if (auto els = finite_elements<node>(tid, 16, rep)) {
+			for (auto& s : w.streams)
+				if (s.tid == tid && !s.two)
+					for (tref e : *els) s.values.push_back(tau::geth(e));
+			return true;
+		}
+		code_window before = w;
+		for (size_t s = 0; s < w.streams.size(); ++s) {
+			if (w.streams[s].tid != tid || w.streams[s].two) continue;
+			if (class_code<node>(w, s, atoms, rep, preferred)) continue;
+			// Drop partial codes and their conditions before each retry.
+			const size_t m = pack_modular_width<node>(tid);
+			if (!preferred && m && m <= max_code_width) {
+				w = before;
+				if (modular_type(tid, m)) return true;
+			}
+			if (!try_sets) return false;
+			w = std::move(before);
+			return set_codes<node>(w, tid, atoms, rep, preferred);
 		}
 		return true;
 	};
-	for (size_t tid : value_types) {
-		if (modular_types.contains(tid)) continue;
-		auto els = finite_elements<node>(tid, 16, rep);
-		if (!els) {
-			code_window before = w;
-			if (class_codes(tid)) continue;
-			w = std::move(before);
-			if (!sets || !set_codes<node>(w, tid, atoms, rep, preferred))
-				return fail();
-			continue;
-		}
-		for (auto& s : w.streams)
-			if (s.tid == tid && !s.two)
-				for (tref e : *els) s.values.push_back(tau::geth(e));
-	}
+	for (size_t tid : value_types)
+		if (!modular_types.contains(tid) && !value_codes(tid, sets))
+			return fail();
 	// The points of the order relations: every slot of an order stream and
 	// every constant its comparisons name, which must be order
 	// comparisons of such slots and constants.
@@ -2546,26 +2541,8 @@ std::optional<code_window> make_code_window(
 			m && m <= max_blasted_width && !widening
 				&& pack_type_has_arith_ops<node>(tid))
 		{
-			for (auto& s : w.streams) {
-				if (s.tid != tid || s.two) continue;
-				s.modular = m;
-				if (m <= 4)
-					for (size_t v = 0; v < (size_t{1} << m); ++v) {
-						tref e = pack_value_constant<node>(tid, v);
-						if (!e) return fail();
-						s.values.push_back(tau::geth(e));
-					}
-			}
-			continue;
-		}
-		auto els = finite_elements<node>(tid, 16, rep);
-		if (!els) {
-			if (!class_codes(tid)) return fail();
-			continue;
-		}
-		for (auto& s : w.streams)
-			if (s.tid == tid && !s.two)
-				for (tref e : *els) s.values.push_back(tau::geth(e));
+			if (!modular_type(tid, m)) return fail();
+		} else if (!value_codes(tid, false)) return fail();
 	}
 	for (auto& x : w.streams) {
 		const bool bare = x.order || x.set != SIZE_MAX;
@@ -6043,6 +6020,11 @@ protected:
 		return x.k < win[x.s].size() ? win[x.s][x.k] : nullptr;
 	}
 
+	void set_code(std::vector<int>& bits, size_t s, size_t k, size_t c) const {
+		for (size_t b = 0; b < w.streams[s].width; ++b)
+			bits[w.var(s, k, b)] = (int)(c >> b & 1);
+	}
+
 	// The bits of the known values of `win`, -1 for an unknown one. A
 	// value of a coded stream gets code 0 when it is 0, 1 when it is 1, the
 	// code of the named point it is (code_window::named), and otherwise the
@@ -6079,8 +6061,7 @@ protected:
 						return r.with_value(std::nullopt);
 					uint64_t v;
 					bits_to_words(*digits, { &v, 1 });
-					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(v >> b & 1);
+					set_code(bits, s, k, static_cast<size_t>(v));
 					continue;
 				}
 				if (!ws.classes.empty()) {
@@ -6102,8 +6083,7 @@ protected:
 					c = 0;
 					while (c < ws.holds.size() && ws.holds[c] != h) ++c;
 					if (c == ws.holds.size()) return r.with_value(std::nullopt);
-					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(c >> b & 1);
+					set_code(bits, s, k, c);
 					continue;
 				}
 				if (!ws.values.empty()) {
@@ -6114,8 +6094,7 @@ protected:
 						if (*eq) { c = j; break; }
 					}
 					if (c == ws.values.size()) return r.with_value(std::nullopt);
-					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(c >> b & 1);
+					set_code(bits, s, k, c);
 					continue;
 				}
 				std::optional<size_t> point;
@@ -6127,8 +6106,7 @@ protected:
 						if (*eq) point = j;
 					}
 				if (point) {
-					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(*point >> b & 1);
+					set_code(bits, s, k, *point);
 					continue;
 				}
 				auto is = [&](size_t v, tref k) -> std::optional<bool> {
@@ -6164,8 +6142,7 @@ protected:
 						if (c == fresh) reps.emplace_back(x, c);
 					}
 				}
-				for (size_t b = 0; b < ws.width; ++b)
-					bits[w.var(s, k, b)] = (int)(c >> b & 1);
+				set_code(bits, s, k, c);
 			}
 		for (size_t i = 0; i < w.rel_points.size(); ++i) {
 			auto [p, q] = w.rel_points[i];
@@ -6823,8 +6800,7 @@ protected:
 			: !ws.classes.empty() ? ws.classes.size() : size_t{1} << ws.width;
 		subtree_set<node> seen;
 		for (size_t c = 0; c < count; ++c) {
-			for (size_t b = 0; b < ws.width; ++b)
-				(*known)[w.var(s, 0, b)] = (int)(c >> b & 1);
+			set_code(*known, s, 0, c);
 			read_equalities(*known);
 			TAU_TRY(const tref when, left_in_words(i, win, s, x, *known));
 			if (tau::get(when).equals_F()) continue;
@@ -6940,17 +6916,6 @@ struct code_strategy<node>::mealy_builder {
 		return w.streams[s].modular && w.streams[s].values.empty();
 	}
 	bool ordered(size_t s) { return w.streams[s].order; }
-	// A relation reads both variable endpoints and no constant endpoint.
-	void for_slots(uint32_t x, const auto& visit) {
-		if (x < w.code_vars()) {
-			auto [s, k] = w.slot(x);
-			visit(s, k);
-		} else if (x < w.cell_vars()) {
-			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
-			for (size_t r : { p, q }) if (w.points[r].slot())
-				visit(w.points[r].s, w.points[r].k);
-		}
-	}
 	// reach[s] is the deepest step back at which a label or a move reads
 	// stream s, read0[s] whether a move reads its current value, and read[x]
 	// whether either reads variable x.
@@ -6962,7 +6927,7 @@ struct code_strategy<node>::mealy_builder {
 			if (n <= data_bdd::T || !seen.insert(n).second) return;
 			const uint32_t x = bdd.nodes[n].var;
 			read[x] = true;
-			for_slots(x, [&](size_t s, size_t k) {
+			game.slots_of(x, [&](size_t s, size_t k) {
 				if (k) reach[s] = std::max(reach[s], k);
 				else read0[s] = true;
 			});
@@ -6981,10 +6946,6 @@ struct code_strategy<node>::mealy_builder {
 							|| (k < d && later[w.var(s, k + 1, b)]);
 	}
 	bool kept(size_t s, size_t k) { return k >= 1 && k <= reach[s]; }
-	void set_code(std::vector<int>& bits, size_t s, size_t k, size_t c) {
-		for (size_t b = 0; b < w.streams[s].width; ++b)
-			bits[w.var(s, k, b)] = (int)(c >> b & 1);
-	}
 	size_t pair_mask(size_t s) {
 		return (size_t{1} << (w.streams[s].width - 1)) - 1;
 	}
@@ -7111,7 +7072,7 @@ struct code_strategy<node>::mealy_builder {
 					if (x.orbit) c |= (side ^ it->second.second)
 						<< (x.width - 1);
 				}
-				set_code(out, s, k, c);
+				game.set_code(out, s, k, c);
 				if (blasted(s))
 					for (size_t b = 0; b < x.width; ++b)
 						if (!later[w.var(s, k, b)]) out[w.var(s, k, b)] = 0;
@@ -7234,8 +7195,7 @@ struct code_strategy<node>::mealy_builder {
 	std::map<size_t, data_bdd::id> any_of;
 	data_bdd::id any_move(size_t u) {
 		auto [it, fresh] = any_of.emplace(u, data_bdd::F);
-		if (fresh)
-			for (auto m : game.moves[u]) it->second = bdd.disj(it->second, m);
+		if (fresh) it->second = game.some_move(u);
 		return it->second;
 	}
 
@@ -7274,7 +7234,7 @@ struct code_strategy<node>::mealy_builder {
 			return !is.has_value() || !is.value()
 				|| !tau::get(is.value()).equals_T(); });
 		if (codes.size() != 1) return false;
-		set_code(b, s, 0, codes[0]);
+		game.set_code(b, s, 0, codes[0]);
 		return true;
 	}
 
@@ -7300,7 +7260,7 @@ struct code_strategy<node>::mealy_builder {
 			size_t other = constants(s);
 			while (held(other)) ++other;
 			if (other < size_t{1} << x.width && left(other)) {
-				set_code(b, s, 0, 1);
+				game.set_code(b, s, 0, 1);
 				return true;
 			}
 		}
@@ -7334,7 +7294,7 @@ struct code_strategy<node>::mealy_builder {
 		if (!only) return false;
 		const int name = constant(s, *only);
 		if ((name < 0 || !counts(s, static_cast<size_t>(name))) && !held(*only)) return false;
-		set_code(b, s, 0, *only);
+		game.set_code(b, s, 0, *only);
 		return true;
 	}
 
@@ -7381,7 +7341,7 @@ struct code_strategy<node>::mealy_builder {
 		if (!digits || digits->size() > 64) return false;
 		uint64_t value;
 		bits_to_words(*digits, { &value, 1 });
-		set_code(b, s, 0, value);
+		game.set_code(b, s, 0, value);
 		return true;
 	}
 
@@ -7393,13 +7353,13 @@ struct code_strategy<node>::mealy_builder {
 			if (x.order) continue;
 			auto left = [&](size_t c) {
 				std::vector<int> with = b;
-				set_code(with, s, 0, c);
+				game.set_code(with, s, 0, c);
 				return game.pick(rest, with, &open, &split);
 			};
 			if (!game.own_rule(s) && x.values.empty() && x.classes.empty()
 				&& counts(s, 0) && left(0))
 			{
-				set_code(b, s, 0, 0);
+				game.set_code(b, s, 0, 0);
 				continue;
 			}
 			if (split != data_bdd::leaf) return false;
@@ -7496,8 +7456,8 @@ struct code_strategy<node>::mealy_builder {
 			typename base::place here;
 			here.at = vx;
 			std::vector<int> before = states[q].second;
-			for (uint32_t x = 0; x < V; ++x)
-				for_slots(x, [&](size_t, size_t k) { if (!k) before[x] = -1; });
+			for (uint32_t x = 0; x < w.cell_vars(); ++x)
+				game.slots_of(x, [&](size_t, size_t k) { if (!k) before[x] = -1; });
 			auto& need = asked_at.back();
 			need = game.inputs_asked(here, [&](size_t i) { return game.reads_beside(i, before); });
 			// Discovering a successor can reallocate states. Keep an independent window.
@@ -7584,10 +7544,10 @@ struct code_strategy<node>::mealy_builder {
 			}
 		}
 		for (size_t c : codes) {
-			set_code(in.bits, s, 0, c);
+			game.set_code(in.bits, s, 0, c);
 			if (!enumerate_inputs(in, i + 1)) return false;
 		}
-		set_code(in.bits, s, 0, 0);
+		game.set_code(in.bits, s, 0, 0);
 		return true;
 	}
 
@@ -7842,7 +7802,7 @@ struct code_strategy<node>::mealy_builder {
 		for (size_t s = 0; s < S; ++s)
 			for (size_t k = 0; k < d; ++k)
 				if (kept(s, k + 1))
-					set_code(shifted, s, k + 1, game.code_of(full, s, k));
+					game.set_code(shifted, s, k + 1, game.code_of(full, s, k));
 		for (uint32_t v = w.code_vars(); v < V; ++v)
 			if (w.shift[v] != data_bdd::leaf)
 				shifted[v] = full[w.shift[v]] > 0;
