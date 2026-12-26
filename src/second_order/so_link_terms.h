@@ -51,12 +51,23 @@ inline constexpr const char* term_kernel = "@kernel/";
 inline constexpr const char* term_ring_kernel = "@ring_kernel/";
 inline constexpr const char* term_relation = "@relation/";
 
-/// Number of a letter x1, x2, ... in a written constant.
-inline size_t letter_number(const std::string& s, size_t i, size_t j) {
-	if (s[i] != 'x' || j <= i + 1 || s[i + 1] == '0') return 0;
-	size_t x = 0;
-	return std::from_chars(s.data() + i + 1, s.data() + j, x).ec
-		== std::errc{} ? x : 0;
+/// Visit the letters of a written constant. Zero denotes any letter
+/// other than x1, x2, ... or an unknown source (?).
+inline bool scan_letters(const std::string& s, auto accept) {
+	for (size_t i = 0; i < s.size(); ) {
+		if (!std::isalpha(static_cast<unsigned char>(s[i]))) {
+			if (s[i++] == '?' && !accept(0)) return false;
+			continue;
+		}
+		const bool argument = s[i++] == 'x';
+		const size_t digits = i;
+		while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) ++i;
+		size_t x = 0;
+		if (argument && digits < i && s[digits] != '0'
+			&& std::from_chars(s.data() + digits, s.data() + i, x).ec != std::errc{}) x = 0;
+		if (!accept(x)) return false;
+	}
+	return true;
 }
 
 template <NodeType node>
@@ -107,17 +118,9 @@ struct operator_term {
 		for (tref c : tau::get(t).select_top(is<node, tau::ba_constant>)) {
 			const auto& constant = tau::get(c);
 			if (!constant.child_is(tau::source)) continue;
-			const std::string s = constant[0].get_string();
-			if (s.find('#') != std::string::npos) continue;
-			for (size_t i = 0; i < s.size(); ) {
-				size_t j = i + 1;
-				if (!std::isalpha(static_cast<unsigned char>(s[i]))) { ++i;
-					continue; }
-				while (j < s.size()
-					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
-				n = std::max(n, letter_number(s, i, j));
-				i = j;
-			}
+			const auto& s = constant[0].get_string();
+			if (s.find('#') == std::string::npos)
+				scan_letters(s, [&](size_t x) { n = std::max(n, x); return true; });
 		}
 		return n;
 	}

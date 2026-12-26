@@ -10,7 +10,6 @@
 #include "so_link.h"
 
 #include <algorithm>
-#include <cctype>
 #include <functional>
 #include <limits>
 #include <set>
@@ -876,21 +875,8 @@ struct linker : function_syntax<node> {
 		}
 		if (c.is(tau::ba_constant)) {
 			// the letters of the constant are x1 .. xn
-			const std::string s = c.has_child() && c[0].is(tau::source)
-				? c[0].get_string() : "?";
-			for (size_t i = 0; i < s.size(); ) {
-				if (!std::isalpha(static_cast<unsigned char>(s[i]))) {
-					if (s[i++] == '?') return false;
-					continue;
-				}
-				size_t j = i + 1;
-				while (j < s.size()
-					&& std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
-				const size_t x = letter_number(s, i, j);
-				if (!x || x > n) return false;
-				i = j;
-			}
-			return true;
+			return c.child_is(tau::source) && scan_letters(c[0].get_string(),
+				[n](size_t x) { return x && x <= n; });
 		}
 		for (tref x : c.children()) if (!in_bits(x, n)) return false;
 		return true;
