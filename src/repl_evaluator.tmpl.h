@@ -3047,6 +3047,14 @@ std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	return std::move(core).value();
 }
 
+/// The part @p c of a core as it was typed: without the conditions that its reads over
+/// finite traces have, which name a stream of Tau's own.
+template <NodeType node>
+tref core_part_as_typed(tref c) {
+	const tref shown = without_ltl_guards_for_message<node>(c);
+	return shown == c ? c : tree<node>::reget(shown);
+}
+
 /** @internal @copydoc repl_evaluator::unrealizable_core_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -3054,7 +3062,8 @@ void repl_evaluator<BAs...>::unrealizable_core_cmd(const tt& n) {
 	if (auto core = unrealizable_core(n)) {
 		// printed so that it reads back with its types
 		print_all_types_scope typed;
-		for (tref c : *core) out << tau::get(c) << "\n";
+		for (tref c : *core)
+			out << tau::get(core_part_as_typed<node>(c)) << "\n";
 	}
 }
 
@@ -3067,7 +3076,8 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	out << "unrealizable core:\n";
 	{
 		print_all_types_scope typed;
-		for (tref c : *core) out << "  " << tau::get(c) << "\n";
+		for (tref c : *core) out << "  "
+			<< tau::get(core_part_as_typed<node>(c)) << "\n";
 	}
 	struct capture {
 		~capture() { ltl_witness_into_report = false; }

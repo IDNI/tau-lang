@@ -548,7 +548,6 @@ weak_until_nothing_against_a_start
 	> realizable ((o1[t]:bv[1] = i1[t]:bv[1]) W (F)) && (o1[0]:bv[1] = 0)
 
 core_over_finite_traces_names_only_what_was_written
-	open
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
@@ -619,11 +618,21 @@ explicit_form_of_a_rule_that_looks_back
 
 # As core_over_finite_traces_names_only_what_was_written.
 explanation_over_finite_traces_names_only_what_was_written
-	open
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
 	> explain (F (o9[t]:qint <= 0:qint)) && (F (i9[t+1]:qint > i9[t]:qint))
+
+# Two reads of step t+1, each with a condition of its own.
+core_over_finite_traces_with_two_reads_of_the_next_step
+	right text always F \(o1\[t\+1\]:sbf = i1\[t\]:sbf && i1\[t\+1\]:sbf = 0\)
+	> set ltl-semantics finite
+	> unrealizable_core G F (o1[t+1]:sbf = i1[t]:sbf && i1[t+1]:sbf = 0)
+
+core_that_reads_no_other_step_is_shown_as_typed
+	right text always i1\[t\]:sbf = 0
+	> set ltl-semantics finite
+	> unrealizable_core G (i1[t]:sbf = 0)
 
 # If i1 is 0 again and again, o1 = 1 at these steps; if not, i1 is 1 from some step on.
 strategy_for_the_steps_where_the_input_is_0
