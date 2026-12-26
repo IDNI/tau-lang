@@ -4955,9 +4955,10 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec) {
 }
 
 template <NodeType node>
-result<interpreter<node>> api<node>::get_interpreter(tref spec,
-	interpreter_options& options)
+result<interpreter<node>> interpreter_from_formula(tref spec,
+	const interpreter_options& options, bool started)
 {
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
 		// Assign the remaps into the global io_context only after every
@@ -4980,14 +4981,21 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
 		const tref written = spec;
-		TAU_TRY(spec, run_tree<node>(spec, false));
-		TAU_TRY(auto nso_rr, get_nso_rr(spec));
+		TAU_TRY(spec, run_tree<node>(spec, started));
+		TAU_TRY(auto nso_rr, api<node>::get_nso_rr(spec));
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options, written),
 			code::solver_error,
 			"the specification could not be compiled");
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::get_interpreter(tref spec,
+	interpreter_options& options)
+{
+	return interpreter_from_formula<node>(spec, options, false);
 }
 
 template <NodeType node>

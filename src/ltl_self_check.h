@@ -752,10 +752,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	}
 	// The compiled specification of a value of type tau, with its hidden streams
 	// (w_ps..., compile_program_set), is no text `run` is given: `run`
-	// takes the set of programs and compiles it itself (make_interpreter),
-	// and the tau_spec overload refuses the reserved prefix of the hidden
-	// streams. Such a specification is run as the check ran it before: the
-	// prepared formula through the formula overload.
+	// takes the set of programs, compiles it itself and plays what it
+	// compiled as it stands (make_interpreter). So does the check: the
+	// reserved names are Tau's own, and the start is prepared already.
 	const bool compiled_program_set = tau::get(written).find_top(
 		[](tref n) {
 			return is_io_var<node>(n)
@@ -774,7 +773,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		return r.with_value(std::nullopt);
 	}
 	auto interp = compiled_program_set
-		? api<node>::get_interpreter(fm, memory_only.options)
+		? interpreter_from_formula<node>(fm, memory_only.options, true)
 		: interpreter_from_spec<node>(run_spec, memory_only.options, true);
 	if (!interp.has_value()) {
 		// a user limit met while the program was built shows nothing
