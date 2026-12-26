@@ -14,7 +14,8 @@
  * the elimination, one whose method reads the whole matrix with its inner
  * quantifiers, and pushing first would multiply the applications.
  *
- * One translation reads one base algebra. A subterm it does not read
+ * Functions use the same translation as operators (so_tau_operators.h),
+ * with one base algebra at a time. A subterm the translation does not read
  * (arithmetic, a cast, a call) is an opaque leaf, an atom it does not read
  * an opaque atom. Where a function sits inside one, the function is written
  * over its 2^k minterm coefficients in the tree itself, which is exact in
