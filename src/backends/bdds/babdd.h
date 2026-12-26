@@ -1368,10 +1368,10 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	// Print x in Shannon form, `v (H) | v' (L)`, as `v ^ (L)` where H is
 	// the complement of L: the parity of n variables prints in n terms,
 	// where its DNF has 2^(n-1) clauses. name gives a variable's text.
-	// Prints at most budget nodes; false when it ran out, after closing
-	// the parentheses it had opened. It runs on a stack of its own: the
-	// text nests as deep as the BDD has variables.
-	static bool print_factored(std::ostream& os, bdd_ref x, size_t& budget,
+	// The text writes a shared node out at each of its places, so the limits
+	// of the command are asked as it grows. It runs on a stack of its own:
+	// the text nests as deep as the BDD has variables.
+	static void print_factored(std::ostream& os, bdd_ref x,
 		const auto& name)
 	{
 		// What is left to print: a node, a node in parentheses (the
@@ -1401,14 +1401,8 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 				os << (y == T ? '1' : '0');
 				continue;
 			}
-			if (budget == 0) {
-				// out of budget: only the parentheses already
-				// opened remain to close
-				for (const item& r : st)
-					if (r.kind == item::close) os << ')';
-				return false;
-			}
-			--budget;
+			poll_limits();
+			if (!os) return; // it has no room for the rest
 			const bdd_node_t n = get_node(y);
 			const std::string v = name(n.v);
 			if (negation_of(n.h, n.l)) {
@@ -1430,7 +1424,6 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 				sub(n.h);
 			}
 		}
-		return true;
 	}
 
 	// Number the subfunctions of x, each once and children first: f gets

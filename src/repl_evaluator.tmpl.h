@@ -201,11 +201,37 @@ bool repl_evaluator<BAs...>::history_trace_matches(size_t pos,
 	return false;
 }
 
+/** @internal @copydoc repl_evaluator::history_text @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::history_text(const history_entry& entry)
+	const
+{
+	// The entry is shown to be read back: it prints the type that its text
+	// needs to keep (print_read_back_types_scope). Only the printing does;
+	// the work of the command keeps the untyped text as its sort keys.
+	print_read_back_types_scope read_back;
+	std::stringstream ss;
+	tau_api::print(ss, entry.infinite ? entry.value->get()
+		: written_trace_guards<node>(entry.value->get(), entry.texts));
+	// a stream that finds no memory notes it and drops the rest
+	if (!ss) throw std::bad_alloc();
+	// A variable printed alone whose name is a command that takes no
+	// argument (`q`, `v`, `h`, `reset`, ...) read back is that command:
+	// in parentheses it is the variable again.
+	static const std::set<std::string> bare_commands{ "q", "quit", "v",
+		"version", "c", "clear", "h", "help", "r", "run", "stop",
+		"memory", "reset", "get", "defs", "definitions", "hist",
+		"history" };
+	std::string text = ss.str();
+	return bare_commands.contains(text) ? "(" + text + ")" : text;
+}
+
 /** @internal @copydoc repl_evaluator::print_history @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_history(const size_t id,
-	bool print_relative_index) const
+	const std::string& text, bool print_relative_index) const
 {
 	out << TC_OUTPUT << "%" << id + 1 << TC.CLEAR();
 	if (print_relative_index) {
@@ -214,25 +240,7 @@ void repl_evaluator<BAs...>::print_history(const size_t id,
 		else out << "%-" << H.size() - id - 1;
 		out << TC.CLEAR();
 	}
-	out << ": ";
-	// The entry is shown to be read back: it prints the type that its text
-	// needs to keep (print_read_back_types_scope). Only the printing does;
-	// the work of the command keeps the untyped text as its sort keys.
-	print_read_back_types_scope read_back;
-	std::stringstream ss;
-	const history_entry& entry = H[id];
-	tau_api::print(ss, entry.infinite ? entry.value->get()
-		: written_trace_guards<node>(entry.value->get(), entry.texts));
-	// A variable printed alone whose name is a command that takes no
-	// argument (`q`, `v`, `h`, `reset`, ...) read back is that command:
-	// in parentheses it is the variable again.
-	static const std::set<std::string> bare_commands{ "q", "quit", "v",
-		"version", "c", "clear", "h", "help", "r", "run", "stop",
-		"memory", "reset", "get", "defs", "definitions", "hist",
-		"history" };
-	const std::string text = ss.str();
-	if (bare_commands.contains(text)) out << "(" << text << ")\n";
-	else out << text << "\n";
+	out << ": " << text << "\n";
 }
 
 /** @internal @copydoc repl_evaluator::history_print_cmd @endinternal */
@@ -242,7 +250,8 @@ void repl_evaluator<BAs...>::history_print_cmd(const tt& command) {
 	auto n = command | tau::history;
 	if (!n) return;
 	// a location that does not exist is reported as an error
-	if (auto pos = history_retrieve(n.value())) print_history(*pos);
+	if (auto pos = history_retrieve(n.value()))
+		print_history(*pos, history_text(H[*pos]));
 }
 
 /** @internal @copydoc repl_evaluator::history_list_cmd @endinternal */
@@ -253,13 +262,15 @@ void repl_evaluator<BAs...>::history_list_cmd() {
 	// without storing
 	if (H.size() == 0) out << "history is empty: it holds the formulas and "
 		"terms entered alone and the results printed as %<number>\n";
-	else for (size_t i = 0; i < H.size(); i++) print_history(i);
+	else for (size_t i = 0; i < H.size(); i++)
+		print_history(i, history_text(H[i]));
 }
 
-/** @internal @copydoc repl_evaluator::history_store @endinternal */
+/** @internal @copydoc repl_evaluator::answer_of @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
+typename repl_evaluator<BAs...>::history_answer
+repl_evaluator<BAs...>::answer_of(tref o, bool new_position,
 	tref before_shift, bool relative)
 {
 	// do not add into history if the last history value is the same,
@@ -289,8 +300,19 @@ void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
 		&& H.back().relative == relative
 		&& (H.back().infinite == now.infinite
 			|| (!relative && !holds_tau_value<node>(o)));
-	if (new_position || !same) H.push_back(std::move(now));
-	if (opt.print_history_store) print_history(H.size() - 1, false);
+	const bool fresh = new_position || !same;
+	std::string text;
+	if (opt.print_history_store) text = history_text(fresh ? now : H.back());
+	return { std::move(now), fresh, std::move(text) };
+}
+
+/** @internal @copydoc repl_evaluator::history_store @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::history_store(history_answer answer) {
+	if (answer.fresh) H.push_back(std::move(answer.entry));
+	if (opt.print_history_store)
+		print_history(H.size() - 1, answer.text, false);
 }
 
 /** @internal @copydoc repl_evaluator::history_store_cmd @endinternal */
@@ -327,7 +349,7 @@ void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 	if (!relative && !before_shift && tau::get(stored).is(tau::wff)
 		&& !open_time_fragment<node>(stored))
 		relative = reads_relative(stored);
-	history_store(stored, false, before_shift, relative);
+	history_store(answer_of(stored, false, before_shift, relative));
 }
 
 /** @internal @copydoc repl_evaluator::subst_arg @endinternal */
@@ -2644,6 +2666,8 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		fail(checked);
 		return;
 	}
+	// before anything is stored, as a limit can end the writing of it
+	const std::string shown = definition_text<node>(def);
 	// A definition of a head already defined replaces it in place, and a
 	// recurrence the definitions without an index of its name, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
@@ -2691,8 +2715,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	definition_places<node>::put_at(rr_texts_, place, text);
 	definition_places<node>::put_at(rr_defs_typed, place, tau::geth(typed));
 	formals_guard.stored = true;
-	out << "[" << idx + 1 << "] "
-		<< definition_text<node>(rr_defs[idx]->get()) << "\n";
+	out << "[" << idx + 1 << "] " << shown << "\n";
 	// Register definition head early so type inference recognizes it
 	tt rrt(session_def(idx));
 	htref head = rrt | tt::first | tt::handle;
@@ -2765,9 +2788,10 @@ void repl_evaluator<BAs...>::def_list_cmd() {
 	auto& defs = definitions<node>::instance();
 	if (rr_defs.empty()) out << "Definitions: empty\n";
 	else out << "Definitions:\n";
-	for (size_t i = 0; i < rr_defs.size(); i++)
-		out << "    [" << i + 1 << "] "
-			<< definition_text<node>(rr_defs[i]->get()) << "\n";
+	for (size_t i = 0; i < rr_defs.size(); i++) {
+		const std::string text = definition_text<node>(rr_defs[i]->get());
+		out << "    [" << i + 1 << "] " << text << "\n";
+	}
 	// numbered as def_type_cmd numbers them
 	if (type_defs.empty()) out << "Types: empty\n";
 	else out << "Types:\n";
@@ -3768,16 +3792,15 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// they are how a session that reached one recovers. Limiting `quit`
 	// strands the user in a REPL they cannot leave, and limiting
 	// `set`/`clear` takes away the ways to change the limits. `stop`
-	// releases the nodes a run holds; the commands that only print what
-	// the session holds build nothing.
+	// releases the nodes a run holds. The commands that print what the
+	// session holds are bounded: a text can be far longer than its value.
 	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
 	case tau::version_cmd: case tau::get_cmd: case tau::set_cmd:
 	case tau::enable_cmd: case tau::disable_cmd: case tau::toggle_cmd:
 	case tau::reset_cmd: case tau::comment: case tau::stop_cmd:
-	case tau::memory_cmd: case tau::def_list_cmd: case tau::def_print_cmd:
-	case tau::history_list_cmd: case tau::history_print_cmd:
+	case tau::memory_cmd:
 		control = true;
 		break;
 	default: break;
@@ -3862,6 +3885,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		texts.insert(texts.end(), from.begin(), from.end());
 	}
 	tref result = 0;
+	std::optional<history_answer> answer;
 	// A definition written inside a command is local to it: the command
 	// registers its own definitions in the process-wide registry while it
 	// runs (get_applied, and the interpreter of a run), and the registry's
@@ -3986,6 +4010,15 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	default: error = true; out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
+	// The text of an answer is work of its command. `select` stores at a
+	// new memory position (README "Subformula selection"), even when the
+	// last position holds the same expression.
+	if (result) {
+		tref before = nullptr;
+		const bool relative = derived_relative(command, result, before);
+		answer = answer_of(result, command_type == tau::select_cmd,
+			relative ? nullptr : before, relative);
+	}
 	// The polls of the work check the limits once in a period of calls, so
 	// work that blocks without polling (a solver running in this process)
 	// can end after a limit with none noted: the command checks when its
@@ -4000,8 +4033,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	}
 	if (stopped == limit_kind::none && limited)
 		stopped = limits_scope::reached();
-	// The command ends here: what follows (cleaning up, printing, the
-	// history) is no work of it, and throws no limit.
+	// The command ends here: what follows (cleaning up, writing the text
+	// of the answer, the history) is no work of it, and throws no limit.
 	limited.reset();
 	reading.reset();
 	if (stopped != limit_kind::none) {
@@ -4041,14 +4074,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	if (opt.debug_repl && result) tau::get(result).print_tree(
 		out << "result tree: ") << "\n";
 #endif // DEBUG
-	// `select` stores at a new memory position (README "Subformula
-	// selection"), even when the last position holds the same expression
-	if (result) {
-		tref before = nullptr;
-		const bool relative = derived_relative(command, result, before);
-		history_store(result, command_type == tau::select_cmd,
-			relative ? nullptr : before, relative);
-	}
+	if (result) history_store(std::move(*answer));
 	return 0;
 }
 

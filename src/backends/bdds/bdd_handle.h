@@ -477,12 +477,9 @@ struct bdd_handle<Bool, o> : bdd_by_name<bdd_handle<Bool, o>> {
 		return bdd<Bool, o>::dnf_clauses(b, cap, memo);
 	}
 
-	/// Print in Shannon form (see bdd::print_factored), with at most
-	/// @p budget nodes; false when it ran out.
-	bool print_factored(std::ostream& os, size_t budget,
-		const auto& name) const
-	{
-		return bdd<Bool, o>::print_factored(os, b, budget, name);
+	/// Print in Shannon form (see bdd::print_factored).
+	void print_factored(std::ostream& os, const auto& name) const {
+		bdd<Bool, o>::print_factored(os, b, name);
 	}
 
 	/// The literals of the nodes on the path from the root along which each
@@ -747,15 +744,12 @@ inline constexpr size_t bdd_print_dnf_clauses = 256;
 // a canonical cover of more than 12 atoms is printed up to the same bound
 static_assert(bdd_canonical_detail::diagram_max_clauses
 	== bdd_print_dnf_clauses);
-/// The most nodes a constant prints in Shannon form.
-inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 
 /// Prints @p f as `1`, `0`, or its DNF clauses joined by ` | `, each clause
 /// an optional `{constant}` followed by its literals (`x` or `x'`) by name
 /// from var_dict; a literal whose name var_dict cannot give is omitted.
 /// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
-/// instead (see bdd::print_factored), whose size follows the BDD's; past
-/// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
+/// instead (see bdd::print_factored).
 /// Over Bool, a function prints its canonical clauses (printed_clauses)
 /// instead: of at most 12 atoms however many (at most 2048), of more atoms
 /// when they are at most 256.
@@ -778,13 +772,7 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 			note_pending_failure(std::move(n));
 			return std::string("?");
 		};
-		if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
-			os << "...";
-			result<bool> r;
-			r.error(code::out_of_range, "the constant is too large to "
-				"print", {{label::limit, bdd_print_factored_nodes}});
-			note_pending_failure(std::move(r));
-		}
+		f->print_factored(os, name);
 		return os;
 	}
 	std::set<std::pair<B, std::vector<int_t>>> dnf = canonical

@@ -2041,9 +2041,10 @@ command adding at most the limit to it.
 
 A command is:
 
-- a REPL command. `get`, `set`, `help`, `version`, `enable`, `disable`,
-  `toggle`, `reset`, `clear`, `quit`, `stop`, `memory`, `defs`
-  and `history` (with their forms that print one entry) are not bounded;
+- a REPL command, the writing of its answer included: the text of a large
+  constant can be far longer than what tau holds for it. `get`, `set`, `help`,
+  `version`, `enable`, `disable`, `toggle`, `reset`, `clear`, `quit`, `stop`
+  and `memory` are not bounded;
 - a step of `run`, the writing of its outputs, an update of the
   specification it makes, and the setup before its first step. The time a
   step waits for input does not count. A step that a limit stops is not

@@ -600,15 +600,20 @@ private:
 	/// already written over its bits (refuse_orders_over_bits).
 	bool history_trace_matches(size_t pos, const std::string& ref,
 		bool silent = false) const;
-	/// @brief Append @p value to the history unless the last entry is the
-	/// same, also as typed (history_as_typed) and in history_entry::relative (always
-	/// when @p new_position, as `select` asks), and print the last entry
-	/// when `print_history_store` is on.
+	struct history_entry;
+	struct history_answer;
+	/// @brief The answer @p value of the command. It is a new entry of the
+	/// history unless the last entry is the same, also as typed
+	/// (history_as_typed) and in history_entry::relative (always when
+	/// @p new_position, as `select` asks).
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (history_entry::typed), or nullptr.
 	/// @param relative The result depends on the trace semantics (history_entry::relative).
-	void history_store(tref value, bool new_position = false,
+	history_answer answer_of(tref value, bool new_position = false,
 		tref before_shift = nullptr, bool relative = false);
+	/// @brief Append the entry of @p answer to the history when it is a new
+	/// one, and print the last entry when `print_history_store` is on.
+	void history_store(history_answer answer);
 	/// @brief Whether @p fm, or a definition it calls, reads a stream at a
 	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
 	/// a call, `f[n-1](x)`, reads none.
@@ -618,9 +623,13 @@ private:
 	/// @p before receives the equivalent formula before a stream was
 	/// introduced to keep a quantified value.
 	bool derived_relative(const tt& command, tref result, tref& before) const;
-	/// @brief Print the history entry at 0-based position @p id, as `%id+1`,
-	/// and also its relative index when @p print_relative_index.
-	void print_history(const size_t id, bool print_relative_index = true) const;
+	/// @brief The text of @p entry, which reads back as its value.
+	std::string history_text(const history_entry& entry) const;
+	/// @brief Print the history entry at 0-based position @p id, whose text is
+	/// @p text, as `%id+1`, and also its relative index when
+	/// @p print_relative_index.
+	void print_history(const size_t id, const std::string& text,
+		bool print_relative_index = true) const;
 
 	/// @brief Whether the stored io def @p d declares a tuple-typed (ADT)
 	/// stream, which was flattened and registered per member when it was
@@ -729,6 +738,15 @@ private:
 		bool relative;
 		/// Whether it was stored while decisions read infinite traces.
 		bool infinite;
+	};
+	/// What a command answers with a formula or a term.
+	struct history_answer {
+		history_entry entry;
+		/// Whether the entry is a new one: otherwise the last entry says the
+		/// same and is shown again.
+		bool fresh;
+		/// The text of the entry shown.
+		std::string text;
 	};
 	/// The history, oldest first.
 	std::vector<history_entry> H;

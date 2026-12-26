@@ -959,6 +959,25 @@ TEST_CASE("a constant of 200000 variables prints without recursion") {
 	CHECK(std::count(s.begin(), s.end(), '(') >= n);
 }
 
+// (a1 ^ b1) & ... & (an ^ bn) has three nodes for each pair but the last, and
+// its text writes the rest out twice at each of them: 2^(n-1) times in all.
+TEST_CASE("a constant prints whole however long its text is") {
+	const int n = 19;
+	sbf_ba f = sone();
+	for (int k = 1; k <= n; ++k) {
+		const sbf_ba a = snamed(("pa" + std::to_string(k)).c_str());
+		f = f & (a ^ snamed(("pb" + std::to_string(k)).c_str()));
+	}
+	std::ostringstream os;
+	os << f;
+	const std::string s = os.str();
+	CHECK(s.find("...") == std::string::npos);
+	CHECK(std::count(s.begin(), s.end(), '^') == 1 << (n - 1));
+	CHECK(std::count(s.begin(), s.end(), '|') == (1 << (n - 1)) - 1);
+	CHECK(std::count(s.begin(), s.end(), '(')
+		== std::count(s.begin(), s.end(), ')'));
+}
+
 // The walk of a parse tree of sbf: a source nests as deep as it is long, and
 // the walk of its tree must not take a stack frame per operand. The tree is
 // built by hand, as the parser's shaped tree has it (a wrapper `sbf` node over

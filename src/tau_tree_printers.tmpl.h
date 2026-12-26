@@ -580,8 +580,10 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 		|| tau::get(fm).find_top(is<node, tau::ref>))
 	{
 		std::stringstream plain;
-		return tau::get(fm).print(plain), std::pair{ std::string(),
-			plain.str() };
+		tau::get(fm).print(plain);
+		// a stream that finds no memory notes it and drops the rest
+		if (!plain) throw std::bad_alloc();
+		return { std::string(), plain.str() };
 	}
 	// A node is one with what stands beside it: a part is the same wherever it
 	// stands only without that.
@@ -675,6 +677,7 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 	}
 	std::stringstream main;
 	tau::get(rewriter::replace<node>(fm, named)).print(main);
+	if (!ss || !main) throw std::bad_alloc();
 	return { ss.str(), main.str() };
 }
 
