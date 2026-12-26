@@ -87,30 +87,16 @@ requires BAsPack<BAs...>
 std::optional<size_t> repl_evaluator<BAs...>::history_retrieve(
 	const tt& n, bool silent) const
 {
-	if (H.empty()) {
-		if (!silent) out_history_missing({});
-		return {};
-	}
-	auto mem_type = n | tt::only_child | tt::nt;
-	auto is_relative = (mem_type == tau::rel_history);
-	auto mem_id = n | mem_type | tau::history_id;
-	size_t idx = 0;
-	if (mem_id) {
-		const uint64_t n = mem_id.value_tree().get_num();
-		// Narrow only after the full-width value provably fits; a
-		// larger one reads as out of range on every target.
-		idx = n <= std::numeric_limits<size_t>::max()
-			? static_cast<size_t>(n)
-			: std::numeric_limits<size_t>::max();
-	}
-	auto pos = history_position(is_relative, idx, H.size());
-	if (!pos && !silent) {
-		out << "history location " << TC_OUTPUT
-			<< (is_relative ? "%-" : "%");
-		if (!is_relative || idx) out << idx;
-		out << TC.CLEAR() << " does not exist\n";
-		print_error(code::invalid_argument, "History location does not exist");
-	}
+	const auto kind = n | tt::only_child | tt::nt;
+	const bool relative = kind == tau::rel_history;
+	const auto id = n | kind | tau::history_id;
+	// Saturate before narrowing, even on a 32-bit host.
+	const size_t idx = id ? static_cast<size_t>(std::min<uint64_t>(
+		id.value_tree().get_num(), std::numeric_limits<size_t>::max())) : 0;
+	auto pos = history_position(relative, idx, H.size());
+	if (!pos && !silent)
+		out_history_missing(std::string(relative ? "%-" : "%")
+			+ (relative && !idx ? "" : std::to_string(idx)));
 	return pos;
 }
 
@@ -520,7 +506,7 @@ std::vector<size_t> repl_evaluator<BAs...>::named_entries(tref fm) const {
 	std::vector<size_t> out;
 	for (tref h : tau::get(fm).select_all(is<node, tau::history>))
 		if (auto pos = history_retrieve(tt(h), true)) out.push_back(*pos);
-	out.insert(out.end(), expanded_history_refs_.begin(), expanded_history_refs_.end());
+	out.insert(out.end(), current_->entries.begin(), current_->entries.end());
 	return out;
 }
 
@@ -1773,16 +1759,70 @@ typename repl_evaluator<BAs...>::pending_request
 		type_tree };
 }
 
+/// Whether the parse tree @p n holds a node of a kind @p asked says yes to.
+template <typename Asked>
+bool parse_tree_holds(tref n, const Asked& asked) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (asked(t.get_nt())) return true;
+	for (tref c : t.get_children())
+		if (parse_tree_holds(c, asked)) return true;
+	return false;
+}
+
+// A formula for the history may call a predicate defined on a later
+// line, even under a value name. Keep every reading the grammar took.
+inline tau_parser::result parse_repl_text(limited_reading& text,
+	std::string& marked, tau_parser::parse_options options)
+{
+	auto parsed = parse_tau_text(text, options);
+	// A product can begin with the same letters. Keep that reading
+	// when the grammar admits no declaration here.
+	if (!parsed.found && !text.stopped()
+		&& marked.find(declared_names_detail::type_keyword) != marked.npos)
+	{
+		std::ranges::replace(marked, declared_names_detail::type_keyword, 't');
+		text.restart();
+		return parse_repl_text(text, marked, options);
+	}
+	if (parsed.found || text.stopped() || options.start != tau_parser::cli
+		|| marked.find('(') == marked.npos) return parsed;
+	std::string pending = marked;
+	if (!mark_pending_calls(pending)) return parsed;
+	marked.swap(pending);
+	text.restart();
+	auto again = parse_tau_text(text, options);
+	if (text.stopped()) return again;
+	if (again.found) {
+		auto tree = shaped_tree_within_depth<tau_parser>(again, parse_tree_max_depth());
+		if (!tree || parse_tree_holds(*tree, [](size_t nt) {
+			return nt == tau_parser::history_store_cmd; })) return again;
+	}
+	// Preserve the original error and the decision whether to wait for
+	// another line. A parse result borrows the text until the next parse.
+	marked.swap(pending);
+	text.restart();
+	return parse_tau_text(text, options);
+}
+
 /** @internal @copydoc repl_evaluator::read_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::read_history_refs(bool tau_value, std::string& value) {
 	if (!tau_value || value.find('%') == std::string::npos) return true;
-	auto read = expand_formula_history_refs(value, tau::spec);
-	// The entries the value names belong to it alone.
-	expanded_history_refs_.clear();
-	if (!read) return false;
-	value = std::move(*read);
+	std::string marked = names_marked(value);
+	limited_reading text(marked);
+	auto parsed = parse_repl_text(text, marked,
+		{ .start = tau::spec, .dynamic_ctx = &names });
+	if (!parsed.found) return true; // the value's parser reports it
+	auto t = shaped_tree_within_depth<tau_parser>(parsed, parse_tree_max_depth());
+	if (!t) return true;
+	parsed_cli input;
+	reading_deadline_.reset(); // the value is read after the command
+	collect_history_refs(*t, value, input.refs);
+	std::string rewritten;
+	if (!expand_formula_history_refs(input, value, rewritten, true)) return false;
+	if (!rewritten.empty()) value = std::move(rewritten);
 	return true;
 }
 
@@ -2271,18 +2311,10 @@ void repl_evaluator<BAs...>::print_solver_result(
 		find_ba_type_or_default<node>(value));
 }
 
-/// A type written in a command: the annotated text (a variable or a
-/// constant) and the type after its `:`, both as offsets of the command.
-struct annotated_text {
-	size_t begin, end;  ///< the annotated text, without the annotation
-	std::string type;   ///< the type, without spaces
-	bool variable;      ///< whether the annotated text is a variable
-};
-
 /// The types written in the parse tree @p n of @p src, and the text of the
 /// first `--<type>` option of a `solve` command (empty when none).
 inline void collect_written_types(tref n, const std::string& src,
-	std::vector<annotated_text>& out, std::string& option)
+	std::vector<annotated_text>& out, std::string& option, size_t base)
 {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
@@ -2307,12 +2339,12 @@ inline void collect_written_types(tref n, const std::string& src,
 		const size_t begin = t.get_location()[0];
 		while (end > begin && end <= src.size() && std::isspace(
 			static_cast<unsigned char>(src[end - 1]))) --end;
-		if (begin <= end && end <= src.size())
-			out.push_back({ begin, end, type,
+		if (base <= begin && begin <= end && end <= src.size())
+			out.push_back({ begin - base, end - base, type,
 				t.get_nt() == tau_parser::variable });
 	}
 	for (tref c : t.get_children())
-		collect_written_types(c, src, out, option);
+		collect_written_types(c, src, out, option, base);
 }
 
 /** @internal @copydoc repl_evaluator::report_contradicted_type @endinternal */
@@ -2327,20 +2359,8 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	// `b1`), so the annotation is looked up in the user's text (current_->text):
 	// the first one, in written order, that names the type the option
 	// contradicts.
-	std::vector<annotated_text> written;
-	std::string option;
-	if (!current_->text.empty()) {
-		const std::string marked = names_marked(current_->text);
-		limited_reading text(marked);
-		tau_parser::result parsed = parse_tau_text(text,
-			{ .start = tau::cli, .dynamic_ctx = &names });
-		if (parsed.found)
-			if (const std::optional<tref> t =
-				shaped_tree_within_depth<tau_parser>(parsed,
-					parse_tree_max_depth()))
-					collect_written_types(*t, current_->text, written,
-						option);
-	}
+	auto& written = current_->annotations;
+	auto& option = current_->type_option;
 	std::ranges::sort(written, {}, &annotated_text::begin);
 	if (option.empty()) option = "the type option";
 	for (const auto& w : written) {
@@ -2526,7 +2546,7 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 		return true;
 	}
 	// inside a formula an entry keeps its variables free
-	if (written == arg && free.names.size() == 1) for (size_t pos : expanded_history_refs_)
+	if (written == arg && free.names.size() == 1) for (size_t pos : current_->entries)
 		for (const auto& n : spec_free_variables<node>(
 			history_as_typed(pos)).names)
 	{
@@ -3031,64 +3051,12 @@ void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
 		<< tau::get(type_defs[idx]->get()).to_str() << "\n";
 }
 
-/// The source spans of the history references in the parse tree @p n that
-/// stand for a formula, in source order: as a whole formula (`wff =>
-/// history`), or alone as what a command takes. Where the latter begin goes
-/// into @p alone too. @p parent is the kind of the node above @p n.
-inline void collect_formula_history_refs(tref n,
-	std::vector<std::array<size_t, 2>>& out,
-	std::set<size_t>* alone = nullptr, size_t parent = 0)
-{
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return;
-	const size_t nt = t.get_nt();
-	if (nt == tau_parser::history && reads_history_as_typed(parent)) {
-		const auto loc = t.get_location();
-		out.push_back({ loc[0], loc[1] });
-		if (alone && !is_parsed_wff(parent)) alone->insert(loc[0]);
-		return;
-	}
-	for (tref c : t.get_children())
-		collect_formula_history_refs(c, out, alone, nt);
-}
-
-/// Whether the parse tree @p n holds a node of a kind @p asked says yes to.
-template <typename Asked>
-bool parse_tree_holds(tref n, const Asked& asked) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (asked(t.get_nt())) return true;
-	for (tref c : t.get_children())
-		if (parse_tree_holds(c, asked)) return true;
-	return false;
-}
-
-/// The source spans of the commands of the parse tree @p n, in order.
-inline void collect_cli_command_spans(tref n,
-	std::vector<std::array<size_t, 2>>& out)
-{
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return;
-	if (t.get_nt() == tau_parser::cli_command) {
-		const auto loc = t.get_location();
-		out.push_back({ loc[0], loc[1] });
-		return;
-	}
-	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
-}
-
 /// The question of the command `realizable U after H` or `unrealizable U after
 /// H` in the parse tree @p n of @p text.
 inline std::optional<after_question> after_question_of(tref n,
 	const std::string& text)
 {
 	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return std::nullopt;
-	if (t.get_nt() != tau_parser::after_cmd) {
-		for (tref c : t.get_children())
-			if (auto q = after_question_of(c, text)) return q;
-		return std::nullopt;
-	}
 	after_question q;
 	std::vector<std::string> args;
 	for (tref c : t.get_children()) {
@@ -3249,18 +3217,25 @@ inline std::string tau_term_braces_error(tref n, const std::string& src) {
 	return {};
 }
 
-/** @internal @copydoc repl_evaluator::collect_constant_history_refs @endinternal */
+/** @internal @copydoc repl_evaluator::collect_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
-	const std::string& src, size_t offset,
-	std::vector<std::array<size_t, 2>>& out)
+void repl_evaluator<BAs...>::collect_history_refs(tref n,
+	const std::string& src, std::vector<history_span>& out,
+	size_t offset, size_t parent)
 {
 	const auto& t = tau_parser::tree::get(n);
 	if (!t.is_nt()) return;
-	if (t.get_nt() != tau_parser::ba_constant) {
+	const size_t nt = t.get_nt();
+	if (nt == tau_parser::history && reads_history_as_typed(parent)) {
+		const auto loc = t.get_location();
+		out.push_back({ offset + loc[0], offset + loc[1],
+			!offset && !is_parsed_wff(parent), offset != 0 });
+		return;
+	}
+	if (nt != tau_parser::ba_constant) {
 		for (tref c : t.get_children())
-			collect_constant_history_refs(c, src, offset, out);
+			collect_history_refs(c, src, out, offset, nt);
 		return;
 	}
 	// only the text of a constant of type tau, typed or not, is a formula
@@ -3283,19 +3258,13 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	const std::string inner = src.substr(loc[0], loc[1] - loc[0]);
 	if (inner.find('%') == std::string::npos) return;
 	const std::string marked = names_marked(inner);
-	limited_reading text(marked);
-	tau_parser::result parsed = parse_tau_text(text,
-		{ .dynamic_ctx = &names });
-	if (!parsed.found) return; // the constant's parser reports it
+	limited_reading text(marked, deadline_due(reading_deadline_));
+	auto parsed = parse_tau_text(text, { .dynamic_ctx = &names });
+	if (!parsed.found || text.stopped()) return; // the constant's parser reports it
 	const std::optional<tref> shaped =
 		shaped_tree_within_depth<tau_parser>(parsed,
 			parse_tree_max_depth());
-	if (!shaped) return;
-	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(*shaped, refs);
-	for (const auto& [b, e] : refs)
-		out.push_back({ offset + loc[0] + b, offset + loc[0] + e });
-	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
+	if (shaped) collect_history_refs(*shaped, inner, out, offset + loc[0]);
 }
 
 /** @internal @copydoc repl_evaluator::names_marked @endinternal */
@@ -3307,107 +3276,36 @@ std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const 
 		defs.get_definition_heads(), line_names_, &type_defs, true);
 }
 
-// A formula for the history may call a predicate defined on a later
-// line, even under a value name. Keep every reading the grammar took.
-inline tau_parser::result parse_repl_text(limited_reading& text,
-	std::string& marked, tau_parser::parse_options options)
-{
-	auto parsed = parse_tau_text(text, options);
-	// A product can begin with the same letters. Keep that reading
-	// when the grammar admits no declaration here.
-	if (!parsed.found && !text.stopped()
-		&& marked.find(declared_names_detail::type_keyword) != marked.npos)
-	{
-		std::ranges::replace(marked, declared_names_detail::type_keyword, 't');
-		text.restart();
-		return parse_repl_text(text, marked, options);
-	}
-	if (parsed.found || text.stopped() || options.start != tau_parser::cli
-		|| marked.find('(') == marked.npos) return parsed;
-	std::string pending = marked;
-	if (!mark_pending_calls(pending)) return parsed;
-	marked.swap(pending);
-	text.restart();
-	auto again = parse_tau_text(text, options);
-	if (text.stopped()) return again;
-	if (again.found) {
-		auto tree = shaped_tree_within_depth<tau_parser>(again, parse_tree_max_depth());
-		if (!tree || parse_tree_holds(*tree, [](size_t nt) {
-			return nt == tau_parser::history_store_cmd; })) return again;
-	}
-	// Preserve the original error and the decision whether to wait for
-	// another line. A parse result borrows the text until the next parse.
-	marked.swap(pending);
-	text.restart();
-	return parse_tau_text(text, options);
-}
-
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
-	const std::string& src, size_t start)
+bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parsed,
+	const std::string& src, std::string& rewritten, bool console)
 {
-	std::string marked = names_marked(src);
-	limited_reading text(marked);
-	tau_parser::result parsed = parse_repl_text(text, marked,
-		{ .start = start, .dynamic_ctx = &names });
-	if (!parsed.found) return src; // make_cli reports it
-	// make_cli refuses a line nested too deep to shape
-	const std::optional<tref> shaped =
-		shaped_tree_within_depth<tau_parser>(parsed,
-			parse_tree_max_depth());
-	if (!shaped) return src;
-	const tref ptree = *shaped;
-	std::vector<std::array<size_t, 2>> refs;
-	std::set<size_t> alone;
-	collect_formula_history_refs(ptree, refs, &alone);
-	// A reference inside a tau constant is read with the constant's text,
-	// which make_cli does not splice into: it is always pasted as text.
-	std::set<size_t> in_constants;
-	{
-		std::vector<std::array<size_t, 2>> inner;
-		collect_constant_history_refs(ptree, src, 0, inner);
-		for (const auto& span : inner) {
-			in_constants.insert(span[0]);
-			refs.push_back(span);
-		}
-		std::sort(refs.begin(), refs.end());
-	}
-	// Only a solver treats each read as a value. Check before any
-	// transformation can store a result under the other semantics.
-	const bool solves = parse_tree_holds(ptree, [](size_t nt) {
-		return nt == tau_parser::solve_cmd || nt == tau_parser::lgrs_cmd; });
-	std::string out = src;
+	const auto& refs = parsed.refs;
 	// right to left, so the spans still to replace keep their offsets
 	for (auto it = refs.rbegin(); it != refs.rend(); ++it) {
-		const auto [b, e] = *it;
+		const auto [b, e, alone, in_constant] = *it;
 		const std::string ref = src.substr(b, e - b);
 		// %N is the N-th entry; % and %-N count back from the last
 		const bool relative = ref.size() == 1 || ref[1] == '-';
 		const std::string digits = ref.substr(relative
 			? std::min<size_t>(2, ref.size()) : 1);
-		// c is a digit (history_id => digits), so c - '0' is 0 to 9;
-		// above max_history_position the position is refused as tree::get
-		// refuses it, whatever the history holds
-		uint64_t k64 = 0;
-		for (char c : digits) {
-			k64 = k64 * 10 + static_cast<uint64_t>(c - '0');
-			if (k64 > max_history_position) {
-				print_error(code::out_of_range,
-					history_position_out_of_range(),
-					{{label::value, digits}});
-				return std::nullopt;
-			}
+		// History positions have the same range on 32- and 64-bit hosts.
+		const auto k = digits.empty() ? std::optional<uint32_t>(0)
+			: parse_whole_integer<uint32_t>(digits);
+		if (!k) {
+			print_error(code::out_of_range, history_position_out_of_range(),
+				{{label::value, digits}});
+			return false;
 		}
-		const auto found = history_position(relative,
-			static_cast<size_t>(k64), H.size());
+		const auto found = history_position(relative, *k, H.size());
 		if (!found) {
 			out_history_missing(ref);
-			return std::nullopt;
+			return false;
 		}
 		const size_t pos = *found;
-		if (!history_usable(pos, ref)) return std::nullopt;
+		if (!history_usable(pos, ref)) return false;
 		// a reference standing as a formula holds a formula, as a command
 		// argument that is one does (get_); a stored bare call such as
 		// p(y) is a ref, which reads as a formula once its text is pasted.
@@ -3415,18 +3313,19 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// was stored as, is taken alone, as a reference, or written out.
 		const auto& h = tau::get(H[pos].value);
 		const bool formula = h.is(tau::wff) || h.is(tau::ref);
-		if (!formula && !alone.contains(b)) {
+		if (!formula && !alone) {
 			print_error(code::invalid_argument, h.is(tau::bf)
 				? "Argument has a wrong type: the entry is a term, and "
 					"a history reference in a formula stands for a "
 					"formula; give the entry alone as a command's "
 					"argument, or write it out to combine it"
 				: "Argument has a wrong type", {{label::value, ref}});
-			return std::nullopt;
+			return false;
 		}
-		if (!solves && !history_trace_matches(pos, ref)) return std::nullopt;
+		// Only a solver treats each read as a value.
+		if (!parsed.solves() && !history_trace_matches(pos, ref)) return false;
 		if (!formula) continue;
-		expanded_history_refs_.push_back(pos);
+		if (!console) current_->entries.push_back(pos);
 		// A formula of the history stays a reference in a command:
 		// make_cli splices it in its place, as it was typed
 		// (history_lookup).
@@ -3441,9 +3340,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// what it was stored.
 		const bool exact = opt.overflow_off
 			|| off_history_exact<node>(H[pos].value->get());
-		const bool in_constant = in_constants.contains(b);
-		if (start == tau::cli && !in_constant
-			&& (exact || tau::get(H[pos].value).is(tau::wff))) continue;
+		if (!console && !in_constant
+			&& (exact || h.is(tau::wff))) continue;
 		if (exact && in_constant) {
 			// The text of a tau constant is parsed apart from the line:
 			// a reference left in it would reach the constant raw.
@@ -3451,7 +3349,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				"inside a tau constant is not read under `overflow off`, "
 				"or for an entry that holds an exact node: write the "
 				"formula", {{label::value, ref}});
-			return std::nullopt;
+			return false;
 		}
 		if (exact) {
 			// A tau value a run reads (tau::spec) goes to its stream as
@@ -3462,7 +3360,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				"a value a run reads is not read under `overflow off`, or "
 				"for an entry that holds an exact node: write the value",
 				{{label::value, ref}});
-			return std::nullopt;
+			return false;
 		}
 		// The formula as it was typed (history_as_typed), with every
 		// type written out: the text is parsed again, and an untyped
@@ -3471,12 +3369,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// and as plain text, whatever the console shows: the escape codes
 		// of colours and highlighting would be read as part of the command
 		struct plain_text_scope {
-			bool highlighting = pretty_printer_highlighting;
-			bool indenting = pretty_printer_indenting;
-			plain_text_scope() {
-				pretty_printer_highlighting = false;
-				pretty_printer_indenting = false;
-			}
+			bool highlighting = std::exchange(pretty_printer_highlighting, false);
+			bool indenting = std::exchange(pretty_printer_indenting, false);
 			~plain_text_scope() {
 				pretty_printer_highlighting = highlighting;
 				pretty_printer_indenting = indenting;
@@ -3484,9 +3378,10 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		} plain_text;
 		const std::string text =
 			tau::get(history_as_typed(pos)).to_str();
-		out.replace(b, e - b, "(" + text + ")");
+		if (rewritten.empty()) rewritten = src;
+		rewritten.replace(b, e - b, "(" + text + ")");
 	}
-	return out;
+	return true;
 }
 
 template <typename... BAs>
@@ -3531,7 +3426,6 @@ bool repl_evaluator<BAs...>::history_usable(size_t pos,
 	return false;
 }
 
-/** @internal @copydoc repl_evaluator::make_cli @endinternal */
 // Sets every entry of a reserved stream (is_reserved_stream_name) in the
 // session's I/O context and scope back to the one in the snapshot: an entry
 // a line added is removed, one it changed or removed is restored. Entries of
@@ -3595,13 +3489,13 @@ inline std::string without_step_counts(std::string text) {
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src)
+typename repl_evaluator<BAs...>::parsed_cli
+repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 {
 	result<tref> r;
 	// The line is read as typed, each byte of it: '#' comments are left to
 	// the grammar, which tells them from the `#` of a {#b...} constant, and
 	// a byte no rule takes, a control byte say, is reported where it is.
-	const std::string& filt = src;
 	arith_overflow_off = opt.overflow_off;
 	rounding_mode = opt.rounding;
 	std::string marked = names_marked(filt);
@@ -3614,7 +3508,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src)
 		r.error(code::runtime_error,
 			std::string(limit_message(limit_kind::time)));
 		r.print(err);
-		return r;
+		return {};
 	}
 	if (!result.found) {
 		constexpr auto basic = tau_parser::error::info_lvl::INFO_BASIC;
@@ -3671,9 +3565,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src)
 					pe.col, pe.loc)
 				+ (hint.empty() ? "" : "\nhint: " + hint)));
 			r.print(err);
-			return r;
+			return {};
 		}
-		return r.with_value(nullptr); // Unexpected eof, continue with reading input
+		return {}; // Unexpected eof, continue with reading input
 	}
 	// a line nested deeper than the parser shapes within the stack this
 	// thread has left is refused, before any of its commands runs
@@ -3684,39 +3578,57 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src)
 		error = true;
 		r.error(code::parse_error, parse_tree_too_deep_message(max_depth));
 		r.print(err);
-		return r;
+		return {};
 	}
-	auto t = *shaped;
-	{
-		std::vector<std::array<size_t, 2>> spans;
-		collect_cli_command_spans(t, spans);
-		if (spans.size() == 1) {
-			const auto [b, e] = spans.front();
-			if (b <= e && e <= filt.size()) current_->text = filt.substr(b, e - b);
-			if (current_->begin) *current_->begin += b;
-		}
+	parsed_cli parsed{ *shaped };
+	// cli holds the commands directly. A period inside a specification
+	// may end a definition or separate a tuple member.
+	for (tref c : tau_parser::tree::get(*shaped).get_children()) {
+		const auto& cmd = tau_parser::tree::get(c);
+		if (!cmd.is_nt() || !cmd.is(tau_parser::cli_command)) continue;
+		const auto loc = cmd.get_location();
+		parsed.commands.push_back({ loc[0], loc[1] });
+		parsed.kind = cmd.first_tree().get_nt();
+		if (parsed.kind == tau_parser::after_cmd && parsed.commands.size() == 1)
+			parsed.after = after_question_of(cmd.first_tree().get(), filt);
 	}
+	if (parsed.commands.size() == 1 && filt.find('%') != filt.npos)
+		collect_history_refs(*shaped, filt, parsed.refs);
+	return parsed;
+}
+
+/** @internal @copydoc repl_evaluator::make_cli @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
+	const std::string& filt)
+{
+	result<tref> r;
+	tref t = parsed.root;
 	auto& defs = definitions<node>::instance();
-	// a history reference standing as a formula is the stored formula as
-	// it was typed (history_as_typed; expand_formula_history_refs checked
-	// that it may be used here)
-	// a line that names an entry is read command by command
-	const bool solves = !ltl_finite_routing() && parse_tree_holds(t,
-		[](size_t nt) { return nt == tau_parser::solve_cmd
-			|| nt == tau_parser::lgrs_cmd; });
+	if (!parsed.commands.empty()) {
+		const auto [b, e] = parsed.commands.front();
+		current_->text = filt.substr(b, e - b);
+		if (current_->begin) *current_->begin += b;
+		// Inference renames binders and loses their original positions.
+		if (parsed.solves()) collect_written_types(t, filt, current_->annotations,
+			current_->type_option, b);
+	}
+	// The history entry was checked before inference. Splice it as typed.
 	const std::function<tref(tref)> history_lookup = [&](tref h) -> tref {
 		const auto pos = history_retrieve(tt(h));
 		if (!pos) return nullptr;
 		const history_entry& entry = H[*pos];
 		if (!tau::get(entry.value).is(tau::wff)) return nullptr;
-		if (solves && entry.infinite && !entry.typed)
+		if (parsed.solves() && !ltl_finite_routing()
+			&& entry.infinite && !entry.typed)
 			return for_solver(*pos);
 		tref typed = history_as_typed(*pos);
 		// A structural operation takes the normal form it was shown.
 		// Only a decision needs to start its quantified input again.
 		if (typed != entry.value->get() && !entry.texts.empty()
 			&& tau::get(entry.texts.front()).is(tau::normalize_cmd)
-			&& !parse_tree_holds(t, decides_or_runs))
+			&& !decides_or_runs(parsed.kind))
 			typed = entry.value->get();
 		// `overflow off` would type `x / y` of the entry again, as exact
 		return opt.overflow_off ? as_read_now(typed) : typed;
@@ -4627,7 +4539,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	}
 	// The grammar alone knows which periods separate commands. Read each
 	// command in the mode, definitions, streams and history left by its
-	// predecessors. Only a percent or an inner period needs a first pass.
+	// predecessors. A single command can use the line's parse directly.
 	using clock = std::chrono::steady_clock;
 	const auto reading = clock::now();
 	auto deadline = [&](clock::time_point start) {
@@ -4637,57 +4549,42 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			: std::nullopt;
 	};
 	deadline(reading);
-	std::vector<std::array<size_t, 2>> commands;
-	if (src.find('%') != src.npos || src.find('.') < src.find_last_not_of(" \t\r\n")) {
-		std::string marked = names_marked(src);
-		limited_reading text(marked, deadline_due(reading_deadline_));
-		auto parsed = parse_repl_text(text, marked,
-			{ .start = tau::cli, .dynamic_ctx = &names });
-		// make_cli reports a stopped, incomplete or too deep line.
-		if (parsed.found && !text.stopped())
-			if (auto t = shaped_tree_within_depth<tau_parser>(parsed,
-				parse_tree_max_depth()))
-			{
-				collect_cli_command_spans(*t, commands);
-				if (commands.size() == 1) {
-					std::vector<std::array<size_t, 2>> refs;
-					collect_formula_history_refs(*t, refs);
-					if (refs.empty()) collect_constant_history_refs(*t, src, 0, refs);
-					if (refs.empty()) commands.clear();
-				}
-			}
-	}
+	auto line = parse_cli(src);
+	const size_t count = line.commands.size();
 	int quit = 0;
-	expanded_history_refs_.clear();
-	if (commands.empty()) {
+	if (!line.root) quit = error ? 0 : 2;
+	else if (count < 2 && line.refs.empty()) {
 		line_streams streams{ *this };
-		quit = run_command(src, src, 0, reading, streams.before);
+		quit = run_command(std::move(line), src, src, 0, reading, streams.before);
 		streams.complete = quit != 2;
 	} else {
 		auto expanding = clock::now();
 		const auto read = expanding - reading;
 		std::vector<size_t> lengths;
-		for (const auto& [b, e] : commands) lengths.push_back(e - b);
-		const long double total = reading_total(lengths, commands.size());
+		for (const auto& [b, e] : line.commands) lengths.push_back(e - b);
+		const long double total = reading_total(lengths, count);
 		const bool whole = std::exchange(whole_input_, true);
 		// A complete command knows even the names declared later on the line.
 		names_before outer_names = std::exchange(line_names_, {});
 		line_names_.add(src);
 		line_streams streams{ *this };
-		for (size_t i = 0; i < commands.size(); ++i) {
+		for (size_t i = 0; i < count; ++i) {
 			// Charge the share of the first pass and all of this command's
 			// expansion and typing, under the time limit in force now.
 			const auto start = expanding - reading_share(read, lengths, i,
-				commands.size(), total);
+				count, total);
 			deadline(start);
-			const auto [b, e] = commands[i];
-			const std::string cmd = src.substr(b, e - b);
-			auto one = cmd.find('%') == cmd.npos ? std::optional(cmd)
-				: expand_formula_history_refs(cmd);
-			if (one) quit = run_command(*one, src, *one == cmd
-				? std::optional(b) : std::nullopt, start, streams.before);
-			else error = true;
-			expanded_history_refs_.clear();
+			const auto [b, e] = line.commands[i];
+			// A reference takes the complete command, without surrounding
+			// comments, and with the line's declarations in scope.
+			if (count == 1 && !b && e == src.size()
+				&& line_names_.streams.empty() && line_names_.types.empty()
+				&& line_names_.definitions.empty())
+				quit = run_command(std::move(line), src, src, b, start, streams.before);
+			else {
+				const std::string cmd = src.substr(b, e - b);
+				quit = run_command(parse_cli(cmd), cmd, src, b, start, streams.before);
+			}
 			if (quit == 1 || (error && opt.error_quits)) break;
 			expanding = clock::now();
 		}
@@ -4705,30 +4602,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	return idni::diagnostics::result<int>(quit);
 }
 
-/** @internal @copydoc repl_evaluator::question_after_steps @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-std::optional<after_question> repl_evaluator<BAs...>::question_after_steps(
-	const std::string& src)
-{
-	if (src.find("after") == std::string::npos) return std::nullopt;
-	const std::string marked = names_marked(src);
-	limited_reading text(marked, deadline_due(reading_deadline_));
-	auto parsed = parse_tau_text(text,
-		{ .start = tau::cli, .dynamic_ctx = &names });
-	if (!parsed.found || text.stopped()) return std::nullopt;
-	const std::optional<tref> t = shaped_tree_within_depth<tau_parser>(parsed,
-		parse_tree_max_depth());
-	return t ? after_question_of(*t, src) : std::nullopt;
-}
-
 /** @internal @copydoc repl_evaluator::run_command @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::run_command(const std::string& given,
-	const std::string& line, std::optional<size_t> at,
+int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
+	const std::string& given, const std::string& line, size_t at,
 	std::chrono::steady_clock::time_point start, stream_types_before& before)
 {
+	if (!parsed.root) return error ? 0 : 2;
 	const typename definitions<node>::reader read_with =
 		[this](tref text) { return definitions_for(text); };
 	typename definitions<node>::reading_scope reading_defs(
@@ -4739,18 +4620,28 @@ int repl_evaluator<BAs...>::run_command(const std::string& given,
 		command_input* outer;
 		~restore() { slot = outer; }
 	} previous{ current_, std::exchange(current_, &input) };
+	std::string rewritten;
+	if (!expand_formula_history_refs(parsed, given, rewritten, false)) return 0;
+	if (!rewritten.empty()) {
+		input.begin.reset(); // the new offsets are no places in the line
+		parsed = parse_cli(rewritten);
+		if (!parsed.root) return 0;
+	}
 	// A question after H starts beyond step zero. Check T here and
 	// decide the original two texts together in realizable_after.
-	input.after = question_after_steps(given);
+	input.after = std::move(parsed.after);
+	if (input.after) {
+		rewritten = input.after->negated ? "unrealizable T" : "realizable T";
+		parsed = parse_cli(rewritten);
+		if (!parsed.root) return 0;
+	}
 	// A finite read warns once across parsing and evaluation. Marks of
 	// reads before step zero belong to this command alone.
 	finite_trace_warned().clear();
 	zero_open_marks.clear();
 	start_left_out_ = false;
-	const std::string stub = input.after && input.after->negated
-		? "unrealizable T" : "realizable T";
-	const std::string& src = input.after ? stub : given;
-	tref cli = make_cli(src).value_or(nullptr);
+	const std::string& src = rewritten.empty() ? given : rewritten;
+	tref cli = make_cli(parsed, src).value_or(nullptr);
 	const auto read = std::chrono::steady_clock::now() - start;
 	// Parsing builds the BDDs of sbf constants.
 	if (take_bdd_node_table_exhausted<node>()) {

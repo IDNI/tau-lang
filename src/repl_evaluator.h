@@ -43,6 +43,14 @@
 
 namespace idni::tau_lang {
 
+/// A type written in a command: the annotated text (a variable or a
+/// constant) and the type after its `:`, both as offsets of the command.
+struct annotated_text {
+	size_t begin, end;  ///< the annotated text, without the annotation
+	std::string type;   ///< the type, without spaces
+	bool variable;      ///< whether the annotated text is a variable
+};
+
 /// The two formulas of the command `realizable U after H` or `unrealizable U
 /// after H`, as written, and which of the two it is.
 struct after_question {
@@ -444,14 +452,24 @@ private:
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
 
-	/// @brief Parse @p src as a REPL command line, with the session's ADT
-	/// types, and infer its BA types. A parse error is printed here and sets
-	/// `error`.
-	result<tref> make_cli(const std::string& src);
-
-	/// @brief The question of @p src when it is `realizable U after H` or
-	/// `unrealizable U after H`.
-	std::optional<after_question> question_after_steps(const std::string& src);
+	struct history_span {
+		size_t begin, end;
+		bool alone, in_constant;
+	};
+	struct parsed_cli {
+		tref root = nullptr;
+		std::vector<std::array<size_t, 2>> commands{};
+		std::vector<history_span> refs{};
+		size_t kind = 0;
+		std::optional<after_question> after{};
+		bool solves() const {
+			return kind == tau_parser::solve_cmd || kind == tau_parser::lgrs_cmd;
+		}
+	};
+	/// Shape a line or one of its commands. A null tree with no error
+	/// asks for more input. Type only after earlier commands have run.
+	parsed_cli parse_cli(const std::string& src);
+	result<tref> make_cli(const parsed_cli& parsed, const std::string& src);
 
 	/// @brief The types and the directions of the streams and the global
 	/// type scope before a command line, and the names of the streams the
@@ -466,8 +484,8 @@ private:
 	};
 	/// Read one command in the session left by its predecessors. The start
 	/// includes its share of reading the line. A rewrite has no line offset.
-	int run_command(const std::string& src, const std::string& line,
-		std::optional<size_t> at, std::chrono::steady_clock::time_point start,
+	int run_command(parsed_cli parsed, const std::string& src,
+		const std::string& line, size_t at, std::chrono::steady_clock::time_point start,
 		stream_types_before& before);
 	stream_types_before save_stream_types() const;
 	/// @brief After a line: keeps the types and directions of the
@@ -500,35 +518,16 @@ private:
 	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
 		stream_names_memo_;
 
-	/// @brief @p src with each history reference that stands for a formula
-	/// in a command, inside one (`(%1) && T`) or alone (`sat %1`,
-	/// reads_history_as_typed), checked: it names an entry,
-	/// usable in the session's mode (history_usable). A term taken alone
-	/// stays a reference. An entry that holds
-	/// a node marked exact, also inside its tau constants
-	/// (off_history_exact), any entry under `overflow off`, and in a
-	/// command line any formula, stays a reference, which make_cli splices
-	/// as a tree; any other is replaced by its text, in parentheses, read
-	/// and typed with the rest of the command. Either way the reference
-	/// stands for the formula as it was typed (history_as_typed).
-	/// Nullopt, with the reason printed, when one cannot be used.
-	/// @p start is what
-	/// @p src is read as: a command line, or (tau::spec) a tau value a run
-	/// reads from the console, which make_cli never reads, so there an
-	/// exact entry or any entry under `overflow off` is refused instead.
-	/// @p text with its names marked for the parse (declared_names.h): the
-	/// streams, definitions and types of the session and of the line.
+	/// Mark the streams, definitions and types of the session and line.
 	std::string names_marked(const std::string& text) const;
-	std::optional<std::string> expand_formula_history_refs(
-		const std::string& src, size_t start = tau::cli);
-
-	/// The source spans, offset by @p offset, of the history references
-	/// standing as a formula inside the text of a tau constant of the
-	/// parse tree @p n of @p src (`{ %1 }:tau`), also in constants nested
-	/// in it. The constant's text is parsed apart from the line, so the
-	/// line's tree holds these references only as text.
-	void collect_constant_history_refs(tref n, const std::string& src,
-		size_t offset, std::vector<std::array<size_t, 2>>& out);
+	/// References standing for formulas, including in nested tau constants.
+	void collect_history_refs(tref n, const std::string& src,
+		std::vector<history_span>& out, size_t offset = 0, size_t parent = 0);
+	/// Check each reference before typing. Only write @p rewritten when
+	/// text must replace a reference. A console value has no command tree
+	/// to splice an entry into.
+	bool expand_formula_history_refs(const parsed_cli& parsed,
+		const std::string& src, std::string& rewritten, bool console);
 
 	/// @brief Whether the history entry at 0-based position @p pos, named
 	/// @p ref, may be used in the session's mode: under `overflow off`, not
@@ -742,10 +741,6 @@ private:
 	};
 	/// The history, oldest first.
 	std::vector<history_entry> H;
-	/// The history entries the command being evaluated names inside a
-	/// formula (expand_formula_history_refs), by position. Cleared for
-	/// each command and after a run's input is expanded (eval).
-	std::vector<size_t> expanded_history_refs_;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),
@@ -848,6 +843,9 @@ private:
 		std::string text{};
 		tref written = nullptr, before_shift = nullptr;
 		std::optional<after_question> after{};
+		std::vector<size_t> entries{};
+		std::vector<annotated_text> annotations{};
+		std::string type_option{};
 		// What a result came from, including the entries it names.
 		htrefs texts{};
 		// Restore a refused definition's tuple formals (def_rr_cmd).
