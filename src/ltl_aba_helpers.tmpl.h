@@ -1794,7 +1794,6 @@ ltl_skeleton_with_testers(
     tref fm,
     const std::vector<std::pair<tref, std::string>>& atoms)
 {
-	using tau = tree<node>;
 	result<std::pair<std::string, std::vector<past_temporal_tester>>> r;
 	std::vector<past_temporal_tester> testers;
 	TAU_TRY(std::string skel, skeleton_str_with_testers<node>(fm, atoms,
