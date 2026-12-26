@@ -130,13 +130,13 @@ tref get_hook<node>::wff(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff", v, ch, len, r);)
 	using enum hooks_detail::order_op;
 	switch (logic_operator(ch).get_type()) {
-	case tau::wff_and:          return wff_and(v, ch, len, r);
-	case tau::wff_or:           return wff_or(v, ch, len, r);
+	case tau::wff_and:          return wff_junction(v, ch, len, r, true);
+	case tau::wff_or:           return wff_junction(v, ch, len, r, false);
 	case tau::wff_neg:          return wff_neg(v, ch, len, r);
 	case tau::wff_xor:          return wff_xor(v, ch, len, r);
 	case tau::constraint:       return wff_ctn(v, ch, len, r);
-	case tau::bf_eq:            return wff_eq(v, ch, len, r);
-	case tau::bf_neq:           return wff_neq(v, ch, len, r);
+	case tau::bf_eq:            return wff_equality(v, ch, len, r, true);
+	case tau::bf_neq:           return wff_equality(v, ch, len, r, false);
 	case tau::wff_sometimes:
 	case tau::wff_always:       return wff_unary_cte(v, ch, len, r);
 	case tau::wff_until:
@@ -223,120 +223,47 @@ static tref join_time_bounds(tref lhs, tref rhs, bool conj) {
 	return conj ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
 }
 
-/** @internal @copydoc get_hook::wff_and @endinternal */
+/** @internal @copydoc get_hook::wff_junction @endinternal */
 template <NodeType node>
-tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_and", v, ch, len, r);)
-	auto lhs = arg1_fm(ch).get();
-	auto rhs = arg2_fm(ch).get();
-	bool lhs_is_T = (lhs == tau::_T()) || arg1_fm(ch).equals_T();
-	bool rhs_is_T = (rhs == tau::_T()) || arg2_fm(ch).equals_T();
-	bool lhs_is_F = (lhs == tau::_F()) || arg1_fm(ch).equals_F();
-	bool rhs_is_F = (rhs == tau::_F()) || arg2_fm(ch).equals_F();
-	//RULE(WFF_SIMPLIFY_ONE_2, "T && $X ::= $X.")
-	if (lhs_is_T) {
-		HOOK_LOGGING(applied("T && $X ::= $X.");)
-		if (rhs_is_T) return tau::_T();
-		if (rhs_is_F) return tau::_F();
-		return tau::get(rhs, r);
+tref get_hook<node>::wff_junction(const node& v, const tref* ch, size_t len,
+	tref r, const bool conj)
+{
+	HOOK_LOGGING(log(conj ? "wff_and" : "wff_or", v, ch, len, r);)
+	const auto& a = arg1_fm(ch);
+	const auto& b = arg2_fm(ch);
+	// T for `&&` and F for `||` leaves the other operand; the other one of
+	// the two is the result, whatever stands beside it
+	auto is_unit = [conj](const tau& x) {
+		return conj ? x.equals_T() : x.equals_F(); };
+	auto is_zero = [conj](const tau& x) {
+		return conj ? x.equals_F() : x.equals_T(); };
+	const tref zero = conj ? tau::_F() : tau::_T();
+	//RULE(WFF_SIMPLIFY_ZERO, "F && $X ::= F.", "T || $X ::= T.", and with $X first)
+	if (is_zero(a) || is_zero(b)) {
+		HOOK_LOGGING(applied("F && X ::= F, T || X ::= T.");)
+		return zero;
 	}
-	//RULE(WFF_SIMPLIFY_ONE_3, "$X && T ::= $X.")
-	if (rhs_is_T) {
-		HOOK_LOGGING(applied("$X && T ::= $X.");)
-		if (lhs_is_F) return tau::_F();
-		return tau::get(lhs, r);
+	//RULE(WFF_SIMPLIFY_ONE, "T && $X ::= $X.", "F || $X ::= $X.", and with $X first)
+	//RULE(WFF_SIMPLIFY_SELF, "$X && $X ::= $X.", "$X || $X ::= $X.")
+	if (is_unit(a)) {
+		HOOK_LOGGING(applied("T && X ::= X, F || X ::= X.");)
+		return is_unit(b) ? conj ? tau::_T() : tau::_F()
+			: tau::get(b.get(), r);
 	}
-	//RULE(WFF_SIMPLIFY_ZERO_0, "F && $X ::= F.")
-	if (lhs_is_F) {
-		HOOK_LOGGING(applied("F && $X ::= F.");)
-		return tau::_F();
+	if (is_unit(b) || a == b) {
+		HOOK_LOGGING(applied("X && T ::= X, X || F ::= X, "
+			"X && X ::= X, X || X ::= X.");)
+		return tau::get(a.get(), r);
 	}
-	//RULE(WFF_SIMPLIFY_ZERO_1, "$X && F ::= F.")
-	if (rhs_is_F) {
-		HOOK_LOGGING(applied("$X && F ::= F.");)
-		return tau::_F();
+	//RULE(WFF_SIMPLIFY_NEGATED, "$X && ! $X ::= F.", "$X || ! $X ::= T.", and with ! $X first)
+	auto negates = [](const tau& x, const tau& y) {
+		const tref of = grandchild(x, tau::wff_neg, tau::wff);
+		return of && tau::get(of) == y; };
+	if (negates(a, b) || negates(b, a)) {
+		HOOK_LOGGING(applied("X && !X ::= F, X || !X ::= T.");)
+		return zero;
 	}
-	//RULE(WFF_SIMPLIFY_SELF_0, "$X && $X ::= $X.")
-	if (arg1_fm(ch) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("$X && $X ::= $X.");)
-		return tau::get(arg1_fm(ch).get(), r);
-	}
-	//RULE(WFF_SIMPLIFY_SELF_2, "$X && ! $X ::= F.")
-	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
-		negated && tau::get(negated) == arg1_fm(ch))
-	{
-		HOOK_LOGGING(applied("$X && ! $X ::= F.");)
-		return tau::_F();
-	}
-	//RULE(WFF_SIMPLIFY_SELF_4, "!$X && $X ::= F.")
-	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
-		negated && tau::get(negated) == arg2_fm(ch))
-	{
-		HOOK_LOGGING(applied("!$X && $X ::= F.");)
-		return tau::_F();
-	}
-	//RULE(BF_EQ_AND_SIMPLIFY_0, "$X != 0 && $X = 0 ::= F.")
-	//RULE(BF_EQ_AND_SIMPLIFY_1, "$X = 0 && $X != 0 ::= F.")
-	if (tref folded = join_time_bounds<node>(lhs, rhs, true))
-		return tau::get(folded, r);
-	return tau::get_raw(v, ch, len, r);
-}
-
-/** @internal @copydoc get_hook::wff_or @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_or", v, ch, len, r);)
-	auto lhs = arg1_fm(ch).get();
-	auto rhs = arg2_fm(ch).get();
-	bool lhs_is_T = (lhs == tau::_T()) || arg1_fm(ch).equals_T();
-	bool rhs_is_T = (rhs == tau::_T()) || arg2_fm(ch).equals_T();
-	bool lhs_is_F = (lhs == tau::_F()) || arg1_fm(ch).equals_F();
-	bool rhs_is_F = (rhs == tau::_F()) || arg2_fm(ch).equals_F();
-	//RULE(WFF_SIMPLIFY_ONE_0, "T || $X ::= T.")
-	if (lhs_is_T) {
-		HOOK_LOGGING(applied("T || $X ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_SIMPLIFY_ONE_1, "$X || T ::= T.")
-	if (rhs_is_T) {
-		HOOK_LOGGING(applied("$X || T ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_SIMPLIFY_ZERO_2, "F || $X ::= $X.")
-	if (lhs_is_F) {
-		HOOK_LOGGING(applied("F || $X ::= $X.");)
-		if (rhs_is_T) return tau::_T();
-		if (rhs_is_F) return tau::_F();
-		return tau::get(rhs, r);
-	}
-	//RULE(WFF_SIMPLIFY_ZERO_3, "$X || F ::= $X.")
-	if (rhs_is_F) {
-		HOOK_LOGGING(applied("$X || F ::= $X.");)
-		if (lhs_is_T) return tau::_T();
-		return tau::get(lhs, r);
-	}
-	//RULE(WFF_SIMPLIFY_SELF_1, "$X || $X ::= $X.")
-	if (arg1_fm(ch) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("$X || $X ::= $X.");)
-		return tau::get(arg1_fm(ch).get(), r);
-	}
-	//RULE(WFF_SIMPLIFY_SELF_3, "$X || ! $X ::= T.")
-	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
-			negated && tau::get(negated) == arg1_fm(ch))
-	{
-		HOOK_LOGGING(applied("$X || ! $X ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_SIMPLIFY_SELF_5, "!$X || $X ::= T.")
-	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
-			negated && tau::get(negated) == arg2_fm(ch))
-	{
-		HOOK_LOGGING(applied("!$X || $X ::= T.");)
-		return tau::_T();
-	}
-	//RULE(BF_EQ_OR_SIMPLIFY_0, "$X != 0 || $X = 0 ::= T.")
-	//RULE(BF_EQ_OR_SIMPLIFY_1, "$X = 0 || $X != 0 ::= T.")
-	if (tref folded = join_time_bounds<node>(lhs, rhs, false))
+	if (tref folded = join_time_bounds<node>(a.get(), b.get(), conj))
 		return tau::get(folded, r);
 	return tau::get_raw(v, ch, len, r);
 }
@@ -627,134 +554,6 @@ tref get_hook<node>::wff_ctn(const node& v, const tref* ch, size_t len, tref r) 
 	return n;
 }
 
-/** @internal @copydoc get_hook::wff_eq @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_eq", v, ch, len, r);)
-	// Two concrete types are a type error: no rule decides or rewrites it.
-	if (operand_types_clash(ch)) {
-		HOOK_LOGGING(applied("X = Y of two types ::= X = Y.");)
-		return tau::get_raw(v, ch, len, r);
-	}
-	// A constant that is 0 or 1 by a condition on the uninterpreted
-	// constants: the case split on that condition.
-	if (auto split = split_comparison<node>(v, ch, len))
-		return tau::get(*split, r);
-
-	//RULE(BF_EQ_SIMPLIFY_0, "1 = 0 ::= F.")
-	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("1 = 0 ::= F.");)
-		return tau::_F();
-	}
-	//RULE(BF_EQ_SIMPLIFY_1, "0 = 0 ::= T.")
-	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("0 = 0 ::= T.");)
-		return tau::_T();
-	}
-	//RULE(BF_DEF_SIMPLIFY_0, "0 = 1")
-	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
-		HOOK_LOGGING(applied("0 = 1 ::= F.");)
-		return tau::_F();
-	}
-	//RULE(BF_DEF_SIMPLIFY_1, "1 = 1")
-	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
-		HOOK_LOGGING(applied("1 = 1 ::= T.");)
-		return tau::_T();
-	}
-	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 0 ::= T or F"): this should never happen
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f)
-		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
-	{
-		HOOK_LOGGING(applied("{c} = 0 ::= T or F");)
-		return wff_eq_cte(v, ch, len, r);
-	}
-	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 1 ::= T or F")
-	// As `{c}' = 0`: the complement of c is empty. Over tau `'` is the
-	// complement of a set of programs (tau_ba::operator~), so this is
-	// "every program realizes c", for a literal the validity of its
-	// specification (tau_ba::is_one); never the realizability of the
-	// negated formula.
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t)
-		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
-	{
-		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
-		const auto c = arg1(ch).get_ba_constant();
-		if (folds_exactly<node>(c))
-			if (auto is_one = node::ba::is_one(c); is_one.has_value())
-				return is_one.value() ? tau::_T() : tau::_F();
-		// An inexact or undecided constant leaves the atom: its owner's
-		// hook or the normalization that reaches it decides it.
-		return tau::get(tau::build_bf_eq_0(tau::build_bf_neg(
-			arg1_fm(ch).get())), r);
-	}
-
-	// Rule {c} = {d} ::= {c} + {d} = 0
-	// (not for the points of an order that is no Boolean algebra, qlt:
-	// they have no xor, and the owner's hook below compares them). Over
-	// tau `+` is the symmetric difference of sets of programs
-	// (tau_ba::operator+), so this is "the same programs realize c and d",
-	// not the realizability of the exclusive or of their formulas.
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
-		if (size_t t = arg1(ch).get_ba_type();
-			t > 0 && t == arg2(ch).get_ba_type()
-			&& !pack_type_is_non_aba_omcat<node>(t)) {
-			// Identical operands are decided by the syntactic rules.
-			if (arg1_fm(ch) != arg2_fm(ch)) {
-				const auto k = arg1(ch).get_ba_constant()
-					^ arg2(ch).get_ba_constant();
-				if (folds_exactly<node>(k))
-					if (auto is_zero = node::ba::is_zero(k);
-						is_zero.has_value())
-					{
-						HOOK_LOGGING(applied("{c} = {d} ::= T or F");)
-						return is_zero.value()
-							? tau::_T() : tau::_F();
-					}
-			}
-			HOOK_LOGGING(applied("{c} = {d} ::= {c} + {d} = 0");)
-			return tau::get(tau::build_bf_eq_0(
-				build_bf_xor<node>(
-					arg1_fm(ch).get(), arg2_fm(ch).get())), r);
-			}
-
-	// The owning BA may decide the equation
-	if (auto hook_r = hooks_detail::try_wff_eq<node>(ch, r,
-		comparison_ba_type<node>(arg1_fm(ch), arg2_fm(ch)))) {
-		HOOK_LOGGING(applied("Using the BA's own definition for =.");)
-		return *hook_r;
-	}
-
-	// Rule X = X ::= T
-	if (arg1_fm(ch) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("X = X ::= T");)
-		return tau::_T();
-	}
-
-	//Rule X = X' ::= F
-	if (arg1(ch).is(tau::bf_neg)) {
-		if (arg1(ch)[0] == arg2_fm(ch)) {
-			HOOK_LOGGING(applied("X' = X ::= F");)
-			return tau::_F();
-		}
-	} else if (arg2(ch).is(tau::bf_neg)) {
-		if (arg2(ch)[0] == arg1_fm(ch)) {
-			HOOK_LOGGING(applied("X = X' ::= F");)
-			return tau::_F();
-		}
-	}
-
-	//1/0 = X ::= X = 1/0
-	if (arg1(ch).is(tau::bf_t) || arg1(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("1/0 = X ::= X = 1/0");)
-		return tau::get(tau::build_bf_eq(arg2_fm(ch).get(),
-			arg1_fm(ch).get()), r);
-	}
-
-	return tau::get_raw(v, ch, len, r);
-}
-
 // The condition on the uninterpreted constants under which the constant @p c
 // is zero (ba_has_zero_condition): nullopt when its value reads none.
 template <NodeType node>
@@ -768,40 +567,15 @@ static result<std::optional<tref>> constant_zero_condition(const auto& c) {
 	}, c);
 }
 
-/** @internal @copydoc get_hook::wff_eq_cte @endinternal */
+/** @internal @copydoc get_hook::wff_equality @endinternal */
 template <NodeType node>
-tref get_hook<node>::wff_eq_cte(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_eq_cte", v, ch, len, r);)
-	auto l = tt(ch[0]) | tau::bf | tau::ba_constant;
-	if (!l) return tau::get_raw(v, ch, len, r);
-	// A constant reading an uninterpreted constant is zero under a
-	// condition on its value, which takes the place of the atom; a
-	// condition that cannot be given leaves the atom, with the report.
-	auto zc = constant_zero_condition<node>(l | tt::ba_constant);
-	if (!zc.has_value()) {
-		note_pending_failure(std::move(zc));
-		return tau::get_raw(v, ch, len, r);
-	}
-	if (tref cond = zc.value().value_or(nullptr); cond)
-		return tau::get(cond, r);
-	// An undecided constant leaves the atom, and a reason its answer must
-	// give with the report (note_pending_undecided_reason); another failure
-	// is reported by the decision that reaches the atom.
-	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
-	if (!is_zero.has_value()) {
-		note_pending_undecided_reason(std::move(is_zero));
-		return tau::get_raw(v, ch, len, r);
-	}
-	return is_zero.value() ? tau::_T() : tau::_F();
-}
-
-/** @internal @copydoc get_hook::wff_neq @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_neq", v, ch, len, r);)
+tref get_hook<node>::wff_equality(const node& v, const tref* ch, size_t len,
+	tref r, const bool eq)
+{
+	HOOK_LOGGING(log(eq ? "wff_eq" : "wff_neq", v, ch, len, r);)
 	// Two concrete types are a type error: no rule decides or rewrites it.
 	if (operand_types_clash(ch)) {
-		HOOK_LOGGING(applied("X != Y of two types ::= X != Y.");)
+		HOOK_LOGGING(applied("X = Y of two types ::= X = Y.");)
 		return tau::get_raw(v, ch, len, r);
 	}
 	// A constant that is 0 or 1 by a condition on the uninterpreted
@@ -809,139 +583,119 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	if (auto split = split_comparison<node>(v, ch, len))
 		return tau::get(*split, r);
 
-	//RULE(BF_NEQ_SIMPLIFY_0, "0 != 0 ::= F.")
-	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("0 != 0 ::= F.");)
-		return tau::_F();
+	const auto& a = arg1(ch);
+	const auto& b = arg2(ch);
+	// what the comparison says where its sides are equal, or are not
+	auto when = [eq](bool equal) {
+		return equal == eq ? tau::_T() : tau::_F(); };
+	// the comparison of @p x with 0
+	auto with_0 = [eq](tref x) {
+		return eq ? tau::build_bf_eq_0(x) : tau::build_bf_neq_0(x); };
+	auto is_bound = [](const tau& x) {
+		return x.is(tau::bf_t) || x.is(tau::bf_f); };
+	// whether the type of @p x is a Boolean algebra: a point of an order that
+	// is none (qlt) has no complement and no xor, and the owner's hook below
+	// compares it
+	auto of_algebra = [](const tau& x) {
+		return x.is_ba_constant() && x.get_ba_type() > 0
+			&& !pack_type_is_non_aba_omcat<node>(x.get_ba_type()); };
+
+	//RULE(BF_EQ_SIMPLIFY, "0 = 0 ::= T.", "1 = 1 ::= T.", "0 = 1 ::= F.", "1 = 0 ::= F.")
+	if (is_bound(a) && is_bound(b)) {
+		HOOK_LOGGING(applied("0 or 1 = 0 or 1 ::= T or F.");)
+		return when(a.is(tau::bf_t) == b.is(tau::bf_t));
 	}
-	//RULE(BF_NEQ_SIMPLIFY_1, "1 != 0 ::= T.")
-	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("1 != 0 ::= T.");)
-		return tau::_T();
+	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 0 ::= T or F")
+	if (of_algebra(a) && b.is(tau::bf_f)) {
+		HOOK_LOGGING(applied("{c} = 0 ::= T or F");)
+		const auto c = a.get_ba_constant();
+		// A constant reading an uninterpreted constant is zero under a
+		// condition on its value, which takes the place of the atom; a
+		// condition that cannot be given leaves the atom, with the report.
+		auto zc = constant_zero_condition<node>(c);
+		if (!zc.has_value()) {
+			note_pending_failure(std::move(zc));
+			return tau::get_raw(v, ch, len, r);
+		}
+		if (tref cond = zc.value().value_or(nullptr); cond)
+			return tau::get(eq ? cond : tau::build_wff_neg(cond), r);
+		// An undecided constant leaves the atom, and a reason its answer must
+		// give with the report (note_pending_undecided_reason); another failure
+		// is reported by the decision that reaches the atom.
+		auto is_zero = node::ba::is_zero(c);
+		if (!is_zero.has_value()) {
+			note_pending_undecided_reason(std::move(is_zero));
+			return tau::get_raw(v, ch, len, r);
+		}
+		return when(is_zero.value());
 	}
-	//RULE(BF_NEQ_SIMPLIFY_2, "0 != 1 ::= T.")
-	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
-		HOOK_LOGGING(applied("0 != 1 ::= T.");)
-		return tau::_T();
-	}
-	//RULE(BF_NEQ_SIMPLIFY_3, "1 != 1 ::= F.")
-	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
-		HOOK_LOGGING(applied("1 != 1 ::= F.");)
-		return tau::_F();
-	}
-	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 0 ::= T or F")
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_f)
-		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
-	{
-		HOOK_LOGGING(applied("{c} != 0 ::= T or F");)
-		return wff_neq_cte(v, ch, len, r);
-	}
-	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 1 ::= T or F")
-	// As `{c}' != 0`, with the set complement over tau (see `{c} = 1`).
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& arg2(ch).is(tau::bf_t)
-		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
-	{
-		HOOK_LOGGING(applied("{c} != 1 ::= T or F");)
-		const auto c = arg1(ch).get_ba_constant();
+	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 1 ::= T or F")
+	// As `{c}' = 0`: the complement of c is empty. Over tau `'` is the
+	// complement of a set of programs (tau_ba::operator~), so this is
+	// "every program realizes c", for a literal the validity of its
+	// specification (tau_ba::is_one); never the realizability of the
+	// negated formula.
+	if (of_algebra(a) && b.is(tau::bf_t)) {
+		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
+		const auto c = a.get_ba_constant();
 		if (folds_exactly<node>(c))
 			if (auto is_one = node::ba::is_one(c); is_one.has_value())
-				return is_one.value() ? tau::_F() : tau::_T();
+				return when(is_one.value());
 		// An inexact or undecided constant leaves the atom: its owner's
 		// hook or the normalization that reaches it decides it.
-		return tau::get(tau::build_bf_neq_0(tau::build_bf_neg(
-			arg1_fm(ch).get())), r);
+		return tau::get(with_0(tau::build_bf_neg(arg1_fm(ch).get())), r);
 	}
 
-	// Rule {c} != {d} ::= {c} + {d} != 0
-	// (not for the points of an order that is no Boolean algebra, qlt:
-	// they have no xor, and the owner's hook below compares them), with
-	// the symmetric difference of sets over tau (see `{c} = {d}`).
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
-		if (size_t t = arg1(ch).get_ba_type();
-			t > 0 && t == arg2(ch).get_ba_type()
-			&& !pack_type_is_non_aba_omcat<node>(t)) {
-			// Identical operands are decided by the syntactic rules.
-			if (arg1_fm(ch) != arg2_fm(ch)) {
-				const auto k = arg1(ch).get_ba_constant()
-					^ arg2(ch).get_ba_constant();
-				if (folds_exactly<node>(k))
-					if (auto is_zero = node::ba::is_zero(k);
-						is_zero.has_value())
-					{
-						HOOK_LOGGING(applied("{c} != {d} ::= T or F");)
-						return is_zero.value()
-							? tau::_F() : tau::_T();
-					}
-			}
-			HOOK_LOGGING(applied("{c} != {d} ::= {c} + {d} != 0");)
-			return tau::get(tau::build_bf_neq_0(
-				build_bf_xor<node>(
-					arg1_fm(ch).get(), arg2_fm(ch).get())), r);
+	// Rule {c} = {d} ::= {c} + {d} = 0
+	// Over tau `+` is the symmetric difference of sets of programs
+	// (tau_ba::operator+), so this is "the same programs realize c and d",
+	// not the realizability of the exclusive or of their formulas.
+	if (of_algebra(a) && b.is_ba_constant()
+		&& a.get_ba_type() == b.get_ba_type())
+	{
+		// Identical operands are decided by the syntactic rules.
+		if (arg1_fm(ch) != arg2_fm(ch)) {
+			const auto k = a.get_ba_constant() ^ b.get_ba_constant();
+			if (folds_exactly<node>(k))
+				if (auto is_zero = node::ba::is_zero(k);
+					is_zero.has_value())
+				{
+					HOOK_LOGGING(applied("{c} = {d} ::= T or F");)
+					return when(is_zero.value());
+				}
 		}
+		HOOK_LOGGING(applied("{c} = {d} ::= {c} + {d} = 0");)
+		return tau::get(with_0(build_bf_xor<node>(
+			arg1_fm(ch).get(), arg2_fm(ch).get())), r);
+	}
 
-	// The owning BA may decide the disequation
-	if (auto hook_r = hooks_detail::try_wff_neq<node>(ch, r,
-		comparison_ba_type<node>(arg1_fm(ch), arg2_fm(ch)))) {
-		HOOK_LOGGING(applied("Using the BA's own definition for !=.");)
+	// The owning BA may decide the comparison
+	const size_t type = comparison_ba_type<node>(arg1_fm(ch), arg2_fm(ch));
+	if (auto hook_r = eq ? hooks_detail::try_wff_eq<node>(ch, r, type)
+		: hooks_detail::try_wff_neq<node>(ch, r, type)) {
+		HOOK_LOGGING(applied("Using the BA's own definition for = or !=.");)
 		return *hook_r;
 	}
 
-	//Rule X != X ::= F
+	// Rule X = X ::= T
 	if (arg1_fm(ch) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("X != X ::= F");)
-		return tau::_F();
+		HOOK_LOGGING(applied("X = X ::= T");)
+		return when(true);
 	}
-
-	//Rule X != X' ::= T
-	if (arg1(ch).is(tau::bf_neg)) {
-		if (arg1(ch)[0] == arg2_fm(ch)) {
-			HOOK_LOGGING(applied("X' != X ::= T");)
-			return tau::_T();
-		}
-	} else if (arg2(ch).is(tau::bf_neg)) {
-		if (arg2(ch)[0] == arg1_fm(ch)) {
-			HOOK_LOGGING(applied("X != X' ::= T");)
-			return tau::_T();
-		}
+	// Rule X = X' ::= F
+	if (a.is(tau::bf_neg) ? a[0] == arg2_fm(ch)
+		: b.is(tau::bf_neg) && b[0] == arg1_fm(ch)) {
+		HOOK_LOGGING(applied("X = X' ::= F");)
+		return when(false);
 	}
-
-	//1/0 != X ::= X != 1/0
-	if (arg1(ch).is(tau::bf_t) || arg1(ch).is(tau::bf_f)) {
-		HOOK_LOGGING(applied("1/0 != X ::= X != 1/0");)
-		return tau::get(tau::build_bf_neq(arg2_fm(ch).get(),
-			arg1_fm(ch).get()), r);
+	// 1/0 = X ::= X = 1/0
+	if (is_bound(a)) {
+		HOOK_LOGGING(applied("1/0 = X ::= X = 1/0");)
+		const tref x = arg2_fm(ch).get(), bound = arg1_fm(ch).get();
+		return tau::get(eq ? tau::build_bf_eq(x, bound)
+			: tau::build_bf_neq(x, bound), r);
 	}
-
 	return tau::get_raw(v, ch, len, r);
-}
-
-/** @internal @copydoc get_hook::wff_neq_cte @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_neq_cte(const node& v, const tref* ch, size_t len, tref r) {
-	HOOK_LOGGING(log("wff_neq_cte", v, ch, len, r);)
-	auto l = tt(ch[0]) | tau::bf | tau::ba_constant;
-	if (!l.has_value()) return tau::get_raw(v, ch, len, r);
-	// A constant reading an uninterpreted constant is zero under a
-	// condition on its value, which takes the place of the atom; a
-	// condition that cannot be given leaves the atom, with the report.
-	auto zc = constant_zero_condition<node>(l | tt::ba_constant);
-	if (!zc.has_value()) {
-		note_pending_failure(std::move(zc));
-		return tau::get_raw(v, ch, len, r);
-	}
-	if (tref cond = zc.value().value_or(nullptr); cond)
-		return tau::get(tau::build_wff_neg(cond), r);
-	// An undecided constant leaves the atom, and a reason its answer must
-	// give with the report (note_pending_undecided_reason); another failure
-	// is reported by the decision that reaches the atom.
-	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
-	if (!is_zero.has_value()) {
-		note_pending_undecided_reason(std::move(is_zero));
-		return tau::get_raw(v, ch, len, r);
-	}
-	return is_zero.value() ? tau::_F() : tau::_T();
 }
 
 } // namespace idni::tau_lang

@@ -140,10 +140,9 @@ private:
 	static tref cte            (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff` (well-formed formula) nodes.
 	static tref wff            (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_and` conjunction nodes.
-	static tref wff_and        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_or` disjunction nodes.
-	static tref wff_or         (const node& v, const tref* ch, size_t len, tref r);
+	/// @brief Hook for `wff_and` (@p conj) and `wff_or` nodes: one law and its dual.
+	static tref wff_junction   (const node& v, const tref* ch, size_t len, tref r,
+		bool conj);
 	/// @brief Hook for `wff_neg` negation nodes.
 	static tref wff_neg        (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff_xor` exclusive-or nodes.
@@ -151,14 +150,10 @@ private:
 	/// @brief Hook for time `constraint` nodes: rewrite `=` into `<=` and `>=`,
 	/// `!=` into `<` or `>`.
 	static tref wff_ctn        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `bf_eq` equality nodes.
-	static tref wff_eq         (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Decide `{c} = 0` for a typed constant `c`.
-	static tref wff_eq_cte     (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `bf_neq` disequality nodes.
-	static tref wff_neq        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Decide `{c} != 0` for a typed constant `c`.
-	static tref wff_neq_cte    (const node& v, const tref* ch, size_t len, tref r);
+	/// @brief Hook for `bf_eq` (@p eq) and `bf_neq` nodes: each rule of `=`, with
+	/// its answer negated for `!=`.
+	static tref wff_equality   (const node& v, const tref* ch, size_t len, tref r,
+		bool eq);
 	/// @brief `T` or `F` for an operator applied to `T` or `F` in @p ch:
 	/// the operand itself when @p keeps, its negation otherwise; nullptr for
 	/// any other operand.

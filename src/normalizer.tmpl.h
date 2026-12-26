@@ -1222,7 +1222,7 @@ std::string undecided_message(const char* what, tref normalized) {
 // verdict. Its report is merged into @p r, and the caller passes it on in
 // place of the undecided message. The comparison hooks leave the atom of
 // such a constant as it is and keep only a nested tau refusal of its
-// failure (wff_eq_cte, wff_neq_cte), so its decision is asked again here;
+// failure (get_hook::wff_equality), so its decision is asked again here;
 // a decision that succeeded is cached by its algebra. A failure that holds
 // an unsupported case (a constant whose emptiness depends on an
 // uninterpreted constant without a condition given, a refused nested tau
