@@ -738,8 +738,8 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 
 // A finite Boolean algebra built from src/boolean_algebras/_template: the
 // four subsets of {a, b}. It is not atomless, so solve_inequality_system takes
-// its minterm loop over it, and its `<` hook keeps an atom it cannot fold, so
-// solve() takes its ordering branch. No in-tree algebra reaches either.
+// its minterm loop over it. Its `<` hook keeps comparisons it cannot fold,
+// but quad has no solver for that order.
 namespace idni::tau_lang {
 
 /// @brief A subset of {a, b}: bit 0 is a, bit 1 is b.
@@ -1017,26 +1017,6 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		}
 	}
 
-	TEST_CASE("a retained complement and its folded value denote the same atom") {
-		const auto type = quad_type_id();
-		const tref x = qtau::build_bf_variable("x", type);
-		const tref a = quad_bf(1);
-		tref old_row;
-		{
-			use_hooks_guard<qnode> off(false);
-			old_row = qtau::build_bf_neq_0(qtau::build_bf_and(
-				qtau::build_bf_neg(a), x));
-		}
-		// Both coefficients are b. Its only point cannot witness x
-		// and its complement together, regardless of the spelling of b.
-		const auto next = quad_atom("{b}:quad (x:quad)' != 0.");
-		minterm_system<qnode> old;
-		old.insert(old_row);
-		auto answer = add_minterm_to_disjoint<qnode>(old, next, quad_options(a));
-		REQUIRE(answer.has_value());
-		CHECK_FALSE(answer.value().has_value());
-	}
-
 	// With either splitter of one the chosen atom itself is a witness.
 	// Vary the name to exercise orders of the same three requirements.
 	TEST_CASE("the first split must leave a witness for a later row") {
@@ -1245,89 +1225,43 @@ TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling
 
 TEST_SUITE("the ordering branch over a finite algebra") {
 
-	// The rest, x != 0, x' != 0 and y' = 0, holds for y = 1 and x = a or
-	// x = b, which the minterm loop finds with the splitter of one only
-	// (without it, the rest is undecided, never refuted); both lie below
-	// y. (x < 1 itself is built as x' != 0, no ordering atom.)
-	TEST_CASE("an ordering atom the solution of the rest meets") {
+	// x = a and y = 1 satisfy the first two systems. A splitter lets the
+	// Boolean solver find a witness for the other rows, but gives it no
+	// way to decide the order. The same error applies if the rest is
+	// inconsistent or leaves y free.
+	TEST_CASE("an order without a solver names the type and comparison") {
 		tref lt = quad_atom("x:quad < y:quad.");
-		REQUIRE( is_ordering_atom<qnode>(lt) );
-		equations<qnode> eqs;
-		for (tref atom : { quad_atom("x:quad != 0."),
-			quad_atom("(x:quad)' != 0."), quad_atom("(y:quad)' = 0."), lt })
-				eqs.insert(atom);
-		auto with = solve<qnode>(eqs, quad_options(quad_bf(1)));
-		REQUIRE( with.has_value() );
-		REQUIRE( with.value().has_value() );
-		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
-		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		CHECK_FALSE( without.has_value() );
-		CHECK( report_has_code(without.report(),
-			code::unsupported_operation) );
+		tref below_a = quad_atom("x:quad < {a}:quad.");
+		tref nz = quad_atom("x:quad != 0.");
+		tref top = quad_atom("(y:quad)' = 0.");
+		for (const auto& eqs : {
+			quad_system({ nz, quad_atom("(x:quad)' != 0."), top, lt }),
+			quad_system({ nz, top, lt }),
+			quad_system({ nz, below_a }),
+			quad_system({ nz, lt }),
+			quad_system({ nz, quad_atom("x:quad = 0."), lt }) })
+		{
+			tref ord = eqs.contains(below_a) ? below_a : lt;
+			REQUIRE( is_ordering_atom<qnode>(ord) );
+			auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
+			REQUIRE_FALSE( s.has_value() );
+			const auto& rep = s.report();
+			REQUIRE( report_fails_only_with(rep, code::unsupported_operation) );
+			size_t errors = 0;
+			for (const auto& n : rep.nodes()) {
+				if (n.tag != code::unsupported_operation) continue;
+				++errors;
+				CHECK( node_attr_text(rep, n, tau_lang::label::type_name)
+					== ba_types<qnode>::name_or_invalid(quad_type_id()) );
+				CHECK( node_attr_text(rep, n, tau_lang::label::value)
+					== qtau::get(ord).to_str() );
+			}
+			CHECK_EQ(errors, 1u);
+		}
 	}
 
-	// The rest, x != 0 and y' = 0, is solved first by x = y = 1, which fails
-	// x < y. Kept off 1, x takes a or b, with the splitter of one only, and
-	// both lie below y = 1. Without it, x kept off 1 is undecided.
-	TEST_CASE("an ordering atom another solution of the rest meets") {
-		tref lt = quad_atom("x:quad < y:quad.");
-		REQUIRE( is_ordering_atom<qnode>(lt) );
-		equations<qnode> eqs;
-		for (tref atom : { quad_atom("x:quad != 0."),
-			quad_atom("(y:quad)' = 0."), lt }) eqs.insert(atom);
-		auto with = solve<qnode>(eqs, quad_options(quad_bf(1)));
-		REQUIRE( with.has_value() );
-		REQUIRE( with.value().has_value() );
-		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
-		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		CHECK_FALSE( without.has_value() );
-		CHECK( report_has_code(without.report(),
-			code::unsupported_operation) );
-	}
-
-	// x != 0 and x < {a}: only 0 lies below the atom a, which x != 0
-	// excludes. The solver does not know the order quad defines, so the
-	// solutions of the rest it tries prove nothing: the system is
-	// undecided, an error, and not "no solution".
-	TEST_CASE("an ordering atom no solution tried meets is undecided") {
-		tref lt = quad_atom("x:quad < {a}:quad.");
-		REQUIRE( is_ordering_atom<qnode>(lt) );
-		equations<qnode> eqs;
-		eqs.insert(quad_atom("x:quad != 0."));
-		eqs.insert(lt);
-		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
-		CHECK_FALSE( s.has_value() );
-		CHECK( report_has_code(s.report(), code::solver_error) );
-		CHECK_FALSE( report_has_code(s.report(), code::unsat) );
-	}
-
-	// x != 0 and x < y: x = a and y = 1 solve it, but the rest, x != 0,
-	// leaves y free, so no solution of the rest is checked against x < y
-	// with a value of y. Answering no solution was wrong; the system is
-	// undecided.
-	TEST_CASE("an ordering atom over a variable the rest leaves free is "
-		"not refuted")
-	{
-		tref lt = quad_atom("x:quad < y:quad.");
-		REQUIRE( is_ordering_atom<qnode>(lt) );
-		equations<qnode> eqs;
-		eqs.insert(quad_atom("x:quad != 0."));
-		eqs.insert(lt);
-		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
-		if (s.has_value()) {
-			REQUIRE( s.value().has_value() );
-			for (tref atom : eqs)
-				CHECK( quad_holds(atom, s.value().value()) );
-		} else CHECK( report_has_code(s.report(), code::solver_error) );
-	}
-
-	// Two paths: x != 0 && x < {a}, which solve over its atoms leaves
-	// undecided (above), and y != 0, which has a solution: the other path
-	// answers. A path solve leaves undecided is passed over, as one the
-	// point solver cannot decide; its error stopped the whole answer. Over
-	// quad the formula's own normalization already refutes that path, so
-	// this case guards the answer of the two paths in every order rather
-	// than reaching the undecided path.
+	// Formula normalization can already refute x != 0 && x < {a}.
+	// The other path must still supply a witness in either order.
 	TEST_CASE("a path whose ordering atoms are undecided gives way to "
 		"another path")
 	{
@@ -1351,20 +1285,6 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 			REQUIRE( s.has_value() );
 			CHECK( quad_holds(fm, s.value()) );
 		}
-	}
-
-	// The rest has no solution: x != 0 and x = 0. Every solution of the
-	// system solves the rest, so this is a proof of no solution.
-	TEST_CASE("an ordering atom beside a rest without solutions has none") {
-		tref lt = quad_atom("x:quad < y:quad.");
-		REQUIRE( is_ordering_atom<qnode>(lt) );
-		equations<qnode> eqs;
-		eqs.insert(quad_atom("x:quad != 0."));
-		eqs.insert(quad_atom("x:quad = 0."));
-		eqs.insert(lt);
-		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
-		REQUIRE( s.has_value() );
-		CHECK_FALSE( s.value().has_value() );
 	}
 }
 

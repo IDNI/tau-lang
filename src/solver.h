@@ -70,15 +70,13 @@ template <NodeType node>
 result<solution<node>> lgrs(equality equality);
 
 /**
- * @brief Solves the given minterm system (TABA Corollary 3.2).
+ * @brief Solves a minterm system by searching a partition of one.
  *
- * Makes the coefficients of minterms whose exponents contradict each other
- * disjoint, squeezes the result into one equality and solves it with
- * find_solution. If a choice of splits fails, retry on a partition of
- * one using the original coefficients. A complete search requires a
- * proper split of every non-atom and a degenerate split on atoms: a
- * two-element algebra needs none, and any other gives it by its declared
- * splitter (ba_descriptor_complete).
+ * Choose a part meeting each coefficient. Two rows can share a part
+ * when their literals agree on every common variable. Each variable is
+ * the union of the parts chosen for its positive occurrences.
+ * A complete search requires a proper split of every non-atom and a
+ * degenerate split on atoms. A two-element algebra needs no splitter.
  * @tparam node Tree node type.
  * @param system The minterm system `{m_i != 0}` to solve.
  * @param options The solver options; `type_id` names the algebra, and
@@ -161,20 +159,15 @@ result<std::optional<solution<node>>> solve_system(
  * returned. A type with an arithmetic theory uses the same solver as
  * an arithmetic partition of a formula, including for equalities alone.
  * The Boolean solver brings `l = r` and `l != r` to `l + r = 0` and
- * `l + r != 0` first and squeezes the equalities into one. It leaves
- * ordering atoms out of the system and checks them against
- * its solution afterwards; when that solution fails one, the system is
- * solved again once for each variable of the ordering atoms the solution
- * assigns, kept off the value it gave, and the first solution that meets
- * every ordering atom is taken.
+ * `l + r != 0` first and squeezes the equalities into one. Comparisons in
+ * the Boolean order have already been expanded by the comparison hooks.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
- * @return A solution; nullopt when there is none; a `code::solver_error`
- * error when no solution tried meets the ordering atoms, which leaves the
- * system undecided; a `code::internal_error` error when the point solver's
- * model fails an atom (every BA whose variables are points has a point
- * solver, which the solver checks as it compiles).
+ * @return A solution or nullopt when there is none. Returns
+ * `code::unsupported_operation` for an order comparison whose algebra
+ * provides no solver and `code::internal_error` if a point solver's
+ * model fails an atom.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,

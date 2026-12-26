@@ -123,7 +123,7 @@ TEST_SUITE("solve_inequality_system") {
 		return ::test_solve_inequality_system(inequalities, splitter_one_bdd());
 	}
 
-	// Case 1 of add_minterm_to_disjoint: d = {a}:sbf x and m = {a}:sbf x'
+	// Two rows, d = {a}:sbf x and m = {a}:sbf x'
 	// both have the same exponent
 	TEST_CASE("one var: {a}:sbf x != 0 && {b}:sbf x != 0.") {
 		const std::vector<std::string> sample =
@@ -131,7 +131,7 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( test_solve_inequality_system(sample) );
 	}
 
-	// Case 2 of add_minterm_to_disjoint: d = ({a}:sbf|{b}:sbf) x and
+	// Two rows, d = ({a}:sbf|{b}:sbf) x and
 	// m = {a}:sbf x', both have different exponents and d_cte & m_cte != false
 	// and d_cte & ~m_cte != false
 	TEST_CASE("one var (using splitter of sbf): ({a}:sbf|{b}:sbf) x != 0 && {a}:sbf x' != 0.") {
@@ -140,7 +140,7 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( test_solve_inequality_system(sample) );
 	}
 
-	// Case 3 of add_minterm_to_disjoint: d = {a}:sbf x and
+	// Two rows, d = {a}:sbf x and
 	// m = ({a}:sbf|{b}:sbf) x', both have different exponents and
 	// d_cte & m_cte != false and ~d_cte & m_cte != false
 	TEST_CASE("one var (using splitter of a sbf): {a}:sbf x != 0 && ({a}:sbf|{b}:sbf) x' != 0.") {
@@ -149,7 +149,7 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( test_solve_inequality_system(sample) );
 	}
 
-	// Case 4.1 of add_minterm_to_disjoint: d = x and m = x' both have different
+	// Two rows, d = x and m = x' both have different
 	// exponents and d_cte & m_cte != false, d_cte & ~m_cte = false,
 	// ~d_cte & m_cte = false and d_cte = 1
 	TEST_CASE("one var (using splitter of a sbf): x != 0 && x' != 0.") {
@@ -158,7 +158,7 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( test_solve_inequality_system(sample) );
 	}
 
-	// Case 4.2 of add_minterm_to_disjoint: d = {a}:sbf&{b}:sbf x and
+	// Two rows, d = {a}:sbf&{b}:sbf x and
 	// m = ({a}:sbf|{b}:sbf) x' both have different exponents and
 	// d_cte & m_cte != false, d_cte & ~m_cte = false,  ~d_cte & m_cte = false
 	// and d_cte != 1
@@ -168,7 +168,7 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( test_solve_inequality_system(sample) );
 	}
 
-	// Case 5 of add_minterm_to_disjoint
+	// Two rows with one coefficient and different exponents.
 	TEST_CASE("one var (using splitter of a sbf): {a}:sbf x != 0 && {a}:sbf' x' != 0.") {
 		const std::vector<std::string> sample =
 			{"{a}:sbf x != 0." , "{a}:sbf x' != 0."};
