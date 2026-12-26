@@ -1064,7 +1064,7 @@ open_constants_without_a_type_compared
 	> k(x) := x
 	> valid k({ G (o3[t] = z) }) = k({ G (o3[t] = z) })
 
-open_constant_without_a_type_beside_T
+open_constant_without_a_type_beside_true
 	right refused
 	right text must be closed: z is a free variable
 	> n ({ G (o3[t] = z) } = 0) || T
