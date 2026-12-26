@@ -1004,6 +1004,30 @@ declared_tuple_as_a_value
 	right T
 	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[2->2] all X:P (f(X) = (X.b, X.a) && f(f(X)) = X)
 
+# Chosen once, f is the same at every step: the outputs copy the inputs.
+transformation_for_all_steps
+	right T
+	> realizable ex f:bf<sbf>[2->2] always f(i1[t]:sbf, i2[t]:sbf) = (o1[t]:sbf, o2[t]:sbf)
+
+# The same first input can come with another second input.
+transformation_cannot_predict_an_independent_input
+	right F
+	> realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
+
+# Chosen once, f(0) is one pair at all steps. Chosen at each step it is any pair.
+transformation_has_one_value_at_zero_at_all_steps
+	right F
+	> sat (ex f:bf<bv[1]>[1->2] always f(0) = (o1[t]:bv[1], o2[t]:bv[1])) && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 1
+
+transformation_chosen_at_each_step
+	right T
+	> sat (always ex f:bf<bv[1]>[1->2] f(0) = (o1[t]:bv[1], o2[t]:bv[1])) && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 1
+
+# Neither the arguments nor the values have a largest number.
+transformation_with_twenty_arguments_and_values
+	right T
+	> sat ex f:bf<sbf>[20->20] f(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) = (0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1)
+
 # A name for the type, over a name for the algebra, is the type. f(0) = (0, 1) is f != 0.
 transformation_type_with_a_name
 	right T
@@ -1071,7 +1095,7 @@ tuple_after_a_temporal_word
 
 transformation_without_values
 	right refused
-	right text the number k of values is from 1 to 16
+	right text the number k of values is at least 1
 	> sat ex f:bf<sbf>[1->0] f(0) = 1
 
 transformation_without_its_algebra

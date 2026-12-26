@@ -150,6 +150,10 @@ or 1. This condition restricts the witnesses of `ex` and the instances of
 Functions require Boolean algebras. Streams of functions and passing a
 function to a definition are unsupported.
 
+**A function with several values is several functions.** `f:bf<B>[n->k]` is a tuple
+of k functions `f.r1`, ..., `f.rk`. `src/adt` takes it apart with all other tuples,
+before anything here reads the formula, so none of this knows of k.
+
 **A free function follows the same rule as a free element.** Decisions and runs
 require a closed formula. `spec_free_variables` collects the free names together
 before simplification, including those in definitions the formula calls. `solve`
