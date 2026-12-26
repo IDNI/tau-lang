@@ -7746,7 +7746,7 @@ struct code_strategy<node>::mealy_builder {
 	{
 		const int name = constant(s, c);
 		if (name >= 0 && (back || !is_tau_type<node>(streams[s].tid)))
-			return value(true, name);
+			return value(true, static_cast<size_t>(name));
 		const auto& ps = partners_of();
 		for (auto [other, k] : ps) {
 			if (back && streams[other].tid != streams[s].tid) continue;
@@ -7754,7 +7754,7 @@ struct code_strategy<node>::mealy_builder {
 			if (c == code || (name < 0 && complements(s, c, code)))
 				return slot(true, other, k, c != code);
 		}
-		if (name >= 0) return value(true, name);
+		if (name >= 0) return value(true, static_cast<size_t>(name));
 		for (size_t v = 0; v < constants(s); ++v) value(false, v);
 		for (auto [other, k] : ps)
 			if (!back || streams[other].tid == streams[s].tid) slot(false, other, k, false);

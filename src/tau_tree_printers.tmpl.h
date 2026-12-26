@@ -913,7 +913,7 @@ namespace print_syntax {
 template <NodeType node>
 struct printer : tau_parser_nonterminals {
 	using tau = tree<node>;
-	using tt = typename tau::tt;
+	using tt = typename tau::traverser;
 	static const tau& get(tref r) { return tau::get(r); }
 	std::ostream& os;
 	const tref root;
