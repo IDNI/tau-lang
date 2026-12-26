@@ -666,7 +666,7 @@ result<std::string> verified_strategy(const bit_game& g, tref written, bool aige
 // outputs and gates by literal, and the names its symbol table gives the
 // inputs and outputs.
 struct aig {
-	struct latch { size_t lit, next; bool init; };
+	struct latch { size_t lit, next; bool state; };
 	size_t maxvar = 0;
 	std::vector<size_t> inputs, outputs;
 	std::vector<latch> latches;
@@ -681,7 +681,8 @@ struct aig {
 	std::optional<bool> value(size_t lit, std::vector<signed char>& val)
 		const
 	{
-		auto known = [&val](size_t v) { return val[v] == 0 || val[v] == 1; };
+		auto known = [&](size_t v) { return val[v] == 0 || val[v] == 1; };
+		auto bit = [&](size_t x) { return (val[x / 2] != 0) != bool(x & 1); };
 		std::vector<size_t> todo{ lit / 2 };
 		while (!todo.empty()) {
 			const size_t v = todo.back();
@@ -689,9 +690,7 @@ struct aig {
 			// every variable is an input, a latch or a gate (parse_aig)
 			const auto& [a, b] = ands.at(v);
 			if (known(a / 2) && known(b / 2)) {
-				const bool x = (val[a / 2] != 0) != ((a & 1) != 0);
-				const bool y = (val[b / 2] != 0) != ((b & 1) != 0);
-				val[v] = static_cast<signed char>(x && y ? 1 : 0);
+				val[v] = bit(a) && bit(b);
 				todo.pop_back();
 				continue;
 			}
@@ -702,34 +701,27 @@ struct aig {
 			if (!known(a / 2)) todo.push_back(a / 2);
 			if (!known(b / 2)) todo.push_back(b / 2);
 		}
-		return (val[lit / 2] != 0) != ((lit & 1) != 0);
+		return bit(lit);
 	}
 
-	// The values of the outputs at one step, whose inputs @p bit gives by
-	// name and whose latches @p state holds, which then holds those of the
-	// next step; nullopt for a gate that reads itself.
-	std::optional<std::vector<bool>> step(
-		const std::map<std::string, bool>& bit, std::vector<bool>& state)
-		const
-	{
+	// Snapshot every latch before advancing any of them. A gate
+	// reading itself gives no step.
+	std::optional<std::vector<bool>> step(const std::map<std::string, bool>& bit) {
 		std::vector<signed char> val(maxvar + 1, -1);
 		val[0] = 0;
 		for (size_t j = 0; j < inputs.size(); ++j)
-			val[inputs[j] / 2] = static_cast<signed char>(
-				bit.at(input_names[j]) ? 1 : 0);
-		for (size_t j = 0; j < latches.size(); ++j)
-			val[latches[j].lit / 2] = static_cast<signed char>(
-				state[j] ? 1 : 0);
+			val[inputs[j] / 2] = bit.at(input_names[j]);
+		for (const auto& l : latches) val[l.lit / 2] = l.state;
 		std::vector<bool> outs;
 		for (size_t o : outputs) {
 			auto v = value(o, val);
 			if (!v) return std::nullopt;
 			outs.push_back(*v);
 		}
-		for (size_t j = 0; j < latches.size(); ++j) {
-			auto v = value(latches[j].next, val);
+		for (auto& l : latches) {
+			auto v = value(l.next, val);
 			if (!v) return std::nullopt;
-			state[j] = *v;
+			l.state = *v;
 		}
 		return outs;
 	}
@@ -870,36 +862,26 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 			types.emplace(name, tid);
 	}
 	// each input is drawn once a step, by name, in the order of the names
-	std::set<std::string> drawn(in_streams);
-	drawn.insert(c.input_names.begin(), c.input_names.end());
-	drawn.insert(w.input_names.begin(), w.input_names.end());
-	const std::set<std::string> written(c.output_names.begin(),
-		c.output_names.end());
-	// Each output of the formula is named exactly once by the circuit
-	// written: an output with no value leaves its clauses open, which no
-	// step would read as broken. (Bookkeeping streams, whose names start
-	// with `_`, are no outputs of the circuit written, see aiger_of: they
-	// take their values from the whole circuit, as below.)
-	{
-		std::map<std::string, size_t> named;
-		for (const auto& name : c.output_names)
-			if (!name.empty()) ++named[name];
-		for (const auto& entry : named)
-			if (entry.second > 1) return r.with_error(
-				code::solver_error,
-				"the AIGER circuit names the output "
-				+ entry.first + " more than once; nothing is written");
-		for (const auto& entry : types) {
-			const std::string& name = entry.first;
-			if (in_streams.contains(name)) continue;
-			if (name.starts_with("_")
-				|| is_reserved_stream_name(name)) continue;
-			if (!written.contains(name)) return r.with_error(
-				code::solver_error,
-				"the AIGER circuit gives no value to the "
-				"output " + name + "; nothing is written");
-		}
-	}
+	std::map<std::string, bool> bit;
+	for (const auto& name : in_streams) bit.emplace(name, false);
+	for (const auto* player : { &c, &w })
+		for (const auto& name : player->input_names) bit.emplace(name, false);
+	// A missing output leaves its clauses open on every step. Count by
+	// name so the first duplicate reported stays in lexical order. Bookkeeping
+	// streams, whose names start with `_`, are no outputs of the circuit
+	// written (aiger_of): they take their values from the whole circuit.
+	std::map<std::string, size_t> written;
+	for (const auto& name : c.output_names) ++written[name];
+	for (const auto& [name, count] : written)
+		if (!name.empty() && count > 1) return r.with_error(code::solver_error,
+			"the AIGER circuit names the output " + name
+			+ " more than once; nothing is written");
+	for (const auto& [name, type] : types)
+		if (!in_streams.contains(name) && !name.starts_with("_")
+			&& !is_reserved_stream_name(name) && !written.contains(name))
+			return r.with_error(code::solver_error,
+				"the AIGER circuit gives no value to the output " + name
+				+ "; nothing is written");
 	const int_t steps = static_cast<int_t>(ltl_self_check_steps());
 	std::mt19937 rng(0x5e1fc4ec);
 	sc::trace<node> tr;
@@ -909,28 +891,23 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 			tr.values[{ name, at }] = tau::geth(
 				one ? tau::_1(t->second) : tau::_0(t->second));
 	};
-	std::vector<bool> state_c, state_w;
-	for (const auto& l : c.latches) state_c.push_back(l.init);
-	for (const auto& l : w.latches) state_w.push_back(l.init);
 	for (int_t k = 0; k < steps; ++k) {
 		poll_limits();
-		std::map<std::string, bool> bit;
-		for (const auto& name : drawn) {
-			bit[name] = (rng() & 1) != 0;
-			put(name, k, bit[name]);
+		for (auto& [name, one] : bit) {
+			one = (rng() & 1) != 0;
+			put(name, k, one);
 		}
-		auto outs_c = c.step(bit, state_c);
-		auto outs_w = w.step(bit, state_w);
-		if (!outs_c || !outs_w) return r.with_error(code::solver_error,
-			"the AIGER circuit cannot be played: a gate reads "
-			"itself");
-		for (size_t j = 0; j < c.outputs.size(); ++j)
-			if (!in_streams.contains(c.output_names[j]))
-				put(c.output_names[j], k, (*outs_c)[j]);
-		for (size_t j = 0; j < w.outputs.size(); ++j)
-			if (!in_streams.contains(w.output_names[j])
-				&& !written.contains(w.output_names[j]))
-					put(w.output_names[j], k, (*outs_w)[j]);
+		for (auto* player : { &c, &w }) {
+			auto outs = player->step(bit);
+			if (!outs) return r.with_error(code::solver_error,
+				"the AIGER circuit cannot be played: a gate reads itself");
+			for (size_t j = 0; j < outs->size(); ++j) {
+				const auto& name = player->output_names[j];
+				if (!in_streams.contains(name)
+					&& (player == &c || !written.contains(name)))
+					put(name, k, (*outs)[j]);
+			}
+		}
 	}
 	tr.length = steps;
 	fixpoint_trace_scope no_trace(false);
