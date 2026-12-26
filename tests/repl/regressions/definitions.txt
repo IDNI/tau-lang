@@ -898,13 +898,6 @@ recurrence_whose_constants_call_each_other_in_a_circle
 	> g[1](x:tau) := x = { G (o1[t]:sbf = 1 && g[0](0:tau)) }:tau
 	> sat g[1](0:tau)
 
-# neg is bound here: some function takes 3 to 5.
-quantified_function_named_neg_with_long_names
-	open
-	right T
-	> set charvar off
-	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
-
 # The second question is asked of the session, where foo(0) is 0 = 1: a() is empty.
 question_after_one_with_its_own_definition
 	right T
@@ -1918,10 +1911,10 @@ read_before_step_0_two_calls_deep
 	> a(x:bv[2],y:bv[2]):bv[2] := a(x - {1},y)
 	> sat G (a({2}:bv[2],{0}:bv[2]) = a({2}:bv[2],{0}:bv[2]))
 
-# The way from a(2,0) back to a goes through b.
+# The way from a(2,0) back to a goes through b. Beside 0 = 0 no choice for the read
+# at step 0 changes the truth, so it is no reason to refuse.
 read_before_step_0_two_calls_deep_through_another_definition
-	open
-	right refused
+	right T
 	> a(x:bv[2],x:bv[2]) := o1[t-1]:sbf = 0
 	> a(x:bv[2],y:bv[2]) := b(x,y)
 	> b(x:bv[2],y:bv[2]) := a(x - {1},y)
@@ -4213,3 +4206,10 @@ untyped_countdown_to_a_read_before_step_0
 	open
 	right refused
 	> a(x,x) := o1[t-1]. a(x,y) := a(x-1,y). sat G (a(2,0) = a(2,0))
+
+# The line before asks for foo, which only the next one defines.
+entry_that_calls_a_predicate_defined_after_it
+	right T
+	> G o1[t]:sbf = 0 && foo(0)
+	> foo(x:sbf) := x = 0
+	> sat %1

@@ -452,14 +452,13 @@ two_statements_that_share_only_a_constant_and_agree
 	right T
 	> sat (sometimes <:b>:qlt > {0}:qlt) && (always <:b>:qlt > {-1}:qlt)
 
-# o1[t] stands outside every temporal operator; the result says what was typed.
+# o1[t] stands outside every temporal operator, for `n` as for the question after it.
 free_time_in_a_result_is_refused_as_in_its_text
-	open
 	right refused
 	right text outside a temporal operator
 	> o1[t]:sbf = 0 && G o2[t]:sbf = 0
 	> n %1
-	> sat %2
+	> sat %1
 
 free_time_beside_an_always_is_refused
 	right refused
@@ -1880,3 +1879,9 @@ reads_far_ahead_and_far_back_in_one_equation
 thirty_fixed_steps_that_each_read_an_input
 	right T
 	> sat always (([t = 0] -> o1[t]:sbf = i1[0]:sbf) && ([t = 1] -> o1[t]:sbf = i1[1]:sbf) && ([t = 2] -> o1[t]:sbf = i1[2]:sbf) && ([t = 3] -> o1[t]:sbf = i1[3]:sbf) && ([t = 4] -> o1[t]:sbf = i1[4]:sbf) && ([t = 5] -> o1[t]:sbf = i1[5]:sbf) && ([t = 6] -> o1[t]:sbf = i1[6]:sbf) && ([t = 7] -> o1[t]:sbf = i1[7]:sbf) && ([t = 8] -> o1[t]:sbf = i1[8]:sbf) && ([t = 9] -> o1[t]:sbf = i1[9]:sbf) && ([t = 10] -> o1[t]:sbf = i1[10]:sbf) && ([t = 11] -> o1[t]:sbf = i1[11]:sbf) && ([t = 12] -> o1[t]:sbf = i1[12]:sbf) && ([t = 13] -> o1[t]:sbf = i1[13]:sbf) && ([t = 14] -> o1[t]:sbf = i1[14]:sbf) && ([t = 15] -> o1[t]:sbf = i1[15]:sbf) && ([t = 16] -> o1[t]:sbf = i1[16]:sbf) && ([t = 17] -> o1[t]:sbf = i1[17]:sbf) && ([t = 18] -> o1[t]:sbf = i1[18]:sbf) && ([t = 19] -> o1[t]:sbf = i1[19]:sbf) && ([t = 20] -> o1[t]:sbf = i1[20]:sbf) && ([t = 21] -> o1[t]:sbf = i1[21]:sbf) && ([t = 22] -> o1[t]:sbf = i1[22]:sbf) && ([t = 23] -> o1[t]:sbf = i1[23]:sbf) && ([t = 24] -> o1[t]:sbf = i1[24]:sbf) && ([t = 25] -> o1[t]:sbf = i1[25]:sbf) && ([t = 26] -> o1[t]:sbf = i1[26]:sbf) && ([t = 27] -> o1[t]:sbf = i1[27]:sbf) && ([t = 28] -> o1[t]:sbf = i1[28]:sbf) && ([t = 29] -> o1[t]:sbf = i1[29]:sbf))
+
+# No run takes a specification with a quantified function: the self-check says nothing.
+self_check_of_a_function_chosen_at_each_step
+	right T
+	right no contradict
+	> sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))

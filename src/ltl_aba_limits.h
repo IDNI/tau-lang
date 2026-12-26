@@ -988,7 +988,7 @@ struct zero_open_mark {
 
 /// The marks the parse of the current command line made, in the order the
 /// pass made them; emptied before each line is read and after its commands
-/// ran (repl_evaluator::run_commands).
+/// ran (repl_evaluator::run_command).
 inline thread_local std::vector<zero_open_mark> zero_open_marks;
 
 /// The prefix of the name of a mark's stream.
