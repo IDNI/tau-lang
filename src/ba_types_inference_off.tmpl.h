@@ -103,29 +103,16 @@ bool off_has_capture(tref n) {
 	return false;
 }
 
-/// True when @p n holds an arithmetic operator or a call with arguments in
-/// term position: the terms a capture beside them makes refused.
+// A cast or bare alias alone needs typing, but can stand beside a capture.
 template <NodeType node>
-bool off_has_arith_or_call(tref n) {
+bool needs_term_types(tref n, bool beside_capture = false) {
 	using tau = tree<node>;
-	return tau::get(n).find_top([](tref x) {
+	return tau::get(n).find_top([beside_capture](tref x) {
 		const auto& t = tau::get(x);
-		const size_t nt = t.get_type();
-		return arithmetic_of<tau>(nt) != arithmetic_op::c_none
-			|| t.is(tau::bf_float_op) || t.is(tau::bf_ref);
-	}) != nullptr;
-}
-
-// A bare call that defines an alias can still turn out to be a term.
-template <NodeType node>
-bool needs_term_types(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf_cast) || t.is(tau::bf_float_op)
+		return t.is(tau::bf_float_op) || t.is(tau::bf_ref)
 			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
-			|| t.is(tau::bf_ref)
-			|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()));
+			|| (!beside_capture && (t.is(tau::bf_cast)
+				|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()))));
 	}) != nullptr;
 }
 
@@ -920,14 +907,9 @@ struct term_typer {
 		const size_t nt = in.get_type();
 		item it;
 		it.bf = bfn, it.inner = inner, it.nt = nt, it.seg = s;
-		auto is_arith = arithmetic_of<tau>(nt) != c_none;
 		// an operator typed by an earlier inference keeps its type: it
 		// was typed by the rule of the mode it was written in
-		if ((is_arith || nt == tau::bf_and || nt == tau::bf_or
-			|| nt == tau::bf_xor || nt == tau::bf_neg
-			|| nt == tau::bf_nand || nt == tau::bf_nor
-			|| nt == tau::bf_xnor || nt == tau::bf_fall
-			|| nt == tau::bf_float_op || nt == tau::bf_fex)
+		if (term_operator_nt<node>(nt)
 			&& in.get_ba_type() && !type_needs_param<node>(in.get_ba_type()))
 		{
 			it.kind = i_typed;

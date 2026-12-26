@@ -211,35 +211,41 @@ tref unwrap_to_ref(tref n) {
 	return n && tree<node>::get(n).is(tree<node>::ref) ? n : nullptr;
 }
 
-// True iff a bf under @p parent starts its own type context: the parent
-// is null or is none of the bf/bv operators, bf quantifiers and atomic
-// formulas, which type their operands through their own scope instead.
+// Whether node type @p nt is an order comparison of terms.
+template <NodeType node>
+constexpr bool is_order_comparison_nt(size_t nt) {
+	using tau = tree<node>;
+	return nt == tau::bf_lt || nt == tau::bf_nlt || nt == tau::bf_lteq
+		|| nt == tau::bf_nlteq || nt == tau::bf_gt || nt == tau::bf_ngt
+		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
+		|| nt == tau::bf_interval;
+}
+
+// These are the inner comparison nodes, including intervals and float
+// tests. is_atomic_fm instead recognizes a formula wrapper.
+template <NodeType node>
+constexpr bool inference_atom(size_t nt) {
+	using tau = tree<node>;
+	return nt == tau::bf_eq || nt == tau::bf_neq || nt == tau::bf_float_test
+		|| is_order_comparison_nt<node>(nt);
+}
+
+template <NodeType node>
+constexpr bool term_operator_nt(size_t nt) {
+	using tau = tree<node>;
+	return arithmetic_of<tau>(nt) != arithmetic_op::c_none
+		|| nt == tau::bf_and || nt == tau::bf_or || nt == tau::bf_xor
+		|| nt == tau::bf_neg || nt == tau::bf_nand || nt == tau::bf_nor
+		|| nt == tau::bf_xnor || nt == tau::bf_float_op
+		|| nt == tau::bf_fall || nt == tau::bf_fex;
+}
+
+// A parent that types its own operands opens no separate scope for them.
 template<NodeType node>
 bool is_top_level_bf(tref parent) {
-	using tau = tree<node>;
-	if (parent == nullptr) return true;
-	auto nt = tau::get(parent).get_type();
-	switch (nt) {
-		// bf logical connectives
-		case tau::bf_and: case tau::bf_or: case tau::bf_neg:
-		case tau::bf_xor:
-		// bv ops
-		case tau::bf_nor: case tau::bf_nand: case tau::bf_xnor:
-		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
-		case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
-		case tau::bf_shl: case tau::bf_min: case tau::bf_max:
-		case tau::bf_float_op:
-		// bf quantifiers
-		case tau::bf_fall: case tau::bf_fex:
-		// bf atomic formulas
-		case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
-		case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
-		case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-		case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
-			return false;
-		default:
-			return true;
-	}
+	if (!parent) return true;
+	const auto nt = tree<node>::get(parent).get_type();
+	return !term_operator_nt<node>(nt) && !inference_atom<node>(nt);
 }
 
 // Rebuilds @p n with its value retyped to @p new_type; the children are
@@ -371,16 +377,6 @@ enum class point_misuse {
 	operation, // a Boolean operator (&, |, ', ^, fex, fall)
 	order      // an order comparison of points that have no order
 };
-
-// Whether node type @p nt is an order comparison of terms.
-template <NodeType node>
-bool is_order_comparison_nt(size_t nt) {
-	using tau = tree<node>;
-	return nt == tau::bf_lt || nt == tau::bf_nlt || nt == tau::bf_lteq
-		|| nt == tau::bf_nlteq || nt == tau::bf_gt || nt == tau::bf_ngt
-		|| nt == tau::bf_gteq || nt == tau::bf_ngteq
-		|| nt == tau::bf_interval;
-}
 
 // The first part of @p n that a point type, one that is no Boolean algebra
 // (qlt, str), does not have, and what is wrong with it; nullopt when there is
@@ -1171,18 +1167,36 @@ std::variant<tref, inference_error, parse_error> update(
 					: update_tref<node>(resolver, n, types, options));
 				break;
 			}
-			case tau::bf:
-			case tau::bf_interval: case tau::bf_eq: case tau::bf_neq:
-			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
-			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
-			case tau::bf_or: case tau::bf_xor: case tau::bf_and: case tau::bf_neg:
-			case tau::bf_xnor: case tau::bf_nand: case tau::bf_nor:
-			case tau::bf_float_op: case tau::bf_fall: case tau::bf_fex:
-			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
-			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
-			case tau::bf_shl: case tau::bf_min: case tau::bf_max: {
+			case tau::bf_ref: {
 				auto nn = update_default<node>(n, changes);
+				if (!to_be_updated.contains(nt)
+					&& !to_be_updated.contains(tau::ref)) break;
+				// Only immediate operands count. Below a cast or an
+				// arithmetic operator the working type may differ.
+				using tt = tau::traverser;
+				tref ref = tau::get(nn).first();
+				size_t type = tau::get(nn).get_ba_type();
+				if (!type) type = get_effective_ba_type<node>(ref);
+				if (!type)
+					if (auto it = types.find(canonize<node>(ref)); it != types.end())
+						type = it->second;
+				trefs operands = (tt(ref) | tau::ref_args
+					|| tau::ref_arg || tau::bf).values();
+				if (tref fallback = tt(ref) | tau::fp_fallback
+					| tau::bf | tt::ref; fallback)
+						operands.push_back(fallback);
+				type = common_type(operands, type);
+				if (!type || (type == tau::get(nn).get_ba_type()
+					&& !has_ba_type<node>(ref))) break;
+				if (auto updated = tau::get_typed(tau::bf_ref,
+						untype<node>(ref), type); updated != n)
+					changes.insert_or_assign(n, updated);
+				break;
+			}
+			default: {
+				auto nn = update_default<node>(n, changes);
+				if (nt != tau::bf && !term_operator_nt<node>(nt)
+					&& !inference_atom<node>(nt)) break;
 				if (!to_be_updated.contains(tau::typeable_symbol)
 					&& !to_be_updated.contains(nt)) break;
 				const auto& op = tau::get(nn);
@@ -1220,33 +1234,6 @@ std::variant<tref, inference_error, parse_error> update(
 				}
 				break;
 			}
-			case tau::bf_ref: {
-				auto nn = update_default<node>(n, changes);
-				if (!to_be_updated.contains(nt)
-					&& !to_be_updated.contains(tau::ref)) break;
-				// Only immediate operands count. Below a cast or an
-				// arithmetic operator the working type may differ.
-				using tt = tau::traverser;
-				tref ref = tau::get(nn).first();
-				size_t type = tau::get(nn).get_ba_type();
-				if (!type) type = get_effective_ba_type<node>(ref);
-				if (!type)
-					if (auto it = types.find(canonize<node>(ref)); it != types.end())
-						type = it->second;
-				trefs operands = (tt(ref) | tau::ref_args
-					|| tau::ref_arg || tau::bf).values();
-				if (tref fallback = tt(ref) | tau::fp_fallback
-					| tau::bf | tt::ref; fallback)
-						operands.push_back(fallback);
-				type = common_type(operands, type);
-				if (!type || (type == tau::get(nn).get_ba_type()
-					&& !has_ba_type<node>(ref))) break;
-				if (auto updated = tau::get_typed(tau::bf_ref,
-						untype<node>(ref), type); updated != n)
-					changes.insert_or_assign(n, updated);
-				break;
-			}
-			default: update_default<node>(n, changes);
 		}
 
 		return !error;
@@ -3310,7 +3297,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto needs_solver = [&](tref x) {
 		if (!needs_term_types<node>(x)) return false;
 		if (!off_has_capture<node>(x)) return true;
-		if (off && off_has_arith_or_call<node>(x)) error = off_capture_refused(x);
+		if (off && needs_term_types<node>(x, true)) error = off_capture_refused(x);
 		return false;
 	};
 	// Simple atoms, terms and definition patterns open a single scope.
@@ -3640,23 +3627,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				break;
 			case tau::ref_arg:
-				if (application_args.contains(n)) break;
-				[[fallthrough]];
-				// This case only happens when we are processing a wff_ref in
-				// a formula.
-			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
-			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
-			case tau::bf_interval: {
-				if (nt != tau::ref_arg && needs_solver(n)) {
+				if (!application_args.contains(n)) open_term(n, false);
+				break;
+			default:
+				if (!inference_atom<node>(nt)) break;
+				if (needs_solver(n)) {
 					type_unit(n);
 					skip = true;
-					break;
-				}
-				open_term(n, false);
+				} else open_term(n, false);
 				break;
-			}
-			default: break;
 		}
 		if (error) {
 			if (auto e = std::get_if<inference_error>(&*error))
@@ -3836,20 +3815,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					n == declaring ? user_options : options));
 				break;
 			}
-			case tau::ref_arg:
-				if (application_args.contains(n)) break;
-				[[fallthrough]];
-				// This case only happens when we are processing a wff_ref in
-				// a formula.
-			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
-			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
-			case tau::bf_interval: {
-				if (take_update(update<node>(resolver, new_n, { tau::ref,
-						tau::ba_constant, tau::bf_t, tau::bf_f }, options))
-					&& resolver.close()) error = scope_error{n};
-				break;
-			}
 			case tau::bf: {
 				// Only standalone terms opened on entry reach here.
 				// all_types resolves each name in its innermost active scope.
@@ -3859,7 +3824,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					error = scope_error{n};
 				break;
 			}
-			default: break;
+			default: {
+				if (nt == tau::ref_arg ? application_args.contains(n)
+					: !inference_atom<node>(nt)) break;
+				if (take_update(update<node>(resolver, new_n, { tau::ref,
+						tau::ba_constant, tau::bf_t, tau::bf_f }, options))
+					&& resolver.close()) error = scope_error{n};
+				break;
+			}
 		}
 
 		// The root closes the outermost scope, whatever node it is: the
@@ -3918,19 +3890,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::ref: case tau::bf: case tau::ref_arg:
 			case tau::input_def: case tau::output_def:
 				continue;
-			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
-			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
-			case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-			case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
+			default: break;
+			}
+			if (inference_atom<node>(xt.get_type())) {
 				if (needs_term_types<node>(x) && !off_has_capture<node>(x))
 					atoms.push_back(x);
 				continue;
-			default: break;
 			}
-			trefs cs;
-			for (tref c : xt.children()) cs.push_back(c);
-			for (auto c = cs.rbegin(); c != cs.rend(); ++c)
-				todo.push_back(*c);
+			const size_t start = todo.size();
+			for (tref c : xt.children()) todo.push_back(c);
+			std::reverse(todo.begin() + static_cast<std::ptrdiff_t>(start), todo.end());
 		}
 		if (atoms.size() < 2) return;
 		// the atoms using each variable
