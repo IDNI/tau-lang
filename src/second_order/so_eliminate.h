@@ -609,49 +609,35 @@ private:
 
 	// --- bounds ---------------------------------------------------------------------------
 
-	/// The points at which one function, or several functions applied to one
-	/// tuple, are asked for their values, and the values as terms.
-	struct table {
-		std::vector<std::vector<tid>> points;
-		std::map<vid, std::vector<tid>> values; // function -> value per point
-	};
-	size_t point_index(table& tb, const std::vector<tid>& p) {
-		for (size_t i = 0; i < tb.points.size(); ++i)
-			if (tb.points[i] == p) return i;
-		tb.points.push_back(p);
-		return tb.points.size() - 1;
-	}
+	using rows = std::map<vid, std::vector<tid>>;
 	/// Fresh values for the functions fs at every point, such that they are
 	/// the values of Boolean functions; @p side collects the equation that
 	/// says so when the values are not substituted.
-	void name_values(table& tb, const vidset& fs, vids& fresh, tid& side) {
-		const size_t n = tb.points.size();
+	rows name_values(const vidset& fs, size_t n, auto at, vids& fresh, tid& side) {
+		rows values;
+		if (!n) return values;
 		std::vector<std::vector<tid>> K(n, std::vector<tid>(n, g.zero()));
-		for (size_t i = 0; i < n; ++i) {
-			K[i][i] = g.one();
-			for (size_t j = 0; j < i; ++j) {
-				const tid e = g.exponent(tb.points[i], tb.points[j]);
-				K[i][j] = K[j][i] = op.surely_zero(e) ? g.zero() : e;
-			}
+		for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < i; ++j) {
+			const tid e = g.exponent(at(i), at(j));
+			if (!op.surely_zero(e)) K[i][j] = K[j][i] = e;
 		}
 		// the size of the group of points each point can meet, step by step
 		std::vector<size_t> group(n, 0);
 		for (size_t s = 0; s < n; ++s) {
 			if (group[s]) continue;
 			std::vector<size_t> in{ s };
+			group[s] = 1;
 			for (size_t q = 0; q < in.size(); ++q)
 				for (size_t j = 0; j < n; ++j)
-					if (K[in[q]][j] != g.zero()
-						&& std::ranges::find(in, j) == in.end()) in.push_back(j);
+					if (!group[j] && K[in[q]][j] != g.zero())
+						group[j] = 1, in.push_back(j);
 			for (size_t i : in) group[i] = in.size();
 		}
 		for (vid f : fs) {
 			std::vector<tid> y;
-			for (size_t i = 0; i < n; ++i) {
-				fresh.push_back(g.fresh(g.vars[f].name));
-				y.push_back(g.var(fresh.back()));
-			}
-			std::vector<tid> val = y;
+			for (size_t i = 0; i < n; ++i)
+				y.push_back(g.var(fresh.emplace_back(g.fresh(g.vars[f].name))));
+			auto& val = values.emplace(f, y).first->second;
 			for (size_t i = 0; i < n; ++i)
 				for (size_t j = 0; j < n; ++j) {
 					if (i == j) continue;
@@ -659,8 +645,8 @@ private:
 					else if (j < i) side = g.disj(side,
 						g.conj(K[i][j], g.xr(y[i], y[j])));
 				}
-			tb.values[f] = std::move(val);
 		}
+		return values;
 	}
 
 	/// lo <= app and app & nhi = 0, for all values of V.
@@ -678,13 +664,15 @@ private:
 	};
 
 	/// Distinct applications of one function at points independent of the block.
-	table name_points(vid f, const std::vector<tid>& as, vids& front, tid& side, substitution& s) {
-		table tb;
-		if (as.empty()) return tb;
-		for (tid a : as) tb.points.push_back(g.t(a).ch);
-		name_values(tb, { f }, front, side);
-		for (size_t i = 0; i < as.size(); ++i) s.apps[as[i]] = tb.values[f][i];
-		return tb;
+	std::vector<tid> name_points(vid f, const std::vector<tid>& as,
+		vids& front, tid& side, substitution& s)
+	{
+		if (as.empty()) return {};
+		auto at = [&](size_t i) -> const auto& { return g.t(as[i]).ch; };
+		auto values = name_values({ f }, as.size(), at, front, side);
+		auto& row = values[f];
+		for (size_t i = 0; i < as.size(); ++i) s.apps[as[i]] = row[i];
+		return std::move(row);
 	}
 
 	/// Take functions in decreasing arity, checking each for a forced value first.
@@ -822,7 +810,7 @@ private:
 			if (op.meets(g.fv_t(a), in)) return std::nullopt;
 			if (std::ranges::find(as, a) == as.end()) as.push_back(a);
 		}
-		table tb;
+		std::vector<std::vector<tid>> points;
 		std::vector<size_t> where;
 		for (tid a : as) {
 			if (nested(a, F)) return std::nullopt;
@@ -832,21 +820,24 @@ private:
 				const auto pos = std::ranges::find(X, g.t(to[l]).a);
 				q[static_cast<size_t>(pos - X.begin())] = g.t(a).ch[l];
 			}
-			where.push_back(point_index(tb, q));
+			const auto i = std::ranges::find(points, q);
+			where.push_back(static_cast<size_t>(i - points.begin()));
+			if (i == points.end()) points.push_back(std::move(q));
 		}
 		tid side = g.zero();
-		if (!as.empty()) name_values(tb, G, front, side);
+		auto values = name_values(G, points.size(),
+			[&](size_t i) -> const auto& { return points[i]; }, front, side);
 		substitution s;
-		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = tb.values[g.t(as[k]).a][where[k]];
+		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = values[g.t(as[k]).a][where[k]];
 		E = op.replaced(E, s);
 		vids ys;
 		substitution top;
 		for (const auto& [h, a] : at)
 			top.apps[a] = g.var(ys.emplace_back(g.fresh(g.vars[h].name)));
-		for (size_t q = 0; q < tb.points.size(); ++q) {
+		for (size_t q = 0; q < points.size(); ++q) {
 			substitution here;
-			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = tb.points[q][l];
-			for (const auto& [h, a] : at) here.apps[a] = tb.values[h][q];
+			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = points[q][l];
+			for (const auto& [h, a] : at) here.apps[a] = values[h][q];
 			side = g.disj(side, op.replaced(E, here));
 		}
 		const fid r = op.replaced(rest, s);
@@ -907,7 +898,7 @@ private:
 		}
 		tid side = g.zero();
 		substitution s;
-		table tb = name_points(f, as, front, side, s);
+		const auto values = name_points(f, as, front, side, s);
 		if (!s.empty()) {
 			auto replace = [&](bound& b) {
 				b.lo = op.replaced(b.lo, s);
@@ -917,12 +908,12 @@ private:
 			std::ranges::for_each(images, replace);
 		}
 		if (tuple) out.push_back(eq_all(X, g.conj(whole.lo, whole.nhi)));
-		for (size_t p = 0; p < tb.points.size(); ++p) {
-			const tid y = tb.values[f][p];
+		for (size_t p = 0; p < as.size(); ++p) {
+			const tid y = values[p];
 			const bound at_p{ {}, as[p], y, g.neg(y) };
 			if (tuple) side = g.disj(side, apart(whole_at(at_p.app), at_p));
 			for (const bound& b : images) out.push_back(eq_all(b.V,
-				g.conj({ g.exponent(g.t(b.app).ch, tb.points[p]), apart(b, at_p) })));
+				g.conj({ g.exponent(g.t(b.app).ch, g.t(as[p]).ch), apart(b, at_p) })));
 		}
 		for (size_t i = 0; i < images.size(); ++i) {
 			const bound& a = images[i];
