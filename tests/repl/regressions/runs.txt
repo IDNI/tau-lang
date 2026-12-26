@@ -1002,10 +1002,10 @@ first_proper_part_of_an_interval
 	right text o1\[0\] := \[4, 8\)\n
 	> run 1 step G (o1[t]:qint != 0 && o1[t]:qint < {[0, 8)}:qint)
 
-# Of the two rows inside a, only a b' meets the complement of b.
-# It alone is a proper part of a, so no split is needed.
-whole_row_before_a_split
-	right text o1\[0\] := a b'\n
+# The equations leave all of a, and a is not less than itself: the value is a
+# without a new part, which is also in no way bound to b.
+a_new_part_is_left_out_of_a_bound
+	right text o1\[0\] := a x1'\n
 	> run 1 step G (o1[t]:sbf < {a}:sbf && o1[t]:sbf & {b'}:sbf != 0)
 
 # The same rule for an uninterpreted constant.

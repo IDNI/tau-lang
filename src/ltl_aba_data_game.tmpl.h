@@ -2619,17 +2619,15 @@ std::optional<code_window> make_code_window(
 		if (bits > max_constant_bits || bit_streams.size() > 1)
 			return fail();
 	}
-	// the conditions in the order of their printed form, which the
-	// variables of the BDD follow. For sbf a printed form follows the
-	// session, so this order is not a function of the text; it decides
-	// only the size of the BDD and the grouping of W, never a value: a
-	// run takes the least model of W (choose_constant_values).
+	// the conditions in the order of their content, which the variables of the
+	// BDD follow and with them the text of what a run chooses its constants
+	// from: so it is the same in every session (docs/design/same_answer.md)
 	if (!w.conditions.empty()) {
-		std::vector<std::pair<std::string, size_t>> named;
+		std::vector<std::pair<tref, size_t>> named;
 		for (size_t i = 0; i < w.conditions.size(); ++i)
-			named.emplace_back(tau::get(w.conditions[i]->get()).to_str(), i);
-		std::ranges::stable_sort(named, {},
-			&std::pair<std::string, size_t>::first);
+			named.emplace_back(w.conditions[i]->get(), i);
+		std::ranges::sort(named, [](const auto& a, const auto& b) {
+			return tau::subtree_less(a.first, b.first); });
 		std::vector<size_t> rank(named.size());
 		std::vector<htref> sorted;
 		for (size_t i = 0; i < named.size(); ++i) {

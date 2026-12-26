@@ -3340,7 +3340,7 @@ outputs of a step and for the uninterpreted constants of a run alike:
   the nearest to 0: between 0 and 1 it is 1/2.
 * Where a Boolean algebra has no least value left, as for `o1[t]:sbf != 0`, it is 1
   if 1 leaves an answer. What is left then, such as `o1[t]:sbf != 0 && o1[t]:sbf != 1`,
-  takes the first value in the order given for constants (see
+  is chosen as for constants (see
   [Uninterpreted constants](#uninterpreted-constants)).
 * Strings have [a rule of their own](docs/design/strings.md). The update stream `u`
   takes the greatest value that its rules leave, and `F`, no update, at a step where
@@ -5814,20 +5814,14 @@ blocks of the specification in them: `run` of a specification with
 `{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the first number that is left,
 `{ 1 }:bv[8]`. Over `sbf` and `tau`, whose values have no order
 of their own, a constant takes its type's zero when the conditions allow
-it, else the least value they allow, and where none is the least, 1 when they
-allow it: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and so does
-the same block over `sbf`. What is left then takes a value made of a new atom alone
-where one is allowed: `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
-`<:c> := { x1' }:sbf`. Otherwise the atoms of the conditions make the value: with
-`<:c> & {a}:sbf = 0` in place of `<:c> != {a}:sbf` it is
-`{ a' }:sbf`. Those atoms (for `sbf` the variables of the constants; for a type whose
-constants have none, such as `tau`, the constants themselves)
-cut the values into the rows of a truth table, the row where all of them are 1 first, and a
-value that leaves out the first row where two values differ comes first.
-Over `sbf` this is the canonical order of its values. When no value made of
-those rows is allowed, each row is cut in two by a new atom.
-The search reads the rows a block at a time and has no cap on the
-atoms: the command's time and memory limits bound it. A run reads its inputs
+it, else the least value where there is one, else the greatest that their equations
+leave: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and with
+`<:c> & {a}:sbf = 0` beside it, `{ a' }:sbf`. Where that is not allowed, a new part of what
+the equations leave free is taken out of it, and then taken alone:
+`<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
+`<:c> := { x1' }:sbf`. Otherwise it is a value that Tau's solver finds. Which one that
+is follows from the conditions as they are written, so it is the same in every run, and
+means nothing else. A run reads its inputs
 and updates at the values
 it has chosen, each constant of the specification at its value, one that
 no part of it constrains at its type's default. A constant that only the

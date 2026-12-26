@@ -2430,23 +2430,11 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 //   cell gives the condition the same truth, and the first cell's point,
 //   simplest first, with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
-// - sbf, tau and every other type, which have no order of their values:
-//   the least value where there is one, else 1, else, of a type whose
-//   constants have atoms, the first value that is made of a new atom alone,
-//   else the first value in a fixed order that reads only the condition. The atoms
-//   of the type's constants in it (sbf: their variables), else those constants,
-//   sorted by their printed form, cut the type into rows (minterms), and
-//   the values are ordered as their rows are read, first atom first, its
-//   positive side first, a row left out before it is taken in. That order
-//   extends the Boolean order, and over sbf's atoms it is the canonical
-//   order of sbf values (sbf_canonical_compare). The first union of rows
-//   that meets @p cond is taken; when none meets it, the rows are cut in
-//   two by a splitter of each, and the first union of the cut rows is
-//   taken. The rows are searched lazily, a block at a time, with no cap
-//   on the atoms: the command's time and memory limits bound the work.
-//   A value the solver gives is taken only when @p cond leaves no other, or, of
-//   these types, when it lies below all others; where the search does not decide
-//   and neither holds, the choice is refused.
+// - sbf, tau and every other type, which have no order of their values: the least
+//   value, where the equations give it or the solver meets it; else the greatest
+//   that the equations leave, 1 where they ask nothing; else that without a part of
+//   what they leave free, or the least with that part; else the value the solver gives,
+//   which follows from the condition alone (docs/design/same_answer.md)
 // One that @p cond does not read takes the type's zero ({0} of a dense
 // order). No form a session prints or orders decides a value. Where
 // Tau cannot decide whether a value meets @p cond, the choice is refused
@@ -2557,300 +2545,93 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				"chosen from");
 		}
 	}
-	// The least value of a constant of a type with no order of its own
-	// (sbf, tau) is read over the generators of its type in cur: the atoms
-	// of the type's constants there (pack_constant_atoms: sbf's variables),
-	// else the constants themselves, sorted by their printed form, so that
-	// they depend on cur alone, never on what the session saw before.
-	// Their rows (minterms) are read first generator first, its positive
-	// side first. There is no cap on the generators: the search below
-	// reads the rows lazily, a block of rows at a time, and polls the
-	// command's limits (check_limits), which bound its work.
 	auto reduce = [&](tref t) -> tref {
 		auto red = bf_reduce_canonical<node>()(t);
 		if (red.has_value()) return red.value();
 		closed_why.append(std::move(red).report());
 		return nullptr;
 	};
-	// whether the generators are atoms, and not whole constants
-	bool atoms_alone = true;
-	auto generators = [&](size_t tid) {
-		trefs gs;
-		atoms_alone = true;
-		auto add_gen = [&](tref g) {
-			if (std::ranges::none_of(gs, [&](tref o) {
-				return tau::subtree_equals(o, g); })) gs.push_back(g);
-		};
-		for (tref k : tau::get(cur).select_all([&](tref n) {
-			const auto& t = tau::get(n);
-			if (!t.is(tau::bf) || !t.has_child()) return false;
-			const auto& v = tau::get(tau::trim(n));
-			return v.is_ba_constant() && v.get_ba_type() == tid; }))
-		{
-			if (auto atoms = pack_constant_atoms<node>(tid, k))
-				for (tref a : *atoms) add_gen(a);
-			else add_gen(k), atoms_alone = false;
-		}
-		return atomless_stable_sort<node>(std::move(gs));
-	};
-	// A block of rows: the conjunction p of literals of the first j
-	// generators, which holds the rows that extend it. The blocks of the
-	// generators' tree, read left (positive) child first, hold the rows in
-	// their order, each block a run of consecutive rows.
-	using block = std::pair<tref, size_t>;
-	// The first value of c, in the lexicographic order of the rows of
-	// @p gs (a row left out before it is taken in), that is a union of
-	// rows and meets cur; nullptr when no union of the rows meets cur;
-	// nullopt when a question is undecided or a value does not reduce.
-	// The order extends the Boolean order, so a least value is the first;
-	// over sbf's atoms it is the canonical order of sbf values
-	// (sbf_canonical_compare).
-	//
-	// A depth-first search over the blocks in their order, with
-	// backtracking. A block is left out first (c & p = 0) when cur, with
-	// the blocks decided before it, stays satisfiable without it; when
-	// that branch has no completion, the block is taken in: a row (j =
-	// gs.size()) as a whole (c' & p = 0), a larger block as not empty
-	// (c & p != 0) and cut in two by its next generator, whose halves are
-	// read in turn. The first branch that decides every block is the
-	// least: the branches are tried in the lexicographic order of the
-	// rows' choices (a block left out is the least choice of its rows; of
-	// the others, those that leave out its left half come first), and a
-	// branch is cut only when no value at all, a union of rows or not,
-	// meets cur with its choices, so no union is lost. When every block
-	// is decided, c is that union (the blocks cover 1), and the value
-	// meets cur, which the satisfiability of each choice kept. Each
-	// branch builds only its own blocks, never the whole set of rows.
-	// Only the rows between the two values of @p range are searched: what lies in
-	// the first is in c, and what lies outside the second is not.
-	// With @p only_row the lower bound is 0 and has already failed.
-	// Record the upper bound there if no generator cuts it.
-	auto least_union = [&](tref c, const trefs& gs,
-		const std::pair<tref, tref>& range, tref* only_row = nullptr)
-		-> std::optional<tref>
-	{
-		const size_t n = gs.size();
-		auto off = [&](tref m) {
-			return tau::build_bf_eq_0(tau::build_bf_and(c, m)); };
-		auto on = [&](tref m) {
-			return tau::build_bf_eq_0(tau::build_bf_and(
-				tau::build_bf_neg(c), m)); };
-		tref fixed = cur;
-		tref v = range.first;
-		std::vector<block> pending{ { tau::build_bf_and(range.second,
-			tau::build_bf_neg(range.first)), 0 } };
-		// a block left out, to be taken in when that has no completion
-		struct choice {
-			tref fixed, v;
-			std::vector<block> pending;
-			tref p;
-			size_t j;
-		};
-		std::vector<choice> trail;
-		// takes the block p of depth j in; false when no value meets cur
-		// so, nullopt when that is undecided
-		auto take_in = [&](tref p, size_t j) -> std::optional<bool> {
-			const bool whole = only_row && j == 0;
-			// a generator that does not cut the block has no halves
-			for (; j < n; ++j) {
-				if (tau::subtree_equals(p, gs[j])) continue;
-				tref half = reduce(tau::build_bf_and(p, gs[j]));
-				if (!half) return std::nullopt;
-				if (!tau::get(half).equals_0()
-					&& !tau::subtree_equals(half, p)) break;
-			}
-			if (j == n) {
-				if (whole) *only_row = p;
-				tref taken = whole ? with(fixed, c, p)
-					: tau::build_wff_and(fixed, on(p));
-				auto ok = sat(taken);
-				if (ok && *ok) {
-					fixed = taken;
-					v = tau::build_bf_or(v, p);
-				}
-				return ok;
-			}
-			// A block that every value meeting cur with the choices
-			// holds whole (c' & p != 0 unsatisfiable) is taken in whole,
-			// uncut: cut, no nonzero half of it could be left out, each
-			// would be taken in, and so every row of it, with no choice
-			// left to come back to; the value and the choices to come
-			// back to are the same, with fewer questions.
-			auto part = sat(tau::build_wff_and(fixed, tau::build_bf_neq_0(
-				tau::build_bf_and(tau::build_bf_neg(c), p))));
-			if (part && !*part) {
-				v = tau::build_bf_or(v, p);
-				return true;
-			}
-			tref some = tau::build_wff_and(fixed, tau::build_bf_neq_0(
-				tau::build_bf_and(c, p)));
-			auto ok = sat(some);
-			if (ok && *ok) {
-				fixed = some;
-				// the right half after the left one
-				pending.emplace_back(tau::build_bf_and(p,
-					tau::build_bf_neg(gs[j])), j + 1);
-				pending.emplace_back(tau::build_bf_and(p, gs[j]), j + 1);
-			}
-			return ok;
-		};
-		for (;;) {
-			check_limits();
-			if (pending.empty()) {
-				if (tref reduced = reduce(v)) return reduced;
-				return std::nullopt;
-			}
-			auto [b, j] = pending.back();
-			pending.pop_back();
-			tref p = reduce(b);
-			if (!p) return std::nullopt;
-			if (tau::get(p).equals_0()) continue;
-			// Leaving out the whole range would give 0, already tried.
-			if (!only_row || j != 0) {
-				tref left_out = tau::build_wff_and(fixed, off(p));
-				auto ok = sat(left_out);
-				if (!ok) return std::nullopt;
-				if (*ok) {
-					trail.push_back({ fixed, v, pending, p, j });
-					fixed = left_out;
-					continue;
-				}
-			}
-			auto in = take_in(p, j);
-			if (!in) return std::nullopt;
-			// no value takes the block in either: back to the last block
-			// left out, which is then taken in
-			while (!*in) {
-				check_limits();
-				if (trail.empty()) return std::optional<tref>(nullptr);
-				choice back = std::move(trail.back());
-				trail.pop_back();
-				fixed = back.fixed;
-				v = back.v;
-				pending = std::move(back.pending);
-				in = take_in(back.p, back.j);
-				if (!in) return std::nullopt;
-			}
-		}
-	};
-	// An atom that is none of @p gs: with it as one more generator every row of
-	// theirs is cut in two. nullptr where the type gives none.
-	auto new_atom = [&](const trefs& gs, size_t tid) -> tref {
-		tref row = tau::_1(tid);
-		for (tref g : gs) row = tau::build_bf_and(row, g);
-		row = reduce(row);
-		if (!row) return nullptr;
-		tref part = nullptr;
-		if (tau::get(row).equals_1())
-			part = node::ba::splitter_one(get_ba_type_tree<node>(tid));
-		else {
-			auto sp = atomless_bad_splitter<node>(row);
-			if (!sp.has_value()) {
-				closed_why.append(std::move(sp).report());
-				return nullptr;
-			}
-			part = sp.value();
-		}
-		if (const auto atoms = part ? pack_constant_atoms<node>(tid, part)
-			: std::nullopt) for (tref a : *atoms)
-				if (std::ranges::none_of(gs, [&](tref g) {
-					return tau::subtree_equals(a, g); })) return a;
-		return nullptr;
-	};
-	// A splitter of each row of @p gs, joined: with it as one more
-	// generator, every row is cut in two, and in an atomless type some
-	// union of the cut rows meets a satisfiable cur (a value meets cur as
-	// each value of the same part, empty, whole or cut, of each row does).
-	// The rows are read in their order, a block that reduces to 0 not cut
-	// further, and those outside @p within are left as they are. nullptr when a
-	// row has no splitter or does not reduce.
-	auto splitter_of_rows = [&](const trefs& gs, size_t tid, tref within) -> tref {
-		tref s = tau::_0(tid);
-		std::vector<block> pending{ { within, 0 } };
-		while (!pending.empty()) {
-			check_limits();
-			auto [b, j] = pending.back();
-			pending.pop_back();
-			tref m = reduce(b);
-			if (!m) return nullptr;
-			if (tau::get(m).equals_0()) continue;
-			if (j < gs.size()) {
-				pending.emplace_back(tau::build_bf_and(m,
-					tau::build_bf_neg(gs[j])), j + 1);
-				pending.emplace_back(tau::build_bf_and(m, gs[j]), j + 1);
-				continue;
-			}
-			tref x = nullptr;
-			if (tau::get(m).equals_1())
-				x = node::ba::splitter_one(get_ba_type_tree<node>(tid));
-			else {
-				auto sp = atomless_bad_splitter<node>(m);
-				if (!sp.has_value()) {
-					closed_why.append(std::move(sp).report());
-					return nullptr;
-				}
-				x = sp.value();
-			}
-			if (!x) return nullptr;
-			s = tau::build_bf_or(s, x);
-		}
-		return reduce(s);
-	};
-	// Under Boolean operators alone, with only constants beside c when unary.
-	auto boolean_in = [&](auto&& self, tref n, tref c, bool unary) -> bool {
-		if (tau::subtree_equals(n, c) || (!unary && !present(n, c))) return true;
+	// Under Boolean operators alone.
+	auto boolean_in = [&](auto&& self, tref n, tref c) -> bool {
+		if (tau::subtree_equals(n, c) || !present(n, c)) return true;
 		const auto& t = tau::get(n);
-		if (t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant))
-			return t.get_ba_type() == tau::get(c).get_ba_type();
 		return (t.child_is(tau::bf_and) || t.child_is(tau::bf_or)
 				|| t.child_is(tau::bf_xor) || t.child_is(tau::bf_neg)
 				|| t.child_is(tau::bf_parenthesis))
 			&& std::ranges::all_of(t[0].get_children(), [&](tref x) {
-				return self(self, x, c, unary); });
+				return self(self, x, c); });
 	};
-	// The least and the greatest value that the equations of cur leave c where they
-	// read nothing else: s(c) = 0 holds exactly from s(0) up to s(1)'. A union is 0
-	// where each of its parts is.
-	auto range_of = [&](tref c, size_t tid, bool& unary) -> std::pair<tref, tref> {
-		tref low = tau::_0(tid), out = tau::_0(tid);
-		trefs parts, sides;
-		gather_top_conjuncts<node>(cur, parts);
-		for (tref p : parts) {
-			const auto& t = tau::get(p);
-			const bool eq = t.child_is(tau::bf_eq);
-			if ((!eq && !unary) || !present(p, c)) continue;
-			unary = unary && (eq || t.child_is(tau::bf_neq))
-				&& boolean_in(boolean_in, t[0].first(), c, true)
-				&& boolean_in(boolean_in, t[0].second(), c, true);
-			if (!eq) continue;
-			if (!t[0][1].equals_0()) sides.push_back(tau::build_bf_xor(
-				t[0].first(), t[0].second()));
-			else for (tref x : get_leaves<node>(t[0].first(), tau::bf_or))
-				sides.push_back(x);
-		}
-		for (tref side : sides) {
-			if (!present(side, c)
-				|| (!unary && !boolean_in(boolean_in, side, c, false))) continue;
-			const tref at_0 = reduce(with(side, c, tau::_0(tid)));
-			const tref at_1 = reduce(with(side, c, tau::_1(tid)));
-			// one that reads another value still open gives no bound yet
-			if (!at_0 || !at_1 || std::ranges::any_of(trefs{ at_0, at_1 },
-				[](tref x) { return tau::get(x).find_top([](tref n) {
-					return is<node, tau::variable>(n)
-						|| is_uconst<node>(n); }) != nullptr; }))
+	// What the equations ask in each side of the disjunctions of @p fm: the least value
+	// that c can take there, and what lies outside of every one. s(c) = 0 holds from
+	// s(0) up to s(1)', a union is 0 where each of its parts is, and a conjunction asks
+	// for both joins. An equation that reads another value still open gives no bound yet.
+	// @p alone turns false where c stands in anything but equations and their negations
+	// over constants: where it stays true in an atomless algebra, a least value is one
+	// of these.
+	using interval = std::array<tref, 2>;
+	auto intervals = [&](auto&& self, tref fm, tref c, bool& alone)
+		-> std::vector<interval>
+	{
+		const size_t tid = tau::get(c).get_ba_type();
+		const auto& t = tau::get(fm);
+		interval found{ tau::_0(tid), tau::_0(tid) };
+		if (!present(fm, c)) return { found };
+		auto join = [&](tref& x, tref y) {
+			if (tref z = reduce(tau::build_bf_or(x, y))) x = z; };
+		const bool any = t.child_is(tau::wff_or);
+		if (any || t.child_is(tau::wff_and)) {
+			std::vector<interval> out;
+			for (tref part : get_leaves<node>(fm, any ? tau::wff_or
+				: tau::wff_and))
 			{
-				unary = false;
-				continue;
+				if (!any && !present(part, c)) continue;
+				std::vector<interval> both;
+				for (const interval& b : self(self, part, c, alone)) {
+					if (any || out.empty()) { both.push_back(b); continue; }
+					for (interval a : out) {
+						for (size_t i : { 0u, 1u }) join(a[i], b[i]);
+						both.push_back(a);
+					}
+				}
+				if (!any) out.clear();
+				for (const interval& x : both)
+					if (std::ranges::none_of(out, [&](const interval& y) {
+						return tau::subtree_equals(x[0], y[0])
+							&& tau::subtree_equals(x[1], y[1]); }))
+								out.push_back(x);
 			}
-			low = tau::build_bf_or(low, at_0);
-			out = tau::build_bf_or(out, at_1);
+			return out;
 		}
-		low = reduce(low), out = reduce(tau::build_bf_neg(out));
-		if (!low || !out) {
-			unary = false;
-			return { tau::_0(tid), tau::_1(tid) };
+		const bool eq = t.child_is(tau::bf_eq);
+		alone = alone && (eq || t.child_is(tau::bf_neq))
+			&& boolean_in(boolean_in, t[0].first(), c)
+			&& boolean_in(boolean_in, t[0].second(), c)
+			&& std::ranges::all_of(t.select_top([](tref n) {
+				return is<node, tau::variable>(n) || is_uconst<node>(n); }),
+				[&](tref n) { return contains<node>(c, n); });
+		if (eq) for (tref side : t[0][1].equals_0()
+			? get_leaves<node>(t[0].first(), tau::bf_or)
+			: trefs{ tau::build_bf_xor(t[0].first(), t[0].second()) })
+		{
+			if (!present(side, c) || !boolean_in(boolean_in, side, c)) continue;
+			for (size_t i : { 0u, 1u }) {
+				const tref at = reduce(with(side, c,
+					i ? tau::_1(tid) : tau::_0(tid)));
+				if (at && !tau::get(at).find_top([](tref n) {
+					return is<node, tau::variable>(n)
+						|| is_uconst<node>(n); })) join(found[i], at);
+			}
 		}
-		return { low, out };
+		return { found };
+	};
+	// A part of @p x that is neither 0 nor all of it, where its type gives one.
+	auto part_of = [&](tref x) -> tref {
+		if (tau::get(x).equals_1()) return node::ba::splitter_one(
+			get_ba_type_tree<node>(tau::get(x).get_ba_type()));
+		auto part = atomless_bad_splitter<node>(x);
+		if (part.has_value()) return part.value();
+		closed_why.append(std::move(part).report());
+		return nullptr;
 	};
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
@@ -2903,135 +2684,85 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 		} else {
 			const bool number = pack_type_has_arith_ops<node>(tid)
 				&& pack_modular_width<node>(tid);
-			// A value the solver gives is taken when cur leaves c no
-			// other, or, of a type with no order of its own, none that it
-			// does not lie below. Otherwise it is the nearest number, or
-			// the first value of the order of the rows
-			// of the generators that is a union of rows and meets cur; when
-			// no union meets it, the first over the rows cut in two by a
-			// splitter of each. Any other value the solver gives is never
-			// taken. cur is satisfiable (checked above, and kept so by each
-			// value taken), so a solver that gives no value of c gave up:
-			// its own error is passed on, never as a refutation (a model
-			// without c is an internal error, solved_value).
-			report why;
-			// bounds that are one value leave no other, and need no solver
-			bool unary = !number && pack_type_is_atomless<node>(tid);
-			const auto range = number ? std::pair<tref, tref>{}
-				: range_of(c, tid, unary);
-			const bool fixed = range.first
-				&& tau::subtree_equals(range.first, range.second);
-			// In an atomless algebra the infimum of a satisfiable unary
-			// conjunction is the lower bound of its equations. Here 0 failed.
-			const bool no_least = unary && zero && tau::get(zero).equals_0()
-				&& tau::get(range.first).equals_0();
-			// Where no least value exists, 1 comes before every proper
-			// union of rows. It is itself a union of whole rows.
-			if (no_least && tau::get(range.second).equals_1()) {
-				const tref one = tau::_1(tid);
-				const auto ok = accepts(one);
-				if (!ok) return undecided(c);
-				if (*ok) value = one;
+			// whether cur accepts x, 0 and a value that does not reduce aside
+			auto takes = [&](tref x) -> std::optional<bool> {
+				if (!x || tau::get(x).equals_0()) return false;
+				const auto ok = accepts(x);
+				if (ok && *ok) value = x;
+				return ok;
+			};
+			std::vector<interval> sides;
+			bool alone = pack_type_is_atomless<node>(tid);
+			if (!number) {
+				sides = intervals(intervals, cur, c, alone);
+				trefs met;
+				for (const interval& x : sides) {
+					const auto ok = takes(x[0]);
+					if (!ok) return undecided(c);
+					if (*ok) met.push_back(x[0]);
+				}
+				value = nullptr;
+				// the one below the others, where no value is left beside those
+				// above it
+				const auto least = std::ranges::find_if(met, [&](tref x) {
+					return std::ranges::all_of(met, [&](tref y) {
+						tref out = reduce(tau::build_bf_and(x,
+							tau::build_bf_neg(y)));
+						return out && tau::get(out).equals_0(); }); });
+				if (least != met.end()) {
+					const auto other = sides.size() == 1
+						? std::optional<bool>{ false }
+						: sat(tau::build_wff_and(cur, tau::build_wff_neg(
+							build_bf_lteq<node>(*least, c))));
+					if (!other) return undecided(c);
+					if (!*other) value = *least;
+				}
 			}
-			tref only_row = nullptr;
-			tref v = value ? value : fixed ? range.first
-				: no_least ? nullptr : solved_value(cur, c, why);
-			std::optional<bool> other = false;
-			if (v && !value && !fixed) other = sat(tau::build_wff_and(cur, number
+			// cur is satisfiable (checked above, and kept so by each value
+			// taken), so a solver that gives no value of c gave up: its own
+			// error is passed on, never as a refutation.
+			report why;
+			tref v = value || alone ? nullptr : solved_value(cur, c, why);
+			// v where cur leaves no other value, or none it does not lie below
+			if (v) if (const auto other = sat(tau::build_wff_and(cur, number
 				? tau::build_bf_neq(c, v)
 				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
-			if (v && other && !*other) value = v;
-			else if (number) {
+				other && !*other) value = v;
+			if (!value && !number) {
+				// in each side what is not outside, then without a part of what
+				// is free there, then with that part alone
+				for (size_t i = 0; i < sides.size() && !value; ++i) {
+					const auto& [low, out] = sides[i];
+					const tref up = reduce(tau::build_bf_neg(out)),
+						free = up ? reduce(tau::build_bf_and(up,
+							tau::build_bf_neg(low))) : nullptr;
+					tref part = nullptr;
+					for (size_t k : { 0u, 1u, 2u }) {
+						if (k == 1 && !(part = free
+							&& !tau::get(free).equals_0()
+								? part_of(free) : nullptr)) break;
+						const auto ok = takes(!k ? up : reduce(k == 1
+							? tau::build_bf_and(up, tau::build_bf_neg(part))
+							: tau::build_bf_or(low, part)));
+						if (!ok) return undecided(c);
+						if (*ok) break;
+					}
+				}
+				if (!value && !takes(v ? v : solved_value(cur, c, why)))
+					return undecided(c);
+			}
+			if (!value && number) {
 				value = nearest_number<node>(cur, c, sat);
 				if (!value) return undecided(c);
 			}
-			else if (const trefs gs = generators(tid);
-				const std::optional<tref> least = least_union(c, gs, range,
-					no_least ? &only_row : nullptr))
-			{
-				value = no_least ? nullptr : *least;
-				// the first union is the least value where there is one
-				const tref one = tau::_1(tid);
-				// Without a union of whole rows, 1 is ruled out too.
-				if (value && !tau::get(value).equals_1()) {
-					const auto above = sat(tau::build_wff_and(cur,
-						tau::build_wff_neg(build_bf_lteq<node>(value, c))));
-					if (!above) return undecided(c);
-					if (*above) {
-						const auto ok = accepts(one);
-						if (!ok) return undecided(c);
-						value = *ok ? one : nullptr;
-					}
-				}
-				if (!value) {
-					// The first union of the rows of @p names cut in two each,
-					// so that values between them are let in, where no
-					// union of the rows themselves, @p first, meets cur;
-					// nullptr for none
-					auto over = [&](const trefs& names, tref first,
-						const std::pair<tref, tref>& range, tref row)
-						-> std::optional<tref>
-					{
-						if (first) return first;
-						// without a constant in cur nothing tells yet
-						// whether those of the type have atoms
-						tref sp = atoms_alone ? new_atom(names, tid) : nullptr;
-						if (!sp) sp = row ? splitter_of_rows({}, tid, row)
-							: splitter_of_rows(names, tid, range.second);
-						if (!sp) return std::nullopt;
-						// Every proper nonzero part of the only row meets
-						// the same unary tests. Leave out its positive half.
-						if (row) {
-							tref part = reduce(tau::build_bf_and(row,
-								tau::build_bf_neg(sp)));
-							if (!part) return std::nullopt;
-							return part;
-						}
-						trefs cut = names;
-						cut.push_back(sp);
-						return least_union(c, cut, range);
-					};
-					// A value that needs no name of the condition is made
-					// without them, so one that says nothing changes nothing.
-					// Neither a fresh atom nor its complement fits
-					// strictly inside one row of the named atoms.
-					std::optional<tref> found = nullptr;
-					if (atoms_alone && !only_row && (!gs.empty()
-						|| !tau::get(range.first).equals_0()
-						|| !tau::get(range.second).equals_1()))
-					{
-						const std::pair all{ tau::_0(tid), tau::_1(tid) };
-						// The unions over no names are 0 and 1. Both failed.
-						found = over({}, nullptr, all, nullptr);
-					}
-					if (found && !*found) found = over(gs, *least, range, only_row);
-					if (!found) return undecided(c);
-					value = *found;
-				}
-				// some union of the cut rows meets the satisfiable cur
-				// (splitter_of_rows): none is a state the steps above
-				// rule out
-				if (!value) {
-					r.append(std::move(why));
-					return r.with_error(code::internal_error, "no "
-						"value in the order of the values of " + what
-						+ " meets the condition it is chosen from, which "
-						"some value meets",
-						{{label::value, shown_name(c)}});
-				}
-			} else {
-				// the search did not decide, and no value is known to be
-				// the least
-				if (v || no_least) return undecided(c);
+			if (!value) {
 				demote_errors_with_code(why, code::unsat);
 				const code failed = last_error_code(why)
 					.value_or(code::solver_error);
 				r.append(std::move(why));
 				return r.with_error(failed, "Tau's solver gives no value "
 					"of " + what + " for the condition it is chosen from, "
-					"which some value meets, and the first such value "
-					"could not be decided",
-					{{label::value, shown_name(c)}});
+					"which some value meets", {{label::value, shown_name(c)}});
 			}
 		}
 		// Every branch above takes a value that keeps cur satisfiable: one
