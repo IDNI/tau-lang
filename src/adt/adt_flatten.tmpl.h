@@ -522,7 +522,6 @@ tref adt_scalar_variable(tref v, const adt_resolution<node>& res,
 // The refusal of a tuple that is an operand, or stands where a value does.
 template <NodeType node>
 result<tref> adt_tuple_out_of_place(tref n) {
-	using tau = tree<node>;
 	return result<tref>{}.with_error(code::type_error,
 		"tuple-typed term used outside an equality or quantifier context: "
 		"no operation takes tuples, only = and !=, a function and "
