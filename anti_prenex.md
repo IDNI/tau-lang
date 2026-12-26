@@ -2134,7 +2134,8 @@ unequal until `y := a` turns `f` into `a`.
   Content order (§1) decides among the candidates free to come next, and
   among those on a cycle, which no order satisfies. A positive equation
   the stage reads without its being a candidate defines nothing and is
-  placed by what it reads.
+  placed by what it reads. An order at an end of its type, `s < 1` or
+  `¬(s < ⊤)`, is read as the equation BOUNDARY makes of it (§3).
   WHY: a pin is judged when it joins — by the width guard, by the cap —
   against the witnesses as they stand then. Met after what it reads, a
   witness is as resolved as it will get, a constant where the chain is

@@ -1241,10 +1241,28 @@ private:
 		m.kind = frame_top;
 		markers.push_back(m);
 		trefs eqs;
+		// An order at an end of its type, `s < 1` or `¬(s < ⊤)`, says what
+		// `s` is: it is read here as the equation SIMPLIFY_ATOM makes of it
+		// (BOUNDARY). Left to the traversal it would become one only after
+		// the other members were rewritten, and pin nothing in this pass.
+		std::vector<std::pair<tref, tref>> ends;
 		for (tref l : leaves) {
-			if (is_positive_equation<node>(l)) eqs.push_back(l);
-			else if (is_child<node>(l, tau::wff_or)
+			if (is_positive_equation<node>(l)) {
+				eqs.push_back(l);
+				continue;
+			}
+			if (is_child<node>(l, tau::wff_or)
 				|| is_child_quantifier<node>(l)) may_expose = true;
+			const tref a = terms_detail::unwrap_neg<node>(l).first;
+			if (!is_child<node>(a, tau::bf_lt)
+				|| !(literal_key_detail::is_constant_side<node>(
+						tau::get(a)[0].first())
+					|| literal_key_detail::is_constant_side<node>(
+						tau::get(a)[0].second()))) continue;
+			const tref e = simplify_atom<node>(l, rg);
+			if (!is_positive_equation<node>(e)) continue;
+			eqs.push_back(e);
+			ends.emplace_back(l, e);
 		}
 		// --- stage 1 -----------------------------------------------
 		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
@@ -1311,6 +1329,8 @@ private:
 				? rewrite_atom(ml.first, *ml.own + 1)
 				: rewrite_atom(e));
 		}
+		for (const auto& [l, e] : ends)
+			frames.back().pending.emplace(l, frames.back().pending.at(e));
 		frames.back().own_noted = markers.back().noted.size();
 		return n;
 	}
