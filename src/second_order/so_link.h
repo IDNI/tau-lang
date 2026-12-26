@@ -109,6 +109,12 @@ tref as_calls(tref n);
 template <NodeType node>
 tref as_applications(tref n);
 
+/// @p n with each quantifier over a function that stands around a temporal
+/// operator written over the values of the function. They are elements of the
+/// algebra, held across steps. The binders it adds have no canonical number yet.
+template <NodeType node>
+tref functions_over_time_as_elements(tref n);
+
 /// The arguments of the call or application @p n, each a `bf`; for an
 /// application the first is the function.
 template <NodeType node>

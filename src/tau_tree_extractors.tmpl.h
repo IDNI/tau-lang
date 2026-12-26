@@ -2685,6 +2685,10 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 	if (!fm || !tau::get(fm).find_top(is_temporal_quantifier<node>)
 		|| !tau::get(fm).find_top(is_quantifier_over_time<node>))
 		return fm;
+	// The body of a definition can have brought the operator under the
+	// quantifier of a function, after typing.
+	if (tref n = second_order::functions_over_time_as_elements<node>(fm);
+		n != fm) fm = canonize_quantifier_ids<node>(n);
 	// nt is the node type of the quantifier, wff_all or wff_ex
 	std::function<tref(size_t, tref, tref)> push =
 		[&](size_t nt, tref var, tref body) -> tref

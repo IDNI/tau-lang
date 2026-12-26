@@ -1021,6 +1021,60 @@ transformation_chosen_at_each_step
 	right T
 	> sat (always ex f:bf<bv[1]>[1->2] f(0) = (o1[t]:bv[1], o2[t]:bv[1])) && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 1
 
+# A function chosen once for all steps, and its values given to a definition. The
+# complement takes 0 to 1 and 1 to 0; no constant function does.
+values_of_a_function_for_all_steps_given_to_a_definition
+	right T
+	> sat { q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). (ex f:bf<bv[1]>[1->1] q(f(0), f(1))) && o1[0] = 0 && o1[1] = 1 && o1[2] = 0. }:tau != 0
+
+# Each step can be the complement of the one before, so not every function is missed.
+values_of_every_function_for_all_steps_given_to_a_definition
+	right F
+	> sat { r(a:bv[1], b:bv[1]) := sometimes ([t > 0] && o1[t] != (b & o1[t-1]) | (a & o1[t-1]')). (all f:bf<bv[1]>[1->1] r(f(0), f(1))) && always ([t > 0] -> o1[t] != o1[t-1]). }:tau != 0
+
+# 0 comes before 1 and later before 0, and a function has one value at 0.
+values_of_a_function_for_all_steps_are_one_at_each_point
+	right F
+	> sat { q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). (ex f:bf<bv[1]>[1->1] q(f(0), f(1))) && o1[0] = 0 && o1[1] = 1 && o1[2] = 0 && o1[3] = 0. }:tau != 0
+
+values_of_a_function_over_sbf_for_all_steps_given_to_a_definition
+	right T
+	> sat { q(a:sbf, b:sbf) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). (ex f:bf<sbf>[1->1] q(f(0), f(1))) && o1[0] = 0 && o1[1] = 1 && o1[2] = 0. }:tau != 0
+
+values_of_every_function_over_sbf_for_all_steps_given_to_a_definition
+	right F
+	> sat { r(a:sbf, b:sbf) := sometimes ([t > 0] && o1[t] != (b & o1[t-1]) | (a & o1[t-1]')). (all f:bf<sbf>[1->1] r(f(0), f(1))) && always ([t > 0] -> o1[t] = o1[t-1]'). }:tau != 0
+
+# The meet is one function of two arguments: its four values are four elements, and
+# none of them takes the place of another.
+four_values_of_a_function_for_all_steps_stay_apart
+	right T
+	> meet(a:sbf, b:sbf, c:sbf, d:sbf) := always (i1[t]' & i2[t]' & a | i1[t]' & i2[t] & b | i1[t] & i2[t]' & c | i1[t] & i2[t] & d) = i1[t] & i2[t]
+	> realizable ex f:bf<sbf>[2->1] meet(f(0,0), f(0,1), f(1,0), f(1,1))
+
+# With f(1,1) at (0,1) too it would be 0 there and 1 at (1,1).
+four_values_of_a_function_for_all_steps_with_one_read_twice
+	right F
+	> meet(a:sbf, b:sbf, c:sbf, d:sbf) := always (i1[t]' & i2[t]' & a | i1[t]' & i2[t] & b | i1[t] & i2[t]' & c | i1[t] & i2[t] & d) = i1[t] & i2[t]
+	> realizable ex f:bf<sbf>[2->1] meet(f(0,0), f(1,1), f(1,0), f(1,1))
+
+# f is x and g is x'.
+values_of_two_functions_for_all_steps_stay_apart
+	right T
+	> two(a:bv[1], b:bv[1], c:bv[1], d:bv[1]) := always ((i1[t]' & a | i1[t] & b) = i1[t] && (i1[t]' & c | i1[t] & d) = i1[t]')
+	> realizable ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] two(f(0), f(1), g(0), g(1))
+
+# The body of the recurrence is normalized before the call is written out. Each of
+# the four functions says another thing of two steps.
+function_for_all_steps_in_a_recurrence
+	right ends
+	right text %1: [^\n]*o1\[t-1\]
+	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). n h()
+
+function_for_all_steps_in_a_recurrence_takes_every_value
+	right T
+	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). sat { h() && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 0 }:tau != 0
+
 # Neither the arguments nor the values have a largest number.
 transformation_with_twenty_arguments_and_values
 	right T

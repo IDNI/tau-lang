@@ -1700,12 +1700,11 @@ template <NodeType node>
 tref one_value_for_all_steps(tref fm) {
 	using tau = tree<node>;
 	if (!plain_reads<node>(fm, true)) return nullptr;
+	fm = to_nnf<node>(commute_quantifiers_over_time<node>(fm));
 	int_t ids = find_biggest_var_id<node>(fm);
 	bool any = false;
 	trefs of;
-	for (tref part : get_leaves<node>(to_nnf<node>(
-		commute_quantifiers_over_time<node>(fm)), tau::wff_or))
-	{
+	for (tref part : get_leaves<node>(fm, tau::wff_or)) {
 		trefs chosen;
 		const tref step = always_together<node, true>(
 			chosen_in_front<node>(part, chosen, ids));

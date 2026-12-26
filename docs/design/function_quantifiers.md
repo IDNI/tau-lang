@@ -228,9 +228,13 @@ argument. The calls of one function share a coefficient at each point.
 A complete table can still cost 2^k elements.
 
 **The position of the quantifier determines when the choice is made.**
-After type inference, `expand_functions` writes a function bound across
-time over its coefficients at the same quantifier. The temporal passes
-then see elements held across steps. For `sbf[n]` each coefficient is 0
+`functions_over_time_as_elements` writes a function bound across time over
+its coefficients at the same quantifier. The temporal passes then see
+elements held across steps. It runs after type inference, and again at the
+start of `commute_quantifiers_over_time`, since the body of a definition can
+bring the operator under the quantifier later. Every pass that lists the values
+of such a quantifier begins there: `f` has the type of its algebra in the
+tree, and its values listed as elements would be the constant functions only. For `sbf[n]` each coefficient is 0
 or 1. This condition restricts the witnesses of `ex` and the instances of
 `all`. An applied `sbf` already denotes a single element.
 
