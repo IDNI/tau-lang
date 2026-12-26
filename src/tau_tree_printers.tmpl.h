@@ -788,28 +788,6 @@ int_t get_max_var_name_b_id(tref fm) {
 	return id;
 }
 
-/// The decimal number @p s (digits only) without its leading zeros, "0" for
-/// zero.
-inline std::string decimal_trimmed(const std::string& s) {
-	const size_t i = s.find_first_not_of('0');
-	return i == std::string::npos ? "0" : s.substr(i);
-}
-
-/// The sum of the decimal numbers @p a and @p b (digits only), of any length.
-inline std::string decimal_sum(const std::string& a, const std::string& b) {
-	std::string r;
-	int carry = 0;
-	for (size_t i = 0; i < a.size() || i < b.size() || carry; ++i) {
-		int d = carry;
-		if (i < a.size()) d += a[a.size() - 1 - i] - '0';
-		if (i < b.size()) d += b[b.size() - 1 - i] - '0';
-		r.push_back(static_cast<char>('0' + d % 10));
-		carry = d / 10;
-	}
-	std::reverse(r.begin(), r.end());
-	return decimal_trimmed(r);
-}
-
 /// Whether @p s is a variable name the grammar reads back as one name: a
 /// letter and digits with charvar on, a letter and letters, digits or `_`
 /// with charvar off (parser/tau.tgf, var_name).
@@ -1569,18 +1547,14 @@ struct printer : tau_parser_nonterminals {
 	std::string bound_name(const std::string& internal) {
 		if (auto it = bound_names.find(internal); it != bound_names.end())
 			return it->second;
-		std::string digits = "1";
-		if (auto bid = bound_var_id(internal)) {
-			const int_t id = *bid > std::numeric_limits<int_t>::max()
-					- bound_var_id_offset
-				? std::numeric_limits<int_t>::max()
-				: *bid + bound_var_id_offset;
-			digits = std::to_string(id);
-		}
-		while (used_names.contains("b" + digits))
-			digits = decimal_sum(digits, "1");
-		used_names.insert("b" + digits);
-		return bound_names[internal] = "b" + digits;
+		uint64_t id = 1;
+		if (auto bid = bound_var_id(internal))
+			id = std::min<uint64_t>(uint64_t(*bid) + bound_var_id_offset,
+				std::numeric_limits<int_t>::max());
+		std::string name = "b" + std::to_string(id);
+		while (!used_names.insert(name).second)
+			name = "b" + std::to_string(++id);
+		return bound_names[internal] = name;
 	}
 
 	// An occurrence below a cast cannot inherit a type from the enclosing
