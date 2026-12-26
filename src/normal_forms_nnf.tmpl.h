@@ -502,12 +502,6 @@ tref always_conjunction(tref fm1_aw, tref fm2_aw) {
 				? tau::trim2(fm1_aw) : fm1_aw;
 	auto fm2 = is_child<node>(fm2_aw, tau::wff_always)
 				? tau::trim2(fm2_aw) : fm2_aw;
-	// Short-circuit identity: T ∧ x = x
-	// _T() returns a hash-wrapped node, so use address comparison.
-	if (fm1 == tau::_T()) return fm2;
-	if (fm2 == tau::_T()) return fm1;
-	if (fm1 == tau::_F()) return fm1;
-	if (fm2 == tau::_F()) return fm2;
 	return tau::build_wff_and(fm1, fm2);
 }
 

@@ -87,6 +87,15 @@ result<tref> rec_term_boole_decomposition(tref term, const trefs& vars, const si
 	return rec_term_boole_decomposition<node>(term, vars, idx, free_funcs, memo);
 }
 
+template <NodeType node, bool wff>
+inline tref join_cofactors(tref var, tref hi, tref lo) {
+	using ops = normal_form_ops<node, wff>;
+	auto top = [](const tree<node>& t) { return wff ? t.equals_T() : t.equals_1(); };
+	if (top(tree<node>::get(hi))) return ops::join(var, lo);
+	if (top(tree<node>::get(lo))) return ops::join(hi, ops::neg(var));
+	return ops::join(ops::meet(var, hi), ops::meet(ops::neg(var), lo));
+}
+
 // One unmemoized level of rec_term_boole_decomposition: splits @p term on
 // vars[idx] and recurses on both cofactors; at idx == vars.size() it
 // normalizes the leaf (unless free_funcs). Errors come from normalize_ba.
@@ -96,8 +105,6 @@ result<tref> rec_term_boole_decomposition_step(tref term, const trefs& vars, con
 	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "rec_term_boole_decomposition_step/term: " << LOG_FM(term);
-	if (tau::get(term).equals_0()) return r.with_value(term);
-	if (tau::get(term).equals_1()) return r.with_value(term);
 	if (idx == vars.size()) {
 		if (!free_funcs) {
 			TAU_TRY(tref nterm, normalize_ba<node>(term));
@@ -132,22 +139,13 @@ result<tref> rec_term_boole_decomposition_step(tref term, const trefs& vars, con
 		LOG_TRACE << "rec_term_boole_decomposition_step/same: " << LOG_FM(same);
 		return r.with_value(same);
 	}
-	TAU_TRY(tref q1, rec_term_boole_decomposition<node>(p1, vars, idx + 1, free_funcs, memo));
-	TAU_TRY(tref q2, rec_term_boole_decomposition<node>(p2, vars, idx + 1, free_funcs, memo));
-	p1 = q1;
-	p2 = q2;
+	TAU_TRY(p1, rec_term_boole_decomposition<node>(p1, vars, idx + 1, free_funcs, memo));
+	TAU_TRY(p2, rec_term_boole_decomposition<node>(p2, vars, idx + 1, free_funcs, memo));
 	if (tau::get(p1) == tau::get(p2)) {
 		LOG_TRACE << "rec_term_boole_decomposition_step/p1: " << LOG_FM(p1);
 		return r.with_value(p1);
 	}
-	tref var = tau::get(tau::bf, vars[idx]);
-	// Build Boole decomposition
-	if (tau::get(p1).equals_1())
-		term = tau::build_bf_or(var,  p2);
-	else if (tau::get(p2).equals_1())
-		term = tau::build_bf_or(p1, tau::build_bf_neg(var));
-	else term = tau::build_bf_or(tau::build_bf_and(var, p1),
-		tau::build_bf_and(tau::build_bf_neg(var), p2));
+	term = join_cofactors<node, false>(tau::get(tau::bf, vars[idx]), p1, p2);
 	LOG_TRACE << "rec_term_boole_decomposition_step/term: " << LOG_FM(term);
 	return r.with_value(term);
 }
@@ -318,13 +316,7 @@ tref rec_boole_decomposition_step(tref formula, const trefs& vars, const size_t 
 		LOG_TRACE << "rec_boole_decomposition_step/p1: " << LOG_FM(p1);
 		return p1;
 	}
-	// Build Boole decomposition
-	if (tau::get(p1).equals_T())
-		formula = tau::build_wff_or(vars[idx], p2);
-	else if (tau::get(p2).equals_T())
-		formula = tau::build_wff_or(p1, tau::build_wff_neg(vars[idx]));
-	else formula = tau::build_wff_or(tau::build_wff_and(vars[idx], p1),
-		tau::build_wff_and(tau::build_wff_neg(vars[idx]), p2));
+	formula = join_cofactors<node, true>(vars[idx], p1, p2);
 	LOG_TRACE << "rec_boole_decomposition_step/formula: " << LOG_FM(formula);
 	return formula;
 }

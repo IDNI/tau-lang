@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // hooks_tau.tmpl.h - Tau-specific hooks: temporal and path operators,
-// conditional, implication, equivalence, order comparisons, interval, shift.
+// conditional, implication, order comparisons, interval, shift.
 
 #ifndef __IDNI__TAU__HOOKS_TAU_TMPL_H__
 #define __IDNI__TAU__HOOKS_TAU_TMPL_H__
@@ -164,106 +164,13 @@ template <NodeType node>
 tref get_hook<node>::imply(const tree<node>& ante, const tree<node>& cons,
 	tref r)
 {
-	//RULE(WFF_IMPLY_SIMPLIFY_0, "F -> $X ::= T.")
-	if (ante[0].is(tau::wff_f)) {
-		HOOK_LOGGING(applied("F -> $X ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_IMPLY_SIMPLIFY_1, "T -> $X ::= $X.")
-	if (ante[0].is(tau::wff_t)) {
-		HOOK_LOGGING(applied("T -> $X ::= $X.");)
-		return tau::get(cons.get(), r);
-	}
-	//RULE(WFF_IMPLY_SIMPLIFY_2, "$X -> F ::= ! $X.")
-	if (cons[0].is(tau::wff_f)) {
-		HOOK_LOGGING(applied("$X -> F ::= ! $X.");)
-		return tau::get(tau::build_wff_neg(ante.get()), r);
-	}
-	//RULE(WFF_IMPLY_SIMPLIFY_3, "$X -> T ::= T.")
-	if (cons[0].is(tau::wff_t)) {
-		HOOK_LOGGING(applied("$X -> T ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_IMPLY_SIMPLIFY_4, "$X -> $X ::= T.")
-	if (ante == cons) {
-		HOOK_LOGGING(applied("$X -> $X ::= T.");)
-		return tau::_T();
-	}
+	using namespace hooks_detail;
+	if (ante[0].is(tau::wff_f)) return wff_fold<law(implies, zero, x)>(cons, r);
+	if (ante[0].is(tau::wff_t)) return wff_fold<law(implies, one, x)>(cons, r);
+	if (cons[0].is(tau::wff_f)) return wff_fold<law(implies, x, zero)>(ante, r);
+	if (cons[0].is(tau::wff_t)) return wff_fold<law(implies, x, one)>(ante, r);
+	if (ante == cons) return wff_fold<law(implies, x, x)>(ante, r);
 	return tau::get(tau::build_wff_imply(ante.get(), cons.get()), r);
-}
-
-/** @internal @copydoc get_hook::wff_imply @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_imply([[maybe_unused]] const node& v, const tref* ch,
-	[[maybe_unused]] size_t len, tref r)
-{
-	HOOK_LOGGING(log("wff_imply", v, ch, len, r);)
-	return imply(arg1_fm(ch), arg2_fm(ch), r);
-}
-
-/** @internal @copydoc get_hook::wff_rimply @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_rimply([[maybe_unused]] const node& v, const tref* ch,
-	[[maybe_unused]] size_t len, tref r)
-{
-	HOOK_LOGGING(log("wff_rimply", v, ch, len, r);)
-	// `$X <- $Y` is `$Y -> $X`.
-	return imply(arg2_fm(ch), arg1_fm(ch), r);
-}
-
-/** @internal @copydoc get_hook::wff_equiv @endinternal */
-template <NodeType node>
-tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
-	[[maybe_unused]] size_t len, [[maybe_unused]] tref r)
-{
-	HOOK_LOGGING(log("wff_equiv", v, ch, len, r);)
-	//RULE(WFF_EQUIV_SIMPLIFY_0, "F <-> $X ::= ! $X.")
-	if (arg1(ch).is(tau::wff_f)) {
-		HOOK_LOGGING(applied("F <-> $X ::= ! $X.");)
-		return tau::get(tau::build_wff_neg(arg2_fm(ch).get()), r);
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_1, "T <-> $X ::= $X.")
-	if (arg1(ch).is(tau::wff_t)) {
-		HOOK_LOGGING(applied("T <-> $X ::= $X.");)
-		return tau::get(arg2_fm(ch).get(), r);
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_2, "$X <-> F ::= ! $X.")
-	if (arg2(ch).is(tau::wff_f)) {
-		HOOK_LOGGING(applied("$X <-> F ::= ! $X.");)
-		return tau::get(tau::build_wff_neg(arg1_fm(ch).get()), r);
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_3, "$X <-> T ::= $X.")
-	if (arg2(ch).is(tau::wff_t)) {
-		HOOK_LOGGING(applied("$X <-> T ::= $X.");)
-		return tau::get(arg1_fm(ch).get(), r);
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_4, "$X <-> $X ::= T.")
-	if (arg1_fm(ch) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("$X <-> $X ::= T.");)
-		return tau::_T();
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_5, "$X <-> ! $X ::= F.")
-	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
-		negated && tau::get(negated) == arg1_fm(ch)) {
-		HOOK_LOGGING(applied("$X <-> ! $X ::= F.");)
-		return tau::_F();
-	}
-	//RULE(WFF_EQUIV_SIMPLIFY_6, "! $X <-> $X ::= F.")
-	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
-		negated && tau::get(negated) == arg2_fm(ch)) {
-		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
-		return tau::_F();
-	}
-	// A chain of `<->` and `^^`, flattened (hooks_detail::parity_rewrite):
-	// the expansion reads both operands twice, so a flat chain of n
-	// operands would otherwise expand to about 2^n leaves.
-	if (auto p = hooks_detail::parity_rewrite<node>(arg1_fm(ch).get(),
-		arg2_fm(ch).get(), true))
-	{
-		HOOK_LOGGING(applied("$X <-> $Y ::= parity of the chain.");)
-		return tau::get(*p, r);
-	}
-	return tau::get(tau::build_wff_equiv(arg1_fm(ch).get(), arg2_fm(ch).get()), r);
 }
 
 namespace hooks_detail {

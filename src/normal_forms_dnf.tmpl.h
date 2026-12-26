@@ -766,13 +766,11 @@ void elim_vars_in_assignment(tref fm, const auto& vars, auto& i,
 // resolving_paths), merging each path as reduce_paths does. At a complete
 // assignment every position holds 1, -1 or 2, which resolving_paths looks
 // up by hash instead of scanning all the paths of the coefficient. A zero
-// coefficient is dropped. `is_wff` selects T/F instead of 1/0. Returns true
-// once some coefficient's paths reduce to the whole space (the formula is
-// that coefficient alone), which stops the enumeration; the error of
-// normalize_ba, to_dnf or reduce otherwise.
+// coefficient is dropped. Stops with true once the paths of a coefficient
+// cover every assignment. Errors come from normalize_ba, to_dnf or reduce.
 template <NodeType node>
 result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i,
-	auto& dnf, const auto& is_var, size_t p, bool is_wff)
+	auto& dnf, const auto& is_var, size_t p)
 {
 	using tau = tree<node>;
 	result<bool> r;
@@ -783,30 +781,17 @@ result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i
 		return r.with_value(v);
 	};
 
-	// Check if all variables are assigned
-	if(vars.size() == p) {
-		tref fm_simp = nullptr;
-		if (!is_wff) {
-			// Do not add to dnf if the coefficient is 0
-			if (tau::get(fm).equals_0()) return report(false);
-			TAU_TRY(fm_simp, normalize_ba<node>(fm));
-			if (tau::get(fm_simp).equals_0()) return report(false);
-			TAU_TRY(fm_simp, (to_dnf<node, false>(fm_simp)));
-			if (tau::get(fm_simp).equals_0()) return report(false);
-			TAU_TRY(fm_simp, reduce<node>(fm_simp));
-			if (tau::get(fm_simp).equals_0()) return report(false);
-		} else {
-			if (tau::get(fm).equals_F()) return report(false);
-			// fm is a Tau formula
-			TAU_TRY(fm_simp, (to_dnf<node, false>(fm)));
-			if (tau::get(fm_simp).equals_F()) return report(false);
-			TAU_TRY(fm_simp, reduce<node>(fm_simp));
-			if (tau::get(fm_simp).equals_F()) return report(false);
-		}
+	if (vars.size() == p) {
+		if (tau::get(fm).equals_0()) return report(false);
+		TAU_TRY(tref fm_simp, normalize_ba<node>(fm));
+		if (tau::get(fm_simp).equals_0()) return report(false);
+		TAU_TRY(fm_simp, (to_dnf<node, false>(fm_simp)));
+		if (tau::get(fm_simp).equals_0()) return report(false);
+		TAU_TRY(fm_simp, reduce<node>(fm_simp));
+		if (tau::get(fm_simp).equals_0()) return report(false);
 		LOG_DEBUG << "Assignment " << LOG_VAL(i)
 			<< " leaves the coefficient " << LOG_FM(fm_simp);
 		if (std::ranges::all_of(i, [](const auto el){return el == 2;})){
-			//bool t = is<node>(fm->child[0], tau::bf_t);
 			dnf.emplace(fm_simp, resolving_paths());
 			LOG_DEBUG << "Every variable is irrelevant: the term is the"
 				" coefficient alone, enumeration stops";
@@ -825,40 +810,68 @@ result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i
 	}
 	// variable was already eliminated
 	if (i[p] == 2) {
-		TAU_TRY(auto sub, assign_and_reduce<node>(fm, vars, i, dnf, is_var,
-						p + 1, is_wff));
+		TAU_TRY(auto sub, assign_and_reduce<node>(fm, vars, i, dnf, is_var, p + 1));
 		if (sub) return report(true);
 		i[p] = 0;
 		return report(false);
 	}
 	// Substitute 1 and 0 for v and simplify
 	const auto& v = vars[p];
-	tref t = is_wff ? tau::_T() : tau::_1(find_ba_type<node>(v));
-	tref f = is_wff ? tau::_F() : tau::_0(find_ba_type<node>(v));
+	const size_t type = find_ba_type<node>(v);
+	tref t = tau::_1(type), f = tau::_0(type);
 	tref fm_v1 = rewriter::replace<node>(fm, v, t);
 	tref fm_v0 = rewriter::replace<node>(fm, v, f);
 
 	elim_vars_in_assignment<node>(fm_v1, vars, i, p, is_var);
-	if (tau::get(fm_v1) == tau::get(fm_v0)) {
-		i[p] = 2;
-		TAU_TRY(auto sub, assign_and_reduce<node>(fm_v1, vars, i, dnf, is_var,
-						p + 1, is_wff));
-		if (sub) return report(true);
-		i[p] = 0;
-	} else {
-		i[p] = 1;
-		TAU_TRY(auto sub_v1, assign_and_reduce<node>(fm_v1, vars, i, dnf, is_var,
-						p + 1, is_wff));
-		if (sub_v1) return report(true);
-		i[p] = 0;
+	const bool same = tau::get(fm_v1) == tau::get(fm_v0);
+	i[p] = same ? 2 : 1;
+	TAU_TRY(auto sub_v1, assign_and_reduce<node>(fm_v1, vars, i, dnf, is_var, p + 1));
+	if (sub_v1) return report(true);
+	i[p] = 0;
+	if (!same) {
 		elim_vars_in_assignment<node>(fm_v0, vars, i, p, is_var);
 		i[p] = -1;
-		TAU_TRY(auto sub_v0, assign_and_reduce<node>(fm_v0, vars, i, dnf, is_var,
-						p + 1, is_wff));
+		TAU_TRY(auto sub_v0, assign_and_reduce<node>(fm_v0, vars, i, dnf, is_var, p + 1));
 		if (sub_v0) return report(true);
 		i[p] = 0;
 	}
 	return report(false);
+}
+
+// A path joins literals with the inner connective, a normal form joins
+// paths with its dual. A term never uses a formula builder, even for tau.
+template <NodeType node, bool wff>
+struct normal_form_ops {
+	using tau = tree<node>;
+	static tref neg(tref a) {
+		return wff ? tau::build_wff_neg(a) : tau::build_bf_neg(a);
+	}
+	static tref meet(tref a, tref b) {
+		return wff ? tau::build_wff_and(a, b) : tau::build_bf_and(a, b);
+	}
+	static tref join(tref a, tref b) {
+		return wff ? tau::build_wff_or(a, b) : tau::build_bf_or(a, b);
+	}
+	static tref combine(bool conj, tref a, tref b) {
+		return conj ? meet(a, b) : join(a, b);
+	}
+	static tref clause(const auto& path, const auto& vars, bool cnf) {
+		DBG(assert(path.size() == vars.size());)
+		tref out = nullptr;
+		for (size_t k = 0; k < vars.size(); ++k) {
+			if (path[k] == 2) continue;
+			tref lit = path[k] == 1 ? vars[k] : neg(vars[k]);
+			out = out ? combine(!cnf, out, lit) : lit;
+		}
+		return out;
+	}
+};
+
+template <NodeType node>
+inline tref normal_form_bound(bool wff, bool top, size_t type) {
+	using tau = tree<node>;
+	if (wff) return top ? tau::_T() : tau::_F();
+	return top ? tau::_1(type) : tau::_0(type);
 }
 
 // Given a BF b, calculate the Boole normal form (DNF corresponding to the paths to true in the BDD) of b
@@ -925,7 +938,7 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	TAU_TRY(auto assigned, pack_at_own_width<node>(find_ba_type<node>(fm),
 		[&] { return assign_and_reduce<node>(
 			rebuild ? tau::reget(fm) : fm, vars, i, resolved,
-			is_var, 0, false); }));
+			is_var, 0); }));
 	// The paths of each coefficient, without the ones resolved away
 	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
 	for (auto& [coeff, paths] : resolved)
@@ -949,7 +962,6 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 
 	// Convert map structure dnf back to rewrite tree
 	tref reduced_dnf = nullptr;
-	bool first = true;
 	for (const auto& [coeff, paths] : dnf) {
 		const auto& t = tau::get(coeff);
 		bool is_one = t[0].is(tau::bf_t);
@@ -962,25 +974,9 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 				"after the reduction",
 				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		for (const auto& path : paths) {
-			bool first_var = true;
-			tref var_path = nullptr;
-			for (size_t k = 0; k < vars.size(); ++k) {
-				if (path[k] == 2) continue;
-				if (first_var) var_path = path[k] == 1 ? vars[k]
-					: tau::build_bf_neg(vars[k]),
-					first_var = false;
-				else var_path = path[k] == 1
-					? tau::build_bf_and(var_path, vars[k])
-					: tau::build_bf_and(var_path,
-						tau::build_bf_neg(vars[k]));
-			}
-			if (first) reduced_dnf = is_one ? var_path
-				: tau::build_bf_and(coeff, var_path),
-				first = false;
-			else reduced_dnf = is_one
-				? tau::build_bf_or(reduced_dnf, var_path)
-				: tau::build_bf_or(reduced_dnf,
-					tau::build_bf_and(coeff, var_path));
+			tref part = normal_form_ops<node, false>::clause(path, vars, false);
+			if (!is_one) part = tau::build_bf_and(coeff, part);
+			reduced_dnf = reduced_dnf ? tau::build_bf_or(reduced_dnf, part) : part;
 		}
 	}
 #ifdef TAU_CACHE
@@ -1137,55 +1133,21 @@ template <NodeType node>
 tref build_reduced_formula(const auto& paths, const auto& vars, bool is_cnf,
 	bool wff, size_t type_id)
 {
-	using tau = tree<node>;
-	if (paths.empty()) return is_cnf ? (wff ? tau::_T() : tau::_1(type_id))
-					 : (wff ? tau::_F() : tau::_0(type_id));
-	tref reduced_fm = is_cnf ? (wff ? tau::_F() : tau::_0(type_id))
-				 : (wff ? tau::_T() : tau::_1(type_id));
-	bool first = true;
-	for (const auto& path : paths) {
-		if (path.empty()) continue;
-		bool first_var = true;
-		tref var_path = is_cnf  ? (wff ? tau::_F() : tau::_0(type_id))
-					: (wff ? tau::_T() : tau::_1(type_id));
-		DBG(assert(path.size() == vars.size());)
-	for (size_t k = 0; k < vars.size(); ++k) {
-		if (path[k] == 2) continue;
-		if (first_var) var_path = path[k] == 1 ? vars[k]
-			: wff ? tau::build_wff_neg(vars[k])
-				: tau::build_bf_neg(vars[k]), first_var = false;
-		else {
-			if (!is_cnf) {
-				if (wff) var_path = path[k] == 1
-					? tau::build_wff_and(var_path, vars[k])
-					: tau::build_wff_and(var_path,
-						tau::build_wff_neg(vars[k]));
-				else var_path = path[k] == 1
-					? tau::build_bf_and(var_path, vars[k])
-					: tau::build_bf_and(var_path,
-						tau::build_bf_neg(vars[k]));
-			}
-			else {
-				if (wff) var_path = path[k] == 1
-					? tau::build_wff_or(var_path, vars[k])
-					: tau::build_wff_or(var_path,
-						tau::build_wff_neg(vars[k]));
-				else var_path = path[k] == 1
-					? tau::build_bf_or(var_path, vars[k])
-					: tau::build_bf_or(var_path,
-						tau::build_bf_neg(vars[k]));
-			}
+	if (paths.empty()) return normal_form_bound<node>(wff, is_cnf, type_id);
+	const tref unit = normal_form_bound<node>(wff, !is_cnf, type_id);
+	auto build = [&]<bool formula>() {
+		using ops = normal_form_ops<node, formula>;
+		tref out = nullptr;
+		for (const auto& path : paths) {
+			if (path.empty()) continue;
+			tref part = ops::clause(path, vars, is_cnf);
+			if (!part) part = unit;
+			out = out ? ops::combine(is_cnf, out, part) : part;
 		}
-	}
-	if (first) reduced_fm = var_path, first = false;
-	else reduced_fm = is_cnf
-		? (wff  ? tau::build_wff_and(reduced_fm, var_path)
-			: tau::build_bf_and( reduced_fm, var_path))
-		: (wff  ? tau::build_wff_or( reduced_fm, var_path)
-			: tau::build_bf_or(  reduced_fm, var_path));
-	}
-	DBG(assert(reduced_fm != nullptr);)
-	return not_equal_to_unequal<node>(reduced_fm);
+		return out ? out : unit;
+	};
+	return not_equal_to_unequal<node>(wff ? build.template operator()<true>()
+		: build.template operator()<false>());
 }
 
 /** @internal @copydoc sometimes_as_negated_always @endinternal */
@@ -1234,25 +1196,10 @@ dnf_cnf_to_reduced(tref fm, bool is_cnf) {
 	trefs vars = is_wff ? tau::get(fm).select_top(is_wff_bdd_var<node>)
 			 : tau::get(fm).select_top(is_bf_bdd_var<node>);
 	if (vars.empty()) {
-		if (tau::get(fm).equals_T() || tau::get(fm).equals_1()) {
-			if (is_cnf)
-				return r.with_value(
-					std::pair<std::vector<std::vector<int_t>>,
-						trefs>{});
-			std::vector<std::vector<int_t>> paths;
-			paths.emplace_back();
-			return r.with_value(std::make_pair(std::move(paths),
-				std::move(vars)));
-		} else {
-			if (is_cnf) {
-				std::vector<std::vector<int_t>> paths;
-				paths.emplace_back();
-				return r.with_value(std::make_pair(std::move(paths),
-							      std::move(vars)));
-			}
-			return r.with_value(
-				std::pair<std::vector<std::vector<int_t>>, trefs>{});
-		}
+		const bool top = tau::get(fm).equals_T() || tau::get(fm).equals_1();
+		std::vector<std::vector<int_t>> paths;
+		if (top != is_cnf) paths.emplace_back();
+		return r.with_value(std::make_pair(std::move(paths), std::move(vars)));
 	}
 	bool decided = true;
 	TAU_TRY(auto paths, collect_paths<node>(fm, is_wff, vars, decided,
@@ -1278,48 +1225,28 @@ result<tref> reduce(tref fm) {
 		return r.with_value(it->second);
 #endif // TAU_CACHE
 	LOG_TRACE << "reduce/fm: " << LOG_FM(fm);
-	// Terms can only contain bf_neg, bf_and, bf_xor and bf_or
-	if (!is_wff) {
-		if (tau::get(fm).find_top(is_non_boolean_term<node>)) {
-			tref res = syntactic_path_simplification<node>(fm);
-			LOG_TRACE << "reduce/res: " << LOG_FM(res);
-			// Cache this branch too, like every other exit: bv and
-			// tau-constant terms would otherwise be re-simplified on
-			// every call.
-#ifdef TAU_CACHE
-			return r.with_value(cache.emplace(fm, res).first->second);
-#endif // TAU_CACHE
-			return r.with_value(res);
+	tref res;
+	const char* trace = "reduce/res: ";
+	if (!is_wff && tau::get(fm).find_top(is_non_boolean_term<node>)) {
+		res = syntactic_path_simplification<node>(fm);
+	} else {
+		TAU_TRY(auto reduced, dnf_cnf_to_reduced<node>(fm, is_cnf));
+		const auto& [paths, vars] = reduced;
+		if (paths.empty() || (paths.size() == 1 && paths[0].empty()))
+			res = normal_form_bound<node>(is_wff,
+				paths.empty() ? is_cnf : !is_cnf, type_id);
+		else {
+			res = build_reduced_formula<node>(paths, vars, is_cnf, is_wff, type_id);
+			res = is_wff ? push_negation_in<node>(res)
+				: push_negation_in<node, false>(res);
+			trace = "reduce/reduced_fm: ";
 		}
 	}
-	TAU_TRY(auto reduced, dnf_cnf_to_reduced<node>(fm, is_cnf));
-	auto [paths, vars] = std::move(reduced);
-	if (paths.empty()) {
-		auto res = is_cnf ? (is_wff ? tau::_T() : tau::_1(type_id))
-				  : (is_wff ? tau::_F() : tau::_0(type_id));
-		LOG_TRACE << "reduce/res: " << LOG_FM(res);
+	LOG_TRACE << trace << LOG_FM(res);
 #ifdef TAU_CACHE
-		return r.with_value(cache.emplace(fm, res).first->second);
+	res = cache.emplace(fm, res).first->second;
 #endif // TAU_CACHE
-		return r.with_value(res);
-	}
-	if (paths.size() == 1 && paths[0].empty()) {
-		auto res = is_cnf ? (is_wff ? tau::_F() : tau::_0(type_id))
-				  : (is_wff ? tau::_T() : tau::_1(type_id));
-		LOG_TRACE << "reduce/res: " << LOG_FM(res);
-#ifdef TAU_CACHE
-		return r.with_value(cache.emplace(fm, res).first->second);
-#endif // TAU_CACHE
-		return r.with_value(res);
-	}
-	auto reduced_fm = build_reduced_formula<node>(paths, vars, is_cnf, is_wff, type_id);
-	if (is_wff) reduced_fm = push_negation_in<node>(reduced_fm);
-	else reduced_fm = push_negation_in<node, false>(reduced_fm);
-	LOG_TRACE << "reduce/reduced_fm: " << LOG_FM(reduced_fm);
-#ifdef TAU_CACHE
-	return r.with_value(cache.emplace(fm, reduced_fm).first->second);
-#endif // TAU_CACHE
-	return r.with_value(reduced_fm);
+	return r.with_value(res);
 }
 
 /**
@@ -1402,33 +1329,24 @@ int_t get_ordered_overlap(const trefs& v1, const trefs& v2) {
 template <NodeType node, bool cnf>
 tref distribute_normal_forms(tref a, tref b) {
 	using tau = tree<node>;
-	if (tau::get(a).is(tau::wff)) {
-		DBG(assert(tau::get(b).is(tau::wff));)
-		auto clauses = [](tref n) {
-			return cnf ? get_cnf_wff_clauses<node>(n)
-				: get_dnf_wff_clauses<node>(n);
-		};
-		tref res = cnf ? tau::_T() : tau::_F();
-		for (tref c1 : clauses(a))
-			for (tref c2 : clauses(b))
-				res = cnf
-					? tau::build_wff_and(res, tau::build_wff_or(c1, c2))
-					: tau::build_wff_or(res, tau::build_wff_and(c1, c2));
+	auto product = [=]<bool wff>() {
+		using ops = normal_form_ops<node, wff>;
+		constexpr auto branch = wff ? (cnf ? tau::wff_and : tau::wff_or)
+			: (cnf ? tau::bf_and : tau::bf_or);
+		const size_t type = wff ? 0 : find_ba_type<node>(a);
+		tref res = normal_form_bound<node>(wff, cnf, type);
+		const auto left = get_leaves<node>(a, branch);
+		const auto right = get_leaves<node>(b, branch);
+		for (tref l : left)
+			for (tref r : right)
+				res = ops::combine(cnf, res, ops::combine(!cnf, l, r));
 		return res;
-	}
-	DBG(assert(tau::get(a).is(tau::bf) && tau::get(b).is(tau::bf));)
-	auto clauses = [](tref n) {
-		return cnf ? get_cnf_bf_clauses<node>(n)
-			: get_dnf_bf_clauses<node>(n);
 	};
-	const size_t type = find_ba_type<node>(a);
-	tref res = cnf ? tau::_1(type) : tau::_0(type);
-	for (tref c1 : clauses(a))
-		for (tref c2 : clauses(b))
-			res = cnf
-				? tau::build_bf_and(res, tau::build_bf_or(c1, c2))
-				: tau::build_bf_or(res, tau::build_bf_and(c1, c2));
-	return res;
+	const bool wff = tau::get(a).is(tau::wff);
+	DBG(assert(tau::get(b).is(wff ? tau::wff : tau::bf));)
+	DBG(assert(wff || tau::get(a).is(tau::bf));)
+	return wff ? product.template operator()<true>()
+		: product.template operator()<false>();
 }
 
 } // namespace idni::tau_lang

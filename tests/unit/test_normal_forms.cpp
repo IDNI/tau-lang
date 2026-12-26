@@ -1947,6 +1947,25 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		CHECK( str(r.value()) == "ac|ad|cb|db" );
 	}
 
+	TEST_CASE("raw distribution keeps the typed seed and ordered products") {
+		tref a = parse_bf_or_fail("a:sbf"), b = parse_bf_or_fail("b:sbf");
+		tref c = parse_bf_or_fail("c:sbf"), d = parse_bf_or_fail("d:sbf");
+		use_hooks_guard<node_t> hooks_off(false);
+		tref dnf = distribute_normal_forms<node_t, false>(
+			tau::build_bf_or(a, b), tau::build_bf_or(c, d));
+		tref cnf = distribute_normal_forms<node_t, true>(
+			tau::build_bf_and(a, b), tau::build_bf_and(c, d));
+		const size_t type = sbf_type_id<node_t>();
+		tref sum = tau::_0(type), product = tau::_1(type);
+		const std::pair<tref, tref> pairs[] = {{a, c}, {a, d}, {b, c}, {b, d}};
+		for (const auto& [l, r] : pairs) {
+			sum = tau::build_bf_or(sum, tau::build_bf_and(l, r));
+			product = tau::build_bf_and(product, tau::build_bf_or(l, r));
+		}
+		CHECK(dnf == sum);
+		CHECK(cnf == product);
+	}
+
 	TEST_CASE("reduce drops clauses decided by a constant literal") {
 		auto r1 = reduce<node_t>(parse_wff_or_fail("x = 0 || F", false));
 		REQUIRE( r1.has_value() );

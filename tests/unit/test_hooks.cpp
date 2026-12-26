@@ -1,18 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// AP-22: get_hook<node> (src/hooks.h/.tmpl.h) is the construction-time
-// rewrite dispatcher invoked by tree<node> every time a node is built; no
-// test file anywhere exercised it before. get_hook itself is private
-// (`friend tree<node>`), so it cannot be called directly -- it is exercised
-// here the way it is exercised in production: by parsing source text through
-// the public API and checking that the resulting tree is the
-// already-reduced/desugared form the corresponding hook rule produces,
-// rather than the literal node the surface syntax would naively suggest.
-//
-// tau_tree<node> hash-conses nodes, so two independently-parsed formulas
-// that denote the same reduced tree compare as tref-equal; that equality is
-// used throughout below instead of comparing to_str() output, mirroring how
-// the hooks themselves compare subtrees (e.g. `arg1_fm(ch) == arg2_fm(ch)`).
+// Exercise the construction hooks through the parser or by building just
+// the outer node. Interned references pin the exact tree and right sibling.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -37,6 +26,19 @@ bool kept_as_written(tref n, size_t nt, tref a, tref b) {
 }
 
 } // namespace
+
+TEST_CASE("negating a raw clock comparison with the numeral first") {
+	tref t = tau::get(tau::ctnvar, "t"), k = tau::get_num(3);
+	auto check = [&](node_t::type op, tref expected) {
+		tref c = tau::get(tau::constraint, tau::get(op, k, t));
+		tref raw = tau::get_raw(node_t(tau::wff), &c, 1);
+		CHECK(tau::build_wff_neg(raw) == expected);
+	};
+	check(tau::ctn_gt, tau::build_wff_ctn_gteq(t, k));
+	check(tau::ctn_gteq, tau::build_wff_ctn_gt(t, k));
+	check(tau::ctn_lt, tau::build_wff_ctn_lteq(t, k));
+	check(tau::ctn_lteq, tau::build_wff_ctn_lt(t, k));
+}
 
 TEST_SUITE("hooks: wff_imply") {
 
@@ -88,6 +90,19 @@ TEST_SUITE("hooks: wff_rimply") {
 }
 
 TEST_SUITE("hooks: wff_equiv") {
+
+	TEST_CASE("parity keeps the sibling of a bound fold only") {
+		tref sibling = fm("x = 0");
+		auto fold = [&](node_t::type op, tref a, tref b) {
+			tref child = tau::get(op, a, b);
+			return tau::get(tau::wff, &child, 1, sibling);
+		};
+		tref f = tau::_F(), t = tau::_T();
+		CHECK(fold(tau::wff_xor, f, f) == tau::get(f, sibling));
+		CHECK(fold(tau::wff_xor, t, t) == f);
+		CHECK(fold(tau::wff_equiv, t, t) == tau::get(t, sibling));
+		CHECK(fold(tau::wff_equiv, f, f) == tau::get(t, sibling));
+	}
 
 	TEST_CASE("F <-> $X ::= ! $X") {
 		CHECK(fm("F <-> (x = 0)") == fm("!(x = 0)"));
@@ -213,6 +228,26 @@ TEST_SUITE("hooks: wff_eq / wff_neq constant pairs") {
 TEST_SUITE("hooks: BA constants") {
 
 	using tau = tree<node_t>;
+
+	TEST_CASE("a formula beside the same formula in a tau constant") {
+		tref both = fm("x:tau = (1:tau & { o1[0]:sbf = 0 }:tau)"
+			" && (T && o1[0]:sbf = 0)");
+		CHECK_EQ(tau::get(both).to_str(),
+			"x = { o1[0]:sbf = 0 }:tau && o1[0]:sbf = 0");
+	}
+
+	TEST_CASE("two bounds take the known type, a lone absorber keeps its own") {
+		const size_t s = sbf_type_id<node_t>();
+		tref x = parse_bf_or_fail("x:sbf");
+		tref zero = tau::get(tau::bf, tau::get(tau::bf_f));
+		tref one = tau::get(tau::bf, tau::get(tau::bf_t));
+		CHECK(tau::build_bf_and(zero, tau::_1(s)) == tau::_0(s));
+		CHECK(tau::build_bf_or(tau::_0(s), one) == tau::_1(s));
+		CHECK(tau::build_bf_xor(one, tau::_1(s)) == tau::_0(s));
+		CHECK(tau::build_bf_and(zero, x) == zero);
+		CHECK(tau::build_bf_or(x, one) == one);
+		CHECK(tau::build_bf_xor(one, x) == tau::build_bf_neg(x));
+	}
 
 	// Built without hooks, `{1}:sbf` stays a constant equal to 1.
 	TEST_CASE("{c} = 1 and {c} != 1 are decided") {

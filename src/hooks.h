@@ -7,7 +7,7 @@
  * `get_hook<node>` is called by `tree<node>` during node construction to
  * apply simplification and normalization reductions at build time. It
  * dispatches on the node type and delegates to specialized private static
- * methods (one per grammar production).
+ * methods for the grammar productions.
  */
 
 #ifndef __IDNI__TAU__HOOKS_H__
@@ -24,6 +24,24 @@
 namespace idni::tau_lang {
 
 namespace hooks_detail {
+
+// Once a bound, a repeated operand or its complement has matched, only
+// x is free. A Boolean polynomial p(x) is determined by p(0) and p(1).
+// The hook for each sort supplies the actual nodes and operators.
+struct unary {
+	bool lo, hi;
+	constexpr bool operator==(const unary&) const = default;
+};
+inline constexpr unary zero{0, 0}, one{1, 1}, x{0, 1}, nx{1, 0};
+inline constexpr auto meet = [](bool a, bool b) { return a && b; };
+inline constexpr auto join = [](bool a, bool b) { return a || b; };
+inline constexpr auto parity = [](bool a, bool b) { return a != b; };
+inline constexpr auto equiv = [](bool a, bool b) { return a == b; };
+inline constexpr auto implies = [](bool a, bool b) { return !a || b; };
+
+consteval unary law(auto op, unary a, unary b) {
+	return { op(a.lo, b.lo), op(a.hi, b.hi) };
+}
 
 /// The eight order comparisons, each a row of `order_rules_of`.
 enum class order_op : unsigned char {
@@ -56,15 +74,13 @@ struct get_hook {
 	friend tree<node>;
 private:
 	using tau = tree<node>;
-	using tt = tau::traverser;
 
 	/**
 	 * @brief Apply the hook to a node being constructed.
 	 * @param v Node descriptor.
 	 * @param ch Array of child tree-refs (length @p len).
 	 * @param len Number of children.
-	 * @param r The default result node, passed to `tree::get_raw` when no
-	 * reduction applies.
+	 * @param r Right sibling of the node being built.
 	 * @return Reduced or canonical node, the raw node when no reduction
 	 * applies, or nullptr when the node is ill-formed (a negative shift).
 	 */
@@ -87,51 +103,33 @@ private:
 	static inline const tree<node>& arg1(const tref* ch);
 	/// @brief Return the raw child at argument position 2.
 	static inline const tree<node>& arg2(const tref* ch);
-	/// @brief The first @p b child of the first @p a child of @p t, or
-	/// `nullptr`: `t() | a | b` without the traverser's vectors.
-	static inline tref grandchild(const tree<node>& t, size_t a, size_t b);
 	/// @brief Whether the two operands in @p ch carry two distinct concrete
 	/// BA types, a type error that no rule may decide or rewrite.
 	static inline bool operand_types_clash(const tref* ch);
 	/// @brief Return the logic-operator child from @p ch.
 	static inline const tree<node>& logic_operator(const tref* ch);
-	/// @brief Return the quantifier child from @p ch.
-	static inline const tree<node>& quantifier(const tref* ch);
 
 	// hooks
 	/// @brief Build the `bf` constant @p nt (`bf_f` or `bf_t`) typed
-	/// @p ba_type, reusing @p r as the default result.
+	/// @p ba_type, with right sibling @p r.
 	static tref _cte_typed(typename node::type nt, size_t ba_type, tref r);
-	/// @brief Build the `bf` constant `0` typed @p ba_type, reusing @p r as the
-	/// default result.
-	static tref _0_typed(size_t ba_type, tref r);
-	/// @brief Build the `bf` constant `1` typed @p ba_type, reusing @p r as the
-	/// default result.
-	static tref _1_typed(size_t ba_type, tref r);
 	/// @brief Return the constant @p nt (`bf_f` or `bf_t`) typed by the
 	/// operands of the binary term in @p ch (the one concrete type if only
 	/// one side has it); the operands must not clash (`operand_types_clash`).
 	static tref _cte(typename node::type nt, const tref* ch, tref r);
-	/// @brief Return `0` typed by the operands of the binary term in @p ch (the
-	/// one concrete type if only one side has it); they must not clash.
-	static tref _0(const tref* ch, tref r);
-	/// @brief Return `1` typed by the operands of the binary term in @p ch (the
-	/// one concrete type if only one side has it); they must not clash.
-	static tref _1(const tref* ch, tref r);
-	/// @brief Negate the time constraint @p n (`[t op k]`) by flipping its
-	/// comparison; any other shape is wrapped in a `wff_neg`.
+	/// @brief The operand of a negation of @p plain, or nullptr.
+	template <bool formula>
+	static inline tref negates(const tau& neg, const tau& plain);
+	/// @brief Negate @p n with the numeral on either side of the clock.
 	static tref ctn_neg(const tree<node>& n);
 	/// @brief Hook for `bf` term nodes: dispatch on the operator child, else
 	/// let the pack simplify a typed symbol.
 	static tref term           (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `bf_or` (term disjunction) nodes.
-	static tref term_or        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `bf_and` (term conjunction) nodes.
-	static tref term_and       (const node& v, const tref* ch, size_t len, tref r);
+	/// @brief Meet, join and symmetric difference of terms.
+	template <auto op>
+	static tref term_binary(const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `bf_neg` (term negation) nodes.
 	static tref term_neg       (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `bf_xor` (term exclusive-or) nodes.
-	static tref term_xor       (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `bf_cast` (type-cast) nodes: the BA owning the target
 	/// type folds the cast when it can.
 	static tref term_cast      (const node& v, const tref* ch, size_t len, tref r);
@@ -140,13 +138,16 @@ private:
 	static tref cte            (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff` (well-formed formula) nodes.
 	static tref wff            (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_and` (@p conj) and `wff_or` nodes: one law and its dual.
-	static tref wff_junction   (const node& v, const tref* ch, size_t len, tref r,
-		bool conj);
+	/// @brief A truth constant, @p a or its formula negation.
+	template <hooks_detail::unary result>
+	static inline tref wff_fold(const tau& a, tref r);
+	template <auto op>
+	static tref wff_junction(const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff_neg` negation nodes.
 	static tref wff_neg        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_xor` exclusive-or nodes.
-	static tref wff_xor        (const node& v, const tref* ch, size_t len, tref r);
+	/// @brief Exclusive or and equivalence of formulas.
+	template <auto op>
+	static tref wff_parity(const tref* ch, tref r);
 	/// @brief Hook for time `constraint` nodes: rewrite `=` into `<=` and `>=`,
 	/// `!=` into `<` or `>`.
 	static tref wff_ctn        (const node& v, const tref* ch, size_t len, tref r);
@@ -167,12 +168,6 @@ private:
 	/// @brief Simplify `ante -> cons` over the formulas @p ante and @p cons,
 	/// keeping @p r as the right sibling; shared by `->` and `<-`.
 	static tref imply(const tree<node>& ante, const tree<node>& cons, tref r);
-	/// @brief Hook for `wff_imply` (implication) nodes.
-	static tref wff_imply      (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_rimply` (reverse-implication) nodes.
-	static tref wff_rimply     (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Hook for `wff_equiv` (equivalence) nodes.
-	static tref wff_equiv      (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief The node @p f folds the order comparison in @p ch to, @p x
 	/// being its operand that is not 0 or 1; nullptr when @p f is no rule,
 	/// the complement rewrite does not hold for the operands' types, or a
