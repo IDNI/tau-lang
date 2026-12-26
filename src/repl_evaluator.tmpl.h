@@ -746,18 +746,13 @@ result<htrefs> repl_evaluator<BAs...>::definitions_for(tref text) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
-	tref main, bool gate, report* failure) const
+	tref main, report* failure) const
 {
 	// type_defs go first: tau_spec::add records each in the spec's own
 	// session type defs. An io/rr def's ADT annotations were already
 	// resolved when make_cli() parsed its declaration with the session's
 	// type_defs.
 	for (const htref& hd : type_defs) spec.add(hd->get());
-	const auto& defs = ltl_finite_routing() ? rr_defs_typed : rr_defs;
-	// Every relation of the session is refused here that a run cannot take,
-	// called or not: a value the run reads may call it.
-	if (gate) for (const htref& hd : defs)
-		if (reject_unsupported_spec(hd->get())) return false;
 	auto called = definitions_for(main);
 	const bool ok = called.has_value();
 	if (ok) spec.add_session_relations(called.value());
@@ -772,7 +767,6 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	spec.add(main);
 	for (const htref& hd : io_defs) {
 		tref d = hd->get();
-		if (gate && reject_unsupported_spec(d)) return false;
 		// A tuple-typed (ADT) io def was flattened and registered per
 		// member when it was declared (adt_flatten_rewrite_io_def,
 		// src/adt/adt_flatten.tmpl.h); io_defs keeps its original tree so
@@ -797,7 +791,7 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
 	if (as_written) spec.keep_as_written();
-	if (!add_session_defs(spec, arg, false, failure)) return nullptr;
+	if (!add_session_defs(spec, arg, failure)) return nullptr;
 	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
 	if (!maybe_nso_rr.has_value()) {
@@ -1710,13 +1704,10 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			value = get_spec_as_written(bounds.weak, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			if (!value) return r.with_value(false);
-			if (reject_unsupported_spec(value)) return r.with_value(false);
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
-			// formulas. The definition bodies are conjoined into the
-			// spec, so they are gated like the main formula, or a refused
-			// formula smuggled through a def would bypass the check.
-			return r.with_value(add_session_defs(spec, value, true));
+			// formulas.
+			return r.with_value(add_session_defs(spec, value));
 		});
 		// a limit reached during the preparation is its answer
 		if (!prepared.has_value()) { fail(prepared); return refused(); }
@@ -1805,8 +1796,6 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	// the formula realizable decides: every statement starts at step 0
 	tref value = get_spec_as_written(n[1].get(), true);
 	if (!value) return;
-	// `ltl` is gated like the other formula commands.
-	if (reject_unsupported_spec(value)) return;
 	// `ltl` explains the formula realizable decides and gives its verdict,
 	// so it refuses what realizable refuses, as `run` refuses it, before
 	// it explains anything: otherwise its trace ended in the refusal and
@@ -2848,7 +2837,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	};
 	const bool validity = kind == tau::valid_cmd;
 	tref value = read(validity ? bounds.strong : bounds.weak, validity);
-	if (!value || reject_unsupported_spec(value)) return nullptr;
+	if (!value) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
@@ -2869,7 +2858,7 @@ requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	if (reject_free_variables(n[1].get())) return {};
 	tref value = get_spec_as_written(n[1].get(), true);
-	if (!value || reject_unsupported_spec(value)) return {};
+	if (!value) return {};
 	auto core = tau_api::unsat_core(value, true, true);
 	print_benchmarks(core);
 	if (!core.has_value()) { fail(core); return {}; }
@@ -4282,7 +4271,8 @@ bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
 	if (!fm) return false;
 	// An update reads o[-1] as the step before the revision; a
 	// specification has no such step, and the constraint would hold of
-	// nothing a run produces. The C++ run() refuses it the same way.
+	// nothing a run produces. A run and a verdict refuse it by themselves
+	// (before_start_refusal, api.tmpl.h).
 	if (const std::string why = stream_before_start_message<node>(fm);
 		!why.empty())
 	{

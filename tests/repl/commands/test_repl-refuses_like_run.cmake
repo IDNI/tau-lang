@@ -160,3 +160,39 @@ add_refuses_like_run_test(ltl_reserved ltl
 	"${_reserved_safety}" "${_refuses_like_run_reserved}" REQUIRES bv)
 add_refuses_like_run_test(ltl_free_variable ltl
 	"${_free_game}" "${_refuses_like_run_free}" REQUIRES ltlsynt bv)
+
+# A specification has no step before step 0. `run` refuses a read of one, from
+# a file and for a generated program as in the REPL, also where a definition
+# the specification calls reads it. A definition that nothing calls is for an
+# update, which reads o1[-1] as the step before it.
+set(_before_start "the stream position o1\\[-1\\]:sbf is before step 0, which no run plays")
+set(_before_start_fail "Execution step|generated:|ssert|Segmentation|Aborted")
+set(_reads_before "past(x:sbf) := o1[-1]:sbf = x.\\n")
+foreach(_case IN ITEMS "|always o1[-1]:sbf = 1.\\n"
+	"_called|${_reads_before}always past(1:sbf).\\n")
+	string(REGEX MATCH "^([^|]*)[|](.*)$" _ "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_spec "${CMAKE_MATCH_2}")
+	add_raw_repl_test(refuses_like_run-file_before_step_0${_name}
+		"d=$(mktemp -d) && printf '${_spec}' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
+		"${_before_start}" FAIL_REGEX "${_before_start_fail}"
+		REQUIRES hostfs sbf)
+	add_raw_repl_test(refuses_like_run-gen_before_step_0${_name}
+		"d=$(mktemp -d) && printf '${_spec}' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out; rm -rf $d"
+		"${_before_start}" FAIL_REGEX "${_before_start_fail}"
+		REQUIRES hostfs sbf)
+endforeach()
+add_raw_repl_test(refuses_like_run-aiger_before_step_0
+	"d=$(mktemp -d) && printf 'always o1[-1]:bv[1] = 1.\\n' > $d/s.tau && ${TAU_RUN} gen --aiger -o $d/s.aag $d/s.tau; rm -rf $d"
+	"the stream position o1\\[-1\\]:bv\\[1\\] is before step 0, which no run plays"
+	FAIL_REGEX "${_before_start_fail}" REQUIRES hostfs ltlsynt bv)
+add_raw_repl_test(refuses_like_run-file_before_step_0_not_called
+	"d=$(mktemp -d) && printf 'o1 : sbf := out console.\\n${_reads_before}always o1[t] = 1.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
+	"o1\\[0\\] := 1" FAIL_REGEX "before step 0" REQUIRES hostfs sbf)
+add_multiline_repl_test(refuses_like_run-prompt_before_step_0_not_called
+	"o1\\[0\\] := 1" "past(x:sbf) := o1[-1]:sbf = x"
+	"run 1 steps always (o1[t]:sbf = 1)" FAIL_REGEX "before step 0" REQUIRES sbf)
+add_multiline_repl_test(refuses_like_run-prompt_before_step_0_called
+	"${_before_start}" "past(x:sbf) := o1[-1]:sbf = x"
+	"run 1 steps always past(1:sbf)" FAIL_REGEX "${_before_start_fail}"
+	REQUIRES sbf)

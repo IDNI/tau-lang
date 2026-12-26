@@ -716,12 +716,10 @@ private:
 	/// were registered when it was declared. A definition in @p main
 	/// replaces the session's definition of the same head, whatever the
 	/// types of the two (definitions_read_with).
-	/// @param gate Refuse a relation or stream that reject_unsupported_spec
-	/// refuses.
 	/// @param failure Collect an error reading a definition on a tentative
 	/// reading of the command.
-	/// @return False on a refused definition or stream.
-	bool add_session_defs(tau_spec<node>& spec, tref main, bool gate,
+	/// @return False when a definition could not be read.
+	bool add_session_defs(tau_spec<node>& spec, tref main,
 		report* failure = nullptr) const;
 	/// @brief @p arg with the session's stored ADT types, recurrence
 	/// relations and streams added and the relations applied; unless

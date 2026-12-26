@@ -4542,8 +4542,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 // Execution
 // ------------------------------------------------------------
 
-// The two errors of the user that `run` refuses a specification for before
-// it builds a program. api::run_accepts asks the same two, so every command
+// The errors of the user that `run` refuses a specification for before it
+// builds a program. api::run_accepts asks for the same ones, so every command
 // that gives a verdict on a specification refuses it with the same error.
 
 // A stream of @p written, a specification, formula or definition as written,
@@ -4561,6 +4561,20 @@ result<bool> reserved_stream_refusal(tref written) {
 	}) : nullptr) return r.with_error(code::invalid_argument,
 		"Stream name uses a reserved internal prefix",
 		{{label::name, get_var_name<node>(reserved)}});
+	return r.with_value(true);
+}
+
+// A stream position before step 0 in the main formula of @p spec, a formula or
+// a specification (stream_before_start_message). Its definitions are not asked:
+// one that only an update calls reads o1[-1] as the step before that update.
+template <NodeType node>
+result<bool> before_start_refusal(tref spec) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<bool> r;
+	if (spec && tau::get(spec).is(tau::spec)) spec = tt(spec) | tau::main | tt::ref;
+	if (const std::string why = stream_before_start_message<node>(spec);
+		!why.empty()) return r.with_error(code::invalid_argument, why);
 	return r.with_value(true);
 }
 
@@ -4859,6 +4873,7 @@ result<run_program<node>> run_program<node>::prepare(const rr<node>& nso_rr,
 	if (auto names = free_variable_names<node>(applied); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(applied));
 	if (every_definition) {
 		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
 			nso_rr.rec_relations));
@@ -5168,6 +5183,7 @@ result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
+	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(spec));
 	if (!normal_form) {
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
