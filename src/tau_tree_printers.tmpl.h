@@ -816,9 +816,8 @@ tref with_written_sign_calls(tref n) {
 
 namespace print_syntax {
 
-// Writes one tree. on_enter opens the scopes of a node and writes what stands
-// before its children (write_prefix), on_between the sign between two of them,
-// and on_leave what follows them (write_suffix) before it closes the scopes.
+// The walk opens each scope on entry and closes it on leave. write
+// gives the spelling before, between and after the children together.
 // What a node needs from around it is kept in stacks: the syntax it stands in
 // (path), the types still to be written (type_scopes), the widths of
 // `overflow off` (arith_frames) and the names bound (scope_binders).
@@ -856,8 +855,6 @@ struct printer : tau_parser_nonterminals {
 	// parameters) and in that head, where they print their types.
 	size_t in_call = 0, in_application = 0, in_definition = 0, in_def_head = 0;
 	tref def_head = nullptr;
-	// Shared trees can use the head itself as a recursive call in the body.
-	bool def_head_done = false;
 
 	// Printing inserted extensions literally would widen the result again
 	// on every read. Signed lowering also marks operations in wrapping mode.
@@ -1202,6 +1199,11 @@ struct printer : tau_parser_nonterminals {
 		}
 		return f;
 	}
+	static tref last_child(const tau& t) {
+		tref last = nullptr;
+		for (tref child : t.children()) last = child;
+		return last;
+	}
 	// Whether the text of the node @p r may end in a type annotation
 	// (`x:sbf`, `{ a }:bv[8]`, `s[t]:sbf`): the rightmost path of the
 	// node reaches a typed node, a constant or a variable that is printed
@@ -1211,18 +1213,13 @@ struct printer : tau_parser_nonterminals {
 		while (r) {
 			const auto& n = get(r);
 			if (n.is(typed)) return true;
-			if (n.is(ba_constant) || n.is(bf_t) || n.is(bf_f)
-				|| n.is(variable))
-			{
+			if (n.is(ba_constant) || n.is(bf_t) || n.is(bf_f) || n.is(variable)) {
 				const size_t ty = n.get_ba_type();
 				if (ty && !is_untyped<node>(ty)
-					&& (n.is(ba_constant) || !is_tau_type<node>(ty)
-						|| (n.is(variable) && n.has_child()
-							&& get(n.first()).is(io_var)))) return true;
+					&& (annotation(n) || !is_tau_type<node>(ty))) return true;
 			}
-			if (!n.has_child()) return false;
-			r = n.get_children().back();
-			if (is_bare_amount(r, n)) return false;
+			r = last_child(n);
+			if (r && is_bare_amount(r, n)) return false;
 		}
 		return false;
 	}
@@ -1668,7 +1665,6 @@ struct printer : tau_parser_nonterminals {
 
 	void enter_scopes(const tau& t, tref ref, tref parent, size_t pnt, position& pos) {
 		const size_t nt = t.get_type();
-		if (nt == rec_relation) ++in_definition;
 		if (nt == tau::ref) {
 			pos.syntax.args = arguments::shared;
 			if (is_operator_call(ref)) {
@@ -1694,7 +1690,7 @@ struct printer : tau_parser_nonterminals {
 		// wff > wff_ref or bf > bf_ref once type inference has run
 		// (definitions::head_key); its arguments are those of the ref.
 		if (nt == rec_relation) {
-			def_head_done = false;
+			++in_definition;
 			def_head = t.first();
 			while (def_head && !get(def_head).is(tau::ref)
 				&& get(def_head).has_child())
@@ -1716,13 +1712,9 @@ struct printer : tau_parser_nonterminals {
 			++in_application;
 		} else out("(");
 		pos.step = parent && get(parent).child_is(sym)
-			&& get(parent)[0].get_string()
-				== second_order::apply_step;
-		// the head of a definition types its
-		// parameters itself (in_def_head)
-		if (parent && parent == def_head
-			&& !def_head_done)
-			++in_def_head;
+			&& get(parent)[0].get_string() == second_order::apply_step;
+		// The definition head types its own parameters.
+		if (parent && parent == def_head) ++in_def_head;
 		else if (!is_operator_call(parent)) ++in_call;
 	}
 
@@ -1946,90 +1938,6 @@ struct printer : tau_parser_nonterminals {
 		else if (t.is_integer()) out(t.get_integer());
 	}
 
-	bool write_prefix(const tau& t, tref ref, tref parent, size_t pnt, position& pos) {
-		const size_t nt = t.get_type();
-		switch (nt) {
-			case bf_f:              out('0'); break;
-			case bf_t:              write_one(t); break;
-			case BDD_ID:            out(t.data()); break;
-			case wff_f:             out('F'); break;
-			case wff_t:             out('T'); break;
-			case wff_neg:           out("!"); break;
-			case wff_semantic_neg:  out("-"); break;
-			case console_sym:       out("console"); break;
-			case first_sym:         out("first"); break;
-			case last_sym:          out("last"); break;
-			case weak_mark:         out("*"); break;
-			case fp_fallback:       out(" fallback "); break;
-			// wraps
-			case ref_args:          open_arguments(parent, pos); break;
-			case constraint: case subtype: case offsets:
-			case inst_group: case subst_group: out("["); break;
-			case offset:            if (pnt == io_var) out("[");
-						break;
-			case ba_constant:       write_constant(ref, t); break;
-			case typed:
-				type_printed = true;
-				out(":"); break;
-			case type_def:          out("type "); break;
-			case type_parents:      out(" of ("); break;
-			case type_body:         out(" = "); break;
-			case tuple:             out("{"); break;
-			case bf_and:            product_boundary(); break;
-			case stream:
-				if (pnt == input_def) out(" := in ");
-				else if (pnt == output_def) out(" := out ");
-				break;
-			case wff:
-			case bf:                open_expression(t, ref, parent, pnt, pos); break;
-			case wff_all: case wff_ex: case bf_fall: case bf_fex:
-				if (!pos.syntax.continued) out(print_syntax::of(nt).sign);
-				break;
-			case bf_cast:           open_cast(ref, t, pos); break;
-			case bf_min:            out("min("); break;
-			case bf_max:            out("max("); break;
-			case bf_float_op:
-			case bf_float_test:     open_float(t, pos); break;
-			case wff_sometimes:     out("F "); break;
-			case wff_always:        out("always "); break;
-
-			case rel_history:       out("%-"); break;
-			case abs_history:       out("%"); break;
-#define TAU_COMMAND(word) case word##_cmd: out(#word " "); break;
-			TAU_COMMAND(dnf) TAU_COMMAND(cnf) TAU_COMMAND(pnf)
-			TAU_COMMAND(nnf) TAU_COMMAND(mnf) TAU_COMMAND(onf)
-			TAU_COMMAND(get) TAU_COMMAND(set) TAU_COMMAND(toggle)
-			TAU_COMMAND(quit) TAU_COMMAND(version) TAU_COMMAND(clear)
-			TAU_COMMAND(help) TAU_COMMAND(valid) TAU_COMMAND(sat)
-			TAU_COMMAND(unsat) TAU_COMMAND(solve) TAU_COMMAND(run)
-			TAU_COMMAND(normalize)
-#undef TAU_COMMAND
-			case def_print_cmd:
-			case def_rr_cmd:
-			case def_list_cmd:      out("defs "); break;
-			case history_list_cmd:
-			case history_print_cmd: out("history "); break;
-			case inst_cmd:          out("instantiate "); break;
-			case subst_cmd:         out("substitute "); break;
-			case source:            break; // write_constant emits the source
-			case member_name: {
-				if (pnt == member_path) out(".");
-				out(t.get_string());
-				break;
-			}
-			case var_name:          write_variable_name(t, pnt); break;
-			case tau_parser::type:  return open_type(ref, t);
-			// an operator as it was typed, before it is linked
-			// (so_link_operators.h)
-			case step_op:           out("hemi("); break;
-			case gh_op:
-			case bf_tuple:          out("("); break;
-			case lh_op:             out("{ "); break;
-			default:                write_leaf(t, nt);
-		}
-		return true;
-	}
-
 	bool on_enter(tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
@@ -2050,7 +1958,7 @@ struct printer : tau_parser_nonterminals {
 			out(amount_text(t));
 			return true;
 		}
-		return write_prefix(t, ref, parent, pnt, pos);
+		return write<part::before>(ref, pos, parent, pnt);
 	}
 
 	// A word can span several factors. A call at its left edge
@@ -2162,95 +2070,22 @@ struct printer : tau_parser_nonterminals {
 
 	bool on_between(tref left, tref parent) {
 		if (parent == nullptr) return true;
-		const auto& t = get(left), p = get(parent);
-		size_t pnt = p.get_type();
+		auto& pos = path.back();
+		const auto nt = get(parent).get_type();
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
-		size_t nt = t.get_type();
-		std::cerr << "[|" << node::name(nt)
-			  << " "  << node::name(pnt) << "] \n";
+		std::cerr << "[|" << node::name(get(left).get_type())
+			  << " " << node::name(nt) << "] \n";
 #endif
-		const size_t index = path.back().child++;
-		const auto production = print_syntax::of(pnt);
-		auto& syntax = path.back().syntax;
-		if (!production.sign.empty() && !production.quantifier()) {
-			// Like F, T can be a formula where one is expected (x = yU T Sp(x)).
-			const bool truth = pnt == wff_trigger && ends_infix(syntax);
-			if (production.binding == level::temporal && comparison(left, true))
-				syntax.left = print_syntax::competing(production, false);
-			out(production.sign);
-			if (truth) formula_ends.set(0);
-			return true;
-		}
-
-		switch (pnt) {
-			case bf_and:            separate_factors(left, p, syntax); break;
-			case ctn_neq: out(print_syntax::of(bf_neq).sign); break;
-			case ctn_eq: out(print_syntax::of(bf_eq).sign); break;
-			case ctn_gteq: out(print_syntax::of(bf_gteq).sign); break;
-			case ctn_gt: out(print_syntax::of(bf_gt).sign); break;
-			case ctn_lteq: out(print_syntax::of(bf_lteq).sign); break;
-			case ctn_lt: out(print_syntax::of(bf_lt).sign); break;
-
-			case op_pair: out(print_syntax::of(wff_imply).sign); break;
-			case step_op:
-			case bf_tuple:
-			case gh_op:             out(", "); break;
-			case lh_op:             out(" }:"); break;
-			case op_call:           if (p.children_size() < 3
-							|| t.is(typed)) out("(");
-						break;
-			case tau_parser::type:  if (t.is(tau_parser::type)) out(",");
-						break;
-
-			case bf_float_op: {
-				using float_core::operation;
-				const auto op = float_core::call::unpack(p.value.data).op;
-				out(op == operation::add ? "+" : op == operation::sub ? "-"
-					: op == operation::mul ? "*" : op == operation::div
-					? "/" : ", ");
-				break;
-			}
-			case rec_relation:
-				// the return type of a function
-				if (tref ty = printed_head_type<node>(left, p[1].get()))
-					out(get(ty));
-				out(" := "); break;
-			case ref_args:
-				if (path.back().applied && !index) { out("("); break; }
-				// @step(p, a, q, b, t) is hemi(p -> a, q -> b)(t)
-				if (path.back().step) {
-					out(!t.right_sibling_tree().has_right_sibling() ? ")("
-						: index % 2 == 0 ? " -> " : ", ");
-					break;
-				}
-				[[fallthrough]];
-			case bf_min:
-			case bf_max:
-			case bf_float_test:
-			case offsets:
-			case type_parents:      // ", "-separated type_name list
-			case tuple:             out(", "); break;
-			case shift:             out("-"); break;
-			case fwd_shift:         out("+"); break;
-			case cli:               out(". "); break;
-			case wff_conditional:
-				out(index ? " : " : " ? ");
-				break;
-
-			case definitions:
-			case spec:              out(" "); break;
-
-			// the command symbol prints with the command itself
-			case onf_cmd:           if (!t.is(onf_sym)) out(" "); break;
-			case set_cmd:           if (!t.is(set_sym)) out(" "); break;
-			case inst_cmd:          if (!t.is(inst_sym)) out(" "); break;
-			case subst_cmd:         if (!t.is(subst_sym)) out(" "); break;
-			// match / replace, match / replace, ...
-			case inst_group:
-			case subst_group:
-				out(index % 2 ? ", " : " / ");
-				break;
-		};
+		++pos.child;
+		const auto op = print_syntax::of(nt);
+		if (op.sign.empty() || op.quantifier())
+			return write<part::between>(parent, pos, nullptr, nul, left);
+		// Like F, T can be a formula where one is expected (x = yU T Sp(x)).
+		const bool truth = nt == wff_trigger && ends_infix(pos.syntax);
+		if (op.binding == level::temporal && comparison(left, true))
+			pos.syntax.left = print_syntax::competing(op, false);
+		out(op.sign);
+		if (truth) formula_ends.set(0);
 		return true;
 	}
 
@@ -2344,60 +2179,192 @@ struct printer : tau_parser_nonterminals {
 		}
 	}
 
-	void write_suffix(const tau& t, tref ref, tref parent, size_t pnt, const position& pos) {
+	enum class part { before, between, after };
+	// The walk selects the part at compile time. Only the middle part
+	// uses left, the child just written, and only the outside parts need
+	// the parent. Returning false skips the children and the closing mark.
+	template<part at>
+	bool write(tref ref, position& pos, tref parent, size_t pnt, tref left = nullptr) {
+		constexpr bool before = at == part::before, between = at == part::between,
+			after = at == part::after;
+		const auto& t = get(ref);
 		const size_t nt = t.get_type();
+		const size_t index = between ? pos.child - 1 : 0;
+		auto marks = [&](std::string_view first, std::string_view sep = {},
+				std::string_view last = {}) {
+			const auto text = before ? first : between ? sep : last;
+			if (!text.empty()) emit(text);
+		};
+		// The command symbol prints with the command itself.
+		auto command = [&](std::string_view name, size_t symbol) {
+			if (before) emit(name);
+			if (between && !get(left).is(symbol)) out(" ");
+		};
 		switch (nt) {
-			case bf_cast:           close_cast(t, pos.cast); break;
-			case bf_neg:            out("'"); break;
-			case main:
-			case input_def:
-			case output_def:
-			case rec_relation:	out("."); break;
-			// A standalone type command has no terminating dot.
-			case type_def:
-				if (pnt != nul && pnt != def_type_cmd) out(".");
-				break;
-			case constraint: case offsets: case subtype:
-			case inst_group: case subst_group: out("]"); break;
-			case type_parents: case step_op: case bf_tuple: case op_call:
-			case bf_min: case bf_float_test: case bf_max: out(")"); break;
-			case tuple:             out("}"); break;
-			case offset:            if (pnt == io_var) out("]");
-						break;
-			case tau_parser::type:
-				if (t.has_child() && get(t.get_children().back())
-					.is(tau_parser::type)) out(">");
-				if (t.child_is(subtype) && t.get_string() == "bf")
-					out(second_order::function_arity(t[0][0].get_num()));
-				break;
-			case gh_op:             out("):gh"); break;
-			case op_comp:           out("'"); break;
-			case ref_args:
-				out(")");
-				if (pos.applied) --in_application;
-				if (parent && parent == def_head && in_def_head) {
-					--in_def_head;
-					def_head_done = true;
-				} else if (!is_operator_call(parent)) --in_call;
-				break;
-			case bf_float_op:
-				if (pos.conversion) --in_cast;
-				out(pos.conversion ? "))" : ")");
-				break;
-			case bf_f:
-			case bf_t:              write_bit_type(ref, t, nt); break;
-			case variable:          write_variable_type(ref, parent, pnt, t); break;
-			case io_var:            finish_stream(t, parent); break;
-			case bf_and:            product_boundary(); break;
-			case bf:
-			case wff:
-				if (pos.wrapped) {
+			case wff: case bf:
+				if (before) open_expression(t, ref, parent, pnt, pos);
+				if (after && pos.wrapped) {
 					out(")");
-					if (nt == wff)
-							depth--, break_line();
+					if (nt == wff) --depth, break_line();
 				}
 				break;
+			case bf_and:
+				if (between) separate_factors(left, t, pos.syntax);
+				else product_boundary();
+				break;
+			case bf_cast:
+				if (before) open_cast(ref, t, pos);
+				if (after) close_cast(t, pos.cast);
+				break;
+			case bf_f: case bf_t:
+				if (before) nt == bf_t ? write_one(t) : out('0');
+				if (after) write_bit_type(ref, t, nt);
+				break;
+			case wff_all: case wff_ex: case bf_fall: case bf_fex:
+				if (before && !pos.syntax.continued) out(print_syntax::of(nt).sign);
+				break;
+			case wff_conditional: marks("", index ? " : " : " ? "); break;
+			case wff_f:           marks("F"); break;
+			case wff_t:           marks("T"); break;
+			case wff_neg:         marks("!"); break;
+			case wff_semantic_neg: marks("-"); break;
+			case wff_sometimes:   marks("F "); break;
+			case wff_always:      marks("always "); break;
+			case bf_neg: case op_comp: marks("", "", "'"); break;
+			case bf_min:          marks("min(", ", ", ")"); break;
+			case bf_max:          marks("max(", ", ", ")"); break;
+			case bf_float_op: case bf_float_test:
+				if (before) open_float(t, pos);
+				if (between) {
+					using float_core::operation;
+					const auto op = nt == bf_float_test ? operation::none
+						: float_core::call::unpack(t.value.data).op;
+					out(op == operation::add ? "+" : op == operation::sub ? "-"
+						: op == operation::mul ? "*" : op == operation::div ? "/" : ", ");
+				}
+				if (after) {
+					const bool conversion = nt == bf_float_op && pos.conversion;
+					if (conversion) --in_cast;
+					out(conversion ? "))" : ")");
+				}
+				break;
+			case ref_args:
+				if (before) open_arguments(parent, pos);
+				if (between) {
+					// @step(p, a, q, b, t) is hemi(p -> a, q -> b)(t)
+					if (pos.applied && !index) out("(");
+					else if (pos.step && !get(left).right_sibling_tree().has_right_sibling())
+						out(")(");
+					else out(pos.step && index % 2 == 0 ? " -> " : ", ");
+				}
+				if (after) {
+					out(")");
+					if (pos.applied) --in_application;
+					if (parent && parent == def_head && in_def_head) {
+						--in_def_head;
+						// The body may reuse the head as a recursive call.
+						def_head = nullptr;
+					} else if (!is_operator_call(parent)) --in_call;
+				}
+				break;
+			case rec_relation:
+				if (between)
+					// the return type of a function
+					if (tref ty = printed_head_type<node>(left, t.second())) out(get(ty));
+				marks("", " := ", ".");
+				break;
+			case tau_parser::type:
+				if (before) return open_type(ref, t);
+				if (between && get(left).is(tau_parser::type)) out(",");
+				if (after) {
+					if (tref end = last_child(t); end && get(end).is(tau_parser::type)) out(">");
+					if (t.child_is(subtype) && t.get_string() == "bf")
+						out(second_order::function_arity(t[0][0].get_num()));
+				}
+				break;
+			case typed:           if (before) type_printed = true, out(":"); break;
+			// A standalone type command has no terminating dot.
+			case type_def:
+				marks("type ", "", pnt != nul && pnt != def_type_cmd ? "." : "");
+				break;
+			case type_parents:    marks(" of (", ", ", ")"); break;
+			case type_body:       marks(" = "); break;
+			case tuple:           marks("{", ", ", "}"); break;
+			case stream:
+				if (before && pnt == input_def) out(" := in ");
+				if (before && pnt == output_def) out(" := out ");
+				break;
+			case main: case input_def: case output_def: marks("", "", "."); break;
+			case definitions: case spec: marks("", " "); break;
+			case console_sym:     marks("console"); break;
+			case first_sym:       marks("first"); break;
+			case last_sym:        marks("last"); break;
+			case weak_mark:       marks("*"); break;
+			case fp_fallback:     marks(" fallback "); break;
+			case constraint: case subtype: marks("[", "", "]"); break;
+			case offsets:         marks("[", ", ", "]"); break;
+			case offset:          if (pnt == io_var) marks("[", "", "]"); break;
+			case shift:           marks("", "-"); break;
+			case fwd_shift:       marks("", "+"); break;
+			case ctn_neq:         marks("", print_syntax::of(bf_neq).sign); break;
+			case ctn_eq:          marks("", print_syntax::of(bf_eq).sign); break;
+			case ctn_gteq:        marks("", print_syntax::of(bf_gteq).sign); break;
+			case ctn_gt:          marks("", print_syntax::of(bf_gt).sign); break;
+			case ctn_lteq:        marks("", print_syntax::of(bf_lteq).sign); break;
+			case ctn_lt:          marks("", print_syntax::of(bf_lt).sign); break;
+			// An operator as typed, before linking (so_link_operators.h).
+			case step_op:         marks("hemi(", ", ", ")"); break;
+			case gh_op:           marks("(", ", ", "):gh"); break;
+			case bf_tuple:        marks("(", ", ", ")"); break;
+			case lh_op:           marks("{ ", " }:"); break;
+			case op_pair:         marks("", " -> "); break;
+			case op_call:
+				if (between && (t.children_size() < 3 || get(left).is(typed))) out("(");
+				if (after) out(")");
+				break;
+			case cli:             marks("", ". "); break;
+			case rel_history:     marks("%-"); break;
+			case abs_history:     marks("%"); break;
+			case dnf_cmd:         marks("dnf "); break;
+			case cnf_cmd:         marks("cnf "); break;
+			case pnf_cmd:         marks("pnf "); break;
+			case nnf_cmd:         marks("nnf "); break;
+			case mnf_cmd:         marks("mnf "); break;
+			case def_print_cmd: case def_rr_cmd: case def_list_cmd: marks("defs "); break;
+			case history_list_cmd: case history_print_cmd: marks("history "); break;
+			case get_cmd:         marks("get "); break;
+			case toggle_cmd:      marks("toggle "); break;
+			case quit_cmd:        marks("quit "); break;
+			case version_cmd:     marks("version "); break;
+			case clear_cmd:       marks("clear "); break;
+			case help_cmd:        marks("help "); break;
+			case valid_cmd:       marks("valid "); break;
+			case sat_cmd:         marks("sat "); break;
+			case unsat_cmd:       marks("unsat "); break;
+			case solve_cmd:       marks("solve "); break;
+			case run_cmd:         marks("run "); break;
+			case normalize_cmd:   marks("normalize "); break;
+			case onf_cmd:         command("onf ", onf_sym); break;
+			case set_cmd:         command("set ", set_sym); break;
+			case inst_cmd:        command("instantiate ", inst_sym); break;
+			case subst_cmd:       command("substitute ", subst_sym); break;
+			// match / replace, match / replace, ...
+			case inst_group: case subst_group:
+				marks("[", index % 2 ? ", " : " / ", "]");
+				break;
+			case source:          break; // write_constant emits the source
+			case member_name:
+				if (before && pnt == member_path) out(".");
+				if (before) out(t.get_string());
+				break;
+			case variable:        if (after) write_variable_type(ref, parent, pnt, t); break;
+			case io_var:          if (after) finish_stream(t, parent); break;
+			case var_name:        if (before) write_variable_name(t, pnt); break;
+			case ba_constant:     if (before) write_constant(ref, t); break;
+			case BDD_ID:          if (before) out(t.data()); break;
+			default:              if (before) write_leaf(t, nt);
 		}
+		return true;
 	}
 
 	void on_leave(tref ref, tref parent) {
@@ -2408,7 +2375,7 @@ struct printer : tau_parser_nonterminals {
 		std::cerr << "\n\t[/" << node::name(nt)
 			  << " "      << node::name(pnt) << "]";
 #endif
-		const auto pos = path.back();
+		auto pos = path.back();
 		path.pop_back();
 		if (nt == rec_relation) --in_definition;
 		if (pos.opens_scope) type_scopes.pop_back();
@@ -2420,7 +2387,7 @@ struct printer : tau_parser_nonterminals {
 		}
 		// A count printed as a number needs no trailing type, even in a cast.
 		if (ref == bare_amount) bare_amount = nullptr;
-		else write_suffix(t, ref, parent, pnt, pos);
+		else write<part::after>(ref, pos, parent, pnt);
 		if (pos.highlighted) {
 			hl_path.pop_back(), os << TC.CLEAR();
 			if (!hl_path.empty())
