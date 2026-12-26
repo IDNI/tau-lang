@@ -977,6 +977,33 @@ ninety_updates_of_an_output_of_type_tau
 	> G (i1[t]:bv[8] = {90}:bv[8] -> o9[t]:tau = { G o1[t]:sbf = 0 }:tau)
 	> F
 
+# The update hands a value on over 15 steps, and nothing gives way: o9 stays 1, and o3
+# is what o9 was 15 steps before.
+update_that_hands_a_value_on_over_fifteen_steps
+	right o3 x x x x x x x x x x x x x x x x x 1 1
+	right o9 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+	> i0:tau := in console
+	> run 19 steps G(u[t] = i0[t]) && G(o9[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G(o3[t]:bv[1] = o9[t-15]:bv[1])
+	> F
+	> F
+
 # Whether two programs are one: nobody has to write out the normal form of either.
 a_conjunction_of_four_unions_multiplied_out
 	right T

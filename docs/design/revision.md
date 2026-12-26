@@ -114,7 +114,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   between the values before and after them, and two of them put together are twice as many
   (`src/revision_rule_bits.h`), so 32 rounds are enough. The same holds where inputs are
   read and leave the rule one step each, as in a counter that goes on only where an input is
-  1: the inputs alone choose the way until something has to change. How long that can be put
+  1: the inputs alone choose the way until something has to change. Before either, the steps
+  are taken one by one, as many as there are values before a step: a value that is only
+  handed on, as by `o3[t] = o9[t-15]`, is gone by then, and a relation of many such steps can
+  take a table that doubles with each of them. How long a change can be put
   off tells the values apart first. Where the outputs can choose as well, the worst input
   depends on what is played, and each round looks one step further. The result is said
   in the comparisons of the two rules where they are enough, else in bits, and is read back

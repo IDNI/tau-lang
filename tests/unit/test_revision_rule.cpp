@@ -602,6 +602,24 @@ TEST_SUITE("a rule updated by a rule") {
 				bdd.conj(is(1, 5), bdd.neg(in))), is(0, 6))) });
 	}
 
+	// A value that is only handed on, from the second output to the first one 15 steps
+	// later. Two copies of the values before a step, tied by a move of 15 places, take a
+	// table of 2^15 paths: the table here is too small for that.
+	TEST_CASE("a value that is handed on over many steps") {
+		data_bdd bdd(1u << 14);
+		constexpr size_t back = 15;
+		bit_regions r(bdd, { { false, 1 }, { false, 1 } }, back,
+			[](size_t s, size_t k, size_t) {
+				return static_cast<uint32_t>(k * 2 + s); });
+		using over_bits = revision_rule<bit_regions>;
+		const auto one = bdd.var(r.var(1, 0, 0));
+		const auto handed = bdd.ite(bdd.var(r.var(1, back, 0)),
+			bdd.var(r.var(0, 0, 0)), bdd.neg(bdd.var(r.var(0, 0, 0))));
+		const auto now = updated(over_bits(r), { one }, { handed }, { 0, 1 });
+		CHECK(!r.failed);
+		CHECK(now == over_bits::steps{ bdd.conj(one, handed) });
+	}
+
 	// Every region is asked at sets of 8 points: one with a point in a cell of the
 	// values has two there, so that a further set can cut each cell in two.
 	TEST_CASE("values of an atomless algebra") {

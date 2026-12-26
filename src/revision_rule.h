@@ -411,11 +411,16 @@ private:
 	}
 
 	// The steps `here`, and those of `go` that lead to a step of either for all
-	// inputs to come.
+	// inputs to come. First one step after the other, as many as there are values
+	// before one: a value that is only handed on is gone by then, while a relation
+	// of many such steps can take a table that doubles with each of them. What still
+	// changes after that, as a counter does, may need as many steps as it has values:
+	// there `r` is asked for a better way.
 	region for_ever(const region& here, const region& go) {
-		if (auto x = r.for_ever(here, go)) return *x;
 		region all = r.disj(here, go);
-		while (!r.failed) {
+		for (size_t n = 0; !r.failed; ++n) {
+			if (n == r.past_outputs() + 1)
+				if (auto x = r.for_ever(here, go)) return *x;
 			region next = r.disj(here, r.conj(go, r.later(answered(all))));
 			if (r.empty(r.minus(all, next))) break;
 			all = std::move(next);
