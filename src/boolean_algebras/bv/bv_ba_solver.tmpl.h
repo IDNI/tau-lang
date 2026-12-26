@@ -806,8 +806,8 @@ inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
 	return bv_time_up(ran_out, own_bound, std::move(out.rep));
 }
 
-/// How long a check works in the process before a command that can be
-/// cancelled, or has a memory limit, asks it in a child (bv_check_sat).
+/// How long a check works in the process before a command that has a clock, a
+/// memory limit or can be cancelled asks it in a child (bv_slice_first).
 inline constexpr std::chrono::milliseconds bv_cancel_slice{ 100 };
 
 /// Whether a check can be stopped by more than its time: by the token of the
@@ -879,6 +879,20 @@ inline bool bv_timed_child(std::chrono::steady_clock::time_point deadline) {
 		|| (bv_solve_timeout && deadline != std::chrono::steady_clock::time_point::max()));
 }
 
+inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs);
+
+/// Whether the check of @p solver first gets a slice in the process: one decided at
+/// once pays no child, which costs more than most small checks. cvc5 looks at no
+/// clock while it writes a circuit, so under a user's clock only a small one does.
+inline bool bv_slice_first(const cvc5::Solver& solver,
+	std::chrono::steady_clock::time_point deadline)
+{
+	return bv_check_deadline(deadline) - std::chrono::steady_clock::now()
+			> bv_cancel_slice
+		&& (!bv_timed_child(deadline)
+			|| bv_quick_circuit(solver.getAssertions(), false));
+}
+
 // run_bounded enforces the command deadline in the parent, including
 // while cvc5 is preprocessing. Only the possibly earlier question or
 // turn deadline has to be passed to it.
@@ -918,10 +932,9 @@ inline bv_sat_status bv_child_check(
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @param own_bound Whether `bv_solve_timeout` gives @p deadline; the note of
  * a cut-off says so.
- * @param again Makes a new solver for a verdict check. With fork a user's
- * clock starts the child immediately. Cancellation or memory alone first
- * allows a short check here. A caller needing the solver itself for a
- * model leaves @p again empty.
+ * @param again Makes a new solver for a verdict check. With fork a check under
+ * a limit or a token goes to a child, after a slice here where bv_slice_first
+ * says so. A caller needing the solver itself for a model leaves @p again empty.
  * @param failure The error of a child that could not give an answer.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
@@ -933,20 +946,19 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 {
 	using namespace std::chrono;
 	const auto at = bv_check_deadline(deadline);
-	if (again && bv_timed_child(deadline)) {
-		// Even a first slice can overrun a command deadline.
-		return bv_child_check([&] { return bv_status_of(solver.checkSat()); },
-			deadline, ran_out, own_bound, failure);
-	} else if (again && bounded_calls_available() && bv_check_is_watched()
-		&& at - steady_clock::now() > bv_cancel_slice)
+	const bool slice = again && bv_slice_first(solver, deadline);
+	if (again && (bv_timed_child(deadline) || (slice
+		&& bounded_calls_available() && bv_check_is_watched())))
 	{
-		// one the solver decides at once pays no child
-		if (auto v = bv_check_sat_within(solver, bv_cancel_slice))
-			return *v;
-		check_limits();
-		LOG_DEBUG << "Bitvector check not decided in its first slice: "
-			"asked in a child process";
-		return bv_child_check([&] { return bv_status_of(again()->checkSat()); },
+		if (slice) {
+			if (auto v = bv_check_sat_within(solver, bv_cancel_slice))
+				return *v;
+			check_limits();
+			LOG_DEBUG << "Bitvector check not decided in its first slice: "
+				"asked in a child process";
+		}
+		return bv_child_check([&] { return bv_status_of(slice
+				? again()->checkSat() : solver.checkSat()); },
 			deadline, ran_out, own_bound, failure);
 	}
 	if (at == steady_clock::time_point::max()) {
@@ -1319,10 +1331,9 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 
 // Count the circuit after translation, where the operations of a float are
 // visible too. A closed quantified question can build it in both polarities.
-inline bool bv_quick_circuit(const cvc5::Term& form, bool both_signs) {
+inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs) {
 	size_t left = both_signs ? bv_quick_gates / 2 : bv_quick_gates;
 	std::unordered_set<cvc5::Term> seen;
-	std::vector<cvc5::Term> todo{ form };
 	while (!todo.empty()) {
 		poll_limits();
 		const auto t = todo.back();
@@ -1493,7 +1504,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	}
 	const auto& question = expr.value();
 	const bool both_signs = !qf && free_vars.empty();
-	if (quick && !bv_quick_circuit(question, both_signs))
+	if (quick && !bv_quick_circuit({ question }, both_signs))
 		return memo(bv_sat_status::unknown);
 	if (!qf) LOG_DEBUG << "Formula translated to cvc5"
 		<< (alternating ? " (alternating quantifiers)" : "")
@@ -1836,17 +1847,25 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		}
 		return s.solver;
 	};
-	auto& first = start();
-	std::optional<bv_sat_status> child;
+	auto* solver = &start();
+	std::optional<bv_sat_status> verdict;
 	const char* values = nullptr;
 #ifdef TAU_HAS_BOUNDED_CALL
 	bv_child_values shared;
 	if (bv_timed_child(deadline)) {
-		child = shared.check(first, held->vars, deadline, ran_out, own_bound, failure);
-		if (child) values = shared.bits;
+		if (bv_slice_first(*solver, deadline)) {
+			verdict = bv_check_sat_within(*solver, bv_cancel_slice);
+			if (!verdict) solver = &start();
+		}
+		if (!verdict) {
+			verdict = shared.check(*solver, held->vars, deadline, ran_out,
+				own_bound, failure);
+			if (verdict) values = shared.bits;
+		}
 	}
 #endif
-	status = child ? *child : bv_model_slices(first, start, deadline, ran_out, own_bound);
+	status = verdict ? *verdict
+		: bv_model_slices(*solver, start, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		size_t i = 0;
 		return bv_read_model<node>(free_vars, [&](const bv&, uint32_t width) {

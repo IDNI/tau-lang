@@ -91,12 +91,12 @@ callback of the solver or deep in a tree walk, where a returned error would have
 pass through code that cannot carry it. It never leaves an entry of `api`. Any other
 failure travels in `result<T>`, with a report.
 
-**Time limits on bit-vector searches.** With fork, a command deadline or
-`bv-solve-timeout` starts the cvc5 check in a child immediately. The parent
-can stop it even during preprocessing. A successful model search returns
-the values through shared memory. With only cancellation or a memory limit,
-Tau first gives a verdict search 100 ms in the process if there is time,
-then retries an unfinished search in a child. For a model it checks the
+**Time limits on bit-vector searches.** With fork, a search under a command
+deadline or `bv-solve-timeout` goes to a child, which the parent can stop even
+during preprocessing. A successful model search returns the values through
+shared memory. A child costs more than most small searches, so a small circuit
+(`bv_slice_first`) gets 100 ms in the process before. With only cancellation or a
+memory limit every verdict search gets them, and a search for a model checks the
 limits between attempts of doubling length in the process.
 
 Without fork, including on Windows, Tau checks the limits around the call

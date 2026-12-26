@@ -75,8 +75,7 @@ TEST_SUITE("bounded child") {
 	}
 
 	// The same questions exercise the model copy and the solver options
-	// under a command clock. A timed verdict goes through the
-	// real child on platforms with fork.
+	// under a command clock, in the process or in a child (bv_slice_first).
 	TEST_CASE("quantifiers and indexed operators survive the model copy") {
 		const auto before = cvc5_options;
 		for (const auto& [q, expected] : questions()) {
@@ -101,6 +100,27 @@ TEST_SUITE("bounded child") {
 			}
 		}
 		CHECK(cvc5_options == before);
+	}
+
+	// Only a check made in this process leaves a model in its solver.
+	TEST_CASE("a small check under a command clock starts no child") {
+		auto& tm = cvc5_term_manager;
+		const auto c = tm.mkConst(bv_sort(8), "small");
+		auto holding = [&] {
+			auto solver = std::make_unique<cvc5_solver>();
+			config_cvc5_solver_quantifier_free(*solver);
+			solver->setOption("produce-models", "true");
+			solver->assertFormula(tm.mkTerm(cvc5::Kind::EQUAL, {
+				make_bitvector_mul(c, c), bv_value(8, 9) }));
+			return solver;
+		};
+		const auto solver = holding();
+		using clock = std::chrono::steady_clock;
+		limits_scope command(clock::now() + std::chrono::seconds(60));
+		bool cut = false;
+		CHECK(bv_check_sat(*solver, clock::time_point::max(), cut, false,
+			holding) == bv_sat_status::sat);
+		CHECK_NOTHROW(solver->getValue(c));
 	}
 
 	TEST_CASE("a quantifier-free question uses the eager solver") {
