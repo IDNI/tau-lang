@@ -2114,12 +2114,8 @@ template <NodeType node>
 bool is_ordering_atom(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
-	if (!fm.is(tau::wff) || !fm.has_child()) return false;
-	auto op = fm[0].value.nt;
-	return op == tau::bf_lt || op == tau::bf_gt
-	    || op == tau::bf_lteq || op == tau::bf_gteq
-	    || op == tau::bf_nlt || op == tau::bf_ngt
-	    || op == tau::bf_nlteq || op == tau::bf_ngteq;
+	return fm.has_child() && !fm.child_is(tau::bf_eq)
+		&& !fm.child_is(tau::bf_neq) && is_atomic_fm<node>(n);
 }
 
 /// @brief @p BA finds a model of a system over its own theory:
@@ -2327,19 +2323,12 @@ template <NodeType node>
 bool has_compound_term_ops(tref f) {
 	using tau = tree<node>;
 	return tau::get(f).find_top([](tref n) -> bool {
-		return is<node, tau::bf_add>(n) || is<node, tau::bf_sub>(n)
-			|| is<node, tau::bf_mul>(n) || is<node, tau::bf_div>(n)
-			|| is<node, tau::bf_mod>(n) || is<node, tau::bf_shl>(n)
-			|| is<node, tau::bf_shr>(n) || is<node, tau::bf_nand>(n)
-			|| is<node, tau::bf_nor>(n)  || is<node, tau::bf_xnor>(n)
-			|| is<node, tau::bf_min>(n)  || is<node, tau::bf_max>(n)
-			// A BA's own simplification may turn arithmetic into bitwise or
-			// logical ops or casts; those count as compound too, so
-			// conjs_only_pure_equality routes them to the pack solver, not LGRS.
-			|| is<node, tau::bf_and>(n) || is<node, tau::bf_or>(n)
-			|| is<node, tau::bf_neg>(n) || is<node, tau::bf_xor>(n)
-			// a width cast crosses algebras; lgrs cannot see across it
-			|| is<node, tau::bf_cast>(n);
+		const auto& t = tau::get(n);
+		// The arithmetic partition counts bitwise operations and
+		// casts, but a float operation has its own lowering.
+		return (is_non_boolean_term<node>(n) && !t.is(tau::bf_float_op))
+			|| t.is(tau::bf_and) || t.is(tau::bf_or)
+			|| t.is(tau::bf_neg) || t.is(tau::bf_xor);
 	}) != nullptr;
 }
 
@@ -2390,8 +2379,8 @@ bool lgrs_route_too_wide(const subtree_set<node>& conjs) {
 	subtree_set<node> vars;
 	for (tref conj : conjs)
 		for (tref v : tau::get(conj).select_all(is<node, tau::variable>))
-			vars.insert(v);
-	return vars.size() > lgrs_max_vars;
+			if (vars.insert(v).second && vars.size() > lgrs_max_vars) return true;
+	return false;
 }
 
 // A cast can relate widths on the same path. Only a set of pure
