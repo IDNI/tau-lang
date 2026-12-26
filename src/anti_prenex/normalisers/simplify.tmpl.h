@@ -748,28 +748,25 @@ private:
 		return pin_memo.emplace(atom, std::move(p)).first->second;
 	}
 
-	/**
-	 * @brief §3: admit the pin of `atom`, a member of the conjunction
-	 * `conj`, into the environment `e`, if it has one and the cap allows it.
-	 *
-	 * What it did to `e` is recorded in `rec`, when given.
-	 *
-	 * @return the pin's index, or `nullopt` when nothing was admitted.
-	 */
-	std::optional<size_t> admit_into(environment& e, tref conj,
-		tref atom, std::vector<undo_record>* rec)
-	{
+	void change_witness(size_t i, tref r) {
+		const pin_state& ps = env.pins[i];
+		undo.push_back({ i, false, ps.witness, ps.arithmetic, ps.affine });
+		const width_guard<node> now(ps.var, r);
+		env.replace(i, r, now.arithmetic, now.affine);
+	}
+
+	std::optional<size_t> admit_pin(tref conj, tref atom) {
 		const std::optional<pin<node>> p = matched(atom);
 		if (!p) return {};
 		const tref key = tau::get(tau::bf, p->var);
 		// A variable already pinned IN FORCE cannot be pinned again:
 		// its occurrences are rewritten before they are ever matched.
 		// (One only SUSPENDED may be, and the two undo in order.)
-		if (e.entry.contains(p->var)) return {};
+		if (env.entry.contains(p->var)) return {};
 		// The new range under the environment in force, so that the
 		// environment stays idempotent.
 		tref w = p->witness;
-		if (!e.empty()) w = simplify_term<node>(substitute(w), rg);
+		if (!env.empty()) w = simplify_term<node>(substitute(w), rg);
 		// THE CAP (§3), per pin: a witness past the factor times its own
 		// equation, as it joins or as a later pin rewrites it, refuses
 		// the pin, and the match goes on. Precision, never soundness.
@@ -782,9 +779,9 @@ private:
 		one.emplace(key, w);
 		std::optional<typename tau::substitution> by_new;
 		std::vector<std::pair<size_t, tref>> rewritten;
-		const auto readers = e.readers.find(p->var);
-		if (readers != e.readers.end()) for (size_t i : readers->second) {
-			const pin_state& ps = e.pins[i];
+		const auto readers = env.readers.find(p->var);
+		if (readers != env.readers.end()) for (size_t i : readers->second) {
+			const pin_state& ps = env.pins[i];
 			// A range whose variable does not occur in the conjunction
 			// is never read below it (§3): it stays, and refuses nothing.
 			if (!ps.active || !free_in<node>(conj, ps.var)) continue;
@@ -807,20 +804,14 @@ private:
 			if (mem_size<node>(r) > propagate_growth * ps.own) return {};
 			rewritten.emplace_back(i, r);
 		}
-		for (const auto& [i, r] : rewritten) {
-			pin_state& ps = e.pins[i];
-			if (rec) rec->push_back({ i, false, ps.witness,
-				ps.arithmetic, ps.affine });
-			const width_guard<node> now(ps.var, r);
-			e.replace(i, r, now.arithmetic, now.affine);
-		}
-		if (rec) rec->push_back({ e.pins.size(), true });
-		e.entry[p->var] = e.pins.size();
-		e.pins.push_back(pin_state{ p->var, key, w, true, own,
+		for (const auto& [i, r] : rewritten) change_witness(i, r);
+		undo.push_back({ env.pins.size(), true });
+		env.entry[p->var] = env.pins.size();
+		env.pins.push_back(pin_state{ p->var, key, w, true, own,
 			guard.arithmetic, guard.affine });
-		e.index(e.pins.size() - 1, w);
-		e.version = ++next_version;
-		return e.pins.size() - 1;
+		env.index(env.pins.size() - 1, w);
+		env.version = ++next_version;
+		return env.pins.size() - 1;
 	}
 
 	/// The keys of the constant entry @p c in @p changes, with their values.
@@ -842,46 +833,34 @@ private:
 			typename tbdd::ref(r.b, false)));
 	}
 
-	/**
-	 * @brief §3: admit the CONSTANT ENTRY `c2 ← c1` into `e`.
-	 *
-	 * Every active range and every earlier constant entry's value is
-	 * rewritten by it, so the environment stays idempotent where it is
-	 * read; a range not read below is rewritten too, which is harmless.
-	 * Neither `c1` nor `c2` is a key already: both are read under the
-	 * entries in force. `rec` as in `admit_into`.
-	 */
-	void admit_constant(environment& e, tref c2, tref c1,
-		std::vector<undo_record>* rec)
-	{
+	// A constant entry applies to all active witnesses and to
+	// earlier constant entries, even below a binder.
+	void admit_constant(tref c2, tref c1) {
 		const constant_state c{ c2, c1, rg == regime::backed
 			? stored_complement(c2) : nullptr };
 		subtree_map<node, tref> one;
 		put(one, c);
 		const typename tau::substitution by_new = tau::prepare(root, one);
-		for (size_t i = 0; i < e.pins.size(); ++i) {
-			pin_state& ps = e.pins[i];
+		for (size_t i = 0; i < env.pins.size(); ++i) {
+			pin_state& ps = env.pins[i];
 			if (!ps.active) continue;
 			tref r = tau::substitute(ps.witness, by_new,
 				resimplify_argument<node>());
 			if (r == ps.witness) continue;
 			r = simplify_term<node>(r, rg);
-			if (rec) rec->push_back({ i, false, ps.witness,
-				ps.arithmetic, ps.affine });
-			const width_guard<node> now(ps.var, r);
-			e.replace(i, r, now.arithmetic, now.affine);
+			change_witness(i, r);
 		}
-		for (size_t i = 0; i < e.constants.size(); ++i) {
-			constant_state& k = e.constants[i];
+		for (size_t i = 0; i < env.constants.size(); ++i) {
+			constant_state& k = env.constants[i];
 			if (!tau::subtree_equals(k.to, c2)) continue;
-			if (rec) rec->push_back({ i, false, k.to, false, true,
+			undo.push_back({ i, false, k.to, false, true,
 				true });
 			k.to = c1;
 		}
-		if (rec) rec->push_back({ e.constants.size(), true, nullptr,
+		undo.push_back({ env.constants.size(), true, nullptr,
 			false, true, true });
-		e.constants.push_back(c);
-		e.version = ++next_version;
+		env.constants.push_back(c);
+		env.version = ++next_version;
 	}
 
 	void undo_to(size_t mark) {
@@ -1155,6 +1134,43 @@ private:
 		return order;
 	}
 
+	bool consistent_value(tref first) {
+		// A VALUE EQUATION: a second constant for its term is a
+		// comparison with the value in force.
+		const auto va = literal_key_detail::constant_atom_of<node>(
+			first);
+		if (!va || va->shape != literal_key_detail::constant_atom::equal)
+			return true;
+		const tref t = tau::trim_right_sibling(va->term);
+		const tref k = tau::trim_right_sibling(va->constant);
+		const auto in_force = value_of.find(t);
+		// The one read of a value: noted when answered from
+		// outside the conjunction, with what it found.
+		if (in_force == value_of.end()
+			|| in_force->second < frames.back().values_mark)
+				markers.back().noted.push_back({ t,
+					in_force == value_of.end() ? nullptr
+					: values[in_force->second].constant });
+		if (in_force == value_of.end()) {
+			set_value(t, k);
+			return true;
+		}
+		// A value an entry admitted since then has replaced.
+		tref v = values[in_force->second].constant;
+		for (const constant_state& c : env.constants)
+			if (tau::subtree_equals(c.from, v)) v = c.to;
+		if (tau::subtree_equals(v, k)) return true;
+		const bool k_stays = survives(k, v);
+		const tref c1 = k_stays ? k : v, c2 = k_stays ? v : k;
+		const tref outcome = simplify_atom<node>(
+			build_bf_eq<node>(c1, c2), rg);
+		if (tau::get(outcome).equals_F()) return false;
+		if (!tau::get(outcome).equals_T()) return true;
+		admit_constant(c2, c1);
+		set_value(t, c1);
+		return true;
+	}
+
 	// A simultaneous witness for a whole existential prefix. The remaining
 	// variables may take any value. Check the original equations, including
 	// any residuals, before dropping the block.
@@ -1236,7 +1252,8 @@ private:
 		// What each equation learns, by POSITION like `pending`: an
 		// equation spelled at two positions is matched twice, the
 		// second time under the pin the first admitted.
-		std::unordered_map<tref, matched_leaf> stage1;
+		std::vector<matched_leaf> stage1;
+		stage1.reserve(eqs.size());
 		// The constant the side @p s becomes under the entries in force,
 		// or nullptr.
 		auto becomes = [this](tref s) -> tref {
@@ -1253,8 +1270,8 @@ private:
 			// the environment like any other (§3); one the width
 			// guard keeps as it stands is no candidate.
 			const std::optional<size_t> own = !candidate || refused
-				? std::nullopt : admit_into(env, n, first, &undo);
-			stage1.emplace(e, matched_leaf{ first, own,
+				? std::nullopt : admit_pin(n, first);
+			stage1.push_back({ first, own,
 				env.pins.size(), constants_at });
 			const tau& ft = tau::get(first);
 			// A candidate the pins in force rewrote into an equation
@@ -1271,44 +1288,11 @@ private:
 				if (b && !tau::subtree_equals(a, b)) {
 					if (ft.equals_F()) return decided(m, tau::_F());
 					const bool a_stays = survives(a, b);
-					admit_constant(env, a_stays ? b : a,
-						a_stays ? a : b, &undo);
+					admit_constant(a_stays ? b : a, a_stays ? a : b);
 				}
 				continue;
 			}
-			// A VALUE EQUATION: a second constant for its term is a
-			// comparison with the value in force.
-			const auto va = literal_key_detail::constant_atom_of<node>(
-				first);
-			if (!va || va->shape != literal_key_detail::constant_atom::equal)
-				continue;
-			const tref t = tau::trim_right_sibling(va->term);
-			const tref k = tau::trim_right_sibling(va->constant);
-			const auto in_force = value_of.find(t);
-			// The one read of a value: noted when answered from
-			// outside the conjunction, with what it found.
-			if (in_force == value_of.end()
-				|| in_force->second < frames.back().values_mark)
-					markers.back().noted.push_back({ t,
-						in_force == value_of.end() ? nullptr
-						: values[in_force->second].constant });
-			if (in_force == value_of.end()) {
-				set_value(t, k);
-				continue;
-			}
-			// A value an entry admitted since then has replaced.
-			tref v = values[in_force->second].constant;
-			for (const constant_state& c : env.constants)
-				if (tau::subtree_equals(c.from, v)) v = c.to;
-			if (tau::subtree_equals(v, k)) continue;
-			const bool k_stays = survives(k, v);
-			const tref c1 = k_stays ? k : v, c2 = k_stays ? v : k;
-			const tref outcome = simplify_atom<node>(
-				build_bf_eq<node>(c1, c2), rg);
-			if (tau::get(outcome).equals_F()) return decided(m, tau::_F());
-			if (!tau::get(outcome).equals_T()) continue;
-			admit_constant(env, c2, c1, &undo);
-			set_value(t, c1);
+			if (!consistent_value(first)) return decided(m, tau::_F());
 		}
 		if (ref_args && eqs.size() == leaves.size() && witnesses(n, eqs))
 			return decided(m, tau::_T());
@@ -1316,10 +1300,9 @@ private:
 		// equation already reads the first pin, so the first can use
 		// only the LATER pins on its stage-1 form, never its own.
 		// --- stage 2 -----------------------------------------------
-		for (tref e : eqs) {
-			const auto it = stage1.find(e);
-			DBG(assert(it != stage1.end());)
-			const matched_leaf& ml = it->second;
+		for (size_t i = 0; i < eqs.size(); ++i) {
+			const tref e = eqs[i];
+			const matched_leaf& ml = stage1[i];
 			// Nothing joined after this leaf's own step.
 			if (ml.pins_after == env.pins.size()
 				&& ml.constants_at == env.constants.size())
