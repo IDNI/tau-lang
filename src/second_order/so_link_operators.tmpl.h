@@ -175,7 +175,7 @@ struct operator_syntax : function_syntax<node> {
 	void fail(const std::string& what) { if (!error) error = what; }
 
 	/// The reserved atom or function term for this declaration.
-	static std::string operator_name(tref type) {
+	static std::string_view operator_name(tref type) {
 		if (!type) return {};
 		const std::string& s = tau::get(type).get_string();
 		return s == "hemi" ? apply_hemi : s == "hom" ? apply_hom
@@ -183,12 +183,13 @@ struct operator_syntax : function_syntax<node> {
 			: s == "lh" ? term_kernel : "";
 	}
 	/// The algebras in the type of an operator: none, or two.
-	static trefs algebras_of(tref type) {
-		trefs out;
-		for (tref c : tau::get(type).children())
-			if (tau::get(c).is(tau::type)) out.push_back(c);
-		if (out.size() == 1) out.push_back(out[0]);
-		return out;
+	static std::pair<tref, tref> algebras_of(tref type) {
+		tref domain = nullptr;
+		for (tref c : tau::get(type).children()) if (tau::get(c).is(tau::type)) {
+			if (domain) return { domain, c };
+			domain = c;
+		}
+		return { domain, domain };
 	}
 
 	/// An algebra as an operator sees it: that of the functions of n arguments
@@ -204,7 +205,7 @@ struct operator_syntax : function_syntax<node> {
 	shape shape_of(const std::string& name, tref type) {
 		shape s{ .type = type, .base = type };
 		if (!type) return s;
-		const std::string kind = tau::get(type).get_string();
+		const auto& kind = tau::get(type).get_string();
 		tref inner = nullptr;
 		for (tref c : tau::get(type).children()) {
 			const auto& t = tau::get(c);
@@ -216,7 +217,7 @@ struct operator_syntax : function_syntax<node> {
 		if (!operator_name(type).empty()) fail("the operator " + name + " maps "
 			"operators, which is not supported yet");
 		for (tref a : { type, inner }) if (a)
-			if (const std::string of = tau::get(a).get_string();
+			if (const auto& of = tau::get(a).get_string();
 				of == "int" || of == "float")
 					fail("an operator is a map between Boolean algebras, and "
 						"the values of " + of + " in the type of the operator "
@@ -344,9 +345,10 @@ struct constant_operator_pass : operator_syntax<node> {
 
 	/// An operator that is a constant, by its name `:r`.
 	struct constant {
-		std::string op{};
+		std::string_view op{};
 		tref type = nullptr;
 		tref domain = nullptr;
+		tref range = nullptr;
 		size_t atoms = 0;                        // N of a domain bv[N]
 		std::vector<std::pair<tref, tref>> at{}; // argument -> value
 		std::set<std::string> names{};           // of the values
@@ -383,21 +385,21 @@ struct constant_operator_pass : operator_syntax<node> {
 			if (!k.op.empty() && k.op != op)
 				fail("the constant " + shown(name) + " has two kinds of operator");
 			k.op = op;
-			const trefs algebras = base::algebras_of(type);
-			for (tref a : algebras) if (this->shape_of(shown(name), a).functions)
+			auto [domain, range] = base::algebras_of(type);
+			for (tref a : { domain, range }) if (a && this->shape_of(shown(name), a).functions)
 				fail("the operator " + shown(name) + " is a constant on "
 					"functions, which is not supported yet: bind it by ex or "
 					"all");
-			if (k.type && algebras.empty()) continue;
+			if (k.type && !domain) continue;
 			if (k.domain && base::type_text(k.type) != base::type_text(type))
 				fail("the operator " + shown(name) + " has two types, "
 					+ base::type_text(k.type) + " and " + base::type_text(type));
 			k.type = type;
-			if (algebras.empty()) continue;
-			k.domain = algebras[0];
-			for (tref s : tau::get(k.domain).children())
-				if (tau::get(k.domain).get_string() == "bv"
-					&& tau::get(s).is(tau::subtype) && tau::get(s).has_child())
+			k.domain = domain;
+			k.range = range;
+			if (domain && tau::get(domain).get_string() == "bv")
+				for (tref s : tau::get(domain).children())
+					if (tau::get(s).is(tau::subtype) && tau::get(s).has_child())
 						k.atoms = tau::get(s)[0].get_num();
 		}
 		for (tref x : calls) if (tref type = annotation(x);
@@ -470,9 +472,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (of.size() > 40 || of.find('.') != std::string::npos)
 			of = std::to_string(k.at.size() + 1);
 		while (!k.names.insert(of).second) of += "_";
-		const trefs algebras = base::algebras_of(k.type);
-		k.at.push_back({ arg, constant_term(name + "(" + of + ")",
-			algebras.empty() ? nullptr : algebras[1]) });
+		k.at.emplace_back(arg, constant_term(name + "(" + of + ")", k.range));
 		return k.at.back().second;
 	}
 	/// Does a definition that @p n calls, or one that this calls, read a stream or
@@ -846,11 +846,10 @@ struct axioms : operator_syntax<node> {
 			hemis.erase(x);
 			tref type = annotation(t.first());
 			if (base::operator_name(type) == apply_hemi) {
-				const trefs algebras = base::algebras_of(type);
+				auto [domain, range] = base::algebras_of(type);
 				// over a finite algebra all arguments are allowed
-				if (algebras.empty() || tau::get(algebras[0]).get_string() != "bv")
-					hemis[x] = { algebras.empty() ? nullptr : algebras[0],
-						!algebras.empty() && ordered(algebras[1]) };
+				if (!domain || tau::get(domain).get_string() != "bv")
+					hemis[x] = { domain, range && ordered(range) };
 			}
 			body = t.second();
 			while (tau::get(body).child_is(tau::wff)) body = tau::get(body).first();
@@ -904,7 +903,7 @@ struct operator_linker : operator_syntax<node> {
 	/// What a name stands for in the scope being read.
 	struct entry {
 		std::string name;
-		std::string op{};       // the atom or function term, empty for an element
+		std::string_view op{};  // the atom or function term, empty for an element
 		shape domain{}, range{};
 		bool used = false;      // the operator is applied
 		bool on_functions() const { return domain.functions || range.functions; }
@@ -1012,11 +1011,11 @@ struct operator_linker : operator_syntax<node> {
 	}
 	/// The value at @p arg of the operator between two algebras that has the
 	/// variables called @p name.
-	tref value_at(const std::string& op, const std::string& name, tref arg,
+	tref value_at(std::string_view op, const std::string& name, tref arg,
 		tref type = nullptr)
 	{
 		return name_for([&](tref z) { return tau::get(tau::wff,
-			tau::get(tau::wff_ref, tau::build_ref(op, {
+			tau::get(tau::wff_ref, tau::build_ref(std::string(op), {
 				base::call(apply_in, { bf(variable(name + domain_suffix)), arg }),
 				base::call(apply_out, { bf(variable(name + range_suffix)), z })
 			}))); }, true, type);
@@ -1064,11 +1063,9 @@ struct operator_linker : operator_syntax<node> {
 	void check_declaration(entry& e, tref type) {
 		auto& D = e.domain;
 		auto& C = e.range;
-		const auto algebras = base::algebras_of(type);
-		if (!algebras.empty()) {
-			D = this->shape_of(e.name, algebras[0]);
-			C = this->shape_of(e.name, algebras[1]);
-		}
+		auto [domain, range] = base::algebras_of(type);
+		D = this->shape_of(e.name, domain);
+		C = this->shape_of(e.name, range);
 		if (!is_operator_name(e.op)) {
 			const auto& kind = tau::get(type).get_string();
 			if (!D.functions) return fail("the operator " + e.name + " of type "
@@ -1133,7 +1130,7 @@ struct operator_linker : operator_syntax<node> {
 				args.push_back(bf(variable(part(e.name, i, 0))));
 			return fn::build(term_subst, D.n, C.n, args, D.bits);
 		}
-		if (e.kernel()) return fn::build(e.op.c_str(), D.n, C.n,
+		if (e.kernel()) return fn::build(e.op.data(), D.n, C.n,
 			{ bf(variable(part(e.name, 0, 0))), arg }, D.bits);
 		trefs table;
 		for (point b(C.n); b; ++b) {
@@ -1208,10 +1205,9 @@ struct operator_linker : operator_syntax<node> {
 			tref source = nullptr, type = nullptr;
 			for (tref x : c[0].children())
 				(tau::get(x).is(tau::type) ? type : source) = x;
-			const trefs algebras = base::algebras_of(type);
+			auto [domain, range] = base::algebras_of(type);
 			const std::string name = text(t);
-			const shape D = this->shape_of(name, algebras[0]),
-				C = this->shape_of(name, algebras[1]);
+			const shape D = this->shape_of(name, domain), C = this->shape_of(name, range);
 			if (!D.functions) {
 				fail("the letters x1, x2, ... of the kernel " + name + " are the "
 					"arguments of the function it is applied to and then those "

@@ -68,6 +68,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -90,7 +91,7 @@ inline constexpr const char* apply_out = "@out";
 /// definition (so_written.h).
 inline constexpr const char* apply_step = "@step";
 
-inline bool is_operator_name(const std::string& s) {
+inline bool is_operator_name(std::string_view s) {
 	return s == apply_hemi || s == apply_hom || s == apply_xhemi;
 }
 
