@@ -1204,11 +1204,52 @@ exact_recurrence_drops_result_annotation
 time_is_not_a_definition_argument
 	right refused
 	right text time t cannot be an argument of a definition
-	right text p\(o1\[t\]\)
+	right text p\(o1\[t\]:sbf\)
 	right text \[t >= 1\]
 	right no expected :nat, found :nat
 	> p(x:nat) := T
 	> sat G p(t)
+
+# The type of the parameter is not what is wrong, so writing it does not help.
+time_is_no_argument_of_a_definition_over_another_type
+	right refused
+	right text time t cannot be an argument of a definition
+	right text p\(o1\[t\]:sbf\)
+	right no write argument
+	> p(x:sbf) := x = 0
+	> n G p(t)
+
+time_is_no_argument_of_a_definition_in_a_constant
+	right refused
+	right text time t cannot be an argument of a definition
+	right no write argument
+	> p(x:sbf) := x = 0
+	> n { G p(t) }:tau
+
+time_and_a_number_are_no_argument_of_a_definition
+	right refused
+	right text time t cannot be an argument of a definition
+	right no arithmetic
+	> p(x:bv[8]) := x = 0
+	> n G p(t + 1)
+
+# What the message says to write is taken.
+read_of_a_stream_is_an_argument_of_a_definition
+	right T
+	> p(x:sbf) := x = 0
+	> sat G p(o1[t]:sbf)
+
+# Here t is a variable that the quantifier binds, and there one of a definition.
+bound_variable_t_is_an_argument_of_a_definition
+	right T
+	> p(x:sbf) := x = 0
+	> sat G ex t:sbf p(t)
+
+parameter_t_is_an_argument_of_a_definition
+	right T
+	> p(x:sbf) := x = 0
+	> q(t:sbf) := G (p(t) && o1[0]:sbf = t)
+	> sat q(0)
 
 # An unindexed head defines a different signature. Reading it as a
 # fixed-point call would impose the sixteen bits of the indexed one.

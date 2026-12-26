@@ -834,6 +834,46 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 	return r.with_value(root);
 }
 
+// A call in @p root of one of the definitions @p own that takes the time `t` as a value,
+// `p(t)` or `p(t + 1)` under a temporal operator, or nullptr. A `t` with a type, one that
+// a quantifier binds and a parameter `t` of a definition are variables like any other.
+template <NodeType node>
+tref call_of_the_time(tref root, const definition_names& own) {
+	using tau = tree<node>;
+	auto takes_time = [](tref call) {
+		if (!tau::get(call).is(tau::ref)) return false;
+		for (tref c : tau::get(call).children())
+			if (tau::get(c).is(tau::ref_args))
+				for (tref v : tau::get(c).select_top(is<node, tau::variable>))
+				{
+					const auto& t = tau::get(v);
+					if (t.children_size() == 1 && t.child_is(tau::var_name)
+						&& t[0].get_string() == "t") return true;
+				}
+		return false;
+	};
+	if (!root || !tau::get(root).find_top(takes_time)) return nullptr;
+	tref found = nullptr;
+	auto outside_binders = [&takes_time](tref n) {
+		return !binds_name<node>(n, "t") && !(tau::get(n).is(tau::rec_relation)
+			&& takes_time(tau::get(n).first()));
+	};
+	auto called = [&](tref n) {
+		if (takes_time(n)) {
+			const auto sig = get_rr_sig<node>(n);
+			if (own.contains({ dict(sig.name), sig.arg_arity })) found = n;
+		}
+		return n;
+	};
+	auto over_time = [&](tref n) {
+		if (!found && is_temporal_quantifier<node>(n))
+			post_order<node>(n).apply_unique(called, outside_binders);
+		return n;
+	};
+	post_order<node>(root).apply_unique(over_time, outside_binders);
+	return found;
+}
+
 // @p text with its names marked for the parse (declared_names.h): the streams
 // declared in @p context, if there is one, the definitions of @p heads, if any,
 // the types in @p type_defs, if any, and what @p before
@@ -1439,6 +1479,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		definitions_around = &own;
 		TAU_TRY(transformed,
 			with_operations<node>(transformed, shared, own, storing));
+		if (tref call = call_of_the_time<node>(transformed, own); call) {
+			r.error(code::type_error, "The time t cannot be an argument of a "
+				"definition. Pass a stream read with its type, such as "
+				"p(o1[t]:sbf), or write a time constraint such as [t >= 1].",
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+			return r;
+		}
 		if (options.as_written) {
 			const tref text = spread ? written : transformed;
 			*options.as_written = written_like_applications
