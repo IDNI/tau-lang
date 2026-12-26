@@ -10,7 +10,10 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
 
+#include <algorithm>
 #include <cstddef>
+#include <limits>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,15 +40,11 @@ split_fraction(std::string_view t)
 	return std::make_pair(trim(t.substr(0, slash)), trim(t.substr(slash + 1)));
 }
 
-/// The largest exponent a decimal literal read at any size may carry
-/// (`1e10000`): its value is exact, and a larger one would build numbers of
-/// more digits than any specification needs.
-inline constexpr long long max_big_exponent = 10000;
-
 /// A decimal number with an optional sign, fraction and exponent, exactly,
 /// at any size: "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2", as a
 /// numerator and a positive denominator, not reduced; nullopt for any other
-/// text or an exponent beyond max_big_exponent.
+/// text. The digits of a large exponent take memory: only the limits of the command
+/// bound them (big_int.h).
 inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 	std::string_view t)
 {
@@ -67,6 +66,7 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 		} else break;
 	}
 	if (digits.empty()) return std::nullopt;
+	constexpr long long most = std::numeric_limits<long long>::max() / 16;
 	long long exp = 0;
 	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
 		++i;
@@ -76,17 +76,19 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 		if (i == t.size()) return std::nullopt;
 		for (; i < t.size(); ++i) {
 			if (t[i] < '0' || t[i] > '9') return std::nullopt;
-			exp = exp * 10 + (t[i] - '0');
-			if (exp > max_big_exponent) return std::nullopt;
+			// past this no memory holds the digits
+			exp = std::min(exp * 10 + (t[i] - '0'), most);
 		}
 		if (eneg) exp = -exp;
 	}
 	if (i != t.size()) return std::nullopt;
 	big_int num = *big_int::from_string(digits), den = 1;
+	if (num.is_zero()) return std::make_pair(std::move(num), std::move(den));
+	if (exp == most || exp == -most) throw std::bad_alloc();
 	if (negative) num = -num;
 	const long long shift = exp - scale;
-	if (shift > 0) num *= big_int::pow(10, (unsigned) shift);
-	else den = big_int::pow(10, (unsigned) -shift);
+	if (shift > 0) num *= big_int::pow10(static_cast<size_t>(shift));
+	else den = big_int::pow10(static_cast<size_t>(-shift));
 	return std::make_pair(std::move(num), std::move(den));
 }
 

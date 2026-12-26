@@ -92,8 +92,7 @@ namespace qint_detail {
  * .5, 2e-3), and a fraction of two such numbers, at any size.
  * @param s Endpoint text.
  * @param out Set to the value on success, untouched otherwise.
- * @return False when @p s is malformed, divides by zero, or carries an
- *         exponent past exact_rational::max_big_exponent.
+ * @return False when @p s is malformed or divides by zero.
  */
 bool parse_endpoint(const std::string& s, qint_rational& out);
 

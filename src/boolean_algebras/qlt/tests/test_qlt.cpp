@@ -470,12 +470,18 @@ TEST_CASE("parse: a decimal past long long is exact") {
 	CHECK(r.to_string() == "10000000000000000000000000/3");
 }
 
-TEST_CASE("parse: an exponent past 10000 fails") {
+TEST_CASE("parse: an exponent has any size") {
 	qlt_rational r;
-	CHECK(qlt_rational::parse("1e10000", r));
-	CHECK(r.to_string() == "1" + std::string(10000, '0'));
-	CHECK(!qlt_rational::parse("1e10001", r));
-	CHECK(!qlt_rational::parse("1e-10001", r));
+	CHECK(qlt_rational::parse("1e10001", r));
+	CHECK(r.to_string() == "1" + std::string(10001, '0'));
+	CHECK(qlt_rational::parse("1e-10001", r));
+	CHECK(r.to_string() == "1/1" + std::string(10001, '0'));
+	CHECK(qlt_rational::parse("0e99999999999999999999", r));
+	CHECK(r == qlt_rational(0, 1));
+	CHECK(!qlt_rational::parse("1e99999999999999999999x", r));
+	// no memory holds these digits
+	CHECK_THROWS_AS(qlt_rational::parse("1e99999999999999999999", r),
+		std::bad_alloc);
 }
 
 TEST_CASE("parse: a decimal at the ends of long long") {

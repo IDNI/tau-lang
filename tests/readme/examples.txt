@@ -2062,8 +2062,8 @@
 + valid {123456789012345678901234567890}:qlt < {123456789012345678901234567891}:qlt
 = T
 
-+ n {1e10001}:qlt = 0
-~ Unable to parse { 1e10001 } as a constant of type qlt
++ valid {1e10001}:qlt > {1e10000}:qlt
+= T
 
 > n x:qlt & y = {0}:qlt
 ~ The type :qlt is not a Boolean algebra: its values are points, and &, |, ', ^, fex and fall do not apply to them. Compare points with =, !=, <, <=, > and >=. (value=xy)

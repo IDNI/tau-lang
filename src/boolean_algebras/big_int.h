@@ -10,7 +10,9 @@
  * fits. A larger value is held as its magnitude in base-2^32 limbs, least
  * significant first, and a sign. Each value has one representation, so
  * equality compares the members. Multiplication is schoolbook and division
- * is Knuth's algorithm D: the values qlt meets are a few limbs long.
+ * is Knuth's algorithm D: the values qlt meets are a few limbs long. A value
+ * can have any size, so the loops of these, and of the reading and the printing,
+ * ask the limits of the command as they go.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BIG_INT_H__
@@ -32,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "global_limits.h"
 #include "utility/hashing.h"
 
 namespace idni::tau_lang {
@@ -82,6 +85,7 @@ public:
 				chunk = chunk * 10 + (wide) (s[i] - '0');
 				scale *= 10;
 			}
+			work(m.size());
 			mul_add_small(m, scale, chunk);
 		}
 		return make(neg, std::move(m));
@@ -100,6 +104,7 @@ public:
 		limbs m = mag_;
 		std::string s;
 		while (!m.empty()) {
+			work(m.size());
 			wide r = 0;
 			for (std::size_t i = m.size(); i-- > 0;) {
 				const wide cur = (r << 32) | m[i];
@@ -243,10 +248,10 @@ public:
 	}
 
 	/// 10 to the power @p k.
-	static big_int pow10(std::size_t k) { return pow(10, (unsigned) k); }
+	static big_int pow10(std::size_t k) { return pow(10, k); }
 
 	/// @p base to the power @p e.
-	static big_int pow(big_int base, unsigned e) {
+	static big_int pow(big_int base, std::size_t e) {
 		big_int r = 1;
 		for (; e; e >>= 1) {
 			if (e & 1) r *= base;
@@ -275,6 +280,13 @@ public:
 	}
 
 private:
+	// Called before a loop over @p n limbs: check_limits once in 2^16 of them.
+	static void work(std::size_t n) {
+		static thread_local std::size_t done = 0;
+		if ((done += n) < (std::size_t{1} << 16)) return;
+		done = 0;
+		check_limits();
+	}
 	double leading_double(std::size_t skip) const {
 		if (mag_.empty()) return (double) small_;
 		double r = 0.0;
@@ -363,6 +375,7 @@ private:
 		if (a.empty() || b.empty()) return {};
 		limbs r(a.size() + b.size());
 		for (std::size_t i = 0; i < a.size(); ++i) {
+			work(b.size());
 			wide c = 0;
 			for (std::size_t j = 0; j < b.size(); ++j) {
 				// at most (2^32-1)^2 + 2 (2^32-1) = 2^64 - 1
@@ -419,6 +432,7 @@ private:
 		u[0] = (limb) (a[0] << s);
 		limbs q(m + 1);
 		for (std::size_t j = m + 1; j-- > 0;) {
+			work(n);
 			const wide num = ((wide) u[j + n] << 32) | u[j + n - 1];
 			wide qhat = num / v[n - 1], rhat = num % v[n - 1];
 			while (qhat >= base

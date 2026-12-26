@@ -1421,3 +1421,19 @@ two_alternatives_of_constants_do_not_both_go_for_each_other
 	right text %2: T
 	> n (<:x>:bv[1] = 0 && (<:a>:bv[1] = 1 || <:b>:bv[1] = 0)) || ((<:b>:bv[1] = 0 || <:a>:bv[1] = 1) && (((<:b>:bv[1] = 0 || <:a>:bv[1] = 1) && ((<:x>:bv[1] = 0 && <:b>:bv[1] = 1) || (<:x>:bv[1] = 0 && (<:b>:bv[1] = 0 || <:a>:bv[1] = 1)))) || <:x>:bv[1] = 1))
 	> valid (%1) <-> (<:b>:bv[1] = 0 || <:a>:bv[1] = 1)
+
+# 1 with 10,001 zeros is a rational as any other.
+exponent_past_ten_thousand
+	right text %1: T
+	right text %2: F
+	right text %3: T
+	> valid {1e10001}:qlt > {1e10000}:qlt
+	> sat {1e-10001}:qlt = {0}:qlt
+	> valid {[0,1e10001)}:qint & {[1e10000,1e10002)}:qint = {[1e10000,1e10001)}:qint
+
+# Nobody waits for a number of 10^12 digits: the limit of the command ends it.
+exponent_whose_digits_take_longer_than_the_limit
+	flags --time-limit 5
+	right refused
+	right text time limit reached
+	> sat {1e1000000000000}:qlt = {0}:qlt

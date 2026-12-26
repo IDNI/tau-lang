@@ -5999,8 +5999,9 @@ off` a quotient does too:
 Constants are exact rationals.  Rational (`p/q`), decimal (`0.d…`) and
 exponent (`2e-3`) literals are accepted, and a numerator or denominator may
 have any number of digits: `{1/3}`, `{0.000000000000000000000000000001}` and
-`{123456789012345678901234567890}` are exact.  An exponent beyond 10000 is a
-parse error.  A bare `0` or `1` in a `qlt` term is the rational, the same
+`{123456789012345678901234567890}` are exact.  So may an exponent be of any size: the
+digits of `{1e10001}` are worked out, and those of `{1e1000000000}` take so long that a
+limit of the command ends it.  A bare `0` or `1` in a `qlt` term is the rational, the same
 value as `{0}:qlt` and `{1}:qlt`: `x:qlt != 0` says that `x` is not zero.
 
 An interval, a union, `top`, `bot` and the infinities (`inf`, `infinity`, with
@@ -6230,8 +6231,8 @@ supported as endpoints, also written `-infinity`, `inf`, `infinity` and
 Every endpoint is an exact rational of any size, so `1/3` and
 `0.3333333333333333` are different endpoints, and every nonempty element
 has a nonempty proper part.  Rational (`1/4`), decimal (`0.25`, `2e-3`)
-and integer endpoint syntaxes are accepted, plus `-inf`/`+inf`; a literal
-whose exponent is past 10000 is rejected.  An endpoint prints as an integer,
+and integer endpoint syntaxes are accepted, plus `-inf`/`+inf`, with an exponent of
+any size as for `qlt` above.  An endpoint prints as an integer,
 a terminating decimal or `p/q`.  Inside `{...}:qint`, a bare `0` and `1`
 are the algebraic bottom and top; any other bare number is rejected, because
 `qint` has no points -- write an interval such as `[n, n+1)` instead.
