@@ -2257,6 +2257,7 @@ private:
 		count_first_steps();
 		int e = merged(placed(c));
 		if (refused_) return std::nullopt;
+		if (settled_ && !settle(e, *settled_)) return std::nullopt;
 		if (in_bits_) e = events_in_flags(e);
 		bound_labels();
 		reduced_arena a = build(e);
@@ -2270,6 +2271,34 @@ private:
 		a = in_layers(std::move(a));
 		if (refused_) return std::nullopt;
 		return a;
+	}
+
+	// Which recurrences are settled in the game made next, see settle.
+	struct settling { bool stronger, recur; };
+	std::optional<settling> settled_;
+	// Stronger: every recurrence that helps e recurs, and e holds then. Weaker: one
+	// that hurts e does not recur, or e holds when all do. Without `recur` the same
+	// with "ends" for "recurs". So the game of n goals `always sometimes a_k -> always
+	// sometimes b_k` has n turns instead of a vertex for each order of them. False
+	// where e has no recurrence of that sign alone.
+	bool settle(int& e, const settling& to) {
+		std::set<int> with, against; // the rows, by the sign in e
+		std::vector<int> all_of;
+		literals(e, all_of);
+		for (int l : all_of) if (e_[l].k == op::recurrence)
+			((e_[l].b != 0) == (to.stronger == to.recur) ? with : against)
+				.insert(e_[l].a);
+		std::vector<int> each;
+		int then = e;
+		for (int row : with) if (!against.contains(row)) {
+			const int l = literal(op::recurrence, row);
+			each.push_back(to.recur == to.stronger ? l : negated(l));
+			then = replaced(then, { op::recurrence, row }, to.recur);
+		}
+		if (each.empty()) return false;
+		each.push_back(then);
+		e = to.stronger ? all(each) : any(each);
+		return true;
 	}
 
 	// x with each goal met at once, which implies x, or with each wait allowed
@@ -2333,9 +2362,9 @@ private:
 		each_of(x, [&](int y) { n += f_[y].k >= op::until; });
 		return n;
 	}
-	// First change every wait, even beside a large game. If neither these
-	// nor other settles it and there is no game yet, spend 4 times the work
-	// on single changes, nearest and shortest first.
+	// First change every wait, then settle what recurs, even beside a large
+	// game. If neither these nor other settles it and there is no game yet,
+	// spend 4 times the work on single changes, nearest and shortest first.
 	std::optional<reduced_arena> nearby(const clause_expr& c,
 		const std::vector<int>& written, auto& won, size_t work,
 		auto& other, std::optional<reduced_arena> large)
@@ -2349,6 +2378,13 @@ private:
 				? won(a) : a.init == reduced_arena::system_wins;
 			return wins == stronger;
 		};
+		auto at_once = [&](bool stronger) -> std::optional<reduced_arena> {
+			auto a = game_within(c, work);
+			const bool take = !std::exchange(refused_, nullptr) && a
+				&& (!large || a->v.size() <= large->v.size() / 2)
+				&& settles(*a, stronger);
+			return take ? std::move(a) : std::nullopt;
+		};
 		for (bool stronger : { true, false }) {
 			std::map<int, int> done;
 			bool changed = false;
@@ -2357,12 +2393,15 @@ private:
 				if (std::exchange(s.x, x) != x) changed = true;
 			}
 			if (!changed) continue;
-			auto a = game_within(c, work);
-			const bool take = !std::exchange(refused_, nullptr) && a
-				&& (!large || a->v.size() <= large->v.size() / 2)
-				&& settles(*a, stronger);
+			auto a = at_once(stronger);
 			use(written);
-			if (take) return a;
+			if (a) return a;
+		}
+		for (bool stronger : { true, false }) for (bool recur : { true, false }) {
+			settled_ = { stronger, recur };
+			auto a = at_once(stronger);
+			settled_.reset();
+			if (a) return a;
 		}
 		if (auto a = other(work)) return a;
 		if (large || other_ended_) return large;

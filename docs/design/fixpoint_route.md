@@ -186,7 +186,18 @@ is the formula, by the same program; if a *weaker* one is lost, so is the formul
 has a tiny game. Two neighbours are asked first, also when the formula's own game is
 made but has more than 64 vertices and theirs is at most half as large: every goal met
 at once (`q` for `p U q`), and every wait allowed to last for ever (`p W q`). Neither
-has a state for what is still waited for. Then the caller can try its other game.
+has a state for what is still waited for.
+
+Then it is settled which goals recur. The game of n goals that each wait for an input to
+recur, `(G F i_k) -> (G F o_k)`, follows in which order they were met last, and there are
+n! orders. But the system may serve every goal, whether it is asked or not: "every
+`o_k` recurs, and the formula holds then" is stronger and has n turns to take. In the
+same way "some `i_k` does not recur, or the formula holds when all do" is weaker, and
+shows that the environment wins by asking for everything. Both are also tried with "ends"
+in place of "recurs" (`settle`). For 8 such goals this leaves 26 vertices of some hundred
+thousand, for 32 goals 98.
+
+Then the caller can try its other game.
 Only if the original game is still missing does the search change one operator
 at a time. It spends a fixed share of the work on neighbours and the
 rest on the formula itself, so it costs at most a constant factor and every answer

@@ -1510,6 +1510,41 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 			CHECK(others > 0);
 		}
 	}
+	// Each of the values of three steps of i that recurs lets the same value of p
+	// recur. The game that follows which of them recur has a vertex for each
+	// order of the eight.
+	TEST_CASE("goals that each wait for an input") {
+		std::string goals = "true";
+		for (int k = 0; k < 8; ++k) {
+			auto value = [&](const std::string& of) {
+				std::string all = "true";
+				for (int back = 0; back < 3; ++back) {
+					const std::string bit = of + (back
+						? "@" + std::to_string(back) : "");
+					all = "(& " + all + " " + (k >> back & 1 ? bit
+						: "(! " + bit + ")") + ")";
+				}
+				return "(G (F " + all + "))";
+			};
+			goals = "(& " + goals + " (-> " + value("i") + " " + value("p") + "))";
+		}
+		std::mt19937 rng(8);
+		for (const bool won : { true, false }) {
+			CAPTURE(won);
+			// lost where p may not hold twice in a row
+			const spec s = conjuncts(parse(won ? goals
+				: "(& " + goals + " (G (| (! p) (! p@1))))"));
+			const game built(s, 64, size_t{ 3000 });
+			REQUIRE(built.arena);
+			CHECK(realizable(built) == won);
+			CHECK(built.arena->v.size() < 200);
+			for (int n = 0; n < 400; ++n) {
+				const word w = random_word(rng, 12);
+				if (won) CHECK((!accepts(built, w) || meaning(s, w)));
+				else CHECK((accepts(built, w) || !meaning(s, w)));
+			}
+		}
+	}
 	TEST_CASE("another way to the winner beside the rest of a game") {
 		using question = std::function<bool()>;
 		generator g{ std::mt19937(31), 1, 5, 10 };
