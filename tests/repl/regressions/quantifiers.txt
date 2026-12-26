@@ -39,3 +39,22 @@ output_that_a_command_keeps_or_turns
 	input i1 1 2 1 0
 	> i1 : bv[2] := in file("i1")
 	> run 4 steps o1[0]:sbf = 0 && (always ([t > 0] -> (i1[t]:bv[2] = {1}:bv[2] ? o1[t]:sbf = o1[t-1] : o1[t] = o1[t-1]')))
+
+# y_i = x_i for each of twenty bits, which are independent of each other.
+sat_of_many_independent_bits_under_all_and_ex
+	right T
+	> sat all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] ((x1' | y1) & (x2' | y2) & (x3' | y3) & (x4' | y4) & (x5' | y5) & (x6' | y6) & (x7' | y7) & (x8' | y8) & (x9' | y9) & (x10' | y10) & (x11' | y11) & (x12' | y12) & (x13' | y13) & (x14' | y14) & (x15' | y15) & (x16' | y16) & (x17' | y17) & (x18' | y18) & (x19' | y19) & (x20' | y20) & (y1' | x1) & (y2' | x2) & (y3' | x3) & (y4' | x4) & (y5' | x5) & (y6' | x6) & (y7' | x7) & (y8' | x8) & (y9' | x9) & (y10' | x10) & (y11' | x11) & (y12' | x12) & (y13' | x13) & (y14' | x14) & (y15' | x15) & (y16' | x16) & (y17' | x17) & (y18' | x18) & (y19' | x19) & (y20' | x20)) = 1
+
+valid_of_many_independent_bits_under_all_and_ex
+	right T
+	> valid all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] ((x1' | y1) & (x2' | y2) & (x3' | y3) & (x4' | y4) & (x5' | y5) & (x6' | y6) & (x7' | y7) & (x8' | y8) & (x9' | y9) & (x10' | y10) & (x11' | y11) & (x12' | y12) & (x13' | y13) & (x14' | y14) & (x15' | y15) & (x16' | y16) & (x17' | y17) & (x18' | y18) & (x19' | y19) & (x20' | y20) & (y1' | x1) & (y2' | x2) & (y3' | x3) & (y4' | x4) & (y5' | x5) & (y6' | x6) & (y7' | x7) & (y8' | x8) & (y9' | x9) & (y10' | x10) & (y11' | x11) & (y12' | x12) & (y13' | x13) & (y14' | x14) & (y15' | x15) & (y16' | x16) & (y17' | x17) & (y18' | x18) & (y19' | x19) & (y20' | x20)) = 1
+
+# The last bit has no value: y20 would be x20 and its complement.
+sat_of_many_independent_bits_and_one_without_a_value
+	right F
+	> sat all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] ((x1' | y1) & (x2' | y2) & (x3' | y3) & (x4' | y4) & (x5' | y5) & (x6' | y6) & (x7' | y7) & (x8' | y8) & (x9' | y9) & (x10' | y10) & (x11' | y11) & (x12' | y12) & (x13' | y13) & (x14' | y14) & (x15' | y15) & (x16' | y16) & (x17' | y17) & (x18' | y18) & (x19' | y19) & (x20' | y20) & (y1' | x1) & (y2' | x2) & (y3' | x3) & (y4' | x4) & (y5' | x5) & (y6' | x6) & (y7' | x7) & (y8' | x8) & (y9' | x9) & (y10' | x10) & (y11' | x11) & (y12' | x12) & (y13' | x13) & (y14' | x14) & (y15' | x15) & (y16' | x16) & (y17' | x17) & (y18' | x18) & (y19' | x19) & (y20' | x20) & (y20 ^ x20)) = 1
+
+# One kind of quantifier is asked of the solver whole, as before.
+product_of_two_wide_numbers_in_both_orders
+	right T
+	> valid all x:bv[16], y:bv[16] x * y = y * x

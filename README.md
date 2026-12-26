@@ -3204,7 +3204,8 @@ answer. A formula without a temporal operator (so one that reads streams
 only at fixed steps) over an algebra whose solver
 decides a whole query (bitvectors) is first asked of that solver once, with
 every stream position read as a value of its own; for `realizable` only
-when the formula reads no input. An unsatisfiable
+when the formula reads no input, and not a closed formula where `all` and `ex`
+alternate, whose independent parts are taken apart first. An unsatisfiable
 answer is F at once: `sat o1[0]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
 the temporal pipeline, since twice a value is even. A satisfiable answer is
 taken only when the formula reads no stream and no time constraint, as a
