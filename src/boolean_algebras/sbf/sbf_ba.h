@@ -60,13 +60,6 @@ inline std::map<int_t, sbf_ba>& sbf_var_cache();
  */
 inline bool sbf_charvar = true;
 
-
-/** @brief Symbol simplification (no-op for SBF — returns @p sym unchanged). */
-inline tref simplify_sbf_symbol(tref sym) { return sym; }
-
-/** @brief Term simplification (no-op for SBF — returns @p term unchanged). */
-inline tref simplify_sbf_term(tref term) { return term; }
-
 /**
  * @brief The fresh atom a splitter conjoins to @p elem: the variable named
  * `x<k>` for the least k >= 1 that names no atom of @p elem.

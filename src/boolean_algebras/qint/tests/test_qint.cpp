@@ -921,12 +921,6 @@ TEST_CASE("a long union literal polls the limits while it is read") {
 
 } // TEST_SUITE qint — parse tree evaluation
 
-// The qint simplifiers are identities and had no caller in the suite.
-TEST_CASE("simplify_qint_symbol/term are identities") {
-	CHECK(idni::tau_lang::simplify_qint_symbol(nullptr) == nullptr);
-	CHECK(idni::tau_lang::simplify_qint_term(nullptr) == nullptr);
-}
-
 // ============================================================================
 TEST_SUITE("qint — exact endpoints") {
 // ============================================================================

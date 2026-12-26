@@ -1,15 +1,13 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests of sbf_splitter and simplify_sbf_symbol
-// (boolean_algebras/sbf/sbf_ba.h).
+// Unit tests of sbf_splitter (boolean_algebras/sbf/sbf_ba.h).
 //
 // sbf_splitter_one is exercised via the sbf plugin's
 // test_integration-solver-sbf.cpp, and sbf_splitter's middle/lower strategies have direct
 // unit-level coverage in
 // tests/integration/test_integration-splitter.cpp, which also checks that
 // a constant splits with upper when no strategy is named. This file covers
-// the rest: sbf_splitter's upper strategy, and the trivially-no-op
-// simplify_sbf_symbol/simplify_sbf_term helpers.
+// the rest: sbf_splitter's upper strategy.
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
@@ -79,22 +77,5 @@ TEST_SUITE("sbf_splitter upper strategy") {
 			== parse_sbf_value("x1") );
 		CHECK( sbf_splitter(parse_sbf_value("x1"), splitter_type::bad)
 			== parse_sbf_value("x1 & x2") );
-	}
-}
-
-TEST_SUITE("simplify_sbf_symbol / simplify_sbf_term") {
-
-	TEST_CASE("both are identity no-ops") {
-		auto pbf = parse_bf();
-		tref sym = tau::get("a", pbf).value_or(nullptr);
-		REQUIRE(sym != nullptr);
-
-		CHECK( simplify_sbf_symbol(sym) == sym );
-		CHECK( simplify_sbf_term(sym) == sym );
-	}
-
-	TEST_CASE("identity holds for nullptr too") {
-		CHECK( simplify_sbf_symbol(nullptr) == nullptr );
-		CHECK( simplify_sbf_term(nullptr) == nullptr );
 	}
 }

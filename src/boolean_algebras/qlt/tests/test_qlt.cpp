@@ -1647,10 +1647,6 @@ TEST_SUITE("qlt endpoint helpers") {
 		qlt_endpoint sym{ qlt_rational::make_sym("c"), qlt_bound::CLOSED };
 		CHECK_FALSE(qlt_below_hi(sym, r(0)));
 	}
-	TEST_CASE("simplify_qlt_symbol/term are identities") {
-		CHECK(simplify_qlt_symbol(nullptr) == nullptr);
-		CHECK(simplify_qlt_term(nullptr) == nullptr);
-	}
 }
 
 // ─── qlt_point_of ─────────────────────────────────────────────────────────────

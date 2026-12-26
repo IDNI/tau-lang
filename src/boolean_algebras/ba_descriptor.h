@@ -862,6 +862,12 @@ TAU_BA_FLAG(ba_two_element_v, two_element)
  * against the line naming it. Optional capabilities (own solver, arithmetic,
  * quantifier elimination, hosting the Boolean carrier, ...) are deliberately
  * absent here and are probed where they are used.
+ *
+ * Constants live in a hashed std::variant of the pack's value types that
+ * generic code compares and prints, so a value type compares equal, hashes and
+ * streams. `x == b` is true only when it is decided. is_syntactic_one and
+ * is_syntactic_zero cannot fail and are plain bools; what may run a decision,
+ * a normalization or a parse returns a result that carries why it failed.
  */
 template <typename BA, typename Node>
 concept ba_descriptor_complete =

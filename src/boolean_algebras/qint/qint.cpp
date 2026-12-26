@@ -218,8 +218,6 @@ std::ostream& operator<<(std::ostream& os, const qint& d) {
 bool is_qint_zero(const qint& x) { return x.is_empty(); }
 bool is_qint_one (const qint& x) { return x.is_full(); }
 qint normalize_qint(const qint& x) { return x; }
-tref simplify_qint_symbol(tref sym) { return sym; }
-tref simplify_qint_term(tref t) { return t; }
 
 qint qint_splitter(const qint& x, splitter_type /*st*/) {
 	if (x.is_empty()) return qint::bottom();

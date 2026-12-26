@@ -774,8 +774,6 @@ std::ostream& operator<<(std::ostream& os, const qlt& q) {
 bool is_qlt_zero(const qlt& x) { return x.is_empty(); }
 bool is_qlt_one(const qlt& x) { return x.is_full(); }
 qlt normalize_qlt(const qlt& x) { return x; }
-tref simplify_qlt_symbol(tref sym) { return sym; }
-tref simplify_qlt_term(tref t) { return t; }
 
 qlt qlt_splitter(const qlt& x, splitter_type /*st*/) {
 	if (x.is_empty()) return qlt::bottom();

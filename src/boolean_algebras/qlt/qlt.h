@@ -396,10 +396,6 @@ bool is_qlt_zero(const qlt& x);
 bool is_qlt_one(const qlt& x);
 /// Identity: a qlt value is kept normalised by construction.
 qlt normalize_qlt(const qlt& x);
-/// Identity: qlt has no symbol simplification.
-tref simplify_qlt_symbol(tref sym);
-/// Identity: qlt has no term simplification.
-tref simplify_qlt_term(tref t);
 /// Return a non-empty part of the first piece of @p x: (-1, 0) for all of
 /// Q, the lower half (by midpoint, or one unit wide toward an infinite
 /// side) otherwise; bottom for bottom.

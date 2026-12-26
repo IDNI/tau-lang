@@ -463,12 +463,6 @@ inline bool is_hsb_one(const hsb& x) {
 	return is_hsb_zero(~x);
 }
 
-/// @brief No-op symbol simplifier (required by the tau dispatcher interface).
-inline tref simplify_hsb_symbol(tref sym) { return sym; }
-
-/// @brief No-op term simplifier (required by the tau dispatcher interface).
-inline tref simplify_hsb_term(tref t) { return t; }
-
 /**
  * @brief Returns a sub-element y with `bot < y < x` when one is found.
  *

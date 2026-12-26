@@ -167,10 +167,6 @@ bool is_qint_zero(const qint& x);
 bool is_qint_one (const qint& x);
 /// @brief Identity: a qint is kept normalized by construction.
 qint normalize_qint(const qint& x);
-/// @brief Identity: qint has no symbol-level simplification.
-tref simplify_qint_symbol(tref sym);
-/// @brief Identity: qint has no term-level simplification.
-tref simplify_qint_term(tref t);
 /**
  * @brief A splitter of @p x: a piece of its first interval [l, h).
  *

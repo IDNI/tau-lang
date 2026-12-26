@@ -751,11 +751,6 @@ inline result<nlang_ba> normalize_nlang(const nlang_ba& x) {
 	return r.with_value(y);
 }
 
-/// Symbol simplification hook; nlang has none, so @p sym is returned.
-inline tref simplify_nlang_symbol(tref sym) { return sym; }
-/// Term simplification hook; nlang has none, so @p t is returned.
-inline tref simplify_nlang_term(tref t) { return t; }
-
 /// Splitter: return a logically stronger statement implying @p x.
 /// Bottom for bottom; the left operand of a disjunction (A <= A|B);
 /// otherwise the atom llm_stronger_statement gives, or its error.
