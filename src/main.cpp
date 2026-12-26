@@ -77,100 +77,6 @@ int stdout_status() {
 
 using limits_clock = limits_state::clock;
 
-/// How the reading of a spec ended.
-enum class read_end {
-	/// at the end of the input
-	done,
-	/// at a read error, or the input could not be opened
-	failed,
-	/// at the deadline, before the end of the input
-	deadline
-};
-
-#ifdef TAU_SPEC_READ_POLLS
-/// @brief Reads the descriptor @p fd to its end into @p out, a chunk at a
-/// time. Before each chunk it waits for input no later than @p deadline,
-/// and stops there. A read error fails the whole reading, so a read that
-/// fails partway never passes for a shorter spec.
-read_end read_all(int fd, std::string& out,
-	limits_clock::time_point deadline)
-{
-	out.clear();
-	char buf[1 << 16];
-	for (;;) {
-		if (deadline != limits_clock::time_point::max()) {
-			const auto now = limits_clock::now();
-			if (now >= deadline) return read_end::deadline;
-			const long long left = std::chrono::ceil<
-				std::chrono::milliseconds>(deadline - now).count();
-			pollfd p{};
-			p.fd = fd;
-			p.events = POLLIN;
-			const int ready = ::poll(&p, 1,
-				static_cast<int>(std::min<long long>(left, 60000)));
-			if (ready < 0 && errno != EINTR) return read_end::failed;
-			// nothing yet: check the deadline again
-			if (ready <= 0) continue;
-		}
-		const ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			return read_end::failed;
-		}
-		if (n == 0) return read_end::done;
-		out.append(buf, static_cast<size_t>(n));
-	}
-}
-#else
-/// @brief Reads @p in to its end into @p out, a chunk at a time, and stops
-/// at the first chunk that starts after @p deadline. A read error fails the
-/// whole reading, so a read that fails partway never passes for a shorter
-/// spec.
-read_end read_all(std::istream& in, std::string& out,
-	limits_clock::time_point deadline)
-{
-	out.clear();
-	char buf[1 << 16];
-	for (;;) {
-		if (deadline != limits_clock::time_point::max()
-			&& limits_clock::now() >= deadline) return read_end::deadline;
-		in.read(buf, sizeof buf);
-		out.append(buf, static_cast<size_t>(in.gcount()));
-		if (!in) break;
-	}
-	return in.bad() ? read_end::failed : read_end::done;
-}
-#endif
-
-/// @brief Reads the text of @p spec_file ("-" for stdin) into @p src,
-/// stopping at @p deadline.
-read_end read_spec_text(const std::string& spec_file, std::string& src,
-	limits_clock::time_point deadline)
-{
-#ifdef TAU_SPEC_READ_POLLS
-	if (spec_file == "-") return read_all(STDIN_FILENO, src, deadline);
-#else
-	if (spec_file == "-") return read_all(std::cin, src, deadline);
-#endif
-	TAU_LOG_TRACE << "read_spec_file/spec_file: " << spec_file;
-	// A directory opens, and on ext4 its end seeks to 2^63 - 1.
-	std::error_code ec;
-	if (std::filesystem::is_directory(spec_file, ec)) return read_end::failed;
-	// Read to the end of the stream instead of sizing the file first: a pipe,
-	// a process substitution or a /proc file cannot seek or reports size 0.
-#ifdef TAU_SPEC_READ_POLLS
-	const int fd = ::open(spec_file.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return read_end::failed;
-	const read_end end = read_all(fd, src, deadline);
-	::close(fd);
-	return end;
-#else
-	std::ifstream ifs(spec_file, std::ios::binary);
-	if (!ifs) return read_end::failed;
-	return read_all(ifs, src, deadline);
-#endif
-}
-
 /// The text of a spec file, and how long reading it took.
 struct spec_reading {
 	/// The whole text, without a UTF-8 byte order mark; empty when the
@@ -201,28 +107,67 @@ struct spec_reading {
 spec_reading read_spec_file(const std::string& spec_file, bool for_command) {
 	spec_reading r;
 	const auto start = limits_clock::now();
-	const std::chrono::seconds limit(static_cast<std::chrono::seconds::rep>(
-		std::min(time_limit_param, time_limit_max)));
-	const bool limited = for_command && time_limit_param != 0;
-	const auto deadline = limited ? start + limit
-		: limits_clock::time_point::max();
-	const read_end end = read_spec_text(spec_file, r.src, deadline);
-	r.took = limits_clock::now() - start;
-	if (end == read_end::failed) {
-		r.src.clear();
-		return r;
+	const auto limit = for_command ? command_time_limit()
+		: std::chrono::milliseconds::zero();
+	const bool limited = limit.count() != 0;
+	const auto deadline = start + limit;
+	const bool from_stdin = spec_file == "-";
+	if (!from_stdin) {
+		TAU_LOG_TRACE << "read_spec_file/spec_file: " << spec_file;
+		std::error_code ec;
+		if (std::filesystem::is_directory(spec_file, ec)) return r;
 	}
+#ifdef TAU_SPEC_READ_POLLS
+	const int fd = from_stdin ? STDIN_FILENO
+		: ::open(spec_file.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return r;
+#else
+	std::ifstream file;
+	if (!from_stdin) {
+		file.open(spec_file, std::ios::binary);
+		if (!file) return r;
+	}
+	std::istream& in = from_stdin ? std::cin : file;
+#endif
+	// Read to EOF. Pipes cannot seek and a /proc file can report size 0.
 	r.read = true;
-	// The command that reads the spec has no time left: what was read of
-	// it is not its text.
-	if (limited && (end == read_end::deadline || r.took >= limit)) {
-		r.time_limit = true;
-		r.took = std::max(r.took,
-			std::chrono::duration_cast<limits_clock::duration>(limit));
-		r.src.clear();
-		return r;
+	char buf[1 << 16];
+	for (;;) {
+		if (limited) {
+			const auto now = limits_clock::now();
+			if (now >= deadline) break;
+#ifdef TAU_SPEC_READ_POLLS
+			const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+				deadline - now).count();
+			pollfd p{ fd, POLLIN, 0 };
+			const int ready = ::poll(&p, 1,
+				static_cast<int>(std::min<long long>(left, 60000)));
+			if (ready < 0 && errno != EINTR) { r.read = false; break; }
+			if (ready <= 0) continue;
+#endif
+		}
+#ifdef TAU_SPEC_READ_POLLS
+		const ssize_t n = ::read(fd, buf, sizeof buf);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) { r.read = n == 0; break; }
+		r.src.append(buf, static_cast<size_t>(n));
+#else
+		in.read(buf, sizeof buf);
+		r.src.append(buf, static_cast<size_t>(in.gcount()));
+		if (!in) { r.read = !in.bad(); break; }
+#endif
 	}
-	term::drop_utf8_bom(r.src);
+#ifdef TAU_SPEC_READ_POLLS
+	if (!from_stdin) ::close(fd);
+#else
+	if (!from_stdin) file.close();
+#endif
+	// The clock is steady. A break at the deadline charges at least the
+	// whole limit, just as a last chunk that took the remaining time does.
+	r.took = limits_clock::now() - start;
+	r.time_limit = r.read && limited && r.took >= limit;
+	if (!r.read || r.time_limit) r.src.clear();
+	else term::drop_utf8_bom(r.src);
 	return r;
 }
 
