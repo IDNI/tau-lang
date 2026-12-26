@@ -202,7 +202,9 @@ of the goals, and the data game holds the sets of requests in its decision diagr
 where the sets that behave alike share nodes. A formula whose explicit game has at
 most 64 vertices keeps it, since a small game is faster without the extra variables.
 Above that the game with bits is tried within a fixed amount of work, before the
-neighbours. A run plays it too; its strategy keeps the bits to itself, so they are in
+neighbours. The nodes of its labels count as work while they are made: all it asks is in
+one label, and for a program that keeps one of five promises, more than 100 bits, that
+label alone would fill the memory, where a neighbour has four vertices. A run plays it too; its strategy keeps the bits to itself, so they are in
 no output and no memory of the run. A machine (`gen`, `compile`, an exported circuit)
 is built from the explicit game, since it would have a state for each value of the
 bits, and so is the plan of an update.

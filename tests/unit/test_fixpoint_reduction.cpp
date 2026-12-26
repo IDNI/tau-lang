@@ -171,7 +171,10 @@ public:
 		return y;
 	}
 	void tick() {}
-	size_t size() const { return 0; }
+	size_t size() const { return f_.nodes.size(); }
+	void grow_at_most(size_t n) { f_.grow_at_most(std::min(n, f_.room())); }
+	bool full() const { return f_.full; }
+	void grow_freely() { f_.grow_freely(), f_.full = false; }
 	// word(name, step) is the value of a stream at a step
 	using values = std::map<int, bool>; // of the bits a player remembers
 	template <typename W>
@@ -1915,6 +1918,25 @@ TEST_SUITE("the size of the game") {
 		REQUIRE(g.arena);
 		CHECK(g.arena->v.size() <= 12);
 		CHECK(realizable(g));
+	}
+	// a program that may hold any of five promises: more than 100 bits, whose labels
+	// have tens of millions of nodes
+	TEST_CASE("one label takes no more nodes than the work allows") {
+		letters l;
+		reduction r(l, 64);
+		int promises = r.letter(0);
+		for (int k = 0; k < 5; ++k) promises = r.disj(promises,
+			r.conj(r.letter(l.read(2 * k, 0)),
+				r.always(r.letter(l.read(2 * k + 1, 0)))));
+		const reduction::clause_expr asked{ reduction::clause_expr::kind::clause,
+			r.clause(r.always(promises), 0), {} };
+		CHECK(!r.game_with_bits(asked, reduction::program_work));
+		CHECK(l.size() < size_t{ 5'000'000 });
+		// the letters serve the next game
+		CHECK(!l.full());
+		const int one = r.clause(r.always(r.letter(l.read(0, 0))), 0);
+		CHECK(r.game_with_bits({ reduction::clause_expr::kind::clause, one, {} },
+			reduction::program_work));
 	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"

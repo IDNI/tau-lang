@@ -38,6 +38,10 @@
 //                                    its value reads, 0 for none
 //   void tick()                      called in every loop that can be long
 //   size_t size()                    the nodes of the table that holds them
+//   void grow_at_most(size_t n)      lets the table grow by n nodes: past that it
+//                                    is full, and the letters returned are not used
+//   bool full()
+//   void grow_freely()               no longer, and it is not full
 
 #ifndef __IDNI__TAU__FIXPOINT_REDUCTION_H__
 #define __IDNI__TAU__FIXPOINT_REDUCTION_H__
@@ -375,11 +379,20 @@ private:
 		if (ended_ && !other_ended_ && ++asked_ % 64 == 0)
 			other_ended_ = ended_();
 	}
-	// 64 nodes in the table count as a step: with five `since` and a value of the step
-	// before, few steps write labels that fill the memory, and with the flags in bits
-	// (game_with_bits) there is one label.
-	size_t worked() const { return work_ + (l_.size() - size_) / 64; }
-	bool spent() const { return other_ended_ || worked() > most_work_; }
+	// So many nodes in the table count as a step: with five `since` and a value of the
+	// step before, few steps write labels that fill the memory, and with the flags in
+	// bits (game_with_bits) there is one label.
+	static constexpr size_t nodes_a_step = 8;
+	size_t worked() const { return work_ + (l_.size() - size_) / nodes_a_step; }
+	bool spent() const {
+		return other_ended_ || worked() > most_work_ || l_.full(); }
+	// Without a limit on the nodes, one connective of two labels could take more than
+	// all the work.
+	void bound_labels() {
+		if (most_work_ == no_limit) return;
+		const size_t left = most_work_ - std::min(worked(), most_work_);
+		l_.grow_at_most(nodes_a_step * std::min(left, no_limit / nodes_a_step));
+	}
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -2245,8 +2258,12 @@ private:
 		int e = merged(placed(c));
 		if (refused_) return std::nullopt;
 		if (in_bits_) e = events_in_flags(e);
+		bound_labels();
 		reduced_arena a = build(e);
-		if (spent()) return std::nullopt;
+		const bool over = spent();
+		l_.grow_freely();
+		// a bit first met in a full table has no letter
+		if (over) return bits_.clear(), std::nullopt;
 		std::vector<size_t> starts{ a.init };
 		a = quotient(std::move(a), starts);
 		a.init = starts[0];

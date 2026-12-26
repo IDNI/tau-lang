@@ -78,6 +78,7 @@ class letters {
 
 	static data_bdd::id id(int l) { return static_cast<data_bdd::id>(l); }
 	int spell(data_bdd::id n, const spelling& s) {
+		if (functions_.full) return 0;
 		const int l = static_cast<int>(n);
 		if (n >= spelled_.size()) spelled_.resize(size_t{ n } + 1);
 		if (std::pair(s.clock, s.size)
@@ -136,11 +137,12 @@ class letters {
 			return neg(it->second);
 		const uint32_t v = new_variable(place(f, places_,
 			[&] { return new_place(); }, true));
-		read_.push_back(f);
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
+		if (functions_.full) return 0;
 		spell(functions_.var(v, false),
 			{ .size = 1, .f = no, .clock = false });
+		read_.push_back(f);
 		return l;
 	}
 	int number_new(tref f) {
@@ -270,9 +272,11 @@ public:
 		if (tau::get(f).equals_F()) return 0;
 		if (tau::get(f).equals_T()) return 1;
 		if (auto it = ids_.find(f); it != ids_.end()) return it->second;
+		if (functions_.full) return 0;
 		const int l = number_new(f);
+		if (functions_.full) return 0;
 		ids_.emplace(f, l);
-		numbered_ += !functions_.full;
+		++numbered_;
 		return l;
 	}
 	tref formula(int l) {
@@ -317,9 +321,10 @@ public:
 		return steady;
 	}
 	int clock() {
-		if (clock_ < 0) clock_ = spell(functions_.var(new_variable(new_place())),
+		if (clock_ >= 0) return clock_;
+		const int l = spell(functions_.var(new_variable(new_place())),
 			{ .size = 1, .clock = true });
-		return clock_;
+		return functions_.full ? l : clock_ = l;
 	}
 	int clocked(int l, bool last) {
 		if (l == clock_) return last;
@@ -329,7 +334,7 @@ public:
 		const spelling s = spelled_[l];
 		const int x = connective_value(s.k, *this,
 			[&](size_t i) { return clocked(i ? s.b : s.a, last); });
-		return clocked_[{ l, last }] = x;
+		return functions_.full ? x : clocked_[{ l, last }] = x;
 	}
 	// bit i of a game that remembers what is asked in bits, @p back steps
 	// before
@@ -364,6 +369,10 @@ public:
 	}
 	void tick() const { check_limits(); }
 	size_t size() const { return functions_.nodes.size(); }
+	void grow_at_most(size_t n) {
+		functions_.grow_at_most(std::min(n, functions_.room())); }
+	bool full() const { return functions_.full; }
+	void grow_freely() { functions_.grow_freely(), functions_.full = false; }
 };
 
 // The formulas as nodes of the reading (fixpoint_reading.h). The steps count
