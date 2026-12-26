@@ -280,7 +280,7 @@ cover_t table_cover(const H& f, const std::vector<int_t>& atoms) {
 // large print ends at the time or memory limit like any other work.
 
 // The most clauses a cover of more than table_max_atoms atoms may have; the
-// value of a larger one prints the engine's own text. The same
+// printer tries the dual or Shannon form above it. The same
 // bound as the printer's on the engine's clauses (bdd_print_dnf_clauses): a
 // value whose clauses are more prints in Shannon form, which is far shorter
 // than the clauses of, say, a parity.
@@ -468,8 +468,7 @@ std::optional<cover_t> diagram_cover_split(const H& f) {
  * order, never a diagram in name order) and polls the limits of the command.
  * nullopt for such a function when both covers have more than
  * bdd_canonical_detail::diagram_max_clauses (256) clauses, or when the node
- * table ran full: those are left to the engine's own text (see
- * printed_clauses).
+ * table ran full. The printer then tries the dual or Shannon form.
  */
 template <typename H>
 std::optional<std::vector<std::vector<int_t>>> canonical_cover(const H& f) {
@@ -516,15 +515,8 @@ int canonical_compare(const H& f, const H& g) {
 }
 
 /**
- * @brief The clauses the printer shows for @p f, in the shape of dnf();
- * nullopt where the printer shows the engine's own text.
- *
- * Over Bool (sbf), the canonical cover, so the printed text does not depend
- * on the session's history. nullopt over any other leaf algebra, and for a
- * function over Bool that canonical_cover leaves to the engine (more than 12
- * atoms and more than 256 clauses either way): its text, the engine's clauses
- * or their Shannon form, follows the order in which the session first saw
- * the names.
+ * @brief One canonical cover in the shape of dnf(), or nullopt
+ * when the printer needs another representation.
  */
 template <typename H>
 auto printed_clauses(const H& f) -> std::optional<decltype(f->dnf())> {

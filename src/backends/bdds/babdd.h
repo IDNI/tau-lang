@@ -1368,11 +1368,13 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	// Print x in Shannon form, `v (H) | v' (L)`, as `v ^ (L)` where H is
 	// the complement of L: the parity of n variables prints in n terms,
 	// where its DNF has 2^(n-1) clauses. name gives a variable's text.
+	// split gives the variable at which a function is taken apart and its
+	// two halves: its own node, or another order's.
 	// The text writes a shared node out at each of its places, so the limits
 	// of the command are asked as it grows. It runs on a stack of its own:
 	// the text nests as deep as the BDD has variables.
 	static void print_factored(std::ostream& os, bdd_ref x,
-		const auto& name)
+		const auto& name, const auto& split)
 	{
 		// What is left to print: a node, a node in parentheses (the
 		// opening one not yet printed), a closing parenthesis, or text
@@ -1403,7 +1405,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 			}
 			poll_limits();
 			if (!os) return; // it has no room for the rest
-			const bdd_node_t n = get_node(y);
+			const bdd_node_t n = split(y);
 			const std::string v = name(n.v);
 			if (negation_of(n.h, n.l)) {
 				if (n.l == F) os << v;

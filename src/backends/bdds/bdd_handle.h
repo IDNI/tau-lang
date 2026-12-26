@@ -477,9 +477,32 @@ struct bdd_handle<Bool, o> : bdd_by_name<bdd_handle<Bool, o>> {
 		return bdd<Bool, o>::dnf_clauses(b, cap, memo);
 	}
 
-	/// Print in Shannon form (see bdd::print_factored).
+	/// Print in Shannon form (see bdd::print_factored), taking the variables
+	/// in the order of their names: the text hangs on the function alone.
 	void print_factored(std::ostream& os, const auto& name) const {
-		bdd<Bool, o>::print_factored(os, b, name);
+		using eng = bdd<Bool, o>;
+		const auto rank = this->name_ranks();
+		// An initial segment of forced literals in name order can
+		// be read in one walk, even on a very deep conjunction.
+		auto [cube, rest] = leading_cube();
+		auto order = [&](int_t l) { return rank.at((int_t) lit_var(l)); };
+		std::ranges::sort(cube, {}, order);
+		size_t opened = 0;
+		bdd_ref root = b;
+		if (!cube.empty() && order(cube.back()) + 1 == cube.size()
+			&& !rest->is_constant()) {
+			for (int_t l : cube)
+				os << name(lit_var(l)) << (l < 0 ? "' (" : " (");
+			opened = cube.size();
+			root = rest->b;
+		}
+		// Split on demand in the original diagram. An eager conversion
+		// to name order can exhaust the table before the first character.
+		eng::print_factored(os, root, name, [&](bdd_ref r) {
+			const uint_t v = static_cast<uint_t>(get(r)->least_by_rank(rank));
+			return bdd_node_t{ v, eng::sub1(r, v), eng::sub0(r, v) };
+		});
+		for (size_t i = 0; i < opened; ++i) os << ')';
 	}
 
 	/// The literals of the nodes on the path from the root along which each
@@ -752,19 +775,26 @@ static_assert(bdd_canonical_detail::diagram_max_clauses
 /// instead (see bdd::print_factored).
 /// Over Bool, a function prints its canonical clauses (printed_clauses)
 /// instead: of at most 12 atoms however many (at most 2048), of more atoms
-/// when they are at most 256.
+/// when they are at most 256. Larger sums try the dual cover and
+/// otherwise split in name order.
 /// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options<>::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	// Prefer the canonical order of atoms so the text is independent of
-	// the session. If printed_clauses declines, count the engine's clauses
-	// before building them and use Shannon form above the threshold.
 	auto canonical = printed_clauses(f);
-	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
-		> bdd_print_dnf_clauses)
+	// A large sum may have a short dual cover. Bound the depth of
+	// this extra search too, since a long cube dualizes to a long sum.
+	bool dual = false;
+	if constexpr (canonical_is_bool<hbdd<B, o>>) {
+		if (!canonical && f->get_vars().size() <= bdd_print_dnf_clauses) {
+			canonical = printed_clauses(~f);
+			dual = canonical.has_value();
+		}
+	}
+	if (!canonical && (canonical_is_bool<hbdd<B, o>>
+		|| f->dnf_clauses(bdd_print_dnf_clauses + 1) > bdd_print_dnf_clauses))
 	{
 		auto name = [](uint_t v) {
 			auto n = var_dict(static_cast<sym_t>(v));
@@ -786,21 +816,21 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 		if (!(c.first == true)) t << '{' << c.first << '}';
 		for (int_t v : c.second)
 			if (auto name = var_dict(v < 0 ? -v : v); name.has_value())
-				s.insert(v < 0 ? name.value() + "'" : name.value());
+				s.insert((v < 0) != dual ? name.value() + "'" : name.value());
 			// the report of the literal waits for the next boundary
 			else note_pending_failure(std::move(name));
 		bool first = true;
 		for (auto& x : s) {
-			if (!first) t << " "; else first = false;
+			if (!first) t << (dual ? " | " : " "); else first = false;
 			t << x;
 		}
-		ss.insert(t.str());
+		ss.insert(dual && s.size() > 1 ? "(" + t.str() + ")" : t.str());
 	}
 	// The separator count comes from the deduped set, not dnf.
 	n = ss.size();
 	for (auto& s : ss) {
 		os << s;
-		if (--n) os << " | ";
+		if (--n) os << (dual ? " " : " | ");
 	}
 	return os;
 }

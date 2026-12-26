@@ -104,3 +104,19 @@ add_repl_test(sbf_canonical_print-thirteen_atoms_after_other_value
 add_repl_test(sbf_canonical_print-large_value_then_another
 	"n {(a0 | b0) & (a1 | b1) & (a2 | b2) & (a3 | b3) & (a4 | b4) & (a5 | b5) & (a6 | b6) & (a7 | b7) & (a8 | b8) & (a9 | b9) & (a10 | b10) & (a11 | b11) & (a12 | b12) & (a13 | b13) & (a14 | b14) & (a15 | b15)}:sbf. n {w8 w9 | v8 v9}:sbf"
 	"%2: \\{ v8 v9 \\| w8 w9 \\}:sbf[\r\n]" NO_TRACE TIMEOUT 300)
+
+# The 512 choices have a dual cover of nine clauses. Parity has no
+# short cover in either polarity and takes the name-ordered Shannon form.
+foreach(order IN ITEMS forward reverse)
+	if(order STREQUAL "forward")
+		set(atoms "a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 a8 b8")
+	else()
+		set(atoms "b8 a8 b7 a7 b6 a6 b5 a5 b4 a4 b3 a3 b2 a2 b1 a1 b0 a0")
+	endif()
+	add_repl_test(sbf_canonical_print-nine_pairs_${order}
+		"n {${atoms}}:sbf. n {(a0 | b0) & (a1 | b1) & (a2 | b2) & (a3 | b3) & (a4 | b4) & (a5 | b5) & (a6 | b6) & (a7 | b7) & (a8 | b8)}:sbf"
+		"%2: \\{ \\(a0 \\| b0\\) \\(a1 \\| b1\\) \\(a2 \\| b2\\) \\(a3 \\| b3\\) \\(a4 \\| b4\\) \\(a5 \\| b5\\) \\(a6 \\| b6\\) \\(a7 \\| b7\\) \\(a8 \\| b8\\) \\}:sbf[\r\n]" NO_TRACE)
+	add_repl_test(sbf_canonical_print-parity_${order}
+		"n {${atoms}}:sbf. n {a0 ^ a1 ^ a2 ^ a3 ^ a4 ^ a5 ^ a6 ^ a7 ^ a8 ^ b0 ^ b1 ^ b2 ^ b3}:sbf"
+		"%2: \\{ a0 \\^ \\(a1 \\^ \\(a2 " NO_TRACE)
+endforeach()
