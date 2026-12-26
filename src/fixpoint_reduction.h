@@ -858,18 +858,24 @@ private:
 		return disjuncts(x, out), out;
 	}
 
-	int event_of(int x) {
-		return once(events_, x, [&] {
+	// An event or a recurrence of a finite disjunction is one of its
+	// disjuncts happening once or recurring, respectively.
+	template <bool Recurs>
+	int describe_cubes(int x) {
+		return once(Recurs ? recurrences_ : events_, x, [&] {
 			std::vector<int> es;
-			for (const cube& c : cubes(x)) es.push_back(event_of(c));
+			for (const cube& c : cubes(x)) es.push_back(or_tracked(
+				[&] { return Recurs ? recurrence_by_rule(c) : event_by_rule(c); },
+				[&] {
+					const int y = formula_of(c.past, c.always, c.until);
+					return Recurs ? recurrence_tracked(y)
+						: at_start_tracked(until_(true_, y));
+				}));
 			return any(es);
 		});
 	}
-	int event_of(const cube& c) {
-		return or_tracked([&] { return event_by_rule(c); }, [&] {
-			return at_start_tracked(until_(true_,
-				formula_of(c.past, c.always, c.until))); });
-	}
+	int event_of(int x) { return describe_cubes<false>(x); }
+	int recurrence_of(int x) { return describe_cubes<true>(x); }
 	int event_by_rule(const cube& c) {
 		tick();
 		if (c.past == false_) return false_;
@@ -1031,18 +1037,6 @@ private:
 		}
 		return disj(from, out);
 	}
-	int recurrence_of(int x) {
-		return once(recurrences_, x, [&] {
-			std::vector<int> es;
-			for (const cube& c : cubes(x)) es.push_back(recurrence_of(c));
-			return any(es);
-		});
-	}
-	int recurrence_of(const cube& c) {
-		return or_tracked([&] { return recurrence_by_rule(c); }, [&] {
-			return recurrence_tracked(
-				formula_of(c.past, c.always, c.until)); });
-	}
 	int recurrence_by_rule(const cube& c) {
 		tick();
 		if (c.past == false_) return false_;
@@ -1099,19 +1093,6 @@ private:
 		return once(at_starts_, x, [&] { return at_start_new(x); });
 	}
 	int at_start_new(int x) {
-		const op k = f_[x].k;
-		// the operands of these are asked each on its own
-		if (is_past(x) || is_always(x) || k == op::conj || k == op::disj)
-			return at_start_by_rule(x);
-		return or_tracked([&] { return at_start_by_rule(x); }, [&] {
-			// the flags of a formula without the fixed step are fewer than
-			// those that follow both of its values
-			const int c = fixed_in(x);
-			return c < 0 ? at_start_tracked(x) : by_fixed(x, c,
-				[&](int y) { return at_start(y); });
-		});
-	}
-	int at_start_by_rule(int x) {
 		const formula f = f_[x];
 		if (is_past(x)) return past_literal(op::start, x);
 		if (f.k == op::conj)
@@ -1119,6 +1100,15 @@ private:
 		if (f.k == op::disj)
 			return any({ at_start(f.a), at_start(f.b) });
 		if (is_always(x)) return negated(event_of(neg(f.a)));
+		return or_tracked([&] { return at_start_by_rule(x); }, [&] {
+			// A fixed step outside takes fewer flags than following both values.
+			const int c = fixed_in(x);
+			return c < 0 ? at_start_tracked(x) : by_fixed(x, c,
+				[&](int y) { return at_start(y); });
+		});
+	}
+	int at_start_by_rule(int x) {
+		const formula f = f_[x];
 		if (f.k == op::weak) return is_past(f.b) || is_past(f_[neg(x)].a)
 			? negated(at_start(neg(x)))
 			: any({ at_start(until_(f.a, f.b)), at_start(always_(f.a)) });
