@@ -1035,6 +1035,39 @@ transformation_type_with_a_name
 	> type F = bf<A>[1->2]
 	> valid all f:F all g:bf<sbf>[1->2] ((f = g && f(0) = (0, 1)) -> g != 0)
 
+# Each side of an equation gives its own members: x = 0, y = 0, u = 1, v = 1 tells.
+written_tuples_of_other_variables
+	right F
+	> valid all x:sbf, y:sbf, u:sbf, v:sbf (x, y) = (u, v)
+
+written_tuples_that_differ
+	right T
+	> sat ex x:sbf, y:sbf, u:sbf, v:sbf (x, y) != (u, v)
+
+written_tuple_beside_a_constant
+	right F
+	> valid all x:sbf, y:sbf (x, y) = 0
+
+constant_beside_a_written_tuple
+	right F
+	> valid all x:sbf, y:sbf 1 = (x, y)
+
+written_tuple_beside_a_declared_one
+	right F
+	> valid type P = {a:sbf, b:sbf}. all X:P, u:sbf, v:sbf (u, v) = X
+
+# f = 0 has other values.
+transformation_with_given_values_at_two_points
+	right F
+	> valid all f:bf<bv[1]>[1->2] (f(0) = (0, 1) && f(1) = (1, 0))
+
+# X.a becomes the first value of f and X.b the second.
+tuple_replaced_by_the_value_of_a_transformation
+	right T
+	> type P = {a:sbf, b:sbf}
+	> subst X:P = 0 [X:P / f:bf<sbf>[1->2](x)]
+	> n %1 <-> (f.r1:bf<sbf>[1->1](x) = 0 && f.r2:bf<sbf>[1->1](x) = 0)
+
 # A tuple may begin an equation, beside every connective.
 tuple_on_the_left
 	right T

@@ -123,6 +123,8 @@ TEST_SUITE("adt flatten") {
 		check_flat("((x, y), z) = 0.", "x = 0 && y = 0 && z = 0.");
 		check_flat(PT "ex x:Point x = (u, v).",
 			"ex x.a:bool, x.b:bool (x.a = u && x.b = v).");
+		check_flat(PT "ex x:Point (u, v) = x.",
+			"ex x.a:bool, x.b:bool (u = x.a && v = x.b).");
 		check_flat(PT "ex x:Point (x, u) = (v, x).",
 			"ex x.a:bool, x.b:bool (x.a = v && x.b = x.a && u = x.b).");
 	}
