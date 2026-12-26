@@ -239,6 +239,7 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 		TAU_TRY(phi, second_order::eliminate_functions<node>(phi));
 		phi = canonicalise_binder_ids<node>(phi);
 	}
+	phi = one_order_of_sides<node>(phi);
 	//    A closed prefix of bits can use the same Horn rule without
 	//    any application. Read it whole, even under a negation.
 	phi = second_order::horn_bits<node>(phi);
@@ -279,10 +280,12 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 	if (call_failed())
 		return r.with_assert_check_error(call_failure().kind,
 			call_failure().message);
-	// 5. The close: simplify, decide the units and the constant-only
+	// 5. The close: the equations the push brought in beside those that were
+	//    there, simplify, decide the units and the constant-only
 	//    pieces left, the ONE spelling, fuse the BA constants, drop the
 	//    binders that bind nothing, fuse the negations, and canonicalise the
 	//    ids again (§3).
+	phi = one_order_of_sides<node>(phi);
 	phi = simplify<node>(phi, regime::backed);
 	// Inside the push a weak pin can block a strict fold, but on the
 	// final result nothing follows it.

@@ -630,4 +630,24 @@ TEST_CASE("N15: `<=` keeps its spelling only where the order is not total") {
 #endif
 }
 
+TEST_CASE("N25: an equation and the same with its sides exchanged are one literal") {
+	auto eq = [](const char* l, const char* r) {
+		return tau::build_bf_eq(bvar(l), bvar(r)); };
+	auto one = [](tref n) { return ap::one_order_of_sides<node_t>(n); };
+	// As written where there is one spelling, and as first written where there are two.
+	CHECK(same(one(eq("y", "x")), eq("y", "x")));
+	CHECK(same(one(conj(eq("y", "x"), eq("z", "x"))), conj(eq("y", "x"), eq("z", "x"))));
+	CHECK(same(one(conj(eq("y", "x"), disj(atom("z"), eq("x", "y")))),
+		conj(eq("y", "x"), disj(atom("z"), eq("y", "x")))));
+	// Under a negation, a binder and a temporal operator, and inside a guard.
+	CHECK(tau::get(nnf(one(disj(eq("x", "y"), neg(eq("y", "x")))))).equals_T());
+	CHECK(tau::get(nnf(one(conj(eq("x", "y"), neg(eq("y", "x")))))).equals_F());
+	CHECK(same(one(conj(eq("x", "y"), tau::build_wff_ex(fvar("z"),
+			tau::build_wff_always(conj(eq("y", "x"), atom("z"))), false))),
+		conj(eq("x", "y"), tau::build_wff_ex(fvar("z"),
+			tau::build_wff_always(conj(eq("x", "y"), atom("z"))), false))));
+	CHECK(tau::get(nnf(one(disj(neg(conj(eq("x", "y"), eq("z", "w"))),
+		conj(eq("w", "z"), eq("y", "x")))))).equals_T());
+}
+
 }

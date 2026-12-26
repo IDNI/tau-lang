@@ -137,6 +137,11 @@ bool holds_fused_operator(tref phi);
 template <NodeType node>
 tref normalize_operators(tref phi);
 
+/// §3 `ONE_ORDER_OF_SIDES(φ)`: `l = r` and `r = l` are one literal, spelled as
+/// @p phi has it first. An equation that stands there once stays as written.
+template <NodeType node>
+tref one_order_of_sides(tref phi);
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "nnf.tmpl.h"

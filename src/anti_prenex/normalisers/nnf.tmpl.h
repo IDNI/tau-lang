@@ -289,6 +289,24 @@ tref normalize_operators(tref phi) {
 	return normalize_atomic_formula_operators<node, true, true>(phi);
 }
 
+template <NodeType node>
+tref one_order_of_sides(tref phi) {
+	using tau = tree<node>;
+	DBG(assert(phi != nullptr);)
+	subtree_unordered_set<node> met;
+	auto as_met = [&met](tref n) {
+		const tau& t = tau::get(n);
+		if (!t.child_is(tau::bf_eq)) return n;
+		const tref sides[] = { t[0].second(), t[0].first() };
+		const tref eq = tau::get_raw(t[0].value, sides, 2);
+		const tref mirror = tau::get_raw(t.value, &eq, 1);
+		if (met.contains(mirror)) return mirror;
+		met.insert(n);
+		return n;
+	};
+	return pre_order<node>(phi).apply_unique(as_met, while_is_formula<node>);
+}
+
 } // namespace idni::tau_lang::anti_prenexing
 
 #endif // __IDNI__TAU__ANTI_PRENEX__NORMALISERS__NNF_TMPL_H__

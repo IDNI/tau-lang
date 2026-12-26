@@ -98,3 +98,34 @@ quotient_of_a_sum_with_an_even_factor
 one_value_of_a_sum_with_an_even_factor
 	right F
 	> sat all x:bv[8] ex y:bv[8] (x + {2}:bv[8] * y) / {1}:bv[8] = {3}:bv[8]
+
+# An equation says the same with its sides exchanged, in every type.
+equation_or_not_the_same_with_its_sides_exchanged
+	right T
+	> qelim x:sbf = y || y != x
+
+equation_with_its_sides_exchanged_between_tau_values
+	right T
+	> qelim x:tau = y || y != x
+
+equation_with_its_sides_exchanged_in_an_order
+	right T
+	> qelim x:qlt = y || y != x
+
+equation_with_its_sides_exchanged_between_strings
+	right T
+	> qelim x:str = y || y != x
+
+equations_with_their_sides_exchanged_are_equivalent
+	right T
+	> qelim (x:sbf = y && z:sbf = w) <-> (y = x && w = z)
+
+equation_with_its_sides_exchanged_is_not_said_twice
+	right text %1: (x:sbf = y|y:sbf = x)
+	right no %1: [^\n]*(&&|\|\|)
+	> qelim x:sbf = y && y = x
+
+# One equation is printed as it was typed.
+equation_keeps_the_order_of_its_sides
+	right text %1: y:sbf = x
+	> qelim y:sbf = x

@@ -581,10 +581,12 @@ expansion the cold run stopped: the two results may differ, both sound
    `f ≠ 0`, and no fused negated order operator. An ORDER ATOM whose
    order is total on its two sides has ONE spelling: strict `<`, every
    other relation through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
-   `NORMALIZE_OPERATORS` (§3). Equations are *not*
-   zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
-   `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
-   that rewrites one, apart from `SIMPLIFY_ATOM`'s arithmetic spelling
+   `NORMALIZE_OPERATORS` (§3). `l = r` and `r = l` are one literal too, in
+   the spelling the formula has first (`ONE_ORDER_OF_SIDES`, §3). Equations
+   are *not* zero-normalised; `SQUEEZE` — shared by
+   `ELIMINATE_ATOMLESS_CLAUSE` and `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared
+   helpers) — is the only other place that rewrites one, apart from
+   `SIMPLIFY_ATOM`'s arithmetic spelling
    through `NORMALIZE_ARITH` and its disequation conversion (§3), neither of
    which writes an equation in zero form. In a single-atom type `NEG` writes
    the negation of an equation as its complement literal (§1), the
@@ -684,6 +686,9 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
     φ ← NORMALIZE_OPERATORS(φ)         // first: NEG, the joins and
                                        //   SIMPLIFY_ATOM meet ONE spelling
                                        //   of every literal (inv. 4)
+    φ ← ONE_ORDER_OF_SIDES(φ)          // once the quantifiers over functions
+                                       //   have left: what they leave are
+                                       //   equations as well
     φ ← TO_NNF(φ) ; φ ← SIMPLIFY(φ, ref_args = true)
                                        // ref_args, here and in phase 3:
                                        //   canonical entry state for
@@ -1174,6 +1179,11 @@ NORMALIZE_OPERATORS(φ):
     // Postcondition: no ≠ and no mirrored or fused negated operator in any
     // type; where the order is total on the two sides only < remains,
     // under at most one ¬.
+
+ONE_ORDER_OF_SIDES(φ):
+    // = is symmetric in every type. The first spelling in φ stays, so an
+    // equation that φ has once is returned as it was written.
+    r = l     ↦  l = r                              // where φ has l = r before
 ```
 
 ```
