@@ -65,14 +65,12 @@ struct program_set_expr {
 template <NodeType node>
 struct program_set_negative {
 	tref spec = nullptr;                   ///< The literal, prepared.
-	int_t lookback = 0;                    ///< Its warm-up (body_max_lookback).
 	/// The prediction stream of each input, in the order of
 	/// program_set_compiled::inputs.
 	std::vector<std::string> predictions;
-	/// The guard `always (x[t] = z[t-1] && … && x[t-l] = z[t-l-1])` of
-	/// its clause, as the compiled formula holds it: a compilation for
-	/// an update replaces it with one read on the update's clock
-	/// (interpreter::update_specification).
+	/// The guard `always (x[t] = z[t-1] && …)` of its clause, as the compiled
+	/// formula holds it: a compilation for an update replaces it with one
+	/// that reads no step before the update (interpreter::update_specification).
 	tref guard = nullptr;
 };
 
@@ -219,16 +217,11 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * (program_set_declared_inputs), the expression is the plain Boolean
  * combination of its literals, since every program has one trace. Otherwise, after the
  * NNF, a positive literal is its specification; a complemented literal
- * `{ψ}:tau'` of warm-up `l` gets one hidden output `w_ps<n>_d_<x>` per
+ * `{ψ}:tau'` gets one hidden output `z` = `w_ps<n>_d_<x>` per
  * input `x` of the whole expression and the clause
- * `(always (x[t] = z[t-1] && … && x[t-l] = z[t-l-1])) -> !ψ`, which asks
+ * `(always (x[t] = z[t-1] && …)) -> !ψ`, which asks
  * ψ to fail on the input path the predictions name, from the value chosen
- * before step 0 on. When a literal of the expression reads back, the
- * always statements of the negation of a complemented literal (those of
- * `!ψ` in negation normal form, one per sometimes statement of ψ) are each
- * a clause of its own, `φ W F`: so
- * each keeps the start it has in ψ, beside a literal of a deeper lookback.
- * An intersection is a conjunction; a union gets one
+ * before step 0 on. An intersection is a conjunction; a union gets one
  * hidden output `w_ps<n>_b`, constant from before step 0
  * (`always b[t] = b[t-1]`), that selects which operand's clauses hold
  * (`(always b[t-1] = 0) -> c` for the first, `(always b[t-1] != 0) -> c`
@@ -246,19 +239,15 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * `always f(m[t-1]) = 1`, that reads the symmetric difference as `+`. An
  * input-free expression is the Boolean combination of its literals as above,
  * each operand built once for each of its two polarities.
- * A lag on a hidden stream gives no clause a warm-up (body_max_lookback).
  *
  * An uninterpreted constant `<:c>` of a literal is a parameter of the
  * expression, a constant symbol of the signature: the literals keep it, and
  * the decision reads it as it reads the uninterpreted constants of any
  * specification. It is no input: a complement predicts the inputs only.
  *
- * The decision merges the always parts of the literals into one clause
- * with one start, the deepest lookback among them, so a positive literal
- * whose always part starts earlier is written with each statement read
- * also at the steps back to that start (delay_always_part), and the
- * constancy of a selector the same way: each literal keeps its own
- * warm-up, while one literal holding several statements has one.
+ * Every statement of a literal is asked from step 0 on. One that reads back
+ * says by a time constraint what holds before the step it reads exists
+ * (prepare_literal).
  * @tparam node Tree node type.
  * @param e Expression to compile.
  * @param inputs Inputs the programs read besides those of the literals of
@@ -267,11 +256,8 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * declared; and those of an expression @p e is a part of, whose programs
  * read them all. A complement predicts each of them, and with one @p e is
  * never input-free.
- * @param one_start True for the update of a run: every statement of an
- * update holds from its first step, however far back it reads, so no
- * literal is delayed. Delayed, it would ask for the steps before the update.
- * Nor is one started at a step 0 of its own, where a read of the step before
- * says nothing: it reads the step the run played.
+ * @param in_run True for the update of a run, whose literals read at their
+ * first steps the steps the run played.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
@@ -279,14 +265,13 @@ template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
 	const std::vector<std::pair<std::string, size_t>>& inputs,
-	bool one_start = false);
+	bool in_run = false);
 
 /**
  * @brief The intersections whose union is @p e, for a decision on the runs of
  * their literals (fixpoint_route_nonempty): of each, the prepared
  * specifications of its positive literals and those of its complemented ones.
- * compile_program_set joins them to one formula and has to write each start
- * and each negation out for that; here they stay apart. A read before step 0 is a
+ * compile_program_set joins them to one formula; here they stay apart. A read before step 0 is a
  * hidden uninterpreted constant in them, `<:_w_ps_d_<k>_<x>>`, one for all.
  * @tparam node Tree node type.
  * @param e Expression to split.

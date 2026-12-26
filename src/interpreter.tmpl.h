@@ -12367,7 +12367,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
 		TAU_TRY(bool clause_sat, pwr_memo_sat<node>(clause,
-			start_time, &memo, 0));
+			start_time, &memo));
 		if (!clause_sat) {
 			LOG_DEBUG << "Update clause unsat from step " << start_time
 				<< ", skipped: " << LOG_FM(clause);
@@ -12500,7 +12500,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				tau::build_wff_or(live_bodies)),
 				build_wff_and<node>(upd_sometime));
 			TAU_TRY(bool plain_ok, pwr_memo_sat<node>(gate,
-				start_time, &memo, 0));
+				start_time, &memo));
 			LOG_DEBUG << "Gate, the update with the spec bodies, is "
 				<< (plain_ok ? "sat: " : "unsat: ") << LOG_FM(gate);
 			if (!plain_ok && !upd_always) {
@@ -12608,8 +12608,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					// time (each step solvable, the run not). One that needs
 					// the inputs' cooperation stays.
 					auto live = is_tau_formula_sat<node>(
-						inputs_as_outputs<node>(alt), start_time,
-						false, 0);
+						inputs_as_outputs<node>(alt), start_time);
 					if (!live.has_value()) {
 						r.append(std::move(live).report());
 						demote_errors_with_code(r.report(), code::unsat);

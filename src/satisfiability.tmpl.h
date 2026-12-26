@@ -32,7 +32,6 @@
 namespace idni::tau_lang {
 
 namespace fixpoint_route_detail {
-template <NodeType node> tref always_statements_from(tref fm, int_t from);
 }
 
 // Time points are int_t. The temporal normalization makes time points as
@@ -3256,7 +3255,7 @@ tref scope_bare_conjuncts_of_clause(tref fm) {
 // route decides it.
 template <NodeType node>
 std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
-	const int_t start_time, const bool output, const int_t clause_aw_warm_up)
+	const int_t start_time, const bool output)
 {
 	using tau = tree<node>;
 	// over finite traces a clause belongs to the LTL pipeline
@@ -3266,8 +3265,7 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 		&& !tau::get(fm).find_top(is_child<node, tau::wff_sometimes>))
 	{
 		const auto plan = plan_continuation_schedule<node>(tau::trim2(aw),
-			start_time, std::max(get_deepest_lookback<node>(aw),
-				clause_aw_warm_up));
+			start_time, get_deepest_lookback<node>(aw));
 		if (plan.engaged) {
 			++continuation_schedule_engaged;
 			if (auto v = verdict_by_schedule<node>(plan, output,
@@ -3289,18 +3287,10 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 		return (t.is(tau::bf_mul) || t.is(tau::bf_div) || t.is(tau::bf_mod))
 			&& varies(t[0]) && varies(t[1]);
 	})) return std::nullopt;
-	// A revision plays its own game without a warm-up. A clause asked about
-	// beside it is not that game: it is asked from its lookback on, as the
-	// step-by-step computation asks it.
-	const struct own_warm_up {
-		const bool saved = std::exchange(ltl_skeleton_without_warm_up, false);
-		~own_warm_up() { ltl_skeleton_without_warm_up = saved; }
-	} warm_up;
 	++clause_verdict_route_asked;
 	// the hidden 0/1 streams of the game, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
-	auto fv = fixpoint_route_realizable<node>(fm, start_time,
-		clause_aw_warm_up);
+	auto fv = fixpoint_route_realizable<node>(fm, start_time);
 	if (!fv.has_value()) {
 		append_rejected_candidate(rep, "the direct fixpoint route gave no "
 			"verdict on the clause", TAU_TO_STR(fm),
@@ -3316,8 +3306,7 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
-	const bool output, const int_t clause_aw_warm_up,
-	const continuation_use asked_use)
+	const bool output, const continuation_use asked_use)
 {
 	result<tref> r;
 	using tau = tree<node>;
@@ -3381,13 +3370,13 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// continuation. Every other value is the step-by-step computation, the
 	// same for both uses: it is kept under `head`, where a verdict request also
 	// looks, so an ordinary spec computes its continuation once for both.
-	using memo_key_t = std::tuple<int_t, int_t, int>;
+	using memo_key_t = std::pair<int_t, int>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
 		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	auto cache_key = [&](tref f, continuation_use u) {
 		return std::make_pair(f, memo_key_t{ start_time,
-			clause_aw_warm_up, static_cast<int>(u) });
+			static_cast<int>(u) });
 	};
 	// A walk that answered during this request (this clause's own or a
 	// nested one: either keeps the value under `verdict`, the safe side)
@@ -3434,7 +3423,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	}
 	if (asked_use == continuation_use::verdict) {
 		if (auto sat = clause_verdict_without_continuation<node>(r.report(),
-			fm, start_time, output, clause_aw_warm_up))
+			fm, start_time, output))
 		{
 			const tref v = *sat ? tau::_T() : tau::_F();
 			LOG_DEBUG << "Decided without a continuation: " << LOG_FM(v);
@@ -3462,7 +3451,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			// asked of the search only.
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
-				start_time, false, clause_aw_warm_up,
+				start_time, false,
 				use == continuation_use::head ? use
 					: continuation_use::verdict_route_asked);
 			if (!single.has_value()
@@ -3485,12 +3474,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	}
 
 	tref aw_fm = tau::get(fm).find_top(is_child<node, tau::wff_always>);
-	// The always part asks nothing before its deepest lookback as written
-	// (README "Lookback initialization"), or before that of the clause
-	// fm is a part of; its unbounded continuation can read less far back,
-	// so the sometimes transformation is given this lookback explicitly.
-	const int_t aw_warm_up = aw_fm ? std::max(
-		get_deepest_lookback<node>(aw_fm), clause_aw_warm_up) : 0;
+	// The continuation of the always part is computed from its deepest
+	// lookback as written on. A formula started at step 0 says the same from
+	// there (start_reads_at_zero). The unbounded continuation can read less
+	// far back, so the sometimes transformation is given this lookback
+	// explicitly.
+	const int_t aw_warm_up = aw_fm ? get_deepest_lookback<node>(aw_fm) : 0;
 	std::pair<tref, int_t> ev_t;
 	tref ubd_aw_fm = nullptr;
 	{
@@ -4066,7 +4055,7 @@ bool guarded_bit_game(tref fm) {
 /** @internal @copydoc is_tau_formula_sat @endinternal */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
-	const bool output, const int_t clause_aw_warm_up)
+	const bool output)
 {
 	result<bool> r;
 	if (!fm) {
@@ -4090,13 +4079,11 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
 	// bounded: a running specification's updates ask at new start times
-	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
-		bool, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
-		&cache_bound>;
+	using cache_t = bounded_cache<std::pair<tref, int_t>, bool,
+		subtree_pair_less<node, int_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const auto cache_key = std::make_pair(key_fm,
-		std::make_pair(start_time, clause_aw_warm_up));
-	// The memo is keyed on (formula, start_time, warm-up) only, while
+	const auto cache_key = std::make_pair(key_fm, start_time);
+	// The memo is keyed on (formula, start_time) only, while
 	// every runtime budget (the LTL(ABA) caps and knobs, the algebras'
 	// options) can change the verdict: `sat φ`, a changed budget, `sat φ`
 	// must not return the first query's answer. Drop the entries whenever
@@ -4111,10 +4098,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
-		// A constant of type tau asked about meanwhile sets the game of a
-		// revision aside (tau_ba_detail::own_question_scope), and one over
-		// other traces leaves its own rows: this verdict is stored under the
-		// budgets it was asked with, or not at all.
+		// A constant of type tau asked about meanwhile over other traces
+		// leaves its own rows: this verdict is stored under the budgets it
+		// was asked with, or not at all.
 		drop_rows_of_other_budgets<node>(cache, cache_budget);
 		if (cache_budget == asked_budget)
 			cache.emplace(cache_key, value);
@@ -4123,8 +4109,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	};
 
 	LOG_TRACE << "is_tau_formula_sat/fm: " << LOG_FM(fm);
-	LOG_TRACE << "is_tau_formula_sat/clause_aw_warm_up: "
-		<< clause_aw_warm_up;
 	// Merge top-level (G A) && (G B) → G(A && B) up-front.  Direct
 	// callers (the PWR-output → is_realizable path in test_pwr_*,
 	// for example) reach is_tau_formula_sat without going through
@@ -4139,7 +4123,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// formula, and the data game plays it, without ltlsynt
 	// (fixpoint_route.h).
 	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
-		start_time, clause_aw_warm_up, output));
+		start_time, output));
 	if (fv != fixpoint_verdict::not_taken) {
 		const bool value = fv == fixpoint_verdict::realizable;
 		LOG_DEBUG << "Decided by the direct fixpoint route: "
@@ -4158,14 +4142,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		auto _s = r.open("ltl_realizability");
 		LOG_DEBUG << "Sat decided as LTL(ABA) realizability (ltlsynt "
 			"game): " << LOG_FM(fm);
-		// The always statements are asked from the warm-up of the clause
-		// fm is a part of, as the safety route asks them: without it the
-		// game starts them earlier, where a fixed read of the clause can
-		// conflict with them although they hold from the warm-up on.
-		auto realizable = is_ltl_aba_realizable<node>(
-			clause_aw_warm_up ? fixpoint_route_detail::always_statements_from<
-				node>(fm, start_time + clause_aw_warm_up) : fm,
-			start_time, output);
+		auto realizable = is_ltl_aba_realizable<node>(fm, start_time,
+			output);
 		// Only a game that could not run at all (no ltlsynt, or a build
 		// that starts no programs: code::not_found) falls back: any other
 		// error of the game (a limit, a failed or distrusted ltlsynt) stands.
@@ -4181,7 +4159,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 				"disjunct satisfiable alone in " << LOG_FM(paths);
 			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
 				return transform_to_execution<node>(clause,
-					start_time, output, clause_aw_warm_up,
+					start_time, output,
 					continuation_use::verdict_route_asked);
 			});
 			if (by_path.has_value() && by_path.value()) {
@@ -4237,7 +4215,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		LOG_DEBUG << "ltl-safety-route game: the game decides";
 		return decide_by_game();
 	}
-	if (!start_time && !clause_aw_warm_up && !ltl_finite_routing()
+	if (!start_time && !ltl_finite_routing()
 		&& guarded_bit_game<node>(fm) && ltlsynt_available())
 		return decide_by_game();
 	tref normalized_fm;
@@ -4260,7 +4238,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			[&](tref clause) {
 				return transform_to_execution<node>(
 					clause, start_time, output,
-					clause_aw_warm_up,
 					continuation_use::verdict_route_asked);
 			}));
 		if (sat) {
@@ -4429,12 +4406,8 @@ result<bool> are_equal_at_every_step(tref f1, tref f2) {
 	// a question of its own, also when it comes up in an update of a running
 	// specification: it is asked from step 0
 	const struct own_question {
-		const bool warm_up = std::exchange(ltl_skeleton_without_warm_up, false),
-			later = std::exchange(ltl_played_from_later_step, false);
-		~own_question() {
-			ltl_skeleton_without_warm_up = warm_up;
-			ltl_played_from_later_step = later;
-		}
+		const bool later = std::exchange(ltl_played_from_later_step, false);
+		~own_question() { ltl_played_from_later_step = later; }
 	} own;
 	auto undecided = [&](const char* why) {
 		return r.with_error(code::unsupported_operation, std::string(
@@ -4732,8 +4705,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// them as is_tau_formula_sat does
 			auto val = transform_to_execution<node>(
 				inputs_before_start_as_outputs<node>(clause),
-				start_time, output, 0,
-				continuation_use::verdict);
+				start_time, output, continuation_use::verdict);
 			if (!val.has_value()) {
 				failed.emplace(std::move(val));
 				return false;

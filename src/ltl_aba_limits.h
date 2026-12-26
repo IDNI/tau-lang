@@ -930,9 +930,8 @@ inline bool keeps_quantifiers_as_written() {
 /// get_options::start_at_zero is cleared, as for a revision an update
 /// applies to a running interpreter). Every statement
 /// of such a formula starts at step 0: shift_forward_references first
-/// rewrites a formula that reads before the current step so that the start
-/// the engine gives each clause, its deepest lookback, does not matter, or
-/// refuses it (start_reads_at_zero). Only a formula its command reads over
+/// rewrites a formula that reads before the current step so that it reads no
+/// step before step 0, or refuses it (start_reads_at_zero). Only a formula its command reads over
 /// infinite traces is rewritten, by the trace semantics in force when the
 /// command runs (a `set ltl-semantics` before it on the same line counts):
 /// over finite traces each comparison says itself whether the step it reads
@@ -957,8 +956,7 @@ inline thread_local bool reads_before_start_are_past = false;
 
 /// How often a start at step 0 (start_reads_at_zero) wrote a statement about a
 /// step before the lookback out. constant_at_step_zero keeps the formula of a
-/// constant as it is when none was: its statements then say all they say from
-/// their deepest lookback on.
+/// constant as it is when none was.
 inline thread_local size_t early_steps_written = 0;
 
 /// The deepest lookback beside the formula that a start at step 0

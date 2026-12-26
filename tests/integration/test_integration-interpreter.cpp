@@ -1177,8 +1177,9 @@ TEST_SUITE("only outputs") {
 	}
 
 	// increasing monotonicity (3)
-	TEST_CASE("o1[0] = 0 && o1[t] > o1[t-1] && o1[t] != 1") {
-		const char* sample = "o1[0] = 0 && o1[t] > o1[t-1] && o1[t] != 1.";
+	TEST_CASE("o1[0] = 0 && ([t > 0] -> o1[t] > o1[t-1] && o1[t] != 1)") {
+		const char* sample =
+			"o1[0] = 0 && ([t > 0] -> (o1[t] > o1[t-1] && o1[t] != 1)).";
 		auto memory = run_test(sample, 4);
 		REQUIRE ( memory.has_value() );
 		CHECK ( !memory.value().empty() );
@@ -1324,8 +1325,8 @@ TEST_SUITE("with inputs and outputs") {
 
 	// In this case we get the sequence 0, 1, 1 as the output is set to 1
 	// at the beginning.
-	TEST_CASE("i1[t-1] = o1[t] && o1[0] = 0") {
-		const char* sample = "i1[t-1] = o1[t] && o1[0] = 0.";
+	TEST_CASE("([t > 0] -> i1[t-1] = o1[t]) && o1[0] = 0") {
+		const char* sample = "([t > 0] -> i1[t-1] = o1[t]) && o1[0] = 0.";
 		io_context<node_t> ctx;
 		strings i1_values = { "T", "T", "T" };
 		ctx.add_input("i1", tau_type_id<node_t>(),

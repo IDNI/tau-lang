@@ -5875,10 +5875,9 @@ tref delay_alone(tref fm) {
 // start in the text, as a time constraint (with_start). So the text says when a
 // statement starts, whatever becomes of its reads.
 //
-// The engine starts all `always` statements of a formula that it decides or runs
-// together, whatever their bodies (README "Lookback initialization"). Those that
-// delay_alone left are delayed together there, by the furthest forward reference
-// among them, and so is a conjunct with a statement that joins them from under `||`,
+// The continuation of an always part (transform_to_execution) starts at its deepest
+// lookback, whatever the bodies of its statements. Those that delay_alone left are
+// delayed together there, by the furthest forward reference among them, and so is a conjunct with a statement that joins them from under `||`,
 // `!` or `->`: none would lose its first steps then. The caller clears @p together for
 // a formula that no decision takes on the line it is read on. There, in a constant and
 // in an update each rule is delayed alone.
@@ -5949,8 +5948,8 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	// under a Boolean connective: an `always` statement read positively, or
 	// a `sometimes` statement read under a negation. The normalizer merges it
 	// with the top-level always clauses in each clause of the disjunctive normal
-	// form that holds it (merge_clause_always_statements), where they share one
-	// start.
+	// form that holds it (merge_clause_always_statements), where the continuation
+	// starts them together.
 	auto joins_always_part = [&](tref c) {
 		// how a subformula is read: 1 positively, 2 under a negation, 3 both
 		std::vector<std::pair<tref, int>> todo{ { c, 1 } };
@@ -6016,16 +6015,10 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
 	};
-	// The since or trigger `st`, outside every statement, asked at step 0.
-	// It starts at its own lookback, which the delay moves only by a read at
-	// `t` or before, and such a read may simplify away later; the bound moves
-	// with the clause (delay_part). `φ W F` is `always φ` as a clause of its
-	// own (program_set_detail::always_as_own_clause): an always statement
-	// would join the always part of its clause, which starts at the deepest
-	// lookback among its members, and the ones delayed less would lose their
-	// first steps: `always o1[t] = 0` beside `(o2[t+1] = 1) S (o3[t] = 1)`
-	// left o1[0] free, and one of two such sinces that read ahead by
-	// different steps was not asked at all.
+	// The since or trigger `st`, outside every statement, asked at step 0. The
+	// bound moves with the clause (delay_part). `φ W F` is `always φ` as a clause
+	// of its own, whose start is no other statement's: the always part of a clause
+	// is delayed as one.
 	auto past_at_start = [](tref st, const std::string& tvar) -> tref {
 		return tau::build_wff_weak_until(tau::build_wff_or(
 			tau::build_wff_ctn_neq(tau::get(tau::ctnvar, tvar),
@@ -6042,8 +6035,8 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 		return tau::get(c).child_is(tau::wff_always) || joins_always_part(c);
 	};
 	// Delayed alone, a statement that joins the always part from under a connective
-	// would read further back than the always clauses it is merged with, and the
-	// deepest lookback starts them all: in `(G a) && ((G b) || (G c))` with a
+	// would read further back than the always clauses it is merged with, and their
+	// continuation starts at the deepest lookback: in `(G a) && ((G b) || (G c))` with a
 	// forward reference in b and in c, `G a` would start one step late, and with
 	// one in `G a`, b and c would.
 	int_t always_ahead = 0;
@@ -6155,24 +6148,19 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 
 // A starred lookback `x[t-k*]` makes its comparison true at a step t < k
 // (an atomic one; a negated one false there), where a plain lookback
-// cannot be read. A clause is asked from the deepest lookback it reads,
-// starred or not (README "Lookback initialization"), so a star cannot keep
-// the steps before k in its clause. It is read where its clause starts at
-// k or later all the same: there it never falls before step 0, and it is
-// the plain read. In a constant of type tau over infinite traces it can fall
+// cannot be read. Beside a plain read as deep, which a time constraint keeps from
+// the steps before k, the star is the plain read. In a constant of type tau over infinite traces it can fall
 // there, and reads the past as the plain read beside it does. A formula that starts at step 0 and an update have their
 // starred lookbacks decided before (guard_reads_outside_trace). That holds where
 // its comparison reads k or more steps back with a plain read, or where the
 // body of the always statement that holds it does, the body having no
-// temporal operator: every clause that holds the statement is asked from
-// that lookback on, and the statement's body only from its clause's start.
-// Inside a past operator or a definition the body of an always statement can
-// be read before that start, so there only the comparison counts. In a
+// temporal operator. Inside a past operator or a definition the body of an
+// always statement can be read at other steps, so there only the comparison
+// counts. In a
 // comparison a plain read that falls before step 0 decides it whatever its
 // starred reads give, as a plain read past the end of a finite trace does
 // beside a starred one (guard_reads_outside_trace). Returns @p fm with those
-// stars removed, or the refusal of any other starred lookback, which would
-// move the start of its clause, and of a starred negative position
+// stars removed, or the refusal of any other starred lookback, and of a starred negative position
 // (`x[-k*]`), which reads the history of a running specification. Over
 // @p finite traces every other one is decided where it stands
 // (guard_reads_outside_trace) and keeps its star here.
@@ -6319,9 +6307,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 			"at the step it is read at. Elsewhere it is supported only "
 			"where its comparison, or the body of the always "
 			"statement that holds it, reads k or more steps back with a "
-			"plain read: a clause starts at its deepest lookback there, so "
-			"the star would move that start instead of making "
-			"the comparison true before step 0", {{label::value,
+			"plain read", {{label::value,
 				truncate_for_message(TAU_TO_STR(refused))}});
 	return r.with_value(strip_lookback_marks<node>(fm));
 }
@@ -6333,9 +6319,8 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // step below k reads a step before 0, which does not exist. Such a missing
 // sample gets one truth value per comparison as written and per step, and a
 // specification is accepted only when no choice of these values changes its
-// truth on any trace. The engine starts a clause at its deepest lookback
-// instead, so start_reads_at_zero rewrites a formula into one that means the
-// same under both starts, or refuses it:
+// truth on any trace. start_reads_at_zero rewrites a formula into one that reads
+// no missing sample, or refuses it:
 //
 // - `G B`, B free of temporal operators, becomes the instances of B at the
 //   fixed steps 0 to K-1 and `G B`, K the deepest lookback of the formula. A
@@ -6354,7 +6339,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   finitely many steps.
 // - A conjunct that reads no relative stream and no time constraint is
 //   kept, and so is a `F`, `U`, `R` or `W` statement that reads no step
-//   back: the engine starts it at step 0 as a clause of its own.
+//   back.
 // - Any other statement, a temporal operator over or beside another one or
 //   a past operator, becomes its value at step 0 with the steps 0 to K-1
 //   written out and its operators kept from step K on (zero_unroll), with
@@ -6365,17 +6350,17 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //   (`!G B` is `F !B`, `a -> b` is `!a || b`, ...). A disjunction of
 //   statements is read like a conjunction, each statement where it stands;
 //   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
-//   the same from any start up to K, and a U, R or W there is written out
-//   (zero_unroll).
+//   the same from any start up to K, where the continuation of an always part
+//   beside it starts (transform_to_execution), and a U, R or W there is
+//   written out (zero_unroll).
 // - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step,
 //   where its polarity is known, becomes a mark (zero_open_mark) instead
 //   of a refusal. The command fixes each mark to the bound of its polarity
 //   and accepts the verdict when it holds for every choice
 //   (repl_evaluator::verdict_cmd).
-// - A formula with no temporal operator is an invariant B, which the engine
-//   reads from step K on: it becomes the instances of B at the fixed steps
-//   0 to K-1 and B, with the same refusal.
+// - A formula with no temporal operator is an invariant B, started as the body
+//   of `G B` is.
 // - Beside a temporal statement, each part without temporal operators the
 //   result holds (a fixed-step instance, a mark, the instances of a
 //   sometimes statement, a fixed-step part outside every statement) is
@@ -6385,11 +6370,8 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //
 // The result reads a relative stream back only where a time constraint of its
 // own covers the read, under `[t > K-1]`, under `[t > k-1]` in its own
-// statement, in `G F` and `F G`, or in an invariant the engine reads from step
-// K on, and the engine starts each clause at most at K, so its start no longer
-// matters. A formula with no read back
-// is left as it is. One that reads back and holds a capture
-// is refused. The caller leaves a formula read over finite traces as it is:
+// statement, or in `G F` and `F G`. A formula with no read back is left as it
+// is. One that reads back and holds a capture is refused. The caller leaves a formula read over finite traces as it is:
 // there each comparison says itself whether the step it reads exists
 // (guard_reads_outside_trace), and every statement is asked from step 0 on.
 //
@@ -7139,12 +7121,26 @@ static bool told_from_0(tref m, int_t k) {
 	return true;
 }
 
+// The invariant @p b, without a temporal operator, for the steps from @p K on: each
+// conjunct that a read before step 0 leaves open at a step before under
+// `[t > K-1]`. Behind one guard for them all a decision reads each comparison as a
+// proposition of its own, and grows with their number.
+template <NodeType node>
+static tref from_first_read(tref b, int_t K) {
+	using tau = tree<node>;
+	const tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
+	trefs later;
+	for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
+		told_from_0<node>(m, K) ? m : tau::build_wff_imply(after, m));
+	return zero_balanced<node>(later, 0, later.size(), false);
+}
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
 // deepest lookback of the whole formula. With @p under_or a disjunction is
-// above @p c: the clause the engine reads it in can then start anywhere up
-// to K, so a sometimes statement takes the instances up to K, with which it is
+// above @p c: the continuation of the always part beside it can then start
+// anywhere up to K (transform_to_execution), so a sometimes statement takes the instances up to K, with which it is
 // as true from any start up to K, and a statement that only holds from step 0
 // is written out (zero_unroll). Its value is T when a disjunct is.
 template <NodeType node>
@@ -7180,9 +7176,8 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(at_every_step(c));
 		return r.with_value(tau::_T());
 	}
-	// `φ W F` is `always φ`, which a constant of type tau has where the
-	// parts of an intersection or a complement keep their starts
-	// (program_set_detail::always_as_own_clause)
+	// `φ W F` is `always φ`, which a constant of type tau has where a statement
+	// is a clause of its own (below)
 	const bool always = is_op(o, tau::wff_always)
 		|| (reads_before_start_are_past && is_op(o, tau::wff_weak_until)
 			&& tau::get(tau::get(o).second()).equals_F());
@@ -7198,8 +7193,8 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			return r.with_value(tau::_T());
 		}
 	}
-	// a clause of its own that starts at step 0 today: a conjunct of the
-	// formula, not a disjunct, whose clause could start later
+	// a clause of its own, which starts at step 0: a conjunct of the formula,
+	// not a disjunct
 	if (!under_or && (sometimes || is_op(o, tau::wff_until)
 			|| is_op(o, tau::wff_release)
 			|| is_op(o, tau::wff_weak_until))
@@ -7275,14 +7270,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
-		// Behind one guard for all conjuncts a decision reads each comparison as
-		// a proposition of its own, and grows with their number.
-		tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
-		trefs later;
-		for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
-			told_from_0<node>(m, K) ? m : tau::build_wff_imply(after, m));
-		out.push_back(tau::build_wff_always(
-			zero_balanced<node>(later, 0, later.size(), false)));
+		out.push_back(tau::build_wff_always(from_first_read<node>(b, K)));
 		return r.with_value(tau::_T());
 	}
 	if (sometimes && b) {
@@ -7465,7 +7453,7 @@ static result<tref> calls_written_for_start(tref fm,
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	if (!calls_read_their_step<node>(called, start_lookback<node>(fm)))
+	if (!calls_read_their_step<node>(called, zero_lookback<node>(fm)))
 		return r.with_value(fm);
 	std::string_view why;
 	TAU_TRY(tref written, write_calls_out<node>(fm, called, &why));
@@ -7576,7 +7564,7 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 	if (has_weak_read<node>(fm) && tau::get(fm).find_top(is<node, tau::wff_ref>))
 		return true;
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	return calls_read_their_step<node>(called, start_lookback<node>(fm))
+	return calls_read_their_step<node>(called, zero_lookback<node>(fm))
 		&& std::ranges::any_of(called, [](const auto& d) {
 			return get_rr_sig<node>(d.first).offset_arity != 0
 				|| tau::get(d.second).find_top(is<node, tau::weak_mark>); });
@@ -7675,7 +7663,7 @@ result<tref> start_reads_at_zero(tref fm,
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
 	// count (the streams the body reads do, once it stands in the text).
-	const int_t K = start_lookback<node>(fm);
+	const int_t K = zero_lookback<node>(fm);
 	if (K == 0) return r.with_value(
 		negations_moved_in<node>(fm, decided_by_negation));
 	// an interval is two comparisons, each with its own reads
@@ -7706,10 +7694,8 @@ result<tref> start_reads_at_zero(tref fm,
 			"a read before the current step in a formula with a capture "
 			"is not supported yet, as every statement starts at step 0",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-	// Without a temporal operator the formula is an invariant B, which the
-	// engine reads from its deepest lookback K on: B at the fixed steps 0 to
-	// K-1, and B itself, which reads no step before 0 from K on. `o1[t] = 0
-	// && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1` is asked at step 0 too.
+	// Without a temporal operator the formula is an invariant B: B at the fixed
+	// steps 0 to K-1, and B itself, which reads no step before 0 from K on.
 	if (!zero_has_temporal<node>(fm)) {
 		TAU_TRY_VOID(first_steps_can_be_written<node>(fm, K));
 		trefs instances;
@@ -7722,9 +7708,9 @@ result<tref> start_reads_at_zero(tref fm,
 				: x.fm);
 		}
 		if (!instances.empty()) ++early_steps_written;
-		return r.with_value(instances.empty() ? fm
-			: tau::build_wff_and(zero_balanced<node>(instances, 0,
-				instances.size(), false), fm));
+		instances.push_back(from_first_read<node>(fm, K));
+		return r.with_value(zero_balanced<node>(instances, 0,
+			instances.size(), false));
 	}
 	// Every temporal statement occurs positively from here on (zero_nnf),
 	// so that a negation, an implication or an equivalence around one is

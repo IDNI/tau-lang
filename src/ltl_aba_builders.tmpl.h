@@ -15,7 +15,7 @@ namespace idni::tau_lang {
 // The driver of step_guard_prop(k): !g & X(!g & X(... X(G(g)))), g low at
 // steps [0, k) and G-true from k, with k X's in all. It is built from both
 // ends in one pass, not by wrapping k times, which copies the text k times;
-// k is a user's lookback or position, so it polls the limits.
+// k is a user's position, so it polls the limits.
 // One nested conjunction is linear in k. Conjoining X^i(!g) for each i < k
 // as separate chains is quadratic in k, and the text goes into the skeleton
 // and the data game that read it.
@@ -277,9 +277,6 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	trefs latch_atoms;
 	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
 		sol.atoms, latch_atoms);
-	std::vector<int_t> hoist_starts;
-	for (tref c : hoist_conjuncts)
-		hoist_starts.push_back(clause_start_of<node>(fm, c));
 
 	// Keep occurrence times in the skeleton. Intern each data proposition
 	// at the step when all its operands exist, sharing it with any ordinary
@@ -314,7 +311,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 		append_tester_constraints(sol.skeleton, system_testers);
 		for (const auto& t : system_testers)
 			sol.output_props.push_back(t.state_var);
-		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
+		append_step_guard_drivers<node>(sol, collect_time_guards<node>(fm));
 		define_environment_testers(environment_testers, sol.input_props,
 			{ &sol.skeleton });
 		// what ltlsynt is given stays with the caller when it gives no
@@ -342,13 +339,13 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 			sol.output_props.push_back(name);
 	}
 
-	// Hoist each all-positional conjunct: rewrite it to a lookback formula
+	// Hoist each all-positional conjunct: rewrite it to a formula that looks back,
 	// guarded by the step counter reaching its own k_max, before the
 	// skeleton walk -- see apply_step_counter_encoding's doc comment. A
 	// no-op (returns "") when the formula has no positional atoms.
 	std::vector<std::pair<tref, std::string>> latched;
 	TAU_TRY(std::string step_counter_extra, apply_step_counter_encoding<node>(
-		hoist_conjuncts, hoist_starts, latch_atoms, latched, sol.atoms,
+		hoist_conjuncts, latch_atoms, latched, sol.atoms,
 		sol.input_props, sol.output_props,
 		sol.counter_highest_initial_pos, sol.counter_relativized_props,
 		sol.counter_gated_props, sol.counter_bits));
@@ -375,8 +372,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// subformula with a fresh propositional state variable and encodes
 	// the DFA transition + initial condition as pure future-LTL constraints
 	// (G, X, propositional) that ltlsynt handles natively.
-	// The warm-up variants of the data subformulas (guarded_proposition)
-	// join the propositions as the walk adds them.
+	// A group of data operands without a proposition of its own
+	// (proposition_for) joins the propositions as the walk adds it.
 	std::vector<std::pair<tref, std::string>> added;
 	std::optional<result<std::pair<std::string,
 		std::vector<past_temporal_tester>>>> walked;
@@ -438,7 +435,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	append_tester_constraints(sol.skeleton, system_testers);
 	for (const auto& t : system_testers)
 		sol.output_props.push_back(t.state_var);
-	append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm_for_skeleton));
+	append_step_guard_drivers<node>(sol,
+		collect_time_guards<node>(fm_for_skeleton));
 	if (!ltl_observed_abstraction)
 		sol.game_skeleton = game_skeleton
 			+ sol.skeleton.substr(constraints_end);
@@ -914,7 +912,7 @@ template <NodeType node>
 result<bool> decide_realizability(tref fm, int_t start_time, bool output) {
 	result<bool> r;
 	TAU_TRY(const fixpoint_verdict fv,
-		fixpoint_route_realizable<node>(fm, start_time, 0, output));
+		fixpoint_route_realizable<node>(fm, start_time, output));
 	if (fv != fixpoint_verdict::not_taken)
 		return r.with_value(fv == fixpoint_verdict::realizable);
 	TAU_TRY(const bool v,
@@ -1495,8 +1493,7 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
 // such a constant is 0 is decided over a play that starts at step 0. The
 // safety pipeline (transform_to_execution) reads o1[-1] as a value the
 // system chooses before step 0, so before every input of step 0, and once:
-// a lookback read is first asked at the step from which it reaches step 0
-// (README "Lookback initialization"), so no other read of the formula
+// the formula is started at step 0 (constant_at_step_zero), so no other read of it
 // reaches that step. The game reads an uninterpreted constant the same way
 // (some_constants_satisfy), while its step counter and the held copies of a
 // fixed step (hold_fixed_steps_beside_relative) encode steps from step 0
@@ -1730,10 +1727,9 @@ static size_t undecided_parts(tref fm) {
 // decided whole. With an input it is not: x may depend on inputs still to come, so where
 // S(o[0]) has no program, `ex x S(x)` can have one.
 //
-// A past operator is monotone in its operands as well. Over infinite traces an operand
-// that reads back starts for itself, so a part below one that does is not replaced. A
-// program that reads the update stream or its own text plays @p fm, not a formula
-// that implies it: an update revises what was written.
+// A past operator is monotone in its operands as well. A program that reads the update
+// stream or its own text plays @p fm, not a formula that implies it: an update revises
+// what was written.
 //
 // undecided_question_work: what a question of these two is worth to the direct route
 // (fixpoint_route_verdict_within)
@@ -1893,9 +1889,6 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 		}
 		case tau::wff_since:
 		case tau::wff_trigger: {
-			// Over infinite traces an operand that reads back starts for
-			// itself, at its own lookback, which the part may be all of.
-			if (!finite && body_max_lookback<node>(n) > 0) break;
 			const tref a = later(0, neg), b = later(1, neg);
 			return op.is(tau::wff_since) != neg
 				? tau::build_wff_since(a, b)
@@ -3329,8 +3322,8 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// and the caller (ltl_cmd) prints the whole report exactly once.
 	// The verdict below comes from the same procedure `realizable` runs,
 	// which decides the normalized formula: do the same here, or the two commands answer from different atoms.
-	// The always statements form one always part with one warm-up, as in
-	// every other decision procedure.
+	// The always statements are read as one, as in every other decision
+	// procedure.
 	fm = flatten_always_conjuncts<node>(fm);
 	const tref written = fm;
 	// the explanation goes on with the unnormalized formula when this

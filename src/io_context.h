@@ -41,9 +41,8 @@ namespace idni::tau_lang {
  * (program_set_compiled::universe_inputs), never named by a user (the parse
  * refuses a text that declares one or reads one in the body of a constant,
  * engine_streams.h; `run` and the verdicts refuse a specification that reads
- * one). A lag on such a stream gives no
- * clause a warm-up (see body_max_lookback): an output was chosen before
- * the step it is read at.
+ * one). A lag on such a stream is no lookback (body_max_lookback): an output
+ * was chosen before the step it is read at.
  * @param name Stream name.
  * @return `true` iff @p name is a program-set stream.
  */

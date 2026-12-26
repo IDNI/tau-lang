@@ -537,14 +537,11 @@ inline bool decided_by_parts(const report& rep) {
 	return false;
 }
 
-// The first clause of @p spec, the formula the decision decides, that the
-// trace @p tr violates; nullptr when it violates none. The clauses are
-// those the decision asks: @p spec split at the top-level conjunctions,
-// disjunctions and parentheses as its skeleton splits them
-// (ltl_skeleton_with_testers), each read from the step the decision starts
-// it (skeleton_clause_start). No implicit always is read into @p spec: a
-// bare top-level conjunct, and a formula whose only temporal operators are
-// past ones, are read at their start. A formula without any temporal
+// The first conjunct of @p spec, the formula the decision decides, that the
+// trace @p tr, of one step at least, violates; nullptr when it violates none.
+// Each is read at step 0, as the decision asks it. No implicit always is read
+// into @p spec: a bare top-level conjunct, and a formula whose only temporal
+// operators are past ones, are read there too. A formula without any temporal
 // operator reads streams at fixed steps only (a time t outside every
 // temporal operator is refused before) and is read at every step, which
 // says the same. The trace of a run (ltl_self_check_finding) and that of an
@@ -556,40 +553,8 @@ tref first_violated_clause(tref spec, const trace<node>& tr,
 	using tau = tree<node>;
 	if (!tau::get(spec).find_top(is_temporal_quantifier<node>))
 		spec = tau::build_wff_always(spec);
-	// a top-level past operator over a future operand is asked where the
-	// always part starts, as the decision asks it
-	spec = root_past_over_future_at_always_start<node>(spec);
-	std::function<tv(tref)> judge = [&](tref n) -> tv {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_parenthesis)) return judge(t[0].first());
-		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-			// a chain of one connective is walked with no frame per
-			// link, as eval_step reads it
-			const bool conj = t.child_is(tau::wff_and);
-			tv v = conj ? tv::t : tv::f;
-			trefs todo;
-			for (size_t k = t[0].children_size(); k-- > 0; )
-				todo.push_back(t[0].child(k));
-			while (!todo.empty()) {
-				poll_limits();
-				tref cur = todo.back();
-				todo.pop_back();
-				const auto& c = tau::get(cur);
-				if (c.child_is(conj ? tau::wff_and : tau::wff_or)) {
-					for (size_t k = c[0].children_size(); k-- > 0; )
-						todo.push_back(c[0].child(k));
-					continue;
-				}
-				const tv x = judge(cur);
-				v = conj ? tv_and(v, x) : tv_or(v, x);
-			}
-			return v;
-		}
-		const int_t start = skeleton_clause_start<node>(n);
-		return start < tr.length ? eval<node>(n, start, tr, memo) : tv::open;
-	};
 	for (tref c : get_cnf_wff_clauses<node>(spec))
-		if (judge(c) == tv::f) return c;
+		if (eval<node>(c, 0, tr, memo) == tv::f) return c;
 	return nullptr;
 }
 
@@ -622,8 +587,8 @@ public:
  * trace.
  *
  * The program is made as `run` makes it: from the specification as written
- * (@p program; @p fm when null), through a `tau_spec` that keeps the
- * warm-ups it is written with, and the same interpreter. So the check plays
+ * (@p program; @p fm when null), through a `tau_spec`, and the same
+ * interpreter. So the check plays
  * what `run` executes, part by part exactly when `run` plays the parts.
  * The compiled specification of a value of type tau, which `run` is never
  * given as such (it compiles the set of programs itself), is run from the prepared
@@ -632,8 +597,7 @@ public:
  * Each input of a step takes `0` or `1` of its type (a qlt input the
  * point), drawn with a fixed seed, so a check is repeatable. The clauses
  * read are those of the formula the decision decides
- * (api::realizability_target_of), each from the step the decision starts
- * it (skeleton_clause_start, README "Lookback initialization").
+ * (api::realizability_target_of).
  *
  * A run that stops before @p steps steps is a finding of its own: the
  * strategy the verdict promises could not be played on, so the verdict is
@@ -736,9 +700,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			= delete;
 	} not_executable;
 	// The formula the decision decides, whose clauses are read on the
-	// trace below. A clause starts at its deepest lookback, so where the
-	// formula looks back as far as the check runs, or further, the clause
-	// that does is never read. Then the check does not run, and its
+	// trace below. A time constraint keeps a read `x[t-k]` from the steps
+	// before k, so where the formula looks back as far as the check runs, or
+	// further, the statement that does is never read. Then the check does not run, and its
 	// program, whose cost grows with that lookback, is not built.
 	auto target = api<node>::realizability_target_of(keep_fm->get());
 	const htref keep_target = target.has_value() && target.value()
@@ -1107,16 +1071,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				tr.values[{ name, t }] = tau::geth(draw(type));
 	}
 
-	// The clauses as the decision asks them: those of the formula it
-	// decides, split at the top-level conjunctions, disjunctions and
-	// parentheses as its skeleton splits them (ltl_skeleton_with_testers),
-	// each read from the step the decision starts it
-	// (skeleton_clause_start). There every always statement of a clause is
-	// in its one always part, one under `||` and a negated `sometimes`
-	// included, so that part starts at the deepest lookback of them all,
-	// with a pinned warm-up and the delay of a lowered forward read.
-	// Without a future operator the formula is one invariant, and a bare
-	// top-level conjunct beside one is an `always`.
+	// The conjuncts of the formula the decision decides (first_violated_clause).
 	if (!target.has_value()) {
 		// a user limit met here is no finding either
 		if (user_limit_met<node>(target.report()) || limit.has_error()) {

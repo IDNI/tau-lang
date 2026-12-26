@@ -683,7 +683,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// 1 `o1[t-2] = o1[t-2]` reads a missing sample, whose truth value the
 	// always statement depends on (`sometimes o2[t-1] = 0` at step 0 as
 	// well): the specification is refused, naming the read.
-	TEST_CASE("each clause keeps the warm-up it is written with"
+	TEST_CASE("a tautological literal that reads before step 0 is refused"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
@@ -706,7 +706,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// starts at step 0. A negation or an implication is read in negation
 	// normal form, where the comparison still reads before step 0: refused
 	// alike, naming the read.
-	TEST_CASE("the warm-ups as written reach every entry point"
+	TEST_CASE("every entry point refuses a tautological literal before step 0"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";

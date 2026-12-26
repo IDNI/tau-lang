@@ -3,8 +3,7 @@
 // The backward walk of continuation_use::verdict (src/satisfiability.tmpl.h):
 // a far fixed step of an always part is decided by walking the steps backward
 // and jumping each stretch between fixed steps by the period of its states.
-// Every expected answer below is worked out by hand from the semantics of a
-// clause asked from its deepest lookback (README "Lookback initialization");
+// Every expected answer below is worked out by hand;
 // each is checked with the walk off (the step-by-step computation), on its
 // default setting and forced on every shape it reads, and the three must agree.
 
@@ -127,8 +126,7 @@ struct route_off {
 
 TEST_SUITE("far fixed steps: closed forms") {
 
-	// o1 alternates from o1[0] = 0, and the clause starts at 1: o1[c] = 0
-	// exactly when c is even.
+	// o1 alternates from o1[0] = 0: o1[c] = 0 exactly when c is even.
 	TEST_CASE("parity, c = 1..24") {
 		const std::string spec = "always (o1[0]:sbf = 0 && o1[t]:sbf = "
 			"o1[t-1]:sbf' && ([t = C] -> o1[t]:sbf = 0)).";
@@ -146,9 +144,8 @@ TEST_SUITE("far fixed steps: closed forms") {
 			check_verdict(with_num(spec, "C", c), c % 3 == 0);
 	}
 
-	// The clause starts at 3: o1[3k] is o1[0] complemented k times, o1[1]
-	// and o1[2] are free, and a guard before 3 is dead. F exactly when
-	// c = 3k with k odd.
+	// o1[3k] is o1[0] complemented k times, and o1[1] and o1[2] are free. F
+	// exactly when c = 3k with k odd.
 	TEST_CASE("lookback 3, c = 1..24") {
 		const std::string spec = "always (o1[0]:sbf = 0 && o1[t]:sbf = "
 			"o1[t-3]:sbf' && ([t = C] -> o1[t]:sbf = 0)).";
@@ -204,11 +201,11 @@ TEST_SUITE("far fixed steps: review counterexamples near") {
 	// one of the same parity below 100 (100000 -> 60, 100001 -> 61,
 	// 100 -> 20 with o3[t-100] -> o3[t-20]).
 	TEST_CASE("sbf") {
-		// CX3: the clause starts at 3 and its guard is dead there; o2[61]
+		// CX3: asked from step 3 on, where the inner constraint is dead; o2[61]
 		// is o2[3] complemented 58 times, so o2[3] = 0, o2[2] = 1.
-		check_verdict("always (o2[0]:sbf = 0 && ([t < 2] -> o2[t]:sbf = "
-			"o2[t-3]:sbf) && o2[t]:sbf = o2[t-1]:sbf' && "
-			"o2[61]:sbf = 0).", true);
+		check_verdict("always ([t > 2] -> (o2[0]:sbf = 0 && ([t < 2] -> "
+			"o2[t]:sbf = o2[t-3]:sbf) && o2[t]:sbf = o2[t-1]:sbf' && "
+			"o2[61]:sbf = 0)).", true);
 		// The guard is live on [2, 39]: o2[k] = k mod 2.
 		check_verdict("always (o2[0]:sbf = 0 && ([t < 40] -> o2[t]:sbf = "
 			"o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf' && "
@@ -246,15 +243,17 @@ TEST_SUITE("far fixed steps: review counterexamples near") {
 
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("bv") {
-		// CX1: the clause starts at 20, so o1[19] is free and o2[20] =
+		// CX1: asked from step 20 on, so o1[19] is free and o2[20] =
 		// o1[19] can be 1; o1 is 0 from 20 on.
 		const std::string cx1 = "o1[t]:bv[1] = 0 && o2[t]:bv[1] = "
 			"o1[t-1]:bv[1] && o3[t]:bv[1] = o3[t-20]:bv[1] && "
 			"o2[20]:bv[1] = 1";
-		check_verdict("always (" + cx1 + ").", true);
-		check_verdict("always (" + cx1 + " && o2[60]:bv[1] = 1).", false);
-		check_verdict("always (" + cx1 + " && o4[60]:bv[1] = 1).", true);
-		// CX2: the clause starts at 5, where o2[5] = o1[4] = 1.
+		auto from_20 = [](const std::string& b) {
+			return "always ([t > 19] -> (" + b + "))."; };
+		check_verdict(from_20(cx1), true);
+		check_verdict(from_20(cx1 + " && o2[60]:bv[1] = 1"), false);
+		check_verdict(from_20(cx1 + " && o4[60]:bv[1] = 1"), true);
+		// CX2: o2[5] = o1[4] = 1.
 		const std::string cx2 = "o2[t]:bv[1] = o1[t-1]:bv[1] && "
 			"o3[t]:bv[1] = o3[t-5]:bv[1] && o1[4]:bv[1] = 1 && "
 			"o2[60]:bv[1] = 1";

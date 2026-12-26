@@ -436,7 +436,7 @@ add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
 # beside a plain one as deep.
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat { G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) }:tau != 0"
-	"would move that start" NO_FAIL_REGEX NO_TRACE
+	"is supported only where its comparison" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite REQUIRES bv)
 strong_read_test(starred_lookback_in_constant_finite
 	"sat { G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) }:tau != 0" T)

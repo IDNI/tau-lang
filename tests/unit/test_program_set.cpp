@@ -2,8 +2,7 @@
 
 // The program-set compiler (src/program_set.h): the shape of the compiled
 // specification of each kind of expression, the normal form, the refused
-// literals, the term reader, and the warm-up the hidden streams give no
-// clause.
+// literals, and the term reader.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -35,15 +34,8 @@ bool contains(const std::string& s, const std::string& part) {
 	return s.find(part) != std::string::npos;
 }
 
-size_t count(const std::string& s, const std::string& part) {
-	size_t n = 0;
-	for (size_t p = s.find(part); p != std::string::npos;
-		p = s.find(part, p + part.size())) ++n;
-	return n;
-}
-
 // The skeleton of @p fm, as ltl_skeleton_with_testers builds it, with the
-// warm-up variants it adds collected as solve_ltl_aba collects them.
+// propositions it adds collected as solve_ltl_aba collects them.
 std::string skeleton_of(tref fm) {
 	auto atoms = extract_data_atoms<node_t>(fm);
 	std::vector<std::pair<tref, std::string>> added;
@@ -101,7 +93,6 @@ TEST_SUITE("program_set compile") {
 		CHECK( c.hidden[0].first == "w_ps0_d_i1" );
 		CHECK( c.hidden[0].second == c.inputs[0].second );
 		REQUIRE( c.negatives.size() == 1 );
-		CHECK( c.negatives[0].lookback == 0 );
 		CHECK( c.negatives[0].predictions
 			== std::vector<std::string>{ "w_ps0_d_i1" } );
 		CHECK( c.selectors.empty() );
@@ -111,16 +102,13 @@ TEST_SUITE("program_set compile") {
 		CHECK_FALSE( contains(text(c.formula), "w_ps0_d_i1[t-2]") );
 	}
 
-	TEST_CASE("a complemented literal of lookback l pins the l inputs before the step") {
+	TEST_CASE("the prediction is followed from step 0 on, however far the literal looks back") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t-2]:sbf.")));
 		REQUIRE( c.negatives.size() == 1 );
-		CHECK( c.negatives[0].lookback == 2 );
 		const std::string s = text(c.formula);
 		CHECK( contains(s, "w_ps0_d_i1[t-1]") );
-		CHECK( contains(s, "w_ps0_d_i1[t-2]") );
-		CHECK( contains(s, "w_ps0_d_i1[t-3]") );
-		CHECK_FALSE( contains(s, "w_ps0_d_i1[t-4]") );
+		CHECK_FALSE( contains(s, "w_ps0_d_i1[t-2]") );
 	}
 
 	TEST_CASE("every input of the expression gets a prediction in each complement") {
@@ -614,11 +602,10 @@ TEST_SUITE("program_set of a term") {
 	}
 }
 
-TEST_SUITE("program_set warm-up") {
+TEST_SUITE("program_set: every statement is asked from step 0 on") {
 
-	// A lag on a prediction stream is a value the system chose before the
-	// step: the clause that follows the prediction starts at step 0.
-	TEST_CASE("a lag on a hidden stream gives no warm-up") {
+	// A lag on a prediction stream is a value the system chose before the step.
+	TEST_CASE("a lag on a hidden stream is no lookback") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t]:sbf.")));
 		CHECK( body_max_lookback<node_t>(c.formula) == 0 );
@@ -628,22 +615,19 @@ TEST_SUITE("program_set warm-up") {
 	}
 
 	// The clause is the disjunction of the guard's failure, `!G`, and the
-	// literal's, `F`, each shifted by the literal's lookback of 1. What the
-	// literal asks at step 0 is a comparison at a fixed step, whose step
-	// counter has an X of its own.
-	TEST_CASE("the warm-up of a complemented literal is the literal's own") {
+	// literal's, `F`. What the literal asks at step 0 is a comparison at a fixed
+	// step, whose step counter has an X of its own.
+	TEST_CASE("a complemented literal that looks back") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t-1]:sbf.")));
 		CHECK( body_max_lookback<node_t>(c.formula) == 1 );
 		const std::string skel = skeleton_of(c.formula);
 		CAPTURE(skel);
-		CHECK( count(skel, "X(!G(") == 1 );
-		CHECK( count(skel, "X(F(") == 1 );
-		CHECK_FALSE( contains(skel, "X(X(") );
-		CHECK_FALSE( contains(skel, "__step_ge2") );
+		CHECK_FALSE( contains(skel, "X(!G(") );
+		CHECK_FALSE( contains(skel, "X(F(") );
 	}
 
-	TEST_CASE("the selector of a union gives no warm-up") {
+	TEST_CASE("the selector of a union is no lookback") {
 		auto c = compiled_or_fail(expr::set_union(
 			set_of("always o1[t]:sbf = 1."),
 			set_of("always o1[t]:sbf = i1[t]:sbf.")));

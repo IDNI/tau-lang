@@ -683,8 +683,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	auto push = [](tref n) {
 		return tau::get(n).is(tau::wff) ? push_negation_one_in<node>(n) : n;
 	};
-	// Split into clauses, an always starts at the deepest lookback of the
-	// always statements of its clause, so a start never moves past
+	// Split into clauses, the continuation of an always (transform_to_execution)
+	// starts at the deepest lookback of the always statements of its clause, so a
+	// start never moves past
 	// `deepest`, and moves at all only when the formula is not `uniform`.
 	int_t deepest = 0;
 	int_t shallowest = std::numeric_limits<int_t>::max();
@@ -3125,8 +3126,8 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	tref new_clause = rewriter::replace<node>(clause, changes);
 	LOG_DEBUG << "Non-temporal part of the clause: " << LOG_FM(new_clause);
 
-	// Each part is enforced from its own lookback (README "Lookback
-	// initialization").
+	// The continuation starts each part at its own lookback
+	// (transform_to_execution).
 	auto lookback = get_deepest_lookback<node>;
 	// Eliminate parts in a group that are implied by another part in the same group.
 	// repr(parts[i]) returns the formula to use for implication checking.
@@ -3167,10 +3168,9 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	eliminate_implied(aw_parts, [](tref x) { return x; });
 
 	// Clause is unsatisfiable if any always ∧ sometimes pair is unsat. An
-	// always part reading further back than the sometimes part asks
-	// nothing during its warm-up, where the sometimes part may already
-	// hold (README "Lookback initialization"), so such a pair decides
-	// nothing here.
+	// always part whose continuation starts later than the sometimes part
+	// asks nothing at the steps before, where the sometimes part may already
+	// hold, so such a pair decides nothing here.
 	for (tref aw : aw_parts) for (tref st : st_parts) {
 		if (lookback(aw) > lookback(st)) continue;
 		tref f = tau::build_wff_and(
@@ -3219,15 +3219,6 @@ static void collect_top_and_conjuncts(tref fm, trefs& out) {
 
 // Rewrite: G(A) && G(B) && ... → G(A && B && ...) at the top level only.
 // Also handles G(A) && G(B) && X, leaving non-G conjuncts unchanged.
-//
-// FIXME (HIGH) README "Lookback initialization" demands that all always
-// statements of a clause start together, at the deepest lookback among them.
-// Read on its own, `G(o1[t] = 0)` fixes o1[0]; beside `G(o2[t-1] = 1)` it no
-// longer does. So what a statement demands depends on the other statements
-// of its clause.
-// Each statement should start at its own lookback, with the merge shifting a
-// shallower body back (`G(o1[t-1] = 0)` here). This merge still follows the
-// README.
 //
 // Strips wff_parenthesis wrappers so that `(G A) && (G B)` (spec syntax)
 // is treated identically to `G A && G B`.
@@ -3402,9 +3393,9 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// one literal per clause, millions of paths. temporal_layer_to_dnf
 	// distributes with a reduce after each step, the always statements
 	// of a clause kept apart when every statement starts at the same
-	// step (always_statements_start_together), merged otherwise, as a
-	// clause's always part starts at its deepest lookback; the clauses
-	// are then merged and reduced as a whole. A part without a future
+	// step (always_statements_start_together), merged otherwise, as the
+	// continuation of a clause's always part starts at its deepest lookback;
+	// the clauses are then merged and reduced as a whole. A part without a future
 	// operator is read at step 0 (normalize_temporal_quantifiers leaves
 	// it as written), so a negation this pushes into it keeps its
 	// meaning.

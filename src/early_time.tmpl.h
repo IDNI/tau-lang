@@ -266,8 +266,7 @@ step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 // The lookback k of the read `x[t-k]`, 0 for any other offset, a starred
 // one among them: a read `x[t-k*]` makes no comparison false. A lag on a
 // program set's hidden stream (w_ps...) is 0: the system chose that value
-// before the step it is read at, so it starts no statement later (as in
-// body_max_lookback), and the user cannot write such a stream anyway.
+// before the step it is read at (as in body_max_lookback), and the user cannot write such a stream anyway.
 template <NodeType node>
 size_t lookback_of(tref io_var) {
 	using tau = tree<node>;
@@ -557,8 +556,8 @@ tref always_body(tref s) {
 // Whether a conjunct reads no relative stream and no time constraint, so
 // that it says the same at every step (a fixed initializer `o2[0] = 0`).
 // A `{ }` constant is a value, the same at every step: `o2[0] = { 1 }:sbf`
-// is a fixed initializer as `o2[0] = 1` is, and the engine asks both during
-// the warm-up (a constant that reads back is refused before).
+// is a fixed initializer as `o2[0] = 1` is, and the engine asks both from
+// step 0 on (a constant that reads back is refused before).
 template <NodeType node>
 bool step_free(tref w) {
 	using tau = tree<node>;
@@ -574,9 +573,8 @@ bool step_free(tref w) {
 // `G B` (or the bare B) asked from step k on: `G ([t > k-1] -> B)`; kept
 // when B already holds before k. With split, the conjuncts of B that say
 // the same at every step (fixed initializers) stay in an always statement
-// of their own, `G A && G ([t > k-1] -> B')`: rule 5 of "Lookback
-// initialization" asks them during the warm-up too, and the step counter
-// of the data game cannot encode them under the guard.
+// of their own, `G A && G ([t > k-1] -> B')`: they are asked from step 0 on,
+// and the step counter of the data game cannot encode them under the guard.
 template <NodeType node>
 tref always_from(tref s, size_t k, bool split = false) {
 	using tau = tree<node>;

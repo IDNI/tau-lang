@@ -44,14 +44,9 @@
 //    in place of the atoms;
 //  - an atom `f = 0` is the conjunction of !m<e> over the e with f(e) = 1,
 //    `f != 0` its negation;
-//  - warm-up: every top-level conjunct of the compiled formula (a clause)
-//    starts at its deepest visible lag k as a whole, under k nexts (the
-//    skeleton starts each side of a top-level `||` by itself, which is the
-//    same here, since the compiler writes the first steps out); a lag on a
-//    hidden stream gives no warm-up (body_max_lookback); a clause that
-//    holds an atom at a fixed step starts at step 0, its other atoms are
-//    guarded up to their lag; a time constraint `[t > k]` counts absolute
-//    steps, the proposition s<k+1> ("step >= k+1", driven by the system).
+//  - every top-level conjunct of the compiled formula (a clause) is asked
+//    from step 0 on; a time constraint `[t > k]` counts absolute steps, the
+//    proposition s<k+1> ("step >= k+1", driven by the system).
 // The route declines (and the comparison skips) a formula with a binary
 // temporal operator other than W, a quantifier, an atom that reads a fixed
 // step beside the current one, a constant other than 0 and 1, or more than 2 lagged
@@ -397,8 +392,7 @@ struct type_game {
 			return "!(" + parts.at(0) + " <-> " + parts.at(1) + ")";
 		if (c.is(tau::wff_always)) return "G(" + parts.at(0) + ")";
 		if (c.is(tau::wff_sometimes)) return "F(" + parts.at(0) + ")";
-		// the always part of a complemented literal, kept as a clause of
-		// its own (program_set_detail::always_as_own_clause): `φ W F`
+		// `φ W F` is an always statement kept as a clause of its own
 		if (c.is(tau::wff_weak_until))
 			return "(" + parts.at(0) + " W " + parts.at(1) + ")";
 		if (c.is(tau::wff_t)) return "1";
@@ -411,16 +405,6 @@ struct type_game {
 		if (c.is(tau::constraint)) return time_constraint(c);
 		decline("a connective outside the fragment: " + t.to_str());
 		return std::nullopt;
-	}
-
-	// The deepest lag of a visible stream in @p clause (body_max_lookback):
-	// a lag on a hidden stream gives no warm-up.
-	static int_t clause_lookback(tref clause) {
-		int_t k = 0;
-		for (tref v : tau::get(clause).select_all(is_child<node_t, tau::io_var>))
-			if (!is_program_set_stream(get_var_name<node_t>(v)))
-				k = std::max(k, get_io_var_shift<node_t>(v));
-		return k;
 	}
 
 	// The top-level conjuncts of @p fm.
@@ -446,39 +430,7 @@ struct type_game {
 				step != no_step && std::ranges::none_of(fixed,
 					[&](const auto& x) { return x.first == n; }))
 				fixed.emplace_back(n, step);
-		if (fixed.empty()) {
-			auto s = wff(c);
-			if (s) s = nexts((size_t) clause_lookback(c), *s);
-			return s;
-		}
-		// A guard of hidden streams, that of a union's selector, starts at
-		// the deepest lag, and what it guards at step 0. (The guard of a
-		// complemented literal that looks back reads more lagged
-		// coordinates than the budget has.)
-		std::string guard;
-		if (clause_lookback(c) > 0 && has_program_set_stream<node_t>(c)) {
-			const auto& t = tau::get(c)[0];
-			auto guards = [&](tref n) {
-				return has_program_set_stream<node_t>(n)
-					&& std::ranges::none_of(
-						tau::get(n).select_all(is_equation), [](tref q) {
-							return step_of(q) != no_step; }); };
-			const bool imply = t.is(tau::wff_imply);
-			size_t at = 2;
-			if (imply) at = guards(t.child(0)) ? 0 : 2;
-			else if (t.is(tau::wff_or)) at = guards(t.child(0)) ? 0
-				: guards(t.child(1)) ? 1 : 2;
-			if (at == 2 || has_program_set_stream<node_t>(t.child(1 - at))) {
-				decline("a prediction beside a fixed step: "
-					+ tau::get(c).to_str());
-				return std::nullopt;
-			}
-			auto g = wff(t.child(at));
-			if (!g) return std::nullopt;
-			guard = (imply ? "!" : "") + nexts((size_t) clause_lookback(c), *g)
-				+ " | ";
-			c = t.child(1 - at);
-		}
+		if (fixed.empty()) return wff(c);
 		if (fixed.size() > 6) {
 			decline("over the budget: " + std::to_string(fixed.size())
 				+ " equations at fixed steps");
@@ -500,7 +452,7 @@ struct type_game {
 			all.push_back(*s);
 			cases.push_back("(" + join(all, " & ") + ")");
 		}
-		return "(" + guard + join(cases, " | ") + ")";
+		return "(" + join(cases, " | ") + ")";
 	}
 
 	// The verdict of the game of @p compiled, nullopt when declined.
@@ -508,13 +460,13 @@ struct type_game {
 		if (!collect(compiled.formula)) return std::nullopt;
 		trefs top;
 		clauses(compiled.formula, top);
-		std::vector<std::string> shifted;
+		std::vector<std::string> asked;
 		for (tref c : top) {
 			auto s = clause(c);
 			if (!s) return std::nullopt;
-			shifted.push_back(*s);
+			asked.push_back(*s);
 		}
-		const std::string body = "(" + join(shifted, " & ") + ")";
+		const std::string body = "(" + join(asked, " & ") + ")";
 		const size_t n = coords.size();
 		// the sources of the lagged coordinates sit in the sources tuple
 		// when it is apart, in the main one otherwise

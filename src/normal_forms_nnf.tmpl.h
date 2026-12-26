@@ -435,9 +435,9 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	return r.with_value(out);
 }
 
-// The always statements of a clause are one always part, enforced from its
-// deepest lookback, so they are merged before each reduce, which reads every
-// statement as a variable of its own. When every statement of the formula
+// The always statements of a clause are one always part, whose continuation starts
+// at its deepest lookback (transform_to_execution), so they are merged before each
+// reduce, which reads every statement as a variable of its own. When every statement of the formula
 // starts at the same step, 0 or a common lookback k, a statement means the
 // same alone as in any always part: the part starts at k whichever of them
 // it holds, and so does each sometimes statement, a clause of its own. They
@@ -555,8 +555,7 @@ tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift){
 /**
  * @brief Conjunction of the bodies of two always statements.
  *
- * They form one always part, enforced from its deepest lookback (README
- * "Lookback initialization"), so the bodies are conjoined as they stand.
+ * They form one always part, so the bodies are conjoined as they stand.
  * @param fm1_aw An always statement or its body.
  * @param fm2_aw An always statement or its body.
  * @return The conjunction of the two bodies, without the `always` wrapper;

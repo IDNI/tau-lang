@@ -1028,8 +1028,8 @@ result<std::string> aiger_of(tref fm, tref written) {
 		for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
 	}
 	// The outputs are the streams of the specification: an internal stream
-	// of the prepared formula (the warm-up of a clause that keeps its later
-	// start) stays a signal of the circuit, not an output of it.
+	// of the prepared formula stays a signal of the circuit, not an output
+	// of it.
 	std::set<std::string> outputs;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		if (const std::string& name = get_var_name<node>(v);

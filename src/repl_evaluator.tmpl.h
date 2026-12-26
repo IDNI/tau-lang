@@ -1865,8 +1865,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			for (size_t i = 0; i < n.predictions.size(); ++i)
 				out << "  " << n.predictions[i] << ": the prediction of "
 					<< c.inputs[i].first << " on the path that breaks "
-					<< tau::get(n.spec) << " (warm-up " << n.lookback
-					<< ")\n";
+					<< tau::get(n.spec) << "\n";
 		for (const auto& b : c.selectors)
 			out << "  " << b << ": the selector of a union, constant from "
 				"before step 0 (0 the first operand, else the second)\n";
@@ -1900,8 +1899,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 		std::stringstream explained;
 		bool table_filled = false;
 		// The trace explains the formula `realizable` decides, and the
-		// verdict is `realizable`'s own, so both commands read the same
-		// warm-ups and always part.
+		// verdict is `realizable`'s own.
 		auto explain_r = with_budget<node>([&] {
 			result<bool> r;
 			TAU_TRY(tref target,

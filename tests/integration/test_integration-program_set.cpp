@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // Verdicts of program-set expressions (src/program_set.h) through the API:
-// the Boolean operations on sets of programs, the time boundaries under
-// tau's warm-up convention, memory, lookahead and the abstraction. One
+// the Boolean operations on sets of programs, the time boundaries of
+// the first steps, memory, lookahead and the abstraction. One
 // input i1, one visible output o1, type sbf.
 
 #include "test_init.h"
@@ -925,7 +925,6 @@ TEST_SUITE("program_set parameter compilation") {
 		REQUIRE( c.value().negatives.size() == 1 );
 		CHECK( c.value().negatives[0].predictions
 			== std::vector<std::string>{ "w_ps0_d_i1" } );
-		CHECK( c.value().negatives[0].lookback == 0 );
 		const std::string s = tau::get(c.value().formula).to_str();
 		CHECK( s.find("<:c>") != std::string::npos );
 	}
@@ -950,9 +949,6 @@ TEST_SUITE("program_set parameter compilation") {
 		REQUIRE( c.value().negatives[1].predictions.size() == 2 );
 		CHECK( c.value().negatives[0].predictions[0] == "w_ps0_d_i1" );
 		CHECK( c.value().negatives[1].predictions[0] == "w_ps1_d_i1" );
-		// the left literal reads one step back, the right one does not
-		CHECK( c.value().negatives[0].lookback == 1 );
-		CHECK( c.value().negatives[1].lookback == 0 );
 	}
 
 	TEST_CASE("control: a single complement keeps the first stream") {

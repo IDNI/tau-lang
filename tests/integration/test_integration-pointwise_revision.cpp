@@ -227,7 +227,7 @@ TEST_CASE("pwr/sanity: T/F string inputs deliver tau true/false") {
 // Complex LTL spec revised by complex LTL update.
 //
 // Design notes for timing alignment:
-//   * Spec has NO lookback so formula_time_point=0 (no warm-up shift).
+//   * Spec has NO lookback, so formula_time_point=0.
 //   * Lookback appears ONLY in the UPDATE (i1[t-1] reference) — that is the
 //     interesting case: revision must successfully install a clause whose
 //     temporal depth differs from the original.
@@ -558,21 +558,6 @@ TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
 	CHECK( maybe_i.has_value() );
 	for (const auto& v : o1->get_values()) CHECK( v == "F" );
 	for (const auto& v : u->get_values()) CHECK( v == "F" );
-}
-
-// The revision decides a part of an update clause with the lookback of the
-// clause's always part as the warm-up of is_tau_formula_sat: the always
-// statements of the part are first asked there. G (o2[t] = 0 && o2[0] = 1)
-// is unsat from step 0 and sat when its always part starts at step 1. Asked
-// without the warm-up first, the memo must not answer the second call.
-TEST_CASE("pwr/warm-up: the clause's lookback starts the part it decides") {
-	tref part = spec_or_fail("always (o2[t] = 0 && o2[0] = 1).");
-	auto alone = is_tau_formula_sat<node_t>(part);
-	REQUIRE( alone.has_value() );
-	CHECK( !alone.value() );
-	auto in_clause = is_tau_formula_sat<node_t>(part, 0, false, 1);
-	REQUIRE( in_clause.has_value() );
-	CHECK( in_clause.value() );
 }
 
 #ifdef TAU_PACK_HAS_BA_BV

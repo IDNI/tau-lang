@@ -53,30 +53,13 @@ TEST_SUITE("tau_ba predicates") {
 	}
 
 	// A program that copies its input one step late and writes 0 first is in
-	// the set. The game of a revision goes on from the values played and gives
-	// no clause a warm-up: asked so, the copy would hold from step 0 on, where
-	// o1[0] is the input before the start, which need not be 0, and the set be
-	// empty. The second set is the first with other names, so that no memo
-	// answers for it.
-	TEST_CASE("a constant asked about beside the game of a revision") {
-		auto empty = [](const char* sample) {
-			tau_ba<bv, sbf_ba> fm(small_get_nso_rr(sample)->main->get());
-			auto r = fm.is_zero();
-			REQUIRE(r.has_value());
-			return r.value();
-		};
-		{
-			struct in_game {
-				const bool saved = std::exchange(
-					ltl_skeleton_without_warm_up, true);
-				~in_game() { ltl_skeleton_without_warm_up = saved; }
-			} game;
-			CHECK_FALSE(empty(
-				"(always o1[t]:sbf = i1[t-1]:sbf) && o1[0]:sbf = 0."));
-			CHECK(ltl_skeleton_without_warm_up);
-		}
-		CHECK_FALSE(empty(
-			"(always o2[t]:sbf = i2[t-1]:sbf) && o2[0]:sbf = 0."));
+	// the set: the input before step 0 is a value of the past, which it chooses.
+	TEST_CASE("a constant that reads the step before its start") {
+		tau_ba<bv, sbf_ba> fm(small_get_nso_rr("(always o1[t]:sbf ="
+			" i1[t-1]:sbf) && o1[0]:sbf = 0.")->main->get());
+		auto empty = fm.is_zero();
+		REQUIRE(empty.has_value());
+		CHECK_FALSE(empty.value());
 	}
 }
 

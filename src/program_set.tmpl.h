@@ -584,7 +584,7 @@ tref past_as_constants(tref fm, bool floating_too = false) {
 // (apply_defs_to_spec), or the error of a call no definition applies to.
 // Its own definitions were applied when it was read (spec_of_constant).
 // The compilation reads the expanded literal: the inputs a complement
-// predicts, the parameters, the warm-up and the refusals below see the
+// predicts, the parameters and the refusals below see the
 // streams and constants of the definitions.
 template <NodeType node>
 result<tref> expand_literal(tref spec) {
@@ -1091,8 +1091,9 @@ struct compiler {
 	// The plain Boolean combination of the literals: the input-free case.
 	tref plain(const expr& e) {
 		switch (e.op) {
-		case kind::literal: return positive(e.spec);
-		case kind::complement: return complemented(e.args[0].spec);
+		case kind::literal: return e.spec;
+		case kind::complement:
+			return tau::build_wff_neg(e.args[0].spec);
 		case kind::intersection:
 			return tau::build_wff_and(plain(e.args[0]), plain(e.args[1]));
 		case kind::set_union:
@@ -1103,49 +1104,35 @@ struct compiler {
 		return nullptr;
 	}
 
-	// The clause of the complemented literal @p spec, of warm-up l: the
-	// guard `always (x[t] = z[t-1] && … && x[t-l] = z[t-l-1])` starts at
-	// step l with the literal and reaches back to the first input, so
-	// every step from 0 on follows the prediction; a relative step is read
+	// The clause of the complemented literal @p spec: with the guard
+	// `always (x[t] = z[t-1])` every step from 0 on follows the prediction,
+	// the first one a value chosen before step 0; a relative step is read
 	// under a temporal operator only.
 	tref negative(tref spec) {
 		const std::string n = fresh();
-		const int_t l = body_max_lookback<node>(spec);
-		program_set_negative<node> neg{ spec, l, {} };
+		program_set_negative<node> neg{ spec, {} };
 		tref follow = nullptr;
-		auto conj = [](tref acc, tref x) {
-			return acc ? tau::build_wff_and(acc, x) : x; };
 		for (const auto& [x, type] : out.inputs) {
 			const std::string z = n + "_d_" + x;
 			neg.predictions.push_back(z);
 			out.hidden.emplace_back(z, type);
-			tref xname = tau::build_var_name(x);
-			for (int_t j = 0; j <= l; ++j)
-				follow = conj(follow, tau::build_bf_eq(j == 0
-					? build_in_var_at_t<node>(xname, type)
-					: build_in_var_at_t_minus<node>(xname, (size_t)j, type),
-					build_out_var_at_t_minus<node>(z, (size_t)j + 1, type)));
+			tref x_is_z = tau::build_bf_eq(
+				build_in_var_at_t<node>(tau::build_var_name(x), type),
+				build_out_var_at_t_minus<node>(z, 1, type));
+			follow = follow ? tau::build_wff_and(follow, x_is_z) : x_is_z;
 		}
 		neg.guard = tau::build_wff_always(follow);
 		tref guard = neg.guard;
 		out.negatives.push_back(std::move(neg));
-		return tau::build_wff_imply(guard, complemented(spec));
+		return tau::build_wff_imply(guard, tau::build_wff_neg(spec));
 	}
 
-	// The constancy of the hidden stream @p b of type @p type: a statement
-	// of the always part, so it is written back to the deepest step a clause
-	// can start at. A lag on a hidden stream moves no start
-	// (body_max_lookback).
+	// The constancy of the hidden stream @p b of type @p type from before
+	// step 0 on.
 	tref constancy(const std::string& b, size_t type) {
-		tref bname = tau::build_var_name(b);
-		tref constant = tau::build_bf_eq(
-			build_out_var_at_t<node>(bname, type),
-			build_out_var_at_t_minus<node>(b, 1, type));
-		for (int_t j = 1; j <= deepest; ++j)
-			constant = tau::build_wff_and(constant, tau::build_bf_eq(
-				build_out_var_at_t_minus<node>(b, (size_t)j, type),
-				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
-		return tau::build_wff_always(constant);
+		return tau::build_wff_always(tau::build_bf_eq(
+			build_out_var_at_t<node>(tau::build_var_name(b), type),
+			build_out_var_at_t_minus<node>(b, 1, type)));
 	}
 
 	// The clauses of a union: a selector constant from before step 0
@@ -1183,7 +1170,7 @@ struct compiler {
 	polar plain_pair(const expr& e) {
 		switch (e.op) {
 		case kind::literal:
-			return { positive(e.spec), complemented(e.spec) };
+			return { e.spec, tau::build_wff_neg(e.spec) };
 		case kind::complement: {
 			polar a = plain_pair(e.args[0]);
 			return { a.neg, a.pos };
@@ -1271,7 +1258,7 @@ struct compiler {
 			// `always (m[t-1] != 0)` is `m != 0`, m being constant, and
 			// keeps the relative step under a temporal operator
 			if (u.pos) guarded(tau::build_wff_always(
-				tau::build_bf_neq_0(m_prev)), positive(u.spec));
+				tau::build_bf_neq_0(m_prev)), u.spec);
 			if (u.neg) guarded(tau::build_wff_always(
 				tau::build_bf_eq_0(m_prev)), negative(u.spec));
 			bits.emplace_back(u.spec, m_prev);
@@ -1282,7 +1269,7 @@ struct compiler {
 
 	tref emit(const expr& e) {
 		switch (e.op) {
-		case kind::literal: return positive(e.spec);
+		case kind::literal: return e.spec;
 		case kind::complement: return negative(e.args[0].spec);
 		case kind::intersection: {
 			// emit numbers streams and appends to the outputs, so the
@@ -1419,8 +1406,7 @@ result<void> start_literals_together(program_set_expr<node>& e) {
 	return r;
 }
 
-// @p e with every literal prepared, or the error of a refused one, and all started
-// together but for the update of a run (@p in_run).
+// @p e with every literal prepared, or the error of a refused one.
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
 // places. With @p in_run they are the operands of a run's update
@@ -1430,7 +1416,7 @@ result<program_set_expr<node>> prepare_literals(
 	const program_set_expr<node>& e, const bool in_run = false)
 {
 	std::map<tref, tref> prepared;
-	auto mapped = map_literals<node>(e, [&](tref spec) -> result<tref> {
+	return map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
@@ -1438,10 +1424,6 @@ result<program_set_expr<node>> prepare_literals(
 		if (r.has_value()) prepared.emplace(spec, r.value());
 		return r;
 	});
-	result<program_set_expr<node>> r;
-	TAU_TRY(auto out, std::move(mapped));
-	if (!in_run) { TAU_TRY_VOID(start_literals_together<node>(out)); }
-	return r.with_value(std::move(out));
 }
 
 // Appends to @p inputs the input streams the literals of @p e read, each
@@ -1618,11 +1600,11 @@ template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
 	const std::vector<std::pair<std::string, size_t>>& inputs,
-	const bool one_start)
+	const bool in_run)
 {
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e,
-		one_start));
+		in_run));
 	// the selectors in the carrier the literals' types name
 	trefs literal_specs;
 	auto collect = [&](const auto& self, const program_set_expr<node>& x)
@@ -1668,56 +1650,20 @@ result<program_set_compiled<node>> compile_program_set(
 		}
 	}
 	out.parameters = program_set_parameters<node>(prepared);
-	// The literal named is a complemented one with a sometimes statement
-	// beside a past operator or a quantifier at the root of a clause
-	// (compiler::complemented).
-	static constexpr std::string_view starts_refused = "a program-set "
-		"literal of this form does not keep the start of each of its "
-		"statements in an expression whose literals read back";
-	auto refuse = [&](tref literal) {
-		return r.with_error(code::unsupported_operation,
-			std::string(starts_refused),
-			{{label::value, truncate_for_message(
-				tree<node>::get(literal).to_str())}});
-	};
+	program_set_detail::compiler<node> c{ out };
+	out.input_free = out.inputs.empty();
 	if (program_set_detail::has_symmetric_difference<node>(prepared)) {
 		// compiled over the literals' memberships: the expression is not
 		// put in the normal form, which copies the operands of `^`
 		std::vector<program_set_detail::literal_use<node>> uses;
 		program_set_detail::collect_literal_uses<node>(prepared, true,
 			false, uses);
-		int_t start = 0, deepest = 0;
-		for (const auto& u : uses) if (u.pos) {
-			start = std::max(start,
-				program_set_detail::always_part_lookback<node>(u.spec));
-			deepest = std::max(deepest, body_max_lookback<node>(u.spec));
-		}
-		program_set_detail::compiler<node> c{ out, start, deepest };
-		c.own_complements =
-			program_set_detail::literals_read_back<node>(prepared);
-		if (one_start) c.start = c.deepest = 0;
-		if (out.inputs.empty()) {
-			out.input_free = true;
-			out.formula = c.plain_pair(prepared).pos;
-		} else out.formula = c.emit_memberships(prepared, uses);
-		if (c.refused) return refuse(c.refused);
-		out.formula = program_set_detail::past_as_constants<node>(
-			out.formula);
-		LOG_DEBUG << "Program-set expression compiled: "
-			<< LOG_FM(out.formula);
-		return r.with_value(std::move(out));
+		out.formula = out.input_free ? c.plain_pair(prepared).pos
+			: c.emit_memberships(prepared, uses);
+	} else {
+		const auto nnf = nnf_program_set<node>(prepared);
+		out.formula = out.input_free ? c.plain(nnf) : c.emit(nnf);
 	}
-	const auto nnf = nnf_program_set<node>(prepared);
-	program_set_detail::compiler<node> c{ out,
-		program_set_detail::positive_literals_start<node>(nnf),
-		program_set_detail::positive_literals_lookback<node>(nnf) };
-	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
-	if (one_start) c.start = c.deepest = 0;
-	if (out.inputs.empty()) {
-		out.input_free = true;
-		out.formula = c.plain(nnf);
-	} else out.formula = c.emit(nnf);
-	if (c.refused) return refuse(c.refused);
 	out.formula = program_set_detail::past_as_constants<node>(out.formula);
 	LOG_DEBUG << "Program-set expression compiled: " << LOG_FM(out.formula);
 	return r.with_value(std::move(out));

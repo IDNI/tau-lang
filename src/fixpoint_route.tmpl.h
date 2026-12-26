@@ -510,12 +510,10 @@ public:
 		default: return tau::build_wff_trigger(x, y);
 		}
 	}
-	int start(tref n) const { return skeleton_clause_start<tau_node>(n); }
-	int back(tref n) const {
-		for (tref v : tau::get(n).select_top(is_child<tau_node, tau::io_var>))
-			if (!is_io_initial<tau_node>(v))
-				return body_max_lookback<tau_node>(n);
-		return -1;
+	bool moves(tref n) const {
+		return std::ranges::any_of(tau::get(n).select_top(
+			is_child<tau_node, tau::io_var>), [](tref v) {
+				return !is_io_initial<tau_node>(v); });
 	}
 	int ahead(tref n) const { return max_forward_offset<tau_node>(n); }
 	tref later(tref n, int d) const {
@@ -717,27 +715,23 @@ public:
 				c.start) : f_.clause(x, c.start) };
 	}
 
-	// The clauses of @p n, each asked at its own start, as the LTL
-	// pipeline reads them (clause_start_of), and an always statement among
-	// the top-level conjuncts at @p warm_up at the earliest.
-	std::optional<clause_expr> clauses(tref n, int_t warm_up, reading& read) {
+	// The clauses of @p n.
+	std::optional<clause_expr> clauses(tref n, reading& read) {
 		using kind = clause_expr::kind;
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_parenthesis))
-			return clauses(t[0].first(), warm_up, read);
+			return clauses(t[0].first(), read);
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
 			clause_expr out{ t.child_is(tau::wff_and) ? kind::all
 				: kind::any };
 			for (tref c : t[0].get_children()) {
-				auto x = clauses(c,
-					t.child_is(tau::wff_and) ? warm_up : 0, read);
+				auto x = clauses(c, read);
 				if (!x) return std::nullopt;
 				out.of.push_back(std::move(*x));
 			}
 			return out;
 		}
-		return clause(read.asked(n,
-			t.child_is(tau::wff_always) ? warm_up : 0), n);
+		return clause(read.asked(n), n);
 	}
 };
 
@@ -1042,30 +1036,27 @@ class dominated_number {
 	static tref joined(const trefs& of) {
 		return of.empty() ? tau::_T() : tau::build_wff_and(of);
 	}
-	// The conjuncts of @p n as it is written: the parts of `!(A || B)` would
-	// start each at its own step.
+	// The conjuncts of @p n as it is written.
 	static void conjuncts_of(tref n, trefs& out) {
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_and))
 			for (tref c : t[0].get_children()) conjuncts_of(c, out);
 		else out.push_back(n);
 	}
-	// @p n with `always A` for the `always` statements among its conjuncts
-	// that start together: `(always A) && (always B)` is `always (A && B)`
+	// @p n with one `always` for those among its conjuncts:
+	// `(always A) && (always B)` is `always (A && B)`
 	static tref always_together(tref n) {
-		trefs all, out;
+		trefs all, out, bodies;
 		conjuncts_of(n, all);
-		std::map<int_t, trefs> bodies;
 		for (tref c : all) {
 			const auto& t = tau::get(c);
 			if (t.child_is(tau::wff_always)
 				&& !has_temporal_operator<node>(t[0].first()))
-					bodies[body_max_lookback<node>(t[0].first())]
-						.push_back(t[0].first());
+					bodies.push_back(t[0].first());
 			else out.push_back(c);
 		}
-		for (const auto& [_, of] : bodies)
-			out.push_back(tau::build_wff_always(joined(of)));
+		if (!bodies.empty())
+			out.push_back(tau::build_wff_always(joined(bodies)));
 		return joined(out);
 	}
 	// What the time constraints of @p n make of it at some step.
@@ -1191,29 +1182,24 @@ public:
 // A formula as a game of the route reads it.
 struct readable_formula {
 	tref fm;
-	int_t warm_up;
 	bool finite;
 	size_t type; // of the stream that says where a finite trace ends
 };
 
-// @p fm as a game reads it, asked from @p start_time, its always statements
-// from @p warm_up steps later at the earliest; `fm` is nullptr when the route
-// does not take it, and @p why then says why, if there is anything to say. The
-// caller holds the scopes of the decision: infinite traces and the carrier.
+// @p fm as a game reads it, asked from @p start_time; `fm` is nullptr when the
+// route does not take it, and @p why then says why, if there is anything to say.
+// The caller holds the scopes of the decision: infinite traces and the carrier.
 template <NodeType node>
-result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
-	bool finite, const char*& why)
+result<readable_formula> readable(tref fm, int_t start_time, bool finite,
+	const char*& why)
 {
 	using tau = tree<node>;
 	result<readable_formula> r;
 	auto left = [&](const char* reason) {
 		why = reason;
-		return std::move(r).with_value({ nullptr, 0, finite, 0 });
+		return std::move(r).with_value({ nullptr, finite, 0 });
 	};
-	// A clause asked with a warm-up keeps its quantifier: the `always` below it
-	// starts by its own reads, and as a statement of its own would start later.
-	if (warm_up == 0)
-		fm = dominated_number<node>::eliminated(fm, r);
+	fm = dominated_number<node>::eliminated(fm, r);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
@@ -1241,18 +1227,9 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 		tref on = of.alive(0);
 		fm = of.conj(fm, of.temporal(reading_op::always, on, on));
 	}
-	if (has_past_operators<node>(fm)) {
-		if (start_time > 0 && !ltl_past_from_start_time)
+	if (start_time > 0 && !ltl_past_from_start_time
+		&& has_past_operators<node>(fm))
 			return left("a past operator over the steps before the start");
-		if (warm_up > 0) {
-			// a past operator sees the steps before the warm-up
-			if (!ltl_past_from_start_time)
-				fm = ask_root_past_at_step<node>(fm, std::max(warm_up,
-					always_part_start<node>(fm)));
-			fm = always_statements_from<node>(fm, start_time + warm_up);
-			warm_up = 0;
-		}
-	}
 	if (ltl_past_over_future_rewrite && !finite)
 		fm = rewrite_past_over_future<node>(fm,
 			start_time > 0 || !ltl_played_from_later_step);
@@ -1266,7 +1243,7 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
 		> std::numeric_limits<int_t>::max())
 			return left("a window past the last step Tau represents");
-	return r.with_value({ fm, warm_up, finite, type });
+	return r.with_value({ fm, finite, type });
 }
 
 // The comparisons of @p fm, asked from step 0, that one value of their stream
@@ -1366,8 +1343,7 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 	return values;
 }
 
-// The game of @p fm as asked from @p start_time, its always statements from
-// @p warm_up steps later at the earliest, when the route takes it. Over finite
+// The game of @p fm as asked from @p start_time, when the route takes it. Over finite
 // traces the game has the hidden stream that says where the trace ends. With
 // @p step_vertices each step of a stretch that reads alike is a vertex of its
 // own, as a machine needs it. With @p won, which says who wins a game, a game
@@ -1381,7 +1357,7 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 // no game.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
-	int_t warm_up, bool step_vertices = false,
+	bool step_vertices = false,
 	const std::function<std::optional<bool>(const game<node>&, size_t)>&
 		won = {},
 	bool asks_only = false, bool program = false,
@@ -1398,19 +1374,18 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		|| !fm || !tau::get(fm).is(tau::wff))
 			return r.with_value(std::nullopt);
 	const bool finite = ltl_finite_routing();
-	if (finite && (start_time > 0 || warm_up > 0))
+	if (finite && start_time > 0)
 		return left("a finite trace asked from a later step");
 	TAU_TRY(fm, widened<node>(fm));
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
 	const char* why = nullptr;
-	TAU_TRY(auto ready, readable<node>(fm, start_time, warm_up, finite, why));
+	TAU_TRY(auto ready, readable<node>(fm, start_time, finite, why));
 	if (!ready.fm) return left(why);
-	fm = ready.fm, warm_up = ready.warm_up;
+	fm = ready.fm;
 	const size_t type = ready.type;
-	const bool from_start = won && start_time == 0 && warm_up == 0
+	const bool from_start = won && start_time == 0
 		&& !has_program_set_stream<node>(fm);
-	// they stay in fm, whose clauses start at their deepest lookback
 	const auto played = from_start && !program
 		? values_played<node>(fm, true, finite, r)
 		: subtree_map<node, tref>{};
@@ -1429,7 +1404,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		auto clauses_of = [&](lowering<node>& lower) {
 			written_formulas<node> formulas(start_time, type);
 			typename lowering<node>::reading read(formulas, finite);
-			auto clauses = lower.clauses(fm, warm_up, read);
+			auto clauses = lower.clauses(fm, read);
 			if (clauses && finite) {
 				auto trace = lower.clause(read.trace());
 				using expr = typename lowering<node>::clause_expr;
@@ -1502,9 +1477,6 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			return r.with_value(std::move(g));
 		}
 		if (held) return left(f.refused());
-		// a held copy reads its fixed step also before the warm-up
-		if (warm_up > 0) fm = always_statements_from<node>(fm,
-			start_time + std::exchange(warm_up, 0));
 		// over a finite trace a held copy is read ahead as the comparison is
 		const bool reading = std::exchange(ltl_finite_decision, finite);
 		auto copies = hold_fixed_steps_beside_relative<node>(fm);
@@ -1685,9 +1657,8 @@ class closed_question {
 			window.push_back(shift_io_vars<node>(x, -back));
 		return some(all_of(window));
 	}
-	// The conjunct @p c of a statement asked from step @p start on; false where
-	// it carries a value on.
-	bool says(tref c, bool always, int_t start) {
+	// The conjunct @p c of a statement; false where it carries a value on.
+	bool says(tref c, bool always) {
 		const auto back = steps_back(c);
 		if (reads_fixed(c) || !always) {
 			// the same at every step
@@ -1697,10 +1668,8 @@ class closed_question {
 		}
 		if (back.size() > 1) return false;
 		const int_t at = back.empty() ? 0 : *back.begin();
-		if (at < start) c = tau::build_wff_or(tau::build_wff_ctn_lt(
-			tau::get(tau::ctnvar, "t"),
-			tau::get_num(static_cast<uint64_t>(start))), c);
-		// counted from the step it reads
+		// counted from the step it reads, which is none before step 0
+		if (!holds_before<node>(c, at)) return false;
 		subtree_map<node, tref> m;
 		for (tref x : tau::get(c).select_top(is<node, tau::constraint>))
 			m[x] = tau::trim(constraint_on_copy<node>(x, at, 1));
@@ -1721,12 +1690,10 @@ class closed_question {
 			// a time constraint alone is asked at the first step
 			if (has_temporal_operator<node>(body)
 				|| (!always && timed(body))) return false;
-			const auto all = steps_back(body);
-			const int_t start = all.empty() ? 0 : *all.rbegin();
 			trefs of;
 			conjuncts_under_time<node>(body, {}, of);
 			return std::ranges::all_of(of, [&](tref c) {
-				return says(c, always, start); });
+				return says(c, always); });
 		}
 		// A value chosen for the rules is chosen in front of all parts. Two
 		// binders beside each other may have one id: it gets a new one, or
@@ -2036,14 +2003,14 @@ std::optional<bool> winner_of(const game<node>& g, size_t work,
 // with the strategy there; with @p needs_machine too, with one that has a
 // machine. @p played receives the game.
 template <NodeType node>
-result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
+result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
 	std::optional<game<node>>* played = nullptr);
 
 // play() of a formula that is no question without time, or whose question has no
 // answer yet.
 template <NodeType node>
-result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
+result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
 	std::optional<game<node>>* played, bool verdict_alone)
 {
@@ -2070,7 +2037,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 			// nothing of the others
 			time_budget_handled budget;
 			TAU_TRY(fixpoint_verdict one,
-				play<node>(c, 0, 0, nullptr, false));
+				play<node>(c, 0, nullptr, false));
 			if (budget.ran_out()) {
 				one = fixpoint_verdict::not_taken;
 				if (spent.empty()) own_bound = budget.own_bound(),
@@ -2089,13 +2056,13 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	// the moves where that is small: three products o1[t] * i1[t] >= i1[t] of eight
 	// bits take gigabytes in one.
 	tref step = nullptr;
-	if (strategy && !needs_machine && start_time == 0 && warm_up == 0) {
+	if (strategy && !needs_machine && start_time == 0) {
 		TAU_TRY(tref written, widened<node>(fm));
 		step = each_step_alone<node>(written);
 	}
 	auto by_steps = [&]() -> result<fixpoint_verdict> {
 		*strategy = nullptr;
-		auto won = play<node>(fm, 0, 0, nullptr, false);
+		auto won = play<node>(fm, 0, nullptr, false);
 		if (won.has_value() && won.value() == fixpoint_verdict::realizable)
 			*strategy = strategy_of_step<node>(step);
 		step = nullptr;
@@ -2191,7 +2158,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 	// A machine is read off the first codes alone: the formula regions give
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
-	auto made = game_of<node>(fm, start_time, warm_up, needs_machine,
+	auto made = game_of<node>(fm, start_time, needs_machine,
 		[&](const game<node>& g, size_t work) {
 			return winner_of<node>(g, work, needs_machine,
 				!needs_machine, undecided);
@@ -2201,7 +2168,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 		// here too, not by ltlsynt, which reads fm over infinite traces.
 		finite_verdict ? [&](const rest_of_game& rest) {
 				return ended_at_once() || by_pipeline(rest); }
-			: strategy || needs_machine || start_time > 0 || warm_up > 0
+			: strategy || needs_machine || start_time > 0
 			|| ltl_finite_routing() || ltlsynt_outputs_asked()
 			? std::function<bool(const rest_of_game&)>{}
 			: [&](const rest_of_game& rest) {
@@ -2300,18 +2267,17 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time, int_t warm_up,
 }
 
 template <NodeType node>
-result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
+result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
 	std::optional<game<node>>* played)
 {
 	result<fixpoint_verdict> r;
 	const bool verdict_alone = ltl_fixpoint_route_param && !strategy
-		&& !needs_machine && !played && start_time == 0 && warm_up == 0
+		&& !needs_machine && !played && start_time == 0
 		&& !ltlsynt_outputs_asked();
-	auto by_game = [&] { return play_game<node>(fm, start_time, warm_up,
+	auto by_game = [&] { return play_game<node>(fm, start_time,
 		strategy, needs_machine, played, verdict_alone); };
-	if (!verdict_alone || ltl_finite_routing()
-		|| ltl_skeleton_without_warm_up) return by_game();
+	if (!verdict_alone || ltl_finite_routing()) return by_game();
 	// Where no step carries a value on there is no game, and a question without
 	// time decides.
 	TAU_TRY(tref written, widened<node>(fm));
@@ -2378,13 +2344,13 @@ class automata {
 	{
 		result<std::optional<clause_expr>> r;
 		TAU_TRY(tref wide, widened<node>(fm));
-		TAU_TRY(auto ready, readable<node>(wide, 0, 0, false, why));
+		TAU_TRY(auto ready, readable<node>(wide, 0, false, why));
 		if (!ready.fm) return r.with_value(std::nullopt);
 		if ((why = unplayable<node>(ready.fm, 0, false)))
 			return r.with_value(std::nullopt);
 		written_formulas<node> formulas(0, ready.type);
 		typename lowering<node>::reading read(formulas, false);
-		auto out = lower.clauses(ready.fm, ready.warm_up, read);
+		auto out = lower.clauses(ready.fm, read);
 		if (!out) why = "a temporal operator under a quantifier";
 		return r.with_value(std::move(out));
 	}
@@ -2392,9 +2358,7 @@ public:
 	explicit automata(letters<node>& l) : l_(l) {}
 
 	// The automaton of the runs that meet each of @p fms; nullopt when the
-	// route has none, @p why then says why. The clauses are joined, not the
-	// formulas: a formula of them all would start its always statements, and
-	// the past operators beside them, at the deepest lookback among all.
+	// route has none, @p why then says why.
 	result<std::optional<reduced_arena>> operator()(const trefs& fms,
 		const char*& why)
 	{
@@ -2522,7 +2486,7 @@ result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 template <NodeType node>
 result<std::optional<tref>> won_for(tref fm, bool exact) {
 	result<std::optional<tref>> r;
-	auto made = game_of<node>(fm, 0, 0);
+	auto made = game_of<node>(fm, 0);
 	if (!made.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be built", fm, std::move(made).report());
@@ -2565,12 +2529,10 @@ trefs games_of(tref fm, bool program) {
 // it shows: that for a @p program, or the smaller one for a verdict, which
 // ltlsynt can then give for a part with a large game.
 template <NodeType node>
-bool every_game_made(const trefs& games, bool program, int_t start_time = 0,
-	int_t warm_up = 0)
-{
+bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 	return std::ranges::all_of(games, [&](tref part) {
 		// a failure is reported by the decision, which asks again
-		const auto g = game_of<node>(part, start_time, warm_up, false, {},
+		const auto g = game_of<node>(part, start_time, false, {},
 			true, program);
 		return g.has_value() && g.value().has_value();
 	});
@@ -2640,9 +2602,9 @@ tref environment_clause(tref fm, int_t from) {
 		: tau::build_wff_ctn_eq(time, start), no));
 }
 
-// The specification of the environment against @p fm, asked from step 0, each
-// clause at its own start (environment_clause). Over finite traces a clause is
-// what the @p reading makes of it.
+// The specification of the environment against @p fm, asked from step 0
+// (environment_clause). Over finite traces a clause is what the @p reading makes
+// of it.
 template <NodeType node>
 tref environment_specification(tref fm,
 	fixpoint_reading<written_formulas<node>>* reading = nullptr)
@@ -2658,8 +2620,7 @@ tref environment_specification(tref fm,
 		return t.child_is(tau::wff_and) ? tau::build_wff_or(of)
 			: tau::build_wff_and(of);
 	}
-	if (!reading) return environment_clause<node>(fm,
-		skeleton_clause_start<node>(fm));
+	if (!reading) return environment_clause<node>(fm, 0);
 	const auto c = reading->asked(fm);
 	return environment_clause<node>(c.formula, c.start);
 }
@@ -2681,23 +2642,6 @@ tref environment_specification_over_finite_traces(tref fm) {
 	return tau::build_wff_or(
 		environment_clause<node>(trace.formula, trace.start),
 		environment_specification<node>(fm, &reading));
-}
-
-// The game of the environment's specification @p other, made over finite traces
-// when @p finite. A clause made over them says with a time constraint from which
-// step on it is asked, and is asked at every step from there, also at one before
-// its deepest lookback, where an infinite trace starts a clause.
-template <NodeType node>
-result<fixpoint_verdict> play_environment(tref other, bool finite,
-	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
-{
-	const infinite_traces_scope infinite;
-	struct starts_as_written {
-		bool outer = ltl_skeleton_without_warm_up;
-		~starts_as_written() { ltl_skeleton_without_warm_up = outer; }
-	} starts;
-	if (finite) ltl_skeleton_without_warm_up = true;
-	return play<node>(other, 0, 0, strategy, needs_machine);
 }
 
 // What each proposition of the machine @p m stands for and what @p m takes
@@ -2770,7 +2714,7 @@ std::string exported_strategy(const ltl_aba_solution<node>& m) {
 // environment, and the route plays that game. Where it gives none the reason
 // takes its place, so that `ltl-witness` and `explain` never go silent.
 template <NodeType node>
-result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
+result<void> tell_counter_strategy(tref fm, int_t start_time) {
 	using tau = tree<node>;
 	result<void> r;
 	static const std::string head =
@@ -2792,7 +2736,7 @@ result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
 		report_counter_strategy_of_no_model(r.report());
 		return r.with_value();
 	}
-	if (start_time > 0 || warm_up > 0 || ltl_played_from_later_step)
+	if (start_time > 0 || ltl_played_from_later_step)
 		return none("the specification is asked from a later step than 0");
 	if (!ltl_finite_routing() && alive_type<node>(fm))
 		return none("the specification was read over finite traces");
@@ -2804,15 +2748,15 @@ result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
 			"streams have values the system chooses before step 0");
 	if (last_fixed_step<node>(fm) >= std::numeric_limits<int_t>::max() - 1)
 		return none("the game needs a step past the last one");
-	const bool finite = ltl_finite_routing();
-	tref other = finite ? environment_specification_over_finite_traces<node>(fm)
+	tref other = ltl_finite_routing()
+		? environment_specification_over_finite_traces<node>(fm)
 		: environment_specification<node>(fm);
 	const infinite_traces_scope infinite;
 	as_written.reset();
 	LOG_DEBUG << "Specification of the environment: " << LOG_FM(other);
 	std::shared_ptr<data_game_strategy<node>> strategy;
 	TAU_TRY(const fixpoint_verdict v,
-		play_environment<node>(other, finite, &strategy, true));
+		play<node>(other, 0, &strategy, true));
 	if (v == fixpoint_verdict::unrealizable)
 		return r.with_error(code::internal_error, "internal error: the "
 			"system wins neither the game of the specification nor the "
@@ -2973,7 +2917,7 @@ result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
 		return fr::winner_of<node>(g, most ? std::min(most, work) : work,
 			false, formulas, undecided);
 	};
-	auto made = fr::game_of<node>(fm, 0, 0, false, won, false, false,
+	auto made = fr::game_of<node>(fm, 0, false, won, false, false,
 		[work](const rest_of_game& rest) {
 			// asked once in 64 steps of the reduction (fixpoint_reduction)
 			size_t asked = 0;
@@ -2997,7 +2941,7 @@ result<fixpoint_verdict> fixpoint_route_verdict_within(tref fm, size_t work) {
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time, int_t warm_up, bool output)
+	int_t start_time, bool output)
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
@@ -3016,7 +2960,7 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		LOG_DEBUG << "Fixpoint route: " << games.size()
 			<< " parts sharing no output, each a game of its own";
 		// no game is played when the pipeline decides one of the parts
-		if (!fr::every_game_made<node>(games, shown, start_time, warm_up))
+		if (!fr::every_game_made<node>(games, shown, start_time))
 			v = fixpoint_verdict::not_taken;
 	}
 	std::vector<std::string> machines;
@@ -3029,14 +2973,13 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		std::shared_ptr<data_game_strategy<node>> strategy;
 		{
 			const machine_chooses_scope chooses;
-			TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
+			TAU_TRY(v, fr::play<node>(part, start_time,
 				exported ? &strategy : nullptr, exported));
 		}
 		// the verdict does not need the machine asked for beside it
 		if (exported && v == fixpoint_verdict::not_taken) {
 			strategy = nullptr;
-			TAU_TRY(v, fr::play<node>(part, start_time, warm_up, nullptr,
-				false));
+			TAU_TRY(v, fr::play<node>(part, start_time, nullptr, false));
 			if (v == fixpoint_verdict::realizable)
 				r.warning(fr::strategy_without_machine);
 		}
@@ -3044,8 +2987,7 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 			machines.push_back(fr::exported_strategy<node>(
 				*strategy->view));
 		if (v == fixpoint_verdict::unrealizable && told)
-			TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time,
-				warm_up));
+			TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time));
 		left = left || v == fixpoint_verdict::not_taken;
 	}
 	if (left && v == fixpoint_verdict::realizable)
@@ -3165,7 +3107,7 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 		|| !realizability_has_game_operators<node>(fm);
 	std::optional<fr::game<node>> played;
 	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
-		0, 0, &strategy, needs_machine, &played));
+		0, &strategy, needs_machine, &played));
 	if (v == fixpoint_verdict::realizable && played
 		&& !played->at_worst.empty())
 	{
@@ -3206,11 +3148,11 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 				<< tree<node>::get(games[i]).to_str() << "\n";
 		std::optional<fr::game<node>> played;
 		std::shared_ptr<data_game_strategy<node>> strategy;
-		TAU_TRY(fixpoint_verdict v, fr::play<node>(games[i], 0, 0,
+		TAU_TRY(fixpoint_verdict v, fr::play<node>(games[i], 0,
 			&strategy, true, &played));
 		if (played && v == fixpoint_verdict::not_taken) {
 			strategy = nullptr;
-			TAU_TRY(v, fr::play<node>(games[i], 0, 0, nullptr, false));
+			TAU_TRY(v, fr::play<node>(games[i], 0, nullptr, false));
 		}
 		traced = played && v != fixpoint_verdict::not_taken;
 		if (!traced) break;
