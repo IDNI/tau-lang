@@ -248,29 +248,25 @@ struct ops {
 	/// The distinct applications in the term or the formula @p x, innermost first
 	/// (an application inside an argument comes before the application holding it).
 	template <typename Id>
-	std::vector<tid> apps(Id x) const {
+	std::vector<tid> apps(Id x, const vidset* only = nullptr) const {
 		std::vector<tid> out;
 		std::unordered_set<uint32_t> terms, formulas;
-		auto in_term = [&](auto& self, tid t) -> void {
-			if (!terms.insert(t).second) return;
-			for (tid c : g.parts(t)) self(self, c);
-			if (g.t(t).k == tk::app) out.push_back(t);
+		auto read = [&](auto& self, auto y) -> void {
+			if constexpr (std::is_same_v<decltype(y), fid>) {
+				if (!formulas.insert(y.v).second) return;
+				if (g.f(y).is_atom()) self(self, g.f(y).a);
+			} else if (!terms.insert(y).second) return;
+			for (auto c : g.parts(y)) self(self, c);
+			if constexpr (std::is_same_v<decltype(y), tid>)
+				if (g.t(y).k == tk::app && (!only || only->contains(g.t(y).a))) out.push_back(y);
 		};
-		auto in_formula = [&](auto& self, fid f) -> void {
-			if (!formulas.insert(f.v).second) return;
-			if (g.f(f).is_atom()) in_term(in_term, g.f(f).a);
-			for (fid c : g.parts(f)) self(self, c);
-		};
-		if constexpr (std::is_same_v<Id, fid>) in_formula(in_formula, x);
-		else in_term(in_term, x);
+		read(read, x);
 		return out;
 	}
 	/// Those of the functions or operators @p F.
 	template <typename Id>
 	std::vector<tid> apps_of(Id x, const vidset& F) const {
-		std::vector<tid> out = apps(x);
-		std::erase_if(out, [&](tid a) { return !F.contains(g.t(a).a); });
-		return out;
+		return apps(x, &F);
 	}
 	/// Does a term or an atom that is not read, somewhere in @p x, hold a variable of V?
 	template <typename Id, typename Vars = vidset>

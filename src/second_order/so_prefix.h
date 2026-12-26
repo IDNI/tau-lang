@@ -539,12 +539,12 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	std::set<vid> bound;
 	for (const auto& b : p->blocks) bound.insert(b.vars.begin(), b.vars.end());
 	if (op.hidden_in_leaf(p->term, bound)) return std::nullopt;
-	auto apps = [&] { return op.apps_of(p->term, F); };
+	auto as = op.apps_of(p->term, F);
 	// an argument that is a compound term of bound variables or functions of F
 	// is opened at its position: f(.. t ..) = t f(.. 1 ..) | t' f(.. 0 ..)
 	for (bool again = true; again; ) {
 		again = false;
-		for (tid a : apps()) {
+		for (tid a : as) {
 			const tnode& n = g.t(a);
 			for (size_t i = 0; i < n.ch.size() && !again; ++i) {
 				const tid t = n.ch[i];
@@ -563,12 +563,12 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 			}
 			if (again) break;
 		}
-		if (apps().size() > max_apps) return std::nullopt;
+		if (again) as = op.apps_of(p->term, F);
+		if (as.size() > max_apps) return std::nullopt;
 	}
 	prefix_planner pl(g, p->blocks);
 	pl.max_apps = max_apps;
 	pl.any = any_plan;
-	const auto as = apps();
 	const auto plan = pl.best({ as.begin(), as.end() });
 	if (!plan) return std::nullopt;
 	std::map<tid, tid> written;
@@ -586,7 +586,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	p->term = op.replaced(p->term, all);
 	opened += plan->end.opened.size();
 	// the named form
-	const auto left = apps();
+	const auto left = all.empty() ? std::move(as) : op.apps_of(p->term, F);
 	const auto order = pl.order(plan->end.leaves);
 	std::vector<std::vector<vid>> after(order.size() + 1);
 	substitution s;
