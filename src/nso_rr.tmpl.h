@@ -1771,16 +1771,18 @@ struct call_writer {
 				}
 				const tref text = step(c, say, pass);
 				texts.emplace(c, text);
-				values.emplace(c, folded(text, false));
+				if (!finite) values.emplace(c, folded(text, false));
 				std::ranges::copy(calls(text), std::back_inserter(brought));
 			}
 			largest_id = pass.largest_id;
 			idle = states.size() == known ? idle + 1 : 0;
-			{
-				use_hooks_guard<node> hooks(!finite);
+			// Over finite traces fold the inserted bodies with their
+			// context, so each comparison keeps the steps it reads.
+			if (finite) copy = folded(rewriter::replace<node>(copy, texts), false);
+			else {
+				use_hooks_guard<node> hooks(true);
 				copy = rewriter::replace<node>(copy, values);
 			}
-			if (finite) copy = folded(copy, false);
 			todo = std::move(brought);
 		}
 		if (tref c = tau::get(copy).find_top([this](tref n) {
@@ -1823,18 +1825,21 @@ private:
 				return !calls(t.get()).empty(); });
 	}
 
+	// The hook runs on the wff. Its operator holds the folded operands.
+	static bool beside_constant(const tau& t) {
+		if (t.is(tau::wff)) for (tref a : t[0].children())
+			if (tau::get(a).equals_T() || tau::get(a).equals_F()) return true;
+		return false;
+	}
+
 	// @p n folded, @p inside its calls as well
 	tref folded(tref n, bool inside) const {
 		auto enter = [&](tref m) { return inside || !is_call(m); };
 		auto fold = [this](tref m) {
 			const auto& t = tau::get(m);
-			const trefs ch = t.get_children();
-			use_hooks_guard<node> hooks(!finite
-				|| std::ranges::any_of(ch, [](tref c) {
-					return tau::get(c).equals_T()
-						|| tau::get(c).equals_F(); })
+			use_hooks_guard<node> hooks(!finite || beside_constant(t)
 				|| !reads_other_steps<node>(m));
-			return tau::get(t.value, ch);
+			return tau::get(t.value, t.get_children());
 		};
 		return post_order<node>(n).apply_unique(fold, enter);
 	}
@@ -2099,11 +2104,20 @@ template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	using tau = tree<node>;
 	result<tref> r;
+	// A read in an argument belongs to the comparison in the body. Keep
+	// both as written until that comparison gets its trace constraint.
+	const bool keep_reads = finite && calls_definition<node>(nso_rr.main->get())
+		&& (reads_other_steps<node>(nso_rr.main->get())
+			|| std::ranges::any_of(nso_rr.rec_relations,
+				[](const rewriter::rule& rule) {
+					return reads_other_steps<node>(rule.second->get()); }));
+	use_hooks_guard<node> hooks(tau::use_hooks && !keep_reads
+		&& !has_partial_body<node>(nso_rr.rec_relations));
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
-	auto rules = rules_of<node>(rr_.rec_relations);
 	// the calls the fixpoint pass computes, by their offset-free signature
 	const fixed_point_transformer<node> fpt(rr_);
-	const auto& fpcalls = fpt.rules->fixed_points;
+	const auto& rules = fpt.rules;
+	const auto& fpcalls = rules->fixed_points;
 	auto has_fpcall = [&fpt](tref fm) { return fpt.holds_fpcall(fm); };
 	// the rules as calculated with over finite traces, and before their
 	// comparisons are constrained
@@ -2139,10 +2153,17 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate(rr_.main->get());
 	}));
-	// Substitute function and recurrence relation definitions.
-	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
-		return expand_until_settled<node>(*rules, main);
-	}));
+	// Only the writer can fold a copy while keeping the reads in the text.
+	// Partial conversions need their domain checks between rounds.
+	const bool write = keep_reads && !rules->partial;
+	const bool circles = write && calls_can_come_back<node>(rr_);
+	auto expand = [&](tref fm) {
+		return r.measure("apply_rec_relations", [&] {
+			return write ? call_writer<node>(*rules, circles)(fm)
+				: expand_until_settled<node>(*rules, fm);
+		});
+	};
+	TAU_TRY(tref new_main, expand(main));
 	// The fixpoint pass above saw only the calls written in the main
 	// formula. A call that a definition body brings in (`p(y) := h(y)` for
 	// `h[n](x) := ...`) is offset-free, so no rule head matches it and the
@@ -2163,9 +2184,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			}));
 			if (again == new_main || !seen.insert(
 				expansion_state<node>(again)).second) break;
-			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
-				return expand_until_settled<node>(*rules, again);
-			}));
+			TAU_TRY(new_main, expand(again));
 			seen.insert(expansion_state<node>(new_main));
 		}
 	}
@@ -2203,23 +2222,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		<< LOG_RR(nso_rr);
 	const bool finite = ltl_finite_routing() && !reads_as_written;
 	const bool calls = calls_definition<node>(nso_rr.main->get());
-	// Over finite traces a comparison is decided first by whether the steps it
-	// reads exist, and an argument is a read of the comparison it stands in
-	// (`p(o1[t-1])` with `p(x) := x = x`): where one reads another step, nothing
-	// is folded before the calls are expanded and the constraints written.
-	const bool waits = finite && calls
-		&& (reads_other_steps<node>(nso_rr.main->get())
-			|| std::ranges::any_of(nso_rr.rec_relations,
-				[](const rewriter::rule& rule) {
-					return reads_other_steps<node>(
-						rule.second->get()); }));
-	tref new_main = nullptr;
-	{
-		std::optional<use_hooks_guard<node>> hooks_off;
-		if (waits || has_partial_body<node>(nso_rr.rec_relations))
-			hooks_off.emplace(false);
-		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
-	}
+	TAU_TRY(tref new_main, expand_calls<node>(nso_rr, finite));
 	TAU_TRY(new_main, refuse_value_as_formula<node>(new_main, false));
 	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
 		nso_rr.rec_relations));

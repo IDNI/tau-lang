@@ -118,6 +118,13 @@ no say, and nobody could write it out: its recursion has no end. So a copy of th
 folded beside the text. A call that is gone from the copy and can come back to itself, or calls
 one that can, gets `T`, or `0` where a value stands. A read inside such a call does not matter:
 by hand nobody could write that text, since it has no end, so there is nothing to compare with.
+
+Over finite traces the evaluation also uses the writer to keep each read until its
+comparison gets the constraint that the step exists. In the copy, `p({2})` calls `p({1})`
+and then `p({0})`. There the disjunction sees T from `{0} = {0}` and drops the recursive
+branch even though it reads `o1[t-1]`. The two outer calls still require the preceding
+output to be 0 at every step after the first.
+
 Names and indexes tell of most calls that they cannot come back. For the others the rules are
 followed that take the call and those in its body (`can_come_back`): with `a(x, x) := x = 0` and
 `a(x, y) := a(x, y)` the text of `a(0, 0)` ends, and that of `a(0, 1)` does not. A call is met
