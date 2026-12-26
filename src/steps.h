@@ -157,6 +157,15 @@ int_t get_deepest_lookback(tref fm) {
 		tau::get(fm).select_top(is_child<node, tau::io_var>));
 }
 
+template <NodeType node>
+static int_t max_forward_offset(tref part) {
+	using tau = tree<node>;
+	int_t ahead = 0;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+		ahead = std::max(ahead, forward_offset<node>(v));
+	return ahead;
+}
+
 /**
  * @brief Return the largest absolute time point among the
  * initial-position variables of @p io_vars, or -1 when there is none.
@@ -171,6 +180,17 @@ int_t get_max_initial(const trefs& io_vars) {
 		}
 	}
 	return max_init;
+}
+
+// The last fixed step @p f reads, -1 when it reads none.
+template <NodeType node>
+int_t last_fixed_step(tref f) {
+	using tau = tree<node>;
+	int_t last = -1;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v))
+			last = std::max(last, get_io_time_point<node>(v));
+	return last;
 }
 
 // The steps relative to t that @p conjuncts read: the deepest lookback and
@@ -203,6 +223,16 @@ int_t constraint_numeral(tref c) {
 	const auto& t = tau::get(c);
 	return get_payload_int<node>(
 		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
+// The largest numeral of a time constraint of @p f, -1 when it has none.
+template <NodeType node>
+int_t last_constraint_numeral(tref f) {
+	using tau = tree<node>;
+	int_t last = -1;
+	for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
+		last = std::max(last, constraint_numeral<node>(c));
+	return last;
 }
 
 /**

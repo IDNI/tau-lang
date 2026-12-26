@@ -31,27 +31,6 @@ bool has_temporal_operator(tref n) {
 	}) != nullptr;
 }
 
-// The last fixed step @p f reads, -1 when it reads none.
-template <NodeType node>
-int_t last_fixed_step(tref f) {
-	using tau = tree<node>;
-	int_t last = -1;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v))
-			last = std::max(last, get_io_time_point<node>(v));
-	return last;
-}
-
-// The largest numeral of a time constraint of @p f, -1 when it has none.
-template <NodeType node>
-int_t last_constraint_numeral(tref f) {
-	using tau = tree<node>;
-	int_t last = -1;
-	for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
-		last = std::max(last, constraint_numeral<node>(c));
-	return last;
-}
-
 // The instance at step @p t of @p f, which has no time constraint, read from
 // step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
 // fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game

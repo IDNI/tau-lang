@@ -3867,15 +3867,6 @@ tref drop_repeated_conjuncts(tref fm) {
 	return out.empty() ? tau::_T() : tau::build_wff_and(out);
 }
 
-template <NodeType node>
-static int_t max_forward_offset(tref part) {
-	using tau = tree<node>;
-	int_t ahead = 0;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-		ahead = std::max(ahead, forward_offset<node>(v));
-	return ahead;
-}
-
 // Whether @p n reads a value that can lie outside a finite trace: a stream
 // k steps ahead or at a fixed step k > 0. The guard pass leaves out the
 // hidden stream of its own guards (@p guards false).
