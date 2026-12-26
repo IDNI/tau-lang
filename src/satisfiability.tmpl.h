@@ -2489,28 +2489,17 @@ bool far_plain_body(tref fm) {
 	using tau = tree<node>;
 	return !tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		for (size_t nt : { size_t{ tau::bf_fall }, size_t{ tau::bf_fex },
-			size_t{ tau::bf_min }, size_t{ tau::bf_max },
-			size_t{ tau::bf_ref }, size_t{ tau::wff_ref },
-			size_t{ tau::bf_cast }, size_t{ tau::bf_shr },
-			size_t{ tau::bf_shl }, size_t{ tau::bf_add },
-			size_t{ tau::bf_sub }, size_t{ tau::bf_mod },
-			size_t{ tau::bf_mul }, size_t{ tau::bf_div },
-			size_t{ tau::capture }, size_t{ tau::uconst_name },
-			size_t{ tau::ref } })
-			if (t.is(nt)) return true;
+		constexpr size_t excluded[] = {
+			tau::bf_fall, tau::bf_fex, tau::bf_min, tau::bf_max, tau::bf_ref,
+			tau::wff_ref, tau::bf_cast, tau::bf_shr, tau::bf_shl, tau::bf_add,
+			tau::bf_sub, tau::bf_mod, tau::bf_mul, tau::bf_div, tau::capture,
+			tau::uconst_name, tau::ref };
+		for (size_t nt : excluded) if (t.is(nt)) return true;
 		if (!t.is(tau::wff)) return false;
 		if (!t.has_child()) return true;
 		const size_t c = t[0].value.nt;
-		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or },
-			size_t{ tau::wff_neg }, size_t{ tau::wff_imply },
-			size_t{ tau::wff_rimply }, size_t{ tau::wff_equiv },
-			size_t{ tau::wff_xor }, size_t{ tau::wff_conditional },
-			size_t{ tau::bf_eq }, size_t{ tau::bf_neq },
-			size_t{ tau::constraint }, size_t{ tau::wff_t },
-			size_t{ tau::wff_f } })
-			if (c == nt) return false;
-		return true;
+		return !is_connective(c) && c != tau::bf_eq && c != tau::bf_neq
+			&& c != tau::constraint && c != tau::wff_t && c != tau::wff_f;
 	});
 }
 
@@ -2577,14 +2566,13 @@ static bool constant_input_prevents_event(tref fm) {
 		if (!neq[0].is_input_variable() || !neq[1].is_input_variable())
 			continue;
 		tref a = neq[0].first(), b = neq[1].first();
-		if (is_io_initial<node>(a) == is_io_initial<node>(b)
+		const bool fixed_a = is_io_initial<node>(a);
+		if (fixed_a == is_io_initial<node>(b)
 			|| is_weak_read<node>(a) || is_weak_read<node>(b)
 			|| is_io_shift<node>(a) || is_io_shift<node>(b)
-			|| (is_io_initial<node>(a) && get_io_time_point<node>(a) < 0)
-			|| (is_io_initial<node>(b) && get_io_time_point<node>(b) < 0))
-			continue;
-		if (!get_var_name<node>(a).empty()
-			&& get_var_name<node>(a) == get_var_name<node>(b)
+			|| get_io_time_point<node>(fixed_a ? a : b) < 0) continue;
+		const auto& name = get_var_name<node>(a);
+		if (!name.empty() && name == get_var_name<node>(b)
 			&& tau::get(a).get_ba_type() == tau::get(b).get_ba_type())
 			return true;
 	}
