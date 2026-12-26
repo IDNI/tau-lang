@@ -459,6 +459,14 @@ static tref with_reads(tref f, const auto& to) {
 	return m.empty() ? f : rewriter::replace<node>(f, m);
 }
 
+// @p fm without the weak marks of those of its reads that @p those holds for.
+template <NodeType node>
+static tref strip_weak_marks(tref fm, const auto& those) {
+	return with_reads<node>(fm, [&](tref v) {
+		return is_weak_read<node>(v) && those(v)
+			? io_var_read_at<node>(v, step_of_read<node>(v)) : nullptr; });
+}
+
 // Every relative read of `fm` moved `delta` steps later: x[t-j] becomes x[t-j+delta].
 // The caller keeps every shift >= 0. The rest of the formula is rebuilt as the caller
 // has the hooks.

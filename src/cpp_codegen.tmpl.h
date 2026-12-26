@@ -169,7 +169,7 @@ void classify_atom_field(table_prop& p, const program_desc* program) {
 	{
 		if (!program) return;
 		for (tref v : vars)
-			if (io_var_direction<node>(io_var_node<node>(v)) != 1)
+			if (!is_input_stream<node>(v))
 				p.template_vars.push_back(get_var_name<node>(v));
 		if (!p.template_vars.empty()) p.kind = field_kind::witness_template;
 		return;
@@ -419,9 +419,8 @@ result<void> write_atom_expr(std::string& out, tref root, size_t sibling_type) {
 			return r.with_error(code::unsupported_operation,
 				"a table cannot hold this term",
 				{{label::value, truncate_for_message(op.to_str())}});
-		const auto dir = io_var_direction<node>(io_var_node<node>(v));
 		const bool fixed = is_io_initial<node>(v), shifted = is_io_shift<node>(v);
-		call(std::string(dir == 1 ? "in_var" : "out_var")
+		call(std::string(is_input_stream<node>(v) ? "in_var" : "out_var")
 			+ (fixed ? "_at_n" : shifted ? "_at_t_minus" : "_at_t"));
 		out += cpp_string(get_var_name<node>(v)) + ", ";
 		if (fixed) out += std::to_string(get_io_time_point<node>(v)) + ", ";
@@ -902,8 +901,8 @@ result<program_desc> build_program_desc(
 				const auto& name = get_var_name<node>(v);
 				if (has_suffix_after(name, "o__ltl_ctr")
 					|| !seen_streams.insert(name).second) continue;
-				add_stream(d, stream_ctx, io_var_direction<node>(
-					io_var_node<node>(v)) == 1, name, tau::get(v).get_ba_type());
+				add_stream(d, stream_ctx, is_input_stream<node>(v),
+					name, tau::get(v).get_ba_type());
 			}
 		// Before the registry snapshot below: the type of a member no atom
 		// reads gets its id here.

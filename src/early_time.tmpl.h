@@ -270,16 +270,9 @@ step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 // a stream anyway.
 template <NodeType node>
 size_t lookback_of(tref io_var) {
-	using tau = tree<node>;
-	const auto& v = tau::get(io_var);
-	if (v.children_size() < 2) return 0;
-	if (is_program_set_stream(get_var_name<node>(io_var))) return 0;
-	const auto& off = v[1];
-	if (!off.has_child() || !off[0].is(tau::shift)
-		|| off.children_size() > 1) return 0;
-	const auto& sh = off[0];
-	if (sh.children_size() < 2 || !sh[1].is(tau::num)) return 0;
-	return static_cast<size_t>(sh[1].get_num());
+	return is_weak_read<node>(io_var)
+			|| is_program_set_stream(get_var_name<node>(io_var))
+		? 0 : static_cast<size_t>(get_io_var_shift<node>(io_var));
 }
 
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
@@ -476,34 +469,13 @@ bool reads_no_relative_stream(tref s) {
 	});
 }
 
-// s with every relative stream offset moved d steps forward.
+// s, which is shiftable, with every read moved d steps forward.
 template <NodeType node>
 tref shift_forward(tref s, size_t d) {
-	using tau = tree<node>;
-	if (d == 0) return s;
-	subtree_map<node, tref> m;
-	for (tref v : tau::get(s).select_all(is<node, tau::io_var>)) {
-		const auto& vt = tau::get(v);
-		if (vt.children_size() < 2 || !vt[1].has_child()) continue;
-		const auto& off = vt[1];
-		const auto& c = off[0];
-		tref var; long long back;
-		if (c.is(tau::shift)) var = c.first(),
-			back = static_cast<long long>(c[1].get_num());
-		else if (c.is(tau::fwd_shift)) var = c.first(),
-			back = -static_cast<long long>(c[1].get_num());
-		else if (c.is(tau::variable)) var = c.get(), back = 0;
-		else continue;
-		const long long nb = back - static_cast<long long>(d);
-		tref oc = nb > 0 ? tau::get(tau::shift, var, tau::get_num(
-				static_cast<uint64_t>(nb)))
-			: nb == 0 ? var
-			: tau::get(tau::fwd_shift, var, tau::get_num(
-				static_cast<uint64_t>(-nb)));
-		tref noff = tau::get(off.value, trefs{ oc });
-		m[v] = tau::get(vt.value, trefs{ vt.first(), noff });
-	}
-	return m.empty() ? s : rewriter::replace<node>(s, m);
+	return d == 0 ? s : with_reads<node>(s, [d](tref v) {
+		return io_var_read_at<node>(v, step_after<node>(
+			time_of_read<node>(v),
+			steps_ahead<node>(v) + static_cast<int_t>(d))); });
 }
 
 // w with each operand of a past operator in it asked from the operand's

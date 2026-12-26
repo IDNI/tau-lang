@@ -2338,10 +2338,8 @@ static inline std::string step_counter_minterm(
 // which compare io variables as whole trees, type included.
 template <NodeType node>
 static tref time_step_as_read(int_t back) {
-	using tau = tree<node>;
-	tref tv = build_variable<node>("t", untyped_type_id<node>());
-	return back == 0 ? tv
-		: tau::get(tau::shift, tv, tau::get_num((size_t)back));
+	return step_after<node>(
+		build_variable<node>("t", untyped_type_id<node>()), -back);
 }
 
 // ── step-counter encoding of positional atoms (max-position hoisting) ──

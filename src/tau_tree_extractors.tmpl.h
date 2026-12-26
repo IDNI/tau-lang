@@ -1224,15 +1224,7 @@ static bool has_weak_read(tref fm) {
 // @p fm without the weak marks of its reads.
 template <NodeType node>
 static tref strip_weak_marks(tref fm) {
-	using tau = tree<node>;
-	if (!fm) return fm;
-	subtree_map<node, tref> m;
-	for (tref o : tau::get(fm).select_all(is<node, tau::offset>)) {
-		const auto& t = tau::get(o);
-		if (t.children_size() > 1 && t[1].is(tau::weak_mark))
-			m[o] = tau::get(tau::offset, t.child(0));
-	}
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+	return fm ? strip_weak_marks<node>(fm, [](tref) { return true; }) : fm;
 }
 
 /// The one cache `get_free_vars` fills and `cached_free_vars` reads: a node's
@@ -3948,9 +3940,7 @@ static int_t lookback_of_trace(tref v) {
 // `x[t-k]`).
 template <NodeType node>
 static tref strip_lookback_marks(tref n) {
-	return with_reads<node>(n, [](tref v) {
-		return !is_io_shift<node>(v) || !is_weak_read<node>(v) ? nullptr
-			: io_var_read_at<node>(v, step_of_read<node>(v)); });
+	return strip_weak_marks<node>(n, is_io_shift<node>);
 }
 
 // The conjunction `a <= b && b <= c` that the interval @p n, `a <= b <= c`,
@@ -4216,10 +4206,10 @@ tref written_trace_guards(tref fm, const htrefs& texts) {
 	using tau = tree<node>;
 	if (!reads_ltl_guard_stream<node>(fm)) return fm;
 	use_hooks_guard<node> hooks_off(false);
-	auto offset = [](tref v) { return tau::get(io_var_node<node>(v))[1].first(); };
+	auto step_read = [](tref g) { return step_of_read<node>(
+		tau::get(g).find_top(is_child<node, tau::io_var>)); };
 	auto visible = [](tref v) {
 		return is_child<node, tau::io_var>(v)
-			&& tau::get(io_var_node<node>(v)).children_size() > 1
 			&& !is_engine_hidden_stream_name(get_var_name<node>(v));
 	};
 	std::map<std::pair<tref, bool>, known_steps> found;
@@ -4238,9 +4228,10 @@ tref written_trace_guards(tref fm, const htrefs& texts) {
 			if (!guard(g) || !is_read_comparison<node>(a)
 				|| is_negated_comparison<node>(a) == both
 				|| !required(g, both)) continue;
-			tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+			tref at = step_read(g);
 			if (tau::get(a).find_top([&](tref v) {
-				return visible(v) && tau::subtree_equals(offset(v), at); }))
+				return visible(v) && tau::subtree_equals(
+					step_of_read<node>(v), at); }))
 					return tau::trim_right_sibling(a);
 		}
 		return n;
@@ -4264,7 +4255,7 @@ tref written_trace_guards(tref fm, const htrefs& texts) {
 				stream = tau::get(text).find_top(visible);
 			}
 		}
-		tref at = offset(tau::get(g).find_top(is_child<node, tau::io_var>));
+		tref at = step_read(g);
 		// When only the length remains, the stream's value is arbitrary.
 		tref read = stream ? tau::get(tau::bf, io_var_read_at<node>(stream, at))
 			: build_io_var_at<node>(node::output_variable(),
@@ -4442,10 +4433,9 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		tref all = nullptr;
 		auto also = [&all](tref x) {
 			all = all ? tau::build_wff_and(all, x) : x; };
-		if (s.ahead > 0) also(alive_at(tau::get(tau::fwd_shift,
+		if (s.ahead > 0) also(alive_at(step_after<node>(
 			build_variable<node>(at.time,
-				get_ba_type_id<node>(nat_type<node>())),
-			tau::get_num(static_cast<size_t>(s.ahead)))));
+				get_ba_type_id<node>(nat_type<node>())), s.ahead)));
 		if (s.fixed > 0) also(at.ctx != 1 ? alive_at(tau::get_integer(s.fixed))
 			: tau::build_wff_sometimes(clock(tau::ctn_gteq, at.time, s.fixed)));
 		if (s.from > 0) also(clock(tau::ctn_gteq, at.time, s.from));
@@ -4547,7 +4537,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		auto& warned = finite_trace_warned();
 		if (warned.size() > 4096) warned.clear();
 		if (warned.insert(get_var_name<node>(v) + "["
-			+ TAU_TO_STR(io_var_node<node>(v)) + "]" + why).second)
+			+ TAU_TO_STR(tau::trim(v)) + "]" + why).second)
 				r.warning(TAU_TO_STR(v) + " is asked at every step here and "
 					+ why, {{label::value, truncate_for_message(
 						TAU_TO_STR(c))}});
@@ -7530,16 +7520,8 @@ result<tref> shift_forward_references(tref fm) {
 	// before step 0, where such a formula says nothing.
 	if (!ltl_finite_routing()) fm = end_guards_held<node>(fm);
 	// Step 0 is on every trace: a star there marks nothing (`x[0*]`).
-	{
-		subtree_map<node, tref> m;
-		for (tref o : tau::get(fm).select_all(is<node, tau::offset>)) {
-			const auto& t = tau::get(o);
-			if (t.children_size() > 1 && t[1].is(tau::weak_mark)
-				&& t[0].is_integer() && t[0].get_integer() == 0)
-				m[o] = tau::get(tau::offset, t.child(0));
-		}
-		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
-	}
+	fm = strip_weak_marks<node>(fm, [](tref v) {
+		return is_io_initial<node>(v) && get_io_time_point<node>(v) == 0; });
 	// On finite traces a forward read stays at the step it is written at:
 	// the LTLf skeleton reads its comparison with a next operator, strong
 	// for a plain read and weak for a starred one, so that a plain read
