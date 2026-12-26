@@ -2251,19 +2251,16 @@ TEST_SUITE("compositional output groups of a long always body") {
 
 TEST_SUITE("Compositional parts keep the start of their clause") {
 
-	TEST_CASE("a time constraint with no stream to anchor keeps the "
-		"conjunction whole")
+	TEST_CASE("a time constraint that reads no stream is a part of its own")
 	{
 		auto parts = [](const char* s) {
 			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
 		};
-		// the clause starts at step 1, and `[t >= 1]` reads no stream
-		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 0);
+		// the clause starts at step 1, and so does the part `[t >= 1]`
+		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 2);
 		CHECK(parts("G ([t >= 1] && o1[t] = o1[t-1] && F (o2[t] = 1))")
-			== 0);
-		// fixed steps beside the constraint give no anchor either
-		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 0);
-		// with a stream at step t the piece gets the anchor
+			== 3);
+		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 2);
 		CHECK(parts("G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))") == 2);
 		// a clause that reads no past starts at step 0, as its pieces do
 		CHECK(parts("G ([t >= 1] && F (o1[t] = 1))") == 2);
@@ -2276,12 +2273,12 @@ TEST_SUITE("Compositional parts keep the start of their clause") {
 	{
 		struct sample { const char* spec; bool realizable; };
 		for (const sample& c : std::initializer_list<sample>{
-			// decided whole: the guard has no stream of its own
+			// the guard is a part of its own
 			{ "G ([t >= 1] && F (o1[t-1] = 1))", true },
 			{ "G ([t > 0] && F (o1[t-1] = 1))", true },
 			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", true },
 			{ "G ([t >= 2] && F (o1[t-1] = 1))", false },
-			// a part the Tau fixpoints decide, started by its anchor
+			// a part the Tau fixpoints decide
 			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", true },
 			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))", true },
 			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))", false },
@@ -2289,7 +2286,7 @@ TEST_SUITE("Compositional parts keep the start of their clause") {
 				" && F (o1[t-1] = 1))", true },
 			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
 				" && F (o1[t] = 1))", false },
-			// parts the game decides, started by their anchors
+			// parts the game decides
 			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
 				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", true },
 			{ "G ((o2[t] = i1[t] || [t >= 2]) && "
