@@ -3200,7 +3200,6 @@ rule_that_names_another_output_keeps_its_meaning
 
 # o2 = 0 at step 0 leaves only "always o1 = 1", and o3 has nothing to do with it.
 choice_that_a_step_has_decided_stays_decided_at_an_update
-	open
 	right o1 1 1 1 1
 	right o3 x 1 1 1
 	> i0:tau := in console
@@ -3212,7 +3211,6 @@ choice_that_a_step_has_decided_stays_decided_at_an_update
 
 # The same where the run no longer keeps step 0 when the update comes.
 choice_decided_by_a_step_no_longer_kept_stays_decided_at_an_update
-	open
 	right o1 1 1 1 1 1
 	right o3 x x x 1 1
 	> set revision-history-steps 1
@@ -3226,11 +3224,34 @@ choice_decided_by_a_step_no_longer_kept_stays_decided_at_an_update
 
 # Two of three sides are broken, one of them in one of its two rules.
 choice_of_three_with_one_side_left_stays_decided_at_an_update
-	open
 	right o1 1 1 1
 	> i0:tau := in console
 	> run 3 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always (o2[t]:bv[1] = 1 && o4[t]:bv[2] = 2)) || (always o5[t]:bv[1] = 1)) && o2[0]:bv[1] = 0 && o5[0]:bv[1] = 0
 	> G(o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# Copying o1 can keep the only side left after step 0, so both outputs are 1.
+choice_stays_decided_when_an_update_copies_the_remaining_output
+	open
+	right o1 1 1 1 1
+	right o3 x 1 1 1
+	> i0:tau := in console
+	> run 4 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0
+	> G(o3[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> F
+	> F
+
+# Setting o2 to 1 from step 1 on cannot make it 1 at step 0. The rule for o1 still holds.
+choice_stays_decided_when_an_update_sets_the_other_output
+	open
+	right o1 1 1 1 1
+	right o2 0 1 1 1
+	> i0:tau := in console
+	> run 4 steps G(u[t] = i0[t]) && ((always o1[t]:bv[1] = 1) || (always o2[t]:bv[1] = 1)) && o2[0]:bv[1] = 0
+	> G(o2[t]:bv[1] = 1)
+	> F
 	> F
 	> F
 

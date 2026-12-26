@@ -6028,8 +6028,8 @@ static bool goal_body_nests_temporal(tref body) {
 	}) != nullptr;
 }
 
-// The body of the sometimes statement @p st taken at step @p j, for a goal
-// counting from step @p start: its streams at step j and its time
+// The witness for @p st at step @p j, counting from step @p start:
+// its streams at step j and its time
 // constraints evaluated at j. nullptr when the body nests a temporal
 // operator, or when j is before @p start or the body reads a step before
 // step 0. A goal that starts later came with an update, or was rebuilt by
@@ -6045,6 +6045,10 @@ static tref goal_body_at(tref st, int_t j, int_t start) {
 	if (j < start) return nullptr;
 	tref body = tau::trim2(st);
 	if (goal_body_nests_temporal<node>(body)) return nullptr;
+	// A counterexample to G A is a witness of F !A. Keep G A itself as
+	// the key, including any fixed reads the revision will substitute.
+	if (tau::get(st).child_is(tau::wff_always))
+		body = tau::build_wff_neg(body);
 	trefs visible;
 	for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
 		if (!is_program_set_stream(get_var_name<node>(v)))
@@ -6116,14 +6120,23 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_statements() cons
 template <NodeType node>
 std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
 	std::vector<std::pair<tref, int_t>> goals;
-	// a disjunction is met by a goal it leaves the choice of
-	for (const auto& [c, start] : running_statements())
-		for (tref goal : get_dnf_wff_clauses<node>(c)) {
-			if (!tau::get(goal).child_is(tau::wff_sometimes)) continue;
-			std::pair<tref, int_t> g{ goal, start };
-			if (std::ranges::find(goals, g) == goals.end())
-				goals.push_back(g);
+	auto add = [&](tref st, int_t start) {
+		const auto g = std::pair{ st, start };
+		if (std::ranges::find(goals, g) == goals.end()) goals.push_back(g);
+	};
+	// A witness of F A settles the choice. A witness of !A for G A
+	// settles just the side that asks for it.
+	for (const auto& [c, start] : running_statements()) {
+		const bool choice = !revision_by_rule && tau::get(c).child_is(tau::wff_or);
+		for (tref side : get_dnf_wff_clauses<node>(c)) {
+			if (tau::get(side).child_is(tau::wff_sometimes)) add(side, start);
+			if (!choice) continue;
+			for (tref st : get_cnf_wff_clauses<node>(side))
+				if (tau::get(st).child_is(tau::wff_always)
+					&& !goal_body_nests_temporal<node>(tau::trim2(st)))
+						add(tau::trim_right_sibling(st), start);
 		}
+	}
 	return goals;
 }
 
@@ -6228,8 +6241,9 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 		}
 		if (g.met) {
 			g.waiting.clear();
-			LOG_DEBUG << "Goal met by step " << j << ": "
-				<< LOG_FM(g.goal->get());
+			if (tau::get(g.goal->get()).child_is(tau::wff_sometimes))
+				LOG_DEBUG << "Goal met by step " << j << ": "
+					<< LOG_FM(g.goal->get());
 		} else g.waiting = std::move(still);
 	}
 }
@@ -6257,16 +6271,42 @@ void interpreter<node>::record_broken_ways(int_t completed_time_point) {
 	}
 }
 
+// A choice down to one rule can change sides only if the update rules
+// that one out (revise_ways). Normalization can put the same conjuncts,
+// e.g. the definition of u, in every side. Leave them in the running
+// specification, outside the group of outputs that can change sides.
+template <NodeType node>
+static rule_ways ways_of_decided_choice(tref live, const trefs& broken, int_t start) {
+	std::vector<trefs> sides{ clauses_of_specification<node>(live) };
+	for (tref side : broken) sides.push_back(clauses_of_specification<node>(side));
+	// The number of successive sides from the first that contain a clause.
+	subtree_map<node, size_t> count;
+	for (size_t i = 0; i < sides.size(); ++i)
+		for (tref c : sides[i])
+			if (count[c] == i) ++count[c];
+	rule_ways choice;
+	choice.from = start;
+	for (trefs& side : sides) {
+		std::erase_if(side, [&](tref c) { return count[c] == sides.size(); });
+		if (!choice.ways.empty()) choice.broken.insert(choice.ways.size());
+		choice.add<node>(build_wff_and<node>(side));
+	}
+	return choice;
+}
+
 /** @internal @copydoc interpreter::still_asked @endinternal */
 template <NodeType node>
-tref interpreter<node>::still_asked(tref alt, int_t start) const {
+std::pair<tref, bool> interpreter<node>::still_asked(tref alt, int_t start,
+	std::vector<rule_ways>& ways) const
+{
 	if (std::ranges::none_of(goal_records_, [](const goal_record& g) {
-		return g.met || g.by; })) return alt;
+		return g.met || g.by; })) return { alt, false };
 	trefs conjuncts, kept;
 	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
-	bool changed = false;
+	bool changed = false, narrowed = false;
 	for (tref c : conjuncts) {
-		if (std::ranges::any_of(get_dnf_wff_clauses<node>(c), [&](tref g) {
+		const trefs sides = get_dnf_wff_clauses<node>(c);
+		if (std::ranges::any_of(sides, [&](tref g) {
 			return tau::get(g).child_is(tau::wff_sometimes)
 				&& goal_fulfilled(g, start); }))
 		{
@@ -6275,15 +6315,34 @@ tref interpreter<node>::still_asked(tref alt, int_t start) const {
 			changed = true;
 			continue;
 		}
-		kept.push_back(c);
+		if (revision_by_rule || sides.size() == 1) {
+			kept.push_back(c);
+			continue;
+		}
+		// Compare the very statements the steps saw. Substitution of a
+		// single fixed read can change every side of a normalized choice.
+		trefs live, broken;
+		for (tref side : sides) {
+			const bool lost = std::ranges::any_of(get_cnf_wff_clauses<node>(side),
+				[&](tref st) { return tau::get(st).child_is(tau::wff_always)
+					&& goal_fulfilled(tau::trim_right_sibling(st), start); });
+			(lost ? broken : live).push_back(side);
+		}
+		if (broken.empty() || live.empty()) {
+			kept.push_back(c);
+			continue;
+		}
+		changed = narrowed = true;
+		kept.push_back(build_wff_or<node>(live));
+		if (live.size() == 1)
+			ways.push_back(ways_of_decided_choice<node>(live.front(), broken, start));
 	}
 	for (const goal_record& g : goal_records_) if (g.by && !g.met
 		&& g.by_start == start
 		&& std::ranges::find(conjuncts, g.by->get()) != conjuncts.end()
 		&& std::ranges::find(kept, g.goal->get()) == kept.end())
 			kept.push_back(g.goal->get()), changed = true;
-	if (!changed) return alt;
-	return kept.empty() ? tau::_T() : build_wff_and<node>(kept);
+	return { changed ? build_wff_and<node>(kept) : alt, narrowed };
 }
 
 /** @internal @copydoc interpreter::choose_constant_at_first_sight @endinternal */
@@ -8568,10 +8627,11 @@ result<typename interpreter<node>::update_plan>
 		}
 		return rewriter::replace<node>(fm, values);
 	};
-	// A goal the run has met is no obligation of the revision, and one that a
-	// rule asked for and the run has not met yet is (record_fulfilled_goals).
+	// Read each player at its own start, before replacing fixed steps.
+	// Broken alternatives belong to this plan only.
+	std::vector<rule_ways> running_ways = open_ways_;
 	tref running_spec = dg
-		? still_asked(dg->spec->get(), dg->offset) : tau::_T();
+		? still_asked(dg->spec->get(), dg->offset, running_ways).first : tau::_T();
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
@@ -8597,9 +8657,13 @@ result<typename interpreter<node>::update_plan>
 			every.push_back(fm);
 			rule_ways own;
 			own.add<node>(fm);
-			if (own.shares(reached.outputs)) {
-				// without the goals this part has met
-				tref revised = still_asked(fm, part->offset);
+			// A decided choice has a new specification even beside an
+			// independent update. The output partition below keeps its
+			// surviving rule with the other untouched rules.
+			const bool hit = own.shares(reached.outputs);
+			const auto [revised, narrowed] = hit || !revision_by_rule
+				? still_asked(fm, part->offset, running_ways) : std::pair{ fm, false };
+			if (hit || narrowed) {
 				touched.push_back(revised);
 				started.emplace_back(revised, part->offset);
 			} else kept_parts.push_back(part);
@@ -8764,7 +8828,7 @@ result<typename interpreter<node>::update_plan>
 			for (tref rule : rules) tie(rule, own);
 			for (tref o : own) uf.merge(own.front(), o);
 		};
-		for (const rule_ways& x : open_ways_) {
+		for (const rule_ways& x : running_ways) {
 			trefs ways;
 			for (const htref& way : x.ways) ways.push_back(way->get());
 			one_part(ways);
@@ -8997,7 +9061,7 @@ result<typename interpreter<node>::update_plan>
 			one.add<node>(part);
 			// the run plays the first way; another one is no longer open where
 			// what it remembers hangs on a value that nobody knows
-			for (const rule_ways& x : open_ways_) if (x.shares(one.outputs))
+			for (const rule_ways& x : running_ways) if (x.shares(one.outputs))
 				for (size_t i = 1; i < x.ways.size(); ++i) {
 					TAU_TRY(const tref way, read_history(x.ways[i]->get(),
 						x.from, past_of::open_way));
@@ -11143,7 +11207,8 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 	// the goals that are met: nothing takes them back
 	trefs met;
 	for (const auto& [goal, start] : running_goals())
-		if (goal_fulfilled(goal, start)) met.push_back(goal);
+		if (tau::get(goal).child_is(tau::wff_sometimes)
+			&& goal_fulfilled(goal, start)) met.push_back(goal);
 	auto still_asked = [&](tref fm) {
 		if (met.empty()) return fm;
 		trefs conjuncts;

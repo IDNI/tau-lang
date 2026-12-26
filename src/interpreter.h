@@ -852,14 +852,14 @@ struct run_step {
 	/// next sweep so a host may still read it while feeding the next step
 	/// (IN-M1, see step()'s lifetime note).
 	assignment<node> last_outputs_;
-	/// A top-level `sometimes` statement of the running spec and the step
+	/// A `sometimes` statement or an `always` in a choice and the step
 	/// its obligation counts from: the start of the run, or the step of
 	/// the revision that last rebuilt its part. A witness is a step from
 	/// there on; it can read the steps played before.
 	struct goal_record {
 		htref goal;
 		int_t start = 0;
-		/// The body held at a step since `start`.
+		/// A step since `start` witnessed the goal or broke the rule.
 		bool met = false;
 		/// The body at a step where it read a value not yet played (a
 		/// fixed later step): time constraints evaluated, the memory of
@@ -870,7 +870,7 @@ struct run_step {
 		htref by = {};
 		int_t by_start = 0;
 	};
-	/// One record per running goal and start (running_goals), and one per
+	/// One record per running goal or rule in a choice and start, and one per
 	/// goal that a running `always` statement has asked for and that is not
 	/// met. A revision drops the met ones from the spec it revises, and asks
 	/// for the others beside it (still_asked). Cleared by reset().
@@ -1822,9 +1822,8 @@ private:
 	/// The one data member outside the groups: a copy of the run has a clone
 	/// of it.
 	std::shared_ptr<step_provider<node>> provider_;
-	/// @brief The top-level `sometimes` statements of the running spec, those
-	/// a top-level disjunction offers too, each with the step it counts from,
-	/// of the specifications the players hold.
+	/// @brief Statements that a step can settle, each with its player's
+	/// start. A top-level goal can be met and a rule of a choice broken.
 	std::vector<std::pair<tref, int_t>> running_goals() const;
 	/// @brief The top-level conjuncts of the running spec, each with the
 	/// step it counts from, of the specifications the players hold.
@@ -1845,7 +1844,7 @@ private:
 	/// @p completed_time_point does not follow (rule_ways::broken). A
 	/// way that reads a value nobody knows is not marked.
 	void record_broken_ways(int_t completed_time_point);
-	/// @brief Whether the goal @p st counting from @p start is met.
+	/// @brief Whether a step since @p start met the goal or broke the rule @p st.
 	bool goal_fulfilled(tref st, int_t start) const;
 	/// The statements given so far once @p update is applied (preview()):
 	/// @p changes says whether it changes the specification, and @p term is the
@@ -1856,8 +1855,12 @@ private:
 	/// after the steps played: @p alt without its top-level `sometimes`
 	/// statements that are met and the disjunctions one of whose
 	/// `sometimes` statements is, and with the goals that its `always`
-	/// statements have asked for and that are not met.
-	tref still_asked(tref alt, int_t start) const;
+	/// statements have asked for and that are not met. A broken side of a
+	/// choice leaves the running formula. The rules it offered go to @p ways
+	/// for the case where the update rules out the surviving side. The
+	/// second result says whether a choice lost any sides.
+	std::pair<tref, bool> still_asked(tref alt, int_t start,
+		std::vector<rule_ways>& ways) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
