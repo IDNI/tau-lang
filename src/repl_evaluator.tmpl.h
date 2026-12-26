@@ -915,46 +915,24 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// substitution, so any of them may take the number). `step` refuses
 	// such a step instead; the capture-avoiding renumbering that would let
 	// it answer is open.
-	auto is_binder = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff_all) || t.is(tau::wff_ex)
-			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
-	};
-	auto number_of = [](tref v) {
-		return bound_var_id(get_var_name<node>(v));
-	};
-	// the numbers a binder of the node @p n (wff_all, ...) binds
-	auto bound_by = [&number_of](tref n) {
-		std::set<int_t> ids;
-		const auto& t = tau::get(n);
-		for (size_t i = 0; i + 1 < t.children_size(); ++i)
-			for (tref v : t[i].select_all(is<node, tau::variable>))
-				if (auto id = number_of(v)) ids.insert(*id);
-		return ids;
-	};
-	// the numbers of the variables of @p n that no binder around them binds
-	std::function<void(tref, const std::set<int_t>&, std::set<int_t>&)>
-		collect_free = [&](tref n, const std::set<int_t>& bound,
-			std::set<int_t>& out)
-	{
-		const auto& t = tau::get(n);
-		if (t.is(tau::variable)) {
-			if (auto id = number_of(n); id && !bound.contains(*id))
-				out.insert(*id);
-			return;
-		}
-		if (is_binder(n)) {
-			std::set<int_t> inner = bound;
-			inner.merge(bound_by(n));
-			collect_free(t.child(t.children_size() - 1), inner, out);
-			return;
-		}
-		for (size_t i = 0; i < t.children_size(); ++i)
-			collect_free(t.child(i), bound, out);
-	};
-	auto free_numbers = [&collect_free](tref x) {
+	auto free_numbers = [](tref x) {
 		std::set<int_t> out;
-		if (x) collect_free(x, {}, out);
+		auto number_of = [](tref v) { return bound_var_id(get_var_name<node>(v)); };
+		auto walk = [&](auto&& self, tref n, const std::set<int_t>& bound) -> void {
+			const auto& t = tau::get(n);
+			if (t.is(tau::variable)) {
+				if (auto id = number_of(n); id && !bound.contains(*id))
+					out.insert(*id);
+			} else if (is_logical_or_functional_quant<node>(n)) {
+				auto inner = bound;
+				for (size_t i = 0; i + 1 < t.children_size(); ++i)
+					for (tref v : t[i].select_all(is<node, tau::variable>))
+						if (auto id = number_of(v)) inner.insert(*id);
+				self(self, t.child(t.children_size() - 1), inner);
+			} else for (size_t i = 0; i < t.children_size(); ++i)
+				self(self, t.child(i), bound);
+		};
+		if (x) walk(walk, x, {});
 		return out;
 	};
 	// The input of the step as written, before inference. Whether a
@@ -970,32 +948,27 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			return false;
 		const uint64_t name = p[0].data();
 		bool bound = false, free = false;
-		std::vector<uint64_t> scope;
-		std::function<void(tref)> walk = [&](tref m) {
+		// Only the pattern name matters. All four binders shadow it,
+		// but only fall and fex keep its spelling in the inferred input.
+		auto walk = [&](auto&& self, tref m, bool shadowed) -> void {
 			const auto& t = tau::get(m);
 			if (t.is(tau::variable)) {
-				if (t.child_is(tau::var_name) && t[0].data() == name
-					&& std::find(scope.begin(), scope.end(), name)
-						== scope.end()) free = true;
+				if (!shadowed && t.child_is(tau::var_name) && t[0].data() == name)
+					free = true;
 				return;
 			}
 			const trefs ch = t.get_children();
-			// all and ex shadow the name too, but only a fall or fex
-			// makes it "bound only": those two keep the written name
 			const bool binder = is_logical_or_functional_quant<node>(m)
 				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
 				&& tau::get(ch[0]).child_is(tau::var_name);
-			if (binder) {
-				const uint64_t b = tau::get(ch[0])[0].data();
-				if (b == name && is_functional_quantifier<node>(m))
-					bound = true;
-				scope.push_back(b);
+			if (binder && tau::get(ch[0])[0].data() == name) {
+				shadowed = true;
+				if (is_functional_quantifier<node>(m)) bound = true;
 			}
-			for (size_t i = binder ? 1 : 0; i < ch.size(); ++i)
-				walk(ch[i]);
-			if (binder) scope.pop_back();
+			for (size_t i = binder ? 1 : 0; !free && i < ch.size(); ++i)
+				self(self, ch[i], shadowed);
 		};
-		walk(expr);
+		walk(walk, expr, false);
 		return bound && !free;
 	};
 
@@ -1051,15 +1024,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// step may give a free number, and the input holds one, or a
 		// replacement holds one its own pattern does not hold (no
 		// put-back).
-		auto has_binder = [](tref x) {
-			return tau::get(x).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::wff_all) || t.is(tau::wff_ex); })
-				!= nullptr;
-		};
-		bool binder = has_binder(in);
+		bool binder = tau::get(in).find_top(is_quantifier<node>) != nullptr;
 		for (const auto& pr : resolved)
-			binder = binder || has_binder(pr.second);
+			binder = binder || tau::get(pr.second).find_top(is_quantifier<node>);
 		auto refuse = [&](int_t k) -> tref {
 			print_error(code::unsupported_operation,
 				"this substitution puts a variable that select took "
@@ -1094,7 +1061,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				auto names = replacement_names<node>(rep);
 				avoid.insert(names.begin(), names.end());
 				for (tref b : tau::get(pat).select_all(
-					[](tref x) { return is_logical_or_functional_quant<node>(x); }))
+					is_logical_or_functional_quant<node>))
 				{
 					const auto& v = tau::get(tau::get(b).first());
 					if (v.is(tau::variable) && v.child_is(tau::var_name))
