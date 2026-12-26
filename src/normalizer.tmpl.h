@@ -1950,7 +1950,7 @@ result<bool> repeated_steps_tell_apart(tref v, tref w, size_t period, bool ends)
 		const bool is_fixed = is_io_initial<node>(x);
 		const int_t step = is_fixed ? get_io_time_point<node>(x)
 			: static_cast<int_t>(at)
-				+ quantifiers_over_time_detail::steps_ahead<node>(x);
+				+ steps_ahead<node>(x);
 		tref& one = is_fixed && !past ? fixed[x]
 			: repeated[{ get_var_name<node>(x),
 				period == 2 && step % 2 != 0 ? size_t{ 1 } : size_t{ 0 } }];
@@ -1973,8 +1973,7 @@ result<bool> repeated_steps_tell_apart(tref v, tref w, size_t period, bool ends)
 			const tref x = tau::get(guard).first();
 			const size_t type = tau::get(x).get_ba_type();
 			const bool is_there = is_io_initial<node>(x)
-				|| static_cast<int_t>(at) + quantifiers_over_time_detail
-					::steps_ahead<node>(x) <= 1;
+				|| static_cast<int_t>(at) + steps_ahead<node>(x) <= 1;
 			known.emplace(guard, is_there ? build_bf_t_type<node>(type)
 				: build_bf_f_type<node>(type));
 		}
@@ -2073,7 +2072,7 @@ result<bool> goes_on_alone(tref p, tref q) {
 	auto moves = [](tref n) {
 		return is_child<node>(n, tau::io_var) && !is_io_initial<node>(n); };
 	auto step_of = [](tref x) {
-		return quantifiers_over_time_detail::steps_ahead<node>(x); };
+		return steps_ahead<node>(x); };
 	const trefs reads = tau::get(p).select_top(moves);
 	std::map<std::string, int_t> latest;
 	std::set<std::string> at_more_steps;
@@ -2237,7 +2236,7 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 		const bool finite = ltl_finite_routing();
 		auto is_ahead = [](tref n) {
 			return (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n)
-					&& quantifiers_over_time_detail::steps_ahead<node>(n) > 0)
+					&& steps_ahead<node>(n) > 0)
 				|| (is_temporal_quantifier<node>(n)
 					&& !is<node, tau::wff_since>(n)
 					&& !is<node, tau::wff_trigger>(n));

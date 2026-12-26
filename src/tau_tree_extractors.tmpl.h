@@ -2284,16 +2284,6 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	return nullptr;
 }
 
-// How far ahead of the current step the read @p x of a stream at a relative
-// step is, negative for a step back.
-template <NodeType node>
-int_t steps_ahead(tref x) {
-	using tau = tree<node>;
-	const auto& at = tau::get(io_var_node<node>(x))[1][0];
-	return at.is(tau::fwd_shift) ? static_cast<int_t>(at[1].get_num())
-		: -get_io_var_shift<node>(x);
-}
-
 // Whether the term @p s reads, starred with @p weak and plainly without, a step that
 // can be missing: one before the first, or over finite traces after the last. A call
 // can read any step plainly.
@@ -4945,20 +4935,6 @@ tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
 				tau::build_wff_or(op.second(), before));
 	};
 	return keep(part);
-}
-
-// The time variable of the first relative io variable of `part`, `t` when
-// it reads fixed positions only.
-template <NodeType node>
-static std::string relative_time_variable(tref part) {
-	using tau = tree<node>;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		const auto& off = tau::get(io_var_node<node>(v))[1][0];
-		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
-		return get_var_name<node>(shifted ? off.first() : off.get());
-	}
-	return "t";
 }
 
 // Whether the read @p v (a variable), at step @p j of the formula it stands

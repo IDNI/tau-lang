@@ -200,19 +200,6 @@ std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start)
 	return out;
 }
 
-/// The time variable of the first of @p rules that reads a stream at the step.
-template <NodeType node>
-tref time_variable_of(const trefs& rules) {
-	using tau = tree<node>;
-	for (tref f : rules)
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-			if (is_io_initial<node>(v)) continue;
-			const auto& at = tau::get(io_var_node<node>(v))[1][0];
-			return at.is(tau::shift) ? at.first() : at.get();
-		}
-	return nullptr;
-}
-
 /// @p fm with every stream read at the time variable @p time, in one spelling. A stream
 /// is found by its tree: the text of a rule has to read it as the statements beside it
 /// do, and as the text of the rule it is compared with does.
