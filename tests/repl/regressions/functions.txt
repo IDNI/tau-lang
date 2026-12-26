@@ -864,3 +864,22 @@ two_values_of_a_function_with_16_arguments_cannot_be
 two_values_of_a_function_with_16_arguments_are_enough_but_for_one_case
 	right T
 	> valid all a:bv[2] all b:bv[2] ((a = 0 && b = 0) || (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[16->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b) != 0 && (all z:bv[2] (h(z, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
+
+# A function in parentheses, or one that is a member of a tuple, is applied by the
+# parenthesis behind it, also where the text declares a type: any f with f(0) = 1,
+# with f(0) = 0, and f(x) = x' are the witnesses.
+function_applied_beside_a_declared_type
+	right T
+	> sat type A = sbf. ex f:bf<sbf>[1->1] (f)(0:A) = 1
+
+complement_of_a_function_applied_beside_a_declared_type
+	right T
+	> sat type A = sbf. ex f:bf<sbf>[1->1] ((f)(0:A)' = 1 && f(0) = 0)
+
+function_of_a_member_beside_a_declared_type
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[1->1] all X:P (f)(X.a) = X.a'
+
+member_that_is_a_function_applied
+	right T
+	> sat type K = {a:bf<sbf>[1->1], b:sbf}. ex X:K X.a(0) = 1

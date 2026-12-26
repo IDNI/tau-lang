@@ -975,12 +975,8 @@ tref adt_flatten_rebuild(tref n, const trefs& new_kids, bool changed,
 				changed = true;
 			}
 		}
-	if (!changed) return n;
-	// the data of an operator say how it was written (a cast, neg, abs)
-	if (t.is(tau::bf_cast) || t.is(tau::bf_sub) || t.is(tau::bf_max)
-		|| t.is(tau::bf_float_op) || t.is(tau::bf_float_test))
-		return tau::get(t.value.ba_retype(ba_type), new_kids);
-	return tau::get_typed(t.get_type(), new_kids, ba_type);
+	// the data of a node say how it was written: a cast, neg, abs, `(f)(x)`
+	return changed ? tau::get(t.value.ba_retype(ba_type), new_kids) : n;
 }
 
 // A substitution or instantiation is a sequence of match/replacement
