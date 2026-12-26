@@ -235,16 +235,6 @@ private:
 		/// The values given at the question whether to go on, for the next
 		/// reads, the oldest first.
 		std::deque<std::string> kept;
-		/// The value given before for the read @p name at @p step, taken out.
-		std::optional<std::string> take_given(const std::string& name,
-			size_t step)
-		{
-			auto given = named.take(name, step);
-			if (given || kept.empty()) return given;
-			given = std::move(kept.front());
-			kept.pop_front();
-			return given;
-		}
 		/// The preview that waits for the values of its step.
 		std::optional<held_preview> preview;
 		/// The values given at the prompts of one step, by the name of the
@@ -399,9 +389,11 @@ private:
 	/// @brief Give the stream @p req asks for the value @p value, and keep it
 	/// for a preview of the same step.
 	void take_value(const pending_request& req, const std::string& value);
-	/// @brief Reads the history references in @p value, a value given before
-	/// @p asked asked for it, as those of an answer.
-	void read_history_refs(const pending_request& asked, std::string& value);
+	/// @brief Expand history in an input of type tau. On failure a queued
+	/// answer keeps its text and a direct answer is asked for again.
+	bool read_history_refs(bool tau_value, std::string& value);
+	/// @brief Supply a queued answer to @p asked, if there is one.
+	bool take_given(const pending_request& asked);
 	/// @brief Answer the preview of the running session, or ask for a value of
 	/// its step first.
 	void continue_preview();

@@ -1783,14 +1783,30 @@ typename repl_evaluator<BAs...>::pending_request
 /** @internal @copydoc repl_evaluator::read_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::read_history_refs(const pending_request& asked,
-	std::string& value)
-{
-	if (!asked.type_tree || !is_tau_type<node>(asked.type_tree)
-		|| value.find('%') == std::string::npos) return;
-	if (auto read = expand_formula_history_refs(value, tau::spec))
-		value = std::move(*read);
+bool repl_evaluator<BAs...>::read_history_refs(bool tau_value, std::string& value) {
+	if (!tau_value || value.find('%') == std::string::npos) return true;
+	auto read = expand_formula_history_refs(value, tau::spec);
+	// The entries the value names belong to it alone.
 	expanded_history_refs_.clear();
+	if (!read) return false;
+	value = std::move(*read);
+	return true;
+}
+
+/** @internal @copydoc repl_evaluator::take_given @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::take_given(const pending_request& asked) {
+	auto given = running->named.take(asked.name, asked.time_point);
+	if (!given) {
+		if (running->kept.empty()) return false;
+		given = std::move(running->kept.front());
+		running->kept.pop_front();
+	}
+	read_history_refs(asked.type_tree && is_tau_type<node>(asked.type_tree), *given);
+	out << asked.label << *given << "\n";
+	take_value(asked, *given);
+	return true;
 }
 
 /** @internal @copydoc repl_evaluator::take_value @endinternal */
@@ -1873,14 +1889,7 @@ void repl_evaluator<BAs...>::continue_preview() {
 			auto rp = find_repl_pending_input<node>(stream);
 			if (!rp) continue;
 			pending_request asked = request_for(var, rp, need.time_point);
-			if (auto given = running->take_given(asked.name,
-				asked.time_point))
-			{
-				read_history_refs(asked, *given);
-				out << asked.label << *given << "\n";
-				take_value(asked, *given);
-				return continue_preview();
-			}
+			if (take_given(asked)) return continue_preview();
 			pending = std::move(asked);
 			reprompt();
 			return;
@@ -1987,12 +1996,7 @@ void repl_evaluator<BAs...>::continue_running(
 				if (!rp || !rp->awaiting()) continue;
 				pending_request asked = request_for(var, rp,
 					rp->awaiting_time_point());
-				if (auto given = running->take_given(asked.name,
-					asked.time_point))
-				{
-					read_history_refs(asked, *given);
-					out << asked.label << *given << "\n";
-					take_value(asked, *given);
+				if (take_given(asked)) {
 					// a value it does not take is asked for again
 					retry = std::move(asked);
 					first = given_by_name = true;
@@ -2050,14 +2054,7 @@ void repl_evaluator<BAs...>::continue_running(
 								break;
 							}
 				// the next value that waits is the second try
-				if (auto given = running->take_given(retry->name,
-					retry->time_point))
-				{
-					read_history_refs(*retry, *given);
-					out << retry->label << *given << "\n";
-					take_value(*retry, *given);
-					continue;
-				}
+				if (take_given(*retry)) continue;
 				// somebody who types a command here has not noticed that
 				// the run still reads values
 				if (!running->exit_told || command_head_of(answer_).argument)
@@ -4530,15 +4527,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				incomplete_ = src;
 				return idni::diagnostics::result<int>(2);
 			}
-			if (*type && is_tau_type<node>(*type)
-				&& line->value.find('%') != std::string::npos)
-			{
-				// read now, as an answer is (below)
-				auto value = expand_formula_history_refs(line->value,
-					tau::spec);
-				expanded_history_refs_.clear();
-				if (value) line->value = std::move(*value);
-			}
+			read_history_refs(*type && is_tau_type<node>(*type), line->value);
 			running->named.keep(std::move(*line));
 			if (pending->kind == pending_request::continue_or_quit)
 				return eval("");
@@ -4588,25 +4577,17 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			|| (quit_answer && req.kind == pending_request::continue_or_quit)
 			|| (req.kind == pending_request::stream_value
 				&& ends_run(req.type_tree));
-		if (!run_abort_ && !stop
-			&& req.kind == pending_request::stream_value)
-		{
+		if (!stop && req.kind == pending_request::stream_value) {
 			// A history reference in a tau value is the formula it
 			// holds, as in a command: read raw, `%1` reached the run as
 			// a formula no constant check could see into. One that
 			// names no entry is reported and the value asked again.
 			const bool reads_updates = req.type_tree
 				&& is_tau_type<node>(req.type_tree);
-			const auto update = reads_updates ? previewed_update(src)
-				: std::nullopt;
-			std::optional<std::string> value = update.value_or(src);
-			if (reads_updates && src.find('%') != std::string::npos) {
-				value = expand_formula_history_refs(*value, tau::spec);
-				// the entries the value names are the value's: no command
-				// reads them as the texts it came from
-				expanded_history_refs_.clear();
-			}
-			if (!value) {
+			auto update = reads_updates ? previewed_update(src) : std::nullopt;
+			const bool preview = update.has_value();
+			std::string value = std::move(update).value_or(src);
+			if (!read_history_refs(reads_updates, value)) {
 				pending = req;
 				error = true;
 				out << "\n", out.flush();
@@ -4616,13 +4597,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				return idni::diagnostics::result<int>(0);
 			}
 			// a preview given while another waits takes its place
-			if (running && update) {
+			if (running && preview) {
 				if (running->values_at != req.time_point) {
 					running->values.clear();
 					running->values_at = req.time_point;
 				}
-				running->preview = held_preview{ *value, req };
-			} else take_value(req, *value), answer_ = src;
+				running->preview = held_preview{ std::move(value), req };
+			} else take_value(req, value), answer_ = src;
 		}
 		run_abort_ = false;
 		if (stop) finish_running();
