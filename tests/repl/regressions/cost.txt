@@ -1004,6 +1004,11 @@ update_that_hands_a_value_on_over_fifteen_steps
 	> F
 	> F
 
+# What is said of one fixed step is one event, however many comparisons say it.
+nine_rules_about_one_fixed_step
+	right T
+	> realizable (o1[2]:bv[1] = 1 <-> (i1[2]:bv[1] = 0 && i21[2]:bv[1] = 0)) && (o2[2]:bv[1] = 1 <-> (i2[2]:bv[1] = 0 && i22[2]:bv[1] = 0)) && (o3[2]:bv[1] = 1 <-> (i3[2]:bv[1] = 0 && i23[2]:bv[1] = 0)) && (o4[2]:bv[1] = 1 <-> (i4[2]:bv[1] = 0 && i24[2]:bv[1] = 0)) && (o5[2]:bv[1] = 1 <-> (i5[2]:bv[1] = 0 && i25[2]:bv[1] = 0)) && (o6[2]:bv[1] = 1 <-> (i6[2]:bv[1] = 0 && i26[2]:bv[1] = 0)) && (o7[2]:bv[1] = 1 <-> (i7[2]:bv[1] = 0 && i27[2]:bv[1] = 0)) && (o8[2]:bv[1] = 1 <-> (i8[2]:bv[1] = 0 && i28[2]:bv[1] = 0)) && (o9[2]:bv[1] = 1 <-> (i9[2]:bv[1] = 0 && i29[2]:bv[1] = 0)) && o99[2]:bv[1] = (o1[2]:bv[1] | o2[2]:bv[1] | o3[2]:bv[1] | o4[2]:bv[1] | o5[2]:bv[1] | o6[2]:bv[1] | o7[2]:bv[1] | o8[2]:bv[1] | o9[2]:bv[1])
+
 # Whether two programs are one: nobody has to write out the normal form of either.
 a_conjunction_of_four_unions_multiplied_out
 	right T

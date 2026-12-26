@@ -356,8 +356,10 @@ The game with the end in it also gives the values of the constants it is won for
 (`fixpoint_route_constants`).
 What a formula asks of its end is asked
 of one step, so all of it is one event there: `F p`, `G q` and their Boolean
-combinations do not wait for the end each on its own. The only game beside the
-formula's own is the one with bits. A stronger or weaker neighbour is not asked, since
+combinations do not wait for the end each on its own. In the same way all that a
+formula says of one fixed step is one event, over infinite traces too: with one for each
+comparison the game would have a vertex for each set of those that came. The only game
+beside the formula's own is the one with bits. A stronger or weaker neighbour is not asked, since
 it could ask something after the end.
 
 **A set of programs is a formula like any other.** Its compiled form
