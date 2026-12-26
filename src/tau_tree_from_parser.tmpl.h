@@ -14,7 +14,7 @@
 #include "overflow_mode.h"
 #include "declared_names.h"
 #include "engine_streams.h"
-#include "parse_error_hint.h" // letters_constant_note
+#include "parse_error_hint.h" // letters_constant_note, time_as_argument
 #include "second_order/so_link_operators.h"
 
 #undef LOG_CHANNEL_NAME
@@ -834,35 +834,76 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 	return r.with_value(root);
 }
 
-// A call in @p root of one of the definitions @p own that takes the time `t` as a value,
-// `p(t)` or `p(t + 1)` under a temporal operator, or nullptr. A `t` with a type, one that
-// a quantifier binds and a parameter `t` of a definition are variables like any other.
+// A call in @p root that hands the time `t` to a definition as a value, `p(t)` or
+// `p(t + 1)` under a temporal operator, or nullptr. A parameter that the definition
+// has only in the brackets of reads and constraints, as in `p(t) := o1[t] = 0`, is
+// the time itself and takes `t`. A `t` with a type, one that a quantifier binds and
+// a parameter `t` of a definition are variables like any other. A definition whose
+// body is not known here, one of the text around a constant, is not judged.
 template <NodeType node>
-tref call_of_the_time(tref root, const definition_names& own) {
+tref call_of_the_time(tref root) {
 	using tau = tree<node>;
-	auto takes_time = [](tref call) {
-		if (!tau::get(call).is(tau::ref)) return false;
+	auto arguments = [](tref call) {
 		for (tref c : tau::get(call).children())
 			if (tau::get(c).is(tau::ref_args))
-				for (tref v : tau::get(c).select_top(is<node, tau::variable>))
-				{
-					const auto& t = tau::get(v);
-					if (t.children_size() == 1 && t.child_is(tau::var_name)
-						&& t[0].get_string() == "t") return true;
-				}
+				return tau::get(c).get_children();
+		return trefs{};
+	};
+	auto takes_time = [&arguments](tref call) {
+		if (!tau::get(call).is(tau::ref)) return false;
+		for (tref a : arguments(call))
+			for (tref v : tau::get(a).select_top(is<node, tau::variable>)) {
+				const auto& t = tau::get(v);
+				if (t.children_size() == 1 && t.child_is(tau::var_name)
+					&& t[0].get_string() == "t") return true;
+			}
 		return false;
 	};
 	if (!root || !tau::get(root).find_top(takes_time)) return nullptr;
+	const call_definitions<node> defs = definitions_read_by_calls<node>(root);
+	// The variable that the argument @p a is, or nullptr for a larger term.
+	auto variable_of = [](tref a) -> tref {
+		while (is<node, tau::ref_arg>(a) || is<node, tau::bf>(a))
+			a = tau::get(a).first();
+		return is<node, tau::variable>(a) ? a : nullptr;
+	};
+	// Whether @p n has the variable @p name as a value. A call has it so if a
+	// definition it calls has the parameter in that place so.
+	std::set<std::pair<size_t, size_t>> asked; // definition and place
+	std::function<bool(tref, const std::string&)> has_value =
+		[&](tref n, const std::string& name) {
+		for (tref u : tau::get(n).select_top([&name](tref x) {
+			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
+				|| binds_name<node>(x, name); }))
+		{
+			const auto& t = tau::get(u);
+			if (t.is(tau::variable) && t.child_is(tau::var_name)
+				&& t[0].get_string() == name) return true;
+			if (!t.is(tau::ref)) continue;
+			const trefs args = arguments(u);
+			for (size_t i = 0; i < args.size(); ++i) {
+				if (!has_value(args[i], name)) continue;
+				for (size_t d = 0; d < defs.size(); ++d) {
+					if (get_rr_sig<node>(defs[d].first) != get_rr_sig<node>(u))
+						continue;
+					if (!variable_of(args[i])) return true;
+					if (!asked.emplace(d, i).second) continue;
+					const tref x = variable_of(arguments(defs[d].first)[i]);
+					if (x && tau::get(x).child_is(tau::var_name) && has_value(
+						defs[d].second, tau::get(x)[0].get_string()))
+							return true;
+				}
+			}
+		}
+		return false;
+	};
 	tref found = nullptr;
 	auto outside_binders = [&takes_time](tref n) {
 		return !binds_name<node>(n, "t") && !(tau::get(n).is(tau::rec_relation)
 			&& takes_time(tau::get(n).first()));
 	};
 	auto called = [&](tref n) {
-		if (takes_time(n)) {
-			const auto sig = get_rr_sig<node>(n);
-			if (own.contains({ dict(sig.name), sig.arg_arity })) found = n;
-		}
+		if (takes_time(n) && has_value(n, "t")) found = n;
 		return n;
 	};
 	auto over_time = [&](tref n) {
@@ -1479,10 +1520,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		definitions_around = &own;
 		TAU_TRY(transformed,
 			with_operations<node>(transformed, shared, own, storing));
-		if (tref call = call_of_the_time<node>(transformed, own); call) {
-			r.error(code::type_error, "The time t cannot be an argument of a "
-				"definition. Pass a stream read with its type, such as "
-				"p(o1[t]:sbf), or write a time constraint such as [t >= 1].",
+		if (tref call = call_of_the_time<node>(transformed); call) {
+			r.error(code::type_error, time_as_argument,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 			return r;
 		}

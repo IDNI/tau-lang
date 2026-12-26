@@ -210,6 +210,11 @@ inline live_text scan_live_text(std::string_view s) {
 	return l;
 }
 
+/// The refusal of the time `t` as the value of a parameter.
+inline constexpr const char* time_as_argument = "The time t cannot be an argument of "
+	"a definition. Pass a stream read with its type, such as p(o1[t]:sbf), or write "
+	"a time constraint such as [t >= 1].";
+
 /// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
 /// its variables are single letters (option charvar) and it holds a word of
 /// four letters or more: the word is a product of letters, so two words of the

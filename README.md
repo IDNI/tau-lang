@@ -5050,6 +5050,11 @@ atom. With `peq(a:sbf, b:sbf) := a = b`, the call `peq(x:sbf, 1)` is
 An annotated constant keeps its own type: `peq(x:sbf, 1:bv[4])` is refused,
 as `x:sbf = 1:bv[4]` is.
 
+A parameter that stands only in the brackets of stream reads and time constraints is a
+time, and the call gives it the time variable: after `off(n) := o1[n] = 0`,
+`always off(t)` says `always o1[t] = 0`. No other parameter takes the time `t`, which is
+no value of an algebra.
+
 A specification can carry definitions of its own, written before its main
 formula. A later definition of a head there replaces an earlier one, and two
 heads that differ only in the names of their parameters are one head. A

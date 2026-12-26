@@ -1233,6 +1233,33 @@ time_and_a_number_are_no_argument_of_a_definition
 	> p(x:bv[8]) := x = 0
 	> n G p(t + 1)
 
+# A parameter that stands only in brackets is the time, whatever its name is, also
+# when another definition hands it on.
+time_is_the_argument_where_the_definition_reads_with_it
+	right T
+	right text always o1\[t\]:sbf = i1\[t\]:sbf'
+	> ow_s(t) := o1[t]:sbf = i1[t]:sbf'
+	> n always ow_s(t)
+	> sat always ow_s(t)
+
+time_is_handed_on_by_a_definition
+	right T
+	> ow_s(n) := [n > 0] -> o1[n]:sbf = 0
+	> q(k, x:sbf) := ow_s(k) && o2[k]:sbf = x
+	> valid (always q(t, 0)) <-> (always (([t > 0] -> o1[t]:sbf = 0) && o2[t]:sbf = 0))
+
+time_is_no_value_beside_a_read_with_it
+	right refused
+	right text time t cannot be an argument of a definition
+	> ow_s(n, x) := o1[n]:sbf = x
+	> n always ow_s(t, t)
+
+complement_of_the_time_is_no_argument
+	right refused
+	right text time t cannot be an argument of a definition
+	> ow_s(n) := o1[n]:sbf = 0
+	> n always ow_s(t')
+
 # What the message says to write is taken.
 read_of_a_stream_is_an_argument_of_a_definition
 	right T
