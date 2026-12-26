@@ -6461,14 +6461,6 @@ static bool zero_has_temporal(tref n) {
 	}) != nullptr;
 }
 
-// The largest formulas in @p fm without a temporal operator.
-template <NodeType node>
-static trefs plain_parts(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).select_top([](tref x) {
-		return tau::get(x).is(tau::wff) && !zero_has_temporal<node>(x); });
-}
-
 // The deepest lookback k of a read `x[t-k]` under @p n, 0 when there is none.
 template <NodeType node>
 static int_t zero_lookback(tref n) {
