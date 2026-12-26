@@ -17,34 +17,6 @@
 
 namespace idni::tau_lang {
 
-// Pick a concrete witness rational from the first non-empty, non-symbolic
-// piece. Returns nullopt if none found.
-template <NodeType node>
-std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
-	for (const auto& p : interval.pieces) {
-		const auto& lo = p.lo.val;
-		const auto& hi = p.hi.val;
-		if (lo.is_sym() || hi.is_sym()) continue;
-		if (lo.is_neg_inf() && hi.is_pos_inf()) return qlt_rational(0, 1);
-		// A ray takes the point one past its endpoint.
-		if (lo.is_neg_inf() && hi.is_finite())
-			return hi.add(qlt_rational(-1, 1));
-		if (lo.is_finite() && hi.is_pos_inf())
-			return lo.add(qlt_rational(1, 1));
-		// both finite
-		if (lo == hi) {
-			if (p.lo.bound == qlt_bound::CLOSED && p.hi.bound == qlt_bound::CLOSED)
-				return lo;
-			continue; // empty degenerate interval
-		}
-		// the simplest rational of the gap: a value picked again and
-		// again from a gap that narrows must not double in size
-		if (auto m = lo.simplest_between(hi)) return m;
-		continue;
-	}
-	return {};
-}
-
 // Joint solver for a conjunction of atoms `a op b`, each side a qlt variable,
 // a finite singleton constant or typed 0 / 1, and op one of <, <=, >, >=, =,
 // != or a negation of one. Over the dense order (Q,<) such a system is

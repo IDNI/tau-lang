@@ -13,6 +13,7 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_QE_TMPL_H__
 
 #include <limits>
+#include <set>
 
 #include "boolean_algebras/qlt/qlt.h"
 #include "global_limits.h"
@@ -66,6 +67,52 @@ static size_t qlt_negated_op(size_t op) {
 	return op;
 }
 
+// A conjunction cuts out one interval minus finitely many points. Only
+// numeric bounds enter here. Free variables are handled separately below.
+struct qlt_interval {
+	qlt_endpoint lo{ qlt_rational::make_neg_inf(), qlt_bound::OPEN };
+	qlt_endpoint hi{ qlt_rational::make_pos_inf(), qlt_bound::OPEN };
+	std::set<qlt_rational> excluded;
+	bool impossible = false;
+
+	void lower(const qlt_rational& v, qlt_bound b) {
+		if (lo.val < v || (lo.val == v && b == qlt_bound::OPEN))
+			lo = { v, b };
+	}
+	void upper(const qlt_rational& v, qlt_bound b) {
+		if (v < hi.val || (hi.val == v && b == qlt_bound::OPEN))
+			hi = { v, b };
+	}
+
+	bool is_empty() const {
+		if (impossible) return true;
+		// Density leaves an interior point after any finite exclusions.
+		if (lo.val != hi.val) return hi.val < lo.val;
+		return lo.bound == qlt_bound::OPEN || hi.bound == qlt_bound::OPEN
+			|| excluded.contains(lo.val);
+	}
+	bool is_full() const {
+		return !impossible && lo.val.is_neg_inf() && hi.val.is_pos_inf()
+			&& excluded.empty();
+	}
+
+	// Codegen takes the first gap, even if a later one has a simpler
+	// point. Excluding the lower bound leaves that gap unchanged.
+	std::optional<qlt_rational> witness() const {
+		if (is_empty()) return std::nullopt;
+		const auto& a = lo.val;
+		if (a == hi.val) return a;
+		const auto it = excluded.upper_bound(a);
+		const auto& b = it != excluded.end() && *it < hi.val ? *it : hi.val;
+		// A ray takes the point one past its endpoint.
+		if (a.is_neg_inf()) return b.is_pos_inf() ? qlt_rational(0, 1)
+			: b.add(qlt_rational(-1, 1));
+		if (b.is_pos_inf()) return a.add(qlt_rational(1, 1));
+		// Repeated picks from a narrowing gap must not double in size.
+		return a.simplest_between(b);
+	}
+};
+
 // DLO interval computation for (Q,<).
 // Collects the satisfying interval I for ∃var. body where body is a
 // conjunction of DLO comparison atoms "var op {c}:qlt" (c finite singleton).
@@ -80,11 +127,11 @@ static size_t qlt_negated_op(size_t op) {
 // set when a conjunct without var was passed over: then a non-empty result
 // says nothing of ∃var. body either, since that conjunct may be false.
 template<NodeType node>
-std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
+std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	bool* symbolic = nullptr, bool* foreign = nullptr)
 {
 	using tau = tree<node>;
-	qlt acc = qlt::top();
+	qlt_interval acc;
 	bool undetermined = false;
 	// Free-variable endpoint bounds (symbolic DLO reasoning).
 	// Used to detect contradictions like (a < var && var < a) where a is free.
@@ -99,7 +146,7 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 		if (!n || undetermined || acc.is_empty()) return;
 		const auto& t = tau::get(n);
 		if (t.equals_T()) return;
-		if (t.equals_F()) { acc = qlt::bottom(); return; }
+		if (t.equals_F()) { acc.impossible = true; return; }
 		if (!t.is(tau::wff)) { undetermined = true; return; }
 		if (!t.has_child()) return;
 		size_t op = t[0].value.get_nt();
@@ -170,39 +217,13 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 			if (!point) { undetermined = true; return; }
 			const qlt_rational& c = *point;
 			const size_t eff_op = orient(raw_op, var_in_rhs, negate);
-			qlt interval;
-			auto neg_inf = qlt_rational::make_neg_inf();
-			auto pos_inf = qlt_rational::make_pos_inf();
-			qlt_piece p;
-			if (eff_op == tau::bf_lt) {
-				p.lo = qlt_endpoint{neg_inf, qlt_bound::OPEN};
-				p.hi = qlt_endpoint{c, qlt_bound::OPEN};
-				interval = qlt{{p}};
-			} else if (eff_op == tau::bf_lteq) {
-				p.lo = qlt_endpoint{neg_inf, qlt_bound::OPEN};
-				p.hi = qlt_endpoint{c, qlt_bound::CLOSED};
-				interval = qlt{{p}};
-			} else if (eff_op == tau::bf_gt) {
-				p.lo = qlt_endpoint{c, qlt_bound::OPEN};
-				p.hi = qlt_endpoint{pos_inf, qlt_bound::OPEN};
-				interval = qlt{{p}};
-			} else if (eff_op == tau::bf_gteq) {
-				p.lo = qlt_endpoint{c, qlt_bound::CLOSED};
-				p.hi = qlt_endpoint{pos_inf, qlt_bound::OPEN};
-				interval = qlt{{p}};
-			} else if (eff_op == tau::bf_eq) {
-				p.lo = qlt_endpoint{c, qlt_bound::CLOSED};
-				p.hi = qlt_endpoint{c, qlt_bound::CLOSED};
-				interval = qlt{{p}};
-			} else if (eff_op == tau::bf_neq) {
-				qlt_piece p1, p2;
-				p1.lo = qlt_endpoint{neg_inf, qlt_bound::OPEN};
-				p1.hi = qlt_endpoint{c, qlt_bound::OPEN};
-				p2.lo = qlt_endpoint{c, qlt_bound::OPEN};
-				p2.hi = qlt_endpoint{pos_inf, qlt_bound::OPEN};
-				interval = qlt{{p1, p2}};
-			} else { undetermined = true; return; }
-			acc = acc & interval;
+			if (eff_op == tau::bf_neq) acc.excluded.insert(c);
+			if (eff_op == tau::bf_lt) acc.upper(c, qlt_bound::OPEN);
+			if (eff_op == tau::bf_gt) acc.lower(c, qlt_bound::OPEN);
+			if (eff_op == tau::bf_lteq || eff_op == tau::bf_eq)
+				acc.upper(c, qlt_bound::CLOSED);
+			if (eff_op == tau::bf_gteq || eff_op == tau::bf_eq)
+				acc.lower(c, qlt_bound::CLOSED);
 		};
 		// Handle negated comparison: ¬(var op c) → var op' c
 		if (op == tau::wff_neg) {
@@ -231,7 +252,6 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 	// (fv < var && var < fv)  → empty (fv < fv impossible).
 	// (fv <= var && var < fv) → empty (fv <= var < fv impossible).
 	// (fv < var && var <= fv) → empty.
-	// (var = fv1 && var = fv2) with fv1 != fv2 syntactically → empty.
 	// (var = fv && var < fv) → empty.
 	// (var = fv && var > fv) → empty.
 	// (var = fv && var != fv), (fv <= var <= fv && var != fv) → empty.
@@ -251,7 +271,7 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 	 || has_same(lower_strict, eq_free)
 	 || has_same(upper_strict, eq_free)
 	 || pinned_and_excluded())
-		acc = qlt::bottom();
+		acc.impossible = true;
 	// Two distinct equalities to different free vars → contradictory iff
 	// we can't prove they're equal. Stay undetermined in this case.
 	if (eq_free.size() > 1) undetermined = true;
@@ -288,11 +308,9 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 				&& acc.is_full()))
 				undetermined = true;
 		}
-		else if (has_lower && !acc.pieces.back()
-					.hi.val.is_pos_inf())
+		else if (has_lower && !acc.hi.val.is_pos_inf())
 			undetermined = true;
-		else if (has_upper && !acc.pieces.front()
-					.lo.val.is_neg_inf())
+		else if (has_upper && !acc.lo.val.is_neg_inf())
 			undetermined = true;
 	}
 	// A symbolic disequality removes one point: it cannot empty a set with
@@ -301,12 +319,7 @@ std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 	if (!undetermined && !acc.is_empty() && !neq_free.empty()) {
 		const bool pinned_sym = !eq_free.empty()
 			|| (!lower_nonstrict.empty() && !upper_nonstrict.empty());
-		bool has_interior = false;
-		for (const auto& piece : acc.pieces)
-			if (qlt_sem_cmp(piece.lo.val, piece.hi.val)
-				== std::partial_ordering::less)
-				has_interior = true;
-		if (pinned_sym || !has_interior) undetermined = true;
+		if (pinned_sym || acc.lo.val == acc.hi.val) undetermined = true;
 	}
 	if (undetermined) {
 		// If we already derived an empty interval symbolically, prefer that

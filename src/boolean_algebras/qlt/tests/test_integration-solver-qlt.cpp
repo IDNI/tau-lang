@@ -1024,21 +1024,16 @@ TEST_SUITE("qlt interval collector") {
 	}
 }
 
-// qlt_pick_witness answers a point of the interval, or none when no point the
-// representation fits can be named.
+// A witness is a point in the first gap, or the only point left.
 TEST_SUITE("pick witness") {
 
-	qlt interval(const qlt_rational& lo, qlt_bound lb,
+	qlt_interval interval(const qlt_rational& lo, qlt_bound lb,
 		const qlt_rational& hi, qlt_bound hb)
 	{
-		qlt_piece p;
-		p.lo = qlt_endpoint{ lo, lb };
-		p.hi = qlt_endpoint{ hi, hb };
-		return qlt{{ p }};
+		return { { lo, lb }, { hi, hb }, {} };
 	}
 
-	bool inside(const qlt& q, const qlt_rational& w) {
-		const auto& p = q.pieces[0];
+	bool inside(const qlt_interval& p, const qlt_rational& w) {
 		const bool above = p.lo.val.is_neg_inf() || p.lo.val < w
 			|| (p.lo.bound == qlt_bound::CLOSED && p.lo.val == w);
 		const bool below = p.hi.val.is_pos_inf() || w < p.hi.val
@@ -1051,26 +1046,37 @@ TEST_SUITE("pick witness") {
 	const qlt_rational neg_inf = qlt_rational::make_neg_inf();
 	const qlt_rational pos_inf = qlt_rational::make_pos_inf();
 
+	TEST_CASE("exclusions split the interval in numeric order") {
+		auto q = interval({0, 1}, qlt_bound::CLOSED, {4, 1}, qlt_bound::OPEN);
+		q.excluded = { {3, 1}, {0, 1}, {-1, 1}, {1, 1} };
+		// The first gap is (0,1), even though 2 is available later.
+		CHECK(q.witness() == qlt_rational(1, 2));
+		q.lower({1, 1}, qlt_bound::CLOSED);
+		CHECK(q.witness() == qlt_rational(2, 1));
+		q.upper({1, 1}, qlt_bound::CLOSED);
+		CHECK_FALSE(q.witness().has_value());
+	}
+
 	TEST_CASE("below the least long long") {
 		auto op = interval(neg_inf, qlt_bound::OPEN, least, qlt_bound::OPEN);
-		auto wo = qlt_pick_witness<node_t>(op);
+		auto wo = op.witness();
 		REQUIRE(wo);
 		CHECK(inside(op, *wo));
 		auto closed = interval(neg_inf, qlt_bound::OPEN,
 			least, qlt_bound::CLOSED);
-		auto w = qlt_pick_witness<node_t>(closed);
+		auto w = closed.witness();
 		REQUIRE(w);
 		CHECK(inside(closed, *w));
 	}
 
 	TEST_CASE("above the greatest long long") {
 		auto op = interval(greatest, qlt_bound::OPEN, pos_inf, qlt_bound::OPEN);
-		auto wo = qlt_pick_witness<node_t>(op);
+		auto wo = op.witness();
 		REQUIRE(wo);
 		CHECK(inside(op, *wo));
 		auto closed = interval(greatest, qlt_bound::CLOSED,
 			pos_inf, qlt_bound::OPEN);
-		auto w = qlt_pick_witness<node_t>(closed);
+		auto w = closed.witness();
 		REQUIRE(w);
 		CHECK(inside(closed, *w));
 	}
@@ -1080,7 +1086,7 @@ TEST_SUITE("pick witness") {
 		// witness is the simplest rational of the gap.
 		auto q = interval(qlt_rational(1, 4000000009), qlt_bound::OPEN,
 			qlt_rational(1, 4000000007), qlt_bound::OPEN);
-		auto w = qlt_pick_witness<node_t>(q);
+		auto w = q.witness();
 		REQUIRE(w);
 		CHECK(inside(q, *w));
 		CHECK(*w == qlt_rational(1, 4000000008));

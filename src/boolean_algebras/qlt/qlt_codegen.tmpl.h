@@ -16,7 +16,6 @@
 
 #include "boolean_algebras/qlt/qlt.h"
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
-#include "boolean_algebras/qlt/qlt_solver.tmpl.h"
 
 namespace idni::tau_lang {
 
@@ -36,7 +35,7 @@ template <NodeType node>
 static std::optional<tref> qlt_codegen_witness(tref var, tref conj) {
 	auto interval = qlt_dlo_qe_interval<node>(var, conj);
 	if (!interval) return std::nullopt;
-	auto witness = qlt_pick_witness<node>(*interval);
+	auto witness = interval->witness();
 	if (!witness) return std::nullopt;
 	return tree<node>::get_ba_constant(
 		typename node::constant(qlt_point(*witness)),
