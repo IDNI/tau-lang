@@ -87,7 +87,8 @@ static spawn_options spot_spawn_options() {
 // the tool does not start, and the error carries label::timeout as the
 // kill of a watchdog does.
 static result<std::string> spawn_within(const tool_budget& budget,
-	const std::vector<std::string>& argv, std::function<bool(int)> exit_ok)
+	const std::vector<std::string>& argv,
+	std::function<bool(int)> exit_ok = [](int c) { return c == 0; })
 {
 	const auto left = budget.left();
 	// spawn_capture refuses an empty argv itself
@@ -296,6 +297,11 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	return r.with_value(std::move(names));
 }
 
+static void trim_spot_output(std::string& text) {
+	while (!text.empty() && std::isspace((unsigned char) text.back()))
+		text.pop_back();
+}
+
 // HOA and verdicts accept CRLF. AIGER symbol names run up to LF.
 static std::string_view take_line(std::string_view& rest, bool strip_cr = true) {
 	const auto nl = rest.find('\n');
@@ -470,8 +476,7 @@ static std::optional<std::string> ltlsynt_probe_failure(
 		}
 		std::string out = got.value();
 		std::string line = out.substr(0, out.find('\n'));
-		while (!line.empty() && std::isspace((unsigned char) line.back()))
-			line.pop_back();
+		trim_spot_output(line);
 		if (line == p.verdict && (!verify
 			|| cut_at_note(out, "/*Strategy was verified*/")))
 				continue;
@@ -560,8 +565,7 @@ static std::string ltlsynt_give_up_line(const std::string& err) {
 	const size_t at = err.find("Too many acceptance sets used");
 	if (at == std::string::npos) return {};
 	std::string line = err.substr(at, err.find('\n', at) - at);
-	while (!line.empty() && std::isspace((unsigned char) line.back()))
-		line.pop_back();
+	trim_spot_output(line);
 	return truncate_for_message(line);
 }
 
@@ -865,15 +869,34 @@ static result<strategy_check_graph> graph_for_strategy_check(
 	return r.with_value(std::move(checked));
 }
 
+// autfilt -c exits 1 when it keeps no automata. A strategy must share
+// no word with any violation, and its projection (one automaton) must
+// survive --is-complete.
+static result<bool> autfilt_check(result<bool> r, const tool_budget& budget,
+	const std::string& path, const std::string& strategy = {})
+{
+	const bool complete = strategy.empty();
+	TAU_TRY(auto count, spawn_within(budget, { "autfilt",
+		complete ? "--is-complete" : "--intersect=" + strategy, "-c", path },
+		[](int c) { return c == 0 || c == 1; }));
+	trim_spot_output(count);
+	if (complete ? count != "0" && count != "1"
+		: count.empty() || !std::all_of(count.begin(), count.end(),
+			[](unsigned char c) { return std::isdigit(c); }))
+		return r.with_error(code::solver_error,
+			"autfilt printed no count of automata",
+			{{label::value, truncate_for_message(count)}});
+	return r.with_value(count == (complete ? "1" : "0"));
+}
+
 // strategy_satisfies within @p budget, which its tools share.
 static result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, const tool_budget& budget)
 {
 	result<bool> r;
-	auto zero = [](int c) { return c == 0; };
 	TAU_TRY(auto ftmp, fs::temp_file::create("tau_lang", formula + "\n"));
 	TAU_TRY(auto lbt, spawn_within(budget, {"ltlfilt", "--lbt", "-F",
-		ftmp.path()}, zero));
+		ftmp.path()}));
 	const auto checks = violation_formulas(lbt_tokens(lbt));
 	if (!checks)
 		return r.with_error(code::solver_error, "ltlfilt printed no "
@@ -884,7 +907,7 @@ static result<bool> strategy_satisfies(const std::string& formula,
 	TAU_TRY(auto ctmp, fs::temp_file::create("tau_lang", text));
 	// any automaton of the language will do, so the cheapest translation
 	TAU_TRY(auto automata, spawn_within(budget, {"ltl2tgba", "--any",
-		"--low", "--lbt-input", "-F", ctmp.path()}, zero));
+		"--low", "--lbt-input", "-F", ctmp.path()}));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
 	// The strategy is run as its graph: the formula Tau executes follows
 	// every edge and reads no acceptance condition, so every run of the
@@ -894,19 +917,7 @@ static result<bool> strategy_satisfies(const std::string& formula,
 	// can force.
 	TAU_TRY(auto graph, graph_for_strategy_check(hoa));
 	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph.hoa));
-	// --intersect keeps the automata that share a word with the strategy;
-	// -c counts them, and exits 1 when there are none
-	TAU_TRY(auto count, spawn_within(budget, {"autfilt",
-		"--intersect=" + stmp.path(), "-c", atmp.path()},
-		[](int c) { return c == 0 || c == 1; }));
-	while (!count.empty() && std::isspace((unsigned char) count.back()))
-		count.pop_back();
-	if (count.empty() || !std::all_of(count.begin(), count.end(),
-		[](unsigned char c) { return std::isdigit(c); }))
-			return r.with_error(code::solver_error,
-				"autfilt printed no count of automata",
-				{{label::value, truncate_for_message(count)}});
-	return r.with_value(count == "0");
+	return autfilt_check(std::move(r), budget, atmp.path(), stmp.path());
 }
 
 result<bool> strategy_satisfies(const std::string& formula,
@@ -938,7 +949,6 @@ static result<bool> strategy_answers_every_input(const std::string& hoa,
 	size_t max_chars)
 {
 	result<bool> r;
-	auto zero = [](int c) { return c == 0; };
 	// Two kinds of call: autfilt tests --is-complete on the automaton it
 	// reads, before its transformations, so the projection is made first.
 	// The list of outputs must fit a command line (MAX_ARG_STRLEN on
@@ -956,21 +966,10 @@ static result<bool> strategy_answers_every_input(const std::string& hoa,
 		if (k == 0) argv.push_back("--remove-unreachable-states");
 		if (k < lists.size()) argv.push_back(lists[k]);
 		argv.push_back(stmp.path());
-		TAU_TRY(auto out, spawn_within(budget, argv, zero));
-		projected = std::move(out);
+		TAU_TRY(projected, spawn_within(budget, argv));
 	} while (++k < lists.size());
 	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
-	// --is-complete keeps a complete automaton; -c counts, and exits 1
-	// when none is kept
-	TAU_TRY(auto count, spawn_within(budget, { "autfilt", "--is-complete",
-		"-c", ptmp.path() }, [](int c) { return c == 0 || c == 1; }));
-	while (!count.empty() && std::isspace((unsigned char) count.back()))
-		count.pop_back();
-	if (count != "0" && count != "1")
-		return r.with_error(code::solver_error,
-			"autfilt printed no count of automata",
-			{{label::value, truncate_for_message(count)}});
-	return r.with_value(count == "1");
+	return autfilt_check(std::move(r), budget, ptmp.path());
 }
 
 result<bool> strategy_answers_every_input(const std::string& hoa,
@@ -1356,8 +1355,7 @@ result<std::string> from_ltlf(const std::string& formula,
 	TAU_TRY(auto out, spawn_capture({"ltlfilt", "--from-ltlf=" + alive,
 		"-F", tmp.path()}, timeout_sec, [](int c) { return c == 0; },
 		spot_spawn_options()));
-	while (!out.empty() && std::isspace((unsigned char) out.back()))
-		out.pop_back();
+	trim_spot_output(out);
 	if (out.empty())
 		return r.with_error(code::solver_error,
 			"ltlfilt printed no formula for an LTLf formula",
