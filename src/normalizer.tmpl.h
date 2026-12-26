@@ -4116,7 +4116,7 @@ struct recurrence_values {
 	bool holds_open_call(tref v, bool own = false) {
 		return tau::get(v).find_top([this, own](tref n) {
 			return is_definition_call<node>(n)
-				&& own == (others.fpcall(get_rr_sig<node>(ref_of(n)))
+				&& own == (others.rules->fixed_point(get_rr_sig<node>(ref_of(n)))
 					&& others.reaches_circular_value(n)); }) != nullptr;
 	}
 
@@ -4491,7 +4491,7 @@ private:
 	bool put_in_fixed_points(frame& f) {
 		subtree_map<node, tref> changes;
 		for (tref call : tau::get(f.now).select_all(is_definition_call<node>)) {
-			if (!others.fpcall(get_rr_sig<node>(ref_of(call)))
+			if (!others.rules->fixed_point(get_rr_sig<node>(ref_of(call)))
 				|| others.reaches_circular_value(call)
 				|| std::ranges::any_of(f.lacks, [call](const lack& l) {
 					return tau::subtree_equals(l.call, call); })) continue;

@@ -36,7 +36,9 @@ be stated. The one stated later has the calls without an index. `definition_plac
 this in every list of definitions, that of the session, of a text and of a REPL line: a rule
 `h[n](x)` takes the definitions `h(x)` before it out. So a list that holds both forms was
 stated in the other order, and whoever reads it needs no order: `h(x)` has these calls,
-whatever its types. The definitions of the session count as stated before those of a text.
+whatever its types. The rule table leaves such a signature out of its
+fixed points. Consequently the ordinary candidate lookup needs only the
+table of heads. The definitions of the session count as stated before those of a text.
 
 `find_called` selects the signature by name and numbers of arguments and indexes.
 `definitions_reached` follows calls in the bodies of that signature. The local heads
