@@ -68,6 +68,18 @@ output_equal_to_a_constant_with_a_value
 	right o1 2 2
 	> run 2 steps G(o1[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = {2}:bv[2]
 
+# Whether i1 is 1 for ever is not known at any step, so the left side has to hold at each:
+# o1 is c, whatever the input does. The run chooses c, as nothing else is asked of it.
+output_that_keeps_a_constant_until_a_goal_of_the_input
+	right text (<:c>:bv\[1\] := 0[^~]*o1\[0\] := 0|<:c>:bv\[1\] := 1[^~]*o1\[0\] := 1)
+	right ends
+	> run 1 steps (o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1)))
+
+# As above, and c is 1.
+output_that_keeps_a_constant_with_a_value_until_a_goal_of_the_input
+	right o1 1 1 1 1
+	> run 4 steps ((o1[t]:bv[1] = <:c>) W (O (G (i1[t]:bv[1] = 1)))) && <:c>:bv[1] = 1
+
 # No value may be 0 or 1, and each is another one than before.
 values_different_from_the_one_before
 	right text o1\[3\] +:=
