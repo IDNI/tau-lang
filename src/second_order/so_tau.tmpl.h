@@ -102,6 +102,14 @@ struct tree_constants : constants {
 	std::string to_string(cid a) override { return TAU_TO_STR(table[a]); }
 };
 
+template <NodeType node>
+tref argument(size_t type, size_t i, bool letters = false) {
+	using tau = tree<node>;
+	const auto name = "x" + std::to_string(i);
+	return letters ? pack_letter_constant<node>(type, name)
+		: tau::get(tau::bf, tau::build_variable(name, type));
+}
+
 /// The functions of a formula over one algebra, for the translation.
 template <NodeType node>
 struct function_symbols {
@@ -233,8 +241,7 @@ struct translation : Symbols {
 	/// An omitted argument of an element is its own letter.
 	tid at_letters(vid v, std::vector<tid> args = {}) {
 		while (args.size() < g.vars[v].arity)
-			args.push_back(g.cst(C.add(pack_letter_constant<node>(C.type,
-				"x" + std::to_string(args.size() + 1)))));
+			args.push_back(g.cst(C.add(argument<node>(C.type, args.size() + 1, true))));
 		return g.app(v, std::move(args));
 	}
 	tid read_term(tref t) {
@@ -807,8 +814,7 @@ tref join_by_letters(size_t type, const trefs& cs) {
 	std::vector<cid> v;
 	for (tref c : cs) v.push_back(C.add(c));
 	for (size_t i = 1; v.size() > 1; ++i) {
-		const cid x = C.add(pack_letter_constant<node>(type,
-			"x" + std::to_string(i))), nx = C.complement(x);
+		const cid x = C.add(argument<node>(type, i, true)), nx = C.complement(x);
 		std::vector<cid> w;
 		for (size_t a = 0; a < v.size(); a += 2) w.push_back(v[a] == v[a + 1]
 			? v[a] : C.join(C.meet(nx, v[a]), C.meet(x, v[a + 1])));
@@ -826,9 +832,7 @@ tref at_point(size_t type, tref c, size_t k, bool letters, Bit bit) {
 	for (size_t i = 0; i < k; ++i) {
 		const std::optional<bool> b = bit(i);
 		if (!b) continue;
-		const auto name = "x" + std::to_string(i + 1);
-		tref x = letters ? pack_letter_constant<node>(type, name)
-			: tau::get(tau::bf, tau::build_variable(name, type));
+		tref x = argument<node>(type, i + 1, letters);
 		c = tau::build_bf_and(c, *b ? x : tau::build_bf_neg(x));
 	}
 	return c;
@@ -1074,8 +1078,7 @@ void close_functions(const asked_functions<node>& asked,
 			};
 			tref value = sample(0);
 			for (size_t i = 1; i < f.samples.size(); ++i) {
-				tref x = tau::get(tau::bf, tau::build_variable(
-					"x" + std::to_string(i), type));
+				tref x = detail::argument<node>(type, i);
 				tref a = sample(i);
 				value = f.dual ? tau::build_bf_or(value, tau::build_bf_and(x, a))
 					: tau::build_bf_and(value, tau::build_bf_or(x, a));
@@ -1086,9 +1089,8 @@ void close_functions(const asked_functions<node>& asked,
 		auto& cs = coefficients[f.f];
 		for (const auto& [p, c] : f.coefficients) {
 			tref v = take(c);
-			if (f.letters) v = pack_constant_at_letters<node>(
-				tau::get(f.f).get_ba_type(), v, std::vector<bool>(f.arity));
-			cs.emplace(p, v);
+			cs.emplace(p, f.letters ? pack_constant_at_letters<node>(
+				tau::get(f.f).get_ba_type(), v, std::vector<bool>(f.arity)) : v);
 		}
 	}
 	for (const auto& s : asked.splits) {
@@ -1101,9 +1103,7 @@ void close_functions(const asked_functions<node>& asked,
 		}
 		detail::coefficient_map cs;
 		std::map<std::vector<bool>, trefs> columns;
-		for (point a(static_cast<size_t>(std::bit_width(s.parts.size()) - 1)); a;
-			++a)
-		{
+		for (point a(size_t(std::bit_width(s.parts.size()) - 1)); a; ++a) {
 			auto it = coefficients.find(s.parts[a.index]);
 			if (it == coefficients.end()) continue;
 			for (const auto& [p, c] : it->second) {
@@ -1148,9 +1148,7 @@ tref put_functions(const asked_functions<node>& asked,
 			}
 			subtree_map<node, tref> at;
 			for (size_t i = 1; i < args.size(); ++i)
-				at.emplace(tau::get(tau::bf, tau::build_variable(
-					"x" + std::to_string(i), type)),
-					tau::trim_right_sibling(args[i]));
+				at.emplace(detail::argument<node>(type, i), tau::trim_right_sibling(args[i]));
 			return rewriter::replace<node>(value, at);
 		});
 	}
@@ -1167,8 +1165,7 @@ void name_arguments(const asked_functions<node>& asked,
 		if (it == solution.end()) return;
 		const size_t type = tau::get(f).get_ba_type();
 		trefs xs;
-		for (size_t i = 1; i <= arguments; ++i) xs.push_back(tau::get(tau::bf,
-			tau::build_variable("x" + std::to_string(i), type)));
+		for (size_t i = 1; i <= arguments; ++i) xs.push_back(detail::argument<node>(type, i));
 		tref value = it->second;
 		solution.erase(it);
 		// written like the head of a definition, which is a call
