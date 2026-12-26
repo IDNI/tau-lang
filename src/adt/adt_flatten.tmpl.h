@@ -212,14 +212,18 @@ struct adt_resolution {
 			adt_member_name(flat_name, m.path), m.base_type, bind || !is_bound);
 	}
 
-	std::string shown(const adt_field& m) const {
+	// The member at the place i, for a message and as a term. Each side of an
+	// equation is asked for its own: the member of one says nothing of the other.
+	std::string shown(size_t i) const {
+		const adt_field& m = members[i];
 		return m.term ? truncate_for_message(tau::get(m.term).to_str())
 			: adt_member_name(flat_name, m.path);
 	}
 
-	tref term(adt_field m, bool bind = false) const {
-		if (m.term) return m.term;
+	tref term(size_t i, bool bind = false) const {
 		if (broadcast) return broadcast;
+		const adt_field& m = members[i];
+		if (m.term) return m.term;
 		return tau::get(tau::bf, constant
 			? tau::get(tau::get(constant).get_type(), m.base_type)
 			: variable(m, bind));
@@ -643,8 +647,9 @@ result<adt_resolution<node>> adt_resolve_term(tref content,
 				reg, scopes, ctx));
 			if (part.constant_type)
 				part.take_members(reg.members(part.constant_type));
-			for (const auto& m : part.members)
-				term.members.push_back({ {}, m.base_type, part.term(m) });
+			for (size_t i = 0; i < part.members.size(); ++i)
+				term.members.push_back({ {}, part.members[i].base_type,
+					part.term(i) });
 			if (!part.members.empty()) continue;
 			TAU_TRY(tref one, adt_flatten_rewrite<node>(c, reg, scopes, ctx));
 			term.members.push_back({ {}, nullptr, one });
@@ -664,10 +669,10 @@ result<adt_resolution<node>> adt_resolve_term(tref content,
 			+ std::to_string(f.arguments) + " argument(s), but is applied to "
 			+ std::to_string(given), {{label::value,
 				truncate_for_message(tau::get(content).to_str())}});
-	for (const auto& m : f.members) {
-		parts.front() = tau::build_sym(f.shown(m));
+	for (size_t i = 0; i < f.members.size(); ++i) {
+		parts.front() = tau::build_sym(f.shown(i));
 		trefs one{ tau::get(tau::ref, parts) };
-		if (!f.is_bound) one.push_back(f.variable(m, true));
+		if (!f.is_bound) one.push_back(f.variable(f.members[i], true));
 		term.members.push_back({ {}, nullptr,
 			tau::get(tau::bf, tau::get(tau::bf_ref, one)) });
 	}
@@ -798,10 +803,11 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 				 {label::value, adt_flatten_describe<node>(content)}});
 
 		changed = true;
-		for (auto m : arg.members) {
+		for (size_t j = 0; j < arg.members.size(); ++j) {
+			const adt_field& m = arg.members[j];
 			if (formals)
 				(*formals)[i].push_back({ { m.path.begin(), m.path.end() }, m.base_type });
-			new_args.push_back(tau::get(tau::ref_arg, arg.term(m, head_style)));
+			new_args.push_back(tau::get(tau::ref_arg, arg.term(j, head_style)));
 		}
 	}
 	if (any_tuple && misplaced)
@@ -1000,7 +1006,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 				&& !std::ranges::equal(lhs.path, rhs.path)
 				? "tuple equality or inequality members have different paths"
 				: "tuple equality or inequality members differ in type",
-			{{label::name, a.shown(lhs)}, {label::value, b.shown(rhs)}});
+			{{label::name, a.shown(i)}, {label::value, b.shown(i)}});
 	}
 
 	for (auto* side : { &a, &b }) {
@@ -1018,8 +1024,10 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 	}
 
 	tref combined = nullptr;
-	for (auto m : a.members.empty() ? b.members : a.members) {
-		tref current = atom(a.term(m), b.term(m));
+	// a side without members is a broadcast 0 or 1
+	const size_t places = std::max(a.members.size(), b.members.size());
+	for (i = 0; i < places; ++i) {
+		tref current = atom(a.term(i), b.term(i));
 		combined = !combined ? current : eq ? tau::build_wff_and(combined, current)
 			: tau::build_wff_or(combined, current);
 	}
@@ -1189,14 +1197,17 @@ result<tref> adt_flatten_rewrite_subst_group(tref n,
 			b.broadcast = with;
 		else if (a.head && b.plain_variable()
 			&& tau::get(value).children_size() == 1)
+		{
 			b.flat_name = adt_flatten_head_str<node>(b.head);
+			b.members = a.members;
+		}
 		else return refuse("a tuple is replaced member by member: "
 			"replace it by 0, 1 or a variable of its type");
 
 		changed = true;
-		for (auto m : a.members) {
-			out.push_back(a.term(m, true));
-			out.push_back(b.term(m, true));
+		for (size_t j = 0; j < a.members.size(); ++j) {
+			out.push_back(a.term(j, true));
+			out.push_back(b.term(j, true));
 		}
 	}
 	return r.with_value(changed ? tau::get_typed(t.get_type(), out, t.get_ba_type()) : n);
