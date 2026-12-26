@@ -837,7 +837,6 @@ struct printer : tau_parser_nonterminals {
 	// and GCC takes no member of such a type.
 	std::vector<int> hl_path;
 	size_t depth = 0;
-	char last_written_char = 0;
 	bool type_printed = false;
 	// Cast operands infer their own types. Other independent scopes are
 	// atoms, exact operands and arguments without a definition to type them.
@@ -1236,14 +1235,15 @@ struct printer : tau_parser_nonterminals {
 	static constexpr std::string_view fallback_word = "fallback";
 	static constexpr size_t suffix_size = std::max(fallback_word.size(),
 		print_syntax::longest(infix_words));
-	static constexpr size_t head_size = std::max(print_syntax::longest(prefix_words),
+	// One byte past a prefix distinguishes a whole word from a clipped head.
+	static constexpr size_t prefix_size = print_syntax::longest(prefix_words);
+	static constexpr size_t head_size = std::max(prefix_size + 1,
 		print_syntax::longest(print_syntax::expression_commands));
 	std::string last_text;
 	std::bitset<suffix_size + 1> formula_ends;
 	size_t call_end = 0;
 	// A formula can begin with a temporal prefix even without a space.
 	// Keep enough of its start to recognise one across product factors.
-	size_t since_wff = 0;
 	std::string since_wff_head;
 	int_t bound_var_id_offset = 0;
 	// Reserve free names before assigning b<id + offset>. Saturation can
@@ -1472,7 +1472,6 @@ struct printer : tau_parser_nonterminals {
 
 	void emit(std::string_view str) {
 		if (str.empty()) return;
-		last_written_char = str.back();
 		written += str.size();
 		formula_ends <<= str.size();
 		if (str.size() >= suffix_size)
@@ -1482,7 +1481,6 @@ struct printer : tau_parser_nonterminals {
 				last_text.erase(0, last_text.size() + str.size() - suffix_size);
 			last_text += str;
 		}
-		since_wff += str.size();
 		if (since_wff_head.size() < head_size)
 			since_wff_head += str.substr(0, head_size - since_wff_head.size());
 #ifdef PRETTY_PRINTER_LOGGING_ENABLED
@@ -1595,7 +1593,7 @@ struct printer : tau_parser_nonterminals {
 	// the text already ends in a formula, as in F Up(x). After F alone the sign
 	// that follows the call goes with the rest: F S (p(x) U x = 0).
 	bool splits_name(const tau& t, const context& pos) {
-		if (t.is(bf) && since_wff) return false;
+		if (t.is(bf) && !since_wff_head.empty()) return false;
 		const auto h = leading_name(t);
 		return splits(h.name, prefix_words, h.call)
 			|| (formula_ends[0] && splits(h.name,
@@ -1625,12 +1623,9 @@ struct printer : tau_parser_nonterminals {
 	// A fallback can take all the text that follows the call. Even first
 	// and last can start a term. A temporal sign between two formulas can
 	// extend it just as a term operator can (first U x = 0).
-	static bool open_fallback(const tau& t, size_t pnt, level following) {
-		const auto op = print_syntax::of(pnt);
-		if (op.binding == level::none
-			|| op.binding == level::delimited || !t.has_child()
-			|| !(t[0].is(bf_ref) || t[0].is(wff_ref))
-			|| !t[0].has_child()) return false;
+	static bool open_fallback(const tau& t, production op, level following) {
+		if (op.binding == level::none || op.binding == level::delimited
+			|| !(t[0].is(bf_ref) || t[0].is(wff_ref)) || !t[0].has_child()) return false;
 		for (tref ch : t[0][0].children()) {
 			const auto& fb = get(ch);
 			if (!fb.is(fp_fallback)) continue;
@@ -1802,7 +1797,7 @@ struct printer : tau_parser_nonterminals {
 		const bool cast = off_text && nt == bf && arith_frames.back().cast_to;
 		const size_t op = cast ? size_t{ bf_cast } : size_t{ t.first_tree().get_type() };
 		const size_t index = path[path.size() - 2].child;
-		const auto inner = print_syntax::of(op);
+		const auto inner = print_syntax::of(op), outer = print_syntax::of(pnt);
 		if (nt == wff) {
 			// F alone is false. A temporal sign after a comparison
 			// can be its last factor instead.
@@ -1815,12 +1810,11 @@ struct printer : tau_parser_nonterminals {
 			|| (syntax.comma && inner.quantifier()
 				&& t[0].children_size() == 2 && t[0][1].child_is(op))
 			|| (inner.term() && inner.quantifier() && split_quantifier(t[0], syntax))
-			|| open_fallback(t, pnt, syntax.following)
+			|| open_fallback(t, outer, syntax.following)
 			// A conditional groups to the right. A type at the end
 			// of the then branch can take in its separating colon.
 			|| (pnt == wff_conditional && ((index == 0
 				&& op == wff_conditional) || (index == 1 && ends_in_type(ref)))));
-		const auto outer = print_syntax::of(pnt);
 		syntax.continued = !pos.wrapped && op == pnt && inner.quantifier();
 		if (outer.quantifier()) {
 			// Only the immediate body can continue the binder list.
@@ -1835,7 +1829,7 @@ struct printer : tau_parser_nonterminals {
 			syntax.left = syntax.right = 0;
 			syntax.comma = false;
 		}
-		if (nt == wff) since_wff = 0, since_wff_head.clear();
+		if (nt == wff) since_wff_head.clear();
 		if (cast) {
 			cast_target(arith_frames.back().cast_to, true);
 			++in_cast;
@@ -2090,19 +2084,15 @@ struct printer : tau_parser_nonterminals {
 	}
 
 	void separate_factors(tref left, const tau& p, const context& syntax) {
-		const auto& t = get(left);
-		if (!pretty_printer_charvar) {
-			out("&");
-			return;
-		}
+		if (!pretty_printer_charvar) return out("&");
 		// bf_and and bf_and_nosep meet at the last factor of
 		// the left side and the first factor of the right side.
-		tref end = left, start = p[1].get();
-		while (get(end).child_is(bf_and)) end = get(end)[0][1].get();
-		while (get(start).child_is(bf_and)) start = get(start)[0][0].get();
+		tref end = left, start = p.second();
+		while (get(end).child_is(bf_and)) end = get(end)[0].second();
+		while (get(start).child_is(bf_and)) start = get(start)[0].first();
 		const auto& l = get(end);
-		const bool bit_alone = get(start).child_is(bf_t)
-			|| get(start).child_is(bf_f);
+		const bool call = l.child_is(bf_ref);
+		const bool bit_alone = get(start).child_is(bf_t) || get(start).child_is(bf_f);
 		// A complement follows its operand, so look through it
 		// until a parenthesis or the first token.
 		bool wrapped_next = wrap(get(start)[0].get_type(), bf_and);
@@ -2115,10 +2105,10 @@ struct printer : tau_parser_nonterminals {
 			start = inner.get();
 		}
 		const auto& r = get(start);
-		const bool after_name = declared_names_detail::in_word(last_written_char);
+		const char last_char = last_text.empty() ? 0 : last_text.back();
+		const bool after_name = declared_names_detail::in_word(last_char);
 		const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
-		const bool stream = r.child_is(variable) && r[0].has_child()
-			&& r[0][0].is(io_var);
+		const bool stream = r.child_is(variable) && r[0].child_is(io_var);
 		const bool after_member = after_name && l.child_is(variable) && has_member(l[0]);
 		const auto h = leading_name(r);
 		const auto next = h.name;
@@ -2127,12 +2117,10 @@ struct printer : tau_parser_nonterminals {
 		auto infix = [&] {
 			if (!syntax.right && !h.call) return false;
 			const bool last = !h.call && !stream && syntax.right
-				&& syntax.following == level::temporal && start == p[1].get();
-			if ((syntax.left || l.child_is(bf_ref))
-				&& splits(next, syntax.candidates(l.child_is(bf_ref), h.call),
+				&& syntax.following == level::temporal && start == p.second();
+			return ((syntax.left || call) && splits(next, syntax.candidates(call, h.call),
 					last || h.operand(syntax.right)))
-					return true;
-			return ends_infix(syntax, h.call || stream ? std::string_view{} : next, last, h.call);
+				|| ends_infix(syntax, h.call || stream ? std::string_view{} : next, last, h.call);
 		};
 		// a f:B(x) without a separator would apply (a f:B) to x.
 		if (l.child_is(bf_cast) || r.child_is(bf_cast)
@@ -2140,15 +2128,15 @@ struct printer : tau_parser_nonterminals {
 				&& needs_function_type(second_order::applied_variable<node>(
 					r[0].first())))
 			|| infix()
-			|| (since_wff == since_wff_head.size()
+			|| (since_wff_head.size() <= prefix_size
 				&& std::ranges::any_of(prefix_words, [&](auto word) {
 					return since_wff_head == word || print_syntax::joins_word(
 						since_wff_head, next, word);
 				})))
 				out("&");
 		else if (type_printed || (type_end && type_end == written)
-			|| isdigit(static_cast<unsigned char>(last_written_char))
-			|| t.child_is(tau::ba_constant)
+			|| isdigit(static_cast<unsigned char>(last_char))
+			|| get(left).child_is(ba_constant)
 			|| bit_alone || (after_member && !wrapped_next)
 			|| (after_name && (stream || bit
 				|| r.child_is(bf_min) || r.child_is(bf_max)
@@ -2158,17 +2146,15 @@ struct printer : tau_parser_nonterminals {
 			// fallback after a reference. In either case keep &.
 			const bool keyword = (pretty_printer_read_back_types
 				&& written == since_wff_head.size()
-				&& std::ranges::find(print_syntax::expression_commands,
-					since_wff_head) != std::end(print_syntax::expression_commands))
-				|| last_text.ends_with("ex")
-				|| last_text.ends_with("all")
+				&& std::ranges::contains(print_syntax::expression_commands, since_wff_head))
+				|| last_text.ends_with("ex") || last_text.ends_with("all")
 				|| (call_end && written == call_end + fallback_word.size()
 					&& last_text.ends_with(fallback_word));
 			out(keyword ? "&" : " ");
-		} else if (wrapped_next && last_written_char != '\'')
+		} else if (wrapped_next && last_char != '\'')
 			out("&"); // no complement is the name of a call
-		if (last_written_char != '&') {
-			if (l.child_is(bf_ref)) call_end = written;
+		if (!last_text.ends_with('&')) {
+			if (call) call_end = written;
 			if (syntax.left || call_end == written)
 				formula_ends.set(0);
 		}
