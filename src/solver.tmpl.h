@@ -1896,6 +1896,19 @@ static tref specialize_fixed_block_parameters(tref fm,
 	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
 }
 
+// A variable absent on a path takes the endpoint used in comparisons.
+// Captures are existential and never coordinates of the answer.
+template <NodeType node>
+void fill_free_coordinates(solution<node>& s, const trefs& vars, bool maximum) {
+	using tau = tree<node>;
+	for (tref v : vars) {
+		if (!tau::get(v).is(tau::variable)) continue;
+		tref b = tau::get(tau::bf, v);
+		if (!s.contains(b))
+			s.emplace(b, pack_order_end<node>(find_ba_type<node>(b), maximum));
+	}
+}
+
 // The formula @p form whose blocks read the uninterpreted constants
 // @p parameters, which solve_form found.
 template <NodeType node>
@@ -2032,12 +2045,7 @@ result<solution<node>> solve_parameter_form(tref form,
 	// A product extreme must attain both the extreme parameter tuple and
 	// the extreme of its fiber. Decide whether a model in another fiber
 	// violates even one coordinate of that sole possible candidate.
-	for (tref v : ordinary) {
-		tref b = tau::get(tau::bf, v);
-		if (model.contains(b)) continue;
-		size_t type = find_ba_type<node>(b);
-		model.emplace(b, pack_order_end<node>(type, maximum));
-	}
+	fill_free_coordinates<node>(model, ordinary, maximum);
 	trefs bounds;
 	for (const auto& [v, value] : model)
 		bounds.push_back(maximum ? tau::build_bf_lteq(v, value)
@@ -2756,8 +2764,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		return !type || type == untyped_type_id<node>()
 			|| pack_type_is_non_aba_omcat<node>(type);
 	};
+	const bool maximum = options.mode == solver_mode::maximum;
 	auto no_extreme_of = [&](tref var, const trefs& free_vars) {
-		const bool maximum = options.mode == solver_mode::maximum;
 		std::string said = std::string(maximum
 			? messages::no_greatest_solution : messages::no_least_solution)
 			+ ": nothing bounds the variable";
@@ -2808,8 +2816,41 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			: "general")
 		<< " mode, path by path, the normalized formula: " << LOG_FM(form);
 	const trefs free_vars = options.mode == general ? trefs{} : get_free_vars<node>(form);
+	std::optional<solution<node>> extreme;
+	auto covers = [&](const solution<node>& a, const solution<node>& b) {
+		return maximum ? solution_below<node>(b, a, options.mode)
+			: solution_below<node>(a, b, options.mode);
+	};
+	// Replace only on strict improvement. A mixed path keeps its own
+	// candidate for the bounds check, a single path can give it up.
+	auto improves = [&](const solution<node>& cand, const trefs* lex = nullptr) -> result<bool> {
+		result<bool> r;
+		if (!extreme) return r.with_value(true);
+		if (lex && !lex->empty()) {
+			use_hooks_guard<node> hooks_on(true);
+			for (tref v : *lex) {
+				tref var = tau::get(tau::bf, v);
+				tref a = solution_coordinate<node>(cand, var, options.mode);
+				tref b = solution_coordinate<node>(*extreme, var, options.mode);
+				if (tau::subtree_equals(a, b)) continue;
+				TAU_TRY(tref equal, normalize_non_temp<node>(tau::build_bf_eq(a, b)));
+				if (tau::get(equal).equals_T()) continue;
+				tref comparison = options.mode == solver_mode::minimum
+					? tau::build_bf_lt(a, b) : tau::build_bf_gt(a, b);
+				TAU_TRY(tref better, normalize_non_temp<node>(comparison));
+				if (tau::get(better).equals_T()) return r.with_value(true);
+				if (!tau::get(equal).equals_F() || !tau::get(better).equals_F())
+					return r.with_error(code::solver_error, messages::bv_extreme_undecided);
+				break;
+			}
+			return r.with_value(false);
+		}
+		TAU_TRY(bool better, covers(cand, *extreme));
+		if (!better) return r.with_value(false);
+		TAU_TRY(bool tied, covers(*extreme, cand));
+		return r.with_value(!tied);
+	};
 	if (options.mode != general) {
-		const bool maximum = options.mode == solver_mode::maximum;
 		std::set<std::string> present;
 		for (tref v : free_vars) present.insert(variable_key<node>(v));
 		for (tref v : options.asked_points) {
@@ -3053,20 +3094,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			// a part of a path with solutions only gave up looking for
 			// its extreme: then no answer below proves there is none
 			bool gave_up = false;
-			std::optional<solution<node>> best;
-			auto keep = [&](const solution<node>& cand) -> result<void> {
-				result<void> r;
-				if (!best) { best = cand; return r.with_value(); }
-				const solution<node>* lo = maximum ? &best.value() : &cand;
-				const solution<node>* hi = maximum ? &cand : &best.value();
-				TAU_TRY(bool lo_below, solution_below<node>(*lo, *hi,
-					options.mode));
-				if (!lo_below) return r.with_value();
-				TAU_TRY(bool hi_below, solution_below<node>(*hi, *lo,
-					options.mode));
-				if (!hi_below) best = cand;
-				return r.with_value();
-			};
 			for (auto& pc : split_paths) {
 				live_path lp{ pc.path, {}, kind::value, {}, nullptr };
 				if (pc.untyped) {
@@ -3149,7 +3176,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 					lp.k = kind::lacking, lp.why = path_lacking;
 					if (!lacking) lacking = path_lacking;
 				} else {
-					TAU_TRY_VOID(keep(lp.cand));
+					TAU_TRY(bool better, improves(lp.cand));
+					if (better) extreme = lp.cand;
 				}
 				live.push_back(std::move(lp));
 			}
@@ -3163,7 +3191,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 					: (gave_up ? messages::no_minimum_found
 						: messages::no_least_solution)) + why);
 			};
-			if (!best) {
+			if (!extreme) {
 				if (open) return std::move(*open);
 				if (lacking)
 					return no_extreme(*no_extreme_reason(lacking->report()));
@@ -3174,14 +3202,14 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			// mode, as solution_below compares it.
 			for (tref v : coords) {
 				tref b = tau::get(tau::bf, v);
-				if (best->contains(b) || point_coordinate(v)) continue;
+				if (extreme->contains(b) || point_coordinate(v)) continue;
 				const size_t t = find_ba_type<node>(v);
-				best->emplace(b, pack_order_end<node>(t, maximum));
+				extreme->emplace(b, pack_order_end<node>(t, maximum));
 			}
 			// the bounds the candidate sets, by group and in all
 			std::map<std::string, trefs> bounds;
 			trefs all_bounds;
-			for (const auto& [v, value] : *best) {
+			for (const auto& [v, value] : *extreme) {
 				tref bound = maximum ? tau::build_bf_lteq(v, value)
 					: tau::build_bf_lteq(value, v);
 				bounds[root(type_key(find_ba_type<node>(v)))]
@@ -3224,12 +3252,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				// and then every part is asked.
 				bool bounded = false;
 				if (lp.k == kind::value) {
-					const solution<node>* lo = maximum ? &lp.cand
-						: &best.value();
-					const solution<node>* hi = maximum ? &best.value()
-						: &lp.cand;
-					TAU_TRY(bool below, solution_below<node>(*lo, *hi,
-						options.mode));
+					TAU_TRY(bool below, covers(*extreme, lp.cand));
 					bounded = below;
 				}
 				for (const auto& gr : groups) {
@@ -3261,7 +3284,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				: ": a solution is not above the only candidate");
 			if (uncertain) return std::move(*uncertain);
 			if (whole_extreme) *whole_extreme = true;
-			return r.with_assert_check_value(std::move(*best));
+			return r.with_assert_check_value(std::move(*extreme));
 		}
 		// Over one type (or one group), the formula without the variables
 		// it no longer has is solved, and they take the extreme value of
@@ -3303,7 +3326,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		{
 			auto whole = pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars[0]), form,
-				options.mode == solver_mode::maximum, order);
+				maximum, order);
 			// A whole formula the theory solver does not decide (one it
 			// does not read, a question it leaves open) leaves the path
 			// search below, which certifies its own answer.
@@ -3314,50 +3337,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
-	std::optional<solution<node>> extreme;
-	// `cand` replaces `extreme` only when strictly better, so the kept
-	// solution has no strictly better one among those seen: any that was
-	// better than it would also have been better than every solution it
-	// replaced.
-	auto keep_extreme = [&](solution<node>&& cand) -> result<void> {
-		result<void> r;
-		// An absent variable is free on this path. Keep the very endpoint
-		// used to compare it with a solution on another path.
-		for (tref v : free_vars) {
-			if (!tau::get(v).is(tau::variable)) continue;
-			tref b = tau::get(tau::bf, v);
-			if (!cand.contains(b))
-				cand.emplace(b, solution_coordinate<node>(cand, b, options.mode));
-		}
-		if (!extreme) { extreme = std::move(cand); return r.with_value(); }
-		if (!order.empty()) {
-			use_hooks_guard<node> hooks_on(true);
-			for (tref v : order) {
-				tref var = tau::get(tau::bf, v);
-				tref a = solution_coordinate<node>(cand, var, options.mode);
-				tref b = solution_coordinate<node>(*extreme, var, options.mode);
-				if (tau::subtree_equals(a, b)) continue;
-				TAU_TRY(tref equal, normalize_non_temp<node>(tau::build_bf_eq(a, b)));
-				if (tau::get(equal).equals_T()) continue;
-				tref comparison = options.mode == solver_mode::minimum
-					? tau::build_bf_lt(a, b) : tau::build_bf_gt(a, b);
-				TAU_TRY(tref better, normalize_non_temp<node>(comparison));
-				if (tau::get(better).equals_T()) extreme = std::move(cand);
-				else if (!tau::get(equal).equals_F() || !tau::get(better).equals_F())
-					return r.with_error(code::solver_error, messages::bv_extreme_undecided);
-				break;
-			}
-			return r.with_value();
-		}
-		const auto& [lo, hi] = options.mode == solver_mode::minimum
-			? std::pair{ &cand, &extreme.value() }
-			: std::pair{ &extreme.value(), &cand };
-		TAU_TRY(bool lo_below, solution_below<node>(*lo, *hi, options.mode));
-		if (!lo_below) return r.with_value();
-		TAU_TRY(bool hi_below, solution_below<node>(*hi, *lo, options.mode));
-		if (!hi_below) extreme = std::move(cand);
-		return r.with_value();
-	};
 	// A path the point solver of a non-aba type cannot decide (a named
 	// point) does not stop the search: another path may have a model.
 	// Its error is the answer only when no path has one.
@@ -3481,7 +3460,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				tref value = pack_type_is_non_aba_omcat<node>(type)
 					? pack_zero_constant<node>(type) : nullptr;
 				if (!value) value = options.mode == general ? tau::_1(type)
-					: pack_order_end<node>(type, options.mode == maximum);
+					: pack_order_end<node>(type, maximum);
 				clause_solution.emplace(fv, value);
 			}
 			a = rewriter::replace<node>(a, clause_solution);
@@ -3493,7 +3472,9 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		if (options.mode == solver_mode::general)
 			return r.with_assert_check_value(
 				std::move(clause_solution));
-		TAU_TRY_VOID(keep_extreme(std::move(clause_solution)));
+		fill_free_coordinates<node>(clause_solution, free_vars, maximum);
+		TAU_TRY(bool better, improves(clause_solution, &order));
+		if (better) extreme = std::move(clause_solution);
 	}
 	if (extreme) {
 		LOG_DEBUG << "Extreme solution over all paths: "
@@ -3531,14 +3512,7 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 	subtree_map<node, tref> values;
 	for (const auto& [v, m] : cand)
 		if (tau::get(v).child_is(tau::variable)) values.emplace(v, m);
-	for (tref fv : get_free_vars<node>(form)) {
-		if (!tau::get(fv).is(tau::variable)) continue;
-		tref v = tau::get(tau::bf, fv);
-		if (values.contains(v)) continue;
-		const size_t type = find_ba_type<node>(v);
-		values.emplace(v, pack_order_end<node>(type,
-			mode == solver_mode::maximum));
-	}
+	fill_free_coordinates<node>(values, get_free_vars<node>(form), mode == maximum);
 	if (values.empty()) return nullptr;
 	trefs bounds, differs;
 	for (const auto& [v, m] : values) {
@@ -3590,8 +3564,7 @@ result<solution<node>> solve_plain_form(tref form, solver_options options) {
 		|| whole_extreme)
 		return first;
 	result<solution<node>> r;
-	solution<node> cand = first.value();
-	r.merge(std::move(first));
+	TAU_TRY(auto cand, std::move(first));
 	solver_options any = options;
 	any.mode = solver_mode::general;
 	auto beyond_in_order = [&](const solution<node>& s) {
