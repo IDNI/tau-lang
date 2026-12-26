@@ -1283,16 +1283,10 @@ where the whole formula goes first and gives it no strategy, it plays the
 parts, if each has a data-game strategy.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
-of its clause, the deepest lookback the clause reads: the part gets the
-tautology `x[t-k] = x[t-k]` on one of its streams. In `run`, a part without
+of its clause, the deepest lookback `k` the clause reads: one that reads less
+far back becomes `[t < k] || ...`. In `run`, a part without
 a temporal game operator, or without an output, joins another part, since the
 data game plays only parts that have both.
-
-A conjunct that reads the step in a time constraint and no stream at a
-relative step has no stream for that tautology: beside a conjunct that
-reads `t-1`, `[t >= 1]` holds from the start of the clause on, and as a part
-of its own it would fail at step 0. Such a conjunction is decided, and run,
-whole.
 
 An update of such a run revises only the parts that share an output with
 it. The other parts keep their strategies and their states. `run` plays
@@ -7289,15 +7283,14 @@ reserved: a name that merely starts with one, such as `Ok`, `Gate` or
 stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
-definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
-and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
+definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`.
+`realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the
 same error, before any verdict. Each reads its input in full and as written: the
 main formula and every definition given with it, called or not, before
 simplification could fold the name away. A definition entered in the REPL is
-refused when it is entered. A name Tau gives its own streams, such as the
-`o__warmup` of a warm-up it keeps, is never the user's: the input is checked
-once, before Tau adds any.
+refused when it is entered. A name Tau gives its own streams is never the
+user's: the input is checked once, before Tau adds any.
 
 # **Command line interface**
 

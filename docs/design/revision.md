@@ -358,8 +358,7 @@ answer does not depend on how a part is kept, and the
 steps and the updates pay nothing for it but the kept texts. To record at each update which rule
 hides which would be cheaper to read, and would answer for rules only. A statement or a part with a
 goal is compared along whole traces instead, and gets no condition. A goal that reads ahead starts
-later than it is written; it shows with a time constraint in place of the hidden stream that marks
-this (`without_warm_up_marker`): `sometimes o1[t+1] = 1` as `F (o1[t] = 1 && [t >= 1])`. A warning at every update was
+later than it is written, and shows with the time constraint that says so: `sometimes o1[t+1] = 1` as `F (o1[t] = 1 && [t >= 1])`. A warning at every update was
 left out: an update that replaces an older one is the normal case.
 
 ## Time in an update
