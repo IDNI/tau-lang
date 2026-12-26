@@ -578,12 +578,12 @@ add_repl_test(start_at_zero-history_derived_infinite_refused
 	"o5\\[t-1\\](:tau)? at step 0 is a read before step 0" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
 # The question is about the result F. F alone has no model, while
-# F || o2[t] = 0 holds on the all-zero trace.
+# F || (always o2[t] = 0) holds on the all-zero trace.
 add_repl_test(start_at_zero-history_folded_to_f
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat %1"
 	"%1: F[\r\n].*%[12]: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
 add_repl_test(start_at_zero-history_folded_to_f_inside_formula
-	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat (%1) || o2[t] = 0"
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat (%1) || (always o2[t] = 0)"
 	"%1: F[\r\n].*%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
 add_repl_test(start_at_zero-history_decided_verdict_decided
 	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
