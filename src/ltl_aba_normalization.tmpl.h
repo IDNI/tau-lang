@@ -2312,13 +2312,6 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	// reindexing to schedule its lookbacks. A finite trace may end within
 	// the delay, so only the prefix comparison gets a next operator.
 	if (ltl_finite_decision) return r.with_value(out);
-	// A game played from the values of a run asks each clause from its first
-	// step on, also one that looks back (ltl_skeleton_without_warm_up). A
-	// clause delayed here speaks at that step of one before the game, where a
-	// comparison read through the held copies is false. So it carries its
-	// start, `always ([t < k] || ...)`.
-	if (ltl_skeleton_without_warm_up)
-		out = delay_plain_always_alone<node>(out);
 	return shift_forward_references<node>(out);
 }
 
@@ -2366,9 +2359,7 @@ static tref time_step_as_read(int_t back) {
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
 // (j==k_max) or x[t-(k_max-j)] on the tree, giving C', guarded by
-// G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
-// clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
-// has no effect before its clause starts.
+// G(minterm(k_max) -> C'). C' holds the instances of C at every step.
 // A relativized atom identical to an existing one, natural or produced by
 // an earlier conjunct, merges into it: one prop per relativized atom, free
 // outside the steps whose guards name it.
@@ -2389,7 +2380,6 @@ static tref time_step_as_read(int_t back) {
 template <NodeType node>
 result<std::string> apply_step_counter_encoding(
     const std::vector<tref>& hoist_conjuncts,
-    const std::vector<int_t>& hoist_starts,
     const trefs& latch_atoms,
     std::vector<std::pair<tref, std::string>>& latched,
     std::vector<std::pair<tref, std::string>>& atoms,
@@ -2603,11 +2593,10 @@ result<std::string> apply_step_counter_encoding(
 			return "1";
 		}
 	};
-	// C holds at every step its clause asks, from @p start on (it sits
-	// under G, or is a bare clause), and its positional atoms are fixed, so
-	// only its time constraints vary: each kind is constant past its
-	// numeral, so the steps from start up to the largest numeral and the
-	// one after it cover every step.
+	// C holds at every step (it sits under G, or is a bare clause), and
+	// its positional atoms are fixed, so only its time constraints vary:
+	// each kind is constant past its numeral, so the steps up to the
+	// largest numeral and the one after it cover every step.
 	// The guard is asked at step km, where the counter equals km and the
 	// positional atoms are read. Over finite traces the instance of step s
 	// binds exactly the traces that have step s: the guard is appended to
@@ -2618,8 +2607,8 @@ result<std::string> apply_step_counter_encoding(
 	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
 	// asked its step-1 instance of a trace the system ends at step 0. A
 	// value of a step past the end is read as on every trace.
-	auto guard_skel = [&](tref C, int_t km, int_t start,
-		std::string& before) -> result<std::string>
+	auto guard_skel = [&](tref C, int_t km, std::string& before)
+		-> result<std::string>
 	{
 		result<std::string> rr;
 		int_t last = -1;
@@ -2641,17 +2630,13 @@ result<std::string> apply_step_counter_encoding(
 		// instance is left out (`[t > 1000]` would nest a quadratic number
 		// of X otherwise)
 		std::set<std::string> seen;
-		for (ctn_step = std::min(start, last + 1); ctn_step <= last + 1;
-			++ctn_step)
-		{
+		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
 			poll_limits();
 			std::string s = build_guard_skel(C);
 			if (ltl_finite_decision) {
 				// an instance that always holds binds nothing
 				if (s == "1" || !seen.insert(s).second) continue;
-				// with no time constraint the one instance is step 0's;
-				// the one past the numerals is first asked at start
-				const int_t at = last < 0 ? 0 : std::max(ctn_step, start);
+				const int_t at = ctn_step;
 				if (at < km) {
 					before += " & G((" + minterm(at) + ") -> ("
 						+ std::string(ltl_alive_prop) + " -> "
@@ -2744,8 +2729,7 @@ result<std::string> apply_step_counter_encoding(
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
 		std::string before;
-		TAU_TRY(std::string guarded, guard_skel(C, km, hoist_starts[c],
-			before));
+		TAU_TRY(std::string guarded, guard_skel(C, km, before));
 		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 
@@ -3894,13 +3878,9 @@ static tref separate_once_under_always(tref body) {
 
 // One bottom-up pass of the identities over @p fm. @p at_start holds while
 // no temporal operator stands above @p fm, where a formula is read at step
-// 0 alone. @p always_at_start holds when an `always` there is asked from
-// step 0 too (rewrite_past_over_future); like @p at_start it is dropped
-// below a temporal operator.
+// 0 alone.
 template <NodeType node>
-tref rewrite_past_over_future_rec(tref fm, bool at_start,
-	bool always_at_start)
-{
+tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.is(tau::wff) || !t.has_child()) return fm;
@@ -3921,8 +3901,7 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
 		tref nc = tau::get(c).is(tau::wff)
-			? rewrite_past_over_future_rec<node>(c, at_start && boolean,
-				always_at_start && boolean)
+			? rewrite_past_over_future_rec<node>(c, at_start && boolean)
 			: c;
 		if (nc != c) changed = true;
 		kids.push_back(nc);
@@ -3938,27 +3917,17 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
-		// The identities below drop φ. A clause starts at the deepest
-		// lookback it reads (README "Lookback initialization"), so a φ
-		// that reads further back than ψ keeps its operator.
-		if (body_max_lookback<node>(oop.first())
-			> body_max_lookback<node>(psi)) return out;
 		// φ S ψ ≡ ψ for persistent ψ: j = t witnesses ψ@t, and a witness
 		// j <= t gives ψ@t. φ T ψ ≡ ψ for antipersistent ψ: j = t demands
 		// ψ@t, and ψ@t gives ψ at every j <= t. O and H are the cases
 		// φ = T.
 		if (nt == tau::wff_since ? is_persistent<node>(psi)
 			: is_antipersistent<node>(psi)) return psi;
-		// at step 0 both are ψ@0: there is no step before it. A bare `O ψ`
-		// of the always part is asked first at the deepest lookback k, where
-		// it still sees ψ at the steps before k, so with k > 0 it is no
-		// clause `ψ` read at step 0 (`O(a U b)` with `o2[0] = 0` pinned and
-		// `i1[t-1]` read: realizable, the clause `a U b` at 0 is not).
-		if (at_start && always_at_start && is_read_at_one_step<node>(psi))
-			return psi;
+		// at step 0 both are ψ@0: there is no step before it
+		if (at_start && is_read_at_one_step<node>(psi)) return psi;
 		return out;
 	}
-	if (nt == tau::wff_always && at_start && always_at_start) {
+	if (nt == tau::wff_always && at_start) {
 		tref body = oop.first();
 		if (tref sep = separate_once_under_always<node>(body)) return sep;
 		// G(c1 && c2) is G c1 && G c2
@@ -3968,8 +3937,7 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start,
 		bool any = false;
 		for (size_t i = 0; i < bt[0].children_size(); ++i) {
 			tref g = tau::build_wff_always(bt[0].child(i));
-			tref s = rewrite_past_over_future_rec<node>(g, true,
-				always_at_start);
+			tref s = rewrite_past_over_future_rec<node>(g, true);
 			if (s != g) any = true;
 			parts.push_back(s);
 		}
@@ -3978,102 +3946,13 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	return out;
 }
 
-// The step the always part of @p fm starts at: the deepest lookback of its
-// top-level conjuncts but the sometimes, until, release and weak until
-// ones, each of which is a clause of its own (README "Lookback
-// initialization"). The identities of rewrite_past_over_future that hold
-// at step 0 alone apply where no temporal operator stands above them,
-// that is, in this part.
-template <NodeType node>
-static int_t always_part_start(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_parenthesis))
-		return always_part_start<node>(t[0].first());
-	if (t.child_is(tau::wff_and)) {
-		int_t k = 0;
-		for (size_t i = 0; i < t[0].children_size(); ++i)
-			k = std::max(k, always_part_start<node>(t[0].child(i)));
-		return k;
-	}
-	if (t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
-		|| t.child_is(tau::wff_release)
-		|| t.child_is(tau::wff_weak_until)) return 0;
-	return body_max_lookback<node>(fm);
-}
-
-// @p fm with each top-level conjunct `φ S ψ` or `φ T ψ` whose operands read
-// the future, negated or not, asked at step @p k: `G([t = k] -> c)`. Such a
-// conjunct belongs to the always part (always_part_start), which starts at
-// its deepest lookback k, and sees the steps before k there. Left at the
-// root, the skeleton reads it as a clause of its own, at step 0:
-// `always o1[t] = i1[t-1] && o2[0] = 0 && o3[0] = 0 && O(o3 U o2)` was
-// unrealizable, though `O(o3 U o2)` asked at step 1 is met by o2[1] = 1.
-template <NodeType node>
-tref ask_root_past_at_step(tref fm, int_t k) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_parenthesis)) {
-		tref in = t[0].first();
-		tref out = ask_root_past_at_step<node>(in, k);
-		return out == in ? fm : out;
-	}
-	if (t.child_is(tau::wff_and)) {
-		trefs kids;
-		bool changed = false;
-		for (size_t i = 0; i < t[0].children_size(); ++i) {
-			tref c = t[0].child(i);
-			kids.push_back(ask_root_past_at_step<node>(c, k));
-			if (kids.back() != c) changed = true;
-		}
-		return changed ? tau::get(tau::wff,
-			tau::get(tau::wff_and, kids.data(), kids.size())) : fm;
-	}
-	tref p = fm;
-	while (tau::get(p).child_is(tau::wff_neg)
-		|| tau::get(p).child_is(tau::wff_parenthesis))
-			p = tau::get(p)[0].first();
-	const auto& pt = tau::get(p);
-	if (!(pt.child_is(tau::wff_since) || pt.child_is(tau::wff_trigger))
-		|| !past_operands_read_future<node>(pt[0])) return fm;
-	tref at_k = tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
-		tau::get_num(static_cast<uint64_t>(k)));
-	return tau::build_wff_always(tau::build_wff_imply(at_k, fm));
-}
-
-/** @internal @copydoc root_past_over_future_at_always_start @endinternal */
-template <NodeType node>
-tref root_past_over_future_at_always_start(tref fm) {
-	if (!has_past_operators<node>(fm)) return fm;
-	const int_t k = always_part_start<node>(fm);
-	return k > 0 ? ask_root_past_at_step<node>(fm, k) : fm;
-}
-
 /** @internal @copydoc rewrite_past_over_future @endinternal */
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start) {
 	if (!has_past_operators<node>(fm)) return fm;
-	// The identities for `always` at the root read it from step 0: a past
-	// operator under it sees every step from 0 on, and so does the `W` or
-	// the `G` that replaces it only when asked at 0. The always statements
-	// of a formula, with its bare conjuncts, start together at the deepest
-	// lookback k they read (README "Lookback initialization"), while `O ψ`
-	// there still sees the steps before k, so `G(β || O ψ)` asked from k is
-	// no `β W ψ` asked at k: `realizable G(([t >= 1] && i1[t-1] = 1) ||
-	// O(F [t = 0]))` became F. Such a formula keeps its `always`, for the
-	// past testers. A top-level sometimes, until, release or weak until is
-	// a clause of its own, whose lookback does not move that start. The
-	// written lookback decides, before an identity drops one.
-	const int_t k = at_start ? always_part_start<node>(fm) : 0;
-	// A revision reads its lookbacks from the steps the run played, so its
-	// always part starts at its own step.
-	if (k > 0 && !ltl_past_from_start_time)
-		fm = ask_root_past_at_step<node>(fm, k);
-	const bool always_at_start = at_start && k == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {
-		tref next = rewrite_past_over_future_rec<node>(fm, at_start,
-			always_at_start);
+		tref next = rewrite_past_over_future_rec<node>(fm, at_start);
 		if (next == fm || !has_past_operators<node>(next)) return next;
 		fm = next;
 	}

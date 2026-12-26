@@ -282,6 +282,11 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		}
 		return "{ " + ss.str() + " }" + type_name.value();
 	};
+	// @p s asked at the steps whose reads exist, as the atoms of spec are
+	auto from_first_read = [](tref s) {
+		const int_t k = zero_lookback<node>(s);
+		return k ? statement_from<node>(s, k, [](tref x) { return x; }) : s;
+	};
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
@@ -291,8 +296,9 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// i2[t] of i1[t] / i2[t] is 0 on some trace, whatever a
 		// controller does.
 		const auto hit = ask([&] {
-			return sat(inputs_as_outputs<node>(tau::build_wff_and(
-				spec, tau::build_wff_sometimes(c.hit)))); });
+			return sat(inputs_as_outputs<node>(tau::build_wff_and(spec,
+				from_first_read(tau::build_wff_sometimes(c.hit)))),
+				true); });
 		// undecided: the operation may be reached
 		if (!hit) {
 			r.warning("overflow: " + c.what + ", and whether a run of the "
@@ -307,7 +313,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			// forced: no controller keeps that step away
 			const auto avoided = ask([&] {
 				return realizable(tau::build_wff_and(spec,
-					tau::build_wff_always(tau::build_wff_neg(c.hit)))); });
+					from_first_read(tau::build_wff_always(
+						tau::build_wff_neg(c.hit)))), true); });
 			who = !avoided
 				? "; whether a controller can avoid it could not be "
 					"decided" + because()

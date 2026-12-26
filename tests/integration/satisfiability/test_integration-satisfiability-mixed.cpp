@@ -35,7 +35,7 @@ TEST_SUITE("Mixed Boolean algebras specs") {
 		CHECK(sat_or_fail("(always (o1[t]:bv[4] = o1[t-1] && o2[t] = o2[t-1])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))."));
 	}
 	TEST_CASE("mixing always and sometimes: unsat") {
-		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0))."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes ([t > 0] && (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0)))."));
 	}
 }
 

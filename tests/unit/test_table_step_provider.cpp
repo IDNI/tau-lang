@@ -505,7 +505,8 @@ TEST_SUITE("table_step_provider") {
 	{
 		const size_t steps = 6;
 		std::string spec =
-			"(always o2[t] = o1[t-1]) && (sometimes o1[t-2] = 1).";
+			"(always ([t > 0] -> o2[t] = o1[t-1])) "
+			"&& (sometimes ([t > 1] && o1[t-2] = 1)).";
 		io_context<node_t> ctx;
 		auto o1 = std::make_shared<vector_output_stream>();
 		auto o2 = std::make_shared<vector_output_stream>();
@@ -536,7 +537,8 @@ TEST_SUITE("table_step_provider") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const char* spec =
-			"(always o2[t] = i1[t-1]) && (sometimes o2[t-2] = 1).";
+			"(always ([t > 0] -> o2[t] = i1[t-1])) "
+			"&& (sometimes ([t > 1] && o2[t-2] = 1)).";
 		strings i1_vals = { "T.", "F.", "T.", "T.", "F.", "T.", "F." };
 		io_context<node_t> ctx;
 		auto o2 = std::make_shared<vector_output_stream>();
@@ -595,7 +597,8 @@ TEST_SUITE("table_step_provider") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const char* spec =
-			"(always o2[t] = i1[t-1]) && (sometimes o2[t-2] = 1).";
+			"(always ([t > 0] -> o2[t] = i1[t-1])) "
+			"&& (sometimes ([t > 1] && o2[t-2] = 1)).";
 		const strings i1_vals = { "T.", "F.", "T.", "T.", "F.", "T.", "F." };
 		io_context<node_t> parse_ctx;
 		parse_ctx.add_output("o2", tau_type_id<node_t>(),

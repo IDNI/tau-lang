@@ -863,7 +863,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 	// A bv[3] counter the environment may reset, decided on the codes:
 	// its moves take more nodes than its regions. Its streams are i2 and
 	// o2, since the cases above type i1 and o1 as bv[1].
-	const char* counter = "G(i2[t]:bv[3] = o2[t-1]:bv[3] -> "
+	const char* counter = "G([t > 0] && i2[t]:bv[3] = o2[t-1]:bv[3] -> "
 		"o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && "
 		"G F(o2[t]:bv[3] = {0}:bv[3])";
 

@@ -80,19 +80,13 @@ namespace tau_ba_detail {
 //   around the constant at the width of the types, where `o1[t] + 1 = 0` has a
 //   solution that it has not under bv-widening; its atoms were widened before,
 //   those of the constant were not.
-// - The game of a revision without a warm-up (ltl_skeleton_without_warm_up),
-//   which goes on from the values played. A constant is asked from its start.
 // - The number of undecided parts a formula may have (undecided_parts_below).
 template <typename node>
 struct own_question_scope {
 	pack_outside_own_width_scopes<node> widths;
-	const bool without_warm_up
-		= std::exchange(ltl_skeleton_without_warm_up, false);
 	const undecided_parts_scope any_parts{
 		std::numeric_limits<size_t>::max() };
 	own_question_scope() {}
-	~own_question_scope() {
-		ltl_skeleton_without_warm_up = without_warm_up; }
 	own_question_scope(const own_question_scope&) = delete;
 	own_question_scope& operator=(const own_question_scope&) = delete;
 };
@@ -368,11 +362,11 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 // Whether the literal @p x looks back (`x[t-k]`) and asks something only at steps
 // its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`, typed in
 // place or in the body of a definition the literal calls. As a
-// specification it is met by every program, since a clause starts at its deepest
-// lookback. As an update it reads the steps of the run before it, and asks o1 at
-// the step it takes effect at. So such a value is read by its normalization alone
-// too (read_with_run), or the update would be T and do nothing. An expression does
-// so when one of its literals does: that operand would be T, and with it a union.
+// specification it can be T, since no program plays a step before step 0. As an
+// update it reads the steps of the run before it, and asks o1 at the step it
+// takes effect at. So such a value is read by its normalization alone too
+// (read_with_run), or the update would be T and do nothing. An expression does so
+// when one of its literals does: that operand would be T, and with it a union.
 template <typename... BAs>
 static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
@@ -823,81 +817,6 @@ auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 
 namespace tau_ba_detail {
 
-// Whether @p m reads a stream at a relative offset. Mains that read none
-// hold always parts that all start at step 0.
-template <typename node>
-static bool reads_relative_offset(tref m) {
-	using tau = tree<node>;
-	return m && tau::get(m).find_top([](tref n) {
-		const auto& x = tau::get(n);
-		return x.is(tau::shift) || x.is(tau::fwd_shift); });
-}
-
-/**
- * @internal
- * @brief @p x with the definitions it holds applied, when they read a stream
- * at a relative offset and leave no call in its formula; nothing otherwise.
- *
- * The start of an always part is read from its formula, and
- * `{ q(x) := o2[t-1] = x. always q(0) }:tau` shows no lookback behind the
- * call. Met as written with `{ always o1[t] = 0 }:tau`, its always part joined
- * the other one, which then started at step 1 and left o1[0] free.
- * @endinternal
- */
-template <typename... BAs>
-std::optional<tau_ba<BAs...>> with_own_lookbacks(
-	const tau_ba<BAs...>& x)
-{
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	if (x.term || x.nso_rr.rec_relations.empty() || !x.nso_rr.main)
-		return std::nullopt;
-	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
-	if (!applied.has_value()) {
-		note_pending_failure(std::move(applied));
-		return std::nullopt;
-	}
-	tref m = applied.value();
-	if (!reads_relative_offset<node>(m)
-		|| tau::get(m).find_top(is<node, tau::ref>)) return std::nullopt;
-	return marked_written_relative(tau_ba<BAs...>(tau::geth(m)),
-		x.written_relative);
-}
-
-/**
- * @internal
- * @brief The negation @p nnf of the main of a formula constant, in
- * negation normal form, with each always statement outside every temporal
- * operator written as a clause of its own, `φ W F`
- * (program_set_detail::always_as_own_clause).
- *
- * The normalized main holds one always part per clause, so the always
- * statements of the negation are the negations of its sometimes
- * statements, each of which starts at its own lookback. A decision would
- * merge them into one always part that starts at the deepest lookback
- * among them, and the steps before that start would go unasked: the
- * complement of `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau` would leave o1[0]
- * free, where the constant asks o1[0] = 0, and would not be disjoint from
- * it. As a clause of its own each keeps its start: `φ W F` is `always φ`
- * from its own deepest lookback. The negation of a merged always part is
- * one sometimes statement of the disjunction of the negated bodies, which
- * keeps the start of the part, and the negation of `φ W F` is `F !φ`
- * (to_nnf, `ψ R T = T`). Negations that read no stream at a relative
- * offset are left as they are.
- * @endinternal
- */
-template <typename node>
-static tref complement_own_starts(tref nnf) {
-	// over finite traces every statement starts at step 0
-	if (ltl_finite_routing() || !reads_relative_offset<node>(nnf)) return nnf;
-	tref own = program_set_detail::always_as_own_clause<node>(nnf);
-	if (own != nnf) {
-		LOG_DEBUG << "Complement with the start of each of its always "
-			"statements: " << LOG_FM(own);
-	}
-	return own;
-}
-
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -937,11 +856,10 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	tref t = tau_ba_detail::complement_term(*this);
 	if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 	// Beside it, the negation, pushed in at the end in order to keep
-	// normalized forms after double negation, with each always statement
-	// keeping its start (complement_own_starts): the main an input-free
+	// normalized forms after double negation: the main an input-free
 	// expression is decided by.
-	tref nmain = tau_ba_detail::complement_own_starts<node>(to_nnf<node>(
-		tau::build_wff_neg(tau_ba_detail::normalized_main_or_own(*this))));
+	tref nmain = to_nnf<node>(
+		tau::build_wff_neg(tau_ba_detail::normalized_main_or_own(*this)));
 	// The complement of a literal records the specification it negates
 	// (negates_realizable); the main identifies the literal only without
 	// rec relations.
@@ -996,18 +914,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	if (auto c = tau_ba_detail::written_constant(other))
 		return tau_ba_detail::marked_written_relative(
 			*c ? *this : other, written);
-	// each operand keeps its start, also behind a definition it holds
-	if (auto x = tau_ba_detail::with_own_lookbacks(*this))
-		return *x & other;
-	if (auto y = tau_ba_detail::with_own_lookbacks(other))
-		return *this & *y;
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The intersection of two sets of programs is the set of the
-	// conjunction of the specifications, but over infinite traces each
-	// operand keeps its own warm-up, which the one always part of the
-	// conjunction does not: an operand that is an expression, reads an input
-	// or calls a definition keeps the expression (program_set.h,
+	// conjunction of the specifications. An operand that is an expression
+	// has none, and one that reads an input or calls a definition is kept
+	// in the expression as it is written (program_set.h,
 	// with_calls_expanded).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
 	if (term || other.term || tau_ba_detail::holds_call(*this)
@@ -1101,10 +1013,9 @@ requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
-	// Two that are one element have no difference, and that is seen here: written
-	// out as `(x & y') | (x' & y)`, as below, it is a question about all runs of
-	// both, and inside a run (read_with_run), with the start of each statement, it
-	// need not normalize to F. A step compares a program as it was typed with the
+	// Two that are one element have no difference, and that is seen here: as an
+	// expression it is a question about all runs of both, and inside a run
+	// (read_with_run) it need not normalize to F. A step compares a program as it was typed with the
 	// value it committed for an output, its normal form.
 	// As in operator&.
 	if (run_update || other.run_update) {
@@ -1136,20 +1047,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	}
 	// The symmetric difference of sets holds a complement and a union: the
 	// expression is the element, like theirs (program_set.h). Beside it,
-	// the main an input-free expression is decided by: of operands that
-	// read back, that of `(x & y') | (x' & y)`, whose
-	// complements keep the start of each always statement
-	// (complement_own_starts), where the decision of the
-	// exclusive or would push the negations in itself and merge the
-	// negated sometimes statements of an operand into one always part.
-	if (tau_ba_detail::reads_relative_offset<node>(lhs)
-		|| tau_ba_detail::reads_relative_offset<node>(rhs))
-	{
-		auto expanded = (*this & ~other) | (~*this & other);
-		return tau_ba_detail::marked_written_relative(tau_ba<BAs...>(
-			expanded.nso_rr.rec_relations,
-			tau_ba_detail::element_main(expanded), t), written);
-	}
+	// the main an input-free expression is decided by.
 	use_hooks_guard<node> hooks_off(false);
 	rewriter::rules nrec_relations =
 		tau_ba_detail::merge_rules_by_name<BAs...>(*this, other, lhs, rhs);
@@ -1867,7 +1765,7 @@ bool expression_calls(const tau_ba<BAs...>& x) {
 
 // The expression @p x with the calls of its literals expanded, joined again by
 // the operations. They read the formula of a literal: whether it has a
-// temporal operator, where its always parts start, and which streams it reads.
+// temporal operator, how far back it reads, and which streams it reads.
 // A call shows none of it.
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2359,8 +2257,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
 	// A literal holds every program exactly when its specification is
 	// valid over traces: a program can produce any one trace, and one that
-	// breaks the specification is outside. The validity of the main
-	// (is_tau_impl pins the warm-ups the formula is written with) is the
+	// breaks the specification is outside. The validity of the main is the
 	// test, and no realizability of the negation of the formula, which
 	// answers another question (`always (i1[t] = 0 || o1[t] = 1)` has an
 	// unrealizable negation and is not valid).
@@ -2385,8 +2282,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			TAU_TRY(tref started,
 				constant_at_step_zero<node>(normalized));
 			// A conjunction holds on every trace exactly when each of its
-			// parts does. Asked as one, its negation is one disjunction,
-			// whose clauses can start later than the parts do.
+			// parts does.
 			std::optional<report> undecided;
 			for (tref part : get_cnf_wff_clauses<node>(started))
 			{
@@ -2625,8 +2521,7 @@ struct own_types_scope {
 // (decide_realizable):
 // - the input at the current step, `i[t]`: a strategy that wins whatever
 //   value the environment gives at each step wins for every value held
-//   over the whole trace. It adds no lookback, so each clause keeps its
-//   start. Outside every temporal operator, where a part is read at step 0
+//   over the whole trace. Outside every temporal operator, where a part is read at step 0
 //   only (`o1[0] = c`), it is the input at step 0.
 // - the input at step 0, `i[0]`: a strategy that wins for every value the
 //   environment gives at step 0 is, restricted to one value, a strategy

@@ -112,9 +112,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	// the decision
 	mix(ltl_finite_routing() ? 1 : 0);
 	mix(ltl_compositional_param);
-	// a revision's game without warm-up decides other formulas than the
-	// same skeleton with it
-	mix(ltl_skeleton_without_warm_up ? 1 : 0);
 	return seed;
 }
 
@@ -466,15 +463,13 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
  * @param fm The formula, as written.
  * @param start_time The step the formula is asked from. Its time constraints
  * and fixed steps count from step 0 all the same.
- * @param warm_up Steps after @p start_time from which the always statements
- * among the top-level conjuncts are asked, when they read less far back.
  * @param output Whether the verdict is one the user asked for, which tells
  * the strategies asked for beside it (`ltl-export-strategy`, `ltl-witness`).
  * @return The verdict, or `not_taken`.
  */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time, int_t warm_up = 0, bool output = true);
+	int_t start_time, bool output = true);
 
 /**
  * @brief The realizability of @p fm from step 0 as the direct fixpoint route
@@ -702,43 +697,24 @@ result<bool> decide_realizability(tref fm, int_t start_time, bool output);
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @param at_start Whether @p fm is read from step 0, which lets the root
- * identities apply. They apply only when the always part of @p fm reads no
- * lookback, so that its always statements start at step 0 too. Otherwise
- * a top-level `S` or `T` over a future operand is asked where the always
- * part starts (root_past_over_future_at_always_start), outside a revision.
+ * identities apply.
  * @return The rewritten formula, @p fm itself when no identity applies.
  */
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start);
 
 /**
- * @brief @p fm with each top-level conjunct `φ S ψ` or `φ T ψ` whose operands
- * read the future, negated or not, asked at the step k its always part
- * starts at (README "Lookback initialization"), as `G([t = k] -> c)`: the
- * conjunct belongs to that part and sees the steps before k. @p fm itself
- * when the part starts at step 0 or no conjunct has that shape.
- * @tparam node Tree node type.
- * @param fm Formula read from step 0.
- */
-template <NodeType node>
-tref root_past_over_future_at_always_start(tref fm);
-
-/**
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *
- * A clause is a top-level conjunct. The always clauses form one always
- * part, which starts at the deepest lookback k of any of them (README
- * "Lookback initialization"). An always clause is split conjunct by
+ * A clause is a top-level conjunct. An always clause is split conjunct by
  * conjunct, also below a time constraint (`[t > 0] -> (A && B)`), each
- * conjunct under an always of its own, which says `[t < k] ||` where the
- * conjunct reads less far back, so it starts with the always part. Every
- * piece joins the part of its outputs; inputs join no parts.
+ * conjunct under an always of its own. Every piece joins the part of its
+ * outputs; inputs join no parts.
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
- * definition, or reads a relative step outside a temporal operator, or a time
- * constraint there beside an always part that starts later than step 0.
+ * definition, or reads a relative step outside a temporal operator.
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
@@ -777,7 +753,8 @@ trefs ltl_played_parts(tref fm);
  * @return The different copies, or none when g is 0 or 1, or when @p fm has
  * another temporal operator than `always` (or `!` of `sometimes`), a value that
  * all steps share (a constant chosen beforehand, a call), a comparison that
- * joins a fixed step and a relative one, or fixed steps of two copies.
+ * joins a fixed step and a relative one, a comparison of steps before step 0 alone
+ * that no time constraint excludes, or fixed steps of two copies.
  */
 template <NodeType node>
 trefs ltl_copies_over_time(tref fm);

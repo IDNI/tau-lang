@@ -25,7 +25,7 @@ namespace {
 struct own_session { definitions_scope<node_t> session; };
 
 // The formula `realizable` and `sat` give the route for @p spec: read as
-// written, its warm-ups kept, its definitions applied and its top-level
+// written, its definitions applied and its top-level
 // always statements merged.
 tref prepared(const char* spec) {
 	// a stream keeps its type for the session, and a case may read two texts
@@ -45,29 +45,25 @@ tref prepared(const char* spec) {
 		flatten_always_conjuncts<node_t>(fm));
 }
 
-fixpoint_verdict verdict(const char* spec, int_t start_time = 0,
-	int_t warm_up = 0)
-{
-	auto v = fixpoint_route_realizable<node_t>(prepared(spec), start_time,
-		warm_up);
+fixpoint_verdict verdict(const char* spec, int_t start_time = 0) {
+	auto v = fixpoint_route_realizable<node_t>(prepared(spec), start_time);
 	REQUIRE(v.has_value());
 	return v.value();
 }
 
-bool wins(const char* spec, int_t start_time = 0, int_t warm_up = 0) {
-	const fixpoint_verdict v = verdict(spec, start_time, warm_up);
+bool wins(const char* spec, int_t start_time = 0) {
+	const fixpoint_verdict v = verdict(spec, start_time);
 	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
 	const bool won = v == fixpoint_verdict::realizable;
 	// exactly one of the system and the environment wins
-	if (start_time == 0 && warm_up == 0) {
+	if (start_time == 0) {
 		namespace fr = fixpoint_route_detail;
 		const tref fm = prepared(spec);
-		const bool finite = ltl_finite_routing();
-		const tref opposite = finite
+		const tref opposite = ltl_finite_routing()
 			? fr::environment_specification_over_finite_traces<node_t>(fm)
 			: fr::environment_specification<node_t>(fm);
-		const auto other = fr::play_environment<node_t>(opposite, finite,
-			nullptr, false);
+		const infinite_traces_scope infinite;
+		const auto other = fr::play<node_t>(opposite, 0, nullptr, false);
 		REQUIRE(other.has_value());
 		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
 			: fixpoint_verdict::realizable), spec);
@@ -539,25 +535,6 @@ TEST_SUITE("fixpoint route: a later start") {
 		CHECK(!wins("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 3));
 	}
 
-	TEST_CASE_FIXTURE(own_session, "the always statements start at the warm-up") {
-		const char* fixed = "(always o1[t]:sbf = 0) && o1[3] = 1"
-			" && (always sometimes o2[t]:sbf = 1).";
-		CHECK(!wins(fixed, 3));
-		CHECK(wins(fixed, 3, 1));
-		CHECK(!wins(fixed, 2, 1));
-		// not the ones under a disjunction
-		CHECK(!wins("((always o1[t]:sbf = 0)"
-			" || (always o1[t] = i1[t]:sbf)) && o1[0] = 1.", 0, 1));
-		// a past operator sees the steps before the warm-up
-		const char* seen = "always ((once o1[t]:sbf = 1) && o1[t] = 0).";
-		CHECK(!wins(seen));
-		CHECK(wins(seen, 0, 1));
-		// a held copy reads its fixed step before the warm-up
-		const char* held = "(always sometimes o1[t]:sbf = i1[1]:sbf)"
-			" && (always sometimes o1[t] = 1).";
-		CHECK(wins(held, 0, 3));
-	}
-
 	// The Tau fixpoints decide the same formulas without the route.
 	TEST_CASE_FIXTURE(own_session, "the verdicts of the safety pipeline") {
 		struct route_scope {
@@ -576,29 +553,27 @@ TEST_SUITE("fixpoint route: a later start") {
 				" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1)." })
 		{
 			tref fm = prepared(spec);
-			for (int_t start : { 0, 3, 4, 5, 6 })
-				for (int_t warm_up : { 0, 1, 2 }) {
-					CAPTURE(spec);
-					CAPTURE(start);
-					CAPTURE(warm_up);
-					ltl_fixpoint_route_param = true;
-					auto direct = is_tau_formula_sat<node_t>(fm,
-						start, false, warm_up);
-					ltl_fixpoint_route_param = false;
-					auto fixpoints = is_tau_formula_sat<node_t>(fm,
-						start, false, warm_up);
-					REQUIRE(direct.has_value());
-					REQUIRE(fixpoints.has_value());
-					CHECK(direct.value() == fixpoints.value());
-				}
+			for (int_t start : { 0, 3, 4, 5, 6 }) {
+				CAPTURE(spec);
+				CAPTURE(start);
+				ltl_fixpoint_route_param = true;
+				auto direct = is_tau_formula_sat<node_t>(fm, start,
+					false);
+				ltl_fixpoint_route_param = false;
+				auto fixpoints = is_tau_formula_sat<node_t>(fm, start,
+					false);
+				REQUIRE(direct.has_value());
+				REQUIRE(fixpoints.has_value());
+				CHECK(direct.value() == fixpoints.value());
+			}
 		}
 	}
 }
 
-TEST_SUITE("fixpoint route: the steps before a clause starts") {
+TEST_SUITE("fixpoint route: the steps before a time constraint") {
 
-	// The first clause starts at step 1. At step 1 it reads o2[0] = 1, so
-	// o1 = 1 has to hold at step 0 or 1.
+	// The first clause asks something from step 1 on. There it reads o2[0] = 1,
+	// so o1 = 1 has to hold at step 0 or 1.
 	TEST_CASE_FIXTURE(own_session, "a past operator sees them") {
 		auto wins_as_read = [](const char* spec) {
 			auto v = fixpoint_route_realizable<node_t>(spec_main(spec), 0);
@@ -607,8 +582,8 @@ TEST_SUITE("fixpoint route: the steps before a clause starts") {
 			return v.value() == fixpoint_verdict::realizable;
 		};
 		const std::string clause
-			= "(always (o2[t-1]:sbf = 0 || (once o1[t]:sbf = 1)))"
-				" && o2[0] = 1 && ";
+			= "(always ([t > 0] -> (o2[t-1]:sbf = 0"
+				" || (once o1[t]:sbf = 1)))) && o2[0] = 1 && ";
 		CHECK(wins_as_read((clause + "o1[0] = 1 && o1[1] = 0.").c_str()));
 		CHECK(wins_as_read((clause + "o1[0] = 0 && o1[1] = 1.").c_str()));
 		CHECK(!wins_as_read((clause + "o1[0] = 0 && o1[1] = 0.").c_str()));
@@ -1074,7 +1049,7 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 		auto at_once = [](const std::string& spec, size_t work) {
 			const size_t saved = std::exchange(ltl_route_verdict_work, work);
 			bool more = false;
-			auto g = fr::game_of<node_t>(prepared(spec.c_str()), 0, 0, false,
+			auto g = fr::game_of<node_t>(prepared(spec.c_str()), 0, false,
 				[&](const fr::game<node_t>&, size_t) {
 					more = true;
 					return std::optional<bool>();

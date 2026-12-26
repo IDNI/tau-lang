@@ -1065,21 +1065,10 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 	}
 }
 
-// The always part of the update clause the revision is for starts at the
-// clause's deepest lookback, and a revision that holds a nested temporal
-// operator asks its checks from there, as the factored path does: on the
-// safety route (an always clause with the update, no until in it) and in the
-// game alike. The spec and the update below read no lookback themselves, so
-// only the warm-up the revision is given moves the start of the always
-// clause; an update that reads back starts it later without any warm-up.
-TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
-
-	static tref warm_revision(tref s, tref u, const int_t warm_up) {
-		auto rr = pointwise_revision_temporal<node_t>(s, u, 0, warm_up);
-		REQUIRE(rr.has_value());
-		REQUIRE(rr.value() != nullptr);
-		return rr.value();
-	}
+// An update that fixes a step leaves an always statement whose time constraint
+// starts it later as it is, on the safety route and in the game alike. One that is
+// asked at the fixed step gives way.
+TEST_SUITE("[PWR-W: a fixed step and the start of an always statement]") {
 
 	// Whether @p clause is one of the top-level conjuncts of @p fm. A
 	// conjunct with a right sibling in @p fm is another node than the clause
@@ -1091,59 +1080,33 @@ TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 			return tau::subtree_equals(c, clause); });
 	}
 
-	// The update's fixed read o1[0] lies before the step the always part
-	// is played from, so the always clause does not conflict with it and
-	// the whole spec is kept. The checks that hold the until clause go to
-	// the game: one that started the always clause at step 0 there would
-	// refute every conjunction of both clauses with the update, and the
-	// fallback would drop the until.
-	TEST_CASE("[PWR-W-01] a fixed read below the warm-up keeps the whole "
-			"spec" * doctest::skip(!ltlsynt_available())) {
-		tref s = spec_main("(always o1[t] = 1) "
-			"&& ((o2[t] = 0) until (o2[t] = 1)).");
+	// `G b && (o2[t] = 0) U (o2[t] = 1)` revised by `o1[0] = 0`
+	static tref revised(const char* b) {
+		tref s = spec_main(("(always " + std::string(b)
+			+ ") && ((o2[t] = 0) until (o2[t] = 1)).").c_str());
 		tref u = spec_main("o1[0] = 0.");
-		tref a = spec_main("always o1[t] = 1.");
-		tref c = spec_main("(o2[t] = 0) until (o2[t] = 1).");
 		REQUIRE(s != nullptr);
 		REQUIRE(u != nullptr);
-		REQUIRE(a != nullptr);
-		REQUIRE(c != nullptr);
-		tref res = warm_revision(s, u, 2);
-		CHECK(has_top_conjunct(res, a));
-		CHECK(has_top_conjunct(res, c));
+		auto rr = pointwise_revision_temporal<node_t>(s, u, 0);
+		REQUIRE(rr.has_value());
+		REQUIRE(rr.value() != nullptr);
+		CHECK(is_realizable(rr.value()));
+		return rr.value();
 	}
 
-	// Control: without a warm-up the same read at step 0 conflicts with
-	// the always clause, so no result holds it next to the update.
-	TEST_CASE("[PWR-W-02] without a warm-up the same read conflicts and "
-			"is revised" * doctest::skip(!ltlsynt_available())) {
-		tref s = spec_main("(always o1[t] = 1) "
-			"&& ((o2[t] = 0) until (o2[t] = 1)).");
-		tref u = spec_main("o1[0] = 0.");
-		tref a = spec_main("always o1[t] = 1.");
-		REQUIRE(s != nullptr);
-		REQUIRE(u != nullptr);
-		REQUIRE(a != nullptr);
-		tref res = warm_revision(s, u, 0);
-		CHECK(res != build_wff_and<node_t>(s, u));
-		CHECK_FALSE(has_top_conjunct(res, a));
-		CHECK(is_realizable(res));
-	}
-
-	// The game route of is_tau_formula_sat asks the always statements from
-	// the warm-up, as the safety route does; without one the fixed read
-	// conflicts at step 0.
-	TEST_CASE("[PWR-W-03] the game asks the always clause from the warm-up"
+	TEST_CASE("[PWR-W-01] a statement that starts after the fixed step is kept"
 			* doctest::skip(!ltlsynt_available())) {
-		tref fm = spec_main("(always o1[t] = 1) && o1[0] = 0 "
-			"&& ((o2[t] = 0) until (o2[t] = 1)).");
-		REQUIRE(fm != nullptr);
-		auto warm = is_tau_formula_sat<node_t>(fm, 0, false, 2);
-		REQUIRE(warm.has_value());
-		CHECK(warm.value());
-		auto cold = is_tau_formula_sat<node_t>(fm, 0, false, 0);
-		REQUIRE(cold.has_value());
-		CHECK_FALSE(cold.value());
+		tref res = revised("([t > 1] -> o1[t] = 1)");
+		CHECK(has_top_conjunct(res,
+			spec_main("always ([t > 1] -> o1[t] = 1).")));
+		CHECK(has_top_conjunct(res,
+			spec_main("(o2[t] = 0) until (o2[t] = 1).")));
+	}
+
+	TEST_CASE("[PWR-W-02] a statement asked at the fixed step is revised"
+			* doctest::skip(!ltlsynt_available())) {
+		CHECK_FALSE(has_top_conjunct(revised("o1[t] = 1"),
+			spec_main("always o1[t] = 1.")));
 	}
 }
 

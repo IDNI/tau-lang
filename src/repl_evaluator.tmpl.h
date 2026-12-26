@@ -1734,7 +1734,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			const tref written = cmd_before_shift_ ? cmd_before_shift_ : cmd_as_written_;
 			open_read_bounds<node> bounds;
 			TAU_TRY_VOID(bounds.bind(arg, written));
-			TAU_TRY_VOID(bounds.check(arg, written));
+			TAU_TRY_VOID(bounds.check());
 			value = get_spec_as_written(bounds.weak, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			if (!value) return r.with_value(false);
@@ -1865,8 +1865,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			for (size_t i = 0; i < n.predictions.size(); ++i)
 				out << "  " << n.predictions[i] << ": the prediction of "
 					<< c.inputs[i].first << " on the path that breaks "
-					<< tau::get(n.spec) << " (warm-up " << n.lookback
-					<< ")\n";
+					<< tau::get(n.spec) << "\n";
 		for (const auto& b : c.selectors)
 			out << "  " << b << ": the selector of a union, constant from "
 				"before step 0 (0 the first operand, else the second)\n";
@@ -1900,8 +1899,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 		std::stringstream explained;
 		bool table_filled = false;
 		// The trace explains the formula `realizable` decides, and the
-		// verdict is `realizable`'s own, so both commands read the same
-		// warm-ups and always part.
+		// verdict is `realizable`'s own.
 		auto explain_r = with_budget<node>([&] {
 			result<bool> r;
 			TAU_TRY(tref target,
@@ -2882,7 +2880,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// A refutation of the weakest or validity of the strongest already
 	// gives the same verdict for every choice.
 	if (res.value() == (kind == tau::sat_cmd || kind == tau::realizable_cmd)) {
-		auto agreement = bounds.check(arg, written);
+		auto agreement = bounds.check();
 		print_benchmarks(agreement);
 		if (agreement.has_error()) { fail(agreement); return nullptr; }
 	}
@@ -2897,7 +2895,7 @@ std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	if (reject_free_variables(n[1].get())) return {};
 	tref value = get_spec_as_written(n[1].get(), true);
 	if (!value || reject_unsupported_spec(value)) return {};
-	auto core = tau_api::unsat_core(value, true);
+	auto core = tau_api::unsat_core(value, true, true);
 	print_benchmarks(core);
 	if (!core.has_value()) { fail(core); return {}; }
 	print_warnings(core.report());
@@ -4541,26 +4539,26 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// formula checks
 	case tau::sat_cmd: result = verdict_cmd(command,
 		[](tref v) {
-			auto r = tau_api::sat(v);
+			auto r = tau_api::sat(v, true);
 			tau_api::add_sometimes_input_hint(v, r);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::valid(v); }); break;
+		[](tref v) { return tau_api::valid(v, true); }); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::unsat(v); }); break;
+		[](tref v) { return tau_api::unsat(v, true); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
 		[this](tref v) {
 			if (after_) return tau_api::realizable_after(after_->formula,
 				after_->played);
-			auto r = tau_api::realizable(v);
+			auto r = tau_api::realizable(v, true);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
 		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
 		[this](tref v) {
 			auto r = after_ ? tau_api::realizable_after(after_->formula,
-				after_->played) : tau_api::realizable(v);
+				after_->played) : tau_api::realizable(v, true);
 			if (!after_) tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();
 			return r;

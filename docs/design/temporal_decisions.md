@@ -346,7 +346,7 @@ on and the user may.
   road. A second one, by the normal form of the formula itself, wrote thousands of
   clauses for an equivalence of a few statements and did not end. The negation has to be the one a
   user would type: `!p || !q` for `!(p && q)`, each part asked from step 0 on. A clause
-  that begins with `!` is one clause with one start, its deepest lookback, and a
+  that begins with `!` is one clause, and a
   statement in it that a forward reference delays loses the literal that says from which
   step it is asked. So the start pass moves the negation in before it starts anything
   ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its
@@ -420,11 +420,9 @@ on and the user may.
 - Route 3 always plays from step 0. A decision that starts later (a revision) and
   has a time constraint or a fixed step still ahead must be answered by route 1 or
   2; route 3 would treat steps already played as open.
-- A formula parsed by itself through the API is started as it stands. `valid` of that
-  handle still decides `!(p && q)` as one clause; `valid` of the text does not.
 - The negation of a formula is not started where a part of it is false at step 0
   already and reads before step 0 at a later one, as that of
-  `sometimes ([t < 1] || o9[t-2] = 1)`. A formula out of the history, or a text given
+  `sometimes ([t < 1] || o9[t-2] = 1)`. A formula out of the history, or one given
   to `api::valid`, is then started as written, and `valid` decides `!(p && q)` as one
   clause: it can say T where another part fails at step 0 alone. Typed in the
   command, the formula is decided part by part.

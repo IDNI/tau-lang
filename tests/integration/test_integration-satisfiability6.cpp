@@ -166,24 +166,22 @@ TEST_SUITE("satisfiability public API") {
 			"(sometimes (i1[t] = 1 -> o2[t] = 1)).") );
 	}
 
-	// Each clause is enforced from its own deepest lookback (README
-	// "Lookback initialization"): an always part reading the past asks
-	// nothing at the first steps, where a sometimes part may hold.
-	TEST_CASE("is_tau_formula_sat: a sometimes may hold during the always warm-up") {
+	// A sometimes may hold at a step the time constraint of the always part leaves
+	// out.
+	TEST_CASE("is_tau_formula_sat: a sometimes may hold before the always part asks") {
 		auto sat = [](const char* spec) {
 			auto r = is_tau_formula_sat<node_t>(spec_or_fail(spec));
 			REQUIRE( r.has_value() );
 			return r.value();
 		};
-		CHECK( sat("(always (o2[t] = 0 && o1[t-1] = 1)) && "
+		CHECK( sat("(always ([t > 0] -> (o2[t] = 0 && o1[t-1] = 1))) && "
 			"(sometimes o2[t] = 1).") );
 		// the unbounded continuation of this always part reads only one
 		// step back, the always part as written two
-		CHECK( sat("(always ((i2[t] = o1[t-2] || o1[t-1] = 0) && "
-			"o1[t-1] = o1[t])) && (sometimes i1[t] != o1[t]).") );
-		// no warm-up left once the sometimes part reads as far back
-		CHECK( !sat("(always (o2[t] = 0 && o1[t-1] = 1)) && "
-			"(sometimes (o2[t] = 1 && o1[t-1] = 1)).") );
+		CHECK( sat("(always ([t > 1] -> ((i2[t] = o1[t-2] || o1[t-1] = 0) && "
+			"o1[t-1] = o1[t]))) && (sometimes i1[t] != o1[t]).") );
+		CHECK( !sat("(always ([t > 0] -> (o2[t] = 0 && o1[t-1] = 1))) && "
+			"(sometimes ([t > 0] && o2[t] = 1 && o1[t-1] = 1)).") );
 		CHECK( !sat("(always o2[t] = 0) && (sometimes o2[t] = 1).") );
 	}
 
@@ -918,7 +916,7 @@ TEST_SUITE("satisfiability helpers") {
 	}
 
 	// The always part forces o1[3] = 0, and the sometimes can only read
-	// o1[3] and later steps, so it cannot hold at start_time 3.
+	// o1[3] and later steps, so it cannot hold after start_time 3.
 	TEST_CASE("is_tau_formula_sat: a sometimes after a start_time reads the always part there") {
 		auto sat = [](const char* spec, int_t start_time) {
 			auto r = is_tau_formula_sat<node_t>(spec_or_fail(spec),
@@ -926,8 +924,10 @@ TEST_SUITE("satisfiability helpers") {
 			REQUIRE( r.has_value() );
 			return r.value();
 		};
-		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 0) );
-		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 3) );
+		CHECK( !sat("(always o1[t] = 0) && "
+			"(sometimes ([t > 0] && o1[t-1] = 1)).", 0) );
+		CHECK( !sat("(always o1[t] = 0) && "
+			"(sometimes ([t > 3] && o1[t-1] = 1)).", 3) );
 		// control: the sometimes reads another stream, which is free
 		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
 	}

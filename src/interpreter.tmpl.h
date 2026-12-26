@@ -10147,48 +10147,11 @@ result<typename interpreter<node>::update_plan>
 				unread)
 			: dg->prior_values(g, played, (int_t)time_point, unread);
 	};
-	// Whether the game @p g of the candidate @p fm, started from the values
-	// already played, could credit a running goal with a witness that reads a
-	// step before step 0: the game reads the @c depth steps before the
-	// revision step. A goal reads any step from there on, as the other
-	// statements do, also when an update brought it. A goal the candidate does
-	// not keep is counted too, which can only refuse. Beside a running
-	// specification that has no obligation nothing is refused. Beside one that
-	// has, an obligation that is no top-level sometimes statement, nor one a
-	// top-level disjunction offers, is not followed here: it refuses.
-	auto goal_reads_before_step_zero = [&](const data_game_strategy<node>& g,
-		tref fm)
-	{
-		if (running_goals().empty() && (tau::get(running).equals_T()
-			|| is_always_only<node>(running))) return false;
-		if (realizability_has_game_operators<node>(update)
-			|| sat_has_ltl_operators<node>(fm)) return true;
-		trefs cs;
-		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
-		size_t top = 0, all = 0;
-		for (tref c : cs) for (tref goal : get_dnf_wff_clauses<node>(c))
-			if (tau::get(goal).child_is(tau::wff_sometimes)) ++top;
-		for ([[maybe_unused]] tref n : tau::get(fm).select_all(
-			is_child<node, tau::wff_sometimes>)) ++all;
-		if (top != all) return true;
-		return !running_goals().empty()
-			&& (int_t)time_point < (int_t)g.depth;
-	};
 	// Whether a candidate keeping running goals is won as the loop below
-	// decides the candidate it plays: at step 0, its data game is won.
-	// After step 0, it is won from the values already played (the game
-	// without the warm-up of its lookbacks first, then, when its data game
-	// from the revision step is won, the one with it), or that game is
-	// won and the candidate reads a step the run has no value of and
-	// restarts. A game lost from the revision step is decided from the
-	// values played too: the warm-up asks no clause at a step whose
-	// lookback reaches before the revision, so a pending goal that reads
-	// a played step has no witness there, while the played values give
-	// it one. So a goal the played values rule out is given up here, and
-	// one they keep is kept, not decided in the candidate assembled from
-	// the goals kept. A game lost from the revision step whose game from
-	// the played values can read a step before step 0 for a running goal
-	// is not decided from them (goal_reads_before_step_zero).
+	// decides the candidate it plays: its data game is won, from the values
+	// already played when the run has every value it reads. So a goal the
+	// played values rule out is given up here, and one they keep is kept, not
+	// decided in the candidate assembled from the goals kept.
 	// False also when the game does not decide it, or the candidate is
 	// not one it decides directly (one that reads a fixed step the run has
 	// no value of, or one that brings an uninterpreted constant). A goal it
@@ -10204,42 +10167,14 @@ result<typename interpreter<node>::update_plan>
 		if (!constants_of<node>(rebased).empty()) return false;
 		std::shared_ptr<data_game_strategy<node>> won;
 		bool unrealizable = false;
-		auto game = ltl_to_safety_formula_full<node>(rebased, &won, true,
+		const auto game = ltl_to_safety_formula_full<node>(rebased, &won, true,
 			&unrealizable);
-		const bool won_from_step = game.has_value() && won
-			&& !unrealizable;
-		if (time_point == 0) return won_from_step;
-		if (won_from_step) {
-			if (!prior_of(*won, rebased)) return true;
-		} else if (!unrealizable) return false;
-		std::shared_ptr<data_game_strategy<node>> continuous;
-		bool lost = false;
-		auto again = [&] {
-			struct restore_t {
-				bool warm_up;
-				~restore_t() { ltl_skeleton_without_warm_up = warm_up; }
-			} restore{ ltl_skeleton_without_warm_up };
-			ltl_skeleton_without_warm_up = true;
-			return ltl_to_safety_formula_full<node>(rebased, &continuous,
-				true, &lost);
-		}();
-		bool started = false;
-		if (!won_from_step && continuous
-			&& goal_reads_before_step_zero(*continuous, rebased)) return false;
-		if (again.has_value() && continuous)
-			if (auto from = prior_of(*continuous, rebased); from) {
-				auto from_played = continuous->start_from(*from);
-				if (!from_played.has_value()) return false;
-				started = from_played.value();
-				lost = !started
-					&& !past_testers_predict_inputs<node>(rebased);
-			}
-		if (started) return true;
-		if (lost || !won_from_step) return false;
-		auto prior = prior_of(*won, rebased);
+		if (!game.has_value() || !won || unrealizable) return false;
+		if (time_point == 0) return true;
+		const auto prior = prior_of(*won, rebased);
 		if (!prior) return true;
-		auto with_warm_up = won->start_from(*prior);
-		return with_warm_up.has_value() && with_warm_up.value();
+		const auto started = won->start_from(*prior);
+		return started.has_value() && started.value();
 	};
 	// The update with its rules as they are written, on the clock of the run: its normal
 	// form says `o1 = 0 && o2 = 0` where they say `o1 = 0 && o2 = o1`.
@@ -10416,14 +10351,13 @@ result<typename interpreter<node>::update_plan>
 	const tref update_asked = played(shifted_update);
 	// the candidates first_steps_written_out gave
 	std::unordered_set<tref> written_out;
-	// the candidates such a form comes right after, and those of them that
-	// come again after it
-	std::unordered_set<tref> written_next, once_more;
+	// the candidates such a form comes right after
+	std::unordered_set<tref> written_next;
 	// what each of them does not ask at a first step
 	std::unordered_map<tref, trefs> not_asked;
 	// per candidate that looks back, its form that leaves out what reads an input
 	// the run did not read: refuted, it refutes the candidate, whose own game
-	// would start from values of its own and ask nothing at its first steps
+	// would start from values of its own
 	std::unordered_map<tref, tref> asks_less;
 	for (size_t ci = 0;; ++ci) {
 		// every candidate so far is refuted: the revision by the next
@@ -10458,10 +10392,9 @@ result<typename interpreter<node>::update_plan>
 				trefs left_out;
 				const tref asked = played(looks_back);
 				// The values of the constants a candidate brings are
-				// chosen for its game from this step, which does not
-				// count a goal met by a step played before: there it is
-				// written out. Without one that game is asked again from
-				// the values played.
+				// chosen for its game from this step, whatever was played
+				// before: there a goal a step played before meets is
+				// written out.
 				tref written = first_steps_written_out<node>(
 					asked, update_asked, (int_t)time_point,
 					played, for_every_value,
@@ -10546,19 +10479,19 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, hidden_free_message<node>(given)}});
 			continue;
 		}
-		// The revision keeping every running goal is refuted. A goal the
-		// update does not rule out need not give way with the one it
-		// rules out: each running goal is added back, in the order of
-		// the alternative, when the alternative with it and the goals
-		// kept before it is won as this loop decides a candidate
-		// (goal_game_won): from the revision step, and from the values
-		// already played, so a goal those values rule out is given up
-		// here, and the candidate of the goals kept is won from them as
-		// well. Adding a goal only asks more of the system, so a goal
-		// refused here is refused with any more goals too. With every
-		// other goal kept, the last one would make the refuted revision
-		// again. The candidate without any running goal follows, and is
-		// tried when this one is refuted.
+		// The revision keeping every running goal is refuted. A goal
+		// the update does not rule out need not give way with the one
+		// it rules out: each running goal is added back, in the order
+		// of the alternative, when the alternative with it and the
+		// goals kept before it is won as this loop decides a candidate
+		// (goal_game_won): from the values already played, so a goal
+		// those values rule out is given up here, and the candidate of
+		// the goals kept is won from them as well. Adding a goal only
+		// asks more of the system, so a goal refused here is refused
+		// with any more goals too. With every other goal kept, the last
+		// one would make the refuted revision again. The candidate
+		// without any running goal follows, and is tried when this one
+		// is refuted.
 		if (cand.running.size() > 1) {
 			trefs kept_goals;
 			for (tref goal : cand.running) {
@@ -10814,59 +10747,11 @@ result<typename interpreter<node>::update_plan>
 		};
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
-		auto full = [&] {
-			return ltl_to_safety_formula_full<node>(rebased, &next, true,
-				&unrealizable);
-		}();
+		auto full = ltl_to_safety_formula_full<node>(rebased, &next, true,
+			&unrealizable);
 		const char* const reason = "the data game found no strategy and "
 			"did not refute the revision";
-		// A game lost from the revision step is decided again from the
-		// values already played, when the run has every value the game
-		// without the warm-up of its lookbacks reads: a run of the data
-		// game is revised from the values already played (pointwise
-		// revision, "Over time"). The warm-up asks no clause at a step
-		// whose lookback reaches before the revision, so a pending goal
-		// that reads a played step has no witness there, and the game
-		// with it can be lost while the played values give the goal one.
-		// The game won from those values plays the candidate. Not when it
-		// can read a step before step 0 for a running goal
-		// (goal_reads_before_step_zero): the candidate is decided as
-		// before, from the revision step.
-		bool from_played = false;
-		if (time_point > 0 && unrealizable && !next
-			&& brought.empty())
-		{
-			std::shared_ptr<data_game_strategy<node>> continuous;
-			bool lost = false;
-			auto again = [&] {
-				struct restore_t {
-					bool warm_up, propositional;
-					~restore_t() {
-						ltl_skeleton_without_warm_up = warm_up;
-						ltl_propositional_synthesis = propositional;
-					}
-				} restore{ ltl_skeleton_without_warm_up,
-					ltl_propositional_synthesis };
-				ltl_skeleton_without_warm_up = true;
-				return ltl_to_safety_formula_full<node>(rebased,
-					&continuous, true, &lost);
-			}();
-			if (again.has_value() && continuous
-				&& !goal_reads_before_step_zero(*continuous, rebased))
-				if (auto from = prior_of(*continuous, rebased); from) {
-					TAU_TRY(from_played, continuous->start_from(*from));
-				}
-			if (from_played) {
-				append_rejected_candidate(r, "the game of the revised "
-					"specification with the warm-up of its lookbacks is "
-					"lost from the revision step; it is won from the "
-					"values already played", hidden_free_text<node>(alt),
-					std::move(full).report());
-				r.merge(std::move(again));
-				next = std::move(continuous);
-			}
-		}
-		if (!from_played && (!full.has_value() || !next)) {
+		if (!full.has_value() || !next) {
 			// a strategy whose encoding is too large to execute
 			// (encode_mealy_as_safety) says so, with its size
 			const std::string too_large = full.has_value()
@@ -10893,7 +10778,7 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, hidden_free_message<node>(alt)}});
 			continue;
 		}
-		if (!from_played) r.merge(std::move(full));
+		r.merge(std::move(full));
 		if (auto it = not_asked.find(given); it != not_asked.end())
 			r.info("a statement of the revised specification reads a step "
 				"the run has no value of; it asks nothing at that step",
@@ -10903,15 +10788,9 @@ result<typename interpreter<node>::update_plan>
 		// the game starts from the values already played: a candidate
 		// whose game is lost from them is refuted, never played from
 		// values of its own instead. Only when the run has no value of a
-		// step the game reads does the revised specification restart.
-		// A game won from those values above has started from them.
-		if (time_point > 0 && !from_played) {
-			// A step the game reads before the revision and the run has no
-			// value of (one before step 0, or one older than the steps it
-			// keeps): the revised specification restarts.
-			// The game with the warm-up of its lookbacks asks
-			// no clause at a step whose lookback reaches before the
-			// revision, and starts from values of its own.
+		// step the game reads (one older than the steps it keeps) does the
+		// revised specification restart.
+		if (time_point > 0) {
 			auto prior = prior_of(*next, rebased);
 			if (!prior)
 				r.info("the revised specification reads a step the run "
@@ -10920,50 +10799,21 @@ result<typename interpreter<node>::update_plan>
 					{{label::value, truncate_for_message(
 						hidden_free_text<node>(alt))}});
 			else {
-				// The clauses read those values at the revision step and
-				// hold there, so the game of a skeleton without the
-				// warm-up of the lookbacks decides the alternative from
-				// them: one it loses gives way to the next candidate.
-				// When it leaves the alternative undecided, the game with
-				// the warm-up, which asks less of the system, starts from
-				// the same values: one it loses there is refuted too.
-				std::shared_ptr<data_game_strategy<node>> continuous;
-				bool lost = false;
-				auto again = [&] {
-					struct restore_t {
-						bool warm_up, propositional;
-						~restore_t() {
-							ltl_skeleton_without_warm_up = warm_up;
-							ltl_propositional_synthesis = propositional;
-						}
-					} restore{ ltl_skeleton_without_warm_up,
-						ltl_propositional_synthesis };
-					ltl_skeleton_without_warm_up = true;
-					return ltl_to_safety_formula_full<node>(rebased,
-						&continuous, true, &lost);
-				}();
+				TAU_TRY(const bool started, next->start_from(*prior));
 				// The builder suppresses a loss when a tester must
-				// predict inputs. The same restriction applies to
-				// a loss from this particular history.
-				auto predictive_loss = [&]() {
-					return past_testers_predict_inputs<node>(rebased);
-				};
-				bool started = false;
-				if (again.has_value() && continuous)
-					if (auto from = prior_of(*continuous, rebased); from) {
-						TAU_TRY(started, continuous->start_from(*from));
-						lost = !started && !predictive_loss();
-					}
-				if (started) {
-					r.merge(std::move(again));
-					next = std::move(continuous);
-				} else if (lost) {
-					failures.emplace_back(alt, std::move(again).report());
-					if (!brought.empty()) {
-						if (ask_with_another_choice()) continue;
-						if (passed_over(lost_with_chosen)) continue;
-						return fail_candidate(lost_with_chosen);
-					}
+				// predict inputs, and so does a loss from this history.
+				if (!started && past_testers_predict_inputs<node>(rebased)) {
+					const char* const why = "a tester would have to "
+						"predict future inputs";
+					if (passed_over(why)) continue;
+					return fail_candidate(why);
+				}
+				if (!started && !brought.empty()) {
+					if (ask_with_another_choice()) continue;
+					if (passed_over(lost_with_chosen)) continue;
+					return fail_candidate(lost_with_chosen);
+				}
+				if (!started) {
 					refuted.insert(given);
 					r.info("the revised specification is not realizable "
 						"from the values already played; the alternative "
@@ -10971,58 +10821,6 @@ result<typename interpreter<node>::update_plan>
 						{{label::value, truncate_for_message(
 							hidden_free_text<node>(alt))}});
 					continue;
-				} else if (written_next.contains(given)
-					&& once_more.insert(given).second)
-				{
-					// The form with the first steps written out asks
-					// them in both games. It is next; this one, whose
-					// other game asks nothing at them, comes after it.
-					candidate again_later = cand;
-					again_later.base.clear();
-					again_later.running.clear();
-					candidates.insert(candidates.begin()
-						+ static_cast<std::ptrdiff_t>(std::min(ci + 2,
-							candidates.size())), std::move(again_later));
-					continue;
-				} else {
-					// A strategy of that game too large to execute
-					// (encode_mealy_as_safety) is refused with its size
-					// and lands here too: a rejected candidate, whose
-					// errors become warnings, and the strategy in hand
-					// plays.
-					append_rejected_candidate(r, "the game of the revised "
-						"specification without the warm-up of its "
-						"lookbacks does not decide it",
-						hidden_free_text<node>(alt),
-						std::move(again).report());
-					TAU_TRY(started, next->start_from(*prior));
-					if (!started) {
-						if (predictive_loss()) {
-							const char* const why = "a tester would have to "
-								"predict future inputs";
-							if (passed_over(why)) continue;
-							return fail_candidate(why);
-						}
-						if (!brought.empty()) {
-							if (ask_with_another_choice()) continue;
-							if (passed_over(lost_with_chosen)) continue;
-							return fail_candidate(lost_with_chosen);
-						}
-						refuted.insert(given);
-						r.info("the data game of the revised "
-							"specification is not won from the values "
-							"already played; the alternative is skipped",
-							{{label::value, truncate_for_message(
-								hidden_free_text<node>(alt))}});
-						continue;
-					}
-					if (!started)
-						r.info("the data game of the revised "
-							"specification is not won from the "
-							"values already played; it starts "
-							"from values of its own",
-							{{label::value, truncate_for_message(
-								hidden_free_text<node>(alt))}});
 				}
 			}
 		}
@@ -12367,7 +12165,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
 		TAU_TRY(bool clause_sat, pwr_memo_sat<node>(clause,
-			start_time, &memo, 0));
+			start_time, &memo));
 		if (!clause_sat) {
 			LOG_DEBUG << "Update clause unsat from step " << start_time
 				<< ", skipped: " << LOG_FM(clause);
@@ -12500,7 +12298,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				tau::build_wff_or(live_bodies)),
 				build_wff_and<node>(upd_sometime));
 			TAU_TRY(bool plain_ok, pwr_memo_sat<node>(gate,
-				start_time, &memo, 0));
+				start_time, &memo));
 			LOG_DEBUG << "Gate, the update with the spec bodies, is "
 				<< (plain_ok ? "sat: " : "unsat: ") << LOG_FM(gate);
 			if (!plain_ok && !upd_always) {
@@ -12608,8 +12406,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					// time (each step solvable, the run not). One that needs
 					// the inputs' cooperation stays.
 					auto live = is_tau_formula_sat<node>(
-						inputs_as_outputs<node>(alt), start_time,
-						false, 0);
+						inputs_as_outputs<node>(alt), start_time);
 					if (!live.has_value()) {
 						r.append(std::move(live).report());
 						demote_errors_with_code(r.report(), code::unsat);
@@ -12791,7 +12588,7 @@ result<void> interpreter<node>::reset() {
 	// A part that already starts at step zero can wait until commit.
 	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
 		result<void> r;
-		if (!ltl_finite_reading() && start_lookback<node>(fm)) {
+		if (!ltl_finite_reading() && zero_lookback<node>(fm) > 0) {
 			TAU_TRY(fm, start_at_step_zero<node>(fm));
 			fm = tau::reget(fm);
 		}
@@ -13600,31 +13397,18 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			return std::ranges::find(choices, h.first)
 				!= choices.end(); });
 	}
-	// The guard of a complemented literal `{A}:tau'`, read on the
-	// update's clock. The compilation asks `x[t-j] = z[t-j-1]` for j up to
-	// the literal's warm-up l, the first input predicted by z[-1], a value
-	// chosen before step 0 (program_set.h). As an update its step 0 is
-	// time_point, and z[-1] would be z at time_point - 1, a step before
-	// the update where the stream has no value: the data game reads 0
-	// there (prior_values_of), so the breaking input path had to start at
-	// 0, a subset of A'; and a conjunct with j > 0 read a played input
-	// against such a value, which could make the guard false at the first
-	// step and the clause empty. So, on the update's clock (its time
-	// constraints count from the step it takes effect at,
-	// prepare_update_at_time_point), the read of step s = t - j is
-	//   [t = j] -> x[t-j] = <:f_x>     (s = 0: the first prediction)
-	//   [t > j] -> x[t-j] = z[t-j-1]   (s > 0: the prediction of step s-1)
-	// and nothing for s < 0, a played input, which is no part of the path
-	// the program breaks A on. <:f_x> is a hidden choice constant
-	// (is_hidden_choice_constant_name), chosen once by the revision, from
-	// the run's past only, as the selector of a union is (above): the
-	// first value of the path is the program's own choice and depends on
-	// no input of the update. Every step from the first is read, whether
-	// the game asks the clause from the first step (the values played) or
-	// from step l (the warm-up of its lookbacks): at step l the reads
-	// j = l..0 cover the steps 0..l. So the programs of the compiled
-	// update are exactly those that break A on some input path from the
-	// update's first step on: A'.
+	// The guard of a complemented literal `{A}:tau'`, read on the update's clock
+	// (its time constraints count from the step it takes effect at,
+	// prepare_update_at_time_point). The compilation asks `x[t] = z[t-1]`, the
+	// first input predicted by z[-1], a value chosen before step 0
+	// (program_set.h). As an update its step 0 is time_point, and z[-1] would be z
+	// at a step before the update, where the stream has no value. So it reads
+	//   [t = 0] -> x[t] = <:f_x>
+	//   [t > 0] -> x[t] = z[t-1]
+	// <:f_x> is a hidden choice constant (is_hidden_choice_constant_name), chosen
+	// once by the revision, from the run's past only, as the selector of a union
+	// is (above): the first value of the path the program breaks A on is its own
+	// choice and depends on no input of the update.
 	if (!compiled.negatives.empty()) {
 		subtree_map<node, tref> on_update_clock;
 		tref tvar = tau::get(tau::ctnvar, "t");
@@ -13646,22 +13430,16 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				const std::string& z = neg.predictions[k];
 				tref first = tau::build_bf_uconst("",
 					"_" + own + "_" + z.substr(4), type);
-				tref xname = tau::build_var_name(x);
-				for (int_t j = 0; j <= neg.lookback; ++j) {
-					tref xr = j == 0
-						? build_in_var_at_t<node>(xname, type)
-						: build_in_var_at_t_minus<node>(xname,
-							(size_t)j, type);
-					tref num = tau::get_num(static_cast<uint64_t>(j));
-					body = conj(body, tau::build_wff_imply(
-						tau::build_wff_ctn_eq(tvar, num),
-						tau::build_bf_eq(xr, first)));
-					body = conj(body, tau::build_wff_imply(
-						tau::build_wff_ctn_gt(tvar, num),
-						tau::build_bf_eq(xr,
-							build_out_var_at_t_minus<node>(z,
-								(size_t)j + 1, type))));
-				}
+				tref now = build_in_var_at_t<node>(
+					tau::build_var_name(x), type);
+				tref zero = tau::get_num(uint64_t{ 0 });
+				body = conj(body, tau::build_wff_imply(
+					tau::build_wff_ctn_eq(tvar, zero),
+					tau::build_bf_eq(now, first)));
+				body = conj(body, tau::build_wff_imply(
+					tau::build_wff_ctn_gt(tvar, zero),
+					tau::build_bf_eq(now, build_out_var_at_t_minus<node>(
+						z, 1, type))));
 			}
 			if (body) on_update_clock.emplace(neg.guard,
 				tau::build_wff_always(body));

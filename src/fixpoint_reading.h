@@ -1,39 +1,28 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The formula the direct fixpoint route reduces, over infinite traces and with
-// the start of each clause written out where the reduction would read it
-// otherwise.
-//
-// Over infinite traces a clause starts at its deepest lookback L. The
-// reduction asks it there and reads no earlier step, which is all of the
-// clause unless it has a past operator: that one sees the steps before L too.
-// Such a clause is asked at the first step, its outermost temporal operators
-// skip the steps before L, and a literal that reads k steps back is made true
-// before step k where it is asked for and false where it is a witness.
+// The formula the direct fixpoint route reduces for a clause. Over infinite traces
+// it is the clause as written, asked from the first step on.
 //
 // A finite trace is an infinite one with an output `alive` that holds at its
 // steps and never again. The temporal operators read the steps where it
 // holds. A comparison that reads d steps ahead is known d steps later, so its
-// clause is read D steps late, D the furthest it reads ahead. D steps after the
-// end every until is false and every weak until true, so that nothing is asked
-// of the steps from there on. Every clause starts at the first step, and the
-// steps before k are steps of the trace for a literal that reads k steps back
-// too. What a comparison says at a step that does not exist, past the end or
-// before the first one, the formula says itself (guard_reads_outside_trace): by
-// `alive` at that step or a time constraint beside the comparison, which has any
-// value there, and inside a quantifier by one in its scope, where the literal has
-// the value that gives. So a literal is given a value only where it is read late,
-// at the D steps before the trace begins, and never for the steps it reads.
+// clause is read D steps late, D the furthest it reads ahead. A clause with a past
+// operator, which would see the steps before D, says so itself: its outermost
+// temporal operators skip them, and a literal is true there where it is asked for
+// and false where it is a witness. D steps after the end every until is false and
+// every weak until true, so that nothing is asked of the steps from there on. What
+// a comparison says at a step that does not exist, past the end or before the first
+// one, the formula says itself (guard_reads_outside_trace): by `alive` at that step
+// or a time constraint beside the comparison, which has any value there, and inside
+// a quantifier by one in its scope, where the literal has the value that gives.
 //
 // The formulas are nodes of the caller, whose class F gives them a meaning:
 //   using node                       ordered, copied freely
 //   reading_op op(node)              and node operand(node, int)
 //   node neg(node), conj(node, node), disj(node, node)
 //   node temporal(reading_op, node, node)   the second one for binary ones
-//   int  start(node)                 the lookback a clause starts at, over
-//                                    infinite traces
-//   int  back(node)                  the deepest lookback, -1 when the node
-//                                    reads no step but fixed ones
+//   bool moves(node)                 whether the literal reads a stream at
+//                                    another step than fixed ones
 //   int  ahead(node)                 the furthest step ahead the literal reads
 //   node later(node, int d)          the literal read d steps later: x[t] is
 //                                    x[t-d] and [t > n] is [t > n+d]
@@ -73,12 +62,9 @@ public:
 
 	fixpoint_reading(F& f, bool finite) : f_(f), finite_(finite) {}
 
-	/// The clause @p n, which starts at @p from at the earliest, or on a finite
-	/// trace at its first step.
-	clause asked(node n, int from = 0) {
-		const int start = finite_ ? 0 : std::max(f_.start(n), from);
-		if (!finite_ && (start == 0 || !has_past(n))) return { n, start };
-		return read_clause(n, start);
+	/// The clause @p n.
+	clause asked(node n) {
+		return finite_ ? read_clause(n) : clause{ n, 0 };
 	}
 	/// The steps of a finite trace: the first one and those up to its end.
 	clause trace() {
@@ -91,7 +77,7 @@ private:
 	F& f_;
 	const bool finite_;
 	int late_ = 0;         // the steps the clause is read late
-	bool written_ = false; // the start is in the formula
+	bool written_ = false; // the formula says that it is read late
 	std::map<std::tuple<node, bool, bool>, node> read_;
 	std::map<node, bool> past_, temporal_;
 
@@ -133,15 +119,13 @@ private:
 		return done[n] = d;
 	}
 
-	clause read_clause(node n, int start) {
+	clause read_clause(node n) {
 		std::map<node, int> done;
-		late_ = finite_ ? furthest(n, done) : 0;
-		written_ = has_past(n) && start + late_ > 0;
+		late_ = furthest(n, done);
+		written_ = late_ > 0 && has_past(n);
 		read_.clear();
 		node x = read(n, {});
-		if (written_) x = from(x, start + late_);
-		const int first = written_ ? 0 : start + late_;
-		if (!finite_) return { x, first };
+		if (written_) x = from(x);
 		const node off = f_.neg(f_.alive(0));
 		typename clause::end end{ off, f_.disj(off, f_.alive(0)) };
 		for (int d = 1; d <= late_; ++d) {
@@ -151,45 +135,29 @@ private:
 			end.runs = f_.conj(end.runs, written_
 				? f_.disj(f_.before(d), runs) : runs);
 		}
-		if (late_ > 0 && written_)
+		if (written_)
 			end.over = f_.conj(f_.neg(f_.before(late_)), end.over);
-		return { x, first, end };
+		return { x, written_ ? 0 : late_, end };
 	}
-	// @p x, true before step @p k where it is asked for and false where it is
-	// a witness
-	node guarded(node x, int k, bool asked) {
-		if (k <= 0) return x;
-		const node early = f_.before(k);
+	// @p x, true in the steps before the trace where it is asked for and false
+	// where it is a witness
+	node guarded(node x, bool asked) {
+		if (!written_) return x;
+		const node early = f_.before(late_);
 		return asked ? f_.disj(early, x) : f_.conj(f_.neg(early), x);
 	}
-	node literal(node x, int back, const place& at) {
-		return written_ ? guarded(x, back, at.positive == at.asked) : x;
+	node literal(node x, const place& at) {
+		return guarded(x, at.positive == at.asked);
 	}
-	node alive(const place& at) {
-		return literal(f_.alive(late_), late_, at);
-	}
+	node alive(const place& at) { return literal(f_.alive(late_), at); }
 	node read_literal(node n, const place& at) {
 		const node x = late_ > 0 ? f_.later(n, late_) : n;
-		const int back = f_.back(n);
-		return back < 0 ? x : literal(x, before_trace(back), at);
-	}
-	// the first steps of a clause at which a subformula that starts @p start
-	// steps after it says nothing: over a finite trace only those the clause is
-	// read late
-	int before_trace(int start) const {
-		return late_ + (finite_ ? 0 : start);
+		return f_.moves(n) ? literal(x, at) : x;
 	}
 	// an operand of a past operator: it reads the steps of the trace from the
-	// first one on, and where it holds a past operator over an infinite trace,
-	// from its own start on
+	// first one on
 	node past_operand(node n, const place& at, bool every) {
-		const node x = read(n, at.of(every));
-		if (!written_) return x;
-		return guarded(x, before_trace(has_past(n)
-			? std::max(f_.back(n), 0) : 0), every);
-	}
-	bool reads_back(node n) {
-		return written_ && (late_ > 0 || f_.back(n) > 0);
+		return guarded(read(n, at.of(every)), every);
 	}
 	node read(node n, const place& at) {
 		const std::tuple key{ n, at.positive, at.asked };
@@ -208,21 +176,16 @@ private:
 		auto in = [&](node x, bool every) { return read(x, at.of(every)); };
 		// the steps an operator reads are those of the trace
 		auto goal = [&](node x) {
-			const node y = in(x, false);
-			return finite_ ? f_.conj(alive(at.of(false)), y) : y;
-		};
+			return f_.conj(alive(at.of(false)), in(x, false)); };
 		auto asked = [&](node x, bool every) {
-			const node y = in(x, every);
-			return finite_ ? f_.disj(f_.neg(alive(at.of(every).neg())), y) : y;
-		};
+			return f_.disj(f_.neg(alive(at.of(every).neg())), in(x, every)); };
 		switch (k) {
 		case op::neg: return f_.neg(read(a, at.neg()));
 		case op::conj: return f_.conj(read(a, at), read(b, at));
 		case op::disj: return f_.disj(read(a, at), read(b, at));
 		case op::imply: return f_.disj(f_.neg(read(a, at.neg())), read(b, at));
 		case op::equiv:
-			if (!reads_back(a) && !reads_back(b))
-				return pair(read(a, at), read(b, at));
+			if (!written_) return pair(read(a, at), read(b, at));
 			return f_.disj(f_.conj(read(a, at), read(b, at)), f_.conj(
 				f_.neg(read(a, at.neg())), f_.neg(read(b, at.neg()))));
 		case op::choice: return f_.disj(f_.conj(read(a, at), read(b, at)),
@@ -244,24 +207,24 @@ private:
 			past_operand(b, at, true));
 		}
 	}
-	// The value of @p x at step @p k, as a formula asked at the first step: its
-	// outermost temporal operators skip the steps before. A part without one is
+	// The value of @p x at the step the trace begins, as a formula asked at the first
+	// step: its outermost temporal operators skip the steps before. A part without one is
 	// asked whole: a literal in it may read a step before the first that a time
 	// constraint beside it keeps it from.
-	node from(node x, int k) {
+	node from(node x) {
 		const op o = f_.op(x);
 		if (o == op::literal && f_.constant(x)) return x;
 		if (!has_temporal(x)) {
-			const node y = f_.disj(f_.neg(f_.at(k)), x);
+			const node y = f_.disj(f_.neg(f_.at(late_)), x);
 			return f_.temporal(op::always, y, y);
 		}
 		auto part = [&](int i) { return f_.operand(x, i); };
-		auto skip = [&](int i) { return guarded(part(i), k, true); };
-		auto wait = [&](int i) { return guarded(part(i), k, false); };
+		auto skip = [&](int i) { return guarded(part(i), true); };
+		auto wait = [&](int i) { return guarded(part(i), false); };
 		switch (o) {
-		case op::neg: return f_.neg(from(part(0), k));
-		case op::conj: return f_.conj(from(part(0), k), from(part(1), k));
-		case op::disj: return f_.disj(from(part(0), k), from(part(1), k));
+		case op::neg: return f_.neg(from(part(0)));
+		case op::conj: return f_.conj(from(part(0)), from(part(1)));
+		case op::disj: return f_.disj(from(part(0)), from(part(1)));
 		case op::always: { const node y = skip(0); return f_.temporal(o, y, y); }
 		case op::sometimes: {
 			const node y = wait(0);
@@ -271,7 +234,7 @@ private:
 			return f_.temporal(o, skip(0), wait(1));
 		case op::release: return f_.temporal(o, wait(0), skip(1));
 		default: {
-			const node y = f_.disj(f_.neg(f_.at(k)), x);
+			const node y = f_.disj(f_.neg(f_.at(late_)), x);
 			return f_.temporal(op::always, y, y);
 		}
 		}

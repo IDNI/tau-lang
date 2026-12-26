@@ -1463,43 +1463,29 @@ NB_MODULE(tau, m) {
 	// valueless instead of degrading to False, and its report says why
 	// (code_names: parse_error / invalid_argument for bad input,
 	// solver_error for UNKNOWN).
-	auto decide = [](const std::string& spec_str, const py_limits* limits,
-		auto&& procedure)
-	{
-		raise_if_init_failed();
-		return engine_call(limits, [&] {
-			idni::tau_lang::result<bool> r;
-			// the question types no stream for a later specification
-			idni::tau_lang::definitions_scope<node_t> session;
-			if (auto fm = r.merge_take(
-				tau_api::get_spec_as_written(spec_str)))
-					if (auto v = r.merge_take(procedure(*fm))) r = *v;
-			return r;
-		});
-	};
 #define TAU_VERDICT_DOC " Returns a result whose value is the verdict, " \
 	"or None (with the reason in the report) when the spec does not " \
 	"parse or gets no verdict."
 
-	m.def("sat", [decide](const std::string& spec, const py_limits* limits) {
-			return decide(spec, limits, [](idni::tref fm) {
-				return tau_api::sat(fm); });
+	m.def("sat", [](const std::string& spec, const py_limits* limits) {
+			raise_if_init_failed();
+			return engine_call(limits,
+				[&] { return tau_api::sat(spec); });
 		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Tau satisfiability: for every input sequence "
 		"there are outputs, step by step and not depending on future "
 		"inputs, that satisfy the spec. A spec that some input makes "
 		"contradictory is unsat. unsat implies unrealizable; realizable "
 		"also decides the full-LTL operators as a game." TAU_VERDICT_DOC);
-	m.def("unsat", [decide](const std::string& spec, const py_limits* limits) {
-			return decide(spec, limits, [](idni::tref fm) {
-				return tau_api::unsat(fm); });
+	m.def("unsat", [](const std::string& spec, const py_limits* limits) {
+			raise_if_init_failed();
+			return engine_call(limits,
+				[&] { return tau_api::unsat(spec); });
 		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Negation of sat." TAU_VERDICT_DOC);
-	m.def("valid", [decide](const std::string& spec, const py_limits* limits) {
-			return decide(spec, limits, [](idni::tref fm) {
-				return tau_api::valid(fm); });
+	m.def("valid", [](const std::string& spec, const py_limits* limits) {
+			raise_if_init_failed();
+			return engine_call(limits,
+				[&] { return tau_api::valid(spec); });
 		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Does every trace satisfy the spec?" TAU_VERDICT_DOC);
-	// realizable and unrealizable take the string API's own entry, which
-	// adds the overflow warnings of the operations a run reaches (README,
-	// "Overflow warnings"), as the REPL does; the tree entry has none.
 	m.def("realizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
 			return engine_call(limits,

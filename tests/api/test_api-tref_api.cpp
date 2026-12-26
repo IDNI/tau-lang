@@ -1322,6 +1322,66 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(unsat_f.value());
 		CHECK(!unsat_t.value());
 	}
+	// A tree starts at step 0 as its text does: a read before it is refused
+	// where the formula can depend on it, and no statement waits for its
+	// reads. G ([t >= 1] && ...) fails at step 0. In the second and third
+	// formula o1 is 1 wherever the open comparison is asked.
+	TEST_CASE_FIXTURE(api_fixture, "a tree starts at step 0, as its text does"
+		* doctest::skip(!ltlsynt_available())) {
+		const std::optional<bool> T{ true }, F{ false }, refused;
+		struct question {
+			std::string text;
+			std::optional<bool> sat, valid;
+		};
+		for (const question& asked : std::vector<question>{
+			{ "G o1[t-1]:sbf = 0", refused, refused },
+			{ "(G o1[t]:sbf = 1) && (G (o1[t-1]:sbf = 1 -> o1[t]:sbf = 1))",
+				T, F },
+			{ "(G (o1[t]:sbf = 1 && o2[t-1]:sbf = 1)) -> (G o1[t]:sbf = 1)",
+				T, T },
+			{ "G ([t > 0] -> o1[t-1]:sbf = 0)", T, F },
+			{ "G ([t >= 1] && o1[t-1]:sbf = 0)", F, F },
+			{ "G o1[t+1]:sbf = o1[t]:sbf", T, F },
+			{ "F o1[t-1]:sbf = i1[t-1]:sbf", refused, refused },
+			{ "(G o1[t]:sbf = i1[t]:sbf) && (F o2[t-1]:sbf = 0)",
+				refused, refused } })
+		{
+			const std::string& text = asked.text;
+			CAPTURE(text);
+			tau_api::reset_definitions();
+			auto tree_r = tau_api::get_formula(text);
+			REQUIRE(tree_r.has_value());
+			const tref tree = tree_r.value();
+			const std::optional<bool> sat = asked.sat, valid = asked.valid,
+				unsat = sat ? std::optional<bool>(!*sat) : refused;
+			auto answers = [&](const char* name, auto&& r,
+				std::optional<bool> expected)
+			{
+				CAPTURE(name);
+				INFO(report_text(r.report()));
+				CHECK(r.has_value() == expected.has_value());
+				if (r.has_value() && expected)
+					CHECK(r.value() == *expected);
+				if (!r.has_value()) CHECK(report_text(r.report())
+					.find("before step 0") != std::string::npos);
+			};
+			answers("sat", tau_api::sat(tree), sat);
+			answers("sat of the text", tau_api::sat(text), sat);
+			answers("realizable", tau_api::realizable(tree), sat);
+			answers("realizable of the text", tau_api::realizable(text), sat);
+			answers("unsat", tau_api::unsat(tree), unsat);
+			answers("unrealizable", tau_api::unrealizable(tree), unsat);
+			answers("valid", tau_api::valid(tree), valid);
+			answers("valid of the text", tau_api::valid(text), valid);
+			answers("valid_spec", tau_api::valid_spec(tree), valid);
+		}
+		// the core is refused at any read before step 0 that is left open
+		auto core = tau_api::unsat_core(
+			tau_api::get_formula("G o1[t-1]:sbf = 0").value(), true);
+		CHECK(!core.has_value());
+		CHECK(report_text(core.report()).find("before step 0")
+			!= std::string::npos);
+	}
 	// Every statement starts at step 0 (README "Lookback
 	// initialization"), also in the core: always o1[t] = 1 meets
 	// o1[0] = 0 at step 0, and always o3[t] = 1 meets o3[1] = 0. Unguarded,

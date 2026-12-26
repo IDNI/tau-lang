@@ -42,13 +42,13 @@ TEST_SUITE("quantified bitvector continuations") {
 
 TEST_SUITE("Alignments bv[16]") {
 	TEST_CASE("equal_lookback_one_st") {
-		CHECK_FALSE(sat_or_fail("(always o1[t-1]:bv[16] = { 0 }) && (sometimes (o1[t]:bv[16] = { 1 } && o1[t-1]:bv[16] = { 0 }))."));
+		CHECK_FALSE(sat_or_fail("(always o1[t-1]:bv[16] = { 0 }) && (sometimes ([t > 0] && o1[t]:bv[16] = { 1 } && o1[t-1]:bv[16] = { 0 }))."));
 	}
 	TEST_CASE("smaller_lookback_one_st") {
 		CHECK(sat_or_fail("(always (o1[t]:bv[16] = o1[t-1]:bv[16] && o1[t-1]:bv[16] = { 1 })) && (sometimes o2[t]:bv[16] = { 0 })."));
 	}
 	TEST_CASE("greater_lookback_one_st") {
-		CHECK_FALSE(sat_or_fail("(always o1[t]:bv[16] = o1[t-1]:bv[16]) && (sometimes o1[t]:bv[16] != o1[t-2]:bv[16])."));
+		CHECK_FALSE(sat_or_fail("(always o1[t]:bv[16] = o1[t-1]:bv[16]) && (sometimes ([t > 1] && o1[t]:bv[16] != o1[t-2]:bv[16]))."));
 	}
 	TEST_CASE("equal_lookback_two_st") {
 		tref spec = spec_or_fail("(always o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 }).");
@@ -87,22 +87,22 @@ TEST_SUITE("sometimes over inputs bv[1]") {
 
 TEST_SUITE("Alignments bv[4]") {
 	TEST_CASE("greater_lookback_two_st_1") {
-		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes o1[t-1]:bv[4] = { 1 }) && (sometimes o2[t-2]:bv[4] = { 0 })."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 0 }))."));
 	}
 	TEST_CASE("greater_lookback_two_st_2") {
-		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes o1[t-1]:bv[4] = { 0 }) && (sometimes o2[t-2]:bv[4] = { 1 })."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("smaller_lookback_two_st_1") {
-		CHECK_FALSE(sat_or_fail("(always (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 0 })."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 }))."));
 	}
 	TEST_CASE("smaller_lookback_two_st_2") {
-		CHECK_FALSE(sat_or_fail("(always (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 0 }) && (sometimes o1[t-1]:bv[4] = { 1 })."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 0 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("mixed_lookback_two_st_1") {
-		CHECK_FALSE(sat_or_fail("(always o1[t-2]:bv[4] = { 1 }) && (sometimes o1[t-3]:bv[4] = { 0 }) && (sometimes o1[t]:bv[4] = { 1 })."));
+		CHECK_FALSE(sat_or_fail("(always o1[t-2]:bv[4] = { 1 }) && (sometimes ([t > 2] && o1[t-3]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 1 })."));
 	}
 	TEST_CASE("mixed_lookback_two_st_2") {
-		CHECK_FALSE(sat_or_fail("(always o1[t-2]:bv[4] = { 1 }) && (sometimes o1[t-3]:bv[4] = { 1 }) && (sometimes o1[t]:bv[4] = { 0 })."));
+		CHECK_FALSE(sat_or_fail("(always o1[t-2]:bv[4] = { 1 }) && (sometimes ([t > 2] && o1[t-3]:bv[4] = { 1 })) && (sometimes o1[t]:bv[4] = { 0 })."));
 	}
 }
 

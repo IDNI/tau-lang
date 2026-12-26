@@ -683,7 +683,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// 1 `o1[t-2] = o1[t-2]` reads a missing sample, whose truth value the
 	// always statement depends on (`sometimes o2[t-1] = 0` at step 0 as
 	// well): the specification is refused, naming the read.
-	TEST_CASE("each clause keeps the warm-up it is written with"
+	TEST_CASE("a tautological literal that reads before step 0 is refused"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
@@ -706,7 +706,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// starts at step 0. A negation or an implication is read in negation
 	// normal form, where the comparison still reads before step 0: refused
 	// alike, naming the read.
-	TEST_CASE("the warm-ups as written reach every entry point"
+	TEST_CASE("every entry point refuses a tautological literal before step 0"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
@@ -716,15 +716,10 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK( !tau_api::valid(spec).has_value() );
 		CHECK( !tau_api::valid("(always o2[t] = 1) -> "
 			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").has_value() );
-		// Known gap, not the rule's answer: no choice of the missing
-		// samples changes the truth of this implication (whenever its
-		// antecedent holds, o2 is 1 at every step), so the rule decides it,
-		// valid (T). Only the sat, unsat and valid commands of the REPL
-		// bound a comparison that reads before step 0 (there it is T); an
-		// entry point of the library refuses it, naming the read. Expect T
-		// here once the library bounds it too.
-		CHECK( !tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-			"-> (always o2[t] = 1)").has_value() );
+		// No choice of the missing samples changes the truth of this
+		// implication: whenever its antecedent holds, o2 is 1 at every step.
+		CHECK( tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
+			"-> (always o2[t] = 1)").value_or(false) );
 		CHECK( !tau_api::unrealizable(spec).has_value() );
 		auto core = tau_api::unsat_core(std::string(spec) + ".", false);
 		CHECK( !core.has_value() );

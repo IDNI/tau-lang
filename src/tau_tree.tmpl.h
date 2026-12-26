@@ -672,8 +672,8 @@ tref scope_bare_clauses(tref fm);
  * forward reference; the `always` clauses, which share one start, move
  * together, also one with a temporal operator in its body when the formula
  * has a future operator (without one, a conjunct with since or trigger is a
- * clause of its own, read from its own lookback). A clause starts
- * at its deepest lookback, so it keeps its meaning. A since or trigger in a
+ * clause of its own). Its start is written with a time constraint
+ * (shift_forward_references_of_wff), so it keeps its meaning. A since or trigger in a
  * delayed clause keeps to the steps it read before: the steps the delay adds
  * before them stand for steps before step 0, where a since finds no witness
  * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
@@ -858,8 +858,8 @@ result<tref> delay_and_start(tref fm, bool mark = false);
  * @brief The formula @p fm, which a decision or a run takes over infinite
  * traces, with every statement started at step 0, as
  * shift_forward_references starts a formula a command written on its line
- * takes: rewritten so that the start the engine gives each clause does not
- * matter, or an error when the rule is not decided for it. Run after
+ * takes: rewritten so that no statement reads a step before step 0, or an error
+ * when the rule is not decided for it. Run after
  * scope_bare_clauses and before any shift. @p fm is returned as is when
  * there is nothing to rewrite.
  */
@@ -871,10 +871,7 @@ result<tref> start_at_step_zero(tref fm);
  * started at step 0 (start_at_step_zero), as the same formula is as a
  * specification.
  *
- * A decision starts each clause at the deepest lookback of its statements, so
- * `always o3[t] = 1` beside `always ([t > 0] -> o1[t] = o1[t-1])` would be
- * asked from step 1 on, and `{ A && B }:tau` would hold more programs than
- * `{ A }:tau & { B }:tau`. `x[t-k]` at a step u < k is the read `x[u-k]` of a
+ * `x[t-k]` at a step u < k is the read `x[u-k]` of a
  * fixed step before step 0, a value of the past: so the formula at step 0
  * says of the past what it says of any step before, and formulas that are
  * equivalent stay so once started. An error for a formula the start is not

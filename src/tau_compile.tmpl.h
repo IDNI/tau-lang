@@ -1041,7 +1041,7 @@ result<codegen_result> gen_spec(
 	// as `run` chooses them (get_interpreter): the rewriting below changes
 	// the order in which the constants stand.
 	constant_choice_text_scope<Node> choice_text(written);
-	// Each clause keeps the warm-up it is written with.
+	// Started at step 0, as `run` starts it.
 	TAU_TRY(spec_tree, run_tree<Node>(spec_tree, true));
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
 	TAU_TRY(auto program, run_program<Node>::prepare(nso_rr));

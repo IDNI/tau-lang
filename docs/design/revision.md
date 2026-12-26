@@ -228,16 +228,16 @@ run off the rule of the other at that step as well.
 **An input that no step read did not matter to the rules that ran**, so any one value says
 the same for them. They have 0 there everywhere: where a past operator of theirs reads the
 steps before (`sample_at`), where their text names a step already played (`played`), and among
-the values a new game starts from (`prior_of`). Without a value the game would start afresh
-and ask nothing for as many steps as it looks back. For the update such an input can matter,
+the values a new game starts from (`prior_of`). Without a value the game would start afresh,
+from values of its own. For the update such an input can matter,
 so it is not 0 there but every value (`whatever_was_not_read`).
 The same walk (`reads_before`) finds the samples the update asks for when
 revising a rule and when starting its game. The equations of the memory bits
 stand on both sides of a revision, even for a sample only the older rule reads.
 
 A candidate whose first steps read an input that the update asks for and the run did not read
-is decided by the forms with those steps written out. Its own game would start from values of its own
-and ask nothing there, so it is not played once the form that leaves the unread
+is decided by the forms with those steps written out. Its own game would start
+from values of its own, so it is not played once the form that leaves the unread
 input out is refuted: it asks more.
 
 **The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
@@ -254,19 +254,8 @@ the start at step 0 writes it) is given to each of them (`clauses_behind_guard`)
 is a guard within that guard: with one rule that reads a step back anywhere, the start
 writes its own around a guard of the author.
 
-Parts normalized on their own still start together. The `always` statements of a
-specification start at the deepest step back that any of them reads, and one literal of
-the text can hold that start for all. In `(o1[0] = 0 || i1[0] = 1) && G (o1[t+1] = 1)`
-the rule is read as `o1[t] = 1` from step 1 on; the literal that says "from step 1 on"
-names no output of the author and is a part of its own. `always` statements that stand
-beside each other are joined again. But the part of `o1` has a disjunction as its normal
-form, `(G (o1[0] = 0 && o1[t] = 1)) || (G (i1[0] = 1 && o1[t] = 1))`, whose disjuncts
-start where they read: at step 0, where the first asks `o1[0]` to be 0 and 1. So such a
-part gets the literal too. An update gets none: at its first step the past is there.
-Neither does a specification that takes updates: with the literal in two choices, an
-update of one can take the other away. Its rules are delayed one by one, each with its
-first steps written out (`delay_alone` in [time.md](time.md)). Where they are
-not, such a choice may still be refused.
+A specification that takes updates has its rules delayed one by one, each with its
+first steps written out (`delay_alone` in [time.md](time.md)).
 
 **A rule for a step that is over leaves.** `[t = 3] -> o1 = 1` says nothing from step 4
 on, and a rule for one step that is sent again and again would make the text longer each
@@ -375,7 +364,7 @@ An update written at step s holds from step s+1, which is its own step 0.
   would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
   chosen by a variable that has to be changed together with the constant.
 - `always [t = 0] -> o1[t] = o2[t-1]` asks o1 at step s+1. As a specification it is
-  met by every program, since a clause starts at its deepest lookback, so the value
+  met by every program: at step 0 it asks a value before the start, so the value
   of `u` would be T. A value that flows into the update stream and is T only for
   that reason is kept as its normal form (`asks_before_its_lookback`), not one that asks
   nothing at the first steps of the update either. A definition it

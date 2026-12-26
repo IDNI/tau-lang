@@ -2172,10 +2172,7 @@ TEST_SUITE("G(A) && G(B) same-type merging") {
 	}
 }
 
-// ── Compositional parts: the start of a clause ───────────────────────────────
-//
-// A conjunct of an always clause is asked from the deepest lookback of the
-// clause on (README "Lookback initialization"), also as a part of its own.
+// ── Compositional parts of an always clause ──────────────────────────────────
 
 // Sets ltl-compositional for one scope.
 struct compositional_scope {
@@ -2249,20 +2246,18 @@ TEST_SUITE("compositional output groups of a long always body") {
 	}
 }
 
-TEST_SUITE("Compositional parts keep the start of their clause") {
+TEST_SUITE("Compositional parts of a body with a time constraint") {
 
 	TEST_CASE("a time constraint that reads no stream is a part of its own")
 	{
 		auto parts = [](const char* s) {
 			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
 		};
-		// the clause starts at step 1, and so does the part `[t >= 1]`
 		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 2);
 		CHECK(parts("G ([t >= 1] && o1[t] = o1[t-1] && F (o2[t] = 1))")
 			== 3);
 		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 2);
 		CHECK(parts("G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))") == 2);
-		// a clause that reads no past starts at step 0, as its pieces do
 		CHECK(parts("G ([t >= 1] && F (o1[t] = 1))") == 2);
 		// a piece of fixed steps only holds at every step or at none
 		CHECK(parts("G (o2[0] = 1 && F (o1[t-1] = 1))") == 2);
@@ -2273,24 +2268,21 @@ TEST_SUITE("Compositional parts keep the start of their clause") {
 	{
 		struct sample { const char* spec; bool realizable; };
 		for (const sample& c : std::initializer_list<sample>{
-			// the guard is a part of its own
-			{ "G ([t >= 1] && F (o1[t-1] = 1))", true },
-			{ "G ([t > 0] && F (o1[t-1] = 1))", true },
-			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", true },
-			{ "G ([t >= 2] && F (o1[t-1] = 1))", false },
+			// the guard is a part of its own, and fails at step 0
+			{ "G ([t >= 1] && F (o1[t-1] = 1))", false },
+			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", false },
+			{ "G (([t >= 1] || o3[0] = 1) && F (o1[t-1] = 1))", true },
+			{ "G (([t < 2] || o1[t] = o1[t-2]) && F (o2[t] = 1))", true },
 			// a part the Tau fixpoints decide
-			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", true },
-			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))", true },
-			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))", false },
-			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
-				" && F (o1[t-1] = 1))", true },
+			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", false },
+			{ "G (([t >= 1] || o3[t] = i1[t]) && F (o1[t-1] = 1))", true },
 			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
 				" && F (o1[t] = 1))", false },
 			// parts the game decides
 			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
-				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", true },
-			{ "G ((o2[t] = i1[t] || [t >= 2]) && "
-				"(o2[t] = i1[t]' || [t >= 2]) && F (o1[t-1] = 1))", false },
+				"(o2[t] = i1[t]' || [t < 1]) && F (o1[t-1] = 1))", true },
+			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
+				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", false },
 		}) {
 			const auto [whole, split] = whole_and_split(c.spec);
 			CHECK_MESSAGE(whole == std::optional<bool>(c.realizable), c.spec);
@@ -2495,11 +2487,10 @@ TEST_CASE("Left-nested R chain with current input mirror is REALIZABLE") {
 TEST_CASE("Left-nested U with ABA-inconsistent left arm simplifies to G(right-arm) — REALIZABLE") {
     // {X & Y} and {X' | Y'} are complementary SBF constants; their conjunction
     // is ABA-bottom, so (bot U q) reduces to q, and G(bot U q) = G(q).
-    // G(o2 = i2[t-1]) is realizable: system echoes last i2 each step.
-    // Through api::sat the normalizer folds the left arm away; the raw
-    // pipeline must agree: the whole formula waits out its lookback, so
-    // nothing is enforced at step 0 and q fires from step 1.
-    tref fm = spec_main("G (((o1[t]:sbf = {X & Y}:sbf) && (o1[t]:sbf = {X' | Y'}:sbf)) until (o2[t]:sbf = i2[t-1]:sbf)).");
+    // From step 1 on G(o2 = i2[t-1]) is realizable: system echoes last i2
+    // each step. Through api::sat the normalizer folds the left arm away;
+    // the raw pipeline must agree.
+    tref fm = spec_main("G ([t > 0] -> (((o1[t]:sbf = {X & Y}:sbf) && (o1[t]:sbf = {X' | Y'}:sbf)) until (o2[t]:sbf = i2[t-1]:sbf))).");
     REQUIRE(fm != nullptr);
     auto r = api<node_t>::sat(fm);
     REQUIRE(r.has_value());
@@ -2508,10 +2499,8 @@ TEST_CASE("Left-nested U with ABA-inconsistent left arm simplifies to G(right-ar
     CHECK(sat(fm));
 }
 
-TEST_CASE("a lookback anywhere in a clause delays the whole clause: G(p U q) and G(q) agree with q reading i2[t-1]") {
-    // A lookback-free obligation beside a lookback witness is not enforced
-    // during the clause's warm-up either, as the interpreter leaves every
-    // output of the clause free until its deepest lookback exists.
+TEST_CASE("G(p U q) with p contradictory and G(q) agree with q reading i2[t-1]") {
+    // The input before step 0 is known when the first output is chosen.
     tref g_q = spec_main("G (o2[t]:sbf = i2[t-1]:sbf).");
     tref g_pq = spec_main("G ((o1[t]:sbf = {X}:sbf && o1[t]:sbf = {Y}:sbf) until (o2[t]:sbf = i2[t-1]:sbf)).");
     REQUIRE(g_q != nullptr);
@@ -2520,11 +2509,8 @@ TEST_CASE("a lookback anywhere in a clause delays the whole clause: G(p U q) and
     CHECK(realizable(g_pq));
 }
 
-TEST_CASE("the warm-up is per clause: an always without lookback keeps step 0 beside a sometimes with one") {
-    // (always o1 = 1) is its own clause and reads no past, so o1 = 1 holds
-    // from step 0 and the sometimes can never find o1[t-2] = 0; only a
-    // clause reading the past starts late.
-    tref fm = spec_main("(always o1[t] = 1) && (sometimes o1[t-2] = 0).");
+TEST_CASE("an always statement is asked from step 0 on beside a sometimes that looks back") {
+    tref fm = spec_main("(always o1[t] = 1) && (sometimes ([t > 1] && o1[t-2] = 0)).");
     tref late = spec_main("(always o1[t] = 1) && (G ((o2[t] = 1) until (o3[t] = i1[t-1]))).");
     REQUIRE(fm != nullptr);
     REQUIRE(late != nullptr);
@@ -3421,10 +3407,9 @@ TEST_CASE("[SU-40] ((i2[t-2]:qlt={0}) until (o1:qlt={1})) since ((o2:qlt=i1[t-1]
 }
 
 TEST_CASE("[SU-41] (o1:sbf={X}) until (((o2:sbf=i1[t-2]:sbf) since (i2[t-3]:sbf={Y})) until (o1[t-1]:sbf=1)) is REALIZABLE") {
-    // o1[t-1] = 1 reads before step 0 at t = 0: a lookback literal is
-    // vacuous before its past exists, as the safety engine activates a
-    // clause from its deepest lookback, so the inner until holds at step 0
-    // and the outer one is discharged before the left arm pins o1.
+    // At t = 0 the read o1[t-1] is a value the system chooses before the play:
+    // with 1 the inner until holds at step 0, and the outer one is discharged
+    // before the left arm pins o1.
     tref fm = spec_main("(o1[t]:sbf = {X}:sbf) until (((o2[t]:sbf = i1[t-2]:sbf) since (i2[t-3]:sbf = {Y}:sbf)) until (o1[t-1]:sbf = 1)).");
     REQUIRE(fm != nullptr);
     CHECK(realizable(fm));
@@ -4713,7 +4698,7 @@ TEST_SUITE("Data game") {
 	TEST_CASE("a value fixed two steps before the input is UNREALIZABLE") {
 		tref fm = spec_main("(always (o1[0]:bv[1] = 0 "
 			"&& o1[t]:bv[1] = o2[t-1]:bv[1])) "
-			"&& (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1]).");
+			"&& (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1])).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(false));
 	}
@@ -4740,7 +4725,7 @@ TEST_SUITE("Data game") {
 
 	// The always part asks from step 2 on, where it reads two steps back, so
 	// o1[0] and o1[1] are free and the goal holds at step 1.
-	TEST_CASE("an outputs-only goal met during the warm-up is REALIZABLE") {
+	TEST_CASE("an outputs-only goal met before the always part asks is REALIZABLE") {
 		tref fm = spec_main("(always ([t > 1] -> ((o1[0] = 1 || o2[0] = 1) "
 			"&& o2[t] = o1[t-1] && (o2[t-1] = 1 && o2[t-1] = o1[t-1]) "
 			"&& !(o1[t-2] = 0)))) "
@@ -4939,7 +4924,7 @@ TEST_SUITE("Data game strategy") {
 		}
 	}
 
-	// The always part holds at every step after its warm-up and the goal
+	// The always part holds at every step from step 1 on and the goal
 	// is met, whatever the input.
 	TEST_CASE("the strategy keeps the always part and meets the goal") {
 		tref fm = spec_main("(always ([t > 0] -> (o1[1]:bv[1] = 1 "
@@ -5898,7 +5883,7 @@ TEST_SUITE("Cross-step window oracle") {
 
 	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1!=o1[t-2]) is UNREALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
-		              "&& F((o1[t]:bv[2] != o1[t-2]:bv[2]))");
+		              "&& F([t > 1] && (o1[t]:bv[2] != o1[t-2]:bv[2]))");
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(realizable(fm));
 	}
@@ -5907,7 +5892,7 @@ TEST_SUITE("Cross-step window oracle") {
 	// recurrence instead of contradicting it, so no window is infeasible.
 	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1=o1[t-2]) is REALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
-		              "&& F((o1[t]:bv[2] = o1[t-2]:bv[2]))");
+		              "&& F([t > 1] && (o1[t]:bv[2] = o1[t-2]:bv[2]))");
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
 	}
@@ -6985,12 +6970,12 @@ TEST_SUITE("LTL skeleton builder: refusals") {
 		CHECK(report_has_code(r.report(), code::unsupported_operation));
 	}
 
-	TEST_CASE("the non-tester skeleton refuses past operators and step guards") {
+	TEST_CASE("the non-tester skeleton refuses past operators and time constraints") {
 		tref past = parse_wff_or_fail("G((o1[t] = 0) since (o2[t] = 0))");
 		REQUIRE(past != nullptr);
 		auto r1 = ltl_skeleton<node_t>(past, extract_data_atoms<node_t>(past));
 		CHECK_FALSE(r1.has_value());
-		tref guard = parse_wff_or_fail("G(F(o1[t] = o1[t-1]))");
+		tref guard = parse_wff_or_fail("G(F([t > 0] && o1[t] = o1[t-1]))");
 		REQUIRE(guard != nullptr);
 		auto r2 = ltl_skeleton<node_t>(guard, extract_data_atoms<node_t>(guard));
 		CHECK_FALSE(r2.has_value());
@@ -7236,8 +7221,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK_FALSE(realizable(fm));
 	}
 
-	TEST_CASE("a subformula reading two lookbacks starts through a "
-		"proposition for its warm-up"
+	TEST_CASE("a subformula reading two steps is one proposition"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -7248,18 +7232,17 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto r = solve_ltl_aba<node_t>(fm, &partial);
 		REQUIRE(r.has_value());
 		INFO(partial.skeleton);
-		// the subformula, its warm-up variant o1[t] = 1, and o1[t] = 0
-		CHECK(partial.atoms.size() == 3);
-		CHECK(partial.skeleton.find("!__step_ge1 & p") != std::string::npos);
+		CHECK(partial.atoms.size() == 2);
+		CHECK(partial.skeleton.find("__step_ge") == std::string::npos);
 		CHECK_FALSE(realizable(fm));
 	}
 
-	TEST_CASE("the step guard of a lookback is driven by one nesting, "
-		"linear in the lookback"
+	TEST_CASE("the step guard of a time constraint is driven by one nesting, "
+		"linear in its numeral"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		tref fm = parse_wff_or_fail("F(G(o1[t]:bv[2] = 1 && "
-			"o1[t-3]:bv[2] = 1)) && G(F(o1[t]:bv[2] = 0))");
+		tref fm = parse_wff_or_fail("F(G([t >= 3] && o1[t]:bv[2] = 1))"
+			" && G(F(o1[t]:bv[2] = 0))");
 		REQUIRE(fm != nullptr);
 		ltl_aba_solution<node_t> partial;
 		auto r = solve_ltl_aba<node_t>(fm, &partial);

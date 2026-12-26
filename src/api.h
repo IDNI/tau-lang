@@ -1113,7 +1113,11 @@ struct api {
 	/// expression (program_set_realizable), as `E != 0` decides it.
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
-	static result<bool> realizable(tref spec);
+	/// Every statement of a tree starts at step 0, as in a text (README
+	/// "Lookback initialization"); @p started says that the tree is
+	/// started already, as get_spec_as_written() and the prompt give it.
+	/// The other decisions below take the word too.
+	static result<bool> realizable(tref spec, bool started = false);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
 	/**
@@ -1134,9 +1138,10 @@ struct api {
 		const std::string& played);
 	/**
 	 * @brief realizable() of @p spec, without its check of the user's
-	 * input (run_accepts): for a specification Tau built from an input
-	 * already checked, such as the core unsat_core found or the bit
-	 * specification of an AIGER export.
+	 * input (run_accepts) and without its start at step 0: for a
+	 * specification Tau built from an input already checked and started,
+	 * such as the core unsat_core found or the bit specification of an
+	 * AIGER export.
 	 *
 	 * The streams Tau names itself, a program set's hidden streams (w_ps...),
 	 * bear names `run` refuses from the user, so such a specification is not
@@ -1284,7 +1289,7 @@ struct api {
 	/// negating realizable(spec).
 	static result<bool> unrealizable(const std::string& spec);
 	/// @copydoc unrealizable(const std::string&)
-	static result<bool> unrealizable(tref spec);
+	static result<bool> unrealizable(tref spec, bool started = false);
 
 	/// Append to @p r, the result of a realizability check of @p spec,
 	/// one warning per operation without an exact value that a run of
@@ -1347,7 +1352,7 @@ struct api {
 	/// decides it.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
-	static result<bool> sat(tref formula);
+	static result<bool> sat(tref formula, bool started = false);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1357,7 +1362,7 @@ struct api {
 	/// Check unsatisfiability.  Equivalent to negating sat(formula).
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
-	static result<bool> unsat(tref formula);
+	static result<bool> unsat(tref formula, bool started = false);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1370,7 +1375,7 @@ struct api {
 	/// every program is in it: when its semantic complement is empty.
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
-	static result<bool> valid(tref formula);
+	static result<bool> valid(tref formula, bool started = false);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 
@@ -1379,7 +1384,7 @@ struct api {
 	/// This is the underlying validity check used by valid().
 	static result<bool> valid_spec(const std::string& spec);
 	/// @copydoc valid_spec(const std::string&)
-	static result<bool> valid_spec(tref spec);
+	static result<bool> valid_spec(tref spec, bool started = false);
 	/// @copydoc valid_spec(const std::string&)
 	static result<bool> valid_spec(htref spec);
 
@@ -1390,13 +1395,11 @@ struct api {
 	 *
 	 * The conjuncts are the operands of the main formula's top-level `&&`,
 	 * with `always (A && B)` split into `always A` and `always B`
-	 * (G distributes over conjunction). Every checked subset keeps the
-	 * one start of the always part: each of its conjuncts is checked from
-	 * the deepest lookback of the whole always part, so dropping a
-	 * conjunct does not start the others earlier. Both properties are
-	 * then monotone in the conjunct set, so a deletion pass that drops a
-	 * conjunct whenever the rest still conflicts ends on a subset-minimal
-	 * core: n + 1 decisions for n conjuncts.
+	 * (G distributes over conjunction). Every conjunct is checked from
+	 * step 0, whatever stands beside it, so both properties are monotone
+	 * in the conjunct set, and a deletion pass that drops a conjunct
+	 * whenever the rest still conflicts ends on a subset-minimal core:
+	 * n + 1 decisions for n conjuncts.
 	 *
 	 * The string overload parses a full specification (definitions,
 	 * trailing '.'), as get_interpreter does, and over infinite traces
@@ -1407,8 +1410,8 @@ struct api {
 	 * gets no core. The conjuncts are those the start at step 0 writes:
 	 * `always B` over a lookback k counts as its instances at the steps
 	 * before k and `always ([t > k-1] -> B)`, each of which holds the same
-	 * from any start up to k. The tref overload decides @p spec as given,
-	 * as sat(tref) and realizable(tref) do.
+	 * from any start up to k. The tref overload does the same, unless
+	 * @p started says that it is done.
 	 *
 	 * A term of type tau (a spec whose main part is one) is a set of
 	 * programs, with or without @p realizability: its core is a
@@ -1425,7 +1428,8 @@ struct api {
 	static result<std::vector<std::string>> unsat_core(
 		const std::string& spec, bool realizability = true);
 	/// @copydoc unsat_core(const std::string&,bool)
-	static result<trefs> unsat_core(tref spec, bool realizability = true);
+	static result<trefs> unsat_core(tref spec, bool realizability = true,
+		bool started = false);
 
 	// -----------------------------------------------------------------------
 	// Solving
@@ -1906,6 +1910,13 @@ private:
 	static result<tref> parse_as_written(const std::string& expr,
 		bool check_time = true, typename tree<node>::facts_place facts
 			= tree<node>::facts_place::refused);
+	/// The verdict of @p decide on the text @p expr, read as the prompt
+	/// reads it, in a definitions_scope: the question types no stream for
+	/// the specifications given after it. With @p validity it is asked
+	/// whether the text holds on every trace.
+	template <typename F>
+	static result<bool> verdict_of_text(const std::string& expr,
+		bool validity, F&& decide);
 	/// True, with the reason in @p r, when the revision @p psi of
 	/// can_extend() or update() has a free variable as written, with the
 	/// registered definitions @p i was built with, which the revision is
@@ -1936,13 +1947,13 @@ private:
 	/// normalize_formula() keeps it, since a definition given later may
 	/// apply to it.
 	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved);
-	/// sat() of @p fm without its check of the user's input: for a
-	/// formula Tau built, such as the negation valid decides or a subset
+	/// sat() of @p fm without its check of the user's input and its start
+	/// at step 0: for a formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
 	/// checked on the program `run` makes of @p program, @p fm when null.
 	static result<bool> decide_sat(tref fm, tref program = nullptr);
-	/// valid_spec() of @p fm without its check of the user's input, which
-	/// valid() and valid_spec() make first. A term of type tau is valid
+	/// valid_spec() of @p fm without its check of the user's input and its
+	/// start at step 0, which valid() and valid_spec() make first. A term of type tau is valid
 	/// when its semantic complement is empty; decide_sat() of one asks
 	/// whether it is nonempty.
 	static result<bool> decide_valid(tref fm);

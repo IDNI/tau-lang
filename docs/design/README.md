@@ -108,7 +108,6 @@ when it was built. Keep it short and start with an example.
 | letter | a formula about the values of one step and the few steps before it |
 | region | the set of histories from which the program can still win |
 | lookback | how many steps back a formula reads: 2 for `o1[t-2]` |
-| warm-up | the first steps, before every lookback is available |
 | part | the clauses of a specification that share an output |
 | alternative | one of the ways a part is played after a revision, strongest first |
 | coefficient | the value of a Boolean function at arguments that are all 0 or 1 |

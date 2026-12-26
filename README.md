@@ -1282,9 +1282,7 @@ the verdict. `run` follows the same order:
 where the whole formula goes first and gives it no strategy, it plays the
 parts, if each has a data-game strategy.
 
-The conjuncts of an `always` clause are split too. Each one keeps the start
-of its clause, the deepest lookback `k` the clause reads: one that reads less
-far back becomes `[t < k] || ...`. In `run`, a part without
+The conjuncts of an `always` clause are split too. In `run`, a part without
 a temporal game operator, or without an output, joins another part, since the
 data game plays only parts that have both.
 
@@ -1877,28 +1875,19 @@ names at an earlier step. A revision of the
 specification is made as in any run: the parts of the running specification
 that share an output with the update are revised pointwise by it, the other
 parts (the definition of the update stream among them) are kept, and the data
-game is solved again for the revised specification. The game starts from the values already played when it is
-won from them, and its clauses then hold from the revision step on: a
-lookback reads those values, so no clause waits for a warm-up. This
-holds also when the game with the warm-up of its lookbacks is lost from
-the revision step: the warm-up asks no clause at a step whose lookback
-reaches before the revision, so a pending `sometimes` goal that reads a
-played step has no witness there, while the values already played can
-give it one. An update that can depend on a step before step 0, or on a
+game is solved again for the revised specification. The game starts from the
+values already played, and its clauses hold from the revision step on: a
+lookback reads those values, so a pending `sometimes` goal that reads a
+played step can be met by it. An update that can depend on a step before step 0, or on a
 step before the revision of a stream the run did not have, is refused (but
 for some reads in past operators, see
 [Pointwise revision details](#pointwise-revision-details)).
 A goal of the update reads the steps the run played, as its other statements do: after
 `o1 = 1`, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by the first step of the update.
-It has been met then: the next update does not ask for it again. The game does not start from the
-played values when a goal of the running specification could then read a step before step 0. The
-revision is then decided from the revision step, as is one of a running specification with
-temporal operators other than `always` and `sometimes`. A revision whose game is lost from the values already played is
-skipped, and the next candidate is tried. When that game does not decide
-the revision, the game with the warm-up of its lookbacks starts from the
-values already played if it is won from them. In an LTL revision, a
-proved loss from those values rules out the candidate. A loss in a game
-that requires predicting future inputs does not prove this. When a required
+It has been met then: the next update does not ask for it again. A revision
+whose game is lost from the values already played is
+skipped, and the next candidate is tried. A loss in a game
+that requires predicting future inputs rules nothing out. When a required
 lookback has no recorded value, the game restarts with its own initial
 values (see [Pointwise revision](#pointwise-revision)). A step before step 0
 is no such lookback: no statement depends on what it held, so an update that
@@ -1907,9 +1896,9 @@ force from the next step on.
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it one at a time: in the order of the running
 specification, each goal is kept when the revision with it and the goals
-kept before it would be played, that is, its game is won, as above, from
+kept before it would be played, that is, its game is won from
 the values already played (or, when the run has no value of a step it
-reads, its game is won from the revision step and it restarts). So a goal
+reads, it is won and restarts). So a goal
 the update rules out,
 alone or with the values already played, does not take the others with it.
 A goal whose game is not won, or not decided, gives way. A choice between goals,
@@ -2919,8 +2908,8 @@ realizable exactly when the set has a program, and that is how `sat`,
 `valid`, `realizable` and the comparisons of tau values decide it. These
 hidden streams belong to the system. A specification may not name them,
 `ltl` names them first so that its trace can be read, and a run solves them
-at every step and never prints them. The lags they are read with give no
-clause a warm-up, since the system chose those values before the step. Two
+at every step and never prints them. At step 0 they read values the system
+chose before it. Two
 values are equal when the same programs are in both for every past, whatever hidden
 streams their compilations add: equality holds up to the hidden streams.
 
@@ -5479,17 +5468,14 @@ fixed step before the update (`o1[-3*]`) is read too.
 
 Elsewhere over infinite traces (a `{ }` constant, a
 specification with semantic operators, a definition, a formula stored in the
-history) a clause starts at its deepest lookback, starred or not (in a
-constant over infinite traces it starts at step 0 and reads the past, see
-[Lookback initialization](#lookback-initialization)), and the star
+history) the star
 is read only where the step it reads is there all the same: where
 its comparison, or the body of the `always` statement that holds it (with no
 temporal operator in that body, and not inside `S`, `T`, `O`, `H` or a
 definition), reads `k` or more steps back with a plain read. There it reads as
 `o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
 `G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback is refused
-there, since the star would move the start of its clause; so is a starred
-negative position outside an update.
+there, and so is a starred negative position outside an update.
 
 Whether a stream is an input or an output is determined in one of two ways:
 
@@ -6821,8 +6807,8 @@ A read `x[t-k]` at a step `t < k` asks for a value before step 0, which
 does not exist. Every statement of a specification that a decision or a
 run takes starts at step 0, and such a read is decided as
 [Lookback initialization](#lookback-initialization) says. Before that rule,
-a clause started at its deepest lookback instead. That older start is
-still used where that section says, and `explicit` writes it out.
+a clause started at its deepest lookback instead. `explicit` writes that
+older start out.
 
 A read does not depend on that choice when the formula *covers* it: on the
 way from the top of the formula to the read, a time constraint makes sure
