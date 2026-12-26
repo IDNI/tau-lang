@@ -1477,27 +1477,30 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	// the wrong number. A tuple argument is passed as one argument per
 	// member (adt_flatten), so with one in the call the count is not the
 	// one the user wrote: say so.
-	auto arity_note = [&rules](tref ref) -> std::string {
+	auto advice = [&rules](tref ref, bool as_value) -> std::string {
 		const rr_sig sig = get_rr_sig<node>(ref);
 		std::set<size_t> takes;
-		bool own_arity = false;
-		auto see_head = [&](tref h_tree) {
-			const tref head = unwrap_to_ref<node>(h_tree);
-			if (!head) return;
-			const rr_sig h = get_rr_sig<node>(head);
-			if (h.name != sig.name) return;
-			if (h.arg_arity == sig.arg_arity) own_arity = true;
-			else takes.insert(h.arg_arity);
+		// A head of the right arity leaves the call for another reason.
+		auto matches = [&](const htref& h) {
+			const tref head = unwrap_to_ref<node>(h->get());
+			if (!head) return false;
+			const rr_sig other = get_rr_sig<node>(head);
+			if (other.name != sig.name) return false;
+			if (other.arg_arity == sig.arg_arity) return true;
+			takes.insert(other.arg_arity);
+			return false;
 		};
-		for (const auto& rule : rules) see_head(rule.first->get());
-		if (const auto* heads =
-			definitions<node>::instance().get_definition_heads())
-			for (const auto& h : *heads) see_head(h->get());
-		// a definition with the call's own number of arguments is refused
-		// for another reason (its offsets, a rule that does not rewrite):
-		// the count is not why
-		if (own_arity) return {};
-		if (takes.empty()) return {};
+		for (const auto& rule : rules) if (matches(rule.first)) return {};
+		if (const auto* heads = definitions<node>::instance().get_definition_heads();
+			heads && std::ranges::any_of(*heads, matches)) return {};
+		// Only a value with no definition of its name can be a
+		// function application written as a definition call.
+		if (takes.empty()) {
+			if (as_value)
+				if (const auto name = second_order::function_call_name<node>(ref))
+					return function_call_advice(*name);
+			return {};
+		}
 		std::string n;
 		for (size_t k : takes)
 			n += (n.empty() ? "" : " or ") + std::to_string(k);
@@ -1511,24 +1514,6 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 		if (member) note += " (a tuple argument is passed as one "
 			"argument per member)";
 		return note;
-	};
-	// A value applied by a name that has no definition at all can be meant as
-	// a function: say how it is written. A predicate, a call with an index or a
-	// fallback, and one without arguments can only be defined.
-	auto function_note = [&rules](tref ref) -> std::string {
-		const auto name = second_order::function_call_name<node>(ref);
-		if (!name) return {};
-		const rr_sig sig = get_rr_sig<node>(ref);
-		auto same_name = [&sig](const htref& h) {
-			const tref head = unwrap_to_ref<node>(h->get());
-			return head && get_rr_sig<node>(head).name == sig.name;
-		};
-		if (std::ranges::any_of(rules, [&](const rewriter::rule& rule) {
-			return same_name(rule.first); })) return {};
-		if (const auto* heads =
-			definitions<node>::instance().get_definition_heads();
-			heads && std::ranges::any_of(*heads, same_name)) return {};
-		return function_call_advice(*name);
 	};
 	// Whether the definitions of a call without an index ask for that call again,
 	// themselves or through others: a call with an index asks for a step before.
@@ -1567,9 +1552,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"needs the value that it defines; a definition calls itself "
 			"with an index, as q[n]() calls q[n-1](), and q[0]() starts it",
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
-		std::string note = arity_note(ref);
-		if (note.empty() && as_value) note = function_note(ref);
-		return no_definition_applies<node>(ref, note);
+		return no_definition_applies<node>(ref, advice(ref, as_value));
 	};
 	TAU_TRY(fm, refuse_value_as_formula<node>(fm, false));
 	TAU_TRY(fm, refuse_formula_as_value<node>(fm, rules));
