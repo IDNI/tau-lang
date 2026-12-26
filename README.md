@@ -3544,7 +3544,8 @@ bound by `fex` or `fall`. In
 give the value at 0. For a name that has a definition,
 `a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is the
 product, as above, and it is refused where `a` is applied as well. Write the type at each
-application of a member of a tuple, as in `x.a:sbf(0) = x.a:sbf(1)`.
+application of a stream and of a member of a tuple, as in `o1[t]:sbf(0, 1) = 0` and
+`x.a:sbf(0) = x.a:sbf(1)`.
 
 | Command | Condition or answer |
 |---|---|

@@ -330,14 +330,13 @@ op_pair                => bf _ "->" _ bf.
 gh_op                  => '(' _ bf (_ ',' _ bf)* _ ')' _ ':' _ "gh".
 lh_op                  => '{' space* source space* '}' _ ':' _ lh_type.
 lh_type                => "lh" '<' _ type_ref _ ',' _ type_ref _ '>'.
-                          # bf_and alternation without a separator between operands
+                          # bf_and alternation without a separator between operands,
+                          # here before a constant, for the others see nosep_factor
 bf_nosep_or_capture[nosep] => ((bf_parenthesis | variable
                            | bf_min | bf_max | bf_opposite | bf_abs | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
-                           (bf_parenthesis | ba_constant
-                           | variable | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
-                           | bf_neg | capture)
+                           (ba_constant)
                                 :bf_and_nosep_2nd_oprnd)     :bf_and_nosep.
 bf_nosep_or_capture    =>                                     capture.
 
@@ -350,7 +349,7 @@ bf_open_call           => sym [offsets] ref_args [typed]
                            _ "fallback" __ fp_fallback.
 bf_open                => ("fall" | "fex") __ q_vars __ bf_text_operand
                         | bf_open_call | '(' _ type _ ')' _ bf_open.
-bf_open_first          => bf_open | bf_and_nosep_1st_oprnd bf_open_call
+bf_open_first          => bf_open
                         | bf_factor (_ ('|' | '^' | '&') _ | __) bf_open_first.
 bf_open_text           => bf_open_first | bf_open_text bf_text_rest.
 bf_text_operand        => bf_factor | bf_open.
@@ -784,9 +783,6 @@ help_arg               => rounding_sym.
 # text spells it like a call of a definition, `f(x)`; the tree holds it as a node
 # of its own below bf_ref, so that nothing takes it for one.
 unreachable            => application.
-# With one argument it is a typed_application, at the end.
-bf_ref[has_call]       => var_name typed '(' _ ref_arg _ ',' _ ref_arg
-                          (_ ',' _ ref_arg)* _ ')'.
 
 # Quotes in the source of a constant. These rules stand near the end, so that no
 # other nonterminal changes its number.
@@ -922,21 +918,25 @@ wff_or_rhs             => tuple_eq | tuple_neq.
 wff_or_tail            => tuple_eq | tuple_neq.
 wff_scoped_or          => tuple_wff _ "||" _ wff_nsem.
 @inline tuple_member.
-# `f:bf<B>[2->1]((x, y))`, and a function named as a member of a tuple or in an answer,
-# `f.r1(x, y)`. Without its type the latter is read on a REPL line only: elsewhere the
-# '.' ends a definition, as in `f(x) := x.g(y, z) = 0`.
-bf_ref[has_call]       => var_name typed bf_tuple | var_name member_path typed bf_tuple.
+# A name with its type, a stream and a member of a tuple too, applied to what stands
+# in the parentheses behind it: `f:bf<B>[2->1](x, y)`, `a:sbf(0)`, `o1[t]:sbf(0, 1)`.
+# Of an element that takes no arguments it is the product (tau_tree_from_parser).
+bf_ref[has_call]       => applied_name (ref_args & ~('(' _ ')')).
+applied_name           => (io_var | var_name) [ member_path ] typed.
+# A member without its type is applied on a REPL line only: elsewhere the '.' ends a
+# definition, as in `f(x) := x.g(y, z) = 0`.
 bf_ref[strictdot]      => var_name member_path bf_tuple.
-
-# A name with its type and the parenthesis behind it, `a:sbf(0)`: the application of
-# a function or of an element of sbf, and of any other element the product. A
-# product without a separator would end the type early, as in `a:s bf(0)`. The
-# complement in `f:B(x)'` stands with the parenthesis, as in the product (f)(x)'.
-bf_ref[has_call]       => typed_application.
-typed_application      => typed_name typed_argument.
-typed_name             => (io_var | var_name) [ member_path ] typed.
-typed_argument         => bf_parenthesis | typed_argument _ "'".
-@inline bf_ref > typed_application, typed_argument > bf_parenthesis > bf.
+# The name of a type ends where its letters end: what ends with such a name is no
+# first factor of a product without a separator, so that `f(x):sbf(0)` is not
+# `f(x):s` and `bf(0)`. Before the brace of a constant no name can end early.
+bf_and_nosep[nosep]    => nosep_factor
+                           (bf_parenthesis | variable | bf_min | bf_max | bf_opposite
+                           | bf_abs | bf_ref | bf_neg | capture)    :nosep_2nd_oprnd.
+bf_open_first          => nosep_factor bf_open_call.
+nosep_factor           => bf_and_nosep_1st_oprnd & ~typed_operand.
+typed_operand          => bf_and_nosep_1st_oprnd _ (':' | '\x1d') _ type_ref_name.
+@inline nosep_factor > bf_and_nosep_1st_oprnd, nosep_2nd_oprnd > bf_parenthesis > bf,
+        nosep_factor > bf_and_nosep_1st_oprnd > bf_parenthesis > bf.
 
 # A temporal operator that touches one of its operands, as in `y = 0U z = 0` or
 # `(p())U(q())`. A name can hold the letters of an operator, and of two readings the

@@ -1036,7 +1036,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}) != nullptr;
 	};
 
-	// A product that is written like an application of its first factor:
+	// A product that is written like an application of its first factor
+	// (a name with its type is applied by a rule of its own):
 	// 0, or one of these. Its node keeps it as its data until functions are
 	// linked, which happens in this call.
 	bool written_like_applications = false;
@@ -1044,13 +1045,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (p.is(tau_parser::bf_and)) return options.like_applications
 			&& options.like_applications->contains(t)
 				? second_order::spaced_product : 0;
-		if (p.is(tau_parser::typed_application)) {
-			size_t how = second_order::adjacent_product;
-			for (const parse_tree* s = &p.second_tree();
-				s->is(tau_parser::typed_argument); s = &s->first_tree())
-					how += second_order::outer_complement;
-			return how;
-		}
 		if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
 		// (f)(0): the parenthesis of the second factor ends the product
 		const parse_tree* s = &p.second_tree();
@@ -1110,6 +1104,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case tau_parser::bf_and_level: case tau_parser::bf_and_first:
 			case tau_parser::bf_factor: case tau_parser::or_item:
 			case bf_and_nosep_1st_oprnd: case bf_and_nosep_2nd_oprnd:
+			case tau_parser::nosep_2nd_oprnd:
 			case bf_neg_oprnd: case bf_cast_oprnd:
 			case tau_parser::bare_factor: case tau_parser::bare_level:
 				nt = bf; break;
@@ -1118,8 +1113,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case tau_parser::bare_constant: nt = tau_parser::ba_constant; break;
 			case tau_parser::bare_number: nt = tau_parser::source; break;
 			case tau_parser::bare_neg: nt = bf_neg; break;
-			case tau_parser::bare_and: case bf_and_nosep:
-			case tau_parser::typed_application: nt = bf_and; break;
+			case tau_parser::bare_and: case bf_and_nosep: nt = bf_and; break;
 			case tau_parser::tuple_eq: nt = bf_eq; break;
 			case tau_parser::tuple_neq: nt = bf_neq; break;
 			case io_var_name: nt = var_name; break;
@@ -1330,13 +1324,23 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case bf_t: case bf_f:
 				x = get(nt, mapped_children());
 				break;
-			case tau_parser::typed_name:
-				x = get(bf, get(variable, mapped_children()));
+			case tau_parser::applied_name:
+				x = get(variable, mapped_children());
 				break;
-			// its complement: the parenthesis alone is inlined
-			case tau_parser::typed_argument:
-				x = get(bf, get(bf_neg, m.at(ptr.first())));
+			// The complement in `x:B(y)'` stands with the parenthesis, as in
+			// (x)(y)'; that of `(x:B(y))'` does not: there the child is a bf.
+			case bf_neg: {
+				const auto ch = mapped_children();
+				const auto& of = get(ch[0]);
+				if (ptr.first_tree().is(bf_neg_oprnd) && of.child_is(bf_and)
+					&& (of[0].data() & second_order::adjacent_product))
+						x = get(node(bf_and, of[0].data()
+							+ second_order::outer_complement),
+							trefs{ of[0].first(),
+								get(bf, get(bf_neg, of[0].second())) });
+				else x = get(bf_neg, ch);
 				break;
+			}
 
 			// neg(a) and abs(a) in a term, calls as any other (with_operations)
 			case tau_parser::bf_opposite:
@@ -1377,24 +1381,35 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					&& get(ch[0]).is(tau_parser::type)
 					&& get(ch[0]).get_string() == "bf")
 					require_function_arrow();
-				// The type before a tuple of arguments belongs to the
-				// function. Keep it on the variable until linking.
-				if (nt == bf_ref && ch.size() > 1 && get(ch[0]).is(var_name)) {
-					std::string name = get(ch[0]).get_string();
-					tref typed = nullptr;
-					trefs args;
-					for (size_t i = 1; i < ch.size(); ++i) {
-						const auto& part = get(ch[i]);
-						if (part.is(tau_parser::member_path))
-							for (tref m : part.children())
-								name += "." + get(m).get_string();
-						else if (part.is(tau_parser::typed)) typed = ch[i];
-						else args.push_back(part.is(ref_arg) ? ch[i]
-							: get(ref_arg, ch[i]));
+				// A name applied: a variable with its type, or a member of a
+				// tuple without one, as f.a(x, y).
+				if (nt == bf_ref && ch.size() > 1) {
+					const bool typed = get(ch[0]).is(variable);
+					const tref v = typed ? ch[0] : get(variable, ch[0], ch[1]);
+					const tref args = typed ? ch[1]
+						: get(ref_args, get(ref_arg, ch[2]));
+					// With one argument it is a product until linking says
+					// that the name takes arguments.
+					if (typed && get(args).children_size() == 1
+						&& !get(args)[0][0].child_is(bf_tuple))
+					{
+						x = get(node(bf_and, second_order::adjacent_product),
+							trefs{ get(bf, v), get(args)[0].first() });
+						written_like_applications = true;
+						break;
 					}
-					trefs f{ get(ref, build_sym(name), get(ref_args, args)) };
-					if (typed) f.push_back(get(variable,
-						build_var_name(name), typed));
+					// The type belongs to the function. Keep it on the
+					// variable until linking.
+					const trefs parts = get(v).get_children();
+					const bool stream = get(v).child_is(io_var);
+					std::string name = stream ? TAU_TO_STR(parts[0])
+						: get(v)[0].get_string();
+					if (get(parts[1]).is(tau_parser::member_path))
+						for (tref m : get(parts[1]).children())
+							name += "." + get(m).get_string();
+					trefs f{ get(ref, build_sym(name), args) };
+					if (typed) f.push_back(stream ? v
+						: get(variable, build_var_name(name), parts.back()));
 					x = get(bf_ref, f);
 					break;
 				}

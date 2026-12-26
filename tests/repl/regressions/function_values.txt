@@ -272,6 +272,79 @@ free_sbf_applied_to_two_arguments
 	right T
 	> qelim a:sbf(0,1) = a(0,1)
 
+# The same of a stream. qelim gives such a condition for `ex f:sbf f(0,0) = i1[0]`.
+typed_stream_applied_to_two_arguments
+	right T
+	> valid i1[0]:sbf(0,1) = i1[0]:sbf(0,1)
+
+# Both letters are replaced, so the value never holds x2.
+typed_stream_applied_to_two_arguments_has_neither_letter
+	right F
+	> sat G o1[t]:sbf(0,1) = {x2}:sbf
+
+# One argument leaves x2 in the value, and the second replaces it by 1: with the
+# value x2 the last is 1 and not 0.
+typed_stream_applied_to_one_argument_and_to_two
+	right T
+	> sat G (o1[t]:sbf(0) = {x2}:sbf && o1[t]:sbf(0,1) = 1)
+
+typed_stream_applied_to_one_argument_and_to_two_agrees
+	right F
+	> sat G (o1[t]:sbf(0) = {x2}:sbf && o1[t]:sbf(0,1) = 0)
+
+typed_stream_applied_to_two_arguments_and_complemented
+	right T
+	> valid i1[0]:sbf(0,1)' = (i1[0]:sbf(0,1))'
+
+typed_member_of_a_stream_applied_to_two_arguments
+	right F
+	> sat G (o1[t].a:sbf(0) = {x2}:sbf && o1[t].a:sbf(0,1) = 0)
+
+typed_member_applied_to_two_arguments_has_neither_letter
+	right F
+	> sat type P = {a:sbf, b:sbf}. ex x:P x.a:sbf(0,1) = {x2}:sbf
+
+# The members of a tuple are the arguments: these are 0 and 1, and no x2 is left.
+typed_stream_applied_to_a_tuple
+	right F
+	> sat type P = {a:sbf, b:sbf}. ex x:P (x.a = 0 && x.b = 1 && o1[0]:sbf(x) = {x2}:sbf)
+
+typed_stream_applied_to_a_tuple_can_be_one
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex x:P o1[0]:sbf(x) = 1
+
+# An element of bv has no arguments, and two of them are no factor either.
+typed_bitvector_before_two_arguments_is_refused
+	right refused
+	right text x:bv\[8\] is an element, applied to arguments
+	> n x:bv[8](y, z) = 0
+
+typed_name_with_a_definition_before_two_arguments
+	right refused
+	right text f has a definition
+	> f(x:bv[8], y:bv[8]):bv[8] := x
+	> valid all x:bv[8] f:bv[8](x, x) = x
+
+# The type behind a call ends where it is written, and not at its first letters.
+call_with_its_type_before_a_parenthesis_is_a_factor
+	right T
+	> f(x:bv[8]):bv[8] := x
+	> valid all x:bv[8] all y:bv[8] ((f(x):bv[8](y) = 0) <-> (x & y = 0))
+
+# sb is the name of a type here, although it begins the name sbf.
+type_whose_name_begins_a_builtin_one
+	right T
+	> sat type sb = {a:bv[2], b:bv[2]}. ex x:sb (x.a = 1 && x.b = 2)
+
+# A brace behind the type starts a constant. With f(1) = x1' the meet is 0 and f(1) is not.
+type_of_a_call_with_a_constant_behind_it_is_a_factor
+	right T
+	> valid all f:bf<sbf>[1->1] (f(1):sbf{x1} = 0 <-> f(1) & {x1}:sbf = 0)
+
+type_of_a_call_with_a_constant_behind_it_is_not_left_out
+	right F
+	> valid all f:bf<sbf>[1->1] (f(1):sbf{x1} = 0 <-> f(1) = 0)
+
 # The input can be x1, whereas f(1) cannot contain x1.
 applied_sbf_cannot_supply_every_input
 	right F

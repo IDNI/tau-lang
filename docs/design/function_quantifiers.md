@@ -290,15 +290,18 @@ bitvector values are compared as unsigned numbers, as single values are.
 `x2`, ... are the arguments and other letters stay, which is what applying a
 written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
 `ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
-The first application in the answer carries the type, `a:sbf(0) = a(1)`. A typed name
-and the parenthesis behind it are one factor in the grammar (`typed_application`): a
-product without a separator may end a type at any letter, and read `a:s & bf(0)`.
-The tree keeps the product, marked, and the linker asks one place
-(`takes_arguments`) whether the name takes arguments, for `a(0)`, `a:sbf(0)` and
-`(a:sbf)(0)` alike. A parameter is an element, so applying it determines
-its algebra when the head leaves it out. The first argument of `@letters`
-is the parameter itself. Expansion substitutes the caller's term there,
-and `resolve_values` reads that term at the given arguments. A name with
+The first application in the answer carries the type, `a:sbf(0) = a(1)`. A stream has
+its step before its type, so every application of it carries the type. One rule of the
+grammar (`applied_name`) reads a name, a stream or a member of a tuple with its type
+before any number of arguments, and the name of a type ends where its letters end: a
+product without a separator could end it at any letter, and read `a:s & bf(0)`. Behind
+such a name a product needs its `&` or a space, except before the brace of a constant.
+With one argument the tree keeps the product, marked, since `x:bv[8](y)` is one. The
+linker asks one place (`takes_arguments`) whether the name takes arguments, for `a(0)`,
+`a:sbf(0)`, `(a:sbf)(0)` and `a:sbf(0, 1)` alike. A parameter is an element, so
+applying it determines its algebra when the head leaves it out. The first argument of
+`@letters` is the parameter itself, or the stream. Expansion substitutes the caller's
+term there, and `resolve_values` reads that term at the given arguments. A name with
 a definition still names a call.
 
 For `fex` and `fall`, the join or meet is pointwise. At one valuation of

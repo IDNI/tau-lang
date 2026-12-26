@@ -2204,7 +2204,7 @@ inline void collect_written_types(tref n, const std::string& src,
 		if (base <= begin && begin <= end && end <= src.size())
 			out.push_back({ begin - base, end - base, type,
 				t.get_nt() == tau_parser::variable
-					|| t.get_nt() == tau_parser::typed_name });
+					|| t.get_nt() == tau_parser::applied_name });
 	}
 	for (tref c : t.get_children())
 		collect_written_types(c, src, out, option, base);

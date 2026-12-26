@@ -532,16 +532,33 @@ struct linker : function_syntax<node> {
 			+ (e.type ? "" : ": write it where it is bound"));
 	}
 
+	/// Is the type sbf of an element, which is applied by its letters, written
+	/// on the variable @p v?
+	static bool is_sbf(tref v) {
+		const tref type = annotation(v);
+		return type && tau::get(type).get_string() == "sbf"
+			&& !has_parameter(type);
+	}
 	/// The one-argument spelling a:sbf(t) is parsed as an adjacent
 	/// product. With several arguments the parser gives a typed call.
 	/// A constant <:c> takes no arguments: (<:c>:sbf)(t) is a product.
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
 			|| !c[0].child_is(tau::variable)) return nullptr;
-		const tref v = c[0].first(), type = annotation(v);
-		return type && tau::get(type).get_string() == "sbf"
-			&& !has_parameter(type)
-			&& !tau::get(v).child_is(tau::uconst_name) ? v : nullptr;
+		const tref v = c[0].first();
+		return is_sbf(v) && !tau::get(v).child_is(tau::uconst_name) ? v : nullptr;
+	}
+	/// The variable with its type in the typed call @p c, a:sbf(s, t), or nullptr.
+	static tref typed_name(const tau& c) {
+		return c.is(tau::bf_ref) && c.children_size() > 1
+			&& c[1].is(tau::variable) ? c.second() : nullptr;
+	}
+	/// What every stream of type sbf is where it is applied. It has no name,
+	/// and each use of it counts its own arguments.
+	static const entry& applied_stream() {
+		static const entry e{ .name = "", .apply = apply_letters,
+			.letters = true, .dims = { 1 } };
+		return e;
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
@@ -649,10 +666,10 @@ struct linker : function_syntax<node> {
 	bool takes_arguments(const entry* e, tref typed, bool writing) {
 		if (typed) {
 			tref type = annotation(typed);
-			if (!is_function_type(type) && tau::get(type).get_string() != "sbf")
-				fail(text(typed) + " is an element, applied to arguments");
-			else if (!e) fail(has_definition(name_of(typed)));
-			else check_use(*e, type);
+			if (!is_function_type(type) && !is_sbf(typed)
+				&& (e || !defined.contains(name_of(typed)))) fail(text(typed) + " is an element, applied to arguments");
+			else if (!e) fail(no_function(typed));
+			else if (!e->name.empty()) check_use(*e, type);
 		}
 		if (!e || e->open) return false;
 		if (e->dims.empty() && writing)
@@ -672,10 +689,12 @@ struct linker : function_syntax<node> {
 	call_info read_call(const tau& c, bool writing = false) {
 		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
 		if (!plain_call_args<node>(c.first())) return {};
-		const entry* e = lookup(c[0][0].get_string());
-		const bool typed = c.children_size() > 1 && c[1].is(tau::variable);
-		if (!takes_arguments(e, typed ? c.second() : nullptr, writing)) return {};
-		if (e->dims.size() != 1) return { e };
+		const tref typed = typed_name(c);
+		const bool stream = typed && tau::get(typed).child_is(tau::io_var);
+		const entry* e = stream && is_sbf(typed) ? &applied_stream()
+			: lookup(c[0][0].get_string());
+		if (!takes_arguments(e, typed, writing)) return {};
+		if (stream || e->dims.size() != 1) return { e };
 		// type_of can push a binder and move the entries of scope.
 		const size_t i = static_cast<size_t>(e - scope.data());
 		trefs args = call_arguments<node>(c.first());
@@ -818,12 +837,13 @@ struct linker : function_syntax<node> {
 				return t;
 			}
 			const trefs given = call_arguments<node>(c.first());
-			trefs args{ function_term(f, c.get_ba_type()) };
+			trefs args{ f.name.empty() ? tau::get(tau::bf, typed_name(c))
+				: function_term(f, c.get_ba_type()) };
 			for (tref a : given) {
 				check_argument(f, a);
 				const dims_t got = type_of(a);
 				if (!got.empty() && got != inner) {
-					fail("an argument of " + f.name + " is a function of type "
+					fail("the argument " + text(a) + " is a function of type "
 						+ shape(got) + ", not "
 						+ (inner.empty() ? "an element" : shape(inner))
 						+ ", in " + text(t));
@@ -984,9 +1004,7 @@ struct linker : function_syntax<node> {
 		const entry* e = name.empty() ? nullptr : lookup(name);
 		if (tref type = annotation(v); e && type) check_use(*e, type);
 		else if (type && is_function_type(type)) {
-			if (!name.empty()) fail(has_definition(name));
-			else fail(text(v) + " has a type of functions, " + type_text(type)
-				+ ", which is for the variables of ex and all");
+			fail(no_function(v));
 			return t;
 		}
 		if (e && e->letters && d.empty())
@@ -1262,6 +1280,13 @@ struct linker : function_syntax<node> {
 		return t.has_child() ? map_children<node>(n, child) : n;
 	}
 
+	/// Why @p v, written with a type that takes arguments, is no function here.
+	static std::string no_function(tref v) {
+		const std::string name = name_of(v);
+		return !name.empty() ? has_definition(name)
+			: text(v) + " has a type of functions, " + type_text(annotation(v))
+				+ ", which is for the variables of ex and all";
+	}
 	static std::string has_definition(const std::string& name) {
 		return name + " has a definition, so it is called, as in " + name
 			+ "(0). Give the free function another name";
@@ -1310,8 +1335,9 @@ struct linker : function_syntax<node> {
 			// its value now. An annotation or comparison settles the name
 			// throughout the expression, including in plain calls.
 			if (t.is(tau::bf_ref)) {
+				const tref v = typed_name(t);
 				if (auto name = function_call_name<node>(t.first());
-					name && is_free(*name)) {
+					name && (!v || !name_of(v).empty()) && is_free(*name)) {
 					if (solve) ask(*name, nullptr);
 					else called.insert(*name);
 				}
@@ -1402,7 +1428,8 @@ struct linker : function_syntax<node> {
 					place = true;
 				}
 			}
-			if (applied_element(t) || operator_term<node>::read(x)) return true;
+			if (applied_element(t) || typed_name(t)
+				|| operator_term<node>::read(x)) return true;
 			if (t.is(tau::rec_relation)) {
 				if (function_call_name<node>(t.second())) return true;
 				place = true;
