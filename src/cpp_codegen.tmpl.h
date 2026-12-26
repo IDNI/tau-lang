@@ -451,10 +451,10 @@ std::pair<int, int> compute_auto_continue_bounds(
 	for (auto& [atom_ref, prop] : atoms) {
 		if (atom_is_positional<node>(atom_ref)) {
 			highest_initial_pos = std::max(highest_initial_pos,
-				(int)atom_max_position<node>(atom_ref));
+				(int)last_fixed_step<node>(atom_ref));
 		} else {
-			lookback = std::max(lookback, (int)get_max_shift<node>(
-				tau::get(atom_ref).select_top(is_child<node, tau::io_var>)));
+			lookback = std::max(lookback,
+				(int)get_deepest_lookback<node>(atom_ref));
 		}
 	}
 	return {lookback, highest_initial_pos};

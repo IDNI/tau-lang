@@ -37,14 +37,6 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 	return names;
 }
 
-// The numeral of the time constraint @p c.
-template <NodeType node>
-static int64_t numeral_of_time(tref c) {
-	using tau = tree<node>;
-	const auto& t = tau::get(c);
-	return get_payload_int<node>(t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
-}
-
 // @p fm with its time constraints read at @p step.
 template <NodeType node>
 static const tree<node>& at_step(tref fm, int_t step) {
@@ -56,10 +48,7 @@ static const tree<node>& at_step(tref fm, int_t step) {
 // at every late step.
 template <NodeType node>
 static bool fails_late(tref fm) {
-	using tau = tree<node>;
-	int64_t late = 0;
-	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>))
-		late = std::max(late, numeral_of_time<node>(c) + 2);
+	const int64_t late = int64_t{ last_constraint_numeral<node>(fm) } + 2;
 	return late <= std::numeric_limits<int_t>::max()
 		&& at_step<node>(fm, static_cast<int_t>(late)).equals_F();
 }
@@ -72,7 +61,7 @@ static bool holds_before(tref fm, int_t step) {
 	if (step <= 0) return true;
 	std::set<int64_t> steps{ 0 };
 	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
-		const int64_t n = numeral_of_time<node>(c);
+		const int64_t n = constraint_numeral<node>(c);
 		for (int64_t at : { n, n + 1 }) if (at < step) steps.insert(at);
 	}
 	return std::ranges::all_of(steps, [&](int64_t at) {
@@ -234,7 +223,7 @@ trefs ltl_output_groups(tref fm) {
 template <NodeType node>
 static tref constraint_on_copy(tref c, int64_t from, int64_t every) {
 	using tau = tree<node>;
-	const int64_t n = numeral_of_time<node>(c);
+	const int64_t n = constraint_numeral<node>(c);
 	// what c says changes at the steps n and n + 1 only
 	const int64_t at = n < from ? 0 : (n - from) / every;
 	const int64_t first = std::max<int64_t>(at - 1, 0), last = at + 2;
@@ -391,7 +380,7 @@ trefs ltl_copies_over_time(tref fm) {
 		const auto& x = statements[i];
 		if (copy_of[i] >= 0) changes_at(copy_of[i]);
 		for (tref c : tau::get(x.body).select_top(is<node, tau::constraint>))
-			changes_at(numeral_of_time<node>(c) - x.latest);
+			changes_at(int64_t{ constraint_numeral<node>(c) } - x.latest);
 	}
 	trefs copies;
 	subtree_set<node> seen;

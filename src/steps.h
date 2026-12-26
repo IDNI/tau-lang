@@ -258,11 +258,8 @@ bool ctn_holds_at(tref constraint, int_t time_point) {
 	using tt = tau::traverser;
 	const auto& ctn = tau::get(constraint);
 	tt t = ctn();
-	int_t condition;
-	bool is_left;
-	if (ctn[0][0].is(tau::num))
-		is_left = true,  condition = get_payload_int<node>(ctn[0][0]);
-	else    is_left = false, condition = get_payload_int<node>(ctn[0][1]);
+	const bool is_left = ctn[0][0].is(tau::num);
+	const int_t condition = constraint_numeral<node>(constraint);
 
 	if (t | tau::ctn_neq) return condition != time_point;
 	if (t | tau::ctn_eq)  return condition == time_point;
@@ -286,10 +283,7 @@ bool ctn_holds_at(tref constraint, int_t time_point) {
 // numeral and the point after both decide it.
 template <NodeType node>
 bool ctn_holds_from(tref constraint, int_t start) {
-	const auto& ctn = tree<node>::get(constraint);
-	const int_t c = ctn[0][0].is(tree<node>::num)
-		? get_payload_int<node>(ctn[0][0])
-		: get_payload_int<node>(ctn[0][1]);
+	const int_t c = constraint_numeral<node>(constraint);
 	return ctn_holds_at<node>(constraint, start)
 		|| (c >= start && ctn_holds_at<node>(constraint, c))
 		|| ctn_holds_at<node>(constraint, std::max(start, c) + 1);
@@ -450,16 +444,8 @@ template <NodeType node>
 std::optional<std::string> moved_past_last_time_point(tref f,
 	const int_t by)
 {
-	using tau = tree<node>;
-	int64_t furthest = -1;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v)) furthest = std::max(furthest,
-			int64_t{ get_io_time_point<node>(v) });
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
-		const auto& rel = tau::get(c)[0];
-		furthest = std::max(furthest, int64_t{ get_payload_int<node>(
-			rel[0].is(tau::num) ? rel[0] : rel[1]) });
-	}
+	const int64_t furthest = std::max(last_fixed_step<node>(f),
+		last_constraint_numeral<node>(f));
 	if (furthest < 0 || furthest + by <= last_time_point)
 		return std::nullopt;
 	return "the update needs time point " + std::to_string(furthest + by)

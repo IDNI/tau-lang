@@ -3109,8 +3109,7 @@ static tref fixed_copy_event(tref fm) {
 			// interval fails the membership test below. The selected
 			// step need not occur literally, as in 4 < t < 6.
 			if (!ctn_holds_at<node>(p.first(), 0)) {
-				const int_t bound = get_payload_int<node>(
-					op[0].is(tau::num) ? op[0] : op[1]);
+				const int_t bound = constraint_numeral<node>(p.first());
 				if (bound < 0 || bound >= last_time_point) return fm;
 				const int_t first = ctn_holds_at<node>(p.first(), bound)
 					? bound : bound + 1;
@@ -4228,8 +4227,7 @@ struct data_game_step_provider : step_provider<node> {
 	// memory keeps the values of the fixed steps a revision reads
 	int_t highest_fixed_step() const override {
 		if (!spec) return 0;
-		return get_max_initial<node>(tree<node>::get(spec->get())
-			.select_top(is_child<node, tree<node>::io_var>));
+		return last_fixed_step<node>(spec->get());
 	}
 	// A reset restarts the revised spec at step 0, its fixed steps where
 	// it states them, so a strategy solved from a later step is solved
@@ -5149,10 +5147,6 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	bool& unknown, trefs& left_out, bool& cannot_hold)
 {
 	using tau = tree<node>;
-	auto lookback = [](tref n) {
-		return get_max_shift<node>(tau::get(n).select_top(
-			is_child<node, tau::io_var>));
-	};
 	auto conjuncts_of = [](tref n) {
 		trefs cs;
 		::idni::tau_lang::gather_top_conjuncts<node>(n, cs);
@@ -5176,7 +5170,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		auto step = [](int_t u) { return tau::get_num(static_cast<size_t>(u)); };
 		subtree_map<node, tref> said;
 		for (tref c : tau::get(body).select_top(is_aba_comparison<node>)) {
-			const int_t k = lookback(c);
+			const int_t k = get_deepest_lookback<node>(c);
 			if (k == 0) continue;
 			trefs ways{ tau::build_wff_and(c,
 				tau::build_wff_ctn_gteq(t, step(from + k))) };
@@ -5211,7 +5205,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	auto write = [&](auto&& self, tref st, const size_t i, const bool whole)
 		-> tref
 	{
-		if (lookback(st) == 0) return st;
+		if (get_deepest_lookback<node>(st) == 0) return st;
 		const auto& t = tau::get(st);
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
 			tref l = self(self, t[0].first(), i, false);
@@ -5225,7 +5219,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		if (t.child_is(tau::wff_sometimes)) {
 			tref body = tau::trim2(st);
 			if (goal_body_nests_temporal<node>(body)) return nullptr;
-			const int_t k = lookback(st);
+			const int_t k = get_deepest_lookback<node>(st);
 			bool reads_before = false;
 			for (int_t u = from; u < from + k; ++u)
 				for (tref v : tau::get(asked_at_step<node>(body, u))
@@ -5271,7 +5265,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		// are all over is T then, and no statement any more.
 		if (!whole) {
 			st = with_constraints_decided_from<node>(st, from);
-			if (lookback(st) == 0) return st;
+			if (get_deepest_lookback<node>(st) == 0) return st;
 			if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
 		}
 		tref body = tau::trim2(st);
@@ -5285,7 +5279,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		}
 		trefs out;
 		for (tref c : conjuncts_of(body)) {
-			const int_t k = lookback(c);
+			const int_t k = get_deepest_lookback<node>(c);
 			// one its time constraints leave out there says nothing then
 			bool says = false;
 			for (int_t u = from; !says && u < from + k; ++u)
@@ -5623,13 +5617,6 @@ typename interpreter<node>::decided_reads
 			[&](tref v) { return !is_io_initial<node>(v)
 				&& missing(v, j); });
 	};
-	auto lookback = [](tref a) {
-		int_t k = 0;
-		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
-			if (!is_io_initial<node>(v))
-				k = std::max(k, get_io_var_shift<node>(v));
-		return k;
-	};
 	// `[t != j]` for each step j of @p steps, `[t > n]` where they are the
 	// steps up to n but for the steps of @p open
 	auto outside = [](const std::string& t, const std::set<int_t>& steps,
@@ -5655,7 +5642,7 @@ typename interpreter<node>::decided_reads
 		std::set<int_t> f, open;
 		const bool constrained = body
 			&& tau::get(body).find_top(is<node, tau::constraint>);
-		for (int_t j = 0, k = lookback(a); j < k; ++j) {
+		for (int_t j = 0, k = get_deepest_lookback<node>(a); j < k; ++j) {
 			if (!false_at(a, j)) continue;
 			if (constrained && !tau::get(constraints_at<node>(
 				body, j)).find_top([&](tref n) {
@@ -5668,7 +5655,7 @@ typename interpreter<node>::decided_reads
 	auto without_missing = [&](tref fm, tref body) {
 		subtree_map<node, tref> m;
 		for (tref a : tau::get(fm).select_top(is_atomic_fm<node>))
-			if (lookback(a))
+			if (get_deepest_lookback<node>(a))
 				if (tref d = decided(a, body); d != a) m.emplace(a, d);
 		return m.empty() ? fm : rewriter::replace<node>(fm, m);
 	};
@@ -5700,7 +5687,7 @@ typename interpreter<node>::decided_reads
 		}
 		return true;
 	};
-	if (!ltl_finite_routing() && zero_lookback<node>(update) > 0 && starts_here()) {
+	if (!ltl_finite_routing() && get_deepest_lookback<node>(update) > 0 && starts_here()) {
 		auto started = run_program<node>::start(update);
 		if (started.has_value()) return { .update = started.value() };
 		// Locate a missing sample for the update diagnostic below.
@@ -5714,7 +5701,7 @@ typename interpreter<node>::decided_reads
 		auto part = [&](tref n, const step_set& asked) {
 			if (open.read || tail_only(n)) return false;
 			if (zero_has_temporal<node>(n)) return true;
-			for (int_t j = 0, k = zero_lookback<node>(n); j < k; ++j) {
+			for (int_t j = 0, k = get_deepest_lookback<node>(n); j < k; ++j) {
 				if (!early_time_detail::has_step(asked,
 					static_cast<size_t>(j))) continue;
 				if (const auto x = zero_at<node>(n, j, false, true,
@@ -5743,7 +5730,7 @@ typename interpreter<node>::decided_reads
 		if (!is_child<node>(st, tau::wff_always)) continue;
 		tref body = tau::get(st)[0].first();
 		if (zero_has_temporal<node>(body)) continue;
-		for (int_t j = 0, k = zero_lookback<node>(body); j < k; ++j)
+		for (int_t j = 0, k = get_deepest_lookback<node>(body); j < k; ++j)
 			if (zero_at<node>(body, j, false, true, &missing).kind
 				== zero_value::f_v) return { .update = tau::_F() };
 	}
@@ -5845,7 +5832,7 @@ static compared_texts compared_after_every_past(tref a, tref b,
 	auto same_at_every_step = [&](tref fm) {
 		return !tau::get(fm).find_top(names_step)
 			&& !has_past_operators<node>(fm)
-			&& get_max_shift<node>(reads(fm)) == 0;
+			&& get_deepest_lookback<node>(fm) == 0;
 	};
 	if (same_at_every_step(a) && same_at_every_step(b))
 		return { a, b, nullptr };
@@ -7103,11 +7090,9 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 			c = tau::reget(rewriter::replace<node>(c, values));
 		}
 		if (!is_fact_of_steps<node>(c)) continue;
-		int_t last = 0;
 		const trefs reads = tau::get(c).select_top(
 			is_child<node, tau::io_var>);
-		for (tref v : reads)
-			last = std::max(last, get_io_time_point<node>(v));
+		const int_t last = get_max_initial<node>(reads);
 		subtree_map<node, tref> back;
 		for (tref v : reads) {
 			const int_t k = last - get_io_time_point<node>(v);
@@ -7133,9 +7118,7 @@ result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 	result<bool> r;
 	std::set<int_t> steps{ static_cast<int_t>(time_point) };
 	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
-		const auto& ctn = tau::get(c);
-		const int_t n = get_payload_int<node>(ctn[0][0].is(tau::num)
-			? ctn[0][0] : ctn[0][1]);
+		const int_t n = constraint_numeral<node>(c);
 		if (n >= time_point) steps.insert({ n, n + 1 });
 	}
 	trefs asked;
@@ -7145,8 +7128,7 @@ result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 			|| std::ranges::any_of(asked, [&](tref a) {
 				return tau::subtree_equals(a, there); })) continue;
 		asked.push_back(there);
-		const int_t at = get_max_shift<node>(tau::get(there)
-			.select_top(is_child<node, tau::io_var>));
+		const int_t at = get_deepest_lookback<node>(there);
 		TAU_TRY(tref grounded, tau_lang::update_to_time_point<node>(
 			there, at));
 		TAU_TRY(const bool yes,
@@ -9087,7 +9069,7 @@ result<typename interpreter<node>::update_plan>
 			}
 			if (!operators.empty())
 				f = rewriter::replace<node>(f, operators);
-			for (int_t u = first; u < get_max_shift<node>(io_vars_of(f)); ++u)
+			for (int_t u = first; u < get_deepest_lookback<node>(f); ++u)
 				for (tref v : io_vars_of(asked_at_step<node>(f, u)))
 					if (get_io_var_shift<node>(v) > u)
 						into.emplace(get_var_name<node>(v),
@@ -9124,7 +9106,7 @@ result<typename interpreter<node>::update_plan>
 				if (u == end) continue;
 			}
 			const int_t looks_back = (int_t)time_point
-				+ get_max_shift<node>(reads(x.asks));
+				+ get_deepest_lookback<node>(x.asks);
 			for (; u < std::min(end, looks_back); ++u) {
 				trefs cs;
 				::idni::tau_lang::gather_top_conjuncts<node>(x.asks, cs);
@@ -11276,18 +11258,11 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 	using tau = tree<node>;
 	std::vector<given_statement<node>> found;
 	auto last_step = [](tref s) -> int_t {
-		int_t last = -1;
-		for (tref v : tau::get(s).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v))
-				last = std::max(last, get_io_time_point<node>(v));
+		int_t last = last_fixed_step<node>(s);
 		if (is_fact_of_steps<node>(s)) return last;
 		if (!tau::get(s).child_is(tau::wff_always)
 			|| goal_body_nests_temporal<node>(tau::trim2(s))) return -1;
-		for (tref c : tau::get(s).select_top(is<node, tau::constraint>)) {
-			const auto& ctn = tau::get(c);
-			last = std::max(last, get_payload_int<node>(
-				ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]));
-		}
+		last = std::max(last, last_constraint_numeral<node>(s));
 		// every step past the numbers is the same
 		return last >= 0 && tau::get(asked_at_step<node>(tau::trim2(s),
 			last + 1)).equals_T() ? last : -1;
@@ -12471,7 +12446,7 @@ result<void> interpreter<node>::reset() {
 	// A part that already starts at step zero can wait until commit.
 	auto prepare = [&](const game_ptr& game, tref fm) -> result<void> {
 		result<void> r;
-		if (!ltl_finite_reading() && zero_lookback<node>(fm) > 0) {
+		if (!ltl_finite_reading() && get_deepest_lookback<node>(fm) > 0) {
 			TAU_TRY(fm, start_at_step_zero<node>(fm));
 			fm = tau::reget(fm);
 		}

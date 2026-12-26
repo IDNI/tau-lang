@@ -387,7 +387,7 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	const auto& main = tau::get(expanded_main(x));
 	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
 		return false;
-	if (get_max_shift<node>(main.select_top(is_child<node, tau::io_var>)) <= 0)
+	if (get_deepest_lookback<node>(main.get()) <= 0)
 		return false;
 	auto decided = normalize_tau(x);
 	if (!decided.has_value() || !decided.value().nso_rr.main
@@ -411,8 +411,7 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 		const tref body = tau::trim2(st);
 		if (tau::get(body).find_top(is_temporal_quantifier<node>))
 			return true;
-		const int_t start = static_cast<int_t>(get_max_shift<node>(
-			tau::get(body).select_top(is_child<node, tau::io_var>)));
+		const int_t start = get_deepest_lookback<node>(body);
 		for (int_t u = 0; u < start; ++u) {
 			auto asked = normalize_non_temp<node>(
 				constraints_at<node>(body, u));
@@ -1839,7 +1838,7 @@ static tref formula_after_any_run(tref fm, bool more) {
 		return t.child_is(tau::wff_and) ? tau::build_wff_and(l, r)
 			: tau::build_wff_or(l, r);
 	}
-	if (get_max_shift<node>(t.select_top(is_child<node, tau::io_var>)) <= 0)
+	if (get_deepest_lookback<node>(fm) <= 0)
 		return fm;
 	if (more) return holds_goal<node>(fm) ? tau::_T() : fm;
 	const bool once = t.child_is(tau::wff_sometimes)
@@ -1955,11 +1954,9 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	if (!x.nso_rr.main) return false;
 	auto can_be_met_before = [](tref fm) {
-		return get_max_shift<node>(tau::get(fm).select_top(
-			is_child<node, tau::io_var>)) > 0 && holds_goal<node>(fm); };
+		return get_deepest_lookback<node>(fm) > 0 && holds_goal<node>(fm); };
 	const tref main = expanded_main(x);
-	if (get_max_shift<node>(tau::get(main).select_top(
-		is_child<node, tau::io_var>)) <= 0) return false;
+	if (get_deepest_lookback<node>(main) <= 0) return false;
 	const bool expression = is_expression(x);
 	// a complement or a symmetric difference breaks an always statement once
 	if (!holds_goal<node>(main) && !(expression
@@ -4078,9 +4075,7 @@ static tref constraints_as_values(tref b) {
 	subtree_map<node, tref> values;
 	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
 		tref c = tau::get(w)[0].get();
-		const auto& op = tau::get(c)[0];
-		const int_t n = get_payload_int<node>(
-			op[0].is(tau::num) ? op[0] : op[1]);
+		const int_t n = constraint_numeral<node>(c);
 		// no step after the last one a time point has
 		if (n == std::numeric_limits<int_t>::max()) continue;
 		const bool before = ctn_holds_at<node>(c, n - 1),
@@ -4106,9 +4101,7 @@ static tref constraints_from_step(tref b, int_t from) {
 	subtree_map<node, tref> values;
 	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
 		tref c = tau::get(w)[0].get();
-		const auto& op = tau::get(c)[0];
-		const int_t n = get_payload_int<node>(
-			op[0].is(tau::num) ? op[0] : op[1]);
+		const int_t n = constraint_numeral<node>(c);
 		// a constraint changes its value next to its number only
 		if (n > from) continue;
 		const bool at = ctn_holds_at<node>(c, from);

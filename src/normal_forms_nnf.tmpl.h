@@ -314,8 +314,7 @@ bool always_statements_start_together(tref fm) {
 	if (!statements.regular) return false;
 	std::optional<int_t> start;
 	for (tref s : statements.occurrences) {
-		const int_t lookback = get_max_shift<node>(
-			tau::get(s).select_top(is_child<node, tau::io_var>));
+		const int_t lookback = get_deepest_lookback<node>(s);
 		if (start && *start != lookback) return false;
 		start = lookback;
 	}

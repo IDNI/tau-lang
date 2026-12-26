@@ -2404,11 +2404,11 @@ result<std::string> apply_step_counter_encoding(
 	for (size_t c = 0; c < hoist_conjuncts.size(); ++c) {
 		for (auto& [a, name] : atoms)
 			if (atom_is_positional<node>(a) && contains<node>(hoist_conjuncts[c], a))
-				k_max[c] = std::max(k_max[c], atom_max_position<node>(a));
+				k_max[c] = std::max(k_max[c], last_fixed_step<node>(a));
 		max_pos = std::max(max_pos, k_max[c]);
 	}
 	for (tref a : latch_atoms)
-		max_pos = std::max(max_pos, atom_max_position<node>(a));
+		max_pos = std::max(max_pos, last_fixed_step<node>(a));
 	out_max_pos = max_pos;
 
 	// Parked state, held forever past the trace. Computed in 64 bits: with
@@ -2611,12 +2611,7 @@ result<std::string> apply_step_counter_encoding(
 		-> result<std::string>
 	{
 		result<std::string> rr;
-		int_t last = -1;
-		for (tref ctn : tau::get(C).select_top(is<node, tau::constraint>)) {
-			const auto& ct = tau::get(ctn);
-			last = std::max(last, get_payload_int<node>(
-				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
-		}
+		const int_t last = last_constraint_numeral<node>(C);
 		// The loops below run for as many steps as a numeral of the
 		// formula says and build only text, no tree node, so nothing of
 		// the tree store polls the limits for them: they poll themselves.
@@ -2748,7 +2743,7 @@ result<std::string> apply_step_counter_encoding(
 			if (std::none_of(latch_atoms.begin(), latch_atoms.end(),
 				[&](tref a) { return tau::subtree_equals(a,
 					orig_pos_atoms[oi]); })) continue;
-			const int_t k = atom_max_position<node>(orig_pos_atoms[oi]);
+			const int_t k = last_fixed_step<node>(orig_pos_atoms[oi]);
 			TAU_TRY(std::string prop, resolve(oi, k));
 			const std::string h = "o__ltl_ctr_latch" + std::to_string(oi)
 				+ "__";

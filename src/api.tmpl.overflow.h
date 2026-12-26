@@ -284,7 +284,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	};
 	// @p s asked at the steps whose reads exist, as the atoms of spec are
 	auto from_first_read = [](tref s) {
-		const int_t k = zero_lookback<node>(s);
+		const int_t k = get_deepest_lookback<node>(s);
 		return k ? statement_from<node>(s, k, [](tref x) { return x; }) : s;
 	};
 	for (const auto& c : checks) {

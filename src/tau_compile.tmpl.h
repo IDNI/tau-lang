@@ -1276,9 +1276,8 @@ result<codegen_result> gen_spec(
 		// programs keeps its own inside a constant. A machine names none: its
 		// atoms read the step played. Without a run fm has to tell.
 		d.highest_initial_pos = run_unasked ? static_cast<int>(*run_unasked)
-			: std::max(d.highest_initial_pos, static_cast<int>(
-				get_max_initial<Node>(tree<Node>::get(fm).select_top(
-					is_child<Node, tree<Node>::io_var>))));
+			: std::max(d.highest_initial_pos,
+				static_cast<int>(last_fixed_step<Node>(fm)));
 	}
 
 	// Every flag output field must key its stream on a single variable --

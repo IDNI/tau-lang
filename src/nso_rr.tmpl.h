@@ -2193,7 +2193,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		// update keep their starts by time constraints
 		if (tau::get(new_main).is(tau::wff) && !tau_constant_shift
 			&& !tau_value_shift && !missing_in_update
-			&& zero_lookback<node>(new_main) == 0)
+			&& get_deepest_lookback<node>(new_main) == 0)
 				new_main = negations_moved_in<node>(new_main,
 					validity_asked);
 		TAU_TRY(new_main, shift_forward_references<node>(new_main));

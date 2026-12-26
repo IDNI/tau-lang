@@ -1603,10 +1603,7 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 	int64_t T = int64_t{ p.s } + p.L + 1;
 	std::vector<int_t> numerals;
 	for (tref c : tau::get(rel).select_top(is<node, tau::constraint>)) {
-		const auto& ctn = tau::get(c);
-		const int_t k = ctn[0][0].is(tau::num)
-			? get_payload_int<node>(ctn[0][0])
-			: get_payload_int<node>(ctn[0][1]);
+		const int_t k = constraint_numeral<node>(c);
 		numerals.push_back(k);
 		T = std::max(T, int64_t{ k } + 2);
 	}
@@ -2193,11 +2190,7 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 	local = nullptr;
 	tref body = tau::trim2(smt);
 	trefs io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
-	last_fixed = -1;
-	for (tref v : io_vars)
-		if (is_io_initial<node>(v))
-			last_fixed = std::max(last_fixed,
-				get_io_time_point<node>(v));
+	last_fixed = last_fixed_step<node>(body);
 	if (last_fixed <= start_time + st_lookback)
 		return r.with_value(tau::_F());
 	// The normalizer puts a stream read at a fixed step in place of an
@@ -2735,10 +2728,10 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// reaches it even when the flags drop earlier, or that step escapes the
 	// always part. The flag streams are left out: their fixed steps carry
 	// values their own rules already agree with.
-	int_t last_fixed_step = -1;
+	int_t last_step_read = -1;
 	for (tref v : io_vars)
 		if (is_io_initial<node>(v) && get_var_name<node>(v)[0] != '_')
-			last_fixed_step = std::max(last_fixed_step,
+			last_step_read = std::max(last_step_read,
 				get_io_time_point<node>(v) + time_point);
 	// Shift flags in order to match lookback of always part: each flag
 	// is asked at the newest step the always part reads it, the step
@@ -2799,7 +2792,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// step depends on the inputs is only found this way.
 	auto raise_by = [&](int_t i, bool build = true) -> result<tref> {
 		result<tref> rr;
-		const int_t last = std::max(i, last_fixed_step);
+		const int_t last = std::max(i, last_step_read);
 		if (!extend_run(rr, last)) return rr;
 		trefs goal(run.begin(), run.begin()
 			+ static_cast<std::ptrdiff_t>(int64_t{ last } - s + 2));
@@ -2884,10 +2877,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// The run up to the anchor of chi_inf: chi_inf implies the always part
 	// at its anchor, from where the unbounded continuation can always be
 	// kept, so the later steps of the run add nothing.
-	int_t anchor = -1;
-	for (tref v : tau::get(chi_inf_anchored)
-			.select_top(is_child<node, tau::io_var>))
-		anchor = std::max(anchor, get_io_time_point<node>(v));
+	const int_t anchor = last_fixed_step<node>(chi_inf_anchored);
 	trefs reach(run.begin(), run.begin() + std::clamp<int_t>(
 		anchor - s + 2, 1, (int_t)run.size()));
 	reach.insert(reach.end(), aw_once.begin(), aw_once.end());
@@ -3066,9 +3056,7 @@ static std::optional<bool> current_step_event(tref fm) {
 	if (clocks.empty()) return {};
 	std::set<int_t> steps{ 0 };
 	for (tref clock : clocks) {
-		const auto& op = tau::get(clock)[0];
-		const int_t k = get_payload_int<node>(op[0].is(tau::num)
-			? op[0] : op[1]);
+		const int_t k = constraint_numeral<node>(clock);
 		if (k >= last_time_point) return {};
 		steps.insert(k);
 		steps.insert(k + 1);
@@ -3992,11 +3980,7 @@ bool guarded_bit_game(tref fm) {
 		if (!tau::get(v).child_is(tau::io_var)) return false;
 	if (t.find_top([](tref n) {
 		const auto& x = tau::get(n);
-		if (x.is(tau::constraint)) {
-			const auto& op = x[0];
-			return get_payload_int<node>(op[0].is(tau::num)
-				? op[0] : op[1]) != 0;
-		}
+		if (x.is(tau::constraint)) return constraint_numeral<node>(n) != 0;
 		return is_logical_or_functional_quant<node>(n)
 			|| x.is(tau::fwd_shift) || x.is(tau::ref)
 			|| x.is(tau::bf_cast) || x.is(tau::uconst_name);

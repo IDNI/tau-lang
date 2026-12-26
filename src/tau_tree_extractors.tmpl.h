@@ -3978,11 +3978,8 @@ static tref end_guards_held(tref fm) {
 // before step 0: a complement predicts an input before it is read.
 template <NodeType node>
 static int_t lookback_of_trace(tref v) {
-	using tau = tree<node>;
-	const auto& off = tau::get(io_var_node<node>(v))[1][0];
-	return off.is(tau::shift)
-		&& !is_engine_hidden_stream_name(get_var_name<node>(v))
-			? get_payload_int<node>(off[1]) : 0;
+	return is_engine_hidden_stream_name(get_var_name<node>(v)) ? 0
+		: get_io_var_shift<node>(v);
 }
 
 // @p n without the weak marks of its reads of an earlier step (`x[t-k*]` to
@@ -4220,10 +4217,8 @@ static known_steps steps_known(tref n, bool value,
 	}
 	if (t.child_is(tau::constraint)) {
 		tref c = t.first();
-		const auto& op = tau::get(c)[0];
-		if (op.children_size() != 2) return known;
-		const int_t k = get_payload_int<node>(
-			op[0].is(tau::num) ? op[0] : op[1]);
+		if (tau::get(c)[0].children_size() != 2) return known;
+		const int_t k = constraint_numeral<node>(c);
 		if (k == std::numeric_limits<int_t>::max()) return known;
 		for (int_t s : { int_t{ 0 }, k, k + 1 })
 			if (ctn_holds_at<node>(c, s) == value)
@@ -5035,8 +5030,6 @@ static bool reads_now_or_before(tref part) {
 }
 
 template <NodeType node>
-static int_t zero_lookback(tref n);
-template <NodeType node>
 static bool zero_has_temporal(tref n);
 template <NodeType node>
 static tref zero_op(tref w);
@@ -5124,7 +5117,7 @@ static tref local_values_written(tref f) {
 				const auto& eq = tau::get(c)[0];
 				return eq.is(tau::bf_eq)
 					&& tau::subtree_equals(eq.first(), eq.second())
-					&& zero_lookback<node>(c) == 0
+					&& get_deepest_lookback<node>(c) == 0
 					&& !tau::get(c).find_top([](tref n) {
 						return is_child<node, tau::io_var>(n)
 							&& is_io_initial<node>(n); });
@@ -5211,7 +5204,7 @@ static std::pair<tref, tref> asked_of_the_step(tref m) {
 template <NodeType node>
 static trefs reads_back_covered(trefs parts, tref m) {
 	using tau = tree<node>;
-	auto reads_back = [](tref p) { return zero_lookback<node>(p) > 0; };
+	auto reads_back = [](tref p) { return get_deepest_lookback<node>(p) > 0; };
 	if (parts.size() < 2 || std::ranges::none_of(parts, reads_back))
 		return parts;
 	tref asked = asked_of_the_step<node>(m).first;
@@ -5512,7 +5505,7 @@ template <NodeType node>
 tref delay_alone(tref fm) {
 	using tau = tree<node>;
 	const int_t ahead = max_forward_offset<node>(fm);
-	if (ahead == 0 || int64_t{ahead} + zero_lookback<node>(fm)
+	if (ahead == 0 || int64_t{ahead} + get_deepest_lookback<node>(fm)
 			> static_cast<int64_t>(zero_start_max_lookback)
 		|| tau::get(fm).find_top(is<node, tau::ref>)
 		|| tau::get(fm).find_top(is<node, tau::capture>)) return fm;
@@ -6124,19 +6117,6 @@ static bool zero_has_temporal(tref n) {
 	}) != nullptr;
 }
 
-// The deepest lookback k of a read `x[t-k]` under @p n, 0 when there is none.
-template <NodeType node>
-static int_t zero_lookback(tref n) {
-	using tau = tree<node>;
-	int_t k = 0;
-	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
-		if (is_io_initial<node>(v)) continue;
-		if (tau::get(io_var_node<node>(v))[1][0].is(tau::shift))
-			k = std::max(k, get_io_shift<node>(v));
-	}
-	return k;
-}
-
 // The comparison @p w at the fixed step @p u: each relative read `x[t+j]`
 // read at `u+j`, open when that step is before 0, unless the formula is that
 // of a constant (reads_before_start_are_past). With @p mark an open
@@ -6661,10 +6641,8 @@ private:
 	// The time constraint @p c of @p w, T or F when it has one value from
 	// step K on.
 	zv constraint_from_k(tref w, tref c) const {
-		const auto& op = tau::get(c)[0];
-		if (op.children_size() != 2) return formula(w);
-		const int_t n = std::max(K, get_payload_int<node>(
-			op[0].is(tau::num) ? op[0] : op[1]));
+		if (tau::get(c)[0].children_size() != 2) return formula(w);
+		const int_t n = std::max(K, constraint_numeral<node>(c));
 		const bool at_k = ctn_holds_at<node>(c, K);
 		if (n == std::numeric_limits<int_t>::max()
 			|| ctn_holds_at<node>(c, n) != at_k
@@ -6694,7 +6672,7 @@ private:
 		// written over this one (delay_and_start) would find a
 		// read before step 0 in it, without the constraint that covered it.
 		const bool reads_back = a.kind == zv::formula_v
-			&& zero_lookback<node>(a.fm) > 0;
+			&& get_deepest_lookback<node>(a.fm) > 0;
 		return past(t, reads_back ? late_or(a, true) : a, kept);
 	}
 	// the past operator @p t over the operands @p a, unless it has one, and
@@ -6861,14 +6839,14 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	if (!under_or && (sometimes || is_op(o, tau::wff_until)
 			|| is_op(o, tau::wff_release)
 			|| is_op(o, tau::wff_weak_until))
-		&& zero_lookback<node>(c) == 0)
+		&& get_deepest_lookback<node>(c) == 0)
 	{
 		out.push_back(c);
 		return r.with_value(tau::_T());
 	}
 	// a sometimes statement outside a disjunction takes its own first steps
 	TAU_TRY_VOID(first_steps_can_be_written<node>(c,
-		sometimes && b && !under_or ? zero_lookback<node>(b) : K));
+		sometimes && b && !under_or ? get_deepest_lookback<node>(b) : K));
 	// An always statement that nests a temporal operator and reads no earlier
 	// step is written as the clause of its own it is, `φ W F`, which starts at
 	// step 0 whatever stands beside it. Written out over the steps before K,
@@ -6880,7 +6858,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// an always statement.
 	if (((mark && marked_for != marking::run) || reads_before_start_are_past)
 		&& !under_or && is_op(o, tau::wff_always) && !b
-		&& zero_lookback<node>(c) == 0)
+		&& get_deepest_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
 		trefs plain, nested;
@@ -6937,7 +6915,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		return r.with_value(tau::_T());
 	}
 	if (sometimes && b) {
-		const int_t k = under_or ? K : zero_lookback<node>(b);
+		const int_t k = under_or ? K : get_deepest_lookback<node>(b);
 		trefs instances;
 		for (int_t u = 0; u < k; ++u) {
 			const zero_value x = zero_at<node>(b, u, mark);
@@ -7031,7 +7009,7 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 	using tau = tree<node>;
 	return std::ranges::any_of(called, [K](const auto& d) {
 		const tref b = d.second;
-		return zero_lookback<node>(b) > 0
+		return get_deepest_lookback<node>(b) > 0
 			|| (K > 0 && (zero_reads_relative<node>(b)
 				|| zero_has_temporal<node>(b)
 				|| tau::get(b).find_top(is<node, tau::constraint>)));
@@ -7108,7 +7086,7 @@ static result<tref> calls_written_for_start(tref fm,
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	if (!calls_read_their_step<node>(called, zero_lookback<node>(fm)))
+	if (!calls_read_their_step<node>(called, get_deepest_lookback<node>(fm)))
 		return r.with_value(fm);
 	std::string_view why;
 	TAU_TRY(tref written, write_calls_out<node>(fm, called, &why));
@@ -7219,7 +7197,7 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 	if (has_weak_read<node>(fm) && tau::get(fm).find_top(is<node, tau::wff_ref>))
 		return true;
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	return calls_read_their_step<node>(called, zero_lookback<node>(fm))
+	return calls_read_their_step<node>(called, get_deepest_lookback<node>(fm))
 		&& std::ranges::any_of(called, [](const auto& d) {
 			return get_rr_sig<node>(d.first).offset_arity != 0
 				|| tau::get(d.second).find_top(is<node, tau::weak_mark>); });
@@ -7318,7 +7296,7 @@ result<tref> start_reads_at_zero(tref fm,
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
 	// count (the streams the body reads do, once it stands in the text).
-	const int_t K = zero_lookback<node>(fm);
+	const int_t K = get_deepest_lookback<node>(fm);
 	if (K == 0) return r.with_value(
 		negations_moved_in<node>(fm, decided_by_negation));
 	// an interval is two comparisons, each with its own reads
@@ -7326,7 +7304,7 @@ result<tref> start_reads_at_zero(tref fm,
 		subtree_map<node, tref> m;
 		for (tref n : tau::get(fm).select_all([](tref n) {
 			return tau::get(n).child_is(tau::bf_interval)
-				&& zero_lookback<node>(n) > 0; }))
+				&& get_deepest_lookback<node>(n) > 0; }))
 			if (tref both = comparisons_of_interval<node>(n)) m[n] = both;
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
@@ -7420,7 +7398,7 @@ static tref lone_calls_as_formulas(tref fm) {
 		for (tref& a : args) {
 			if (!tau::get(a).is(tau::ref)) continue;
 			const auto called = definitions_read_by_calls<node>(a, stated);
-			if (!calls_read_their_step<node>(called, zero_lookback<node>(a)))
+			if (!calls_read_their_step<node>(called, get_deepest_lookback<node>(a)))
 				continue;
 			// a term's call is no formula
 			const rr_sig s = get_rr_sig<node>(a);

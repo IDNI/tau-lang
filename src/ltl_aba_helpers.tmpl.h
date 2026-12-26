@@ -752,14 +752,6 @@ static bool atom_is_positional(tref atom) {
 	return true;
 }
 
-// Highest absolute position among a positional atom's io_vars.
-template <NodeType node>
-static int_t atom_max_position(tref atom) {
-	using tau = tree<node>;
-	auto io_vars = tau::get(atom).select_top(is_child<node, tau::io_var>);
-	return get_max_initial<node>(io_vars);
-}
-
 // The set of io_var names referenced by a (non-positional) atom.
 template <NodeType node>
 static std::set<std::string> atom_io_var_names(tref atom) {
@@ -911,7 +903,7 @@ std::vector<tref> collect_hoist_conjuncts(
 			// the end of a finite trace weakly; a latch reads it as the
 			// missing value it is (false).
 			if (ltl_finite_decision && atom_is_positional<node>(a)
-				&& atom_max_position<node>(a) > 0) l.hoistable = false;
+				&& last_fixed_step<node>(a) > 0) l.hoistable = false;
 		}
 		if (l.positional.empty()) return;
 		// the guard of a hoisted conjunct reads its Boolean shape at one
@@ -1279,7 +1271,7 @@ std::string time_constraint_skeleton(tref ctn, std::set<int_t>* ks) {
 	using tau = tree<node>;
 	const auto& c = tau::get(ctn);
 	const bool num_left = c[0][0].is(tau::num);
-	const int_t k = get_payload_int<node>(num_left ? c[0][0] : c[0][1]);
+	const int_t k = constraint_numeral<node>(ctn);
 	auto ge = [&](int_t j) -> std::string {
 		if (j <= 0) return "1";
 		if (ks) ks->insert(j);

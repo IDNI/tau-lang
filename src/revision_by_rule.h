@@ -195,9 +195,7 @@ tref fixed_steps_on_clock(tref body, const int_t start, tref beside) {
 			is_child<node, tau::io_var>);
 		if (!std::ranges::all_of(reads, is_io_initial<node>)
 			|| tau::get(c).find_top(is<node, tau::constraint>)) continue;
-		int_t last = -1;
-		for (tref v : reads)
-			last = std::max(last, get_io_time_point<node>(v));
+		const int_t last = get_max_initial<node>(reads);
 		if (last < start) continue;
 		subtree_map<node, tref> on_clock;
 		for (tref v : reads) {
