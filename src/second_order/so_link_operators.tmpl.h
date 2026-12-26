@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
-#include <tuple>
 
 #include "so_link_terms.h"
 
@@ -263,9 +262,11 @@ struct operator_syntax : function_syntax<node> {
 
 	/// Is there a part of the term @p n that has no value for some of its
 	/// operands under `overflow off`? The mode is not known here.
-	static bool can_lack_value(tref n) {
-		return tau::get(n).find_top(is<node>({ tau::bf_div, tau::bf_mod,
-			tau::bf_cast })) != nullptr;
+	static bool can_lack_value(tref n, bool streams = false) {
+		return tau::get(n).find_top([streams](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::bf_div) || t.is(tau::bf_mod) || t.is(tau::bf_cast)
+				|| (streams && t.is(tau::io_var)); }) != nullptr;
 	}
 	/// The name that @p x applies, as in x(t), or that of a variable, or "".
 	static std::string used_name(tref x) {
@@ -996,10 +997,6 @@ struct operator_linker : operator_syntax<node> {
 		values.push_back({ variable(name, type), says(z), here });
 		return z;
 	}
-	/// A name for the element @p y, bound where it is used.
-	tref name_at_use(tref y) {
-		return name_for([&](tref z) { return make(tau::bf_eq, z, y); }, true);
-	}
 	/// The element that is @p y when @p test is not 0, and 0 otherwise.
 	tref chosen(tref test, tref y, bool here, tref type = nullptr) {
 		return name_for([&](tref z) { return make(tau::wff_or,
@@ -1227,54 +1224,48 @@ struct operator_linker : operator_syntax<node> {
 			fail("the constant in " + text(t) + " is no operator");
 			return t;
 		}
-		std::vector<std::pair<tref, tref>> pairs;
+		trefs args;
 		for (tref p : c[0].children()) {
 			const auto& pair = tau::get(p);
 			if (!pair.is(tau::op_pair)) continue;
-			tref block = rec(pair.first());
-			pairs.push_back({ block, rec(pair.second()) });
+			args.push_back(rec(pair.first()));
+			args.push_back(rec(pair.second()));
 		}
 		tref arg = rec(c.second());
 		// a name would have the value of one step, where the body of the
 		// predicate that takes it reads several
 		const bool moves = !over_time.empty() && changes(t);
-		if (in_function || moves) {
-			auto type_of = [&](tref x) {
-				tref type = annotation(tau::get(x).first());
-				return type ? base::type_text(type) : std::string();
-			};
-			for (const auto& [p, y] : pairs)
-				if (const std::string from = type_of(p), to = type_of(y);
-					!from.empty() && !to.empty() && from != to)
-						fail(moves && !in_function ? "the operator in " + text(t)
-							+ " goes from " + from + " to " + to + " and stands "
-							"in an argument of " + over_time_reason()
-							+ ". That is not supported: write what " + over_time
-							+ " says in place of the call"
-						: "the operator in " + text(t) + " goes from " + from
-							+ " to " + to + ", and a definition of a term has "
-							"one type: write the operator where it is applied, "
-							"or define a formula, as in J(x:" + from + ", y:"
-							+ to + ") := (y = hemi(...)(x)). A formula that is "
-							"one call stands in parentheses: K(z) := (J(...))");
-			trefs args;
-			for (const auto& [p, y] : pairs) args.insert(args.end(), { p, y });
-			args.push_back(arg);
-			return base::call(apply_step, args);
-		}
 		tref all = nullptr;
-		for (const auto& [p, y] : pairs) {
+		for (size_t i = 0; i < args.size(); i += 2) {
+			tref p = args[i], y = args[i + 1];
+			if (in_function || moves) {
+				tref a = annotation(tau::get(p).first()), b = annotation(tau::get(y).first());
+				if (!a || !b) continue;
+				const auto from = base::type_text(a), to = base::type_text(b);
+				if (from.empty() || to.empty() || from == to) continue;
+				fail("the operator in " + text(t) + " goes from " + from + " to " + to
+					+ (in_function ? ", and a definition of a term has one type: "
+						"write the operator where it is applied, or define a formula, "
+						"as in J(x:" + from + ", y:" + to + ") := (y = hemi(...)(x)). "
+						"A formula that is one call stands in parentheses: K(z) := (J(...))"
+					: " and stands in an argument of " + over_time_reason()
+						+ ". That is not supported: write what " + over_time
+						+ " says in place of the call"));
+				break;
+			}
 			tref m = term(tau::bf_and, p, arg);
 			// the value at a stream is one of its step, and an atom is false
-			// where a term in it has no value
-			const bool here = tau::get(term(tau::bf_and, m, y)).find_top(
-					is<node, tau::io_var>) != nullptr
-				|| base::can_lack_value(m) || base::can_lack_value(y);
-			// also where the block does not meet the argument
-			tref z = chosen(m, base::can_lack_value(y) ? name_at_use(y) : y, here);
+			// where y has no value, even when the block misses the argument
+			const bool partial = base::can_lack_value(y);
+			const bool here = partial || base::can_lack_value(m, true)
+				|| tau::get(y).find_top(is<node, tau::io_var>);
+			if (partial) y = name_for([&](tref z) { return make(tau::bf_eq, z, y); }, true);
+			tref z = chosen(m, y, here);
 			all = all ? term(tau::bf_or, all, z) : z;
 		}
-		return all;
+		if (!in_function && !moves) return all;
+		args.push_back(arg);
+		return base::call(apply_step, args);
 	}
 
 	/// The formula @p w with some of the names given since there were @p from of
