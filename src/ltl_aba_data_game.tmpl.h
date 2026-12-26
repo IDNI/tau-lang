@@ -5484,6 +5484,28 @@ struct code_strategy : data_game_strategy<node> {
 	bool build_mealy(size_t max_states, size_t max_edges,
 		const std::vector<int>* from = nullptr);
 
+	// Split in vertex order. A game names a class by its first vertex,
+	// a published machine numbers the classes consecutively.
+	template <typename Edges>
+	bool refine_blocks(std::vector<size_t>& block, size_t count,
+		bool compact, Edges edges_of)
+	{
+		for (;;) {
+			std::map<std::pair<size_t, decltype(edges_of(size_t{}))>, size_t> ids;
+			std::vector<size_t> next(block.size());
+			for (size_t i = 0; i < block.size(); ++i) {
+				auto to = edges_of(i);
+				std::ranges::sort(to);
+				next[i] = ids.try_emplace({ block[i], std::move(to) },
+					compact ? ids.size() : i).first->second;
+			}
+			if (!compact && bdd.full) return false;
+			block = std::move(next);
+			if (ids.size() == count) return true;
+			count = ids.size();
+		}
+	}
+
 	// Makes the vertices from which the play goes on alike one, and the labels and
 	// moves that lead to one vertex one. An input that only tells such vertices apart
 	// is then not read, and the view has no states for them.
@@ -5512,21 +5534,7 @@ struct code_strategy : data_game_strategy<node> {
 		// at first one class for each player, and each sink by itself
 		for (size_t i = 0; i < v.size(); ++i) of[i] = v[i].picks < 0
 			&& this->follow(i) == i ? 3 + i : static_cast<size_t>(v[i].picks + 1);
-		for (size_t classes = 0; ; ) {
-			std::map<std::pair<size_t, edge_list>, size_t> ids;
-			std::vector<size_t> next(v.size());
-			for (size_t i = 0; i < v.size(); ++i) {
-				edge_list to = edges(i);
-				std::ranges::sort(to);
-				next[i] = ids.try_emplace({ of[i], std::move(to) }, i)
-					.first->second;
-			}
-			if (bdd.full) return;
-			of = std::move(next);
-			if (ids.size() == classes) break;
-			classes = ids.size();
-		}
-		// a class is named by its first vertex now
+		if (!refine_blocks(of, 0, false, edges)) return;
 		std::vector<edge_list> all;
 		for (size_t i = 0; i < v.size(); ++i) all.push_back(edges(i));
 		for (size_t i = 0; i < v.size(); ++i) {
@@ -7580,25 +7588,13 @@ struct code_strategy<node>::mealy_builder {
 		std::map<std::vector<bool>, size_t> askings;
 		for (size_t q = 0; q < states.size(); ++q)
 			block[q] = askings.emplace(asked_at[q], askings.size()).first->second;
-		for (size_t blocks = askings.size();;) {
-			using sig_t = std::vector<std::tuple<std::vector<std::pair<size_t,
-				int8_t>>, std::vector<size_t>, size_t>>;
-			std::map<std::pair<size_t, sig_t>, size_t> ids;
-			std::vector<size_t> nb(states.size());
-			for (size_t q = 0; q < states.size(); ++q) {
-				sig_t sig;
-				for (const auto& e : edges[q])
-					sig.emplace_back(std::vector<std::pair<size_t, int8_t>>(
-						e.guard.begin(), e.guard.end()), e.out, block[e.dst]);
-				std::sort(sig.begin(), sig.end());
-				auto [it, _] = ids.emplace(std::pair{ block[q], std::move(sig) },
-					ids.size());
-				nb[q] = it->second;
-			}
-			block = std::move(nb);
-			if (ids.size() == blocks) break;
-			blocks = ids.size();
-		}
+		using guard = std::vector<std::pair<size_t, int8_t>>;
+		game.refine_blocks(block, askings.size(), true, [&](size_t q) {
+			std::vector<std::tuple<guard, std::vector<size_t>, size_t>> sig;
+			for (const auto& e : edges[q])
+				sig.emplace_back(guard(e.guard.begin(), e.guard.end()), e.out, block[e.dst]);
+			return sig;
+		});
 		return block;
 	}
 
