@@ -38,6 +38,7 @@ HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [_, x] : val)	marks no
 HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& e : val) value_bits += e.second.size();	a sum
 HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [t, v] : index) {	into a map, one value for each constant
 CLOCK	1	src/backends/spot/spot.cpp	-	a limit the user sets, and the stop of a tool whose answer is not needed
+COUNTER	1	src/boolean_algebras/big_int.h	static thread_local std::size_t done = 0;	only when the limits of the user are looked at: once in 65,536 limbs
 COUNTER	1	src/boolean_algebras/bv/bv_ba.h	inline size_t bv_quantifier_free_decisions = 0;	for tests and reports only
 CLOCK	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	-	a limit the user sets
 HASH	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	for (const auto& [tau_var, cte] : *model)	into a map of content order
