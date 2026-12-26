@@ -783,6 +783,12 @@ bool pack_type_is_two_element(size_t ba_type) {
 	return TAU_OWNER_TEST(ba_type, ba_two_element_v<Node, BA>);
 }
 
+/// `true` when a question over the type id @p ba_type leaves the process.
+template <typename Node>
+bool pack_type_uses_oracle(size_t ba_type) {
+	return TAU_OWNER_TEST(ba_type, ba_uses_oracle_v<Node, BA>);
+}
+
 /**
  * @brief `true` when the BA owning type id @p ba_type declares a splitter
  * (`ba_has_splitter`); `false` for a type no BA owns.

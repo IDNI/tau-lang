@@ -82,8 +82,9 @@
  * v f(t(1)) | v' f(t(0)) for every Boolean function f, so v leaves all
  * arguments. Finitely many variables are bound, and once none sits in an
  * argument naming applies, so the loop ends. Past the opening budget the
- * hard rest is decided by a solver when the sentence is closed and the
- * algebra finite (`elimination_options::decide`), and otherwise written over the 2^k
+ * hard rest is decided by a solver when the sentence is closed and can be asked
+ * over {0, 1} (so_pointwise.h) or over the bits of a finite algebra
+ * (`elimination_options::decide`), and otherwise written over the 2^k
  * minterm coefficients: f(t) = U_a c_a t^a with c_a fresh, which is exact in
  * every algebra.
  *

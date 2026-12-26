@@ -638,11 +638,9 @@ Beyond the mandatory surface, a BA may declare **optional capabilities**, which
 core probes by named concept (`ba_has_<capability>` in `ba_descriptor.h`) and
 never by BA name. The full table, each member with its resolution rule, is in
 `docs/adding_base_bas.md`. The folds live in `ba_pack_traits.h` as `pack_*`
-(`literal_incomplete` included, as `pack_literal_incomplete`), with three
+(`literal_incomplete` included, as `pack_literal_incomplete`), with two
 exceptions: `print_constant` and `hash_constant` are read at the point of use,
-since a variant visit already names the one BA to ask; `uses_oracle` is read by
-the conformance test only (nlang declares it — deciding a question there leaves
-the process, so checks that compare two constants sit it out); and the folds
+since a variant visit already names the one BA to ask; and the folds
 needing solver types sit beside their consumer:
 `omcat_solve_inequality_system` in `solver.tmpl.h` and the comparison hooks in
 `hooks_wff.tmpl.h`. The carrier pair feeds
@@ -732,8 +730,8 @@ eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`)
 
 `ex f`, `all f`. `so_link` reads applications, `so_tau` translates and is called by
 `anti_prenex`, `so_eliminate`, `so_closure`, `so_inner`, `so_prefix` and `so_horn` hold the rules,
-`so_rules` the loop over them, `so_cegar` decides what is left over a finite algebra with a SAT
-solver. An application is the call `@bf(f, x)` of a reserved name: a pass that looks
+`so_rules` the loop over them. What is left of a closed sentence `so_pointwise` asks over {0, 1}
+and `so_cegar` decides with a SAT solver. An application is the call `@bf(f, x)` of a reserved name: a pass that looks
 for unexpanded calls (`tau::ref`) has to leave out `second_order::is_application`.
 
 `ex h:hemi<A,C>`, `<:r>:hemi<A,C>(t)`: operators, which are no functions and leave in a

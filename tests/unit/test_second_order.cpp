@@ -22,6 +22,7 @@
 
 #include "second_order/so_eliminate.h"
 #include "second_order/so_letters.h"
+#include "second_order/so_pointwise.h"
 #include "second_order_oracle.h"
 
 namespace idni::tau_lang::second_order::test {
@@ -2244,6 +2245,27 @@ TEST_SUITE("second order") {
 			REQUIRE(!x.gave_up);
 		}
 	}
+	/// Does a closed formula hold over {0, 1}? By enumeration.
+	pointwise::over_01 enumerated(ir& g) {
+		return [&g](fid p, const pointwise::point_values& at) -> std::optional<bool> {
+			const fid q = g.over_terms(p, once<tid>([&](tid t, auto& self) -> tid {
+				const tnode& n = g.t(t);
+				return n.k != tk::cst ? g.over(t, self)
+					: at.at(n.a) ? g.one() : g.zero();
+			}));
+			oracle o(g, 1);
+			o.env.resize(g.vars.size());
+			const bool r = o.eval(q);
+			if (o.gave_up) return std::nullopt;
+			return r;
+		};
+	}
+	/// @p phi with a quantifier for each of its free variables.
+	fid closed(ir& g, generator& r, fid phi) {
+		const varset free = g.fv(phi);
+		for (vid v : free) phi = g.quant(r.chance(50) ? fk::ex : fk::all, { v }, phi);
+		return phi;
+	}
 	/// phi, over an atomless algebra, without the elements that leave there:
 	/// all z t(z) = 0 is t(0) | t(1) = 0, also below a free function.
 	fid without_elements(ir& g, fid phi) {
@@ -2405,6 +2427,124 @@ TEST_SUITE("second order") {
 		REQUIRE(r);
 		const tnode& outer = g.t(g.f(g.f(*r).ch[0]).a);
 		CHECK(outer.a < g.t(outer.ch[0]).a);
+	}
+	TEST_CASE("closed sentences at points, against enumeration") {
+		for (const unsigned w : { 1u, 2u, 3u }) {
+			size_t decided = 0, compared = 0, truths = 0;
+			for (size_t i = 0; i < 500 * rounds(); ++i) {
+				mask_constants c(w);
+				ir g(c);
+				generator r(g, c.full, 1240 + static_cast<uint32_t>(i) * 7919u);
+				const fid phi = closed(g, r, any_formula(g, r, std::min(w, 2u)));
+				const auto got = pointwise(g, enumerated(g)).decide(phi);
+				if (!got) continue;
+				++decided;
+				oracle o(g, w, 2000000);
+				o.env.resize(g.vars.size());
+				const bool right = o.eval(phi);
+				if (o.gave_up) continue;
+				++compared;
+				truths += right;
+				INFO("case ", i, ", W=", w, ": ", g.str(phi));
+				CHECK(*got == right);
+			}
+			std::cout << "at points, W=" << w << ": decided " << decided
+				<< ", compared " << compared << ", true " << truths << "\n";
+			CHECK(compared > 100 * rounds());
+			CHECK(truths * 10 > compared);
+			CHECK(truths * 10 < compared * 9);
+		}
+	}
+	TEST_CASE("closed sentences at points, over an atomless algebra") {
+		// against the elimination of all quantifiers
+		size_t compared = 0, truths = 0;
+		for (size_t i = 0; i < 1000 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			generator r(g, c.full, 1241 + static_cast<uint32_t>(i) * 7919u);
+			const fid phi = closed(g, r, any_formula(g, r, 2));
+			const fid x = without_elements(g, eliminator(g).eliminate_all(phi));
+			const auto got = pointwise(g, enumerated(g)).decide(phi);
+			if (!got || (x != g.T() && x != g.F())) continue;
+			++compared;
+			truths += *got;
+			INFO("case ", i, ": ", g.str(phi));
+			CHECK(*got == (x == g.T()));
+		}
+		std::cout << "at points, atomless: compared " << compared
+			<< ", true " << truths << "\n";
+		CHECK(compared > 200 * rounds());
+		CHECK(truths * 10 > compared);
+		CHECK(truths * 10 < compared * 9);
+	}
+	TEST_CASE("closed sentences at points: known answers") {
+		for (const bool no_atoms : { false, true }) {
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), x = g.new_var("x"), y = g.new_var("y");
+			const tid tx = g.var(x), ty = g.var(y), k = g.cst(1),
+				fx = g.app(f, { tx });
+			const auto is = [&](fid phi, std::optional<bool> right) {
+				INFO(g.str(phi), no_atoms ? ", atomless" : "");
+				CHECK(pointwise(g, enumerated(g)).decide(phi) == right);
+			};
+			// something not 0 has no two parts that are not 0: an atom
+			is(g.ex({ x }, g.conj(g.ne0(tx), g.all({ y }, g.disj(
+				g.eq0(g.conj(tx, ty)), g.eq0(g.conj(tx, g.neg(ty))))))),
+				no_atoms ? std::optional(false) : std::nullopt);
+			// k is neither 0 nor 1
+			is(g.ex({ x }, g.conj(g.ne0(g.conj(tx, k)),
+				g.eq0(g.conj(tx, g.neg(k))))), true);
+			is(g.all({ x }, g.disj(g.ne0(g.conj(tx, k)),
+				g.eq0(g.conj(tx, g.neg(k))))), false);
+			is(g.ex({ f }, g.all({ x }, g.conj(g.eq(fx, g.conj(tx, k)),
+				g.eq(g.app(f, { k }), g.one())))), false);
+			is(g.ex({ f }, g.all({ x }, g.conj(g.eq(fx, g.conj(tx, k)),
+				g.eq(g.app(f, { g.one() }), k)))), true);
+			// some function maps every element to its complement, none does so
+			// to all but keeps 1
+			is(g.ex({ f }, g.all({ x }, g.eq(fx, g.neg(tx)))), true);
+			is(g.ex({ f }, g.conj(g.all({ x }, g.eq(fx, g.neg(tx))),
+				g.ne0(g.app(f, { g.one() })))), false);
+			// what is not decided over {0, 1} is not decided
+			CHECK(pointwise(g, [](fid, const auto&) { return std::optional<bool>(); })
+				.decide(g.ex({ x }, g.ne0(tx))) == std::nullopt);
+		}
+		// coefficients of 0 and 1 are the same at all points
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1, true);
+		CHECK(pointwise(g, enumerated(g)).decide(g.ex({ f },
+			g.eq(g.app(f, { g.one() }), g.cst(1)))) == std::nullopt);
+	}
+	TEST_CASE("closed sentences at points: what is refused") {
+		const auto decided = [](ir& g, fid phi) {
+			return pointwise(g, enumerated(g)).decide(phi).has_value(); };
+		// ex x (x & k != 0), where it is not known whether k is 0
+		for (const bool coy : { false, true }) {
+			mask_constants c(2, coy);
+			ir g(c);
+			const vid x = g.new_var("x");
+			CHECK(decided(g, g.ex({ x }, g.ne0(g.conj(g.var(x), g.cst(1))))) != coy);
+		}
+		// n pairs (x = 0 || y != 0) say 2^n things, n pairs (x = 0 && y != 0) say n
+		const auto pairs = [&decided](unsigned n, bool all) {
+			mask_constants c(1, false, true);
+			ir g(c);
+			vids v;
+			std::vector<fid> ps;
+			for (unsigned i = 0; i < n; ++i) {
+				v.push_back(g.new_var("x"));
+				v.push_back(g.new_var("y"));
+				const std::vector<fid> p{ g.eq0(g.var(v[2 * i])), g.ne0(g.var(v[2 * i + 1])) };
+				ps.push_back(all ? g.disj(p) : g.conj(p));
+			}
+			return decided(g, g.ex(v, all ? g.conj(ps) : g.disj(ps)));
+		};
+		CHECK(pairs(3, true));
+		CHECK_FALSE(pairs(9, true));
+		CHECK(pairs(9, false));
+		CHECK_FALSE(pairs(257, false));
 	}
 	TEST_CASE("a function hidden in a leaf keeps its quantifier") {
 		mask_constants c(1);

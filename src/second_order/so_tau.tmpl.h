@@ -18,6 +18,7 @@
 #if defined(__linux__) && __has_include(<cvc5/cvc5.h>)
 #define TAU_SECOND_ORDER_HAS_SOLVER 1
 #include "so_cegar.h"
+#include "so_pointwise.h"
 #endif
 
 namespace idni::tau_lang::second_order {
@@ -885,7 +886,8 @@ tref close_table(size_t type, const coefficient_map& values, bool letters) {
 	return letters ? fuse_constants<node>(sum) : sum;
 }
 
-/// The work units one sentence may take (so_cegar.h).
+/// The work units that one sentence may take at its points, and that one question
+/// about bits may take (so_cegar.h).
 inline constexpr uint64_t decision_budget = 20000000;
 
 /// The outermost quantifier @p n, which binds a function, without functions.
@@ -923,9 +925,21 @@ result<tref> eliminate_in(tref n, size_t& names) {
 		}
 		elimination_options o;
 #ifdef TAU_SECOND_ORDER_HAS_SOLVER
-		// a sentence over a finite algebra all of whose constants are read
-		// bit by bit; past the budget the coefficients are written out
-		o.decide = [&tr](ir& g, const vids& F, fid f) -> std::optional<bool> {
+		// over {0, 1} where the points can be asked apart, else over a finite
+		// algebra all of whose constants are read bit by bit; past the budget
+		// the coefficients are written out. The points take a zero test for
+		// each minterm of the constants, too many questions for an oracle.
+		uint64_t left = decision_budget;
+		const bool at_points_too = tr.C.bits() != 1
+			&& !pack_type_uses_oracle<node>(type);
+		o.decide = [&tr, &left, at_points_too](ir& g, const vids& F, fid f)
+			-> std::optional<bool>
+		{
+			pointwise at_points(g, [&](fid p, const auto& values) {
+				return cegar_decide(g, {}, p, left, { 1,
+					[&](cid c, unsigned) { return values.at(c); } }); });
+			if (at_points_too)
+				if (const auto r = at_points.decide(g.ex(F, f))) return r;
 			if (!g.C.bits() || !tr.C.all_read()) return std::nullopt;
 			return cegar_decide(g, F, f, decision_budget);
 		};

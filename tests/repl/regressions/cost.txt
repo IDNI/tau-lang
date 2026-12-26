@@ -1375,3 +1375,13 @@ rule_of_an_output_that_the_older_rule_names_in_vain
 	> G (o2[t]:bv[2] = i1[t]:bv[2])
 	> F
 	> F
+# f and g colour the 16 points of 0 and 1 with three colours, and an equation over
+# sbf holds when it holds at these. The number after x is another colour: f = x1, g = 0.
+three_colours_on_a_ring_of_sixteen_points
+	right T
+	> sat ex f:bf<sbf>[4->1] ex g:bf<sbf>[4->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf (f(x1, x2, x3, x4) & g(x1, x2, x3, x4)) | ((f(x1, x2, x3, x4) ^ f(x1', (x2 ^ (x1)), (x3 ^ (x1 & x2)), (x4 ^ (x1 & x2 & x3))))' & (g(x1, x2, x3, x4) ^ g(x1', (x2 ^ (x1)), (x3 ^ (x1 & x2)), (x4 ^ (x1 & x2 & x3))))') = 0
+
+# No two of the 16 points have the same colour.
+three_colours_for_sixteen_points_that_all_differ
+	right F
+	> sat ex f:bf<sbf>[4->1] ex g:bf<sbf>[4->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all y1:sbf all y2:sbf all y3:sbf all y4:sbf (f(x1, x2, x3, x4) & g(x1, x2, x3, x4)) | (((x1 ^ y1) | (x2 ^ y2) | (x3 ^ y3) | (x4 ^ y4)) & (f(x1, x2, x3, x4) ^ f(y1, y2, y3, y4))' & (g(x1, x2, x3, x4) ^ g(y1, y2, y3, y4))') = 0

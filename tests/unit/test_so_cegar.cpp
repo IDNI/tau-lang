@@ -393,6 +393,24 @@ TEST_CASE("what the method does not read gives nullopt") {
 	CHECK(so::cegar_decide(J, { g }, J.ne0(J.app(g, { J.one() })), ample) == std::nullopt);
 }
 
+TEST_CASE("the bits of the constants and the work left are given") {
+	// ex x (x = c && x & d = 0), c = 1 and d = b over one bit
+	bits_constants C(3);
+	so::ir I(C);
+	const so::vid x = I.new_var("x");
+	const so::fid phi = I.conj(I.eq(I.var(x), I.cst(5)),
+		I.eq0(I.conj(I.var(x), I.cst(2))));
+	for (const bool b : { false, true }) {
+		const auto bit = [&](so::cid c, unsigned) { return c == 5 || b; };
+		uint64_t left = ample;
+		CHECK(so::cegar_decide(I, { x }, phi, left, { 1, bit }) == !b);
+		CHECK(left < ample);
+		left = 1;
+		CHECK(so::cegar_decide(I, { x }, phi, left, { 1, bit }) == std::nullopt);
+		CHECK(left == 0);
+	}
+}
+
 TEST_CASE("sentences whose truth is known") {
 	// ex f. f(1) != 0 && f(1)' != 0: false over 2, true over 2^m, m >= 2
 	for (unsigned M = 1; M <= 4; ++M) {

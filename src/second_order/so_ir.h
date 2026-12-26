@@ -107,8 +107,7 @@ std::vector<T> each(const std::vector<T>& xs, Fn&& fn) {
  * only whether a closed constant is 0. An answer it cannot give is
  * `nullopt`, and the method then never relies on the constant being 0.
  * `bits()` is the width m of a finite B = 2^m whose constants are read
- * bit by bit (bool: 1, bv[m]: m), or 0 when B offers no such reading;
- * only the solver path for the hard rest (so_cegar.h) uses it.
+ * bit by bit (bool: 1, bv[m]: m), or 0 when B offers no such reading.
  */
 struct constants {
 	virtual ~constants() = default;

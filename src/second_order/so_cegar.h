@@ -3,11 +3,11 @@
 /**
  * @file so_cegar.h
  * @brief Quantification over Boolean functions: the decision procedure for
- * the hard rest over a finite algebra B = 2^m, by counterexample-guided
+ * the hard rest over an algebra 2^m of given bits, by counterexample-guided
  * abstraction refinement on the SAT solver CaDiCaL.
  *
- * `cegar_decide(I, F, phi, budget)` decides the CLOSED sentence `ex F phi`
- * over B = 2^m, m = `I.C.bits()`, for any quantifier prefix: element and
+ * `cegar_decide(I, F, phi, left, D)` decides the CLOSED sentence `ex F phi`
+ * over B = 2^m, m = `D.width`, for any quantifier prefix: element and
  * function quantifiers in any order and at any place of the negation normal
  * form, nested under conjunctions and disjunctions. It answers true or
  * false, or `nullopt` when the budget runs out or the sentence holds
@@ -25,7 +25,8 @@
  * sentence becomes a quantified Boolean formula whose matrix is an
  * and-inverter graph (AIG). The bits are NOT independent: one quantifier
  * chooses all m bits of its variable at once and an atom joins the bits,
- * so the formula is decided as one game, never atom by atom.
+ * so the formula is decided as one game, never atom by atom. Where the points
+ * can be asked apart all the same, so_pointwise.h asks with m = 1.
  *
  * PREFIX. The quantifiers are pulled out of the conjunctions and
  * disjunctions (sound: every binder introduces its own variables and the
@@ -59,7 +60,7 @@
  * or one poll of the SAT solver's terminator (every few conflicts and
  * decisions). The count is deterministic. When it is spent, `nullopt`.
  *
- * NOT READ (the answer is then `nullopt`): B with `bits() == 0`; an opaque
+ * NOT READ (the answer is then `nullopt`): `D.width == 0`; an opaque
  * leaf or an opaque atom; a function variable used as an element (as `tk::var`;
  * the elimination rewrites such uses into applications first); an
  * application whose number of arguments differs from the arity; a variable
@@ -85,6 +86,12 @@
 #endif
 
 namespace idni::tau_lang::second_order {
+
+/// The algebra 2^width by the bits of its constants.
+struct digits {
+	unsigned width = 0;
+	std::function<bool(cid, unsigned)> bit{};
+};
 
 #ifndef TAU_SO_CEGAR_NO_SAT
 namespace cegar_impl {
@@ -386,10 +393,11 @@ private:
 
 /// The translation of the sentence into blocks of inputs and an AIG matrix.
 struct translator {
-	translator(ir& i, aig& a, unsigned m) : I(i), A(a), m(m) {}
+	translator(ir& i, aig& a, const digits& d) : I(i), A(a), D(d), m(d.width) {}
 
 	ir& I;
 	aig& A;
+	const digits& D;
 	const unsigned m;
 	bool fail = false;
 	std::vector<std::vector<uint32_t>> levels; // input nodes; level 0 existential
@@ -489,7 +497,7 @@ private:
 			break;
 		}
 		case tk::cst:
-			for (unsigned i = 0; i < m; ++i) r[i] = I.C.bit(n.a, i) ? aig::T : aig::F;
+			for (unsigned i = 0; i < m; ++i) r[i] = D.bit(n.a, i) ? aig::T : aig::F;
 			break;
 		case tk::leaf: fail = true; break;
 		case tk::neg: {
@@ -591,24 +599,29 @@ private:
 #endif // TAU_SO_CEGAR_NO_SAT
 
 /**
- * @brief Decides the closed sentence `ex F phi` over B = 2^m, m =
- * `I.C.bits()`, for any prefix inside @p phi.
- * @return true or false; nullopt when @p budget work units are spent or
- * the sentence holds what the method does not read (see the file comment).
+ * @brief Decides the closed sentence `ex F phi` over the algebra @p D, for any
+ * prefix inside @p phi.
+ * @return true or false; nullopt when the @p left work units, of which it takes
+ * what it spends, are not enough or the sentence holds what the method does not
+ * read (see the file comment).
  */
 inline std::optional<bool> cegar_decide(ir& I, const std::vector<vid>& F,
-	fid phi, uint64_t budget)
+	fid phi, uint64_t& left, const digits& D)
 {
 #ifdef TAU_SO_CEGAR_NO_SAT
-	(void)I; (void)F; (void)phi; (void)budget;
+	(void)I; (void)F; (void)phi; (void)left; (void)D;
 	return std::nullopt;
 #else
 	using namespace cegar_impl;
-	const unsigned m = I.C.bits();
-	if (m == 0) return std::nullopt;
-	cegar_impl::budget B{ budget };
+	if (D.width == 0) return std::nullopt;
+	struct account {
+		uint64_t& left;
+		budget B{ left };
+		~account() { left = B.left; }
+	} spent{ left };
+	budget& B = spent.B;
 	aig A(B);
-	translator tr(I, A, m);
+	translator tr(I, A, D);
 	uint32_t matrix = tr.sentence(F, phi);
 	if (tr.fail || B.out) return std::nullopt;
 	// the blocks by alternation, empty ones dropped and neighbours merged
@@ -634,6 +647,13 @@ inline std::optional<bool> cegar_decide(ir& I, const std::vector<vid>& F,
 	if (!r) return std::nullopt;
 	return first_exists ? *r : !*r;
 #endif
+}
+/// The same over B = 2^m, m = `I.C.bits()`.
+inline std::optional<bool> cegar_decide(ir& I, const std::vector<vid>& F,
+	fid phi, uint64_t budget)
+{
+	return cegar_decide(I, F, phi, budget, { I.C.bits(),
+		[&I](cid c, unsigned i) { return I.C.bit(c, i); } });
 }
 
 } // namespace idni::tau_lang::second_order
