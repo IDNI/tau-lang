@@ -372,8 +372,16 @@ constructions found wrong verdicts in Spot 2.16.3. The store package is built wi
 the patches of `scripts/dep/common/spot/patches`, each with the smallest formula
 that shows its fault. A user may have an unpatched Spot. So configure takes a Spot
 from the `PATH` only when it passes probes for patches `0001` to `0004`, and the
-wrapper keeps away from the other faults itself: `--global-equivalence=no` with every
-call, a second try without decomposition, no `--algo=sd`.
+wrapper passes `--global-equivalence=no` and retries a failed synthesis exit
+without decomposition. A verdict or game requested with `sd` uses `acd` because
+`sd` can lose a realizable game. After a REALIZABLE verdict, `sd` can still
+supply a strategy that Tau checks.
+
+When Spot runs out of acceptance sets, `ask_constructions` tries `acd`,
+`ps` and `ds` in order, skipping the construction already asked. A verdict
+can try the same sequence again with decomposition enabled, starting with
+the original construction. The data game needs one arena for the whole
+formula. The single verdict requested alongside the direct game never retries.
 
 **The self-check is off by default.** `ltl-self-check-steps` runs the program of a
 realizable verdict for a few steps and reads the specification on the trace. It
