@@ -1792,6 +1792,27 @@ void fill_free_coordinates(solution<node>& s, const trefs& vars, bool maximum) {
 	}
 }
 
+// A product extreme bounds every coordinate. A mixed path also
+// needs the bounds separately for each independent group.
+template <NodeType node>
+trefs product_bounds(const solution<node>& s, bool maximum, auto record) {
+	using tau = tree<node>;
+	trefs bounds;
+	bounds.reserve(s.size());
+	for (const auto& [v, value] : s) {
+		tref b = maximum ? tau::build_bf_lteq(v, value) : tau::build_bf_lteq(value, v);
+		record(v, b);
+		bounds.push_back(b);
+	}
+	return bounds;
+}
+
+template <NodeType node>
+tref outside_bounds(tref form, const trefs& bounds) {
+	using tau = tree<node>;
+	return tau::build_wff_and(form, tau::build_wff_neg(tau::build_wff_and(bounds)));
+}
+
 // The formula @p form whose blocks read the uninterpreted constants
 // @p parameters, which solve_form found.
 template <NodeType node>
@@ -1914,28 +1935,21 @@ result<solution<node>> solve_parameter_form(tref form,
 			messages::solution_failed_its_check);
 	TAU_TRY(auto model, std::move(found));
 	overlay_solution<node>(model, values);
-	if (mode == general) return r.with_value(std::move(model));
 	// Several values of a point type are ordered lexicographically, in
 	// the order they are written, and several bitvectors in the variable
 	// order of the bitvector solver; the model puts the parameters first,
 	// which is neither in general.
-	if (one_type && (!lexicographic || ordinary.empty())) {
-		// A dominator would improve the parameter projection or, at
-		// the same parameters, improve the fiber model. Each is extreme.
+	// In the one-type order a dominator would have to improve the
+	// projection or its fiber when neither reorders the variables.
+	if (mode == general || (one_type && (!lexicographic || ordinary.empty())))
 		return r.with_value(std::move(model));
-	}
 
 	// A product extreme must attain both the extreme parameter tuple and
 	// the extreme of its fiber. Decide whether a model in another fiber
 	// violates even one coordinate of that sole possible candidate.
 	fill_free_coordinates<node>(model, ordinary, maximum);
-	trefs bounds;
-	for (const auto& [v, value] : model)
-		bounds.push_back(maximum ? tau::build_bf_lteq(v, value)
-			: tau::build_bf_lteq(value, v));
-	tref rival = tau::build_wff_and(form,
-		tau::build_wff_neg(tau::build_wff_and(bounds)));
-	auto other = solve<node>(rival, any);
+	auto bounds = product_bounds<node>(model, maximum, [](tref, tref) {});
+	auto other = solve<node>(outside_bounds<node>(form, bounds), any);
 	// Bounding every solution, the model is the product extreme, and so
 	// also the lexicographic one.
 	if (report_fails_only_with(other.report(), code::unsat))
@@ -2913,15 +2927,13 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 					if (fresh) {
 						auto fixed = it == atoms.end() ? std::nullopt
 							: fixed_part(it->second, gr.asked);
-						if (fixed) {
-							a.value = std::move(*fixed);
-							a.fixed = true;
-						} else {
-							solver_options one = any;
-							one.mode = options.mode;
-							one.asked_points = gr.asked;
-							one.one_group = true;
-							auto e = solve<node>(f, std::move(one));
+						a.fixed = fixed.has_value();
+						if (fixed) a.value = std::move(*fixed);
+						else {
+							auto e = solve<node>(f, { .splitter_one = options.splitter_one,
+								.mode = options.mode, .type_id = options.type_id,
+								.ledger = options.ledger, .asked_points = gr.asked,
+								.one_group = true });
 							if (e.has_value()) a.value = std::move(e).value();
 							else if (!report_fails_only_with(e.report(), code::unsat)) {
 								if (auto why = no_extreme_reason(e.report(), &a.gave_up))
@@ -2973,35 +2985,24 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			}
 			// the bounds the candidate sets, by group and in all
 			std::map<std::string, trefs> bounds;
-			trefs all_bounds;
-			for (const auto& [v, value] : *extreme) {
-				tref bound = maximum ? tau::build_bf_lteq(v, value)
-					: tau::build_bf_lteq(value, v);
-				bounds[links.root(type_key(find_ba_type<node>(v)))]
-					.push_back(bound);
-				all_bounds.push_back(bound);
-			}
+			auto all_bounds = product_bounds<node>(*extreme, maximum, [&](tref v, tref b) {
+				bounds[links.root(type_key(find_ba_type<node>(v)))].push_back(b);
+			});
 			// Only the first undecided check of a known nonempty path
 			// can answer. Open paths below retain their own failures.
 			enum class kind { value, empty, open };
 			std::map<tref, kind> rivals;
 			failure uncertain;
 			auto rival = [&](tref f, const trefs& b) {
-				tref q = tau::build_wff_and(f,
-					tau::build_wff_neg(tau::build_wff_and(b)));
+				tref q = outside_bounds<node>(f, b);
 				auto [it, fresh] = rivals.try_emplace(q, kind::value);
 				if (!fresh) return it->second;
 				auto s = solve<node>(q, any);
-				if (!s.has_value()) {
-					if (report_fails_only_with(s.report(), code::unsat))
-						it->second = kind::empty;
-					else {
-						it->second = kind::open;
-						if (!uncertain)
-							uncertain = std::make_shared<model>(std::move(s));
-					}
-				}
-				return it->second;
+				if (s.has_value()) return kind::value;
+				if (report_fails_only_with(s.report(), code::unsat))
+					return it->second = kind::empty;
+				if (!uncertain) uncertain = std::make_shared<model>(std::move(s));
+				return it->second = kind::open;
 			};
 			bool beyond = false;
 			for (const auto& lp : live) {
