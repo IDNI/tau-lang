@@ -73,39 +73,36 @@ struct prefix_reader {
 	const bool one_bit;
 
 	std::optional<prefixed> read(fid phi) {
-		for (bool eq : { true, false })
-			if (shape(phi, eq)) {
-				auto p = rec(phi, eq);
-				if (!p) return p;
-				std::vector<prefix_block> bs;
-				for (auto& b : p->blocks) {
-					if (b.vars.empty()) continue;
-					if (!bs.empty() && bs.back().all == b.all)
-						bs.back().vars.insert(bs.back().vars.end(),
-							b.vars.begin(), b.vars.end());
-					else bs.push_back(std::move(b));
-				}
-				p->blocks = std::move(bs);
-				return p;
-			}
-		return std::nullopt;
+		// In one bit even a disjunction of inequations reads as an equation.
+		const bool eq = shape(phi, true);
+		if (!eq && (one_bit || !shape(phi, false))) return std::nullopt;
+		auto p = rec(phi, eq);
+		if (!p) return p;
+		std::vector<prefix_block> bs;
+		for (auto& b : p->blocks) {
+			if (b.vars.empty()) continue;
+			if (!bs.empty() && bs.back().all == b.all)
+				bs.back().vars.insert(bs.back().vars.end(), b.vars.begin(), b.vars.end());
+			else bs.push_back(std::move(b));
+		}
+		p->blocks = std::move(bs);
+		return p;
 	}
 
 private:
 	bool shape(fid phi, bool eq) {
 		const fnode& n = g.f(phi);
-		if (n.k == (eq ? fk::eq0 : fk::ne0) || (one_bit && n.k == fk::ne0))
-			return true;
-		if (n.k != (eq ? fk::conj : fk::disj) && n.k != fk::ex && n.k != fk::all
-			&& !(one_bit && n.k == fk::disj)) return false;
+		if (n.is_atom()) return one_bit || (n.k == fk::eq0) == eq;
+		if (!n.binds() && !(one_bit && n.joins())
+			&& n.k != (eq ? fk::conj : fk::disj)) return false;
 		for (vid v : n.vars) if (g.is_fn(v)) return false;
 		return std::ranges::all_of(n.ch, [&](fid c) { return shape(c, eq); });
 	}
 	std::optional<prefixed> rec(fid phi, bool eq) {
-		const fnode n = g.f(phi);
+		const fnode& n = g.f(phi);
 		if (n.is_atom()) return prefixed{ eq, {},
 			eq && n.k == fk::ne0 ? g.neg(n.a) : n.a };
-		if (n.k == fk::ex || n.k == fk::all) {
+		if (n.binds()) {
 			auto p = rec(n.ch[0], eq);
 			if (!p) return p;
 			prefix_block b{ n.k == fk::all, {} };
@@ -132,22 +129,17 @@ private:
 			if (!p) return p;
 			if (p->blocks.empty() || p->blocks[0].all != share)
 				p->blocks.insert(p->blocks.begin(), prefix_block{ share, {} });
-			substitution s = align(out, *p);
-			for (vid& v : p->blocks[0].vars) {
-				auto it = s.vars.find(v);
-				if (it != s.vars.end()) v = g.t(it->second).a;
-			}
-			auto t = op.subst(p->term, s);
-			if (!t) return std::nullopt;
+			// All binders were made fresh. Only an aligned variable already
+			// has a place, and none of these fresh names can occur in a leaf.
+			const substitution s = align(out, *p);
+			const tid t = op.replaced(p->term, s);
 			for (size_t i = 0; i < p->blocks.size(); ++i) {
-				if (i == out.blocks.size()) out.blocks.push_back(
-					{ p->blocks[i].all, {} });
-				for (vid v : p->blocks[i].vars)
-					if (std::ranges::find(out.blocks[i].vars, v)
-						== out.blocks[i].vars.end())
-							out.blocks[i].vars.push_back(v);
+				auto& b = p->blocks[i];
+				if (i == out.blocks.size()) out.blocks.push_back(std::move(b));
+				else for (vid v : b.vars)
+					if (i || !s.vars.contains(v)) out.blocks[i].vars.push_back(v);
 			}
-			out.term = meet ? g.conj(out.term, *t) : g.disj(out.term, *t);
+			out.term = meet ? g.conj(out.term, t) : g.disj(out.term, t);
 		}
 		return out;
 	}
@@ -155,11 +147,15 @@ private:
 	/// @p b, each used once, under which an application of b is one of a.
 	substitution align(const prefixed& a, const prefixed& b) {
 		substitution s;
-		const std::set<vid> to(a.blocks[0].vars.begin(), a.blocks[0].vars.end());
-		const std::set<vid> from(b.blocks[0].vars.begin(), b.blocks[0].vars.end());
+		if (a.blocks[0].vars.empty() || b.blocks[0].vars.empty()) return s;
+		const auto to = std::set(a.blocks[0].vars.begin(), a.blocks[0].vars.end());
+		const auto from = std::set(b.blocks[0].vars.begin(), b.blocks[0].vars.end());
 		std::set<vid> used;
-		for (tid x : op.apps_of(b.term, F)) for (tid y : op.apps_of(a.term, F)) {
-			const tnode m = g.t(x), n = g.t(y);
+		const auto xs = op.apps_of(b.term, F);
+		if (xs.empty()) return s;
+		const auto ys = op.apps_of(a.term, F);
+		for (tid x : xs) for (tid y : ys) {
+			const tnode &m = g.t(x), &n = g.t(y);
 			if (m.a != n.a) continue;
 			std::map<vid, vid> add;
 			std::set<vid> taken = used;
