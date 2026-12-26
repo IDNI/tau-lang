@@ -2433,23 +2433,18 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 {
 	using tau = tree<node>;
 	result<bool> r;
-	auto below = [&](tref var) -> result<bool> {
-		result<bool> r;
-		// the owner of the type folds the comparison of two of its values
-		use_hooks_guard<node> hooks_on(true);
-		tref le = tau::build_bf_lteq(solution_coordinate<node>(a, var, mode),
-			solution_coordinate<node>(b, var, mode));
-		TAU_TRY(tref reduced, solver_reduce<node>(le));
-		return r.with_value(tau::get(reduced).equals_T());
-	};
-	for (const auto& [var, _] : a) {
-		TAU_TRY(bool is_below, below(var));
-		if (!is_below) return r.with_value(false);
-	}
-	for (const auto& [var, _] : b) {
-		if (a.contains(var)) continue;
-		TAU_TRY(bool is_below, below(var));
-		if (!is_below) return r.with_value(false);
+	// The first pass already has a's value. The second visits only
+	// coordinates missing from a, in b's order.
+	for (bool extra : { false, true }) {
+		for (const auto& [var, value] : extra ? b : a) {
+			if (extra && a.contains(var)) continue;
+			use_hooks_guard<node> hooks_on(true);
+			tref le = extra
+				? tau::build_bf_lteq(solution_coordinate<node>(a, var, mode), value)
+				: tau::build_bf_lteq(value, solution_coordinate<node>(b, var, mode));
+			TAU_TRY(tref reduced, solver_reduce<node>(le));
+			if (!tau::get(reduced).equals_T()) return r.with_value(false);
+		}
 	}
 	return r.with_value(true);
 }
@@ -2638,16 +2633,6 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			|| pack_type_is_non_aba_omcat<node>(type);
 	};
 	const bool maximum = options.mode == solver_mode::maximum;
-	auto no_extreme_of = [&](tref var, const trefs& free_vars) {
-		std::string said = std::string(extreme_message(maximum, false))
-			+ ": nothing bounds the variable";
-		if (std::ranges::all_of(options.asked_points, point_coordinate)
-			&& std::ranges::all_of(free_vars, point_coordinate))
-			said += std::string(", so the solutions have no ")
-				+ (maximum ? "greatest" : "least") + " point";
-		return r.with_error(code::solver_error, said,
-			{{label::value, variable_key<node>(var)}});
-	};
 	if (tau::get(form).equals_T()
 		&& (options.mode == solver_mode::general || options.asked_points.empty()))
 		return r.with_assert_check_value(solution<node>());
@@ -2723,26 +2708,31 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		return r.with_value(!tied);
 	};
 	if (options.mode != general) {
+		const auto& requested = options.asked_points;
 		std::set<std::string> present;
 		for (tref v : free_vars) present.insert(variable_key<node>(v));
-		for (tref v : options.asked_points) {
+		for (tref v : requested) {
 			if (!point_coordinate(v) || present.contains(variable_key<node>(v))) continue;
 			auto found = solve_form<node>(form, options.any_solution());
 			if (!found.has_value()) return found;
-			return no_extreme_of(v, free_vars);
+			std::string said = std::string(extreme_message(maximum, false))
+				+ ": nothing bounds the variable";
+			if (std::ranges::all_of(requested, point_coordinate)
+				&& std::ranges::all_of(free_vars, point_coordinate))
+				said += maximum ? ", so the solutions have no greatest point"
+					: ", so the solutions have no least point";
+			return r.with_error(code::solver_error, said,
+				{{label::value, variable_key<node>(v)}});
 		}
 		// Preserve the surviving order and the first type of a lost name.
 		trefs folded, coords = free_vars;
-		auto include_missing = [&](const trefs& vars) {
-			for (tref v : vars) {
+		for (const trefs* vars : { &before_normalization, &requested })
+			for (tref v : *vars) {
 				if (!present.insert(variable_key<node>(v)).second
 					|| !tau::get(v).is(tau::variable)) continue;
 				coords.push_back(v);
 				if (!point_coordinate(v)) folded.push_back(v);
 			}
-		};
-		include_missing(before_normalization);
-		include_missing(options.asked_points);
 		std::erase_if(coords, [](tref v) { return !tau::get(v).is(tau::variable); });
 		const size_t type = coords.empty() ? 0
 			: find_ba_type<node>(coords.front());
@@ -3056,8 +3046,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				// and then every part is asked.
 				bool bounded = false;
 				if (lp.has_extreme) {
-					TAU_TRY(bool below, covers(*extreme, lp.cand));
-					bounded = below;
+					TAU_TRY(bounded, covers(*extreme, lp.cand));
 				}
 				auto p = lp.parts.begin();
 				for (size_t i = 0; i < groups.size(); ++i) {
@@ -3123,10 +3112,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 			// A whole formula the theory solver does not decide (one it
 			// does not read, a question it leaves open) leaves the path
 			// search below, which certifies its own answer.
-			if (whole.has_value()) {
-				auto best = std::move(whole).value();
-				if (best) return r.with_assert_check_value(std::move(*best));
-			}
+			if (whole.has_value() && whole.value())
+				return r.with_assert_check_value(std::move(*whole.value()));
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
@@ -3624,18 +3611,17 @@ static result<solution<node>> solve_groups(const std::vector<trefs>& groups,
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	if (options.mode != solver_mode::general && form) {
-		trefs asked = get_free_vars<node>(form);
-		asked.insert(asked.end(), options.asked_points.begin(),
-			options.asked_points.end());
-		for (tref v : asked) {
-			const size_t type = find_ba_type<node>(v);
-			if (!pack_type_is_equality_only<node>(type)) continue;
-			result<solution<node>> refused;
-			return refused.with_error(code::unsupported_operation,
-				messages::no_order_no_extreme, {
-				{ label::value, truncate_for_message(TAU_TO_STR(v)) },
-				{ label::type_name, ba_types<node>::name_or_invalid(type) }});
-		}
+		const auto& requested = options.asked_points;
+		for (const trefs* vars : { &get_free_vars<node>(form), &requested })
+			for (tref v : *vars) {
+				const size_t type = find_ba_type<node>(v);
+				if (!pack_type_is_equality_only<node>(type)) continue;
+				result<solution<node>> refused;
+				return refused.with_error(code::unsupported_operation,
+					messages::no_order_no_extreme, {
+					{ label::value, truncate_for_message(TAU_TO_STR(v)) },
+					{ label::type_name, ba_types<node>::name_or_invalid(type) }});
+			}
 	}
 	// An extreme answers for the variables as written, which a group
 	// may have lost to a fold.
