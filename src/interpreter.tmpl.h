@@ -11679,11 +11679,16 @@ std::string interpreter<node>::current_spec() const {
 
 /** @internal @copydoc interpreter::with_played_values @endinternal */
 template <NodeType node>
-tref interpreter<node>::with_played_values(tref fm) const {
+tref interpreter<node>::with_played_values(tref fm, bool decide_clocks) const {
 	if (!fm) return fm;
 	subtree_map<node, tref> played;
-	// select_top does not enter a `{ }` block, whose steps are its own
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+	// Look for clocks on the same walk. A `{ }` block has its own steps.
+	bool clock = false;
+	for (tref v : tau::get(fm).select_top([&](tref x) {
+		const auto& t = tau::get(x);
+		if (decide_clocks && t.is(tau::constraint)) clock = true;
+		return t.child_is(tau::io_var);
+	})) {
 		if (!is_io_initial<node>(v)) continue;
 		const int_t pos = get_io_time_point<node>(v);
 		// of time_point, memory holds the inputs the step has read
@@ -11711,7 +11716,10 @@ tref interpreter<node>::with_played_values(tref fm) const {
 			continue;
 		chosen.emplace(c->get(), v->get());
 	}
-	return read_chosen_constants_deep<node>(fm, chosen);
+	fm = read_chosen_constants_deep<node>(fm, chosen);
+	// A fixed step may have been written as a guarded rule. Keep a
+	// boundary that opens a live lookback if this is written back to u.
+	return clock ? with_constraints_decided_from<node>(fm, time_point) : fm;
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────
@@ -12209,15 +12217,6 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 /** @internal @copydoc interpreter::unsqueeze_always @endinternal */
 template <NodeType node>
 tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
-	// Squeeze always statements again
-	trefs clauses = get_cnf_wff_clauses<node>(cnf_expression);
-	trefs aw_clauses;
-	for (tref& c : clauses) {
-		if (tau::get(c).child_is(tau::wff_always)) {
-			aw_clauses.push_back(tau::trim2(c));
-			c = tau::_T();
-		}
-	}
 	// Fold the bodies VERBATIM, without re-aligning their lookbacks. The
 	// clauses of one part come from a single always body that
 	// create_spec_partition split per conjunct, so they already share
@@ -12228,9 +12227,13 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 	// an input the run never reads: a guarded latch such as
 	// `(o1[0] = 0) && (i1[t] = 1 ? o1[t] = 1 : o1[t] = o1[t-1])` was
 	// reported unsat (GitHub #100).
+	trefs clauses = get_cnf_wff_clauses<node>(cnf_expression);
 	tref aw_body = nullptr;
-	for (tref b : aw_clauses)
+	for (tref& c : clauses) if (tau::get(c).child_is(tau::wff_always)) {
+		tref b = tau::trim2(c);
+		c = tau::_T();
 		aw_body = aw_body ? tau::build_wff_and(aw_body, b) : b;
+	}
 	// A spec joined from specs that share clauses (an `&` of two, a
 	// revision conjoining an update with the clauses it keeps) holds
 	// them several times; one always body holds each of them once, as
@@ -12654,14 +12657,8 @@ tref interpreter<node>::with_choices_written(tref fm) const {
 template <NodeType node>
 tref interpreter<node>::spec_as_shown(tref fm, std::string& why) const {
 	if (!fm) return nullptr;
-	auto written = [&](tref f) {
-		f = with_played_values(with_choices_written(f));
-		// A fixed step may have been written as a guarded rule. Quote
-		// what still holds from this step, keeping a boundary that
-		// opens a live lookback if the quote is written back to u.
-		f = with_constraints_decided_from<node>(f, time_point);
-		return written_form(unsqueeze_always(f), why);
-	};
+	auto written = [&](tref f) { return written_form(unsqueeze_always(
+		with_played_values(with_choices_written(f), true)), why); };
 	if (open_ways_.empty()) return written(fm);
 	// a rule that can be kept in several ways, as the union of them
 	trefs statements, alone;

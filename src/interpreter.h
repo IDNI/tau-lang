@@ -1803,7 +1803,8 @@ public:
 	/// printed specification of a compiled value of type tau: the hidden
 	/// choices of the last revision as constants again
 	/// (with_choices_written), the values the run played at its fixed
-	/// steps (with_played_values), re-wrapped in always, then
+	/// steps and the clocks decided from now on (with_played_values),
+	/// re-wrapped in always, then
 	/// written_form. The one path for all of them, so `this` and the
 	/// printed specification agree. nullptr with @p why set when there is
 	/// no exact written form (see written_form).
@@ -2024,8 +2025,9 @@ private:
 	/// (is_hidden_choice_constant_name) stays a constant: its value is
 	/// the program's choice, kept for running only, and never shown or
 	/// compared as part of the specification (with_choices_written,
-	/// written_form).
-	tref with_played_values(tref fm) const;
+	/// written_form). With @p decide_clocks also quote guarded statements
+	/// as they hold from the current step on.
+	tref with_played_values(tref fm, bool decide_clocks = false) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
 	/// i.e. strongest, position); every preference tier is kept. The value
