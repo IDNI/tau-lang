@@ -301,6 +301,22 @@ add_repl_test(ba_bv-product_cast_no_greatest
 	"solve --max (((bv[8]) x:bv[4] = y:bv[8]) || (x:bv[4] = {3}:bv[4] && y:bv[8] = {200}:bv[8]))"
 	"no greatest solution" FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "rror|relates variables|UNKNOWN|:=|no solution[\r\n]" REQUIRES bv)
+# The second pair has both the larger number and the superset.
+add_repl_test(ba_qlt-product_number_and_set
+	"solve --max ((x:qlt = {2}:qlt && y:qint = {[0,1)}:qint) || (x = {5}:qlt && y = {[0,2)}:qint))"
+	"(x := \\{ 5 \\}:qlt[\r\n]+[ \t]*y := \\{ \\[0, 2\\) \\}:qint|y := \\{ \\[0, 2\\) \\}:qint[\r\n]+[ \t]*x := \\{ 5 \\}:qlt)"
+	FLAGS --benchmarks false NO_TRACE REQUIRES qlt qint)
+# Widening preserves the value, so the bound on y also bounds x.
+add_repl_test(ba_bv-product_cast_least
+	"solve --min ((bv[8]) x:bv[4] = y:bv[8] && y >= {3}:bv[8])"
+	"(x := \\{ 3 \\}:bv\\[4\\][\r\n]+[ \t]*y := \\{ 3 \\}:bv\\[8\\]|y := \\{ 3 \\}:bv\\[8\\][\r\n]+[ \t]*x := \\{ 3 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE REQUIRES bv)
+# Both (0, 5) and (5, 0) solve the equation. Their only common lower
+# bound (0, 0) fails it, even though a lexicographic minimum exists.
+add_repl_test(ba_bv-product_cast_no_least
+	"solve --min (((bv[8]) x:bv[4]) + y:bv[8] = {5}:bv[8])"
+	"no least solution" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "rror|UNKNOWN|:=|no solution[\r\n]" REQUIRES bv)
 # A variable the formula no longer constrains takes the greatest (least)
 # value of its type, with one type as beside another.
 add_repl_test(ba_sbf-max_folded_coordinate
