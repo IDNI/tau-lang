@@ -2085,8 +2085,22 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 			|| (is_temporal_quantifier<node>(n) && holds(n, moves));
 	};
 	auto reads_time = [&](tref fm) { return holds(fm, is_time); };
-	if (!reads_time(v) && !reads_time(w))
-		return are_nso_equivalent<node>(v, w);
+	// Two that read no time are compared without their operators over time. A call no
+	// rule resolves can read time, once it has a definition: what holds one stays.
+	std::array<subtree_map<node, tref>, 2> written;
+	auto without_time = [&](tref fm) {
+		subtree_map<node, tref> parts;
+		for (tref part : tau::get(fm).select_top([&](tref n) {
+			return is_child_temporal_quantifier<node>(n)
+				&& !holds(n, is_definition_call<node>); }))
+			parts.emplace(part, at_repeated_step<node>(part, 0, false,
+				written, [](tref n, size_t) { return n; }));
+		return rewriter::replace<node>(fm, parts);
+	};
+	auto equal_without_time = [&](tref a, tref b) {
+		return are_nso_equivalent<node>(without_time(a), without_time(b));
+	};
+	if (!reads_time(v) && !reads_time(w)) return equal_without_time(v, w);
 	// @p name, longer while a name in @p a or @p b begins with it
 	auto unused = [&holds](std::string name, tref a, tref b) {
 		auto begins_with_it = [&name](tref n) {
@@ -2126,8 +2140,7 @@ result<bool> are_rounds_equal(tref v, tref w, size_t& games,
 		result<bool> r;
 		a = at_last_step(a), b = at_last_step(b);
 		if (tau::get(a) == tau::get(b)) return r.with_value(true);
-		if (!reads_time(a) && !reads_time(b))
-			return are_nso_equivalent<node>(a, b);
+		if (!reads_time(a) && !reads_time(b)) return equal_without_time(a, b);
 		// p of `always p`, or a formula that is the same at every step
 		auto always_body = [&](tref fm) -> tref {
 			if (is_child<node>(fm, tau::wff_always))

@@ -4291,3 +4291,31 @@ entry_that_calls_a_predicate_defined_after_it
 	> G o1[t]:sbf = 0 && foo(0)
 	> foo(x:sbf) := x = 0
 	> sat %1
+
+# o1[0] is one value at every step. So each round from the first one on asks that it
+# is y and is not y, however many operators over time stand in it.
+rounds_that_read_a_fixed_step_under_sometimes
+	right F
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
+
+rounds_that_read_a_fixed_step_under_until_and_always
+	right F
+	> q[0](y:bv[2]) := T. q[n](y:bv[2]) := (o1[0]:bv[2] = y) U (o1[0]:bv[2] != y && G (o1[0]:bv[2] = y) && q[n-1](y)). sat ex z:bv[2] q(z)
+
+rounds_that_read_a_fixed_step_and_always_hold
+	right T
+	> q[0](y:bv[2]) := F. q[n](y:bv[2]) := F (o1[0]:bv[2] = y || F (o1[0]:bv[2] != y || q[n-1](y))). valid all z:bv[2] q(z)
+
+# The value is o1[0] = y: with y = 1 it holds beside o1[0] = 1, with y = 2 it does not.
+rounds_that_read_a_fixed_step_and_settle_on_a_condition
+	right text %1: T
+	right text %2: F
+	> q[0](y:bv[2]) := T. q[n](y:bv[2]) := F (o1[0]:bv[2] = y && F q[n-1](y)). sat o1[0]:bv[2] = {1} && q({1})
+	> sat o1[0]:bv[2] = {1} && q({2})
+
+# The rounds are o1[0] = y and its negation in turn.
+rounds_that_read_a_fixed_step_and_go_round
+	right text %1: T
+	right text %2: F
+	> q[0](y:bv[2]) := o1[0]:bv[2] = y. q[n](y:bv[2]) := F !q[n-1](y). sat o1[0]:bv[2] = {1} && (q({1}) fallback first)
+	> sat o1[0]:bv[2] = {1} && (q({1}) fallback last)
