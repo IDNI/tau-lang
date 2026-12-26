@@ -723,12 +723,20 @@ tref sign_operation(tref a, bool magnitude) {
 		trefs{ a, tau::get(tau::bf, opposite) }) : opposite;
 }
 
+/// Whether @p n is a variable, and no stream, named @p name.
+template <NodeType node>
+bool is_variable_named(tref n, const std::string& name) {
+	using tau = tree<node>;
+	const auto& v = tau::get(n);
+	return v.is(tau::variable) && v.child_is(tau::var_name)
+		&& v[0].get_string() == name;
+}
+
 /// Whether @p n is a quantifier that binds a variable named @p name.
 template <NodeType node>
 bool binds_name(tref n, const std::string& name) {
-	if (!is_logical_or_functional_quant<node>(n)) return false;
-	const auto& v = tree<node>::get(n)[0];
-	return v.child_is(tree<node>::var_name) && v[0].get_string() == name;
+	return is_logical_or_functional_quant<node>(n)
+		&& is_variable_named<node>(tree<node>::get(n).first(), name);
 }
 
 // @p root with each call of one of @p names, names of builtin operations on numbers, as
@@ -844,19 +852,11 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 template <NodeType node>
 tref call_of_the_time(tref root) {
 	using tau = tree<node>;
-	auto arguments = [](tref call) {
-		for (tref c : tau::get(call).children())
-			if (tau::get(c).is(tau::ref_args))
-				return tau::get(c).get_children();
-		return trefs{};
-	};
-	auto named_t = [](tref v) {
-		return tau::get(v).child_is(tau::var_name)
-			&& tau::get(v)[0].get_string() == "t";
-	};
+	using second_order::call_arguments;
+	auto named_t = [](tref n) { return is_variable_named<node>(n, "t"); };
 	auto takes_time = [&](tref call) {
 		if (!tau::get(call).is(tau::ref)) return false;
-		for (tref a : arguments(call))
+		for (tref a : call_arguments<node>(call))
 			if (std::ranges::any_of(tau::get(a).select_top(
 				is<node, tau::variable>), named_t)) return true;
 		return false;
@@ -871,7 +871,7 @@ tref call_of_the_time(tref root) {
 	// A history entry means what it prints: its types stand in the nodes, and one
 	// that is not printed, as the default of a t without a type, says nothing.
 	auto typed_t = [&named_t](tref n) {
-		if (!is<node, tau::variable>(n) || !named_t(n)) return false;
+		if (!named_t(n)) return false;
 		const size_t type = tau::get(n).get_ba_type();
 		return tau::get(n).children_size() > 1
 			|| (type && !is_reserved_ba_type<node>(type));
@@ -880,8 +880,7 @@ tref call_of_the_time(tref root) {
 	const call_definitions<node> defs = definitions_read_by_calls<node>(root);
 	// The variable that the argument @p a is, or nullptr for a larger term.
 	auto variable_of = [](tref a) -> tref {
-		while (is<node, tau::ref_arg>(a) || is<node, tau::bf>(a))
-			a = tau::get(a).first();
+		while (is<node, tau::bf>(a)) a = tau::get(a).first();
 		return is<node, tau::variable>(a) ? a : nullptr;
 	};
 	// Whether @p n has the variable @p name as a value. A call has it so if a
@@ -893,11 +892,9 @@ tref call_of_the_time(tref root) {
 			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
 				|| binds_name<node>(x, name); }))
 		{
-			const auto& t = tau::get(u);
-			if (t.is(tau::variable) && t.child_is(tau::var_name)
-				&& t[0].get_string() == name) return true;
-			if (!t.is(tau::ref)) continue;
-			const trefs args = arguments(u);
+			if (is_variable_named<node>(u, name)) return true;
+			if (!is<node, tau::ref>(u)) continue;
+			const trefs args = call_arguments<node>(u);
 			for (size_t i = 0; i < args.size(); ++i) {
 				if (!has_value(args[i], name)) continue;
 				for (size_t d = 0; d < defs.size(); ++d) {
@@ -905,7 +902,7 @@ tref call_of_the_time(tref root) {
 						continue;
 					if (!variable_of(args[i])) return true;
 					if (!asked.emplace(d, i).second) continue;
-					const tref x = variable_of(arguments(defs[d].first)[i]);
+					const tref x = variable_of(call_arguments<node>(defs[d].first)[i]);
 					if (x && tau::get(x).child_is(tau::var_name) && has_value(
 						defs[d].second, tau::get(x)[0].get_string()))
 							return true;
