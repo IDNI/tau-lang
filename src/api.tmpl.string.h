@@ -1503,35 +1503,8 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 	typename interpreter<node>::whole_or_nothing applied(i);
-	return applied.keep_with(with_budget<node>([&] {
-		result<bool> r;
-		const std::string psi = without_end(given);
-		// read with the types of the run, which keeps those it brings: the
-		// session is left as it was
-		definitions_scope<node> session;
-		run_session_scope<node> of_run(i.ctx);
-		missing_in_update_scope update_text(
-			i.missing_in_update_at(i.time_point));
-		// a parse error first, as the contract says, or a time t outside
-		// every temporal operator: a revision is a specification, and no
-		// implicit always is read into one; then the free variables of
-		// the revision as written. An update continues a run, so the
-		// revision does not start at step 0: one that reads back, as
-		// o1[t] = i1[t-1], keeps the start the engine gives it.
-		TAU_TRY(tref formula, read_revision<node>(i, psi));
-		if (has_free_revision(i, psi, r)) {
-			i.last_update = update_result::refused(i.spec_revision(),
-				update_refusal::free_variable);
-			return r.with_assert_check_value(false);
-		}
-		i.last_update = update_result::refused(i.spec_revision(),
-			update_refusal::failed);
-		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
-		auto verdict = r.merge_take(i.update(formula));
-		if (!verdict) return r;
-		complete_refusal<node>(i, formula);
-		return r.with_assert_check_value(*verdict);
-	}));
+	return applied.keep_with(ask_of_revision<bool>(i, given, false,
+		[&](tref formula) { return i.update(formula); }));
 }
 
 template <NodeType node>

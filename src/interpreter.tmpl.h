@@ -6018,18 +6018,9 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
-// Whether each step of a run that plays the alternatives @p alts from step
-// @p played_from on meets @p clause, asked from step @p start on, or, with
-// @p by, the steps the alternative @p by plays (defined with the revision
-// below).
-template <NodeType node>
-result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
-	const int_t start, const int_t played_from, tref by = nullptr);
-
-// The same question for rules with past operators as well.
 template <NodeType node>
 result<bool> pwr_rules_keep(const trefs& alts, tref clause,
-	const int_t start, const int_t played_from, tref by = nullptr);
+	const int_t start, const int_t played_from);
 
 // Whether the body of a sometimes statement nests a temporal operator: no
 // single step is a witness of it.
@@ -11542,9 +11533,7 @@ static std::optional<tref> pwr_moved_in_time(tref fm, const int_t by) {
 
 // Whether each step of a run that plays the alternatives @p alts from step
 // @p played_from on meets the update clause @p clause, asked from step
-// @p start on, whatever was played before @p start. With @p by, one of the
-// alternatives, an always statement of the clause is asked only at the steps
-// that @p by plays.
+// @p start on, whatever was played before @p start.
 //
 // An implication between the two as formulas does not answer this:
 //
@@ -11587,7 +11576,7 @@ static std::optional<tref> pwr_moved_in_time(tref fm, const int_t by) {
 // meaning.
 template <NodeType node>
 result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
-	const int_t start, const int_t played_from, tref by)
+	const int_t start, const int_t played_from)
 {
 	using tau = tree<node>;
 	result<bool> r;
@@ -11608,7 +11597,6 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 	for (tref alt : alts) bodies.push_back(body_of(alt));
 	::idni::tau_lang::gather_top_conjuncts<node>(clause, statements);
 	tref played = tau::build_wff_or(bodies);
-	tref here = by ? body_of(by) : tau::_T();
 	if (reads_other_steps(played)) return r.with_value(false);
 	for (tref s : statements)
 		if ((!tau::get(s).child_is(tau::wff_always)
@@ -11623,8 +11611,8 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 	const int_t first_played = first + played_from - start;
 	auto moved = [&](tref fm) {
 		return pwr_moved_in_time<node>(fm, first - start); };
-	const auto played_then = moved(played), here_then = moved(here);
-	if (!played_then || !here_then) return r.with_value(false);
+	const auto played_then = moved(played);
+	if (!played_then) return r.with_value(false);
 	auto at = [](int_t step) {
 		return tau::get_num(static_cast<uint64_t>(step)); };
 	auto from = [&at](int_t step) {
@@ -11649,7 +11637,7 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 			const auto body = moved(tau::trim2(s));
 			if (!body) return r.with_value(false);
 			tref where = tau::get(s).child_is(tau::wff_always)
-				? tau::build_wff_and(from(first), *here_then)
+				? from(first)
 				: tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
 					at(std::max(first_played, first
 						+ get_deepest_lookback<node>(*body))));
@@ -11673,13 +11661,12 @@ result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 // given twice would make the rules longer each time.
 template <NodeType node>
 result<bool> pwr_rules_keep(const trefs& alts, tref clause,
-	const int_t start, const int_t played_from, tref by)
+	const int_t start, const int_t played_from)
 {
 	using tau = tree<node>;
 	if (alts.size() != 1 || (!has_past_operators<node>(clause)
 		&& !has_past_operators<node>(alts.front())))
-			return pwr_each_step_meets<node>(alts, clause, start,
-				played_from, by);
+			return pwr_each_step_meets<node>(alts, clause, start, played_from);
 	auto [rules, asked, past] = compared_after_every_past<node>(
 		alts.front(), clause, start);
 	tref implication;
