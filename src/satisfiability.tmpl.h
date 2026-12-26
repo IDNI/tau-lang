@@ -3897,74 +3897,6 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 	return out;
 }
 
-// With one bit in each direction and one previous step, the game
-// remembers just four possible pairs besides the outstanding goals.
-// Avoid building a quantified continuation for every subset of goals.
-// At step zero no previous pair exists, so require every safety body
-// to hold and every goal to be false there, independently of the reads.
-template <NodeType node>
-bool guarded_bit_game(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.child_is(tau::wff_and)) return false;
-	const auto clauses = get_cnf_wff_clauses<node>(fm);
-	bool goal = false, history = false;
-	for (tref c : clauses) {
-		if (tau::get(c).child_is(tau::wff_sometimes)) goal = true;
-		else if (!tau::get(c).child_is(tau::wff_always)) return false;
-	}
-	// A tautological safety condition may have disappeared entirely.
-	if (!goal) return false;
-	std::optional<size_t> input, output;
-	for (tref v : t.select_top(is_child<node, tau::io_var>)) {
-		const auto& x = tau::get(v);
-		if (pack_modular_width<node>(x.get_ba_type()) != 1
-			|| is_io_initial<node>(v) || is_weak_read<node>(v)
-			|| (!x.is_input_variable() && !x.is_output_variable()))
-			return false;
-		if (is_io_shift<node>(v)) {
-			if (get_io_shift<node>(v) != 1) return false;
-			history = true;
-		}
-		auto& name = x.is_input_variable() ? input : output;
-		const auto id = get_var_name_sid<node>(v);
-		if (name && *name != id) return false;
-		name = id;
-	}
-	if (!history || !input || !output) return false;
-	for (tref v : t.get_free_vars())
-		if (!tau::get(v).child_is(tau::io_var)) return false;
-	if (t.find_top([](tref n) {
-		const auto& x = tau::get(n);
-		if (x.is(tau::constraint)) return constraint_numeral<node>(n) != 0;
-		return is_logical_or_functional_quant<node>(n)
-			|| x.is(tau::fwd_shift) || x.is(tau::ref)
-			|| x.is(tau::bf_cast) || x.is(tau::uconst_name);
-	})) return false;
-	for (tref c : clauses) {
-		const tref body = tau::trim2(c);
-		if (tau::get(body).find_top(is_temporal_quantifier<node>))
-			return false;
-		const bool always = tau::get(c).child_is(tau::wff_always);
-		const auto parts = always ? get_dnf_wff_clauses<node>(body)
-			: get_cnf_wff_clauses<node>(body);
-		if (!std::ranges::any_of(parts, [always](tref part) {
-			// Normalization expands [t != 0] into two strict
-			// inequalities. Both are false at zero. Dually an
-			// equality may become a conjunction true at zero.
-			const auto terms = always ? get_cnf_wff_clauses<node>(part)
-				: get_dnf_wff_clauses<node>(part);
-			return !terms.empty() && std::ranges::all_of(terms,
-				[always](tref term) {
-					const auto& p = tau::get(term);
-					return p.child_is(tau::constraint)
-						&& ctn_holds_at<node>(p.first(), 0) == always;
-				});
-		})) return false;
-	}
-	return true;
-}
-
 /** @internal @copydoc is_tau_formula_sat @endinternal */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
@@ -4128,9 +4060,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		LOG_DEBUG << "ltl-safety-route game: the game decides";
 		return decide_by_game();
 	}
-	if (!start_time && !ltl_finite_routing()
-		&& guarded_bit_game<node>(fm) && ltlsynt_available())
-		return decide_by_game();
 	tref normalized_fm;
 	{
 		auto _s = r.open("normalize");

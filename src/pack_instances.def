@@ -309,7 +309,6 @@ TAU_PACK_INST(797918994, 1397, long const* idni::tau_lang::get_var_name_node<TAU
 TAU_PACK_INST(2570907838, 2073, std::vector<std::vector<long const*, std::allocator<long const*>>, std::allocator<std::vector<long const*, std::allocator<long const*>>>> idni::tau_lang::group_by_shared_vars<TAU_PACK_NODE>(std::vector<long const*, std::allocator<long const*>> const&, std::vector<long const*, std::allocator<long const*>> const&))
 TAU_PACK_INST(4280205389, 4786, long const* idni::tau_lang::gt_gteq_to_lt_lteq<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(4101901563, 2830, idni::diagnostics::result<long const*> idni::tau_lang::guard_to_aba<TAU_PACK_NODE>(std::string const&, std::vector<std::string, std::allocator<std::string>> const&, std::vector<std::pair<long const*, std::string>, std::allocator<std::pair<long const*, std::string>>> const&))
-TAU_PACK_INST(2635203869, 4649, bool idni::tau_lang::guarded_bit_game<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(4265867033, 1271, idni::diagnostics::result<bool> idni::tau_lang::has_free_vars<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(3318633483, 2140, idni::diagnostics::result<bool> idni::tau_lang::has_negative_offset<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(779006959, 2299, idni::diagnostics::result<bool> idni::tau_lang::has_no_boolean_combs_of_models<TAU_PACK_NODE>(long const*))
