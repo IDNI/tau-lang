@@ -4349,12 +4349,13 @@ overflow: the divisor is 0, where the quotient is the maximum of its type, and a
 The example writes each value as a `solve` solution does: all ones is
 `{ 255 }:bv[8]`, never a bare `1`. For a realizable specification the
 warning says whether a controller can avoid the case or the inputs can force
-it; without an input, that every run reaches it. Each operation costs a
-satisfiability question, and one that a run reaches also a `solve` for the
-example and, after a realizable verdict, a realizability question. A
-question that passes `bv-solve-timeout`, or that fails, leaves the verdict as
-it is; its warning says that it was not decided and what stopped it, the
-limit by name or the error of the question:
+it. Without an input, it says whether every run reaches the case. Each
+case costs a satisfiability question. A reachable case can also need a
+`solve` for the example and, after a realizable verdict, a realizability
+question. Consecutive operations with the same condition in the same atom
+share these answers. A question that passes `bv-solve-timeout`, or that
+fails, leaves the verdict as it is. Its warning names the limit or error
+that stopped the check.
 
 ```
 overflow: the divisor is 0, where the quotient is the maximum of its type, and whether a run of the specification reaches it could not be decided: bitvector time limit reached (bv-solve-timeout, 1 s) (value=...)

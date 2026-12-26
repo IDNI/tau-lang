@@ -4,6 +4,7 @@
 // operations without an exact value that a run of the specification
 // reaches (README, "Overflow warnings").
 
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -59,8 +60,6 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	if (!spec || !tau::get(spec).is(tau::wff)
 		|| !tau::get(spec).find_top(is_child<node, tau::io_var>))
 			return keep_checks();
-	const bool realizable_verdict = r.value();
-	const bool has_input = atom_has_any_input<node>(spec);
 	// Under widening a subtraction below 0 and a shift that loses bits are
 	// the cases the overflow-free widths do not cover; a division or a
 	// remainder by 0 has no exact value in either mode.
@@ -71,7 +70,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		std::string what;  // what happens in that case
 	};
 	std::vector<check> checks;
-	std::set<std::pair<std::string, std::string>> seen;
+	std::map<std::string, std::set<std::string>> seen;
 	auto is_constant = [](tref b) {
 		const auto& t = tau::get(b);
 		return t.has_child() && (t[0].is_ba_constant()
@@ -119,6 +118,10 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// unsigned operators, which are none of its cases
 		tref written = pack_raise_readings<node>(atom);
 		const auto written_ops = tau::get(written).select_all(is_case_op);
+		if (written_ops.empty()) continue;
+		// An atom can hold many operations. Print and store the atom
+		// just once, and only if one of them has a case to check.
+		std::set<std::string>* operations = nullptr;
 		const auto wide_ops = tau::get(wide).select_all(is_case_op);
 		bool paired = written_ops.size() == wide_ops.size();
 		for (size_t i = 0; paired && i < written_ops.size(); ++i)
@@ -182,12 +185,11 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			default: break;
 			}
 			auto add_check = [&](tref when, const std::string& says) {
-				const std::string text = TAU_TO_STR(a) + sym
-					+ TAU_TO_STR(b);
-				if (!seen.emplace(text + ": " + says,
-					TAU_TO_STR(atom)).second) return;
-				checks.push_back({ tau::build_wff_and(when, atom), text,
-					says });
+				if (!operations) operations = &seen[TAU_TO_STR(atom)];
+				auto text = TAU_TO_STR(a) + sym + TAU_TO_STR(b);
+				if (operations->insert(text + ": " + says).second)
+					checks.push_back({ tau::build_wff_and(when, atom),
+						std::move(text), says });
 			};
 			if (cond) add_check(cond, what);
 			// The least number of a signed type has no opposite in it, so
@@ -211,6 +213,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		}
 	}
 	if (checks.empty()) return keep_checks();
+	const bool realizable_verdict = r.value();
+	const bool has_input = realizable_verdict && atom_has_any_input<node>(spec);
 	// One step of the specification: the bodies of its always conjuncts,
 	// without their always, so an example is a step of a run and not only
 	// a solution of the case. Another shape (a conjunct that is not an
@@ -235,6 +239,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	// limit that ran out, named as its own error names it, or the error of
 	// the question, whose report no print shows; the warning that reads
 	// the missing answer says it.
+	tref previous = nullptr;
 	std::string why;
 	auto ask = [&](auto&& question) {
 		using value_t = std::remove_cvref_t<decltype(question().value())>;
@@ -252,6 +257,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				why = "the check ended without an answer or an error";
 			else why = "the check failed: " + why;
 		}
+		if (!answer) previous = nullptr; // never reuse an unfinished check
 		checked.append(std::move(a).report());
 		return answer;
 	};
@@ -283,9 +289,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		const int_t k = get_deepest_lookback<node>(s);
 		return k ? statement_from<node>(s, k, [](tref x) { return x; }) : s;
 	};
-	for (const auto& c : checks) {
-		// The command's limits cover all cases, including handled probes.
-		check_limits();
+	auto describe = [&](tref condition) -> std::string {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
 		// value Tau gives the operation is the one the atom reads. sat
@@ -295,24 +299,19 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// controller does.
 		const auto hit = ask([&] {
 			return sat(inputs_as_outputs<node>(tau::build_wff_and(spec,
-				from_first_read(tau::build_wff_sometimes(c.hit)))),
+				from_first_read(tau::build_wff_sometimes(condition)))),
 				true); });
 		// undecided: the operation may be reached
-		if (!hit) {
-			r.warning("overflow: " + c.what + ", and whether a run of the "
-				"specification reaches it could not be decided"
-				+ because(),
-				{{ label::value, truncate_for_message(c.text) }});
-			continue;
-		}
-		if (!*hit) continue;
+		if (!hit) return "whether a run of the specification reaches it "
+			"could not be decided" + because();
+		if (!*hit) return {};
 		std::string who;
 		if (realizable_verdict) {
 			// forced: no controller keeps that step away
 			const auto avoided = ask([&] {
 				return realizable(tau::build_wff_and(spec,
 					from_first_read(tau::build_wff_always(
-						tau::build_wff_neg(c.hit)))), true); });
+						tau::build_wff_neg(condition)))), true); });
 			who = !avoided
 				? "; whether a controller can avoid it could not be "
 					"decided" + because()
@@ -324,7 +323,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		std::string example;
 		if (step)
 			if (const auto sol = ask([&] {
-				return solve(tau::build_wff_and(step, c.hit)); }))
+				return solve(tau::build_wff_and(step, condition)); }))
 			{
 				for (const auto& [var, val] : *sol) {
 					example += example.empty() ? " (for example " : ", ";
@@ -333,9 +332,20 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				}
 				if (!example.empty()) example += ")";
 			}
-		r.warning("overflow: " + c.what + ", and a run of the "
-			"specification reaches it" + example + who,
-			{{ label::value, truncate_for_message(c.text) }});
+		return "a run of the specification reaches it" + example + who;
+	};
+	// Consecutive operations such as a/d and b%d in one atom ask the
+	// same three questions. Keep just the last answer, in warning order.
+	std::string description;
+	for (const auto& c : checks) {
+		check_limits();
+		if (c.hit != previous) {
+			previous = c.hit;
+			description = describe(c.hit);
+		}
+		if (!description.empty())
+			r.warning("overflow: " + c.what + ", and " + description,
+				{{ label::value, truncate_for_message(c.text) }});
 	}
 	keep_checks();
 }
