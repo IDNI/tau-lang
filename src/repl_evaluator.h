@@ -447,24 +447,7 @@ private:
 	/// @brief Parse @p src as a REPL command line, with the session's ADT
 	/// types, and infer its BA types. A parse error is printed here and sets
 	/// `error`.
-	/// @param lengths When given, receives the length of the text of each
-	/// command of the line, in order.
-	/// @return The command line tree; a null value when @p src ends before
-	/// the command does (more input is needed); an error on a parse
-	/// failure.
-	result<tref> make_cli(const std::string& src,
-		std::vector<size_t>* lengths = nullptr);
-
-	/// @brief Parse, then run, the commands of @p src (the part of eval()
-	/// after a `run` answer is ruled out). The time reading @p src took,
-	/// read_before_ and its parse here, counts in the time limits of its
-	/// commands, each its share (reading_share).
-	/// @param line The line as the user typed it.
-	/// @param at Where @p src begins in @p line; none when @p src is a
-	/// rewritten text (its history references replaced).
-	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
-	int run_commands(const std::string& src, const std::string& line,
-		std::optional<size_t> at);
+	result<tref> make_cli(const std::string& src);
 
 	/// @brief The question of @p src when it is `realizable U after H` or
 	/// `unrealizable U after H`.
@@ -481,8 +464,11 @@ private:
 		/// while the line runs (a `run` steps) keeps them
 		std::vector<htref> pins;
 	};
-	/// @brief The stream types, directions and global type scope now,
-	/// for forget_inferred_stream_types after a command line.
+	/// Read one command in the session left by its predecessors. The start
+	/// includes its share of reading the line. A rewrite has no line offset.
+	int run_command(const std::string& src, const std::string& line,
+		std::optional<size_t> at, std::chrono::steady_clock::time_point start,
+		stream_types_before& before);
 	stream_types_before save_stream_types() const;
 	/// @brief After a line: keeps the types and directions of the
 	/// streams the session declares or its definitions use (as this line
@@ -703,10 +689,6 @@ private:
 	/// (defer_past_forward_shift).
 	/// @return The shifted tree, or nullptr with the report printed.
 	tref shift_now(tref fm) const;
-	/// @brief @p typed, a command kept as typed before its reads were
-	/// shifted, read over finite traces.
-	/// @return The tree read, or nullptr with the report printed.
-	tref read_over_finite(tref typed) const;
 	/// @brief The definition rr_defs[@p i] under the trace semantics in
 	/// force: over finite traces as it was typed (rr_defs_typed).
 	tref session_def(size_t i) const;
@@ -760,9 +742,6 @@ private:
 	};
 	/// The history, oldest first.
 	std::vector<history_entry> H;
-	/// The texts of the command being evaluated: the command as written,
-	/// then the texts of the history entries it refers to.
-	htrefs command_texts_;
 	/// The history entries the command being evaluated names inside a
 	/// formula (expand_formula_history_refs), by position. Cleared for
 	/// each command and after a run's input is expanded (eval).
@@ -825,10 +804,6 @@ private:
 	std::unique_ptr<run_session> running;
 	/// What the next eval() call answers, while a `run` waits.
 	std::optional<pending_request> pending;
-	/// The time eval() took to read the text it hands run_commands next,
-	/// before run_commands parses it: run_commands takes it, and it counts
-	/// in the time limits of the commands of that text (reading_share).
-	std::chrono::steady_clock::duration read_before_{};
 	/// When the reading of the line eval() reads stops: its start and the
 	/// time limit in force then; none without a time limit. A line read past
 	/// it answers that limit, and none of its commands runs.
@@ -840,18 +815,12 @@ private:
 	// The names that a line states while eval() runs it command by command:
 	// each is known in the commands before it, too.
 	names_before line_names_{};
-	/// The stream types, directions and global type scope before a line
-	/// that eval() runs command by command, while it runs them: what type
-	/// inference finds for a stream lasts for the commands of the line and
-	/// ends with the line (forget_inferred_stream_types), so run_commands
-	/// saves and forgets none of its own then.
-	std::optional<stream_types_before> line_stream_types_;
 	/// The type other than the default an earlier line had for a stream, and
 	/// the streams note_streams_read_as_default has warned of.
 	std::map<std::string, size_t> earlier_stream_types_;
 	std::set<std::string> told_stream_types_;
 	// Set by eval_whole for a source with no console values (`tau -e`):
-	// no later line answers a run that waits for one, so run_commands
+	// no later line answers a run that waits for one, so run_command
 	// ends such a run after its command.
 	bool no_console_values_ = false;
 	/// @brief End a run that waits for the value of a console input that
@@ -868,37 +837,23 @@ private:
 	// already: the unfinished value a line with a name ended. The next line
 	// comes with all of it again.
 	std::string answered_;
-	/// The command line as written (before forward references are
-	/// shifted), from the last make_cli(); and the command of it that
-	/// eval_cmd() is evaluating.
-	htref cli_as_written_;
-	tref cmd_as_written_ = nullptr;
-	/// The source text of each command of the line make_cli() read last,
-	/// and of the command eval_cmd() is evaluating: what the user typed,
-	/// where the stored tree only has what it was read as.
-	std::vector<std::string> cli_texts_;
-	std::string cmd_text_;
 	/// The line given last as an input value of a run.
 	std::string answer_;
-	/// The question run_commands() is evaluating, when it is one about a
-	/// program that starts after given steps.
-	std::optional<after_question> after_;
-	/// Where each command of the line make_cli() read last begins in it;
-	/// and the line as typed of the command eval_cmd() is evaluating, with
-	/// where that command begins in it (none when unknown), to name a
-	/// place of the line in a message.
-	std::vector<size_t> cli_begins_;
-	const std::string* cmd_line_ = nullptr;
-	std::optional<size_t> cmd_begin_;
-	/// The tuple formals recorded by the definitions read before the last
-	/// make_cli(); a definition the REPL refuses after reading it puts its
-	/// symbol's records back (def_rr_cmd).
-	decltype(io_context<node>::adt_formals) adt_formals_before_;
-	/// The command line typed and scoped, before its forward references
-	/// were shifted, from the last make_cli(); and the command of it that
-	/// eval_cmd() is evaluating (history_entry::typed).
-	htref cli_before_shift_;
-	tref cmd_before_shift_ = nullptr;
+	/// One command while it runs. The spelling gives diagnostics their
+	/// places, the untyped tree gives structural operations their input,
+	/// and the typed tree before shifting preserves the original reads.
+	struct command_input {
+		const std::string& line;
+		std::optional<size_t> begin;
+		std::string text{};
+		tref written = nullptr, before_shift = nullptr;
+		std::optional<after_question> after{};
+		// What a result came from, including the entries it names.
+		htrefs texts{};
+		// Restore a refused definition's tuple formals (def_rr_cmd).
+		decltype(io_context<node>::adt_formals) formals{};
+	};
+	command_input* current_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;
