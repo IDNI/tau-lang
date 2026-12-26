@@ -651,11 +651,7 @@ private:
 	tref get_applied(tref arg, bool run = false, report* failure = nullptr) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
-	/// @param suppress_error Do not print "wrong type", nor that the history
-	/// entry @p n names does not exist.
-	/// @return The tree, or nullptr when the type does not match or the
-	/// entry does not exist.
-	tref subst_arg(typename node::type nt, tref n, bool suppress_error = false) const;
+	tref subst_arg(typename node::type nt, tref n) const;
 	/// @brief The applied tree shifted for the current trace, or nullptr.
 	/// @param run As in get_applied().
 	tref get_any(tref arg, bool run = false) const;

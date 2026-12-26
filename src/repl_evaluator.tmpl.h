@@ -333,23 +333,20 @@ void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 /** @internal @copydoc repl_evaluator::subst_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::subst_arg(typename node::type nt, tref n,
-	bool suppress_error) const
+tref repl_evaluator<BAs...>::subst_arg(typename node::type nt, tref n) const
 {
 	const bool history = tau::get(n).is(tau::history);
-	auto entry = history ? history_read_now(n, suppress_error) : history_ref{};
+	auto entry = history ? history_read_now(n) : history_ref{};
 	if (history && !entry) return nullptr;
 	tref held = entry ? entry->first->get() : n;
 	if (tau::get(held).is(nt))
 		return !entry || history_usable(entry->second, tau::get(n).to_str())
 			? held : nullptr;
-	if (!suppress_error)
-		print_error(code::invalid_argument, "Argument has a wrong type: `"
-			+ truncate_for_message(tau::get(n).to_str()) + "` is "
-			+ (tau::get(held).is(tau::bf) ? "a term"
-				: tau::get(held).is(tau::wff) ? "a formula" : "neither")
-			+ ", and a " + (nt == tau::bf ? "term" : "formula")
-			+ " is expected");
+	print_error(code::invalid_argument, "Argument has a wrong type: `"
+		+ truncate_for_message(tau::get(n).to_str()) + "` is "
+		+ (tau::get(held).is(tau::bf) ? "a term"
+			: tau::get(held).is(tau::wff) ? "a formula" : "neither")
+		+ ", and a " + (nt == tau::bf ? "term" : "formula") + " is expected");
 	return nullptr;
 }
 
@@ -847,25 +844,19 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	size_t sz = t.children_size();
 	DBG(assert(sz >= 3);)
 
-	// Try a term first. An unusable term from history has already
-	// been refused. Only a formula gets a second reading.
-	auto read = [&](tref arg, bool& term) -> tref {
-		tref value = subst_arg(tau::bf, arg, true);
-		tref written = value ? value : written_arg(arg);
-		term = written && tau::get(written).is(tau::bf);
-		if (term) return value;
-		return subst_arg(tau::wff, arg);
-	};
+	// A trace change can shift a history entry, but cannot turn a term
+	// into a formula. Choose its kind before reading it under that trace.
+	auto term = [](tref value) { return value && tau::get(value).is(tau::bf); };
 	const tref arg = t.second(), written = written_arg(arg);
 	tref in;
-	bool bf_in;
 	// Apply even a wrapped call from history before matching against it.
 	if (written && unwrap_to_ref<node>(written)) {
 		if (!(in = get_any(arg))) return nullptr;
 		in = unwrap_term(in);
-		bf_in = tau::get(in).is(tau::bf);
-		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
-	} else if (!(in = read(arg, bf_in))) return nullptr;
+		if (!term(in) && !tau::get(in).is(tau::wff)) return invalid_argument();
+	} else if (!(in = subst_arg(term(written) ? tau::bf : tau::wff, arg)))
+		return nullptr;
+	const bool bf_in = term(in);
 	// a formula the command line left as written is shifted now
 	if (!(in = shift_now(in))) return nullptr;
 	// A stream read keeps its direction (input or output) in the data of
@@ -880,77 +871,29 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	};
 	in = stamp(in);
 
-	// one simultaneous substitution step: all of a group's pairs, laid out
-	// flat as match/replace successors in `pairs`, applied in a single
-	// pass over `in`, so no pair's replacement is ever re-matched by
-	// another pair of the same group
-	// A variable that `select` took out of its binder keeps the binder's
-	// number, which is what lets `s %1 [%2 / %]` put an edited selection
-	// back under it (help select). Put into another expression, the number
-	// could be bound there: `select 3 all z (z = 0). i (all y (x = y))
-	// [x/%]` read `all y (y = y)`, now or after a later step puts a binder
-	// around it (the binders of a result are renumbered after every
-	// substitution, so any of them may take the number). `step` refuses
-	// such a step instead; the capture-avoiding renumbering that would let
-	// it answer is open.
-	auto free_numbers = [](tref x) {
-		std::set<int_t> out;
-		auto number_of = [](tref v) { return bound_var_id(get_var_name<node>(v)); };
-		auto walk = [&](auto&& self, tref n, const std::set<int_t>& bound) -> void {
-			const auto& t = tau::get(n);
-			if (t.is(tau::variable)) {
-				if (auto id = number_of(n); id && !bound.contains(*id))
-					out.insert(*id);
-			} else if (is_logical_or_functional_quant<node>(n)) {
-				auto inner = bound;
-				for (size_t i = 0; i + 1 < t.children_size(); ++i)
-					for (tref v : t[i].select_all(is<node, tau::variable>))
-						if (auto id = number_of(v)) inner.insert(*id);
-				self(self, t.child(t.children_size() - 1), inner);
-			} else for (size_t i = 0; i < t.children_size(); ++i)
-				self(self, t.child(i), bound);
-		};
-		if (x) walk(walk, x, {});
-		return out;
+	// select leaves the binder's number on the selected variable so
+	// `s %1 [%2 / %]` can put it back. The arguments here are whole bf
+	// or wff trees, just as for canonize_quantifier_ids.
+	auto free_numbers = [](tref expr) {
+		std::set<int_t> numbers;
+		for (tref v : get_free_vars<node>(expr))
+			if (auto k = bound_var_id(get_var_name<node>(v))) numbers.insert(*k);
+		return numbers;
 	};
-	// The input of the step as written, before inference. Whether a
-	// variable pattern names a variable that a fall or fex of it binds
-	// and that occurs nowhere free in it: the pattern then asks to replace
-	// a bound variable, which is no free occurrence of anything. A binder
-	// keeps its written name (only a clash renames it), so a structural
-	// match would replace it and the occurrences it binds.
-	tref written_in = nullptr;
-	auto binds_only = [](tref expr, tref pat) {
-		const auto& p = tau::get(pat);
-		if (!p.is(tau::variable) || !p.child_is(tau::var_name))
-			return false;
-		const uint64_t name = p[0].data();
-		bool bound = false, free = false;
-		// Only the pattern name matters. All four binders shadow it,
-		// but only fall and fex keep its spelling in the inferred input.
-		auto walk = [&](auto&& self, tref m, bool shadowed) -> void {
-			const auto& t = tau::get(m);
-			if (t.is(tau::variable)) {
-				if (!shadowed && t.child_is(tau::var_name) && t[0].data() == name)
-					free = true;
-				return;
-			}
-			const trefs ch = t.get_children();
-			const bool binder = is_logical_or_functional_quant<node>(m)
-				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
-				&& tau::get(ch[0]).child_is(tau::var_name);
-			if (binder && tau::get(ch[0])[0].data() == name) {
-				shadowed = true;
-				if (is_functional_quantifier<node>(m)) bound = true;
-			}
-			for (size_t i = binder ? 1 : 0; !free && i < ch.size(); ++i)
-				self(self, ch[i], shadowed);
-		};
-		walk(walk, expr, false);
-		return bound && !free;
+	auto named = [](const tau& v) {
+		return v.is(tau::variable) && v.child_is(tau::var_name);
 	};
-
-	auto substitute_step = [&](tref in, bool in_typed, const trefs& pairs) -> tref {
+	auto bound_names = [&](tref expr, auto binder) {
+		std::set<uint64_t> names;
+		for (tref b : tau::get(expr).select_all(binder)) {
+			const auto& v = tau::get(b)[0];
+			if (named(v)) names.insert(v[0].data());
+		}
+		return names;
+	};
+	auto simple = [&](const tau& v) { return named(v) && v.children_size() == 1; };
+	auto step = [&](tref written_in, tref in, bool in_typed,
+		const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
@@ -965,7 +908,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// result cannot do it where the replacement leaves no typed
 		// term beside it (`inst x:bv[2] [x / 1]`), and would give it
 		// the default type.
-		auto typed_as = [&](tref with, tref occ, bool in_typed) -> tref {
+		auto typed_as = [&](tref with, tref occ) -> tref {
 			auto shifts_forward = [](tref n) {
 				return tau::get(n).find_top(
 					is<node, tau::fwd_shift>) != nullptr; };
@@ -988,23 +931,18 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		};
 		std::vector<std::pair<tref, tref>> resolved;
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
-			bool term = bf_in;
-			tref thiz = bf_in ? subst_arg(tau::bf, pairs[i])
-				: read(pairs[i], term);
-			if (!bf_in && term && !thiz) return nullptr;
-			tref with = subst_arg(term ? tau::bf : tau::wff, pairs[i + 1]);
+			const auto kind = bf_in || term(written_arg(pairs[i])) ? tau::bf : tau::wff;
+			tref thiz = subst_arg(kind, pairs[i]);
+			if (!bf_in && kind == tau::bf && !thiz) return nullptr;
+			tref with = subst_arg(kind, pairs[i + 1]);
 			if (!thiz || !with) return nullptr;
 			thiz = stamp(thiz), with = stamp(with);
 			resolved.emplace_back(thiz, with);
 		}
-		// Refuse a step that could capture a selected variable (see
-		// above): the result has a binder that the renumbering after the
-		// step may give a free number, and the input holds one, or a
-		// replacement holds one its own pattern does not hold (no
-		// put-back).
-		bool binder = tau::get(in).find_top(is_quantifier<node>) != nullptr;
-		for (const auto& pr : resolved)
-			binder = binder || tau::get(pr.second).find_top(is_quantifier<node>);
+		// A logical binder in the input or a replacement may get a
+		// selected variable's number when the result is renumbered.
+		auto quantified = [](tref x) {
+			return tau::get(x).find_top(is_quantifier<node>) != nullptr; };
 		auto refuse = [&](int_t k) -> tref {
 			print_error(code::unsupported_operation,
 				"this substitution puts a variable that select took "
@@ -1015,178 +953,107 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				"variable of your own");
 			return nullptr;
 		};
-		if (binder) {
+		if (quantified(in) || std::ranges::any_of(resolved,
+			[&](const auto& pair) { return quantified(pair.second); }))
+		{
 			// a pattern that holds k may match one occurrence of it
 			// and leave another to the renumbering: any free k of
 			// the input is refused (a put-back input has none)
 			if (const auto fn = free_numbers(in); !fn.empty())
 				return refuse(*fn.begin());
-			for (const auto& pr : resolved) {
-				const std::set<int_t> keep = free_numbers(pr.first);
-				for (int_t k : free_numbers(pr.second))
+			// Only the matching pattern can put its own numbers back.
+			for (const auto& [pat, rep] : resolved) {
+				const auto keep = free_numbers(pat);
+				for (int_t k : free_numbers(rep))
 					if (!keep.contains(k)) return refuse(k);
 			}
 		}
-		// A fall or fex of the input that binds a name a replacement holds
-		// free would capture it (`s (fex y (x & y)) [x / y]` gave
-		// `fex y (y & y)`): inference renames a binder only on a clash
-		// inside the input, so it gives no help here. Rename those binders
-		// apart now. A binder named in a pattern keeps its name, so a
-		// pattern that holds a whole fall or fex still matches.
+		// All four binders shadow a name. Only fall and fex can keep
+		// its spelling. Ask once before inference which names are bound
+		// there and nowhere free, so a pattern cannot replace the binder.
+		auto bound_only = bound_names(written_in, is_functional_quantifier<node>);
+		if (!bound_only.empty())
+			for (auto name : replacement_names<node>(written_in))
+				bound_only.erase(name);
+		// Keep free names of replacements free under fall and fex. A
+		// pattern matching a whole binder needs its original name.
 		if (tau::get(in).find_top(is_functional_quantifier<node>)) {
-			std::set<uint64_t> avoid, matched;
-			for (const auto& [pat, rep] : resolved) {
-				auto names = replacement_names<node>(rep);
-				avoid.insert(names.begin(), names.end());
-				for (tref b : tau::get(pat).select_all(
-					is_logical_or_functional_quant<node>))
-				{
-					const auto& v = tau::get(tau::get(b).first());
-					if (v.is(tau::variable) && v.child_is(tau::var_name))
-						matched.insert(v[0].data());
-				}
-			}
-			for (uint64_t name : matched) avoid.erase(name);
+			std::set<uint64_t> avoid;
+			for (const auto& pair : resolved)
+				avoid.merge(replacement_names<node>(pair.second));
+			for (const auto& pair : resolved)
+				for (auto name : bound_names(pair.first,
+					is_logical_or_functional_quant<node>)) avoid.erase(name);
 			in = avoid_functional_capture<node>(in, avoid,
 				[](const tau&, uint64_t) { return true; });
 		}
-		for (size_t p = 0; p < resolved.size(); ++p) {
-			tref thiz = resolved[p].first, with = resolved[p].second;
-			// only the match side needs the inferred,
-			// type-annotated form (matching is type-id sensitive);
-			// the replacement is left as parsed so an unannotated
-			// replacement can adopt the matched context's type
-			// during the result inference below -- inferring it
-			// here would stamp the default type on it and
-			// manufacture a conflict with any non-default context.
-			// An input that could not be inferred at all still
-			// carries its raw parsed nodes, so the pattern has to
-			// stay raw as well or the two could never be
-			// structurally equal
+		auto reject = [&](code c, tref v, std::string_view message) {
+			print_error(c, message,
+				{{label::value, truncate_for_message(tau::get(v).to_str())}});
+			return false;
+		};
+		// Every match, including a flattened member, gets the type of
+		// its own occurrence. Variables match without their bf wrapper.
+		auto add_change = [&](tref key, tref by, bool stripped) {
+			tref val = stripped ? tau::trim(typed_as(by, tau::get(tau::bf, key)))
+				: typed_as(by, key);
+			// Check exact arithmetic before folding can hide a type
+			// mismatch. A new division would lack the divisor guard.
+			if (opt.overflow_off) {
+				const size_t kt = find_ba_type<node>(key), vt = find_ba_type<node>(val);
+				if (kt && vt && kt != vt && !is_untyped<node>(kt)
+					&& !is_untyped<node>(vt)) {
+					auto u = unify<node>(kt, vt);
+					if (!u.has_value() || u.value() != kt) {
+						if (!u.has_value()) note_pending_failure(std::move(u));
+						return reject(code::type_error, val,
+							"Substitution rejected: the result is not well-typed: "
+							"the replacement's type differs from the type of what it replaces");
+					}
+				}
+				if (tau::get(val).find_top([](tref x) {
+					return tau::get(x).is(tau::bf_div) || tau::get(x).is(tau::bf_mod); }))
+					return reject(code::type_error, val,
+						"Substitution rejected: under overflow off a replacement may not "
+						"divide, since the formula it goes into has no condition "
+						"that the divisor is not 0");
+			}
+			return changes.emplace(key, val).second || reject(code::invalid_argument,
+				key, t.is(tau::inst_cmd)
+					? "instantiate gives a variable two values; give each variable one value"
+					: "Duplicate match pattern in substitution");
+		};
+		for (auto [thiz, with] : resolved) {
+			// Match raw against raw or typed against typed. Inferring
+			// the replacement here would stamp the default type on it
+			// before the matched context can give it another one.
 			tref raw = thiz;
 			if (in_typed) thiz = stamp(infer_for_match(thiz));
 			// strip bf of variables so we match also quantifiers
 			const bool stripped = is<node, tau::bf>(thiz)
 				&& is_child<node, tau::variable>(thiz);
-			// the replacement for the occurrence @p occ, a term or
-			// a stripped variable
-			auto replacement = [&](tref occ) {
-				if (!stripped) return typed_as(with, occ, in_typed);
-				return tau::trim(typed_as(with,
-					tau::get(tau::bf, occ), in_typed));
-			};
 			if (stripped) thiz = tau::trim(thiz), raw = tau::trim(raw);
-			auto add_change = [&](tref key, tref val) {
-				// Under `overflow off` a term has one type: a typed
-				// replacement of another type is refused here, before a
-				// cast in the rebuilt formula can hide or fold the
-				// mismatch away; and a replacement that divides by a
-				// term would bring a division whose atom has no
-				// condition `d != 0`.
-				if (opt.overflow_off) {
-					const size_t kt = find_ba_type<node>(key),
-						vt = find_ba_type<node>(val);
-					bool mismatch = false;
-					if (kt && vt && !is_untyped<node>(kt)
-						&& !is_untyped<node>(vt) && kt != vt)
-					{
-						auto u = unify<node>(kt, vt);
-						mismatch = !u.has_value()
-							|| u.value() != kt;
-						if (!u.has_value()) note_pending_failure(
-							std::move(u));
-					}
-					if (mismatch) {
-						print_error(code::type_error,
-							"Substitution rejected: the result is not "
-							"well-typed: the replacement's type differs "
-							"from the type of what it replaces",
-							{{label::value, truncate_for_message(
-								tau::get(val).to_str())}});
-						return false;
-					}
-					if (tau::get(val).find_top([](tref x) {
-						return tau::get(x).is(tau::bf_div)
-							|| tau::get(x).is(tau::bf_mod); }))
-					{
-						print_error(code::type_error,
-							"Substitution rejected: under overflow off "
-							"a replacement may not divide, since the "
-							"formula it goes into has no condition "
-							"that the divisor is not 0",
-							{{label::value, truncate_for_message(
-								tau::get(val).to_str())}});
-						return false;
-					}
-				}
-				if (!changes.emplace(key, val).second) {
-					// inst gives each variable one value; subst one
-					// replacement per pattern
-					print_error(code::invalid_argument,
-						n.value_tree().is(tau::inst_cmd)
-						? "instantiate gives a variable two values; give "
-							"each variable one value"
-						: "Duplicate match pattern in substitution",
-						{{label::value, truncate_for_message(
-							tau::get(key).to_str())}});
-					return false;
-				}
-				return true;
-			};
-			// A pattern that names a variable bound by a fall or fex of the
-			// input as written, and occurs nowhere free in it, asks to
-			// replace a bound variable: refuse it, before the structural
-			// match below replaces the binder and what it binds.
-			if (binds_only(written_in, raw)) {
-				print_error(code::invalid_argument,
-					"Substitution refused: the variable is "
-					"bound in the input, and a bound variable "
-					"cannot be replaced",
-					{{label::value, truncate_for_message(
-						tau::get(raw).to_str())}});
+			const auto& pat = tau::get(raw);
+			if (named(pat) && bound_only.contains(pat[0].data())) {
+				reject(code::invalid_argument, raw, "Substitution refused: the variable "
+					"is bound in the input, and a bound variable cannot be replaced");
 				return nullptr;
 			}
-			if (contains<node>(in, thiz)) {
-				if (!add_change(thiz, replacement(thiz)))
-					return nullptr;
-				continue;
-			}
-			// The inferred pattern has no occurrence. A pattern
-			// carrying no annotation at all is underspecified
-			// rather than default-typed for matching purposes:
-			// fall back to matching it with types erased, so it
-			// also finds occurrences whose types were resolved by
-			// inference (e.g. a variable an earlier substitution
-			// or bracket group introduced into a non-default-typed
-			// context). Annotated patterns stay strict.
+			// Prefer the inferred match. Only a wholly unannotated
+			// pattern may fall back to matching with types erased.
 			trefs occs;
-			if (!tau::get(raw).find_top(is_annotated)) {
-				auto q = [&](tref el) {
-					return equal_modulo_types(el, raw);
-				};
-				occs = tau::get(in).select_top(q);
-			}
-			// A variable of a tuple type is flattened into its members
-			// (`x.a`, `x.b`; adt_flatten) when its entry is read, so a
-			// pattern with no annotation that names it, or a member that
-			// is itself a tuple, stands for the members of the input
-			// named after it: `s %1 [x / 0]` replaces each one, as the
-			// substitution written member by member does. The
-			// replacement is 0 or 1, which every member takes, or a
-			// variable with no annotation, whose member of the same path
-			// replaces each one.
-			if (occs.empty() && stripped
-				&& tau::get(raw).is(tau::variable)
-				&& tau::get(raw).children_size() == 1
-				&& tau::get(raw).child_is(tau::var_name))
-			{
-				const std::string prefix =
-					tau::get(raw)[0].get_string() + ".";
-				auto is_member = [&prefix](tref el) {
+			if (contains<node>(in, thiz)) occs.push_back(thiz);
+			else if (!pat.find_top(is_annotated))
+				occs = tau::get(in).select_top([&](tref el) {
+					return equal_modulo_types(el, raw); });
+			// adt_flatten leaves only members in a history entry. A
+			// bare tuple name matches every path below it. Each member
+			// takes 0 or 1, or the same path under the replacement.
+			if (occs.empty() && stripped && simple(pat)) {
+				const std::string prefix = pat[0].get_string() + ".";
+				auto is_member = [&](tref el) {
 					const auto& e = tau::get(el);
-					return e.is(tau::variable)
-						&& e.child_is(tau::var_name)
-						&& e[0].get_string().starts_with(prefix);
+					return named(e) && e[0].get_string().starts_with(prefix);
 				};
 				trefs members;
 				for (tref m : tau::get(in).select_top(is_member))
@@ -1194,15 +1061,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 						== members.end()) members.push_back(m);
 				const auto& w = tau::get(tau::trim(with));
 				const bool constant = w.is(tau::bf_f) || w.is(tau::bf_t);
-				const bool is_var = w.is(tau::variable)
-					&& w.children_size() == 1
-					&& w.child_is(tau::var_name);
-				if (!members.empty() && !constant && !is_var) {
-					print_error(code::invalid_argument,
-						"a tuple is replaced member by member: "
-						"replace it by 0, 1 or a variable of its type",
-						{{label::value, truncate_for_message(
-							tau::get(raw).to_str())}});
+				if (!members.empty() && !constant && !simple(w)) {
+					reject(code::invalid_argument, raw, "a tuple is replaced member by "
+						"member: replace it by 0, 1 or a variable of its type");
 					return nullptr;
 				}
 				for (tref m : members) {
@@ -1212,16 +1073,12 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					tref by = constant ? with : tau::get(tau::bf,
 						tau::get(tau::variable, tau::build_var_name(
 							w[0].get_string() + path)));
-					if (!add_change(m, tau::trim(typed_as(by,
-						tau::get(tau::bf, m), in_typed)))) return nullptr;
+					if (!add_change(m, by, true)) return nullptr;
 				}
 				if (!members.empty()) continue;
 			}
-			// a pattern that does not occur in the input can never
-			// fire; say so instead of silently returning the input
-			// unchanged. A warning, not an error: substituting
-			// into an expression the pattern is absent from is
-			// legitimate in history-driven flows
+			// A missing pattern only warns. An earlier edit of a
+			// history entry may already have removed it.
 			if (occs.empty()) {
 				const std::string pattern = tau::get(thiz).to_str();
 				print_warning("Substitution pattern did not "
@@ -1231,7 +1088,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					print_warning("hint: a quantifier binds `" + pattern
 						+ "`, and only a free variable is replaced");
 			} else for (tref occ : occs)
-				if (!add_change(occ, replacement(occ))) return nullptr;
+				if (!add_change(occ, with, stripped)) return nullptr;
 		}
 		// Substituted with hooks off: a hook could fold the result
 		// before the type check sees it (a meet of two equal qlt points
@@ -1265,10 +1122,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// whole.
 			if (!in_typed) return r;
 			fail(inferred_r);
-			print_error(code::type_error,
-				"Substitution rejected: the result is not well-typed",
-				{{label::value, truncate_for_message(
-					tau::get(r).to_str())}});
+			reject(code::type_error, r, "Substitution rejected: the result is not well-typed");
 			return nullptr;
 		}
 		// keep the fully inferred result so the next group and later
@@ -1277,34 +1131,23 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		r = inferred_r.value();
 		return r ? tau::reget(r) : r;
 	};
-	auto step = [&](tref in, const trefs& pairs) -> tref {
-		written_in = in;
-		// infer_for_match hides inference failures, but whether the
-		// input actually inferred is needed: only then can a failing
-		// result inference be attributed to the substitution
-		auto in_inferred_r = tau_api::infer(in);
-		if (in_inferred_r.has_value() && in_inferred_r.value())
-			return substitute_step(
-				stamp(tau::reget(in_inferred_r.value())), true, pairs);
-		// The input is substituted as parsed. When that succeeds, the
-		// failed inference is a rejected candidate, kept as warnings;
-		// when it fails too, the inference failure stays an error.
-		tref r = substitute_step(in, false, pairs);
-		report rep;
-		if (r) {
+	// Groups compose in order. Only when the input inferred can a
+	// failure to infer the result be attributed to this substitution.
+	for (size_t g = 2; in && g < sz; ++g) {
+		auto inferred = tau_api::infer(in);
+		const bool typed = inferred.has_value() && inferred.value();
+		tref input = typed ? stamp(tau::reget(inferred.value())) : in;
+		tref next = step(in, input, typed, t[g].get_children());
+		// A successful fallback demotes the rejected reading to a warning.
+		if (!typed && next) {
+			report rep;
 			append_rejected_candidate(rep, "the input could not be "
 				"type-inferred and was substituted as parsed",
-				tau::get(in).to_str(), std::move(in_inferred_r).report());
-		} else rep = std::move(in_inferred_r).report();
-		if (r) print_benchmarks(rep), print_warnings(rep);
-		else fail(rep);
-		return r;
-	};
-
-	// each bracket group (subst_group, or inst_group when inst_cmd
-	// delegates here) rewrites the previous group's result
-	for (size_t g = 2; in && g < sz; ++g)
-		in = step(in, tau::get(t.child(g)).get_children());
+				tau::get(in).to_str(), std::move(inferred).report());
+			print_benchmarks(rep), print_warnings(rep);
+		} else if (!typed) fail(inferred);
+		in = next;
+	}
 	// a substitution must not put a constant where a variable is bound
 	if (auto [c, where] = in ? bound_uconst<node>(in)
 		: std::pair<tref, const char*>{}; c)
