@@ -501,8 +501,8 @@ struct vector_input_stream : public serialized_constant_input_stream {
 	/** @brief Return the next value, or "" when exhausted (never nullopt). */
 	virtual std::optional<std::string> get() override;
 	/** @brief Return the value of the step @p time_point, or "" where the list
-	 *  has none yet. Every step has its value, as it has its row in a file,
-	 *  also a step that did not read it. */
+	 *  has none yet. The list begins at the first step that is asked for; each
+	 *  later step has its value, also one that did not read it. */
 	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief The value @p time_point took was refused: the step entered
 	 *  again reads the next value. */
@@ -513,9 +513,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
-	/// Where the value of step 0 stands: at the cursor when this stream is
-	/// first asked for a step, and one further on for each refused value.
-	std::optional<size_t> start;
+	/// How far the cursor is ahead of the steps, taken when this stream is
+	/// first asked for a step, and one more for each refused value.
+	std::optional<int64_t> ahead;
 };
 
 /**

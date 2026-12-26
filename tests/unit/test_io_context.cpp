@@ -219,10 +219,18 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(s.get(4) == std::optional<std::string>("e"));
 	}
 
-	// The first read of a run can come at a later step.
-	TEST_CASE("the first value is the one of step 0") {
+	TEST_CASE("a list begins at the first time point that is asked for") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c", "d"});
+		CHECK(s.get(2) == std::optional<std::string>("a"));
+		CHECK(s.get(3) == std::optional<std::string>("b"));
+		CHECK(s.get(5) == std::optional<std::string>("d"));
+	}
+
+	TEST_CASE("a copy rebuilt in the middle of a run goes on with the next value") {
 		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
-		CHECK(s.get(2) == std::optional<std::string>("c"));
+		CHECK(s.get(0) == std::optional<std::string>("a"));
+		CHECK(s.get(1) == std::optional<std::string>("b"));
+		CHECK(s.rebuild()->get(2) == std::optional<std::string>("c"));
 	}
 
 	TEST_CASE("an exhausted time point takes a value put later") {

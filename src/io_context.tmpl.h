@@ -653,8 +653,8 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	// A new run (an interpreter built from the same context) counts its
-	// steps from the shared cursor on.
+	// A new run (an interpreter built from the same context) begins at the
+	// shared cursor.
 	return std::make_shared<vector_input_stream>(values, current);
 }
 
@@ -669,14 +669,14 @@ inline std::optional<std::string> vector_input_stream::get() {
 }
 
 inline std::optional<std::string> vector_input_stream::get(size_t time_point) {
-	// As the rows of a file: a step that did not read its value has one too.
-	if (!start) start = *current;
-	*current = std::min(*start + time_point, values->size());
+	const int64_t step = time_point;
+	if (!ahead) ahead = int64_t(*current) - step;
+	*current = std::clamp<int64_t>(*ahead + step, 0, values->size());
 	return get();
 }
 
 inline void vector_input_stream::reject(size_t time_point) {
-	if (start && *current == *start + time_point + 1) ++*start;
+	if (ahead && int64_t(*current) == *ahead + int64_t(time_point) + 1) ++*ahead;
 }
 
 inline void vector_input_stream::put(const std::string& value) {

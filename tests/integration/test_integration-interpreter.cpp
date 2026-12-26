@@ -896,6 +896,24 @@ TEST_SUITE("Execution") {
 		CHECK( maybe_i.value().current_spec().size() < 1000 );
 	}
 
+	// i2 first supplies row 0 at step 1. Its rule is absent for two
+	// steps, so the complement at step 4 uses row 3, not row 1 or 4.
+	TEST_CASE("a delayed input keeps its place across two updates") {
+		auto spec = spec_or_fail("always (u[t] = i1[t] && "
+			"([t = 0] -> o1[t] = 0) && ([t > 0] -> o1[t] = i2[t])).");
+		io_context<node_t> ctx;
+		const auto type = tau_type_id<node_t>();
+		ctx.add_input("i1", type, std::make_shared<vector_input_stream>(
+			strings{ "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'", "F" }));
+		ctx.add_input("i2", type, std::make_shared<vector_input_stream>(
+			strings{ "T", "F", "F", "T", "F" }));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", type, o1);
+		ctx.add_output("u", type, std::make_shared<vector_output_stream>());
+		REQUIRE(run<node_t>(spec, ctx, 5).has_value());
+		CHECK(o1->get_values() == strings{ "F", "T", "T", "T", "F" });
+	}
+
 	// Three updates of one output: o1 is 0 from step 2 on, the complement of i2 at
 	// steps 4 and 5, and 0 again.
 	TEST_CASE("u[t] = i1[t]: three updates of one output") {

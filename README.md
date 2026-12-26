@@ -5552,9 +5552,9 @@ reads a stream whose file has no row for it, and names the file and the step. A 
 without a number of steps still asks `continue? [Enter]/[q]:` there; `q` leaves it. A run refuses an
 output on the file of an input.
 
-A list handed over from C++ or Python (`vector_input_stream`) counts like a file: its first value belongs
-to step 0, also where that step does not read it. So a program that adds each value only when a
-step asks for it adds one for every step before as well.
+A list handed over from C++ or Python (`vector_input_stream`) begins at the first step that reads it. From
+then on each step has its value, also a step that does not read it, as after an update that takes the
+stream out of use for some steps.
 
 A line typed or piped in at the console is not counted that way: it is the value of the step that asks
 for it, and a step that asks for nothing takes no line.
