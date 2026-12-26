@@ -378,9 +378,10 @@ private:
 	}
 	after opening(quantified& b) {
 		const auto v = choose(b.F, b.phi);
-		const auto r = v ? opened(b.F, *v, b.phi) : std::nullopt;
-		if (!r || op.apps_of(*r, b.F).size() > o.max_apps) return after::next;
-		b.phi = *r;
+		if (!v) return after::next;
+		const fid r = opened(b.F, *v, b.phi);
+		if (op.apps_of(r, b.F).size() > o.max_apps) return after::next;
+		b.phi = r;
 		++b.opens;
 		++st.opened;
 		return after::again;
@@ -443,7 +444,8 @@ private:
 	/// Replaces the functions a constant can stand for. An application inside
 	/// an argument counts as both directions.
 	std::optional<fid> constant(const vidset& F, fid phi) {
-		std::map<vid, std::pair<bool, bool>> can; // may be 0, may be 1
+		struct choice { bool zero, one; };
+		std::map<vid, choice> can;
 		for (vid f : F) can[f] = { true, true };
 		for (tid a : op.apps(phi))
 			for (tid c : g.t(a).ch)
@@ -461,16 +463,14 @@ private:
 			}
 			return true;
 		});
-		std::map<vid, tid> by;
-		for (auto& [f, c] : can)
-			if (c.first) by[f] = g.zero();
-			else if (c.second) by[f] = g.one();
-		if (by.empty()) return std::nullopt;
-		st.constant += by.size();
+		std::erase_if(can, [](const auto& p) { return !p.second.zero && !p.second.one; });
+		if (can.empty()) return std::nullopt;
+		st.constant += can.size();
 		return g.over_terms(phi, once<tid>([&](tid t, auto& self) {
 			const tnode& n = g.t(t);
-			auto it = n.k == tk::app ? by.find(n.a) : by.end();
-			return it == by.end() ? g.over(t, self) : it->second;
+			if (n.k == tk::app) if (auto i = can.find(n.a); i != can.end())
+				return i->second.zero ? g.zero() : g.one();
+			return g.over(t, self);
 		}));
 	}
 
@@ -495,18 +495,12 @@ private:
 				}
 				if (!places.empty() && !F.contains(t.a)) ok = false;
 				any = any || !places.empty();
-				auto [it, fresh] = at.try_emplace(t.a, places);
+				auto [it, fresh] = at.try_emplace(t.a, std::move(places));
 				if (!fresh && it->second != places) ok = false;
 			}
 			if (!ok || !any || outside_arguments(n.ch[0], v)) continue;
-			substitution s;
-			s.vars[v] = g.zero();
-			auto r = op.subst(n.ch[0], s);
-			if (!r) continue;
 			++st.dropped;
-			vids left = n.vars;
-			std::erase(left, v);
-			return g.all(left, *r);
+			return g.all(n.vars, op.replaced(n.ch[0], { { { v, g.zero() } }, {} }));
 		}
 		return std::nullopt;
 	}
@@ -1071,18 +1065,13 @@ private:
 		for (tid a : op.apps_of(phi, F))
 			for (tid c : g.t(a).ch)
 				for (tid h : op.apps_of(c, F)) {
-					bool free = true;
-					for (tid x : g.t(h).ch) {
-						if (op.meets(g.fv_t(x), F)) free = false;
-						for (vid v : g.fv_t(x)) if (bound.contains(v)) free = false;
-					}
-					if (!free) continue;
+					if (std::ranges::any_of(g.t(h).ch, [&](tid x) {
+						const auto& vs = g.fv_t(x);
+						return op.meets(vs, F) || op.meets(bound, vs); })) continue;
 					const vid z = g.fresh(g.vars[g.t(h).a].name);
-					substitution s;
-					s.apps[h] = g.var(z);
-					const fid r = op.replaced(phi, s);
+					const fid r = op.replaced(phi, { {}, { { h, g.var(z) } } });
 					++st.flattened;
-					return g.ex({ z }, g.conj(g.eq0(g.xr(g.var(z), h)), r));
+					return g.ex({ z }, g.conj(g.eq(g.var(z), h), r));
 				}
 		return std::nullopt;
 	}
@@ -1157,7 +1146,7 @@ private:
 
 	/// phi with v taken out of every argument of F, and quantified away at
 	/// once where its quantifier scopes a single atom.
-	std::optional<fid> opened(const vidset& F, vid v, fid phi) {
+	fid opened(const vidset& F, vid v, fid phi) {
 		return settle(v, g.over_terms(phi, once<tid>([&](tid t, auto& self) -> tid {
 			if (!g.mentions_t(t, v)) return t;
 			const tid r = g.over(t, self);
@@ -1182,9 +1171,7 @@ private:
 				|| op.hidden_in_leaf(b.a, { v })) return g.quant(n.k, n.vars, body);
 			const tid t0 = op.subst_var(b.a, v, g.zero());
 			const tid t1 = op.subst_var(b.a, v, g.one());
-			vids left = n.vars;
-			std::erase(left, v);
-			return g.quant(n.k, left, g.atom(b.k,
+			return g.quant(n.k, n.vars, g.atom(b.k,
 				(n.k == fk::ex) == (b.k == fk::ne0) ? g.disj(t0, t1) : g.conj(t0, t1)));
 		})(phi);
 	}
