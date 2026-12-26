@@ -332,21 +332,6 @@ TEST_SUITE("interpreter") {
 		CHECK_FALSE(ran.value().memory.empty());
 		for (const auto& [var, val] : ran.value().memory)
 			CHECK(find_ba_type<node_t>(var) == sbf);
-		// and so is the flag of its constraint
-		const bool_carrier_scope<node_t> carrier(fm);
-		tref initials = nullptr, rules = tau::_T();
-		size_t next_flag = 0;
-		auto flagged = transform_ctn_to_streams<node_t>(fm, initials, rules,
-			1, 0, next_flag);
-		REQUIRE(flagged.has_value());
-		size_t flags = 0;
-		for (tref read : tau::get(flagged.value()).select_top(
-			is_child<node_t, tau::io_var>))
-				if (get_var_name<node_t>(tau::trim(read)).rfind("_f", 0) == 0) {
-					++flags;
-					CHECK(find_ba_type<node_t>(read) == sbf);
-				}
-		CHECK(flags > 0);
 	}
 #endif
 }

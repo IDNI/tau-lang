@@ -93,22 +93,19 @@ TEST_SUITE("tau ba component factoring") {
 		CHECK(ba_component_factoring == found);
 	}
 
-	// Both groups need a fixpoint search to decide satisfiability, which
-	// finds the time budget spent: the decision fails, and is_zero must say
-	// so rather than answer that the constant is zero. The direct fixpoint
-	// route needs no such search, so it is off.
+	// Both groups need a step past the last time point: their decision fails,
+	// and is_zero must say so rather than answer that the constant is zero.
 	TEST_CASE("a group decision that fails is an error, not unsat") {
 		using tau_t = tau_ba<TAU_PACK_BASE_BAS>;
-		tref fm = spec_or_fail("(always o1[t]:sbf = o1[t-2]:sbf)"
-			" && (always o2[t]:sbf = o2[t-2]:sbf).");
+		tref fm = spec_or_fail("(always o1[t+1073741823]:sbf"
+			" = (o1[t]:sbf ^ o1[1073741823]:sbf))"
+			" && (always o2[t+1073741823]:sbf"
+			" = (o2[t]:sbf ^ o2[1073741823]:sbf)).");
 		REQUIRE( fm != nullptr );
 		for (bool on : { false, true }) {
 			CAPTURE( on );
 			option_text_guard factoring("ba-component-factoring",
 				on ? "true" : "false");
-			option_text_guard route("ltl-fixpoint-route", "false");
-			time_budget_handled scope;
-			note_time_budget_exhausted("test budget");
 			auto zero = tau_t(fm).is_zero();
 			CHECK( !zero.has_value() );
 			// the validity is decided without the fixpoint search

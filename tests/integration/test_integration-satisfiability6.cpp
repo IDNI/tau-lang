@@ -54,31 +54,10 @@ static tref io_var_named(const trefs& vs, const std::string& name) {
 	return nullptr;
 }
 
-// Build a bare `constraint` node (not wrapped in a `wff`).
-//
-// A `wff`-wrapped constraint cannot be used here: the `wff` hook dispatches
-// `tau::constraint` to `get_hook::wff_ctn` (src/hooks.tmpl.h:553,780), which
-// rewrites `ctn_eq` into `lteq && gteq` and `ctn_neq` into `lt || gt`. So
-// neither parsing `[t = 3]` nor calling `tau::build_wff_ctn_eq` can ever yield
-// a `ctn_eq` node. Building the `constraint` node directly is safe because
-// `get_hook::operator()` (src/hooks.tmpl.h:20-23) only fires for `bf`, `wff`
-// and `shift` node types.
-static tref make_ctn(node_t::type kind, bool num_first, size_t n) {
-	tref cv = tau::get(tau::ctnvar, std::string("t"));
-	tref nm = tau::get_num(n);
-	return tau::get(tau::constraint, num_first
-		? tau::get(kind, { nm, cv })
-		: tau::get(kind, { cv, nm }));
-}
-
 // A spec as written: no construction hook has folded any of its literals.
 static tref spec_as_written(const char* spec) {
 	use_hooks_guard<node_t> hooks_off(false);
 	return spec_or_fail(spec);
-}
-
-static bool str_has(const std::string& hay, const char* needle) {
-	return hay.find(needle) != std::string::npos;
 }
 
 
@@ -591,103 +570,6 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( has5 );
 	}
 
-	// Closes: `calculate_ctn` (src/satisfiability.tmpl.h:200) had no test at
-	// all, and in particular its `is_left` operand-order handling
-	// (lines 213-230) was completely unverified.
-#ifdef TAU_PACK_HAS_BA_SBF
-	TEST_CASE("calculate_ctn: all six kinds, both operand orders") {
-		// calculate_ctn (src/satisfiability.tmpl.h) types its Boolean
-		// constants through pack_bool_carrier_type, not a hardcoded sbf --
-		// core naming no BA (AGENTS.md). Match that here instead of
-		// assuming sbf specifically, which only holds when sbf outranks
-		// every other carrier the configured pack offers.
-		const size_t carrier_tid =
-			get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		tref ba_1 = tau::_1(carrier_tid), ba_0 = tau::_0(carrier_tid);
-
-		// equality / inequality are operand-order independent by construction
-		for (bool num_first : { false, true }) {
-			tref eq = make_ctn(tau::ctn_eq, num_first, 3);
-			CHECK( calculate_ctn<node_t>(eq, 3) == ba_1 );
-			CHECK( calculate_ctn<node_t>(eq, 2) == ba_0 );
-
-			tref neq = make_ctn(tau::ctn_neq, num_first, 3);
-			CHECK( calculate_ctn<node_t>(neq, 3) == ba_0 );
-			CHECK( calculate_ctn<node_t>(neq, 2) == ba_1 );
-		}
-
-		// `[t >= 3]` (num on the right) means time_point >= 3
-		tref t_gteq_3 = make_ctn(tau::ctn_gteq, false, 3);
-		CHECK( calculate_ctn<node_t>(t_gteq_3, 2) == ba_0 );
-		CHECK( calculate_ctn<node_t>(t_gteq_3, 3) == ba_1 );
-		CHECK( calculate_ctn<node_t>(t_gteq_3, 4) == ba_1 );
-		// `[3 >= t]` (num on the left) means 3 >= time_point
-		tref three_gteq_t = make_ctn(tau::ctn_gteq, true, 3);
-		CHECK( calculate_ctn<node_t>(three_gteq_t, 2) == ba_1 );
-		CHECK( calculate_ctn<node_t>(three_gteq_t, 3) == ba_1 );
-		CHECK( calculate_ctn<node_t>(three_gteq_t, 4) == ba_0 );
-
-		// `[t > 3]` vs `[3 > t]`
-		tref t_gt_3 = make_ctn(tau::ctn_gt, false, 3);
-		CHECK( calculate_ctn<node_t>(t_gt_3, 3) == ba_0 );
-		CHECK( calculate_ctn<node_t>(t_gt_3, 4) == ba_1 );
-		tref three_gt_t = make_ctn(tau::ctn_gt, true, 3);
-		CHECK( calculate_ctn<node_t>(three_gt_t, 2) == ba_1 );
-		CHECK( calculate_ctn<node_t>(three_gt_t, 3) == ba_0 );
-
-		// `[t <= 3]` vs `[3 <= t]` (the doc example at
-		// src/satisfiability.tmpl.h:194-197 uses `t <= 3`)
-		tref t_lteq_3 = make_ctn(tau::ctn_lteq, false, 3);
-		CHECK( calculate_ctn<node_t>(t_lteq_3, 2) == ba_1 );
-		CHECK( calculate_ctn<node_t>(t_lteq_3, 3) == ba_1 );
-		CHECK( calculate_ctn<node_t>(t_lteq_3, 5) == ba_0 );
-		tref three_lteq_t = make_ctn(tau::ctn_lteq, true, 3);
-		CHECK( calculate_ctn<node_t>(three_lteq_t, 2) == ba_0 );
-		CHECK( calculate_ctn<node_t>(three_lteq_t, 3) == ba_1 );
-		CHECK( calculate_ctn<node_t>(three_lteq_t, 5) == ba_1 );
-
-		// `[t < 3]` vs `[3 < t]`
-		tref t_lt_3 = make_ctn(tau::ctn_lt, false, 3);
-		CHECK( calculate_ctn<node_t>(t_lt_3, 2) == ba_1 );
-		CHECK( calculate_ctn<node_t>(t_lt_3, 3) == ba_0 );
-		tref three_lt_t = make_ctn(tau::ctn_lt, true, 3);
-		CHECK( calculate_ctn<node_t>(three_lt_t, 3) == ba_0 );
-		CHECK( calculate_ctn<node_t>(three_lt_t, 4) == ba_1 );
-	}
-#endif // TAU_PACK_HAS_BA_SBF
-
-	// Closes: `is_initial_ctn_phase` (src/satisfiability.tmpl.h:257) had no
-	// test. Unlike calculate_ctn it reads `condition` without looking at which
-	// side the numeral is on, i.e. it is deliberately side-independent; that
-	// property was entirely unverified. Equality/inequality kinds are excluded
-	// because the function DBG-asserts they were converted away already.
-	TEST_CASE("is_initial_ctn_phase: boundaries and side-independence") {
-		for (bool num_first : { false, true }) {
-			// gteq: condition >= time_point, condition == 3
-			tref gteq = make_ctn(tau::ctn_gteq, num_first, 3);
-			CHECK(  is_initial_ctn_phase<node_t>(gteq, 0) );
-			CHECK(  is_initial_ctn_phase<node_t>(gteq, 3) );
-			CHECK( !is_initial_ctn_phase<node_t>(gteq, 4) );
-
-			// gt: condition + 1 >= time_point
-			tref gt = make_ctn(tau::ctn_gt, num_first, 3);
-			CHECK(  is_initial_ctn_phase<node_t>(gt, 4) );
-			CHECK( !is_initial_ctn_phase<node_t>(gt, 5) );
-
-			// lteq: condition + 1 >= time_point (doc example: t <= 3 is in
-			// the initial phase for time_point in {0..4})
-			tref lteq = make_ctn(tau::ctn_lteq, num_first, 3);
-			CHECK(  is_initial_ctn_phase<node_t>(lteq, 0) );
-			CHECK(  is_initial_ctn_phase<node_t>(lteq, 4) );
-			CHECK( !is_initial_ctn_phase<node_t>(lteq, 5) );
-
-			// lt: condition >= time_point
-			tref lt = make_ctn(tau::ctn_lt, num_first, 3);
-			CHECK(  is_initial_ctn_phase<node_t>(lt, 3) );
-			CHECK( !is_initial_ctn_phase<node_t>(lt, 4) );
-		}
-	}
-
 	// Closes: `constant_io_comp` (src/satisfiability.tmpl.h:385) had no test.
 	// Case taken from its doc example at src/satisfiability.tmpl.h:377-381.
 	TEST_CASE("constant_io_comp: sorts { o1[2], i1[2], o1[0] }") {
@@ -707,33 +589,29 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( tau::get(vs[2]).is_output_variable() );
 	}
 
-	// Closes: `is_run_satisfiable` (src/satisfiability.tmpl.h:440) had no
-	// test. The two short-circuits at lines 448-449 and the two quantification
-	// branches at lines 466-468 are pinned here. Formulas from the doc example
-	// at src/satisfiability.tmpl.h:425-437.
-	TEST_CASE("is_run_satisfiable: T and F short-circuits") {
-		CHECK(  is_run_satisfiable<node_t>(tau::_T()).value() );
-		CHECK( !is_run_satisfiable<node_t>(tau::_F()).value() );
+	TEST_CASE("is_run_satisfiable_by_steps: T and F short-circuits") {
+		CHECK(  is_run_satisfiable_by_steps<node_t>({ tau::_T() }).value() );
+		CHECK( !is_run_satisfiable_by_steps<node_t>({ tau::_F() }).value() );
 	}
 
-	TEST_CASE("is_run_satisfiable: satisfiable fully instantiated run") {
+	TEST_CASE("is_run_satisfiable_by_steps: satisfiable fully instantiated run") {
 		// The always-part of "smaller_lookback_one_st"
 		// (test_integration-satisfiability1.cpp:17) instantiated at 0 and 1:
 		// an output stream constantly equal to 1 exists.
 		tref run = parse_wff_or_fail("o1[0] = 1 && o1[1] = o1[0]");
 		REQUIRE( run != nullptr );
-		CHECK( is_run_satisfiable<node_t>(run).value() );
+		CHECK( is_run_satisfiable_by_steps<node_t>({ run }).value() );
 	}
 
-	TEST_CASE("is_run_satisfiable: unsatisfiable fully instantiated run") {
+	TEST_CASE("is_run_satisfiable_by_steps: unsatisfiable fully instantiated run") {
 		// o1[1] = o1[0] = 0 contradicts o1[1] != 0. Output streams are
 		// existentially quantified, so no assignment exists.
 		tref run = parse_wff_or_fail("o1[0] = 0 && o1[1] = o1[0] && o1[1] != 0");
 		REQUIRE( run != nullptr );
-		CHECK( !is_run_satisfiable<node_t>(run).value() );
+		CHECK( !is_run_satisfiable_by_steps<node_t>({ run }).value() );
 	}
 
-	TEST_CASE("is_run_satisfiable: input streams are universally quantified") {
+	TEST_CASE("is_run_satisfiable_by_steps: input streams are universally quantified") {
 		// `i1[0] = 0` does not hold for every value of the input stream, so
 		// the universally quantified run is unsatisfiable. The input/output
 		// distinction only exists for spec-parsed io_vars (see
@@ -743,18 +621,14 @@ TEST_SUITE("satisfiability helpers") {
 		REQUIRE( io_var_named(io_vars_of(in_run), "i1") != nullptr );
 		REQUIRE( tau::get(io_var_named(io_vars_of(in_run), "i1"))
 			.is_input_variable() );
-		CHECK( !is_run_satisfiable<node_t>(in_run).value() );
+		CHECK( !is_run_satisfiable_by_steps<node_t>({ in_run }).value() );
 		// ...while the same formula over an output stream is satisfiable.
 		tref out_run = tau::trim2(spec_or_fail("always o1[0] = 0."));
 		REQUIRE( out_run != nullptr );
-		CHECK( is_run_satisfiable<node_t>(out_run).value() );
+		CHECK( is_run_satisfiable_by_steps<node_t>({ out_run }).value() );
 	}
 
-	// Closes: `get_lookback_after_normalization` (src/satisfiability.tmpl.h:67)
-	// had no test; `get_max_shift`/`get_max_initial` had no direct test on a
-	// hand-built io_var vector either. Case from the doc example at
-	// src/satisfiability.tmpl.h:60-64, extended with a shift and a temporary.
-	TEST_CASE("get_lookback_after_normalization / get_max_shift / get_max_initial") {
+	TEST_CASE("get_max_shift / get_max_initial") {
 		trefs vs = {
 			tau::trim(build_out_var_at_n<node_t>("o1", 0, 0)),
 			tau::trim(build_out_var_at_n<node_t>("o1", 2, 0)),
@@ -764,7 +638,6 @@ TEST_SUITE("satisfiability helpers") {
 			tau::trim(build_out_var_at_t_minus<node_t>("_f0", 5, 0, "t")),
 		};
 		// only the constant-time variables count, largest wins
-		CHECK( get_lookback_after_normalization<node_t>(vs) == 2 );
 		CHECK( get_max_initial<node_t>(vs) == 2 );
 		// largest relative shift, temporaries included
 		CHECK( get_max_shift<node_t>(vs) == 5 );
@@ -773,7 +646,6 @@ TEST_SUITE("satisfiability helpers") {
 
 		// degenerate inputs
 		trefs empty;
-		CHECK( get_lookback_after_normalization<node_t>(empty) == 0 );
 		CHECK( get_max_shift<node_t>(empty) == 0 );
 		CHECK( get_max_initial<node_t>(empty) == -1 );
 	}
@@ -788,140 +660,6 @@ TEST_SUITE("satisfiability helpers") {
 		tref without = parse_wff_or_fail("o1[0] = 0 && i1[t] = 1");
 		REQUIRE( without != nullptr );
 		CHECK( !has_temporary_io_var<node_t>(without) );
-	}
-
-	// `transform_ctn_to_streams` numbers the flags it introduces from the
-	// number its caller gives, and hands back the first one not taken.
-	TEST_CASE("transform_ctn_to_streams: the caller numbers the flags") {
-		tref fm = parse_wff_or_fail("[t <= 3] && o1[t] = 0");
-		REQUIRE( fm != nullptr );
-		REQUIRE( tau::get(fm).find_top(is<node_t, tau::constraint>) != nullptr );
-		auto from = [&](size_t& next) {
-			tref inits = tau::_T(), rules = tau::_T();
-			tref r = transform_ctn_to_streams<node_t>(fm, inits, rules,
-				0, 0, next).value();
-			REQUIRE( r != nullptr );
-			// the constraint is gone, replaced by the flag stream
-			CHECK( tau::get(r).find_top(is<node_t, tau::constraint>)
-				== nullptr );
-			// `t <= 3` with start_time 0 is in its initial phase for t
-			// in {0..4}, so initial conditions and a recurrence rule
-			// were produced
-			CHECK( inits != tau::_T() );
-			CHECK( rules != tau::_T() );
-			return r;
-		};
-		size_t next = 0;
-		tref r0 = from(next);
-		CHECK( str_has(tau::get(r0).to_str(), "_f0") );
-		CHECK( next == 1 );
-		// a second part of the same formula takes a flag of its own
-		std::string s1 = tau::get(from(next)).to_str();
-		CHECK( str_has(s1, "_f1") );
-		CHECK( !str_has(s1, "_f0") );
-		CHECK( next == 2 );
-		// another formula starts anew, whatever was transformed before
-		size_t anew = 0;
-		CHECK( from(anew) == r0 );
-	}
-
-	// The always part has a flag for its time constraint, and the constraint
-	// of the sometimes part takes the next one.
-	TEST_CASE("transform_to_eventual_variables: flags past those of the always part") {
-		tref fm = parse_wff_or_fail(
-			"(always o1[t] = 0) && (sometimes ([t > 5] && o2[t] = 0))");
-		auto from = [&](size_t next) {
-			auto res = transform_to_eventual_variables<node_t>(fm, next, 0);
-			REQUIRE( res.has_value() );
-			return tau::get(res.value().first).to_str();
-		};
-		const std::string first = from(0);
-		CHECK( str_has(first, "_f0") );
-		CHECK( str_has(from(1), "_f1") );
-		CHECK( !str_has(from(1), "_f0") );
-		CHECK( from(0) == first );
-	}
-
-	TEST_CASE("transform_ctn_to_streams: formula without constraints is returned as is") {
-		tref fm = parse_wff_or_fail("o1[t] = 0");
-		tref inits = tau::_T(), rules = tau::_T();
-		size_t next = 0;
-		tref res = transform_ctn_to_streams<node_t>(fm, inits, rules, 0, 0,
-									next).value();
-		CHECK( res == fm );
-		CHECK( inits == tau::_T() );
-		CHECK( rules == tau::_T() );
-		CHECK( next == 0 );
-	}
-
-	// Closes: `transform_back_non_initials` (src/satisfiability.tmpl.h:700)
-	// had no test. With io_vars at constant time points 2 and 3 the lookback
-	// is 3, so o1[3] becomes o1[t] (3 - 3 == 0) and o1[2] becomes o1[t-1].
-	TEST_CASE("transform_back_non_initials: constant time points become relative") {
-		tref fm = parse_wff_or_fail("o1[3] = 0 && o1[2] = 0");
-		REQUIRE( fm != nullptr );
-		REQUIRE( io_vars_of(fm).size() == 2 );
-		tref res = transform_back_non_initials<node_t>(fm, 1);
-		REQUIRE( res != nullptr );
-		trefs rvs = io_vars_of(res);
-		REQUIRE( rvs.size() == 2 );
-		bool shift0 = false, shift1 = false;
-		for (tref v : rvs) {
-			CHECK( !is_io_initial<node_t>(v) );
-			int_t sh = get_io_var_shift<node_t>(v);
-			if (sh == 0) shift0 = true;
-			if (sh == 1) shift1 = true;
-		}
-		CHECK( shift0 );
-		CHECK( shift1 );
-	}
-
-	TEST_CASE("transform_back_non_initials: variables at or below the bound stay put") {
-		// highest_init_cond = 3 skips both io_vars (line 714), so nothing
-		// is rewritten.
-		tref fm = parse_wff_or_fail("o1[3] = 0 && o1[2] = 0");
-		tref res = transform_back_non_initials<node_t>(fm, 3);
-		REQUIRE( res != nullptr );
-		for (tref v : io_vars_of(res))
-			CHECK( is_io_initial<node_t>(v) );
-	}
-
-	// Closes: `make_initial_run` (src/satisfiability.tmpl.h:1203) had no test.
-	TEST_CASE("make_initial_run: T for zero lookback, instantiated run otherwise") {
-		// Spec-parsed: make_initial_run instantiates through
-		// transform_io_var, which needs the in/out classification.
-		tref aw = spec_always_body("always o1[t] = o1[t-1].");
-		REQUIRE( aw != nullptr );
-		// The loop body never runs, so `run` stays the empty-conjunct
-		// identity `T`, reported as a value (not an error) so callers can
-		// tell it apart from a normalization failure.
-		auto empty_run = make_initial_run<node_t>(aw, 0);
-		REQUIRE( empty_run.has_value() );
-		CHECK( tau::get(empty_run.value()).equals_T() );
-
-		auto run_res = make_initial_run<node_t>(aw, 2);
-		REQUIRE( run_res.has_value() );
-		tref run = run_res.value();
-		REQUIRE( run != nullptr );
-		// every io_var of the run refers to a constant time point
-		trefs rvs = io_vars_of(run);
-		CHECK( !rvs.empty() );
-		for (tref v : rvs) CHECK( is_io_initial<node_t>(v) );
-	}
-
-	// The initial segment of the always part lies right before the run, in
-	// absolute time: at start_time 3 it is asked at steps 3.., not 0...
-	TEST_CASE("make_initial_run: the segment starts at start_time") {
-		tref aw = spec_always_body("always o1[t] = 0.");
-		REQUIRE( aw != nullptr );
-		auto run_res = make_initial_run<node_t>(aw, 1, 0, 3);
-		REQUIRE( run_res.has_value() );
-		trefs rvs = io_vars_of(run_res.value());
-		REQUIRE( !rvs.empty() );
-		for (tref v : rvs) {
-			CHECK( is_io_initial<node_t>(v) );
-			CHECK( get_io_time_point<node_t>(v) == 3 );
-		}
 	}
 
 	// The always part forces o1[3] = 0, and the sometimes can only read
@@ -941,151 +679,57 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
 	}
 
-	// Closes: `transform_to_eventual_variables`
-	// (src/satisfiability.tmpl.h:1056) had no test. The no-`sometimes`
-	// early return at line 1062 is the identity, which
-	// `transform_to_execution` relies on to detect non-temporal formulas.
-	TEST_CASE("transform_to_eventual_variables: identity without a sometimes") {
-		tref fm = spec_or_fail("always o1[t] = 1.");
-		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0).value();
-		CHECK( res.first == fm );
-		CHECK( res.second == 0 );
-	}
-
-	// The inputs of a sometimes stay free streams, quantified at their
-	// step by the fixpoint searches: no constant stands in for them.
-	TEST_CASE("transform_to_eventual_variables: the inputs of a sometimes stay streams") {
-		tref fm = spec_or_fail("sometimes o1[t] = i1[t].");
-		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0);
-		REQUIRE( res.has_value() );
-		REQUIRE( res.value().first != nullptr );
-		CHECK( tau::get(res.value().first).find_top(
-			is_child<node_t, tau::uconst_name>) == nullptr );
-		CHECK( tau::get(res.value().first).find_top(
-			is_child<node_t, tau::io_var>) != nullptr );
-	}
-
-	TEST_CASE("transform_to_eventual_variables: introduces an _eN flag stream") {
-		tref fm = spec_or_fail(
-			"(always o1[t] = 1) && (sometimes o2[t-2] = 0).");
-		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0).value();
-		REQUIRE( res.first != nullptr );
-		CHECK( res.first != fm );
-		// max_st_lookback is the greatest lookback among the `sometimes`
-		// clauses only (select_top_until stops at the always-part)
-		CHECK( res.second == 2 );
-		// a generated `_e0` stream must now be present
-		CHECK( has_temporary_io_var<node_t>(res.first) );
-		// the result keeps a `sometimes` clause tracking the flags
-		CHECK( tau::get(res.first)
-			.find_top(is_child<node_t, tau::wff_sometimes>) != nullptr );
-	}
-
-	// Closes: `always_to_unbounded_continuation`
-	// (src/satisfiability.tmpl.h:904) had no test. The `_F()` return at
-	// line 980 (run became unsatisfiable) is the interesting one.
-	TEST_CASE("always_to_unbounded_continuation: unsatisfiable always-part yields F") {
+	TEST_CASE("transform_to_execution: unsatisfiable always-part yields F") {
 		// o1[t] = 0 with o1[t-1] = o1[t] forces o1[t-1] = 0, contradicting
-		// o1[t-1] != 0, so the very first run is already unsatisfiable.
-		tref spec = spec_or_fail(
-			"always (o1[t] = 0 && o1[t-1] = o1[t] && o1[t-1] != 0).");
-		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
-		REQUIRE( aw != nullptr );
-		auto res = always_to_unbounded_continuation<node_t>(aw, 0, false);
+		// o1[t-1] != 0.
+		auto res = transform_to_execution<node_t>(spec_or_fail(
+			"always (o1[t] = 0 && o1[t-1] = o1[t] && o1[t-1] != 0)."));
 		REQUIRE( res.has_value() );
 		CHECK( res.value() == tau::_F() );
 	}
 
-	TEST_CASE("always_to_unbounded_continuation: satisfiable always-part is not F") {
+	TEST_CASE("transform_to_execution: satisfiable always-part is not F") {
 		// Always-part of "smaller_lookback_one_st"
-		// (test_integration-satisfiability1.cpp:17): o1 constantly 1.
-		tref spec = spec_or_fail("always (o1[t] = o1[t-1] && o1[t-1] = 1).");
-		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
-		REQUIRE( aw != nullptr );
-		auto res = always_to_unbounded_continuation<node_t>(aw, 0, false);
+		// (test_integration-satisfiability-bool.cpp): o1 constantly 1.
+		auto res = transform_to_execution<node_t>(spec_or_fail(
+			"always (o1[t] = o1[t-1] && o1[t-1] = 1)."));
 		REQUIRE( res.has_value() );
-		REQUIRE( res.value() != nullptr );
 		CHECK( !tau::get(res.value()).equals_F() );
 	}
 
-	// Asked from step 2147483647, the run of the always part asks step
-	// 2147483648, which Tau does not represent. The spec is refused with
-	// that time point, and the decision passes the refusal on as it is:
-	// it used to add that the temporal normalization stopped and the
-	// specification could not be decided, as if a search had no result.
-	TEST_CASE("always_to_unbounded_continuation: a time point past the last is refused") {
-		tref spec = spec_or_fail("always o1[t] = o1[t-1]'.");
-		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
-		REQUIRE( aw != nullptr );
-		auto res = always_to_unbounded_continuation<node_t>(aw,
-			2147483647, false);
-		REQUIRE( !res.has_value() );
-		CHECK( refused_time_point(res.report()) );
-		CHECK( !refused_time_point(always_to_unbounded_continuation<node_t>(
-			aw, 0, false).report()) );
+	// The direct fixpoint route writes no time point, and answers.
+	TEST_CASE("is_tau_formula_sat: asked from the last time point") {
+		for (const char* on : { "true", "false" }) {
+			option_text_guard route("ltl-fixpoint-route", on);
+			for (int_t from : { 0, 2147483647 }) {
+				auto res = is_tau_formula_sat<node_t>(
+					spec_or_fail("always o1[t] = o1[t-1]'."), from);
+				REQUIRE( res.has_value() );
+				CHECK( res.value() );
+			}
+		}
 	}
 
-	TEST_CASE("is_tau_formula_sat: a time point past the last is a refusal") {
-		// the direct fixpoint route writes no time point, and answers
-		auto direct = is_tau_formula_sat<node_t>(
-			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
-		REQUIRE( direct.has_value() );
-		CHECK( direct.value() );
-		option_text_guard route("ltl-fixpoint-route", "false");
-		auto res = is_tau_formula_sat<node_t>(
-			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
-		REQUIRE( !res.has_value() );
-		CHECK( refused_time_point(res.report()) );
-		CHECK( report_has_code(res.report(), code::unsupported_operation) );
-		CHECK( !report_has_code(res.report(), code::solver_error) );
-		// the same spec from step 0 is decided
-		auto from_0 = is_tau_formula_sat<node_t>(
-			spec_or_fail("always o1[t] = o1[t-1]'."));
-		REQUIRE( from_0.has_value() );
-		CHECK( from_0.value() );
-	}
-
-	// find_fixpoint_chi on a three-stage delay chain with the target
-	// o4[t] = 1. From the state where o1..o4 are all 0 at time 1, o4 can
-	// only become 1 four steps later (o1[2] = 1 gives o4[5] = 1), so the
-	// fixpoint needs at least four unrolling steps and must accept that
-	// state.
-	static std::pair<tref, int_t> delay_chain_chi(const char* extra) {
-		std::string aw = std::string("always (o2[t] = o1[t-1] && "
-			"o3[t] = o2[t-1] && o4[t] = o3[t-1]") + extra + ").";
-		tref chi_base = spec_always_body(aw.c_str());
-		tref st = spec_always_body("always o4[t] = 1.");
-		REQUIRE( chi_base != nullptr );
-		REQUIRE( st != nullptr );
-		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
-			initials, 1);
+	// A three-stage delay chain. From the state where o1..o4 are all 0 at
+	// step 1, o4 can only become 1 four steps later (o1[2] = 1 gives
+	// o4[5] = 1): the goal is reached past the lookback.
+	static bool delay_chain_reaches_1(const char* extra) {
+		const std::string spec = std::string("(always (([t > 1] -> "
+			"(o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1]")
+			+ extra + ")) && o1[1] = 0 && o2[1] = 0 && o3[1] = 0 "
+			"&& o4[1] = 0)) && (sometimes ([t > 0] && o4[t] = 1)).";
+		auto res = is_tau_formula_sat<node_t>(spec_or_fail(spec.c_str()));
 		REQUIRE( res.has_value() );
 		return res.value();
 	}
 
-	static tref all_zero_at_1() {
-		return spec_always_body("always (o1[1] = 0 && o2[1] = 0 "
-			"&& o3[1] = 0 && o4[1] = 0).");
+	TEST_CASE("is_tau_formula_sat: a goal reached past the lookback") {
+		CHECK( delay_chain_reaches_1("") );
 	}
 
-	TEST_CASE("find_fixpoint_chi: reachability grows past the lookback") {
-		auto [chi, steps] = delay_chain_chi("");
-		CHECK( steps >= 4 );
-		auto sat = is_run_satisfiable<node_t>(
-			tau::build_wff_and(chi, all_zero_at_1()));
-		REQUIRE( sat.has_value() );
-		CHECK( sat.value() );
-	}
-
-	TEST_CASE("find_fixpoint_chi: an unreachable target stays unreachable") {
+	TEST_CASE("is_tau_formula_sat: an unreachable goal stays unreachable") {
 		// With o1 held at 0 the zero state never reaches o4[t] = 1.
-		auto [chi, steps] = delay_chain_chi(" && o1[t] = 0");
-		auto sat = is_run_satisfiable<node_t>(
-			tau::build_wff_and(chi, all_zero_at_1()));
-		REQUIRE( sat.has_value() );
-		CHECK( !sat.value() );
+		CHECK( !delay_chain_reaches_1(" && o1[t] = 0") );
 	}
 }
 
@@ -1119,15 +763,10 @@ TEST_SUITE("satisfiability regression") {
 		CHECK( transform_to_execution<node_t>(fm).value() == tau::_F() );
 	}
 
-	TEST_CASE("transform_to_execution: non-temporal satisfiable formula gives an equivalent one") {
+	TEST_CASE("transform_to_execution: non-temporal satisfiable formula returns T") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0].");
 		REQUIRE( fm != nullptr );
-		tref res = transform_to_execution<node_t>(fm).value();
-		REQUIRE( res != nullptr );
-		CHECK( !tau::get(res).equals_F() );
-		CHECK( tau::get(res).find_top(
-			is_child<node_t, tau::wff_always>) == nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
+		CHECK( transform_to_execution<node_t>(fm).value() == tau::_T() );
 	}
 
 	// The inputs of a step are given before its outputs and before every later
@@ -1158,8 +797,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 	}
 
 	TEST_CASE("a null formula is an invalid argument everywhere") {
-		CHECK( rejected_with(is_run_satisfiable<node_t>(nullptr),
-			code::invalid_argument) );
 		CHECK( rejected_with(is_tau_formula_sat<node_t>(nullptr, 0, false),
 			code::invalid_argument) );
 		CHECK( rejected_with(transform_to_execution<node_t>(nullptr),
@@ -1224,100 +861,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
-	// The chi search has no step cap either. Its first fixpoint test comes
-	// after as many steps as the lookback, so a lookback of 501 takes it
-	// past step 500, where the former cap (max-fixpoint-steps, 500 by
-	// default) gave up. An identity kept as written, with the hooks off,
-	// keeps the window of 501 steps while every iterate is T, so the search
-	// is cheap. A sat query rarely reaches the chi search: the flags of its
-	// sometimes part can most often be forced down at the first step.
-	TEST_CASE("the chi search takes the steps it needs past step 500") {
-		trefs io = spec_io_vars("always o1[t-501] = 0.");
-		REQUIRE(io.size() == 1);
-		tref term = tau::get(tau::bf, io.front());
-		tref identity;
-		{
-			use_hooks_guard<node_t> keep_identity(false);
-			identity = tau::build_bf_eq(term, term);
-		}
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_chi<node_t>(identity, tau::_T(), io,
-			initials, 501);
-		REQUIRE(res.has_value());
-		CHECK(res.value().second == 500);
-		CHECK(tau::get(res.value().first).equals_T());
-	}
-
-	// The chi search sets itself no bound: only the user's limits end a
-	// chain that has not reached its fixpoint. No chain that never converges
-	// can be written here (the note at the top of satisfiability.tmpl.h
-	// argues the chains of the decided algebras become constant), so the
-	// case takes a chain whose first fixpoint test comes after a million
-	// steps, the identity of the case past step 500 with a lookback of a
-	// million, and a command whose time limit has passed: the search polls
-	// the limits at every step and ends with the time limit.
-	TEST_CASE("the chi search ends at the time limit") {
-		trefs io = spec_io_vars("always o1[t-1000000] = 0.");
-		REQUIRE(io.size() == 1);
-		tref term = tau::get(tau::bf, io.front());
-		tref identity;
-		{
-			use_hooks_guard<node_t> keep_identity(false);
-			identity = tau::build_bf_eq(term, term);
-		}
-		std::set<std::pair<std::string, int_t>> initials;
-		const size_t saved = time_limit_param;
-		time_limit_param = 1;
-		limit_kind reached = limit_kind::none;
-		{
-			limits_scope command;
-			limits().deadline = limits_state::clock::now();
-			try {
-				(void) find_fixpoint_chi<node_t>(identity,
-					tau::_T(), io, initials, 1000000);
-			} catch (const limit_reached& e) { reached = e.kind; }
-		}
-		time_limit_param = saved;
-		CHECK( reached == limit_kind::time );
-	}
-
-	// The delay chain needs more than two unrolling steps (see
-	// find_fixpoint_chi above); the search has no step cap and reaches
-	// the fixpoint.
-	TEST_CASE("find_fixpoint_chi takes the steps its fixpoint needs") {
-		tref chi_base = spec_always_body("always (o2[t] = o1[t-1] && "
-			"o3[t] = o2[t-1] && o4[t] = o3[t-1]).");
-		tref st = spec_always_body("always o4[t] = 1.");
-		REQUIRE( chi_base != nullptr );
-		REQUIRE( st != nullptr );
-		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
-		std::set<std::pair<std::string, int_t>> initials;
-		auto weakened = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
-			initials, 1);
-		REQUIRE( weakened.has_value() );
-		CHECK( weakened.value().second > 2 );
-		CHECK( !tau::get(weakened.value().first).equals_F() );
-		// without a target the continuation strengthens instead, and the
-		// chain reaches its fixpoint too
-		auto plain = find_fixpoint_chi<node_t>(chi_base, tau::_T(), io_vars,
-			initials, 1);
-		REQUIRE( plain.has_value() );
-		CHECK( !tau::get(plain.value().first).equals_F() );
-	}
-
-	// With a lookback of two the search takes a second step, where it
-	// finds the time budget spent: an error, as in find_fixpoint_chi.
-	TEST_CASE("find_fixpoint_phi stops with an error once a time budget ran out") {
-		tref fm = spec_always_body("always o1[t] = o1[t-2].");
-		trefs io_vars = io_vars_of(fm);
-		std::set<std::pair<std::string, int_t>> initials;
-		time_budget_handled scope;
-		note_time_budget_exhausted("test budget");
-		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
-			initials, 2);
-		CHECK( rejected_with(res, code::solver_error) );
-	}
-
 	// Both endpoints matter, but there are no variables to quantify
 	// in the gap. A deadline already reached must still be observed.
 	TEST_CASE("the run decided by steps skips gaps and checks its time limit") {
@@ -1371,99 +914,19 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( !no.value() );
 	}
 
-	// The initial run of a sometimes clause that looks 2147483647 steps
-	// back instantiates the always part at as many time points; an always
-	// part without streams (T) builds no node there. The loop polls the
-	// limits of the command, so a command whose time limit has passed ends
-	// with that limit. (Before, this case did not return.)
-	TEST_CASE("the initial run ends at the time limit") {
-		const size_t saved = time_limit_param;
-		time_limit_param = 1;
-		limit_kind reached = limit_kind::none;
-		{
-			limits_scope command;
-			limits().deadline = limits_state::clock::now();
-			try {
-				(void) make_initial_run<node_t>(tau::_T(),
-					2147483647);
-			} catch (const limit_reached& e) { reached = e.kind; }
-		}
-		time_limit_param = saved;
-		CHECK( reached == limit_kind::time );
-	}
-
-	// The control: in a command whose limit is not reached, a short
-	// initial run of an always part without streams is still T.
-	TEST_CASE("the initial run keeps its value within the time limit") {
-		const size_t saved = time_limit_param;
-		time_limit_param = 60;
-		limit_kind reached = limit_kind::none;
-		tref run = nullptr;
-		{
-			limits_scope command;
-			try {
-				auto res = make_initial_run<node_t>(tau::_T(), 3);
-				if (res.has_value()) run = res.value();
-			} catch (const limit_reached& e) { reached = e.kind; }
-		}
-		time_limit_param = saved;
-		CHECK( reached == limit_kind::none );
-		REQUIRE( run != nullptr );
-		CHECK( tau::get(run).equals_T() );
-	}
-
-	// Every phi iterate of an always part that reads 501 steps back is the
-	// same formula over two stream positions: the search sees that tree
-	// again at its first step and ends where the fixpoint test is first
-	// made, with the step count of the unrolling.
-	TEST_CASE("find_fixpoint_phi: a long lookback keeps an iterate of the state") {
-		tref fm = spec_always_body("always o1[t] = o1[t-501].");
-		trefs io_vars = io_vars_of(fm);
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
-			initials, 501);
-		REQUIRE( res.has_value() );
-		CHECK( res.value().second == 500 );
-		std::set<int_t> time_points;
-		for (tref v : io_vars_of(res.value().first))
-			time_points.insert(get_io_time_point<node_t>(v));
-		CHECK( time_points == std::set<int_t>{ 0, 501 } );
-	}
-
 	// o3 stays 0, so o2 must be 0 one step earlier and o1 two steps
-	// earlier: the iterates strengthen twice before the fixpoint.
-	TEST_CASE("find_fixpoint_phi: the iterates strengthen until the fixpoint") {
-		tref fm = spec_always_body("always (o2[t] = o1[t-1] && "
-			"o3[t] = o2[t-1] && o3[t] = 0).");
-		trefs io_vars = io_vars_of(fm);
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
-			initials, 1);
-		REQUIRE( res.has_value() );
-		CHECK( res.value().second == 2 );
-		tref zero = spec_always_body("always (o1[1] = 0 && o2[1] = 0).");
-		auto implied = is_nso_impl<node_t>(res.value().first, zero);
-		REQUIRE( implied.has_value() );
-		CHECK( implied.value() );
+	// earlier.
+	TEST_CASE("is_tau_impl: what a rule asks of the steps before") {
+		tref rule = spec_or_fail("always (o3[t] = 0 && ([t > 0] -> "
+			"(o2[t] = o1[t-1] && o3[t] = o2[t-1]))).");
+		auto implies = [&](const char* spec) {
+			auto res = is_tau_impl<node_t>(rule, spec_or_fail(spec));
+			REQUIRE( res.has_value() );
+			return res.value();
+		};
+		CHECK( implies("always (o1[t] = 0 && o2[t] = 0).") );
+		CHECK( !implies("always o4[t] = 0.") );
 	}
-
-	TEST_CASE("print_fixpoint_info writes to stderr in debug output mode") {
-		std::stringstream captured;
-		auto* old = std::cerr.rdbuf(captured.rdbuf());
-		const bool saved = use_debug_output_in_sat;
-		use_debug_output_in_sat = true;
-		print_fixpoint_info("fixpoint message", "fixpoint result", true);
-		print_fixpoint_info("not printed", "not printed", false);
-		{
-			// a check that a decision asks itself prints no trace
-			const inner_question_scope quiet;
-			print_fixpoint_info("not printed", "not printed", true);
-		}
-		use_debug_output_in_sat = saved;
-		std::cerr.rdbuf(old);
-		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );
-	}
-
 }
 
 TEST_SUITE("solver entry points") {

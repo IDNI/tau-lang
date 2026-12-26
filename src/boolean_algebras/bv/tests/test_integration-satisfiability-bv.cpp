@@ -27,16 +27,15 @@ TEST_SUITE("quantified bitvector continuations") {
 			CHECK( sat.value() == !later );
 		}
 	}
-	TEST_CASE("a fixpoint implication checks all assignments of its state") {
+	TEST_CASE("an implication checks all assignments of its state") {
 		tref a = parse_wff_or_fail(
 			"ex x:bv[2] (x = o1[0]:bv[2] && x < { 2 }:bv[2])");
 		tref b = parse_wff_or_fail("o1[0]:bv[2] = { 0 }:bv[2]");
-		result<bool> r;
-		bool undecided = false;
-		CHECK_FALSE( fixpoint_implies<node_t>(r, a, b, &undecided) );
-		CHECK( fixpoint_implies<node_t>(r, b, a, &undecided) );
-		CHECK_FALSE( undecided );
-		CHECK_FALSE( r.has_error() );
+		auto forth = is_nso_impl<node_t>(a, b), back = is_nso_impl<node_t>(b, a);
+		REQUIRE( forth.has_value() );
+		REQUIRE( back.has_value() );
+		CHECK_FALSE( forth.value() );
+		CHECK( back.value() );
 	}
 }
 

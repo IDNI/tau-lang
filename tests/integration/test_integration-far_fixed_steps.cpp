@@ -361,7 +361,7 @@ TEST_SUITE("the way that decides a clause") {
 			CAPTURE(q.text);
 			tref fm = spec_or_fail(q.text);
 			const size_t before = clause_verdict_route_asked;
-			auto v = transform_to_execution<node_t>(fm, 0, false, true);
+			auto v = transform_to_execution<node_t>(fm);
 			REQUIRE( v.has_value() );
 			CHECK( tau::get(v.value()).equals_F() == !q.sat );
 			CHECK( clause_verdict_route_asked > before );
@@ -381,7 +381,7 @@ TEST_SUITE("the way that decides a clause") {
 		// A constant input prevents a difference. On a trace we can
 		// choose different values at 0 and 100000 instead.
 		tref fm = spec_or_fail("sometimes i1[t]:sbf != i1[100000]:sbf.");
-		auto v = transform_to_execution<node_t>(fm, 0, false, true);
+		auto v = transform_to_execution<node_t>(fm);
 		REQUIRE( v.has_value() );
 		CHECK( tau::get(v.value()).equals_F() );
 		auto trace = trace_check_sat<node_t>(fm);
@@ -391,7 +391,7 @@ TEST_SUITE("the way that decides a clause") {
 		// The output can meet the fixed alternative on its own.
 		tref either = spec_or_fail("sometimes (o1[0]:sbf != o1[100000]:sbf "
 			"|| i1[t]:sbf != i1[100000]:sbf).");
-		auto met = transform_to_execution<node_t>(either, 0, false, true);
+		auto met = transform_to_execution<node_t>(either);
 		REQUIRE( met.has_value() );
 		CHECK_FALSE( tau::get(met.value()).equals_F() );
 	}

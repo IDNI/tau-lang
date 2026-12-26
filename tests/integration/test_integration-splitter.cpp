@@ -508,7 +508,7 @@ TEST_SUITE("Tau_splitter_temporal (SO-15)") {
 	// always-freedom); for temporal results the splitter property is
 	// checked directly: satisfiable and strictly below the original.
 	TEST_CASE("always-wrapped clause yields a temporal splitter") {
-		const char* sample = "always o1[t]x = 0.";
+		const char* sample = "always o1[t] <:x> = 0.";
 		auto [fm, s] = get_nso_rr_tau_splitter(sample,
 			splitter_type::upper);
 		REQUIRE( fm != nullptr );
@@ -519,7 +519,7 @@ TEST_SUITE("Tau_splitter_temporal (SO-15)") {
 
 	TEST_CASE("always && sometimes clause yields a temporal splitter") {
 		const char* sample =
-			"(always o1[t]x = 0) && (sometimes o1[t] != 0).";
+			"(always o1[t] <:x> = 0) && (sometimes o1[t] != 0).";
 		auto [fm, s] = get_nso_rr_tau_splitter(sample,
 			splitter_type::upper);
 		REQUIRE( fm != nullptr );

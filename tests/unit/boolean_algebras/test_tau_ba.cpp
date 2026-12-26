@@ -172,22 +172,15 @@ TEST_CASE("bool != tau_ba: true != F") {
 // A constant that carries recurrence relations is decided through
 // the uncached branch of cached_tau_ba_predicate (its key would be the
 // main formula alone, which does not identify the constant).
-// The fixpoint search of this element needs a second step, and with a time
-// budget spent it stops there, so is_zero() fails. The direct fixpoint route
-// decides the element without that search, so it is off.
-struct undecided_zero {
-	option_text_guard route{ "ltl-fixpoint-route", "false" };
-	time_budget_handled scope;
-	undecided_zero() { note_time_budget_exhausted("test budget"); }
-	test_ba element() const {
-		return from_spec("always (o1[t]:sbf = o1[t-1]:sbf'"
-			" && o2[t]:sbf = o1[t-2]:sbf).");
-	}
-};
+// To decide this element takes a step past the last time point, so is_zero()
+// fails.
+static test_ba undecided_zero() {
+	return from_spec("always o1[t+1073741823]:sbf"
+		" = (o1[t]:sbf ^ o1[1073741823]:sbf).");
+}
 
 TEST_CASE("an undecided element equals neither truth value") {
-	undecided_zero budget;
-	const test_ba x = budget.element();
+	const test_ba x = undecided_zero();
 	REQUIRE(x.is_zero().has_error());
 	CHECK_FALSE(x == false);
 	CHECK_FALSE(false == x);
@@ -198,10 +191,9 @@ TEST_CASE("an undecided element equals neither truth value") {
 }
 
 TEST_CASE("a tree of an undecided constant reports the failed decision") {
-	undecided_zero budget;
 	// built raw: the constant hook is not what this case is about
 	tref leaf = tau::get_ba_constant(
-		typename tau::constant(budget.element()), tau_type<node_t>());
+		typename tau::constant(undecided_zero()), tau_type<node_t>());
 	const auto& t = tau::get(tau::get_raw(node_t(tau::bf), &leaf, 1));
 	CHECK(decide_zero(t).has_error());
 	CHECK_FALSE(is_zero(t));

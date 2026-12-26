@@ -659,7 +659,7 @@ TEST_SUITE("AreNsoEquivalentAndIsNsoImpl") {
 	// GitHub #82: the implication used to be closed over every free
 	// variable and normalized in one piece, so an antecedent/consequent
 	// pair whose atoms fall into many variable-disjoint components (the
-	// shape find_fixpoint_phi produces for a spec accumulating N clauses)
+	// shape of the steps of a spec accumulating N clauses)
 	// paid for one N-component Boole decomposition per check. It is now
 	// decided per consequent conjunct against the antecedent conjuncts
 	// its variables connect to. These pin the exactness of that split.

@@ -2128,9 +2128,7 @@ TEST_SUITE("LTL nontrivial oracle: inputs + outputs + lookback") {
 //
 // When a user writes G(phi_A) && G(phi_B) with both operands of the same BA
 // type, normalize_with_temp_simp must merge them into G(phi_A && phi_B) before
-// the safety pipeline sees them.  Without the merge the code crashes with
-// std::bad_optional_access because always_to_unbounded_continuation asserts
-// there is at most one wff_always node in the formula.
+// the safety pipeline sees them.
 
 TEST_SUITE("G(A) && G(B) same-type merging") {
 

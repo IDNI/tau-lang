@@ -55,7 +55,7 @@ std::string subset_sum(size_t k, const std::string& quantifier, unsigned target)
 TEST_SUITE("quantifier-free bitvector decision") {
 
 	// The existential closure of a trace check over bitvector streams, as
-	// `is_run_satisfiable` builds it: cvc5's quantified logic takes about a
+	// `is_run_satisfiable_by_steps` builds it: cvc5's quantified logic takes about a
 	// second on it, so the bitvector decision must take the quantifier-free path.
 	TEST_CASE("on by default: a wide existential closure is decided quantifier-free") {
 		CHECK(bv_quantifier_free_decision);
