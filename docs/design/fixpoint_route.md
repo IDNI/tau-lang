@@ -41,6 +41,9 @@ always (r -> sometimes g)         recurrence (no request r is waiting for a g)
 The reduction numbers these formulas separately. A connective keeps its sorted
 operands together so deciding a literal at a vertex takes one pass over them.
 Only the temporal reduction needs the implication checks between operands.
+A letter keeps its shortest spelling as a tree of numbered connectives.
+The same evaluator reads that spelling as a formula or as a letter with
+the clock set.
 
 **2. What a past formula remembers is one flag for each `since`.** `once` and
 `historically` are kinds of `since`. The flag is the usual one,

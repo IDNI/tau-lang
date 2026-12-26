@@ -23,16 +23,6 @@ namespace idni::tau_lang {
 
 namespace fixpoint_route_detail {
 
-template <NodeType node>
-bool has_temporal_operator(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([](tref x) {
-		return is_temporal_quantifier<node>(x)
-			|| tau::get(x).is(tau::wff_once)
-			|| tau::get(x).is(tau::wff_historically);
-	}) != nullptr;
-}
-
 // Fold an n-ary connective in written order, both for letters and for
 // formulas. The other connectives take their operands in that same order.
 inline int number_connective(size_t nt, size_t count, auto& algebra, auto of) {
@@ -66,12 +56,11 @@ class letters {
 	static constexpr uint32_t most_copies = 1 << 10;
 	subtree_map<node, uint32_t> places_;
 	std::vector<uint32_t> copies_;
-	enum class connective { none, neg, conj, disj, equiv };
 	// a letter as a connective of letters written smaller, or as `f`; `f`
 	// is built when it is asked for. One with the clock has no formula, and
 	// is written with it only while no other spelling is known.
 	struct spelling {
-		connective k = connective::none;
+		tau_parser::nonterminal k{};
 		int a = 0, b = 0;
 		size_t size = SIZE_MAX;
 		tref f = nullptr;
@@ -96,10 +85,10 @@ class letters {
 				spelled_[l] = s;
 		return l;
 	}
-	int spell(data_bdd::id n, connective k, int a, int b = 0) {
+	int spell(data_bdd::id n, tau_parser::nonterminal k, int a, int b = 0) {
 		constexpr size_t most = SIZE_MAX / 4;
 		return spell(n, { k, a, b, std::min(most, spelled_[a].size
-			+ (k == connective::neg ? 0 : spelled_[b].size) + 1),
+			+ (k == tau::wff_neg ? 0 : spelled_[b].size) + 1),
 			nullptr, spelled_[a].clock || spelled_[b].clock });
 	}
 	// @p f read as late as can be: the same for its copies at other steps
@@ -124,12 +113,15 @@ class letters {
 		return static_cast<uint32_t>(copies_.size() - 1);
 	}
 	// The place of the predicate @p f, its negation, and their copies.
-	uint32_t place(tref f) {
-		tref k = at_its_latest(f);
-		if (auto it = places_.find(k); it != places_.end()) return it->second;
-		auto no = places_.find(at_its_latest(tau::build_wff_neg(f)));
-		return places_.emplace(k, no != places_.end() ? no->second
-			: new_place()).first->second;
+	static uint32_t place(tref f, subtree_map<node, uint32_t>& places,
+		auto fresh, bool remember_alias = false)
+	{
+		const tref k = at_its_latest(f);
+		if (auto it = places.find(k); it != places.end()) return it->second;
+		auto no = places.find(at_its_latest(tau::build_wff_neg(f)));
+		if (no != places.end() && !remember_alias) return no->second;
+		return places.emplace(k, no != places.end() ? no->second : fresh())
+			.first->second;
 	}
 	uint32_t new_variable(uint32_t at) {
 		if (copies_[at] == most_copies) at = new_place();
@@ -142,7 +134,8 @@ class letters {
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
-		const uint32_t v = new_variable(place(f));
+		const uint32_t v = new_variable(place(f, places_,
+			[&] { return new_place(); }, true));
 		read_.push_back(f);
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
@@ -218,16 +211,12 @@ class letters {
 			if (operands.empty()) {}
 			else if (t.is(tau::constraint)) waiting.push_back(f);
 			else if (!std::ranges::all_of(operands, is<node, tau::wff>)) {
-				auto it = place_of.find(at_its_latest(f));
-				if (it == place_of.end()) it = place_of.find(
-					at_its_latest(tau::build_wff_neg(f)));
-				if (it == place_of.end()) {
-					it = place_of.emplace(at_its_latest(f),
-						static_cast<uint32_t>(read.size())).first;
+				const auto i = place(f, place_of, [&] {
 					read.emplace_back();
-				}
-				all.insert(it->second);
-				trefs& here = read[it->second];
+					return static_cast<uint32_t>(read.size() - 1);
+				});
+				all.insert(i);
+				trefs& here = read[i];
 				waiting.push_back(f);
 				here.insert(here.end(), waiting.begin(), waiting.end());
 				waiting.clear();
@@ -289,25 +278,26 @@ public:
 	tref formula(int l) {
 		if (spelled_[l].f) return spelled_[l].f;
 		const spelling s = spelled_[l];
-		tref a = formula(s.a);
-		tref f = s.k == connective::neg ? tau::build_wff_neg(a)
-			: s.k == connective::conj ? tau::build_wff_and(a, formula(s.b))
-			: s.k == connective::disj ? tau::build_wff_or(a, formula(s.b))
-			: tau::build_wff_equiv(a, formula(s.b));
+		struct written : formula_algebra<node> {
+			static tref neg(tref x) { return tau::build_wff_neg(x); }
+			static tref iff(tref x, tref y) { return tau::build_wff_equiv(x, y); }
+		};
+		const tref f = connective_value(s.k, written{},
+			[&](size_t i) { return formula(i ? s.b : s.a); });
 		return spelled_[l].f = f;
 	}
 
 	int neg(int a) {
-		return spell(functions_.neg(id(a)), connective::neg, a);
+		return spell(functions_.neg(id(a)), tau::wff_neg, a);
 	}
 	int conj(int a, int b) {
-		return spell(functions_.conj(id(a), id(b)), connective::conj, a, b);
+		return spell(functions_.conj(id(a), id(b)), tau::wff_and, a, b);
 	}
 	int disj(int a, int b) {
-		return spell(functions_.disj(id(a), id(b)), connective::disj, a, b);
+		return spell(functions_.disj(id(a), id(b)), tau::wff_or, a, b);
 	}
 	int iff(int a, int b) {
-		return spell(functions_.iff(id(a), id(b)), connective::equiv, a, b);
+		return spell(functions_.iff(id(a), id(b)), tau::wff_equiv, a, b);
 	}
 	int changes(int l, std::set<int>& at, bool fixed) {
 		tref f = formula(l);
@@ -337,11 +327,8 @@ public:
 		if (auto it = clocked_.find({ l, last }); it != clocked_.end())
 			return it->second;
 		const spelling s = spelled_[l];
-		const int a = clocked(s.a, last);
-		const int x = s.k == connective::neg ? neg(a)
-			: s.k == connective::conj ? conj(a, clocked(s.b, last))
-			: s.k == connective::disj ? disj(a, clocked(s.b, last))
-			: iff(a, clocked(s.b, last));
+		const int x = connective_value(s.k, *this,
+			[&](size_t i) { return clocked(i ? s.b : s.a, last); });
 		return clocked_[{ l, last }] = x;
 	}
 	// bit i of a game that remembers what is asked in bits, @p back steps
@@ -566,7 +553,7 @@ class lowering {
 	const bool hooks_ = tau::use_hooks;
 
 	int lower_new(tref n) {
-		const bool temporal = has_temporal_operator<node>(n);
+		const bool temporal = zero_has_temporal<node>(n);
 		bool over_fixed = false;
 		if (!temporal && !played_.empty())
 			n = rewriter::replace<node>(n, played_);
@@ -691,19 +678,13 @@ void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
 	letters<node>& l, const std::map<int, int>& bits)
 {
 	using tau = tree<node>;
-	auto streams = [](tref f) {
-		std::set<std::string> names;
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-			names.insert(get_var_name<node>(v));
-		return names;
-	};
 	// what sets each bit: the streams, through other bits too, those it
 	// reads itself, and the bits it reads
 	struct set_by { std::set<std::string> through, own, bits; };
 	std::map<std::string, set_by> waiting;
 	for (const auto& [i, set] : bits) {
-		const std::string bit = *streams(l.bit(i, 0)).begin();
-		for (const auto& name : streams(l.formula(set)))
+		const std::string bit = *atom_io_var_names<node>(l.bit(i, 0)).begin();
+		for (const auto& name : atom_io_var_names<node>(l.formula(set)))
 			(is_remembered_bit_name(name) ? waiting[bit].bits
 				: waiting[bit].own).insert(name);
 		waiting[bit].through = waiting[bit].own;
@@ -737,7 +718,7 @@ void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
 				!is_remembered_bit_name(name)) put(name);
 	auto last = [&](tref f) -> size_t {
 		size_t at = 0;
-		for (const auto& name : streams(f))
+		for (const auto& name : atom_io_var_names<node>(f))
 			if (auto it = place.find(name); it != place.end())
 				at = std::max(at, it->second + 1);
 			else return SIZE_MAX;
@@ -937,7 +918,7 @@ class dominated_number {
 		if (auto it = done_.find({ n, grows }); it != done_.end())
 			return it->second;
 		tref out = n;
-		if (!has_temporal_operator<node>(n)) out = by(n, grows);
+		if (!zero_has_temporal<node>(n)) out = by(n, grows);
 		else {
 			const auto& t = tau::get(n)[0];
 			trefs of;
@@ -969,7 +950,7 @@ class dominated_number {
 		for (tref c : all) {
 			const auto& t = tau::get(c);
 			if (t.child_is(tau::wff_always)
-				&& !has_temporal_operator<node>(t[0].first()))
+				&& !zero_has_temporal<node>(t[0].first()))
 					bodies.push_back(t[0].first());
 			else out.push_back(c);
 		}
@@ -988,7 +969,7 @@ class dominated_number {
 		trefs conjuncts, own;
 		conjuncts_of(scope, conjuncts);
 		for (tref c : conjuncts) if (reads_it(c)
-			&& !has_temporal_operator<node>(c) && !tau::get(c).find_top(
+			&& !zero_has_temporal<node>(c) && !tau::get(c).find_top(
 				[](tref x) { return is_child<node, tau::io_var>(x)
 					|| tau::get(x).is(tau::constraint); }))
 						own.push_back(c);
@@ -1111,7 +1092,7 @@ result<readable_formula> readable(tref fm, int_t start_time, bool finite,
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
-	if (!has_temporal_operator<node>(fm)) {
+	if (!zero_has_temporal<node>(fm)) {
 		// the algebra decides whether a constant of type tau is 0 or
 		// equal to another, the pipeline what stands beside it
 		if (finite && tau::get(fm).find_top([](tref n) {
@@ -1513,7 +1494,7 @@ class closed_question {
 	// anything else.
 	tref somewhere(tref n, const trefs& late) const {
 		const auto& t = tau::get(n);
-		if (!has_temporal_operator<node>(n))
+		if (!zero_has_temporal<node>(n))
 			return reads(n).empty() && !timed(n) ? n : nullptr;
 		if (t.child_is(tau::wff_parenthesis)) return somewhere(t[0].first(), late);
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
@@ -1540,7 +1521,7 @@ class closed_question {
 		asked = constraints_at<node>(asked, late_);
 		// `sometimes (sometimes A && [t >= 2])` is `sometimes A`: each of these holds
 		// late where it holds at all
-		if (has_temporal_operator<node>(asked)) return somewhere(asked, late);
+		if (zero_has_temporal<node>(asked)) return somewhere(asked, late);
 		const auto [lags, fixed] = steps_of(asked);
 		if (fixed) return nullptr;
 		trefs window{ asked };
@@ -1576,10 +1557,10 @@ class closed_question {
 		if (t.child_is(tau::wff_and)) return std::ranges::all_of(
 			t[0].get_children(), [&](tref c) { return sort(c); });
 		const bool always = t.child_is(tau::wff_always);
-		if (always || !has_temporal_operator<node>(n)) {
+		if (always || !zero_has_temporal<node>(n)) {
 			const tref body = always ? t[0].first() : n;
 			// a time constraint alone is asked at the first step
-			if (has_temporal_operator<node>(body)
+			if (zero_has_temporal<node>(body)
 				|| (!always && timed(body))) return false;
 			trefs of;
 			conjuncts_under_time<node>(body, {}, of);
@@ -1641,7 +1622,7 @@ class closed_question {
 			}
 			return tau::build_wff_or(of);
 		}
-		if (t.child_is(tau::wff_ex) && has_temporal_operator<node>(n)) {
+		if (t.child_is(tau::wff_ex) && zero_has_temporal<node>(n)) {
 			const tref body = of_normal_form(t[0].second(), late, ids,
 				exact);
 			return body ? tau::build_wff_ex(t[0].first(), body) : nullptr;
@@ -1750,7 +1731,7 @@ tref each_step_alone(tref fm) {
 			for (tref c : t[0].get_children()) todo.push_back(c);
 		// one read is one tree, as a binder takes it
 		else if (t.child_is(tau::wff_always)
-			&& !has_temporal_operator<node>(t[0].first()))
+			&& !zero_has_temporal<node>(t[0].first()))
 				rules.push_back(shift_io_vars<node>(t[0].first(), 0));
 		else return nullptr;
 	}
