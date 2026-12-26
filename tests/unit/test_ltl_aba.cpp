@@ -5080,24 +5080,32 @@ TEST_SUITE("Data game strategy") {
 		REQUIRE(full.has_value());
 		REQUIRE(data != nullptr);
 		REQUIRE(data->view != nullptr);
-		const auto first = data->reads(data->opening());
-		CHECK(first.contains("i1"));
-		CHECK(first.contains("i2"));
+		const auto& view = *data->view;
+		const auto atoms = ap_atoms(view.aut.aps, view.atoms);
 		bool without_i1 = false;
-		for (size_t q = 0; q < data->machine.size(); ++q) {
-			bool reads_i1 = false;
-			for (const auto& e : data->machine[q])
-				for (auto [a, _] : e.guard)
-					reads_i1 = reads_i1 || tau::get(data->view->atoms[a]
-						.first).to_str().find("i1") != std::string::npos;
-			without_i1 = without_i1 || !reads_i1;
+		for (size_t q = 0; q < view.aut.edges.size(); ++q) {
+			std::set<std::string> read;
+			for (const auto& e : view.aut.edges[q]) {
+				auto label = hoa_label::read(e.guard_label);
+				REQUIRE(label.has_value());
+				for (const auto& n : label->nodes) if (n.k == hoa_label::kind::ap) {
+					REQUIRE(atoms.at(n.ap) != nullptr);
+					for (tref x : tau::get(atoms[n.ap]).select_top(is_child<node_t, tau::io_var>))
+						read.insert(get_var_name<node_t>(x));
+				}
+			}
+			if (q == view.aut.initial_state) {
+				CHECK(read.contains("i1"));
+				CHECK(read.contains("i2"));
+			}
+			without_i1 = without_i1 || !read.contains("i1");
 		}
 		CHECK(without_i1);
-		// and so does a play of the moves without the view
+		// The play of the moves must ask for the same inputs.
 		size_t bv1 = 0;
 		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
 		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
-		auto at = data->opening(true);
+		auto at = data->opening();
 		CHECK(data->reads(at) == std::set<std::string>{ "i1", "i2" });
 		auto out = data->step(at,
 			[&](const std::string&, size_t, bool, int_t) { return one->get(); },
@@ -5120,7 +5128,7 @@ TEST_SUITE("Data game strategy") {
 		size_t bv1 = 0;
 		for (const auto& s : data->streams) if (s.name == "o1") bv1 = s.tid;
 		const htref one = tau::geth(build_bf_t_type<node_t>(bv1));
-		auto at = data->opening(true);
+		auto at = data->opening();
 		std::map<int_t, bool> asked;
 		for (int_t t = 0; t < 4; ++t) {
 			asked[t] = data->reads(at).contains("i1");
@@ -5207,7 +5215,7 @@ TEST_SUITE("Data game strategy") {
 		// fewer edges than values of i1: the guards split only the bits
 		// that decide i1 > 100
 		size_t edges = 0;
-		for (const auto& es : data->machine) edges += es.size();
+		for (const auto& es : data->view->aut.edges) edges += es.size();
 		CHECK(edges < 256);
 	}
 

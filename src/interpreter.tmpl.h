@@ -4044,7 +4044,7 @@ struct data_game_step_provider : step_provider<node> {
 	// The start of a play. It chooses among the moves: the Mealy view of a
 	// strategy, which has one for each case, is there to be shown and written out.
 	typename data_game_strategy<node>::place opening() const {
-		return strategy->opening(true); }
+		return strategy->opening(); }
 
 	std::shared_ptr<step_provider<node>> clone() const override {
 		return std::make_shared<data_game_step_provider>(*this);

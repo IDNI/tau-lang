@@ -320,8 +320,9 @@ no distance, a program does. Whoever changes the solver should run
 the strategy has chosen, since by then every output has one value. So the step of a strategy
 takes the preferred values one after the other and keeps each with which a winning move is
 left (`data_game_strategy::step`). The moves are those that come nearer to the goal, so no
-preference puts a goal off for ever. A Mealy machine has one move for each case and nothing to
-choose from: there a preference reaches only what the case leaves open.
+preference puts a goal off for ever. The interpreter plays these moves even when the
+strategy has a Mealy view. The view gives one move per case for display, export and
+compilation. A compiled program plays its own table.
 
 **A step asks only for the inputs that something reads.** An input is asked for at a step
 where a label or a move depends on it, or where a vertex that the play can come to reads it

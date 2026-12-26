@@ -4794,10 +4794,8 @@ tref point_as_constant(size_t tid, tref x) {
 // of that vertex's moves, and follows the edge those outputs take. The
 // values of the steps before step 0 are the strategy's own, and the outputs
 // are chosen so that the initial vertex is won, which the system can do
-// whatever the inputs of those steps are. Without a view every such input is
-// 0 (input_before_start); the Mealy view (play) takes them from a solution of
-// its history, which for a class-coded input states only its class, so
-// there an input before step 0 is some value of the start's code.
+// whatever the inputs of those steps are. Unless start_from supplies
+// them, the inputs before step 0 take their zero (input_before_start).
 template <NodeType node>
 struct data_game_strategy {
 	using tau = tree<node>;
@@ -4869,17 +4867,8 @@ struct data_game_strategy {
 	// Reports of the checks that answer through a value; merged by the caller.
 	report rep;
 
-	// The Mealy view (code_strategy::build_mealy), which `step` then
-	// plays: a machine over the atoms of the view, each edge a guard on
-	// the atoms of the inputs, the atoms the outputs meet and the next
-	// state; null when no view was built.
-	struct mealy_edge {
-		std::vector<std::pair<size_t, int8_t>> guard;
-		std::vector<size_t> out;
-		size_t dst = 0;
-	};
+	// The Mealy view, when built for display or export.
 	std::shared_ptr<ltl_aba_solution<node>> view;
-	std::vector<std::vector<mealy_edge>> machine;
 	// The strategy is the machine of the view itself: vertex q, where a step
 	// starts, is its state q (strategy_of_machine).
 	bool vertex_is_state = false;
@@ -4894,8 +4883,6 @@ struct data_game_strategy {
 		size_t played = 0; // the steps played
 		// whether the values before the first step are known
 		bool ready = false;
-		// of the Mealy view, where the play goes by it
-		std::optional<size_t> state;
 		// before[s][k-1]: the value of stream s at step -k
 		std::vector<std::vector<htref>> before;
 		// kept[s][k-1]: the value of a stream of its own k steps back
@@ -4905,13 +4892,9 @@ struct data_game_strategy {
 	};
 
 	// Where a play starts: at the initial vertex, from the values start_from
-	// was given, or, without them, from values the first step chooses. It goes
-	// by the Mealy view, when there is one and not @p by_moves: the view has one
-	// move for each case, so a play with wishes chooses among the moves.
-	place opening(bool by_moves = false) const {
+	// was given, or, without them, from values the first step chooses.
+	place opening() const {
 		return { init, 0, before_given.has_value(),
-			!by_moves && !machine.empty()
-				? std::optional(view->aut.initial_state) : std::nullopt,
 			before_given.value_or(std::vector<std::vector<htref>>{}), {}, {} };
 	}
 
@@ -4954,10 +4937,9 @@ struct data_game_strategy {
 		return p.before[s][k - 1]->get();
 	}
 
-	// The name of the place that a play stands at, 0 at the start: a state of the
-	// Mealy view where the play goes by it, else a vertex of the game.
+	// Preserve the numbers of machine states. Other games start at 0.
 	size_t state(const place& p) const {
-		return p.state ? *p.state : vertex_is_state ? p.at
+		return vertex_is_state ? p.at
 			: p.at == init ? 0 : p.at + (p.at < init);
 	}
 
@@ -4967,34 +4949,16 @@ struct data_game_strategy {
 	std::set<std::string> reads(const place& p, const value_fn& get = {},
 		int_t t = 0)
 	{
-		using tau = tree<node>;
 		std::set<std::string> names;
-		if (!p.state) {
-			window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
-			if (get) for (size_t s = 0; s < streams.size(); ++s)
-				for (size_t k = 1; k <= depth; ++k)
-					w[s][k] = value_at(p, get, s, k, t);
-			const auto asked = inputs_asked(p, [&](size_t i) {
-				return get ? reads_now(i, w)
-					: std::vector<bool>(streams.size(), true); });
-			for (size_t s = 0; s < streams.size(); ++s)
-				if (asked[s]) names.insert(streams[s].name);
-			return names;
-		}
-		// many edges read few atoms
-		std::vector<bool> read(view->atoms.size());
-		for (const auto& e : machine[*p.state]) {
-			for (auto [a, _] : e.guard) read[a] = true;
-			for (size_t a : e.out) read[a] = true;
-		}
-		for (size_t a = 0; a < read.size(); ++a) if (read[a])
-			for (tref x : tau::get(view->atoms[a].first).select_top(
-				is_child<node, tau::io_var>))
-				if (get_io_var_shift<node>(x) == 0) {
-					auto it = index.find(get_var_name<node>(x));
-					if (it != index.end() && streams[it->second].input)
-						names.insert(it->first);
-				}
+		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
+		if (get) for (size_t s = 0; s < streams.size(); ++s)
+			for (size_t k = 1; k <= depth; ++k)
+				w[s][k] = value_at(p, get, s, k, t);
+		const auto asked = inputs_asked(p, [&](size_t i) {
+			return get ? reads_now(i, w)
+				: std::vector<bool>(streams.size(), true); });
+		for (size_t s = 0; s < streams.size(); ++s)
+			if (asked[s]) names.insert(streams[s].name);
 		return names;
 	}
 
@@ -5002,7 +4966,7 @@ struct data_game_strategy {
 	// played from `p`, which moves on. After an error `p` can be anywhere
 	// between: the player goes back to a copy. `wishes` are values for
 	// outputs of the step: each is taken where a move is left with it and
-	// with those before it. A play by the Mealy view takes none (opening).
+	// with those before it.
 	result<values> step(place& p, const value_fn& get, int_t t,
 		const solver_fn& solve,
 		const std::vector<std::pair<std::string, tref>>& wishes = {})
@@ -5010,7 +4974,6 @@ struct data_game_strategy {
 		// The game's atoms already have their widths. Keep them through
 		// the choice of each value and the check of the resulting move.
 		[[maybe_unused]] pack_own_width_scopes<node> widths;
-		if (p.state) return play(p, get, t, solve);
 		result<values> r;
 		TAU_TRY(window w, known_at(p, get, t, solve));
 		TAU_TRY_VOID(take_inputs(p, w));
@@ -5288,134 +5251,6 @@ protected:
 		return x;
 	}
 
-	// One step of the Mealy view: the values before step 0 solve the
-	// view's history, the first edge whose guard the inputs meet gives
-	// the atoms the outputs are solved for.
-	result<values> play(place& p, const value_fn& get, int_t t,
-		const solver_fn& solve)
-	{
-		using tau = tree<node>;
-		result<values> r;
-		auto& before = p.before;
-		if (!p.ready) {
-			before.assign(streams.size(), {});
-			for (size_t s = 0; s < streams.size(); ++s)
-				for (size_t k = 1; k <= depth; ++k)
-					before[s].push_back(tau::geth(
-						build_bf_f_type<node>(streams[s].tid)));
-			if (!view->history.empty()) {
-				TAU_TRY(auto sol, solve(tau::build_wff_and(view->history), 0));
-				if (!sol) return r.with_error(code::internal_error,
-					"the data game strategy found no values before "
-					"step 0");
-				for (size_t s = 0; s < streams.size(); ++s)
-					for (size_t k = 1; k <= depth; ++k) {
-						const auto& x = streams[s];
-						tref key = x.input ? build_in_var_at_n<node>(
-							x.name, -(int_t)k, x.tid)
-							: build_out_var_at_n<node>(x.name,
-								-(int_t)k, x.tid);
-						if (auto it = sol->find(key); it != sol->end())
-							before[s][k - 1] = tau::geth(it->second);
-					}
-			}
-			p.state = view->aut.initial_state;
-			p.ready = true;
-		}
-		// an atom with every value of the window in place, the outputs of
-		// step t left as the variables of that step
-		std::string missing;
-		auto ground = [&](tref f) -> tref {
-			subtree_map<node, tref> m;
-			for (tref x : tau::get(f).select_top(
-				is_child<node, tau::io_var>))
-			{
-				const size_t s = index.at(get_var_name<node>(x));
-				const auto& st = streams[s];
-				const int_t time = t - get_io_var_shift<node>(x);
-				tref val = time < 0 ? before[s][(size_t)(-time - 1)]->get()
-					: time == t && !st.input ? build_out_var_at_n<node>(
-						st.name, t, st.tid)
-					: get(st.name, st.tid, st.input, time);
-				if (!val) { missing = st.name; return nullptr; }
-				m.emplace(x, tau::trim(val));
-			}
-			return rewriter::replace<node>(f, m);
-		};
-		std::map<size_t, bool> truth;
-		for (const auto& e : machine[*p.state]) {
-			bool holds = true;
-			for (auto [a, sign] : e.guard) {
-				auto it = truth.find(a);
-				if (it == truth.end()) {
-					tref g = ground(view->atoms[a].first);
-					if (!g) return r.with_error(code::internal_error,
-						"the data game strategy reads the unknown value "
-						"of " + missing);
-					auto n = normalize_non_temp<node>(g);
-					if (!n.has_value() || !n.value()
-						|| (!tau::get(n.value()).equals_T()
-						&& !tau::get(n.value()).equals_F()))
-					{
-						r.merge(std::move(n));
-						return r.with_error(code::solver_error,
-							"the data game strategy cannot compare "
-							"the values");
-					}
-					bool is_t = tau::get(n.value()).equals_T();
-					r.append(std::move(n).report());
-					it = truth.emplace(a, is_t).first;
-				}
-				if (it->second != (sign > 0)) { holds = false; break; }
-			}
-			if (!holds) continue;
-			values out;
-			trefs parts;
-			if (!e.out.empty()) {
-				for (size_t a : e.out) {
-					tref g = ground(view->atoms[a].first);
-					if (!g) return r.with_error(code::internal_error,
-						"the data game strategy reads the unknown value "
-						"of " + missing);
-					parts.push_back(g);
-				}
-				TAU_TRY(auto sol, solve(tau::build_wff_and(parts), t));
-				if (!sol) return r.with_error(code::internal_error,
-					"the data game strategy has no outputs in its move");
-				out = std::move(*sol);
-			}
-			bool filled = false;
-			for (size_t s = 0; s < streams.size(); ++s)
-				if (!streams[s].input) {
-					tref key = build_out_var_at_n<node>(streams[s].name, t,
-						streams[s].tid);
-					if (!out.contains(key)) {
-						out.emplace(key,
-							free_output_value<node>(streams[s].tid));
-						filled = true;
-					}
-				}
-			// the value an output the solution leaves free takes must
-			// keep the atoms of the move, as the solved values do
-			if (filled && !parts.empty()) {
-				auto n = normalize_non_temp<node>(rewriter::replace<node>(
-					tau::build_wff_and(parts), out));
-				const bool kept = n.has_value() && n.value()
-					&& tau::get(n.value()).equals_T();
-				if (!kept) {
-					r.merge(std::move(n));
-					return r.with_error(code::internal_error,
-						"the data game strategy gives an output its "
-						"move leaves free a value the move excludes");
-				}
-				r.append(std::move(n).report());
-			}
-			p.state = e.dst;
-			return r.with_value(std::move(out));
-		}
-		return r.with_error(code::internal_error,
-			"the data game strategy has no edge for the inputs");
-	}
 	// whether the initial vertex is won from the values of `w` before the
 	// first step
 	virtual result<std::optional<bool>> won_from(const window& w) = 0;
@@ -5923,7 +5758,6 @@ protected:
 		result<bool> r;
 		if (!this->view) return r.with_value(true);
 		this->view = nullptr;
-		this->machine.clear();
 		TAU_TRY(auto bits, encode(values_read(win, anywhere), true));
 		if (bits) {
 			for (auto& b : *bits) if (b < 0) b = 0;
@@ -7821,7 +7655,12 @@ struct code_strategy<node>::mealy_builder {
 		return block;
 	}
 
-	using medges = std::vector<typename base::mealy_edge>;
+	struct mealy_edge {
+		std::vector<std::pair<size_t, int8_t>> guard;
+		std::vector<size_t> out;
+		size_t dst = 0;
+	};
+	using medges = std::vector<mealy_edge>;
 	// Whether atom `a` reads the current value of input `s`.
 	bool reads_input(size_t a, size_t s) {
 		const auto& [eq, kind, s1, s2, k2, val] = atom_key[a];
@@ -7855,7 +7694,7 @@ struct code_strategy<node>::mealy_builder {
 			medges split;
 			for (const auto& e : machine[q])
 				for (size_t i = 0; i <= unread.size(); ++i) {
-					typename base::mealy_edge m = e;
+					auto m = e;
 					for (size_t j = 0; j < i; ++j)
 						m.guard.emplace_back(unread[j], int8_t{ -1 });
 					if (i < unread.size())
@@ -7976,13 +7815,12 @@ struct code_strategy<node>::mealy_builder {
 		write_automaton(sol, machine);
 		if (!write_history(sol)) return false;
 		game.view = std::move(view);
-		game.machine = std::move(machine);
 		return true;
 	}
 };
 
-// Makes `view` and `machine`, from the codes `from` before step 0 where they are
-// given. False, with both left as they were, when the machine needs more than
+// Makes the view from the codes before step 0 when given. Leaves it
+// unchanged when the machine needs more than
 // `max_states`, `max_edges` or the room of the table, or when a case has no one
 // move that plays it.
 template <NodeType node>
