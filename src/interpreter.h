@@ -1748,8 +1748,8 @@ public:
 		return std::max(highest_initial_pos, first_steps_until_); }
 
 	/// @brief Return `true` if @p var is an internal output a host never
-	/// sees: an auxiliary LTL state bit, a program-set stream, a clause warm-up or
-	/// an `_e`/`_f` output. Input variables are never excluded.
+	/// sees: an auxiliary LTL state bit, a program-set stream or an
+	/// `_e`/`_f` output. Input variables are never excluded.
 	static bool is_excluded_output(tref var);
 
 	/// @brief Return `true` if write() puts the output keyed by @p key on
@@ -2057,9 +2057,9 @@ private:
 
 	/// @brief The running spec (the one the players hold) is revised by
 	/// @p update, and the data game is solved again for the revised spec,
-	/// from the values of the steps already played when its game without
-	/// warm-up is won from them. A stream the run never had takes 0 there,
-	/// which no comparison of the update depends on (decide_missing_reads_).
+	/// from the values of the steps already played. A stream the run never had
+	/// takes 0 there, which no comparison of the update depends on
+	/// (decide_missing_reads_).
 	/// The update reads the run before this step in its past operators,
 	/// and a running part the run since it started (read_history); when
 	/// one reads a step the run no longer keeps, no update is performed.

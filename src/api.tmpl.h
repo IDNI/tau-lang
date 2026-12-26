@@ -2364,8 +2364,7 @@ result<tref> api<node>::prepare_realizability(tref fm) {
 		result<tref> r;
 		TAU_TRY(auto simplified, prepare_decision(fm));
 		// G(A) ∧ G(B) ≡ G(A ∧ B): merge top-level G-conjuncts before
-		// normalization so the downstream pipeline sees a single wff_always,
-		// whose warm-up is the deepest lookback of the merged statements.
+		// normalization so the downstream pipeline sees a single wff_always.
 		fm = flatten_always_conjuncts<node>(simplified);
 		// get_spec_or_term yields a spec for any formula, and normalize_formula
 		// unwraps it, so a spec root is as decidable as the formula it wraps.
