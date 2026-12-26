@@ -757,12 +757,23 @@ private:
 			if (std::find(to.begin(), to.end(), x) == to.end())
 				to.push_back(x);
 	}
+	// Last to first, so that of equivalent alternatives the first stays.
+	template <typename T>
+	void absorb(std::vector<T>& xs, auto redundant) {
+		for (size_t i = xs.size(); i-- > 0;) {
+			tick();
+			for (size_t j = 0; j < xs.size(); ++j)
+				if (i != j && redundant(xs[i], xs[j])) {
+					xs.erase(xs.begin() + static_cast<std::ptrdiff_t>(i));
+					break;
+				}
+		}
+	}
 	std::vector<cube> cubes(int x) {
 		tick();
-		if (stopped()) return {};
+		if (stopped() || x == false_) return {};
 		const formula f = f_[x];
-		if (is_past(x)) return x == false_ ? std::vector<cube>{}
-			: std::vector<cube>{ { x, {}, {} } };
+		if (is_past(x)) return { { x, {}, {} } };
 		if (is_always(x)) return { { true_, { f.a }, {} } };
 		if (f.k == op::until) return { { true_, {}, { { f.a, f.b } } } };
 		if (f.k == op::weak) return { { true_, {}, { { f.a, f.b } } },
@@ -772,52 +783,30 @@ private:
 		if (f.k == op::disj) {
 			// the past disjuncts stay one
 			int past = false_;
-			as.insert(as.end(), bs.begin(), bs.end());
-			for (const auto& c : as)
-				if (c.always.empty() && c.until.empty())
-					past = disj(past, c.past);
-			if (past != false_) out.push_back({ past, {}, {} });
-			for (const auto& c : as)
-				if (!c.always.empty() || !c.until.empty())
-					out.push_back(c);
-			return absorbed(out);
-		}
-		for (const auto& a : as) for (const auto& b : bs) {
+			for (auto* side : { &as, &bs }) for (cube& c : *side)
+				if (c.always.empty() && c.until.empty()) past = disj(past, c.past);
+				else out.push_back(std::move(c));
+			if (past != false_) out.insert(out.begin(), cube{ past, {}, {} });
+		} else for (const auto& a : as) for (const auto& b : bs) {
 			tick();
 			if (stopped()) return {};
-			cube c = a;
-			if ((c.past = conj(a.past, b.past)) == false_) continue;
+			int now = conj(a.past, b.past);
+			if (now == false_) continue;
+			cube c{ now, a.always, a.until };
 			add_new(c.always, b.always);
 			add_new(c.until, b.until);
-			if (possible(c)) out.push_back(std::move(c));
+			// what a cube asks of the past at its step has to agree
+			for (int y : c.always) if (is_past(y)) now = conj(now, y);
+			if (now != false_) out.push_back(std::move(c));
 		}
-		return absorbed(out);
-	}
-	// whether the past formulas a cube asks at its step agree
-	bool possible(const cube& c) {
-		int now = c.past;
-		for (int b : c.always) if (is_past(b)) now = conj(now, b);
-		return now != false_;
-	}
-	// the cubes that no other one implies
-	std::vector<cube> absorbed(const std::vector<cube>& cs) {
-		auto within = [](const auto& a, const auto& b) {
-			return std::all_of(a.begin(), a.end(), [&](const auto& x) {
-				return std::find(b.begin(), b.end(), x) != b.end(); });
+		auto subset = [](const auto& a, const auto& b) {
+			return std::all_of(a.begin(), a.end(), [&](const auto& y) {
+				return std::find(b.begin(), b.end(), y) != b.end(); });
 		};
-		auto implies = [&](const cube& a, const cube& b) {
-			return within(b.always, a.always) && within(b.until, a.until)
+		absorb(out, [&](const cube& a, const cube& b) {
+			return subset(b.always, a.always) && subset(b.until, a.until)
 				&& conj(a.past, b.past) == a.past;
-		};
-		std::vector<cube> out = cs;
-		for (size_t i = out.size(); i-- > 0;) {
-			tick();
-			for (size_t j = 0; j < out.size(); ++j)
-				if (j != i && implies(out[i], out[j])) {
-					out.erase(out.begin() + (std::ptrdiff_t) i);
-					break;
-				}
-		}
+		});
 		return out;
 	}
 	int formula_of(int past, const std::vector<int>& bodies,
@@ -832,22 +821,20 @@ private:
 		tick();
 		if (stopped()) return {};
 		const formula f = f_[x];
-		if (!is_past(x) && f.k == op::conj) {
+		if (is_past(x) || (f.k != op::conj && f.k != op::disj)) return { x };
+		if (f.k == op::conj) {
 			auto out = clauses_of(f.a);
 			for (int c : clauses_of(f.b)) out.push_back(c);
 			return out;
 		}
-		if (!is_past(x) && f.k == op::disj) {
-			std::vector<int> out;
-			const auto bs = clauses_of(f.b);
-			for (int a : clauses_of(f.a)) for (int b : bs) {
-				tick();
-				if (stopped()) return {};
-				out.push_back(disj(a, b));
-			}
-			return out;
+		std::vector<int> out;
+		const auto bs = clauses_of(f.b);
+		for (int a : clauses_of(f.a)) for (int b : bs) {
+			tick();
+			if (stopped()) return {};
+			out.push_back(disj(a, b));
 		}
-		return { x };
+		return out;
 	}
 	void disjuncts(int x, std::vector<int>& out) {
 		const formula f = f_[x];
@@ -1430,18 +1417,8 @@ private:
 	struct numbering {
 		std::vector<int> each; // sorted
 		explicit numbering(std::initializer_list<const guarded*> xs) {
-			for (const guarded* x : xs) add(*x);
-			sort();
-		}
-		// of the disjunctions that are the keys of x
-		template <typename M>
-		explicit numbering(const M& x) { add(x), sort(); }
-		template <typename M>
-		void add(const M& x) {
-			for (const auto& [d, of_d] : x)
+			for (const guarded* x : xs) for (const auto& [d, _] : *x)
 				each.insert(each.end(), d.begin(), d.end());
-		}
-		void sort() {
 			std::sort(each.begin(), each.end());
 			each.erase(std::unique(each.begin(), each.end()), each.end());
 		}
@@ -1463,34 +1440,35 @@ private:
 		for (size_t w = 0; w < a.size(); ++w) if (a[w] & ~b[w]) return false;
 		return true;
 	}
-	// for each disjunct, those that imply it
+	// One row per disjunct. For absorption, what implies it. Within a
+	// disjunction, what it implies, keeping weak untils for the end.
+	template <bool InDisjunction = false>
 	std::vector<bits> implying(const numbering& n) {
-		std::vector<bits> below(n.each.size(), n.none());
+		std::vector<bits> rows(n.each.size(), n.none());
 		for (size_t i = 0; i < n.each.size(); ++i)
-			for (size_t k = 0; k < n.each.size(); ++k)
-				if (implies(n.each[k], n.each[i])) set(below[i], k);
-		return below;
+			for (size_t j = 0; j < n.each.size(); ++j) {
+				const int x = n.each[i], y = n.each[j];
+				if constexpr (InDisjunction) {
+					if (i != j && (f_[x].k == op::until || f_[y].k == op::weak)
+						&& implies(x, y)) set(rows[i], j);
+				} else if (implies(y, x)) set(rows[i], j);
+			}
+		return rows;
+	}
+	static void include(bits& a, const bits& b) {
+		for (size_t w = 0; w < a.size(); ++w) a[w] |= b[w];
 	}
 	// the disjuncts that imply one of d
 	static bits implying(const std::set<int>& d, const numbering& n,
 		const std::vector<bits>& below)
 	{
 		bits all = n.none();
-		for (int y : d) for (size_t w = 0; w < all.size(); ++w)
-			all[w] |= below[n.at(y)][w];
+		for (int y : d) include(all, below[n.at(y)]);
 		return all;
 	}
 	guarded either(const guarded& a, const guarded& b) {
 		const numbering n{ &a, &b };
-		// a disjunct that implies another one goes; a weak until stays beside
-		// an until, for the steps after the last until
-		std::vector<bits> spares(n.each.size(), n.none());
-		for (size_t i = 0; i < n.each.size(); ++i)
-			for (size_t k = 0; k < n.each.size(); ++k) {
-				const int x = n.each[i], z = n.each[k];
-				if (i != k && (f_[x].k == op::until || f_[z].k == op::weak)
-					&& implies(x, z)) set(spares[i], k);
-			}
+		const auto spares = implying<true>(n);
 		std::vector<std::pair<bits, data_bdd::id>> bs;
 		for (const auto& [e, h] : b) bs.emplace_back(n.of(e), diagram(h));
 		std::map<bits, data_bdd::id> guards;
@@ -1502,15 +1480,15 @@ private:
 				const data_bdd::id where = guards_.conj(at, h);
 				if (where == data_bdd::F) continue;
 				bits both = in;
-				for (size_t w = 0; w < both.size(); ++w) both[w] |= e[w];
+				include(both, e);
 				for (size_t i = n.each.size(); i-- > 0;)
-					if (both[i / 64] & bit(i))
+					if (has(both, i))
 						for (size_t w = 0; w < both.size(); ++w)
 							if (both[w] & spares[i][w]) {
 								both[i / 64] &= ~bit(i);
 								break;
 							}
-				data_bdd::id& all = guards[both];
+				data_bdd::id& all = guards[std::move(both)];
 				all = guards_.disj(all, where);
 			}
 		}
@@ -1518,7 +1496,7 @@ private:
 		for (const auto& [both, g] : guards) {
 			std::set<int> d;
 			for (size_t i = 0; i < n.each.size(); ++i)
-				if (both[i / 64] & bit(i)) d.insert(n.each[i]);
+				if (has(both, i)) d.insert(n.each[i]);
 			add(out, d, guard(g));
 		}
 		return absorbed(out);
@@ -1535,16 +1513,9 @@ private:
 		std::vector<entry> kept;
 		for (const auto& [d, g] : x) kept.push_back({ &d, diagram(g),
 			n.of(d), implying(d, n, below) });
-		for (size_t i = kept.size(); i-- > 0;) {
-			tick();
-			const entry& e = kept[i];
-			auto spares = [&](const entry& o) {
-				return &o != &e && within(o.in, e.below)
-					&& guards_.conj(e.guard, o.guard) == e.guard;
-			};
-			if (std::any_of(kept.begin(), kept.end(), spares))
-				kept.erase(kept.begin() + (std::ptrdiff_t) i);
-		}
+		absorb(kept, [&](const entry& e, const entry& o) {
+			return within(o.in, e.below) && guards_.conj(e.guard, o.guard) == e.guard;
+		});
 		guarded out;
 		for (const entry& e : kept)
 			out.emplace_hint(out.end(), *e.d, guard(e.guard));
@@ -1558,7 +1529,7 @@ private:
 			return it->second;
 		const formula f = f_[x];
 		guarded a = after_step(f.a), b = after_step(f.b);
-		if (f.k == op::conj) a = both(a, b);
+		if (f.k == op::conj) a = both(std::move(a), b);
 		else {
 			if (f.k != op::disj) add(a, { x }, true_);
 			a = either(a, b);
@@ -1636,7 +1607,7 @@ private:
 				with_fixed(p, c, value), with_fixed(q, c, value)); };
 			return disj(conj(c, with(true_)), conj(neg(c), with(false_)));
 		}
-		std::map<std::set<int>, int> flags;
+		guarded flags;
 		guarded asked;
 		size_t known;
 		do {
@@ -1664,8 +1635,8 @@ private:
 		return out;
 	}
 	// a flag for each disjunction that can come up
-	std::map<std::set<int>, int> disjunctions(const guarded& asked) {
-		std::map<std::set<int>, int> out;
+	guarded disjunctions(const guarded& asked) {
+		guarded out;
 		std::vector<std::set<int>> todo;
 		auto meet = [&](const guarded& x) {
 			for (const auto& [d, g] : x) if (!out.contains(d))
@@ -1688,10 +1659,10 @@ private:
 	void set_flag(int x, int a, int b) { f_[x].a = a, f_[x].b = b; }
 	// The flags: `asked` where `from` holds, and what the open ones ask where
 	// `keep` holds; none where another one implies it or `run` fails.
-	void follow(const std::map<std::set<int>, int>& flags,
-		const guarded& asked, int from, int keep, int run = -1)
+	void follow(const guarded& flags, const guarded& asked,
+		int from, int keep, int run = -1)
 	{
-		std::map<std::set<int>, int> stays, comes;
+		guarded stays, comes;
 		for (const auto& [d, x] : flags) stays[d] = comes[d] = false_;
 		for (const auto& [d, g] : asked) if (flags.contains(d))
 			comes[d] = conj(from, g);
@@ -1702,7 +1673,7 @@ private:
 				else comes[n] = disj(comes[n],
 					conj(conj(keep, prev(x)), g));
 			}
-		const numbering n(flags);
+		const numbering n{ &flags };
 		const std::vector<bits> below = implying(n);
 		std::vector<bits> in, by; // the disjuncts of each, and what implies it
 		std::vector<int> number;  // the flag of each
@@ -1718,8 +1689,7 @@ private:
 		// closed under implication, so that of the disjunctions that imply
 		// each other the first one stays, and no flag waits for itself
 		for (size_t m = 0; m < by.size(); ++m) for (bits& es : by)
-			if (has(es, m)) for (size_t w = 0; w < es.size(); ++w)
-				es[w] |= by[m][w];
+			if (has(es, m)) include(es, by[m]);
 		size_t i = 0;
 		for (const auto& [d, x] : flags) {
 			std::set<int> others;
@@ -2588,7 +2558,8 @@ private:
 					condition n = o;
 					n.first.insert(c.first.begin(), c.first.end());
 					n.second.insert(c.second.begin(), c.second.end());
-					if (minus(n.first, n.second) == n.first)
+					if (std::none_of(n.first.begin(), n.first.end(),
+						[&](size_t i) { return n.second.contains(i); }))
 						next.push_back(std::move(n));
 				}
 			absorb(next);

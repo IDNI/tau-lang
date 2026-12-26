@@ -55,6 +55,11 @@ to a shape where these flags decide it. `tracked` splits the cases and
 from the start, and a recurrence asks for it again after each success.
 At a finite end only disjunctions containing a weak until may remain open.
 
+The flags and their guards use the same disjunctions as keys. The reduction
+removes redundant alternatives in reverse order, both for these guarded
+clauses and for the conjunctions in the rules. Equal alternatives keep
+their first occurrence.
+
 **4. The game.** Each event and each recurrence first gets a small game of its own.
 The game of the expression walks them side by side. When one side has won a literal
 it is replaced by its value, and the expression shrinks. The recurrences of what is
