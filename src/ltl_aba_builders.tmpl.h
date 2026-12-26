@@ -1984,6 +1984,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	return verdict;
 }
 
+inline void count_abstraction_strategy(report& rep) {
+	count_ltl_route("abstraction strategy");
+	rep.count("ltl_abstraction_strategy", (size_t) 1);
+}
+
 // The values of the constants of @p fm for which the strategy of its
 // abstraction @p sol, refined as realizable refines it (refine_or_observe),
 // wins on the data: the condition the steps before step 0 put on the
@@ -2026,8 +2031,7 @@ result<tref> strategy_constants_condition(tref fm,
 		// The run takes the constants from the abstraction alone, which
 		// the benchmarks show, as ltl_abstraction_decided shows a verdict
 		// of realizable.
-		count_ltl_route("abstraction strategy");
-		r.report().count("ltl_abstraction_strategy", (size_t) 1);
+		count_abstraction_strategy(r.report());
 	}
 	return r.with_value(condition);
 }
@@ -2730,36 +2734,6 @@ ltl_strategy_as_safety_formula(tref fm,
 	ltl_verdict_scope verdict_scope;
 	if (predicts) unrealizable = nullptr;
 
-	// Each top-level conjunct in G unless it already is one. `wff_and` is N-ary, so
-	// every child is read.
-	std::function<tref(tref)> wrap_always = [&](tref n) -> tref {
-		trefs kids;
-		{
-			// Read the children out BEFORE recursing: the
-			// recursive calls build nodes, and nothing here
-			// should depend on a reference into the tree
-			// store surviving that.
-			const auto& nt_ = tau::get(n);
-			if (nt_.equals_T()) return n;
-			if (!nt_.has_child())
-				return tau::build_wff_always(n);
-			auto k = nt_[0].value.nt;
-			if (k == tau::wff_always) return n;
-			if (k != tau::wff_and)
-				return tau::build_wff_always(n);
-			const auto& op = nt_[0];
-			for (size_t i = 0; i < op.children_size(); ++i)
-				kids.push_back(op.child(i));
-		}
-		if (kids.empty()) return tau::build_wff_always(n);
-		tref acc = nullptr;
-		for (tref k : kids) {
-			tref w = wrap_always(k);
-			acc = acc ? tau::build_wff_and(acc, w) : w;
-		}
-		return acc;
-	};
-
 	if (!synthesize && !realizability_has_game_operators<node>(fm)
 		&& !has_past_operators<node>(fm) && body_max_lookback<node>(fm) > 0)
 	{
@@ -2768,7 +2742,19 @@ ltl_strategy_as_safety_formula(tref fm,
 		// statement reads streams at fixed steps only (a time t outside every
 		// temporal operator is refused before), and says the same at every step,
 		// so the obligation is G of it.
-		return r.with_value(full_t{ wrap_always(fm), std::nullopt });
+		auto wrap = [](auto& self, tref n) -> tref {
+			const auto& t = tau::get(n);
+			if (t.equals_T() || t.child_is(tau::wff_always)) return n;
+			if (!t.child_is(tau::wff_and)) return tau::build_wff_always(n);
+			// Copy the children before building anything in the tree.
+			tref acc = nullptr;
+			for (tref part : t[0].get_children()) {
+				tref w = self(self, part);
+				acc = acc ? tau::build_wff_and(acc, w) : w;
+			}
+			return acc ? acc : tau::build_wff_always(n);
+		};
+		return r.with_value(full_t{ wrap(wrap, fm), std::nullopt });
 	}
 
 	// A pure-past spec rerouted here is asked at its start, as the
@@ -2797,18 +2783,9 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 
 	auto& sol = **abstraction.solved;
-	// The run plays the strategy of the abstraction where the data game
-	// was asked and gave none: counted, and shown in the benchmarks, as
-	// ltl_abstraction_decided shows a verdict of realizable. A formula
-	// with no game skeleton, or a call that asks for no data game, has the
-	// abstraction as its only route.
+	// Count a strategy of the abstraction only if it replaces a data game.
 	const bool after_game = data_strategy && !attempts.exact
 		&& !attempts.source.game_skeleton.empty();
-	auto plays_abstraction = [&]() {
-		if (!after_game) return;
-		count_ltl_route("abstraction strategy");
-		r.report().count("ltl_abstraction_strategy", (size_t) 1);
-	};
 	auto refined = attempts.refine();
 	if (attempts.by_data) return nothing();
 	if (!refined) return r;
@@ -2851,46 +2828,28 @@ ltl_strategy_as_safety_formula(tref fm,
 		auto st = std::make_shared<formula_strategy<node>>();
 		TAU_TRY_VOID(game_of_machine<node>(sol, *st));
 		*data_strategy = std::move(st);
-		plays_abstraction();
+		if (after_game) count_abstraction_strategy(r.report());
 		return nothing();
 	}
 
 	if (data_strategy) {
 		TAU_TRY_VOID(played_by_game());
-		if (*data_strategy) {
-			plays_abstraction();
-			return r.with_value(full_t{ nullptr, std::move(sol) });
+	}
+	tref safety = nullptr;
+	if (!data_strategy || !*data_strategy) {
+		if (sol.atoms.empty() || !sol.aut.num_states) safety = tau::_T();
+		else {
+			auto encoded = mealy_as_safety_formula<node>(sol);
+			// A refused encoding may still have a playable data strategy.
+			if (!encoded.has_value() && attempts.replay()) {
+				attempts.reject("the strategy of the abstraction cannot run as a "
+					"safety formula", std::move(encoded).report());
+				return nothing();
+			}
+			TAU_TRY(safety, std::move(encoded));
 		}
 	}
-
-	// Purely propositional: realizable but no data constraints to encode.
-	if (sol.atoms.empty()) {
-		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol) });
-	}
-
-	// Trivially realizable: empty automaton.
-	if (sol.aut.num_states == 0) {
-		plays_abstraction();
-		return r.with_value(full_t{ tau::_T(), std::move(sol) });
-	}
-
-	auto encoded = mealy_as_safety_formula<node>(sol);
-	if (!encoded.has_value()) {
-		// A strategy that cannot run as a safety formula (one too large
-		// to execute, or a degraded automaton) is no answer while the
-		// data game gives the strategy to play or shows that none exists.
-		if (attempts.replay()) {
-			attempts.reject("the strategy of the abstraction cannot run as a "
-				"safety formula", std::move(encoded).report());
-			return nothing();
-		}
-		r.merge(std::move(encoded));
-		return std::move(r);
-	}
-	const tref safety = encoded.value();
-	r.merge(std::move(encoded));
-	plays_abstraction();
+	if (after_game) count_abstraction_strategy(r.report());
 	return r.with_value(full_t{ safety, std::move(sol) });
 }
 
