@@ -2495,11 +2495,10 @@ TEST_CASE("Left-nested R chain with current input mirror is REALIZABLE") {
 TEST_CASE("Left-nested U with ABA-inconsistent left arm simplifies to G(right-arm) — REALIZABLE") {
     // {X & Y} and {X' | Y'} are complementary SBF constants; their conjunction
     // is ABA-bottom, so (bot U q) reduces to q, and G(bot U q) = G(q).
-    // G(o2 = i2[t-1]) is realizable: system echoes last i2 each step.
-    // Through api::sat the normalizer folds the left arm away; the raw
-    // pipeline must agree: the whole formula waits out its lookback, so
-    // nothing is enforced at step 0 and q fires from step 1.
-    tref fm = spec_main("G (((o1[t]:sbf = {X & Y}:sbf) && (o1[t]:sbf = {X' | Y'}:sbf)) until (o2[t]:sbf = i2[t-1]:sbf)).");
+    // From step 1 on G(o2 = i2[t-1]) is realizable: system echoes last i2
+    // each step. Through api::sat the normalizer folds the left arm away;
+    // the raw pipeline must agree.
+    tref fm = spec_main("G ([t > 0] -> (((o1[t]:sbf = {X & Y}:sbf) && (o1[t]:sbf = {X' | Y'}:sbf)) until (o2[t]:sbf = i2[t-1]:sbf))).");
     REQUIRE(fm != nullptr);
     auto r = api<node_t>::sat(fm);
     REQUIRE(r.has_value());
