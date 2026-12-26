@@ -371,16 +371,46 @@ struct expansion_rules {
 		return fixed_points.contains(call);
 	}
 
-	// Whether the head @p p has the shape of @p n: the same names and types,
-	// the same number at each index that is one. @p env gets what each
-	// variable of the head stands for, @p equated the pairs of arguments that
-	// the head takes for one and that are not the same text.
-	static bool has_shape(tref p, tref n, subtree_map<node, tref>& env,
-		std::vector<std::pair<tref, tref>>& equated)
-	{
-		subtree_map<node, tref> argument; // of each parameter, the first
-		return has_shape(p, n, env, argument, equated);
-	}
+	// Substitution uses the child of a bf. Equality compares the whole
+	// typed arguments, even when a parameter also names an index.
+	struct match {
+		subtree_map<node, tref> env;
+		std::vector<std::pair<tref, tref>> equated;
+
+		bool has_shape(tref p, tref n) {
+			subtree_map<node, tref> argument;
+			return has_shape(p, n, argument);
+		}
+
+		bool has_shape(tref p, tref n, subtree_map<node, tref>& argument) {
+			const auto& pt = tau::get(p);
+			const auto& nt = tau::get(n);
+			if (!(pt.value == nt.value)
+				|| pt.children_size() != nt.children_size()) return false;
+			for (size_t i = 0; i != pt.children_size(); ++i) {
+				tref pc = pt.child(i), nc = nt.child(i);
+				const auto& c = tau::get(pc);
+				if (c.is(tau::capture)) {
+					auto [it, fresh] = env.emplace(pc, nc);
+					const bool same = fresh || tau::subtree_equals(it->second, nc);
+					if (pt.is(tau::bf)) {
+						auto [first, added] = argument.emplace(pc, n);
+						if (!same && !added) equated.emplace_back(first->second, n);
+					} else if (!same) return false;
+					else if (tau::get(nc).find_top(is<node, tau::uconst_name>))
+						equated.emplace_back(pc, nc);
+				} else if (!tau::subtree_equals(pc, nc)) {
+					// Internal rewrite rules can have a closed term in the head.
+					if (pt.is(tau::ref_arg) && c.is(tau::bf)
+						&& c.value == tau::get(nc).value
+						&& !c.find_top(is<node, tau::capture>))
+							equated.emplace_back(pc, nc);
+					else if (!has_shape(pc, nc, argument)) return false;
+				}
+			}
+			return true;
+		}
+	};
 
 	// The rule that takes @p call, or why none does yet: `waits` and `open` name
 	// the first rule that the arguments leave in doubt. @p build gives the body of
@@ -391,19 +421,17 @@ struct expansion_rules {
 		const std::function<tref(tref)>& value = {}) const
 	{
 		for (size_t i : choices) {
-			subtree_map<node, tref> env;
-			std::vector<std::pair<tref, tref>> equated;
-			if (!has_shape(rules[i].rule.first->get(), call, env, equated))
-				continue;
-			tref body = build(i, env);
+			match m;
+			if (!m.has_shape(rules[i].rule.first->get(), call)) continue;
+			tref body = build(rules[i], m.env);
 			if (!body) continue;
 			// A repeated parameter compares values. The body above still
 			// gets the arguments as written, including all their reads.
-			if (!equated.empty() && value) for (auto& [a, b] : equated) {
+			if (!m.equated.empty() && value) for (auto& [a, b] : m.equated) {
 				a = value(a);
 				b = value(b);
 			}
-			if (const rule_fit fit = fits(equated); fit != rule_fit::no)
+			if (const rule_fit fit = fits(m.equated); fit != rule_fit::no)
 				return { fit, i, body };
 		}
 		return {};
@@ -412,10 +440,8 @@ struct expansion_rules {
 	// rule has one at the index of the call: its bound variables are not kept
 	// apart from those of the arguments, so it is given to nobody.
 	rule_fit fit_of(tref call) const {
-		return rule_of(call, candidates(call), [this](size_t i,
-			const subtree_map<node, tref>& env) {
-				return instantiate_body<node>(
-					rules[i].rule.second->get(), env); }).fit;
+		return rule_of(call, candidates(call), [](const entry& e, const auto& env) {
+			return instantiate_body<node>(e.rule.second->get(), env); }).fit;
 	}
 
 	// Whether @p argument holds no call that still gets a value, and no
@@ -439,63 +465,19 @@ struct expansion_rules {
 	std::unordered_map<rr_sig, rr_sig> fixed_points;
 
 private:
-	static bool has_shape(tref p, tref n, subtree_map<node, tref>& env,
-		subtree_map<node, tref>& argument,
-		std::vector<std::pair<tref, tref>>& equated)
-	{
-		const auto& pt = tau::get(p);
-		const auto& nt = tau::get(n);
-		if (!(pt.value == nt.value)
-			|| pt.children_size() != nt.children_size()) return false;
-		for (size_t i = 0; i != pt.children_size(); ++i) {
-			tref pc = pt.child(i), nc = nt.child(i);
-			const auto& c = tau::get(pc);
-			if (c.is(tau::capture)) {
-				const bool same = [&] {
-					auto [it, fresh] = env.emplace(pc, nc);
-					return fresh
-						|| tau::subtree_equals(it->second, nc);
-				}();
-				if (pt.is(tau::bf)) {
-					auto [it, fresh] = argument.emplace(pc, n);
-					if (!same && !fresh)
-						equated.emplace_back(it->second, n);
-				// two indexes are equal when they are written so
-				} else if (!same) return false;
-				else if (tau::get(nc).find_top(is<node, tau::uconst_name>))
-					equated.emplace_back(pc, nc);
-				continue;
-			}
-			if (tau::subtree_equals(pc, nc)) continue;
-			// A rule that is no definition can hold a term without a
-			// parameter in its head: it stands for its value.
-			if (pt.is(tau::ref_arg) && c.is(tau::bf)
-				&& c.value == tau::get(nc).value
-				&& !c.find_top(is<node, tau::capture>))
-			{
-				equated.emplace_back(pc, nc);
-				continue;
-			}
-			if (!has_shape(pc, nc, env, argument, equated)) return false;
-		}
-		return true;
-	}
-
-	rule_fit fits(const std::vector<std::pair<tref, tref>>& equated) const {
-		if (equated.empty()) return rule_fit::takes;
-		std::vector<std::pair<tref, tref>> written;
-		for (const auto& [a, b] : equated)
-			if (is_written_out(a) && is_written_out(b))
-				written.emplace_back(a, b);
-		// arguments that differ are enough, whatever the others will be
-		const std::optional<bool> equal = arguments_equal<node>(written);
-		if (equal && !*equal) return rule_fit::no;
-		// a letter is a number, and that of a constant is not known
-		if (std::ranges::any_of(equated, [](const auto& e) {
-			return tau::get(e.first).is(tau::capture); }))
-				return rule_fit::open;
-		return written.size() != equated.size() ? rule_fit::waits
-			: equal ? rule_fit::takes : rule_fit::open;
+	rule_fit fits(std::vector<std::pair<tref, tref>>& pairs) const {
+		if (pairs.empty()) return rule_fit::takes;
+		bool unknown_index = false;
+		const auto waiting = std::erase_if(pairs, [&](const auto& pair) {
+			unknown_index |= tau::get(pair.first).is(tau::capture);
+			return !is_written_out(pair.first) || !is_written_out(pair.second);
+		});
+		// A contradiction decides even with arguments still to come.
+		const auto equal = arguments_equal<node>(pairs);
+		if (equal == false) return rule_fit::no;
+		if (unknown_index) return rule_fit::open;
+		if (waiting) return rule_fit::waits;
+		return equal ? rule_fit::takes : rule_fit::open;
 	}
 };
 
@@ -623,10 +605,8 @@ struct expansion_pass {
 	// one pass get the bound variables of a rule under the same ids.
 	typename expansion_rules<node>::taker rule_of(tref call, bool record = false) {
 		largest_id = std::max(largest_id, find_biggest_var_id<node>(call));
-		return take(call, rules.candidates(call), record, [this](size_t i,
-			const subtree_map<node, tref>& env) {
-				return instantiate_body<node>(
-					body_apart(rules.rules[i], env), env); });
+		return take(call, rules.candidates(call), record, [this](const entry& e,
+			const auto& env) { return instantiate_body<node>(body_apart(e, env), env); });
 	}
 
 private:
@@ -666,30 +646,27 @@ private:
 		subtree_map<node, tref> at;
 		tref body = nullptr;
 		const entry* by = nullptr;
-		auto build = [&](const entry& rule, const subtree_map<node, tref>& env) {
-			at = env;
+		auto build = [&](const entry& rule, auto& env) {
 			body = body_apart(rule, env);
-			return instantiate_body<node>(body, env);
+			tref result = instantiate_body<node>(body, env);
+			if (binders && !rule.free_names.empty()) at = std::move(env);
+			return result;
 		};
 		if (const auto known = tell && is_definition_call<node>(rebuilt)
 			? tell(rebuilt) : std::nullopt)
 		{
 			by = known->value;
 			if (!by) return true;
-			subtree_map<node, tref> env;
-			std::vector<std::pair<tref, tref>> equated;
-			if (!expansion_rules<node>::has_shape(
-				by->rule.first->get(), known->as, env, equated)) return true;
-			changes[m] = build(*by, env);
+			typename expansion_rules<node>::match match;
+			if (!match.has_shape(by->rule.first->get(), known->as)) return true;
+			changes[m] = build(*by, match.env);
 		} else {
 			const auto& candidates = rules.candidates(rebuilt);
 			if (candidates.empty()) return true;
 			// An argument just expanded can require a domain check at
 			// this call before the body moves or discards the argument.
 			if (rules.partial && !tau::subtree_equals(m, rebuilt)) return true;
-			const auto taken = take(rebuilt, candidates, true, [&](size_t i,
-				const subtree_map<node, tref>& env) {
-					return build(rules.rules[i], env); });
+			const auto taken = take(rebuilt, candidates, true, build);
 			if (taken.fit == rule_fit::open && !round.open)
 				round.open = rebuilt;
 			if (taken.fit != rule_fit::takes) return true;

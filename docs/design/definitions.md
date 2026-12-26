@@ -89,6 +89,9 @@ of each repeated parameter are equal, then whether they never are all equal, and
 answer when neither holds. The text of an argument would not do: it depends on what has been
 written out and simplified, and `{1} + {1}` and `{2}` are one value.
 The function is the only place that knows what equal means.
+A match keeps the typed argument for this comparison and the node it
+substitutes in the body separately. Only a binder that can catch a free
+name in the body needs the substitution after the body has been built.
 
 **Refused, and not split into cases.** A call `h(a, b)` could be written out as
 `(a = b && ...) || (a != b && ...)` for a predicate. A function has no such term over every
