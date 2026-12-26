@@ -3981,7 +3981,7 @@ private:
 				const rr_sig sig = get_rr_sig<node>(ref);
 				return (found.contains(key(sig))
 						|| (fixed_points && fixed_points->contains(sig)))
-					&& std::ranges::any_of(ref_arg_terms<node>(ref),
+					&& std::ranges::any_of(second_order::call_arguments<node>(ref),
 						[](tref a) { return tau::get(a).find_top(
 							is<node, tau::capture>) != nullptr; });
 			}) != nullptr;
@@ -4103,7 +4103,7 @@ private:
 		const indexes at = indexes_of_ref<node>(ref);
 		if (at.empty() || std::ranges::any_of(at, [](const call_index& i) {
 			return i.kind != call_index::number; })) return {};
-		const trefs args = ref_arg_terms<node>(ref);
+		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
 		if (at_values.contains(sig)) {
 			if (!std::ranges::all_of(args, [this](tref a) {
@@ -4111,7 +4111,7 @@ private:
 			as = key = with_computed_args(call);
 			if (!key) return told{};
 		} else {
-			const trefs own = ref_arg_terms<node>(ref_of(f.call));
+			const trefs own = second_order::call_arguments<node>(ref_of(f.call));
 			if (!std::ranges::all_of(args, [&own](tref a) {
 				return std::ranges::any_of(own, [a](tref o) {
 					return tau::subtree_equals(a, o); }); }))

@@ -57,17 +57,6 @@ void flush_rule_counts(report& rep) {
 	rule_count_names<node>().clear();
 }
 
-// The argument terms of a call or a definition head.
-template <NodeType node>
-trefs ref_arg_terms(tref ref) {
-	using tau = tree<node>;
-	trefs args;
-	for (tref c : tau::get(ref).children())
-		if (tau::get(c).is(tau::ref_args))
-			for (tref a : tau::get(c).children()) args.push_back(tau::get(a).first());
-	return args;
-}
-
 // The rules @p rs with the rules of each head signature ordered most specific
 // first, each signature's rules kept in the places they had among the other
 // rules. A head comes first when it has fewer index variables (`f[0]` before
@@ -110,7 +99,7 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 			if (t.is(tau::capture)) parameters.insert(static_cast<size_t>(t.data()));
 			else for (tref c : t.children()) self(self, c);
 		};
-		for (tref a : ref_arg_terms<node>(h)) count(count, a);
+		for (tref a : second_order::call_arguments<node>(h)) count(count, a);
 		key[i].second -= parameters.size();
 	}
 	rewriter::rules out = rs;
@@ -1793,7 +1782,7 @@ private:
 				const tref at = tt(ref) | tau::offsets | tt::ref;
 				trefs known{ at ? tau::trim_right_sibling(at) : at };
 				if (told_by_arguments(get_rr_sig<node>(ref)))
-					for (tref a : ref_arg_terms<node>(ref))
+					for (tref a : second_order::call_arguments<node>(ref))
 						known.push_back(known_value(a));
 				if (!here.emplace(taken.rule, known).second) continue;
 				met.emplace(taken.rule, known);
@@ -1819,7 +1808,7 @@ private:
 		if (const auto taken = pass.rule_of(c); taken.fit == rule_fit::takes)
 			return binders_apart(taken.body);
 		subtree_map<node, tref> steps;
-		for (tref a : ref_arg_terms<node>(unwrap_to_ref<node>(c))) {
+		for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(c))) {
 			const subtree_set<node> kept = set_of(calls(folded(a, false)));
 			for (tref b : calls(a)) steps.emplace(b, step(b, kept, pass));
 		}
@@ -1930,7 +1919,7 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	};
 	auto takes_other_step = [&reads_other](tref call) {
 		if (second_order::is_application<node>(call)) return false;
-		return std::ranges::any_of(ref_arg_terms<node>(call), reads_other);
+		return std::ranges::any_of(second_order::call_arguments<node>(call), reads_other);
 	};
 	// The calls in @p text that are given the value of an operator at another
 	// step. The argument is a name then, and what is read for it stands beside the
