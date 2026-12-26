@@ -5083,6 +5083,10 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	if (nso_rr.main && nso_rr.rec_relations.empty())
 		if (auto one = bare_constant(nso_rr.main->get()))
 			return element(tau_ba<BAs...>::term_constant(*one));
+	if (nso_rr.main) {
+		TAU_TRY([[maybe_unused]] bool closed, lost_variable_refusal<node>(
+			s.as_written(), nso_rr.rec_relations, nso_rr.main->get()));
+	}
 	// A body whose top level combines specifications with -, &&& or |||
 	// is the term over the constants of its leaves (each leaf carries the
 	// definitions of the body it calls): its value is that term's. A

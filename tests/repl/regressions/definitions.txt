@@ -4985,3 +4985,57 @@ fixed_point_after_a_change_to_infinite_traces_on_the_line
 	> set ltl-semantics infinite. sat G ([t < 1] || g(0))
 	> set ltl-semantics finite
 	> set ltl-semantics infinite. sat G ([t < 1] || g(0)) && G (o1[t]:sbf = 1)
+
+# A constant of type tau is closed as it is written: a free name in a part that says
+# nothing is refused as one that counts.
+free_name_beside_true_in_a_constant
+	right text must be closed: z is a free variable
+	> sat { G (o1[t]:sbf = z || T) }:tau != 0
+
+free_name_beside_true_in_a_constant_without_a_type
+	right text must be closed: z is a free variable
+	> sat { G (o1[t]:sbf = z || T) } = 1
+
+free_name_equal_to_itself_in_a_constant
+	right text must be closed: z is a free variable
+	> sat { G (o1[t]:sbf = 0 && z:sbf = z) }:tau != 0
+
+free_name_that_a_definition_of_the_constant_does_not_read
+	right text must be closed: z is a free variable
+	> sat { d(x:sbf) := o1[t]:sbf = 0. G d(z:sbf) }:tau != 0
+
+free_name_beside_true_in_a_constant_in_a_constant
+	right text must be closed: z is a free variable
+	> sat { { G (o1[t]:sbf = z || T) }:tau = 1 }:tau != 0
+
+free_name_beside_true_in_a_constant_of_a_definition
+	right text must be closed: z is a free variable
+	> h() := { G (o1[t]:sbf = z || T) }:tau = 1
+
+# Each quantifier binds in its own text, and a parameter is none of the constant's.
+free_name_beside_true_in_a_constant_below_its_quantifier
+	right text must be closed: z is a free variable
+	> sat ex z:sbf { G (o1[t]:sbf = z || T) }:tau = 1
+
+free_name_beside_true_in_one_side_of_a_union
+	right text must be closed: z is a free variable
+	> sat { G (o1[t]:sbf = 0) ||| G (o1[t]:sbf = z || T) }:tau != 0
+
+# These are closed.
+bound_name_beside_true_in_a_constant
+	right T
+	> sat { G (all x:sbf (x = o1[t] || T)) }:tau != 0
+
+uninterpreted_constant_beside_true_in_a_constant
+	right T
+	> sat { G (o1[t]:sbf = <:z> || T) }:tau != 0
+
+parameter_and_time_beside_true_in_a_constant
+	right T
+	> sat { p(t) := o1[t]:sbf = 0. d(x:sbf) := x = 0 || T. G ((p(t) || T) && d(o1[t]:sbf)) }:tau != 0
+
+call_beside_true_in_a_constant_of_a_definition_stated_later
+	right T
+	> h() := { G (o1[t]:sbf = 0 && (later(1:sbf) || T)) }:tau != 0
+	> later(x:sbf) := x = 0
+	> sat h()

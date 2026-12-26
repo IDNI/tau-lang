@@ -6999,6 +6999,26 @@ static specification_variables<node> names_lost_with_calls(tref fm,
 	return out;
 }
 
+// The refusal of a constant of type tau when its text @p written has a free variable
+// that its value, @p main with the definitions @p rules, has lost, as `{ x = 0 || T }`.
+// has_open_tau_fm_in_constant finds those that the value still has. A name that is
+// applied is left out: the text around the constant can define it.
+template <NodeType node>
+result<bool> lost_variable_refusal(tref written, const rewriter::rules& rules, tref main)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	if (!written) return r.with_value(true);
+	auto names = names_lost_with_calls<node>(written,
+		heads_and_bodies<node>(rules), main).names;
+	for (tref call : tau::get(written).select_all(is<node, tau::bf_ref>))
+		if (auto f = second_order::function_call_name<node>(tau::get(call).first()))
+			std::erase(names, *f);
+	if (names.empty()) return r.with_value(true);
+	return r.with_error(code::type_error, "a Tau formula constant must be closed: "
+		+ spec_free_variables_message(names));
+}
+
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)
 // written out, typed with them (typed_with_definitions), and the text is read as the
 // parse reads a formula typed so. A call is short for its body, so the text means what
