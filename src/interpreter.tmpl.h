@@ -2066,7 +2066,8 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 // - sbf, tau and every other type, which have no order of their values: the least
 //   value, where the equations give it or the solver meets it; else the greatest
 //   that the equations leave, 1 where they ask nothing; else that without a part of
-//   what they leave free, or the least with that part; else the value the solver gives,
+//   what they leave free, or the least with that part, for tau one that a constant of the
+//   condition gives before a new one; else the value the solver gives,
 //   which follows from the condition alone (docs/design/same_answer.md)
 // One that @p cond does not read takes the type's zero ({0} of a dense
 // order). No form a session prints or orders decides a value. Where
@@ -2363,22 +2364,41 @@ result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
 				other && !*other) value = v;
 			if (!value && !number) {
 				// in each side what is not outside, then without a part of what
-				// is free there, then with that part alone
+				// is free there, then with that part alone. A new part of type tau
+				// tests a stream that nobody named: the constants of cur come
+				// first there.
+				trefs named;
+				if (is_tau_type<node>(tid)) {
+					for (tref n : tau::get(cur).select_all([&](tref n) {
+						const auto& t = tau::get(n);
+						return t.is(tau::bf) && t.child_is(tau::ba_constant)
+							&& t.get_ba_type() == tid; }))
+						if (std::ranges::none_of(named, [&](tref x) {
+							return tau::subtree_equals(x, n); }))
+								named.push_back(n);
+					std::ranges::sort(named, [](tref x, tref y) {
+						return tau::subtree_less(x, y); });
+				}
 				for (size_t i = 0; i < sides.size() && !value; ++i) {
 					const auto& [low, out] = sides[i];
 					const tref up = reduce(tau::build_bf_neg(out)),
 						free = up ? reduce(tau::build_bf_and(up,
 							tau::build_bf_neg(low))) : nullptr;
-					tref part = nullptr;
-					for (size_t k : { 0u, 1u, 2u }) {
-						if (k == 1 && !(part = free
-							&& !tau::get(free).equals_0()
-								? part_of(free) : nullptr)) break;
-						const auto ok = takes(!k ? up : reduce(k == 1
-							? tau::build_bf_and(up, tau::build_bf_neg(part))
-							: tau::build_bf_or(low, part)));
+					trefs parts{ nullptr };
+					if (free && !tau::get(free).equals_0()) {
+						for (tref n : named) parts.push_back(
+							reduce(tau::build_bf_and(free, n)));
+						parts.push_back(free);
+					}
+					for (size_t k = 0; k < parts.size() && !value; ++k) {
+						const tref part = k + 1 < parts.size() || !k
+							? parts[k] : part_of(free);
+						if (k && !part) continue;
+						auto ok = takes(!k ? up : reduce(tau::build_bf_and(up,
+							tau::build_bf_neg(part))));
+						if (ok && !*ok && k)
+							ok = takes(reduce(tau::build_bf_or(low, part)));
 						if (!ok) return undecided(c);
-						if (*ok) break;
 					}
 				}
 				if (!value && !takes(v ? v : solved_value(cur, c, why)))

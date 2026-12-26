@@ -5834,7 +5834,8 @@ of their own, a constant takes its type's zero when the conditions allow
 it, else the least value where there is one, else the greatest that their equations
 leave: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and with
 `<:c> & {a}:sbf = 0` beside it, `{ a' }:sbf`. Where that is not allowed, a new part of what
-the equations leave free is taken out of it, and then taken alone:
+the equations leave free is taken out of it, and then taken alone (over `tau` first the
+parts that the constants of the conditions give, since a new one tests a stream of Tau's own):
 `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
 `<:c> := { x1' }:sbf`. Otherwise it is a value that Tau's solver finds. Which one that
 is follows from the conditions as they are written, so it is the same in every run, and
