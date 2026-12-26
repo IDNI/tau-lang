@@ -3269,6 +3269,16 @@ bool repl_evaluator<BAs...>::history_usable(size_t pos,
 	return false;
 }
 
+// Keep the current entries that survive the operation and restore the
+// selected snapshot entries, including any removed during the operation.
+// Where both survive, the snapshot wins.
+template <typename Map, typename Keep>
+void restore_stream_entries(Map& now, const Map& before, Keep keep) {
+	std::erase_if(now, [&](const auto& entry) { return !keep(entry.first, false); });
+	for (const auto& [key, value] : before)
+		if (keep(key, true)) now.insert_or_assign(key, value);
+}
+
 // Sets every entry of a reserved stream (is_reserved_stream_name) in the
 // session's I/O context and scope back to the one in the snapshot: an entry
 // a line added is removed, one it changed or removed is restored. Entries of
@@ -3282,16 +3292,11 @@ void restore_reserved_streams(io_context<node>& now,
 		return v && is_io_var<node>(v)
 			&& is_reserved_stream_name(get_var_name<node>(v));
 	};
-	auto reset = [](auto& m, const auto& old, auto&& reserved) {
-		for (auto it = m.begin(); it != m.end();) {
-			if (!reserved(it->first)) { ++it; continue; }
-			if (auto b = old.find(it->first); b != old.end()) {
-				it->second = b->second;
-				++it;
-			} else it = m.erase(it);
-		}
-		for (const auto& [k, v] : old)
-			if (reserved(k) && !m.contains(k)) m.emplace(k, v);
+	auto reset = [](auto& m, const auto& old, auto reserved) {
+		restore_stream_entries(m, old, [&](const auto& key, bool saved) {
+			if (!reserved(key)) return !saved;
+			return saved || old.contains(key);
+		});
 	};
 	auto by_var = [&](const htref& k) { return reserved_var(k->get()); };
 	reset(now.types, before.types, by_var);
@@ -4555,21 +4560,27 @@ void repl_evaluator<BAs...>::add_stream_names(tref t,
 	if (t) pre_order<node>(t).visit(collect);
 }
 
-/** @internal @copydoc repl_evaluator::stored_stream_names @endinternal */
+/** @internal @copydoc repl_evaluator::add_stored_stream_names @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
-	const htref& d)
-{
-	const tref t = d ? d->get() : nullptr;
-	if (auto it = stream_names_memo_.find(t);
-		it != stream_names_memo_.end()) return it->second.second;
-	std::set<std::string> names;
-	add_stream_names(t, names);
-	auto& slot = stream_names_memo_[t];
-	slot.first = d;
-	slot.second.assign(names.begin(), names.end());
-	return slot.second;
+void repl_evaluator<BAs...>::add_stored_stream_names(std::set<std::string>& names) {
+	for (const auto* defs : { &io_defs, &rr_defs }) for (const htref& d : *defs) {
+		const tref t = d ? d->get() : nullptr;
+		auto [it, fresh] = stream_names_memo_.try_emplace(t);
+		auto& [pin, stored] = it->second;
+		if (fresh) {
+			std::set<std::string> found;
+			add_stream_names(t, found);
+			pin = d;
+			stored.assign(found.begin(), found.end());
+		}
+		names.insert(stored.begin(), stored.end());
+	}
+}
+
+// A tuple declaration covers every member below its root.
+inline bool names_stream(const std::set<std::string>& names, const std::string& name) {
+	return names.contains(name) || names.contains(name.substr(0, name.find('.')));
 }
 
 /// The first place of the stream @p name in the text @p src, with its index,
@@ -4606,7 +4617,6 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	const std::string& src, const std::set<std::string>& kept)
 {
-	if (!cli) return;
 	const size_t standard = default_type_id<node>();
 	std::map<std::string, size_t> types;
 	auto collect = [&](tref v) {
@@ -4622,12 +4632,9 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	pre_order<node>(cli).visit(collect);
 	if (types.empty()) return;
 	std::set<std::string> session = kept;
-	for (const auto* defs : { &io_defs, &rr_defs })
-		for (const htref& d : *defs)
-			for (const auto& n : stored_stream_names(d)) session.insert(n);
+	add_stored_stream_names(session);
 	for (const auto& [name, type] : types) {
-		if (is_reserved_stream_name(name) || session.contains(name)
-			|| session.contains(name.substr(0, name.find('.')))) continue;
+		if (is_reserved_stream_name(name) || names_stream(session, name)) continue;
 		if (type != standard) {
 			earlier_stream_types_[name] = type;
 			continue;
@@ -4665,51 +4672,24 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 	std::set<std::string> session;
 	if (stream_names_memo_.size() > 2 * (io_defs.size() + rr_defs.size())
 		+ 64) stream_names_memo_.clear();
-	for (const htref& d : io_defs)
-		for (const auto& n : stored_stream_names(d)) session.insert(n);
-	for (const htref& d : rr_defs)
-		for (const auto& n : stored_stream_names(d)) session.insert(n);
+	add_stored_stream_names(session);
 	for (const auto& [sid, layout] : ctx.adt_streams)
 		session.insert(dict(sid));
-	auto in = [](const std::set<std::string>& names, tref var) {
-		const std::string name = get_var_name<node>(var);
-		return names.contains(name)
-			|| names.contains(name.substr(0, name.find('.')));
-	};
-	// The internal streams of a run (reserved names) stay registered for
-	// the text the run parses later, so as long as a run is held. Those of
-	// a verdict end with the line: `w_ps0_d_i1` has the type of the stream
-	// i1 of a value of type tau, and the next line may read an i1 of
-	// another type, whose own internal stream has the same name.
-	auto reserved = [&](tref var) {
-		return running
-			&& is_reserved_stream_name(get_var_name<node>(var));
-	};
-	// A stream the session defines keeps the entry this line gave it if
-	// the line declared or defined it, and the entry it had before the
-	// line otherwise; every other stream has no entry after the line, so
-	// a declaration without a type gives the stream none. Only an
-	// internal stream of a run takes a new entry from a line that neither
-	// declares nor defines it. Entries of other variables stay as the
-	// line left them.
+	// A declaration or definition keeps the new entry if still in
+	// force. Other session streams keep their old entries. A run also
+	// keeps its new internal streams for later input. Those of a verdict
+	// expire here since a later verdict can reuse the name at another type.
 	auto put_back = [&](auto& now, const auto& old, auto key) {
-		std::remove_cvref_t<decltype(now)> next;
-		for (const auto& [var, value] : now)
-			if (!is_io_var<node>(key(var))) next.emplace(var, value);
-		for (const auto& [var, value] : old) {
-			tref v = key(var);
-			if (is_io_var<node>(v) && (in(session, v) || reserved(v))
-				&& !in(before.kept, v))
-					next.emplace(var, value);
-		}
-		for (const auto& [var, value] : now) {
-			tref v = key(var);
-			if (!is_io_var<node>(v)) continue;
-			if (in(before.kept, v) ? in(session, v) || reserved(v)
-				: reserved(v) && !old.contains(var))
-					next.insert_or_assign(var, value);
-		}
-		now = std::move(next);
+		restore_stream_entries(now, old, [&](const auto& k, bool saved) {
+			tref v = key(k);
+			if (!is_io_var<node>(v)) return !saved;
+			const auto& name = get_var_name<node>(v);
+			const bool internal = running && is_reserved_stream_name(name);
+			if (names_stream(before.kept, name))
+				return !saved && (internal || names_stream(session, name));
+			return saved ? internal || names_stream(session, name)
+				: internal && !old.contains(k);
+		});
 	};
 	auto of_handle = [](const htref& h) { return h->get(); };
 	put_back(ctx.types, before.types, of_handle);

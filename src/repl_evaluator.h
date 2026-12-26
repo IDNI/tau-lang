@@ -507,10 +507,8 @@ private:
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
 	static void add_stream_names(tref t, std::set<std::string>& names);
-	/// @brief The names add_stream_names gives for the stored definition
-	/// @p d, found once per tree (stream_names_memo_): each line asks them
-	/// for every definition in force.
-	const std::vector<std::string>& stored_stream_names(const htref& d);
+	/// Add the streams of the current definitions, collected once per tree.
+	void add_stored_stream_names(std::set<std::string>& names);
 	/// The names of each stored definition's tree, with a handle that
 	/// keeps the tree, so its address names no other tree while it is
 	/// here. Emptied when it holds many more trees than the definitions
