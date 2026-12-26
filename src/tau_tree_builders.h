@@ -412,6 +412,12 @@ template<NodeType node> tref build_shift(tref var, size_t shift);
 template<NodeType node> tref build_shift(std::string var_name, size_t type_id, size_t shift);
 /** @brief Build a `ref_args` node from @p args. */
 template<NodeType node> tref build_ref_args(const trefs& args);
+/**
+ * @brief The argument @p arg of a call, a `ref_arg`, with the term @p value in
+ * its place. It has the type of value, or that of arg where value has none, and
+ * still says which kind of function the argument is (second_order/so_link.h).
+ */
+template<NodeType node> tref build_ref_arg(tref arg, tref value);
 /** @brief Build a `ref_args` node of bf variables named by @p arg_names, of type @p type_id. */
 template<NodeType node> tref build_ref_args(const std::vector<std::string>& arg_names, size_t type_id);
 /** @brief Build a reference `sym(args)`. */

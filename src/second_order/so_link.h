@@ -175,6 +175,10 @@ std::string function_error(tref n);
 template <NodeType node>
 tref application_of(tref n, tref v);
 
+/// Is @p n the `ref_arg` around a function that a definition takes?
+template <NodeType node>
+bool is_given_function(tref n);
+
 /// The first `ref_arg` in @p n around a function, around @p v when that is given,
 /// or nullptr. The call awaits its definition, and only then is the function known
 /// by its applications: no pass may choose it before.

@@ -3001,17 +3001,43 @@ TEST_SUITE("tree printers") {
 		copy_result("s & a & t & o1[0]:tau = 0", tau::cli);
 	}
 
+	struct restore_charvar {
+		bool original = api<node_t>::get_charvar();
+		~restore_charvar() { api<node_t>::set_charvar(original); }
+	};
+
 	TEST_CASE("a quantifier in an interval can expose part of a long name") {
-		struct restore_charvar {
-			bool original = api<node_t>::get_charvar();
-			~restore_charvar() { api<node_t>::set_charvar(original); }
-		} restore;
+		restore_charvar restore;
 		api<node_t>::set_charvar(false);
 		copy_result("x <= (fall b Sy) <= z.");
 		copy_result("x <= (fex b untilNext) <= z.");
 		copy_result("F (weak_untilNext = y).");
 		copy_result("(x = z) S (releaseNext = y).");
 		copy_result("x = (fex b (Sf(b))).");
+	}
+
+	TEST_CASE("a function in the head of a definition and in its call") {
+		restore_charvar restore;
+		for (bool charvar : { true, false }) {
+			CAPTURE(charvar);
+			api<node_t>::set_charvar(charvar);
+			copy_result("d(f:bf<sbf>[1->1]) := f(0) = 0. "
+				"ex g:bf<sbf>[1->1] d(g).");
+			copy_result("d(x:sbf, f:bf<sbf>[2->1]) := f(x, 0) = x. "
+				"all y:sbf ex g:bf<sbf>[2->1] (d(y, g) && g(y, y) = 0).");
+			copy_result("d(f:sbf[1]) := f(0) = 0. all g:sbf[1] d(g).");
+			copy_result("d(f:bf<bv[8]>[1->1], g:bf<sbf>[1->1]) := "
+				"f({3}:bv[8]) = 0 && g(0) = 1. ex f:bf<bv[8]>[1->1] "
+				"ex g:bf<sbf>[1->1] d(f, g).");
+			copy_result("d(f:bf<bf<sbf>[1->1]>[1->1]) := (f(0))(1) = 0. "
+				"ex g:bf<bf<sbf>[1->1]>[1->1] d(g).");
+			// the body does not apply it, the head alone says that it is one
+			copy_result("d(f:bf<sbf>[1->1]) := e(f). "
+				"ex g:bf<sbf>[1->1] d(g).");
+		}
+		api<node_t>::set_charvar(false);
+		copy_result("both(first:bf<sbf>[1->1], second:bf<sbf>[1->1]) := "
+			"first(0) = second(1). ex left:bf<sbf>[1->1] both(left, left).");
 	}
 
 	TEST_CASE("a binder list belongs to its immediate body") {

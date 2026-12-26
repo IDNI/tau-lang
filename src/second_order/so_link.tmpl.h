@@ -188,7 +188,7 @@ std::optional<function_use> use_by_name(tref n, tref v) {
 			&& tau::subtree_equals(tau::get(f).first(), tau::get(v).first()); };
 	tref use = tau::get(n).find_top([&](tref x) {
 		return is_application<node>(x) ? is_v(applied_variable<node>(x))
-			: t.is(tau::ref_arg) && t.value.data
+			: is_given_function<node>(x)
 				&& is_v(argument_variable<node>(x)); });
 	if (!use) return {};
 	const auto& t = tau::get(use);
@@ -207,11 +207,16 @@ tref application_of(tref n, tref v) {
 }
 
 template <NodeType node>
+bool is_given_function(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).is(tau::ref_arg) && tau::get(n).value.data;
+}
+
+template <NodeType node>
 tref given_function(tref n, tref v) {
 	using tau = tree<node>;
 	return tau::get(n).find_top([v](tref x) {
-		const auto& t = tau::get(x);
-		if (!t.is(tau::ref_arg) || !t.value.data) return false;
+		if (!is_given_function<node>(x)) return false;
 		tref f = v ? detail::argument_variable<node>(x) : nullptr;
 		return !v || (f && tau::subtree_equals(f, v)); });
 }

@@ -1293,6 +1293,14 @@ tref build_ref_args(const trefs& args) {
 }
 
 template<NodeType node>
+tref build_ref_arg(tref arg, tref value) {
+	using tau = tree<node>;
+	const node& kept = tau::get(arg).value;
+	const size_t type = tau::get(value).get_ba_type();
+	return tau::get(type ? kept.ba_retype(type) : kept, value);
+}
+
+template<NodeType node>
 tref build_ref_args(const std::vector<std::string>& args, size_t type_id) {
 	trefs vars;
 	for (auto arg: args) vars.push_back(build_bf_variable<node>(arg, type_id));

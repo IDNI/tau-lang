@@ -1998,8 +1998,7 @@ struct term_typer {
 			if (ct.is(tau::ref_args)) {
 				trefs args = ct.get_children();
 				for (size_t k = 0; k < args.size(); ++k)
-					args[k] = tau::get(tau::get(args[k]).value
-						.ba_retype(type_of(it.ch[k])), f.got[k]);
+					args[k] = build_ref_arg<node>(args[k], f.got[k]);
 				ch.push_back(tau::get(tau::ref_args, args));
 			} else if (ct.is(tau::fp_fallback) && it.fallback >= 0)
 				ch.push_back(tau::get(tau::fp_fallback, f.got[it.ch.size()]));

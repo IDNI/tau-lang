@@ -1264,7 +1264,7 @@ struct printer : tau_parser_nonterminals {
 		const bool types = pretty_printer_read_back_types || pretty_printer_all_types;
 		auto collect = [&](tref n) {
 			const auto& t = get(n);
-			if (t.is(application) || (t.is(ref_arg) && t.value.data))
+			if (t.is(application) || second_order::is_given_function<node>(n))
 				has_functions = true;
 			if (types && !off_text && rule_mark(t)) off_text = true;
 			if (const auto* nm = quant_binder(t); nm && !is_bound_var_name(*nm)
@@ -2251,7 +2251,7 @@ struct printer : tau_parser_nonterminals {
 				}
 				break;
 			case ref_arg:
-				if (before && t.value.data) {
+				if (before && second_order::is_given_function<node>(ref)) {
 					applied = second_order::detail::argument_variable<node>(ref);
 					use_of_name = ref;
 				}

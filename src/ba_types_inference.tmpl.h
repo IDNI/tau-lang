@@ -3301,7 +3301,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (error) return;
 				continue;
 			}
-			ch[i] = tau::get(arg.value.ba_retype(0), value);
+			ch[i] = build_ref_arg<node>(ch[i], value);
 			for (tref g : ty.guards_out)
 				state.guards[tau::trim_right_sibling(args)].push_back(
 					condition_of_comparison<node>(g));
