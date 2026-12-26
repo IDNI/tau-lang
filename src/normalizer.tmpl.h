@@ -725,6 +725,20 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	return r.with_value(res);
 }
 
+// Only names already in the input can collide with an increasing suffix.
+template <NodeType node>
+inline auto unused_names(const char* prefix, std::initializer_list<tref> roots) {
+	std::set<std::string> taken;
+	for (tref root : roots)
+		for (tref v : tree<node>::get(root).select_all(is<node, tree<node>::variable>))
+			taken.insert(get_var_name<node>(v));
+	return [prefix, taken = std::move(taken), next = size_t{}]() mutable {
+		std::string name;
+		do name = prefix + std::to_string(++next); while (taken.contains(name));
+		return name;
+	};
+}
+
 // For a Boolean function f, Boole's expansion f(x) = x f(1) | x' f(0) makes
 // the join of f over all x (`fex x f`) f(0) | f(1) and the meet (`fall x f`)
 // f(0) & f(1). The rewrite is exact only for a Boolean body; arithmetic,
@@ -739,17 +753,7 @@ template <NodeType node>
 tref eliminate_functional_quantifiers(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_functional_quantifier<node>)) return fm;
-	std::set<std::string> taken;
-	for (tref v : tau::get(fm).select_all(is<node, tau::variable>))
-		taken.insert(get_var_name<node>(v));
-	size_t next = 0;
-	auto fresh = [&](tref var) {
-		std::string name;
-		do name = "fq" + std::to_string(++next);
-		while (taken.contains(name));
-		taken.insert(name);
-		return tau::build_variable(name, tau::get(var).get_ba_type());
-	};
+	auto fresh = unused_names<node>("fq", { fm });
 	auto is_non_boolean = [](tref n) {
 		// a Boolean function of terms is as Boolean as they are
 		if (tau::get(n).child_is(tau::application)) return false;
@@ -795,7 +799,7 @@ tref eliminate_functional_quantifiers(tref fm) {
 				return memo[m] = found;
 			};
 			if (!occurs_free(fm)) return n;
-			tref nv = fresh(var);
+			tref nv = tau::build_variable(fresh(), tau::get(var).get_ba_type());
 			tref nb = tau::get(body).replace(var, nv);
 			return ex ? tau::build_bf_fex(nv, nb)
 				: tau::build_bf_fall(nv, nb);
@@ -1468,18 +1472,8 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	};
 	cr.binders = tau::get(n1).find_top(binder) != nullptr
 		|| tau::get(n2).find_top(binder) != nullptr;
-	std::set<std::string> taken;
-	for (tref n : { n1, n2 })
-		for (tref v : tau::get(n).select_all(is<node, tau::variable>))
-			taken.insert(get_var_name<node>(v));
-	size_t next = 0;
-	auto fresh = [&](size_t type) {
-		std::string name;
-		do name = "rc" + std::to_string(++next);
-		while (taken.contains(name));
-		taken.insert(name);
-		return tau::build_bf_variable(name, type);
-	};
+	auto name = unused_names<node>("rc", { n1, n2 });
+	auto fresh = [&](size_t type) { return tau::build_bf_variable(name(), type); };
 	struct call_info {
 		bool predicate;
 		size_t type;
