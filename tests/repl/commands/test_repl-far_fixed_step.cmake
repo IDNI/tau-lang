@@ -109,8 +109,8 @@ add_repl_test(far_fixed_step-parity_even_past_the_last_check
 	FLAGS --ltl-self-check-steps 0 TIMEOUT 120)
 
 # ---------------------------------------------------------------------------
-# The verdict of a far fixed step (the backward walk of continuation_use::
-# verdict). Each row answers within its TIMEOUT, with no time limit; the
+# The backward walk for a far fixed step.
+# Each row answers within its TIMEOUT, with no time limit. The
 # answers are worked out by hand from the semantics of a clause asked from
 # its deepest lookback (README "Lookback initialization"). A T is checked by
 # running the program `run` builds, which is built step by step as before and

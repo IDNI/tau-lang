@@ -1,7 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The backward walk of continuation_use::verdict (src/satisfiability.tmpl.h):
-// a far fixed step of an always part is decided by walking the steps backward
+// The backward walk in src/satisfiability.tmpl.h decides a far fixed
+// step of an always part by walking the steps backward
 // and jumping each stretch between fixed steps by the period of its states.
 // Every expected answer below is worked out by hand;
 // each is checked with the walk off (the step-by-step computation), on its
@@ -90,7 +90,7 @@ std::string with_num(std::string text, const std::string& key, int_t v) {
 }
 
 // The always part of the one path of @p spec after normalization, decided
-// by always_to_unbounded_continuation with use = verdict (no memo).
+// by always_to_unbounded_continuation with the walk allowed (no memo).
 auto verdict_of_always(const char* spec) {
 	auto n = normalize_with_temp_simp<node_t>(spec_or_fail(spec));
 	REQUIRE( n.has_value() );
@@ -102,8 +102,7 @@ auto verdict_of_always(const char* spec) {
 	continuation_schedule_engaged = 0;
 	for (size_t& f : continuation_schedule_fallback) f = 0;
 	continuation_schedule_periods.clear();
-	return always_to_unbounded_continuation<node_t>(aw, 0, false, 0,
-		continuation_use::verdict);
+	return always_to_unbounded_continuation<node_t>(aw, 0, false, 0, true);
 }
 
 bool is_f(auto& r) {

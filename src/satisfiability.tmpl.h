@@ -31,9 +31,6 @@
 
 namespace idni::tau_lang {
 
-namespace fixpoint_route_detail {
-}
-
 /// How the refusal of a time point past last_time_point starts.
 inline constexpr std::string_view no_time_point_words =
 	"the search needs time point ";
@@ -172,7 +169,7 @@ uint64_t verdict_budget_fingerprint() {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
 	mix(preprocessing);
-	// the hooks of the backward walk of continuation_use::verdict
+	// the hooks of the backward walk
 	mix(static_cast<uint64_t>(continuation_schedule_mode));
 	mix(static_cast<uint64_t>(continuation_schedule_min_run));
 	mix(static_cast<uint64_t>(continuation_schedule_short_gap));
@@ -1311,7 +1308,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 }
 
 // ---------------------------------------------------------------------------
-// The backward walk of continuation_use::verdict (far fixed steps, verdict side).
+// The backward walk for far fixed steps.
 //
 // A fixed step far from the first step (a numeral such as [t = 100001] or a
 // fixed position such as o2[100000]) makes the step-by-step computation below
@@ -1818,10 +1815,9 @@ result<tref> asked_from_time_point(tref fm, const int_t from,
  * @param warm_up Lookback of the always part @p fm is a part of, when it
  * reads further back than @p fm: @p fm is first asked @p warm_up steps
  * after @p start_time, as that always part is.
- * @param use Who reads the result (`continuation_use`). With `verdict` a far
- * fixed step of an always part with no sometimes clause is decided by the
- * backward walk, whose non-F value is the condition on the first steps under
- * which the always part holds, not a continuation to execute.
+ * @param allow_walk Allow the backward walk for a far fixed step. Its
+ * answer only constrains the first steps. A sometimes clause needs the
+ * full continuation, so its caller must leave this off.
  * @return A result carrying `F` if the always-part is unsatisfiable at
  * some initial time step; otherwise the unbounded continuation formula
  * (still wrapped in `always` if the recurrence remains open-ended). A
@@ -1850,7 +1846,7 @@ result<tref> asked_from_time_point(tref fm, const int_t from,
 template <NodeType node>
 result<tref> always_to_unbounded_continuation(tref fm,
 	const int_t start_time, const bool output, const int_t warm_up = 0,
-	const continuation_use use = continuation_use::head)
+	const bool allow_walk = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1879,7 +1875,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	// A reader that only tests the value for F: a far fixed step is decided
 	// by the backward walk (above), which gives the decision back to the
 	// step-by-step computation below wherever it is not exact.
-	if (use == continuation_use::verdict && continuation_schedule_mode
+	if (allow_walk && continuation_schedule_mode
 		!= continuation_schedule_setting::off)
 	{
 		const auto plan = plan_continuation_schedule<node>(fm, start_time,
@@ -3204,12 +3200,10 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
-	const bool output, const continuation_use asked_use)
+	const bool output, const bool ask_route)
 {
 	result<tref> r;
 	using tau = tree<node>;
-	const continuation_use use = asked_use == continuation_use::head
-		? continuation_use::head : continuation_use::verdict;
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -3261,58 +3255,34 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	fm = scope_bare_conjuncts_of_clause<node>(fm);
 #ifdef TAU_CACHE
 	// bounded: a running specification's updates ask at new start times.
-	// The use is part of the key: a value a backward walk answered (a
-	// condition on the first steps, continuation_use) is kept under
-	// `verdict` alone and never reaches a reader that executes the value.
-	// So is the T or F of the direct fixpoint route, which is no
-	// continuation. Every other value is the step-by-step computation, the
-	// same for both uses: it is kept under `head`, where a verdict request also
-	// looks, so an ordinary spec computes its continuation once for both.
-	// The hidden 0/1 streams are of the carrier of the whole specification,
-	// which a clause alone does not tell, so the carrier is part of the key too.
-	// What the decision in progress has switched is read by the direct fixpoint
-	// route alone, whose answers are kept under `verdict`: only those rows
-	// name it, and a revision finds the continuation its first check computed.
-	using memo_key_t = std::tuple<int_t, int, size_t,
-		std::pair<unsigned, size_t>>;
+	// The whole specification chooses the carrier of the hidden flags.
+	// A revision can reuse a step-by-step answer across decision readings.
+	// Keep direct verdicts and answers involving a walk under their reading.
+	using memo_key_t = std::tuple<int_t, size_t,
+		std::optional<decltype(decision_reading())>>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
 		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	auto cache_key = [&](tref f, continuation_use u) {
-		return std::make_pair(f, memo_key_t{ start_time,
-			static_cast<int>(u),
-			get_ba_type_id<node>(bool_carrier_type<node>()),
-			u == continuation_use::head
-				? std::pair<unsigned, size_t>{}
-				: decision_reading() });
+	const size_t carrier = get_ba_type_id<node>(bool_carrier_type<node>());
+	auto cache_key = [&](bool scoped) {
+		return std::make_pair(fm, memo_key_t{ start_time, carrier,
+			scoped ? std::optional{decision_reading()} : std::nullopt });
 	};
-	// A walk that answered during this request (this clause's own or a
-	// nested one: either keeps the value under `verdict`, the safe side)
-	// moves the counter.
+	// Count nested walks too.
 	const size_t answered_before = continuation_schedule_answered;
-	auto store_use = [&]() {
-		return use == continuation_use::verdict
-			&& continuation_schedule_answered != answered_before
-				? continuation_use::verdict : continuation_use::head;
-	};
 	// The continuation depends on the runtime budgets (the synthesis
 	// knobs, the algebras' options); a change between two queries must
 	// not return the first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	auto remember = [&](tref f, tref v) -> tref {
+	auto remember = [&](tref v) -> tref {
 		drop_rows_of_other_budgets<node>(cache, cache_budget);
-		return cache.emplace(cache_key(f, store_use()), v).first->second;
+		const bool walked = continuation_schedule_answered != answered_before;
+		return cache.emplace(cache_key(walked), v).first->second;
 	};
 	drop_rows_of_other_budgets<node>(cache, cache_budget);
-	if (auto it = cache.find(cache_key(fm, use)); it != cache.end())
-		return r.with_assert_check_value(it->second);
-	if (use == continuation_use::verdict) {
-		if (auto it = cache.find(cache_key(fm, continuation_use::head));
-			it != cache.end())
-		{
+	for (bool scoped : { true, false })
+		if (auto it = cache.find(cache_key(scoped)); it != cache.end())
 			return r.with_assert_check_value(it->second);
-		}
-	}
 #endif // TAU_CACHE
 	auto elim_aw = [](tref f) {
 		return tau::get(f)
@@ -3320,8 +3290,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	};
 	LOG_TRACE << "transform_to_execution/fm: " << LOG_FM(fm);
 
-	if (use == continuation_use::verdict && start_time == 0
-		&& !ltl_finite_routing()) {
+	if (start_time == 0 && !ltl_finite_routing()) {
 		if (auto sat = current_step_event<node>(fm))
 			return r.with_value(*sat ? tau::_T() : tau::_F());
 		if (constant_input_prevents_event<node>(fm))
@@ -3329,16 +3298,14 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		if (fixed_output_witnesses_event<node>(fm))
 			return r.with_value(tau::_T());
 	}
-	if (asked_use == continuation_use::verdict) {
+	if (ask_route) {
 		if (auto sat = clause_verdict_without_continuation<node>(r.report(),
 			fm, start_time, output))
 		{
 			const tref v = *sat ? tau::_T() : tau::_F();
 			LOG_DEBUG << "Decided without a continuation: " << LOG_FM(v);
 #ifdef TAU_CACHE
-			// a T is no continuation, so no reader of `head` may find
-			// it (an F is one for both)
-			cache.emplace(cache_key(fm, continuation_use::verdict), v);
+			cache.emplace(cache_key(true), v);
 #endif // TAU_CACHE
 			return r.with_value(v);
 		}
@@ -3349,19 +3316,15 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// with the always part alone is a weaker formula, so one of them that
 	// is unsatisfiable decides the whole clause. A clause left undecided
 	// here only means the joint search below decides.
-	if (trefs sts = tau::get(fm).select_top(
-		is_child<node, tau::wff_sometimes>); sts.size() >= 2)
-	{
-		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+	const trefs sts = tau::get(fm).select_top(is_child<node, tau::wff_sometimes>);
+	tref aw_fm = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+	if (sts.size() >= 2) {
 		for (tref st : sts) {
 			// A verdict on the whole clause was sought before, by the
 			// route too where it takes such a clause; the parts are
 			// asked of the search only.
 			auto single = transform_to_execution<node>(
-				aw ? tau::build_wff_and(aw, st) : st,
-				start_time, false,
-				use == continuation_use::head ? use
-					: continuation_use::verdict_route_asked);
+				aw_fm ? tau::build_wff_and(aw_fm, st) : st, start_time);
 			if (!single.has_value()
 				|| !tau::get(single.value()).equals_F())
 			{
@@ -3375,16 +3338,14 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			LOG_DEBUG << "Sometimes clause unsat with the always part "
 				"alone, the whole clause is unsat: " << LOG_FM(st);
 #ifdef TAU_CACHE
-			// the refutation of the part can be one of the direct
-			// fixpoint route, so it is kept under the use asked for
+			// The part may have been refuted by the direct route.
 			drop_rows_of_other_budgets<node>(cache, cache_budget);
-			cache.emplace(cache_key(fm, use), tau::_F());
+			cache.emplace(cache_key(true), tau::_F());
 #endif // TAU_CACHE
 			return r.with_value(tau::_F());
 		}
 	}
 
-	tref aw_fm = tau::get(fm).find_top(is_child<node, tau::wff_always>);
 	// The continuation of the always part is computed from its deepest
 	// lookback as written on. A formula started at step 0 says the same from
 	// there (start_reads_at_zero). The unbounded continuation can read less
@@ -3396,15 +3357,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	{
 		auto _s = r.open("always_continuation");
 		if (aw_fm != nullptr) {
-			// If there is an always part, replace it with its unbound continuation
-			// the backward walk reads an always part with no
-			// sometimes clause; the sometimes transformation reads
-			// the step-by-step continuation
-			const continuation_use aw_use = tau::get(fm).find_top(
-				is_child<node, tau::wff_sometimes>)
-					? continuation_use::head : use;
 			auto ubd_res = r.merge_take(always_to_unbounded_continuation<node>(
-				aw_fm, start_time, output, aw_warm_up, aw_use));
+				aw_fm, start_time, output, aw_warm_up, sts.empty()));
 			// No value = a search stopped without a fixpoint (an
 			// undecided implication or solver question) or a
 			// normalization cap: no verdict, so report an error
@@ -3438,7 +3392,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/res: "
 					<< LOG_FM(res);
 #ifdef TAU_CACHE
-				r = remember(fm, res);
+				r = remember(res);
 #else
 				r = res;
 #endif // TAU_CACHE
@@ -3466,7 +3420,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/result: "
 					<< LOG_FM(aw_fm);
 #ifdef TAU_CACHE
-				r = remember(fm, aw_fm);
+				r = remember(aw_fm);
 #else
 				r = aw_fm;
 #endif // TAU_CACHE
@@ -3486,7 +3440,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	if (aw_after_ev == nullptr) {
 		tref res = elim_aw(fm);
 #ifdef TAU_CACHE
-		r = remember(fm, res);
+		r = remember(res);
 #else
 		r = res;
 #endif // TAU_CACHE
@@ -3529,7 +3483,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	res = elim_aw(res);
 	LOG_TRACE << "transform_to_execution/res: " << LOG_FM(res);
 #ifdef TAU_CACHE
-	r = remember(fm, res);
+	r = remember(res);
 #else
 	r = res;
 #endif // TAU_CACHE
@@ -3995,9 +3949,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			LOG_DEBUG << "The game gave no verdict: looking for a "
 				"disjunct satisfiable alone in " << LOG_FM(paths);
 			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
-				return transform_to_execution<node>(clause,
-					start_time, output,
-					continuation_use::verdict_route_asked);
+				return transform_to_execution<node>(clause, start_time, output);
 			});
 			if (by_path.has_value() && by_path.value()) {
 				append_rejected_candidate(r, "the game gave no verdict; "
@@ -4070,9 +4022,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// Convert each disjunct to unbounded continuation.
 		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
 			[&](tref clause) {
-				return transform_to_execution<node>(
-					clause, start_time, output,
-					continuation_use::verdict_route_asked);
+				return transform_to_execution<node>(clause, start_time, output);
 			}));
 		if (sat) {
 			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
@@ -4177,7 +4127,7 @@ result<bool> trace_check_sat(tref fm) {
 		if (simultaneous_trace_witness<node>(c))
 			return result<tref>{tree<node>::_T()};
 		return transform_to_execution<node>(trace_fixed_conjuncts<node>(c),
-			0, false, continuation_use::verdict);
+			0, false, true);
 	}));
 	return r.with_value(sat);
 }
@@ -4539,7 +4489,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// them as is_tau_formula_sat does
 			auto val = transform_to_execution<node>(
 				inputs_before_start_as_outputs<node>(clause),
-				start_time, output, continuation_use::verdict);
+				start_time, output, true);
 			if (!val.has_value()) {
 				failed.emplace(std::move(val));
 				return false;

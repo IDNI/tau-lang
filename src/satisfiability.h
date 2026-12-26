@@ -55,33 +55,7 @@ namespace idni::tau_lang {
 template <NodeType node>
 result<tref> fm_at_time_point(tref original_fm, const trefs &io_vars, int_t time_point);
 
-/**
- * @brief Who reads the value of `transform_to_execution` and
- * `always_to_unbounded_continuation`.
- *
- * `head`, the default, is every reader that builds a program, a run, memory,
- * history or an update from the value: it gets the step-by-step computation.
- * `verdict` is passed only where the value is tested for `F` and then dropped
- * (the safety paths of `is_tau_formula_sat`, `trace_check_sat` and the clause
- * filter of `simp_tau_unsat_valid`). For an always part with no sometimes
- * clause and a far fixed step, `verdict` decides by walking the steps backward
- * and jumping the periodic stretches between the fixed steps
- * (`continuation_schedule_mode`); its non-F value is a condition on the first
- * steps, not a continuation, and no `head` reader ever receives it (the memo
- * of `transform_to_execution` keeps a value a walk answered under `verdict`
- * alone). Where that walk is not proven exact and the route below gives no
- * verdict, `verdict` runs the step-by-step computation, whose value is the
- * `head` one and is memoized as such.
- *
- * `transform_to_execution` asks for a `verdict` the backward walk and then the
- * direct fixpoint route (clause_verdict_without_continuation) before it builds
- * a continuation; its value is then T or F. `verdict_route_asked` is `verdict`
- * for a caller that asked the route already, about the formula the clause is a
- * path of: a game the route left open is not built once more for every path.
- */
-enum class continuation_use : int { head, verdict, verdict_route_asked };
-
-/// Settings of the backward walk of `continuation_use::verdict`: `automatic`
+/// Settings of the backward walk for far fixed steps. `automatic`
 /// takes it for a far fixed step (`continuation_schedule_min_run`), `off`
 /// never, `force` whenever its shape applies, however near the steps are.
 enum class continuation_schedule_setting : int { automatic, off, force };
@@ -204,31 +178,26 @@ struct far_attempt_budget {
 };
 
 /**
- * @brief Transform a normalized Tau formula into execution form.
+ * @brief Decide whether a normalized clause has a continuation.
  *
  * Replaces the always part by its unbounded continuation and folds the
  * `sometimes` clauses into eventual-variable flags whose raising is then
  * searched. With two or more `sometimes` clauses each is first decided
- * alone with the always part, and one refuted alone refutes @p fm. With
- * `TAU_CACHE` the result is memoized per (formula, start time,
- * @p use): a value a backward walk or the direct
- * fixpoint route answered under `verdict` alone, every other value under
- * `head`, where a `verdict` request also looks; the memo is dropped when
- * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
- * user's time and memory limits bound them.
+ * alone with the always part, and one refuted alone refutes @p fm.
+ * With `TAU_CACHE` the memo is dropped when `verdict_budget_fingerprint`
+ * changes.
  * @tparam node Tree node type.
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
  * @param output When `true`, print diagnostic messages (default: `false`).
- * @param use Who reads the result (`continuation_use`); with `verdict` or
- * `verdict_route_asked` a non-F result is only a witness that @p fm is
- * satisfiable, not a formula to execute.
- * @return Formula ready for step-by-step execution (`F` when @p fm has no
- * satisfiable continuation); an error when @p fm is null, still holds a
- * function or predicate reference, nests a temporal operator inside an
+ * @param ask_route Try the direct fixpoint route before unrolling. Leave
+ * it off for paths of a formula the route has already considered.
+ * @return `F` when @p fm has no satisfiable continuation. Any other value
+ * witnesses satisfiability and may be just `T`. An error if @p fm is null,
+ * still holds a function or predicate reference, nests a temporal operator inside an
  * `always` or `sometimes` clause, has a temporal operator below a negation
  * or another connective than a conjunction (`temporal_layer_is_positive`),
- * or when a step cap, the time budget or a normalization stops the search
+ * or when the time budget or a normalization stops the search
  * before a verdict.
  *
  * @par Example
@@ -250,7 +219,7 @@ struct far_attempt_budget {
  */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false, const continuation_use use = continuation_use::head);
+	const bool output = false, const bool ask_route = false);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no
