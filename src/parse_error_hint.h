@@ -669,7 +669,7 @@ inline bool declares_stream(std::string_view t, std::string_view name) {
 			}
 		}
 		if (t.substr(k, 2) != ":=") continue;
-		const std::string_view from = t.substr(blanks(t, k + 2));
+		const auto from = t.substr(blanks(t, k + 2));
 		for (const std::string_view io : { "in", "out" })
 			if (from.starts_with(io) && (from.size() == io.size()
 				|| !in_word(from[io.size()]))) return true;
@@ -1291,14 +1291,12 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		static constexpr auto value_ops = std::to_array<std::string_view>({
 			"=", "!=", "<", "<=", ">", ">=", "!<", "!<=", "!>", "!>=",
 			"+", "-", "*", "/", "&", "|", "^" });
-		const std::string_view outside = trimmed_to(t, bracket).substr(begin);
+		const auto outside = trimmed_to(t, bracket).substr(begin);
 		const std::string op = trailing_operator(outside);
 		// `-(o1[0] = 0)`, alone or behind the command, is the complement of a
 		// specification
-		std::string_view left = trimmed_to(outside,
-			outside.size() - std::min(op.size(), outside.size()));
-		left.remove_prefix(std::min(left.find_first_not_of(" \t\r\n"),
-			left.size()));
+		auto left = trimmed_to(outside, outside.size() - op.size());
+		left.remove_prefix(blanks(left, 0));
 		const bool complement = op == "-" && (left.empty()
 			|| left.ends_with("(") || left == word_at(begin));
 		if (!complement
@@ -1321,33 +1319,25 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	// the declaration of a stream: `x[t] := in console`, `x := console`,
 	// `x := in file(data.txt)`
 	if (c == '=' && prev == ':') {
-		const std::string_view way = word_at(stop + 1);
-		const std::string name(word_at(begin));
-		const size_t end = t.find(name, begin) + name.size();
-		const size_t close = t.find(']', end);
-		if ((way == "in" || way == "out") && !name.empty()
-			&& at(end) == '[' && close >= stop)
-				return (close == t.npos ? "the '[' at "
-						+ position(t, end)
-						+ " is not closed, and a" : std::string("a"))
-					+ " stream is declared by its name, without a step: `"
-					+ name + " := " + std::string(way) + " ...`";
-		if ((way == "in" || way == "out") && !name.empty()
-			&& at(end) == '[')
-		{
-			// its type, `:sbf` or `:bv[8]`, stands behind the step
-			const std::string_view declared = trimmed_to(t, stop - 1);
-			const std::string type(declared.substr(
-				std::min(declared.find(':', close), declared.size())));
-			return "a stream is declared by its name, without a step: `"
-				+ name + type + " := " + std::string(way) + " ...`";
+		const auto way = word_at(stop + 1);
+		const size_t first = skip_space(t, begin), end = word_end(t, first);
+		if ((way == "in" || way == "out") && first < end && at(end) == '[') {
+			const size_t close = t.find(']', end);
+			const auto declared = close < stop
+				? trimmed_to(t, stop - 1) : std::string_view{};
+			const size_t colon = declared.find(':', close);
+			const auto type = declared.substr(std::min(colon, declared.size()));
+			return (close == t.npos ? "the '[' at " + position(t, end)
+					+ " is not closed, and a" : std::string("a"))
+				+ " stream is declared by its name, without a step: `"
+				+ std::string(t.substr(first, end - first)) + std::string(type)
+				+ " := " + std::string(way) + " ...`";
 		}
 	}
 	{
 		const std::string_view before = trimmed_to(t, stop);
-		const std::string_view w = word_at(stop);
-		if (before.ends_with(":=") && (w == "console" || w == "file"))
-		{
+		if (const auto w = word_at(stop);
+			before.ends_with(":=") && (w == "console" || w == "file")) {
 			const std::string what(w == "console" ? "console"
 				: "file(\"data.txt\")");
 			return "a stream is declared with its direction, as in `x := in "
