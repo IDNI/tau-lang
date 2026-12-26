@@ -692,14 +692,9 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 		if (auto it = asked.find(key); it != asked.end()) return it->second;
 		return asked[key] = ground_comparisons_overlap<node>(a, b);
 	};
-	// Each round takes out the comparisons of a data subformula that are,
-	// or whose negations are, comparisons of another proposition: the
-	// skeleton would lose what ties them, which the consistency constraints
-	// then rebuild at a higher cost. Only they leave the subformula: the
-	// operands that hold none stay one proposition, so one stream shared
-	// with a goal does not turn a disjunction of a hundred comparisons into
-	// a hundred propositions. A round adds only comparisons the
-	// propositions held, so the rounds end.
+	// Split out a comparison shared with another proposition, even in
+	// the opposite polarity. Keep the remaining operands together. Each
+	// round exposes only comparisons already in the formula.
 	for (bool grew = true; grew; ) {
 		grew = false;
 		std::vector<trefs> cmps;
@@ -793,27 +788,6 @@ static int_t body_max_lookback(tref body) {
 		if (!is_program_set_stream(get_var_name<node>(v)))
 			io_vars.push_back(v);
 	return get_max_shift<node>(io_vars, false);
-}
-
-// Groups relative-time atoms by (io_var name set, BA type) -- the family a
-// shift-chain constraint can relate. Positional atoms and atoms mixing
-// io_vars at different shifts are excluded (see atom_uniform_shift).
-// Each family's index list is in atoms' discovery order.
-template <NodeType node>
-static std::map<std::pair<std::set<std::string>, size_t>, std::vector<size_t>>
-group_shift_families(const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	std::map<std::pair<std::set<std::string>, size_t>, std::vector<size_t>> families;
-	for (size_t i = 0; i < atoms.size(); ++i) {
-		tref a = atoms[i].first;
-		if (atom_is_positional<node>(a)) continue;
-		auto shift = atom_uniform_shift<node>(a);
-		if (!shift) continue;
-		auto names = atom_io_var_names<node>(a);
-		if (names.empty()) continue;
-		families[{std::move(names), find_ba_type<node>(a)}].push_back(i);
-	}
-	return families;
 }
 
 // Splits `fm` into maximal top-level conjuncts, descending through wff_and
@@ -1636,17 +1610,12 @@ result<std::string> skeleton_wff_with_testers(
 					messages::quantifier_around_time,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(n))}});
-			// A data quantifier that reads an uninterpreted constant, or a
-			// time constraint, is no proposition here. The direct fixpoint
-			// route reads it, so this is met with that route off.
+			// This quantifier cannot be read as a single proposition.
 			return r.with_error(code::unsupported_operation,
 				"the LTL pipeline has no proposition for a "
 				+ skeleton_kind_word<node>(nt)
 				+ " over streams under a temporal operator that reads "
-				"an uninterpreted constant or a time constraint"
-				+ (ltl_fixpoint_route_param ? ""
-					: "; the direct fixpoint route reads it "
-						"(set ltl-fixpoint-route on)"),
+				"an uninterpreted constant or a time constraint",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(n))}});
 		}

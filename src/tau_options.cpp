@@ -60,8 +60,7 @@ const option_set tau_core_option_set{ {
 	// ltl
 	{ "max-consistency-subsets", "ltl",
 		std::size_t{ max_consistency_subsets_param },
-		"no effect: the k-ary consistency subset checks per atom group "
-		"are not capped; only the time or memory limit stops them" },
+		"no effect; kept for compatibility" },
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
 		"no effect: the ABA oracle's mixed-type coverage expansion is "
 		"not capped; only the time or memory limit stops it" },
@@ -70,8 +69,7 @@ const option_set tau_core_option_set{ {
 		"and D have no effect" },
 	{ "ltl-refinement-rounds", "ltl",
 		std::size_t{ ltl_max_refinement_rounds_param },
-		"no effect: the ABA-oracle refinement of a realizability check "
-		"is not capped; only the time or memory limit stops it" },
+		"no effect; kept for compatibility" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
@@ -91,8 +89,7 @@ const option_set tau_core_option_set{ {
 		"(on by default)" },
 	{ "ltl-window-max-paths", "ltl",
 		std::size_t{ ltl_window_max_paths_param },
-		"no effect: the strategy paths the multi-step window oracle "
-		"examines per check are not capped" },
+		"no effect; kept for compatibility" },
 	{ "program-set-max-disjuncts", "ltl",
 		std::size_t{ program_set_max_disjuncts_param },
 		"most intersections a program-set expression with a union is "
@@ -100,9 +97,7 @@ const option_set tau_core_option_set{ {
 		"specification (0 = never split)" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
-		"no effect: the observation props whose impossible joint values "
-		"the synthesis skeleton assumes away are not capped; only the "
-		"time or memory limit stops it" },
+		"no effect; kept for compatibility" },
 	{ "ltl-mealy-max-states", "ltl",
 		std::size_t{ data_game_mealy_max_states },
 		"no effect: the Mealy view of a program's strategy is not "

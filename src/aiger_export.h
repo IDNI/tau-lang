@@ -555,8 +555,6 @@ result<bit_game> bit_game_of(tref fm) {
 	const auto& sol = solved ? *solved : partial;
 
 	bits b;
-	// bit formulas are exact, so the game needs none of the consistency
-	// constraints and shift chains ltlsynt reads over atom propositions
 	const auto& skel = sol.game_skeleton.empty() ? sol.skeleton
 		: sol.game_skeleton;
 	std::map<std::string, std::string> subst;

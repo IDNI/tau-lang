@@ -82,9 +82,8 @@ namespace tau_ba_detail {
 //   those of the constant were not.
 // - The number of undecided parts a formula may have (undecided_parts_below).
 // - What else the decision or the revision around it has set for the game or the
-//   abstraction it builds: who owns the past testers, the observed abstraction
-//   and its twins, the step a revision starts at, the part of a split, and the
-//   work after which a game is given up. Such a game could leave a constant
+//   abstraction it builds: who owns the past testers, the step a revision
+//   starts at, the part of a split, and the work after which a game is given up. Such a game could leave a constant
 //   open that a memo answers, and the game around it, and with it the program,
 //   would depend on what was asked before (docs/design/same_answer.md).
 template <typename node>
@@ -94,8 +93,6 @@ struct own_question_scope {
 		std::numeric_limits<size_t>::max() };
 	const bool testers = std::exchange(ltl_past_testers_by_environment, false);
 	const bool from_start = std::exchange(ltl_past_from_start_time, false);
-	const bool observed = std::exchange(ltl_observed_abstraction, false);
-	const bool twins = std::exchange(ltl_input_twins, false);
 	const bool later_step = std::exchange(ltl_played_from_later_step, false);
 	const bool revision = std::exchange(ltl_revision_planned, false);
 	const bool part = std::exchange(ltl_compositional_part, false);
@@ -106,8 +103,6 @@ struct own_question_scope {
 		ltl_compositional_part = part;
 		ltl_revision_planned = revision;
 		ltl_played_from_later_step = later_step;
-		ltl_input_twins = twins;
-		ltl_observed_abstraction = observed;
 		ltl_past_from_start_time = from_start;
 		ltl_past_testers_by_environment = testers; }
 	own_question_scope(const own_question_scope&) = delete;

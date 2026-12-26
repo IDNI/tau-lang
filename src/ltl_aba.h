@@ -9,13 +9,12 @@
 // Pipeline (is_ltl_aba_realizable, solve_ltl_aba), for what the direct
 // fixpoint route (fixpoint_route.h) leaves:
 //   - The data subformulas become the propositions of an LTL skeleton, each
-//     classified as input or output, with the ABA consistency constraints
-//     conjoined.
+//     classified as input or output.
 //   - ltlsynt gives the parity game of the skeleton, and the data game
 //     (ltl_aba_data_game.tmpl.h) plays it on the data and decides.
-//   - The strategy ltlsynt gives for the skeleton, its edges checked by the
-//     ABA oracle in rounds, decides only when the propositions are
-//     independent, or where the data game leaves the question open.
+//   - What ltlsynt says of the skeleton decides only when the propositions
+//     are independent (abstraction_is_exact). What the game leaves open stays
+//     open.
 // The routes and their reasons: docs/design/temporal_decisions.md.
 
 #ifndef __IDNI__TAU__LTL_ABA_H__
@@ -57,10 +56,8 @@ namespace idni::tau_lang {
 /**
  * @brief Retired: the option `--max-consistency-subsets` (REPL
  * `set max-consistency-subsets`, `api::set_max_consistency_subsets`) has no
- * effect. The k-ary consistency walk over the subsets of an atom group
- * (`extend_consistency_positive_k_ary_walk` and the enumeration of minimal
- * infeasible subsets) is finite and polls the limits of the command; no count
- * of checks ends it. Default 0. Nothing reads it.
+ * effect: the walk over the subsets of an atom group that it bounded is gone.
+ * Default 0. Nothing reads it.
  */
 inline size_t max_consistency_subsets_param = 0;
 
@@ -573,17 +570,11 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact);
  * at the start, with the steps before step 0 played (as
  * data_quantifier::reached_before_start plays them), is the condition. A
  * run chooses its values from it once, before its first step, and then
- * plays the formula with the values in it. Where that game is undecided,
- * or its condition keeps a quantifier the normalizer leaves standing, the
- * condition is that of the strategy of the abstraction, played against
- * the data as realizable plays it: the values that strategy wins for, which
- * keep the formula, though other values may keep it too; where that
- * strategy is not shown to win, a quantified condition of the game stands.
+ * plays the formula with the values in it.
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
  * @return The condition, `F` when the game is lost for every value, or
- * nullptr when neither the data game over formulas nor the strategy of the
- * abstraction decides @p fm.
+ * nullptr when the data game over formulas does not decide @p fm.
  */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
@@ -593,8 +584,7 @@ result<tref> ltl_constants_condition(tref fm);
  * values of the uninterpreted constants of @p fm for which @p fm is
  * realizable: the condition of the data game decided on class codes or on
  * regions that hold the constants rigid, or read off its won region at the
- * start. Never the condition of the strategy of the abstraction, which may
- * leave out values that keep @p fm. Over finite traces the game of the direct
+ * start. Over finite traces the game of the direct
  * fixpoint route alone gives it (fixpoint_route_constants).
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
@@ -809,23 +799,6 @@ bool ltl_parts_first(tref fm);
 template <NodeType node>
 result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
 	ltl_aba_solution<node>* partial_out = nullptr, bool* deferred = nullptr);
-
-/**
- * @brief Existential / synthesis feasibility dispatch for a data
- * conjunction.
- *
- * Pure-input and pure-output omcat/nlang formulas use existential
- * satisfiability, everything else the safety-synthesis fixpoint.
- * @tparam node Tree node type.
- * @param fm Data conjunction to check.
- * @param pure_input Whether @p fm mentions only input variables.
- * @param has_input Whether @p fm mentions any input variable.
- * @return `true` iff the conjunction is feasible under the chosen check, or
- * an error when the check could not be decided.
- */
-template <NodeType node>
-static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
-	bool has_input);
 
 /**
  * @brief Encode a Mealy strategy as always(phi). One state needs only

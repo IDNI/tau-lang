@@ -1309,9 +1309,8 @@ TEST_CASE("the reading of a constant leaves the decision as it was") {
 TEST_CASE("a question of its own leaves the decision around it as it was") {
 	const auto at_the_command = decision_reading();
 	struct switches {
-		bool* const all[7] = { &ltl_past_testers_by_environment,
-			&ltl_past_from_start_time, &ltl_observed_abstraction,
-			&ltl_input_twins, &ltl_played_from_later_step,
+		bool* const all[5] = { &ltl_past_testers_by_environment,
+			&ltl_past_from_start_time, &ltl_played_from_later_step,
 			&ltl_revision_planned, &ltl_compositional_part };
 		switches() { for (bool* s : all) *s = true; }
 		~switches() { for (bool* s : all) *s = false; }

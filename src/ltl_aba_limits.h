@@ -36,11 +36,7 @@ namespace idni::tau_lang {
 /**
  * @brief Retired: the option `--ltl-refinement-rounds` (REPL
  * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`) has no
- * effect. The ABA-oracle refinement of `is_ltl_aba_realizable` blocks one
- * infeasible strategy edge per round and re-runs `ltlsynt`, a child that
- * stops at the limits of the command; the loop ends when a round adds no new
- * blocking clause, or at the time or memory limit, never at a count. Default
- * 0. Nothing reads it.
+ * effect: the rounds that it bounded are gone. Default 0. Nothing reads it.
  */
 inline size_t ltl_max_refinement_rounds_param = 0;
 
@@ -141,9 +137,8 @@ inline bool overflow_warnings_param = true;
 /**
  * @brief Retired: the option `--ltl-window-max-paths` (REPL
  * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
- * effect. The window oracle (`window_infeasible_paths`) walks every path of
- * a fixed depth in a finite automaton and stops only at the time or memory
- * limit of the command. Default 0. Nothing reads it.
+ * effect: the walk over paths that it bounded is gone. Default 0. Nothing
+ * reads it.
  */
 inline size_t ltl_window_max_paths_param = 0;
 
@@ -221,8 +216,7 @@ inline size_t data_game_test_max_nodes = [] {
 /**
  * @brief A hook of the tests: the data game is played on its codes alone,
  * never on formula regions, so a game the codes leave undecided
- * (data_game_test_max_nodes) is left to the abstraction, which the
- * realizability check and `run` ask only then. No option sets it: a test
+ * (data_game_test_max_nodes) stays open. No option sets it: a test
  * sets it, or TAU_TEST_DATA_GAME_NO_FORMULAS=1 when tau starts. A value
  * other than 0 or 1 leaves it off, and the executable refuses it
  * (data_game_test_no_formulas_bad).
@@ -297,11 +291,8 @@ inline data_game_turn_sizes data_game_turns = [] {
 
 /**
  * @brief Retired: the option `--ltl-max-observations` (REPL
- * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect.
- * `assume_observation_consistency` assumes away the impossible joint values
- * of every observation prop, however many there are: its walk over the
- * partial valuations (3^n feasibility checks) polls the limits of the command
- * and stops only at the time or memory limit. Default 0. Nothing reads it.
+ * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect:
+ * the propositions that it counted are gone. Default 0. Nothing reads it.
  */
 inline size_t ltl_max_observations_param = 0;
 
@@ -1099,21 +1090,6 @@ inline std::string ltl_verdict_unknown_message(const std::string& cause) {
 }
 
 /**
- * @brief Set while the observed abstraction is built (a second solve after
- * a strategy lost against the data): the consistency constraints then
- * forbid only combinations no data satisfies, since observations tell a
- * strategy when a claim depending on the inputs can be kept.
- */
-inline thread_local bool ltl_observed_abstraction = false;
-
-/**
- * @brief Set, with ltl_observed_abstraction, while the abstraction that
- * settles an UNREALIZABLE verdict is built: an input atom reading a past
- * step then gets a present-time twin (add_input_twins).
- */
-inline thread_local bool ltl_input_twins = false;
-
-/**
  * @brief Read by no route: no algebra synthesises its formulas
  * propositionally any more, so every formula gets the abstraction and the
  * game skeleton of the data game. The execution of a specification with
@@ -1124,11 +1100,9 @@ inline thread_local bool ltl_propositional_synthesis = true;
 /**
  * @brief How many decisions each route of decide_ltl_aba_realizable ended
  * on this thread, by name: the Tau fixpoints ("fixpoints"), the parts of a
- * split ("parts"), the exact abstraction ("exact abstraction"), the data
- * game ("data game on codes", "data game on formulas") and, where the data
- * game is undecided or has no arena, the abstraction and its refinement
- * ("abstraction"). A run counts the strategy of the abstraction it plays,
- * or takes the values of its constants from, there ("abstraction
+ * split ("parts"), the exact abstraction ("exact abstraction") and the data
+ * game ("data game on codes", "data game on formulas"). A run counts the
+ * strategy it plays on the machine of ltlsynt there ("abstraction
  * strategy"). A verdict of the direct fixpoint route, and a strategy a run
  * plays from it, count as "direct fixpoints" (fixpoint_route.h).
  * Only counted, never read by a decision: the differential test of
@@ -1222,9 +1196,8 @@ inline thread_local size_t data_game_most_work = 0;
 inline std::pair<unsigned, size_t> decision_reading() {
 	unsigned on = 0;
 	for (const bool b : { ltl_past_testers_by_environment,
-		ltl_past_from_start_time, ltl_observed_abstraction, ltl_input_twins,
-		ltl_played_from_later_step, ltl_revision_planned,
-		ltl_compositional_part }) on = 2 * on + (b ? 1 : 0);
+		ltl_past_from_start_time, ltl_played_from_later_step,
+		ltl_revision_planned, ltl_compositional_part }) on = 2 * on + (b ? 1 : 0);
 	return { on, data_game_most_work };
 }
 
