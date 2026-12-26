@@ -18,6 +18,8 @@
 #include "test_init.h"
 #endif
 
+#include <ranges>
+
 #include "second_order/so_eliminate.h"
 #include "second_order/so_letters.h"
 #include "second_order_oracle.h"
@@ -30,7 +32,7 @@ enum class verdict { same, differs, skipped, kept };
 
 /// Is phi without its function quantifiers equivalent to phi?
 verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, elimination_stats& total,
-	std::string* why = nullptr, size_t* truths = nullptr)
+	std::string* why = nullptr, size_t* truths = nullptr, size_t* falses = nullptr)
 {
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
@@ -41,6 +43,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.tuple += e.st.tuple;
 	total.pairs += e.st.pairs;
 	total.pinned += e.st.pinned;
+	total.closure += e.st.closure;
 	total.inequations += e.st.inequations;
 	total.prefix += e.st.prefix;
 	total.horn += e.st.horn;
@@ -69,7 +72,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 		if (i == free.size()) {
 			b.env = a.env;
 			const bool x = a.eval(phi), y = b.eval(r);
-			if (truths && x && !a.gave_up) ++*truths;
+			if (size_t* n = x ? truths : falses; n && !a.gave_up) ++*n;
 			if (!a.gave_up && !b.gave_up && x != y) {
 				differs = true;
 				if (why) *why = g.str(phi) + " is " + (x ? "T" : "F")
@@ -87,6 +90,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 struct tally {
 	size_t same = 0, skipped = 0, kept = 0;
 	size_t truths = 0; // values of the free variables that make a case true
+	size_t falses = 0;
 	elimination_stats st;
 };
 
@@ -113,7 +117,7 @@ tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
 		if (o.any_plan) o.any_plan = seed + static_cast<uint32_t>(i);
 		const fid phi = make(g, r, w);
 		std::string why;
-		const verdict v = check(g, w, phi, o, t.st, &why, &t.truths);
+		const verdict v = check(g, w, phi, o, t.st, &why, &t.truths, &t.falses);
 		if (v == verdict::differs) {
 			INFO("case ", i, " W=", w, ": ", why);
 			CHECK(v != verdict::differs);
@@ -130,7 +134,8 @@ void print_tally(const char* name, const tally& t) {
 		<< " dropped " << t.st.dropped
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
-		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
+		<< " pinned " << t.st.pinned << " closure " << t.st.closure
+		<< " inequations " << t.st.inequations
 		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " clauses " << t.st.horn_clauses
 		<< " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
@@ -144,7 +149,7 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
-	o.pinned = o.inequations = o.prefix = o.horn = o.horn_clauses = false;
+	o.pinned = o.closure = o.inequations = o.prefix = o.horn = o.horn_clauses = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -1783,6 +1788,300 @@ TEST_SUITE("second order") {
 		print_tally("shared subformulas", t);
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
+	}
+	TEST_CASE("values that follow from each other") {
+		// Clauses over values at arguments that differ, with a free element: Horn, the
+		// same with some functions read as their complements, two values at a time, any
+		// terms of three values, and Horn clauses beside one inequation.
+		for (int kind = 0; kind < 5; ++kind) {
+			elimination_options o = only(false, false, false, false, false, false);
+			o.closure = true;
+			const tally t = run(500, 25 + static_cast<uint32_t>(kind), o,
+				[kind](ir& g, generator& r, unsigned w) {
+			const vid c = r.element();
+			std::vector<vid> fs{ r.function(w == 2 ? 1
+				: static_cast<unsigned>(r.roll(1, 2))) };
+			if (w == 1 && r.chance(35)) fs.push_back(r.function(1));
+			std::vector<bool> turned;
+			for (size_t i = 0; i < fs.size(); ++i)
+				turned.push_back(kind == 1 && r.chance(60));
+			auto value = [&](size_t f, const std::vector<vid>& in, int depth) {
+				std::vector<tid> at;
+				for (unsigned l = 0; l < g.vars[fs[f]].arity; ++l)
+					at.push_back(r.term(in, {}, depth));
+				return g.app(fs[f], at);
+			};
+			std::vector<fid> m;
+			for (int i = r.roll(1, 3); i > 0; --i) {
+				std::vector<vid> V, in{ c };
+				for (int j = r.roll(0, 2); j > 0; --j) {
+					V.push_back(r.element());
+					in.push_back(V.back());
+				}
+				// what is forbidden: all premises and not the head
+				const int n = r.roll(1, kind == 2 ? 2 : 3), head = r.roll(0, n);
+				tid no = r.chance(60) ? r.term(in, {}, 1) : g.one();
+				for (int j = 0; j < n; ++j) {
+					const size_t f = r.chance(50) ? 0 : fs.size() - 1;
+					const tid y = value(f, in, 1);
+					no = kind != 3 ? g.conj(no, g.lit(y, kind == 2 ? r.chance(50)
+							: (j != head) != turned[f]))
+						: r.chance(50) ? g.xr(no, y) : g.conj(no, g.lit(y, r.chance(50)));
+				}
+				m.push_back(g.all(V, g.eq0(no)));
+			}
+			// values that are given, some of them against the clauses
+			for (int i = r.roll(0, 3); i > 0; --i) m.push_back(g.eq0(g.lit(
+				value(r.chance(50) ? 0 : fs.size() - 1, { c }, 0), r.chance(50))));
+			if (kind == 4) {
+				const vid x = r.element();
+				m.push_back(g.ex({ x }, g.ne0(g.conj(r.leaf({ c, x }),
+					g.lit(value(0, { c, x }, 1), r.chance(50))))));
+			}
+			return g.ex(fs, g.conj(m));
+			}, false, kind == 4 ? 2 : 0);
+			print_tally("closure", t);
+			CHECK(t.st.closure > 150);
+			CHECK(t.truths * 20 > t.falses);
+			CHECK(t.falses * 20 > t.truths);
+		}
+	}
+	TEST_CASE("values that follow through a choice and every answer to it") {
+		// all V ex z .. E = 0, E growing with every value but the one at arguments of V;
+		// now and then the argument of that one is bound inside, which the rule leaves
+		elimination_options o = only(false, false, false, false, false, false);
+		o.closure = true;
+		const tally t = run(600, 41, o, [](ir& g, generator& r, unsigned w) {
+			const vid c = r.element();
+			std::vector<vid> fs{ r.function(w == 2 ? 1
+				: static_cast<unsigned>(r.roll(1, 2))) };
+			if (w == 1 && r.chance(35)) fs.push_back(r.function(1));
+			std::vector<bool> turned;
+			for (size_t i = 0; i < fs.size(); ++i) turned.push_back(r.chance(30));
+			const bool loose = r.chance(15);
+			// a value, growing with its function as it is read, or falling
+			auto value = [&](const std::vector<vid>& in, bool grows) {
+				const size_t f = r.chance(50) ? 0 : fs.size() - 1;
+				std::vector<tid> at;
+				for (unsigned l = 0; l < g.vars[fs[f]].arity; ++l)
+					at.push_back(r.term(in, {}, r.chance(70) ? 0 : 1));
+				return g.lit(g.app(fs[f], at), grows != turned[f]);
+			};
+			std::function<tid(const std::vector<vid>&, int)> grow =
+				[&](const std::vector<vid>& in, int depth) -> tid {
+					if (!depth) return r.chance(60) ? value(in, true) : r.leaf(in);
+					const tid a = grow(in, depth - 1), b = grow(in, depth - 1);
+					return r.chance(50) ? g.conj(a, b) : g.disj(a, b);
+				};
+			std::vector<fid> m;
+			for (int i = r.roll(1, 2); i > 0; --i) {
+				std::vector<vid> V, in{ c };
+				for (int j = r.roll(1, w == 2 ? 1 : 2); j > 0; --j) {
+					V.push_back(r.element());
+					in.push_back(V.back());
+				}
+				const std::vector<vid> outside = in;
+				std::vector<std::pair<bool, vid>> inside;
+				for (int j = r.roll(1, 2); j > 0; --j) {
+					inside.emplace_back(!inside.empty() && r.chance(30), r.element());
+					in.push_back(inside.back().second);
+				}
+				fid body = g.eq0(g.conj(grow(in, 2), value(loose ? in : outside, false)));
+				for (const auto& [all, v] : inside | std::views::reverse)
+					body = all ? g.all({ v }, body) : g.ex({ v }, body);
+				m.push_back(g.all(V, body));
+			}
+			for (int i = r.roll(0, 2); i > 0; --i)
+				m.push_back(g.eq0(value({ c }, r.chance(50))));
+			return g.ex(fs, g.conj(m));
+		});
+		print_tally("closure inside", t);
+		CHECK(t.st.closure > 200);
+		CHECK(t.truths * 20 > t.falses);
+		CHECK(t.falses * 20 > t.truths);
+	}
+	TEST_CASE("values that follow from each other, of many arguments") {
+		// A step of x is x + 1 or x with its digits turned round. From 1, 0, .., 0 turning
+		// reaches 0, .., 0, 1, and 0, .., 0 and 1, .., 1 stay; adding one goes round
+		// through all 2^k tuples.
+		for (unsigned k : { 3u, 8u, 12u }) for (unsigned w : { 1u, 2u }) {
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", k);
+			std::vector<vid> xs;
+			std::vector<tid> x, plus, round, other;
+			tid carry = g.one();
+			for (unsigned i = 0; i < k; ++i) {
+				xs.push_back(g.new_var("x" + std::to_string(i)));
+				x.push_back(g.var(xs.back()));
+				plus.push_back(g.xr(x[i], carry));
+				carry = g.conj(carry, x[i]);
+				other.push_back(g.neg(x[i]));
+			}
+			for (unsigned i = 0; i < k; ++i) round.push_back(x[(i + k - 1) % k]);
+			const std::vector<tid> none(k, g.zero()), all(k, g.one());
+			std::vector<tid> first = none, last = none;
+			first.front() = last.back() = g.one();
+			auto at = [&](const std::vector<tid>& t) { return g.app(f, t); };
+			auto is = [&](const std::vector<tid>& t, bool b) {
+				return g.eq0(g.lit(at(t), !b)); };
+			auto below = [&](const std::vector<tid>& to) {
+				return g.all(xs, g.eq0(g.conj(at(x), g.neg(at(to))))); };
+			auto equal = [&](const std::vector<tid>& to, bool same) {
+				return g.all(xs, g.eq0(g.xr(at(x), g.lit(at(to), same)))); };
+			const fid apart = g.all(xs, g.eq0(g.conj(at(x), at(other))));
+			const fid cover = g.all(xs, g.eq0(g.conj(g.neg(at(x)), g.neg(at(other)))));
+			struct known { const char* what; fid phi; bool truth; };
+			const std::vector<known> questions{
+			{ "closed under turning, from 1 0 .. 0 and without 0 .. 0 1",
+				g.conj({ is(first, true), is(last, false), below(round) }), false },
+			{ "closed under turning, from 0 and without 1 .. 1",
+				g.conj({ is(none, true), is(all, false), below(round) }), true },
+			{ "closed under adding one, from 0 and without 1 .. 1",
+				g.conj({ is(none, true), is(all, false), below(plus) }), false },
+			{ "the same along the turning, but not at 1 0 .. 0 and 0 .. 0 1",
+				g.conj({ is(first, true), is(last, false), equal(round, true) }), false },
+			{ "two colours along adding one", equal(plus, false), true },
+			{ "two colours along the turning, which keeps 0", equal(round, false), false },
+			{ "never at x and x'", g.conj(is(none, true), apart), true },
+			{ "at just one of x and x'",
+				g.conj({ is(none, true), is(all, true), apart, cover }), false } };
+			for (const known& q : questions) {
+				INFO(q.what, ", ", k, " arguments, W=", w);
+				elimination_options o = only(false, false, false, false, false, false);
+				o.closure = true;
+				eliminator e(g, o);
+				CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
+				CHECK(e.st.closure == 1);
+			}
+		}
+	}
+	TEST_CASE("values that follow from each other: past the limit there is no answer") {
+		// ex f (f(2) = 0 && ex x (1 & f(y | x)) != 0) over two bits: true for every y
+		size_t used = 0;
+		for (size_t limit = 1; limit <= 120; ++limit) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), y = g.new_var("y"), x = g.new_var("x");
+			const tid at = g.app(f, { g.disj(g.var(y), g.var(x)) });
+			const fid phi = g.ex({ f }, g.conj(g.eq0(g.app(f, { g.cst(2) })),
+				g.ex({ x }, g.ne0(g.conj(g.cst(1), at)))));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.closure = true;
+			o.closure_nodes = limit;
+			elimination_stats st;
+			size_t truths = 0;
+			INFO("limit ", limit);
+			CHECK(check(g, 2, phi, o, st, nullptr, &truths) == verdict::same);
+			CHECK(truths == 4);
+			used += st.closure;
+		}
+		CHECK(used > 0);
+		CHECK(used < 120);
+	}
+	TEST_CASE("a table changed at one place, of many arguments") {
+		// u is f, but w at the place a, and f(x) & p = 0 everywhere. So u(x) & p != 0 at
+		// some x for some f and u iff w & p != 0. All rules, on ex f u.
+		for (unsigned k : { 3u, 8u, 16u }) for (bool no_atoms : { false, true })
+			for (bool bounded : { false, true })
+		{
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			const vid f = g.new_fn("f", k), u = g.new_fn("u", k);
+			const vid w = g.new_var("w"), p = g.new_var("p");
+			std::vector<vid> as, xs[3];
+			std::vector<tid> x[3];
+			tid here = g.one();
+			for (unsigned i = 0; i < k; ++i) {
+				as.push_back(g.new_var("a" + std::to_string(i)));
+				for (unsigned j = 0; j < 3; ++j) {
+					xs[j].push_back(g.fresh("x"));
+					x[j].push_back(g.var(xs[j].back()));
+				}
+				here = g.conj(here, g.neg(g.xr(x[0][i], g.var(as[i]))));
+			}
+			std::vector<fid> m{
+				g.all(xs[0], g.eq0(g.xr(g.app(u, x[0]), g.disj(g.conj(here, g.var(w)),
+					g.conj(g.neg(here), g.app(f, x[0])))))),
+				g.all(xs[1], g.eq0(g.conj(g.app(f, x[1]), g.var(p)))),
+				g.ex(xs[2], g.ne0(g.conj(g.app(u, x[2]), g.var(p)))) };
+			if (bounded) m.push_back(g.eq0(g.conj(g.var(w), g.var(p))));
+			eliminator e(g);
+			fid r = e.eliminate_all(g.ex({ f, u }, g.conj(m)));
+			REQUIRE(e.st.failed == 0);
+			CHECK(e.st.coefficients == 0);
+			// the elements stay over an atomless algebra: too many for the oracle
+			if (no_atoms) r = horn_eliminator(g, e.op).run(r);
+			oracle o(g, 2);
+			o.env.resize(g.vars.size());
+			for (uint32_t v = 0; v < 64; ++v) {
+				o.env[w].assign(1, v & 3);
+				o.env[p].assign(1, (v >> 2) & 3);
+				for (unsigned i = 0; i < k; ++i)
+					o.env[as[i]].assign(1, ((v >> 4) * (i + 1)) & 3);
+				INFO(k, " arguments, value ", v, ", w & p = 0 is said: ", bounded);
+				CHECK(o.eval(r) == (!bounded && (v & (v >> 2) & 3)));
+			}
+			REQUIRE(!o.gave_up);
+		}
+	}
+	TEST_CASE("the places from which a game is won") {
+		// A heap of n < 2^k stones; a move takes one to three, and who takes the last
+		// one wins. f holds the heaps from which the one to move can force that: some
+		// take b leaves only heaps in f, whatever the other takes. Is there such an f
+		// without the heap s? The lost heaps are the multiples of four.
+		for (unsigned k : { 3u, 8u }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", k);
+			std::vector<vid> free, V, W;
+			std::vector<tid> heap, start, mine, yours;
+			for (unsigned i = 0; i < k; ++i) {
+				free.push_back(g.new_var("s" + std::to_string(i)));
+				start.push_back(g.var(free.back()));
+				V.push_back(g.new_var("n" + std::to_string(i)));
+				heap.push_back(g.var(V.back()));
+			}
+			for (unsigned i = 0; i < 2; ++i) {
+				V.push_back(g.new_var("b" + std::to_string(i)));
+				mine.push_back(g.var(V.back()));
+				W.push_back(g.new_var("c" + std::to_string(i)));
+				yours.push_back(g.var(W.back()));
+			}
+			// what stays of a heap, and whether it holds too few stones
+			auto take = [&](const std::vector<tid>& a, const std::vector<tid>& b) {
+				std::vector<tid> left;
+				tid borrow = g.zero();
+				for (unsigned i = 0; i < k; ++i) {
+					const tid t = i < b.size() ? b[i] : g.zero(), no = g.neg(a[i]);
+					left.push_back(g.xr(g.xr(a[i], t), borrow));
+					borrow = g.disj(g.conj(no, g.disj(t, borrow)), g.conj(t, borrow));
+				}
+				return std::pair(left, borrow);
+			};
+			const auto [after, too_many] = take(heap, mine);
+			const auto [then, no_answer] = take(after, yours);
+			const tid move = g.conj(g.neg(too_many), g.disj(mine[0], mine[1]));
+			const tid none = g.disj(no_answer, g.neg(g.disj(yours[0], yours[1])));
+			const fid closed = g.all(V, g.ex(W, g.eq0(g.conj(g.conj(move,
+				g.disj(none, g.app(f, then))), g.neg(g.app(f, heap))))));
+			const fid phi = g.ex({ f }, g.conj(closed, g.eq0(g.app(f, start))));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.closure = true;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(phi);
+			INFO("heaps ", 1u << k);
+			CHECK(e.st.closure == 1);
+			REQUIRE(e.st.failed == 0);
+			oracle x(g, 1);
+			x.env.resize(g.vars.size());
+			for (uint32_t s = 0; s < (1u << k); ++s) {
+				for (unsigned i = 0; i < k; ++i) x.env[free[i]].assign(1, (s >> i) & 1);
+				INFO("heap ", s);
+				CHECK(x.eval(r) == (s % 4 == 0));
+			}
+			REQUIRE(!x.gave_up);
+		}
 	}
 	TEST_CASE("a function hidden in a leaf keeps its quantifier") {
 		mask_constants c(1);

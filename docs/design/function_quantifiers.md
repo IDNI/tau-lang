@@ -32,6 +32,7 @@ the work is to do better than writing out 2^k elements.
 | `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
+| `so_closure` | equations whose values follow from each other, `f(x) <= f(step(x))`: no variable opened, no coefficient written |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
@@ -148,6 +149,36 @@ per clause, start at zero and join the values instead. The reference is
 at `eliminator::horn_clauses`. The rule for one inequation above still
 applies to arbitrary Boolean terms, and bounds still allow several
 argument tuples of the same function.
+
+**Values that follow from each other are not written out** (`so_closure`). In
+`ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
+through the step, so each variable that is opened doubles the applications, and 12
+arguments are 4096 coefficients. Here all functions together are one decision diagram over
+their arguments, and an equation is taken apart into the part that grows with every value and,
+for each value, the part that falls with it and grows with the others. Such a part says
+from which others the value follows. All of them together have least functions, taken from 0 on
+until nothing is new, and there are functions exactly when these break no part. What
+stands under more quantifiers, `all x ex y all z`, is taken in the same way where it has
+one value with which it falls, at arguments of x: these are the places from which a
+game is won. Some functions may be read as their complements.
+
+Where an equation says only which two values do not go together, it is a set of
+implications between values, and the question is whether some value implies its opposite
+and is implied by it. The implications are squared, which doubles the length of the chains
+in each round: adding one goes round through all tuples, and the least functions would need
+a round for each. So a few rounds of least functions are tried first, then the
+implications, then the least functions to their end.
+
+This is right in every algebra, with one inequation beside the equations; with two the rules
+below take the block, but over one bit, where an inequation is an equation. A constant is a variable here: none is compared with another one, and
+the answer is a term over them. The diagrams have a limit of nodes. Nothing that was computed
+past it is used, and the rules below take the block then. After a variable is opened the
+rule is not tried again.
+
+Other ways were weighed. Tables of which values allow which, for up to five applications and
+with a loop of its own for Horn clauses, for quantifiers inside and for two values, need
+more code and stop at the sixth application. A solver for closed sentences does not say what
+has to hold of a free element, and there is none over `sbf`.
 
 Over one bit, a closed prefix can use this rule without any applications.
 The operator pass in `expand_calls` leaves it intact. The bit pass in
@@ -298,8 +329,8 @@ function nothing is written twice, and they leave one by one.
   coefficients.
 - Over a finite algebra the solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
-- Constraints that fall into the easy classes of propositional logic (two literals
-  per clause, parity) are not recognized. They go the general way.
+- Parity constraints, `f(x) ^ f(s(x)) ^ f(t(x)) = u`, are not recognized. They go the general
+  way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
   coefficients out.
 

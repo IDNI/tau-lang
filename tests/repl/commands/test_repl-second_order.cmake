@@ -848,3 +848,53 @@ add_repl_test(second_order-solve_one_function_undoes_the_other
 	"solve (f:sbf[1] = f) && (g:sbf[1] = g) && (all x:sbf f(g(x)) = x)"
 	"f\\(x1\\) := x1'?[\r\n\t ]+g\\(x1\\) := x1'?" NO_TRACE
 	FAIL_REGEX "Segmentation fault|dumped core|no solution|rror")
+
+# Values that follow from each other, of functions with 2^8 and 2^12 coefficients. A
+# step turns the places round: it comes from 1, 0, .., 0 to 0, .., 0, 1 and back, so
+# f is one value there when f(x) <= f(step(x)).
+foreach(_k 8 12)
+	set(_x x1)
+	set(_other "x1'")
+	set(_step x${_k})
+	set(_first 1)
+	set(_last 0)
+	set(_all 1)
+	foreach(_i RANGE 2 ${_k})
+		math(EXPR _before "${_i} - 1")
+		string(APPEND _x ", x${_i}")
+		string(APPEND _other ", x${_i}'")
+		string(APPEND _step ", x${_before}")
+		string(APPEND _first ", 0")
+		string(APPEND _all ", 1")
+		if(_i LESS _k)
+			string(APPEND _last ", 0")
+		else()
+			string(APPEND _last ", 1")
+		endif()
+	endforeach()
+	string(REPLACE 1 0 _none "${_all}")
+	set(_apart "(all ${_x} f(${_x}) & f(${_other}) = 0)")
+	foreach(_type sbf "bv[1]")
+		set(_f "ex f:bf<${_type}>[${_k}->1]")
+		string(REGEX REPLACE "[^a-z0-9_]" "" _name "${_k}_${_type}")
+		set(_needs "")
+		if(_type MATCHES bv)
+			set(_needs REQUIRES bv)
+		endif()
+		add_repl_test(second_order-closed_under_a_step_${_name}
+			"sat ${_f} (f(${_first}) = 1 && f(${_last}) = 0 && all ${_x} f(${_x}) <= f(${_step}))"
+			": F" NO_TRACE ${_needs})
+		add_repl_test(second_order-the_same_along_a_step_${_name}
+			"sat ${_f} ((all ${_x} f(${_x}) = f(${_step})) && f(${_first}) = 1 && f(${_last}) = 0)"
+			": F" NO_TRACE ${_needs})
+		add_repl_test(second_order-never_at_x_and_its_complement_${_name}
+			"sat ${_f} (f(${_none}) = 1 && ${_apart})" ": T" NO_TRACE ${_needs})
+		# the condition on what is free, against the formula
+		add_repl_test(second_order-closed_under_a_step_between_two_values_${_name}
+			"valid all a:${_type} all b:${_type} ((${_f} (f(${_first}) = a && f(${_last}) = b && all ${_x} f(${_x}) <= f(${_step}))) <-> a = b)"
+			": T" NO_TRACE ${_needs})
+		add_repl_test(second_order-never_at_both_with_two_values_${_name}
+			"valid all a:${_type} all b:${_type} ((${_f} (f(${_none}) = a && f(${_all}) = b && ${_apart})) <-> a & b = 0)"
+			": T" NO_TRACE ${_needs})
+	endforeach()
+endforeach()

@@ -911,8 +911,9 @@ result<tref> eliminate_in(tref n, size_t& names) {
 			<< " eliminated: constant " << e.st.constant << ", dropped "
 			<< e.st.dropped << ", naming "
 			<< e.st.naming << ", tuple " << e.st.tuple << ", pairs "
-			<< e.st.pairs << ", pinned " << e.st.pinned << ", inequations "
-			<< e.st.inequations << ", prefix " << e.st.prefix << ", horn " << e.st.horn
+			<< e.st.pairs << ", pinned " << e.st.pinned << ", closure "
+			<< e.st.closure << ", inequations " << e.st.inequations
+			<< ", prefix " << e.st.prefix << ", horn " << e.st.horn
 			<< ", Horn clauses " << e.st.horn_clauses
 			<< ", fold " << e.st.fold << ", opened "
 			<< e.st.opened << ", coefficients " << e.st.coefficients

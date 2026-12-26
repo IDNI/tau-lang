@@ -60,6 +60,9 @@ struct ops {
 		std::map<std::tuple<int, uint32_t, uint32_t>, uint32_t> apply_memo;
 		std::map<tid, std::optional<uint32_t>> build_memo;
 		size_t cap = 200000;
+		/// A constant is a point like a variable: none is combined with another
+		/// one or judged, and the leaves are 0 and 1.
+		bool constants_are_points = false;
 
 		uint32_t leaf(cid c) { return mk({ -1, 0, 0, c }); }
 		uint32_t mk(dnode n) {
@@ -76,10 +79,24 @@ struct ops {
 		// op: 0 meet, 1 join, 2 ring sum, 3 complement (b unused)
 		std::optional<uint32_t> apply(int op, uint32_t a, uint32_t b) {
 			if (nodes.size() > cap) return std::nullopt;
-			auto key = std::make_tuple(op, a, op == 3 ? 0u : b);
-			if (auto it = apply_memo.find(key); it != apply_memo.end()) return it->second;
 			const dnode x = nodes[a];
 			const dnode y = op == 3 ? x : nodes[b];
+			// 0 and 1 leave nothing to walk through and nothing to compute
+			const cid zero = g.C.zero(), one = g.C.one();
+			auto is = [](const dnode& n, cid c) { return n.level < 0 && n.c == c; };
+			if (op == 3) {
+				if (is(x, zero)) return leaf(one);
+				if (is(x, one)) return leaf(zero);
+			} else {
+				if (a == b) return op == 2 ? leaf(zero) : a;
+				const cid neutral = op ? zero : one;
+				if (is(y, neutral)) return a;
+				if (is(x, neutral)) return b;
+				if (op < 2 && is(x, op ? one : zero)) return a;
+				if (op < 2 && is(y, op ? one : zero)) return b;
+			}
+			auto key = std::make_tuple(op, a, op == 3 ? 0u : b);
+			if (auto it = apply_memo.find(key); it != apply_memo.end()) return it->second;
 			uint32_t r;
 			if (x.level < 0 && y.level < 0) {
 				cid c = op == 0 ? g.C.meet(x.c, y.c) : op == 1 ? g.C.join(x.c, y.c)
@@ -109,7 +126,7 @@ struct ops {
 			switch (n.k) {
 			case tk::zero: return r = leaf(g.C.zero());
 			case tk::one: return r = leaf(g.C.one());
-			case tk::cst: return r = leaf(n.a);
+			case tk::cst: return r = constants_are_points ? point(t) : leaf(n.a);
 			case tk::var: case tk::leaf: case tk::app: return r = point(t);
 			default: break;
 			}

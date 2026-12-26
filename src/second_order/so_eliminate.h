@@ -46,6 +46,10 @@
  *                 under its own prefix. Over an atomless algebra several
  *                 inequations are met one by one, over a finite one not:
  *                 f(1) != 0 && f(1)' != 0 needs two atoms.
+ *   closure       equations with several applications each, and at most one
+ *                 inequation, whose values follow from each other: f(x) <=
+ *                 f(step(x)). The least functions, or two values at a time, as
+ *                 decision diagrams (so_closure.h). No variable is opened.
  *   prefix        a formula with one atom under any prefix: each value is
  *                 named right after its last argument (so_prefix.h).
  *   fold          an equation under `all z` (an inequation under `ex z`)
@@ -89,8 +93,8 @@
 
 #include <bit>
 
+#include "so_closure.h"
 #include "so_horn.h"
-#include "so_prefix.h"
 #include "so_rules.h"
 
 namespace idni::tau_lang::second_order {
@@ -99,7 +103,7 @@ namespace idni::tau_lang::second_order {
 /// tests, which run each rule against the oracle on its own.
 struct elimination_options {
 	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
-		pairs = true, pinned = true, inequations = true, prefix = true,
+		pairs = true, pinned = true, closure = true, inequations = true, prefix = true,
 		horn = true, horn_clauses = true, fold = true, open = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
@@ -116,6 +120,7 @@ struct elimination_options {
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
+	size_t closure_nodes = 100000; ///< of the diagrams of the closure rule
 	/// coefficients the Horn step is tried on; not measured
 	size_t horn_coefficients = 64;
 	size_t max_rounds = 1000;
@@ -126,8 +131,8 @@ struct elimination_options {
 /// How often each step was taken.
 struct elimination_stats {
 	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
-		pinned = 0, inequations = 0, prefix = 0, horn = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
-		horn_clauses = 0, failed = 0;
+		pinned = 0, closure = 0, inequations = 0, prefix = 0, horn = 0, horn_clauses = 0,
+		fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0;
 };
 
 struct eliminator {
@@ -209,6 +214,9 @@ struct eliminator {
 			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
 			{ "bounds", &E::bounds },
 			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
+			// each opening adds values, so it is tried before the first one only
+			{ "closure", &E::gives<&E::closure, done>, &O::closure,
+				[](E&, const B& b) { return !b.opens; } },
 			{ "inequations", &E::split_inequations, &O::inequations },
 			// the plan's size is known before a term is rewritten: a closed
 			// sentence with a large one goes to the solver first
@@ -1005,6 +1013,12 @@ private:
 			}
 		}
 		return std::nullopt;
+	}
+
+	std::optional<fid> closure(const vidset& F, fid phi) {
+		const auto r = closure_solver(g, op, F, o.closure_nodes).run(phi);
+		st.closure += r.has_value();
+		return r;
 	}
 
 	/// Several prefixed inequations over an atomless algebra, with common equations.
