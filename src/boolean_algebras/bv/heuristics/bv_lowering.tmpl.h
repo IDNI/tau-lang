@@ -126,12 +126,12 @@ struct terms {
 
 	/// The operator @p nt over @p ch at the type @p type, marked exact when
 	/// @p exact (the `ext` bit).
-	static tref op(size_t nt, const trefs& ch, size_t type, bool exact) {
-		const node v = node::ba_typed(
-			static_cast<typename node::type>(nt), type);
-		return tau::get_typed(tau::bf, tau::get(
-			node(v.nt, v.data, v.term, v.ba_type, exact ? 1 : 0), ch),
-			type);
+	static tref op(size_t nt, const trefs& ch, size_t type, bool exact,
+		size_t data = 0, size_t outer = tau::bf)
+	{
+		tref o = tau::get(node(nt, data, true, type, exact), ch);
+		return outer == tau::wff ? tau::get(tau::wff, o)
+			: tau::get_typed(tau::bf, o, type);
 	}
 
 	/// The cast of @p t to @p type, marked as one the width rule of

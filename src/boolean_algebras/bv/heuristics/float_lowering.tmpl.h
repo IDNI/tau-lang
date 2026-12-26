@@ -42,6 +42,18 @@ struct builder {
 	using ts = bv_lowering_detail::terms<node>;
 	using word = float_core::numbers::word;
 
+	static constexpr std::pair<size_t, operation> infix[] = {
+		{ tau::bf_add, operation::add }, { tau::bf_sub, operation::sub },
+		{ tau::bf_mul, operation::mul }, { tau::bf_div, operation::div },
+		{ tau::bf_min, operation::min }, { tau::bf_max, operation::max }
+	};
+
+	static trefs operands(const tau& o) {
+		trefs x;
+		for (tref a : o.children()) x.push_back(tau::trim_right_sibling(a));
+		return x;
+	}
+
 	const float_core::format f;
 	/// The bits as an unsigned number.
 	const size_t carrier;
@@ -183,22 +195,15 @@ bool is_order(const tree<node>& o) {
 template <NodeType node>
 operation operation_of(const tree<node>& o) {
 	using tau = tree<node>;
-	switch (o.value.nt) {
-	case tau::bf_add: return operation::add;
-	// neg(x) is read as `0 - x` and abs(x) as `max(x, 0 - x)`, marked
-	case tau::bf_sub:
-		return o.value.data ? operation::neg : operation::sub;
-	case tau::bf_max:
-		return o.value.data ? operation::abs : operation::max;
-	case tau::bf_mul: return operation::mul;
-	case tau::bf_div: return operation::div;
-	case tau::bf_min: return operation::min;
-	case tau::bf_float_op: case tau::bf_float_test: {
+	if (o.is(tau::bf_float_op) || o.is(tau::bf_float_test)) {
 		const auto c = float_core::call::unpack(o.value.data);
 		return c.is_typed() ? operation::none : c.op;
 	}
-	default: return operation::none;
-	}
+	if (bv_lowering_detail::is_written_call<node>(o))
+		return o.is(tau::bf_sub) ? operation::neg : operation::abs;
+	for (auto [nt, op] : builder<node>::infix)
+		if (o.value.nt == nt) return op;
+	return operation::none;
 }
 
 } // namespace float_lowering_detail
@@ -284,8 +289,7 @@ tref lower_float_symbol(tref symbol) {
 	if (!reads_float<node>(o) || !float_refusal<node>(o).empty())
 		return symbol;
 	use_hooks_guard<node> hooks_on(true);
-	trefs x;
-	for (tref c : o.children()) x.push_back(tau::trim_right_sibling(c));
+	const trefs x = builder<node>::operands(o);
 	const size_t from = operand_type<node>(o);
 	const auto f = float_format<node>(from);
 	float_core::call c;
@@ -309,22 +313,18 @@ tref lower_float_symbol(tref symbol) {
 		}
 		return builder<node>::call_term(c, x, type);
 	}
-	const builder<node> b(*f);
 	c.op = operation_of<node>(o), c.of = *f;
-	auto constant = [&](const float_core::numbers::word& w) {
-		return ts::constant(value_of(w), from); };
-	const auto sign = b.k.sign_mask();
-	const auto rest = float_core::numbers::bnot(sign);
-	auto op = [&](size_t nt, tref l, tref r) {
-		return ts::op(nt, { l, r }, from, false); };
-	switch (c.op) {
-	// (the operand of a marked `0 - x` is its second one)
-	case operation::neg: return op(tau::bf_xor, x[1], constant(sign));
-	case operation::abs: return op(tau::bf_and, x[0], constant(rest));
-	case operation::copysign: return op(tau::bf_or,
-		op(tau::bf_and, x[0], constant(rest)),
-		op(tau::bf_and, x[1], constant(sign)));
-	default: break;
+	if (c.op == operation::neg || c.op == operation::abs
+		|| c.op == operation::copysign) {
+		const auto sign = builder<node>(*f).k.sign_mask();
+		auto masked = [&](tref a, const auto& mask, size_t nt = tau::bf_and) {
+			return ts::op(nt, { a, ts::constant(value_of(mask), from) },
+				from, false); };
+		// The operand of a marked 0 - x is its second one.
+		if (c.op == operation::neg) return masked(x[1], sign, tau::bf_xor);
+		tref magnitude = masked(x[0], float_core::numbers::bnot(sign));
+		return c.op == operation::abs ? magnitude : ts::op(tau::bf_or,
+			{ magnitude, masked(x[1], sign) }, from, false);
 	}
 	// one node for one meaning: a mode the value does not depend on is not
 	// told apart
@@ -407,18 +407,7 @@ struct float_raiser {
 		size_t outer)
 	{
 		use_hooks_guard<node> hooks_off(false);
-		const node v = node::ba_typed(static_cast<typename node::type>(nt),
-			type);
-		tref op = tau::get(node(v.nt, data, v.term, v.ba_type, 0), ch);
-		return outer == tau::wff ? tau::get(tau::wff, op)
-			: tau::get_typed(tau::bf, op, type);
-	}
-
-	/// The test @p op of @p x, as it is written.
-	static tref test(operation op, const trefs& x) {
-		float_core::call c;
-		c.op = op;
-		return raw(tau::bf_float_test, c.pack(), x, 0, tau::wff);
+		return ts::op(nt, ch, type, false, data, outer);
 	}
 
 	/// The call `name(x)` of a name every number has: neg and abs.
@@ -434,40 +423,23 @@ struct float_raiser {
 		t = float_call_operands<node>(t);
 		const auto& o = ts::op_of(t);
 		const auto c = float_core::call::unpack(o.value.data);
-		trefs x;
-		for (tref a : o.children()) x.push_back(tau::trim_right_sibling(a));
-		auto infix = [&](size_t nt, size_t value_type) {
-			return raw(nt, 0, x, value_type, tau::bf); };
+		const trefs x = builder<node>::operands(o);
+		auto cast = [&](size_t target) {
+			return as_type(raw(tau::bf_cast, cast_written, x, target, tau::bf),
+				type); };
 		switch (c.op) {
 		case operation::from_unsigned: case operation::from_signed:
-			return as_type(raw(tau::bf_cast, cast_written, x,
-				float_type_id<node>(c.of), tau::bf), type);
-		case operation::convert:
-			return as_type(raw(tau::bf_cast, cast_written, x,
-				float_type_id<node>(c.to), tau::bf), type);
-		case operation::to_unsigned: return as_type(raw(tau::bf_cast,
-			cast_written, x, bv_type_id<node>(c.width), tau::bf), type);
-		case operation::to_signed: return as_type(raw(tau::bf_cast,
-			cast_written, x, int_type_id<node>(c.width), tau::bf), type);
+			return cast(float_type_id<node>(c.of));
+		case operation::convert: return cast(float_type_id<node>(c.to));
+		case operation::to_unsigned: return cast(bv_type_id<node>(c.width));
+		case operation::to_signed: return cast(int_type_id<node>(c.width));
 		default: break;
 		}
 		const size_t own = float_type_id<node>(c.of);
-		tref value = nullptr;
-		switch (c.op) {
-		case operation::add: value = infix(tau::bf_add, own); break;
-		case operation::sub: value = infix(tau::bf_sub, own); break;
-		case operation::mul: value = infix(tau::bf_mul, own); break;
-		case operation::div: value = infix(tau::bf_div, own); break;
-		case operation::min: value = infix(tau::bf_min, own); break;
-		case operation::max: value = infix(tau::bf_max, own); break;
-		default: {
-			// one written as a call: the operation alone, as it is parsed
-			float_core::call as_written;
-			as_written.op = c.op;
-			value = raw(tau::bf_float_op, as_written.pack(), x, own, tau::bf);
-		}
-		}
-		return as_type(value, type);
+		for (auto [nt, op] : builder<node>::infix)
+			if (op == c.op) return as_type(raw(nt, 0, x, own, tau::bf), type);
+		return as_type(raw(tau::bf_float_op, float_core::call{ c.op }.pack(),
+			x, own, tau::bf), type);
 	}
 
 	/// The bits of the term @p t at the type @p type, as they are written:
@@ -475,20 +447,16 @@ struct float_raiser {
 	static tref as_type(tref t, size_t type) {
 		const size_t from = ts::type_of(t);
 		if (from == type) return t;
-		const size_t n = ts::width(type);
+		const bool to_float = is_float_type_family<node>(type);
 		if (is_float_type_family<node>(from)) {
-			t = raw(tau::bf_cast, cast_bits, { t }, bv_type_id<node>(n),
+			t = raw(tau::bf_cast, cast_bits, { t },
+				bv_type_id<node>(ts::width(type)), tau::bf);
+			if (!to_float && !is_int_type_family<node>(type)) return t;
+		} else if (to_float && is_int_type_family<node>(from))
+			t = raw(tau::bf_cast, 0, { t }, bv_type_id<node>(ts::width(type)),
 				tau::bf);
-			return is_int_type_family<node>(type)
-				? raw(tau::bf_cast, 0, { t }, type, tau::bf)
-				: is_float_type_family<node>(type)
-					? raw(tau::bf_cast, cast_bits, { t }, type, tau::bf) : t;
-		}
-		if (!is_float_type_family<node>(type))
-			return raw(tau::bf_cast, 0, { t }, type, tau::bf);
-		if (is_int_type_family<node>(from))
-			t = raw(tau::bf_cast, 0, { t }, bv_type_id<node>(n), tau::bf);
-		return raw(tau::bf_cast, cast_bits, { t }, type, tau::bf);
+		return raw(tau::bf_cast, to_float ? cast_bits : cast_lowered,
+			{ t }, type, tau::bf);
 	}
 
 	/// The value of @p format type whose bits the unsigned term @p u are.
@@ -610,47 +578,43 @@ struct float_raiser {
 		trefs terms, values;
 		size_t type = 0;
 		if (!read_atoms(x, terms, type)) return nullptr;
+		tref inputs[2]{};
 		size_t open = 0;
-		for (tref u : terms) if (tref v = value_of_bits(u, type))
-			values.push_back(v), open += !ts::value(v);
-		// a comparison is of one or two values that are no constants
-		if (!open || open > 2) return nullptr;
+		for (tref u : terms) if (tref v = value_of_bits(u, type)) {
+			values.push_back(v);
+			if (ts::value(v)) continue;
+			if (open == 2) return nullptr;
+			inputs[open++] = v;
+		}
+		if (!open) return nullptr;
 		const std::string shape = canonical(x);
 		use_hooks_guard<node> hooks_on(true); // x is folded
-		auto is_x = [&](const tau& o) {
-			return canonical(lower_float_atom<node>(o)) == shape; };
-		// the tests of one value
-		for (tref a : values) {
-			if (ts::value(a)) continue;
-			for (const auto& op : float_core::named_operations) {
-				if (!op.is_test || op.operands != 1) continue;
-				tref o = test(op.op, { a });
-				if (is_x(tau::get(o)[0])) return o;
-			}
-		}
+		auto is_x = [&](tref o) {
+			return canonical(lower_float_atom<node>(tau::get(o)[0])) == shape;
+		};
+		auto test = [](operation op, const trefs& args) {
+			return raw(tau::bf_float_test, float_core::call{ op }.pack(),
+				args, 0, tau::wff); };
+		for (size_t i = 0; i < open; ++i)
+			for (const auto& op : float_core::named_operations)
+				if (op.is_test && op.operands == 1)
+					if (tref o = test(op.op, { inputs[i] }); is_x(o)) return o;
+		// Two nonconstant inputs leave no place for a constant operand.
+		if (open == 2) values.assign(inputs, inputs + 2);
 		for (tref a : values) for (tref b : values) {
-			if (a == b || (ts::value(a) && ts::value(b))) continue;
-			if (open == 2 && (ts::value(a) || ts::value(b))) continue;
-			// `a < b` and `b > a` are one comparison of two forms, as each
-			// names its operands as written
-			using nodes = std::pair<size_t, size_t>;
-			for (auto [nt, turned] : { nodes{ tau::bf_lt, tau::bf_gt },
-				nodes{ tau::bf_lteq, tau::bf_gteq } })
-			{
-				tref o = raw(nt, 0, { a, b }, 0, tau::wff);
-				if (is_x(tau::get(o)[0]) || is_x(tau::get(
-					raw(turned, 0, { b, a }, 0, tau::wff))[0])) return o;
-			}
-			using tests = std::pair<operation, operation>;
-			for (auto [op, turned] : {
-				tests{ operation::flt, operation::fgt },
-				tests{ operation::fle, operation::fge },
-				tests{ operation::feq, operation::feq } })
-			{
-				tref o = test(op, { a, b });
-				if (is_x(tau::get(o)[0]) || is_x(tau::get(
-					test(turned, { b, a }))[0])) return o;
-			}
+			if (a == b || (a != inputs[0] && b != inputs[0])) continue;
+			// a < b and b > a name their operands in different orders.
+			auto match = [&](auto op, auto turned, auto make) -> tref {
+				tref o = make(op, { a, b });
+				return is_x(o) || is_x(make(turned, { b, a })) ? o : nullptr;
+			};
+			auto order = [](size_t nt, const trefs& args) {
+				return raw(nt, 0, args, 0, tau::wff); };
+			if (tref o = match(tau::bf_lt, tau::bf_gt, order)) return o;
+			if (tref o = match(tau::bf_lteq, tau::bf_gteq, order)) return o;
+			if (tref o = match(operation::flt, operation::fgt, test)) return o;
+			if (tref o = match(operation::fle, operation::fge, test)) return o;
+			if (tref o = match(operation::feq, operation::feq, test)) return o;
 		}
 		return nullptr;
 	}
