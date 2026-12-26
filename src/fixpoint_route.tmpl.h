@@ -32,6 +32,20 @@ bool has_temporal_operator(tref n) {
 	}) != nullptr;
 }
 
+// Fold an n-ary connective in written order, both for letters and for
+// formulas. The other connectives take their operands in that same order.
+inline int number_connective(size_t nt, size_t count, auto& algebra, auto of) {
+	using tau = tau_parser;
+	if (nt == tau::wff_parenthesis) return of(0);
+	if (nt != tau::wff_and && nt != tau::wff_or)
+		return connective_value(nt, algebra, of);
+	int out = of(0);
+	for (size_t i = 1; i < count; ++i)
+		out = nt == tau::wff_and ? algebra.conj(out, of(i))
+			: algebra.disj(out, of(i));
+	return out;
+}
+
 // The letters of the reduction (fixpoint_reduction.h): formulas without
 // temporal operator, by number. The number is the node of the formula as a
 // Boolean function of its atoms, so formulas that the connectives alone make
@@ -138,25 +152,11 @@ class letters {
 	int number_new(tref f) {
 		const auto& t = tau::get(f)[0];
 		auto x = [&](size_t i) { return number(t.child(i)); };
-		auto fold = [&](auto join) {
-			int out = x(0);
-			for (size_t i = 1; i < t.children_size(); ++i)
-				out = join(out, x(i));
-			return out;
-		};
-		switch (t.value.nt) {
-		case tau::wff_parenthesis: return x(0);
-		case tau::wff_and: return fold([&](int a, int b) {
-			return conj(a, b); });
-		case tau::wff_or: return fold([&](int a, int b) {
-			return disj(a, b); });
-		default:
-			if (is_connective(t.value.nt))
-				return connective_value(t.value.nt, *this, x);
-			if (over_time_ && over_formulas(t)) return fold([&](int a, int b) {
-				return disj(a, b); });
-			return atom(f);
-		}
+		if (t.is(tau::wff_parenthesis) || is_connective(t.value.nt))
+			return number_connective(t.value.nt, t.children_size(), *this, x);
+		if (over_time_ && over_formulas(t))
+			return number_connective(tau::wff_or, t.children_size(), *this, x);
+		return atom(f);
 	}
 	int last_fixed_in(tref f) const {
 		const int_t last = last_fixed_step<node>(f);
@@ -389,8 +389,9 @@ public:
 	using node = tref;
 	written_formulas(int_t from, size_t type) : from_(from), type_(type) {}
 
-	reading_op op(tref n) const {
-		switch (tau::get(bare(n))[0].value.nt) {
+	reading_op op(tref n) const { return kind(tau::get(bare(n))[0].value.nt); }
+	static reading_op kind(size_t nt) {
+		switch (nt) {
 		case tau::wff_neg: return reading_op::neg;
 		case tau::wff_and: return reading_op::conj;
 		case tau::wff_or: return reading_op::disj;
@@ -566,49 +567,30 @@ class lowering {
 			over_fixed = !moving;
 		}
 		const auto& t = tau::get(n)[0];
+		const auto k = written_formulas<node>::kind(t.value.nt);
+		if (k == reading_op::literal && !t.is(tau::wff_parenthesis))
+			return temporal ? -1 : over_fixed
+				? f_.fixed(l_.number(n)) : f_.letter(l_.number(n));
+		// Lower every child before joining any two: the numbers set the
+		// order of the game, including for reverse implication and xor.
 		std::vector<int> x;
-		auto operands = [&]() {
-			for (tref c : t.get_children()) {
-				x.push_back((*this)(c));
-				if (x.back() < 0) return false;
-			}
-			return true;
-		};
-		switch (t.value.nt) {
-		case tau::wff_parenthesis: case tau::wff_neg: case tau::wff_and:
-		case tau::wff_or: case tau::wff_imply: case tau::wff_rimply:
-		case tau::wff_equiv: case tau::wff_xor: case tau::wff_conditional:
-		case tau::wff_always: case tau::wff_sometimes: case tau::wff_until:
-		case tau::wff_release: case tau::wff_weak_until: case tau::wff_once:
-		case tau::wff_historically: case tau::wff_since:
-		case tau::wff_trigger:
-			if (!operands()) return -1;
-			break;
-		default: return temporal ? -1 : over_fixed
-			? f_.fixed(l_.number(n)) : f_.letter(l_.number(n));
+		x.reserve(t.children_size());
+		for (tref c : t.get_children()) {
+			x.push_back((*this)(c));
+			if (x.back() < 0) return -1;
 		}
-		switch (t.value.nt) {
-		case tau::wff_and: case tau::wff_or: {
-			const bool all = t.is(tau::wff_and);
-			int out = x[0];
-			for (size_t i = 1; i < x.size(); ++i)
-				out = all ? f_.conj(out, x[i]) : f_.disj(out, x[i]);
-			return out;
-		}
-		case tau::wff_neg: case tau::wff_imply: case tau::wff_rimply:
-		case tau::wff_equiv: case tau::wff_xor: case tau::wff_conditional:
-			return connective_value(t.value.nt, f_,
-				[&](size_t i) { return x[i]; });
-		case tau::wff_always: return f_.always(x[0]);
-		case tau::wff_sometimes: return f_.sometimes(x[0]);
-		case tau::wff_until: return f_.until(x[0], x[1]);
-		case tau::wff_release: return f_.release(x[0], x[1]);
-		case tau::wff_weak_until: return f_.weak_until(x[0], x[1]);
-		case tau::wff_once: return f_.since(f_.letter(1), x[0]);
-		case tau::wff_historically: return f_.trigger(f_.letter(0), x[0]);
-		case tau::wff_since: return f_.since(x[0], x[1]);
-		case tau::wff_trigger: return f_.trigger(x[0], x[1]);
-		default: return x[0];
+		switch (k) {
+		case reading_op::always: return f_.always(x[0]);
+		case reading_op::sometimes: return f_.sometimes(x[0]);
+		case reading_op::until: return f_.until(x[0], x[1]);
+		case reading_op::weak_until: return f_.weak_until(x[0], x[1]);
+		case reading_op::release: return f_.release(x[0], x[1]);
+		case reading_op::since: return x.size() == 1
+			? f_.since(f_.letter(1), x[0]) : f_.since(x[0], x[1]);
+		case reading_op::trigger: return x.size() == 1
+			? f_.trigger(f_.letter(0), x[0]) : f_.trigger(x[0], x[1]);
+		default: return number_connective(t.value.nt, x.size(), f_,
+			[&](size_t i) { return x[i]; });
 		}
 	}
 public:
