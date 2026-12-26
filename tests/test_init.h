@@ -81,12 +81,12 @@ inline int unsetenv(const char* name) {
 inline idni::diagnostics::result<void> (*test_tau_init_hook)() = nullptr;
 
 // Set by test_helpers.h beside test_tau_init_hook; main() calls it once
-// every case (or the worker) has run and before any static destructor, so
+// every case has run and before any static destructor, so
 // the constant pool is cleared after the last case and never between two.
 inline void (*test_tau_cleanup_hook)() = nullptr;
 
 // Set by a suite that must re-execute itself as a worker process: main()
-// hands argv over before doctest runs, and the hook returns the worker's
+// hands argv over before tau_init, and the hook returns the worker's
 // exit code, or -1 when it does not recognize the invocation.
 inline int (*test_child_hook)(int argc, char** argv) = nullptr;
 

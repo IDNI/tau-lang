@@ -65,6 +65,9 @@ int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	if (int rc = bounded_child_main(argc, argv); rc >= 0) return rc;
 	enable_bounded_children();
+	// A worker testing first use must run before tau_init.
+	if (test_child_hook)
+		if (int rc = test_child_hook(argc, argv); rc >= 0) return rc;
 	auto experiment = apply_tau_experiment_env();
 	experiment.print_pending();
 	if (experiment.has_error()) return 1;
@@ -82,12 +85,7 @@ int main(int argc, char** argv) {
 		env.print_pending();
 		if (!env.has_value()) return 1;
 	}
-	auto finish = [](int rc) {
-		if (test_tau_cleanup_hook) test_tau_cleanup_hook();
-		return rc;
-	};
-	if (test_child_hook) {
-		if (int rc = test_child_hook(argc, argv); rc >= 0) return finish(rc);
-	}
-	return finish(doctest::Context(argc, argv).run());
+	const int rc = doctest::Context(argc, argv).run();
+	if (test_tau_cleanup_hook) test_tau_cleanup_hook();
+	return rc;
 }
