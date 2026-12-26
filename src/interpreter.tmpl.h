@@ -4548,34 +4548,6 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
-	// A step that fails commits nothing: its writes to memory are undone.
-	struct memory_undo {
-		assignment<node>& memory;
-		std::vector<std::pair<tref, tref>> undo{}; // key, previous or null
-		bool committed = false;
-		void set(tref k, tref v) {
-			auto it = memory.find(k);
-			undo.emplace_back(k, it == memory.end() ? nullptr : it->second);
-			memory[k] = v;
-		}
-		void emplace(tref k, tref v) {
-			if (memory.emplace(k, v).second) undo.emplace_back(k, nullptr);
-		}
-		~memory_undo() {
-			if (committed) return;
-			for (auto it = undo.rbegin(); it != undo.rend(); ++it)
-				if (it->second) memory[it->first] = it->second;
-				else memory.erase(it->first);
-		}
-	} mem{ memory };
-	// So is the move of its strategy (step_provider::place).
-	struct strategy_undo {
-		std::function<void()> put_back;
-		const bool& committed;
-		~strategy_undo() {
-			if (!committed && put_back) put_back();
-		}
-	} strategy{ provider_->place(), mem.committed };
 	// The run's values of the points that `output-prefer` values name, for
 	// output_preference_atoms while the step is solved. A preference reads
 	// only a value the run has: one that names a point the run cannot read
@@ -4663,7 +4635,7 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 		// (one value for the whole run), also inside its `{ }` blocks.
 		auto read_r = read_input_constants(value);
 		TAU_TRY(tref read, std::move(read_r));
-		mem.set(var, carried(var, read));
+		memory[var] = carried(var, read);
 	}
 	inputs_from_text_.clear();
 	inputs_texts_.clear();
@@ -4703,7 +4675,7 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 			tref current_this_stream = build_in_var_at_n<node>(
 				"this", time_point,
 				get_ba_type_id<node>(tau_type<node>()));
-			mem.set(current_this_stream, packed);
+			memory[current_this_stream] = packed;
 			LOG_DEBUG << "The executed spec is fed back as input "
 				<< LOG_FM(current_this_stream);
 		}
@@ -4739,13 +4711,13 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 			if (const int_t vt = get_io_time_point<node>(tau::trim(var));
 				vt >= 0 && vt <= time_point)
 			{
-				mem.emplace(var, value);
+				memory.emplace(var, value);
 				// Exclude temporary streams in solution
 				if (!is_excluded_output(tau::trim(var)))
 					global.emplace(var, value);
 			}
 		} else {
-			mem.emplace(var, value);
+			memory.emplace(var, value);
 			global.emplace(var, value);
 		}
 	}
@@ -4757,12 +4729,11 @@ interpreter<node>::take_step_(const assignment<node>& values) {
 		if (global.contains(ot)) continue;
 		tref zero = pack_zero_constant<node>(type);
 		if (!zero) zero = tau::_0(type);
-		mem.emplace(ot, zero);
+		memory.emplace(ot, zero);
 		global.emplace(ot, zero);
 	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";
-	mem.committed = true;
 	// update time_point and formula_time_point
 	const int_t completed_time_point = time_point;
 	if (time_point < formula_time_point) {
