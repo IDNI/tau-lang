@@ -103,10 +103,26 @@ struct table_prop {
 	field_kind kind = field_kind::flag;
 	std::string name;
 	std::vector<std::string> template_vars;
+
+	void solve(const std::string& stream) {
+		kind = field_kind::witness_template;
+		template_vars.push_back(stream);
+	}
 };
 
 inline bool has_suffix_after(std::string_view name, std::string_view prefix) {
 	return name.size() > prefix.size() && name.starts_with(prefix);
+}
+
+// Either orientation of an equality can fix the output.
+template <NodeType node>
+const tree<node>* assigned_term(tref atom_ref) {
+	using tau = tree<node>;
+	const auto& atom = tau::get(atom_ref);
+	if (!atom.child_is(tau::bf_eq) || atom[0].children_size() != 2) return nullptr;
+	for (size_t i : { 0u, 1u })
+		if (atom[0][i].child_is(tau::variable)) return &atom[0][1 - i];
+	return nullptr;
 }
 
 // Whether a carrier-typed output atom is a flag, and if so whether its guard
@@ -127,14 +143,9 @@ std::optional<bool> carrier_flag_negated(tref atom_ref, tref io_var_ref) {
 	const std::string& name = get_var_name<node>(io_var_ref);
 	if (has_suffix_after(name, "o__ltl_ms") || has_suffix_after(name, "o__ltl_s"))
 		return false;
-	const auto& atom = tau::get(atom_ref);
-	if (!atom.child_is(tau::bf_eq) || atom[0].children_size() != 2)
-		return std::nullopt;
-	const auto& eq = atom[0];
-	for (size_t i : { 0u, 1u }) {
-		if (!eq[i].child_is(tau::variable)) continue;
-		if (eq[1 - i].child_is(tau::bf_t)) return false;
-		if (eq[1 - i].child_is(tau::bf_f)) return true;
+	if (auto c = assigned_term<node>(atom_ref)) {
+		if (c->child_is(tau::bf_t)) return false;
+		if (c->child_is(tau::bf_f)) return true;
 	}
 	return std::nullopt;
 }
@@ -169,9 +180,7 @@ void classify_atom_field(table_prop& p, const program_desc* program) {
 	{
 		if (!program) return;
 		for (tref v : vars)
-			if (!is_input_stream<node>(v))
-				p.template_vars.push_back(get_var_name<node>(v));
-		if (!p.template_vars.empty()) p.kind = field_kind::witness_template;
+			if (!is_input_stream<node>(v)) p.solve(get_var_name<node>(v));
 		return;
 	}
 	p.name = name;
@@ -179,14 +188,10 @@ void classify_atom_field(table_prop& p, const program_desc* program) {
 	p.negated = carrier_flag_negated<node>(p.atom, p.var);
 	if (!program || name.empty()) return;
 	const size_t type = tau::get(p.var).get_ba_type();
-	if (type == carrier && p.negated) return;
-	if (type != carrier && !p.data) return;
+	if (type == carrier ? p.negated.has_value() : !p.data) return;
 	if (vars.size() == 1 && pack_type_has_codegen_witness<node>(type))
 		p.kind = field_kind::witness;
-	else {
-		p.kind = field_kind::witness_template;
-		p.template_vars.push_back(name);
-	}
+	else p.solve(name);
 }
 
 // Whether the output atom @p atom_ref of kind @p kind leaves its output one
@@ -195,15 +200,10 @@ template <NodeType node>
 bool atom_fixes_output(tref atom_ref, field_kind kind) {
 	using tau = tree<node>;
 	if (kind == field_kind::flag) return true;
-	const auto& atom = tau::get(atom_ref);
-	if (kind != field_kind::witness || !atom[0].is(tau::bf_eq)) return false;
-	auto variable = [](const auto& t) {
-		return t.has_child() && t.child_is(tau::variable); };
-	auto constant = [](const auto& t) {
-		return t.has_child() && (t.child_is(tau::ba_constant)
-			|| t.child_is(tau::bf_f) || t.child_is(tau::bf_t)); };
-	const auto &l = atom[0][0], &r = atom[0][1];
-	return (variable(l) && constant(r)) || (constant(l) && variable(r));
+	if (kind != field_kind::witness) return false;
+	auto c = assigned_term<node>(atom_ref);
+	return c && (c->child_is(tau::ba_constant) || c->child_is(tau::bf_f)
+		|| c->child_is(tau::bf_t));
 }
 
 // Snapshot the emitting process's full ba-type registry, in id order, as
@@ -673,8 +673,7 @@ result<void> program_fields(const ltl_aba_solution<node>& sol,
 			if (p.input || p.kind == field_kind::witness_template) continue;
 			for (tref v : get_free_vars<node>(atom))
 				if (get_io_var_shift<node>(v) == 0) {
-					p.kind = field_kind::witness_template;
-					p.template_vars.push_back(get_var_name<node>(v));
+					p.solve(get_var_name<node>(v));
 					break;
 				}
 		}
@@ -754,8 +753,8 @@ result<void> prepare_table(const ltl_aba_solution<node>& sol,
 			if (p.data || !p.negated) p.kind = field_kind::witness_template;
 		}
 		if (p.kind != field_kind::flag) continue;
-		table.slot(name, p.negated.value_or(false)
-			&& (!program || get_free_vars<node>(p.atom).size() == 1));
+		// Only a comparison of one variable with zero flips its slot.
+		table.slot(name, p.negated.value_or(false));
 		table.flags.push_back(p.name);
 		if (program) program->outputs.push_back({name, sanitize(name)});
 	}
