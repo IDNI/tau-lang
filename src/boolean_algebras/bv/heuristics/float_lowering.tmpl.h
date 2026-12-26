@@ -21,12 +21,12 @@ namespace float_lowering_detail {
 
 using float_core::operation;
 
-/// The bits of the constant @p v as a word of the float core.
-inline float_core::numbers::word word_of(const bv& v) {
+/// Keep the width in the digits used for comparisons and float words.
+inline std::string digits_of(const bv& v) {
 	std::string bits = v.getBitVectorValue(2);
 	const size_t n = v.getSort().getBitVectorSize();
 	if (bits.size() < n) bits.insert(0, n - bits.size(), '0');
-	return float_core::numbers::of_digits(bits);
+	return bits;
 }
 
 /// The word @p w as a constant.
@@ -120,7 +120,6 @@ struct builder {
 	/// The formula of the test @p op of @p x.
 	tref test(const float_core::call& c, const trefs& x) const {
 		tref a = x[0], b = x.size() > 1 ? x[1] : nullptr;
-		const word one = float_core::numbers::number(f.width(), 1);
 		switch (c.op) {
 		case operation::feq: return both(both(no(is_nan(a)), no(is_nan(b))),
 			either(same(a, b), both(is_zero(a), is_zero(b))));
@@ -143,7 +142,8 @@ struct builder {
 		case operation::isnormal:
 			return magnitude_in(a, least_normal(), k.infinity());
 		case operation::issubnormal:
-			return magnitude_in(a, one, least_normal());
+			return magnitude_in(a, float_core::numbers::number(f.width(), 1),
+				least_normal());
 		case operation::signbit: return from(a, k.sign_mask());
 		case operation::fits_unsigned: case operation::fits_signed:
 			return fits(a, c.width, c.op == operation::fits_signed);
@@ -388,7 +388,7 @@ tref fold_float_call(tref symbol) {
 	for (tref a : o.children()) {
 		const auto v = ts::value(a);
 		if (!v) return symbol;
-		x.push_back(word_of(*v));
+		x.push_back(float_core::numbers::of_digits(digits_of(*v)));
 	}
 	return ts::constant(value_of(float_core::evaluate<float_core::numbers>(
 		float_core::call::unpack(o.value.data), x)), ts::type_of(symbol));
@@ -489,17 +489,16 @@ struct float_raiser {
 			if (++atoms > 24 || t.children_size() != 2) return false;
 			for (tref c : t.children()) {
 				c = tau::trim_right_sibling(c);
-				if (std::find(terms.begin(), terms.end(), c) == terms.end())
-					terms.push_back(c);
+				if (std::ranges::find(terms, c) != terms.end()) continue;
+				terms.push_back(c);
 				if (!ts::is_op(c, tau::bf_cast)) continue;
 				tref a = ts::op_of(c).first();
 				size_t own = ts::type_of(a);
 				if (is_float_call<node>(tau::trim_right_sibling(a))) {
 					const auto k = float_core::call::unpack(
 						ts::op_of(a).value.data);
-					own = k.op == operation::convert
-						? float_type_id<node>(k.to)
-						: float_type_id<node>(k.of);
+					own = float_type_id<node>(
+						k.op == operation::convert ? k.to : k.of);
 				}
 				if (float_format<node>(own)) {
 					if (type && type != own) return false;
@@ -535,41 +534,38 @@ struct float_raiser {
 						todo.push_back(inner.second());
 				else parts.push_back(canonical(p, negated));
 			}
-			std::sort(parts.begin(), parts.end());
-			parts.erase(std::unique(parts.begin(), parts.end()),
-				parts.end());
+			std::ranges::sort(parts);
+			parts.erase(std::ranges::unique(parts).begin(), parts.end());
 			std::string s = conj ? "(&" : "(|";
-			for (const auto& p : parts) s += " " + p;
+			for (const auto& p : parts) s.append(1, ' ').append(p);
 			return s + ")";
 		}
-		if (t.children_size() != 2) return "?" + std::to_string(
-			reinterpret_cast<std::uintptr_t>(x));
+		const auto cmp = ts::order_of(t.value.nt);
+		if (t.children_size() != 2
+			|| (!cmp && !t.is(tau::bf_eq) && !t.is(tau::bf_neq)))
+			return "?" + std::to_string(reinterpret_cast<std::uintptr_t>(x));
 		// a constant by its digits, any other term by its node
 		auto id = [](tref a) -> std::string {
-			if (const auto v = ts::value(a)) return "#" + float_core::numbers
-				::digits(word_of(*v));
+			if (const auto v = ts::value(a)) return "#" + digits_of(*v);
 			return std::to_string(reinterpret_cast<std::uintptr_t>(
 				tau::trim_right_sibling(a)));
 		};
 		std::string a = id(t.first()), b = id(t.second());
-		if (const auto cmp = ts::order_of(t.value.nt)) {
-			if (cmp->greater) std::swap(a, b);
-			negated ^= cmp->negated;
-			// c < x is !(x < c + 1), but for the greatest c
-			if (a.front() == '#' && b.front() != '#')
-				if (const size_t i = a.rfind('0'); i != a.npos) {
-					a[i] = '1';
-					for (size_t j = i + 1; j < a.size(); ++j) a[j] = '0';
-					std::swap(a, b);
-					negated = !negated;
-				}
-			return (negated ? "!<" : "<") + a + "," + b;
-		}
-		if (t.is(tau::bf_eq) || t.is(tau::bf_neq)) {
+		if (!cmp) {
 			if (b < a) std::swap(a, b);
 			return (t.is(tau::bf_neq) != negated ? "!=" : "=") + a + "," + b;
 		}
-		return "?" + std::to_string(reinterpret_cast<std::uintptr_t>(x));
+		if (cmp->greater) std::swap(a, b);
+		negated ^= cmp->negated;
+		// c < x is !(x < c + 1), but for the greatest c
+		if (a.front() == '#' && b.front() != '#')
+			if (const size_t i = a.rfind('0'); i != a.npos) {
+				a[i] = '1';
+				for (size_t j = i + 1; j < a.size(); ++j) a[j] = '0';
+				std::swap(a, b);
+				negated = !negated;
+			}
+		return (negated ? "!<" : "<") + a + "," + b;
 	}
 
 	/// The comparison or the test the formula @p x is the lowering of.
@@ -644,7 +640,7 @@ struct float_raiser {
 			: float_core::numbers::bnot(k.sign_mask());
 		for (size_t i : { size_t{ 0 }, size_t{ 1 } }) {
 			const auto v = ts::value(tau::trim_right_sibling(o.child(i)));
-			if (v && word_of(*v) == mask)
+			if (v && float_core::numbers::of_digits(digits_of(*v)) == mask)
 				return call(o.is(tau::bf_xor) ? "neg" : "abs",
 					tau::trim_right_sibling(o.child(1 - i)), type);
 		}
