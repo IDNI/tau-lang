@@ -6581,8 +6581,9 @@ protected:
 				&& open[w.points[p].s * row + w.points[p].k]; }, true);
 		std::vector<bool> gone(w.vars(), false);
 		for (uint32_t v = 0; v < w.code_vars(); ++v) {
+			// a bit of a bound variable belongs to no stream
 			const auto [s2, k] = w.slot(v);
-			gone[v] = open[s2 * row + k];
+			gone[v] = s2 < streams.size() && open[s2 * row + k];
 		}
 		// A whole group is projected onto the input cells. Where an
 		// output stays, the cells are read from actual sets and already
