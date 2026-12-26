@@ -21,14 +21,13 @@ add_repl_test(second_order-function_alias_number
 	"type A = bf[2]"
 	"write a function type as" NO_TRACE FAIL_REGEX "Syntax Error")
 add_repl_test(second_order-function_two_results
-	"sat ex f:bf<sbf>[2->2] f(0,1) = 1"
-	"Only k = 1 is supported" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
+	"sat ex f:bf<sbf>[2->2] f(0,1) = 1" ": T" NO_TRACE)
 add_repl_test(second_order-function_no_result
 	"sat ex f:bf[1->0] f(0):sbf = 1"
-	"Only k = 1 is supported" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
+	"the number k of values is from 1 to 16" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
 add_repl_test(second_order-function_nested_results
 	"sat ex f:bf<bf<sbf>[1->2]>[1->1] f = 0"
-	"Only k = 1 is supported" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
+	"elements of a Boolean algebra, not tuples" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Syntax Error")
 
 # a Boolean function is fixed by its values at 0 and 1, so f(a) = 0 beside
 # f(1) = 1 says that a is 0

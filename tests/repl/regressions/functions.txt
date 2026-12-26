@@ -883,3 +883,213 @@ function_of_a_member_beside_a_declared_type
 member_that_is_a_function_applied
 	right T
 	> sat type K = {a:bf<sbf>[1->1], b:sbf}. ex X:K X.a(0) = 1
+
+# f:bf<B>[n->k] is k functions of n arguments, and f(..) the tuple of their values.
+# The exchange of two elements, and an element with its complement, are such values.
+transformation_that_exchanges_its_arguments
+	right T
+	> sat ex f:bf<sbf>[2->2] all x, y f(x, y) = (y, x)
+
+transformation_to_an_element_and_its_complement
+	right T
+	> sat ex f:bf<sbf>[1->2] all x f(x) = (x, x')
+
+# The first member would be 0 and 1.
+transformation_with_two_values_at_one_point
+	right F
+	> sat ex f:bf<sbf>[2->2] (f(0, 0) = (0, 1) && f(0, 0) = (1, 1))
+
+transformation_with_two_values_at_two_points
+	right T
+	> sat ex f:bf<sbf>[2->2] (f(0, 0) = (0, 1) && f(0, 1) = (1, 1))
+
+# The order of the members counts: x is not x' for any x.
+transformation_with_its_values_exchanged
+	right F
+	> sat ex f:bf<sbf>[1->2] ex x (f(x) = (x, x') && f(x) = (x', x))
+
+# Two tuples differ where one member does: f(x) = (x, 1) differs from (x, 0).
+transformation_that_differs_in_one_value
+	right T
+	> valid ex f:bf<sbf>[1->2] all x (f(x) != (x, 0) && f(x) = (x, 1))
+
+# As an argument a tuple counts as its members, however it is written.
+tuple_as_the_arguments_of_a_function
+	right T
+	> valid type P = {a:sbf, b:sbf}. all f:bf<sbf>[2->1] all X:P (f(X) = f(X.a, X.b) && f((X.a, X.b)) = f(X.a, X.b))
+
+tuple_as_the_arguments_in_another_order
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[2->1] ex X:P f(X) != f((X.b, X.a))
+
+tuple_beside_other_arguments
+	right T
+	> valid type P = {a:sbf, b:sbf}. all f:bf<sbf>[4->1] all X:P, z:sbf f(z, X, z) = f((z, (X.a, X.b)), z)
+
+tuple_as_the_arguments_of_a_function_with_its_type
+	right T
+	> type P = {a:sbf, b:sbf}
+	> n f:bf<sbf>[2->1](X:P) = f(X.a, X.b) && f:bf<sbf>[2->1]((x, y))' = f(x, y)'
+
+# So a definition with a tuple parameter takes a written tuple of two members.
+tuple_as_the_argument_of_a_definition
+	right T
+	> type P = {a:sbf, b:sbf}
+	> p(X:P) := X.a = 0 && X.b = 1
+	> valid all x:sbf, y:sbf (p((x, y)) <-> x = 0 && y = 1)
+
+# A constant of a tuple type is 0 at every member, and the exchange keeps it.
+tuple_constant_as_the_arguments_of_a_transformation
+	right F
+	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[2->2] (f(0:P) = (0, 1) && all x, y f(x, y) = (y, x))
+
+# g(f(x, y)) is composition: with f the exchange it is g(y, x).
+composition_with_a_transformation
+	right T
+	> valid all g:bf<sbf>[2->1] ex f:bf<sbf>[2->2] all x, y g(f(x, y)) = g(y, x)
+
+# g(f(0, 0)) is g(0, 1).
+composition_with_a_transformation_at_a_point
+	right F
+	> sat ex f:bf<sbf>[2->2] ex g:bf<sbf>[2->1] (f(0, 0) = (0, 1) && g(0, 1) = 1 && g(f(0, 0)) = 0)
+
+# f the identity, g the complement and h the identity.
+composition_with_two_functions
+	right T
+	> sat ex f:bf<sbf>[2->2] ex g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x (f(g(x), h(x)) = (x', x) && f(x, 0) = (x, 0))
+
+# The types can stand at the applications: f(x) = (x, x'), so g(f(x)) = g(x, x').
+composition_with_the_types_at_the_applications
+	right T
+	> sat ex f ex g all x (f:bf<sbf>[1->2](x) = (x, x') && g:bf<sbf>[2->1](f:bf<sbf>[1->2](x)) = 1)
+
+# Two transformations are the same when their values are at all arguments.
+transformations_compared_as_a_whole
+	right T
+	> valid all f:bf<sbf>[2->2] all g:bf<sbf>[2->2] (f = g <-> (all x, y f(x, y) = g(x, y)))
+
+transformations_that_differ_have_a_point_that_tells
+	right F
+	> sat ex f:bf<sbf>[1->3] ex g:bf<sbf>[1->3] (f != g && f(0) = g(0) && f(1) = g(1))
+
+transformation_compared_with_two_functions
+	right T
+	> valid all g:bf<sbf>[1->1] all h:bf<sbf>[1->1] ex f:bf<sbf>[1->2] (f = (g, h) && f(0) = (g(0), h(0)))
+
+# Over bv[2] a function is one at each bit: bit 1 of 1 is 0, so f(1) = 2 beside f(0) = 0
+# is no function, and the complement of each bit is one.
+transformation_over_bitvectors_is_no_table
+	right F
+	> sat ex f:bf<bv[2]>[1->2] (f({1}:bv[2]) = ({2}:bv[2], {1}:bv[2]) && f(0) = (0, 0))
+
+transformation_over_bitvectors
+	right T
+	> sat ex f:bf<bv[2]>[1->2] all x (f(x) = (x', x) && f({1}:bv[2]) = ({2}:bv[2], {1}:bv[2]))
+
+transformation_over_the_functions_of_one_letter
+	right T
+	> sat ex f:bf<sbf[1]>[1->2] all x:sbf[1] f(x) = (x', x)
+
+# f(0) = f(1) = 0 leaves 0 at every x of sbf[1].
+transformation_over_the_functions_of_one_letter_is_no_table
+	right F
+	> sat ex f:bf<sbf[1]>[1->2] ex x:sbf[1] (f(0) = (0, 0) && f(1) = (0, 0) && f(x) != 0)
+
+# A declared tuple is compared with a written one by position.
+declared_tuple_beside_a_written_one
+	right T
+	> valid type P = {a:sbf, b:sbf}. all X:P (X = (X.a, X.b) && (X = (X.b, X.a) <-> X.a = X.b))
+
+declared_tuple_as_a_value
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[2->2] all X:P (f(X) = (X.b, X.a) && f(f(X)) = X)
+
+# A name for the type, over a name for the algebra, is the type. f(0) = (0, 1) is f != 0.
+transformation_type_with_a_name
+	right T
+	> type A = sbf
+	> type F = bf<A>[1->2]
+	> valid all f:F all g:bf<sbf>[1->2] ((f = g && f(0) = (0, 1)) -> g != 0)
+
+# A tuple may begin an equation, beside every connective.
+tuple_on_the_left
+	right T
+	> valid all x:sbf, y:sbf (((x, y) = (y, x) <-> x = y) && ((x, y) != 0 || (x, y) = (0, 0) && !(x, y) = (1, 0)))
+
+# Without a type of functions these hold calls of S, as they did.
+call_of_a_definition_with_the_name_of_an_operator
+	right T
+	> S(x:sbf, y:sbf) := x & y
+	> valid all x:sbf, y:sbf (S(x, y) = x & y && S(x, y) = S(y, x))
+
+# The answer names the k functions of a free f as f.r1, .., f.rk and reads back.
+answer_with_a_free_transformation_reads_back
+	right T
+	right text f\.r1:bf<sbf>\[2->1\]\(x, y\)
+	> n f:bf<sbf>[2->2](x, y) = (y, x)
+	> n %1 <-> (f.r1:bf<sbf>[2->1](x, y) = y && f.r2:bf<sbf>[2->1](x, y) = x)
+
+transformation_with_too_few_arguments
+	right refused
+	right text f takes 2 argument\(s\), but is applied to 1
+	> sat ex f:bf<sbf>[2->2] f(0) = (0, 1)
+
+transformation_compared_with_too_many_members
+	right refused
+	right text 2 member\(s\) vs 3 \(name=f\(0\) value=\(0, 1, 1\)\)
+	> sat ex f:bf<sbf>[1->2] f(0) = (0, 1, 1)
+
+transformation_compared_with_one_value
+	right refused
+	right text 2 member\(s\) vs one value \(name=f\(0\) value=y\)
+	> sat ex f:bf<sbf>[1->2] ex y:sbf f(0) = y
+
+composition_with_too_few_values
+	right refused
+	right text g takes 3 argument\(s\), but is applied to 2
+	> sat ex f:bf<sbf>[1->2] ex g:bf<sbf>[3->1] g(f(0)) = 0
+
+operation_on_the_values_of_transformations
+	right refused
+	right text no operation takes tuples.*value=f\(0\)
+	> sat ex f:bf<sbf>[1->2] f(0) & f(1) = 0
+
+complement_of_the_value_of_a_transformation
+	right refused
+	right text no operation takes tuples.*value=f\(0\)
+	> sat ex f:bf<sbf>[1->2] f(0)' = (0, 1)
+
+operation_on_a_written_tuple
+	right refused
+	right text Syntax Error.*a tuple as `\(x, y\)` is a side of
+	> sat ex x:sbf, y:sbf (x, y) & x = 0
+
+tuple_after_a_temporal_word
+	right refused
+	right text beside a temporal operator an equation that begins with a tuple
+	> sat G (x, y) = z
+
+transformation_without_values
+	right refused
+	right text the number k of values is from 1 to 16
+	> sat ex f:bf<sbf>[1->0] f(0) = 1
+
+transformation_without_its_algebra
+	right refused
+	right text names its algebra
+	> sat ex f:bf[1->2] f(0) = (0, 1)
+
+function_over_a_transformation
+	right refused
+	right text elements of a Boolean algebra, not tuples
+	> sat ex f:bf<bf<sbf>[1->2]>[1->1] f = 0
+
+stream_of_transformations
+	right refused
+	right text a stream of functions is not supported yet
+	> i : bf<sbf>[1->2] := in console
+
+definition_over_a_transformation
+	right refused
+	right text a definition or a member of a tuple over functions is not supported
+	> g(f:bf<sbf>[1->2]) := f(0) = (0, 1)
