@@ -450,11 +450,15 @@ private:
 		if (x == zero || y == zero) return zero;
 		if (x == unit || x == y) return y;
 		if (y == unit) return x;
-		std::set<int> all;
-		operands(k, x, all), operands(k, y, all);
-		return join(k, all);
+		std::set<int> xs, ys;
+		operands(k, x, xs), operands(k, y, ys);
+		if (xs.size() < ys.size()) std::swap(xs, ys);
+		ys.insert(xs.begin(), xs.end());
+		return join(k, ys, xs);
 	}
-	int join(op k, const std::set<int>& all) {
+	// The same of the operands @p all. Those that were operands of one formula,
+	// @p apart, imply none of each other, and only the rest is asked about.
+	int join(op k, const std::set<int>& all, const std::set<int>& apart = {}) {
 		const int unit = k == op::conj, zero = !unit;
 		const op other = k == op::conj ? op::disj : op::conj;
 		std::set<int> xs;
@@ -482,13 +486,19 @@ private:
 			if (f_[o].k == op::neg && xs.contains(f_[o].a)) return zero;
 		int out = unit;
 		const std::vector<int> each(xs.rbegin(), xs.rend());
+		std::vector<int> future, fresh;
+		for (int o : xs) if (!is_past(o)) {
+			future.push_back(o);
+			if (!apart.contains(o)) fresh.push_back(o);
+		}
 		for (int o : each) {
 			std::set<int> parts;
 			if (f_[o].k == other) operands(other, o, parts);
+			const auto& beside = apart.contains(o) ? fresh : future;
 			if (std::any_of(parts.begin(), parts.end(),
 				[&](int p) { return xs.contains(p); })
-				|| (!is_past(o) && std::any_of(xs.begin(), xs.end(),
-					[&](int p) { return p != o && !is_past(p)
+				|| (!is_past(o) && std::any_of(beside.begin(), beside.end(),
+					[&](int p) { return p != o && xs.contains(p)
 						&& (k == op::conj ? implies(p, o)
 							: implies(o, p)); }))) xs.erase(o);
 		}
@@ -524,6 +534,14 @@ private:
 		return waits && (f.k == op::until || g.k == op::weak)
 			&& implies(f.b, y) && (implies(f.a, g.a) || implies(f.a, g.b));
 	}
+	// the operands of x that are such, joined, and the others
+	std::pair<int, int> parted(op k, int x, auto such) {
+		std::set<int> all, in, out;
+		operands(k, x, all);
+		for (int o : all) (such(o) ? in : out).insert(o);
+		if (in.empty()) return { k == op::conj ? true_ : false_, x };
+		return { join(k, in, in), join(k, out, out) };
+	}
 	// p without the disjuncts that imply q: (a || q) until q is a until q
 	int without(int p, int q) {
 		std::set<int> ps, out;
@@ -547,13 +565,10 @@ private:
 		if (disj(p, q) == true_ && p != true_)
 			return k == op::weak ? true_ : until_(true_, q);
 		// a goal `sometimes r` and an `always r` waited with stand outside
-		std::set<int> goals, holds;
-		operands(op::disj, q, goals), operands(op::conj, p, holds);
-		int goal = false_, once = false_, hold = true_, ever = true_;
-		for (int g : goals) (is_sometimes(g) ? once : goal)
-			= disj(is_sometimes(g) ? once : goal, g);
-		for (int h : holds) (is_always(h) ? ever : hold)
-			= conj(is_always(h) ? ever : hold, h);
+		const auto [once, goal] = parted(op::disj, q,
+			[this](int g) { return is_sometimes(g); });
+		const auto [ever, hold] = parted(op::conj, p,
+			[this](int h) { return is_always(h); });
 		if (once != false_ && !(k == op::until && p == true_))
 			return disj(once, wait(k, p, goal));
 		if (ever != true_ && !(k == op::weak && q == false_))
@@ -718,7 +733,7 @@ private:
 		std::set<int> before, after;
 		operands(k, x, before);
 		for (int o : before) operands(k, change(o), after);
-		return join(k, after);
+		return join(k, after, before);
 	}
 	// x with `by` of the subformulas for which it is not negative
 	int rebuilt(int x, auto by) {
