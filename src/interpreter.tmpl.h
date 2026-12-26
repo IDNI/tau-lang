@@ -2819,25 +2819,6 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// from the start of the run
 	io_context<node> ctx = given;
 	take_stream_types<node>(ctx, { spec });
-	// A term of type tau is the set of programs it denotes, played below
-	// as its compiled specification.
-	// A `{ }` block of the specification that reads an uninterpreted
-	// constant is replaced, when its comparison is built, by the condition
-	// it places on the constant, which the run's choice of the values reads
-	// with the rest. A block whose condition is not given is left
-	// (block_left_reading_constant), and a value chosen without it could
-	// break the block's requirement. Such a specification is played by the
-	// game, as `realizable` decides it (block_route): the data game reads
-	// the condition the block places on the constant as the condition of a
-	// class (class_code), the values are chosen from those the game is won
-	// for, and they are put into the blocks too, so the game played with
-	// them decides the blocks with no constant left free. A value that
-	// broke a block would leave that game lost, and the run without a
-	// program, never one that breaks the specification.
-	// (A program-set expression is a block itself; its parameters are
-	// compiled, program_set.h.)
-	const bool block_route = !tau::get(spec).is(tau::bf)
-		&& block_left_reading_constant<node>(spec) != nullptr;
 	// the order the constants occur in as written, the order their values
 	// are printed in
 	// the values of the constants are chosen from this text: the
@@ -2891,6 +2872,22 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		}
 		spec = resolve_io_vars<node>(ctx, compiled.formula);
 	}
+	// A `{ }` block of the specification that reads an uninterpreted
+	// constant is replaced, when its comparison is built, by the condition
+	// it places on the constant, which the run's choice of the values reads
+	// with the rest. A block whose condition is not given is left
+	// (block_left_reading_constant), and a value chosen without it could
+	// break the block's requirement. Such a specification is played by the
+	// game, as `realizable` decides it (block_route): the data game reads
+	// the condition the block places on the constant as the condition of a
+	// class (class_code), the values are chosen from those the game is won
+	// for, and they are put into the blocks too, so the game played with
+	// them decides the blocks with no constant left free. A value that
+	// broke a block would leave that game lost, and the run without a
+	// program, never one that breaks the specification.
+	// A set of programs is asked as its compiled specification.
+	const bool block_route =
+		block_left_reading_constant<node>(spec) != nullptr;
 	// the hidden 0/1 streams of the run, in the carrier the spec's types
 	// name; kept on the interpreter for the steps
 	bool_carrier_scope<node> carrier(spec);

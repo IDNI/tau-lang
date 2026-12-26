@@ -311,12 +311,12 @@ add_repl_test(two_type_split-run_of_a_formula_plays_a_block_value
 	"i1:sbf := in console. run 1 steps ${_tts_block_value}"
 	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
 	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
-# the same block in a term of type tau, which runs as its set (it was
-# refused as no specification)
+# the same block in a term of type tau, which runs as its set: c is one value
+# for the whole run there too
 add_repl_test(two_type_split-run_of_a_tau_term_plays_it
 	"i1:sbf := in console. run 1 steps { ${_tts_block_value} }:tau"
-	"o2\\[0\\] *:= "
-	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}|no specification" REQUIRES ltlsynt sbf)
+	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
+	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}|no specification|o2\\[0\\][^\r\n]*<:c>" REQUIRES ltlsynt sbf)
 two_type_verdict(complement_of_an_input_value_is_every_program
 	"i1:sbf := in console. sat { always i1[t]:sbf = 0 }:tau' != 0" 1 T)
 # FLIPPED from F: the complement is no negation, and no program keeps the
