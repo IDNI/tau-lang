@@ -240,8 +240,7 @@ std::set<std::string> ins_of(const std::string& call) {
 // ltlsynt that never gives a verdict.
 const char* mute_ltlsynt = "#!/bin/sh\nexit 2\n";
 
-// ltlsynt that answers UNREALIZABLE and prints no game, so no data game
-// can decide the abstraction's verdict.
+// ltlsynt that gives no game and no machine.
 const char* refuting_ltlsynt =
 	"#!/bin/sh\n"
 	"for a in \"$@\"; do [ \"$a\" = \"--print-game-hoa\" ] && exit 2; done\n"
@@ -301,7 +300,7 @@ TEST_SUITE("LTL(ABA) open points: guard and HOA parsers") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: pairwise consistency") {
+TEST_SUITE("LTL(ABA) open points: ground equalities") {
 
 	TEST_CASE("equal-meaning ground equalities are not declared infeasible") {
 		tref a = parse_wff_or_fail("o1[t] = 0");
@@ -1201,7 +1200,7 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: consistency constraints") {
+TEST_SUITE("LTL(ABA) open points: named points") {
 
 	TEST_CASE("a recorded implication does not subsume a k-ary forbid")
 	{
@@ -1277,9 +1276,8 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(text.find("Tau specification is unsat") == std::string::npos);
 	}
 
-	// Only the data game refutes on the default path: an abstraction that
-	// is unrealizable while no data game decides is undecided.
-	TEST_CASE("a spec that only the abstraction refutes is not called unsat") {
+	// Alternating zero and one works. Failure to build a machine cannot refute it.
+	TEST_CASE("no machine and no game leave execution undecided") {
 		path_stubs stubs({{"ltlsynt", refuting_ltlsynt}});
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx, tau::get("o32[0] = 0 && "
@@ -1297,7 +1295,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("execution stops once the data game refutes the spec"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		// o43 is o41 two steps back, which the abstraction's windows miss
+		// o43 is o41 two steps back.
 		tref fm = spec_main("G (o42[t]:bv[1] = o41[t-1]:bv[1]) && "
 			"G (o43[t]:bv[1] = o42[t-1]:bv[1]) && "
 			"G (F (o43[t]:bv[1] != o41[t-2]:bv[1])).");
@@ -1318,82 +1316,18 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(after == 0);
 	}
 
-	// A self-check that cannot start says nothing against the verdict. The
-	// stub answers the first two ltlsynt calls, enough for the verdict (the
-	// game the capped data game reads on codes alone, and the strategy of the
-	// abstraction), and refuses every later one, so the program the check makes
-	// has no strategy ("no strategy was synthesised"): the T stands, and a
-	// warning says that it is not checked and why. o121 is typed here only:
-	// a stream's type holds for the whole process.
-	TEST_CASE("a T stands unchecked when ltlsynt fails while its program is "
-		"built" * doctest::skip(!ltlsynt_available()))
-	{
-		const char* refusing_after_two =
-			"#!/bin/sh\n"
-			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
-			"n=$((n + 1)); echo $n > @DIR@/count\n"
-			"[ $n -gt 2 ] && exit 2\n"
-			"exec @REAL_ltlsynt@ \"$@\"\n";
-		path_stubs stubs({{"ltlsynt", refusing_after_two}});
-		const size_t saved = data_game_test_max_nodes;
-		data_game_test_max_nodes = 16;
-		data_game_test_no_formulas = true;
-		auto rz = api<node_t>::realizable(std::string(
-			"G F (o121[t]:sbf = {a}:sbf) && G F (o121[t-1]:sbf = {b}:sbf)"));
-		data_game_test_max_nodes = saved;
-		data_game_test_no_formulas = false;
-		const std::string text = report_text(rz.report());
-		INFO(text);
-		const auto calls = read_lines(stubs.file("count"));
-		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
-		REQUIRE(rz.has_value());
-		CHECK(rz.value());
-		CHECK(text.find("the self-check did not run, so the verdict is not "
-			"checked: the program of this verdict could not be built: ")
-			!= std::string::npos);
-		CHECK(text.find("contradicts itself") == std::string::npos);
-	}
-
-	// A time limit the user set, met while the check builds its program,
-	// shows nothing against the verdict: it is not the internal error of a
-	// finding, but the limit's own answer. The stub answers the first two
-	// ltlsynt calls, as above, and sleeps through every later one, so the
-	// limit is met in the check, which makes the third call. Before, the
-	// check named the timeout only in the text of an UNKNOWN. o122 is typed
-	// here only. The case above leaves the games of the same formula, but
-	// for the name of the stream, in the synthesis cache, which would spare
-	// the calls this case counts: the reset empties it first.
-	TEST_CASE("a time limit met in the check is no finding"
+	// Alternate a and b. Shifting the second goal by one preserves recurrence.
+	TEST_CASE("a recurring value can be read one step late"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		api<node_t>::reset();
-		const char* sleeping_after_two =
-			"#!/bin/sh\n"
-			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
-			"n=$((n + 1)); echo $n > @DIR@/count\n"
-			"[ $n -gt 2 ] && exec sleep 60\n"
-			"exec @REAL_ltlsynt@ \"$@\"\n";
-		path_stubs stubs({{"ltlsynt", sleeping_after_two}});
-		const size_t saved = data_game_test_max_nodes;
-		const size_t saved_limit = time_limit_param;
-		data_game_test_max_nodes = 16;
-		data_game_test_no_formulas = true;
-		api<node_t>::set_time_limit(10);
-		auto rz = api<node_t>::realizable(std::string(
-			"G F (o122[t]:sbf = {a}:sbf) && G F (o122[t-1]:sbf = {b}:sbf)"));
-		time_limit_param = saved_limit;
-		data_game_test_max_nodes = saved;
-		data_game_test_no_formulas = false;
-		const std::string text = report_text(rz.report());
-		INFO(text);
-		const auto calls = read_lines(stubs.file("count"));
-		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
-		REQUIRE_FALSE(calls.empty());
-		CHECK(std::stoi(calls.front()) > 2);
-		CHECK_FALSE(rz.has_value());
-		CHECK(text.find("time limit reached") != std::string::npos);
-		CHECK_FALSE(report_has_code(rz.report(), code::internal_error));
-		CHECK(text.find("contradicts itself") == std::string::npos);
+		for (const char* fm : {
+			"G F (o121[t]:sbf = {a}:sbf) && G F (o121[t-1]:sbf = {b}:sbf)",
+			"G F (o122[t]:sbf = {a}:sbf) && G F (o122[t-1]:sbf = {b}:sbf)" })
+		{
+			auto rz = api<node_t>::realizable(std::string(fm));
+			REQUIRE(rz.has_value());
+			CHECK(rz.value());
+		}
 	}
 
 	// A reset restarts the revised spec, so its fixed step stays at 6.
@@ -1574,68 +1508,18 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 
 }
 
-TEST_SUITE("LTL(ABA) open points: sound abstraction") {
-
-	// Realizable: o101[1] = i101[0] meets the right-hand side at step 1. With
-	// no data game, the refined abstraction has no strategy and the
-	// answer is settled on the observed abstraction, whose input twin
-	// stands for the past-reading input atom i101[t-1] = 1.
-	// a U (b || c || d), spelled as (a U b) || (a U c) || (a U d) so that
-	// each comparison is a proposition of its own
-	const char* past_input_until =
+// Keep o101 at zero initially and copy i101[0] at step one.
+TEST_CASE("a delayed copy meets the right side of until"
+	* doctest::skip(!ltlsynt_available()))
+{
+	tref fm = spec_main(
 		"((o101[t]:bv[1] = 0) until (i101[t-1]:bv[1] = 1)) || "
 		"((o101[t]:bv[1] = 0) until (i101[t]:bv[1] = 0)) || "
-		"((o101[t]:bv[1] = 0) until (o101[t]:bv[1] = i101[t-1]:bv[1])).";
-
-	// The call of the sound abstraction: the first one with more inputs
-	// than the default abstraction's.
-	size_t sound_call(const std::vector<std::string>& calls) {
-		REQUIRE(!calls.empty());
-		const auto base = ins_of(calls[0]);
-		for (size_t k = 1; k < calls.size(); ++k)
-			if (ins_of(calls[k]).size() > base.size()) return k;
-		return calls.size();
-	}
-
-	// Every ltlsynt call after the sound one keeps its input twins.
-	TEST_CASE("the sound abstraction keeps its input twins when it observes"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		path_stubs stubs({{"ltlsynt", logging_no_data_game_ltlsynt}});
-		tref fm = spec_main(past_input_until);
-		REQUIRE(fm != nullptr);
-		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-		auto calls = read_lines(stubs.file("log"));
-		const size_t k = sound_call(calls);
-		REQUIRE(k < calls.size());
-		const auto twins = ins_of(calls[k]);
-		for (size_t j = k + 1; j < calls.size(); ++j) {
-			CAPTURE(calls[j]);
-			const auto ins = ins_of(calls[j]);
-			CHECK(std::includes(ins.begin(), ins.end(),
-				twins.begin(), twins.end()));
-		}
-		if (r.has_value()) CHECK(r.value());
-	}
-
-	// The sound abstraction's solution is an observed one, so its first
-	// refinement adds observations.
-	TEST_CASE("the sound abstraction's first refinement adds observations"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		path_stubs stubs({{"ltlsynt", logging_no_data_game_ltlsynt}});
-		tref fm = spec_main(past_input_until);
-		REQUIRE(fm != nullptr);
-		(void) is_ltl_aba_realizable<node_t>(fm, 0, false);
-		auto calls = read_lines(stubs.file("log"));
-		const size_t k = sound_call(calls);
-		REQUIRE(k < calls.size());
-		if (k + 1 < calls.size()) {
-			CAPTURE(calls[k]);
-			CAPTURE(calls[k + 1]);
-			CHECK(ins_of(calls[k + 1]).size() > ins_of(calls[k]).size());
-		}
-	}
+		"((o101[t]:bv[1] = 0) until (o101[t]:bv[1] = i101[t-1]:bv[1])).");
+	REQUIRE(fm != nullptr);
+	auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+	REQUIRE(r.has_value());
+	CHECK(r.value());
 }
 
 TEST_SUITE("LTL(ABA) open points: initial memory") {
@@ -1987,9 +1871,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 		CHECK(text.find("env and sys do not alternate: the move from env "
 			"vertex 0 to vertex 1") != std::string::npos);
 		CHECK(text.find("UNKNOWN") == std::string::npos);
-		// the callers that can decide without the data game (the
-		// constants condition falls back on the abstraction) read it as
-		// the old undecided result; any other error is not that
+		// A missing arena has its own diagnostic.
 		CHECK(data_game_gave_no_arena(r.report()));
 		result<int> other;
 		other.error(code::internal_error, "another internal error");
@@ -2099,25 +1981,24 @@ TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
 		REQUIRE(above != nullptr);
 		REQUIRE(below != nullptr);
 		REQUIRE(nonzero != nullptr);
-		auto both = guard_conj_feasible<node_t>(trefs{ above, nonzero },
-			false);
+		const std::vector<std::string> aps{ "p0", "p1", "p2" };
+		const std::vector<std::pair<tref, std::string>> atoms{
+			{ above, "p0" }, { nonzero, "p1" }, { below, "p2" } };
+		auto both = guard_is_aba_feasible<node_t>("0&1", aps, atoms);
 		REQUIRE(both.has_value());
 		CHECK(both.value());
-		auto clash = guard_conj_feasible<node_t>(
-			trefs{ above, nonzero, below }, false);
+		auto clash = guard_is_aba_feasible<node_t>("0&1&2", aps, atoms);
 		REQUIRE(clash.has_value());
 		CHECK_FALSE(clash.value());
 	}
 
-	// the order check proves the transitivity cycle infeasible for every
-	// input, before the quantified question reaches a solver
-	TEST_CASE("the synthesis check catches a joint order contradiction") {
+	TEST_CASE("no assignment meets a strict order cycle") {
 		use_hooks_guard<node_t> hooks_off(false);
 		tref cycle = parse_wff_or_fail("o41[t]:qlt !>= o42[t]:qlt && "
 			"o42[t]:qlt !> i41[t]:qlt && o41[t]:qlt !<= i41[t]:qlt");
 		REQUIRE(cycle != nullptr);
 		REQUIRE(qlt_order_conj_unsat<node_t>(cycle));
-		auto feasible = aba_synthesis_feasibility<node_t>(cycle);
+		auto feasible = aba_existential_feasibility<node_t>(cycle);
 		REQUIRE(feasible.has_value());
 		REQUIRE(feasible.value().has_value());
 		CHECK_FALSE(*feasible.value());

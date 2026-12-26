@@ -27,9 +27,8 @@ add_ltl_run_test(no_negative_time_guard
 	"o1\\[1\\] := 1"
 	"\\[-1\\]|18446744073709551615|Unsolved|unsat")
 
-# the refined strategy runs, not ltlsynt's first one: 3 comes again and again. A value that
-# is not the one before is 1 first, after 0.
-add_ltl_run_test(refined_strategy_runs
+# Three must recur without two consecutive values agreeing.
+add_ltl_run_test(three_recurs
 	"run G(F(o1[t+1]:bv[4] = { 3 }:bv[4]) && (o1[t+1]:bv[4] != o1[t]:bv[4])).\\na\\na\\na\\nq\\nq\\n"
 	"o1\\[[12]\\] := 3\n.*o1\\[[34]\\] := 3\n"
 	"unsat|not executable")
@@ -49,8 +48,7 @@ add_ltl_run_test(revision_drops_dead_alternative
 	"o1\\[4\\] := T\n.*o1\\[5\\] := T"
 	"o1\\[4\\] := F|o1\\[5\\] := F|unsat")
 
-# The abstraction's strategy loses against the data here: the run plays the
-# strategy of the data game, which decides the spec.
+# Play the data game's strategy against changing inputs.
 add_ltl_run_test(data_game_strategy_input_goals
 	"run (sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) && (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] || i1[t]:bv[1] = 1))).\\n1\\n0\\n0\\n1\\n1\\n0\\n0\\n1\\n1\\n1\\nq\\nq\\n"
 	"o2\\[1\\] := 0\n.*o2\\[3\\] := "

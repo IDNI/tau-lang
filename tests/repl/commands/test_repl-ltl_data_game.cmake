@@ -85,18 +85,16 @@ add_data_game_run_test(bv_shift_min_max
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 
-# The data game decides before the abstraction: the verdicts it gives are
-# its own, realizable and unrealizable, and the abstraction decides none
-# (ltl_abstraction_decided).
-add_repl_test(ltl_data_game-decides_before_the_abstraction_realizable
+# A winning copy and a losing one.
+add_repl_test(ltl_data_game-copy_can_meet_an_independent_goal
 	"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
-	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|Error"
+	FAIL_REGEX "UNKNOWN|%1: F|Error"
 	REQUIRES ltlsynt)
-add_repl_test(ltl_data_game-decides_before_the_abstraction_unrealizable
+add_repl_test(ltl_data_game-copy_cannot_force_a_nonzero_input
 	"realizable (G (o1[t]:bv[2] = i1[t]:bv[2])) && (G (F (o1[t]:bv[2] != {0}:bv[2])))"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F\n"
-	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: T|Error"
+	FAIL_REGEX "UNKNOWN|%1: T|Error"
 	REQUIRES ltlsynt)
 # A :tau constant that reads an uninterpreted constant gives the class code
 # of o1 a condition on the constant: the block is nonempty for <:c> = 0 only,
@@ -109,7 +107,7 @@ add_repl_test(ltl_data_game-decides_before_the_abstraction_unrealizable
 add_repl_test(ltl_data_game-tau_constant_reading_a_constant_gives_a_class_condition
 	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
-	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|contradicts|self-check did not run|Error"
+	FAIL_REGEX "UNKNOWN|%1: F|contradicts|self-check did not run|Error"
 	REQUIRES ltlsynt sbf
 	ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # A :tau constant that reads an uninterpreted constant beside a loss: the
@@ -126,37 +124,31 @@ add_repl_test(ltl_data_game-tau_constant_over_a_stream_control
 	"%1: F\n"
 	FAIL_REGEX "UNKNOWN|\\] REALIZABLE|%1: T|Error"
 	REQUIRES ltlsynt bv)
-# A data game its codes leave undecided, with no formula regions to go on
-# (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests), still reaches the
-# abstraction, which gives the same verdict and counts it.
-add_repl_test(ltl_data_game-undecided_game_reaches_the_abstraction
+# The two outputs are independent. If the combined game runs out of
+# room, the safety formula and the eventual goal can each be decided.
+add_repl_test(ltl_data_game-split_after_an_undecided_game
 	"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
-	"\\[ltl_aba\\] REALIZABLE\n.*ltl_abstraction_decided:.*%1: T\n"
-	FAIL_REGEX "\\(data game\\)|UNKNOWN|%1: F"
+	"%1: T"
+	FAIL_REGEX "contradicts|%1: F"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
-# `run` plays the strategy of the abstraction there, and its setup report,
-# printed when the run stops, counts it (ltl_abstraction_strategy), as
-# `realizable` counts the verdict. The control: with the data game left to
-# decide, the run plays the game's strategy and counts none.
-add_data_game_run_test(undecided_game_reaches_the_abstraction_run
+# A run can still play a machine whose edges win on the data.
+add_data_game_run_test(undecided_game_plays_a_checked_machine
 	"run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).\\n1\\n0\\nstop\\nq\\n"
 	"o1\\[0\\] := 1\n.*ltl_abstraction_strategy: +[1-9][\r\n].*run stopped"
 	"UNKNOWN|not executable|no strategy|rror"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
-add_data_game_run_test(decides_before_the_abstraction_run
+add_data_game_run_test(plays_the_formula_game
 	"run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).\\n1\\n0\\nstop\\nq\\n"
 	"o1\\[0\\] := 1\n.*run stopped"
 	"ltl_abstraction_strategy|UNKNOWN|not executable|no strategy|rror")
 
-# circuits that outgrow the node cap leave the game on codes undecided, and
-# with no formula regions (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the
-# tests) the abstraction gives the verdict
+# Formula regions handle circuits that outgrow the node cap.
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 	"realizable (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always ([t > 0] -> o5[t]:bv[4] = o5[t-1]:bv[4]))."
-	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
-	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	"%1: T" NO_TRACE
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
 # The environment keeps i1 at 0, so o2 < i1 never holds. With the game over
 # codes left undecided, the regions that keep the quantifier of o2 < i1
 # decide that the environment wins. `run`, which asks the game for a
@@ -219,8 +211,7 @@ add_data_game_run_test(two_order_inputs
 	"unrealizable|no strategy|not executable|:= bot|:= top")
 
 # Comparisons between two sbf streams read them as sets, whose cells are
-# played, and the moves are read on formula regions. Over atoms: with a subformula per proposition the
-# abstraction decides it without the game.
+# played, and the moves are read on formula regions.
 add_repl_test(ltl_data_game-formula_regions_decide
 	"realizable ${DG_FORMULA_SPEC}."
 	"REALIZABLE \\(data game\\)" NO_TRACE
@@ -238,10 +229,7 @@ add_data_game_run_test(revision_starts_from_value_codes
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
 # values played, and o2 stays strictly below the last i1, X or Y, and is not Z
-# (0, or a part of i1 the splitter gives). Over
-# atoms: with a subformula per proposition the abstraction decides the spec,
-# and a safety run restarts at a revision instead of playing on from the
-# values played. The goal is met at step 0 (o1[0] = X x2'), so the revision
+# (0, or a part of i1 the splitter gives). The goal is met at step 0, so the revision
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
@@ -329,8 +317,7 @@ add_repl_test(ltl_data_game-complementary_atoms_meet_the_goal
 	"\\] REALIZABLE \\(data game\\)\n.*: T" NO_TRACE
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
-# A game the data game cannot read leaves it undecided, and the abstraction
-# decides: an acceptance that is no parity condition, a state with two
+# The parts still decide after an unreadable game. Try a non-parity condition, two
 # colours of which the condition has one, a start state the system owns, an
 # environment label over an output, a label over a prop outside the AP
 # table, and one that does not parse (tests/repl/stubs/odd_ltlsynt).
@@ -338,8 +325,8 @@ if(NOT WIN32)
 	foreach(_game no_parity multi env_start foreign ap_index bad_label)
 		add_raw_repl_test(ltl_data_game-unreadable_game_${_game}
 			"TAU_STUB_LTLSYNT=${_game} TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-			"\\[ltl_aba\\] REALIZABLE\n.*: T"
-			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
+			"%1: T"
+			FAIL_REGEX "contradicts|%1: F|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
 	# A construction that gives no game leaves the data game to the next
 	# one, and its error stays as a warning: the stub's acd gives up as a
@@ -370,8 +357,8 @@ if(NOT WIN32)
 	# When no construction gives a game, the error of each is told.
 	add_raw_repl_test(ltl_data_game-every_failed_construction_is_told
 		"TAU_STUB_LTLSYNT=game_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-		"\\[ltl_aba\\] REALIZABLE\n.*gave no game with this construction[^\n]*--algo=acd.*gave up on the game of this formula.*gave no game with this construction[^\n]*--algo=ps.*gave no game with this construction[^\n]*--algo=ds.*: T"
-		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+		"gave no game with this construction[^\n]*--algo=acd.*gave up on the game of this formula.*gave no game with this construction[^\n]*--algo=ps.*gave no game with this construction[^\n]*--algo=ds.*%1: T"
+		FAIL_REGEX "contradicts|%1: F|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
 
 # A label is read into all its cubes, however many there are: a label over

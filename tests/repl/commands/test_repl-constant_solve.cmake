@@ -382,15 +382,11 @@ add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)
-# The data game gives the condition x = 3. The strategy of the abstraction,
-# tried for a condition too, could not be checked against the data: that
-# check is no message beside the game's answer, neither the UNKNOWN of the
-# refinement nor the refusal that names the strategy. Of o1 = 2 and o1 = 3, which meet one
-# goal each, 2 comes first.
-add_multiline_repl_test(constant_solve-run_keeps_the_abstraction_check_out_of_the_game_answer
+# The game gives x = 3. Of the two goals, o1 = 2 comes first.
+add_multiline_repl_test(constant_solve-run_uses_the_game_condition
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n].*o1\\[0\\] := 2[\r\n].*o1\\[1\\] := 3[\r\n]"
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|could not be checked against the data|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)
 # 5. A constant beside data atoms of four other outputs, after the session
 #    met the sbf names in two orders and with propositions read as atoms:
@@ -430,11 +426,7 @@ foreach(_w 2 8)
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
 endforeach()
-# CONTROL: a constant of a modular type wider than 8 bits is not read bit by
-# bit. The formula regions leave the game undecided, and the abstraction's
-# strategy, played against the data, decides it (run_wide_modular_constants
-# below). The case pins the answer only: bit conditions over bv[16] gave T
-# too, in some 60 s, and no time limit is tested.
+# Choosing x below 5 and y above 300 meets both goals.
 add_repl_test(constant_solve-control_wide_modular_constant
 	"realizable G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
@@ -462,21 +454,12 @@ add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condit
 	STDIN "run 2 steps ${_qc}.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf qlt)
-# CONTROL: two bv[8] constants, or one read by several streams, are more
-# bits than the code game takes (max_constant_bits in all, one stream). The
-# formula regions leave the game undecided, and the abstraction's strategy,
-# played against the data, decides it (with the bits, 30 to 90 s; the answer
-# is pinned, not the time).
+# The two byte constants must differ by one modulo 256.
 add_repl_test(constant_solve-control_two_byte_constants
 	"realizable G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
-# A run takes its values from the condition realizable decided T on. For
-# control_two_byte_constants, control_wide_modular_constant and the shape
-# with an input below, the data game over formula regions leaves the game
-# undecided: a region keeps a bitvector quantifier beside a constant that
-# the normalizer does not eliminate. realizable then plays the abstraction's
-# strategy against the data, and the run takes the least values that
-# strategy wins for, in the order of the text: x = 0 and y + 1 = x make y
+# A run takes the least winning values in the order of the text.
+# For the byte constants, x = 0 and y + 1 = x make y
 # the all-ones value, printed 1 (o2 is 255); x = 0 and 300 < y give
 # y = 301; x = 0, x = y + 1 and 3 < y give the all-ones y again.
 set(_cs_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called")

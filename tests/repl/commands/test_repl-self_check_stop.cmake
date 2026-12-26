@@ -189,7 +189,7 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 # A data game won only on the regions that keep their quantifiers is played
 # online over bv: each move a model of the closed question of the region,
 # checked against it. In a table of 2^11 nodes the codes of the products
-# game of ltl_refinement run out, the normalized regions leave the game
+# game run out, the normalized regions leave the game
 # open, and the regions that keep their quantifiers decide it. The check
 # takes the strategy of that verdict and plays it, as it does the strategy
 # of the codes without the cap. Every statement starts at step 0: the time

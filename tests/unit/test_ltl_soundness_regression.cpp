@@ -1,22 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Regression tests for the pairwise-only soundness gap that `extend_
-// consistency_positive_k_ary` closes (see `src/ltl_aba.tmpl.h`).
-//
-// The gap: with pairwise-only ABA consistency constraints in the skeleton,
-// ltlsynt could return a strategy using a guard whose atom conjunction is
-// pairwise-feasible but triple-infeasible.  The oracle would reject the
-// edge, we would return UNREALIZABLE, but a different propositional
-// strategy using different guards might have been REAL.
-//
-// The k-ary positive extension walks positive atom subsets of size ≥ 3 and
-// adds `G(!(⋀ k-subset))` for any synthesis-infeasible conjunction not
-// already subsumed by a pair forbid.  Strictly strengthens the pre-ltlsynt
-// constraints; never emits false positives (infeasibility is the actual
-// ABA semantics).
-//
-// These tests ensure that formulas previously-vulnerable to the gap now
-// produce the correct verdict.
+// Realizability of simultaneous comparisons and of reads at successive steps.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -27,43 +11,8 @@ using namespace idni::tau_lang;
 // undecided verdict fail the test rather than reading as unrealizable.
 static bool realizable(const char* s) { return realizable_or_fail(s); }
 
-TEST_SUITE("LTL soundness regression (k-ary positive forbids)") {
+TEST_SUITE("LTL soundness regression (three simultaneous comparisons)") {
 
-	// Pairwise-feasible triple pattern that's triple-infeasible.
-	// Over qlt: (o1 > 0), (o1 < 1), (o1 = 1/2) — all pairs sat, triple sat.
-	// We need an example where triple is INFEASIBLE.
-	//
-	// Use qlt with strict contradictions: (o1 > 1/3), (o1 < 2/3), (o1 = 0).
-	// Pairs: (o1 > 1/3) ∧ (o1 < 2/3) → (1/3, 2/3), sat.
-	//         (o1 > 1/3) ∧ (o1 = 0) — UNSAT (pairwise catches).
-	//         (o1 < 2/3) ∧ (o1 = 0) → sat (0 < 2/3).
-	// Hmm, pairwise catches one here.  Try a 3-way genuine triple:
-	// δ_1 = (o1 > 0), δ_2 = (o1 < 1/2), δ_3 = (o1 > 1/3).  Pairs:
-	//   δ_1 ∧ δ_2: (0, 1/2)  sat.
-	//   δ_1 ∧ δ_3: (1/3, ∞)  sat.
-	//   δ_2 ∧ δ_3: (1/3, 1/2)  sat.
-	//   δ_1 ∧ δ_2 ∧ δ_3: (1/3, 1/2)  sat.
-	// All sat — not a wedge.  We need a TRUE triple-wedge.
-	//
-	// Use three atoms over qlt: δ_1 = (o1 = 1/4), δ_2 = (o1 = 1/2),
-	// δ_3 = (o1 = 3/4).  Each pair is UNSAT — pairwise catches every pair.
-	// Not useful either.
-	//
-	// A genuine 3-wedge needs three atoms where every pair is sat but
-	// the triple is not.  Over DLO: δ_1 = (o1 < a), δ_2 = (o1 < b),
-	// δ_3 = (o1 = c) with a,b,c named constants such that every pair is
-	// sat but all-three requires c < min(a,b) AND c ≥ min(a,b).
-	// Straightforward: a=1/3, b=2/3, c=1/2.
-	//   δ_1 = (o1 < 1/3), δ_2 = (o1 < 2/3), δ_3 = (o1 = 1/2).
-	//   δ_1 ∧ δ_3 = (o1 < 1/3 ∧ o1 = 1/2) — UNSAT.  Pairwise catches.
-	// Still not a 3-wedge.
-	//
-	// The cleanest 3-wedge requires multi-variable dependencies.  Skip the
-	// constructed qlt case; rely on sbf where pairwise handles most cases
-	// and the k-ary extension targets higher-arity genuine conflicts.
-
-	// Regression: any structural tri-atom formula that previously passed
-	// should still pass.  Add a few representative shapes.
 	TEST_CASE("three qlt atoms in F, each individually feasible" * doctest::skip(!ltlsynt_available())) {
 		CHECK(realizable(
 			"F ((o1[t]:qlt > {0}:qlt)"
@@ -118,12 +67,10 @@ static std::optional<bool> verdict(const char* s) {
 	return r.value();
 }
 
-TEST_SUITE("LTL soundness regression (an abstraction without a strategy)") {
+TEST_SUITE("LTL soundness regression (input after output)") {
 
-	// o1[t-1] is fixed before the environment picks i1[t]: the
-	// consistency constraints, quantifying i1 universally, forbid both
-	// atoms comparing them, so the abstraction has no strategy. With
-	// o1 = 0 every i1 meets one of the four atoms a step later.
+	// Choosing o1 = 0 covers i1 = 0 and 3 a step later. The other
+	// two disjuncts cover 1 and 2.
 	TEST_CASE("an input compared with an earlier output is not unrealizable") {
 		CHECK(verdict(
 			"F ((i1[t]:bv[2] = o1[t-1]:bv[2])"

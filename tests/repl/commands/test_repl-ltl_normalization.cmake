@@ -1,14 +1,9 @@
 #
-# The options that steer the feasibility checks of the LTL(ABA) pipeline
-# (ltl-max-observations; phi-delta-crosscheck, which is retired) leave every
-# verdict as it is, and the step-counter encoding of fixed-position atoms
+# Retired options leave the verdict alone. The encoding of fixed positions
 # tells a stream from a longer name ending in it. The AIGER export turns
 # each comparison of bv[1] terms into a Boolean formula over the bits of
 # its streams: the circuits below are the ones ltlsynt verifies, and an
-# ltlsynt stub gives the ones it refuses. Past 22 atoms of one type the
-# k-ary consistency pass walks the positive subsets, the joint valuations of
-# input atoms are searched as far as the subset cap allows, and an atom false
-# at every step forbids only atoms of its own type.
+# ltlsynt stub gives the ones it refuses.
 #
 
 include(add_repl_test)
@@ -59,10 +54,7 @@ add_repl_test(ltl_normalization-qe_one_variable_until_realizable
 	"realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
 	": T" REQUIRES qlt ltlsynt)
 
-# ltl-max-observations is retired: the combinations of observations no data
-# produces are assumed away whatever the option holds, and the verdict is the
-# one of the default. (An until that reads back is refused beside the start
-# at step 0, so the input is read at the current step.)
+# The retired option leaves the verdict on until unchanged.
 add_repl_test(ltl_normalization-max_observations_is_retired
 	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
 	": T" REQUIRES ltlsynt)
@@ -92,9 +84,7 @@ add_repl_test(ltl_normalization-fixed_position_same_as_lookback_atom
 add_repl_test(ltl_normalization-fixed_position_against_lookback_atom
 	"realizable (o1[1]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t+1] = i1[t])"
 	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES bv ltlsynt)
-# A moved atom is spelled as the formula's atoms are, its time variable
-# untyped, so the pair of atoms checked for consistency shares its
-# variables: o1[0] = i1[0]' and o1[t] = i1[t] at step 0 ask i1[0] = i1[0]'.
+# At step zero the two comparisons require i1[0] = i1[0]'.
 add_repl_test(ltl_normalization-fixed_position_against_present_atom_sbf
 	"realizable (o1[0]:sbf = i1[0]:sbf') && G(o1[t]:sbf = i1[t]:sbf)"
 	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES ltlsynt)
@@ -161,45 +151,24 @@ add_aiger_circuit_test(streams_named_with_uppercase_letters
 	"reqWrite : bv[1] := in console.\\ngrantRead : bv[1] := out console.\\n(always ((reqWrite[t]:bv[1] = 1) -> (grantRead[t]:bv[1] = 1)))"
 	"\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n.*\ni0 reqWrite\no0 grantRead\n")
 
-# More than 22 atoms of one type: the k-ary consistency pass walks their
-# positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
-# and o1 = {2} hold pairwise but not together, which the walk forbids; the
-# lookback atom of o6 is skipped. No count of subsets stops the walk. Each atom
-# sits under its own F, so each is a proposition of its own. Over atoms: the
-# default groups propositions by stream, which leaves 20 of o5. Every
-# statement starts at step 0, so the goals are written one step ahead: the
-# clause is read a step later, where its atoms are those read at t and the
-# lookback o6[t] = o6[t-1] (a read of o6 before step 0 is refused, and a
-# guard [t > 0] on it cost ltlsynt minutes).
-set(_k_ary_walk_atoms "o1[t+1]:bv[8] = o2[t+1]:bv[8] || o2[t+1]:bv[8] = {1}:bv[8] || o1[t+1]:bv[8] = {2}:bv[8] || o6[t+1]:bv[8] = o6[t]:bv[8] || o5[t+1]:bv[8] = {10}:bv[8] || o5[t+1]:bv[8] = {11}:bv[8] || o5[t+1]:bv[8] = {12}:bv[8] || o5[t+1]:bv[8] = {13}:bv[8] || o5[t+1]:bv[8] = {14}:bv[8] || o5[t+1]:bv[8] = {15}:bv[8] || o5[t+1]:bv[8] = {16}:bv[8] || o5[t+1]:bv[8] = {17}:bv[8] || o5[t+1]:bv[8] = {18}:bv[8] || o5[t+1]:bv[8] = {19}:bv[8] || o5[t+1]:bv[8] = {20}:bv[8] || o5[t+1]:bv[8] = {21}:bv[8] || o5[t+1]:bv[8] = {22}:bv[8] || o5[t+1]:bv[8] = {23}:bv[8] || o5[t+1]:bv[8] = {24}:bv[8] || o5[t+1]:bv[8] = {25}:bv[8] || o5[t+1]:bv[8] = {26}:bv[8] || o5[t+1]:bv[8] = {27}:bv[8] || o5[t+1]:bv[8] = {28}:bv[8] || o5[t+1]:bv[8] = {29}:bv[8]")
-string(REPLACE " || " ") || F(" _k_ary_walk_goals "F(${_k_ary_walk_atoms})")
-add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
-	"ltl ${_k_ary_walk_goals}"
-	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
+# Any one of these goals suffices. For example, keep o6 constant.
+set(_many_atoms "o1[t+1]:bv[8] = o2[t+1]:bv[8] || o2[t+1]:bv[8] = {1}:bv[8] || o1[t+1]:bv[8] = {2}:bv[8] || o6[t+1]:bv[8] = o6[t]:bv[8] || o5[t+1]:bv[8] = {10}:bv[8] || o5[t+1]:bv[8] = {11}:bv[8] || o5[t+1]:bv[8] = {12}:bv[8] || o5[t+1]:bv[8] = {13}:bv[8] || o5[t+1]:bv[8] = {14}:bv[8] || o5[t+1]:bv[8] = {15}:bv[8] || o5[t+1]:bv[8] = {16}:bv[8] || o5[t+1]:bv[8] = {17}:bv[8] || o5[t+1]:bv[8] = {18}:bv[8] || o5[t+1]:bv[8] = {19}:bv[8] || o5[t+1]:bv[8] = {20}:bv[8] || o5[t+1]:bv[8] = {21}:bv[8] || o5[t+1]:bv[8] = {22}:bv[8] || o5[t+1]:bv[8] = {23}:bv[8] || o5[t+1]:bv[8] = {24}:bv[8] || o5[t+1]:bv[8] = {25}:bv[8] || o5[t+1]:bv[8] = {26}:bv[8] || o5[t+1]:bv[8] = {27}:bv[8] || o5[t+1]:bv[8] = {28}:bv[8] || o5[t+1]:bv[8] = {29}:bv[8]")
+string(REPLACE " || " ") || F(" _many_goals "F(${_many_atoms})")
+add_repl_test(ltl_normalization-many_goals_over_atoms
+	"ltl ${_many_goals}"
+	"\nREALIZABLE\n"
 	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_LTL_PROPOSITIONS=atoms")
-# max-consistency-subsets is retired: with 3, which stopped the walk after 3
-# subset checks ("k-ary consistency walk capped after 3 subset checks"), the
-# walk runs on and the verdict is the same.
-add_repl_test(ltl_normalization-k_ary_walk_option_has_no_effect
-	"set max-consistency-subsets 3. realizable ${_k_ary_walk_goals}"
-	": T" FAIL_REGEX "walk capped|UNKNOWN"
+add_repl_test(ltl_normalization-subset_option_has_no_effect
+	"set max-consistency-subsets 3. realizable ${_many_goals}"
+	": T" FAIL_REGEX "UNKNOWN"
 	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_LTL_PROPOSITIONS=atoms")
-# A subset that holds a forbid already in the skeleton is never checked: the
-# 20 exclusive comparisons of o5, whose pairs are forbidden, spend no check,
-# and o1 = o2, o2 = {1} and o1 = {2} spend one; the skeleton still forbids the
-# triple with the option set.
-add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
-	"set max-consistency-subsets 3. ltl ${_k_ary_walk_goals}"
-	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
-	FAIL_REGEX "walk capped" NO_TRACE REQUIRES ltlsynt
+add_repl_test(ltl_normalization-many_goals_with_subset_option
+	"set max-consistency-subsets 3. ltl ${_many_goals}"
+	"\nREALIZABLE\n"
+	FAIL_REGEX "UNKNOWN" NO_TRACE REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
-# Twenty comparisons of one input, exactly one of which holds at every step:
-# any two can be false together, all twenty cannot. Without the assumption
-# that excludes that valuation, ltlsynt lets the environment keep all twenty
-# false. max-consistency-subsets is retired: whatever it holds (a cap of 1
-# or one below 2^20 used to skip the group, say so, and leave the verdict to
-# the fallback), the group is checked and the assumption found.
+# Exactly one of the twenty comparisons holds at each step.
 set(_input_partition "F(i1[t]:bv[32] = {0}:bv[32])")
 foreach(_value RANGE 1 18)
 	string(APPEND _input_partition " || F(i1[t]:bv[32] = {${_value}}:bv[32])")
@@ -209,14 +178,13 @@ foreach(_cap IN ITEMS 0 1 1048575 1048576)
 	add_repl_test(ltl_normalization-input_valuations_cap_${_cap}
 		"set max-consistency-subsets ${_cap}. realizable ${_input_partition}"
 		": T"
-		FAIL_REGEX "exceed the consistency subset cap|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+		FAIL_REGEX "UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 		NO_TRACE REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endforeach()
 
-# An atom kept false at every step forbids only atoms of its own type: the
-# sbf atom beside the bitvector one stays free, and o2 meets the goal.
-add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
+# Keep o1 away from three and set o2 to zero immediately to meet the until.
+add_repl_test(ltl_normalization-until_ends_on_a_different_stream
 	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"
 	"LTL skeleton: \\(G\\(!p0\\) & \\(p0 U p1\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off)

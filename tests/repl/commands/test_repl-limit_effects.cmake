@@ -194,26 +194,18 @@ add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 	STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 1.\\nq\\nq\\n"
 	FAIL_REGEX "spec-size-warn threshold")
 
-# LT-17: the k-ary consistency-subset walk. Four same-type output atoms with
-# a pairwise-feasible but jointly-infeasible triple {o1|o2=1, o1&o2=0, o1=o2}
-# put ">= 2" subset checks on the walk's plate. The option
-# max-consistency-subsets is retired: with 1, which gave up loudly ("k-ary
-# consistency walk capped after 1 subset checks") and could leave an
-# UNREALIZABLE verdict undecided, the walk runs to its end, says nothing, and
-# the verdict is the true T (the common commitment o3=1 is dischargeable at
-# t=0). Needs a live ltlsynt on PATH (same as the other `sat`-on-full-LTL
-# tests).
+# Setting o3 to one at step zero meets every until. The retired option
+# leaves the answer unchanged.
 add_repl_test(limit_effect-max_consistency_subsets_has_no_effect
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
-# The same workload where every subset is feasible: nothing to forbid, and the
-# verdict is T with the option set to 1 as with any other value.
+# Here the three equalities can also hold together.
 add_repl_test(limit_effect-max_consistency_subsets_all_feasible
 	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
@@ -221,13 +213,13 @@ add_repl_test(limit_effect-max_consistency_subsets_all_feasible
 # same verdict.
 add_repl_test(limit_effect-max_consistency_subsets_default_completes
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The same option reached through the REPL `set` instead of the CLI flag.
 add_repl_test(limit_effect-max_consistency_subsets_via_set
 	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 

@@ -249,18 +249,17 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
 	"${_ltl_w_o_g_props}Output propositions: p0, __alive\n.*\nLTL skeleton: __alive & \\(\\(!__alive \\| p0\\) W G\\(!__alive \\| p1\\)\\) & F!__alive & \\(__alive W G!__alive\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX "__past|Error|UNREALIZABLE"
 	ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
-# ltl explains a formula over a constant as realizable decides it: the
-# constant stays in its atoms, a free symbol, with no stream of its own
+# The two comparisons go straight into the skeleton. The game can choose
+# c = 0 once and keep o1 at zero. The trace leaves c free in its atom.
 add_repl_test(ltl_decisions-ltl_constant_stays_free
 	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
-	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\) & F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
-	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt
+	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n\nInput propositions:  \\(none\\)\nOutput propositions: p0, p1\n\nLTL skeleton: \\(G\\(p0\\) & F\\(p1\\)\\)\n.*\nREALIZABLE\n"
+	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE|UNKNOWN|contradicts" REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # ltl explains a formula whose only temporal operators are past ones as
 # realizable decides it, at step 0, where H and O of an input agree. Under G
-# they are held equal at every step, no strategy does so and the first round
-# finds none
+# the input can change at step 1 and make them disagree.
 add_repl_test(ltl_decisions-ltl_past_only_read_at_step_0
 	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
 	"LTL skeleton: [^\n]*__past_s0[^\n]*\n.*\n\nREALIZABLE\n"
@@ -268,8 +267,8 @@ add_repl_test(ltl_decisions-ltl_past_only_read_at_step_0
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(ltl_decisions-ltl_past_under_always_held_at_every_step
 	"ltl G ((H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1)))"
-	"LTL skeleton: G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
-	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv
+	"LTL skeleton: G\\([^\n]*\n\nUNREALIZABLE\n"
+	FAIL_REGEX "Strategy:|Error" REQUIRES ltlsynt bv
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # normal forms keep U / R / W / S / T as opaque literals
@@ -297,8 +296,7 @@ add_repl_test(ltl_decisions-per_literal_guard_sat
 add_repl_test(ltl_decisions-per_literal_guard_realizable
 	"realizable (F (o1[t] = 0)) && (G ([t > 0] -> (o2[t] = o2[t-1] && o1[t] = 1)))" ": T" REQUIRES ltlsynt)
 
-# max-consistency-subsets is retired and changes nothing: with 1, which
-# skipped the checks of the consistency walk, the input tautology is decided
+# The retired option leaves the input tautology true.
 add_repl_test(ltl_decisions-consistency_option_has_no_effect
 	"set max-consistency-subsets 1. realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
 	": T" REQUIRES ltlsynt
@@ -360,7 +358,7 @@ add_repl_test(ltl_decisions_cmd-undecided_check_before_realizable_verdict_is_sil
 	"realizable (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
 	": T" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt qlt)
-# The data game decides an abstraction whose feasibility checks went undecided.
+# The data game decides the joint comparisons.
 add_repl_test(ltl_decisions_cmd-undecided_check_before_data_game_verdict_is_silent
 	"realizable G (F (o1[t]:qlt = {0} && o1[t] = {b})) && G (o1[t]:qlt != {0})"
 	": F" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
@@ -515,11 +513,8 @@ add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
 # {1} and {b} always, which needs b < 0 and b > 1, so no trace satisfies it
 # (F). m1v is the negation of m1's formula, so it is valid (T). The
 # propositions over o1 and over o2 share only {b}. Under subformulas and
-# hybrid they interact through that name alone. The check of each comparison
-# over {b} alone stays undecided, and each is a check of outputs, so it must
-# not turn the verdict into UNKNOWN. With the sbf conjunct the data game gives
-# no verdict, and the abstraction decides. Under atoms m1v is still UNKNOWN,
-# so it runs under subformulas and hybrid only.
+# hybrid they interact through that name alone. Test the dual under
+# subformulas and hybrid.
 set(_named_m1 "sat always sometimes (o1[t]:qlt > {b}:qlt && o1[t]:qlt < {0}:qlt) && always (o2[t]:qlt < {b}:qlt && o2[t]:qlt > {1}:qlt) && always sometimes (o3[t]:sbf = 1)")
 set(_named_m1v "valid sometimes always (o1[t]:qlt <= {b}:qlt || o1[t]:qlt >= {0}:qlt) || sometimes (o2[t]:qlt >= {b}:qlt || o2[t]:qlt <= {1}:qlt) || sometimes always (o3[t]:sbf = 0)")
 # The closing line of an undecided decision. A decided run may still print
@@ -544,10 +539,7 @@ endforeach()
 # An output atom whose check normalization cannot decide: whether some o4
 # meets (fall x (o4 + x)) = 0. The other conjuncts ask o1 > o2 infinitely
 # often and o2 > o1 always, which no trace meets, whatever that atom is. So
-# sat and realizable answer F, and valid of the negation answers T. With the
-# bv[4] conjunct the data game gives no verdict, and the abstraction decides.
-# A check of an output read as feasible only leaves the system a move more,
-# so it must not turn the abstraction's loss into UNKNOWN.
+# sat and realizable answer F, and valid of the negation answers T.
 set(_undecided_output_order "always sometimes (o1[t]:bv[8] > o2[t]:bv[8]) && always (o2[t]:bv[8] > o1[t]:bv[8]) && always ((fall x (o4[t]:bv[8] + x:bv[8])) = {0})")
 set(_undecided_output_sat "sat ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = {1}:bv[4])")
 set(_undecided_output_realizable "realizable ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = i3[t]:bv[4])")

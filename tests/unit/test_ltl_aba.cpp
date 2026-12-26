@@ -7,7 +7,7 @@
 //   2.  Propositional LTL: pure-boolean skeletons dispatched to ltlsynt.
 //   3.  LTL(ABA) realizability: io_var formulas with full LTL operators.
 //   4.  R and W operators.
-//   5.  ABA oracle correctness (∀i.∃o.guard check).
+//   5.  Choices of outputs for each input.
 //   6.  Safety fragment regression.
 //   7.  Printer: F/U/R/W/G round-trip through to_str().
 //   8.  NNF: push_negation_in produces correct LTL NNF duals.
@@ -450,14 +450,13 @@ TEST_SUITE("LTL(ABA) R and W operators") {
 	}
 }
 
-// ── 5. ABA oracle correctness ─────────────────────────────────────────────────
+// ── 5. Choices of outputs for each input ──────────────────────────────────────
 
-TEST_SUITE("ABA oracle correctness") {
+TEST_SUITE("Choices of outputs for each input") {
 
-	TEST_CASE("F(o = i) is realizable (mixed atom: oracle must pass ∀i.∃o)") {
+	TEST_CASE("F(o = i) is realizable by copying the input") {
 		// System must eventually output o = i.
 		// The system can immediately set o[0] = i[0] at step 0 — realizable.
-		// Oracle check: ∀i.∃o.(o=i) ≡ T (just set o=i). Correct: REALIZABLE.
 		tref fm = spec_main("F (o1[t] = i1[t]).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
@@ -668,17 +667,17 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		CHECK(sat(safety));
 	}
 
-	// The abstraction's strategy keeps o1 at 1 while it toggles; blocking
-	// those steps leaves no strategy. The refinement's report is part of
-	// the answer once: a second copy would name its messages and counters
-	// by the texts the first one took.
-	TEST_CASE("a refinement that leaves no strategy is reported once") {
+	// After the last zero, two consecutive outputs would both be one.
+	TEST_CASE("an output cannot toggle forever and settle at one") {
 		tref fm = spec_main("(G (o1[t]:bv[1] != o1[t-1]:bv[1])) && "
 			"(F (G (o1[t]:bv[1] = 1))).");
 		REQUIRE(fm != nullptr);
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		bool unrealizable = false;
+		std::shared_ptr<data_game_strategy<node_t>> data;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &data, false, &unrealizable);
 		REQUIRE(full.has_value());
-		CHECK(std::get<0>(full.value()) == nullptr);
+		CHECK(unrealizable);
+		CHECK_FALSE(data);
 		const auto& rep = full.report();
 		size_t unnamed = 0;
 		for (const auto& n : rep.nodes())
@@ -1170,7 +1169,7 @@ TEST_SUITE("LTL interpreter dispatch") {
 // ── 17. Mixed i/o atoms with Boolean ops — left-nested U ─────────────────────
 //
 // All atoms below mix input and output variables with ABA Boolean operations
-// (|, &, ').  The ABA oracle must check ∀i.∃o.guard for each atom.
+// (|, &, ').
 
 TEST_SUITE("LTL mixed i/o atoms with Boolean ops") {
 
@@ -1248,7 +1247,7 @@ TEST_SUITE("LTL mixed i/o atoms with Boolean ops") {
 //
 // {T.}:tau is the top element of the tau BA (equivalent to 1).
 // {F.}:tau is the bottom element (equivalent to 0).
-// These test the {} constant syntax path through the parser and ABA oracle.
+// These tests use {} constants in temporal formulas.
 
 TEST_SUITE("LTL interpreted tau constants") {
 
@@ -1967,8 +1966,7 @@ TEST_SUITE("LTL nlang type with nontrivial constants") {
 // pipeline with width > 0.
 //
 // Realizable strategy in each "delay" case: the system unconditionally sets
-// o1[t] = i1[t-k], mirroring the lagged input.  The ABA oracle confirms
-// ∀i1[t-k].∃o1[t].(o1[t]=i1[t-k]) is feasible (set o1=i1[t-k]).
+// o1[t] = i1[t-k], mirroring the lagged input.
 //
 // Unrealizable cases: (o1[t] & i1[t-k]) = {T.}:tau requires both operands to
 // be top; the environment can always choose i1[t-k] ≠ top, so no output
@@ -1986,7 +1984,7 @@ TEST_SUITE("LTL with time-shifted io_vars [t-1],[t-2],[t-3]") {
 
 	TEST_CASE("(o1[t]={T.}) until (o2[t]=i1[t-1]) is REALIZABLE (width 1, separate outputs)") {
 		// Separate outputs o1 and o2: Spot strategy sets both simultaneously.
-		// ABA oracle: (o1=T.) & (o2=i1[t-1]) — independent outputs, feasible for
+		// (o1=T.) & (o2=i1[t-1]) uses independent outputs, feasible for
 		// any i1[t-1].
 		tref fm = spec_main("(o1[t]:tau = {T.}:tau) until (o2[t]:tau = i1[t-1]:tau).");
 		REQUIRE(fm != nullptr);
@@ -2062,20 +2060,7 @@ TEST_SUITE("LTL with time-shifted io_vars [t-1],[t-2],[t-3]") {
 	}
 }
 
-// ── 27. Nontrivial oracle interaction: inputs + outputs + lookback ─────────────
-//
-// These tests have both input and output atoms that involve lookback io_vars.
-// The nontrivial cases arise when:
-//   (a) Two atoms are pairwise ABA-inconsistent → consistency constraint added, OR
-//   (b) The ABA oracle rejects a propositionally-valid strategy because
-//       ∀i[t-k].∃o[t].guard fails for some history (env can block).
-//
-// Key pattern for UNREALIZABLE: formula requires o1[t] to simultaneously equal
-// two different things at the step where the accepting condition is triggered,
-// and one of those things is a past input (i1[t-1]) the environment can set to
-// a conflicting value.
-
-TEST_SUITE("LTL nontrivial oracle: inputs + outputs + lookback") {
+TEST_SUITE("LTL inputs, outputs and lookback") {
 
 	// REALIZABLE: output mirrors previous input at some step.
 	// Oracle: ∀i1[t-1]. ∃o1[t]. o1 = i1[t-1]  →  choose o1 = i1[t-1]. ✓
@@ -2087,9 +2072,6 @@ TEST_SUITE("LTL nontrivial oracle: inputs + outputs + lookback") {
 
 	// UNREALIZABLE: requires o1 = {X&Y} AND o1 = i1[t-1] at the same step.
 	// That forces i1[t-1] = {X&Y}, but environment can keep i1[t-1] ≠ {X&Y}.
-	// Propositionally REALIZABLE (both props can be true); ABA oracle rejects:
-	//   ∀i1[t-1]. ∃o1[t]. (o1={X&Y}) ∧ (o1=i1[t-1])
-	// fails when i1[t-1] ≠ {X&Y}.
 	TEST_CASE("F(o1:sbf={X&Y} && o1:sbf=i1[t-1]:sbf) is UNREALIZABLE (env blocks)") {
 		tref fm = spec_main("F ((o1[t]:sbf = {X & Y}:sbf) && (o1[t]:sbf = i1[t-1]:sbf)).");
 		REQUIRE(fm != nullptr);
@@ -2106,8 +2088,6 @@ TEST_SUITE("LTL nontrivial oracle: inputs + outputs + lookback") {
 
 	// REALIZABLE: strategy — output o1={X&Y} immediately at t=0, satisfying the U
 	// terminal (right arm) instantly; the left arm need not hold before the terminal.
-	// The consistency constraint G(!(p0&&p1)) prevents both from holding simultaneously,
-	// but ltlsynt finds a strategy using p1 alone (p0=FALSE, p1=TRUE at t=0).
 	TEST_CASE("(o1:sbf=i1[t-1]:sbf) until (o1:sbf={X&Y}:sbf) — REALIZABLE via immediate terminal") {
 		tref fm = spec_main("(o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X & Y}:sbf).");
 		REQUIRE(fm != nullptr);
@@ -4509,23 +4489,18 @@ TEST_SUITE("Positional atoms: X-encoding") {
 	}
 
 	// Same-value positional atoms at different positions: o[0]=1 and o[2]=1
-	// relativize to the same o[t]=1, one prop guarded at both steps, with
-	// no forbid of its own.
-	TEST_CASE("same-value positional atoms at different positions share "
-	          "one prop and no spurious forbid") {
+	// relativize to the same o[t]=1, guarded at both steps.
+	TEST_CASE("same-value positional atoms at different positions share one prop") {
 		tref fm = parse_wff_or_fail("(o[0]:bv[2] = {1}) && (o[2]:bv[2] = {1})");
 		REQUIRE(fm != nullptr);
 		auto sol = solve_ltl(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
-		CHECK(sol->consistency_constraints.empty());
 	}
 
 	// Positional atoms route through the automatic step-counter guard: the
 	// skeleton carries the counter's own bits and per-position guard
-	// conjuncts. The three distinct-constant, same-instant atoms (after
-	// relativization) also exercise the ground-equality consistency fast
-	// path.
+	// conjuncts.
 	TEST_CASE("skeleton for a 3-position spec carries counter guards, no uniqueness negation block") {
 		tref fm = parse_wff_or_fail("(o[0]:bv[2] = {1}) && (o[1]:bv[2] = {2}) && (o[2]:bv[2] = {3})");
 		REQUIRE(fm != nullptr);
@@ -4554,8 +4529,7 @@ TEST_SUITE("Positional atoms: X-encoding") {
 	// already in the list: o1[0]=1 relativizes to the same formula as the
 	// naturally-occurring o1[t]=1 inside F(...). The duplicate is merged
 	// into the existing entry, so only one prop survives.
-	TEST_CASE("a positional atom colliding with a same-instant natural atom "
-	          "merges: no structural duplicate, no spurious self-forbid") {
+	TEST_CASE("a positional atom merges with the same relative atom") {
 		tref p0_atom = parse_wff_or_fail("o1[0]:bv[2] = {1}");
 		tref f_atom  = parse_wff_or_fail("F (o1[t]:bv[2] = {1})");
 		REQUIRE(p0_atom != nullptr);
@@ -4565,13 +4539,9 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		auto sol = solve_ltl(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
-		CHECK(sol->consistency_constraints.empty());
-		CHECK(sol->skeleton.find("G(!(p") == std::string::npos);
 	}
 
-	// The same collision, checked end to end via the full
-	// is_ltl_aba_realizable oracle loop, not just solve_ltl_aba. o1[0]=1
-	// discharges both conjuncts by itself, so the spec is REALIZABLE.
+	// Setting o1[0]=1 discharges both conjuncts.
 	TEST_CASE("o1[0]=1 && F(o1[t]=1) is REALIZABLE despite the positional/"
 	          "relative duplicate collision") {
 		tref p0_atom = parse_wff_or_fail("o1[0]:bv[2] = {1}");
@@ -4883,9 +4853,7 @@ static bool holds_from(const revised_run& run, const char* body, int_t from,
 
 TEST_SUITE("Data game strategy") {
 
-	// ltlsynt's strategy of the abstraction loses against the data here, so
-	// only the data game has a strategy to execute.
-	TEST_CASE("a spec only the data game decides gets its strategy") {
+	TEST_CASE("a run gets the winning moves of the data game") {
 		tref fm = spec_main("(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
 			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1))).");
@@ -5288,9 +5256,6 @@ TEST_SUITE("Data game strategy") {
 		CHECK(holds_from(*run, "o1[t] = 0", 5, 8));
 	}
 
-	// Among the candidates of this revision is one the data game proves
-	// unrealizable; executing the abstraction's strategy for it instead
-	// did not finish.
 	TEST_CASE("a revision skips a candidate the data game proves unrealizable") {
 		auto run = run_revised("(always ([t > 1] -> (o1[0]:bv[1] = 1 && o3[0]:bv[1] = 0 "
 			"&& o3[t]:bv[1] = 1 && ((!(i1[t]:bv[1] = o3[t]:bv[1]) "
@@ -5305,8 +5270,7 @@ TEST_SUITE("Data game strategy") {
 		CHECK(holds_from(*run, "o1[t]:bv[1] = 0", 5, 8));
 	}
 
-	// Refining the abstraction's strategy for this spec, which the data
-	// game shows unrealizable, did not finish. The library keeps the types
+	// The library keeps the types
 	// of the streams it has seen, so the names are this test's own. Every
 	// statement starts at step 0: the guards [t > 1] and [t > 0] keep each
 	// read back from reading before step 0, and the always asks
@@ -5470,7 +5434,7 @@ TEST_SUITE("ltl_explain diagnostics") {
 		~direct_route() { ltl_fixpoint_route_param = before; }
 	};
 
-	// two values of one stream keep the abstraction inexact, the data game decides it, so execution plays that game's strategy
+	// Both goals read the same stream, so the data game decides them together.
 	TEST_CASE("a realizable relative-time formula prints REALIZABLE with the strategy it executes") {
 		tref fm = parse_wff_or_fail("F (o1[t] = 0) && F (o1[t] = 1)");
 		REQUIRE(fm != nullptr);
@@ -5774,36 +5738,22 @@ TEST_SUITE("Since (S) operator: executed safety path") {
 } // TEST_SUITE("Since (S) operator: executed safety path")
 
 
-// ── 31. Cross-step shift-chain constraints ───────────────────────────────────
-//
-// solve_ltl_aba abstracts each data atom to an independent proposition, so
-// o1[t] and o1[t-1] are unrelated props to the propositional skeleton.
-// Atoms sharing an io_var name set and BA type but differing in relative
-// shift get a G(p_lo <-> X^d(p_hi)) family constraint tying them together.
-TEST_SUITE("Cross-step shift-chain constraints") {
+TEST_SUITE("Consecutive reads of one stream") {
 
-	// o1[t]=1 && o1[t-1]!=1 is a complementary pair one step apart: without
-	// the chain constraint the two props are independent, so a strategy can
-	// satisfy both forever even though the spec is semantically UNSAT once
-	// alignment is honoured.
+	// A one at this step contradicts the requirement at the next.
 	TEST_CASE("litmus: G(o1[t]=1 && o1[t-1]!=1) && F(o1[t]=1) is UNREALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = {1}:bv[2]) && (o1[t-1]:bv[2] != {1}:bv[2])) "
 		              "&& F(o1[t]:bv[2] = {1}:bv[2])");
 		REQUIRE(fm != nullptr);
-		CHECK_FALSE(solve_ltl(fm).has_value());
+		CHECK_FALSE(realizable(fm));
 	}
 
-	// Same signal, same disjunct, one step apart: the chain constraint ties
-	// the two instances together (equivalent case) but never excludes the
-	// "always assert o1=1" strategy, so the spec stays realizable.
-	TEST_CASE("G(o1[t]=1 || o1[t-1]=1) && F(o1[t]=1) is REALIZABLE and its "
-	          "skeleton carries the equivalent chain") {
+	// Choosing one at every step satisfies both conjuncts.
+	TEST_CASE("G(o1[t]=1 || o1[t-1]=1) && F(o1[t]=1) is REALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = {1}:bv[2]) || (o1[t-1]:bv[2] = {1}:bv[2])) "
 		              "&& F(o1[t]:bv[2] = {1}:bv[2])");
 		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl(fm);
-		REQUIRE(sol.has_value());
-		CHECK(sol->skeleton.find("G(p0 <-> X(p1))") != std::string::npos);
+		CHECK(realizable(fm));
 	}
 
 	// Direct check of the classification: the same atom shape at shifts 0
@@ -5878,14 +5828,8 @@ TEST_SUITE("Cross-step shift-chain constraints") {
 }
 
 
-// ── 32. Cross-step window oracle ─────────────────────────────────────────────
-//
-// a = o1[t]=o1[t-1] and b = o1[t]!=o1[t-2] each mix two shifts, so
-// atom_uniform_shift skips them and the pairwise shift-chain constraint says
-// nothing about either -- the real infeasibility is three-way
-// (a@t & a@t-1 & b@t), which only a window of consecutive strategy edges
-// can see.
-TEST_SUITE("Cross-step window oracle") {
+// Two consecutive equalities force o1[t] = o1[t-2].
+TEST_SUITE("Equalities across three steps") {
 
 	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1!=o1[t-2]) is UNREALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
@@ -5894,8 +5838,6 @@ TEST_SUITE("Cross-step window oracle") {
 		CHECK_FALSE(realizable(fm));
 	}
 
-	// Control: the second conjunct restates the first signal's own
-	// recurrence instead of contradicting it, so no window is infeasible.
 	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1=o1[t-2]) is REALIZABLE") {
 		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
 		              "&& F([t > 1] && (o1[t]:bv[2] = o1[t-2]:bv[2]))");
@@ -5948,8 +5890,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	}
 
 	// A sum of products is feasible iff SOME product is.  The old lexer kept
-	// only `0&1` (infeasible) and reported the whole edge infeasible, which
-	// the oracle loop turns into a spurious UNREALIZABLE verdict.
+	// only the infeasible product 0&1.
 	TEST_CASE("[GF-01] disjunctive guard accepted when a later product is feasible") {
 		auto [atoms, aps] = two_exclusive_qlt_atoms();
 		REQUIRE(atoms.size() == 2);
@@ -6287,7 +6228,7 @@ TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
 	// symbolic bounds only detect a contradiction when the SAME subtree is
 	// both a lower and an upper bound of the eliminated variable.  Treating
 	// "all variables individually non-empty" as joint satisfiability lets the
-	// oracle pass an infeasible strategy edge → false REALIZABLE.
+	// guard check accept an infeasible edge.
 	//
 	// Falling back to `is_non_temp_nso_satisfiable` is NOT enough: that path
 	// answers "satisfiable" for this chain too (confirmed by the first GREEN
@@ -7077,25 +7018,12 @@ TEST_SUITE("LTL(ABA) synthesis without data atoms") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) observed abstraction") {
-
-	TEST_CASE("an output atom with lookback gets a present twin"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		struct observed {
-			bool saved = ltl_observed_abstraction;
-			observed() { ltl_observed_abstraction = true; }
-			~observed() { ltl_observed_abstraction = saved; }
-		} guard;
-		tref fm = parse_wff_or_fail("G(F(o1[t-1] = 0)) && G(F(o1[t] != 0))");
-		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl(fm);
-		REQUIRE(sol.has_value());
-		INFO(sol->skeleton);
-		// o1[t-1] = 0 read one step later is o1[t] = 0
-		CHECK(sol->skeleton.find("<-> X(p0))") != std::string::npos);
-		CHECK(sol->atoms.size() == 3);
-	}
+TEST_CASE("alternating values meet both recurring goals"
+	* doctest::skip(!ltlsynt_available()))
+{
+	tref fm = parse_wff_or_fail("G(F(o1[t-1] = 0)) && G(F(o1[t] != 0))");
+	REQUIRE(fm != nullptr);
+	CHECK(realizable(fm));
 }
 
 TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
@@ -7178,7 +7106,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(s->atoms.size() == 2);
 	}
 
-	TEST_CASE("propositions over disjoint streams get no pair constraint"
+	TEST_CASE("propositions over disjoint streams stay separate"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -7188,10 +7116,10 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto s = solve_ltl(fm);
 		REQUIRE(s.has_value());
 		CHECK(s->atoms.size() == 2);
-		CHECK(s->consistency_constraints.empty());
+		CHECK(s->skeleton == s->game_skeleton);
 	}
 
-	TEST_CASE("one constraint replaces the pair of an equivalence's atoms"
+	TEST_CASE("an output cannot match an input and its complement together"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -7202,7 +7130,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto r = solve_ltl_aba<node_t>(fm, &partial);
 		REQUIRE(r.has_value());
 		CHECK(partial.atoms.size() == 2);
-		CHECK(partial.consistency_constraints.size() == 1);
+		CHECK(partial.skeleton == partial.game_skeleton);
 		CHECK_FALSE(realizable(fm));
 	}
 

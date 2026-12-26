@@ -866,9 +866,7 @@ add_repl_test(program_set-intersection_equal_to_that_symmetric_difference
 # action i_a (1 approves, 2 disburses) and define the decision o_ok; the
 # second reads two steps back. G forbids two allowed disbursements in a row.
 # Each gate determines o_ok, so each set holds one program: the first's keeps
-# G and the second's does not. Compiled whole, the union's selector put the
-# atoms of both gates into one game, whose strategy the window oracle walked
-# path by path over three steps and more, past any time a case can give.
+# G and the second's does not.
 # The actions are the numbers {1}:bv[2] and {2}:bv[2] (a bare 1 is all ones
 # and a bare 2 does not parse), and each statement starts at step 0, so the
 # reads back are guarded by [t > k] and steps 0 and 1 are fixed apart.

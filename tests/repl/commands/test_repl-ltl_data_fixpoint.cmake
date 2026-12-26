@@ -1,10 +1,6 @@
 #
-# The data fixpoints have no cap on their rounds (Ohad suggested dropping
-# the option ltl-data-fixpoint-rounds): each fixpoint of a data game over
-# formulas, and the check of a strategy against the data, ends on its own
-# (see the top of src/ltl_aba_data_game.tmpl.h), and only the time and
-# memory limits of the command end one early. No surface sets a cap: not
-# the REPL, not the command line, not the variable the option read.
+# A data game over formula regions reaches a fixpoint on its own. Only
+# command limits can stop it early. The old round option is no longer accepted.
 #
 
 include(add_repl_test)
@@ -37,10 +33,7 @@ add_raw_repl_test(ltl_data_fixpoint-help_does_not_list_it
 # used to stop each data fixpoint after one round; the three cases below
 # then answered UNKNOWN, or no verdict at all.
 
-# Comparisons between two sbf streams take no code, so the game is played
-# on formulas, whose regions grow in two rounds. Over atoms the abstraction
-# does not decide it first (see ltl_data_game-formula_regions_decide). The
-# self-check plays the strategy the game builds.
+# The self-check plays the strategy built over formula regions.
 set(DF_FORMULA_SPEC "(always ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0))")
 add_repl_test(ltl_data_fixpoint-formula_game_runs_to_its_fixpoint
 	"realizable ${DF_FORMULA_SPEC}."
@@ -49,9 +42,7 @@ add_repl_test(ltl_data_fixpoint-formula_game_runs_to_its_fixpoint
 	REQUIRES ltlsynt
 	ENV "TAU_LTL_PROPOSITIONS=atoms" "TAU_LTL_DATA_FIXPOINT_ROUNDS=1")
 
-# A comparison of an input with an uninterpreted constant: the abstraction
-# lets the environment set it step by step, so only the data game decides;
-# c = 0 wins.
+# With c = 0 the comparison holds for every input.
 add_repl_test(ltl_data_fixpoint-constant_game_runs_to_its_fixpoint
 	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
 	"%1: T[\r\n]" NO_TRACE
@@ -61,10 +52,9 @@ add_repl_test(ltl_data_fixpoint-constant_game_runs_to_its_fixpoint
 
 # o1 would have to repeat every six steps and flip every two. A node table
 # of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests) leaves the
-# codes undecided, so the abstraction's strategy is checked against the
-# data and the game is played on formulas; both run to their fixpoints.
+# codes undecided. Formula regions reach the losing fixpoint.
 set(DF_CHAIN "(always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))")
-add_repl_test(ltl_data_fixpoint-strategy_check_runs_to_its_fixpoint
+add_repl_test(ltl_data_fixpoint-chain_runs_to_its_fixpoint
 	"realizable ${DF_CHAIN}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "UNKNOWN|%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"

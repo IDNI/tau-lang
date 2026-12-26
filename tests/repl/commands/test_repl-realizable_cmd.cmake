@@ -11,10 +11,7 @@ include(add_repl_test)
 # with its own line, so these cases also fail on a part decided by another
 # route ("] REALIZABLE (" or "] UNREALIZABLE (" not followed by
 # "independent"), and match the numbered verdict at the end of its line.
-# Each part must be decided by its own success line: eight and seven lines
-# "REALIZABLE (independent propositions)", so that one such line beside
-# bare refinement lines "[ltl_aba] REALIZABLE" fails. The
-# T is the last numbered answer: a later one, such as `%1: F`, fails.
+# Count one independent verdict for each part. T must be the last answer.
 add_repl_test(realizable_cmd-independent_props-eight_responses_sat
 	"sat ((((((((G ((o1[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1])))) && (G ((o3[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((o5[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((o7[t]:bv[1] = {1}:bv[1]) -> (F (o8[t]:bv[1] = {1}:bv[1]))))) && (G ((o9[t]:bv[1] = {1}:bv[1]) -> (F (o10[t]:bv[1] = {1}:bv[1]))))) && (G ((o11[t]:bv[1] = {1}:bv[1]) -> (F (o12[t]:bv[1] = {1}:bv[1]))))) && (G ((o13[t]:bv[1] = {1}:bv[1]) -> (F (o14[t]:bv[1] = {1}:bv[1]))))) && (G ((o15[t]:bv[1] = {1}:bv[1]) -> (F (o16[t]:bv[1] = {1}:bv[1])))))"
 	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
@@ -1047,30 +1044,24 @@ add_repl_test(realizable_cmd-data_check_past_atom_against_input
 # o1 copies i1 one step later, so the same relation one step back is won.
 add_repl_test(realizable_cmd-data_check_copy_of_past_input
 	"realizable G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && G (F (o2[t]:bv[1] = i1[t-1]:bv[1]))" ": T" REQUIRES ltlsynt)
-# The relations make o1 repeat every six steps and flip every two, which no
-# stream does; only a chain longer than the lookback window shows it, and
-# the chain is blocked once the strategy loses against the data.
+# A flip every two steps gives three flips in six steps, when o1 must repeat.
 add_repl_test(realizable_cmd-data_check_chain_longer_than_window
 	"realizable (always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))" ": F" REQUIRES ltlsynt)
-# A claim over an input the strategy cannot see is observed: set o1 to the
-# input seen at the step before, or output the terminal constant at once.
-add_repl_test(realizable_cmd-data_check_observed_copy_then_check
+# Copy the input or meet the terminal goal immediately.
+add_repl_test(realizable_cmd-copy_then_check
 	"realizable (always ([t > 0] -> (o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))" ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-data_check_observed_until_past_input
+add_repl_test(realizable_cmd-until_past_input
 	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T" REQUIRES ltlsynt)
-# The claim o1[t] = i1[t-1] cannot be forced whenever its edge fires, since
-# the history has decided i1[t-1]: it gets an observation, and the observed
-# pass decides what the data game on a small table of codes alone
-# (TAU_TEST_DATA_GAME_NO_FORMULAS and _MAX_NODES, hooks of the tests) leaves open
-add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
-	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|data game"
+# The same until cannot split into independent goals. With codes alone
+# and no room for them the data game gives no verdict.
+add_repl_test(realizable_cmd-undecided_game_has_no_verdict
+	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)"
+	"UNKNOWN: the data game could not decide realizability"
+	NO_TRACE FAIL_REGEX "contradicts|%[0-9]+: [TF]"
 	REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_NO_FORMULAS=1
-		TAU_TEST_DATA_GAME_MAX_NODES=16)
+		TAU_TEST_DATA_GAME_MAX_NODES=1)
 
-# The synthesis game played on the data decides what the abstraction over
-# the atoms leaves open or rejects: inputs are picked by the environment at
-# each step, after the history, and outputs after them.
+# The environment chooses inputs after the history, then the system moves.
 add_repl_test(realizable_cmd-data_game_history_fixed_before_input_tau
 	"realizable G ([t > 0] -> o2[t] = o1[t-1]) && G (F (o2[t] = i1[t]))" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_delayed_copy_of_past_input
@@ -1100,23 +1091,17 @@ add_repl_test(realizable_cmd-data_game_sat_ltl_spelling
 add_repl_test(realizable_cmd-data_game_equalities_over_default_type
 	"realizable (always ([t > 1] -> (o1[0] = 1 && o3[0] = 0 && o2[t] = o1[t-2] && o3[t] = o2[t-2] && o3[t-2] = o1[t-2]))) && (sometimes ([t > 0] && (o3[t-1] = 1 && o2[t] = o3[t-1])))" ": F" REQUIRES ltlsynt)
 
-# An abstraction over the atoms without a winning strategy is no proof: its
-# consistency constraints quantify the inputs universally, so they forbid
-# i1[t] = o1[t-1], which the environment's i1 can make true. With o1 = 0
-# every i1 meets one of the four atoms a step later; the game on the values
-# of bv[2] decides it.
-add_repl_test(realizable_cmd-abstraction_without_strategy_input_after_output
+# With o1 = 0 every two-bit input meets one of the four atoms a step later.
+add_repl_test(realizable_cmd-input_partition_input_after_output
 	"realizable F ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2]))" ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-abstraction_without_strategy_sat_ltl_spelling
+add_repl_test(realizable_cmd-input_partition_sat_ltl_spelling
 	"sat T U (i1[t+1]:bv[2] = o1[t]:bv[2] || i1[t+1]:bv[2] = o1[t]:bv[2]' || i1[t+1]:bv[2] = { 1 }:bv[2] || i1[t+1]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-abstraction_without_strategy_sat_sometimes_spelling
+add_repl_test(realizable_cmd-input_partition_sat_sometimes_spelling
 	"sat sometimes ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2]))" ": T")
-# the same once the abstraction's strategy is blocked for edges no data
-# realizes and no strategy is left
-add_repl_test(realizable_cmd-abstraction_refined_without_strategy
+add_repl_test(realizable_cmd-recurrent_two_with_past_input
 	"realizable (G (F (o1[t]:bv[2] = { 2 }:bv[2]))) && (G (F ((((o1[t+1]:bv[2] != i1[t]:bv[2] || i1[t+2]:bv[2] = o1[t+1]:bv[2]') && (o1[t]:bv[2] = i1[t]:bv[2] || o1[t+2]:bv[2] = 0))) W (o1[t]:bv[2] != i1[t+2]:bv[2]))))" ": T" REQUIRES ltlsynt)
 # without the constants the environment picks an i1 outside both atoms
-add_repl_test(realizable_cmd-abstraction_without_strategy_unrealizable
+add_repl_test(realizable_cmd-input_partition_unrealizable
 	"realizable F ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]'))" ": F" REQUIRES ltlsynt)
 # A value compared with the complement of another is read on codes of the
 # pairs {v, v'}, so the game is played on the codes instead of on formulas.
@@ -1165,7 +1150,7 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 	"realizable (always ([t > 1] -> ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12])))) && (sometimes ([t > 0] && (o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ([t > 1] && (o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
 	": T" TIMEOUT 900 FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 
-# A consistency question with a product of two 12-bit values stops on its
+# A product of two 12-bit values stops on its
 # time budget or, where the bits of the product fit the second attempt's
 # table of 2^22 nodes within that budget, is decided there: T, since o1 = 1
 # and o2 = 0 meet the right side of the until at the first step whatever
@@ -1639,12 +1624,7 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 	STDIN "run 3 steps always (u[t] = i[t] && o[t]:sbf = <:c>).\\nF.\\nalways o[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|pdated specification")
 
-# Review of the named values. 1: the abstraction lets the environment set
-# a comparison with a constant step by step, so its loss is no F; c = 0
-# wins. With a node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook
-# of the tests) the data game over formulas decides it.
-# CONTROL: the development branch gives this answer too (the first branch
-# of this stack, 9a51bc784, did not).
+# With a table of one node, formula regions still find the win c = 0.
 add_repl_test(realizable_cmd-control_formula_game_with_a_constant_is_realizable
 	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"

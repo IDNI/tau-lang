@@ -1188,8 +1188,8 @@ quantifier_beside_a_constant_under_a_goal
 
 quantifier_beside_a_constant_under_a_goal_without_the_direct_route
 	flags --ltl-fixpoint-route off
-	right text set ltl-fixpoint-route on
-	right no %1: [TF]|not decided yet
+	right text an uninterpreted constant or a time constraint
+	right no %1: [TF]|not decided yet|contradicts itself
 	> realizable G F (all x:bv[8] (o1[t]:bv[8] * x = <:c>:bv[8] * x))
 
 finite_trace_ended_at_once_beside_a_trigger_over_later_steps

@@ -57,8 +57,8 @@ add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
 	REQUIRES shstub)
 # The trace of `ltl` still shows what the backend was given when it gives
-# no verdict: the data atoms, the propositions, the constraints and the
-# skeleton, then a line that the trace ends there, and no verdict.
+# no verdict. The data atoms and propositions lead straight to the
+# skeleton, where the trace ends.
 add_raw_repl_test(ltl_cmd-backend_failure_keeps_the_trace
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl (always (o1[t+1]:sbf = i1[t]:sbf)) && (sometimes (o1[t]:sbf = 1))\" 2>&1"
 	"Data (atoms|subformulas) \\([1-9][^\n]*\n[^~]*Input propositions: [^~]*Output propositions: [^~]*LTL skeleton: [^ \n][^~]*The synthesis backend gave no verdict: the trace ends here"
