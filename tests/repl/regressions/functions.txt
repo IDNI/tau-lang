@@ -1283,13 +1283,13 @@ function_with_bits_given_to_a_definition
 
 function_with_other_coefficients_given_to_a_definition
 	right refused
-	right text g is a function of type bf\[1->1\], but d takes a function of type sbf\[1\]
+	right text g is a function of type bf<sbf>\[1->1\], but d takes a function of type sbf\[1\]
 	> d(f:sbf[1]) := f(0) = 1
 	> sat ex g:bf<sbf>[1->1] d(g)
 
 function_of_two_arguments_given_where_one_is_taken
 	right refused
-	right text g is a function of type bf\[2->1\], but d takes a function of type bf\[1->1\]
+	right text g is a function of type bf<sbf>\[2->1\], but d takes a function of type bf<sbf>\[1->1\]
 	> d(f:bf<sbf>[1->1]) := f(0) = 1
 	> sat ex g:bf<sbf>[2->1] d(g)
 
@@ -1301,7 +1301,7 @@ element_given_where_a_function_is_taken
 
 term_given_where_a_function_is_taken
 	right refused
-	right text d takes a function of type bf\[1->1\] there, which is given by its name
+	right text d takes a function of type bf<sbf>\[1->1\] there, which is given by its name
 	> d(f:bf<sbf>[1->1]) := f(0) = 1
 	> sat ex f, g:bf<sbf>[1->1] d(f | g)
 
@@ -1347,6 +1347,52 @@ function_for_all_steps_given_to_a_definition
 	right T
 	> zero_at(f:bf<sbf>[1->1], x:sbf) := f(x) = 0
 	> sat ex f:bf<sbf>[1->1] always (zero_at(f, o1[t]) && f(1) = 1)
+
+# Only the complement takes 0 to 1 and 1 to 0. No constant function does.
+function_for_all_steps_given_to_a_definition_has_every_value
+	right T
+	> at(f:bf<bv[1]>[1->1], x:bv[1], y:bv[1]) := f(x) = y
+	> sat (ex f:bf<bv[1]>[1->1] always ([t > 0] -> at(f, o1[t-1], o1[t]))) && o1[0] = 0 && o1[1] = 1 && o1[2] = 0
+
+# At all steps the output is the complement of the one before.
+every_function_for_all_steps_given_to_a_definition
+	right F
+	> at(f:bf<bv[1]>[1->1], x:bv[1], y:bv[1]) := f(x) = y
+	> sat (all f:bf<bv[1]>[1->1] sometimes ([t > 0] && !at(f, o1[t-1], o1[t]))) && always ([t > 0] -> o1[t] != o1[t-1])
+
+# The call has no definition yet, so nothing says which values of f count.
+function_for_all_steps_given_to_a_call_without_a_definition
+	right no at\([01],
+	> n ex f:bf<bv[1]>[1->1] always at(f, o1[t]:bv[1])
+
+# bv[1] has no third element. The algebra stands in the head only.
+function_without_a_type_gets_the_one_of_the_head
+	right F
+	> third(f:bf<bv[1]>[1->1]) := f(0) != 0 && f(0) != 1
+	> sat ex g third(g)
+
+function_without_a_type_gets_the_one_of_the_head_over_sbf
+	right T
+	> third(f:bf<sbf>[1->1]) := f(0) != 0 && f(0) != 1
+	> sat ex g third(g)
+
+function_over_another_algebra_given_to_a_definition
+	right refused
+	right text g is a function of type bf<bv\[1\]>\[1->1\], but d takes a function of type bf<sbf>\[1->1\]
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex g:bf<bv[1]>[1->1] d(g)
+
+# The body of q says how many arguments its parameter has.
+number_of_arguments_said_by_the_body_of_a_definition_on_the_same_line
+	right T
+	> q(g:bf<sbf>) := g(0) = 1. p(f:bf<sbf>) := q(f). sat ex h:bf<sbf>[1->1] p(h)
+
+# r says that f has one argument. The h of solve is another function.
+function_to_solve_for_after_a_definition_that_is_one_call
+	right ends
+	right text h\(x1\) :=
+	> r(f:bf<sbf>[1->1], x:sbf) := f(x)
+	> p(f:bf<sbf>) := q(r(f, 0), f). solve h:bf<sbf>[1->1](0) = 1
 
 # At (1,0), x forces g(1), then h(0), then y.
 horn_chain_forces_the_missing_bit

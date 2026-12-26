@@ -2152,8 +2152,11 @@ bool over_time(tref q) {
 template <NodeType node>
 bool finite_over_time(tref q) {
 	using tau = tree<node>;
-	if (!over_time<node>(q)) return false;
-	const size_t type = tau::get(tau::get(q).first()).get_ba_type();
+	const tau& t = tau::get(q);
+	// the type of a function that a call still takes is the one of its algebra
+	if (!over_time<node>(q) || second_order::is_function_in<node>(
+		t.second(), t.first())) return false;
+	const size_t type = tau::get(t.first()).get_ba_type();
 	return type && pack_first_value<node>(type) != nullptr;
 }
 

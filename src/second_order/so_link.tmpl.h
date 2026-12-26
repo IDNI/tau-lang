@@ -421,9 +421,14 @@ struct linker : function_syntax<node> {
 	size_t arguments = 0, next_asked = std::numeric_limits<size_t>::max();
 	std::vector<asked_name>* asks = nullptr;
 	tref option = nullptr;                   // the type that its option names
-	/// What the definitions here take, by name and number of arguments: the kind
-	/// of each argument that is a function (function_kind), else 0.
-	using definitions_t = std::map<std::string, std::map<size_t, std::vector<size_t>>>;
+	/// What a definition takes in one place.
+	struct parameter {
+		size_t kind = 0;     // of a function (function_kind), 0 of an element
+		tref base = nullptr; // the algebra of a function, when the head says it
+	};
+	/// What the definitions here take, by name and number of arguments.
+	using definitions_t = std::map<std::string,
+		std::map<size_t, std::vector<parameter>>>;
 	/// A function whose number of arguments only the body of the definition says.
 	static constexpr size_t some_function = 1;
 	definitions_t defined;
@@ -479,6 +484,14 @@ struct linker : function_syntax<node> {
 	void infer(size_t binder, const dims_t& d) {
 		if (found.try_emplace(binder, d).second) changed = true;
 	}
+	/// A use of the function @p e says that its algebra is @p base.
+	void infer_base(const entry& e, tref base) {
+		if (base && !e.base && found_base.try_emplace(e.binder, base).second)
+			changed = true;
+	}
+	/// Not when both are written and differ.
+	static bool same_base(tref a, tref b) {
+		return !a || !b || type_text(a) == type_text(b); }
 
 	/// The type @p type is written on a use of @p e: an error when it is not
 	/// the one that e is bound with. It can say what the binder leaves out.
@@ -489,25 +502,19 @@ struct linker : function_syntax<node> {
 			tref base = nullptr;
 			bool bits = false;
 			read_bf(type, d, base, bits);
-			auto says_algebra = [&] {
-				if (base && !e.base
-					&& found_base.try_emplace(e.binder, base).second)
-						changed = true;
-			};
 			if (!bits && (e.open || (e.dims.empty() && !e.type))
 				&& std::ranges::find(d, size_t(0)) == d.end())
 			{
 				infer(e.binder, d);
-				says_algebra();
+				infer_base(e, base);
 				return;
 			}
 			// a number left out is the one of the binder
 			same = !e.letters && d.size() == e.dims.size()
-				&& bits == e.bits
-				&& (!base || !e.base || type_text(base) == type_text(e.base));
+				&& bits == e.bits && same_base(base, e.base);
 			for (size_t i = 0; same && i < d.size(); ++i)
 				same = !d[i] || d[i] == e.dims[i];
-			if (same) says_algebra();
+			if (same) infer_base(e, base);
 		} else same = e.dims.empty() || (e.letters
 			&& tau::get(type).get_string() == "sbf");
 		if (!same && e.free) fail(e.name + " is written with the type "
@@ -1015,35 +1022,43 @@ struct linker : function_syntax<node> {
 
 	static size_t kind_of(const entry& e) {
 		return function_kind(points(e.dims), e.bits); }
-	static std::string type_of_kind(size_t kind) {
-		return kind & 1 ? "sbf[" + std::to_string(kind / 2) + "]"
-			: shape({ kind / 2 });
+	static std::string parameter_type(const parameter& p) {
+		const size_t k = p.kind / 2;
+		return p.kind & 1 ? "sbf[" + std::to_string(k) + "]" : "bf"
+			+ (p.base ? "<" + type_text(p.base) + ">" : "") + function_arity(k);
 	}
-	static std::string kind_text(size_t kind) {
-		return kind == some_function ? "a function"
-			: "a function of type " + type_of_kind(kind);
+	static std::string kind_text(const parameter& p) {
+		return p.kind == some_function ? "a function"
+			: "a function of type " + parameter_type(p);
 	}
 	/// The definition with the head @p head is known from here on.
 	void define(tref head) {
 		tref ref = tau::get(head).find_top(is<node, tau::ref>);
 		if (!ref || !tau::get(ref).child_is(tau::sym)) return;
-		std::vector<size_t> kinds;
+		std::vector<parameter> takes;
 		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::ref_args))
-			for (tref a : tau::get(c).children()) kinds.push_back(taken_by(a));
-		const size_t n = kinds.size();
-		defined[tau::get(ref)[0].get_string()][n] = std::move(kinds);
+			for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
+		const size_t n = takes.size();
+		defined[tau::get(ref)[0].get_string()][n] = std::move(takes);
 	}
-	/// The kind of the parameter @p a of a head, linked or as it is written.
-	size_t taken_by(tref a) {
-		if (const size_t kind = tau::get(a).value.data) return kind;
+	/// The parameter @p a of a head, linked or as it is written.
+	parameter taken_by(tref a) {
 		tref v = argument_variable<node>(a), base = nullptr;
 		tref type = v ? annotation(v) : nullptr;
-		if (!type || !is_function_type(type)) return 0;
+		if (const size_t kind = tau::get(a).value.data) {
+			// a typed head has the algebra in its node only
+			if (const size_t id = v ? tau::get(v).get_ba_type() : 0;
+				!type && id && id != untyped_type_id<node>())
+					if (tref t = ba_types<node>::type_tree_or_null(id))
+						type = tau::get(t).first();
+			return { kind, type };
+		}
+		if (!type || !is_function_type(type)) return {};
 		dims_t dims;
 		bool bits = false;
 		read_bf(type, dims, base, bits);
-		return std::ranges::contains(dims, size_t(0)) ? some_function
-			: function_kind(points(dims), bits);
+		return { std::ranges::contains(dims, size_t(0)) ? some_function
+			: function_kind(points(dims), bits), base };
 	}
 	/// The head @p n of a definition with the body @p body, whose parameters come
 	/// into scope. One with a type of functions is a function, any other an element.
@@ -1063,8 +1078,8 @@ struct linker : function_syntax<node> {
 		e.element = !type || !is_function_type(type);
 		v = enter(v, body, e);
 		scope.push_back(e);
-		return e.element ? n : tau::get(t.value.replace_data(kind_of(e)),
-			tau::get(tau::bf, v));
+		return e.element ? n : tau::get(t.value.replace_data(
+			e.open ? some_function : kind_of(e)), tau::get(tau::bf, v));
 	}
 	/// The call @p n of a definition.
 	tref call(tref n) {
@@ -1073,20 +1088,21 @@ struct linker : function_syntax<node> {
 		return map_children<node>(n, [&](tref c) {
 			const auto& args = tau::get(c);
 			if (!args.is(tau::ref_args)) return rec(c);
-			std::optional<std::vector<size_t>> takes;
-			if (auto d = defined.find(name); d != defined.end())
+			std::optional<std::vector<parameter>> takes;
+			// a bound function hides a definition with its name
+			if (auto d = defined.find(name); d != defined.end() && !lookup(name))
 				if (auto k = d->second.find(args.children_size());
 					k != d->second.end()) takes = k->second;
 			size_t i = 0;
 			return map_children<node>(c, [&](tref a) {
 				return argument(a, name, takes
-					? std::optional<size_t>((*takes)[i++]) : std::nullopt);
+					? std::optional((*takes)[i++]) : std::nullopt);
 			});
 		});
 	}
-	/// The argument @p a of a call of @p called, which takes one of the kind
-	/// @p takes there when it is known.
-	tref argument(tref a, const std::string& called, std::optional<size_t> takes) {
+	/// The argument @p a of a call of @p called, which @p takes one there when it
+	/// is known.
+	tref argument(tref a, const std::string& called, std::optional<parameter> takes) {
 		const auto& t = tau::get(a);
 		if (t.value.data) return a; // linked before
 		tref v = argument_variable<node>(a);
@@ -1094,24 +1110,27 @@ struct linker : function_syntax<node> {
 		const entry* e = name.empty() ? nullptr : lookup(name);
 		if (e && !e->dims.empty() && !e->letters && !e->open) {
 			if (tref type = annotation(v)) check_use(*e, type);
-			const size_t kind = kind_of(*e);
-			if (takes && *takes != kind && *takes != some_function)
-				fail(*takes ? name + " is " + kind_text(kind) + ", but "
-						+ called + " takes " + kind_text(*takes) + " there"
-					: "the function " + name + " stands where an element "
-						"does: " + called + " takes a function where its "
-						"head writes the type, as in " + called + "(" + name
-						+ ":" + type_of_kind(kind) + ") := ...");
-			return tau::get(t.value.replace_data(kind), function_term(*e));
+			const parameter given{ kind_of(*e), e->base };
+			if (takes && !takes->kind) fail("the function " + name + " stands "
+				"where an element does: " + called + " takes a function where "
+				"its head writes the type, as in " + called + "(" + name
+				+ ":" + parameter_type(given) + ") := ...");
+			else if (takes && ((takes->kind != given.kind
+					&& takes->kind != some_function)
+				|| !same_base(takes->base, given.base)))
+					fail(name + " is " + kind_text(given) + ", but " + called
+						+ " takes " + kind_text(*takes) + " there");
+			else if (takes) infer_base(*e, takes->base);
+			return tau::get(t.value.replace_data(given.kind), function_term(*e));
 		}
-		if (!takes || !*takes) return rec(a);
+		if (!takes || !takes->kind) return rec(a);
 		if (name.empty()) fail(called + " takes " + kind_text(*takes) + " there, "
 			"which is given by its name: write ex h (h = " + text(t.first())
 			+ " && " + called + "(h)), with the type of h");
-		else if (*takes & 1) fail(called + " takes " + kind_text(*takes)
+		else if (takes->kind & 1) fail(called + " takes " + kind_text(*takes)
 			+ " there: write the type of " + name + " where it is bound");
 		// without a type the name is a function of this kind
-		else variable_at(t.first(), v, { *takes / 2 }, {});
+		else variable_at(t.first(), v, { takes->kind / 2 }, {});
 		return a;
 	}
 
@@ -1141,7 +1160,10 @@ struct linker : function_syntax<node> {
 	}
 	tref rec(tref n) {
 		const auto& t = tau::get(n);
-		if (!asks && (t.is(tau::wff) || t.is(tau::bf)))
+		// a call alone, as the body of a definition can be, has no wff around it
+		const bool calls_one = t.is(tau::ref) && t.child_is(tau::sym)
+			&& !t[0].get_string().starts_with('@');
+		if (!asks && (t.is(tau::wff) || t.is(tau::bf) || calls_one))
 			return expression(n, false);
 		if (t.is(tau::bf)) return at(n, {}, {});
 		if (t.is(tau::wff) && t.has_child()
@@ -1158,8 +1180,7 @@ struct linker : function_syntax<node> {
 			return rebuilt(n, { v, body });
 		}
 		auto child = [this](tref c) { return rec(c); };
-		if (t.is(tau::ref) && t.child_is(tau::sym)
-			&& !t[0].get_string().starts_with('@')) return call(n);
+		if (calls_one) return call(n);
 		if (t.is(tau::application)) {
 			// A stored application is linked already. Its arguments may
 			// still hold calls that solve reads as functions.
@@ -1186,9 +1207,9 @@ struct linker : function_syntax<node> {
 		}
 		if (t.is(tau::rec_relation)) {
 			const size_t outside = scope.size();
-			define(t.first()); // the body can call it
 			tref body = t.second();
 			tref head = parameters(t.first(), body);
+			define(head); // the body can call it
 			tref r = rebuilt(n, { head, rec(body) });
 			scope.resize(outside);
 			return r;

@@ -3034,6 +3034,9 @@ TEST_SUITE("tree printers") {
 			// the body does not apply it, the head alone says that it is one
 			copy_result("d(f:bf<sbf>[1->1]) := e(f). "
 				"ex g:bf<sbf>[1->1] d(g).");
+			// the f after the definition is not the one of its head
+			copy_result("d(f:bf<sbf>[1->1]) := f(0) = 1. "
+				"f:bf<sbf>[1->1](0) = 0.");
 		}
 		api<node_t>::set_charvar(false);
 		copy_result("both(first:bf<sbf>[1->1], second:bf<sbf>[1->1]) := "

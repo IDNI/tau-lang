@@ -957,6 +957,10 @@
 > valid all g:bf<sbf>[1->1] thrice(g)
 = T
 
+> thrice(f:bf<sbf>[1->1]) := all x f(f(f(x))) = f(x)
+> sat ex g thrice(g)
+= T
+
 > inverse(f:bf<sbf>[1->1], g:bf<sbf>[1->1]) := all x (g(f(x)) = x && f(g(x)) = x)
 > sat ex g:bf<sbf>[1->1] (inverse(g, g) && g(0) = 1)
 = T

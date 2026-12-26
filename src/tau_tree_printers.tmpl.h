@@ -2385,7 +2385,8 @@ struct printer : tau_parser_nonterminals {
 #endif
 		auto pos = path.back();
 		path.pop_back();
-		if (nt == rec_relation) --in_definition;
+		// a parameter is no function of what stands after its definition
+		if (nt == rec_relation && !--in_definition) printed_functions.clear();
 		if (pos.opens_scope) type_scopes.pop_back();
 		if (quant_binder(t)) scope_binders.pop_back();
 		if (off_text && nt == bf) {

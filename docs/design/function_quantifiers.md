@@ -246,7 +246,8 @@ algebra, as everywhere, and the node `ref_arg` around it holds the number of
 arguments and whether the coefficients are 0 and 1 (`function_kind`), in the head and
 in every call. The expansion compares these nodes, so a call with another kind of
 argument matches no definition: it is refused and never read some other way. The
-linker finds most of these calls first and says what to write. A parameter without a
+linker finds most of these calls first and says what to write. A name that is bound
+without a type gets the kind and the algebra from the head. A parameter without a
 type is an element, also when the body applies it, since `a(0)` has a meaning for an
 `sbf` element (below). The alternative was to let the calls decide, and then one
 call could change what a definition says for another.
@@ -256,8 +257,9 @@ parameter, and `ex h (h = f | g && d(h))` says the same. A function with several
 values needs nothing of its own, since `src/adt` makes it several parameters.
 
 Until the call is written out nobody knows how the function is used. So
-`expand_functions` leaves its quantifier, `anti_prenex` leaves the whole formula, and
-the readings of a call at 0 and 1 leave it alone (`given_function`).
+`expand_functions` leaves its quantifier, `anti_prenex` leaves the whole formula, the
+readings of a call at 0 and 1 leave it alone (`given_function`), and around a temporal
+operator its values are not listed (`finite_over_time`).
 
 **A function with several values is several functions.** `f:bf<B>[n->k]` is a tuple
 of k functions `f.r1`, ..., `f.rk`. `src/adt` takes it apart with all other tuples,
