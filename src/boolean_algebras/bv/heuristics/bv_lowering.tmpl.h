@@ -54,6 +54,10 @@ struct terms {
 		return b.has_child() ? b.first_tree().get_ba_type() : 0;
 	}
 
+	static size_t operand_type(const tau& o) {
+		return o.has_child() && o.first_tree().is(tau::bf) ? type_of(o.first()) : 0;
+	}
+
 	/// The width of the type @p type, 0 when it has none.
 	static size_t width(size_t type) {
 		if (!type || !is_bv_type_family<node>(type)) return 0;
@@ -195,36 +199,22 @@ struct terms {
 	}
 };
 
-/// Whether the operands of the operator node @p o, the child of a `bf` or of
-/// a `wff`, are of a type `int[n]`. An operand that inference has not typed
-/// yet has no width: the operator is read once it has one.
-template <NodeType node>
-bool over_int(const tree<node>& o) {
-	using ts = terms<node>;
-	if (!o.has_child() || !o.first_tree().is(tree<node>::bf)) return false;
-	const size_t type = ts::type_of(o.first());
-	if (!type || !is_int_type_family<node>(type)) return false;
-	for (tref c : o.children())
-		if (tree<node>::get(c).is(tree<node>::bf)
-			&& !ts::width(ts::type_of(c))) return false;
-	return true;
-}
-
-/// Whether the meaning of the operator node @p o over `int[n]` operands
-/// depends on the reading.
+/// Wait for inference to give every operand a width.
 template <NodeType node>
 bool reads_sign(const tree<node>& o) {
 	using tau = tree<node>;
+	using ts = terms<node>;
 	switch (o.value.nt) {
-	case tau::bf_interval:
-	case tau::bf_min: case tau::bf_max: case tau::bf_div:
-	case tau::bf_mod: case tau::bf_shr:
-		return over_int<node>(o);
-	case tau::bf_cast:
-		return over_int<node>(o) && terms<node>::width(o.get_ba_type())
-			> terms<node>::width(terms<node>::type_of(o.first()));
-	default: return terms<node>::order_of(o.value.nt) && over_int<node>(o);
+	case tau::bf_interval: case tau::bf_cast: case tau::bf_shr:
+	case tau::bf_min: case tau::bf_max: case tau::bf_div: case tau::bf_mod:
+		break;
+	default: if (!ts::order_of(o.value.nt)) return false;
 	}
+	const size_t type = ts::operand_type(o);
+	if (!type || !is_int_type_family<node>(type)) return false;
+	for (tref c : o.children())
+		if (tau::get(c).is(tau::bf) && !ts::width(ts::type_of(c))) return false;
+	return !o.is(tau::bf_cast) || ts::width(o.get_ba_type()) > ts::width(type);
 }
 
 /// Whether @p o is `0 - x` as `neg(x)` is read, or `max(x, 0 - x)` as
@@ -320,13 +310,12 @@ tref lower_int_extension(tref t, size_t target, bool exact) {
 
 namespace bv_lowering_detail {
 
-/// lower_int_symbol, folded as it is built when @p fold, or left as it is.
+/// A symbol that reads_sign accepted, folded as it is built when @p fold.
 template <NodeType node>
 tref int_symbol(tref symbol, bool fold) {
 	using tau = tree<node>;
 	using ts = terms<node>;
 	const auto& o = ts::op_of(symbol);
-	if (!reads_sign<node>(o)) return symbol;
 	use_hooks_guard<node> hooks(fold);
 	// the operands without their siblings
 	tref a = tau::trim_right_sibling(o.first());
@@ -381,7 +370,9 @@ tref int_symbol(tref symbol, bool fold) {
 /** @internal @copydoc lower_int_symbol @endinternal */
 template <NodeType node>
 tref lower_int_symbol(tref symbol) {
-	return bv_lowering_detail::int_symbol<node>(symbol, true);
+	const auto& o = bv_lowering_detail::terms<node>::op_of(symbol);
+	return bv_lowering_detail::reads_sign<node>(o)
+		? bv_lowering_detail::int_symbol<node>(symbol, true) : symbol;
 }
 
 /** @internal @copydoc lowers_bv_reading @endinternal */

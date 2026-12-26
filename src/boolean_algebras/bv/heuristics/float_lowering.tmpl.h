@@ -62,8 +62,6 @@ struct builder {
 	explicit builder(const float_core::format& f_)
 		: f(f_), carrier(bv_type_id<node>(f_.width())), k(f_) {}
 
-	/// The term of type `bv[n]` with the bits of @p t.
-	tref bits(tref t) const { return bv_carrier_term<node>(t); }
 	tref constant(const word& w) const {
 		return ts::constant(value_of(w), carrier); }
 
@@ -178,13 +176,6 @@ struct builder {
 	}
 };
 
-/// The type of the operands of @p o, 0 when it has none.
-template <NodeType node>
-size_t operand_type(const tree<node>& o) {
-	return o.has_child() && o.first_tree().is(tree<node>::bf)
-		? bv_lowering_detail::terms<node>::type_of(o.first()) : 0;
-}
-
 template <NodeType node>
 bool is_order(const tree<node>& o) {
 	return o.is(tree<node>::bf_interval)
@@ -222,8 +213,9 @@ bool is_float_call(tref t) {
 template <NodeType node>
 bool reads_float(const tree<node>& o) {
 	using tau = tree<node>;
+	using ts = bv_lowering_detail::terms<node>;
 	using namespace float_lowering_detail;
-	const size_t type = operand_type<node>(o);
+	const size_t type = ts::operand_type(o);
 	if (!type) return false;
 	if (o.is(tau::bf_cast)) return o.value.data != cast_lowered
 		&& o.get_ba_type() && (is_float_type_family<node>(type)
@@ -242,7 +234,7 @@ bool compares_float_bits(tref x) {
 	if (!is_atomic_fm<node>(x)) return false;
 	const auto& o = tau::get(x)[0];
 	if (!float_lowering_detail::is_order<node>(o)) return false;
-	if (const size_t type = float_lowering_detail::operand_type<node>(o);
+	if (const size_t type = ts::operand_type(o);
 		!type || is_float_type_family<node>(type)) return false;
 	return o.find_top([](tref n) {
 		const auto& t = tau::get(n);
@@ -260,10 +252,10 @@ tref lower_float_atom(const tree<node>& o) {
 	using ts = bv_lowering_detail::terms<node>;
 	const bool as_called = tau::use_hooks;
 	use_hooks_guard<node> hooks_on(true);
-	const builder<node> b(*float_format<node>(operand_type<node>(o)));
+	const builder<node> b(*float_format<node>(ts::operand_type(o)));
 	trefs x;
 	for (tref c : o.children())
-		x.push_back(b.bits(tau::trim_right_sibling(c)));
+		x.push_back(bv_carrier_term<node>(tau::trim_right_sibling(c)));
 	// A formula read as written keeps a comparison that is always true, and the
 	// streams and variables in it (lower_int_comparison). Numbers are compared.
 	use_hooks_guard<node> hooks_as_called(as_called
@@ -290,7 +282,7 @@ tref lower_float_symbol(tref symbol) {
 		return symbol;
 	use_hooks_guard<node> hooks_on(true);
 	const trefs x = builder<node>::operands(o);
-	const size_t from = operand_type<node>(o);
+	const size_t from = ts::operand_type(o);
 	const auto f = float_format<node>(from);
 	float_core::call c;
 	c.mode = rounding_mode;
@@ -672,7 +664,7 @@ std::string float_refusal(const tree<node>& o) {
 		if (!s.empty() && s.front() == ':') s.erase(0, 1);
 		return s;
 	};
-	const size_t type = operand_type<node>(o);
+	const size_t type = ts::operand_type(o);
 	if (!type) return {};
 	const bool is_float = is_float_type_family<node>(type);
 	auto operand = [&]() -> std::string {
