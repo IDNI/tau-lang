@@ -5024,14 +5024,13 @@ static tref local_values_written(tref f) {
 			if (written)
 				for (tref c : get_cnf_wff_clauses<node>(at_value))
 					if (!says_nothing(c)) beside.push_back(c);
-			// Left as it is where a binder would capture the value.
-			if (written && beside.empty()) return tau::_T();
 		}
 	}
 	if (!written && beside.empty() && scope == t.second()) return f;
+	// The quantifier stays also where a binder would capture the value.
 	if (!written && !of_x.empty()) beside.push_back(tau::build_wff_ex(x,
 		all_of_them<node>(of_x), false));
-	return all_of_them<node>(beside);
+	return beside.empty() ? tau::_T() : all_of_them<node>(beside);
 }
 
 // The choice `c ? a : b` @p choice, or its negation with @p negate, as the rules
