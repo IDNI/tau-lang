@@ -301,8 +301,10 @@ specification. The window of a run that takes updates holds the updates themselv
 `u[t-2]`) as soon as anything looks back, although the game compares none of them. Two updates of
 eight inputs with look-backs took more than a minute and two gigabytes to compare, and what they
 are was never used. So a value of type `tau` that no function of the vertex reads is not coded
-(`values_read`). The verdict cannot change: the regions are exact for every assignment of codes, so
-one that does not read a slot is right whatever stands in it.
+(`values_read`). The strategy records the slots read at each vertex once, both
+to ask for inputs and to decide which values need codes. The regions are exact
+for every assignment of codes, so a region that ignores a slot holds whatever
+value stands there.
 
 **Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
 formula and its constants there are only finitely many sets that formulas can

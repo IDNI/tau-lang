@@ -5367,7 +5367,7 @@ protected:
 		return out;
 	}
 
-	// What is read without a view: `slots` by the step after `p`, asked[s],
+	// What a play reads: `slots` by the step after `p`, asked[s],
 	// whether that step or one it can lead to reads the value stream s has at
 	// it, and later[s], whether a later one does; `now`, the vertices of the
 	// step.
@@ -5548,9 +5548,6 @@ protected:
 	// Which functions of the strategy values_read asks: those of one vertex,
 	// won_init, or all of them.
 	static constexpr size_t before_start = SIZE_MAX, anywhere = SIZE_MAX - 1;
-	// by vertex or one of the two above, whether they read slot (s, k), at
-	// s * (depth + 1) + k
-	std::map<size_t, std::vector<bool>> slots_read;
 	// by vertex, output and the slots without a value (left_to)
 	std::map<std::tuple<size_t, size_t, std::vector<bool>>, data_bdd::id>
 		regions_left;
@@ -5558,35 +5555,34 @@ protected:
 	// The functions of `which`.
 	std::vector<data_bdd::id> functions(size_t which) const {
 		std::vector<data_bdd::id> out;
-		auto add = [&](const std::vector<data_bdd::id>& fs) {
-			out.insert(out.end(), fs.begin(), fs.end()); };
-		if (which == before_start || which == anywhere)
-			out.push_back(won_init);
-		if (which == anywhere) {
-			for (const auto& fs : labels) add(fs);
-			for (const auto& fs : moves) add(fs);
-		} else if (which != before_start) {
-			if (which < labels.size()) add(labels[which]);
-			if (which < moves.size()) add(moves[which]);
+		if (which == before_start || which == anywhere) out.push_back(won_init);
+		for (const auto* rows : { &labels, &moves }) {
+			if (which == anywhere)
+				for (const auto& fs : *rows) out.insert(out.end(), fs.begin(), fs.end());
+			else if (which < rows->size()) {
+				const auto& fs = (*rows)[which];
+				out.insert(out.end(), fs.begin(), fs.end());
+			}
 		}
 		return out;
 	}
 
-	// The variables the functions of `which` read, each node walked once.
-	std::set<uint32_t> variables_read(size_t which) const {
-		std::set<uint32_t> out;
-		std::vector<bool> seen(bdd.nodes.size(), false);
-		std::vector<data_bdd::id> todo = functions(which);
+	// A full walk marks the table. Beside known bits a step may see only
+	// one path, so the caller marks just the nodes it visits.
+	template <typename First, typename Read>
+	void walk_variables(std::vector<data_bdd::id>& todo, First first,
+		Read read, const int* bits = nullptr) const
+	{
 		while (!todo.empty()) {
-			const data_bdd::id n = todo.back();
+			const auto n = todo.back();
 			todo.pop_back();
-			if (n <= data_bdd::T || seen[n]) continue;
-			seen[n] = true;
+			if (n <= data_bdd::T || !first(n)) continue;
 			const auto& x = bdd.nodes[n];
-			out.insert(x.var);
-			todo.push_back(x.lo), todo.push_back(x.hi);
+			const int bit = bits ? bits[x.var] : -1;
+			if (bit < 0) read(x.var);
+			if (bit <= 0) todo.push_back(x.lo);
+			if (bit) todo.push_back(x.hi);
 		}
-		return out;
 	}
 
 	// Calls say(s, k) for the slots variable `x` of the codes or of the
@@ -5652,8 +5648,23 @@ protected:
 	std::vector<bool> find_slots(size_t i) const override {
 		const size_t row = this->depth + 1;
 		std::vector<bool> read(streams.size() * row, false);
-		for (uint32_t x : variables_read(i)) slots_of(x,
-			[&](size_t s, size_t k) { read[s * row + k] = true; });
+		{
+			auto todo = functions(i);
+			std::vector<bool> seen(bdd.nodes.size());
+			walk_variables(todo, [&](auto n) {
+				if (seen[n]) return false;
+				seen[n] = true;
+				return true;
+			}, [&](uint32_t x) {
+				slots_of(x, [&](size_t s, size_t k) { read[s * row + k] = true; });
+			});
+		}
+		// A restarted view keeps a value until its last later read.
+		if (i == anywhere)
+			for (size_t s = 0; s < streams.size(); ++s)
+				for (size_t k = row - 1; k > 1; --k)
+					if (read[s * row + k]) read[s * row + k - 1] = true;
+		if (i == anywhere || i == before_start || w.sets.empty()) return read;
 		const auto fs = functions(i);
 		const std::set<data_bdd::id> all(fs.begin(), fs.end());
 		for (const auto& g : w.sets) for (auto [s, k] : g.slots) {
@@ -5698,22 +5709,11 @@ protected:
 		for (size_t s = 0; s < streams.size(); ++s) any = any || asks(s);
 		if (!any) return win;
 		const size_t row = w.depth + 1;
-		auto [at, fresh] = slots_read.try_emplace(which);
-		if (fresh) {
-			at->second.assign(streams.size() * row, false);
-			for (uint32_t x : variables_read(which)) slots_of(x,
-				[&](size_t s, size_t k) { at->second[s * row + k] = true; });
-			// a value read further back at a later step is kept until then
-			if (which == anywhere)
-				for (size_t s = 0; s < streams.size(); ++s)
-					for (size_t k = row - 1; k > 1; --k)
-						if (at->second[s * row + k])
-							at->second[s * row + k - 1] = true;
-		}
+		const auto& read = this->slots_at(which);
 		window out = win;
 		for (size_t s = 0; s < out.size(); ++s) if (asks(s))
 			for (size_t k = 0; k < out[s].size(); ++k)
-				if (!at->second[s * row + k]) out[s][k] = nullptr;
+				if (!read[s * row + k]) out[s][k] = nullptr;
 		return out;
 	}
 
@@ -6494,15 +6494,8 @@ protected:
 		std::set<uint32_t> out;
 		std::unordered_set<data_bdd::id> seen;
 		std::vector<data_bdd::id> todo{ f };
-		while (!todo.empty()) {
-			const data_bdd::id n = todo.back();
-			todo.pop_back();
-			if (n <= data_bdd::T || !seen.insert(n).second) continue;
-			const auto& x = bdd.nodes[n];
-			if (bits[x.var] < 0) out.insert(x.var);
-			if (bits[x.var] <= 0) todo.push_back(x.lo);
-			if (bits[x.var]) todo.push_back(x.hi);
-		}
+		walk_variables(todo, [&](auto n) { return seen.insert(n).second; },
+			[&](uint32_t x) { out.insert(x); }, bits.data());
 		return out;
 	}
 
@@ -6693,19 +6686,20 @@ struct code_strategy<node>::mealy_builder {
 	std::vector<bool> read0, read, later;
 	void scan_reads() {
 		std::set<data_bdd::id> seen;
-		auto scan = [&](auto& self, data_bdd::id n) -> void {
-			if (n <= data_bdd::T || !seen.insert(n).second) return;
-			const uint32_t x = bdd.nodes[n].var;
+		std::vector<data_bdd::id> todo;
+		auto mark = [&](uint32_t x) {
 			read[x] = true;
 			game.slots_of(x, [&](size_t s, size_t k) {
 				if (k) reach[s] = std::max(reach[s], k);
 				else read0[s] = true;
 			});
-			self(self, bdd.nodes[n].lo);
-			self(self, bdd.nodes[n].hi);
 		};
-		for (auto& ls : game.labels) for (auto l : ls) scan(scan, l);
-		for (auto& ms : game.moves) for (auto m : ms) scan(scan, m);
+		for (const auto* rows : { &game.labels, &game.moves })
+			for (const auto& row : *rows) for (auto f : row) {
+				todo.push_back(f);
+				game.walk_variables(todo,
+					[&](auto n) { return seen.insert(n).second; }, mark);
+			}
 		// later[x]: bit x of a modular stream, at step back k >= 1, is read at
 		// that step back or deeper
 		for (size_t s = 0; s < S; ++s)
