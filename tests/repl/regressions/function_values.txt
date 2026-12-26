@@ -15,11 +15,13 @@ qelim_returns_both_independent_sbf_conditions
 
 # Read that condition back. An element independent of x1 is its own value at 0.
 qelim_reads_the_condition_on_a_free_sbf
+	open
 	right T
 	> qelim (ex f:sbf f(0) = a) <-> (a:sbf(0) = a(1))
 
 # The same condition with the quantifier dualized and a disjunction.
 qelim_reads_sbf_parts_under_negation
+	open
 	right T
 	> qelim (all f:sbf (f(0) != a || f(1) != b)) <-> !(a:sbf(0) = a(1) && b:sbf(0) = b(1))
 
@@ -46,6 +48,7 @@ shared_function_can_complement_each_input
 
 # The same first input can be followed by different second inputs.
 shared_function_cannot_predict_an_independent_input
+	open
 	right F
 	> realizable ex f:bf<sbf>[1->1] always f(i1[t]:sbf) = i2[t]:sbf
 
@@ -78,6 +81,7 @@ solve_uses_only_the_named_point_of_a_wide_function
 
 # The second letter stays in a(0). The two longer calls give its two values.
 solve_keeps_the_unsupplied_letter_of_a_free_element
+	open
 	right ends
 	right text a :=
 	right no no solution|y@

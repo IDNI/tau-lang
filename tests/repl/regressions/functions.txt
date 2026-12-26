@@ -362,7 +362,6 @@ function_with_two_values_at_one_place
 
 # o1 = 1 and f the identity.
 self_check_of_a_quantified_function_raises_no_alarm
-	open
 	right T
 	right no contradicts itself
 	flags --ltl-self-check-steps 64
@@ -499,14 +498,13 @@ gh_keeps_the_letters_past_its_arguments
 	right T
 	> valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> (s({x64}:sbf) = {x64}:sbf && s({x3}:sbf) = {x3}:sbf)
 
-# The declaration bounds the number of arguments together, even when the
-# operator is unused. At the boundary the zero map exists.
-hemi_refuses_more_than_sixteen_arguments
-	right refused
+# An operator may have any number of arguments, and the zero map is one with each.
+hemi_exists_past_sixteen_arguments
+	right T
 	> sat ex h:hemi<sbf[9],sbf[8]> T
 
-xhemi_refuses_more_than_sixteen_arguments
-	right refused
+xhemi_exists_past_sixteen_arguments
+	right T
 	> sat ex h:xhemi<sbf[9],sbf[8]> T
 
 hemi_allows_sixteen_arguments
