@@ -105,9 +105,53 @@ trigger_goes_on_beside_an_update_of_another_output
 	right no no update was performed
 	> i0 : tau := in console
 	> a : bv[1] := out console
+	> b : bv[1] := out console
+	> c : bv[1] := out console
 	> e : bv[1] := out console
 	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> ((b[t-1*]:bv[1] = 0 && b[t-1*]:bv[1] = 1) T (c[t]:bv[1] = 1 || c[t]:bv[1] = 0)))
 	> G (e[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# o6[0] = 1 has refuted the second side (both look back). Nothing is left of it in the
+# specification that goes on, also not that it began at step 1.
+side_that_a_step_has_refuted_is_gone_after_an_update
+	right o5 1 1 0
+	right text Updated specification
+	right no \|\| always
+	> i0 : tau := in console
+	> i2 : bv[1] := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1])) || (o6[0]:bv[1] = 0 && G (o5[t]:bv[1] = 0 && o7[t+1]:bv[1] = 0)))
+	> G (o3[t]:bv[1] = 1)
+	> 1
+	> F
+	> 1
+	> F
+	> 0
+
+# o6[0] = 1 leaves the first side alone, whose rule keeps o5 at 1. The update asks
+# for 0 at one step only, and the rule gives way there.
+update_against_the_rule_of_the_side_that_a_step_has_left
+	right o5 1 1 1 0
+	right text the old rule of o5 gives way to the new one
+	right no no update was performed
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])) || (o6[0]:bv[1] = 0 && G (o5[t]:bv[1] = 0)))
+	> G ([t = 2] -> o5[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# The rule of o7 begins at step 2, also for an update that comes before it.
+update_beside_the_rule_of_a_side_that_begins_later
+	right o3 x 0 1 1 1
+	right o7 0 0 1 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (o7[t+2]:bv[1] = 1)) || (o6[0]:bv[1] = 0 && G (o7[t]:bv[1] = 0)))
+	> G (o3[t]:bv[1] = o7[t]:bv[1])
 	> F
 	> F
 	> F

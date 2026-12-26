@@ -12704,7 +12704,9 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 }
 
 // @p fm with each start that a marker keeps (pin_written_warm_ups) said by a time
-// constraint: the marker is a stream of Tau, which no text may name.
+// constraint: the marker is a stream of Tau, which no text may name. Each conjunct
+// says it for itself (asked_from_step), and one about fixed steps does not: a side of
+// a choice that a played step refutes is then false, and not a statement still to come.
 template <NodeType node>
 static tref with_starts_written(tref fm) {
 	using tau = tree<node>;
@@ -12721,10 +12723,7 @@ static tref with_starts_written(tref fm) {
 						&& !is_io_initial<node>(v))
 							start = std::max<int_t>(start,
 								get_io_var_shift<node>(v));
-			shown = tau::build_wff_always(tau::build_wff_or(
-				tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
-					tau::get_num(static_cast<size_t>(start))),
-				tau::trim2(shown)));
+			if (start > 0) shown = asked_from_step<node>(shown, start);
 		}
 		said.emplace(s, shown);
 	}
