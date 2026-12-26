@@ -759,6 +759,35 @@ add_repl_test(start_at_zero-valid_equivalence_covered
 add_repl_test(start_at_zero-sat_equivalence_open
 	"sat (G o1[t-1] = 0) <-> (G o2[t] = 0)"
 	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# Whether o1[t-1] = 1 holds at step 0 decides these on the trace with o3 = 0 and
+# o1 = 1 at every step and o2 = 1 at step 0 alone. No later step meets the
+# sometimes beside the first alternative: refused, naming the read.
+set(_first_alternative "o1[t-1] = 1 && !(o2[t] = o1[t-1])")
+foreach(_other fixed always)
+	set(_or_fixed "o3[0] = 1")
+	set(_or_always "(always o3[t] = 1)")
+	add_repl_test(start_at_zero-sometimes_of_step_0_beside_${_other}
+		"sat ((always (${_first_alternative})) || ${_or_${_other}}) && (sometimes o2[t] = 1)"
+		"the read o1\\[t-1\\] at step 0 is a read before step 0"
+		FAIL_REGEX "${_zero_verdict}")
+endforeach()
+add_repl_test(start_at_zero-sometimes_of_step_0_valid
+	"valid ((always (${_first_alternative})) || o3[0] = 1) -> !(sometimes o2[t] = 1)"
+	"the read o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}")
+# With the read guarded, that trace has o2[0] = 1; and without it there is none.
+set(_guarded_alternative
+	"((always ([t > 0] -> ${_first_alternative})) || o3[0] = 1) && !(o3[0] = 1)")
+add_repl_test(start_at_zero-sometimes_of_step_0_guarded
+	"sat ${_guarded_alternative} && (sometimes o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|before step 0|not decided|rror")
+add_repl_test(start_at_zero-sometimes_of_step_0_guarded_control
+	"sat ${_guarded_alternative} && (sometimes o2[t] = 1) && !(o2[0] = 1)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|before step 0|not decided|rror")
+# An open read that no trace asks for changes nothing: o3 is 1 wherever it stands.
+add_repl_test(start_at_zero-sometimes_of_step_0_read_drops_out
+	"sat ((always (o3[t] = 1 && (o1[t-1] = 1 || o3[t] = 1))) || o3[0] = 1) && (sometimes o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|before step 0|not decided|rror")
 # On every trace, whatever o1[t-2] = o1[t-2] says at steps 0 and 1, o2 is 1 at every
 # step or the left side fails (README "Lookback initialization").
 add_repl_test(start_at_zero-realizable_implication

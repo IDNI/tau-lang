@@ -4662,13 +4662,20 @@ struct open_read_bounds {
 		const fixpoint_trace_scope no_trace(false);
 		const inner_question_scope quiet;
 		definitions_scope<node> session;
-		auto same = [&](tref lo, tref hi) {
+		auto same = [&](tref lo, tref hi) -> result<bool> {
+			result<bool> r;
 			tref either;
 			{
 				use_hooks_guard<node> hooks_off(false);
 				either = tau::build_wff_or(main(lo), tau::build_wff_neg(main(hi)));
 				if (fm != main(fm))
 					either = rewriter::replace<node>(fm, main(fm), either);
+				// lo and hi start at step 0, but one clause asks both: it
+				// would ask a statement of either that looks back nowhere
+				// from the deepest read of the other on
+				const validity_asked_scope asked;
+				const start_reads_at_zero_scope zero;
+				TAU_TRY(either, shift_forward_references<node>(either));
 			}
 			return api<node>::valid(either, true);
 		};

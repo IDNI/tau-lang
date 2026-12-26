@@ -1875,6 +1875,10 @@ private:
 	/// Handles both spec nodes (via tau_lang::get_nso_rr) and bare
 	/// wff/bf nodes (via resolve_io_vars).
 	static result<rr<node>> get_nso_rr(tref expr);
+	/// get_interpreter() of a formula, also for a start already prepared.
+	template <NodeType N>
+	friend result<interpreter<N>> interpreter_from_formula(tref,
+		const interpreter_options&, bool);
 	/// The tail of both step() overloads: writes the outputs of
 	/// @p stepped, returns the ones write() writes and runs the update the
 	/// step carries. @p goes_on tells whether the run continues on its own.
