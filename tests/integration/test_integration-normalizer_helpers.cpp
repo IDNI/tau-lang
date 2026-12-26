@@ -396,6 +396,18 @@ TEST_SUITE("push_negation_one_in double negation") {
 		CHECK( tau::get(res) == tau::get(inner) );
 	}
 
+	// Where atoms are not fused, one `!` of three stays in front of its atom.
+	TEST_CASE("three negations of an atom leave one") {
+		tref atom = parse_wff_or_fail("x = 0");
+		use_hooks_guard<node_t> hooks_off(false);
+		auto negated = [](tref f) {
+			return tau::get(tau::wff, tau::get(tau::wff_neg, f)); };
+		tref once = negated(atom);
+		tref res = push_negation_one_in<node_t, true, false>(
+			negated(negated(once)));
+		CHECK( tau::get(res) == tau::get(once) );
+	}
+
 	TEST_CASE("single negation of an atom is left alone (control)") {
 		tref neg = parse_wff_or_fail("!(x = 0)");
 		CHECK( push_negation_one_in<node_t>(neg) != nullptr );

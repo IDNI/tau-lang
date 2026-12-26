@@ -49,8 +49,8 @@ tref push_negation_one_in(tref fm) {
 			// pre_order callers never revisit the returned node, so
 			// A is rewritten here too: `!!!B` must become the dual
 			// of `!B`, not stay `!B`.
-			case tau::wff_neg: return push_negation_one_in<node, true>(
-						ct[0].first());
+			case tau::wff_neg: return push_negation_one_in<node, true,
+						fuse_atoms>(ct[0].first());
 			case tau::wff_and: return tau::build_wff_or(
 						tau::build_wff_neg(ct[0].first()),
 						tau::build_wff_neg(ct[0].second()));
