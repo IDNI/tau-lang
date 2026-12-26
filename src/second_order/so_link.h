@@ -63,9 +63,17 @@
  *                     which is its value at its own letters,
  *                     f({x1}:sbf, .., {xk}:sbf).
  *
+ *   d(f:bf<sbf>[1->1]) := ...
+ *                     a parameter with a type of functions is a function in
+ *                     the body. A call gives a function by its name, and the
+ *                     node `ref_arg` around it, in the head and in the call,
+ *                     holds in its data which functions these are
+ *                     (function_kind), 0 around an element. So a call with
+ *                     another kind of argument matches no definition.
+ *
  * After inference a function chosen across time becomes its coefficients at
- * the same quantifier. Function streams and functions passed to definitions
- * are refused.
+ * the same quantifier, unless a call still takes it. Function streams are
+ * refused.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
@@ -93,6 +101,11 @@ inline constexpr const char* apply_value = "@at";
 /// that f is asked for, also when the formula simplifies to one without f. The
 /// name goes on with the one of its applications (open_functions).
 inline constexpr const char* asked_prefix = "@asked";
+
+/// The data of the `ref_arg` around a function of @p k arguments, whose
+/// coefficients are 0 and 1 when @p bits. A function whose arguments are functions
+/// counts all the arguments of its applications.
+inline constexpr size_t function_kind(size_t k, bool bits) { return 2 * k + bits; }
 
 inline bool is_application_name(const std::string& s) {
 	return s == apply_bf || s == apply_sbf || s == apply_letters
@@ -162,9 +175,19 @@ std::string function_error(tref n);
 template <NodeType node>
 tref application_of(tref n, tref v);
 
+/// The first `ref_arg` in @p n around a function, around @p v when that is given,
+/// or nullptr. The call awaits its definition, and only then is the function known
+/// by its applications: no pass may choose it before.
+template <NodeType node>
+tref given_function(tref n, tref v = nullptr);
+
+/// Is the variable @p v a function in @p n, applied there or given to a call?
+template <NodeType node>
+bool is_function_in(tref n, tref v);
+
 /// The type of the function that a quantifier binds as @p v over @p body, as it
-/// is written: `bf<sbf>[2->1]`, `sbf[1]`. "" when v is not applied in body. The tree
-/// keeps the type of the algebra only, and the applications the rest.
+/// is written: `bf<sbf>[2->1]`, `sbf[1]`. "" when v is no function in body. The tree
+/// keeps the type of the algebra only, and the applications and calls the rest.
 template <NodeType node>
 std::string function_type(tref v, tref body);
 

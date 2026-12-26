@@ -238,8 +238,26 @@ tree, and its values listed as elements would be the constant functions only. Fo
 or 1. This condition restricts the witnesses of `ex` and the instances of
 `all`. An applied `sbf` already denotes a single element.
 
-Functions require Boolean algebras. Streams of functions and passing a
-function to a definition are unsupported.
+Functions require Boolean algebras. Streams of functions are unsupported.
+
+**The argument of a call says what kind of function it is.** A parameter is a
+function when its head writes a type of functions. Its variable has the type of the
+algebra, as everywhere, and the node `ref_arg` around it holds the number of
+arguments and whether the coefficients are 0 and 1 (`function_kind`), in the head and
+in every call. The expansion compares these nodes, so a call with another kind of
+argument matches no definition: it is refused and never read some other way. The
+linker finds most of these calls first and says what to write. A parameter without a
+type is an element, also when the body applies it, since `a(0)` has a meaning for an
+`sbf` element (below). The alternative was to let the calls decide, and then one
+call could change what a definition says for another.
+
+A term, as in `d(f | g)`, is refused: only a name can stand where the body applies its
+parameter, and `ex h (h = f | g && d(h))` says the same. A function with several
+values needs nothing of its own, since `src/adt` makes it several parameters.
+
+Until the call is written out nobody knows how the function is used. So
+`expand_functions` leaves its quantifier, `anti_prenex` leaves the whole formula, and
+the readings of a call at 0 and 1 leave it alone (`given_function`).
 
 **A function with several values is several functions.** `f:bf<B>[n->k]` is a tuple
 of k functions `f.r1`, ..., `f.rk`. `src/adt` takes it apart with all other tuples,
@@ -333,8 +351,10 @@ function nothing is written twice, and they leave one by one.
   the translation does not read (arithmetic, a cast, a call); such a block is left
   to `expand_functions`, which writes the coefficients into the tree and is exact
   in any context.
-- A function variable inside an application is no element: a pass that puts 0 and 1
-  for the free variables of a term has to leave it out (`application_of`).
+- A function variable inside an application, or given to a call, is no element: a
+  pass that puts 0 and 1 for the free variables of a term has to leave it out
+  (`is_function_in`).
+- A pass that builds the argument of a call anew keeps the data of its `ref_arg`.
 - Functions are recognized after declared types are resolved and before types are
   inferred. What a name means is settled by the quantifier that binds it: a call of a
   bound name is an application or an error, never a call of a definition.

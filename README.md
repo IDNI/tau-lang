@@ -3710,10 +3710,34 @@ realizable ex f:bf<sbf>[1->2] always f(i1[t]:sbf) = (o1[t]:sbf, i2[t]:sbf)
 The first is `T`: the outputs can copy the inputs. The second is `F`, since no
 function of the first input gives the second.
 
+### A function given to a definition
+
+A parameter of a definition can be a function. The head writes its type, and a call
+gives a function by its name:
+
+```
+thrice(f:bf<sbf>[1->1]) := all x f(f(f(x))) = f(x).
+inverse(f:bf<sbf>[1->1], g:bf<sbf>[1->1]) := all x (g(f(x)) = x && f(g(x)) = x).
+```
+
+A call means the body with the given functions in place of the parameters:
+
+| Command | Answer |
+|---|---|
+| `valid all g:bf<sbf>[1->1] thrice(g)` | `T` |
+| `sat ex g:bf<sbf>[1->1] (inverse(g, g) && g(0) = 1)` | `T` |
+| `sat all f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] inverse(f, g)` | `F` |
+
+A parameter without a type of functions is an element. A call with a function of
+another type, or with an element where a function is taken, is refused. A term is
+given a name first: for `thrice(f | g)` write
+`ex h:bf<sbf>[1->1] (h = f | g && thrice(h))`. A definition can take a
+[transformation](#transformations) in the same way.
+
 ### What is not supported
 
 The arguments and results must belong to a Boolean algebra. Tau refuses
-streams whose values are functions and functions passed to definitions. It refuses
+streams and definitions whose values are functions. It refuses
 operations between tuples too, such as `f(x) & g(x)` for transformations f and g:
 only `=` and `!=` take tuples.
 

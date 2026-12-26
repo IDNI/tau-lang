@@ -1203,10 +1203,150 @@ stream_of_transformations
 	right text a stream of functions is not supported yet
 	> i : bf<sbf>[1->2] := in console
 
+# The value at 0 is one pair, so it cannot be another pair as well.
 definition_over_a_transformation
-	right refused
-	right text a definition or a member of a tuple over functions is not supported
+	right F
 	> g(f:bf<sbf>[1->2]) := f(0) = (0, 1)
+	> sat ex h:bf<sbf>[1->2] (g(h) && h(0) = (1, 1))
+
+definition_over_a_transformation_has_a_witness
+	right T
+	> g(f:bf<sbf>[1->2]) := f(0) = (0, 1)
+	> sat ex h:bf<sbf>[1->2] (g(h) && h(1) = (1, 1))
+
+definition_whose_value_is_a_function
+	right refused
+	right text the value of a definition or a member of a tuple over functions is not supported
+	> g(x:sbf):bf<sbf>[1->1] := x
+
+# A definition that takes a function means its body with the function in its place.
+function_given_to_a_definition
+	right F
+	> d(f:bf<sbf>[1->1]) := all x f(x) = 0
+	> sat ex g:bf<sbf>[1->1] (d(g) && g(1) = 1)
+
+function_given_to_a_definition_has_a_witness
+	right T
+	> d(f:bf<sbf>[1->1]) := all x f(x) = 0
+	> sat ex g:bf<sbf>[1->1] d(g)
+
+# At each point a function of one argument is 0, 1, x or x', and each of them is its
+# own third power.
+function_given_to_a_recurrence
+	right T
+	> it[0](f:bf<sbf>[1->1], x:sbf) := x
+	> it[n](f:bf<sbf>[1->1], x:sbf) := f(it[n-1](f, x))
+	> valid all g:bf<sbf>[1->1] all x it[3](g, x) = it[1](g, x)
+
+# The second power of x' is x.
+function_given_to_a_recurrence_two_steps
+	right F
+	> it[0](f:bf<sbf>[1->1], x:sbf) := x
+	> it[n](f:bf<sbf>[1->1], x:sbf) := f(it[n-1](f, x))
+	> valid all g:bf<sbf>[1->1] all x it[2](g, x) = it[1](g, x)
+
+# The g of the body is not the g of the call. For the g of the call, g' differs at 0.
+function_given_to_a_definition_avoids_capture
+	right T
+	> other(f:bf<sbf>[1->1]) := ex g:bf<sbf>[1->1] f(0) != g(0)
+	> valid all g:bf<sbf>[1->1] other(g)
+
+# e hands its parameter on, and names it otherwise.
+parameter_given_to_another_definition
+	right T
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> e(x:sbf, h:bf<sbf>[1->1]) := d(h) && h(1) = x
+	> valid all g:bf<sbf>[1->1] all y:sbf (e(y, g) <-> (g(0) = 1 && g(1) = y))
+
+# 0 is below 1, and 1 is not below 0.
+two_functions_given_to_a_definition_in_their_order
+	right F
+	> below(f:bf<sbf>[1->1], g:bf<sbf>[1->1]) := f <= g
+	> valid all f, g:bf<sbf>[1->1] (below(f, g) -> below(g, f))
+
+# Over bv[1] a constant function has f(0) = f(1), and x' has not.
+function_over_two_elements_given_to_a_definition
+	right T
+	> moves(f:bf<bv[1]>[1->1]) := f(0) != f(1)
+	> sat ex g:bf<bv[1]>[1->1] moves(g)
+
+every_function_over_two_elements_given_to_a_definition
+	right F
+	> moves(f:bf<bv[1]>[1->1]) := f(0) != f(1)
+	> sat all g:bf<bv[1]>[1->1] moves(g)
+
+# The coefficients of a parameter of type sbf[1] are 0 and 1.
+function_with_bits_given_to_a_definition
+	right T
+	> d(f:sbf[1]) := f(0) = 0 || f(0) = 1
+	> valid all g:sbf[1] d(g)
+
+function_with_other_coefficients_given_to_a_definition
+	right refused
+	right text g is a function of type bf\[1->1\], but d takes a function of type sbf\[1\]
+	> d(f:sbf[1]) := f(0) = 1
+	> sat ex g:bf<sbf>[1->1] d(g)
+
+function_of_two_arguments_given_where_one_is_taken
+	right refused
+	right text g is a function of type bf\[2->1\], but d takes a function of type bf\[1->1\]
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex g:bf<sbf>[2->1] d(g)
+
+element_given_where_a_function_is_taken
+	right refused
+	right text x is an element, given where a definition takes a function
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex x:sbf d(x)
+
+term_given_where_a_function_is_taken
+	right refused
+	right text d takes a function of type bf\[1->1\] there, which is given by its name
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex f, g:bf<sbf>[1->1] d(f | g)
+
+function_given_where_an_element_is_taken
+	right refused
+	right text the function f stands where an element does: p takes a function where its head writes the type
+	> p(x:sbf) := x = 0
+	> sat ex f:bf<sbf>[1->1] p(f)
+
+# The later definition of one name and number of arguments takes the place of the first.
+definition_over_a_function_replaces_one_over_an_element
+	right F
+	> d(x:sbf) := x = 0
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex g:bf<sbf>[1->1] (d(g) && g(0) = 0)
+
+# What is printed gives the definition back: with d(f:sbf) f would be an element.
+definition_over_a_function_prints_its_type
+	right ends
+	right text d\(f:bf<sbf>\[1->1\]\) := f\(0\)
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> defs
+
+call_without_a_definition_prints_the_type_of_its_function
+	right ends
+	right text %1: d\(g:bf<sbf>\[1->1\]\)
+	> n d(g:bf<sbf>[1->1])
+
+# f(0) = 1 and f(1) = 0 leave f(x) = x'.
+free_function_given_to_a_definition_is_solved_for
+	right ends
+	right text g\(x1\) := x1'
+	> one(f:bf<sbf>[1->1]) := f(0) = 1 && f(1) = 0
+	> solve one(g:bf<sbf>[1->1])
+
+# With f(0) = f(1) = 1 the function is 1 everywhere, whatever o1 is.
+function_for_all_steps_applied_and_given_to_a_definition
+	right F
+	> zero_at(f:bf<sbf>[1->1], x:sbf) := f(x) = 0
+	> sat ex f:bf<sbf>[1->1] always (zero_at(f, o1[t]) && f(0) = 1 && f(1) = 1)
+
+function_for_all_steps_given_to_a_definition
+	right T
+	> zero_at(f:bf<sbf>[1->1], x:sbf) := f(x) = 0
+	> sat ex f:bf<sbf>[1->1] always (zero_at(f, o1[t]) && f(1) = 1)
 
 # At (1,0), x forces g(1), then h(0), then y.
 horn_chain_forces_the_missing_bit

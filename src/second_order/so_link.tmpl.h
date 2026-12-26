@@ -162,18 +162,41 @@ tref find_application(tref n, Matches matches) {
 	});
 }
 
-/// Before inference only the binder has its annotation.
-template <NodeType node>
-tref application_by_name(tref n, tref v) {
-	using tau = tree<node>;
-	return find_application<node>(n, [v](tref f) {
-		return tau::get(f).has_child() && tau::get(v).has_child()
-			&& tau::subtree_equals(tau::get(f).first(), tau::get(v).first()); });
-}
-
 /// The first argument of an application is the function itself.
 template <NodeType node>
 size_t application_arity(tref a) { return tree<node>::get(a)[1].children_size() - 1; }
+
+/// The variable that is the argument @p a of a call, a `ref_arg`, or nullptr.
+template <NodeType node>
+tref argument_variable(tref a) {
+	using tau = tree<node>;
+	const auto& t = tau::get(a);
+	return t.child_is(tau::bf) && t[0].child_is(tau::variable)
+		? t[0].first() : nullptr;
+}
+
+/// How a function is used: the name of its applications and their arity.
+struct function_use { std::string apply; size_t arity = 0; };
+
+/// The first use of the function @p v in @p n. Before inference only the binder
+/// has its annotation, so the names are compared.
+template <NodeType node>
+std::optional<function_use> use_by_name(tref n, tref v) {
+	using tau = tree<node>;
+	auto is_v = [v](tref f) {
+		return f && tau::get(f).has_child() && tau::get(v).has_child()
+			&& tau::subtree_equals(tau::get(f).first(), tau::get(v).first()); };
+	tref use = tau::get(n).find_top([&](tref x) {
+		return is_application<node>(x) ? is_v(applied_variable<node>(x))
+			: t.is(tau::ref_arg) && t.value.data
+				&& is_v(argument_variable<node>(x)); });
+	if (!use) return {};
+	const auto& t = tau::get(use);
+	if (!t.is(tau::ref_arg)) return function_use{ t[0].get_string(),
+		application_arity<node>(use) };
+	return function_use{ t.value.data & 1 ? apply_sbf : apply_bf,
+		static_cast<size_t>(t.value.data / 2) };
+}
 
 } // namespace detail
 
@@ -184,15 +207,26 @@ tref application_of(tref n, tref v) {
 }
 
 template <NodeType node>
+tref given_function(tref n, tref v) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([v](tref x) {
+		const auto& t = tau::get(x);
+		if (!t.is(tau::ref_arg) || !t.value.data) return false;
+		tref f = v ? detail::argument_variable<node>(x) : nullptr;
+		return !v || (f && tau::subtree_equals(f, v)); });
+}
+
+template <NodeType node>
+bool is_function_in(tref n, tref v) {
+	return application_of<node>(n, v) || given_function<node>(n, v);
+}
+
+template <NodeType node>
 std::string function_type(tref v, tref body) {
 	using tau = tree<node>;
-	tref a = is_application<node>(body) ? body
-		: detail::application_by_name<node>(body, v);
-	if (!a) return "";
-	const std::string& kind = tau::get(a)[0].get_string();
-	if (kind == apply_letters) return "sbf";
-	const size_t k = detail::application_arity<node>(a);
-	if (kind == apply_sbf) return "sbf[" + std::to_string(k) + "]";
+	const auto use = detail::use_by_name<node>(body, v);
+	if (!use || use->apply == apply_letters) return use ? "sbf" : "";
+	if (use->apply == apply_sbf) return "sbf[" + std::to_string(use->arity) + "]";
 	std::string base;
 	for (tref c : tau::get(v).children())
 		if (tau::get(c).is(tau::typed)) base = TAU_TO_STR(c);
@@ -201,7 +235,7 @@ std::string function_type(tref v, tref body) {
 		if (tref t = ba_types<node>::type_tree_or_null(type))
 			base = TAU_TO_STR(t);
 	while (!base.empty() && (base[0] == ':' || base[0] == ' ')) base.erase(0, 1);
-	return "bf" + (base.empty() ? "" : "<" + base + ">") + function_arity(k);
+	return "bf" + (base.empty() ? "" : "<" + base + ">") + function_arity(use->arity);
 }
 
 namespace detail {
@@ -243,8 +277,8 @@ std::string unknown_algebra(tref v, tref n) {
 	const auto& t = tau::get(v);
 	const std::string f = t.has_child() && t[0].is(tau::var_name)
 		? t[0].get_string() : t.to_str();
-	tref a = n ? detail::application_by_name<node>(n, v) : nullptr;
-	const size_t k = a ? detail::application_arity<node>(a) : 1;
+	const auto use = n ? detail::use_by_name<node>(n, v) : std::nullopt;
+	const size_t k = use ? use->arity : 1;
 	// the type after the call can be written for any number of arguments, and
 	// where no quantifier binds f
 	std::string xs = "x1";
@@ -382,7 +416,12 @@ struct linker : function_syntax<node> {
 	size_t arguments = 0, next_asked = std::numeric_limits<size_t>::max();
 	std::vector<asked_name>* asks = nullptr;
 	tref option = nullptr;                   // the type that its option names
-	std::set<std::string> defined; // the names that have a definition here
+	/// What the definitions here take, by name and number of arguments: the kind
+	/// of each argument that is a function (function_kind), else 0.
+	using definitions_t = std::map<std::string, std::map<size_t, std::vector<size_t>>>;
+	/// A function whose number of arguments only the body of the definition says.
+	static constexpr size_t some_function = 1;
+	definitions_t defined;
 
 	void fail(const std::string& what) { if (!error) error = what; }
 
@@ -944,8 +983,8 @@ struct linker : function_syntax<node> {
 			if (e->dims != d) {
 				fail(d.empty() ? "the function " + name + " stands where an "
 						"element does. A function is applied, as in " + name
-						+ "(0), or compared with a function; it cannot be "
-						"passed to a definition yet"
+						+ "(0), compared with a function, or given to a "
+						"definition that takes one"
 					: name + " is of type " + shape(e->dims) + ", not " + shape(d));
 				return t;
 			}
@@ -956,7 +995,8 @@ struct linker : function_syntax<node> {
 		if (d.empty()) return t;
 		// compared with a function: a name without a type is one as well
 		if (name.empty() || annotation(v) || (e && (e->element || e->letters))) {
-			fail(text(v) + " is an element, compared with a function of type "
+			fail(text(v) + " is an element, " + (z.empty() ? "given where a "
+				"definition takes" : "compared with") + " a function of type "
 				+ shape(d));
 			return t;
 		}
@@ -964,6 +1004,110 @@ struct linker : function_syntax<node> {
 		else if (defined.contains(name)) fail(has_definition(name));
 		else if (asks) infer(ask(name, nullptr).binder, d);
 		return t;
+	}
+
+	// --- definitions --------------------------------------------------------------
+
+	static size_t kind_of(const entry& e) {
+		return function_kind(points(e.dims), e.bits); }
+	static std::string type_of_kind(size_t kind) {
+		return kind & 1 ? "sbf[" + std::to_string(kind / 2) + "]"
+			: shape({ kind / 2 });
+	}
+	static std::string kind_text(size_t kind) {
+		return kind == some_function ? "a function"
+			: "a function of type " + type_of_kind(kind);
+	}
+	/// The definition with the head @p head is known from here on.
+	void define(tref head) {
+		tref ref = tau::get(head).find_top(is<node, tau::ref>);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) return;
+		std::vector<size_t> kinds;
+		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::ref_args))
+			for (tref a : tau::get(c).children()) kinds.push_back(taken_by(a));
+		const size_t n = kinds.size();
+		defined[tau::get(ref)[0].get_string()][n] = std::move(kinds);
+	}
+	/// The kind of the parameter @p a of a head, linked or as it is written.
+	size_t taken_by(tref a) {
+		if (const size_t kind = tau::get(a).value.data) return kind;
+		tref v = argument_variable<node>(a), base = nullptr;
+		tref type = v ? annotation(v) : nullptr;
+		if (!type || !is_function_type(type)) return 0;
+		dims_t dims;
+		bool bits = false;
+		read_bf(type, dims, base, bits);
+		return std::ranges::contains(dims, size_t(0)) ? some_function
+			: function_kind(points(dims), bits);
+	}
+	/// The head @p n of a definition with the body @p body, whose parameters come
+	/// into scope. One with a type of functions is a function, any other an element.
+	tref parameters(tref n, tref& body) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::type)) return rec(n); // of the value, which is an element
+		tref v = t.is(tau::ref_arg) ? argument_variable<node>(n) : nullptr;
+		entry e{ .name = v ? name_of(v) : "" };
+		if (e.name.empty()) return t.has_child() ? map_children<node>(n,
+			[&](tref c) { return parameters(c, body); }) : n;
+		// A call alone on the right of := has no term wrapper yet.
+		const auto* called = function_call_name<node>(body);
+		if (called && *called == e.name)
+			body = tau::get(tau::bf, tau::get(tau::bf_ref, body));
+		tref type = annotation(v);
+		e.binder = ++binders;
+		e.element = !type || !is_function_type(type);
+		v = enter(v, body, e);
+		scope.push_back(e);
+		return e.element ? n : tau::get(t.value.replace_data(kind_of(e)),
+			tau::get(tau::bf, v));
+	}
+	/// The call @p n of a definition.
+	tref call(tref n) {
+		const auto& t = tau::get(n);
+		const std::string name = t[0].get_string();
+		return map_children<node>(n, [&](tref c) {
+			const auto& args = tau::get(c);
+			if (!args.is(tau::ref_args)) return rec(c);
+			std::optional<std::vector<size_t>> takes;
+			if (auto d = defined.find(name); d != defined.end())
+				if (auto k = d->second.find(args.children_size());
+					k != d->second.end()) takes = k->second;
+			size_t i = 0;
+			return map_children<node>(c, [&](tref a) {
+				return argument(a, name, takes
+					? std::optional<size_t>((*takes)[i++]) : std::nullopt);
+			});
+		});
+	}
+	/// The argument @p a of a call of @p called, which takes one of the kind
+	/// @p takes there when it is known.
+	tref argument(tref a, const std::string& called, std::optional<size_t> takes) {
+		const auto& t = tau::get(a);
+		if (t.value.data) return a; // linked before
+		tref v = argument_variable<node>(a);
+		const std::string name = v ? name_of(v) : "";
+		const entry* e = name.empty() ? nullptr : lookup(name);
+		if (e && !e->dims.empty() && !e->letters && !e->open) {
+			if (tref type = annotation(v)) check_use(*e, type);
+			const size_t kind = kind_of(*e);
+			if (takes && *takes != kind && *takes != some_function)
+				fail(*takes ? name + " is " + kind_text(kind) + ", but "
+						+ called + " takes " + kind_text(*takes) + " there"
+					: "the function " + name + " stands where an element "
+						"does: " + called + " takes a function where its "
+						"head writes the type, as in " + called + "(" + name
+						+ ":" + type_of_kind(kind) + ") := ...");
+			return tau::get(t.value.replace_data(kind), function_term(*e));
+		}
+		if (!takes || !*takes) return rec(a);
+		if (name.empty()) fail(called + " takes " + kind_text(*takes) + " there, "
+			"which is given by its name: write ex h (h = " + text(t.first())
+			+ " && " + called + "(h)), with the type of h");
+		else if (*takes & 1) fail(called + " takes " + kind_text(*takes)
+			+ " there: write the type of " + name + " where it is bound");
+		// without a type the name is a function of this kind
+		else variable_at(t.first(), v, { *takes / 2 }, {});
+		return a;
 	}
 
 	// --- formulas ---------------------------------------------------------------------
@@ -1009,6 +1153,8 @@ struct linker : function_syntax<node> {
 			return rebuilt(n, { v, body });
 		}
 		auto child = [this](tref c) { return rec(c); };
+		if (t.is(tau::ref) && t.child_is(tau::sym)
+			&& !t[0].get_string().starts_with('@')) return call(n);
 		if (t.is(tau::application)) {
 			// A stored application is linked already. Its arguments may
 			// still hold calls that solve reads as functions.
@@ -1020,12 +1166,8 @@ struct linker : function_syntax<node> {
 			// A command knows the definitions that stand before it.
 			return map_children<node>(n, [&](tref c) {
 				tref r = rec(c);
-				const auto& command = tau::get(c);
-				if (command.find_top(is<node, tau::reset_cmd>)) defined.clear();
-				else if (tref d = command.find_top(is<node, tau::def_rr_cmd>); d)
-					if (tref rel = tau::get(d).find_top(
-						is<node, tau::rec_relation>); rel)
-							define(tau::get(rel).first());
+				if (tau::get(c).find_top(is<node, tau::reset_cmd>))
+					defined.clear();
 				return r;
 			});
 		}
@@ -1039,24 +1181,10 @@ struct linker : function_syntax<node> {
 		}
 		if (t.is(tau::rec_relation)) {
 			const size_t outside = scope.size();
-			tref head = tau::get(t.first()).find_top(is<node, tau::ref>);
+			define(t.first()); // the body can call it
 			tref body = t.second();
-			// A call alone on the right of := has no term wrapper yet.
-			const auto* called = function_call_name<node>(body);
-			if (head) for (tref a : call_arguments<node>(head))
-				if (tau::get(a).child_is(tau::variable)) {
-					tref v = tau::get(a).first();
-					if (name_of(v).empty()) continue;
-					if (called && *called == name_of(v)) {
-						body = tau::get(tau::bf, tau::get(tau::bf_ref, body));
-						called = nullptr;
-					}
-					enter_element(v, body);
-				}
-			// a type over functions in the head is refused
-			for (tref x : tau::get(t.first()).select_all(is<node, tau::type>))
-				rec(x);
-			tref r = rebuilt(n, { t.first(), rec(body) });
+			tref head = parameters(t.first(), body);
+			tref r = rebuilt(n, { head, rec(body) });
 			scope.resize(outside);
 			return r;
 		}
@@ -1072,18 +1200,12 @@ struct linker : function_syntax<node> {
 		// `type F = bf<sbf>[1->1]` names a type of functions
 		if (t.is(tau::type_def) && !t.find_top(is<node, tau::tuple>)) return n;
 		if (t.is(tau::type) && t.get_string() == "bf") fail("the type "
-			+ type_text(n) + " is for the functions of ex and all: a stream, a "
-			"definition or a member of a tuple over functions is not supported "
-			"yet");
+			+ type_text(n) + " is for the functions of ex and all and the "
+			"parameters of a definition: a stream, the value of a definition or "
+			"a member of a tuple over functions is not supported yet");
 		return t.has_child() ? map_children<node>(n, child) : n;
 	}
 
-	/// The definition with the head @p head is known from here on.
-	void define(tref head) {
-		tref ref = tau::get(head).find_top(is<node, tau::ref>);
-		if (ref && tau::get(ref).child_is(tau::sym))
-			defined.insert(tau::get(ref)[0].get_string());
-	}
 	static std::string has_definition(const std::string& name) {
 		return name + " has a definition, so it is called, as in " + name
 			+ "(0). Give the free function another name";
@@ -1245,12 +1367,16 @@ result<tref> link_functions(tref n, bool asked,
 	using tau = tree<node>;
 	using linker = detail::linker<node>;
 	result<tref> r;
-	if (!n || !linker::concerns(n, asked)) return r.with_value(n);
+	// a name without a type can be one that a definition takes as a function
+	auto takes_function = [](const htref& h) {
+		return given_function<node>(h->get()) != nullptr; };
+	if (!n || !(linker::concerns(n, asked) || (heads
+		&& std::ranges::any_of(*heads, takes_function)))) return r.with_value(n);
 	asked = asked && tau::get(n).is(tau::wff);
 	linker l;
 	if (heads)
 		for (const htref& h : *heads) l.define(h->get());
-	const std::set<std::string> defined = l.defined;
+	const auto defined = l.defined;
 	tref out = n;
 	// a name without a type can turn out to be a function by an atom, which
 	// then says the same of another name: read again until nothing is new

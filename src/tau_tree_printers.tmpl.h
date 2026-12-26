@@ -1264,7 +1264,8 @@ struct printer : tau_parser_nonterminals {
 		const bool types = pretty_printer_read_back_types || pretty_printer_all_types;
 		auto collect = [&](tref n) {
 			const auto& t = get(n);
-			if (t.is(application)) has_functions = true;
+			if (t.is(application) || (t.is(ref_arg) && t.value.data))
+				has_functions = true;
 			if (types && !off_text && rule_mark(t)) off_text = true;
 			if (const auto* nm = quant_binder(t); nm && !is_bound_var_name(*nm)
 				&& !is_readable_var_name(*nm, pretty_printer_charvar))
@@ -1646,9 +1647,10 @@ struct printer : tau_parser_nonterminals {
 		return false;
 	}
 
-	// The function of the application being entered: its node has the type of
-	// the algebra, which is not the function's, and its binder prints its own.
-	tref applied = nullptr, application_of_name = nullptr;
+	// The function of the application or of the argument `ref_arg` being entered:
+	// its node has the type of the algebra, which is not the function's, and its
+	// binder prints its own.
+	tref applied = nullptr, use_of_name = nullptr;
 	std::unordered_set<size_t> printed_functions;
 	bool needs_function_type(tref v) {
 		if (!v) return false;
@@ -1709,7 +1711,7 @@ struct printer : tau_parser_nonterminals {
 		pos.applied = parent && second_order::is_application<node>(parent);
 		if (pos.applied) {
 			applied = second_order::applied_variable<node>(parent);
-			application_of_name = parent;
+			use_of_name = parent;
 			++in_application;
 		} else out("(");
 		pos.step = parent && get(parent).child_is(sym)
@@ -2139,10 +2141,9 @@ struct printer : tau_parser_nonterminals {
 	void write_variable_type(tref ref, tref parent, size_t pnt, const tau& t) {
 		if (ref == applied) {
 			applied = nullptr;
-			if (needs_function_type(ref)) {
+			if ((in_def_head && !in_call) || needs_function_type(ref)) {
 				printed_functions.insert(t[0].get_string_id());
-				out(":" + second_order::function_type<node>(ref,
-					application_of_name));
+				out(":" + second_order::function_type<node>(ref, use_of_name));
 			}
 			return;
 		}
@@ -2247,6 +2248,12 @@ struct printer : tau_parser_nonterminals {
 					const bool conversion = nt == bf_float_op && pos.conversion;
 					if (conversion) --in_cast;
 					out(conversion ? "))" : ")");
+				}
+				break;
+			case ref_arg:
+				if (before && t.value.data) {
+					applied = second_order::detail::argument_variable<node>(ref);
+					use_of_name = ref;
 				}
 				break;
 			case ref_args:

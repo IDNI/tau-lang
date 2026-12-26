@@ -951,6 +951,28 @@
 + sat always ex f:bf<sbf>[1->1] f(o1[t]) = 1
 = T
 
+[A function given to a definition]
+
+> thrice(f:bf<sbf>[1->1]) := all x f(f(f(x))) = f(x)
+> valid all g:bf<sbf>[1->1] thrice(g)
+= T
+
+> inverse(f:bf<sbf>[1->1], g:bf<sbf>[1->1]) := all x (g(f(x)) = x && f(g(x)) = x)
+> sat ex g:bf<sbf>[1->1] (inverse(g, g) && g(0) = 1)
+= T
+
+> inverse(f:bf<sbf>[1->1], g:bf<sbf>[1->1]) := all x (g(f(x)) = x && f(g(x)) = x)
+> sat all f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] inverse(f, g)
+= F
+
+> thrice(f:bf<sbf>[1->1]) := all x f(f(f(x))) = f(x)
++ sat all f, g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] (h = f | g && thrice(h))
+= T
+
+> thrice(f:bf<sbf>[1->1]) := all x f(f(f(x))) = f(x)
++ sat ex x:sbf thrice(x)
+~ x is an element, given where a definition takes a function of type bf[1->1]
+
 [What is not supported]
 
 + sat ex f:bf<qlt>[1->1] f(0) = 0

@@ -764,7 +764,7 @@ tref with_arguments(tref call, auto&& value) {
 		const auto& arg = tau::get(args)[k];
 		tref v = value(arg.first(), arg.get_ba_type());
 		if (!v) return nullptr;
-		values.push_back(tau::get_typed(tau::ref_arg, v, arg.get_ba_type()));
+		values.push_back(tau::get(arg.value, v));
 	}
 	subtree_map<node, tref> changes{
 		{ args, tau::get(tau::ref_args, values) }};
@@ -1075,7 +1075,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			return n;
 		const auto type = bf[0].get_ba_type();
 		const tref hole = tau::get_typed(tau::bf, capture(bf[0]), type);
-		return arg ? tau::get_typed(tau::ref_arg, hole, type) : hole;
+		return arg ? tau::get(t.value.ba_retype(type), hole) : hole;
 	};
 	auto visit = [](tref n) { return !is_io_var<node>(n); };
 	// A fex or fall of the body that binds the name of param hides param

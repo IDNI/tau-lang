@@ -925,7 +925,7 @@ result<tref> head_at_call(tref head, const std::vector<size_t>& types,
 			if (!unified) continue;
 			type = *unified;
 		}
-		params[i] = tau::get(tau::ref_arg, tau::get(tau::bf,
+		params[i] = tau::get(a.value.ba_retype(0), tau::get(tau::bf,
 			update_tref<node>(var, type)));
 	}
 	tref at = rewriter::replace<node>(ref, args, tau::get(tau::ref_args, params));

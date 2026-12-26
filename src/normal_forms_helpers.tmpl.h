@@ -18,7 +18,7 @@ namespace idni::tau_lang {
 template <NodeType node>
 bool is_boolean_in(tref n, tref v) {
 	using tau = tree<node>;
-	if (second_order::application_of<node>(n, v)) return false;
+	if (second_order::is_function_in<node>(n, v)) return false;
 	return std::ranges::none_of(tau::get(n).select_all([](tref c) {
 		return tau::get(c).is(tau::bf) && tau::get(c).child_is(tau::bf_ref);
 	}), [v](tref c) {

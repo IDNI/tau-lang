@@ -1992,16 +1992,16 @@ struct term_typer {
 	tref close_call(emit_frame& f, size_t t) {
 		const auto& it = itm(f.i);
 		const auto& r = tau::get(tau::get(it.inner).first());
-		trefs args_built;
-		for (size_t k = 0; k < it.ch.size(); ++k)
-			args_built.push_back(tau::get_typed(tau::ref_arg, f.got[k],
-				type_of(it.ch[k])));
 		trefs ch;
 		for (tref c : r.children()) {
 			const auto& ct = tau::get(c);
-			if (ct.is(tau::ref_args))
-				ch.push_back(tau::get(tau::ref_args, args_built));
-			else if (ct.is(tau::fp_fallback) && it.fallback >= 0)
+			if (ct.is(tau::ref_args)) {
+				trefs args = ct.get_children();
+				for (size_t k = 0; k < args.size(); ++k)
+					args[k] = tau::get(tau::get(args[k]).value
+						.ba_retype(type_of(it.ch[k])), f.got[k]);
+				ch.push_back(tau::get(tau::ref_args, args));
+			} else if (ct.is(tau::fp_fallback) && it.fallback >= 0)
 				ch.push_back(tau::get(tau::fp_fallback, f.got[it.ch.size()]));
 			else ch.push_back(c);
 		}

@@ -1482,8 +1482,9 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 			ci.in_loop = value(end);
 		}
 		for (tref arg : (tt(ref) | tau::ref_args || tau::ref_arg).values())
+			// a function is no argument to read at 0 and 1
 			if (tau::get(arg).children_size() == 1
-				&& tau::get(arg)[0].is(tau::bf))
+				&& tau::get(arg)[0].is(tau::bf) && !tau::get(arg).value.data)
 					ci.args.push_back(tau::get(arg).first());
 			else ci.args.push_back(nullptr);
 		arity = std::max(arity, ci.args.size());

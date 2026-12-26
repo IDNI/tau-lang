@@ -86,8 +86,10 @@ uint64_t definition_head_hash_of(tref x) {
 	// constant is a variable: only its kind is kept
 	if (n.is(tau::variable)) return 1;
 	if (n.is(tau::capture)) return 2;
+	// which functions a parameter ranges over is part of its type
+	const uint64_t data = n.is(tau::ref_arg) ? 0 : n.value.data;
 	uint64_t h = (static_cast<uint64_t>(n.value.nt) << 1)
-		^ (static_cast<uint64_t>(n.value.data) * 0x9e3779b97f4a7c15ull);
+		^ (data * 0x9e3779b97f4a7c15ull);
 	for (tref c : n.get_children()) {
 		// a type annotation is not part of the head
 		if (tau::get(c).is(tau::typed)) continue;
@@ -122,11 +124,16 @@ size_t definition_head_hash(tref head) {
  * `p(x:bv[16])` give one head. The children are untyped before their
  * parent: a wrapper takes the type of its term (tree::get), so
  * the bf and ref_arg above `x` would otherwise keep the parameter's type.
+ * A parameter that is a function is one of the type `bf<B>[n->1]` (so_link.h).
  */
 template <NodeType node>
 tref untyped_definition_head(tref head) {
 	using tau = tree<node>;
-	auto do_untype = [](tref n) { return tau::untype(n); };
+	auto do_untype = [](tref n) {
+		const auto& t = tau::get(n);
+		return tau::untype(t.is(tau::ref_arg)
+			? tau::get(tau::ref_arg, t.first()) : n);
+	};
 	return post_order<node>(head).apply_unique(do_untype);
 }
 

@@ -250,6 +250,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	std::chrono::steady_clock::duration time_limit)
 {
 	using namespace anti_prenex_detail;
+	// A function is chosen only when every call that takes it is written out.
+	if (second_order::given_function<node>(phi))
+		return result<tref>{}.with_value(phi);
 	auto binds = [](tref f) { return tree<node>::get(f).find_top(
 		is_child_quantifier<node>) != nullptr; };
 	// The phases that run again share the limit of the first.

@@ -118,7 +118,7 @@ add_repl_test(so_indep_refuse-stream_of_functions
 	"the type bf<bv.2.>.2->1. is for the functions of ex and all" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# a function given to a definition; not supported in this version: refused with a message
+# a function given to a definition whose head types no function; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_to_definition
 	"p(g) := g(0) = 1. sat ex f:bf<bv[2]>[1->1] p(f)"
 	"the function f stands where an element does" NO_TRACE TIMEOUT 60

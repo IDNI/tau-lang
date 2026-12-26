@@ -155,7 +155,7 @@ tref open_table(tref body, function_table& table, size_t& names,
 }
 
 /// The quantifiers over functions left in @p n written over the minterm
-/// coefficients of the functions.
+/// coefficients of the functions. One whose function a call still takes stays.
 template <NodeType node>
 tref expand_functions(tref n, size_t& names, bool across_time = false) {
 	using tau = tree<node>;
@@ -166,7 +166,8 @@ tref expand_functions(tref n, size_t& names, bool across_time = false) {
 		const bool ex = t[0].is(tau::wff_ex);
 		tref v = tau::trim_right_sibling(t[0].first());
 		tref body = tau::trim_right_sibling(t[0].second());
-		if (!application_of<node>(body, v)) return x;
+		if (!application_of<node>(body, v) || given_function<node>(body, v))
+			return x;
 		const size_t type = tau::get(v).get_ba_type();
 		if (across_time && (!type || type == untyped_type_id<node>()
 			|| !(pack_type_is_atomless<node>(type)

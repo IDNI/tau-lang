@@ -74,7 +74,7 @@ def build(R):
          'a stream whose values are functions',
          'the type bf<bv.2.>.2->1. is for the functions of ex and all'),
         ('function_to_definition', 'p(g) := g(0) = 1. sat ex f:bf<bv[2]>[1->1] p(f)',
-         'a function given to a definition',
+         'a function given to a definition whose head types no function',
          'the function f stands where an element does'),
     ]
     first = True
