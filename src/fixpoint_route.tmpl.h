@@ -867,6 +867,19 @@ bool can_take_long(tref q) {
 		return width && width <= 4; });
 }
 
+// The operands of a formula operator, with the direction in which the
+// whole formula changes with each one. A quantifier also has a binder.
+template <NodeType node>
+bool each_operand(const tree<node>& t, int way, auto visit) {
+	using tau = tree<node>;
+	if (!is_connective(t.value.nt) && !is_temporal_quantifier<node>(t.get())
+		&& !is<node>(t.get(), { tau::wff_parenthesis, tau::wff_once,
+			tau::wff_historically, tau::wff_all, tau::wff_ex })) return false;
+	for (size_t i = 0; i < t.children_size(); ++i)
+		visit(t.child(i), way * operand_way(t.value.nt, i));
+	return true;
+}
+
 // A number quantified over time that one value stands for. `ex n S(n)` picks n
 // once, for every step, so `ex n always A(n)` is not `always ex n A(n)`: unless
 // some value m does at each step all that any other does, A(n) -> A(m) whatever
@@ -898,23 +911,12 @@ class dominated_number {
 		else {
 			const auto& t = tau::get(n)[0];
 			trefs of;
-			switch (t.value.nt) {
-			case tau::wff_parenthesis: case tau::wff_and: case tau::wff_or:
-			case tau::wff_always: case tau::wff_sometimes:
-			case tau::wff_until: case tau::wff_release:
-			case tau::wff_weak_until: case tau::wff_once:
-			case tau::wff_historically: case tau::wff_since:
-			case tau::wff_trigger: case tau::wff_neg:
-			case tau::wff_imply: case tau::wff_rimply:
-			case tau::wff_ex: case tau::wff_all: break;
-			default: mixed_ = true; return n;
-			}
-			for (size_t i = 0; i < t.children_size(); ++i) {
-				const tref c = t.child(i);
-				const bool turned = operand_way(t.value.nt, i) < 0;
-				of.push_back(tau::get(c).is(tau::wff)
-					? each_part(c, grows != turned, by) : c);
-			}
+			// Equivalence, xor and the test of a conditional have both signs.
+			if (!operand_way(t.value.nt, 0) || !each_operand<node>(t,
+				grows ? 1 : -1, [&](tref c, int way) {
+					of.push_back(tau::get(c).is(tau::wff)
+						? each_part(c, way > 0, by) : c);
+				})) return mixed_ = true, n;
 			out = tau::get(tau::wff, tau::get(t.value, of));
 		}
 		return done_[{ n, grows }] = out;
@@ -1181,16 +1183,9 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 		if (!seen.emplace(n, way).second) return;
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return;
-		const auto& o = t[0];
-		if (!is_connective(o.value.nt) && !is<node>(o.get(), {
-			tau::wff_parenthesis,
-			tau::wff_always, tau::wff_sometimes, tau::wff_until,
-			tau::wff_release, tau::wff_weak_until, tau::wff_once,
-			tau::wff_historically, tau::wff_since, tau::wff_trigger,
-			tau::wff_all, tau::wff_ex })) return leaf(n, way);
-		for (size_t i = 0; i < o.children_size(); ++i)
-			if (tau::get(o.child(i)).is(tau::wff))
-				self(self, o.child(i), way * operand_way(o.value.nt, i));
+		if (!each_operand<node>(t[0], way, [&](tref c, int sign) {
+			if (tau::get(c).is(tau::wff)) self(self, c, sign);
+		})) leaf(n, way);
 	};
 	walk(walk, fm, 1);
 	subtree_map<node, tref> values;
@@ -1358,34 +1353,41 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	return r.with_value(std::nullopt);
 }
 
-// Whether the system chooses all that @p fm speaks of, stream by stream and from
-// step 0 on, as the question below reads it: no input, no constant chosen
-// beforehand, no call, no value of type tau, no stream of the engine's own, no
-// read before step 0 and none that a missing step makes true, and no past
-// operator, which sees the first steps.
+// The closed question allows outputs at fixed steps from zero on.
+// A game of one step also allows inputs but only at the current step.
+template <NodeType node>
+bool plain_reads(tref fm, bool one_step) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (has_past_operators<node>(fm) || has_weak_read<node>(fm)
+		|| t.find_top([&](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::ref) || is_uconst<node>(n)
+				|| (one_step && (x.is(tau::capture) || x.is(tau::constraint)))
+				|| ((x.is_ba_constant() || x.is(tau::variable))
+					&& is_spec_type<node>(x.get_ba_type())); })) return false;
+	const trefs reads = t.select_top(is_child<node, tau::io_var>);
+	for (tref v : reads) {
+		const std::string name = get_var_name<node>(v);
+		if (io_var_direction<node>(tau::trim(v)) == 0
+			|| is_ltl_guard_stream(name) || is_program_set_stream(name))
+				return false;
+		if (one_step) {
+			if (is_io_initial<node>(v) || forward_offset<node>(v) > 0
+				|| get_io_var_shift<node>(v) != 0) return false;
+		} else if (is_input_stream<node>(v) || (is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) < 0)) return false;
+	}
+	return one_step || !reads.empty();
+}
+
 template <NodeType node>
 bool of_outputs_alone(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || has_past_operators<node>(fm)
-		|| has_weak_read<node>(fm) || t.find_top([](tref n) {
-			const auto& x = tau::get(n);
-			return x.is(tau::ref) || is_uconst<node>(n)
-				|| ((x.is_ba_constant() || x.is(tau::variable))
-					&& is_spec_type<node>(x.get_ba_type())); }))
-		return false;
-	const trefs reads = t.select_top(is_child<node, tau::io_var>);
-	if (reads.empty()) return false;
-	for (tref v : reads) {
-		const std::string name = get_var_name<node>(v);
-		if (io_var_direction<node>(tau::trim(v)) == 0
-			|| is_input_stream<node>(v) || is_ltl_guard_stream(name)
-			|| is_program_set_stream(name)
-			|| (is_io_initial<node>(v)
-				&& get_io_time_point<node>(v) < 0)) return false;
-	}
-	return std::ranges::all_of(t.get_free_vars(), [](tref v) {
-		return tau::get(v).child_is(tau::io_var); });
+	return t.is(tau::wff) && plain_reads<node>(fm, false)
+		&& std::ranges::all_of(t.get_free_vars(), [](tref v) {
+			return tau::get(v).child_is(tau::io_var); });
 }
 
 // The question without time that a formula is where no `always` carries a value
@@ -1728,22 +1730,7 @@ std::optional<bool> closed_truth(tref q) {
 template <NodeType node>
 tref each_step_alone(tref fm) {
 	using tau = tree<node>;
-	if (has_past_operators<node>(fm) || has_weak_read<node>(fm)
-		|| tau::get(fm).find_top([](tref n) {
-			const auto& x = tau::get(n);
-			return x.is(tau::ref) || x.is(tau::capture)
-				|| x.is(tau::constraint) || is_uconst<node>(n)
-				|| ((x.is_ba_constant() || x.is(tau::variable))
-					&& is_spec_type<node>(x.get_ba_type())); }))
-		return nullptr;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		const std::string name = get_var_name<node>(v);
-		if (io_var_direction<node>(tau::trim(v)) == 0
-			|| is_io_initial<node>(v) || forward_offset<node>(v) > 0
-			|| get_io_var_shift<node>(v) != 0
-			|| is_ltl_guard_stream(name) || is_program_set_stream(name))
-				return nullptr;
-	}
+	if (!plain_reads<node>(fm, true)) return nullptr;
 	trefs todo{ fm }, rules;
 	while (!todo.empty()) {
 		const auto& t = tau::get(todo.back());
