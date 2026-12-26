@@ -70,11 +70,10 @@ accepted later.
 
 **A call and the definitions it reaches are typed together.** `apply_defs` and
 `apply_all_defs` use `join_registered_definitions` to put them in one specification.
-An open parameter can take a different type at each call. A free variable in the
-body keeps one type throughout the specification. With `p(x) := x = y`, calling
-`p(z:sbf)` gives `y` type `sbf`, so a second call `p(w:tau)` in the same formula
-conflicts with it. A declared `tau` parameter gives a bare zero its type even
-when the caller leaves other terms open.
+A definition alone decides the type of its parameter. Where it leaves the type
+open, the parameter is of type `tau`, as at the prompt, so a call has one meaning
+for the library and for the language. A `tau` parameter gives an argument without
+a type its own, even when the caller leaves other terms open.
 As at the prompt, `infer_ba_types` types the specification and
 `get_nso_rr` checks the calls before `nso_rr_apply` expands them.
 Decisions collect the free elements and functions of the main formula and

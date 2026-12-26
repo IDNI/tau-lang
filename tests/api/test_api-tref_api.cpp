@@ -315,7 +315,7 @@ TEST_SUITE("Tau API - tref - using definitions") {
 	// test below uses symbol names not used anywhere else in this file to
 	// avoid clashing with definitions registered by other test cases.
 	TEST_CASE_FIXTURE(api_fixture, "apply_def") {
-		auto def_r = tau_api::get_function_def("apply_def_f(x) := x + 1");
+		auto def_r = tau_api::get_function_def("apply_def_f(x) := x'");
 		REQUIRE(def_r.has_value());
 		tref def = def_r.value();
 		auto expr_r = tau_api::get_term("apply_def_f(t)", false);
@@ -330,13 +330,13 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(!tau_api::contains(applied, tau::ref));
 	}
 	TEST_CASE_FIXTURE(api_fixture, "apply_defs") {
-		auto f_r = tau_api::get_function_def("apply_defs_f(x) := x + 1");
-		auto g_r = tau_api::get_function_def("apply_defs_g(x) := x'");
+		auto f_r = tau_api::get_function_def("apply_defs_f(x) := x'");
+		auto g_r = tau_api::get_function_def("apply_defs_g(x) := x");
 		REQUIRE(f_r.has_value());
 		REQUIRE(g_r.has_value());
 		tref f = f_r.value(), g = g_r.value();
 		auto expr_r = tau_api::get_term(
-			"apply_defs_f(t) + apply_defs_g(t)", false);
+			"apply_defs_f(t) & apply_defs_g(s)", false);
 		REQUIRE(expr_r.has_value());
 		tref expr = expr_r.value();
 		CHECK(tau_api::contains(expr, tau::ref));

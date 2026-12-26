@@ -321,7 +321,7 @@ inline bool option_value_is_secret(std::string_view name) {
 /// value it cannot read, escapes included, so only the nodes that name the
 /// option are kept, each with its value written as "(not shown)". Any other
 /// report is left as it is. The report is rebuilt node by node, as
-/// copy_names_renamed_back rebuilds one; call it on a report with no open
+/// demote_errors_with_code rebuilds one; call it on a report with no open
 /// scope.
 inline void redact_secret_option_values(report& rep) {
 	const auto& nodes = rep.nodes();

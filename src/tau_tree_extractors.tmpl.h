@@ -391,8 +391,7 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // families of @p rules.
 template <NodeType node>
 result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
-	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
-	const subtree_set<node>* deferred = nullptr)
+	const std::vector<std::pair<tref, const rewriter::rule*>>& roots)
 {
 	result<bool> r;
 	using tau = tree<node>;
@@ -444,16 +443,6 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 			if (args.size() != fs.types.size()) continue;
 			for (size_t i = 0; i < args.size(); ++i)
 				if (norm(args[i]) != norm(fs.types[i])) {
-					// The API specializes an untyped formal when it sees
-					// the actual arguments. Only a direct use of that
-					// formal can defer this check until specialization.
-					if (deferred && !args[i]) {
-						using tt = typename tau::traverser;
-						tref as = tt(call) | tau::ref_args | tt::ref;
-						const auto& a = tau::get(as)[i];
-						if (a.has_child() && a[0].has_child()
-							&& deferred->contains(a[0].first())) continue;
-					}
 					// what each argument that disagrees has to be; by its
 					// place, since a bound name is not the one typed
 					std::string wanted;
@@ -568,7 +557,7 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 // that failed.
 template <NodeType node>
 result<bool> validate_new_definition(const rewriter::rules& registered,
-	tref head, tref body, bool specialize_parameters = false)
+	tref head, tref body)
 {
 	result<bool> r;
 	using tau = tree<node>;
@@ -598,18 +587,6 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 		}
 	}
 	rules.push_back(rule);
-	subtree_set<node> deferred;
-	if (specialize_parameters) {
-		using tt = typename tau::traverser;
-		if (tref h = unwrap_to_ref<node>(head))
-			for (tref a : (tt(h) | tau::ref_args || tau::ref_arg).values()) {
-				const auto& arg = tau::get(a);
-				if (arg.has_child() && arg[0].child_is(tau::variable)
-					&& arg[0][0].child_is(tau::var_name)
-					&& !get_effective_ba_type<node>(arg[0].first()))
-					deferred.insert(arg[0].first());
-			}
-	}
 	// The check reads only the families a call in the body names: it
 	// finds a call's family by its signature, or by its name and argument
 	// count. The rules of other names are left out, so a definition costs
@@ -628,7 +605,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 					read.push_back(other);
 			}
 	TAU_TRY(bool call_ok, validate_rr_call_types_in<node>(read,
-		{ { body, &rule } }, deferred.empty() ? nullptr : &deferred));
+		{ { body, &rule } }));
 	(void)call_ok;
 	return r.with_value(true);
 }
@@ -1806,16 +1783,6 @@ trefs stated_heads(tref fm) {
 		if (tau::get(d).is(tau::rec_relation))
 			heads.push_back(tau::get(d).first());
 	return heads;
-}
-
-// The signatures of the heads of @p fm (stated_heads).
-template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
-	std::vector<rr_sig> own;
-	for (tref head : stated_heads<node>(fm))
-		if (tref h = unwrap_to_ref<node>(head))
-			own.push_back(get_rr_sig<node>(h));
-	return own;
 }
 
 /** @internal @copydoc registered_definitions_called @endinternal */

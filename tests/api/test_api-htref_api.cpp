@@ -226,7 +226,7 @@ TEST_SUITE("Tau API - htref - querying") {
 TEST_SUITE("Tau API - htref - using definitions") {
 
 	TEST_CASE_FIXTURE(api_fixture, "apply_def") {
-		auto def = tau_api::geth_function_def("hd_f(x) := x + 1");
+		auto def = tau_api::geth_function_def("hd_f(x) := x'");
 		auto expr = tau_api::geth_term("hd_f(t)", false);
 		REQUIRE(def.has_value());
 		REQUIRE(expr.has_value());
@@ -249,9 +249,9 @@ TEST_SUITE("Tau API - htref - using definitions") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "apply_defs") {
-		auto f = tau_api::geth_function_def("hd_g(x) := x + 1");
-		auto g = tau_api::geth_function_def("hd_h(x) := x'");
-		auto expr = tau_api::geth_term("hd_g(t) + hd_h(t)", false);
+		auto f = tau_api::geth_function_def("hd_g(x) := x'");
+		auto g = tau_api::geth_function_def("hd_h(x) := x");
+		auto expr = tau_api::geth_term("hd_g(t) & hd_h(s)", false);
 		REQUIRE(f.has_value());
 		REQUIRE(g.has_value());
 		REQUIRE(expr.has_value());
