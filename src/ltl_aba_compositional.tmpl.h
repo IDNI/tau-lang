@@ -131,46 +131,36 @@ template <NodeType node>
 trefs ltl_output_groups(tref fm) {
 	using tau = tree<node>;
 	if (!fm || tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	auto peel = [](tref n) {
-		while (tau::get(n).child_is(tau::wff_parenthesis))
-			n = tau::get(n)[0].first();
-		return n;
-	};
 	auto io_vars = [](tref n) {
 		return tau::get(n).select_top(is_child<node, tau::io_var>);
 	};
-	// The clauses, as ltl_skeleton_with_testers splits them.
-	trefs clauses;
-	// Walked with an explicit stack, in order: the merged always body nests
-	// one wff_and per rule, and a recursive walk would overflow the call
-	// stack on a long one (as for collect_top_and_conjuncts).
-	for (trefs todo{ fm }; !todo.empty(); ) {
-		poll_limits();
-		tref n = todo.back();
-		todo.pop_back();
-		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
-			todo.push_back(t[0].second());
-			todo.push_back(t[0].first());
-		} else clauses.push_back(n);
-	}
-	auto is_always = [&](tref clause) {
-		return tau::get(peel(clause)).child_is(tau::wff_always);
-	};
-	// A piece is a clause, or a conjunct of the body of an always clause.
+	// Collect clauses and the conjuncts under each always in written order.
+	// An explicit stack keeps a long conjunction off the call stack.
 	struct piece { tref fm; bool in_always; };
 	std::vector<piece> pieces;
-	for (tref clause : clauses) {
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		poll_limits();
+		const tref clause = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(clause);
+		if (t.child_is(tau::wff_and)) {
+			todo.push_back(t[0].second());
+			todo.push_back(t[0].first());
+			continue;
+		}
 		// A clause outside any temporal operator reads fixed steps only.
-		if (!tau::get(clause).find_top(is_temporal_quantifier<node>))
+		if (!t.find_top(is_temporal_quantifier<node>))
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
-		if (!is_always(clause)) {
+		tref n = clause;
+		while (tau::get(n).child_is(tau::wff_parenthesis))
+			n = tau::get(n)[0].first();
+		if (!tau::get(n).child_is(tau::wff_always)) {
 			pieces.push_back({ clause, false });
 			continue;
 		}
 		trefs conjuncts;
-		conjuncts_under_time<node>(tau::get(peel(clause))[0].first(), {},
-			conjuncts);
+		conjuncts_under_time<node>(tau::get(n)[0].first(), {}, conjuncts);
 		for (tref c : conjuncts) pieces.push_back({ c, true });
 	}
 	// The pieces joined by a shared output or a shared constant; inputs join
@@ -183,38 +173,29 @@ trefs ltl_output_groups(tref fm) {
 	};
 	std::map<std::string, size_t> owner;
 	for (size_t i = 0; i < pieces.size(); ++i) {
-		for (tref v : io_vars(pieces[i].fm)) {
-			if (tau::get(v).is_input_variable()) continue;
-			auto [it, fresh] = owner.emplace(get_var_name<node>(v), i);
+		auto join = [&](auto&& key) {
+			auto [it, fresh] = owner.try_emplace(std::forward<decltype(key)>(key), i);
 			if (!fresh) parent[find(i)] = find(it->second);
-		}
+		};
+		for (tref v : io_vars(pieces[i].fm))
+			if (!tau::get(v).is_input_variable()) join(get_var_name<node>(v));
 		const auto rigid = rigid_names<node>(pieces[i].fm);
 		if (!rigid) return {};
-		for (const auto& name : *rigid) {
-			// a key no stream has
-			auto [it, fresh] = owner.emplace(" " + name, i);
-			if (!fresh) parent[find(i)] = find(it->second);
-		}
+		for (const auto& name : *rigid) join(" " + name); // no stream has this key
 	}
 	std::map<size_t, std::vector<size_t>> groups;
 	for (size_t i = 0; i < pieces.size(); ++i) groups[find(i)].push_back(i);
 	if (groups.size() < 2) return {};
 	use_hooks_guard<node> hooks_off(false);
-	auto conjunction = [](const trefs& fms) {
-		tref c = fms.front();
-		for (size_t i = 1; i < fms.size(); ++i)
-			c = tau::build_wff_and(c, fms[i]);
-		return c;
-	};
 	trefs out;
 	for (const auto& [_, members] : groups) {
-		trefs part;
+		tref part = nullptr;
 		for (size_t i : members) {
-			const piece& p = pieces[i];
-			part.push_back(p.in_always ? tau::build_wff_always(p.fm)
-				: p.fm);
+			const auto& [f, always] = pieces[i];
+			tref c = always ? tau::build_wff_always(f) : f;
+			part = part ? tau::build_wff_and(part, c) : c;
 		}
-		out.push_back(conjunction(part));
+		out.push_back(part);
 	}
 	return out;
 }
@@ -419,9 +400,11 @@ bool ltl_parts_first(tref fm) {
 	using tau = tree<node>;
 	if (ltl_compositional_param || reads_ordered_points<node>(fm)) return true;
 	std::set<std::string> positions;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		positions.insert(tau::get(v).to_str());
-	return positions.size() > ltl_split_verdict_above;
+		if (positions.size() > ltl_split_verdict_above) return true;
+	}
+	return false;
 }
 
 } // namespace idni::tau_lang
