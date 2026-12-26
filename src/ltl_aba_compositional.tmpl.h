@@ -48,12 +48,8 @@ static int64_t numeral_of_time(tref c) {
 // @p fm with its time constraints read at @p step.
 template <NodeType node>
 static const tree<node>& at_step(tref fm, int_t step) {
-	using tau = tree<node>;
 	const use_hooks_guard<node> simplified(true);
-	subtree_map<node, tref> m;
-	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>))
-		m[c] = tau::trim(ctn_holds_at<node>(c, step) ? tau::_T() : tau::_F());
-	return tau::get(m.empty() ? fm : rewriter::replace<node>(fm, m));
+	return tree<node>::get(constraints_at<node>(fm, step));
 }
 
 // Whether @p fm, made of time constraints without a temporal operator, fails

@@ -3076,9 +3076,6 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	return r.with_value(std::move(chosen));
 }
 
-template <NodeType node>
-static tref decide_time_constraints(tref f, const int_t t);
-
 // The message of a build or a step that failed because a strategy encoding
 // is too large to execute, from @p rep, which holds the refusal
 // (strategy_refusal_in); empty when it holds none.
@@ -5050,18 +5047,6 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 		<< ", " << dt_us << " us";
 }
 
-// @p f with each time constraint (`[t > 3]`) decided at step @p t: a rule holds
-// them as written, and the solver takes none.
-template <NodeType node>
-static tref decide_time_constraints(tref f, const int_t t) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
-		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
-			? tau::_T() : tau::_F()));
-	return values.empty() ? f : rewriter::replace<node>(f, values);
-}
-
 template <NodeType node>
 static bool goal_body_nests_temporal(tref body);
 
@@ -5135,7 +5120,7 @@ static tref fixed_steps_asked_until_played(tref fm, const int_t from) {
 template <NodeType node>
 static tref asked_at_step(tref c, const int_t u) {
 	use_hooks_guard<node> hooks_on(true);
-	return tree<node>::reget(decide_time_constraints<node>(c, u));
+	return tree<node>::reget(constraints_at<node>(c, u));
 }
 
 template <NodeType node>
@@ -5672,7 +5657,7 @@ typename interpreter<node>::decided_reads
 			&& tau::get(body).find_top(is<node, tau::constraint>);
 		for (int_t j = 0, k = lookback(a); j < k; ++j) {
 			if (!false_at(a, j)) continue;
-			if (constrained && !tau::get(decide_time_constraints<node>(
+			if (constrained && !tau::get(constraints_at<node>(
 				body, j)).find_top([&](tref n) {
 					return tau::subtree_equals(n, a); })) open.insert(j);
 			else f.insert(j);
@@ -5942,7 +5927,7 @@ result<tref> update_to_time_point(tref f, const int_t t) {
 	result<tref> r;
 	auto io_vars = tau::get(f).select_top(is_child<node, tau::io_var>);
 	TAU_TRY(tref updated, fm_at_time_point<node>(f, io_vars, t));
-	return r.with_value(decide_time_constraints<node>(updated, t));
+	return r.with_value(constraints_at<node>(updated, t));
 }
 
 /** @internal @copydoc evaluate_atom @endinternal */
@@ -6136,13 +6121,9 @@ static tref goal_body_at(tref st, int_t j, int_t start) {
 	if (get_max_shift<node>(visible) > j) return nullptr;
 	// the time constraints first: a read that one of them rules out at
 	// step j is gone, and is not taken for a value never played
-	subtree_map<node, tref> ctns;
-	for (tref c : tau::get(body).select_top(is_child<node, tau::constraint>))
-		ctns.emplace(c, ctn_holds_at<node>(tau::get(c).first(), j)
-			? tau::_T() : tau::_F());
-	if (!ctns.empty()) {
+	{
 		use_hooks_guard<node> hooks_on(true);
-		body = rewriter::replace<node>(body, ctns);
+		body = constraints_at<node>(body, j);
 	}
 	auto at = fm_at_time_point<node>(body, tau::get(body).select_top(
 		is_child<node, tau::io_var>), j);

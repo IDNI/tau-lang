@@ -1484,18 +1484,6 @@ schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
 	return res;
 }
 
-// @p f with each time constraint decided at step @p t (the body of the
-// interpreter's decide_time_constraints, which stays where it is).
-template <NodeType node>
-tref decide_ctns_at(tref f, const int_t t) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
-		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
-			? tau::_T() : tau::_F()));
-	return values.empty() ? f : rewriter::replace<node>(f, values);
-}
-
 // `all i[u] ex o[u] fm` over every free position of @p fm at step @p u, by
 // the positions themselves rather than the stream names: a stream only a
 // fixed conjunct reads is bound too. Inputs outside, as in
@@ -1726,7 +1714,7 @@ std::optional<tref> verdict_by_schedule(
 	continuation_schedule_periods.clear();
 	// the tail: from T on every constraint is constant and no fixed step
 	// is left, so the fixpoint of the relation is the state at T
-	tref tail_body = decide_ctns_at<node>(p.rel, p.T);
+	tref tail_body = constraints_at<node>(p.rel, p.T);
 	const trefs tail_io = tau::get(tail_body)
 		.select_top(is_child<node, tau::io_var>);
 	auto tail = find_fixpoint_phi<node>(tail_body, tau::_T(), tail_io,
@@ -1750,7 +1738,7 @@ std::optional<tref> verdict_by_schedule(
 	auto step_at = [&](const int_t t, tref next, tref& out) {
 		auto at = fm_at_time_point<node>(p.rel, p.rel_io_vars, t);
 		if (!at.has_value()) return schedule_step_outcome::normalize_failed;
-		tref st = decide_ctns_at<node>(at.value(), t);
+		tref st = constraints_at<node>(at.value(), t);
 		if (auto it = p.fixed_at.find(t); it != p.fixed_at.end())
 			st = tau::build_wff_and(st, it->second);
 		return normalized_state<node>(tau::build_wff_and(st,
@@ -1782,7 +1770,7 @@ std::optional<tref> verdict_by_schedule(
 				{ get_var_name<node>(v), tp }))
 					return give_back(reason::normalize);
 		}
-		auto seg = fm_at_time_point<node>(decide_ctns_at<node>(p.rel, lo),
+		auto seg = fm_at_time_point<node>(constraints_at<node>(p.rel, lo),
 			p.rel_io_vars, anchor);
 		if (!seg.has_value()) return give_back(reason::normalize);
 		const tref s_seg = seg.value();
@@ -2293,14 +2281,8 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 	tref early = tau::_F();
 	for (int_t t = start_time + st_lookback; t < last_fixed; ++t) {
 		TAU_TRY(tref instance, fm_at_time_point<node>(body, io_vars, t));
-		subtree_map<node, tref> ctns;
-		for (tref c : tau::get(instance)
-				.select_top(is<node, tau::constraint>))
-			ctns.emplace(c, ctn_holds_at<node>(c, t)
-				? tau::_T_trimmed() : tau::_F_trimmed());
-		if (!ctns.empty())
-			instance = rewriter::replace<node>(instance, ctns);
-		TAU_TRY(tref normed, normalize_non_temp<node>(instance));
+		TAU_TRY(tref normed, normalize_non_temp<node>(
+			constraints_at<node>(instance, t)));
 		if (tau::get(normed).equals_F()) continue;
 		if (local) normed = tau::build_wff_and(normed, tau::build_bf_neq_0(
 			build_out_var_at_n<node>(tau::build_var_name(
@@ -3108,7 +3090,7 @@ static std::optional<bool> current_step_event(tref fm) {
 	if (!instance.has_value()) return {};
 	for (int_t step : steps) {
 		check_limits();
-		tref at = decide_ctns_at<node>(instance.value(), step);
+		tref at = constraints_at<node>(instance.value(), step);
 		auto sat = is_run_satisfiable_by_steps<node>({ at });
 		if (!sat.has_value()) return {};
 		if (sat.value()) return true;
@@ -3141,7 +3123,7 @@ bool output_witness(tref scope, const trefs& bodies, bool fixed_only) {
 	const int_t step = get_max_shift<node>(vars);
 	auto at = fm_at_time_point<node>(tau::build_wff_and(bodies), vars, step);
 	if (!at.has_value()) return false;
-	tref instance = decide_ctns_at<node>(at.value(), step);
+	tref instance = constraints_at<node>(at.value(), step);
 	auto sat = is_run_satisfiable_by_steps<node>({ instance });
 	return sat.has_value() && sat.value();
 }

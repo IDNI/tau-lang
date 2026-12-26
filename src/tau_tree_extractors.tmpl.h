@@ -6189,25 +6189,6 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 		m.empty() ? w : rewriter::replace<node>(w, m), nullptr };
 }
 
-// Whether the time constraint @p c, `[t rel n]` or `[n rel t]`, holds at
-// the step @p u.
-template <NodeType node>
-static bool zero_constraint_holds(tref c, int_t u) {
-	using tau = tree<node>;
-	const auto& op = tau::get(c)[0];
-	if (op.children_size() != 2) return true;
-	const bool num_first = op[0].is(tau::num);
-	const int_t n = get_payload_int<node>(num_first ? op[0] : op[1]);
-	// the step on the left: `[n < t]` is `[t > n]`
-	const int_t a = num_first ? n : u, b = num_first ? u : n;
-	if (op.is(tau::ctn_gteq)) return a >= b;
-	if (op.is(tau::ctn_gt)) return a > b;
-	if (op.is(tau::ctn_eq)) return a == b;
-	if (op.is(tau::ctn_neq)) return a != b;
-	if (op.is(tau::ctn_lt)) return a < b;
-	if (op.is(tau::ctn_lteq)) return a <= b;
-	return true;
-}
 
 // The formula @p w, free of temporal operators, at the fixed step @p u, with
 // its time constraints evaluated and T and F folded away. With @p mark a
@@ -6251,7 +6232,7 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 	if (ot.is(tau::wff_t)) return yes;
 	if (ot.is(tau::wff_f)) return no;
 	if (ot.is(tau::constraint))
-		return zero_constraint_holds<node>(o, u) ? yes : no;
+		return ctn_holds_at<node>(o, u) ? yes : no;
 	if (ot.is(tau::wff_neg)) return zero_not<node>(at(0, true));
 	if (ot.is(tau::wff_and)) {
 		const zv a = at(0);
@@ -6693,10 +6674,10 @@ private:
 		if (op.children_size() != 2) return formula(w);
 		const int_t n = std::max(K, get_payload_int<node>(
 			op[0].is(tau::num) ? op[0] : op[1]));
-		const bool at_k = zero_constraint_holds<node>(c, K);
+		const bool at_k = ctn_holds_at<node>(c, K);
 		if (n == std::numeric_limits<int_t>::max()
-			|| zero_constraint_holds<node>(c, n) != at_k
-			|| zero_constraint_holds<node>(c, n + 1) != at_k)
+			|| ctn_holds_at<node>(c, n) != at_k
+			|| ctn_holds_at<node>(c, n + 1) != at_k)
 			return formula(w);
 		return at_k ? yes() : no();
 	}

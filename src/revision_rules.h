@@ -63,12 +63,8 @@ std::set<int_t> constraint_stretches(const trefs& bodies, const int_t start) {
 template <NodeType node>
 tref body_in_stretch(tref body, const int_t at, const int_t start) {
 	using tau = tree<node>;
-	subtree_map<node, tref> decided;
-	for (tref c : tau::get(body).select_top(is<node, tau::constraint>))
-		decided[c] = tau::get(ctn_holds_at<node>(c, at) ? tau::_T()
-			: tau::_F()).first();
-	if (!decided.empty())
-		body = tau::reget(rewriter::replace<node>(body, decided));
+	if (tref decided = constraints_at<node>(body, at); decided != body)
+		body = tau::reget(decided);
 	trefs asked;
 	for (tref c : get_cnf_wff_clauses<node>(body)) {
 		const trefs reads = tau::get(c).select_top(

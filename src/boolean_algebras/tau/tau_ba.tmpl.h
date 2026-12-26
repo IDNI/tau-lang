@@ -414,13 +414,8 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 		const int_t start = static_cast<int_t>(get_max_shift<node>(
 			tau::get(body).select_top(is_child<node, tau::io_var>)));
 		for (int_t u = 0; u < start; ++u) {
-			subtree_map<node, tref> at;
-			for (tref c : tau::get(body).select_top(
-				is<node, tau::constraint>))
-					at.emplace(c, tau::trim(ctn_holds_at<node>(c, u)
-						? tau::_T() : tau::_F()));
 			auto asked = normalize_non_temp<node>(
-				rewriter::replace<node>(body, at));
+				constraints_at<node>(body, u));
 			if (!asked.has_value()
 				|| !tau::get(asked.value()).equals_T()) return true;
 		}
@@ -4088,9 +4083,9 @@ static tref constraints_as_values(tref b) {
 			op[0].is(tau::num) ? op[0] : op[1]);
 		// no step after the last one a time point has
 		if (n == std::numeric_limits<int_t>::max()) continue;
-		const bool before = zero_constraint_holds<node>(c, n - 1),
-			at = zero_constraint_holds<node>(c, n),
-			after = zero_constraint_holds<node>(c, n + 1);
+		const bool before = ctn_holds_at<node>(c, n - 1),
+			at = ctn_holds_at<node>(c, n),
+			after = ctn_holds_at<node>(c, n + 1);
 		// one step or all but one, else the steps before n or up to n
 		const std::string name = before == after
 			? "_step" + std::to_string(n)
@@ -4116,8 +4111,8 @@ static tref constraints_from_step(tref b, int_t from) {
 			op[0].is(tau::num) ? op[0] : op[1]);
 		// a constraint changes its value next to its number only
 		if (n > from) continue;
-		const bool at = zero_constraint_holds<node>(c, from);
-		if (at == zero_constraint_holds<node>(c, from + 1))
+		const bool at = ctn_holds_at<node>(c, from);
+		if (at == ctn_holds_at<node>(c, from + 1))
 			values.emplace(w, at ? tau::_T() : tau::_F());
 	}
 	return values.empty() ? b : rewriter::replace<node>(b, values);
