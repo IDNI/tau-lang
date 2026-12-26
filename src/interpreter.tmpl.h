@@ -8782,6 +8782,9 @@ static tref asked_from_step(tref fm, const int_t from) {
 	return started.empty() ? fm : rewriter::replace<node>(fm, started);
 }
 
+template <NodeType node>
+static tref with_starts_written(tref fm);
+
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -8853,8 +8856,12 @@ result<typename interpreter<node>::update_plan>
 	};
 	// A goal the run has met is no obligation of the revision, and one that a
 	// rule asked for and the run has not met yet is (record_fulfilled_goals).
+	// Its start is said by a time constraint: the stream that marks one is no
+	// output that the update weighs.
+	auto asked = [&](tref fm, int_t start) {
+		return with_starts_written<node>(still_asked(fm, start)); };
 	tref running_spec = dg
-		? still_asked(dg->spec->get(), dg->offset) : tau::_T();
+		? asked(dg->spec->get(), dg->offset) : tau::_T();
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
@@ -8882,7 +8889,7 @@ result<typename interpreter<node>::update_plan>
 			own.add<node>(fm);
 			if (own.shares(reached.outputs)) {
 				// without the goals this part has met
-				tref revised = still_asked(fm, part->offset);
+				tref revised = asked(fm, part->offset);
 				touched.push_back(revised);
 				started.emplace_back(revised, part->offset);
 			} else kept_parts.push_back(part);
