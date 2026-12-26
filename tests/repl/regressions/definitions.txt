@@ -4263,9 +4263,27 @@ definition_that_comes_back_through_a_constant_in_one_command
 
 # The numbers have no type, so no rule can count down to the first case.
 untyped_countdown_to_a_read_before_step_0
-	open
 	right refused
 	> a(x,x) := o1[t-1]. a(x,y) := a(x-1,y). sat G (a(2,0) = a(2,0))
+
+# Whether 2 is 0 is not told before 2 has a type.
+number_without_a_type_that_tells_the_rule
+	right text value of a constant that has no type
+	> a(x,x) := o1[t-1]. a(x,y) := 0. sat G ([t < 1] || a(2,0) = 0)
+
+specification_without_a_type_that_tells_the_rule
+	right refused
+	> p(x,x) := o1[t-1] = 0. p(x,y) := T. sat G ([t < 1] || p({F},0))
+
+typed_countdown_to_a_read_of_the_step_before
+	right T
+	> a(x:bv[8],x) := o1[t-1]:bv[8]. a(x:bv[8],y) := a(x-{1},y)
+	> sat G ([t < 1] || a({2}:bv[8],{0}) = o1[t-1]:bv[8])
+
+typed_countdown_to_another_value_than_the_step_before
+	right F
+	> a(x:bv[8],x) := o1[t-1]:bv[8]. a(x:bv[8],y) := a(x-{1},y)
+	> sat G ([t < 1] || a({2}:bv[8],{0}) != o1[t-1]:bv[8])
 
 # The line before asks for foo, which only the next one defines.
 entry_that_calls_a_predicate_defined_after_it

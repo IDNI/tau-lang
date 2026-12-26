@@ -72,8 +72,8 @@ which its body can be built, and whose repeated parameters stand at equal argume
 - `waits`: an argument holds a call that is still written out, or a fixed point that is
   still calculated, and the rule depends on its value;
 - `open`: the arguments are equal for some values and not for others, or a letter of the head
-  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`. That is
-  refused.
+  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`, or a
+  constant in them still waits for its type. That is refused.
 
 The types that are compared stand on the arguments: an argument has the type of its term
 from the moment it is built.

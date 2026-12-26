@@ -2588,8 +2588,9 @@ result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
 // variable does. A call that no definition applies to leaves it open, since a
 // definition given later may still give it a value. So does an operator between
 // algebras, which is put in its values only once every call is written out
-// (second_order::eliminate_operators). A pair with one is left out of the question, and
-// the others can then say no and not yes. A comparison that is not decided is open
+// (second_order::eliminate_operators), and a constant that waits for its type, since
+// the type tells which value its text is. A pair with one is left out of the question,
+// and the others can then say no and not yes. A comparison that is not decided is open
 // too: a call is refused rather than given to a rule that may not be its own.
 template <NodeType node>
 std::optional<bool> arguments_equal(
@@ -2598,7 +2599,8 @@ std::optional<bool> arguments_equal(
 	using tau = tree<node>;
 	auto opaque = [](tref n) {
 		return is_definition_call<node>(n)
-			|| second_order::is_step_call<node>(n);
+			|| second_order::is_step_call<node>(n)
+			|| is_unread_tau_constant<node>(n);
 	};
 	use_hooks_guard<node> hooks_on(true);
 	bool all = true; // whether every pair is in the question

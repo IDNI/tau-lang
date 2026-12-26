@@ -142,7 +142,8 @@ is started is told by its place, the main part, and never by comparing it with t
 definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
 equal trees are one node (`top_formulas`). Refused here
 are a recurrence called without its index, and a call at other types than its definition
-was read with, since the evaluation infers the types of both together.
+was read with, since the evaluation infers the types of both together. So is a call where a
+constant that still waits for its type tells which rule takes it: it has no value yet.
 
 Which formula of a specification is started is told by its place, the main part, and
 never by comparing it with the definitions: in `p() := ... . p()` the main part is the
