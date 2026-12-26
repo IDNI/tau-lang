@@ -227,12 +227,18 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		}
 	};
 
-	// The width of a type tree. Another algebra's type declines; so does a
-	// bitvector type whose width is missing or out of range, and the
-	// report of that width waits for the next boundary.
-	auto width_or_decline = [](tref type_tree) -> std::optional<size_t> {
-		if (!is_bv_type_family<node>(type_tree)) return std::nullopt;
-		auto width = get_bv_size<node>(type_tree);
+	// Another algebra's type declines. The report of an invalid type id
+	// or an unreadable width waits for the next boundary.
+	auto width_or_decline = [](tref n, bool require_subtype = false)
+		-> std::optional<size_t>
+	{
+		auto type = tau::get(n).get_ba_type_tree();
+		if (!type.has_value())
+			return note_pending_failure(std::move(type)), std::nullopt;
+		if (require_subtype && !(tt(type.value()) | tau::type | tau::subtype))
+			return std::nullopt;
+		if (!is_bv_type_family<node>(type.value())) return std::nullopt;
+		auto width = get_bv_size<node>(type.value());
 		if (!width.has_value())
 			return note_pending_failure(std::move(width)), std::nullopt;
 		return width.value();
@@ -248,13 +254,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			if (auto it = free_vars.find(n); it != free_vars.end())
 				return it->second;
 			auto vn = (tt(n) | tt::Tree).to_str();
-			// a new constant of the right type, remembered as free. The
-			// translation declines a node whose type it cannot read; the
-			// report of an invalid id waits for the next boundary.
-			auto type_tree = tau::get(n).get_ba_type_tree();
-			if (!type_tree.has_value())
-				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			auto bv_size = width_or_decline(type_tree.value());
+			auto bv_size = width_or_decline(n);
 			if (!bv_size) return std::nullopt;
 			// no builder wrapper for mkConst yet, unlike mkVar
 			auto x = cvc5_term_manager.mkConst(
@@ -264,45 +264,21 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			return std::optional<bv>(x);
 		}
 		case tau::ba_constant: {
-			// is_bv_solvable_formula only inspects variable nodes, so a
-			// formula whose variables are all bitvectors but which also
-			// contains a non-bv (e.g. sbf or tau) constant passes that gate;
-			// std::get would then throw std::bad_variant_access in release
-			// (the DBG-only assert doesn't guard it there). Fail gracefully
-			// instead, same as any other untranslatable node.
+			// A constant with no type id can pass is_bv_solvable_formula.
+			// Check the variant before std::get, even in release.
 			auto cte = tt(n) | tt::ba_constant;
 			if (!std::holds_alternative<bv>(cte)) return std::nullopt;
 			return std::get<bv>(cte);
 		}
-		case tau::bf_t: {
-			// Same rationale as the ba_constant case above: a non-bv
-			// (e.g. sbf or tau) T/F node can reach here once every
-			// variable has been substituted away, since
-			// is_bv_solvable_formula only inspects variable nodes.
-			// get_bv_size requires an explicit bitwidth; fail
-			// gracefully instead of asserting/crashing.
+		case tau::bf_t: case tau::bf_f: {
+			// Substitution can leave another algebra's T/F. Only a
+			// bitvector with an explicit width has a top or bottom here.
 			if (!is_bv_type_family<node>(tau::get(n).get_ba_type()))
 				return std::nullopt;
-			auto type_tree = tau::get(n).get_ba_type_tree();
-			if (!type_tree.has_value())
-				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			if (!(tt(type_tree.value()) | tau::type | tau::subtype))
-				return std::nullopt;
-			auto bv_size = width_or_decline(type_tree.value());
+			auto bv_size = width_or_decline(n, true);
 			if (!bv_size) return std::nullopt;
-			return make_bitvector_top_elem(bv_size.value());
-		}
-		case tau::bf_f: {
-			if (!is_bv_type_family<node>(tau::get(n).get_ba_type()))
-				return std::nullopt;
-			auto type_tree = tau::get(n).get_ba_type_tree();
-			if (!type_tree.has_value())
-				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			if (!(tt(type_tree.value()) | tau::type | tau::subtype))
-				return std::nullopt;
-			auto bv_size = width_or_decline(type_tree.value());
-			if (!bv_size) return std::nullopt;
-			return make_bitvector_bottom_elem(bv_size.value());
+			return nt == tau::bf_t ? make_bitvector_top_elem(*bv_size)
+				: make_bitvector_bottom_elem(*bv_size);
 		}
 		default: return std::nullopt;
 		}
@@ -317,19 +293,11 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		case tau::wff_neg: return make_term_not(l);
 		case tau::bf_neg: return make_bitvector_not(l);
 		case tau::bf_cast: {
-			auto type_tree = tau::get(n).get_ba_type_tree();
-			if (!type_tree.has_value())
-				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			auto target_size_r = width_or_decline(type_tree.value());
-			if (!target_size_r) return std::nullopt;
-			size_t target_size = target_size_r.value();
-			size_t src_size = l.getSort().getBitVectorSize();
-			if (target_size > src_size)
-				return make_bitvector_zero_extend(
-					l, target_size - src_size);
-			if (target_size < src_size)
-				return make_bitvector_extract(
-					l, target_size - 1, 0);
+			auto target = width_or_decline(n);
+			if (!target) return std::nullopt;
+			const size_t src = l.getSort().getBitVectorSize();
+			if (*target > src) return make_bitvector_zero_extend(l, *target - src);
+			if (*target < src) return make_bitvector_extract(l, *target - 1, 0);
 			return o;
 		}
 		default:
@@ -465,11 +433,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		// a binder whose width cannot be read declines the whole
 		// translation, unvisited: without the binder its variable would be
 		// free. The report of an invalid id waits for the next boundary.
-		auto type_tree = tau::get(v).get_ba_type_tree();
-		std::optional<size_t> bv_size;
-		if (!type_tree.has_value())
-			note_pending_failure(std::move(type_tree));
-		else bv_size = width_or_decline(type_tree.value());
+		auto bv_size = width_or_decline(v);
 		if (!bv_size) {
 			vals.push_back(std::nullopt);
 			return false;	// no value, and no up
