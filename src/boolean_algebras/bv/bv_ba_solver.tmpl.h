@@ -1041,7 +1041,19 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	return bv_time_up(ran_out, own_bound);
 }
 
-// A restart can replace the whole term manager along with the solver.
+/**
+ * @brief bv_check_sat for a check whose model is read from the solver after it.
+ *
+ * A command that can be cancelled or has a memory limit (bv_check_is_watched)
+ * asks it in slices of doubling length and looks at its token and its memory
+ * between two of them: a cancellation waits at most as long as the check has
+ * taken so far, and the slices cut off take together no longer than the last.
+ * The search does not depend on the slice, so the model is the one of an
+ * uncut check.
+ * @param first The solver of the first slice.
+ * @param restart Gives the solver of the next slice; the one before is gone
+ * then, and its term manager may be too.
+ */
 template<typename Restart>
 inline bv_sat_status bv_model_slices(cvc5::Solver& first, Restart restart,
 	std::chrono::steady_clock::time_point deadline, bool& ran_out, bool own_bound)
@@ -1060,31 +1072,6 @@ inline bv_sat_status bv_model_slices(cvc5::Solver& first, Restart restart,
 		}
 	}
 	return bv_check_sat(*solver, deadline, ran_out, own_bound);
-}
-
-/**
- * @brief bv_check_sat for a check whose model is read from @p solver after it,
- * which a child process could not give back.
- *
- * A command that can be cancelled or has a memory limit (bv_check_is_watched)
- * asks it in slices of doubling length, each on a new solver @p again makes,
- * and looks at its token and its memory between two of them: a cancellation waits at most as long as the check has
- * taken so far, and the slices cut off take together no longer than the last.
- * The search does not depend on the slice, so the model is the one of an
- * uncut check.
- * @param solver The solver that holds the question; the one that decided it
- * on return.
- */
-inline bv_sat_status bv_check_sat_in_slices(
-	std::unique_ptr<cvc5_solver>& solver,
-	const std::function<std::unique_ptr<cvc5_solver>()>& again,
-	std::chrono::steady_clock::time_point deadline, bool& ran_out,
-	bool own_bound)
-{
-	return bv_model_slices(*solver, [&]() -> cvc5::Solver& {
-		solver = again();
-		return *solver;
-	}, deadline, ran_out, own_bound);
 }
 
 /**
@@ -1716,14 +1703,14 @@ inline subtree_map<node, bv> bv_read_model(
  * of bv_decide_on_growing_bits, the product width, the question's deadline).
  * Fallback: a decline leaves the question to cvc5 (bv_model) unchanged.
  * @param status Set to sat or unsat when the bits decide.
- * @param late Set when the bits stopped at the question's deadline: as in
+ * @param late Set when the bits stopped at @p deadline: as in
  * bv_formula_sat_status the question is then unknown, and not asked again.
  * @return The model, or nullopt with @p status unsat when the formula is
  * unsat, or nullopt with @p status unchanged when the bits decline.
  * @endinternal
  */
 template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model_bits_until(const bv& expr,
+std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bv_sat_status& status,
 	bool& late, std::chrono::steady_clock::time_point deadline)
 {
@@ -1747,13 +1734,6 @@ std::optional<subtree_map<node, bv>> bv_model_bits_until(const bv& expr,
 	status = bv_sat_status::sat;
 	LOG_DEBUG << "Model found on the bits (BDD)";
 	return model;
-}
-
-template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
-	const subtree_map<node, bv>& free_vars, bv_sat_status& status, bool& late)
-{
-	return bv_model_bits_until<node>(expr, free_vars, status, late, bv_question_deadline());
 }
 
 #ifdef TAU_HAS_BOUNDED_CALL
@@ -1826,7 +1806,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// question the bits decide at once (bv_model_on_bits): the bits first.
 	if (alternating) {
 		bv_sat_status on_bits = bv_sat_status::unknown;
-		auto m = bv_model_bits_until<node>(expr, free_vars, on_bits, ran_out, deadline);
+		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, ran_out, deadline);
 		check_limits();
 		if (on_bits != bv_sat_status::unknown) {
 			status = on_bits;
