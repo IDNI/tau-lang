@@ -313,6 +313,15 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	return r.with_value(std::move(names));
 }
 
+// HOA and verdicts accept CRLF. AIGER symbol names run up to LF.
+static std::string_view take_line(std::string_view& rest, bool strip_cr = true) {
+	const auto nl = rest.find('\n');
+	auto line = rest.substr(0, nl);
+	rest.remove_prefix(nl == std::string_view::npos ? rest.size() : nl + 1);
+	if (strip_cr && line.ends_with('\r')) line.remove_suffix(1);
+	return line;
+}
+
 // The HOA text @p hoa of ltlsynt, whose `AP:` item names propositions by
 // the short names of @p original (ltlsynt_names::original), with the names
 // they stand for. A name of the item that is not short stays; the rest of
@@ -322,37 +331,19 @@ result<std::string> restore_hoa_names(const std::string& hoa,
 {
 	result<std::string> r;
 	if (original.empty()) return r.with_value(hoa);
-	std::string out;
-	out.reserve(hoa.size());
-	// the lines up to `--BODY--` that are an item, a line that starts
-	// with a blank continues the line before it
-	size_t pos = 0;
-	auto next_line = [&](size_t at, size_t& end) {
-		const size_t eol = hoa.find('\n', at);
-		end = eol == std::string::npos ? hoa.size() : eol + 1;
-		std::string_view l(hoa.data() + at, (eol == std::string::npos
-			? hoa.size() : eol) - at);
-		if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-		return l;
-	};
-	while (pos < hoa.size()) {
-		size_t end;
-		const auto line = next_line(pos, end);
+	std::string_view rest = hoa;
+	while (!rest.empty()) {
+		const size_t start = hoa.size() - rest.size();
+		const auto line = take_line(rest);
 		if (line == "--BODY--") break;
-		if (line.rfind("AP:", 0) != 0) {
-			out.append(hoa, pos, end - pos);
-			pos = end;
-			continue;
-		}
+		if (!line.starts_with("AP:")) continue;
 		std::string item(line);
-		for (size_t more = end; more < hoa.size(); ) {
-			size_t e2;
-			const auto cont = next_line(more, e2);
-			if (cont.empty() || !hoa_scan::blank(cont[0])) break;
+		// An indented line continues the same header item.
+		while (!rest.empty() && hoa_scan::blank(rest.front())) {
+			const auto cont = take_line(rest);
 			const size_t b = cont.find_first_not_of(" \t");
 			if (b != std::string_view::npos)
 				item += " " + std::string(cont.substr(b));
-			end = more = e2;
 		}
 		const auto ap = hoa_scan::ap_line(item);
 		if (!ap || ap->first < 0 || ap->second.size() < (size_t) ap->first)
@@ -366,12 +357,15 @@ result<std::string> restore_hoa_names(const std::string& hoa,
 			text << ' ' << std::quoted(it == original.end()
 				? ap->second[k] : it->second);
 		}
-		out += text.str() + "\n";
-		pos = end;
-		break;
+		std::string out;
+		out.reserve(hoa.size());
+		out.append(hoa, 0, start);
+		out += std::move(text).str();
+		out += '\n';
+		out += rest;
+		return r.with_value(std::move(out));
 	}
-	out.append(hoa, pos, std::string::npos);
-	return r.with_value(std::move(out));
+	return r.with_value(hoa);
 }
 
 // The AIGER text @p aag of ltlsynt with the names of its symbol table
@@ -384,30 +378,23 @@ std::string restore_aiger_names(const std::string& aag,
 	if (original.empty()) return aag;
 	std::string out;
 	out.reserve(aag.size());
-	bool comment = false;
-	for (size_t pos = 0; pos < aag.size(); ) {
-		const size_t eol = aag.find('\n', pos);
-		const size_t end = eol == std::string::npos ? aag.size() : eol;
-		std::string_view line(aag.data() + pos, end - pos);
-		comment = comment || line == "c";
+	std::string_view rest = aag;
+	size_t copied = 0;
+	while (!rest.empty()) {
+		const size_t start = aag.size() - rest.size();
+		const auto line = take_line(rest, false);
+		if (line == "c") break;
 		const size_t sp = line.find(' ');
-		if (!comment && sp != std::string_view::npos && sp >= 2
-			&& (line[0] == 'i' || line[0] == 'l' || line[0] == 'o')
-			&& std::isdigit((unsigned char) line[1]))
-		{
-			const auto it = original.find(std::string(line.substr(sp + 1)));
-			if (it != original.end()) {
-				out.append(line.substr(0, sp + 1));
-				out += it->second;
-				out += eol == std::string::npos ? "" : "\n";
-				pos = eol == std::string::npos ? aag.size() : eol + 1;
-				continue;
-			}
-		}
-		out.append(aag, pos, (eol == std::string::npos ? aag.size()
-			: eol + 1) - pos);
-		pos = eol == std::string::npos ? aag.size() : eol + 1;
+		if (sp == std::string_view::npos || sp < 2
+			|| (line[0] != 'i' && line[0] != 'l' && line[0] != 'o')
+			|| !std::isdigit((unsigned char) line[1])) continue;
+		const auto it = original.find(std::string(line.substr(sp + 1)));
+		if (it == original.end()) continue;
+		out.append(aag, copied, start + sp + 1 - copied);
+		out += it->second;
+		copied = start + line.size();
 	}
+	out.append(aag, copied, std::string::npos);
 	return out;
 }
 
@@ -416,12 +403,10 @@ std::string restore_aiger_names(const std::string& aag,
 // nullopt otherwise. A line that only starts with the word, such as a
 // diagnostic, is no verdict.
 std::optional<verdict_line> parse_verdict_line(const std::string& out) {
-	const auto nl = out.find('\n');
-	std::string_view line = std::string_view(out).substr(0, nl);
-	if (line.ends_with('\r')) line.remove_suffix(1);
+	std::string_view rest = out;
+	const auto line = take_line(rest);
 	if (line != "REALIZABLE" && line != "UNREALIZABLE") return std::nullopt;
-	return verdict_line{ line == "REALIZABLE",
-		nl == std::string::npos ? std::string() : out.substr(nl + 1) };
+	return verdict_line{ line == "REALIZABLE", std::string(rest) };
 }
 
 // Removes the last line of @p text that is exactly @p note, and what
