@@ -1209,15 +1209,21 @@ static bool reads_later_fixed_step_beside_relative(tref c) {
 	return later && relative;
 }
 
+// The type of the variable @p v as it is written after it (`:bv[2]`), "" when it
+// has none: that of the node, as a printed text holds what the user asked the
+// printer for, colours too.
+template <NodeType node>
+static std::string written_type(tref v) {
+	const size_t type = tree<node>::get(v).get_ba_type();
+	return !type || is_untyped<node>(type) ? std::string()
+		: ba_types<node>::name_or_invalid(type);
+}
+
 // The width of the bitvector type the stream variable @p v (a node whose
-// child is an io_var) is read at, as written after it (`:bv[2]`); 0 for
-// any other type.
+// child is an io_var) is read at; 0 for any other type.
 template <NodeType node>
 static int_t read_bv_width(tref v) {
-	const std::string txt = tree<node>::get(v).to_str();
-	const size_t at = txt.find(':');
-	if (at == std::string::npos) return 0;
-	const std::string type = txt.substr(at);
+	const std::string type = written_type<node>(v);
 	if (!type.starts_with(":bv[") || type.back() != ']') return 0;
 	return (int_t) std::stoi(type.substr(4, type.size() - 5));
 }

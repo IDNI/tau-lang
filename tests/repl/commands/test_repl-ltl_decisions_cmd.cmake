@@ -621,3 +621,15 @@ endforeach()
 add_repl_test(ltl_decisions-quantifier_beside_one_that_folds_leaves
 	"sat (G (all x:sbf (o1[t]:sbf != 0))) && (G (F (ex x:sbf (o1[t]:sbf = x))))"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|has no proposition|Error")
+
+# Colours are for the reader: no text the engine reads again holds them. The
+# second question holds the value of i1[0] in a stream of its own.
+foreach(_question
+	"(always o1[t]:bv[2] = 1) &&& (always o1[t] = 1)"
+	"always o3[t]:bv[2] = i1[0]:bv[2]")
+	string(MD5 _id "${_question}")
+	string(SUBSTRING "${_id}" 0 4 _id)
+	add_raw_repl_test(ltl_decisions-highlighting_changes_no_answer_${_id}
+		"${TAU_RUN} --benchmarks false -e 'set color on. set highlighting on. realizable ${_question}' 2>&1 | sed \"s/$(printf '\\033')\\[[0-9;]*m//g\""
+		"%1: T" FAIL_REGEX "rror|Unable" REQUIRES bv ltlsynt)
+endforeach()

@@ -2113,12 +2113,6 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			{{label::value, truncate_for_message(txt)}});
 		return rr.with_value(vs[0]);
 	};
-	// the type annotation printed after a variable, ":bv[2]"
-	auto type_of = [](tref v) {
-		const std::string txt = tau::get(v).to_str();
-		const size_t at = txt.find(':');
-		return at == std::string::npos ? std::string() : txt.substr(at);
-	};
 	// the read of a stream at @p step, as the parser reads it: a member of a
 	// tuple is a stream named "o.b", and its read is o[1].b, not o.b[1]
 	auto read_at = [](const std::string& name, const std::string& step) {
@@ -2158,7 +2152,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			if (is_io_initial<node>(v)) fixed.push_back(v);
 		trefs cases{ c };
 		for (tref v : fixed) {
-			const std::string type = type_of(v);
+			const std::string type = written_type<node>(v);
 			const std::string at = read_at(get_var_name<node>(v),
 				std::to_string(get_io_time_point<node>(v))) + type;
 			trefs next;
@@ -2245,7 +2239,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				// are games of their own, played side by side on one memory
 				// (composite_step_provider), so two copies of one name have
 				// to hold one value.
-				held h{ name, type_of(v), hold_name(name, k), k, v,
+				held h{ name, written_type<node>(v), hold_name(name, k), k, v,
 					nullptr };
 				TAU_TRY(h.var, variable(h.hold + "[t]" + h.type));
 				holds.emplace(key, std::move(h));
