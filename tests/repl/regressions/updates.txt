@@ -98,6 +98,21 @@ trigger_keeps_its_truth_beside_a_history
 	> F
 	> F
 
+# The update speaks of e alone, so the rule of a goes on.
+trigger_goes_on_beside_an_update_of_another_output
+	right a 1 1 1 1 1
+	right e x 1 1 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> a : bv[1] := out console
+	> e : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> ((b[t-1*]:bv[1] = 0 && b[t-1*]:bv[1] = 1) T (c[t]:bv[1] = 1 || c[t]:bv[1] = 0)))
+	> G (e[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
 # o3 = 2 fits 1 <= o3.
 update_with_a_name_that_reads_ahead_is_performed
 	right o3 x 2 2
