@@ -1271,20 +1271,20 @@ struct operator_linker : operator_syntax<node> {
 	/// The formula @p w with some of the names given since there were @p from of
 	/// them bound around it: those that @p bound_here holds of, and those
 	/// defined by one of these. What later ones use is bound outside.
-	template <typename P>
-	tref with_values(tref w, size_t from, const P& bound_here) {
-		std::vector<value> here, stay;
-		std::set<std::string> names;
+	tref with_values(tref w, size_t from, const auto& bound_here) {
+		std::vector<value> here;
+		std::set<size_t> names;
+		size_t keep = from;
+		auto uses = [&](tref x) { return tau::get(x).is(tau::var_name)
+			&& names.contains(tau::get(x).get_string_id()); };
 		for (size_t i = from; i < values.size(); ++i) {
-			const bool uses = tau::get(values[i].says).find_top([&](tref x) {
-				return names.contains(name_of(x)); }) != nullptr;
-			if (uses || bound_here(values[i])) {
-				names.insert(name_of(values[i].v));
-				here.push_back(values[i]);
-			} else stay.push_back(values[i]);
+			const auto& v = values[i];
+			if (bound_here(v) || (!names.empty() && tau::get(v.says).find_top(uses))) {
+				names.insert(tau::get(v.v)[0].get_string_id());
+				here.push_back(v);
+			} else values[keep++] = v;
 		}
-		values.resize(from);
-		values.insert(values.end(), stay.begin(), stay.end());
+		values.resize(keep);
 		// The conjunction carries the mark of condition_of_comparison: what
 		// says reads is read by the comparisons in w that use the name, which
 		// decides them where a step does not exist (comparison_reads).
@@ -1375,8 +1375,7 @@ struct operator_linker : operator_syntax<node> {
 		tref body = rec(t.second());
 		const entry o = std::move(scope.back());
 		scope.pop_back();
-		body = with_values(body, from, [&](const value& x) {
-			return mentions(x.says, o.name); });
+		body = with_values(body, from, [&](const value& x) { return mentions(x.says, o.name); });
 		if (o.op.empty()) return rebuilt(n, { t.first(), body });
 		// there is an operator between any two algebras: one that is not
 		// applied says nothing
