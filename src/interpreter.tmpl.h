@@ -13582,9 +13582,6 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 
 	// The preparation the REPL's run does before it builds a program, so
 	// that the same specification is run, or refused, the same way.
-	if (const std::string why = stream_before_start_message<node>(form);
-		!why.empty())
-			return r.with_error(code::invalid_argument, why);
 	const constant_choice_text_scope<node> choice_text(form);
 	TAU_TRY(auto program, run_program<node>::from_formula(form, ctx));
 
