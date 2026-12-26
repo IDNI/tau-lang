@@ -23,14 +23,12 @@ this_stream(played_initial_step_left_out
 	"o3\\[1\\] := always o3\\[t\\]:tau = this\\[t\\]:tau\n.*o3\\[2\\] := always o3\\[t\\]:tau = this\\[t\\]:tau\n"
 	"o3\\[[12]\\] := [^\n]*o1\\[")
 
-# The update of step 0 adds o1[1] = 1, which step 1 plays. Steps 2 and 3 take
-# no update, and this holds no constraint on o1 there.
+# The update of step 0 adds o1[1] = 1, so this[1] still mentions o1,
+# but t < 1 is already false. From step 2 on no constraint on o1 remains.
 this_stream(played_step_of_update_left_out
 	"run 4 steps G(u[t] = i1[t]) && G(o3[t] = this[t]).\\no1[0]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	"o3\\[2\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n.*o3\\[3\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n"
-	"o3\\[[23]\\] := [^\n]*o1\\[")
-# Still, this names step 1 of o1 after it has passed.
-tau_repl_open(this_stream-played_step_of_update_left_out)
+	"o3\\[1\\] := [^\n]*o1\\[t\\][^\n]*\n.*o3\\[2\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n.*o3\\[3\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n"
+	"o3\\[1\\] := [^\n]*\\[t < 1\\]|o3\\[[23]\\] := [^\n]*o1\\[")
 
 # A part with several alternatives after a revision, beside the this stream.
 # The step probes its alternatives once for what this carries and picks one

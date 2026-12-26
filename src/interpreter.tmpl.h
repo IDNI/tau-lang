@@ -12654,8 +12654,14 @@ tref interpreter<node>::with_choices_written(tref fm) const {
 template <NodeType node>
 tref interpreter<node>::spec_as_shown(tref fm, std::string& why) const {
 	if (!fm) return nullptr;
-	auto written = [&](tref f) { return written_form(unsqueeze_always(
-		with_played_values(with_choices_written(f))), why); };
+	auto written = [&](tref f) {
+		f = with_played_values(with_choices_written(f));
+		// A fixed step may have been written as a guarded rule. Quote
+		// what still holds from this step, keeping a boundary that
+		// opens a live lookback if the quote is written back to u.
+		f = with_constraints_decided_from<node>(f, time_point);
+		return written_form(unsqueeze_always(f), why);
+	};
 	if (open_ways_.empty()) return written(fm);
 	// a rule that can be kept in several ways, as the union of them
 	trefs statements, alone;
