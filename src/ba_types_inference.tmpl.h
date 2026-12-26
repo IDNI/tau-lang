@@ -2038,6 +2038,14 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	return true;
 }
 
+// Select the variable wrapper once per stream occurrence, excluding the
+// io_var child which is_io_var also recognizes.
+template <NodeType node>
+bool stream_occurrence(tref x) {
+	const auto& t = tree<node>::get(x);
+	return t.is(tree<node>::variable) && t.child_is(tree<node>::io_var);
+}
+
 // A later atom can type a name and a later definition can type a call.
 // Keep both kinds of information between rounds, before using defaults.
 template <NodeType node>
@@ -2114,9 +2122,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 			is_logical_or_functional_quant<node>))
 				if (tref v = tau::get(q).first(); is_io_var<node>(v))
 					bound.insert(canonize<node>(v));
-		for (tref v : tau::get(r.first).select_all([](tref x) {
-			return tau::get(x).is(tau::variable) && is_io_var<node>(x); }))
-		{
+		for (tref v : tau::get(r.first).select_all(stream_occurrence<node>)) {
 			const size_t type = get_effective_ba_type<node>(v);
 			if (type == 0 || is_untyped<node>(type)
 				|| type_needs_param<node>(type)) continue;
@@ -2405,12 +2411,8 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 		const bool names_constant
 			= tau::get(t).find_top(is_uconst<node>) != nullptr;
 		return tau::get(t).find_top([names_constant](tref x) {
-			const auto& v = tau::get(x);
-			return (v.is(tau::variable) && v.has_child()
-				&& v.child_is(tau::io_var))
-				|| (is_unread_tau_constant<node>(x)
-					&& (names_constant || !is_plain_number(
-						v.first_tree().get_string())));
+			return stream_occurrence<node>(x) || (is_unread_tau_constant<node>(x)
+				&& (names_constant || !is_plain_number(tau::get(x).first_tree().get_string())));
 		});
 	};
 	if (n) collect(n);
@@ -2527,15 +2529,10 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	typing.typing = true;
 	tau_stream_typing_scope in_force(&typing);
 	if (!parts.empty()) regions.push_back(tau::get(tau::cli, parts));
-	auto is_stream = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::variable) && t.has_child()
-			&& t.child_is(tau::io_var);
-	};
 	// the type the typed tree gives each stream, 0 for none
 	auto types_of = [&](tref typed) {
 		std::map<std::string, size_t> m;
-		for (tref v : tau::get(typed).select_all(is_stream)) {
+		for (tref v : tau::get(typed).select_all(stream_occurrence<node>)) {
 			size_t ty = tau::get(v).get_ba_type();
 			if (!ty || is_untyped<node>(ty) || type_needs_param<node>(ty))
 				ty = 0;
@@ -2605,23 +2602,22 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		quiet.use_defaults = false;
 		quiet.diagnostics = &scratch;
 		const tref text = infer(declared, quiet);
+		again = !text;
 		if (text) types = types_of(text);
+		// Prefer a firm textual type. Only an open name also present in
+		// the session needs another pass with the session's types.
 		std::erase_if(scope, [&](const auto& kv) {
 			if (!is_io_var<node>(kv.first)) return false;
 			auto it = types.find(get_var_name<node>(kv.first));
-			return it != types.end() && it->second; });
+			if (it == types.end()) return false;
+			if (it->second) return true;
+			again = true;
+			return false;
+		});
 		for (const auto& [name, ty] : types) if (ty) {
 			scope.emplace(build_canonized_io_var<node>(name), ty);
 			by_text->insert(name);
 		}
-		// with the session's types of the streams the text leaves
-		// untyped
-		std::set<std::string> in_session;
-		for (const auto& [k, ty] : scope) if (is_io_var<node>(k))
-			in_session.insert(get_var_name<node>(k));
-		again = !text;
-		for (const auto& [name, ty] : types)
-			if (!ty && in_session.contains(name)) again = true;
 	}
 	if (again) {
 		tref typed = infer(scope, options);
@@ -2666,12 +2662,9 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 	typing.on_its_own = true;
 	typing.types = std::move(typed->second);
 	if (!bodies.empty()) for (tref v : tau::get(bodies.front()).select_all(
-		[](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::variable) && t.has_child()
-				&& t.child_is(tau::io_var); }))
-					if (by_text.contains(get_var_name<node>(v)))
-						typing.annotated.insert(get_var_name<node>(v));
+			stream_occurrence<node>))
+		if (const auto& name = get_var_name<node>(v); by_text.contains(name))
+			typing.annotated.insert(name);
 	return r.with_value(std::move(typing));
 }
 
