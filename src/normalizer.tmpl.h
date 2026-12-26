@@ -3612,6 +3612,7 @@ struct recurrence_values {
 	struct values_of_call {
 		typename node::type kind; // wff or bf
 		trefs reps = {};          // the first value of each class
+		std::vector<std::array<tref, 3>> at = {}; // each of them at_places
 		subtree_map<node, size_t> known = {};
 		// Which classes surely differ. A loop is one only where two values in it do.
 		std::set<std::pair<size_t, size_t>> differ = {};
@@ -3827,6 +3828,51 @@ struct recurrence_values {
 		return r.with_value(values[0].reps[c]);
 	}
 
+	// The value @p v over bv where every variable, read and call in it is 0, where each
+	// is 1, and where each call alone is 0: the hooks calculate them. nullptr where they
+	// stand for no values: below a quantifier, for a call of a relation that a rule
+	// fixes at some arguments, and for one that a registered definition takes.
+	std::array<tref, 3> at_places(tref v) const {
+		auto is_value = [](tref n) {
+			return is_definition_call<node>(n) || (is<node, tau::bf>(n)
+				&& is_child<node>(n, tau::variable)); };
+		auto width = [](tref n) {
+			return pack_modular_width<node>(tau::get(n).get_ba_type()); };
+		std::array<subtree_map<node, tref>, 3> to;
+		if (!tau::get(v).is(tau::bf) || !width(v)
+			|| tau::get(v).find_top(is_logical_or_functional_quant<node>)) return {};
+		for (tref n : tau::get(v).select_top(is_value)) {
+			const size_t type = tau::get(n).get_ba_type();
+			const bool call = is_definition_call<node>(n);
+			if (!width(n) || (call && (registered_def_rewrites<node>(n)
+				|| selects.contains(get_rr_sig<node>(ref_of(n)))))) return {};
+			const tref zero = build_bf_f_type<node>(type);
+			to[0].emplace(n, zero);
+			to[1].emplace(n, build_bf_t_type<node>(type));
+			if (call) to[2].emplace(n, zero);
+		}
+		std::array<tref, 3> at{};
+		for (size_t i = 0; i < at.size(); ++i)
+			at[i] = rewriter::replace<node>(v, to[i]);
+		return at;
+	}
+	// Whether two values, given by at_places, are different at 0 or at 1. Constants
+	// alone tell: of anything else nothing is said.
+	static bool differ_at_a_place(const std::array<tref, 3>& a,
+		const std::array<tref, 3>& b)
+	{
+		for (size_t i : { 0, 1 }) if (a[i] && b[i]
+			&& tau::get(tau::build_bf_eq(a[i], b[i])).equals_F()) return true;
+		return false;
+	}
+	// Whether they are equal at all values of the variables where each call is 0.
+	static bool equal_without_calls(const std::array<tref, 3>& a,
+		const std::array<tref, 3>& b)
+	{
+		return a[2] && b[2]
+			&& tau::get(tau::build_bf_eq(a[2], b[2])).equals_T();
+	}
+
 	// The class of the value @p v among the values @p of.
 	//
 	// Equal trees first, then equivalence with a representative of each class, the
@@ -3850,7 +3896,12 @@ struct recurrence_values {
 		bool apart = false;
 		std::vector<size_t> differs;  // the classes v surely is not in
 		std::optional<report> unsure; // why v may be in another one
+		const auto at = at_places(v);
 		for (size_t c = of.reps.size(); c-- > 0; ) {
+			if (differ_at_a_place(at, of.at[c])) {
+				differs.push_back(c);
+				continue;
+			}
 			std::optional<bool> as_values;
 			auto same = of.kind == tau::wff
 				? are_rounds_equal<node>(v, of.reps[c], games_left, as_values)
@@ -3880,6 +3931,7 @@ struct recurrence_values {
 		const size_t c = of.reps.size();
 		for (size_t other : differs) of.differ.emplace(other, c);
 		of.reps.push_back(v);
+		of.at.push_back(at);
 		of.known.emplace(v, c);
 		return r.with_value(c);
 	}
@@ -4511,6 +4563,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// Whether the values of two classes differ, at some values of the variables,
 	// whatever the calls in them stand for.
 	auto surely_differ = [&](size_t a, size_t b) {
+		if (steps.equal_without_calls(values.at[a], values.at[b])) return false;
 		const tref va = values.reps[a], vb = values.reps[b];
 		tref same = nt == tau::wff
 			? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);

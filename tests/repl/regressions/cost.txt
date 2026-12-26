@@ -1050,3 +1050,16 @@ a_goal_for_each_value_beside_a_fixed_step
 a_goal_for_each_value_of_which_one_never_comes
 	right F
 	> realizable (G (all x:bv[7] F (o1[t]:bv[7] = x))) && G (o1[t]:bv[7] != {5})
+
+# The rounds are 5, 5 + x, 5 + 2x and so on, and the 256th is the first one again:
+# the last of them is 5 - x. Two of them differ already where x is 1.
+rounds_of_a_sum_over_a_byte
+	right text %1: T
+	right text %2: T
+	> w[0](x:bv[8]):bv[8] := {5}. w[n](x:bv[8]):bv[8] := w[n-1](x) + x. valid all x:bv[8] (w(x) fallback first) = {5}
+	> valid all x:bv[8] (w(x) fallback last) = {5} - x
+
+# h has no first round, so nothing says what h(x, y) is, and w(x, y) stays as written.
+rounds_of_a_sum_with_a_call_that_has_no_value
+	right text %1: w\(x:bv\[8\], y(:bv\[8\])?\)
+	> h[n](x:bv[8], y:bv[8]):bv[8] := h[n-1](y, x). w[0](x:bv[8], y:bv[8]):bv[8] := {1}. w[n](x:bv[8], y:bv[8]):bv[8] := w[n-1](x, y) + h(x, y). n w(x:bv[8], y:bv[8])
