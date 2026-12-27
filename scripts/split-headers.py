@@ -377,8 +377,8 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		for p in files:
 			if p in at: o += context(p, at[p], insts(names))
 		units.append(f'{whole}/split_found_{k}'); write(units[-1] + '.cpp', '\n'.join(o) + '\n')
-	# the build does not count these compiles among its jobs, and each takes 2 to 3 GB: as many at once as the free memory holds
-	with multiprocessing.pool.ThreadPool(max(1, min(len(units), os.cpu_count() or 1, free_memory() // (3 << 30)))) as pool:
+	# the build does not count these compiles among its jobs, and each takes up to 4 GB: as many at once as the free memory holds
+	with multiprocessing.pool.ThreadPool(max(1, min(len(units), os.cpu_count() or 1, free_memory() // (4 << 30)))) as pool:
 		exits = pool.map(lambda u: subprocess.run([*r, '-c', u + '.cpp', '-o', u + '.o'], cwd=c['directory']).returncode, units)
 	for u, e in zip(units, exits):
 		if e: sys.exit(f'split-headers: {u}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
