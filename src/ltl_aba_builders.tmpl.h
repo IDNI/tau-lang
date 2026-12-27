@@ -341,18 +341,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	std::optional<result<std::pair<std::string,
 		std::vector<past_temporal_tester>>>> walked;
 	{
-		struct added_scope {
-			added_scope(std::vector<std::pair<tref, std::string>>* a,
-				std::vector<std::pair<tref, std::string>>* l)
-			{
-				skeleton_added_props<node> = a;
-				skeleton_latched_atoms<node> = l;
-			}
-			~added_scope() {
-				skeleton_added_props<node> = nullptr;
-				skeleton_latched_atoms<node> = nullptr;
-			}
-		} scope(&added, &latched);
+		const scoped_value props{ skeleton_added_props<node>, &added };
+		const scoped_value held{ skeleton_latched_atoms<node>, &latched };
 		walked.emplace(ltl_skeleton_with_testers<node>(fm_for_skeleton,
 			sol.atoms));
 	}
