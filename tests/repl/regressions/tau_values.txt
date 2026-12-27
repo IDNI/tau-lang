@@ -648,7 +648,7 @@ constant_met_with_a_block_that_another_makes_empty
 # that d stands beside. With c = 1 the inner block is 0, and so is d.
 constants_that_wait_for_each_other_beside_blocks
 	right F
-	> sat <:e>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = { G (o1[t]:bv[1] = 0 && <:c>:bv[1] = 0) }:tau && <:c>:bv[1] = 1
+	> sat <:e>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = { G (o2[t]:bv[1] = 0 && <:c>:bv[1] = 0) }:tau && <:c>:bv[1] = 1
 
 # The run needs a value of e and one of c, and only c is seen in o1.
 run_with_a_constant_beside_a_block_that_reads_another
