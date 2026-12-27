@@ -67,6 +67,10 @@ endforeach()
 # One call for each of thousands of rules: optimized, it takes minutes to compile
 # and fills the tables no faster.
 set(_rules "\nidni::prods<char_type, terminal_type>& productions() {")
+string(FIND "${_s}" "${_rules}" _at)
+if(_at LESS 0)
+	message(FATAL_ERROR "parser-tables: ${SOURCE} has no function productions() with the expected first line: it would be optimized, which takes minutes")
+endif()
 string(REPLACE "${_rules}" "
 #ifdef __clang__
 __attribute__((optnone))
