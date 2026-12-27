@@ -1926,7 +1926,7 @@ solve_of_the_negation_of_what_dnf_gave
 # Step 0 asks nothing, so every x is a solution there: "no solution" is wrong.
 solve_of_an_entry_that_only_its_start_allows
 	right text type the formula again
-	right no no solution\b
+	right no no solution
 	> subst [t < 1] || (x:sbf = 0 && x:sbf = y:sbf) [y:sbf / 1]
 	> solve %1
 
@@ -2004,7 +2004,7 @@ read_before_step_0_of_a_rule_that_reads_ahead_as_written
 
 # o2 has no part in the clash of the two values of o1, and the condition stays before each.
 core_behind_a_condition_names_only_the_clash
-	right text always \((\[t > 0\] ->|!\[t > 0\] \|\|) o1\[t\]:bv\[1\] = 0\)\s+always \((\[t > 0\] ->|!\[t > 0\] \|\|) o1\[t\]:bv\[1\] = 1\)
+	right text always \((\[t > 0\] ->|!\[t > 0\] \|\|) o1\[t\]:bv\[1\] = 0\)\n[ ]*always \((\[t > 0\] ->|!\[t > 0\] \|\|) o1\[t\]:bv\[1\] = 1\)
 	right no -> o2
 	> unrealizable_core always ([t > 0] -> (o1[t]:bv[1] = 0 && o1[t] = 1 && o2[t]:bv[1] = 0))
 
