@@ -3198,9 +3198,30 @@ stated_definition_that_reads_before_step_0
 
 # The body does not hold x, so nothing reads i1.
 read_before_step_0_in_an_argument_that_the_body_does_not_use
-	open
 	right T
 	> a(x:sbf, y:sbf) := y = 0
+	> sat G a(i1[t-1]:sbf, 0:sbf)
+
+# Nor does it through another definition.
+read_before_step_0_in_an_argument_that_is_handed_on_and_not_used
+	right T
+	> a(x:sbf, y:sbf) := y = 0. b(x:sbf) := a(x, 0:sbf)
+	> realizable G (b(o1[t-1]:sbf) && o2[t]:sbf = 1)
+
+read_before_step_0_in_an_argument_that_the_body_does_not_use_holds_always
+	right T
+	> a(x:sbf, y:sbf) := y = 0
+	> valid G a(i1[t-1]:sbf, 0:sbf)
+
+read_before_step_0_in_an_unused_argument_of_a_call_alone
+	right T
+	> a(x:sbf, y:sbf) := y = 0
+	> sat a(i1[t-1]:sbf, 0:sbf)
+
+# Here the body holds x, so the read decides.
+read_before_step_0_in_an_argument_that_the_body_uses_beside_another
+	right refused
+	> a(x:sbf, y:sbf) := y = 0 && x = 0
 	> sat G a(i1[t-1]:sbf, 0:sbf)
 
 # p(0) holds. At each step after the first, p(1) and p(2) both ask for

@@ -6927,19 +6927,22 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	return r.with_value(all);
 }
 
-// Whether a call of one of @p called says something else at another step
-// than the instances start_reads_at_zero writes of a formula with lookback
-// @p K would move. A definition whose body reads no relative stream, has no
-// temporal operator and no time constraint says the same at every step. Any
-// other body is read at the step of its call, which the instances do not
-// move, and so is one that reads back itself, whatever K. A time constraint
-// counts as a relative read: `p(x) := [t = 0]` called in `G (p(0) -> ...)`
-// holds at step 0 only.
+// Whether a call of one of @p called in @p fm, with lookback K, says something else
+// at another step than the instances start_reads_at_zero writes of it would move.
+// A definition whose body reads no relative stream, has no temporal operator and no
+// time constraint says the same at every step. Any other body is read at the step of
+// its call, which the instances do not move, and so is one that reads back itself,
+// whatever K. A time constraint counts as a relative read: `p(x) := [t = 0]` called
+// in `G (p(0) -> ...)` holds at step 0 only. Which comparisons read an argument that
+// reads back, and whether any does, says the body too: `p(x, y) := y = 0` reads
+// nothing of `o1[t-1]` in `p(o1[t-1], 0)`.
 template <NodeType node>
-static bool calls_read_their_step(const call_definitions<node>& called,
-	int_t K)
-{
+static bool calls_read_their_step(tref fm, const call_definitions<node>& called) {
 	using tau = tree<node>;
+	const int_t K = get_deepest_lookback<node>(fm);
+	if (K > 0 && !called.empty() && tau::get(fm).find_top([](tref n) {
+		return is<node, tau::ref>(n) && get_deepest_lookback<node>(n) > 0; }))
+			return true;
 	return std::ranges::any_of(called, [K](const auto& d) {
 		const tref b = d.second;
 		return get_deepest_lookback<node>(b) > 0
@@ -7083,7 +7086,7 @@ static result<tref> calls_written_for_start(tref fm,
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	if (!calls_read_their_step<node>(called, get_deepest_lookback<node>(fm)))
+	if (!calls_read_their_step<node>(fm, called))
 		return r.with_value(fm);
 	std::string_view why;
 	TAU_TRY(tref written, write_calls_out<node>(fm, called, &why));
@@ -7191,7 +7194,7 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 	if (has_weak_read<node>(fm) && tau::get(fm).find_top(is<node, tau::wff_ref>))
 		return true;
 	const auto called = definitions_read_by_calls<node>(fm, stated);
-	return calls_read_their_step<node>(called, get_deepest_lookback<node>(fm))
+	return calls_read_their_step<node>(fm, called)
 		&& std::ranges::any_of(called, [](const auto& d) {
 			return tau::get(d.second).find_top(is<node, tau::weak_mark>); });
 }
@@ -7384,8 +7387,7 @@ static tref lone_calls_as_formulas(tref fm) {
 		for (tref& a : args) {
 			if (!tau::get(a).is(tau::ref)) continue;
 			const auto called = definitions_read_by_calls<node>(a, stated);
-			if (!calls_read_their_step<node>(called, get_deepest_lookback<node>(a)))
-				continue;
+			if (!calls_read_their_step<node>(a, called)) continue;
 			// a term's call is no formula
 			const rr_sig s = get_rr_sig<node>(a);
 			if (std::ranges::none_of(called, [&s](const auto& d) {

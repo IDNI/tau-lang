@@ -1933,7 +1933,6 @@ rule_ahead_and_a_condition_of_step_0_beside_an_update
 
 # o1 = 1 can be performed at once.
 union_with_one_side_that_reads_a_step_before_it
-	open
 	right o1 x 1 1 1
 	input i1 0 0 1 0
 	> i0:tau := in console
