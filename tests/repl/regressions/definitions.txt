@@ -5149,10 +5149,27 @@ undefined_calls_of_one_name_in_a_recurrence
 	> r[n](y:sbf, z:sbf) := F r[n-1](z, y)
 	> n r(y:sbf, z:sbf)
 
-# With p true at every argument both rounds are T. With p(y) the comparison o1[0] = 0 they differ
-# and take turns. So the call has no value before p is defined, and it stays as written.
+# With p(y) := T both rounds are T, and that is the value. With p(y) := o1[t]:sbf = 0 one round
+# speaks of the current step and the other of some later one: they take turns, and the value is F.
+# So the call has no value before p is defined, and it stays as written.
 undefined_call_in_two_rounds_that_take_turns
 	right text %1: r\(y:sbf\) fallback F
+	> r[0](y:sbf) := p(y)
+	> r[1](y:sbf) := F p(y)
+	> r[n](y:sbf) := r[n-2](y)
+	> n r(y:sbf) fallback F
+
+two_rounds_that_a_true_predicate_makes_equal
+	right T
+	> p(y:sbf) := T
+	> r[0](y:sbf) := p(y)
+	> r[1](y:sbf) := F p(y)
+	> r[n](y:sbf) := r[n-2](y)
+	> n r(y:sbf) fallback F
+
+two_rounds_that_a_predicate_of_the_step_keeps_apart
+	right F
+	> p(y:sbf) := o1[t]:sbf = 0
 	> r[0](y:sbf) := p(y)
 	> r[1](y:sbf) := F p(y)
 	> r[n](y:sbf) := r[n-2](y)
