@@ -3378,6 +3378,12 @@ struct code_regions {
 		return bit_circuits::shifted(bdd, x, y, left);
 	}
 
+	// The bits of a value of stream `s` in the circuits, 0 for none. A value of
+	// one bit is its code.
+	static size_t circuit_width(const code_window::stream& s) {
+		return s.two ? pack_modular_width<node>(s.tid) : s.modular;
+	}
+
 	// The bits of `term`, a term over streams of modular type `tid` and
 	// width `n`, least significant first; nullopt for an operator the
 	// circuits do not cover, or a product or a quotient that outgrows its
@@ -3389,9 +3395,7 @@ struct code_regions {
 			tref v = b.first();
 			auto it = w.index.find(get_var_name<node>(v));
 			if (it == w.index.end()) return std::nullopt;
-			const auto& x = w.streams[it->second];
-			// a value of one bit is its code
-			if ((x.two ? pack_modular_width<node>(x.tid) : x.modular) != n)
+			if (circuit_width(w.streams[it->second]) != n)
 				return std::nullopt;
 			const size_t k = (size_t)get_io_var_shift<node>(v);
 			bits out(n);
@@ -3534,7 +3538,7 @@ struct code_regions {
 		if (!vars.empty()) {
 			const auto& s = w.streams[w.index.at(
 				get_var_name<node>(vars[0]))];
-			tid = s.tid, n = s.modular;
+			tid = s.tid, n = circuit_width(s);
 		}
 		// The sides have a type of their own where a cast stands over the
 		// streams.
@@ -3760,10 +3764,7 @@ struct code_regions {
 				get_var_name<node>(v))].set; g != SIZE_MAX)
 					return compare_sets(f, w.sets[g]);
 		if (all([](const auto& s) { return s.finite(); })) {
-			// the bits of a modular type, a value of one bit among them
-			auto has_bits = [](const auto& s) { return s.modular > 0
-				|| (s.two && pack_modular_width<node>(s.tid) == 1); };
-			if (all(has_bits) && !all([](const auto& s) { return s.two; }))
+			if (all([](const auto& s) { return circuit_width(s) > 0; }))
 				if (auto r = blast_comparison(f)) return r;
 			if (bdd.full) return std::nullopt;
 			auto r = tabulate(f);

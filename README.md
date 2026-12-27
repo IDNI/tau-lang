@@ -2045,7 +2045,8 @@ no live value holds once the store takes three quarters of `memory-limit`,
 whatever the gc knobs say, and a command that reaches the limit all the same
 answers `memory limit reached`. When a data game decides a verdict, its BDD over codes holds
 at most 8,388,608 nodes over at most 1024 variables, and its codes
-tabulate at most 4096 value combinations for one comparison; past any of
+tabulate at most 4096 value combinations for one comparison that they do not
+read bit by bit; past any of
 these the game is played
 on formulas instead, a change of route that never ends the game: when the
 formulas leave it open, its codes are built again with none of these
