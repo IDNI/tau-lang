@@ -1361,6 +1361,17 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			return r.with_value(std::move(g));
 		}
 		if (held) return left(f.refused());
+		// A comparison that waits for a fixed step is read later, with its
+		// statement. So a later start is written into the statement: else it
+		// would be asked at the steps before the start too.
+		if (start_time > 0) {
+			subtree_map<node, tref> later;
+			for (tref s : tau::get(fm).select_top(
+				is_child_temporal_quantifier<node>))
+					if (tref x = statement_from<node>(s, start_time,
+						std::identity{})) later.emplace(s, x);
+			fm = rewriter::replace<node>(fm, later);
+		}
 		// over a finite trace a held copy is read ahead as the comparison is
 		const bool reading = std::exchange(ltl_finite_decision, finite);
 		auto copies = hold_fixed_steps_beside_relative<node>(fm);
