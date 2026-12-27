@@ -4980,12 +4980,13 @@ static known_steps steps_of_update(tref v, const step_missing& missing,
 	int_t j = std::max(int_t{ 0 }, k - missing.start);
 	if (j > 0 && missing(v, 0)) needs.from = j;
 	for (; j < k; ++j) if (missing(v, j)) {
-		if (j == needs.from) ++needs.from;
+		// (a past operator reads steps before the update that are there)
+		if (j == needs.from && (j || !in_past)) ++needs.from;
 		else needs.but.insert(j);
 	}
 	// A restart can ask the comparison before the update's first
 	// step. The beginning of the run stays on the run's own clock.
-	if (!in_past && !needs.from) needs.run = k;
+	if (!needs.from) needs.run = k;
 	return needs;
 }
 

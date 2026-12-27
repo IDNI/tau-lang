@@ -245,7 +245,10 @@ stand on both sides of a revision, even for a sample only the older rule reads.
 A candidate whose first steps read an input that the update asks for and the run did not read
 is decided by the forms with those steps written out. Its own game would start
 from values of its own, so it is not played once the form that leaves the unread
-input out is refuted: it asks more.
+input out is refuted: it asks more. That input can have had any value. The update holds
+in any case, so it is asked for each of them, all its clauses together, and it is refused
+where no output fits them all. What a running rule asks there gives way at that step. An
+update that can depend on a step the run no longer keeps is refused.
 
 **The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
 `o1 = i2` have the normal form `o1 = o8 && o8 = i2`, which is one part, and so can `o8 = i2`
@@ -523,11 +526,6 @@ leaves the revision number alone.
 
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
-- An update that looks back to an input the run did not read is applied. Its clause is asked
-  for every value of it, and not kept at a step where no output fits them all. (A step the run
-  no longer keeps is no such value: an update that can depend on one is refused. Its clause was
-  left out there too, and with it all that stood beside the read, a rule that is to hold
-  against every later update among it.)
 - A goal of an update beside a rule with a past operator does not go by the meaning of a step
   yet.
 - In a past operator of an update, a comparison that reads a value the run does not have

@@ -6112,7 +6112,45 @@ an_input_not_read_before_an_update_without_goals
 	> F
 	> 1
 
-# No single value of o4 at step 2 is right for both values that i5 could have had at step 1.
+# One value of o4 and one of o3 at step 2 meet both rules, whichever value i5 had at step 1.
+two_rules_on_an_input_not_read_have_one_answer_beside_a_goal
+	right o4 x x 1 x 1
+	right o3 x x 1 1 x
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 -> o4[t]:bv[1] = 1) && G (i5[t-1]:bv[1] = 0 -> o3[t]:bv[1] = 1) && F (o1[t]:bv[1] = 1)
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+
+two_rules_on_an_input_not_read_have_one_answer_without_a_goal
+	right o4 x x 1 x 1
+	right o3 x x 1 1 x
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 -> o4[t]:bv[1] = 1) && G (i5[t-1]:bv[1] = 0 -> o3[t]:bv[1] = 1)
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+
+# No single value of o4 at step 2 is right for both values that i5 could have had at step 1, and an update holds in any case.
 an_update_that_asks_for_the_value_of_an_input_not_read_with_goals
 	right text no update was performed
 	> i0 : tau := in console
@@ -6138,6 +6176,162 @@ an_update_that_asks_for_the_value_of_an_input_not_read_without_goals
 	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1)
 	> F
 	> F
+
+an_update_that_asks_for_the_value_of_an_input_not_read_beside_an_event
+	right text no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1) && F (o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# The same said by one equation instead of two implications.
+an_update_that_copies_an_input_not_read
+	right text no update was performed
+	right text the run did not read it
+	right text value=i5\[1\]
+	right text Guard the read.*or star it
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (o4[t]:bv[1] = i5[t-1]:bv[1])
+	> F
+	> F
+
+an_update_that_copies_an_input_not_read_with_goals
+	right text no update was performed
+	right text the run did not read it
+	right text value=i5\[1\]
+	right text Guard the read.*or star it
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (o4[t]:bv[1] = i5[t-1]:bv[1]) && G F (o3[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 0)
+	> F
+	> F
+
+# With the star the comparison asks nothing at a step before which nobody read i5, whether the run knows the input or not.
+an_update_that_copies_an_input_not_read_with_a_star
+	right o4 x x x 0 1 0
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (o4[t]:bv[1] = i5[t-1*]:bv[1])
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+an_update_that_copies_an_input_not_read_with_a_star_beside_a_goal
+	right o4 x x x 0 1 0
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (o4[t]:bv[1] = i5[t-1*]:bv[1]) && G F (o3[t]:bv[1] = 1)
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+an_update_that_copies_a_new_input_with_a_star
+	right o4 x x x 1
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> F
+	> G (o4[t]:bv[1] = i5[t-1*]:bv[1])
+	> F
+	> 1
+	> F
+	> 0
+
+an_update_that_copies_a_new_input_from_its_second_step_on
+	right o4 x x x 1
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> F
+	> G ([t > 0] -> o4[t]:bv[1] = i5[t-1]:bv[1])
+	> F
+	> 1
+	> F
+	> 0
+
+# From its second step on the update reads only what the run has read. o4 is free at step 2 and copies i5 from step 3 on.
+an_update_that_copies_an_input_from_its_second_step_on
+	right o4 x x x 0 1 0
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G ([t > 0] -> o4[t]:bv[1] = i5[t-1]:bv[1])
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+# One side of the union fits no output, the other one asks nothing of i5.
+a_side_that_copies_an_input_not_read_is_not_taken
+	right o4 x x 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> { G (o4[t]:bv[1] = i5[t-1]:bv[1]) }:tau | { G (o4[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> 0
 
 # Here i5 was read at step 1 and was 1. The update is asked for this value only.
 an_input_read_before_an_update_with_goals
@@ -6179,5 +6373,58 @@ an_input_read_before_an_update_without_goals
 	> 1
 	> F
 	> 0
+	> F
+	> 1
+
+a_starred_copy_of_an_input_that_was_read_keeps_its_value
+	right o4 x x 1 0 1 0
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> 0
+	> G (o4[t]:bv[1] = i5[t-1*]:bv[1])
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+# i5 was 1 at step 0 and nobody read it at step 1. A step without a value asks nothing of the starred read.
+a_starred_read_under_a_past_operator_skips_the_step_nobody_read
+	right o4 x x 1
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (([t = 0] || [t > 2]) -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> 1
+	> G (o4[t]:bv[1] = 1 <-> historically i5[t-1*]:bv[1] = 1)
+	> F
+	> F
+	> 1
+
+# The same with 0 at step 0: that step has a value and it counts.
+a_starred_read_under_a_past_operator_keeps_the_steps_that_were_read
+	right o4 x x 0
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (([t = 0] || [t > 2]) -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> 0
+	> G (o4[t]:bv[1] = 1 <-> historically i5[t-1*]:bv[1] = 1)
+	> F
 	> F
 	> 1

@@ -1589,8 +1589,12 @@ public:
 	/// falls on a step that does not exist: one before step 0 of the run,
 	/// one before the run had the stream, or, with @p dropped, one the run no
 	/// longer keeps (revision_history_steps); without
-	/// update_lookback_reads_run any `x[t-k]` before @p start.
-	step_missing missing_in_update_at(int_t start, bool dropped = true) const;
+	/// update_lookback_reads_run any `x[t-k]` before @p start. With
+	/// @p reading, the inputs that the step before @p start reads, one the
+	/// run has but did not read at that step too, as nothing depended on it:
+	/// a starred read has no value there.
+	step_missing missing_in_update_at(int_t start, bool dropped = true,
+		const trefs* reading = nullptr) const;
 
 	/// @brief Whether `x[t-k]` in an update reads the steps the run played
 	/// before the update. When false only a fixed step `x[-k]` reads them.
@@ -1601,9 +1605,10 @@ public:
 
 	/// @brief missing_in_update_at(@p start) for @p text, a value of the
 	/// input @p var, when the stream u takes that value at the step it is
-	/// read at; empty for any other text, and for one without a `*`.
+	/// read at, together with the inputs @p reading; empty for any other
+	/// text, and for one without a `*`.
 	step_missing missing_in_update_from(tref var, const std::string& text,
-		int_t start) const;
+		int_t start, const trefs& reading) const;
 
 	/// @brief The tau-typed input @p c, read from the text @p line, with
 	/// the definitions the interpreter was built with
@@ -2120,6 +2125,9 @@ private:
 	/// depend on the step @p reads names, one that does not exist or that the
 	/// run no longer keeps (decide_missing_reads_).
 	void refuse_missing_read_(report& to, const decided_reads& reads);
+	/// @brief Refuses an update that no output fits for every value of @p read, an
+	/// input at a step at which no step of the run read it.
+	void refuse_unread_input_(report& to, const std::string& read);
 
 	/// Mark an input that needs its decision left to the revision. Find
 	/// the streams that reach u only once per step, and only if needed.
