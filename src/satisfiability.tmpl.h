@@ -341,9 +341,18 @@ template <NodeType node>
 std::optional<bool> events_at_one_step(tref fm) {
 	using tau = tree<node>;
 	if (!comparison_spans_steps<node>(fm)) return std::nullopt;
-	auto reads_input = [](tref f) {
+	// Whether one step does not show that the outputs meet @p f on their own:
+	// it reads an input, a constant, a starred step or one before step 0. The
+	// other alternatives of an event are enough where they can be met.
+	auto needs_more = [](tref f) {
 		return tau::get(f).find_top([](tref n) {
-			return tau::get(n).is_input_variable(); }) != nullptr;
+			const auto& t = tau::get(n);
+			return t.is_input_variable() || t.is_ba_constant()
+				|| (is_child<node, tau::io_var>(n) && (is_weak_read<node>(n)
+					|| (is_io_initial<node>(n)
+						&& get_io_time_point<node>(n) < 0)));
+		}) || !std::ranges::all_of(tau::get(f).get_free_vars(), [](tref v) {
+			return tau::get(v).child_is(tau::io_var); });
 	};
 	trefs bodies;
 	for (tref event : get_cnf_wff_clauses<node>(fm)) {
@@ -352,10 +361,9 @@ std::optional<bool> events_at_one_step(tref fm) {
 		tref body = tau::trim2(event);
 		if (constant_input_prevents<node>(body)) return false;
 		if (!far_plain_body<node>(body)) return std::nullopt;
-		// the alternatives that the outputs meet on their own
-		if (reads_input(body)) {
+		if (needs_more(body)) {
 			trefs own = get_dnf_wff_clauses<node>(body);
-			std::erase_if(own, reads_input);
+			std::erase_if(own, needs_more);
 			if (own.empty()) return std::nullopt;
 			body = tau::build_wff_or(own);
 		}
@@ -363,14 +371,6 @@ std::optional<bool> events_at_one_step(tref fm) {
 	}
 	const tref all = tau::build_wff_and(bodies);
 	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
-	if (std::ranges::any_of(vars, [](tref v) {
-		return is_weak_read<node>(v) || (is_io_initial<node>(v)
-			&& get_io_time_point<node>(v) < 0); })
-		|| tau::get(all).find_top([](tref n) {
-			return tau::get(n).is_ba_constant(); })
-		|| std::ranges::any_of(tau::get(all).get_free_vars(), [](tref v) {
-			return !tau::get(v).child_is(tau::io_var); }))
-				return std::nullopt;
 	// the first step at which every lookback is available
 	const int_t step = get_max_shift<node>(vars);
 	auto at = fm_at_time_point<node>(all, vars, step);
