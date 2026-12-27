@@ -462,9 +462,8 @@ value_of_a_comparison_with_one_is_put_in_at_once
 	> n i1:bv[4] < {1}:bv[4] && o1:bv[4] <= i1:bv[4]
 
 # A name of an atom means one atom in the whole answer. `ltl` lists `p0` as
-# `o1 != 3`, and its strategy writes `p0 := o1 = 0`, the value it plays.
+# `o1 != 3`, and its strategy wrote `p0 := o1 = 0`, the value it plays.
 a_name_of_an_atom_means_the_same_in_the_strategy
-	open
 	right text \nREALIZABLE
 	right no p0  :=  o1\[t\]:bv\[8\] != { 3 }.*p0  :=  o1\[t\]:bv\[8\] = 0
 	> ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))

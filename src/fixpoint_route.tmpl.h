@@ -2670,20 +2670,32 @@ void print_game(const game<node>& g, std::ostream& out) {
 	}
 }
 
-// Prints the machine @p m of a winning strategy.
+// Prints the machine @p m of a winning strategy of the game @p g (print_game). An atom
+// keeps the name it has in the list of the game, and any other gets the next free one:
+// a name means one atom in the whole answer.
 template <NodeType node>
-void print_machine(const ltl_aba_solution<node>& m, std::ostream& out) {
+void print_machine(const ltl_aba_solution<node>& m, const game<node>& g,
+	std::ostream& out)
+{
 	const auto [atoms, before] = machine_legend<node>(m,
 		[](tref x) { return x; });
+	std::map<std::string, std::string> of_text, of_prop;
+	for (const auto& [atom, name] : g.atoms)
+		of_text.emplace(atom_text<node>(atom), name);
+	size_t next = g.atoms.size();
 	out << "\nStrategy: " << m.aut.num_states << " state(s), initial state "
 		<< m.aut.initial_state << "\n";
-	for (const auto& [prop, text] : atoms)
-		out << "  " << prop << "  :=  " << text << "\n";
+	for (const auto& [prop, text] : atoms) {
+		const auto [it, fresh] = of_text.emplace(text, "p" + std::to_string(next));
+		next += fresh;
+		of_prop[prop] = it->second;
+		out << "  " << it->second << "  :=  " << text << "\n";
+	}
 	for (const auto& text : before)
 		out << "  before step 0: " << text << "\n";
 	for (size_t i = 0; i < m.aut.aps.size(); ++i)
 		out << (i ? ", " : "  the guards number them: ") << i << " is "
-			<< m.aut.aps[i];
+			<< of_prop[m.aut.aps[i]];
 	if (!m.aut.aps.empty()) out << "\n";
 	for (size_t q = 0; q < m.aut.edges.size(); ++q) {
 		out << "  state " << q << ":\n";
@@ -2972,7 +2984,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 		if (v == fixpoint_verdict::unrealizable)
 			text << "\nThe environment wins\n";
 		else if (strategy && strategy->view)
-			fr::print_machine<node>(*strategy->view, text);
+			fr::print_machine<node>(*strategy->view, *played, text);
 		else text << "\nThe system wins, by a strategy that no finite "
 			"machine was found for\n";
 	}
