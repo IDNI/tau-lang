@@ -132,9 +132,10 @@ inline constexpr size_t bv_quick_nodes = size_t{1} << 16;
 /// Counted turns on a closed quantified question, first as written and
 /// with its instantiation hint, then on its negation. The final ordinary
 /// check has no resource limit but the user's. The meet of all multiples of a
-/// word of 32 bits is answered as written after more than 2^18 units.
-inline constexpr size_t bv_question_units = 8 * bv_quick_units;
-inline constexpr size_t bv_negation_units = 5 * bv_question_units;
+/// word of 32 bits is answered as written after more than 2^18 units. What only the
+/// negation answers waits for both turns before it, so they are not longer than that.
+inline constexpr size_t bv_question_units = 5 * bv_quick_units;
+inline constexpr size_t bv_negation_units = 8 * bv_question_units;
 
 /// The circuit budget of a quick cvc5 search, over both signs where both
 /// are asked. cvc5 writes the circuits before it counts the search.
