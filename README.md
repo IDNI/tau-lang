@@ -1523,10 +1523,20 @@ commands need no `ltlsynt` for the formulas the route takes. It is on by default
 and needs no setting. A `run` plays that game for every specification, plain `always`
 statements among them, so a value that leaves a later step without an answer is not taken.
 
-It takes every temporal operator, `always` (`G`), `sometimes` (`F`), `until`
-(`U`), `release` (`R`), `weak_until` (`W`), `since` (`S`), `trigger` (`T`),
-`once` (`O`) and `historically` (`H`), nested in any way and under any
-connective, over streams of every type:
+A formula reduces to that game directly when it is built, by any connectives, from
+statements about what has happened up to the current step: that something holds
+`always` (`G`), `sometimes` (`F`), again and again (`G F`), from some step on
+(`F G`), `until` (`U`) or `release` (`R`, `weak_until` `W`) something else, or that
+every request is followed by a grant (`G (r -> F g)`). What has happened can be told
+with `since` (`S`), `trigger` (`T`), `once` (`O`) and `historically` (`H`), over
+streams of every type. Invariants, goals and assumptions on the inputs (GR(1)) are
+all of this kind.
+
+Any other formula, such as one with an `until` in both sides of another or with a
+past operator over a future one, has no such reduction. Tau then follows, from step
+to step, what the formula still asks. That game can grow much larger; the LTL
+pipeline with `ltlsynt` decides the formula where the direct route gives no answer,
+and first when you set `ltl-fixpoint-route off`.
 
 ```
 # every request is answered: T
@@ -1541,8 +1551,8 @@ realizable G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1)
 # two goals that no single step meets, each again and again: T
 realizable (G F (o1[t]:sbf = 0)) && (G F (o1[t]:sbf = 1))
 
-# a past operator over a future one: F, o1 would have to know whether i2 is
-# still to come
+# no direct reduction, a past operator over a future one: F, o1 would have to
+# know whether i2 is still to come
 realizable G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1 && F (i2[t]:bv[1] = 1)))
 
 # a step far away costs no more than a near one: T
