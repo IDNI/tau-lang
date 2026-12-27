@@ -83,12 +83,8 @@ struct data_game_start_scope {
 		const data_game_strategy<node>&)>;
 	static inline thread_local const reader* current = nullptr;
 	const reader read;
-	const reader* outer;
-	explicit data_game_start_scope(reader f)
-		: read(std::move(f)), outer(std::exchange(current, &read)) {}
-	~data_game_start_scope() { current = outer; }
-	data_game_start_scope(const data_game_start_scope&) = delete;
-	data_game_start_scope& operator=(const data_game_start_scope&) = delete;
+	const scoped_value<const reader*> in_force{ current, &read };
+	explicit data_game_start_scope(reader f) : read(std::move(f)) {}
 	static const reader* given() {
 		return ltl_played_from_later_step ? current : nullptr;
 	}
@@ -2939,26 +2935,18 @@ struct data_game_bdd_size {
 	bool memo_bound = false;
 };
 // Sets data_game_most_work while it lives.
-struct data_game_work_scope {
-	size_t outer = data_game_most_work;
-	explicit data_game_work_scope(size_t most) { data_game_most_work = most; }
-	~data_game_work_scope() { data_game_most_work = outer; }
-	data_game_work_scope(const data_game_work_scope&) = delete;
-	data_game_work_scope& operator=(const data_game_work_scope&) = delete;
+struct data_game_work_scope : scoped_value<size_t> {
+	explicit data_game_work_scope(size_t most)
+		: scoped_value(data_game_most_work, most) {}
 };
 // While alive, the next game solved on this thread, and no game inside it, has
 // another way to its winner, true for the system: it is asked where neither the
 // codes nor formulas without quantifiers found one (solve_data_game_once).
 using data_game_question = std::function<std::optional<bool>()>;
 inline thread_local const data_game_question* data_game_asked = nullptr;
-struct data_game_question_scope {
-	const data_game_question* outer = data_game_asked;
-	explicit data_game_question_scope(const data_game_question& question) {
-		data_game_asked = question ? &question : nullptr; }
-	~data_game_question_scope() { data_game_asked = outer; }
-	data_game_question_scope(const data_game_question_scope&) = delete;
-	data_game_question_scope& operator=(const data_game_question_scope&)
-		= delete;
+struct data_game_question_scope : scoped_value<const data_game_question*> {
+	explicit data_game_question_scope(const data_game_question& question)
+		: scoped_value(data_game_asked, question ? &question : nullptr) {}
 };
 inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
@@ -9058,11 +9046,8 @@ std::vector<won_data_game<node>>*& won_data_games() {
 template <NodeType node>
 struct data_game_reuse_scope {
 	std::vector<won_data_game<node>> games;
-	std::vector<won_data_game<node>>* outer = won_data_games<node>();
-	data_game_reuse_scope() { won_data_games<node>() = &games; }
-	~data_game_reuse_scope() { won_data_games<node>() = outer; }
-	data_game_reuse_scope(const data_game_reuse_scope&) = delete;
-	data_game_reuse_scope& operator=(const data_game_reuse_scope&) = delete;
+	const scoped_value<std::vector<won_data_game<node>>*> kept{
+		won_data_games<node>(), &games };
 	// What kept the strategy of a game won in this scope from being
 	// built; empty when every won game has its strategy.
 	std::string unbuilt() const {

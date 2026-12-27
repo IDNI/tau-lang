@@ -1353,14 +1353,9 @@ bool registered_def_rewrites(tref fm);
 // no meaning of the calls is tried for them (read_unresolved_calls).
 inline thread_local const std::set<rr_sig>* fixed_point_patterned = nullptr;
 
-struct fixed_point_patterned_scope {
-	const std::set<rr_sig>* saved;
+struct fixed_point_patterned_scope : scoped_value<const std::set<rr_sig>*> {
 	explicit fixed_point_patterned_scope(const std::set<rr_sig>* p)
-		: saved(fixed_point_patterned) { fixed_point_patterned = p; }
-	~fixed_point_patterned_scope() { fixed_point_patterned = saved; }
-	fixed_point_patterned_scope(const fixed_point_patterned_scope&) = delete;
-	fixed_point_patterned_scope& operator=(
-		const fixed_point_patterned_scope&) = delete;
+		: scoped_value(fixed_point_patterned, p) {}
 };
 
 // The calls no rule resolves in two terms or two formulas (a recurrence

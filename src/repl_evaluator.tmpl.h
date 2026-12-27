@@ -2511,10 +2511,7 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		for (tref c : *core) out << "  "
 			<< tau::get(core_part_as_typed<node>(c)) << "\n";
 	}
-	struct capture {
-		~capture() { ltl_witness_into_report = false; }
-	} restore;
-	ltl_witness_into_report = true;
+	const scoped_value capture{ ltl_witness_into_report, true };
 	// The core is Tau's, of an input unsat_core checked: a program set's
 	// conjuncts read its hidden streams, which `run` refuses from the user.
 	// The specification gave its warnings when its core was found.
@@ -3217,14 +3214,8 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 		print_all_types_scope all_types;
 		// and as plain text, whatever the console shows: the escape codes
 		// of colours and highlighting would be read as part of the command
-		struct plain_text_scope {
-			bool highlighting = std::exchange(pretty_printer_highlighting, false);
-			bool indenting = std::exchange(pretty_printer_indenting, false);
-			~plain_text_scope() {
-				pretty_printer_highlighting = highlighting;
-				pretty_printer_indenting = indenting;
-			}
-		} plain_text;
+		const scoped_value highlighting{ pretty_printer_highlighting, false };
+		const scoped_value indenting{ pretty_printer_indenting, false };
 		const std::string text =
 			tau::get(history_as_typed(pos)).to_str();
 		if (rewritten.empty()) rewritten = src;
@@ -4472,11 +4463,7 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	typename definitions<node>::reading_scope reading_defs(
 		rr_defs.empty() ? nullptr : &read_with);
 	command_input input{ line, at };
-	struct restore {
-		command_input*& slot;
-		command_input* outer;
-		~restore() { slot = outer; }
-	} previous{ current_, std::exchange(current_, &input) };
+	const scoped_value previous{ current_, &input };
 	std::string rewritten;
 	if (!expand_formula_history_refs(parsed, given, rewritten, false)) return 0;
 	if (!rewritten.empty()) {

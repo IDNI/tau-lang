@@ -13,6 +13,7 @@
 #include <limits.h>
 
 #include "global_limits.h"
+#include "scoped_value.h"
 #include "tau_tree.h"
 #include "union_find.h"
 #include "ba_types.h"
@@ -2456,13 +2457,7 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> texts,
 	};
 	if (n) collect(n);
 	use_hooks_guard<node> hooks_off(false);
-	struct body_scope {
-		const bool saved = semantic_operators_allowed;
-		body_scope() { semantic_operators_allowed = true; }
-		~body_scope() { semantic_operators_allowed = saved; }
-		body_scope(const body_scope&) = delete;
-		body_scope& operator=(const body_scope&) = delete;
-	} top_level;
+	const scoped_value top_level{ semantic_operators_allowed, true };
 	tau_constant_body_scope constant_body;
 	trefs bodies;
 	std::set<text_to_read> seen;

@@ -91,22 +91,12 @@ struct own_question_scope {
 	pack_outside_own_width_scopes<node> widths;
 	const undecided_parts_scope any_parts{
 		std::numeric_limits<size_t>::max() };
-	const bool testers = std::exchange(ltl_past_testers_by_environment, false);
-	const bool from_start = std::exchange(ltl_past_from_start_time, false);
-	const bool later_step = std::exchange(ltl_played_from_later_step, false);
-	const bool revision = std::exchange(ltl_revision_planned, false);
-	const bool part = std::exchange(ltl_compositional_part, false);
-	const size_t most_work = std::exchange(data_game_most_work, 0);
-	own_question_scope() {}
-	~own_question_scope() {
-		data_game_most_work = most_work;
-		ltl_compositional_part = part;
-		ltl_revision_planned = revision;
-		ltl_played_from_later_step = later_step;
-		ltl_past_from_start_time = from_start;
-		ltl_past_testers_by_environment = testers; }
-	own_question_scope(const own_question_scope&) = delete;
-	own_question_scope& operator=(const own_question_scope&) = delete;
+	const scoped_value<bool> testers{ ltl_past_testers_by_environment, false };
+	const scoped_value<bool> from_start{ ltl_past_from_start_time, false };
+	const scoped_value<bool> later_step{ ltl_played_from_later_step, false };
+	const scoped_value<bool> revision{ ltl_revision_planned, false };
+	const scoped_value<bool> part{ ltl_compositional_part, false };
+	const scoped_value<size_t> most_work{ data_game_most_work, 0 };
 };
 
 } // namespace tau_ba_detail
@@ -3179,8 +3169,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// Only here are the parts of this element read plainly. A value
 	// inside it is a question of its own and still needs its condition
 	// on the parameters when the outputs above are eliminated.
-	++zero_condition_depth;
-	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
+	const scoped_value deeper{ zero_condition_depth, zero_condition_depth + 1 };
 	// An element whose term reads an input is decided by its term: its
 	// condition is that of a set of programs, decided below as R. So is one
 	// that reads a qlt constant together with a temporal operator, which
@@ -4965,16 +4954,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// constant's body, a specification, whose value is then the term over
 	// the constants of the leaves (`{ A ||| B }:tau` is `{A}:tau |
 	// {B}:tau`), and never in a stream value.
-	struct semantic_operators_scope {
-		bool saved = semantic_operators_allowed;
-		explicit semantic_operators_scope(bool allowed) {
-			semantic_operators_allowed = allowed;
-		}
-		~semantic_operators_scope() { semantic_operators_allowed = saved; }
-		semantic_operators_scope(const semantic_operators_scope&) = delete;
-		semantic_operators_scope& operator=(
-			const semantic_operators_scope&) = delete;
-	} semantic_operators(!as_value);
+	const scoped_value semantic_operators{ semantic_operators_allowed, !as_value };
 	// Braces around a term of type tau are no value: a value `{ A }:tau`
 	// is the set of programs of A already. They are a syntax error, which
 	// the grammar cannot give (a body may begin with a brace group, as the
