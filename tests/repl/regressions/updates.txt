@@ -6399,7 +6399,7 @@ a_starred_copy_of_an_input_that_was_read_keeps_its_value
 
 # i5 was 1 at step 0 and nobody read it at step 1. A step without a value asks nothing of the starred read.
 a_starred_read_under_a_past_operator_skips_the_step_nobody_read
-	right o4 x x 1
+	right o4 x x 1 1
 	right no no update was performed
 	> i0 : tau := in console
 	> i5 : bv[1] := in console
@@ -6410,6 +6410,7 @@ a_starred_read_under_a_past_operator_skips_the_step_nobody_read
 	> 1
 	> G (o4[t]:bv[1] = 1 <-> historically i5[t-1*]:bv[1] = 1)
 	> F
+	> 1
 	> F
 	> 1
 
