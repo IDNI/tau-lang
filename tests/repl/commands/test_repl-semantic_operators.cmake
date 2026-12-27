@@ -205,11 +205,11 @@ sem_refused(in_a_definition "f(x:sbf) := -(G(o1[t]:sbf = x)). realizable f(0)")
 # was refused): `{ -S }:tau` is `{ S }:tau'`, here not 0. Under a syntactic
 # operator inside the braces it is still refused.
 add_repl_test(semantic_operators-at_the_top_of_a_constant
-	"realizable { -(G(o1[t]:sbf = 0)) }:tau"
+	"realizable { -(G(o1[t]:sbf = 0)) }:tau != 0"
 	"%1: T\n" NO_TRACE FAIL_REGEX "allowed only at the top level|%1: F|Error"
 	REQUIRES ltlsynt sbf)
 sem_refused(under_and_inside_a_constant
-	"realizable { (-(G(o1[t]:sbf = 0))) && G(o1[t] = 1) }:tau")
+	"realizable { (-(G(o1[t]:sbf = 0))) && G(o1[t] = 1) }:tau != 0")
 sem_refused(in_a_normal_form "dnf -(G(o1[t]:sbf = 0))")
 
 # A call's fallback is a formula: written without parentheses, the semantic
@@ -240,11 +240,11 @@ add_repl_test(semantic_operators-declared_streams_in_an_intersection
 # one namespace of streams: the untyped o1 of a constant is the declared one,
 # of type sbf
 add_repl_test(semantic_operators-declared_stream_in_braces
-	"${_sem_decl} realizable { o1[0] = 1 }:tau"
+	"${_sem_decl} realizable { o1[0] = 1 }:tau != 0"
 	"%1: T\n" FAIL_REGEX "Incompatible type|Type inference failed|%1: F"
 	REQUIRES sbf)
 add_repl_test(semantic_operators-declared_stream_in_braces_of_another_type_refused
-	"${_sem_decl} realizable { o1[0]:qint = 1 }:tau"
+	"${_sem_decl} realizable { o1[0]:qint = 1 }:tau != 0"
 	"Incompatible type information in o1" NO_FAIL_REGEX REQUIRES sbf qint)
 
 # An operand that does not read says why once, and does not name the
@@ -253,5 +253,5 @@ add_repl_test(semantic_operators-open_operand_names_the_variable
 	"realizable x:sbf = 1 &&& x = 1"
 	"x is a free variable" FAIL_REGEX "progs" NO_TRACE REQUIRES sbf)
 add_repl_test(semantic_operators-open_set_literal_names_the_variable
-	"realizable { x:sbf = 1 }:tau"
+	"realizable { x:sbf = 1 }:tau != 0"
 	"x is a free variable" FAIL_REGEX "progs" NO_TRACE REQUIRES sbf)

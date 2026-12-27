@@ -725,7 +725,7 @@ run_of_a_constant_reads_the_rows_as_without_braces
 	input i2 1 0 1 0 1
 	> i1:bv[1] := in file("i1")
 	> i2:bv[1] := in file("i2")
-	> run 4 steps { always ([t >= 1] -> (i1[t-1]:bv[1] = 0 ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = i2[t]:bv[1])) }:tau
+	> run 4 steps ( always ([t >= 1] -> (i1[t-1]:bv[1] = 0 ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = i2[t]:bv[1])) ) &&& T
 
 # As run_of_a_constant_reads_the_rows_as_without_braces.
 condition_on_the_step_before_reads_the_rows

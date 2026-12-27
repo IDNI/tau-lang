@@ -464,12 +464,18 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// calls stay unapplied as written is read folded instead. A reading as
 	// written that fails is read folded too, which refuses what it
 	// refused, or folds it away, and prints its own messages.
+	auto accept = [&](tref value) -> tref {
+		if (!value || !start_at_zero) return value;
+		auto checked = command_formula<node>(value, current_->written);
+		if (checked.has_error()) { fail(checked); return nullptr; }
+		return value;
+	};
 	report as_written_failure;
 	if (tref value = get_applied(arg, start_at_zero, &as_written_failure);
 		value && !tau::get(value).find_top(is<node, tau::ref>))
 	{
 		print_warnings(as_written_failure);
-		return shift_now(value);
+		return accept(shift_now(value));
 	}
 	if (as_written_failure.has_error()) {
 		// the benchmarks show the rejected reading, not its messages
@@ -481,7 +487,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
 		print_benchmarks(rep);
 	}
-	return get_any(arg, start_at_zero);
+	return accept(get_any(arg, start_at_zero));
 }
 
 /** @internal @copydoc repl_evaluator::history_as_typed @endinternal */
@@ -4986,7 +4992,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		<< "the ltl command prints the full LTL(ABA) translation pipeline\n\n"
 		   "usage:\n"
 		   "  ltl <formula>           print the translation pipeline for the given LTL(ABA) formula\n"
-		   "  ltl <term>              print the compiled specification of a term of type tau ({S}:tau, the set of programs of S), then its pipeline\n"
+		   "  ltl E != 0              print the pipeline for nonemptiness of the set of programs E\n"
 		   "  ltl <repl_history>      print the pipeline for the formula at the given history position\n\n"
 		   "pipeline steps shown:\n"
 		   "  - data atom extraction: which ABA subformulas map to propositional variables\n"
@@ -5007,7 +5013,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "and then a value is written into each specified output stream such that the Tau formula being executed is satisfied\n\n"
 		   "usage:\n"
 		   "  run <tau>               execute the given Tau formula\n"
-		   "  run <term>              execute the specification compiled from a term of type tau ({S}:tau, the set of programs of S)\n"
+		   "  run S                   for {S}:tau write the specification S without the braces\n"
 		   "  run <repl_history>      execute the Tau formula stored at the specified repl history position\n"
 		   "  run N steps <tau>       execute the given formula for exactly N steps\n"
 		   "  run N steps             continue the stored run for N more steps\n"
@@ -5138,7 +5144,6 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  sat <rr>                checks the given tau formula with additional predicate and function definitions for satisfiability\n"
 		   "  sat <tau>               checks the given tau formula for satisfiability\n"
 		   "  sat <repl_history>      checks the Tau formula stored at the specified repl history position for satisfiability\n"
-		   "  sat <term>              checks whether the set of programs of a term of type tau is nonempty, as realizable does\n"
 		   "  sat E != 0              checks whether the set of programs E, a term of type tau, is nonempty ({S}:tau is the set of\n"
 		   "                          programs of S, ' its complement, & the intersection, | the union)\n"
 		   "  sat S1 &&& -S2          checks whether the set of programs of a semantic expression is nonempty, as realizable\n"
@@ -5156,7 +5161,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  valid <rr>              checks the given tau formula with additional predicate and function definitions for validity\n"
 		   "  valid <tau>             checks the given tau formula for validity\n"
 		   "  valid <repl_history>    checks the Tau formula stored at the specified repl history position for validity\n"
-		   "  valid <term>            checks whether every program is in the set of programs of a term of type tau, as E = 1:\n"
+		   "  valid E = 1             checks whether every program belongs to the set E of type tau\n"
 		   "                          {S}:tau is the set of programs of S, ' the complement of a set, & the intersection, | the union\n"
 		   "  valid S1 ||| -S2        checks whether every program is in the set of a semantic expression (-, &&&, |||)\n";
 		break;
@@ -5170,6 +5175,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "usage:\n"
 		   "  unsat <rr>              checks the given tau formula with additional predicate and function definitions for unsatisfiability\n"
 		   "  unsat <tau>             checks the given tau formula for unsatisfiability\n"
+		   "  unsat E != 0            checks whether the set E of type tau is empty\n"
 		   "  unsat <repl_history>    checks the Tau formula stored at the specified repl history position for unsatisfiability\n";
 		break;
 	case tau::realizable_sym: out
@@ -5182,7 +5188,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "usage:\n"
 		   "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
 		   "  realizable <tau>             checks the given tau formula for realizability\n"
-		   "  realizable <term>            checks whether the set of programs of a term of type tau is nonempty, as E != 0: {S}:tau is the set of\n"
+		   "  realizable E != 0            checks whether the set E of type tau is nonempty. {S}:tau is the set of\n"
 		   "                               programs of S, ' its complement, & the intersection, | the union\n"
 		   "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n"
 		   "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
@@ -5197,7 +5203,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "usage:\n"
 		   "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
 		   "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
-		   "  unrealizable <term>            checks whether the set of programs of a term of type tau ({S}:tau) is empty\n"
+		   "  unrealizable E != 0            checks whether the set E of type tau is empty\n"
 		   "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
 		break;
 	case tau::unrealizable_core_sym: out
@@ -5207,8 +5213,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "realizable\n\n"
 		   "usage:\n"
 		   "  unrealizable_core <tau>          prints the core of the given specification\n"
-		   "  unrealizable_core <term>         prints a subset-minimal set of the sets intersected at the top of a term of type tau\n"
-		   "                                   ({S}:tau, & the intersection) whose intersection is empty\n"
+		   "  unrealizable_core E != 0         asks for a core of the nonemptiness comparison on the set E of type tau\n"
 		   "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
 		break;
 	case tau::explain_sym: out
@@ -5218,7 +5223,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "the core, any inputs when the core is unsatisfiable, and otherwise why there is none\n\n"
 		   "usage:\n"
 		   "  explain <tau>                    explains the given specification\n"
-		   "  explain <term>                   explains the specification compiled from a term of type tau ({S}:tau)\n"
+		   "  explain E != 0                   explains why the set E of type tau is empty\n"
 		   "  explain <repl_history>           explains the specification at the given history position\n";
 		break;
 	case tau::dnf_sym: normal_form("dnf", "disjunctive", "DNF", "Tau"); break;

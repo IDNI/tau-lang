@@ -139,12 +139,12 @@ law_test(quantifier_over_time_beside_a_read_leaves_the_other_output
 # of o1[-1] at step 0 are that one value.
 set(_both "always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t-1]:bv[1])")
 add_repl_test(tau_value_laws_at_the_start-run_from_a_chosen_past
-	"run 2 steps { (${_both}) && o1[0]:bv[1] = 1 }:tau"
+	"run 2 steps ((${_both}) && o1[0]:bv[1] = 1) &&& T"
 	"o1\\[0\\] := 1.*o3\\[0\\] := 1.*o3\\[1\\] := 1" NO_TRACE
 	FAIL_REGEX "${_law_fail}|o3\\[[01]\\] := 0|before step 0|:_w_|before_start"
 	REQUIRES bv)
 add_repl_test(tau_value_laws_at_the_start-run_of_a_meet_from_a_chosen_past
-	"run 2 steps { ${_both} }:tau & { o1[0]:bv[1] = 1 }:tau & { always o4[t]:bv[1] = 0 }:tau'"
+	"run 2 steps (${_both}) &&& (o1[0]:bv[1] = 1) &&& -(always o4[t]:bv[1] = 0)"
 	"o3\\[0\\] := 1.*o3\\[1\\] := 1" NO_TRACE
 	FAIL_REGEX "${_law_fail}|o3\\[[01]\\] := 0|before step 0|:_w_|before_start"
 	REQUIRES ltlsynt bv)

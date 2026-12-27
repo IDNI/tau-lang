@@ -140,7 +140,7 @@ add_multiline_repl_test(refusal_advice-value_normalized_alone
 	"f(x:sbf) := x'" "normalize f(y:sbf)")
 add_multiline_repl_test(refusal_advice-value_as_a_set_of_programs
 	"p is no tau constant: a set of programs is built of constants such as {G o1\\[t\\]:sbf = 0}:tau, and a formula compares values, as in p = 0.*%1: T[\r\n].*%1: T[\r\n]"
-	"sat p" "sat {G o1[t]:sbf = 0}:tau" "sat ex p p = 0"
+	"sat p" "sat {G o1[t]:sbf = 0}:tau != 0" "sat ex p p = 0"
 	FAIL_REGEX "Error|%1: F")
 
 # --- quantifiers and time ----------------------------------------------------

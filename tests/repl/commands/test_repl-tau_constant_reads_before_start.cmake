@@ -100,7 +100,7 @@ add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
 	FAIL_REGEX "${_before_start_fail}|: F\n|not decided"
 	REQUIRES ltlsynt bv)
 add_repl_test(tau_constant_reads_before_start-same_constant_decided
-	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau"
+	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau != 0"
 	": T\n" NO_TRACE
 	FAIL_REGEX ": F\n|no specification|programs play from step 0|ssertion|terminate called|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
@@ -228,31 +228,25 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 	FAIL_REGEX "${_before_start_fail}|the update is not accepted"
 	REQUIRES ltlsynt bv)
 
-# A term of type tau is decided as `E != 0` by realizable, and run plays its
-# set (both refused it before as no specification). The zero test of the
-# constant reads a fixed step before step 0 as a value of the past the
-# system chooses, so each is T, over
-# infinite and finite traces alike, and with E in the formula. FLIPPED from
-# the refusal; the literal "of a set of programs", anchored at step 0 and
-# refused for its read before step 0, is the same value now.
-# (the self-check says that no run plays such a read, beside the verdict)
+# In the zero test of a constant the program chooses a value before
+# step 0, on finite and infinite traces alike.
 set(_term_before_start_fail "no specification|programs play from step 0|: F\n|ssert|Segmentation|Aborted")
 add_repl_test(tau_constant_reads_before_start-decided_term
-	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau != 0"
 	": T\n" NO_TRACE
 	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
 add_repl_test(tau_constant_reads_before_start-decided_term_over_finite_traces
-	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau != 0"
 	": T\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
 add_repl_test(tau_constant_reads_before_start-decided_term_output
-	"realizable { always o2[t]:sbf = o2[-1]:sbf }:tau"
+	"realizable { always o2[t]:sbf = o2[-1]:sbf }:tau != 0"
 	": T\n" NO_TRACE
 	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
 # A program is asked for all pasts, a run begins at step 0: nobody plays the step before it.
 add_multiline_repl_test(tau_constant_reads_before_start-run_of_term
 	"i1\\[-1\\]:sbf is before step 0, which no run plays"
-	STDIN "run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau.\\n0\\n0\\nq\\n"
+	STDIN "run 2 steps always o2[t]:sbf = 1 && i1[-1]:sbf = 1.\\n0\\n0\\nq\\n"
 	FAIL_REGEX "o2\\[0\\] :=|ssert|Segmentation|Aborted" REQUIRES sbf)
 # The input-free spelling: the system chooses o2[-1] = 1, so it is not 0
 # (FLIPPED from the refusal).
@@ -330,9 +324,9 @@ endforeach()
 set(_plain "{always o1[t]:sbf = 1}:tau")
 set(_absorbed "{always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o1[t]:sbf = 1)}:tau")
 before_start_verdict_test(absorbed_read_difference
-	"realizable ${_absorbed} & ${_plain}'" F T)
+	"realizable ${_absorbed} & ${_plain}' != 0" F T)
 before_start_verdict_test(absorbed_read_first_step
-	"realizable ${_absorbed} & {o1[0]:sbf = 0}:tau" F T)
+	"realizable ${_absorbed} & {o1[0]:sbf = 0}:tau != 0" F T)
 before_start_verdict_test(absorbed_read_union
 	"valid ${_absorbed} | {F}:tau = ${_plain}" T F)
 before_start_verdict_test(absorbed_read_two_back
@@ -707,11 +701,11 @@ same_statement_test(first_step_of_a_meet
 same_statement_test(first_step_of_one_constant
 	"valid {(${_holds}) && (${_one_at_0}) && (${_zero_at_0})}:tau = 0" T F)
 same_statement_test(first_step_of_a_meet_realizable
-	"realizable {${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau" F T)
+	"realizable {${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau != 0" F T)
 set(_same "{always (o1[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o1[t]:sbf)}:tau")
 same_statement_test(first_step_below "valid ${_same} <= {o3[0]:sbf = o1[0]:sbf}:tau" T F)
 same_statement_test(first_step_differs
-	"realizable ${_same} & {o3[0]:sbf = 1 && o1[0]:sbf = 0}:tau" F T)
+	"realizable ${_same} & {o3[0]:sbf = 1 && o1[0]:sbf = 0}:tau != 0" F T)
 # controls: a start that is allowed stays allowed
 same_statement_test(first_step_allowed
 	"valid ({${_holds}}:tau & {${_one_at_0}}:tau) = 0" F T)
@@ -1001,17 +995,17 @@ endfunction()
 set(_or_12 "{(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau")
 set(_or_ahead_plain "{(always o3[t+1]:bv[1] = o1[t]:bv[1]) || (always o3[t]:bv[1] = 1)}:tau")
 compiled_whole_test(union
-	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" F T)
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau != 0" F T)
 compiled_whole_test(union_allowed
-	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau != 0" T F)
 compiled_whole_test(or_in_a_union
-	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau != 0" F T)
 compiled_whole_test(or_in_a_union_allowed
-	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau != 0" T F)
 compiled_whole_test(xor
-	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau != 0" F T)
 compiled_whole_test(xor_allowed
-	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau != 0" T F)
 # The update of a run made of several values is asked at the step being played, each
 # rule from there on. Read later, the rule about o1 would speak of a step played
 # before, and the running o1 = 1 would be gone for good. It gives way at the steps
@@ -1031,13 +1025,13 @@ add_multiline_repl_test(tau_constant_reads_before_start-update_with_a_choice_giv
 # in another value gives way at the steps with i5 = 1 alone.
 add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_step_by_step
 	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
-	STDIN "run 5 steps {(always u[t] = i1[t]) && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	STDIN "run 5 steps ((always u[t] = i1[t]) && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1])) &&& ((always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1))\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
 # and where o1 = 1 shares its always statement with a temporal operator
 add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_beside_an_operator
 	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
-	STDIN "run 5 steps {(always u[t] = i1[t]) && (always (o1[t]:bv[1] = 1 && (sometimes o4[t]:bv[1] = 1))) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	STDIN "run 5 steps ((always u[t] = i1[t]) && (always (o1[t]:bv[1] = 1 && (sometimes o4[t]:bv[1] = 1))) && (always o2[t]:bv[1] = i5[t]:bv[1])) &&& ((always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1))\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
 # three such values beside one that looks back three steps: the first steps of each

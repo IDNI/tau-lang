@@ -159,11 +159,11 @@ function(tau_split name x c verdict)
 		set(_other "T")
 	endif()
 	add_repl_test(tau_boolean_laws-by_runs-split-${name}
-		"realizable { ${x} }:tau & { ${c} }:tau"
+		"realizable { ${x} }:tau & { ${c} }:tau != 0"
 		"%1: ${verdict}[\r\n]" FLAGS --program-set-route runs
 		FAIL_REGEX "${_tbl_fail}|%1: ${_other}" REQUIRES ltlsynt)
 	add_repl_test(tau_boolean_laws-by_runs-split-${name}_complement
-		"realizable { ${x} }:tau & { ${c} }:tau'"
+		"realizable { ${x} }:tau & { ${c} }:tau' != 0"
 		"%1: ${_other}[\r\n]" FLAGS --program-set-route runs
 		FAIL_REGEX "${_tbl_fail}|%1: ${verdict}" REQUIRES ltlsynt)
 endfunction()

@@ -5,31 +5,31 @@ include(add_repl_test)
 
 # o1 = 0 at every step, and o1 = 1 at some step.
 add_repl_test(examples_programs-meet_that_holds_no_program
-	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] != 0}:tau"
+	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] != 0}:tau != 0"
 	": F"
 	REQUIRES bv)
 
 # As above, beside a set that reads an input.
 add_repl_test(examples_programs-meet_that_holds_no_program_with_an_input
-	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] != 0}:tau & {G o3[t]:bv[1] = i1[t]:bv[1]}:tau"
+	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] != 0}:tau & {G o3[t]:bv[1] = i1[t]:bv[1]}:tau != 0"
 	": F"
 	REQUIRES bv)
 
 # o1 = 0 and o2 = 1 at every step.
 add_repl_test(examples_programs-meet_that_holds_a_program
-	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] = 0}:tau"
+	"realizable {G o1[t]:bv[1] = 0}:tau & {G F o2[t-1]:bv[1] = 1}:tau & {F o1[t]:bv[1] = 0}:tau != 0"
 	": T"
 	REQUIRES bv)
 
 # A program with o1 = 0 whose other outputs are 1 is in the first set only.
 add_repl_test(examples_programs-sum_of_five_sets
-	"realizable {G o1[t]:bv[1] = 0}:tau ^ {G o2[t]:bv[1] = 0}:tau ^ {G o3[t]:bv[1] = 0}:tau ^ {G o4[t]:bv[1] = 0}:tau ^ {G o5[t]:bv[1] = 0}:tau"
+	"realizable {G o1[t]:bv[1] = 0}:tau ^ {G o2[t]:bv[1] = 0}:tau ^ {G o3[t]:bv[1] = 0}:tau ^ {G o4[t]:bv[1] = 0}:tau ^ {G o5[t]:bv[1] = 0}:tau != 0"
 	": T"
 	REQUIRES bv)
 
 # a ^ a = 0.
 add_repl_test(examples_programs-sum_of_a_set_with_itself
-	"realizable {G o1[t]:bv[1] = 0}:tau ^ {G o1[t]:bv[1] = 0}:tau"
+	"realizable {G o1[t]:bv[1] = 0}:tau ^ {G o1[t]:bv[1] = 0}:tau != 0"
 	": F"
 	REQUIRES bv)
 
@@ -80,13 +80,13 @@ add_repl_test(examples_programs-constant_that_leaves_no_output
 
 # o1 = i1 gives neither 0 nor 1 for sure at step 0.
 add_repl_test(examples_programs-copy_is_in_both_complements
-	"realizable { o1[0]:bv[1] = 0 }:tau' & { o1[0]:bv[1] = 1 }:tau' & { G(o1[t]:bv[1] = i1[t]:bv[1]) }:tau"
+	"realizable { o1[0]:bv[1] = 0 }:tau' & { o1[0]:bv[1] = 1 }:tau' & { G(o1[t]:bv[1] = i1[t]:bv[1]) }:tau != 0"
 	": T"
 	REQUIRES bv ltlsynt)
 
 # The second set lies in the first.
 add_repl_test(examples_programs-always_0_is_not_in_the_complement
-	"realizable { o1[0]:bv[1] = 0 }:tau' & { G(o1[t]:bv[1] = 0) }:tau"
+	"realizable { o1[0]:bv[1] = 0 }:tau' & { G(o1[t]:bv[1] = 0) }:tau != 0"
 	": F"
 	REQUIRES bv)
 
@@ -120,18 +120,18 @@ add_repl_test(examples_programs-semantic_contradiction
 
 # A set and its complement.
 add_repl_test(examples_programs-set_and_complement_with_sometimes
-	"realizable {sometimes o2[t]:sbf = 0}:tau' & {sometimes o2[t]:sbf = 0}:tau & {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau"
+	"realizable {sometimes o2[t]:sbf = 0}:tau' & {sometimes o2[t]:sbf = 0}:tau & {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau != 0"
 	": F")
 
 # A set and its complement.
 add_repl_test(examples_programs-set_and_complement_on_finite_traces
-	"realizable {always o2[t]:sbf = 0}:tau & {always o2[t]:sbf = 0}:tau' & {always ([t > 0] -> i1[t-1]:sbf = 1)}:tau"
+	"realizable {always o2[t]:sbf = 0}:tau & {always o2[t]:sbf = 0}:tau' & {always ([t > 0] -> i1[t-1]:sbf = 1)}:tau != 0"
 	": F"
 	FLAGS --ltl-semantics finite)
 
 # {P}' & {P && Q} is empty.
 add_repl_test(examples_programs-complement_met_with_a_smaller_set
-	"realizable {always (o1[t]:sbf = 0 && ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))}:tau' & {always (o1[t]:sbf = 0 && ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf) && o3[t]:sbf = 1)}:tau"
+	"realizable {always (o1[t]:sbf = 0 && ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))}:tau' & {always (o1[t]:sbf = 0 && ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf) && o3[t]:sbf = 1)}:tau != 0"
 	": F")
 
 # o1 is of type sbf in both operands.
@@ -247,7 +247,7 @@ add_repl_test(examples_programs-since_against_an_always
 
 # A & A' is empty.
 add_repl_test(examples_programs-set_complement_and_a_third_set
-	"realizable { o1[0]:bv[1] = 0 }:tau & { o1[0]:bv[1] = 0 }:tau' & { o2[0]:bv[1] = 0 }:tau'"
+	"realizable { o1[0]:bv[1] = 0 }:tau & { o1[0]:bv[1] = 0 }:tau' & { o2[0]:bv[1] = 0 }:tau' != 0"
 	": F"
 	REQUIRES bv)
 

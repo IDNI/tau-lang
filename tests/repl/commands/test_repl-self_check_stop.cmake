@@ -69,7 +69,7 @@ add_repl_test(self_check_stop-unrealizable_cmd
 # `{ S }:tau` is that set now; `realizable` of it is `!= 0`, and run plays
 # it.)
 add_repl_test(self_check_stop-program_set
-	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
+	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau != 0. run 6 steps (G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)) &&& T."
 	"%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"

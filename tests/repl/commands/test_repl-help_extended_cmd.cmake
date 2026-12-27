@@ -31,13 +31,16 @@ add_repl_test(help_explain_cmd "help explain" "explain command says why")
 # ltl command
 add_repl_test(help_ltl_cmd        "help ltl"     "ltl command")
 
-# the commands that take a set of programs name the term in their usage
-add_repl_test(help_run_term_cmd   "help run"     "run <term> ")
-add_repl_test(help_unrealizable_term_cmd "help unrealizable" "unrealizable <term> ")
-add_repl_test(help_unrealizable_core_term_cmd "help unrealizable_core"
-	"unrealizable_core <term> ")
-add_repl_test(help_explain_term_cmd "help explain" "explain <term> ")
-add_repl_test(help_ltl_term_cmd   "help ltl"     "ltl <term> ")
+# Help for commands that need formulas gives the comparison or the
+# specification to play. A value alone is never a usage example.
+add_repl_test(help_run_term_cmd "help run" "without the braces"
+	FAIL_REGEX "run <term>")
+add_repl_test(help_valid_term_cmd "help valid" "valid E = 1"
+	FAIL_REGEX "valid <term>")
+foreach(_cmd sat unsat realizable unrealizable unrealizable_core explain ltl)
+	add_repl_test(help_${_cmd}_term_cmd "help ${_cmd}" "${_cmd} E != 0"
+		FAIL_REGEX "${_cmd} <term>")
+endforeach()
 
 # subst command
 add_repl_test(help_subst_cmd      "help subst"   "substitute command")

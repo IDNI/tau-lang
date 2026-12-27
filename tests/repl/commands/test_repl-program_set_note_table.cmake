@@ -38,7 +38,7 @@ function(note_verdict name expr verdict)
 	else()
 		set(_other "T")
 	endif()
-	add_repl_test(program_set_note-${name} "realizable ${expr}"
+	add_repl_test(program_set_note-${name} "realizable ${expr} != 0"
 		"%1: ${verdict}\n" NO_TRACE
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: ${_other}"
 		REQUIRES ltlsynt sbf)
@@ -70,10 +70,10 @@ note_verdict(T9_first_output_varies_with_first_input_reading_i1
 # answer gave each program that reads no declared input one trace). The
 # same with the semantic operators.
 add_repl_test(program_set_note-T9_with_i1_declared
-	"i1 : sbf := in console. realizable { ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau'"
+	"i1 : sbf := in console. realizable { ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau' != 0"
 	"%[0-9]+: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set_note-T9_with_no_input_declared
-	"realizable { ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau'"
+	"realizable { ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau' != 0"
 	"%1: T\n" NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" REQUIRES ltlsynt sbf)
 add_repl_test(program_set_note-T9_semantic_with_i1_declared
 	"i1 : sbf := in console. realizable -(${_y0} = 1) &&& -(${_y0} != 1)"
@@ -99,7 +99,7 @@ note_verdict(T13_recurring_entails_eventually
 	"{ G F(${_y} = 1) }:tau & { F(${_y} = 1) }:tau'" F)
 # T14: a parameter is never quantified, and c = 0 is one of its values
 add_repl_test(program_set_note-T14_some_parameter
-	"realizable { G(${_x} & <:c> = 0) }:tau" ": T\n" NO_TRACE
+	"realizable { G(${_x} & <:c> = 0) }:tau != 0" ": T\n" NO_TRACE
 	REQUIRES ltlsynt sbf)
 note_verdict(T15_complement_of_everything
 	"({ ${_y0} = 1 }:tau | { ${_y0} = 1 }:tau')'" F)
@@ -124,7 +124,7 @@ note_verdict(P1_recurrence_realizable
 # after step 5. The run is asked to play the six steps, and no seventh.
 add_multiline_repl_test(program_set_note-P1_run_plays_six_steps
 	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := .*o1\\[3\\] := .*o1\\[4\\] := .*o1\\[5\\] := "
-	STDIN "run 6 steps { G F(o1[t]:sbf = 1) }:tau.\\nq\\n"
+	STDIN "run 6 steps G F(o1[t]:sbf = 1).\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|not executable|o1\\[6\\]" REQUIRES ltlsynt sbf)
 
 # The table again in the semantic operators, the note's own spelling: -S is

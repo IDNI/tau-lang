@@ -548,7 +548,7 @@
 = T
 * needs ltlsynt
 
-> realizable { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
+> realizable { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
 = T
 * needs ltlsynt
 
@@ -2575,7 +2575,7 @@
 ~ where i1[t]:bv[1] = 1
 ~ Every other statement stays.
 
-> realizable { always o2[t] = 1 && i1[-1] = 1 }:tau
++ realizable { always o2[t] = 1 && i1[-1] = 1 }:tau != 0
 = T
 
 + sat -(G o1[t-1]:bv[1] = 0)
@@ -3753,22 +3753,22 @@
 + valid { (always ([t > 0] -> o1[t] = o1[t-1])) && (always o3[t] = 1) }:tau = { always ([t > 0] -> o1[t] = o1[t-1]) }:tau & { always o3[t] = 1 }:tau
 = T
 
-> realizable { always o1[t] = i1[t] }:tau
+> realizable { always o1[t] = i1[t] }:tau != 0
 = T
 
 + valid G(!O([t > 0] && i2[t-1]:bv[1] = 1 && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
 = T
 
-> realizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
++ realizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau != 0
 = F
 
-> unrealizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
++ unrealizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau != 0
 = T
 
-> unsat {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
++ unsat {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau != 0
 = T
 
-+ valid {always o1[t]:sbf = 0}:tau | {always o1[t]:sbf = 0}:tau'
++ valid {always o1[t]:sbf = 0}:tau | {always o1[t]:sbf = 0}:tau' = 1
 = T
 
 + realizable (always o1[t]:sbf = 0) &&& -(always o2[t]:sbf = 0)
@@ -3965,7 +3965,7 @@
 > set output-prefer "o1=1,o2=prev"
 ~ output-prefer
 
-> realizable {always o1[t]:sbf = i1[t]:sbf}:tau
++ realizable {always o1[t]:sbf = i1[t]:sbf}:tau != 0
 = T
 
 + run 2 step G o1[t]:bv[1] = 0

@@ -37,7 +37,7 @@ add_multiline_repl_test(interpreter_paths-semantic_complement_finite
 	STDIN "set ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n")
 add_multiline_repl_test(interpreter_paths-set_complement_finite
 	"%1: T"
-	STDIN "set ltl-semantics finite\\nrealizable { F i1[t] = 1 }:tau'\\nq\\n")
+	STDIN "set ltl-semantics finite\\nrealizable { F i1[t] = 1 }:tau' != 0\\nq\\n")
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.

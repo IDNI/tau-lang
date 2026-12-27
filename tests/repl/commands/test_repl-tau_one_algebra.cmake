@@ -7,7 +7,7 @@
 # `||`, `!` and the temporal operators stay inside specifications and inside
 # braces: `{ A }:tau | { B }:tau` is `{ A ||| B }:tau`, not `{ A || B }:tau`.
 # `{{ ... }}` and `{ { S }:tau }` are a syntax error whose message names
-# `{ A }:tau`. `realizable` of a tau term asks `!= 0`. In a run an update
+# `{ A }:tau`. `realizable` with a tau value asks for `!= 0`. In a run an update
 # whose value is a union or a complement is compiled with a hidden selector
 # stream (never printed), and values are kept as written: never replaced by
 # T or F because a test said they are equal.
@@ -141,17 +141,17 @@ tau_one_case(fixed_universe_with_an_empty_operand
 # constant of its own.
 set(_toa_copy_c0 "{ always o1[t]:sbf = i1[t]:sbf && <:c>:sbf = 0 }:tau")
 tau_one_case(union_with_a_constant_has_the_program_of_one_set
-	"realizable ${_toa_copy_c0} | { always i1[t]:sbf = <:c>:sbf }:tau" T)
+	"realizable ${_toa_copy_c0} | { always i1[t]:sbf = <:c>:sbf }:tau != 0" T)
 tau_one_case(union_with_a_constant_of_two_empty_sets
-	"realizable { always i1[t]:sbf = <:c>:sbf }:tau | { always i1[t]:sbf & <:c>:sbf != 0 }:tau" F)
+	"realizable { always i1[t]:sbf = <:c>:sbf }:tau | { always i1[t]:sbf & <:c>:sbf != 0 }:tau != 0" F)
 tau_one_case(intersection_reads_one_value_of_a_constant
-	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:c>:sbf != 0 }:tau" F)
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:c>:sbf != 0 }:tau != 0" F)
 tau_one_case(intersection_reads_two_constants
-	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:d>:sbf != 0 }:tau" T)
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:d>:sbf != 0 }:tau != 0" T)
 # More intersections with two complements, which are decided over the input
 # Tau adds itself (the laws as equations: test_repl-tau_boolean_laws).
 tau_one_case(nothing_in_the_copier_and_outside_two_values_that_hold_it
-	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 1) }:tau'" F)
+	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 1) }:tau' != 0" F)
 tau_one_case(nothing_breaks_two_valid_specifications
 	"realizable -(always (i1[t]:bv[1] = 0 || i1[t]:bv[1] = 1)) &&& -(always (i1[t]:bv[1] = 1 || i1[t]:bv[1] = 0))" F)
 tau_one_case(nothing_keeps_o1_at_0_and_breaks_it_at_step_0
@@ -159,7 +159,7 @@ tau_one_case(nothing_keeps_o1_at_0_and_breaks_it_at_step_0
 # Two parts of the copier that keep different outputs do not fill it: the
 # copier that keeps neither at 0 is outside both.
 tau_one_case(two_parts_do_not_fill_the_copier
-	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = 0) }:tau'" T)
+	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = 0) }:tau' != 0" T)
 # A term that writes one literal many times is that literal, 0 or 1, and is
 # decided as such: c c' c' | (c' | c) c is c.
 set(_toa_c_long "(${_toa_copy} & ${_toa_copy}' & ${_toa_copy}' | (${_toa_copy}' | ${_toa_copy}) & ${_toa_copy})")
@@ -322,11 +322,11 @@ tau_one_case(readme_union_cannot_fit_both_inputs
 	"realizable (o1[0]:bv[1] = 1 ||| o1[0]:bv[1] = 0) &&& (i1[0]:bv[1] = 1 <-> o1[0]:bv[1] = 1)" F)
 tau_one_case(readme_copier_outside_eventually_one
 	"realizable G(o1[t]:bv[1] = i1[t]:bv[1]) &&& -(F(o1[t]:bv[1] = 1))" T)
-# `realizable` of a tau term is `!= 0` (no refusal)
+# Nonemptiness of the copier outside zero and of a union of empty sets.
 tau_one_case(realizable_of_a_term_is_nonzero
-	"realizable ${_toa_copy} & ${_toa_zero}'" T)
+	"realizable ${_toa_copy} & ${_toa_zero}' != 0" T)
 tau_one_case(realizable_of_a_zero_term
-	"realizable ${_toa_A} | ${_toa_B}" F)
+	"realizable ${_toa_A} | ${_toa_B} != 0" F)
 
 # --- 14. one typing per command of the streams of constants ----------------
 # Before any constant is

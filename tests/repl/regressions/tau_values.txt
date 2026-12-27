@@ -109,7 +109,7 @@ value_with_a_look_back_implies_its_step_0
 # o3[0] = 1 and o1[0] = 0 break o3 = o1.
 value_with_a_look_back_against_step_0
 	right F
-	> realizable {always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t]:bv[1])}:tau & {o3[0]:bv[1] = 1 && o1[0]:bv[1] = 0}:tau
+	> realizable {always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t]:bv[1])}:tau & {o3[0]:bv[1] = 1 && o1[0]:bv[1] = 0}:tau != 0
 
 # o2[t-1] is 0 or it is not: the two values are equal.
 sometimes_and_always_below_the_same_split_in_two
@@ -492,7 +492,7 @@ rule_beside_a_named_look_back_in_another_constant
 # The starred read holds at the last step, and the program may end the trace.
 starred_read_ahead_in_a_constant_over_finite_traces
 	right T
-	> set ltl-semantics finite. realizable { always o1[t]:bv[1] = i1[t+1*]:bv[1] }:tau & { always o2[t]:bv[1] = 0 }:tau'
+	> set ltl-semantics finite. realizable { always o1[t]:bv[1] = i1[t+1*]:bv[1] }:tau & { always o2[t]:bv[1] = 0 }:tau' != 0
 
 # Neither value holds the program that copies an input, so the union is not 1.
 union_of_two_values_before_and_after_a_declaration
@@ -528,13 +528,13 @@ constant_inside_a_literal_of_type_tau
 	> sat { always o1[t]:tau = { always o2[t]:sbf = 0 }:tau }:tau = 0
 
 # A term of type tau stands for the programs of its rule.
-value_as_a_specification_that_a_program_meets
+value_of_a_specification_that_a_program_meets
 	right T
-	> realizable { always o1[t]:bv[1] = 1 }:tau
+	> realizable { always o1[t]:bv[1] = 1 }:tau != 0
 
-value_as_a_specification_that_no_program_meets
+value_of_a_specification_that_no_program_meets
 	right F
-	> realizable { always i1[t]:bv[1] = 1 }:tau
+	> realizable { always i1[t]:bv[1] = 1 }:tau != 0
 
 # The bit is either 0 or 1. In the first case the first set is the
 # second, and in the other it is the third. There is nothing left.
@@ -889,3 +889,82 @@ semantic_and_holds_the_formula_after_it
 semantic_or_holds_the_formula_after_it
 	right T
 	> realizable (o1[0]:bv[1] = 1 && o1[0]:bv[1] = 0) ||| o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1
+
+# A value of type tau is no formula. Whether some program is in it is the comparison with 0, which
+# the message says.
+realizable_of_a_value_of_type_tau_is_refused
+	right refused
+	right text != 0
+	> realizable { always o1[t]:bv[1] = 1 }:tau
+
+# As for realizable.
+sat_of_a_value_of_type_tau_is_refused
+	right refused
+	right text != 0
+	> sat { always o1[t]:bv[1] = 1 }:tau
+
+# Whether every program is in it is the comparison with 1.
+valid_of_a_value_of_type_tau_is_refused
+	right refused
+	right text = 1
+	> valid { T }:tau
+
+# A comparison would leave nothing to play, so the message says to write the specification itself,
+# without the braces.
+run_of_a_value_of_type_tau_is_refused
+	right refused
+	right text braces
+	right no o1\[0\] :=
+	> run 2 steps { always o1[t]:bv[1] = 1 }:tau
+
+# The same for what the operators of the algebra give.
+realizable_of_a_meet_of_two_values_is_refused
+	right refused
+	right text != 0
+	> realizable { always o1[t]:bv[1] = 1 }:tau & { always o2[t]:bv[1] = 0 }:tau
+
+# Some program always writes 1, and one always writes 1 and 0.
+a_value_of_type_tau_compared_with_0_is_a_formula
+	right text %[0-9]+: T.*%[0-9]+: T
+	> realizable { always o1[t]:bv[1] = 1 }:tau != 0
+	> realizable { always o1[t]:bv[1] = 1 }:tau & { always o2[t]:bv[1] = 0 }:tau != 0
+
+# Ours: what is written with ||| and - between specifications stays a specification.
+a_union_written_between_specifications_is_a_formula
+	right text %[0-9]+: T.*%[0-9]+: T
+	> realizable (always o1[t]:bv[1] = 1) ||| (always o1[t]:bv[1] = 0)
+	> realizable -(always o1[t]:bv[1] = 0)
+
+# A call of a definition of a value is a value even in parentheses.
+call_of_a_tau_value_needs_a_comparison
+	right refused
+	right text != 0
+	> q():tau := { always o1[t]:sbf = 0 }:tau
+	> sat (q())
+
+# A complement of a set is a set even when the type is inferred.
+complement_of_an_inferred_value_needs_a_comparison
+	right refused
+	right text != 0
+	> unsat { always o1[t]:sbf = 0 }'
+
+# Union does not choose either quantifier.
+union_of_tau_values_needs_a_comparison
+	right refused
+	right text != 0
+	> unrealizable ({ T }:tau | { F }:tau)
+
+# No program realizes F. Every program realizes T. The negative command
+# already reverses the answer to the comparison.
+negative_questions_compare_with_nonzero
+	right text %[0-9]+: T.*%[0-9]+: F
+	> unsat { F }:tau != 0
+	> unrealizable { T }:tau != 0
+
+# Neither the program nor the comparison can force an input.
+sat_and_realizable_agree_on_an_input
+	right text %[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> sat always i1[t]:sbf = 1
+	> realizable always i1[t]:sbf = 1
+	> sat { always i1[t]:sbf = 1 }:tau != 0
+	> realizable { always i1[t]:sbf = 1 }:tau != 0

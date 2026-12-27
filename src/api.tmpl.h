@@ -1837,6 +1837,50 @@ tref tau_term_of(tref fm) {
 		&& is_tau_type<node>(tau::get(set).get_ba_type()) ? set : nullptr;
 }
 
+// Check the argument of a command after typing and resolving calls. The
+// semantic operators also compile to terms, so keep the formula as written
+// beside the value. Never descend into a comparison or a constant's body.
+template <NodeType node>
+result<void> command_formula(tref value, tref written) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<void> r;
+	auto main = [](tref f) {
+		if (f && tau::get(f).is(tau::start)) f = tau::get(f).first();
+		return f && tau::get(f).is(tau::spec)
+			? (tt(f) | tau::main | tt::first | tt::ref) : f;
+	};
+	tref arg = main(value);
+	if (arg && tau::get(arg).is(tau::wff))
+		arg = tt(arg) | tau::wff_ref | tau::bf | tt::ref;
+	const tref term = tau_term_of<node>(arg);
+	// A free name already has its own diagnostic.
+	if (!term || tau::get(term).find_top(is<node, tau::variable>))
+		return r.with_value();
+	size_t kind = tau::run_cmd; // a specification file is played or generated
+	if (written && tau::get(written).is(tau::cli_command)) {
+		const auto& cmd = tau::get(written)[0];
+		kind = cmd.get_type();
+		written = cmd.find_top(is<node>({tau::spec, tau::wff, tau::bf}));
+	}
+	written = main(written);
+	if (written && tau::get(written).is(tau::wff)
+		&& tau::get(written).find_top_until(is_semantic_operator<node>,
+			is<node>({tau::bf, tau::rec_relation})))
+		return r.with_value();
+	const std::string why = "A value of type tau is a set of programs. "
+		"This command needs a formula. ";
+	if (kind == tau::run_cmd)
+		return r.with_error(code::invalid_argument, why
+			+ "Write the specification without the braces. Combine "
+			  "specifications with &&&, ||| and -.");
+	const std::string name = tau::get(written ? written : term).to_str();
+	const std::string example = name.size() <= 160 ? name : "the value";
+	return r.with_error(code::invalid_argument, why + "Write " + example
+		+ (kind == tau::valid_cmd ? " = 1 to ask whether every program belongs."
+			: " != 0 to ask about the existence of a program."));
+}
+
 /// The operands of the intersections at the top of the term of type tau
 /// @p term, in the order written: `a & (b & c')` gives a, b and c'. A
 /// constant that holds an expression (tau_ba::term) is split as the
@@ -3748,10 +3792,13 @@ result<bool> verdict_of_tree(tref fm, bool started, bool validity, F&& decide) {
 
 template <NodeType node>
 result<tref> read_run_spec(tau_spec<node>& spec) {
+	result<tref> r;
 	spec.keep_as_written();
 	spec.check_spec_time(check_spec_time<node>);
-	return read_run_spec<node>([&] { return spec.get(); },
-		[&] { return spec.as_written(); });
+	TAU_TRY(tref value, read_run_spec<node>([&] { return spec.get(); },
+		[&] { return spec.as_written(); }));
+	TAU_TRY_VOID(command_formula<node>(value, spec.as_written()));
+	return r.with_value(value);
 }
 
 template <NodeType node>

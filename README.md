@@ -896,11 +896,8 @@ specifications with the operations of type tau, `-` the complement, `&&&`
 the intersection and `|||` the union of their sets of programs, above every
 operator of a formula (see
 [Program-level combination of specifications](#program-level-combination-of-specifications)),
-a `term` main part of type `tau` is a value: `realizable`, `sat`, `unsat`
-and `valid` ask about its set of programs (`realizable` whether it has a
-program), and the commands that run or print a specification (`run`,
-`explain`, `tau gen`) take the specification compiled from it, whose hidden
-streams are never printed,
+a `term` main part of type `tau` is a value that needs a comparison
+to make a formula (see [Values of type tau](#values-of-type-tau)),
 and `local_spec` is a formula defined by the rules:
 
 ```
@@ -2510,9 +2507,9 @@ update are described in [Pointwise revision](#pointwise-revision).
 [Finite traces (LTLf)](#finite-traces-ltlf)); a `run` with `ltl-semantics infinite` in force
 reads its formula as a decision over infinite traces does, also a
 history entry stored under finite semantics. A formula that reads back beside a capture is
-refused. A term of type tau is decided and run as the specification
-compiled from its set of programs (`realizable { always o1[t] = i1[t] }:tau`
-asks whether that set has a program; see
+refused. A value of type tau denotes a set of programs.
+`realizable { always o1[t] = i1[t] }:tau != 0` asks whether that set
+has a program (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)). The zero
 test of a constant reads a stream before step 0, named by its step or reached
@@ -2782,12 +2779,26 @@ o1[t]:sbf = 1) }:tau = 1` is `F`, as `valid always (i1[t]:sbf = 0 ||
 o1[t]:sbf = 1)` is, because the program that always outputs 0 breaks it
 when the input is 1. `{ sometimes i1[t]:bv[1] = 1 }:tau` is 0 and is not 1.
 
-`realizable`, `sat`, `unsat`, `valid`, `unrealizable`, `unrealizable_core`
-and `ltl` accept a term of type tau and ask about its set. `realizable x`
-and `sat x` ask whether some program is in `x`, that is, `x != 0`;
-`unrealizable x` and `unsat x` ask `x = 0`; `valid x` asks `x = 1`. So
-`realizable { A }:tau & { B }:tau'`, `sat { A }:tau & { B }:tau' != 0` and
-`realizable A &&& -B` all ask whether some program realizes `A` and not `B`:
+### Values of type tau
+
+A value of type tau is a set of programs. A command that asks for a
+formula refuses a value on its own, including a union, intersection or
+complement, even when a definition names it. A comparison is a formula.
+
+* For `realizable` and `sat` write `x != 0` to ask whether some program
+  belongs to `x`. For `unsat` and `unrealizable` write the same comparison.
+  The command itself reverses the answer. For instance, `unsat { A }:tau != 0`
+  asks whether no program realizes `A`.
+* For `valid` write `x = 1` to ask whether every program belongs to `x`.
+  To inspect nonemptiness with `ltl`, `explain` or `unrealizable_core`,
+  give the comparison `x != 0`.
+* For `run` and `tau gen` give the specification without the braces.
+  The operators `|||`, `&&&` and `-` combine specifications directly.
+  For example, `run A &&& -B` asks for a program that realizes `A` and
+  does not realize `B`.
+
+`realizable { A }:tau & { B }:tau' != 0`, `sat { A }:tau & { B }:tau' != 0`
+and `realizable A &&& -B` ask the same question.
 `sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0`
 is `T`, because the copier is no constant-zero program.
 
@@ -8502,7 +8513,7 @@ the TABA book for details.
 * `qelim <repl_memory|tau>`: eliminates the non-temporal quantifiers in the given
 expression.
 
-* `realizable <repl_memory|tau|rr|term>`: checks whether a winning system strategy
+* `realizable <repl_memory|tau|rr>`: checks whether a winning system strategy
 exists for every input sequence and prints `T` or `F`, or an error that names
 why there is no verdict: a refusal with its reason, the user's error, an
 internal or configuration error (for example a missing `ltlsynt`), or a
@@ -8511,9 +8522,8 @@ that are not decided (see [Satisfiability](#satisfiability)). A
 specification with semantic operators (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)) is `T` when
-some program is in its set. A term of type tau is a value: `realizable
-{G o1[t]:sbf = 0}:tau` asks whether some program is in it. Such a term is built of
-constants; one with a variable is refused.
+some program is in its set. To ask that question of a value, write
+`realizable {G o1[t]:sbf = 0}:tau != 0`.
 
 * `realizable <tau> after <values>`: checks whether the formula has a program that
 starts later, after the steps whose values are given. The values are equations of a
@@ -8541,7 +8551,7 @@ has the same question as `realizable_after`.
 
 * `unrealizable <tau> after <values>`: the complement of it.
 
-* `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
+* `unrealizable <repl_memory|tau|rr>`: the complement of `realizable`; an
 error of `realizable`, an UNKNOWN among them, is its error too.
 
 ## **Normal forms**
@@ -8607,10 +8617,10 @@ original by it: `x = 0 && x = 1`.
 
 Finally, you can run a given Tau specification. The syntax for the commands is:
 
-* `run|r <repl_memory|tau|term>`: runs the given Tau specification; one with
+* `run|r <repl_memory|tau>`: runs the given Tau specification; one with
 semantic operators runs as its compiled specification, whose hidden streams are
-solved every step and never printed. A term of type tau runs the same way,
-as the specification compiled from its set of programs. At a prompt for an input value, `q` or `quit`
+solved every step and never printed. Give the specification without
+braces. At a prompt for an input value, `q` or `quit`
 ends the run, unless the stream's type reads the word as a value: an `sbf`
 stream reads `q` as the variable `q`, and there `quit.` ends the run.
 
@@ -8637,7 +8647,7 @@ prints the error.
 
 * `memory`: prints the stored run session's current variable-to-value map.
 
-* `unrealizable_core <repl_memory|tau|term>`: prints a subset-minimal set of the
+* `unrealizable_core <repl_memory|tau>`: prints a subset-minimal set of the
   top-level conjuncts of a specification that is already unrealizable
   (`always (A && B)` counts as `always A` and `always B`, and `c -> A && B` as
   `c -> A` and `c -> B`), the REPL form of
@@ -8652,7 +8662,7 @@ prints the error.
   starts at, `always ([t < k] || B)`. Each says its start itself: dropping a conjunct
   does not start the others earlier.
 
-* `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
+* `explain <repl_memory|tau>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
   against the core: an automaton over props it names with their atoms
   (`p0 := i1[t]:bv[1] = 0`), which picks the inputs of a step from the outputs
@@ -8663,7 +8673,7 @@ prints the error.
   whose data game and safety fixpoints build none, and ltlsynt gave none. A
   time limit met there ends the command with that limit's error.
 
-* `ltl <repl_memory|tau|term>`: prints how a formula with temporal operators is
+* `ltl <repl_memory|tau>`: prints how a formula with temporal operators is
   decided, and the verdict `realizable` gives. Where the
   [direct fixpoint route](#direct-fixpoint-route) decides it, that is the
   comparisons the formula reads (`p0`, `p1`, ...), the game (its positions, who

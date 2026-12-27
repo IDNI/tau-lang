@@ -761,7 +761,7 @@ add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_with
 # a set of programs is played over the same streams
 add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_set_of_programs
 	"o1\\[0\\] *:= T\n.*o1\\[1\\] *:= F\n"
-	STDIN "run 2 steps { G (o1[t] = i1[t] && o2[t] = 0) }:tau | { G (o1[t] = i1[t] && o2[t] = 1) }:tau\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+	STDIN "run 2 steps (G (o1[t] = i1[t] && o2[t] = 0)) ||| (G (o1[t] = i1[t] && o2[t] = 1))\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
 # The constant's update is played after step 1, and its o1 is of type tau before that: an
 # update that gives o1 another type is refused, and the step asks for another.
 add_multiline_repl_test(revision_goals-a_stream_of_a_constant_has_its_type_before_the_update

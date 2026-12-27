@@ -192,9 +192,9 @@ add_multiline_repl_test(two_type_split-definition_call_nested_in_a_formula_const
 two_type_verdict(cast_of_a_union_to_tau
 	"sat (tau) (${_tts_set_full} | { F }:tau) != 0" 1 T)
 
-# A term of type tau is decided as `E != 0` by realizable (and run plays it).
+# The copier belongs to the difference.
 two_type_verdict(realizable_of_a_term
-	"realizable ${_tts_copy} & { always o1[t]:sbf = 0 }:tau'" 1 T)
+	"realizable ${_tts_copy} & { always o1[t]:sbf = 0 }:tau' != 0" 1 T)
 
 # The intersection of two literals with one start is their conjunction.
 two_type_verdict(intersection_of_literals_is_the_conjunction
@@ -261,43 +261,42 @@ set(_tts_complement_bare
 two_type_verdict(complemented_bare_value_meets_sometimes
 	"sat ${_tts_complement_bare} != 0" 1 T)
 
-# A term of type tau is decided by every command that decides a
-# specification, as `E != 0` (realizable, sat), `E = 0` (unrealizable,
-# unsat) or `E = 1` (valid); each refused it before. The value below keeps
-# o1 at 0: some program does, and not every one.
+# Some programs keep o1 at 0, others write 1. Each command needs
+# the comparison that asks its question, even with a type annotation.
 set(_tts_bare "{ always o1[t]:sbf = 0 }:tau")
-set(_tts_bare_fail "no specification|nvalid formula|UNKNOWN|Assertion|Segmentation")
 foreach(_tts_cmd_verdict realizable:T unrealizable:F sat:T unsat:F valid:F)
 	string(REPLACE ":" ";" _tts_cv "${_tts_cmd_verdict}")
 	list(GET _tts_cv 0 _tts_cmd)
 	list(GET _tts_cv 1 _tts_v)
-	add_repl_test(two_type_split-bare_term_decided_by_${_tts_cmd}
-		"${_tts_cmd} ${_tts_bare}" "%1: ${_tts_v}\n"
-		NO_TRACE FAIL_REGEX "${_tts_bare_fail}|%1: [^${_tts_v}]" REQUIRES sbf)
+	set(_tts_test "!= 0")
+	if(_tts_cmd STREQUAL "valid")
+		set(_tts_test "= 1")
+	endif()
+	add_repl_test(two_type_split-bare_term_refused_by_${_tts_cmd}
+		"${_tts_cmd} ${_tts_bare}" "needs a formula.*o1.*${_tts_test}"
+		NO_TRACE FAIL_REGEX "%1: [TF]" REQUIRES sbf)
+	two_type_verdict(comparison_decided_by_${_tts_cmd}
+		"${_tts_cmd} ${_tts_bare} ${_tts_test}" 1 ${_tts_v})
 endforeach()
-add_repl_test(two_type_split-bare_term_decided_by_ltl
-	"ltl ${_tts_bare}" "REALIZABLE"
-	NO_TRACE FAIL_REGEX "${_tts_bare_fail}|UNREALIZABLE" REQUIRES ltlsynt sbf)
-add_repl_test(two_type_split-bare_term_decided_by_explain
-	"explain ${_tts_bare}" "realizable"
-	NO_TRACE FAIL_REGEX "${_tts_bare_fail}|unrealizable" REQUIRES sbf)
-add_repl_test(two_type_split-bare_term_decided_by_unrealizable_core
-	"unrealizable_core ${_tts_bare}" "realizable"
-	NO_TRACE FAIL_REGEX "${_tts_bare_fail}" REQUIRES sbf)
-add_repl_test(two_type_split-bare_term_runs
-	"run 2 steps ${_tts_bare}" "o1[[]1[]] := 0"
-	NO_TRACE FAIL_REGEX "${_tts_bare_fail}|Error" REQUIRES sbf)
+foreach(_cmd ltl explain unrealizable_core)
+	add_repl_test(two_type_split-bare_term_refused_by_${_cmd}
+		"${_cmd} ${_tts_bare}" "needs a formula.*!= 0"
+		NO_TRACE FAIL_REGEX "REALIZABLE|realizable[\r\n]" REQUIRES sbf)
+endforeach()
+add_repl_test(two_type_split-bare_term_refused_by_run
+	"run 2 steps ${_tts_bare}" "without the braces"
+	NO_TRACE FAIL_REGEX "o1[[]0[]] :=" REQUIRES sbf)
 # as the main part of a specification, with a definition beside it, and as
 # a Boolean combination of constants written without their type
 two_type_verdict(bare_term_spec_root_is_decided
-	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau." 1 T)
+	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0." 1 T)
 # the program that always outputs 1 is outside the copier and reaches 1
 two_type_verdict(combination_of_constants_is_decided
-	"realizable ${_tts_copy}' & { sometimes o1[t]:sbf = 1 }" 1 T)
-add_raw_repl_test(two_type_split-bare_term_generated_by_gen
-	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = 0 }:tau.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" 2>&1; ls \"$d/g\" 2>&1; rm -rf \"$d\""
-	"main[.]cpp"
-	FAIL_REGEX "no specification|nvalid formula|Assertion|Segmentation" REQUIRES hostfs sbf)
+	"realizable ${_tts_copy}' & { sometimes o1[t]:sbf = 1 } != 0" 1 T)
+add_raw_repl_test(two_type_split-bare_term_refused_by_gen
+	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = 0 }:tau.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" 2>&1; if test -f \"$d/g/main.cpp\"; then echo main.cpp; fi; rm -rf \"$d\""
+	"without the braces"
+	FAIL_REGEX "main[.]cpp|Assertion|Segmentation" REQUIRES hostfs sbf)
 two_type_verdict(bare_term_realizability_is_nonzero
 	"sat ${_tts_bare} != 0" 1 T)
 two_type_verdict(bare_term_realizability_is_not_zero
@@ -311,12 +310,11 @@ add_repl_test(two_type_split-run_of_a_formula_plays_a_block_value
 	"i1:sbf := in console. run 1 steps ${_tts_block_value}"
 	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
 	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
-# the same block in a term of type tau, which runs as its set (it was
-# refused as no specification)
-add_repl_test(two_type_split-run_of_a_tau_term_plays_it
+# Wrapping the block changes it into a value. Nothing is played.
+add_repl_test(two_type_split-run_of_a_tau_term_does_not_play_it
 	"i1:sbf := in console. run 1 steps { ${_tts_block_value} }:tau"
-	"o2\\[0\\] *:= "
-	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}|no specification" REQUIRES ltlsynt sbf)
+	"without the braces"
+	NO_TRACE FAIL_REGEX "o2\\[0\\] *:= " REQUIRES sbf)
 two_type_verdict(complement_of_an_input_value_is_every_program
 	"i1:sbf := in console. sat { always i1[t]:sbf = 0 }:tau' != 0" 1 T)
 # FLIPPED from F: the complement is no negation, and no program keeps the

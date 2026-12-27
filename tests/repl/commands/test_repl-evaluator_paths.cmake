@@ -631,7 +631,7 @@ add_repl_test(evaluator_paths-json_option_removed "get json"
 # warnings, and none of the timings of the work that failed: a line refused
 # when it is read, and a decision that fails.
 add_repl_test(evaluator_paths-refused_line_without_benchmarks
-	"sat {x = 0}:tau" "a Tau formula constant must be closed: x is a free variable"
+	"sat {x = 0}:tau != 0" "a Tau formula constant must be closed: x is a free variable"
 	FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations")
 add_repl_test(evaluator_paths-failed_decision_without_benchmarks

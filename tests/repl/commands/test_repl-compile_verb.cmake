@@ -153,7 +153,7 @@ add_compile_same_test(compile_verb-waits_as_run_beside_a_constant
 # A set of programs keeps its fixed step inside a constant: `run` goes on to step 4
 # by itself, and the program waited from step 0 on.
 add_compile_same_test(compile_verb-waits_as_run_in_a_set_of_programs
-	"{ (G F (o1[t]:bv[1] = 1)) && o3[4]:bv[1] = 1 }:tau."
+	"((G F (o1[t]:bv[1] = 1)) && o3[4]:bv[1] = 1) &&& T."
 	KIND TABLE REQUIRES bv)
 # `run` executes each of these specs by solving each step, with no
 # strategy, and so does the program. It used to play the abstraction's
