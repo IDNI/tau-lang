@@ -44,9 +44,8 @@
  * fewest bits of `X` open in the product, then the one that quantifies
  * the most, then the first: the product's size follows its open bits. A
  * closed query's outermost run reads only the product's nonzero, which the
- * whole conjunction gives as well: the two race under a doubling node
- * budget. A product is kept by its members and bits until the universe is
- * reset.
+ * whole conjunction gives as well. They alternate under a doubling node
+ * budget. A product is kept by its members and bits for this sweep.
  *
  * MEMOS local to the call, formula node → BDD and, per type read, term node
  * → its slices and operand pair → the borrows of their difference and their
@@ -453,12 +452,18 @@ sweep_bdd sweeper<node>::disjunction(const std::vector<sweep_bdd>& bs) {
 	return r ? r : handle::zero();
 }
 
-/// The first node budget of a closed relational product's race.
+/// The first node budget of a closed relational product.
 inline constexpr size_t product_budget_min = size_t(1) << 12;
 
-/// The relational products by their members and bits, until the universe is
-/// reset: sweeps of one shape repeat their products.
-inline std::map<std::pair<std::vector<sweep_bdd>, std::vector<uint_t>>,
+/// Temporary bits have no names. Compare the interned handles by the
+/// engine's references for this key alone. The key dies before reset.
+struct product_member {
+	const handle* h;
+	bool operator==(const product_member& x) const { return *h == *x.h; }
+	auto operator<=>(const product_member& x) const { return *h <=> *x.h; }
+};
+
+inline std::map<std::pair<std::vector<product_member>, std::vector<uint_t>>,
 	sweep_bdd> relational_products;
 /// The sorted support of every member a product has scheduled.
 inline std::unordered_map<sweep_bdd, std::vector<uint_t>> member_supports;
@@ -472,7 +477,9 @@ sweep_bdd sweeper<node>::relational_product(std::vector<sweep_bdd> bs,
 	std::ranges::sort(bits);
 	// The schedule breaks ties by the members' order, so the key takes a
 	// sorted copy.
-	std::vector<sweep_bdd> sorted = bs;
+	std::vector<product_member> sorted;
+	sorted.reserve(bs.size());
+	for (const auto& b : bs) sorted.push_back({ b.get() });
 	std::ranges::sort(sorted);
 	auto key = std::pair{ std::move(sorted), bits };
 	if (const auto it = relational_products.find(key);
@@ -781,17 +788,15 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0,
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
 	// sweep.
 	if (bdd_node_table_exhausted) return std::nullopt;
-	// A sweep hands back no BDD, so between sweeps only the products hold one.
-	if (engine::V.size() > c.qbf_node_max) {
-		relational_products.clear();
-		member_supports = decltype(member_supports)();
-		bdd_reset<Bool, sweep_options>();
-	}
-	bdd_init<Bool, sweep_options>();
 	const enumeration<node> e = enumerate<node>(k, open);
 	// The library checks an id against the shift width in Debug alone.
 	if (e.widest * e.rank.size() >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
+	// Only insertions spend nodes. No handle or operation memo from a
+	// previous sweep may spare this one an insertion.
+	relational_products.clear();
+	member_supports = decltype(member_supports)();
+	bdd_reset<Bool, sweep_options>();
 	sweeper<node> s(e);
 	using tbdd = tau_term_bdd<node>;
 	auto is_all = [](tref q) { return binder_kind<node>(q) == tbdd::all; };
@@ -807,8 +812,9 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0,
 	DBG(assert(open == 0 || run.size() == open);)
 	const std::vector<uint_t> bits = s.bits_of(run);
 	if (call_failed()) return std::nullopt;
+	const size_t budget = open ? c.qbf_open_node_max : c.qbf_node_max;
 	const cap_and_clock_scope<node> cap(engine::V.size()
-		+ (open ? c.qbf_open_node_max : c.qbf_node_max), t);
+		+ std::min(budget, SIZE_MAX - engine::V.size()), t);
 	// The run needs no abstraction of its own: under ∀ it holds iff the
 	// body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
@@ -893,11 +899,9 @@ template <NodeType node>
 closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
 	using tau = tree<node>;
 	using namespace blast_detail;
-	const std::optional<bool> a = cached<node>(all);
-	if (a == true) return closing::valid;
-	const std::optional<bool> e = cached<node>(ex);
-	if (e == false) return closing::unsat;
-	if (a && e) return closing::neither;
+	const auto key = std::pair{ all, ex };
+	if (const auto* hit = find<node, table::projection_memo>(key);
+		hit && hit->nodes <= c.qbf_open_node_max) return hit->result;
 	// A CHECK POINT (§3), as before `decide_finite`'s sweep.
 	if (call_should_stop<node>()) return closing::unknown;
 	// The open run: the leading binders whose kind `ex` flips.
@@ -909,10 +913,11 @@ closing decide_finite_open(tref all, tref ex, ctx<node>& c) {
 		n = tau::trim_right_sibling(binder_body<node>(n));
 	}
 	if (const auto r = sweep<node>(all, c, open)) {
-		store<node, table::qbf_memo>(all, r->truth);
-		store<node, table::qbf_memo>(ex, r->dual_truth);
-		return r->truth ? closing::valid
+		const closing result = r->truth ? closing::valid
 			: !r->dual_truth ? closing::unsat : closing::neither;
+		// Entry zero is the seed shared by the two leaves.
+		store<node, table::projection_memo>(key, {engine::V.size() - 1, result});
+		return result;
 	}
 	// A FAIL aborts the call and taints already.
 	if (call_failed()) return closing::unknown;

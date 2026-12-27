@@ -84,6 +84,19 @@ The stop itself may decide a closed formula. A block outside an expansion
 can start several independent budgets, so its row is good only outside
 an expansion at the same setting.
 
+A finite sweep pays for each distinct diagram node it builds beyond
+the shared leaf. A miss starts a fresh diagram, including its operation
+tables, products and supports. Solver turns on a closed question can
+interrupt that sweep. No later sweep can continue it.
+
+An open sweep builds one diagram with the free bits left in it. The
+result and its node count belong to the pair of closings. For example,
+the universal closing of both `x = y` and `all y (x = y)` binds both
+variables. In a type with two values the former can be true or false,
+the latter is always false. The existential closing tells the two cuts
+apart. A saved projection answers if its nodes fit. A proof of one
+closing on its own says nothing about that cost.
+
 **What is printed about the work is no part of the answer.** The times, and under the option
 `benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did
 for this command. A second equal command finds the result in a memo and prints fewer of them. The
@@ -140,26 +153,40 @@ whole. That it is silent proves nothing.
 - A hit that skips counted work must account for it whenever the remaining
   work can affect the answer.
 
-## What is known to be missing
+## Where the answer ends
+
+A completed value, program, formula or requested explanation must agree
+in a fresh process, after earlier questions and after eviction of any
+memo row. Compare the tree before printing as well as the text. A history
+reference, declaration or explicit session operation takes the referenced
+state as input.
+
+An exact truth bit may come from either of two procedures that agree.
+Choosing a witness, an explanation, a program or work kept for its later
+execution needs a fixed rule. A user limit can interrupt a question.
+An interrupted question must remain distinguishable from a completed one.
+
+## What still needs a boundary or a proof
 
 - **An `sbf` value over more than 12 names with more than 256 clauses is printed in the order in
   which the session met the names.** Its hash, its place in an order and what is chosen from it
   go by the names and do not depend on it. Building the diagram again in the order of the names
   can make it exponentially larger, so that a value that prints today would not.
-- **The open sweep of quantifiers over finite types** (`src/anti_prenex/eliminate/blast.tmpl.h`)
-  counts its bound of nodes over a table that earlier questions filled, and first looks whether
-  the two closed questions it stands for were answered before, which have a larger bound and a
-  solver. How far an earlier sweep came before the solver answered is a matter of the clock. So
-  at the bound a formula is left standing in one session and eliminated in another. Both mean the
-  same.
 - **A constant of type `tau` that reads an uninterpreted constant** is read by its condition on
   that constant, but inside a step of a run as it stands (`run_values_depth`). The memos of the
   normal forms and of the verdicts do not tell the two apart. The hooks apply the reading when the atom is built,
   before a memo is asked, so the two meet in one row only where a pass builds such an atom
   itself.
-- **Under a limit that the user sets** a route gets a share of the time or memory left, so the
-  load of the machine can decide which of two routes gives the program. Without a limit a
-  clock decides only which of two exact methods gives a verdict first.
-- **Another version of `ltlsynt` or cvc5** may give another program. They belong to the build, as
-  do the algebras of the pack.
-- **`nlang`** asks a language model.
+- The data game still sizes tables from the memory left
+  (`data_game_bdd_caps`). That can affect which pass supplies a strategy
+  or whether a machine is available.
+- Timed elimination can return partial work with a warning. A live run can
+  continue after a timed-out update, and the reason given for refusing
+  an update can depend on the work that fits. Replicas that continue
+  must agree on an abandoned update as an input event. Progress, history
+  and one-time notices also belong to a live transcript.
+- The pack and the external tools, including patches and settings, belong
+  to the build. Fresh solver state alone does not prove that independent
+  builds of cvc5 or Spot make identical choices. A live `nlang` reply is
+  an additional input. A reproducible run needs fixed replies and must
+  fail on a missing one.

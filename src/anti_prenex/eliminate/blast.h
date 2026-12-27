@@ -29,9 +29,9 @@
  * formula itself is never built, and `BIT_BLAST` has no function of its own.
  *
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
- * library's default one. It is process-wide and grows across sweeps, one node
- * serving every query of its shape, until a sweep, closed or open, that
- * finds it past `ctx.qbf_node_max` entries resets it. Nothing on the
+ * library's default one. Each sweep starts from the single entry shared
+ * by the leaves. Only insertions count against the budget, so a sweep
+ * can reuse the nodes it built in an earlier slice of its own. Nothing on the
  * solver's route may touch it: a turn runs inside the sweep's own node
  * construction.
  */
@@ -108,10 +108,11 @@ std::optional<bool> decide_finite(tref q, ctx<node>& c);
  * `q`, free variables `Z`, from ONE projection — `valid` when `∀Z.q` holds,
  * `unsat` when `∃Z.q` fails, `neither`, or `unknown`.
  *
- * In order: the tables on both keys, as `decide_finite` reads them; one
- * sweep of @p all with `Z`'s bits free within `ctx.qbf_open_node_max` new
- * nodes, building `B(Z)`, the BDD of `q` whatever its shape, read as
- * `B = 1` and `B ≠ 0` and recorded under both keys in `qbf_memo`. Past the
+ * A completed projection in `projection_memo` under the pair (@p all, @p ex)
+ * answers when its node count fits `ctx.qbf_open_node_max`. Otherwise one
+ * sweep of @p all with `Z`'s bits free builds `B(Z)`, the BDD of `q`
+ * whatever its shape, read as `B = 1` and `B ≠ 0`. A verdict on a
+ * closing alone tells nothing about the cost of this projection. Past the
  * budget no solver is asked: `unknown`, ONE taint source for the query (§1
  * cache scope), and the enclosing block that closes the re-wrap decides it;
  * at the top level `decide_leftovers` closes it once more.

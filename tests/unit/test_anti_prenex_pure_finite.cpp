@@ -27,6 +27,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "test_anti_prenex_helpers.h"
 #include "anti_prenex/eliminate/pure_finite.h"
 #include "anti_prenex/driver/driver.h"
 
@@ -170,33 +171,6 @@ struct knob_guard {
 
 using engine = ap::blast_detail::engine;
 
-/// The sweep universe reset and refilled to at least @p n entries, its size
-/// returned. With `qbf_node_max` at that size, a sweep starts without a
-/// reset, and once it allocated a node every later sweep resets the universe
-/// first, which shrinks it (blast.h): a universe still past `qbf_node_max`
-/// saw one sweep.
-size_t universe_at(size_t n) {
-	using handle = ap::blast_detail::handle;
-	{
-		knob_guard g(ap::qbf_node_max, 0);
-		ap::ctx<node_t> c;
-		ap::blast_detail::sweep<node_t>(ap::canonicalise_binder_ids<node_t>(
-			parse("ex x (x:bv[1] = { 1 }:bv[1]).")), c);
-	}
-	bdd_init<Bool, ap::sweep_options>();
-	auto var = [](uint_t v) {
-		return handle::get(engine::add(v, engine::T, engine::F));
-	};
-	// `x_i ↔ y_i` with every x above every y, on ids far above any sweep's
-	// own: shifted copies of one variable share a node, these pairs do not.
-	const uint_t base = uint_t(1) << 20, gap = 64;
-	ap::blast_detail::sweep_bdd f = handle::one();
-	for (uint_t i = 0; engine::V.size() < n && i < gap; ++i)
-		f = f & ~(var(base + i) ^ var(base + gap + i));
-	REQUIRE(engine::V.size() >= n);
-	return engine::V.size();
-}
-
 /// One open closing as `query_or_rewrap` asked it.
 struct closing_call {
 	tref all, ex;
@@ -217,20 +191,21 @@ tref recorded_closing(const trefs& conjuncts, const ap::block& X,
 		});
 }
 
-/// What one open closing over a universe at @p budget claims: asked once,
-/// answered @p r, by one sweep, untainted.
+/// The one projection covers both closings and costs at most the budget.
 void check_one_projection(const std::vector<closing_call>& calls,
 	ap::closing r, size_t budget, size_t taint_before)
 {
 	REQUIRE(calls.size() == 1);
 	CHECK(calls[0].r == r);
-	CHECK(engine::V.size() > budget);
 	CHECK(ap::taint_count<node_t>() == taint_before);
 #ifdef TAU_CACHE
-	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(calls[0].all)
-		== (r == ap::closing::valid));
-	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(calls[0].ex)
-		== (r != ap::closing::unsat));
+	const auto hit = ap::lookup<node_t, ap::table::projection_memo>(
+		{ calls[0].all, calls[0].ex });
+	REQUIRE(hit.has_value());
+	CHECK(hit->result == r);
+	CHECK(hit->nodes <= budget);
+#else
+	CHECK(engine::V.size() <= 1 + budget);
 #endif
 }
 
@@ -856,7 +831,7 @@ TEST_CASE("F14: one projection answers both closings of an open query") {
 			ap::closing::neither } };
 	for (const row& r : rows) {
 		INFO(std::string(r.q));
-		const size_t budget = universe_at(size_t(1) << 12);
+		constexpr size_t budget = size_t(1) << 12;
 		knob_guard g(ap::qbf_node_max, budget),
 			o(ap::qbf_open_node_max, budget);
 		fixture f = make(r.q);
@@ -886,7 +861,7 @@ TEST_CASE("F15: over a junction the projection is built whole") {
 		INFO(std::string(r.q));
 		const trefs conjuncts = get_cnf_wff_clauses<node_t>(parse(r.q));
 		REQUIRE(conjuncts.size() == 2);
-		const size_t budget = universe_at(size_t(1) << 12);
+		constexpr size_t budget = size_t(1) << 12;
 		knob_guard g(ap::qbf_node_max, budget),
 			o(ap::qbf_open_node_max, budget);
 		ap::ctx<node_t> c;
@@ -906,9 +881,7 @@ TEST_CASE("F16: past the open budget a pure query re-wraps, asks nothing and "
 	// the universe to its cap, and no solver question is posed. The block
 	// that closes the re-wrap decides it under `qbf_node_max`.
 	constexpr size_t budget = 16;
-	const size_t start = universe_at(2);
-	REQUIRE(start <= budget);
-	REQUIRE(start + budget < ap::qbf_node_max);
+	const solver_turns_guard off;
 	knob_guard g(ap::qbf_open_node_max, budget);
 	fixture f = make("ex x (!(x:bv[4] & a:bv[4] = { 0 }:bv[4]) "
 		"&& !(x:bv[4] & a:bv[4]' = { 0 }:bv[4]) "
@@ -921,7 +894,7 @@ TEST_CASE("F16: past the open budget a pure query re-wraps, asks nothing and "
 		ap::simplified_and_join<node_t>(f.conjuncts), f.P)));
 	REQUIRE(calls.size() == 1);
 	CHECK(calls[0].r == ap::closing::unknown);
-	CHECK(engine::V.size() == start + budget);
+	CHECK(engine::V.size() == 1 + budget);
 	CHECK(ap::taint_count<node_t>() == before + 1);
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].all));
@@ -929,17 +902,33 @@ TEST_CASE("F16: past the open budget a pure query re-wraps, asks nothing and "
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].all));
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].ex));
 #endif
+	const auto& [all, ex, first] = calls.front();
+	auto repeat = [&] {
+		const size_t taints = ap::taint_count<node_t>();
+		CHECK(ap::decide_finite_open<node_t>(all, ex, f.c) == first);
+		CHECK(engine::V.size() == 1 + budget);
+		CHECK(ap::taint_count<node_t>() == taints + 1);
+	};
+	repeat();
+	// The larger closed sweep can prove the contradiction. Neither
+	// that answer nor the nodes of the previous attempt buy open work.
+	REQUIRE(ap::decide_finite<node_t>(ex, f.c) == false);
+	repeat();
+	{
+		knob_guard enough(f.c.qbf_open_node_max, f.c.qbf_node_max);
+		REQUIRE(ap::decide_finite_open<node_t>(all, ex, f.c) == ap::closing::unsat);
+	}
+	repeat();
+	const size_t after = ap::taint_count<node_t>();
 	const tref closed = ap::canonicalise_binder_ids<node_t>(finished(
 		ap::rewrap<node_t>(got, get_free_vars<node_t>(got))));
 	CHECK(ap::decide_finite<node_t>(closed, f.c) == false);
-	CHECK(ap::taint_count<node_t>() == before + 1);
+	CHECK(ap::taint_count<node_t>() == after);
 }
 
 TEST_CASE("F17: past the open budget a LINEAR query re-wraps, asks nothing "
 	"and taints once") {
 	constexpr size_t budget = 16;
-	const size_t start = universe_at(2);
-	REQUIRE(start <= budget);
 	knob_guard g(ap::qbf_open_node_max, budget);
 	fixture f = make("ex x (x:bv[4] + y:bv[4] = z:bv[4] "
 		"&& !(x:bv[4] & y:bv[4] = { 0 }:bv[4])).");
@@ -950,7 +939,7 @@ TEST_CASE("F17: past the open budget a LINEAR query re-wraps, asks nothing "
 		ap::simplified_and_join<node_t>(f.conjuncts), f.P)));
 	REQUIRE(calls.size() == 1);
 	CHECK(calls[0].r == ap::closing::unknown);
-	CHECK(engine::V.size() == start + budget);
+	CHECK(engine::V.size() == 1 + budget);
 	CHECK(ap::taint_count<node_t>() == before + 1);
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].all));
@@ -959,7 +948,7 @@ TEST_CASE("F17: past the open budget a LINEAR query re-wraps, asks nothing "
 }
 
 TEST_CASE("F18: the same open query again is answered by the tables") {
-	const size_t budget = universe_at(size_t(1) << 12);
+	constexpr size_t budget = size_t(1) << 12;
 	knob_guard g(ap::qbf_node_max, budget), o(ap::qbf_open_node_max, budget);
 	const char* const src = "ex x (!(x:bv[3] & a:bv[3] = { 1 }:bv[3]) "
 		"&& !(x:bv[3] & b:bv[3] = { 2 }:bv[3])).";
@@ -967,16 +956,24 @@ TEST_CASE("F18: the same open query again is answered by the tables") {
 	std::vector<closing_call> calls;
 	const tref first = recorded_closing(f.conjuncts, f.P, f.c, calls);
 	REQUIRE(calls.size() == 1);
-	const size_t swept = engine::V.size();
-	REQUIRE(swept > budget);
+	const size_t nodes = engine::V.size() - 1;
+	REQUIRE(nodes > 1);
+	REQUIRE(nodes <= budget);
+	// One node short must still stop. At the exact cost the saved
+	// projection should answer without rebuilding the diagram.
 	fixture again = make(src);
+	again.c.qbf_open_node_max = nodes - 1;
+	CHECK(ap::decide_finite_open<node_t>(calls[0].all, calls[0].ex, again.c)
+		== ap::closing::unknown);
+	CHECK(engine::V.size() == nodes);
+	again.c.qbf_open_node_max = nodes;
 	const tref second = recorded_closing(again.conjuncts, again.P, again.c,
 		calls);
 	REQUIRE(calls.size() == 2);
 	CHECK(calls[1].r == calls[0].r);
 	CHECK(same(second, first));
 #ifdef TAU_CACHE
-	CHECK(engine::V.size() == swept);
+	CHECK(engine::V.size() == nodes);
 #endif
 }
 

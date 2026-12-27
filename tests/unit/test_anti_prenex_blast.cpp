@@ -19,13 +19,6 @@
 // The observables are the answers, the delta of `taint_count` — global and
 // never reset — and in Release (`TAU_CACHE`) the two tables through `lookup`.
 //
-// THE BUDGET CASES COME FIRST. The sweep's universe is process-wide and grows
-// across sweeps, and with variable shifters one node serves every query of its
-// shape, so a budget of `0` abandons a sweep only while that sweep still
-// allocates: B7, B8, B14, B17 and B20 run before any other sweep of this
-// binary. A sweep that finds the universe past its budget resets it first
-// (R1).
-//
 // THE TURNS. `decide_finite` lets the solver and the sweep take turns, the
 // solver first (§7). A case that tests the sweep itself switches the turns
 // off (`solver_turns_guard`), which leaves the sweep first and the solver
@@ -170,7 +163,7 @@ TEST_CASE("A2: ASK asks the one algebra owning every type of the query") {
 		"&& y = 0).")) == ap::answer::unknown);
 }
 
-// --- the budget (first: see the header) ------------------------------------------
+// --- the budget -------------------------------------------------------------------
 
 TEST_CASE("B7: a spent budget hands the query to the solver, which decides it") {
 	const tref q = parse(r13);
@@ -208,7 +201,6 @@ TEST_CASE("B8: a spent budget and a solver that gave up on the query taint") {
 TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 	"uncapped") {
 	using engine = ap::blast_detail::engine;
-	// A shape no case before it sweeps, so a zero budget binds.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x, y (x:bv[5] & y:bv[5] = { 3 }:bv[5] "
 		"&& !(x:bv[5] = y:bv[5]))."));
@@ -330,21 +322,15 @@ TEST_CASE("B13: the budget stops a sweep inside the operation that would pass it
 	const tref q = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x, y, z (x:bv[4] & y:bv[4] = z:bv[4] "
 		"&& !(x:bv[4] | y:bv[4] = z:bv[4]) && !(z:bv[4] = { 0 }:bv[4]))."));
-	// The process's first sweep seeds the universe outside any budget.
-	REQUIRE(decide(parse("ex x (x:bv[2] = { 0 }:bv[2]).")) == true);
-	// Each budget resumes on the nodes the previous one left, unless it
-	// reset them, so some budget is met inside an operation that needs
-	// several new nodes.
+	// Every budget starts at the shared leaf. Each failure must stop
+	// exactly at its own cap, including in the middle of an operation.
 	std::optional<ap::blast_detail::swept> r;
 	for (size_t budget = 0; !r && budget < 1000; ++budget) {
 		qbf_node_max_guard g(budget);
 		auto c = ctx_of(q);
-		// A universe past the budget is reset to its seed, the one entry
-		// T and F share.
-		const size_t before = engine::V.size() > budget ? 1
-			: engine::V.size();
 		r = ap::blast_detail::sweep<node_t>(q, c);
-		CHECK(engine::V.size() - before <= budget);
+		CHECK(engine::V.size() <= 1 + budget);
+		if (!r) CHECK(engine::V.size() == 1 + budget);
 	}
 	REQUIRE(r.has_value());
 	CHECK(r->truth);
@@ -1026,9 +1012,11 @@ TEST_CASE("J5: a closed run's product races its whole conjunction and the "
 		bs.push_back(~(var(base + i) ^ var(base + n + i)));
 		bits.push_back(base + i), bits.push_back(base + n + i);
 	}
+	const size_t named = handle::name_polynomial_nodes;
 	CHECK(sweeper::relational_product(bs, bits, true) == handle::one());
 	bs.push_back(var(base) & ~var(base + n));
 	CHECK(sweeper::relational_product(bs, bits, true) == handle::zero());
+	CHECK(handle::name_polynomial_nodes == named);
 	CHECK(!engine::node_cap_reached);
 }
 
@@ -1290,9 +1278,8 @@ TEST_CASE("U3: a turn the sweep's hook poses answers, and stops the sweep") {
 	const size_t before = ap::taint_count<node_t>();
 	{
 		const ap::call_scope call(std::chrono::minutes(10));
-		const size_t nodes = engine::V.size();
 		CHECK(ap::decide_finite<node_t>(k, c) == true);
-		CHECK(engine::V.size() > nodes);
+		CHECK(engine::V.size() > 1);
 		CHECK(!ap::time_limit_expired());
 		CHECK(ap::call_cut_off().empty());
 	}
@@ -1417,10 +1404,22 @@ TEST_CASE("U8: a cached unknown of the solver leaves the question to the "
 
 // --- the reset ---------------------------------------------------------------------
 
-TEST_CASE("R1: a sweep that finds the universe past its budget resets it, and "
-	"every verdict stays") {
+TEST_CASE("two open projections with one universal closing have different answers") {
+	// With only x free no x equals every y. With both free they can
+	// agree or differ. The universal closing is identical in both.
+	const tref all = ap::canonicalise_binder_ids<node_t>(parse(
+		"all x, y (x:bv[3] = y:bv[3])."));
+	auto c = ctx_of(all);
+	const tref one = dual_of(all, 1), two = dual_of(all, 2);
+	CHECK(ap::decide_finite_open<node_t>(all, one, c) == ap::closing::unsat);
+	CHECK(ap::decide_finite_open<node_t>(all, two, c) == ap::closing::neither);
+	CHECK(ap::decide_finite_open<node_t>(all, one, c) == ap::closing::unsat);
+	c.qbf_open_node_max = 0;
+	CHECK(ap::decide_finite_open<node_t>(all, two, c) == ap::closing::unknown);
+}
+
+TEST_CASE("R1: even a universe below the budget is reset, and every verdict stays") {
 	using engine = ap::blast_detail::engine;
-	using handle = ap::blast_detail::handle;
 	struct row { const char* q; bool truth; };
 	// The first row takes no product; J1's and J4's take one, open and
 	// closed; B17's is LINEAR.
@@ -1452,23 +1451,11 @@ TEST_CASE("R1: a sweep that finds the universe past its budget resets it, and "
 	std::vector<std::optional<bool>> expected;
 	for (const row& r : rows) expected.push_back(r.truth);
 	CHECK(verdicts() == expected);
+	// Leave a product in a table well below the next sweep's cap.
+	REQUIRE(sweep(rows[4].q).has_value());
 	REQUIRE(!ap::blast_detail::relational_products.empty());
-	constexpr size_t budget = size_t(1) << 12;
-	{
-		// `x_i ↔ y_i` with every x above every y: past 2^12 nodes. A gap
-		// between the two no other case takes, so no skeleton is shared.
-		bdd_init<Bool, ap::sweep_options>();
-		auto var = [](uint_t v) {
-			return handle::get(engine::add(v, engine::T, engine::F));
-		};
-		const uint_t base = 5001, n = 12;
-		ap::blast_detail::sweep_bdd f = handle::one();
-		for (uint_t i = 0; i < n; ++i)
-			f = f & ~(var(base + i) ^ var(base + n + 1 + i));
-	}
 	const size_t before = engine::V.size();
-	REQUIRE(before > budget);
-	qbf_node_max_guard g(budget);
+	REQUIRE(before < ap::qbf_node_max);
 	REQUIRE(sweep(rows[0].q).has_value());
 	CHECK(engine::V.size() < before);
 	CHECK(ap::blast_detail::relational_products.empty());

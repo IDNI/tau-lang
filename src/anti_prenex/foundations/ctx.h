@@ -4,7 +4,7 @@
  * @file ctx.h
  * @brief Anti-prenexing foundations: `ctx` (the §1 ctx table), the call's
  * time limit (§3), FAIL (§7) and `EXPAND`'s case budget (§6), the memo
- * tables — the six §1 result tables, the caches of six pure functions,
+ * tables — the §1 result tables, the caches of six pure functions,
  * and the structural per-node facet tables — the memo wrapper with its taint
  * rule (§1 cache scope), and the flush.
  *
@@ -25,7 +25,7 @@
  * Taint and flush are the §1 policies for knobs that sit in no key. TAINT: a
  * computation that hit a budget returns its result but writes no entry.
  * FLUSH: when the solver configuration changes, every table whose entries
- * could embed a solver verdict is cleared. `qbf_memo` is exempt from every
+ * could embed a solver verdict is cleared. The sweep tables are exempt from every
  * flush. TIME LIMIT: a check point past the deadline is a taint source, so a
  * computation it cut short writes no entry either; so is a FAIL.
  *
@@ -271,7 +271,7 @@ public:
 
 // --- the tables -------------------------------------------------------------------
 
-/// Every table of the module: the six §1 result tables and the caches of six
+/// Every table of the module: the §1 result tables and the caches of six
 /// pure functions (gated), and the structural per-node facet tables
 /// (unconditional).
 enum class table {
@@ -297,6 +297,8 @@ enum class table {
 	negative_tree_memo, ///< §1 NEGATIVE TREE flag (dag.h `is_negative_tree`)
 	linear_memo,   ///< §3 LINEAR verdict (terms.h `is_linear_arithmetic`)
 	arith_form_memo, ///< §1 plain term → its arithmetic form (terms.h `arith_form_of`)
+	// Gated result table. Keep the table numbers used by explicit instances.
+	projection_memo, ///< both closings → completed open sweep and node count
 	count_         ///< NOT a table: the enumerator count, so `all_tables` sizes itself
 };
 
@@ -314,7 +316,7 @@ all_tables = {
 	table::normalize_arith_memo, table::shrink_memo, table::entail_memo,
 	table::atoms_memo, table::size_memo, table::neg_memo,
 	table::closed_join_memo, table::negative_tree_memo, table::linear_memo,
-	table::arith_form_memo
+	table::arith_form_memo, table::projection_memo
 };
 static_assert([] {
 		for (size_t i = 0; i < all_tables.size(); ++i)
@@ -420,6 +422,19 @@ struct table_traits<node, table::qbf_memo> {
 	static constexpr bool gated          = true;
 	static constexpr bool taint_aware    = false;
 	static constexpr bool solver_flushed = false; ///< exempt from every flush (§1)
+};
+
+enum class closing;
+
+template <NodeType node>
+struct table_traits<node, table::projection_memo> {
+	using key_t = std::pair<tref, tref>;
+	struct value_t { size_t nodes; closing result; };
+	using map_t = std::unordered_map<key_t, value_t, tref_pair_hash<node>,
+		subtree_pair_equal<node, tref>>;
+	static constexpr bool gated          = true;
+	static constexpr bool taint_aware    = false;
+	static constexpr bool solver_flushed = false;
 };
 
 /// A pure function of its key under the one library order: no taint, no
@@ -628,7 +643,7 @@ memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute);
 /// §1 FLUSH: when the solver configuration changes, clear every
 /// `solver_flushed` table (`solver_memo`, `push_memo`, `elim_memo`) as a
 /// whole, since an entry carries no record of whether it embedded a solver
-/// verdict. `qbf_memo` is exempt, its entries being mathematical truths, and
+/// verdict. The two sweep tables are exempt, their results being exact, and
 /// so are the pure-function caches and every structural table.
 template <NodeType node>
 void flush_solver_dependent();

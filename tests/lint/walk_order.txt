@@ -6,7 +6,7 @@
 HASH	1	src/adt/adt_types.tmpl.h	f.claimed.insert(names.begin(), names.end());	into a set
 RANDOM	1	src/aiger_export.h	-	a check with a fixed seed
 HASH	1	src/anti_prenex/driver/block.tmpl.h	for (const block& Q :	connected_components gives a vector, in the order of the block
-CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	whose turn it is among exact methods, which give one verdict; the nodes an unfinished sweep leaves count for the bound of the open sweep (docs/design/same_answer.md, known to be missing)
+CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	turns on a closed truth value only. Each new sweep starts with its own node count
 HASH	1	src/anti_prenex/eliminate/conditions.tmpl.h	for (tref x : k.vars) vars.insert(x);	into a set that is only asked for membership
 COUNTER	1	src/anti_prenex/foundations/ctx.tmpl.h	static size_t count = 0;	read as a difference, before and after a piece of work
 CLOCK	1	src/anti_prenex/foundations/ctx.tmpl.h	-	a limit the user sets
