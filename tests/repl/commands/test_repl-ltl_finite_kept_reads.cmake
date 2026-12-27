@@ -891,11 +891,11 @@ foreach(_case "plain|o1[t+1]:bv[1] = 0|T"
 endforeach()
 add_repl_test(ltl_finite_kept_reads-definition_printed_as_typed
 	"c(x:sbf) := o1[t+1]:f16 < {1.0}:f16 && x = 0"
-	"o1\\[t\\+1\\]:f16 < " ENV TAU_LTL_SEMANTICS=finite
+	"\\[1\\] c[^\r\n]*:= [(]?o1\\[t\\+1\\]:f16 < " ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "o__ltl_alive|Error" REQUIRES bv)
 add_repl_test(ltl_finite_kept_reads-explicit_entry_as_typed
 	"G (o1[t+1]:f16 < {1.0}:f16). explicit %1"
-	"o1\\[t\\+1\\]:f16 < " ENV TAU_LTL_SEMANTICS=finite
+	"%1: [^\r\n]*[\r\n]+always o1\\[t\\+1\\]:f16 < " ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "explicit %1.*o__ltl_alive|Error" REQUIRES bv)
 
 # --- explicit reads the types it does not print ---

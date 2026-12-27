@@ -839,7 +839,7 @@ add_repl_test(ba_hsb-fold_of_two_constants
 # normalized all the same, and nothing answers UNKNOWN.
 add_repl_test(ba_hsb-dnf_cap_has_no_effect
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
-	"x\\[[01]\\]" FAIL_REGEX "UNKNOWN|Error" NO_TRACE)
+	"%1: {[^\r\n]*x\\[[01]\\]" FAIL_REGEX "UNKNOWN|Error" NO_TRACE)
 add_raw_repl_test(ba_hsb-dnf_cap_has_no_effect_no_unknown_printed
 	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hsb)
@@ -857,15 +857,15 @@ add_repl_test(ba_hsb-index_past_64_bits_is_refused
 # The dimension has no cap: x[4096] and x[5000] read (they were a parse error,
 # "the hsb variable is past hsb-max-dimension").
 add_repl_test(ba_hsb-index_past_the_old_dimension_cap_reads
-	"n { x[4096] < 0 }:hsb" "x\\[4096\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+	"n { x[4096] < 0 }:hsb" "%1: { ?x\\[4096\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 add_repl_test(ba_hsb-index_5000_reads
-	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+	"n { x[5000] < 0 }:hsb" "%1: { ?x\\[5000\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
 # Normalizing skips the indices a formula does not mention in a loop: one
 # recursion each overflowed the stack for x[20000] with no cap.
 add_repl_test(ba_hsb-normalize_skips_unmentioned_indices_without_recursion
-	"n {x[0] < 0}:hsb & {x[20000] < 0}:hsb" "x\\[20000\\]"
+	"n {x[0] < 0}:hsb & {x[20000] < 0}:hsb" "%1: {[^\r\n]*x\\[20000\\]"
 	FLAGS --hsb-max-dimension 0 FAIL_REGEX "Error|rror:")
 # With no cap an index is still refused when no coefficient vector can hold
 # it: the dimension one past it wrapped to 0 and the write went out of bounds.
@@ -882,7 +882,7 @@ add_repl_test(ba_hsb-unlimited_dimension_reads_past_the_default
 # hsb-max-dimension is retired: still accepted, and with 3, which used to make
 # x[3] a parse error, it changes nothing.
 add_repl_test(ba_hsb-max_dimension_has_no_effect
-	"n { x[3] < 0 }:hsb" "x\\[3\\] < 0" FLAGS --hsb-max-dimension 3 FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+	"n { x[3] < 0 }:hsb" "%1: { ?x\\[3\\] < 0" FLAGS --hsb-max-dimension 3 FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 # An index whose vector does not fit the memory limit ends the command with it,
 # before anything is allocated.
 add_repl_test(ba_hsb-huge_index_ends_at_the_memory_limit

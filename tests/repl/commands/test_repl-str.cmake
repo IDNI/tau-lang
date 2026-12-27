@@ -231,10 +231,10 @@ add_repl_test(str-preferred_values
 # of one line with a quote each stay two.
 add_repl_test(str-one_quote_each_in_two_constants_of_another_type
 	"o1[t]:nlang = { 5\\\" pipe }:nlang && o2[t]:nlang = { 6\\\" pipe }:nlang"
-	"o1\\[t\\]:nlang = [{] ?5\" pipe ?[}]:nlang && o2\\[t\\]:nlang = [{] ?6\" pipe ?[}]:nlang"
+	"%1: o1\\[t\\]:nlang = [{] ?5\" pipe ?[}]:nlang && o2\\[t\\]:nlang = [{] ?6\" pipe ?[}]:nlang"
 	NO_TRACE FAIL_REGEX "${_crash}" REQUIRES nlang)
 add_repl_test(str-quotes_over_two_lines_in_a_constant_of_another_type
-	"o1[t]:nlang = { say \\\"yes\nplease\\\" }:nlang" "o1\\[t\\]:nlang = "
+	"o1[t]:nlang = { say \\\"yes\nplease\\\" }:nlang" "%1: o1\\[t\\]:nlang = "
 	NO_TRACE FAIL_REGEX "${_crash}" REQUIRES nlang)
 # A string inside a program inside a formula.
 add_repl_test(str-a_closing_brace_in_a_string_of_a_program

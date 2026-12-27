@@ -85,7 +85,7 @@ add_repl_test(history_ref_in_formula-eventually_explicit_always
 	"%2: F" FAIL_REGEX "%2: T|UNKNOWN|Error" REQUIRES ltlsynt)
 add_repl_test(history_ref_in_formula-stored_forward_offset
 	"o1[t+1]:bv[1] = o2[t]:bv[1]. history %1"
-	"o1\\[t[+]1\\]:bv\\[1\\] = o2\\[t\\]:bv\\[1\\]" FAIL_REGEX "o2\\[t-1\\]|Error")
+	"%1/%: o1\\[t[+]1\\]:bv\\[1\\] = o2\\[t\\]:bv\\[1\\]" FAIL_REGEX "o2\\[t-1\\]|Error")
 add_repl_test(history_ref_in_formula-conjunction
 	"G (o1[t]:sbf = 1). sat (%1) && (F (o2[t]:sbf = 0))." "%2: T")
 add_repl_test(history_ref_in_formula-equivalence

@@ -1351,8 +1351,8 @@ add_multiline_repl_test(realizable_cmd-run_holds_a_constant_from_step_0
 	FAIL_REGEX "o1\\[0\\] := 0|rror" REQUIRES ltlsynt)
 # and it registered the hidden output in the session, where `defs` listed it
 add_multiline_repl_test(realizable_cmd-run_of_a_constant_adds_no_stream
-	"o1:sbf := out console"
-	STDIN "o1:sbf := out console. run 3 steps (G o1[t]:sbf = <:c>:sbf) && (F o1[t]:sbf = {a}:sbf).\\nq\\ndefs\\nq\\n"
+	"IO variables:[ \t\r\n]*o1:sbf := out console"
+	STDIN "o1:sbf := out console. run 3 steps (G o1[t]:sbf = <:c>:sbf) && (F o1[t]:sbf = {a}:sbf).\\ndefs\\nq\\n"
 	FAIL_REGEX "w_ps|rror" REQUIRES ltlsynt)
 # Over finite traces the lag of the hidden output was a warm-up step at
 # which the system could end the trace: T, where each value gives F.
@@ -1700,7 +1700,7 @@ add_repl_test(realizable_cmd-sat_constant_member_before_the_input
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_member_is_a_constant
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:sbf)"
-	"<:c>[.]a" FAIL_REGEX "[^<]:c[.]a")
+	"%1: always o1[^\r\n]*<:c>[.]a" FAIL_REGEX "[^<]:c[.]a")
 # the tuple type after a member path is not the member's type
 add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refused
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"

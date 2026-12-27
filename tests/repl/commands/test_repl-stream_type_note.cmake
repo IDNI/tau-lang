@@ -33,6 +33,6 @@ add_repl_test(stream_type_note-silent_on_one_line
 add_multiline_repl_test(stream_type_note-silent_for_another_stream "%2: "
 	"sat G (o1[t]:sbf = 0)" "n o2[0] = 0" REQUIRES sbf
 	FAIL_REGEX "Error|is read as")
-add_multiline_repl_test(stream_type_note-silent_after_reset "o1\\[0\\]"
+add_multiline_repl_test(stream_type_note-silent_after_reset "Session reset.*%1: [^\r\n]*o1\\[0\\]"
 	"sat G (o1[t]:sbf = 0)" "reset" "n o1[0] = 0" REQUIRES sbf
 	FAIL_REGEX "Error|is read as")

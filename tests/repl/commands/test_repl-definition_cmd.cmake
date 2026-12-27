@@ -992,7 +992,7 @@ foreach(_case
 endforeach()
 add_repl_test(temporal_word_prefixed_name-in_definition_body
 	"k(x) := x = 0. Ok(x) := x = 1. q(x) := Ok(x). defs"
-	"q\\(x\\) := [(]?Ok\\(x\\)[)]?" FAIL_REGEX "once|reserved|Error")
+	"Definitions:.*q\\(x\\) := [(]?Ok\\(x\\)[)]?" FAIL_REGEX "once|reserved|Error")
 add_repl_test(temporal_word_prefixed_name-history_store
 	"k(x) := x = 0. Ok(x) := x = 1. Ok(1)"
 	"%1: Ok\\(1\\)" FAIL_REGEX "once|reserved|Error")

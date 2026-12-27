@@ -43,10 +43,10 @@ add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_st
 	FAIL_REGEX "\\] o__code3:sbf := out|ssert|Segmentation|Aborted" REQUIRES sbf)
 # the streams of printed values are ordinary streams: declared as written
 add_repl_test(reserved_engine_streams-declare_split_output_accepted
-	"o__split1:sbf := out console. defs" "o__split1:sbf := out console"
+	"o__split1:sbf := out console. defs" "IO variables:[ \t\r\n]*o__split1:sbf := out console"
 	FAIL_REGEX "reserved|ssert|Segmentation|Aborted" REQUIRES sbf)
 add_repl_test(reserved_engine_streams-declare_self_check_input_accepted
-	"o__chk2:sbf := in console. defs" "o__chk2:sbf := in console"
+	"o__chk2:sbf := in console. defs" "IO variables:[ \t\r\n]*o__chk2:sbf := in console"
 	FAIL_REGEX "reserved|ssert|Segmentation|Aborted" REQUIRES sbf)
 
 # --- reads in a specification ------------------------------------------------
@@ -94,7 +94,7 @@ add_repl_test(reserved_engine_streams-split_word_without_index_is_free
 	"normalize {always o__splitx[t]:sbf = 0}:tau = 0" "%1: F[\r\n]"
 	FAIL_REGEX "reserved|%1: T" REQUIRES sbf)
 add_repl_test(reserved_engine_streams-split_prefix_alone_is_free
-	"o__split:sbf := out console. defs" "o__split:sbf := out console"
+	"o__split:sbf := out console. defs" "IO variables:[ \t\r\n]*o__split:sbf := out console"
 	FAIL_REGEX "reserved|ssert|Segmentation|Aborted" REQUIRES sbf)
 add_repl_test(reserved_engine_streams-check_word_is_free
 	"normalize {always o__check1[t]:sbf = 0}:tau = 0" "%1: F[\r\n]"

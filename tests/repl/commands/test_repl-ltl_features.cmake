@@ -392,7 +392,7 @@ add_repl_test(ltl_features-forward_reference_with_since_finite_whatis
 # it is substituted as any other formula, and a run follows infinite traces
 add_repl_test(ltl_features-forward_reference_with_since_finite_subst
 	"set ltl-semantics finite. s G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)) [o1[t+1]:bv[1] / o3[t+1]:bv[1]]"
-	"o3\\[t\\+1\\]" FAIL_REGEX "not supported|substituted as parsed")
+	"%1: [^\r\n]*o3\\[t\\+1\\]" FAIL_REGEX "not supported|substituted as parsed")
 add_repl_test(ltl_features-forward_reference_with_since_finite_run
 	"set ltl-semantics finite. run 2 steps G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))"
 	"over finite traces only" FAIL_REGEX "no run to continue")
