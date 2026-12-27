@@ -18,6 +18,7 @@
 #include "test_init.h"
 #endif
 
+#include <bitset>
 #include <ranges>
 
 #include "second_order/so_eliminate.h"
@@ -2936,6 +2937,110 @@ TEST_SUITE("second order") {
 			<< ", decided " << decided << "\n";
 		CHECK(compared > 200 * rounds());
 		CHECK(decided > 100 * rounds());
+	}
+	/// B = 2^256; a constant is the number of its set of atoms.
+	struct sets_of_atoms : constants {
+		using atoms = std::bitset<256>;
+		std::vector<atoms> sets{ atoms{}, ~atoms{} };
+		cid number(const atoms& s) {
+			const auto it = std::ranges::find(sets, s);
+			const cid n = static_cast<cid>(it - sets.begin());
+			if (n == sets.size()) sets.push_back(s);
+			return n;
+		}
+		cid zero() override { return 0; }
+		cid one() override { return 1; }
+		cid meet(cid a, cid b) override { return number(sets[a] & sets[b]); }
+		cid join(cid a, cid b) override { return number(sets[a] | sets[b]); }
+		cid complement(cid a) override { return number(~sets[a]); }
+		std::optional<bool> is_zero(cid a) override { return a == 0; }
+	};
+	TEST_CASE("closed sentences at points: 256 parts are not too many") {
+		// eight constants cut 1 into its 256 atoms; a ninth one differs from
+		// the rest at the last atom alone, so it cuts nothing more
+		for (const bool last : { false, true }) {
+			sets_of_atoms c;
+			ir g(c);
+			const vid f = g.new_fn("f", 9);
+			std::vector<tid> at;
+			for (size_t i = 0; i < 8; ++i) {
+				sets_of_atoms::atoms half;
+				for (size_t a = 0; a < 256; ++a) half.set(a, (a >> i) & 1);
+				at.push_back(g.cst(c.number(half)));
+			}
+			sets_of_atoms::atoms only;
+			only[255] = true;
+			at.push_back(g.cst(c.number(last ? only : ~only)));
+			size_t asked = 0;
+			CHECK(pointwise(g, [&](fid) { ++asked; return std::optional(true); })
+				.eliminate(g.ex({ f }, g.eq0(g.app(f, at)))) == g.T());
+			CHECK(asked == 256);
+		}
+	}
+	TEST_CASE("closed sentences at points: 300 equations or inequations are one question") {
+		mask_constants c(8);
+		ir g(c);
+		const vid f = g.new_fn("f", 12);
+		std::vector<fid> none, some;
+		for (unsigned i = 0; i < 300; ++i) {
+			std::vector<tid> row;
+			for (unsigned b = 0; b < 12; ++b) row.push_back((i >> b) & 1 ? g.one() : g.zero());
+			none.push_back(g.eq0(g.app(f, row)));
+			some.push_back(g.ne0(g.app(f, row)));
+		}
+		const auto questions = [&](fid phi) {
+			size_t asked = 0;
+			CHECK(pointwise(g, [&](fid) { ++asked; return std::optional(true); })
+				.eliminate(g.ex({ f }, phi)) == g.T());
+			return asked;
+		};
+		CHECK(questions(g.conj(none)) == 1);
+		CHECK(questions(g.disj(some)) == 2); // T at every point, and the rest
+	}
+	TEST_CASE("closed sentences at points: how many parts are too many") {
+		mask_constants c(8);
+		ir g(c);
+		vids v;
+		std::vector<tid> x;
+		for (unsigned i = 0; i < 18; ++i) {
+			v.push_back(g.new_var("x" + std::to_string(i)));
+			x.push_back(g.var(v.back()));
+		}
+		const auto answered = [&](fid phi) {
+			return pointwise(g, [](fid) { return std::optional(true); })
+				.eliminate(g.ex(v, phi)).has_value(); };
+		// b && (a || a && b) nine times is one part, and not 2^9
+		std::vector<fid> all;
+		for (unsigned i = 0; i < 9; ++i) {
+			const fid a = g.eq0(x[i]), b = g.eq0(x[9 + i]);
+			all.push_back(b);
+			all.push_back(g.disj(a, g.conj(a, b)));
+		}
+		CHECK(answered(g.conj(all)));
+		// 256 parts are read and 257 are not
+		const std::vector<tid> first(x.begin(), x.begin() + 8);
+		for (const unsigned n : { 255u, 256u }) {
+			std::vector<fid> any{ g.ne0(x[0]) };
+			for (unsigned i = 0; i < n; ++i) any.push_back(g.eq0(g.minterm(first, i)));
+			CHECK(answered(g.disj(any)) == (n == 255));
+		}
+	}
+	TEST_CASE("closed sentences at points: an algebra without a point") {
+		// 0 = 1 there, so no element differs from 0
+		mask_constants c(0);
+		ir g(c);
+		const vid f = g.new_fn("f", 1);
+		const fid not0 = g.ex({ f }, g.ne0(g.app(f, { g.zero() })));
+		CHECK(decided_at_points(g, not0) == std::nullopt);
+		CHECK(decided_at_points(g, g.neg(not0)) == std::nullopt);
+	}
+	TEST_CASE("closed sentences at points: coefficients without some letters") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 1);
+		g.vars[f].letters = true;
+		CHECK(decided_at_points(g, g.ex({ f }, g.eq(g.app(f, { g.zero() }), g.cst(1))))
+			== std::nullopt);
 	}
 	TEST_CASE("closed sentences at points: what is refused") {
 		const auto decided = [](ir& g, fid phi) {

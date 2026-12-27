@@ -52,7 +52,8 @@
  *                 f(1) != 0 && f(1)' != 0 needs two atoms.
  *   closure       equations with several applications each, and at most one
  *                 inequation, whose values follow from each other: f(x) <=
- *                 f(step(x)). The least functions, or two values at a time, as
+ *                 f(step(x)). The least functions, two values at a time, or
+ *                 elimination where the equations are sums of values, on
  *                 decision diagrams (so_closure.h). No variable is opened.
  *   prefix        a formula with one atom under any prefix: each value is
  *                 named right after its last argument (so_prefix.h).

@@ -12,9 +12,9 @@
 #include <bit>
 #include <type_traits>
 
-// The solver for closed sentences over a finite algebra calls CaDiCaL, which
-// is part of the cvc5 library: there where a pack links it, and where a
-// shared library shows its symbols without exporting them by name.
+// The solver of what is left (so_cegar.h) calls CaDiCaL, which is part of the
+// cvc5 library: there where a pack links it, and where a shared library shows
+// its symbols without exporting them by name.
 #if defined(__linux__) && __has_include(<cvc5/cvc5.h>)
 #define TAU_SECOND_ORDER_HAS_SOLVER 1
 #include "so_cegar.h"
@@ -927,7 +927,7 @@ result<tref> eliminate_in(tref n, size_t& names) {
 #ifdef TAU_SECOND_ORDER_HAS_SOLVER
 		// over {0, 1} where the points can be asked apart, else, for a closed
 		// sentence, over a finite algebra all of whose constants are read bit
-		// by bit; past the budget the coefficients are written out. The points
+		// by bit; past the budget the other rules go on. The points
 		// take a zero test for each minterm of the constants, too many
 		// questions for an oracle.
 		uint64_t left = decision_budget;
@@ -938,7 +938,7 @@ result<tref> eliminate_in(tref n, size_t& names) {
 			const bool closed = g.fv(block).empty();
 			pointwise at_points(g, [&](fid p) {
 				return cegar_decide(g, {}, p, left, { .width = 1 }); });
-			if ((!closed || g.C.bits() != 1) && !pack_type_uses_oracle<node>(type))
+			if (left && (!closed || g.C.bits() != 1) && !pack_type_uses_oracle<node>(type))
 				if (const auto r = at_points.eliminate(block)) return r;
 			if (!closed || !g.C.bits() || !tr.C.all_read()) return std::nullopt;
 			const auto r = cegar_decide(g, F, f, decision_budget);

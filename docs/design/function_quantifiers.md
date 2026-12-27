@@ -450,12 +450,16 @@ function nothing is written twice, and they leave one by one.
   coefficients.
 - The solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
-- `so_pointwise` refuses a sentence that would become more than 256 parts or whose constants have
-  more than 256 minterms, one that binds an `sbf[k]`, one with a term that is not read, one with a
-  constant of which it is not known here whether it is 0 (in `tau`, every one but 0 and 1), and
-  every sentence over an algebra whose questions leave the process. These go the general way.
-- Parity equations with an inner existential block can still need the
-  general method. Elimination of sums takes universal prefixes only.
+- `so_pointwise` refuses a formula that would become more than 256 parts or need more
+  than 256 questions for one part, and one that binds an `sbf[k]`. It is not asked about
+  a formula with more than four free elements or over an algebra whose questions leave
+  the process. A question that meets a term that is not read, or a constant of which it
+  is not known here whether it is 0 (in `tau`, every one but 0 and 1), has no answer.
+  These go the general way.
+- Parity constraints with an inner quantifier, `all x ex y f(x) ^ f(y) = u`, are not
+  recognized as sums. Of those that are, the elimination writes out the bound elements that
+  do not keep one place in every call, for at most 2^20 values. The others go the
+  general way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
   coefficients out.
 

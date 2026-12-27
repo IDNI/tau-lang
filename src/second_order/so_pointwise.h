@@ -43,6 +43,7 @@ struct pointwise {
 	/// it has none; nullopt where it is not such a combination, is too large as
 	/// one, or @c holds does not decide.
 	std::optional<fid> eliminate(fid phi) {
+		if (g.zero() == g.one()) return std::nullopt; // B has no point
 		const auto any = read(phi);
 		if (!any) return std::nullopt;
 		std::optional<std::vector<fid>> r(std::in_place);
@@ -68,7 +69,7 @@ private:
 	};
 	/// Any one of these holds.
 	using clauses = std::vector<clause>;
-	static constexpr size_t most = 256; // clauses, and questions for one formula
+	static constexpr size_t most = 256; // clauses, and questions for one A[p] or S[p]
 
 	ir& g;
 	ops op;
@@ -88,15 +89,16 @@ private:
 		case fk::f: return clauses{};
 		case fk::ne0: return clauses{ { g.T(), { phi } } };
 		case fk::conj: case fk::disj: {
-			std::optional<clauses> r = n.k == fk::conj ? clauses{ { g.T() } } : clauses{};
+			std::vector<clauses> parts;
 			for (fid c : n.ch) {
 				auto x = read(c);
 				if (!x) return x;
-				if (n.k == fk::conj) r = both(*r, *x);
-				else r->insert(r->end(), x->begin(), x->end());
-				if (!r || r->size() > most) return std::nullopt;
+				parts.push_back(std::move(*x));
 			}
-			return merged(std::move(*r));
+			if (n.k == fk::conj) return all_of(parts);
+			clauses r;
+			for (const clauses& x : parts) r.insert(r.end(), x.begin(), x.end());
+			return merged(std::move(r));
 		}
 		case fk::ex: return ex(n.vars, read(n.ch[0]));
 		case fk::all: return negated(read(g.neg(phi)));
@@ -105,20 +107,22 @@ private:
 		return std::nullopt;
 	}
 	std::optional<clauses> ex(const vids& V, std::optional<clauses> r) {
-		// coefficients of 0 and 1 are the same at all points
-		if (!r || std::ranges::any_of(V, [&](vid v) { return g.vars[v].bool_coeffs; }))
+		// coefficients of 0 and 1 are the same at all points, and those
+		// without some letters are not free at each
+		if (!r || std::ranges::any_of(V, [&](vid v) {
+				return g.vars[v].bool_coeffs || g.vars[v].letters; }))
 			return std::nullopt;
 		const auto depends = [&](fid q) {
 			return std::ranges::any_of(V, [&](vid v) { return g.mentions(q, v); }); };
 		for (clause& c : *r) {
-			size_t atoms = 0, differ = 0;
+			const auto atoms = std::ranges::count_if(c.some, depends);
+			const bool apart = !g.C.atomless() && atoms > 1;
+			if (apart && std::cmp_greater(atoms, g.C.bits())) return std::nullopt;
+			size_t differ = 0;
 			for (fid& q : c.some) if (depends(q)) {
 				q = g.ex(V, g.conj(c.every, q));
-				++atoms;
-				differ += !same_at_all(q);
+				if (apart && !same_at_all(q) && ++differ > 1) return std::nullopt;
 			}
-			if (!g.C.atomless() && atoms > 1 && (differ > 1 || atoms > g.C.bits()))
-				return std::nullopt;
 			c.every = g.ex(V, c.every);
 		}
 		return merged(std::move(*r));
@@ -135,12 +139,26 @@ private:
 		});
 		return same;
 	}
+	/// What says all of these. The parts that are one clause are joined in one
+	/// step, so that a long conjunction is not written again for each.
+	std::optional<clauses> all_of(const std::vector<clauses>& parts) {
+		std::vector<fid> every;
+		std::set<fid> some;
+		for (const clauses& x : parts) if (x.size() == 1) {
+			every.push_back(x[0].every);
+			some.insert(x[0].some.begin(), x[0].some.end());
+		}
+		clause one{ g.conj(std::move(every)), { some.begin(), some.end() } };
+		auto r = merged(clauses{ std::move(one) });
+		for (const clauses& x : parts) if (r && x.size() != 1) r = both(*r, x);
+		return r;
+	}
 	std::optional<clauses> both(const clauses& a, const clauses& b) {
 		clauses r;
 		for (const clause& x : a) for (const clause& y : b) {
 			clause c{ g.conj(x.every, y.every), x.some };
 			for (fid q : y.some)
-				if (std::ranges::find(c.some, q) == c.some.end()) c.some.push_back(q);
+				if (std::ranges::find(x.some, q) == x.some.end()) c.some.push_back(q);
 			r.push_back(std::move(c));
 			if (r.size() > most) return std::nullopt;
 		}
@@ -148,25 +166,32 @@ private:
 	}
 	std::optional<clauses> negated(const std::optional<clauses>& a) {
 		if (!a) return a;
-		std::optional<clauses> r = clauses{ { g.T() } };
+		std::vector<clauses> parts;
 		for (const clause& c : *a) {
 			clauses no{ { g.T(), { g.neg(c.every) } } };
 			for (fid q : c.some) no.push_back({ g.neg(q) });
-			if (r) r = both(*r, merged(std::move(no)));
+			auto x = merged(std::move(no));
+			if (!x) return x;
+			parts.push_back(std::move(*x));
 		}
-		return r;
+		return all_of(parts);
 	}
-	/// Without what is false, and S[p] || S[q] as S[p || q].
-	clauses merged(clauses a) {
+	/// Without what is false, and S[p] || S[q] as S[p || q]; nullopt if there
+	/// are too many.
+	std::optional<clauses> merged(clauses a) {
 		clauses r;
 		std::vector<fid> some;
 		for (clause& c : a) {
 			if (c.every == g.F() || std::ranges::find(c.some, g.F()) != c.some.end())
 				continue;
 			if (c.every == g.T() && c.some.size() == 1) some.push_back(c.some[0]);
-			else if (std::ranges::find(r, c) == r.end()) r.push_back(std::move(c));
+			else if (std::ranges::find(r, c) == r.end()) {
+				if (r.size() == most) return std::nullopt;
+				r.push_back(std::move(c));
+			}
 		}
 		if (!some.empty()) r.push_back({ g.T(), { g.disj(std::move(some)) } });
+		if (r.size() > most) return std::nullopt;
 		return r;
 	}
 
@@ -214,24 +239,26 @@ private:
 	/// all such values, each with the points at which they do. A zero test on a
 	/// constant asks about it in B, so this comes before any other value.
 	std::optional<std::vector<std::pair<cid, fid>>> at_values(fid p) {
-		std::set<cid> constants;
+		std::map<cid, size_t> constants; // each with its place among the values
 		g.visit(p, [&](fid x) {
 			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
-				if (g.t(t).k == tk::cst) constants.insert(g.t(t).a);
+				if (g.t(t).k == tk::cst) constants.try_emplace(g.t(t).a);
 				return true;
 			});
 			return true;
 		});
-		std::vector<std::pair<cid, std::map<cid, bool>>> points{ { g.C.one(), {} } };
-		for (cid c : constants) {
+		std::vector<std::pair<cid, std::vector<bool>>> points{ { g.C.one(), {} } };
+		size_t n = 0;
+		for (auto& [c, place] : constants) {
+			place = n++;
 			decltype(points) next;
 			for (const auto& [at, v] : points) for (bool b : { false, true }) {
 				const cid m = g.C.meet(at, b ? c : g.C.complement(c));
 				const auto z = g.C.is_zero(m);
+				if (z && *z) continue;
 				if (!z || next.size() == most) return std::nullopt;
-				if (*z) continue;
 				next.emplace_back(m, v);
-				next.back().second[c] = b;
+				next.back().second.push_back(b);
 			}
 			points = std::move(next);
 		}
@@ -240,7 +267,7 @@ private:
 			r.emplace_back(m, g.over_terms(p, once<tid>([&](tid t, auto& self) -> tid {
 				const tnode& n = g.t(t);
 				return n.k != tk::cst ? g.over(t, self)
-					: v.at(n.a) ? g.one() : g.zero();
+					: v[constants.at(n.a)] ? g.one() : g.zero();
 			})));
 		return r;
 	}
