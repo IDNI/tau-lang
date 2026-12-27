@@ -15,6 +15,7 @@
 #include "backends/bdds/bdd_handle.h"
 #include "engine_streams.h"
 #include "ltl_self_check.h"
+#include "scoped_value.h"
 #include "aiger_export.h"
 
 #include "tau_tree_builders.h"
@@ -462,17 +463,9 @@ const std::vector<htref>*& api_parse_definition_heads() {
 /// lives (apply_defs reads the definitions it is given, and its expression,
 /// without the registered ones).
 template <NodeType node>
-struct definition_heads_scope {
+struct definition_heads_scope : scoped_value<const std::vector<htref>*> {
 	explicit definition_heads_scope(const std::vector<htref>* heads)
-		: saved(api_parse_definition_heads<node>())
-	{
-		api_parse_definition_heads<node>() = heads;
-	}
-	~definition_heads_scope() { api_parse_definition_heads<node>() = saved; }
-	definition_heads_scope(const definition_heads_scope&) = delete;
-	definition_heads_scope& operator=(const definition_heads_scope&) = delete;
-private:
-	const std::vector<htref>* saved;
+		: scoped_value(api_parse_definition_heads<node>(), heads) {}
 };
 
 /// Build a get_options struct for tree<node>::get() based on the parse
@@ -2341,14 +2334,9 @@ result<bool> decide_program_set(const program_set_expr<node>& expr,
 	result<bool> r;
 	// the literals may hold sets of programs of their own, which each of both
 	// ways decides by itself
-	struct route_scope {
-		std::string saved = program_set_route_param;
-		explicit route_scope(bool set, const char* way) {
-			if (set) program_set_route_param = way; }
-		~route_scope() { program_set_route_param = std::move(saved); }
-	};
 	auto by_runs = [&] {
-		const route_scope way(both, "runs");
+		const scoped_value way{ program_set_route_param,
+			both ? "runs" : program_set_route_param };
 		return api<node>::program_set_by_runs(expr);
 	}();
 	if (by_runs.has_value() && by_runs.value() && runs) {
@@ -2357,7 +2345,8 @@ result<bool> decide_program_set(const program_set_expr<node>& expr,
 		return r.with_assert_check_value(nonempty);
 	}
 	auto streams = [&] {
-		const route_scope way(both, "streams");
+		const scoped_value way{ program_set_route_param,
+			both ? "streams" : program_set_route_param };
 		return by_streams();
 	}();
 	if (!by_runs.has_value()) {

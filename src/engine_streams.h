@@ -62,6 +62,8 @@
 #include <string>
 #include <string_view>
 
+#include "scoped_value.h"
+
 namespace idni::tau_lang {
 
 /// The message of the refusal of a hidden stream Tau keeps for itself; its
@@ -144,11 +146,8 @@ inline thread_local size_t engine_stream_names_depth = 0;
 /// wrote itself (a decision's built text, ltl_aba_normalization.tmpl.h).
 /// Never opened for a text a user gave.
 struct engine_stream_names_scope {
-	engine_stream_names_scope() { ++engine_stream_names_depth; }
-	~engine_stream_names_scope() { --engine_stream_names_depth; }
-	engine_stream_names_scope(const engine_stream_names_scope&) = delete;
-	engine_stream_names_scope& operator=(const engine_stream_names_scope&)
-		= delete;
+	const scoped_value<size_t> depth{ engine_stream_names_depth,
+		engine_stream_names_depth + 1 };
 };
 
 /// Depth of the tau_constant_body_scope in force on this thread.
@@ -159,11 +158,8 @@ inline thread_local size_t tau_constant_body_depth = 0;
 /// over the fixed universe of all streams, which a compile of the value
 /// extends with its own `w_ps` streams.
 struct tau_constant_body_scope {
-	tau_constant_body_scope() { ++tau_constant_body_depth; }
-	~tau_constant_body_scope() { --tau_constant_body_depth; }
-	tau_constant_body_scope(const tau_constant_body_scope&) = delete;
-	tau_constant_body_scope& operator=(const tau_constant_body_scope&)
-		= delete;
+	const scoped_value<size_t> depth{ tau_constant_body_depth,
+		tau_constant_body_depth + 1 };
 };
 
 /**

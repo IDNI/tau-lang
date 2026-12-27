@@ -43,7 +43,6 @@ COUNTER	1	src/boolean_algebras/big_int.h	static thread_local std::size_t done = 
 COUNTER	1	src/boolean_algebras/bv/bv_ba.h	inline size_t bv_quantifier_free_decisions = 0;	for tests and reports only
 CLOCK	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	-	a limit the user sets
 HASH	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	for (const auto& [tau_var, cte] : *model)	into a map of content order
-COUNTER	1	src/boolean_algebras/bv/heuristics/bv_widening.h	inline size_t bv_widening_pass_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/boolean_algebras/hsb/hsb_splitter.tmpl.h	inline thread_local size_t lra_contract_breaks = 0;	read as a difference, to report a defect of the solver
 STDHASH	1	src/boolean_algebras/nlang/nlang_ba.cpp	-	the key of an unordered map, which is not walked
 COUNTER	1	src/boolean_algebras/nlang/nlang_ba.cpp	static std::atomic<size_t> llm_requests{ 0 };	for tests and reports only
@@ -55,8 +54,6 @@ HASH	1	src/bounded_cache.h	const_iterator begin() const { return map_.begin(); }
 CLOCK	1	src/bounded_call.h	-	a limit the user sets; the share of it a route may take (docs/design/same_answer.md)
 RANDOM	1	src/bounded_call.h	-	the child asks whether its parent still lives
 ADDR	1	src/early_time.tmpl.h	for (tref c : tau_read) other.erase(c);	deletes from a set
-COUNTER	1	src/engine_streams.h	inline thread_local size_t engine_stream_names_depth = 0;	a depth: back to its value when the scope ends
-COUNTER	1	src/engine_streams.h	inline thread_local size_t tau_constant_body_depth = 0;	a depth: back to its value when the scope ends
 CLOCK	1	src/global_limits.h	-	the limits the user sets
 HASH	1	src/heuristics/syntactic_path_simplification.tmpl.h	for (const auto& [t, r] : ranges) if (on(list, t)) add_range(t, r);	what is collected is sorted after the walk
 ADDR	1	src/interpreter.h	for (D* d : objects()) f(*d);	each interpreter is treated alone
@@ -71,7 +68,6 @@ COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_labels_read = 0, data_gam
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/ltl_aba_synthesis.tmpl.h	inline thread_local size_t ltl_strategy_export_depth = 0;	a depth: back to its value when the scope ends
-COUNTER	1	src/ltl_self_check.h	static thread_local int d = 0;	a depth: back to its value when the scope ends
 RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed
 HASH	1	src/ltl_strategy_minimize.cpp	groups[s].push_back({ dst, { ids.begin(), ids.end() } });	the ids are sorted
 CLOCK	1	src/main.cpp	-	a limit the user sets, and times in a report

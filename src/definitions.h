@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "io_context.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang {
 
@@ -353,11 +354,9 @@ struct definitions {
 	/// text calls as read beside its own, including inside a quotation.
 	using reader = std::function<idni::diagnostics::result<htrefs>(tref)>;
 	inline static thread_local const reader* read_with = nullptr;
-	struct reading_scope {
-		const reader* saved;
+	struct reading_scope : scoped_value<const reader*> {
 		explicit reading_scope(const reader* read)
-			: saved(std::exchange(read_with, read)) {}
-		~reading_scope() { read_with = saved; }
+			: scoped_value<const reader*>(read_with, read) {}
 	};
 
 	/**

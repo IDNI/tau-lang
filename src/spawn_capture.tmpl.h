@@ -145,12 +145,8 @@ inline bool worked_meanwhile(const spawn_options& opts,
 	const std::function<bool()>& ended)
 {
 	if (opts.meanwhile) return opts.meanwhile(ended);
-	struct unset {
-		const std::function<bool(const std::function<bool()>&)>* work
-			= std::exchange(work_beside_tools, nullptr);
-		~unset() { work_beside_tools = work; }
-	} beside;
-	return beside.work && (*beside.work)(ended);
+	const scoped_value beside{ work_beside_tools, nullptr };
+	return beside.outer && (*beside.outer)(ended);
 }
 
 // ── spawn_capture ────────────────────────────────────────────────────────

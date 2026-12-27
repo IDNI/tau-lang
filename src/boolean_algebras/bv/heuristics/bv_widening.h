@@ -53,6 +53,7 @@
 #include <cstddef>
 #include <utility>
 
+#include "scoped_value.h"
 #include "tau_tree.h"
 #include "ba_types.h"
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
@@ -94,27 +95,15 @@ inline size_t bv_widening_pass_depth = 0;
 /// @brief Marks the scope of one widening pass, in which the folds held by
 /// `bv_widening_holds_folds` fire again.
 struct bv_widening_pass_scope {
-	/// Enter the pass.
-	bv_widening_pass_scope() { ++bv_widening_pass_depth; }
-	/// Leave the pass.
-	~bv_widening_pass_scope() { --bv_widening_pass_depth; }
-	bv_widening_pass_scope(const bv_widening_pass_scope&) = delete;
-	bv_widening_pass_scope& operator=(const bv_widening_pass_scope&) = delete;
+	const scoped_value<size_t> depth{ bv_widening_pass_depth,
+		bv_widening_pass_depth + 1 };
 };
 
 /// @brief Sets the widening passes under way aside while a formula is
 /// computed that is not part of the one they rebuild: it is widened by a pass
 /// of its own. They go on when the scope ends.
 struct bv_outside_widening_pass_scope {
-	/// The passes under way.
-	const size_t passes = std::exchange(bv_widening_pass_depth, 0);
-	bv_outside_widening_pass_scope() = default;
-	/// Return into the passes.
-	~bv_outside_widening_pass_scope() { bv_widening_pass_depth = passes; }
-	bv_outside_widening_pass_scope(
-		const bv_outside_widening_pass_scope&) = delete;
-	bv_outside_widening_pass_scope& operator=(
-		const bv_outside_widening_pass_scope&) = delete;
+	const scoped_value<size_t> passes{ bv_widening_pass_depth, 0 };
 };
 
 /**

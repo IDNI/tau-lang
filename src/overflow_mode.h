@@ -22,6 +22,8 @@
 #ifndef __IDNI__TAU__OVERFLOW_MODE_H__
 #define __IDNI__TAU__OVERFLOW_MODE_H__
 
+#include "scoped_value.h"
+
 namespace idni::tau_lang {
 
 /// With no directive, arithmetic wraps (`overflow on`), so that existing
@@ -38,12 +40,9 @@ inline constexpr bool overflow_on_by_default = true;
 inline bool arith_overflow_off = !overflow_on_by_default;
 
 /// Sets the mode for its lifetime and restores the previous one after.
-struct overflow_mode_scope {
-	bool saved = arith_overflow_off;
-	explicit overflow_mode_scope(bool off) { arith_overflow_off = off; }
-	~overflow_mode_scope() { arith_overflow_off = saved; }
-	overflow_mode_scope(const overflow_mode_scope&) = delete;
-	overflow_mode_scope& operator=(const overflow_mode_scope&) = delete;
+struct overflow_mode_scope : scoped_value<bool> {
+	explicit overflow_mode_scope(bool off)
+		: scoped_value(arith_overflow_off, off) {}
 };
 
 } // namespace idni::tau_lang

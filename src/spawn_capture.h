@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "scoped_value.h"
 #include "tau_diagnostics.h"
 
 namespace idni::tau_lang {
@@ -63,16 +64,10 @@ inline thread_local const std::function<bool(const std::function<bool()>&)>*
 	work_beside_tools = nullptr;
 
 /// Sets work_beside_tools for its lifetime.
-struct work_beside_tools_scope {
-	const std::function<bool(const std::function<bool()>&)>* outer
-		= work_beside_tools;
+struct work_beside_tools_scope : scoped_value<decltype(work_beside_tools)> {
 	explicit work_beside_tools_scope(
-		const std::function<bool(const std::function<bool()>&)>& work) {
-			work_beside_tools = &work; }
-	~work_beside_tools_scope() { work_beside_tools = outer; }
-	work_beside_tools_scope(const work_beside_tools_scope&) = delete;
-	work_beside_tools_scope& operator=(const work_beside_tools_scope&)
-		= delete;
+		const std::function<bool(const std::function<bool()>&)>& work)
+		: scoped_value(work_beside_tools, &work) {}
 };
 
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the

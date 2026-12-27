@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "global_limits.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang {
 
@@ -208,11 +209,7 @@ std::invoke_result_t<F> within_reading_deadline(
 {
 	stopped = limit_kind::none;
 	if (!deadline && !limits().depth) {
-		struct reading {
-			reading() { reading_line = true; }
-			~reading() { reading_line = false; }
-		};
-		try { reading here; return f(); }
+		try { const scoped_value here{ reading_line, true }; return f(); }
 		catch (const limit_reached& e) { stopped = e.kind; }
 		catch (const std::bad_alloc&) { stopped = limit_kind::memory; }
 		catch (...) {

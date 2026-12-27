@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "declared_names.h"
+#include "scoped_value.h"
 #include "tau_brace_body.h"
 
 namespace idni::tau_lang {
@@ -600,16 +601,11 @@ inline thread_local const typed_text* typed_text_now = nullptr;
 
 /// Sets typed_text_now while alive.
 struct typed_text_scope {
+	const typed_text given;
+	const scoped_value<const typed_text*> now{ typed_text_now, &given };
 	explicit typed_text_scope(std::string_view text,
 		bool (*is_stream)(const std::string&) = nullptr)
-		: given{ text, is_stream }, outer(typed_text_now)
-	{ typed_text_now = &given; }
-	~typed_text_scope() { typed_text_now = outer; }
-	typed_text_scope(const typed_text_scope&) = delete;
-	typed_text_scope& operator=(const typed_text_scope&) = delete;
-private:
-	const typed_text given;
-	const typed_text* outer;
+		: given{ text, is_stream } {}
 };
 
 /// The first comparison of t with a whole number without a type in @p text that

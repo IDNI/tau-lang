@@ -22,6 +22,7 @@
 
 #include "engine_streams.h"
 #include "global_limits.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang {
 
@@ -509,17 +510,11 @@ tref first_violated_clause(tref spec, const trace<node>& tr,
  * The verdicts asked inside a check are not checked.
  */
 class self_check_scope {
-	static int& depth() {
-		static thread_local int d = 0;
-		return d;
-	}
+	static inline thread_local bool under_way = false;
+	const scoped_value<bool> on{ under_way, true };
 public:
-	self_check_scope() { ++depth(); }
-	~self_check_scope() { --depth(); }
-	self_check_scope(const self_check_scope&) = delete;
-	self_check_scope& operator=(const self_check_scope&) = delete;
 	/// Whether a check is under way.
-	static bool running() { return depth() != 0; }
+	static bool running() { return under_way; }
 };
 
 /**
@@ -688,10 +683,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			&& realizability_has_game_operators<node>(keep_target->get())
 				? ltl_output_groups<node>(keep_target->get()) : trefs{};
 		if (parts.size() < 2) return ended();
-		struct parts_scope {
-			parts_scope() { checking_parts = true; }
-			~parts_scope() { checking_parts = false; }
-		} by_parts;
+		const scoped_value by_parts{ checking_parts, true };
 		std::vector<htref> keep_parts;
 		for (tref part : parts) keep_parts.push_back(tau::geth(part));
 		for (const htref& part : keep_parts) {
@@ -717,13 +709,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	auto& i = interp.value();
 	// the caller holds its trees as trefs, which a sweep would free, for this
 	// check only: the factor is a session setting shared by every interpreter
-	struct growth_factor_scope {
-		double saved = interpreter<node>::gc_growth_factor;
-		~growth_factor_scope() {
-			interpreter<node>::gc_growth_factor = saved;
-		}
-	} keep_growth_factor;
-	i.gc_growth_factor = 0.0;
+	const scoped_value growth_factor{ interpreter<node>::gc_growth_factor, 0.0 };
 	// nor the sweep a store near the memory limit forces: the store only
 	// grows while the check runs, and the memory limit, under which it
 	// counts, stops the command

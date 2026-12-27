@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "scoped_value.h"
 #include "union_find.h"
 #include "value_parameters.h"
 #include "backends/bdds/boolean_expr.h"
@@ -403,16 +404,9 @@ inline thread_local bool zero_test_literal = false;
 // values of type tau float. A specification is anchored at step 0, and
 // the operands of `A ||| B` are refused such a read before they become
 // constants (desugar_semantic_operators).
-struct floating_literals_scope {
-	bool saved;
-	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
-		zero_test_literal, on)) {}
-	~floating_literals_scope() {
-		zero_test_literal = saved;
-	}
-	floating_literals_scope(const floating_literals_scope&) = delete;
-	floating_literals_scope& operator=(
-		const floating_literals_scope&) = delete;
+struct floating_literals_scope : scoped_value<bool> {
+	explicit floating_literals_scope(bool on = true)
+		: scoped_value(zero_test_literal, on) {}
 };
 
 // The verdicts of compiled formulas that a decision of a set of programs may
@@ -430,14 +424,9 @@ struct set_verdict_memo {
 inline thread_local const set_verdict_memo* set_verdicts = nullptr;
 
 // The extent of a decision with the memo @p memo, null for none.
-struct set_verdict_memo_scope {
-	const set_verdict_memo* saved;
+struct set_verdict_memo_scope : scoped_value<const set_verdict_memo*> {
 	explicit set_verdict_memo_scope(const set_verdict_memo* memo)
-		: saved(std::exchange(set_verdicts, memo)) {}
-	~set_verdict_memo_scope() { set_verdicts = saved; }
-	set_verdict_memo_scope(const set_verdict_memo_scope&) = delete;
-	set_verdict_memo_scope& operator=(
-		const set_verdict_memo_scope&) = delete;
+		: scoped_value(set_verdicts, memo) {}
 };
 
 // Debug counter: the parts of set expressions whose compiled formula was

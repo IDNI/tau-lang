@@ -14,6 +14,7 @@
 #define __IDNI__TAU__ROUNDING_MODE_H__
 
 #include "floating_point/float_core.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang {
 
@@ -24,12 +25,9 @@ namespace idni::tau_lang {
 inline float_core::rounding rounding_mode = float_core::rounding::even;
 
 /// Sets the mode for its lifetime and restores the previous one after.
-struct rounding_mode_scope {
-	float_core::rounding saved = rounding_mode;
-	explicit rounding_mode_scope(float_core::rounding m) { rounding_mode = m; }
-	~rounding_mode_scope() { rounding_mode = saved; }
-	rounding_mode_scope(const rounding_mode_scope&) = delete;
-	rounding_mode_scope& operator=(const rounding_mode_scope&) = delete;
+struct rounding_mode_scope : scoped_value<float_core::rounding> {
+	explicit rounding_mode_scope(float_core::rounding m)
+		: scoped_value(rounding_mode, m) {}
 };
 
 /// How the mode @p m is written after `rounding`.
