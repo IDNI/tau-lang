@@ -319,7 +319,29 @@ function(selftest_case expected right output)
 	endif()
 endfunction()
 
+# A corpus with the one question <block> is refused with <expected>, before any
+# program is started.
+function(selftest_refused expected block)
+	set(_corpus "${CMAKE_CURRENT_BINARY_DIR}/refused_question.txt")
+	file(WRITE "${_corpus}" "refused_question\n${block}")
+	execute_process(COMMAND "${CMAKE_COMMAND}" "-DTAU=${CMAKE_COMMAND}"
+			"-DCORPUS=${_corpus}" -P "${CMAKE_CURRENT_LIST_FILE}"
+		OUTPUT_QUIET ERROR_VARIABLE _said RESULT_VARIABLE _status)
+	file(REMOVE_RECURSE "${_corpus}"
+		"${CMAKE_CURRENT_BINARY_DIR}/regression-refused_question")
+	string(REGEX REPLACE "[ \n]+" " " _said "${_said}")
+	string(FIND "${_said}" "refused_question: ${expected}" _at)
+	if(_status EQUAL 0 OR _at EQUAL -1)
+		message(FATAL_ERROR "`${block}` is not refused with `${expected}`: ${_said}")
+	endif()
+endfunction()
+
 if(SELFTEST)
+	set(_silent "nothing says what has to be printed")
+	selftest_refused("${_silent}" "\t> sat x = 0\n")
+	selftest_refused("${_silent}" "\tright no F\n\t> sat x = 0\n")
+	selftest_refused("${_silent}" "\tT\n\t> sat x = 0\n")
+	selftest_refused("cannot read `\to1 1 0`" "\tright T\n\to1 1 0\n\t> sat x = 0\n")
 	selftest_case("right" "T" "%1: T")
 	selftest_case("right" "F" "%1: T\n%2: F")
 	selftest_case("the answer is F" "T" "%1: T\n%2: F")
