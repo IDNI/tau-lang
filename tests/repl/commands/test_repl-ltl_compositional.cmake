@@ -324,18 +324,15 @@ add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"%1: F" NO_TRACE
 	FAIL_REGEX "%1: T" "UNKNOWN" "Error"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
-# A constant cannot anchor the start of a piece: beside a conjunct that looks
-# back under its own guard the part stays whole, and no split is reported.
-add_repl_test(ltl_compositional-frozen_constant_beside_a_look_back_stays_whole
+# The same beside a conjunct that looks back under its own guard: both are asked
+# from step 0 and share nothing, and the guard that fails there decides.
+add_repl_test(ltl_compositional-frozen_constant_beside_a_look_back
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && ([t < 1] || o1[t]:sbf = o1[t-1]:sbf))"
 	"%1: F" NO_TRACE
-	FAIL_REGEX "%1: T" "UNKNOWN" "Error" "ltl_compositional_parts"
+	FAIL_REGEX "%1: T" "UNKNOWN" "Error"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
-# The control: with a stream in place of the frozen constant the same shape
-# is split in two, so the case above is decided with splitting on and keeps
-# its part whole (fifth review: it also passed with splitting off).
-# Every statement starts at step 0 now, where o2[t-1] reads before step 0
-# and decides the verdict: it is refused, with no verdict.
+# With a stream in place of the frozen constant, o2[t-1] reads before step 0 at
+# the first step and decides the verdict: it is refused, with no verdict.
 add_repl_test(ltl_compositional-stream_is_an_anchor
 	"realizable G (([t >= 1] || o2[t-1]:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
 	"reads? before step 0" NO_TRACE

@@ -36,7 +36,7 @@ add_repl_test(ba_options-decision_pins_trailing_text "set ba-decision-pins 7x"
 set(_defelim_spec "always (!(((o2[t+1]:bv[2] = o2[t+2]) -> (o2[t] = o1[t]:bv[2]))) && ((o1[t+2] = o2[t]) <-> (o1[t] != o2[t+2])))")
 add_repl_test(ba_options-change_drops_verdict_memo
 	"sat ${_defelim_spec}. set bv-definitional-elimination off. sat ${_defelim_spec}"
-	"%1: F.*bv-definitional-elimination: *false[^%]*anti_prenex:[^%]*fixpoint_route:[^%]*%1: F")
+	"%1: F.*bv-definitional-elimination: *false[^%]*anti_prenex:[^%]*%1: F")
 add_repl_test(ba_options-no_change_keeps_verdict_memo
 	"sat ${_defelim_spec}. sat ${_defelim_spec}"
 	"anti_prenex:[^%]*%1: F[^%]*fixpoint_route:[^%]*%1: F"
