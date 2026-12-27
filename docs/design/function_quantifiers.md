@@ -203,6 +203,12 @@ in each round: adding one goes round through all tuples, and the least functions
 a round for each. So a few rounds of least functions are tried first, then the
 implications, then the least functions to their end.
 
+Where an equation is a sum of values in the Boolean ring, `f(x ^ y) ^ f(x) ^ f(y) = 0`,
+each point of x and y says that a sum of coefficients is 0, and Gauss' elimination
+decides these. What is free stands in the sums as a factor, so an equation gives a coefficient
+only for the part where its factor holds. The points are gone through one by one, up to
+2^20 of them, and this way is tried last.
+
 This is right in every algebra, with one inequation beside the equations; with two the rules
 below take the block, but over one bit, where an inequation is an equation. A constant is a variable here: none is compared with another one, and
 the answer is a term over them. The diagrams have a limit of nodes. Nothing that was computed

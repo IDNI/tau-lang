@@ -2037,8 +2037,8 @@ TEST_SUITE("second order") {
 	TEST_CASE("values that follow from each other") {
 		// Clauses over values at arguments that differ, with a free element: Horn, the
 		// same with some functions read as their complements, two values at a time, any
-		// terms of three values, and Horn clauses beside one inequation.
-		for (int kind = 0; kind < 5; ++kind) {
+		// terms of three values, Horn clauses beside one inequation, and sums of values.
+		for (int kind = 0; kind < 6; ++kind) {
 			elimination_options o = only(false, false, false, false, false, false);
 			o.closure = true;
 			const tally t = run(500, 25 + static_cast<uint32_t>(kind), o,
@@ -2069,7 +2069,8 @@ TEST_SUITE("second order") {
 				for (int j = 0; j < n; ++j) {
 					const size_t f = r.chance(50) ? 0 : fs.size() - 1;
 					const tid y = value(f, in, 1);
-					no = kind != 3 ? g.conj(no, g.lit(y, kind == 2 ? r.chance(50)
+					no = kind == 5 ? g.xr(no, r.chance(30) ? g.conj(r.leaf(in), y) : y)
+						: kind != 3 ? g.conj(no, g.lit(y, kind == 2 ? r.chance(50)
 							: (j != head) != turned[f]))
 						: r.chance(50) ? g.xr(no, y) : g.conj(no, g.lit(y, r.chance(50)));
 				}
@@ -2191,6 +2192,46 @@ TEST_SUITE("second order") {
 			{ "never at x and x'", g.conj(is(none, true), apart), true },
 			{ "at just one of x and x'",
 				g.conj({ is(none, true), is(all, true), apart, cover }), false } };
+			for (const known& q : questions) {
+				INFO(q.what, ", ", k, " arguments, W=", w);
+				elimination_options o = only(false, false, false, false, false, false);
+				o.closure = true;
+				eliminator e(g, o);
+				CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
+				CHECK(e.st.closure == 1);
+			}
+		}
+	}
+	TEST_CASE("sums of values") {
+		// f(x ^ y) = f(x) ^ f(y): f is x1, or any sum of arguments, and no other function
+		for (unsigned k : { 3u, 6u }) for (unsigned w : { 1u, 2u }) {
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", k);
+			std::vector<vid> V;
+			std::vector<tid> x, y, both;
+			for (unsigned i = 0; i < k; ++i) for (auto* t : { &x, &y }) {
+				V.push_back(g.new_var("x"));
+				t->push_back(g.var(V.back()));
+			}
+			for (unsigned i = 0; i < k; ++i) both.push_back(g.xr(x[i], y[i]));
+			const std::vector<tid> none(k, g.zero()), all(k, g.one());
+			std::vector<tid> first = none, others = all;
+			first.front() = g.one();
+			others.front() = g.zero();
+			auto at = [&](const std::vector<tid>& t) { return g.app(f, t); };
+			auto is = [&](const std::vector<tid>& t, bool b) {
+				return g.eq0(g.lit(at(t), !b)); };
+			const tid sum = g.xr(at(both), g.xr(at(x), at(y)));
+			const fid additive = g.all(V, g.eq0(sum)), odd = g.all(V, g.eq0(g.neg(sum)));
+			struct known { const char* what; fid phi; bool truth; };
+			const std::vector<known> questions{
+			{ "f = x1", g.conj(additive, is(first, true)), true },
+			{ "f(0) = f(0) ^ f(0)", g.conj(additive, is(none, true)), false },
+			{ "1 ^ 1 is not 1", g.conj({ additive, is(first, true), is(others, true),
+				is(all, true) }), false },
+			{ "f = x1'", g.conj(odd, is(first, false)), true },
+			{ "f(0) = 1 where each sum is 1", g.conj(odd, is(none, false)), false } };
 			for (const known& q : questions) {
 				INFO(q.what, ", ", k, " arguments, W=", w);
 				elimination_options o = only(false, false, false, false, false, false);

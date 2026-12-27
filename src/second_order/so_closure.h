@@ -43,6 +43,11 @@
  * implied by it (Aspvall, Plass, Tarjan 1979). Squaring the implications doubles the
  * length of the chains, so this is tried before the least functions take long.
  *
+ * SUMS OF VALUES, without Q. Where E is c_0 + c_1 & y_1 + .. + c_n & y_n in the Boolean
+ * ring, each point of V says that such a sum of coefficients of the functions is 0.
+ * Gauss' elimination puts a coefficient c & y in for others where c holds; there are
+ * functions iff it never comes to c_0 = 0 with c_0 other than 0.
+ *
  * WHAT ELSE IS FREE stays in the diagrams, constants too: none is asked whether it
  * is 0. Which of the methods fits is seen for each value of it.
  */
@@ -119,6 +124,8 @@ private:
 
 	/// Steps of the least functions before two values at a time are tried.
 	static constexpr size_t first_rounds = 64;
+	/// Points that the elimination goes through; more are left to the other rules.
+	static constexpr size_t most_points = size_t(1) << 20;
 
 	ir& g;
 	ops& op;
@@ -324,7 +331,8 @@ private:
 			if (full) return std::nullopt;
 			if (left == no) return bad;
 		}
-		return std::nullopt;
+		take(sums(es, left));
+		return full || left != no ? std::nullopt : std::optional<ref>(bad);
 	}
 
 	// --- least functions -------------------------------------------------------------
@@ -430,6 +438,126 @@ private:
 			to = longer;
 		}
 		return { no, no };
+	}
+
+	// --- sums of values ----------------------------------------------------------------
+
+	/// A sum in the Boolean ring: what each coefficient of the functions, by its number,
+	/// is met with. Number 0 is the constant 1.
+	using sum = std::map<size_t, ref>;
+	/// Where @p at holds, a coefficient is the sum @p is of others that are not known.
+	struct known_sum { ref at; sum is; };
+
+	ref plus(ref a, ref b) { return taken(d.apply(2, a, b)); }
+	void add(sum& to, size_t y, ref c) {
+		if (c == no) return;
+		const auto [it, fresh] = to.try_emplace(y, c);
+		if (!fresh && (it->second = plus(it->second, c)) == no) to.erase(it);
+	}
+	void add(sum& to, const sum& s, ref c) {
+		for (const auto& [y, k] : s) add(to, y, conj(k, c));
+	}
+	/// Takes `s = 0` into what is known, and gives where that is impossible.
+	ref learn(std::vector<known_sum>& known, const sum& s) {
+		sum open;
+		for (const auto& [y, c] : s) {
+			add(open, known[y].is, c);
+			add(open, y, conj(c, neg(known[y].at)));
+		}
+		while (!open.empty() && open.rbegin()->first != 0) {
+			const auto [y, c] = *open.rbegin();
+			open.erase(y);
+			sum is;
+			add(is, open, c);
+			for (known_sum& k : known) if (auto it = k.is.find(y); it != k.is.end()) {
+				const ref at = conj(it->second, c);
+				add(k.is, y, at);
+				add(k.is, is, at);
+			}
+			known[y].at = disj(known[y].at, c);
+			add(known[y].is, is, yes);
+			// open + c & open: what is left where c does not hold
+			add(open, is, yes);
+		}
+		return open.empty() ? no : open.begin()->second;
+	}
+	/// fn of the diagrams @p at, at each point of the levels from @p v on.
+	template <typename Fn>
+	void each_point(const std::vector<ref>& at, levels::const_iterator v,
+		levels::const_iterator end, Fn&& fn)
+	{
+		if (v == end) return fn(at);
+		const int level = *v++;
+		for (const bool bit : { false, true }) each_point(each(at, [&](ref x) {
+			const auto n = d.nodes[x];
+			return n.level < 0 || n.level > level ? x : n.level == level
+				? (bit ? n.hi : n.lo) : put(x, { { level, bit ? yes : no } });
+		}), v, end, fn);
+	}
+	/// The c_0 of e, the factor c_i of each value and the arguments of all of them; takes
+	/// out of @p left where e is no such sum.
+	std::vector<ref> as_sum(const equation& e, ref& left) {
+		std::map<int, ref> none;
+		for (const application& a : e.apps) none[a.level] = no;
+		std::vector<ref> out{ put(e.E, none) };
+		ref rest = plus(e.E, out[0]);
+		for (const application& a : e.apps) {
+			auto one = none;
+			one[a.level] = yes;
+			out.push_back(plus(put(e.E, one), out[0]));
+			rest = plus(rest, conj(out.back(), point(a.level)));
+		}
+		left = conj(left, says_no_more(e, rest));
+		for (const application& a : e.apps) out.insert(out.end(), a.at.begin(), a.at.end());
+		return out;
+	}
+	answer sums(const std::vector<const equation*>& es, ref left) {
+		size_t points = 0;
+		for (const equation* e : es) if (!e->inner.empty() || e->V.size() > 20
+			|| (points += size_t(1) << e->V.size()) > most_points) return { no, no };
+		std::vector<std::vector<ref>> read;
+		for (const equation* e : es) {
+			read.push_back(as_sum(*e, left));
+			if (left == no) return { no, no };
+		}
+
+		std::map<std::pair<size_t, std::vector<ref>>, size_t> number;
+		std::vector<known_sum> known{ { no, {} } };
+		// where & f(to) into s: f(to) is the sum of its coefficients, each with a factor
+		// that says that `to` is there
+		auto put_in = [&](auto& self, sum& s, size_t f, std::vector<ref> to, size_t l,
+			ref where) -> void
+		{
+			while (l < to.size() && (to[l] == no || to[l] == yes)) ++l;
+			if (where == no) return;
+			if (l == to.size()) {
+				const auto [it, fresh] = number.try_emplace({ f, to }, known.size());
+				if (fresh) known.push_back({ no, {} });
+				return add(s, it->second, where);
+			}
+			const ref x = to[l];
+			to[l] = no;
+			self(self, s, f, to, l + 1, conj(where, neg(x)));
+			to[l] = yes;
+			self(self, s, f, to, l + 1, conj(where, x));
+		};
+		ref bad = no;
+		for (size_t i = 0; i < es.size(); ++i) each_point(read[i], es[i]->V.begin(),
+			es[i]->V.end(), [&](const std::vector<ref>& at)
+		{
+			if (conj(left, neg(bad)) == no) return;
+			sum s;
+			add(s, 0, at[0]);
+			auto from = at.begin() + std::ssize(es[i]->apps) + 1;
+			for (size_t j = 0; j < es[i]->apps.size(); ++j) {
+				const application& a = es[i]->apps[j];
+				const auto to = from + std::ssize(a.at);
+				put_in(put_in, s, a.f, { from, to }, 0, at[j + 1]);
+				from = to;
+			}
+			bad = disj(bad, learn(known, s));
+		});
+		return { left, bad };
 	}
 };
 
