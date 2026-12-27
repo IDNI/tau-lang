@@ -841,6 +841,25 @@ sides_entry_and_a_command_with_its_own_definition
 	> q(1:sbf) &&& T
 	> realizable %1
 
+# The same two sets once as specifications and once as a term.
+entry_of_two_specifications_is_a_specification
+	right T
+	> G (o1[t]:sbf = 0) &&& G (o2[t]:sbf = 0)
+	> realizable %1
+
+entry_of_two_values_is_a_value
+	right refused
+	right text needs a formula
+	> { G (o1[t]:sbf = 0) }:tau & { G (o2[t]:sbf = 0) }:tau
+	> realizable %1
+
+# The normal form of the entry comes from it.
+entry_made_of_a_specification_is_a_specification
+	right F
+	> G (o1[t]:sbf = 0) &&& G (o1[t]:sbf = 1)
+	> n %1
+	> realizable %
+
 sides_one_line_session_definition_and_own_definition
 	right text %1.*%2: T
 	> q(x:sbf) := x = 0
