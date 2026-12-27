@@ -1606,7 +1606,7 @@ static std::set<int_t> fixed_literal_steps(tref c) {
 }
 
 // Whether @p c reads no stream, no variable, no time and no temporal
-// operator: a comparison of constants only, as `{ o1[t] = 0 }:tau = 0`,
+// operator: a comparison of constants only, as `{ G o1[t] = 0 }:tau = 0`,
 // whose streams are the constant's own. It has one value at every step,
 // as a literal at fixed steps has on the whole trace.
 template <NodeType node>

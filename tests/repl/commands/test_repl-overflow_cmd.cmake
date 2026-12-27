@@ -1709,13 +1709,13 @@ add_repl_test(overflow_cmd-fraction_beside_a_sum
 	"%1: T[\r\n].*%2: F[\r\n]"
 	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
 add_repl_test(overflow_cmd-fraction_in_a_definition_and_a_value
-	"overflow off. f(x:qlt) := x < {1/2}. n f({1/4}). n f({3/4}). sat { o1[t]:qlt < {1/2} } != 0"
+	"overflow off. f(x:qlt) := x < {1/2}. n f({1/4}). n f({3/4}). sat { always o1[t]:qlt < {1/2} } != 0"
 	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
 	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
 # ... nor under `overflow on`, inside a value of type tau: "The type :tau has no
 # arithmetic operations"
 add_repl_test(overflow_cmd-fraction_in_a_value_under_on
-	"sat { o1[t]:qlt < {1/2} } != 0. sat { ex x x:qlt < {2/3} } != 0. sat { o1[t]:qlt < {1/2} && o1[t] > {2/3} } != 0"
+	"sat { always o1[t]:qlt < {1/2} } != 0. sat { ex x x:qlt < {2/3} } != 0. sat { always (o1[t]:qlt < {1/2} && o1[t] > {2/3}) } != 0"
 	"%[0-9]: T[\r\n].*%[0-9]: T[\r\n].*%[0-9]: F[\r\n]"
 	FAIL_REGEX "no arithmetic|Error" REQUIRES bv qlt)
 # ... but a number beside an uninterpreted constant takes part: the constant

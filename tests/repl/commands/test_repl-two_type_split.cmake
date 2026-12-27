@@ -253,11 +253,11 @@ two_type_verdict(copier_outside_zero_output
 # the negation `sometimes i1 != 0` is unrealizable too).
 two_type_verdict(complement_of_an_input_value_is_not_zero
 	"sat { always i1[t]:sbf = 0 }' != 0" 1 T)
-# A conjunct with no temporal operator is its `always`: the program that
+# The program that
 # copies at step 0 and then outputs 0 is outside the copier and reaches
 # o1 = i1 on every input.
 set(_tts_complement_bare
-	"{ o1[t]:sbf = i1[t]:sbf }' & { sometimes o1[t]:sbf = i1[t]:sbf }")
+	"{ always o1[t]:sbf = i1[t]:sbf }' & { sometimes o1[t]:sbf = i1[t]:sbf }")
 two_type_verdict(complemented_bare_value_meets_sometimes
 	"sat ${_tts_complement_bare} != 0" 1 T)
 

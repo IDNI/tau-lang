@@ -41,7 +41,7 @@ read_ahead_start_test(sometimes_takes_no_witness_before_its_start
 	F T)
 # A formula without a temporal operator is one invariant from step 0.
 read_ahead_start_test(invariant_beside_fixed_read
-	"sat {o2[t+1] = 1 && o2[0] = 0}:tau != 0" T F)
+	"sat {always (o2[t+1] = 1 && o2[0] = 0)}:tau != 0" T F)
 # An until, a weak until and a release that read ahead: nothing is asked of
 # o3[0], which each formula fixes to the value the statement does not ask.
 read_ahead_start_test(delayed_until

@@ -2375,8 +2375,8 @@ TEST_SUITE("fuse_constants") {
 
 	// The hooks keep `{c}:tau'` as written, so only the push complements it.
 	TEST_CASE("the complement of a tau constant is pushed into it") {
-		tref c = parse_bf_or_fail("{o5[t] = 0.}:tau");
-		tref t = parse_bf_or_fail("{o5[t] = 0.}:tau'");
+		tref c = parse_bf_or_fail("{always o5[t] = 0.}:tau");
+		tref t = parse_bf_or_fail("{always o5[t] = 0.}:tau'");
 		REQUIRE( tau::get(t).child_is(tau::bf_neg) );
 		const tau& k = tau::get(c)[0];
 		REQUIRE( k.is(tau::ba_constant) );

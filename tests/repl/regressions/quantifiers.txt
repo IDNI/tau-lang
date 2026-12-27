@@ -21,7 +21,7 @@ join_of_a_meet_with_a_sum
 # v = 1 leaves the value itself, which has nothing outside itself.
 value_that_lies_below_itself
 	right T
-	> valid ex v { o1[t]o2[t] = 0 }:tau ({ o1[t]o2[t] = 0 }:tau v)' = 0
+	> valid ex v { always o1[t]o2[t] = 0 }:tau ({ always o1[t]o2[t] = 0 }:tau v)' = 0
 
 # The product at step 0 is 0 or it is not, and at step 1 both can be 0.
 quantifiers_over_the_values_of_streams

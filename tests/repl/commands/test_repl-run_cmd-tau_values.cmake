@@ -26,20 +26,20 @@ add_multiline_repl_test(run_cmd-tau_value_between_0_and_1_after_realizable
 	FAIL_REGEX "<:split|o__split[02-9]|rror" REQUIRES ltlsynt)
 
 # A union containing c keeps that symbol in the output.
-set(_tau_reads_c "{ o1[t]:bv[1] = <:c>:bv[1] }:tau")
+set(_tau_reads_c "{ always o1[t]:bv[1] = <:c>:bv[1] }:tau")
 set(_tau_no_value "No Boolean algebra element|program-set literal|rror")
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant
-	"run 2 steps o5[0]:tau = (${_tau_reads_c} | { o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1"
+	"run 2 steps o5[0]:tau = (${_tau_reads_c} | { always o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1"
 	"o5\\[0\\] := [^\r\n]*<:c>[^\r\n]*[\r\n].*o5\\[1\\] := "
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant_at_every_step
-	"run 2 steps (always o5[t]:tau = (${_tau_reads_c} | { o1[t]:bv[1] = 0 }:tau)) && <:c>:bv[1] = 1"
+	"run 2 steps (always o5[t]:tau = (${_tau_reads_c} | { always o1[t]:bv[1] = 0 }:tau)) && <:c>:bv[1] = 1"
 	"o5\\[0\\] := [^\r\n]*<:c>[^\r\n]*[\r\n].*o5\\[1\\] := "
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 # As an update it is in force from step 1 on: o1 is 1 or 2 there, of the four
 # values of its type, and the side with the first of them is played.
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant_as_an_update
-	"run 2 steps u[0] = ({ o1[t]:bv[2] = <:c>:bv[2] }:tau | { o1[t]:bv[2] = {2} }:tau) && <:c>:bv[2] = {1}"
+	"run 2 steps u[0] = ({ always o1[t]:bv[2] = <:c>:bv[2] }:tau | { always o1[t]:bv[2] = {2} }:tau) && <:c>:bv[2] = {1}"
 	"o1\\[1\\] := { 1 }[\r\n]"
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 add_repl_test(run_cmd-tau_complement_with_a_chosen_constant_as_an_update

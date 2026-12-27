@@ -268,7 +268,7 @@ add_raw_repl_test(cli-highlighting_stays_out_of_output_files
 # A tau value is one row of an output file, whatever the console indents:
 # a reader of the file takes each line for one value.
 add_raw_repl_test(cli-indenting_stays_out_of_output_files
-	"printf 'o1 : tau := out file(\"cli_ind_out.txt\").\\nalways o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau.\\n' > cli_ind.tau && ${TAU_RUN} --indenting true cli_ind.tau -q < /dev/null > /dev/null 2>&1; echo rows=$(wc -l < cli_ind_out.txt); rm -f cli_ind_out.txt cli_ind.tau"
+	"printf 'o1 : tau := out file(\"cli_ind_out.txt\").\\nalways o1[t] = { always (o2[t] = 0 && o3[t] = 0) }:tau.\\n' > cli_ind.tau && ${TAU_RUN} --indenting true cli_ind.tau -q < /dev/null > /dev/null 2>&1; echo rows=$(wc -l < cli_ind_out.txt); rm -f cli_ind_out.txt cli_ind.tau"
 	"rows= *1[^0-9]" REQUIRES hostfs)
 
 # A run that cannot start leaves its output file as it was, and the one file
@@ -815,7 +815,7 @@ add_raw_repl_test(cli-evaluate_empty_is_no_repl
 	"exit=0 out=\\[\\]" NO_FAIL_REGEX)
 # The console keeps the indentation it was asked for.
 add_repl_test(cli-indenting_shows_on_the_console
-	"run 1 step G (o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau)"
+	"run 1 step G (o1[t] = { always (o2[t] = 0 && o3[t] = 0) }:tau)"
 	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)
 
 # A retired option is named after the list, without a description of what it

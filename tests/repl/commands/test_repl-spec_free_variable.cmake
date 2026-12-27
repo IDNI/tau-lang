@@ -76,7 +76,7 @@ add_repl_test(spec_free_variable-realizable_unused_argument
 	FAIL_REGEX "%[0-9]+: [TF]|k is a free|${_tau_spec_fv_crash}")
 # A tau constant is a specification: its free variables are named.
 add_repl_test(spec_free_variable-nested_tau_constant
-	"realizable G (o1[t]:tau = { o2[t]:sbf = x:sbf }:tau)"
+	"realizable G (o1[t]:tau = { always o2[t]:sbf = x:sbf }:tau)"
 	"a Tau formula constant must be closed: ${_tau_spec_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # A member of a tuple constant is no free variable; a tuple variable is one,

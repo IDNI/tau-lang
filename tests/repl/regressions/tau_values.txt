@@ -1491,3 +1491,60 @@ history_entry_that_is_a_set_of_programs_beside_a_rule_that_none_meets_is_unsatis
 	right F
 	> (o1[0]:sbf = 0) &&& (G o2[t]:sbf = 0)
 	> sat %1 &&& (o1[0]:sbf = 1)
+	right text != 0
+	> { G o1[t]:sbf = 0 }:tau
+	> run 1 step %1
+
+# t stands under no temporal operator, as in `sat o1[t]:sbf = 0`.
+value_with_a_free_time
+	right refused
+	right text temporal operator
+	> sat { o1[t]:sbf = 0 }:tau != 0
+
+value_with_a_free_time_beside_a_statement
+	right refused
+	> sat { o1[t]:sbf = 0 && (sometimes o2[t]:sbf = 1) }:tau != 0
+
+value_with_a_free_time_in_a_value
+	right refused
+	> sat { G o1[t]:tau = { o2[t]:sbf = 0 }:tau }:tau != 0
+
+value_with_a_free_time_typed_by_its_stream
+	right refused
+	> sat G o1[t]:tau = { o2[t]:sbf = 0 }
+
+update_with_a_free_time
+	right refused
+	> run 2 steps G u[t] = { o1[t]:sbf = 0 }:tau
+
+value_with_a_free_time_in_a_definition
+	right refused
+	> p() := o2[0]:tau = { o7[t]:sbf = 0 }:tau
+	> sat p()
+
+# No t is left free: a fixed step, a call under G, no stream at all.
+values_that_need_no_temporal_operator
+	right text %2: T
+	right text %3: T
+	right text %4: T
+	> q(x:sbf) := o1[t]:sbf = x
+	> sat { o1[0]:sbf = 0 }:tau != 0
+	> sat { G q(0) }:tau != 0
+	> sat { T }:tau = 1
+
+# A program that ever plays o1[0] = 1 leaves the first value when a later input
+# is 1. Some runs of the first value are no runs of the second.
+equal_values_whose_runs_differ
+	right T
+	> valid { o1[0]:bv[1] = 0 || (o1[0]:bv[1] = 1 && (G i1[t]:bv[1] = 0)) }:tau = { o1[0]:bv[1] = 0 }:tau
+
+# The input of step 0 is known when o1[0] is played.
+different_values_told_apart_by_the_first_input
+	right F
+	> valid { o1[0]:bv[1] = 0 || (o1[0]:bv[1] = 1 && i1[0]:bv[1] = 0) }:tau = { o1[0]:bv[1] = 0 }:tau
+
+# Every program is in the first value. No program keeps away from the second on
+# every input, and yet one that always plays 1 is outside it.
+not_below_a_value_that_no_program_always_avoids
+	right F
+	> valid { T }:tau <= { G (i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) }:tau

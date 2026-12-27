@@ -49,7 +49,7 @@ add_multiline_repl_test(run_cmd-quoted_update_reads_input_before_its_step
 # every update was dropped and o2 stayed 0. A disjunct satisfiable alone
 # decides it without the game, so the run is the same with and without
 # Spot.
-set(_quoted_update_spec "G( o1[t]:tau = this[t]:tau && o2[t]:bv[1] = 0 && u[t] = { o2[t]:bv[1] = 1 && u[t] = o1[-1]:tau }:tau )")
+set(_quoted_update_spec "G( o1[t]:tau = this[t]:tau && o2[t]:bv[1] = 0 && u[t] = { always (o2[t]:bv[1] = 1 && u[t] = o1[-1]:tau) }:tau )")
 set(_quoted_update_outputs "o2\\[0\\] := 0[\r\n].*o2\\[1\\] := 1[\r\n].*o2\\[2\\] := 0[\r\n]")
 set(_quoted_update_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|no update was performed")
 add_repl_test(run_cmd-quoted_update_of_the_running_spec

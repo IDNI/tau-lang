@@ -359,11 +359,11 @@ add_repl_test(early_time-explicit_finite_constant_initializer
 	"always \\(o2\\[0\\] = \\{ 1 \\}:sbf && \\(?\\[t >= 1\\] && o1\\[t\\] = o1\\[t-1\\]\\)+ && F"
 	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
 add_repl_test(early_time-finite_constant_only_conjunct_verdict_today
-	"sat G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1*])"
+	"sat G ({ always o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1*])"
 	"%1: F[\r\n]" FLAGS --ltl-semantics finite NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-explicit_finite_constant_only_conjunct
-	"explicit G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
-	"always \\(\\{ o1\\[t\\] = 0 \\}:tau = 0 && \\(?\\[t >= 1\\] && o3\\[t\\] = o3\\[t-1\\]\\)"
+	"explicit G ({ always o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
+	"always \\(\\{ always o1\\[t\\] = 0 \\}:tau = 0 && \\(?\\[t >= 1\\] && o3\\[t\\] = o3\\[t-1\\]\\)"
 	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
 
 # fifth review: a forward read beside an alternative that holds a time
@@ -517,8 +517,8 @@ add_repl_test(early_time-explicit_refuses_call_in_a_tau_constant
 # the control: a nested tau constant without a call is rewritten as before
 # (passes on 877ce5bfa too)
 add_repl_test(early_time-explicit_tau_constant_without_call_kept
-	"explicit G (o1[t-1] = {{o2[t] = 0.}:tau != 0.}:tau)"
-	"always o1\\[t\\] = \\{ \\{o2\\[t\\] = 0\\.\\}:tau != 0\\. \\}:tau\\.[\r\n]"
+	"explicit G (o1[t-1] = {{always o2[t] = 0.}:tau != 0.}:tau)"
+	"always o1\\[t\\] = \\{ \\{always o2\\[t\\] = 0\\.\\}:tau != 0\\. \\}:tau\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
 
 # A { } constant is refused when the specification it holds reads a stream
@@ -571,7 +571,7 @@ add_repl_test(early_time-explicit_refuses_call_in_a_tau_typed_constant
 # `sat` of it is T today; read back from step 0 it is F
 add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
 	"not rewritten: a \\{ \\} constant that reads back"
-	"explicit { o1[t # c" "- 1] = 0 }:tau != 0."
+	"explicit { always o1[t # c" "- 1] = 0 }:tau != 0."
 	FAIL_REGEX "${_after_refusal}")
 # a stored constant whose formula calls a definition is read from its
 # value: its call is refused as the call of the same constant written is

@@ -2829,7 +2829,7 @@
 + explicit G p(o1[t-1])
 ~ not rewritten
 
-> sat { o1[t-1] = 0 }:tau != 0
+> sat { G o1[t-1] = 0 }:tau != 0
 = T
 
 > sat { G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t = 0] && o1[t] = 1) }:tau != 0

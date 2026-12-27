@@ -5,7 +5,7 @@
 
 TEST_SUITE("Tau_splitter_tau_coeff") {
 	TEST_CASE("Tau_splitter_tau_coeff1") {
-		const char *sample = "{o1[t]o2[t] = 0.} v != 0.";
+		const char *sample = "{always o1[t]o2[t] = 0.} v != 0.";
 		auto [fm, s] = get_nso_rr_tau_splitter(sample, splitter_type::upper);
 		CHECK(fm != nullptr);
 		CHECK(s != nullptr);
@@ -13,7 +13,7 @@ TEST_SUITE("Tau_splitter_tau_coeff") {
 	}
 
 	TEST_CASE("Tau_splitter_tau_coeff2") {
-		const char *src = "{o1[t]|o2[t] = 0.}&v = 0.";
+		const char *src = "{always o1[t]|o2[t] = 0.}&v = 0.";
 		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::upper);
 		CHECK(fm != nullptr);
 		CHECK(s != nullptr);

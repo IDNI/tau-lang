@@ -821,11 +821,10 @@ first time-step is always 0.
 The time variable `t` of a specification must stand under a temporal
 operator. A specification, or a conjunct of one, that reads a stream at a
 relative step (`o1[t]`, `o1[t-1]`, `[t > 2]`) outside every temporal operator
-is refused as too open, before anything is decided, run or generated: write
-the `G` that was meant, as in `G(o1[t] = 0)`. (Three places do not refuse it yet:
-`normalize`, a constant `{ o1[t] = 0 }:tau` and a value typed for a stream of type
-`tau` read a formula with no temporal operator at all as if it stood under `always`.
-Write the `always` there too.) A `G` over one conjunct does not
+is refused as too open, before anything is decided, run or generated, also in a constant
+`{ o1[t] = 0 }:tau`. Write the `G` that was meant, as in `G(o1[t] = 0)`. (Two places do not refuse it yet:
+`normalize` and a value typed for a stream of type `tau` read a formula with no temporal operator
+at all as if it stood under `always`. Write the `always` there too.) A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
 `o1[0] = 1` need no temporal operator, nor does a part that reads no stream
@@ -7246,7 +7245,7 @@ definition that formula calls, or in a `{ }` constant inside them. Such a
 specification has no older start to write out over infinite traces: its
 statements start at step 0, and a read before step 0 that no time constraint
 covers is a value of the past, which the program chooses (see [Lookback
-initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
+initialization](#lookback-initialization)), so `{ G o1[t-1] = 0 }:tau != 0` is
 `T`. A covered read moves the start
 of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
 0] && o1[t] = 1) }:tau != 0` is `F`, as it is written as an intersection of

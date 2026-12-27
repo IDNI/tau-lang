@@ -96,8 +96,8 @@ TEST_SUITE("bf operator hooks") {
 		CHECK( check_hook("x''", "x") );
 
 		CHECK( check_type("{a}:sbf'", sbf_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}'",  tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}:tau'", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}'",  tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}:tau'", tau_type<node_t>()) );
 	}
 
 	TEST_CASE("|") {
@@ -175,9 +175,9 @@ TEST_SUITE("bf operator hooks") {
 		CHECK( check_hook("x'|x", "1") );
 
 		CHECK( check_type("{a}:sbf|{b}:sbf", sbf_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}|{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}:tau|{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}|{o2[t] = 0}:tau", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}|{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}:tau|{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}|{always o2[t] = 0}:tau", tau_type<node_t>()) );
 
 	}
 
@@ -256,9 +256,9 @@ TEST_SUITE("bf operator hooks") {
 		CHECK( check_hook("x'&x", "0") );
 
 		CHECK( check_type("{a}:sbf&{b}:sbf", sbf_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}&{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}:tau&{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}&{o2[t] = 0}:tau", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}&{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}:tau&{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}&{always o2[t] = 0}:tau", tau_type<node_t>()) );
 	}
 
 	TEST_CASE("^") {
@@ -336,8 +336,8 @@ TEST_SUITE("bf operator hooks") {
 		CHECK( check_hook("x'^x", "1") );
 
 		CHECK( check_type("{a}:sbf^{b}:sbf", sbf_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}^{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}:tau^{o2[t] = 0}", tau_type<node_t>()) );
-		CHECK( check_type("{o1[t] = 0}^{o2[t] = 0}:tau", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}^{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}:tau^{always o2[t] = 0}", tau_type<node_t>()) );
+		CHECK( check_type("{always o1[t] = 0}^{always o2[t] = 0}:tau", tau_type<node_t>()) );
 	}
 }

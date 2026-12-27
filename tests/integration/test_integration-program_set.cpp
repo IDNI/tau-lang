@@ -576,24 +576,24 @@ TEST_SUITE("program_set lookback of one literal") {
 	// its complement: a program that outputs 1 at step 0 is in the literal
 	// and not in its complement.
 	PS_CASE("K16 the complement of two always statements starts with their part") {
-		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
-			" & { o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf"
-			" && o3[t]:sbf = 1 }:tau") == F );
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf) }:tau'"
+			" & { always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf"
+			" && o3[t]:sbf = 1) }:tau") == F );
 	}
 	PS_CASE("K17 a literal of two always statements meets its complement") {
-		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
-			" & { o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau") == F );
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf) }:tau'"
+			" & { always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf) }:tau") == F );
 	}
 	PS_CASE("K18 and on an input") {
-		CHECK( nonempty("{ o1[t]:sbf = i1[t]:sbf"
-			" && o2[t]:sbf = o2[t-1]:sbf }:tau'"
-			" & { o1[t]:sbf = i1[t]:sbf"
-			" && o2[t]:sbf = o2[t-1]:sbf }:tau") == F );
+		CHECK( nonempty("{ always (o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = o2[t-1]:sbf) }:tau'"
+			" & { always (o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = o2[t-1]:sbf) }:tau") == F );
 	}
 	// Control: a program that outputs 0 and changes the other output.
 	PS_CASE("K18' control: the complement holds a changing output") {
-		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
-			" & { o1[t]:sbf = 0 }:tau") == T );
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf) }:tau'"
+			" & { always o1[t]:sbf = 0 }:tau") == T );
 	}
 	// The complement of `sometimes always` is an always statement with a
 	// temporal body, written as a weak until beside a literal that reads
@@ -652,22 +652,22 @@ TEST_SUITE("program_set bare literals") {
 	}
 
 	TEST_CASE("a bare literal compiles as its always") {
-		check_same_compilation("{ o1[t]:sbf = i1[t]:sbf }:tau",
+		check_same_compilation("{ always o1[t]:sbf = i1[t]:sbf }:tau",
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau");
 	}
 	TEST_CASE("a bare complement compiles as the complement of its always") {
-		check_same_compilation("{ o1[t]:sbf = i1[t]:sbf }:tau'",
+		check_same_compilation("{ always o1[t]:sbf = i1[t]:sbf }:tau'",
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau'");
 	}
 	TEST_CASE("a bare intersection with a complement") {
 		check_same_compilation(
-			"{ o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = 0 }:tau'",
+			"{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'",
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau"
 			" & { always o1[t]:sbf = 0 }:tau'");
 	}
 	TEST_CASE("a bare union") {
 		check_same_compilation(
-			"{ o1[t]:sbf = i1[t]:sbf }:tau | { o1[t]:sbf = 0 }:tau",
+			"{ always o1[t]:sbf = i1[t]:sbf }:tau | { always o1[t]:sbf = 0 }:tau",
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau"
 			" | { always o1[t]:sbf = 0 }:tau");
 	}
@@ -692,7 +692,7 @@ TEST_SUITE("program_set bare literals") {
 	// see T9'), which only a second complement in the same intersection
 	// shows.
 	TEST_CASE("an input-free bare complement compiles to the negation of its always") {
-		auto c = compiled("{ o1[t]:sbf = 1 }:tau'");
+		auto c = compiled("{ always o1[t]:sbf = 1 }:tau'");
 		CHECK( c.input_free );
 		CHECK( matches_wff_mod_and_or(c.formula,
 			"!(always o1[t]:sbf = 1)") );

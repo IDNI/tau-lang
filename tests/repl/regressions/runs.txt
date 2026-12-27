@@ -46,7 +46,7 @@ union_of_values_that_reads_a_constant
 	right text <:c>:bv\[1\] := 1\n
 	right no <:c>:bv\[1\] := 0
 	right ends
-	> run 2 steps o5[0]:tau = ({ o1[t]:bv[1] = <:c>:bv[1] }:tau | { o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1
+	> run 2 steps o5[0]:tau = ({ always o1[t]:bv[1] = <:c>:bv[1] }:tau | { always o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1
 
 # The value below which o1 lies can be played itself.
 value_below_one_that_reads_a_constant

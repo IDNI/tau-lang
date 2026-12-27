@@ -1732,7 +1732,7 @@ TEST_CASE("add: a constant and its complement constant share one node, by either
 }
 
 TEST_CASE("add: a tau constant is filed as the content-first of it and its complement constant") {
-	tref c  = tau::trim(bf("{o5[t] = 0.}:tau"));
+	tref c  = tau::trim(bf("{always o5[t] = 0.}:tau"));
 	REQUIRE(tau::get(c).is_ba_constant());
 	tref nc = tau::trim(tau::build_bf_ba_constant(
 		~tau::get(c).get_ba_constant(), tau::get(c).get_ba_type()));

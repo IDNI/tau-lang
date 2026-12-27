@@ -1191,11 +1191,11 @@ free_time_under_a_negation_is_refused
 # a & b lies below a.
 conjunction_with_a_read_before_step_0_in_a_constant_lies_below_its_side
 	right T
-	> valid ({o1[t] = 0}:tau & {o2[t-1] = 0}:tau) <= {o1[t] = 0}:tau
+	> valid ({G o1[t] = 0}:tau & {G o2[t-1] = 0}:tau) <= {G o1[t] = 0}:tau
 
 conjunction_with_a_read_before_step_0_in_a_constant_lies_below_its_side_typed
 	right T
-	> valid ({o1[t]:bv[1] = 0}:tau & {o2[t-1]:bv[1] = 0}:tau) <= {o1[t]:bv[1] = 0}:tau
+	> valid ({G o1[t]:bv[1] = 0}:tau & {G o2[t-1]:bv[1] = 0}:tau) <= {G o1[t]:bv[1] = 0}:tau
 
 # o1 inside the braces is the o1 outside, so it has one type.
 stream_in_a_constant_has_the_type_of_the_stream_outside

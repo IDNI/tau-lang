@@ -28,18 +28,18 @@ bool api_sat(const std::string& s) {
 
 // Three independent rules over disjoint streams: satisfiable.
 const char* DISJOINT_SAT =
-	"{ (o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
-	" && (o5[t] = 0) }:tau != 0";
+	"{ always ((o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
+	" && (o5[t] = 0)) }:tau != 0";
 // Unsat inside one component (o1 pinned to both values), others untouched.
 const char* COMPONENT_UNSAT =
-	"{ (o1[t] = 1) && (o1[t] = 0) && (o3[t] = 1 -> o4[t] = 1) }:tau != 0";
+	"{ always ((o1[t] = 1) && (o1[t] = 0) && (o3[t] = 1 -> o4[t] = 1)) }:tau != 0";
 // Coupled: o1 appears in two conjuncts, the components merge.
 const char* COUPLED_SAT =
-	"{ (o1[t] = 1 -> o2[t] = 1) && (o1[t] = 1 -> o4[t] = 1) }:tau != 0";
+	"{ always ((o1[t] = 1 -> o2[t] = 1) && (o1[t] = 1 -> o4[t] = 1)) }:tau != 0";
 // A unit embedding another BA constant: support is invisible, the factoring
 // must fall back to the monolithic path.
 const char* EMBEDDED_FALLBACK =
-	"{ (o1[t]:tau = { o6[t] = 1 }) && (o3[t] = 1 -> o4[t] = 1) }:tau != 0";
+	"{ always ((o1[t]:tau = { always o6[t] = 1 }) && (o3[t] = 1 -> o4[t] = 1)) }:tau != 0";
 
 // Units grouped by name through a map and a union-find: a later unit joins
 // three groups at once (o1/o2, o3/o4 and o5/o6 meet in o2/o4/o6), and the

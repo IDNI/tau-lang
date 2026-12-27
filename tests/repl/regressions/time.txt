@@ -2897,7 +2897,7 @@ chain_of_equivalences_of_statements
 explicit_names_a_call_after_a_constant_that_reads_back
 	right text definition calls \(h\(0\)\)
 	right no a \{ \} constant that reads back
-	> explicit G (o1[t-1] = { o2[t-1] = 0 }:tau && o3[t] = { h(x) := x = 0. h(0). }:tau)
+	> explicit G (o1[t-1] = { G o2[t-1] = 0 }:tau && o3[t] = { h(x) := x = 0. h(0). }:tau)
 
 # A clause can take o3 and o4 together. Their former starts differ,
 # although the first alternatives on each side start at the same step.

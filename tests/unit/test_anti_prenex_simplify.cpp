@@ -952,8 +952,8 @@ namespace {
 struct equal_tau_constants {
 	tref first, second;
 	equal_tau_constants() {
-		const tref a = parse_bf_or_fail("{ o1[t] = 0 && o2[t] = 0 }:tau");
-		const tref b = parse_bf_or_fail("{ (o1[t] | o2[t]) = 0 }:tau");
+		const tref a = parse_bf_or_fail("{ always (o1[t] = 0 && o2[t] = 0) }:tau");
+		const tref b = parse_bf_or_fail("{ always (o1[t] | o2[t]) = 0 }:tau");
 		REQUIRE(!same(a, b));
 		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(a, b))).equals_T());
 		const bool a_first = tau::subtree_less(a, b);
@@ -1046,8 +1046,8 @@ tref tau_constant(const char* src) {
 
 /// Two tau constants the comparison decides different.
 struct different_tau_constants {
-	tref k = tau_constant("{ o1[t] = 0 }:tau");
-	tref k2 = tau_constant("{ o2[t] = 0 }:tau");
+	tref k = tau_constant("{ always o1[t] = 0 }:tau");
+	tref k2 = tau_constant("{ always o2[t] = 0 }:tau");
 	different_tau_constants() {
 		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(k, k2))).equals_F());
 	}
@@ -1063,8 +1063,8 @@ TEST_CASE("S16: `0` survives a constant decided equal to it, whatever the "
 	const tref t = ap::simplify_term<node_t>(land(x, y));
 	// Both specifications are contradictions, so both constants are the
 	// zero element; the first sorts before `0`, the second after it.
-	for (const char* src : { "{ o1[t] = 1 && o1[t] = 0 }:tau",
-		"{ o1[t] = 0 && o1[t] != 0 }:tau" })
+	for (const char* src : { "{ always (o1[t] = 1 && o1[t] = 0) }:tau",
+		"{ always (o1[t] = 0 && o1[t] != 0) }:tau" })
 	{
 		const tref c = tau_constant(src);
 		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(c, zero))).equals_T());
@@ -1086,7 +1086,7 @@ TEST_CASE("S16a: `1` survives a constant decided equal to it") {
 	tref x = bvar("x"), y = bvar("y"), z = bvar("z");
 	const tref t = ap::simplify_term<node_t>(land(x, y));
 	// A tautology, so the one element; it sorts before `1`.
-	const tref c = tau_constant("{ o1[t] = 0 || o1[t] != 0 }:tau");
+	const tref c = tau_constant("{ always (o1[t] = 0 || o1[t] != 0) }:tau");
 	REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(c, one))).equals_T());
 	REQUIRE(tau::subtree_less(c, one));
 	const tref want = conj(eq(t, one), eq(z, one));

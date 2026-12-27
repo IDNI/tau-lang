@@ -141,6 +141,9 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 // same way.
 template <NodeType node> struct api;
 
+// The refusal of a time t outside every temporal operator (api.tmpl.h).
+template <NodeType node> result<bool> check_spec_time(tref input);
+
 // The set expression of a set of programs (program_set.h). A set built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the expression it
 // came from beside the Boolean combination of its formulas in its main;
@@ -3305,6 +3308,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	tau_constant_shift_scope constant_shift(!as_value);
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
+	// A value typed for a stream is checked where it is taken as an update.
+	if (!as_value) s.check_spec_time(check_spec_time<node>);
 	if (tau_stream_typing_in_force && tau_stream_typing_in_force->keep_value_syntax)
 		s.keep_as_written();
 	if (!s.parse(src)) {

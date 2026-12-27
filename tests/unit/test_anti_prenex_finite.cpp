@@ -288,7 +288,7 @@ TEST_CASE("Element systems give the condition and a witness for every coefficien
 		{ ":sbf", "{p & q & r}:sbf" },
 #endif
 #ifdef TAU_PACK_HAS_BA_TAU
-		{ ":tau", "{ o1[t]:bv[1] = 0 }:tau" },
+		{ ":tau", "{ always o1[t]:bv[1] = 0 }:tau" },
 #endif
 #ifdef TAU_PACK_HAS_BA_QINT
 		{ ":qint", "{[0,1)}:qint" },

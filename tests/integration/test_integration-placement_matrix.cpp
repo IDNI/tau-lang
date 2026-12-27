@@ -73,7 +73,7 @@ TEST_SUITE("placement matrix") {
 	// read from the memo of the first.
 	TEST_CASE("each configuration normalizes afresh") {
 		static constexpr const char* with_constant =
-			"{ o1[t] = 1 }:tau != 0.";
+			"{ always o1[t] = 1 }:tau != 0.";
 		const size_t before = tau_ba_predicate_misses;
 		REQUIRE( norm_under(with_constant, solver_site::eager,
 			preprocess_site::per_leaf,

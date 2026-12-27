@@ -242,7 +242,7 @@ set(_some "ex x:tau x = ${_ends} && x != 0")
 finite_in_order(quantified_then_stream "unsat ${_some}" T
 	"realizable G (o2[t]:tau = { ${_some} }:tau && o2[t] != 0)" F)
 # the third stream makes the first question ask one about another constant
-set(_nested "{ G F o1[t]:sbf = 0 && G F o1[t] != 0 && G (o3[t]:tau = { o4[t]:sbf = 0 }:tau && o3[t] != 0) }:tau")
+set(_nested "{ G F o1[t]:sbf = 0 && G F o1[t] != 0 && G (o3[t]:tau = { G o4[t]:sbf = 0 }:tau && o3[t] != 0) }:tau")
 finite_in_order(nested_constant_then_stream "sat ${_nested} = 0" T
 	"realizable G (o2[t]:tau = ${_nested} && o2[t] != 0)" F)
 

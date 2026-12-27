@@ -200,7 +200,7 @@ add_repl_test(tau_constant_reads_before_start-run_value
 # issued at step 3 takes effect: o3 counts 0, 0, 1, 2, 3. The pin
 # `o7[4] = 0` reads a fixed step after the revision, as the full example
 # does.
-set(_before_start_driver "G(u[t] = { u[t] = { (o3[-1]:bv[2] = 0 -> o3[t]:bv[2] = {1}:bv[2]) && (o3[-1]:bv[2] = {1}:bv[2] -> o3[t]:bv[2] = {2}:bv[2] && o5[t]:tau = o6[-1]:tau) && (o3[-1]:bv[2] = {2}:bv[2] -> o3[t]:bv[2] = {3}:bv[2] && u[t] = o5[-1]:tau) }:tau }:tau)")
+set(_before_start_driver "G(u[t] = { always u[t] = { always ((o3[-1]:bv[2] = 0 -> o3[t]:bv[2] = {1}:bv[2]) && (o3[-1]:bv[2] = {1}:bv[2] -> o3[t]:bv[2] = {2}:bv[2] && o5[t]:tau = o6[-1]:tau) && (o3[-1]:bv[2] = {2}:bv[2] -> o3[t]:bv[2] = {3}:bv[2] && u[t] = o5[-1]:tau)) }:tau }:tau)")
 set(_before_start_running "G(o3[t]:bv[2] = 0 && o5[t]:tau = 1 && o6[t]:tau = this[t]:tau)")
 add_repl_test(tau_constant_reads_before_start-driver_replaced
 	"run 5 steps ${_before_start_running} && ${_before_start_driver}"
@@ -573,9 +573,9 @@ same_statement_test(a_constant_each_not_below_fewer_intersections
 	"valid {${_either_1} || ${_same_1}}:tau & {${_either_2} || ${_same_2}}:tau <= {(${_either_1} && ${_either_2}) || (${_either_1} && ${_same_2}) || (${_same_1} && ${_either_2})}:tau" F T)
 # without a temporal operator `a || b` is asked at every step as one
 same_statement_test(union_at_every_step
-	"valid {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
+	"valid {always (o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1)}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
 same_statement_test(union_at_every_step_back
-	"valid {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau <= {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau" T F)
+	"valid {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau <= {always (o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1)}:tau" T F)
 
 # The complement of a constant of two statements is decided statement by
 # statement, `a & {B && C}'` as `(a & {B}') | (a & {C}')`. As one question it

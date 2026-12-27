@@ -4919,9 +4919,9 @@ sum_of_a_body_typed_by_the_formula_with_overflow_off_beside_a_read_back
 constant_of_a_body_typed_by_the_formula_beside_a_read_back
 	right text %1: T
 	right text %2: F
-	> p() := o2[t] = { o7[t]:sbf = 0 }
-	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { o7[t]:sbf = 0 } && p())
-	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { o7[t]:sbf = 1 } && p())
+	> p() := o2[t] = { G o7[t]:sbf = 0 }
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { G o7[t]:sbf = 0 } && p())
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:tau = { G o7[t]:sbf = 1 } && p())
 
 call_at_another_type_beside_a_read_back
 	right refused

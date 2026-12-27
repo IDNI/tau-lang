@@ -72,13 +72,13 @@ TEST_SUITE("solve_inequality_system") {
 	// contract only: solves, and substitution verifies.
 	TEST_CASE("one free var, three c1 targets nested in a competing c0") {
 		CHECK( test_solve_inequality_system({
-			"(o1[t]:tau & {o5[t] = o6[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o7[t] = o8[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o9[t] = o10[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o5[t] = o6[t] || o7[t] = o8[t] "
-				"|| o9[t] = o10[t].}:tau) "
-				"!= {o5[t] = o6[t] || o7[t] = o8[t] "
-				"|| o9[t] = o10[t].}:tau.",
+			"(o1[t]:tau & {always o5[t] = o6[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always o7[t] = o8[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always o9[t] = o10[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always (o5[t] = o6[t] || o7[t] = o8[t] "
+				"|| o9[t] = o10[t]).}:tau) "
+				"!= {always (o5[t] = o6[t] || o7[t] = o8[t] "
+				"|| o9[t] = o10[t]).}:tau.",
 		}) );
 	}
 
@@ -95,10 +95,10 @@ TEST_SUITE("solve_inequality_system") {
 	// without splitting.
 	TEST_CASE("one free var, two c1 targets nested in a competing c0") {
 		CHECK( test_solve_inequality_system({
-			"(o1[t]:tau & {o5[t] = o6[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o7[t] = o8[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o5[t] = o6[t] || o7[t] = o8[t].}:tau) "
-				"!= {o5[t] = o6[t] || o7[t] = o8[t].}:tau.",
+			"(o1[t]:tau & {always o5[t] = o6[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always o7[t] = o8[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always (o5[t] = o6[t] || o7[t] = o8[t]).}:tau) "
+				"!= {always (o5[t] = o6[t] || o7[t] = o8[t]).}:tau.",
 		}) );
 	}
 
@@ -273,7 +273,7 @@ TEST_SUITE("solve_inequality_system") {
 		using tau = tree<node_t>;
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		fresh_element_ledger ledger;
-		tref committed = tau_var_operand("{o5[t] = o6[t].}:tau");
+		tref committed = tau_var_operand("{always o5[t] = o6[t].}:tau");
 		REQUIRE( ledger_commit_witness<node_t>(ledger, committed, type_id).has_value() );
 		tref x = tau_var_operand("o1[t]:tau");
 		inequality_system<node_t> sys;
@@ -378,7 +378,7 @@ TEST_SUITE("solve_inequality_system") {
 		REQUIRE( type_id != sbf_id );
 		fresh_element_ledger ledger;
 		REQUIRE( ledger_commit_witness<node_t>(ledger,
-			tau_var_operand("{o5[t] = o6[t].}:tau"), type_id).has_value() );
+			tau_var_operand("{always o5[t] = o6[t].}:tau"), type_id).has_value() );
 		REQUIRE( ledger.fresh_regions.contains(type_id) );
 		tref region = ledger.fresh_regions.at(type_id)->get();
 		REQUIRE( ledger_commit_witness<node_t>(ledger, sbf_value("{a}"),
@@ -396,7 +396,7 @@ TEST_SUITE("solve_inequality_system") {
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		size_t sbf_id = sbf_type_id<node_t>();
 		fresh_element_ledger ledger;
-		tref committed = tau_var_operand("{o5[t] = o6[t].}:tau");
+		tref committed = tau_var_operand("{always o5[t] = o6[t].}:tau");
 		REQUIRE( ledger_commit_witness<node_t>(ledger, committed, type_id).has_value() );
 		REQUIRE( ledger_commit_witness<node_t>(ledger, sbf_value("{a}"),
 			sbf_id).has_value() );
@@ -553,7 +553,7 @@ TEST_SUITE("solve_inequality_system") {
 			.ledger = &ledger
 		};
 
-		tref a = tau_var_operand("{o5[t] = o6[t].}:tau");
+		tref a = tau_var_operand("{always o5[t] = o6[t].}:tau");
 		tref x = tau_var_operand("o1[t]:tau");
 		inequality_system<node_t> sys;
 		sys.insert(tau::build_bf_neq(x, tau::_1(type_id)));
@@ -585,10 +585,10 @@ TEST_SUITE("solve_inequality_system") {
 	TEST_CASE("ledger set but system not exclusion-shaped: ladder still "
 	          "solves") {
 		auto built = build_inequality_system({
-			"(o1[t]:tau & {o5[t] = o6[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o7[t] = o8[t].}:tau) != {F.}:tau.",
-			"(o1[t]:tau & {o5[t] = o6[t] || o7[t] = o8[t].}:tau) "
-				"!= {o5[t] = o6[t] || o7[t] = o8[t].}:tau.",
+			"(o1[t]:tau & {always o5[t] = o6[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always o7[t] = o8[t].}:tau) != {F.}:tau.",
+			"(o1[t]:tau & {always (o5[t] = o6[t] || o7[t] = o8[t]).}:tau) "
+				"!= {always (o5[t] = o6[t] || o7[t] = o8[t]).}:tau.",
 		});
 		REQUIRE( built.has_value() );
 		const inequality_system<node_t>& system = built.value();

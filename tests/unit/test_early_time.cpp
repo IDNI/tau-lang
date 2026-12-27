@@ -556,12 +556,12 @@ TEST_SUITE("rewrite_explicit_time") {
 	// `f[n-1]`, and missed a read split by a comment.
 	TEST_CASE("a { } constant that reads back is refused") {
 		for (const char* src : {
-			"{ o1[t-1] = 0 }:tau != 0",
+			"{ always o1[t-1] = 0 }:tau != 0",
 			"{ G ([t > 0] -> o1[t-1] = 0) }:tau != 0",
-			"{ { o1[t-1] = 0 }:tau != 0. }:tau != 0",
-			"{ o1[t # a comment\n - 1] = 0 }:tau != 0",
-			"{ f[0](x) := x = 0. f[n](x) := f[n-1](x). o1[t-2] = 0 }:tau != 0",
-			"G o2[t] = { o1[t-1] = 0 }" })
+			"{ { always o1[t-1] = 0 }:tau != 0. }:tau != 0",
+			"{ always o1[t # a comment\n - 1] = 0 }:tau != 0",
+			"{ f[0](x) := x = 0. f[n](x) := f[n-1](x). always o1[t-2] = 0 }:tau != 0",
+			"G o2[t] = { always o1[t-1] = 0 }" })
 		{
 			CAPTURE(src);
 			tref w = written(src);
@@ -576,11 +576,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			" != 0") == "{ f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau"
 			" != 0." );
 		for (const char* src : {
-			"{ o1[t-0] = 0 }:tau != 0",
-			"{ o1[t+1] = o1[3] && o1[-1] = 0 }:tau != 0",
+			"{ always o1[t-0] = 0 }:tau != 0",
+			"{ always (o1[t+1] = o1[3] && o1[-1] = 0) }:tau != 0",
 			// a definition that the formula never calls
 			"{ p(x) := o1[t-1] = x. T }:tau != 0",
-			"{ o1[t] = 0 # not o1[t-1]\n }:tau != 0",
+			"{ always o1[t] = 0 # not o1[t-1]\n }:tau != 0",
 			"{ i1 : tau := in file(\"a[b-1]\"). T }:tau != 0",
 			// the text of a constant of another algebra
 			"G o2[t] = { o1[t-1] = 0 }:sbf" })
@@ -717,7 +717,7 @@ TEST_SUITE("rewrite_explicit_time") {
 	// A conjunct that holds a { } constant and no stream says the same at
 	// every step: the always statement is shifted with it.
 	TEST_CASE("a conjunct with only a { } constant") {
-		CHECK( rewritten("G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])")
+		CHECK( rewritten("G ({ always o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])")
 			.find("o3[t+1] = o3[t]") != std::string::npos );
 	}
 

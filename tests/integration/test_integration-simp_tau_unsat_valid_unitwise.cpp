@@ -30,17 +30,17 @@ std::string api_normalize(const std::string& s) {
 
 // Independent units, all satisfiable: the element stays as it is.
 const char* FACTORABLE =
-	"o9[t]:tau = { (o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
-	" && (o5[t] = 0) }";
+	"o9[t]:tau = { always ((o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
+	" && (o5[t] = 0)) }";
 // One unit unsat (o1 pinned both ways): the element collapses to F.
 const char* UNIT_UNSAT =
-	"o9[t]:tau = { (o1[t] = 1) && (o1[t] = 0) && (o3[t] = 1 -> o4[t] = 1) }";
+	"o9[t]:tau = { always ((o1[t] = 1) && (o1[t] = 0) && (o3[t] = 1 -> o4[t] = 1)) }";
 // Coupled units share o1: no split is possible, monolithic path.
 const char* COUPLED =
-	"o9[t]:tau = { (o1[t] = 1 -> o2[t] = 1) && (o1[t] = 1 -> o4[t] = 1) }";
+	"o9[t]:tau = { always ((o1[t] = 1 -> o2[t] = 1) && (o1[t] = 1 -> o4[t] = 1)) }";
 // Two paths, one of them unsat: the unsat path must still be dropped.
 const char* TWO_PATHS =
-	"o9[t]:tau = { ((o1[t] = 1) && (o1[t] = 0)) || ((o3[t] = 1) && (o5[t] = 0)) }";
+	"o9[t]:tau = { always (((o1[t] = 1) && (o1[t] = 0)) || ((o3[t] = 1) && (o5[t] = 0))) }";
 
 } // namespace
 

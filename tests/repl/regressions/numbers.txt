@@ -2207,7 +2207,7 @@ minus_of_a_value_of_type_tau
 
 minus_of_a_constant_of_type_tau
 	right F
-	> sat -{ o1[t]:sbf = 0 }:tau = 0
+	> sat -{ G o1[t]:sbf = 0 }:tau = 0
 
 minus_of_the_constant_that_every_program_meets
 	right T
@@ -2252,11 +2252,11 @@ minus_before_a_predicate_in_a_conjunction
 
 minus_before_a_specification_in_a_union
 	right T
-	> valid { -(o1[t]:sbf = 0) ||| o1[t]:sbf = 0 }:tau = 1
+	> valid { -(G o1[t]:sbf = 0) ||| (G o1[t]:sbf = 0) }:tau = 1
 
 minus_of_a_term_in_a_union
 	right T
-	> valid { -o1[t]:int[4] = 0 ||| o1[t]:int[4] = 0 }:tau = { o1[t]:int[4] = 0 }:tau
+	> valid { (G -o1[t]:int[4] = 0) ||| (G o1[t]:int[4] = 0) }:tau = { G o1[t]:int[4] = 0 }:tau
 
 # A quantified term or a variable with the name of an operator over time stands in
 # parentheses behind a minus.

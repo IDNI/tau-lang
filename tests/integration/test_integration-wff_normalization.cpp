@@ -33,7 +33,7 @@ TEST_SUITE("Normalizer") {
 		CHECK( normalize_and_check(sample, tau::wff_always) );
 	}
 	TEST_CASE("8") {
-		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
+		const char* sample = "{ always (!i5[t] = <:x> || o5[t] = <:y>) } : tau = u[0].";
 		tref res = normalizer<node_t>(get_nso_rr(sample).value()).value();
 		// The OR is inside a tau-typed embedded constant, opaque to
 		// matches_wff_mod_and_or's structural walk, so both hash-order
@@ -776,7 +776,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// rebuild the enclosing term, which additionally loses inference-assigned
 	// bitwidths on bv-containing scopes.
 	TEST_CASE("a tau_ba constant's internal binders are left intact") {
-		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
+		const char* sample = "{ always (!i5[t] = <:x> || o5[t] = <:y>) } : tau = u[0].";
 		// Give the constant its internal `always` binder, the shape the
 		// normalizer actually produces for it (see TEST_CASE("8")).
 		tref with_binder =

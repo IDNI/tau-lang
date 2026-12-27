@@ -374,7 +374,7 @@ add_compile_same_test(program_set-program_keeps_the_hidden_streams_silent
 # A constant with no temporal operator is its always: the bare spelling
 # combines with a complement or a union as the always spelling does.
 add_repl_test(program_set-bare_literal_equality
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau = { o1[t]:sbf = 0 }:tau" ": F"
+	"sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau" ": F"
 	REQUIRES ltlsynt sbf)
 
 # Always statements that read every stream at step t are decided per group
@@ -393,23 +393,23 @@ add_repl_test(program_set-output_groups_two_spellings
 program_set_verdict(output_groups_shared_constant_kept_whole
 	"realizable { always (o1[t]:sbf = 0 && o2[t]:sbf = 1) }:tau & { always (o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:c>:sbf) }:tau' != 0" T)
 add_repl_test(program_set-bare_literal_not_included
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = 0 }:tau' = 0" ": F"
+	"sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' = 0" ": F"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_not_included_either_way
-	"sat { o1[t]:sbf = 0 }:tau & { o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": F"
+	"sat { always o1[t]:sbf = 0 }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": F"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_self_inclusion
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": T"
+	"sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": T"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_union
-	"realizable { o1[t]:sbf = i1[t]:sbf }:tau | { o1[t]:sbf = 0 }:tau != 0" ": T"
+	"realizable { always o1[t]:sbf = i1[t]:sbf }:tau | { always o1[t]:sbf = 0 }:tau != 0" ": T"
 	REQUIRES ltlsynt sbf)
 # FLIPPED from T: the complement is not the negation even with no input
 # named. The program that outputs 1 forever when an input it reads (i9,
 # say) is 0 at step 0, and 0 forever otherwise, is outside
 # `{ always o1 = 1 }` but does not reach o1 != 1 on every input sequence.
 add_repl_test(program_set-bare_input_free_complement_is_not_sometimes
-	"sat { o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau" ": F"
+	"sat { always o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau" ": F"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T"
 	REQUIRES ltlsynt sbf)
 
