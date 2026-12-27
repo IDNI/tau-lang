@@ -846,6 +846,18 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
 		|| gap > bv_clock_tolerance(turn);
 }
 
+/// What the result @p r of @p solver's checkSat says. A search that its allowance
+/// (`rlimit`) cut short can report a plain `sat` of a question that has no model:
+/// unknown. One that ended before is the search without an allowance.
+inline bv_sat_status bv_verdict_of(const cvc5::Solver& solver, const cvc5::Result& r) {
+	const auto v = bv_status_of(r);
+	if (v != bv_sat_status::sat) return v;
+	const auto units = std::stoull(solver.getOption("rlimit"));
+	return units && static_cast<uint64_t>(solver.getStatistics()
+			.get("resource::resourceUnitsUsed").getInt()) >= units
+		? bv_sat_status::unknown : v;
+}
+
 /// The verdict of @p solver's single checkSat in a turn of @p turn; nullopt when it
 /// was cut off, also where cvc5 says something: a search it stops in the middle can
 /// end in a plain `sat` of a question that has no model. So the check runs under a
@@ -870,7 +882,7 @@ inline std::optional<bv_sat_status> bv_check_sat_within(cvc5::Solver& solver,
 			turn)
 		|| (r.isUnknown() && r.getUnknownExplanation()
 			== cvc5::UnknownExplanation::TIMEOUT)) return std::nullopt;
-	return bv_status_of(r);
+	return bv_verdict_of(solver, r);
 }
 
 // A user's clock must run even during cvc5 preprocessing. Internal
@@ -958,15 +970,17 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			LOG_DEBUG << "Bitvector check not decided in its first slice: "
 				"asked in a child process";
 		}
-		return bv_child_check([&] { return bv_status_of(slice
-				? again()->checkSat() : solver.checkSat()); },
+		return bv_child_check([&] {
+			const auto fresh = slice ? again() : nullptr;
+			cvc5::Solver& asked = fresh ? *fresh : solver;
+			return bv_verdict_of(asked, asked.checkSat()); },
 			deadline, ran_out, own_bound, failure);
 	}
 	if (at == steady_clock::time_point::max()) {
 		check_limits();
 		const auto result = solver.checkSat();
 		check_limits();
-		return bv_status_of(result);
+		return bv_verdict_of(solver, result);
 	}
 	// Rounding down the last fraction of a command millisecond would
 	// report a bit-vector timeout before the command clock expired.
@@ -1178,10 +1192,10 @@ inline cvc5::Term bv_share_named_values(const cvc5::Term& question) {
 	return done.at(question);
 }
 
-// A resource-limited quantified search can say SAT without a model.
-// Trust only a refutation, in either polarity of a closed question. The
-// caller supplies the same user deadline for every attempt. A null result
-// of ask means that deadline or a failure stopped the entire question.
+// An answer that comes within its allowance counts, in either polarity of a
+// closed question (bv_verdict_of). The caller supplies the same user deadline
+// for every attempt. A null result of ask means that deadline or a failure
+// stopped the entire question.
 // If the turns alone ran out, return no verdict and leave the unrestricted
 // decision available.
 inline std::optional<bv_sat_status> bv_check_sat_or_negation(
@@ -1191,21 +1205,19 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 	using enum bv_sat_status;
 	const size_t units = quick ? bv_quick_units : bv_question_units;
 	auto own = ask(question, alternating, units);
-	if (!own) return unknown;
-	if (*own == unsat) return unsat;
+	if (!own || *own != unknown) return own.value_or(unknown);
 	if (!both_signs) return std::nullopt;
 	if (!quick) {
 		auto hinted = ask(bv_share_named_values(question), alternating, units);
-		if (!hinted) return unknown;
-		if (*hinted == unsat) return unsat;
+		if (!hinted || *hinted != unknown) return hinted.value_or(unknown);
 	}
 	// A negation can introduce an alternation that the original gate
 	// did not count.
 	auto other = ask(make_term_not(question), true,
 		quick ? bv_quick_units : bv_negation_units);
 	if (!other) return unknown;
-	if (*other == unsat) return sat;
-	return std::nullopt;
+	if (*other == unknown) return std::nullopt;
+	return *other == unsat ? sat : unsat;
 }
 
 // Count the circuit after translation, where the operations of a float are

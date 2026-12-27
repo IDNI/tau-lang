@@ -556,13 +556,13 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		take_time_budget_report();
 	}
 
-	TEST_CASE("counted turns need a refutation even after a reported sat") {
+	TEST_CASE("a turn that its allowance cut short leaves the question to the next") {
 		const auto x = make_bitvector_var(bv_sort(4), "x");
 		const auto q = make_term_forall(x, make_term_less(x, x));
 		std::vector<size_t> work;
 		auto ask = [&](const cvc5::Term&, bool, size_t units) {
 			work.push_back(units);
-			return std::optional{ bv_sat_status::sat };
+			return std::optional{ bv_sat_status::unknown };
 		};
 		CHECK_FALSE(bv_check_sat_or_negation(q, false, ask).has_value());
 		CHECK((work == std::vector<size_t>{ bv_question_units,
@@ -577,6 +577,40 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		};
 		CHECK(bv_check_sat_or_negation(q, false, cut) == bv_sat_status::unknown);
 		CHECK(work.size() == 1);
+		// An answer within the allowance ends the turns, and one of the
+		// negation is the other answer of the question.
+		for (auto [own, negated, is] : {
+			std::tuple{ bv_sat_status::sat, bv_sat_status::unknown, bv_sat_status::sat },
+			std::tuple{ bv_sat_status::unknown, bv_sat_status::sat, bv_sat_status::unsat },
+			std::tuple{ bv_sat_status::unknown, bv_sat_status::unsat, bv_sat_status::sat } })
+		{
+			auto one = [&](const cvc5::Term& t, bool, size_t) {
+				return std::optional{ t == make_term_not(q) ? negated : own };
+			};
+			CHECK(bv_check_sat_or_negation(q, false, one, true) == is);
+		}
+	}
+
+	// Whatever the allowance is, no turn says sat of a question that has no model.
+	// cvc5 itself can say it of a search that was cut short.
+	TEST_CASE("a sat counts only when the search ended within its allowance") {
+		const auto w = bv_sort(4);
+		std::vector<cvc5::Term> v;
+		for (int i = 0; i < 4; ++i)
+			v.push_back(make_bitvector_var(w, "v" + std::to_string(i)));
+		// all v0 ex v1 all v2 ex v3 (v0 * v1 + v2 = v3 * v3): false, since
+		// v2 can always leave the squares
+		const auto closed = make_term_forall(v[0], make_term_exists(v[1],
+			make_term_forall(v[2], make_term_exists(v[3], make_term_equal(
+				make_bitvector_add(make_bitvector_mul(v[0], v[1]), v[2]),
+				make_bitvector_mul(v[3], v[3]))))));
+		for (size_t units = 1; units <= size_t{1} << 18; units *= 2) {
+			cvc5_solver s;
+			config_cvc5_solver(s, true, true, cvc5_options);
+			s.setOption("rlimit", std::to_string(units));
+			s.assertFormula(closed);
+			CHECK(bv_verdict_of(s, s.checkSat()) != bv_sat_status::sat);
+		}
 	}
 
 	// No bound of tau's own ends that last attempt undecided: the product

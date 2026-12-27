@@ -206,9 +206,9 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
  * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
  * two unbounded strategies agree on unsat). Callers treat a definite answer
- * as truth, so a bounded run here would silently corrupt results. The quick
- * decision (`closed_decision::quick`) has such a limit and reads a `sat` of a
- * formula with quantifiers as no answer.
+ * as truth, so a bounded run here would silently corrupt results. The counted
+ * turns (bv_check_sat_or_negation) have such a limit and read a `sat` as no
+ * answer when the limit was reached (bv_verdict_of).
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --
