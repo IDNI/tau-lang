@@ -933,6 +933,46 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(open > 100);
 	}
 
+	// An output with two values changes at each step up to one at which it is 0, so the
+	// last step tells its value at each. After it the older rule holds again.
+	TEST_CASE("steps are said as they were given") {
+		table t(1, 2, 1);
+		rule of(t.r);
+		const auto changes = t.r.where([](size_t p, size_t, size_t y) {
+			return p != y; });
+		const auto zero = t.r.where([](size_t, size_t, size_t y) { return !y; });
+		const rule::steps older{ zero },
+			by{ { changes, 9 }, t.r.conj(changes, zero), t.r.top() };
+		const auto now = updated(of, older, by, { 0 });
+		CHECK(now.size() == 11);
+		CHECK(of.as_given(now, by, of.lasting(by)) == rule::steps{
+			{ changes, 9 }, t.r.conj(changes, zero), zero });
+		CHECK(!of.as_given(now, older, of.lasting(older)));
+	}
+
+	TEST_CASE("steps said as they were given leave the same steps") {
+		std::mt19937 rng(11);
+		size_t said = 0;
+		for (size_t round = 0; round < 3000; ++round) {
+			table t(1, 2 + rng() % 2, 1 + rng() % 2);
+			rule::steps older, by;
+			for (auto* x : { &older, &by })
+				for (size_t n = 1 + rng() % 3; n--; )
+					x->emplace_back(any_rule(t, rng, 3), 1 + rng() % 5);
+			older.back().times = by.back().times = 1;
+			rule of(t.r);
+			if (t.r.empty(of.lasting(by).front().asks)) continue;
+			const auto now = updated(of, older, by, t.all());
+			for (const auto* given : { &older, &by })
+				if (const auto out = of.as_given(now, *given, of.lasting(*given))) {
+					++said;
+					CHECK(out->size() < now.size());
+					CHECK(one_by_one(of.lasting(*out), 20) == one_by_one(now, 20));
+				}
+		}
+		CHECK(said > 0);
+	}
+
 	// o1 = 0, then another value than the one before for so many steps. What the
 	// steps ask comes again after two of them, with more changes to come.
 	TEST_CASE("first steps that come again two by two") {

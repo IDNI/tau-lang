@@ -375,12 +375,23 @@ public:
 	/// one after which the older one has no step: an update can lead there.
 	bool same_after_all(const std::vector<part>& older, const std::vector<part>& now) {
 		return std::ranges::equal(older, now, [&](const part& x, const part& y) {
-			bool alike = x.outputs == y.outputs;
-			together([&](const region& a, const region& b, size_t) {
-				alike = alike && same(a, b);
-			}, x.asks, y.asks);
-			return alike;
-		});
+			return x.outputs == y.outputs && same_steps(x.asks, y.asks); });
+	}
+
+	/// @p rule with the stages of @p given at the steps at which it asks @p leads, the
+	/// lasting steps of @p given. nullopt unless that takes fewer stages, and @p rule
+	/// is what lasts of it.
+	std::optional<steps> as_given(const steps& rule, const steps& given,
+		const steps& leads)
+	{
+		steps out;
+		together([&](const region& x, const region& y, const region& as, size_t n) {
+			r.tick();
+			add(out, same(x, y) ? as : x, n);
+		}, rule, leads, given);
+		if (out.size() >= rule.size() || !same_steps(lasting(out), rule))
+			return std::nullopt;
+		return out;
 	}
 
 private:
@@ -492,6 +503,12 @@ private:
 					&& (gone[i] += n) == (*x[i])[at[i]].times)
 						++at[i], gone[i] = 0;
 		}
+	}
+	bool same_steps(const steps& x, const steps& y) {
+		bool alike = true;
+		together([&](const region& a, const region& b, size_t) {
+			alike = alike && same(a, b); }, x, y);
+		return alike;
 	}
 	steps both(const steps& x, const steps& y) {
 		steps out;

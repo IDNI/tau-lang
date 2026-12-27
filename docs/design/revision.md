@@ -66,7 +66,7 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   numbers grow at different speeds after different values.
   What can be kept of a stage may differ from step to step: `o1[t] != o1[t-1]` over two values,
   up to a step at which o1 is 1, leaves one value at each. The run plays that, and the
-  specification says the stage as it was given.
+  specification says the stage as it was given, also where the older rule holds again after it.
 - **Which outputs change is read off the steps:** where a step is no longer one of the
   older rule, an output changes when no older step after the same past and inputs has its value.
   Outputs that the older rule ties there change together: after `o1 < o2` the update `o1 = 1` changes
