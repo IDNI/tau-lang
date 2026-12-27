@@ -1,10 +1,5 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-/**
- * @file qlt_descriptor.tmpl.h
- * @brief Descriptor through which core reaches the rational order.
- */
-
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__
 
@@ -13,126 +8,35 @@
 #include <utility>
 #include <vector>
 
-#include "boolean_algebras/qlt/parser/qlt_parser.generated.h"
-#include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
-#include "ba_types.h"
-// Reaches nothing beyond the standard library itself, unlike normalizer.h,
-// so it is safe here; needed for `result<...>`.
-#include "tau_diagnostics.h"
 #include "solver_types.h"
 #include "boolean_algebras/qlt/qlt_options.h"
+#include "boolean_algebras/qlt/qlt_ba_hooks_ext.tmpl.h"
+#include "boolean_algebras/qlt/qlt_qe.tmpl.h"
+#include "boolean_algebras/qlt/qlt_solver.tmpl.h"
+#include "boolean_algebras/qlt/qlt_codegen.tmpl.h"
 
 namespace idni::tau_lang {
 
-// Defined in the qlt_qe / qlt_solver templates this file includes at its end;
-// declared here so the descriptor's own definition context can name them.
-template <NodeType node>
-std::optional<bool> qlt_omcat_qe(tref var, tref body);
-
-template <NodeType node>
-static tref qlt_dlo_fm_residual(tref var, tref body);
-
-template <NodeType node>
-tref qlt_cells_residual(tref var, tref body);
-
-template <NodeType node>
-tref qlt_test_point_residual(tref var, tref body);
-
-template <NodeType node>
-static std::optional<bool> qlt_ground_truth(tref fm);
-
-template <NodeType node>
-static std::optional<std::vector<tref>> qlt_dense_order_candidates(
-	size_t type_id, tref fm);
-
-template <NodeType node>
-static result<std::optional<solution<node>>>
-	qlt_omcat_solve_inequality_system(const inequality_system<node>& sys,
-		const solver_options& options);
-
-template <NodeType node>
-result<std::optional<solution<node>>> qlt_solve_extreme(tref form,
-	bool maximum, size_t type_id);
-
-template <NodeType node>
-static std::optional<tref> qlt_codegen_witness(tref var, tref conj);
-
-inline std::optional<std::string> qlt_codegen_constant_text(const qlt& x);
-inline std::optional<qlt> qlt_codegen_constant(const std::string& text);
-
-template <NodeType node>
-static std::optional<int> qlt_singleton_cmp(
-	const tree<node>& c1, const tree<node>& c2);
-
-/**
- * @brief The qlt descriptor: the dense linear order of the rationals, whose
- * constants and variables denote points.
- *
- * Core reaches its quantifier elimination, ground decision and inequality
- * solver through the optional members below.
- * @tparam PackBAs The BAs of the configured pack.
- */
-template <typename... PackBAs>
-struct ba_descriptor<qlt, node<PackBAs...>>
-	: ba_literal_descriptor<qlt, node<PackBAs...>,
-		[](const auto& src) { return parse_qlt<PackBAs...>(src); },
-		literal_incomplete_with<qlt_parser>>,
-	  ba_canonical_ends<qlt, is_qlt_one, is_qlt_zero>
+/// The dense linear order of the rationals. A constant denotes one point.
+template <typename... BAs>
+struct ba_descriptor<qlt, node<BAs...>>
+	: TAU_BA_LITERAL_PARSER(qlt, qlt, BAs), ba_non_aba_omcat,
+	  ba_canonical_ends<qlt, is_qlt_one, is_qlt_zero>,
+	  ba_value_operations<qlt, normalize_qlt, qlt_splitter>,
+	  ba_splitter_of_one<qlt, node<BAs...>, qlt_splitter_one>,
+	  ba_codegen_constants<qlt, qlt_codegen_constant_text, qlt_codegen_constant>
 {
-	using node_t = node<PackBAs...>;
+	using node_t = node<BAs...>;
 	using tau = tree<node_t>;
-	using named = ba_descriptor_named<ba_descriptor, qlt, node_t>;
-	using named::bf_constant;
 
-	static constexpr const char* type_name = "qlt";
+	TAU_BA_LITERALS("qlt", "1", "0", "a rational such as 3/2, or a name")
+	TAU_BA_OPTIONS(qlt_option_set, qlt_bind_options<node_t>)
 
-	/** @brief The 64-bit content hash: std::hash<qlt> keeps 32 bits on wasm32. */
 	static std::uint64_t hash_constant(const qlt& x) { return qlt_hash(x); }
-
-	/** @brief qlt is ω-categorical but not a Boolean algebra. */
-	static constexpr bool atomless = false;
-	static constexpr bool non_aba_omcat = true;
-
-	/// qlt's options, each named `qlt-<name>`.
-	static const option_set& declared_options() { return qlt_option_set; }
-	/// Binds qlt's options, declared by the pack, to qlt's fields.
-	static result<void> bind_options(options_repository& repo) {
-		return qlt_bind_options<node_t>(repo);
-	}
 
 	// A Boolean fold attempted by the pack can return no point.
 	static bool exact_constant(const qlt& x) { return tau_constant_is_value(x); }
-
-	/// @brief The literal `1`: the typed 1 of qlt is the rational 1.
-	static std::string literal_one(tref) { return "1"; }
-
-	/// @brief The literal `0`: the typed 0 of qlt is the rational 0.
-	static std::string literal_zero(tref) { return "0"; }
-
-	/// @brief Return @p x: a qlt is normalised at construction.
-	static result<qlt> normalize(const qlt& x) {
-		return result<qlt>{normalize_qlt(x)};
-	}
-
-	/// @brief A point has no smaller part.
-	static result<qlt> splitter(const qlt& x, splitter_type st) {
-		return result<qlt>{qlt_splitter(x, st)};
-	}
-
-	/// @brief The point `{1/2}` (qlt_splitter_one) as a `bf` constant: a
-	/// qlt value is one rational, so no set is interned even here (qlt is
-	/// no Boolean algebra, and the point solver does not split).
-	static tref splitter_one(tref) {
-		const size_t ba_type = ba_types<node_t>::id(qlt_type<node_t>());
-		return tau::get(tau::bf, tau::get_ba_constant(
-			typename node_t::constant(qlt_splitter_one()), ba_type));
-	}
-
-	/** @brief What a constant of the type is, for a refused one. */
-	static std::string constant_form(tref) {
-		return "a rational such as 3/2, or a name";
-	}
 
 	/**
 	 * @brief The singleton `{0}` typed @p ba_type, wrapped as a bf constant.
@@ -296,22 +200,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return qlt_codegen_witness<node_t>(var, conj);
 	}
 
-	/** @brief @p x as the text a generated program holds; nullopt when it
-	 * is not a finite point. */
-	static result<std::optional<std::string>> codegen_constant_text(
-		const qlt& x)
-	{
-		return result<std::optional<std::string>>(
-			qlt_codegen_constant_text(x));
-	}
-
-	/** @brief The point codegen_constant_text wrote. */
-	static std::optional<qlt> codegen_constant(tref,
-		const std::string& text)
-	{
-		return qlt_codegen_constant(text);
-	}
-
 	/**
 	 * @brief A model of @p sys in points; nullopt when no points satisfy
 	 * it, an UNKNOWN error when it cannot be decided.
@@ -338,10 +226,5 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 };
 
 } // namespace idni::tau_lang
-
-#include "boolean_algebras/qlt/qlt_ba_hooks_ext.tmpl.h"
-#include "boolean_algebras/qlt/qlt_qe.tmpl.h"
-#include "boolean_algebras/qlt/qlt_solver.tmpl.h"
-#include "boolean_algebras/qlt/qlt_codegen.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__

@@ -17,7 +17,7 @@
 
 #include "tau_diagnostics.h"
 #include "tau_tree.h"
-#include "ba_types.h"
+#include "boolean_algebras/ba_descriptor_named.h"
 
 namespace idni::tau_lang {
 
@@ -74,6 +74,12 @@ bool literal_incomplete_with(const std::string& src) {
 	auto parsed = Parser::instance().parse(src.c_str(), src.size());
 	return !parsed.found && parsed.parse_error.at_eof();
 }
+
+// Keep parse_<id> lazy. Even a pack that cannot store BA can ask its name.
+#define TAU_BA_LITERAL_PARSER(BA, id, Pack) \
+	ba_literal_descriptor<BA, node<Pack...>, \
+		[](const auto& src) { return parse_##id<Pack...>(src); }, \
+		literal_incomplete_with<id##_parser>>
 
 /// @p value as a constant of the pack @p BAs, typed by @p BA's descriptor.
 template <typename BA, typename... BAs>

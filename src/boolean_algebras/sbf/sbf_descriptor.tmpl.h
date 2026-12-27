@@ -1,10 +1,5 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-/**
- * @file sbf_descriptor.tmpl.h
- * @brief Descriptor through which core reaches the SBF Boolean algebra.
- */
-
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_DESCRIPTOR_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_DESCRIPTOR_TMPL_H__
 
@@ -13,51 +8,32 @@
 #include <set>
 #include <string>
 
-#include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
-#include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
+#include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
+#include "boolean_algebras/sbf/sbf_codegen.tmpl.h"
 
 namespace idni::tau_lang {
 
-// Defined in sbf_codegen.tmpl.h, included at this file's end; declared here
-// so the descriptor's own definition context can name it.
-inline result<std::optional<std::string>> sbf_codegen_constant_text(
-	const sbf_ba& v);
-inline std::optional<sbf_ba> sbf_codegen_constant(const std::string& text);
-
-/// The descriptor of the BDD-backed simple Boolean formula algebra (`sbf`).
-template <typename... PackBAs>
-struct ba_descriptor<sbf_ba, node<PackBAs...>>
-	: ba_literal_descriptor<sbf_ba, node<PackBAs...>,
-		[](const auto& src) { return parse_sbf<PackBAs...>(src); },
-		literal_incomplete_with<sbf_parser>>,
-	  ba_canonical_ends<sbf_ba, is_sbf_one, is_sbf_zero>
+template <typename... BAs>
+struct ba_descriptor<sbf_ba, node<BAs...>>
+	: TAU_BA_LITERAL_PARSER(sbf_ba, sbf, BAs), ba_atomless,
+	  ba_canonical_ends<sbf_ba, is_sbf_one, is_sbf_zero>,
+	  ba_value_operations<sbf_ba, normalize_sbf, sbf_splitter>,
+	  ba_splitter_of_one<sbf_ba, node<BAs...>, sbf_splitter_one>,
+	  ba_codegen_constants<sbf_ba, sbf_codegen_constant_text, sbf_codegen_constant>
 {
-	using node_t = node<PackBAs...>;
-	using tau = tree<node_t>;
-	using named = ba_descriptor_named<ba_descriptor, sbf_ba, node_t>;
-	using named::bf_constant;
+	using ba_descriptor_named<ba_descriptor, sbf_ba, node<BAs...>>::bf_constant;
 
-	static constexpr const char* type_name = "sbf";
-	/// The value order for atomless witness selection, independent of pool ids.
+	TAU_BA_LITERALS("sbf", "1", "0",
+		"0, 1, or an expression over names such as a & b'")
+	static constexpr int default_type_priority = 1;
+	static constexpr bool can_host_bool = true;
+
+	// Both choices depend on variable names, independently of pool ids.
+	static std::uint64_t hash_constant(const sbf_ba& x) { return x->hash(); }
 	static std::weak_ordering witness_order(const sbf_ba& x, const sbf_ba& y) {
 		return sbf_canonical_compare(x, y) <=> 0;
 	}
-
-	/// Priority for the pack's default type (lower wins).
-	static constexpr int default_type_priority = 1;
-
-	/** @brief The 64-bit hash of the function by the names of its variables
-	 * (bdd_handle::hash), the same in every session: std::hash keeps 32 bits
-	 * on wasm32. */
-	static std::uint64_t hash_constant(const sbf_ba& x) { return x->hash(); }
-	/// sbf is atomless.
-	static constexpr bool atomless = true;
-	/// sbf is not a non-aba omega-categorical algebra.
-	static constexpr bool non_aba_omcat = false;
-
-	/** @brief sbf can carry a plain 0 or 1. */
-	static constexpr bool can_host_bool = true;
 
 	/** @brief Keep sbf's own grammar in step with core's var/charvar mode. */
 	static void set_charvar(bool charvar) {
@@ -67,13 +43,6 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		sbf_charvar = charvar;
 	}
 
-	/// The spelling of the sbf one, `1`.
-	static std::string literal_one(tref) { return "1"; }
-
-	/// The spelling of the sbf zero, `0`.
-	static std::string literal_zero(tref) { return "0"; }
-
-	/** @brief The sbf constant holding @p value (0 or 1), wrapped as a bf constant; nullptr for any other value. */
 	static tref value_constant(size_t, size_t value) {
 		if (value > 1) return nullptr;
 		return bf_constant(value ? sbf_one() : sbf_zero());
@@ -81,7 +50,7 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 
 	/// The value of the bf or ba_constant @p c; none when it is no sbf constant.
 	static std::optional<sbf_ba> value_of_constant(tref c) {
-		return ba_operand_value<sbf_ba, tau>(c);
+		return ba_operand_value<sbf_ba, tree<node<BAs...>>>(c);
 	}
 
 	/// The sbf that is the letter @p name.
@@ -130,44 +99,8 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 			letters.emplace(var_dict(from), letter_value(name));
 		return bf_constant((*f)->compose(letters));
 	}
-
-	/// @p x unchanged: a BDD is already in normal form.
-	static result<sbf_ba> normalize(const sbf_ba& x) {
-		return result<sbf_ba>{normalize_sbf(x)};
-	}
-
-	/// A splitter of @p x of kind @p st (sbf_splitter).
-	static result<sbf_ba> splitter(const sbf_ba& x, splitter_type st) {
-		return result<sbf_ba>{sbf_splitter(x, st)};
-	}
-
-	/// A bad splitter of one, wrapped as an sbf bf constant.
-	static tref splitter_one(tref) {
-		return bf_constant(sbf_splitter_one());
-	}
-
-	/** @brief What a constant of the type is, for a refused one. */
-	static std::string constant_form(tref) {
-		return "0, 1, or an expression over names such as a & b'";
-	}
-
-	/** @brief @p v as the text a generated program holds. */
-	static result<std::optional<std::string>> codegen_constant_text(
-		const sbf_ba& v)
-	{
-		return sbf_codegen_constant_text(v);
-	}
-
-	/** @brief The element codegen_constant_text wrote. */
-	static std::optional<sbf_ba> codegen_constant(tref,
-		const std::string& text)
-	{
-		return sbf_codegen_constant(text);
-	}
 };
 
 } // namespace idni::tau_lang
-
-#include "boolean_algebras/sbf/sbf_codegen.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_DESCRIPTOR_TMPL_H__

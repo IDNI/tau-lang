@@ -6,8 +6,9 @@ uses to reach it. Which BAs a build contains is chosen at configure time with
 `-DTAU_BAS=`. Core names no BA, so adding one touches no file outside its own
 directory (plus, out-of-tree, a single registration call).
 
-Start by copying `src/boolean_algebras/_template/`, a working two-element BA;
-its `README.md` is the short version of this page.
+Start by copying `src/boolean_algebras/_template/`. It uses a Boolean value
+to exercise the interface. Replace its placeholder classification and
+splitters when you supply your value type. Its `README.md` is the short guide.
 
 ## The pack
 
@@ -129,39 +130,66 @@ against the line naming it:
   a `result<tref>`, described below)
 - **parsing** — `parse`
 
-A BA whose one type is named by `type_name` alone can derive its descriptor
-from `ba_descriptor_named<Descriptor, BA, Node>`
-(`src/boolean_algebras/ba_descriptor_named.h`), naming the descriptor itself
-as `Descriptor`. It supplies `matches_type`, `type_tree` and `owns_type` from
-`type_name`, `is_closed` answering `true`, and `bf_constant(value)`, the
-value wrapped as a bf constant of the type (for `splitter_one` or
-`value_constant`); declare `is_closed` in the descriptor when a constant can
-have free symbols. The base declares no optional capability, so deriving
-from it changes no `ba_has_*` answer; keep it that way, or every algebra
-deriving from it would seem to have the capability. Inside the descriptor
-the base is dependent, so bring `bf_constant` in with
-`using named = ba_descriptor_named<ba_descriptor, BA, node_t>;` and
-`using named::bf_constant;`. A parameterized BA (bv) writes the type members
-itself.
+#### One named type
 
-Declare `atomless = false` whenever your algebra has an atom, even if it is
-infinite. Declare `two_element = true` when every type of it is the
-two-element algebra (Bool, the plugin template). Any other algebra that is not
-atomless must declare `splitter` and `splitter_one`, unless it decides its
-systems with a `solve` of its own (bv): the minterm solver refutes a system of
-your type only by splitting its coefficients down to atoms, so a splitter must
-give a proper part of every element that is not an atom, and the element
-itself for an atom. `ba_descriptor_complete` refuses an algebra that has
-neither; a search that still meets an element no splitter parts answers an
-error, never "no solution". Core then never distributes a quantifier over several disequations
+For a generated grammar, start with the
+[qint descriptor](../src/boolean_algebras/qint/qint_descriptor.tmpl.h).
+Include `boolean_algebras/ba_literal_parse.h` and declare the parser and
+value operations before the specialization. The helpers are optional.
+Existing specializations can keep their members.
+
+- Use `TAU_BA_LITERAL_PARSER(BA, id, BAs)` as a base for a descriptor over
+  `node<BAs...>`. For instance, `TAU_BA_LITERAL_PARSER(sbf_ba, sbf, BAs)`
+  pairs `parse_sbf<BAs...>` with `sbf_parser` for the REPL's truncation
+  check. The call stays inside a lambda because even a pack that cannot
+  store a `BA` can ask its name. The underlying `ba_literal_descriptor`
+  gives priority 50, keeps terms and symbols unchanged
+  and orders witnesses by `<=>`. Override any of these as needed, especially
+  when the value order depends on storage IDs (sbf).
+- In the body, `TAU_BA_LITERALS("qint", "top", "bot")` gives the type name
+  and the spellings of one and zero. A fourth argument supplies the
+  phrase for `constant_form`. Omit it to leave the capability absent.
+- Use `ba_canonical_ends` only when the two syntactic predicates also decide
+  the semantic questions. Otherwise write the four members as hsb does.
+- `ba_value_operations<BA, Normalize, Split>` accepts functions returning
+  either a value or a `result<BA>`. It preserves a report from either operation.
+  `ba_splitter_of_one<BA, node<BAs...>, Seed>` wraps `Seed()` as a typed
+  `bf` constant. It calls `Seed` only when a splitter is requested.
+- For generated constants whose text needs no type parameter, add
+  `ba_codegen_constants<BA, Write, Read>` as in sbf. For options, use
+  `TAU_BA_OPTIONS(qlt_option_set, qlt_bind_options<node_t>)` with your own
+  set and binder, as described under [Options](#options).
+
+For a handwritten parser, the skeleton uses the underlying
+`ba_descriptor_named<Descriptor, BA, Node>` in
+`boolean_algebras/ba_descriptor_named.h`, passing the specialization itself
+as `Descriptor`. Both paths supply `matches_type`, `type_tree`, `owns_type`
+and `bf_constant(value)` from `type_name`. Qualify the latter as
+`ba_descriptor::bf_constant(value)` inside a dependent specialization.
+Both answer `true` for `is_closed` unless you override it. A parameterized
+BA (bv) writes its own type members.
+
+#### Classification and decisions
+
+Use `ba_atomless` for an atomless algebra. Declare `atomless = false`
+whenever your algebra has an atom, even if it is infinite. Declare
+`two_element = true` when every type is the two-element algebra (Bool,
+the out-of-tree example). Any other algebra with atoms must declare
+`splitter` and `splitter_one` unless it decides its systems with a `solve`
+of its own (bv). The minterm solver refutes a system by splitting its
+coefficients down to atoms. A splitter must give a proper part of every
+nonzero element other than an atom, and the element itself for an atom.
+`ba_descriptor_complete` enforces the presence of the members. If a
+search still meets an element no splitter parts, it reports an error.
+For an algebra with atoms, core never distributes a quantifier over several disequations
 (`ex x (A && B) == ex x A && ex x B` for negated atoms), a law that holds only
 without atoms (`pack_type_is_atomic`). It keeps that law's `F`, which holds in
 any Boolean algebra, asks your `omcat_qe` otherwise, and keeps the binder
 when neither decides.
 
-Declare `non_aba_omcat = true` only for a theory whose variables denote
-points of an ω-categorical structure rather than elements of a Boolean
-algebra, its constants being such points too (qlt, str). The type check then
+Use `ba_non_aba_omcat` (`non_aba_omcat = true`) only for a non-Boolean
+theory whose variables and constants denote points of an ω-categorical
+structure (qlt, str). The type check then
 refuses `&`, `|`, `'` and `^` on terms of your type, and replaces a bare `0`
 or `1` by the point your `bare_end_point(ba_type, one)` returns, or refuses
 it when you return `nullptr` or have no such member. Core then hands every

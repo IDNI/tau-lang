@@ -30,6 +30,10 @@ using reordered_dispatcher =
 static_assert(assert_pack_descriptors_complete<conv_node>(),
 	"a converted BA's descriptor is incomplete");
 
+// Asking for a name must not instantiate a parser that would put a qint
+// into the variant of a pack that has no qint.
+static_assert(std::string_view(ba_descriptor<qint, mini_node>::type_name) == "qint");
+
 template struct base_ba_dispatcher<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>;
 template result<typename conv_node::constant_with_type>
 ba_constants<conv_node>::get(const std::string&, tref, const std::string);
@@ -173,6 +177,13 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_codegen_constant<N, sbf_ba>);
 		static_assert(ba_has_codegen_constant<N, bv> && ba_has_codegen_constant<N, qlt>);
 		static_assert(ba_has_codegen_constant<N, qint> && !ba_has_codegen_constant<N, hsb>);
+		static_assert(!ba_has_codegen_constant<N, nlang_ba>);
+		static_assert(ba_has_options<N, hsb> && ba_has_options<N, qlt>
+			&& ba_has_options<N, nlang_ba>);
+		static_assert(!ba_has_options<N, qint> && !ba_has_options<N, sbf_ba>);
+		static_assert(ba_has_constant_form<N, hsb> && ba_has_constant_form<N, qint>
+			&& ba_has_constant_form<N, sbf_ba> && ba_has_constant_form<N, qlt>);
+		static_assert(!ba_has_constant_form<N, nlang_ba>);
 		static_assert(ba_has_literal_incomplete<N, bv> && ba_has_literal_incomplete<N, sbf_ba>);
 		static_assert(ba_has_literal_incomplete<N, qint> && ba_has_literal_incomplete<N, hsb>);
 		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);

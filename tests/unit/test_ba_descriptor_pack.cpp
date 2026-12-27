@@ -51,6 +51,9 @@ static_assert(assert_pack_descriptors_complete<node<ext_ba, sbf_ba>>(),
 static_assert(ba_two_element_v<node<ext_ba, sbf_ba>, ext_ba>);
 static_assert(ba_descriptor<my_ba, template_node>::atomless
 	&& !ba_two_element_v<template_node, my_ba>);
+static_assert(!ba_has_literal_incomplete<template_node, my_ba>
+	&& !ba_has_constant_form<template_node, my_ba>
+	&& !ba_has_options<template_node, my_ba>);
 
 } // namespace idni::tau_lang
 
@@ -182,6 +185,24 @@ TEST_SUITE("Bool constants and the constant source text") {
 TEST_SUITE("the plugin template beside sbf") {
 
 	using D = ba_descriptor<my_ba, template_node>;
+
+	TEST_CASE("value operations wrap a value and preserve a failed split") {
+		using ops = ba_value_operations<my_ba,
+			[](const my_ba& x) { return x; },
+			[](const my_ba& x, splitter_type st) {
+				result<my_ba> r;
+				if (st == splitter_type::upper)
+					return r.with_error(code::internal_error, "upper split failed");
+				return r.with_value(x);
+			}>;
+		CHECK( ops::normalize(my_ba{true}).value() == my_ba{true} );
+		auto s = ops::splitter(my_ba{true}, splitter_type::upper);
+		CHECK_FALSE( s.has_value() );
+		CHECK( s.has_error() );
+		std::ostringstream os;
+		s.print(os);
+		CHECK( os.str().find("upper split failed") != std::string::npos );
+	}
 
 	TEST_CASE("parses its literals and refuses another text") {
 		auto one = D::parse("1", D::type_tree());

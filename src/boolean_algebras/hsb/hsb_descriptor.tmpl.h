@@ -1,75 +1,38 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-/**
- * @file hsb_descriptor.tmpl.h
- * @brief Descriptor through which core reaches the hsb Boolean algebra.
- */
-
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__HSB__HSB_DESCRIPTOR_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__HSB__HSB_DESCRIPTOR_TMPL_H__
 
-#include "boolean_algebras/hsb/parser/hsb_parser.generated.h"
-#include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
-#include "ba_types.h"
 #include "boolean_algebras/hsb/hsb_options.h"
 
 namespace idni::tau_lang {
 
-/**
- * @brief The hsb descriptor: half-open polyhedra in R^d. Each member answers
- * the contract `ba_descriptor_complete` (ba_descriptor.h) names for it.
- */
-template <typename... PackBAs>
-struct ba_descriptor<hsb, node<PackBAs...>>
-	: ba_literal_descriptor<hsb, node<PackBAs...>,
-		[](const auto& src) { return parse_hsb<PackBAs...>(src); },
-		literal_incomplete_with<hsb_parser>>
+/// Half-open polyhedra in R^d.
+template <typename... BAs>
+struct ba_descriptor<hsb, node<BAs...>>
+	: TAU_BA_LITERAL_PARSER(hsb, hsb, BAs), ba_atomless,
+	  ba_splitter_of_one<hsb, node<BAs...>, hsb_splitter_one>
 {
-	using node_t = node<PackBAs...>;
-	using tau = tree<node_t>;
-	using named = ba_descriptor_named<ba_descriptor, hsb, node_t>;
-	using named::bf_constant;
+	TAU_BA_LITERALS("hsb", "top", "bot", "a linear condition such as x[0] < 1")
+	TAU_BA_OPTIONS(hsb_option_set, hsb_bind_options<node<BAs...>>)
 
-	static constexpr const char* type_name = "hsb";
-
-	/// The platform-independent 64-bit content hash of @p x.
 	static std::uint64_t hash_constant(const hsb& x) { return x.content_hash(); }
 
-	/** @brief hsb is atomless: it generalizes qint's intervals to polyhedra
-	 * in R^d, so every nonzero element splits. */
-	static constexpr bool atomless = true;
-	/// hsb is an ABA, not a non-ABA omega-categorical type.
-	static constexpr bool non_aba_omcat = false;
-
-	/// The options of hsb, in hsb_options.h.
-	static const option_set& declared_options() { return hsb_option_set; }
-
-	/// Binds each option of hsb to its field.
-	static result<void> bind_options(options_repository& repo) {
-		return hsb_bind_options<node_t>(repo);
-	}
-
-	/// `true` when @p x is the top element as written; a normalized value
-	/// that is the whole space is.
+	// The root alone decides the syntactic tests. The semantic ones need
+	// linear feasibility even for a constant with no free symbols.
 	static bool is_syntactic_one(const hsb& x) {
 		return x.root_kind() == hsb::kind::top;
 	}
 
-	/// `true` when @p x is the bottom element as written; a normalized
-	/// value that is empty is.
 	static bool is_syntactic_zero(const hsb& x) {
 		return x.root_kind() == hsb::kind::bot;
 	}
 
-	/// Whether @p x is the whole space, by LRA feasibility; an internal
-	/// error when the solver does not decide.
 	static result<bool> is_one(const hsb& x) {
 		return decided(try_is_hsb_zero(~x));
 	}
 
-	/// Whether @p x is empty, by LRA feasibility; an internal error when
-	/// the solver does not decide.
 	static result<bool> is_zero(const hsb& x) {
 		return decided(try_is_hsb_zero(x));
 	}
@@ -103,21 +66,12 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 		return r.with_value(std::move(v));
 	}
 
-	/// Source spelling of the top element.
-	static std::string literal_one(tref) { return "top"; }
-
-	/// Source spelling of the bottom element.
-	static std::string literal_zero(tref) { return "bot"; }
-
-	/// The normal form of @p x.
 	static result<hsb> normalize(const hsb& x) {
 		const size_t before = detail::lra_contract_breaks;
 		hsb n = normalize_hsb(x);
 		return unless_contract_broken(before, std::move(n));
 	}
 
-	/// A part of @p x below it (hsb_splitter); @p st is ignored. An internal
-	/// error when the LRA solver answers no question that would give one.
 	static result<hsb> splitter(const hsb& x, splitter_type st) {
 		result<hsb> r;
 		const size_t before = detail::lra_contract_breaks;
@@ -137,16 +91,6 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 			"internal error: the LRA solver found no point of a "
 			"nonempty hsb constant to split");
 		return r.with_value(std::move(s));
-	}
-
-	/// The fixed seed `{x[0] < 0}`, a proper part of top, as an hsb bf constant.
-	static tref splitter_one(tref) {
-		return bf_constant(hsb_splitter_one());
-	}
-
-	/** @brief What a constant of the type is, for a refused one. */
-	static std::string constant_form(tref) {
-		return "a linear condition such as x[0] < 1";
 	}
 };
 
