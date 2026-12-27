@@ -20,14 +20,14 @@ TEST_SUITE("qlt: always") {
 
 TEST_SUITE("qlt: interval constraints") {
 	TEST_CASE("open interval sat") {
-		CHECK(sat_or_fail("(always o1[t]:qlt > {1/4}:qlt && o1[t]:qlt < {3/4}:qlt)."));
+		CHECK(sat_or_fail("(always (o1[t]:qlt > {1/4}:qlt && o1[t]:qlt < {3/4}:qlt))."));
 	}
 	TEST_CASE("negative open interval sat") {
-		CHECK(sat_or_fail("(always o1[t]:qlt > {-1}:qlt && o1[t]:qlt < {0}:qlt)."));
+		CHECK(sat_or_fail("(always (o1[t]:qlt > {-1}:qlt && o1[t]:qlt < {0}:qlt))."));
 	}
 	TEST_CASE("degenerate open interval unsat") {
 		// (x > 1/2) && (x < 1/2) is empty in DLO
-		CHECK_FALSE(sat_or_fail("(always o1[t]:qlt > {1/2}:qlt && o1[t]:qlt < {1/2}:qlt)."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:qlt > {1/2}:qlt && o1[t]:qlt < {1/2}:qlt))."));
 	}
 }
 

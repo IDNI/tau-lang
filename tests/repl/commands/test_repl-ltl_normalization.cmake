@@ -183,6 +183,13 @@ foreach(_cap IN ITEMS 0 1 1048575 1048576)
 	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endforeach()
 
+# An atom that is false at every step forbids only atoms of its own type: the
+# sbf atom beside the bitvector one stays free, and o2 meets the goal.
+add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
+	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))"
+	"p0  :=  o1\\[t\\]:bv\\[8\\] != { 3 }:bv\\[8\\].*p1  :=  o2\\[t\\]:sbf = 0.*LTL skeleton: \\(G\\(p0\\) & F\\(p1\\)\\).*\nREALIZABLE"
+	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off)
+
 # Keep o1 away from three and set o2 to zero immediately to meet the until.
 add_repl_test(ltl_normalization-until_ends_on_a_different_stream
 	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"

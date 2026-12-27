@@ -10,27 +10,27 @@ using test_case = array<string, 3>;
 using test_cases = vector<test_case>;
 
 test_cases ex_cases = {
-	{ "ex x x=0.",                  "ex b1 b1 = 0",             "T" },
-	{ "ex x,y xy=0.",               "ex b2, b1 b2 b1 = 0",         "T" },
-	{ "ex x ex y xy=0.",            "ex b2, b1 b2 b1 = 0",         "T" },
+	{ "ex x x=0.",                  "ex b1:bool b1 = 0",             "T" },
+	{ "ex x,y xy=0.",               "ex b2:bool, b1:bool b2 b1 = 0",         "T" },
+	{ "ex x ex y xy=0.",            "ex b2:bool, b1:bool b2 b1 = 0",         "T" },
 };
 
 test_cases all_cases = {
-	{ "all x x!=0.",                "all b1 b1 != 0",           "F" },
-	{ "all x,y xy!=0.",             "all b2, b1 b2 b1 != 0",       "F" },
-	{ "all x all y xy!=0.",         "all b2, b1 b2 b1 != 0",       "F" },
+	{ "all x x!=0.",                "all b1:bool b1 != 0",           "F" },
+	{ "all x,y xy!=0.",             "all b2:bool, b1:bool b2 b1 != 0",       "F" },
+	{ "all x all y xy!=0.",         "all b2:bool, b1:bool b2 b1 != 0",       "F" },
 };
 
 test_cases ex_all_cases = {
-	{ "ex x all y x=y.",            "ex b2 all b1 b2 = b1", "F" },
+	{ "ex x all y x=y.",            "ex b2:bool all b1:bool b2 = b1", "F" },
 	{ "ex x,y all w,z x=w&&y=z.",
-		"ex b4, b3 all b2, b1 b4 = b2 && b3 = b1",     "F"},
+		"ex b4:bool, b3:bool all b2:bool, b1:bool b4 = b2 && b3 = b1",     "F"},
 };
 
 test_cases all_ex_cases = {
-	{ "all x ex y x=y.",            "all b2 ex b1 b2 = b1", "T" },
+	{ "all x ex y x=y.",            "all b2:bool ex b1:bool b2 = b1", "T" },
 	{ "all x,y ex w,z x=w && y=z.",
-		"all b4, b3 ex b2, b1 b4 = b2 && b3 = b1",    "T"},
+		"all b4:bool, b3:bool ex b2:bool, b1:bool b4 = b2 && b3 = b1",    "T"},
 };
 
 ostream& operator<<(ostream& os, const test_case& tc) {
