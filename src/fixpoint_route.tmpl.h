@@ -2713,66 +2713,6 @@ inline const char* verdict_text(fixpoint_verdict v) {
 		: v == fixpoint_verdict::unrealizable ? "F" : "not taken";
 }
 
-// Only a question about values that the game actually reads needs moves
-// on regions holding the constants. Otherwise the winner alone suffices.
-template <NodeType node, typename T>
-result<T> on_runs(const std::vector<program_set_part>& parts, T missing) {
-	constexpr bool verdict = std::is_same_v<T, fixpoint_verdict>;
-	result<T> r;
-	auto left = [&](const char* why) {
-		LOG_DEBUG << (verdict ? "Runs" : "Constants")
-			<< " of a set of programs: another way decides: " << why;
-		return std::move(r).with_value(missing);
-	};
-	const char* why = runs_not_asked();
-	if (!verdict && why) return left(why);
-	trefs formulas;
-	for (const auto& part : parts)
-		for (const trefs* of : { &part.realized, &part.broken })
-			formulas.insert(formulas.end(), of->begin(), of->end());
-	if (formulas.empty()) return r.with_value(missing);
-	if constexpr (verdict) {
-		for (tref f : formulas)
-			LOG_TRACE << "fixpoint_route_nonempty/formulas: " << LOG_FM(f);
-	}
-	if (why) return left(why);
-	const infinite_traces_scope infinite;
-	const bool_carrier_scope<node> carrier(formulas);
-	auto _s = r.open("runs_of_program_sets");
-	TAU_TRY(auto g, game_on_runs<node>(parts, formulas, why));
-	if (!g) return left(why);
-	auto failed = [&](report&& tried) {
-		reject_game<node>(r, verdict
-			? "the game on the runs of a set of programs could not be decided"
-			: "the game on the runs of a set of programs gave no values of its constants",
-			formulas[0], std::move(tried));
-		return r.with_value(missing);
-	};
-	if constexpr (verdict) {
-		ltl_verdict_scope scope;
-		auto w = winner_on_runs<node>(*g);
-		if (!w.has_value()) return failed(std::move(w).report());
-		const auto v = r.merge_take(std::move(w)).value();
-		if (v == data_game_verdict::undecided)
-			return left("the data game leaves the game undecided");
-		count_ltl_route("runs of program sets");
-		const auto out = v == data_game_verdict::realizable
-			? T::realizable : T::unrealizable;
-		LOG_TRACE << "fixpoint_route_nonempty/result: " << verdict_text(out);
-		return r.with_value(out);
-	} else {
-		const bool reads = std::ranges::any_of(g->atoms, [](const auto& a) {
-			return reads_constant<node>(a.first); });
-		auto w = reads ? condition_of<node>(*g, true)
-			: winner_on_runs<node>(*g).and_then([](data_game_verdict v) {
-				return result<T>{ v == data_game_verdict::undecided ? T{}
-					: v == data_game_verdict::realizable ? tree<node>::_T()
-					: tree<node>::_F() }; });
-		if (!w.has_value()) return failed(std::move(w).report());
-		return r.with_value(r.merge_take(std::move(w)).value());
-	}
-}
-
 } // namespace fixpoint_route_detail
 
 /** @internal @copydoc fixpoint_route_plays @endinternal */
@@ -2904,15 +2844,41 @@ template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_nonempty(
 	const std::vector<program_set_part>& parts)
 {
-	return fixpoint_route_detail::on_runs<node>(parts, fixpoint_verdict::not_taken);
-}
-
-/** @internal @copydoc fixpoint_route_nonempty_for @endinternal */
-template <NodeType node>
-result<std::optional<tref>> fixpoint_route_nonempty_for(
-	const std::vector<program_set_part>& parts)
-{
-	return fixpoint_route_detail::on_runs<node>(parts, std::optional<tref>{});
+	namespace fr = fixpoint_route_detail;
+	result<fixpoint_verdict> r;
+	auto left = [&](const char* why) {
+		LOG_DEBUG << "Runs of a set of programs: another way decides: " << why;
+		return std::move(r).with_value(fixpoint_verdict::not_taken);
+	};
+	trefs formulas;
+	for (const auto& part : parts)
+		for (const trefs* of : { &part.realized, &part.broken })
+			formulas.insert(formulas.end(), of->begin(), of->end());
+	if (formulas.empty()) return r.with_value(fixpoint_verdict::not_taken);
+	for (tref f : formulas)
+		LOG_TRACE << "fixpoint_route_nonempty/formulas: " << LOG_FM(f);
+	const char* why = fr::runs_not_asked();
+	if (why) return left(why);
+	const fr::infinite_traces_scope infinite;
+	const bool_carrier_scope<node> carrier(formulas);
+	auto _s = r.open("runs_of_program_sets");
+	TAU_TRY(auto g, fr::game_on_runs<node>(parts, formulas, why));
+	if (!g) return left(why);
+	ltl_verdict_scope scope;
+	auto w = fr::winner_on_runs<node>(*g);
+	if (!w.has_value()) {
+		fr::reject_game<node>(r, "the game on the runs of a set of programs "
+			"could not be decided", formulas[0], std::move(w).report());
+		return r.with_value(fixpoint_verdict::not_taken);
+	}
+	const auto v = r.merge_take(std::move(w)).value();
+	if (v == data_game_verdict::undecided)
+		return left("the data game leaves the game undecided");
+	count_ltl_route("runs of program sets");
+	const auto out = v == data_game_verdict::realizable
+		? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable;
+	LOG_TRACE << "fixpoint_route_nonempty/result: " << fr::verdict_text(out);
+	return r.with_value(out);
 }
 
 /** @internal @copydoc fixpoint_route_strategy @endinternal */

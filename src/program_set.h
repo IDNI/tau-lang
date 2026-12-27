@@ -381,16 +381,6 @@ template <NodeType node>
 bool program_set_left_to_ltlsynt(tref compiled);
 
 /**
- * @brief Whether the runs of the literals of @p e are asked before its compiled
- * specification: by `program-set-route runs` always, by `streams` where only ltlsynt
- * could decide that specification (program_set_left_to_ltlsynt).
- * @tparam node Tree node type.
- * @param e Expression to decide.
- */
-template <NodeType node>
-bool program_set_runs_first(const program_set_expr<node>& e);
-
-/**
  * @brief The input streams @p ctx declares, as (name, type) in the order of
  * its map: the inputs of the interface of a program, which a program-set
  * expression is decided over whether a literal reads them or not (a

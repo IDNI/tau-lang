@@ -2287,34 +2287,6 @@ result<std::optional<bool>> api<node>::program_set_by_runs(
 	});
 }
 
-/** @internal @copydoc api::program_set_values_by_runs @endinternal */
-template <NodeType node>
-result<std::optional<tref>> api<node>::program_set_values_by_runs(
-	const program_set_expr<node>& expr)
-{
-	return with_budget<node>([&] {
-		result<std::optional<tref>> r;
-		TAU_TRY(auto parts, prepared_parts(expr));
-		if (parts.empty()) return r.with_value(std::nullopt);
-		TAU_TRY(auto w, fixpoint_route_nonempty_for<node>(parts));
-		if (!w) return r.with_value(w);
-		// the past is no constant of the expression: some past will do
-		trefs past;
-		for (const auto& part : parts)
-			for (const trefs* of : { &part.realized, &part.broken })
-				for (tref f : *of)
-					for (tref c : tau::get(f).select_top(
-						is_child<node, tau::uconst_name>))
-						if (is_hidden_prediction_constant_name(
-							tau::get(tau::trim(c)).get_string())
-							&& std::ranges::none_of(past, [&](tref p) {
-								return tau::subtree_equals(p, c); }))
-							past.push_back(c);
-		TAU_TRY(tref values, some_values_before_start<node>(*w, past));
-		return r.with_value(std::optional<tref>(values));
-	});
-}
-
 namespace api_detail {
 
 /// Decides whether the set @p expr holds a program by the way

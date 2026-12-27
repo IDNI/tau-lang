@@ -1225,16 +1225,6 @@ struct api {
 	 */
 	static result<std::optional<bool>> program_set_by_runs(
 		const program_set_expr<node>& expr);
-	/**
-	 * @brief The values of the uninterpreted constants of @p expr for which
-	 * its set of programs holds one, by the game of program_set_by_runs
-	 * (fixpoint_route_nonempty_for).
-	 * @param expr The expression.
-	 * @return Exactly these values as a formula over the constants, or
-	 * nullopt when this way does not give them.
-	 */
-	static result<std::optional<tref>> program_set_values_by_runs(
-		const program_set_expr<node>& expr);
 
 	/**
 	 * @brief Whether a program-set expression denotes a nonempty set: some

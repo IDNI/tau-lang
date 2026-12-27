@@ -503,19 +503,6 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 	const std::vector<program_set_part>& parts);
 
 /**
- * @brief The values of the uninterpreted constants of @p parts for which some
- * program is in one of them: one value of a constant for all the parts, each
- * of which may be the one that holds a program at some of the values.
- * @tparam node Tree node type.
- * @param parts The intersections, as fixpoint_route_nonempty takes them.
- * @return Exactly that set of values as a formula over the constants, `F` when
- * there is none, or nullopt when this game does not give it.
- */
-template <NodeType node>
-result<std::optional<tref>> fixpoint_route_nonempty_for(
-	const std::vector<program_set_part>& parts);
-
-/**
  * @brief The strategy of the game of the direct fixpoint route for @p fm
  * asked from step 0, for a run or a program. A game won with no strategy to
  * play is `not_taken`, as one the route does not decide is.
