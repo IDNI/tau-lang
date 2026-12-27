@@ -250,18 +250,21 @@ decision goes to `anti_prenex` as for `qelim`. On both routes,
 rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
-**What is left of a closed sentence goes to a SAT solver, over {0, 1} where that is
-the same question.** Every operation of a term acts on each point of the algebra alone
-(on each bit, in `bv[m]`), so `t = 0` says something of every point and `t != 0` of some
+**What is left of a closed sentence goes to a SAT solver, over {0, 1} where that is the
+same question.** Every operation of a term acts on each point of the algebra alone (on
+each bit, in `bv[m]`), so `t = 0` says something of every point and `t != 0` of some
 point. A quantifier over an atomless algebra keeps that form: `ex x (p = 0 && q != 0 &&
-r != 0)` says that `ex x p = 0` holds everywhere, `ex x (p = 0 && q != 0)` somewhere, and
-the same with `r` somewhere, perhaps elsewhere. So a closed sentence over `sbf` becomes a
-few sentences over {0, 1}, one for each combination of values that the constants have at
-some point (`so_pointwise`), and an algebra without a solver of its own has one. Over a
-finite algebra the last step can fail, since `q` and `r` may need the same bit; with at
-most one such inequation it is right there too, and the bits need not be
-asked together. A sentence that has more, over `bv[m]`, is played bit by bit as one
-game, because one quantifier chooses all bits of its variable at once.
+r != 0)` says that `ex x p = 0` holds everywhere, `ex x (p = 0 && q != 0)` somewhere,
+and the same with `r` somewhere, perhaps elsewhere. So a closed sentence over `sbf`
+becomes a few sentences over {0, 1}, one for each combination of values that the
+constants have at some point (`so_pointwise`), and an algebra without a solver of its
+own has one. Over a finite algebra the last step can fail, since `q` and `r` may need
+the same bit. It is right there too with one such inequation, and with up to `m` of them
+over `bv[m]` when all but one say the same at each bit, as they do without a free
+variable, a constant or an unread term: each takes a bit of its own. Then the bits need
+not be asked together. Any other sentence over `bv[m]` whose terms and constants are all
+read is played bit by bit as one game, because one quantifier chooses all bits of its
+variable at once.
 
 The solver guesses the functions, looks for a counterexample, learns from it and
 guesses again. It is the CaDiCaL that cvc5 already contains (MIT licence). A solver

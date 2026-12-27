@@ -2455,15 +2455,17 @@ TEST_SUITE("second order") {
 			REQUIRE(!x.gave_up);
 		}
 	}
-	/// Does a closed formula hold over {0, 1}? By enumeration.
-	pointwise::over_01 enumerated(ir& g) {
-		return [&g](fid p, const pointwise::point_values& at) -> std::optional<bool> {
+	/// Does a closed formula hold over {0, 1}? By enumeration, with these
+	/// values of the terms that are not read.
+	pointwise::over_01 enumerated(ir& g, std::vector<uint32_t> leaves = {}) {
+		return [&g, leaves = std::move(leaves)](fid p, const pointwise::point_values& at) -> std::optional<bool> {
 			const fid q = g.over_terms(p, once<tid>([&](tid t, auto& self) -> tid {
 				const tnode& n = g.t(t);
 				return n.k != tk::cst ? g.over(t, self)
 					: at.at(n.a) ? g.one() : g.zero();
 			}));
 			oracle o(g, 1);
+			o.leaf_values = leaves;
 			o.env.resize(g.vars.size());
 			const bool r = o.eval(q);
 			if (o.gave_up) return std::nullopt;
@@ -2726,6 +2728,74 @@ TEST_SUITE("second order") {
 		const vid f = g.new_fn("f", 1, true);
 		CHECK(pointwise(g, enumerated(g)).decide(g.ex({ f },
 			g.eq(g.app(f, { g.one() }), g.cst(1)))) == std::nullopt);
+	}
+	TEST_CASE("closed sentences at points: an atom for each inequation") {
+		// ex x, y (x & y != 0 && x & y' != 0 && x' != 0) needs three atoms
+		for (const unsigned w : { 1u, 2u, 3u, 4u }) {
+			mask_constants c(w);
+			ir g(c);
+			const vid x = g.new_var("x"), y = g.new_var("y"), f = g.new_fn("f", 1);
+			const tid tx = g.var(x), ty = g.var(y);
+			const auto decided = [&](fid phi) { return pointwise(g, enumerated(g)).decide(phi); };
+			CHECK(decided(g.ex({ x, y }, g.conj({ g.ne0(g.conj(tx, ty)),
+				g.ne0(g.conj(tx, g.neg(ty))), g.ne0(g.neg(tx)) })))
+				== (w < 3 ? std::nullopt : std::optional(true)));
+			// f(x) f(x') = 0 leaves f(0) or f(1), each at its own atom
+			const fid one = g.all({ x }, g.eq0(g.conj(g.app(f, { tx }), g.app(f, { g.neg(tx) })))),
+				both = g.conj(g.ne0(g.app(f, { g.zero() })), g.ne0(g.app(f, { g.one() })));
+			CHECK(decided(g.ex({ f }, g.conj(one, both)))
+				== (w < 2 ? std::nullopt : std::optional(true)));
+			// what y has two of are atoms: not the same at each
+			CHECK(decided(g.all({ y }, g.disj(g.eq0(ty), g.ex({ x }, g.conj(
+				g.ne0(g.conj(tx, ty)), g.ne0(g.conj(g.neg(tx), ty)))))))
+				== std::nullopt);
+			// nor is a term that is not read, though no value of it matters
+			// to what is asked at a point
+			const tid leaf = g.leaf(g.new_leaf({}));
+			const auto either = [&](fid p, const auto&... at) -> std::optional<bool> {
+				const auto r = enumerated(g, { 0 })(p, at...);
+				return r == enumerated(g, { 1 })(p, at...) ? r : std::nullopt;
+			};
+			CHECK(pointwise(g, either).decide(g.all({ y }, g.disj(g.eq0(g.conj(ty, leaf)),
+				g.ex({ x }, g.conj(g.ne0(g.conj(tx, leaf)), g.ne0(g.conj(g.neg(tx), leaf)))))))
+				== std::nullopt);
+			// 1 of w atoms has no two parts, 1 at one of them and x' anywhere
+			if (w < 2) continue;
+			CHECK(decided(g.ex({ x }, g.conj(g.ne0(g.conj(tx, g.cst(1))),
+				g.ne0(g.conj(g.neg(tx), g.cst(1)))))) == std::nullopt);
+			CHECK(decided(g.ex({ x }, g.conj(g.ne0(g.conj(tx, g.cst(1))),
+				g.ne0(g.neg(tx))))) == std::optional(true));
+		}
+	}
+	TEST_CASE("two inequations that share a term at points, against enumeration") {
+		// ex x (p && x & t != 0 && x' & t != 0): t has two atoms
+		for (const unsigned w : { 2u, 3u }) {
+			size_t compared = 0, truths = 0;
+			for (size_t i = 0; i < 1000 * rounds(); ++i) {
+				mask_constants c(w);
+				ir g(c);
+				generator r(g, c.full, 1245 + static_cast<uint32_t>(i) * 7919u);
+				const vid x = r.element(), y = r.element(), f = r.function(1);
+				const tid tx = g.var(x), t = r.term({ y }, { f }, 1);
+				fid phi = g.ex({ x }, g.conj({ g.eq0(r.term({ x, y }, { f }, 2)),
+					g.ne0(g.conj(tx, t)), g.ne0(g.conj(g.neg(tx), t)) }));
+				if (r.chance(50)) phi = g.disj(phi, g.eq0(r.term({ y }, { f }, 1)));
+				phi = closed(g, r, phi);
+				const auto got = pointwise(g, enumerated(g)).decide(phi);
+				if (!got) continue;
+				oracle o(g, w, 2000000);
+				o.env.resize(g.vars.size());
+				const bool right = o.eval(phi);
+				if (o.gave_up) continue;
+				++compared;
+				truths += right;
+				INFO("case ", i, ", W=", w, ": ", g.str(phi));
+				CHECK(*got == right);
+			}
+			std::cout << "two inequations at points, W=" << w << ": compared "
+				<< compared << ", true " << truths << "\n";
+			CHECK(compared > 50 * rounds());
+		}
 	}
 	TEST_CASE("closed sentences at points: what is refused") {
 		const auto decided = [](ir& g, fid phi) {

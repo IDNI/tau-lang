@@ -1683,3 +1683,21 @@ functions_with_lower_bounds_12
 functions_with_lower_bounds_12_and_another_head
 	right F
 	> valid all f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12:bf<sbf>[2->1] ex g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13 ((f1(x1,x2) & g1(x1,x2)') | (g1(x1,x2) & x1 & f1(x1,x2)') | (f2(x2,x3) & g2(x2,x3)') | (g2(x2,x3) & x2 & f2(x2,x3)') | (f3(x3,x4) & g3(x3,x4)') | (g3(x3,x4) & x3 & f3(x3,x4)') | (f4(x4,x5) & g4(x4,x5)') | (g4(x4,x5) & x4 & f4(x4,x5)') | (f5(x5,x6) & g5(x5,x6)') | (g5(x5,x6) & x5 & f5(x5,x6)') | (f6(x6,x7) & g6(x6,x7)') | (g6(x6,x7) & x6 & f6(x6,x7)') | (f7(x7,x8) & g7(x7,x8)') | (g7(x7,x8) & x7 & f7(x7,x8)') | (f8(x8,x9) & g8(x8,x9)') | (g8(x8,x9) & x8 & f8(x8,x9)') | (f9(x9,x10) & g9(x9,x10)') | (g9(x9,x10) & x9 & f9(x9,x10)') | (f10(x10,x11) & g10(x10,x11)') | (g10(x10,x11) & x10 & f10(x10,x11)') | (f11(x11,x12) & g11(x11,x12)') | (g11(x11,x12) & x11 & f11(x11,x12)') | (f12(x12,x13) & g12(x12,x13)') | (g12(x12,x13) & x12 & f12(x12,x13)') | (g1(x1,x2) & x1 & g2(x2,x3) & x2 & g3(x3,x4) & x3 & g4(x4,x5) & x4 & g5(x5,x6) & x5 & g6(x6,x7) & x6 & g7(x7,x8) & x7 & g8(x8,x9) & x8 & g9(x9,x10) & x9 & g10(x10,x11) & x10 & g11(x11,x12) & x11 & g12(x12,x13) & x12 & f12(x1,x2)')) = 0
+
+# f(0) f(1) = 0, and each has a bit of its own where it is 1: that takes two bits.
+two_values_not_0_at_bits_of_their_own
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ((all x f(x) & f(x') = 0) && f(0) != 0 && f(1) != 0)
+
+two_values_not_0_have_one_bit_only
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((all x f(x) & f(x') = 0) && f(0) != 0 && f(1) != 0)
+
+three_disjoint_values_not_0_have_two_bits_only
+	right F
+	> sat ex f:bf<bv[2]>[2->1] (f(0,0) & f(0,1) = 0 && f(0,0) & f(1,0) = 0 && f(0,1) & f(1,0) = 0 && f(0,0) != 0 && f(0,1) != 0 && f(1,0) != 0)
+
+# y = {1}:bv[2] has one bit.
+two_values_not_0_inside_an_element_with_one_bit
+	right F
+	> valid all y:bv[2] (y = 0 || (ex f:bf<bv[2]>[1->1] (f(0) & f(1) = 0 && f(0) & y != 0 && f(1) & y != 0)))

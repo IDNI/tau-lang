@@ -13,12 +13,15 @@
  *   ex V (A[p] && S[q1] && .. && S[qn]) is
  *       A[ex V p] && S[ex V (p && q1)] && .. && S[ex V (p && qn)],
  *
- * the second over an atomless B, and over any B where at most one of the qi
- * holds a variable of V. A closed p says the same at all points at which the
- * constants of p have the same values, and these are the points of a minterm
- * of the constants that is not 0. A function with coefficients 0 and 1 is one
- * for all points, so a sentence that binds one is refused, and so is one with
- * a term that is not read or a constant that may be 0.
+ * where each qi holds a variable of V. The second is right over an atomless B.
+ * Over a finite one it is right where B has an atom for each qi and all but
+ * one of the ex V (p && qi) have no free variable, no constant and no unread
+ * term: these say the same at each atom, so each qi can take one of its own. A
+ * closed p says the same at all points at which the constants of p have the
+ * same values, and these are the points of a minterm of the constants that is
+ * not 0. A function with coefficients 0 and 1 is one for all points, so a
+ * sentence that binds one is refused. A term that is not read or a constant
+ * that may be 0 can leave A[p] or S[p] without an answer.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_POINTWISE_H__
@@ -101,12 +104,29 @@ private:
 		const auto depends = [&](fid q) {
 			return std::ranges::any_of(V, [&](vid v) { return g.mentions(q, v); }); };
 		for (clause& c : *r) {
-			if (!g.C.atomless() && std::ranges::count_if(c.some, depends) > 1)
+			size_t atoms = 0, differ = 0;
+			for (fid& q : c.some) if (depends(q)) {
+				q = g.ex(V, g.conj(c.every, q));
+				++atoms;
+				differ += !same_at_all(q);
+			}
+			if (!g.C.atomless() && atoms > 1 && (differ > 1 || atoms > g.C.bits()))
 				return std::nullopt;
-			for (fid& q : c.some) if (depends(q)) q = g.ex(V, g.conj(c.every, q));
 			c.every = g.ex(V, c.every);
 		}
 		return merged(std::move(*r));
+	}
+	/// Has @p q no part whose value can change from point to point?
+	bool same_at_all(fid q) {
+		bool same = g.fv(q).empty();
+		g.visit(q, [&](fid x) {
+			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
+				const tk k = g.t(t).k;
+				return same = same && k != tk::cst && k != tk::leaf;
+			});
+			return same;
+		});
+		return same;
 	}
 	std::optional<clauses> both(const clauses& a, const clauses& b) {
 		clauses r;
