@@ -66,8 +66,8 @@ inline constexpr auto sweep_options =
  * query @p q, every variable of a finite type of one algebra — `true`,
  * `false`, or nothing, the spec's `unknown`.
  *
- * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where an
- * `unknown` means the solver gave up on @p q; then two engines take turns
+ * In order: `qbf_memo`, the LINEAR decision's entry of `solver_memo` (an
+ * `unknown` means that procedure gave up on @p q), then two engines take turns
  * (§7): `ASK`, posing the owner's decision for LINEAR content, for turn `i`
  * of `solver_turns`, and the BDD sweep over `BIT_BLAST(q)` within
  * `ctx.qbf_node_max` new nodes, for slice `i`, the solver first. A solver

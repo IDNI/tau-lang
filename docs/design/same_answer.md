@@ -51,7 +51,7 @@ order the second time it was asked.
 
 **A memo holds a function of its key.** The tree store may drop any row at any time, by how
 many nodes the process holds, so whether a row is found is history already. It must make no
-difference. Three things follow:
+difference. The following rules keep a hit interchangeable with the computation.
 
 - What the value depends on is in the key, or the rows are dropped when it changes
   (`verdict_budget_fingerprint`, `drop_rows_of_other_budgets`). That includes what a scope around
@@ -96,6 +96,11 @@ variables. In a type with two values the former can be true or false,
 the latter is always false. The existential closing tells the two cuts
 apart. A saved projection answers if its nodes fit. A proof of one
 closing on its own says nothing about that cost.
+
+The plain and linear decisions on a closed formula have separate
+entries. One can give up where the other decides. A refusal belongs
+to the procedure that declined the question. A cut-off or a failure
+with a report supplies no solver entry.
 
 **What is printed about the work is no part of the answer.** The times, and under the option
 `benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did

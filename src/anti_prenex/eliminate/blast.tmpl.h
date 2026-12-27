@@ -844,31 +844,18 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0,
 	return swept{ truth, truth };
 }
 
-/// The verdict the tables hold on the canonical key @p k: `qbf_memo`, then
-/// a `sat` / `unsat` entry of `solver_memo`, so that an earlier verdict
-/// decides without either engine (constant before exponential, invariant
-/// 8). A cached `unknown` decides nothing: the solver gave up on @p k, which
-/// @p solver_gave_up, when given, is set to say.
-template <NodeType node>
-std::optional<bool> cached(tref k, bool* solver_gave_up = nullptr) {
-	if (const auto r = lookup<node, table::qbf_memo>(k)) return *r;
-	const auto a = lookup<node, table::solver_memo>(k);
-	if (solver_gave_up) *solver_gave_up = a == answer::unknown;
-	if (a && *a != answer::unknown) return *a == answer::sat;
-	return std::nullopt;
-}
-
 } // namespace blast_detail
 
 template <NodeType node>
 std::optional<bool> decide_finite(tref k, ctx<node>& c) {
 	using namespace blast_detail;
-	bool gave_up = false;
-	if (const auto r = cached<node>(k, &gave_up)) return *r;
+	if (const auto r = lookup<node, table::qbf_memo>(k)) return r;
+	const auto prior = lookup<node, table::solver_memo>({ k, closed_decision::linear });
+	if (prior && *prior != answer::unknown) return *prior == answer::sat;
 	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept,
 	// asked or recorded.
 	if (call_should_stop<node>()) return std::nullopt;
-	turns<node> t{ k, !gave_up };
+	turns<node> t{ k, !prior };
 	if (t.take_turns()) {
 		t.take();
 		if (t.verdict) return t.verdict;

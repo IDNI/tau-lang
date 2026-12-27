@@ -897,8 +897,9 @@ TEST_CASE("F16: past the open budget a pure query re-wraps, asks nothing and "
 	CHECK(engine::V.size() == 1 + budget);
 	CHECK(ap::taint_count<node_t>() == before + 1);
 #ifdef TAU_CACHE
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].all));
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].ex));
+	for (tref k : { calls[0].all, calls[0].ex })
+		for (auto d : { closed_decision::plain, closed_decision::linear })
+			CHECK(!ap::lookup<node_t, ap::table::solver_memo>({ k, d }));
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].all));
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(calls[0].ex));
 #endif
@@ -942,8 +943,9 @@ TEST_CASE("F17: past the open budget a LINEAR query re-wraps, asks nothing "
 	CHECK(engine::V.size() == 1 + budget);
 	CHECK(ap::taint_count<node_t>() == before + 1);
 #ifdef TAU_CACHE
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].all));
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(calls[0].ex));
+	for (tref k : { calls[0].all, calls[0].ex })
+		for (auto d : { closed_decision::plain, closed_decision::linear })
+			CHECK(!ap::lookup<node_t, ap::table::solver_memo>({ k, d }));
 #endif
 }
 

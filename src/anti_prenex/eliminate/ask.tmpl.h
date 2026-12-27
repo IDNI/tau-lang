@@ -44,7 +44,9 @@ ba_type_id owning_type(tref q) {
 template <NodeType node>
 answer ask(tref k, closed_decision decision, ask_turn* turn) {
 	DBG(assert(get_free_vars<node>(k).empty());)
-	if (const answer* a = find<node, table::solver_memo>(k)) return *a;
+	// A procedure can decline a question another one answers.
+	const auto key = std::pair{ k, decision };
+	if (const answer* a = find<node, table::solver_memo>(key)) return *a;
 	// A CHECK POINT (§3), after the lookup so that a cached verdict reads no
 	// clock: past the limit, or after a FAIL, the query is never posed and
 	// nothing is recorded.
@@ -85,14 +87,14 @@ answer ask(tref k, closed_decision decision, ask_turn* turn) {
 	if (decided.has_error()) {
 		LOG_DEBUG << "anti-prenexing: the closed decision failed: "
 			<< decided.report();
+		taint<node>();  // no enclosing block may remember a failed step
+		return answer::unknown;
 	}
 	const std::optional<bool> r = std::move(decided)
 		.value_or(std::nullopt);
 	const answer a = !r ? answer::unknown
 		: *r ? answer::sat : answer::unsat;
-	// `solver_memo` is not taint-aware: every answer the algebra gives is
-	// recorded, `unknown` included, and only the flush retires one (§1).
-	store<node, table::solver_memo>(k, a);
+	store<node, table::solver_memo>(key, a);
 	return a;
 }
 

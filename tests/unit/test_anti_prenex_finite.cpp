@@ -542,9 +542,11 @@ TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 		ap::simplified_and_join<node_t>(sp.hit), sp.hit_vars));
 	const trefs Z = get_free_vars<node_t>(q);
 	for (tref k : { q, ap::rewrap<node_t>(q, Z, tb::all),
-		ap::rewrap<node_t>(q, Z, tb::ex) })
-		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
-			ap::canonicalise_binder_ids<node_t>(k)).has_value());
+		ap::rewrap<node_t>(q, Z, tb::ex) }) {
+		const tref key = ap::canonicalise_binder_ids<node_t>(k);
+		for (auto d : { closed_decision::plain, closed_decision::linear })
+			CHECK(!ap::lookup<node_t, ap::table::solver_memo>({ key, d }));
+	}
 #endif
 }
 

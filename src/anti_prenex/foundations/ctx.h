@@ -46,6 +46,7 @@
 #include "fwd.h"
 #include "options.h"
 #include "bounded_call.h"
+#include "boolean_algebras/ba_descriptor.h"
 #include "heuristics/normalize_arith.h"
 
 /// The reference-returning `store` and `memoised` hand back a reference into
@@ -280,7 +281,7 @@ enum class table {
 	elim_memo,     ///< `(REWRAP(clause, X), keep_functional) → formula`
 	cof_memo,      ///< `(term, x) → cof_entry`; filled and read by COF
 	plain_cof_memo, ///< `(term, y) → cof_entry`; the plain regime's pin match
-	solver_memo,   ///< canonical closed query → sat / unsat / unknown
+	solver_memo,   ///< (canonical closed query, decision) → sat / unsat / unknown
 	qbf_memo,      ///< canonical closed pure-Boolean query → T / F; never flushed
 	// caches of pure functions — gated
 	term_of_memo,  ///< equation → its BDD ring sum (`term_of`)
@@ -406,9 +407,11 @@ struct table_traits<node, table::plain_cof_memo>
 
 template <NodeType node>
 struct table_traits<node, table::solver_memo> {
-	using key_t   = tref;
+	using key_t   = std::pair<tref, closed_decision>;
 	using value_t = answer;
-	using map_t   = subtree_unordered_map<node, value_t>;
+	using map_t   = std::unordered_map<key_t, value_t,
+		subtree_pair_hash<node, closed_decision>,
+		subtree_pair_equal<node, closed_decision>>;
 	static constexpr bool gated          = true;
 	static constexpr bool taint_aware    = false;
 	static constexpr bool solver_flushed = true;

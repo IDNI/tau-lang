@@ -413,15 +413,16 @@ TEST_CASE("a pair-keyed gated table: the worker's result in both build types") {
 
 TEST_CASE("store/lookup on a gated table follow the build type") {
 	tref k = mk_atom("g3");
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
-	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::sat);
-	auto got = ap::lookup<node_t, ap::table::solver_memo>(k);
+	const auto key = std::pair{ k, closed_decision::plain };
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(key).has_value());
+	ap::store<node_t, ap::table::solver_memo>(key, ap::answer::sat);
+	auto got = ap::lookup<node_t, ap::table::solver_memo>(key);
 #ifdef TAU_CACHE
 	REQUIRE(got.has_value());
 	CHECK(*got == ap::answer::sat);
 #else
 	CHECK(!got.has_value());              // no storage, hence no entry
-	CHECK(ap::find<node_t, ap::table::solver_memo>(k) == nullptr);
+	CHECK(ap::find<node_t, ap::table::solver_memo>(key) == nullptr);
 #endif
 }
 
@@ -559,7 +560,8 @@ TEST_CASE("keep_functional discriminates two entries of one formula") {
 
 TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 	tref k = mk_atom("fl"), v = mk_atom("fl_v");
-	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::unsat);
+	const auto key = std::pair{ k, closed_decision::plain };
+	ap::store<node_t, ap::table::solver_memo>(key, ap::answer::unsat);
 	ap::store<node_t, ap::table::push_memo>({ k, false }, v);
 	ap::store<node_t, ap::table::elim_memo>({ k, true }, v);
 	ap::store<node_t, ap::table::qbf_memo>(k, true);
@@ -575,7 +577,7 @@ TEST_CASE("flush clears the solver-dependent tables and nothing else") {
 
 	// §1 FLUSH: solver_memo and the two block memos that may embed its
 	// verdicts.
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(key).has_value());
 	CHECK(!ap::lookup<node_t, ap::table::push_memo>({ k, false }).has_value());
 	CHECK(!ap::lookup<node_t, ap::table::elim_memo>({ k, true }).has_value());
 	// Exempt: mathematical truths, pure functions of the key, and the
@@ -630,8 +632,9 @@ TEST_CASE("a table reference survives the insertions that rehash the table") {
 TEST_CASE("ask writes solver_memo, and the flush empties it") {
 	const tref q = parse("ex x (x:bv[2] & { 1 }:bv[2] = { 1 }:bv[2]).");
 	const tref k = ap::canonicalise_binder_ids<node_t>(q);
+	const auto key = std::pair{ k, closed_decision::plain };
 	CHECK(ap::ask<node_t>(q) == ap::answer::sat);
-	const auto got = ap::lookup<node_t, ap::table::solver_memo>(k);
+	const auto got = ap::lookup<node_t, ap::table::solver_memo>(key);
 #ifdef TAU_CACHE
 	REQUIRE(got.has_value());
 	CHECK(*got == ap::answer::sat);
@@ -639,7 +642,7 @@ TEST_CASE("ask writes solver_memo, and the flush empties it") {
 	CHECK(!got.has_value());              // no storage, hence no entry
 #endif
 	ap::flush_solver_dependent<node_t>();
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(key).has_value());
 	// asked again: the same
 	CHECK(ap::ask<node_t>(q) == ap::answer::sat);
 }
@@ -654,7 +657,8 @@ TEST_CASE("decide_finite writes qbf_memo, and the flush keeps it") {
 #ifdef TAU_CACHE
 	// The sweep decided: its verdict is recorded, the solver was not asked.
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == false);
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
+		{ k, closed_decision::linear }));
 #endif
 	ap::flush_solver_dependent<node_t>();
 	const auto got = ap::lookup<node_t, ap::table::qbf_memo>(k);

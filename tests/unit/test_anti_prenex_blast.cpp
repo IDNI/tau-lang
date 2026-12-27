@@ -111,11 +111,16 @@ tref chain_query(size_t width = 2) {
 	return tau::build_wff_ex(x, build_bf_eq_0<node_t>(chain), false);
 }
 
+std::optional<ap::answer> linear_answer(tref k) {
+	return ap::lookup<node_t, ap::table::solver_memo>({ k, closed_decision::linear });
+}
+
 /// Record that the solver gave up on @p k, as `ask` does when the algebra gives
 /// no verdict: `decide_finite` then leaves @p k to the sweep.
 void solver_gave_up_on(tref k) {
-	REQUIRE(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
-	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::unknown);
+	REQUIRE(!linear_answer(k).has_value());
+	ap::store<node_t, ap::table::solver_memo>({ k, closed_decision::linear },
+		ap::answer::unknown);
 }
 
 /// `x ≠ 0` for every variable named in @p names and `x·y = 0` for every pair
@@ -172,14 +177,14 @@ TEST_CASE("B7: a spent budget hands the query to the solver, which decides it") 
 	auto c = ctx_of(q);
 #ifdef TAU_CACHE
 	REQUIRE(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
-	REQUIRE(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	REQUIRE(!linear_answer(k).has_value());
 #endif
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(ap::decide_finite<node_t>(q, c) == false);
 	CHECK(ap::taint_count<node_t>() == before);
 #ifdef TAU_CACHE
 	// The solver's verdict, not the sweep's.
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::unsat);
+	CHECK(linear_answer(k) == ap::answer::unsat);
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 	// B2 asks the same query and has to reach the sweep.
@@ -246,7 +251,7 @@ TEST_CASE("B17: a LINEAR query past the budget is the solver's, which decides "
 			CHECK(ap::taint_count<node_t>() == before);
 		}
 #ifdef TAU_CACHE
-		CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+		CHECK(linear_answer(k)
 			== (r.truth ? ap::answer::sat : ap::answer::unsat));
 		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
@@ -285,7 +290,7 @@ TEST_CASE("B20: past the budget an alternating LINEAR query is posed the "
 			CHECK(ap::taint_count<node_t>() == before);
 		}
 #ifdef TAU_CACHE
-		CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+		CHECK(linear_answer(k)
 			== (r.truth ? ap::answer::sat : ap::answer::unsat));
 		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
@@ -408,7 +413,7 @@ TEST_CASE("B9: arithmetic outside the LINEAR operators is FAIL, never a "
 	CHECK(!ap::blast_detail::engine::node_cap_reached);
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(q).has_value());
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(q).has_value());
+	CHECK(!linear_answer(q).has_value());
 #endif
 }
 
@@ -466,9 +471,8 @@ TEST_CASE("B16: a query over two widths reads each variable at its own") {
 #ifdef TAU_CACHE
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(fits) == true);
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(overflows) == false);
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(fits).has_value());
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(overflows)
-		.has_value());
+	CHECK(!linear_answer(fits).has_value());
+	CHECK(!linear_answer(overflows).has_value());
 #endif
 	CHECK(ap::ask<node_t>(fits) == ap::answer::sat);
 	CHECK(ap::ask<node_t>(overflows) == ap::answer::unsat);
@@ -507,8 +511,7 @@ TEST_CASE("B18: the sweep reads every LINEAR operator, the solver asked nothing"
 		CHECK(decide(k) == r.truth);
 #ifdef TAU_CACHE
 		CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == r.truth);
-		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k)
-			.has_value());
+		CHECK(!linear_answer(k).has_value());
 #endif
 		CHECK(ap::ask<node_t>(k) == (r.truth ? ap::answer::sat
 			: ap::answer::unsat));
@@ -1062,7 +1065,9 @@ TEST_CASE("T1: past a zero limit neither the sweep nor the solver runs") {
 	}
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!linear_answer(k));
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
+		{ k, closed_decision::plain }));
 #endif
 	CHECK(decide(k) == true);
 }
@@ -1088,7 +1093,9 @@ TEST_CASE("T2: after a FAIL neither the sweep nor the solver runs") {
 	}
 #ifdef TAU_CACHE
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!linear_answer(k));
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
+		{ k, closed_decision::plain }));
 #endif
 	CHECK(decide(k) == true);
 }
@@ -1132,7 +1139,8 @@ TEST_CASE("T3: a question cut off at the call's deadline is unknown, "
 		CHECK(!shared_deadline().has_value());
 	}
 #ifdef TAU_CACHE
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
+		{ k, closed_decision::plain }));
 #endif
 	CHECK(time_budget_exhausted().empty());
 }
@@ -1154,7 +1162,8 @@ TEST_CASE("T4: without a limit a question cut off by the algebra's own "
 		CHECK(ap::taint_count<node_t>() == before + 1);
 	}
 #ifdef TAU_CACHE
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(
+		{ k, closed_decision::plain }));
 #endif
 	CHECK(time_budget_exhausted().empty());
 }
@@ -1247,7 +1256,7 @@ TEST_CASE("U1: the solver answers in its first turn, and the sweep never "
 	CHECK(engine::V.size() == nodes);
 	CHECK(ap::taint_count<node_t>() == before);
 #ifdef TAU_CACHE
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(linear_answer(k) == ap::answer::sat);
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 }
@@ -1264,7 +1273,7 @@ TEST_CASE("U2: a first turn out of time leaves the question to the sweep, and "
 	CHECK(ap::taint_count<node_t>() == before);
 #ifdef TAU_CACHE
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == false);
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	CHECK(!linear_answer(k).has_value());
 #endif
 }
 
@@ -1285,7 +1294,7 @@ TEST_CASE("U3: a turn the sweep's hook poses answers, and stops the sweep") {
 	}
 	CHECK(ap::taint_count<node_t>() == before);
 #ifdef TAU_CACHE
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(linear_answer(k) == ap::answer::sat);
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 }
@@ -1294,12 +1303,12 @@ TEST_CASE("U3: a turn the sweep's hook poses answers, and stops the sweep") {
 TEST_CASE("U4: a question the solver gave up on is the sweep's alone") {
 	const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(3));
 	solver_gave_up_on(k);
+	CHECK(ap::ask<node_t>(k) == ap::answer::sat);
 	auto c = ctx_of(k);
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(ap::decide_finite<node_t>(k, c) == true);
 	CHECK(ap::taint_count<node_t>() == before);
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
-		== ap::answer::unknown);
+	CHECK(linear_answer(k) == ap::answer::unknown);
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
 }
 #endif
@@ -1316,7 +1325,7 @@ TEST_CASE("U5: a sweep past its budget leaves the solver, still in play after "
 	CHECK(ap::decide_finite<node_t>(k, c) == true);
 	CHECK(ap::taint_count<node_t>() == before);
 #ifdef TAU_CACHE
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(linear_answer(k) == ap::answer::sat);
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 }
@@ -1355,7 +1364,7 @@ TEST_CASE("U6: when both give up the answer is unknown and one taint, with "
 		CHECK(ap::call_cut_off() == bv_solve_timeout_message());
 		CHECK(!ap::time_limit_expired());
 #ifdef TAU_CACHE
-		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+		CHECK(!linear_answer(k).has_value());
 		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 	}
@@ -1376,28 +1385,29 @@ TEST_CASE("U7: with no turns the sweep goes first and the solver after it") {
 	}
 #ifdef TAU_CACHE
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(swept) == true);
-	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(swept).has_value());
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(asked)
-		== ap::answer::unsat);
+	CHECK(!linear_answer(swept).has_value());
+	CHECK(linear_answer(asked) == ap::answer::unsat);
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(asked).has_value());
 #endif
 }
 
 #ifdef TAU_CACHE
-TEST_CASE("U8: a cached unknown of the solver leaves the question to the "
-	"sweep alone") {
-	// 9 is odd, so `9·x = 4` has a solution: the solver could answer, but
-	// its cached `unknown` says it gave up.
+TEST_CASE("U8: a plain refusal does not retire the linear solver") {
+	// 9 is odd, so `9·x = 4` has a solution. With no nodes and no
+	// turns, the linear decision must still be asked after the sweep.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x (x:bv[5] * { 9 }:bv[5] = { 4 }:bv[5])."));
-	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::unknown);
+	const solver_turns_guard off;
+	ap::store<node_t, ap::table::solver_memo>({ k, closed_decision::plain },
+		ap::answer::unknown);
 	auto c = ctx_of(k);
+	c.qbf_node_max = 0;
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(ap::decide_finite<node_t>(k, c) == true);
 	CHECK(ap::taint_count<node_t>() == before);
-	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
-	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
-		== ap::answer::unknown);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k));
+	CHECK(linear_answer(k) == ap::answer::sat);
+	CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
 	ap::flush_solver_dependent<node_t>();
 }
 #endif
