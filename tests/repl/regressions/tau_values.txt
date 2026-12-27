@@ -715,11 +715,15 @@ run_that_writes_a_value_with_a_name_two_levels_deep
 	right text o1\[1\] := 
 	> run 2 steps G (o1[t]:tau = {G (o2[t]:tau = {G o3[t]:sbf = <:c>:sbf}:tau && o5[t]:sbf = i1[t]:sbf)}:tau) && G (o4[t]:sbf = <:c>:sbf) && G (o4[t]:sbf = {b}) && G o1[t] != 0
 
-# %1 is the set of the programs that keep o1 = 0, and that set is not empty.
+# %1 is the set of the programs that keep o1 = 0, and that set is not empty. The line with %1
+# is kept as it was typed, and the user is told so.
 stored_set_compared_with_the_empty_one
+	right F
+	right text stored as a formula or term, not run as the command `sat`
 	right no %[0-9]+: T
 	> { always o1[t]:sbf = 0 }:tau
 	> sat %1 = 0
+	> sat { always o1[t]:sbf = 0 }:tau = 0
 
 # bv[1] and sbf are two types.
 two_stream_types_compared_inside_a_program_are_a_type_error

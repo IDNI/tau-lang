@@ -1081,6 +1081,7 @@ update_that_depends_on_a_step_before_the_run
 
 # The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
+	right text Updated specification .*\no3\[2\] := 
 	right no no update was performed
 	> i0:tau := in console
 	> run 3 steps G(u[t] = i0[t])
@@ -1150,9 +1151,10 @@ look_back_rule_comes_back_after_two_updates
 	> F
 	> F
 
-# The run ends without an error.
+# The first update lets o1 be 0, so the gate keeps it out. The second passes, and it
+# lets every update of i2 through: the one at step 2 holds from step 3 on.
 gate_that_checks_what_an_update_implies
-	right ends
+	right o1 1 1 1 0
 	> i1:tau := in console
 	> i2:tau := in console
 	> run 4 steps always (o1[t] = 1 && ((i1[t] <= { always o1[t] = 1 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -2442,9 +2444,10 @@ eight_steps_with_five_updates
 	> F
 	> F
 
-# The run ends without an error.
+# Each update holds from the step after it on, the last one after the run.
 twelve_updates_that_tie_twelve_outputs
 	right ends
+	right text Updated specification [^\n]*o12\[t\]:bv\[1\] = o13\[t\]:bv\[1\]
 	> i1:tau := in console
 	> run 12 steps always u[t] = i1[t]
 	> always o1[t]:bv[1] = o2[t]:bv[1]
@@ -4836,10 +4839,14 @@ text_of_a_sum_with_the_step_before
 # The quoted specification holds its own always: the user wrote none that is
 # missing.
 update_that_quotes_the_running_specification_warns_of_no_implicit_always
-	right no (this[^\n]*implicit|implicit[^\n]*this)
+	right o1 1 1 1
+	right o2 x 1 1
+	right no no future temporal operator
 	> i1 : tau := in console
-	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 1)
-	> this[t] && G(o2[t]:sbf = 1)
+	> run 3 steps G(u[t] = this[t] & i1[t]) && G(o1[t]:sbf = 1)
+	> G(o2[t]:sbf = 1)
+	> T
+	> T
 
 # There is no step 5 before the update, so the starred read makes the comparison
 # true, but where the plain read beside it has no step either, that one decides

@@ -64,7 +64,7 @@ two_term_quantifiers_in_one_argument
 
 # The inner binder starts inside f's argument.
 call_between_two_term_quantifiers
-	right text fex [^,]*f\(fex
+	right text %[0-9]+: [^\n]*fex [^,]*f\(fex
 	> (fex x f(fex y y & x)) = 0
 
 # A formula in a fallback starts its own binder list.
@@ -75,7 +75,7 @@ fallback_between_two_formula_quantifiers
 # The until is outside the call. The alternative reading gives p a
 # fallback formula made from first, U and z.
 first_fallback_ends_before_until
-	right text \(p\(\) fallback first\) U
+	right text %[0-9]+: [^\n]*\(p\(\) fallback first\) U
 	> p[0]() := T
 	> p[n]() := p[n-1]()
 	> (p() fallback first) U (z = 0)
@@ -87,11 +87,11 @@ result_without_wrap_around_can_be_used_again
 	> n %1
 
 call_of_an_unknown_function_keeps_the_type_of_its_argument
-	right text h\(x:int\[4\]\) = 0
+	right text %[0-9]+: [^\n]*h\(x:int\[4\]\) = 0
 	> n h(x:int[4]) = 0
 
 call_of_an_unknown_function_keeps_the_width_of_its_argument
-	right text h\(x:bv\[8\]\) = 0
+	right text %[0-9]+: [^\n]*h\(x:bv\[8\]\) = 0
 	> n h(x:bv[8]) = 0
 
 sum_without_wrap_around_prints_its_types
@@ -100,6 +100,7 @@ sum_without_wrap_around_prints_its_types
 	> n x:bv[2] + y:bv[2] = {3}:bv[3]
 
 explain_names_only_what_was_written
+	right text unrealizable core:.*environment counter-strategy:
 	right no __past_s0
 	> explain (always ((once (i1[t]:bv[1] = 1)) -> (o1[t]:bv[1] = 1))) && (always ((o1[t]:bv[1] = 1) -> (sometimes (i1[t]:bv[1] = 0))))
 
@@ -144,6 +145,7 @@ quantifier_over_two_meets_is_gone
 	> n ex x:sbf ((x & y:sbf) != 0 && (x' & y:sbf) != 0)
 
 explain_of_a_rule_about_a_later_input_ends_without_an_error
+	right text unrealizable core:.*environment counter-strategy:
 	right no internal error
 	> explain always o1[t]:bv[1] = i1[1]:bv[1]
 
@@ -189,6 +191,7 @@ variable_q_prints_as_something_that_does_not_quit
 
 # The message about the constant is enough.
 wrong_number_is_reported_once
+	right text Unable to parse . nonsense . as a constant of type bv.8.
 	right no no tree
 	> n { nonsense }:bv[8]
 
@@ -212,7 +215,7 @@ wrong_input_value_prints_no_time
 
 # Both equations that have x are solved for it.
 output_form_solves_every_equation_of_a_variable
-	right text y = 0
+	right text %[0-9]+: [^\n]*y = 0
 	right no x\|z = 1|z:sbf\|x
 	> onf x x:sbf & y:sbf = 0 && x | z:sbf = 1 && y = 0
 
@@ -289,11 +292,11 @@ language_atom_with_parentheses_prints_as_it_was_typed
 	> {it (really) rains}:nlang = 0
 	> { (it \(really\) rains) and (it is cold) }:nlang = 0
 
-# o.a of a stream without members is either refused or o itself, and o cannot
-# be 1 and 0.
+# o[t].a is how a member of a tuple stream prints: a stream of its own beside o,
+# at every step as at a fixed one.
 member_path_on_a_stream_without_tuple_type_is_not_dropped
-	right no %1: T
-	> sat (o[t].a:sbf = 1 && o[t]:sbf = 0)
+	right T
+	> sat G(o[t].a:sbf = 1 && o[t]:sbf = 0)
 
 # nlang is not supported for now, and its user is told.
 nlang_specification_says_that_it_is_not_supported

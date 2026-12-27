@@ -1037,6 +1037,7 @@ nearest_to_0_that_reaches_a_goal
 
 # A value of type tau that is computed from the one before does not grow.
 value_of_type_tau_that_does_not_grow
+	right text \no1\[9\] := 
 	right no o1\[(8|9)\] := [^\n][^\n]*o5[^\n]*o5[^\n]*o5[^\n]*o5
 	> run 10 steps (always ([t > 0] -> o1[t]:tau = ((o1[t-1]:tau | { always o5[t]:sbf = 0 }:tau) & { always o6[t]:sbf = 0 }:tau)))
 
@@ -1190,6 +1191,7 @@ rule_that_a_fixed_step_ahead_keeps_from_starting
 
 # o1 has to copy an input that can be 1, also at step 40.
 fixed_step_ahead_that_an_input_can_break
+	right refused
 	right no o1\[0\]
 	> run 3 steps G ([t > 0] -> (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[40]:bv[1] = 0))
 
@@ -1262,7 +1264,10 @@ input_that_tells_nothing_the_play_goes_by
 # Known LTL limitations). So the run may say that it has no program, and not that nobody
 # knows whether there is one.
 run_without_a_program_of_a_realizable_formula
+	open
+	right refused
 	right no o1\[0\] :=
+	right no no rule decides
 	right no whether the Tau specification is realizable could not be decided
 	> run 2 steps all x:sbf sometimes o1[t]:sbf = x
 

@@ -1360,8 +1360,9 @@ every_function_for_all_steps_given_to_a_definition
 	> at(f:bf<bv[1]>[1->1], x:bv[1], y:bv[1]) := f(x) = y
 	> sat (all f:bf<bv[1]>[1->1] sometimes ([t > 0] && !at(f, o1[t-1], o1[t]))) && always ([t > 0] -> o1[t] != o1[t-1])
 
-# The call has no definition yet, so nothing says which values of f count.
+# A function stands before its arguments or in an equation, so it is refused as an argument.
 function_for_all_steps_given_to_a_call_without_a_definition
+	right refused
 	right no at\([01],
 	> n ex f:bf<bv[1]>[1->1] always at(f, o1[t]:bv[1])
 

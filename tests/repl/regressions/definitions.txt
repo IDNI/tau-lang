@@ -486,16 +486,14 @@ call_of_a_recurrence_under_always_inside_braces
 	> r[n]() := r[n-1]()
 	> sat { (G r()) && o1[0]:bv[2] = {2}:bv[2] }:tau != 0
 
-# Every round says [t < 1], so the answer is T. It may be refused, but it is
-# never F.
+# Every round says [t < 1], so the answer is T.
 recurrence_that_negates_its_call_beside_time_constraints
-	right no %1: F
+	right T
 	> r[n](x:sbf) := [t < 1] && (!r[n-1](x) || [t < 2]) && (o1[t]:sbf = 0 || o1[t]:sbf = 1). r[0](x:sbf) := T. sat F r(1)
 
-# The rounds settle at [t < 1] || x = 0, so the answer is T. It may be refused,
-# but it is never F.
+# The rounds settle at [t < 1] || x = 0, so the answer is T.
 recurrence_whose_round_holds_a_time_constraint
-	right no %1: F
+	right T
 	> s[n](x:sbf) := s[n-1](x) && ([t<1] || x=0). s[0](x:sbf) := T. sat F s(1)
 
 # f(1) says o1[0] = 1.
@@ -508,10 +506,11 @@ recurrence_always_over_a_goal
 	right F
 	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))
 
-# x + 1 + 1 ... comes back after 256 rounds.
+# x + 1 + 1 ... comes back after 256 rounds, and a function that goes round is 0
+# when no fallback is given.
 recurrence_that_adds_one_at_each_round_ends
 	flags --time-limit 20
-	right ends
+	right T
 	> f[0](x:bv[8]):bv[8] := x
 	> f[n](x) := f[n-1](x) + {1}:bv[8]
 	> normalize f(x:bv[8]) = 0
@@ -550,7 +549,7 @@ tuples_of_two_types_compare_member_by_member
 	> sat ex x:P ex y:Q x = y
 
 listing_of_definitions_shows_the_types
-	right text type P
+	right text type P.*type P
 	> type P = {a:sbf, b:sbf}
 	> defs
 
@@ -578,6 +577,7 @@ quantified_variable_named_g2
 
 variable_named_g2_is_no_operator
 	right ends
+	right text %1: (x(:bv\[8\])? = G2|G2(:bv\[8\])? = x)
 	right no x(:bv\[8\])? = \{ 2 \}|= \{ 2 \}
 	> n G2:bv[8] = x
 
@@ -2475,6 +2475,7 @@ always_or_eventually_of_two_undefined_calls
 
 # It is read at step 0 alone, not at every step.
 undefined_call_beside_a_fixed_step
+	right text %1: [^\n]*p\(\)
 	right no always
 	> normalize p() && o1[0]:sbf = 0
 
@@ -3602,6 +3603,7 @@ term_without_a_definition_in_mnf_is_given_one_later
 	> n %1
 
 number_beside_a_call_with_itself_stays_there
+	right text %1: [^\n]*q\(y
 	right no q\([01]
 	> mnf q(y:bv[2]):bv[2] & y = 0
 
@@ -3611,10 +3613,12 @@ number_in_a_call_of_an_equation_stays_there
 
 # With q(x) := x + {1} it holds at 3 only, and between the bounds from q(0) and q({3}) lies 1, too.
 number_in_a_call_has_no_bounds_in_onf
+	right text %1: [^\n]*q\(y
 	right no q\(0
 	> onf y q(y:bv[2]):bv[2] = 0
 
 argument_of_a_call_with_a_fallback_stays_there
+	right text %1: q\(y[^\n]*fallback 0
 	right no q\(0
 	> n q(y:sbf):sbf fallback 0
 

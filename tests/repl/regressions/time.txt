@@ -261,6 +261,7 @@ value_kept_by_an_inner_always_sbf
 
 time_constraint_that_starts_late_is_run
 	right ends
+	right text \no1\[1\] := 
 	> run 2 steps G([t > 10] -> o1[t]:bv[1] = 1)
 
 # The input decides whether G i1 = 1 ever begins, after o1[0] was played.
@@ -507,6 +508,7 @@ since_with_a_later_fixed_input_over_finite_traces
 
 quantifier_kept_as_written_beside_a_read_ahead_is_normalized
 	right ends
+	right text \n%1: ex .*\n%1: ex 
 	right no decided
 	> whatis ex x:sbf (G(o1[t]:sbf = x && o3[t+1]:sbf = 1))
 	> n %1
@@ -625,7 +627,7 @@ definition_with_a_constant_after_a_switch_to_finite_traces
 # At the last step the plain equality is false. Reading the printed
 # comparison over finite traces supplies that condition again.
 dnf_after_a_switch_to_finite_traces
-	right text o1\[t\+1\]
+	right text %[0-9]+: [^\n]*o1\[t\+1\]
 	right no o__
 	> sometimes o1[t+1]:sbf = 0
 	> set ltl-semantics finite
@@ -702,6 +704,7 @@ weak_until_nothing_against_a_start
 	> realizable ((o1[t]:bv[1] = i1[t]:bv[1]) W (F)) && (o1[0]:bv[1] = 0)
 
 core_over_finite_traces_names_only_what_was_written
+	right ends
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
@@ -772,6 +775,7 @@ explicit_form_of_a_rule_that_looks_back
 
 # As core_over_finite_traces_names_only_what_was_written.
 explanation_over_finite_traces_names_only_what_was_written
+	right ends
 	right text i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite

@@ -1235,6 +1235,7 @@ two_pairs_of_a_substitution_beside_a_sum
 # The same written zero belongs to two independent comparisons.
 substitution_beside_a_sum_keeps_two_declared_types
 	right ends
+	right text %1: a(:sbf)? = 0 && b(:bv\[1\])? = 0
 	right no rejected|Incompatible
 	> s (x:sbf = 0 && y:bv[1] = 0 && {1}:bv[2] + {1}:bv[2] = {2}) [x / a:sbf, y / b:bv[1]]
 
