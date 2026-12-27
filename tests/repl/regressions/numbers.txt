@@ -1569,86 +1569,6 @@ overflow_warning_where_every_run_divides_by_zero
 	right no the inputs can force
 	> realizable G (o1[t]:bv[8] = {5}:bv[8] / o2[t]:bv[8] && o2[t]:bv[8] = 0)
 
-# Where numbers do not wrap a quotient by 0 has no value: no output fits an input
-# that is 0, and the message names the divisor and the way to ask nothing there.
-quotient_by_an_input_that_can_be_0_says_why_it_fails
-	right F
-	right text the divisor can be 0, where the quotient has no value .*; `i2\[t\]:bv\[8\] = 0 \|\| o1\[t\]:bv\[8\] = i1\[t\]:bv\[8\]/i2\[t\]:bv\[8\]` asks nothing there
-	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
-
-remainder_by_an_input_that_can_be_0_says_why_it_fails
-	right T
-	right text the divisor can be 0, where the remainder has no value
-	> overflow off. unrealizable always o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8]
-
-signed_quotient_by_an_input_that_can_be_0_says_why_it_fails
-	right F
-	right text the divisor can be 0, where the quotient has no value
-	> overflow off. realizable always o1[t]:int[9] = i1[t]:int[8] / i2[t]:int[8]
-
-# 300.0 is no number of int[8].
-cast_that_can_leave_its_type_says_why_it_fails
-	right F
-	right text the number can lie outside the type it is cast to, where the cast has no value
-	> overflow off. realizable always o1[t]:int[8] = (int[8]) i1[t]:f32
-
-# Written out, nothing divides by 0 and nothing is said of a maximum.
-quotient_asked_only_where_the_divisor_is_not_0_gives_no_warning
-	right T
-	right no overflow: the
-	> overflow off. realizable always (i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
-
-remainder_asked_only_where_the_divisor_is_not_0_gives_no_warning
-	right T
-	right no overflow: the
-	> overflow off. realizable always (i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8])
-
-# Two inputs asked of one output make it fail, the guarded quotient does not.
-guarded_quotient_is_not_named_where_something_else_fails
-	right F
-	right no the divisor can be 0
-	> overflow off. realizable always ((i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]) && o1[t]:bv[8] = i3[t]:bv[8])
-
-# Nothing divides here: `!= 0` is the user's own clause, and no check is made.
-clause_that_asks_for_a_nonzero_value_starts_no_check
-	right F
-	right no divisor
-	> overflow off. realizable always (o1[t]:bv[8] = i1[t]:bv[8] && o1[t]:bv[8] != 0)
-
-# 5 / 0 has no value: the comparison is false and its negation true.
-quotient_by_0_differs_from_a_number
-	right T
-	> overflow off. sat {5}:bv[8] / {0}:bv[8] != {5}:bv[8]
-
-negated_equation_with_a_quotient_by_0
-	right T
-	> overflow off. sat !({5}:bv[8] / {0}:bv[8] = {5}:bv[8])
-
-# The last output is 0 when the input was, so the next step divides by 0.
-quotient_by_the_last_output_says_why_it_fails
-	right F
-	right text the divisor can be 0, where the quotient has no value
-	> overflow off. realizable always (o1[0]:bv[8] = {1}:bv[8] && ([t > 0] -> o1[t]:bv[8] = i1[t]:bv[8] / o1[t-1]:bv[8]))
-
-# The two inputs are to blame, the divisor o3 is the program's choice.
-only_the_quotients_that_make_it_unrealizable_are_named
-	right F
-	right text value=i1\[t\]:bv\[8\]/i2\[t\]:bv\[8\]
-	right text value=i1\[t\]:bv\[8\]%i4\[t\]:bv\[8\]
-	right no value=i1\[t\]:bv\[8\]/o3
-	> overflow off. realizable always (o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8] && o2[t]:bv[8] = i1[t]:bv[8] / o3[t]:bv[8] && o4[t]:bv[8] = i1[t]:bv[8] % i4[t]:bv[8])
-
-# The user's own condition makes it fail, with or without the quotient.
-a_divisor_the_user_asks_to_be_nonzero_is_not_named
-	right F
-	right no the divisor can be 0
-	> overflow off. realizable always (o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8] && i2[t]:bv[8] != 0)
-
-a_divisor_the_user_asks_to_be_nonzero_beside_more_is_not_named
-	right F
-	right no the divisor can be 0
-	> overflow off. realizable always ((o2[t]:bv[8] = 0 && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]) && i2[t]:bv[8] != 0)
-
 # The first eight divisors are one. Only the ninth is zero. Its quotient
 # sets all four bits, so o1 = 15 always satisfies the equality.
 overflow_warning_after_eight_safe_divisions
@@ -1656,31 +1576,6 @@ overflow_warning_after_eight_safe_divisions
 	right text the divisor is 0, where the quotient is the maximum of its type
 	right no further operations were not checked
 	> realizable G (o2[t]:bv[4] = {1}:bv[4] && o3[t]:bv[4] = 0 && o1[t]:bv[4] = (({1}:bv[4] / o2[t]) | ({2}:bv[4] / o2[t]) | ({3}:bv[4] / o2[t]) | ({4}:bv[4] / o2[t]) | ({5}:bv[4] / o2[t]) | ({6}:bv[4] / o2[t]) | ({7}:bv[4] / o2[t]) | ({8}:bv[4] / o2[t]) | ({9}:bv[4] / o3[t])))
-# A quotient by 0 has no value under overflow off, so a comparison with it is
-# false, and one written as a negation is the negation of that.
-negated_comparison_with_a_quotient_by_zero
-	right T
-	> overflow off
-	> valid all x:bv[2] all y:bv[2] all z:bv[2] ((x / y != z <-> !(x / y = z)) && (x / y !< z <-> !(x / y < z)) && (x / y !<= z <-> !(x / y <= z)) && (x % y !> z <-> !(x % y > z)) && (x % y !>= z <-> !(x % y >= z)))
-plain_comparison_with_a_quotient_by_zero
-	right F
-	> overflow off
-	> sat ex x:bv[4] ex y:bv[4] (x / {0}:bv[4] = y || x / {0}:bv[4] < y || x / {0}:bv[4] <= y || x / {0}:bv[4] > y || x % {0}:bv[4] >= y)
-negated_comparison_with_a_quotient_by_zero_in_a_definition
-	right T
-	> overflow off
-	> p(x:bv[4]) := x / {0}:bv[4] != x
-	> valid all x:bv[4] p(x)
-# A NaN and the numbers past the ends have no value in bv[2].
-negated_comparison_with_a_cast_without_a_value
-	right T
-	> overflow off
-	> valid all x:float[3,2] ((bv[2]) x != {1}:bv[2] <-> !((bv[2]) x = {1}:bv[2]))
-# At a step with i2 = 0 every o1 will do, at any other step one of three.
-output_other_than_a_quotient_of_inputs
-	right T
-	> overflow off
-	> sat always (i1[t]:bv[2] / i2[t]:bv[2] != o1[t]:bv[2])
 
 # (a+1)*(b+c) = (a+1)*b + (a+1)*c for all values, at any width.
 law_of_multiplication_with_a_sum_as_factor

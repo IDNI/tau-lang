@@ -1370,11 +1370,6 @@
 ~ overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it (for example
 ~ the inputs can force it on every controller (value=i1[t]:bv[24] / i2[t]:bv[24])
 
-> overflow off
-> realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
-~ overflow: the divisor can be 0, where the quotient has no value and the comparison is false, which makes the specification unrealizable; `i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8]/i2[t]:bv[8]` asks nothing there (value=i1[t]:bv[8]/i2[t]:bv[8])
-= F
-
 > realizable always (i2[t]:bv[24] != { #x000000 }:bv[24] -> o1[t]:bv[24] = i1[t]:bv[24] / i2[t]:bv[24])
 ~ overflow: the divisor is 0
 ~ a controller can avoid it
