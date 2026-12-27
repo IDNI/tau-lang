@@ -865,6 +865,121 @@ modular_sum_of_a_definition_is_usable_in_history
 	> n p(<:a>:bv[2],<:b>:bv[2])
 	> sat (%1) && <:a>:bv[2] = {2} && <:b>:bv[2] = {3}
 
+# In the braces of a constant an entry stands for its text. That of a sum typed under
+# `overflow off` says all of it there: 15 + 1 is 16.
+exact_sum_of_the_history_in_a_constant
+	right T
+	> overflow off
+	> o1[0]:bv[4] + {1}:bv[4] = {16}:bv[5]
+	> sat { %1 && o1[0]:bv[4] = {15} }:tau != 0
+
+# 14 + 1 is not.
+exact_sum_of_the_history_in_a_constant_keeps_its_value
+	right F
+	> overflow off
+	> o1[0]:bv[4] + {1}:bv[4] = {16}:bv[5]
+	> sat { %1 && o1[0]:bv[4] = {14} }:tau != 0
+
+# The same for a constant in the entry.
+exact_sum_inside_a_constant_of_the_history_in_a_constant
+	right T
+	> overflow off
+	> o1[0]:tau = { o2[0]:bv[4] + {1}:bv[4] = {16}:bv[5] }:tau
+	> sat { %1 }:tau != 0
+
+# And for a value typed to a run. It says that o5[0] is 15.
+exact_sum_of_the_history_as_the_value_of_an_input
+	right text o1\[0\] := .*o5\[0\]:bv\[4\] = \{ 15 \}
+	> overflow off
+	> n o5[0]:bv[4] + {1}:bv[4] = {16}:bv[5]
+	> run 1 step G (o1[t]:tau = i1[t]:tau)
+	> %1
+
+# Under `overflow on` that text has two sides of different types. The program says so
+# and does not take the sum modulo 16.
+exact_sum_of_the_history_in_a_constant_under_overflow_on
+	right refused
+	> overflow off
+	> o1[0]:bv[4] + {1}:bv[4] = {16}:bv[5]
+	> overflow on
+	> sat { %1 }:tau != 0
+
+# The text of a sum of signed values has the width written out there: 7 + 1 is 8.
+exact_signed_sum_of_the_history_in_a_constant_under_overflow_on
+	right T
+	> overflow off
+	> o1[0]:int[4] + {1}:int[4] = {8}:int[5]
+	> overflow on
+	> sat { %1 && o1[0]:int[4] = {7} }:tau != 0
+
+# min means the same in both modes.
+exact_min_of_the_history_in_a_constant_under_overflow_on
+	right T
+	> overflow off
+	> min(o1[0]:bv[4], {3}:bv[4]) = {2}:bv[4]
+	> overflow on
+	> sat { %1 && o1[0]:bv[4] = {2} }:tau != 0
+
+# So does an order of signed values, computed by marked operators: -4 is below -3.
+signed_order_of_the_history_in_a_constant
+	right T
+	> o1[0]:int[4] < {-3}
+	> sat { %1 && o1[0]:int[4] = {-4} }:tau != 0
+
+# 5 is not.
+signed_order_of_the_history_in_a_constant_keeps_its_value
+	right F
+	> o1[0]:int[4] < {-3}
+	> sat { %1 && o1[0]:int[4] = {5} }:tau != 0
+
+# In a constant of an entry a sum was typed modulo 16 too. Its text is another formula
+# under `overflow off`.
+modular_sum_inside_a_constant_of_the_history_in_a_constant
+	right refused
+	> o1[0]:tau = { o2[0]:bv[4] + {1}:bv[4] < {1}:bv[4] }:tau
+	> overflow off
+	> sat { %1 }:tau != 0
+
+# An operation keeps the rounding it was typed under. While that is in force, the text
+# says it: 2048 + 1 rounded up is 2050 in the format f16.
+rounded_sum_of_the_history_in_a_constant
+	right T
+	> rounding up
+	> o1[0]:f16 + {1.0}:f16 = {2050.0}:f16
+	> sat { %1 && o1[0]:f16 = {2048.0} }:tau != 0
+
+# Rounded to even it is 2048, so the entry is not read as text there.
+rounded_sum_of_the_history_in_a_constant_under_another_rounding
+	right refused
+	> rounding up
+	> o1[0]:f16 + {1.0}:f16 = {2050.0}:f16
+	> rounding even
+	> sat { %1 }:tau != 0
+
+# Nor for a value typed to a run, which asks for the value again.
+rounded_sum_of_the_history_as_the_value_of_an_input_under_another_rounding
+	right refused
+	right o1 1
+	> rounding up
+	> n o5[0]:f16 + {1.0}:f16 = {2050.0}:f16
+	> rounding even
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
+	> F
+
+# A number outside the type goes to its nearest value under `overflow on`: 300 to 127.
+conversion_of_the_history_in_a_constant
+	right T
+	> (int[8]) o1[0]:f16 = {127}:int[8]
+	> sat { %1 && o1[0]:f16 = {300.0} }:tau != 0
+
+# Under `overflow off` the text would say that the number fits.
+conversion_of_the_history_in_a_constant_under_overflow_off
+	right refused
+	> (int[8]) o1[0]:f16 = {127}:int[8]
+	> overflow off
+	> sat { %1 }:tau != 0
+
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.
 minimum_omits_other_disjunct_coordinate

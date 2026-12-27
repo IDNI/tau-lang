@@ -3185,33 +3185,22 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 		// It keeps its names, types and constants, which its printed text
 		// does not carry in every case (a name read under `charvar off`,
 		// the width of a binder), and its free variables stay free under
-		// the binders around it. So does any entry under `overflow off`,
-		// and one that holds a node marked exact, also inside its tau
-		// constants (off_history_exact). A stored bare call (a ref) under
-		// `overflow on` is read from its text with the command. The choice
-		// depends on the entry's tree alone, never on how, where or after
-		// what it was stored.
-		const bool exact = opt.overflow_off
-			|| off_history_exact<node>(H[pos].value->get());
-		if (!console && !in_constant
-			&& (exact || h.is(tau::wff))) continue;
-		if (exact && in_constant) {
-			// The text of a tau constant is parsed apart from the line:
-			// a reference left in it would reach the constant raw.
-			print_error(code::invalid_argument, "a history reference "
-				"inside a tau constant is not read under `overflow off`, "
-				"or for an entry that holds an exact node: write the "
-				"formula", {{label::value, ref}});
-			return false;
-		}
-		if (exact) {
-			// A tau value a run reads (tau::spec) goes to its stream as
-			// text, never through make_cli: a reference left in it would
-			// reach the run raw. Printed as text the entry would lose
-			// what keeps it exact, so the value is refused and asked again.
-			print_error(code::invalid_argument, "a history reference in "
-				"a value a run reads is not read under `overflow off`, or "
-				"for an entry that holds an exact node: write the value",
+		// the binders around it. So does a stored bare call (a ref) under
+		// `overflow off`, or when its text would be read as another call.
+		const bool differs
+			= history_text_differs<node>(history_as_typed(pos));
+		if (!console && !in_constant && (opt.overflow_off || differs
+			|| h.is(tau::wff))) continue;
+		if (differs) {
+			// The text of a tau constant is parsed apart from the line, and
+			// a value a run reads goes to its stream as text: a reference
+			// left in either would reach it raw.
+			print_error(code::invalid_argument, std::string("a history "
+				"reference ") + (in_constant ? "inside a tau constant"
+				: "in a value a run reads") + " stands for the text of its "
+				"entry, which means something else in the `overflow`, "
+				"`rounding` or `charvar` setting in force: set the one it "
+				"was typed under, or write the formula",
 				{{label::value, ref}});
 			return false;
 		}

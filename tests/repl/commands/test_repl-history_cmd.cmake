@@ -169,9 +169,7 @@ add_repl_test(history_in_tau_constant-nonzero
 add_repl_test(history_in_tau_constant-last_entry
 	"o1[0]:sbf = 1. sat { % }:tau = 0"
 	"%2: F[\r\n]" FAIL_REGEX "UNKNOWN|%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
-# Under `overflow off` an entry stays a reference that make_cli splices; it
-# cannot be spliced into a constant's text, so it is refused with the reason.
-add_repl_test(history_in_tau_constant-overflow_off_refused
+# Under `overflow off` too the text of an entry typed there says all of it.
+add_repl_test(history_in_tau_constant-overflow_off
 	"overflow off. o1[0]:sbf = 1. sat { %1 }:tau = 0"
-	"history reference inside a tau constant is not read under"
-	FAIL_REGEX "UNKNOWN|%2: [TF]")
+	"%2: F[\r\n]" FAIL_REGEX "UNKNOWN|%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")

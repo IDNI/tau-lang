@@ -857,16 +857,6 @@ struct printer : tau_parser_nonterminals {
 	size_t in_call = 0, in_application = 0, in_definition = 0, in_def_head = 0;
 	tref def_head = nullptr;
 
-	// Printing inserted extensions literally would widen the result again
-	// on every read. Signed lowering also marks operations in wrapping mode.
-	// Those over operands of their own type need no width reconstruction.
-	static bool rule_mark(const tau& n) {
-		if (n.value.ext == 0) return false;
-		if (arith_overflow_off || n.is(bf_cast) || !n.has_child()) return true;
-		for (tref c : n.children())
-			if (get(c).get_ba_type() != n.get_ba_type()) return true;
-		return false;
-	}
 	bool off_text = false, has_functions = false;
 	static constexpr auto type_width = off_width<node>;
 	// the type of the term @p b (a bf), or of what it holds
@@ -1266,7 +1256,7 @@ struct printer : tau_parser_nonterminals {
 			const auto& t = get(n);
 			if (t.is(application) || second_order::is_given_function<node>(n))
 				has_functions = true;
-			if (types && !off_text && rule_mark(t)) off_text = true;
+			if (types && !off_text && is_width_rule_mark<node>(n)) off_text = true;
 			if (const auto* nm = quant_binder(t); nm && !is_bound_var_name(*nm)
 				&& !is_readable_var_name(*nm, pretty_printer_charvar))
 					renamed_binders.insert(*nm);

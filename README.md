@@ -4627,7 +4627,11 @@ the same in both modes. An answer given under `overflow off` about a
 definition made under `overflow on` is usable where its operators mean the
 same in both: an unsigned sum or product, which prints under a cast to its
 width, as in `(bv[4]) (x+y)`, or an unsigned shift. With a `/` or `%`, or a
-signed `+ - * <<`, from that definition it is refused as well.
+signed `+ - * <<`, from that definition it is refused as well. Inside the braces
+of a constant (`sat { %1 }:tau != 0`) and in a value typed to a run an entry
+stands for its text. It is refused there when the text means something else in
+the settings in force, as arithmetic typed under the other `overflow` mode or
+under another `rounding` can.
 
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the

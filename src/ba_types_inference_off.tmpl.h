@@ -144,19 +144,23 @@ bool off_bad_width(size_t type) {
 		&& pack_type_family_incomplete<node>(type, tt.value());
 }
 
-/// True when @p t holds a typed arithmetic operator whose value depends on
-/// the mode (`+ - * / % << >>`) and that is not marked exact: arithmetic
-/// typed under `overflow on`, which can wrap. min and max cannot: they mean
-/// the same in both modes.
+/// True when @p x is a typed arithmetic operator whose value depends on the
+/// mode (`+ - * / % << >>`) and that is not marked exact: arithmetic typed
+/// under `overflow on`, which can wrap. min and max cannot: they mean the
+/// same in both modes.
+template <NodeType node>
+bool is_modular_arith(tref x) {
+	using tau = tree<node>;
+	const auto& xt = tau::get(x);
+	const auto op = arithmetic_of<tau>(xt.get_type());
+	return xt.get_ba_type() != 0 && xt.value.ext == 0
+		&& op != arithmetic_op::c_none && op != arithmetic_op::c_max;
+}
+
+/// True when @p t holds one (is_modular_arith).
 template <NodeType node>
 bool off_has_modular_arith(tref t) {
-	using tau = tree<node>;
-	return tau::get(t).find_top([](tref x) {
-		const auto& xt = tau::get(x);
-		const auto op = arithmetic_of<tau>(xt.get_type());
-		return xt.get_ba_type() != 0 && xt.value.ext == 0
-			&& op != arithmetic_op::c_none && op != arithmetic_op::c_max;
-	}) != nullptr;
+	return tree<node>::get(t).find_top(is_modular_arith<node>) != nullptr;
 }
 
 /// True when the type @p type is of a family with arithmetic (bv).
@@ -282,21 +286,46 @@ tref off_marked_as(tref fm, tref answer) {
 	return it == changes.end() ? answer : it->second;
 }
 
-/// True when the history entry @p t is used as its tree in a formula, in
-/// both modes: it holds a node marked exact (an operator or cast typed
-/// under `overflow off`), also inside its tau constants, which its printed
-/// text cannot carry. Any other entry is printed and read again, as devel
-/// reads it. A property of the tree alone: it does not depend on which
-/// command, line or session stored it.
+/// Whether the operator, cast or constant @p x is printed as the width rule of
+/// `overflow off` reads it: the extensions that the rule puts in, written out,
+/// would widen the result again on every read. Signed lowering marks operators
+/// under `overflow on` too, over operands of their own type, and those need no
+/// width.
 template <NodeType node>
-bool off_history_exact(tref t) {
+bool is_width_rule_mark(tref x) {
 	using tau = tree<node>;
+	const auto& n = tau::get(x);
+	if (n.value.ext == 0) return false;
+	if (arith_overflow_off || n.is(tau::bf_cast) || !n.has_child()) return true;
+	for (tref c : n.children())
+		if (tau::get(c).get_ba_type() != n.get_ba_type()) return true;
+	return false;
+}
+
+/// True when the text of the history entry @p t, read in the settings in
+/// force, is another formula. The text does not say
+/// - that the width rule of `overflow off` gave an operator its width
+///   (is_width_rule_mark), or that one can wrap, as under `overflow on`,
+/// - the rounding mode of a floating-point operation,
+/// - what a conversion to an integer gives for a number outside its type: the
+///   nearest value under `overflow on`, none under `overflow off`,
+/// - the settings that a constant is still to be read in.
+/// The same holds of the specification of each tau constant in @p t.
+template <NodeType node>
+bool history_text_differs(tref t) {
+	using tau = tree<node>;
+	if (!arith_overflow_off && tau::get(pack_raise_readings<node>(t)).find_top(
+		is_width_rule_mark<node>)) return true; // as it is printed
 	return tau::get(t).find_top([](tref x) {
 		const auto& xt = tau::get(x);
-		if (xt.value.ext != 0) return true;
-		// an operation that holds the rounding mode it was written under,
-		// which the text of the entry does not say
-		if (xt.is(tau::bf_float_op)) return true;
+		if (arith_overflow_off && is_modular_arith<node>(x)) return true;
+		if (xt.is(tau::bf_float_op)) {
+			using float_core::operation;
+			const auto c = float_core::call::unpack(xt.value.data);
+			return c.op == operation::to_signed || c.op == operation::to_unsigned
+				? arith_overflow_off
+				: float_core::rounds(c.op) && c.mode != rounding_mode;
+		}
 		// a constant to be read in other settings than those in force
 		if (xt.is(tau::ba_constant) && xt.data() == 0
 			&& xt.child_is(tau::source) && unread_constant_text<node>(x)
@@ -310,13 +339,14 @@ bool off_history_exact(tref t) {
 		std::visit([&](const auto& v) {
 			using BA = std::decay_t<decltype(v)>;
 			if constexpr (is_tau_ba_v<BA>) {
-				if (v.nso_rr.main)
-					found = off_history_exact<node>(v.nso_rr.main->get());
+				found = (v.nso_rr.main && history_text_differs<node>(
+						v.nso_rr.main->get()))
+					|| (v.term && history_text_differs<node>(v.term->get()));
 				for (const auto& rule : v.nso_rr.rec_relations)
 					found = found
-						|| (rule.first && off_history_exact<node>(
+						|| (rule.first && history_text_differs<node>(
 							rule.first->get()))
-						|| (rule.second && off_history_exact<node>(
+						|| (rule.second && history_text_differs<node>(
 							rule.second->get()));
 			}
 		}, xt.get_ba_constant());
