@@ -895,27 +895,32 @@ tref call_of_the_time(tref root) {
 		return is<node, tau::variable>(a) ? a : nullptr;
 	};
 	// Whether @p n has the variable @p name as a value. A call has it so if a
-	// definition it calls has the parameter in that place so.
+	// definition it calls has the parameter in that place so. What a bound function
+	// is applied to in the @p body of a definition is a value too. In the text itself
+	// `g(t)` is one, and only `t` is none.
 	std::set<std::pair<size_t, size_t>> asked; // definition and place
 	auto places = [](tref n, const std::string& name) {
 		return tau::get(n).select_top([&name](tref x) {
 			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
-				|| binds_name<node>(x, name); });
+				|| is<node, tau::application>(x) || binds_name<node>(x, name); });
 	};
-	std::function<bool(tref, const std::string&)> has_value =
-		[&](tref n, const std::string& name) {
+	std::function<bool(tref, const std::string&, bool)> has_value =
+		[&](tref n, const std::string& name, bool body) {
 		for (tref u : places(n, name)) {
 			if (is_variable_named<node>(u, name)) return true;
-			if (!is<node, tau::ref>(u)) continue;
 			const trefs args = call_arguments<node>(u);
 			for (size_t i = 0; i < args.size(); ++i) {
 				bool given = false;
 				for (tref x : places(args[i], name)) {
 					if (is_variable_named<node>(x, name)) given = true;
 					// the call inside takes it, whatever stands around that
-					else if (has_value(x, name)) return true;
+					else if (has_value(x, name, body)) return true;
 				}
 				if (!given) continue;
+				if (is<node, tau::application>(u)) {
+					if (body) return true;
+					continue;
+				}
 				const rr_sig sig = find_called(defs, get_rr_sig<node>(u));
 				for (size_t d = 0; d < defs.size(); ++d) {
 					if (defs[d].sig != sig) continue;
@@ -923,7 +928,7 @@ tref call_of_the_time(tref root) {
 					if (!asked.emplace(d, i).second) continue;
 					const tref x = variable_of(call_arguments<node>(defs[d].head)[i]);
 					if (x && tau::get(x).child_is(tau::var_name) && has_value(
-						defs[d].body, tau::get(x)[0].get_string()))
+						defs[d].body, tau::get(x)[0].get_string(), true))
 							return true;
 				}
 			}
@@ -933,7 +938,7 @@ tref call_of_the_time(tref root) {
 	tref found = nullptr;
 	auto outside_binders = [&binds_t](tref n) { return !binds_t(n); };
 	auto called = [&](tref n) {
-		if (is<node, tau::ref>(n) && has_value(n, "t")) found = n;
+		if (is<node, tau::ref>(n) && has_value(n, "t", false)) found = n;
 		return n;
 	};
 	auto over_time = [&](tref n) {
