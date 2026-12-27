@@ -1908,3 +1908,11 @@ self_check_of_a_function_chosen_at_each_step
 	right T
 	right no contradict
 	> sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))
+
+# Neither side is won alone, and the inputs refute both at once: i1 lists every
+# table of values on the first n letters, for n = 0, 1, 2 and so on, so it leaves
+# out no x, and i2 alternates between 0 and 1, so it is no constant y.
+either_of_two_values_around_time
+	right F
+	open
+	> realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(i2[t]:sbf = y))

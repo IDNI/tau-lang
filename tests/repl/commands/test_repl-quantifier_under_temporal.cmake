@@ -350,9 +350,6 @@ value_test(either_the_input_or_the_output
 	"realizable ex x:sbf G(i1[t]:sbf = x || o1[t]:sbf = 0 && i1[t] != 0)" T)
 value_test(two_values_against_an_input
 	"realizable ex x:sbf ex y:sbf G(i1[t]:sbf = x || i1[t] = y)" F)
-# Neither side is won alone, and the inputs refute both in turn.
-value_test(either_of_two_values
-	"realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(i2[t]:sbf = y))" F)
 value_test(either_of_two_values_with_an_output
 	"realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(o1[t]:sbf & y = i1[t] & y && y != 0))" T)
 # An output of the step before protects x, so no question of one step decides.

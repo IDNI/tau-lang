@@ -429,11 +429,12 @@ add_repl_test(start_at_zero-called_function_reads_back_met
 add_repl_test(start_at_zero-called_recursion_reads_back
 	"c[0](x) := o1[t] = x. c[n](x) := c[n-1](x) && o2[t-1] = x. sat (G ([t > 0] -> c[2](0))) && o2[0] = 1"
 	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
-# A call without its index asks for the fixpoint of the recursion, which has
-# no text to write out: refused.
+# A call without its index is the fixpoint of the recursion. Every g[n](0) is
+# o1[t-1] = 0, so the guard keeps the read before step 0 out of the answer, and
+# writing 0 at every step meets the rest.
 add_repl_test(start_at_zero-called_fixpoint_reads_back
 	"g[0](x) := o1[t-1] = x. g[n](x) := g[n-1](x). sat G ([t > 0] -> g(0))"
-	"not supported" FAIL_REGEX "${_zero_verdict}")
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
 # The body holds a request answered later, beside a stream that remembers the
 # step before.
 add_repl_test(start_at_zero-called_response_beside_read_back
