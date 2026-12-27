@@ -1748,6 +1748,39 @@ static tref tau_constant_with_term(tref b, tref term) {
 		get_ba_type_id<node>(tau_type<node>()));
 }
 
+// @p value, an expression of specifications, without those in @p lost: a union goes on
+// with its other sides, and an intersection goes with each of its parts. Under a
+// complement, @p complemented, the two change places. nullptr when nothing is left.
+template <NodeType node>
+static tref without_specifications(tref value, const auto& lost,
+	const bool complemented = false)
+{
+	using tau = tree<node>;
+	if (lost.contains(value)) return nullptr;
+	if (tref term = tau_expression_term<node>(value)) {
+		tref left = without_specifications<node>(term, lost, complemented);
+		return left ? tau_constant_with_term<node>(value, left) : nullptr;
+	}
+	use_hooks_guard<node> hooks_off(false);
+	const auto& op = tau::get(value)[0];
+	if (op.is(tau::bf_xor)) {
+		tref a = op.first(), b = op.second();
+		return without_specifications<node>(tau::build_bf_or(
+			tau::build_bf_and(a, tau::build_bf_neg(b)),
+			tau::build_bf_and(tau::build_bf_neg(a), b)), lost, complemented);
+	}
+	const bool neg = op.is(tau::bf_neg);
+	if (!neg && !op.is(tau::bf_and) && !op.is(tau::bf_or)) return value;
+	trefs left;
+	for (tref x : op.get_children())
+		if (tref y = without_specifications<node>(x, lost, complemented != neg))
+			left.push_back(y);
+		else if (!op.is(complemented ? tau::bf_and : tau::bf_or)) return nullptr;
+	if (left.empty()) return nullptr;
+	return left.size() == 1 && !neg ? left.front()
+		: tau::get(tau::bf, tau::get(op.value, left));
+}
+
 // @p fm with each constant of @p chosen at its value, inside the tau
 // constants (`{ }` blocks) it holds too: a block is a value of the run,
 // and the run has one value of each constant. A block keeps its local
@@ -12099,7 +12132,9 @@ static tref meet_of_literals(const program_set_expr<node>& e) {
 
 /** @internal @copydoc interpreter::with_steps_before @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::with_steps_before(tref value) {
+result<tref> interpreter<node>::with_steps_before(tref value,
+	subtree_map<node, report>& lost)
+{
 	result<tref> r;
 	subtree_map<node, tref> literals;
 	for (tref b : tau::get(value).select_all([](tref n) {
@@ -12108,8 +12143,7 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 	{
 		// a union or a complement is read literal by literal
 		if (tref term = tau_expression_term<node>(b)) {
-			TAU_TRY(tref read, with_steps_before(term));
-			if (!read) return r.with_value(nullptr);
+			TAU_TRY(tref read, with_steps_before(term, lost));
 			if (read != term) literals.emplace(b, read);
 			continue;
 		}
@@ -12139,23 +12173,33 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			if (!x && !contains<node>(on_run, v))
 				x = build_bf_f_type<node>(tau::get(v).get_ba_type());
 			if (!x) {
-				r.warning("the update reads " + name + " at step "
+				lost[b].warning("the update reads " + name + " at step "
 					+ std::to_string(at) + ", a value the run does not "
 					"have; no update was performed",
 					{{label::value, TAU_TO_STR(v)}});
-				last_update = update_result::refused(spec_revision(),
-					update_refusal::history);
-				return r.with_value(nullptr);
+				break;
 			}
 			played.emplace(tau::get(tau::bf, v), x);
 		}
-		if (played.empty()) continue;
-		tref read = tau_constant_with_main<node>(b,
-			rewriter::replace<node>(main, played));
+		if (lost.contains(b)) continue;
+		tref read = played.empty() ? b : tau_constant_with_main<node>(b,
+			main = rewriter::replace<node>(main, played));
 		if (!read) return r.with_error(code::internal_error,
 			"the steps an update reads before it could not be put in its "
 			"specification", {{label::value, truncate_for_message(
 				TAU_TO_STR(main))}});
+		// what an update that is one specification is asked (plan_update)
+		TAU_TRY(const tref spec, program_set_detail::expand_literal<node>(main));
+		const bool past = holds_past_operator<node>(spec);
+		if (const decided_reads reads = decide_missing_reads_(spec, !past);
+			reads.read) refuse_missing_read_(lost[b], reads);
+		else if (past) {
+			auto got = read_history(on_run_clock<node>(spec, time_point), 0,
+				past_of::update);
+			if (got.has_value() && !got.value())
+				lost[b] = std::move(got).report();
+		}
+		if (played.empty()) continue;
 		literals.emplace(b, read);
 	}
 	return r.with_value(literals.empty() ? value
@@ -12187,8 +12231,20 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// the steps the run played at negative positions: those get the values
 	// they had, as in an update that is one specification
 	// (prepare_update_at_time_point).
-	TAU_TRY(tref read, with_steps_before(value));
-	if (!read) return r.with_value(nullptr);
+	subtree_map<node, report> lost;
+	TAU_TRY(tref read, with_steps_before(value, lost));
+	if (!lost.empty()) {
+		tref left = without_specifications<node>(value, lost);
+		for (auto& [spec, why] : lost)
+			if (!left) r.append(std::move(why));
+			else r.warning("a part of the update depends on a value the run "
+				"does not have; the update goes on without it",
+				{{label::value, truncate_for_message(TAU_TO_STR(spec))}});
+		if (left) { TAU_TRY(left, update_specification(left)); }
+		else last_update = update_result::refused(spec_revision(),
+			update_refusal::history);
+		return r.with_value(left);
+	}
 	if (read != value) { TAU_TRY(expr, program_set_of_term<node>(read)); }
 	std::vector<std::pair<std::string, size_t>> inputs;
 	auto is_in_var = [](tref n) {
