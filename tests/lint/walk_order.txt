@@ -13,6 +13,7 @@ CLOCK	1	src/anti_prenex/foundations/ctx.tmpl.h	-	a limit the user sets
 HASH	1	src/anti_prenex/normalisers/joins.tmpl.h	for (const auto& [d, j] : s.signatures.find(lp.signature)->second) {	the parts found under one signature are a vector, in the order they were met
 HASH	1	src/anti_prenex/normalisers/nnf.tmpl.h	for (tref x : Q) if (!in_G.contains(x)) rest_Q.push_back(x);	Q is a vector in the order of the formula
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [v, i] : env.entry)	the positions are sorted by content after the walk
+HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	if (readers != env.readers.end()) for (size_t i : readers->second) {	the positions found under one variable are a set of numbers, walked in their order
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [t, i] : value_of)	each entry found is suspended on its own; what is held is put back as a set
 STDHASH	1	src/api.tmpl.h	-	a fingerprint of options, compared for equality only
 ADDR	1	src/api.tmpl.h	for (auto [raw_that, raw_with] : that_with) {	into a map of content order
