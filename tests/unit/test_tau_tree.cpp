@@ -2865,6 +2865,10 @@ TEST_SUITE("tree printers") {
 		CAPTURE(input);
 		const tref original = raw_tree(input, start);
 		REQUIRE(original != nullptr);
+		// The argument of the function 0 or 1 is not in the text: `0(x)`
+		// cannot be typed. The value is the same without it.
+		const tref written = with_functions_0_and_1_as_values<node_t>(
+			original);
 		for (bool all : { false, true }) {
 			CAPTURE(all);
 			const auto text = [&] {
@@ -2875,7 +2879,7 @@ TEST_SUITE("tree printers") {
 			CAPTURE(text);
 			const tref copy = raw_tree(text, start);
 			REQUIRE(copy != nullptr);
-			CHECK(matches_tree_mod_and_or(copy, original));
+			CHECK(matches_tree_mod_and_or(copy, written));
 		}
 	}
 

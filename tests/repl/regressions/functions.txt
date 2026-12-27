@@ -1716,3 +1716,74 @@ function_of_a_function_in_a_definition_is_printed_as_it_can_be_typed
 function_of_a_function_in_a_definition_means_what_it_prints
 	right T
 	> d(f:bf<bf<sbf>[1->1]>[1->1]) := (f(1))(0) = 0. valid all g:bf<sbf>[2->1] (d(g) <-> g(1, 0) = 0)
+
+# The text of the function 0 or 1 leaves its argument out, as `0(x)` cannot be
+# typed. What the argument says is still in the text. Here it reads past the end
+# of every finite trace at the last step, where the comparison is false.
+read_in_the_argument_of_the_function_0_stays_in_the_text
+	flags --ltl-semantics finite
+	right text %1: always \(o1\[t\+1\]:sbf = o1\[t\+1\]:sbf && 0:sbf = 0\)
+	right F
+	> G ((o1[t+1]:sbf):gh(0:sbf) = 0:sbf)
+	> sat %1
+
+read_in_the_argument_of_the_function_0_typed_as_printed
+	flags --ltl-semantics finite
+	right F
+	> sat always (o1[t+1]:sbf = o1[t+1]:sbf && 0:sbf = 0)
+
+# A comparison with a starred read is true past the end.
+starred_read_in_the_argument_of_the_function_0_stays_in_the_text
+	flags --ltl-semantics finite
+	right text %1: always \(!o1\[t\+1\]:sbf = o1\[t\+1\]:sbf \|\| 0:sbf = 0\)
+	right T
+	> G ((o1[t+1*]:sbf):gh(0:sbf) = 0:sbf)
+	> valid %1
+
+starred_read_in_the_argument_of_the_function_0_typed_as_printed
+	flags --ltl-semantics finite
+	right T
+	> valid always (!o1[t+1]:sbf = o1[t+1]:sbf || 0:sbf = 0)
+
+# The comparison is false at the last step only, so its negation holds at every
+# step in a trace of one step and in no other one.
+negated_read_in_the_argument_of_the_function_0
+	flags --ltl-semantics finite
+	right T
+	> G !((o1[t+1]:sbf):gh(0:sbf) = 0:sbf)
+	> sat %1
+
+negated_read_in_the_argument_of_the_function_0_is_not_valid
+	flags --ltl-semantics finite
+	right F
+	> G !((o1[t+1]:sbf):gh(0:sbf) = 0:sbf)
+	> valid %1
+
+# y has its type from its binder, also where the text does not apply 1 to y.
+argument_of_the_function_1_keeps_its_type
+	right T
+	> ex y:bv[2] ((y):gh(1:bv[2]) = 1 && y = {2}:bv[2])
+	> valid %1
+
+# f is applied to the functions 0 and 1.
+function_applied_to_the_functions_0_and_1_is_printed_as_it_can_be_typed
+	right text %1: ex b1:bf<sbf>\[2->1\] b1\(0, 1\) = 0 && b1\(1, 1\) = 1
+	right T
+	> ex f:bf<bf<sbf>[1->1]>[1->1] ((f(0))(1) = 0 && (f(1))(1) = 1)
+	> valid %1
+
+function_applied_to_the_functions_0_and_1_typed_as_printed
+	right T
+	> valid ex b1:bf<sbf>[2->1] (b1(0, 1) = 0 && b1(1, 1) = 1)
+
+# At step 0 the argument reads before the trace, so the formula is refused. A
+# text without that read is answered.
+read_before_step_0_in_the_argument_of_the_function_1_stays_in_the_text
+	open
+	right text %1: [^\n]*o1\[t-1\]
+	> G ((o1[t-1]:sbf):gh(1:sbf) = 1:sbf)
+
+read_before_step_0_in_the_argument_of_the_function_1
+	right refused
+	> G ((o1[t-1]:sbf):gh(1:sbf) = 1:sbf)
+	> sat %1
