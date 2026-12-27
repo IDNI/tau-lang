@@ -364,3 +364,55 @@ input_complement_keeps_the_rigid_name
 	> run 2 steps G (o2[t]:bv[1] = 1 <-> (i0[t]:tau = { <:c>:sbf != 0 }:tau))
 	> { <:c>:sbf = 0 }:tau'
 	> T
+
+# The run chooses 1, since o1 is 1 at step 0. After each of three updates
+# this[t] still has c as a symbol, whatever the clauses look like by then.
+# So together with an o1 or o2 that is always 0 it describes a program, the
+# one with c = 0. With 1 written in place of c there would be none.
+this_keeps_a_constant_when_an_update_reads_its_output
+	open
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 1 1
+	right o5 0 1 1
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	right text o3\[2\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> run 3 steps o1[0]:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && o3[t]:tau = this[t] && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { G (o1[t]:sbf = 0) }:tau != 0))
+	> { G (o2[t]:sbf = o1[t]:sbf) }:tau
+	> F
+	> F
+
+# The update takes o1 where i1 is 1. Elsewhere the old rule holds, with its c.
+this_keeps_a_constant_in_a_rule_that_gives_way_in_part
+	open
+	needs ltlsynt
+	input i1 0 1 0 1
+	right o1 1 0 1 0
+	right o5 0 1 1 1
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	right text o3\[3\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps o1[0]:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && o3[t]:tau = this[t] && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { G (o1[t]:sbf = 0) }:tau != 0))
+	> { G (i1[t]:bv[1] = 1 -> o1[t]:sbf = 0) }:tau
+	> F
+	> F
+	> F
+
+# The c of the update is the c of the run once the update holds. Both rules
+# are read at 1, and in this[t] both have the one symbol: o1 and o2 can be 0
+# together, and not o1 alone.
+this_keeps_a_constant_that_an_update_names
+	open
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 1 1
+	right o5 x 1 1
+	right o6 x 0 0
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> run 3 steps o1[0]:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && o3[t]:tau = this[t] && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { G (o1[t]:sbf = 0 && o2[t]:sbf = 0) }:tau != 0)) && G (o6[t]:bv[1] = 1 <-> (this[t]:tau & { G (o1[t]:sbf = 0 && o2[t]:sbf = 1) }:tau != 0))
+	> { G (o2[t]:sbf = <:c>:sbf) }:tau
+	> F
+	> F
