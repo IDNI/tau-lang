@@ -277,9 +277,21 @@ stands in the body is calculated when it is met, and remembered. So the state ho
 that some step has needed, and nobody has to say beforehand which these are. A step that reads
 further back than every one before it makes the state larger, and the search goes on with that.
 
-**A call is remembered at fresh arguments**, and its value gets the arguments put in:
-`f[n](x) := f[n-1](x + {1})` has one value at each index and not one for each argument. Two kinds
-of calls are different:
+**Sharing a value.** When a rule passes on its own arguments, the search can
+remember the call directly. For other arguments it first tries fresh parameters.
+A value at those parameters serves every instance, so `f[n](x) := f[n-1](x + {1})`
+needs just one such calculation per index.
+
+A failure at fresh parameters says nothing about an instance. Consider
+`f[n](x) := x = {0} || f[n](x - {1})`. To calculate a value for arbitrary
+`z`, the search would need that same general value at `z - {1}`. It returns
+to the caller that supplied the arguments and remembers that this calculation
+needs the arguments. At a given index the calls at 3, 2, 1 and 0 are distinct,
+and substitution at 0 leaves no further call. The same applies when a rule is
+missing. In `h[n](x) := x = 0 || u[n](x)`, only the call at the actual argument
+can say whether the value of `u` is needed.
+
+The search needs the argument values from the start in two cases.
 
 - One of a relation that selects its rule by its arguments, such as `g[n](x, x)`. It is
   remembered at the values of its arguments, which are calculated first, since `2 | 1` and
@@ -296,7 +308,9 @@ call needs an interpretation. Otherwise a single interpretation can
 distinguish the two sides, while equality must cover every interpretation.
 
 **A call without a value** needs its own, or no rule takes it where the definitions leave it
-open. That is an error for a value that holds the call when all is put in. For every other value
+open. The active calls are distinguished by their whole typed trees, including indexes
+and arguments. A failure belongs to the call as it stood in the body. Only a value
+that still holds that call when all is put in needs the error. For every other value
 the reason stays in the report and is not printed.
 
 What the repeat says is told before any value is chosen:
@@ -334,8 +348,10 @@ unless it depends on itself.
   way first: `ex 1` of a body and `ex 1` around the call are the same name.
 - `expand_once` gives back the formula itself when no rule took a call. Its callers tell the
   end of an expansion by `took`, since a rule can also give its call back (`p(x) := p(x)`).
-- Indexes need not fall. What one step of a fixed point needs has an end because each of its
-  calls is calculated once; the check of a definition asks `index_relation`.
+- Indexes need not fall. A path that keeps producing distinct calls can grow
+  without end, for example when a symbolic argument grows by one operation at
+  each call. The command's time and memory limits apply to that search too.
+  The check of a definition asks `index_relation`.
 - A value of a recurrence is reduced only after every call in it has its value or surely has
   none. Two values are compared as the representatives of their classes, so that what is
   calculated from them depends on the class alone.
@@ -355,6 +371,4 @@ unless it depends on itself.
   The constant is one number for the whole query, so the call is what it is at each number
   under the condition that the constant is that number. Only a head that has the constant
   itself, `g[<:c>](x) := ...`, takes it.
-- The fixed point of a rule that calls its own index is refused, also where the argument comes
-  to an end (`f[n](x) := x = {0} || f[n](x - {1})` at `f({3})`).
 - The default of a loop is not told when it is not decided whether two of its steps differ.

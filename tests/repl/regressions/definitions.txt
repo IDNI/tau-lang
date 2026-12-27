@@ -2361,10 +2361,33 @@ fixed_point_itself_that_no_step_needs
 # Every step is `0 = 0 || u[i](0)`, so T. Asked at every argument at once, h needs u.
 missing_rule_that_an_argument_makes_needless
 	right T
-	open
 	> u[0](x:sbf) := T. h[n](x:sbf) := x = 0 || u[n](x)
 	> p[n]() := h[n](0:sbf)
 	> normalize p()
+
+# At 1 the first conjunct is false, whatever u is at this index.
+missing_rule_behind_a_false_conjunct_at_the_argument
+	right F
+	> u[0](x:sbf) := F. h[n](x:sbf) := x != 1 && u[n](x)
+	> p[n]() := h[n](1:sbf)
+	> n p()
+
+# At 1 the first disjunct is false. Step 1 therefore needs exactly u[1](1).
+missing_rule_reports_the_argument_that_needs_it
+	right refused
+	right text no rule of the recurrence applies to a call it makes[^\n]*u\[1\]\(1
+	right no o__argument_
+	> u[0](x:sbf) := T. h[n](x:sbf) := x = 0 || u[n](x)
+	> p[n]() := h[n](1:sbf)
+	> n p()
+
+# 0 & u is 0 for every u. The two arguments of g agree at every index.
+repeated_parameter_after_an_argument_discards_a_missing_call
+	right T
+	> u[0]():sbf := 1. h[n](x:sbf):sbf := x & u[n]()
+	> g[n](x:sbf,x:sbf) := T. g[n](x:sbf,y:sbf) := F
+	> p[n]() := g[n](h[n](0:sbf),0:sbf)
+	> n p()
 
 # The arguments are (2,0), (1,0) and (0,0), so each side is o1[t-1], read before step 0.
 read_before_step_0_two_calls_deep
@@ -2656,10 +2679,49 @@ fixed_point_from_a_very_large_index
 
 # Every f[i](3) is T: the argument comes to 0.
 fixed_point_of_a_rule_that_calls_its_own_index_until_its_argument_ends
-	open
 	right T
 	> f[n](x:bv[8]) := x = {0} || f[n](x - {1})
 	> normalize f({3}:bv[8])
+
+# At every index the arguments are 2, 1, 0. At 0 the conjunction is false.
+fixed_point_of_a_countdown_to_a_false_conjunct
+	right F
+	> overflow on
+	> q[n](x:bv[4]) := x != {0} && q[n](x - {1})
+	> n q({2}:bv[4])
+
+# The guard at 0 gives T. Each further argument negates the preceding value,
+# so the two calls at this index have different truth values.
+fixed_point_with_a_guard_from_another_call_and_two_arguments
+	right T
+	> g[n](x:bv[8]) := x = {0}
+	> f[n](x:bv[8]) := g[n](x) || !f[n](x - {1})
+	> p[n]() := f[n]({2}:bv[8]) && !f[n]({3}:bv[8])
+	> n p()
+
+# Each countdown ends at the negation of the previous step at 2.
+# The loop T, F starts at step 0.
+fixed_point_countdown_that_also_reads_the_previous_index
+	right T
+	> f[0](x:bv[4]) := T
+	> f[n](x:bv[4]) := (x = {0} && !f[n-1]({2}:bv[4])) || (x != {0} && f[n](x - {1}))
+	> n f({2}:bv[4]) fallback first
+
+# No argument or index changes. The value of q[0](2) requires itself.
+fixed_point_that_needs_the_same_argument_at_the_same_index
+	right refused
+	right text cyclic[^\n]*needs its own value[^\n]*q\[0\]\(
+	> q[n](x:bv[4]) := q[n](x)
+	> n q({2}:bv[4])
+
+# Subtracting 2 modulo 16 from 3 visits all eight odd numbers and returns to 3.
+fixed_point_countdown_that_misses_zero_and_returns_to_its_argument
+	right refused
+	right text cyclic[^\n]*q\[0\]\(\{ 3 \}
+	right no o__argument_
+	> overflow on
+	> q[n](x:bv[4]) := x = {0} || q[n](x - {2})
+	> n q({3}:bv[4])
 
 # f[n,n] is one case of f[n,m].
 index_written_twice_before_two_indexes

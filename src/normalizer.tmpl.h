@@ -3543,12 +3543,11 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
 // to step.
 //
 // A call is calculated by its rule. In the body, at the arguments, each call that has a
-// value is replaced by it, until none is left. A call whose arguments are not those of
-// the call it stands in is remembered at fresh arguments, and its value gets the
-// arguments put in: `f[n](x) := f[n-1](x + {1})` has one value at each index, not one for
-// each argument. A call of a relation that selects its rule by its arguments, or hands
-// them to a fixed point (selecting), is remembered at the values of its arguments, which
-// are calculated first.
+// value is replaced by it, until none is left. A value obtained at fresh parameters
+// serves every argument: `f[n](x) := f[n-1](x + {1})` needs one value per index.
+// Where that calculation needs a call without a value, only the instantiated body
+// can tell if the caller needs it too. Then, as for a rule selected by the arguments,
+// the calculation follows calls at the values of their arguments.
 //
 // A call can have no value: it needs its own, or no rule takes it where the definitions
 // leave it open. That is an error where the value asked for holds the call when all is
@@ -3587,20 +3586,18 @@ struct recurrence_values {
 		tref call;
 		answer why;
 	};
-	// A call whose value is being calculated.
-	struct frame {
-		tref call;
-		moves_t moves;
-		tref now = nullptr; // the body so far, none before a rule is taken
-		calls_t makes = {};
-		std::vector<lack> lacks = {}; // the calls in it that have no value
-		subtree_unordered_set<node> seen = {};
-	};
-	// A call that is asked for: as it is remembered, and as it stands in the body.
+	// The key of the calculation and the call that asked for it. A failure
+	// belongs to this occurrence in the body, even when the key is shared.
 	struct question {
 		tref call;
 		moves_t moves;
 		tref written;
+	};
+	struct frame : question {
+		tref now = nullptr; // the body so far, none before a rule is taken
+		calls_t makes = {};
+		std::vector<lack> lacks = {}; // the calls in it that have no value
+		subtree_unordered_set<node> seen = {};
 	};
 
 	const tref form; // the fixed point call, with @p arity indexes
@@ -3625,8 +3622,13 @@ struct recurrence_values {
 		subtree_map<node, size_t>> places;
 	// the classes by the largest index that moves and the place
 	std::map<int_t, std::map<size_t, size_t>> classes;
-	// each value as a rule for its call, none for a call that stands for itself
-	std::map<moves_t, subtree_map<node, std::optional<entry>>> memory;
+	struct answers {
+		// Each value as a rule for its call, none for a call that stands for itself.
+		subtree_map<node, std::optional<entry>> known;
+		// A failed calculation at fresh parameters says nothing about an instance.
+		subtree_unordered_set<node> partial;
+	};
+	std::map<moves_t, answers> memory;
 	subtree_map<node, entry> unfolded; // see value_at_arguments
 	// How many steps back the next step reads, and the first step from which on the
 	// next one depends on what these hold alone (state).
@@ -3713,35 +3715,49 @@ struct recurrence_values {
 		const tref call = main_at(i);
 		moves_t moves(arity);
 		moves[0] = true;
-		if (memory[moves].contains(call))
+		if (memory[moves].known.contains(call))
 			return r.with_value(classes.at(static_cast<int_t>(i)).at(0));
 		std::vector<frame> stack;
+		subtree_unordered_set<node> active;
 		for (asked = question{ call, moves, call };;) {
 			check_limits();
 			if (asked) {
-				const question q = *std::exchange(asked, {});
-				if (std::ranges::none_of(stack, [&q](const frame& f) {
-					return tau::subtree_equals(f.call, q.call); }))
-						stack.push_back({ q.call, q.moves });
-				else stack.back().lacks.push_back({ q.call, cyclic() });
+				question q = *std::exchange(asked, {});
+				if (active.insert(q.call).second) stack.push_back({ std::move(q) });
+				else stack.back().lacks.push_back({ q.written, cyclic(q.call) });
 			}
 			std::optional<answer> got = advance(stack.back());
 			if (!got) continue;
 			const frame done = std::move(stack.back());
 			stack.pop_back();
+			active.erase(done.call);
 			if (tref value = got->value.has_value()
 				? *r.merge_take(std::move(got->value)) : nullptr)
 			{
-				TAU_TRY(const size_t c, remember(done, value));
-				if (!stack.empty()) continue;
-				r.merge(std::exchange(outcome, {}));
-				return r.with_value(c);
-			} else if (stack.empty()) {
+				auto kept = remember(done, value);
+				if (kept.has_value() || !holds_fresh(done.call)) {
+					TAU_TRY(const size_t c, std::move(kept));
+					if (!stack.empty()) continue;
+					r.merge(std::exchange(outcome, {}));
+					return r.with_value(c);
+				}
+				// Equality at arbitrary parameters can be undecided even
+				// when the instances are constants.
+				got->value = result<tref>{};
+				got->value.merge(std::move(kept));
+			}
+			if (stack.empty()) {
 				needs_itself = got->circle;
 				r.merge(std::move(got->value));
 				return r;
+			}
+			if (holds_fresh(done.call) && !holds_fresh(done.written)) {
+				// Return to the caller that supplied the arguments. Following
+				// z - 1, z - 2, ... inside the trial cannot find its base case.
+				memory[done.moves].partial.insert(done.call);
+				not_needed(outcome, done.call, std::move(got->value).report());
 			} else stack.back().lacks.push_back(
-				{ done.call, std::move(*got) });
+				{ done.written, std::move(*got) });
 		}
 	}
 
@@ -3764,7 +3780,7 @@ struct recurrence_values {
 	result<tref> value_at(size_t i, size_t c) {
 		result<tref> r;
 		if (!circles) {
-			frame f{ main_at(i), {} };
+			frame f{ { main_at(i), {}, nullptr } };
 			auto text = expand_until_settled<node>(*rules, f.call);
 			if (text.has_value()) {
 				f.now = *r.merge_take(std::move(text));
@@ -3915,11 +3931,11 @@ struct recurrence_values {
 		circles = true;
 		return { std::move(why), true };
 	}
-	answer cyclic() {
+	answer cyclic(tref call) {
 		result<tref> r;
 		return needs_own_value(r.with_error(code::type_error,
-			"the recurrence relation is cyclic",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
+			"the recurrence relation is cyclic because this call needs its own value",
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}}));
 	}
 
 private:
@@ -4063,6 +4079,8 @@ private:
 					definition_expansion_cycles<node>(f.now));
 			return {};
 		}
+		// The hooks can fold a guard or an argument even without a rule.
+		if (!pass.failed) f.now = next;
 		if (asked || put_in_fixed_points(f)) return {};
 		return finished(f);
 	}
@@ -4075,46 +4093,54 @@ private:
 		const indexes at = indexes_of_ref<node>(ref);
 		if (at.empty() || std::ranges::any_of(at, [](const call_index& i) {
 			return i.kind != call_index::number; })) return {};
+		const moves_t moves = moves_of(f, sig, at);
+		const auto& saved = memory[moves];
 		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
-		if (at_values.contains(sig)) {
+		const bool by_value = at_values.contains(sig);
+		bool instance = false;
+		if (by_value) {
 			if (!std::ranges::all_of(args, [this](tref a) {
 				return rules->is_written_out(a); })) return told{};
-			as = key = with_computed_args(call);
-			if (!key) return told{};
-		} else {
+		} else if (!args.empty()) {
 			const trefs own = second_order::call_arguments<node>(ref_of(f.call));
 			if (!std::ranges::all_of(args, [&own](tref a) {
 				return std::ranges::any_of(own, [a](tref o) {
-					return tau::subtree_equals(a, o); }); }))
-						key = with_fresh_args(call);
+					return tau::subtree_equals(a, o); }); })) {
+				key = with_fresh_args(call);
+				instance = !saved.partial.empty() && saved.partial.contains(key)
+					&& !holds_fresh(call);
+			}
 		}
-		const moves_t moves = moves_of(f, sig, at);
-		const auto& known = memory[moves];
-		const auto it = known.find(key);
-		if (it == known.end()) {
-			// the last one asked for: it may drop the calls in its arguments
-			if (std::ranges::none_of(f.lacks, [key](const lack& l) {
-				return tau::subtree_equals(l.call, key); }))
-					asked = question{ key, moves, call };
+		if (by_value || instance) {
+			as = key = with_computed_args(call);
+			if (!key) return told{};
+		}
+		const auto it = saved.known.find(key);
+		if (it == saved.known.end()) {
+			// An outer call can discard its arguments. Before following a
+			// failed general calculation at a new argument, let the other
+			// calls supply a guard or the argument itself.
+			if ((!instance || !asked) && !lacking(f, call))
+				asked = question{ key, moves, call };
 			return told{};
 		}
 		read(top_of(at, moves));
 		if (!it->second) return told{};
 		if (holds_fresh(it->second->rule.second->get()))
-			return told{ value_at_arguments(f, key, call), call };
+			return told{ value_at_arguments(f, call), call };
 		return told{ &*it->second, as };
 	}
 
-	// The value of @p call, remembered at fresh arguments as @p key, where that value reads
+	// The value of @p call, remembered at fresh arguments, where that value reads
 	// an argument at another step than its own: by the rules, applied until none is left.
-	const entry* value_at_arguments(frame& f, tref key, tref call) {
+	const entry* value_at_arguments(frame& f, tref call) {
 		if (auto it = unfolded.find(call); it != unfolded.end()) return &it->second;
 		auto value = expand_until_settled<node>(*rules, call);
 		if (value.has_value()) return &unfolded.emplace(call, entry({
 			tau::geth(call), tau::geth(*outcome.merge_take(std::move(value)))
 			})).first->second;
-		f.lacks.push_back({ key, { std::move(value) } });
+		f.lacks.push_back({ call, { std::move(value) } });
 		return nullptr;
 	}
 
@@ -4123,7 +4149,8 @@ private:
 	// make a new call of each step.
 	tref with_computed_args(tref call) {
 		return with_arguments<node>(call, [this](tref arg, size_t) {
-			if (tau::get(arg).find_top(is<node, tau::ref>)) return arg;
+			if (!tau::get(arg).is(tau::bf)
+				|| tau::get(arg).find_top(is<node, tau::ref>)) return arg;
 			auto value = outcome.merge_take(
 				bf_reduced_dnf<node>(fuse_constants<node>(arg)));
 			return value ? *value : nullptr;
@@ -4198,7 +4225,7 @@ private:
 			if (!past_numbers(at, f.moves))
 				comparable_from = std::max(comparable_from, step);
 		}
-		auto& kept = memory[f.moves][f.call];
+		auto& kept = memory[f.moves].known[f.call];
 		if (!tau::subtree_equals(v, f.call)) kept.emplace(rewriter::rule{
 			tau::geth(rewriter::replace<node>(f.call, parameters)),
 			tau::geth(rewriter::replace<node>(v, parameters)) });
@@ -4279,8 +4306,7 @@ private:
 		for (tref call : tau::get(f.now).select_all(is_definition_call<node>)) {
 			if (!others.rules->fixed_point(get_rr_sig<node>(ref_of(call)))
 				|| others.reaches_circular_value(call)
-				|| std::ranges::any_of(f.lacks, [call](const lack& l) {
-					return tau::subtree_equals(l.call, call); })) continue;
+				|| lacking(f, call)) continue;
 			const tref value = others.expand_term(call);
 			auto why = std::exchange(others.outcome, {});
 			if (!value && !why.has_error()) why.error(code::internal_error,
@@ -4307,29 +4333,31 @@ private:
 				: why_left(f, call, rules->fit_of(call)))
 					f.lacks.push_back({ call, { std::move(*why) } });
 		answer a{ reduced(f.now, tau::get(f.call).get_type()) };
-		// what the value does not hold it does not need
+		auto needed = [&](tref call) {
+			if (!subtree_vec_contains<node>(left, call)) return false;
+			if (!a.value.has_value()) return true;
+			const tref ref = ref_of(call);
+			return tau::get(a.value.value()).find_top([&](tref n) {
+				if (!is_definition_call<node>(n)) return false;
+				if (tau::subtree_equals(n, call)) return true;
+				// Reduction can expand u(x) into u(0) and u(1).
+				// An existing sibling has its own answer.
+				if (subtree_vec_contains<node>(left, n)) return false;
+				const tref other = ref_of(n);
+				return get_rr_sig<node>(ref) == get_rr_sig<node>(other)
+					&& indexes_of_ref<node>(ref) == indexes_of_ref<node>(other);
+			}) != nullptr;
+		};
 		for (lack& l : f.lacks) {
-			if (!a.value.has_value() || same_call_in(a.value.value(), l.call))
-				return std::move(l.why);
+			if (needed(l.call)) return std::move(l.why);
 			not_needed(outcome, l.call, std::move(l.why.value).report());
 		}
 		return a;
 	}
 
-	static bool same_call(tref a, tref b) {
-		const tref ra = ref_of(a), rb = ref_of(b);
-		return get_rr_sig<node>(ra) == get_rr_sig<node>(rb)
-			&& indexes_of_ref<node>(ra) == indexes_of_ref<node>(rb);
-	}
 	static bool lacking(const frame& f, tref call) {
 		return std::ranges::any_of(f.lacks, [call](const lack& l) {
-			return same_call(l.call, call); });
-	}
-	// Whether @p v holds the call @p call at some arguments: to reduce a value can write
-	// them in another way.
-	static bool same_call_in(tref v, tref call) {
-		return tau::get(v).find_top([call](tref n) {
-			return is_definition_call<node>(n) && same_call(n, call); }) != nullptr;
+			return tau::subtree_equals(l.call, call); });
 	}
 
 	// The body @p step with nothing left to put in, as it is compared.
@@ -4546,7 +4574,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			r.merge(std::move(why));
 			return std::move(r);
 		};
-		if (holds_open(true)) return fail(steps.cyclic().value);
+		if (holds_open(true)) return fail(steps.cyclic(form).value);
 		const bool open = holds_open(false);
 		if (open && std::ranges::none_of(looped, [&](size_t a) {
 			return std::ranges::any_of(looped, [&](size_t b) {
@@ -4602,7 +4630,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			head = tail();
 		}
 		may_begin();
-		if (varies) return itself ? fail(steps.cyclic().value) : r.with_value(form);
+		if (varies) return itself ? fail(steps.cyclic(form).value) : r.with_value(form);
 		// Where all its values may be equal, the loop may be a fixed point.
 		// Where two of them may be, the values may repeat from an earlier step
 		// on, whose first and last value can be others.

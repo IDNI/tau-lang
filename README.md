@@ -5226,9 +5226,10 @@ or above and which no rule before it takes. A call that comes back to itself has
 and `g[n]` calls `f[n]`, or with `f[n](x) := f[0](x)` and no rule for `f[0]`, a call of `f`
 is refused with "a call of a definition comes back to itself with the same arguments, so
 it has no value". A rule may call its own index with other arguments, as long as these
-come to an end: with `f[n](x:bv[8]) := x = {0} || f[n](x - {1})`, `n f[5]({3}:bv[8])` is
-`T`. Its fixed point `f({3}:bv[8])` is refused as a circle. An expansion that keeps growing
-instead runs until the `time-limit` or the `memory-limit` of the command is reached
+come to an end. With `f[n](x:bv[8]) := x = {0} || f[n](x - {1})`, `n f[5]({3}:bv[8])` is
+`T`. At every index the arguments go from 3 to 2 to 1 to 0, where the first comparison
+is true. So `n f({3}:bv[8])` is `T` too. An expansion that keeps growing runs until
+the `time-limit` or the `memory-limit` of the command is reached
 (`-P, --max-def-passes` is retired and has no effect).
 
 Furthermore, we support the calculation of a fixpoint of a defined recurrence relation during normalization.
