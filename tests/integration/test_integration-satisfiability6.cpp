@@ -165,8 +165,11 @@ TEST_SUITE("satisfiability public API") {
 	}
 
 	// A statement starts later by a time constraint, which no normal form
-	// drops: o2[0] is free in the first formula. A comparison that folds
-	// away asks nothing, so the statement around it is asked at every step.
+	// drops: o2[0] is free in the first formula. A comparison that reads
+	// before step 0 is T or F there, `o2[t-1] = 0` and `o1[t-2] = o1[t-2]`
+	// alike, and this question may choose. The commands refuse such a text
+	// (test_repl-sat_cmd-warm_up_*). Where no read is before step 0 there is
+	// nothing to choose: F.
 	TEST_CASE("a time constraint gives a statement its start") {
 		auto sat = [](const char* spec) {
 			auto r = is_tau_formula_sat<node_t>(spec_or_fail(spec));
@@ -175,13 +178,15 @@ TEST_SUITE("satisfiability public API") {
 		};
 		CHECK( sat("(always ([t < 2] || o2[t] = 1)) && "
 			"(sometimes o2[t-1] = 0).") );
-		CHECK( !sat("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
+		CHECK( sat("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0).") );
-		CHECK( !sat("(always (o2[t] = 1 && (o1[t-2] = 0 || o1[t-2] != 0))) && "
+		CHECK( sat("(always (o2[t] = 1 && (o1[t-2] = 0 || o1[t-2] != 0))) && "
 			"(sometimes o2[t-1] = 0).") );
-		CHECK( !sat("(always o2[t] = 1) && "
+		CHECK( sat("(always o2[t] = 1) && "
 			"(always (o2[t] = 1 || o1[t-2] = 0)) && "
 			"(sometimes o2[t-1] = 0).") );
+		CHECK( !sat("(always (o2[t] = 1 && ([t < 2] || o1[t-2] = o1[t-2]))) && "
+			"(sometimes ([t > 0] && o2[t-1] = 0)).") );
 	}
 
 	TEST_CASE("is_tau_impl / are_tau_equivalent: a start and a read that folds") {

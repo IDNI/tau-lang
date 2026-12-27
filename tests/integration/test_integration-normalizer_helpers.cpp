@@ -977,16 +977,12 @@ TEST_SUITE("temporal_layer_to_dnf") {
 		return merge_clause_always_statements<node_t>(r.value());
 	}
 
-	// A clause is complete only at the root of the temporal layer. Below
-	// it an always statement conjoined further out still joins the always
-	// part of the clause, one statement that starts at its deepest
-	// lookback: here at step 1, so `o1` may differ from 0 at step 0. The
-	// reduce of the inner conjunction read `always o1[t] = 0` beside
-	// `sometimes o1[t] != 0` as a contradiction and dropped the only
-	// satisfiable alternative. In the formula as written each statement
-	// starts by itself, `always o1[t] = 0` at step 0 (README "Lookback
-	// initialization"), and no alternative is left.
-	TEST_CASE("a temporal dual is no contradiction before the clause is complete") {
+	// A clause is complete only at the root of the temporal layer: an always
+	// statement conjoined further out still joins the always part of the
+	// clause. Every statement starts at step 0 whatever joins it (README
+	// "Lookback initialization"), so `always o1[t] = 0` contradicts
+	// `sometimes o1[t] != 0` in the clause as in the formula written.
+	TEST_CASE("a statement that joins a clause moves no start") {
 		for (const char* s : {
 			"(((always o1[t] = 0) || (always o2[t] = 1)) && "
 			"(sometimes o1[t] != 0)) && (always o2[t-1] = 0).",
@@ -1000,30 +996,26 @@ TEST_SUITE("temporal_layer_to_dnf") {
 			"(sometimes o1[t] != 0)) || !(always o2[t-1] = 0)).",
 		}) {
 			CAPTURE( s );
-			CHECK( sat_or_fail(layer_dnf(s)) );
+			CHECK_FALSE( sat_or_fail(layer_dnf(s)) );
 			CHECK_FALSE( sat_or_fail(s) );
 		}
 	}
 
-	// `always o1[t-1] = 0` holds from step 1 on and leaves `o2[0]` free in
-	// its clause; folding it with `sometimes o1[t-1] != 0` to T left only
-	// the clause that starts at step 0. As written, `always (o2[t] = 0 &&
-	// o2[0] = 1)` starts at step 0 whatever stands beside it: F.
-	TEST_CASE("a temporal dual is no tautology before the clause is complete") {
+	// `always (o2[t] = 0 && o2[0] = 1)` starts at step 0 beside a statement
+	// that looks back too: F.
+	TEST_CASE("a look back beside a statement leaves its first step") {
 		const char* s = "(((always o1[t-1] = 0) || (sometimes o1[t-1] != 0))"
 			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).";
-		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK_FALSE( sat_or_fail(layer_dnf(s)) );
 		CHECK_FALSE( sat_or_fail(s) );
 	}
 
-	// The alternative with `always o2[t-1] = 0` starts at step 1 once
-	// `always o1[t] = 0` joins it, and the one without at step 0. As
-	// written, `always (o1[t] = 0 && o1[0] = 1)` starts at step 0: F.
-	TEST_CASE("an alternative with an always statement is not absorbed by one without") {
+	// The same with the look back in one of two alternatives: F in both.
+	TEST_CASE("a look back in one alternative moves the start of none") {
 		const char* s = "(((sometimes o3[t] = 1) || ((sometimes o3[t] = 1) && "
 			"(always o2[t-1] = 0))) && (sometimes o4[t] = 1)) && "
 			"(always (o1[t] = 0 && o1[0] = 1)).";
-		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK_FALSE( sat_or_fail(layer_dnf(s)) );
 		CHECK_FALSE( sat_or_fail(s) );
 	}
 
@@ -1409,8 +1401,10 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 		CHECK( matches_wff_mod_and_or(walk(fm), fm) );
 	}
 
-	TEST_CASE("an always member reading further back keeps the formula satisfiable") {
-		CHECK( sat_or_fail("(always (o2[t] = 0 && o1[t-1] = 0)) && "
+	// `o2[t] = 0` holds from step 0 on beside a read that looks back. In the
+	// second one `o2[t-3] != 0` can be T at the steps before 3.
+	TEST_CASE("an always member that looks back starts at step 0") {
+		CHECK_FALSE( sat_or_fail("(always (o2[t] = 0 && o1[t-1] = 0)) && "
 			"(sometimes o2[t] != 0).") );
 		CHECK( sat_or_fail("(always (o1[t-1] = 0 && o2[t] = 0)) && "
 			"(sometimes o2[t-3] != 0).") );
