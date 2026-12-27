@@ -2070,6 +2070,25 @@ bool contradictory_solver_options(tref options, solver_mode& mode) {
 	return false;
 }
 
+/// @brief The left sides of @p bindings in the order they are printed: the
+/// streams at fixed steps in the order of a run (constant_io_comp), then the
+/// rest by printed form. The order of the map is that of its pointers, which
+/// changes with what the session read before.
+template <NodeType node>
+trefs in_print_order(const subtree_map<node, tref>& bindings) {
+	using tau = tree<node>;
+	trefs all, rest;
+	for (const auto& [left, _] : bindings) {
+		const tref v = tau::get(left).is(tau::bf) ? tau::trim(left) : left;
+		(is_child<node, tau::io_var>(v) && is_io_initial<node>(v)
+			? all : rest).push_back(left);
+	}
+	std::ranges::sort(all, constant_io_comp<node>);
+	std::ranges::sort(rest, {}, [](tref n) { return tau::get(n).to_str(); });
+	all.insert(all.end(), rest.begin(), rest.end());
+	return all;
+}
+
 /// @brief Print one `var := value` line per assignment. bf_t/bf_f
 /// values are rendered as the typed one/zero constant of the variable's own
 /// annotated type when it has one, falling back to @p type_id (the
@@ -2085,7 +2104,8 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 	// also covers the general ba_constant case, unlike a narrower dedicated
 	// bf_t/bf_f branch; type_id is the fallback for untyped variables.
 	out << "solution: {\n";
-	for (auto [var, value] : solved) {
+	for (tref var : in_print_order<node>(solved)) {
+		const tref value = solved.at(var);
 		// a constant, or the value of a function: a term in x1, x2, ...
 		if ((tt(value) | tau::ba_constant)
 			|| tau::get(value).find_top(is<node, tau::variable>)) {
@@ -2116,27 +2136,13 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 /// all have a resolvable one.
 template <NodeType node>
 void print_memory(std::ostream& out, const assignment<node>& memory) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	if (memory.empty()) {
 		out << "memory: {}\n0 bindings\n";
 		return;
 	}
-	// subtree_map order is pointer identity, not stable across runs.
-	// Sort io_var keys by constant_io_comp (matching interpreter::write);
-	// other keys by printed form -- constant_io_comp assumes io_var shape.
-	trefs io_keys, other_keys;
-	io_keys.reserve(memory.size());
-	for (auto [var, value] : memory)
-		((tt(var) | tau::variable | tau::io_var) ? io_keys : other_keys)
-			.push_back(var);
-	std::sort(io_keys.begin(), io_keys.end(), constant_io_comp<node>);
-	std::sort(other_keys.begin(), other_keys.end(), [](tref a, tref b) {
-		return tau::get(a).to_str() < tau::get(b).to_str();
-	});
 	out << "memory: {\n";
-	for (tref var : io_keys)    print_binding<node>(out, var, memory.at(var));
-	for (tref var : other_keys) print_binding<node>(out, var, memory.at(var));
+	for (tref var : in_print_order<node>(memory))
+		print_binding<node>(out, var, memory.at(var));
 	out << "}\n" << memory.size() << " binding"
 		<< (memory.size() == 1 ? "" : "s") << "\n";
 }
