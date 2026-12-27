@@ -3379,9 +3379,11 @@ struct code_regions {
 	}
 
 	// The bits of a value of stream `s` in the circuits, 0 for none. A value of
-	// one bit is its code.
+	// one bit is its code, but while widening is active a comparison may still
+	// have to be computed wider than its type (make_code_window).
 	static size_t circuit_width(const code_window::stream& s) {
-		return s.two ? pack_modular_width<node>(s.tid) : s.modular;
+		return !s.two ? s.modular : pack_widening_active<node>() ? 0
+			: pack_modular_width<node>(s.tid);
 	}
 
 	// The bits of `term`, a term over streams of modular type `tid` and

@@ -715,6 +715,17 @@ one_bit_sum_of_thirteen_copies_of_an_input
 	o99 1 0 0 1
 	> run 4 steps (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i1[t]:bv[1]) && (always o3[t]:bv[1] = i1[t]:bv[1]) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (always o5[t]:bv[1] = i1[t]:bv[1]) && (always o6[t]:bv[1] = i1[t]:bv[1]) && (always o7[t]:bv[1] = i1[t]:bv[1]) && (always o8[t]:bv[1] = i1[t]:bv[1]) && (always o9[t]:bv[1] = i1[t]:bv[1]) && (always o10[t]:bv[1] = i1[t]:bv[1]) && (always o11[t]:bv[1] = i1[t]:bv[1]) && (always o12[t]:bv[1] = i1[t]:bv[1]) && (always o13[t]:bv[1] = i1[t]:bv[1]) && (always o99[t]:bv[1] = o1[t]:bv[1] + o2[t]:bv[1] + o3[t]:bv[1] + o4[t]:bv[1] + o5[t]:bv[1] + o6[t]:bv[1] + o7[t]:bv[1] + o8[t]:bv[1] + o9[t]:bv[1] + o10[t]:bv[1] + o11[t]:bv[1] + o12[t]:bv[1] + o13[t]:bv[1])
 
+# With widening on 1 + 1 is 2 also for one bit, and no output makes the sum 0.
+one_bit_sum_that_widening_makes_exact
+	right F
+	> set bv-widening on
+	> realizable always ([t > 0] -> o1[t]:bv[1] + i1[t]:bv[1] + o1[t-1]:bv[1] = 0)
+
+one_bit_sum_that_wraps
+	right T
+	> set bv-widening off
+	> realizable always ([t > 0] -> o1[t]:bv[1] + i1[t]:bv[1] + o1[t-1]:bv[1] = 0)
+
 # Each output says whether its input was 1 so far: none, then the first, then two of them.
 one_bit_sum_of_thirteen_remembered_ones
 	input i1 0 1 0
