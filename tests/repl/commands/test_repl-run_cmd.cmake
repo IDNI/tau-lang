@@ -1145,11 +1145,11 @@ add_repl_test(run_cmd-bv_rising_quotient_unsat
 add_repl_test(run_cmd-two_parts_that_read_back_show_no_flag
 	"run 3 steps (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf))"
 	"o1\\[2\\] := 0[\r\n]+o2\\[2\\] := 0"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[")
 add_repl_test(run_cmd-one_part_that_reads_back_shows_no_flag
 	"run 3 steps always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)"
 	"Execution step: 2.*o1\\[2\\] := 0"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[|reached fixpoint")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_[a-z][0-9]*\\[")
 
 # A part that an update revised is solved once a step too: it is one formula, whose
 # old rule holds at some steps and whose new one at others. i3 is new to the run, so

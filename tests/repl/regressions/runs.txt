@@ -1527,7 +1527,6 @@ constant_that_keeps_every_number
 	> run 2 steps G(o1[t]:bv[8] = <:c>:bv[8]) && F(o2[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = x))
 
 constant_under_a_quantifier_beside_a_set
-	open
 	right text <:c>:bv\[8\] := 0\n
 	right text o1\[0\] := 1
 	> run 2 steps F(o1[t]:sbf = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))

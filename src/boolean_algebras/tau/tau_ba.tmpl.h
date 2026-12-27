@@ -1100,7 +1100,7 @@ inline void trim_decided_key_pins() {
  * without memoisation a single elimination step runs for hours. Measured on a
  * `run` over nested conditionals with `:tau` streams: 35843 `is_one` and 35892
  * `is_zero` calls in the first two minutes over *three* distinct elements,
- * driving 71735 `is_clause_sat` and 215590 `normalize` calls; the memo
+ * with 71735 clauses decided and 215590 `normalize` calls behind them; the memo
  * takes those to 11 and 26.
  *
  * This is a memo over an unchanged predicate, so no test pins it directly --

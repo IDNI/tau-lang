@@ -5741,10 +5741,9 @@ is left).
 | `sat ex x:sbf always o1[t]:sbf <= x` | `T`, the greatest `x` serves every step |
 | `sat all x:sbf sometimes i1[t]:sbf = x` | `F`, the inputs can miss a value |
 
-The check reads the formula as written, with the definitions it calls, so a
-variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
-type `tau` is folded when it is parsed: a variable that folding removes there is
-not reported, as it cannot change the answer. On open formulas `solve` finds
+The check reads the formula as written, with the definitions it calls and the text
+of its `{ }` constants of type `tau`, so a variable that simplification would drop
+(`x = x`) still counts. On open formulas `solve` finds
 values for the free variables. `n`, `qelim` and the other normal forms keep
 the remaining elements and functions free.
 

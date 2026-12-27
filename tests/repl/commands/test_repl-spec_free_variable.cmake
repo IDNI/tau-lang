@@ -169,13 +169,10 @@ add_repl_test(spec_free_variable-sat_closed
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
 
-# A `{ }` constant of type tau is folded when it is parsed: `x = x` folds
-# to T and x is gone. A free variable that simplification removes cannot
-# change the answer and is not reported (by design).
-add_repl_test(spec_free_variable-folded_tau_constant_folds_away
+# The text of a constant is asked for free variables as it is typed, before `x = x` folds.
+add_repl_test(spec_free_variable-in_a_constant_that_folds_is_refused
 	"realizable G (o9[t]:tau = {x:sbf = x:sbf}:tau)"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "free variable|must be closed|Error|${_tau_spec_fv_crash}")
+	"must be closed: x is a free variable" NO_TRACE FAIL_REGEX "%1:|${_tau_spec_fv_crash}")
 # Nested constants are parsed once per level: twenty levels answer at once.
 # The tip before parsed each level's text twice, doubling the parses per
 # level (twelve levels took 21 s, twenty would take hours).

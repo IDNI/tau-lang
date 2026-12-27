@@ -1913,11 +1913,15 @@ untyped_order_test(through_another "G o1[t] <= o2[t]. q() := p()"
 untyped_order_test(beside_a_function "G o1[t] <= o2[t]"
 	"${_1_2} && (ex f all x:sbf f(x) = x)" T)
 # an index is folded and the order is not
-untyped_order_test(indexed "T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+untyped_order_test(indexed "T. r[0]() := T. r[n]() := r[n-1]() && o1[1] <= o2[1]"
 	"r[2]() && o1[1]:bv[2] = {1}:bv[2] && o2[1]:bv[2] = {2}:bv[2]" T)
 untyped_order_test(indexed_broken
-	"T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+	"T. r[0]() := T. r[n]() := r[n-1]() && o1[1] <= o2[1]"
 	"r[2]() && o1[1]:bv[2] = {2}:bv[2] && o2[1]:bv[2] = {1}:bv[2]" F)
+add_repl_test(definitions-index_of_a_recurrence_as_a_step_in_a_constant_is_refused
+	"r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]. sat { r[2]() && o1[1]:bv[2] = {1}:bv[2] }:tau != 0"
+	"in the brackets of a read or of a time constraint is the time" FAIL_REGEX "%1:"
+	NO_TRACE REQUIRES bv)
 # a call without an index is the fixed point, whose order waits for the type too
 untyped_order_test(fixed_point "T. r[0]() := o1[t] <= o2[t]. r[n]() := r[n-1]()"
 	"(G r()) && ${_1_2}" T)

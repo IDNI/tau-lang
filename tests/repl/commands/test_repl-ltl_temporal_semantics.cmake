@@ -42,11 +42,16 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_later_step_unrealizable
 	": F" REQUIRES ltlsynt)
 # A hoisted conjunct is asked from the step its clause starts at, as the
 # rest of the clause is. Each always clause below reads t-1 and starts at step
-# 0, where its time constraint asks i1[0] = 0, which the environment refuses:
-# F whatever the read before step 0 is.
+# 0, where its time constraint asks i1[0] = 0, which the environment refuses.
 add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
-	"realizable (G(([t = 0] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
+	"realizable (G(([t = 0] -> i1[0] = 0) && ([t > 0] -> o2[t] = o2[t-1]))) && (F(o3[t] = 1))"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# Where i1[0] = 0 and o2 does not change, the text is true or false as the read of
+# o2 before step 0 says, so it is refused, although the environment wins either way.
+add_repl_test(ltl_temporal-read_before_the_start_of_a_lost_clause_is_refused
+	"realizable (G(([t = 0] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
+	"o2\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt)
+# Of the read at step 0 nothing depends here: F(o1[t-1] = 1) from step 1 on says it.
 add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
 	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|read before step 0|UNKNOWN|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
