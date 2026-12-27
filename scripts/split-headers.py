@@ -26,9 +26,11 @@ What is taken out is decided by the text alone; no list has to be kept:
 The functions are instantiated for the configured pack. The packs inside it (KINDS)
 need only some of them, and which ones a build shows: with --finish LIBRARY the
 script reads what the archived library refers to and does not hold, compiles that
-once over the headers with all bodies, adds it to the library, and leaves the names
-in OUT/inner_found.txt for the units of the next build. The file --inner names may
-hold them beforehand, one `name kind` a line.
+once over the headers with all bodies, adds it to the library, and leaves the names,
+with those of the functions these call in turn, in OUT/inner_found.txt for the units
+of the next build. The file --inner names may hold them beforehand, one `name kind`
+a line; a build says when it lacks some, and `split-headers.py --add FILE` adds
+those of FILE.
 """
 import argparse, hashlib, json, multiprocessing.pool, os, pickle, re, shlex, shutil, subprocess, sys, time
 
@@ -230,10 +232,11 @@ def inner_function(symbol):
 		elif not w and c in OPERATORS: w = 'operator' + OPERATORS[c]
 		return (name + '::' + w if w else name), k
 
-def missing(objects, nm):
-	"the functions for the packs of KINDS that objects refer to and none of them defines, as (name, kind)"
+def inner_functions(objects, nm):
+	"the functions for the packs of KINDS, as (name, kind): those that objects refer to and none of them defines, and those they define"
 	def symbols(f): return {l.split()[-1] for l in subprocess.run([nm, f, *objects], capture_output=True, text=True, check=True).stdout.split('\n') if '4idni' in l}
-	return {f for f in map(inner_function, symbols('--undefined-only') - symbols('--defined-only')) if f}
+	used, made = symbols('--undefined-only'), symbols('--defined-only')
+	return tuple({f for f in map(inner_function, q) if f} for q in (used - made, made))
 
 def read_inner(*paths):
 	"the functions the files of inner instances name, each with its kinds"
@@ -277,6 +280,15 @@ def add_inner(path, found):
 	old = open(path).read().split('\n') if os.path.exists(path) else []
 	have = {tuple(l.split()) for l in old if l.strip() and not l.startswith('#')}
 	write(path, '\n'.join([l for l in old if l.startswith('#')] + [f'{n} {k}' for n, k in sorted(have | found)]) + '\n')
+
+def say_lacking(a, made):
+	"one line when the list of the sources lacks functions that this build had to find"
+	listed, found = ({(n, k) for n, x in read_inner(q).items() for k in x} for q in (a.inner, a.out + '/inner_found.txt'))
+	lacks = (found & made) - listed; f = a.out + '/inner_lacks.txt'
+	if not lacks: return
+	write(f, ''); add_inner(f, lacks)
+	print(f'split-headers: src/{os.path.basename(a.inner)} lacks {len(lacks)} functions, so every fresh build compiles the whole engine once more for them; '
+		f'to add them: python3 scripts/split-headers.py --add {os.path.relpath(f, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))}', flush=True)
 
 def listed(h):
 	"the function an instance line `result name<arguments>(parameters)` names, or '' for a class"
@@ -351,9 +363,9 @@ def free_memory():
 	try: return next(int(l.split()[1]) << 10 for l in open('/proc/meminfo') if l.startswith('MemAvailable'))
 	except (OSError, StopIteration): return 0
 
-def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
+def finish(a, src, out, found, made, shared, includable, moved, files, headers, context, insts, kind):
 	"""compiles the functions of found over whole headers, one object for each kind, into the archive; the units of the
-	next build hold them. What they call in turn comes with them, since no body is missing there."""
+	next build hold them. What they call in turn comes with them, since no body is missing there, and is noted too."""
 	whole = out + '/whole'; headers(whole + '/src', True)
 	for q in os.listdir(src):
 		if q.endswith('.def'):   # without the lines for inner packs: a function they declare extern would not come with its caller
@@ -384,10 +396,16 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		if e: sys.exit(f'split-headers: {u}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
 	objects = [u + '.o' for u in units]
 	subprocess.run([a.ar, 'rs', a.finish, *objects], check=True, stderr=subprocess.DEVNULL)
-	left = missing([a.finish], a.nm)
+	names = {kind(files[p][i][1]) for p, i in moved}
+	add_inner(a.out + '/inner_found.txt', {x for x in inner_functions(objects, a.nm)[1] - made if x[0] in names})
+	left, made = inner_functions([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
+	say_lacking(a, made)
 
 def main():
+	if sys.argv[1:2] == ['--add']:   # FILE...: their functions into the list of the sources
+		return add_inner(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/src/pack_inner_instances.txt',
+			{(n, k) for n, x in read_inner(*sys.argv[2:]).items() for k in x})
 	ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	ap.add_argument('--src', required=True); ap.add_argument('--out', required=True); ap.add_argument('--tests', nargs='*', default=[])
 	ap.add_argument('--inner', required=True); ap.add_argument('--pack', required=True, help='the algebras of the pack inside tau_ba, as C++ text')
@@ -397,8 +415,8 @@ def main():
 	ap.add_argument('--core', default='', help='the headers tau.h consists of, with commas, for --finish')
 	a = ap.parse_args(); t0 = time.time(); found = set()
 	if a.finish:
-		found = missing([a.finish], a.nm)
-		if not found: return
+		found, made = inner_functions([a.finish], a.nm)
+		if not found: return say_lacking(a, made)
 	src, out = os.path.abspath(a.src), os.path.abspath(a.out)
 	def walk(r, ends): return sorted(os.path.join(d, x) for d, _, l in os.walk(r) for x in l if x.endswith(ends))
 	# doctest.h is put there by the configure step of the suites
@@ -514,7 +532,7 @@ def main():
 			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
 		return put
 	beside_kinds = {}   # filled below, before the units are written
-	if a.finish: return finish(a, src, out, found, shared, includable, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
+	if a.finish: return finish(a, src, out, found, made, shared, includable, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
 	wrote = headers(out + '/src', False)
 	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
