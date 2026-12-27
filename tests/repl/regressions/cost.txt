@@ -1181,3 +1181,197 @@ three_rules_of_an_output_each
 	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
 	> G (o1[t]:bv[24] = i1[t]:bv[24])
 	> F
+
+# One rule more, of an output that no rule had.
+one_rule_beside_an_older_rule_that_reads_its_input
+	flags --time-limit 5
+	right o1 x 5 2000 200000
+	right o2 x x 1 0
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[24] = i1[t]:bv[24])
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+# The older rule reads nothing that the new ones read.
+two_rules_beside_an_older_constant
+	flags --time-limit 5
+	right o1 x 0 0 0
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[24] = {0}:bv[24])
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+two_rules_beside_an_older_rule_of_another_type
+	flags --time-limit 5
+	right o1 x 0 0 0
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:sbf = 0)
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+two_rules_beside_an_older_rule_of_a_shorter_type
+	flags --time-limit 5
+	right o1 x 0 4 7
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[16] = i18[t]:bv[16])
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+# The text of the rules of two outputs was 33,000 characters long.
+two_rules_that_come_together_keep_their_words
+	flags --time-limit 5
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right no part[0-9]+\(\)
+	right no specification \([0-9][0-9][0-9][0-9][0-9]+ chars\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> F
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+older_rules_keep_their_words_beside_one_of_another_type
+	flags --time-limit 5
+	right o1 x x 0 0
+	right o2 x 1 1 0
+	right o3 x 1 0 1
+	right no part[0-9]+\(\)
+	right no specification \([0-9][0-9][0-9][0-9][0-9]+ chars\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> G (o1[t]:sbf = 0)
+	> F
+	> F
+
+four_rules_beside_an_older_rule
+	flags --time-limit 5
+	right o1 x 5 2000 200000
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right o4 x x 0 0
+	right o5 x x 0 0
+	right no part[0-9]+\(\)
+	right no specification \([0-9][0-9][0-9][0-9][0-9]+ chars\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[24] = i1[t]:bv[24])
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {12}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {11}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {10}:bv[16])) ? o4[t]:bv[24] = {0}:bv[24] : o4[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {15}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {14}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {13}:bv[16])) ? o5[t]:bv[24] = {0}:bv[24] : o5[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+# The new rule reads the output of the older one, so the older one is played with it.
+rule_that_reads_the_output_of_the_older_rule
+	flags --time-limit 5
+	right o1 x 3 2 0
+	right o2 x x 2 0
+	input i1 1 3 2 0
+	> i0 : tau := in console
+	> i1 : bv[2] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[2] = i1[t]:bv[2])
+	> G (o2[t]:bv[2] = o1[t]:bv[2])
+	> F
+	> F
+
+rule_that_reads_the_output_of_the_older_rule_a_step_before
+	flags --time-limit 5
+	right o1 x 3 2 0
+	right o2 x x 3 2
+	input i1 1 3 2 0
+	> i0 : tau := in console
+	> i1 : bv[2] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[2] = i1[t]:bv[2])
+	> G (o2[t]:bv[2] = o1[t-1]:bv[2])
+	> F
+	> F
+
+# The older rule names o2 and asks nothing of it.
+rule_of_an_output_that_the_older_rule_names_in_vain
+	flags --time-limit 5
+	right o1 x 3 2 0
+	right o2 x x 2 0
+	input i1 1 3 2 0
+	> i0 : tau := in console
+	> i1 : bv[2] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[2] = i1[t]:bv[2] && (o2[t]:bv[2] = {1}:bv[2] || o2[t]:bv[2] != {1}:bv[2]))
+	> G (o2[t]:bv[2] = i1[t]:bv[2])
+	> F
+	> F
