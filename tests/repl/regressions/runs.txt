@@ -1531,6 +1531,23 @@ constant_under_a_quantifier_beside_a_set
 	right text o1\[0\] := 1
 	> run 2 steps F(o1[t]:sbf = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
 
+# The same three without the direct way: the game over the skeleton takes the condition
+# whole, and the comparison under the quantifier is no proposition of its own.
+constant_that_every_product_with_it_is_0_without_the_direct_way
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[1\] := 1
+	> set ltl-fixpoint-route off. run 2 steps G(o1[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+
+constant_that_is_a_square_without_the_direct_way
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[1\] := 0
+	> set ltl-fixpoint-route off. run 2 steps G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))
+
+constant_that_keeps_every_number_without_the_direct_way
+	right text <:c>:bv\[8\] := \{ 1 \}:bv\[8\]\n
+	right text o1\[1\] := \{ 1 \}
+	> set ltl-fixpoint-route off. run 2 steps G(o1[t]:bv[8] = <:c>:bv[8]) && F(o2[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = x))
+
 # No value meets both: x = 1 asks for c = 0, and c * c = 4 forbids it.
 constant_under_a_quantifier_that_no_value_meets
 	right F

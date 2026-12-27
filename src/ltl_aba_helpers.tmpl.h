@@ -541,6 +541,11 @@ void collect_atoms(
 		return;
 	}
 
+	// A condition on constants alone that keeps its quantifier is one proposition, which
+	// the walk of the skeleton normalizes and adds (proposition_for). The comparisons in
+	// it read the bound variable and are none.
+	if (is_child_quantifier<node>(n) && is_constant_proposition<node>(n)) return;
+
 	// Outside every temporal operator a conjunction or a disjunction is
 	// split into its clauses (collect_hoist_conjuncts).
 	const bool clause_split = !inside_temporal
