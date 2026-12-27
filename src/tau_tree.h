@@ -1630,6 +1630,10 @@ bool cached_find_top(tref fm, const Pred& pred) {
 template <NodeType node>
 tref untype(tref term);
 
+/** @brief Return @p fm with every node of it untyped (untype). */
+template <NodeType node>
+tref untype_all(tref fm);
+
 /** @brief @p formula with @p that replaced by @p with; see `tree<node>::substitute`. */
 template <NodeType node>
 tref substitute(tref formula, tref that, tref with,

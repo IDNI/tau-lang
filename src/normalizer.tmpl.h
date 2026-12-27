@@ -3935,15 +3935,11 @@ private:
 	static tref ref_of(tref call) { return unwrap_to_ref<node>(call); }
 
 	static rewriter::rules without_types(const rewriter::rules& typed) {
-		auto strip = [](const htref& h) { return tau::geth(untyped(h->get())); };
+		auto strip = [](const htref& h) { return tau::geth(untype_all<node>(h->get())); };
 		rewriter::rules out;
 		for (const auto& [head, body] : typed)
 			out.emplace_back(strip(head), strip(body));
 		return out;
-	}
-	static tref untyped(tref n) {
-		auto strip = [](tref m) { return untype<node>(m); };
-		return pre_order<node>(n).apply_unique(strip);
 	}
 
 	// The relations of @p rules, by what @p key makes of their signature, whose value
@@ -4267,7 +4263,7 @@ private:
 		if (fit != rule_fit::no) return unsupported("a relation that selects its "
 			"rule by its arguments is called with an argument whose value "
 			"depends on itself", call);
-		if (untyped_rules->fit_of(untyped(call)) != rule_fit::no)
+		if (untyped_rules->fit_of(untype_all<node>(call)) != rule_fit::no)
 			return r.with_error(code::type_error, "a call remains after every rule "
 				"was applied: the definition that would expand it takes "
 				"arguments of other types",

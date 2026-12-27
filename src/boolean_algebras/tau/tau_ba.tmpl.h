@@ -4945,7 +4945,18 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	result<typename node::constant_with_type> r;
 	using tau = tree<node>;
 	using out_t = result<typename node::constant_with_type>;
+	// The free names of the text. The value can have lost them, as in
+	// `{ x = 0 || T }`. Those it still has are found where it is asked
+	// whether it is closed (has_open_tau_fm_in_constant).
+	std::vector<std::string> free_names;
 	auto element = [&](tau_ba<BAs...> e) -> out_t {
+		if (!free_names.empty()) {
+			const auto closed = r.merge_take(is_tau_closed<BAs...>(e));
+			if (!closed) return std::move(r);
+			if (*closed) return r.with_error(code::type_error,
+				"a Tau formula constant must be closed: "
+				+ spec_free_variables_message(free_names));
+		}
 		return r.with_value(typename node::constant_with_type{
 			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
 			tau_type<node>() });
@@ -5078,15 +5089,12 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	auto read = s.get_nso_rr();
 	if (!read.has_value()) add_term_failure();
 	TAU_TRY(auto nso_rr, std::move(read));
+	free_names = free_names_as_written<node>(s.as_written());
 	// a source that is a term parses as a specification whose main is
 	// that term
 	if (nso_rr.main && nso_rr.rec_relations.empty())
 		if (auto one = bare_constant(nso_rr.main->get()))
 			return element(tau_ba<BAs...>::term_constant(*one));
-	if (nso_rr.main) {
-		TAU_TRY([[maybe_unused]] bool closed, lost_variable_refusal<node>(
-			s.as_written(), nso_rr.rec_relations, nso_rr.main->get()));
-	}
 	// A body whose top level combines specifications with -, &&& or |||
 	// is the term over the constants of its leaves (each leaf carries the
 	// definitions of the body it calls): its value is that term's. A

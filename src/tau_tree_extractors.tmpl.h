@@ -6999,24 +6999,21 @@ static specification_variables<node> names_lost_with_calls(tref fm,
 	return out;
 }
 
-// The refusal of a constant of type tau when its text @p written has a free variable
-// that its value, @p main with the definitions @p rules, has lost, as `{ x = 0 || T }`.
-// has_open_tau_fm_in_constant finds those that the value still has. A name that is
-// applied is left out: the text around the constant can define it.
+// The free names of the text @p written (tau_spec::as_written). Its types are left
+// out: a quantifier or a head writes `x:sbf` once and its scope writes `x`. A name that
+// is applied is none of them: the text around can define it.
 template <NodeType node>
-result<bool> lost_variable_refusal(tref written, const rewriter::rules& rules, tref main)
-{
+std::vector<std::string> free_names_as_written(tref written) {
 	using tau = tree<node>;
-	result<bool> r;
-	if (!written) return r.with_value(true);
-	auto names = names_lost_with_calls<node>(written,
-		heads_and_bodies<node>(rules), main).names;
+	if (!written) return {};
+	use_hooks_guard<node> hooks_off(false); // they fold `x = 0 || T`
+	written = untype_all<node>(written);
+	auto names = variables_as_written<node>(written, {}).names;
+	std::erase(names, "t");
 	for (tref call : tau::get(written).select_all(is<node, tau::bf_ref>))
 		if (auto f = second_order::function_call_name<node>(tau::get(call).first()))
 			std::erase(names, *f);
-	if (names.empty()) return r.with_value(true);
-	return r.with_error(code::type_error, "a Tau formula constant must be closed: "
-		+ spec_free_variables_message(names));
+	return names;
 }
 
 // The formula @p fm with its calls of @p called (definitions_read_by_calls)

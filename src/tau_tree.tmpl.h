@@ -1657,6 +1657,12 @@ tref untype(tref term) {
 	return tree<node>::untype(term);
 }
 
+template <NodeType node>
+tref untype_all(tref fm) {
+	auto strip = [](tref n) { return untype<node>(n); };
+	return pre_order<node>(fm).apply_unique(strip);
+}
+
 } // namespace idni::tau_lang
 
 template<typename... BAs> requires idni::tau_lang::BAsPack<BAs...>
