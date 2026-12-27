@@ -2401,6 +2401,10 @@
 > valid type Point = {a: sbf, b: sbf}. all f:bf<sbf>[2->1] all X:Point f(X) = f((X.a, X.b))
 = T
 
+# o has no tuple type, and its member is a stream beside it
+> sat G (o[t].a:sbf = 1 && o[t]:sbf = 0)
+= T
+
 > type Point = {a: sbf, b: sbf}
 > n x:Point = y:Point
 = x.b:sbf = y.b:sbf && x.a:sbf = y.a:sbf

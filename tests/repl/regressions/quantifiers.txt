@@ -138,5 +138,5 @@ quantifier_over_a_fraction_beside_a_relation_without_a_definition
 # The same with the negated comparison.
 quantifier_over_a_fraction_beside_a_relation_and_no_smaller_value
 	right ends
-	right text q\(
+	right text %1: [^\n]*q\(
 	> n ex x (q(x:qlt) && !(a:qlt < x:qlt))

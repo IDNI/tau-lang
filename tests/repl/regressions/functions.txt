@@ -1321,7 +1321,7 @@ definition_over_a_function_replaces_one_over_an_element
 # What is printed gives the definition back: with d(f:sbf) f would be an element.
 definition_over_a_function_prints_its_type
 	right ends
-	right text d\(f:bf<sbf>\[1->1\]\) := f\(0\)
+	right text \[1\] d\(f:bf<sbf>\[1->1\]\) := f\(0\)
 	> d(f:bf<sbf>[1->1]) := f(0) = 1
 	> defs
 

@@ -715,7 +715,8 @@ more_than_half_of_sixteen_bits_never
 # Thirteen times 1 is odd, so the sum is the input.
 one_bit_sum_of_thirteen_copies_of_an_input
 	input i1 1 0 0 1
-	o99 1 0 0 1
+	right o99 1 0 0 1
+	> i1 : bv[1] := in file("i1")
 	> run 4 steps (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i1[t]:bv[1]) && (always o3[t]:bv[1] = i1[t]:bv[1]) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (always o5[t]:bv[1] = i1[t]:bv[1]) && (always o6[t]:bv[1] = i1[t]:bv[1]) && (always o7[t]:bv[1] = i1[t]:bv[1]) && (always o8[t]:bv[1] = i1[t]:bv[1]) && (always o9[t]:bv[1] = i1[t]:bv[1]) && (always o10[t]:bv[1] = i1[t]:bv[1]) && (always o11[t]:bv[1] = i1[t]:bv[1]) && (always o12[t]:bv[1] = i1[t]:bv[1]) && (always o13[t]:bv[1] = i1[t]:bv[1]) && (always o99[t]:bv[1] = o1[t]:bv[1] + o2[t]:bv[1] + o3[t]:bv[1] + o4[t]:bv[1] + o5[t]:bv[1] + o6[t]:bv[1] + o7[t]:bv[1] + o8[t]:bv[1] + o9[t]:bv[1] + o10[t]:bv[1] + o11[t]:bv[1] + o12[t]:bv[1] + o13[t]:bv[1])
 
 # The constant is one bit of the whole play. Each output is defined by what is known, so
@@ -773,8 +774,21 @@ one_bit_sum_of_thirteen_remembered_ones
 	input i11 0 0 0
 	input i12 0 0 0
 	input i13 0 0 0
-	o99 0 1 0
-	> run 3 steps (always ([t = 0] -> o1[t]:bv[1] = i1[t]:bv[1]) && ([t > 0] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1]))) && (always ([t = 0] -> o2[t]:bv[1] = i2[t]:bv[1]) && ([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | i2[t]:bv[1]))) && (always ([t = 0] -> o3[t]:bv[1] = i3[t]:bv[1]) && ([t > 0] -> o3[t]:bv[1] = (o3[t-1]:bv[1] | i3[t]:bv[1]))) && (always ([t = 0] -> o4[t]:bv[1] = i4[t]:bv[1]) && ([t > 0] -> o4[t]:bv[1] = (o4[t-1]:bv[1] | i4[t]:bv[1]))) && (always ([t = 0] -> o5[t]:bv[1] = i5[t]:bv[1]) && ([t > 0] -> o5[t]:bv[1] = (o5[t-1]:bv[1] | i5[t]:bv[1]))) && (always ([t = 0] -> o6[t]:bv[1] = i6[t]:bv[1]) && ([t > 0] -> o6[t]:bv[1] = (o6[t-1]:bv[1] | i6[t]:bv[1]))) && (always ([t = 0] -> o7[t]:bv[1] = i7[t]:bv[1]) && ([t > 0] -> o7[t]:bv[1] = (o7[t-1]:bv[1] | i7[t]:bv[1]))) && (always ([t = 0] -> o8[t]:bv[1] = i8[t]:bv[1]) && ([t > 0] -> o8[t]:bv[1] = (o8[t-1]:bv[1] | i8[t]:bv[1]))) && (always ([t = 0] -> o9[t]:bv[1] = i9[t]:bv[1]) && ([t > 0] -> o9[t]:bv[1] = (o9[t-1]:bv[1] | i9[t]:bv[1]))) && (always ([t = 0] -> o10[t]:bv[1] = i10[t]:bv[1]) && ([t > 0] -> o10[t]:bv[1] = (o10[t-1]:bv[1] | i10[t]:bv[1]))) && (always ([t = 0] -> o11[t]:bv[1] = i11[t]:bv[1]) && ([t > 0] -> o11[t]:bv[1] = (o11[t-1]:bv[1] | i11[t]:bv[1]))) && (always ([t = 0] -> o12[t]:bv[1] = i12[t]:bv[1]) && ([t > 0] -> o12[t]:bv[1] = (o12[t-1]:bv[1] | i12[t]:bv[1]))) && (always ([t = 0] -> o13[t]:bv[1] = i13[t]:bv[1]) && ([t > 0] -> o13[t]:bv[1] = (o13[t-1]:bv[1] | i13[t]:bv[1]))) && (always o99[t]:bv[1] = o1[t]:bv[1] + o2[t]:bv[1] + o3[t]:bv[1] + o4[t]:bv[1] + o5[t]:bv[1] + o6[t]:bv[1] + o7[t]:bv[1] + o8[t]:bv[1] + o9[t]:bv[1] + o10[t]:bv[1] + o11[t]:bv[1] + o12[t]:bv[1] + o13[t]:bv[1])
+	right o99 0 1 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> i5 : bv[1] := in file("i5")
+	> i6 : bv[1] := in file("i6")
+	> i7 : bv[1] := in file("i7")
+	> i8 : bv[1] := in file("i8")
+	> i9 : bv[1] := in file("i9")
+	> i10 : bv[1] := in file("i10")
+	> i11 : bv[1] := in file("i11")
+	> i12 : bv[1] := in file("i12")
+	> i13 : bv[1] := in file("i13")
+	> run 3 steps (always (([t = 0] -> o1[t]:bv[1] = i1[t]:bv[1]) && ([t > 0] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1])))) && (always (([t = 0] -> o2[t]:bv[1] = i2[t]:bv[1]) && ([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | i2[t]:bv[1])))) && (always (([t = 0] -> o3[t]:bv[1] = i3[t]:bv[1]) && ([t > 0] -> o3[t]:bv[1] = (o3[t-1]:bv[1] | i3[t]:bv[1])))) && (always (([t = 0] -> o4[t]:bv[1] = i4[t]:bv[1]) && ([t > 0] -> o4[t]:bv[1] = (o4[t-1]:bv[1] | i4[t]:bv[1])))) && (always (([t = 0] -> o5[t]:bv[1] = i5[t]:bv[1]) && ([t > 0] -> o5[t]:bv[1] = (o5[t-1]:bv[1] | i5[t]:bv[1])))) && (always (([t = 0] -> o6[t]:bv[1] = i6[t]:bv[1]) && ([t > 0] -> o6[t]:bv[1] = (o6[t-1]:bv[1] | i6[t]:bv[1])))) && (always (([t = 0] -> o7[t]:bv[1] = i7[t]:bv[1]) && ([t > 0] -> o7[t]:bv[1] = (o7[t-1]:bv[1] | i7[t]:bv[1])))) && (always (([t = 0] -> o8[t]:bv[1] = i8[t]:bv[1]) && ([t > 0] -> o8[t]:bv[1] = (o8[t-1]:bv[1] | i8[t]:bv[1])))) && (always (([t = 0] -> o9[t]:bv[1] = i9[t]:bv[1]) && ([t > 0] -> o9[t]:bv[1] = (o9[t-1]:bv[1] | i9[t]:bv[1])))) && (always (([t = 0] -> o10[t]:bv[1] = i10[t]:bv[1]) && ([t > 0] -> o10[t]:bv[1] = (o10[t-1]:bv[1] | i10[t]:bv[1])))) && (always (([t = 0] -> o11[t]:bv[1] = i11[t]:bv[1]) && ([t > 0] -> o11[t]:bv[1] = (o11[t-1]:bv[1] | i11[t]:bv[1])))) && (always (([t = 0] -> o12[t]:bv[1] = i12[t]:bv[1]) && ([t > 0] -> o12[t]:bv[1] = (o12[t-1]:bv[1] | i12[t]:bv[1])))) && (always (([t = 0] -> o13[t]:bv[1] = i13[t]:bv[1]) && ([t > 0] -> o13[t]:bv[1] = (o13[t-1]:bv[1] | i13[t]:bv[1])))) && (always o99[t]:bv[1] = o1[t]:bv[1] + o2[t]:bv[1] + o3[t]:bv[1] + o4[t]:bv[1] + o5[t]:bv[1] + o6[t]:bv[1] + o7[t]:bv[1] + o8[t]:bv[1] + o9[t]:bv[1] + o10[t]:bv[1] + o11[t]:bv[1] + o12[t]:bv[1] + o13[t]:bv[1])
 
 # With o1 = 0 at every step the comparisons hold at every step.
 look_back_of_48_steps_beside_a_time_constraint

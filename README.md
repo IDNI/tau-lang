@@ -6689,7 +6689,9 @@ parentheses, as in `G ((x, y) = z)`, since `G(x, y)` is a call.
 
 An individual member is reached with the `.` operator: `p.a` is member `a` of
 `p`. Member types may themselves be tuple types, nesting to arbitrary depth,
-and a member path then chains accesses: `s.line.p.a`. Member-wise expansion
+and a member path then chains accesses: `s.line.p.a`. A member of a tuple stream is a
+stream of its own, and on a stream `o` without a tuple type `o[t].a` names such a stream
+too: `sat G (o[t].a:sbf = 1 && o[t]:sbf = 0)` is `T`. Member-wise expansion
 works at any depth, not only at the leaves, so an equality between two
 tuple-typed *members* again expands to all their flattened members. When a
 member is accessed on a quantified variable, annotate the variable at the

@@ -705,7 +705,7 @@ weak_until_nothing_against_a_start
 
 core_over_finite_traces_names_only_what_was_written
 	right ends
-	right text i9\[t ?\+ ?1\]
+	right text \n(F|sometimes) [^\n]*i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
 	> unrealizable_core (F (o9[t]:qint <= 0:qint)) && (F (i9[t+1]:qint > i9[t]:qint))
@@ -776,7 +776,7 @@ explicit_form_of_a_rule_that_looks_back
 # As core_over_finite_traces_names_only_what_was_written.
 explanation_over_finite_traces_names_only_what_was_written
 	right ends
-	right text i9\[t ?\+ ?1\]
+	right text unrealizable core:\n[^\n]*i9\[t ?\+ ?1\]
 	right no o__|w_|\n_[ef]
 	> set ltl-semantics finite
 	> explain (F (o9[t]:qint <= 0:qint)) && (F (i9[t+1]:qint > i9[t]:qint))
@@ -1987,6 +1987,7 @@ run_of_a_product_over_five_steps_from_a_step_on
 	open
 	flags --time-limit 5
 	right ends
+	right text \no1\[2\] := 
 	right no time limit reached
 	> run 3 steps F ([t >= 4] && F (o1[t]:bv[8] * o1[t+1]:bv[8] * o1[t+2]:bv[8] * o1[t+3]:bv[8] * o1[t+4]:bv[8] = { 77 }:bv[8]))
 

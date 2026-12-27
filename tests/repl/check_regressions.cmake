@@ -42,7 +42,8 @@
 #	                 \n is the end of a line and `.` any character, that one too.
 #	                 The greeting and the lines typed at the prompt are no
 #	                 output
-#	no <regex>       the output does not match
+#	no <regex>       the output does not match. No question has such lines
+#	                 alone: a program that prints nothing would meet them
 #
 # The program must end by itself with exit status 0 in every case.
 #
@@ -209,6 +210,9 @@ endfunction()
 # ask(<name> <block>): types the question and reports. Sets
 # _result to right, wrong, still open or cured.
 function(ask name block)
+	if(NOT "\n${block}" MATCHES "\n\tright (n[^o]|no[^ ]|[^n])")
+		message(FATAL_ERROR "${name}: nothing says what has to be printed")
+	endif()
 	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/regression-${name}")
 	file(MAKE_DIRECTORY "${_dir}")
 	set(_flags "")
@@ -263,7 +267,6 @@ function(ask name block)
 		set(_why "it ended with `${_status}`")
 		set(_sep "; ")
 	endif()
-	set(_n 0)
 	set(_rest "${block}")
 	while(NOT _rest STREQUAL "")
 		cut_line(_rest _line)
@@ -274,12 +277,8 @@ function(ask name block)
 				string(APPEND _why "${_sep}${_one} (right: ${_right})")
 				set(_sep "; ")
 			endif()
-			math(EXPR _n "${_n} + 1")
 		endif()
 	endwhile()
-	if(_n EQUAL 0)
-		message(FATAL_ERROR "${name}: nothing says what is right")
-	endif()
 	if(_open)
 		if(_why)
 			set(_result "open")

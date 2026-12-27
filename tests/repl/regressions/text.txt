@@ -149,6 +149,13 @@ explain_of_a_rule_about_a_later_input_ends_without_an_error
 	right no internal error
 	> explain always o1[t]:bv[1] = i1[1]:bv[1]
 
+# Only o1 and i1 were written.
+explain_of_a_rule_about_a_later_input_names_only_what_was_written
+	open
+	right text unrealizable core:.*environment counter-strategy:
+	right no o__
+	> explain always o1[t]:bv[1] = i1[1]:bv[1]
+
 result_that_is_one_variable_keeps_its_type
 	right text %1: x:sbf\n
 	> n x:sbf | x
@@ -193,6 +200,13 @@ variable_q_prints_as_something_that_does_not_quit
 wrong_number_is_reported_once
 	right text Unable to parse . nonsense . as a constant of type bv.8.
 	right no no tree
+	> n { nonsense }:bv[8]
+
+# The second message speaks of a place 1:1, where the user typed the n of the command.
+wrong_number_has_one_message
+	open
+	right text Unable to parse . nonsense . as a constant of type bv.8.
+	right no Syntax Error
 	> n { nonsense }:bv[8]
 
 # The name x is typed as an element of sbf, the other x is a bit.
