@@ -2,11 +2,11 @@
 
 /**
  * @file so_pointwise.h
- * @brief Closed sentences over B, asked over {0, 1}.
+ * @brief Formulas over B without free functions, asked over {0, 1}.
  *
  * An equation holds where it holds at every point of B, and an operation, an
- * application and a quantifier act at each point alone. So a closed sentence
- * is a combination of "p at every point", A[p], and "p at some point", S[p],
+ * application and a quantifier act at each point alone. So such a formula is
+ * a combination of "p at every point", A[p], and "p at some point", S[p],
  * with p read over {0, 1}:
  *
  *   t = 0 is A[t = 0], and t != 0 is S[t != 0];
@@ -16,42 +16,47 @@
  * where each qi holds a variable of V. The second is right over an atomless B.
  * Over a finite one it is right where B has an atom for each qi and all but
  * one of the ex V (p && qi) have no free variable, no constant and no unread
- * term: these say the same at each atom, so each qi can take one of its own. A
- * closed p says the same at all points at which the constants of p have the
- * same values, and these are the points of a minterm of the constants that is
- * not 0. A function with coefficients 0 and 1 is one for all points, so a
- * sentence that binds one is refused. A term that is not read or a constant
- * that may be 0 can leave A[p] or S[p] without an answer.
+ * term: these say the same at each atom, so each qi can take one of its own.
+ * At a point the free elements and the constants of p have values 0 and 1, and
+ * with these p is closed. So A[p] says that the minterms of the values with
+ * which p fails are 0, and S[p] that not all of those with which it holds are.
+ * A function with coefficients 0 and 1 is one for all points, so a formula
+ * that binds one is refused. A term that is not read, a free function or a
+ * constant that may be 0 can leave A[p] or S[p] without an answer.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_POINTWISE_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_POINTWISE_H__
 
-#include "so_ir.h"
+#include "so_ops.h"
 
 namespace idni::tau_lang::second_order {
 
 struct pointwise {
-	/// The values of the constants at a point.
-	using point_values = std::map<cid, bool>;
-	/// Does a closed formula hold over {0, 1}? nullopt: not decided.
-	using over_01 = std::function<std::optional<bool>(fid, const point_values&)>;
+	/// Does a formula with no free variable and no constant but 0 and 1 hold
+	/// over {0, 1}? nullopt: not decided.
+	using over_01 = std::function<std::optional<bool>(fid)>;
 
-	pointwise(ir& g, over_01 holds) : g(g), holds(std::move(holds)) {}
+	pointwise(ir& g, over_01 holds) : g(g), op(g), holds(std::move(holds)) {}
 
-	/// The truth of the closed sentence @p phi; nullopt where it is not such a
-	/// combination, is too large as one, or @c holds does not decide.
-	std::optional<bool> decide(fid phi) {
+	/// @p phi without its quantifiers: over its free elements, and T or F where
+	/// it has none; nullopt where it is not such a combination, is too large as
+	/// one, or @c holds does not decide.
+	std::optional<fid> eliminate(fid phi) {
 		const auto any = read(phi);
 		if (!any) return std::nullopt;
-		std::optional<bool> r = false;
+		std::optional<std::vector<fid>> r(std::in_place);
 		for (const clause& c : *any) {
 			auto x = at(c.every, true);
-			for (fid q : c.some) if (x && *x) x = at(q, false);
-			if (x && *x) return true;
-			if (!x) r = std::nullopt;
+			for (fid q : c.some) if (x && *x != g.F()) {
+				const auto y = at(q, false);
+				x = y ? std::optional(g.conj(*x, *y)) : y;
+			}
+			if (x && *x == g.T()) return x;
+			if (!x) r.reset();
+			else if (r) r->push_back(*x);
 		}
-		return r;
+		return r ? std::optional(g.disj(std::move(*r))) : std::nullopt;
 	}
 
 private:
@@ -63,12 +68,14 @@ private:
 	};
 	/// Any one of these holds.
 	using clauses = std::vector<clause>;
-	static constexpr size_t most = 256; // clauses, and minterms of constants
+	static constexpr size_t most = 256; // clauses, and questions for one formula
 
 	ir& g;
+	ops op;
 	over_01 holds;
 	std::unordered_map<fid, std::optional<clauses>, id_hash> done;
-	std::map<std::pair<fid, bool>, std::optional<bool>> asked;
+	std::map<std::pair<fid, bool>, std::optional<fid>> asked;
+	std::unordered_map<fid, std::optional<bool>, id_hash> told;
 
 	std::optional<clauses> read(fid phi) {
 		if (auto it = done.find(phi); it != done.end()) return it->second;
@@ -163,21 +170,50 @@ private:
 		return r;
 	}
 
-	/// A[p], or S[p] where @p every is false, for a closed p.
-	std::optional<bool> at(fid p, bool every) {
+	/// A[p], or S[p] where @p every is false, over the free elements of p: the
+	/// points where p fails are none, or those where it holds are some.
+	std::optional<fid> at(fid p, bool every) {
 		const auto [it, fresh] = asked.try_emplace({ p, every });
 		if (!fresh) return it->second;
-		const auto points = values(p);
-		if (!points) return std::nullopt;
-		for (const auto& v : *points) {
-			const auto r = holds(p, v);
-			if (!r) return r;
-			if (*r != every) return it->second = r;
-		}
-		return it->second = every;
+		const varset& free = g.fv(p);
+		const vids z(free.begin(), free.end());
+		const auto points = at_values(p);
+		if (!points || std::ranges::any_of(z, [&](vid v) { return g.is_fn(v); })
+			|| most >> std::min<size_t>(z.size(), 63) < points->size())
+			return std::nullopt;
+		bool known = true;
+		const tid where = g.table_at(each(z, [&](vid v) { return g.var(v); }),
+			[&](const std::vector<bool>& bits) -> tid {
+				substitution s;
+				for (size_t i = 0; i < z.size(); ++i)
+					s.vars[z[i]] = bits[i] ? g.one() : g.zero();
+				cid part = g.C.zero();
+				for (const auto& [m, there] : *points) {
+					const auto q = known ? op.subst(there, s) : std::nullopt;
+					const auto r = q ? at_a_point(*q) : std::nullopt;
+					if (!r) {
+						known = false;
+						break;
+					}
+					if (*r == every) continue;
+					if (z.empty()) return g.one(); // no more to ask
+					part = g.C.join(part, m);
+				}
+				return g.cst(part);
+			});
+		if (!known) return std::nullopt;
+		return it->second = every ? g.eq0(where) : g.ne0(where);
 	}
-	/// The values that the constants of @p p have together at some point.
-	std::optional<std::vector<point_values>> values(fid p) {
+	/// What @c holds says of @p p, which is asked once.
+	std::optional<bool> at_a_point(fid p) {
+		const auto [it, fresh] = told.try_emplace(p);
+		if (fresh) it->second = holds(p);
+		return it->second;
+	}
+	/// @p p with the values that its constants have together at some point, for
+	/// all such values, each with the points at which they do. A zero test on a
+	/// constant asks about it in B, so this comes before any other value.
+	std::optional<std::vector<std::pair<cid, fid>>> at_values(fid p) {
 		std::set<cid> constants;
 		g.visit(p, [&](fid x) {
 			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
@@ -186,23 +222,26 @@ private:
 			});
 			return true;
 		});
-		std::vector<cid> minterms{ g.C.one() };
-		std::vector<point_values> r(1);
+		std::vector<std::pair<cid, std::map<cid, bool>>> points{ { g.C.one(), {} } };
 		for (cid c : constants) {
-			std::vector<cid> ms;
-			std::vector<point_values> next;
-			for (size_t i = 0; i < r.size(); ++i) for (bool b : { false, true }) {
-				const cid m = g.C.meet(minterms[i], b ? c : g.C.complement(c));
+			decltype(points) next;
+			for (const auto& [at, v] : points) for (bool b : { false, true }) {
+				const cid m = g.C.meet(at, b ? c : g.C.complement(c));
 				const auto z = g.C.is_zero(m);
 				if (!z || next.size() == most) return std::nullopt;
 				if (*z) continue;
-				ms.push_back(m);
-				next.push_back(r[i]);
-				next.back()[c] = b;
+				next.emplace_back(m, v);
+				next.back().second[c] = b;
 			}
-			minterms = std::move(ms);
-			r = std::move(next);
+			points = std::move(next);
 		}
+		std::vector<std::pair<cid, fid>> r;
+		for (const auto& [m, v] : points)
+			r.emplace_back(m, g.over_terms(p, once<tid>([&](tid t, auto& self) -> tid {
+				const tnode& n = g.t(t);
+				return n.k != tk::cst ? g.over(t, self)
+					: v.at(n.a) ? g.one() : g.zero();
+			})));
 		return r;
 	}
 };

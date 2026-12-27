@@ -39,7 +39,7 @@ the work is to do better than writing out 2^k elements.
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
 | `so_letters` | an `sbf` variable that is applied (`f:sbf`, no number of arguments) |
-| `so_pointwise` | a closed sentence over an atomless algebra, and some over a finite one, as sentences over {0, 1} |
+| `so_pointwise` | a formula without free functions over an atomless algebra, and some over a finite one, as sentences over {0, 1} |
 | `so_cegar` | what is left of a closed sentence over {0, 1} or the bits of a finite algebra, by a SAT solver |
 
 The way of a formula: `link_functions` when the text is read, type inference,
@@ -250,21 +250,24 @@ decision goes to `anti_prenex` as for `qelim`. On both routes,
 rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
-**What is left of a closed sentence goes to a SAT solver, over {0, 1} where that is the
-same question.** Every operation of a term acts on each point of the algebra alone (on
-each bit, in `bv[m]`), so `t = 0` says something of every point and `t != 0` of some
-point. A quantifier over an atomless algebra keeps that form: `ex x (p = 0 && q != 0 &&
-r != 0)` says that `ex x p = 0` holds everywhere, `ex x (p = 0 && q != 0)` somewhere,
-and the same with `r` somewhere, perhaps elsewhere. So a closed sentence over `sbf`
-becomes a few sentences over {0, 1}, one for each combination of values that the
-constants have at some point (`so_pointwise`), and an algebra without a solver of its
-own has one. Over a finite algebra the last step can fail, since `q` and `r` may need
-the same bit. It is right there too with one such inequation, and with up to `m` of them
-over `bv[m]` when all but one say the same at each bit, as they do without a free
-variable, a constant or an unread term: each takes a bit of its own. Then the bits need
-not be asked together. Any other sentence over `bv[m]` whose terms and constants are all
-read is played bit by bit as one game, because one quantifier chooses all bits of its
-variable at once.
+**What is left goes to a SAT solver, over {0, 1} where that is the same question.**
+Every operation of a term acts on each point of the algebra alone (on each bit, in
+`bv[m]`), so `t = 0` says something of every point and `t != 0` of some point. A
+quantifier over an atomless algebra keeps that form: `ex x (p = 0 && q != 0 && r != 0)`
+says that `ex x p = 0` holds everywhere, `ex x (p = 0 && q != 0)` somewhere, and the
+same with `r` somewhere, perhaps elsewhere. So a formula over `sbf` whose functions are
+all bound becomes a few sentences over {0, 1}, one for each combination of values that
+its free elements and its constants can have at a point (`so_pointwise`), and an algebra
+without a solver of its own has one. The answer says of the free elements which
+combinations no point may have, `ex x (a & x' = 0 && x & b = 0)` that `a & b = 0`, or
+that some point has one of them. There are 2^n combinations of n free elements, so a
+block with more than four is not asked. Over a finite algebra the last step can fail,
+since `q` and `r` may need the same bit. It is right there too with one such inequation,
+and with up to `m` of them over `bv[m]` when all but one say the same at each bit, as
+they do without a free variable, a constant or an unread term: each takes a bit of its
+own. Then the bits need not be asked together. Any other closed sentence over `bv[m]`
+whose terms and constants are all read is played bit by bit as one game, because one
+quantifier chooses all bits of its variable at once.
 
 The solver guesses the functions, looks for a counterexample, learns from it and
 guesses again. It is the CaDiCaL that cvc5 already contains (MIT licence). A solver

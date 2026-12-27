@@ -369,7 +369,7 @@ struct ir {
 			return {};
 		};
 		auto join = [&](tid x, tid lo, tid hi) {
-			return disj({ conj(neg(x), lo), conj(x, hi) });
+			return lo == hi ? lo : disj({ conj(neg(x), lo), conj(x, hi) });
 		};
 		return at_corners(args, bit, join, value);
 	}

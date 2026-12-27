@@ -925,23 +925,25 @@ result<tref> eliminate_in(tref n, size_t& names) {
 		}
 		elimination_options o;
 #ifdef TAU_SECOND_ORDER_HAS_SOLVER
-		// over {0, 1} where the points can be asked apart, else over a finite
-		// algebra all of whose constants are read bit by bit; past the budget
-		// the coefficients are written out. The points take a zero test for
-		// each minterm of the constants, too many questions for an oracle.
+		// over {0, 1} where the points can be asked apart, else, for a closed
+		// sentence, over a finite algebra all of whose constants are read bit
+		// by bit; past the budget the coefficients are written out. The points
+		// take a zero test for each minterm of the constants, too many
+		// questions for an oracle.
 		uint64_t left = decision_budget;
-		const bool at_points_too = tr.C.bits() != 1
-			&& !pack_type_uses_oracle<node>(type);
-		o.decide = [&tr, &left, at_points_too](ir& g, const vids& F, fid f)
-			-> std::optional<bool>
+		o.decide = [&tr, &left, type](ir& g, const vids& F, fid f)
+			-> std::optional<fid>
 		{
-			pointwise at_points(g, [&](fid p, const auto& values) {
-				return cegar_decide(g, {}, p, left, { 1,
-					[&](cid c, unsigned) { return values.at(c); } }); });
-			if (at_points_too)
-				if (const auto r = at_points.decide(g.ex(F, f))) return r;
-			if (!g.C.bits() || !tr.C.all_read()) return std::nullopt;
-			return cegar_decide(g, F, f, decision_budget);
+			const fid block = g.ex(F, f);
+			const bool closed = g.fv(block).empty();
+			pointwise at_points(g, [&](fid p) {
+				return cegar_decide(g, {}, p, left, { .width = 1 }); });
+			if ((!closed || g.C.bits() != 1) && !pack_type_uses_oracle<node>(type))
+				if (const auto r = at_points.eliminate(block)) return r;
+			if (!closed || !g.C.bits() || !tr.C.all_read()) return std::nullopt;
+			const auto r = cegar_decide(g, F, f, decision_budget);
+			if (!r) return std::nullopt;
+			return *r ? g.T() : g.F();
 		};
 #endif
 		eliminator e(tr.g, o);

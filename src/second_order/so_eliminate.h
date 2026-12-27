@@ -77,15 +77,16 @@
  * every quantifier leaves: the sentence was then a Horn one, or one that only
  * did not look it, and no solver is needed.
  *
- * When none applies, one bound variable v is OPENED: f(t(v)) is
- * v f(t(1)) | v' f(t(0)) for every Boolean function f, so v leaves all
- * arguments. Finitely many variables are bound, and once none sits in an
- * argument naming applies, so the loop ends. Past the opening budget the
- * hard rest is decided by a solver when the sentence is closed and can be asked
- * over {0, 1} (so_pointwise.h) or over the bits of a finite algebra
- * (`elimination_options::decide`), and otherwise written over the 2^k
- * minterm coefficients: f(t) = U_a c_a t^a with c_a fresh, which is exact in
- * every algebra.
+ * When none applies, one bound variable v is OPENED: f(t(v)) is v f(t(1)) | v'
+ * f(t(0)) for every Boolean function f, so v leaves all arguments. Finitely
+ * many variables are bound, and once none sits in an argument naming applies,
+ * so the loop ends. Past the opening budget, or before the first opening where
+ * the values to name are many, the hard rest is decided by a solver when it
+ * has few free elements and can be asked over {0, 1} (so_pointwise.h), or is
+ * closed and can be asked over the bits of a finite algebra
+ * (`elimination_options::decide`), and otherwise written over the 2^k minterm
+ * coefficients: f(t) = U_a c_a t^a with c_a fresh, which is exact in every
+ * algebra.
  *
  * The functions of an `sbf[k]` variable have coefficients in {0, 1} only
  * (`var_info::bool_coeffs`). The rules that build a function out of values of
@@ -101,6 +102,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
 #include <bit>
+#include <iterator>
 
 #include "so_closure.h"
 #include "so_horn.h"
@@ -137,8 +139,10 @@ struct elimination_options {
 	/// coefficients the Horn step is tried on; not measured
 	size_t horn_coefficients = 64;
 	size_t max_rounds = 1000;
-	/// Decides the closed sentence `ex F phi`, or gives up.
-	std::function<std::optional<bool>(ir&, const vids&, fid)> decide{};
+	/// free elements of a block that the solver is asked about; not measured
+	size_t decide_free = 4;
+	/// `ex F phi` without a quantifier, over its free elements, or gives up.
+	std::function<std::optional<fid>(ir&, const vids&, fid)> decide{};
 };
 
 /// How often each step was taken.
@@ -235,8 +239,8 @@ struct eliminator {
 			// a bound that is written out can stand under quantifiers, which stay
 			{ "preferred bound", &E::gives<&E::preferred, again>, &O::pinned },
 			{ "inequations", &E::split_inequations, &O::inequations },
-			// the plan's size is known before a term is rewritten: a closed
-			// sentence with a large one goes to the solver first
+			// the plan's size is known before a term is rewritten: a block
+			// with a large one and few free elements goes to the solver first
 			{ "prefix", &E::prefix<&O::named_before_decide>, {}, solver_first },
 			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn,
 				solver_first },
@@ -448,18 +452,22 @@ private:
 		return phi;
 	}
 
-	/// Is ex F phi a closed sentence, and is there a solver to ask?
+	/// Has ex F phi few free elements and no other function, and is there a
+	/// solver to ask?
 	bool decidable(const vidset& F, fid phi) {
-		return o.decide
-			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
-			&& std::ranges::none_of(op.bound_in(phi), [&](vid v) { return g.is_fn(v); });
+		const auto is_fn = [&](vid v) { return g.is_fn(v); };
+		vids free;
+		std::ranges::copy_if(g.fv(phi), std::back_inserter(free),
+			[&](vid v) { return !F.contains(v); });
+		return o.decide && free.size() <= o.decide_free
+			&& std::ranges::none_of(free, is_fn)
+			&& std::ranges::none_of(op.bound_in(phi), is_fn);
 	}
 	std::optional<fid> decide(const vidset& F, fid phi) {
 		if (!decidable(F, phi)) return std::nullopt;
 		const auto r = o.decide(g, vids(F.begin(), F.end()), phi);
-		if (!r) return std::nullopt;
-		++st.decided;
-		return *r ? g.T() : g.F();
+		st.decided += r.has_value();
+		return r;
 	}
 	fid over_coefficients(const vidset& F, fid phi) {
 		std::map<vid, vids> cs;

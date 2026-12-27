@@ -453,7 +453,7 @@ TEST_SUITE("second order: at most one inequation") {
 			const fid phi = g.ex({ f }, g.conj(m));
 			elimination_options o;
 			size_t asked = 0;
-			o.decide = [&](ir&, const vids&, fid) -> std::optional<bool> {
+			o.decide = [&](ir&, const vids&, fid) -> std::optional<fid> {
 				++asked;
 				return std::nullopt;
 			};

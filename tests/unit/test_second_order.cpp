@@ -162,8 +162,9 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 
 /// A prefix of one or two functions over a random matrix, with a free
 /// element and sometimes a free function.
-fid any_formula(ir& g, generator& r, unsigned w, bool bits = false) {
-	std::vector<vid> xs{ r.element() }, fs;
+fid any_formula(ir& g, generator& r, unsigned w, bool bits = false, size_t elements = 1) {
+	std::vector<vid> xs, fs;
+	while (xs.size() < elements) xs.push_back(r.element());
 	const bool two = r.chance(40);
 	const unsigned k = two || w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
 	const vid f = r.function(k, bits);
@@ -1504,11 +1505,13 @@ TEST_SUITE("second order") {
 			CHECK(s.cost().first == 6);
 		}
 	}
-	TEST_CASE("a closed sentence with a large plan is decided, not written out") {
+	TEST_CASE("a block with a large plan is decided, not written out") {
 		// all x_1 .. x_6 f(x_1, .., x_6) = f(x_6, .., x_1) needs many values;
 		// the solver is asked before any application is opened, and only for
-		// a closed sentence
-		for (bool closed : { true, false }) {
+		// a block with few free elements
+		const std::vector<std::pair<int, int>> free_and_most{ { 0, 0 }, { 1, 1 }, { 1, 0 } };
+		for (const auto& [free, most] : free_and_most) {
+			const bool few = free <= most;
 			mask_constants c(1);
 			ir g(c);
 			const vid f = g.new_fn("f", 6), y = g.new_var("y");
@@ -1520,21 +1523,22 @@ TEST_SUITE("second order") {
 			}
 			back.assign(at.rbegin(), at.rend());
 			const tid a = g.app(f, at), b = g.app(f, back);
-			const tid t = g.disj(g.xr(a, b), closed ? g.zero()
+			const tid t = g.disj(g.xr(a, b), !free ? g.zero()
 				: g.conj(g.var(y), g.neg(a)));
 			elimination_options o = only(false, false, false, false, false, false);
 			o.prefix = true;
 			size_t asked = 0;
-			o.decide = [&](ir&, const vids&, fid) -> std::optional<bool> {
+			o.decide = [&](ir&, const vids&, fid) -> std::optional<fid> {
 				++asked;
-				return true;
+				return g.T();
 			};
 			o.named_before_decide = 4;
+			o.decide_free = static_cast<size_t>(most);
 			eliminator e(g, o);
 			const fid r = e.eliminate_all(g.ex({ f }, g.all(xs, g.eq0(t))));
-			CHECK(asked == (closed ? 1 : 0));
-			CHECK((e.st.opened == 0) == closed);
-			if (closed) CHECK(r == g.T());
+			CHECK(asked == (few ? 1 : 0));
+			CHECK((e.st.opened == 0) == few);
+			if (few) CHECK(r == g.T());
 			else CHECK(e.st.prefix == 1);
 		}
 	}
@@ -2456,21 +2460,45 @@ TEST_SUITE("second order") {
 		}
 	}
 	/// Does a closed formula hold over {0, 1}? By enumeration, with these
-	/// values of the terms that are not read.
+	/// values of the terms that are not read. It has no constant but 0 and 1.
 	pointwise::over_01 enumerated(ir& g, std::vector<uint32_t> leaves = {}) {
-		return [&g, leaves = std::move(leaves)](fid p, const pointwise::point_values& at) -> std::optional<bool> {
-			const fid q = g.over_terms(p, once<tid>([&](tid t, auto& self) -> tid {
-				const tnode& n = g.t(t);
-				return n.k != tk::cst ? g.over(t, self)
-					: at.at(n.a) ? g.one() : g.zero();
-			}));
+		return [&g, leaves = std::move(leaves)](fid p) -> std::optional<bool> {
+			g.visit(p, [&](fid x) {
+				if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
+					CHECK(g.t(t).k != tk::cst);
+					return true;
+				});
+				return true;
+			});
 			oracle o(g, 1);
 			o.leaf_values = leaves;
 			o.env.resize(g.vars.size());
-			const bool r = o.eval(q);
+			const bool r = o.eval(p);
 			if (o.gave_up) return std::nullopt;
 			return r;
 		};
+	}
+	/// The answer at points, where it is T or F.
+	std::optional<bool> decided_at_points(ir& g, fid phi) {
+		const auto r = pointwise(g, enumerated(g)).eliminate(phi);
+		if (!r || (*r != g.T() && *r != g.F())) return std::nullopt;
+		return *r == g.T();
+	}
+	/// all z (a <-> b), z the free elements of both.
+	fid same_everywhere(ir& g, fid a, fid b) {
+		const fid both = g.conj(g.disj(g.neg(a), b), g.disj(a, g.neg(b)));
+		const varset& z = g.fv(both);
+		return g.all(vids(z.begin(), z.end()), both);
+	}
+	/// An any_formula with a free element or more and no free function.
+	fid with_free_elements(ir& g, generator& r, unsigned w, size_t elements = 2) {
+		fid phi;
+		do phi = any_formula(g, r, w, false, elements);
+		while (std::ranges::all_of(g.fv(phi), [&](vid v) { return g.is_fn(v); }));
+		const varset free = g.fv(phi);
+		for (vid v : free) if (g.is_fn(v))
+			phi = g.quant(r.chance(50) ? fk::ex : fk::all, { v }, phi);
+		return phi;
 	}
 	/// @p phi with a quantifier for each of its free variables.
 	fid closed(ir& g, generator& r, fid phi) {
@@ -2648,7 +2676,7 @@ TEST_SUITE("second order") {
 				ir g(c);
 				generator r(g, c.full, 1240 + static_cast<uint32_t>(i) * 7919u);
 				const fid phi = closed(g, r, any_formula(g, r, std::min(w, 2u)));
-				const auto got = pointwise(g, enumerated(g)).decide(phi);
+				const auto got = decided_at_points(g, phi);
 				if (!got) continue;
 				++decided;
 				oracle o(g, w, 2000000);
@@ -2676,7 +2704,7 @@ TEST_SUITE("second order") {
 			generator r(g, c.full, 1241 + static_cast<uint32_t>(i) * 7919u);
 			const fid phi = closed(g, r, any_formula(g, r, 2));
 			const fid x = without_elements(g, eliminator(g).eliminate_all(phi));
-			const auto got = pointwise(g, enumerated(g)).decide(phi);
+			const auto got = decided_at_points(g, phi);
 			if (!got || (x != g.T() && x != g.F())) continue;
 			++compared;
 			truths += *got;
@@ -2698,7 +2726,7 @@ TEST_SUITE("second order") {
 				fx = g.app(f, { tx });
 			const auto is = [&](fid phi, std::optional<bool> right) {
 				INFO(g.str(phi), no_atoms ? ", atomless" : "");
-				CHECK(pointwise(g, enumerated(g)).decide(phi) == right);
+				CHECK(decided_at_points(g, phi) == right);
 			};
 			// something not 0 has no two parts that are not 0: an atom
 			is(g.ex({ x }, g.conj(g.ne0(tx), g.all({ y }, g.disj(
@@ -2719,14 +2747,14 @@ TEST_SUITE("second order") {
 			is(g.ex({ f }, g.conj(g.all({ x }, g.eq(fx, g.neg(tx))),
 				g.ne0(g.app(f, { g.one() })))), false);
 			// what is not decided over {0, 1} is not decided
-			CHECK(pointwise(g, [](fid, const auto&) { return std::optional<bool>(); })
-				.decide(g.ex({ x }, g.ne0(tx))) == std::nullopt);
+			CHECK(pointwise(g, [](fid) { return std::optional<bool>(); })
+				.eliminate(g.ex({ x }, g.ne0(tx))) == std::nullopt);
 		}
 		// coefficients of 0 and 1 are the same at all points
 		mask_constants c(2);
 		ir g(c);
 		const vid f = g.new_fn("f", 1, true);
-		CHECK(pointwise(g, enumerated(g)).decide(g.ex({ f },
+		CHECK(decided_at_points(g, g.ex({ f },
 			g.eq(g.app(f, { g.one() }), g.cst(1)))) == std::nullopt);
 	}
 	TEST_CASE("closed sentences at points: an atom for each inequation") {
@@ -2736,7 +2764,7 @@ TEST_SUITE("second order") {
 			ir g(c);
 			const vid x = g.new_var("x"), y = g.new_var("y"), f = g.new_fn("f", 1);
 			const tid tx = g.var(x), ty = g.var(y);
-			const auto decided = [&](fid phi) { return pointwise(g, enumerated(g)).decide(phi); };
+			const auto decided = [&](fid phi) { return decided_at_points(g, phi); };
 			CHECK(decided(g.ex({ x, y }, g.conj({ g.ne0(g.conj(tx, ty)),
 				g.ne0(g.conj(tx, g.neg(ty))), g.ne0(g.neg(tx)) })))
 				== (w < 3 ? std::nullopt : std::optional(true)));
@@ -2752,11 +2780,11 @@ TEST_SUITE("second order") {
 			// nor is a term that is not read, though no value of it matters
 			// to what is asked at a point
 			const tid leaf = g.leaf(g.new_leaf({}));
-			const auto either = [&](fid p, const auto&... at) -> std::optional<bool> {
-				const auto r = enumerated(g, { 0 })(p, at...);
-				return r == enumerated(g, { 1 })(p, at...) ? r : std::nullopt;
+			const auto either = [&](fid p) -> std::optional<bool> {
+				const auto r = enumerated(g, { 0 })(p);
+				return r == enumerated(g, { 1 })(p) ? r : std::nullopt;
 			};
-			CHECK(pointwise(g, either).decide(g.all({ y }, g.disj(g.eq0(g.conj(ty, leaf)),
+			CHECK(pointwise(g, either).eliminate(g.all({ y }, g.disj(g.eq0(g.conj(ty, leaf)),
 				g.ex({ x }, g.conj(g.ne0(g.conj(tx, leaf)), g.ne0(g.conj(g.neg(tx), leaf)))))))
 				== std::nullopt);
 			// 1 of w atoms has no two parts, 1 at one of them and x' anywhere
@@ -2781,7 +2809,7 @@ TEST_SUITE("second order") {
 					g.ne0(g.conj(tx, t)), g.ne0(g.conj(g.neg(tx), t)) }));
 				if (r.chance(50)) phi = g.disj(phi, g.eq0(r.term({ y }, { f }, 1)));
 				phi = closed(g, r, phi);
-				const auto got = pointwise(g, enumerated(g)).decide(phi);
+				const auto got = decided_at_points(g, phi);
 				if (!got) continue;
 				oracle o(g, w, 2000000);
 				o.env.resize(g.vars.size());
@@ -2797,9 +2825,121 @@ TEST_SUITE("second order") {
 			CHECK(compared > 50 * rounds());
 		}
 	}
+	TEST_CASE("formulas with free elements at points, against enumeration") {
+		for (const unsigned w : { 1u, 2u, 3u }) {
+			size_t compared = 0, open = 0;
+			for (size_t i = 0; i < 500 * rounds(); ++i) {
+				mask_constants c(w);
+				ir g(c);
+				generator r(g, c.full, 1242 + static_cast<uint32_t>(i) * 7919u);
+				const fid phi = with_free_elements(g, r, std::min(w, 2u), w < 3 ? 2 : 1);
+				const auto got = pointwise(g, enumerated(g)).eliminate(phi);
+				if (!got) continue;
+				INFO("case ", i, ", W=", w, ": ", g.str(phi), " into ", g.str(*got));
+				CHECK(ops(g).bound_in(*got).empty());
+				for (vid v : g.fv(*got)) CHECK(g.fv(phi).contains(v));
+				oracle o(g, w, 2000000);
+				o.env.resize(g.vars.size());
+				const bool same = o.eval(same_everywhere(g, phi, *got));
+				if (o.gave_up) continue;
+				++compared;
+				open += *got != g.T() && *got != g.F();
+				CHECK(same);
+			}
+			std::cout << "free elements at points, W=" << w << ": compared "
+				<< compared << ", neither T nor F " << open << "\n";
+			CHECK(compared > 100 * rounds());
+			CHECK(open * 10 > compared);
+		}
+	}
+	TEST_CASE("formulas with free elements at points, over an atomless algebra") {
+		// against the elimination of all quantifiers
+		size_t compared = 0, open = 0;
+		for (size_t i = 0; i < 1000 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			generator r(g, c.full, 1243 + static_cast<uint32_t>(i) * 7919u);
+			const fid phi = with_free_elements(g, r, 2);
+			const auto got = pointwise(g, enumerated(g)).eliminate(phi);
+			if (!got) continue;
+			const fid x = without_elements(g, eliminator(g)
+				.eliminate_all(same_everywhere(g, phi, *got)));
+			if (x != g.T() && x != g.F()) continue;
+			++compared;
+			open += *got != g.T() && *got != g.F();
+			INFO("case ", i, ": ", g.str(phi), " into ", g.str(*got));
+			CHECK(x == g.T());
+		}
+		std::cout << "free elements at points, atomless: compared " << compared
+			<< ", neither T nor F " << open << "\n";
+		CHECK(compared > 200 * rounds());
+		CHECK(open * 10 > compared);
+	}
+	TEST_CASE("formulas with free elements at points: known answers") {
+		for (const bool no_atoms : { false, true }) {
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), x = g.new_var("x"), a = g.new_var("a"),
+				b = g.new_var("b");
+			const tid tx = g.var(x), ta = g.var(a), tb = g.var(b), k = g.cst(1);
+			const auto is = [&](fid phi, std::optional<fid> right) {
+				INFO(g.str(phi), no_atoms ? ", atomless" : "");
+				CHECK(pointwise(g, enumerated(g)).eliminate(phi) == right);
+			};
+			// a <= x <= b'
+			is(g.ex({ x }, g.conj(g.eq0(g.conj(ta, g.neg(tx))), g.eq0(g.conj(tx, tb)))),
+				g.eq0(g.conj(ta, tb)));
+			// two parts of a that are not 0: a is no atom
+			is(g.ex({ x }, g.conj(g.ne0(g.conj(tx, ta)), g.ne0(g.conj(g.neg(tx), ta)))),
+				no_atoms ? std::optional(g.ne0(ta)) : std::nullopt);
+			// f(x) = x' and f(a) = 0 say a = 1, and f(a) & {1} = 0 that {1} <= a
+			const fid turns = g.all({ x }, g.eq(g.app(f, { tx }), g.neg(tx)));
+			is(g.ex({ f }, g.conj(turns, g.eq0(g.app(f, { ta })))), g.eq0(g.neg(ta)));
+			is(g.ex({ f }, g.conj(turns, g.eq0(g.conj(g.app(f, { ta }), k)))),
+				g.eq0(g.conj(g.neg(ta), k)));
+			// x & a = {01} says {01} <= a, and a part of a ^ {01} that is not 0
+			// that a is not {01}: at a point {01} is 0 or 1, in B neither
+			is(g.ex({ x }, g.eq(g.conj(tx, ta), k)), g.eq0(g.conj(g.neg(ta), k)));
+			is(g.ex({ x }, g.ne0(g.conj(tx, g.xr(ta, k)))),
+				g.ne0(g.table_at({ ta }, [&](const auto& bits) {
+					return bits[0] ? g.neg(k) : k; })));
+			// a does not matter
+			is(g.ex({ f }, g.all({ x }, g.eq0(g.conj(ta, g.xr(g.app(f, { tx }), tx))))), g.T());
+			// a free function has no value at a point
+			is(g.ex({ x }, g.ne0(g.app(f, { tx }))), std::nullopt);
+		}
+	}
+	TEST_CASE("the solver is asked about blocks with free elements") {
+		size_t decided = 0, compared = 0;
+		for (size_t i = 0; i < 500 * rounds(); ++i) {
+			mask_constants c(2);
+			ir g(c);
+			generator r(g, c.full, 1244 + static_cast<uint32_t>(i) * 7919u);
+			const fid phi = with_free_elements(g, r, 2);
+			elimination_options o = only(false, false, false, false, false, true);
+			o.prefix = true;
+			o.named_before_decide = 0;
+			o.decide = [](ir& g, const vids& F, fid x) {
+				return pointwise(g, enumerated(g)).eliminate(g.ex(F, x)); };
+			eliminator e(g, o);
+			const fid out = e.eliminate_all(phi);
+			decided += e.st.decided;
+			oracle b(g, 2, 2000000);
+			b.env.resize(g.vars.size());
+			INFO("case ", i, ": ", g.str(phi), " into ", g.str(out));
+			const bool same = b.eval(same_everywhere(g, phi, out));
+			if (b.gave_up) continue;
+			++compared;
+			CHECK(same);
+		}
+		std::cout << "blocks with free elements: compared " << compared
+			<< ", decided " << decided << "\n";
+		CHECK(compared > 200 * rounds());
+		CHECK(decided > 100 * rounds());
+	}
 	TEST_CASE("closed sentences at points: what is refused") {
 		const auto decided = [](ir& g, fid phi) {
-			return pointwise(g, enumerated(g)).decide(phi).has_value(); };
+			return decided_at_points(g, phi).has_value(); };
 		// ex x (x & k != 0), where it is not known whether k is 0
 		for (const bool coy : { false, true }) {
 			mask_constants c(2, coy);
