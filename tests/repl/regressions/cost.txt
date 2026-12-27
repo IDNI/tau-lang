@@ -2,6 +2,31 @@
 # within the time limit.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# The conjunction of the first twelve arguments works in all three slices.
+sums_three_independent_slices_12
+	right T
+	> sat ex f:bf<sbf>[14->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,0,0) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,0,1) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,1,0)) = (x1 & x2 & x3 & x4 & x5 & x6 & x7 & x8 & x9 & x10 & x11 & x12)
+
+# Projection on the first argument works for every setting of the nine parameters.
+sums_two_groundings_with_nine_parameters
+	right T
+	> valid all p1,p2,p3,p4,p5,p6,p7,p8,p9:sbf ex f:bf<sbf>[12->1] all x:sbf (f(x,0,0,p1,p2,p3,p4,p5,p6,p7,p8,p9) ^ f(x,0,1,p1,p2,p3,p4,p5,p6,p7,p8,p9) ^ f(x,1,0,p1,p2,p3,p4,p5,p6,p7,p8,p9)) = x
+
+# In each slice the meet of the twenty inputs gives the required odd sum.
+sums_three_independent_slices_20
+	right T
+	> sat ex f:bf<sbf>[22->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,0,0) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,0,1) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,1,0)) = (x1 & x2 & x3 & x4 & x5 & x6 & x7 & x8 & x9 & x10 & x11 & x12 & x13 & x14 & x15 & x16 & x17 & x18 & x19 & x20)
+
+# The three copies of the meet still sum to the meet beyond the enumeration limit.
+sums_three_independent_slices_21
+	right T
+	> sat ex f:bf<sbf>[23->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,0,0) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,0,1) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,1,0)) = (x1 & x2 & x3 & x4 & x5 & x6 & x7 & x8 & x9 & x10 & x11 & x12 & x13 & x14 & x15 & x16 & x17 & x18 & x19 & x20 & x21)
+
+# Projection on x gives x three times and their sum is x for every parameter tuple.
+sums_two_groundings_with_twelve_parameters
+	right T
+	> valid all p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12:sbf ex f:bf<sbf>[15->1] all x:sbf (f(x,0,0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12) ^ f(x,0,1,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12) ^ f(x,1,0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12)) = x
+
 # Only the newest rule holds, so the specification stays short.
 rule_replaced_fourteen_times
 	right o5 x 2 3 4 5 6 7 8 9 10 11 12 13 14 15

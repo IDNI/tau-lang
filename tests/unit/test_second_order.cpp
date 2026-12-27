@@ -2239,6 +2239,55 @@ TEST_SUITE("second order") {
 			}
 		}
 	}
+	TEST_CASE("sums on independent slices leave just the condition on the parameter") {
+		// x1 = 0 and all other x = 1 force p = 0. Then the zero function works.
+		// Ask closure itself beyond the corner limit, with twelve free arguments.
+		for (unsigned w : { 1u, 2u }) {
+			mask_constants c(w);
+			ir g(c);
+			ops op(g);
+			constexpr unsigned k = 21, r = 12;
+			const vid f = g.new_fn("f", k + r + 2);
+			vids X;
+			for (unsigned i = 0; i < k; ++i) X.push_back(g.new_var("x"));
+			std::vector<tid> args = each(X, [&](vid v) { return g.var(v); });
+			for (unsigned i = 0; i < r; ++i) args.push_back(g.var(g.new_var("p")));
+			auto at = [&](tid a, tid b) {
+				auto to = args;
+				to.insert(to.end(), { a, b });
+				return g.app(f, std::move(to)); };
+			const tid u = at(g.zero(), g.zero()), v = at(g.zero(), g.one()),
+				t = at(g.one(), g.zero()), p = args[k];
+			const tid lhs = g.conj(args[0], g.xr(u, g.xr(v, t)));
+			tid rhs = g.conj(p, g.neg(args[0]));
+			for (unsigned j = 1; j < k; ++j) rhs = g.conj(rhs, args[j]);
+			const fid phi = g.all(X, g.eq(lhs, rhs));
+			const auto answer = closure_solver(g, op, { f }, 100000).run(phi);
+			REQUIRE(answer.has_value());
+			CHECK(*answer == g.eq0(p));
+		}
+	}
+	TEST_CASE("sums with common places and with calls that meet") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.closure = true;
+		// Each bit of x has its own three entries unless a call shares its
+		// row with another corner or a prescribed value. Enumerate the tables.
+		const tally t = run(80, 83, o, [](ir& g, generator& r, unsigned) {
+			const vid x = r.element(), p = r.element(), f = r.function(2), h = r.function(1);
+			const tid a = g.var(x), b = g.var(p);
+			const tid u = g.app(f, { a, g.zero() }), v = g.app(f, { a, g.one() }),
+				z = g.app(h, { r.chance(75) ? a : b });
+			const tid sum = g.xr(u, g.xr(v, z));
+			const tid mask = r.chance(50) ? g.lit(a, r.chance(50)) : b;
+			fid phi = g.all({ x }, g.eq(g.conj(mask, sum), g.lit(b, r.chance(50))));
+			if (r.chance(40)) phi = g.conj(phi, g.eq0(g.app(f, { b, b })));
+			return g.ex({ f, h }, phi);
+		});
+		CHECK(t.same == 80 * rounds());
+		CHECK(t.st.closure > 0);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+	}
 	TEST_CASE("sums of values") {
 		// f(x ^ y) = f(x) ^ f(y): f is x1, or any sum of arguments, and no other function
 		for (unsigned k : { 3u, 6u }) for (unsigned w : { 1u, 2u }) {

@@ -32,7 +32,7 @@ the work is to do better than writing out 2^k elements.
 | `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
-| `so_closure` | equations whose values follow from each other, `f(x) <= f(step(x))`: no variable opened, no coefficient written |
+| `so_closure` | diagrams for implications between values, elimination for sums of values |
 | `so_own` | functions applied to variables of their own: few arguments are enough |
 | `so_inner` | functions of functions over an atomless algebra: the arguments that all have alike are left out |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
@@ -187,11 +187,12 @@ never needs to represent 2^n in a machine word. Unneeded
 arguments become 0. The rule comes before an `ex` in front is
 taken away, since that `ex` can be the quantifier of such variables.
 
-**Values that follow from each other are not written out** (`so_closure`). In
+**Equations between values of functions** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
 through the step, so each variable that is opened doubles the applications, and 12
-arguments are 4096 coefficients. Here all functions together are one decision diagram over
-their arguments, and an equation is taken apart into the part that grows with every value and,
+arguments are 4096 coefficients. For implications a single decision diagram
+represents all functions over their arguments. An equation is taken apart into
+the part that grows with every value and,
 for each value, the part that falls with it and grows with the others. Such a part says
 from which others the value follows. All of them together have least functions, taken from 0 on
 until nothing is new, and there are functions exactly when these break no part. What
@@ -206,11 +207,24 @@ in each round: adding one goes round through all tuples, and the least functions
 a round for each. So a few rounds of least functions are tried first, then the
 implications, then the least functions to their end.
 
-Where an equation is a sum of values in the Boolean ring, `f(x ^ y) ^ f(x) ^ f(y) = 0`,
-each point of x and y says that a sum of coefficients is 0, and Gauss' elimination
-decides these. What is free stands in the sums as a factor, so an equation gives a coefficient
-only for the part where its factor holds. The points are gone through one by one, up to
-2^20 of them, and this way is tried last.
+The last method is Gaussian elimination for sums in the Boolean ring. For
+`f(x ^ y) ^ f(x) ^ f(y) = 0` each corner of x and y gives a linear equation
+in table entries. Calls at the same arguments use the same column, so two
+copies cancel. Each pivot expresses one column in terms of lower columns on
+the part where its factor holds. Reduce an incoming row from the highest
+column down. Earlier rows can stay as they are.
+
+In `f(x,0,0,p) ^ f(x,0,1,p) ^ f(x,1,0,p) = x`, each setting of x selects
+disjoint table entries, and p is fixed throughout. One row with three
+columns suffices for all x and p. A universal variable can stay symbolic
+when each function in its equation sees it at a fixed place across all
+calls. The method enumerates it if it also occurs in an argument that
+varies between calls or in a compound argument. It joins the conflicts
+over the symbolic universal variables, leaving a condition on p.
+
+The limit of 2^20 counts the corners actually scheduled for enumeration.
+At each corner an argument still depending on parameters can split the
+row into parts. A common argument unchanged by grounding needs no split.
 
 This is right in every algebra, with one inequation beside the equations; with two the rules
 below take the block, but over one bit, where an inequation is an equation. A constant is a variable here: none is compared with another one, and
@@ -432,8 +446,8 @@ function nothing is written twice, and they leave one by one.
   more than 256 minterms, one that binds an `sbf[k]`, one with a term that is not read, one with a
   constant of which it is not known here whether it is 0 (in `tau`, every one but 0 and 1), and
   every sentence over an algebra whose questions leave the process. These go the general way.
-- Parity constraints, `f(x) ^ f(s(x)) ^ f(t(x)) = u`, are not recognized. They go the general
-  way.
+- Parity equations with an inner existential block can still need the
+  general method. Elimination of sums takes universal prefixes only.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
   coefficients out.
 

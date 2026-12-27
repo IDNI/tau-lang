@@ -11,9 +11,9 @@
  *
  * and "can the states have two colours" is `ex f all x f(x) = f(step(x))'`. Every x
  * meets others through the step, so a variable that is opened doubles the
- * applications, and f has as many coefficients as there are states. Here no
- * variable is opened and no coefficient is written: all functions together are one
- * decision diagram, over a number for each of them and the arguments.
+ * applications, and f has as many coefficients as there are states. The least
+ * functions and the implications below use diagrams over function numbers and
+ * arguments. Only the elimination of sums numbers individual coefficients.
  *
  * AT A POINT. An equation is `all V Q E(V, y_1, .., y_n) = 0` with y_i = f_i(u_i)
  * and more quantifiers Q. In every algebra there are functions with such equations iff
@@ -44,9 +44,13 @@
  * length of the chains, so this is tried before the least functions take long.
  *
  * SUMS OF VALUES, without Q. Where E is c_0 + c_1 & y_1 + .. + c_n & y_n in the Boolean
- * ring, each point of V says that such a sum of coefficients of the functions is 0.
- * Gauss' elimination puts a coefficient c & y in for others where c holds; there are
- * functions iff it never comes to c_0 = 0 with c_0 other than 0.
+ * ring, each corner of V gives a linear equation in table entries (Asor, Theories
+ * and Applications of Boolean Algebras, Thm. 1.2 and §4.3). A universal in a
+ * fixed argument place of every head in its equation, across all calls of
+ * each head, indexes disjoint systems. Where it occurs only in such places,
+ * solve them together with that variable free and require all of them to be
+ * consistent. Gauss' elimination uses a pivot only where its factor holds.
+ * The remaining constant must vanish.
  *
  * WHAT ELSE IS FREE stays in the diagrams, constants too: none is asked whether it
  * is 0. Which of the methods fits is seen for each value of it.
@@ -124,7 +128,7 @@ private:
 
 	/// Steps of the least functions before two values at a time are tried.
 	static constexpr size_t first_rounds = 64;
-	/// Points that the elimination goes through; more are left to the other rules.
+	/// Corners of the universal variables enumerated by sums, before argument splits.
 	static constexpr size_t most_points = size_t(1) << 20;
 
 	ir& g;
@@ -410,6 +414,7 @@ private:
 				others.erase(a.level);
 				others.erase(b.level);
 				const ref A = neg(some(neg(e->E), others));
+				if (A == no) continue;
 				rest = conj(rest, neg(A));
 				for (const ref x : { no, yes }) for (const ref y : { no, yes }) {
 					if (&a == &b && x != y) continue;
@@ -445,7 +450,8 @@ private:
 	/// A sum in the Boolean ring: what each coefficient of the functions, by its number,
 	/// is met with. Number 0 is the constant 1.
 	using sum = std::map<size_t, ref>;
-	/// Where @p at holds, a coefficient is the sum @p is of others that are not known.
+	/// Where @p at holds, a coefficient equals @p is, a sum of lower columns.
+	/// Elsewhere the sum is zero.
 	struct known_sum { ref at; sum is; };
 
 	ref plus(ref a, ref b) { return taken(d.apply(2, a, b)); }
@@ -455,44 +461,36 @@ private:
 		if (!fresh && (it->second = plus(it->second, c)) == no) to.erase(it);
 	}
 	void add(sum& to, const sum& s, ref c) {
+		if (c == no) return;
 		for (const auto& [y, k] : s) add(to, y, conj(k, c));
 	}
-	/// Takes `s = 0` into what is known, and gives where that is impossible.
-	ref learn(std::vector<known_sum>& known, const sum& s) {
-		sum open;
-		for (const auto& [y, c] : s) {
-			add(open, known[y].is, c);
-			add(open, y, conj(c, neg(known[y].at)));
-		}
+	/// Reduce `open = 0` from the highest column down. On the part of its
+	/// factor still free, the row itself supplies the substitution.
+	ref learn(std::vector<known_sum>& known, sum& open) {
 		while (!open.empty() && open.rbegin()->first != 0) {
 			const auto [y, c] = *open.rbegin();
 			open.erase(y);
-			sum is;
-			add(is, open, c);
-			for (known_sum& k : known) if (auto it = k.is.find(y); it != k.is.end()) {
-				const ref at = conj(it->second, c);
-				add(k.is, y, at);
-				add(k.is, is, at);
-			}
-			known[y].at = disj(known[y].at, c);
-			add(known[y].is, is, yes);
-			// open + c & open: what is left where c does not hold
-			add(open, is, yes);
+			known_sum& k = known[y];
+			add(k.is, open, conj(c, neg(k.at)));
+			k.at = disj(k.at, c);
+			add(open, k.is, c);
 		}
 		return open.empty() ? no : open.begin()->second;
 	}
-	/// fn of the diagrams @p at, at each point of the levels from @p v on.
+	/// Visit the corners until fn has enough or the diagrams fill up.
 	template <typename Fn>
-	void each_point(const std::vector<ref>& at, levels::const_iterator v,
+	bool each_point(const std::vector<ref>& at, levels::const_iterator v,
 		levels::const_iterator end, Fn&& fn)
 	{
+		if (full) return false;
 		if (v == end) return fn(at);
 		const int level = *v++;
-		for (const bool bit : { false, true }) each_point(each(at, [&](ref x) {
+		for (const bool bit : { false, true }) if (!each_point(each(at, [&](ref x) {
 			const auto n = d.nodes[x];
 			return n.level < 0 || n.level > level ? x : n.level == level
 				? (bit ? n.hi : n.lo) : put(x, { { level, bit ? yes : no } });
-		}), v, end, fn);
+		}), v, end, fn)) return false;
+		return true;
 	}
 	/// The c_0 of e, the factor c_i of each value and the arguments of all of them; takes
 	/// out of @p left where e is no such sum.
@@ -511,27 +509,79 @@ private:
 		for (const application& a : e.apps) out.insert(out.end(), a.at.begin(), a.at.end());
 		return out;
 	}
+	/// An argument common to all calls of a function indexes one slice of its
+	/// table. Compare across equations too, including calls with no prefix.
+	struct slices {
+		std::vector<ref> common;
+		levels vars;
+	};
+	/// Find the common places and mark variables that would cause argument
+	/// splits if left symbolic, conservatively including those in compound terms.
+	std::vector<slices> table_slices(const std::vector<const equation*>& es, levels& split) {
+		std::vector<slices> tables(F.size());
+		for (const equation* e : es) for (const application& a : e->apps) {
+			auto& cols = tables[a.f].common;
+			if (cols.empty()) cols = a.at;
+			else for (size_t i = 0; i < cols.size(); ++i)
+				if (cols[i] != a.at[i]) cols[i] = no;
+		}
+		std::set<ref> seen;
+		auto mark = [&](auto& self, ref x) -> void {
+			const auto& n = d.nodes[x];
+			if (n.level < 0 || !seen.insert(x).second) return;
+			split.insert(n.level);
+			self(self, n.lo);
+			self(self, n.hi);
+		};
+		for (const equation* e : es) for (const application& a : e->apps)
+			for (size_t i = 0; i < a.at.size(); ++i) {
+				const ref x = a.at[i];
+				const auto& n = d.nodes[x];
+				if (n.level < 0) continue;
+				if (x == tables[a.f].common[i] && n.lo == no && n.hi == yes)
+					tables[a.f].vars.insert(n.level);
+				else mark(mark, x);
+			}
+		return tables;
+	}
 	answer sums(const std::vector<const equation*>& es, ref left) {
+		for (const equation* e : es) if (!e->inner.empty()) return { no, no };
+		levels split, symbolic;
+		const auto tables = table_slices(es, split);
+		std::vector<levels> ground;
 		size_t points = 0;
-		for (const equation* e : es) if (!e->inner.empty() || e->V.size() > 20
-			|| (points += size_t(1) << e->V.size()) > most_points) return { no, no };
+		for (const equation* e : es) {
+			// Prefix variables are fresh per equation. Each head must see v
+			// at a fixed place or different v could constrain the same row.
+			levels& corners = ground.emplace_back();
+			for (int v : e->V)
+				if (!split.contains(v) && std::ranges::all_of(e->apps, [&](const application& a) {
+					return tables[a.f].vars.contains(v);
+				})) symbolic.insert(v);
+				else corners.insert(v);
+			if (corners.size() >= static_cast<size_t>(std::bit_width(most_points - points)))
+				return { no, no };
+			points += size_t(1) << corners.size();
+		}
 		std::vector<std::vector<ref>> read;
 		for (const equation* e : es) {
 			read.push_back(as_sum(*e, left));
-			if (left == no) return { no, no };
+			if (full || left == no) return { no, no };
 		}
 
 		std::map<std::pair<size_t, std::vector<ref>>, size_t> number;
 		std::vector<known_sum> known{ { no, {} } };
-		// where & f(to) into s: f(to) is the sum of its coefficients, each with a factor
-		// that says that `to` is there
+		// Add where & f(to) to s. Split only on arguments that can
+		// distinguish entries within this slice.
 		auto put_in = [&](auto& self, sum& s, size_t f, std::vector<ref> to, size_t l,
 			ref where) -> void
 		{
-			while (l < to.size() && (to[l] == no || to[l] == yes)) ++l;
-			if (where == no) return;
+			if (full || where == no) return;
+			// Compare after grounding. A common x & p can change with x.
+			while (l < to.size() && (to[l] == no || to[l] == yes
+				|| to[l] == tables[f].common[l])) ++l;
 			if (l == to.size()) {
-				const auto [it, fresh] = number.try_emplace({ f, to }, known.size());
+				const auto [it, fresh] = number.try_emplace({ f, std::move(to) }, known.size());
 				if (fresh) known.push_back({ no, {} });
 				return add(s, it->second, where);
 			}
@@ -539,13 +589,12 @@ private:
 			to[l] = no;
 			self(self, s, f, to, l + 1, conj(where, neg(x)));
 			to[l] = yes;
-			self(self, s, f, to, l + 1, conj(where, x));
+			self(self, s, f, std::move(to), l + 1, conj(where, x));
 		};
 		ref bad = no;
-		for (size_t i = 0; i < es.size(); ++i) each_point(read[i], es[i]->V.begin(),
-			es[i]->V.end(), [&](const std::vector<ref>& at)
+		for (size_t i = 0; i < es.size(); ++i) if (!each_point(read[i], ground[i].begin(),
+			ground[i].end(), [&](const std::vector<ref>& at)
 		{
-			if (conj(left, neg(bad)) == no) return;
 			sum s;
 			add(s, 0, at[0]);
 			auto from = at.begin() + std::ssize(es[i]->apps) + 1;
@@ -556,8 +605,9 @@ private:
 				from = to;
 			}
 			bad = disj(bad, learn(known, s));
-		});
-		return { left, bad };
+			return !full && conj(left, neg(bad)) != no;
+		})) break;
+		return { left, some(bad, symbolic) };
 	}
 };
 

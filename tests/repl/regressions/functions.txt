@@ -1557,6 +1557,51 @@ additive_function_with_a_wrong_sum_8
 	right F
 	> sat ex f:bf<sbf>[8->1] ((all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf all y1:sbf all y2:sbf all y3:sbf all y4:sbf all y5:sbf all y6:sbf all y7:sbf all y8:sbf f(x1^y1,x2^y2,x3^y3,x4^y4,x5^y5,x6^y6,x7^y7,x8^y8) = (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8))) && f(1,0,0,0,0,0,0,0) = 1 && f(0,1,1,1,1,1,1,1) = 1 && f(1,1,1,1,1,1,1,1) = 1)
 
+# The corner (1,1) forces a = b, and then f(x,y) = b & x & y works.
+sums_symbolic_right_side
+	right T
+	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf (f(x,0) ^ f(0,y) ^ f(x,y)) = (a & x & y)) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> a = b)
+
+# The corner (1,1) forces a & b = 0, and then f(x,y) = b & x & y works.
+sums_a_masked_pivot
+	right T
+	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf (f(x,0) ^ f(0,y) ^ (a & f(x,y))) = 0) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> (a & b) = 0)
+
+# The parity part at (1,1) forces a & b = 0, and b & x & y also satisfies the Horn part.
+sums_and_horn_on_complementary_parts
+	right T
+	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf ((a & (f(x,0) ^ f(0,y) ^ f(x,y))) | (a' & f(x,0) & f(0,y) & f(x,y))) = 0) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> (a & b) = 0)
+
+# Additivity at x = y = 0 forces f(0) = 0, even on a single nonzero part.
+sums_cancellation_cannot_leave_one
+	right F
+	> sat ex f:bf<sbf>[1->1] ((all x,y:sbf (f(x) ^ f(y) ^ f(x ^ y)) = 0) && f(0) = {a}:sbf)
+
+# The meet of the arguments gives 0, 0, x even where the three calls coincide.
+sums_collision_only_after_grounding
+	right T
+	> sat ex f:bf<sbf>[2->1] all x:sbf (f(x,0) ^ f(0,x) ^ f(x,x)) = x
+
+# At x = 1 the separate equations fix all three summands to zero.
+sums_a_slice_pinned_elsewhere
+	right F
+	> sat ex f:bf<sbf>[3->1] ((all x:sbf (f(x,0,0) ^ f(x,0,1) ^ f(x,1,0)) = x) && f(1,0,0) = 0 && f(1,0,1) = 0 && f(1,1,0) = 0)
+
+# Adding the four corner equations cancels every function value but leaves 1.
+sums_two_heads_see_different_variables
+	right F
+	> sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x,y:sbf (f(x) ^ g(y,0) ^ g(y,1)) = (x & y)
+
+# On p' the corners x = 0 and x = 1 coincide in all calls, while on p projection works.
+sums_a_common_argument_changes_with_the_corner
+	right T
+	> valid all p:sbf ((ex f:bf<sbf>[3->1] all x:sbf (f(x & p,0,0) ^ f(x & p,0,1) ^ f(x & p,1,0)) = x) <-> p = 1)
+
+# The two masks set f(1,0) to p', so the sum with 0 and q vanishes exactly for q = p'.
+sums_a_pivot_on_two_disjoint_parts
+	right T
+	> valid all p,q:sbf ((ex f:bf<sbf>[2->1] ((f(0,0) ^ f(0,1) ^ f(1,0)) = 0 && (p & f(1,0)) = 0 && (p' & f(1,0)) = p' && f(0,0) = 0 && f(0,1) = q)) <-> q = p')
+
 # f = x1 has a value and its complement: each application has variables of its own.
 function_reaches_its_complement_8
 	right T
