@@ -5981,9 +5981,8 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step,
 //   where its polarity is known, becomes a mark (zero_open_mark) instead
-//   of a refusal. The command fixes each mark to the bound of its polarity
-//   and accepts the verdict when it holds for every choice
-//   (repl_evaluator::verdict_cmd).
+//   of a refusal. The command uses a bound only after open_read_bounds
+//   has checked that the two bounds agree on every trace.
 // - A formula with no temporal operator is an invariant B, started as the body
 //   of `G B` is.
 // - Beside a temporal statement, each part without temporal operators the
@@ -7625,7 +7624,7 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			const bool bounds = is<node>({ tau::sat_cmd, tau::unsat_cmd,
 				tau::valid_cmd, tau::realizable_cmd,
-				tau::unrealizable_cmd, tau::run_cmd })(cmd);
+				tau::unrealizable_cmd, tau::ltl_cmd, tau::run_cmd })(cmd);
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))

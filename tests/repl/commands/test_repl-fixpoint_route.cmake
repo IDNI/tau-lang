@@ -75,13 +75,20 @@ add_repl_test(fixpoint_route-cannot_wait_without_assumption
 	"realizable (always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)) && (sometimes o1[t] = 1)"
 	": F")
 
-# G(X o1 <-> o1) & F(o1 <-> i1) & F(o1 <-> !i1): each goal alone is realizable
+# With o1 constant and i1 alternating, both goals hold and the comparison
+# at step 0 decides the formula. Guard it to ask the game separately.
 add_repl_test(fixpoint_route-sometimes_goals_jointly_unreachable
 	"sat (always o1[t]:bv[1] = o1[t-1]) && (sometimes o1[t] = i1[t]:bv[1]) && (sometimes o1[t] != i1[t])"
-	": F")
+	"at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]")
 add_repl_test(fixpoint_route-sometimes_goals_jointly_unreachable_atomless
 	"sat (always o1[t]:sbf = o1[t-1]) && (sometimes o1[t] = i1[t]:sbf) && (sometimes o1[t] != i1[t])"
-	": F")
+	"at step 0 is a read before step 0" FAIL_REGEX "%1: [TF]")
+foreach(_type "bv[1]" sbf)
+	string(MAKE_C_IDENTIFIER "${_type}" _tag)
+	add_repl_test(fixpoint_route-guarded_goals_jointly_unreachable_${_tag}
+		"sat (always ([t > 0] -> o1[t]:${_type} = o1[t-1])) && (sometimes o1[t] = i1[t]:${_type}) && (sometimes o1[t] != i1[t])"
+		": F" FAIL_REGEX "before step 0")
+endforeach()
 # one goal of two blocked, and a goal that the time meets by itself
 add_repl_test(fixpoint_route-sometimes_goal_blocked_beside_another
 	"sat (always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)) && (sometimes o1[t] = 1) && (sometimes o2[t]:bv[1] = 1)"

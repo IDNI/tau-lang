@@ -3559,7 +3559,8 @@ result<bool> read_orders_agree(tref a, tref b) {
 
 // A comparison that still needs a sample before step zero has one mark
 // per occurrence and step. Keep its two bounds until the whole formula
-// has been read. No mark may reach a strategy or its stream declarations.
+// has been read. Check agreement before giving either bound to any
+// caller. No mark may reach a strategy or its stream declarations.
 template <NodeType node>
 struct open_read_bounds {
 	using tau = tree<node>;
@@ -3602,10 +3603,13 @@ struct open_read_bounds {
 			high[b] = m.positive ? tau::_1(type) : tau::_0(type);
 			choices.push_back({ b, low[b], high[b], m.read });
 		}
-		use_hooks_guard<node> hooks_off(false);
-		weak = rewriter::replace<node>(fm, high);
-		strong = rewriter::replace<node>(fm, low);
-		return r.with_value();
+		{
+			use_hooks_guard<node> hooks_off(false);
+			weak = rewriter::replace<node>(fm, high);
+			strong = rewriter::replace<node>(fm, low);
+		}
+		// A losing game can still have traces on which a choice matters.
+		return check();
 	}
 
 	// Both readings refer to the same trace. Validity, unlike a game
@@ -3720,15 +3724,12 @@ template <NodeType node>
 result<tref> read_run_spec(auto&& read, auto&& written) {
 	result<tref> r;
 	TAU_TRY(auto bounds, read_with_bounds<node>(marking::run, read, written));
-	TAU_TRY_VOID(bounds.check());
 	return r.with_value(bounds.weak);
 }
 
 // What @p decide says of the specification @p read gives, started at step 0
 // (read_with_bounds): with @p validity whether it holds on every trace, else whether it
-// can be met. What holds in the strongest reading holds in each, and what cannot be met
-// in the weakest one can be met in none. Any other verdict stands when no read before
-// step 0 matters.
+// can be met. The two bounds already agree on every trace.
 template <NodeType node>
 result<bool> verdict_from_zero(bool validity, auto&& read, auto&& written,
 	auto&& decide)
@@ -3741,7 +3742,6 @@ result<bool> verdict_from_zero(bool validity, auto&& read, auto&& written,
 	}();
 	TAU_TRY(auto bounds, std::move(started));
 	TAU_TRY(const bool v, decide(validity ? bounds.strong : bounds.weak));
-	if (v != validity) { TAU_TRY_VOID(bounds.check()); }
 	return r.with_value(v);
 }
 

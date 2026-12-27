@@ -56,15 +56,13 @@ add_multiline_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback
 	FAIL_REGEX "o1\\[[0-9]+\\] :=|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # Every statement starts at step 0, so the always part starts there, where
 # `G (β || O ψ)` is `β W ψ`: o1 stays 1 while i1 has not been 1, as before.
-# The sometimes meets o2[t-1] = 1 past step 0, so no value read before step
-# 0 changes the verdict (T). No constraint covers that read, so realizable and
-# run may refuse it.
+# If o2 stays 0, only the missing comparison can meet the goal.
 add_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-realizable
 	"realizable G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
 	"${_pof_refused}" NO_TRACE
 	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-runs
-	"${_pof_refused}|o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1"
+	"${_pof_refused}"
 	STDIN "run 3 steps G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1).\\n0\\n0\\n0\\nq\\n"
 	FAIL_REGEX "o1\\[[0-9]+\\] := 0|not executable|unrealizable|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 

@@ -28,9 +28,9 @@ Three rules:
    step 0, and a `t` under no temporal operator is refused.
 3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
    at that step, a truth value of its own. The specification is accepted only when no
-   choice of these values changes its truth. (`sat`, `unsat`, `valid`, `realizable`
-   and `unrealizable` ask just that. The check of the others is stricter: the
-   comparison has to drop out by the time constraints around it.)
+   choice of these values changes its truth on any trace. `sat`, `unsat`, `valid`,
+   `realizable`, `unrealizable`, `ltl` and `run` check this. A core must also
+   consider subsets where a comparison can matter on its own.
 
 ## Why it is done this way
 
@@ -80,18 +80,21 @@ guard, is passed at once (`at_first_steps`), and the limits of the command are r
 each step that is written. `valid` decides the negation of its formula, so the pass starts
 that one, with the negation moved into its statements, and negates the result back.
 
-**A verdict needs at most two questions, a run needs the formula itself.** Every open
-comparison is read with a known polarity, so there is a weakest formula W and a
-strongest one S, and every choice lies between them. `F` for W is the answer of `sat`
-and `realizable` for every choice, and `T` for S that of `valid`. Else the choices agree
-exactly when `W && !S` holds on no trace. That is the question `valid (B || !B)` for the
-formula B as typed: the pass that starts it gives the comparisons of B and of its
-negation marks of their own, and with all marks at their strongest it is `S || !W`. Then
-the first verdict is the answer. (`sat` cannot ask it: its F may be the doing of an
-input.) A formula without such a read is asked the first question alone. That the
-verdicts for W and for S are equal is not enough: two traces can make up for each other,
-and the rule speaks of the truth on each trace. `run` and the other commands take a
-formula and no verdict, so they keep refusing.
+**Check the truth on each trace before giving a verdict.** Every open
+comparison has a known polarity. Write W for the weakest reading and S
+for the strongest. Each choice lies between S and W. The choices agree
+on every trace exactly when `S || !W` is valid. Even if no program can
+force W, a single trace can satisfy W and violate S. For example, when
+the input stays 1 forever, `always i1[t-1]:sbf = 1` holds exactly when
+the comparison is taken to be true at step 0.
+
+`open_read_bounds::bind` checks agreement before returning either
+reading to a verdict or a run. With no open read this costs no solver
+question. Otherwise there is one validity question, including when
+the game is lost. If it fails and there are several distinct reads,
+`check` also varies each in turn, sharing the other choices on both
+sides, to name only the reads that matter. A refusal needs no game
+verdict. On agreement either bound gives the same answer.
 
 **The two clocks on an update.** A guard for a starred read of a step
 already played counts from the beginning of the run. On `u` this is

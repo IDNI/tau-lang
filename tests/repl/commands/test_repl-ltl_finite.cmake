@@ -122,29 +122,11 @@ add_raw_repl_test(ltl_finite-aiger_is_refused
 # Every statement starts at step 0, where a read x[t-1] has no value. Over
 # finite traces it says that there is a step t-1: an atomic comparison is false
 # there. Over infinite traces the value chosen for the read decides most of
-# these formulas on some
-# trace: refused, never decided. Where the verdict is the same for every
-# value chosen for the read, the rule decides it, and the interpreter may
-# still refuse.
-# ltl_semantics_refused_pair(<name> <cmd> <refusal> <finite> [<infinite>]):
-# the refusal over infinite traces, or the verdict <infinite> the rule gives
-# there when it is given, and the verdict over finite ones.
+# these formulas on some trace. Each is refused there.
 function(ltl_semantics_refused_pair name cmd refusal finite)
-	if(ARGC GREATER 4)
-		if(ARGV4 STREQUAL "T")
-			set(_wrong "F")
-		else()
-			set(_wrong "T")
-		endif()
-		add_repl_test(ltl_finite-${name}-infinite "${cmd}"
-			"${refusal}|%[0-9]+: ${ARGV4}(\r|\n|$)"
-			FAIL_REGEX "%[0-9]+: ${_wrong}|Assertion|Segmentation fault"
-			REQUIRES ltlsynt bv)
-	else()
-		add_repl_test(ltl_finite-${name}-infinite "${cmd}" "${refusal}"
-			FAIL_REGEX "%[0-9]+: (T|F)|Assertion|Segmentation fault"
-			REQUIRES ltlsynt bv)
-	endif()
+	add_repl_test(ltl_finite-${name}-infinite "${cmd}" "${refusal}"
+		FAIL_REGEX "%[0-9]+: (T|F)|Assertion|Segmentation fault"
+		REQUIRES ltlsynt bv)
 	finite_verdict(${name} "${cmd}" ": ${finite}")
 endfunction()
 set(_before_0 "[^\n]* at step 0 is a read before step 0")

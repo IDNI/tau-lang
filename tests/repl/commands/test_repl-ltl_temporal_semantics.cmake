@@ -712,7 +712,7 @@ add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 # step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
 # some step, or it stays 0 and o2 is 1 at every step.
 # Every statement starts at step 0, where no constraint covers i2[t-1]: the
-# clause alone is refused, and the run is refused or plays o2 = 1.
+# clause alone is refused, and the run is refused for the same read.
 set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
 set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
 set(_pof_lookback "realizable ${_pof_clause}")
@@ -735,11 +735,10 @@ foreach(_mode atoms subformulas hybrid)
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|before step 0|UNKNOWN|%1: F"
 		REQUIRES ltlsynt bv)
 endforeach()
-# `run` plays the system-owned tester: i2 is 1 at step 0, so from step 1 on
-# `O psi` holds while i3 stays 0, and o2 is 1.
+# A run must also refuse before reading the inputs.
 foreach(_mode atoms subformulas hybrid)
 	add_multiline_repl_test(ltl_temporal-past_over_future_negated_run_${_mode}
-		"reads? before step 0|o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
+		"reads? before step 0"
 		STDIN "run 3 steps ${_pof_clause}.\\n1\\n0\\n0\\n0\\n0\\nq\\n"
 		FLAGS --ltl-propositions ${_mode}
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|o2\\[[12]\\] := 0"

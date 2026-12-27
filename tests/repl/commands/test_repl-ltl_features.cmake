@@ -344,21 +344,20 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_b
 # The same definition called in a formula without a future operator (the read
 # back is under `historically`: a bare o2[t-1] is refused as too open): the
 # since it brings in asks o3[0] = 1, as every statement starts at step 0:
-# unsat by the rule, whatever o2[t-1] reads at step 0. The formula with the
-# body in place of the call is refused for that read, and so is this one.
+# unsat by the rule, whatever o2[t-1] reads at step 0.
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_bare_past_unsat
 	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(historically o2[t-1]:bv[1] = 0) && q({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
-	"exit=[1-9][0-9]* .*(unsat|nrealizable|o2\\[t-1\\]:bv\\[1\\] at step 0 is a read before step 0)"
+	"exit=[1-9][0-9]* .*(unsat|nrealizable)"
 	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # The future operator comes in by a call too: expanded, the formula has one,
 # and every statement starts at step 0, where the since asks o3[0] = 1: unsat
 # by the rule, whatever the always statement o2[t-1] reads at step 0 (before,
 # the always part started at step 1 with o2[t-1], where o3[1] = 1 witnessed
 # the since; the read back is written under `always` as a bare one is refused
-# as too open). The refusal of that read is accepted too; never sat.
+# as too open).
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_definitions
 	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\nr(x) := sometimes (o4[t]:bv[1] = x).\\n(always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
-	"exit=[1-9][0-9]* .*(unsat|nrealizable|o2\\[t-1\\]:bv\\[1\\] at step 0 is a read before step 0)"
+	"exit=[1-9][0-9]* .*(unsat|nrealizable)"
 	FAIL_REGEX "not supported|o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
 # A definition that does not read ahead, whose F is the only future operator,
 # called beside a since that reads ahead: expanded, the call is the

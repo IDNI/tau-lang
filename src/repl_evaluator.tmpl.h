@@ -1363,7 +1363,6 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 				? current_->before_shift : current_->written;
 			open_read_bounds<node> bounds;
 			TAU_TRY_VOID(bounds.bind(arg, written));
-			TAU_TRY_VOID(bounds.check());
 			value = get_spec_as_written(bounds.weak, true);
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			if (!value) return r.with_value(false);
@@ -1455,7 +1454,12 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 
 	if (reject_free_variables(n[1].get())) return;
 	// the formula realizable decides: every statement starts at step 0
-	tref value = get_spec_as_written(n[1].get(), true);
+	open_read_bounds<node> bounds;
+	auto bound = bounds.bind(n[1].get(), current_->before_shift
+		? current_->before_shift : current_->written);
+	print_benchmarks(bound);
+	if (bound.has_error()) { fail(bound); return; }
+	tref value = get_spec_as_written(bounds.weak, true);
 	if (!value) return;
 	// `ltl` explains the formula realizable decides and gives its verdict,
 	// so it refuses what realizable refuses, as `run` refuses it, before
@@ -2437,6 +2441,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 		? current_->before_shift : current_->written;
 	open_read_bounds<node> bounds;
 	auto bound = bounds.bind(arg, written);
+	print_benchmarks(bound);
 	if (bound.has_error()) { fail(bound); return nullptr; }
 	tref value;
 	if (kind == tau::valid_cmd) {
@@ -2448,13 +2453,6 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
-	// A refutation of the weakest or validity of the strongest already
-	// gives the same verdict for every choice.
-	if (res.value() == (kind == tau::sat_cmd || kind == tau::realizable_cmd)) {
-		auto agreement = bounds.check();
-		print_benchmarks(agreement);
-		if (agreement.has_error()) { fail(agreement); return nullptr; }
-	}
 	print_warnings(res.report());
 	return res.value() ? tau::_T() : tau::_F();
 }

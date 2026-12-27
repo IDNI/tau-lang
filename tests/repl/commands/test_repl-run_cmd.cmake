@@ -956,19 +956,17 @@ add_repl_test(run_cmd-time_constraint_beside_sometimes
 # Every statement starts at step 0, also beside a read back: `[t >= 1]`
 # fails at step 0, so the first run is unsat. In the other two, G asks
 # o1[0] = 0 against o1[0] = 1 at step 0, whatever o2[t-1] reads there: the
-# rule gives unsat, and a missing sample that only another conjunct makes
-# irrelevant is refused for now, naming the read. They were first asked at
-# step 1, the deepest lookback.
+# rule is unsatisfiable on every reading.
 add_multiline_repl_test(run_cmd-time_constraint_starts_with_its_clause
 	"Tau specification is unsat"
 	STDIN "run 3 steps G ([t>=1] && o1[t-1]:bv[1] = 0).\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[0-9]+\\] :=|not executable|Error")
 add_multiline_repl_test(run_cmd-fixed_step_in_the_warm_up_of_its_clause
-	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0|Tau specification is unsat"
+	"Tau specification is unsat"
 	STDIN "run 2 steps G (([t<5] -> o1[t]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
 	FAIL_REGEX "o[12]\\[[0-9]+\\] :=|not executable|Assertion|Segmentation fault")
 add_multiline_repl_test(run_cmd-fixed_step_beside_a_later_start
-	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0|Tau specification is unsat"
+	"Tau specification is unsat"
 	STDIN "run 2 steps G (o1[0]:bv[1] = 1 && o1[t]:bv[1] = 0 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
 	FAIL_REGEX "o[12]\\[[0-9]+\\] :=|not executable|Assertion|Segmentation fault")
 

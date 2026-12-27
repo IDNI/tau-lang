@@ -2420,19 +2420,24 @@ left: each comparison says itself whether the step it reads exists (see
    reads a missing sample at a fixed step after the folding of 2, where
    it is read under `!`, `&&`,
    `||`, `->` or a quantifier, keeps a truth value of its own there. The
-   command fixes it to the value that makes the formula strongest
-   (`valid`) or weakest (the others). A verdict that then holds for every
-   choice is given at once: `T` for `valid`, `unsat` and `unrealizable`,
-   `F` for `sat` and `realizable`. For any other verdict the command asks
-   whether a choice changes the truth of the formula on some trace. If
-   none does, the verdict stands. Otherwise the refusal names the
-   reads that can change the answer. A run asks the same question
-   before playing the first step. For example,
+   command checks whether any choice of those values changes the truth
+   of the specification on even one trace. If it does, the command refuses
+   the specification and names the reads that matter. Otherwise all choices
+   agree and the verdict stands. `ltl` and `run` check the same condition
+   before showing a game or playing the first step.
+
+   For example, `realizable always i1[t-1]:sbf = 1` is refused. The
+   environment can break the rule, but on the trace where every input is
+   1 the choice at step 0 decides its truth. Write
+   `realizable always ([t < 1] || i1[t-1]:sbf = 1)` to start checking
+   at step 1. This gives `F` because the environment can choose `i1[0] = 0`.
+
    `(G o1[t]:bv[1] = 1) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))`
    plays 1 from step 0. The first rule already requires the consequent.
-   The decision `realizable always (([t >= 1] || i1[t] = 0) && (sometimes
-   o1[t-1] = 1))` is `F`: the environment picks `i1[0]`, whatever `o1[t-1]`
-   reads at step 0. `valid (always (o2[t] = 1 && o1[t-2] =
+   `realizable always (([t >= 1] || i1[t] = 0) && (sometimes
+   o1[t-1] = 1))` is `F`. Recurrence ignores any finite prefix, so the
+   missing comparison never matters, and the environment can choose
+   `i1[0] = 1`. `valid (always (o2[t] = 1 && o1[t-2] =
    o1[t-2])) -> (always o2[t] = 1)` is `T`: on every trace, whatever
    `o1[t-2] = o1[t-2]` reads at steps 0 and 1, either `o2` is 1 at every
    step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is

@@ -2142,3 +2142,60 @@ the_order_of_the_reads_in_a_definition_matters
 	right text \[t < 2\]
 	> p(x:sbf) := x = o2[t-2*]:sbf
 	> sat G (p(o1[t-1]:sbf))
+
+# Where i1 is 1 at every step, the comparison at step 0, which reads a step that is not there,
+# decides whether the rule holds: the text is refused, though the input could break the rule
+# anyway.
+rule_on_an_input_a_step_ago_without_a_guard_is_refused
+	right refused
+	right text step 0
+	> realizable always i1[t-1]:sbf = 1
+
+# Where o1 is 1 and i1 is 0 at every step, the same comparison decides.
+rule_on_an_output_a_step_ago_beside_an_input_is_refused
+	right refused
+	right text step 0
+	> realizable always (o1[t-1]:sbf = 1 && i1[t]:sbf = 0)
+
+# Where i1 is never 1, the comparison at step 0 decides whether the goal is met.
+goal_on_an_input_a_step_ago_without_a_guard_is_refused
+	right refused
+	right text step 0
+	> realizable sometimes i1[t-1]:sbf = 1
+
+# With the guard, or with the weak read, nothing depends on the step that is not there, and the
+# input breaks the rule.
+rule_on_an_input_a_step_ago_with_a_guard_is_answered
+	right text %[0-9]+: F.*%[0-9]+: F
+	> realizable always ([t < 1] || i1[t-1]:sbf = 1)
+	> realizable always i1[t-1*]:sbf = 1
+
+# The trace with only ones meets the suffix. Negating the question cannot
+# remove the dependence on the first comparison.
+lost_input_rule_is_open_for_sat
+	right refused
+	right text at step 0 is a read before step 0
+	> sat always i1[t-1]:sbf = 1
+
+lost_input_rule_is_open_for_unsat
+	right refused
+	right text at step 0 is a read before step 0
+	> unsat always i1[t-1]:sbf = 1
+
+lost_input_rule_is_open_for_unrealizable
+	right refused
+	right text at step 0 is a read before step 0
+	> unrealizable always i1[t-1]:sbf = 1
+
+# Give the comparison a name. On the trace with every input 1 the
+# first comparison still decides the rule.
+lost_input_rule_through_a_definition
+	right refused
+	right text at step 0 is a read before step 0
+	> previous() := i1[t-1]:sbf = 1
+	> realizable always (previous())
+
+# An input cannot be both 0 and 1 at step 0. No choice matters.
+lost_input_rule_also_false_on_every_trace
+	right F
+	> realizable always (i1[t-1]:sbf = 1 && i1[t]:sbf = 0 && i1[t]:sbf = 1)
