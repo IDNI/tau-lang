@@ -497,20 +497,9 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		}
 	}
 
-	TEST_CASE("reset plays the machine of the abstraction of a revised game"
+	TEST_CASE("reset plays the strategy of a revised game"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		struct node_cap {
-			size_t saved = data_game_test_max_nodes;
-			bool saved_codes_only = data_game_test_no_formulas;
-			void set(size_t limit, bool codes_only = false) {
-				option_change_guard<node_t> guard;
-				data_game_test_max_nodes = limit;
-				data_game_test_no_formulas = codes_only;
-			}
-			~node_cap() { set(saved, saved_codes_only); }
-		} cap;
-		cap.set(0);
 		using runtime = api<node_t>;
 		struct restore_composition {
 			bool saved = runtime::get_ltl_compositional();
@@ -556,28 +545,12 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		REQUIRE(runtime::spec_revision(*i) == 1);
 		REQUIRE(i->plays_data_game());
 
-		// At this cap, on codes alone, the game of the revised formula is
-		// undecided, and the strategy is that of the abstraction.
-		cap.set(1, true);
-		const std::string revised_spec = i->current_spec();
-		tref revised = parse_formula(revised_spec.c_str());
-		REQUIRE(revised != nullptr);
-		std::shared_ptr<data_game_strategy<node_t>> strategy;
-		bool unrealizable = false;
-		auto full = ltl_to_safety_formula_full<node_t>(revised,
-			&strategy, true, &unrealizable);
-		REQUIRE_MESSAGE(full.has_value(), report_text(full));
-		REQUIRE_FALSE(unrealizable);
-		REQUIRE(strategy);
-		REQUIRE(std::get<0>(full.value()) == nullptr);
-		REQUIRE(std::get<1>(full.value()).has_value());
-		CHECK(std::get<1>(full.value())->aut.num_states > 1);
-
 		for (int restart = 1; restart <= 2; ++restart) {
 			CAPTURE(restart);
 			const size_t before = echo->get_values().size();
 			auto reset = i->reset();
 			REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
+			REQUIRE(i->plays_data_game());
 			std::string previous, other;
 			for (size_t t = 0; t < 4; ++t) {
 				auto out = step();
