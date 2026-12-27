@@ -1670,7 +1670,6 @@ rule_that_reads_far_ahead_beside_another
 	> realizable G (o1[t+48]:bv[1] = o1[t]:bv[1] && (o1[t+24]:bv[1] & o1[t+48]:bv[1]) = 0) && G (o2[t]:bv[1] = i1[t]:bv[1])
 
 run_of_a_rule_that_reads_far_ahead_beside_another
-	open
 	flags --time-limit 5
 	right o2 1 0 1
 	input i1 1 0 1

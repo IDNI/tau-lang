@@ -1779,7 +1779,6 @@ function_applied_to_the_functions_0_and_1_typed_as_printed
 # At step 0 the argument reads before the trace, so the formula is refused. A
 # text without that read is answered.
 read_before_step_0_in_the_argument_of_the_function_1_stays_in_the_text
-	open
 	right text %1: [^\n]*o1\[t-1\]
 	> G ((o1[t-1]:sbf):gh(1:sbf) = 1:sbf)
 
