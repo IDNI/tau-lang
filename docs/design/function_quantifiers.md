@@ -467,7 +467,8 @@ function nothing is written twice, and they leave one by one.
 
 - `tests/unit/test_second_order.cpp`, `test_second_order_horn.cpp`,
   `test_so_cegar.cpp`: each rule and the solver against a brute-force oracle over
-  algebras with one to a few atoms (`tests/unit/second_order_oracle.h`).
+  algebras with one to a few atoms, and over one without atoms, where it tries every
+  way in which a value cuts the parts made so far (`tests/unit/second_order_oracle.h`).
 - `tests/second_order_oracle/`: a second oracle, written apart from the code in
   Python, that generates the `test_repl-second_order_independent_*` cases.
 - `test_repl-second_order.cmake`, `tests/repl/regressions/functions.txt` and

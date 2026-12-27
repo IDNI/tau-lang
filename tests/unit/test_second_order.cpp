@@ -2696,28 +2696,6 @@ TEST_SUITE("second order") {
 			CHECK(truths * 10 < compared * 9);
 		}
 	}
-	TEST_CASE("closed sentences at points, over an atomless algebra") {
-		// against the elimination of all quantifiers
-		size_t compared = 0, truths = 0;
-		for (size_t i = 0; i < 1000 * rounds(); ++i) {
-			mask_constants c(2, false, true);
-			ir g(c);
-			generator r(g, c.full, 1241 + static_cast<uint32_t>(i) * 7919u);
-			const fid phi = closed(g, r, any_formula(g, r, 2));
-			const fid x = without_elements(g, eliminator(g).eliminate_all(phi));
-			const auto got = decided_at_points(g, phi);
-			if (!got || (x != g.T() && x != g.F())) continue;
-			++compared;
-			truths += *got;
-			INFO("case ", i, ": ", g.str(phi));
-			CHECK(*got == (x == g.T()));
-		}
-		std::cout << "at points, atomless: compared " << compared
-			<< ", true " << truths << "\n";
-		CHECK(compared > 200 * rounds());
-		CHECK(truths * 10 > compared);
-		CHECK(truths * 10 < compared * 9);
-	}
 	TEST_CASE("closed sentences at points: known answers") {
 		for (const bool no_atoms : { false, true }) {
 			mask_constants c(2, false, no_atoms);
@@ -2853,28 +2831,63 @@ TEST_SUITE("second order") {
 			CHECK(open * 10 > compared);
 		}
 	}
-	TEST_CASE("formulas with free elements at points, over an atomless algebra") {
-		// against the elimination of all quantifiers
-		size_t compared = 0, open = 0;
-		for (size_t i = 0; i < 1000 * rounds(); ++i) {
-			mask_constants c(2, false, true);
+	TEST_CASE("the judge of an algebra without atoms") {
+		for (const bool cuts : { false, true }) {
+			mask_constants c(2, false, cuts);
 			ir g(c);
-			generator r(g, c.full, 1243 + static_cast<uint32_t>(i) * 7919u);
-			const fid phi = with_free_elements(g, r, 2);
-			const auto got = pointwise(g, enumerated(g)).eliminate(phi);
-			if (!got) continue;
-			const fid x = without_elements(g, eliminator(g)
-				.eliminate_all(same_everywhere(g, phi, *got)));
-			if (x != g.T() && x != g.F()) continue;
-			++compared;
-			open += *got != g.T() && *got != g.F();
-			INFO("case ", i, ": ", g.str(phi), " into ", g.str(*got));
-			CHECK(x == g.T());
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1, true);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const tid tx = g.var(x), ty = g.var(y), k = g.cst(1);
+			const auto in_two = [&](tid a, tid b) { return g.conj(
+				g.ne0(g.conj(a, b)), g.ne0(g.conj(a, g.neg(b)))); };
+			const auto is = [&](fid phi, bool right) {
+				INFO(g.str(phi), cuts ? ", atomless" : "");
+				oracle o(g, 2, 1000000, cuts);
+				CHECK(o.eval(phi) == right);
+				CHECK_FALSE(o.gave_up);
+			};
+			// k is an atom, or cut in two as every element but 0
+			is(g.ex({ x }, in_two(k, tx)), cuts);
+			is(g.all({ x }, g.disj(g.eq0(tx), g.ex({ y }, in_two(tx, ty)))), cuts);
+			is(g.ex({ f }, in_two(k, g.app(f, { k }))), cuts);
+			// a coefficient 0 or 1 cuts nothing
+			is(g.ex({ h }, in_two(k, g.app(h, { k }))), false);
+			// a constant stays the same one when its parts are cut
+			is(g.all({ x }, g.disj(g.ne0(g.xr(tx, k)), g.eq0(g.conj(tx, g.neg(k))))), true);
+			is(g.ex({ x }, g.conj(in_two(g.one(), tx), g.eq(tx, k))), true);
 		}
-		std::cout << "free elements at points, atomless: compared " << compared
-			<< ", neither T nor F " << open << "\n";
-		CHECK(compared > 200 * rounds());
-		CHECK(open * 10 > compared);
+	}
+	TEST_CASE("formulas over an algebra without atoms: at points, and by all rules") {
+		for (const bool open : { false, true }) {
+			size_t by_points = 0, by_rules = 0, truths = 0, neither = 0;
+			for (size_t i = 0; i < 1000 * rounds(); ++i) {
+				mask_constants c(2, false, true);
+				ir g(c);
+				generator r(g, c.full, (open ? 1243 : 1241) + static_cast<uint32_t>(i) * 7919u);
+				const fid phi = open ? with_free_elements(g, r, 2)
+					: closed(g, r, any_formula(g, r, 2));
+				const auto judged = [&](fid out, size_t& compared) {
+					oracle o(g, 2, 500000, true);
+					const bool same = o.eval(same_everywhere(g, phi, out));
+					if (o.gave_up) return false;
+					++compared;
+					CHECK_MESSAGE(same, "case ", i, ": ", g.str(phi), " into ", g.str(out));
+					return true;
+				};
+				judged(eliminator(g).eliminate_all(phi), by_rules);
+				const auto out = pointwise(g, enumerated(g)).eliminate(phi);
+				if (!out || !judged(*out, by_points)) continue;
+				truths += *out == g.T();
+				neither += *out != g.T() && *out != g.F();
+			}
+			std::cout << (open ? "free elements" : "closed") << ", atomless: compared by points "
+				<< by_points << ", by all rules " << by_rules << ", true " << truths
+				<< ", neither T nor F " << neither << "\n";
+			CHECK(by_points > 200 * rounds());
+			CHECK(by_rules > 200 * rounds());
+			CHECK((open ? neither : truths) * 10 > by_points);
+			CHECK(truths * 10 < by_points * 9);
+		}
 	}
 	TEST_CASE("formulas with free elements at points: known answers") {
 		for (const bool no_atoms : { false, true }) {

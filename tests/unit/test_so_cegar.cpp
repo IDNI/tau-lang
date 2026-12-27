@@ -10,8 +10,9 @@
 // terms with constants and nested applications. The oracle evaluates the IR
 // by enumerating every value of every bound variable (a function by its
 // minterm coefficients, f(t) = U_a f(a) t^a). Also: answers under small
-// budgets are never wrong, what the method does not read gives nullopt, and
-// sentences whose truth is known.
+// budgets are never wrong, what the method does not read gives nullopt,
+// sentences whose truth is known, and sentences decided at points
+// (second_order/so_pointwise.h), where the solver judges one bit.
 //
 // Standalone, without the Tau build:
 //   g++ -std=c++23 -O2 -DSO_CEGAR_STANDALONE -I<dir of doctest.h> -Isrc
@@ -35,6 +36,8 @@
 #include <vector>
 
 #include "second_order/so_cegar.h"
+#include "second_order/so_pointwise.h"
+#include "second_order_oracle.h"
 
 namespace so = idni::tau_lang::second_order;
 
@@ -343,6 +346,37 @@ TEST_CASE("agrees with brute force over B = 2^3") {
 		<< t.disagreements << " disagreements, " << t.undecided << " undecided");
 	CHECK(t.disagreements == 0);
 	CHECK(t.undecided == 0);
+}
+
+TEST_CASE("sentences at points, over two atoms and over an algebra without any") {
+	const std::vector<std::pair<unsigned, bool>> algebras{ { 2, false }, { 1, true }, { 2, true } };
+	for (const auto& [W, no_atoms] : algebras) {
+		size_t compared = 0, truths = 0;
+		for (uint32_t i = 0; i < 400; ++i) {
+			so::test::mask_constants C(W, false, no_atoms);
+			so::ir I(C);
+			so::test::generator r(I, C.full, 1249 + i * 7919u);
+			const so::vid f = r.function(1), h = r.function(1), x = r.element();
+			so::fid phi = r.formula({ x }, { f, h }, 2, 2);
+			for (so::vid v : { x, f, h })
+				phi = r.chance(50) ? I.ex({ v }, phi) : I.all({ v }, phi);
+			uint64_t left = ample;
+			const auto got = so::pointwise(I, [&](so::fid p) {
+				return so::cegar_decide(I, {}, p, left, { .width = 1 }); }).eliminate(phi);
+			so::test::oracle O(I, W, 500000, no_atoms);
+			const bool truth = O.eval(phi);
+			if (!got || O.gave_up) continue;
+			++compared;
+			truths += truth;
+			CHECK_MESSAGE(*got == (truth ? I.T() : I.F()), "W = ", W,
+				no_atoms ? ", no atoms: " : ": ", I.str(phi));
+		}
+		MESSAGE("at points, W = " << W << (no_atoms ? ", no atoms: " : ": ")
+			<< compared << " sentences (" << truths << " true)");
+		CHECK(compared > 200);
+		CHECK(truths * 10 > compared);
+		CHECK(truths * 10 < compared * 9);
+	}
 }
 
 TEST_CASE("a small budget gives nullopt, never a wrong answer") {

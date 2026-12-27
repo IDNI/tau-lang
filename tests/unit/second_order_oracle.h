@@ -5,6 +5,7 @@
  * @brief The brute-force oracle of the second-order tests: B = 2^W with
  * elements as bitmasks, formulas of src/second_order/so_ir.h evaluated by
  * enumeration, function variables included (all their coefficient vectors).
+ * An algebra without atoms has a judge of the same kind: see oracle::cuts.
  *
  * It shares nothing with the method under test but the IR itself.
  */
@@ -28,7 +29,8 @@ struct mask_constants : constants {
 	unsigned w;
 	uint32_t full;
 	bool coy;
-	bool no_atoms; // claims to have none: for sentences that cannot tell
+	bool no_atoms; // claims to have none: for sentences that cannot tell,
+		// or that an oracle with `cuts` judges
 	cid zero() override { return 0; }
 	cid one() override { return full; }
 	cid meet(cid a, cid b) override { return a & b; }
@@ -80,11 +82,19 @@ struct mask_constants : constants {
 
 /// Evaluates formulas; a value is an element or a coefficient vector.
 struct oracle {
-	oracle(ir& g, unsigned w, size_t limit = 200000000)
-		: g(g), full((1u << w) - 1), limit(limit) {}
+	oracle(ir& g, unsigned w, size_t limit = 200000000, bool cuts = false)
+		: g(g), full((1u << w) - 1), limit(limit), cuts(cuts)
+	{
+		for (unsigned j = 0; j < w; ++j) part_of.push_back(j);
+	}
 	ir& g;
 	uint32_t full;
 	size_t limit, steps = 0;
+	/// B has no atoms. A bit is then a part of 1 that is not 0, and a value holds the
+	/// part, misses it, or cuts it in two. Which of the parts that variables and
+	/// constants make are 0 is all that a formula can tell, so these are all values.
+	bool cuts;
+	std::vector<unsigned> part_of; ///< for each bit, the one of a constant it lies in
 	bool gave_up = false;
 	/// Of the opaque leaves, by number. A leaf that holds variables has this
 	/// value plus x + 1 for each variable x in it.
@@ -99,7 +109,11 @@ struct oracle {
 		case tk::zero: return 0;
 		case tk::one: return full;
 		case tk::var: return env[n.a][0];
-		case tk::cst: return n.a & full;
+		case tk::cst: {
+			uint32_t r = 0;
+			for (size_t p = 0; p < part_of.size(); ++p) r |= ((n.a >> part_of[p]) & 1) << p;
+			return r;
+		}
 		case tk::neg: return full ^ term(n.ch[0]);
 		case tk::conj: return term(n.ch[0]) & term(n.ch[1]);
 		case tk::disj: return term(n.ch[0]) | term(n.ch[1]);
@@ -176,6 +190,11 @@ private:
 	template <typename Fn>
 	bool try_values(vid v, Fn&& fn) {
 		const var_info info = g.vars[v];
+		if (cuts) {
+			if (info.letters) return gave_up = true, false;
+			env[v].assign(size_t(1) << info.arity, 0);
+			return try_cuts(v, 0, 0, part_of.size(), fn);
+		}
 		if (!info.fn) {
 			for (uint32_t x = 0; x <= full; ++x) {
 				env[v].assign(1, x);
@@ -212,6 +231,37 @@ private:
 			}
 			if (i == n) return false;
 		}
+	}
+	/// The coefficients of v from the i-th on, whose first p bits of @p parts are set.
+	template <typename Fn>
+	bool try_cuts(vid v, size_t i, size_t p, size_t parts, Fn& fn) {
+		if (gave_up) return false;
+		if (i == env[v].size()) return fn();
+		if (p == parts) return try_cuts(v, i + 1, 0, part_of.size(), fn);
+		if (g.vars[v].bool_coeffs) {
+			for (uint32_t x : { 0u, full }) {
+				env[v][i] = x;
+				if (try_cuts(v, i, parts, parts, fn)) return true;
+			}
+			return false;
+		}
+		const uint32_t bit = 1u << p;
+		env[v][i] &= ~bit;
+		if (try_cuts(v, i, p + 1, parts, fn)) return true;
+		env[v][i] |= bit;
+		if (try_cuts(v, i, p + 1, parts, fn)) return true;
+		// the part that the value misses is a new last bit, equal to p elsewhere
+		const size_t q = part_of.size();
+		if (q == 32) return gave_up = true, false;
+		for (auto& c : env) for (uint32_t& x : c) x |= ((x >> p) & 1) << q;
+		env[v][i] &= ~(1u << q);
+		part_of.push_back(part_of[p]);
+		full |= 1u << q;
+		const bool found = try_cuts(v, i, p + 1, parts, fn);
+		full &= ~(1u << q);
+		part_of.pop_back();
+		for (auto& c : env) for (uint32_t& x : c) x &= full;
+		return found;
 	}
 	bool search(const std::vector<vid>& vs, const std::vector<std::vector<fid>>& at,
 		size_t i, bool inner)
