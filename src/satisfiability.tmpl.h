@@ -288,7 +288,7 @@ static bool comparison_spans_steps(tref fm) {
 	}) != nullptr;
 }
 
-// Whether the event body @p fm admits a one-step witness: no
+// Whether the alternative @p fm of an event admits a one-step witness: no
 // other temporal operator, no reference, no arithmetic or shift operator, no
 // cast, min or max, no quantifier, no capture and no uninterpreted constant;
 // each formula node is a connective, an equation, a disequation, a time
@@ -342,10 +342,11 @@ std::optional<bool> events_at_one_step(tref fm) {
 	using tau = tree<node>;
 	if (!comparison_spans_steps<node>(fm)) return std::nullopt;
 	// Whether one step does not show that the outputs meet @p f on their own:
-	// it reads an input, a constant, a starred step or one before step 0. The
-	// other alternatives of an event are enough where they can be met.
+	// it is not plain (far_plain_body), or reads an input, a constant, a
+	// starred step or one before step 0. The other alternatives of an event
+	// are enough where they can be met.
 	auto needs_more = [](tref f) {
-		return tau::get(f).find_top([](tref n) {
+		return !far_plain_body<node>(f) || tau::get(f).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is_input_variable() || t.is_ba_constant()
 				|| (is_child<node, tau::io_var>(n) && (is_weak_read<node>(n)
@@ -358,16 +359,12 @@ std::optional<bool> events_at_one_step(tref fm) {
 	for (tref event : get_cnf_wff_clauses<node>(fm)) {
 		if (!tau::get(event).child_is(tau::wff_sometimes))
 			return std::nullopt;
-		tref body = tau::trim2(event);
+		const tref body = tau::trim2(event);
 		if (constant_input_prevents<node>(body)) return false;
-		if (!far_plain_body<node>(body)) return std::nullopt;
-		if (needs_more(body)) {
-			trefs own = get_dnf_wff_clauses<node>(body);
-			std::erase_if(own, needs_more);
-			if (own.empty()) return std::nullopt;
-			body = tau::build_wff_or(own);
-		}
-		bodies.push_back(body);
+		trefs own = get_dnf_wff_clauses<node>(body);
+		std::erase_if(own, needs_more);
+		if (own.empty()) return std::nullopt;
+		bodies.push_back(tau::build_wff_or(own));
 	}
 	const tref all = tau::build_wff_and(bodies);
 	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
