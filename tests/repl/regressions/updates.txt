@@ -6071,8 +6071,9 @@ a_starred_read_far_back_in_an_update
 	> F
 	> F
 
-# i5 is first read at step 2. Its value at step 1 can be any, 1 among them, so o4 is 1 at
-# step 2. The goals on o3 do not change that. Later o4 is 1 only where i5 was 1 a step before.
+# i5 is first read at step 2. It has no value at step 1, and what is missing decides nothing:
+# o4 has to be right for each value it could have had, 1 among them, so o4 is 1 at step 2.
+# Later o4 is 1 only where i5 was 1 a step before. The goals on o3 do not change that.
 an_input_not_read_before_an_update_with_goals
 	right o4 x x 1 0 1 0
 	> i0 : tau := in console
@@ -6083,6 +6084,95 @@ an_input_not_read_before_an_update_with_goals
 	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
 	> F
 	> G (i5[t-1]:bv[1] = 1 -> o4[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 0)
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+an_input_not_read_before_an_update_without_goals
+	right o4 x x 1 0 1 0
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 -> o4[t]:bv[1] = 1)
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+# No single value of o4 at step 2 is right for both values that i5 could have had at step 1.
+an_update_that_asks_for_the_value_of_an_input_not_read_with_goals
+	right text no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 0)
+	> F
+	> F
+
+an_update_that_asks_for_the_value_of_an_input_not_read_without_goals
+	right text no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1)
+	> F
+	> F
+
+# Here i5 was read at step 1 and was 1. The update is asked for this value only.
+an_input_read_before_an_update_with_goals
+	right o4 x x 1 0 1 0
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> 0
+	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 0)
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
+an_input_read_before_an_update_without_goals
+	right o4 x x 1 0 1 0
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> 0
+	> G (i5[t-1]:bv[1] = 1 <-> o4[t]:bv[1] = 1)
+	> 1
 	> F
 	> 0
 	> F
