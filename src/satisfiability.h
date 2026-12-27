@@ -323,41 +323,6 @@ result<bool> is_tau_impl(tref f1, tref f2);
 template <NodeType node>
 result<bool> are_tau_equivalent(tref f1, tref f2);
 
-/**
- * @brief Check whether two formulas are equal at every step of every trace.
- *
- * Asked is whether at some step of some trace, for some values of the free
- * variables, one holds and the other does not: `sometimes !(f1 <-> f2)`, with
- * each free variable as an uninterpreted constant, which has one value for the
- * whole trace, and every input stream read as an output. So two formulas that
- * are equal here can replace each other below any operator. A read before step 0
- * has any value, the same at every step that reads it; two formulas that are equal
- * when each comparison with such a read is false there, or each is true, and not
- * for all values, are left undecided. are_tau_equivalent
- * compares closed formulas at step 0 only, and are_nso_equivalent reads
- * neither time constraints nor temporal operators as what they say.
- *
- * It is a question of its own, decided as every other is (is_tau_formula_sat):
- * only the limits of the command end it early.
- * @tparam node Tree node type.
- * @param f1 First formula, without calls.
- * @param f2 Second formula, without calls.
- * @return `true` if the two are equal at every step, `false` if they differ
- * somewhere; an error when that is not decided.
- *
- * @par Example
- * @code{.cpp}
- * // equal on a trace that never changes, and not in general:
- * tref f1 = get_nso_rr<node_t>(tau::get("o1[t] = x.")).value().main->get();
- * tref f2 = get_nso_rr<node_t>(tau::get("(o2[t] = 0) U (o1[t] = x)."))
- *	.value().main->get();
- * bool result = are_equal_at_every_step<node_t>(f1, f2).value();
- * // CHECK(result == false);
- * @endcode
- */
-template <NodeType node>
-result<bool> are_equal_at_every_step(tref f1, tref f2);
-
 // Support-component factoring (defined in boolean_algebras/tau/tau_ba.tmpl.h,
 // same translation unit): factored_tau_realizable and factored_tau_valid let
 // simp_tau_unsat_valid below decide its validity and per-path
