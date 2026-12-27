@@ -421,9 +421,9 @@ kept as a constant, so that a later step cannot change its mind. Every operand h
 from the first step of the update, however far back it reads. The choice
 falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. Where every operand is a rule, the rule of
-the revision makes it, as above. The choice is made from the game of
-the revision with the values already played. A loss for one choice of bits leaves
-the others to try for the same candidate. (The clauses of an `||` are tried in
+the revision makes it, as above. The choice is made once, among
+the values that the game of the revision is won for from the values already played, so
+the game is not lost with it. (The clauses of an `||` are tried in
 the order written.) After that the running specification is a disjunction, one part of
 which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
