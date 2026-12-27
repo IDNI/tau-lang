@@ -1173,9 +1173,8 @@ private:
 	// --- opening ------------------------------------------------------------------------------
 
 	/// The next variable to open: one bound inside phi that sits in an
-	/// argument of F. First one that leaves no such variable behind, then the
-	/// fewest applications doubled, then the fewest neighbours in arguments,
-	/// then the oldest.
+	/// argument of F, with the fewest applications doubled, then the fewest
+	/// neighbours in arguments, then the oldest.
 	std::optional<vid> choose(const vidset& F, fid phi) {
 		const vidset bound = op.bound_in(phi);
 		struct score { size_t apps = 0; vidset near_by{}; };
