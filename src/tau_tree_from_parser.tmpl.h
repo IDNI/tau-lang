@@ -854,11 +854,12 @@ std::vector<definition_by_sig> definitions_by_sig(tref root) {
 }
 
 // The name that the argument @p a is, or nullptr for a larger term, a constant and a
-// stream.
+// stream. Of an index it is the letter, of `n-1` too, and nullptr for a number.
 template <NodeType node>
 const std::string* name_of_argument(tref a) {
 	using tau = tree<node>;
-	while (is<node, tau::bf>(a)) a = tau::get(a).first();
+	while (is<node, tau::bf>(a) || is<node, tau::offset>(a) || is<node, tau::shift>(a))
+		a = tau::get(a).first();
 	const auto& v = tau::get(a);
 	return v.is(tau::variable) && v.child_is(tau::var_name)
 		? &v[0].get_string() : nullptr;
@@ -966,26 +967,46 @@ tref call_of_the_time(tref root) {
 }
 
 // A call in @p root, or in a definition it reaches, that gives something else than a
-// name to a parameter in the brackets of a read or a time constraint, `off(0)` for
-// `off(n) := o1[n] = 0`, or nullptr. The brackets hold the time, whatever its name
-// is: a value would be lost there.
+// name to a parameter or an index in the brackets of a read or a time constraint,
+// `off(0)` for `off(n) := o1[n] = 0` or `off[2](x)` for `off[n](x) := o1[n] = x`, or
+// nullptr. The brackets hold the time, whatever its name is: a value would be lost
+// there.
 template <NodeType node>
 tref call_with_a_value_for_the_time(tref root) {
 	using tau = tree<node>;
 	using second_order::call_arguments;
 	auto name_of = [](tref a) { return name_of_argument<node>(a); };
+	auto indexes = [](tref n) -> tref {
+		for (tref c : tau::get(n).children())
+			if (is<node, tau::offsets>(c)) return c;
+		return nullptr;
+	};
+	// the arguments of a call and behind them its indexes: a fixed point has none
+	auto given = [&](tref n) {
+		trefs all = call_arguments<node>(n);
+		if (const tref at = indexes(n)) for (tref c : tau::get(at).children())
+			all.push_back(c);
+		return all;
+	};
 	auto gives_value = [&](tref n) {
-		return is<node, tau::ref>(n) && !std::ranges::all_of(
-			call_arguments<node>(n), name_of);
+		return is<node, tau::ref>(n) && !std::ranges::all_of(given(n), name_of);
 	};
 	if (!root) return nullptr;
 	const auto defs = definitions_by_sig<node>(root);
 	std::set<std::pair<size_t, size_t>> asked; // definition and place
 	std::function<bool(tref, size_t)> is_time = [&](tref call, size_t i) {
 		const rr_sig sig = find_called(defs, get_rr_sig<node>(call));
+		// the rule at the very index of the call goes before one with a letter
+		const tref at = indexes(call);
+		auto at_index = [&](const definition_by_sig& d) {
+			return d.sig == sig && at
+				&& tau::subtree_equals(indexes(d.head), at);
+		};
+		const bool exact = std::ranges::any_of(defs, at_index);
 		for (size_t d = 0; d < defs.size(); ++d) {
-			if (defs[d].sig != sig || !asked.emplace(d, i).second) continue;
-			const auto name = name_of(call_arguments<node>(defs[d].head)[i]);
+			if (defs[d].sig != sig || (exact && !at_index(defs[d]))
+				|| !asked.emplace(d, i).second) continue;
+			const auto name = name_of(given(defs[d].head)[i]);
 			if (!name) continue;
 			auto named = [name](tref n) {
 				return is_variable_named<node>(n, *name); };
@@ -996,7 +1017,7 @@ tref call_with_a_value_for_the_time(tref root) {
 					: t.is(tau::io_var) && t.find_top(named);
 			})) return true;
 			for (tref u : body.select_all(is<node, tau::ref>)) {
-				const trefs args = call_arguments<node>(u);
+				const trefs args = given(u);
 				for (size_t j = 0; j < args.size(); ++j)
 					if (const auto a = name_of(args[j]);
 						a && *a == *name && is_time(u, j)) return true;
@@ -1008,7 +1029,7 @@ tref call_with_a_value_for_the_time(tref root) {
 	for (const auto& d : defs)
 		for (tref c : tau::get(d.body).select_all(gives_value)) calls.push_back(c);
 	for (tref c : calls) {
-		const trefs args = call_arguments<node>(c);
+		const trefs args = given(c);
 		for (size_t i = 0; i < args.size(); ++i)
 			if (!name_of(args[i]) && is_time(c, i)) return c;
 	}

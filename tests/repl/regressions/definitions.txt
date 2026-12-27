@@ -1528,6 +1528,40 @@ value_is_no_argument_for_a_time_in_a_time_constraint
 	> late(n) := [n >= 3]
 	> n late(0)
 
+# The index 2 was lost as the 0 above was.
+number_is_no_index_for_a_time_in_the_brackets_of_a_read
+	right refused
+	right text is the time, and takes no value
+	> at[n](x) := o1[n]:sbf = x
+	> n at[2](0)
+
+number_is_no_index_for_a_time_that_a_recurrence_hands_on
+	right refused
+	right text is the time, and takes no value
+	> at[n](x) := o1[n]:sbf = x
+	> by[n](x:sbf) := at[n](x)
+	> n by[2](0)
+
+# p comes before the recurrence that it calls, so the call of p has to tell.
+number_is_no_index_for_a_time_inside_a_definition
+	right refused
+	right text is the time, and takes no value
+	> p(x:sbf) := at[2](x)
+	> at[n](x) := o1[n]:sbf = x
+	> n p(0)
+
+# The rule at the index 0 has no letter, so nothing is lost.
+number_is_the_index_of_a_rule_beside_one_that_reads_with_its_letter
+	right T
+	> at[0](x:sbf) := o1[0]:sbf = x
+	> at[n](x:sbf) := at[n-1](x) && o1[n]:sbf = x
+	> valid at[0](0) <-> o1[0]:sbf = 0
+
+number_is_the_index_of_a_rule_that_reads_at_the_time
+	right T
+	> at[n](x:sbf) := o1[t]:sbf = x
+	> valid (always at[2](0)) <-> (always o1[t]:sbf = 0)
+
 value_is_an_argument_beside_the_time_in_the_brackets_of_a_read
 	right T
 	> eq(n, x:sbf) := o1[n]:sbf = x
