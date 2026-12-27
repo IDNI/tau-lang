@@ -224,38 +224,6 @@ template <NodeType node>
 result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	using tau = tree<node>;
 	result<bool> r;
-	// A retained quantifier can make elimination distribute a growing
-	// formula at every earlier time. Try the whole finite game once if
-	// the arithmetic solver owns it. Only fixed stream positions may
-	// remain free here. Wrap from last to first, outputs before inputs
-	// at each step, so the output sees this input and no later one.
-	if constexpr (pack_has_arithmetic_theory_v<node>) {
-		if (std::ranges::any_of(steps, [](tref step) {
-			return tau::get(step).find_top(is_quantifier<node>) != nullptr;
-		})) {
-			check_limits();
-			tref q = tau::build_wff_and(steps);
-			if (pack_can_solve<node>(q)
-				&& !pack_has_preprocessing_residue<node>(q)) {
-				trefs vars = get_free_vars<node>(q);
-				if (std::ranges::all_of(vars, [](tref v) {
-					return tau::get(v).child_is(tau::io_var)
-						&& is_io_initial<node>(v);
-				})) {
-					std::sort(vars.begin(), vars.end(), constant_io_comp<node>);
-					for (auto it = vars.rbegin(); it != vars.rend(); ++it)
-						q = tau::get(*it)[0].is_input_variable()
-							? tau::build_wff_all(*it, q, false)
-							: tau::build_wff_ex(*it, q, false);
-					if (auto sat = pack_sat_status<node>(q))
-						return r.with_value(*sat);
-					if (!time_budget_exhausted().empty())
-						return r.with_error(code::solver_error,
-							"the run question went unanswered");
-				}
-			}
-		}
-	}
 	std::map<int_t, trefs> by_time;
 	tref fm = tau::_T();
 	// Every variable at a time point must be quantified, including
