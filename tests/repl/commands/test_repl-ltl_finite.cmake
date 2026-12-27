@@ -11,9 +11,9 @@ include(tau_repl_pack)
 # direct fixpoint route and by the LTL pipeline.
 function(finite_verdict name cmd regex)
 	add_repl_test(ltl_finite-${name}-finite "${cmd}" "${regex}"
-		ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+		${ARGN} ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 	add_repl_test(ltl_finite-${name}-finite-ltlsynt "${cmd}" "${regex}"
-		ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off
+		${ARGN} ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off
 		REQUIRES ltlsynt bv)
 endfunction()
 
@@ -274,6 +274,17 @@ finite_in_order(nested_constant_then_stream "sat ${_nested} = 0" T
 # negation. `_p` and `_q` stand for a comparison, its read plain or starred.
 # lookback_on_trace(<name> <trace> <formula> <T|F>)
 function(lookback_on_trace name trace formula holds)
+	if(holds STREQUAL "ambiguous")
+		foreach(_neg "" "_negated")
+			set(_sign "")
+			if(_neg)
+				set(_sign "!")
+			endif()
+			finite_verdict(${name}${_neg} "sat (${trace}) && ${_sign}(${formula})"
+				"two orders give T and F" FAIL_REGEX "%[0-9]+: [TF]")
+		endforeach()
+		return()
+	endif()
 	if(holds STREQUAL "T")
 		set(_not F)
 	else()
@@ -316,13 +327,13 @@ lookback_on_trace(before_step_0_sometimes_two_steps "${_two_steps}" "F(${_p})" T
 lookback_on_trace(before_step_0_historically_two_steps "${_two_steps}" "F(historically ${_p})" F)
 lookback_on_trace(before_step_0_two_back "${_two_steps}" "F(o1[t-2]:bv[1] = 1)" F)
 lookback_on_trace(before_step_0_two_back_starred "${_two_steps}" "G(o1[t-2*]:bv[1] = 1)" T)
-# several reads in one comparison: the plain ones first
+# At step 0 neither read exists. At step 1 the plain read exists.
 lookback_on_trace(before_step_0_plain_and_starred "${_two_steps}"
-	"F([t = 0] && o1[t-1]:bv[1] = o1[t-2*]:bv[1])" F)
+	"F([t = 0] && o1[t-1]:bv[1] = o1[t-2*]:bv[1])" ambiguous)
 lookback_on_trace(before_step_0_starred_deeper "${_two_steps}"
 	"F([t = 1] && o1[t-1]:bv[1] = o1[t-2*]:bv[1])" T)
 lookback_on_trace(before_step_0_and_past_the_end "${_one_step}"
-	"F(o1[t-1*]:bv[1] = o1[t+1]:bv[1])" F)
+	"F(o1[t-1*]:bv[1] = o1[t+1]:bv[1])" ambiguous)
 lookback_on_trace(before_step_0_and_past_the_end_starred "${_one_step}"
 	"F(o1[t-1*]:bv[1] = o1[t+1*]:bv[1])" T)
 # a value of the data under a quantifier, and an argument of a definition

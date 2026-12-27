@@ -155,8 +155,7 @@ same tree as the head of p, and equal trees are one node (`top_formulas`).
 
 ### Finite traces
 
-Under `ltl-semantics finite` a read says itself whether the step it reads exists, and
-nothing is refused:
+Under `ltl-semantics finite` a single read says itself whether its step exists.
 
 ```
 o1[t-1] = 1     there is a step t-1, and o1 is 1 there       [t >= 1] && o1[t-1] = 1
@@ -169,6 +168,15 @@ So a shifted read is a bounded quantifier over the steps that exist, `ex s (s = 
 negation. A read past the end has the same rule, so the two ends of a trace are alike.
 Every statement is asked from step 0 on, and of a formula and its negation exactly one
 holds on each trace.
+
+In one comparison a plain read and a starred read quantify in different
+ways. Let E and W say that the plain and the starred steps exist. The two
+orders `E && (W -> A)` and `W -> (E && A)` differ exactly where both
+steps are missing. `guard_reads_outside_trace` asks whether the two whole
+formulas are equivalent on every trace. The other mixed comparisons keep
+the same order on both sides, selected by a fresh bit at step 0. No bit
+reaches the decision or a run. Two back references on infinite traces can
+also disagree at the beginning. An update checks its own played history.
 
 - *Start a clause at its lookback* does not keep that: on a trace that ends before the
   start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a

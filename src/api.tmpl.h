@@ -3495,6 +3495,24 @@ result<bool> free_variable_refusal(tref normalized) {
 	return r.with_value(true);
 }
 
+// Only validity ranges over the same inputs, outputs and trace length
+// for both orders. The question has no strategy or declarations of its own.
+template <NodeType node>
+result<bool> read_orders_agree(tref a, tref b) {
+	using tau = tree<node>;
+	result<bool> r;
+	const text_of_its_own_scope text;
+	const inner_question_scope quiet;
+	definitions_scope<node> session;
+	tref same = tau::build_wff_equiv(a, b);
+	if (tau::get(same).find_top(pack_lowers<node>)) {
+		TAU_TRY(same, pack_lower_readings<node>(same));
+	}
+	use_hooks_guard<node> hooks_on(true);
+	TAU_TRY(bool holds, api<node>::valid(same));
+	return r.with_value(holds);
+}
+
 // A comparison that still needs a sample before step zero has one mark
 // per occurrence and step. Keep its two bounds until the whole formula
 // has been read. No mark may reach a strategy or its stream declarations.

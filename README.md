@@ -1384,8 +1384,9 @@ too, and for a formula and its negation: on every trace exactly one of them
 holds. So `sat always o1[t-1] = 1` is `F`, as no trace has a step before step 0.
 Write `always ([t > 0] -> o1[t-1] = 1)` or `always o1[t-1*] = 1` for what is meant
 from step 1 on. A warning names each plain read that is asked at a step where it
-has no value and decides the answer there. Where one comparison reads several
-steps outside the trace, its plain reads decide before its starred ones, and
+has no value and decides the answer there. A plain read and a starred read
+in one comparison can disagree about a missing step. Write their order
+[explicitly](#reads-before-step-0-and-the-explicit-command) when it matters.
 `a <= b <= c` is the conjunction of its two comparisons. The command
 [`explicit`](#reads-before-step-0-and-the-explicit-command) prints a formula with
 these time constraints written out.
@@ -5463,8 +5464,9 @@ true at the steps `t < k`, where the step it reads does not exist:
 `G(o1[t] = o1[t-1*])` is `G([t < 1] || o1[t] = o1[t-1])`, so `o1[0]` is free
 and `o1` keeps its value from there on. With the plain read `o1[t-1]` the
 statement depends on a missing sample at step 0, and is refused (see
-[Lookback initialization](#lookback-initialization)). A plain read of a
-missing step decides the comparison whatever its starred reads give. `!=` is the
+[Lookback initialization](#lookback-initialization)). When both kinds of
+read lack a step, [their order can matter](#reads-before-step-0-and-the-explicit-command).
+`!=` is the
 negation of `=`, so `o1[t] != o1[t-1*]` is false at step 0, as `!(o1[t] = o1[t-1*])`
 is, and `G(o1[t] != o1[t-1*])` is `F`; on a type with an order so are `<=` and
 `>=`, the negations of `>` and `<`. An interval is its two comparisons, each with
@@ -6815,6 +6817,22 @@ to become `1` exactly at step 3, and
 satisfiable.
 
 ### Reads before step 0 and the `explicit` command
+
+In `o1[t+1] = o2[t-1*]` each read is a quantifier. The plain read says
+there is a step after this one. The star says the comparison holds for
+every step one step before this one. On a trace of length one neither
+step exists. Asking about every previous step first gives `T`. Requiring
+a next step first gives `F`. Tau refuses the comparison if the order
+changes the truth of the specification on any trace. Write the intended
+order inside the temporal operator: `[t < 1] || o1[t+1] = o2[t-1]` asks
+about every previous step first, and
+`o1[t+1] = o1[t+1] && ([t < 1] || o1[t+1] = o2[t-1])` requires the next step
+first. The self-comparison asks whether the next step exists. If just one step
+is missing, both orders agree. On an infinite trace the next step always
+exists, but two reads back can both lack their step. For
+`o1[t-1] = o2[t-2*]` the two forms are `[t < 2] || o1[t-1] = o2[t-2]`
+and `[t >= 1] && ([t < 2] || o1[t-1] = o2[t-2])`. A rule guarded by
+`[t >= 1] -> ...` already excludes their only disagreement.
 
 A read `x[t-k]` at a step `t < k` asks for a value before step 0, which
 does not exist. Every statement of a specification that a decision or a

@@ -482,10 +482,11 @@ time_constraint_that_holds_is_not_said_to_never_hold
 	right no never holds
 	> sat (G ([t < 1] || o1[t-1]:sbf = 0)) && o1[0]:sbf = 1
 
-# At the last step o1[t+1] is not there, and "so far" asks that step too.
+# On a one-step trace historically asks the comparison where both steps are missing.
 so_far_beside_a_missing_step_over_finite_traces
 	flags --ltl-semantics finite
-	right F
+	right refused
+	right text two orders give T and F
 	> sat G (historically (o1[t-1*]:bv[1] = o1[t+1]:bv[1]))
 
 # n = 3 and o1 = 3 at every step.
@@ -987,22 +988,24 @@ equal_at_a_missing_step_below_once_in_a_value
 	right T
 	> valid { O (i1[1]:bv[1] = 0) }:tau = 0
 
-# On a trace of one step o2[t+1] is missing. A plain read decides before a starred one, so
-# the two are unequal there, and the system ends the trace.
+# On one step both reads are missing. Negation interchanges the two answers.
 plain_read_ahead_beside_a_starred_one_back_below_historically
 	flags --ltl-semantics finite
-	right T
+	right refused
+	right text two orders give T and F
 	> sat G (historically (i1[t-1*]:bv[1] != o2[t+1]:bv[1]))
 
 plain_read_ahead_beside_a_starred_one_back_below_once
 	flags --ltl-semantics finite
-	right F
+	right refused
+	right text two orders give T and F
 	> sat (G [t = 0]) && (G (once (i1[t-1*]:bv[1] = o2[t+1]:bv[1])))
 
-# The other way round the read back is the plain one, and unequal at step 0 is true.
+# Exchanging the two quantifiers still leaves no order.
 starred_read_ahead_beside_a_plain_one_back_below_historically
 	flags --ltl-semantics finite
-	right T
+	right refused
+	right text two orders give T and F
 	> sat (G [t = 0]) && (G (historically (i1[t-1]:bv[1] != o2[t+1*]:bv[1])))
 
 # An order that is false at a missing step, below a past operator after a normal form.
@@ -1110,10 +1113,11 @@ valid_equivalence_that_does_not_hold
 	right F
 	> valid ((F [t > 2]) ^^ (G ([t <= 1] && i1[t]:bv[1] = o1[t]:bv[1]))) <-> (F (o1[t]:bv[1] != i1[t]:bv[1] && [t > 1]))
 
-# One step: o1[1] is missing. The starred read back is missing too, and decides second.
+# On one step both positions are missing and once asks the comparison there.
 valid_plain_read_ahead_beside_a_starred_one_back
 	flags --ltl-semantics finite
-	right F
+	right refused
+	right text two orders give T and F
 	> valid once (o1[t-1*]:bv[1] = o1[t+1]:bv[1])
 
 # On a trace of one step i1[0] = i1[t], so the system ends the trace there.
@@ -2064,3 +2068,77 @@ either_of_two_values_around_time
 	right F
 	open
 	> realizable (ex x:sbf G(i1[t]:sbf != x)) || (ex y:sbf G(i2[t]:sbf = y))
+
+# A read ahead says that there is such a step, a weak read back speaks of every such step: two
+# quantifiers, whose order nobody wrote. On a run of one step one order gives T and the other F,
+# so the comparison is refused, and the message says why and how each order is written.
+read_ahead_and_weak_read_back_in_one_comparison_is_refused
+	right text there is a step after.*for every step before
+	right text o1\[t\+1\][^=]*= o1\[t\+1\].*\&\& \(\[t < 1\]
+	right refused
+	right text \[t < 1\]
+	right text o1\[t\+1\]
+	> set ltl-semantics finite
+	> sat (F(o1[t+1]:bv[1] = o2[t-1*]:bv[1])) && (G [t < 1])
+
+# The first way to write it out: the comparison is asked only where there is a step before.
+compare_only_where_there_is_a_step_before
+	right T
+	> set ltl-semantics finite
+	> sat (F([t < 1] || o1[t+1]:bv[1] = o2[t-1]:bv[1])) && (G [t < 1])
+
+# The second way to write it out: there has to be a next step as well, and a run of one step has
+# none.
+compare_and_there_has_to_be_a_step_after
+	right F
+	> set ltl-semantics finite
+	> sat (F(o1[t+1]:bv[1] = o1[t+1]:bv[1] && ([t < 1] || o1[t+1]:bv[1] = o2[t-1]:bv[1]))) && (G [t < 1])
+
+# On a run of three steps both ways have a step at which the two reads exist.
+both_ways_agree_where_both_steps_are_there
+	right text %[0-9]+: T.*%[0-9]+: T
+	> set ltl-semantics finite
+	> sat (F([t < 1] || o1[t+1]:bv[1] = o2[t-1]:bv[1])) && (F [t = 2]) && (G [t < 3])
+	> sat (F(o1[t+1]:bv[1] = o1[t+1]:bv[1] && ([t < 1] || o1[t+1]:bv[1] = o2[t-1]:bv[1]))) && (F [t = 2]) && (G [t < 3])
+
+# Asked at step 1 of a run of three steps alone, where both reads exist: the order of the two
+# quantifiers changes nothing.
+order_of_two_reads_that_changes_nothing_is_no_reason_to_refuse
+	right T
+	> set ltl-semantics finite
+	> sat (F([t = 1] && o1[t+1]:bv[1] = o2[t-1*]:bv[1])) && (F [t = 2]) && (G [t < 3])
+
+# From step 1 on the strong read has its step; where the weak one has none, at step 1, both orders
+# give T.
+strong_and_weak_read_back_with_the_strong_one_there
+	right T
+	> sat G([t < 1] || o1[t-1]:bv[1] = o2[t-2*]:bv[1])
+
+# At step 0 neither step exists. From step 3 on both outputs can stay equal.
+# Both the universal guard and the existential guard need their own distance.
+two_reads_back_of_different_depths_need_an_order
+	right refused
+	right text \[t < 3\]
+	right text \[t >= 2\]
+	right text o3\[t-2\].*o4\[t-3\]
+	> realizable G (o3[t-2]:sbf = o4[t-3*]:sbf)
+
+# The first disjunct covers one step. On longer traces only the star is missing at step 0.
+order_of_two_reads_hidden_by_the_length_of_the_trace
+	right T
+	> set ltl-semantics finite
+	> valid (G [t < 1]) || (F (o1[t+1]:bv[1] = o2[t-1*]:bv[1]))
+
+# Either order has a satisfying trace, but only one accepts the one-step trace.
+two_satisfiable_orders_can_disagree
+	right refused
+	right text two orders give T and F
+	> set ltl-semantics finite
+	> sat F(o1[t+1]:bv[1] = o2[t-1*]:bv[1])
+
+# A call supplies the comparison and its argument supplies the strong read.
+the_order_of_the_reads_in_a_definition_matters
+	right refused
+	right text \[t < 2\]
+	> p(x:sbf) := x = o2[t-2*]:sbf
+	> sat G (p(o1[t-1]:sbf))

@@ -4300,14 +4300,16 @@ struct asked_as {
 	}
 };
 
+// The two readings of one specification, guarded but not yet lowered.
+template <NodeType node>
+result<bool> read_orders_agree(tref a, tref b);
+
 // @p fm with what each comparison says at a step where one of its reads does not
 // exist. An atomic one (`=`, `<`, `>`, ...) is false there for a plain read
-// `x[t-k]`, `x[t+k]` or `x[k]`, and true for a starred one, `x[t-k*]`; a plain read
-// decides first. One that is a negation (`!=`, `!<`, ..., is_negated_comparison) is
-// the other way round. With E for "the steps of its plain reads exist" and W for
-// "those of its starred reads do" an atomic comparison A becomes `E && (W -> A)`
-// and a negated one N `!E || (W && N)`, so that its value there stays whatever the
-// hooks and the normalizer make of it.
+// `x[t-k]`, `x[t+k]` or `x[k]`, and true for a starred one, `x[t-k*]`. With E for
+// "the steps of its plain reads exist" and W for "those of its starred reads do",
+// the orders E && (W -> A) and W -> (E && A) differ only where both fail.
+// Check the enclosing formula there. A negated comparison negates both orders.
 //
 // Which steps a read lacks is all that differs from one use to another:
 //
@@ -4447,15 +4449,17 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			k.but_for(known);
 			if (!star && !k.none()) s.lacking.push_back(v);
 		}
-		s.starred.but_for(s.plain);
+		// In an update a missing sample is left to the check against
+		// the history actually played, including under a past operator.
+		if (g.update) s.starred.but_for(s.plain);
 		s.starred.but_for(known);
 		s.plain.but_for(known);
-		// Asked for the reads before step 0 alone. Where a starred one looks
-		// back beside a plain one past the end that has no guard yet, both wait
-		// for the pass that guards both.
+		// Opposite ends of the trace must be guarded together.
 		if (!g.past_end) {
 			s.left = s.left || (s.starred.from > 0
-				&& (s.plain.ahead > 0 || s.plain.fixed > 0));
+				&& (s.plain.ahead > 0 || s.plain.fixed > 0))
+				|| (s.plain.from > 0
+					&& (s.starred.ahead > 0 || s.starred.fixed > 0));
 			for (known_steps* k : { &s.plain, &s.starred })
 				k->ahead = k->fixed = 0;
 		}
@@ -4478,7 +4482,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	};
 	// `a step is missing that decides the comparison`, nullptr where none can be
 	auto decided = [&](needed s) -> tref {
-		if (!g.infinite) {
+		if (!g.infinite || (!g.update && !s.starred.none())) {
 			s.plain.also(s.starred);
 			return s.plain.none() ? nullptr : do_not_exist(s.plain, s.at);
 		}
@@ -4510,6 +4514,27 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 					+ why, {{label::value, truncate_for_message(
 						TAU_TO_STR(c))}});
 	};
+	// Each mixed comparison can choose either order. The fixed bit keeps
+	// the other comparisons in the same order on both sides of the check.
+	struct orders {
+		tref choice, plain, star, comparison;
+		needed steps;
+		trefs of;
+		bool negated;
+	};
+	std::vector<orders> mixed;
+	size_t next = 0;
+	auto choose = [&](tref plain, tref star) {
+		std::string name;
+		do name = "o_read_order_" + std::to_string(next++);
+		while (is_declared_stream<node>(name) || tau::get(fm).find_top(
+			[&](tref x) { return is_io_var<node>(x)
+				&& get_var_name<node>(x) == name; }));
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		const tref bit = tau::build_bf_eq(build_out_var_at_n<node>(name, 0,
+			type), tau::_1(type));
+		return tau::build_wff_conditional(bit, plain, star);
+	};
 	// the comparison @p c, or with the operator values it uses, asked as @p as
 	auto comparison = [&](tref c, int ctx, const known_steps& known,
 		const asked_as& as) -> tref
@@ -4522,20 +4547,26 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!refused && g.refuse_orders_over_bits
 			&& pack_is_lowered_comparison<node>(a)) refused = c;
 		const bool negated = is_negated_comparison<node>(a, g.types);
-		if (negated ? as.false_at_all : as.true_at_all)
+		const bool both = !g.update && !s.plain.none() && !s.starred.none();
+		if (!both && (negated ? as.false_at_all : as.true_at_all))
 			for (tref v : s.lacking) warn(v, a);
 		if (s.starred.never && s.plain.none())
 			return negated ? tau::_F() : tau::_T();
-		if (g.infinite) return negated
+		if (g.infinite && !both) return negated
 			? tau::build_wff_and(tau::build_wff_neg(decided(s)), x)
 			: tau::build_wff_or(decided(s), x);
-		if (!s.starred.none()) x = negated
-			? tau::build_wff_and(exist(s.starred, s.at), x)
-			: tau::build_wff_or(do_not_exist(s.starred, s.at), x);
-		if (!s.plain.none()) x = negated
-			? tau::build_wff_or(do_not_exist(s.plain, s.at), x)
-			: tau::build_wff_and(exist(s.plain, s.at), x);
-		return x;
+		auto star = [&](tref y) { return s.starred.none() ? y : negated
+			? tau::build_wff_and(exist(s.starred, s.at), y)
+			: tau::build_wff_or(do_not_exist(s.starred, s.at), y); };
+		auto plain = [&](tref y) { return s.plain.none() ? y : negated
+			? tau::build_wff_or(do_not_exist(s.plain, s.at), y)
+			: tau::build_wff_and(exist(s.plain, s.at), y); };
+		const tref p = plain(star(x));
+		if (!both) return p;
+		const tref w = star(plain(x));
+		const tref choice = choose(p, w);
+		mixed.push_back({ choice, p, w, a, s, reads.of(c), negated });
+		return choice;
 	};
 	// @p c, which stands beside a comparison with the reads @p of (a condition, or
 	// what defines an operator's value), asked where no missing step decides that
@@ -4651,6 +4682,61 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	if (refused) return r.with_error(code::unsupported_operation,
 		std::string(order_over_bits_message),
 		{{label::value, truncate_for_message(TAU_TO_STR(refused))}});
+	if (mixed.empty()) return r.with_value(out);
+	subtree_map<node, tref> fixed;
+	for (const auto& m : mixed) {
+		fixed[m.choice] = m.plain;
+		for (tref w : top_formulas<node>(out)) {
+			const tref p = rewriter::replace<node>(w, m.choice, m.plain);
+			if (p == w) continue;
+			const tref s = rewriter::replace<node>(w, m.choice, m.star);
+			TAU_TRY(bool same, read_orders_agree<node>(p, s));
+			if (same) continue;
+			// Spell end guards with the user's own streams. A read
+			// compared with itself asks whether its step exists.
+			auto guard = [&](bool star, bool exists) {
+				const auto& k = star ? m.steps.starred : m.steps.plain;
+				std::string text;
+				auto add = [&](const std::string& part) {
+					if (!text.empty()) text += exists ? " && " : " || ";
+					text += part;
+				};
+				if (k.from) add("[" + m.steps.at.time
+					+ (exists ? " >= " : " < ") + std::to_string(k.from) + "]");
+				for (tref v : m.of) {
+					if (is_weak_read<node>(v) != star) continue;
+					if (is_io_initial<node>(v)
+						? !k.fixed || get_io_time_point<node>(v) != k.fixed
+						: !k.ahead || forward_offset<node>(v) != k.ahead) continue;
+					const auto x = TAU_TO_STR(strip_weak_marks<node>(v));
+					add(x + (exists ? " = " : " != ") + x);
+				}
+				return text;
+			};
+			std::string body = TAU_TO_STR(strip_weak_marks<node>(m.comparison));
+			const auto required = guard(false, !m.negated);
+			// A deeper plain lookback also needs a guard where the
+			// starred step exists but the plain one still does not.
+			if (g.infinite && m.steps.plain.from > m.steps.starred.from)
+				body = "(" + required + (m.negated ? " || " : " && ") + body + ")";
+			const std::string first = guard(true, m.negated)
+				+ (m.negated ? " && " : " || ")
+				+ body;
+			const std::string second = required
+				+ (m.negated ? " || (" : " && (") + first + ")";
+			auto where = [](const known_steps& k) {
+				return k.from ? "before" : k.ahead ? "after" : "at the fixed position";
+			};
+			return r.with_error(code::unsupported_operation,
+				"Each read in " + TAU_TO_STR(m.comparison)
+				+ " is a quantifier. The plain read says there is a step "
+				+ where(m.steps.plain) + ", the starred read says for every step "
+				+ where(m.steps.starred) + ". Where both steps are missing, "
+				"the two orders give T and F and the formula depends on the order. "
+				"Write the order you mean\n  " + first + "\n  " + second);
+		}
+	}
+	out = rewriter::replace<node>(out, fixed);
 	return r.with_value(out);
 }
 
@@ -5700,9 +5786,7 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 // the body of the always statement that holds it does, the body having no
 // temporal operator. Inside a past operator or a definition the body of an
 // always statement can be read at other steps, so there only the comparison
-// counts. In a comparison a plain read that falls before step 0 decides it
-// whatever its starred reads give, as a plain read past the end of a finite
-// trace does beside a starred one (guard_reads_outside_trace). Returns @p fm
+// counts. Returns @p fm
 // with those stars removed, or the refusal of any other starred lookback, and
 // of a starred negative position (`x[-k*]`), which reads the history of a
 // running specification. Over @p finite traces every other one is decided where

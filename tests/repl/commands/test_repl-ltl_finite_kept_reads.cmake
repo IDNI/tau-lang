@@ -267,9 +267,10 @@ kept_read_test(argument_in_a_constant
 	"z(x:bv[1]) := x = 0 || x = 1. sat { G z(o1[t+1]:bv[1]) }:tau != 0" F)
 kept_read_test(argument_in_a_constant_now
 	"z(x:bv[1]) := x = 0 || x = 1. sat { G z(o1[t]:bv[1]) }:tau != 0" T)
-# the plain read of the argument decides before the starred one of the body
-kept_read_test(argument_beside_a_starred_read
-	"c(x:sbf) := o1[t-1*]:sbf = x. sat G c(o2[t-1]:sbf)" F)
+# The two reads only meet in the expanded comparison. Both lack step -1.
+kept_read_refused(argument_beside_a_starred_read
+	"c(x:sbf) := o1[t-1*]:sbf = x. sat G c(o2[t-1]:sbf)"
+	"two orders give T and F" TAU_LTL_SEMANTICS=finite)
 kept_read_test(argument_now_beside_a_starred_read
 	"c(x:sbf) := o1[t-1*]:sbf = x. sat G c(o2[t]:sbf)" T)
 # bodies that are T or F for every value of the argument

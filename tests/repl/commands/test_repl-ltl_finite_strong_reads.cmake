@@ -26,12 +26,17 @@ function(strong_read_test name cmd verdict)
 	if(ARGN STREQUAL "infinite")
 		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
+	set(_answer "%1: ${verdict}[\r\n]")
+	if(verdict STREQUAL "ambiguous")
+		set(_answer "two orders give T and F")
+		set(_strong_fail "%[0-9]+: [TF]|Assertion|Segmentation fault")
+	endif()
 	# by the direct fixpoint route and by the LTL pipeline
 	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}"
-		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		"${_answer}" NO_TRACE ${_env}
 		FAIL_REGEX "${_strong_fail}" REQUIRES bv)
 	add_repl_test(ltl_finite_strong_reads-${name}-ltlsynt "${cmd}"
-		"%1: ${verdict}[\r\n]" NO_TRACE ${_env} TAU_LTL_FIXPOINT_ROUTE=off
+		"${_answer}" NO_TRACE ${_env} TAU_LTL_FIXPOINT_ROUTE=off
 		FAIL_REGEX "${_strong_fail}" REQUIRES ltlsynt bv)
 endfunction()
 
@@ -109,10 +114,9 @@ strong_read_test(end_fixed_equal
 strong_read_test(end_fixed_input_unequal
 	"realizable G(i1[3]:bv[1] != 1)" T)
 
-# A strong and a weak read in one comparison: false where the plain read is
-# missing, true where only the starred one is.
+# With both missing the orders disagree. With only the star missing both give T.
 strong_read_test(mixed_plain_missing
-	"sat ${_one} && G(o1[t+1]:bv[1] = o2[t+2*]:bv[1])" F)
+	"sat ${_one} && G(o1[t+1]:bv[1] = o2[t+2*]:bv[1])" ambiguous)
 strong_read_test(mixed_starred_missing
 	"sat G([t <= 1]) && F([t = 1]) && G([t = 1] || o1[t+1]:bv[1] = o2[t+2*]:bv[1])" T)
 
@@ -120,11 +124,11 @@ strong_read_test(mixed_starred_missing
 # comparisons over one value, which the normalizer folds together; the
 # order relations of bv folded by the hooks.
 strong_read_test(mixed_fixed_plain_missing
-	"sat ${_one} && G(o1[1]:bv[1] = o2[2*]:bv[1])" F)
+	"sat ${_one} && G(o1[1]:bv[1] = o2[2*]:bv[1])" ambiguous)
 strong_read_test(mixed_forward_plain_fixed_starred
-	"sat ${_one} && G(o1[t+1]:bv[1] = o2[2*]:bv[1])" F)
+	"sat ${_one} && G(o1[t+1]:bv[1] = o2[2*]:bv[1])" ambiguous)
 strong_read_test(mixed_fixed_unequal
-	"sat ${_one} && G(o1[1]:bv[1] != o2[2*]:bv[1])" T)
+	"sat ${_one} && G(o1[1]:bv[1] != o2[2*]:bv[1])" ambiguous)
 strong_read_test(one_value_two_comparisons
 	"sat G(o1[t+1]:bv[1] = 0 || o1[t+1]:bv[1] = 1)" F)
 strong_read_test(one_fixed_value_two_comparisons
@@ -414,9 +418,8 @@ strong_read_test(starred_lookback_keeps_start_covered_finite
 	"${_starred_covered_keeps_start}" T)
 strong_read_test(starred_lookback_alone_finite
 	"sat G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])" T)
-# In one comparison the plain read decides: `=` is false at step 0, and `!=` is
-# its negation.
-strong_read_test(starred_lookback_in_comparison_finite "${_starred_in_comparison}" T)
+# From step 1 on the streams agree. Only one order allows the inequality at 0.
+strong_read_test(starred_lookback_in_comparison_finite "${_starred_in_comparison}" ambiguous)
 # Over infinite traces every statement starts at step 0, where the plain
 # read o2[t-1] reads a missing sample: whether the always statement holds
 # there, or the comparison with the star, depends on its value, which sat
@@ -431,7 +434,7 @@ strong_read_test(starred_lookback_reads_step_zero_infinite
 add_repl_test(ltl_finite_strong_reads-starred_lookback_keeps_start_infinite
 	"${_starred_keeps_start}" "before step 0" NO_TRACE ${_starred_open})
 add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
-	"${_starred_in_comparison}" "before step 0" NO_TRACE ${_starred_open})
+	"${_starred_in_comparison}" "two orders give T and F" NO_TRACE ${_starred_open})
 # In a `{ }` constant over infinite traces a starred lookback is read only
 # beside a plain one as deep.
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
