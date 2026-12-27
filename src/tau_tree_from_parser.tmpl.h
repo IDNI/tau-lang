@@ -1151,10 +1151,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	declared_name_set operations;
 	// The definitions the text can call, and that a constant in it can.
 	definition_names own;
-	struct around_scope {
-		const definition_names* before = definitions_around;
-		~around_scope() { definitions_around = before; }
-	} around;
+	const scoped_value around{ definitions_around, definitions_around };
 	const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
 		&& ptr.first_tree().children_size() == 1
 		&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);

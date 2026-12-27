@@ -19,6 +19,7 @@
 
 #include "backends/bdds/data_bdd.h"
 #include "floating_point/float_calls.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang::float_core {
 
@@ -32,17 +33,13 @@ struct circuit_words {
 	/// nodes it may hold: past them every further result is meaningless, and
 	/// gave_up() holds.
 	struct scope {
-		scope(data_bdd& bdd, num cap) : outer(now), table(bdd), most(cap) {
-			now = this; }
-		~scope() { now = outer; }
-		scope(const scope&) = delete;
-		scope& operator=(const scope&) = delete;
+		scope(data_bdd& bdd, num cap) : table(bdd), most(cap) {}
 
 		bool gave_up() {
 			return stopped = stopped || table.full || table.size() > most; }
 	private:
 		friend struct circuit_words;
-		scope* outer;
+		const scoped_value<scope*> here{ now, this };
 		data_bdd& table;
 		num most;
 		bool stopped = false;

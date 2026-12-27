@@ -3701,7 +3701,7 @@ result<open_read_bounds<node>> read_with_bounds(marking by, auto&& read,
 		~local_marks() { zero_open_marks.resize(first); }
 	} marks;
 	auto started = [&] {
-		const marking_scope marked(by);
+		const scoped_value marked{ marked_for, by };
 		return read();
 	}();
 	TAU_TRY(tref fm, std::move(started));

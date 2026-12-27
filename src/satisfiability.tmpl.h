@@ -418,10 +418,7 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 	const int_t start_time)
 {
 	if (ltl_finite_routing()) return std::nullopt;
-	struct route_scope {
-		bool outer = std::exchange(ltl_fixpoint_route_param, true);
-		~route_scope() { ltl_fixpoint_route_param = outer; }
-	} route;
+	const scoped_value route{ ltl_fixpoint_route_param, true };
 	++clause_verdict_route_asked;
 	// the hidden 0/1 streams of the game, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
@@ -1140,11 +1137,8 @@ result<bool> are_equal_at_every_step(tref f1, tref f2) {
 		code::invalid_argument, messages::invalid_arguments);
 	// a question of its own, also when it comes up in an update of a running
 	// specification: it is asked from step 0
-	const struct own_question {
-		const inner_question_scope no_output;
-		const bool later = std::exchange(ltl_played_from_later_step, false);
-		~own_question() { ltl_played_from_later_step = later; }
-	} own;
+	const inner_question_scope no_output;
+	const scoped_value later{ ltl_played_from_later_step, false };
 	auto undecided = [&](const char* why) {
 		return r.with_error(code::unsupported_operation, std::string(
 			"whether two formulas are equal at every step could not be "

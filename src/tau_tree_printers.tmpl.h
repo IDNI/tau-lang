@@ -752,14 +752,9 @@ inline bool pretty_printer_indenting    = false;
 /// to a caller. A stream prints its type anyway.
 inline bool pretty_printer_all_types   = false;
 /// Turns pretty_printer_all_types on for its scope, or off.
-struct print_all_types_scope {
-	bool saved = pretty_printer_all_types;
-	explicit print_all_types_scope(bool on = true) {
-		pretty_printer_all_types = on;
-	}
-	~print_all_types_scope() { pretty_printer_all_types = saved; }
-	print_all_types_scope(const print_all_types_scope&) = delete;
-	print_all_types_scope& operator=(const print_all_types_scope&) = delete;
+struct print_all_types_scope : scoped_value<bool> {
+	explicit print_all_types_scope(bool on = true)
+		: scoped_value(pretty_printer_all_types, on) {}
 };
 /// Print the type a read back needs: with pretty_printer_all_types off, an
 /// atom or a term printed whole whose text carries no type otherwise prints
@@ -770,16 +765,9 @@ struct print_all_types_scope {
 /// and those keys stay the untyped text whatever is printed.
 inline bool pretty_printer_read_back_types = false;
 /// Turns pretty_printer_read_back_types on for its scope.
-struct print_read_back_types_scope {
-	bool saved = pretty_printer_read_back_types;
-	print_read_back_types_scope() { pretty_printer_read_back_types = true; }
-	~print_read_back_types_scope() {
-		pretty_printer_read_back_types = saved;
-	}
-	print_read_back_types_scope(const print_read_back_types_scope&)
-		= delete;
-	print_read_back_types_scope& operator=(
-		const print_read_back_types_scope&) = delete;
+struct print_read_back_types_scope : scoped_value<bool> {
+	print_read_back_types_scope()
+		: scoped_value(pretty_printer_read_back_types, true) {}
 };
 
 /** @internal @copydoc type_error_text @endinternal */

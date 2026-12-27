@@ -46,6 +46,7 @@
 #include "tau_diagnostics.h"
 #include "global_limits.h"
 #include "limited_reading.h"
+#include "scoped_value.h"
 #include "tau_parser.generated.h"
 #include "parse_tree_depth.h"
 
@@ -2004,19 +2005,9 @@ tref get_temporally_quantified_formula(tref n);
  * @endcode
  */
 template <NodeType node>
-struct use_hooks_guard {
-	/// Save the current `use_hooks` and set it to @p enable.
+struct use_hooks_guard : scoped_value<bool> {
 	explicit use_hooks_guard(bool enable)
-		: previous_(tree<node>::use_hooks)
-	{
-		tree<node>::use_hooks = enable;
-	}
-	/// Restore the saved `use_hooks`.
-	~use_hooks_guard() { tree<node>::use_hooks = previous_; }
-	use_hooks_guard(const use_hooks_guard&) = delete;
-	use_hooks_guard& operator=(const use_hooks_guard&) = delete;
-private:
-	bool previous_;
+		: scoped_value(tree<node>::use_hooks, enable) {}
 };
 
 } // namespace idni::tau_lang

@@ -593,12 +593,6 @@ io_context<Node> without_files(const io_context<Node>& ctx) {
 	return c;
 }
 
-struct restore_flag {
-	bool& flag;
-	bool saved = flag;
-	~restore_flag() { flag = saved; }
-};
-
 // The machine of the strategy of the game that decides fm, for the program
 // of a spec `run` builds none for: the Mealy view of the data game's
 // strategy, else the machine of the abstraction's strategy, which
@@ -714,8 +708,8 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// A compiled program set with hidden streams is played as `run` plays
 	// it: on the game skeleton of the default path, since the
 	// propositional shortcut gives no machine.
-	restore_flag restore{ ltl_propositional_synthesis };
-	if (hidden_streams) ltl_propositional_synthesis = false;
+	const scoped_value propositional{ ltl_propositional_synthesis,
+		ltl_propositional_synthesis && !hidden_streams };
 	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
 		true, &unrealizable, true));
 	if (!full) return r;
@@ -1132,8 +1126,7 @@ result<codegen_result> gen_spec(
 					std::move(played).report());
 				// the verdict `realizable` gives, without its decision
 				// output
-				compile_detail::restore_flag restore{ ltl_decision_output_on };
-				ltl_decision_output_on = false;
+				const scoped_value silent{ ltl_decision_output_on, false };
 				auto real = r.merge_take(api<Node>::decide_realizable(fm));
 				if (!real) return close_without_verdict(r, verb + ": ");
 				if (!*real) return r.with_error(code::unsat,

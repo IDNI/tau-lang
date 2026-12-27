@@ -5,6 +5,8 @@
 #ifndef __IDNI__TAU__BA_READING_H__
 #define __IDNI__TAU__BA_READING_H__
 
+#include "scoped_value.h"
+
 namespace idni::tau_lang {
 
 /**
@@ -24,11 +26,8 @@ namespace idni::tau_lang {
 inline thread_local unsigned run_values_depth = 0;
 
 /// Marks a run's step or update for its lifetime (run_values_depth).
-struct run_values_scope {
-	run_values_scope() { ++run_values_depth; }
-	~run_values_scope() { --run_values_depth; }
-	run_values_scope(const run_values_scope&) = delete;
-	run_values_scope& operator=(const run_values_scope&) = delete;
+struct run_values_scope : scoped_value<unsigned> {
+	run_values_scope() : scoped_value(run_values_depth, run_values_depth + 1) {}
 };
 
 /**
@@ -45,11 +44,8 @@ inline thread_local unsigned run_update_depth = 0;
 
 /// Marks a run's construction, step or update for its lifetime
 /// (run_update_depth).
-struct run_update_scope {
-	run_update_scope() { ++run_update_depth; }
-	~run_update_scope() { --run_update_depth; }
-	run_update_scope(const run_update_scope&) = delete;
-	run_update_scope& operator=(const run_update_scope&) = delete;
+struct run_update_scope : scoped_value<unsigned> {
+	run_update_scope() : scoped_value(run_update_depth, run_update_depth + 1) {}
 };
 
 /// Reads values as outside a run for its lifetime (run_values_depth 0):
@@ -58,12 +54,8 @@ struct run_update_scope {
 /// the run does not hold, each of a type of finitely many values
 /// (interpreter::read): the condition stays inside the input's value, and
 /// an update read so chooses the constant with it (plan_update).
-struct run_values_lift {
-	const unsigned saved = run_values_depth;
-	run_values_lift() { run_values_depth = 0; }
-	~run_values_lift() { run_values_depth = saved; }
-	run_values_lift(const run_values_lift&) = delete;
-	run_values_lift& operator=(const run_values_lift&) = delete;
+struct run_values_lift : scoped_value<unsigned> {
+	run_values_lift() : scoped_value(run_values_depth, 0) {}
 };
 
 } // namespace idni::tau_lang

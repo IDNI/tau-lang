@@ -3479,11 +3479,9 @@ tref scope_bare_clauses(tref fm) {
 inline thread_local size_t implicit_always_quiet_depth = 0;
 
 /// While alive, warn_implicit_always gives no warning.
-struct quiet_implicit_always {
-	quiet_implicit_always() { ++implicit_always_quiet_depth; }
-	~quiet_implicit_always() { --implicit_always_quiet_depth; }
-	quiet_implicit_always(const quiet_implicit_always&) = delete;
-	quiet_implicit_always& operator=(const quiet_implicit_always&) = delete;
+struct quiet_implicit_always : scoped_value<size_t> {
+	quiet_implicit_always() : scoped_value(implicit_always_quiet_depth,
+		implicit_always_quiet_depth + 1) {}
 };
 
 /**
@@ -4998,14 +4996,9 @@ inline thread_local const step_missing* missing_in_update = nullptr;
 // it as any other text.
 struct missing_in_update_scope {
 	const step_missing missing;
-	const step_missing* const saved = missing_in_update;
-	explicit missing_in_update_scope(step_missing m) : missing(std::move(m)) {
-		missing_in_update = missing ? &missing : nullptr;
-	}
-	~missing_in_update_scope() { missing_in_update = saved; }
-	missing_in_update_scope(const missing_in_update_scope&) = delete;
-	missing_in_update_scope& operator=(const missing_in_update_scope&)
-		= delete;
+	const scoped_value<const step_missing*> here{ missing_in_update,
+		missing ? &missing : nullptr };
+	explicit missing_in_update_scope(step_missing m) : missing(std::move(m)) {}
 };
 
 // Whether `part` reads some relative io variable at `t` or before.
@@ -6258,15 +6251,6 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 // Whether zero_nnf moves a negation through U, R and W too.
 inline thread_local bool nnf_through_until = false;
 
-// Sets nnf_through_until for its lifetime.
-struct nnf_through_until_scope {
-	const bool saved = std::exchange(nnf_through_until, true);
-	nnf_through_until_scope() = default;
-	~nnf_through_until_scope() { nnf_through_until = saved; }
-	nnf_through_until_scope(const nnf_through_until_scope&) = delete;
-	nnf_through_until_scope& operator=(const nnf_through_until_scope&) = delete;
-};
-
 // The Boolean structure of @p fm above its temporal statements in negation
 // normal form, of the negation of @p fm with @p negate: `!` is pushed down
 // to the temporal statements and through them, `!G B` to `F !B` and `!F B`
@@ -6338,7 +6322,7 @@ tref zero_nnf(tref fm, bool negate) {
 // W too.
 template <NodeType node>
 static tref negated_nnf(tref fm) {
-	const nnf_through_until_scope through_until;
+	const scoped_value through_until{ nnf_through_until, true };
 	return zero_nnf<node>(fm, true);
 }
 
@@ -6660,15 +6644,6 @@ static bool zero_reads_relative(tref c) {
 enum class marking { none, verdict, run };
 inline thread_local marking marked_for = marking::none;
 
-struct marking_scope {
-	const marking previous;
-	explicit marking_scope(marking by)
-		: previous(std::exchange(marked_for, by)) {}
-	~marking_scope() { marked_for = previous; }
-	marking_scope(const marking_scope&) = delete;
-	marking_scope& operator=(const marking_scope&) = delete;
-};
-
 // The formula @p w, without temporal operators, at its first @p K steps: their
 // conjunction, or with @p any their disjunction. Open at the first step where it is,
 // and T or F at the first step that decides it. Where the time constraints alone make
@@ -6707,10 +6682,7 @@ static zero_value at_first_steps(tref w, int_t K, bool mark, bool any) {
 template <NodeType node>
 static bool told_from_0(tref m, int_t k, bool any) {
 	// a read before step 0 is left open here, neither the past nor marked
-	struct open_reads_scope {
-		const bool saved = std::exchange(reads_before_start_are_past, false);
-		~open_reads_scope() { reads_before_start_are_past = saved; }
-	} open;
+	const scoped_value open{ reads_before_start_are_past, false };
 	return at_first_steps<node>(m, std::min(k, get_deepest_lookback<node>(m)),
 		false, any).kind != zero_value::open_v;
 }
@@ -7105,14 +7077,9 @@ static result<tref> calls_written_for_start(tref fm,
 inline thread_local bool decided_by_negation = false;
 
 // The extent of the start of such a formula, with @p on.
-struct decided_by_negation_scope {
-	const bool saved = decided_by_negation;
-	explicit decided_by_negation_scope(bool on) {
-		if (on) decided_by_negation = true; }
-	~decided_by_negation_scope() { decided_by_negation = saved; }
-	decided_by_negation_scope(const decided_by_negation_scope&) = delete;
-	decided_by_negation_scope& operator=(const decided_by_negation_scope&)
-		= delete;
+struct decided_by_negation_scope : scoped_value<bool> {
+	explicit decided_by_negation_scope(bool on)
+		: scoped_value(decided_by_negation, decided_by_negation || on) {}
 };
 
 // True while a text is read whose validity is asked, with no command in it to
@@ -7120,12 +7087,8 @@ struct decided_by_negation_scope {
 inline thread_local bool validity_asked = false;
 
 // The extent of reading such a text.
-struct validity_asked_scope {
-	const bool saved = std::exchange(validity_asked, true);
-	validity_asked_scope() = default;
-	~validity_asked_scope() { validity_asked = saved; }
-	validity_asked_scope(const validity_asked_scope&) = delete;
-	validity_asked_scope& operator=(const validity_asked_scope&) = delete;
+struct validity_asked_scope : scoped_value<bool> {
+	validity_asked_scope() : scoped_value(validity_asked, true) {}
 };
 
 // Whether a temporal statement that reads ahead stands under a negation in the
@@ -7167,7 +7130,7 @@ tref negations_moved_in(tref fm, bool negation) {
 	use_hooks_guard<node> hooks_off(false);
 	if (negation) return tau::build_wff_neg(negated_nnf<node>(fm));
 	// an until or a release under the negation reads ahead as well
-	const nnf_through_until_scope through_until;
+	const scoped_value through_until{ nnf_through_until, true };
 	return zero_nnf<node>(fm, false);
 }
 
@@ -7448,13 +7411,9 @@ result<tref> constant_at_step_zero(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm || ltl_finite_reading()) return r.with_value(fm);
-	struct past_reads_scope {
-		const bool saved = std::exchange(reads_before_start_are_past, true);
-		~past_reads_scope() { reads_before_start_are_past = saved; }
-	};
 	const size_t written = early_steps_written;
 	auto started = [&] {
-		past_reads_scope past;
+		const scoped_value past{ reads_before_start_are_past, true };
 		return start_at_step_zero<node>(fm);
 	}();
 	if (!started.has_value()) return started;
@@ -7737,7 +7696,8 @@ result<tref> shift_forward_references(tref fm) {
 			std::ranges::sort(in_order, tau::subtree_less);
 			subtree_map<node, tref> m;
 			for (tref w : in_order) {
-				const marking_scope by(played.contains(w) ? marking::run : marked_for);
+				const scoped_value by{ marked_for,
+					played.contains(w) ? marking::run : marked_for };
 				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
 					marked.contains(w)));
 				over_infinite.insert(z);
@@ -7811,7 +7771,8 @@ result<tref> shift_forward_references(tref fm) {
 		tref z = w;
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
-			const marking_scope by(played.contains(w) ? marking::run : marked_for);
+			const scoped_value by{ marked_for,
+				played.contains(w) ? marking::run : marked_for };
 			const bool mark = marked.contains(w);
 			const size_t written = zero_open_marks.size();
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));

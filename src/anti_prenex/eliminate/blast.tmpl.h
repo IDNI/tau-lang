@@ -147,28 +147,17 @@ bool stop_or_take_turn() {
 /// both ends, so each sweep starts unstopped.
 template <NodeType node>
 struct cap_and_clock_scope {
-	const size_t saved_cap = engine::node_cap;
-	bool (*const saved_hook)() = engine::stop_hook;
-	const bool saved_stop = engine::stopped_by_hook;
-	const uint32_t saved_countdown = engine::poll_countdown;
-	turns<node>* const saved_turns = running_turns<node>;
-	cap_and_clock_scope(size_t cap, turns<node>* t) {
-		engine::node_cap = cap;
-		engine::node_cap_reached = false;
-		engine::stop_hook = t ? &stop_or_take_turn<node>
-			: &call_should_stop<node>;
-		engine::stopped_by_hook = false;
-		engine::poll_countdown = engine::stop_poll_interval;
-		running_turns<node> = t;
-	}
-	~cap_and_clock_scope() {
-		engine::node_cap = saved_cap;
-		engine::node_cap_reached = false;
-		engine::stop_hook = saved_hook;
-		engine::stopped_by_hook = saved_stop;
-		engine::poll_countdown = saved_countdown;
-		running_turns<node> = saved_turns;
-	}
+	const scoped_value<size_t> cap;
+	const scoped_value<bool (*)()> hook;
+	const scoped_value<bool> stopped{ engine::stopped_by_hook, false };
+	const scoped_value<uint32_t> countdown{ engine::poll_countdown,
+		engine::stop_poll_interval };
+	const scoped_value<turns<node>*> in_turn;
+	cap_and_clock_scope(size_t most, turns<node>* t)
+		: cap(engine::node_cap, most), hook(engine::stop_hook,
+			t ? &stop_or_take_turn<node> : &call_should_stop<node>),
+		in_turn(running_turns<node>, t) { engine::node_cap_reached = false; }
+	~cap_and_clock_scope() { engine::node_cap_reached = false; }
 };
 
 /// The longest ∧-chain the sweep folds pairwise: a short chain keeps the

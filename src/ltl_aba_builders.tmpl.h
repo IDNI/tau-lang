@@ -199,7 +199,11 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 {
 	using tau = tree<node>;
 	result<std::optional<ltl_aba_solution<node>>> r;
-	shared_comparisons_scope<node> own_comparisons;
+	// Finding the comparisons that several propositions share, and the walk, can
+	// ask the algebra whether two values of type tau differ, a decision with a
+	// skeleton of its own: those of the outer decision are back when it ends.
+	const scoped_value<subtree_set<node>> own_comparisons{
+		shared_comparisons<node>(), {} };
 	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
 	// Its atoms and skeleton read no data quantifier over time of finitely
 	// many values: such a quantifier is its expansion
@@ -444,15 +448,6 @@ result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 	a.solved = std::move(solved);
 	return r.with_value();
 }
-
-// Restore the enclosing game even when a command limit unwinds through it.
-struct ltl_enabled {
-	bool& flag;
-	bool saved;
-	explicit ltl_enabled(bool& f) : flag(f), saved(std::exchange(f, true)) {}
-	ltl_enabled(const ltl_enabled&) = delete;
-	~ltl_enabled() { flag = saved; }
-};
 
 // The stream an atom tests on its own, or nullptr: the atom reads one
 // stream at step t and nothing else, by an equation or inequation of the
@@ -929,7 +924,7 @@ static result<T> play_with_past_testers(tref fm, result<T>& r, Ask ask,
 			return owned;
 		if (moves) moves->reset();
 	}
-	ltl_enabled hidden{ ltl_past_testers_by_environment };
+	const scoped_value hidden{ ltl_past_testers_by_environment, true };
 	auto exact = r.merge_take(ask(false, false));
 	append_rejected_candidate(r, "the testers as the system's, which must "
 		"predict the inputs", TAU_TO_STR(fm), std::move(owned).report());
@@ -1542,9 +1537,9 @@ result<tref> game_constants_condition(tref fm, bool exact)
 	// A win of the system's testers stands against a loss with hidden
 	// testers, but cannot give the exact set. Keep the hidden game in
 	// scope through the reading of its strategy and condition.
-	std::optional<ltl_enabled> hidden;
+	std::optional<scoped_value<bool>> hidden;
 	if (bounded && (exact || game->verdict != realizable)) {
-		hidden.emplace(ltl_past_testers_by_environment);
+		hidden.emplace(ltl_past_testers_by_environment, true);
 		auto upper = play();
 		// With two undecided games, report the hidden game's missing
 		// arena if any, otherwise the first game's.
@@ -2051,14 +2046,8 @@ ltl_strategy_as_safety_formula(tref fm,
 	auto play_machine = [&]() -> result<data_game_verdict> {
 		result<data_game_verdict> r;
 		// Test limits apply to the game of the formula.
-		struct test_switches {
-			size_t nodes = std::exchange(data_game_test_max_nodes, 0);
-			bool codes = std::exchange(data_game_test_no_formulas, false);
-			~test_switches() {
-				data_game_test_max_nodes = nodes;
-				data_game_test_no_formulas = codes;
-			}
-		} switches;
+		const scoped_value nodes{ data_game_test_max_nodes, 0 };
+		const scoped_value codes{ data_game_test_no_formulas, false };
 		data_arena<node> arena;
 		TAU_TRY_VOID(game_of_machine<node>(sol, arena));
 		TAU_TRY(auto v, solve_data_game<node>(std::string{}, sol.atoms, {}, {},

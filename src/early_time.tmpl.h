@@ -913,20 +913,9 @@ std::string ref_name(tref r) {
 // typed with the type of an algebra other than tau, though they are written
 // without a type (`{ h(0) }` compared with an nlang stream): read as
 // written they are tau, and their text, which is no specification, would be
-// read as one. Set for the length of a rewrite (inferred_constants_scope);
-// null reads every untyped constant as tau, as before.
+// read as one. Set for the length of a rewrite; null reads every untyped
+// constant as tau, as before.
 inline thread_local const std::set<tref>* inferred_other_algebra = nullptr;
-
-struct inferred_constants_scope {
-	explicit inferred_constants_scope(const std::set<tref>* s)
-		: previous_(inferred_other_algebra) { inferred_other_algebra = s; }
-	~inferred_constants_scope() { inferred_other_algebra = previous_; }
-	inferred_constants_scope(const inferred_constants_scope&) = delete;
-	inferred_constants_scope& operator=(const inferred_constants_scope&) =
-		delete;
-private:
-	const std::set<tref>* previous_;
-};
 
 // Pairs the constants of the tree as written w with those of the tree the
 // type inference made of it, ty, walking both together: the inference
@@ -1008,7 +997,7 @@ tref first_call(tref n) {
 			if (t.get_ba_constant_id() == 0) return nullptr;
 			// the value is no tree of the specification: no type was
 			// inferred for the constants it holds
-			inferred_constants_scope nested(nullptr);
+			const scoped_value nested{ inferred_other_algebra, nullptr };
 			tref r = nullptr;
 			std::visit([&](const auto& v) {
 				using BA = std::decay_t<decltype(v)>;
@@ -1026,7 +1015,7 @@ tref first_call(tref n) {
 		auto parsed = tau::get(tau::get(src).get_string(), opts);
 		// the text is no tree of the specification: no type was
 		// inferred for the constants it holds
-		inferred_constants_scope nested(nullptr);
+		const scoped_value nested{ inferred_other_algebra, nullptr };
 		return parsed.has_value() && aw ? first_call<node>(aw) : nullptr;
 	}
 	for (tref c : t.get_children())
@@ -1085,7 +1074,7 @@ bool constant_reads_back(tref c) {
 		if (!parsed.has_value() || !aw) return false;
 		// the text is no tree of the specification: no type was
 		// inferred for the constants it holds
-		inferred_constants_scope nested(nullptr);
+		const scoped_value nested{ inferred_other_algebra, nullptr };
 		for (tref d : tau::get(aw).select_all(is<node, tau::rec_relation>))
 			if (tau::get(d).children_size() >= 2)
 				defs.emplace_back(tau::get(d).child(0),
@@ -1282,7 +1271,8 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 			seen);
 		for (tref c : tau_read) other.erase(c);
 	}
-	inferred_constants_scope typed(other.empty() ? nullptr : &other);
+	const scoped_value typed{ inferred_other_algebra,
+		other.empty() ? nullptr : &other };
 	auto refused = [&r](const std::string& why) {
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);

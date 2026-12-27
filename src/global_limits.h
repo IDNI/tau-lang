@@ -69,6 +69,7 @@
 #include <utility>
 #include <vector>
 
+#include "scoped_value.h"
 #include "tau_diagnostics.h"
 
 #if __has_include(<cxxabi.h>) && !defined(__EMSCRIPTEN__)
@@ -186,14 +187,9 @@ inline const call_limits*& limits_of_call() {
 
 /// Makes the calls of this thread with @p given while it lives. A command
 /// that is open already keeps its own limits.
-struct call_limits_scope {
+struct call_limits_scope : scoped_value<const call_limits*> {
 	explicit call_limits_scope(const call_limits& given)
-		: outer(std::exchange(limits_of_call(), &given)) {}
-	~call_limits_scope() { limits_of_call() = outer; }
-	call_limits_scope(const call_limits_scope&) = delete;
-	call_limits_scope& operator=(const call_limits_scope&) = delete;
-private:
-	const call_limits* outer;
+		: scoped_value(limits_of_call(), &given) {}
 };
 
 /**
@@ -660,14 +656,9 @@ struct question_answered {};
 inline thread_local const std::function<bool()>* answered_another_way = nullptr;
 
 /// Sets answered_another_way for its lifetime.
-struct question_answered_scope {
-	const std::function<bool()>* outer = answered_another_way;
-	explicit question_answered_scope(const std::function<bool()>& asked) {
-		answered_another_way = &asked; }
-	~question_answered_scope() { answered_another_way = outer; }
-	question_answered_scope(const question_answered_scope&) = delete;
-	question_answered_scope& operator=(const question_answered_scope&)
-		= delete;
+struct question_answered_scope : scoped_value<const std::function<bool()>*> {
+	explicit question_answered_scope(const std::function<bool()>& asked)
+		: scoped_value(answered_another_way, &asked) {}
 };
 
 /// Checks both limits of the command now; throws @ref limit_reached when

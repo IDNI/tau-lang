@@ -1961,16 +1961,13 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	const bool finite_decision = ltl_finite_decision;
 	// what the questions read, also where they are asked inside the making of the game
 	struct as_asked {
-		size_t depth;
-		bool decision, route;
-		~as_asked() { ltl_decision_depth = depth;
-			ltl_finite_decision = decision;
-			ltl_fixpoint_route_param = route; }
+		scoped_value<size_t> depth;
+		scoped_value<bool> decision, route;
 	};
 	auto asked_as = [](size_t depth, bool decision, bool route) {
-		return as_asked{ std::exchange(ltl_decision_depth, depth),
-			std::exchange(ltl_finite_decision, decision),
-			std::exchange(ltl_fixpoint_route_param, route) }; };
+		return as_asked{ { ltl_decision_depth, depth },
+			{ ltl_finite_decision, decision },
+			{ ltl_fixpoint_route_param, route } }; };
 	bool ended_asked = false, pipeline_asked = false;
 	auto ended_at_once = [&]() -> bool {
 		if (std::exchange(ended_asked, true)) return false;
@@ -2917,12 +2914,8 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	// The option says who makes a game of the temporal operators. Plain `always`
 	// statements have none: their program comes from here whatever it says, and
 	// needs no ltlsynt.
-	struct asked_scope {
-		bool outer;
-		~asked_scope() { ltl_fixpoint_route_param = outer; }
-	} asked{ ltl_fixpoint_route_param };
-	ltl_fixpoint_route_param = asked.outer
-		|| !realizability_has_game_operators<node>(fm);
+	const scoped_value asked{ ltl_fixpoint_route_param, ltl_fixpoint_route_param
+		|| !realizability_has_game_operators<node>(fm) };
 	std::optional<fr::game<node>> played;
 	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
 		0, &strategy, needs_machine, &played));

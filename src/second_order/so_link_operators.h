@@ -106,20 +106,18 @@ inline constexpr const char* range_suffix = "@r";
 /// of a constant in it are a text of their own, linked in its scope.
 struct operator_constants {
 	std::set<std::string> names;
-	operator_constants* outer;
-	operator_constants() : outer(std::exchange(in_force, this)) {}
-	~operator_constants() { in_force = outer; }
-	operator_constants(const operator_constants&) = delete;
-	operator_constants& operator=(const operator_constants&) = delete;
+	const scoped_value<operator_constants*> around{ in_force, this };
 	/// Does a text around the one being read apply @p name?
 	static bool outside(const std::string& name) {
-		for (auto* o = in_force ? in_force->outer : nullptr; o; o = o->outer)
+		for (auto* o = in_force ? in_force->around.outer : nullptr; o;
+			o = o->around.outer)
 			if (o->names.contains(name)) return true;
 		return false;
 	}
 	/// Does a text around the one being read apply any?
 	static bool any_outside() {
-		for (auto* o = in_force ? in_force->outer : nullptr; o; o = o->outer)
+		for (auto* o = in_force ? in_force->around.outer : nullptr; o;
+			o = o->around.outer)
 			if (!o->names.empty()) return true;
 		return false;
 	}
