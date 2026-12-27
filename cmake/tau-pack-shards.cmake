@@ -100,6 +100,14 @@ if(TAU_PACK_SHARDS GREATER 0)
 		set(TAU_PACK_LAYERED ON)
 	endif()
 endif()
+if(NOT TAU_PACK_LAYERED AND _why MATCHES "for the pack")
+	# most often an older build folder, whose cache still names the algebras of
+	# before: without a word it would compile the engine in one unit, for long
+	message(WARNING "The engine is compiled the slow way, in one unit: "
+		"src/pack_instances.def does not fit this build (${_why}), and this "
+		"folder is configured with TAU_BAS=${TAU_BAS}. For the default algebras "
+		"configure it again with -U TAU_BAS.")
+endif()
 
 # tau_pack_partition(<kinds> <count> <out_own> <out_load> <out_n>): spreads the
 # entries of src/pack_instances.def whose macro name ends in <kinds> (a regular

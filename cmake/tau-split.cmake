@@ -23,14 +23,6 @@ set(TAU_SPLIT_UNITS 40 CACHE STRING "Units the engine's functions are spread ove
 set(TAU_SPLIT_REST 8 CACHE STRING "Units for the listed instances that stay in the headers")
 set(TAU_SPLIT OFF)
 
-if(TAU_SPLIT_HEADERS AND NOT TAU_PACK_LAYERED AND _why MATCHES "for the pack")
-	# most often an older build folder, whose cache still names the algebras of
-	# before: without a word it would compile the engine in one unit, for long
-	message(WARNING "The engine is compiled the slow way, in one unit: "
-		"src/pack_instances.def does not fit this build (${_why}), and this "
-		"folder is configured with TAU_BAS=${TAU_BAS}. For the default algebras "
-		"configure it again with -U TAU_BAS.")
-endif()
 if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 	find_package(Python3 COMPONENTS Interpreter QUIET)
 	string(REGEX REPLACE "^tau_ba<([^<>]*)>.*$" "\\1" _tau_split_pack "${TAU_PACK_FULL_BAS}")
