@@ -618,6 +618,43 @@ valid_separates_a_parameter_from_its_own_block
 	right T
 	> valid <:c>:tau != { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
 
+# The block reads another constant than the one beside it. For any c the
+# equation gives e.
+constant_named_as_a_block_that_reads_another
+	right T
+	> sat <:c>:sbf = 0 && <:e>:tau = { G (o1[t]:sbf = <:c>:sbf) }:tau
+
+# e is the complement of the block, which does not hold every program.
+constant_outside_a_block_that_reads_another
+	right T
+	> sat <:e>:tau & { G (o1[t]:sbf = <:c>:sbf) }:tau = 0 && <:e>:tau != 0
+
+# At e = 1 the block is left, and it holds the program that always writes c.
+constant_is_not_always_outside_a_block_that_reads_another
+	right F
+	> valid <:e>:tau & { G (o1[t]:sbf = <:c>:sbf) }:tau = 0
+
+# With c = 1 and d = 0 the block holds every program.
+constant_met_with_a_block_that_reads_another
+	right T
+	> sat <:c>:tau & { G (o1[t]:tau & <:d>:tau = 0) }:tau != 0
+
+# At d = 0 nothing written to o1 meets d, so the block is 0 whatever c is.
+constant_met_with_a_block_that_another_makes_empty
+	right F
+	> sat <:c>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = 0
+
+# Two turns: e is read by no block, d by one that e stands beside, c by one
+# that d stands beside. With c = 1 the inner block is 0, and so is d.
+constants_that_wait_for_each_other_beside_blocks
+	right F
+	> sat <:e>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = { G (o1[t]:bv[1] = 0 && <:c>:bv[1] = 0) }:tau && <:c>:bv[1] = 1
+
+# The run needs a value of e and one of c, and only c is seen in o1.
+run_with_a_constant_beside_a_block_that_reads_another
+	right o1 1 1
+	> run 2 steps G (o1[t]:bv[1] = <:c>:bv[1]) && <:e>:tau & { G (o3[t]:bv[1] = <:c>:bv[1]) }:tau != 0 && <:c>:bv[1] = 1
+
 # A split tests an output at values of its type, also at the points of an order.
 split_beside_an_output_of_an_order
 	right text x := 

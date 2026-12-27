@@ -5795,6 +5795,13 @@ a temporal formula. For example,
 At zero the block contains the program that always writes zero. At every
 other value the block is empty. Neither case gives equality.
 
+A constant beside a block that reads another constant is decided with that
+block as a value: `sat <:e>:tau = { G (o1[t]:sbf = <:c>:sbf) }:tau` gives T, as
+some `<:e>` equals the block whatever `<:c>` is. A constant beside a block that
+reads this constant, as in
+`sat <:c>:tau & { G (o1[t]:tau & <:c>:tau = 0) }:tau != 0`, gets no verdict
+where the case split above does not decide it.
+
 A value written to a stream can itself read the constant. For example,
 in `{ o1[0]:tau = { o2[0]:bv[1] = <:b>:bv[1] }:tau }:tau` the inner
 value uses the same bit as the rest of the query. The two values obtained

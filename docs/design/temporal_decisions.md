@@ -396,8 +396,9 @@ on and the user may.
   uninterpreted constants, one value of the constant serves the whole play.
   The condition for winning a game can itself contain a stored value. Before
   binding a name, `close_over_constants` uses the same case split as the
-  non-temporal decision. If part of the name is still hidden in a value,
-  this closure gives no verdict.
+  non-temporal decision. A name that a value reads is bound after the names
+  that no value reads (`normalize_parameter_closure`). A name beside a value
+  that reads this name gives no verdict where neither step brings it out.
 - `realizable` and `run` must agree: what is realizable has a program to run. The
   exceptions are named in the README.
 - `valid` of a formula with a temporal operator is `sat` of its negation, on that one

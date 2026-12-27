@@ -287,20 +287,30 @@ static result<void> build_data_arena(data_arena<node>& a,
 // normalizer.tmpl.h
 template <NodeType node>
 tref expose_closure_guards(tref fm);
+template <NodeType node>
+result<tref> normalize_existential_closure(tref fm);
+template <NodeType node>
+result<tref> normalize_universal_closure(tref fm);
 
 // `f` with each uninterpreted constant it reads bound by a quantifier, ex
 // when `exists` and all otherwise. The constants are bound in the order of
-// their printed form, each by a variable of its type.
+// their printed form, each by a variable of its type. Where a value reads
+// one, the normalizer binds every free name of `f`; nullptr when it cannot.
 template <NodeType node>
 tref close_over_constants(tref f, bool exists) {
 	using tau = tree<node>;
 	// Renaming the visible occurrences alone would give the game a
-	// second choice of the same name. Leave the question undecided if
-	// a parameter is still hidden after the case split. In a run's step
-	// the hidden ones are labels (map_parameters).
+	// second choice of the same name: a parameter still hidden after the
+	// case split is bound after the others (normalize_parameter_closure).
+	// In a run's step the hidden ones are labels (map_parameters).
 	if (run_values_depth == 0 && reads_constant_in_block<node>(f)) {
 		f = expose_closure_guards<node>(f);
-		if (reads_constant_in_block<node>(f)) return nullptr;
+		if (reads_constant_in_block<node>(f)) {
+			const auto closed = exists
+				? normalize_existential_closure<node>(f)
+				: normalize_universal_closure<node>(f);
+			return closed.has_value() ? closed.value() : nullptr;
+		}
 	}
 	std::vector<std::pair<std::string, tref>> named;
 	for (tref c : names_of<node>(f)) named.emplace_back(

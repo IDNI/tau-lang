@@ -1178,17 +1178,16 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 // The existential closure of n over its free variables and captures. A
 // capture is an unknown as a variable is, and lean_capture_conjunction_sat
 // reads it so; the binders take variables only, so each capture becomes a
-// fresh variable of the type of the term it stands for. A projection can
-// keep uninterpreted constants free.
+// fresh variable of the type of the term it stands for. The names in
+// @p keep stay free.
 template <NodeType node>
-tref existential_closure(tref n, bool close_constants = true) {
+tref existential_closure(tref n, const trefs& keep = {}) {
 	using tau = tree<node>;
 	const trefs free_vars = get_free_vars<node>(n);
 	trefs vars;
 	subtree_map<node, tref> fresh;
 	for (tref v : free_vars) {
-		if (!close_constants && tau::get(v).child_is(tau::uconst_name))
-			continue;
+		if (subtree_vec_contains<node>(keep, v)) continue;
 		if (!tau::get(v).is(tau::capture)) {
 			vars.push_back(v);
 			continue;
@@ -1220,44 +1219,53 @@ tref expose_closure_guards(tref fm) {
 	});
 }
 
-// A binder reaches the visible occurrences of a name only. Eliminate the
-// ordinary variables with the parameters fixed, then bring rigid tests out
-// of the remaining values before closing over their names.
+// A binder reaches the visible occurrences of a name only, so a name that a
+// value reads is bound after all others. Binders of one kind commute: the
+// names that no value reads are eliminated first, and `c != 0 && c < A(d)`
+// leaves a condition on A(d), which is one on d. Where that frees no name,
+// the rigid tests are brought out of the values. Each turn leaves fewer
+// names in the values; a name beside a value that reads it may stay there.
 template <NodeType node>
 result<tref> normalize_parameter_closure(tref fm, bool universal) {
 	using tau = tree<node>;
-	auto close = [&](tref f, bool constants) {
-		if (!universal) return existential_closure<node>(f, constants);
+	auto close = [&](tref f, const trefs& keep) {
+		if (!universal) return existential_closure<node>(f, keep);
 		trefs vars;
 		for (tref v : get_free_vars<node>(f))
-			if (constants || !tau::get(v).child_is(tau::uconst_name))
-				vars.push_back(v);
+			if (!subtree_vec_contains<node>(keep, v)) vars.push_back(v);
 		return tau::build_wff_all_many(vars, f);
 	};
-	if (!tau::get(fm).find_top(is_child<node, tau::ba_constant>)
-		|| parameters_in_values<node>(fm, true).empty())
-		return normalize_non_temp<node>(close(fm, true));
-
+	auto names_in_values = [](tref f) {
+		trefs names;
+		for (tref p : parameters_in_values<node>(f, true))
+			names.push_back(tau::trim(p));
+		return names;
+	};
 	result<tref> r;
-	TAU_TRY(tref projected, normalize_non_temp<node>(close(fm, false)));
-	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
-		return r.with_value(projected);
-	if (!parameters_in_values<node>(projected, true).empty()) {
+	tref rest = fm;
+	for (trefs held = names_in_values(fm); !held.empty();) {
+		TAU_TRY(rest, normalize_non_temp<node>(close(rest, held)));
+		if (tau::get(rest).equals_T() || tau::get(rest).equals_F())
+			return r.with_value(rest);
+		trefs left = names_in_values(rest);
 		// a label of a value, in a run's step (map_parameters)
-		if (run_values_depth > 0)
-			return normalize_non_temp<node>(close(fm, true));
-		tref exposed = expose_closure_guards<node>(projected);
-		if (exposed != projected) {
-			TAU_TRY(projected, normalize_non_temp<node>(exposed));
+		if (!left.empty() && run_values_depth > 0) {
+			rest = fm;
+			break;
 		}
-		// No visible binder can specialize an occurrence still in a value.
-		if (!parameters_in_values<node>(projected).empty())
+		if (left.size() >= held.size()) {
+			TAU_TRY(rest, normalize_non_temp<node>(
+				expose_closure_guards<node>(rest)));
+			left = names_in_values(rest);
+		}
+		if (left.size() >= held.size())
 			return r.with_error(code::unsupported_operation,
 				"a value still depends on an uninterpreted constant "
 				"after eliminating the other variables");
+		held = std::move(left);
 	}
-	TAU_TRY(tref normalized, normalize_non_temp<node>(close(projected, true)));
-	return r.with_value(normalized);
+	TAU_TRY(rest, normalize_non_temp<node>(close(rest, {})));
+	return r.with_value(rest);
 }
 
 template <NodeType node>
