@@ -435,23 +435,6 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( bv_decide_on_growing_bits(q, 16, never, late)
 			== std::optional<bool>(true) );
 		CHECK( !late );
-		// under a memory limit of the command the tables take at most half
-		// of what it may still add: no table that holds the product fits
-		// in 1 MB, so the question is left to cvc5 before the limit is
-		// reached, never answered with it
-		const size_t saved_limit = memory_limit_param;
-		memory_limit_param = 1;
-		{
-			limits_scope command;
-			std::optional<bool> v = true;
-			late = true;
-			CHECK_NOTHROW( v = bv_decide_on_growing_bits(q, 16, never,
-				late) );
-			CHECK( !v );
-			CHECK( !late );
-			CHECK( limits_scope::reached() == limit_kind::none );
-		}
-		memory_limit_param = saved_limit;
 		// past the bound of the tables without a memory limit, declined
 		bv_bitblast_retry_max_nodes = size_t{1} << 12;
 		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
@@ -459,6 +442,38 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
 		bv_bitblast_max_nodes = saved_nodes;
 		bv_bitblast_retry_max_nodes = saved_retry;
+	}
+
+	TEST_CASE("remaining memory cannot send a bit model to another solver") {
+		const option_text_guard first("bv-bitblast-max-nodes", "1");
+		const auto never = data_bdd::clock::time_point::max();
+		const auto x = cvc5_term_manager.mkConst(bv_sort(2), "free_x");
+		const auto i = make_bitvector_var(bv_sort(2), "i");
+		const auto y = make_bitvector_var(bv_sort(2), "y");
+		// All three nonzero x work. The path tries bit 0 low first,
+		// so it must then take bit 1 high.
+		const auto q = make_term_and(make_term_distinct(x,
+			make_bitvector_value(2, 0)), make_term_forall(i,
+				make_term_exists(y, make_term_equal(y, make_bitvector_xor(i, x)))));
+		auto model = [&](const cvc5::Term& question, const char* expected) {
+			bool late = false;
+			std::unordered_map<cvc5::Term, std::string> bits;
+			REQUIRE(bv_try_bits(question, 2, bv_bitblast_max_nodes, never,
+				late, true, &bits) == true);
+			CHECK_FALSE(late);
+			CHECK(bits.at(x) == expected);
+		};
+		model(q, "10");
+		const limits_scope command(never);
+		// Fix the measured growth at zero, independent of the allocator.
+		// Half of 1024 bytes at 256 bytes per node admits only the leaves.
+		limits().process_start = limits().accounted_start = UINT64_MAX;
+		limits().memory = 1024;
+		model(q, "10");
+		model(q, "10");
+		model(make_term_equal(x, make_bitvector_value(2, 1)), "01");
+		model(q, "10");
+		CHECK(limits_scope::reached() == limit_kind::none);
 	}
 
 	// cvc5's unknown is no answer of the question: the bits decide it at

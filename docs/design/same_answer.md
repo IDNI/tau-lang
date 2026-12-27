@@ -85,10 +85,12 @@ the [direct game](fixpoint_route.md) runs without asking `ltlsynt` for the
 same verdict. A finite game can continue while a tool runs, and a game
 can run while a child answers a closed arithmetic question. Either can
 supply the verdict. The program comes from the game alone. `ltlsynt` is
-given the same text. A question whose model is used
-gets a cvc5 solver of its own and makes its variables in the order of the formula, which is
-what the model follows: measured on 703 questions, and not proved for the inside of cvc5, as
-the numbers of its terms go on counting from one question to the next.
+given the same text. Each cvc5 search that can supply a [bit-vector model](numbers.md)
+copies the question into a fresh term manager, even after an abandoned
+slice. The first bit table and the growing tables ahead of cvc5 get the
+same sizes as in an unlimited question. The bits and cvc5 can choose
+different models, so a share of the time or memory left cannot give one
+of them priority.
 
 ## What else was considered
 

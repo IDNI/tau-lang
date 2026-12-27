@@ -5,9 +5,8 @@
 # that the bits decline on their first budget (a table of 2^20 nodes, no
 # product of two values past 10 bits) are tried on the bits again, on tables
 # that double, before cvc5 takes them: cvc5's instantiation ran for minutes
-# on such questions. Without a memory limit the tables grow to 2^22 nodes,
-# which hold products of two values of up to 12 bits; under one, to half of
-# what the command may still add. Past that budget cvc5 decides as before.
+# on such questions. The tables grow to 2^22 nodes, which hold products of
+# two values of up to 12 bits. Past that budget cvc5 decides as before.
 # The bits decide exactly: a wrong verdict, an UNKNOWN or a limit fails a
 # case.
 #
@@ -42,10 +41,9 @@ add_repl_test(bv_growing_bits-product_join_12
 	FAIL_REGEX "%1: T|limit reached|${_bits_fail}"
 	TIMEOUT 120 REQUIRES bv)
 
-# Under a memory limit the second attempt keeps within half of what the
-# command may still add and leaves the rest to cvc5, which answers this one:
-# no table of that budget holds a product of two 16-bit values, so the
-# attempt declines it at once and never reaches the limit itself.
+# Even the last table declines a product of two 16-bit values before
+# building it. The solver can take z equal to the product for every pair
+# of inputs. The memory limit leaves that choice of method unchanged.
 add_repl_test(bv_growing_bits-memory_limit_left_to_cvc5
 	"valid all x:bv[16] all y:bv[16] ex z:bv[16] (z = x * y)"
 	"%1: T[\r\n]" NO_TRACE

@@ -100,6 +100,14 @@ In two bits `x = {0} + u` reduces to `x = u`, so both get 3. In `x = {0} - u` th
 difference remains and the model gives both 0. There is no general preference for
 zero in arithmetic. In four bits `x + u = {3}` gives `x = 4` and `u = 15`.
 
+Under quantifier alternation the bit solver gets the first chance at a
+model. It takes the low branch wherever it can still reach true. If the
+first table runs out of room, the tables double up to the retry bound,
+with the product width fixed by each size. A refusal or a full last table
+leaves the model to cvc5. The two can choose different values. The same
+sizes apply with a time or memory limit, and every attempt keeps the
+original deadline. A limit can end the search at any of them.
+
 ## Floating point
 
 **One implementation of the operations, used three times.** `float_core.h` computes IEEE

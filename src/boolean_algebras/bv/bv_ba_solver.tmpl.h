@@ -1026,46 +1026,23 @@ inline size_t bv_product_width_within(size_t nodes) {
 	return width;
 }
 
-/**
- * @brief Bytes a node of cvc5_bitblast_sat's table costs at most once its
- * tables settle: the node, its slots of the unique table and its four memo
- * entries with their slots (data_bdd). Growing and collecting copy these
- * for a moment, at most twice over. Measured, a table of 2^20 nodes adds
- * about a hundred megabytes.
- */
-inline constexpr size_t bv_bitblast_bytes_per_node = 256;
-
 inline constexpr size_t bv_max_table_nodes =
 	std::min<size_t>(data_bdd::max_ids - 1, SIZE_MAX / 8);
 
-/**
- * @brief The largest table bv_decide_on_growing_bits may take now: under a
- * memory limit of the command (global_limits.h), the nodes whose bytes
- * (bv_bitblast_bytes_per_node) are at most half of what the command may
- * still add, so that the table stops on its own size before the limit, its
- * copies included; never more than `bv_bitblast_retry_max_nodes`, with a
- * memory limit or without one. Never more than cvc5_bitblast_sat can count
- * four times over.
- * @return The nodes; 0 when no memory is left.
- */
-inline size_t bv_growing_bits_cap() {
-	// a memory limit only lowers the cap: a large one must not let the
-	// retry build more than it does without a limit
-	const size_t cap = std::min(bv_bitblast_retry_max_nodes, bv_max_table_nodes);
-	if (!limits_memory()) return cap;
-	const uint64_t share = limits_memory_left() / 2
-		/ bv_bitblast_bytes_per_node;
-	return (size_t)std::min<uint64_t>(share, cap);
-}
-
-// Before cvc5 the cap can only shrink. After cvc5's unknown the last
-// table takes even a product too wide for the measured estimate.
-inline std::optional<bool> bv_grow_tables(const cvc5::Term& question,
-	size_t max_width, std::chrono::steady_clock::time_point stop, bool& late,
-	bool after_cvc5, std::unordered_map<cvc5::Term, std::string>* model)
+/// Retry a table that ran out of room. Its size determines which products
+/// fit. A smaller last table could hand a model to a different solver, so
+/// only the node setting and the representation bound the doubling. The
+/// BDD checks the command limits and the original question deadline.
+inline std::optional<bool> bv_decide_on_growing_bits(
+	const cvc5::Term& question, size_t max_width,
+	std::chrono::steady_clock::time_point deadline, bool& late,
+	std::unordered_map<cvc5::Term, std::string>* model = nullptr,
+	bool after_cvc5 = false)
 {
+	late = false;
 	size_t nodes = std::max(bv_bitblast_max_nodes, size_t{ 1 });
-	size_t cap = after_cvc5 ? bv_max_table_nodes : bv_growing_bits_cap();
+	const size_t cap = after_cvc5 ? bv_max_table_nodes
+		: std::min(bv_bitblast_retry_max_nodes, bv_max_table_nodes);
 	if (!after_cvc5 && nodes > cap) {
 		LOG_DEBUG << "No room for the bits past a table of " << cap
 			<< " nodes";
@@ -1077,7 +1054,7 @@ inline std::optional<bool> bv_grow_tables(const cvc5::Term& question,
 		const size_t product = after_cvc5 && nodes == cap
 			? SIZE_MAX : bv_product_width_within(nodes);
 		bool outgrown = false;
-		auto v = cvc5_bitblast_sat(question, max_width, nodes, stop, &late,
+		auto v = cvc5_bitblast_sat(question, max_width, nodes, deadline, &late,
 			product, &outgrown, model);
 		if (v) {
 			LOG_DEBUG << (after_cvc5 ? "cvc5 left it unknown, decided"
@@ -1086,8 +1063,6 @@ inline std::optional<bool> bv_grow_tables(const cvc5::Term& question,
 			return v;
 		}
 		if (late || !outgrown) return std::nullopt;
-		// what the command may still add bounds the next table too
-		if (!after_cvc5) cap = std::min(cap, bv_growing_bits_cap());
 		if (nodes >= cap) {
 			LOG_DEBUG << "The bits outgrew a table of " << nodes << " nodes";
 			return std::nullopt;
@@ -1095,67 +1070,12 @@ inline std::optional<bool> bv_grow_tables(const cvc5::Term& question,
 	}
 }
 
-/**
- * @brief The verdict of @p question on its bits, on tables that double from
- * twice `bv_bitblast_max_nodes` and with products as wide as each table can
- * hold (bv_product_width_within), for a question the first attempt on the
- * bits declined for want of room.
- *
- * The BDD of the bits decides a question exactly under any quantifier
- * alternation (cvc5_bitblast_sat); only its size bounds it. The retry keeps
- * within a budget of its own, so that it never takes from the question an
- * answer cvc5 would give within the limits of the command: its tables grow
- * at most to bv_growing_bits_cap, read again before each, and it stops at
- * half the time the question and the command have left. One
- * that outgrows that budget leaves the question to cvc5, as without the
- * retry. All the tables before the last cost as much as the last one at
- * most, and a product too wide for a table is declined before any of its
- * work.
- * @param question A translated, Boolean cvc5 term.
- * @param max_width Widest bit-vector sort taken.
- * @param deadline When the question's own time is up.
- * @param late Out: set to `true` exactly when the bits stopped at
- * @p deadline.
- * @return The verdict; nullopt when it stopped at @p deadline, when the
- * largest table of its budget could not hold the bits, when it spent its
- * share of the command's time, or when the bits decline the question for
- * another reason than room.
- */
-inline std::optional<bool> bv_decide_on_growing_bits(
-	const cvc5::Term& question, size_t max_width,
-	std::chrono::steady_clock::time_point deadline, bool& late,
-	std::unordered_map<cvc5::Term, std::string>* model = nullptr)
-{
-	using clock = std::chrono::steady_clock;
-	late = false;
-	if (!bv_bitblast_retry_max_nodes) return std::nullopt;
-	// half the time the question and the command have left, the rest
-	// for cvc5
-	clock::time_point stop = deadline;
-	if (deadline != clock::time_point::max()) {
-		const auto now = clock::now();
-		if (deadline <= now) { late = true; return std::nullopt; }
-		stop = now + (deadline - now) / 2;
-	}
-	if (const auto command = limits_deadline()) {
-		const auto now = clock::now();
-		if (*command <= now) return std::nullopt;
-		stop = std::min(stop, now + (*command - now) / 2);
-	}
-	auto v = bv_grow_tables(question, max_width, stop, late, false, model);
-	// Spending the retry's share alone leaves the question to cvc5.
-	if (!v && late) late = clock::now() >= deadline;
-	return v;
-}
-
 // Under quantifier alternation or a functional quantifier cvc5's
 // instantiation does not finish past a few bits on what the bits
 // declined for want of room (`all x ex y (y * y = x * x)` at 16
 // bits, a fex of a product of two values): the bits try again on
-// larger tables first, within a budget of their own under the
-// limits of the command (bv_decide_on_growing_bits). They decide
-// exactly, so the verdict is the question's; past the budget the
-// question goes to cvc5 as before.
+// larger tables first. A refusal or a full last table leaves the
+// question to cvc5. A timeout ends the question.
 // Only up to bv_bitblast_max_width, also with a fex or fall: the
 // bits of wider values that outgrew the first table hardly fit in
 // any.
@@ -1201,8 +1121,8 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
 	const cvc5::Term& question,
 	std::chrono::steady_clock::time_point deadline, bool& late)
 {
-	late = false;
-	return bv_grow_tables(question, SIZE_MAX, deadline, late, true, nullptr);
+	return bv_decide_on_growing_bits(question, SIZE_MAX, deadline, late,
+		nullptr, true);
 }
 
 /**
