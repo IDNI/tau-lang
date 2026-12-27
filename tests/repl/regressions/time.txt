@@ -2205,3 +2205,15 @@ lost_input_rule_through_a_definition
 lost_input_rule_also_false_on_every_trace
 	right F
 	> realizable always (i1[t-1]:sbf = 1 && i1[t]:sbf = 0 && i1[t]:sbf = 1)
+
+# With <:c> = 0 and o2 = o3 = 0 the until ends at the first i1 that is not 0, and without one
+# i1 is 0 for ever. The win hangs on the constant, and the regions of the game keep o2 bound.
+constant_on_which_a_goal_with_products_hangs
+	right T
+	> set ltl-fixpoint-route off. realizable ((o3[t]:bv[2] = 0) U ((o2[t]:bv[2] * o2[t]:bv[2]) + <:c>:bv[2] < i1[t]:bv[2])) || G F (i1[t]:bv[2] = 0)
+
+# A square is 0 or 1 modulo 4. With <:c> = 1 the sum is 1 or 2 and with <:c> = 2 it is 2 or 3,
+# never below i1 = 1, and i1 = 1 at every step is never 0.
+constant_that_loses_the_goal_with_products
+	right F
+	> set ltl-fixpoint-route off. realizable (<:c>:bv[2] = {1} || <:c>:bv[2] = {2}) && (((o3[t]:bv[2] = 0) U ((o2[t]:bv[2] * o2[t]:bv[2]) + <:c>:bv[2] < i1[t]:bv[2])) || G F (i1[t]:bv[2] = 0))
