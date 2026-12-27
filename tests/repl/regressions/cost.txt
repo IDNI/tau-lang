@@ -715,6 +715,35 @@ one_bit_sum_of_thirteen_copies_of_an_input
 	o99 1 0 0 1
 	> run 4 steps (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i1[t]:bv[1]) && (always o3[t]:bv[1] = i1[t]:bv[1]) && (always o4[t]:bv[1] = i1[t]:bv[1]) && (always o5[t]:bv[1] = i1[t]:bv[1]) && (always o6[t]:bv[1] = i1[t]:bv[1]) && (always o7[t]:bv[1] = i1[t]:bv[1]) && (always o8[t]:bv[1] = i1[t]:bv[1]) && (always o9[t]:bv[1] = i1[t]:bv[1]) && (always o10[t]:bv[1] = i1[t]:bv[1]) && (always o11[t]:bv[1] = i1[t]:bv[1]) && (always o12[t]:bv[1] = i1[t]:bv[1]) && (always o13[t]:bv[1] = i1[t]:bv[1]) && (always o99[t]:bv[1] = o1[t]:bv[1] + o2[t]:bv[1] + o3[t]:bv[1] + o4[t]:bv[1] + o5[t]:bv[1] + o6[t]:bv[1] + o7[t]:bv[1] + o8[t]:bv[1] + o9[t]:bv[1] + o10[t]:bv[1] + o11[t]:bv[1] + o12[t]:bv[1] + o13[t]:bv[1])
 
+# The constant is one bit of the whole play. Each output is defined by what is known, so
+# there is a program for either value.
+one_bit_joined_with_a_constant
+	right T
+	> realizable (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o99[t]:bv[1] = (o1[t]:bv[1] | o2[t]:bv[1] | o3[t]:bv[1] | o4[t]:bv[1] | o5[t]:bv[1] | o6[t]:bv[1] | o7[t]:bv[1] | o8[t]:bv[1] | o9[t]:bv[1] | o10[t]:bv[1] | o11[t]:bv[1] | o12[t]:bv[1] | <:c>:bv[1]))
+
+# The constant has another type than the first stream of the comparison.
+one_bit_joined_with_a_bit_of_a_wider_constant
+	right T
+	> realizable (always o77[t]:bv[2] = {3}:bv[2]) && (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o99[t]:bv[1] = ((bv[1]) (o77[t]:bv[2] & <:c>:bv[2]) | o1[t]:bv[1] | o2[t]:bv[1] | o3[t]:bv[1] | o4[t]:bv[1] | o5[t]:bv[1] | o6[t]:bv[1] | o7[t]:bv[1] | o8[t]:bv[1] | o9[t]:bv[1]))
+
+# With every input 0 the output is c.
+one_bit_joined_with_a_constant_that_has_to_be_0
+	right T
+	> realizable (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o99[t]:bv[1] = (o1[t]:bv[1] | o2[t]:bv[1] | o3[t]:bv[1] | o4[t]:bv[1] | o5[t]:bv[1] | o6[t]:bv[1] | o7[t]:bv[1] | o8[t]:bv[1] | o9[t]:bv[1] | o10[t]:bv[1] | o11[t]:bv[1] | o12[t]:bv[1] | <:c>:bv[1])) && (always ((i1[t]:bv[1] = 0 && i2[t]:bv[1] = 0 && i3[t]:bv[1] = 0 && i4[t]:bv[1] = 0 && i5[t]:bv[1] = 0 && i6[t]:bv[1] = 0 && i7[t]:bv[1] = 0 && i8[t]:bv[1] = 0 && i9[t]:bv[1] = 0 && i10[t]:bv[1] = 0 && i11[t]:bv[1] = 0 && i12[t]:bv[1] = 0) -> o99[t]:bv[1] = 0))
+
+one_bit_joined_with_a_constant_that_cannot_be_0
+	right F
+	> realizable <:c>:bv[1] = 1 && (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o99[t]:bv[1] = (o1[t]:bv[1] | o2[t]:bv[1] | o3[t]:bv[1] | o4[t]:bv[1] | o5[t]:bv[1] | o6[t]:bv[1] | o7[t]:bv[1] | o8[t]:bv[1] | o9[t]:bv[1] | o10[t]:bv[1] | o11[t]:bv[1] | o12[t]:bv[1] | <:c>:bv[1])) && (always ((i1[t]:bv[1] = 0 && i2[t]:bv[1] = 0 && i3[t]:bv[1] = 0 && i4[t]:bv[1] = 0 && i5[t]:bv[1] = 0 && i6[t]:bv[1] = 0 && i7[t]:bv[1] = 0 && i8[t]:bv[1] = 0 && i9[t]:bv[1] = 0 && i10[t]:bv[1] = 0 && i11[t]:bv[1] = 0 && i12[t]:bv[1] = 0) -> o99[t]:bv[1] = 0))
+
+# The input is 1 at some step and 0 at another, so o1 = i1 & c is 1 at a step only for c = 1.
+one_bit_follows_an_input_and_a_constant
+	right T
+	> realizable always (o1[t]:bv[1] = (i1[t]:bv[1] & <:c>:bv[1]) && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1))
+
+one_bit_follows_an_input_and_a_constant_that_is_0
+	right F
+	> realizable <:c>:bv[1] = 0 && (always (o1[t]:bv[1] = (i1[t]:bv[1] & <:c>:bv[1]) && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)))
+
 # With widening on 1 + 1 is 2 also for one bit, and no output makes the sum 0.
 one_bit_sum_that_widening_makes_exact
 	right F

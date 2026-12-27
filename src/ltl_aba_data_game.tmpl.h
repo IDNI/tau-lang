@@ -2210,6 +2210,15 @@ static bool reads_bound_value(tref c) {
 			&& !tau::get(v).child_is(tau::uconst_name); });
 }
 
+// The bits of a value of stream `s` in the circuits of code_regions, 0 for none.
+// A value of one bit is its code, but while widening is active a comparison may
+// still have to be computed wider than its type (make_code_window).
+template <NodeType node>
+static size_t circuit_width(const code_window::stream& s) {
+	return !s.two ? s.modular : pack_widening_active<node>() ? 0
+		: pack_modular_width<node>(s.tid);
+}
+
 // The code window of `atoms`, when every stream has a two-element type, is
 // read only through equalities and complements, has few elements, a
 // modular type of at most max_blasted_width bits, a dense order read
@@ -2513,9 +2522,9 @@ std::optional<code_window> make_code_window(
 	// A comparison that reads constants and no stream (`<:x> = {a}`, as
 	// the normalizer may write `o1 = <:x> && o1 = {a}`) has one truth value
 	// for the whole play: it is a condition itself (code_regions::eval).
-	// A constant a comparison over modular streams reads is its n bits, each
-	// rigid the same way: bit i is the condition (c & 2^i) = 2^i, which the
-	// circuits read (code_regions::blast).
+	// A constant of a modular type beside a stream the circuits read is its n
+	// bits, each rigid the same way: bit i is the condition (c & 2^i) = 2^i,
+	// which the circuits read (code_regions::blast).
 	for (auto& [atom, _] : atoms) {
 		// A quantifier over constants alone (`ex x x * x = <:c>`, a
 		// residue the skeleton holds rigid) is one condition whole: its
@@ -2542,25 +2551,30 @@ std::optional<code_window> make_code_window(
 			auto vars = tau::get(bound ? atom : c)
 				.select_top(is_child<node, tau::io_var>);
 			if (vars.empty() || !reads_constant<node>(c)) continue;
-			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
-			if (!s.modular) continue;
-			if (preferred && s.modular > max_constant_bits) return fail();
-			for (tref v : vars)
-				if (size_t at = w.index.at(get_var_name<node>(v));
-					w.streams[at].modular) bit_streams.insert(at);
+			bool on_bits = false;
+			for (tref v : vars) {
+				const size_t at = w.index.at(get_var_name<node>(v));
+				if (circuit_width<node>(w.streams[at])) on_bits = true;
+				if (w.streams[at].modular) bit_streams.insert(at);
+			}
+			if (!on_bits) continue;
 			for (tref b : tau::get(c).select_all([](tref n) {
 				const auto& t = tau::get(n);
 				return t.is(tau::bf) && t.children_size() == 1
 					&& tau::get(t.first()).is(tau::variable)
 					&& tau::get(t.first()).child_is(tau::uconst_name); }))
 			{
-				if (find_ba_type<node>(b) != s.tid
+				const size_t tid = find_ba_type<node>(b);
+				const size_t width = pack_modular_width<node>(tid);
+				if (!width
 					|| std::ranges::any_of(w.constant_bits, [&](auto& x) {
 						return tau::subtree_equals(x.first->get(), b); }))
 							continue;
+				if (width > (preferred ? max_constant_bits : max_code_width))
+					return fail();
 				std::vector<size_t> bits;
-				for (size_t i = 0; i < s.modular; ++i) {
-					tref k = pack_value_constant<node>(s.tid, size_t{1} << i);
+				for (size_t i = 0; i < width; ++i) {
+					tref k = pack_value_constant<node>(tid, size_t{1} << i);
 					if (!k) return fail();
 					bits.push_back(condition(tau::build_bf_eq(
 						tau::build_bf_and(b, k), k)));
@@ -3378,14 +3392,6 @@ struct code_regions {
 		return bit_circuits::shifted(bdd, x, y, left);
 	}
 
-	// The bits of a value of stream `s` in the circuits, 0 for none. A value of
-	// one bit is its code, but while widening is active a comparison may still
-	// have to be computed wider than its type (make_code_window).
-	static size_t circuit_width(const code_window::stream& s) {
-		return !s.two ? s.modular : pack_widening_active<node>() ? 0
-			: pack_modular_width<node>(s.tid);
-	}
-
 	// The bits of `term`, a term over streams of modular type `tid` and
 	// width `n`, least significant first; nullopt for an operator the
 	// circuits do not cover, or a product or a quotient that outgrows its
@@ -3397,7 +3403,7 @@ struct code_regions {
 			tref v = b.first();
 			auto it = w.index.find(get_var_name<node>(v));
 			if (it == w.index.end()) return std::nullopt;
-			if (circuit_width(w.streams[it->second]) != n)
+			if (circuit_width<node>(w.streams[it->second]) != n)
 				return std::nullopt;
 			const size_t k = (size_t)get_io_var_shift<node>(v);
 			bits out(n);
@@ -3540,7 +3546,7 @@ struct code_regions {
 		if (!vars.empty()) {
 			const auto& s = w.streams[w.index.at(
 				get_var_name<node>(vars[0]))];
-			tid = s.tid, n = circuit_width(s);
+			tid = s.tid, n = circuit_width<node>(s);
 		}
 		// The sides have a type of their own where a cast stands over the
 		// streams.
@@ -3766,7 +3772,7 @@ struct code_regions {
 				get_var_name<node>(v))].set; g != SIZE_MAX)
 					return compare_sets(f, w.sets[g]);
 		if (all([](const auto& s) { return s.finite(); })) {
-			if (all([](const auto& s) { return circuit_width(s) > 0; }))
+			if (all([](const auto& s) { return circuit_width<node>(s) > 0; }))
 				if (auto r = blast_comparison(f)) return r;
 			if (bdd.full) return std::nullopt;
 			auto r = tabulate(f);
