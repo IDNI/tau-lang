@@ -8330,8 +8330,7 @@ result<typename interpreter<node>::update_plan>
 				bodies.push_back(body);
 			}
 		}
-		// goals alone leave every step open
-		if (bodies.empty() && !goals) return std::nullopt;
+		// nothing, or goals alone, leaves every step open
 		if (remembered && !remembered->empty()) {
 			bodies.push_back(remembered->rules());
 			if (no_step(bodies.back())) return std::nullopt;

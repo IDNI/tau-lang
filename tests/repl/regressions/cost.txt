@@ -1112,3 +1112,72 @@ definition_whose_text_takes_longer_than_the_limit
 	right no \.\.\.
 	> pairs() := {(a1 b1' | a1' b1) & (a2 b2' | a2' b2) & (a3 b3' | a3' b3) & (a4 b4' | a4' b4) & (a5 b5' | a5' b5) & (a6 b6' | a6' b6) & (a7 b7' | a7' b7) & (a8 b8' | a8' b8) & (a9 b9' | a9' b9) & (a10 b10' | a10' b10) & (a11 b11' | a11' b11) & (a12 b12' | a12' b12) & (a13 b13' | a13' b13) & (a14 b14' | a14' b14) & (a15 b15' | a15' b15) & (a16 b16' | a16' b16) & (a17 b17' | a17' b17) & (a18 b18' | a18' b18) & (a19 b19' | a19' b19) & (a20 b20' | a20' b20) & (a21 b21' | a21' b21) & (a22 b22' | a22' b22) & (a23 b23' | a23' b23) & (a24 b24' | a24' b24) & (a25 b25' | a25' b25) & (a26 b26' | a26' b26) & (a27 b27' | a27' b27) & (a28 b28' | a28' b28) & (a29 b29' | a29' b29) & (a30 b30' | a30' b30) & (a31 b31' | a31' b31) & (a32 b32' | a32' b32) & (a33 b33' | a33' b33) & (a34 b34' | a34' b34) & (a35 b35' | a35' b35) & (a36 b36' | a36' b36) & (a37 b37' | a37' b37) & (a38 b38' | a38' b38) & (a39 b39' | a39' b39) & (a40 b40' | a40' b40)}:sbf
 	> defs
+
+# The later rule speaks of outputs that no rule had: nothing gives way to it, and
+# the rule of o1 stays beside it, though both read i1. It keeps its words.
+rule_of_new_outputs_beside_an_older_rule
+	flags --time-limit 5
+	right o1 x 5 2000 200000
+	right o2 x x 1 0
+	right o3 x x 0 1
+	right o4 x x 0 0
+	right o5 x x 0 0
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G (o1[t]:bv[24] = i1[t]:bv[24])
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {12}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {11}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {10}:bv[16])) ? o4[t]:bv[24] = {0}:bv[24] : o4[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {15}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {14}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {13}:bv[16])) ? o5[t]:bv[24] = {0}:bv[24] : o5[t]:bv[24] = {1}:bv[24]))
+	> F
+	> F
+
+# The rules of o2 and o3 are played on as they are, whatever o1 is asked.
+rules_of_other_outputs_stay_beside_a_new_one
+	flags --time-limit 5
+	right o1 x x 2000 200000
+	right o2 x 1 1 0
+	right o3 x 1 0 1
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]) && (((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> G (o1[t]:bv[24] = i1[t]:bv[24])
+	> F
+	> F
+
+# Three updates, each of an output of its own.
+three_rules_of_an_output_each
+	flags --time-limit 5
+	right o1 x x x 200000
+	right o2 x 1 1 0
+	right o3 x x 0 1
+	right no part[0-9]+\(\)
+	input i1 5 5 2000 200000
+	input i18 0 0 4 7
+	input i19 0 0 0 8
+	input i20 0 0 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i18 : bv[16] := in file("i18")
+	> i19 : bv[16] := in file("i19")
+	> i20 : bv[16] := in file("i20")
+	> run 4 steps G (u[t]:tau = i0[t]:tau)
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {6}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {5}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {4}:bv[16])) ? o2[t]:bv[24] = {0}:bv[24] : o2[t]:bv[24] = {1}:bv[24]))
+	> G ((((i1[t]:bv[24] > {100000}:bv[24] && i20[t]:bv[16] != {9}:bv[16]) || (i1[t]:bv[24] > {10000}:bv[24] && i19[t]:bv[16] != {8}:bv[16]) || (i1[t]:bv[24] > {1000}:bv[24] && i18[t]:bv[16] != {7}:bv[16])) ? o3[t]:bv[24] = {0}:bv[24] : o3[t]:bv[24] = {1}:bv[24]))
+	> G (o1[t]:bv[24] = i1[t]:bv[24])
+	> F
