@@ -840,18 +840,23 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
  * The interpreter caches the solution to introspect the Mealy state at
  * runtime.
  *
- * The optional is empty when the formula was unrealizable (returned
- * nullptr), or when it has no future operator and @p synthesize is false.
+ * A first element that is nullptr does not say that the formula is
+ * unrealizable: the strategy may be in @p data_strategy. Only @p unrealizable
+ * says so. When neither is set, no strategy was found and none was excluded.
+ * The optional is empty when the strategy has no machine of the abstraction,
+ * or the formula has no future operator and @p synthesize is false.
  *
  * On the multi-state encoding path, the caller can read sol.aut.num_states,
  * sol.aut.edges, sol.atoms etc. without re-running synthesis.
  * @tparam node Tree node type.
- * With @p data_strategy, a formula the data game decides gets that game's
- * strategy there instead, and the first element is nullptr. The game is the
+ * A formula the data game decides gets that game's strategy in
+ * @p data_strategy, and the first element is nullptr. The game is the
  * one built from the formula where the direct fixpoint route has one
  * (fixpoint_route_strategy), which needs no ltlsynt.
  * @param fm Normalised LTL formula.
- * @param data_strategy Optional sink for the strategy of the data game.
+ * @param data_strategy Sink for the strategy of the data game. With nullptr
+ * only a machine over the atoms can be given: a formula whose atoms depend on
+ * each other is then an error where that machine cannot be played.
  * @param synthesize Synthesize a strategy also for a formula without future
  * operators, which is otherwise returned as its own safety formula.
  * @param unrealizable Optional sink, set when a procedure deciding the
@@ -868,7 +873,7 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 template <NodeType node>
 result<std::pair<tref, std::optional<ltl_aba_solution<node>>>>
 ltl_to_safety_formula_full(tref fm,
-	std::shared_ptr<data_game_strategy<node>>* data_strategy = nullptr,
+	std::shared_ptr<data_game_strategy<node>>* data_strategy,
 	bool synthesize = false, bool* unrealizable = nullptr,
 	bool needs_machine = false);
 

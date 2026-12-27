@@ -311,7 +311,8 @@ result<bool> trace_is_admissible(const std::string& spec_src,
 	// build both sides under comparison -- before being
 	// normalized and handed to the solver.
 	if (realizability_has_game_operators<node_t>(spec_fm)) {
-		TAU_TRY(auto full, ltl_to_safety_formula_full<node_t>(spec_fm));
+		TAU_TRY(auto full, ltl_to_safety_formula_full<node_t>(spec_fm,
+			nullptr));
 		auto& [safety_spec, ltl_sol] = full;
 		(void)ltl_sol;
 		if (!safety_spec) return r.with_error(code::internal_error,

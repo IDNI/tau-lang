@@ -2029,10 +2029,18 @@ ltl_strategy_as_safety_formula(tref fm,
 		data_strategy, unrealizable };
 	if (!attempts.select()) return r;
 	if (attempts.by_data) return nothing();
+	// Without a place for the strategy of the data game, a loss over
+	// dependent atoms decides nothing.
+	auto no_strategy = [&]() -> result<full_t> {
+		if (data_strategy || attempts.exact) return nothing();
+		return r.with_error(code::unsupported_operation, "only the data "
+			"game can decide this formula, and the caller gives no place "
+			"for its strategy");
+	};
 	if (!*abstraction.solved) {
 		LOG_DEBUG << "The abstraction has no winning strategy";
 		if (unrealizable && attempts.exact) *unrealizable = true;
-		return nothing();
+		return no_strategy();
 	}
 
 	auto& sol = **abstraction.solved;
@@ -2073,7 +2081,8 @@ ltl_strategy_as_safety_formula(tref fm,
 
 	if (data_strategy || !independent) {
 		TAU_TRY(auto v, play_machine());
-		if (v != data_game_verdict::realizable && !independent) return nothing();
+		if (v != data_game_verdict::realizable && !independent)
+			return no_strategy();
 		if (data_strategy && !independent) count_abstraction_strategy(r.report());
 	}
 	tref safety = nullptr;

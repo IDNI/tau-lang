@@ -1518,7 +1518,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
-		auto written = ltl_to_safety_formula_full<node_t>(fm);
+		auto written = ltl_to_safety_formula_full<node_t>(fm, nullptr);
 		INFO(messages_of(written.report()));
 		REQUIRE(written.has_value());
 		CHECK(std::get<0>(written.value()) != nullptr);
@@ -1562,7 +1562,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		auto full = ltl_to_safety_formula_full<node_t>(fm, nullptr);
 		INFO(messages_of(full.report()));
 		REQUIRE(full.has_value());
 		const tref safety = std::get<0>(full.value());

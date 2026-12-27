@@ -108,10 +108,33 @@ static bool guard_feasible(const std::string& guard,
 	return r.value();
 }
 
-// The safety formula ltl_to_safety_formula_full builds for `fm`.
+// The safety formula ltl_to_safety_formula_full builds for `fm` from a machine
+// over its atoms, without the data game.
 static result<tref> safety_formula(tref fm) {
-	return ltl_to_safety_formula_full<node_t>(fm).transform(
+	return ltl_to_safety_formula_full<node_t>(fm, nullptr).transform(
 		[](auto&& full) { return std::get<0>(full); });
+}
+
+// The first @p steps values of o1, of type tau, when @p formula is run.
+// ltl_to_safety_formula_full has to give the strategy of the data game in the
+// place for it, and the run plays the one it gets the same way.
+static strings played_o1(const char* formula, size_t steps) {
+	io_context<node_t> ctx;
+	auto o1 = std::make_shared<vector_output_stream>();
+	ctx.add_output("o1", tau_type_id<node_t>(), o1);
+	auto nso = get_nso_rr<node_t>(ctx, tau::get(formula).value_or(nullptr));
+	REQUIRE(nso.has_value());
+	tref fm = nso.value().main->get();
+	REQUIRE(fm != nullptr);
+	bool unrealizable = false;
+	std::shared_ptr<data_game_strategy<node_t>> data;
+	auto full = ltl_to_safety_formula_full<node_t>(fm, &data, false,
+		&unrealizable);
+	REQUIRE(full.has_value());
+	CHECK_FALSE(unrealizable);
+	REQUIRE(data);
+	REQUIRE(run<node_t>(fm, ctx, steps).has_value());
+	return o1->get_values();
 }
 
 // ── 1. Parser tests ───────────────────────────────────────────────────────────
@@ -622,14 +645,24 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		CHECK(tau::get(safety)[0].is(tau::wff_always));
 	}
 
-	TEST_CASE("(o=1) R (o=0) converts to always formula") {
+	// A step at which o1 is 1 would have to release the 0 of the same step,
+	// so o1 is 0 at every step.
+	TEST_CASE("(o=1) R (o=0) is realizable, and its strategy plays 0") {
+		const auto vals = played_o1(
+			"(o1[t] = 1) release (o1[t] = 0).", 5);
+		REQUIRE(vals.size() == 5);
+		for (const auto& v : vals)
+			CHECK(matches_to_any_of(v, strings{"F"}));
+	}
+
+	// The atoms exclude each other, which a machine over them does not know.
+	// Without a place for the strategy of the data game, a machine that cannot
+	// be played is an error. The value nullptr would say that there is none.
+	TEST_CASE("(o=1) R (o=0) without a place for the strategy is no loss") {
 		tref fm = spec_main("(o1[t] = 1) release (o1[t] = 0).");
 		REQUIRE(fm != nullptr);
 		auto safety_r = safety_formula(fm);
-		REQUIRE(safety_r.has_value());
-		tref safety = safety_r.value();
-		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK((!safety_r.has_value() || safety_r.value() != nullptr));
 	}
 
 	TEST_CASE("unrealizable F(input = 0) returns nullptr") {
@@ -656,15 +689,15 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		CHECK_FALSE(sat(tau::build_wff_and(safety, tau::build_wff_neg(fm))));
 	}
 
-	TEST_CASE("W operator safety formula is realizable") {
-		tref fm = spec_main("(o1[t] = 0) weak_until (o1[t] = 1).");
-		REQUIRE(fm != nullptr);
-		auto safety_r = safety_formula(fm);
-		REQUIRE(safety_r.has_value());
-		tref safety = safety_r.value();
-		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
-		CHECK(sat(safety));
+	// o1 is 0 until it is 1, or for ever. After a 1 it is free.
+	TEST_CASE("(o=0) W (o=1) is realizable, and its strategy plays 0 up to a 1") {
+		const auto vals = played_o1(
+			"(o1[t] = 0) weak_until (o1[t] = 1).", 5);
+		REQUIRE(!vals.empty());
+		for (const auto& v : vals) {
+			if (matches_to_any_of(v, strings{"T"})) break;
+			CHECK(matches_to_any_of(v, strings{"F"}));
+		}
 	}
 
 	// After the last zero, two consecutive outputs would both be one.
@@ -5600,7 +5633,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		// The step-counter guard is a top-level positive conjunct here, so
 		// this is legal scope (see enforce_positional_conjunctive_scope);
 		// solving must not throw and must produce a real Mealy strategy.
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		auto full = ltl_to_safety_formula_full<node_t>(fm, nullptr);
 		REQUIRE(full.has_value());
 		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
@@ -5635,7 +5668,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		tref fm = tau::build_wff_and(p0_atom, f_atom);
 		REQUIRE(fm != nullptr);
 
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		auto full = ltl_to_safety_formula_full<node_t>(fm, nullptr);
 		REQUIRE(full.has_value());
 		auto& [safety, sol] = full.value();
 		REQUIRE(safety != nullptr);
