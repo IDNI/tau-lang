@@ -3710,6 +3710,17 @@ struct code_regions {
 		// one operator is walked with a stack: recursion on it overflows
 		// the call stack for a game of many props.
 		if (nt == tau::wff_and || nt == tau::wff_or) {
+			// With no stream or condition there is one valuation.
+			// Keep the binders together for the normalizer: a false
+			// conjunct or a true disjunct can decide the whole label.
+			if (w.streams.empty() && w.conditions.empty()
+				&& t.find_top(is_logical_or_functional_quant<node>))
+			{
+				if (auto holds = decide_closed_formula<node>(f, rep))
+					return *holds ? data_bdd::T : data_bdd::F;
+				if (rep.has_error() || !time_budget_exhausted().empty())
+					return std::nullopt;
+			}
 			region acc = nt == tau::wff_and ? data_bdd::T : data_bdd::F;
 			auto join = [&](region x, region y) {
 				return nt == tau::wff_and ? bdd.conj(x, y) : bdd.disj(x, y);

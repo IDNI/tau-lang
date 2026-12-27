@@ -2830,7 +2830,10 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	const bool shown = exported || told;
 	// a verdict takes a read before step 0 as the constant it is in the pipeline
 	if (!shown) fm = output_reads_before_start_as_constants<node>(fm);
-	const trefs games = fr::games_of<node>(fm, shown);
+	trefs games = fr::games_of<node>(fm, shown);
+	// one lost part decides the conjunction, so the quick ones go first
+	if (!shown) std::ranges::stable_partition(games, [](tref part) {
+		return !can_take_long<node>(part); });
 	const ltl_part_scope parts(games.size() > 1);
 	fixpoint_verdict v = fixpoint_verdict::realizable;
 	if (games.size() > 1) {
