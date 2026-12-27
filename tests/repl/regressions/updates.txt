@@ -2511,6 +2511,45 @@ update_whose_goal_an_input_of_sbf_two_steps_back_meets
 	> F
 	> F
 
+# The recorded input may already break the rule. A condition on the
+# next input must hold even for a value different from the one on file.
+# Neither is implied by the running rule that copies the input.
+update_that_an_input_already_played_breaks
+	right text no update was performed
+	right no says this already
+	input i1 0 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> G ([t = 0] -> i1[t-1]:bv[1] = 1)
+	> F
+	> F
+
+update_that_the_next_input_can_break
+	right text no update was performed
+	right no says this already
+	input i1 0 0 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> G ([t = 0] -> i1[t]:bv[1] = 1)
+	> F
+	> F
+
+update_that_an_input_of_sbf_two_steps_back_breaks
+	right text no update was performed
+	right no says this already
+	input i1 b a 0 0
+	> i0 : tau := in console
+	> i1 : sbf := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i1[t]:sbf)
+	> F
+	> G ([t = 0] -> i1[t-2]:sbf = {a}:sbf)
+	> F
+	> F
+
 step_minus_1_of_an_update_is_the_step_it_was_written
 	right o3 x x 2 2
 	input i1 {1}:bv[2] 2 3 0

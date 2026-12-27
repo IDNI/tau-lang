@@ -337,6 +337,27 @@ auto parts_of(revision_rule<R>& of, const typename revision_rule<R>::steps& asks
 
 TEST_SUITE("a rule updated by a rule") {
 
+	TEST_CASE("a rule with no output can restrict the first input or its past") {
+		data_bdd bdd(1u << 10);
+		bit_regions r(bdd, { { true, 1 } }, 1,
+			[](size_t, size_t k, size_t) { return static_cast<uint32_t>(k); });
+		revision_rule<bit_regions> of(r);
+		const auto older = parts_of(of, { r.top() });
+		CHECK(older.empty());
+		const auto last = bdd.var(r.var(0, 1, 0)), now = bdd.var(r.var(0, 0, 0));
+		for (auto first : { last, now }) {
+			const auto after = of.revised(older, parts_of(of, { first, r.top() }));
+			REQUIRE(after.size() == 1);
+			CHECK(after.front().outputs.empty());
+			CHECK(!of.same_after_all(older, after));
+			// A past bit has its recorded value. No output can
+			// force a 1 on the environment's first move.
+			CHECK(of.answered(after.front().asks.front().asks)
+				== (first == last ? last : data_bdd::F));
+		}
+		CHECK(!r.failed);
+	}
+
 	TEST_CASE("the steps that stay") {
 		std::mt19937 rng(1);
 		size_t asked = 0, forced = 0;

@@ -305,6 +305,9 @@ public:
 			});
 			found.push_back(std::move(own));
 		}
+		// With no outputs the sole projection still restricts the inputs
+		// or the values before the first step. The test below drops T.
+		if (found.empty()) found.emplace_back();
 		std::ranges::sort(found);
 		std::vector<part> out;
 		for (group& g : found) {

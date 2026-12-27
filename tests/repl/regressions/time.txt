@@ -197,6 +197,54 @@ goal_that_reads_a_given_input_more_than_32_steps_back
 	right T
 	> realizable F ([t = 0] && i1[t-33]:bv[1] = 1) after i1[0]:bv[1] = 1 && i1[32]:bv[1] = 0
 
+# A rule with no output still has to hold. A read before the first
+# step has its given value, and the next input can be either bit.
+condition_on_the_input_played_last_that_fails
+	right F
+	> realizable G ([t = 0] -> i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 0
+
+condition_on_the_input_played_last_that_holds
+	right T
+	> realizable G ([t = 0] -> i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+condition_on_the_older_of_two_played_inputs_that_fails
+	right F
+	> realizable G ([t = 0] -> i1[t-2]:bv[1] = 1) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 1
+
+condition_on_a_played_input_of_sbf_that_fails
+	right F
+	> realizable G ([t = 0] -> i1[t-1]:sbf = {a}:sbf) after i1[0]:sbf = {b}:sbf
+
+condition_on_a_played_input_of_qlt_that_fails
+	right F
+	> realizable G ([t = 0] -> i1[t-1]:qlt > {1/2}:qlt) after i1[0]:qlt = {1/4}:qlt
+
+condition_on_the_first_input_after_the_played_ones
+	right F
+	> realizable G ([t = 0] -> i1[t]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+condition_on_the_first_input_after_a_played_output
+	right F
+	> realizable G ([t = 0] -> i1[t]:bv[1] = 1) after o1[0]:bv[1] = 0
+
+first_input_as_the_one_played_last
+	right F
+	> realizable G ([t = 0] -> i1[t]:bv[1] = i1[t-1]:bv[1]) after i1[0]:bv[1] = 1
+
+condition_on_the_inputs_of_two_steps_that_the_second_can_break
+	right F
+	> realizable G ([t > 1] || i1[t-1]:bv[1] = 0) after i1[0]:bv[1] = 0
+
+condition_on_an_output_at_the_first_step_after_a_played_input
+	right T
+	> realizable G ([t = 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]) after i1[0]:bv[1] = 1
+
+# The second new input is free too. Its restriction already rules out
+# every first move, even before the first step is checked.
+condition_on_the_first_two_inputs_after_the_played_ones
+	right F
+	> realizable G ([t > 1] || i1[t]:bv[1] = 1) after i1[0]:bv[1] = 1
+
 time_constraint_up_to_step_200
 	right T
 	> sat G ([t <= 200] -> o1[t]:bv[8] = 1)

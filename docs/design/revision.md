@@ -48,6 +48,10 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   with `o1 = 1` and `o2[t] = o1[t-1]`, o2 is 1 in every run, and it follows o1 when an update
   makes that 0. Another way would be to take what the programs play alone. Then a display
   that was only ever seen beside its counter would lose it at the first update of the counter.
+  With no outputs there is one projection, onto the empty set. It can still restrict
+  the inputs or their past. For `[t = 0] -> i1[t-1] = 1` the last played input
+  decides the first step. For `[t = 0] -> i1[t] = 1` the environment can break
+  the rule immediately. Only a projection that asks nothing drops out.
 - **Within a group** a step that keeps the older rule comes first, then the one after
   which the fewest outputs have to change in all, then the one that changes the fewest
   now, then at the next step, and so on. What is alike in all of this stays, all of it. The
