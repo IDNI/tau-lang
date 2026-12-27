@@ -138,6 +138,16 @@ struct rule_codes : R {
 		const auto x = read(f);
 		if (!x) failed = true;
 		if (x) made.insert_or_assign(*x, origin{ .text = f }), given.push_back(*x);
+		// a group of outputs that stays as it is keeps its words, unless one
+		// comparison says it
+		for (const trefs& part : parts_by_outputs<node>(
+			get_cnf_wff_clauses<node>(f)))
+		{
+			const tref own = build_wff_and<node>(part);
+			const auto y = read(own);
+			if (y && !says_nothing(*y) && !whole(*y))
+				made.insert_or_assign(*y, origin{ .text = own });
+		}
 		// what it compares, at every step that can be read
 		for (tref c : tau::get(f).select_all(is_aba_comparison<node>)) {
 			if (reads_bound_value<node>(c)) continue;
