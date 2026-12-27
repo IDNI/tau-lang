@@ -9714,8 +9714,8 @@ result<typename interpreter<node>::update_plan>
 				return fail_candidate(why.c_str());
 			}
 			refuted.insert(given);
-			r.info("the revised specification is unrealizable from "
-				"the revision step; the alternative is skipped",
+			r.info("the revised specification is not realizable from the "
+				"values already played; the alternative is skipped",
 				{{label::value, hidden_free_message<node>(alt)}});
 			continue;
 		}
@@ -9741,25 +9741,12 @@ result<typename interpreter<node>::update_plan>
 						hidden_free_text<node>(alt))}});
 			else {
 				TAU_TRY(const bool started, std::move(*start));
-				// The builder suppresses a loss when a tester must
-				// predict inputs, and so does a loss from this history.
-				const bool predicts = !started
-					&& past_testers_predict_inputs<node>(rebased);
-				if (predicts || (!started && !brought.empty())) {
-					const char* const why = predicts ? "a tester would "
-						"have to predict future inputs" : reason;
-					if (passed_over(why)) continue;
-					return fail_candidate(why);
-				}
-				if (!started) {
-					refuted.insert(given);
-					r.info("the revised specification is not realizable "
-						"from the values already played; the alternative "
-						"is skipped",
-						{{label::value, truncate_for_message(
-							hidden_free_text<node>(alt))}});
-					continue;
-				}
+				// It was won from these values (from_here): each solver
+				// asks them of its first region, and a machine over
+				// independent propositions wins from any.
+				if (!started) return r.with_assert_check_error(code::internal_error,
+					"a game won from the values already played is lost from them",
+					{{label::value, truncate_for_message(hidden_free_text<node>(alt))}});
 			}
 		}
 		std::optional<ltl_aba_solution<node>> view;

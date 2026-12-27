@@ -149,7 +149,7 @@ add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
 	"Updated specification[^\n]*o3\\[t-2\\][^\n]*\n.*o2\\[[23]\\] *:= 1\n"
 	STDIN "run 6 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t > 1] && [t <= 3] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF\\nG(o2[t]:sbf = o1[t]:sbf)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0"
-	FAIL_REGEX "unrealizable from the revision step|Error|Assertion|Aborted|no update was performed"
+	FAIL_REGEX "not realizable from the values already played|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
 
 # A game from the values already played counts a witness that reads a step before the
