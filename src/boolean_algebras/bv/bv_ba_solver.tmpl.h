@@ -1504,8 +1504,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	}
 	const auto& question = expr.value();
 	const bool both_signs = !qf && free_vars.empty();
-	if (quick && !bv_quick_circuit({ question }, both_signs))
-		return memo(bv_sat_status::unknown);
+	const bool small = !quick || bv_quick_circuit({ question }, both_signs);
+	if (!small && !both_signs) return memo(bv_sat_status::unknown);
 	if (!qf) LOG_DEBUG << "Formula translated to cvc5"
 		<< (alternating ? " (alternating quantifiers)" : "")
 		<< ": " << question;
@@ -1532,20 +1532,19 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (qf) bits_nodes = bv_bitblast_qf_max_nodes;
 	else if (linear) bits_nodes = 0;
 	else if (quick) bits_nodes = std::min(bits_nodes, bv_bitblast_qf_max_nodes);
-	if (bits_nodes) {
+	auto bits = [&](size_t width, size_t nodes, bool retry) -> std::optional<bv_sat_status> {
+		if (!nodes) return std::nullopt;
 		bool late = false;
-		auto v = bv_try_bits(question, bits_width, bits_nodes, deadline, late,
-			!quick && (alternating || functional));
-		if (v) {
-			LOG_DEBUG << (qf ? "Quantifier-free matrix decided" : "Decided")
-				<< " on the bits (BDD): " << (*v ? "sat" : "unsat");
-			return memo(verdict(*v));
-		}
-		if (late) {
-			LOG_DEBUG << "Time budget spent while deciding "
-				<< (qf ? "the matrix " : "") << "on the bits: unknown";
-			return memo(bv_time_up(ran_out, own_bound));
-		}
+		const auto v = bv_try_bits(question, width, nodes, deadline, late, retry);
+		if (late) return bv_time_up(ran_out, own_bound);
+		if (!v) return std::nullopt;
+		LOG_DEBUG << (qf ? "Quantifier-free matrix decided" : "Decided")
+			<< " on the bits (BDD): " << (*v ? "sat" : "unsat");
+		return verdict(*v);
+	};
+	if (small) {
+		if (auto v = bits(bits_width, bits_nodes, !quick && (alternating || functional)))
+			return memo(v);
 	}
 	// A fresh solver per query is deliberate, do NOT share one like
 	// normalize_bv's: cvc5 forbids a second checkSat without
@@ -1574,11 +1573,19 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	else if (quick) {
 		// A bounded quantified search may say sat without a model.
 		// Only a refutation counts, in either polarity of a closed question.
-		if (ask(question) == bv_sat_status::unsat) return memo(bv_sat_status::unsat);
-		if (rep.has_error()) return rep;
-		if (!ran_out && both_signs && ask(question.notTerm()) == bv_sat_status::unsat)
-			return memo(bv_sat_status::sat);
-		if (rep.has_error()) return rep;
+		if (small) {
+			if (ask(question) == bv_sat_status::unsat) return memo(bv_sat_status::unsat);
+			if (rep.has_error()) return rep;
+			if (!ran_out && both_signs && ask(question.notTerm()) == bv_sat_status::unsat)
+				return memo(bv_sat_status::sat);
+			if (rep.has_error()) return rep;
+		}
+		// Circuit size limits the uncounted setup of cvc5. A table has
+		// its own bound. At widths where even a product fits, try the
+		// ordinary table once before eliminating, without growing it.
+		if (!ran_out && both_signs && (!small || bits_nodes < bv_bitblast_max_nodes))
+			if (auto v = bits(std::min(bits_width, cvc5_bitblast_product_width),
+				bv_bitblast_max_nodes, false)) return memo(v);
 		return memo(bv_sat_status::unknown);
 	} else if (!linear && both_signs)
 		in_turns = bv_check_sat_or_negation(question, alternating, holding,

@@ -352,11 +352,8 @@ static bool one_closed_group(tref f,
 	return true;
 }
 
-// A failed owner decision matters only if normalization also leaves the
-// question open. Keep the two reports in the order of the attempts.
 template <NodeType node>
-static std::optional<bool> normalized_truth(tref f, auto& rep,
-	report* why = nullptr)
+static std::optional<bool> normalized_truth(tref f, auto& rep)
 {
 	using tau = tree<node>;
 	auto n = normalize_non_temp<node>(f);
@@ -365,213 +362,96 @@ static std::optional<bool> normalized_truth(tref f, auto& rep,
 		if (tau::get(n.value()).equals_T()) out = true;
 		else if (tau::get(n.value()).equals_F()) out = false;
 	}
-	if (!out && why) rep.append(std::move(*why));
 	rep.append(std::move(n).report());
 	return out;
 }
 
+// A connected region can still use several owners, for instance
+// ex x ((A(x) || B) && (C(x) || D)). Distribute only across a mixed
+// member that reads x. The dual for all exchanges the two junctions.
+// The result is a Boolean combination of single-group questions. Its
+// truth, including any independent parts, is decided by ANTI_PRENEX.
 template <NodeType node>
-static std::optional<size_t> closed_owner(tref f) {
+static tref separate_groups(tref f) {
 	using tau = tree<node>;
-	const auto vars = tau::get(f).select_top(is<node, tau::variable>);
-	if (vars.empty()) return std::nullopt;
-	const size_t tid = find_ba_type<node>(vars.front());
-	if (!pack_type_decides_closed<node>(tid)) return std::nullopt;
-	return tid;
-}
-
-// A closed formula whose variables fall in several groups, decided group
-// by group. Each quantifier is pushed into the parts of its own group, so
-// the formula becomes a Boolean combination of closed parts of one group
-// each, and each part is decided alone: by its owner whatever its
-// quantifier prefix (pack_decide_closed) where the owner decides closed
-// formulas, by the normalizer otherwise. This needs each atom to read one
-// group; a node that reads several and is no Boolean connective or
-// quantifier leaves the formula undecided.
-template <NodeType node>
-struct closed_group_split {
-	using tau = tree<node>;
-	report& rep;
-
-	// The connective of the wff `f` and its operands, the bound variable
-	// and the body of a quantifier; a kind of none of these, nullptr
-	// operands, otherwise. Read before any node is built.
-	struct node_parts { typename node::type kind; tref a, b; };
-	static node_parts parts(tref f) {
-		const auto& c = tau::get(f)[0];
-		for (auto k : { tau::wff_neg, tau::wff_and, tau::wff_or,
-			tau::wff_ex, tau::wff_all })
-			if (c.is(k)) return { k, c.first(),
-				k == tau::wff_neg ? nullptr : c.second() };
-		return { tau::wff, nullptr, nullptr };
+	using namespace anti_prenexing;
+	check_limits();
+	if (one_closed_group<node>(f)) return f;
+	if (is_child<node>(f, tau::wff_and) || is_child<node>(f, tau::wff_or)) {
+		trefs cs = members<node>(f);
+		for (tref& c : cs) if (!(c = separate_groups<node>(c))) return nullptr;
+		return is_child<node>(f, tau::wff_and)
+			? tau::build_wff_and(cs) : tau::build_wff_or(cs);
 	}
-
-	// `f` as a combination by !, && and || of formulas of one group each;
-	// nullptr when a node of several groups is none of those or a
-	// quantifier.
-	tref separate(tref f) {
+	if (!is_child_quantifier<node>(f)) return nullptr;
+	const tref body = separate_groups<node>(binder_body<node>(f));
+	if (!body) return nullptr;
+	const block x{ tau::trim_right_sibling(binder_var<node>(f)) };
+	const bool ex = is_child<node>(f, tau::wff_ex);
+	const auto over = ex ? tau::wff_or : tau::wff_and;
+	auto join = [ex](const trefs& cs) {
+		return ex ? tau::build_wff_and(cs) : tau::build_wff_or(cs); };
+	auto bind = [&](auto&& self, tref m) -> tref {
 		check_limits();
-		if (one_closed_group<node>(f)) return f;
-		const auto [k, a, b] = parts(f);
-		if (k == tau::wff_neg) {
-			tref s = separate(a);
-			return s ? tau::build_wff_neg(s) : nullptr;
-		}
-		if (k == tau::wff_and || k == tau::wff_or) {
-			tref l = separate(a);
-			tref r = l ? separate(b) : nullptr;
-			if (!r) return nullptr;
-			return k == tau::wff_and ? tau::build_wff_and(l, r)
-				: tau::build_wff_or(l, r);
-		}
-		if (k != tau::wff_ex && k != tau::wff_all) return nullptr;
-		const bool ex = k == tau::wff_ex;
-		tref body = separate(b);
-		// all x b is !(ex x !b)
-		tref n = body ? nnf(body, !ex) : nullptr;
-		tref e = n ? exists(a, n) : nullptr;
-		if (!e) return nullptr;
-		return ex ? e : tau::build_wff_neg(e);
-	}
-
-	// `f`, a result of separate, or its negation with `neg`, with each !
-	// on a formula of one group.
-	tref nnf(tref f, bool neg) {
-		if (one_closed_group<node>(f)) return neg ? tau::build_wff_neg(f) : f;
-		const auto [k, a, b] = parts(f);
-		if (k == tau::wff_neg) return nnf(a, !neg);
-		if (k != tau::wff_and && k != tau::wff_or) return nullptr;
-		tref l = nnf(a, neg);
-		tref r = l ? nnf(b, neg) : nullptr;
-		if (!r) return nullptr;
-		return (k == tau::wff_and) != neg ? tau::build_wff_and(l, r)
-			: tau::build_wff_or(l, r);
-	}
-
-	static bool mentions(tref f, tref x) {
-		return tau::get(f).find_top([&](tref n) {
-			return tau::subtree_equals(n, x); }) != nullptr;
-	}
-
-	// The conjuncts of `f` down to formulas of one group.
-	static void conjuncts(tref f, trefs& out) {
-		const auto [k, a, b] = parts(f);
-		if (k == tau::wff_and && !one_closed_group<node>(f)) {
-			conjuncts(a, out);
-			conjuncts(b, out);
-		} else out.push_back(f);
-	}
-
-	// ex x f, for `f` a result of nnf: x bound in the formulas of one
-	// group that read it, over the disjuncts that tell them apart.
-	tref exists(tref x, tref f) {
-		check_limits();
-		if (!mentions(f, x)) return f;
-		if (one_closed_group<node>(f)) return tau::build_wff_ex(x, f, false);
-		const auto [k, a, b] = parts(f);
-		if (k == tau::wff_or) {
-			tref l = exists(x, a);
-			tref r = l ? exists(x, b) : nullptr;
-			return r ? tau::build_wff_or(l, r) : nullptr;
-		}
-		if (k != tau::wff_and) return nullptr;
-		trefs all, reads, rest;
-		conjuncts(f, all);
-		tref mixed = nullptr;
-		for (tref c : all) {
-			if (!mentions(c, x)) rest.push_back(c);
-			else if (!mixed && !one_closed_group<node>(c)) mixed = c;
+		if (!fv_meets<node>(m, x)) return m;
+		if (one_closed_group<node>(m))
+			return rewrap<node>(m, x, binder_kind<node>(f));
+		trefs rest, reads;
+		tref fork = nullptr;
+		for (tref c : get_leaves<node>(m, ex ? tau::wff_and : tau::wff_or)) {
+			if (!fv_meets<node>(c, x)) rest.push_back(c);
+			else if (!fork && !one_closed_group<node>(c)) fork = c;
 			else reads.push_back(c);
 		}
-		tref out = nullptr;
-		if (!mixed) out = tau::build_wff_ex(x, tau::build_wff_and(reads),
-			false);
+		if (!fork) rest.push_back(rewrap<node>(join(reads), x, binder_kind<node>(f)));
 		else {
-			// ex x (m && (d1 || d2)) is ex x (m && d1) || ex x (m && d2)
-			const auto [dk, d1, d2] = parts(mixed);
-			if (dk != tau::wff_or) return nullptr;
-			tref m = tau::build_wff_and(reads);
-			tref l = exists(x, tau::build_wff_and(m, d1));
-			tref r = l ? exists(x, tau::build_wff_and(m, d2)) : nullptr;
-			if (!r) return nullptr;
-			out = tau::build_wff_or(l, r);
+			if (!is_child<node>(fork, over)) return nullptr;
+			trefs branches;
+			const tref common = join(reads);
+			for (tref c : members<node>(fork)) {
+				tref v = self(self, join({ common, c }));
+				if (!v) return nullptr;
+				branches.push_back(v);
+			}
+			rest.push_back(ex ? tau::build_wff_or(branches) : tau::build_wff_and(branches));
 		}
-		return tau::build_wff_and(out, tau::build_wff_and(rest));
-	}
-
-	// An owner may leave a question without quantifiers to the normalizer.
-	std::optional<bool> decide_part(tref f, std::optional<size_t> tid = {}) {
-		const auto& t = tau::get(f);
-		if (t.equals_T()) return true;
-		if (t.equals_F()) return false;
-		if (!t.get_free_vars().empty()) return std::nullopt;
-		if (!tid) tid = closed_owner<node>(f);
-		if (!tid) return normalized_truth<node>(f, rep);
-		auto v = pack_decide_closed<node>(*tid, f);
-		if (v.has_value() && v.value()) return v.value();
-		report why;
-		if (!v.has_value()) why = std::move(v).report();
-		if (!t.find_top(is_quantifier<node>))
-			return normalized_truth<node>(f, rep, &why);
-		rep.append(std::move(why));
-		return std::nullopt;
-	}
-
-	// The truth of `f`, a closed result of separate.
-	std::optional<bool> eval(tref f) {
-		check_limits();
-		if (one_closed_group<node>(f)) return decide_part(f);
-		const auto [k, a, b] = parts(f);
-		if (k == tau::wff_neg) {
-			auto v = eval(a);
-			if (!v) return std::nullopt;
-			return !*v;
-		}
-		if (k != tau::wff_and && k != tau::wff_or) return std::nullopt;
-		// a side that decides the connective alone decides it
-		const bool conj = k == tau::wff_and;
-		const auto l = eval(a);
-		if (l == std::optional<bool>{ !conj }) return !conj;
-		const auto r = eval(b);
-		if (r == std::optional<bool>{ !conj }) return !conj;
-		if (!l || !r) return std::nullopt;
-		return conj;
-	}
-};
-
-// The truth of the closed formula `q` decided group by group
-// (closed_group_split); nullopt when undecided.
-template <NodeType node>
-static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
-	closed_group_split<node> s{ rep };
-	tref f = s.separate(q);
-	if (!f) return std::nullopt;
-	return s.eval(f);
+		return join(rest);
+	};
+	return bind(bind, body);
 }
 
-// A region knows its owner and can bound its questions. Other closed
-// formulas try normalization first and take the owner from the variables.
+// A region in a bounded pass spends one question per connected part.
+// In a full pass normalization owns the same fold and its fallbacks.
 template <NodeType node>
-static std::optional<bool> decide_groups(tref q, report& rep,
-	std::optional<size_t> tid, size_t* quick_left = nullptr)
+static std::optional<bool> region_truth(tref q, report& rep,
+	size_t* quick_left = nullptr)
 {
-	if (!q) return std::nullopt;
-	if (tid) {
-		const auto& t = tree<node>::get(q);
-		if (t.equals_T()) return true;
-		if (t.equals_F()) return false;
-	} else if (auto v = normalized_truth<node>(q, rep)) return v;
-	std::optional<closed_group> g;
-	if (!one_closed_group<node>(q, &g)
-		|| (tid && g && *g != closed_group_of<node>(*tid)))
-		return decide_closed_by_groups<node>(q, rep);
-	if (!tid) tid = closed_owner<node>(q);
-	if (!tid || (quick_left && !*quick_left)) return std::nullopt;
-	if (quick_left) --*quick_left;
-	auto v = pack_decide_closed<node>(*tid, q, quick_left
-		? closed_decision::quick : closed_decision::plain);
-	if (v.has_value()) return v.value();
-	rep.append(std::move(v).report());
+	using tau = tree<node>;
+	using namespace anti_prenexing;
+	if (!q || !get_free_vars<node>(q).empty()) return std::nullopt;
+	if (!quick_left) {
+		const auto v = normalized_truth<node>(q, rep);
+		if (v || rep.has_error()) return v;
+	}
+	if (!one_closed_group<node>(q)) {
+		q = separate_groups<node>(to_nnf<node>(canonicalise_binder_ids<node>(q)));
+		if (!q) return std::nullopt;
+		if (!quick_left) return normalized_truth<node>(q, rep);
+	}
+	if (!quick_left) return std::nullopt;
+	const auto ask_part = [&](tref c) {
+		const auto tid = anti_prenex_detail::closed_owner<node>(c);
+		if (!tid || !*quick_left) return c;
+		--*quick_left;
+		auto v = pack_decide_closed<node>(tid, c, closed_decision::quick);
+		if (!v.has_value()) rep.append(std::move(v).report());
+		else if (v.value()) return *v.value() ? tau::_T() : tau::_F();
+		return c;
+	};
+	const tref v = anti_prenex_detail::fold_closed<node>(
+		in_independent_parts<node>(canonicalise_binder_ids<node>(q)), ask_part);
+	if (tau::get(v).equals_T()) return true;
+	if (tau::get(v).equals_F()) return false;
 	return std::nullopt;
 }
 
@@ -624,7 +504,7 @@ trefs falling_comparisons(const data_arena<node>& a) {
 // the steps before step 0 are decided the same way. Every question such
 // regions ask is one such decision, whose missing answer fails the
 // regions: by that owner whole when the question reads its group alone,
-// and group by group (closed_group_split) when it reads others. An
+// and group by group (separate_groups) when it reads others. An
 // uninterpreted constant the atoms read stays free in every such region,
 // as a stream whose value is chosen before step 0 and that no step moves
 // or quantifies: a position is a window and a value of the constants, and
@@ -751,7 +631,7 @@ struct formula_regions {
 	}
 
 	std::optional<bool> decide(tref q) {
-		return decide_groups<node>(q, rep, closed_type,
+		return region_truth<node>(q, rep,
 			quick_left ? &*quick_left : nullptr);
 	}
 	// `op` on both texts of its regions, once where they are one.
@@ -2040,7 +1920,7 @@ inline constexpr size_t max_window_vars = 1024;
 // when they fall in several; nullopt when none decides it.
 template <NodeType node>
 static std::optional<bool> decide_closed_formula(tref q, report& rep) {
-	return decide_groups<node>(q, rep, std::nullopt);
+	return region_truth<node>(q, rep);
 }
 
 // The condition of the class `f`, a conjunction of comparisons over the
@@ -8054,7 +7934,7 @@ protected:
 
 	std::optional<bool> decide(tref q) override {
 		poll_limits();
-		return closed_group_split<node>{ rep }.decide_part(q, closed_type);
+		return region_truth<node>(q, rep);
 	}
 
 	// A model of `q`, whose free variables are outputs, from the solver of
@@ -8390,7 +8270,7 @@ static bool atoms_in_one_closed_group(
 // when it decides a formula over several of them at once, as bv does over
 // several widths. Streams of other groups may sit beside
 // them when no comparison reads two groups: the regions then decide each
-// question group by group (closed_group_split), and give no moves to
+// question group by group (separate_groups), and give no moves to
 // play. An uninterpreted constant the atoms read counts as a stream of
 // its type: the regions hold it rigid (formula_regions).
 template <NodeType node>
@@ -8404,10 +8284,8 @@ static std::optional<size_t> closed_decision_type(
 		if (!tid && pack_type_decides_closed<node>(t)) tid = t;
 	}
 	if (!tid || atoms_in_one_closed_group<node>(atoms)) return tid;
-	report none;
-	closed_group_split<node> split{ none };
 	for (auto& [atom, _] : atoms)
-		if (!split.separate(atom)) return std::nullopt;
+		if (!separate_groups<node>(to_nnf<node>(atom))) return std::nullopt;
 	return tid;
 }
 

@@ -11,22 +11,39 @@
  * spelling (§1). No block is in scope in either, so `simplify`'s propagation
  * guard is vacuous.
  *
- * The phases run under the call's `call_scope` (ctx.h). Every check point
- * and every FAIL sits inside phase 4 or `decide_leftovers`, so the call's
- * failed flag is read right after phase 4 and phase 5's `decide_leftovers`,
- * and its expired flag once phase 5 has run. A formula that leaves after
- * phase 1 holds no unit, so it meets no FAIL and reads the expired flag alone.
+ * The call's deadline covers the partition, the owner's questions
+ * and every phase. A failed elimination always outranks a verdict.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #include "anti_prenex.h"
+#include "../independent_parts.h"
+#include "../value_parameters.h"
 
 #include <algorithm>
 #include <cassert>
 #include <optional>
 #include <utility>
 #include <vector>
+
+namespace idni::tau_lang {
+
+// normalizer.tmpl.h
+template <NodeType node>
+trefs long_operations(tref fm);
+
+// Whether one question of the closed formula @p q to an algebra can take long: it has a
+// long operation (long_operations) on words of more than four bits. Read off the
+// formula, so it is the same on every machine.
+template <NodeType node>
+bool can_take_long(tref q) {
+	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
+		const size_t width = pack_modular_width<node>(find_ba_type<node>(n));
+		return width && width <= 4; });
+}
+
+} // namespace idni::tau_lang
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -73,6 +90,62 @@ tref decide_ground_formula(tref fm) {
 	auto v = pack_decide_ground<node>(*type, fm);
 	if (!v) return fm;
 	return *v ? tau::_T() : tau::_F();
+}
+
+// A single owner must also accept the combination of types.
+template <NodeType node>
+ba_type_id closed_owner(tref q) {
+	using tau = tree<node>;
+	const auto type = ask_detail::owning_type<node>(q);
+	if (!type || !pack_type_decides_closed<node>(type)) return 0;
+	if (!pack_type_decides_closed_across_types<node>(type)
+		&& tau::get(q).find_top([type](tref m) {
+			return (tau::get(m).is(tau::variable) || is_atomic_fm<node>(m))
+				&& find_ba_type<node>(m) != type; })) return 0;
+	return type;
+}
+
+/// §3. Every variable in the prefix counts, including those outside the
+/// innermost run. Project each run in place. The domains are nonempty, so
+/// either binder crosses either connective past an operand free of it.
+/// A leaf returns T, F or an equivalent residual. Only an absorbing truth
+/// can settle a junction with a residual.
+template <NodeType node, typename Decide>
+tref fold_closed(tref q, const Decide& decide, bool* split = nullptr) {
+	using tau = tree<node>;
+	check_limits();
+	q = tau::trim_right_sibling(q);
+	tref m = tau_lang::to_nnf<node>(q);
+	std::vector<run<node>> prefix;
+	block vars;
+	for (;;) {
+		while (is_child<node>(m, tau::wff_parenthesis)) m = tau::get(m)[0].first();
+		if (!is_child_quantifier<node>(m)) break;
+		const auto& b = prefix.emplace_back(collect_run<node>(m));
+		vars.insert(vars.end(), b.vars.begin(), b.vars.end());
+		m = b.matrix;
+	}
+	const bool all = is_child<node>(m, tau::wff_and);
+	if (!all && !is_child<node>(m, tau::wff_or)) return decide(q);
+	const auto ps = parts<node>(members<node>(m), vars);
+	if (ps.size() < 2) return decide(q);
+	if (split) *split = true;
+	auto join = [all](const trefs& cs) {
+		return all ? tau::build_wff_and(cs) : tau::build_wff_or(cs); };
+	trefs children;
+	for (const auto& p : ps) {
+		tref c = join(p.conjuncts);
+		for (auto b = prefix.rbegin(); b != prefix.rend(); ++b)
+			c = rewrap<node>(c, fv_intersect<node>(c, b->vars), b->kind);
+		children.push_back(c);
+	}
+	std::ranges::stable_partition(children, [](tref c) {
+		return !can_take_long<node>(c); });
+	for (tref& c : children) {
+		c = fold_closed<node>(c, decide);
+		if (all ? tau::get(c).equals_F() : tau::get(c).equals_T()) return c;
+	}
+	return join(children);
 }
 
 /// The phases of §3 over @p phi, once. @p cut is set when a limit cut them
@@ -199,32 +272,12 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	return r;
 }
 
+namespace anti_prenex_detail {
+
+// Phases 1–5 on a connected question or an open formula.
 template <NodeType node>
-result<tref> anti_prenex_detail::run_phases(tref phi,
-	const keep_functional_fn<node>& kf,
-	std::chrono::steady_clock::duration time_limit, bool& cut)
-{
+result<tref> eliminate(tref phi, const keep_functional_fn<node>& kf) {
 	result<tref> r;
-	DBG(assert(phi != nullptr);)
-	// Every chain built below relies on the construction hooks: a neutral
-	// operand, and the n-ary builders' seed, fold away only while they are on.
-	DBG(assert(tree<node>::use_hooks);)
-	phi = tree<node>::trim_right_sibling(phi);
-	const call_scope call(time_limit);
-	auto warn_if_expired = [&r, &cut, time_limit] {
-		if (!time_limit_expired()) return;
-		cut = true;
-		r.warning("anti-prenexing hit its time limit; the result is "
-				"partly pushed", {{ label::limit, size_t(std::chrono::
-					duration_cast<std::chrono::seconds>(time_limit)
-					.count()) }});
-	};
-	//    The quantifiers over operators leave first: a refusal then names
-	//    the variables as they are written (second_order/so_tau_operators.h).
-	TAU_TRY(phi, second_order::eliminate_operators<node>(phi));
-	// 0. Binder ids by depth: it makes every later substitution
-	//    capture-safe and lets alpha-variants share one node (§3).
-	phi = canonicalise_binder_ids<node>(phi);
 	// 1. The operator normalisation precedes NNF, so NEG, the joins and every
 	//    atom's simplification meet one spelling of each literal (invariant
 	//    4); the `ref_args` simplification gives invariant 6 (§3).
@@ -252,7 +305,6 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 		phi = decide_leftovers<node>(phi);
 		phi = fuse_constants<node>(phi);
 		phi = tau_lang::to_nnf<node>(phi);
-		warn_if_expired();
 		return r.with_assert_check_value(phi);
 	}
 	// 2. The deep witness pass, then the global simplification it
@@ -309,14 +361,99 @@ result<tref> anti_prenex_detail::run_phases(tref phi,
 	phi = fuse_constants<node>(phi);
 	phi = fold_degenerate_binders<node>(phi);
 	phi = tau_lang::to_nnf<node>(phi);
-	warn_if_expired();
-	// The tag marks the cut-off for callers; its value is unused.
-	if (!call_cut_off().empty()) {
-		cut = true;
-		r.warning(call_cut_off(), {{ label::timeout, size_t{0} }});
-	}
 	return r.with_assert_check_value(canonicalise_binder_ids<node>(phi));
 }
+
+template <NodeType node>
+result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
+	std::chrono::steady_clock::duration time_limit, bool& cut)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const call_scope call(time_limit);
+	DBG(assert(phi && tau::use_hooks);)
+	phi = tau::trim_right_sibling(phi);
+	//    The quantifiers over operators leave first: a refusal then names
+	//    the variables as they are written (second_order/so_tau_operators.h).
+	TAU_TRY(phi, second_order::eliminate_operators<node>(phi));
+	// 0. Binder ids by depth: it makes every later substitution
+	//    capture-safe and lets alpha-variants share one node (§3).
+	phi = canonicalise_binder_ids<node>(phi);
+	phi = in_independent_parts<node>(phi);
+	const bool closed = tau::get(phi).is(tau::wff)
+		&& get_free_vars<node>(phi).empty()
+		&& !tau::get(phi).find_top([](tref m) {
+			return is_temporal_quantifier<node>(m) || tau::get(m).is(tau::constraint)
+				|| tau::get(m).is(tau::ref) || tau::get(m).is(tau::capture); })
+		&& parameters_in_values<node>(phi, true).empty()
+		&& !second_order::has_application<node>(phi);
+
+	// A decisive part cannot excuse a malformed binder in another part.
+	if (closed && tau::get(phi).find_top([](tref m) {
+		return is_child_quantifier<node>(m)
+			&& tau::get(binder_var<node>(m)).get_ba_type() == untyped_type_id<node>()
+			&& free_in<node>(binder_body<node>(m), binder_var<node>(m)); }))
+		return r.with_assert_check_error(untyped_block_failure.kind,
+			untyped_block_failure.message);
+
+	// solver_memo also holds an inconclusive LINEAR answer. Here
+	// each mode needs its own attempt, even under the same key.
+	auto whole = [&](ba_type_id type, tref q, closed_decision mode)
+		-> std::optional<bool>
+	{
+		if (!type || call_should_stop<node>()) return std::nullopt;
+		const auto b = ask_bound();
+		time_budget_handled scope(b ? std::optional(b->per_question)
+			: std::nullopt);
+		if (b) shared_deadline() = b->deadline;
+		auto v = pack_decide_closed<node>(type, q, mode);
+		if (scope.ran_out()) {
+			if (!call_should_stop<node>() && mode == closed_decision::plain)
+				note_cut_off(time_budget_exhausted());
+			return std::nullopt;
+		}
+		if (v.has_value()) return v.value();
+		if (mode == closed_decision::plain) r.append(std::move(v).report());
+		return std::nullopt;
+	};
+	auto settled = [&](tref q) {
+		return r.has_error() || tau::get(q).equals_T() || tau::get(q).equals_F(); };
+	auto decide = [&](tref q) {
+		if (settled(q)) return q;
+		q = canonicalise_binder_ids<node>(q);
+		const auto type = closed_owner<node>(q);
+		if (type && pack_type_decides_closed_quickly<node>(type))
+			if (auto v = whole(type, q, closed_decision::quick))
+				return *v ? tau::_T() : tau::_F();
+		auto left = r.merge_take(eliminate<node>(q, kf));
+		if (!left) return q;
+		// The original may still be readable when a residual is not.
+		if (!settled(*left))
+			if (auto v = whole(type, q, closed_decision::plain))
+				return *v ? tau::_T() : tau::_F();
+		return *left;
+	};
+	tref out;
+	if (closed) {
+		bool split = false;
+		out = fold_closed<node>(phi, decide, &split);
+		if (split && !settled(out) && call_cut_off().empty())
+			if (auto v = whole(closed_owner<node>(phi), phi, closed_decision::plain))
+				out = *v ? tau::_T() : tau::_F();
+	} else { TAU_TRY(out, eliminate<node>(phi, kf)); }
+	if (r.has_error()) return r;
+	if (time_limit_expired() || !call_cut_off().empty()) {
+		cut = true;
+		if (time_limit_expired()) r.warning("anti-prenexing hit its time limit; "
+			"the result is partly pushed",
+			{{ label::limit, size_t(std::chrono::duration_cast<
+				std::chrono::seconds>(time_limit).count()) }});
+		else r.warning(call_cut_off(), {{ label::timeout, size_t{0} }});
+	}
+	return r.with_assert_check_value(out);
+}
+
+} // namespace anti_prenex_detail
 
 } // namespace idni::tau_lang::anti_prenexing
 

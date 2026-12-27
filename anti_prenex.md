@@ -669,7 +669,8 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                                   //   chain's term node (§3,
                                                   //   §7 DISCHARGE)
                                                   //   → bool (§1 ctx table)
- 0. φ ← CANONICALISE_BINDER_IDS(φ)     // formula binders AND functional-
+ 0. φ ← ELIMINATE_OPERATORS(φ)         // report a refusal on the written names
+    φ ← CANONICALISE_BINDER_IDS(φ)     // formula binders AND functional-
                                        //   quantifier subscripts: makes every
                                        //   later substitution capture-safe and
                                        //   the canonical query keys (ASK,
@@ -678,6 +679,11 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   (a step of a recurrence) has numbers
                                        //   of outer binders free: the ids start
                                        //   above those they would meet
+    φ ← IN_INDEPENDENT_PARTS(φ)       // expose packed equations and disequations
+    if φ is a closed question:
+        return FOLD_CLOSED(φ, WHOLE_OR_ELIMINATE)
+
+ELIMINATE(φ):                          // phases 1–5, same callback and deadline
  1. φ ← RESOLVE_FUNCTIONAL_PLAIN(φ, keep_functional)
                                        // every chain PRESENT in the input,
                                        //   the callback asked (§3); from
@@ -769,7 +775,50 @@ WHERE A QUANTIFIER IS LEFT, and no limit cut the call short:
                                        //   nothing
 ```
 
-Phase order is fixed as given. `NORMALIZE_OPERATORS` runs first in phase 1,
+**Closed questions.** The input is already typed and widened, over the
+carriers of the pack. Check closure before decomposing. Free variables
+(including rigid constants), names inside values, time, constraints,
+captures, references and applications still awaiting their own elimination
+keep the ordinary path. Validate the whole input before a decisive sibling
+can end the search.
+
+```
+FOLD_CLOSED(q, decide):
+    read the leading runs of an NNF view of q with COLLECT_RUN (§4)
+    m ← the matrix below them
+    if m is neither ∧ nor ∨: return decide(q)
+    P ← PARTS(MEMBERS(m), all prefix variables in order)       // §6
+    if |P| ≤ 1: return decide(q)
+    for each part in P:
+        c ← its members joined as in m
+        for (kind, X) in the runs, innermost first:
+            c ← REWRAP(c, X ∩ FV(c), kind)
+        emit c
+    visit the emitted questions in stable order, long operations last
+    return the same junction of their recursive FOLD_CLOSED results
+        stopping at F for ∧ or T for ∨
+
+WHOLE_OR_ELIMINATE(q):
+    canonicalise q and find the owner of all its variables and atoms
+    try that owner's counted quick decision where offered
+    if undecided: r ← ELIMINATE(q)
+    if r is residual: try the original q with the full owner decision
+    return the truth obtained or r
+
+After a proper split with a residual and no cutoff, the full owner of
+the original question still gets its chance.
+```
+
+Nonempty domains let either binder pass a sibling free of its variable
+across either junction. Transitive grouping gives each used binder exactly
+one destination. Each cut reduces the number of members below the prefix.
+An undecided member keeps its equivalent residual. A reported error fails
+the call. Probe misses and user cutoffs never enter `solver_memo`.
+The direct route normalizes the closed question here. A bounded data game
+uses the same fold with only its remaining quick questions. Distribution
+for a connected region with several owners is separate from independence.
+
+Phase order is fixed as given. `NORMALIZE_OPERATORS` runs early in phase 1,
 so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
 (inv. 4), and every atom is spelled by `SIMPLIFY_ATOM` in that form.
 

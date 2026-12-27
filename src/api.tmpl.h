@@ -1675,8 +1675,7 @@ result<tref> api<node>::anti_prenex(tref fm) {
 			TAU_TRY(auto simplified, simplify(widened));
 			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
 				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(
-						in_independent_parts<node>(asked)); }));
+					return anti_prenexing::anti_prenex<node>(asked); }));
 			a = off_marked_as<node>(simplified,
 				decide_closed_functional_parts<node>(a));
 		}
@@ -1714,8 +1713,7 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 			question = applied;
 			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
 				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(
-						in_independent_parts<node>(asked)); }));
+					return anti_prenexing::anti_prenex<node>(asked); }));
 			e = off_marked_as<node>(applied,
 				decide_closed_functional_parts<node>(e));
 		}
@@ -1751,28 +1749,12 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 	});
 }
 
-// Whole-query fast path: hand a non-temporal query the owning BA can decide to
-// its own solver instead of quantifier elimination + preprocessing, which
-// explodes on free variables under a quantifier. Sound only on the ENTIRE
-// top-level query (sat(fm) is exactly exists-free-vars. fm), and only a
-// definite answer is trusted -- an undecided one falls through unchanged.
-
-/// True iff `fm` is non-temporal and the owning BA can solve it whole. A closed
-/// formula where `all` and `ex` alternate goes to the elimination, which asks that BA
-/// for a little work (quick_closed_truth) and then takes the independent parts apart:
-/// the BA has no end on twenty bits x_i and y_i with `all x_i ex y_i y_i = x_i`.
+// Only open queries need the whole-query shortcut. All closed questions
+// reach the same partition after expansion, widening and carrier conversion.
 template <NodeType node>
 bool is_whole_query_ba_solvable(tref fm) {
-	using tau = tree<node>;
-	if constexpr (!pack_has_arithmetic_theory_v<node>) return false;
-	else {
-		if (!fm || tau::get(fm).find_top(is_temporal_quantifier<node>)
-			|| !pack_can_solve<node>(fm)) return false;
-		const auto& nnf = tau::get(to_nnf<node>(fm));
-		return !nnf.find_top(is<node, tau::wff_all>)
-			|| !nnf.find_top(is<node, tau::wff_ex>)
-			|| !get_free_vars<node>(fm).empty();
-	}
+	return fm && !tree<node>::get(fm).find_top(is_temporal_quantifier<node>)
+		&& pack_can_solve<node>(fm) && !get_free_vars<node>(fm).empty();
 }
 
 /// Fast path for sat/unsat; nullopt when it does not apply or is undecided.

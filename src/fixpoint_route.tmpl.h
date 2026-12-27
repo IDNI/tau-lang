@@ -877,16 +877,6 @@ result<tref> widened(tref fm) {
 	return pack_widen_arithmetic<node>(fuse_constants<node>(fm));
 }
 
-// Whether one question of the closed formula @p q to an algebra can take long: it has a
-// long operation (long_operations) on words of more than four bits. Read off the
-// formula, so it is the same on every machine.
-template <NodeType node>
-bool can_take_long(tref q) {
-	return !std::ranges::all_of(long_operations<node>(q), [](tref n) {
-		const size_t width = pack_modular_width<node>(find_ba_type<node>(n));
-		return width && width <= 4; });
-}
-
 // The operands of a formula operator, with the direction in which the
 // whole formula changes with each one. A quantifier also has a binder.
 template <NodeType node>
@@ -1741,54 +1731,14 @@ tref question_without_time(tref fm, bool& exact) {
 	return one_value_for_all_steps<node>(fm);
 }
 
-// Whether the closed formula @p q holds, by its parts: a conjunction does not
-// where one operand does not, also beside one the algebra leaves undecided, and
-// it does only where all do. A disjunction is the dual. The operands that can take
-// long are asked last.
+// The closure is normalized once, including the partition in ANTI_PRENEX.
+// Substitution can fold the final cast of a widened product.
 template <NodeType node, typename R>
-std::optional<bool> decided_by_parts(tref q, R& r) {
-	using tau = tree<node>;
-	const auto& t = tau::get(q);
-	if (t.child_is(tau::wff_parenthesis))
-		return decided_by_parts<node>(t[0].first(), r);
-	const bool all = t.child_is(tau::wff_and);
-	if (!all && !t.child_is(tau::wff_or)) {
-		// Substituting for a stream can fold the last cast of a widened
-		// product. Its factors still have the width of the whole product.
-		[[maybe_unused]] pack_own_width_scopes<node> widths;
-		// a budget of a question that the user set and that runs out here is
-		// none of the command
-		time_budget_handled budget;
-		const auto holds = decided_satisfiability<node>(q, r);
-		return budget.ran_out() ? std::nullopt : holds;
-	}
-	trefs of = t[0].get_children();
-	std::ranges::stable_partition(of, [](tref c) {
-		return !can_take_long<node>(c); });
-	std::optional<bool> out = all;
-	for (tref c : of) {
-		const auto holds = decided_by_parts<node>(c, r);
-		if (holds && *holds != all) return holds;
-		if (!holds) out = std::nullopt;
-	}
-	return out;
-}
-
-// The truth of the closed formula @p q by the algebra that decides it whole;
-// nullopt where it speaks of several (one_closed_group) or stays undecided. Why it
-// does, the regions of the game meet too, and report.
-template <NodeType node>
-std::optional<bool> closed_truth(tref q) {
-	using tau = tree<node>;
-	const auto& t = tau::get(q);
-	if (t.equals_T()) return true;
-	if (t.equals_F()) return false;
-	const tref v = t.find_top(is<node, tau::variable>);
-	if (!v || !one_closed_group<node>(q)
-		|| !pack_type_decides_closed<node>(find_ba_type<node>(v)))
-			return std::nullopt;
-	return pack_decide_closed<node>(find_ba_type<node>(v), q)
-		.value_or(std::nullopt);
+std::optional<bool> decide_question(tref q, R& r) {
+	[[maybe_unused]] pack_own_width_scopes<node> widths;
+	time_budget_handled budget;
+	const auto holds = decided_satisfiability<node>(q, r);
+	return budget.ran_out() ? std::nullopt : holds;
 }
 
 // What the system has to meet at every step of @p fm, in the reads of the current
@@ -1859,7 +1809,7 @@ std::optional<bool> decided_by_one_step(tref fm, R& r) {
 		question = close_step<node>(question, true);
 		LOG_DEBUG << "Fixpoint route: each step is played for itself, the "
 			"question of one step: " << LOG_FM(question);
-		const auto holds = closed_truth<node>(question);
+		const auto holds = decide_question<node>(question, r);
 		if (budget.ran_out()) return std::nullopt;
 		if (holds == std::optional<bool>(false)) return false;
 		if (!holds) won = std::nullopt;
@@ -2182,7 +2132,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	auto told = [&](std::optional<bool> met) {
 		return met && (*met || exact); };
 	if (!can_take_long<node>(question)) {
-		const auto met = decided_by_parts<node>(question, r);
+		const auto met = decide_question<node>(question, r);
 		return told(met) ? verdict(*met) : by_game();
 	}
 	// With a product of two terms that vary either way can be the long one, and no
@@ -2193,7 +2143,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 		&& game->value() != fixpoint_verdict::not_taken; };
 	auto ask = [&]() -> std::optional<bool> {
 		report aside;
-		return decided_by_parts<node>(question, aside);
+		return decide_question<node>(question, aside);
 	};
 	if (!bounded_calls_available()) {
 		game.emplace(by_game());

@@ -134,7 +134,7 @@ inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 /// o * a >= a; 2^16 of them take up to a quarter of a second.
 inline constexpr size_t bv_quick_units = size_t{1} << 16;
 
-/// The circuit budget of a quick question, over both signs where both
+/// The circuit budget of a quick cvc5 search, over both signs where both
 /// are asked. cvc5 writes the circuits before it counts the search.
 inline constexpr size_t bv_quick_gates = size_t{1} << 9;
 
@@ -379,8 +379,9 @@ enum class bv_sat_status { sat, unsat, unknown };
  * Every BDD step and cvc5 check of either ends by `bv_question_deadline`.
  * Each decision keeps its own memo.
  *
- * The `quick` decision takes circuits within `bv_quick_gates` and gives up
- * after a small table for the bits and `bv_quick_units` of cvc5's work.
+ * The `quick` decision gives circuits within `bv_quick_gates` a small table
+ * and `bv_quick_units` per sign. Closed quantified questions at widths up
+ * to the first table's product width also get that table without growth.
  * The plain quantified decision tries it before the large tables.
  *
  * @param form The bit-vector formula to be checked for satisfiability.

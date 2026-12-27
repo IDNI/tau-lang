@@ -136,6 +136,54 @@ tref anti_prenexed(tref phi) {
 
 TEST_SUITE("anti_prenex/layer2") {
 
+TEST_CASE("closed parts project every run in the original order") {
+	const tref xy = eq(bvar("x"), bvar("y"));
+	const tref zw = eq(bvar("z"), bvar("w"));
+	auto prefix = [](tref m) {
+		return all_("x", ex("y", all_("z", ex("w", m)))); };
+	trefs seen;
+	auto collect = [&](tref q) {
+		CHECK(get_free_vars<node_t>(q).empty());
+		seen.push_back(q);
+		return q;
+	};
+	using ap::anti_prenex_detail::fold_closed;
+	fold_closed<node_t>(prefix(conj(xy, zw)), collect);
+	REQUIRE(seen.size() == 2);
+	CHECK(same(seen[0], all_("x", ex("y", xy))));
+	CHECK(same(seen[1], all_("z", ex("w", zw))));
+	// One outer variable ties the two blocks together.
+	seen.clear();
+	const tref tied = prefix(conj(conj(xy, zw), eq(bvar("x"), bvar("w"))));
+	fold_closed<node_t>(tied, collect);
+	REQUIRE(seen.size() == 1);
+	CHECK(same(seen.front(), tied));
+	// Negation exchanges the two junctions and both binder kinds.
+	seen.clear();
+	fold_closed<node_t>(neg(prefix(conj(xy, zw))), collect);
+	REQUIRE(seen.size() == 2);
+	CHECK(is_child<node_t>(seen.front(), tau::wff_ex));
+}
+
+TEST_CASE("a residual cannot decide a sibling or hide an absorbing truth") {
+	const tref u = ex("x", eq0(bvar("x")));
+	const tref v = all_("y", eq0(bvar("y")));
+	for (const bool first : { true, false }) {
+		for (const bool all : { true, false }) {
+			const tref a = first ? u : v, b = first ? v : u;
+			const tref q = all ? conj(a, b) : disj(a, b);
+			for (const bool truth : { true, false }) {
+				auto owner = [&](tref c) {
+					return same(c, u) ? c : truth ? tau::_T() : tau::_F();
+				};
+				const tref out = ap::anti_prenex_detail::fold_closed<node_t>(q, owner);
+				if (truth == all) CHECK(same(out, u));
+				else CHECK(same(out, truth ? tau::_T() : tau::_F()));
+			}
+		}
+	}
+}
+
 // --- 1. the pipeline runs end to end ----------------------------------------------
 
 TEST_CASE("P1: parsed inputs with binders come out as worked out and "
@@ -368,6 +416,15 @@ TEST_CASE("P7b: an untyped unate variable is an error of the call") {
 	std::ostringstream os;
 	r.print(os);
 	CHECK(os.str().find("no type") != std::string::npos);
+}
+
+TEST_CASE("a false closed part cannot hide a missing binder type") {
+	const auto bad = untyped_type_id<node_t>();
+	const tref malformed = tau::build_wff_ex(tau::build_variable("z", bad),
+		eq0(tau::build_bf_variable("z", bad)), false);
+	const tref no = all_("x", eq0(bvar("x")));
+	CHECK(ap::anti_prenex<node_t>(conj(no, malformed)).has_error());
+	CHECK(ap::anti_prenex<node_t>(conj(malformed, no)).has_error());
 }
 
 TEST_CASE("P8: a binder over a time variable is dropped") {

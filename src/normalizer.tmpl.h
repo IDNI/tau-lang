@@ -20,7 +20,6 @@
 #include "normal_forms.h"
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
-#include "independent_parts.h"
 #include "value_parameters.h"
 
 #undef LOG_CHANNEL_NAME
@@ -856,37 +855,6 @@ inline std::string normalize_timeout_message() {
 		+ " s; 0 = unbounded), so no answer is given";
 }
 
-// The truth of the closed formula @p fm where one algebra owns all of it and
-// decides it with a little work (closed_decision::quick): then nothing has to be
-// pushed or eliminated. Ten numbers that all differ take a solver of bitvectors
-// milliseconds, and their elimination one by one half a second. nullopt for any other
-// formula, and for one without a quantifier, which only has to be simplified.
-template <NodeType node>
-std::optional<bool> quick_closed_truth(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.find_top(is_child_quantifier<node>)
-		|| !get_free_vars<node>(fm).empty()
-		|| t.find_top([](tref n) {
-			return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::ref)
-				|| tau::get(n).is(tau::capture); })) return std::nullopt;
-	const auto type = anti_prenexing::ask_detail::owning_type<node>(fm);
-	if (!type || !pack_type_decides_closed_quickly<node>(type))
-		return std::nullopt;
-	// the atoms are widened: they are computed at the width of their types
-	[[maybe_unused]] pack_own_width_scopes<node> own_widths;
-	// a budget that the user set for one question and that ends this one leaves the
-	// formula to the elimination
-	time_budget_handled budget;
-	auto holds = pack_decide_closed<node>(type, fm, closed_decision::quick);
-	if (budget.ran_out()) return std::nullopt;
-	// so does a formula that the algebra cannot read
-	if (holds.has_error()) {
-		LOG_DEBUG << "The quick closed decision failed: " << holds.report();
-	}
-	return std::move(holds).value_or(std::nullopt);
-}
-
 // This normalization will not perform the temporal normalization
 /** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
@@ -916,13 +884,6 @@ result<tref> normalize_non_temp(tref fm) {
 	if (auto hit = cache.find(fm, r.report())) return r.with_assert_check_value(*hit);
 #endif // TAU_CACHE
 	tref result;
-	if (const auto holds = quick_closed_truth<node>(fm)) {
-		result = *holds ? tau::_T() : tau::_F();
-#ifdef TAU_CACHE
-		cache.keep(fm, result);
-#endif // TAU_CACHE
-		return r.with_assert_check_value(result);
-	}
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
@@ -931,8 +892,7 @@ result<tref> normalize_non_temp(tref fm) {
 		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 		// `x | y = 0` and `x = 0 && y = 0` are one question from here on.
 		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
-			return anti_prenexing::anti_prenex<node>(
-				in_independent_parts<node>(asked)); });
+			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {
 			if (n.tag != code::warning) continue;
 			if (node_attr_value(pushed.report(), n, label::limit)) {
