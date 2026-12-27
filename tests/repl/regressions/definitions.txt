@@ -5181,3 +5181,62 @@ fixed_point_with_an_argument_and_no_type
 	right refused
 	> v[0](x):sbf := x. v[n](x):sbf := v[n-1](x)
 	> n v(a)
+
+# v() := T stands later than the rules of v[n]() and has the calls without an index.
+# It is a formula, the family has values.
+definition_that_is_a_formula_after_a_family_of_values
+	right text %1: T
+	right text %2: \{ a \}:sbf
+	> v[0]():sbf := {a}:sbf
+	> v[n]():sbf := v[n-1]()
+	> v() := T
+	> n v()
+	> n v[1]()
+
+definition_that_is_a_formula_after_a_family_of_values_in_one_text
+	right text %1: T
+	> v[0]():sbf := {a}:sbf. v[n]():sbf := v[n-1](). v() := T. n v()
+
+# v(0) is 0 = 0, and v({a}) is {a} = 0.
+definition_with_an_argument_that_is_a_formula_after_a_family_of_values
+	right text %1: T
+	right text %2: F
+	> v[0](x):sbf := x
+	> v[n](x):sbf := v[n-1](x)
+	> v(x:sbf) := x = 0
+	> n v(0:sbf)
+	> n v({a}:sbf)
+
+# The other way round.
+definition_that_is_a_value_after_a_family_of_formulas
+	right text %1: \{ a \}:sbf
+	right text %2: T
+	> v[0]() := T
+	> v[n]() := v[n-1]()
+	> v():sbf := {a}:sbf
+	> n v()
+	> n v[1]()
+
+# w stands for v(), the formula, and not for a value of the family.
+name_for_a_formula_after_a_family_of_values
+	right text %1: F
+	right text %2: T
+	> v[0]():sbf := {a}:sbf
+	> v[n]():sbf := v[n-1]()
+	> v() := F
+	> w(x:sbf) := v() || x = 0
+	> n w({b}:sbf)
+	> n w(0:sbf)
+
+# Stated before the family, the formula gives way: the call asks for the fixed point.
+family_of_values_after_a_formula_of_its_name
+	right text \{ a \}:sbf
+	> v() := T
+	> v[0]():sbf := {a}:sbf
+	> v[n]():sbf := v[n-1]()
+	> n v()
+
+# The same rule inside a constant: the block is every program.
+formula_after_a_family_of_values_inside_a_constant
+	right T
+	> sat { v[0]():sbf := {a}:sbf. v[n]():sbf := v[n-1](). v() := T. v() }:tau' = 0

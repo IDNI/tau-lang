@@ -303,14 +303,18 @@ size_t called_function_type(const std::map<rr_sig, size_t>& symbols,
 	return it == symbols.end() ? 0 : it->second;
 }
 
-// A signature recorded without a type still identifies a function.
+// Whether the call @p n is one of a function. A signature recorded without a
+// type still identifies a function. An indexed family gives its kind to a call
+// without an index only where no definition is @p stated for the call's own
+// signature, whose kind the call has.
 template<NodeType node>
-bool is_functional_ref(tref n, const auto& function_symbols) {
+bool is_functional_ref(tref n, const auto& function_symbols, const auto& stated) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	if (!is_untyped_tref<node>(n)
-		|| find_called(function_symbols, get_rr_sig<node>(n)) != function_symbols.end())
-		return true;
+	const rr_sig sig = get_rr_sig<node>(n);
+	if (!is_untyped_tref<node>(n) || function_symbols.contains(sig)
+		|| (!stated(sig) && find_called(function_symbols, sig)
+			!= function_symbols.end())) return true;
 	if (!has_fallback<node>(n)) return false;
 	tref fallback = tt(n) | tau::fp_fallback | tt::first | tt::ref;
 	return tau::get(n).is_term() || !is_untyped_tref<node>(fallback)
@@ -3513,7 +3517,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				if (n == declaring || !parent || !(is_cli_cmd<node>(parent)
 					|| is<node, tau::wff_ref>(parent))) break;
-				if (is_functional_ref<node>(n, available_function_symbols)) {
+				if (is_functional_ref<node>(n, available_function_symbols,
+					[&state](const rr_sig& sig) {
+						return state.heads.contains(sig)
+							|| state.params.contains(sig); }))
+				{
 					type_unit(n);
 					skip = true;
 				}
