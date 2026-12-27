@@ -413,33 +413,6 @@ fixed_point_of_a_quantified_variable_over_numbers
 	> p[n](x:bv[2]) := p[n-1](x) && x = 1
 	> sat ex x:bv[2] p(x)
 
-# The value of q keeps a quantifier, below a temporal operator, that says nothing of x.
-fixed_point_whose_value_keeps_a_quantifier
-	right text %1: \(ex b1:sbf b1 != 0\) && always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\)
-	> q[0](x:sbf) := T
-	> q[n](x:sbf) := q[n-1](x) && x != 0 && G ex a:sbf foo(a, o1[t]:sbf)
-	> n ex x:sbf q(x)
-
-# The quantifier below F speaks of x, the one below G does not.
-fixed_point_whose_value_keeps_two_quantifiers
-	right text always \(ex b1:sbf foo\(b1, o1\[t\]:sbf\)\) && \(all b2:sbf b2 = 0 \|\| F \(ex b1:sbf b1 != b2 && foo\(b1, o1\[t\]:sbf\)\)\)
-	> q[0](x:sbf) := T
-	> q[n](x:sbf) := q[n-1](x) && (F ex a:sbf (foo(a, o1[t]:sbf) && a != x)) && G ex a:sbf foo(a, o1[t]:sbf)
-	> n all x:sbf (x = 0 || q(x))
-
-# q(x) says x != 0, and that o1 never changes.
-fixed_point_whose_value_keeps_a_quantifier_for_all
-	right F
-	> q[0](x:sbf) := T
-	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
-	> sat all x:sbf q(x)
-
-fixed_point_whose_value_keeps_a_quantifier_for_some
-	right T
-	> q[0](x:sbf) := T
-	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
-	> sat ex x:sbf q(x)
-
 # x = y and y = x in turn, which say the same.
 fixed_point_of_two_quantified_variables
 	right T
@@ -495,16 +468,6 @@ recurrence_that_negates_its_call_beside_time_constraints
 recurrence_whose_round_holds_a_time_constraint
 	right T
 	> s[n](x:sbf) := s[n-1](x) && ([t<1] || x=0). s[0](x:sbf) := T. sat F s(1)
-
-# f(1) says o1[0] = 1.
-recurrence_two_rounds_back_at_a_fixed_step
-	right T
-	> f[n](x:sbf) := f[n-2](x). f[0](x:sbf) := o1[0]:sbf = x. f[1](x:sbf) := G o1[0]:sbf = x. sat f(1)
-
-# r(1) keeps o1 = 1 from some step on, against o1 = 0 infinitely often.
-recurrence_always_over_a_goal
-	right F
-	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))
 
 # x + 1 + 1 ... comes back after 256 rounds, and a function that goes round is 0
 # when no fallback is given.
@@ -670,29 +633,6 @@ predicate_named_neg_defined_after_the_formula_that_calls_it
 	> G o1[t]:sbf = 0 && neg(0)
 	> neg(x:sbf) := x = 0
 	> sat %1
-
-# r(1) says o2 = 1 at every step, and o1 = 1.
-recurrence_that_repeats_one_operand
-	right T
-	> r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x)
-	> r[0](x:bv[1]) := G (o2[t]:bv[1] = x)
-	> sat G r(1)
-
-# The two rounds say the same: o1 is 0 and 1 again and again.
-recurrence_that_exchanges_two_goals
-	right T
-	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
-	> r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)
-	> sat G r(0, 1)
-
-# With o2 = 0 at step 0 every round holds.
-recurrence_that_exchanges_arguments_over_a_since
-	right T
-	right no %[0-9]+: F
-	right ends
-	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x)
-	> r[0](x:bv[1], y:bv[1]) := (o1[t]:bv[1] = 1) || ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0))
-	> sat (always r(1, 0)) && o1[0]:bv[1] = 0
 
 # foo(0) says 0 = 0.
 formula_that_calls_a_predicate_defined_on_a_later_line
@@ -1203,57 +1143,6 @@ two_short_rounds_that_differ_by_a_law_of_products
 	> r[n]() := r[n-2]()
 	> sat r() fallback F
 
-# A counter takes more than one value, 3 * o1 = 8 has one solution: each round is F.
-two_rounds_of_a_counter_beside_a_product_that_both_fail
-	right F
-	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {8}:bv[32])
-	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {5}:bv[32])
-	> r[n]() := r[n-2]()
-	> sat r() fallback T
-
-# The quotient is 0 for seven values, and 1 for seven others, so each round is F.
-two_rounds_of_a_counter_beside_a_quotient_that_both_fail
-	slow
-	right F
-	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {0}:bv[32])
-	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {1}:bv[32])
-	> r[n]() := r[n-2]()
-	> sat r() fallback T
-
-# o2 is what brings the sum to 21 or to 28, whatever o1 is: each round holds, for
-# other values, so there is no fixed point.
-two_rounds_of_a_quotient_of_a_sum_with_a_counter
-	right F
-	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
-	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {4}:bv[32])
-	> r[n]() := r[n-2]()
-	> sat r()
-
-# As before, with a factor that has an inverse, and a remainder of the same sum.
-two_rounds_of_a_quotient_and_a_remainder_of_a_sum_with_a_counter
-	right F
-	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
-	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) % {5}:bv[32] = {1}:bv[32])
-	> r[n]() := r[n-2]()
-	> sat r()
-
-# The last step has no next one, so both rounds fail on every finite trace.
-two_rounds_of_products_ahead_over_finite_traces
-	right F
-	> set ltl-semantics finite
-	> r[0]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {6}:bv[16])
-	> r[1]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {10}:bv[16])
-	> r[n]() := r[n-2]()
-	> sat r() fallback T
-
-two_rounds_of_values_ahead_over_finite_traces
-	right F
-	> set ltl-semantics finite
-	> r[0]() := G (o1[t+1]:sbf = 0)
-	> r[1]() := G (o1[t+1]:sbf = 1)
-	> r[n]() := r[n-2]()
-	> sat r() fallback T
-
 # foo(0) is 0 = 0, and 0 has the type of the parameter.
 bare_zero_in_a_call_inside_a_constant
 	open
@@ -1752,109 +1641,6 @@ fixed_index_against_a_variable_less_one_at_2
 	right F
 	> g[0,0](x:sbf) := T. g[1,0](x:sbf) := F. g[1,n](x:sbf) := g[n-1,0](x)
 	> normalize g[1,2](0)
-
-# Step 1 is false on a stream that is 0 and then 1, and true for each value of a variable. The
-# steps repeat T, that, T and are a loop, whose value is F.
-fixed_point_at_an_argument_that_moves
-	right F
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> p[n]() := g[n](o1[t]:sbf)
-	> valid p()
-
-fixed_point_at_an_argument_that_moves_beside_the_eventual
-	right F
-	> g[0](x:sbf) := G (x = 0)
-	> g[1](x:sbf) := F (x = 0)
-	> g[2](x:sbf) := G (x = 0)
-	> g[n](x:sbf) := g[n-3](x)
-	> p[n]() := g[n](o1[t]:sbf)
-	> sat p()
-
-fixed_point_at_an_argument_that_moves_that_settles
-	right T
-	> g[0](x:sbf) := G (x = 0)
-	> g[n](x:sbf) := g[n-1](x) || F (x != 0)
-	> p[n]() := g[n](o1[t]:sbf)
-	> valid p()
-
-# The stream comes in by a complement, by a definition, by the parameter of the caller.
-fixed_point_at_a_complement_that_moves
-	right F
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> p[n](y:sbf) := g[n](y')
-	> valid p(o1[t]:sbf)
-
-fixed_point_at_a_call_that_moves
-	right F
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> k():sbf := o1[t]:sbf
-	> p[n]() := g[n](k())
-	> valid p()
-
-fixed_point_at_a_parameter_that_gets_a_call_that_moves
-	right F
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> k():sbf := o1[t]:sbf
-	> p[n](y:sbf) := g[n](y)
-	> valid p(k())
-
-# These arguments keep their value, and every step is T.
-fixed_point_at_every_value
-	right T
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> p[n]() := all y:sbf g[n](y)
-	> valid p()
-
-fixed_point_at_a_constant_value
-	right T
-	> g[0](x:sbf) := T
-	> g[1](x:sbf) := G (x = 0) || G (x != 0)
-	> g[2](x:sbf) := T
-	> g[n](x:sbf) := g[n-3](x)
-	> p[n]() := g[n](<:c>:sbf)
-	> valid p()
-
-# No argument moves here: h() reads the stream, and stands in step 1 as a call whose value is not
-# put in before the step is normalized.
-fixed_point_beside_a_fixed_point_that_reads_a_stream
-	right F
-	> h[0]() := o3[t]:sbf = 0
-	> h[n]() := h[n-1]()
-	> g[0]() := T
-	> g[1]() := (G h()) || (G !h())
-	> g[2]() := T
-	> g[n]() := g[n-3]()
-	> p[n]() := g[n]()
-	> valid p()
-
-# o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
-round_of_the_argument_of_its_caller_infinite
-	right F
-	needs ltlsynt
-	flags --ltl-semantics infinite
-	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
-
-# o1[0] cannot be y and differ from y, so q[n] is F from n = 1 on, and r with it.
-round_of_the_argument_of_its_caller_finite
-	right F
-	needs ltlsynt
-	flags --ltl-semantics finite
-	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
 
 # Each step complements, so 301 steps give x'.
 recurrence_far_beyond_a_hundred_steps_is_unfolded
@@ -2647,11 +2433,10 @@ circle_beside_indexes_that_move_apart
 	> g[n,m](x:sbf) := g[n,m-1](x) && g[n,m](x)
 	> normalize h(0)
 
-# g[n,m] is T || g[n,m], so no step needs the circle. But h asks for more calls at each step,
-# and the search runs until the limit that the question sets.
+# The second index counts down to a base of T. The first is only passed on,
+# so every call on the diagonal has the same value and needs no self-call.
 circle_that_no_step_needs_beside_indexes_that_move_apart
-	flags --time-limit 5
-	right refused
+	right T
 	> h[n](x:sbf) := g[n,n](x). g[n,0](x:sbf) := T
 	> g[n,m](x:sbf) := g[n,m-1](x) || g[n,m](x)
 	> normalize h(0)
@@ -3559,13 +3344,6 @@ request_that_only_the_input_can_answer
 	right F
 	> answered(x:bv[8]) := i1[t] = x -> F (o1[t] = x && i1[t] = 0)
 	> realizable G answered({1}:bv[8])
-
-# h[1](1) is o1 = 1 || F (1 = 0)
-alternative_of_sometimes_in_a_recurrence_under_always
-	right F
-	> h[0](x:sbf) := x = 0
-	> h[n](x:sbf) := o1[t]:sbf = x || F (h[n-1](x))
-	> sat (G h[1](1:sbf)) && G (o1[t]:sbf = 0)
 
 alternative_of_sometimes_in_a_body_called_under_no_operator
 	right refused
@@ -4824,49 +4602,6 @@ entry_that_calls_a_predicate_defined_after_it
 	> foo(x:sbf) := x = 0
 	> sat %1
 
-# o1[0] is one value at every step. So each round from the first one on asks that it
-# is y and is not y, however many operators over time stand in it.
-rounds_that_read_a_fixed_step_under_sometimes
-	right F
-	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
-
-rounds_that_read_a_fixed_step_under_until_and_always
-	right F
-	> q[0](y:bv[2]) := T. q[n](y:bv[2]) := (o1[0]:bv[2] = y) U (o1[0]:bv[2] != y && G (o1[0]:bv[2] = y) && q[n-1](y)). sat ex z:bv[2] q(z)
-
-rounds_that_read_a_fixed_step_and_always_hold
-	right T
-	> q[0](y:bv[2]) := F. q[n](y:bv[2]) := F (o1[0]:bv[2] = y || F (o1[0]:bv[2] != y || q[n-1](y))). valid all z:bv[2] q(z)
-
-# The value is o1[0] = y: with y = 1 it holds beside o1[0] = 1, with y = 2 it does not.
-rounds_that_read_a_fixed_step_and_settle_on_a_condition
-	right text %1: T
-	right text %2: F
-	> q[0](y:bv[2]) := T. q[n](y:bv[2]) := F (o1[0]:bv[2] = y && F q[n-1](y)). sat o1[0]:bv[2] = {1} && q({1})
-	> sat o1[0]:bv[2] = {1} && q({2})
-
-# The rounds are o1[0] = y and its negation in turn.
-rounds_that_read_a_fixed_step_and_go_round
-	right text %1: T
-	right text %2: F
-	> q[0](y:bv[2]) := o1[0]:bv[2] = y. q[n](y:bv[2]) := F !q[n-1](y). sat o1[0]:bv[2] = {1} && (q({1}) fallback first)
-	> sat o1[0]:bv[2] = {1} && (q({1}) fallback last)
-
-# With o1[t] = 0 and o2[t] = 0 at every step each round from the first on holds.
-rounds_of_a_recurrence_with_until_and_always_settle
-	right T
-	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = y. r[n](x:bv[1], y:bv[1]) := F (o1[t+1]:bv[1] = y && ((G o2[t]:bv[1] = x) || (G r[n-1](y, y)))). sat G r(0, 0)
-
-# With o1[t] = o2[t] at every step each round from the first on holds.
-rounds_of_a_recurrence_under_an_until_settle
-	right T
-	> r[0](x:bv[1], y:bv[1]) := o2[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o1[t] || ((F r[n-1](y, x)) U (o1[t]:bv[1] = y))). sat G r(1, 0)
-
-# The fourth round is the second one again and not the third, so the call has no value.
-rounds_of_a_recurrence_under_an_until_go_round
-	right F
-	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := F ((F o1[t]:bv[1] = x) && ((o2[t]:bv[1] = y) U !r[n-1](y, x))). sat G r(o2[t], 1)
-
 # The body leaves the type of o2 open, and the formula gives it: bv[4]. The read back
 # of o9 changes nothing.
 stream_of_a_body_typed_by_the_formula_beside_a_read_back
@@ -5032,32 +4767,6 @@ fixed_point_in_a_body_beside_a_read_back
 	> sat G ([t < 1] || p(0))
 	> sat G ([t < 1] || p(0)) && G (o1[t]:sbf = 1)
 
-# The since holds at step 2 by o2[1] = 1, and later o1 is 0.
-fixed_point_with_a_since_beside_a_read_back
-	right text %1: T
-	right text %2: F
-	> c[0](x:sbf) := (o1[t]:sbf = x) S (o2[t]:sbf = 1)
-	> c[n](x:sbf) := c[n-1](x)
-	> sat G ([t < 2] || (c(0) && o2[t]:sbf = 0 && o1[t-1]:sbf = 0))
-	> sat G ([t < 2] || (c(0) && o2[t]:sbf = 0 && o1[t-1]:sbf = 1))
-
-# The first rule asks o2[0] = 0 at step 0, where nothing is before, and the next 1.
-fixed_point_taken_alone_starts_at_step_0
-	right F
-	> d[0]() := G (o2[t]:sbf = 0 || ([t > 0] && o1[t-1]:sbf = 0)) && o2[0]:sbf = 1
-	> d[n]() := d[n-1]()
-	> sat d()
-
-fixed_point_taken_alone_by_each_decision
-	right text %1: T
-	right text %2: F
-	right text %3: T
-	> d[0]() := G ([t < 1] || o1[t-1]:sbf = 0)
-	> d[n]() := d[n-1]()
-	> sat d()
-	> valid d()
-	> realizable d()
-
 # An output can repeat the input of the step before, and not foretell the next one.
 fixed_point_of_an_output_and_an_input_before
 	right text %1: T
@@ -5185,60 +4894,21 @@ call_beside_true_in_a_constant_of_a_definition_stated_later
 	> later(x:sbf) := x = 0
 	> sat h()
 
-# p has no definition yet. One that is typed later can read a stream, so p(y) can have
-# another value at each step: `G p(y)` is not `p(y)`, and neither is `F p(y)`.
-undefined_call_below_always_in_a_recurrence
-	right text %1: always p\(y
-	> r[0](y:sbf) := p(y)
-	> r[n](y:sbf) := G r[n-1](y)
-	> n r(y:sbf)
-
+# An operator in a round is refused, whether the call below it has a definition or not.
 undefined_call_below_sometimes_in_a_recurrence
-	right text %1: .*F p\(y
+	right refused
+	right text sometimes [^\n]*in indexed rule r\[n\]
 	> r[0](y:sbf) := p(y)
 	> r[n](y:sbf) := F r[n-1](y)
 	> n r(y:sbf)
 
-undefined_function_below_sometimes_in_a_recurrence
-	right text %1: .*F g\(y.* = 0
-	> r[0](y:sbf) := g(y):sbf = 0
-	> r[n](y:sbf) := F r[n-1](y)
-	> n r(y:sbf)
-
-undefined_call_beside_the_round_before
-	right text %1: .*F p\(y
-	> r[0](y:sbf) := F
-	> r[n](y:sbf) := r[n-1](y) || F p(y)
-	> n r(y:sbf)
-
-undefined_call_beside_a_stream_in_a_recurrence
-	right text %1: .*F p\(y.*o1\[t\]
-	> r[0](y:sbf) := p(y)
-	> r[n](y:sbf) := (F r[n-1](y)) && F (o1[t]:sbf = y)
-	> n r(y:sbf)
-
-# The element of p is another one at each value of x, and p can still move.
-undefined_call_below_a_quantifier_and_sometimes
-	open
-	right text %1: .*F .*ex .* p\(
-	> r[0](y:sbf) := ex x:sbf p(x)
-	> r[n](y:sbf) := F r[n-1](y)
-	> n r(y:sbf)
-
-# The arguments change places in each round, which `&&` does not see.
-undefined_calls_of_one_name_in_a_recurrence
-	right text %1: .*F .*p\(
-	> r[0](y:sbf, z:sbf) := p(y) && p(z)
-	> r[n](y:sbf, z:sbf) := F r[n-1](z, y)
-	> n r(y:sbf, z:sbf)
-
-# With p(y) := T both rounds are T, and that is the value. With p(y) := o1[t]:sbf = 0 one round
-# speaks of the current step and the other of some later one: they take turns, and the value is F.
-# So the call has no value before p is defined, and it stays as written.
+# With p(y) := T both rounds are T, and that is the value. With p(y) := y = 0 they are y = 0
+# and y = 1 and take turns, and the value is F. So the call has no value before p is defined,
+# and it stays as written.
 undefined_call_in_two_rounds_that_take_turns
 	right text %1: r\(y:sbf\) fallback F
 	> r[0](y:sbf) := p(y)
-	> r[1](y:sbf) := F p(y)
+	> r[1](y:sbf) := p(y')
 	> r[n](y:sbf) := r[n-2](y)
 	> n r(y:sbf) fallback F
 
@@ -5246,29 +4916,23 @@ two_rounds_that_a_true_predicate_makes_equal
 	right T
 	> p(y:sbf) := T
 	> r[0](y:sbf) := p(y)
-	> r[1](y:sbf) := F p(y)
+	> r[1](y:sbf) := p(y')
 	> r[n](y:sbf) := r[n-2](y)
 	> n r(y:sbf) fallback F
 
-two_rounds_that_a_predicate_of_the_step_keeps_apart
+two_rounds_that_a_predicate_keeps_apart
 	right F
-	> p(y:sbf) := o1[t]:sbf = 0
+	> p(y:sbf) := y = 0
 	> r[0](y:sbf) := p(y)
-	> r[1](y:sbf) := F p(y)
+	> r[1](y:sbf) := p(y')
 	> r[n](y:sbf) := r[n-2](y)
 	> n r(y:sbf) fallback F
 
-# What p says does not matter in these two.
-undefined_call_before_an_until_that_holds_at_once
-	right T
-	> r[0](y:sbf) := T
-	> r[n](y:sbf) := p(y) U r[n-1](y)
-	> n r(y:sbf)
-
+# What p says does not matter here.
 undefined_call_beside_a_round_that_holds
 	right T
 	> r[0](y:sbf) := T
-	> r[n](y:sbf) := G (p(y) || r[n-1](y))
+	> r[n](y:sbf) := p(y) || r[n-1](y)
 	> n r(y:sbf)
 
 # v() is the fixed point of the family v[n](), 0 and then {a}. No name in the call is

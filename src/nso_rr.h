@@ -162,6 +162,9 @@ result<tref> refuse_unresolved_calls(tref fm);
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules);
 
+/// Reject temporal operators in the indexed rules or definitions they call.
+template <NodeType node>
+result<void> validate_recurrence_bodies(const rewriter::rules& rules);
 
 /**
  * @brief Replace every fixpoint call in @p nso_rr's main formula by its
@@ -174,10 +177,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules);
  * @param nso_rr Recurrence relation whose main formula is rewritten; its
  *        definitions should already be in capture form
  *        (`transform_ref_args_to_captures`).
- * @return The rewritten main formula; a `type_error` when @p nso_rr is not
- *         valid, an `internal_error` when a fixpoint calculation fails
- *         (multi-index call, non-well-founded definitions, exhausted
- *         enumeration budget, or rules that never apply to the call).
+ * @return The rewritten main formula or the error of validation or evaluation.
  */
 template <NodeType node>
 result<tref> calculate_all_fixed_points(const rr<node>& nso_rr);

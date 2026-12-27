@@ -3928,12 +3928,18 @@ result<bool> check_spec_time(tref input) {
 			}
 		}
 	}
-	const tref read = tau::get(fm).find_top_until(reads_time, [](tref n) {
+	auto closes = [](tref n) {
 		return is_temporal_quantifier<node>(n)
 			|| tau::get(n).is(tau::ba_constant)
 			|| tau::get(n).is(tau::ref);
-	});
-	if (read) {
+	};
+	if (tref read = tau::get(fm).find_top_until(reads_time, closes)) {
+		// The value of a recurrence over finite traces also reads which steps
+		// exist: the message names a read of the text.
+		if (tref written = tau::get(fm).find_top_until([&](tref n) {
+			return reads_time(n) && !(is_io_var<node>(n)
+				&& is_engine_hidden_stream_name(get_var_name<node>(n))); }, closes))
+					read = written;
 		return r.with_error(code::invalid_argument,
 			"Specification is too open. Time t occurs outside a temporal "
 			"operator. Write G (...) around the formula or use an absolute "

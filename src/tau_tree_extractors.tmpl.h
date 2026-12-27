@@ -462,7 +462,12 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 }
 
 template <NodeType node>
+result<void> validate_recurrence_bodies(const rewriter::rules& rules);
+
+template <NodeType node>
 result<bool> validate_rr_types(const rr<node>& defs, bool check_cases = true) {
+	result<bool> r;
+	TAU_TRY_VOID(validate_recurrence_bodies<node>(defs.rec_relations));
 	std::vector<std::pair<tref, const rewriter::rule*>> roots;
 	if (defs.main) roots.emplace_back(defs.main->get(), nullptr);
 	for (const auto& rel : defs.rec_relations)
@@ -549,11 +554,9 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 // parse checks a call to a function of the same offset arity only; this
 // checks an offset-free (fixed-point) call to an indexed family and a call
 // to a predicate too. A registered rule that the new one takes the place of is
-// left out (definition_places). Only the new definition is checked: a
-// disagreement among the registered rules alone, or a registered rule that
-// calls the new one with other types, is reported when the rules are used
-// (get_nso_rr), as before. Returns true, or the type_error of the check
-// that failed.
+// left out (definition_places). Check the scope of temporal operators
+// with all the rules in force. Only the new rule is type checked here.
+// Existing calls to the new rule are type checked when used (get_nso_rr).
 template <NodeType node>
 result<bool> validate_new_definition(const rewriter::rules& registered,
 	tref head, tref body, bool specialize_parameters = false)
@@ -586,6 +589,8 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 				return case_type_error<node>(ref, other);
 	}
 	rules.push_back(rule);
+	// Adding a helper can put an operator in a previously stated rule.
+	TAU_TRY_VOID(validate_recurrence_bodies<node>(rules));
 	subtree_set<node> deferred;
 	if (specialize_parameters) {
 		using tt = typename tau::traverser;
@@ -3570,6 +3575,16 @@ result<bool> check_spec_time_written_out(tref fm,
 {
 	using tau = tree<node>;
 	result<bool> r;
+	// A file or an API specification can be requested as written,
+	// without ever expanding a call or evaluating its main formula.
+	if (fm && !tau::get(fm).is(tau::cli))
+		for (tref spec : input_specifications<node>(fm)) {
+			if (!tau::get(spec).is(tau::spec)
+				|| !tau::get(spec).find_top(is<node, tau::rec_relation>)) continue;
+			use_hooks_guard<node> off(false);
+			TAU_TRY_VOID(validate_recurrence_bodies<node>(
+				get_rec_relations<node>(join_registered_definitions<node>(spec))));
+		}
 	if (!fm || !check || !tau::get(fm).is(tau::cli))
 		return r.with_value(true);
 	if (const tref written = expand_calls_for_check<node>(fm))

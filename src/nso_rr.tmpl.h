@@ -857,6 +857,8 @@ struct fixed_point_transformer {
 	fixed_point_transformer(const rr<node>& defs)
 		: defs(defs), rules(rules_of<node>(defs.rec_relations)) {}
 
+	bool writing = false;
+
 	// The wrapper says whether the result is a formula or a term.
 	// A failure stops the traversal and leaves its cause in outcome.
 	tref operator()(tref n) {
@@ -870,7 +872,8 @@ struct fixed_point_transformer {
 		tref call = expand_arguments(n);
 		if (!call) return nullptr;
 		auto fp = outcome.merge_take(calculate_fixed_point<node>(
-			defs, call, kind, sig->offset_arity, get_fallback(kind, ref), *sig));
+			defs, call, kind, sig->offset_arity, get_fallback(kind, ref), *sig,
+			writing));
 		if (!fp) return nullptr;
 		LOG_DEBUG << "Fixed point call " << LOG_FM(n) << " calculated: "
 			<< LOG_FM(*fp);
@@ -962,9 +965,10 @@ struct fixed_point_transformer {
 	std::shared_ptr<const expansion_rules<node>> rules;
 };
 
-/** @internal @copydoc calculate_all_fixed_points @endinternal */
+// When writing out the text for the start check, leave selected rounds
+// with reads of other steps as indexed calls for the writer.
 template <NodeType node>
-result<tref> calculate_all_fixed_points(const rr<node>& nso_rr) {
+result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing) {
 	result<tref> r;
 	LOG_TRACE << "calculate_all_fixed_points/nso_rr: " << LOG_RR(nso_rr);
 	TAU_TRY(bool valid, is_valid<node>(nso_rr));
@@ -973,6 +977,7 @@ result<tref> calculate_all_fixed_points(const rr<node>& nso_rr) {
 			"the recurrence relation is not valid");
 	// transform fp calculation calls by calculation results
 	fixed_point_transformer<node> fpt(nso_rr);
+	fpt.writing = writing;
 	tref new_main = rewriter::post_order_traverser<node, decltype(fpt),
 		decltype(all)>(fpt, all)(nso_rr.main->get());
 	r.merge(std::move(fpt.outcome));
@@ -988,6 +993,12 @@ result<tref> calculate_all_fixed_points(const rr<node>& nso_rr) {
 	}
 	LOG_TRACE << "calculate_all_fixed_points/new_main: " << LOG_FM(new_main);
 	return r.with_value(new_main);
+}
+
+/** @internal @copydoc calculate_all_fixed_points @endinternal */
+template <NodeType node>
+result<tref> calculate_all_fixed_points(const rr<node>& nso_rr) {
+	return replace_fixed_points<node>(nso_rr, false);
 }
 
 /** @internal @copydoc transform_ref_args_to_captures @endinternal */
@@ -1516,6 +1527,72 @@ result<void> refuse_letter_index(tref fm) {
 	return r.with_value();
 }
 
+// Every indexed body denotes a condition or a value at one step. Check the
+// definitions together, before substitution or folding can discard a call.
+// In particular, adding a plain definition can close a path from an older
+// indexed rule. A program constant supplies a value of its own.
+template <NodeType node>
+result<void> validate_recurrence_bodies(const rewriter::rules& rules) {
+	using tau = tree<node>;
+	result<void> r;
+	auto indexed = [](tref head) {
+		tref h = unwrap_to_ref<node>(head);
+		return h && get_rr_sig<node>(h).offset_arity != 0;
+	};
+	if (std::ranges::none_of(rules, [&](const auto& rule) {
+		return indexed(rule.first->get()); })) return r.with_value();
+
+	auto refuse = [&](tref head, tref through, tref op) {
+		const auto& t = tau::get(op);
+		// Once p and historically p are parsed as T S p and !(T S !p).
+		const char* name = t.is(tau::wff_always) ? "always (G)"
+			: t.is(tau::wff_sometimes) ? "sometimes (F)"
+			: t.is(tau::wff_until) ? "until (U)"
+			: t.is(tau::wff_release) ? "release (R)"
+			: t.is(tau::wff_weak_until) ? "weak until (W)"
+			: t.is(tau::wff_since) ? "since (S, including once and historically)"
+			: "trigger (T, including historically as F T p)";
+		std::string msg = std::string("temporal operator ") + name
+			+ " in indexed rule " + truncate_for_message(TAU_TO_STR(head));
+		if (through != head)
+			msg += " through " + truncate_for_message(TAU_TO_STR(through));
+		return r.with_error(code::parse_error, msg
+			+ ". Put the operator in a definition without an index outside "
+			"the recurrence, or around the call.");
+	};
+	subtree_map<node, tref> operators;
+	for (const auto& [head, body] : rules)
+		for (tref op : tau::get(body->get()).select_top([](tref n) {
+			return tau::get(n).is_ba_constant() || is_temporal_quantifier<node>(n);
+		})) if (is_temporal_quantifier<node>(op)) {
+			if (indexed(head->get())) return refuse(head->get(), head->get(), op);
+			operators.emplace(body->get(), op);
+			break;
+		}
+	if (operators.empty()) return r.with_value();
+
+	// Use the same family selection as expansion, including shadowing by
+	// argument count and the choice between plain and fixed point calls.
+	auto calls = [](tref body) {
+		std::vector<rr_sig> out;
+		auto visit = [&](tref n) {
+			poll_limits();
+			const auto& t = tau::get(n);
+			if (t.is_ba_constant()) return false;
+			if (t.is(tau::ref) && !second_order::is_application<node>(n))
+				out.push_back(get_rr_sig<node>(n));
+			return true;
+		};
+		pre_order<node>(body).visit_unique(visit);
+		return out;
+	};
+	for (const auto& [head, body] : rules) if (indexed(head->get()))
+		for (const auto& [h, b] : rules_reached<node>(calls(body->get()), rules, calls))
+			if (auto it = operators.find(b->get()); it != operators.end())
+				return refuse(head->get(), h->get(), it->second);
+	return r.with_value();
+}
+
 // An error when the head of one of @p rules has a shifted index, as `g[n-1](x)`.
 template <NodeType node>
 result<void> refuse_shifted_head(const rewriter::rules& rules) {
@@ -1788,6 +1865,7 @@ static rr<node> binders_numbered(rr<node> defs) {
 template <NodeType node>
 result<tref> calls_written_out(rr<node> defs) {
 	result<tref> r;
+	TAU_TRY_VOID(validate_recurrence_bodies<node>(defs.rec_relations));
 	defs = transform_ref_args_to_captures<node>(
 		binders_numbered<node>(std::move(defs)));
 	TAU_TRY_VOID(refuse_shifted_head<node>(
@@ -1816,8 +1894,8 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 	for (std::unordered_set<tref> seen;;) {
 		check_limits();
 		if (rules->holds_fpcall(defs.main->get())) {
-			TAU_TRY(tref main, calculate_all_fixed_points<node>(
-				transform_ref_args_to_captures<node>(defs)));
+			TAU_TRY(tref main, replace_fixed_points<node>(
+				transform_ref_args_to_captures<node>(defs), true));
 			defs.main = tau::geth(main);
 		}
 		TAU_TRY(tref text, calls_written_out<node>(defs));

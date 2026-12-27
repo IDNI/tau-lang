@@ -1,0 +1,286 @@
+# A recurrence is calculated round by round until a round comes back. No round holds a temporal
+# operator: a rule with an index that has one in its body is refused where it is stated, and a
+# definition without an index can have it. A read of a stream, as o1[t-1], is no such operator.
+
+recurrence_with_always
+	right refused
+	right text temporal operator [^\n]*always
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := always r[n-1](x). sat r(1)
+
+recurrence_with_sometimes
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := sometimes r[n-1](x). sat r(1)
+
+recurrence_with_g_beside_the_round_before
+	right refused
+	right text temporal operator [^\n]*always
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && G (o1[t]:sbf = x). sat r(1)
+
+recurrence_with_f_beside_the_round_before
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && F (o1[t]:sbf = x). sat r(1)
+
+recurrence_with_until
+	right refused
+	right text temporal operator [^\n]*until
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := (o2[t]:sbf = 0) U r[n-1](x). sat r(1)
+
+recurrence_with_release
+	right refused
+	right text temporal operator [^\n]*release
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := (o2[t]:sbf = 0) R r[n-1](x). sat r(1)
+
+recurrence_with_weak_until
+	right refused
+	right text temporal operator [^\n]*weak until
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := (o2[t]:sbf = 0) W r[n-1](x). sat r(1)
+
+recurrence_with_since
+	right refused
+	right text temporal operator [^\n]*since
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := (o2[t]:sbf = 0) S r[n-1](x). sat r(1)
+
+recurrence_with_trigger
+	right refused
+	right text temporal operator [^\n]*trigger
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := (o2[t]:sbf = 0) T r[n-1](x). sat r(1)
+
+recurrence_with_once
+	right refused
+	right text temporal operator [^\n]*once
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := once r[n-1](x). sat r(1)
+
+recurrence_with_historically
+	right refused
+	right text temporal operator [^\n]*historically
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := historically r[n-1](x). sat r(1)
+
+# The first round is a round too.
+recurrence_with_an_operator_in_its_first_round_only
+	right refused
+	right text temporal operator [^\n]*always
+	right text without an index[^\n]*around the call
+	> r[0]() := G (o1[t]:sbf = 0). r[1]() := G (o1[t]:sbf = 1). r[n]() := r[n-2](). sat r()
+
+# Also at an index, where nothing has to come back.
+recurrence_with_an_operator_called_at_an_index
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := F r[n-1](x). sat r[2](1)
+
+recurrence_that_calls_a_definition_with_an_operator
+	right refused
+	right text temporal operator [^\n]*always
+	right text without an index[^\n]*around the call
+	> g(x:sbf) := G (o1[t]:sbf = x). r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && g(x). sat r(1)
+
+recurrence_that_calls_an_operator_two_definitions_down
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text without an index[^\n]*around the call
+	> g(x:sbf) := F (o1[t]:sbf = x). h(x:sbf) := !g(x). r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && h(x). sat r(1)
+
+recurrence_that_calls_another_with_an_operator
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text without an index[^\n]*around the call
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && q[n-1](y)). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat r(1)
+
+operator_below_a_quantifier_in_a_recurrence
+	right refused
+	right text temporal operator [^\n]*always
+	right text without an index[^\n]*around the call
+	> r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && (ex y:sbf G (o1[t]:sbf = y)). sat r(1)
+
+# The way out: the operator in a definition without an index, or around the call.
+the_same_body_without_an_index
+	right T
+	> g(x:sbf) := G (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat g(1)
+
+operator_around_a_recurrence
+	right T
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := r[n-1](x) && o2[t]:sbf = x. sat G r(1)
+
+recurrence_that_reads_the_step_before
+	right T
+	> g[0](x:sbf) := o1[t-1]:sbf = x. g[n](x:sbf) := g[n-1](x). sat G ([t > 0] -> g(0))
+
+# y | y' is 1. Over finite traces the comparison that reads before step 0 is false there;
+# over infinite ones it has no value, and the answer hangs on it.
+recurrence_that_calls_a_function_of_the_step_before_finite
+	right F
+	> set ltl-semantics finite. f(y:sbf):sbf := y | y'. s[0](x:sbf) := T. s[n](x:sbf) := s[n-1](x) && f(o3[t-1]:sbf):sbf = x. sat G s(1)
+
+# Written out, sat G (f(o3[t-1]:sbf):sbf = 1) is refused already.
+recurrence_that_calls_a_function_of_the_step_before_infinite
+	right refused
+	> set ltl-semantics infinite. f(y:sbf):sbf := y | y'. s[0](x:sbf) := T. s[n](x:sbf) := s[n-1](x) && f(o3[t-1]:sbf):sbf = x. sat G s(1)
+
+recurrence_with_a_condition_on_the_step
+	right T
+	> w[0]() := [t < 2]. w[n]() := w[n-1]() || [t < 2]. sat G (w() || [t > 1])
+
+# Within braces stands a value, and no part of the round.
+recurrence_with_a_program_as_a_value
+	right T
+	> r[0](x:tau) := T. r[n](x:tau) := r[n-1](x) && x = { G (o1[t]:sbf = 1) }:tau. sat ex x:tau r(x)
+
+# Over values the rounds always come back. One that repeats at once is the value; a cycle of more
+# rounds has none, and then the call is F, or 0, or the fallback that is written.
+round_that_repeats_is_the_value
+	right T
+	> r[0](x:sbf) := T. r[n](x:sbf) := r[n-1](x) && x = 0. valid all x:sbf (r(x) <-> x = 0)
+
+cycle_of_two_rounds_of_a_predicate
+	right text %[0-9]+: F.*%[0-9]+: T
+	> r[0](x:sbf) := x = 0. r[n](x:sbf) := !r[n-1](x). sat ex x:sbf r(x)
+	> valid all x:sbf (r(x) fallback T)
+
+cycle_of_two_rounds_of_a_function_on_numbers
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> c[0](x:bv[4]):bv[4] := x. c[n](x:bv[4]):bv[4] := c[n-1](x)'. valid all x:bv[4] c(x):bv[4] = 0
+	> valid all x:bv[4] (c(x):bv[4] fallback first) = x
+	> valid all x:bv[4] (c(x):bv[4] fallback last) = x'
+
+cycle_of_three_rounds_of_a_function
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> h[0](x:sbf, y:sbf, z:sbf):sbf := x. h[n](x:sbf, y:sbf, z:sbf):sbf := h[n-1](y, z, x). valid all x:sbf all y:sbf all z:sbf h(x, y, z):sbf = 0
+	> valid all x:sbf all y:sbf all z:sbf (h(x, y, z):sbf fallback last) = z
+	> valid all x:sbf all y:sbf all z:sbf (h(x, y, z):sbf fallback (x & y)) = x & y
+
+cycle_of_three_rounds_on_numbers
+	right text %[0-9]+: T.*%[0-9]+: T
+	> h[0](x:bv[4], y:bv[4], z:bv[4]):bv[4] := x. h[n](x:bv[4], y:bv[4], z:bv[4]):bv[4] := h[n-1](y, z, x). valid all x:bv[4] all y:bv[4] all z:bv[4] h(x, y, z):bv[4] = 0
+	> valid all x:bv[4] all y:bv[4] all z:bv[4] (h(x, y, z):bv[4] fallback last) = z
+
+cycle_of_sixteen_rounds_of_a_function
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> c[0](x:bv[4]):bv[4] := x. c[n](x:bv[4]):bv[4] := c[n-1](x) + {1}:bv[4]. valid all x:bv[4] c(x):bv[4] = 0
+	> valid all x:bv[4] (c(x):bv[4] fallback last) = x + {15}:bv[4]
+	> valid all x:bv[4] (c(x):bv[4] fallback {7}:bv[4]) = {7}:bv[4]
+
+cycle_of_sixteen_rounds_of_a_predicate
+	right text %[0-9]+: F.*%[0-9]+: T
+	> q[0](x:bv[4]) := x = 0. q[n](x:bv[4]) := q[n-1](x + {1}:bv[4]). sat ex x:bv[4] q(x)
+	> valid all x:bv[4] (q(x) fallback T)
+
+# The rounds read o1[t-1] and go round as the numbers do. A finite trace of one step has no
+# step after 0, so nothing is asked of it.
+cycle_of_sixteen_rounds_that_read_the_step_before_finite
+	right T
+	> set ltl-semantics finite. s[0](x:bv[4]) := o1[t-1]:bv[4] = x. s[n](x:bv[4]) := s[n-1](x + {1}:bv[4]). sat G ([t > 0] -> s({3}:bv[4]))
+
+cycle_of_sixteen_rounds_that_read_the_step_before_infinite
+	right text %[0-9]+: F.*%[0-9]+: T
+	> set ltl-semantics infinite. s[0](x:bv[4]) := o1[t-1]:bv[4] = x. s[n](x:bv[4]) := s[n-1](x + {1}:bv[4]). sat G ([t > 0] -> s({3}:bv[4]))
+	> sat G ([t > 0] -> (s({3}:bv[4]) fallback T))
+
+# The rounds of sixteen numbers under a quantifier: from the first round on every number has its turn.
+round_that_repeats_after_sixteen_others
+	right T
+	> r[0](x:bv[4]) := x = 0. r[n](x:bv[4]) := r[n-1](x) || r[n-1](x + {1}:bv[4]). valid all x:bv[4] r(x)
+
+# Stating a rule suffices. No command has asked for a fixed point.
+operator_in_an_unused_fixed_round
+	right refused
+	right text temporal operator [^\n]*always
+	right text r\[4\]
+	> r[4]() := always (o1[t]:sbf = 0)
+
+# Adding g closes the path from r through h to a temporal operator.
+recurrence_that_reaches_a_later_temporal_definition
+	right refused
+	right text temporal operator [^\n]*sometimes
+	right text r\[n\]
+	right text g\(
+	> h(x:sbf) := g(x)
+	> r[n](x:sbf) := h(x)
+	> g(x:sbf) := sometimes (o1[t]:sbf = x)
+
+# Replacing the helper would put an operator in r. The original helper stays.
+recurrence_keeps_its_helper_after_a_refused_replacement
+	right text temporal operator [^\n]*always
+	right text r\[n\]
+	right text g\(
+	right text %[0-9]+: T
+	> g(x:sbf) := x = 0
+	> r[n](x:sbf) := g(x)
+	> g(x:sbf) := always (o1[t]:sbf = x)
+	> n r(0:sbf)
+
+# A formula inside a program value can itself use a temporal definition.
+temporal_definition_in_a_value_of_a_round
+	right T
+	> g() := G (o1[t]:sbf = 1)
+	> r[n](x:tau) := x = { g() }:tau
+	> sat ex x:tau r(x)
+
+# This rule belongs to the local specification, even when its main part
+# has no call and the only head is at a fixed index.
+operator_in_an_unused_local_recurrence
+	right refused
+	right text temporal operator [^\n]*always
+	> sat r[4]() := G (o1[t]:sbf = 0). T
+
+# g with two arguments has no path from the call of g with one argument.
+recurrence_does_not_call_a_temporal_overload
+	right T
+	> g(x:sbf, y:sbf) := G (o1[t]:sbf = x && o2[t]:sbf = y)
+	> g(x:sbf) := x = 0
+	> r[n](x:sbf) := g(x)
+	> n r(0:sbf)
+
+# The reads coincide only at step 2, the only step where either is tested.
+rounds_equal_at_the_one_step_that_reads
+	right T
+	> r[0]() := [t = 2] && o1[t+1]:sbf = 0. r[1]() := [t = 2] && o1[3]:sbf = 0. r[n]() := r[n-2](). sat F r()
+
+# The two clocks agree at zero and eventually. They differ at 1, so a
+# two-round cycle returns its default even at step zero.
+rounds_that_differ_only_at_step_one
+	right F
+	> r[0]() := [t < 1]. r[1]() := [t < 2]. r[n]() := r[n-2](). sat r()
+
+# If t+2 exists then t+1 exists. If it does not, the first conjunct
+# fails in both rounds. A trace of length three witnesses the result.
+rounds_equal_by_the_order_of_the_last_steps
+	right T
+	> set ltl-semantics finite. r[0]() := o1[t+2]:sbf = 0. r[1]() := o1[t+2]:sbf = 0 && o2[t+1]:sbf = o2[t+1]:sbf. r[n]() := r[n-2](). sat F r()
+
+# Both sides are true wherever the next step exists. At the end the
+# strong comparison is false and the starred one true. Hence a loop.
+rounds_that_differ_at_the_last_step
+	right F
+	> set ltl-semantics finite. r[0]() := o1[t+1]:sbf = o1[t+1]:sbf. r[1]() := o1[t+1*]:sbf = o1[t+1*]:sbf. r[n]() := r[n-2](). sat r()
+
+# Every step counts down the second index. The first is only passed on.
+# Thus the diagonal alternates T, F, T, F and takes the default F.
+loop_on_a_diagonal_with_an_unused_index
+	right F
+	> g[n,0]() := T. g[n,m]() := !g[n,m-1](). p[n]() := g[n,n](). n p()
+
+# Passing the first index to a tested position makes it relevant.
+# On the diagonal this gives T at zero and F at every positive index.
+diagonal_with_an_index_tested_by_a_helper
+	right F
+	> b[0]() := T. b[n]() := F. g[n,m]() := b[n](). p[n]() := g[n,n](). n p()
+
+# A repeated index in a head tests equality. Every diagonal call takes
+# that rule, even when both its coordinates are positive.
+diagonal_that_tests_two_indexes
+	right T
+	> g[n,n]() := T. g[n,m]() := F. p[n]() := g[n,n](). n p()

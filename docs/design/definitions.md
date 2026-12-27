@@ -131,9 +131,9 @@ start at step 0 read it, and say of a formula with calls what they say of the te
 **Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
 reads a step before step 0. The same read behind a call has to be refused as well, and a fold
 on the way would take it away. Only an index and an argument without a variable get their
-value: `{1} - {1}` is `{0}`. The call of a recurrence without its index has no text. It
-means a value, the fixed point, and that value stands in its place, as the calculation
-gives it (`calls_and_fixed_points_written_out`).
+value. For example, `{1} - {1}` is `{0}`. A call without an index requests
+the fixed point. Where the selected round can read another step,
+`calls_and_fixed_points_written_out` asks the writer for its indexed text.
 
 **A recursion that falls away needs no body.** In the text above the call after `{0} = {0}` has
 no say, and nobody could write it out: its recursion has no end. So a copy of the formula is
@@ -321,8 +321,7 @@ What the repeat says is told before any value is chosen:
 3. steps that call a name without a definition: nothing is known of the loop.
    `p[n]() := !p[n-1]() || q()` from `T` alternates while `q()` is F and stays `T` while it is T.
    The call stays as it was written, with its fallback, since the name can get a definition;
-4. steps of which it is not decided whether they differ: an error;
-5. a loop, which alone has a first value, a last value and a default.
+4. several distinct values in a loop, which has a first value, a last value and a default.
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an
 earlier one: a state holds the steps a rule reaches back to, and is compared only past the
@@ -338,6 +337,60 @@ walks backwards around the recorded period. The first possible beginning it
 meets supplies the step to print. The search keeps comparing the selected
 class at every possible beginning. If it varies, the call stays as written
 unless it depends on itself.
+
+### Comparing rounds
+
+`validate_recurrence_bodies` follows the families used by the indexed rules.
+A temporal operator in one of them is a syntax error. Program constants
+have their own scope. The check sees the rules that would be in force
+after a replacement, so a failed replacement can leave the registry intact.
+
+For data conditions one step represents a whole interval. Cut at every
+numeral of a clock test and immediately after it, at the first available
+step of a lookback, and at and just after every coincidence of a moving
+read and a fixed one. Within an interval the clock tests have constant
+truth values and the same pairs of reads agree. For finite traces, take
+the end at the step itself and at every later position tested by an end
+guard. These are all the possible orders of the guard positions relative
+to the end. Assign a variable to each stream and position shared across
+both conditions, then ask ordinary formula equivalence. No interval needs
+to be traversed step by step.
+
+Finite comparisons already have the guards from `rules_over_finite`.
+An infinite comparison that needs a sample before zero stays open.
+The writer expands the returning indexed step for the start check. Its
+predecessor can be a base case with the same simplified value and no
+read. For instance `f(y) := y | y'` is constant, yet the comparison
+`f(o1[t-1]) = 1` asks for a sample at step −1 when read at zero.
+
+### When the state can grow
+
+`find_unused_indexes` removes a coordinate from the key only if the
+family covers the indexes and no head tests the coordinate, no rule
+shifts it or uses it as data, and every position receiving it is itself
+unused. This last property is closed under mutual calls. In
+`g[n,0]() := T` and `g[n,m]() := g[n,m-1]()` the first position is
+unused. On the diagonal, the dependency at the next round is the
+previous diagonal entry. Without the base case there is a separate open
+call `g[n,0]()` for each n, so that identification would be invalid.
+
+There need not be a finite state even when all calls at given numbers
+terminate. Consider the following declarations.
+
+```text
+a[0,0]() := T.
+a[0,m]() := F.
+a[n,0]() := T.
+a[n,1]() := F.
+a[n,2]() := F.
+a[n,m]() := !(a[n-1,m]() <-> a[n-1,m-3]()).
+p[n]() := a[n,n]().
+```
+
+p[n] is true exactly where n = 3k and k has no two adjacent ones in binary. These
+places come with arbitrarily long gaps and never end, so no state repeats and the
+search goes on until a limit of the user.
+The integer representation of a concrete index has a largest value too.
 
 ## What has to stay true
 
@@ -371,4 +424,3 @@ unless it depends on itself.
   The constant is one number for the whole query, so the call is what it is at each number
   under the condition that the constant is that number. Only a head that has the constant
   itself, `g[<:c>](x) := ...`, takes it.
-- The default of a loop is not told when it is not decided whether two of its steps differ.

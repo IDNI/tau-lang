@@ -173,11 +173,11 @@ add_repl_test(limit_effect-long_recurrence_decided
 	"f[n](x:bv[4]) := f[n-1](x) + 1. f[0](x:bv[4]) := x. n f(y:bv[4]) = 0"
 	"%1: T" NO_TRACE)
 
-# One whose values change at every step for 2^16 steps runs until the time
-# limit of the command, and the answer names that limit.
+# Adding one modulo 2^16 gives a cycle, so the default is 0 and the
+# equality is true. The user's one second can expire during the search.
 add_repl_test(limit_effect-long_recurrence_time_limit
 	"f[n](x:bv[16]) := f[n-1](x) + 1. f[0](x:bv[16]) := x. n f(y:bv[16]) = 0"
-	"time limit reached" NO_TRACE FAIL_REGEX "%1: "
+	"%1: T[\r\n]|time limit reached" NO_TRACE FAIL_REGEX "%1: F|UNKNOWN"
 	FLAGS --time-limit 1)
 
 # spec-size-warn: any update that changes the rules trips a 1-char threshold. The update

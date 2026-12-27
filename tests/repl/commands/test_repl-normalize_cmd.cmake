@@ -170,11 +170,12 @@ add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function
 add_repl_test(normalize_cmd-fixed_point_of_a_function_renamed_twice
 	"g[0](x:sbf) := x. g[n](x:sbf) := g[n-1](x). h[n](x:sbf) := g[n](x). k[n](x:sbf) := h[n](x). n k(v:sbf):sbf = w"
 	": (v:sbf = w|w:sbf = v)[\r\n]")
-# The fixed point along the diagonal, h[n] := g[n,n], gets no answer: its value at
-# a step is made of calls no earlier step made, and the search for it goes on until
-# the memory is used up.
+# When every rule just passes on m, the diagonal has the same value as g[n,2].
 add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function_of_two_indexes
 	"g[0, m](x:sbf) := x. g[n, m](x:sbf) := g[n-1,m](x). h[n](x:sbf) := g[n,2](x). n h(v:sbf):sbf = w"
+	": (v:sbf = w|w:sbf = v)[\r\n]")
+add_repl_test(normalize_cmd-fixed_point_along_the_diagonal
+	"g[0, m](x:sbf) := x. g[n, m](x:sbf) := g[n-1,m](x). h[n](x:sbf) := g[n,n](x). n h(v:sbf):sbf = w"
 	": (v:sbf = w|w:sbf = v)[\r\n]")
 add_repl_test(normalize_cmd-step_of_a_renamed_function_of_two_indexes
 	"g[0, m](x:sbf) := x. g[n, m](x:sbf) := g[n-1,m](x). h[n](x:sbf) := g[n,n](x). n h[3](v:sbf):sbf = w"

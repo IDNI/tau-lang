@@ -256,76 +256,18 @@ orders depends on the formula alone, so the same specification gives the same
 program on every machine, in every session. Only a limit the user sets
 (`memory-limit`, `bv-solve-timeout`) can change which program is found.
 
-**Two rounds of a recurrence are one when no trace tells them apart at any step.** The
-search for the fixed point of a recurrence (`calculate_fixed_point`) has to know whether a
-new round is an earlier one. Its text does not say: `r || p` and `r || p || p` are one
-round, and `p`, `once p` and `q until p` are three. So the question is
-`sometimes !(f <-> g)`, with each free variable as a constant of its own
-(`are_equal_at_every_step`), and a loss of its game says that the two are one, however they
-are written. No normal form is needed: the pair is decided, not each formula.
-
-Five cheaper answers come first, each only where it is exact (`are_rounds_equal`):
-- the same tree;
-- "different" by a trace whose steps repeat, one by one or two by two
-  (`repeated_steps_tell_apart`). At a late step of such a trace `always p` is p at the two
-  steps, `p until q` is q, or p now and q at the other one, and so on, which leaves a
-  formula over the values of the streams at two steps, and the normalizer compares it.
-  Over finite traces the late step is the last one or the one before it, so that what is
-  said of the end counts. A past operator sees the first steps too: rounds where one
-  reads back or holds a time constraint are left to the game, and where one stands below
-  another only steps that repeat one by one are tried. `once historically p` and
-  `historically once p` are both p at step 0, and would differ where p comes and goes.
-  In 5,600 random pairs, 3,000 of them with many past operators, checked against all
-  short traces, no answer was wrong;
-- "different" for two `always` statements over infinite traces where one can go on alone
-  (`goes_on_alone`): it holds at a step where the other does not, and wherever it holds
-  the next step can be such that it holds again. No trace that repeats after two steps
-  has `o1[t+1] = o1[t] + {1}`. In 12,000 random pairs no answer was wrong;
-- "equal" for two `always` statements with no other time in them that the normalizer finds
-  equal, which reads `o1[t]` and `o1[t+1]` as variables;
-- "equal" for the same comparison with a name for each outermost temporal part.
-
-The two that say "different" also keep long loops cheap: a loop of sixteen rounds has 120
-pairs, each of them different, and would take as many games.
-
-A round is compared for every argument it can be called with. Where some call of the
-recurrence hands in a term that reads the step it stands at, an argument is a stream:
-`F (o1[0] = y)` is `o1[0] = y` for a constant y, and not for `o2[t]`. Where none does, it is
-one value, and more rounds are one.
-
-The question has no bound of its own, and neither has the search. Where the rounds of a
-recurrence never repeat, as those of
-`r[n](x) := F (o1[t] = 0 && F (o1[t] = x && r[n-1](x)))`, each game is larger than the last
-one, and the search runs until a limit of the command is reached.
-
-Some operations make a game of two rounds take minutes or fill the memory
-(`long_operations`): a product, a quotient, a remainder or a shift by what is no constant
-(`o1[t-1] * o1[t]`, once 5 and once 6, over 12 bits and more), what floating point needs, a
-quotient of what reads two variables (`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the
-quotients of one comparison that are joined there to more and read two variables together
-(`o1[t] / {7} + o1[t+1] / {7}`, out of memory over 32). In comparisons of their own the same
-quotients are quick, and so is one of them against another.
-
-`goes_on_alone` asks no quantifier over such an operation. It tries two next values: 0, as
-in `o1[t] * o3[t] <= 5` where o1 counts; and the one before it where the stream is read at
-one step only, as in `i1[t] * o2[t] = 10` beside a counter, else the one two steps before
-it. Of 25 loops of rounds with such an operation, found by a random search, the two values
-tell nine apart. In most of the others all rounds are false, or the next value has to make
-up for the counter, as in `(o1[t] + o2[t]) / {7} = {3}`. There the game decides whether two
-rounds are one: for ten of the 16 within a minute, eight of them within four seconds.
-
-A few questions are asked with a bound on their work (`fixpoint_route_verdict_within`):
+**Some questions are asked with a bound on their work** (`fixpoint_route_verdict_within`):
 there another way answers past it. What is counted are the steps of the reduction, the
 entries of the table of the codes and the sizes of the formulas in the formula regions, but
-not the time of one question to the algebra. So a game with one of these operations is
-played there on the codes alone, whose table is counted whole, and above 16 bits, where a
-value has no code, there is none. For the other games of arithmetic the formula regions
-stay: of 70 with sums and orders over 8 and 16 bits a third were decided there only, and
-with the bound none took more than four seconds.
-
-A loop has a value only where that is sure:
-the fallback where two of its rounds surely differ, `first` and `last` where no pair of
-rounds was left undecided.
+not the time of one question to the algebra. Some operations make that one question take
+minutes or fill the memory (`long_operations`): a product, a quotient, a remainder or a shift
+by what is no constant, what floating point needs, a quotient of what reads two variables
+(`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the quotients of one comparison that are
+joined there to more and read two variables together (`o1[t] / {7} + o1[t+1] / {7}`, out of
+memory over 32). A game with one of these is played there on the codes alone, whose table is
+counted whole, and above 16 bits, where a value has no code, there is none. For the other
+games of arithmetic the formula regions stay: of 70 with sums and orders over 8 and 16 bits a
+third were decided there only, and with the bound none took more than four seconds.
 
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the

@@ -1113,11 +1113,10 @@ its line is read: a `set ltl-semantics` earlier on the same line applies,
 and a definition is read under the semantics of the command that calls it.
 So is a formula stored in the history as it was typed. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together, and is read as the same formula written in place
-(a call of a recurrence, which has no finite text, as its bodies would be: with
-`h[n](x) := H (o1[t] = x) && h[n-1](x)`, `h(0)` speaks of step 0 as `H` does):
-a future operator that the call brings in leaves the conjuncts beside it
-as written, statements of their own. In a specification read whole, such
+definition move together. The same applies to the selected round of a
+recurrence. A future operator that a plain definition brings in leaves the
+conjuncts beside it as written, statements of their own. This also applies
+in a specification read whole, such
 as a file or a string given to the API, too.
 The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
@@ -5216,6 +5215,22 @@ and `g[1,3](x)` is `g[2,0](x)`, which stays as it is where no rule gives it. No 
 rule's head may be shifted (`g[0,n-1](x)` is refused). Such a definition is kept, and a
 command that calls it is refused with the error; a command that calls none of these
 relations is answered as before.
+
+An indexed rule is a condition or a value at one step. A temporal operator
+in its body is a syntax error. This includes fixed indexes such as `r[0]`
+and all spellings of always, sometimes, until, release, weak until, since,
+trigger, once and historically. The restriction follows calls through
+definitions. If adding or replacing a definition would introduce an
+operator into an existing recurrence, that statement is refused and the
+previous definitions stay in force.
+
+Put the operator around the call, as in `G r(1)`, or in a definition
+without an index that the recurrence does not call. Stream reads such as
+`o1[t]`, `o1[t-1]`, `o1[t+1]`, `o1[t+1*]` and `o1[0]` and conditions such
+as `[t > 0]` are allowed. A program inside braces, as in
+`x = { G (o1[t]:sbf = 1) }:tau`, is a value. Its operators belong to that
+program.
+
 Every variable index in the body of a definition must be bound by an index in
 its head: `f(x) := r[n](x)` is refused with "Definition cannot use the relative
 offset: its head declares no offset to bind it", so give the head an offset,
@@ -5303,27 +5318,19 @@ give T), the enumeration decides as before, and when they do, it stops with
 an error that names it. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
-`normalize f(Y)` gives `Y = 0`. The calls the enumeration
-follows are bounded by the `time-limit` and the `memory-limit` of the
-command, as its steps are: a recurrence whose calls reach back to ever more
-values, such as `g[n,m](x) := g[n,m-1](x)` read at `g[n,n](x)`, runs until one
-of them is reached.
+`normalize f(Y)` gives `Y = 0`. An index merely passed on can be
+ignored when every step is covered and no rule uses it. With
+`g[n,0](x) := T`, `g[n,m](x) := g[n,m-1](x)` and `h[n](x) := g[n,n](x)`,
+`normalize h(0)` gives `T`.
 
-Two steps of a predicate repeat when they are equal at every time point of every
-trace, however they are written. Equal at time 0 is not enough:
-`(o1[0]:sbf = 1) && G ([t > 0] -> o1[t]:sbf = 1)` and `G (o1[t]:sbf = 1)` say the same there
-and differ at a later time point, where only the first still asks for `o1[0] = 1`, so a
-recurrence that alternates between the two enters a loop. With
-`r[0](x:sbf) := o1[t]:sbf = x` and `r[n](x:sbf) := once r[n-1](x)` the fixpoint is
-`once (o1[t] = x)`, the value from step 1 on, and with `r[0]() := [t < 2]` and
-`r[n]() := r[n-1]() || [t < 2]` it is `[t < 2]`.
-A rule that looks further at each step, such as
-`r[n](x:sbf) := F (o1[t]:sbf = 0 && F (o1[t]:sbf = x && r[n-1](x)))`, has no two equal
-steps at `x = 1`, so the enumeration runs until a limit is reached. Over infinite traces a
-comparison can read a value before time 0, as `o1[t-1] = x` does at time 0. Two steps that
-differ, but are equal when every such comparison is false there or when every one is true,
-are not decided: a call that depends on it is refused with "the equivalence could not be
-decided".
+Two rounds of a predicate agree when they give the same condition for
+every assignment at every step of every trace. For instance, `[t < 1]`
+and `[t < 2]` agree at step 0 and differ at step 1. In contrast,
+`[t < 1] && o1[t] = x` and `[t = 0] && o1[0] = x` agree everywhere.
+A comparison that needs a missing read follows the same rules as when
+written outside the recurrence. Over finite traces this includes reads
+past the last step. Over infinite traces a required read before step 0
+can leave the formula without a value.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -5332,9 +5339,13 @@ predicates. For example:
 normalize h(x,y,z,w) fallback last
 ```
 
-The enumeration of successive steps has no cap of its own: a recurrence whose steps reach
-neither a fixpoint nor a loop runs until the `time-limit` or the `memory-limit` of the
-command is reached, and the answer names that limit (see [REPL options](#repl-options)).
+Tau places no limit on the number of rounds it enumerates. With finitely many places
+in the state and finitely many values at each place, a state must repeat.
+The result is a **partial fixed point**: if the requested value is constant
+throughout the repeat, it is the answer, and otherwise the loop selects the
+fallback. The values need no order. Where several indexes move, the calls can
+reach back to ever more values, and the enumeration goes on until the
+`time-limit` or the `memory-limit` of the command.
 
 It should be noted that recurrence relations in the Tau language are a conservative extension,
 meaning that they do not add to the general expressiveness.
@@ -5355,10 +5366,7 @@ meaning that they do not add to the general expressiveness.
   This is exact, and decides, when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with at most 6
   arguments, each of the call's own type and holding no call, and without a
-  `fallback`; when no quantifier or temporal operator is in the two values (two
-  rounds of a formula recurrence may hold temporal operators: there a call can have
-  another value at each step, since a definition may read a stream, so
-  `r[0]() := p()`, `r[n]() := G r[n-1]()` is `always p()` and not `p()`); and when no rule
+  `fallback`, when the values contain no quantifier, and when no rule
   fixes the relation at some arguments. Over a type with arithmetic (`bv`),
   whose functions need not be Boolean, it decides only that two values
   differ. So with

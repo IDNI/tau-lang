@@ -252,11 +252,6 @@ add_raw_repl_test(implicit_always_warning-spec_file_is_warned_of_once
 	"no future temporal operator[^~]*o1\\[0\\] := 1"
 	FAIL_REGEX "no future temporal operator[^~]*no future temporal operator"
 	REQUIRES hostfs ltlsynt bv)
-# A recursion that unrolls statically is written out to its end, however
-# deep: each call lowers its constant index.
-add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
-	"p[0](x:sbf) := F (o1[t]:sbf = x). p[n](x:sbf) := p[n-1](x). sat p[32](1:sbf) && G (o3[t]:sbf = 0)"
-	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
 # A REPL line runs its commands in order: a formula is written out by the
 # definitions in force when its command runs, not by one the line states
 # after it. The sat below runs with the registered p, an atom at step 0, and

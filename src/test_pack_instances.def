@@ -121,7 +121,7 @@ TAU_TEST_PACK_LIB(4, idni::diagnostics::result<tref> atomless_coefficient_splitt
 TAU_TEST_PACK_LIB(7, idni::diagnostics::result<tref> bf_reduced_dnf<test_node_t >(tref, bool))
 TAU_TEST_PACK_INST(4, idni::diagnostics::result<tref> boole_decompose_equation_terms<test_node_t >(tref))
 TAU_TEST_PACK_LIB(1, idni::diagnostics::result<tref> calculate_all_fixed_points<test_node_t >(rr<test_node_t > const&))
-TAU_TEST_PACK_LIB(4, idni::diagnostics::result<tref> calculate_fixed_point<test_node_t >(rr<test_node_t > const&, tref, test_node_t::type, size_t, tref, std::optional<rr_sig>))
+TAU_TEST_PACK_LIB(4, idni::diagnostics::result<tref> calculate_fixed_point<test_node_t >(rr<test_node_t > const&, tref, test_node_t::type, size_t, tref, std::optional<rr_sig>, bool))
 TAU_TEST_PACK_LIB(7, idni::diagnostics::result<tref> fm_at_time_point<test_node_t >(tref, std::vector<tref, std::allocator<tref> > const&, int))
 TAU_TEST_PACK_INST(3, idni::diagnostics::result<tref> fold_modular_value_cover<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> guard_to_aba<test_node_t >(std::string const&, std::vector<std::string, std::allocator<std::string > > const&, std::vector<std::pair<tref, std::string >, std::allocator<std::pair<tref, std::string > > > const&))

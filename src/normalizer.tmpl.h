@@ -28,9 +28,7 @@
 namespace idni::tau_lang {
 
 /// Retired: formerly a cap on the enumeration steps of `calculate_fixed_point`.
-/// Nothing reads it any more: a recurrence whose normalized steps neither
-/// settle nor loop runs until a limit of the command (`time-limit`,
-/// `memory-limit`) is reached. The option `--max-enum-steps` (REPL
+/// The search keeps states until one repeats. The option `--max-enum-steps` (REPL
 /// `enumsteps`, `api::set_max_enum_steps`) is still accepted and has no
 /// effect.
 inline size_t max_enum_steps = 0;
@@ -1368,15 +1366,10 @@ struct fixed_point_patterned_scope : scoped_value<const std::set<rr_sig>*> {
 //   inexact names why, for the error of a question nothing else settles.
 // A call a registered definition rewrites is no unresolved call: then no
 // reading is made (has_calls false).
-// With @p over_time the two are compared at every step of every trace, where a
-// definition can read a stream: every fresh variable is then the read of a fresh
-// stream, and a temporal operator binds nothing.
 template <NodeType node>
 struct unresolved_call_readings {
 	bool has_calls = false;
 	bool binders = false;
-	// no binder gives a call another value at each binding
-	bool one_value = true;
 	// some function is called on two different arguments
 	bool shared = false;
 	tref a_by_call = nullptr, b_by_call = nullptr;
@@ -1388,8 +1381,7 @@ struct unresolved_call_readings {
 };
 
 template <NodeType node>
-unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2,
-	bool over_time)
+unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -1406,22 +1398,12 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2,
 	for (tref c : calls)
 		if (registered_def_rewrites<node>(c)) return cr;
 	cr.has_calls = true;
-	auto quantifier = [](tref n) {
-		return is_logical_or_functional_quant<node>(n); };
-	auto binder = [&](tref n) {
-		return quantifier(n) || is_temporal_quantifier<node>(n); };
-	auto holds = [&](const auto& what) {
-		return tau::get(n1).find_top(what) != nullptr
-			|| tau::get(n2).find_top(what) != nullptr;
+	auto binder = [](tref n) {
+		return is_logical_or_functional_quant<node>(n) || is_temporal_quantifier<node>(n);
 	};
-	cr.binders = holds(binder);
-	cr.one_value = over_time ? !holds(quantifier) : !cr.binders;
+	cr.binders = tau::get(n1).find_top(binder) || tau::get(n2).find_top(binder);
 	auto name = unused_names<node>("rc", { n1, n2 });
-	auto fresh = [&](size_t type) {
-		return over_time
-			? build_out_var_at_t<node>(build_var_name<node>(name()), type)
-			: tau::build_bf_variable(name(), type);
-	};
+	auto fresh = [&](size_t type) { return tau::build_bf_variable(name(), type); };
 	struct call_info {
 		bool predicate;
 		size_t type;
@@ -1486,7 +1468,7 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2,
 	cr.a_by_call = rewriter::replace<node>(n1, by_call);
 	cr.b_by_call = rewriter::replace<node>(n2, by_call);
 	// the reading by corners, where it is made (see above)
-	if (!cr.one_value) cr.inexact = "a quantifier or a temporal operator "
+	if (cr.binders) cr.inexact = "a quantifier or a temporal operator "
 		"binds a variable the calls may read";
 	else if (!free_meaning) cr.inexact = "a rule fixes the relation "
 		"called at some arguments";
@@ -1581,9 +1563,9 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2,
 // of these settles is an error naming the two.
 template <NodeType node, typename F>
 result<bool> same_over_unresolved_calls(tref n1, tref n2,
-	const char* what, F&& same, bool over_time = false)
+	const char* what, F&& same)
 {
-	const auto cr = read_unresolved_calls<node>(n1, n2, over_time);
+	const auto cr = read_unresolved_calls<node>(n1, n2);
 	if (!cr.has_calls) return same(n1, n2);
 	result<bool> r;
 	// the first question left undecided, the error when nothing settles
@@ -1605,7 +1587,7 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 			if (!eq || cr.corner_same) return r.with_value(eq);
 		}
 	}
-	if (cr.one_value) {
+	if (!cr.binders) {
 		LOG_DEBUG << "Calls read as variables, one per call: "
 			<< LOG_FM(cr.a_by_call) << " and " << LOG_FM(cr.b_by_call);
 		if (auto eq = ask(cr.a_by_call, cr.b_by_call)) {
@@ -1700,149 +1682,6 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 	return r.with_value(eq);
 }
 
-/// Declared for are_rounds_equal; documented in satisfiability.h.
-template <NodeType node>
-result<bool> are_equal_at_every_step(tref f1, tref f2);
-
-// @p fm at a late step of a trace whose steps repeat two by two, as a formula without
-// time. Step @p at of two is the current one, 0 or 1, and after step 1 the trace goes
-// on with step 0, or with @p ends is over. @p leaf gives a part without a temporal
-// operator at one of the two. @p done keeps the parts already written, for each of them.
-template <NodeType node>
-tref at_repeated_step(tref fm, size_t at, bool ends,
-	std::array<subtree_map<node, tref>, 2>& done,
-	const std::function<tref(tref, size_t)>& leaf)
-{
-	using tau = tree<node>;
-	if (auto it = done[at].find(fm); it != done[at].end()) return it->second;
-	const auto& t = tau::get(fm);
-	tref out = nullptr;
-	if (is_child_temporal_quantifier<node>(fm)) {
-		const auto& op = t[0];
-		auto operand = [&](size_t i, size_t step) {
-			return at_repeated_step<node>(op[i].get(), step, ends, done,
-				leaf);
-		};
-		auto both = [](tref a, tref b) { return tau::subtree_equals(a, b)
-			? a : tau::build_wff_and(a, b); };
-		auto either = [](tref a, tref b) { return tau::subtree_equals(a, b)
-			? a : tau::build_wff_or(a, b); };
-		const bool past = op.is(tau::wff_since) || op.is(tau::wff_trigger);
-		// The step seen from here beside this one: the next or the one before, and
-		// all the others are one of the two. At the last step there is no next one.
-		const size_t other = ends && at == 1 && !past ? 1 : 1 - at;
-		const tref p = operand(0, at), p_other = operand(0, other);
-		// in one order, whichever of the two steps is the current one
-		const tref p_0 = at <= other ? p : p_other,
-			p_1 = at <= other ? p_other : p;
-		if (op.is(tau::wff_always)) out = both(p_0, p_1);
-		else if (op.is(tau::wff_sometimes)) out = either(p_0, p_1);
-		else {
-			const tref q = operand(1, at), q_other = operand(1, other);
-			// What says the same at both is written once, so that operators in
-			// each other do not double what does not change.
-			const bool q_stands = tau::subtree_equals(q, q_other);
-			if (op.is(tau::wff_weak_until)) out = either(q, both(p,
-				q_stands ? p_other : either(p_other, q_other)));
-			else if (q_stands) out = q;
-			else if (op.is(tau::wff_until) || op.is(tau::wff_since))
-				out = either(q, both(p, q_other));
-			else // release and trigger
-				out = both(q, either(p, q_other));
-		}
-	} else {
-		subtree_map<node, tref> parts;
-		for (tref part : t.select_top(is_child_temporal_quantifier<node>))
-			parts.emplace(part, at_repeated_step<node>(part, at, ends, done,
-				leaf));
-		// (What was put in for the parts reads no stream.)
-		out = leaf(rewriter::replace<node>(fm, parts), at);
-	}
-	return done[at][fm] = out;
-}
-
-// Whether a trace whose steps repeat, one by one with @p period 1 and two by two with
-// 2, tells @p v and @p w apart at a late step. Such a trace needs no game, only the
-// values of the streams at one step or two. "true" is exact: that trace is one of all.
-// "false" says that none of these does, or that the two steps are too long to write,
-// not that no trace does.
-//
-// With @p ends the traces are finite, and the late step is the last one or the one
-// before it. A read past the end stands beside its guard, the stream ltl_alive_stream,
-// which says whether that step is there. The two hold no starred read, and a past
-// operator in them sees neither the first steps nor the last ones: no read back, no
-// constraint, and over finite traces nothing of a later step. With @p period 2 none
-// stands below another one, which has seen only one of the two steps at step 0.
-template <NodeType node>
-result<bool> repeated_steps_tell_apart(tref v, tref w, size_t period, bool ends) {
-	using tau = tree<node>;
-	result<bool> r;
-	auto sees_past = [](tref n) {
-		return is<node, tau::wff_since>(n) || is<node, tau::wff_trigger>(n); };
-	const bool past = tau::get(v).find_top(sees_past)
-		|| tau::get(w).find_top(sees_past);
-	// what a stream is at each of the repeated steps
-	std::map<std::pair<std::string, size_t>, tref> repeated;
-	// What one is at a fixed step, which comes before those: a value of its own,
-	// unless a past operator sees that step.
-	subtree_map<node, tref> fixed;
-	auto value = [&](tref x, size_t at) -> tref {
-		const bool is_fixed = is_io_initial<node>(x);
-		const int_t step = is_fixed ? get_io_time_point<node>(x)
-			: static_cast<int_t>(at)
-				+ steps_ahead<node>(x);
-		tref& one = is_fixed && !past ? fixed[x]
-			: repeated[{ get_var_name<node>(x),
-				period == 2 && step % 2 != 0 ? size_t{ 1 } : size_t{ 0 } }];
-		if (!one) one = build_variable<node>(tau::get(x).get_ba_type());
-		return one;
-	};
-	auto is_guard = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && is_child<node>(n, tau::variable)
-			&& is_child<node>(t.first(), tau::io_var)
-			&& get_var_name<node>(t.first()) == ltl_alive_stream;
-	};
-	const std::function<tref(tref, size_t)> leaf = [&](tref fm, size_t at) {
-		// every numeral of a constraint is behind
-		subtree_map<node, tref> known, reads;
-		for (tref c : tau::get(fm).select_top(is_child<node, tau::constraint>))
-			known.emplace(c, ctn_holds_at<node>(tau::get(c).first(),
-				std::numeric_limits<int_t>::max()) ? tau::_T() : tau::_F());
-		for (tref guard : tau::get(fm).select_top(is_guard)) {
-			const tref x = tau::get(guard).first();
-			const size_t type = tau::get(x).get_ba_type();
-			const bool is_there = is_io_initial<node>(x)
-				|| static_cast<int_t>(at) + steps_ahead<node>(x) <= 1;
-			known.emplace(guard, is_there ? build_bf_t_type<node>(type)
-				: build_bf_f_type<node>(type));
-		}
-		fm = rewriter::replace<node>(fm, known);
-		for (tref x : tau::get(fm).select_top(is_child<node, tau::io_var>))
-			reads.emplace(x, value(x, at));
-		return rewriter::replace<node>(fm, reads);
-	};
-	// Operators in each other can double the text at each level, and the question
-	// takes the text as it unfolds.
-	static constexpr size_t short_text = size_t{1} << 12, most = size_t{1} << 24;
-	auto nodes = [](tref x, tref y) {
-		return log_unfolded_size<node>(x, most) + log_unfolded_size<node>(y, most);
-	};
-	const size_t written = nodes(v, w);
-	std::array<subtree_map<node, tref>, 2> done;
-	for (size_t at = ends ? 2 : 1; at-- > 0; ) {
-		const tref a = tau::trim_right_sibling(
-			at_repeated_step<node>(v, at, ends, done, leaf));
-		const tref b = tau::trim_right_sibling(
-			at_repeated_step<node>(w, at, ends, done, leaf));
-		if (const size_t text = nodes(a, b);
-			text > short_text && text > 2 * written) continue;
-		TAU_TRY(const bool same, are_nso_equivalent<node>(a, b));
-		if (!same) return r.with_value(true);
-	}
-	return r.with_value(false);
-}
-
 // The terms of @p fm with which one question to an algebra can take long: a product of two
 // terms that vary, a quotient by one that varies or of one with two variables, a
 // remainder or a shift by one that varies, the quotients of one comparison where they are
@@ -1886,327 +1725,113 @@ trefs long_operations(tref fm) {
 	return found;
 }
 
-// Whether an infinite trace holds `always p` and not `always q`, shown by two facts: p
-// holds at some late step where q does not, and from every step where p holds the trace
-// can go on so that p holds at the next one too. "true" is exact, "false" is not. It needs
-// no game, and finds what no trace with repeated steps shows, as where p counts:
-// `o1[t+1] = o1[t] + {1}`.
-//
-// @p p and @p q hold no constraint, no starred read, no read before step 0 and no temporal
-// operator over what moves. No claim is made where q reads a stream later than p does: p
-// at the next steps has a say in that value too, so that `o1[t] = 0` and
-// `o1[t] = 0 && o1[t+1] = 0` are one below `always`.
-//
-// The next step has one new value for each stream, at one step after the latest that p
-// reads. It is any value that fits. Where p has the stream below an operation that a
-// quantifier over it makes long (long_operations), two values are tried in place of the
-// quantifier: 0, as in `o1[t] * o3[t] <= 5` where o1 counts; and the value before it if p
-// reads the stream at one step only, else the one two steps before it, as in
-// `i1[t] * o2[t] = 10` beside a counter. 0 comes first: the question with it is the
-// shorter one. Which values are tried has no say in whether "true" is right: each is a way
-// to go on.
+// Between consecutive cuts the same comparisons are open, the same time
+// constraints hold and the same reads coincide. A fixed read at k meets
+// a moving one at t+d only at k-d. Include that step and the one after it.
+// At each such t, the end of a finite trace can change a guard only when
+// it reaches a step read by that guard. All remaining stream values are
+// independent, shared by stream and position across the two conditions.
 template <NodeType node>
-result<bool> goes_on_alone(tref p, tref q) {
+result<bool> are_rounds_equal(tref v, tref w) {
 	using tau = tree<node>;
 	result<bool> r;
-	auto moves = [](tref n) {
-		return is_child<node>(n, tau::io_var) && !is_io_initial<node>(n); };
-	auto step_of = [](tref x) {
-		return steps_ahead<node>(x); };
-	const trefs reads = tau::get(p).select_top(moves);
-	std::map<std::string, int_t> latest;
-	std::set<std::string> at_more_steps;
-	for (tref x : reads) {
-		const auto [it, is_new] = latest.emplace(get_var_name<node>(x),
-			step_of(x));
-		if (it->second != step_of(x)) at_more_steps.insert(it->first);
-		if (!is_new) it->second = std::max(it->second, step_of(x));
-	}
-	for (tref x : tau::get(q).select_top(moves))
-		if (const auto it = latest.find(get_var_name<node>(x));
-			it != latest.end() && step_of(x) > it->second)
-				return r.with_value(false);
-	TAU_TRY(const bool within,
-		are_nso_equivalent<node>(tau::build_wff_and(p, q), p));
-	if (within) return r.with_value(false);
-	auto is_long = [](tref fm, tref x) {
-		auto is_x = [x](tref m) { return tau::subtree_equals(m, x); };
-		return std::ranges::any_of(long_operations<node>(fm), [&](tref n) {
-			return tau::get(n).find_top(is_x) != nullptr; });
-	};
-	// (a quantifier over o2 makes `(o1[t] + o2[t]) / {7}` one of o2 alone)
-	std::set<std::string> repeated;
-	for (tref x : reads)
-		if (const auto name = get_var_name<node>(x);
-			step_of(x) == latest.at(name) && is_long(p, x))
-		{
-			const auto alone = anti_prenexing::renamed_alone<node>({ p }, x,
-				anti_prenexing::regime::plain);
-			if (!alone || is_long(alone->front(), x)) repeated.insert(name);
-		}
-	// what each stream is at a step
-	std::map<std::pair<std::string, int_t>, tref> values;
-	auto value = [&](tref x, int_t step) -> tref {
-		tref& one = values[{ get_var_name<node>(x), step }];
-		if (!one) one = build_variable<node>(tau::get(x).get_ba_type());
-		return one;
-	};
-	subtree_map<node, tref> now;
-	for (tref x : reads) now.emplace(x, value(x, step_of(x)));
-	const tref here = rewriter::replace<node>(p, now);
-	for (const bool zero : { true, false }) {
-		if (zero && repeated.empty()) continue;
-		subtree_map<node, tref> next;
-		trefs chosen;
-		// p at this step, and that the values tried are 0. (No read of this step is
-		// one of them, so there is always such a value.)
-		tref known = here;
-		for (tref x : reads) {
-			const auto name = get_var_name<node>(x);
-			const int_t step = step_of(x);
-			const bool is_new = step == latest.at(name);
-			const bool repeats = is_new && repeated.contains(name);
-			const tref then = value(x, !repeats || zero ? step + 1
-				: at_more_steps.contains(name) ? step - 1 : step);
-			next.emplace(x, then);
-			if (!is_new || (repeats && !zero)
-				|| std::ranges::find(chosen, then) != chosen.end())
-					continue;
-			if (!repeats) chosen.push_back(then);
-			else known = tau::build_wff_and(known, tau::build_bf_eq_0(
-				tau::get_typed(tau::bf, then, tau::get(x).get_ba_type())));
-		}
-		tref after = rewriter::replace<node>(p, next);
-		for (tref x : chosen) after = tau::build_wff_ex(x, after);
-		auto goes_on = are_nso_equivalent<node>(
-			tau::build_wff_and(known, after), known);
-		if (goes_on.has_value() && goes_on.value()) return r.with_value(true);
-	}
-	return r.with_value(false);
-}
+	if (tau::subtree_equals(v, w)) return r.with_value(true);
 
-// Whether two values @p v and @p w of a recurrence are the same formula: equal
-// at every step of every trace, for all values of their free variables, however they
-// are written. The search for a fixed point asks this of each new round, and both
-// answers have to hold: a wrong "equal" ends it a round early, and a wrong
-// "different" makes a loop where there is a fixed point.
-//
-// are_nso_equivalent reads each `o1[t+j]` and `o1[k]` as a variable of its own and a
-// temporal operator as its operand. That is exact where no time is read, since a late
-// enough step has all these values free. Where time is read,
-// - "different" is not, since `G p(o1[t])` is `G (p(o1[t]) && p(o1[t+1]))`. A trace
-//   whose steps repeat shows it (repeated_steps_tell_apart), unless a past operator
-//   reads back: the value of its own that a comparison has where it reads before step 0
-//   is then seen at every step. Of two `always` statements a trace that can go on for
-//   ever shows it too (goes_on_alone);
-// - "equal" is exact for `always p` beside `always q` with no time read in p and q. A
-//   formula that reads no moving step is its own `always`. It is not in general:
-//   p, `sometimes p` and `q until p` are equal so.
-// Two formulas are equal as well when they are with a name in the place of each
-// outermost temporal part. The game over the traces (are_equal_at_every_step) decides
-// what these leave.
-//
-// An error says that the two were not decided; @p as_values then says whether
-// are_nso_equivalent tells of them, where time is read.
-template <NodeType node>
-result<bool> are_rounds_equal(tref v, tref w, bool& as_values) {
-	using tau = tree<node>;
-	result<bool> r;
-	if (tau::get(v) == tau::get(w)) return r.with_value(true);
-	auto holds = [](tref fm, const auto& what) {
-		return tau::get(fm).find_top(what) != nullptr; };
-	// a constraint, a starred read, and which steps a finite trace has: a step is
-	// there only when the one before it is. None of them is a free value.
-	auto no_value = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::constraint) || t.is(tau::weak_mark)
-			|| (t.is(tau::io_var)
-				&& get_var_name<node>(n) == ltl_alive_stream);
+	std::set<int64_t> steps{ 0 }, fixed, offsets{ 0 };
+	auto cut = [&](int64_t k) {
+		if (k >= 0) steps.insert({ k, k + 1 });
 	};
-	// What can have another value at another step. A call no rule resolves can, once
-	// it has a definition.
-	auto moves = [&](tref n) {
-		return no_value(n) || is_definition_call<node>(n)
-			|| (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n));
-	};
-	// an operator over what stands still says what its operand says
-	auto is_time = [&](tref n) {
-		return no_value(n)
-			|| (is_temporal_quantifier<node>(n) && holds(n, moves));
-	};
-	auto reads_time = [&](tref fm) { return holds(fm, is_time); };
-	// Two that read no time are compared without their operators over time.
-	std::array<subtree_map<node, tref>, 2> written;
-	auto without_time = [&](tref fm) {
-		subtree_map<node, tref> parts;
-		for (tref part : tau::get(fm).select_top(
-			is_child_temporal_quantifier<node>))
-			parts.emplace(part, at_repeated_step<node>(part, 0, false,
-				written, [](tref n, size_t) { return n; }));
-		return rewriter::replace<node>(fm, parts);
-	};
-	auto equal_without_time = [&](tref a, tref b) {
-		return are_nso_equivalent<node>(without_time(a), without_time(b));
-	};
-	if (!reads_time(v) && !reads_time(w)) return equal_without_time(v, w);
-	// @p name, longer while a name in @p a or @p b begins with it
-	auto unused = [&holds](std::string name, tref a, tref b) {
-		auto begins_with_it = [&name](tref n) {
-			return is<node, tau::var_name>(n)
-				&& tau::get(n).get_string().starts_with(name); };
-		while (holds(a, begins_with_it) || holds(b, begins_with_it))
-			name += "_";
-		return name;
-	};
-	// Over finite traces the last step has no next one: `always p` is F where p
-	// asks for it, whatever else p says.
-	auto at_last_step = [&](tref fm) {
-		if (!ltl_finite_routing() || !is_child<node>(fm, tau::wff_always))
-			return fm;
-		const tref p = tau::trim2(fm);
-		if (holds(p, is_temporal_quantifier<node>)) return fm;
-		auto asks_next = [](tref n) {
-			if (!tau::get(n).is(tau::bf) || !is_child<node>(n, tau::variable))
-				return false;
-			const tref x = tau::get(n).first();
-			return is_child<node>(x, tau::io_var) && !is_io_initial<node>(x)
-				&& get_var_name<node>(x) == ltl_alive_stream
-				&& steps_ahead<node>(x) > 0;
-		};
-		subtree_map<node, tref> ended;
-		for (tref guard : tau::get(p).select_top(asks_next))
-			ended.emplace(guard, build_bf_f_type<node>(
-				tau::get(tau::get(guard).first()).get_ba_type()));
-		return tau::get(rewriter::replace<node>(p, ended)).equals_F()
-			? tau::_F() : fm;
-	};
-	// a and b, which may hold calls no rule resolves
-	auto compare = [&](tref a, tref b) -> result<bool> {
-		result<bool> r;
-		a = at_last_step(a), b = at_last_step(b);
-		if (tau::get(a) == tau::get(b)) return r.with_value(true);
-		if (!reads_time(a) && !reads_time(b)) return equal_without_time(a, b);
-		// p of `always p`, or a formula that is the same at every step
-		auto always_body = [&](tref fm) -> tref {
-			if (is_child<node>(fm, tau::wff_always))
-				return tau::trim2(fm);
-			return holds(fm, moves) ? nullptr : fm;
-		};
-		// a read past the end of a finite trace without the guard that says so
-		auto unguarded = [&](tref fm) {
-			return ltl_finite_routing() && !holds(fm, no_value)
-				&& reads_outside_trace<node>(fm);
-		};
-		const bool free_values = !holds(a, no_value) && !holds(b, no_value)
-			&& !unguarded(a) && !unguarded(b);
-		// What repeated_steps_tell_apart asks of the two: starred reads and a step
-		// before step 0 have no value there, and a past operator sees the first
-		// steps where it reads back or holds a constraint, and the end of a finite
-		// trace where it holds a read ahead or another operator.
-		const bool finite = ltl_finite_routing();
-		auto is_ahead = [](tref n) {
-			return (is_child<node>(n, tau::io_var) && !is_io_initial<node>(n)
-					&& steps_ahead<node>(n) > 0)
-				|| (is_temporal_quantifier<node>(n)
-					&& !is<node, tau::wff_since>(n)
-					&& !is<node, tau::wff_trigger>(n));
-		};
-		auto does_not_repeat = [&](tref n) {
-			const auto& t = tau::get(n);
-			if (t.is(tau::weak_mark)) return true;
-			if (is_child<node>(n, tau::io_var)) return
-				(is_io_initial<node>(n) && get_io_time_point<node>(n) < 0)
-				|| (!finite && get_var_name<node>(n) == ltl_alive_stream);
-			return (t.is(tau::wff_since) || t.is(tau::wff_trigger))
-				&& (get_deepest_lookback<node>(n) > 0
-					|| holds(n, is<node, tau::constraint>)
-					|| (finite && holds(n, is_ahead)));
-		};
-		// (over infinite traces a star says nothing at a late step)
-		const tref late_a = finite ? a : strip_weak_marks<node>(a);
-		const tref late_b = finite ? b : strip_weak_marks<node>(b);
-		const bool has_late_steps = !unguarded(a) && !unguarded(b)
-			&& !holds(late_a, does_not_repeat)
-			&& !holds(late_b, does_not_repeat);
-		auto sees_past = [](tref n) {
-			return is<node, tau::wff_since>(n)
-				|| is<node, tau::wff_trigger>(n); };
-		auto past_of_past = [&](tref n) {
-			return sees_past(n) && std::ranges::any_of(
-				tau::get(n).get_children(),
-				[&](tref c) { return holds(c, sees_past); });
-		};
-		auto told_apart = [&](size_t period) {
-			if (!has_late_steps) return false;
-			if (period == 2 && (holds(late_a, past_of_past)
-				|| holds(late_b, past_of_past))) return false;
-			auto apart = repeated_steps_tell_apart<node>(late_a, late_b,
-				period, finite);
-			return apart.has_value() && apart.value();
-		};
-		auto one_goes_on_alone = [&] {
-			if (finite || !has_late_steps) return false;
-			const tref p = always_body(late_a), q = always_body(late_b);
-			if (!p || !q || reads_time(p) || reads_time(q)) return false;
-			for (const auto& [x, y] : { std::pair{ p, q }, std::pair{ q, p } })
-				if (auto alone = goes_on_alone<node>(x, y);
-					alone.has_value() && alone.value()) return true;
-			return false;
-		};
-		if (told_apart(1)) return r.with_value(false);
-		if (tref p = always_body(a), q = always_body(b); free_values && p && q
-			&& !reads_time(p) && !reads_time(q))
-		{
-			auto same = are_nso_equivalent<node>(a, b);
-			if (same.has_value() && same.value()) return same;
+	trefs reads, guards, constraints;
+	bool back = false;
+	for (tref fm : { v, w }) {
+		for (tref c : tau::get(fm).select_top(is_child<node, tau::constraint>)) {
+			constraints.push_back(c);
+			cut(constraint_numeral<node>(tau::get(c).first()));
 		}
-		if constexpr (pack_has_tau_ba_v<node>) {
-			// A part below a quantifier can read the variable bound there,
-			// which its name would not.
-			auto is_part = [](tref n) {
-				return is_child_temporal_quantifier<node>(n)
-					|| tau::get(n).child_is(tau::constraint); };
-			auto binds_a_part = [&](tref n) {
-				return is_logical_or_functional_quant<node>(n)
-					&& holds(n, is_part); };
-			if (!holds(a, binds_a_part) && !holds(b, binds_a_part)) {
-				const std::string name = unused("part_", a, b);
-				subtree_map<node, tref> named;
-				for (tref fm : { a, b })
-					for (tref part : tau::get(fm).select_top(is_part))
-						if (!named.contains(part)) named.emplace(part,
-							tau::build_bf_eq_0(tau::build_bf_variable(
-								name + std::to_string(named.size()),
-								tau_type_id<node>())));
-				const tref c = rewriter::replace<node>(a, named);
-				const tref d = rewriter::replace<node>(b, named);
-				auto left = [&](tref n) {
-					return is_part(n) || tau::get(n).is(tau::weak_mark);
-				};
-				if (!holds(c, left) && !holds(d, left)
-					&& !unguarded(c) && !unguarded(d))
-				{
-					auto same = are_nso_equivalent<node>(c, d);
-					if (same.has_value() && same.value()) return same;
+		for (tref b : tau::get(fm).select_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& is_child<node>(t.first(), tau::io_var);
+		})) {
+			const tref x = tau::get(b).first();
+			(get_var_name<node>(x) == ltl_alive_stream ? guards : reads).push_back(b);
+			if (is_io_initial<node>(x)) fixed.insert(get_io_time_point<node>(x));
+			else {
+				const int64_t d = steps_ahead<node>(x);
+				offsets.insert(d);
+				if (d < 0) {
+					back = true;
+					steps.insert(-d);
 				}
 			}
 		}
-		if (told_apart(2) || one_goes_on_alone()) return r.with_value(false);
-		if constexpr (pack_has_tau_ba_v<node>)
-			return are_equal_at_every_step<node>(a, b);
-		else return r.with_error(code::unsupported_operation,
-			"the equivalence could not be decided: no algebra of "
-			"specifications is built in, which two rounds of a recurrence "
-			"are compared with over the traces");
-	};
-	auto same = same_over_unresolved_calls<node>(v, w, "equivalence", compare,
-		true);
-	if (same.has_value()) return same;
-	r.merge(std::move(same));
-	as_values = are_nso_equivalent<node>(v, w).has_value();
-	return r.with_error(code::solver_error, "the equivalence could not be decided: "
-		"two rounds of a recurrence are neither told apart nor "
-		"shown to be one at every step of every trace");
+	}
+	// A late step realizes every independent assignment. Coincidences at
+	// earlier steps only restrict it, unless a boundary can decide an atom.
+	if (constraints.empty() && guards.empty() && !back)
+		return are_nso_equivalent<node>(strip_weak_marks<node>(v),
+			strip_weak_marks<node>(w));
+	for (int64_t k : fixed) for (int64_t d : offsets) cut(k - d);
+
+	// Over infinite traces a comparison requiring an absent step is open.
+	// Keep it independent of the samples that exist. The start check decides
+	// whether the surrounding formula actually needs it. Finite comparisons
+	// already carry the guards installed by rules_over_finite.
+	for (int64_t step : steps) {
+		auto at = [step](tref x) -> int64_t {
+			return is_io_initial<node>(x) ? get_io_time_point<node>(x)
+				: step + steps_ahead<node>(x);
+		};
+		subtree_map<node, tref> values;
+		for (tref c : constraints) {
+			const tref op = tau::get(c).first();
+			bool holds = ctn_holds_at<node>(op,
+				static_cast<int_t>(std::min(step, last_time_point)));
+			if (step > last_time_point && constraint_numeral<node>(op) == last_time_point) {
+				const auto& t = tau::get(op)[0];
+				holds = t.is(tau::ctn_neq) || (t[0].is(tau::num)
+					? t.is(tau::ctn_lt) || t.is(tau::ctn_lteq)
+					: t.is(tau::ctn_gt) || t.is(tau::ctn_gteq));
+			}
+			values.emplace(c, holds ? tau::_T() : tau::_F());
+		}
+		if (back && !ltl_finite_reading()) for (tref fm : { v, w })
+			for (tref atom : tau::get(fm).select_top(is_read_comparison<node>)) {
+				if (values.contains(atom)) continue;
+				bool weak = false;
+				for (tref x : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
+					if (at(x) >= 0) continue;
+					if (is_weak_read<node>(x)) { weak = true; continue; }
+					const size_t type = tau::get(x).get_ba_type();
+					values.emplace(atom, tau::build_bf_eq_0(build_bf_variable<node>(type)));
+					break;
+				}
+				if (weak) values.emplace(atom, tau::_T());
+			}
+		std::map<std::pair<std::string, int64_t>, tref> samples;
+		for (tref b : reads) {
+			const tref x = tau::get(b).first();
+			tref& sample = samples[{ get_var_name<node>(x), at(x) }];
+			if (!sample) sample = build_variable<node>(tau::get(x).get_ba_type());
+			values.emplace(x, sample);
+		}
+		std::set<int64_t> ends{ step };
+		for (tref b : guards) if (const auto k = at(tau::get(b).first()); k > step)
+			ends.insert(k);
+		for (int64_t end : ends) {
+			check_limits();
+			for (tref b : guards) {
+				const tref x = tau::get(b).first();
+				const size_t type = tau::get(x).get_ba_type();
+				values[b] = at(x) <= end ? build_bf_t_type<node>(type)
+					: build_bf_f_type<node>(type);
+			}
+			TAU_TRY(const bool same, are_nso_equivalent<node>(
+				rewriter::replace<node>(v, values), rewriter::replace<node>(w, values)));
+			if (!same) return r.with_value(false);
+		}
+	}
+	return r.with_value(true);
 }
 
 // Whether @p same holds for one of @p previous. A question left open is the answer
@@ -3395,6 +3020,7 @@ struct index_relation {
 template <NodeType node>
 result<bool> is_valid(const rr<node>& all_rules) {
 	result<bool> r;
+	TAU_TRY_VOID(validate_recurrence_bodies<node>(all_rules.rec_relations));
 	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
 	for (const auto& rel : nso_rr.rec_relations)
@@ -3489,8 +3115,6 @@ struct recurrence_values {
 		trefs reps = {};          // the first value of each class
 		std::vector<std::array<tref, 3>> at = {}; // each of them at_places
 		subtree_map<node, size_t> known = {};
-		// Which classes surely differ. A loop is one only where two values in it do.
-		std::set<std::pair<size_t, size_t>> differ = {};
 	};
 
 	// The value of a call, or why it has none. @p circle: it needs its own.
@@ -3520,6 +3144,8 @@ struct recurrence_values {
 	const size_t arity;
 	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
 	const index_relation<node> relation;
+	using position = std::pair<rr_sig, size_t>;
+	std::set<position> unused;
 	// the relations that select their rule by the arguments, and with them those that
 	// are remembered at the values of their arguments
 	const std::set<rr_sig> selects, at_values;
@@ -3545,7 +3171,7 @@ struct recurrence_values {
 		subtree_unordered_set<node> partial;
 	};
 	std::map<moves_t, answers> memory;
-	subtree_map<node, entry> unfolded; // see value_at_arguments
+
 	// How many steps back the next step reads, and the first step from which on the
 	// next one depends on what these hold alone (state).
 	size_t window = 0, comparable_from = 0;
@@ -3555,17 +3181,13 @@ struct recurrence_values {
 	// what the calculations report, and why one failed that has no result to return
 	result<tref> outcome;
 
-	// Why two classes that are not known to differ were left undecided: none is set
-	// while every two classes surely differ.
-	std::optional<report> not_told;
-
 	// The fresh arguments, by place and type, their names, and what stands for them in a
 	// remembered value.
 	std::map<std::pair<size_t, size_t>, tref> fresh;
 	std::set<uint64_t> fresh_names;
 	subtree_map<node, tref> parameters;
 	std::string fresh_name = "o__argument_";
-	bool arguments_move = false; // whether an argument can read the step it stands at
+
 
 	recurrence_values(const rr<node>& defs, const rr<node>& reached, tref form,
 		size_t arity) : form(form), arity(arity),
@@ -3588,6 +3210,8 @@ struct recurrence_values {
 			read(rule.at);
 			for (const auto& call : rule.calls) read(call.at);
 		}
+		if (std::ranges::any_of(relation.rules, [](const auto& rule) {
+			return rule.at.size() > 1; })) find_unused_indexes();
 		// a call in an argument reads a fixed index too
 		for (tref ref : tau::get(form).select_all(is<node, tau::ref>))
 			read(indexes_of_ref<node>(ref));
@@ -3602,9 +3226,6 @@ struct recurrence_values {
 					&& !selects_fixed_point.contains(offset_free(s)))
 						kept_in_terms.insert(offset_free(s));
 
-		arguments_move = hands_in_a_step(form, true) || std::ranges::any_of(
-			reached.rec_relations, [](const rewriter::rule& rule) {
-				return hands_in_a_step(rule.second->get(), false); });
 		auto taken = [this](tref fm) {
 			return tau::get(fm).find_top([this](tref n) {
 				return is<node, tau::var_name>(n) && tau::get(n).get_string()
@@ -3693,8 +3314,12 @@ struct recurrence_values {
 	// The value of the fixed point call at index @p i, of class @p c, with every rule
 	// applied before it is reduced: its text does not hang on what was remembered. Where a
 	// call in it has no value it may have no such text.
-	result<tref> value_at(size_t i, size_t c) {
+	result<tref> value_at(size_t i, size_t c, bool writing) {
 		result<tref> r;
+		// In the text used to check the start of a trace, expand the chosen
+		// round with call_writer. Even a function constant in its argument
+		// can read a missing step in the comparison containing its call.
+		if (writing && !circles) return r.with_value(main_at(i));
 		if (!circles) {
 			frame f{ { main_at(i), {}, nullptr } };
 			auto text = expand_until_settled<node>(*rules, f.call);
@@ -3767,60 +3392,34 @@ struct recurrence_values {
 	// class for a value already seen, and make a loop where there is a fixed point.
 	result<size_t> class_of(values_of_call& of, tref v) {
 		result<size_t> r;
-		// `always always p` is `always p`: without this each round of
-		// `r[n]() := always r[n-1]()` would be another text
-		if (of.kind == tau::wff) v = unnest_nested_always<node>(v);
 		if (auto it = of.known.find(v); it != of.known.end())
 			return r.with_value(it->second);
 		// the calls of the values no rule resolves are read as values
 		// of their own (read_unresolved_calls)
 		fixed_point_patterned_scope calls_of_values(&selects);
 		std::optional<result<bool>> undecided;
-		std::vector<size_t> differs;  // the classes v surely is not in
-		std::optional<report> unsure; // why v may be in another one
 		const auto at = at_places(v);
 		for (size_t c = of.reps.size(); c-- > 0; ) {
-			if (differ_at_a_place(at, of.at[c])) {
-				differs.push_back(c);
-				continue;
-			}
-			bool as_values = false;
+			if (differ_at_a_place(at, of.at[c])) continue;
 			auto same = of.kind == tau::wff
-				? are_rounds_equal<node>(v, of.reps[c], as_values)
+				? are_rounds_equal<node>(v, of.reps[c])
 				: are_bf_equal<node>(v, of.reps[c]);
 			if (same.has_value()) {
 				if (*r.merge_take(std::move(same))) {
 					of.known.emplace(v, c);
 					return r.with_value(c);
 				}
-				differs.push_back(c);
-			// Equal or not as values, the two stay apart: the search goes
-			// on to one that repeats letter for letter, and nothing is said
-			// of a loop that holds no others.
-			} else if (as_values) {
-				if (!unsure) unsure.emplace(std::move(same).report());
 			} else if (!undecided) undecided.emplace(std::move(same));
 		}
 		if (undecided) {
 			r.merge(std::move(*undecided));
 			return r;
 		}
-		if (unsure && !not_told) not_told = std::move(unsure);
 		const size_t c = of.reps.size();
-		for (size_t other : differs) of.differ.emplace(other, c);
 		of.reps.push_back(v);
 		of.at.push_back(at);
 		of.known.emplace(v, c);
 		return r.with_value(c);
-	}
-
-	result<tref> undecided_rounds(tref v) {
-		result<tref> r;
-		if (not_told) r.report().append(std::move(*not_told));
-		return r.with_error(code::solver_error, "the equivalence could not "
-			"be decided: whether the rounds of a recurrence come to a fixed "
-			"point depends on rounds that may be the same or not",
-			{{label::value, truncate_for_message(TAU_TO_STR(v))}});
 	}
 
 	// Keeps in @p r why @p what has no value, where the answer does not need it: for the
@@ -3861,6 +3460,96 @@ private:
 
 	static tref ref_of(tref call) { return unwrap_to_ref<node>(call); }
 
+	// A coordinate passed unchanged to other unused coordinates has no
+	// effect. Compute the greatest set of such positions. A number, an
+	// equality of two head indexes, a shift or a use as data observes it.
+	// Require coverage too. Otherwise the value could contain the original
+	// indexed call itself, for example g[n,0] without a base case.
+	void find_unused_indexes() {
+		std::map<position, std::vector<position>> sends;
+		std::set<position> used;
+		std::set<rr_sig> covered;
+		// A general head with shifts on one coordinate covers a tail.
+		// Fixed heads with no shifts can cover the remaining prefix.
+		std::map<position, int_t> tails;
+		std::map<position, std::set<int_t>> bases;
+		for (size_t i = 0; i < relation.rules.size(); ++i) {
+			const auto& rule = relation.rules[i];
+			if (rule.at.size() < 2) continue;
+			const auto& [head, body] = rules->ordered[i];
+			const tref ref = ref_of(head->get());
+			const rr_sig sig = get_rr_sig<node>(ref);
+			std::map<uint64_t, size_t> letters;
+			std::map<size_t, int_t> fixed, shifts;
+			bool any = takes_any_arguments<node>(ref);
+			for (size_t k = 0; k < rule.at.size(); ++k) {
+				const auto& a = rule.at[k];
+				if (a.kind != call_index::relative) {
+					used.emplace(sig, k);
+					if (a.kind == call_index::number) fixed[k] = a.value;
+					else any = false;
+				} else if (auto [it, fresh] = letters.emplace(a.name, k); !fresh) {
+					used.emplace(sig, k);
+					used.emplace(sig, it->second);
+					any = false;
+				} else unused.emplace(sig, k);
+			}
+			for (tref part : { ref, body->get() })
+				for (tref x : tau::get(part).select_top(is<node>({
+					tau::offsets, tau::capture })))
+					if (const auto& t = tau::get(x); t.is(tau::capture)
+						&& letters.contains(t.data()))
+						used.emplace(sig, letters.at(t.data()));
+			for (const auto& c : rule.calls) for (size_t k = 0; k < c.at.size(); ++k) {
+				const auto& a = c.at[k];
+				if (a.kind != call_index::relative || !letters.contains(a.name)) continue;
+				const size_t j = letters.at(a.name);
+				if (a.value) {
+					used.emplace(sig, j);
+					shifts[j] = std::max(shifts[j], a.value);
+				} else sends[{ sig, j }].emplace_back(c.sig, k);
+			}
+			if (!any) continue;
+			if (fixed.empty() && shifts.empty()) covered.insert(sig);
+			if (fixed.size() == 1 && shifts.empty())
+				bases[{ sig, fixed.begin()->first }].insert(fixed.begin()->second);
+			if (fixed.empty() && shifts.size() == 1) {
+				const auto [j, d] = *shifts.begin();
+				int_t& tail = tails.try_emplace({ sig, j }, d).first->second;
+				tail = std::min(tail, d);
+			}
+		}
+		for (const auto& [p, d] : tails) {
+			int_t k = 0;
+			while (k < d && bases[p].contains(k)) ++k;
+			if (k == d) covered.insert(p.first);
+		}
+		while (std::erase_if(unused, [&](const position& p) {
+			return used.contains(p) || !covered.contains(p.first)
+				|| std::ranges::any_of(sends[p], [&](const position& to) {
+					return !unused.contains(to); });
+		})) check_limits();
+	}
+
+	// Choose the same representative for all values of unused coordinates.
+	// Thus g[i,i-1] can reuse g[i-1,i-1] if only the second
+	// index matters. The written occurrence stays in the caller's frame.
+	tref representative(tref call, const rr_sig& sig, moves_t& moves) const {
+		const tref offsets = tt(ref_of(call)) | tau::offsets | tt::ref;
+		trefs parts;
+		for (size_t k = 0; k < moves.size(); ++k) if (unused.contains({ sig, k })) {
+			moves[k] = false;
+			if (parts.empty()) parts = tau::get(offsets).get_children();
+			parts[k] = tau::get(tau::offset, tau::get_integer(0));
+		}
+		if (parts.empty()) return call;
+		const auto& ref = tau::get(ref_of(call));
+		trefs ch = ref.get_children();
+		ch[1] = tau::get(tau::offsets, parts);
+		subtree_map<node, tref> changes{ { ref.get(), tau::get(ref.value, ch) } };
+		return rewriter::replace<node>(call, changes);
+	}
+
 	static rewriter::rules without_types(const rewriter::rules& typed) {
 		auto strip = [](const htref& h) { return tau::geth(untype_all<node>(h->get())); };
 		rewriter::rules out;
@@ -3899,23 +3588,6 @@ private:
 					found.insert(key(get_rr_sig<node>(h)));
 		}
 		return found;
-	}
-
-	// Whether some call hands in an argument that reads the step it stands at. A
-	// constant, a variable, free or bound, and a read of a fixed step do not. A
-	// parameter hands on what its own call was given; what is put in later for one of
-	// the call calculated here, or for a call in an argument, is not known.
-	static bool hands_in_a_step(tref fm, bool in_form) {
-		auto moves = [in_form](tref n) {
-			return is<node, tau::ref>(n)
-				|| (in_form && is<node, tau::capture>(n))
-				|| (is_child<node>(n, tau::io_var)
-					&& !is_io_initial<node>(n));
-		};
-		return std::ranges::any_of(
-			tau::get(fm).select_all(is<node, tau::ref_args>),
-			[&moves](tref args) {
-				return tau::get(args).find_top(moves) != nullptr; });
 	}
 
 	result<tref> unsupported(const char* why, tref call) const {
@@ -4009,7 +3681,9 @@ private:
 		const indexes at = indexes_of_ref<node>(ref);
 		if (at.empty() || std::ranges::any_of(at, [](const call_index& i) {
 			return i.kind != call_index::number; })) return {};
-		const moves_t moves = moves_of(f, sig, at);
+		moves_t moves = moves_of(f, sig, at);
+		const tref written = call;
+		if (!unused.empty() && at.size() > 1) call = representative(call, sig, moves);
 		const auto& saved = memory[moves];
 		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
@@ -4037,27 +3711,13 @@ private:
 			// An outer call can discard its arguments. Before following a
 			// failed general calculation at a new argument, let the other
 			// calls supply a guard or the argument itself.
-			if ((!instance || !asked) && !lacking(f, call))
-				asked = question{ key, moves, call };
+			if ((!instance || !asked) && !lacking(f, written))
+				asked = question{ key, moves, written };
 			return told{};
 		}
 		read(top_of(at, moves));
 		if (!it->second) return told{};
-		if (holds_fresh(it->second->rule.second->get()))
-			return told{ value_at_arguments(f, call), call };
 		return told{ &*it->second, as };
-	}
-
-	// The value of @p call, remembered at fresh arguments, where that value reads
-	// an argument at another step than its own: by the rules, applied until none is left.
-	const entry* value_at_arguments(frame& f, tref call) {
-		if (auto it = unfolded.find(call); it != unfolded.end()) return &it->second;
-		auto value = expand_until_settled<node>(*rules, call);
-		if (value.has_value()) return &unfolded.emplace(call, entry({
-			tau::geth(call), tau::geth(*outcome.merge_take(std::move(value)))
-			})).first->second;
-		f.lacks.push_back({ call, { std::move(value) } });
-		return nullptr;
 	}
 
 	// @p call with each argument at its value: `y | x` at 2 and 1 is 3, and at 3 and 1
@@ -4073,10 +3733,7 @@ private:
 		});
 	}
 
-	// @p call with each argument replaced by a fresh one of its type: a variable, or
-	// where an argument can read the step it stands at, a stream. `G (x = 0) ||
-	// G (x != 0)` holds for each value x and not for each stream, and a value is
-	// normalized before the argument is put in.
+	// One fresh variable per argument position and type.
 	tref with_fresh_args(tref call) {
 		size_t k = 0;
 		return with_arguments<node>(call, [&](tref, size_t type) {
@@ -4084,8 +3741,7 @@ private:
 			if (arg) return arg;
 			const tref name = build_var_name<node>(
 				fresh_name + std::to_string(fresh.size()));
-			arg = arguments_move ? build_out_var_at_t<node>(name, type)
-				: tau::build_bf_variable(name, type);
+			arg = tau::build_bf_variable(name, type);
 			fresh_names.insert(tau::get(name).data());
 			parameters.emplace(tau::get(arg).first(), tau::get(
 				node(tau::capture, tau::get(name).data())));
@@ -4124,8 +3780,7 @@ private:
 	// moves.
 	result<size_t> remember(const frame& f, tref v) {
 		result<size_t> r;
-		// normalize numbers the quantifiers of each temporal part by itself: one can
-		// have the number of a variable that is free beside it
+		// Calls can bring in binders beside free variables of the caller.
 		v = canonize_quantifier_ids<node>(v);
 		size_t c = 0;
 		const indexes at = indexes_of_ref<node>(ref_of(f.call));
@@ -4278,19 +3933,13 @@ private:
 
 	// The body @p step with nothing left to put in, as it is compared.
 	//
-	// A step that reads a stream or has a time constraint outside every temporal operator
-	// reads it at the step of the formula the call is in (`sometimes p(o1[t])`,
-	// `sometimes [t < 1]`): normalize would read it as a clause body under an always,
-	// which put the value under an always of its own inside the caller's temporal
-	// operator. It is normalized as the non-temporal formula it is.
+	// The round reads streams and tests the clock at the step of its caller.
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
-		const auto& t = tau::get(step);
 		if (kind != tau::wff && holds_fixed_point_term(step)) return r.with_value(step);
-		const bool here = kind == tau::wff && has_temp_var<node>(step)
-			&& !t.find_top(is_child_temporal_quantifier<node>);
 		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
-			: here ? normalize_non_temp<node>(step) : normalize<node>(step),
+			: has_temp_var<node>(step) ? normalize_non_temp<node>(step)
+			: normalize<node>(step),
 			code::internal_error, "calculate_fixed_point: normalization of an "
 			"enumeration step failed");
 		LOG_DEBUG << "Step expanded and normalized: " << LOG_FM(value);
@@ -4331,16 +3980,15 @@ private:
  *  value stayed the same in between.
  *
  *  What a repeated state says is told once, before a value is chosen: a fixed
- *  point; values that a call without a value leaves open; values of which it is
- *  not decided whether they differ; or a loop. Only a loop has a first and a
- *  last value and a default. A looped value that holds a call whose value is not known
+ *  point, values that a call without a value leaves open, or a loop.
+ *  Only a loop has a first and a last value and a default.
+ *  A looped value that holds a call whose value is not known
  *  (recurrence_values::holds_open_call) can be any: the fixed point call is returned as
  *  it is, with its fallback, unless the answer is the same whatever that value is. A
  *  definition given later may make it a fixed point.
  *
- *  A recurrence that neither settles nor loops, or whose calls reach back
- *  to ever more values (`g[n, m](Y) := g[n, m-1](Y)` from `g[i, i](Y)`),
- *  runs until a limit of the command is reached (global_limits.h).
+ *  A fixed number of places with finite value classes gives finitely many
+ *  states. Several observed indexes can make the set of places grow.
  * @tparam node Tree node type.
  * @param defs The definitions the call can use.
  * @param form The fixed point call.
@@ -4353,6 +4001,8 @@ private:
  * only the rules of @p defs the call reaches (see rules_reached_by_call)
  * drive the search, and the type-mismatch check reads its own rules.
  * Absent (the default), every rule of @p defs is used.
+ * @param writing Retain the selected indexed call for the start check where
+ * a comparison may read another step.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
  * relation with initial conditions alone, a value that needs itself or a call that no
@@ -4377,7 +4027,7 @@ private:
 template <NodeType node>
 result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref form, typename node::type nt, size_t offset_arity,
-	tref fallback, std::optional<rr_sig> call_sig = {})
+	tref fallback, std::optional<rr_sig> call_sig = {}, bool writing = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -4397,6 +4047,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// would move the first index the search takes.
 	const rr<node> nso_rr = call_sig
 		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
+	writing = writing && (reads_other_steps<node>(form)
+		|| std::ranges::any_of(nso_rr.rec_relations, [](const auto& rule) {
+			return reads_other_steps<node>(rule.second->get()); }));
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
@@ -4453,8 +4106,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		const tref va = values.reps[a], vb = values.reps[b];
 		tref same = nt == tau::wff
 			? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);
-		if (!has_temporal_operator<node>(same))
-			same = tau::build_wff_all_many(get_free_vars<node>(same), same);
+		same = tau::build_wff_all_many(get_free_vars<node>(same), same);
 		auto never = are_nso_equivalent<node>(same, tau::_F());
 		return never.has_value() && *never;
 	};
@@ -4475,7 +4127,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			+ static_cast<std::ptrdiff_t>(from - start), classes.end() - 1);
 		const std::set<size_t> looped(loop.begin(), loop.end());
 		if (looped.size() == 1) {
-			TAU_TRY(tref value, steps.value_at(i - 1, c));
+			// The returning step has applied the rule. Its predecessor
+			// may be a base case with the same value and no reads.
+			TAU_TRY(tref value, steps.value_at(writing ? i : i - 1, c, writing));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
 				<< ": " << LOG_FM(value);
 			return r.with_value(value);
@@ -4547,16 +4201,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		may_begin();
 		if (varies) return itself ? fail(steps.cyclic(form).value) : r.with_value(form);
-		// Where all its values may be equal, the loop may be a fixed point.
-		// Where two of them may be, the values may repeat from an earlier step
-		// on, whose first and last value can be others.
-		if ((last || first) ? steps.not_told.has_value()
-			: std::ranges::none_of(values.differ, [&](const auto& d) {
-				return looped.contains(d.first)
-					&& looped.contains(d.second); }))
-			return fail(steps.undecided_rounds(values.reps[c]));
 		if (first || last) {
-			TAU_TRY(tref one, steps.value_at(asked, chosen));
+			TAU_TRY(tref one, steps.value_at(asked, chosen, writing));
 			LOG_DEBUG << "Loop without fixed point, returning its "
 				<< (first ? "first" : "last") << " value, of step "
 				<< LOG_VAL(asked) << ": " << LOG_FM(one);

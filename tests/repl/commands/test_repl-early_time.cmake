@@ -489,12 +489,6 @@ add_repl_test(early_time-explicit_refuses_call_in_a_folding_equality
 	"explicit h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])"
 	"${_calls}h\\(o1\\[t-1\\]\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the recurrence lost the implicit always of its first constraint (F,
-# `F [t < 1] && F [t < 1]` is T)
-add_repl_test(early_time-explicit_refuses_recurrence_with_implicit_always
-	"explicit h[0](x):=[t<1] && F [t<1]. h[n](x):=h[n-1](x). F h[1](0)"
-	"${_calls}h\\[1\\]\\(0\\)${_calls_end}"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # other calls 953b123fa refused with another message: a recurrence called
 # without a fixed index, a definition the engine simplifies, a parameter
 # with a type the call does not give

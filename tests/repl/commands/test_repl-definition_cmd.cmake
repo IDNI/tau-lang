@@ -1255,14 +1255,10 @@ add_multiline_repl_test(definitions-recurrence_with_an_argument_changed_by_anoth
 	FAIL_REGEX "Error|limit" TIMEOUT 60 REQUIRES bv)
 
 # A call means what its body means written in its place. A recurrence has no
-# finite text to write out, and its call needs a temporal operator of its own
-# exactly when a body of it reads the step t outside every temporal operator.
-# h(0) is the body at x = 0 here, as h[0](0) is T, alone and beside a G; at
-# x = 1 it is F, as h[0](1) is.
-foreach(_case "historically|H (o7[t]:sbf = x)"
-	"since|((o7[t]:sbf = x) S (o8[t]:sbf = 1))"
-	"always|(G (o7[t]:sbf = x))"
-	"fixed_step|o7[0]:sbf = x"
+# finite text to write out, and its call needs a temporal operator exactly when
+# a body of it reads the step t. h(0) is the body at x = 0 here, as h[0](0) is
+# T, alone and beside a G; at x = 1 it is F, as h[0](1) is.
+foreach(_case "fixed_step|o7[0]:sbf = x"
 	"no_stream|x = 0")
 	string(FIND "${_case}" "|" _at)
 	string(SUBSTRING "${_case}" 0 ${_at} _name)
@@ -1290,13 +1286,6 @@ add_multiline_repl_test(definitions-recurrence_beside_always_updates_a_run
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_h} h(0:sbf) && (G o9[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "must be scoped|too open|no update was performed|Error"
 	REQUIRES ltlsynt)
-# read at step 0, as `H (o7[t] = 0)` is: o7 may be 1 from step 1 on, not at 0
-add_repl_test(definitions-recurrence_is_read_at_step_0
-	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[1]:sbf = 1"
-	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(definitions-recurrence_is_read_at_step_0_there
-	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[0]:sbf = 1"
-	"%1: F" FAIL_REGEX "must be scoped|%1: T|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
 # A call of a function is a value at the step it is read at. In a comparison at
 # a fixed step it needs no temporal operator, beside a G either: with or without
 # recursion, with a fixed index or as a fixpoint.
@@ -1412,10 +1401,6 @@ foreach(_case "itself|p(x:sbf) := (H (o1[t]:sbf = x)) && G (p(x))."
 		"${_def} sat p(0:sbf) && G (o3[t]:sbf = 0)"
 		"must be scoped|unresolved|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 endforeach()
-# one with an index counts down to its first rule, and is followed
-add_repl_test(definitions-recurrence_under_time_is_followed
-	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := G (h[n-1](x) && o1[t]:sbf = 0). h(0:sbf) && G (o3[t]:sbf = 0)"
-	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
 
 # The names of the builtin operations on numbers are not reserved: a definition
 # with the name and the number of arguments of a call is what the call means, in
@@ -1583,7 +1568,6 @@ foreach(_case
 	"predicate|dim(x:sbf) := G o1[t]:sbf = x|dim(1:sbf) && F o1[t]:sbf = 1|dim(1:sbf) && F o1[t]:sbf = 0"
 	"predicate_fixed_step|dim(x:sbf) := o1[0]:sbf = x|dim(1:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 0"
 	"function|dim(x:sbf):sbf := x'|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 0"
-	"recurrence|dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x)|dim[2](1:sbf) && F o1[t]:sbf = 1|dim[2](1:sbf) && F o1[t]:sbf = 0"
 	"fixpoint|dim[0](x:sbf) := x = 0. dim[n](x:sbf) := dim[n-1](x)|dim(0:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 1"
 	"recurrence_function|dim[0](x:sbf):sbf := x. dim[n](x:sbf):sbf := dim[n-1](x)'|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 0")
 	string(REPLACE "|" ";" _case "${_case}")

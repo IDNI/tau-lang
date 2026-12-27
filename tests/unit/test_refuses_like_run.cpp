@@ -463,29 +463,25 @@ TEST_CASE("a specification must bind its time variable") {
 
 // A call of the fixpoint form `h(x)` reaches the family h[n](x) for
 // implicit_always_conjuncts, as everywhere else: the stream its body reads
-// at the current step makes the conjunct one that is read at step 0 only, as
-// its body written out is. Before: the call was matched to the exact
-// signature, which has an offset, and the body was not read. H can bind the
-// read in the body or at the call; read bare in the body, it is refused.
+// at the current step is bound by H around the call.
 TEST_CASE("a fixpoint call reads the body of the family it names") {
 	using t = tree<node_t>;
 	using tt = t::traverser;
-	for (const char* text : {
+	// H may enclose the call. Inside the indexed rule it is a syntax error.
+	auto temporal = api<node_t>::get_spec_as_written(
 		"h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o197[t]:sbf = x) "
-			"&& h[n-1](x). h(0:sbf).",
-		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
-			"&& h[n-1](x). H (h(0:sbf))." })
-	{
-		CAPTURE(text);
-		auto spec = api<node_t>::get_spec_as_written(text);
-		REQUIRE_MESSAGE(spec.has_value(), spec.report());
-		tref root = spec.value();
-		if (t::get(root).is(t::start)) root = t::get(root).first();
-		const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
-		tref main = tt(root) | t::main | tt::first | tt::ref;
-		REQUIRE(main != nullptr);
-		CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
-	}
+		"&& h[n-1](x). h(0:sbf).");
+	CHECK_FALSE(temporal.has_value());
+	const char* text = "h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
+		"&& h[n-1](x). H (h(0:sbf)).";
+	auto spec = api<node_t>::get_spec_as_written(text);
+	REQUIRE_MESSAGE(spec.has_value(), spec.report());
+	tref root = spec.value();
+	if (t::get(root).is(t::start)) root = t::get(root).first();
+	const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
+	tref main = tt(root) | t::main | tt::first | tt::ref;
+	REQUIRE(main != nullptr);
+	CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
 	auto unbound = api<node_t>::get_spec_as_written(
 		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
 		"&& h[n-1](x). h(0:sbf).");

@@ -9,21 +9,12 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
-# kept_read_test(<name> <cmd> <verdict>): the last command of cmd gives the verdict,
-# by the direct fixpoint route and by the LTL pipeline. With LTLSYNT_UNDECIDED the pipeline
-# may say that it could not decide, and must not give the other verdict.
+# kept_read_test(<name> <cmd> <verdict>) asks both routes for the same verdict.
 function(kept_read_test name cmd verdict)
 	add_repl_test(ltl_finite_kept_reads-${name} "${cmd}"
 		": ${verdict}[\r\n]" ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
-	set(_answer ": ${verdict}[\r\n]")
-	set(_wrong "")
-	if("LTLSYNT_UNDECIDED" IN_LIST ARGN)
-		string(APPEND _answer "|could not be decided")
-		string(REPLACE "${verdict}" "" _other "TF")
-		set(_wrong FAIL_REGEX ": ${_other}[\r\n]")
-	endif()
 	add_repl_test(ltl_finite_kept_reads-${name}-ltlsynt "${cmd}"
-		"${_answer}" ${_wrong} ENV TAU_LTL_SEMANTICS=finite
+		": ${verdict}[\r\n]" ENV TAU_LTL_SEMANTICS=finite
 		TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 endfunction()
 
@@ -328,71 +319,14 @@ foreach(_at "back|t-1" "ahead|t+1")
 	kept_read_test(recurrence_calls_a_definition_unequal_${_n}
 		"h(y:sbf) := y != y. s[n](x:sbf) := s[n-1](x) && h(o3[${_t}]:sbf). s[0](x:sbf) := T. sat F s(1)" T)
 	# f is 1 whatever it reads, so with a read a step back a round is a time constraint
-	# alone. Such rounds are compared over the traces, which the direct route alone does.
-	set(_pipeline "")
-	if(_n STREQUAL "back")
-		set(_pipeline LTLSYNT_UNDECIDED)
-	endif()
+	# alone. Its value at step zero is false on every finite trace.
 	kept_read_test(recurrence_calls_a_function_${_n}
-		"f(y:sbf) := y | y'. s[n](x:sbf) := s[n-1](x) && f(o3[${_t}]:sbf) = x. s[0](x:sbf) := T. sat G s(1)" F ${_pipeline})
+		"f(y:sbf) := y | y'. s[n](x:sbf) := s[n-1](x) && f(o3[${_t}]:sbf) = x. s[0](x:sbf) := T. sat G s(1)" F)
 	kept_read_refused(recurrence_calls_a_recurrence_${_n}
 		"${_r}. s[n](x:sbf) := s[n-1](x) && r(o3[${_t}]:sbf). s[0](x:sbf) := T. sat G s(1)"
 		"the fixed point of a recurrence is not computed yet"
 		TAU_LTL_SEMANTICS=finite)
 endforeach()
-
-# a round that is an `always` of a time constraint is not the round before it: G [t < 1] holds
-# at no step
-add_repl_test(ltl_finite_kept_reads-recurrence_always_of_a_time_constraint
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t < 1]. sat F r(1). valid !(F r(1))"
-	"%1: F[\r\n].*%2: T[\r\n]")
-# `always p` is another round than p: r is G (o1 = x), and F G (o1 = 1) denies G F (o1 = 0)
-add_repl_test(ltl_finite_kept_reads-recurrence_always_is_not_the_round_before
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (F r(1)) && (G F (o1[t]:sbf = 0)). sat (F r(1)) && (F (o1[t]:sbf = 0))"
-	"%1: F[\r\n].*%2: T[\r\n]")
-add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_goal
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F (o1[t]:sbf = 0))"
-	"%1: F[\r\n]")
-# Two rounds that are equal only while no stream changes are not taken for one: `sometimes p` and
-# `q U p` are not p. The second answer of each case is the wrong one.
-foreach(_case IN ITEMS
-	"until|(o2[t]:sbf = 0) U r[n-1](x)|T|F" "since|(o2[t]:sbf = 0) S r[n-1](x)|F|T"
-	"once|O r[n-1](x)|F|T" "sometimes|F r[n-1](x)|T|F" "historically|H r[n-1](x)|F|T"
-	"beside|r[n-1](x) && (H (o1[t]:sbf = x))|F|T")
-	string(REPLACE "|" ";" _case "${_case}")
-	list(GET _case 0 _name)
-	list(GET _case 1 _round)
-	list(GET _case 2 _is)
-	list(GET _case 3 _not)
-	add_repl_test(ltl_finite_kept_reads-recurrence_below_${_name}
-		"r[n](x:sbf) := ${_round}. r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0"
-		"%1: ${_is}[\r\n]" FAIL_REGEX "%1: ${_not}[\r\n]")
-endforeach()
-# a goal over always statements
-add_repl_test(ltl_finite_kept_reads-recurrence_sometimes_over_always
-	"r[n]() := F r[n-1](). r[0]() := G (o1[t]:bv[1] = 1). valid (G r()) -> o1[0]:bv[1] = 1"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T[\r\n]" REQUIRES bv)
-# an always statement beside the call: `o1 = 0 && G (o1 = 0)` is reached at the second round
-add_repl_test(ltl_finite_kept_reads-recurrence_beside_an_always_statement
-	"r[n]() := r[n-1]() && (G (o1[t]:bv[1] = 0)). r[0]() := o1[t]:bv[1] = 0. sat (G (F r())) && (G (F (o1[t]:bv[1] = 1)))"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T[\r\n]" REQUIRES bv)
-# an always before each round: the second round says what the first says
-add_repl_test(ltl_finite_kept_reads-recurrence_always_over_an_until
-	"r[n](x:bv[1]) := always r[n-1](x). r[0](x:bv[1]) := (o1[t]:bv[1] = 0) U (o2[t]:bv[1] != x). sat (sometimes r(1)) && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 1"
-	"%1: T[\r\n]" REQUIRES bv)
-add_repl_test(ltl_finite_kept_reads-recurrence_always_over_a_time_constraint
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t<1]. sat F r(1). valid !(F r(1))"
-	"%1: F[\r\n].*%2: T[\r\n]")
-add_repl_test(ltl_finite_kept_reads-recurrence_always_over_an_equation
-	"r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat r(1)"
-	"%1: F[\r\n].*%2: T[\r\n]")
-# always statements alone stay decided
-add_repl_test(ltl_finite_kept_reads-recurrence_of_always_statements
-	"r[n](x:sbf) := r[n-1](x) && G (o2[t]:sbf = x). r[0](x:sbf) := G (o1[t]:sbf = x). sat r(1) && (F (o2[t]:sbf = 0)). sat r(1)"
-	"%1: F[\r\n].*%2: T[\r\n]")
-add_repl_test(ltl_finite_kept_reads-recurrence_always_beside_a_rule
-	"r[n]() := (G r[n-1]()) && (o1[t]:bv[1] = 0). r[0]() := o1[t]:bv[1] = 0. sat (G r()) && (F (o1[t]:bv[1] = 1))"
-	"%1: F[\r\n]" REQUIRES bv)
 
 # --- two rounds of a recurrence are compared at every step of every trace ---
 #
@@ -434,9 +368,6 @@ round_test(two_constraints "r[n](x:sbf) := [t < 1] && (!r[n-1](x) || [t < 2]). r
 round_test(two_constraints_and_a_stream
 	"r[n](x:sbf) := [t < 1] && (!r[n-1](x) || [t < 2]) && (${_o1} || o1[t]:sbf = 1). r[0](x:sbf) := T"
 	TF TT "sat F r(1)" "sat G r(1)")
-round_test(constraint_below_since
-	"${_same} && (([t < 1] || x = 0) S [t = 0]). r[0](x:sbf) := T" TF TT
-	"sat F r(1)" "sat G r(1)")
 # o1[0] and o1[t] are one value at step 0
 round_test(fixed_and_moving_read
 	"r[n](x:sbf) := [t < 1] && ${_o1} && (!r[n-1](x) || o1[0]:sbf = 0). r[0](x:sbf) := T"
@@ -445,42 +376,7 @@ round_test(stream_kept_from_a_step_on
 	"${_same} && ([t < 1] || o1[t]:sbf = o1[0]:sbf). r[0](x:sbf) := T" TF TF
 	"sat G r(1)" "sat (G r(1)) && o1[0]:sbf = 0 && o1[2]:sbf = 1")
 
-# `always p` is not p
-set(_always "r[n](x:sbf) := G r[n-1](x)")
-round_test(always_of_a_constraint "${_always}. r[0](x:sbf) := [t < 1]" F T "sat F r(1)")
-round_test(always_of_a_stream "${_always}. r[0](x:sbf) := ${_x}" FT FT
-	"sat (F r(1)) && (G F ${_o1})" "sat (F r(1)) && o1[0]:sbf = 0")
-round_test(always_of_a_stream_and_a_goal
-	"${_always}. r[0](x:sbf) := (${_x}) && F (o2[t]:sbf = x)" FT FT
-	"sat (F r(1)) && (G F ${_o1})" "sat (F r(1)) && (F ${_o1})")
-round_test(always_of_sometimes "${_always}. r[0](x:sbf) := F (${_x})" FT FT
-	"sat (F r(1)) && (F G ${_o1})" "sat (F r(1)) && o1[0]:sbf = 0")
-round_test(always_of_since "${_always}. r[0](x:sbf) := (${_x}) S (${_o2})" F F
-	"sat (F r(1)) && (G F (${_o1} && o2[t]:sbf = 1))")
-# but it is where p is the same at every step
 set(_every_other "r[n](x:sbf) := r[n-2](x)")
-round_test(always_of_a_fixed_read
-	"${_every_other}. r[0](x:sbf) := o1[0]:sbf = x. r[1](x:sbf) := G o1[0]:sbf = x" T T "sat r(1)")
-
-# p, `q U p`, `q S p`, `once p` and `sometimes p` differ, though not while no stream changes
-set(_asked "sat (G r(1)) && o1[0]:sbf = 0" "sat (G r(1)) && o1[1]:sbf = 0"
-	"sat (G r(1)) && o1[1]:sbf = 0 && o2[1]:sbf = 1" "sat (G r(1)) && (G ${_o1})")
-round_test(below_until "r[n](x:sbf) := (${_o2}) U r[n-1](x). r[0](x:sbf) := ${_x}"
-	TTFF TTFF ${_asked})
-round_test(below_since "r[n](x:sbf) := (${_o2}) S r[n-1](x). r[0](x:sbf) := ${_x}"
-	FTFF FTFF ${_asked})
-round_test(below_once "r[n](x:sbf) := once r[n-1](x). r[0](x:sbf) := ${_x}"
-	FTTF FTTF ${_asked})
-round_test(below_sometimes "r[n](x:sbf) := F r[n-1](x). r[0](x:sbf) := ${_x}"
-	TTTF TTTF ${_asked})
-
-# equal rounds that read other steps: the first was F over infinite traces, as a loop is
-round_test(always_with_the_next_step
-	"${_every_other}. r[0](x:sbf) := G (${_x}). r[1](x:sbf) := G (${_x} && o1[t+1]:sbf = x)"
-	T F "sat r(1)")
-round_test(sometimes_with_the_next_step
-	"${_every_other}. r[0](x:sbf) := F (${_x}). r[1](x:sbf) := F (${_x} || o1[t+1]:sbf = x)"
-	T T "sat r(1)")
 # o1[t+1] at step 1 is o1[2]
 round_test(next_step_beside_a_constraint
 	"${_same} && ([t < 1] || o1[t+1]:sbf = x). r[0](x:sbf) := [t < 1] || ${_x}" FT FT
@@ -489,20 +385,11 @@ round_test(next_step_beside_a_constraint
 round_test(next_step_and_a_fixed_step
 	"${_every_other}. r[0](x:sbf) := [t < 1] && o1[t+1]:sbf = x. r[1](x:sbf) := [t < 1] && o1[1]:sbf = x"
 	T T "sat F r(1)")
-round_test(loop "${_every_other}. r[0](x:sbf) := F (${_x}). r[1](x:sbf) := G (${_x})" F F "sat r(1)")
-round_test(meet_of_always "${_same} && G (${_x} || ${_o2}). r[0](x:sbf) := T" TF TF
-	"sat r(1) && (G ${_o1})" "sat r(1) && o1[1]:sbf = 0 && o2[1]:sbf = 1")
-round_test(temporal_part_beside_a_read "${_same}. r[0](x:sbf) := (F ${_o2}) && ${_x}" T T
-	"sat (F r(1)) && (G F ${_o1})")
 
-# parameters of other types: a read of a fixed step, and a bound variable, which is free in
-# the round
+# A variable bound outside the call stays free in the round.
+# It can have any value of its type.
 foreach(_type sbf "bv[8]" qlt str tau)
 	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
-	round_test(argument_of_${_name}
-		"r[n](x:${_type}) := F r[n-1](x). r[0](x:${_type}) := o1[t]:${_type} = x" TF TF
-		"sat (G r(o2[0]:${_type})) && o1[0]:${_type} != o2[0]:${_type}"
-		"sat (G r(o2[0]:${_type})) && (G o1[t]:${_type} != o2[0]:${_type})")
 	round_test(free_argument_of_${_name}
 		"r[n](x:${_type}) := r[n-1](x) && ([t < 1] || o1[t]:${_type} = x). r[0](x:${_type}) := T"
 		TF TF "sat F ex y (o1[t]:${_type} != y && r(y))"
@@ -513,268 +400,20 @@ round_test(free_argument_beside_a_bound_variable
 	"sat (G ex y (o1[t]:sbf != y && r(y))) && F [t = 1]"
 	"sat (G ex y (o1[t]:sbf != 0 && y:sbf = 0 && r(y))) && F [t = 1]")
 
-# The value of another relation is compared for every argument, one that reads a stream too:
-# `F (o1[0] = y)` is `o1[0] = y` for a constant y, and not for o2[t]. q is
-# F (o1[0] = o2[t]), or G of it, from r[5] on.
-set(_other "r[0](x:sbf) := T. r[1](x:sbf) := T. r[n](x:sbf) := q[n-2](o2[t]:sbf)")
-foreach(_k 0 1 2)
-	string(APPEND _other ". q[${_k}](y:sbf) := o1[0]:sbf = y")
-endforeach()
-round_test(sometimes_of_another_relation "${_other}. q[n](y:sbf) := F q[n-1](y)" T T
-	"sat (G r(1)) && o1[0]:sbf = 0 && o2[1]:sbf = 1 && (G F ${_o2})")
-round_test(always_of_another_relation "${_other}. q[n](y:sbf) := G q[n-1](y)" F F
-	"sat (F r(1)) && (G F o2[t]:sbf = 1) && o1[0]:sbf = 0 && o2[0]:sbf = 0")
-
-# but for the one argument it is called with where that is the caller's own, here the
-# variable z: each q of one value is F from q[1] on, and those of a stream are all different.
-foreach(_sem infinite finite)
-	add_repl_test(ltl_finite_kept_reads-round_argument_of_the_caller_${_sem}
-		"set ltl-semantics ${_sem}. q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)"
-		"%1: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
-endforeach()
-
-# Over infinite traces a read back can be of a step before step 0, where the comparison has a
-# truth value of its own. Rounds that differ whatever it is are different, those that are equal
-# for one choice of it are left undecided.
-add_repl_test(ltl_finite_kept_reads-round_reads_back
-	"${_same} && G (o1[t]:sbf = o1[t-1]:sbf). r[0](x:sbf) := T. n r(1)"
-	"%1: always o1\\[t\\]:sbf = o1\\[t-1\\]:sbf" FAIL_REGEX "could not be decided")
 set(_first "${_same} && ([t >= 1] || ${_o2}). r[0](x:sbf) := [t < 1] || o1[t-1]:sbf = x")
 set(_after "G ([t < 1] || o1[t-1]:sbf = 1)")
 add_repl_test(ltl_finite_kept_reads-round_reads_back_and_differs_at_step_0
 	"${_first}. sat { G r(1) }:tau = { ${_after} }:tau. sat { G r(1) }:tau = { (${_after}) && o2[0]:sbf = 0 }:tau"
 	".*%[0-9]+: F[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX "could not be decided")
-add_repl_test(ltl_finite_kept_reads-round_reads_back_before_step_0
-	"${_every_other}. r[0](x:sbf) := once (o1[t-1]:sbf = x). r[1](x:sbf) := once ([t >= 1] && o1[t-1]:sbf = x). n r(1)"
-	"could not be decided" FAIL_REGEX "%1:")
-# a function no rule resolves is compared for every meaning of it: `G p` is G (p and p a step on)
-add_repl_test(ltl_finite_kept_reads-round_with_a_function_without_a_rule
-	"r[0](x:sbf) := G u(o1[t]:sbf):sbf = x. r[n](x:sbf) := r[n-1](x) && G u(o1[t+1]:sbf):sbf = x. n r(1)"
-	"%1: always .*u\\(o1\\[t\\]:sbf\\) = 1" FAIL_REGEX "could not be decided")
 # the comparison is no part of the run
 add_repl_test(ltl_finite_kept_reads-round_in_a_run
 	"${_same} && ([t < 1] || ${_x}). r[0](x:sbf) := T. run 3 steps G r(1)"
 	"o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 1[\r\n]" FAIL_REGEX "could not be decided")
-# However they are written, two rounds that mean the same are one: a repeated operand, two that
-# changed places, a law of the temporal operators, a constraint beside the same constraint.
+# Repeating a time constraint changes nothing.
 round_test(constraint_repeated "w[0]() := [t < 2]. w[n]() := w[n-1]() || [t < 2]" FT TT
 	"sat G w()" "sat F w()")
 round_test(constraint_of_a_later_step "r[0]() := [t < 1]. r[n]() := r[n-1]()" TF TT
 	"sat F r()" "sat G r()")
-round_test(always_beside_a_letter "r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x). r[0](x:bv[1]) := G (o2[t]:bv[1] = x)"
-	TF TF "sat G r(1)" "sat (G r(1)) && o1[3]:bv[1] = 0 && F [t = 3]")
-round_test(arguments_change_places
-	"r[n](x:bv[1], y:bv[1]) := r[n-1](y, x). r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y)"
-	TF FF "sat G r(0, 1)" "sat (G r(0, 1)) && (F G o1[t]:bv[1] = 1)")
-round_test(once_beside_its_operand "r[n](x:sbf) := r[n-1](x) && once (${_x}). r[0](x:sbf) := ${_x}"
-	TF TF "sat G r(1)" "sat (G r(1)) && o1[1]:sbf = 0")
-round_test(argument_swapped_beside_a_letter
-	"r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1])"
-	FT FT "sat G r(0, 1)" "sat G r(0, 0)")
-# a loop of rounds that surely differ has a first and a last value: r[0] and r[1]
-round_test(loop_with_a_fallback "${_every_other}. r[0](x:sbf) := F (${_x}). r[1](x:sbf) := G (${_x} && ${_x})"
-	TF TF "sat (r(1) fallback first) && o1[0]:sbf = 0"
-	"sat (r(1) fallback last) && o1[0]:sbf = 0")
-# Rounds that differ on a trace whose steps repeat need no game over the traces: the products of
-# two streams of 16 bits, a question no count of steps ends, and a cycle of sixteen rounds, each
-# of which is told apart from every other.
-set(_product "o1[t]:bv[16] * o1[t+1*]:bv[16]")
-round_test(loop_of_products
-	"r[0]() := G (${_product} = {5}:bv[16]). r[1]() := G (${_product} = {6}:bv[16]). r[n]() := r[n-2]()"
-	F F "sat r()")
-round_test(loop_of_products_of_an_argument
-	"r[0](x:bv[16]) := G (${_product} = x). r[n](x:bv[16]) := r[n-1](x + {32768}:bv[16])"
-	F F "sat r({5}:bv[16])")
-round_test(cycle_of_sixteen
-	"r[0](x:bv[4]) := G (o1[t]:bv[4] = x || o1[t+1]:bv[4] = x). r[n](x:bv[4]) := r[n-1](x + {1}:bv[4])"
-	TFFT TFFT
-	"sat (r({0}:bv[4]) fallback first) && G o1[t]:bv[4] = {0}:bv[4]"
-	"sat (r({0}:bv[4]) fallback first) && G o1[t]:bv[4] = {1}:bv[4]"
-	"sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {0}:bv[4]"
-	"sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {15}:bv[4]")
-# No trace whose steps repeat holds a round where a stream counts: that it can always go on
-# tells the rounds apart. Values of 32 bits have no codes to play a game on.
-set(_counts "o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32]")
-set(_scaled "o2[t]:bv[32] = i1[t]:bv[32] * o1[t]:bv[32]")
-set(_shared "(o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32]")
-round_test(loop_of_a_counter_and_a_product
-	"r[0]() := G (${_counts} && ${_scaled}). r[1]() := G (${_counts} && ${_scaled} + {1}:bv[32]). r[n]() := r[n-2]()"
-	FT FT "sat r()" "sat r() fallback first")
-round_test(loop_of_a_counter_and_a_quotient
-	"r[0]() := G (${_counts} && ${_shared} = {5}:bv[32]). r[1]() := G (${_counts} && ${_shared} = {6}:bv[32]). r[n]() := r[n-2]()"
-	F F "sat r()")
-# each stream of the product can keep its value while the counter goes on
-set(_of_streams "i1[t]:bv[32] * o2[t]:bv[32]")
-round_test(loop_of_a_counter_and_a_product_of_streams
-	"r[0]() := G (${_counts} && ${_of_streams} = {10}:bv[32]). r[1]() := G (${_counts} && ${_of_streams} = {11}:bv[32]). r[n]() := r[n-2]()"
-	FT FT "sat r()" "sat r() fallback T")
-# quotients of one stream each, that one comparison adds
-set(_added "o2[t]:bv[32] / {7}:bv[32] + o2[t+1*]:bv[32] / {7}:bv[32]")
-round_test(loop_of_a_counter_and_two_quotients
-	"r[0]() := G (${_counts} && ${_added} = {5}:bv[32]). r[1]() := G (${_counts} && ${_added} = {6}:bv[32]). r[2]() := G (${_counts} && ${_added} = {7}:bv[32]). r[n]() := r[n-3]()"
-	F F "sat r()")
-# one quotient against another is quick, and tells the rounds apart where o1 = 0, o2 = 1
-foreach(_bits 16 32)
-	set(_goes_on "o1[t+1*]:bv[${_bits}] = o1[t]:bv[${_bits}] + {1}:bv[${_bits}]")
-	set(_sevenths "o2[t]:bv[${_bits}] / {7}:bv[${_bits}] = o1[t]:bv[${_bits}] / {7}:bv[${_bits}]")
-	round_test(loop_of_a_counter_and_a_quotient_against_another_${_bits}
-		"r[0]() := G (${_goes_on} && ${_sevenths}). r[1]() := G (${_goes_on} && o2[t]:bv[${_bits}] = o1[t]:bv[${_bits}]). r[n]() := r[n-2]()"
-		FT FT "sat r()" "sat r() fallback T")
-endforeach()
-round_test(cycle_of_sixteen_with_a_counter
-	"r[0](x:bv[4]) := G (o1[t+1*]:bv[4] = o1[t]:bv[4] + {1}:bv[4] && o2[t]:bv[4] = x). r[n](x:bv[4]) := r[n-1](x + {1}:bv[4])"
-	TF TF
-	"sat (r({0}:bv[4]) fallback first) && o2[0]:bv[4] = {0}:bv[4]"
-	"sat (r({0}:bv[4]) fallback last) && o2[0]:bv[4] = {0}:bv[4]")
-# A past operator below another one has seen one step only at step 0: these rounds are one,
-# though at a late step of a trace that changes at each step they would not be.
-round_test(past_of_the_past
-	"r[0](x:sbf) := once (historically (${_x})). r[1](x:sbf) := historically (once (${_x})). r[n](x:sbf) := r[n-2](x)"
-	T T "sat G r(1)")
-round_test(past_of_the_past_in_a_step
-	"r[0](x:sbf) := ${_x}. r[n](x:sbf) := historically (once (!(r[n-1](x) S (${_x}))))"
-	T T "sat G r(1)")
-# Two rounds that differ over infinite traces and are one over finite ones: at the last step
-# there is no next one, so both rounds fail on every trace, or both ask for 0 at every step.
-round_test(one_by_the_last_step
-	"r[0]() := G (o1[t+1]:sbf = 0). r[1]() := G (o1[t+1]:sbf = 1). r[n]() := r[n-2]()"
-	T F "sat r() fallback T")
-round_test(one_back_from_the_last_step
-	"r[0]() := G (${_o1} || o1[t+1]:sbf = 1). r[1]() := G (${_o1} || (o1[t+1]:sbf = 1 && o1[t]:sbf = 1)). r[n]() := r[n-2]()"
-	F T "sat r()")
-# an argument that no call lets read the step it stands at is one value
-round_test(argument_that_stands_still
-	"q[0](y:sbf) := T. q[n](y:sbf) := once (o1[0]:sbf = y && once (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x')"
-	F F "sat F ex z:sbf r(z)")
-
-# Rounds that `sat` answers F, each alone, since the input can break them, and that differ:
-# whether a round has a trace is asked with the inputs as free as the outputs.
-round_test(loop_of_rounds_an_input_breaks
-	"r[0]() := G (i1[t]:sbf = 0). r[1]() := G (i1[t]:sbf = 1). r[n]() := r[n-2]()"
-	FFTF FFTF "sat r[0]()" "sat r[1]()" "sat r() fallback T" "sat r()")
-round_test(loop_of_rounds_an_input_breaks_with_outputs
-	"r[0]() := G (i1[t]:sbf & o1[t]:sbf = 1). r[1]() := G (i1[t]:sbf & o1[t]:sbf = 1 && ${_o2}). r[n]() := r[n-2]()"
-	TF TF "sat r() fallback T" "sat r()")
-# one round, once with its next step written out; a plain read past the end is false
-round_test(one_with_the_next_step_written_out
-	"r[0]() := G (o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1 && o1[t+1]:sbf = 1). r[n]() := r[n-2]()"
-	T F "sat r()")
-round_test(one_counter_over_two_steps
-	"r[0]() := G (${_counts}). r[1]() := G (${_counts} && o1[t+2*]:bv[32] = o1[t]:bv[32] + {2}:bv[32]). r[n]() := r[n-2]()"
-	T T "sat r()")
-# equal at step 0 and not at a later one, where the first still asks for o1[0] = 1
-round_test(equal_at_step_0_only
-	"r[0]() := (o1[0]:sbf = 1) && G ([t > 0] -> o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1). r[n]() := r[n-2]()"
-	TF TF "sat r() fallback T" "sat r()")
-
-# Loops of rounds `always p`, p with a product or a quotient that varies, found by a random
-# search. The answers are worked out without the program: each value of a counter comes up, so
-# a round is false where p has no solution at one of them, and two rounds of which one can
-# go on differ where p differs at a step.
-#
-# loop_case(<verdict> <algebra> <p with @ for its number> <numbers> [COUNTS] [FINITE]
-# [FALLBACK_T] [BESIDE] [OR_LIMIT]): one round for each number, in a loop. COUNTS puts a
-# counter o1 into each round, BESIDE a statement about another stream. With OR_LIMIT the
-# question can come to the time limit of its command, and must not get the other verdict.
-set(_loop 0)
-function(loop_case verdict type p numbers)
-	math(EXPR _loop "${_loop} + 1")
-	set(_loop "${_loop}" PARENT_SCOPE)
-	set(_sem infinite)
-	if("FINITE" IN_LIST ARGN)
-		set(_sem finite)
-	endif()
-	if("COUNTS" IN_LIST ARGN)
-		set(p "o1[t+1] = o1[t] + {1} && ${p}")
-	endif()
-	# each read and each numeral with its type
-	string(REGEX REPLACE "([io][0-9]\\[t[^]]*\\]|{[0-9@]+})" "\\1:${type}" p "${p}")
-	set(_beside "")
-	if("BESIDE" IN_LIST ARGN)
-		set(_beside " && G (o4[t]:sbf = 0)")
-	endif()
-	set(_cmd "set ltl-semantics ${_sem}")
-	set(_n 0)
-	string(REPLACE "," ";" numbers "${numbers}")
-	foreach(_number IN LISTS numbers)
-		string(REPLACE "@" "${_number}" _p "${p}")
-		string(APPEND _cmd ". r[${_n}]() := G (${_p})${_beside}")
-		math(EXPR _n "${_n} + 1")
-	endforeach()
-	string(APPEND _cmd ". r[n]() := r[n-${_n}](). sat r()")
-	if("FALLBACK_T" IN_LIST ARGN)
-		string(APPEND _cmd " fallback T")
-	endif()
-	set(_answer "%1: ${verdict}[\r\n]")
-	set(_wrong "could not be decided")
-	set(_limit "")
-	if("OR_LIMIT" IN_LIST ARGN)
-		string(REPLACE "${verdict}" "" _other "TF")
-		set(_answer "${_answer}|time limit reached")
-		set(_wrong "%1: ${_other}[\r\n]|could not be decided")
-		set(_limit FLAGS --time-limit 10)
-	endif()
-	add_repl_test(ltl_finite_kept_reads-round_loop_found_${_loop} "${_cmd}"
-		"${_answer}" ${_limit} FAIL_REGEX "${_wrong}" REQUIRES ltlsynt bv)
-endfunction()
-# two of the rounds differ: a stream below the operation keeps its value
-loop_case(F bv[32] "i1[t] * o2[t] = {@}" 10,11 COUNTS)
-loop_case(T bv[32] "i1[t] * o2[t] <= {@}" 5,6 COUNTS BESIDE FALLBACK_T)
-loop_case(T bv[32] "o3[t] * i1[t] = {@}" 1,7 COUNTS FALLBACK_T)
-loop_case(T bv[32] "o3[t] * o2[t] < {@}" 3,8,9 COUNTS FALLBACK_T)
-loop_case(F bv[32] "i1[t] * o2[t] = {@}" 7,11 COUNTS)
-loop_case(T bv[16] "o2[t] * o3[t] <= {@}" 2,11 COUNTS FALLBACK_T)
-loop_case(F bv[16] "o2[t] * i1[t] = {@}" 2,4 COUNTS)
-# or it is 0, since the other one counts
-loop_case(T bv[32] "o1[t] * o3[t] <= {@}" 5,1 COUNTS FALLBACK_T)
-loop_case(F bv[16] "i1[t] * o1[t] <= {@}" 11,2 COUNTS)
-# it would have to make up for the counter
-loop_case(F bv[32] "(o1[t] + o2[t+1]) / {10} = {@}" 7,2,10 COUNTS OR_LIMIT)
-loop_case(F bv[32] "(o1[t] + i1[t]) / {7} < {@}" 9,8 COUNTS)
-loop_case(F bv[32] "(o1[t] + o2[t]) / {7} = {@}" 3,7 COUNTS BESIDE OR_LIMIT)
-# every round is false, so they are one, whatever the fallback
-loop_case(F bv[32] "o2[t] * {5} < {@} + o1[t]" 8,4 COUNTS OR_LIMIT)
-loop_case(F bv[16] "o3[t] * o1[t] = {@} + o1[t]" 7,9 COUNTS FALLBACK_T)
-loop_case(F bv[16] "o2[t+1] / {7} + o1[t] / {7} <= {@}" 7,4,10 COUNTS FALLBACK_T OR_LIMIT)
-loop_case(F bv[16] "o1[t] * {3} < {@} + i1[t]" 4,10 COUNTS OR_LIMIT)
-loop_case(F bv[16] "(o2[t+1] + o3[t]) / {10} = {@} + o1[t]" 9,5 COUNTS)
-loop_case(F bv[32] "o2[t] / {7} + o1[t] / {7} = {@}" 5,10,11 COUNTS BESIDE OR_LIMIT)
-loop_case(F bv[16] "i1[t] * o1[t] = {@} + o1[t]" 1,9 COUNTS FALLBACK_T)
-loop_case(F bv[32] "o1[t] / {7} + o2[t+1] / {7} < {@}" 9,10,5 COUNTS BESIDE FALLBACK_T OR_LIMIT)
-loop_case(F bv[16] "o1[t] * o2[t] = {@} + o1[t]" 8,7 COUNTS OR_LIMIT)
-loop_case(F bv[16] "o1[t] / {7} + o2[t+1] / {7} <= {@}" 8,4,3 COUNTS FALLBACK_T)
-loop_case(F bv[32] "o3[t] / {7} + o1[t] / {7} = {@}" 6,1 COUNTS OR_LIMIT)
-# over finite traces at the last step, where `<=` has no next value to read
-loop_case(F bv[32] "(o2[t] + o2[t+1*]) / {7} <= {@} + o2[t]" 7,8 FINITE)
-loop_case(F bv[32] "(o2[t+1*] + o2[t]) / {7} <= {@} + o2[t+1*]" 6,5,3 FINITE BESIDE)
-
-# Recurrences of a random search that the rule "equal where they are the same text" left
-# undecided, with the answer of a search over all short traces.
-set(_case 0)
-function(round_case question verdict)
-	math(EXPR _case "${_case} + 1")
-	set(_case "${_case}" PARENT_SCOPE)
-	add_repl_test(ltl_finite_kept_reads-round_found_${_case} "${question}"
-		"%1: ${verdict}[\r\n]" FAIL_REGEX "could not be decided" REQUIRES ltlsynt bv)
-endfunction()
-set(_b ":bv[1]")
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} != x). r[0](x${_b}) := always (o1[t+1]${_b} = x). sat (always (r(1))) && (o1[0]${_b} = 1)" F)
-round_case("r[n](x${_b}) := (always (r[n-1](x))) && (o1[t]${_b} != 1). r[0](x${_b}) := o1[0]${_b} = x. sat (always (r(1))) && (o1[0]${_b} = 0) && (o1[2]${_b} = 1)" F)
-round_case("r[n](x${_b}) := always ((r[n-1](x)) && (o1[t]${_b} != 1)). r[0](x${_b}) := once (o1[t]${_b} != x). sat (always (r(1))) && (o1[0]${_b} = 0) && (o1[2]${_b} = 0)" T)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o2[t]${_b} != x). r[0](x${_b}) := always (o1[t]${_b} = x). sat (always (r(1))) && (always (o1[t]${_b} = o3[t]${_b})) && (o2[0]${_b} = 0)" T)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o2[t]${_b} != x). r[0](x${_b}) := always (o1[t]${_b} = x). sat (always (r(1))) && (always (o1[t]${_b} = o3[t]${_b})) && (o2[0]${_b} = 1)" F)
-round_case("r[n](x${_b}, y${_b}) := (r[n-1](y, x)) && (o2[t]${_b} = y). r[0](x${_b}, y${_b}) := always ((o1[t]${_b} = y) && (o2[t]${_b} = y)). sat (always (sometimes (r(1, 0)))) && (o3[0]${_b} = 0)" F)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t+1]${_b} = 0). r[0](x${_b}) := always (o1[t]${_b} = 1). sat (sometimes (always (r(1)))) && (always (o1[t]${_b} != 0)) && (o1[0]${_b} = 1) && (o1[2]${_b} = 0)" F)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} = x). r[0](x${_b}) := always (o2[t]${_b} != x). sat (!(always (r(0)))) && (always (sometimes (o3[t]${_b} != 0))) && (o2[1]${_b} = 0) && (o2[2]${_b} = 1)" T)
-round_case("r[n](x${_b}) := always ((r[n-1](x)) && ((o2[t]${_b} != x) U (r[n-1](x)))). r[0](x${_b}) := o1[t]${_b} = x. sat (sometimes (always (r(0)))) && (always (([t >= 2]) && (o1[t]${_b} = 1))) && (o1[0]${_b} = 1)" F)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} = x). r[0](x${_b}) := (o1[t]${_b} = x) && (sometimes (o2[t]${_b} = 0)). sat (always (r(0))) && (always (o3[t]${_b} = 0)) && (o1[0]${_b} = 0) && (o1[1]${_b} = 0)" T)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} = x). r[0](x${_b}) := (o1[t]${_b} = x) && (sometimes (o2[t]${_b} = 0)). sat (always (r(0))) && (always (o3[t]${_b} = 0)) && (o1[0]${_b} = 0) && (o1[1]${_b} = 1)" F)
-round_case("r[n](x${_b}, y${_b}) := (r[n-1](y, x)) && (o1[t]${_b} != x). r[0](x${_b}, y${_b}) := always ((o2[t]${_b} = y) && (o1[t]${_b} = x)). sat (sometimes (r(0, 0))) && (always (o1[t]${_b} = 1)) && (o3[0]${_b} = 1)" F)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} = 0). r[0](x${_b}) := always (o2[t]${_b} = 1). sat (always (r(1))) && (always ((o1[t]${_b} = o3[t]${_b}) -> (o1[t]${_b} != o2[t]${_b}))) && (o1[0]${_b} = 0) && (o1[1]${_b} = 0) && (o1[2]${_b} = 0)" T)
-round_case("r[n](x${_b}) := (r[n-1](x)) && (o1[t]${_b} = 0). r[0](x${_b}) := always (o2[t]${_b} = 1). sat (always (r(1))) && (always ((o1[t]${_b} = o3[t]${_b}) -> (o1[t]${_b} != o2[t]${_b}))) && (o1[0]${_b} = 0) && (o1[1]${_b} = 1) && (o1[2]${_b} = 0)" F)
-round_case("r[n](x${_b}, y${_b}) := r[n-1](y, x). r[0](x${_b}, y${_b}) := (always (o1[t]${_b} != x)) && (o1[t]${_b} != 1). sat (always (r(0, 1))) && (always (sometimes (o3[t]${_b} = o3[t]${_b}))) && (o1[0]${_b} = 1) && (o1[1]${_b} = 0) && (o1[2]${_b} = 0)" F)
-round_case("r[n](x${_b}, y${_b}) := (o1[t]${_b} = 0) || (r[n-1](y, x)). r[0](x${_b}, y${_b}) := !((F) S (o1[t]${_b} = y)). sat (sometimes (always (r(0, 1)))) && (always ((o1[t]${_b} = o2[t]${_b}) || (o1[t]${_b} != 0))) && (o1[0]${_b} = 1) && (o1[1]${_b} = 0)" F)
-
 # One meaning in many writings, each a recurrence of its own in one session: all are decided,
 # with one answer. The steps are read once as they are and once doubled.
 #
@@ -804,21 +443,8 @@ foreach(_k 2 4)
 		"!([t > ${_less}]) || R" "R || (${_before} && (${_o1} || o1[t]:sbf != 0))" "R || (R && ${_o1}) || ${_before}")
 	round_writings(of_a_constraint_${_k} "${_before}" F "sat G R" ${_writings})
 	round_writings(of_a_constraint_sometimes_${_k} "${_before}" T "sat F R" ${_writings})
-	# a stream and a goal
-	set(_p "o1[t+${_k}]:sbf = 0")
-	round_writings(of_a_goal_${_k} "F (${_p})" F "sat (G R) && (F G o1[t]:sbf = 1)"
-		"R || (${_p})" "(${_p}) || R" "R || F (${_p})" "F (R || ${_p})" "F R" "!(!R && G !(${_p}))"
-		"R && (F (${_p}))" "T U R" "(${_p}) U R" "R || (F (${_p}) && F (${_p}))" "(!(${_p})) U R" "F F R")
 endforeach()
 
-# Rounds that look further at each step never repeat: only the limit of the command ends the
-# search, and the answer names it.
-foreach(_sem infinite finite)
-	add_repl_test(ltl_finite_kept_reads-round_that_never_repeats_${_sem}
-		"set ltl-semantics ${_sem}. r[n](x:sbf) := F (${_o1} && F (${_x} && r[n-1](x))). r[0](x:sbf) := ${_x}. sat G r(1)"
-		"time limit reached" NO_TRACE FLAGS --time-limit 5
-		FAIL_REGEX "%1:|could not be decided" REQUIRES ltlsynt)
-endforeach()
 kept_read_test(recurrence_argument_of_a_function_now
 	"f(y:sbf) := o3[t]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" T)
 

@@ -1840,6 +1840,12 @@
 > normalize f(Y)
 = Y = 0
 
+> g[n,0](x) := T
+> g[n,m](x) := g[n,m-1](x)
+> h[n](x) := g[n,n](x)
+> normalize h(0)
+= T
+
 [Known recurrence relation limitations]
 
 > g[n](x):sbf := g[n-1](x)
