@@ -583,8 +583,6 @@ TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
 }
 
 // --- the case budget ------------------------------------------------------------------
-// Every case starts cold: a push_memo hit spends no case, so a warm table
-// would hide cases from the count.
 
 #ifdef TAU_PACK_HAS_BA_BV
 /// X11's clause: two live cases, each a conjunction of literals that tier 1
@@ -651,24 +649,70 @@ TEST_CASE("B3: nested finite expansions share one budget, and the outermost "
 		CHECK(bv_equivalent(got, f.quantified));
 		CHECK(ap::taint_count<node_t>() > before);
 	}
-	SUBCASE("the whole expansion spends six cases") {
-		// Two outer cases and two inner ones under each.
+	SUBCASE("five cases still stop after the left subtree was saved") {
+		// Two outer edges and two inner ones below each. The first
+		// subtree fits and can be reused, but must still cost two.
 		ap::flush_solver_dependent<node_t>();
 		knob_guard g(ap::expand_case_max, 5);
-		CHECK(same(expanded(f), ap::rewrap<node_t>(f.clause, f.P)));
+		const tref wrapped = ap::rewrap<node_t>(f.clause, f.P);
+		auto stopped = [&] {
+			const size_t before = ap::taint_count<node_t>();
+			CHECK(same(expanded(f), wrapped));
+			CHECK(ap::detail::call.expand_cases == 6);
+			CHECK(ap::taint_count<node_t>() > before);
+		};
+		stopped();
+		stopped();
+		fixture other = make(two_cases);
+		check_resolved(expanded(other), other);
+		stopped();
+		// Now both children have completed. Only the first fits
+		// when the budget goes back to five.
+		{
+			knob_guard enough(ap::expand_case_max, 6);
+			check_resolved(expanded(f), f);
+		}
+		stopped();
 	}
 	SUBCASE("two outermost expansions of one call each spend the whole "
 		"budget") {
 		knob_guard g(ap::expand_case_max, 6);
 		const size_t before = ap::taint_count<node_t>();
+		ap::flush_solver_dependent<node_t>();
 		for (int run = 0; run < 2; ++run) {
-			ap::flush_solver_dependent<node_t>();
 			const tref got = expanded(f);
+			CHECK(ap::detail::call.expand_cases == 6);
 			check_resolved(got, f);
 			CHECK(bv_equivalent(got, f.quantified));
 		}
 		CHECK(ap::taint_count<node_t>() == before);
 	}
+}
+
+TEST_CASE("a folded unit costs its cases even on an elimination hit") {
+	fixture f = make(two_cases);
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	knob_guard g(ap::expand_case_max, 2);
+	ap::flush_solver_dependent<node_t>();
+	// A leaf can start a fresh push while folding a small unit. Isolate
+	// the memo boundary from the choice of which units to fold.
+	size_t walks = 0;
+	auto fold = [&] {
+		return ap::memoised<node_t, ap::table::elim_memo>(
+			{ f.quantified, false }, [&] { ++walks; return expanded(f); });
+	};
+	check_resolved(fold(), f);
+	for (int run = 0; run < 2; ++run) {
+		ap::case_budget_scope outer;
+		check_resolved(fold(), f);
+		CHECK_FALSE(outer.spend());
+	}
+#ifdef TAU_CACHE
+	CHECK(walks == 2);  // the root, then one nested walk
+#endif
+	ap::case_budget_scope outer;
+	REQUIRE(outer.spend());
+	CHECK(same(fold(), ap::rewrap<node_t>(f.clause, f.P)));
 }
 
 TEST_CASE("B6: a closed re-wrap past the case budget is decided, untainted") {

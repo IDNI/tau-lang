@@ -358,11 +358,22 @@ struct tref_bool_hash {
 template <NodeType node, table T>
 struct table_traits;
 
+/// Outside EXPAND a block can open several independent budgets. Inside
+/// it every push, including one from a small unit folded by elimination,
+/// spends from the same account. Keep one row per key in either case.
+struct block_result {
+	tref value;
+	size_t cases;  ///< setting outside an expansion, cost inside
+	bool nested;
+	void for_each_tref(auto&& f) const { f(value); }
+	bool fits() const;
+};
+
 template <NodeType node>
 struct table_traits<node, table::push_memo> {
 	using key_t   = std::pair<tref, bool>;
 	using value_t = tref;
-	using map_t   = std::unordered_map<key_t, value_t, tref_bool_hash<node>,
+	using map_t   = std::unordered_map<key_t, block_result, tref_bool_hash<node>,
 		subtree_pair_equal<node, bool>>;
 	static constexpr bool gated          = true;
 	static constexpr bool taint_aware    = true;
@@ -370,15 +381,8 @@ struct table_traits<node, table::push_memo> {
 };
 
 template <NodeType node>
-struct table_traits<node, table::elim_memo> {
-	using key_t   = std::pair<tref, bool>;
-	using value_t = tref;
-	using map_t   = std::unordered_map<key_t, value_t, tref_bool_hash<node>,
-		subtree_pair_equal<node, bool>>;
-	static constexpr bool gated          = true;
-	static constexpr bool taint_aware    = true;
-	static constexpr bool solver_flushed = true;
-};
+struct table_traits<node, table::elim_memo>
+	: table_traits<node, table::push_memo> {};
 
 template <NodeType node>
 struct table_traits<node, table::cof_memo> {
@@ -588,9 +592,10 @@ void store(const typename table_traits<node, T>::key_t& key,
  * @brief §1/§6 memo wrapper for a GATED table: return the entry for `key`,
  * and on a miss compute `compute()` and record it.
  *
- * For a `taint_aware` table the result is recorded only if `taint_count` is
- * unchanged across the computation; a hit inside the computation is a hit
- * inside every enclosing one, so transitivity comes for free. For every other
+ * For the two `taint_aware` block tables a hit spends the cases of the
+ * computation it replaces. If they do not fit, the walk itself has to
+ * decide where to stop. A nested computation that ran over budget or
+ * any computation that changed `taint_count` writes no row. For every other
  * table it is recorded unconditionally. The result is always returned; a
  * tainted result is returned but never cached. When the table does not exist
  * this is a plain `compute()` and nothing else.

@@ -171,6 +171,12 @@ inline bool case_budget_scope::spend() {
 	return ++detail::call.expand_cases <= expand_case_max;
 }
 
+inline bool block_result::fits() const {
+	if (!detail::call.expand_depth) return !nested && cases == expand_case_max;
+	const size_t used = detail::call.expand_cases;
+	return nested && used <= expand_case_max && cases <= expand_case_max - used;
+}
+
 // --- the tables -------------------------------------------------------------------
 
 template <NodeType node, table T>
@@ -203,7 +209,10 @@ find(const typename table_traits<node, T>::key_t& key) {
 	auto* m = table_ptr<node, T>();
 	if (!m) return nullptr;                      // gated, TAU_CACHE off
 	auto it = m->find(key);
-	return it == m->end() ? nullptr : &it->second;
+	if (it == m->end()) return nullptr;
+	if constexpr (table_traits<node, T>::taint_aware)
+		return it->second.fits() ? &it->second.value : nullptr;
+	else return &it->second;
 }
 
 template <NodeType node, table T>
@@ -231,8 +240,11 @@ void store(const typename table_traits<node, T>::key_t& key,
 	typename table_traits<node, T>::value_t value)
 {
 	DBG(assert(detail::key_is_nonnull(key));)
-	if (auto* m = table_ptr<node, T>())
-		m->insert_or_assign(key, std::move(value));
+	if (auto* m = table_ptr<node, T>()) {
+		if constexpr (table_traits<node, T>::taint_aware)
+			m->insert_or_assign(key, block_result{value, expand_case_max, false});
+		else m->insert_or_assign(key, std::move(value));
+	}
 }
 
 template <NodeType node, table T, typename Compute>
@@ -243,19 +255,24 @@ memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute)
 	DBG(assert(detail::key_is_nonnull(key));)
 	auto* m = table_ptr<node, T>();
 	if (!m) return compute();                    // no table: plain computation
-	if (auto it = m->find(key); it != m->end()) return it->second;
+	const auto it = m->find(key);
 	if constexpr (table_traits<node, T>::taint_aware) {
-		// §1 cache scope, TAINT: a computation that hit a budget returns
-		// its result (sound, invariant 3) and writes no entry. Transitivity
-		// is free — a hit inside the computation is a hit inside every
-		// enclosing one, so every wrapper up the stack sees the counter
-		// move too.
+		const bool nested = detail::call.expand_depth != 0;
+		auto& used = detail::call.expand_cases;
+		if (it != m->end() && it->second.fits()) {
+			if (nested) used += it->second.cases;
+			return it->second.value;
+		}
+		const size_t start = used;
 		const size_t before = taint_count<node>();
 		auto value = compute();
-		if (taint_count<node>() == before)
-			m->insert_or_assign(key, value);
+		// A decided closed re-wrap can go over budget without taint.
+		if (taint_count<node>() == before && (!nested || used <= expand_case_max))
+			m->insert_or_assign(key, block_result{value,
+				nested ? used - start : expand_case_max, nested});
 		return value;
 	} else {
+		if (it != m->end()) return it->second;
 		auto value = compute();
 		m->insert_or_assign(key, value);
 		return value;

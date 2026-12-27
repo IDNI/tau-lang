@@ -72,8 +72,17 @@ is a decision of its own, asked in the middle of another one, and its answer is 
 decision around it switched on: bounds on the work of a quick attempt, readings of the first
 steps, widths. Without it the first one to ask would decide what the memo says to all others.
 
-**A bound of the engine is counted from the question alone**, before a memo is asked, or it
-chooses among methods that give one and the same answer.
+**A bound of the engine counts the work of the cold question.** A memo
+can save the work of a step. When that step spends part of an enclosing
+budget, the hit must spend the same part.
+
+For example, one finite expansion pays for every live case under it. A
+saved push or elimination inside it carries the number of cases below
+that edge, including those paid on hits. If they fit, debit them all.
+Otherwise walk the cases to the point where the cold expansion stops.
+The stop itself may decide a closed formula. A block outside an expansion
+can start several independent budgets, so its row is good only outside
+an expansion at the same setting.
 
 **What is printed about the work is no part of the answer.** The times, and under the option
 `benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did
@@ -128,8 +137,8 @@ whole. That it is silent proves nothing.
 - A new switch of a decision (a `thread_local`) is in the key (`decision_reading`) or the
   fingerprint of the memos below it, and is set aside by `own_question_scope`.
 - A new memo stores nothing but the value of its key.
-- Moving a counter inside work that a memo may skip, and reading the difference outside, is
-  right only where a missed count is harmless.
+- A hit that skips counted work must account for it whenever the remaining
+  work can affect the answer.
 
 ## What is known to be missing
 
