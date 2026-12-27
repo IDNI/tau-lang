@@ -6953,6 +6953,22 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(s->skeleton == s->game_skeleton);
 	}
 
+	// The skeleton walk of a decision can ask whether two values of type tau differ,
+	// which is a decision with a skeleton walk of its own. The walk around it goes on
+	// with its own lists.
+	TEST_CASE("a decision keeps the lists of a skeleton walk around it"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tref fm = spec_main("G F (o1[t]:sbf = i1[t]:sbf).");
+		REQUIRE(fm != nullptr);
+		std::vector<std::pair<tref, std::string>> added, latched;
+		const scoped_value props{ skeleton_added_props<node_t>, &added };
+		const scoped_value atoms{ skeleton_latched_atoms<node_t>, &latched };
+		CHECK(solve_ltl(fm).has_value());
+		CHECK(skeleton_added_props<node_t> == &added);
+		CHECK(skeleton_latched_atoms<node_t> == &latched);
+	}
+
 	TEST_CASE("an output cannot match an input and its complement together"
 		* doctest::skip(!ltlsynt_available()))
 	{
