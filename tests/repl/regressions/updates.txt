@@ -2530,8 +2530,7 @@ update_that_an_input_already_played_breaks
 	> F
 
 update_that_the_next_input_can_break
-	open
-	right text no update was performed
+	right text the rule was not applied
 	right no says this already
 	input i1 0 0 1 0
 	> i0 : tau := in console
