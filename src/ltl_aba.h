@@ -551,9 +551,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out);
  * verdict fixpoint_route_realizable gives there.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
- * @param exact Give only a condition that is exactly that set of values;
- * otherwise a condition that keeps a quantifier is left to the LTL(ABA)
- * pipeline.
+ * @param exact Give only a condition that is exactly that set of values.
  * @return The condition, or nullopt when the route does not give one.
  */
 template <NodeType node>

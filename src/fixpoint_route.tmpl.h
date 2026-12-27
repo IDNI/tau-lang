@@ -2288,8 +2288,7 @@ result<data_game_verdict> winner_on_runs(const game<node>& g) {
 }
 
 // The values of the constants the system wins @p g for, F when for none, and
-// nullopt when the game does not give them: not decided, no condition, or,
-// unless @p exact, one that keeps a quantifier.
+// nullopt when the game does not give them: not decided, or no condition.
 template <NodeType node>
 result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 	using tau = tree<node>;
@@ -2305,11 +2304,7 @@ result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 	tref values = nullptr;
 	if (condition) values = condition->get();
 	else { TAU_TRY(values, won_game_condition<node>(won.get(), exact)); }
-	if (!values || (!exact && tau::get(values).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all); })))
-			return r.with_value(std::nullopt);
-	return r.with_value(values);
+	return r.with_value(values ? std::optional(values) : std::nullopt);
 }
 
 // The values of the constants the game of @p fm is won for, and nullopt when

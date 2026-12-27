@@ -1502,3 +1502,37 @@ only_the_second_implication_needs_a_missing_sample
 	right text o2\[t-1\](:bv\[1\])? at step 0
 	right no o1\[t-1\](:bv\[1\])? at step 0
 	> run 2 steps (G (o1[t]:bv[1] = 1)) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (o2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1))
+
+# The values of a constant can be told by a condition that keeps its quantifier: a run
+# chooses the one nearest to 0 from it. x = 1 gives c = 0 in the first two, and c = 1 in the
+# fourth, which meets every x; in the third 0 = 0 * 0.
+constant_that_every_product_with_it_is_0
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[1\] := 1
+	> run 2 steps G(o1[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+
+constant_that_every_product_with_it_is_0_at_some_step
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[0\] := 1
+	> run 3 steps F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+
+constant_that_is_a_square
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[1\] := 0
+	> run 2 steps G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))
+
+constant_that_keeps_every_number
+	right text <:c>:bv\[8\] := \{ 1 \}:bv\[8\]\n
+	right text o1\[1\] := \{ 1 \}
+	> run 2 steps G(o1[t]:bv[8] = <:c>:bv[8]) && F(o2[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = x))
+
+constant_under_a_quantifier_beside_a_set
+	open
+	right text <:c>:bv\[8\] := 0\n
+	right text o1\[0\] := 1
+	> run 2 steps F(o1[t]:sbf = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+
+# No value meets both: x = 1 asks for c = 0, and c * c = 4 forbids it.
+constant_under_a_quantifier_that_no_value_meets
+	right F
+	> realizable G(o1[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])) && <:c> * <:c> = {4}:bv[8]
