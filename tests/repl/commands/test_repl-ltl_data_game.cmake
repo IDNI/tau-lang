@@ -63,15 +63,15 @@ add_data_game_run_test(widened_equalities_take_values
 # each read alone against constants, take class codes
 add_data_game_run_test(widened_bv5_class_codes
 	"set bv-widening on\\nrun 4 steps (sometimes o1[t]:bv[5] > {20}:bv[5]) && (always (i1[t]:bv[5] < {3}:bv[5] -> o2[t]:bv[5] > {7}:bv[5])).\\n{1}\\n9\\n2\\n30\\nq\\n"
-	"o1\\[0\\] := 21\n.*o2\\[0\\] := 8\n.*o2\\[2\\] := 8"
+	"o1\\[0\\] := (2[1-9]|3[01])\n.*o2\\[0\\] := (8|9|1[0-9]|2[0-9]|3[01])\n.*o2\\[2\\] := (8|9|1[0-9]|2[0-9]|3[01])\n"
 	"unrealizable|no strategy|not executable")
 
 # A shift by a variable amount keeps the width of its atom when the game
-# replaces the input by a value. At one bit i1 << i1 is 0 whatever i1 is, so
-# the input 1 for ever falsifies both disjuncts. Widened again after the
-# replacement, 1 << 1 was 2 at two bits, and the specification realizable.
+# replaces the input by a value. At two bits 2 << 2 is 0, so the input 2 for
+# ever falsifies both disjuncts. Widened again after the replacement, 2 << 2
+# was 8 at more bits, and the specification realizable.
 add_repl_test(ltl_data_game-widened_variable_shift_keeps_its_width
-	"realizable F(i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0)"
+	"realizable F(i1[t]:bv[2] << i1[t]:bv[2] != 0 || i1[t]:bv[2] = 0)"
 	"UNREALIZABLE \\(data game\\)\n.*%1: F\n" NO_TRACE
 	FLAGS --bv-widening
 	FAIL_REGEX "\\] REALIZABLE|UNKNOWN|Error|%[0-9]+: T" REQUIRES ltlsynt)

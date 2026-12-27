@@ -214,8 +214,8 @@ endforeach()
 # An atom kept false at every step forbids only atoms of its own type: the
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
 add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
-	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))"
-	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(F\\(\\(p1 \\| p0\\)\\)\\).*\nREALIZABLE"
+	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"
+	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(\\(p0 U p1\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt)
 
 # An ltlsynt whose circuit or machine `tau gen` cannot take
@@ -325,7 +325,7 @@ add_multiline_repl_test(ltl_normalization-nested_run_beside_time_constraint
 # beside an independent one as written.
 add_repl_test(ltl_normalization-time_constraint_on_nested_stream_keeps_dnf
 	"n (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o1[t]:bv[1] = 0)"
-	"%1: [^\n]*F o1\\[t\\]:bv\\[1\\]' = 0" NO_TRACE FAIL_REGEX "F o1\\[t\\]:bv\\[1\\] = 1|Error" REQUIRES bv)
+	"%1: always \\(\\(o1\\[t\\]:bv\\[1\\] = 0 \\|\\| \\[t < 1\\]\\) && F o1\\[t\\]:bv\\[1\\] = 1\\)[\r\n]" NO_TRACE FAIL_REGEX "Error" REQUIRES bv)
 add_repl_test(ltl_normalization-independent_time_constraint_as_written
 	"n (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o3[t]:bv[1] = 1)"
 	"%1: [^\n]*F o1\\[t\\]:bv\\[1\\] = 1" NO_TRACE FAIL_REGEX "F o1\\[t\\]:bv\\[1\\]' = 0|Error" REQUIRES bv)

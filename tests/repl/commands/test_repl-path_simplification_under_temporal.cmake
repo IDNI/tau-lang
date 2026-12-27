@@ -4,10 +4,10 @@
 # one branch and by F in the other. Both values hold at the step the formula
 # is read at. A temporal operator reads its operand at other steps, where an
 # atom that reads a stream at a relative step (`o1[t]`) can have another
-# value, so such an atom is not replaced below one. An atom that reads
-# streams at fixed steps only (`o1[0]`), or none, has one value at every step
-# and is still replaced there. Each verdict below was checked with Spot on
-# the formula with one proposition per atom.
+# value, so the operator is a leaf of the simplification: nothing below it is
+# replaced, an atom with one value at every step (`o1[0]`, or one that reads
+# no stream) included. Each verdict below was checked with Spot on the
+# formula with one proposition per atom.
 #
 
 include(add_repl_test)
@@ -28,7 +28,7 @@ add_repl_test(path_simplification_under_temporal-eventually_under_always_bv
 # simplification this file tests.
 add_repl_test(path_simplification_under_temporal-normalize_keeps_eventually_operand
 	"normalize G((o1[t-1]:sbf = 0 && F(o1[t-1]:sbf != 0)) || o1[t-1]:sbf != 0)"
-	"%1: always \\(o1\\[t-1\\]:sbf != 0 \\|\\| F o1\\[t-1\\]:sbf != 0\\)[\r\n]"
+	"%1: always \\(o1\\[t-1\\]:sbf != 0 \\|\\| o1\\[t-1\\]:sbf = 0 && F o1\\[t-1\\]:sbf != 0\\)[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: always o1\\[t-1\\]:sbf != 0[\r\n]" "Error")
 
 # An always under an always. Once o1 = 0, o2 = 0 at each later step with
@@ -62,48 +62,42 @@ add_repl_test(path_simplification_under_temporal-realizable_input
 
 # The Boole split of anti-prenexing. The block of
 # `ex x ((x = o1[t] || o2[t] = 0) && F(x != o1[t]))` splits on x = o1[t],
-# which also occurs under F, where o1[t] names a later step. The branch where
-# the pivot is false keeps that F conjunct; replacing the atom under F as
-# well made it T, and the normal form was `always o2[t]:sbf = 0`. The case
-# pins that branch, the one with `o2[t] = 0`, and no more: in the other
-# branch the unique zero of the pivot still puts o1[t] in place of x under F
-# and loses it, which the witness check of
-# test_repl-quantifier_under_temporal.cmake stops. The verdict of the
-# formula with `G(o2[t] != 0)` beside it needs both, and is tested once both
-# are merged.
+# which also occurs under F, where o1[t] names a later step. Replacing the
+# atom under F as well made the F conjunct T in the branch where the pivot is
+# false, and the normal form was `always o2[t]:sbf = 0`. A block with a
+# temporal operator in its scope is kept whole.
 add_repl_test(path_simplification_under_temporal-boole_split_keeps_eventually
 	"normalize G(ex x:sbf ((x = o1[t]:sbf || o2[t]:sbf = 0) && F(x != o1[t]:sbf)))"
-	"%1: .*o2\\[t\\]:sbf = 0 && \\(ex b1 b1 != o1\\[t\\]:sbf && F b1 != o1\\[t\\]:sbf\\)"
+	"%1: always \\(ex b1 \\(o2\\[t\\]:sbf = 0 \\|\\| b1 = o1\\[t\\]:sbf\\) && F b1 != o1\\[t\\]:sbf\\)"
 	NO_TRACE FAIL_REGEX "%1: always o2\\[t\\]:sbf = 0[\r\n]" "Error")
 
-# Controls: what holds at every step is still replaced.
-# No temporal operator.
+# Control: no temporal operator.
 add_repl_test(path_simplification_under_temporal-no_temporal_operator_simplified
 	"normalize (x = 0 && y != 0) || x != 0"
 	"%1: x != 0 \\|\\| y != 0[\r\n]" NO_TRACE)
-# A fixed step, below F: `o1[0] = 0 && F(o1[0] != 0)` is F.
-add_repl_test(path_simplification_under_temporal-fixed_step_simplified_under_eventually
+# An atom over a fixed step is kept below F too. `o1[0] = 0 && F(o1[0] != 0)`
+# is F, which the decision still finds.
+add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_eventually
 	"normalize G((o1[0]:sbf = 0 && F(o1[0]:sbf != 0)) || o1[0]:sbf != 0)"
-	"%1: always o1\\[0\\]:sbf != 0[\r\n]" NO_TRACE)
-add_repl_test(path_simplification_under_temporal-fixed_step_conjunction_path_simplified
+	"%1: always \\(o1\\[0\\]:sbf != 0 \\|\\| o1\\[0\\]:sbf = 0 && F o1\\[0\\]:sbf != 0\\)[\r\n]" NO_TRACE)
+add_repl_test(path_simplification_under_temporal-fixed_step_conjunction_path_kept
 	"normalize G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || F(o1[0]:sbf != 0 && o3[t]:sbf = 0)))"
-	"%1: always \\(o2\\[t\\]:sbf = 0 && o1\\[0\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+	"%1: always \\(o1\\[0\\]:sbf = 0 && \\(o2\\[t\\]:sbf = 0 \\|\\| F \\(o3\\[t\\]:sbf = 0 && o1\\[0\\]:sbf != 0\\)\\)\\)[\r\n]" NO_TRACE)
 add_repl_test(path_simplification_under_temporal-fixed_step_unsat
 	"sat G((o1[0]:sbf = 0 && F(o1[0]:sbf != 0)) || o1[0]:sbf != 0) && F(o1[0]:sbf = 0)"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
-# A variable reads no stream: `x != 0` under F is false where `x = 0`
-# holds, and the F is dropped. Reads one step back, as above.
-add_repl_test(path_simplification_under_temporal-variable_simplified_under_eventually
+# So is one over a variable, which reads no stream. Reads one step back, as
+# above.
+add_repl_test(path_simplification_under_temporal-variable_kept_under_eventually
 	"normalize G(x = 0 && (o2[t-1]:sbf = 0 || F(x != 0 && o3[t-1]:sbf = 0)))"
-	"%1: always \\((x = 0 && o2\\[t-1\\]:sbf = 0|o2\\[t-1\\]:sbf = 0 && x = 0)\\)[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: [^\r\n]*F " "Error")
+	"%1: always \\(x = 0 && \\(o2\\[t-1\\]:sbf = 0 \\|\\| F \\(o3\\[t-1\\]:sbf = 0 && x != 0\\)\\)\\)[\r\n]"
+	NO_TRACE)
 
 #
 # A path quantifier (`A`, `E`) reads its operand on the other paths from the
 # current state. A stream value of the current path is no fact there, one at
 # a fixed step included: before step 1 the paths still differ in `i1[1]`.
-# What reads no stream, a variable, has one value on every path and is still
-# replaced below `A` and `E`. The cases enter the CTL* fragment first.
+# The cases enter the CTL* fragment first.
 #
 
 # These formulas held the old semantic negation `-` (a negated
@@ -139,25 +133,24 @@ add_repl_test(path_simplification_under_temporal-some_path_realizable_no_quantif
 # The operand of a path quantifier keeps its atom over a fixed step.
 add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_some_path
 	"fragment ctl_star. qelim G(ex x:sbf (i1[1]:sbf = 0 && (o1[t]:sbf = 0 || E(i1[1]:sbf != 0)) && x = 0))"
-	"%1: always \\(i1\\[1\\]:sbf = 0 && \\(o1\\[t\\]:sbf = 0 \\|\\| E i1\\[1\\]:sbf != 0\\)\\)[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: always \\(i1\\[1\\]:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" "Error")
+	"%1: always \\(\\(E i1\\[1\\]:sbf != 0 \\|\\| o1\\[t\\]:sbf = 0\\) && i1\\[1\\]:sbf = 0\\)[\r\n]"
+	NO_TRACE FAIL_REGEX "%1: always \\((i1\\[1\\]:sbf = 0 && o1\\[t\\]:sbf = 0|o1\\[t\\]:sbf = 0 && i1\\[1\\]:sbf = 0)\\)[\r\n]" "Error")
 add_repl_test(path_simplification_under_temporal-fixed_step_kept_under_all_paths
 	"fragment ctl_star. qelim G(ex x:sbf (i1[1]:sbf = 0 && (o1[t]:sbf = 0 || A(i1[1]:sbf = 0)) && x = 0))"
-	"%1: always \\(i1\\[1\\]:sbf = 0 && \\(o1\\[t\\]:sbf = 0 \\|\\| A i1\\[1\\]:sbf = 0\\)\\)[\r\n]"
+	"%1: always \\(\\(A i1\\[1\\]:sbf = 0 \\|\\| o1\\[t\\]:sbf = 0\\) && i1\\[1\\]:sbf = 0\\)[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: always i1\\[1\\]:sbf = 0[\r\n]" "Error")
 
-# Controls: what the operator does not change is still replaced below it.
-# A fixed step below F, up to the path quantifier under it.
-add_repl_test(path_simplification_under_temporal-fixed_step_simplified_down_to_all_paths
+# A fixed step below F, with a path quantifier under it.
+add_repl_test(path_simplification_under_temporal-fixed_step_kept_above_all_paths
 	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o2[t]:sbf = 0 || F(o1[0]:sbf != 0 || A(o1[0]:sbf = 0))) && x = 0))"
-	"%1: always \\(o1\\[0\\]:sbf = 0 && \\(o2\\[t\\]:sbf = 0 \\|\\| F A o1\\[0\\]:sbf = 0\\)\\)[\r\n]" NO_TRACE)
+	"%1: always \\(o1\\[0\\]:sbf = 0 && \\(F \\(A o1\\[0\\]:sbf = 0 \\|\\| o1\\[0\\]:sbf != 0\\) \\|\\| o2\\[t\\]:sbf = 0\\)\\)[\r\n]" NO_TRACE)
 # A variable below a path quantifier.
-add_repl_test(path_simplification_under_temporal-variable_simplified_under_all_paths
+add_repl_test(path_simplification_under_temporal-variable_kept_under_all_paths
 	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || A(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
-	"%1: always \\(x:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
-add_repl_test(path_simplification_under_temporal-variable_simplified_under_some_path
+	"%1: always \\(\\(A \\(x:sbf != 0 && o2\\[t\\]:sbf = 0\\) \\|\\| o1\\[t\\]:sbf = 0\\) && x:sbf = 0\\)[\r\n]" NO_TRACE)
+add_repl_test(path_simplification_under_temporal-variable_kept_under_some_path
 	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || E(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
-	"%1: always \\(x:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+	"%1: always \\(\\(E \\(x:sbf != 0 && o2\\[t\\]:sbf = 0\\) \\|\\| o1\\[t\\]:sbf = 0\\) && x:sbf = 0\\)[\r\n]" NO_TRACE)
 
 #
 # A reference to a definition (`k()`, `k(y)`). One whose definition is known
@@ -177,17 +170,16 @@ add_repl_test(path_simplification_under_temporal-reference_defined_later_sat
 # (#257 keeps it as written otherwise); `F k() != 0` stays.
 add_repl_test(path_simplification_under_temporal-reference_keeps_eventually_operand
 	"normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0 || o1[t-1]:sbf = 0) && F(o1[t]:sbf = 0)"
-	"%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0 \\|\\| F k\\(\\) != 0\\) && F o1\\[t\\]:sbf = 0[\r\n]"
+	"%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0 \\|\\| k\\(\\) = 0 && F k\\(\\) != 0\\) && F o1\\[t\\]:sbf = 0[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0\\) && " "Error")
 # The same with a parameter.
 add_repl_test(path_simplification_under_temporal-reference_with_parameter_defined_later_sat
 	"normalize G((k(y:sbf):sbf = 0 && F(k(y:sbf):sbf != 0)) || k(y:sbf):sbf != 0) && F(o1[t]:sbf = 0). k(y:sbf) := y & o1[t]:sbf. sat %1"
 	"%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F" "Error" REQUIRES ltlsynt)
-# Controls. A definition given before is expanded, and a fixed step is then
-# simplified below F as before.
-add_repl_test(path_simplification_under_temporal-reference_defined_before_simplified
+# Controls. A definition given before is expanded.
+add_repl_test(path_simplification_under_temporal-reference_defined_before_expanded
 	"k() := o1[0]:sbf. normalize G((k():sbf = 0 && F(k():sbf != 0)) || k():sbf != 0)"
-	"%1: always o1\\[0\\]:sbf != 0[\r\n]" NO_TRACE)
+	"%1: always \\(o1\\[0\\]:sbf != 0 \\|\\| o1\\[0\\]:sbf = 0 && F o1\\[0\\]:sbf != 0\\)[\r\n]" NO_TRACE)
 # No temporal operator: the value of a reference is replaced at its step.
 add_repl_test(path_simplification_under_temporal-reference_simplified_at_its_step
 	"normalize (k():sbf = 0 && k():sbf != 0) || x = 0"

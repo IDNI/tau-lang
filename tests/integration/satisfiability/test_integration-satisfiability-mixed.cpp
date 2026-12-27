@@ -20,22 +20,22 @@ TEST_SUITE("Mixed Boolean algebras specs") {
 		CHECK(sat_or_fail("(always o1[0]:bv[4] = { 1 } && o2[0] = 1)."));
 	}
 	TEST_CASE("simple sometimes: no loopback") {
-		CHECK(sat_or_fail("(sometimes o1[t]:bv[4] = { 0 } || o2[t] = 0)."));
+		CHECK(sat_or_fail("(sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))."));
 	}
 	TEST_CASE("simple sometimes: loopback in tau") {
-		CHECK(sat_or_fail("(sometimes o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t])."));
+		CHECK(sat_or_fail("(sometimes (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t]))."));
 	}
 	TEST_CASE("simple sometimes: loopback in bv") {
-		CHECK(sat_or_fail("(sometimes o1[t]:bv[4] = o1[t-2] || o2[t] = 0)."));
+		CHECK(sat_or_fail("(sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = 0))."));
 	}
 	TEST_CASE("simple sometimes: loopback in bv and tau") {
-		CHECK(sat_or_fail("(sometimes o1[t]:bv[4] = o1[t-2] || o2[t] = o2[t])."));
+		CHECK(sat_or_fail("(sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = o2[t]))."));
 	}
 	TEST_CASE("mixing always and sometimes: sat") {
-		CHECK(sat_or_fail("(always o1[t]:bv[4] = o1[t-1] && o2[t] = o2[t-1]) || (sometimes o1[t]:bv[4] = { 1 } && o2[t] = 1)."));
+		CHECK(sat_or_fail("(always (o1[t]:bv[4] = o1[t-1] && o2[t] = o2[t-1])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))."));
 	}
 	TEST_CASE("mixing always and sometimes: unsat") {
-		CHECK_FALSE(sat_or_fail("(always o1[t]:bv[4] = { 1 } && o2[t] = 1) && (sometimes o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0)."));
+		CHECK_FALSE(sat_or_fail("(always o1[t]:bv[4] = { 1 } && o2[t] = 1) && (sometimes (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0))."));
 	}
 }
 

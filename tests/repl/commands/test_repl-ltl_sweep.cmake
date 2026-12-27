@@ -5,7 +5,7 @@ include(add_repl_test)
 # one operator reading a fixed step, with a run check on a sample. An
 # optimized binary only: at -O0 the sweep takes hours. The workflow
 # ltl-sweep.yml runs the temporal triples and the fixed steps under two
-# operators.
+# operators. A macOS Intel runner takes up to half an hour for it.
 #
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -24,6 +24,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" AND TAU_REPL_LTLSYNT_USABLE
 			--mode n1 n2 n1p --jobs 8 --run 100 ${_sweep_options})
 	set_tests_properties(test_repl-ltl_sweep PROPERTIES
 		PASS_REGULAR_EXPRESSION "\n0 defects"
-		PROCESSORS 8 TIMEOUT 1800 LABELS browser_skip)
+		PROCESSORS 8 TIMEOUT 3600 LABELS browser_skip)
 	tau_test_mark_slow(test_repl-ltl_sweep)
 endif()

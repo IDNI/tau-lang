@@ -30,8 +30,9 @@ add_repl_test(ltl_fixed_step_past_cost-since_two_bits_or_liveness
 add_repl_test(ltl_fixed_step_past_cost-trigger_two_bits_excused
 	"realizable G((o2[t]:bv[2] = {1}:bv[2]) T (o1[t]:bv[2] != i1[2]:bv[2] || [t < 2]))"
 	": T" FAIL_REGEX "UNKNOWN|rror" TIMEOUT 30 REQUIRES ltlsynt)
-# run plays it: from step 2 on o1 is i1[2], read when given
+# run plays it: from step 2 on o1 is i1[2], read when given. The PowerShell
+# that pipes the input takes up to 25 s to start on a Windows arm64 runner.
 add_multiline_repl_test(ltl_fixed_step_past_cost-trigger_two_bits_run
 	"o1\\[2\\] := 3.*o1\\[3\\] := 3"
 	STDIN "i1:bv[2] := in console.\\no1:bv[2] := out console.\\no2:bv[2] := out console.\\nrun 4 steps G((o2[t]:bv[2] = {1}:bv[2]) T (o1[t]:bv[2] = i1[2]:bv[2] || [t < 2])).\\n3\\nq\\nq\\n"
-	FAIL_REGEX "UNKNOWN|not executable|Syntax Error|rror" TIMEOUT 30 REQUIRES ltlsynt)
+	FAIL_REGEX "UNKNOWN|not executable|Syntax Error|rror" TIMEOUT 60 REQUIRES ltlsynt)

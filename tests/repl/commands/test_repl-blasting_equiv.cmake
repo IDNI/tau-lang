@@ -1,23 +1,18 @@
-# Predicate blasting through the REPL. Each case leaves one variable free,
-# so normalize hands its quantifier block to the blaster: a closed scope
-# would go to the solver first. compare_blasting.sh compares the blasted
-# residual with the formula, decided with blasting off, at every value of
-# that variable.
+# Elimination over bitvectors through the REPL. Each case leaves one variable
+# free, so normalize rewrites its quantifier block instead of deciding it.
+# compare_blasting.sh compares the residual with the formula, closed and
+# blasted whole, at every value of that variable.
 
 include(add_blasting_test)
 
 # one operation and a constant; an equation that holds x once as a summand
-# defines it (x + 3 = y is x = y - 3), so the definitional elimination is
-# off for these, or it would eliminate x before the blaster sees the block
+# defines it (x + 3 = y is x = y - 3)
 add_blasting_equiv_test(blasting_equiv-add y 3
-	"ex x:bv[3] (x + { 3 }:bv[3] = y:bv[3] && x < { 4 }:bv[3])"
-	NO_DEFINITIONAL_ELIMINATION)
+	"ex x:bv[3] (x + { 3 }:bv[3] = y:bv[3] && x < { 4 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-sub y 3
-	"ex x:bv[3] (x - { 3 }:bv[3] = y:bv[3] && x < { 4 }:bv[3])"
-	NO_DEFINITIONAL_ELIMINATION)
+	"ex x:bv[3] (x - { 3 }:bv[3] = y:bv[3] && x < { 4 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-sub_from_constant y 3
-	"ex x:bv[3] ({ 2 }:bv[3] - x = y:bv[3] && x < { 3 }:bv[3])"
-	NO_DEFINITIONAL_ELIMINATION)
+	"ex x:bv[3] ({ 2 }:bv[3] - x = y:bv[3] && x < { 3 }:bv[3])")
 add_blasting_equiv_test(blasting_equiv-mul y 3
 	"ex x:bv[3] (x * { 2 }:bv[3] = y:bv[3])")
 add_blasting_equiv_test(blasting_equiv-div y 3
@@ -101,5 +96,4 @@ add_blasting_equiv_test(blasting_equiv-definition_chain y 4
 add_blasting_equiv_test(blasting_equiv-universal y 3
 	"all x:bv[3] (x * { 2 }:bv[3] != y:bv[3])")
 add_blasting_equiv_test(blasting_equiv-universal_or y 3
-	"all x:bv[3] (x < y:bv[3] || x * { 2 }:bv[3] != { 4 }:bv[3])"
-	NO_QUANTIFIER)
+	"all x:bv[3] (x < y:bv[3] || x * { 2 }:bv[3] != { 4 }:bv[3])")

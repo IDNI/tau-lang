@@ -3,6 +3,9 @@
 // ltl_aba_builders.tmpl.h - solve, refine, realize, strategy to safety
 // formula, explain, CTL* reduction
 
+#ifndef __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -172,6 +175,29 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	return r.with_value(std::move(sol));
 }
 
+// The comparison @p c with each read g of the hidden stream of the
+// finite-trace guards (guard_reads_past_end) apart, as the case split on
+// `g = 1`: `o__ltl_alive[t+1] = 0` is `!(o__ltl_alive[t+1] = 1)`, and a guard
+// the normalizer joined with the comparison beside it comes back out. Past the
+// end g has no value and `g = 1` is false, which no other spelling says.
+template <NodeType node>
+static tref split_on_trace_guard(tref c) {
+	using tau = tree<node>;
+	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+		if (!is_ltl_guard_stream(get_var_name<node>(v))) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		const tref g = tau::get(tau::bf, v);
+		const tref here = tau::build_bf_eq(g, tau::_1(type));
+		return tau::build_wff_or(
+			tau::build_wff_and(here, split_on_trace_guard<node>(
+				rewriter::replace<node>(c, g, tau::_1(type)))),
+			tau::build_wff_and(tau::build_wff_neg(here),
+				split_on_trace_guard<node>(rewriter::replace<node>(
+					c, g, tau::_0(type)))));
+	}
+	return c;
+}
+
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>>
 solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
@@ -198,11 +224,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// A formula read under finite semantics and decided over infinite
 	// traces loses its guards when it is inferred again; a path that does
 	// not infer it gets the definition too (every step exists there).
-	if (tau::get(fm).find_top([](tref n) {
+	auto reads_guard = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::io_var)
-			&& get_var_name<node>(n) == ltl_alive_stream; }))
-	{
+			&& get_var_name<node>(n) == ltl_alive_stream;
+	};
+	if (tau::get(fm).find_top(reads_guard)) {
+		if (ltl_finite_decision) {
+			subtree_map<node, tref> split;
+			for (tref c : tau::get(fm).select_top([&](tref n) {
+				return is_atomic_fm<node>(n)
+					&& tau::get(n).find_top(reads_guard); }))
+				split.emplace(c, split_on_trace_guard<node>(c));
+			fm = rewriter::replace<node>(fm, split);
+		}
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		use_hooks_guard<node> hooks_off(false);
 		fm = tau::build_wff_and(fm, tau::build_wff_always(tau::build_bf_eq(
@@ -4186,3 +4221,5 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__

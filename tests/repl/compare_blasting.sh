@@ -1,31 +1,25 @@
 #!/usr/bin/env bash
-# Checks predicate blasting on an open quantifier block. The formula leaves
-# one variable free, so `normalize` with blasting on blasts its block instead
-# of handing a closed scope to the solver. The residual must hold no
-# arithmetic and no ordering, only tests of single bits, and at every value of
-# the free variable it must agree with the formula itself, decided with
-# blasting off. With no-quantifier, the residual must hold no quantifier
-# either. With no-defelim, the definitional elimination is off for the
-# blasted run, so that a block it would eliminate first (an equation that
-# defines the variable, as x + c = y does) still reaches the blaster.
+# Checks the elimination of an open quantifier block. The formula leaves one
+# variable free, so `normalize` cannot decide it whole. At every value of the
+# free variable the residual must agree with the formula itself, which is
+# closed there and blasted whole. With no-quantifier, the residual must hold
+# no quantifier either.
 # Usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>
-#	[no-quantifier] [no-defelim]
+#	[no-quantifier]
 # The exit code is the verdict. Keep it to the bash 3.2 of macOS: no
 # mapfile, no associative arrays.
 set -u
 
-USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula> [no-quantifier] [no-defelim]"
+USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula> [no-quantifier]"
 TAU="${1:?${USAGE}}"
 VAR="${2:?${USAGE}}"
 WIDTH="${3:?${USAGE}}"
 FORMULA="${4:?${USAGE}}"
 shift 4
 NO_QUANTIFIER=0
-DEFELIM=""
 for check in "$@"; do
 	case "${check}" in
 		no-quantifier) NO_QUANTIFIER=1 ;;
-		no-defelim) DEFELIM="set bv-definitional-elimination off. " ;;
 		*) echo "${USAGE}" >&2; exit 2 ;;
 	esac
 done
@@ -86,38 +80,28 @@ fail() {
 	exit 1
 }
 
-ON="$(run_tau "blasting on" "${DEFELIM}set preprocessing on. \
-set bv-blasting on. normalize ${FORMULA}. set preprocessing off. set bv-blasting off.\
-$(evaluations %1)")" || exit 1
-REF="$(run_tau "blasting off" "set preprocessing off. set bv-blasting off.\
-$(evaluations "(${FORMULA})")")" || exit 1
+OPEN="$(run_tau "open block" "normalize ${FORMULA}.$(evaluations %1)")" \
+	|| exit 1
+REF="$(run_tau "closed blocks" "$(evaluations "(${FORMULA})")")" || exit 1
 
-# Blasting on: the residual, then (instantiation, verdict) per value.
+# The open block: the residual, then (instantiation, verdict) per value.
 RESIDUAL=""
-ON_VERDICTS=()
+OPEN_VERDICTS=()
 n=0
 while IFS= read -r line; do
 	if [ "${n}" -eq 0 ]; then RESIDUAL="${line}"
-	elif [ $((n % 2)) -eq 0 ]; then ON_VERDICTS+=("${line}"); fi
+	elif [ $((n % 2)) -eq 0 ]; then OPEN_VERDICTS+=("${line}"); fi
 	n=$((n + 1))
-done <<< "${ON}"
+done <<< "${OPEN}"
 [ "${n}" -eq $((1 + 2 * VALUES)) ] \
-	|| fail "blasting on printed ${n} results, $((1 + 2 * VALUES)) expected"
+	|| fail "the open block printed ${n} results, $((1 + 2 * VALUES)) expected"
 
-# The block reached the blaster: no arithmetic or ordering of the word-level
-# formula is left (`->` and `<->` are connectives). A quantifier of the
-# formula may stay, over tests of single bits, unless the case asks for none.
-WORDS="${RESIDUAL//<->/ }"
-WORDS="${WORDS//->/ }"
-if printf '%s' "${WORDS}" | grep -qE '[-+*/%<>]|min\(|max\('; then
-	fail "the residual keeps arithmetic or an ordering: blasting did not run on the block"
-fi
 if [ "${NO_QUANTIFIER}" -eq 1 ] \
 	&& printf '%s' "${RESIDUAL}" | grep -qE '(^|[^[:alnum:]_])(ex|all)[[:space:]]'; then
 	fail "the residual keeps a quantifier: the block variable was not eliminated"
 fi
 
-# Blasting off: (instantiation, verdict) per value.
+# The closed blocks: (instantiation, verdict) per value.
 REF_VERDICTS=()
 n=0
 while IFS= read -r line; do
@@ -125,15 +109,15 @@ while IFS= read -r line; do
 	n=$((n + 1))
 done <<< "${REF}"
 [ "${n}" -eq $((2 * VALUES)) ] \
-	|| fail "blasting off printed ${n} results, $((2 * VALUES)) expected"
+	|| fail "the closed blocks printed ${n} results, $((2 * VALUES)) expected"
 
 trues=0
 for ((v = 0; v < VALUES; v++)); do
-	on="${ON_VERDICTS[$v]}" ref="${REF_VERDICTS[$v]}"
-	case "${on}${ref}" in
+	open="${OPEN_VERDICTS[$v]}" ref="${REF_VERDICTS[$v]}"
+	case "${open}${ref}" in
 		TT|FF) ;;
-		TF|FT) fail "at ${VAR} = ${v} the residual gives ${on}, the formula ${ref}" ;;
-		*) fail "at ${VAR} = ${v} a value is not decided: residual '${on}', formula '${ref}'" ;;
+		TF|FT) fail "at ${VAR} = ${v} the residual gives ${open}, the formula ${ref}" ;;
+		*) fail "at ${VAR} = ${v} a value is not decided: residual '${open}', formula '${ref}'" ;;
 	esac
 	[ "${ref}" = T ] && trues=$((trues + 1))
 done

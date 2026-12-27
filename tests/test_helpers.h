@@ -580,9 +580,10 @@ inline match_result values_match_mod_and_or(const strings& values,
 }
 
 // values_match_mod_and_or with one expected text per value, both sides
-// normalized first: two spellings of one formula, as `o1[t]:tau' = 0` and
-// `o1[t]:tau = 1`, match. For values the printer may spell either way, as
-// those of the update stream u.
+// normalized first and, when they still differ, compared as formulas
+// (is_tau_impl in both directions): two spellings of one formula, as
+// `o1[t]:tau' = 0` and `o1[t]:tau = 1`, match. For values the printer may
+// spell either way, as those of the update stream u.
 inline match_result values_match_normalized(const strings& values,
 	const strings& expected)
 {
@@ -597,7 +598,10 @@ inline match_result values_match_normalized(const strings& values,
 		if (!n.has_value() || !n.value())
 			return { nullptr, "does not normalize: " + s + "\n"
 				+ report_text_of(n) };
-		return { n.value(), {} };
+		// is_tau_impl asks for the direction of each stream, which its
+		// name gives.
+		return { resolve_io_vars<node_t>(io_context<node_t>{}, n.value()),
+			{} };
 	};
 	for (size_t i = 0; i < values.size(); i++) {
 		auto [v, why_v] = normal(values[i]);
@@ -605,7 +609,12 @@ inline match_result values_match_normalized(const strings& values,
 		auto [e, why_e] = normal(expected[i]);
 		if (!e) return { false, "expected " + std::to_string(i) + " "
 			+ why_e };
-		if (canonicalize_tref(v) != canonicalize_tref(e))
+		auto implies = [](tref a, tref b) {
+			auto r = is_tau_impl<node_t>(a, b);
+			return r.has_value() && r.value();
+		};
+		if (canonicalize_tref(v) != canonicalize_tref(e)
+			&& !(implies(v, e) && implies(e, v)))
 			return { false, "value " + std::to_string(i) + ": " + values[i]
 				+ "\nnormalized: " + printed_or_null(v)
 				+ "\nexpected: " + expected[i]

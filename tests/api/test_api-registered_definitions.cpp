@@ -641,6 +641,7 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A bare family parameter (x:bv) takes an argument of a width of the
 	// family (bv[8]), as inference unifies the two: the call is expanded,
 	// never refused as a type error. A width of another family is refused.
@@ -674,6 +675,7 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK( refused_as_type_error("rd_b(z:sbf)") );
 		tau_api::reset_definitions();
 	}
+#endif
 
 	// A recursive definition expands a level a round, each level's call
 	// typed against the head again: no count of the definitions bounds
@@ -1014,7 +1016,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		report rep;
 		rep.error(code::type_error, std::string_view(
 			"calculate_fixed_point: a reference remains rd_g#5(z)"),
-			{{ label::value, std::string_view("rd_g#5(z:sbf)") }});
+			{{ idni::tau_lang::label::value,
+				std::string_view("rd_g#5(z:sbf)") }});
 		copy_names_renamed_back(rep, copied_from);
 		CHECK( rep.has_error() );
 		CHECK( report_has_code(rep, code::type_error) );

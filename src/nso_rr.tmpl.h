@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NSO_RR_TMPL_H__
+#define __IDNI__TAU__NSO_RR_TMPL_H__
+
 #include "nso_rr.h"
 #include "execution.h"
 
@@ -60,16 +63,17 @@ void flush_rule_counts(report& rep) {
 	rule_count_names<node>().clear();
 }
 
-// Returns @p r with its body's bound variables renamed clear of every bound
-// variable of @p n, so that applying it cannot capture an argument taken from
-// @p n. A body without bound variables (the common case) is returned as is,
-// without scanning @p n.
+// Returns @p r with its body's bound variables renamed clear of every
+// variable id of @p n, those inside its BDD-backed terms included, so that
+// applying it cannot capture an argument taken from @p n. A body without
+// bound variables (the common case) is returned as is, without scanning @p n.
 template <NodeType node>
 rewriter::rule alpha_shift_rule_body(const rewriter::rule& r, tref n) {
 	using tau = tree<node>;
 	tref body = r.second->get();
-	if (max_bound_var_id<node>(body) == 0) return r;
-	tref shifted = shift_bound_var_ids<node>(body, max_bound_var_id<node>(n));
+	if (find_biggest_var_id<node>(body) == 0) return r;
+	tref shifted = shift_bound_var_ids<node>(body,
+		find_biggest_var_id<node>(n));
 	if (shifted == body) return r;
 	return { r.first, tau::geth(shifted) };
 }
@@ -1470,8 +1474,7 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	// The expanded bodies came in with their ids shifted out of the way
 	// (alpha_shift_rule_body). Renumber so the formula leaves with the
 	// canonical numbering every other pass assumes: within a scope the
-	// outer quantifier holds the larger id, which is what lets
-	// find_biggest_quant_id stop at the outermost one.
+	// outer quantifier holds the larger id.
 	if (new_main != main)
 		new_main = canonize_quantifier_ids<node>(new_main);
 	// A specification read whole that states definitions keeps them, and
@@ -1495,3 +1498,5 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NSO_RR_TMPL_H__

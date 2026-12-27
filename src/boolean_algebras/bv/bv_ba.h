@@ -133,14 +133,14 @@ inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 /// `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
 
-/// Wall-clock budget, in seconds, of one nonlinear cvc5 decision (a product,
-/// quotient or remainder of two unknown values; `bv_needs_bound`) of
-/// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
-/// bound (bounded_call.h), and a query killed there has no answer: the
-/// command asking it gives none and reports this limit
-/// (bv_solve_timeout_message). Default 0: no limit, every query runs
-/// in the process; a user-set value bounds it. The option `bv-solve-timeout`, whose setter clears
-/// the caches of decided verdicts when the value changes.
+/// The most one bitvector question may take, in seconds, on its bits and in
+/// cvc5, in `bv_formula_sat_status` and `solve_bv`: a question cut off there
+/// has no answer, and the command asking it gives none and reports this limit
+/// (bv_solve_timeout_message). A scope that shares a deadline may end it
+/// earlier. Default 0: no limit of its own, so only the limits of the command
+/// (global_limits.h) end a question; a user-set value bounds it. The option
+/// `bv-solve-timeout`, whose setter clears the caches of decided verdicts when
+/// the value changes.
 inline size_t bv_solve_timeout = 0;
 
 /**
@@ -165,11 +165,36 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
 /**
  * @brief Configures the given cvc5 solver instance for bit-vector logic.
  *
- * Applies the option set selected by `cvc5_options`
+ * Applies an option set, by default the one selected by `cvc5_options`
  * (backends/cvc5/cvc5_options.h -- the considered sets, the measured
  * matrix and the selection rationale live there), then the base
  * configuration: model production, no proofs, logic "BV". Options must be
  * set before `setLogic`, which is where cvc5 resolves its module defaults.
+ *
+ * The alternation gate lets counterexample-guided instantiation consider
+ * outer quantifiers. By default cvc5 only instantiates the *innermost*
+ * quantified subformula (`cegqi-innermost`), which collapses on interleaved
+ * `all`/`ex` over bitvectors: a 4-level alternating chain with a disjunctive
+ * body over `bv[8]` takes ~14s, and the `bv[16]`, `bv[32]`, `bv[64]` and
+ * 6-level variants do not finish at all. Turning it off decides every one of
+ * them in 13-194ms.
+ *
+ * The cost is confined and small: quantified multiplication is unchanged
+ * (1/4/16ms at `bv[8]`/`bv[16]`/`bv[32]`) and quantified division is the
+ * worst case at roughly 1.8x (25ms to 44ms at `bv[16]`, 133ms to 237ms at
+ * `bv[32]`) -- which is why `bv_formula_sat_status` applies this whenever
+ * the quantification actually alternates, rather than trying to also
+ * exclude arithmetic.
+ *
+ * @note `cegqi-nested-qe` needs `incremental=false`: cvc5 switches it off
+ * under incremental solving, its C++ API default.
+ *
+ * @warning Do not pair quantifier-strategy changes with a resource limit
+ * (`rlimit`/`rlimit-per`). A truncated instantiation search can report a
+ * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
+ * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
+ * two unbounded strategies agree on unsat). Callers treat a definite answer
+ * as truth, so a bounded run here would silently corrupt results.
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --
@@ -177,12 +202,22 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * satisfiability-preserving-only preprocessing (see
  * `cvc5_option_set::decision_no_models`); passing it from a call site that
  * later extracts a model throws in cvc5, and from a `simplify` site would
- * silently corrupt the rewritten term, so it defaults to false.
+ * silently corrupt the rewritten term, so it defaults to false. The set
+ * `nested_qe` applies its options only when it is true.
+ * @param alternating The quantification of the query alternates; applies the
+ * alternation gate (`cegqi-innermost=false`) unless the set of a
+ * decision-only query leaves it out.
+ * @param set The option set to apply.
  */
-inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false) {
-	switch (cvc5_options) {
+inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false,
+	bool alternating = false, cvc5_option_set set = cvc5_options)
+{
+	bool gate = alternating;
+	bool drop_models = false;
+	switch (set) {
 	case cvc5_option_set::baseline: break;
-	case cvc5_option_set::decision_no_models: break; // handled below
+	case cvc5_option_set::decision_no_models:
+		drop_models = decision_only; break;
 	case cvc5_option_set::miniscope_agg:
 		solver.setOption("miniscope-quant", "agg"); break;
 	case cvc5_option_set::ext_rewrite_quant:
@@ -206,16 +241,19 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false)
 		solver.setOption("incremental", "false"); break;
 	case cvc5_option_set::ext_rewrite_no_models:
 		solver.setOption("incremental", "false");
-		solver.setOption("ext-rewrite-quant", "true"); break;
+		solver.setOption("ext-rewrite-quant", "true");
+		drop_models = decision_only; break;
 	case cvc5_option_set::combined_best:
 		solver.setOption("incremental", "false");
 		solver.setOption("ext-rewrite-quant", "true");
-		solver.setOption("cegqi-bv-ineq", "keep"); break;
+		solver.setOption("cegqi-bv-ineq", "keep");
+		drop_models = decision_only; break;
+	case cvc5_option_set::nested_qe:
+		if (!decision_only) break;
+		drop_models = true;
+		solver.setOption("cegqi-nested-qe", "true"); break;
 	}
-	const bool drop_models = decision_only
-		&& (cvc5_options == cvc5_option_set::decision_no_models
-		|| cvc5_options == cvc5_option_set::ext_rewrite_no_models
-		|| cvc5_options == cvc5_option_set::combined_best);
+	if (gate) solver.setOption("cegqi-innermost", "false");
 	solver.setOption("produce-models", drop_models ? "false" : "true");
 	// NOTE: unconstrained-simp looked like the natural companion here but
 	// cvc5 rejects it outright in any logic admitting quantifiers ("Cannot
@@ -226,43 +264,6 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false)
 	solver.setOption("produce-proofs", "false");
 	//solver.setOption("incremental", "true");
 	solver.setLogic("BV");
-}
-
-/**
- * @brief Let counterexample-guided instantiation consider outer quantifiers.
- *
- * By default cvc5 only instantiates the *innermost* quantified subformula
- * (`cegqi-innermost`), which collapses on interleaved `all`/`ex` over
- * bitvectors: a 4-level alternating chain with a disjunctive body over
- * `bv[8]` takes ~14s, and the `bv[16]`, `bv[32]`, `bv[64]` and 6-level
- * variants do not finish at all. Turning it off decides every one of them
- * in 13-194ms.
- *
- * The cost is confined and small: quantified multiplication is unchanged
- * (1/4/16ms at `bv[8]`/`bv[16]`/`bv[32]`) and quantified division is the
- * worst case at roughly 1.8x (25ms to 44ms at `bv[16]`, 133ms to 237ms at
- * `bv[32]`) -- which is why `bv_formula_sat_status` applies this whenever
- * the quantification actually alternates, rather than trying to also
- * exclude arithmetic.
- *
- * @note `cegqi-nested-qe` looks like the option for this and is what cvc5's
- * own command line derives a fast configuration from, but it does nothing
- * on its own through the C++ API: setting it leaves the search unchanged
- * (~13s) because the CLI's speedup actually comes from the `pre-skolem-quant`
- * / `prenex-quant-user` defaults cvc5 derives *from* it, and deriving those
- * by hand still only reaches ~200ms and does not scale past `bv[8]`.
- *
- * @warning Do not pair quantifier-strategy changes with a resource limit
- * (`rlimit`/`rlimit-per`). A truncated instantiation search can report a
- * plain `sat` instead of `unknown`: `--cegqi-nested-qe --rlimit-per=2000`
- * calls the 4-level `bv[16]` chain **sat** when it is unsat (reproducible;
- * two unbounded strategies agree on unsat). Callers treat a definite answer
- * as truth, so a bounded run here would silently corrupt results.
- *
- * @param solver Reference to a cvc5::Solver instance to be reconfigured.
- */
-inline void config_cvc5_solver_alternating_quantifiers(cvc5::Solver& solver) {
-	solver.setOption("cegqi-innermost", "false");
 }
 
 /**
@@ -329,23 +330,6 @@ result<bv> bv_eval_node(tref form, subtree_map<node, bv>& vars,
 	subtree_map<node, bv>& free_vars);
 
 /**
- * @brief Convert a cvc5 term back into a Tau tree.
- *
- * Handles the Boolean connectives, quantifiers over one variable, the
- * unsigned comparisons, the bitvector operations of the bv BA, zero-extend,
- * extract and concat (as casts and shifts), negation (as `~x + 1`) and the
- * min/max ITE shapes make_bitvector_min/max build.
- *
- * @param n The cvc5 term.
- * @param var_map cvc5 variable name (without `|` quotes) to the Tau variable
- * it stands for; a variable not in it becomes a new bf variable of that name.
- * @return The Tau tree, or nullptr when some subterm has no Tau counterpart.
- */
-template <NodeType node>
-tref cvc5_tree_to_tau_tree (bv n,
-	const std::map<std::string, tref>& var_map = {});
-
-/**
  * @brief Tri-state result of deciding a bit-vector formula's satisfiability,
  * distinct from the translation-failure case (see bv_formula_sat_status).
  */
@@ -361,7 +345,7 @@ enum class bv_sat_status { sat, unsat, unknown };
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes`,
  * `bv_bitblast_qf_max_nodes`, `bv_bitblast_retry_max_nodes` and
- * `bv_solve_timeout`; a query killed at the timeout answers unknown. A
+ * `bv_solve_timeout`; a query cut off at the timeout answers unknown. A
  * limit of the command reached ends the command with the limit's error
  * (global_limits.h); the second attempt on the bits stays within a share of
  * them and leaves to cvc5 what it cannot decide there. cvc5's own unknown,
@@ -369,12 +353,25 @@ enum class bv_sat_status { sat, unsat, unknown };
  * bounded only by those limits (bv_decide_what_cvc5_left), so it ends in a
  * verdict or in the limit reached.
  *
+ * The `linear` decision asks cvc5 a quantified formula without the BDD
+ * steps, under `cvc5_option_set::nested_qe`: nested quantifier elimination
+ * decides wide quantified linear arithmetic best, and its caller's BDD
+ * sweep covers what those steps would, so cvc5's own unknown is its answer.
+ * A formula with a functional quantifier is no linear content and is decided
+ * as a plain one. Both decisions take the
+ * quantifier-free decision when `bv_quantifier_free_decision` is on, which
+ * tries the matrix on its bits within `bv_bitblast_qf_max_nodes` first.
+ * Every BDD step and cvc5 check of either ends by `bv_question_deadline`.
+ * Each decision keeps its own memo.
+ *
  * @param form The bit-vector formula to be checked for satisfiability.
+ * @param decision The decision to pose.
  * @return The tri-state result; a value-less optional if translation to cvc5
  * declined; the error of the translation when it failed.
  */
 template <NodeType node>
-result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form);
+result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
+	closed_decision decision = closed_decision::plain);
 
 /**
  * @brief Why `is_bv_solvable_formula` declined a formula, or `ok` if it
@@ -426,10 +423,8 @@ bool is_bv_solvable_formula(tref form);
  *
  * `resolve_quantifiers` uses this to keep its "ask the solver before blasting"
  * rule true across passes: it queries cvc5 for a bv scope because cvc5 handles
- * bitvector arithmetic natively, but `eliminate_arithmetic_and_quantifiers` runs
- * `resolve_quantifiers` three times and is itself re-entered from the
- * interpreter's fixpoint loops, so a later pass can meet a scope an earlier one
- * already blasted. Both of its solver branches screen on this, through
+ * bitvector arithmetic natively, but it runs more than once on one formula,
+ * so a later pass can meet a scope an earlier one already blasted. Both of its solver branches screen on this, through
  * the descriptor's `has_preprocessing_residue`: the open-scope branch because
  * the universal block it synthesises around the auxiliary quantifiers
  * blasting introduced gives cvc5's counterexample-guided instantiation the
@@ -455,12 +450,11 @@ bool has_blasting_residue(tref form);
  * Given a term reference representing a formula, attempts to find a solution
  * that satisfies the formula within the context of bit-vector boolean algebras.
  *
- * Runs one cvc5 query with models on a fresh solver. A question
- * `bv_formula_sat_status` would bound by `bv_solve_timeout`, and under a
- * limit of the command every question, runs in a child process under that
- * budget, which hands its model back; a child that passes the budget or
- * ends without a model leaves the unit of work the error that says so
- * (`note_time_budget_exhausted`). Once a time budget of the unit of work ran out
+ * Runs one cvc5 query with models on a fresh solver, ending by
+ * `bv_question_deadline`; under a limit of the command the query runs in a
+ * child process, which hands its model back. A query that passes its budget,
+ * or a child that ends without a model, leaves the unit of work the error
+ * that says so. Once a time budget of the unit of work ran out
  * (`time_budget_exhausted`), nothing is solved.
  *
  * @param form The term reference representing the formula to solve.
@@ -690,8 +684,8 @@ template<NodeType node> tref term_cast(tref symbol, size_t target_type_id);
 
 // Constant comparison folds (unsigned). @p ch is the children array of the
 // `wff` being interned, @p r its right sibling, kept on the result. Each
-// returns T or F, or nullptr when the operands are not bv constants of the
-// same type.
+// returns T or F, or nullptr when the operands are not constants of one bv
+// type, `0` and `1` included.
 /** @brief Fold `<` over the constants in @p ch. */
 template<NodeType node> tref wff_bv_lt(const tref* ch, tref r);
 /** @brief Fold `!<` over the constants in @p ch. */
@@ -717,10 +711,10 @@ template<NodeType node> tref term_max(tref symbol);
  *  unchanged for any other operator. */
 template<NodeType node> tref simplify_bv_symbol(tref symbol);
 
-/** @brief Simplify the bv term @p term with bv_ba_cvc5_simplification, or
- *  with bv_ba_custom_simplification when that declines.
- *  @return The simplified term, with a warning when the custom pass hit
- *  `max_simplify_rounds`; an error when either pass fails. */
+/** @brief The NORMALIZE_ARITH spelling of the bv term @p term, with
+ *  syntactic_path_simplification as its Boolean simplifier, or that
+ *  simplification alone when the arithmetic of @p term is exact (widening is
+ *  on, or @p term was typed under `overflow off`); never an error. */
 template<NodeType node> result<tref> simplify_bv_term(tref term);
 
 
@@ -729,11 +723,6 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 
 } // namespace idni::tau_lang
 
-// This is the proper way to include heuristics as the header must be independent
-// of the heuristics themselves and also they could need definitions from the
-// header (as is the case in 'boolean_algebras/bv/heuristics/bv_ba_simplification.h'. Also, they
-// need to be included before the definitions as they can be used in there.
-#include "boolean_algebras/bv/heuristics/bv_ba_simplification.h"
 #include "boolean_algebras/bv/bv_types.tmpl.h"
 #include "boolean_algebras/bv/bv_ba.tmpl.h"
 #include "boolean_algebras/bv/bv_ba_solver.tmpl.h"

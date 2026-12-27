@@ -4,7 +4,8 @@
 // TAU_TEST_PACK_IN_<shard>(...) to keep its own lines of
 // src/test_pack_instances.def, which every test TU declares extern through
 // src/extern_template_test_pack.h. The lines are spread over eight TUs so no
-// one compile carries them all.
+// one compile carries them all. That list holds for 64-bit Linux alone; the
+// other platforms take the short one of src/test_pack_entries.def.
 //
 // Built into the TAU_test_pack library only (tests/CMakeLists.txt): the CLI,
 // the SDK and an emitted artifact never use these instantiations.
@@ -71,6 +72,9 @@ using test_node_t = tau_pack::node_t;
 #endif
 
 #include "test_pack_instances.def"
+#if !(defined(__linux__) && defined(__LP64__))
+#include "test_pack_entries.def"
+#endif
 
 #undef TAU_TEST_PACK_INST
 #undef TAU_TEST_PACK_LIB

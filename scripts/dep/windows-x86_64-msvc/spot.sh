@@ -49,6 +49,10 @@ _dep_spot_target_compiler_fields() {
 # let it set UCRT64 up itself.
 # CPPFLAGS=-w drops the warnings of the Spot sources and keeps the
 # optimization flags that configure picks.
+# The stack of a Windows program is the one its linker reserved, 2 MiB by
+# default here, and tau cannot raise it for a child as it does elsewhere. Spot
+# recurses over the nesting of a formula, and some of tau's need more. 64 MiB
+# is also the most that macOS allows.
 _dep_spot_target_build() {
 	local src="$1" staging_prefix="$2"
 	local build_script
@@ -63,7 +67,7 @@ _dep_spot_target_build() {
 set -euo pipefail
 export PATH=/ucrt64/bin:/usr/bin:\$PATH
 cd "${src}"
-./configure --prefix="${staging_prefix}" --disable-python --disable-shared --disable-devel CPPFLAGS=-w
+./configure --prefix="${staging_prefix}" --disable-python --disable-shared --disable-devel CPPFLAGS=-w LDFLAGS="-Wl,--stack,67108864"
 make -j${DEP_SPOT_JOBS}
 make install-exec
 EOF

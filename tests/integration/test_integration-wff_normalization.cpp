@@ -34,14 +34,13 @@ TEST_SUITE("Normalizer") {
 	}
 	TEST_CASE("8") {
 		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = normalize_non_temp<node_t>(fm).value();
+		tref res = normalizer<node_t>(get_nso_rr(sample).value()).value();
 		// The OR is inside a tau-typed embedded constant, opaque to
 		// matches_wff_mod_and_or's structural walk, so both hash-order
 		// spellings of its two disjuncts are listed explicitly.
 		CHECK(matches_wff_mod_and_or_any_of(res, {
-			"u[0]:tau = { always (i5[t]:tau != <:x> || o5[t]:tau = <:y>) }:tau",
-			"u[0]:tau = { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau",
+			"always { always (i5[t]:tau != <:x> || o5[t]:tau = <:y>) }:tau = u[0]:tau",
+			"always { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau = u[0]:tau",
 		}));
 	}
 	// Block-driver tests: exercise anti_prenex_block through normalize
@@ -342,15 +341,17 @@ TEST_SUITE("replace_at_current_step") {
 	}
 
 	// The path simplification itself: the conjunct `o1[0] = 0` is no fact
-	// of the paths below `A`.
+	// of the paths below `A`, and the pass enters no path quantifier.
 	TEST_CASE("a conjunct is not assumed below A") {
-		const tref res0 = syntactic_path_simplification<node_t>(parse(
-			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0)))."));
-		CHECK( tau::get(res0).find_top(is<node_t, tau::wff_A>) != nullptr );
-		// a variable has one value on every path
-		const tref res = syntactic_path_simplification<node_t>(parse(
-			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))."));
-		CHECK( tau::get(res).find_top(is<node_t, tau::wff_A>) == nullptr );
+		for (const char* src : {
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0))).",
+			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))." })
+		{
+			CAPTURE( src );
+			const tref fm = parse(src);
+			CHECK( matches_tree_mod_and_or(
+				syntactic_path_simplification<node_t>(fm), fm) );
+		}
 	}
 }
 
@@ -515,6 +516,98 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 	}
 }
 
+// The front end refuses the shapes below written directly, so they reach
+// normalize through the specification's own definitions.
+TEST_SUITE("Normalizer implicit always") {
+	tref applied(const char* sample) {
+		auto nso = get_nso_rr(sample);
+		REQUIRE( nso.has_value() );
+		auto fm = nso_rr_apply<node_t>(nso.value());
+		REQUIRE( fm.has_value() );
+		return fm.value();
+	}
+
+	TEST_CASE("the members of a chain beside a future one share one always") {
+		auto r = normalize<node_t>(tau::build_wff_or(
+			parse_wff_or_fail("o2[t] = 0 || o3[t] = 0"),
+			parse_wff_or_fail("sometimes o1[t] = 0")));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o2[t] = 0 || o3[t] = 0)) || (sometimes o1[t] = 0)") );
+	}
+
+	TEST_CASE("a formula with only past operators is under one always") {
+		auto r = normalize<node_t>(applied("(o1[t] = 0) S (o2[t] = 0)."));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always ((o1[t] = 0) S (o2[t] = 0))") );
+	}
+
+	TEST_CASE("the always members beside an LTL operator are merged") {
+		auto r = normalize<node_t>(applied("(always o1[t] = 0) && "
+			"(always o2[t] = 0) && ((o3[t] = 0) U (o4[t] = 0))."));
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always (o1[t] = 0 && o2[t] = 0))"
+			" && ((o3[t] = 0) U (o4[t] = 0))") );
+	}
+
+	// The one shape refused through a definition too: an `ex` over an
+	// `always` has no exchange that takes the binder inside.
+	TEST_CASE("a binder free in an always of its scope is refused") {
+		CHECK_FALSE( get_nso_rr("p(y) := always o1[t] = y. "
+			"ex y (y = 0 && p(y)).").has_value() );
+	}
+}
+
+// Each term passes normalize_ba, so an atom left with constants alone is
+// decided by the algebra that owns them.
+TEST_SUITE("Normalizer complemented constants") {
+	tref normalized(const char* sample) {
+		auto nso = get_nso_rr(sample);
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	TEST_CASE("an atom over a complemented sbf constant is decided") {
+		CHECK( normalize_and_check("{a}:sbf' = 0.", tau::wff_f) );
+		CHECK( normalize_and_check("{a | a'}:sbf' = 0.", tau::wff_t) );
+		CHECK( normalize_and_check("{a & b}:sbf & {a}:sbf' = 0.",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{a}:sbf & {a & b}:sbf' = 0.",
+			tau::wff_f) );
+	}
+
+	TEST_CASE("an atom over a complemented bv constant is decided") {
+		CHECK( normalize_and_check("{5}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_f) );
+		CHECK( normalize_and_check("{255}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{4}:bv[8] & {6}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{6}:bv[8] & {4}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_f) );
+	}
+
+	TEST_CASE("an atom over a complemented tau constant is decided") {
+		CHECK( normalize_and_check("{ T. }:tau' = 0.", tau::wff_t) );
+		CHECK( normalize_and_check("{ F. }:tau' = 0.", tau::wff_f) );
+	}
+
+	TEST_CASE("the constants of a chain come out merged and normalized") {
+		CHECK( matches_tree_mod_and_or(normalized("x:bv[8] = {5}:bv[8]'."),
+			normalized("x:bv[8] = {250}:bv[8].")) );
+		CHECK( matches_tree_mod_and_or(
+			normalized("x:bv[8] = {5}:bv[8]' & {7}:bv[8]."),
+			normalized("x:bv[8] = {2}:bv[8].")) );
+		CHECK( matches_tree_mod_and_or(
+			normalized("x & {a}:sbf' & {b}:sbf' = 0."),
+			normalized("x & {a' & b'}:sbf = 0.")) );
+	}
+}
+
 // Bitvector content sharing a formula with a foreign-typed (sbf) conjunct.
 //
 // A foreign-typed sibling conjunct inside a bv quantifier's scope makes the
@@ -611,7 +704,7 @@ TEST_SUITE("Normalizer bv mixed-type") {
 		// the printed form elides
 		CHECK( normalize_and_check_mod_and_or(
 			"x:bv[8] + y:bv[8] = { 0 }:bv[8] && s = 0.",
-			"s = 0 && x:bv[8] + y:bv[8] = { 0 }:bv[8]") );
+			"s = 0 && y:bv[8] + x:bv[8] = { 0 }:bv[8]") );
 	}
 
 	// Interleaved all/ex over bv comparison chains mixed with an sbf
@@ -727,12 +820,12 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 	}
 
-	// `has_foreign_arith_constant` is what tells eliminate_arithmetic_and_quantifiers
-	// "cvc5 cannot read this formula at all" apart from "the solver owns this
-	// bv content", and the second anti-prenex pass only skips bv-typed
-	// content in the latter case. Getting this wrong is not a slowdown but a
-	// wrong answer: see "nested conditionals over mixed tau/bv streams stay
-	// sat" in test_integration-interpreter-bv.cpp, where a skipped-and-therefore
+	// `has_foreign_arith_constant` tells "cvc5 cannot read this formula at
+	// all" apart from "the solver owns this bv content", and bv-typed content
+	// is skipped only in the latter case. Getting this wrong is not a
+	// slowdown but a wrong answer: see "nested conditionals over mixed tau/bv
+	// streams stay sat" in test_integration-interpreter-bv.cpp, where a
+	// skipped-and-therefore
 	// unresolvable `all i2[1]:bv[8]` block made a satisfiable run report
 	// "Tau specification is unexpectedly unsat".
 	TEST_CASE("a foreign-algebra constant is detected") {
@@ -778,13 +871,13 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// scopes.
 	TEST_CASE("a tau_ba constant's internal binders are left intact") {
 		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
-		tref fm = get_nso_rr(sample).value().main->get();
-		REQUIRE( fm != nullptr );
 		// Give the constant its internal `always` binder, the shape the
 		// normalizer actually produces for it (see TEST_CASE("8")).
-		tref with_binder = normalize_non_temp<node_t>(fm).value();
+		tref with_binder =
+			normalizer<node_t>(get_nso_rr(sample).value()).value();
 		REQUIRE( with_binder != nullptr );
 		const std::string before = tau::get(with_binder).to_str();
+		REQUIRE( before.find("{ always") != std::string::npos );
 		tref res = scope_out_independent_conjuncts<node_t>(with_binder);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).to_str() == before );
@@ -933,7 +1026,7 @@ TEST_SUITE("Normalizer bv cast") {
 	TEST_CASE("cast under an operator is kept as an atom") {
 		CHECK( normalize_and_check(
 			"((bv[16]) x:bv[8]) * { 5 }:bv[16] = { 10 }:bv[16].",
-			"(bv[16]) x:bv[8]*{ 5 }:bv[16] = { 10 }:bv[16]") );
+			"{ 5 }:bv[16]*(bv[16]) x:bv[8] = { 10 }:bv[16]") );
 	}
 
 	// Closed cast equations are decided, not merely preserved.
@@ -1002,8 +1095,9 @@ TEST_SUITE("Normalizer bv arithmetic associativity") {
 	}
 }
 
-// Equations pinning one variable of a modular type to every value of the type
-// are a tautology, exclusions of every value a contradiction.
+// Equations pinning one variable of a one-bit type to both of its values are
+// a tautology, exclusions of both a contradiction; a wider type is left as
+// written.
 TEST_SUITE("Normalizer modular value cover") {
 	static tref normalized(const char* sample) {
 		auto nso_rr = get_nso_rr(sample);
@@ -1044,15 +1138,6 @@ TEST_SUITE("Normalizer modular value cover") {
 		CHECK( is_F("x:bv[1] = 1 && x:bv[1] = 0.") );
 		CHECK( is_F("x:bv[1] != 1 && x:bv[1] != 0.") );
 		CHECK( is_T("x:bv[1] != 1 || x:bv[1] != 0.") );
-	}
-	TEST_CASE("bv[2]: all four values") {
-		CHECK( is_T("x:bv[2] = { 0 }:bv[2] || x:bv[2] = { 1 }:bv[2]"
-			" || x:bv[2] = { 2 }:bv[2] || x:bv[2] = { 3 }:bv[2].") );
-		CHECK( is_F("x:bv[2] != { 0 }:bv[2] && x:bv[2] != { 1 }:bv[2]"
-			" && x:bv[2] != { 2 }:bv[2] && x:bv[2] != { 3 }:bv[2].") );
-	}
-	TEST_CASE("two distinct exclusions") {
-		CHECK( is_T("x:bv[8] != { 1 }:bv[8] || x:bv[8] != { 2 }:bv[8].") );
 	}
 	TEST_CASE("not every value is covered") {
 		CHECK( kept("x:bv[8] = 1 || x:bv[8] = 0.") );
@@ -1186,28 +1271,11 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( eq.value() );
 	}
 
-	// The normalizer cache keys on the formula alone, so this formula is
-	// normalized here first, with blasting on, and nowhere else.
-	TEST_CASE("per-formula preprocessing blasts to an equivalent formula") {
-		tref fm = main_of("x:bv[8] + y:bv[8] = { 77 }:bv[8] "
-			"&& x:bv[8] > { 13 }:bv[8].");
-		REQUIRE( tau::get(fm).find_top(is<node_t, tau::bf_add>) );
-		const bool saved_pre = preprocessing;
-		const bool saved_blast = bv_blasting;
-		const auto saved_site = preprocess_placement;
-		const auto saved_mode = preprocess_method;
-		preprocessing = true;
-		bv_blasting = true;
-		preprocess_placement = preprocess_site::per_formula;
-		preprocess_method = preprocess_mode::anti_prenex_result;
-		auto blasted = normalizer<node_t>(fm);
-		preprocessing = saved_pre;
-		bv_blasting = saved_blast;
-		preprocess_placement = saved_site;
-		preprocess_method = saved_mode;
-		REQUIRE( blasted.has_value() );
-		CHECK( !tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>) );
-		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm).value() );
+	// x > 13 is x !< 14 on bv[8]; the arithmetic atom stays as it is.
+	TEST_CASE("a quantifier-free bv formula is simplified in place") {
+		CHECK( normalize_and_check_mod_and_or(
+			"x:bv[8] + y:bv[8] = { 77 }:bv[8] && x:bv[8] > { 13 }:bv[8].",
+			"y:bv[8] + x:bv[8] = { 77 }:bv[8] && x:bv[8] !< { 14 }:bv[8]") );
 	}
 
 	// A functional quantifier over arithmetic stays a binder; its bound
@@ -1274,29 +1342,30 @@ TEST_SUITE("Normalizer entry points") {
 	}
 
 	// A repeated request of a session hits the entry caches of
-	// normalize_non_temp and normalize. The hit used to hand back the
-	// formula with an empty report, so a limit reached on the first call
-	// (block-max-rounds here) was told once and then hidden, while the
-	// undecided result stayed the same.
+	// normalize_non_temp and normalize. The hit tells the warnings of the
+	// first computation again: here the solver ran out of its second on the
+	// factors below 2^48 of 281474976710597 * 140737488355213, two primes.
 	TEST_CASE("a cache hit repeats the warnings of the first computation") {
-		const char* sample = "ex x:sbf (x a:sbf = 0 && "
-			"all y:sbf (x y = 0 || y != 0)).";
-		const size_t saved = block_max_rounds;
+		const char* sample = "ex x:bv[96] ex y:bv[96] ("
+			"x * y = {39614081257091495662637292161}:bv[96]"
+			" && x < {281474976710656}:bv[96]"
+			" && y < {281474976710656}:bv[96]).";
+		const size_t saved = bv_solve_timeout;
 		// The entry caches are keyed on the formula alone.
 		tau::clear_caches();
-		block_max_rounds = 1;
+		bv_solve_timeout = 1;
 		auto first = normalize_non_temp<node_t>(main_of(sample));
 		auto again = normalize_non_temp<node_t>(main_of(sample));
-		block_max_rounds = saved;
+		bv_solve_timeout = saved;
+		(void) take_time_budget_exhausted();
+		(void) take_time_budget_report();
 		tau::clear_caches();
 		REQUIRE( first.has_value() );
 		REQUIRE( again.has_value() );
 		CHECK( first.value() == again.value() );
-		const size_t told = count_messages(first.report(),
-			"block-max-rounds limit of 1");
+		const size_t told = count_messages(first.report(), "bv-solve-timeout");
 		REQUIRE( told > 0 );
-		CHECK( count_messages(again.report(),
-			"block-max-rounds limit of 1") == told );
+		CHECK( count_messages(again.report(), "bv-solve-timeout") == told );
 	}
 
 	// Control: without a limit reached nothing is told on either call, and

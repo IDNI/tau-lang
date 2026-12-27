@@ -55,10 +55,8 @@ std::string subset_sum(size_t k, const std::string& quantifier, unsigned target)
 TEST_SUITE("quantifier-free bitvector decision") {
 
 	// The existential closure of a trace check over bitvector streams, as
-	// `is_run_satisfiable` builds it: the inputs read as outputs beside
-	// the output they decide, every stream a binder. cvc5's quantified
-	// logic takes about a second on it, so the question must take the
-	// quantifier-free path, which the counter shows.
+	// `is_run_satisfiable` builds it: cvc5's quantified logic takes about a
+	// second on it, so the bitvector decision must take the quantifier-free path.
 	TEST_CASE("on by default: a wide existential closure is decided quantifier-free") {
 		CHECK(bv_quantifier_free_decision);
 		std::string fm = "ex v5:bv[24], v1:bv[24], v12:bv[8]";
@@ -73,8 +71,12 @@ TEST_SUITE("quantifier-free bitvector decision") {
 		fm += " ((v12:bv[8] = { 1 }:bv[8]) ? ((" + terms
 			+ ") ? (v5:bv[24] = { 0 }:bv[24]) : (v5:bv[24] = { 1 }:bv[24]))"
 			" : (v5:bv[24] = { 1 }:bv[24]))";
+		auto wff = parse_wff_or_fail(fm);
+		REQUIRE(wff);
 		const size_t before = bv_quantifier_free_decisions;
-		CHECK(norm(fm, true) == "T");
+		auto r = bv_formula_sat_status<node_t>(wff).value();
+		REQUIRE(r.has_value());
+		CHECK(r.value() == bv_sat_status::sat);
 		CHECK(bv_quantifier_free_decisions == before + 1);
 	}
 
@@ -113,8 +115,14 @@ TEST_SUITE("quantifier-free bitvector decision") {
 	// before a solver is built: a narrow matrix is decided there, and a
 	// wide one, a chain of sixteen 8-bit values whose BDD outgrows the
 	// budget, goes to the solver, which the counter shows. With no budget
-	// every matrix goes to the solver.
+	// every matrix goes to the solver. The decision is asked directly: the
+	// normalizer sweeps a small closed formula before it asks.
 	TEST_CASE("the bits decide a narrow matrix and leave a wide one to the solver") {
+		auto sat = [](const std::string& sample) {
+			auto r = bv_formula_sat_status<node_t>(
+				parse_wff_or_fail(sample)).value();
+			return r.has_value() && r.value() == bv_sat_status::sat;
+		};
 		std::string chain = "ex a:bv[8], b:bv[8], c:bv[8], d:bv[8], e:bv[8], "
 			"f:bv[8], g:bv[8], h:bv[8], i:bv[8], j:bv[8], k:bv[8], l:bv[8], "
 			"m:bv[8], o:bv[8], p:bv[8], q:bv[8] (a:bv[8] < b:bv[8] && "
@@ -125,17 +133,17 @@ TEST_SUITE("quantifier-free bitvector decision") {
 			"o:bv[8] < p:bv[8] && p:bv[8] < q:bv[8] && "
 			"q:bv[8] - a:bv[8] >= { 15 }:bv[8])";
 		size_t before = bv_quantifier_free_decisions;
-		CHECK(norm("ex x:bv[8], y:bv[8] (x:bv[8] < y:bv[8] && "
-			"y:bv[8] < { 3 }:bv[8])", true) == "T");
+		CHECK(sat("ex x:bv[8], y:bv[8] (x:bv[8] < y:bv[8] && "
+			"y:bv[8] < { 3 }:bv[8])"));
 		CHECK(bv_quantifier_free_decisions == before);
 		before = bv_quantifier_free_decisions;
-		CHECK(norm(chain, true) == "T");
+		CHECK(sat(chain));
 		CHECK(bv_quantifier_free_decisions == before + 1);
 		const size_t nodes = bv_bitblast_qf_max_nodes;
 		bv_bitblast_qf_max_nodes = 0;
 		before = bv_quantifier_free_decisions;
-		CHECK(norm("ex x:bv[8], y:bv[8] (x:bv[8] < y:bv[8] && "
-			"y:bv[8] < { 4 }:bv[8])", true) == "T");
+		CHECK(sat("ex x:bv[8], y:bv[8] (x:bv[8] < y:bv[8] && "
+			"y:bv[8] < { 4 }:bv[8])"));
 		CHECK(bv_quantifier_free_decisions == before + 1);
 		bv_bitblast_qf_max_nodes = nodes;
 	}

@@ -123,6 +123,11 @@ add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl
 # every test that sets none TAU_LTL_SELF_CHECK_STEPS=64
 # (cmake/tau-cross-test-environment.cmake).
 add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
+# a browser page has no environment to read it from
+if(TEST "test_repl-get_cmd-ltl_self_check_steps")
+	set_property(TEST "test_repl-get_cmd-ltl_self_check_steps"
+		APPEND PROPERTY LABELS browser_skip)
+endif()
 add_raw_repl_test(get_cmd-ltl_self_check_steps_off_by_default
 	"env -u TAU_LTL_SELF_CHECK_STEPS ${TAU_RUN} -e 'get ltl-self-check-steps'"
 	"ltl-self-check-steps: *0[\r\n]")
@@ -223,6 +228,9 @@ add_repl_test(set_cmd-compile_max_table_edges "set compile-max-table-edges 12" "
 add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *0")
 add_repl_test(set_cmd-compile_build_timeout "set compile-build-timeout 12" "compile-build-timeout: *12")
 add_repl_test(set_cmd-compile_build_timeout_off "set compile-build-timeout 0" "compile-build-timeout: *0")
+add_repl_test(get_cmd-normalize_timeout "get normalize-timeout" "normalize-timeout: *0")
+add_repl_test(set_cmd-normalize_timeout "set normalize-timeout 12" "normalize-timeout: *12")
+add_repl_test(set_cmd-normalize_timeout_off "set normalize-timeout 12. set normalize-timeout 0" "normalize-timeout: *0")
 add_repl_test(get_cmd-bf_dependence_max_nodes "get bf-dependence-max-nodes" "bf-dependence-max-nodes: *65536")
 add_repl_test(set_cmd-bf_dependence_max_nodes "set bf-dependence-max-nodes 0" "bf-dependence-max-nodes: *0")
 add_repl_test(get_cmd-log_max_nodes "get log-max-nodes" "log-max-nodes: *10000")
@@ -235,7 +243,8 @@ add_repl_test(get_cmd-bv_bitblast_qf_max_nodes "get bv-bitblast-qf-max-nodes" "b
 add_repl_test(set_cmd-bv_bitblast_qf_max_nodes "set bv-bitblast-qf-max-nodes 0" "bv-bitblast-qf-max-nodes: *0")
 foreach(opt ltl-max-observations
 		ltl-mealy-max-states ltl-mealy-max-edges compile-max-table-edges
-		program-set-max-disjuncts compile-build-timeout bf-dependence-max-nodes log-max-nodes)
+		program-set-max-disjuncts compile-build-timeout normalize-timeout
+		bf-dependence-max-nodes log-max-nodes)
 	add_repl_test(help_set_lists_${opt} "help set" "${opt}")
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")

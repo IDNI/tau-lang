@@ -256,8 +256,8 @@ TEST_SUITE("TauSpecAdd") {
 		}
 	}
 
-	TEST_CASE("later directives preserve the mode of a prebuilt main"
-		* doctest::skip(!pack_owns_ba_type_name<node_t>("bv"))) {
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("later directives preserve the mode of a prebuilt main") {
 		auto raw = parse_or_fail("type Pair = {a:sbf}. x:Pair = y:Pair "
 			"&& (a:bv[2] + b:bv[2]) = c:bv[2].",
 			{ .parse = { .start = tau::spec }, .infer_ba_types = false,
@@ -268,6 +268,7 @@ TEST_SUITE("TauSpecAdd") {
 		REQUIRE( spec.parse("overflow off.") );
 		CHECK( spec.get().has_value() );
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("an added tuple input keeps its file source") {
 		// Parse only syntax, with no I/O context to register this file in.

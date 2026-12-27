@@ -50,6 +50,7 @@
 
 #include "tau_tree.h"
 #include "ba_types.h"
+#include "overflow_mode.h"
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 
 namespace idni::tau_lang {
@@ -82,24 +83,14 @@ inline size_t bv_width_cap() {
 		: bv_type_max_width;
 }
 
-/// How many widening passes (`widen_bv_arithmetic`) are rebuilding atoms.
-/// NOT thread-safe, as `bv_widening`.
-inline size_t bv_widening_pass_depth = 0;
-
-/// @brief Marks the scope of one widening pass, in which the folds held by
-/// `bv_widening_holds_folds` fire again.
-struct bv_widening_pass_scope {
-	/// Enter the pass.
-	bv_widening_pass_scope() { ++bv_widening_pass_depth; }
-	/// Leave the pass.
-	~bv_widening_pass_scope() { --bv_widening_pass_depth; }
-	bv_widening_pass_scope(const bv_widening_pass_scope&) = delete;
-	bv_widening_pass_scope& operator=(const bv_widening_pass_scope&) = delete;
-};
+/// @brief The scope of one widening pass (`widen_bv_arithmetic`), in which
+/// the folds held by `bv_widening_holds_folds` fire again.
+using bv_widening_pass_scope = settled_widths_scope;
 
 /**
  * @brief Whether a construction-time fold that changes the width or a value
- * the widening pass reads must wait: widening is on and no pass is running.
+ * the widening pass reads must wait: widening is on and the widths are not
+ * settled (`settled_widths_scope`), as they are inside the pass.
  *
  * The pass computes an atom at the width `W` its arithmetic needs, and a
  * complement, the top element, a subtraction below 0 and a quotient by 0
@@ -110,10 +101,10 @@ struct bv_widening_pass_scope {
  * leaves the term as written; the pass rebuilds the atom at `W`, where the
  * fold is exact.
  *
- * @return `true` iff `bv_widening` is on and no pass is rebuilding.
+ * @return `true` iff `bv_widening` is on and the widths are not settled.
  */
 inline bool bv_widening_holds_folds() {
-	return bv_widening && bv_widening_pass_depth == 0;
+	return bv_widening && settled_widths_depth == 0;
 }
 
 /**

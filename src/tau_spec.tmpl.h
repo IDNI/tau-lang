@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_SPEC_TMPL_H__
+#define __IDNI__TAU__TAU_SPEC_TMPL_H__
+
 #include "tau_spec.h"
 
 #undef LOG_CHANNEL_NAME
@@ -601,7 +604,8 @@ inline std::string error_at_spec_line(const std::string& msg,
 		size_t j = i + 1;
 		while (j < msg.size() && std::isdigit((unsigned char) msg[j])) ++j;
 		if (j == i + 1 || msg.compare(j, 2, " (") != 0) continue;
-		const size_t line = std::stoull(msg.substr(b, i - b)) + first_line;
+		const size_t line = static_cast<size_t>(
+			std::stoull(msg.substr(b, i - b))) + first_line;
 		return msg.substr(0, b) + std::to_string(line) + msg.substr(i);
 	}
 	return msg;
@@ -787,3 +791,5 @@ result<tref> tau_spec<node>::build_parse_tree() {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_SPEC_TMPL_H__

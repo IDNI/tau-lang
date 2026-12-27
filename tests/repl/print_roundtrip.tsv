@@ -98,7 +98,7 @@ ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
 ok	w	t(a) := (ex c (a = c)).	all x (t(x))
 ok	w		always (always o1[t] = 0 && always o2[t] = 0)
 known start-at-zero-gap echo:equiv echo:sat	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
-known start-at-zero-gap echo:equiv	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
+ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
 ok	w		always (always o1[t] = 0 && always o1[t] != 0)
 ok	w		((fall y (x | y)) & y) = x & y
 ok	w		(fex x (fall x (x | y))) = y

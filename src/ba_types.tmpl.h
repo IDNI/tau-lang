@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BA_TYPES_TMPL_H__
+#define __IDNI__TAU__BA_TYPES_TMPL_H__
+
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -561,6 +564,17 @@ size_t find_ba_type (tref term) {
 }
 
 template <NodeType node>
+inline size_t default_type_id() {
+	static size_t id = ba_types<node>::id(node::ba::default_type());
+	return id;
+}
+
+template <NodeType node>
+bool is_default_type(size_t t) {
+	return t == default_type_id<node>();
+}
+
+template <NodeType node>
 size_t find_ba_type_or_default (tref term) {
 	size_t type = find_ba_type<node>(term);
 	return type > 0 ? type : get_ba_type_id<node>(node::ba::default_type());
@@ -675,3 +689,5 @@ bool_carrier_scope<node>::~bool_carrier_scope() {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BA_TYPES_TMPL_H__

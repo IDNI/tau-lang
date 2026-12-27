@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_TMPL_H__
+
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
 
@@ -13,6 +16,12 @@ struct rr_sig;
 template <NodeType node> struct ba_types;
 template <NodeType node> struct ba_constants;
 template <NodeType node> struct get_hook;
+
+// No default arguments here: normal_forms.h declares them.
+template <NodeType node, bool is_wff, bool fuse_atoms>
+tref push_negation_one_in(tref fm);
+template <NodeType node>
+tref apply_xor_def(tref fm);
 
 // -----------------------------------------------------------------------------
 
@@ -68,7 +77,8 @@ result<tref> pin_written_warm_ups(tref fm);
  * definition in tau_tree_extractors.tmpl.h).
  */
 template <NodeType node>
-void get_leaves(tref n, typename node::type branch, trefs& leaves);
+void get_leaves(tref n, typename node::type branch, trefs& leaves,
+	trefs* inner = nullptr);
 /** @brief As above, returning the leaves as a fresh vector. */
 template <NodeType node>
 trefs get_leaves(tref n, typename node::type branch);
@@ -118,11 +128,11 @@ tref drop_repeated_conjuncts(tref fm);
  * into account.
  *
  * Preconditions and contracts:
- * - For terms, `bf_xor` is treated as an or-fork: an xor's operands are
- *   enumerated as if they were disjuncts, and "removing" a path keeps only
- *   the other operand. This is sound only for the DNF-ish normal forms the
- *   consumers (solver, splitter, satisfiability, normalizer) feed it -- do
- *   not hand it arbitrary formulas.
+ * - A term is read through `&` and `|` only; each `bf` node on the way first
+ *   takes one step of negation pushing and xor expansion
+ *   (`A ^ B` as `A B' | A' B`), so removing a path expands the xors on it up
+ *   to the removed fork and leaves every other xor as written. Anything else
+ *   is a literal.
  * - `apply(transform, callback)` invokes `callback(nullptr)` once on its
  *   first iteration before any path result exists.
  * - A formula is read through `&&` and `||` only: a disjunction is a fork
@@ -276,6 +286,12 @@ int_t get_io_var_shift(tref io_var);
 template <NodeType node>
 int_t get_max_shift(const trefs& io_vars, bool ignore_temps = false);
 /**
+ * @brief Return the deepest lookback of @p fm: the largest get_io_var_shift
+ * over every io variable in it, nested temporal operators included.
+ */
+template <NodeType node>
+int_t get_deepest_lookback(tref fm);
+/**
  * @brief Return the largest absolute time point among the
  * initial-position variables of @p io_vars, or -1 when there is none.
  */
@@ -292,6 +308,38 @@ int_t get_max_initial(const trefs& io_vars);
  */
 template <NodeType node>
 const trefs& get_free_vars(tref n);
+
+/// A cached answer of `get_free_vars`: a `trefs` that names its nodes to the
+/// collector. The free variables are stored without right siblings, so one of
+/// them can be a node that nothing but the cache holds (the `k` of `f[k-1]`
+/// has the shift beside it, and its trimmed copy is a node of its own). A tree
+/// cache walks no plain `trefs` value (the parser's utility/tree.h), so a sweep
+/// freed such a node under the entry of a live formula, and the next
+/// `get_free_vars` handed the freed node out.
+struct free_vars_list : trefs {
+	free_vars_list() = default;
+	free_vars_list(const trefs& v) : trefs(v) {}
+	free_vars_list(trefs&& v) : trefs(std::move(v)) {}
+	void for_each_tref(auto&& f) const { for (tref t : *this) f(t); }
+};
+
+/// Where a node's free variables are kept.
+template <NodeType node>
+using free_vars_cache_t = subtree_unordered_map<node, free_vars_list>;
+
+/**
+ * @brief The free variables of @p n if `get_free_vars` has already answered
+ * for it, and null otherwise.
+ *
+ * A read-only lookup: it computes nothing, walks nothing and stores nothing.
+ * It answers under the same key convention as `get_free_vars`, so a `bf` or
+ * `wff` wrapper and what it wraps share one answer, and a null @p n or one
+ * that is neither `bf` nor `wff` yields null. The pointer is into the same
+ * cache and is subject to the same rule: it must not be held across a
+ * collection.
+ */
+template <NodeType node>
+const trefs* cached_free_vars(tref n);
 
 /**
  * @brief The names of the free variables of @p fm, sorted and without
@@ -563,6 +611,14 @@ result<tref> start_at_step_zero(tref fm);
 #include "rr.h"        // recurrence relations structure
 #include "ba_types.h"  // ba types dictionary
 
+namespace idni::tau_lang {
+	// Defined in tau_bdd.h. A BDD-backed term keeps its BDD in the store, so
+	// a `BDD_ID` node's hash and order, find_biggest_var_id, get_free_vars
+	// and substitute read it there; substitute also writes one.
+	template <NodeType node> struct tau_term_bdd_handle;
+	template <NodeType node> struct tau_term_bdd;
+} // namespace idni::tau_lang
+
 #include "tau_tree_builders.h"
 
 #include "ref_types_inference.h"
@@ -583,13 +639,10 @@ result<tref> start_at_step_zero(tref fm);
 #include "tau_tree_printers.tmpl.h"
 #include "tau_tree_queries.tmpl.h"
 
-namespace idni::tau_lang {
-	// Forward declaration required by tau_tree_extractors.tmpl.h to handle BDD_ID
-	// nodes in get_free_vars (full definition provided by tau_bdd.h).
-	template <NodeType node> struct tau_term_bdd_handle;
-} // namespace idni::tau_lang
-
 #include "tau_tree_extractors.tmpl.h"  // TODO rename this file to proper name?
+// Must come after tau_tree_extractors.tmpl.h: substitute's occurrence guard
+// is get_free_vars.
+#include "tau_tree_substitute.tmpl.h"
 #include "tau_tree_from_parser.tmpl.h"
 
 // Must come after tau_tree_from_parser.tmpl.h: adt_types.tmpl.h uses the
@@ -739,15 +792,17 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		[](const node& v, const tref* ch, size_t len, tref r) {
 			return get_hook<node>{}(v, ch, len, r);
 		});
+	// The hook is called directly below: the installed one is this same
+	// `get_hook`, which `base_t::get` would fetch again under the hook lock.
 	// We only propagate the type information up: an untyped node takes
 	// the type of its first typed child. Suppressing bool-child
 	// propagation would need bool_type_id here, which calls back into
 	// this get() -- a circular dependency.
 	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
 		size_t ba_type = get_type(v, ch, len);
-		return base_t::get(v.ba_retype(ba_type), ch, len, r);
+		return get_hook<node>{}(v.ba_retype(ba_type), ch, len, r);
 	}
-	return base_t::get(v, ch, len, r);
+	return get_hook<node>{}(v, ch, len, r);
 }
 
 // A new right sibling or a new value builds a node in the base store
@@ -1356,40 +1411,8 @@ tref tree<node>::untype(tref term) {
 }
 
 template<NodeType node>
-tref tree<node>::substitute(tref that, tref with) const {
-	// If the replacement subtree 'with' contains a quantifier, the quantifier
-	// ids need to be recalculated after substitution; otherwise just use simple replace.
-	if (tau::get(with).find_top(is_logical_or_functional_quant<node>)) {
-		return canonize_quantifier_ids<node>(this->replace(that, with));
-	} else return this->replace(that, with);
-}
-
-template<NodeType node>
-tref tree<node>::substitute(const auto& changes) const {
-	bool canonize = false;
-	for (auto& [k, v] : changes) {
-		if (tau::get(v).find_top(is_logical_or_functional_quant<node>))
-			canonize = true;
-	}
-	if (canonize) {
-		return canonize_quantifier_ids<node>(this->replace(changes));
-	} else return this->replace(changes);
-}
-
-
-template<NodeType node>
 tref untype(tref term) {
 	return tree<node>::untype(term);
-}
-
-template <NodeType node>
-tref substitute(tref formula, tref that, tref with) {
-	return tree<node>::get(formula).substitute(that, with);
-}
-
-template<NodeType node>
-tref substitute(tref formula, const auto& changes) {
-	return tree<node>::get(formula).substitute(changes);
 }
 
 } // namespace idni::tau_lang
@@ -1400,3 +1423,5 @@ size_t std::hash<idni::tau_lang::node<BAs...>>::operator()(
 	// A 64-bit hash mixed into a size_t bucket loses bits on purpose.
 	return static_cast<size_t>(n.hash);
 }
+
+#endif // __IDNI__TAU__TAU_TREE_TMPL_H__

@@ -1713,15 +1713,15 @@ private:
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
-	/// @param far When not null, the part may be built on the run side of
-	/// far fixed steps (build_far_run): its walk is put there, or null when
+	/// @param far_walk When not null, the part may be built on the run side
+	/// of far fixed steps (build_far_run): its walk is put there, or null when
 	/// the part took the step-by-step build. Only the first build of a
 	/// part (prepare_safety_clause) passes it.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
 		const int_t aw_warm_up = 0,
-		std::shared_ptr<const far_run<node>>* far = nullptr);
+		std::shared_ptr<const far_run<node>>* far_walk = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives, each by the executability transform. Alternatives that
@@ -1787,6 +1787,15 @@ private:
 	/// clause one step before the start and makes guarded latches with an
 	/// initial condition read as unsat, GitHub #100).
 	static tref unsqueeze_always(tref cnf_expression);
+
+	/// @brief The formula the step pipeline plays for a clause: each path
+	/// quantifier above always and sometimes statements is looked through
+	/// and the always statements are joined in one. So `E G p` is played as
+	/// `G p` on every path.
+	/// @param clause The clause.
+	/// @return The clause without those quantifiers. A program of it is one
+	/// of @p clause; that it has none decides nothing about an `E`.
+	static tref played_on_every_path(tref clause);
 
 	/// @brief Combine a spec partition into the single formula it denotes.
 	static tref spec_partition_fm(

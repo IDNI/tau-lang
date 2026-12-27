@@ -949,7 +949,9 @@ TEST_SUITE("early_time_uncovered_reads_limits") {
 // review c15-api-20: the warning was added by the string overload of
 // get_interpreter only; a caller holding a tau_spec got none
 TEST_SUITE("early_time_api") {
-	TEST_CASE("get_interpreter from a tau_spec warns") {
+	TEST_CASE("get_interpreter from a tau_spec warns"
+		* doctest::skip(!ltlsynt_available()))
+	{
 #ifdef _WIN32
 		REQUIRE( _putenv_s("TAU_EARLY_TIME_WARNINGS_TEMPORARY", "1") == 0 );
 #else

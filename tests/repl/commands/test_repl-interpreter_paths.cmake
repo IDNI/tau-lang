@@ -5,7 +5,8 @@
 # atomless decode of a warm-up step before outputs that must differ, streams a
 # run cannot open or write, a compositional part without a data-game
 # strategy, an update that joins two parts of the running specification,
-# revisions of a data-game or compositional run (a new stream, a nested
+# revisions after a garbage collection of the run, revisions of a data-game
+# or compositional run (a new stream, a nested
 # temporal clause, a second revision reading values of the first or an
 # input the run never read, a fixed input step, a stream that cannot be
 # opened), the largest value of the update stream, the this stream after a
@@ -39,10 +40,12 @@ add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
 # environment raise i1, so the complement holds every program
 add_multiline_repl_test(interpreter_paths-semantic_complement_finite
 	"%1: T"
-	STDIN "set ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n")
+	STDIN "set ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n"
+	REQUIRES ltlsynt)
 add_multiline_repl_test(interpreter_paths-set_complement_finite
 	"%1: T"
-	STDIN "set ltl-semantics finite\\nrealizable { { F i1[t] = 1 }:tau }'\\nq\\n")
+	STDIN "set ltl-semantics finite\\nrealizable { { F i1[t] = 1 }:tau }'\\nq\\n"
+	REQUIRES ltlsynt)
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.
@@ -98,9 +101,20 @@ add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
 add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
-	"Updated specification[^\n]*o2\\[t\\]:tau = o1\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
+	"Updated specification[^\n]*(o1\\[t\\]:tau = o2\\[t\\]:tau|o2\\[t\\]:tau = o1\\[t\\]:tau).*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t] = 0 && o2[t] = 1).\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
+# The revision of step 3 comes after a garbage collection of the run and
+# normalizes the temporal units of the specification again. The memo of
+# their keys (temporal_unit_key) built the key of a sometimes unit, a node
+# only the memo held, and the collector freed it while the entry stayed: the
+# revision hashed the freed node and crashed in about three runs of ten.
+# Thirty runs, each to step 7 with the revision of step 3; a build with the
+# bug passes all thirty with a probability below 1e-4.
+set(_tau_revision_after_gc "run 8 steps always (u[t] = i1[t] && o1[t] = i2[t]).\\nF.\\nF.\\nalways o1[t] = 1.\\nF.\\nF.\\nT.\\nalways o1[t] = i2[t]\\x27.\\nF.\\nF.\\nF.\\nalways o1[t] = 1.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+add_raw_repl_test(interpreter_paths-revisions_after_gc_thirty_runs
+	"n=0; for k in $(seq 30); do out=$(printf '${_tau_revision_after_gc}' | ${TAU_RUN} -X 2>&1); rc=$?; if [ $rc -eq 0 ] && grep -qF \"|| always o1[t]:tau = i2[t]:tau')\" <<< \"$out\" && grep -qF 'o1[7] := T' <<< \"$out\"; then n=$((n+1)); else echo \"run $k: exit $rc\"; fi; done; echo \"runs to step 7: $n of 30\""
+	"runs to step 7: 30 of 30")
 
 # The rule of the README's pointwise revision: an update is typed by itself,
 # so a stream it names without a type is tau. On a run that types o1 as sbf,
@@ -186,8 +200,7 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_new_qlt_stream
 # u[t] = i1[t] holds for every value of i1, a temporal formula included: the
 # step outputs it and the run goes on. The update sometimes (always o2 = 1)
 # contradicts o2[t] = 0 and replaces it, as a pointwise revision does; only
-# the data game plays it, from step 2 on. The update is printed as written
-# (o2 = 1) or in normal form (o2' = 0).
+# the data game plays it, from step 2 on.
 add_multiline_repl_test(interpreter_paths-temporal_update_value_keeps_run
 	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau(' = 0| = 1).*o2\\[2\\] := T.*o2\\[3\\] := T"
 	STDIN "run 4 steps G(u[t] = i1[t] && o2[t] = 0).\\nF.\\nsometimes (always o2[t]:tau = 1).\\nF.\\nF.\\nq\\nq\\n"

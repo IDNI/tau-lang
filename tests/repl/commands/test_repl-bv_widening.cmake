@@ -171,3 +171,74 @@ add_repl_test(bv_widening-recurrence_values_past_the_cap_are_an_error
 	"g[0](x:bv[40000],y:bv[40000]) := x * y. g[n](x:bv[40000],y:bv[40000]) := g[n-1](x, y) * {1}:bv[40000] + x * y + y * x. normalize g(a:bv[40000], b:bv[40000]) fallback {7}:bv[40000]"
 	"could not be normalized" FAIL_REGEX "%[0-9]+: " TIMEOUT 60
 	FLAGS --bv-widening true REQUIRES bv)
+
+# An operator over constants alone is computed at the width the widening gave
+# it, also where the elimination of x made it: x + x is 2 under x = 1 and 18
+# under x = 9, and the complement of x * x is taken at 4 bits.
+add_repl_test(bv_widening-constant_sum_made_by_the_elimination
+	"n ex x:bv[4] (x = {1}:bv[4] && x + x < {6}:bv[4])" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-constant_sum_past_the_declared_width
+	"n ex x:bv[4] (x = {9}:bv[4] && x + x < {6}:bv[4])" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_product
+	"n ex x:bv[4] (x = {1}:bv[4] && (x * x)' = z:bv[4])"
+	"%1: z(:bv\\[4\\])? = \\{ 14 \\}:bv\\[4\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# A difference below 0 has no value in its type and stays written; the closed
+# comparison around it is decided.
+add_repl_test(bv_widening-constant_difference_below_zero
+	"qelim ex x:bv[4] (x = {9}:bv[4] && x - {10}:bv[4] < {3}:bv[4])"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+
+# The arithmetic of a result keeps its text, so that a second reading widens it
+# to the same widths: `x + { 56 }` is x - 200 modulo 2^8 alone, and a doubled
+# x is no shift. The second entry repeats the first.
+add_repl_test(bv_widening-difference_of_a_result_keeps_its_text
+	"n x:bv[8] - {200}:bv[8] < z:bv[8]. n %1"
+	"%1: x(:bv\\[8\\])? *- *\\{ 200 \\}:bv\\[8\\] < z(:bv\\[8\\])?[\r\n].*%1: x(:bv\\[8\\])? *- *\\{ 200 \\}:bv\\[8\\] < z(:bv\\[8\\])?[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-sum_of_a_result_reads_back
+	"n x:bv[8] + x = y:bv[8] + z:bv[8]. sat %1 && x = {200}:bv[8] && y = {200}:bv[8] && z = {200}:bv[8]"
+	"%2: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-sum_of_a_result_is_not_modular
+	"n x:bv[8] + x = y:bv[8] + z:bv[8]. sat %1 && x = {200}:bv[8] && y = {144}:bv[8] && z = {0}:bv[8]"
+	"%2: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+
+# `0 >> a` leaves a zero without a type in the body of a definition; the sum
+# beside it is kept and says nothing about a width.
+add_repl_test(bv_widening-zero_without_a_type_in_a_definition
+	"f(a:bv[3]) := 0 + (0 >> a:bv[3]). sat f({1}:bv[3]) = y"
+	"%1: T[\r\n]" FAIL_REGEX "bitwidth" FLAGS --bv-widening REQUIRES bv)
+
+# The complement of a constant is taken at the width the widening gives its
+# comparison: beside a sum of 4 bits 4' is 11, not the 3 of 3 bits. A bare term
+# has the width of its type.
+add_repl_test(bv_widening-complement_of_a_constant_in_a_sum
+	"n ({3}:bv[3] + ({4}:bv[3])') <= {6}:bv[3]" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_beside_a_variable
+	"n ({3}:bv[3] + ({4}:bv[3])') <= u:bv[3]"
+	"%1: \\(bv\\[4\\]\\) u(:bv\\[3\\])? !< \\{ 14 \\}:bv\\[4\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_beside_a_stream
+	"sat always o1[t]:bv[3] + ({4}:bv[3])' <= {7}:bv[3]" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_bare_constant
+	"n ({5}:bv[3])'" "%1: \\{ 2 \\}:bv\\[3\\][\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# The argument of a call gets its width from the comparisons of the definition:
+# 4' + 1 is 12 there, so p(4') is false, and a call without a definition keeps
+# the complement as written.
+add_repl_test(bv_widening-complement_in_the_argument_of_a_call
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. n p({4}:bv[3]') && y:bv[3] = 1"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_in_the_argument_of_an_eliminated_call
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. qelim ex x:bv[3] p(x') && x = {4}"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-calls_apart_by_the_width_of_a_complement
+	"p(x:bv[3]) := x + {1}:bv[3] <= {4}:bv[3]. qelim ex x:bv[3] (x * x < {2}:bv[3] && p({3}:bv[3]) && !p({4}:bv[3]'))"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_in_the_argument_of_an_undefined_call
+	"n q({4}:bv[3]') && y:bv[3] = 1" "q\\(\\{ 4 \\}:bv\\[3\\]'\\)"
+	FLAGS --bv-widening REQUIRES bv)

@@ -2,7 +2,11 @@
 
 // hooks_bf.tmpl.h - BF hooks: helpers, primitives, term ops, CTE.
 // Definitions of the `get_hook` members declared in hooks.h that rewrite
-// terms (`bf` nodes) and fold constants.
+// terms (`bf` nodes) and fold `0`, `1` and a syntactically zero or one
+// constant.
+
+#ifndef __IDNI__TAU__HOOKS_BF_TMPL_H__
+#define __IDNI__TAU__HOOKS_BF_TMPL_H__
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "hooks"
@@ -77,20 +81,6 @@ bool exceeds_type(const tree<node_t>& x) {
 
 } // namespace hooks_detail
 
-// Return a bare wff(wff_t) / wff(wff_f) node with the given right
-// sibling.  Unlike tau::_T()/tau::_F(), these have nonterminal wff(15)
-// so the rewriter and hook assertions accept them.
-template <NodeType node>
-static tref bare_wff_T(tref r) {
-	using tau = tree<node>;
-	return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
-}
-template <NodeType node>
-static tref bare_wff_F(tref r) {
-	using tau = tree<node>;
-	return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
-}
-
 #ifdef HOOK_LOGGING_ENABLED
 // Trace-logs the node a hook built (null when it built none).
 template <NodeType node>
@@ -111,9 +101,6 @@ tref get_hook<node>::operator()(const node& v, const tref* ch, size_t len,
 	else if (v.nt == tau::shift)       ret = shift(v, ch, len, r);
 	else return tau::get_raw(v, ch, len, r);
 
-	// Note: hash-wrapped T/F nodes (_T()/_F()) may have
-	// non-standard nonterminals (e.g. 450 instead of wff=15).
-	// These are semantically correct singleton constants.
 	HOOK_LOGGING(hook_result<node>(ret);)
 	return ret;
 }
@@ -166,6 +153,24 @@ const tree<node>& get_hook<node>::arg3_fm(const tref* ch) {
 }
 
 template <NodeType node>
+tref get_hook<node>::grandchild(const tree<node>& t, size_t a, size_t b) {
+	for (tref c : t.children()) {
+		if (!tau::get(c).is(a)) continue;
+		for (tref g : tau::get(c).children())
+			if (tau::get(g).is(b)) return g;
+		return nullptr;
+	}
+	return nullptr;
+}
+
+template <NodeType node>
+bool get_hook<node>::operand_types_clash(const tref* ch) {
+	const size_t type_l = arg1(ch).get_ba_type();
+	const size_t type_r = arg2(ch).get_ba_type();
+	return type_l != type_r && type_l > 0 && type_r > 0;
+}
+
+template <NodeType node>
 const tree<node>& get_hook<node>::logic_operator(const tref* ch) {
 	return tau::get(ch[0]);
 }
@@ -200,51 +205,22 @@ tref get_hook<node>::_1_typed(size_t ba_type, tref r) {
 }
 
 // The constant `nt` typed by the arguments: their common type, or the one
-// typed side when the other is untyped (0). Two distinct concrete types keep
-// the raw node.
+// typed side when the other is untyped (0). The callers' operand_types_clash
+// guard leaves no other case.
 template <NodeType node>
-tref get_hook<node>::_cte(typename node::type nt, const node& v,
-	const tref* ch, size_t len, tref r)
-{
-	HOOK_LOGGING(log("_cte", v, ch, len, r);)
-	size_t type_l = arg1(ch).get_ba_type(), type_r = arg2(ch).get_ba_type();
-	if (type_l == type_r)                return _cte_typed(nt, type_l, r);
-	if (type_l >  0      && type_r == 0) return _cte_typed(nt, type_l, r);
-	if (type_l == 0      && type_r >  0) return _cte_typed(nt, type_r, r);
-	return tau::get_raw(v, ch, len, r);
+tref get_hook<node>::_cte(typename node::type nt, const tref* ch, tref r) {
+	const size_t type_l = arg1(ch).get_ba_type();
+	return _cte_typed(nt, type_l > 0 ? type_l : arg2(ch).get_ba_type(), r);
 }
 
 template <NodeType node>
-tref get_hook<node>::_0(const node& v, const tref* ch, size_t len, tref r) {
-	return _cte(tau::bf_f, v, ch, len, r);
+tref get_hook<node>::_0(const tref* ch, tref r) {
+	return _cte(tau::bf_f, ch, r);
 }
 
 template <NodeType node>
-tref get_hook<node>::_1(const node& v, const tref* ch, size_t len, tref r) {
-	return _cte(tau::bf_t, v, ch, len, r);
-}
-
-// @p truth, unless both sides carry distinct concrete BA types: then the
-// raw node.
-template <NodeType node>
-tref get_hook<node>::_truth(tref truth, const node& v, const tref* ch,
-	size_t len, tref r)
-{
-	HOOK_LOGGING(log("_truth", v, ch, len, r);)
-	auto type_l = arg1(ch).get_ba_type(), type_r = arg2(ch).get_ba_type();
-	if (!(type_l != type_r && type_l > 0 && type_r > 0))
-		return tau::get(truth, r);
-	return tau::get_raw(v, ch, len, r);
-}
-
-template <NodeType node>
-tref get_hook<node>::_F(const node& v, const tref* ch, size_t len, tref r) {
-	return _truth(tau::_F(), v, ch, len, r);
-}
-
-template <NodeType node>
-tref get_hook<node>::_T(const node& v, const tref* ch, size_t len, tref r) {
-	return _truth(tau::_T(), v, ch, len, r);
+tref get_hook<node>::_1(const tref* ch, tref r) {
+	return _cte(tau::bf_t, ch, r);
 }
 
 template <NodeType node>
@@ -272,6 +248,11 @@ tref get_hook<node>::term(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 	HOOK_LOGGING(log("term_or", v, ch, len, r);)
+	// Two concrete types are a type error: no rule drops either operand.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X | Y of two types := X | Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	DBG(assert(len == 1));
 
 
@@ -279,20 +260,20 @@ tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 	// if (unbound_subexpressions(ch)) return tau::get_raw(v, ch, len, r);
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1 | 1 := 1.");)
-		return _1(v, ch, len, r); }
+		return _1(ch, r); }
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0 | 0 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_02, "1 | 0 := 1.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("1 | 0 := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_03, "0 | 1 := 1.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("0 | 1 := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	// Under widening the typed 1 bounds X only when X fits its type.
 	//RULE(BF_SIMPLIFY_ONE_0, "1 | $X := 1.")
@@ -324,31 +305,23 @@ tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 		HOOK_LOGGING(applied("$X | $X := $X.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
-	//RULE(BF_CALLBACK_OR, "{ $X } | { $Y } := bf_or_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } | { $Y } := bf_or_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a | b; });
-	}
 	// Under widening the complement and the top are of a width not known
 	// yet.
 	//RULE(BF_SIMPLIFY_SELF_3, "$X | $X' := 1.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg1_fm(ch)
+	if (const tref negated = grandchild(arg2_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg1_fm(ch)
 			&& !hooks_detail::width_folds_wait<node>(v.ba_type))
 	{
 		HOOK_LOGGING(applied("$X | $X' := 1.");)
-		return _1_typed(negated.value_tree().get_ba_type(), r);
+		return _1_typed(tau::get(negated).get_ba_type(), r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_5, "$X' | $X := 1.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg2_fm(ch)
+	if (const tref negated = grandchild(arg1_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg2_fm(ch)
 			&& !hooks_detail::width_folds_wait<node>(v.ba_type))
 	{
 		HOOK_LOGGING(applied("$X' | $X := 1.");)
-		return _1_typed(negated.value_tree().get_ba_type(), r);
+		return _1_typed(tau::get(negated).get_ba_type(), r);
 	}
 	return tau::get_raw(v, ch, len, r);
 }
@@ -357,6 +330,11 @@ template <NodeType node>
 tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_and", v, ch, len, r);)
+	// Two concrete types are a type error: no rule drops either operand.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X & Y of two types := X & Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	DBG(assert(len == 1));
 
 
@@ -365,22 +343,22 @@ tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 	//RULE(BF_SIMPLIFY_ONE_00, "1 & 1 := 1.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1 & 1 := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_01, "0 & 0 := 0.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0 & 0 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_02, "1 & 0 := 0.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("1 & 0 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_03, "0 & 1 := 0.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("0 & 1 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	// Under widening the typed 1 bounds X, and X can be dropped, only when
 	// X fits its type.
@@ -417,29 +395,21 @@ tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 		HOOK_LOGGING(applied("$X & $X := $X.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
-	//RULE(BF_CALLBACK_AND, "{ $X } & { $Y } := bf_and_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } & { $Y } := bf_and_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a & b; });
-	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X & $X' := 0.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg1_fm(ch)
+	if (const tref negated = grandchild(arg2_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg1_fm(ch)
 			&& !hooks_detail::exceeds_type<node>(arg1_fm(ch)))
 	{
 		HOOK_LOGGING(applied("$X & $X' := 0.");)
-		return _0_typed(negated.value_tree().get_ba_type(), r);
+		return _0_typed(tau::get(negated).get_ba_type(), r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_4, "$X' & $X := 0.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg2_fm(ch)
+	if (const tref negated = grandchild(arg1_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg2_fm(ch)
 			&& !hooks_detail::exceeds_type<node>(arg2_fm(ch)))
 	{
 		HOOK_LOGGING(applied("$X' & $X := 0.");)
-		return _0_typed(negated.value_tree().get_ba_type(), r);
+		return _0_typed(tau::get(negated).get_ba_type(), r);
 	}
 	return tau::get_raw(v, ch, len, r);
 }
@@ -452,39 +422,30 @@ tref get_hook<node>::term_neg(const node& v, const tref* ch, size_t len, tref r)
 	// Under widening a complement is taken at a width not known yet.
 	const bool width_waits = hooks_detail::width_folds_wait<node>(v.ba_type);
 	//RULE(BF_SIMPLIFY_ONE_4, "1' := 0.")
-	if (auto neg_one = logic_operator(ch)() | tau::bf | tau::bf_t;
+	if (const tref neg_one = grandchild(logic_operator(ch),
+		tau::bf, tau::bf_t);
 		neg_one && logic_operator(ch).is(tau::bf_neg) && !width_waits)
 	{
 		HOOK_LOGGING(applied("1' := 0.");)
-		size_t type = neg_one.value_tree().get_ba_type();
+		size_t type = tau::get(neg_one).get_ba_type();
 		return _0_typed(type, r);
 	}
 	//RULE(BF_SIMPLIFY_ZERO_4, "0' := 1.")
-	if (auto neg_zero = logic_operator(ch)() | tau::bf | tau::bf_f;
+	if (const tref neg_zero = grandchild(logic_operator(ch),
+		tau::bf, tau::bf_f);
 		neg_zero && logic_operator(ch).is(tau::bf_neg) && !width_waits)
 	{
 		HOOK_LOGGING(applied("0' := 1.");)
-		size_t type = neg_zero.value_tree().get_ba_type();
+		size_t type = tau::get(neg_zero).get_ba_type();
 		return _1_typed(type, r);
 	}
 	//RULE(BF_ELIM_DOUBLE_NEGATION_0, "$X'' :=  $X.")
-	if (auto double_neg = logic_operator(ch)() | tau::bf | tau::bf_neg;
+	if (const tref double_neg = grandchild(logic_operator(ch),
+		tau::bf, tau::bf_neg);
 		double_neg && logic_operator(ch).is(tau::bf_neg))
 	{
 		HOOK_LOGGING(applied("$X'' :=  $X.");)
-		return tau::get(double_neg.value_tree().first(), r);
-	}
-	//RULE "{c}' := ~c": constant negation folds like or/and/xor
-	// do, so the `{c} = 1 ::= T or F` wff rules see a folded constant.
-	//
-	// A tau-type constant, or a set of programs, is exempt: cte_neg
-	// normalizes through the wrapped spec's full solve pass, while a
-	// `{...}:tau` constant holds what was written. tau_ba::operator~ keeps
-	// a negated tau_ba canonical on its own.
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& !is_spec_type<node>(arg1(ch).get_ba_type()) && !width_waits) {
-		HOOK_LOGGING(applied("{ $X }' := bf_neg_cb $X.");)
-		return cte_neg(v, ch, len, r);
+		return tau::get(tau::get(double_neg).first(), r);
 	}
 	return tau::get_raw(v, ch, len, r);
 }
@@ -493,6 +454,11 @@ template <NodeType node>
 tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_xor", v, ch, len, r);)
+	// Two concrete types are a type error: no rule drops either operand.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X ^ Y of two types := X ^ Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	DBG(assert(len == 1));
 
 
@@ -501,22 +467,22 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 	//RULE(BF_SIMPLIFY_ONE_00, "1 ^ 1 := 0.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1 ^ 1 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_01, "0 ^ 0 := 0.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0 ^ 0 := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_02, "1 ^ 0 := 1.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("1 ^ 0 := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_ONE_03, "0 ^ 1 := 1.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("0 ^ 1 := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	// Under widening the complement and the top are of a width not known
 	// yet, and X can be dropped only when it fits its type.
@@ -546,29 +512,23 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 		&& !hooks_detail::exceeds_type<node>(arg1_fm(ch)))
 	{
 		HOOK_LOGGING(applied("$X ^ $X := 0.");)
-		return _0(v, ch, len, r);
+		return _0(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X ^ $X' := 1.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg1_fm(ch) && !width_waits)
+	if (const tref negated = grandchild(arg2_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg1_fm(ch)
+			&& !width_waits)
 	{
 		HOOK_LOGGING(applied("$X ^ $X' := 1.");)
-		return _1(v, ch, len, r);
+		return _1(ch, r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X' ^ $X := 1.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
-			negated && negated.value_tree() == arg2_fm(ch) && !width_waits)
+	if (const tref negated = grandchild(arg1_fm(ch), tau::bf_neg, tau::bf);
+			negated && tau::get(negated) == arg2_fm(ch)
+			&& !width_waits)
 	{
 		HOOK_LOGGING(applied("$X' ^ $X := 1.");)
-		return _1(v, ch, len, r);
-	}
-	//RULE(BF_CALLBACK_XOR, "{ $X } ^ { $Y } := bf_xor_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } ^ { $Y } := bf_xor_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a ^ b; });
+		return _1(ch, r);
 	}
 	return tau::get_raw(v, ch, len, r);
 }
@@ -633,67 +593,6 @@ tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	return tau::get_raw(v, ch, len, right);
 }
 
-// Fold the constant @p c, built from the operand constants, to one
-// normalized constant of type @p type; for a non-aba omega-categorical type
-// (qlt) the raw node is kept instead.
-template <NodeType node>
-tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
-	tref right, const typename node::constant& c, size_t type)
-{
-	// A BA whose operations can intern non-canonically (e.g. bv: ~l builds a
-	// symbolic bvnot Term that would intern separately from the equal VALUE,
-	// {5}' vs {250}) needs normalizing right here: this hook folds at raw
-	// construction time, before any caller that only parses a bf (never
-	// running the normalizer's normalize_ba pass) would see it
-	// canonicalized. node::ba::normalize is the same pack-generic,
-	// BA-naming-free dispatcher normalize_ba() itself uses, so core still
-	// names no BA. A constant that does not normalize is folded as it is;
-	// the report waits for the next boundary.
-	auto nr = node::ba::normalize(c);
-	if (!nr.has_value()) note_pending_failure(std::move(nr));
-	auto n = nr.has_value() ? nr.value() : c;
-	// The points of an order that is no Boolean algebra (qlt) are never
-	// folded into a set: the operation stays a term, which the type check
-	// refuses where it is written and elimination reads where it is built.
-	if (pack_type_is_non_aba_omcat<node>(type))
-		return tau::get_raw(v, ch, len, right);
-	return build_bf_ba_constant<node>(n, type, right);
-}
-
-// Fold `{l} op {r}` to one constant of the typed side's type; same contract
-// as `cte_fold`.
-template <NodeType node>
-template <typename Op>
-tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
-	tref right, Op op)
-{
-	HOOK_LOGGING(log("cte_binary", v, ch, len, right);)
-	auto type_l = arg1(ch).get_ba_type();
-	auto type_r = arg2(ch).get_ba_type();
-	// A formula and a set of programs are not folded: type inference
-	// reports the mix on the raw node.
-	if (type_l && type_r && type_l != type_r
-		&& (is_program_set_type<node>(type_l)
-			|| is_program_set_type<node>(type_r)))
-		return tau::get_raw(v, ch, len, right);
-	auto type = type_l ? type_l : type_r;
-	// a point type (qlt) has no Boolean operation: nothing is computed
-	if (pack_type_is_non_aba_omcat<node>(type))
-		return tau::get_raw(v, ch, len, right);
-	return cte_fold(v, ch, len, right, op(*arg1(ch).get_ba_constant_shared(),
-		*arg2(ch).get_ba_constant_shared()), type);
-}
-
-// Fold `{l}'` to one constant of l's type; same contract as `cte_fold`.
-template <NodeType node>
-tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
-	tref right)
-{
-	HOOK_LOGGING(log("cte_neg", v, ch, len, right);)
-	if (pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
-		return tau::get_raw(v, ch, len, right);
-	return cte_fold(v, ch, len, right, ~*arg1(ch).get_ba_constant_shared(),
-		arg1(ch).get_ba_type());
-}
-
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HOOKS_BF_TMPL_H__

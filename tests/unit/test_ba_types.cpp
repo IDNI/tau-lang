@@ -53,3 +53,18 @@ TEST_SUITE("unify") {
 		CHECK(nomatch(bool_id(), bv8_id()));
 	}
 }
+
+// A text without an annotation has the default type of the pack, bool here,
+// and the printer leaves out that type alone.
+TEST_SUITE("default type") {
+
+	TEST_CASE("a binder prints any type but the default one") {
+		tref b = parse_wff_or_fail("ex x x = 0");
+		CHECK( find_ba_type<node_t>(b) == bool_type_id<node_t>() );
+		CHECK( is_default_type<node_t>(find_ba_type<node_t>(b)) );
+		CHECK( tau::get(b).to_str() == "ex b1 b1 = 0" );
+		tref v = parse_wff_or_fail("ex x x:bv[8] = 0");
+		CHECK( !is_default_type<node_t>(find_ba_type<node_t>(v)) );
+		CHECK( tau::get(v).to_str() == "ex b1:bv[8] b1 = 0" );
+	}
+}

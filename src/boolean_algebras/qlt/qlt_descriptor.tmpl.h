@@ -293,6 +293,28 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
+	 * @brief Whether @p t denotes one point whatever its variables: a
+	 * variable, or a constant, which is one rational or one named point.
+	 * The typed 0 and 1 are the order's ends, which dense_order_compare
+	 * refuses; a compound term is no point.
+	 */
+	static bool term_is_domain_element(size_t ba_type, tref t) {
+		const auto& x = tau::get(t);
+		const auto& v = x.is(tau::bf) && x.has_child() ? x[0] : x;
+		return v.is(tau::variable)
+			|| dense_order_compare(ba_type, t, t) == 0;
+	}
+
+	/**
+	 * @brief Whether `<` is total between @p a and @p b: it is on the
+	 * points.
+	 */
+	static bool order_is_total(size_t ba_type, tref a, tref b) {
+		return term_is_domain_element(ba_type, a)
+			&& term_is_domain_element(ba_type, b);
+	}
+
+	/**
 	 * @brief The point qlt_pick_point gives strictly between @p lo and
 	 * @p hi (either may be missing): the same pick as the order solver's.
 	 * @param ba_type Type id the returned constant carries.

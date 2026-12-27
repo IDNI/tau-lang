@@ -94,6 +94,10 @@ The skeleton derives from `ba_descriptor_named`
 `true`. It holds no optional capability, so it never makes one appear; a BA
 whose type carries a parameter, as `bv[8]` does, writes those members itself.
 
+`my_ba` is finite, so its descriptor holds the finite row: `modular_width`,
+`modular_bits` and `modular_constant`. For an atomless algebra or an
+ω-categorical theory drop the three and set `atomless` or `non_aba_omcat`.
+
 Capabilities beyond that surface are optional and probed by named concept,
 never by BA name. The two most common: `can_host_bool` if one of your types can
 hold a plain 0 or 1 (add `bool_carrier_type()` when that is not your

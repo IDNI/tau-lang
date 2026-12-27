@@ -77,12 +77,18 @@ TEST_SUITE("bv comparison hooks: constant folding") {
 		CHECK(parse_bf_or_fail("{15}:bv[4]") == parse_bf_or_fail("1:bv[4]"));
 	}
 
-	// The comparison hooks fold only two constants, but a comparison with the
-	// top or the bottom element is an equation of the other operand, which
-	// the core order rules decide: 255 > 254 and 254 < 255.
-	TEST_CASE("top/bottom element operands are decided by the order rules") {
+	// A top- or bottom-element operand is the greatest or the least value of
+	// the other operand's width, so the comparison folds as the arithmetic
+	// hooks (term_add etc.) fold such an operand.
+	TEST_CASE("top/bottom element operands are folded by comparisons") {
 		CHECK(wff("1:bv[8] > {254}:bv[8]") == wff("T"));
 		CHECK(wff("{254}:bv[8] < 1:bv[8]") == wff("T"));
+		// The hook leaves `{254}' = 0`, which the merge of constants decides.
+		CHECK(fuse_constants<node_t>(wff("{254}:bv[8] >= 1:bv[8]"))
+			== wff("F"));
+		CHECK(wff("0:bv[8] < {1}:bv[8]") == wff("T"));
+		CHECK(wff("{1}:bv[8] > 0:bv[8]") == wff("T"));
+		CHECK(wff("{1}:bv[8] !> 0:bv[8]") == wff("F"));
 		CHECK(wff("1:bv[8] > {255}:bv[8]") == wff("F"));
 		CHECK(wff("0:bv[8] < {3}:bv[8]") == wff("T"));
 		CHECK(wff("{3}:bv[8] <= 0:bv[8]") == wff("F"));
@@ -133,6 +139,39 @@ TEST_SUITE("bv comparison hooks: constant folding") {
 	TEST_CASE("a variable operand is not folded") {
 		CHECK(wff("x:bv[8] < {20}:bv[8]") != wff("T"));
 		CHECK(wff("x:bv[8] < {20}:bv[8]") != wff("F"));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Boolean operators over two constants
+// ---------------------------------------------------------------------------
+
+// The construction hooks keep a Boolean operator on two constants spelled.
+// The zero/one tests, the comparison folds and the anti-prenex conversion
+// read a bv constant only as a bit-vector value, so a merge must yield one.
+TEST_SUITE("bv Boolean constant merges") {
+
+	TEST_CASE("or, and and xor stay spelled when built") {
+		CHECK(tau::get(parse_bf_or_fail("{2}:bv[8] | {4}:bv[8]")).child_is(tau::bf_or));
+		CHECK(tau::get(parse_bf_or_fail("{2}:bv[8] & {6}:bv[8]")).child_is(tau::bf_and));
+		CHECK(tau::get(parse_bf_or_fail("{1}:bv[8] ^ {2}:bv[8]")).child_is(tau::bf_xor));
+	}
+
+	TEST_CASE("or, and and xor fuse to the value") {
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("{2}:bv[8] | {4}:bv[8]")) == parse_bf_or_fail("{6}:bv[8]"));
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("{2}:bv[8] & {6}:bv[8]")) == parse_bf_or_fail("{2}:bv[8]"));
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("{1}:bv[8] ^ {2}:bv[8]")) == parse_bf_or_fail("{3}:bv[8]"));
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("({1}:bv[8] | {2}:bv[8]) & {6}:bv[8]")) == parse_bf_or_fail("{2}:bv[8]"));
+	}
+
+	TEST_CASE("a merge to the bottom or top element is that element") {
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("{2}:bv[8] & {4}:bv[8]")) == parse_bf_or_fail("0:bv[8]"));
+		CHECK(fuse_constants<node_t>(parse_bf_or_fail("{1}:bv[2] | {2}:bv[2]")) == parse_bf_or_fail("1:bv[2]"));
+	}
+
+	TEST_CASE("a comparison over a merge folds once fused") {
+		CHECK(fuse_constants<node_t>(wff("({2}:bv[8] | {4}:bv[8]) < {7}:bv[8]")) == wff("T"));
+		CHECK(fuse_constants<node_t>(wff("({2}:bv[8] | {4}:bv[8]) > {7}:bv[8]")) == wff("F"));
 	}
 }
 
@@ -533,6 +572,17 @@ TEST_SUITE("bv widening: fit-gated constant folding") {
 		CHECK(tau::get(wraps).find_top(is<node_t, tau::bf_add>) != nullptr);
 	}
 
+	// The body of a definition holds such a zero, as `0 >> a` leaves it for
+	// a parameter a whose type the node does not hold.
+	TEST_CASE("add: a zero without a type is kept and is no failure") {
+		bv_widening_scope widen;
+		(void)take_pending_report();
+		tref src = tau::build_bf_add(tau::_0(bv_type_id<node_t>(8)),
+			tau::_0(untyped_type_id<node_t>()));
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_add>) != nullptr);
+		CHECK(!take_pending_report().has_error());
+	}
+
 	TEST_CASE("add: in the pass a fit folds and a wrap is declined") {
 		bv_widening_scope widen;
 		bv_widening_pass_scope pass;
@@ -675,8 +725,9 @@ TEST_SUITE("bv widening: folds that depend on the width") {
 		bv_widening_scope widen;
 		tref src = parse_bf_or_fail("{3}:bv[8]'");
 		CHECK(tau::get(src).find_top(is<node_t, tau::bf_neg>) != nullptr);
+		CHECK(fuse_constants<node_t>(src) == src);
 		bv_widening_pass_scope pass;
-		CHECK(parse_bf_or_fail("{3}:bv[8]'") == parse_bf_or_fail("{252}:bv[8]"));
+		CHECK(fuse_constants<node_t>(src) == parse_bf_or_fail("{252}:bv[8]"));
 	}
 
 	TEST_CASE("1 | X and X & 1 fold only when X fits its type") {

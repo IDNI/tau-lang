@@ -16,6 +16,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "boolean_algebras/ba_descriptor.h"
@@ -67,6 +68,21 @@ constexpr bool pack_has_arithmetic_theory_impl(std::index_sequence<Is...>) {
 template <typename Node>
 inline constexpr bool pack_has_arithmetic_theory_v =
 	pack_has_arithmetic_theory_impl<Node>(
+		std::make_index_sequence<
+			std::tuple_size_v<typename Node::bas_tuple>>{});
+
+/** @internal @brief Fold of @ref ba_has_ground_decision over a pack. */
+template <typename Node, std::size_t... Is>
+constexpr bool pack_has_ground_decision_impl(std::index_sequence<Is...>) {
+	using pack = typename Node::bas_tuple;
+	return (ba_has_ground_decision<Node, std::tuple_element_t<Is, pack>>
+		|| ...);
+}
+
+/** @brief `true` when any BA of @p Node's pack declares a ground decision. */
+template <typename Node>
+inline constexpr bool pack_has_ground_decision_v =
+	pack_has_ground_decision_impl<Node>(
 		std::make_index_sequence<
 			std::tuple_size_v<typename Node::bas_tuple>>{});
 
@@ -901,11 +917,13 @@ std::optional<tref> pack_next_value(size_t ba_type, tref c) {
 }
 
 /**
- * @brief The width n when the values of @p ba_type are the integers
- * 0 .. 2^n - 1 under unsigned modular semantics, from the BA that owns it.
+ * @brief The width n when @p ba_type is a finite Boolean algebra of n atoms,
+ * its values the integers 0 .. 2^n - 1 (see ba_has_modular_bits), from the BA
+ * that owns it.
  *
  * 0 when no BA owns the type, its owner does not declare the capability, or
- * the owner answers that the type is not read that way right now.
+ * the owner answers that the type is not read that way. The answer does not
+ * depend on widening; its arithmetic, if any, is that of ba_arith_ops_v.
  */
 template <typename Node>
 size_t pack_modular_width(size_t ba_type) {
@@ -952,12 +970,21 @@ bool pack_type_decides_closed_across_types(size_t ba_type) {
  * undecided or when the owner does not decide closed formulas. The owner's
  * error (a refusal, a translation error) is the result's error: the caller
  * reports it as the cause, never as an undecided answer.
+ * @param decision `linear` poses the owner's decide_closed_linear where it
+ * declares one (see ba_has_closed_linear_decision), else its decide_closed.
  */
 template <typename Node>
-result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form) {
+result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form,
+	closed_decision decision = closed_decision::plain)
+{
 	using answer_t = result<std::optional<bool>>;
 	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<answer_t> {
+			if constexpr (ba_has_closed_linear_decision<Node, BA>) {
+				if (decision == closed_decision::linear)
+					return ba_descriptor<BA, Node>::decide_closed_linear(
+						form);
+			}
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);
 			return std::nullopt;
@@ -983,17 +1010,34 @@ std::optional<bool> pack_decide_ground(size_t ba_type, tref form) {
 }
 
 /**
- * @brief The integer the constant @p c of @p ba_type holds, when the type is
- * read with modular semantics (see pack_modular_width); nullopt otherwise.
+ * @brief The value of the constant @p c of @p ba_type as its n binary digits,
+ * most significant first, when the type has a modular width (see
+ * pack_modular_width); nullopt otherwise.
  */
 template <typename Node>
-std::optional<uint64_t> pack_modular_value(size_t ba_type, tref c) {
+std::optional<std::string> pack_modular_bits(size_t ba_type, tref c) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<uint64_t> {
+		-> std::optional<std::string> {
 			if constexpr (ba_has_modular_bits<Node, BA>)
-				return ba_descriptor<BA, Node>::modular_value(ba_type, c);
+				return ba_descriptor<BA, Node>::modular_bits(ba_type, c);
 			return std::nullopt;
 		});
+}
+
+/**
+ * @brief The constant of @p ba_type whose n binary digits, most significant
+ * first, are @p bits; nullptr when the type has no modular width or @p bits
+ * are not n binary digits.
+ */
+template <typename Node>
+tref pack_modular_constant(size_t ba_type, std::string_view bits) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_modular_bits<Node, BA>)
+				return ba_descriptor<BA, Node>::modular_constant(
+					ba_type, bits);
+			return std::nullopt;
+		}).value_or(nullptr);
 }
 
 /**
@@ -1110,6 +1154,90 @@ tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
 		}).value_or(nullptr);
 }
 
+
+/**
+ * @brief The order of the constants @p a and @p b of @p ba_type: -1, 0 or 1
+ * (the ORDER COMPARISON of anti_prenex.md §1).
+ *
+ * On a finite type with arith_ops, or of width 1, the unsigned order of
+ * their binary digits (see pack_modular_bits), at any width; nullopt when
+ * either has none. Else, on a dense-order type, the owner's
+ * dense_order_compare. Else nullopt: no BA orders the type. A finite type
+ * of width 2 or more without arith_ops is not compared, since its order is
+ * that of its lattice, under which two constants may be incomparable.
+ */
+template <typename Node>
+std::optional<int> pack_order_compare(size_t ba_type, tref a, tref b) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<int> {
+			using descriptor = ba_descriptor<BA, Node>;
+			if constexpr (ba_has_modular_bits<Node, BA>) {
+				if (ba_arith_ops_v<Node, BA>
+					|| descriptor::modular_width(ba_type) == 1)
+				{
+					const auto x = descriptor::modular_bits(ba_type, a);
+					if (!x) return std::nullopt;
+					const auto y = descriptor::modular_bits(ba_type, b);
+					if (!y) return std::nullopt;
+					// Equally many digits, most significant first.
+					const int c = x->compare(*y);
+					return (c > 0) - (c < 0);
+				}
+			}
+			if constexpr (ba_has_dense_order<Node, BA>)
+				return descriptor::dense_order_compare(ba_type, a, b);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief `true` when @p ba_type is a finite Boolean algebra whose constants
+ * its owner reads bit by bit (see ba_has_modular_bits).
+ */
+template <typename Node>
+bool pack_type_is_finite(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_has_modular_bits<Node, BA>;
+		}).value_or(false);
+}
+
+/**
+ * @brief `true` when the term @p t denotes a value of @p ba_type's variables
+ * for every assignment of its free variables, so that `x = t` has a witness
+ * (see ba_has_term_is_domain_element).
+ *
+ * `true` when the owner does not declare the capability or no BA owns the
+ * type: every term of a Boolean algebra denotes one of its elements.
+ */
+template <typename Node>
+bool pack_term_is_domain_element(size_t ba_type, tref t) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_term_is_domain_element<Node, BA>)
+				return ba_descriptor<BA, Node>
+					::term_is_domain_element(ba_type, t);
+			return std::nullopt;
+		}).value_or(true);
+}
+
+/**
+ * @brief `true` when the `<` of @p ba_type is a total order between the
+ * terms @p a and @p b (see ba_has_order_is_total).
+ *
+ * `false` when the owner does not declare the capability or no BA owns the
+ * type: a Boolean algebra's order is a lattice order.
+ */
+template <typename Node>
+bool pack_order_is_total(size_t ba_type, tref a, tref b) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_order_is_total<Node, BA>)
+				return ba_descriptor<BA, Node>
+					::order_is_total(ba_type, a, b);
+			return std::nullopt;
+		}).value_or(false);
+}
 
 /**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.

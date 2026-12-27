@@ -13,7 +13,6 @@ set(TAU_CORE_HEADERS
 	boolean_algebras/nso_ba.h
 	heuristics/ex_subs_based_elimination.h  # heuristic for eliminating existential quantifiers based on substitution
 	heuristics/preprocess_placement.h       # runtime placement parameters for preprocessing and the solver
-	heuristics/simplify_options.h           # runtime option-set for bv simplification heuristics
 	defs.h             # common macro and types definitions
 	tau_string_hash.h  # string hash of names and constants
 	logging.h          # logging and its macros

@@ -10,6 +10,13 @@ add_repl_test(normal_forms-pnf_wff_no_capture
 add_repl_test(normal_forms-pnf_wff_mem_abs
 	"(ex x x = y) && z = 0. pnf %1"
 	"%[0-9]+[^:]*: ex b1 [^\n]*z = 0" TIMEOUT 60)
+# Only the binders move: a complement in a term stays as written, and an
+# operator over constants alone is computed.
+add_repl_test(normal_forms-pnf_wff_keeps_a_complement
+	"pnf (ex z z = x) && (x y)' = 0" "%1: ex b1 [^\r\n]*\\(xy\\)' = 0" NO_TRACE)
+add_repl_test(normal_forms-pnf_wff_computes_constants
+	"pnf ({a}:sbf & {b}:sbf)' & (x y)' = 0"
+	"%1: { a' \\| b' }:sbf \\(xy\\)' = 0[\r\n]" NO_TRACE REQUIRES sbf)
 add_repl_test(normal_forms-pnf_wff_quantifier_free "pnf x = 0" ": x = 0"
 	TIMEOUT 60)
 

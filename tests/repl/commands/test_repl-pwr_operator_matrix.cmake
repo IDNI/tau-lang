@@ -140,15 +140,46 @@ pwr_run_ctl_star(ctl_EG_EG "E(G(${_z}))" "E(G(${_one}))"
 pwr_run_ctl_star(ctl_EG_E_other_output "E(G(${_z}))"
 	"E(G(o2[t]:bv[1] = 1))"
 	"o1\\[2\\] := 0\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o2\\[3\\] := 1")
-# An update may name a stream w_<digits> of any length (the witnesses of an E
-# are numbered past those it names): a number past int range crashed the
-# numbering with an uncaught exception instead of being ignored.
-pwr_run_ctl_star(ctl_E_update_names_huge_w_stream "G(${_z})"
-	"(E(G(${_one}))) && (G(w_99999999999[t]:bv[1] = 0))"
-	"o1\\[2\\] := 1")
-pwr_run_ctl_star(ctl_E_update_names_small_w_stream "G(${_z})"
-	"(E(G(${_one}))) && (G(w_1[t]:bv[1] = 0))"
-	"o1\\[2\\] := 1")
+# An E over always statements, in an update of a run that plays no game: its
+# body is played on every path, beside a new output too.
+pwr_run_ctl_star(ctl_G_EG "G(${_z})" "E(G(${_one}))"
+	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
+pwr_run_ctl_star(ctl_G_EG_and_new_output "G(${_z})"
+	"(E(G(${_one}))) && (G(o2[t]:bv[1] = 1))"
+	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
+pwr_run_ctl_star(ctl_G_EG_other_output "G(${_z})"
+	"E(G(o2[t]:bv[1] = 1))"
+	"o1\\[2\\] := 0\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o2\\[3\\] := 1")
+pwr_run_ctl_star(ctl_G_EF_and_EG "G(${_z})"
+	"(E(F(${_one}))) && (E(G(o2[t]:bv[1] = 1)))"
+	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o2\\[3\\] := 1")
+# An E at every step is played by the data game.
+pwr_run_ctl_star(ctl_G_GE "G(${_z})" "G(E(${_one}))"
+	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
+# Two E's that need different paths: no program plays both bodies on every
+# path, so the data game takes over the run. The run writes the update
+# itself, so i2 is its only input and names the path: from the second step
+# of the update on, o1 is 1 on the path where i2 is 1 and 0 where it is 0.
+# The update is a value from before the first step of the game, which has no
+# verdict on whether it is 1 and which the game does not read.
+set(_two_paths "(E(G([t = 0] || (${_one} && i2[t]:bv[1] = 1)))) && (E(G([t = 0] || (${_z} && i2[t]:bv[1] = 0))))")
+foreach(_i2 IN ITEMS 0 1)
+	add_multiline_repl_test(pwr_matrix-ctl_G_two_paths_${_i2}
+		"Updated specification[^\n]*\n.*o1\\[3\\] := ${_i2}\n.*o1\\[4\\] := ${_i2}"
+		STDIN "fragment ctl_star.\\ni2:bv[1] := in console.\\nrun 5 steps (G(([t = 1] && u[t]:tau = { ${_two_paths} }:tau) || (!([t = 1]) && u[t]:tau = 0))) && (G(o9[t]:bv[1] = i2[t]:bv[1])) && (G(${_z})).\\n0\\n0\\n0\\n${_i2}\\n${_i2}\\nq\\nq\\n"
+		FAIL_REGEX "Error|UNKNOWN|cannot decide|no update was performed"
+		REQUIRES ltlsynt)
+endforeach()
+# The prefix w_ is reserved for the witnesses of an E, so a stream w_<digits>
+# has no declaration: an update that names one, of any length, is refused by
+# its name, and the run goes on.
+foreach(_w IN ITEMS w_1 w_99999999999)
+	add_multiline_repl_test(pwr_matrix-ctl_E_update_names_${_w}
+		"undefined I/O stream ${_w}: [^\n]*\n.*o1\\[2\\] := 0\n.*o1\\[3\\] := 0"
+		STDIN "fragment ctl_star.\\nrun 4 steps (always u[t] = i1[t]) && (G(${_z})).\\nF.\\n(E(G(${_one}))) && (G(${_w}[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "UNKNOWN|Updated specification|o1\\[[0-9]\\] := 1"
+		REQUIRES ltlsynt)
+endforeach()
 pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
 	"E(G(${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
@@ -201,11 +232,12 @@ add_multiline_repl_test(pwr_matrix-game_fallback_of_a_disjunct_keeps_an_untouche
 	FAIL_REGEX "Error|UNKNOWN|no update was performed" REQUIRES ltlsynt)
 # When the game refutes every candidate of the revision by the first update
 # clause, the revision by the next clause is tried before the update alone.
-# The left arm cannot hold after the o1[1] = 1 played (o1 stays 1, so never
-# 0); devel installed the whole update and dropped the running `o2 = o1'`,
+# The left arm cannot hold after the o1[1] = 1 the specification asks (o1
+# stays 1, so never 0); devel installed the whole update and dropped the
+# running `o2 = o1'`,
 # which the revision by the right arm `G (o1 = 1)` keeps: one always with o2
 # in it, no disjunction of the update.
-set(_next_clause_spec "(always u[t] = i1[t]) && G(o2[t]:bv[1] = o1[t]:bv[1]') && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)")
+set(_next_clause_spec "(always u[t] = i1[t]) && G(o2[t]:bv[1] = o1[t]:bv[1]') && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1) && o1[1]:bv[1] = 1")
 set(_next_clause_left "(G(o1[t]:bv[1] = o1[t-1]:bv[1]) && F(o1[t]:bv[1] = 0))")
 set(_next_clause_right "G(o1[t]:bv[1] = 1)")
 set(_next_clause_kept "o1\\[1\\] := 1[\r\n][^~]*Updated specification \\([0-9]+ chars\\): always \\([^\n]*o2\\[t\\]:bv\\[1\\][^\n]*\\)[\r\n][^~]*o1\\[2\\] := 1[\r\n][^~]*o2\\[2\\] := 0[\r\n][^~]*o1\\[4\\] := 1[\r\n][^~]*o2\\[4\\] := 0[\r\n]")

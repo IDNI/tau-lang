@@ -330,10 +330,6 @@ NB_MODULE(tau, m) {
 		{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
 			"No effect (--max-rewrite-rounds); rewriting is bounded "
 			"by the limits of the command." },
-		{ "set_max_simplify_rounds",
-			&tau_api::set_max_simplify_rounds,
-			"Bitvector simplification rewrite rounds "
-			"(--max-simplify-rounds); 0 = unlimited." },
 		{ "set_gc_min_size", &tau_api::set_gc_min_size,
 			"Tree-node count floor before the interpreter's gc may "
 			"trigger (--gc-min-size); default 256." },
@@ -431,6 +427,12 @@ NB_MODULE(tau, m) {
 			"Seconds the cmake build of compile may take "
 			"(--compile-build-timeout); no effect, the build is "
 			"stopped only by the time or memory limit. Default 0." },
+		{ "set_normalize_timeout",
+			&tau_api::set_normalize_timeout,
+			"Seconds one quantifier elimination may take, whoever asks "
+			"for it (a normalization, qelim, the API); a quantifier left "
+			"then makes a normalization answer UNKNOWN "
+			"(--normalize-timeout); default 0, 0 = no limit." },
 		{ "set_bf_dependence_max_nodes",
 			&tau_api::set_bf_dependence_max_nodes,
 			"BDD nodes built to tell whether a Boolean function "

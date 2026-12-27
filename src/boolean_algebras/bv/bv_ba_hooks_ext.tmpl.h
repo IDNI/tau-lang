@@ -4,9 +4,9 @@
  * @file bv_ba_hooks_ext.tmpl.h
  * @brief bv's comparison hooks, reached by core through ba_wff_hooks.
  *
- * Each member folds a comparison of two bv constants and returns nullptr when
- * either side is not one, which core reads as "bv owns this operator but has
- * nothing to say about these operands".
+ * Each member folds a comparison of two bv constants, `0` and `1` included,
+ * and returns nullptr when either side is not one, which core reads as "bv
+ * owns this operator but has nothing to say about these operands".
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_HOOKS_EXT_TMPL_H__
@@ -22,8 +22,8 @@ namespace idni::tau_lang {
  * Every member takes the children @p ch of the `wff` node being interned
  * (`ch[0]` is the comparison, its two `bf` children the operands) and the
  * right sibling @p r the folded node must keep. It returns `T`/`F` (carrying
- * @p r) when both operands are bv constants of the same type, else nullptr.
- * Comparisons are unsigned.
+ * @p r) when both operands are constants of one bv type, `0` and `1`
+ * included, else nullptr. Comparisons are unsigned.
  */
 template <typename... PackBAs>
 struct ba_wff_hooks<bv, node<PackBAs...>> {

@@ -125,7 +125,8 @@ assert len(dem) == len(names)
 dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
 SBF = ("std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)32}>>")
+	"idni::tau_lang::bdd_options<(unsigned char)7>"
+	"{(unsigned char)18, (unsigned char)32}>>")
 STR = ("std::__cxx11::basic_string<char, std::char_traits<char>, "
 	"std::allocator<char>>")
 LOCAL = ("'lambda", "'unnamed", "'block", "(anonymous namespace)", "{lambda",
@@ -191,6 +192,8 @@ PACK = "idni::tau_lang::tau_pack::node_t"
 def spell(d):
 	s = d.replace(SBF, "idni::tau_lang::sbf_ba").replace(STR, "std::string")
 	s = s.replace("[abi:cxx11]", "")
+	# a function taken by reference to const is a plain reference to it
+	s = s.replace("  const(&)(", " (&)(")
 	return s.replace(pack_node, PACK)
 
 # the node arguments the hand-written lists name, spelled as above
@@ -252,6 +255,7 @@ for n, d in zip(names, dem):
 	elif any(x in s for x in LOCAL): why = "local entity"
 	elif re.search(r"\boperator\b", qn): why = "operator"
 	elif "{" in s: why = "value argument the source cannot spell"
+	elif re.search(r"[<, ]T[,>]", s): why = "template parameter the demangler left as T"
 	elif len(toks) < 2: why = "member of a class template (no return type)"
 	elif not qn.startswith("idni::"): why = "outside idni::"
 	elif not qn.endswith(">"): why = "not a template-id"

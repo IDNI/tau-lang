@@ -35,15 +35,15 @@ add_repl_test(functional_binders-subst_other_name
 	"s (fex y:sbf (x:sbf & y)) [x:sbf / z:sbf]. n %1"
 	"%2: z[\r\n]" FAIL_REGEX "${_fb_fail}")
 
-# --- A variable that only a fall or fex binds is not replaced: refused.
-# Before: fex 0 0 = 0
-set(_fb_refused "Substitution refused: the variable is bound in the input")
-add_repl_test(functional_binders-subst_bound_variable_refused
-	"s (fex y:sbf (x:sbf & y)) = 0 [y:sbf / 0:sbf]" "${_fb_refused}"
-	FAIL_REGEX "%1:|[Aa]ssert")
-add_repl_test(functional_binders-inst_bound_variable_refused
-	"i (fall y:sbf (x:sbf | y)) = 0 [y:sbf / 0:sbf]" "${_fb_refused}"
-	FAIL_REGEX "%1:|[Aa]ssert")
+# --- A variable that only a fall or fex binds occurs nowhere for the
+# pattern, as below ex and all. Before: fex 0 0 = 0
+set(_fb_no_match "Substitution pattern did not match anything in the input \\(value=y\\)")
+add_repl_test(functional_binders-subst_bound_variable_not_matched
+	"s (fex y:sbf (x:sbf & y)) = 0 [y:sbf / 0:sbf]" "${_fb_no_match}.*%1: fex b1:sbf xb1 = 0[\r\n]"
+	FAIL_REGEX "[Aa]ssert" NO_TRACE)
+add_repl_test(functional_binders-inst_bound_variable_not_matched
+	"i (fall y:sbf (x:sbf | y)) = 0 [y:sbf / 0:sbf]" "${_fb_no_match}.*%1: fall b1:sbf x\\|b1 = 0[\r\n]"
+	FAIL_REGEX "[Aa]ssert" NO_TRACE)
 # control: the same name written free as well is replaced where it is free.
 # The substitution may already print 0; then the normal form is the same
 # value, which the history does not store again, so it prints as %1.

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BASE_BA_DISPATCHER_TMPL_H__
+#define __IDNI__TAU__BASE_BA_DISPATCHER_TMPL_H__
+
 #include <limits>
 #include <stdexcept>
 
@@ -426,3 +429,5 @@ result<typename node::constant_with_type> ba_constants<node>::get_value(
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BASE_BA_DISPATCHER_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__
+
 #include "tau_tree.h"
 
 #undef LOG_CHANNEL_NAME
@@ -64,6 +67,16 @@ template <NodeType node>
 bool is_child_quantifier(tref n) {
 	return tree<node>::get(n).child_is(node::type::wff_all)
 		|| tree<node>::get(n).child_is(node::type::wff_ex);
+}
+
+/** @internal @copydoc is_spine @endinternal */
+template <NodeType node>
+bool is_spine(tref n, tref parent) {
+	if (!parent) return false;
+	const auto& p = tree<node>::get(parent);
+	if (p.is(node::type::wff_and)) return is_child<node>(n, node::type::wff_and);
+	if (p.is(node::type::wff_or)) return is_child<node>(n, node::type::wff_or);
+	return false;
 }
 
 /** @internal @copydoc is_temporal_quantifier @endinternal */
@@ -306,18 +319,9 @@ bool is_point_term(size_t ba_type, tref term) {
 template <NodeType node>
 bool order_is_total(tref a, tref b) {
 	using tau = tree<node>;
-	auto set_constant = [](tref t, size_t type) {
-		const auto& x = tau::get(t);
-		return x.has_child() && x[0].is_ba_constant()
-			&& !is_point_term<node>(type, t);
-	};
-	for (tref t : { a, b }) {
-		const size_t type = tau::get(t).get_ba_type();
-		if (type && pack_type_is_non_aba_omcat<node>(type)
-			&& (set_constant(a, type) || set_constant(b, type)))
-			return false;
-	}
-	return true;
+	const size_t ta = tau::get(a).get_ba_type();
+	const size_t type = ta ? ta : tau::get(b).get_ba_type();
+	return pack_order_is_total<node>(type, a, b);
 }
 
 /** @internal @copydoc is_atomic_fm @endinternal */
@@ -498,3 +502,5 @@ bool while_is_boolean_operation(tref n) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_QUERIES_TMPL_H__

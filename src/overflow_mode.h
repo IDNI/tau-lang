@@ -22,6 +22,8 @@
 #ifndef __IDNI__TAU__OVERFLOW_MODE_H__
 #define __IDNI__TAU__OVERFLOW_MODE_H__
 
+#include <cstddef>
+
 namespace idni::tau_lang {
 
 /// TEMPORARY, for the migration only: with no directive, arithmetic wraps
@@ -52,6 +54,21 @@ struct overflow_mode_scope {
 	~overflow_mode_scope() { arith_overflow_off = saved; }
 	overflow_mode_scope(const overflow_mode_scope&) = delete;
 	overflow_mode_scope& operator=(const overflow_mode_scope&) = delete;
+};
+
+/// How many scopes hold in which every node computes at the width of its
+/// type (`settled_widths_scope`). NOT thread-safe, as the modes.
+inline size_t settled_widths_depth = 0;
+
+/// A scope in which every node that is built computes at the width of its
+/// type, as inside and after a widening pass: a construction-time fold that
+/// waits for the pass, since it reads that width, fires
+/// (`pack_widening_holds_folds`).
+struct settled_widths_scope {
+	settled_widths_scope() { ++settled_widths_depth; }
+	~settled_widths_scope() { --settled_widths_depth; }
+	settled_widths_scope(const settled_widths_scope&) = delete;
+	settled_widths_scope& operator=(const settled_widths_scope&) = delete;
 };
 
 } // namespace idni::tau_lang

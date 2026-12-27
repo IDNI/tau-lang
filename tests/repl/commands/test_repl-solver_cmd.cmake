@@ -1111,7 +1111,7 @@ add_repl_test(solver_cmd-parameter_read_beside_a_stream
 	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-parameter_read_beside_a_stream_max
 	"solve --max (${_c_block})"
-	"<:c> := \\{ T \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau' = 0 \\}:tau"
+	"<:c> := \\{ T \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau = 1 \\}:tau"
 	FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "does not satisfy|no solution|no maximum|UNKNOWN|rror" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-parameter_read_beside_a_stream_min

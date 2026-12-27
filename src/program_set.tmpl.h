@@ -513,12 +513,7 @@ result<tref> prepare_literal(tref spec) {
 				"run plays", {{label::value, truncate_for_message(
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
-	// A conjunct with no future operator is its `always`, written out so
-	// that the literal keeps that reading beside the clauses of a
-	// complement or a union, and under the negation of the input-free
-	// combination, where `!ψ` would be the invariant `always !ψ` and not
-	// `sometimes !ψ`.
-	prepared = always_of_bare_conjuncts<node>(prepared);
+	TAU_TRY(prepared, place_implicit_always<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }
@@ -896,7 +891,7 @@ tref always_parts_as_own_clauses(tref fm) {
 // operator).
 template <NodeType node>
 tref clauses_as_own_clauses(tref spec) {
-	auto d = temporal_layer_to_dnf<node>(spec, true);
+	auto d = temporal_layer_to_dnf<node>(spec);
 	if (!d.has_value()) return nullptr;
 	return always_parts_as_own_clauses<node>(
 		merge_clause_always_statements<node>(d.value()));

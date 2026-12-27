@@ -920,27 +920,28 @@ int tau_main(int argc, char** argv) {
 // so that the reservation does not take the memory a command may use.
 inline constexpr size_t tau_main_stack_bytes = size_t{ 1 } << 30;
 
-/// The arguments and the exit status of tau_main on its own thread.
+/// The arguments of tau_main on its own thread.
 struct tau_main_call {
 	int argc;
 	char** argv;
-	int rc;
 };
 
-/// The start routine of the thread that runs tau_main.
+/// The start routine of the thread that runs tau_main. The thread ends the
+/// process itself: cvc5 holds a table in a thread_local pointer and never
+/// frees it, which is a leak to the address sanitizer once the thread is gone.
 void* tau_main_thread(void* p) {
-	auto& call = *static_cast<tau_main_call*>(p);
-	call.rc = tau_main(call.argc, call.argv);
-	return nullptr;
+	const auto& call = *static_cast<const tau_main_call*>(p);
+	std::exit(end_process(tau_main(call.argc, call.argv)));
 }
 
 /// @brief Runs tau_main on a thread with a stack of up to
-/// @ref tau_main_stack_bytes and waits for it.
-/// @return Its exit status; nullopt when the main thread may grow as far
-/// (a 32-bit process, or a stack limit the user raised that far) or the
-/// thread could not be made, and tau_main is to run on the main thread.
-std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
-	if constexpr (sizeof(void*) < 8) return std::nullopt;
+/// @ref tau_main_stack_bytes, which ends the process.
+///
+/// Returns only when tau_main is to run on the main thread: that one may grow
+/// as far (a 32-bit process, or a stack limit the user raised that far), or
+/// the thread could not be made.
+void tau_main_on_own_stack(int argc, char** argv) {
+	if constexpr (sizeof(void*) < 8) return;
 	size_t bytes = tau_main_stack_bytes;
 	struct rlimit lim{};
 	if (::getrlimit(RLIMIT_AS, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY
@@ -949,15 +950,15 @@ std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
 		bytes = static_cast<size_t>(lim.rlim_cur / 8) & ~size_t{ 0xffff };
 	if (::getrlimit(RLIMIT_STACK, &lim) == 0
 		&& (lim.rlim_cur == RLIM_INFINITY || lim.rlim_cur >= bytes))
-		return std::nullopt;
+		return;
 	pthread_attr_t attr;
-	if (::pthread_attr_init(&attr) != 0) return std::nullopt;
-	tau_main_call call{ argc, argv, 1 };
+	if (::pthread_attr_init(&attr) != 0) return;
+	tau_main_call call{ argc, argv };
 	pthread_t worker{};
 	const bool started = ::pthread_attr_setstacksize(&attr, bytes) == 0
 		&& ::pthread_create(&worker, &attr, &tau_main_thread, &call) == 0;
 	::pthread_attr_destroy(&attr);
-	if (!started) return std::nullopt;
+	if (!started) return;
 	// The thread took the signal mask it was made with. Blocked in this
 	// thread, which only waits, a signal sent to the process (Ctrl-C,
 	// SIGTERM) goes to the threads of the work, as it went to the main
@@ -965,8 +966,7 @@ std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
 	sigset_t all;
 	(void) sigfillset(&all);
 	::pthread_sigmask(SIG_BLOCK, &all, nullptr);
-	::pthread_join(worker, nullptr);
-	return call.rc;
+	for (;;) ::pause();
 }
 #endif
 
@@ -974,8 +974,7 @@ std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
 /// own stack where there is one, then end_process.
 int main(int argc, char** argv) {
 #ifdef TAU_MAIN_ON_OWN_STACK
-	if (const auto rc = tau_main_on_own_stack(argc, argv))
-		return end_process(*rc);
+	tau_main_on_own_stack(argc, argv);
 #endif
 	return end_process(tau_main(argc, argv));
 }

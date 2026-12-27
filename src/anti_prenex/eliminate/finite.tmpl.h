@@ -1,0 +1,133 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file finite.tmpl.h
+ * @brief Template implementations for finite.h. finite.h says what the
+ * router means; the comments here say how it is built.
+ *
+ * The freeze comes from conditions.h, the word-level isolation from
+ * isolate.h, the split from parts.h, the purity test, `holds_anywhere` and
+ * the LINEAR guard from terms.h, the finite method and the query closing
+ * from pure_finite.h, and the solver's verdict from `ask` (ask.h).
+ * What is written here is the router's `opaque?` and the spec's step
+ * order.
+ */
+
+#ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
+#define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__
+#include "finite.h"
+
+#include <algorithm>
+#include <optional>
+
+namespace idni::tau_lang::anti_prenexing {
+
+namespace finite_detail {
+
+/// `ASK`'s verdict as the closing reads it: nothing for `unknown`.
+template <NodeType node>
+std::optional<bool> solver_verdict(tref q) {
+	const answer r = ask<node>(q);
+	if (r == answer::unknown) return std::nullopt;
+	return r == answer::sat;
+}
+
+} // namespace finite_detail
+
+// --- opaque? ----------------------------------------------------------------------
+
+template <NodeType node>
+bool finite_opaque(tref conjunct, std::optional<size_t> owner, bool in_unit) {
+	using tau = tree<node>;
+	if (is_child_temporal_quantifier<node>(conjunct)) return true;
+	const bool unit = in_unit || is_child_quantifier<node>(conjunct);
+	finite_types<node> readable(owner);
+	return holds_anywhere<node>(conjunct, [&](tref n) {
+		return tau::get(n).is(tau::ref) || (unit
+			&& !readable.admits(tau::get(n).get_ba_type()));
+	});
+}
+
+// --- ELIMINATE_FINITE_CLAUSE ------------------------------------------------------
+
+template <NodeType node>
+tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
+	ctx<node>& c)
+{
+	using tau = tree<node>;
+	using namespace finite_detail;
+	// 1. FREEZE, by connected component, what neither engine reads. Every
+	// type of the block has one owner, `METHOD`'s finite row.
+	const std::optional<size_t> owner = pack_owner_index<node>(
+		tau::get(X.front()).get_ba_type());
+	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+		X, [owner](tref m) { return finite_opaque<node>(m, owner); });
+	if (fr.X.empty()) return fr.frozen;
+	// 1′. §7 ISOLATE_ARITHMETIC, before the guard, which reads what it
+	// leaves; `indep` is what it left free of the block.
+	const std::optional<isolation<node>> iso = isolate_arithmetic<node>(
+		fr.conjuncts, fr.X);
+	if (iso && tau::get(iso->indep).equals_F()) return _F<node>();
+	const tref indep = iso ? iso->indep : _T<node>();
+	const trefs& clause = iso ? iso->conjuncts : fr.conjuncts;
+	const block& Xc = iso ? iso->X : fr.X;
+	if (Xc.empty())
+		return simplified_and_join<node>(concat(trefs{ fr.frozen, indep },
+			clause));
+	// 2. L, the LINEAR conjuncts not PURE RELATIVE TO X, is the guard's
+	// verdict, memoised per node and read by the split below; nothing is
+	// rewritten.
+	// 3. §7 SPLIT_ARITHMETIC: the parts holding a conjunct neither PURE
+	// RELATIVE TO X nor in L are the solver's side `A` over `X_A`, the rest
+	// the finite side `B` over `X_B`.
+	const parts_partition<node> sp = partition_parts<node>(clause, Xc,
+		[&Xc](tref m) {
+			return !is_linear_arithmetic<node>(m)
+				&& !is_pure_formula<node>(m, nullptr, &Xc); });
+	// 4. The pure side first: its `F` decides before any solver query.
+	const tref b = sp.rest.empty() ? _T<node>()
+		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);
+	if (tau::get(b).equals_F()) return _F<node>();
+	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
+	// it as written.
+	const tref a = sp.hit.empty() ? _T<node>()
+		: query_or_rewrap<node>(sp.hit, sp.hit_vars,
+			solver_verdict<node>, ask_closings<node>);
+	// 6. Two open sides may be jointly unsatisfiable through a shared free
+	// variable: that `F` is found when an enclosing block closes them, at
+	// the top level by `decide_leftovers` when both are pure units.
+	return simplified_and_join<node>(trefs{ fr.frozen, indep, b, a });
+}
+
+template <NodeType node>
+tref decide_closed_finite_unit(tref unit, ctx<node>& c) {
+	using tau = tree<node>;
+	using namespace finite_detail;
+	const std::optional<size_t> owner = pack_owner_index<node>(
+		tau::get(binder_var<node>(unit)).get_ba_type());
+	if (finite_opaque<node>(unit, owner)) return unit;
+	const trefs q{ unit };
+	if (!is_pure_formula<node>(unit))
+		return query_or_rewrap<node>(q, {}, solver_verdict<node>,
+			ask_closings<node>);
+	return query_or_rewrap<node>(q, {},
+		[&c](tref k) { return decide_finite<node>(k, c); },
+		[&c](tref all, tref ex) {
+			return decide_finite_open<node>(all, ex, c); });
+}
+
+template <NodeType node>
+tref decide_closed_finite_atom(tref atom) {
+	if (!is_atomic_fm<node>(atom) || !get_free_vars<node>(atom).empty()
+		|| !pack_type_is_finite<node>(find_ba_type<node>(atom))
+		|| !holds_anywhere<node>(atom, [](tref n) {
+			return is_functional_quantifier<node>(n)
+				|| is_non_boolean_term<node>(n); })
+		|| finite_opaque<node>(atom, std::nullopt)) return atom;
+	return query_or_rewrap<node>(trefs{ atom }, {},
+		finite_detail::solver_verdict<node>, ask_closings<node>);
+}
+
+} // namespace idni::tau_lang::anti_prenexing
+
+#endif // __IDNI__TAU__ANTI_PRENEX__ELIMINATE__FINITE_TMPL_H__

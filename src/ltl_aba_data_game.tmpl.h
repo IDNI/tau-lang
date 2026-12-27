@@ -2,6 +2,9 @@
 
 // ltl_aba_data_game.tmpl.h - The synthesis game of the skeleton played on the data
 
+#ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -691,10 +694,10 @@ struct formula_regions {
 // on the codes of the classes it holds in, and an output takes any value
 // of its class (class_code).
 //
-// A stream of a type whose values are the integers below 2^n under
-// modular semantics (pack_modular_width) takes its n bits as its code, and
-// a comparison over such streams becomes a circuit on the bits
-// (code_regions::blast): the code is the value.
+// A stream of an arithmetic type (pack_type_has_arith_ops) whose values are
+// the integers below 2^n (pack_modular_width), with no widening active, takes
+// its n bits as its code, and a comparison over such streams becomes a circuit
+// on the bits (code_regions::blast): the code is the value.
 //
 // A stream of a dense linear order without endpoints (pack_type_is_dense_
 // order) read through order comparisons takes no bits of its own. What the
@@ -1117,9 +1120,9 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 inline constexpr size_t max_blasted_width = 16;
 
 // The widest modular type whose values are codes at all: a code is read as
-// a size_t (code_strategy), and an algebra gives the value of a modular
-// constant as 64 bits (pack_modular_value). A wider type takes class codes,
-// or its game is left to the formula regions.
+// a size_t (code_strategy), and the digits of a modular constant
+// (pack_modular_bits) as one 64-bit word. A wider type takes class codes, or
+// its game is left to the formula regions.
 inline constexpr size_t max_code_width =
 	std::min<size_t>(64, std::numeric_limits<size_t>::digits);
 
@@ -1443,6 +1446,9 @@ static std::optional<code_window> make_code_window(
 	// elements, a modular type or a dense order; the types some complement
 	// relates take orbit codes.
 	std::set<size_t> orbit_types, value_types, modular_types, order_types;
+	// The circuits compute at the type's width, which raw atoms under
+	// widening do not.
+	const bool widening = pack_widening_active<node>();
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
@@ -1458,8 +1464,9 @@ static std::optional<code_window> make_code_window(
 					const size_t n = pack_modular_width<node>(s.tid);
 					if (pack_type_is_dense_order<node>(s.tid))
 						order_types.insert(s.tid);
-					else if (n && n <= max_blasted_width)
-						modular_types.insert(s.tid);
+					else if (n && n <= max_blasted_width && !widening
+						&& pack_type_has_arith_ops<node>(s.tid))
+							modular_types.insert(s.tid);
 					else value_types.insert(s.tid);
 				}
 			} else if (flip) orbit_types.insert(find_ba_type<node>(vars[0]));
@@ -1495,7 +1502,8 @@ static std::optional<code_window> make_code_window(
 				all = class_code<node>(w, s, atoms, rep, preferred);
 		if (all) return true;
 		const size_t m = pack_modular_width<node>(tid);
-		if (preferred || !m || m > max_code_width) return false;
+		if (preferred || !m || m > max_code_width || widening
+			|| !pack_type_has_arith_ops<node>(tid)) return false;
 		// the class codes given before one failed go, with their conditions
 		w = before;
 		for (auto& s : w.streams) {
@@ -1571,7 +1579,8 @@ static std::optional<code_window> make_code_window(
 		width[tid] = bits + (orbits ? 1 : 0);
 		if (codes_realized<node>(tid, n, orbits, rep)) continue;
 		if (const size_t m = pack_modular_width<node>(tid);
-			m && m <= max_blasted_width)
+			m && m <= max_blasted_width && !widening
+				&& pack_type_has_arith_ops<node>(tid))
 		{
 			for (auto& s : w.streams) {
 				if (s.tid != tid || s.two) continue;
@@ -2196,12 +2205,13 @@ struct code_regions {
 			return std::nullopt;
 		}
 		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
-			auto c = pack_modular_value<node>(tid, term);
-			if (!c) return std::nullopt;
+			auto digits = pack_modular_bits<node>(tid, term);
+			if (!digits || digits->size() > 64) return std::nullopt;
+			uint64_t c;
+			bits_to_words(*digits, { &c, 1 });
 			bits out(n);
 			for (size_t i = 0; i < n; ++i)
-				out[i] = i < 64 && (*c >> i & 1) ? data_bdd::T
-					: data_bdd::F;
+				out[i] = c >> i & 1 ? data_bdd::T : data_bdd::F;
 			return out;
 		}
 		if (nt == tau::bf_parenthesis && op.children_size() == 1)
@@ -2868,7 +2878,8 @@ struct data_game_strategy {
 	// Starts the play from `prior` instead of values of its own:
 	// prior[s][k-1] is the value of stream s k steps before the first step
 	// played. False means the initial vertex is lost. Missing values and
-	// undecided positions are errors.
+	// undecided positions are errors. A value further back than the game
+	// reads its stream (deepest_read) decides nothing and is not compared.
 	result<bool> start_from(const std::vector<std::vector<tref>>& prior) {
 		result<bool> r;
 		window win(streams.size(), std::vector<tref>(depth + 1, nullptr));
@@ -2881,12 +2892,16 @@ struct data_game_strategy {
 						"step is missing", {{label::name, streams[s].name}});
 				win[s][k] = prior[s][k - 1];
 			}
-		TAU_TRY(auto won, won_from(win));
+		window read = win;
+		for (size_t s = 0; s < streams.size(); ++s)
+			for (size_t k = deepest_read(s) + 1; k <= depth; ++k)
+				read[s][k] = nullptr;
+		TAU_TRY(auto won, won_from(read));
 		if (!won) return r.with_error(code::solver_error,
 			"the data game cannot decide whether it wins from the supplied "
 			"values before its first step");
 		if (!*won) return r.with_value(false);
-		TAU_TRY(bool view_ok, restart_view(win));
+		TAU_TRY(bool view_ok, restart_view(read));
 		(void)view_ok;
 		before.assign(streams.size(), {});
 		for (size_t s = 0; s < streams.size(); ++s)
@@ -2959,6 +2974,7 @@ struct data_game_strategy {
 			for (size_t k = 0; k <= depth; ++k) {
 				const int_t time = t - (int_t)k;
 				if (k == 0 && !streams[s].input) continue;
+				if (k > deepest_read(s)) continue;
 				if (d && (k ? k > d->back[s] : !d->now[s])) continue;
 				tref x = time < 0 ? before[s][(size_t)(-time - 1)]->get()
 					: get(streams[s].name, streams[s].tid,
@@ -3022,7 +3038,7 @@ struct data_game_strategy {
 
 protected:
 	// w[s][k]: the value of stream s at step t-k, nullptr for an output of
-	// step t before it is chosen
+	// step t before it is chosen, and for a value the game does not read
 	using window = std::vector<std::vector<tref>>;
 	size_t at = 0;
 	bool ready = false;
@@ -3176,6 +3192,10 @@ protected:
 	// fills `before`
 	virtual result<bool> choose_before(const solver_fn& solve) = 0;
 
+	// No label, move or initial region reads stream `s` further back than
+	// this many steps.
+	virtual size_t deepest_read(size_t s) const { (void)s; return depth; }
+
 	// The slots of the window `step` reads without a view: now[s], whether
 	// it reads stream s at the step played, back[s], the deepest step back
 	// it ever reads s at.
@@ -3257,6 +3277,10 @@ struct code_strategy : data_game_strategy<node> {
 protected:
 	using base::before;
 
+	size_t deepest_read(size_t s) const override {
+		return w.streams[s].reach;
+	}
+
 	result<std::optional<bool>> won_from(const window& win) override {
 		result<std::optional<bool>> r;
 		TAU_TRY(auto bits, encode(win));
@@ -3327,10 +3351,13 @@ protected:
 				size_t c;
 				if (ws.order) continue;
 				if (ws.modular) {
-					auto v = pack_modular_value<node>(tid, x);
-					if (!v) return r.with_value(std::nullopt);
+					auto digits = pack_modular_bits<node>(tid, x);
+					if (!digits || digits->size() > 64)
+						return r.with_value(std::nullopt);
+					uint64_t v;
+					bits_to_words(*digits, { &v, 1 });
 					for (size_t b = 0; b < ws.width; ++b)
-						bits[w.var(s, k, b)] = (int)(*v >> b & 1);
+						bits[w.var(s, k, b)] = (int)(v >> b & 1);
 					continue;
 				}
 				if (!ws.classes.empty()) {
@@ -5710,3 +5737,5 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__

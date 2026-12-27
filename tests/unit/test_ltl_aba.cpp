@@ -5368,9 +5368,9 @@ TEST_SUITE("Data game node collection") {
 	// Zielonka's recursion, so a region of an outer frame that is not held
 	// is freed under it; a table too small to decide leaves the game
 	// undecided, never decided otherwise.
-	// One case per table size, so that each runs in a CTest shard of its own
-	// (TAU_TEST_SHARDS_test_ltl_aba); together they took about 1,280 s of a
-	// release build as one case, against a timeout of 1,500 s.
+	// One case per table size, so that each runs in a test of its own
+	// (TAU_TEST_OWN_CASES_test_ltl_aba holds their names); together they
+	// take 1,000 to 1,500 s, against a timeout of 1,500 s.
 	static void smaller_tables_keep_the_verdict(size_t bits) {
 		bv_question_bound bound(60);
 		const char* products =

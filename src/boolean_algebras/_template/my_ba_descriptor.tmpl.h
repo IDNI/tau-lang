@@ -25,6 +25,8 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
+	/** @brief The members derived from type_name. */
+	using named = ba_descriptor_named<ba_descriptor, my_ba, node_t>;
 
 	/** @brief The name used in type annotations: `x:my_ba`. */
 	static constexpr const char* type_name = "my_ba";
@@ -32,7 +34,11 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	/** @brief Lower wins when core picks a pack's default type. */
 	static constexpr int default_type_priority = 50;
 
-	/** @brief An atomless Boolean algebra? A two-element one is not. */
+	/**
+	 * @brief An atomless Boolean algebra? A two-element one is not. Every
+	 * algebra takes exactly one row: atomless, finite (declare
+	 * modular_bits, as below) or non_aba_omcat.
+	 */
 	static constexpr bool atomless = false;
 
 	/**
@@ -61,10 +67,42 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	static std::string literal_one(tref) { return "1"; }
 	static std::string literal_zero(tref) { return "0"; }
 
+	// ── the finite row ──────────────────────────────────────────────────
+	// The algebra of n atoms, its values read as n binary digits. Drop the
+	// three members for an atomless algebra or an ω-categorical theory.
+
+	/** @brief The number of atoms: one. */
+	static size_t modular_width(size_t) { return 1; }
+
+	/** @brief The one digit of the constant @p c, a bf or its child;
+	 * nullopt for anything else. */
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		const tau& t = tau::get(c);
+		const tau& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (x.is(tau::bf_f) || x.is(tau::bf_t))
+			return x.is(tau::bf_t) ? "1" : "0";
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto v = x.get_ba_constant();
+		const my_ba* b = std::get_if<my_ba>(&v);
+		if (b == nullptr) return std::nullopt;
+		return b->value ? "1" : "0";
+	}
+
+	/** @brief The constant of the digit @p bits; nullptr when it is not
+	 * one digit. */
+	static tref modular_constant(size_t, std::string_view bits) {
+		if (bits != "0" && bits != "1") return nullptr;
+		return named::bf_constant(my_ba{ bits == "1" });
+	}
+
 	// ── normalization and splitting ─────────────────────────────────────
 	static result<my_ba> normalize(const my_ba& x) {
 		return result<my_ba>{x};
 	}
+	static result<my_ba> splitter(const my_ba& x, splitter_type) {
+		return result<my_ba>{x};
+	}
+	static tref splitter_one(tref) { return nullptr; }
 
 	// ── term rewriting owned by this BA ─────────────────────────────────
 	static tref simplify_symbol(tref sym) { return sym; }

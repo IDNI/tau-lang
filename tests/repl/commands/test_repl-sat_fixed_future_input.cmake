@@ -133,7 +133,7 @@ add_sat_fixed_future_test(mixed_conjunct_one_step_output_copies_input
 # at 4, in a Devel build. The TIMEOUT applies to optimized builds only.
 add_repl_test(sat_fixed_future_input-time_tau_disjunction_fixed_step_eight
 	"n always (o9[t]:tau = { sometimes (o3[t]:bv[2] != { 1 }:bv[2] || u[t]:tau != { always ((o3[t]:bv[2] = { 1 }:bv[2] || o3[-1]:bv[2] != 0) && (o3[-1]:bv[2] != { 1 }:bv[2] || o3[-2]:bv[2]' = 0 || o6[-1]:tau = o5[t]:tau && o2[t]:bv[1]' = 0 && o3[t]:bv[2] = { 2 }:bv[2] && o1[t]:bv[1]' = 0) && (o3[-1]:bv[2] != { 2 }:bv[2] || o5[-1]:tau = u[t]:tau && o3[t]:bv[2]' = 0) && (o3[-1]:bv[2] != { 1 }:bv[2] || o3[-2]:bv[2]' != 0 || o2[-2]:bv[1] = o2[t]:bv[1] && o3[t]:bv[2]' = 0)) }:tau || o6[t]:tau != this[t]:tau || o1[t]:bv[1] != 0 || o7[8]:bv[1] != 0 || o2[t]:bv[1] != 0 || o5[t]:tau' != 0) })"
-	"%1: .*o7\\[8\\]:bv\\[1\\] != 0" FLAGS --charvar false NO_TRACE
+	"%1: .*o7\\[8\\]:bv\\[1\\] = 1" FLAGS --charvar false NO_TRACE
 	FAIL_REGEX "${_sat_fixed_future_fail}" TIMEOUT 60)
 # Controls: a disjunct of the step itself meets the sometimes before the
 # fixed step, and the answers stay as they were.

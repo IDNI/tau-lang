@@ -45,22 +45,22 @@ add_repl_test(functional_binder_types-fex_member_beside_free_member
 	"sat (x.a:bv[1] = 0 && (fex x.a:sbf x.a) != 0)" "%1: T[\r\n]")
 add_repl_test(functional_binder_types-fex_stream_beside_free_stream
 	"sat G (o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0)" "%1: T[\r\n]")
-add_repl_test(functional_binder_types-member_written_names_kept
+add_repl_test(functional_binder_types-member_free_name_kept
 	"(x.a:bv[1] = 0 && (fex x.a:sbf x.a) != 0)"
-	"%1: x\\.a:bv\\[1\\] = 0 && fex x\\.a:sbf x\\.a:sbf != 0[\r\n]")
-add_repl_test(functional_binder_types-stream_written_names_kept
+	"%1: x\\.a:bv\\[1\\] = 0 && fex b1:sbf b1 != 0[\r\n]")
+add_repl_test(functional_binder_types-stream_free_name_kept
 	"o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0"
-	"%1: o1\\[t\\]:bv\\[1\\] = 0 && fex o1\\[t\\]:sbf o1\\[t\\]:sbf != 0[\r\n]")
+	"%1: o1\\[t\\]:bv\\[1\\] = 0 && fex b1:sbf b1 != 0[\r\n]")
 
 # a name the formula already uses (x1) stays the formula's variable
 add_repl_test(functional_binder_types-other_name_untouched
 	"sat x1:sbf = 0 && x:bv[1] = 0 && (fex x:sbf (x & x1)) != 0" "%1: F[\r\n]")
 
-# the result and the messages show the names as written; the free x prints
-# its type, which the bound x does not give it
-add_repl_test(functional_binder_types-written_names_kept
+# the result names a bound variable b<n>, as for ex and all; the free x
+# prints its type, which the bound x does not give it
+add_repl_test(functional_binder_types-free_name_kept
 	"x:bv[1] = 0 && (fex x:sbf x) != 0"
-	"%1: x:bv\\[1\\] = 0 && fex x:sbf x != 0[\r\n]")
+	"%1: x:bv\\[1\\] = 0 && fex b1:sbf b1 != 0[\r\n]")
 add_repl_test(functional_binder_types-message_names_written_variable
 	"sat (fex x:sbf x) & x:bv[1] = 0" "Incompatible type information in x"
 	NO_TRACE FAIL_REGEX "x[0-9]|%1:")

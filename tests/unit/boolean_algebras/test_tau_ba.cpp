@@ -492,6 +492,81 @@ TEST_CASE("absorption: F | (F & T) = F") {
 } // TEST_SUITE Boolean algebra laws
 
 // ============================================================================
+// The operators return the element a term reduces to, and decide the meet
+// and the join of two mains that are each other's negation, without running
+// a decision procedure.
+TEST_SUITE("tau_ba — reduced terms and complementary mains") {
+// ============================================================================
+
+static test_ba from_wff(const char* s) { return test_ba(parse_wff_or_fail(s)); }
+
+TEST_CASE("complementary mains meet in zero") {
+	auto a = from_wff("always o1[t]:sbf = 0");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	CHECK( is_tau_syntactic_zero(a & b) );
+	CHECK( is_tau_syntactic_zero(test_ba::lift(a) & test_ba::lift(b)) );
+}
+
+TEST_CASE("complementary mains of two formulas join in one") {
+	auto a = from_wff("always o1[t]:sbf = 0");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	CHECK( is_tau_syntactic_one(a | b) );
+	CHECK( is_tau_syntactic_one(a + b) );
+}
+
+TEST_CASE("mains under different recurrence relations are not complementary") {
+	auto a = from_spec("g(x) := x = 0. always o1[t]:sbf = 0.");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	REQUIRE_FALSE( a.nso_rr.rec_relations.empty() );
+	auto c = a & b;
+	CHECK_FALSE( is_tau_syntactic_zero(c) );
+	CHECK( matches_tree_mod_and_or(c.nso_rr.main->get(),
+		tau::build_wff_and(a.nso_rr.main->get(), b.nso_rr.main->get())) );
+}
+
+TEST_CASE("a formula and its complement reduce to zero and one") {
+	auto x = from_wff("always o1[t]:sbf = i1[t]:sbf");
+	CHECK( is_tau_syntactic_zero(x & ~x) );
+	CHECK( is_tau_syntactic_one(x | ~x) );
+}
+
+// A set keeps the expression it was built with, and the decision reads it.
+TEST_CASE("a set and its complement are decided zero and one"
+	* doctest::skip(!ltlsynt_available()))
+{
+	auto x = test_ba::lift(from_wff("always o1[t]:sbf = i1[t]:sbf"));
+	REQUIRE( (~x).term );
+	auto meet = (x & ~x).is_zero();
+	REQUIRE( meet.has_value() );
+	CHECK( meet.value() );
+	auto join = (x | ~x).is_one();
+	REQUIRE( join.has_value() );
+	CHECK( join.value() );
+}
+
+TEST_CASE("a double complement is the element") {
+	auto x = test_ba::lift(from_wff("always o1[t]:sbf = i1[t]:sbf"));
+	auto xx = ~~x;
+	CHECK( xx == x );
+	CHECK_FALSE( xx.term );
+}
+
+TEST_CASE("a union over an input is not one by its mains") {
+	auto a = test_ba::lift(from_wff("always o1[t]:sbf = i1[t]:sbf"));
+	auto b = test_ba::lift(from_wff("sometimes o1[t]:sbf != i1[t]:sbf"));
+	auto u = a | b;
+	CHECK( u.term );
+	CHECK_FALSE( is_tau_syntactic_one(u) );
+	// one main is the other's negation; the term over the input decides
+	auto n = test_ba::lift(from_wff("!(always o1[t]:sbf = i1[t]:sbf)"));
+	auto v = a | n;
+	REQUIRE( v.term );
+	CHECK_FALSE( is_tau_syntactic_one(v) );
+}
+
+} // TEST_SUITE reduced terms and complementary mains
+
+// ============================================================================
 TEST_SUITE("tau_ba — normalize_tau") {
 // ============================================================================
 
@@ -1040,6 +1115,94 @@ TEST_CASE("a disjunct with an io variable absorbs nothing") {
 	trefs out = simplify_dnf_clauses<node_t>({
 		parse_wff_or_fail("o1[t] = 0 && o2[t-1] = 0"), parse_wff_or_fail("o1[t] = 0") });
 	CHECK( out.size() == 2 );
+}
+
+// The formula @p src with its clauses reduced over their single statements.
+static tref over_units(const std::string& src) {
+	return statement_units<node_t>{}.reduce(parse_wff_or_fail(src)).value();
+}
+
+TEST_CASE("clauses that differ in one statement or literal are joined") {
+	auto reduced = [](const std::string& src) {
+		return tau::get(over_units(src)).to_str();
+	};
+	CHECK( reduced("(always (o1[t] = 0 && <:a> = 0))"
+		" || (always (o1[t] = 0 && <:a> != 0))") == "always o1[t]:tau = 0" );
+	// a sometimes statement is the negation of an always one
+	CHECK( reduced("(always (o1[t] = 0 && o2[t] = 0))"
+		" || (always o1[t] = 0) && (sometimes o2[t] != 0)")
+		== "always o1[t]:tau = 0" );
+	// only a literal is dropped where the other clause says more
+	CHECK( reduced("(always (o1[t] = 0 && <:a> = 0))"
+		" || (always (o1[t] = 0 && o2[t] = 0 && <:a> != 0))")
+		== "always (o1[t]:tau = 0 && <:a> = 0)"
+			" || always (o1[t]:tau = 0 && o2[t]:tau = 0)" );
+	CHECK( reduced("(always (o1[t] = 0 && o2[t] = 0))"
+		" || (sometimes o1[t] != 0) || (sometimes o2[t] != 0)") == "T" );
+	CHECK( reduced("(always (o1[t] = 0 && <:a> = 0))"
+		" && (sometimes (o1[t] != 0 || <:a> != 0))") == "F" );
+}
+
+TEST_CASE("what has no temporal variable leaves its statement") {
+	// sometimes (o1[t] != 0 || <:a> = 0) holds where <:a> = 0
+	CHECK( tau::get(over_units("(always <:a> = 0)"
+		" && (sometimes (o1[t] != 0 || <:a> = 0))")).to_str()
+		== "always <:a> = 0" );
+	// always (o1[t] = 0 || <:a> = 0) is always o1[t] = 0 where <:a> != 0
+	CHECK( tau::get(over_units("(always <:a> != 0)"
+		" && (always (o1[t] = 0 || <:a> = 0))")).to_str()
+		== "always (<:a> != 0 && o1[t]:tau = 0)" );
+}
+
+// Each of the nine statements holds where o1 is not always 0, so the product
+// of their paths has two and not 2^9.
+TEST_CASE("a product of statements drops the paths another one covers") {
+	std::string shared;
+	for (char c = 'a'; c <= 'i'; ++c)
+		shared += std::string(c == 'a' ? "" : " && ")
+			+ "(sometimes (o1[t] != 0 || <:" + c + "> = 0))";
+	const trefs clauses = get_dnf_wff_clauses<node_t>(over_units(shared));
+	REQUIRE( clauses.size() == 2 );
+	CHECK( tau::get(clauses[0]).to_str() == "F o1[t]:tau != 0" );
+}
+
+TEST_CASE("a formula its units do not shorten stays as it is") {
+	for (const char* src : {
+		"(always o1[t] = 0) || (always (o2[t] = 0 && <:a> = 0))",
+		// 4 clauses of 2 statements each
+		"((always o1[t] = 0) || (always o2[t] = 0))"
+			" && ((always o3[t] = 0) || (always o4[t] = 0))",
+		// always over a disjunction of streams is one unit
+		"(always (o1[t] = 0 || o2[t] = 0)) && (sometimes o1[t] != 0)" })
+	{
+		tref fm = parse_wff_or_fail(src);
+		CHECK( statement_units<node_t>{}.reduce(fm).value() == fm );
+	}
+	// 3^6 paths, none of which covers another
+	std::string many;
+	for (int i = 0; i < 6; ++i) {
+		many += i ? " && (" : "(";
+		for (int j = 0; j < 3; ++j) many += (j ? " || (always o"
+			: "(always o") + std::to_string(3 * i + j + 1)
+			+ "[t] = 0)";
+		many += ")";
+	}
+	tref fm = parse_wff_or_fail(many);
+	CHECK( statement_units<node_t>{}.reduce(fm).value() == fm );
+}
+
+// The first clause starts at step 1, at its lookback, so it leaves o1[0] free;
+// the join of the two, always o1[t] = 0, would not.
+TEST_CASE("clauses with a lookback are not joined") {
+	auto simplified = [](const char* spec) {
+		return get_dnf_wff_clauses<node_t>(
+			simp_tau_unsat_valid<node_t>(spec_or_fail(spec)).value())
+				.size();
+	};
+	CHECK( simplified("(always (o1[t] = 0 && o2[t-1] = 0))"
+		" || (always o1[t] = 0) && (sometimes o2[t-1] != 0).") == 2 );
+	CHECK( simplified("(always (o1[t] = 0 && o2[t] = 0))"
+		" || (always o1[t] = 0) && (sometimes o2[t] != 0).") == 1 );
 }
 
 TEST_CASE("no path holds a literal and its negation") {

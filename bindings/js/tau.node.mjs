@@ -56,8 +56,8 @@ try {
 	check(toStrOut === 'x = 0.',
 		`to_str("x = 0 || x = 0") -> ${JSON.stringify(toStrOut)}`);
 
-	const handle = tau.interpreter_create('o[t] = i[t].');
-	check(handle > 0, `interpreter_create("o[t] = i[t].") -> ${handle}`);
+	const handle = tau.interpreter_create('G(o[t] = i[t]).');
+	check(handle > 0, `interpreter_create("G(o[t] = i[t]).") -> ${handle}`);
 
 	const outputs = [];
 	for (let step = 1; step <= 3; step++) {

@@ -71,6 +71,27 @@ TEST_SUITE("matches_tree_mod_and_or") {
 			"x = 0 && (y = 0 || z = 0)"));
 	}
 
+	TEST_CASE("negative: a nested chain of the other connective does not"
+		" splice in")
+	{
+		// Unlike the associativity case, the top connectives agree here,
+		// so only the inner chains tell the two formulas apart.
+		tref fm = tau::get("(x = 0 && y = 0) || (z = 0 && w = 0)",
+			parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm,
+			"x = 0 || y = 0 || z = 0 || w = 0"));
+		CHECK(matches_wff_mod_and_or(fm,
+			"(w = 0 && z = 0) || (y = 0 && x = 0)"));
+	}
+
+	TEST_CASE("negative: a nested bf_and chain does not splice into"
+		" bf_or")
+	{
+		tref fm = tau::get("xy|zw", parse_bf()).value_or(nullptr);
+		CHECK_FALSE(matches_bf_mod_and_or(fm, "x|y|z|w"));
+		CHECK(matches_bf_mod_and_or(fm, "wz|yx"));
+	}
+
 	TEST_CASE("equality between two plain variables ignores orientation") {
 		// Both operands fall into term_comp's same, final category (a
 		// plain variable, neither io nor an uninterpreted constant), so

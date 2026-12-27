@@ -925,13 +925,16 @@ TEST_SUITE("ltlsynt proposition lists") {
 
 	// ── short names for propositions that do not fit ──────────────────
 
-	// 10000 inputs and 10000 outputs of 30 characters, a formula over
-	// them, and the lists that were refused before: both lists were far
-	// over the length of a command line.
+	// many_props_count inputs and as many outputs, of about 28 characters
+	// each, and a formula over them. Each list is far longer than a
+	// command line and fits one under the short names (`i1234,` takes 6
+	// characters). A Windows command line holds fewer than a Linux one.
+	constexpr size_t many_props_count = std::min<size_t>(10000,
+		ltlsynt_max_list_chars / 7);
 	struct many_props {
 		std::vector<std::string> ins, outs;
 		std::string formula;
-		many_props(size_t n = 10000) {
+		many_props(size_t n = many_props_count) {
 			for (size_t k = 0; k < n; ++k) {
 				ins.push_back("input_proposition_of_k_" + std::to_string(k));
 				outs.push_back("output_proposition_of_k_" + std::to_string(k));
@@ -950,12 +953,12 @@ TEST_SUITE("ltlsynt proposition lists") {
 		CHECK(r.value().ins == std::vector<std::string>{ "a" });
 		CHECK(r.value().outs == std::vector<std::string>{ "b" });
 		// and a spec that does not fit is renamed
-		many_props big(10000);
+		many_props big;
 		std::vector<std::string> argv;
 		CHECK(add_ltlsynt_propositions(argv, big.ins, big.outs).has_error());
 	}
 
-	TEST_CASE("10000 propositions of each kind are renamed to lists that fit") {
+	TEST_CASE("thousands of propositions of each kind are renamed to lists that fit") {
 		const many_props big;
 		auto r = ltlsynt_names_for(big.formula, big.ins, big.outs, {});
 		REQUIRE(r.has_value());
@@ -1033,7 +1036,7 @@ TEST_SUITE("ltlsynt proposition lists") {
 	}
 
 	TEST_CASE("hidden inputs get names of their own, and are not inputs twice") {
-		many_props big(6000);
+		many_props big;
 		const std::vector<std::string> hidden{ big.ins[2], big.ins[5] };
 		auto r = ltlsynt_names_for(big.formula, big.ins, big.outs, hidden);
 		REQUIRE(r.has_value());

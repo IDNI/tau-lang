@@ -6,8 +6,8 @@
 
 include(add_repl_test)
 
-# a data quantifier under a temporal operator has no proposition in the
-# skeleton (it used to become the constant 1: REALIZABLE)
+# a data quantifier whose variable is free in a temporal operator of its
+# scope is ill-formed, so the input is rejected
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
 	"realizable G (all x (F (i1[t] = x)))" "could not be decided" NO_FAIL_REGEX)
 
@@ -50,6 +50,16 @@ endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
 	"realizable G (all x:sbf F (o1[t]:sbf = x))" "${_no_prop}"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
+# Such a quantifier leaves where its scope reads the step alone, also beside a
+# conjunct whose quantifier the simplification of comparisons has already taken
+# away: `o1[t] = x` holds for some x at every step.
+add_repl_test(ltl_decisions-quantifier_beside_one_that_folds_leaves
+	"sat (G (all x:sbf (o1[t]:sbf != 0))) && (G (F (ex x:sbf (o1[t]:sbf = x))))"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|has no proposition|Error")
+add_repl_test(ltl_decisions-quantifiers_of_two_conjuncts_leave
+	"n (G (ex x:sbf (o1[t]:sbf = i1[t] & x))) && (G (F (ex x:sbf (o1[t]:sbf = x))))"
+	"%1: always i1\\[t\\]:sbf' ?&? ?o1\\[t\\]:sbf = 0[\r\n]" NO_TRACE
+	FAIL_REGEX "has no proposition|Error")
 # A quantifier over a bitvector, of finitely many values, is decided: `all x
 # G` moves under the G, and one output cannot equal every value.
 add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided
@@ -260,10 +270,11 @@ add_repl_test(ltl_decisions-consistency_option_has_no_effect
 	": T" REQUIRES ltlsynt)
 
 # a binary temporal or negated operand of U is wrapped, so the print
-# re-parses as the same tree
+# re-parses as the same tree; entered without a command, since a
+# normalizing command pushes the negation inward
 add_repl_test(ltl_decisions-print_wraps_negated_until_operand
-	"qelim (!((o1[t] = 1) && (o3[t] = 1))) until (o2[t] = 1)"
-	"\\(!\\(o1\\[t\\]:tau = 1 && o3\\[t\\]:tau = 1\\)\\) U o2")
+	"(!((o1[t] = 1) && (o3[t] = 1))) until (o2[t] = 1)"
+	"\\(!\\(o1\\[t\\] = 1 && o3\\[t\\] = 1\\)\\) U o2")
 add_repl_test(ltl_decisions-print_wraps_nested_until
 	"qelim ((o1[t] = 1) until (o2[t] = 1)) until (o3[t] = 1)"
 	"\\(o1\\[t\\]:tau = 1 U o2\\[t\\]:tau = 1\\) U o3")

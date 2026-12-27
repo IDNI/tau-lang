@@ -733,7 +733,10 @@ template <typename node> static result<int> factored_tau_valid(tref fm);
  * `0`. Otherwise @p fm is normalized and every DNF
  * path that is not unsatisfiable is kept, and so is every path that reads an
  * input, whose zero test does not distribute over `|`; the kept paths are deduplicated
- * and absorbed by `simplify_dnf_clauses`. With component factoring on
+ * and absorbed by `simplify_dnf_clauses`, and when every stream is read at
+ * step `t` reduced over their single statements and time-free literals
+ * (`statement_units`), so that the constants a run computes from each other
+ * stay small. With component factoring on
  * (`pack_ba_component_factoring_enabled`) and @p start_time `0`, validity
  * and each path's satisfiability are decided unit-wise where that is exact.
  * An undecided validity only skips that simplification.

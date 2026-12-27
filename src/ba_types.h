@@ -370,6 +370,14 @@ bool pack_owns_ba_type(size_t ba_type_id);
 template <NodeType node>
 size_t find_ba_type (tref term);
 
+/** @brief Return the type id of `node::ba::default_type()`, the pack's default type, registered on first call. */
+template <NodeType node>
+inline size_t default_type_id();
+
+/** @brief Whether @p t is the pack's default type, the one a text without an annotation has. */
+template <NodeType node>
+bool is_default_type(size_t t);
+
 /** @brief find_ba_type(term), falling back to the configured pack's default BA type when unresolved. */
 template <NodeType node>
 size_t find_ba_type_or_default (tref term);

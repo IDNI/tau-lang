@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__TAU__TAU_BA_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__TAU__TAU_BA_TMPL_H__
+
 #include "boolean_algebras/tau/tau_ba.h"
 
 #include <map>
@@ -73,37 +76,6 @@ struct tau_decision_cache {
 };
 
 } // namespace detail
-
-// Main formula of `fm` with its temporal quantifiers normalized;
-// normalize_scopes=false leaves the formulas below the temporal
-// quantifiers as they are. Used by ~, &, |, ^ below so newly combined
-// mains stay in a comparable form; the rec relations are left untouched.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
-	using node = typename tau_ba<BAs...>::node;
-	// Memoised per main tree: every Boolean operation on constants
-	// (~, &, |, +) normalises the temporal layer of its operands, and the
-	// same constants are operands over and over. Same key discipline as
-	// cached_tau_ba_predicate: the main tree identifies the element only
-	// when it carries no recurrence relations.
-	result<tref> r;
-	if (!fm.nso_rr.rec_relations.empty()) {
-		tref main = fm.nso_rr.main->get();
-		TAU_TRY(tref normalized,
-			(normalize_temporal_quantifiers<node, false>(main)));
-		return r.with_value(normalized);
-	}
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	tref key = fm.nso_rr.main->get();
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
-	// compute before emplace: normalisation can create new trees, and a
-	// rehash of `cache` must not happen with a half-built entry in it.
-	TAU_TRY(tref res, (normalize_temporal_quantifiers<node, false>(key)));
-	return r.with_value(cache.insert_or_assign(key, res).first->second);
-}
 
 // The API decides a program-set expression (api::program_set_realizable);
 // api.h is included after the algebras, and the call resolves when the
@@ -456,16 +428,71 @@ static tref complement_term(const tau_ba<BAs...>& x) {
 	return tau::build_bf_neg(t);
 }
 
-// The normalized main of @p x for a Boolean operator, which is total: a
-// main that does not normalize is used as it is, and the report of the
-// failure waits for the next boundary.
+// Whether @p x and @p y carry the same recurrence relations and their
+// placed mains @p lhs and @p rhs are each other's negation. Only where the
+// statements of a main start together is its negation, statement by
+// statement, its complement; other mains answer false.
+template <typename... BAs>
+static bool complementary_mains(const tau_ba<BAs...>& x,
+	const tau_ba<BAs...>& y, tref lhs, tref rhs)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	return x.nso_rr.rec_relations == y.nso_rr.rec_relations
+		&& tau::subtree_equals(to_nnf<node>(lhs),
+			to_nnf<node>(tau::build_wff_neg(rhs)))
+		&& always_statements_start_together<node>(lhs);
+}
+
+// Whether @p x and @p y are formulas known to be one element: the memo of
+// normalize_tau gives them the same normal form. A run compares a constant as
+// it was read with its normal form, and nothing is normalized here.
+template <typename... BAs>
+static bool known_equal(const tau_ba<BAs...>& x, const tau_ba<BAs...>& y) {
+	using node = typename tau_ba<BAs...>::node;
+	if (x.written_relative != y.written_relative
+		|| !x.nso_rr.rec_relations.empty()
+		|| !y.nso_rr.rec_relations.empty()) return false;
+	const auto& memo = detail::tau_decision_cache<node>::normalize_memo();
+	auto form = [&memo](tref main) {
+		const auto it = memo.find(main);
+		return it == memo.end() ? main : it->second;
+	};
+	return tree<node>::subtree_equals(form(element_main(x)),
+		form(element_main(y)));
+}
+
+// The formula @p fm with its temporal layer in reduced DNF and the always
+// statements of each clause merged into one.
+template <typename node>
+static result<tref> clauses_with_one_always_part(tref fm) {
+	result<tref> r;
+	TAU_TRY(tref dnf, temporal_layer_to_dnf<node>(fm));
+	TAU_TRY(tref reduced, reduce<node>(
+		merge_clause_always_statements<node>(dnf)));
+	return r.with_value(reduced);
+}
+
+// The main of @p x with its implicit `always` placed, for a Boolean
+// operator, which is total: a main that does not place is used as it is,
+// and the report of the failure waits for the next boundary. A decision
+// merges the always statements of a clause into one always part that starts
+// at the deepest lookback among them, so where they start at different steps
+// each clause is given that one part here: the operators read the start of
+// every statement from it (complement_own_starts, meet_own_starts).
 template <typename... BAs>
 requires BAsPack<BAs...>
-static tref normalized_main_or_own(const tau_ba<BAs...>& x) {
-	auto normalized = normalized_tau_ba_main(x);
-	if (normalized.has_value()) return normalized.value();
-	note_pending_failure(std::move(normalized));
-	return x.nso_rr.main->get();
+static tref placed_main_or_own(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	tref main = x.nso_rr.main->get();
+	auto placed = place_implicit_always<node>(main);
+	if (placed.has_value()
+		&& !always_statements_start_together<node>(placed.value())
+		&& !temporal_layer_left_as_written<node>(placed.value()))
+			placed = clauses_with_one_always_part<node>(placed.value());
+	if (placed.has_value()) return placed.value();
+	note_pending_failure(std::move(placed));
+	return main;
 }
 
 // A call of a definition: its name and the number of its arguments.
@@ -702,14 +729,27 @@ static bool reads_relative_offset(tref m) {
 		return x.is(tau::shift) || x.is(tau::fwd_shift); });
 }
 
+// The negation of the main @p m of an element, in negation normal form when
+// it reads a stream at a relative offset. A decision shifts a negated
+// conjunction or disjunction as one clause, by its deepest lookback, so
+// `!(φ W F && ψ W F)` would ask `F !φ` and `F !ψ` from one start.
+template <typename node>
+static tref negated_main(tref m) {
+	tref neg = tree<node>::build_wff_neg(m);
+	return reads_relative_offset<node>(neg)
+		&& !tau_lang::has_ctl_star_operators<node>(neg)
+			? to_nnf<node>(neg) : neg;
+}
+
 /**
  * @internal
- * @brief The negation @p nnf of the main of a formula constant, in
- * negation normal form, with each always statement outside every temporal
- * operator written as a clause of its own, `φ W F`
+ * @brief The negation @p neg of the main of a formula constant
+ * (negated_main) with each always statement outside every temporal operator
+ * written as a clause of its own, `φ W F`
  * (program_set_detail::always_as_own_clause).
  *
- * The normalized main holds one always part per clause, so the always
+ * The placed main holds one always part per clause where the starts of its
+ * statements differ (placed_main_or_own), so the always
  * statements of the negation are the negations of its sometimes
  * statements, each of which starts at its own lookback. A decision would
  * merge them into one always part that starts at the deepest lookback
@@ -728,15 +768,44 @@ static bool reads_relative_offset(tref m) {
  * @endinternal
  */
 template <typename node>
-static tref complement_own_starts(tref nnf) {
-	if (!reads_relative_offset<node>(nnf)
-		|| tau_lang::has_ctl_star_operators<node>(nnf)) return nnf;
-	tref own = program_set_detail::always_as_own_clause<node>(nnf);
-	if (own != nnf) {
-		LOG_DEBUG << "Complement with the start of each of its always "
-			"statements: " << LOG_FM(own);
-	}
+static tref complement_own_starts(tref neg) {
+	if (!reads_relative_offset<node>(neg)
+		|| tau_lang::has_ctl_star_operators<node>(neg)) return neg;
+	tref own = program_set_detail::always_as_own_clause<node>(neg);
+	if (own != neg) LOG_DEBUG << "Complement with the start of each of its "
+		"always statements: " << LOG_FM(own);
 	return own;
+}
+
+// @p x with its own definitions applied when its formula then reads a
+// stream at a relative offset, since the start of a statement shows only in
+// the expanded formula. Nothing when @p x states no such definition, holds
+// an expression, whose literals decide, still calls a definition of the
+// session, whose meaning is the one in force when the element is decided, or
+// when the application fails, which the decision reports.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static std::optional<tau_ba<BAs...>> own_definitions_applied(
+	const tau_ba<BAs...>& x)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const auto& rules = x.nso_rr.rec_relations;
+	if (rules.empty() || !x.nso_rr.main || x.term
+		|| (!reads_relative_offset<node>(x.nso_rr.main->get())
+			&& std::ranges::none_of(rules, [](const auto& rule) {
+				return reads_relative_offset<node>(
+					rule.second->get()); })))
+		return std::nullopt;
+	use_hooks_guard<node> hooks_on(true);
+	auto applied = nso_rr_apply<node>(x.nso_rr);
+	if (!applied.has_value()
+		|| tau::get(applied.value()).find_top(is<node, tau::ref>))
+			return std::nullopt;
+	LOG_DEBUG << "Operand with its own definitions applied: "
+		<< LOG_FM(applied.value());
+	return marked_written_relative(tau_ba<BAs...>(x.kind, {},
+		applied.value(), nullptr), x.written_relative);
 }
 
 } // namespace tau_ba_detail
@@ -752,6 +821,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 			tau::geth(tau::build_wff_neg(nso_rr.main->get()))), true);
 	if (run_update)
 		return tau_ba<BAs...>(~tau_ba<BAs...>(*this, false), true);
+	if (auto x = tau_ba_detail::own_definitions_applied(*this)) return ~*x;
 	// Push the negation in at the end in order to keep normalized forms
 	// after double negation of formulas.
 	// The negation of the specification is not the complement of its set
@@ -762,15 +832,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 		tref t = tau_ba_detail::complement_term(*this);
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
 			return lift(*c);
-		auto nmain = to_nnf<node>(tau::build_wff_neg(
-			tau_ba_detail::normalized_main_or_own(*this)));
+		auto nmain = tau_ba_detail::negated_main<node>(
+			tau_ba_detail::placed_main_or_own(*this));
 		return tau_ba<BAs...>(kind, nso_rr.rec_relations, nmain, t);
 	}
 	// Each always statement of the complement keeps its start
 	// (complement_own_starts).
-	auto nmain = tau::geth(tau_ba_detail::complement_own_starts<
-		node>(to_nnf<node>(tau::build_wff_neg(
-			tau_ba_detail::normalized_main_or_own(*this)))));
+	auto nmain = tau::geth(tau_ba_detail::complement_own_starts<node>(
+		tau_ba_detail::negated_main<node>(
+			tau_ba_detail::placed_main_or_own(*this))));
 	// The main identifies the element only without rec relations.
 	if (nso_rr.rec_relations.empty())
 		detail::tau_decision_cache<node>::complement_bases()
@@ -973,8 +1043,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 		&& !other.is_program_set())
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			& tau_ba<BAs...>(other, false), true);
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
+	if (auto x = tau_ba_detail::own_definitions_applied(*this))
+		return *x & other;
+	if (auto y = tau_ba_detail::own_definitions_applied(other))
+		return *this & *y;
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// The intersection of two sets of programs is the conjunction of the
 	// specifications, but each operand keeps its own warm-up, which the
 	// one always part of the conjunction does not: an operand that came
@@ -986,6 +1060,14 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// its decision gives the refusal (own_starts_refusal).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
 	const tau_ba_kind k = tau_ba_detail::joined_kind(*this, other);
+	// A formula and its negation share no trace, and no program satisfies
+	// both on every input. The main beside a set expression does not bound
+	// its set, so there the operands hold no expression.
+	if ((k == tau_ba_kind::formula || (!term && !other.term))
+		&& tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(k, {}, tau::_F(), nullptr),
+			written_relative || other.written_relative);
 	if (k == tau_ba_kind::program_set) {
 		tref t;
 		{
@@ -1041,8 +1123,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 		&& !other.is_program_set())
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			| tau_ba<BAs...>(other, false), true);
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
+	if (auto x = tau_ba_detail::own_definitions_applied(*this))
+		return *x | other;
+	if (auto y = tau_ba_detail::own_definitions_applied(other))
+		return *this | *y;
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// A program of a union of sets is in one operand for every input, which
 	// the disjunction of the specifications does not say: the expression is
 	// kept beside the disjunction, compiled with a selector when it decides
@@ -1056,6 +1142,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 			tau::build_bf_or(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
+	// Every trace is one of a formula or of its negation. Two sets need
+	// not cover every program so: one may break each formula on some input.
+	if (tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(tau::_T()),
+			written_relative || other.written_relative);
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_or(lhs, rhs));
@@ -1067,13 +1159,23 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	// as in operator&
+	// as in operator&; inside a run both complements are of updates, so
+	// that they keep the negation in place (operator~)
 	if ((run_update || other.run_update) && !is_program_set()
 		&& !other.is_program_set())
-		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
-			+ tau_ba<BAs...>(other, false), true);
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
+	{
+		if (run_update_depth == 0)
+			return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
+				+ tau_ba<BAs...>(other, false), true);
+		const tau_ba<BAs...> x(*this, true), y(other, true);
+		return (x & ~y) | (~x & y);
+	}
+	if (auto x = tau_ba_detail::own_definitions_applied(*this))
+		return *x + other;
+	if (auto y = tau_ba_detail::own_definitions_applied(other))
+		return *this + *y;
+	auto lhs = tau_ba_detail::placed_main_or_own(*this);
+	auto rhs = tau_ba_detail::placed_main_or_own(other);
 	// The symmetric difference of sets holds a complement and a union: the
 	// expression is kept beside it like theirs (program_set.h).
 	const tau_ba_kind k = tau_ba_detail::joined_kind(*this, other);
@@ -1085,6 +1187,14 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 			build_bf_xor<node>(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
+	// as in operator|
+	if (tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(tau::_T()),
+			written_relative || other.written_relative);
+	if (tau_ba_detail::known_equal(*this, other))
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(tau::_F()), written_relative);
 	// The exclusive or of constants that read back, outside CTL*, is
 	// `(x & y') | (x' & y)`, whose complements and meets keep the start of
 	// each always statement (complement_own_starts, meet_own_starts): the
@@ -2092,10 +2202,9 @@ static bool term_literal_branches(const tau_ba<BAs...>& x) {
 }
 
 // The number of values of the type @p tid when pack_value_constant names
-// each of them: the two of bool, 2^n for a bitvector of n bits read
-// modularly. 0 for any other type: an atomless or an order type has
-// infinitely many values, a bitvector under widening has no modular width,
-// and a width of 64 bits or more has a count that no size_t holds.
+// each of them: the two of bool, 2^n for a bitvector of n bits. 0 for any
+// other type: an atomless or an order type has infinitely many values, and a
+// width of 64 bits or more has a count that no size_t holds.
 template <typename node>
 static size_t finite_value_count(size_t tid) {
 	if (is_bool_type<node>(tid)) return 2;
@@ -2945,9 +3054,12 @@ result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
+	// the hooks fold the main of `{S} | {!S}` to T, while over an input
+	// that union need not hold every program
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
 		&& !fm.written_relative
 		&& !tau_ba_detail::keeps_term_form(fm)
+		&& !tau_ba_detail::has_input_term(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, true);
 }
 
@@ -3318,3 +3430,5 @@ std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__TAU__TAU_BA_TMPL_H__

@@ -1,12 +1,13 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "test_init.h"
-#include "test_Bool_helpers.h"
+#include "test_tau_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
 
 #include <bit>
 #include <random>
+#include <string>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
@@ -1755,8 +1756,8 @@ TEST_SUITE("QuantifiersOverTime") {
 			is_child<node_t, tau::wff_sometimes>) != nullptr );
 	}
 
-	TEST_CASE("a universal over bool under sometimes is expanded") {
-		tref res = normalized("always (all x:bool (sometimes o1[t]:bool = x)).");
+	TEST_CASE("a universal over one bit under sometimes is expanded") {
+		tref res = normalized("always (all x:bv[1] (sometimes o1[t]:bv[1] = x)).");
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
 	}
 
@@ -1987,7 +1988,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 ^^ y = 0)", false)))
 			== "(x != 0 || y = 0) && (y != 0 || x = 0)" );
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 ? y = 0 : z = 0)", false)))
-			== "(x != 0 || y != 0) && (x = 0 || z != 0)" );
+			== "x = 0 && y != 0 || x != 0 && z != 0" );
 	}
 
 	TEST_CASE("push_negation_in removes a double complement of a term") {
@@ -2247,4 +2248,211 @@ TEST_SUITE("HasNoBooleanCombsOfModels without hooks") {
 		REQUIRE( res.has_value() );
 		CHECK( !res.value() );
 	}
+}
+
+TEST_SUITE("fuse_constants") {
+
+	TEST_CASE("two constants of one type around a variable merge") {
+		tref t = parse_bf_or_fail("{a}:sbf & x:sbf & {b}:sbf");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{a & b}:sbf & x:sbf") );
+	}
+
+	// 3' = 252 and 5' = 250, joined to 254.
+	TEST_CASE("a complemented meet becomes a join with one constant") {
+		tref t = parse_bf_or_fail("({3}:bv[8] & y:bv[8] & {5}:bv[8])'");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{254}:bv[8] | y:bv[8]'") );
+	}
+
+	// The hooks keep `{c}:tau'` as written, so only the push complements it.
+	TEST_CASE("the complement of a tau constant is pushed into it") {
+		tref c = parse_bf_or_fail("{o5[t] = 0.}:tau");
+		tref t = parse_bf_or_fail("{o5[t] = 0.}:tau'");
+		REQUIRE( tau::get(t).child_is(tau::bf_neg) );
+		const tau& k = tau::get(c)[0];
+		REQUIRE( k.is(tau::ba_constant) );
+		tref res = fuse_constants<node_t>(t);
+		REQUIRE( tau::get(res).child_is(tau::ba_constant) );
+		CHECK( tau::get(res)[0].get() == tau::get_ba_constant(
+			~k.get_ba_constant(), k.get_ba_type()) );
+	}
+
+	// 12 | 10 = 14
+	TEST_CASE("a join chain merges its constants") {
+		tref t = parse_bf_or_fail("{12}:bv[8] | x:bv[8] | {10}:bv[8]");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{14}:bv[8] | x:bv[8]") );
+	}
+
+	// 12 ^ 10 = 6
+	TEST_CASE("a ring-sum chain merges its constants") {
+		tref t = parse_bf_or_fail("{12}:bv[8] ^ x:bv[8] ^ {10}:bv[8]");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{6}:bv[8] ^ x:bv[8]") );
+	}
+
+	// 12 & 10 = 8 in the chain below the sum.
+	TEST_CASE("arithmetic is no chain, a chain below it still merges") {
+		tref sum = parse_bf_or_fail("{3}:bv[8] + x:bv[8] + {5}:bv[8]");
+		CHECK( fuse_constants<node_t>(sum) == sum );
+		tref t = parse_bf_or_fail(
+			"({3}:bv[8] + x:bv[8]) + ({12}:bv[8] & y:bv[8] & {10}:bv[8])");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"({3}:bv[8] + x:bv[8]) + ({8}:bv[8] & y:bv[8])") );
+	}
+
+	// Typing rejects this chain, so it is built directly: 12 & 6 = 4 in
+	// bv[8] and 10 & 3 = 2 in bv[16].
+	TEST_CASE("constants of two types merge per type only") {
+		tref x = parse_bf_or_fail("x:bv[8]");
+		tref c12 = parse_bf_or_fail("{12}:bv[8]");
+		tref c6 = parse_bf_or_fail("{6}:bv[8]");
+		tref c10 = parse_bf_or_fail("{10}:bv[16]");
+		tref c3 = parse_bf_or_fail("{3}:bv[16]");
+		tref t = tau::build_bf_and(tau::build_bf_and(tau::build_bf_and(
+			tau::build_bf_and(c12, x), c10), c6), c3);
+		tref expected = tau::build_bf_and(tau::build_bf_and(
+			parse_bf_or_fail("{4}:bv[8]"), x),
+			parse_bf_or_fail("{2}:bv[16]"));
+		tref res = fuse_constants<node_t>(t);
+		CHECK( matches_tree_mod_and_or(res, expected) );
+		auto constants = [](tref n) {
+			trefs cs = tau::get(n).select_all(is<node_t, tau::ba_constant>);
+			std::ranges::sort(cs);
+			return cs;
+		};
+		CHECK( constants(res) == constants(expected) );
+	}
+
+	TEST_CASE("a formula fuses every atom") {
+		tref fm = parse_wff_or_fail(
+			"({12}:bv[8] & x:bv[8] & {10}:bv[8]) = y:bv[8]"
+			" && (z:bv[8] | {12}:bv[8] | {10}:bv[8]) != 0");
+		CHECK( matches_wff_mod_and_or(
+			fuse_constants<node_t>(fm),
+			"{8}:bv[8] & x:bv[8] = y:bv[8]"
+			" && z:bv[8] | {14}:bv[8] != 0") );
+	}
+
+	// 12 & 10 = 8 in the argument of a reference.
+	TEST_CASE("a reference argument fuses") {
+		tref fm = parse_wff_or_fail("f({12}:bv[8] & x:bv[8] & {10}:bv[8])");
+		CHECK( matches_wff_mod_and_or(
+			fuse_constants<node_t>(fm),
+			"f({8}:bv[8] & x:bv[8])") );
+	}
+
+	TEST_CASE("nothing to fuse returns the same node") {
+		tref t = parse_bf_or_fail("(x:bv[8] & y:bv[8]) | {12}:bv[8] | z:bv[8]'");
+		CHECK( fuse_constants<node_t>(t) == t );
+		tref fm = parse_wff_or_fail("x:bv[8] & {12}:bv[8] = y:bv[8] && z:bv[8] != 0");
+		CHECK( fuse_constants<node_t>(fm) == fm );
+	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// The points of qlt have no meet; no text writes one.
+	TEST_CASE("the points of an order are not merged") {
+		tref t = tau::build_bf_and(parse_bf_or_fail("{1}:qlt"),
+			parse_bf_or_fail("{2}:qlt"));
+		CHECK( fuse_constants<node_t>(t) == t );
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+}
+
+TEST_SUITE("split_independent_operands") {
+
+	// The join, or with ` & ` the meet, of @p n variables named after @p v.
+	static std::string chain(const std::string& v, size_t n,
+		const std::string& op = " | ")
+	{
+		std::string s;
+		for (size_t i = 0; i < n; ++i)
+			s += (i ? op : "") + v + std::to_string(i) + ":sbf";
+		return s;
+	}
+
+	// Ten variables, five on each side of the outer operator.
+	static const std::string joins
+		= "(" + chain("a", 5) + ") & (" + chain("b", 5) + ")";
+
+	TEST_CASE("a meet equated to 1 is a conjunction, and a join equated to 0") {
+		CHECK( matches_wff_mod_and_or(split_independent_operands<node_t>(
+				parse_wff_or_fail(joins + " = 1")),
+			(chain("a", 5) + " = 1 && " + chain("b", 5)
+				+ " = 1").c_str()) );
+		CHECK( matches_wff_mod_and_or(split_independent_operands<node_t>(
+				parse_wff_or_fail("(" + chain("a", 5, " & ")
+					+ ") | (" + chain("b", 5, " & ") + ") = 0")),
+			(chain("a", 5, " & ") + " = 0 && "
+				+ chain("b", 5, " & ") + " = 0").c_str()) );
+	}
+
+	TEST_CASE("an inequation, in both spellings, is a disjunction") {
+		const std::string split = chain("a", 5) + " != 1 || "
+			+ chain("b", 5) + " != 1";
+		CHECK( matches_wff_mod_and_or(split_independent_operands<node_t>(
+			parse_wff_or_fail(joins + " != 1")), split.c_str()) );
+		tref neg = parse_wff_or_fail("!(" + joins + " = 1)", false);
+		REQUIRE( tau::get(neg).child_is(tau::wff_neg) );
+		CHECK( matches_wff_mod_and_or(
+			split_independent_operands<node_t>(neg), split.c_str()) );
+	}
+
+	TEST_CASE("an equation below other operators is reached") {
+		CHECK( matches_wff_mod_and_or(split_independent_operands<node_t>(
+				parse_wff_or_fail("ex x:sbf F (x = 0 || ("
+					+ joins + " = 1))")),
+			("ex x:sbf F (x = 0 || (" + chain("a", 5) + " = 1 && "
+				+ chain("b", 5) + " = 1))").c_str()) );
+	}
+
+	TEST_CASE("few variables, and operands that share one, stay whole") {
+		for (const std::string& text : {
+			"(" + chain("a", 4) + ") & (" + chain("b", 4) + ") = 1",
+			"(" + chain("a", 5) + ") & (" + chain("b", 5)
+				+ " | a0:sbf) = 1",
+			joins + " = c:sbf", joins + " = 0" })
+		{
+			CAPTURE(text);
+			tref fm = parse_wff_or_fail(text);
+			CHECK( split_independent_operands<node_t>(fm) == fm );
+		}
+	}
+}
+
+TEST_SUITE("fold_constants") {
+
+	// 3' = 252; 12 & 10 = 8 and 8 | 1 = 9; 12 ^ 12 = 0.
+	TEST_CASE("an operator over constants alone is computed") {
+		CHECK( fold_constants<node_t>(parse_bf_or_fail("{3}:bv[8]'"))
+			== parse_bf_or_fail("{252}:bv[8]") );
+		CHECK( fold_constants<node_t>(parse_bf_or_fail(
+			"({12}:bv[8] & {10}:bv[8]) | {1}:bv[8]"))
+			== parse_bf_or_fail("{9}:bv[8]") );
+		CHECK( fold_constants<node_t>(parse_wff_or_fail(
+			"({12}:bv[8] ^ {12}:bv[8]) != 0")) == tau::_F() );
+	}
+
+	TEST_CASE("everything else stays as written") {
+		for (const char* text : { "(x:bv[8] & y:bv[8])'",
+			"({12}:bv[8] & x:bv[8])'",
+			"{12}:bv[8] & x:bv[8] & {10}:bv[8]" })
+		{
+			CAPTURE(text);
+			tref t = parse_bf_or_fail(text);
+			CHECK( fold_constants<node_t>(t) == t );
+		}
+		CHECK( fold_constants<node_t>(parse_bf_or_fail(
+			"(x:bv[8] & {3}:bv[8]')'"))
+			== parse_bf_or_fail("(x:bv[8] & {252}:bv[8])'") );
+	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	TEST_CASE("the points of an order are not combined") {
+		tref t = tau::build_bf_and(parse_bf_or_fail("{1}:qlt"),
+			parse_bf_or_fail("{2}:qlt"));
+		CHECK( fold_constants<node_t>(t) == t );
+	}
+#endif // TAU_PACK_HAS_BA_QLT
 }

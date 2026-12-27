@@ -20,6 +20,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -281,17 +282,23 @@ concept ba_has_value_constant = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::value_constant(t, v) }
 			-> std::convertible_to<tref>; };
 
-/// The type's values are the integers 0 .. 2^n - 1 (n = modular_width, 0 for
-/// a type that is not), read with unsigned modular semantics: the Boolean
-/// operators bitwise, + - * modulo 2^n, / % unsigned, shifts logical, the
-/// comparisons unsigned. modular_value reads the integer a constant holds.
+/// A finite Boolean algebra of n = modular_width atoms (0 for a type that is
+/// not), atom i of weight 2^i: its values are the integers 0 .. 2^n - 1, the
+/// Boolean operators acting bitwise. Its arithmetic, where it has any, is
+/// documented at ba_arith_ops_v.
+/// modular_bits reads the value of a constant as n binary digits, most
+/// significant first, so digit n-1-i tells whether atom i lies below it
+/// (nullopt when it holds none); modular_constant builds the constant of such
+/// digits (nullptr when they are not n binary digits).
 template <typename Node, typename BA>
 concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
-	&& requires(size_t t, tref c) {
+	&& requires(size_t t, tref c, std::string_view bits) {
 		{ ba_descriptor<BA, Node>::modular_width(t) }
 			-> std::convertible_to<size_t>;
-		{ ba_descriptor<BA, Node>::modular_value(t, c) }
-			-> std::convertible_to<std::optional<uint64_t>>; };
+		{ ba_descriptor<BA, Node>::modular_bits(t, c) }
+			-> std::convertible_to<std::optional<std::string>>;
+		{ ba_descriptor<BA, Node>::modular_constant(t, bits) }
+			-> std::convertible_to<tref>; };
 
 /// The type @p t has finitely many values, which @p BA lists in a fixed
 /// order: `first_value(t)` is the first, as a bf constant, and
@@ -326,8 +333,22 @@ template <typename Node, typename BA>
 concept ba_has_closed_decision_across_types = ba_has_closed_decision<Node, BA>
 	&& requires { requires ba_descriptor<BA, Node>::decides_closed_across_types; };
 
+/// decide_closed_linear decides a closed formula over the type whose
+/// arithmetic is linear, by a decision suited to that content: true when it
+/// holds, false when not, nullopt when undecided, and a failure that has a
+/// cause as the result's error, as decide_closed does.
+template <typename Node, typename BA>
+concept ba_has_closed_linear_decision = ba_has_descriptor_v<Node, BA>
+	&& requires(tref f) {
+		{ ba_descriptor<BA, Node>::decide_closed_linear(f) }
+			-> std::same_as<result<std::optional<bool>>>; };
+
+/// Which decision of a closed formula a caller poses: the owner's closed
+/// decision, or its decision for content whose arithmetic is linear.
+enum class closed_decision { plain, linear };
+
 /// decide_ground decides a formula without variables, streams or temporal
-/// operators whose constants are all of the type, which normalization leaves
+/// operators whose constants are all of the type, which simplification leaves
 /// standing when the type cannot decide its comparisons one at a time: true
 /// when it holds, false when not, nullopt when undecided.
 template <typename Node, typename BA>
@@ -348,6 +369,25 @@ concept ba_has_dense_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<std::optional<int>>;
 		{ ba_descriptor<BA, Node>::dense_order_between(t, a, b) }
 			-> std::convertible_to<tref>; };
+
+/// term_is_domain_element: the term `t` denotes a value of the type's
+/// variables for every assignment of its free variables, so `x = t` has a
+/// witness. Every term of a Boolean algebra does; a type whose variables
+/// range over less than its terms denote declares it.
+template <typename Node, typename BA>
+concept ba_has_term_is_domain_element = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t ty, tref t) {
+		{ ba_descriptor<BA, Node>::term_is_domain_element(ty, t) }
+			-> std::convertible_to<bool>; };
+
+/// order_is_total: the type's `<` is a total order between the terms `a`
+/// and `b`, so `a <= b` is `!(b < a)`. A lattice order is not: over the
+/// powerset of {1,2}, `!({1} <= {2})` holds and `{2} < {1}` does not.
+template <typename Node, typename BA>
+concept ba_has_order_is_total = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t ty, tref a, tref b) {
+		{ ba_descriptor<BA, Node>::order_is_total(ty, a, b) }
+			-> std::convertible_to<bool>; };
 
 /// The type's constants can name values the specification leaves open, as
 /// a dense order's named endpoints (`{c}`, `{[a, +inf)}`): constant_names
@@ -547,6 +587,11 @@ concept ba_has_type_tree_for = ba_has_descriptor_v<Node, BA>
  * per-element lambda, and a name is what the conformance test enumerates.
  */
 /// @brief The grammar's arithmetic term operators apply to @p BA's type.
+/// On a type of modular_width n > 0 they compute unsigned modulo 2^n:
+/// + - * modulo 2^n, / % unsigned, shifts logical, the comparisons unsigned,
+/// and a cast to it keeps the value mod 2^n. They compute at the type's width
+/// once an atom is elaborated by widening; a caller reading raw unelaborated
+/// atoms asks pack_widening_active itself.
 template <typename Node, typename BA>
 constexpr bool ba_arith_ops_v = [] {
 	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
@@ -642,6 +687,10 @@ concept ba_descriptor_complete =
                    -> std::convertible_to<bool>;                     }
  && requires { { ba_descriptor<BA, Node>::non_aba_omcat }
                    -> std::convertible_to<bool>;                     }
+	// anti-prenexing eliminates a block by its type's row, so every BA takes
+	// exactly one: atomless, finite (modular_bits) or non_aba_omcat
+ && (ba_descriptor<BA, Node>::atomless + ba_descriptor<BA, Node>::non_aba_omcat
+        + ba_has_modular_bits<Node, BA>) == 1
 	// type system
  && requires(tref t) {
         { ba_descriptor<BA, Node>::matches_type(t) }
@@ -695,8 +744,8 @@ concept ba_descriptor_complete =
 		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
 	|| requires(tref t) {
         ba_descriptor<BA, Node>::splitter_one(t);                    })
-	// symbol and term simplification -- simplify_term can run a bounded
-	// rewrite loop that gives up, so its result carries why
+	// symbol and term simplification -- simplify_term returns a result, so
+	// a BA whose simplification can fail says why
  && requires(tref t) {
         ba_descriptor<BA, Node>::simplify_symbol(t);                 }
  && requires(tref t) {

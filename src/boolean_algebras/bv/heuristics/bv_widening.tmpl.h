@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__
+
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "bv_widening.h"               // Only for IDE resolution, not really needed.
 
@@ -18,6 +21,8 @@ namespace idni::tau_lang {
 
 template <NodeType node>
 result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W);
+
+template <NodeType node> tref fold_constants(tref fm);
 
 /**
  * @internal
@@ -97,8 +102,8 @@ result<std::optional<size_t>> bv_closed_shift_amount(tref amount) {
 	if (*bound > bv_width_cap()) return r.with_value(SIZE_MAX);
 	TAU_TRY(size_t w, get_bv_width<node>(type));
 	bv_widening_pass_scope pass;
-	tref folded = tau::reget(*bound > w
-		? widen_term<node>(amount, w, *bound) : amount);
+	tref folded = fold_constants<node>(tau::reget(*bound > w
+		? widen_term<node>(amount, w, *bound) : amount));
 	return bv_literal_shift_amount<node>(tau::get(folded)[0]);
 }
 
@@ -947,22 +952,23 @@ result<tref> widen_atom(tref atom) {
 	const tau& n = tau::get(atom);
 	const size_t atom_type = n.get_ba_type();
 	if (!is_bv_type_family<node>(atom_type)) return r.with_value(atom); // not bv: no-op
-	// An atom typed under `overflow off` is exact already: its arithmetic
-	// carries the exact mark (the node's `ext` bit, ba_types_inference_off
-	// .tmpl.h). Widening it again would change its meaning.
-	if (n.find_top([](tref x) { return tau::get(x).value.ext != 0; }))
-		return r.with_value(atom);
-
-	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
-	const bool is_interval = n.value.nt == tau::bf_interval;
-	const size_t nsides = is_interval ? 3 : 2;
 	// The folds held while the atom was built (bv_widening_holds_folds)
 	// fire when it is built again at the width it keeps or the pass gives
 	// it, and inside its casts and opaque subterms, which compute as in the
 	// default mode: every node is computed at its own width there, so the
 	// folds are exact. The result is a fixed point of the pass.
 	bv_widening_pass_scope pass;
-	auto settled = [](tref a) { return tau::reget(a); };
+	auto settled = [](tref a) {
+		return fold_constants<node>(tau::reget(a)); };
+	// An atom typed under `overflow off` is exact already: its arithmetic
+	// carries the exact mark (the node's `ext` bit, ba_types_inference_off
+	// .tmpl.h). Widening it again would change its meaning.
+	if (n.find_top([](tref x) { return tau::get(x).value.ext != 0; }))
+		return r.with_value(settled(atom));
+
+	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
+	const bool is_interval = n.value.nt == tau::bf_interval;
+	const size_t nsides = is_interval ? 3 : 2;
 
 	// Step 1: idempotency guard (see is_side_saturated_at's doc comment): if every
 	// side is ALREADY uniformly expressed at the atom's own current width
@@ -1269,3 +1275,5 @@ result<tref> widen_bv_arithmetic(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_WIDENING_TMPL_H__

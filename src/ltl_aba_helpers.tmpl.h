@@ -2,6 +2,9 @@
 
 // ltl_aba_helpers.tmpl.h - Helpers, formula analysis, skeleton, io classification
 
+#ifndef __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -42,17 +45,6 @@ template <NodeType node>
 static bool is_aba_comparison(tref n) {
 	return is_atomic_fm<node>(n)
 		|| tree<node>::get(n).child_is(node::type::bf_interval);
-}
-
-// Whether a node of `fm` meets `pred`, memoised per formula through
-// cached. The closure type of `pred` names the cache, so each predicate
-// keeps its own.
-template <NodeType node, typename Pred>
-static bool cached_find_top(tref fm, const Pred& pred) {
-	static_assert(std::is_class_v<Pred>,
-		"a closure type names the cache of its predicate");
-	return cached<node, bool>(fm, [&] {
-		return tree<node>::get(fm).find_top(pred) != nullptr; });
 }
 
 // True if the formula subtree has at least one io_var node.
@@ -785,16 +777,6 @@ static std::optional<int_t> atom_uniform_shift(tref atom) {
 		else if (*shift != s) return std::nullopt;
 	}
 	return shift;
-}
-
-// The deepest lookback anywhere in @p body, nested operators included:
-// the steps before the first one the body can be read at, which sizes the
-// window of the data game.
-template <NodeType node>
-static int_t body_max_shift(tref body) {
-	using tau = tree<node>;
-	auto io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
-	return get_max_shift<node>(io_vars, false);
 }
 
 // A rule whose body reads a past that does not exist yet is inactive, so
@@ -2237,3 +2219,5 @@ bool has_program_set_stream(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__

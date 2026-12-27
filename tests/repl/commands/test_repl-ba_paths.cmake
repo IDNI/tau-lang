@@ -204,11 +204,12 @@ add_repl_test(ba_paths-bv_blasting_declines_a_shift_by_a_variable
 	"n ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]"
 	"ex b1 x<<b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
-# the all-ones constant, which the hooks print as 1, is a constant to blast
-add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_divisor
-	"normalize ex x:bv[3] (x / {7}:bv[3] = y:bv[3])"
-	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
-	FLAGS --preprocessing true --bv-widening false)
+# the all-ones constant, which the hooks print as 1, is a divisor like any
+# other: the quotient is 1 at 7 and 0 below it
+add_repl_test(ba_paths-bv_all_ones_divisor
+	"normalize ex x:bv[3] (x / {7}:bv[3] = y:bv[3] && x > {6}:bv[3])"
+	"%1: y = \\{ 1 \\}:bv\\[3\\][\r\n]" FAIL_REGEX "Error"
+	FLAGS --bv-widening false)
 add_repl_test(ba_paths-bv_blasting_reads_an_all_ones_multiplier
 	"normalize ex x:bv[3] (x * {7}:bv[3] = y:bv[3] && x < {2}:bv[3])"
 	"%1: [^\r\n]*y" FAIL_REGEX "%1: ex |Error"
@@ -252,6 +253,32 @@ add_repl_test(ba_paths-tau_constant_with_a_definition
 	"n {f(y) := y = 0. ex x f(x).}:tau & {ex z z = 0.}:tau. n {f(y) := y = 0. ex x f(x).}:tau | {all z z = 0.}:tau"
 	"%1[^\r\n]*: 1[\r\n].*%1[^\r\n]*: 1[\r\n]")
 
+# A rule written inside a constant reads back, so the constant starts at step 1
+# and meets the others only from there on: no program keeps o1 at 0 from step 0
+# and has o1[0] = 1. The three groupings of one meet agree.
+foreach(_case IN ITEMS
+		"first|({ G o1[t]:sbf = 0 }:tau & @Q@) & {o1[0]:sbf = 1}:tau"
+		"last|{ G o1[t]:sbf = 0 }:tau & (@Q@ & {o1[0]:sbf = 1}:tau)"
+		"apart|{o1[0]:sbf = 1}:tau & ({ G o1[t]:sbf = 0 }:tau & @Q@)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _meet)
+	string(REPLACE "@Q@" "{ q(x:sbf) := o2[t-1]:sbf = x. G q(0:sbf) }:tau"
+		_meet "${_meet}")
+	add_repl_test(ba_paths-tau_constant_rule_reads_back_${_name}
+		"sat ${_meet} != 0" "%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+
+# `< 1` and `= 1` of a formula ask whether its complement is 0, that no
+# program meets its negation, not whether every trace meets it: the environment
+# keeps i1 at 0, but no program makes it.
+add_repl_test(ba_paths-tau_constant_over_an_input_is_one
+	"n {F i1[t]:sbf = 1}:tau = 1" "%1: T[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-tau_constant_over_an_input_is_not_below_one
+	"n {F i1[t]:sbf = 1}:tau < 1" "%1: F[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-tau_constant_over_an_input_not_below_one
+	"n {F i1[t]:sbf = 1}:tau !< 1" "%1: T[\r\n]" NO_TRACE)
+
 # An indexed recurrence inside a tau constant reaches its base case, as it
 # does at top level, and one without a base case ends instead of hanging.
 add_repl_test(ba_paths-tau_constant_indexed_recurrence
@@ -270,7 +297,7 @@ add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 # exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: z:qlt !< w && z:qlt !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
+	"%1[^\r\n]*: z:qlt !< y && z:qlt !< w && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
 	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's
@@ -282,9 +309,26 @@ add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
 	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
-	"%1[^\r\n]*: w != \\{ 9 \\}:qlt && w < \\{ 1 \\}:qlt && w !< \\{ 0 \\}:qlt[\r\n]" NO_TRACE)
+	"%1[^\r\n]*: w !< \\{ 0 \\}:qlt && w < \\{ 1 \\}:qlt && w != \\{ 9 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
+	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
+# The same through sat, valid and normalize, which the anti-prenex
+# elimination sends through qlt's elimination of each variable of a block.
+add_repl_test(ba_paths-qlt_sat_binder_of_another_variable
+	"sat ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt)"
+	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-qlt_valid_negated_binder_of_another_variable
+	"valid !(ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt))"
+	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-qlt_valid_open_binder_of_another_variable
+	"valid ex y:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt)"
+	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-qlt_normalize_keeps_bounds_under_another_binder
+	"normalize ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
+	"%1[^\r\n]*: w !< \\{ 0 \\}:qlt && w < \\{ 1 \\}:qlt && w != \\{ 9 \\}:qlt[\r\n]" NO_TRACE)
+add_repl_test(ba_paths-qlt_sat_bounds_under_another_binder_refute
+	"sat ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
 # a width bv does not take is refused where it is written, with the range,
 # before anything is stored; a missing one is named as missing
@@ -317,3 +361,14 @@ add_repl_test(ba_paths-bv_width_missing
 add_repl_test(ba_paths-hsb_constant_prints_every_digit
 	"n o1[t]:hsb = {x[0] < 1.0000001}:hsb && o2[t]:hsb = {x[0] < 1.0000002}:hsb"
 	"x\\[0\\] - 1\\.0000001 < 0 .*x\\[0\\] - 1\\.0000002 < 0|x\\[0\\] - 1\\.0000002 < 0 .*x\\[0\\] - 1\\.0000001 < 0" NO_TRACE)
+
+# Over inputs no program forces `G i1 = 0` nor its complement, so both are 0 of
+# type tau and their join is 1: that the difference of two terms is 0 does not
+# order them, and q does not leave as a variable that only raises or lowers the
+# truth.
+add_repl_test(ba_paths-tau_join_with_a_constant_over_an_input
+	"n all q:tau (q | {always i1[t]:sbf = 0}:tau) = 0" "%1: F[\r\n]")
+add_repl_test(ba_paths-tau_ring_sum_with_a_constant_over_an_input
+	"n ex q:tau ({always i1[t]:sbf = 0}:tau ^ q:tau) != 0" "%1: T[\r\n]")
+add_repl_test(ba_paths-tau_meet_with_a_constant_over_an_input
+	"n all q:tau (q & {always i1[t]:sbf = 0}:tau) = 0" "%1: T[\r\n]")

@@ -237,7 +237,7 @@ TEST_SUITE("bdd variable width") {
 	// last variable is memoized, and the second conjunction is answered
 	// from the memo.
 	TEST_CASE("a node at the last variable keeps it beside a leaf") {
-		constexpr auto narrow = bdd_options::create(18, 4);
+		constexpr auto narrow = bdd_options<>::create(18, 4);
 		using nb = bdd<b4, narrow>;
 		bdd_init<b4, narrow>();
 		bdd_node_table_exhausted = false;

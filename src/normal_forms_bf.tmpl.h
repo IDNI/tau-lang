@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+
 // normal_forms_bf.tmpl.h - BF simplification: syntactic simplification, squeeze_absorb
 // Split from normal_forms.tmpl.h for readability.
 
@@ -1028,3 +1031,5 @@ tref squeeze_absorb(tref formula) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__

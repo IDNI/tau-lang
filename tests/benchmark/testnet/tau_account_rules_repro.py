@@ -42,7 +42,7 @@ import time
 from datetime import datetime
 
 LIMITS = ((100000, 20), (10000, 19), (1000, 18))  # (amount threshold, approver stream)
-ROUTER = "((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)."
+ROUTER = "always ( (!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1 )."
 BASE = "o1[t]:bv[24] = i1[t]:bv[24]"
 PART_OUT = 1000  # part k of a shared specification writes o(PART_OUT + k)
 SINGLE_OUT = 5
@@ -95,9 +95,15 @@ def expected(amount, slots):
     return '0' if any(amount > limit and slot not in slots for limit, slot in LIMITS) else '1'
 
 
+def typed(n):
+    """@p n as an input value: the braces make 1 the number one where a bare 1
+    is the value with every bit set."""
+    return '{ %d }' % n
+
+
 def tx_values(k, amount, slots):
-    values = {'i1': str(amount)}
-    values.update({'i%d' % s: str(approvers(k)[s - 18]) for s in slots})
+    values = {'i1': typed(amount)}
+    values.update({'i%d' % s: typed(approvers(k)[s - 18]) for s in slots})
     return values
 
 
@@ -160,7 +166,8 @@ def run_step(interp, values, rule_text=None):
         if outputs is not None:
             if report.has_error:
                 raise Refused("step: " + errors_of(report))
-            return {o.name: str(v) for o, v in outputs.items()}
+            # The number one prints as 1 or { 1 }.
+            return {o.name: str(v).strip('{} ') for o, v in outputs.items()}
         if not (report.awaiting_input and not moved):
             raise Refused("step: " + (errors_of(report) or "no outputs"))
     raise Refused("step: no outputs after 100 prompts")
@@ -298,7 +305,7 @@ def work_churn(job, progress):
         verdicts.add('account %d' % account, '%d with %s' % (amount, slots),
                      expected(amount, slots), outs.get('o%d' % SINGLE_OUT, 'missing'))
         if shared is not None:
-            shareds.append(timed(run_step, shared, {'i1': str(amount)})[1])
+            shareds.append(timed(run_step, shared, {'i1': typed(amount)})[1])
         del interp, outs
         if job['gc']:
             gc.collect()

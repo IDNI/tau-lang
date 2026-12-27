@@ -697,7 +697,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 
 #ifdef TAU_PACK_HAS_BA_SBF
 	// control: a refuted specification is unsat, and unsat alone
-	TEST_CASE("a refuted specification is unsat") {
+	TEST_CASE("a refuted specification is unsat"
+		* doctest::skip(!ltlsynt_available()))
+	{
 		auto i = tau_api::get_interpreter(
 			"always (([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf).");
 		CHECK(!i.has_value());

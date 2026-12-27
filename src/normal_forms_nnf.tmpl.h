@@ -3,6 +3,9 @@
 // normal_forms_nnf.tmpl.h - Negation normal form, push_negation, to_dnf/to_cnf
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -19,10 +22,13 @@ namespace idni::tau_lang {
  * `? :`, rebuilds it with the construction builders, which desugar it.
  * @tparam node Tree node type.
  * @tparam is_wff `true` for wff rules, `false` for bf rules.
+ * @tparam fuse_atoms `true` (default) fuses a negated atom into its negated
+ * operator; `false` returns such a node unchanged, so the `!` stays at
+ * formula level.
  * @param fm A `wff` or `bf` node.
  * @return The rewritten node, or @p fm when no rule applies.
  */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_one_in(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
@@ -30,6 +36,12 @@ tref push_negation_one_in(tref fm) {
 	if constexpr (is_wff) if (t.child_is(tau::wff_neg)) {
 		const tau& ct = t[0][0];
 		if (!ct.has_child()) return fm;
+		// Without atom fusion the ten atom cases below -- `bf_eq`,
+		// `bf_neq` and the eight order operators, which are what
+		// `is_atomic_fm` lists -- are skipped in one test and the
+		// negation stays where it is.
+		if constexpr (!fuse_atoms)
+			if (is_atomic_fm<node>(ct.get())) return fm;
 		switch (ct[0].value.nt) {
 			// !!A ::= A. Without this case to_nnf cannot remove a
 			// double negation and depends on the construction hooks
@@ -167,16 +179,19 @@ tref push_negation_one_in(tref fm) {
 }
 
 /** @internal @copydoc push_negation_in @endinternal */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_in(tref fm) {
 	auto pn = [](tref n) {
-		return push_negation_one_in<node, is_wff>(n);
+		return push_negation_one_in<node, is_wff, fuse_atoms>(n);
 	};
+	// The two `fuse_atoms` instantiations produce different trees for the
+	// same input, so each needs its own memo slot.
+	constexpr size_t slot = fuse_atoms
+		? MemorySlotPre::push_negation_in_m
+		: MemorySlotPre::push_negation_in_nofuse_m;
 	if constexpr (is_wff) return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(
-							pn, visit_wff<node>);
-	else return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(pn);
+		.template apply_unique<slot>(pn, visit_wff<node>);
+	else return pre_order<node>(fm).template apply_unique<slot>(pn);
 }
 
 // The distribution step of to_dnf (an `&` of two DNFs at n) or to_cnf (cnf:
@@ -237,10 +252,10 @@ result<tref> to_dnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, visit_wff<node>, layer_to_dnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, all, layer_to_dnf);
 	LOG_TRACE << "to_dnf/out: " << LOG_FM(out);
 	return r.with_value(out);
@@ -312,100 +327,31 @@ bool always_statements_start_together(tref fm) {
 	return true;
 }
 
-// True when the always statements @p group, the conjuncts of a negated
-// conjunction of the formula with the statements @p all, share nothing
-// with the rest of it: each occurs once, and no other statement reads a
-// stream that one of them reads. reduce then has nothing to cancel them
-// against, one by one.
-template <NodeType node>
-bool always_statements_stand_alone(const trefs& group,
-	const temporal_statements<node>& all)
-{
-	using tau = tree<node>;
-	if (!all.regular) return false;
-	auto streams = [](tref s) {
-		std::set<size_t> names;
-		for (tref v : tau::get(s).select_top(is_child<node, tau::io_var>))
-			names.insert(get_var_name_sid<node>(v));
-		return names;
-	};
-	std::set<size_t> read;
-	for (tref g : group) read.merge(streams(g));
-	std::vector<size_t> seen(group.size(), 0);
-	for (tref s : all.occurrences) {
-		bool member = false;
-		for (size_t i = 0; i < group.size(); ++i)
-			if (tau::get(group[i]) == tau::get(s))
-				member = true, ++seen[i];
-		if (member) continue;
-		for (size_t name : streams(s))
-			if (read.contains(name)) return false;
-	}
-	return std::all_of(seen.begin(), seen.end(),
-		[](size_t n) { return n == 1; });
-}
-
 // The temporal layer of fm in DNF: like to_dnf, but the descent stops at
-// every temporal quantifier, whose body is left as it is. With merge, the
-// always statements of each clause are merged before every reduce (see
-// merge_clause_always_statements). A failed reduce travels in the returned
-// result.
+// every temporal quantifier, whose body is left as it is. The always
+// statements of a clause are one always part, enforced from its deepest
+// lookback, so they are merged before every reduce, which reads each
+// statement as a variable of its own (see merge_clause_always_statements).
+// A failed reduce travels in the returned result.
 template <NodeType node>
-result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
+result<tref> temporal_layer_to_dnf(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto layer_to_dnf = [&](tref n) -> tref {
-		if (tau::get(n).child_is(tau::wff_and)) return merge
-			? distribute_normal_form_layer<node, false, true>(n, r)
-			: distribute_normal_form_layer<node, false, false>(n, r);
+		if (tau::get(n).child_is(tau::wff_and))
+			return distribute_normal_form_layer<node, false, true>(n, r);
 		return n;
 	};
 	// Pushing `!` over `&&` splits a conjunction of always statements, so
 	// its operand is first put in DNF with each clause merged: the negation
 	// then reads the clause's always part as a whole.
-	//
-	// Without merge the negation is pushed over the conjunction as it
-	// stands, with one exception. `!(G a && G b)` would become
-	// `F !a || F !b`, two clauses where the merged `F !(a && b)` is one
-	// goal, and a conjunction of n such negations 2^n clauses that no
-	// reduce folds: ten of them over twenty streams gave 1024 clauses.
-	// Keeping the statements apart only pays when reduce can cancel one of
-	// them against the rest of the formula, as in a chain of `<->`, where
-	// every statement occurs on both sides. So the always statements under
-	// a negated conjunction are still merged when they stand alone in the
-	// formula (always_statements_stand_alone): the statements start
-	// together here, so `G a && G b` is `G (a && b)`.
-	std::optional<temporal_statements<node>> statements;
-	auto merge_alone = [&](tref n) {
-		tref c = tau::get(n)[0].first();
-		trefs always;
-		tref rest = tau::_T();
-		for (tref conj : get_cnf_wff_clauses<node>(c)) {
-			if (is_child<node>(conj, tau::wff_always))
-				always.push_back(conj);
-			else rest = tau::build_wff_and(rest, conj);
-		}
-		if (always.size() < 2) return n;
-		if (!statements)
-			statements = collect_temporal_statements<node>(fm);
-		if (!always_statements_stand_alone<node>(always, *statements))
-			return n;
-		tref always_part = tau::_T();
-		for (tref a : always)
-			always_part = always_conjunction<node>(always_part, a);
-		tref merged = tau::build_wff_always(always_part);
-		return tau::build_wff_neg(tau::get(rest).equals_T() ? merged
-			: tau::build_wff_and(merged, rest));
-	};
 	auto pn = [&](tref n) {
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_neg) && tau::get(t[0].first())
 				.child_is(tau::wff_and))
 		{
-			if (!merge) return push_negation_one_in<node>(
-				merge_alone(n));
 			tref c = t[0].first();
-			auto d = temporal_layer_to_dnf<node>(c, merge);
+			auto d = temporal_layer_to_dnf<node>(c);
 			if (!d.has_value()) {
 				r.merge(std::move(d));
 				return n;
@@ -420,29 +366,9 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 		if (is_temporal_quantifier<node>(n)) return false;
 		return true;
 	};
-	tref out = pre_order<node>(fm).apply_unique(pn, visit, layer_to_dnf);
+	tref out = pre_order<node>(fm).apply_unique_pure(pn, visit, layer_to_dnf);
 	if (r.has_error()) return r;
 	return r.with_value(out);
-}
-
-// The always statements of a clause are one always part, enforced from its
-// deepest lookback, so they are merged before each reduce, which reads every
-// statement as a variable of its own. When every statement of the formula
-// starts at the same step, 0 or a common lookback k, a statement means the
-// same alone as in any always part: the part starts at k whichever of them
-// it holds, and so does each sometimes statement, a clause of its own. They
-// are one always part already (`G a && G b` is `G (a && b)`), and merging
-// only renames them: `!(G a && G b)` becomes `F !(a && b)`, an atom beside
-// `F !a` and `F !b`, which reduce cannot cancel against `G a`. Each `<->`
-// negates a conjunction, so a chain of them over always statements grew
-// clauses reduce could not fold: four statements took minutes. Such a
-// formula is put in DNF without the merges, but for the always statements
-// under a negated conjunction that stand alone in it (see pn above);
-// normalize_temporal_quantifiers still merges the clauses of the result.
-template <NodeType node>
-result<tref> temporal_layer_to_dnf(tref fm) {
-	return temporal_layer_to_dnf<node>(fm,
-		!always_statements_start_together<node>(fm));
 }
 
 /** @internal @copydoc to_cnf @endinternal */
@@ -467,10 +393,10 @@ result<tref> to_cnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, visit_wff<node>, layer_to_cnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, all, layer_to_cnf);
 	LOG_TRACE << "to_cnf/out: " << LOG_FM(out);
 	return r.with_value(out);
@@ -695,3 +621,5 @@ tref replace_free_vars_by(tref fm, tref val) {
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__

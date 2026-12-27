@@ -187,23 +187,26 @@ struct tau_ba {
 	auto operator<=>(const tau_ba<BAs...>&) const;
 
 	/**
-	 * @brief Complement. Of a formula, the NNF of `¬main`, with the
-	 * temporal quantifiers of `main` normalized; the recurrence relations
-	 * are kept. Of a set of programs, the set expression `x'`
+	 * @brief Complement. Of a formula, `¬main`, with the implicit `always`
+	 * of `main` made explicit; the recurrence relations are kept, and each
+	 * always statement of the complement starts at the step of the
+	 * statement it negates. Of a set of programs, the set expression `x'`
 	 * (program_set.h), since a program is outside a specification when one
 	 * input path breaks it; the expression is compiled when the element is
 	 * decided, where the inputs of the whole expression are known.
 	 *
-	 * Total: a failed normalization falls back to the unnormalized main.
+	 * Total: a failed placement falls back to the unplaced main.
 	 * @return The complement element.
 	 */
 	tau_ba<BAs...> operator~() const;
 
 	/**
-	 * @brief Conjunction of the (temporally normalized) main formulas, with
+	 * @brief Conjunction of the main formulas (implicit `always` explicit), with
 	 * the recurrence relations of both operands merged. Of two sets of
 	 * programs, their intersection, the set expression `a & b` beside that
-	 * conjunction.
+	 * conjunction. Two operands with the same recurrence relations whose
+	 * mains are each other's negation give the zero element, two sets when
+	 * neither holds an expression.
 	 *
 	 * @param other The right operand.
 	 * @return The meet of the two elements.
@@ -211,11 +214,12 @@ struct tau_ba {
 	tau_ba<BAs...> operator&(const tau_ba<BAs...>& other) const;
 
 	/**
-	 * @brief Disjunction of the (temporally normalized) main formulas, with
-	 * the recurrence relations of both operands merged. Of two sets of
-	 * programs, their union, the set expression `a | b` (program_set.h): a
-	 * program is in the union when it is in one operand for every input,
-	 * which the disjunction does not say.
+	 * @brief Disjunction of the main formulas (implicit `always` explicit), with
+	 * the recurrence relations of both operands merged; two formulas with
+	 * the same recurrence relations whose mains are each other's negation
+	 * give the one element. Of two sets of programs, their union, the set
+	 * expression `a | b` (program_set.h): a program is in the union when it
+	 * is in one operand for every input, which the disjunction does not say.
 	 *
 	 * @param other The right operand.
 	 * @return The join of the two elements.
@@ -223,9 +227,10 @@ struct tau_ba {
 	tau_ba<BAs...> operator|(const tau_ba<BAs...>& other) const;
 
 	/**
-	 * @brief Exclusive or: like `operator|`, the exclusive or of the
-	 * (temporally normalized) main formulas, with the recurrence relations
-	 * merged; of two sets of programs, their symmetric difference `a ^ b`.
+	 * @brief Exclusive or: like `operator|`, the exclusive or of the main
+	 * formulas (implicit `always` explicit), with the recurrence relations
+	 * merged, or the one element for two formulas that are each other's
+	 * negation; of two sets of programs, their symmetric difference `a ^ b`.
 	 *
 	 * @param other The right operand.
 	 * @return The symmetric difference of the two elements.

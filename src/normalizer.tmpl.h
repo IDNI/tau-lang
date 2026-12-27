@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NORMALIZER_TMPL_H__
+#define __IDNI__TAU__NORMALIZER_TMPL_H__
+
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -13,6 +16,7 @@
 #include "normalizer.h"
 #include "normal_forms.h"
 #include "definitions.h"
+#include "anti_prenex/anti_prenex.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -123,233 +127,293 @@ tref scope_out_independent_conjuncts(tref fm) {
 	return post_order<node>(fm).apply_unique(lift, while_is_formula<node>);
 }
 
-/**
- * @internal
- * @brief Push/eliminate all quantifiers in `form`, resolving arithmetic
- * content along the way.
- *
- * Sequence: the pack's definitional-existential elimination and case split
- * (both identities on the formula's meaning);
- * `scope_out_independent_conjuncts`; `resolve_quantifiers`, which hands a
- * closed arithmetic (sub-)formula to the owning BA's solver; `anti_prenex`
- * guided by an eliminability analysis that treats arithmetic as solver-owned,
- * and a resolve pass; a second analysis, which lets Boole decomposition take
- * arithmetic scopes when a foreign BA constant means no solver can own them,
- * with another `anti_prenex` and resolve pass. With an arithmetic theory in
- * the pack, an optional whole-formula preprocessing attempt follows
- * (`preprocess_placement == per_formula`), and a closed solvable result
- * collapses to `T`/`F` on a definite solver answer.
- * @tparam node Tree node type.
- * @param form Formula to process.
- * @return Formula with quantifiers pushed/eliminated as far as possible, or
- * the error of a failing resolve, anti-prenex or preprocessing step.
- *
- * @par Example
- * @code{.cpp}
- * // ex x (x|y = 0): x is eliminated entirely, leaving just y = 0
- * tref fm = get_nso_rr("ex x x|y = 0.").value().main->get();
- * tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
- * // tau::get(res).to_str() == "y = 0"
- * CHECK( !tau::get(res).find_top(is<node_t, tau::wff_ex>) );
- * @endcode
- * @endinternal
- */
 template <NodeType node>
-result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
-	using tau = tree<node>;
-	result<tref> r;
-	LOG_TRACE << "eliminate_arithmetic_and_quantifiers/form: " << LOG_FM(form);
-	// Case-split quantifier elimination is an identity on the formula, so
-	// running it unconditionally is always safe. Which BA, if any, can make
-	// progress is for the pack fold to decide, and the owning BA gates it.
-	// Definitional existentials first: an output that a total definition
-	// determines is substituted where it is read -- and dropped where it is
-	// not -- before the case split can copy its definition into every
-	// instance and before the closed formula reaches the solver with the
-	// binders still on it (GitHub #124). Gated by the owning BA, and an
-	// identity on the formula like the case split.
-	form = pack_eliminate_definitional_existentials<node>(form);
-	form = pack_case_split_quantifiers<node>(form);
-	LOG_DEBUG << "After definitional existential elimination and case split: "
-		<< LOG_FM(form);
+inline tref flatten_always_conjuncts(tref fm);
 
-	// Before anything blasts or decomposes: a foreign-typed sibling conjunct
-	// inside a bitvector quantifier's scope makes the whole scope fail
-	// `is_bv_solvable_formula`, so the solver shortcut below is skipped and
-	// the scope gets blasted instead -- and eliminating the auxiliary bit
-	// variables blasting introduces is itself exponential in the bitwidth.
-	// Scoping those conjuncts out first leaves a closed, purely bitvector
-	// scope the solver decides directly, keeping the common mixed-type case
-	// off the blasting path entirely.
-	form = scope_out_independent_conjuncts<node>(form);
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After scoping out independent conjuncts and resolving "
-		"quantifiers: " << LOG_FM(form);
-	// Anti-prenexing runs twice, each pass over its own analysis of the
-	// formula (`analyse_formula`). The analysis freezes a variable used as
-	// an argument of an unresolved predicate reference (`wff_ref`), or
-	// entangled with one through a shared atom, so it is not
-	// Boole-decomposed. It is keyed on the nodes of the tree the previous
-	// pass rebuilt, its bound variables included, and anti_prenex starts by
-	// canonizing the quantifier ids: they are canonized before each
-	// analysis, or a verdict recorded for one binder is read for another
-	// that anti_prenex renames to its name.
-	//
-	// The two passes are not collapsible into one: either single-pass
-	// variant fails `test_integration-interpreter-bv`'s "nested conditionals
-	// over mixed tau/bv streams stay sat". The second pass depends on the
-	// first having already run, on a formula whose non-bv structure is
-	// resolved. The analysis cannot replace that staging: `blasteable` is
-	// consumed only inside `eliminate_block_over_clause`, whereas which
-	// quantifiers `collect_quantifier_block` treats as transparent, and what
-	// `blast_block` hands to the solver, read only the boolean `el.skip(n)`.
-	{
-		analysis_context<node> ctx1;          // arith_is_solver_owned = true
-		form = canonize_quantifier_ids<node>(form);
-		const eliminability<node> el1 = analyse_formula<node>(form, ctx1);
-		TAU_TRY(form, anti_prenex<node>(form, el1));
-	}
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After anti-prenexing with solver-owned arithmetic "
-		"(pass 1) and resolving: " << LOG_FM(form);
-	// Pass 2: arithmetic floor only where the solver could own the
-	// content; the arithmetic/blasteable seeds still hold
-	// unconditionally.
-	//
-	// Arithmetic-typed content is skipped here as well, not just the
-	// arithmetic residue the `arithmetic` verdict marks. Blasting
-	// rewrites arithmetic into per-bit equality/comparison atoms that
-	// are still arithmetic-typed but no longer arithmetic-tainted, so
-	// that verdict stops applying to them and they become eligible for
-	// generic Boole decomposition -- hundreds of atoms per blasted
-	// operation, each split copying the whole formula, and every BDD
-	// node operation on an arithmetic leaf allocating solver terms
-	// (those leaves are solver-term-backed, so this is never the cheap
-	// path atomless content enjoys). Skipping them leaves the
-	// quantifier in place instead, which is sound; whatever is
-	// closeable has already been decided by the solver via
-	// scope_out_independent_conjuncts and the resolve passes above,
-	// and a genuinely open arithmetic scope (e.g. `ex x (x + y = 0)`
-	// with `y` free) could not be reduced by decomposing it anyway.
-	//
-	// The completeness this gives up is bounded and pinned. "Already
-	// decided by the solver" holds only for a scope `pack_can_solve`
-	// accepts; a *closed* scope it rejects (arithmetic plus an
-	// unresolved wff_ref, say) is neither decided here nor
-	// decomposable afterwards, so it comes back with its quantifier
-	// intact. That is the intended outcome, not an oversight: it is
-	// what `is_non_temp_nso_*`'s check_decided fallback reports rather
-	// than asserts (for an unresolved wff_ref, as the user's error of
-	// refuse_unresolved_calls), and it is pinned by
-	// "undecidable closed bv scope keeps its quantifier"
-	// (test_integration-wff_normalization.cpp) together with the
-	// UndecidableNormalizationFallback suite (test_normal_forms.cpp).
-	//
-	// ...but "intended outcome" only holds where the caller can live
-	// with an undecided formula. `interpreter::step` cannot: a
-	// surviving quantifier leaves its step system unsolvable and the
-	// run reports "Tau specification is unexpectedly unsat". So the
-	// blanket arithmetic skip is applied only where its own
-	// justification above holds -- where the solver could own this
-	// arithmetic content. A formula carrying a constant of another
-	// Boolean algebra (a `:tau` spec constant, say, as every `run`
-	// over mixed `:tau` and `:bv[N]` streams produces) is one the
-	// solver cannot translate at all, so neither the resolve passes
-	// nor blasting will ever decide its arithmetic scopes; skipping
-	// them there strands the quantifier for good. Boole decomposition
-	// is the only route left, so let it have them -- the `arithmetic`
-	// verdict still keeps genuinely unsupported arithmetic out of it,
-	// and the atom counts in a mixed formula are the spec's own, not
-	// blasting's per-bit residue.
-	//
-	// The pass is not gated on the pack having an arithmetic theory; only
-	// the solver steps below are. A pack with no BA declaring both
-	// arith_ops and solve -- every pack without bv -- still needs this
-	// second anti-prenex/resolve, because it is what closes a scope like
-	// `ex b (b != 1)`. A quantifier surviving there reaches check_decided
-	// as undecided, and the LTL(ABA) feasibility checks then leave a
-	// realizable spec undecided instead of deciding it. ctx2 needs no gate either -- with no arithmetic-owning BA
-	// has_foreign_arith_constant holds of every constant, which is the
-	// Boole-decomposition branch the paragraph above asks for.
-	analysis_context<node> ctx2;
-	ctx2.arith_is_solver_owned = !has_foreign_arith_constant<node>(form);
-	form = canonize_quantifier_ids<node>(form);
-	const eliminability<node> el2 = analyse_formula<node>(form, ctx2);
-	TAU_TRY(form, anti_prenex<node>(form, el2));
-	TAU_TRY(form, resolve_quantifiers<node>(form));
-	LOG_DEBUG << "After anti-prenexing (pass 2, arithmetic solver owned: "
-		<< LOG_VAL(ctx2.arith_is_solver_owned) << ") and resolving: "
-		<< LOG_FM(form);
-	if constexpr (pack_has_arithmetic_theory_v<node>) {
-		// The per-formula preprocessing destination: one attempt on the
-		// whole formula, after the last anti-prenex/resolve pass and before
-		// the final closed-formula check below. Inert at the default
-		// (`preprocess_placement == per_leaf`).
-		//
-		// The final check itself is deliberately NOT gated on
-		// `solver_placement`: it is the single "final" solver site that
-		// both `per_closed_block` and `per_formula` rely on, so it runs
-		// under every setting.
-		if (preprocessing && preprocess_placement == preprocess_site::per_formula) {
-			TAU_TRY(tref pre_val, pack_preprocess<node>(form));
-			if (pre_val != form) {
-				tref blasted = pre_val;
-				if (preprocess_method == preprocess_mode::anti_prenex_result) {
-					TAU_TRY(form, anti_prenex<node>(blasted,
-						eliminability<node>::arith_only()));
-				} else form = blasted;
-				LOG_DEBUG << "After per-formula preprocessing: "
-					<< LOG_FM(form);
-			}
-		}
-		if (get_free_vars<node>(form).empty()
-			&& pack_can_solve<node>(form))
-		{
-			// Only commit to T/F on a definite answer: an unknown
-			// result, or translation failing, means we cannot
-			// decide, not that the formula is false.
-			if (auto sat = pack_sat_status<node>(form)) {
-				LOG_DEBUG << "Closed formula decided by the solver, "
-					"satisfiable: " << LOG_VAL(*sat);
-				return r.with_value(*sat ? tau::_T() : tau::_F());
-			}
-		}
-	}
-	LOG_TRACE << "eliminate_arithmetic_and_quantifiers/form: " << LOG_FM(form);
-	return r.with_value(form);
+/// Whether @p n holds a temporal operator (`is_temporal_quantifier`). One
+/// function, so that its callers share the cache of `cached_find_top`.
+template <NodeType node>
+bool has_temporal_operator(tref n) {
+	return cached_find_top<node>(n, [](tref x) {
+		return is_temporal_quantifier<node>(x); });
 }
 
-// Replaces each maximal temporal-free wff below a temporal or CTL* operator
-// by T or F when normalize_non_temp decides it, and leaves it untouched
-// otherwise; rebuilding through the hooks then applies the constant-operand
-// laws (`φ U F = F`, `F W ψ = ψ`, ...). Data quantifiers are not entered.
-// Returns fm itself when nothing folds; a normalization error counts as
-// undecided.
+/// Whether @p n holds a future temporal operator
+/// (`is_future_temporal_quantifier`), read as has_temporal_operator is.
 template <NodeType node>
-tref fold_constant_temporal_operands(tref fm) {
+bool has_future_operator(tref n) {
+	return cached_find_top<node>(n, [](tref x) {
+		return is_future_temporal_quantifier<node>(x); });
+}
+
+/// Whether the conjuncts of @p fm hold one with past operators and no future
+/// one. Beside a future conjunct, or alone, it is read at every step, while
+/// place_implicit_always leaves such a member bare only where it is read at
+/// step 0.
+template <NodeType node>
+bool has_bare_past_conjunct(tref fm) {
+	return std::ranges::any_of(get_cnf_wff_clauses<node>(fm), [](tref m) {
+		return has_temporal_operator<node>(m)
+			&& !has_future_operator<node>(m); });
+}
+
+/// Q x (A ∘ T) is (Q x A) ∘ T when x is free in no member of T, the
+/// members holding a temporal operator. A binder whose variable is free in
+/// a member of T is a quantifier over time: it stays around the members
+/// that hold no temporal operator or hold the variable, and the others
+/// leave its scope. A prefix is scoped innermost first, so an inner binder
+/// is out of the way of an outer one.
+template <NodeType node>
+tref scope_onto_temporal_free_members(tref n) {
 	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || !t.has_child()) return fm;
-	if (!t.find_top(is_temporal_quantifier<node>)) {
-		auto n = normalize_non_temp<node>(fm);
-		if (n.has_value() && n.value()) {
-			if (tau::get(n.value()).equals_T()) return tau::_T();
-			if (tau::get(n.value()).equals_F()) return tau::_F();
+	if (!is_child_quantifier<node>(n)) return n;
+	trefs binders;
+	tref body = n;
+	for (; is_child_quantifier<node>(body);
+		body = tau::get(body)[0].second())
+		binders.push_back(body);
+	for (tref q : binders | std::views::reverse) {
+		const tref var = tau::trim2(q);
+		const bool is_or = is_child<node>(body, tau::wff_or);
+		const typename node::type nt = is_or ? tau::wff_or : tau::wff_and;
+		trefs inside, outside;
+		for (tref m : get_leaves<node>(body, nt))
+			(!has_temporal_operator<node>(m)
+				|| hasbc(get_free_vars<node>(m), var,
+					tau::subtree_less) ? inside : outside)
+						.push_back(m);
+		if (!inside.empty()) {
+			tref a = is_or ? tau::build_wff_or(inside)
+				: tau::build_wff_and(inside);
+			outside.insert(outside.begin(),
+				is_child<node>(q, tau::wff_ex)
+				? build_wff_ex<node>(var, a, false)
+				: build_wff_all<node>(var, a, false));
 		}
-		return fm;
+		body = is_or ? tau::build_wff_or(outside)
+			: tau::build_wff_and(outside);
 	}
-	const auto& op = t[0];
-	if (op.value.nt == tau::wff_ex || op.value.nt == tau::wff_all) return fm;
-	trefs ch;
-	bool changed = false;
-	for (size_t i = 0; i < op.children_size(); ++i) {
-		tref c = op.child(i);
-		tref f = fold_constant_temporal_operands<node>(c);
-		changed |= f != c;
-		ch.push_back(f);
+	return body;
+}
+
+/// @p fm with every `always` and `sometimes` replaced by its body.
+template <NodeType node>
+tref drop_temporal_wrappers(tref fm) {
+	using tau = tree<node>;
+	auto strip = [](tref n) {
+		while (is_child<node>(n, tau::wff_always)
+			|| is_child<node>(n, tau::wff_sometimes)) n = tau::trim2(n);
+		return n;
+	};
+	return pre_order<node>(fm).apply_unique(strip);
+}
+
+/** @internal @copydoc normalize_parts @endinternal */
+template <NodeType node, typename part_fn_t>
+result<tref> normalize_parts(tref fm, part_fn_t&& part) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "normalize_parts/fm: " << LOG_FM(fm);
+	// The past operators above the visited node.
+	size_t past = 0;
+	// Below one, a comparison can read a step that has no value and is then
+	// false, its negation true, so `x != 1` is not `x = 0` there.
+	auto keeps_comparisons = [&past](tref p) {
+		return past != 0 && !tau::get(p).find_top([](tref n) {
+				return is_child_quantifier<node>(n)
+					|| is_functional_quantifier<node>(n); })
+			&& tau::get(p).find_top(is_io_var<node>);
+	};
+	auto norm = [&](tref p) {
+		if (r.has_error()) return p;
+		const auto v = r.merge_take(part(p));
+		if (!v || !*v) return p;
+		const tau& nv = tau::get(*v);
+		return nv.equals_T() || nv.equals_F() || !keeps_comparisons(p)
+			? *v : p;
+	};
+	auto is_past = [](tref n) {
+		return tau::get(n).is(tau::wff_since)
+			|| tau::get(n).is(tau::wff_trigger);
+	};
+	if (!has_temporal_operator<node>(fm)) {
+		tref res = norm(fm);
+		if (r.has_error()) return r;
+		LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
+		return r.with_value(res);
 	}
-	if (!changed) return fm;
-	return tau::get(t.value, tau::get(op.value, ch));
+	auto f = [&](tref n) {
+		if (is_past(n)) ++past;
+		return scope_onto_temporal_free_members<node>(n);
+	};
+	auto enter = [&](tref n, tref parent) {
+		if (r.has_error()) return false;
+		if (!tau::get(n).is(tau::wff))
+			return parent && tau::get(parent).is(tau::wff);
+		return is_spine<node>(n, parent) || has_temporal_operator<node>(n);
+	};
+	auto up = [&](tref n, tref parent) -> tref {
+		if (r.has_error()) return n;
+		const auto& t = tau::get(n);
+		if (t.is(tau::wff)) {
+			// What the hooks left temporal-free is a part of its parent,
+			// or the root's one part.
+			if (!has_temporal_operator<node>(n))
+				return parent ? n : norm(n);
+			const bool is_and = is_child<node>(n, tau::wff_and);
+			if ((!is_and && !is_child<node>(n, tau::wff_or))
+				|| is_spine<node>(n, parent)) return n;
+			const typename node::type nt =
+				is_and ? tau::wff_and : tau::wff_or;
+			trefs ms, temps;
+			for (tref m : get_leaves<node>(n, nt))
+				(has_temporal_operator<node>(m) ? temps : ms)
+					.push_back(m);
+			if (ms.empty()) return n;
+			ms = { norm(is_and ? tau::build_wff_and(ms)
+				: tau::build_wff_or(ms)) };
+			ms.insert(ms.end(), temps.begin(), temps.end());
+			return is_and ? tau::build_wff_and(ms) : tau::build_wff_or(ms);
+		}
+		// a chain is rebuilt at its head
+		if (t.is(tau::wff_and) || t.is(tau::wff_or)) return n;
+		trefs ch;
+		bool changed = false;
+		for (tref c : t.get_children()) {
+			const tref nc = tau::get(c).is(tau::wff)
+				&& !has_temporal_operator<node>(c) ? norm(c) : c;
+			changed |= nc != c;
+			ch.push_back(nc);
+		}
+		if (is_past(n)) --past;
+		return changed ? tau::get(t.value, ch) : n;
+	};
+	tref res = pre_order<node>(fm).apply(f, enter, up);
+	if (r.has_error()) return r;
+	LOG_TRACE << "normalize_parts/res: " << LOG_FM(res);
+	return r.with_value(res);
+}
+
+/** @internal @copydoc place_implicit_always @endinternal */
+template <NodeType node>
+result<tref> place_implicit_always(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "place_implicit_always/fm: " << LOG_FM(fm);
+	tref res = fm;
+	// An LTL or CTL* operator keeps its own temporal scope.
+	if (!has_temp_var<node>(fm) && !tau::get(fm).find_top([](tref n) {
+		return is_temporal_quantifier<node>(n)
+			&& !tau::get(n).is(tau::wff_always)
+			&& !tau::get(n).is(tau::wff_sometimes); }))
+	{
+		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
+		res = drop_temporal_wrappers<node>(fm);
+	} else if (!tau::get(fm).find_top(is_future_temporal_quantifier<node>)) {
+		LOG_DEBUG << "No future operator: the formula holds at every step";
+		res = tau::build_wff_always(fm);
+	} else {
+		// The temporal operators above the visited node.
+		size_t depth = 0;
+		auto f = [&](tref n) {
+			n = scope_onto_temporal_free_members<node>(n);
+			if (is_temporal_quantifier<node>(n)) ++depth;
+			return n;
+		};
+		auto enter = [&](tref n, tref parent) {
+			if (r.has_error()) return false;
+			if (!tau::get(n).is(tau::wff))
+				return parent && tau::get(parent).is(tau::wff);
+			return is_spine<node>(n, parent)
+				|| has_temporal_operator<node>(n);
+		};
+		auto up = [&](tref n, tref parent) -> tref {
+			if (r.has_error()) return n;
+			if (is_temporal_quantifier<node>(n)) {
+				--depth;
+				return n;
+			}
+			if (depth || !tau::get(n).is(tau::wff)) return n;
+			const bool is_and = is_child<node>(n, tau::wff_and);
+			if ((!is_and && !is_child<node>(n, tau::wff_or))
+				|| is_spine<node>(n, parent)) return n;
+			const typename node::type nt =
+				is_and ? tau::wff_and : tau::wff_or;
+			// Beside a future member, one that looks back is read at every
+			// step where it is a conjunct of the whole formula, and at step
+			// 0 in any other chain.
+			const bool whole = is_and && !parent;
+			bool future = false;
+			trefs ms, temps;
+			for (tref m : get_leaves<node>(n, nt)) {
+				const bool ahead = has_future_operator<node>(m);
+				future |= ahead;
+				(ahead || (!whole && has_temporal_operator<node>(m))
+					? temps : ms).push_back(m);
+			}
+			// A chain without a future member is in the part of its
+			// parent.
+			if (!future) return n;
+			tref placed = n;
+			if (!ms.empty()) {
+				ms = { tau::build_wff_always(is_and
+					? tau::build_wff_and(ms) : tau::build_wff_or(ms)) };
+				ms.insert(ms.end(), temps.begin(), temps.end());
+				placed = is_and ? tau::build_wff_and(ms)
+					: tau::build_wff_or(ms);
+			}
+			return is_and ? flatten_always_conjuncts<node>(placed)
+				: placed;
+		};
+		res = pre_order<node>(fm).apply(f, enter, up);
+		if (r.has_error()) return r;
+		LOG_DEBUG << "Each part beside a future operator under always: "
+			<< LOG_FM(res);
+	}
+	LOG_TRACE << "place_implicit_always/res: " << LOG_FM(res);
+	return r.with_value(res);
+}
+
+/** @internal @copydoc substitute_quantifiers_over_time @endinternal */
+template <NodeType node>
+tref substitute_quantifiers_over_time(tref fm) {
+	using tau = tree<node>;
+	auto over_time = [](tref n) {
+		return is_child_quantifier<node>(n)
+			&& has_temporal_operator<node>(n); };
+	if (!has_temporal_operator<node>(fm)
+		|| !tau::get(fm).find_top(over_time)) return fm;
+	// The negation of the chain of @p nt at @p n, member by member.
+	auto dual = [](tref n, typename node::type nt) {
+		trefs ms;
+		for (tref m : get_leaves<node>(n, nt)) {
+			const tau& t = tau::get(m);
+			ms.push_back(t.child_is(tau::bf_neq)
+				? tau::build_bf_eq(t[0].first(), t[0].second())
+				: tau::build_wff_neg(m));
+		}
+		return nt == tau::wff_or ? tau::build_wff_and(ms)
+			: tau::build_wff_or(ms);
+	};
+	auto up = [&](tref n) -> tref {
+		if (!over_time(n)) return n;
+		n = pack_eliminate_definitional_existentials<node>(n);
+		n = pack_case_split_quantifiers<node>(n);
+		if (!over_time(n)) return n;
+		const tref var = tau::get(n)[0].first();
+		const tref scope = tau::get(n)[0].second();
+		// `all x φ` is `!(ex x !φ)`.
+		const bool ex = is_child<node>(n, tau::wff_ex);
+		const tref body = ex ? scope : dual(scope, tau::wff_or);
+		const tref s = ex_subs_based_elimination<node>(var, body);
+		if (s == body) return n;
+		return ex ? s : dual(s, tau::wff_and);
+	};
+	const tref res = post_order<node>(fm).apply_unique(up,
+		while_is_formula<node>);
+	if (res != fm) LOG_DEBUG << "Quantifiers over time whose scope gives "
+		"their variable a value replaced: " << LOG_FM(res);
+	return res;
 }
 
 /** @internal @copydoc eliminate_quantifiers_over_time @endinternal */
@@ -426,19 +490,14 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize/form: " << LOG_FM(form);
+	// Widening reads the amount of a shift off one constant, so the constants
+	// are fused first; a complement waits for the pass, which gives it its
+	// width.
+	form = fuse_constants<node>(form);
 	// Callers outside normalize_with_temp_simp pass formulas nobody widened
 	// (is_tau_impl's arguments, a fixed point step). The pass is
 	// idempotent and returns form unchanged when widening is off.
 	TAU_TRY(form, pack_widen_arithmetic<node>(form));
-	form = eliminate_functional_quantifiers<node>(form);
-	// This entry cache (and normalize_non_temp's below) dedupes
-	// whole-formula calls; the leaf passes (to_nnf,
-	// normalize_atomic_formula_operators, syntactic_path_simplification,
-	// ex_subs_based_elimination) carry their own TAU_CACHE-gated caches.
-	// anti_prenex_block / anti_prenex(el) / process_quantifier_blocks stay
-	// deliberately uncached: their key would have to include per-pass
-	// eliminability state and in/out recursion state, which would never
-	// hit.
 #ifdef TAU_CACHE
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
@@ -459,73 +518,9 @@ result<tref> normalize(tref form) {
 #endif // TAU_CACHE
 	// A data quantifier whose scope holds a temporal operator goes under
 	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
-	// the elimination below reaches it.
+	// the normalization of the temporal-free parts reaches it.
 	form = commute_quantifiers_over_time<node>(form);
-	// First resolve quantifiers in formulas below temporal quantifiers
-	trefs temps = tau::get(form).select_top(is_child_temporal_quantifier<node>);
-	{
-		auto sg = r.open("eliminate_arithmetic_and_quantifiers");
-		// Case that the formula has no temporal quantifier
-		if (temps.empty()) {
-			TAU_TRY(form, eliminate_arithmetic_and_quantifiers<node>(form));
-		} else {
-			subtree_map<node, tref> changes;
-			for (tref temp : temps) {
-				bool is_aw = is_child<node>(temp, tau::wff_always);
-				// is_child_temporal_quantifier also matches the
-				// full-LTL / CTL* operators (F/U/R/W/S/T, A/E, -). Those
-				// manage their own scope in the ltl_aba pipeline (which
-				// normalizes its own data atoms): only their constant
-				// operands are folded here, never rebuilt as `sometimes`,
-				// as normalize_temporal_quantifiers also leaves them.
-				if (!is_aw && !is_child<node>(temp, tau::wff_sometimes)) {
-					if (tref f = fold_constant_temporal_operands<node>(temp);
-						f != temp)
-						changes.emplace(temp, f);
-					continue;
-				}
-				// Remove temporal quantifier
-				tref f = tau::trim2(temp);
-				if (tau::get(f).find_top(is_temporal_quantifier<node>))
-					f = fold_constant_temporal_operands<node>(f);
-				TAU_TRY(f, eliminate_arithmetic_and_quantifiers<node>(f));
-				// Add quantifier again and save as change
-				if (is_aw) changes.emplace(temp, tau::build_wff_always(f));
-				else changes.emplace(temp, tau::build_wff_sometimes(f));
-			}
-			form =  rewriter::replace(form, changes);
-		}
-	}
-	LOG_DEBUG << "Quantifiers eliminated below the temporal layer: "
-		<< LOG_FM(form);
-	// A quantifier over time the elimination leaves, whose variable has
-	// finitely many values, is its expansion, normalized as a whole: the
-	// instances may hold quantifiers the elimination then reaches. The
-	// expansion leaves no such quantifier, so this recurses once.
-	if (tau::get(form).find_top(is_temporal_quantifier<node>)
-		&& tau::get(form).find_top(is_finite_quantifier_over_time<node>))
-	{
-		tref expanded = nullptr, normalized = nullptr;
-		{
-			auto sg = r.open("eliminate_quantifiers_over_time");
-			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(form));
-		}
-		if (!expanded || tau::get(expanded).find_top(
-			is_finite_quantifier_over_time<node>))
-				return r.with_assert_check_error(code::internal_error,
-					"the expansion of a quantified variable over its "
-					"values left a quantifier over time of finitely "
-					"many values");
-		TAU_TRY(normalized, normalize<node>(expanded));
-#ifdef TAU_CACHE
-		cache.emplace(cache_key, normalized);
-		keep_messages_for_hits(report_cache, cache_key, r.report());
-#endif // TAU_CACHE
-		LOG_TRACE << "normalize/result: " << LOG_FM(normalized);
-		return r.with_assert_check_value(normalized);
-	}
-	// Now normalize the temporal layer and convert the formulas below the temporal
-	// quantifiers to Boole normal form
+	form = substitute_quantifiers_over_time<node>(form);
 	tref result;
 	{
 		auto sg = r.open("normalize_temporal_quantifiers");
@@ -535,14 +530,417 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::normalization_produced_no_formula);
 	}
+	// A quantifier over time the elimination leaves, whose variable has
+	// finitely many values, is its expansion, normalized as a whole: the
+	// instances may hold quantifiers the elimination then reaches. The
+	// expansion leaves no such quantifier, so this recurses once.
+	if (has_temporal_operator<node>(result)
+		&& tau::get(result).find_top(is_finite_quantifier_over_time<node>))
+	{
+		tref expanded = nullptr;
+		{
+			auto sg = r.open("eliminate_quantifiers_over_time");
+			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(result));
+		}
+		if (!expanded || tau::get(expanded).find_top(
+			is_finite_quantifier_over_time<node>))
+				return r.with_assert_check_error(code::internal_error,
+					"the expansion of a quantified variable over its "
+					"values left a quantifier over time of finitely "
+					"many values");
+		TAU_TRY(result, normalize<node>(expanded));
+	}
 #ifdef TAU_CACHE
 	cache.emplace(cache_key, result);
 	keep_messages_for_hits(report_cache, cache_key, r.report());
-	cache.emplace(form, result); // the intermediate is a valid key too
-	keep_messages_for_hits(report_cache, form, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
+}
+
+/// The duality key of a unit: `sometimes β` read as `!always !β`.
+template <NodeType node>
+result<canon_t> temporal_unit_key(tref unit) {
+	using tau = tree<node>;
+	using cache_t = subtree_unordered_map<node, canon_t>;
+	static cache_t& cache = tau::template create_cache<cache_t>();
+	result<canon_t> r;
+	if (auto it = cache.find(unit); it != cache.end())
+		return r.with_value(it->second);
+	TAU_TRY(const tref d, sometimes_as_negated_always<node>(unit));
+	return r.with_value(cache.emplace(unit, formula_literal_key<node>(d))
+		.first->second);
+}
+
+/// Keeps the first of the equal units among the @p members of an ∧ (@p conj)
+/// or ∨ chain and drops a member of the other connective holding a unit of
+/// the chain; `true` when a unit of an ∧ chain meets its dual, which makes
+/// the chain false. In an ∨ chain a unit and its dual stay, since neither
+/// side has to hold for every input sequence.
+/// @p deepest is the deepest lookback of an `always` in the whole formula,
+/// @p uniform whether every such `always` has it. A dual decides only from a
+/// unit at @p deepest; a member is absorbed only when @p uniform or by an
+/// `always` unit at @p deepest.
+template <NodeType node>
+result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
+	bool conj, int_t deepest, bool uniform)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	const auto dual = conj ? tau::wff_or : tau::wff_and;
+	subtree_unordered_map<node, bool> seen;
+	size_t kept = 0;
+	for (size_t i = 0; i < members.size(); ++i) {
+		const tref m = members[i];
+		if (is_child_temporal_quantifier<node>(m)) {
+			TAU_TRY(const canon_t k, temporal_unit_key<node>(m));
+			const auto [it, fresh] = seen.try_emplace(k.key, k.flipped);
+			if (!fresh && it->second != k.flipped) {
+				if (conj && deepest <= get_deepest_lookback<node>(m)) {
+					LOG_DEBUG << "A unit meets its dual: "
+						<< LOG_FM(m);
+					return r.with_value(true);
+				}
+			} else if (!fresh) continue;
+		}
+		members[kept++] = m;
+	}
+	members.resize(kept);
+	// The absorbed member can hold an always that, once the formula is
+	// split into clauses, delays the start of an always of the chain.
+	std::erase_if(members, [&](tref m) {
+		if (!is_child<node>(m, dual)) return false;
+		for (tref u : get_leaves<node>(m, dual)) {
+			if (!is_child_temporal_quantifier<node>(u)) continue;
+			if (!uniform && (!is_child<node>(u, tau::wff_always)
+				|| get_deepest_lookback<node>(u) < deepest)) continue;
+			const auto k = r.merge_take(temporal_unit_key<node>(u));
+			if (!k) return false;
+			const auto it = seen.find(k->key);
+			if (it != seen.end() && it->second == k->flipped)
+				return true;
+		}
+		return false;
+	});
+	if (r.has_error()) return r;
+	return r.with_value(false);
+}
+
+/// The ∧ rules: the `always` members merge, a `sometimes` body is simplified
+/// under an `always` body of no greater lookback, an entailed `sometimes` is
+/// dropped; `true` when a `sometimes` member contradicts the `always` member.
+/// An `always` member may start as late as @p deepest, the deepest lookback
+/// of an `always` in the whole formula.
+template <NodeType node, typename norm_t>
+result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
+	int_t deepest)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	if (std::ranges::count_if(members, [](tref m) {
+		return is_child<node>(m, tau::wff_always); }) > 1)
+	{
+		const tref c = tau::build_wff_and(members);
+		if (const tref mc = flatten_always_conjuncts<node>(c); mc != c) {
+			members = get_leaves<node>(mc, tau::wff_and);
+			for (tref& m : members)
+				if (is_child<node>(m, tau::wff_always)) {
+					const tref b = norm(tau::trim2(m));
+					if (b != tau::trim2(m)) m = tau::build_wff_always(b);
+				}
+			LOG_DEBUG << "Always members merged: " << LOG_FM(mc);
+		}
+	}
+	// A sometimes body under an always body (G a ∧ F b ≡ G a ∧ F(b under
+	// a)); F when the always body contradicts itself.
+	using pair_memo_t = std::unordered_map<std::pair<tref, tref>, tref,
+		subtree_pair_hash<node, tref>, subtree_pair_equal<node, tref>>;
+	static pair_memo_t& under_memo =
+		tau::template create_cache<pair_memo_t>();
+	auto under = [](tref g, tref f) {
+		const std::pair<tref, tref> k{ tau::trim2(g), tau::trim2(f) };
+		if (auto it = under_memo.find(k); it != under_memo.end())
+			return it->second;
+		tref res = syntactic_path_simplification_under<node>(
+			k.first, k.second);
+		return under_memo.emplace(k, res ? res : tau::_F())
+			.first->second;
+	};
+	std::vector<int_t> lb;
+	lb.reserve(members.size());
+	for (tref m : members)
+		lb.push_back(is_child_temporal_quantifier<node>(m)
+			? get_deepest_lookback<node>(m) : 0);
+	std::vector<char> live(members.size(), 1);
+	auto live_as =[&](size_t i, size_t nt) {
+		return live[i] && is_child<node>(members[i], nt);
+	};
+	for (size_t g = 0; g < members.size(); ++g) {
+		if (!live_as(g, tau::wff_always)) continue;
+		for (size_t f = 0; f < members.size(); ++f) {
+			if (!live_as(f, tau::wff_sometimes)
+				|| std::max(lb[g], deepest) > lb[f]) continue;
+			const tref b = under(members[g], members[f]);
+			if (tau::get(b).equals_F()) {
+				LOG_DEBUG << "A sometimes member contradicts"
+					" the always member: " << LOG_FM(members[f]);
+				return r.with_value(true);
+			}
+			if (tau::get(b).equals_T()) {
+				LOG_DEBUG << "A sometimes member holds under"
+					" the always member: " << LOG_FM(members[f]);
+				live[f] = 0;
+				continue;
+			}
+			if (tau::subtree_equals(b, tau::trim2(members[f]))) continue;
+			const tref nf = tau::build_wff_sometimes(b);
+			if (get_deepest_lookback<node>(nf) != lb[f]) continue;
+			LOG_DEBUG << "A sometimes member simplified under"
+				" the always member: " << LOG_FM(nf);
+			members[f] = nf;
+		}
+	}
+	using anti_prenexing::literal_conjuncts_entail;
+	// F a ∧ F b = F a when a ⊨ b and b reads no further back.
+	for (size_t a = 0; a < members.size(); ++a)
+		for (size_t b = 0; live_as(a, tau::wff_sometimes)
+			&& b < members.size(); ++b)
+			if (b != a && live_as(b, tau::wff_sometimes)
+				&& lb[b] <= lb[a]
+				&& literal_conjuncts_entail<node>(
+					tau::trim2(members[a]), tau::trim2(members[b])))
+			{
+				LOG_DEBUG << "An entailed sometimes member dropped: "
+					<< LOG_FM(members[b]);
+				live[b] = 0;
+			}
+	size_t kept = 0;
+	for (size_t i = 0; i < members.size(); ++i)
+		if (live[i]) members[kept++] = members[i];
+	members.resize(kept);
+	return r.with_value(false);
+}
+
+/// The ∨ rule: an entailing `always` member is dropped.
+template <NodeType node>
+result<void> simplify_temporal_disjunction(trefs& members) {
+	using tau = tree<node>;
+	result<void> r;
+	std::vector<int_t> lb;
+	lb.reserve(members.size());
+	for (tref m : members) lb.push_back(is_child<node>(m, tau::wff_always)
+		? get_deepest_lookback<node>(m) : 0);
+	std::vector<char> live(members.size(), 1);
+	auto live_always = [&](size_t i) {
+		return live[i] && is_child<node>(members[i], tau::wff_always);
+	};
+	using anti_prenexing::literal_conjuncts_entail;
+	// G a ∨ G b = G b when a ⊨ b and b reads no less far back.
+	for (size_t a = 0; a < members.size(); ++a)
+		for (size_t b = 0; live_always(a) && b < members.size(); ++b)
+			if (b != a && live_always(b) && lb[b] >= lb[a]
+				&& literal_conjuncts_entail<node>(
+					tau::trim2(members[a]), tau::trim2(members[b])))
+			{
+				LOG_DEBUG << "An entailing always member dropped: "
+					<< LOG_FM(members[a]);
+				live[a] = 0;
+			}
+	size_t kept = 0;
+	for (size_t i = 0; i < members.size(); ++i)
+		if (live[i]) members[kept++] = members[i];
+	members.resize(kept);
+	return r.with_value();
+}
+
+/// The rules at the ∧ (@p conj) or ∨ chain @p n: `F` when an ∧ chain is
+/// decided, else @p n when no member changed, else the chain of the members
+/// left.
+/// @p norm normalizes a merged body; its errors reach its own report only.
+/// @p deepest and @p uniform describe the `always` statements of the whole
+/// formula (`drop_equal_and_absorbed_temporal_units`).
+template <NodeType node, typename norm_t>
+result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
+	int_t deepest, bool uniform)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const trefs ms = get_leaves<node>(n, conj ? tau::wff_and : tau::wff_or);
+	trefs members = ms;
+	TAU_TRY(const bool met_dual,
+		drop_equal_and_absorbed_temporal_units<node>(members, conj,
+			deepest, uniform));
+	if (met_dual) return r.with_value(tau::_F());
+	if (conj) {
+		TAU_TRY(const bool contradicted,
+			simplify_temporal_conjunction<node>(members, norm, deepest));
+		if (contradicted) return r.with_value(tau::_F());
+	} else {
+		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members));
+	}
+	if (members.size() == ms.size() && std::ranges::equal(members, ms))
+		return r.with_value(n);
+	return r.with_value(conj ? tau::build_wff_and(members)
+		: tau::build_wff_or(members));
+}
+
+/** @internal @copydoc normalize_temporal_quantifiers @endinternal */
+template <NodeType node, bool normalize_scopes>
+result<tref> normalize_temporal_quantifiers(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "normalize_temporal_quantifiers/fm: " << LOG_FM(fm);
+	// norm keeps returning a plain tref -- the tree walker below uses its
+	// return value as the replacement node -- but merges each parts report
+	// into r first, falling back to the argument only afterward; an error
+	// it merged ends the function before a value is set.
+	auto norm = [&r](tref arg) {
+		if (!normalize_scopes) return arg;
+		return r.merge_take(normalize_parts<node>(arg,
+			normalize_non_temp<node>)).value_or(arg);
+	};
+	// A part beside a future operator holds at every step, as the front
+	// end reads it; a definition expanded since can bring that operator.
+	// No caller negates a formula before this point.
+	TAU_TRY(fm, place_implicit_always<node>(fm));
+	LOG_DEBUG << "Implicit always made explicit: " << LOG_FM(fm);
+	const tref placed = fm;
+	// Full LTL / CTL* operators manage their own temporal scope, and
+	// A/E are no BDD variables of the rules below (kept in sync with
+	// is_temporal_quantifier).
+	auto is_ltl_op_node = [](tref n) {
+		const auto& t = tree<node>::get(n);
+		if (!t.has_child()) return false;
+		auto nt = t[0].value.nt;
+		return nt == tree<node>::wff_until
+		    || nt == tree<node>::wff_release || nt == tree<node>::wff_weak_until
+		    || nt == tree<node>::wff_since || nt == tree<node>::wff_trigger
+		    || nt == tree<node>::wff_A || nt == tree<node>::wff_E;
+	};
+	const bool had_ltl = tau::get(fm).find_top(is_ltl_op_node) != nullptr;
+	if (had_ltl) {
+		fm = norm(fm);
+		if (r.has_error()) return r;
+		// Absorption can drop the operand that makes the formula full
+		// LTL, or one the LTL pipeline cannot read.
+		if (tref absorbed = streams_read_step_t_only<node>(fm)
+			? absorb_temporal_layer<node>(fm) : fm; absorbed != fm)
+		{
+			LOG_DEBUG << "Absorbed above the temporal operators: "
+				<< LOG_FM(absorbed);
+			fm = absorbed;
+		}
+		if (tau::get(fm).find_top(is_ltl_op_node)) {
+			// A member read at step 0 would be read at every step where
+			// the operators beside it are simplified away.
+			if (has_bare_past_conjunct<node>(fm)) {
+				LOG_DEBUG << "A member read at step 0 has lost the "
+					"operators beside it: formula left as placed";
+				fm = placed;
+			}
+			LOG_DEBUG << "Formula has LTL or CTL* operators, which keep"
+				" their own temporal scope: temporal layer left as is";
+			LOG_TRACE << "normalize_temporal_quantifiers/res: "
+				<< LOG_FM(fm);
+			return r.with_value(fm);
+		}
+		LOG_DEBUG << "Normalized parts left no LTL or CTL* operator: "
+			<< LOG_FM(fm);
+	}
+	if (!has_temp_var<node>(fm)) {
+		LOG_DEBUG << "No temporal variable: one temporal-free part";
+		// Placement drops the wrappers only of a formula without LTL
+		// or CTL* operators.
+		if (had_ltl) fm = drop_temporal_wrappers<node>(fm);
+		tref res = norm(fm);
+		if (r.has_error()) return r;
+		LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
+		return r.with_value(res);
+	}
+	auto unit = [&](tref n) {
+		const bool st = is_child<node>(n, tau::wff_sometimes);
+		const tref b = tau::trim2(n);
+		const tref nb = norm(b);
+		// Time-free, so it holds at no step or at every step.
+		if (st && !has_temp_var<node>(nb))
+			return tau::build_wff_always(nb);
+		if (nb == b) return n;
+		return st ? tau::build_wff_sometimes(nb)
+			: tau::build_wff_always(nb);
+	};
+	// The temporal layer: the ∧/∨ structure above the temporal operators.
+	auto layer = [](tref n, tref parent) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::wff)) return !parent
+			|| tau::get(parent).is(tau::wff_and)
+			|| tau::get(parent).is(tau::wff_or);
+		return parent && tau::get(parent).is(tau::wff)
+			&& (t.is(tau::wff_and) || t.is(tau::wff_or));
+	};
+	// ¬G φ is F ¬φ and ¬F φ is G ¬φ, pushed down to the operators only.
+	auto push = [](tref n) {
+		return tau::get(n).is(tau::wff) ? push_negation_one_in<node>(n) : n;
+	};
+	// Split into clauses, an always starts at the deepest lookback of the
+	// always statements of its clause, so a start never moves past
+	// `deepest`, and moves at all only when the formula is not `uniform`.
+	int_t deepest = 0;
+	int_t shallowest = std::numeric_limits<int_t>::max();
+	auto note = [&](tref q) {
+		const int_t lb = get_deepest_lookback<node>(q);
+		deepest = std::max(deepest, lb);
+		shallowest = std::min(shallowest, lb);
+		return false;
+	};
+	// Under a negation either operator can turn into an always.
+	auto note_negated = [&](tref n) {
+		return is_child_temporal_quantifier<node>(n) ? note(n) : true;
+	};
+	auto note_always = [&](tref n) {
+		if (is_child<node>(n, tau::wff_always)) return note(n);
+		if (is_child<node>(n, tau::wff_neg)) {
+			pre_order<node>(n).visit_unique(note_negated);
+			return false;
+		}
+		return !is_child<node>(n, tau::wff_sometimes);
+	};
+	pre_order<node>(fm).visit_unique(note_always);
+	const bool uniform = shallowest >= deepest;
+	auto up = [&](tref n, tref parent) -> tref {
+		if (r.has_error() || !tau::get(n).is(tau::wff)) return n;
+		// Past the LTL exit a temporal quantifier is an always or a
+		// sometimes.
+		if (is_child_temporal_quantifier<node>(n)) return unit(n);
+		if (is_quantifier_over_time<node>(n)) return norm(n);
+		const bool conj = is_child<node>(n, tau::wff_and);
+		if ((!conj && !is_child<node>(n, tau::wff_or))
+			|| is_spine<node>(n, parent)) return n;
+		// norm merges its errors into r without failing the chain's result.
+		const auto res = r.merge_take(simplify_temporal_chain<node>(
+			n, conj, norm, deepest, uniform));
+		return r.has_error() ? n : *res;
+	};
+	tref res = pre_order<node>(fm).apply(push, layer, up);
+	if (r.has_error()) return r;
+	LOG_DEBUG << "Temporal layer simplified: " << LOG_FM(res);
+	// Placement decided before the parts were normalized, so a wrapper can
+	// outlive the last temporal variable.
+	if (!has_temp_var<node>(res)) {
+		// The walk normalized the body below the root wrappers.
+		tref body = res;
+		while (is_child_temporal_quantifier<node>(body))
+			body = tau::trim2(body);
+		const tref d = drop_temporal_wrappers<node>(body);
+		if (d != body) body = norm(d);
+		if (r.has_error()) return r;
+		if (body != res) {
+			res = body;
+			LOG_DEBUG << "No temporal variable left: wrappers dropped: "
+				<< LOG_FM(res);
+		}
+	}
+	LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
+	return r.with_value(res);
 }
 
 // For a Boolean function f, Boole's expansion f(x) = x f(1) | x' f(0) makes
@@ -624,33 +1022,13 @@ tref eliminate_functional_quantifiers(tref fm) {
 	return res;
 }
 
-// fm decided by the owner of its type when it has no variable, stream,
-// reference or temporal operator and its constants are all of one type
-// (pack_decide_ground); fm itself otherwise, including when the owner
-// cannot decide it.
-template <NodeType node>
-tref decide_ground_formula(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.equals_T() || t.equals_F()) return fm;
-	if (t.find_top([](tref n) {
-		const auto& m = tau::get(n);
-		return m.is(tau::variable) || m.is(tau::capture)
-			|| m.is(tau::io_var) || m.is(tau::ref)
-			|| is_temporal_quantifier<node>(n);
-	})) return fm;
-	std::optional<size_t> type;
-	for (tref k : t.select_all(is<node, tau::ba_constant>)) {
-		const size_t ty = tau::get(k).get_ba_type();
-		if (type && *type != ty) return fm;
-		type = ty;
-	}
-	if (!type) return fm;
-	auto v = pack_decide_ground<node>(*type, fm);
-	if (!v) return fm;
-	LOG_DEBUG << "Ground formula decided by the owner of its type: "
-		<< LOG_FM(fm) << " is " << LOG_VAL(*v);
-	return *v ? tau::_T() : tau::_F();
+/// The UNKNOWN message recorded when a normalization passes its
+/// `normalize-timeout` budget.
+inline std::string normalize_timeout_message() {
+	return "UNKNOWN: a normalization passed its time budget "
+		"(normalize-timeout, "
+		+ std::to_string(anti_prenexing::time_limit_sec)
+		+ " s; 0 = unbounded), so no answer is given";
 }
 
 // Assumes that the formula passed does not have temporal quantifiers
@@ -658,6 +1036,7 @@ tref decide_ground_formula(tref fm) {
 /** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
 result<tref> normalize_non_temp(tref fm) {
+	using tau = tree<node>;
 	result<tref> r;
 	// Guard against a nullptr ARGUMENT, not just a nullptr result: a
 	// growing set of call sites feed one normalization's (possibly null)
@@ -666,6 +1045,10 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_non_temp/fm: " << LOG_FM(fm);
+	// Widening reads the amount of a shift off one constant, so the constants
+	// are fused first; a complement waits for the pass, which gives it its
+	// width.
+	fm = fuse_constants<node>(fm);
 	// Widen before the cache lookup, so a cached result is keyed on the
 	// widened formula; a BA's own width-cap violation returns nullptr
 	// here and must propagate rather than crash downstream.
@@ -674,12 +1057,7 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::non_temp_normalization_produced_no_formula);
 	}
-	fm = eliminate_functional_quantifiers<node>(fm);
-	// See normalize's cache comment above for the caching architecture
-	// (entry vs. leaf-pass caches, and why anti_prenex_block/anti_prenex(el)
-	// stay uncached).
 #ifdef TAU_CACHE
-	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	// A hit tells the first computation's messages again (see normalize).
@@ -693,41 +1071,41 @@ result<tref> normalize_non_temp(tref fm) {
 	}
 #endif // TAU_CACHE
 	tref result;
+	std::string cut_off;
 	{
-		auto sg = r.open("eliminate_arithmetic_and_quantifiers");
-		TAU_TRY(result, eliminate_arithmetic_and_quantifiers<node>(fm));
+		auto sg = r.open("anti_prenex");
+		auto pushed = anti_prenexing::anti_prenex<node>(fm);
+		for (const auto& n : pushed.report().nodes()) {
+			if (n.tag != code::warning) continue;
+			if (node_attr_value(pushed.report(), n, label::limit)) {
+				cut_off = normalize_timeout_message();
+				break;
+			}
+			if (node_attr_value(pushed.report(), n, label::timeout)) {
+				cut_off = pushed.report().str(n.key);
+				break;
+			}
+		}
+		TAU_TRY(result, std::move(pushed));
 	}
-	{
-		auto sg = r.open("term_boole_normal_form");
-		TAU_TRY(result, term_boole_normal_form<node>(result));
-	}
-	if (!result) {
-		return r.with_assert_check_error(code::internal_error,
-			"Boole normal form reduction produced no formula");
-	}
-	LOG_DEBUG << "Boole normal form of the quantifier-eliminated formula: "
+	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
+	result = split_independent_operands<node>(result);
+	LOG_DEBUG << "Equations over independent operands split: "
 		<< LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing
-	// get_bv_size assertions downstream. `fold_trivial_quantifiers` is a
-	// different matter and IS wanted: it rebuilds only the ancestors of the
-	// nodes it folds, not every node, so it does not have that effect.
-	//
-	// It has to run here, not only in normalize_with_temp_simp. Every
-	// `is_non_temp_nso_*` / `are_nso_equivalent` predicate reads THIS
-	// function's result as T, F or "undecided" via check_decided, before
-	// normalize_with_temp_simp's fold. A residual `all b2, b1 T` -- which the
-	// resolve passes above can leave behind when a scope folds to a constant
-	// after its quantifier prefix was already re-attached -- would otherwise
-	// read as undecided, and `are_nso_equivalent` would answer negatively on
-	// a formula that is plainly T. Pinned by
-	// "a term containing a bf_ref still normalizes"
-	// (test_integration-normalizer_helpers.cpp).
-	result = fold_trivial_quantifiers<node>(result);
-	result = decide_ground_formula<node>(result);
+	// get_bv_size assertions downstream.
+	// A quantifier left after a cut-off may be one an answer would have
+	// removed: the unit of work ends undecided. With none left, another
+	// route decided the formula.
+	if (!cut_off.empty() && tau::get(result).find_top(
+		is_logical_or_functional_quant<node>))
+			note_time_budget_exhausted(cut_off);
 #ifdef TAU_CACHE
 	cache.emplace(fm, result);
 	keep_messages_for_hits(report_cache, fm, r.report());
+	cache.emplace(result, result);
+	keep_messages_for_hits(report_cache, result, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -1425,7 +1803,7 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	for (tref c : calls) {
 		call_info ci;
 		ci.predicate = tau::get(c)[0].is(tau::wff_ref);
-		ci.type = ci.predicate ? tau_type_id<node>()
+		ci.type = ci.predicate ? default_type_id<node>()
 			: tau::get(c).get_ba_type();
 		tref var = fresh(ci.type);
 		by_call.emplace(c, ci.predicate ? tau::build_bf_eq_0(var) : var);
@@ -2323,10 +2701,7 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 
 	// Each part is enforced from its own lookback (README "Lookback
 	// initialization").
-	auto lookback = [](tref part) {
-		return get_max_shift<node>(tau::get(part)
-			.select_top(is_child<node, tau::io_var>));
-	};
+	auto lookback = get_deepest_lookback<node>;
 	// Eliminate parts in a group that are implied by another part in the same group.
 	// repr(parts[i]) returns the formula to use for implication checking.
 	// A part reading further back than the one implying it is kept: it
@@ -2418,7 +2793,15 @@ static void collect_top_and_conjuncts(tref fm, trefs& out) {
 
 // Rewrite: G(A) && G(B) && ... → G(A && B && ...) at the top level only.
 // Also handles G(A) && G(B) && X, leaving non-G conjuncts unchanged.
-// This is semantically correct: G(A) ∧ G(B) ≡ G(A ∧ B).
+//
+// FIXME (HIGH) README "Lookback initialization" demands that all always
+// statements of a clause start together, at the deepest lookback among them.
+// Read on its own, `G(o1[t] = 0)` fixes o1[0]; beside `G(o2[t-1] = 1)` it no
+// longer does. So what a statement demands depends on the other statements
+// of its clause.
+// Each statement should start at its own lookback, with the merge shifting a
+// shallower body back (`G(o1[t-1] = 0)` here). This merge still follows the
+// README.
 //
 // Strips wff_parenthesis wrappers so that `(G A) && (G B)` (spec syntax)
 // is treated identically to `G A && G B`.
@@ -2465,18 +2848,6 @@ inline tref flatten_always_conjuncts(tref fm) {
 	// Nothing to merge.
 	if (always_bodies.size() <= 1) return fm;
 
-	// Guard: if any G body itself contains a nested G or sometimes,
-	// merging would produce G(...G(...)...) which the safety pipeline
-	// cannot handle. Leave the formula unchanged; the downstream
-	// normalizer will split it.
-	auto has_nested_temporal = [](tref body) {
-		const auto& bt = tau::get(body);
-		return bt.find_top(is_child<node, tau::wff_always>)
-			|| bt.find_top(is_child<node, tau::wff_sometimes>);
-	};
-	for (tref b : always_bodies)
-		if (has_nested_temporal(b)) return fm;
-
 	// Build G(A && B && ...) from all always bodies.
 	tref combined_body = always_bodies[0];
 	for (size_t i = 1; i < always_bodies.size(); ++i)
@@ -2491,6 +2862,56 @@ inline tref flatten_always_conjuncts(tref fm) {
 	return result;
 }
 
+/// The formula @p fm with each of its terms passed through `normalize_ba`, so
+/// an atom over a changed term is rebuilt by the construction hooks. The
+/// argument of a reference to a predicate gets its width from the definition,
+/// which can still be put in its place, so its width is not settled. A term
+/// whose normalization fails keeps its form; its report joins as warnings.
+/// Only a tool or a setting that is not set up (missing_configuration) fails
+/// the whole: every later question about the constant would meet it again.
+template <NodeType node>
+result<tref> normalize_ba_terms(tref fm) {
+	using tau = tree<node>;
+	LOG_TRACE << "normalize_ba_terms/fm: " << LOG_FM(fm);
+	result<tref> r;
+	// pre_order has no report channel, so the lambda keeps a tref and hands
+	// each term's report to the ambient result.
+	auto normalize_term = [&r](tref n, bool settled) -> tref {
+		result<tref> nt = normalize_ba<node>(n, settled);
+		if (nt.has_value()) return *r.merge_take(std::move(nt));
+		// The term kept as written is still equivalent, so a constant its
+		// algebra cannot normalize is a warning here and not an error.
+		report failed = std::move(nt).report();
+		if (!missing_configuration(failed))
+			failed.demote_errors_to_warnings();
+		r.append(std::move(failed));
+		return n;
+	};
+	// Stops at the root of each term, so normalize_term sees every term whole.
+	auto outside_terms = [](tref, tref parent) {
+		return parent == nullptr || !tau::get(parent).is_term();
+	};
+	auto normalize_argument = [&](tref n) -> tref {
+		return tau::get(n).is(tau::bf) ? normalize_term(n, false) : n;
+	};
+	auto normalize_terms = [&](tref n) -> tref {
+		const tau& t = tau::get(n);
+		if (t.is(tau::bf)) return normalize_term(n, true);
+		if (!t.child_is(tau::wff_ref)) return n;
+		return pre_order<node>(n).apply_unique(
+			normalize_argument, outside_terms);
+	};
+	auto outside_references = [&](tref n, tref parent) {
+		return outside_terms(n, parent) && (parent == nullptr
+			|| !tau::get(parent).child_is(tau::wff_ref));
+	};
+	tref res = pre_order<node>(fm).apply_unique(
+		normalize_terms, outside_references);
+	if (r.has_error()) return r;
+	LOG_TRACE << "normalize_ba_terms/result: " << LOG_FM(res);
+	return r.with_value(res);
+}
+
 /** @internal @copydoc normalize_with_temp_simp @endinternal */
 template <NodeType node>
 result<tref> normalize_with_temp_simp(tref fm) {
@@ -2500,21 +2921,18 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-	// Widen before anything else runs; a BA's own width-cap violation
-	// returns nullptr and must propagate rather than crash downstream.
+	// Widening reads the amount of a shift off one constant, so the constants
+	// are fused first; a complement waits for the pass, which gives it its
+	// width.
+	fm = fuse_constants<node>(fm);
+	// Widen right after, before anything else runs; a BA's own width-cap
+	// violation returns nullptr and must propagate rather than crash
+	// downstream.
 	TAU_TRY(fm, pack_widen_arithmetic<node>(fm));
 	if (!fm) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::temp_normalization_produced_no_formula);
 	}
-	fm = eliminate_functional_quantifiers<node>(fm);
-	// Merge top-level (G A) && (G B) → G(A && B) before any further
-	// processing.  G is universal, so G(A) ∧ G(B) ≡ G(A ∧ B), and the
-	// downstream pipeline (transform_to_execution, ltl_aba) only finds
-	// the FIRST wff_always in the formula tree — without this merge, the
-	// second G is silently dropped from the satisfiability check, which
-	// can flip a satisfiable spec to UNSAT.
-	fm = flatten_always_conjuncts<node>(fm);
 	tref normalized_fm = nullptr;
 	{
 		auto sg = r.open("normalize");
@@ -2529,76 +2947,6 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// equations, quantifiers over T/F...) may survive; rebuild with hooks
 	// and fold the remaining trivial quantifiers.
 	fm = fold_trivial_quantifiers<node>(tau::reget(fm));
-	// Residual quantified arithmetic subformulas can survive the substitution
-	// based eliminations (the closed formula check in resolve_quantifiers
-	// runs before they are created); resolve them late and fold again.
-	if (tau::get(fm).find_top(is_quantifier<node>)) {
-		TAU_TRY(tref resolved, resolve_quantifiers<node>(fm));
-		if (resolved && resolved != fm)
-			fm = fold_trivial_quantifiers<node>(
-				tau::reget(resolved));
-		// A block that is eliminable in isolation can still be
-		// carrying its binder here: analyse_formula computes verdicts
-		// whole-formula with a flat cross-scope join, so an arithmetic
-		// atom in a SIBLING clause sharing free variables with the
-		// block's atoms lifts those variables above `eliminable` and
-		// the binder is kept.
-		// Re-eliminate each surviving maximal block with block-local
-		// analysis, which sees no sibling content. Do not descend into
-		// terms: tau_ba constants carry their own wff_ex/wff_all over
-		// I/O variables, which must be left intact (the AP-7 guard).
-		if (trefs blocks = rewriter::select_top_until<node>(fm,
-			is_child_quantifier<node>, [](tref n) {
-				return tree<node>::get(n).is_term(); });
-			!blocks.empty())
-		{
-			subtree_map<node, tref> changes;
-			for (tref b : blocks) {
-				TAU_TRY(tref br, eliminate_arithmetic_and_quantifiers<node>(b));
-				if (!br || br == b || tau::get(br).find_top(
-					is_quantifier<node>))
-				{
-					// Dual attempt: the substitution-based
-					// one-point pass inside anti_prenex only
-					// matches EXISTENTIAL scopes, so a
-					// universal block whose vars carry the
-					// `arithmetic` verdict (skipped by the
-					// block core, and blasting is off by
-					// default) never reaches it. Its negation
-					// is the ∃ form; eliminate that and negate
-					// back.
-					TAU_TRY(tref nb, eliminate_arithmetic_and_quantifiers<
-						node>(tau::build_wff_neg(b)));
-					if (nb && !tau::get(nb).find_top(
-						is_quantifier<node>))
-					{
-						auto nbr = normalize_non_temp<node>(
-							tau::build_wff_neg(nb));
-						// a block whose negation does not normalize is
-						// kept as it is; the report waits for the next
-						// boundary
-						if (nbr.has_value()) br = nbr.value();
-						else note_pending_failure(std::move(nbr));
-					}
-				}
-				// Adopt only a fully quantifier-free result: a
-				// partially processed block (anti-prenex
-				// distribution with the binders still in
-				// place) is typically LARGER than the
-				// original, and adopting it fattens the
-				// stored spec and multiplies its DNF paths on
-				// every later normalization.
-				if (br && br != b && !tau::get(br).find_top(
-					is_quantifier<node>))
-					changes.emplace(b, br);
-			}
-			if (!changes.empty())
-				fm = fold_trivial_quantifiers<node>(tau::reget(
-					rewriter::replace<node>(fm, changes)));
-		}
-		LOG_DEBUG << "Residual quantifiers resolved late, block by block: "
-			<< LOG_FM(fm);
-	}
 	// Apply present function/predicate definitions
 	{
 		auto sg = r.open("expand_definitions");
@@ -2613,6 +2961,13 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	}
 
 	LOG_DEBUG << "After expanding the definitions: " << LOG_FM(fm);
+	// The LTL pipeline asks an algebra only what its verdict needs, so a
+	// formula left to it as written (below) keeps its constants as written.
+	if (!temporal_layer_left_as_written<node>(fm)) {
+		TAU_TRY(fm, normalize_ba_terms<node>(fm));
+		LOG_DEBUG << "After normalizing the BA constants of each term: "
+			<< LOG_FM(fm);
+	}
 	if (tau::get(fm).equals_T() || tau::get(fm).equals_F()) {
 		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
 		return r.with_assert_check_value(fm);
@@ -2620,16 +2975,14 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// If after normalization no temporal quantifier is present, the formula
 	// is non-temporal
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>)) {
-		LOG_DEBUG << "No temporal operator left, only a ground formula is "
-			"decided further";
-		return r.with_assert_check_value(decide_ground_formula<node>(fm));
+		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
+		return r.with_assert_check_value(fm);
 	}
-	// A formula normalize_temporal_quantifiers leaves as written (a
-	// full-LTL or CTL* operator, or nested temporal operators reading step
-	// t only) still has its negations in place and its temporal layer is
-	// not in DNF: expression_paths would fork below a negation and turn
-	// !(X || Y) into !X || !Y. The LTL pipeline owns such a formula and
-	// pushes its negations itself.
+	// The temporal layer of a formula with a full-LTL or CTL* operator, or
+	// with nested temporal operators that read step t only, is left to the
+	// LTL pipeline. A negation over a full-LTL operator is still in place,
+	// so expression_paths would fork below it and turn !(X || Y) into
+	// !X || !Y, and n nested pairs (G F a -> G F b) would give 2^n paths.
 	if (temporal_layer_left_as_written<node>(fm)) {
 		LOG_DEBUG << "Full LTL or CTL* operator, or nested temporal "
 			"operators, present: the temporal layer is left to the LTL "
@@ -2638,8 +2991,20 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_value(fm);
 	}
 	tref nn = tau::_F();
-	// The temporal layer of a formula is in DNF
 	for (tref clause : expression_paths<node>(fm)) {
+		// A path can take an always member from each of several chains.
+		if (const tref mc = flatten_always_conjuncts<node>(clause);
+			mc != clause)
+		{
+			trefs ms = get_leaves<node>(mc, tau::wff_and);
+			for (tref& m : ms) if (is_child<node>(m, tau::wff_always)) {
+				TAU_TRY(const tref b, normalize_parts<node>(
+					tau::trim2(m), normalize_non_temp<node>));
+				m = tau::build_wff_always(b);
+			}
+			clause = tau::build_wff_and(ms);
+			TAU_TRY(clause, normalize_ba_terms<node>(clause));
+		}
 		if (auto simplified = simplify_temporal_clause<node>(clause)) {
 			nn = tau::build_wff_or(nn, *simplified);
 		} else {
@@ -4631,6 +4996,9 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 	result<tref> r;
 	LOG_TRACE << "bf_normalizer_without_rec_relation/bf: " << LOG_FM(bf);
 
+	// Constants below an arithmetic operator merge in no pass below; an
+	// unfolding can bring in new ones.
+	bf = fuse_constants<node>(bf);
 	// The passes below read a fex or fall as an atom and replace it through
 	// binders; an unfolding can bring in a new one.
 	bf = eliminate_functional_quantifiers<node>(bf);
@@ -4644,7 +5012,8 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 		},
 		[](tref n) -> result<tref> {
 			return bf_reduced_dnf<node>(
-				eliminate_functional_quantifiers<node>(n));
+				eliminate_functional_quantifiers<node>(
+					fuse_constants<node>(n)));
 		}));
 
 	LOG_TRACE << "bf_normalizer_without_rec_relation/expanded: "
@@ -4724,3 +5093,5 @@ tref normalize_or_keep(auto& r, tref fm, std::string_view why) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMALIZER_TMPL_H__

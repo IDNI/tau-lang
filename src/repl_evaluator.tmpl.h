@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__REPL_EVALUATOR_TMPL_H__
+#define __IDNI__TAU__REPL_EVALUATOR_TMPL_H__
+
 #include "repl_evaluator.h"
 
 #undef LOG_CHANNEL_NAME
@@ -877,48 +880,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (x) collect_free(x, {}, out);
 		return out;
 	};
-	// The input of the step as written, before inference. Whether a
-	// variable pattern names a variable that a fall or fex of it binds
-	// and that occurs nowhere free in it: the pattern then asks to replace
-	// a bound variable, which is no free occurrence of anything. A binder
-	// keeps its written name (only a clash renames it), so a structural
-	// match would replace it and the occurrences it binds.
-	tref written_in = nullptr;
-	auto binds_only = [](tref expr, tref pat) {
-		const auto& p = tau::get(pat);
-		if (!p.is(tau::variable) || !p.child_is(tau::var_name))
-			return false;
-		const uint64_t name = p[0].data();
-		bool bound = false, free = false;
-		std::vector<uint64_t> scope;
-		std::function<void(tref)> walk = [&](tref m) {
-			const auto& t = tau::get(m);
-			if (t.is(tau::variable)) {
-				if (t.child_is(tau::var_name) && t[0].data() == name
-					&& std::find(scope.begin(), scope.end(), name)
-						== scope.end()) free = true;
-				return;
-			}
-			const trefs ch = t.get_children();
-			// all and ex shadow the name too, but only a fall or fex
-			// makes it "bound only": those two keep the written name
-			const bool binder = is_logical_or_functional_quant<node>(m)
-				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
-				&& tau::get(ch[0]).child_is(tau::var_name);
-			if (binder) {
-				const uint64_t b = tau::get(ch[0])[0].data();
-				if (b == name && is_functional_quantifier<node>(m))
-					bound = true;
-				scope.push_back(b);
-			}
-			for (size_t i = binder ? 1 : 0; i < ch.size(); ++i)
-				walk(ch[i]);
-			if (binder) scope.pop_back();
-		};
-		walk(expr);
-		return bound && !free;
-	};
-
 	auto substitute_step = [&](tref in, bool in_typed, const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
@@ -1148,19 +1109,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				}
 				return true;
 			};
-			// A pattern that names a variable bound by a fall or fex of the
-			// input as written, and occurs nowhere free in it, asks to
-			// replace a bound variable: refuse it, before the structural
-			// match below replaces the binder and what it binds.
-			if (binds_only(written_in, raw)) {
-				print_error(code::invalid_argument,
-					"Substitution refused: the variable is "
-					"bound in the input, and a bound variable "
-					"cannot be replaced",
-					{{label::value, truncate_for_message(
-						tau::get(raw).to_str())}});
-				return nullptr;
-			}
 			if (contains<node>(in, thiz)) {
 				if (!add_change(thiz, replacement(thiz)))
 					return nullptr;
@@ -1293,7 +1241,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
-		written_in = in;
 		// infer_for_match hides inference failures, but whether the
 		// input actually inferred is needed: only then can a failing
 		// result inference be attributed to the substitution
@@ -1506,6 +1453,8 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
+	if (type == tau::bf || type == tau::wff)
+		value = fold_constants<node>(value);
 	const std::string& node_type = tau::get(value).get_type_name();
 	out << "node type: " << node_type;
 	if (type == tau::bf || type == tau::wff) {
@@ -3771,6 +3720,9 @@ void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
 			"or keep `overflow on`");
 		return;
 	}
+	// a formula without arithmetic is one tree in both modes, and its
+	// normal form can hold arithmetic that only `overflow on` may print
+	if (off != opt.overflow_off) tau::clear_caches();
 	opt.overflow_off = off;
 	arith_overflow_off = off;
 	out << "overflow: " << (off ? "off" : "on") << "\n";
@@ -5048,8 +5000,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "a selection is a Tau expression like any other: with x = 0 && ex y (y = 0 && x = 1)\n"
 		<< "at %1, 'select 5 %1' stores its quantified part at %2, 'qelim %' eliminates the\n"
-		<< "quantifier of the selection and stores x' = 0 at %3, and 'subst %1 [%2 / %]' puts\n"
-		<< "the result back into the formula: x = 0 && x' = 0\n"
+		<< "quantifier of the selection and stores x = 1 at %3, and 'subst %1 [%2 / %]' puts\n"
+		<< "the result back into the formula: x = 0 && x = 1\n"
 		<< "\n"
 		<< "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
 		<< "subst and inst refuse to put it where a binder could capture it, except when\n"
@@ -5483,3 +5435,5 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 #undef TC_OUTPUT
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__REPL_EVALUATOR_TMPL_H__

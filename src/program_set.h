@@ -124,9 +124,9 @@ struct program_set_compiled {
  * `^` the symmetric difference. A constant of the type of the sets of
  * programs (program_set_type.h) is the expression it holds.
  *
- * The term is read as written, so it has to be built with the construction
- * hooks off (use_hooks_guard): the hooks fold the Boolean operations of two
- * tau constants into one constant, where the structure is lost.
+ * The term is read as built. The construction hooks leave the Boolean
+ * operations of tau constants spelled and apply only laws that keep the set
+ * (`x | x'` is `1`, `x''` is `x`), so the term may be built with them on.
  * @tparam node Tree node type.
  * @param term A `bf` of type tau, or of the sets of programs.
  * @return The expression, or an error naming the first subterm that is no

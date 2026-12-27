@@ -378,7 +378,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"block_max_rounds|block-max-rounds|r|33|block-max-rounds|33"
 	"ba_decision_pins|ba-decision-pins|N|77|ba-decision-pins|77"
 	"block_squeeze_cap|block-squeeze-cap|z|64|block-squeeze-cap|64"
-	"max_simplify_rounds|max-simplify-rounds|m|1000|max-simplify-rounds|1000"
 	"max_def_passes|max-def-passes|P|40|max-def-passes|40"
 	"max_enum_steps|max-enum-steps|E|33|max-enum-steps|33"
 	"max_probe_steps|max-probe-steps|M|44|max-probe-steps|44"
@@ -399,6 +398,7 @@ set(TAU_CLI_LIMIT_ROWS
 	"program_set_max_disjuncts|program-set-max-disjuncts||9|program-set-max-disjuncts|9"
 	"compile_max_table_edges|compile-max-table-edges||50|compile-max-table-edges|50"
 	"compile_build_timeout|compile-build-timeout||50|compile-build-timeout|50"
+	"normalize_timeout|normalize-timeout||50|normalize-timeout|50"
 	"bf_dependence_max_nodes|bf-dependence-max-nodes||1000|bf-dependence-max-nodes|1000"
 	"log_max_nodes|log-max-nodes||1000|log-max-nodes|1000"
 )

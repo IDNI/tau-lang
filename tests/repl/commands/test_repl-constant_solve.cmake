@@ -502,7 +502,7 @@ add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reachin
 # keeps its formula with {a} in it; at c = 0 it is 1.
 set(_block_input "always (o7[t]:tau = { always (o9[t]:sbf & <:c>:sbf = 0) }:tau)")
 set(_block_a "always o7\\[t\\]:tau = \\{ always \\{ a \\}:sbf o9\\[t\\]:sbf = 0 \\}:tau")
-set(_block_one "always o7\\[t\\]:tau' = 0")
+set(_block_one "always o7\\[t\\]:tau = 1")
 add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_a
 	"o2\\[0\\] *:= ${_block_a}[\r\n]"
 	STDIN "run 1 steps always (o1[t]:sbf = <:c>:sbf && <:c>:sbf = {a}:sbf && o2[t]:tau = i1[t]:tau).\\n${_block_input}.\\nq\\nq\\n"

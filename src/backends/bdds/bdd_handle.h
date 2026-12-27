@@ -20,7 +20,7 @@ namespace idni::tau_lang {
 template<typename B, bdd_options o> struct bdd_handle;
 /// Shared pointer to the interned handle of a BDD over leaf algebra @p B
 /// with engine options @p o; the value type the BDD-backed algebras use.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 using hbdd = sp<bdd_handle<B, o>>;
 
 // --- Custom operators for hbdd ---
@@ -30,7 +30,8 @@ using hbdd = sp<bdd_handle<B, o>>;
 // very same handle object. Comparison against bool tests for the
 // constant one/zero. The logical operators &, | and ~ forward to the
 // handle members below, and both + and ^ denote symmetric difference
-// (xor), built from &, | and ~.
+// (xor): the Bool engine's own, built from &, | and ~ over any other leaf
+// algebra.
 /**
  * @brief Three-way comparison of the functions of two handles.
  *
@@ -39,33 +40,34 @@ using hbdd = sp<bdd_handle<B, o>>;
  * two different functions whose hashes meet by canonical_compare, which
  * splits them on their names. A tree orders its sbf constants by their
  * hashes and, when two meet, by this comparison. Over another leaf algebra,
- * the order of the engine's references.
+ * and in a universe of another option set than the default one, the order of
+ * the engine's references.
  */
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 std::strong_ordering operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
-	if constexpr (bdd_handle<B, o>::is_bool) {
+	if constexpr (bdd_handle<B, o>::is_bool && o.has_default_set()) {
 		if (*x == *y) return std::strong_ordering::equal;
 		if (const auto c = x->hash() <=> y->hash(); c != 0) return c;
 		return canonical_compare(x, y) <=> 0;
 	} else return *x <=> *y;
 }
 /// Less-than over the wrapped handles.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator< (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) < 0;
 }
 /// Less-or-equal over the wrapped handles.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator<= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) <= 0;
 }
 /// Greater-than over the wrapped handles.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) > 0;
 }
 /// Greater-or-equal over the wrapped handles.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator>= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) >= 0;
 }
@@ -74,7 +76,7 @@ auto operator>= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 /// reported at the next operation boundary (as a checked error, not an
 /// assert, so a release build reports it too). The answer is the equality
 /// of the contents either way.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator== (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	const bool equal = *x == *y;
 	// the public handle comparison, not the private reference
@@ -87,44 +89,46 @@ auto operator== (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return equal;
 }
 /// Negation of `x == y`.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 auto operator!= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return !(x == y);
 }
 // --------------------------------
 
 /// Whether @p x is the constant one (@p b true) or zero (@p b false).
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 bool operator==(const hbdd<B, o>& x, bool b) {
 	return b ? x->is_one() : x->is_zero();
 }
 
 /// Conjunction; forwards to `bdd_handle::operator&`.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 hbdd<B, o> operator&(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (*x) & y;
 }
 
 /// Disjunction; forwards to `bdd_handle::operator|`.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 hbdd<B, o> operator|(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return (*x) | y;
 }
 
-/// Symmetric difference (xor), built from &, | and ~.
-template<typename B, bdd_options o = bdd_options::create()>
+/// Symmetric difference (xor): the Bool engine's own, built from &, | and ~
+/// over any other leaf algebra.
+template<typename B, bdd_options o = bdd_options<>::create()>
 hbdd<B, o> operator+(const hbdd<B, o> &x, const hbdd<B, o> &y) {
-	return (y & ~x) | (x & ~y);
+	if constexpr (std::is_same_v<B, Bool>) return (*x) ^ y;
+	else return (y & ~x) | (x & ~y);
 }
 
 /// Symmetric difference; same as `x + y`.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 hbdd<B, o> operator^(const hbdd<B, o> &x, const hbdd<B, o> &y) {
 	return x + y;
 }
 
 /// Complement; forwards to `bdd_handle::operator~`.
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
 
 /** Shared-pointer handle over the static bdd<B, o> engine -- the public
@@ -137,12 +141,13 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
  * only its map holds it. htrue/hfalse
  * are the interned constant handles, set up by bdd_init(). Over Bool
  * the constants decode to the sentinel node, which Mn keys, so Mb
- * stays empty and the leaf shortcuts of & are unnecessary.
+ * stays empty and the leaf shortcuts of & are unnecessary. The handle of the
+ * option sets other than the default one is the specialization below.
  */
-template<typename B, bdd_options o = bdd_options::create()>
+template<typename B, bdd_options o = bdd_options<>::create()>
 struct bdd_handle {
 	static constexpr bool is_bool = std::is_same_v<B, Bool>;
-	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
+	using bdd_ref = bdd_reference_of<o>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
@@ -224,7 +229,8 @@ struct bdd_handle {
 		static size_t next_sweep = 0;
 		auto entries = [] {
 			return engine::Mn.size() + engine::Mb.size() + Mn().size()
-				+ Mb().size() + engine::and_memo.size() + engine::all_memo.size();
+				+ Mb().size() + engine::and_memo.size()
+				+ engine::xor_memo.size() + engine::all_memo.size();
 		};
 		if (!force) {
 			if constexpr (!is_bool || o.fixed_ids) return;
@@ -261,6 +267,7 @@ struct bdd_handle {
 			trim_buckets(Mn());
 			trim_buckets(engine::Mn);
 			trim_buckets(engine::and_memo);
+			trim_buckets(engine::xor_memo);
 			trim_buckets(engine::all_memo);
 		}
 		// Charge the next scan to intervening growth. Include holes in
@@ -332,9 +339,23 @@ struct bdd_handle {
 		return ~((~x) & (~*this));
 	}
 
+	/// Exclusive or
+	hbdd<B, o> operator^(const hbdd<B, o>& x) const requires is_bool {
+		return get(bdd<B, o>::bdd_xor(x->b, b));
+	}
+
 	/// Complement
 	hbdd<B, o> operator~() const {
 		return get(bdd<B, o>::bdd_not(b));
+	}
+
+	/// n-ary conjunction of all handles in v (see bdd::bdd_and_many)
+	static hbdd<B, o> and_many(const std::vector<hbdd<B, o>>& v)
+		requires is_bool
+	{
+		std::vector<bdd_ref> x;
+		for (const auto& e : v) x.push_back(e->b);
+		return get(bdd<B, o>::bdd_and_many(std::move(x)));
 	}
 
 	/// Existential quantification of variable v
@@ -345,6 +366,21 @@ struct bdd_handle {
 	/// Universal quantification of variable v
 	hbdd<B, o> all(int_t v) const {
 		return get(bdd<B, o>::all(b, lit_var(v)));
+	}
+
+	/// Universal (or existential) quantification of every variable in vs
+	hbdd<B, o> quantify(std::vector<uint_t> vs, bool universal) const
+		requires is_bool
+	{
+		return get(bdd<B, o>::quantify(b, std::move(vs), universal));
+	}
+
+	/// The relational product: this & x with every variable in vs
+	/// quantified existentially
+	hbdd<B, o> and_exists(const hbdd<B, o>& x, std::vector<uint_t> vs) const
+		requires is_bool
+	{
+		return get(bdd<B, o>::and_exists(b, x->b, std::move(vs)));
 	}
 
 	/// Substitute the function x for variable v
@@ -762,6 +798,222 @@ private:
 	mutable bool hashed = false;
 };
 
+/** The handle of the option sets other than the default one, over the
+ * two-element algebra Bool, wrapping the bdd<Bool, o> engine of those sets.
+ * Members not commented here follow the contracts documented on the primary
+ * template above. A handle lives until bdd_reset empties the universe.
+ */
+
+template<bdd_options o> requires (!o.has_default_set())
+struct bdd_handle<Bool, o> {
+	static constexpr bool is_bool = true;
+	using bdd_ref = bdd_reference_of<o>;
+	typedef bdd_node<bdd_ref> bdd_node_t;
+	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
+	// Built on first use, so a table exists whatever the order in which
+	// static initializers run.
+	static mn_type& Mn() { static mn_type m; return m; }
+	// The interned constants; null until bdd_init has run.
+	inline static hbdd<Bool, o> htrue, hfalse;
+
+//	bdd_handle();
+	auto operator<=>(const bdd_handle&) const = default;
+
+	/// Handle for a decoded decision node, keyed in Mn
+	static hbdd<Bool, o> get(const bdd_node_t& x) {
+		if (auto it = Mn().find(x); it != Mn().end())
+			return it->second;//.lock();
+		bdd_ref r = bdd<Bool, o>::add(x);
+		// a full table, or a reached node cap, gave F for x (see the
+		// primary template)
+		if (r == bdd<Bool, o>::F && hfalse) return hfalse;
+		hbdd<Bool, o> h = std::make_shared<bdd_handle<Bool, o>>();
+		h->b = r;
+		Mn().emplace(x, h);
+		return h;
+	}
+
+	/// Handle for an engine reference: decode, then dispatch
+	static hbdd<Bool, o> get(bdd_ref t) {
+		return get(bdd<Bool, o>::get(t));
+	}
+
+	/// The only Bool constants are the interned true/false handles
+	static hbdd<Bool, o> get(Bool b) {
+		return b == true ? htrue : hfalse;
+	}
+
+	/// Decode this handle's reference into its bdd value
+	bdd<Bool, o> get() const {
+		return bdd<Bool, o>::get(b);
+	}
+
+	/// Whether this is the constant zero.
+	bool is_zero() const { return b == bdd<Bool, o>::F; }
+	/// Whether this is the constant one.
+	bool is_one() const { return b == bdd<Bool, o>::T; }
+
+	/// The interned constant one.
+	static hbdd<Bool, o> one() {
+		return get(bdd<Bool, o>::T);
+	}
+
+	/// The interned constant zero.
+	static hbdd<Bool, o> zero() {
+		return get(bdd<Bool, o>::F);
+	}
+
+	/// The literal of variable @p v (> 0), complemented when @p b is false.
+	static hbdd<Bool, o> bit(bool b, uint_t v) {
+		DBG(assert(v > 0);)
+		hbdd<Bool, o> r = get(bdd<Bool, o>::bit(
+			signed_lit(v, !b)));
+		DBG(assert(r);)
+		return r;
+	}
+
+	/// Conjunction of the leaf constants (universal elimination of all variables).
+	Bool get_uelim() const { return bdd<Bool, o>::get_uelim(b); }
+	/// Disjunction of the leaf constants (existential elimination of all variables).
+	Bool get_eelim() const { return bdd<Bool, o>::get_eelim(b); }
+
+	/// Conjunction.
+	hbdd<Bool, o> operator&(const hbdd<Bool, o>& x) const {
+		return get(bdd<Bool, o>::bdd_and(x->b, b));
+	}
+
+	/// Complement.
+	hbdd<Bool, o> operator~() const {
+		return get(bdd<Bool, o>::bdd_not(b));
+	}
+
+	/// Disjunction (De Morgan over & with output inverters).
+	hbdd<Bool, o> operator|(const hbdd<Bool, o>& x) const {
+		if constexpr (o.has_inv_out()) return ~((~x) & (~*this));
+		return get(bdd<Bool, o>::bdd_or(x->b, b));
+	}
+
+	/// Exclusive or.
+	hbdd<Bool, o> operator^(const hbdd<Bool, o>& x) const {
+		return get(bdd<Bool, o>::bdd_xor(x->b, b));
+	}
+
+	/// n-ary conjunction of all handles in v (see bdd::bdd_and_many)
+	static hbdd<Bool, o> and_many(const std::vector<hbdd<Bool, o>>& v) {
+		std::vector<bdd_ref> x;
+		for (const auto& e : v) x.push_back(e->b);
+		return get(bdd<Bool, o>::bdd_and_many(x));
+	}
+
+	/// Existential quantification of variable v
+	hbdd<Bool, o> ex(int_t v) const {
+		return get(bdd<Bool, o>::ex(b, lit_var(v)));
+	}
+
+	/// Universal quantification of variable v
+	hbdd<Bool, o> all(int_t v) const {
+		return get(bdd<Bool, o>::all(b, lit_var(v)));
+	}
+
+	hbdd<Bool, o> quantify(std::vector<uint_t> vs, bool universal) const {
+		return get(bdd<Bool, o>::quantify(b, std::move(vs), universal));
+	}
+
+	/// The relational product ∃vs (this ∧ x) (see bdd::and_exists)
+	hbdd<Bool, o> and_exists(const hbdd<Bool, o>& x, std::vector<uint_t> vs)
+		const
+	{
+		return get(bdd<Bool, o>::and_exists(b, x->b, std::move(vs)));
+	}
+
+	/// Substitute the function x for variable v
+	hbdd<Bool, o> subst(size_t v, const hbdd<Bool, o>& x) const {
+		return get(bdd<Bool, o>::subst(b, (uint_t) v, x->b));
+	}
+
+	/// Restrict v := 0 (low cofactor)
+	hbdd<Bool, o> sub0(size_t v) const {
+		return get(bdd<Bool, o>::sub0(b, (uint_t) v));
+	}
+
+	/// Restrict v := 1 (high cofactor)
+	hbdd<Bool, o> sub1(size_t v) const {
+		return get(bdd<Bool, o>::sub1(b, (uint_t) v));
+	}
+
+	/// `this[v := f|v=0] | this[v := ~(f|v=1)]`, as in the primary template.
+	hbdd<Bool, o> condition(size_t v, const hbdd<Bool, o>& f) const {
+		return subst(v, f->sub0(v)) | subst(v, ~(f->sub1(v)));
+	}
+
+	/// Enumerate the DNF clauses; @p f returning false stops the enumeration.
+	void dnf(std::function<bool(const std::pair<Bool, std::vector<int_t>>&)>
+		f) const
+	{
+		std::vector<int_t> v;
+		bdd<Bool, o>::dnf(b, v, [f](
+			const std::pair<Bool, std::vector<int_t>>& v)
+		{
+			return f(v);
+		});
+	}
+
+	/// The full DNF as a set of (leaf constant, literals) clauses
+	std::set<std::pair<Bool, std::vector<int_t>>> dnf() const {
+		std::set<std::pair<Bool, std::vector<int_t>>> r;
+		dnf([&r](auto& x) { r.insert(x); return true; });
+		return r;
+	}
+
+	/// The variables this function depends on.
+	std::set<int_t> get_vars() const {
+		std::set<int_t> r;
+		return bdd<Bool, o>::get_vars(b, r), r;
+	}
+
+	/// Witness zero: an assignment under which this function is zero; this must have a zero.
+	result<std::map<int_t, Bool>> get_one_zero() const {
+		result<std::map<int_t, Bool>> r;
+		std::map<int_t, Bool> m;
+		TAU_TRY([[maybe_unused]] bool ok, (bdd<Bool, o>::get_one_zero(b, m)));
+		return r.with_assert_check_value(std::move(m));
+	}
+
+	/// Simultaneously substitute the mapped functions for the mapped variables.
+	hbdd<Bool, o> compose(const std::map<int_t, hbdd<Bool, o>>& m) const {
+		std::map<int_t, bdd_ref> p;
+		for (auto& x : m) p.emplace(x.first, x.second->b);
+		return get(bdd<Bool, o>::compose(b, p));
+	}
+
+	/// Evaluate under the total assignment m (must cover all vars)
+	Bool eval(std::map<int_t, Bool>& m) const {
+		return bdd<Bool, o>::eval(b, m);
+	}
+
+	/// Loewenheim's General Reproductive Solution of `this = 0`, as in the primary template.
+	result<std::map<int_t, hbdd<Bool, o>>> lgrs() const {
+		result<std::map<int_t, hbdd<Bool, o>>> r;
+		std::map<int_t, hbdd<Bool, o>> m;
+		if (b == bdd<Bool, o>::F) return r.with_assert_check_value(std::move(m));
+		DBG(assert((b != bdd<Bool, o>::T));)
+		TAU_TRY(auto z, get_one_zero());
+		for (const auto& kv : z)
+			m.emplace(kv.first,	((*this) & get(kv.second)) |
+						  (bit(true, static_cast<uint_t>(kv.first)) & ~*this));
+		return r.with_assert_check_value(std::move(m));
+	}
+
+	/// Hash of the wrapped reference.
+	std::uint64_t hash() const { return bdd_ref::hash(b); }
+
+#ifndef DEBUG
+private:
+#endif
+	/// The wrapped engine reference.
+	bdd_ref b;
+};
+
 /// Trait: true for shared_ptr types (i.e. for hbdd handles)
 template<typename T> constexpr bool is_sp{};
 template<typename T> constexpr bool is_sp<sp<T>>{true};
@@ -780,23 +1032,36 @@ template<typename B> B get_zero() requires is_sp<B> {
 
 /// Idempotent per-(B, o) engine setup, which must run before the engine is
 /// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
-/// references (both point at universe entry 0, F carrying the out bit),
-/// seeds the universe with the constant one at entry 0, zero being its
-/// out-inverted alias, interns the htrue/hfalse handles and registers the
-/// engine's collect with collect_bdd_tables. Over Bool entry 0 is a
-/// degenerate sentinel node (children pointing at the constant itself) in
-/// place of a leaf value, so constant references decode to a node like
-/// any other.
-template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
-	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
+/// references (with output inverters both point at universe entry 0, F
+/// carrying the out bit; otherwise F is entry 0 and T entry 1), seeds the
+/// universe with the constant entries and interns the htrue/hfalse handles.
+/// Over B the entry is the constant one, zero being its out-inverted alias.
+/// Over Bool the entries are degenerate sentinel nodes (children pointing at
+/// the constant itself) in place of leaf values, so constant references
+/// decode to a node like any other. The engine of the default option set
+/// registers its collect with collect_bdd_tables; the universe of another set
+/// lives until bdd_reset.
+template<typename B, bdd_options o = bdd_options<>::create()> void bdd_init() {
+	using bdd_ref = bdd_reference_of<o>;
 	using engine = bdd<B, o>;
 
 	if (!engine::V.empty()) return;
-	engine::T = bdd_ref(0,0,0);
-	engine::F = bdd_ref(0,1,0);
+	if constexpr (o.has_inv_out()) {
+		engine::T = bdd_ref(0,0,0);
+		engine::F = bdd_ref(0,1,0);
+	} else {
+		engine::F = bdd_ref(0,0,0);
+		engine::T = bdd_ref(0,0,1);
+	}
 	if constexpr (std::is_same_v<B, Bool>) {
-		engine::V.emplace_back(engine::T, engine::T);
-		engine::Mn.emplace(engine::V[0], 0);
+		auto sentinel = [](bdd_ref c) {
+			const size_t id = engine::V.size();
+			if constexpr (o.has_varshift()) engine::V.emplace_back(c, c);
+			else engine::V.emplace_back(uint_t{0}, c, c);
+			engine::Mn.emplace(engine::V[id], id);
+		};
+		if constexpr (!o.has_inv_out()) sentinel(engine::F);
+		sentinel(engine::T);
 	} else {
 		auto one = get_one<B>();
 		engine::V.emplace_back(one);
@@ -804,7 +1069,35 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(engine::F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
-	bdd_collectors().push_back(&bdd_handle<B, o>::collect);
+	if constexpr (o.has_default_set())
+		bdd_collectors().push_back(&bdd_handle<B, o>::collect);
+}
+
+/// Empties the universe of (B, o), releasing its storage, and seeds it again
+/// with bdd_init; no handle or reference of it may be live across the call.
+/// The process-wide full-table flag stays as it is. The universe of the
+/// default option set is swept instead (bdd_handle::collect).
+template<typename B, bdd_options o>
+	requires (std::same_as<B, Bool> && !o.has_default_set())
+void bdd_reset() {
+	using engine = bdd<B, o>;
+	using handle = bdd_handle<B, o>;
+	// Assigning a fresh container frees its storage, which clear() keeps.
+	auto release = [](auto& x) { x = std::remove_cvref_t<decltype(x)>(); };
+	handle::htrue = handle::hfalse = nullptr;
+	release(handle::Mn());
+	release(engine::V), engine::Mn.clear();
+	release(engine::and_memo), release(engine::and_many_memo);
+	release(engine::or_memo), release(engine::xor_memo);
+	release(engine::not_memo), release(engine::ex_memo);
+	release(engine::all_memo), release(engine::and_ex_sets);
+	release(engine::and_ex_memo);
+	if constexpr (o.has_node_cap()) {
+		engine::node_cap = SIZE_MAX, engine::node_cap_reached = false;
+		engine::stop_hook = nullptr, engine::stopped_by_hook = false;
+		engine::poll_countdown = engine::stop_poll_interval;
+	}
+	bdd_init<B, o>();
 }
 
 /// A constant whose DNF has more clauses prints in Shannon form.
@@ -824,8 +1117,9 @@ inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 /// Over Bool, a function prints its canonical clauses (printed_clauses)
 /// instead: of at most 12 atoms however many (at most 2048), of more atoms
 /// when they are at most 256.
-/// A null handle prints as `null`.
-template<typename B, bdd_options o = bdd_options::create()>
+/// A function of a universe of another option set than the default one prints
+/// its DNF clauses. A null handle prints as `null`.
+template<typename B, bdd_options o = bdd_options<>::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
@@ -836,24 +1130,27 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	// engine, prints the engine's clauses (dnf), or in Shannon form when
 	// they are more than bdd_print_dnf_clauses, counted before they are
 	// built.
-	auto canonical = printed_clauses(f);
-	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
-		> bdd_print_dnf_clauses)
-	{
-		auto name = [](uint_t v) {
-			auto n = var_dict(static_cast<sym_t>(v));
-			if (n.has_value()) return n.value();
-			note_pending_failure(std::move(n));
-			return std::string("?");
-		};
-		if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
-			os << "...";
-			result<bool> r;
-			r.error(code::out_of_range, "the constant is too large to "
-				"print", {{label::limit, bdd_print_factored_nodes}});
-			note_pending_failure(std::move(r));
+	std::optional<std::set<std::pair<B, std::vector<int_t>>>> canonical;
+	if constexpr (o.has_default_set()) {
+		canonical = printed_clauses(f);
+		if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
+			> bdd_print_dnf_clauses)
+		{
+			auto name = [](uint_t v) {
+				auto n = var_dict(static_cast<sym_t>(v));
+				if (n.has_value()) return n.value();
+				note_pending_failure(std::move(n));
+				return std::string("?");
+			};
+			if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
+				os << "...";
+				result<bool> r;
+				r.error(code::out_of_range, "the constant is too large to "
+					"print", {{label::limit, bdd_print_factored_nodes}});
+				note_pending_failure(std::move(r));
+			}
+			return os;
 		}
-		return os;
 	}
 	std::set<std::pair<B, std::vector<int_t>>> dnf = canonical
 		? std::move(*canonical) : f->dnf();

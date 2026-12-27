@@ -1171,6 +1171,12 @@ add_repl_test(realizable_cmd-bv_budget_wide_product
 add_repl_budget_test(realizable_cmd-bv_budget_products_of_steps
 	"realizable (always ([t > 1] -> (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8])))) && (sometimes ([t > 1] && (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8]))))) && (sometimes ([t > 1] && ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8]))))")
 
+# Rules guarded by an input of another type: with i0 = 0 and i1 = 1 no output
+# makes the first product large enough.
+add_repl_test(realizable_cmd-products_under_guards_of_another_type
+	"realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i1[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i2[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i3[t]:bv[8]) && (i53[t]:sbf != 0 -> o1[t]:bv[8] * i3[t]:bv[8] >= i0[t]:bv[8]))"
+	"%1: F[\r\n]" NO_TRACE TIMEOUT 60 REQUIRES bv)
+
 # Streams of a dense order read through order comparisons are played on the
 # order type of the window: how its values and the constants compare.
 # The environment keeps i1 decreasing below o1[t-1], so o1 never repeats.

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SATISFIABILITY_TMPL_H__
+#define __IDNI__TAU__SATISFIABILITY_TMPL_H__
+
 #include "satisfiability.h"
 #include "normalizer.h"
 #include "ltl_aba.h"
@@ -4178,9 +4181,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// (README "Lookback initialization"), or before that of the clause
 	// fm is a part of; its unbounded continuation can read less far back,
 	// so the sometimes transformation is given this lookback explicitly.
-	const int_t aw_warm_up = aw_fm ? std::max(get_max_shift<node>(
-		tau::get(aw_fm).select_top(is_child<node, tau::io_var>)),
-		clause_aw_warm_up) : 0;
+	const int_t aw_warm_up = aw_fm ? std::max(
+		get_deepest_lookback<node>(aw_fm), clause_aw_warm_up) : 0;
 	std::pair<tref, int_t> ev_t;
 	tref ubd_aw_fm = nullptr;
 	{
@@ -4971,17 +4973,28 @@ bool for_each_path(tref fm, const auto& f) {
 	return true;
 }
 
+// The refuted paths after which some_path_sat asks a static formula whole.
+inline constexpr size_t paths_before_whole = 16;
+
 // Decides the paths of `fm` with `decide` until one is satisfiable and
 // answers whether one is. `decide` gives the execution of a path, F when the
 // path is unsatisfiable. A path without a verdict does not stop the scan --
 // a later satisfiable one still decides the disjunction -- and each joins
 // the report as a rejected candidate: demoted when a path is satisfiable,
 // as the failure of the answer when none is.
+//
+// The paths of a formula can be exponentially many. A static formula, whose
+// paths are each the question whether its closure holds, is asked as one such
+// question once `paths_before_whole` of them were refuted; without an answer
+// to it the scan goes on.
 template <NodeType node>
 result<bool> some_path_sat(tref fm, const auto& decide) {
 	using tau = tree<node>;
 	result<bool> r;
 	std::vector<std::pair<tref, report>> undecided;
+	const bool is_static = has_static_paths<node>(fm);
+	size_t refuted = 0;
+	std::optional<bool> whole;
 	// true while no path is satisfiable
 	auto unsat_path = [&](tref clause) {
 		auto val = decide(clause);
@@ -4993,16 +5006,32 @@ result<bool> some_path_sat(tref fm, const auto& decide) {
 		LOG_DEBUG << "Path " << LOG_FM(clause)
 			<< (unsat ? " is unsat" : " is sat");
 		r.merge(std::move(val));
-		return unsat;
+		if (!unsat || !is_static || ++refuted != paths_before_whole)
+			return unsat;
+		// A budget that runs out here decides nothing: the paths do.
+		time_budget_handled budget;
+		auto answer = is_non_temp_nso_satisfiable<node>(fm);
+		if (!answer.has_value()) {
+			append_rejected_candidate(r, "the formula has no verdict as "
+				"one question", TAU_TO_STR(fm),
+				std::move(answer).report());
+			return true;
+		}
+		whole = answer.value();
+		LOG_DEBUG << "Decided as one question after " << refuted
+			<< " refuted paths, satisfiable: " << LOG_VAL(*whole);
+		r.merge(std::move(answer));
+		return false;
 	};
-	const bool sat = !for_each_path<node>(fm, unsat_path);
+	const bool stopped = !for_each_path<node>(fm, unsat_path);
+	const bool sat = whole.value_or(stopped);
 	bool failed = false;
 	for (auto& [clause, rep] : undecided) {
 		failed = failed || rep.has_error();
 		append_rejected_candidate(r, "the path has no verdict",
-			TAU_TO_STR(clause), std::move(rep), sat);
+			TAU_TO_STR(clause), std::move(rep), stopped);
 	}
-	if (sat || undecided.empty()) return r.with_assert_check_value(sat);
+	if (stopped || undecided.empty()) return r.with_assert_check_value(sat);
 	if (!failed) r.error(code::internal_error, "transform_to_execution "
 		"returned neither a value nor an error while deciding a path");
 	return r;
@@ -5071,6 +5100,182 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 	if (out.empty()) out.push_back(tau::_F());
 	return out;
 }
+
+// The paths a constant may have over its units (statement_units) before the
+// reduction over them is given up.
+inline constexpr size_t unit_paths_max = 256;
+
+// The clauses of a formula whose streams are all read at step t, over its
+// units. There every statement starts at step 0, so `always (a && b)` is
+// `always a && always b`, `sometimes (a || b)` is `sometimes a || sometimes
+// b`, and what has no temporal variable stands in front of the quantifier.
+// The units are the statements and the time-free literals left when no such
+// rule applies; a sometimes statement is the negation of an always one.
+template <NodeType node>
+class statement_units {
+	using tau = tree<node>;
+	// A path holds k + 1 where unit k holds and -(k + 1) where it fails,
+	// in ascending order of the units.
+	using path_t = std::vector<int_t>;
+	using paths_t = std::vector<path_t>;
+
+public:
+	// @p fm over its units, its clauses joined where they differ in one unit
+	// and dropped where another one covers them; @p fm itself when that is
+	// no shorter.
+	result<tref> reduce(tref fm) {
+		result<tref> r;
+		TAU_TRY(auto found, paths(fm, scope::none));
+		if (!found) return r.with_value(fm);
+		std::vector<std::vector<int_t>> rows;
+		for (const path_t& path : *found) {
+			auto& row = rows.emplace_back(forms_.size(), 2);
+			for (int_t l : path) row[index(l)] = l > 0 ? 1 : -1;
+		}
+		join_paths(rows);
+		size_t size = 0;
+		for (const auto& row : rows) for (size_t k = 0; k < row.size(); ++k)
+			if (row[k] != 2) size += sizes_[k];
+		if (size >= size_read_) return r.with_value(fm);
+		trefs clauses;
+		for (const auto& row : rows) clauses.push_back(clause(row));
+		const tref res = tau::build_wff_or(clauses);
+		LOG_DEBUG << "Clauses reduced over their single statements: "
+			<< LOG_FM(res);
+		return r.with_value(res);
+	}
+
+private:
+	// the temporal quantifier over the formula read
+	enum class scope { none, always, sometimes };
+
+	static size_t index(int_t l) {
+		return static_cast<size_t>(l > 0 ? l : -l) - 1;
+	}
+
+	// The paths of @p n below @p s; no value past unit_paths_max of them.
+	result<std::optional<paths_t>> paths(tref n, scope s) {
+		result<std::optional<paths_t>> r;
+		if (s == scope::none) {
+			if (is_child<node>(n, tau::wff_always))
+				return paths(tau::trim2(n), scope::always);
+			if (is_child<node>(n, tau::wff_sometimes))
+				return paths(tau::trim2(n), scope::sometimes);
+		} else if (!has_temp_var<node>(n)) s = scope::none;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		if (!conj && !is_child<node>(n, tau::wff_or)) return unit(n, s);
+		trefs parts = get_leaves<node>(n,
+			conj ? tau::wff_and : tau::wff_or);
+		// The quantifier goes to each part of its own connective; of the
+		// other one it keeps the parts with a temporal variable together.
+		if (s == (conj ? scope::sometimes : scope::always)) {
+			const auto timed = std::ranges::stable_partition(parts,
+				[](tref p) { return !has_temp_var<node>(p); });
+			if (timed.size() == parts.size()) return unit(n, s);
+			if (timed.size() > 1) {
+				const trefs together(timed.begin(), timed.end());
+				parts.erase(timed.begin(), timed.end());
+				parts.push_back(conj ? tau::build_wff_and(together)
+					: tau::build_wff_or(together));
+			}
+		}
+		paths_t res;
+		if (conj) res.emplace_back();
+		for (tref p : parts) {
+			TAU_TRY(auto ps, paths(p, s));
+			if (!ps) return r.with_value(std::nullopt);
+			if (!conj) res.insert(res.end(), ps->begin(), ps->end());
+			else {
+				paths_t product;
+				for (const path_t& x : res) for (const path_t& y : *ps)
+					if (auto both = meet(x, y))
+						product.push_back(std::move(*both));
+				res = absorbed(std::move(product));
+			}
+			if (res.size() > unit_paths_max)
+				return r.with_value(std::nullopt);
+		}
+		return r.with_value(std::move(res));
+	}
+
+	// The one path on which the unit of @p n below @p s holds.
+	result<std::optional<paths_t>> unit(tref n, scope s) {
+		result<std::optional<paths_t>> r;
+		const size_t size = anti_prenexing::formula_size<node>(n);
+		size_read_ += size;
+		if (tau::get(n).equals_T()) return r.with_value(paths_t(1));
+		if (tau::get(n).equals_F()) return r.with_value(paths_t{});
+		if (s == scope::always) n = tau::build_wff_always(n);
+		if (s == scope::sometimes) n = tau::build_wff_sometimes(n);
+		TAU_TRY(const canon_t k, temporal_unit_key<node>(n));
+		const auto [it, fresh] = units_.try_emplace(k.key, forms_.size());
+		if (fresh) {
+			forms_.push_back({ nullptr, nullptr });
+			sizes_.push_back(size);
+		}
+		if (tref& form = forms_[it->second][k.flipped]; !form) form = n;
+		const auto l = static_cast<int_t>(it->second + 1);
+		return r.with_value(paths_t{ { k.flipped ? -l : l } });
+	}
+
+	// The path of two paths, none when a unit holds on one and fails on the
+	// other.
+	static std::optional<path_t> meet(const path_t& x, const path_t& y) {
+		path_t res;
+		auto a = x.begin();
+		auto b = y.begin();
+		while (a != x.end() && b != y.end()) {
+			if (index(*a) == index(*b)) {
+				if (*a != *b) return std::nullopt;
+				res.push_back(*a);
+				++a, ++b;
+			} else res.push_back(index(*a) < index(*b) ? *a++ : *b++);
+		}
+		res.insert(res.end(), a, x.end());
+		res.insert(res.end(), b, y.end());
+		return res;
+	}
+
+	// @p ps without each path that holds every literal of a shorter or an
+	// earlier one.
+	static paths_t absorbed(paths_t ps) {
+		std::ranges::stable_sort(ps, {}, &path_t::size);
+		const auto less = [](int_t a, int_t b) {
+			return std::pair(index(a), a) < std::pair(index(b), b);
+		};
+		paths_t res;
+		for (path_t& p : ps)
+			if (std::ranges::none_of(res, [&](const path_t& q) {
+				return std::ranges::includes(p, q, less); }))
+					res.push_back(std::move(p));
+		return res;
+	}
+
+	// The clause of a joined path: one always statement with the time-free
+	// units, then the sometimes statements.
+	tref clause(const std::vector<int_t>& row) const {
+		trefs body, rest;
+		for (size_t k = 0; k < row.size(); ++k) {
+			if (row[k] == 2) continue;
+			const tref u = forms_[k][row[k] < 0];
+			if (is_child<node>(u, tau::wff_always))
+				body.push_back(tau::trim2(u));
+			else if (has_temp_var<node>(u)) rest.push_back(u);
+			else body.push_back(u);
+		}
+		if (!body.empty()) rest.insert(rest.begin(),
+			tau::build_wff_always(tau::build_wff_and(body)));
+		return tau::build_wff_and(rest);
+	}
+
+	// Each unit as it was read where it holds and where it fails, and its
+	// size.
+	std::vector<std::array<tref, 2>> forms_;
+	std::vector<size_t> sizes_;
+	subtree_unordered_map<node, size_t> units_;
+	// the size of the formula read, over its units
+	size_t size_read_ = 0;
+};
 
 // @p fm with each always statement among its top-level conjuncts asked from
 // step @p warm_up on, when its body reads less far back: the body gets the
@@ -5826,7 +6031,14 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			(void)unused;
 		}
 	}
-	r = tau::build_wff_or(simplify_dnf_clauses<node>(clauses));
+	tref res = tau::build_wff_or(simplify_dnf_clauses<node>(clauses));
+	if (tau::get(res).find_top(is_temporal_quantifier<node>)
+		&& streams_read_step_t_only<node>(res)
+		&& !temporal_layer_left_as_written<node>(res))
+	{
+		TAU_TRY(res, statement_units<node>{}.reduce(res));
+	}
+	r = res;
 	LOG_TRACE << "simp_tau_unsat_valid/result: " << LOG_FM(r.value());
 	DBG(assert(r.is_well_formed());)
 	return r;
@@ -5842,3 +6054,5 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
  */
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SATISFIABILITY_TMPL_H__

@@ -10,7 +10,7 @@ include(add_repl_test)
 # tau, where the bv[17] formula is not
 add_repl_test(print_atom_types-order_of_two_variables
 	"n x:bv[17] != y:bv[17] && x !< y && y !< x"
-	"%1: x:bv\\[17\\] != y && y:bv\\[17\\] !< x && x:bv\\[17\\] !< y(\r|\n|$)"
+	"%1: y:bv\\[17\\] !< x && y:bv\\[17\\] != x && x:bv\\[17\\] !< y(\r|\n|$)"
 	REQUIRES bv)
 # the printed text, read alone in a fresh tau, answers as the formula
 add_raw_repl_test(print_atom_types-order_reads_back
@@ -39,16 +39,16 @@ add_repl_test(print_atom_types-stream_types_the_atom
 	REQUIRES bv)
 add_repl_test(print_atom_types-cast_types_the_atom
 	"n ((bv[18]) x:bv[17]) != y"
-	"%1: [(]bv\\[18\\][)] x:bv\\[17\\] != y(\r|\n|$)" REQUIRES bv)
+	"%1: y != [(]bv\\[18\\][)] x:bv\\[17\\](\r|\n|$)" REQUIRES bv)
 add_repl_test(print_atom_types-tau_needs_none
 	"n x != y && y !< x && x !< y" "%1: [^:\r\n]+(\r|\n|$)")
 # a free variable named like the variable a fex or fall binds is free: the
 # binder's type does not reach it (functional_binder_types), so its atom
-# prints its own type. Printed `x != 0 && x != 1 && fex x:sbf x != 0`, the
+# prints its own type. Printed `x != 0 && x != 1 && fex b1:sbf b1 != 0`, the
 # text read back over tau, where it is satisfiable.
 add_repl_test(print_atom_types-free_variable_named_like_fex_binder
 	"x:bv[1] != 0 && x != 1 && (fex x:sbf x) != 0"
-	"%1: x:bv\\[1\\] != 0 && x:bv\\[1\\] != 1 && fex x:sbf x != 0(\r|\n|$)"
+	"%1: x:bv\\[1\\] != 0 && x:bv\\[1\\] != 1 && fex b1:sbf b1 != 0(\r|\n|$)"
 	FAIL_REGEX "Error|%1: x != " REQUIRES bv)
 add_raw_repl_test(print_atom_types-free_variable_named_like_fex_binder_reads_back
 	"c=$(${TAU_RUN} -e 'x:bv[1] != 0 && x != 1 && (fex x:sbf x) != 0' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
@@ -57,10 +57,10 @@ add_raw_repl_test(print_atom_types-free_variable_named_like_fex_binder_reads_bac
 	REQUIRES bv)
 add_repl_test(print_atom_types-free_variable_named_like_fall_binder
 	"x:bv[1] != 0 && x != 1 && (fall x:sbf x) = 0"
-	"%1: x:bv\\[1\\] != 0 && x:bv\\[1\\] != 1 && fall x:sbf x = 0(\r|\n|$)"
+	"%1: x:bv\\[1\\] != 0 && x:bv\\[1\\] != 1 && fall b1:sbf b1 = 0(\r|\n|$)"
 	FAIL_REGEX "Error|%1: x != " REQUIRES bv)
-# control: inside the fex its x is bound, typed by the binder, and prints no
-# second type
+# control: inside the fex its variable is bound, typed by the binder, and
+# prints no second type
 add_repl_test(print_atom_types-fex_bound_variable_typed_once
-	"(fex x:sbf x) != 0" "%1: fex x:sbf x != 0(\r|\n|$)"
-	FAIL_REGEX "Error|x:sbf x:sbf")
+	"(fex x:sbf x) != 0" "%1: fex b1:sbf b1 != 0(\r|\n|$)"
+	FAIL_REGEX "Error|b1:sbf b1:sbf")

@@ -391,6 +391,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		CHECK( solves({ "{a}:sbf x != 0.", "({a}:sbf | {b}:sbf) x' != 0." }) );
 	}
 
+	TEST_CASE("a coefficient that is zero once merged gives no solution") {
+		CHECK( !solves({ "({a}:sbf & {a'}:sbf) x != 0." }) );
+	}
+
 	TEST_CASE("equal coefficients 1 take the splitter of one") {
 		CHECK( solves({ "x : sbf != 0.", "(x : sbf)' != 0." }) );
 	}
@@ -806,6 +810,27 @@ struct ba_descriptor<quad, node<PackBAs...>>
 	}
 	static std::string literal_one(tref) { return "1"; }
 	static std::string literal_zero(tref) { return "0"; }
+	// The finite algebra of the two atoms a and b, a the last digit.
+	static size_t modular_width(size_t) { return 2; }
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		using tau = tree<node_t>;
+		const tau& t = tau::get(c);
+		const tau& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (x.is(tau::bf_f)) return "00";
+		if (x.is(tau::bf_t)) return "11";
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto v = x.get_ba_constant_shared();
+		const quad* q = std::get_if<quad>(&*v);
+		if (!q) return std::nullopt;
+		return std::string{ q->v & 2u ? '1' : '0', q->v & 1u ? '1' : '0' };
+	}
+	static tref modular_constant(size_t, std::string_view bits) {
+		for (unsigned v = 0; v != 4; ++v)
+			if (bits.size() == 2 && bits[0] == (v & 2u ? '1' : '0')
+				&& bits[1] == (v & 1u ? '1' : '0'))
+					return bf_constant(quad{ v });
+		return nullptr;
+	}
 	static result<quad> normalize(const quad& x) { return result<quad>{ x }; }
 	// Neither atomless nor two-element, so it must split: 1 into a and b,
 	// and every atom (or 0) into itself.

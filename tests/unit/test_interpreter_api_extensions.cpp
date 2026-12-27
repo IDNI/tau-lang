@@ -1282,6 +1282,65 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		fs::remove_all(dir, ec);
 		CHECK_MESSAGE(!ec, ec.message());
 	}
+
+	// Updates a run of `G (o1[t] = 0)`, whose one path is every path since it
+	// reads no input, and checks that o1 is 1 at the two steps after. The
+	// update is held: a step of the run collects the trees nobody holds.
+	static void check_o1_raised_by(const htref& update, bool by_game) {
+		auto i = make("G (o1[t] = 0).");
+		REQUIRE(i.has_value());
+		REQUIRE_FALSE(i->plays_data_game());
+		REQUIRE(i->step().has_value());
+		auto accepted = i->update(update->get());
+		REQUIRE_MESSAGE(accepted.has_value(), report_text(accepted));
+		CHECK_MESSAGE(accepted.value(), report_text(accepted));
+		CHECK(i->plays_data_game() == by_game);
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		for (int_t step = 1; step < 3; ++step) {
+			auto played = i->step();
+			REQUIRE_MESSAGE(played.has_value(), report_text(played));
+			tref o1 = i->history_.value("o1", tid, false, step);
+			REQUIRE(o1 != nullptr);
+			CHECK_MESSAGE(tau::get(o1).equals_1(), tau::get(o1).to_str());
+		}
+	}
+
+	// The body of an E over always statements is played on every path, and
+	// the run stays without a game; any other E is played by the data game.
+	TEST_CASE("[IAX-PWR-19] an E update of a run that plays no game"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		for (auto [update, by_game] : std::vector<std::pair<const char*, bool>>{
+			{ "E (G (o1[t] = 1))", false },
+			{ "(E (G (o1[t] = 1))) && (G (o2[t] = 0))", false },
+			{ "(E (G (o1[t] = 1))) && (E (F (o2[t] = 1)))", false },
+			{ "G (E (o1[t] = 1))", true },
+			{ "(E (o1[t] = 1)) && (G (o1[t] = o1[t-1] || [t = 0]))", true } })
+		{
+			CAPTURE(update);
+			tref fm = parse_formula(update);
+			REQUIRE(fm != nullptr);
+			check_o1_raised_by(tau::geth(fm), by_game);
+		}
+	}
+
+	// The witnesses of an E are numbered past the streams w_<digits> the
+	// update names; a number past the range of an int is none of theirs.
+	TEST_CASE("[IAX-PWR-20] an E update beside a stream named as a witness"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		for (const char* name : { "w_0", "w_1", "w_99999999999" }) {
+			CAPTURE(name);
+			tref w = build_out_var_at_t<node_t>(
+				build_var_name<node_t>(name), tid);
+			tref e = parse_formula("G (E (o1[t] = 1))");
+			REQUIRE(e != nullptr);
+			check_o1_raised_by(tau::geth(tau::build_wff_and(e,
+				tau::build_wff_always(tau::build_bf_eq(w,
+					tau::_0(tid))))), true);
+		}
+	}
 }
 
 // ============================================================================
@@ -1328,10 +1387,9 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(reports_dropped(result.report(), "###invalid_var = garbage"));
 	}
 
-	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
-	// a spec it refuses (a set of programs, CTL*) throws, and that used to
-	// escape apply_preferences and end the process. The preference is
-	// dropped instead.
+	// A set of programs is a term, and no clause can be conjoined to it:
+	// the preference is dropped, the report says why, and the spec comes
+	// back as it was, through the string entry too.
 	TEST_CASE("[IAX-PREF-03] refused spec (a complement of a set of programs) drops the preference, no throw") {
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("-(F o1[t] = 1).").value_or(nullptr));
@@ -1345,8 +1403,24 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		REQUIRE(result.has_value());
 		CHECK(result.value() == spec_tref);
 		CHECK(reports_dropped(result.report(), "o1 = 1"));
+		CHECK(report_text(result).find("only a formula takes a preference")
+			!= std::string::npos);
+
+		for (const char* set : { "-(F o1[t] = 1).",
+			"(G o1[t] = 0) &&& -(F o1[t] = 1).",
+			"(G o1[t] = 0) ||| (G o1[t] = 1)." })
+		{
+			CAPTURE(set);
+			auto as_it_was = api<node_t>::apply_preferences(set, {});
+			REQUIRE_MESSAGE(as_it_was.has_value(), report_text(as_it_was));
+			auto dropped = api<node_t>::apply_preferences(set, po);
+			REQUIRE_MESSAGE(dropped.has_value(), report_text(dropped));
+			CHECK(dropped.value() == as_it_was.value());
+			CHECK(reports_dropped(dropped.report(), "o1 = 1"));
+		}
 	}
 
+	// A CTL* spec the realizability check refuses drops the preference.
 	TEST_CASE("[IAX-PREF-04] CTL* spec (A) drops the preference, no throw") {
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("F (A (o1[t] = 1)).").value_or(nullptr));
