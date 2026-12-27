@@ -11,7 +11,7 @@
  * build-type behaviour and garbage collection.
  *
  * CACHE GATING, the rule the whole module follows. Every memo table is an
- * entry of ctx.h's `enum class table`. The six §1 result tables are caches:
+ * entry of ctx.h's `enum class table`. The §1 result tables are caches.
  * they exist under `#ifdef TAU_CACHE` only, which is off in Debug builds, so
  * no result may depend on a hit. The structural per-node tables
  * (`atoms_memo`, `size_memo`, `neg_memo`, `closed_join_memo`,

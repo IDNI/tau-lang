@@ -14,9 +14,9 @@
  * functional quantifier or a reference — is `unknown`, the same answer as a
  * decision that gives up.
  *
- * Two caches may sit on the way: `solver_memo` here, keyed by the canonical
- * query and flushed when the solver configuration changes (§1 cache scope),
- * and whatever memo the algebra keeps behind its own decision.
+ * The algebra may keep a memo behind its own decision. Here `solver_memo`
+ * holds the answer per canonical query and decision, and a change of
+ * solver configuration clears it (§1 cache scope).
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ASK_H__
@@ -46,16 +46,15 @@ struct ask_turn {
 
 /**
  * @brief §7 `ASK(q)`: the owning algebra's closed decision on the CLOSED
- * query @p q, under `solver_memo` keyed by the query's canonical binder ids,
- * so that alpha-variants meet one entry.
+ * query @p q, under `solver_memo` keyed by the canonical query and @p decision.
+ * The caller canonicalises @p q with `canonicalise_binder_ids`, so that
+ * alpha-variants meet one entry per decision.
  *
- * An `unknown` the algebra gives is cached too: the table is valid per
- * solver configuration and is flushed when it changes. A query with no single owner, or one the
- * algebra cannot read, is `unknown`. The owner is found in one walk over
- * the query, on a miss alone.
- * No ctx: nothing component-scoped is read. A free variable in @p q is a
- * caller bug, Debug-asserted. The caller canonicalises @p q
- * (`canonicalise_binder_ids`): it is the memo key as it stands.
+ * A procedure can decline what another decides. A genuine `unknown`
+ * belongs to that procedure. A failure with a report taints the block
+ * and leaves no solver entry. A query with no single owner, or one the
+ * algebra cannot read, is `unknown`. Only a miss needs the walk that finds
+ * the owner. A free variable in @p q is a caller bug, Debug-asserted.
  *
  * The clock is read before the algebra is asked (§3 time limit); a cached
  * verdict reads none. Past the limit, or after a FAIL (§7), the answer is

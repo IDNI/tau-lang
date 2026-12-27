@@ -412,7 +412,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `order` | the global order (§1), the same for every component and every call — free variables on top, the innermost block at the **bottom** |
 | `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
-| `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which the sweep gives up and the solver decides alone (§7). `K′ = 2²⁵` |
+| `qbf_node_max` | Each BDD sweep starts with the shared leaf. Each new node spends one. Over the budget the solver decides alone (§7). `K′ = 2²⁵` |
 | `solver_turns` | the lengths of the solver's first turns in `DECIDE_FINITE` (§7): `100 ms, 1 s, 10 s, 60 s`. Past the list a turn is six times the one before it. An EMPTY list gives the solver no turn before the sweep gave up. Read BARE from the process-wide defaults. Precision and time, never soundness: both engines are exact, so neither taint nor flush attaches |
 | `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it — at the top level `DECIDE_LEFTOVERS` (§3) closes it once more, with the units beside it — so a smaller budget here spares work that block repeats. `2²⁰` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
@@ -424,13 +424,13 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join as that of a conjunct its shrink drops, of a member its handle index files — every prover of its entailment and of its shrink, local or by resolution, is one — and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
 | `split_world_max` | the WORLDS `SPLIT_FOREIGN_PARTS` (§5) may look at in one call of `ANTI_PRENEX`; a formula that needs more keeps its units as they are, and so does every formula at 0. `256`. Read BARE, outside every push. In no key: nothing that is stored depends on it |
-| `expand_case_max` | THE CASE BUDGET of `EXPAND` (§6): the live cases one outermost finite `EXPAND` may push, the finite `EXPAND`s nested in it included; past it each finite `EXPAND` re-wraps its input, deciding the re-wrap when it is closed. `1024`. Read BARE, so every component of the call reads one value. In no key: a stop that returns its re-wrap undecided is a taint source (cache scope, below) |
+| `expand_case_max` | One outermost finite `EXPAND` shares its budget with every nested one. Count live cases, even on a hit. Over the budget re-wrap the input, deciding it when closed (§6). `1024`. |
 | `expand_depth` | CALL STATE: the finite `EXPAND`s open on the current path, raised at entry and restored on every return; a non-finite `EXPAND` leaves it alone. `0` marks the next finite `EXPAND` as an outermost one (§6) |
 | `expand_cases` | CALL STATE: the cases pushed under the current outermost finite `EXPAND`, reset to `0` at its entry and counted at each live case over a finite block, before its push (§6) |
 | `time_limit` | `ANTI_PRENEX`'s parameter, set through the API, `∞` by default: the one cutoff on a call's total work. A check point past it takes its graceful exit, and the call returns its partly pushed formula with one warning (§3); a solver question posed under it ends by its deadline (§7 `ASK`). Termination does not rest on it (§8). In no key: a check point past it is a taint source, so a computation it cut short writes no entry (cache scope, below) |
 | `keep_functional` | decided PER COMPONENT by the caller's callback (`ANTI_PRENEX`'s parameter): emit `∀_X`/`∃_X` symbolically instead of discharging them; in the `push_memo`/`elim_memo` keys (cache scope, below). ONE callback on a NODE, a pure function of it, held as `ctx.kf`: per component it is handed `REWRAP(body, X)` — the `∃` wrap of the whole block, its variables outermost first, over the body as that component's setup finds it: the dualised matrix for a `∀` run, the earlier components' results already in place (§5) — and per chain the canonical chain's term node, prefix and body: every chain present at entry (`RESOLVE_FUNCTIONAL_PLAIN`, §3), and ONCE per chain `DISCHARGE` emits in keep mode (§7), a chain not kept quantified at once. A yes ALLOWS keeping, never forces it: a closed piece of the slid chain folds (§1 transparency), and a settled sub-block with block variables still pending below its levels is quantified at once (§7). It sees each emission as built, never a later merged or rewritten chain. It reads what it needs off the node: a prefix or a variable list alone would not let a policy look at what is quantified. CONTRACT: the callback never changes once set — every call passes the same one. Two components of one block may be answered differently; every key carries its component's flag, and by the contract the flag alone, so the tables stay exact (cache scope, below) |
-| `push_memo` | `(REWRAP(φ, X), keep_functional) → formula`, GLOBAL (cache scope, below) — the ordered `X` is carried by the wrap node, so formula and block are one key part. Also the state memo of `EXPAND`: an expansion state IS its formula, and merging is this table firing on canonically assembled children (§6) — the ∨-join's entailment, merge and shrink make an ∨'s assembly depend on its grouping too, which costs such convergences, never soundness |
-| `elim_memo` | `(REWRAP(clause, X), keep_functional) → formula`, GLOBAL — the wrap node carries the ordered `X`, as in `push_memo`. The key names everything an elimination reads, so it is exact |
+| `push_memo` | `(REWRAP(φ, X), keep_functional) → block result`, GLOBAL. The wrap carries the ordered block. Also the state memo of `EXPAND` (§6). |
+| `elim_memo` | `(REWRAP(clause, X), keep_functional) → block result`, GLOBAL. Elimination can push again while folding a small unit. |
 | `cof_memo` | `(term, x) → (f₀, f₁, p, usable, pin)`, GLOBAL. Filled and read by `COF` alone, which `SIMPLIFY`'s equality propagation calls on backed terms (§3) under `(TERM_OF(c), y)` — a free `y` of an `X`-free term, where every other caller asks about a block variable of a BDD-backed term; consumers of `COF`: the phase-4 pin matches — `TRY_WITNESS` in COF mode, the case pin — and `DECOMPOSE_ARMS`'s pin arm, the same test met at a decomposition's atom: pin iff `usable ∧ f₀ ∪ f₁ = 1`, witness `f₁′`, residual `p = 0`, STRICT when `p` folds to `0` (§3, `TRY_WITNESS`); and `FOLD_DECIDED`. Every consumer forms the key itself, `TERM_OF(·)`, before calling `COF`. Pure functions of the key — a chain the term carries is part of it |
 | `plain_cof_memo` | `(term, y) → (f₀, f₁, p, usable, pin)`, GLOBAL. The plain regime's pin records: `SIMPLIFY`'s equality propagation in phases 1 to 3 (§3) records its match under `(TERM_OF(c), y)`, the cofactors taken by substitution. The substitution stops at an arithmetic operator or a cast, where no expansion holds (§7, the router): an occurrence below one stays, and the record is not usable. Apart from `cof_memo`: a term with no decision variable is one node in both regimes, and the two recipes record different cofactors — a substitution reaches into a leaf outside arithmetic, a restrict into none. Read BARE — `SIMPLIFY` has no ctx. Pure functions of the key |
 | `term_of_memo` | `equation → TERM_OF(equation)` (§3), the ring sum `l + r` as a BDD-backed term, the `¬` stripped from the key — GLOBAL. Not consulted in the plain regime when neither side is BDD-backed: the sum is then one XOR node built directly. Read BARE — `TERM_OF` has no ctx. Pure function of the key |
@@ -440,8 +440,9 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `atoms_memo` | `formula node → the atoms reachable in it through ∧, ∨ and ¬ alone` — units, references and temporal operators are opaque (§4), so a reference's formula argument contributes none — GLOBAL, purely structural. Read by the occurrence guard of `[atm ↦ T/F]` (§10) |
 | `shrink_memo` | `(c, d) → bool`: whether `d` EVALUATES TO `T` under `ENV(c)` (§3, the ∨-join's shrink), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
 | `entail_memo` | `(e, d) → bool`: whether `d` EVALUATES TO `T` under `ENV⁺(e)` (§3, the ∨-join's entailment), GLOBAL. Read BARE — the joins have no ctx. Pure function of the key |
-| `solver_memo` | canonical closed query → `sat`/`unsat`/`unknown`, the query's terms in `FINISH_TERMS`' spelling, then `FUSE_CONSTANTS`' (§3), so its keys are canonical. GLOBAL — valid per solver configuration, flushed when it changes (cache scope, below) |
-| `qbf_memo` | canonical closed pure-Boolean query → `T`/`F`, written only by the own sweeps of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`. GLOBAL — entries are mathematical truths, never flushed (cache scope, below) |
+| `solver_memo` | (canonical closed query, decision) → `sat` / `unsat` / `unknown`. GLOBAL per solver configuration. |
+| `qbf_memo` | Canonical closed query → `T` / `F`. Written by closed sweeps alone. GLOBAL. |
+| `projection_memo` | (universal closing, existential closing) → (result, nodes). Written by completed open sweeps alone. GLOBAL. |
 
 Every constant above (`K`, `K′`, the open budget, `K″`, `γ`, the floor,
 the propagation factor, the width budget, the occurrence limit and the case
@@ -481,7 +482,7 @@ subset (`FV(atm) ∩ P = FV(atm) ∩ X`), and the relative prios; `cof_memo`
 and `plain_cof_memo` carry their variable; `atoms_memo`, `term_of_memo`,
 `mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo`,
 `shrink_memo` and `entail_memo` are purely structural;
-`solver_memo` and `qbf_memo` involve none. `keep_functional` joins `push_memo`'s and
+`solver_memo`, `qbf_memo` and `projection_memo` involve none. `keep_functional` joins `push_memo`'s and
 `elim_memo`'s keys alone — their entries embed `DISCHARGE`'s output, which
 the flag switches, with `kf`'s answer on each chain it emits (§7), a pure
 function of the chain because the callback never changes once set (§1 ctx
@@ -494,8 +495,7 @@ every BDD is built under the one global order
 (§1), so a BDD-valued entry — `push_memo`, `elim_memo`, `cof_memo`, `term_of_memo` — holds
 in every call. Eight knobs sit in no key — the solver configuration,
 `qbf_node_max`, `qbf_open_node_max`, `solver_turns`, `accept_growth`,
-`accept_floor`, `expand_case_max` and the call's `time_limit` — and are
-handled three ways.
+`accept_floor`, `expand_case_max` and the call's `time_limit`. The rules follow.
 TAINT: a computation that hit a budget — a
 `DECIDE_FINITE` in which the solver and the sweep both gave up,
 or a `qbf_open_node_max` sweep that stopped, ONE source per
@@ -503,9 +503,7 @@ stopped sweep, so an open query whose one
 projection serves both closings counts once — or an `ASK` cut off before
 its decision ended (§7), ONE source per cut-off — returns its result (sound,
 inv. 3) but writes no `push_memo`/`elim_memo` entry, and taint is
-transitive through every result
-assembled from it; so no entry embeds budget or counter state, and raising a
-budget needs no flush, only recomputation where the budget bound. Taint is
+transitive through every result assembled from it. Taint is
 CARRIED BY A COUNTER, never by the result: results are hash-consed nodes,
 and the same formula can be built untainted elsewhere, so no mark may sit
 on a node. `ctx.taint_count` counts budget hits; each source increments it,
@@ -519,10 +517,10 @@ flushed with it. NEITHER for the acceptance pair: its verdict is re-derived
 outside every cache (§5) and acts only by re-wrapping a formula that later
 keys contain, so a re-tuned γ or floor re-judges the same pushes. NEITHER
 for `solver_turns`: both engines are exact, so the list moves which one
-answers and when, never the answer. `qbf_memo`
-is exempt from every flush: `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` record
-there only verdicts their own BDD sweeps produced — mathematical truths —
-while verdicts from `DECIDE_FINITE`'s `ASK` live in `solver_memo`
+answers and when, never the answer. Both sweep tables are exempt
+from every flush. A miss starts a new diagram for that sweep alone.
+Each slice of that sweep uses the same diagram. A verdict from
+`DECIDE_FINITE`'s `ASK` lives in `solver_memo`
 under that table's flush rule. TAINT for the
 time limit too: a check point past it takes the graceful exit beside it
 (§3) and increments `taint_count` each time, so no `push_memo`/`elim_memo`
@@ -530,22 +528,17 @@ entry holds a computation it cut short; `ASK` reads the clock after its
 `solver_memo` lookup and records no query it did not pose or whose decision
 was cut off, `DECIDE_FINITE`
 and `DECIDE_FINITE_OPEN` record nothing they did not sweep, and no other
-table's computation reaches a check point. So every entry is a completed
-computation's, and apart from
-the case budget no cutoff counts work across computations — a hit costs
-nothing and changes nothing that follows it, so the tables stay caches (§10)
-and a result is the same cold or warm, with or without them, up to the
-facets above: `neg` and `closed_join`, read where present, may change a
-result's form, never its meaning. TAINT for the
-case budget as well: an `EXPAND` that stops on it and returns its re-wrap
-undecided increments `taint_count`, so every entry is a computation the
-budget never cut short of a verdict; such a computation reads no remaining
-budget, so its entry is exact. A stop whose closed re-wrap is decided (§6)
-does not taint: a closed formula has one truth value, whatever the budget. The budget alone counts
-across computations — the cases of one outermost finite `EXPAND`, nested
-pushes included — and a hit inside it costs no case, so a warm run may finish an
-expansion the cold run stopped: the two results may differ, both sound
-(inv. 3).
+table's computation reaches a check point.
+
+**Block results.** A row outside a finite expansion holds the formula
+and the case setting. Reuse it only outside, at that setting. Several
+independent expansions can start in one such block. Inside, keep the
+formula and the increase in `expand_cases`, counting reused subtrees too.
+A hit on an inside row must fit the remaining cases. Charge them before
+returning. If the row does not apply, do the walk. Store only across
+unchanged taint and, inside, only within the budget. A decided closed
+re-wrap can go over without taint. An undecided stop on the case budget
+taints as before (§6). Both wrappers below use this rule as `MEMOISED`.
 
 ---
 
@@ -2414,7 +2407,7 @@ PUSH_EX_BLOCK(body, X, kf):
         ctx.accept_growth ← γ = 16 ; ctx.accept_floor ← 2²⁰
                                                   // constants (§1, ctx table)
         ctx.push_memo, ctx.elim_memo, ctx.cof_memo, ctx.atoms_memo,
-            ctx.solver_memo, ctx.qbf_memo
+            ctx.solver_memo, ctx.qbf_memo, ctx.projection_memo
             ← the global tables                   // cross-run, never reset (§1)
         ctx.taint_count ← the global counter      // likewise (§1, cache scope)
         prev ← body
@@ -2597,14 +2590,8 @@ PUSH_BLOCK(φ, X, ctx):                            // memo wrapper
                    //   in-progress state: every recursion edge strictly
                    //   decreases §8's measure, so no key recurs inside its
                    //   own computation
-    if ctx.push_memo[k] exists: return ctx.push_memo[k]
-    t ← ctx.taint_count
-    r ← PUSH_BLOCK_UNCACHED(φ, X, ctx)
-    if ctx.taint_count = t: ctx.push_memo[k] ← r   // no budget hit inside:
-                                                   //   a tainted result is
-                                                   //   returned, never cached
-                                                   //   (§1, cache scope)
-    return r
+    return MEMOISED(ctx.push_memo, k,                // §1 block results
+                    () → PUSH_BLOCK_UNCACHED(φ, X, ctx))
 
 PUSH_BLOCK_UNCACHED(φ, X, ctx):                   // dispatcher
     if φ is not a conjunction:        // a conjunction tries the fast paths in
@@ -3288,7 +3275,8 @@ re-wraps its input (inv. 3) and taints (§1, cache scope) unless the closed
 re-wrap is decided (below) or the small-unit fold (below) leaves no
 variable of `X`: the folded input is then the exact result. The enclosing finite
 `EXPAND`s stop at their next case, through the budget or the surviving
-binder their case now holds. A memo hit spends no case. A non-finite
+binder their case now holds. A memo hit pays for all the cases of the
+walk it replaces (§1). A non-finite
 `EXPAND` neither spends, stops nor opens a budget: its re-wrap would never
 be swept (§7), and a finite block under each of its cases opens a budget of
 its own.
@@ -3351,16 +3339,9 @@ ELIMINATE_BLOCK(clause, X, ctx):                      // memo wrapper
     if X = ∅: return clause
     k ← (clause, X, ctx.keep_functional)   // exact key (ctx table): the pair
                       //   is the wrap node REWRAP(clause, X), which carries
-                      //   the ordered X; nothing below recurses back into the
-                      //   push
-    if ctx.elim_memo[k] exists: return ctx.elim_memo[k]
-    t ← ctx.taint_count
-    r ← ELIMINATE_BLOCK_UNCACHED(clause, X, ctx)
-    if ctx.taint_count = t: ctx.elim_memo[k] ← r   // no budget hit inside:
-                                                   //   a tainted result is
-                                                   //   returned, never cached
-                                                   //   (§1, cache scope)
-    return r
+                      //   the ordered X
+    return MEMOISED(ctx.elim_memo, k,                // §1 block results
+                    () → ELIMINATE_BLOCK_UNCACHED(clause, X, ctx))
 
 ELIMINATE_BLOCK_UNCACHED(clause, X, ctx):
     // Type-agnostic pre-steps — pure identities, run once here, not per method.
@@ -3842,15 +3823,15 @@ ASK(q, ctx[, LINEAR][, turn t]) → sat | unsat | unknown | out of time:
     // recorded, nothing tainted, no message kept. The caller is told
     // whether the algebra's own bound ended it. Only a call with a turn
     // answers `out of time`.
-    // Key = q in FINISH_TERMS' spelling, then FUSE_CONSTANTS' (§3), its
-    // binder ids canonicalised:
+    // The chosen decision and the canonical query form one key.
     // alpha-variants collide across components, blocks, runs, and the two
     // closings. An `unknown` the algebra gives is cached too —
     // the table is valid per solver configuration, flushed when it changes
     // (§1, cache scope). elim_memo cannot subsume this: different (clause, X)
     // can normalise to the same query after freezing.
     k ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(q)))
-    if ctx.solver_memo[k] exists: return ctx.solver_memo[k]
+    key ← (k, LINEAR if requested else plain)
+    if ctx.solver_memo[key] exists: return ctx.solver_memo[key]
     if a CHECK POINT stops the call: return unknown   // unposed (§3)
     r ← the decision on k of the one algebra owning every type in k —
         its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
@@ -3870,7 +3851,11 @@ ASK(q, ctx[, LINEAR][, turn t]) → sat | unsat | unknown | out of time:
             if the call keeps no cut-off message:  // its one warning (§3)
                 keep the algebra's message of this cut-off
         return unknown
-    ctx.solver_memo[k] ← r ; return r
+    if the decision failed with a report:
+        ctx.taint_count ← ctx.taint_count + 1
+        return unknown
+    ctx.solver_memo[key] ← r
+    return r
 ```
 
 ### Finite — arithmetic isolation
@@ -4459,13 +4444,10 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // the solver for one ASK under the algebra's own bound.
     k ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(q)))   // ASK's key
     if ctx.qbf_memo[k] exists: return ctx.qbf_memo[k]
-    if ctx.solver_memo[k] = sat:   return T   // constant before exponential
-    if ctx.solver_memo[k] = unsat: return F   //   (inv. 8): an earlier
-                                              //   verdict decides without
-                                              //   either engine; a cached
-                                              //   `unknown` means the
-                                              //   solver gave up on k
-    solver ← gave up if ctx.solver_memo[k] = unknown, else in play
+    prior ← ctx.solver_memo[k, LINEAR] if present
+    if prior = sat:   return T
+    if prior = unsat: return F
+    solver ← gave up if prior = unknown, else in play
     turns ← solver in play and ctx.solver_turns is not empty
                                      // no turns: the sweep first, the solver
                                      //   after it gave up
@@ -4504,17 +4486,14 @@ DECIDE_FINITE_OPEN(q, ctx) → T | F | undecided:
     kA ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(∀Z.q)))
     kE ← kA with its Z binders flipped    // canonical: ids depend on depth
                                           //   alone
-    // DECIDE_FINITE's table reads, per key: qbf_memo, then a sat/unsat
-    // entry of solver_memo; a cached `unknown` stays a miss.
-    if kA reads T: return T
-    if kE reads F: return F
-    if kA reads F and kE reads T: return undecided
-    B ← the BDD sweep over BIT_BLAST(kA), Z's bits free and unnarrowed,
+    if ctx.projection_memo[kA, kE] holds (r, n) and n ≤ ctx.qbf_open_node_max:
+        return r
+    B ← a fresh BDD sweep over BIT_BLAST(kA), Z's bits free and unnarrowed,
         budgeted by ctx.qbf_open_node_max
-    if B was built:                       // mathematical truths — never
-        ctx.qbf_memo[kA] ← (B = 1)        //   flushed (§1)
-        ctx.qbf_memo[kE] ← (B ≠ 0)
-        B = 1 ⇒ return T ; B = 0 ⇒ return F ; else return undecided
+    if B was built:
+        r ← T if B = 1, F if B = 0, else undecided
+        ctx.projection_memo[kA, kE] ← (r, nodes built beyond the seed)
+        return r
     // The budget stopped B: no ASK. The enclosing block that closes the
     // re-wrap decides it, through DECIDE_FINITE and its ASK; at the top
     // level DECIDE_LEFTOVERS (§3) closes it once more, with no ASK.
@@ -4768,7 +4747,8 @@ algorithm's:
   later one reads the memo. That is what makes the acceptance comparison, the
   sort keys, and every `X ∩ FV` test in this document O(1).
 - **The result tables are caches, never premises.** `push_memo`, `elim_memo`,
-  `cof_memo`, `plain_cof_memo`, `solver_memo`, `qbf_memo`, `term_of_memo`,
+  `cof_memo`, `plain_cof_memo`, `solver_memo`, `qbf_memo`, `projection_memo`,
+  `term_of_memo`,
   `mem_size_memo`, `simplify_term_memo`, `normalize_arith_memo`,
   `shrink_memo` and `entail_memo` (§1) may be absent altogether — a build
   without caching, the Debug build — so no result may depend on a hit: a

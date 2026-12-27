@@ -108,23 +108,12 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// `bv-bitblast-qf-max-nodes`.
 inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
-/// Most nodes the table of `bv_formula_sat_status`'s second attempt on the
-/// bits may grow to when no memory limit bounds the command (global_limits.h).
-/// A question with quantifier alternation or a functional quantifier that
-/// the first attempt (`bv_bitblast_max_nodes`, products of two values of at
-/// most 10 bits) declined for want of room is tried again, on values of at
-/// most `bv_bitblast_max_width` bits, on tables that double, each with the
-/// products of two values it can hold, before cvc5 takes it: cvc5's
-/// instantiation does not finish on such questions past a few bits. Under a
-/// memory limit the tables take at most half the memory the command may
-/// still add, by a bound on the bytes of a node; without one, this many
-/// nodes. Under a time limit the attempt takes at most half the time left.
-/// Past its budget the question goes to cvc5, so the attempt never reaches
-/// a limit of the command itself. Default 2^22 (products of up to 12 bits):
-/// the table and its memo then hold under a gigabyte. 0 tries no second
-/// time. It bounds only this attempt before cvc5: what cvc5 then leaves
-/// unknown goes back to the bits with no bound but the user's limits
-/// (bv_decide_what_cvc5_left).
+/// Largest retry table before cvc5. After a table fills, the bits
+/// try larger tables up to this bound. Each size fixes the width of
+/// product it can take. The default 2^22 admits products up to 12 bits.
+/// Zero disables the retry. A question or command limit can stop this
+/// search. It never shrinks the tables. After an inconclusive cvc5
+/// decision, bv_decide_what_cvc5_left can go beyond this bound.
 inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
 /// The work cvc5 may do for a question of the quick decision
