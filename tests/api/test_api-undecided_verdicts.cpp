@@ -655,10 +655,14 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			tau_lang::messages::quantifier_around_time) == 1);
 	}
 
-	// An input can keep one value for ever, so it never takes another one.
+	// An input can keep one value for ever, so it never takes another one, and
+	// no program can force it. `sat` asks whether a program exists, not whether one
+	// input sequence meets the formula: `unsat` says that none does.
 	TEST_CASE("an LTL run that needs every value of an input is refuted") {
-		auto i = tau_api::get_interpreter(
-			"always (all x (sometimes i51[t] = x)).");
+		const std::string every = "always (all x (sometimes i51[t] = x))";
+		CHECK(tau_api::sat(every).value_or(true) == false);
+		CHECK(tau_api::realizable(every).value_or(true) == false);
+		auto i = tau_api::get_interpreter(every + ".");
 		CHECK(!i.has_value());
 		CHECK(report_has_code(i.report(), code::unsat));
 	}

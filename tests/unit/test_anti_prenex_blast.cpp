@@ -1253,15 +1253,12 @@ TEST_CASE("T6: a sweep under way stops at the call's limit, and the call "
 	const solver_turns_guard off;
 	using clock = std::chrono::steady_clock;
 	using namespace std::chrono_literals;
-	// A closed question whose sweep alone runs for seconds: only a clock
-	// read inside the sweep ends the call near its limit.
-	const tref phi = parse("ex a:bv[16] ex b:bv[16] ex c:bv[16] ex d:bv[16] "
-		"ex e:bv[16] ex f:bv[16] ex g:bv[16] ex h:bv[16] ex i:bv[16] "
-		"ex j:bv[16] ex k:bv[16] ex l:bv[16] ex m:bv[16] ex o:bv[16] "
-		"ex p:bv[16] ex q:bv[16] a < b && b < c && c < d && d < e "
-		"&& e < f && f < g && g < h && i = a + h && j = b + g "
-		"&& k = c + f && l = d + e && m = i ^ j && o = k ^ l "
-		"&& p = m ^ o && q = p + a && q > a.");
+	// 2^39 - 7 is prime, so no two factors below 2^20 have it as their
+	// product. The sweep has to go through the factors and takes many times
+	// the limit: only a clock read inside it ends the call near the limit.
+	const tref phi = parse("ex x:bv[40] ex y:bv[40] "
+		"x * y = {549755813881}:bv[40] && x > {1}:bv[40] && y > {1}:bv[40] "
+		"&& x < {1048576}:bv[40] && y < {1048576}:bv[40].");
 	ap::flush_solver_dependent<node_t>();
 	const clock::time_point start = clock::now();
 	const auto r = ap::anti_prenex<node_t>(phi,
@@ -1290,7 +1287,8 @@ namespace {
 using std::chrono::microseconds;
 using std::chrono::seconds;
 
-/// T6's question, its `>` spelled `<`: its sweep runs for seconds.
+/// A question the solver answers in a turn, and whose sweep polls its hook
+/// before it ends.
 tref slow_sweep_query() {
 	return ap::canonicalise_binder_ids<node_t>(parse(
 		"ex a:bv[16] ex b:bv[16] ex c:bv[16] ex d:bv[16] "
