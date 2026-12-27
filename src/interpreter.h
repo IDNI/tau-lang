@@ -2387,6 +2387,14 @@ result<bool> has_free_vars(tref fm);
 template <NodeType node>
 specification_variables<node> spec_free_variables(tref spec);
 
+/**
+ * @brief The refusal of @p written, a specification or, with @p formula, the formula
+ * of `sat`, `unsat` or `valid`, as it was typed and before anything is decided: of a
+ * free name (spec_free_variables_message).
+ */
+template <NodeType node>
+result<bool> open_specification_refusal(tref written, bool formula = false);
+
 /// Does @p fm read a stream or have a temporal operator? A quantifier in front
 /// of one is decided only for a type with finitely many values.
 template <NodeType node>

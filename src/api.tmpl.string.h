@@ -372,9 +372,7 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// with its definitions, which are applied below
 	warn_implicit_always<node>(spec, r);
 	quiet_implicit_always quiet;
-	if (auto names = spec_free_variables<node>(spec); !names.empty())
-		return r.with_error(code::invalid_argument,
-			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(spec));
 	// The user's input, checked as realizable checks it, as written:
 	// simplification below could fold a refused name away.
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));

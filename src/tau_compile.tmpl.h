@@ -991,9 +991,8 @@ result<codegen_result> gen_spec(
 	warn_implicit_always<Node>(spec_tree, r);
 	// As written, as `run` checks it (get_interpreter): a free variable,
 	// and a stream that bears a name Tau keeps for its own streams.
-	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
-		return r.with_error(code::invalid_argument,
-			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool closed,
+		open_specification_refusal<Node>(spec_tree));
 	TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<Node>(spec_tree));
 	// as written, for the outputs `run` prints
 	const tref written = spec_tree;

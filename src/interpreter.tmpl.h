@@ -12873,6 +12873,16 @@ specification_variables<node> spec_free_variables(tref spec) {
 	return out;
 }
 
+/** @internal @copydoc open_specification_refusal @endinternal */
+template <NodeType node>
+result<bool> open_specification_refusal(tref written, bool formula) {
+	result<bool> r;
+	const auto free = spec_free_variables<node>(written);
+	if (!free.empty()) return r.with_error(code::invalid_argument,
+		spec_free_variables_message(free, formula, is_over_time<node>(written)));
+	return r.with_value(true);
+}
+
 /** @internal @copydoc is_over_time @endinternal */
 template <NodeType node>
 bool is_over_time(tref fm) {
@@ -12909,9 +12919,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	// before they are applied and cleared below. A term of type tau or a
 	// set of programs is checked by neither, as api::run_accepts takes it.
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
-	if (auto names = spec_free_variables<node>(form); !names.empty())
-		return r.with_error(code::invalid_argument,
-			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(form));
 	if (tref written = run_input_of<node>(form)) {
 		TAU_TRY([[maybe_unused]] bool named,
 			reserved_stream_refusal<node>(written));

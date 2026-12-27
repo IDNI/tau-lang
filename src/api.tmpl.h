@@ -1975,9 +1975,8 @@ result<tref> api<node>::realizability_target(tref fm) {
 		}
 		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
-		if (auto names = spec_free_variables<node>(written); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(written));
 		TAU_TRY(tref target, realizability_target_of(fm));
 		return r.with_assert_check_value(target);
 	});
@@ -2058,9 +2057,8 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// as a value the system may change at every step. It is looked
 		// for as written, before folding or expansion drops one, once the
 		// input is known to be a formula.
-		if (auto names = spec_free_variables<node>(written); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(written));
 		// Whole-query BA fast path; falls through when undecided. It decides
 		// SATISFIABILITY (every stream chosen existentially), which equals
 		// realizability only when no input stream is involved: over inputs it
@@ -2849,10 +2847,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
 			code::invalid_argument, no_formula_message<node>(fm));
 		// it has no free variable (realizable, sat)
-		if (auto names = spec_free_variables<node>(as_given); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names, !realizability,
-					is_over_time<node>(as_given)));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(as_given, !realizability));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
 		// An undecided sub-check is a losing candidate, not a failure of
@@ -4022,9 +4018,8 @@ result<interpreter<node>> interpreter_from_formula(tref spec,
 		// (warn_implicit_always_of_input)
 		if (!tau::get(spec).find_top(is_future_temporal_quantifier<node>))
 			warn_implicit_always<node>(spec, r);
-		if (auto names = spec_free_variables<node>(spec); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(spec));
 		const tref written = spec;
 		TAU_TRY(spec, run_tree<node>(spec, started));
 		TAU_TRY(auto nso_rr, api<node>::get_nso_rr(spec));
@@ -4078,9 +4073,8 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
 		warn_implicit_always<node>(written, r);
-		if (auto names = spec_free_variables<node>(written); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(written));
 		// The values of the uninterpreted constants are chosen from the
 		// specification as written, and a `{ }` block that reads one is
 		// still in it: a specification file and the string entry reach
@@ -4136,10 +4130,8 @@ result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
 	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(spec));
 	if (!normal_form) {
-		if (auto names = spec_free_variables<node>(spec); !names.empty())
-			return r.with_error(code::invalid_argument,
-				spec_free_variables_message(names, true,
-					is_over_time<node>(spec)));
+		TAU_TRY([[maybe_unused]] bool closed,
+			open_specification_refusal<node>(spec, true));
 		return r.with_value(true);
 	}
 	// The normal form `run` builds its program from. A failure on the way
