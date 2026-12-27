@@ -662,18 +662,18 @@ TEST_CASE("two-clause disjunction: splitter is a single clause") {
 TEST_CASE("the new atom skips the x names of the value") {
 	auto x1 = snamed("x1"), x2 = snamed("x2"), x3 = snamed("x3");
 	auto p = snamed("p");
-	CHECK(sbf_fresh_split(p) == (p & x1));
-	CHECK(sbf_fresh_split(x1 & ~p) == (x1 & ~p & x2));
-	CHECK(sbf_fresh_split(x2 | x3) == ((x2 | x3) & x1));
+	CHECK(sbf_splitter(p, splitter_type::bad) == (p & x1));
+	CHECK(sbf_splitter(x1 & ~p, splitter_type::bad) == (x1 & ~p & x2));
+	CHECK(sbf_splitter(x2 | x3, splitter_type::bad) == ((x2 | x3) & x1));
 	auto v = x1 | (x2 & x3);
-	CHECK(sbf_fresh_split(v) == (v & snamed("x4")));
+	CHECK(sbf_splitter(v, splitter_type::bad) == (v & snamed("x4")));
 }
 
 TEST_CASE("the new atom does not follow the order of the ids") {
 	// x13 is seen before x12 here, so its id is the smaller one
 	auto x13 = snamed("x13");
 	auto x12 = snamed("x12");
-	CHECK(sbf_fresh_split(x12 & ~x13) == (x12 & ~x13 & snamed("x1")));
+	CHECK(sbf_splitter(x12 & ~x13, splitter_type::bad) == (x12 & ~x13 & snamed("x1")));
 }
 
 TEST_CASE("every splitter type adds the named atom to a single clause") {
