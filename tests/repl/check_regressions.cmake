@@ -40,7 +40,8 @@
 #	                 says nothing of a step
 #	text <regex>     the output matches this regular expression of CMake, where
 #	                 \n is the end of a line and `.` any character, that one too.
-#	                 The lines typed at the prompt are no output
+#	                 The greeting and the lines typed at the prompt are no
+#	                 output
 #	no <regex>       the output does not match
 #
 # The program must end by itself with exit status 0 in every case.
@@ -166,6 +167,11 @@ function(wrong out right output _error said)
 	elseif(right MATCHES "^(text|no) (.*)$")
 		set(_kind "${CMAKE_MATCH_1}")
 		string(REPLACE "\\n" "\n" _regex "${CMAKE_MATCH_2}")
+		# the greeting has a T and an F in it, and says nothing of the question
+		string(FIND "${output}" "\"help command\".\n" _at)
+		if(NOT _at EQUAL -1)
+			string(SUBSTRING "${output}" ${_at} -1 output)
+		endif()
 		string(REGEX REPLACE "(\n(\\[ %[0-9]+ \\] )?tau> )[^\n]*" "\\1"
 			_printed "${output}")
 		if(NOT _printed MATCHES "${_regex}")
@@ -336,6 +342,9 @@ if(SELFTEST)
 	selftest_case("the text is missing" "text x = 0" "[ %1 ] tau> n x = 0\n%2: T")
 	selftest_case("right" "no x = 0" "[ %1 ] tau> n x = 0\n%2: T")
 	selftest_case("right" "text %2: x = 0" "[ %1 ] tau> n x = 0\n%2: x = 0")
+	set(_greeting "Welcome to the Tau Language Framework version 1 by IDNI AG.\n\nFor built-in help, type \"help\" or \"help command\".\n\n")
+	selftest_case("the text is missing" "text T" "${_greeting}tau> q\nQuit.")
+	selftest_case("right" "text T" "${_greeting}tau> sat x = 0\n%1: T")
 	set(_run "o1[0] := 1\no2[0] := x'\nu[0]  := F\no1[1] := { 200 }:bv[8]\no1[10] := 7")
 	selftest_case("right" "o1 1 200" "${_run}")
 	selftest_case("right" "o1 x 200" "${_run}")

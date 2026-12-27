@@ -802,36 +802,37 @@ sides_from_the_history
 
 # off and the question on one line: 3 + 1 is 4, which two bits cannot hold.
 sides_off_on_the_same_line
-	right text F
+	right F
 	> overflow off. realizable (always (bv[3]) o1[t]:bv[2] = {3}:bv[2] + {1}:bv[2]) ||| F
 
 # on again on one line, in a session that is off: 3 + 1 wraps to 0.
 sides_on_again_on_the_same_line
-	right text T
+	right T
 	> overflow off
-	> overflow on. realizable (always o1[t]:bv[2] = {3}:bv[2] + i1[t]:bv[2] && o1[t]:bv[2] < {4}:bv[3]) ||| F
+	> overflow on. realizable (always (o1[t]:bv[2] = {3}:bv[2] + i1[t]:bv[2] && (bv[3]) o1[t]:bv[2] < {4}:bv[3])) ||| F
 
 # off for this line alone: 3 + 1 is 4, a number of three bits.
 sides_off_and_a_sum_of_its_width
-	right text T
+	right T
 	> overflow off. realizable (always {3}:bv[2] + {1}:bv[2] = {4}:bv[3]) ||| F
 
 # on for this line, in a session that is off: 3 + 1 is 0, and not 4.
 sides_on_and_a_sum_that_wraps
-	right text T
+	right T
 	> overflow off
 	> overflow on. realizable (always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]) ||| F
 
-# An entry typed under on, asked under off, keeps what it said.
+# An entry with a sum typed under on can wrap, so under off it is refused, in a side too.
 sides_entry_of_the_other_mode
-	right text T
+	right refused
+	right text the history entry %1 holds arithmetic typed under `overflow on`
 	> always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]
 	> overflow off
 	> realizable %1 ||| F
 
 # The call in the entry is the q of the session, that of the second command its own.
 sides_entry_and_a_command_with_its_own_definition
-	right text F
+	right F
 	> q(x:sbf) := x = 0
 	> q(1:sbf) &&& T
 	> realizable %1
@@ -894,12 +895,14 @@ sides_constant_that_calls_a_definition_and_has_a_program
 
 # An entry that is a union itself, as a side: o1 is 0 or 1, and it is not 0.
 sides_an_entry_that_is_a_union
-	right text T
+	open
+	right T
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> realizable %1 &&& (always o1[t]:sbf != 0)
 
 sides_an_entry_that_is_a_union_and_what_neither_side_has
-	right text F
+	open
+	right F
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> realizable %1 &&& (always o1[t]:sbf = {a}:sbf)
 
