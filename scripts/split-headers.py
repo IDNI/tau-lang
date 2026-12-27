@@ -233,10 +233,13 @@ def inner_function(symbol):
 		return (name + '::' + w if w else name), k
 
 def inner_functions(objects, nm):
-	"the functions for the packs of KINDS, as (name, kind): those that objects refer to and none of them defines, and those they define"
-	def symbols(f): return {l.split()[-1] for l in subprocess.run([nm, f, *objects], capture_output=True, text=True, check=True).stdout.split('\n') if '4idni' in l}
-	used, made = symbols('--undefined-only'), symbols('--defined-only')
-	return tuple({f for f in map(inner_function, q) if f} for q in (used - made, made))
+	"the functions for the packs of KINDS, as (name, kind): those that some of the objects refers to and does not define, and those that one defines"
+	def symbols(f):
+		for n in nm.split(','):   # an llvm-nm older than the compiler refuses objects for link time optimization, and another nm sees no name in them
+			r = subprocess.run([n, f, *objects], capture_output=True, text=True) if shutil.which(n) else None
+			if r and not r.returncode and '4idni' in r.stdout: return {l.split()[-1] for l in r.stdout.split('\n') if '4idni' in l}
+		sys.exit(f'split-headers: none of {nm} reads the names in {objects[0]}; -DCMAKE_NM=PROGRAM names one of the version of the compiler')
+	return tuple({f for f in map(inner_function, symbols(q)) if f} for q in ('--undefined-only', '--defined-only'))
 
 def read_inner(*paths):
 	"the functions the files of inner instances name, each with its kinds"
@@ -281,10 +284,10 @@ def add_inner(path, found):
 	have = {tuple(l.split()) for l in old if l.strip() and not l.startswith('#')}
 	write(path, '\n'.join([l for l in old if l.startswith('#')] + [f'{n} {k}' for n, k in sorted(have | found)]) + '\n')
 
-def say_lacking(a, made):
-	"one line when the list of the sources lacks functions that this build had to find"
-	listed, found = ({(n, k) for n, x in read_inner(q).items() for k in x} for q in (a.inner, a.out + '/inner_found.txt'))
-	lacks = (found & made) - listed; f = a.out + '/inner_lacks.txt'
+def say_lacking(a, needed):
+	"one line when the lists of the sources lack functions that this build had to find and needs"
+	inner = {(n, k) for n, x in read_inner(a.inner).items() for k in x} | set(map(listed_inner, open(a.src + '/pack_instances.def')))
+	lacks = {(n, k) for n, x in read_inner(a.out + '/inner_found.txt').items() for k in x} & needed - inner; f = a.out + '/inner_lacks.txt'
 	if not lacks: return
 	write(f, ''); add_inner(f, lacks)
 	print(f'split-headers: src/{os.path.basename(a.inner)} lacks {len(lacks)} functions, so every fresh build compiles the whole engine once more for them; '
@@ -397,10 +400,10 @@ def finish(a, src, out, found, made, shared, includable, moved, files, headers, 
 	objects = [u + '.o' for u in units]
 	subprocess.run([a.ar, 'rs', a.finish, *objects], check=True, stderr=subprocess.DEVNULL)
 	names = {kind(files[p][i][1]) for p, i in moved}
-	add_inner(a.out + '/inner_found.txt', {x for x in inner_functions(objects, a.nm)[1] - made if x[0] in names})
-	left, made = inner_functions([a.finish], a.nm)
+	called = {x for x in inner_functions(objects, a.nm)[1] - made if x[0] in names}; add_inner(a.out + '/inner_found.txt', called)
+	used, made = inner_functions([a.finish], a.nm); left = used - made
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
-	say_lacking(a, made)
+	say_lacking(a, used | found | called)
 
 def main():
 	if sys.argv[1:2] == ['--add']:   # FILE...: their functions into the list of the sources
@@ -415,8 +418,8 @@ def main():
 	ap.add_argument('--core', default='', help='the headers tau.h consists of, with commas, for --finish')
 	a = ap.parse_args(); t0 = time.time(); found = set()
 	if a.finish:
-		found, made = inner_functions([a.finish], a.nm)
-		if not found: return say_lacking(a, made)
+		used, made = inner_functions([a.finish], a.nm); found = used - made
+		if not found: return say_lacking(a, used)
 	src, out = os.path.abspath(a.src), os.path.abspath(a.out)
 	def walk(r, ends): return sorted(os.path.join(d, x) for d, _, l in os.walk(r) for x in l if x.endswith(ends))
 	# doctest.h is put there by the configure step of the suites

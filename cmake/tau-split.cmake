@@ -117,9 +117,12 @@ endfunction()
 # fresh build that step.
 function(tau_split_finish t)
 	string(REPLACE ";" "," _core "${TAU_CORE_HEADERS}")
+	# the nm that belongs to the compiler, where CMake has found an older one
+	execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-prog-name=llvm-nm
+		OUTPUT_VARIABLE _nm OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 	add_custom_command(TARGET ${t} POST_BUILD
 		COMMAND ${TAU_SPLIT_COMMAND} --finish "$<TARGET_FILE:${t}>"
-			--nm "${CMAKE_NM}" --ar "${CMAKE_AR}"
+			--nm "${CMAKE_NM},${_nm}" --ar "${CMAKE_AR}"
 			--commands "${CMAKE_BINARY_DIR}/compile_commands.json"
 			--core "${_core}"
 		VERBATIM)
