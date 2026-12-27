@@ -1,7 +1,8 @@
 # The engine compiled so that a change inside a function rebuilds one unit
-# (-DTAU_SPLIT_HEADERS=ON, the default where a layered build with clang and
-# Python 3 are there; cmake/tau-pack-shards.cmake). With gcc, which precompiles
-# no header there, each of its many units would parse all of them.
+# (-DTAU_SPLIT_HEADERS=ON, for a build folder in which the engine is changed and
+# built again and again; it takes a layered build, cmake/tau-pack-shards.cmake,
+# with clang and Python 3). A folder that is built once has no use for it. With
+# gcc, which precompiles no header there, each unit would parse all of them.
 #
 # scripts/split-headers.py writes the headers of src again into
 # ${TAU_SPLIT_DIR}/src, with the larger function templates only declared, and
@@ -17,7 +18,7 @@
 include_guard(GLOBAL)
 
 option(TAU_SPLIT_HEADERS
-	"Compile the engine's larger function templates in units of their own" ON)
+	"Compile the engine's larger function templates in units of their own" OFF)
 set(TAU_SPLIT_UNITS 40 CACHE STRING "Units the engine's functions are spread over")
 set(TAU_SPLIT_REST 8 CACHE STRING "Units for the listed instances that stay in the headers")
 set(TAU_SPLIT OFF)
