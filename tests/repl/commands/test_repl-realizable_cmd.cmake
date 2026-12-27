@@ -114,22 +114,24 @@ add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
 	REQUIRES ltlsynt)
 # The warning that an nlang output atom is taken as feasible belongs to each
 # query, not to the process: a second query in the same session says it too.
-# Before, it was printed for the first query only. (The direct fixpoint route
-# decides these without the assumption.)
+# Two texts in turn need it: whether some output is equal to one and not to
+# the other is a question to the oracle, which has no key here, so an error is
+# right beside the warning.
 add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_in_every_query
-	"taken as feasible.*: T[\r\n].*taken as feasible.*: T[\r\n]"
-	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nrealizable G (F (o2[t]:nlang = {it rains}:nlang))\\nq\\n"
+	"taken as feasible.*it snows.*taken as feasible"
+	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang)) && G (F (o1[t]:nlang = {it rains}:nlang))\\nrealizable G (F (o2[t]:nlang = {it snows}:nlang)) && G (F (o2[t]:nlang = {it rains}:nlang))\\nq\\n"
 	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
+	FAIL_REGEX ": F[\r\n]|Assert|Abort"
 	REQUIRES ltlsynt)
-# control: a single query keeps its warning and its answer
-add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_single_query
-	"taken as feasible.*: T[\r\n]"
+# control: one text is met by writing it at every step, o1[t] = {the sun is
+# shining}, so this T assumes nothing and carries no such warning
+add_multiline_repl_test(realizable_cmd-nlang_one_text_needs_no_assumption
+	": T[\r\n]"
 	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nq\\n"
 	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|taken as feasible|Assert|Abort"
 	REQUIRES ltlsynt)
 
 # the realizable command checks if a Tau specification is realizable and
