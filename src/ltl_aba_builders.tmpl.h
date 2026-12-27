@@ -445,12 +445,6 @@ result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 	return r.with_value();
 }
 
-// A later route may decide the formula. Print UNKNOWN only with the
-// final error, and leave a command that hit its budget to report the limit.
-inline bool shows_undecided_line(bool output) {
-	return output && time_budget_exhausted().empty();
-}
-
 // Restore the enclosing game even when a command limit unwinds through it.
 struct ltl_enabled {
 	bool& flag;
@@ -714,7 +708,8 @@ struct data_game_attempts {
 	}
 
 	bool select() {
-		if (source.game_skeleton.empty()) return true; // no data game
+		// Without a data atom the abstraction is the formula, solved with it.
+		if (source.game_skeleton.empty()) return exact = true;
 		// A revision needs the plan of the game even for independent atoms.
 		exact = (verdict || !moves || !ltl_revision_planned)
 			&& abstraction_is_exact<node>(source, r);
@@ -870,7 +865,6 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	}
 
 	ltl_verdict_scope verdict_scope;
-	ltl_undecided_checks_scope undecided_checks;
 	auto abstraction_opt = [&] {
 		auto sc = r.open("ltl_abstraction");
 		return r.merge_take(abstract_ltl_aba<node>(fm));
@@ -885,18 +879,11 @@ result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			"UNKNOWN: the data game could not decide realizability");
 	}
 	if (attempts.by_data) return r.with_value(!attempts.lost);
-	const char* how = attempts.exact ? "independent propositions" : "propositional";
+	// Every proposition, if there is one, is independent and known to take
+	// both truth values, so their game is the game of the formula.
 	const bool won = abstraction.solved->has_value();
-	if (auto why = ltl_verdict_unknown_cause(); !won && why) {
-		take_undecided_checks(r);
-		if (shows_undecided_line(output))
-			LOG_INFO << "[ltl_aba] candidate set aside: no winning "
-				"strategy (" << how << "), but " << *why;
-		return r.with_error(code::solver_error,
-			ltl_verdict_unknown_message(*why));
-	}
 	if (output) LOG_INFO << "[ltl_aba] " << (won ? "REALIZABLE" : "UNREALIZABLE")
-		<< " (" << how << ")";
+		<< " (independent propositions)";
 	return r.with_value(won);
 }
 
@@ -941,10 +928,6 @@ static result<T> play_with_past_testers(tref fm, result<T>& r, Ask ask,
 		if (owned.has_value() && (owned.value().first || (moves && *moves)))
 			return owned;
 		if (moves) moves->reset();
-		// The run keeps one scope around both games. Leave checks of
-		// the first with its rejected report.
-		take_undecided_checks(owned.report());
-		ltl_verdict_undecided = false;
 	}
 	ltl_enabled hidden{ ltl_past_testers_by_environment };
 	auto exact = r.merge_take(ask(false, false));
@@ -2048,13 +2031,12 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (attempts.by_data) return nothing();
 	if (!*abstraction.solved) {
 		LOG_DEBUG << "The abstraction has no winning strategy";
-		if (unrealizable && (attempts.exact || attempts.source.game_skeleton.empty())
-			&& !ltl_verdict_undecided) *unrealizable = true;
+		if (unrealizable && attempts.exact) *unrealizable = true;
 		return nothing();
 	}
 
 	auto& sol = **abstraction.solved;
-	const bool independent = attempts.exact || sol.game_skeleton.empty();
+	const bool independent = attempts.exact;
 	// With dependent atoms the machine supplies candidate moves only. A
 	// win of the data game on its edges makes them playable. A loss says
 	// nothing about other machines for the same formula.
@@ -2159,7 +2141,6 @@ ltl_to_safety_formula_full(tref fm,
 	// (is_ltl_aba_realizable).
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	ltl_verdict_scope verdict_scope;
-	ltl_undecided_checks_scope undecided_checks;
 	// The decision rewrites away the past operators over future operands
 	// that an identity removes (is_ltl_aba_realizable). Compiled, such an
 	// operator is a tester the system owns, which would have to predict

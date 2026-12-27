@@ -1854,7 +1854,6 @@ std::optional<bool> winner_of(const game<node>& g, size_t work,
 	const data_game_work_scope most(work * 8);
 	const infinite_traces_scope infinite;
 	ltl_verdict_scope verdict_scope;
-	ltl_undecided_checks_scope undecided_checks;
 	auto v = solve_data_game_once<node>(std::string{}, g.atoms, {}, {},
 		formulas, nullptr, nullptr, nullptr, false, false,
 		!needs_machine, &g.arena);
@@ -2062,7 +2061,6 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
-	ltl_undecided_checks_scope undecided_checks;
 	const data_game_question_scope asked(one_step);
 	auto solve = [&] {
 		[[maybe_unused]] pack_own_width_scopes<node> widths;
@@ -2727,7 +2725,6 @@ result<T> on_runs(const std::vector<program_set_part>& parts, T missing) {
 	};
 	if constexpr (verdict) {
 		ltl_verdict_scope scope;
-		ltl_undecided_checks_scope checks;
 		auto w = winner_on_runs<node>(*g);
 		if (!w.has_value()) return failed(std::move(w).report());
 		const auto v = r.merge_take(std::move(w)).value();

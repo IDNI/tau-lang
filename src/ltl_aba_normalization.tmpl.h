@@ -195,40 +195,9 @@ static bool qlt_order_conj_unsat(tref fm) {
 	return false;
 }
 
-// The reports, as warnings, of the satisfiability checks that gave no answer
-// in the current ltl_undecided_checks_scope. They explain only an UNKNOWN
-// that rests on such a check (ltl_verdict_undecided), which takes them with
-// take_undecided_checks; a decision that reaches a verdict drops them.
-inline thread_local report ltl_undecided_checks;
-inline thread_local size_t ltl_undecided_checks_depth = 0;
-
-// Holds ltl_undecided_checks for one decision, beside its ltl_verdict_scope:
-// a nested scope passes its reports on to the enclosing one, the outermost
-// drops them.
-struct ltl_undecided_checks_scope {
-	report outer = std::exchange(ltl_undecided_checks, report{});
-	ltl_undecided_checks_scope() { ++ltl_undecided_checks_depth; }
-	~ltl_undecided_checks_scope() {
-		if (--ltl_undecided_checks_depth) {
-			outer.append(std::move(ltl_undecided_checks));
-			ltl_undecided_checks = std::move(outer);
-		} else ltl_undecided_checks = report{};
-	}
-	ltl_undecided_checks_scope(const ltl_undecided_checks_scope&) = delete;
-	ltl_undecided_checks_scope& operator=(
-		const ltl_undecided_checks_scope&) = delete;
-};
-
-// Moves the reports of the undecided checks of the current scope to @p r.
-template <typename R>
-static void take_undecided_checks(R& r) {
-	r.append(std::exchange(ltl_undecided_checks, report{}));
-}
-
 // is_non_temp_nso_satisfiable of `f`, its report appended to `r`; nullopt
 // when it gives no answer. A later check may still decide the formula, so
-// that report is no part of `r`: its errors, as warnings, wait in
-// ltl_undecided_checks for an UNKNOWN that rests on them.
+// that report is no part of `r`.
 template <NodeType node, typename R>
 std::optional<bool> decided_satisfiability(tref f, R& r) {
 	auto sat = is_non_temp_nso_satisfiable<node>(f);
@@ -243,8 +212,6 @@ std::optional<bool> decided_satisfiability(tref f, R& r) {
 		if (cand.nodes()[i].tag == code::warning)
 			LOG_DEBUG << "Satisfiability check undecided: "
 				<< cand.format_message(i);
-	if (ltl_undecided_checks_depth)
-		ltl_undecided_checks.append(std::move(cand));
 	return std::nullopt;
 }
 
@@ -372,12 +339,10 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 }
 
 // The decided answer of a feasibility check, or `undecided` when the check
-// gave no answer or failed, which then sets ltl_verdict_undecided unless
-// @p marks is false. A failed check is a rejected candidate: the verdict
-// it leaves incomplete is reported as UNKNOWN.
+// gave no answer or failed. A failed check is a rejected candidate.
 template <NodeType node>
 result<bool> feasibility_or(tref fm,
-	result<std::optional<bool>>&& checked, bool undecided, bool marks = true)
+	result<std::optional<bool>>&& checked, bool undecided)
 {
 	result<bool> r;
 	if (checked.has_value()) {
@@ -387,16 +352,14 @@ result<bool> feasibility_or(tref fm,
 		append_rejected_candidate(r, "the feasibility check failed",
 			TAU_TO_STR(fm), std::move(checked).report());
 	}
-	if (marks) ltl_verdict_undecided = true;
 	return r.with_value(undecided);
 }
 
-// aba_existential_feasibility, reading undecided as feasible; @p marks as
-// for feasibility_or.
+// aba_existential_feasibility, reading undecided as feasible.
 template <NodeType node>
-static result<bool> aba_existential_feasible(tref fm, bool marks = true) {
+static result<bool> aba_existential_feasible(tref fm) {
 	return feasibility_or<node>(fm,
-		aba_existential_feasibility<node>(fm), true, marks);
+		aba_existential_feasibility<node>(fm), true);
 }
 
 // aba_existential_feasibility, reading undecided as infeasible.
@@ -774,9 +737,6 @@ result<tref> merge_complementary_atoms(tref fm) {
 		-> result<bool>
 	{
 		result<bool> r;
-		// x and y read the same streams: two input atoms kept apart
-		// leave the environment a move
-		const bool marks = is_pure_input_atom<node>(x);
 		// The caller matched the indexed streams, so both predicates
 		// can be tested on the same history at their observation step.
 		if (const int_t d = observation_delay<node>(x)) {
@@ -785,12 +745,12 @@ result<tref> merge_complementary_atoms(tref fm) {
 		}
 		if (!skip_first) {
 			TAU_TRY(bool first, aba_existential_feasible<node>(
-				tau::build_wff_and(x, y), marks));
+				tau::build_wff_and(x, y)));
 			if (first) return r.with_value(false);
 		}
 		TAU_TRY(bool second, aba_existential_feasible<node>(
 			tau::build_wff_and(tau::build_wff_neg(x),
-				tau::build_wff_neg(y)), marks));
+				tau::build_wff_neg(y))));
 		return r.with_value(!second);
 	};
 	// the members of a class, each with whether it agrees with the first

@@ -1002,15 +1002,6 @@ inline bool is_ltl_guard_stream(const std::string& name) {
 	return name == ltl_alive_stream;
 }
 
-/**
- * @brief Set when a feasibility check of the synthesis pipeline gave no
- * answer, so an UNREALIZABLE verdict may rest on a guess.
- *
- * Per thread; each reader opens an ltl_verdict_scope first and reports an
- * UNREALIZABLE result as undecided when the flag is set.
- */
-inline thread_local bool ltl_verdict_undecided = false;
-
 /** @brief Number of ltl_verdict_scope objects alive on this thread. */
 inline thread_local size_t ltl_verdict_scope_depth = 0;
 
@@ -1047,47 +1038,15 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
  */
 inline thread_local bool ltl_past_from_start_time = false;
 
-/**
- * @brief Clears ltl_verdict_undecided for one decision.
- *
- * On exit a nested scope passes its flag on to the enclosing one, and the
- * outermost scope clears it, so one query's undecided check never reaches
- * the next.
- */
+/** @brief Alive for one decision, nested ones included (ltl_assumption_said). */
 struct ltl_verdict_scope {
-	bool outer_undecided = ltl_verdict_undecided;
 	ltl_verdict_scope() {
-		if (!ltl_verdict_scope_depth) ltl_assumption_said = false;
-		++ltl_verdict_scope_depth;
-		ltl_verdict_undecided = false;
+		if (!ltl_verdict_scope_depth++) ltl_assumption_said = false;
 	}
-	~ltl_verdict_scope() {
-		const bool nested = --ltl_verdict_scope_depth;
-		ltl_verdict_undecided = nested
-			&& (outer_undecided || ltl_verdict_undecided);
-	}
+	~ltl_verdict_scope() { --ltl_verdict_scope_depth; }
 	ltl_verdict_scope(const ltl_verdict_scope&) = delete;
 	ltl_verdict_scope& operator=(const ltl_verdict_scope&) = delete;
 };
-
-/**
- * @brief Why an UNREALIZABLE verdict is undecided, from the flag of the
- * current ltl_verdict_scope; nullopt when it is not set.
- * @return The cause, worded for "unrealizable only because <cause>".
- */
-inline std::optional<std::string> ltl_verdict_unknown_cause() {
-	if (ltl_verdict_undecided) return "a feasibility check gave no answer";
-	return std::nullopt;
-}
-
-/**
- * @brief The UNKNOWN message of an UNREALIZABLE verdict that rests on
- * @p cause.
- */
-inline std::string ltl_verdict_unknown_message(const std::string& cause) {
-	return "UNKNOWN: unrealizable only because " + cause
-		+ "; realizability could not be decided";
-}
 
 /**
  * @brief Read by no route: no algebra synthesises its formulas
