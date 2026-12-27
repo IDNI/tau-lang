@@ -2567,6 +2567,36 @@ result<interpreter<node>>
 	return r;
 }
 
+inline constexpr std::string_view unrealizable_run = "Tau specification is not "
+	"executable: it is unrealizable, no choice of output values keeps it for all inputs";
+
+// Whether a rule for a quantifier around a temporal operator decides @p spec, which
+// the game gave up with the report @p why. Such a rule gives an answer and no player
+// (README "Known LTL limitations"), and the error of @p r is then that answer in place
+// of the refusal.
+template <NodeType node>
+static bool answered_by_a_rule(result<interpreter<node>>& r, tref spec, report& why) {
+	if (!undecided_parts<node>(spec)) return false;
+	const ltl_witness_suppressed_scope quiet(true);
+	const auto verdict = decide_realizability<node>(
+		inputs_before_start_as_outputs<node>(spec), 0, false);
+	if (!verdict.has_value()) return false;
+	const code failed = last_error_code(why).value_or(code::solver_error);
+	append_rejected_candidate(r, "the game has no player for a quantifier around a "
+		"temporal operator", TAU_TO_STR(spec), std::move(why));
+	hide_rejected_candidates(r.report(), [](const std::string& m) {
+		LOG_DEBUG << "Not why the run has no program: " << m; });
+	if (!verdict.value()) {
+		r.error(code::unsat, unrealizable_run);
+		return true;
+	}
+	demote_errors_with_code(r.report(), code::unsat);
+	r.error(failed, "Tau specification is not executable: it is realizable, and the "
+		"rule that says so for a quantifier around a temporal operator gives no "
+		"program to play");
+	return true;
+}
+
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::play(tref spec,
 	const io_context<node>& given)
@@ -2718,6 +2748,8 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	if (reads_constants(spec)) {
 		auto cond_r = ltl_constants_condition<node>(spec);
 		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+		if (!cond && answered_by_a_rule<node>(r, spec, cond_r.report()))
+			return r;
 		if (!cond || tau::get(cond).equals_F()) {
 			append_rejected_candidate(r, "the game gives no values "
 				"of the uninterpreted constants to run with",
@@ -2923,6 +2955,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		.value_or(code::solver_error);
 	const bool gave_up = !full.has_value(), goal = witness_ltl_route
 		|| block_route || realizability_has_game_operators<node>(spec);
+	if (gave_up && answered_by_a_rule<node>(r, spec, full.report())) return r;
 	// a formula for the steps says that a strategy exists, though the game on it
 	// gives no player
 	const bool exists = !gave_up && full.value().first;
@@ -2933,9 +2966,8 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		+ (too_large.empty() ? "no strategy was synthesised (see "
 			"`realizable`)" : too_large);
 	if (unrealizable) return r.with_assert_check_error(code::unsat,
-		gave_up ? no_strategy : goal ? "Tau specification is not "
-			"executable: it is unrealizable, no choice of output values "
-			"keeps it for all inputs" : "Tau specification is unsat");
+		gave_up ? std::string_view(no_strategy) : goal ? unrealizable_run
+			: "Tau specification is unsat");
 	return no_verdict(failed == code::unsat ? code::solver_error : failed,
 		gave_up || goal || exists ? no_strategy : "UNKNOWN: whether the Tau "
 			"specification is realizable could not be decided, so it "

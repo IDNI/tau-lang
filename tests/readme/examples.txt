@@ -451,7 +451,7 @@
 + run 2 steps always (u[t] = i1[t]) && always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
 < F
 < F
-~ no rule decides this quantifier around a temporal operator
+~ not executable: it is realizable
 ! o2[0] :=
 
 > realizable (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)

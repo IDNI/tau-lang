@@ -2555,6 +2555,8 @@ it then has no effect.
     written one after the other. `run` has no program for it, which would need a memory
     without an end.
 
+  Where such a rule gives an answer and no program, `run` says that answer, and refuses.
+
   A quantifier outside every temporal operator is asked at step 0, as every statement is.
   `run` refuses such a specification when it has the update stream `u` or reads
   `this`, also where `realizable` is `T`: an update revises what was written, and

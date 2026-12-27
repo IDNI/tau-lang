@@ -1264,12 +1264,55 @@ input_that_tells_nothing_the_play_goes_by
 # Known LTL limitations). So the run may say that it has no program, and not that nobody
 # knows whether there is one.
 run_without_a_program_of_a_realizable_formula
-	open
 	right refused
+	right text not executable: it is realizable
 	right no o1\[0\] :=
 	right no no rule decides
 	right no whether the Tau specification is realizable could not be decided
 	> run 2 steps all x:sbf sometimes o1[t]:sbf = x
+
+# The same with an uninterpreted constant, whose value the run cannot choose either.
+run_without_a_program_beside_a_constant
+	right refused
+	right text not executable: it is realizable
+	right no no rule decides|UNKNOWN
+	> run 2 steps (all x:sbf sometimes o1[t]:sbf = x) && G(o2[t]:sbf = <:c>:sbf)
+
+# A run with updates plays what was written, for which there is no program.
+run_with_updates_without_a_program_of_a_realizable_formula
+	right refused
+	right text not executable: it is realizable
+	right no no rule decides
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t]) && (all x:sbf sometimes o1[t]:sbf = x)
+
+# The inputs take every value one after the other, so no x is left out.
+run_of_a_formula_that_the_inputs_lose_with_every_value
+	right refused
+	right text not executable: it is unrealizable
+	right no no rule decides
+	> run 2 steps ex x:sbf always i1[t]:sbf != x
+
+# The inputs keep to one value.
+run_of_a_formula_that_the_inputs_lose_with_one_value
+	right refused
+	right text not executable: it is unrealizable
+	right no no rule decides
+	> run 2 steps G(all x:sbf F(i1[t]:sbf = x))
+
+# o1 stays 0 and takes no other value.
+run_of_a_quantifier_beside_a_rule_against_it
+	right refused
+	right text not executable: it is unrealizable
+	right no no rule decides
+	> run 2 steps (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
+
+# For this one no rule gives an answer, and the run says so.
+run_of_a_formula_that_no_rule_decides
+	right refused
+	right text no rule decides
+	right no realizable, |unrealizable
+	> run 2 steps G(all x:sbf F(o1[t]:sbf = x))
 
 # A run follows infinite traces, so under finite semantics it is refused for the setting.
 # Nothing about the specification is open.
