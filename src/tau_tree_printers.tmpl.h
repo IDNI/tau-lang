@@ -817,7 +817,8 @@ tref with_written_sign_calls(tref n) {
 
 // @p n with the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
 // is no text that can be typed. The tree keeps the argument, with its types and its
-// reads, until resolve_values.
+// reads, until resolve_values. An argument that reads a step before can have no value
+// at the first steps, nor has its comparison then: it is written, as `(x):gh(1)`.
 template <NodeType node>
 tref with_functions_0_and_1_as_values(tref n) {
 	using tau = tree<node>;
@@ -828,9 +829,15 @@ tref with_functions_0_and_1_as_values(tref n) {
 		if (!second_order::is_application<node>(call)
 			|| tau::get(call)[0].get_string() != second_order::apply_value)
 				return nullptr;
-		const auto& f = tau::get(second_order::call_arguments<node>(call)[0]);
-		return f.child_is(tau::bf_t) ? tau::_1(t.get_ba_type())
+		trefs args = second_order::call_arguments<node>(call);
+		const auto& f = tau::get(args[0]);
+		const tref v = f.child_is(tau::bf_t) ? tau::_1(t.get_ba_type())
 			: f.child_is(tau::bf_f) ? tau::_0(t.get_ba_type()) : nullptr;
+		if (!v || !t.find_top([](tref r) { return is_child<node, tau::io_var>(r)
+			&& get_io_var_shift<node>(r) > 0; })) return v;
+		args.erase(args.begin());
+		return tau::get_typed(tau::bf, tau::get(tau::op_call,
+			tau::get(tau::gh_op, args), v), t.get_ba_type());
 	};
 	if (!tau::get(n).find_top([&value](tref x) { return value(x) != nullptr; })) return n;
 	use_hooks_guard<node> hooks_off(false);
