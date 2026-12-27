@@ -206,6 +206,7 @@ the_negated_chain
 # The expected answers do not assume any particular question times out.
 # With x = 1 there is no y equal to x and to 0, in either order.
 a_refutation_after_a_hard_part
+	open
 	right F
 	flags --bv-solve-timeout 1
 	> sat (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0)) && (all x:bv[1] ex y:bv[1] (y = x && y = 0))
@@ -217,6 +218,7 @@ a_refutation_before_a_hard_part
 
 # Dually the right disjunct holds by y = x, whatever the product says.
 a_witness_after_a_hard_part
+	open
 	right T
 	flags --bv-solve-timeout 1
 	> sat (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0)) || (all x:bv[1] ex y:bv[1] y = x)

@@ -1187,7 +1187,6 @@ neg_with_two_meanings_in_one_line_is_refused
 
 # A product is distributed for all numbers, so both rounds say o1[1] = o1[0] + 1.
 two_rounds_that_differ_by_a_law_of_products
-	open
 	slow
 	right T
 	flags --time-limit 20
@@ -5137,6 +5136,7 @@ undefined_call_beside_a_stream_in_a_recurrence
 
 # The element of p is another one at each value of x, and p can still move.
 undefined_call_below_a_quantifier_and_sometimes
+	open
 	right text %1: .*F .*ex .* p\(
 	> r[0](y:sbf) := ex x:sbf p(x)
 	> r[n](y:sbf) := F r[n-1](y)
@@ -5149,9 +5149,10 @@ undefined_calls_of_one_name_in_a_recurrence
 	> r[n](y:sbf, z:sbf) := F r[n-1](z, y)
 	> n r(y:sbf, z:sbf)
 
-# Two rounds that differ and take turns: p(y) and F p(y).
+# With p true at every argument both rounds are T. With p(y) the comparison o1[0] = 0 they differ
+# and take turns. So the call has no value before p is defined, and it stays as written.
 undefined_call_in_two_rounds_that_take_turns
-	right F
+	right text %1: r\(y:sbf\) fallback F
 	> r[0](y:sbf) := p(y)
 	> r[1](y:sbf) := F p(y)
 	> r[n](y:sbf) := r[n-2](y)
@@ -5203,7 +5204,7 @@ fixed_point_without_arguments_beside_a_number_under_overflow_off
 	right T
 	> k[0]():bv[4] := {3}. k[n]():bv[4] := k[n-1]()
 	> overflow off
-	> valid k() + {1} = {4}
+	> valid k() + {1}:bv[4] = {4}
 
 fixed_point_without_arguments_in_a_body
 	right text %1: \{ a \}:sbf

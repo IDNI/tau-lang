@@ -2143,6 +2143,7 @@ two_satisfiable_orders_can_disagree
 
 # A call supplies the comparison and its argument supplies the strong read.
 the_order_of_the_reads_in_a_definition_matters
+	open
 	right refused
 	right text \[t < 2\]
 	> p(x:sbf) := x = o2[t-2*]:sbf

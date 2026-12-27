@@ -906,6 +906,7 @@ exact_sum_of_the_history_in_a_constant_under_overflow_on
 
 # The text of a sum of signed values has the width written out there: 7 + 1 is 8.
 exact_signed_sum_of_the_history_in_a_constant_under_overflow_on
+	open
 	right T
 	> overflow off
 	> o1[0]:int[4] + {1}:int[4] = {8}:int[5]
