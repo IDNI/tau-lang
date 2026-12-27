@@ -222,6 +222,14 @@ TEST_SUITE("data game: the codes built again") {
 	{
 		const auto s = solution_of(
 			"G(F(o1[t]:bv[8] = i1[t]:bv[8] + {1}:bv[8])).");
+		{
+			// A required answer is already missing. Even a winning
+			// strategy here cannot give this command a verdict.
+			time_budget_handled budget;
+			note_time_budget_exhausted("earlier");
+			CHECK(verdict(s, false) == data_game_verdict::undecided);
+			CHECK(time_budget_exhausted() == "earlier");
+		}
 		CHECK(verdict(s, false) == data_game_verdict::realizable);
 		CHECK(verdict(s, true) == data_game_verdict::realizable);
 	}

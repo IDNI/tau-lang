@@ -256,6 +256,8 @@ inline std::string limit_message(limit_kind k) {
 /// no handler of one takes it.
 struct limit_reached { limit_kind kind; };
 
+struct spent_bv_questions;
+
 /// The limits of the command a thread runs.
 struct limits_state {
 	using clock = std::chrono::steady_clock;
@@ -275,6 +277,9 @@ struct limits_state {
 	uint64_t process_start = 0, accounted_start = 0;
 	/// The limit reached so far; it stays reached until the command ends.
 	limit_kind reached = limit_kind::none;
+	/// Per-question timeouts belong to the same outer scope as the limits.
+	/// Allocated only when a bitvector question spends its own allowance.
+	std::shared_ptr<spent_bv_questions> spent_bv;
 	/// The memory is measured again from then on.
 	clock::time_point next_measure{};
 	/// Whether the boundary that opened the command empties the caches

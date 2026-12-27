@@ -745,7 +745,7 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK(cvc5_solvers_created.load() == created);
 	}
 
-	TEST_CASE("a question past its budget is unknown and noted") {
+	TEST_CASE("one command spends a bitvector question's allowance once") {
 		const size_t timeout = bv_solve_timeout;
 		const size_t nodes = bv_bitblast_max_nodes;
 		bv_solve_timeout = 1;
@@ -758,17 +758,59 @@ TEST_SUITE("bounded bitvector decision") {
 			"all z:bv[16] ex u:bv[16] (y * x != z * u && z - u < z + y "
 			"&& x * z != y * u + {3}:bv[16])");
 		REQUIRE( hard );
-		auto s = bv_formula_sat_status<node_t>(hard).value();
-		const std::string noted = take_time_budget_exhausted();
-		// cvc5 does not decide it in a second
-		CHECK( s == bv_sat_status::unknown );
-		CHECK( noted == bv_solve_timeout_message() );
-		CHECK( noted.find("bv-solve-timeout, 1 s") != std::string::npos );
-		// the message alone says why
-		CHECK( take_time_budget_report().nodes().empty() );
-		// asked again, the budget is noted again
-		bv_formula_sat_status<node_t>(hard).value();
-		CHECK( !take_time_budget_exhausted().empty() );
+		// The caller handles each missing answer separately. Count actual
+		// solver starts so a fast second try cannot pass as a saved one.
+		auto ask = [&](size_t seconds, bool fresh) {
+			bv_solve_timeout = seconds;
+			time_budget_handled probe;
+			const auto before = cvc5_solvers_created.load();
+			CHECK(bv_formula_sat_status<node_t>(hard).value()
+				== bv_sat_status::unknown);
+			CHECK((cvc5_solvers_created.load() > before) == fresh);
+			CHECK(probe.own_bound());
+			CHECK(time_budget_exhausted() == "bitvector time limit reached "
+				"(bv-solve-timeout, " + std::to_string(seconds) + " s)");
+			CHECK(time_budget_report().nodes().empty());
+		};
+		{
+			limits_scope command;
+			{
+				// A shorter turn spends none of the user's allowance.
+				time_budget_handled turn(std::chrono::seconds(0));
+				CHECK(bv_formula_sat_status<node_t>(hard).value()
+					== bv_sat_status::unknown);
+				CHECK(turn.ran_out());
+				CHECK_FALSE(turn.own_bound());
+			}
+			ask(1, true);
+			{
+				limits_scope nested;
+				ask(1, false);
+			}
+			// A caller that discards a failed probe can clear the ordinary
+			// verdicts without giving the command more question time.
+			tau::clear_caches();
+			ask(1, false);
+			ask(2, true);
+			ask(1, false);
+			// Even a saved timeout yields to a limit of the command.
+			time_budget_handled probe;
+			limits().deadline = limits_state::clock::now();
+			CHECK_THROWS_AS(bv_formula_sat_status<node_t>(hard), limit_reached);
+			CHECK(limits_scope::reached() == limit_kind::time);
+			CHECK_FALSE(probe.ran_out());
+		}
+		{
+			limits_scope next;
+			ask(1, true);
+			time_budget_handled probe;
+			limits().memory = 1;
+			limits().process_start = limits().accounted_start = 0;
+			limits().next_measure = {};
+			CHECK_THROWS_AS(bv_formula_sat_status<node_t>(hard), limit_reached);
+			CHECK(limits_scope::reached() == limit_kind::memory);
+			CHECK_FALSE(probe.ran_out());
+		}
 		// once a budget ran out, the unit of work asks nothing more
 		note_time_budget_exhausted("earlier");
 		tref easy = wff("ex x:bv[8] x = {3}:bv[8]");

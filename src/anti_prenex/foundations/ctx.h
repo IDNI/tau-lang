@@ -162,6 +162,8 @@ struct call_state {
 		std::chrono::steady_clock::time_point::max();
 	bool expired = false;
 	bool failed = false;
+	/// An answer was already missing when this reduction started.
+	bool stopped = false;
 	/// The first FAIL's reason, read once `failed` holds.
 	failure why = routing_failure;
 	/// §3 the algebra's message of the first question cut off before the
@@ -179,7 +181,8 @@ struct call_state {
  * @brief The state of one `anti_prenex` call: §3 `time_limit`, whose
  * deadline is `limit` from construction or the enclosing call's deadline,
  * whichever is earlier, the expired and failed flags, which start lowered,
- * the cut-off message, which starts empty, and the case budget's state (§6),
+ * the cut-off message, initially the caller's pending timeout if any,
+ * and the case budget's state (§6),
  * which starts at zero; the enclosing call's state comes back at
  * destruction, so a nested call's expiry or cut-off never marks it. A limit
  * past the clock's range, such as `anti_prenex`'s default `duration::max()`,
@@ -197,7 +200,7 @@ private:
 
 /**
  * @brief §3 a CHECK POINT: should the running call stop? Yes once it met a
- * FAIL (§7), once a limit of the command is reached (global_limits.h), and
+ * FAIL (§7), if the caller's budget was already spent, at a command limit, and
  * once its deadline is reached, which marks it expired. A yes taints (§1
  * cache scope) each time it is given, so every computation the caller's
  * graceful exit cuts short stays out of the taint-aware tables. One clock

@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <unordered_set>
 #ifdef TAU_HAS_BOUNDED_CALL
@@ -1281,6 +1282,13 @@ tref bv_decision_matrix(tref form, bool& invert) {
 	return all ? tau::build_wff_neg(form) : form;
 }
 
+// A handled timeout can be followed by a cache clear or a tree collection
+// in the same command. Keep the question alive until its command ends.
+struct spent_bv_questions {
+	struct attempt { htref question; size_t seconds; };
+	std::map<std::pair<tref, closed_decision>, attempt> attempts;
+};
+
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
@@ -1303,6 +1311,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	if (!time_budget_exhausted().empty())
 		return res{}.with_value(bv_sat_status::unknown);
 
+	const tref key = tau::trim_right_sibling(form);
 #ifdef TAU_CACHE
 	// One cvc5::Solver construction plus one checkSat per call, and the callers
 	// ask repeatedly. The answer depends only on `form` and the
@@ -1313,26 +1322,33 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// the memo of its decision.
 	// nullopt is cached too: a formula the translator rejects gets rejected the
 	// same way every time, and re-deriving that costs a full tree walk.
-	// An unknown left by a spent time budget is not: it is an answer of that
-	// budget, not of the formula, and a later ask under a fresh budget must
-	// decide again.
 	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
 	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
 	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
 	static cache_t& quick_cache = tree<node>::template create_cache<cache_t>();
 	cache_t& cache = linear ? linear_cache : quick ? quick_cache : plain_cache;
-	tref key = tau::trim_right_sibling(form);
 	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
 #endif
+	bool own_bound = false, invert = false;
+	const auto deadline = bv_question_deadline(&own_bound);
+	auto& spent = limits().spent_bv;
+	if (spent && bv_solve_timeout) {
+		const auto it = spent->attempts.find({ key, decision });
+		if (it != spent->attempts.end() && bv_solve_timeout <= it->second.seconds)
+			return res{}.with_value(bv_time_up(ran_out, own_bound));
+	}
 	auto memo = [&](std::optional<bv_sat_status> r) {
 		check_limits();
+		// A sweep's shorter turn says nothing about a full attempt.
+		if (ran_out && own_bound && bv_solve_timeout && limits().depth) {
+			if (!spent) spent = std::make_shared<spent_bv_questions>();
+			spent->attempts[{ key, decision }] = { tau::geth(key), bv_solve_timeout };
+		}
 #ifdef TAU_CACHE
 		if (!ran_out) cache.emplace(key, r);
 #endif
 		return res{}.with_value(r);
 	};
-	bool own_bound = false, invert = false;
-	const auto deadline = bv_question_deadline(&own_bound);
 	// A functional quantifier binds in both polarities. Otherwise an
 	// eligible matrix lets cvc5 bitblast eagerly in QF_BV.
 	const bool functional =

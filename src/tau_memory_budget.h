@@ -153,8 +153,33 @@ bool clear_left_after_limit() noexcept {
 /// they are emptied now, as the next line could not be read.
 template <NodeType node>
 void leave_caches_after_limit(limit_kind stopped) noexcept {
+	// The REPL has already answered with the command limit. It checks
+	// for a question left unanswered before the next cache clear.
+	time_budget_exhausted().clear();
 	caches_left_after_limit = true;
 	if (stopped == limit_kind::memory) clear_left_after_limit<node>();
+}
+
+// A reduction marks a partial result with a zero-valued timeout attribute
+// for the normalizer. Keep the marker in the report. At the boundary the
+// question was either handled or the error below gives the actual limit.
+template <NodeType node, typename R>
+void finish_budget(R& r) {
+	const bool spent = !time_budget_exhausted().empty();
+	if (spent) r.append(take_time_budget_report());
+	const auto& rep = r.report();
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::warning && node_attr_value(rep, n, label::timeout) == 0)
+			n.printed = true;
+	if (!spent) {
+		if (take_bdd_node_table_exhausted<node>())
+			r.error(code::runtime_error, messages::bdd_node_table_exhausted);
+		return;
+	}
+	hide_superseded_unknowns(rep);
+	r.error(code::solver_error, take_time_budget_exhausted());
+	// A cache may hold a value computed from the missing answer.
+	if (!take_bdd_node_table_exhausted<node>()) tree<node>::clear_caches();
 }
 
 /**
@@ -283,21 +308,9 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	// error, after the reports of the children that gave no answer; what
 	// the missing answer left undecided keeps its UNKNOWN lines in the
 	// report, out of its print.
-	if (depth == 0 && !time_budget_exhausted().empty()) {
-		hide_superseded_unknowns(r.report());
-		r.append(take_time_budget_report());
-		r.error(code::solver_error, take_time_budget_exhausted());
-		// the caches may hold what was computed from the missing answer
-		tree<node>::clear_caches();
-		if (bdd_node_table_exhausted) {
-			bdd_node_table_exhausted = false;
-			collect_bdd_tables();
-		}
-		return r;
-	}
-	if (!bdd_node_table_exhausted) return r;
-	if (depth == 0) take_bdd_node_table_exhausted<node>();
-	r.error(code::runtime_error, messages::bdd_node_table_exhausted);
+	if (depth == 0) finish_budget<node>(r);
+	else if (bdd_node_table_exhausted)
+		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 	return r;
 }
 
@@ -365,24 +378,8 @@ std::invoke_result_t<F> limited_update(limits_state::clock::time_point began,
 		return limit_result<R>(caught != limit_kind::none ? caught
 			: limit_kind::time);
 	}
-	if (!clean || (time_budget_exhausted().empty()
-		&& !bdd_node_table_exhausted)) return std::move(*done);
-	// an answer is missing in what it computed, as in with_budget
-	R failed;
-	report why = std::move(*done).report();
-	if (!time_budget_exhausted().empty()) {
-		hide_superseded_unknowns(why);
-		failed.append(std::move(why));
-		failed.append(take_time_budget_report());
-		failed.error(code::solver_error, take_time_budget_exhausted());
-		tree<node>::clear_caches();
-	} else {
-		failed.append(std::move(why));
-		failed.error(code::runtime_error,
-			messages::bdd_node_table_exhausted);
-	}
-	take_bdd_node_table_exhausted<node>();
-	return failed;
+	if (clean) finish_budget<node>(*done);
+	return std::move(*done);
 }
 
 /**
@@ -444,21 +441,7 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	// A bdd node table that filled during the step left unknown values in
 	// what it computed (babdd.h reads them as F): the step is no answer,
 	// as with_budget refuses a command, and the run writes nothing of it.
-	if (time_budget_exhausted().empty()) {
-		if (!bdd_node_table_exhausted) return r;
-		take_bdd_node_table_exhausted<node>();
-		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
-		return r;
-	}
-	hide_superseded_unknowns(r.report());
-	r.append(take_time_budget_report());
-	r.error(code::solver_error, take_time_budget_exhausted());
-	// the caches may hold what was computed from the missing answer
-	tree<node>::clear_caches();
-	if (bdd_node_table_exhausted) {
-		bdd_node_table_exhausted = false;
-		collect_bdd_tables();
-	}
+	finish_budget<node>(r);
 	return r;
 }
 

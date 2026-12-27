@@ -105,6 +105,10 @@ inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
 		? clock::time_point::max()
 		: now + std::max(limit, clock::duration::zero());
 	detail::call.deadline = std::min(own, saved.deadline);
+	// ASK handles a fresh question locally. It cannot replace a required
+	// answer the caller was already missing when the reduction began.
+	detail::call.cut_off = time_budget_exhausted();
+	detail::call.stopped = !detail::call.cut_off.empty();
 }
 
 inline call_scope::~call_scope() { detail::call = std::move(saved); }
@@ -112,7 +116,7 @@ inline call_scope::~call_scope() { detail::call = std::move(saved); }
 template <NodeType node>
 bool call_should_stop() {
 	using clock = std::chrono::steady_clock;
-	if (detail::call.failed || limits_due()) {
+	if (detail::call.failed || limits_due() || detail::call.stopped) {
 		taint<node>();
 		return true;
 	}

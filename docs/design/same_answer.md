@@ -102,6 +102,17 @@ entries. One can give up where the other decides. A refusal belongs
 to the procedure that declined the question. A cut-off or a failure
 with a report supplies no solver entry.
 
+When a bitvector decision spends its own `bv-solve-timeout`, the command
+remembers the question, the procedure and the number of seconds. Asking
+again with the same or less time repeats the timeout. A larger allowance,
+an unlimited attempt or a new command lets the solver try again. A short
+turn in a shared search leaves the full attempt available.
+
+An independent part can still decide a formula. For example, a false
+conjunct suffices even if another conjunct timed out. Once a missing
+decision reaches the command unhandled, a later game cannot supply the
+command's answer. The boundary reports the limit once.
+
 **What is printed about the work is no part of the answer.** The times, and under the option
 `benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did
 for this command. A second equal command finds the result in a memo and prints fewer of them. The

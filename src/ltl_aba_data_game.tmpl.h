@@ -441,7 +441,7 @@ static std::optional<bool> region_truth(tref q, report& rep,
 	if (!q || !get_free_vars<node>(q).empty()) return std::nullopt;
 	if (!quick_left) {
 		const auto v = normalized_truth<node>(q, rep);
-		if (v || rep.has_error()) return v;
+		if (v || rep.has_error() || !time_budget_exhausted().empty()) return v;
 	}
 	if (!one_closed_group<node>(q)) {
 		q = separate_groups<node>(to_nnf<node>(canonicalise_binder_ids<node>(q)));
@@ -612,11 +612,19 @@ struct formula_regions {
 		quick_left.reset();
 	}
 
+	// A failed attempt at an early win can leave the ordinary rounds
+	// open. Resetting that failure cannot restore an answer already
+	// missing at the command boundary.
+	bool stopped() {
+		if (!time_budget_exhausted().empty()) failed = true;
+		return failed;
+	}
+
 	// `f` with its quantifiers eliminated, cached in `normal`; `f` itself
 	// with `closed_type`. `F` once the regions failed, and `F`, failing
 	// them, when the elimination fails.
 	tref norm(tref f) {
-		if (failed) return tau::_F();
+		if (stopped()) return tau::_F();
 		check_limits();
 		const auto& t = tau::get(f);
 		if (t.equals_T() || t.equals_F()) return f;
@@ -679,6 +687,7 @@ struct formula_regions {
 	// Whether region `f` holds no position. An undecided check fails the
 	// regions and answers true.
 	bool empty(const region& x) {
+		if (stopped()) return true;
 		const tref f = x.asked;
 		const auto& t = tau::get(f);
 		if (t.equals_F()) return true;
@@ -713,6 +722,7 @@ struct formula_regions {
 	// vertex (data_quantifier::reached_before_start); nullopt when
 	// undecided.
 	std::optional<bool> reached(const region& x) {
+		if (stopped()) return std::nullopt;
 		// the condition won_for is shown
 		tref f = reads_constant<node>(x.asked) ? x.shown : x.asked;
 		if (a.start) f = a.start->at(f);
@@ -4306,14 +4316,16 @@ struct data_game_solver {
 					if (r.wants_collect()) collect(Y, G, moves);
 					if (recorded) before = (*moves)[i];
 				}
-				region grown, added;
+				region grown;
+				bool grows;
 				for (;;) {
 					size_t room = 0;
 					if constexpr (collects) room = r.bdd.room();
 					grown = r.disj(Y[i],
 						r.conj(G[i], r.pre(p, i, Y, G)));
-					added = r.minus(grown, Y[i]);
-					if (!r.empty(added) && recorded)
+					const region added = r.minus(grown, Y[i]);
+					grows = !r.empty(added);
+					if (grows && recorded)
 						for (size_t j = 0; j < edges[i]; ++j)
 							(*moves)[i][j] = r.disj((*moves)[i][j],
 								r.conj(added, r.move(i, j, Y)));
@@ -4324,12 +4336,12 @@ struct data_game_solver {
 							if (r.bdd.worth_redoing(room)) continue;
 							// the step's regions may name freed nodes
 							r.failed = true;
-							added = r.bottom();
+							grows = false;
 						}
 					}
 					break;
 				}
-				if (r.empty(added)) continue;
+				if (!grows) continue;
 				Y[i] = std::move(grown);
 				changed = true;
 				for (size_t j : preds[i]) dirty[j] = true;
@@ -8421,6 +8433,15 @@ result<data_game_verdict> solve_data_game_once(
 	if (data_game_test_no_formulas) formulas = false;
 	const data_game_question* question = std::exchange(data_game_asked,
 		nullptr);
+	// A game called directly has no command to hold its spent questions.
+	// Give it a scope without imposing a command deadline on its caller.
+	std::optional<limits_scope> standalone;
+	if (!limits().depth) standalone.emplace(limits_state::clock::time_point::max());
+	// A handled probe restores its caller's budget. A timeout still
+	// pending here already determines the result of this unit of work.
+	check_limits();
+	if (!time_budget_exhausted().empty())
+		return r.with_value(data_game_verdict::undecided);
 	// Every stream an atom reads is an input or an output, read at the step
 	// t or so many back: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
@@ -8602,17 +8623,6 @@ result<data_game_verdict> solve_data_game_once(
 		const data_game_bdd_size& size, bool route,
 		bool for_moves = false) -> codes_end
 	{
-		// Codes without the bounds of the route end only at a limit of the
-		// command, and their table never reads the time of a bitvector
-		// question. Once one went past its time budget (bv-solve-timeout),
-		// the unit of work answers with that budget whatever they decide
-		// (with_budget): they are not built, or with no limit of the
-		// command they would keep it from that answer without end.
-		if (!route && !time_budget_exhausted().empty()) {
-			LOG_DEBUG << "Data game: a bitvector question went past its "
-				"time budget, the codes are not built again";
-			return {};
-		}
 		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route,
 			size.memo_bound);
@@ -8899,7 +8909,8 @@ result<data_game_verdict> solve_data_game_once(
 		// alone: on the normalized formulas, then on regions that keep
 		// quantifiers where those give moves
 		const bool moves_only = needs_moves();
-		if (!formulas || (wins && !moves_only)) break;
+		if (!formulas || (wins && !moves_only) || !time_budget_exhausted().empty())
+			break;
 		// Regions that keep quantifiers ask whether one is another or lies
 		// in it, and each holds the whole step again, below more of them. A
 		// caller that knows one question for the game asks that first. A win
@@ -8924,7 +8935,7 @@ result<data_game_verdict> solve_data_game_once(
 	// Rebuild the codes past the bounds of the first table once, either
 	// to decide an open game or to recover the moves of a known win.
 	const bool for_moves = needs_moves() && !atoms_read_constants && !codes_unbounded;
-	if (((formulas && codes_again) || codes_only)
+	if (time_budget_exhausted().empty() && ((formulas && codes_again) || codes_only)
 		&& (for_moves || (!wins && again && !data_game_most_work)))
 	{
 		if (!window) make_wide();

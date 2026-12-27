@@ -29,6 +29,7 @@
 #include "test_anti_prenex_helpers.h"
 #include "anti_prenex/eliminate/blast.h"
 #include "anti_prenex/anti_prenex.h"
+#include "tau_memory_budget.h"
 
 #include <chrono>
 #include <optional>
@@ -1183,6 +1184,68 @@ TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
 	CHECK(tau::get(r.value()).find_top(is_child_quantifier<node_t>)
 		!= nullptr);
 	CHECK(time_budget_exhausted().empty());
+}
+
+TEST_CASE("a normalization stopped by a bitvector limit prints it once") {
+	const bv_solver_guard knobs(1);
+	const tref k = hard_query();
+	auto r = with_budget<node_t>([&] { return normalize_non_temp<node_t>(k); });
+	REQUIRE_FALSE(r.has_value());
+	// The command needs the missing quantifier decision. Its error says
+	// why, and the reduction's warning stays in the report for a reprint.
+	size_t shown = 0;
+	const auto& rep = r.report();
+	for (const auto& n : rep.nodes()) {
+		if (n.printed || !(diag::is_error(n.tag) || diag::is_warning(n.tag))
+			|| rep.str(n.key) != bv_solve_timeout_message()) continue;
+		++shown;
+		CHECK(n.tag == code::solver_error);
+		CHECK_FALSE(node_attr_value(rep, n, idni::tau_lang::label::timeout)
+			.has_value());
+	}
+	CHECK(shown == 1);
+}
+
+TEST_CASE("a handled question leaves no timeout marker beside an answer") {
+	const bv_solver_guard knobs(1);
+	const tref k = hard_query();
+	auto r = with_budget<node_t>([&] {
+		result<bool> v;
+		// An independent true disjunct settles the disjunction even if
+		// the first disjunct was left undecided.
+		time_budget_handled first;
+		auto left = normalize_non_temp<node_t>(k);
+		CHECK(first.ran_out());
+		v.append(std::move(left).report());
+		return v.with_value(true);
+	});
+	REQUIRE(r.has_value());
+	CHECK(r.value());
+	for (const auto& n : r.report().nodes())
+		if (n.tag == code::warning && r.report().str(n.key) == bv_solve_timeout_message())
+			CHECK(n.printed);
+}
+
+TEST_CASE("a reduction cannot reopen a budget its caller already spent") {
+	const bv_solver_guard knobs(1);
+	const tref k = hard_query();
+	time_budget_handled budget;
+	note_time_budget_exhausted("earlier");
+	const auto before = cvc5_solvers_created.load();
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	CHECK(ap::ask<node_t>(k) == ap::answer::unknown);
+	CHECK(cvc5_solvers_created.load() == before);
+	CHECK(time_budget_exhausted() == "earlier");
+}
+
+TEST_CASE("a command limit leaves no question timeout to print beside it") {
+	// The REPL can defer clearing the caches until the next line, but
+	// it reads the question timeout before then.
+	time_budget_handled budget;
+	note_time_budget_exhausted("earlier");
+	leave_caches_after_limit<node_t>(limit_kind::time);
+	CHECK_FALSE(budget.ran_out());
+	CHECK(clear_left_after_limit<node_t>());
 }
 
 TEST_CASE("T6: a sweep under way stops at the call's limit, and the call "
