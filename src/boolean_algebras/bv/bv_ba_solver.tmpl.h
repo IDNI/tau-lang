@@ -1474,11 +1474,12 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	}
 	if (quick && !qf) {
 		// Circuit size limits the uncounted setup of cvc5. A table has
-		// its own bound. At widths where even a product fits, try the
-		// ordinary table once before eliminating, without growing it.
-		if (!ran_out && both_signs && (!small || bits_nodes < bv_bitblast_max_nodes))
+		// its own bound. At widths where even a product fits, try one
+		// before eliminating. The ordinary one comes after that.
+		const size_t nodes = std::min(bv_quick_nodes, bv_bitblast_max_nodes);
+		if (!ran_out && both_signs && (!small || bits_nodes < nodes))
 			if (auto v = bits(std::min(bits_width, cvc5_bitblast_product_width),
-				bv_bitblast_max_nodes, false)) return memo(v);
+				nodes, false)) return memo(v);
 		return memo(bv_sat_status::unknown);
 	}
 	const auto result = ask(question, alternating, quick ? bv_quick_units : 0)

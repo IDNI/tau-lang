@@ -123,6 +123,12 @@ inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 /// o * a >= a; 2^16 of them take up to a quarter of a second.
 inline constexpr size_t bv_quick_units = size_t{1} << 16;
 
+/// The nodes in use at once that a closed quantified question of the quick decision
+/// gets on its bits, however large its circuit is. Statements on hemimorphisms over
+/// bv[2] that the elimination does not end on fit into 2^16. A sum of 96 words does not
+/// fit into any table: filling this one takes a third of a second, one of 2^20 seven.
+inline constexpr size_t bv_quick_nodes = size_t{1} << 16;
+
 /// Counted turns on a closed quantified question, first as written and
 /// with its instantiation hint, then on its negation. The final ordinary
 /// check has no resource limit but the user's.
@@ -379,7 +385,7 @@ enum class bv_sat_status { sat, unsat, unknown };
  *
  * The `quick` decision gives circuits within `bv_quick_gates` a small table
  * and `bv_quick_units` per sign. Closed quantified questions at widths up
- * to the first table's product width also get that table without growth.
+ * to the first table's product width also get one of `bv_quick_nodes`.
  * The plain quantified decision tries it before the large tables.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
