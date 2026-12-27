@@ -165,12 +165,12 @@ inline bool is_sbf_zero(const sbf_ba& x) { return x->is_zero(); }
 } // namespace idni::tau_lang
 
 /// Hash of an sbf constant: the hash of its BDD handle, by the names of its
-/// variables (bdd_handle::hash).
+/// variables (bdd_handle::hash). The first one of a handle visits the whole
+/// diagram and keeps a value for each node, so the memory can end in it and it
+/// is not noexcept: the command ends then, and not the program.
 template<>
 struct std::hash<idni::tau_lang::hbdd<idni::tau_lang::Bool>> {
-	size_t operator()(const idni::tau_lang::hbdd<idni::tau_lang::Bool>& h)
-		const noexcept
-	{
+	size_t operator()(const idni::tau_lang::hbdd<idni::tau_lang::Bool>& h) const {
 		return static_cast<size_t>(h->hash());
 	}
 };
