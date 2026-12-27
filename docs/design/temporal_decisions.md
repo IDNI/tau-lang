@@ -44,6 +44,11 @@ lost a part that the route does not read, as `(A && B) || B` is B.
 values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
 (`decide_realizability`), which takes route 2 for plain `always` formulas.
 
+On infinite traces a large game stays on route 1 until it answers or
+leaves the question open. Only a finite verdict can use route 3 while
+route 1 is still working. The [direct route](fixpoint_route.md#why-it-is-done-this-way)
+explains the measurements and the role of short finite traces.
+
 A validity check, an implication or the simplification of a constant of type
 `tau` asks about one normalized clause directly
 (`clause_verdict_without_continuation`). A path of a formula already offered to
@@ -373,7 +378,8 @@ When Spot runs out of acceptance sets, `ask_constructions` tries `acd`,
 `ps` and `ds` in order, skipping the construction already asked. A verdict
 can try the same sequence again with decomposition enabled, starting with
 the original construction. The data game needs one arena for the whole
-formula. The single verdict requested alongside the direct game never retries.
+formula. The probes, retries and strategy checks share the time limit of
+the request. Each tool gets what the preceding tools left.
 
 **The self-check is off by default.** `ltl-self-check-steps` runs the program of a
 realizable verdict for a few steps and reads the specification on the trace. It

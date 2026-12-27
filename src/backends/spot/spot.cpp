@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <initializer_list>
 #include <map>
@@ -1025,18 +1026,13 @@ static result<synthesis_verdict> read_strategy(result<synthesis_verdict> r,
 
 // -F avoids shell escaping and the Linux MAX_ARG_STRLEN limit on a
 // formula over many constants. The file lasts for the whole synthesis,
-// or one game. Only the single verdict runs alongside another solver.
-using meanwhile_fn = decltype(spawn_options::meanwhile);
-
+// or one game.
 template <typename T>
 static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 	const synthesis_options& opts, const std::string& path,
-	const tool_budget& budget, int watchdog,
-	bool* retry_undecomposed = nullptr, const meanwhile_fn& meanwhile = {})
+	const tool_budget& budget, int watchdog, bool* retry_undecomposed = nullptr)
 {
 	constexpr bool game = std::is_same_v<T, std::string>;
-	constexpr bool verdict_only = std::is_same_v<T, bool>;
-	constexpr bool strategy = std::is_same_v<T, synthesis_verdict>;
 	std::vector<std::string> argv{ "ltlsynt", "-F", path };
 	// Spot 2.16's global equivalence replaces an output equivalent to an
 	// input without reading --unobservable-ins, so G(o0 <-> h) comes out
@@ -1050,11 +1046,9 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 		// and equivalence and bypass can change the letters of the game.
 		argv.insert(argv.end(), { "--polarity=no", "--decompose=no",
 			no_equivalence, "--bypass=no", "--print-game-hoa" });
-	} else if (verdict_only)
-		argv.insert(argv.end(), { "--realizability", no_equivalence });
+	}
 	if (!r.merge_ok(add_ltlsynt_propositions(argv, names.ins, names.outs,
 		names.unobservable))) {
-		if (verdict_only) return r;
 		if (game) return r.with_error(code::solver_error,
 			"ltlsynt was not started; the parity game could not be built");
 		return r.with_error(code::internal_error, "internal error: "
@@ -1065,7 +1059,7 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 		argv.push_back("--decompose=" + opts.decompose);
 	if (!opts.simplify.empty())
 		argv.push_back("--simplify=" + opts.simplify);
-	if (strategy) {
+	if (!game) {
 		if (opts.moore) argv.push_back("--semantics=Moore");
 		if (opts.aiger) argv.push_back("--aiger");
 		if (opts.aiger || opts.verify) argv.push_back("--verify");
@@ -1075,21 +1069,15 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 	// At a SAT level of --simplify, Spot 2.16 prints the verdict, warns
 	// that two internal options were not used and exits 2. Require the
 	// verdict line below: exit 2 can also mean too many acceptance sets.
-	const bool sat = strategy && opts.simplify.find("sat") != std::string::npos;
+	const bool sat = !game && opts.simplify.find("sat") != std::string::npos;
 	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
 	auto options = spot_spawn_options();
 	options.stderr_path = err.path();
-	if (verdict_only) {
-		options.meanwhile = meanwhile;
-		watchdog = budget.left().value_or(0);
-	}
 	auto spawned = spawn_capture(argv, watchdog, [sat](int c) {
 		return c == 0 || c == 1 || (sat && c == 2);
 	}, options);
 	auto text = r.merge_take(std::move(spawned));
 	if (!text) {
-		// The other solver continues on any failure, including cancellation.
-		if (verdict_only) return r;
 		if (report_has_code(r.report(), code::not_found))
 			return r.with_error(code::solver_error, ltlsynt_missing_message());
 		if (report_has_attr(r.report(), label::timeout))
@@ -1103,19 +1091,11 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 			TAU_TRY(*text, restore_hoa_names(*text, names.original));
 		}
 		return r.with_value(std::move(*text));
-	} else {
-		auto verdict = parse_verdict_line(*text);
-		if constexpr (verdict_only) {
-			if (!verdict) return r.with_error(code::solver_error,
-				"ltlsynt --realizability printed no verdict",
-				{{label::value, truncate_for_message(*text)}});
-			return r.with_value(bool{ verdict->realizable });
-		} else if (verdict) {
-			if (!verdict->realizable)
-				return r.with_value(synthesis_verdict{ false, {} });
-			return read_strategy(std::move(r), std::move(verdict->body),
-				opts, names.original);
-		}
+	} else if (auto verdict = parse_verdict_line(*text)) {
+		if (!verdict->realizable)
+			return r.with_value(synthesis_verdict{ false, {} });
+		return read_strategy(std::move(r), std::move(verdict->body),
+			opts, names.original);
 	}
 	// Only stderr distinguishes a construction that gave up from a tool
 	// failure, even when the SAT exit code was accepted.
@@ -1287,26 +1267,6 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 		"rejected: " + join_names(rejected, ", ") + "): the verdict comes "
 		"without a strategy");
 	return r.with_value(synthesis_verdict{ true, std::string() });
-}
-
-result<bool> realizability(const std::string& formula,
-	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, const synthesis_options& opts,
-	const std::function<bool(const std::function<bool()>&)>& meanwhile)
-{
-	result<bool> r;
-	// bounded by the limits of the command alone
-	const tool_budget budget(0);
-	TAU_TRY_VOID(check_ltlsynt(budget));
-	TAU_TRY(auto names, ltlsynt_names_for(formula, ins, outs,
-		opts.unobservable_ins));
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang",
-		names.formula + "\n"));
-	// sd can give a wrong verdict (sd_not_asked_warning).
-	synthesis_options sent{ opts.algo == "sd" ? "acd" : opts.algo,
-		opts.decompose, opts.simplify };
-	return ltlsynt_once(std::move(r), names, sent, tmp.path(), budget,
-		0, nullptr, meanwhile);
 }
 
 result<std::string> synthesize_game(const std::string& formula,

@@ -10,7 +10,6 @@
 #include "fixpoint_route.h"
 
 #include <algorithm>
-#include <functional>
 #include <random>
 #include <string>
 #include <utility>
@@ -927,7 +926,7 @@ TEST_SUITE("fixpoint route: values of the constants") {
 	}
 }
 
-TEST_SUITE("fixpoint route: ltlsynt beside it") {
+TEST_SUITE("fixpoint route: games of several rules") {
 
 	// n pairs `if i_k recurs, o_k recurs`, one output at a time: each in turn.
 	// The route keeps every pair: an input of type tau is not played at the
@@ -965,80 +964,19 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 		}
 		return s;
 	}
-	size_t by_ltlsynt() {
-		auto it = ltl_route_tally.find("ltlsynt beside the direct fixpoints");
-		return it == ltl_route_tally.end() ? 0 : it->second;
-	}
-	using question = std::function<bool()>;
-	// The verdict of ltlsynt alone, nullopt when it is not asked.
-	std::optional<bool> asked(const char* spec) {
-		bool started = false;
-		auto v = ltlsynt_verdict_beside<node_t>(prepared(spec),
-			[&](const question&) { started = true; return false; });
-		CHECK(started == v.has_value());
-		return v;
-	}
 
-	// The games of these are large, and ltlsynt has them at once. The game of
-	// the environment is as large, and none that ltlsynt is asked for: `wins`
-	// would play it.
-	TEST_CASE_FIXTURE(own_session, "ltlsynt is the first one through"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		const size_t before = by_ltlsynt();
-		CHECK(verdict(fairness_pairs(8).c_str())
-			== fixpoint_verdict::realizable);
-		CHECK(by_ltlsynt() == before + 1);
-		CHECK(verdict(lost_pairs(8).c_str())
-			== fixpoint_verdict::unrealizable);
-		CHECK(by_ltlsynt() == before + 2);
-		// a part of its own beside a small one
-		CHECK(verdict((fairness_pairs(8)
+	TEST_CASE_FIXTURE(own_session, "recurring grants one at a time") {
+		CHECK(wins(fairness_pairs(3).c_str()));
+		CHECK(!wins(lost_pairs(2).c_str()));
+		CHECK(!wins(lost_requests(2).c_str()));
+		// A separate part can copy its input at every step.
+		CHECK(verdict((fairness_pairs(3)
 			+ " && (always sometimes o9[t]:sbf = i9[t]:sbf)").c_str())
 			== fixpoint_verdict::realizable);
-		CHECK(by_ltlsynt() == before + 3);
-	}
-
-	TEST_CASE_FIXTURE(own_session, "the verdict is the same whoever is first") {
-		for (size_t work : { size_t{ 1 }, size_t{ 100 }, size_t{ 0 } }) {
-			CAPTURE(work);
-			const size_t saved = std::exchange(ltl_route_verdict_work, work);
-			CHECK(wins(fairness_pairs(3).c_str()));
-			CHECK(!wins(lost_pairs(2).c_str()));
-			CHECK(!wins(lost_requests(2).c_str()));
-			CHECK(wins("(always sometimes o1[t]:sbf = 0)"
-				" && (always sometimes o1[t]:sbf = 1)"));
-			CHECK(!wins("(always sometimes i1[t]:sbf = 1)"
-				" && (always sometimes o1[t]:sbf = 1)"));
-			CHECK(wins("(always sometimes (o1[t]:sbf = i1[t]:sbf))"
-				" && (always sometimes o1[t]:sbf = 0)"));
-			ltl_route_verdict_work = saved;
-		}
-	}
-
-	TEST_CASE_FIXTURE(own_session, "it is asked where its word is the verdict"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		CHECK(asked("(always sometimes o1[t]:bv[8] = 7)"
-			" && (always sometimes !(o1[t]:bv[8] = 7))") == true);
-		CHECK(asked("(always sometimes i1[t]:bv[1] = 1)"
-			" -> (always sometimes o1[t]:bv[1] = 1)") == true);
-		CHECK(asked("always sometimes i1[t]:bv[1] = 1") == false);
-		CHECK(asked("always (o1[t]:bv[1] = 1 <-> (once i1[t]:bv[1] = 1))")
-			== true);
-		// comparisons of streams with each other, of one stream with two
-		// values, at two steps, at a fixed step
-		for (const char* spec : {
-			"always sometimes o1[t]:sbf = i1[t]:sbf",
-			"(always sometimes o1[t]:bv[8] = 7)"
-				" && (always sometimes o1[t]:bv[8] = 8)",
-			"(always ([t > 0] -> !(o1[t]:bv[1] = o1[t-1]:bv[1])))"
-				" && (always sometimes o1[t]:bv[1] = 1)",
-			"(always sometimes o1[t]:bv[1] = 1) && o1[3]:bv[1] = 0" })
-		{
-			CAPTURE(spec);
-			CHECK(!asked(spec).has_value());
-		}
+		CHECK(!wins("(always sometimes i1[t]:sbf = 1)"
+			" && (always sometimes o1[t]:sbf = 1)"));
+		CHECK(wins("(always sometimes (o1[t]:sbf = i1[t]:sbf))"
+			" && (always sometimes o1[t]:sbf = 0)"));
 	}
 
 	// Beside a rule that looks back, `[t = 0] -> ..` is a statement over step 0,
@@ -1140,12 +1078,6 @@ TEST_SUITE("fixpoint route: ltlsynt beside it") {
 		}
 	}
 
-	// the work beside it is through first: its word is not needed
-	TEST_CASE_FIXTURE(own_session, "the route is the first one through") {
-		CHECK(!ltlsynt_verdict_beside<node_t>(prepared(
-			"always sometimes o1[t]:bv[1] = 1"),
-			[](const question&) { return true; }).has_value());
-	}
 }
 
 TEST_SUITE("fixpoint route: runs") {

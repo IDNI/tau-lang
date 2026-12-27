@@ -14,10 +14,10 @@ synthesis tool, and hands it to the data game:
 realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))    T
 ```
 
-`tau` needs no `ltlsynt` for the formulas it takes. For a verdict whose game is large
-it may start one beside the route (below), and goes on without it where there is none.
-It takes all temporal operators, future and past, nested in any way, over infinite
-and over finite traces.
+The route takes all temporal operators, future and past, nested in any way,
+over infinite and over finite traces. It can decide and play a game without
+`ltlsynt`. Only a verdict over finite traces can call the LTL pipeline
+while the direct game is still in progress.
 
 ## How it works
 
@@ -126,7 +126,7 @@ with a step far away gets a vertex for each step up to it.
 
 ## Why it is done this way
 
-**Build the game directly, beside `ltlsynt`.** Many specifications have a small game
+**Build the game directly.** Many specifications have a small game
 that can be written down from the formula: invariants, goals, goals again and again,
 assumptions (GR(1)). `ltlsynt` translates the formula to an automaton first, runs as
 a process, is not there on every platform (WebAssembly has none), and was found to
@@ -134,27 +134,27 @@ give wrong verdicts on some formulas. The first version took only such shapes. I
 turned out that the same construction, with flags, covers every formula, so there is
 no list of shapes any more, and none that a user would have to know.
 
-**A second way to a verdict, beside the first.** Neither way is always the faster one.
-For n fairness pairs `(G F i_k) -> (G F o_k)`, one output at a time, the game grows fast
-and `ltlsynt` answers at once; for n requests of which none may be granted without
-need, `ltlsynt` is the slow one. Over 235 formulas (17 families of growing size and 150
-random ones, 3 s each) the reduction alone took 73 s and left 19 open, `ltlsynt` alone
-89 s and 7. No count of operators tells the two kinds apart: the best one took 43 s. So
-the route starts alone, and most formulas are done within its first work. After that
-`ltlsynt` runs beside it, and the first answer counts: 32 s and 3 left open, where
-knowing the faster one beforehand would take 29 s. (The times of the two were
-measured, the time of the pair computed from them.)
+**One game at a time over infinite traces.** The first allowance of work
+determines when the reduction tries a smaller game. If the game still needs
+more work, the reduction increases the allowance fourfold and continues.
+Even for independent propositions it makes no request to Spot for a second
+verdict. If the route gives no answer, the caller can still ask the
+[LTL pipeline](temporal_decisions.md), which checks independence itself.
+`ltl-fixpoint-route off` selects that pipeline first.
 
-No thread is needed. The engine keeps its tables without locks, but `ltlsynt` is a
-process, and Tau would only wait for it: the route uses that time
-(`spawn_options::meanwhile`), and asks now and then whether the answer is there.
+Counting operators did not predict which method would finish first. Running
+both duplicates work and makes the choice depend on machine load. Two runs
+that differed only in whether `ltlsynt` could start beside the reduction
+showed no consistent advantage to doing so. Each entry gives the total time
+and number of questions left open under the per-question limit.
 
-`ltlsynt` is asked only where its word is the verdict: over independent propositions
-(`abstraction_is_exact`). Everywhere else a data game would follow, which is what the
-route plays already, without the detour. It is not asked over finite traces either, as it
-would decide the formula over infinite ones. It is not asked for a program: that comes
-from the route, so that it is the same one on every machine, and so does a strategy shown
-beside a verdict. Both ways are exact, so which one is first changes the time only.
+| Questions | Limit | Direct route | Direct route with concurrent `ltlsynt` |
+|---|---:|---:|---:|
+| 350 | 10 s | 171 s, 14 open | 163 s, 13 open |
+| 28 of growing size | 40 s | 365 s, 3 open | 383 s, 4 open |
+
+Every question decided both ways had the same verdict. A program or a
+strategy shown with the verdict comes from the game that supplies its moves.
 
 **Verdict and program come from the same game.** Before, an `always`/`sometimes`
 clause was decided by one search for the invariant and another for a *deadline*, a
@@ -480,16 +480,37 @@ Both questions are asked in one place (`question_without_time`), of a formula wi
 free variable and without a name inside a constant, and only for a verdict alone
 (`verdict_without_game`): a strategy that is asked for beside it comes from a game.
 
-**A finite trace is ended where that wins.** Over finite traces the system ends the trace
-when it likes, and most formulas are won in the first steps. The game of a formula that
-reads an input at step 3 follows a copy of it all the same, over `sbf` with a region for
-every way the values can lie, and `sat G (o1[t] != i2[3] || ... || i1[t] = o2[t])` took nine
-seconds. So where a short try of the game gives no winner, the game of the formula on a
-trace of one step, of two and of three is played, each with a counted work. A win there is a win, a
-loss says nothing. Then the pipeline is asked, whose automaton has fewer positions and shows
-many a loss at once. The game goes on while ltlsynt runs, and whichever is through first
-has the same winner as the other (`work_beside_tools`, `question_answered`). Where the
-pipeline has no answer, the game goes on alone.
+**A finite trace is ended where that wins.** The system can end the trace
+at step 0. The full game still tracks a copy of an input read at step 3,
+over `sbf` with a region for every way the values can lie. For example,
+`sat G (o1[t] != i2[3] || i2[0] = i1[1] || i1[0] = i1[t] || i1[t] = o2[t])`
+took nine seconds despite a win at step 0.
+
+For a finite verdict alone, `play_game` tries the following.
+
+1. If the arena is ready, try the whole game with 8192 units of work.
+   Either verdict settles it and saves the extra questions.
+2. If building the arena exceeds its first allowance or the short play
+   gives no verdict, `ended_at_once` adds `G [t <= k]` for k = 0, 1, 2 in
+   turn. Each gets 32768 units for construction after the first allowance
+   and a bounded play. A win proves the formula. A loss leaves open every
+   longer trace.
+3. Then `by_pipeline` asks the LTL pipeline about the original finite
+   formula. Its automaton can expose a loss with far fewer positions.
+   The direct route continues building or playing while each tool runs
+   (`work_beside_tools_scope`). When the tool writes or closes its pipe,
+   the reduction yields or `question_answered_scope` interrupts play so
+   Tau can read the reply. Finishing the arena can end a tool before
+   the winner is known, so the pipeline can be asked again during play.
+   A pipeline failure leaves the direct game available.
+
+The two ways to the full verdict can duplicate work here too. The pipeline
+bounds its data game and the size of the question to `ltlsynt`, but even a
+small formula can take a long time. The translation by `ltlfilt` comes
+before that size check. Waiting for the tools to finish could spend the
+whole command limit before the game resumes. Waiting for the full game
+first could likewise prevent the smaller automaton from deciding in time.
+The measurements above concern infinite traces only.
 
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
 game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
@@ -521,9 +542,9 @@ interpreter does, so `run` still needs the whole game.
   step of the trace, and what a read before it means is written in the formula: beside
   a comparison, and inside a quantifier. A literal `ex x (o1[t-1] * x = 3)` made true at
   step 0, because it looks back one step, overrules the constraint in its scope.
-- Every loop that can be long calls `tick`, for the limits of the user, for the
-  count of work and for the question whether `ltlsynt` has answered. Work that is not
-  counted breaks the shares above.
+- Every loop that can be long calls `tick` to check the user's limits and count
+  work. The reduction also polls its caller every 64 ticks when a bounded
+  question or a finite decision supplies a stop condition.
 - What is asked beside the route has to decide the same question. An answer that is
   only a bound (a loss on an abstraction that is not exact) is none.
 - The comparison of two rounds never guesses. A wrong "equal" ends the search a round
@@ -557,12 +578,12 @@ the pipeline divides the conjunction only when it has a game operator.
 `fixpoint_route_constants` stops at the first part it leaves undecided, though a later
 one may be F.
 
-For very deep nestings (eleven temporal operators and more, most of them untils in
-untils) `ltlsynt` can still be faster, and is not asked where the comparisons depend on
-each other: it makes one small automaton of the whole
-formula and reduces it as it goes, while the reduction follows the formula and
-merges at the end. Merging earlier was measured and saves about a fifth of the time
-there, which was not enough to pay for it.
+Deep nestings of `until` over independent propositions can miss a tight
+limit on the direct route. With eleven or more temporal operators, mostly
+untils in untils, `ltlsynt` can make a small automaton by reducing as it
+goes. The direct reduction follows the formula and merges at the end.
+Many fairness pairs with one grant at a time can also be costly when
+settling the recurrences fails to avoid tracking the order of the grants.
 
 ## Where it is checked
 
@@ -575,8 +596,9 @@ there, which was not enough to pay for it.
   `test_integration-satisfiability6.cpp`: rounds of recurrences, one meaning in many
   writings among them.
 - `tests/temporal_oracle/`: verdicts from a solver that shares no code with it.
-- `ltl_route_verdict_work = 1` starts `ltlsynt` at once in a test, so that both ways
-  meet small formulas too.
+- `tests/unit/test_ltl_aba_open_points.cpp` gives the first reduction one
+  unit of work and checks that even the probe of a stub `ltlsynt` stays
+  out of the infinite decision.
 - Against `ltlsynt`: while it was built, more than 100,000 random formulas were
   decided both ways. The one difference was a wrong verdict of `ltlsynt`, which is
   now patch `0005` of `scripts/dep/common/spot/patches`.

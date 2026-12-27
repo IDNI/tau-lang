@@ -1560,8 +1560,11 @@ game, which the data game of step 6 of the [Realizability
 algorithm](#realizability-algorithm) plays on the streams. A goal is met as soon
 as the game allows, not put off.
 
-Over [finite traces](#finite-traces-ltlf) the game has one more choice of the
-system, the step at which the trace ends.
+Over [finite traces](#finite-traces-ltlf) the system also chooses when the
+trace ends. For a verdict alone, if a short try of the game leaves it open,
+Tau tries ending within one, two or three steps. A win at any of these
+lengths suffices. Otherwise Tau can ask the LTL pipeline about the full
+finite game. The direct game continues while the tools run.
 
 The strategy of the winner is printed when you ask for it, as an automaton in the [HOA format](https://adl.github.io/hoaf/).
 `ltl-export-strategy` prints a program of a realizable formula, with what each
@@ -1589,20 +1592,24 @@ The parts of a formula that share no output are decided as games of their own
 the formula reads more than 8 stream positions, or when it reads a stream of type
 `qlt`.
 
-The game of some formulas is large, although `ltlsynt` has them at once, and for
-others it is the other way round. Nobody has to know which. Where a verdict over
-infinite traces needs more than a first small amount of work, each comparison
-tests one stream of its own against a constant, at the current step, and
-`ltlsynt` is there, Tau starts it beside the route, and the first answer counts:
+Over infinite traces the direct route continues on its own even when the
+game grows large. If it gives no verdict, the usual fallback applies.
+For example, the system can grant each request in turn, even if both
+inputs stay at 1 forever.
 
 ```
-# if a request recurs, its grant recurs, one grant at a time. For six of them the
-# game takes seconds, ltlsynt a fraction of one
+# if a request recurs, its grant recurs, one grant at a time
 realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:bv[1] = 1)) -> (G F (o2[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
 ```
 
-Both decide the same question, so only the time changes. A program for `run` or
-`gen` always comes from the route, and is the same one every time.
+Starting `ltlsynt` for the same verdict duplicates work and lets machine
+load decide which method answers. Measurements showed no consistent gain.
+With 10 seconds per question, 350 questions took 171 seconds with 14 open
+on the direct route and 163 seconds with 13 open when both methods ran.
+With 40 seconds each, 28 questions of growing size took 365 seconds with
+3 open and 383 seconds with 4 open, respectively. All verdicts obtained
+both ways agreed. The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
+explain where the game can take longer.
 
 The size of the game follows the formula, and deciding a temporal formula is
 hard in the worst case. Where the game of a formula nested deep grows large,

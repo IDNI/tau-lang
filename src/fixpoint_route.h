@@ -2,8 +2,7 @@
 
 // The direct fixpoint route: the specifications whose realizability is a
 // μ-calculus formula over the window of their lookback and a few flags,
-// decided and run without needing the LTL synthesis tool, which is asked beside
-// it for a verdict whose game is large (ltlsynt_verdict_beside). The reduction
+// decided and run without needing the LTL synthesis tool. The reduction
 // (fixpoint_reduction.h) reads every connective and temporal operator and
 // gives the parity game of the formula: conjunctions of `always`, `sometimes`
 // and `always sometimes` statements, implications between them (GR(1)),

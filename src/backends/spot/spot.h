@@ -13,7 +13,6 @@
 #ifndef __IDNI__TAU__BACKENDS__SPOT_H__
 #define __IDNI__TAU__BACKENDS__SPOT_H__
 
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -173,19 +172,6 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const synthesis_options& opts = {});
-
-/// The verdict of ltlsynt alone, `ltlsynt --realizability`, without a strategy:
-/// @p meanwhile is work of the caller while ltlsynt runs, which can end it
-/// (spawn_options::meanwhile). It is not called when ltlsynt does not start.
-/// Asked once, with no other construction after one that gave up: this is the
-/// second of two ways to a verdict, and the first goes on without it. `algo`,
-/// `decompose`, `simplify` and `unobservable_ins` of @p opts are read.
-/// @return Whether @p formula is realizable, or an error when ltlsynt gave no
-/// verdict or was ended.
-result<bool> realizability(const std::string& formula,
-	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, const synthesis_options& opts,
-	const std::function<bool(const std::function<bool()>&)>& meanwhile);
 
 /// Run `ltlsynt --print-game-hoa` and return the raw game-HOA text. A
 /// caller that needs a parsed game (the data game) parses this text itself --

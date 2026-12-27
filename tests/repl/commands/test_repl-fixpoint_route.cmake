@@ -388,11 +388,9 @@ add_repl_test(fixpoint_route-pairs_of_goals_beside_a_lost_part
 	"realizable ${_three_pairs} && ((always sometimes i4[t]:bv[1] = 1) <-> (sometimes always o4[t]:bv[1] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]4[^0-9].*: F" TIMEOUT 60)
 
-# The game of eight fairness pairs, one output at a time, over inputs of type tau is
-# large, and ltlsynt has it at once. It is asked beside the route, and the verdict is
-# its own: each output has its turn. In the second one of the outputs is to stop as
-# well, and the environment goes on asking for it. No self-check, which plays the
-# large game.
+# The direct route can serve all eight outputs in turn. If one must stop,
+# the environment wins by asking for all of them at every step. Ask only
+# for the verdict here, since the self-check also builds a program.
 set(_eight_pairs "((always sometimes i1[t]:tau = 1) -> (always sometimes o1[t]:bv[1] = 1))")
 set(_one_stops "(sometimes always !(o1[t]:bv[1] = 1))")
 foreach(_k RANGE 2 8)
@@ -404,14 +402,14 @@ foreach(_k RANGE 2 8)
 	string(APPEND _eight_pairs " && ((always sometimes i${_k}[t]:tau = 1) -> (always sometimes o${_k}[t]:bv[1] = 1))${_alone}")
 	string(APPEND _one_stops " || (sometimes always !(o${_k}[t]:bv[1] = 1))")
 endforeach()
-add_repl_test(fixpoint_route-ltlsynt_beside_a_large_game
+add_repl_test(fixpoint_route-eight_recurring_grants
 	"realizable ${_eight_pairs}"
-	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: T"
-	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
-add_repl_test(fixpoint_route-ltlsynt_beside_a_large_lost_game
+	": T" FAIL_REGEX "ltlsynt_calls|UNKNOWN|Error"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv tau TIMEOUT 60)
+add_repl_test(fixpoint_route-one_grant_must_stop
 	"realizable ${_eight_pairs} && (${_one_stops})"
-	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: F"
-	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
+	": F" FAIL_REGEX "ltlsynt_calls|UNKNOWN|Error"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv tau TIMEOUT 60)
 
 # The program of a formula nested deep meets a stronger formula. It is the same
 # one twice in a session, with other work between, and in another process.

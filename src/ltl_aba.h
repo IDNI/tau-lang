@@ -426,28 +426,6 @@ template <NodeType node>
 tref without_dominated_numbers(tref fm);
 
 /**
- * @brief The verdict of ltlsynt on @p fm from step 0 over infinite traces,
- * where it is the verdict on the data: the comparisons of @p fm are
- * independent propositions (abstraction_is_exact), so no data game follows.
- *
- * ltlsynt is a process of its own, and the engine waits while it runs.
- * @p meanwhile uses that time for another way to the verdict, on the calling
- * thread (spawn_options::meanwhile).
- * @tparam node Tree node type.
- * @param fm The formula, as written.
- * @param meanwhile The work beside ltlsynt. It is given a question to ask now
- * and then, whether ltlsynt has answered, and returns when it has, or true
- * when ltlsynt is not needed any more. It is not called when ltlsynt is not
- * asked.
- * @return The verdict, or nullopt when the propositions are not independent,
- * ltlsynt cannot be run or gave no verdict, or @p meanwhile made it
- * unnecessary.
- */
-template <NodeType node>
-std::optional<bool> ltlsynt_verdict_beside(tref fm,
-	const std::function<bool(const std::function<bool()>&)>& meanwhile);
-
-/**
  * @brief The realizability of @p fm by the direct fixpoint route
  * (fixpoint_route.h), or `not_taken` when the route does not answer: the
  * reduction refuses @p fm, @p fm asked from a later step than 0 reads a step

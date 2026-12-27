@@ -24,6 +24,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace idni::tau_lang;
@@ -378,6 +379,27 @@ TEST_SUITE("LTL(ABA) open points: qlt verdicts and game acceptance") {
 }
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
+
+	// Copying the input meets both implications. Give the first reduction
+	// one step so it has to continue. Even a probe would reach the stub.
+	TEST_CASE("an infinite game continues without starting ltlsynt") {
+		const definitions_scope<node_t> session;
+		option_text_guard semantics("ltl-semantics", "infinite");
+		option_text_guard route("ltl-fixpoint-route", "true");
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"}},
+			false);
+		const tref fm = spec_main("(G F (i1[t]:bv[1] = 1)) <-> "
+			"(G F (o1[t]:bv[1] = 1)).");
+		REQUIRE(fm != nullptr);
+		const size_t saved = std::exchange(ltl_route_verdict_work, 1);
+		const auto v = fixpoint_route_realizable<node_t>(fm, 0);
+		ltl_route_verdict_work = saved;
+		REQUIRE(v.has_value());
+		CHECK(v.value() == fixpoint_verdict::realizable);
+		CHECK(count_lines(stubs.file("log")) == 0);
+		CHECK(ltlsynt_available());
+		CHECK(count_lines(stubs.file("log")) == 1);
+	}
 
 	// A formula whose propositions are all inputs is realizable exactly when
 	// it is a tautology. This one has no proposition.

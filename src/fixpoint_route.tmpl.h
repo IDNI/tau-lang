@@ -1243,10 +1243,10 @@ using rest_of_game = std::function<bool(const std::function<bool()>&)>;
 // winning strategy wins @p fm too; such a one is asked for sooner when no
 // @p program is to be read off, and before those the game that remembers what
 // is asked in bits, which is played with at most the work given. With
-// @p asks_only the game is empty: there is one. @p beside is another way to the
-// winner, or a bound on the work, started when the first work does not make the
-// game (fixpoint_reduction::game); when it is the first one through, there is
-// no game.
+// @p asks_only the game is empty: there is one. If the first work does not
+// make the game, @p beside can decide a finite trace or stop a bounded
+// reduction (fixpoint_route_verdict_within). In either case it returns true
+// and there is no game.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	bool step_vertices = false,
@@ -1992,16 +1992,10 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		if (won != fixpoint_verdict::not_taken) return r.with_value(won);
 	}
 	std::optional<report> undecided;
-	// Over finite traces the system ends the trace, and most formulas are won in its
-	// first steps, while the game of one that reads an input at step 3 follows a copy
-	// of it from step 0 on. Others are lost, which the automaton of ltlsynt shows with
-	// fewer positions than the game here has. So where a short try gives no winner,
-	// two questions are asked beside the game. The first is the game of the formula on
-	// a trace of one, two or three steps: a win there is one of the formula, a loss says
-	// nothing. The second is the LTL pipeline with a bounded question. The game goes on
-	// while ltlsynt runs, and both ways have one winner. The work is counted
-	// and not timed: a clock chooses no answer.
-	const bool finite_verdict = verdict_alone && ltl_finite_routing();
+	// The system chooses the end of a finite trace. A win within the first
+	// few steps suffices, but a loss there says nothing about longer traces.
+	// The pipeline can show a loss on a smaller automaton. Its size bounds
+	// leave the tools' time open, so the game continues while they run.
 	std::optional<bool> beside_game;
 	const size_t decision_depth = ltl_decision_depth;
 	const bool finite_decision = ltl_finite_decision;
@@ -2017,7 +2011,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		return as_asked{ std::exchange(ltl_decision_depth, depth),
 			std::exchange(ltl_finite_decision, decision),
 			std::exchange(ltl_fixpoint_route_param, route) }; };
-	bool ended_asked = !finite_verdict, pipeline_asked = !finite_verdict;
+	bool ended_asked = false, pipeline_asked = false;
 	auto ended_at_once = [&]() -> bool {
 		if (std::exchange(ended_asked, true)) return false;
 		using tau = tree<node>;
@@ -2070,6 +2064,11 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		beside_game = v.value();
 		return true;
 	};
+	std::function<bool(const rest_of_game&)> finite_verdict;
+	if (verdict_alone && ltl_finite_routing())
+		finite_verdict = [&](const rest_of_game& rest) {
+			return ended_at_once() || by_pipeline(rest);
+		};
 	// A machine is read off the first codes alone: the formula regions give
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
@@ -2077,17 +2076,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		[&](const game<node>& g, size_t work) {
 			return winner_of<node>(g, work, needs_machine,
 				!needs_machine, undecided);
-		}, false, strategy != nullptr,
-		// A program comes from the game alone, so that it is the same each
-		// time it is made. An output asked for beside the verdict is told
-		// here too, not by ltlsynt, which reads fm over infinite traces.
-		finite_verdict ? [&](const rest_of_game& rest) {
-				return ended_at_once() || by_pipeline(rest); }
-			: !verdict_alone ? std::function<bool(const rest_of_game&)>{}
-			: [&](const rest_of_game& rest) {
-				beside_game = ltlsynt_verdict_beside<node>(fm, rest);
-				return beside_game.has_value();
-			});
+		}, false, strategy != nullptr, finite_verdict);
 	if (finite_verdict && !beside_game && made.has_value() && made.value()) {
 		const game<node>& whole = *made.value();
 		std::optional<report> tried;
@@ -2106,10 +2095,6 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	}
 	if (beside_game) {
 		auto _s = r.open("fixpoint_route");
-		if (!finite_verdict) {
-			r.report().count("ltlsynt_calls", (size_t) 1);
-			count_ltl_route("ltlsynt beside the direct fixpoints");
-		}
 		return r.with_value(*beside_game ? fixpoint_verdict::realizable
 			: fixpoint_verdict::unrealizable);
 	}
@@ -2415,10 +2400,8 @@ trefs games_of(tref fm, bool program) {
 	return parts.empty() ? trefs{ fm } : parts;
 }
 
-// Whether each of @p games has a game of the route, as far as the first work on
-// it shows: that for a @p program, or the smaller one for a verdict, which
-// ltlsynt can then give for a part with a large game. A verdict needs none where
-// one step or a question without time decides.
+// Check each part with the first work allowed for a @p program or a verdict.
+// A verdict needs no game where one step or a question without time decides.
 template <NodeType node>
 bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 	return std::ranges::all_of(games, [&](tref part) {

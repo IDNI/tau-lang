@@ -1391,49 +1391,6 @@ static result<T> play_with_past_testers(tref fm, result<T>& r, Ask ask,
 	return r.with_value(std::move(*exact));
 }
 
-/** @internal @copydoc ltlsynt_verdict_beside @endinternal */
-template <NodeType node>
-std::optional<bool> ltlsynt_verdict_beside(tref fm,
-	const std::function<bool(const std::function<bool()>&)>& meanwhile)
-{
-	using tau = tree<node>;
-	if (ltl_finite_decision) return std::nullopt;
-	// Every comparison is looked at before an abstraction is built: what one
-	// asks the solver about them can take minutes and gigabytes, and is
-	// lost where abstraction_is_exact then says no.
-	const trefs letters = tau::get(fm).select_top(is_data_letter<node>);
-	if (letters.empty() || !std::ranges::all_of(letters, [](tref n) {
-		return independent_atom_stream<node>(n) != nullptr; }))
-			return std::nullopt;
-	if (!ltlsynt_available()) return std::nullopt;
-	// The settings of the abstraction end here: the work beside ltlsynt has
-	// its own.
-	const auto exact = [&]() -> std::optional<ltl_aba_solution<node>> {
-		ltl_verdict_scope verdict_scope;
-		ltl_undecided_checks_scope undecided_checks;
-		const ltl_decided_formula<node> decided(fm, 0);
-		if (past_testers_predict_inputs<node>(decided.fm))
-			return std::nullopt;
-		// what fails here says nothing about the formula: the caller goes
-		// on without ltlsynt
-		auto abstraction = abstract_ltl_aba<node>(decided.fm);
-		if (!abstraction.has_value() || abstraction.value().solved)
-			return std::nullopt;
-		result<bool> checks;
-		if (!abstraction_is_exact<node>(abstraction.value().shape(), checks)
-			// a loss would then be no proof
-			|| ltl_verdict_unknown_cause()) return std::nullopt;
-		return abstraction.value().shape();
-	}();
-	if (!exact) return std::nullopt;
-	LOG_DEBUG << "The propositions are independent: ltlsynt is asked for the "
-		"verdict beside the direct fixpoint route";
-	const auto verdict = realizability(exact->skeleton, exact->input_props,
-		exact->output_props, ltlsynt_options(exact->input_props), meanwhile);
-	if (!verdict.has_value()) return std::nullopt;
-	return verdict.value();
-}
-
 // The reads of @p fm of an output at a fixed step before step 0, each as an
 // uninterpreted constant of its type, one per stream and step. A formula
 // command refuses such a read; it is in the text of a Tau constant, as in an

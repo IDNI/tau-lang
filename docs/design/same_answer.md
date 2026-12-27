@@ -80,9 +80,12 @@ chooses among methods that give one and the same answer.
 for this command. A second equal command finds the result in a memo and prints fewer of them. The
 values, the verdicts, the formulas asked for and the errors are the answer.
 
-**Tools and threads.** Threads only stop subprocesses. Where two methods run beside each
-other, the clock decides which one gives the *verdict*, and both give the same; the program
-comes from the game alone. `ltlsynt` is given the same text. A question whose model is used
+**Tools and threads.** Threads only stop subprocesses. Over infinite traces
+the [direct game](fixpoint_route.md) runs without asking `ltlsynt` for the
+same verdict. A finite game can continue while a tool runs, and a game
+can run while a child answers a closed arithmetic question. Either can
+supply the verdict. The program comes from the game alone. `ltlsynt` is
+given the same text. A question whose model is used
 gets a cvc5 solver of its own and makes its variables in the order of the formula, which is
 what the model follows: measured on 703 questions, and not proved for the inside of cvc5, as
 the numbers of its terms go on counting from one question to the next.

@@ -34,15 +34,16 @@ bool answer(result<bool> r) {
 	return r.value();
 }
 
-// The verdicts of the route, also those that ltlsynt gave first beside it.
+// The verdicts of the route, including the two shortcuts for finite traces.
 size_t routed() {
-	size_t n = 0;
-	for (const char* by : { "direct fixpoints",
-		"ltlsynt beside the direct fixpoints",
-		"a question without time" })
-		if (auto it = ltl_route_tally.find(by);
-			it != ltl_route_tally.end()) n += it->second;
-	return n;
+	auto count = [](const char* by) {
+		const auto it = ltl_route_tally.find(by);
+		return it == ltl_route_tally.end() ? 0 : it->second;
+	};
+	return count("direct fixpoints") + (ltl_finite_routing()
+		? count("a trace ended in its first steps")
+			+ count("ltlsynt beside the direct fixpoints")
+		: count("a question without time"));
 }
 
 // The four commands on @p formula. A specification is satisfiable when some

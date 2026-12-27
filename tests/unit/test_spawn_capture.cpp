@@ -129,17 +129,18 @@ TEST_SUITE("spawn_capture child processes") {
 		CHECK( s < 10 );
 	}
 
+	using tool_work = std::function<bool(const std::function<bool()>&)>;
+
 	TEST_CASE("work beside a child that is done first ends the child") {
 		const auto start = std::chrono::steady_clock::now();
-		spawn_options o;
 		size_t calls = 0;
-		o.meanwhile = [&](const std::function<bool()>& answered) {
+		const tool_work work = [&](const std::function<bool()>& answered) {
 			++calls;
 			CHECK( !answered() );
 			return true;
 		};
-		auto r = spawn_capture({ "sleep", "30" }, 0,
-			[](int c) { return c == 0; }, o);
+		const work_beside_tools_scope beside(work);
+		auto r = spawn_capture({ "sleep", "30" });
 		const double s = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - start).count();
 		CHECK( r.has_error() );
@@ -150,30 +151,28 @@ TEST_SUITE("spawn_capture child processes") {
 	// More than a pipe holds: the child waits for the reader, so the work has
 	// to stop when the child has written, not when it has ended.
 	TEST_CASE("work beside a child stops when the child answers") {
-		spawn_options o;
 		size_t asked = 0;
-		o.meanwhile = [&](const std::function<bool()>& answered) {
+		const tool_work work = [&](const std::function<bool()>& answered) {
 			while (!answered()) ++asked,
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			return false;
 		};
+		const work_beside_tools_scope beside(work);
 		auto r = spawn_capture({ "sh", "-c", "sleep 0.2; "
-			"head -c 300000 /dev/zero | tr '\\0' x" }, 30,
-			[](int c) { return c == 0; }, o);
+			"head -c 300000 /dev/zero | tr '\\0' x" }, 30);
 		REQUIRE( r.has_value() );
 		CHECK( r.value().size() == 300000 );
 		CHECK( asked > 0 );
 	}
 
 	TEST_CASE("work beside a child that ends without a word") {
-		spawn_options o;
-		o.meanwhile = [](const std::function<bool()>& answered) {
+		const tool_work work = [](const std::function<bool()>& answered) {
 			while (!answered())
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			return false;
 		};
-		auto r = spawn_capture({ "true" }, 30,
-			[](int c) { return c == 0; }, o);
+		const work_beside_tools_scope beside(work);
+		auto r = spawn_capture({ "true" }, 30);
 		REQUIRE( r.has_value() );
 		CHECK( r.value().empty() );
 	}
@@ -181,26 +180,24 @@ TEST_SUITE("spawn_capture child processes") {
 	TEST_CASE("an exception of the work beside a child ends the child") {
 		const auto start = std::chrono::steady_clock::now();
 		struct stop {};
-		spawn_options o;
-		o.meanwhile = [](const std::function<bool()>&) -> bool {
+		const tool_work work = [](const std::function<bool()>&) -> bool {
 			throw stop{}; };
-		CHECK_THROWS_AS( (void) spawn_capture({ "sleep", "30" }, 0,
-			[](int c) { return c == 0; }, o), stop );
+		const work_beside_tools_scope beside(work);
+		CHECK_THROWS_AS( (void) spawn_capture({ "sleep", "30" }), stop );
 		CHECK( std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - start).count() < 10 );
 	}
 
 	TEST_CASE("the work of a question goes on beside each tool it starts") {
 		size_t calls = 0;
-		const std::function<bool(const std::function<bool()>&)> work =
-			[&](const std::function<bool()>& answered) {
-				++calls;
-				// a tool that the work starts has none beside it
-				CHECK( spawn_capture({ "true" }).has_value() );
-				while (!answered()) std::this_thread::sleep_for(
-					std::chrono::milliseconds(1));
-				return false;
-			};
+		const tool_work work = [&](const std::function<bool()>& answered) {
+			++calls;
+			// a tool that the work starts has none beside it
+			CHECK( spawn_capture({ "true" }).has_value() );
+			while (!answered()) std::this_thread::sleep_for(
+				std::chrono::milliseconds(1));
+			return false;
+		};
 		{
 			const work_beside_tools_scope beside(work);
 			CHECK( spawn_capture({ "true" }).has_value() );
