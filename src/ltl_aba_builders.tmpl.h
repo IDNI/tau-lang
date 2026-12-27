@@ -1398,12 +1398,12 @@ std::optional<bool> ltlsynt_verdict_beside(tref fm,
 {
 	using tau = tree<node>;
 	if (ltl_finite_decision) return std::nullopt;
-	// what no exact abstraction reads (independent_atom_stream), before
-	// one is built
-	const trefs streams = tau::get(fm).select_top(
-		is_child<node, tau::io_var>);
-	if (streams.empty() || !std::ranges::all_of(streams, [](tref v) {
-		return !is_io_initial<node>(v) && get_io_var_shift<node>(v) == 0; }))
+	// Every comparison is looked at before an abstraction is built: what one
+	// asks the solver about them can take minutes and gigabytes, and is
+	// lost where abstraction_is_exact then says no.
+	const trefs letters = tau::get(fm).select_top(is_data_letter<node>);
+	if (letters.empty() || !std::ranges::all_of(letters, [](tref n) {
+		return independent_atom_stream<node>(n) != nullptr; }))
 			return std::nullopt;
 	if (!ltlsynt_available()) return std::nullopt;
 	// The settings of the abstraction end here: the work beside ltlsynt has
