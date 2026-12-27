@@ -191,7 +191,7 @@ TEST_CASE("P1: parsed inputs with binders come out as worked out and "
 	const std::vector<std::pair<const char*, const char*>> cases{
 		// a pin under one binder: `x = t` is strict, and whichever of its
 		// variables phase 1 propagates, phase 2 takes `x ← t`
-		{ "ex x (x = t && (x | a) = 0)", "a | t = 0" },
+		{ "ex x (x = t && (x | a) = 0)", "a = 0 && t = 0" },
 		// the body runs to the right end, so `∀y` sits inside `∃x`;
 		// dualised, `y` only raises the truth, `y := 1` gives `T`, and `F`
 		// negated back decides the conjunction
@@ -207,7 +207,7 @@ TEST_CASE("P1: parsed inputs with binders come out as worked out and "
 		{ "ex x (x != t && (x | a) = 0)", "a = 0 && t != 0" },
 		// a binder under a negation, so TO_NNF flips it: `∀x` over
 		// `¬(x = t) ∨ ¬(x ∪ a = 0)`, whose pin `x ≠ t` phase 2 takes
-		{ "!(ex x (x = t && (x | a) = 0))", "a | t != 0" },
+		{ "!(ex x (x = t && (x | a) = 0))", "a != 0 || t != 0" },
 		// nested binders of both kinds: the dualised `∀y` takes `y := 1`
 		// and leaves `x = 0`, which `∃x` discharges at `x := 0`
 		{ "ex x all y ((x | y | a) = 0 || (x & y) = 0)", "T" },
@@ -233,19 +233,18 @@ TEST_CASE("P2: a pin deletes its binder, and a nested one too") {
 	tref got = anti_prenexed(one);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(!holds_var(got, "x"));
-	// The witness landed in the sibling's term: `t ∪ a ≠ 0`, spelled
-	// from its BDD (§3 `FINISH_TERMS`) as the OR form `a ∪ t`.
-	CHECK(matches_tree_mod_and_or(got, tau::build_bf_neq_0(lor(a, t))));
+	// The witness landed in the sibling's term, `t ∪ a ≠ 0`, and each part
+	// of a union that is not 0 is a formula of its own.
+	auto not_0 = [](tref x) { return tau::build_bf_neq_0(x); };
+	CHECK(matches_tree_mod_and_or(got, disj(not_0(a), not_0(t))));
 	// Nested: the outer rewrite substitutes into the inner binder's body
 	// (§4), and the inner binder falls in the same pass.
 	const tref nested = ex("x", conj(eq(x, t),
 		ex("w", conj(eq(w, b), neg(eq0(lor(lor(x, w), a)))))));
 	tref r = anti_prenexed(nested);
 	CHECK(!holds(r, tau::wff_ex));
-	// Spelled from its BDD (§3 `FINISH_TERMS`): `a`, `b`, `t` in the global
-	// order, each node with cofactor 1 on top, so the OR form gives the
-	// flat disjunction `a ∪ (b ∪ t)`.
-	CHECK(same(r, tau::build_bf_neq_0(lor(a, lor(b, t)))));
+	CHECK(matches_tree_mod_and_or(r,
+		disj(not_0(a), disj(not_0(b), not_0(t)))));
 }
 
 TEST_CASE("P3: no witness fires on the spec's counterexamples") {

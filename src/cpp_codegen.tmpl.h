@@ -465,7 +465,9 @@ struct table_layout {
 	std::map<std::string, table_prop> props;
 	std::vector<std::pair<size_t, bool>> slots;
 	std::vector<std::pair<std::string, tref>> inputs, witnesses;
-	std::vector<std::string> flags, templates;
+	// for each flag, the stream it is written to, and the stream whose
+	// value its slot is ("" for the truth of another atom)
+	std::vector<std::string> flags, flag_streams, templates;
 
 	explicit table_layout(const hoa_automaton& a) : aut(a) {
 		for (size_t i = 0; i < a.aps.size(); ++i)
@@ -508,6 +510,16 @@ struct table_layout {
 					for (auto [index, flip] : slots)
 						edge.guard.push_back(static_cast<std::int8_t>(
 							flip ? -bits[index] : bits[index]));
+					// Two flags of one stream hold its one value. A cube that
+					// decides one of them can leave the other free.
+					std::int8_t* flag = edge.guard.data()
+						+ (edge.guard.size() - flag_streams.size());
+					std::map<std::string_view, std::int8_t> decided;
+					for (size_t k = 0; k < flag_streams.size(); ++k)
+						if (flag[k]) decided[flag_streams[k]] = flag[k];
+					for (size_t k = 0; k < flag_streams.size(); ++k)
+						if (!flag[k] && !flag_streams[k].empty())
+							flag[k] = decided[flag_streams[k]];
 					if constexpr (with_values) {
 						TAU_TRY_VOID(values(s, edge, outputs));
 					}
@@ -744,6 +756,7 @@ result<void> prepare_table(const ltl_aba_solution<node>& sol,
 		// Only a comparison of one variable with zero flips its slot.
 		table.slot(name, p.negated.value_or(false));
 		table.flags.push_back(p.name);
+		table.flag_streams.push_back(p.negated ? p.name : "");
 		if (program) program->outputs.push_back({name, sanitize(name)});
 	}
 	if (program) {

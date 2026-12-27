@@ -181,6 +181,35 @@ TEST_SUITE("data game: what the moves leave to one output") {
 TEST_SUITE("data game: the codes built again") {
 
 #ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("an independent part decides a closed edge label in either order") {
+		const set_for_now seconds(bv_solve_timeout, 1);
+		const std::string product = "(ex a:bv[128], b:bv[128] (a * b = "
+			"{170141183460469231731687303715884105727}:bv[128] && "
+			"(a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0))";
+		// x = 1 refutes the conjunction. Choosing y = x witnesses
+		// the disjunction. Both proofs fit on the bits of two words.
+		for (bool all : { true, false }) for (bool first : { true, false }) {
+			CAPTURE(all);
+			CAPTURE(first);
+			const std::string easy = all
+				? "(all x:bv[1] ex y:bv[1] (y = x && y = 0))"
+				: "(all x:bv[1] ex y:bv[1] y = x)";
+			const tref f = spec_main((first ? product : easy)
+				+ (all ? " && " : " || ") + (first ? easy : product) + ".");
+			REQUIRE(f);
+			limits_scope command;
+			time_budget_handled budget;
+			data_arena<node_t> arena;
+			code_window window;
+			code_regions<node_t> codes(arena, window, 0, 0, true);
+			const auto before = cvc5_solvers_created.load();
+			const auto value = codes.eval(f);
+			CHECK_FALSE(budget.ran_out());
+			CHECK(value == (all ? data_bdd::F : data_bdd::T));
+			CHECK(cvc5_solvers_created.load() == before);
+		}
+	}
+
 	// o1 is read with i1, so its 32-bit values take no class code: the
 	// first window declines, as they are wider than 16 bits. For a program
 	// the codes are built again at once and decide the game on the bits

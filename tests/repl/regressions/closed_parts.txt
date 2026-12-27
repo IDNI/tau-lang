@@ -200,13 +200,9 @@ the_negated_chain
 	right T
 	> valid !(all x:bv[16] ex y:bv[16] all z:bv[16] ex w:bv[16] ((x < y && y < z) || (z < w && w < x)))
 
-# The hard part is adapted from test_repl-quantifier_under_temporal.cmake,
-# one_part_is_enough_beside_an_undecided_one. No answer from it is needed.
-# The flag explicitly exercises a user's per-question budget on the builder.
-# The expected answers do not assume any particular question times out.
-# With x = 1 there is no y equal to x and to 0, in either order.
+# With x = 1 there is no y equal to x and to 0. This refutes the
+# conjunction in either order, whatever the product says.
 a_refutation_after_a_hard_part
-	open
 	right F
 	flags --bv-solve-timeout 1
 	> sat (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0)) && (all x:bv[1] ex y:bv[1] (y = x && y = 0))
@@ -216,9 +212,13 @@ a_refutation_before_a_hard_part
 	flags --bv-solve-timeout 1
 	> sat (all x:bv[1] ex y:bv[1] (y = x && y = 0)) && (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0))
 
-# Dually the right disjunct holds by y = x, whatever the product says.
+# Dually y = x witnesses the disjunction in either order.
+a_witness_before_a_hard_part
+	right T
+	flags --bv-solve-timeout 1
+	> sat (all x:bv[1] ex y:bv[1] y = x) || (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0))
+
 a_witness_after_a_hard_part
-	open
 	right T
 	flags --bv-solve-timeout 1
 	> sat (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0)) || (all x:bv[1] ex y:bv[1] y = x)

@@ -947,21 +947,26 @@ TEST_CASE("a constant of 200000 variables prints without recursion") {
 	CHECK(std::count(s.begin(), s.end(), '(') >= n);
 }
 
-// (a1 ^ b1) & ... & (an ^ bn) has three nodes for each pair but the last, and
-// its text writes the rest out twice at each of them: 2^(n-1) times in all.
+// c = (c1a ^ c1b) & ... has two products for each pair and two sums, so c | d
+// with 6 and 12 pairs is 2^6 + 2^12 products and 12 * 24 sums, both above
+// bdd_print_dnf_clauses. Its text in Shannon form writes d out wherever a pair
+// of c fails.
 TEST_CASE("a constant prints whole however long its text is") {
-	const int n = 19;
-	sbf_ba f = sone();
-	for (int k = 1; k <= n; ++k) {
-		const sbf_ba a = snamed(("pa" + std::to_string(k)).c_str());
-		f = f & (a ^ snamed(("pb" + std::to_string(k)).c_str()));
-	}
+	auto pairs = [](const std::string& prefix, int n) {
+		sbf_ba f = sone();
+		for (int k = 1; k <= n; ++k) {
+			const std::string name = prefix + std::to_string(10 + k);
+			const sbf_ba a = snamed((name + "a").c_str());
+			f = f & (a ^ snamed((name + "b").c_str()));
+		}
+		return f;
+	};
+	const sbf_ba c = pairs("pc", 6), f = c | pairs("pd", 12);
 	std::ostringstream os;
 	os << f;
 	const std::string s = os.str();
 	CHECK(s.find("...") == std::string::npos);
-	CHECK(std::count(s.begin(), s.end(), '^') == 1 << (n - 1));
-	CHECK(std::count(s.begin(), s.end(), '|') == (1 << (n - 1)) - 1);
+	CHECK(s.size() > size_t{ 1 } << 16);
 	CHECK(std::count(s.begin(), s.end(), '(')
 		== std::count(s.begin(), s.end(), ')'));
 }
