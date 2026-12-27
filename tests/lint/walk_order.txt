@@ -68,8 +68,6 @@ HASH	1	src/ltl_aba_data_game.tmpl.h	vs.insert(vs.end(), read.begin(), read.end()
 HASH	1	src/ltl_aba_data_game.tmpl.h	for (uint32_t v : read) if (!codes(v)) {	an ordered set of numbers
 COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_early_stops = 0;	for tests and reports only
 COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;	for tests and reports only
-COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_decision_depth = 0;	a depth: back to its value when the scope ends
-COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t program_set_decision_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_depth = 0;	a depth: back to its value when the scope ends
 COUNTER	1	src/ltl_aba_synthesis.tmpl.h	inline thread_local size_t ltl_strategy_export_depth = 0;	a depth: back to its value when the scope ends

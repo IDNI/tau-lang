@@ -15,6 +15,7 @@
 
 #include "logging.h"
 #include "read_env.h"
+#include "scoped_value.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -310,11 +311,7 @@ inline size_t data_game_mealy_edges = size_t{1} << 16;
 /// While it lives, a strategy that is no program's gets no Mealy view, and where
 /// every step is played for itself no table of its moves is made.
 struct no_mealy_view {
-	size_t saved = data_game_mealy_states;
-	no_mealy_view() { data_game_mealy_states = 0; }
-	~no_mealy_view() { data_game_mealy_states = saved; }
-	no_mealy_view(const no_mealy_view&) = delete;
-	no_mealy_view& operator=(const no_mealy_view&) = delete;
+	const scoped_value<size_t> on{ data_game_mealy_states, 0 };
 };
 
 /**
@@ -386,16 +383,9 @@ inline thread_local bool ltl_witness_into_report = false;
 inline thread_local bool ltl_witness_suppressed = false;
 
 /// Sets ltl_witness_suppressed for its lifetime when @p on.
-struct ltl_witness_suppressed_scope {
-	bool outer = ltl_witness_suppressed;
-	explicit ltl_witness_suppressed_scope(bool on) {
-		ltl_witness_suppressed = outer || on;
-	}
-	~ltl_witness_suppressed_scope() { ltl_witness_suppressed = outer; }
-	ltl_witness_suppressed_scope(const ltl_witness_suppressed_scope&)
-		= delete;
-	ltl_witness_suppressed_scope& operator=(
-		const ltl_witness_suppressed_scope&) = delete;
+struct ltl_witness_suppressed_scope : scoped_value<bool> {
+	explicit ltl_witness_suppressed_scope(bool on) : scoped_value(
+		ltl_witness_suppressed, ltl_witness_suppressed || on) {}
 };
 
 /// `ltl-export-strategy`: `hoa` or `dot` prints the winning strategy to
@@ -416,9 +406,8 @@ inline thread_local bool ltl_decision_output_on = true;
 /// strategy or counter-strategy of it is shown, since those shown are the
 /// decision's own.
 struct inner_question_scope {
-	const bool outer = std::exchange(ltl_decision_output_on, false);
+	const scoped_value<bool> silent{ ltl_decision_output_on, false };
 	const ltl_witness_suppressed_scope no_witness{ true };
-	~inner_question_scope() { ltl_decision_output_on = outer; }
 };
 
 /// Whether a machine of a strategy makes choices of its own where several moves win:
@@ -426,11 +415,7 @@ struct inner_question_scope {
 /// program plays what `run` plays.
 inline thread_local bool machine_chooses = false;
 struct machine_chooses_scope {
-	const bool outer = machine_chooses;
-	machine_chooses_scope() { machine_chooses = true; }
-	~machine_chooses_scope() { machine_chooses = outer; }
-	machine_chooses_scope(const machine_chooses_scope&) = delete;
-	machine_chooses_scope& operator=(const machine_chooses_scope&) = delete;
+	const scoped_value<bool> on{ machine_chooses, true };
 };
 
 /// Whether the winning strategy is asked for beside the verdict
@@ -680,17 +665,8 @@ inline bool ltl_finite_routing() {
 /// The extent of one LTL decision: it reads finite traces when
 /// ltl_finite_routing() holds at its start.
 struct ltl_semantics_scope {
-	bool saved = ltl_finite_decision;
-	ltl_semantics_scope() {
-		ltl_finite_decision = ltl_finite_routing();
-		++ltl_decision_depth;
-	}
-	~ltl_semantics_scope() {
-		--ltl_decision_depth;
-		ltl_finite_decision = saved;
-	}
-	ltl_semantics_scope(const ltl_semantics_scope&) = delete;
-	ltl_semantics_scope& operator=(const ltl_semantics_scope&) = delete;
+	const scoped_value<bool> finite{ ltl_finite_decision, ltl_finite_routing() };
+	const scoped_value<size_t> depth{ ltl_decision_depth, ltl_decision_depth + 1 };
 };
 
 /// True when a formula rewritten now is read over finite traces: inside a
@@ -710,12 +686,7 @@ inline thread_local bool reads_as_written = false;
 
 /// The extent of reads_as_written.
 struct reads_as_written_scope {
-	bool saved = reads_as_written;
-	reads_as_written_scope() { reads_as_written = true; }
-	~reads_as_written_scope() { reads_as_written = saved; }
-	reads_as_written_scope(const reads_as_written_scope&) = delete;
-	reads_as_written_scope& operator=(const reads_as_written_scope&)
-		= delete;
+	const scoped_value<bool> on{ reads_as_written, true };
 };
 
 /// True while a formula is read without its types: no operator in it is written
@@ -725,11 +696,7 @@ inline thread_local bool reads_untyped = false;
 /// The extent of reads_untyped, where reads_as_written holds too.
 struct reads_untyped_scope {
 	reads_as_written_scope written;
-	bool saved = reads_untyped;
-	reads_untyped_scope() { reads_untyped = true; }
-	~reads_untyped_scope() { reads_untyped = saved; }
-	reads_untyped_scope(const reads_untyped_scope&) = delete;
-	reads_untyped_scope& operator=(const reads_untyped_scope&) = delete;
+	const scoped_value<bool> on{ reads_untyped, true };
 };
 
 /// The extent in which a constant of type tau is decided, normalized, split or
@@ -739,18 +706,9 @@ struct reads_untyped_scope {
 /// infinite ones (ltl_finite_routing). Read by the place, `X = 0` held at the
 /// command while a decision found a stream equal to X and not 0.
 struct tau_constant_traces_scope {
-	size_t depth = std::exchange(ltl_decision_depth, 0);
-	bool finite = std::exchange(ltl_finite_decision, false);
-	bool written = std::exchange(reads_as_written, false);
-	tau_constant_traces_scope() {}
-	~tau_constant_traces_scope() {
-		reads_as_written = written;
-		ltl_decision_depth = depth;
-		ltl_finite_decision = finite;
-	}
-	tau_constant_traces_scope(const tau_constant_traces_scope&) = delete;
-	tau_constant_traces_scope& operator=(
-		const tau_constant_traces_scope&) = delete;
+	const scoped_value<size_t> depth{ ltl_decision_depth, 0 };
+	const scoped_value<bool> finite{ ltl_finite_decision, false };
+	const scoped_value<bool> written{ reads_as_written, false };
 };
 
 /// The decisions of compiled sets of programs running on this thread, each one
@@ -760,11 +718,8 @@ inline thread_local size_t program_set_decision_depth = 0;
 /// The extent of the decision of a set of programs (program_set.h), whose
 /// formulas are compiled from its operands and are no text of the user.
 struct program_set_decision_scope {
-	program_set_decision_scope() { ++program_set_decision_depth; }
-	~program_set_decision_scope() { --program_set_decision_depth; }
-	program_set_decision_scope(const program_set_decision_scope&) = delete;
-	program_set_decision_scope& operator=(const program_set_decision_scope&)
-		= delete;
+	const scoped_value<size_t> depth{ program_set_decision_depth,
+		program_set_decision_depth + 1 };
 };
 
 /// True while the forward references of a parsed command line are shifted
@@ -780,13 +735,7 @@ inline thread_local bool defer_past_forward_shift = false;
 
 /// The extent of a shift that sets defer_past_forward_shift.
 struct defer_past_forward_shift_scope {
-	bool saved = defer_past_forward_shift;
-	defer_past_forward_shift_scope() { defer_past_forward_shift = true; }
-	~defer_past_forward_shift_scope() { defer_past_forward_shift = saved; }
-	defer_past_forward_shift_scope(
-		const defer_past_forward_shift_scope&) = delete;
-	defer_past_forward_shift_scope& operator=(
-		const defer_past_forward_shift_scope&) = delete;
+	const scoped_value<bool> on{ defer_past_forward_shift, true };
 };
 
 /// True while the formula of a constant of type tau is parsed (parse_tau,
@@ -846,32 +795,18 @@ inline thread_local std::map<std::string, std::string>
 	tau_body_definition_names;
 
 /// The extent in which @p t is the typing in force.
-struct tau_stream_typing_scope {
-	tau_stream_typing* const saved;
+struct tau_stream_typing_scope : scoped_value<tau_stream_typing*> {
 	explicit tau_stream_typing_scope(tau_stream_typing* t)
-		: saved(std::exchange(tau_stream_typing_in_force, t)) {}
-	~tau_stream_typing_scope() { tau_stream_typing_in_force = saved; }
-	tau_stream_typing_scope(const tau_stream_typing_scope&) = delete;
-	tau_stream_typing_scope& operator=(const tau_stream_typing_scope&)
-		= delete;
+		: scoped_value(tau_stream_typing_in_force, t) {}
 };
 
 /// The extent of a parse that sets tau_constant_shift: on for a constant,
 /// off for a stream value, which is decided from step 0 as it is even when
 /// it is parsed inside a constant's parse.
 struct tau_constant_shift_scope {
-	bool saved = tau_constant_shift, saved_value = tau_value_shift;
-	explicit tau_constant_shift_scope(bool on) {
-		tau_constant_shift = on;
-		tau_value_shift = !on;
-	}
-	~tau_constant_shift_scope() {
-		tau_constant_shift = saved;
-		tau_value_shift = saved_value;
-	}
-	tau_constant_shift_scope(const tau_constant_shift_scope&) = delete;
-	tau_constant_shift_scope& operator=(
-		const tau_constant_shift_scope&) = delete;
+	const scoped_value<bool> constant, value;
+	explicit tau_constant_shift_scope(bool on) : constant(tau_constant_shift, on),
+		value(tau_value_shift, !on) {}
 };
 
 /// True while a REPL command that gives its formula back or stores it reads the
@@ -885,17 +820,7 @@ inline thread_local bool quantified_values_as_written = false;
 
 /// The extent that sets quantified_values_as_written.
 struct quantified_values_as_written_scope {
-	bool saved = quantified_values_as_written;
-	quantified_values_as_written_scope() {
-		quantified_values_as_written = true;
-	}
-	~quantified_values_as_written_scope() {
-		quantified_values_as_written = saved;
-	}
-	quantified_values_as_written_scope(
-		const quantified_values_as_written_scope&) = delete;
-	quantified_values_as_written_scope& operator=(
-		const quantified_values_as_written_scope&) = delete;
+	const scoped_value<bool> on{ quantified_values_as_written, true };
 };
 
 /// Whether the formula read now keeps its quantifiers so. A constant of type tau
@@ -935,23 +860,13 @@ inline thread_local size_t early_steps_written = 0;
 /// The extent of a text that is read while another one is started: it is neither
 /// started nor left to a later command.
 struct text_of_its_own_scope {
-	const bool zero = std::exchange(start_reads_at_zero_on, false);
-	const bool defer = std::exchange(defer_past_forward_shift, false);
-	text_of_its_own_scope() = default;
-	~text_of_its_own_scope() {
-		start_reads_at_zero_on = zero, defer_past_forward_shift = defer; }
-	text_of_its_own_scope(const text_of_its_own_scope&) = delete;
-	text_of_its_own_scope& operator=(const text_of_its_own_scope&) = delete;
+	const scoped_value<bool> zero{ start_reads_at_zero_on, false };
+	const scoped_value<bool> defer{ defer_past_forward_shift, false };
 };
 
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {
-	bool saved = start_reads_at_zero_on;
-	start_reads_at_zero_scope() { start_reads_at_zero_on = true; }
-	~start_reads_at_zero_scope() { start_reads_at_zero_on = saved; }
-	start_reads_at_zero_scope(const start_reads_at_zero_scope&) = delete;
-	start_reads_at_zero_scope& operator=(
-		const start_reads_at_zero_scope&) = delete;
+	const scoped_value<bool> on{ start_reads_at_zero_on, true };
 };
 
 /// A comparison that reads before step 0 at a fixed step where the start at
@@ -1081,13 +996,9 @@ inline void count_ltl_route(const char* route) { ++ltl_route_tally[route]; }
 /// (own_question_scope).
 inline thread_local size_t undecided_parts_below
 	= std::numeric_limits<size_t>::max();
-struct undecided_parts_scope {
-	const size_t outer = undecided_parts_below;
-	explicit undecided_parts_scope(size_t parts) {
-		undecided_parts_below = parts; }
-	~undecided_parts_scope() { undecided_parts_below = outer; }
-	undecided_parts_scope(const undecided_parts_scope&) = delete;
-	undecided_parts_scope& operator=(const undecided_parts_scope&) = delete;
+struct undecided_parts_scope : scoped_value<size_t> {
+	explicit undecided_parts_scope(size_t parts)
+		: scoped_value(undecided_parts_below, parts) {}
 };
 
 /**
@@ -1118,14 +1029,9 @@ inline thread_local bool ltl_revision_planned = false;
 inline thread_local bool ltl_compositional_part = false;
 
 /// Sets ltl_compositional_part while it lives, when @p part holds.
-struct ltl_part_scope {
-	const bool saved = ltl_compositional_part;
-	explicit ltl_part_scope(bool part = true) {
-		if (part) ltl_compositional_part = true;
-	}
-	~ltl_part_scope() { ltl_compositional_part = saved; }
-	ltl_part_scope(const ltl_part_scope&) = delete;
-	ltl_part_scope& operator=(const ltl_part_scope&) = delete;
+struct ltl_part_scope : scoped_value<bool> {
+	explicit ltl_part_scope(bool part = true) : scoped_value(
+		ltl_compositional_part, ltl_compositional_part || part) {}
 };
 
 /// Where a formula reads more than this many stream positions and splits, a
