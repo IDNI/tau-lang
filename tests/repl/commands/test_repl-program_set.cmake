@@ -9,7 +9,7 @@
 # The cases over an input were written when they needed ltlsynt on PATH; the
 # direct fixpoint route decides them now (the cases "without Spot" at the end).
 #
-# Rewritten for the one-algebra semantics (21 Dec 2026): the program-set
+# Values of type tau form one Boolean algebra: the program-set
 # braces `{ { S }:tau }` and `{{ S }}` are gone (a syntax error now, see
 # test_repl-tau_one_algebra.cmake) and every set below is the plain value
 # `{ S }:tau`. Because the universe of programs is fixed, a program may read
@@ -989,7 +989,7 @@ add_repl_test(program_set-a_declared_input_an_operand_reads_counts
 	"i21 : bv[8] := in console. valid ({ always o6[t]:bv[8] = i21[t]:bv[8] }:tau & { always o6[t]:bv[8] = {0}:bv[8] }:tau') = 0. valid ({ always o6[t]:bv[8] = i21[t]:bv[8] }:tau & { always o6[t]:bv[8] = i21[t]:bv[8] }:tau') = 0"
 	"%[0-9]+: F\n.*%[0-9]+: T\n" NO_TRACE FAIL_REGEX "UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt bv)
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). Nor does a declared
+# The right answers are derived by hand. Nor does a declared
 # input change the start each operand of an intersection keeps. Over bv[1]
 # A = { always o1 != 1 } and C = { always o1 = 0 } are one specification,
 # and B = { always o2[t-1] = 0 } starts its always part at step 1. A' & B

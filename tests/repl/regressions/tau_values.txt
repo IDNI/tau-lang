@@ -973,7 +973,7 @@ a_value_of_type_tau_compared_with_0_is_a_formula
 	> realizable { always o1[t]:bv[1] = 1 }:tau != 0
 	> realizable { always o1[t]:bv[1] = 1 }:tau & { always o2[t]:bv[1] = 0 }:tau != 0
 
-# Ours: what is written with ||| and - between specifications stays a specification.
+# What is written with ||| and - between specifications is a specification and no value.
 a_union_written_between_specifications_is_a_formula
 	right text %[0-9]+: T.*%[0-9]+: T
 	> realizable (always o1[t]:bv[1] = 1) ||| (always o1[t]:bv[1] = 0)

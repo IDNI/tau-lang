@@ -136,7 +136,7 @@ inline constexpr size_t bv_quick_units = size_t{1} << 16;
 
 /// Counted turns on a closed quantified question, first as written and
 /// with its instantiation hint, then on its negation. The final ordinary
-/// check has no resource limit of ours.
+/// check has no resource limit but the user's.
 inline constexpr size_t bv_question_units = 4 * bv_quick_units;
 inline constexpr size_t bv_negation_units = 10 * bv_question_units;
 

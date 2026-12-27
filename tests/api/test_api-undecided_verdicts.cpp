@@ -150,7 +150,7 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		CHECK(!t.has_value());
 		CHECK(report_has_code(t.report(), code::invalid_argument));
 		// `x & y` takes the default type tau; a closed term of type tau
-		// is decided as its set of programs (21 Dec 2026), but this one
+		// is decided as its set of programs, but this one
 		// has free variables and is refused as no formula
 		CHECK(report_str(t).find("Invalid formula") != std::string::npos);
 	}

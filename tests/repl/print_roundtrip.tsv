@@ -38,7 +38,7 @@ ok	b		((bv[4]) i[0]:bv[2])'
 ok	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
 # a binder printed without its type quantifies over tau
 ok	w		all x:bv[1] (x = 0 || x = 1)
-# braces around a term are a syntax error (21 Dec 2026): the term itself
+# braces around a term are a syntax error: the term itself
 ok	b		{ all x:bv[1] (x = 0 || x = 1) }:tau'
 ok	w		ex x:bv[1] (x != 0 && x != 1)
 # a printed binder name that captures a free variable or another binder

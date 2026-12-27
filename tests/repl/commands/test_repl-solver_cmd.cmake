@@ -771,7 +771,7 @@ add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 # that split or its complement. These cases change when the splitter's
 # construction or that naming rule changes, not otherwise.
 #
-# One Boolean algebra for tau (21 Dec 2026): the split of a value E is the
+# Values of type tau form one Boolean algebra: the split of a value E is the
 # term E & { always o__split<n>[t]:tau = 0 }:tau (for E = 1, that constant),
 # and a value prints as its term, kept as written. The witness is that split
 # or its complement, `{ always o__split1[t]:tau = 0 }:tau'`; the old print,
