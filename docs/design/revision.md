@@ -392,15 +392,14 @@ An update written at step s holds from step s+1, which is its own step 0.
   value counts as neither.
   In a choice, `(A) || (B)` or `{ A }:tau | { B }:tau`, the side that has no program from step 0
   would be dropped, and the update would lose what only that side can do. So each side is asked.
-  The game starts such an update from the values played, too, unless the running specification
-  has obligations nested in other statements (`goal_reads_before_step_zero`).
+  Each candidate's game starts with the values the run has kept. For instance, if
+  the last input was 1, `F (i1[t-1] = 1)` holds on the first step of the update even
+  when the environment plays only zeros from then on.
   Once a step has met the goal it is met for good, also when that step read one before the update:
   otherwise it would stay open for ever, and every later update would be refused because of it.
-  A union or a complement brings constants, and their values are chosen for the game from the
-  step of the update, before the values played are looked at. So its goals that look back are
-  written out there first: `o1[2] != 1 || F (o1[t] != o1[t-1])` (`first_steps_written_out`).
-  Trying the values one by one would need the same games, once for each, and could not try all
-  values of an input a complement predicts.
+  The game uses the same values when choosing the constants of a union or a
+  complement. Only an input the run did not read needs the separate treatment
+  of the first steps described above (`first_steps_written_out`).
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
@@ -419,9 +418,8 @@ from the first step of the update, however far back it reads. The choice
 falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. Where every operand is a rule, the rule of
 the revision makes it, as above. The choice is made from the game of
-the revision, before the values already played are put in, so it can fall on an operand
-that these rule out: the same candidate is then asked with the operands left, and only
-when none is left is it refuted. (The clauses of an `||` are tried in
+the revision with the values already played. A loss for one choice of bits leaves
+the others to try for the same candidate. (The clauses of an `||` are tried in
 the order written.) After that the running specification is a disjunction, one part of
 which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
@@ -535,9 +533,9 @@ leaves the revision number alone.
   forgets the others, so an update cannot fall back to them. The same becomes of a list of
   alternatives with goals, or with an uninterpreted constant, that is handed to the game:
   no one statement is written for it.
-- A decision that starts at a later step and goes to `ltlsynt` reads steps already
-  played as open. It may then keep less of the old specification than it could, but
-  never breaks the update: see [temporal_decisions.md](temporal_decisions.md).
+- Clause-by-clause revision can still ask a decision from a later step on the
+  original clock. The game of a candidate instead counts from the update and
+  receives the history of the run. See [temporal_decisions.md](temporal_decisions.md).
 
 ## Open: revision with goals
 

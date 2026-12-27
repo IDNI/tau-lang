@@ -122,6 +122,81 @@ realizable_after_played_values_that_leave_a_way
 	right T
 	> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
 
+# A played input is fixed. The environment can keep every later input at a
+# value that misses the goal. The first of those later steps has t = 0.
+goal_met_by_the_input_played_last
+	right T
+	> realizable F (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+goal_not_met_by_the_input_played_last
+	right F
+	> realizable F (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 0
+
+goal_met_by_an_input_played_two_steps_back
+	right T
+	> realizable F (i1[t-2]:bv[1] = 1) after i1[0]:bv[1] = 1 && i1[1]:bv[1] = 0
+
+goal_met_by_the_older_of_two_inputs_at_the_second_step
+	right T
+	> realizable F ([t > 0] && i1[t-2]:bv[1] = 1) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 1
+
+goal_that_reads_two_steps_back_and_finds_no_input
+	right F
+	> realizable F (i1[t-2]:bv[1] = 1) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 0
+
+goal_met_by_a_played_input_of_sbf
+	right T
+	> realizable F (i1[t-1]:sbf = {a}:sbf) after i1[0]:sbf = {a}:sbf
+
+goal_not_met_by_a_played_input_of_sbf
+	right F
+	> realizable F (i1[t-1]:sbf = {a}:sbf) after i1[0]:sbf = {b}:sbf
+
+goal_met_by_a_played_input_of_qlt
+	right T
+	> realizable F (i1[t-1]:qlt > {1/2}:qlt) after i1[0]:qlt = {3/4}:qlt
+
+goal_not_met_by_a_played_input_of_qlt
+	right F
+	> realizable F (i1[t-1]:qlt > {1/2}:qlt) after i1[0]:qlt = {1/4}:qlt
+
+goal_met_by_a_played_input_of_tau
+	right T
+	> realizable F (i1[t-1]:tau = {G o7[t]:sbf = 0}:tau) after i1[0]:tau = {G o7[t]:sbf = 0}:tau
+
+until_that_ends_with_a_played_input
+	right T
+	> realizable (o1[t]:bv[1] = 1) U (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+goal_beside_a_rule_that_a_played_input_meets
+	right T
+	> realizable (G (o1[t]:bv[1] = i1[t]:bv[1])) && (F (i1[t-1]:bv[1] = 1)) after i1[0]:bv[1] = 1
+
+goal_beside_a_rule_that_no_played_input_meets
+	right F
+	> realizable (G (o1[t]:bv[1] = i1[t]:bv[1])) && (F (i1[t-1]:bv[1] = 1)) after i1[0]:bv[1] = 0
+
+# A goal that comes again and again asks later inputs too.
+recurring_goal_that_a_played_input_meets_once
+	right F
+	> realizable G F (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+# A single choice of c has to match the recorded input at the first step.
+choice_of_a_constant_for_an_input_played_before_the_goal
+	right T
+	> realizable F ([t = 0] && i1[t-1]:bv[1] = <:c>:bv[1]) after i1[0]:bv[1] = 1
+
+# The 0 at step 0 witnesses once, and the 1 at step 1 is the last input.
+goal_that_reads_a_played_input_and_an_earlier_one_through_once
+	right T
+	> realizable F ([t = 0] && i1[t-1]:bv[1] = 1 && O (i1[t]:bv[1] = 0)) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 1
+
+# The next step is 33. Every value given after `after` counts, and the
+# guard makes step 0 the only input read.
+goal_that_reads_a_given_input_more_than_32_steps_back
+	right T
+	> realizable F ([t = 0] && i1[t-33]:bv[1] = 1) after i1[0]:bv[1] = 1 && i1[32]:bv[1] = 0
+
 time_constraint_up_to_step_200
 	right T
 	> sat G ([t <= 200] -> o1[t]:bv[8] = 1)

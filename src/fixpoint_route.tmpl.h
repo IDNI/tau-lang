@@ -1275,7 +1275,10 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	if (!ready.fm) return left(why);
 	fm = ready.fm;
 	const size_t type = ready.type;
+	// A revision counts from zero too. Its earlier inputs cannot be
+	// replaced by the worst inputs for the program.
 	const bool from_start = won && start_time == 0
+		&& !data_game_start_scope<node>::given()
 		&& !has_program_set_stream<node>(fm);
 	const auto played = from_start && !program
 		? values_played<node>(fm, true, finite, r)

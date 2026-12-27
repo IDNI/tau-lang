@@ -4457,8 +4457,8 @@ static tref bind_steps_from(tref fm, const int_t from);
 // all that is asked; the others are not asked at that step, and @p left_out holds
 // them. In a choice between statements each side is written out by itself. With
 // @p goals so is a goal: `F (o1[t] != o1[t-1])` from step 2 on, after
-// o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`, whose first step the game would
-// not count. Where an always statement nests a temporal operator, a first step counts at
+// o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`. Where an always
+// statement nests a temporal operator, a first step counts at
 // later ones too, so each comparison is written out in its place: `O (i2[t-1] = 1)` as
 // `O ([t = 2] || i2[t-1] = 1 && [t >= 3])`. nullptr when nothing looks back, a goal does
 // without @p goals or nests a temporal operator, the value of an output is missing, or a
@@ -9132,6 +9132,13 @@ result<typename interpreter<node>::update_plan>
 		if (!prior) return std::nullopt;
 		return g.start_from(*prior);
 	};
+	// Each candidate has its own clock and may read a different window.
+	auto from_here = [&](tref fm, auto&& play) {
+		if (!time_point) return play();
+		const data_game_start_scope<node> start(
+			[&](const auto& g) { return prior_of(g, fm); });
+		return play();
+	};
 	// Whether a candidate keeping running goals is won as the loop below
 	// decides the candidate it plays: its data game is won, from the values
 	// already played when the run has every value it reads. So a goal the
@@ -9150,8 +9157,9 @@ result<typename interpreter<node>::update_plan>
 		if (!constants_of<node>(rebased).empty()) return false;
 		std::shared_ptr<data_game_strategy<node>> won;
 		bool unrealizable = false;
-		const auto game = ltl_to_safety_formula_full<node>(rebased, &won, true,
-			&unrealizable);
+		const auto game = from_here(rebased, [&] {
+			return ltl_to_safety_formula_full<node>(rebased, &won, true,
+				&unrealizable); });
 		if (!game.has_value() || !won || unrealizable) return false;
 		if (time_point == 0) return true;
 		const auto started = start_game(*won, rebased);
@@ -9323,8 +9331,6 @@ result<typename interpreter<node>::update_plan>
 	const tref update_asked = played(shifted_update);
 	// the candidates first_steps_written_out gave
 	std::unordered_set<tref> written_out;
-	// the candidates such a form comes right after
-	std::unordered_set<tref> written_next;
 	// what each of them does not ask at a first step
 	std::unordered_map<tref, trefs> not_asked;
 	// per candidate that looks back, its form that leaves out what reads an input
@@ -9350,33 +9356,23 @@ result<typename interpreter<node>::update_plan>
 				+ static_cast<std::ptrdiff_t>(ci + 1), more.begin(), more.end());
 			continue;
 		}
-		// A candidate that looks back is asked again with its first steps
-		// written out at the values played, right after it, so only when it
-		// was refused: the game from the values already played is called
-		// lost where some other history loses it. Where the run has no value
-		// of an input it reads, that comes first: the candidate itself would
-		// restart, and ask nothing at its first steps. What reads such an
-		// input is asked for every value of it, then not at all.
+		// Only an input the run did not read needs the first steps
+		// written out, first for every value and then without the read.
 		if (time_point > 0 && !written_out.contains(candidates[ci].fm)) {
 			const tref looks_back = candidates[ci].fm;
 			bool unknown = false, cannot_hold = false;
 			auto write_out = [&](bool for_every_value) {
 				trefs left_out;
 				const tref asked = played(looks_back);
-				// The values of the constants a candidate brings are
-				// chosen for its game from this step, whatever was played
-				// before: there a goal a step played before meets is
-				// written out.
 				tref written = first_steps_written_out<node>(
 					asked, update_asked, (int_t)time_point,
 					played, for_every_value,
 					!constants_of<node>(asked).empty(), unknown,
 					left_out, cannot_hold);
-				if (written && unknown && !for_every_value)
-					asks_less.emplace(looks_back, written);
-				if (!written || !seen.insert(written).second) return;
+				if (!unknown || !written) return;
+				if (!for_every_value) asks_less.emplace(looks_back, written);
+				if (!seen.insert(written).second) return;
 				written_out.insert(written);
-				if (!unknown) written_next.insert(looks_back);
 				if (!left_out.empty())
 					not_asked.emplace(written, std::move(left_out));
 				candidate c = candidates[ci];
@@ -9386,7 +9382,7 @@ result<typename interpreter<node>::update_plan>
 				if (update_alone.contains(looks_back))
 					update_alone.insert(written);
 				candidates.insert(candidates.begin()
-					+ static_cast<std::ptrdiff_t>(unknown ? ci : ci + 1),
+					+ static_cast<std::ptrdiff_t>(ci),
 					std::move(c));
 			};
 			write_out(false);
@@ -9531,8 +9527,7 @@ result<typename interpreter<node>::update_plan>
 		// passed over: the whole of a choice, asked before the revision
 		// by its clauses, which would end the update without it as well.
 		auto passed_over = [&](const char* why) {
-			// the form with its first steps written out is next
-			if (cand.whole_choice && !written_next.contains(given))
+			if (cand.whole_choice)
 				r.info(std::string("the running "
 				"specification with the whole update is not decided, ")
 				+ why + "; the revision by the parts of the update follows",
@@ -9603,7 +9598,8 @@ result<typename interpreter<node>::update_plan>
 		std::vector<std::pair<htref, htref>> brought;
 		if (const trefs fresh = constants_of<node>(rebased); !fresh.empty())
 		{
-			auto cond_r = ltl_constants_condition<node>(rebased);
+			auto cond_r = from_here(rebased, [&] {
+				return ltl_constants_condition<node>(rebased); });
 			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 			if (cond && tau::get(cond).equals_F()) {
 				failures.emplace_back(alt, std::move(cond_r).report());
@@ -9691,12 +9687,8 @@ result<typename interpreter<node>::update_plan>
 			all.insert(all.end(), brought.begin(), brought.end());
 			return all;
 		};
-		// The values brought were chosen from the game played from this
-		// step, not from the values already played: a game lost with
-		// them, there or for its values, refutes them only. The candidate
-		// is then asked again with another choice of the bits it brings,
-		// next, as it gives up no more of the running specification than
-		// those after it. Other constants are not searched for.
+		// A loss with one choice refutes that choice alone. Try the
+		// remaining bits before giving up more of the running rules.
 		auto ask_with_another_choice = [&] {
 			tref other = nullptr;
 			for (const auto& [c, v] : brought) {
@@ -9722,8 +9714,9 @@ result<typename interpreter<node>::update_plan>
 		};
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
-		auto full = ltl_to_safety_formula_full<node>(rebased, &next, true,
-			&unrealizable);
+		auto full = from_here(rebased, [&] {
+			return ltl_to_safety_formula_full<node>(rebased, &next, true,
+				&unrealizable); });
 		const char* const reason = "the data game found no strategy and "
 			"did not refute the revision";
 		if (!full.has_value() || !next) {

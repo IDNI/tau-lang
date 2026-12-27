@@ -40,9 +40,9 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 // edge admits ends the play: the one to move loses, which two sink
 // vertices of the right parity model. A game on runs (run_product.h) has no
 // such sinks: where the system has no move, the vertex has an even priority.
-// The system wins when the steps
-// before step 0, each played like any other step, can reach the initial
-// vertex's region (data_quantifier::reached_before_start).
+// The initial region is read at the values already played. Without a given
+// window the steps before step 0 are played like any other step to reach it
+// (data_quantifier::reached_before_start).
 //
 // When every stream takes a code (a two-element type, a type read only
 // through equalities or complements, one with few elements, a modular
@@ -74,6 +74,38 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
+// A revision borrows the same reader that starts the winning strategy.
+// Inner questions (in particular the meaning of a value of type tau) start
+// on their own clock.
+template <NodeType node>
+struct data_game_start_scope {
+	using reader = std::function<std::optional<std::vector<std::vector<tref>>>(
+		const data_game_strategy<node>&)>;
+	static inline thread_local const reader* current = nullptr;
+	const reader read;
+	const reader* outer;
+	explicit data_game_start_scope(reader f)
+		: read(std::move(f)), outer(std::exchange(current, &read)) {}
+	~data_game_start_scope() { current = outer; }
+	data_game_start_scope(const data_game_start_scope&) = delete;
+	data_game_start_scope& operator=(const data_game_start_scope&) = delete;
+	static const reader* given() {
+		return ltl_played_from_later_step ? current : nullptr;
+	}
+};
+
+// One assignment of the slots before the first move. Formulas substitute
+// it directly. The codes of the same equalities name its region.
+template <NodeType node>
+struct data_game_start {
+	subtree_map<node, tref> values;
+	tref matches = nullptr;
+
+	tref at(tref f) const { return rewriter::replace<node>(f, values); }
+	static std::optional<data_game_start> of(
+		const std::vector<std::pair<tref, std::string>>& atoms);
+};
+
 // The arena: the game vertices, two sinks and a vertex per coloured target.
 // A label is a formula over the atoms of one step. Who moves (`mover`) and what
 // the move chooses (`picks`) are independent: where a run is searched for
@@ -104,6 +136,7 @@ struct data_arena {
 	// the rules the game is made of, where a strategy is to read which outputs they
 	// name together (read_compared_points); without them it is one rule
 	trefs rules;
+	const data_game_start<node>* start = nullptr;
 	// Whether a play can stay at vertex `i` with no step taken, as at the two
 	// vertices where a player has lost.
 	bool rests(size_t i) const {
@@ -791,7 +824,8 @@ struct formula_regions {
 	// undecided.
 	std::optional<bool> reached(const region& x) {
 		// the condition won_for is shown
-		const tref f = reads_constant<node>(x.asked) ? x.shown : x.asked;
+		tref f = reads_constant<node>(x.asked) ? x.shown : x.asked;
+		if (a.start) f = a.start->at(f);
 		if (!closed_type) {
 			auto v = dq.reached_before_start(f);
 			rep.append(std::move(dq.rep));
@@ -4000,21 +4034,28 @@ struct code_regions {
 		return out;
 	}
 
-	// The region of the values before the play from which, at each step
-	// before step 0 and whatever its inputs, some outputs reach region `r`:
-	// a region over the conditions alone; nullopt when the table fills.
+	// With the window given, membership is a nonempty intersection with
+	// its codes. Otherwise every input must have a reply at each past step.
+	// Only the conditions on constants remain.
 	std::optional<region> before_start(region r) {
-		// The values the sets have before step 0 decide nothing unless the
-		// formula reads them there: a region that tells them apart is left
-		// to the formula regions.
+		if (a.start) {
+			const auto here = eval(a.start->matches);
+			if (!here || bdd.full) {
+				if (bdd.full) ran_out = !declined;
+				return std::nullopt;
+			}
+			r = bdd.conj(r, *here);
+		}
+		// Without a given window, leave a region that tells the earlier
+		// sets apart to the formula regions.
 		for (const auto& g : w.sets) {
 			std::vector<bool> qs(w.vars(), false);
 			for (size_t c = 0; c < g.cells.cells(set_cells::kept); ++c)
 				qs[g.cells.var(set_cells::kept, c)] = true;
 			const region p = g.cells.possible(bdd);
 			const region some = bdd.quantify(bdd.conj(p, r), qs, true);
-			const region every = bdd.quantify(
-				bdd.disj(bdd.neg(p), r), qs, false);
+			const region every = a.start ? some
+				: bdd.quantify(bdd.disj(bdd.neg(p), r), qs, false);
 			if (bdd.full) {
 				ran_out = !declined;
 				return std::nullopt;
@@ -4024,7 +4065,7 @@ struct code_regions {
 		}
 		for (size_t k = 1; k <= w.depth; ++k) {
 			r = quantify_step(r, k, false, true);
-			r = quantify_step(r, k, true, false);
+			r = quantify_step(r, k, true, a.start != nullptr);
 		}
 		if (bdd.full) {
 			ran_out = !declined;
@@ -4032,8 +4073,7 @@ struct code_regions {
 		}
 		return r;
 	}
-	// Whether, at each step before step 0 and whatever its inputs, some
-	// outputs reach region `r`; nullopt when the table fills.
+	// Whether the start reaches region `r`; nullopt when undecided.
 	std::optional<bool> reached(region r) {
 		auto q = before_start(r);
 		if (!q) return std::nullopt;
@@ -5513,6 +5553,9 @@ struct code_strategy : data_game_strategy<node> {
 	// Whether the Mealy view is the strategy a program is built from: it
 	// then has no bound of its own, and takes all the room of the table.
 	bool unbounded_view = false;
+	// With a played window, start_from supplies the first state of the
+	// machine. There need not be a winning state with zero inputs.
+	bool deferred_view = false;
 	size_t view_max_states() const {
 		return unbounded_view ? SIZE_MAX : data_game_mealy_states;
 	}
@@ -5774,7 +5817,7 @@ protected:
 
 	result<bool> restart_view(const window& win) override {
 		result<bool> r;
-		if (!this->view) return r.with_value(true);
+		if (!this->view && !deferred_view) return r.with_value(true);
 		this->view = nullptr;
 		TAU_TRY(auto bits, encode(values_read(win, anywhere), true));
 		if (bits) {
@@ -8097,6 +8140,59 @@ void read_compared_points(data_game_strategy<node>& st,
 			tau::get(b.second->get())[0].get_ba_constant()) < 0; });
 }
 
+// The same window, in atom order, for the game and the strategy read off it.
+template <NodeType node>
+void describe_streams(data_game_strategy<node>& st,
+	const std::vector<std::pair<tref, std::string>>& atoms, auto&& slot)
+{
+	using tau = tree<node>;
+	for (auto& [atom, _] : atoms)
+		for (tref x : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
+			const size_t k = (size_t)get_io_var_shift<node>(x);
+			st.depth = std::max(st.depth, k);
+			auto [it, fresh] = st.index.emplace(get_var_name<node>(x),
+				st.streams.size());
+			if (fresh) st.streams.push_back({ it->first,
+				find_ba_type<node>(x), is_input_stream<node>(x),
+				is_remembered_bit_name(it->first) });
+			slot(it->second, k);
+		}
+}
+
+// A read k steps back can see each of the last k values in turn.
+// The other slots of the rectangular strategy window need no equality.
+template <NodeType node>
+std::optional<data_game_start<node>> data_game_start<node>::of(
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	const auto* read = data_game_start_scope<node>::given();
+	if (!read) return std::nullopt;
+	formula_strategy<node> shape;
+	std::vector<size_t> reach;
+	describe_streams<node>(shape, atoms, [&](size_t s, size_t k) {
+		if (s == reach.size()) reach.push_back(k);
+		else reach[s] = std::max(reach[s], k);
+	});
+	if (!shape.depth) return std::nullopt;
+	const auto prior = (*read)(shape);
+	if (!prior) return std::nullopt;
+	data_game_start<node> start;
+	trefs matches;
+	for (size_t s = 0; s < reach.size(); ++s) {
+		const auto& x = shape.streams[s];
+		const tref name = build_var_name<node>(x.name);
+		for (size_t k = 1; k <= reach[s]; ++k) {
+			const tref slot = stream_steps_back<node>(name, x.tid, x.input, k);
+			const tref value = (*prior)[s][k - 1];
+			start.values.emplace(tau::trim(slot), tau::trim(value));
+			matches.push_back(tau::build_bf_eq(slot, value));
+		}
+	}
+	start.matches = tau::build_wff_and(matches);
+	return start;
+}
+
 // The streams, depth and vertices of a strategy of `arena` over `atoms`.
 template <NodeType node>
 void describe_strategy(data_game_strategy<node>& st,
@@ -8105,15 +8201,7 @@ void describe_strategy(data_game_strategy<node>& st,
 {
 	using tau = tree<node>;
 	using chooser = typename data_arena<node>::chooser;
-	for (auto& [atom, _] : atoms)
-		for (tref x : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
-			st.depth = std::max(st.depth, (size_t)get_io_var_shift<node>(x));
-			auto [it, fresh] = st.index.emplace(get_var_name<node>(x),
-				st.streams.size());
-			if (fresh) st.streams.push_back({ it->first,
-				find_ba_type<node>(x), is_input_stream<node>(x),
-				is_remembered_bit_name(it->first) });
-		}
+	describe_streams<node>(st, atoms, [](size_t, size_t) {});
 	std::vector<trefs> rules;
 	for (tref rule : arena.rules) rules.push_back({ rule });
 	if (rules.empty()) for (rules.emplace_back(); const auto& [atom, _] : atoms)
@@ -8453,9 +8541,19 @@ result<data_game_verdict> solve_data_game_once(
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
+	// A code must distinguish the values played even when no label names
+	// them. The equality is read only at entry, never on a later move.
+	const auto start = ltl_played_from_later_step
+		? data_game_start<node>::of(atoms) : std::nullopt;
+	std::vector<std::pair<tref, std::string>> with_start;
+	if (start) {
+		with_start = atoms;
+		with_start.emplace_back(start->matches, "");
+	}
+	const auto& comparisons = start ? with_start : atoms;
 	// A program is built from the machine of the codes, and the cells of
 	// sets give none (code_strategy::build_mealy).
-	const auto window = make_code_window<node>(atoms, drops, true,
+	const auto window = make_code_window<node>(comparisons, drops, true,
 		!codes_only);
 	// The window of the codes built again (above) when the first one
 	// declines, without its bounds; built when it is needed, which with no
@@ -8463,7 +8561,7 @@ result<data_game_verdict> solve_data_game_once(
 	std::optional<code_window> wide;
 	bool wide_made = false;
 	auto make_wide = [&] {
-		if (!wide_made) wide = make_code_window<node>(atoms, drops, false,
+		if (!wide_made) wide = make_code_window<node>(comparisons, drops, false,
 			!codes_only);
 		wide_made = true;
 	};
@@ -8524,6 +8622,7 @@ result<data_game_verdict> solve_data_game_once(
 		return r.with_error(code::internal_error,
 			"no ltlsynt game construction was tried for the data game");
 	}
+	if (start) arena.start = &*start;
 	// the time limit of the command bounds the solving in tau as it bounds
 	// the ltlsynt child (global_limits.h): the window, the labels, every
 	// region operation and the attractor check it
@@ -8563,7 +8662,8 @@ result<data_game_verdict> solve_data_game_once(
 		if (budget.ran_out()) why = time_budget_exhausted();
 		else if (!b) why = other();
 		// the moves of a build that does not reach the start play nothing
-		else if (!regions.reached(b->sys[arena.init])) why = other();
+		else if (!regions.reached(b->sys[arena.init]).value_or(false))
+			why = other();
 		if (!why.empty()) {
 			b.reset();
 			LOG_DEBUG << "Data game won, but its strategy could not be "
@@ -8704,7 +8804,8 @@ result<data_game_verdict> solve_data_game_once(
 					for (auto* fs : { &st->labels, &st->moves })
 						for (auto& row : *fs) for (auto& f : row)
 							f = st->equalities.separate(st->bdd, win, f);
-				if (view) st->build_mealy(
+				if (view && start) st->deferred_view = true;
+				else if (view) st->build_mealy(
 					st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
@@ -8828,7 +8929,11 @@ result<data_game_verdict> solve_data_game_once(
 		}
 		describe_layers(*st, arena, *b,
 			[](const auto& m) { return tau::geth(m.shown); });
-		st->won_init = tau::geth(b->sys[arena.init].shown);
+		const tref first = b->sys[arena.init].shown;
+		// won_game_condition closes this region over any remaining
+		// history. An executable keeps the whole region for start_from.
+		st->won_init = tau::geth(start && atoms_read_constants
+			? start->at(first) : first);
 		*strategy = st;
 		have_strategy = true;
 	};
@@ -9048,9 +9153,10 @@ result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	bool codes_again = true, const data_arena<node>* direct = nullptr)
 {
 	auto* games = won_data_games<node>();
-	if (!games) return solve_data_game_once<node>(skeleton, atoms,
-		input_props, output_props, formulas, strategy, nullptr, unbuilt,
-		codes_only, true, codes_again, direct);
+	if (!games || data_game_start_scope<node>::given())
+		return solve_data_game_once<node>(skeleton, atoms,
+			input_props, output_props, formulas, strategy, nullptr, unbuilt,
+			codes_only, true, codes_again, direct);
 	auto same = [&](const won_data_game<node>& g) {
 		if (g.direct.has_value() != (direct != nullptr)
 			|| (direct && !same_data_arena<node>(*g.direct, *direct)))

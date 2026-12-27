@@ -51,6 +51,34 @@ const std::vector<std::string> inputs{ "3", "0", "7", "21", "1", "1", "30",
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_SUITE("data game: ending once the start is won") {
 
+	TEST_CASE("the start reads the same played input in either representation") {
+		struct restore_regions {
+			size_t nodes = data_game_test_max_nodes;
+			bool no_formulas = data_game_test_no_formulas;
+			~restore_regions() {
+				data_game_test_max_nodes = nodes;
+				data_game_test_no_formulas = no_formulas;
+			}
+		} restore;
+		for (bool whole : { false, true }) for (bool codes : { false, true }) {
+			CAPTURE(whole);
+			CAPTURE(codes);
+			const whole_game_scope scope(whole);
+			data_game_test_max_nodes = codes ? 0 : 1;
+			data_game_test_no_formulas = codes;
+			const char* goal = "F (i1[t-1]:bv[1] = 1)";
+			// A 1 meets the goal at entry. After a 0 the environment
+			// can play zeros forever, including on the very next move.
+			for (bool one : { true, false }) {
+				tau_api::reset_definitions();
+				auto won = tau_api::realizable_after(goal,
+					one ? "i1[0]:bv[1] = 1" : "i1[0]:bv[1] = 0");
+				REQUIRE(won.has_value());
+				CHECK(won.value() == one);
+			}
+		}
+	}
+
 	// 40 or 60 steps lead to the goals, and some positions are farther
 	TEST_CASE("the same verdict and the same run as the whole game") {
 		const char* specs[] = {

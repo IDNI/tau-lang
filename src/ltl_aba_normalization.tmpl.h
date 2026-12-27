@@ -3264,6 +3264,9 @@ struct data_quantifier {
 	}
 };
 
+template <NodeType node>
+struct data_game_start;
+
 // ── Strategy check against the data (exact oracle) ──────────────────────────
 //
 // The edge and window oracles ask whether a guard, or a window of guards, has
@@ -3281,8 +3284,8 @@ struct data_quantifier {
 // where I[t] and O[t] are the current input and output values, guard is the
 // edge's label over the data atoms, and the shift makes R_d read the history
 // one step later. Starting from R_s = T, each round eliminates the
-// quantifiers. The strategy wins when the steps before step 0, each played
-// like any other step (reached_before_start), can reach R_init.
+// quantifiers. The strategy wins when the played window lies in R_init,
+// or, without one, the steps before step 0 can reach it.
 //
 // The rounds have no cap: only the limits of the command end them early.
 // A round never adds a history to an R_s, and it counts as a change only
@@ -3339,6 +3342,8 @@ result<strategy_data_verdict> strategy_wins_on_data(
 	data_quantifier<node> dq;
 	auto drain = [&]() { r.append(std::move(dq.rep)); dq.rep.clear(); };
 
+	const auto start = ltl_played_from_later_step
+		? data_game_start<node>::of(sol.atoms) : std::nullopt;
 	std::vector<tref> R(k, tau::_T());
 	for (rounds = 0; ; ) {
 		check_limits();
@@ -3373,14 +3378,16 @@ result<strategy_data_verdict> strategy_wins_on_data(
 			}
 		}
 		R = std::move(next);
-		auto reached = dq.reached_before_start(R[aut.initial_state]);
+		tref first = R[aut.initial_state];
+		if (start) first = start->at(first);
+		auto reached = dq.reached_before_start(first);
 		drain();
 		if (!reached) return r.with_value(
 			strategy_data_verdict::undecided);
 		if (!*reached) return r.with_value(
 			strategy_data_verdict::loses);
 		if (!changed) {
-			if (won_init) *won_init = R[aut.initial_state];
+			if (won_init) *won_init = first;
 			return r.with_value(strategy_data_verdict::wins);
 		}
 	}

@@ -649,6 +649,364 @@ rule_stays_after_an_update_by_a_complement
 	> F
 	> F
 
+# The run keeps 32 steps. The update is in force from step 34 on and reads step 2.
+update_reads_an_input_as_far_back_as_the_run_keeps
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && i1[t-32]:bv[1] = 1))
+	> F
+	> F
+
+# One step further back nothing is kept: the message names the option and its value.
+update_that_reads_an_input_the_run_no_longer_keeps_is_refused
+	right text revision-history-steps 32
+	right text no update was performed
+	input i1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && i1[t-33]:bv[1] = 1))
+	> F
+	> F
+
+update_reads_an_input_33_steps_back_where_the_run_keeps_40
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> set revision-history-steps 40
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && i1[t-33]:bv[1] = 1))
+	> F
+	> F
+
+update_reads_the_first_input_where_the_run_keeps_every_step
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> set revision-history-steps 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && i1[t-34]:bv[1] = 1))
+	> F
+	> F
+
+update_reads_an_output_as_far_back_as_the_run_keeps
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && o1[t-32]:bv[1] = 1))
+	> F
+	> F
+
+update_that_reads_an_output_the_run_no_longer_keeps_is_refused
+	right text revision-history-steps 32
+	right text no update was performed
+	input i1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && o1[t-33]:bv[1] = 1))
+	> F
+	> F
+
+update_reads_an_output_33_steps_back_where_the_run_keeps_40
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> set revision-history-steps 40
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && o1[t-33]:bv[1] = 1))
+	> F
+	> F
+
+update_reads_the_first_output_where_the_run_keeps_every_step
+	right o5 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x 1 1
+	right no no update was performed
+	input i1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> set revision-history-steps 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 36 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> (G (o5[t]:bv[1] = 1)) && (F ([t = 0] && o1[t-34]:bv[1] = 1))
+	> F
+	> F
+
 # A step that is no longer kept is refused.
 update_that_looks_back_further_than_the_run_keeps
 	right text no update was performed|not performed|refus
@@ -2111,6 +2469,45 @@ look_back_of_an_update_reads_a_played_step
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 1) && G(o2[t]:bv[1] = i2[t]:bv[1])
 	> F
 	> G(o1[t]:bv[1] = o2[t-1]:bv[1])
+	> F
+	> F
+
+# An update is asked from the step at which it takes effect. What it reads before
+# that step was played, inputs as well as outputs.
+update_whose_goal_is_met_by_an_input_already_played
+	right o5 x x 1 1
+	right no no update was performed
+	input i1 0 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> (F (i1[t-1]:bv[1] = 1)) && (G (o5[t]:bv[1] = 1))
+	> F
+	> F
+
+# The first move must copy the recorded 1, the next must copy the new 0.
+update_plays_the_strategy_from_the_input_that_met_its_goal
+	right o5 x x 1 0
+	right no no update was performed
+	input i1 0 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> (F (i1[t-1]:bv[1] = 1)) && (G (o5[t]:bv[1] = i1[t-1]:bv[1]))
+	> F
+	> F
+
+update_whose_goal_an_input_of_sbf_two_steps_back_meets
+	right o5 x x 1 1
+	right no no update was performed
+	input i1 a 0 0 0
+	> i0 : tau := in console
+	> i1 : sbf := in file("i1")
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:sbf = i1[t]:sbf)
+	> F
+	> (F (i1[t-2]:sbf = {a}:sbf)) && (G (o5[t]:bv[1] = 1))
 	> F
 	> F
 

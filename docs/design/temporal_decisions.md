@@ -113,8 +113,17 @@ with Zielonka's algorithm for parity games. One step back is
 
 The game can eliminate these two quantifiers or keep them in the formula.
 In the latter case the algebra of the type decides the closed questions.
-If the initial history of zeros loses, the algebra supplies a model for the
+For a fresh game, if the history of zeros loses, the algebra supplies a model for the
 earlier outputs and the strategy checks it against the initial region.
+
+For `after` and an update, the next move is step 0 of the candidate. A read
+`i1[t-2]` sees the last two played inputs in turn. The game asks whether the
+given history belongs to the initial region after the opening layers have been
+solved. This applies when a partial solution settles the start, when choosing
+constants and when recording moves. `data_game_start::of` uses the same
+reader as `start_from`. Formula regions substitute the values and codes
+intersect with the equalities to those values before projecting the history
+away. Each later move still has to answer every input.
 
 A region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
@@ -488,9 +497,9 @@ on and the user may.
 
 ## What is missing
 
-- Route 3 always plays from step 0. A decision that starts later (a revision) and
-  has a time constraint or a fixed step still ahead must be answered by route 1 or
-  2; route 3 would treat steps already played as open.
+- Route 3 always plays from step 0. A decision on the original clock from a
+  later step with a time constraint or a fixed step still ahead needs route 1
+  or 2. A candidate on the clock of the update has its own step 0 as above.
 - The negation of a formula is not started where a part of it is false at step 0
   already and reads before step 0 at a later one, as that of
   `sometimes ([t < 1] || o9[t-2] = 1)`. A formula out of the history, or one given
