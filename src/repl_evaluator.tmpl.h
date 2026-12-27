@@ -293,8 +293,13 @@ repl_evaluator<BAs...>::answer_of(tref o, bool new_position,
 	};
 	history_entry now{ tau::geth(o),
 		before_shift ? tau::geth(before_shift) : htref{},
-		std::move(current_->texts), relative, !ltl_finite_routing() };
+		std::move(current_->texts), relative, !ltl_finite_routing(),
+		tau_term_of<node>(o)
+			&& (has_semantic_operator<node>(current_->written)
+				|| std::ranges::any_of(current_->entries,
+					[&](size_t pos) { return H[pos].specification; })) };
 	const bool same = H.size() && H.back().value == now.value
+		&& H.back().specification == now.specification
 		&& moved_from(H.back().typed ? H.back().typed->get() : nullptr, o)
 			== moved_from(before_shift, o)
 		&& H.back().relative == relative
@@ -444,10 +449,12 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// A history entry that does not exist, or that this mode cannot use,
 	// is refused once here: both readings below would refuse it, each with
 	// the message.
+	bool specification = false;
 	if (tau::get(arg).is(tau::history)) {
 		auto h = history_read_now(tt(arg));
 		if (!h || !history_usable(h.value().second,
 			tau::get(arg).to_str())) return nullptr;
+		specification = H[h.value().second].specification;
 	}
 	// The command's input in full, as written: a stream named with a
 	// prefix Tau keeps for its own streams is refused, as `run` refuses it
@@ -465,7 +472,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// written that fails is read folded too, which refuses what it
 	// refused, or folds it away, and prints its own messages.
 	auto accept = [&](tref value) -> tref {
-		if (!value || !start_at_zero) return value;
+		if (!value || !start_at_zero || specification) return value;
 		auto checked = command_formula<node>(value, current_->written);
 		if (checked.has_error()) { fail(checked); return nullptr; }
 		return value;

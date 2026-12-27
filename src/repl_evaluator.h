@@ -738,6 +738,10 @@ private:
 		bool relative;
 		/// Whether it was stored while decisions read infinite traces.
 		bool infinite;
+		/// Whether it was typed with `-`, `&&&` or `|||`, or comes from such an
+		/// entry: it is a specification then, though its value is the term of
+		/// type tau these operators are written into.
+		bool specification;
 	};
 	/// What a command answers with a formula or a term.
 	struct history_answer {

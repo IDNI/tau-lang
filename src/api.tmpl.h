@@ -1819,6 +1819,15 @@ tref tau_term_of(tref fm) {
 		&& is_tau_type<node>(tau::get(set).get_ba_type()) ? set : nullptr;
 }
 
+/// Whether the formula @p written, or the command around it, holds a semantic
+/// operator of its own: not one in a constant's braces or in a definition.
+template <NodeType node>
+bool has_semantic_operator(tref written) {
+	using tau = tree<node>;
+	return written && tau::get(written).find_top_until(
+		is_semantic_operator<node>, is<node>({tau::bf, tau::rec_relation}));
+}
+
 // Check the argument of a command after typing and resolving calls. The
 // semantic operators also compile to terms, so keep the formula as written
 // beside the value. Never descend into a comparison or a constant's body.
@@ -1847,9 +1856,7 @@ result<void> command_formula(tref value, tref written) {
 	}
 	written = main(written);
 	if (written && tau::get(written).is(tau::wff)
-		&& tau::get(written).find_top_until(is_semantic_operator<node>,
-			is<node>({tau::bf, tau::rec_relation})))
-		return r.with_value();
+		&& has_semantic_operator<node>(written)) return r.with_value();
 	const std::string why = "A value of type tau is a set of programs. "
 		"This command needs a formula. ";
 	if (kind == tau::run_cmd)
