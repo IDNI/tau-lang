@@ -1508,6 +1508,31 @@ time_is_no_argument_of_a_recurrence_whose_index_has_the_name_of_a_function
 	> k(x:sbf):sbf := x'
 	> n f[0](x:sbf) := T. f[k](x:sbf) := k(x) = 0 && f[k-1](x). G f[1](t).
 
+# The 0 was lost: it was answered as always o1[n]:sbf = 0, at every step.
+value_is_no_argument_for_a_time_in_the_brackets_of_a_read
+	right refused
+	right text is the time, and takes no value
+	> off(n) := o1[n]:sbf = 0
+	> n off(0)
+
+value_is_no_argument_for_a_time_that_a_definition_hands_on
+	right refused
+	right text is the time, and takes no value
+	> off(n) := o1[n]:sbf = 0
+	> two(m) := off(m) && o2[m]:sbf = 0
+	> n two(1)
+
+value_is_no_argument_for_a_time_in_a_time_constraint
+	right refused
+	right text is the time, and takes no value
+	> late(n) := [n >= 3]
+	> n late(0)
+
+value_is_an_argument_beside_the_time_in_the_brackets_of_a_read
+	right T
+	> eq(n, x:sbf) := o1[n]:sbf = x
+	> valid (always eq(t, 0)) <-> (always o1[t]:sbf = 0)
+
 # f(t) calls the definition without an index, and the recurrence stands beside it.
 time_is_the_argument_of_a_definition_beside_a_recurrence_of_its_name
 	right T

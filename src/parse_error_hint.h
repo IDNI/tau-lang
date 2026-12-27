@@ -215,6 +215,11 @@ inline constexpr const char* time_as_argument = "The time t cannot be an argumen
 	"a definition. Pass a stream read with its type, such as p(o1[t]:sbf), or write "
 	"a time constraint such as [t >= 1].";
 
+/// The refusal of a value for a parameter that is the time.
+inline constexpr const char* value_as_time = "A parameter in the brackets of a read "
+	"or of a time constraint is the time, and takes no value. Write the step into the "
+	"brackets, such as o1[0], or pass the time t.";
+
 /// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
 /// its variables are single letters (option charvar) and it holds a word of
 /// four letters or more: the word is a product of letters, so two words of the

@@ -5070,8 +5070,9 @@ as `x:sbf = 1:bv[4]` is.
 
 A parameter that stands only in the brackets of stream reads and time constraints is a
 time, and the call gives it the time variable: after `off(n) := o1[n] = 0`,
-`always off(t)` says `always o1[t] = 0`. No other parameter takes the time `t`, which is
-no value of an algebra. The value of a bound function at the time is one, as in
+`always off(t)` says `always o1[t] = 0`. It takes no value: `off(0)` is refused, and
+step 0 is written `o1[0] = 0`. No other parameter takes the time `t`, which is no value
+of an algebra. The value of a bound function at the time is one, as in
 `ex g:sbf always p(g(t))`. A free `t` written with a type is a variable, and so is then
 every other free `t` outside the brackets: after `p(x:sbf) := x = 0`,
 `t:sbf = 0 && always p(t)` says `t:sbf = 0`.

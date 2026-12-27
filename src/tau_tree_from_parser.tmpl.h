@@ -14,7 +14,7 @@
 #include "overflow_mode.h"
 #include "declared_names.h"
 #include "engine_streams.h"
-#include "parse_error_hint.h" // letters_constant_note, time_as_argument
+#include "parse_error_hint.h" // letters_constant_note, time_as_argument, value_as_time
 #include "second_order/so_link_operators.h"
 
 #undef LOG_CHANNEL_NAME
@@ -842,6 +842,28 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 	return r.with_value(root);
 }
 
+struct definition_by_sig { rr_sig sig; tref head, body; };
+
+// The definitions that the calls in @p root reach, in the form that find_called reads.
+template <NodeType node>
+std::vector<definition_by_sig> definitions_by_sig(tref root) {
+	std::vector<definition_by_sig> defs;
+	for (const auto& [head, body] : definitions_read_by_calls<node>(root))
+		defs.push_back({ get_rr_sig<node>(head), head, body });
+	return defs;
+}
+
+// The name that the argument @p a is, or nullptr for a larger term, a constant and a
+// stream.
+template <NodeType node>
+const std::string* name_of_argument(tref a) {
+	using tau = tree<node>;
+	while (is<node, tau::bf>(a)) a = tau::get(a).first();
+	const auto& v = tau::get(a);
+	return v.is(tau::variable) && v.child_is(tau::var_name)
+		? &v[0].get_string() : nullptr;
+}
+
 // A call in @p root that hands the time `t` to a definition as a value, `p(t)` or
 // `p(t + 1)` under a temporal operator, or nullptr. A parameter that the definition
 // has only in the brackets of reads and constraints, as in `p(t) := o1[t] = 0`, is
@@ -885,15 +907,7 @@ tref call_of_the_time(tref root) {
 	if (tau::get(root).find_top_until(written_t, no_value)
 		|| tau::get(root).find_top_until(stored_t, [&no_value](tref n) {
 			return no_value(n) || is<node, tau::bf_ref>(n); })) return nullptr;
-	struct definition { rr_sig sig; tref head, body; };
-	std::vector<definition> defs;
-	for (const auto& [head, body] : definitions_read_by_calls<node>(root))
-		defs.push_back({ get_rr_sig<node>(head), head, body });
-	// The variable that the argument @p a is, or nullptr for a larger term.
-	auto variable_of = [](tref a) -> tref {
-		while (is<node, tau::bf>(a)) a = tau::get(a).first();
-		return is<node, tau::variable>(a) ? a : nullptr;
-	};
+	const auto defs = definitions_by_sig<node>(root);
 	// Whether @p n has the variable @p name as a value. A call has it so if a
 	// definition it calls has the parameter in that place so. What a bound function
 	// or an operator is applied to in the @p body of a definition is a value too. In
@@ -926,12 +940,11 @@ tref call_of_the_time(tref root) {
 				const rr_sig sig = find_called(defs, get_rr_sig<node>(u));
 				for (size_t d = 0; d < defs.size(); ++d) {
 					if (defs[d].sig != sig) continue;
-					if (!variable_of(args[i])) return true;
+					if (!name_of_argument<node>(args[i])) return true;
 					if (!asked.emplace(d, i).second) continue;
-					const tref x = variable_of(call_arguments<node>(defs[d].head)[i]);
-					if (x && tau::get(x).child_is(tau::var_name) && has_value(
-						defs[d].body, tau::get(x)[0].get_string(), true))
-							return true;
+					const auto x = name_of_argument<node>(
+						call_arguments<node>(defs[d].head)[i]);
+					if (x && has_value(defs[d].body, *x, true)) return true;
 				}
 			}
 		}
@@ -950,6 +963,56 @@ tref call_of_the_time(tref root) {
 	};
 	post_order<node>(root).apply_unique(over_time, outside_binders);
 	return found;
+}
+
+// A call in @p root, or in a definition it reaches, that gives something else than a
+// name to a parameter in the brackets of a read or a time constraint, `off(0)` for
+// `off(n) := o1[n] = 0`, or nullptr. The brackets hold the time, whatever its name
+// is: a value would be lost there.
+template <NodeType node>
+tref call_with_a_value_for_the_time(tref root) {
+	using tau = tree<node>;
+	using second_order::call_arguments;
+	auto name_of = [](tref a) { return name_of_argument<node>(a); };
+	auto gives_value = [&](tref n) {
+		return is<node, tau::ref>(n) && !std::ranges::all_of(
+			call_arguments<node>(n), name_of);
+	};
+	if (!root) return nullptr;
+	const auto defs = definitions_by_sig<node>(root);
+	std::set<std::pair<size_t, size_t>> asked; // definition and place
+	std::function<bool(tref, size_t)> is_time = [&](tref call, size_t i) {
+		const rr_sig sig = find_called(defs, get_rr_sig<node>(call));
+		for (size_t d = 0; d < defs.size(); ++d) {
+			if (defs[d].sig != sig || !asked.emplace(d, i).second) continue;
+			const auto name = name_of(call_arguments<node>(defs[d].head)[i]);
+			if (!name) continue;
+			auto named = [name](tref n) {
+				return is_variable_named<node>(n, *name); };
+			const auto& body = tau::get(defs[d].body);
+			if (body.find_top([&](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::ctnvar) ? t.get_string() == *name
+					: t.is(tau::io_var) && t.find_top(named);
+			})) return true;
+			for (tref u : body.select_all(is<node, tau::ref>)) {
+				const trefs args = call_arguments<node>(u);
+				for (size_t j = 0; j < args.size(); ++j)
+					if (const auto a = name_of(args[j]);
+						a && *a == *name && is_time(u, j)) return true;
+			}
+		}
+		return false;
+	};
+	trefs calls = tau::get(root).select_all(gives_value);
+	for (const auto& d : defs)
+		for (tref c : tau::get(d.body).select_all(gives_value)) calls.push_back(c);
+	for (tref c : calls) {
+		const trefs args = call_arguments<node>(c);
+		for (size_t i = 0; i < args.size(); ++i)
+			if (!name_of(args[i]) && is_time(c, i)) return c;
+	}
+	return nullptr;
 }
 
 // @p text with its names marked for the parse (declared_names.h): the streams
@@ -1606,6 +1669,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				options.asks_functions, options.definition_heads));
 		if (tref call = call_of_the_time<node>(transformed); call) {
 			r.error(code::type_error, time_as_argument,
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+			return r;
+		}
+		if (tref call = call_with_a_value_for_the_time<node>(transformed); call) {
+			r.error(code::type_error, value_as_time,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 			return r;
 		}
