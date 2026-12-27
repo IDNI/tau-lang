@@ -407,6 +407,7 @@ def finish(a, src, out, found, made, shared, includable, moved, files, headers, 
 
 def main():
 	if sys.argv[1:2] == ['--add']:   # FILE...: their functions into the list of the sources
+		if gone := [q for q in sys.argv[2:] if not os.path.exists(q)]: sys.exit('split-headers: no such file: ' + ', '.join(gone))
 		return add_inner(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/src/pack_inner_instances.txt',
 			{(n, k) for n, x in read_inner(*sys.argv[2:]).items() for k in x})
 	ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
