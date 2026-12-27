@@ -349,10 +349,6 @@ explain_point_conflict Bool
 explain_point_conflict bv_Bool
 explain_point_conflict bv_sbf
 explain_point_conflict sbf_Bool
-expose_parameter_guards Bool
-expose_parameter_guards bv_Bool
-expose_parameter_guards bv_sbf
-expose_parameter_guards sbf_Bool
 find_ba_type Bool
 find_ba_type bv_Bool
 find_ba_type bv_sbf

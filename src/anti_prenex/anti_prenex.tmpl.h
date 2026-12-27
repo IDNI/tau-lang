@@ -19,7 +19,6 @@
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #include "anti_prenex.h"
 #include "../independent_parts.h"
-#include "../value_parameters.h"
 
 #include <algorithm>
 #include <cassert>
@@ -394,7 +393,6 @@ result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
 		&& !tau::get(phi).find_top([](tref m) {
 			return is_temporal_quantifier<node>(m) || tau::get(m).is(tau::constraint)
 				|| tau::get(m).is(tau::ref) || tau::get(m).is(tau::capture); })
-		&& parameters_in_values<node>(phi, true).empty()
 		&& !second_order::has_application<node>(phi);
 
 	// A decisive part cannot excuse a malformed binder in another part.

@@ -6,6 +6,7 @@
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
 #include "union_find.h"
+#include "value_parameters.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
@@ -280,34 +281,12 @@ static result<void> build_data_arena(data_arena<node>& a,
 	return bad.with_value();
 }
 
-// normalizer.tmpl.h
-template <NodeType node>
-tref expose_closure_guards(tref fm);
-template <NodeType node>
-result<tref> normalize_existential_closure(tref fm);
-template <NodeType node>
-result<tref> normalize_universal_closure(tref fm);
-
 // `f` with each uninterpreted constant it reads bound by a quantifier, ex
 // when `exists` and all otherwise. The constants are bound in the order of
-// their printed form, each by a variable of its type. Where a value reads
-// one, the normalizer binds every free name of `f`; nullptr when it cannot.
+// their printed form, each by a variable of its type.
 template <NodeType node>
 tref close_over_constants(tref f, bool exists) {
 	using tau = tree<node>;
-	// Renaming the visible occurrences alone would give the game a
-	// second choice of the same name: a parameter still hidden after the
-	// case split is bound after the others (normalize_parameter_closure).
-	// In a run's step the hidden ones are labels (map_parameters).
-	if (run_values_depth == 0 && reads_constant_in_block<node>(f)) {
-		f = expose_closure_guards<node>(f);
-		if (reads_constant_in_block<node>(f)) {
-			const auto closed = exists
-				? normalize_existential_closure<node>(f)
-				: normalize_universal_closure<node>(f);
-			return closed.has_value() ? closed.value() : nullptr;
-		}
-	}
 	std::vector<std::pair<std::string, tref>> named;
 	for (tref c : names_of<node>(f)) named.emplace_back(
 		tau::get(tau::trim(c)).to_str(), tau::trim(c));
@@ -705,7 +684,6 @@ struct formula_regions {
 			if (auto it = no_position.find(f); it != no_position.end())
 				return it->second;
 			tref q = close_over_constants<node>(f, true);
-			if (!q) { failed = true; return true; }
 			for (tref v : tau::get(q).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
@@ -744,8 +722,7 @@ struct formula_regions {
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
 		if (!q) return std::nullopt;
-		if (!reads_constant<node>(q) && !reads_constant_in_block<node>(q))
-			return decide(q);
+		if (!reads_constant<node>(q)) return decide(q);
 		// The streams before step 0 are bound in q; under fresh names the
 		// condition reads no stream.
 		const fresh_name_scope<node> names({ q });
@@ -2026,17 +2003,7 @@ bool class_code(code_window& w, size_t s,
 	// values it needs is its condition. A class read with a constant as if
 	// it were chosen per class (`o1 = <:c>` with `o1 = 0` one class and with
 	// `o1 = 1` another) would let the constant take two values in one play.
-	//
-	// A constant a `{ }` block of a comparison reads is read the same way
-	// (`o1 & { G(i1 & <:c> = 0) }:tau != 0`), but a closure over the
-	// variables of the valuation does not bind it, so whether some value
-	// satisfies the valuation is no question the normalizer decides: it
-	// leaves the condition the block places on the constant
-	// (`<:c> = 0`). Such a valuation is read by that condition alone, a
-	// formula over the constants like the condition of any class.
-	const bool in_block = std::ranges::any_of(shapes,
-		[](tref sh) { return reads_constant_in_block<node>(sh); });
-	const bool constants = in_block || std::ranges::any_of(shapes,
+	const bool constants = std::ranges::any_of(shapes,
 		[](tref sh) { return reads_constant<node>(sh); });
 	std::vector<htref> classes;
 	std::vector<std::vector<bool>> holds;
@@ -2049,50 +2016,17 @@ bool class_code(code_window& w, size_t s,
 			f = tau::build_wff_and(f, h[i] ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
 		check_limits();
-		// the condition of a valuation that reads a block's constant,
-		// when the normalizer gives one over the constants alone
-		std::optional<tref> by_block;
-		if (in_block && reads_constant_in_block<node>(f)) {
-			report tried;
-			auto e = class_condition<node>(f, ph, x.tid, tried);
-			// The condition is a formula over the constants alone: no
-			// block, no stream and no free variable is left in it.
-			auto over_constants = [](tref c) {
-				return !tau::get(c).find_top([](tref n) {
-					const auto& t = tau::get(n);
-					return (t.is_ba_constant()
-							&& is_spec_type<node>(t.get_ba_type()))
-						|| is_io_var<node>(n)
-						|| is_temporal_quantifier<node>(n)
-						|| t.is(tau::constraint);
-				}) && std::ranges::all_of(tau::get(c).get_free_vars(),
-					[](tref v) {
-						return tau::get(v).child_is(tau::uconst_name);
-					});
-			};
-			if (e && over_constants(*e)) {
-				by_block = *e;
-				rep.append(std::move(tried));
-			// otherwise the satisfiability below is asked, and its
-			// answer, or why it gives none, is the valuation's
-			} else append_rejected_candidate(rep, "the normalizer gives "
-				"no condition over the constants alone for this class",
-				TAU_TO_STR(f), std::move(tried));
-		}
-		if (!by_block) {
-			auto sat = is_non_temp_nso_satisfiable<node>(f);
-			if (!sat.has_value()) {
-				rep.append(std::move(sat).report());
-				return false;
-			}
-			const bool some = sat.value();
+		auto sat = is_non_temp_nso_satisfiable<node>(f);
+		if (!sat.has_value()) {
 			rep.append(std::move(sat).report());
-			if (!some) return true;
+			return false;
 		}
+		const bool some = sat.value();
+		rep.append(std::move(sat).report());
+		if (!some) return true;
 		size_t cond = SIZE_MAX;
-		if (by_block || (constants && reads_constant<node>(f))) {
-			auto e = by_block ? by_block
-				: class_condition<node>(f, ph, x.tid, rep);
+		if (constants && reads_constant<node>(f)) {
+			auto e = class_condition<node>(f, ph, x.tid, rep);
 			if (!e) return false;
 			if (tau::get(*e).equals_F()) return true;
 			if (!tau::get(*e).equals_T()) {
@@ -2125,9 +2059,7 @@ bool class_code(code_window& w, size_t s,
 			h[i - 1] = v;
 			tref next = tau::build_wff_and(part, v ? shapes[i - 1]
 				: tau::build_wff_neg(shapes[i - 1]));
-			// a whole valuation is asked by `valuation`, which alone
-			// reads a block's constant
-			if (!preferred && i > 1 && !in_block) {
+			if (!preferred && i > 1) {
 				check_limits();
 				auto sat = is_non_temp_nso_satisfiable<node>(next);
 				const bool decided = sat.has_value();
@@ -9126,18 +9058,15 @@ result<data_game_verdict> solve_data_game(const std::string& skeleton,
 
 // The values of the uninterpreted constants a game with the strategy @p won
 // is won for, of a game solve_data_game_once gave no condition with. nullptr
-// when the strategy does not say; with @p exact, also where it says only that
-// every value wins the game it was read from.
+// when the strategy does not say.
 template <NodeType node>
-result<tref> won_game_condition(data_game_strategy<node>* won,
-	bool exact)
-{
+result<tref> won_game_condition(data_game_strategy<node>* won) {
 	using tau = tree<node>;
 	result<tref> r;
 	// won over BDD codes that read no constant: the game is won for every
 	// value of the constants
 	const auto* st = dynamic_cast<formula_strategy<node>*>(won);
-	if (!st) return r.with_value(exact ? nullptr : tau::_T());
+	if (!st) return r.with_value(tau::_T());
 	// won on regions that keep their quantifiers and give moves, which
 	// they do only over atoms that read no constant: won for every value
 	if (dynamic_cast<const closed_formula_strategy<node>*>(st))

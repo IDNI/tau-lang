@@ -1254,9 +1254,9 @@ struct api {
 	static result<bool> program_set_realizable(
 		const program_set_expr<node>& expr);
 	/**
-	 * @brief program_set_realizable with the parameters in @p values
-	 * fixed to them (program_set_with_values). A parameter without a
-	 * value stays the uninterpreted constant it is.
+	 * @brief Fix the parameters in @p values in every literal
+	 * (program_set_with_values). Nested values keep their own symbols.
+	 * A parameter without a value stays an uninterpreted constant.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
@@ -1323,11 +1323,8 @@ struct api {
 	/// when the nlang oracle has no key, or the error of the oracle that
 	/// names why it did not answer. An error that says the formula could
 	/// not be decided (one whose message starts with "UNKNOWN:" is a
-	/// `code::solver_error`) remains only for the cases the README names
-	/// as not decided: a data quantifier
-	/// around a temporal operator (Known LTL limitations) and a `{ }`
-	/// constant whose condition on an uninterpreted constant is not
-	/// computed (Uninterpreted constants).
+	/// `code::solver_error`) remains for the cases the README lists
+	/// under Known LTL limitations.
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives, and so is a formula with a free variable as
 	/// written, a variable or a function: it is quantified, or written as
@@ -1533,14 +1530,12 @@ struct api {
 	/// input stream the context does not declare is a
 	/// code::invalid_input_stream error, and a value that does not parse
 	/// as its stream's type, or holds an open tau formula, is an error.
-	/// A stream a value of a tau stream names without a type is the
-	/// stream of @p i of that name, of its type (one namespace of
-	/// streams); a value that annotates a stream or names an
-	/// uninterpreted constant of @p i with another type is a
-	/// code::type_error. An update that the
-	/// step's update stream carries and that gives a stream or an
-	/// uninterpreted constant of @p i another type is declined: the step
-	/// is taken, and its outputs are returned with the type error as a
+	/// A tau input shares the streams of @p i. An untyped stream takes
+	/// its type from @p i and a conflicting type is a code::type_error.
+	/// The input keeps its own constant symbols. Applying an update
+	/// brings the update's outermost constants to the depth of @p i.
+	/// If a stream or a constant there has a conflicting type, the
+	/// update is declined and the step returns its outputs with a type
 	/// warning. So is an update whose rule reads a time t outside every
 	/// temporal operator, with the code::invalid_argument refusal that
 	/// `update` gives such a revision.
@@ -1708,8 +1703,8 @@ struct api {
 	/// `update` does.
 	/// @return The verdict, or a structured error if `psi` fails to parse,
 	///         reads a time t outside every temporal operator (refused as
-	///         too open, as update() refuses it), gives a stream or an
-	///         uninterpreted constant another type than @p i does, or the
+	///         too open, as update() refuses it), gives a stream or a
+	///         depth-zero constant another type than @p i does, or the
 	///         check hits a broken invariant.
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
@@ -1758,10 +1753,10 @@ struct api {
 	/// sbf stream o1 of a run of `o1[t]:sbf`; a stream @p i has no type
 	/// for is `tau`, the default type. A stream that `psi` types otherwise
 	/// than @p i does is a code::type_error naming the stream and both
-	/// types, as `o1:tau in the update, o1:sbf in the run`. So is an
-	/// uninterpreted constant of @p i that `psi` names with another type,
-	/// tau when it gives none: `<:c>:tau in the update, <:c>:sbf in the
-	/// run`.
+	/// types, as `o1:tau in the update, o1:sbf in the run`. The same
+	/// check applies to depth-zero constants of `psi` (default type tau),
+	/// as in `<:c>:tau in the update, <:c>:sbf in the run`. Constants
+	/// inside values keep the signature of their own depth.
 	/// A revision is a specification: a time t that `psi` reads outside
 	/// every temporal operator, as in `o2[t] = 1`, is too open, and is
 	/// refused (code::invalid_argument) as the run of such a specification

@@ -972,9 +972,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::value, truncate_for_message(input_value)},
 					 {label::time_point, sa.time_point}});
 			}
-			// what it says of a constant the run does not hold, as
-			// interpreter::read reads it
-			TAU_TRY(c, i.with_conditions_on_constants(c));
 			i.record_offered_rule(get_var_name<node>(step_input),
 				i.time_point, input_value, c);
 			values[step_input] = c;

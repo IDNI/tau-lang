@@ -1696,18 +1696,8 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 #endif
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// The string entry: a `{ }` block that reads a constant is the
-	// condition it places on the constant (c != 0 at step 1), and the run
-	// chooses c from it with the rest, as the REPL's `run` does. Folded with
-	// the constant free, the block was gone and the run chose <:c> := 0
-	// against it; the named values alone refused the run. Its stream is a
-	// bitvector and its run is synthesized, so a pack without bv or a build
-	// without ltlsynt (wasm) leaves it out. Its stream is named apart from
-	// the o1 of the cases above, which stays typed bv[1], sbf or tau in the
-	// process-wide stream type registry: a bv[8] o1 was refused there,
-	// while the same text runs as a spec file (<:c> := 1).
-	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
-		"a constant as its condition"
+	// The block admits c = 1. The run can still choose its default 0.
+	TEST_CASE("[IAX-CONST-04] the string entry keeps the two c symbols apart"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
@@ -1718,7 +1708,7 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		REQUIRE(run.step().has_value());
 		auto first = run.accumulator_state("o75");
 		REQUIRE(first.has_value());
-		CHECK(first.value() != "0");
+		CHECK(first.value() == "0");
 		REQUIRE(run.step().has_value());
 		auto second = run.accumulator_state("o75");
 		REQUIRE(second.has_value());

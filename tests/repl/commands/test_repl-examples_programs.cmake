@@ -50,15 +50,15 @@ add_repl_test(examples_programs-constant_between_two_points
 	": T"
 	REQUIRES qlt)
 
-# The input 1 breaks it.
+# The inner c = 0 masks all inputs.
 add_repl_test(examples_programs-constant_against_an_input
 	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = {x}:sbf"
-	": F")
+	": T")
 
-# With <:c> = 0 every program is in the set, so its complement is empty.
-add_repl_test(examples_programs-complement_of_every_program
+# With inner c = 1 the input can break the mask, so the complement is nonempty.
+add_repl_test(examples_programs-complement_of_a_mask
 	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) }:tau' = 0"
-	": T"
+	": F"
 	REQUIRES ltlsynt)
 
 # o1 = 1 at every step.
@@ -72,10 +72,10 @@ add_repl_test(examples_programs-constant_inside_a_meet
 	"sat ex x:tau (x & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0)"
 	": T")
 
-# No value of two bits is above 3.
-add_repl_test(examples_programs-constant_that_leaves_no_output
+# Inner c = 0 permits output 1 even when outer c = 3.
+add_repl_test(examples_programs-constant_outside_the_output_bound
 	"sat ex x:tau (x & { always o1[t]:bv[2] > <:c>:bv[2] }:tau != 0) && <:c>:bv[2] = {3}:bv[2]"
-	": F"
+	": T"
 	REQUIRES bv)
 
 # o1 = i1 gives neither 0 nor 1 for sure at step 0.
@@ -90,10 +90,10 @@ add_repl_test(examples_programs-always_0_is_not_in_the_complement
 	": F"
 	REQUIRES bv)
 
-# The input 1 breaks it.
+# Choose c = 0 inside.
 add_repl_test(examples_programs-constant_not_below_every_input
 	"sat <:c>:sbf = {x}:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0"
-	": F")
+	": T")
 
 # It moves the start of no other constant.
 add_repl_test(examples_programs-read_ahead_in_one_constant

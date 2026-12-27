@@ -282,16 +282,13 @@ to obtain moves. If the formula gives no moves, a run can use the game
 on the edges of a machine from `ltlsynt`. A win supplies moves. A loss
 disqualifies only that machine.
 
-A verdict with uninterpreted constants and the question of which assignments
-win start at the formula pass, which also admits class codes with conditions.
-The latter question needs the regions themselves, so `play_data_game`
-bypasses saved moves. A run needs one winning assignment. An exact set
-includes assignments that win with different strategies.
+A verdict with uninterpreted constants starts at the formula pass, which
+also admits class codes with conditions. A run needs one winning assignment
+to the constants of its specification.
 
 If a past tester would have to predict inputs, Tau tries it as the system's
 output first. A win suffices for a verdict or a run. Otherwise Tau hides
 the tester from the system and requires its definition of the environment.
-The exact set of assignments needs this second game even after a win.
 
 **Codes and formulas take turns.** A game that both forms of a region can hold is
 tried in turns: codes in a small table, formulas with a small budget of work, then
@@ -394,11 +391,9 @@ on and the user may.
   compared with it before a lookup and again before a store.
 - The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
   uninterpreted constants, one value of the constant serves the whole play.
-  The condition for winning a game can itself contain a stored value. Before
-  binding a name, `close_over_constants` uses the same case split as the
-  non-temporal decision. A name that a value reads is bound after the names
-  that no value reads (`normalize_parameter_closure`). A name beside a value
-  that reads this name gives no verdict where neither step brings it out.
+  `close_over_constants` binds names at the depth of the game. A stored
+  value has its own signature. Its [algebra](tau_algebra.md) decides
+  emptiness with the choices of the programs that realize it.
 - `realizable` and `run` must agree: what is realizable has a program to run. The
   exceptions are named in the README.
 - `valid` of a formula with a temporal operator is `sat` of its negation, on that one

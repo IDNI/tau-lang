@@ -25,6 +25,7 @@
 #include "revision_rule_text.h"
 #include "revision_union.h"
 #include "tau_bdd.h"
+#include "value_parameters.h"
 #include "utility/term.h"
 
 #undef LOG_CHANNEL_NAME
@@ -156,58 +157,7 @@ std::shared_ptr<file_input_stream> find_file_input(
 }
 
 template <NodeType node>
-tref block_reading_constant(tref fm,
-	const std::vector<std::string>* names = nullptr);
-template <NodeType node>
-tref constant_through_a_definition(tref as_written, tref value,
-	const std::vector<std::string>& run_names);
-template <NodeType node>
-trefs constants_deep(tref fm);
-template <NodeType node>
 static std::pair<std::string, size_t> uconst_name_and_type(tref n);
-
-// The constants of @p text, an input as written or an update, that the run
-// does not hold (not in @p held), when a `{ }` block of @p text reads one of
-// them; empty otherwise. With @p finite_only, empty also where one of them has a
-// type of infinitely many values. A reader needing both answers gets
-// the full list and whether every type can be enumerated in @p finite.
-template <NodeType node>
-std::vector<std::string> constants_not_held(tref text,
-	const std::vector<std::string>& held, bool finite_only = false,
-	bool* finite = nullptr)
-{
-	std::vector<std::string> unheld;
-	if (finite) *finite = true;
-	if (!text) return unheld;
-	for (tref c : constants_deep<node>(text)) {
-		const auto [name, type] = uconst_name_and_type<node>(c);
-		if (name.empty()
-			|| std::ranges::find(held, name) != held.end()) continue;
-		if ((finite_only || finite) && !is_bool_type<node>(type)) {
-			const size_t width = pack_modular_width<node>(type);
-			if (!width || width >= std::numeric_limits<size_t>::digits) {
-				if (finite_only) return {};
-				*finite = false;
-			}
-		}
-		if (std::ranges::find(unheld, name) == unheld.end())
-			unheld.push_back(name);
-	}
-	if (unheld.empty() || !block_reading_constant<node>(text, &unheld))
-		return {};
-	return unheld;
-}
-
-// constants_not_held where each of them has a type of finitely many values
-// (bool, a bitvector of fewer than 64 bits: the values tau_zero_condition
-// reads one by one). An update read from such an input chooses the constants
-// with the conditions its blocks place on them (plan_update).
-template <NodeType node>
-std::vector<std::string> constants_read_by_condition(tref text,
-	const std::vector<std::string>& held)
-{
-	return constants_not_held<node>(text, held, true);
-}
 
 // The tau-typed input @p line as the user wrote it: its specification
 // (local definitions and main formula) with no construction hook run.
@@ -215,12 +165,11 @@ std::vector<std::string> constants_read_by_condition(tref text,
 // nullptr when the stream is not tau-typed, when the line has no `<` (it
 // names no uninterpreted constant, so nobody asks), or does not parse.
 template <NodeType node>
-static tref input_text_as_written(const std::string& line, size_t type,
-	bool names_no_constant = false)
+static tref input_text_as_written(const std::string& line, size_t type)
 {
 	if constexpr (pack_has_tau_ba_v<node>) {
-		if (!is_tau_type<node>(type) || (!names_no_constant
-			&& line.find('<') == std::string::npos)) return nullptr;
+		if (!is_tau_type<node>(type) || line.find('<') == std::string::npos)
+			return nullptr;
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
 		tau_spec<node> written;
@@ -401,92 +350,17 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 		return r.with_assert_check_error(code::missing_type_information,
 			"failed to find the type for the stream",
 			{{label::name, failed_read_stream}});
-	// A `{ }` block inside a tau-typed input that reads a constant of
-	// the run is read at the value the run chose: the input is built
-	// from its text with the values in it (below,
-	// input_definitions_at_the_values). Parsed from the line, the block
-	// would be decided with the constant free. It is refused only when
-	// that cannot be built.
-	// the input as written, when the run has constants it could name
-	const auto names = held_constant_names();
+	// A tau input carries its own constants. Save its text for the order
+	// of names if it is later applied as an update.
 	const tref written = input_text_as_written<node>(line, type);
-	tref as_written = names.empty() ? nullptr : written;
-	// A constant of the run's text that the input names and that has
-	// no value yet (construction folded it away before the run was set
-	// up, so no part of the specification reads it) takes its type's
-	// default now, the value setup gives a constant no part
-	// constrains, so that the input reads it.
-	if (as_written)
-		for (tref c : constants_deep<node>(as_written))
-			if (!r.merge_take(value_text_constant(c))) return r;
-	tref block = block_reading_constant<node>(as_written, &names);
-	// The constants the input names, in its local definitions too: a
-	// name is one constant of one type, and a constant the
-	// specification reads has a value before an input may name it.
-	// The input is refused and asked for again; the run goes on.
-	if (as_written && !r.merge_take(check_input_constants(as_written))) return r;
-	// A `{ }` block of the input that reads a constant the run does not
-	// hold (one an update brings, or a label of the input) is replaced
-	// by the condition it places on the constant, as a block of the
-	// specification is. Construction does so where the block stands
-	// alone in a comparison, and with_conditions_on_constants where it
-	// is joined with others. The condition stays inside
-	// the input's value, and an update read from it chooses the value
-	// with it (plan_update). The read is lifted out of any
-	// run_values_scope, inside which the block would be decided with
-	// the constant free. A condition that is not given refuses the
-	// input (condition_refused), with its cause: the block left as an
-	// atom would be decided free later. An input whose blocks read a
-	// constant of the run too is lifted only where it is built at the
-	// run's values (input_definitions_at_the_values): free, that
-	// constant's blocks would be asked for a condition of their own.
-	bool finite;
-	const auto unheld = constants_not_held<node>(written, names, false, &finite);
-	report condition_failure;
-	auto read_by_condition = [&](bool lifted, auto build) {
-		if (!lifted || unheld.empty()) return build();
-		report before = take_pending_report();
-		auto out = [&] { run_values_lift lift; return build(); }();
-		report during = take_pending_report();
-		note_pending_report(std::move(before));
-		if (during.has_error())
-			condition_failure.append(std::move(during));
-		else note_pending_report(std::move(during));
-		return out;
-	};
-	// The value with the conditions of the blocks that are joined with
-	// others; as it is, and a failure, where one is not given.
-	auto with_conditions = [&](tref v) {
-		auto by_names = with_conditions_on_constants(v);
-		if (by_names.has_value()) return by_names.value();
-		condition_failure.append(std::move(by_names).report());
-		return v;
-	};
-	// an input one of whose blocks was given no condition is refused,
-	// and asked for again
-	auto condition_refused = [&] {
-		if (!condition_failure.has_error()) return false;
-		// a named point (`{c}:qlt`) is no constant in the text
-		tref undecided = block_reading_constant<node>(written, &unheld);
-		r.error(code::unsupported_operation,
-			"a `{ }` block of the input reads an uninterpreted "
-			"constant the run does not hold, and the condition the "
-			"block places on its value could not be given; the "
-			"input is refused",
-			{{label::value, truncate_for_message(undecided
-				? TAU_TO_STR(undecided) : line)},
-			 {label::name, failed_read_stream}});
-		r.append(std::move(condition_failure));
-		return true;
-	};
 	auto typing = typing_of_value<node>(line, type);
-	auto cnst = r.merge_take(read_by_condition(!block, [&] {
+	auto cnst = r.merge_take([&] {
 		const tau_stream_typing_scope as_typed(
 			typing ? &*typing : tau_stream_typing_in_force);
 		return ba_constants<node>::get_input(line,
-			get_ba_type_tree<node>(type)); }));
+			get_ba_type_tree<node>(type));
+	}());
 	if (!cnst) {
-		r.append(std::move(condition_failure));
 		auto type_name = r.merge_take(get_ba_type_name<node>(type));
 		const std::string form =
 			pack_constant_form<node>(get_ba_type_tree<node>(type));
@@ -499,17 +373,12 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 			 {label::time_point,
 				get_io_time_point<node>(tau::trim(var))}});
 	}
-	if (condition_refused()) return r;
 
 	// a stream of the run the input annotates with another type
 	// refuses the input, as it refuses an update, and the run goes on
 	if (!r.merge_take(check_input_stream_types(typing))) return r;
-	// Before the closure check, which reads the definitions
-	// registered now. A value whose blocks were read by condition is
-	// kept as read: read again, its blocks would be decided free.
-	auto applied = unheld.empty() || !finite
-		? r.merge_take(input_with_definitions(line, std::move(*cnst)))
-		: std::move(cnst);
+	// Apply definitions before the closure check.
+	auto applied = r.merge_take(input_with_definitions(line, std::move(*cnst)));
 	if (!applied) return r;
 
 	tref wrapped_const = build_bf_ba_constant<node>(
@@ -517,10 +386,6 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	// A parsed value its type does not hold is refused, not read
 	// as a null.
 	if (!wrapped_const) return not_a_value_of_type<node>(r, type);
-	// a block that reads a constant of the run is built at the run's
-	// values below
-	if (!block) wrapped_const = with_conditions(wrapped_const);
-	if (condition_refused()) return r;
 	// A named point is the constant of its name, read at the run's
 	// value when the step reads its inputs (read_input_constants). A
 	// point the run cannot read (a name it has with another type, has
@@ -542,66 +407,10 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 			 {label::time_point,
 				get_io_time_point<node>(tau::trim(var))}});
 	}
-	// An input that reaches a constant of the run through a definition
-	// of the session (`p(x:sbf) := x = <:c>:sbf.`, then the input
-	// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the call
-	// stands for the definition's body only when the step applies the
-	// definitions, after the run's values were put in the input, so the
-	// body's constant would be read free (at c = 0 the input is F, and
-	// it was read as T). It is read with the definitions the input
-	// calls applied, their bodies at the run's values (below). A call
-	// needs `(`; a text that names a constant but did not parse as
-	// written is not judged.
-	tref through = nullptr;
-	if (line.find('(') != std::string::npos
-		&& (as_written || line.find('<') == std::string::npos))
-		through = constant_through_a_definition<node>(
-			as_written, wrapped_const, names);
-	// a text that names no constant is read as written too
-	if (through && !as_written)
-		as_written = input_text_as_written<node>(line, type, true);
-	// A local definition, a `{ }` block or a definition of the session
-	// that reads a constant of the run: the value with the run's
-	// values in the text, its blocks and the definitions it calls.
-	tref at_values = as_written ? read_by_condition(true, [&] {
-		return input_definitions_at_the_values(as_written, type, applied->first);
-	}) : nullptr;
-	if (at_values) wrapped_const = with_conditions(at_values);
-	if (condition_refused()) return r;
-	// not built at the values (a constant the run has no value for,
-	// or a text that does not build): refused, and asked for again
-	if (!at_values && (block || through))
-		return r.with_error(code::unsupported_operation,
-			block ? "a `{ }` block of the input reads an uninterpreted "
-				"constant of the run, and the input could not be read "
-				"at the value the run chose; the input is refused"
-				: "the input reads an uninterpreted constant of the "
-				"run through a definition of the session, and could "
-				"not be read at the value the run chose; the input is "
-				"refused",
-			{{label::value, block ? truncate_for_message(TAU_TO_STR(block))
-				: TAU_TO_STR(through)}, {label::name, failed_read_stream}});
-	// A value built from its text with the run's constants in it keeps
-	// a starred lookback as written.
-	if constexpr (pack_has_tau_ba_v<node>)
-		if (tref fm = is_tau_type<node>(type)
-				? unpack_tau_constant<node>(wrapped_const) : nullptr;
-			fm && tau::get(fm).find_top(is<node, tau::weak_mark>))
-		{
-			return r.with_error(code::unsupported_operation,
-				"a weak read before the current step (x[t-k*]) in an "
-				"input that reads an uninterpreted constant of the run "
-				"is not supported; the input is refused",
-				{{label::value, truncate_for_message(line)},
-				 {label::name, failed_read_stream}});
-		}
-	// the input's text as written, for the order of its values
-	if (tref text = as_written ? as_written : written) {
-		tref main = tau::get(text).find_top(is<node, tau::main>);
-		auto& entry = inputs_texts_.emplace_back(tau::geth(wrapped_const),
-			tau::geth(main ? tau::trim(main) : text));
-		// Its streams as written can disappear at the chosen values.
-		if (at_values) inputs_from_text_.push_back(entry);
+	if (written) {
+		tref main = tau::get(written).find_top(is<node, tau::main>);
+		inputs_texts_.emplace_back(tau::geth(wrapped_const),
+			tau::geth(main ? tau::trim(main) : written));
 	}
 	return r.with_value(wrapped_const);
 }
@@ -1189,18 +998,6 @@ inline std::optional<code> last_error_code(const report& rep) {
 	return last;
 }
 
-// Where @p x first occurs in the printed @p text: the order of the text.
-// A form printed with its type is found without it too; npos when absent.
-template <NodeType node>
-static size_t text_position(const std::string& text, const std::string& x) {
-	if (x.empty()) return std::string::npos;
-	if (size_t p = text.find(x); p != std::string::npos) return p;
-	if (size_t colon = x.rfind(':'); colon != std::string::npos
-		&& colon > 0 && x.front() != '<')
-		return text.find(x.substr(0, colon));
-	return std::string::npos;
-}
-
 // How a constant of name @p name is printed: `<:c>`.
 template <NodeType node>
 static std::string constant_text(const std::string& name) {
@@ -1231,56 +1028,52 @@ static void in_text_order(tref root, const auto& visit) {
 }
 
 // The names of the uninterpreted constants of @p fm in the order they are
-// first written (in_text_order), added to @p names; a `{ }` block adds the
-// names its formula reads where the block stands.
+// first written (in_text_order), added to @p names. A value names none
+// of the constants of the formula that holds it.
 template <NodeType node>
-void add_constants_in_text_order(tref fm,
-	std::vector<std::string>& names)
-{
-	using tau = tree<node>;
+void add_constants_in_text_order(tref fm, std::vector<std::string>& names) {
 	in_text_order<node>(fm, [&](tref n) {
-		if (is_uconst<node>(n)) {
-			std::string name = tau::get(n).get_string();
-			if (std::ranges::find(names, name) == names.end())
-				names.push_back(std::move(name));
-			return;
-		}
-		if constexpr (pack_has_tau_ba_v<node>) {
-			const auto& t = tau::get(n);
-			if (t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant())
-				if (tref main = unpack_tau_constant<node>(n))
-					add_constants_in_text_order<node>(main, names);
-		}
+		if (!is_uconst<node>(n)) return;
+		std::string name = tree<node>::get(n).get_string();
+		if (std::ranges::find(names, name) == names.end())
+			names.push_back(std::move(name));
 	});
 }
 
 // The names of the uninterpreted constants of @p texts in the order they
 // are first written (add_constants_in_text_order): the order a run prints
-// the values it chose, so that the same input prints the same text. A name
-// only a `{ }` block reads is among them: the specification reads it, and
-// an input that names it is refused while the run has no value for it.
+// the values it chose.
 template <NodeType node>
-static std::vector<std::string> constants_in_text_order(const trefs& texts) {
+static std::vector<std::string> constants_in_text_order(const trefs& texts,
+	bool program_set = false)
+{
+	using tau = tree<node>;
 	std::vector<std::string> names;
-	for (tref fm : texts) add_constants_in_text_order<node>(fm, names);
+	for (tref fm : texts) {
+		if (!program_set) add_constants_in_text_order<node>(fm, names);
+		// Running a term runs its literal specifications. Only these
+		// literals, at one depth, supply names to the game.
+		else if constexpr (pack_has_tau_ba_v<node>)
+			in_text_order<node>(fm, [&](tref n) {
+				const auto& t = tau::get(n);
+				if (t.is(tau::bf) && t.child_is(tau::ba_constant))
+					if (tref main = unpack_tau_constant<node>(n))
+						add_constants_in_text_order<node>(main, names);
+			});
+	}
 	return names;
-}
-
-template <NodeType node>
-static std::vector<std::string> constants_in_text_order(tref fm) {
-	return constants_in_text_order<node>(fm ? trefs{ fm } : trefs{});
 }
 
 // Prints `<:c> := v` for each of @p values, in the order of @p order (the
 // constants as they occur in the text), a constant @p order does not name
-// after the others, by its name.
+// after the others, by its name. A run that a check of a verdict plays prints none.
 template <NodeType node>
 void print_chosen_constants(
 	std::vector<std::pair<htref, htref>> values,
 	const std::vector<std::string>& order)
 {
 	using tau = tree<node>;
+	if (!ltl_decision_output_on) return;
 	auto name_of = [](const htref& c) -> std::string {
 		tref u = tau::get(c->get()).find_top(is_uconst<node>);
 		return u ? tau::get(u).get_string() : std::string{};
@@ -1308,6 +1101,19 @@ static bool has_hidden_choice_constant(tref fm) {
 	return fm && tau::get(fm).find_top([](tref n) {
 		return is_uconst<node>(n) && is_hidden_choice_constant_name(
 			tau::get(n).get_string()); }) != nullptr;
+}
+
+// The run's user constants. A compiled union's selector and predicted
+// values belong to the player. written_form handles those choices.
+template <NodeType node>
+static assignment<node> visible_constant_values(
+	const std::vector<std::pair<htref, htref>>& constants)
+{
+	assignment<node> values;
+	for (const auto& [c, v] : constants)
+		if (!has_hidden_choice_constant<node>(c->get()))
+			values.emplace(c->get(), v->get());
+	return values;
 }
 
 // Whether @p fm reads a hidden stream of a compiled value of type tau
@@ -1520,31 +1326,6 @@ tref read_chosen_constants(tref fm, const assignment<node>& chosen,
 	return held.empty() ? fm : rewriter::replace<node>(fm, held);
 }
 
-// The constants @p fm reads, as `bf` nodes, inside the tau constants it
-// holds too, each once.
-template <NodeType node>
-trefs constants_deep(tref fm) {
-	using tau = tree<node>;
-	trefs out;
-	auto add = [&](tref v) {
-		if (std::ranges::none_of(out, [&](tref w) {
-			return tau::subtree_equals(v, w); })) out.push_back(v);
-	};
-	for (tref b : tau::get(fm).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
-		add(b);
-	if constexpr (pack_has_tau_ba_v<node>)
-		for (tref b : tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-			if (tref main = unpack_tau_constant<node>(b))
-				for (tref v : constants_deep<node>(main)) add(v);
-	return out;
-}
-
 // Gives each stream the formulas @p fms name and @p ctx knows no type of the
 // type it has in them: one namespace of streams, one type per stream, whether
 // the formula, a constant of type tau or a declaration without a type names
@@ -1599,80 +1380,8 @@ static void take_stream_types(io_context<node>& ctx, const trefs& fms) {
 	}
 }
 
-// A constant of the run (named in @p run_names) that an input reaches
-// through a definition of the session; nullptr when there is none.
-// - A constant of the run its parsed value @p value names that its text as
-//   written (@p as_written; nullptr when the text names no constant) does
-//   not: a call brought it.
-// - The definitions of the session it calls (in @p as_written, else in
-//   @p value), inside its blocks too, and those they call in turn, matched
-//   by name: one whose body names a constant of the run. A call in the
-//   parsed value is not yet expanded (the step applies the definitions).
-//   The input's own local definitions are not told apart from the
-//   session's ones of the same name (such an input is refused).
-template <NodeType node>
-tref constant_through_a_definition(tref as_written, tref value,
-	const std::vector<std::string>& run_names)
-{
-	using tau = tree<node>;
-	if (run_names.empty()) return nullptr;
-	auto name_of = [](tref c) { return uconst_name_and_type<node>(c).first; };
-	auto of_run = [&](const std::string& name) {
-		return !name.empty() && std::ranges::find(run_names, name)
-			!= run_names.end();
-	};
-	if (value) {
-		std::vector<std::string> written;
-		if (as_written)
-			for (tref c : constants_deep<node>(as_written))
-				written.push_back(name_of(c));
-		for (tref c : constants_deep<node>(value))
-			if (const std::string n = name_of(c); of_run(n)
-				&& std::ranges::find(written, n) == written.end())
-				return c;
-	}
-	const auto defs = definitions<node>::instance().get_sym_defs();
-	if (defs.empty()) return nullptr;
-	std::vector<size_t> called;
-	trefs todo;
-	if (tref start = as_written ? as_written : value) todo.push_back(start);
-	while (!todo.empty()) {
-		tref fm = todo.back();
-		todo.pop_back();
-		trefs refs = tau::get(fm).select_all(is<node, tau::ref>);
-		if constexpr (pack_has_tau_ba_v<node>)
-			for (tref b : tau::get(fm).select_all([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::bf) && t.has_child()
-					&& tau::get(tau::trim(n)).is_ba_constant(); }))
-				if (tref main = unpack_tau_constant<node>(b))
-					todo.push_back(main);
-		for (tref ref : refs) {
-			const size_t name = get_rr_sig<node>(ref).name;
-			if (std::ranges::find(called, name) != called.end()) continue;
-			called.push_back(name);
-			for (const auto& [head, body] : defs) {
-				// a session head is the rec_relation's first child,
-				// `wff` > `wff_ref` > `ref` (or the bf form)
-				tref h = head->get();
-				while (h && !tau::get(h).is(tau::ref))
-					h = tau::get(h).children_size() == 1
-						? tau::get(h).first() : nullptr;
-				if (!h || get_rr_sig<node>(h).name != name) continue;
-				for (tref c : constants_deep<node>(body->get()))
-					if (of_run(name_of(c))) return c;
-				todo.push_back(body->get());
-			}
-		}
-	}
-	return nullptr;
-}
-
 // The tau constant @p b with @p main in place of its main formula and its
 // own local definitions kept; nullptr when @p b holds no tau constant.
-// Packed from the main alone, a call of a local definition lost its rule:
-// the input `p(x:sbf) := T. p(<:c>:sbf).` read at <:c> := 0 was `p(0)`
-// with no definition, and the step found no solution.
 template <NodeType node>
 static tref tau_constant_with_main(tref b, tref main) {
 	using tau = tree<node>;
@@ -1734,60 +1443,6 @@ static result<typename node::constant> tau_value_with_term(
 	}, original);
 }
 
-// The tau constant @p b with @p term in place of its own.
-template <NodeType node>
-static tref tau_constant_with_term(tref b, tref term) {
-	using tau = tree<node>;
-	auto out = tau_value_with_term<node>(
-		tau::get(tau::trim(b)).get_ba_constant(), term);
-	if (!out.has_value()) {
-		note_pending_failure(std::move(out));
-		return nullptr;
-	}
-	return build_bf_ba_constant<node>(out.value(),
-		get_ba_type_id<node>(tau_type<node>()));
-}
-
-// @p fm with each constant of @p chosen at its value, inside the tau
-// constants (`{ }` blocks) it holds too: a block is a value of the run,
-// and the run has one value of each constant. A block keeps its local
-// definitions (tau_constant_with_main).
-template <NodeType node>
-tref read_chosen_constants_deep(tref fm,
-	const assignment<node>& chosen)
-{
-	using tau = tree<node>;
-	tref out = read_chosen_constants<node>(fm, chosen);
-	if constexpr (pack_has_tau_ba_v<node>) {
-		subtree_map<node, tref> changes;
-		for (tref b : tau::get(out).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-		{
-			tref main = unpack_tau_constant<node>(b);
-			if (!main) continue;
-			// An expression (a union, a complement, ... of literals) is
-			// read literal by literal, in its term: its main is only the
-			// formula combination of its literals, another set, and a
-			// constant with that main would be a literal.
-			if (tref term = tau_expression_term<node>(b)) {
-				tref inner = read_chosen_constants_deep<node>(term, chosen);
-				if (inner == term) continue;
-				if (tref with = tau_constant_with_term<node>(b, inner))
-					changes.emplace(b, with);
-				continue;
-			}
-			tref inner = read_chosen_constants_deep<node>(main, chosen);
-			if (inner == main) continue;
-			if (tref with = tau_constant_with_main<node>(b, inner))
-				changes.emplace(b, with);
-		}
-		if (!changes.empty()) out = rewriter::replace<node>(out, changes);
-	}
-	return out;
-}
-
 template <NodeType node>
 tref read_chosen_constants(tref fm,
 	const std::vector<std::pair<htref, htref>>& chosen)
@@ -1810,54 +1465,12 @@ static tref typed_default_constant(size_t tid) {
 // names, in the order they first occur in @p fm.
 template <NodeType node>
 trefs constants_of(tref fm) {
-	using tau = tree<node>;
-	trefs out;
-	if (!fm) return out;
-	for (tref b : tau::get(fm).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
-		if (std::ranges::none_of(out, [&](tref c) {
-			return tau::subtree_equals(c, b); })) out.push_back(b);
-	return out;
+	return names_of<node>(fm);
 }
 
-// A tau constant (`{ }` block) of @p fm whose formula reads an
-// uninterpreted constant, at any depth; nullptr when none does. With
-// @p names, only a constant of one of these names counts.
-template <NodeType node>
-tref block_reading_constant(tref fm,
-	const std::vector<std::string>* names)
-{
-	using tau = tree<node>;
-	if (!fm) return nullptr;
-	if constexpr (pack_has_tau_ba_v<node>) {
-		auto counts = [&](tref n) {
-			return is_uconst<node>(n) && (!names || std::ranges::find(
-				*names, tau::get(n).get_string()) != names->end());
-		};
-		for (tref b : tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.has_child()
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
-		{
-			tref main = unpack_tau_constant<node>(b);
-			if (!main) continue;
-			if (tau::get(main).find_top(counts)
-				|| block_reading_constant<node>(main, names)) return b;
-		}
-	}
-	return nullptr;
-}
-
-// The texts the values of the constants are chosen from, as the user wrote
-// them and in the order written: the specification of the run before any
-// construction hook or normalization read it (the REPL's run, a
-// specification file, the API's string entry), for a history reference
-// the commands the entry came from, for an update the update as given.
-// Their order of constants and of written values makes the choice a
-// function of the text, and a `{ }` block that reads a constant is still
-// in them (block_reading_constant).
+// A run prints the values of its constants in their order in the text
+// before construction and normalization, including the texts a history
+// reference came from.
 template <NodeType node>
 inline trefs& constant_choice_texts() {
 	static thread_local trefs texts;
@@ -1886,31 +1499,6 @@ struct constant_choice_text_scope {
 		constant_choice_texts<node>() = std::move(outer);
 	}
 };
-
-// The first `{ }` block of @p spec, the specification as it reaches the
-// run, that still reads an uninterpreted constant; nullptr when none does.
-// A block whose condition on its constants is given was replaced by that
-// condition when its comparison was built (wff_eq, wff_neq:
-// tau_one_condition, tau_zero_condition): it is gone from @p spec, the
-// constants it read are read outside any block, and choose_constant_values
-// reads the condition with the rest (`{ <:c>:sbf != 0 }:tau != 0` is
-// `<:c>:sbf != 0`). A block that is left reads a constant whose condition is
-// not given, one with streams that is nonempty for some values only: a
-// value chosen without it could break the block's requirement.
-// The constants are all those @p spec reads, inside its blocks too
-// (constants_in_text_order), unlike the named-values branch's check of a
-// block the run holds the constant of: here a constant is one symbol even
-// when only blocks read it, and two left blocks that read it, each decided
-// inside a step with the constant free (run_values_scope), could take it at
-// two values.
-template <NodeType node>
-static tref block_left_reading_constant(tref spec) {
-	const std::vector<std::string> names =
-		constants_in_text_order<node>(spec);
-	if (names.empty()) return nullptr;
-	if (tref b = block_reading_constant<node>(spec, &names)) return b;
-	return nullptr;
-}
 
 // The last whole number that is tried by itself for a value, up and down.
 inline constexpr unsigned last_counted = 16;
@@ -2606,37 +2194,10 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// from the start of the run
 	io_context<node> ctx = given;
 	take_stream_types<node>(ctx, { spec });
-	// A term of type tau is the set of programs it denotes, played below
-	// as its compiled specification.
-	// A `{ }` block of the specification that reads an uninterpreted
-	// constant is replaced, when its comparison is built, by the condition
-	// it places on the constant, which the run's choice of the values reads
-	// with the rest. A block whose condition is not given is left
-	// (block_left_reading_constant), and a value chosen without it could
-	// break the block's requirement. Such a specification is played by the
-	// game, as `realizable` decides it (block_route): the data game reads
-	// the condition the block places on the constant as the condition of a
-	// class (class_code), the values are chosen from those the game is won
-	// for, and they are put into the blocks too, so the game played with
-	// them decides the blocks with no constant left free. A value that
-	// broke a block would leave that game lost, and the run without a
-	// program, never one that breaks the specification.
-	// (A program-set expression is a block itself; its parameters are
-	// compiled, program_set.h.)
-	const bool block_route = !tau::get(spec).is(tau::bf)
-		&& block_left_reading_constant<node>(spec) != nullptr;
-	// the order the constants occur in as written, the order their values
-	// are printed in
-	// the values of the constants are chosen from this text: the
-	// specification as written when the caller gave it (the REPL's run),
-	// else as it reaches here
+	// Print the chosen values in the order of the specification as written.
 	constant_choice_text_scope<node> choice_text(spec);
-	auto constant_order = constants_in_text_order<node>(constant_choice_texts<node>());
-	// the constants of that text, typed as written there
-	std::vector<htref> text_constants;
-	for (tref text : constant_choice_texts<node>())
-		for (tref c : constants_deep<node>(text))
-			text_constants.push_back(tau::geth(c));
+	auto constant_order = constants_in_text_order<node>(constant_choice_texts<node>(),
+		tau::get(spec).is(tau::bf));
 	spec = fixed_copy_event<node>(spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
 	// An update the run carries is read inside the run by its
@@ -2701,7 +2262,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// implies it, whose program is one of it, and the program `realizable`
 	// answers T for (with_undecided_parts_as). Every output the
 	// specification names stays an output of the run.
-	if (!witness_ltl_route && !block_route)
+	if (!witness_ltl_route)
 		for (size_t moves = 0; moves < 2; ++moves)
 			if (const tref played = with_undecided_parts_as<node>(
 				spec, false, moves); played)
@@ -2738,14 +2299,9 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// values from those the game is won for (ltl_constants_condition)
 	// and then plays the specification with the values in it: no
 	// step chooses a constant again, and nothing of the constant is
-	// left for a step to read. A constant a left `{ }` block reads
-	// (block_route) is one of them: the game reads the condition the
-	// block places on it, and its value is put into the block too.
-	auto reads_constants = [&](tref fm) {
-		return tau::get(fm).find_top(is_uconst<node>)
-			|| (block_route && block_reading_constant<node>(fm));
-	};
-	if (reads_constants(spec)) {
+	// left for a step to read. The constants of a tau value belong to
+	// its own specification.
+	if (tau::get(spec).find_top(is_uconst<node>)) {
 		auto cond_r = ltl_constants_condition<node>(spec);
 		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 		if (!cond && answered_by_a_rule<node>(r, spec, cond_r.report()))
@@ -2773,23 +2329,20 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		// every constant of the specification gets a value; one the
 		// condition leaves free gets its type's default
 		TAU_TRY(game_constants, choose_constant_values<node>(cond,
-			block_route ? constants_deep<node>(spec)
-				: constants_of<node>(spec)));
+			constants_of<node>(spec)));
 	}
 	if (!game_constants.empty()) {
 		spec_with_constants = spec;
 		subtree_map<node, tref> values;
 		for (const auto& [c, v] : game_constants)
 			values.emplace(c->get(), v->get());
-		spec = block_route
-			? read_chosen_constants_deep<node>(spec, values)
-			: rewriter::replace<node>(spec, values);
+		spec = rewriter::replace<node>(spec, values);
 		LOG_DEBUG << "The specification the run plays, with the "
 			"values of its constants: " << LOG_FM(spec);
 	}
 	// choose_constant_values gives every constant of the
 	// specification a value
-	if (reads_constants(spec))
+	if (tau::get(spec).find_top(is_uconst<node>))
 		return r.with_assert_check_error(code::internal_error,
 			"an uninterpreted constant of the specification got no "
 			"value before the first step");
@@ -2834,9 +2387,12 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	{
 		interpreter i{ ctx };
 		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+		if (spec_with_constants && std::ranges::any_of(game_constants,
+			[](const auto& x) { return !has_hidden_choice_constant<node>(
+				x.first->get()); }))
+			i.quoted_spec_ = tau::geth(spec_with_constants);
 		i.constants_ = std::move(game_constants);
 		i.constant_order_ = std::move(constant_order);
-		i.text_constants_ = std::move(text_constants);
 		i.written_terms_ = std::move(written_terms);
 		// the Mealy view, when the strategy plays one
 		if (view) i.cached_solution = std::move(view);
@@ -2954,7 +2510,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	const code failed = last_error_code(full.report())
 		.value_or(code::solver_error);
 	const bool gave_up = !full.has_value(), goal = witness_ltl_route
-		|| block_route || realizability_has_game_operators<node>(spec);
+		|| realizability_has_game_operators<node>(spec);
 	if (gave_up && answered_by_a_rule<node>(r, spec, full.report())) return r;
 	// a formula for the steps says that a strategy exists, though the game on it
 	// gives no player
@@ -2999,7 +2555,6 @@ result<interpreter<node>>
 	for (const auto& [c, v] : constants) {
 		i.constants_.emplace_back(tree<node>::geth(c), tree<node>::geth(v));
 		i.constant_order_.push_back(uconst_name_and_type<node>(c).first);
-		i.text_constants_.push_back(tree<node>::geth(c));
 	}
 
 	subtree_map<node, size_t> current_inputs;
@@ -3958,12 +3513,6 @@ result<typename interpreter<node>::step_result>
 interpreter<node>::take_step_(const assignment<node>& values,
 	std::optional<bool> has_this)
 {
-	// A `{ }` block a value of the step reads is decided as on devel, not
-	// lifted into a condition on the constants it reads (run_values_scope):
-	// the step's formula is the specification and its inputs at the values
-	// the run chose, and a constant that is left (one an input names that
-	// neither the run nor its specification holds, a label of the input)
-	// must not become a free symbol the step's solver would try to write.
 	run_values_scope run_values;
 	// an update the run carries, as in make_interpreter
 	run_update_scope run_update_reading;
@@ -4042,7 +3591,6 @@ interpreter<node>::take_step_(const assignment<node>& values,
 		|| time_point < last_unasked_step();
 	// Save inputs in memory
 	std::optional<std::set<std::string>> carriers;
-	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
 		// The run chooses its outputs. A value given for one would stay in
@@ -4051,14 +3599,11 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			return r.with_error(code::invalid_argument,
 				"a step takes the values of inputs, and the run chooses "
 				"those of outputs", {{label::name, get_var_name<node>(var)}});
-		// An input is read with the constants at the values the run chose
-		// (one value for the whole run), also inside its `{ }` blocks.
 		TAU_TRY(tref read, read_input_constants(value));
 		if constexpr (pack_has_tau_ba_v<node>)
 			read = carried_update(var, read, carriers);
 		memory[var] = read;
 	}
-	inputs_from_text_.clear();
 	inputs_texts_.clear();
 
 	if (!has_this) has_this = std::ranges::any_of(inputs,
@@ -4069,8 +3614,8 @@ interpreter<node>::take_step_(const assignment<node>& values,
 				"the `this` stream needs the type tau, which this "
 				"build does not have");
 		} else {
-			// the specification this step follows, with the values the
-			// run has played in it
+			// Quote the specification before the choices of its constants.
+			// The fixed steps still read the values the run has played.
 			// A compiled value of type tau (a run of a term, an update
 			// that is a union or a complement) is fed back as written:
 			// its hidden streams only decide realizability and enter no
@@ -4081,7 +3626,8 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			// form stops the step with the reason. The printed
 			// specification takes the same path (spec_as_shown).
 			std::string why;
-			tref packed = spec_as_shown(current_spec_fm(), why);
+			tref packed = spec_as_shown(quoted_spec_ ? quoted_spec_->get()
+				: current_spec_fm(), why);
 			if (!why.empty())
 				return r.with_error(code::unsupported_operation,
 					"the specification the run plays, read as `this`, "
@@ -5738,52 +5284,6 @@ std::pair<tref, bool> interpreter<node>::still_asked(tref alt, int_t start,
 	return { changed ? build_wff_and<node>(kept) : alt, narrowed };
 }
 
-/** @internal @copydoc interpreter::choose_constant_at_first_sight @endinternal */
-template <NodeType node>
-result<bool> interpreter<node>::choose_constant_at_first_sight(tref var) {
-	using tau = tree<node>;
-	result<bool> r;
-	// NOT DECIDED YET: a constant the run meets first in an input
-	// is chosen there, once, by choose_constant_values with no condition
-	// (its typed default), and kept. This is the one place that choice
-	// is made.
-	TAU_TRY(auto brought, choose_constant_values<node>(tau::_T(),
-		trefs{ tau::get(var).is(tau::bf) ? var : tau::get(tau::bf, var) }));
-	for (const auto& cv : brought) constants_.push_back(cv);
-	if (brought.empty()) return r.with_value(false);
-	tref u = tau::get(var).find_top(is_uconst<node>);
-	const std::string name = u ? tau::get(u).get_string() : std::string{};
-	if (std::ranges::find(constant_order_, name) == constant_order_.end())
-		constant_order_.push_back(name);
-	LOG_INFO << "An input names an uninterpreted constant the run has not "
-		"chosen; it is chosen now and kept:";
-	print_chosen_constants<node>(brought, constant_order_);
-	return r.with_value(true);
-}
-
-/** @internal @copydoc interpreter::value_text_constant @endinternal */
-template <NodeType node>
-result<bool> interpreter<node>::value_text_constant(tref c) {
-	using tau = tree<node>;
-	result<bool> r;
-	tref u = tau::get(c).find_top(is_uconst<node>);
-	if (!u) return r.with_value(false);
-	const std::string name = tau::get(u).get_string();
-	// one with a value already, of any type
-	if (std::ranges::any_of(constants_, [&](const auto& cv) {
-		tref k = tau::get(cv.first->get()).find_top(is_uconst<node>);
-		return k && tau::get(k).get_string() == name; }))
-		return r.with_value(false);
-	// the constant as the run's text types it
-	for (const htref& h : text_constants_) {
-		tref k = tau::get(h->get()).find_top(is_uconst<node>);
-		if (!k || tau::get(k).get_string() != name) continue;
-		TAU_TRY(bool chosen, choose_constant_at_first_sight(h->get()));
-		return r.with_value(chosen);
-	}
-	return r.with_value(false);
-}
-
 // The value of the type error for the constant @p c, which @p where types
 // otherwise than the run, whose type for it is @p running:
 // `<:c>:tau in the update, <:c>:sbf in the run`.
@@ -5801,24 +5301,6 @@ std::string constant_types_text(tref c, size_t running,
 		+ text + type_name(running) + " in the run";
 }
 
-// A name has one type in the run. With no conflicting type, the name
-// belongs to the specification but still has no value.
-template <NodeType node, typename T>
-static result<T> unreadable_input_constant(result<T>& r, tref c,
-	std::optional<size_t> other = {})
-{
-	if (other) return r.with_error(code::type_error,
-		"the input names an uninterpreted constant the run has "
-		"chosen, with another type than the run's; annotate the "
-		"constant in the input with its type",
-		{{label::value, constant_types_text<node>(c, *other, "the input")}});
-	return r.with_error(code::unsupported_operation,
-		"the input names an uninterpreted constant the "
-		"specification reads, and the run has no value for it; "
-		"the input is refused",
-		{{label::value, TAU_TO_STR(c)}});
-}
-
 /** @internal @copydoc interpreter::read_input_constants @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
@@ -5829,76 +5311,19 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 	// value the run has chosen for it.
 	if (tref point = named_point_of<node>(value))
 		return named_point_value(point);
-	if (!value || !tau::get(value).find_top([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-		return r.with_value(value);
-	// a value read() built from the text of the input, with the run's
-	// values in it already: its text as written is kept beside it
-	for (const auto& [from_text, written] : inputs_from_text_)
-		if (tau::subtree_equals(from_text->get(), value)) {
-			if (tref m = unpack_tau_constant<node>(value))
-				inputs_as_written_.emplace_back(tau::geth(m), written);
-			return r.with_value(value);
-		}
-	// A caller may give step() a value without text. Check the actual
-	// constants, including those in blocks, in printed order.
-	trefs named = constants_deep<node>(value);
-	if (named.size() > 1) {
-		const std::string text = TAU_TO_STR(value);
-		std::ranges::stable_sort(named, {}, [&](tref c) {
-			auto name = uconst_name_and_type<node>(c).first;
-			return std::pair{ text_position<node>(text,
-				constant_text<node>(name)), name };
-		});
-	}
-	auto chosen = chosen_constants();
-	for (tref c : named) {
-		if (std::ranges::any_of(chosen, [&](const auto& kv) {
-			return tau::subtree_equals(kv.first, c); })) continue;
-		const auto name = uconst_name_and_type<node>(c).first;
-		for (const auto& [k, _] : chosen)
-			if (auto key = uconst_name_and_type<node>(k); key.first == name)
-				return unreadable_input_constant<node>(r, c, key.second);
-		// A constant folded away from the specification takes its
-		// default. Other names stay labels, so distinct inputs such as
-		// `<:x> = 0` and `<:y> = 0` do not both turn into T.
-		TAU_TRY(bool valued, value_text_constant(c));
-		if (valued) {
-			chosen.clear();
-			chosen = chosen_constants();
-		} else if (std::ranges::find(constant_order_, name) != constant_order_.end())
-			return unreadable_input_constant<node>(r, c);
-	}
-	tref read = chosen.empty() ? value
-		: read_chosen_constants_deep<node>(value, chosen);
-	chosen.clear();
-	// the input as written, kept beside it: an update read at the run's
-	// values can lose a stream it names, which the run keeps
-	// (inputs_as_written_, plan_update)
-	auto text = std::ranges::find_if(inputs_texts_, [&](const auto& entry) {
-		return tau::subtree_equals(entry.first->get(), value); });
-	if (read == value && text == inputs_texts_.end()) return r.with_value(read);
-	tref m = unpack_tau_constant<node>(read);
-	// A value made false is the bare 0, with no block.
-	if (!m && tau::get(read).equals_0()) m = tau::_F();
-	if (!m) return r.with_value(read);
-	if (read != value)
-		if (tref original = unpack_tau_constant<node>(value))
-			inputs_as_written_.emplace_back(tau::geth(m), tau::geth(original));
-	// Keep the order of values apart from inputs_as_written_, whose
-	// fallback gives an update the streams of every input of its step.
-	if (text != inputs_texts_.end()) {
-		// An input read again as the same formula from the same text
-		// adds nothing (input_texts_of finds the first such pair): kept
-		// once, so a run that reads the same input at every step does
-		// not grow this list, nor the scan of every update, with its
-		// length.
-		if (std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
+	if (!value) return r.with_value(value);
+	// Keep each distinct text for an update just once, even when a run
+	// reads the same input at every step.
+	for (const auto& [read, text] : inputs_texts_) {
+		if (!tau::subtree_equals(read->get(), value)) continue;
+		tref m = unpack_tau_constant<node>(value);
+		if (m && std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
 			return tau::subtree_equals(kept.first->get(), m)
-				&& tau::subtree_equals(kept.second->get(), text->second->get());
-		})) run_input_texts_.emplace_back(tau::geth(m), text->second);
+				&& tau::subtree_equals(kept.second->get(), text->get());
+		})) run_input_texts_.emplace_back(tau::geth(m), text);
+		break;
 	}
-	return r.with_value(read);
+	return r.with_value(value);
 }
 
 /** @internal @copydoc interpreter::input_texts_of @endinternal */
@@ -5978,31 +5403,6 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	return out;
 }
 
-/** @internal @copydoc interpreter::check_input_constants @endinternal */
-template <NodeType node>
-result<bool> interpreter<node>::check_input_constants(tref as_written) const
-{
-	result<bool> r;
-	if (!as_written) return r.with_value(true);
-	const assignment<node> chosen = chosen_constants();
-	for (tref c : constants_deep<node>(as_written)) {
-		const auto [name, type] = uconst_name_and_type<node>(c);
-		if (name.empty()) continue;
-		bool same = false;
-		std::optional<size_t> other;
-		for (const auto& [k, _] : chosen) {
-			const auto [kname, ktype] = uconst_name_and_type<node>(k);
-			if (kname != name) continue;
-			if (ktype == type) same = true;
-			else other = ktype;
-		}
-		if (same) continue;
-		if (other || std::ranges::find(constant_order_, name) != constant_order_.end())
-			return unreadable_input_constant<node>(r, c, other);
-	}
-	return r.with_value(true);
-}
-
 /** @internal @copydoc interpreter::named_point_value @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::named_point_value(tref point) const {
@@ -6023,18 +5423,14 @@ result<tref> interpreter<node>::named_point_value(tref point) const {
 		"the named point is an uninterpreted constant the run has with "
 		"another type; a name is one constant of one type",
 		{{label::value, TAU_TO_STR(point)}});
-	// As for a tau input that names such a constant (read_input_constants):
-	// a value chosen now could contradict what the run accepted.
+	// A value chosen now could contradict what the run accepted.
 	if (std::ranges::find(constant_order_, key.first)
 		!= constant_order_.end())
 		return r.with_error(code::unsupported_operation,
 			"the named point is an uninterpreted constant the "
 			"specification reads, and the run has no value for it",
 			{{label::value, TAU_TO_STR(point)}});
-	// A name the run has no constant of is not chosen here: whether a run
-	// gives such a name a value when it first meets it is not settled
-	// (choose_constant_at_first_sight), and a qlt value is one rational,
-	// so the name cannot stay a label as in a tau input either.
+	// A qlt input denotes one rational, so its name must have a value.
 	return r.with_error(code::invalid_argument,
 		"the named point is no uninterpreted constant of the run; a run "
 		"reads a named point at the value it has chosen for the constant "
@@ -6085,80 +5481,6 @@ result<bool> interpreter<node>::check_input_stream_types(
 		if (!r.has_value()) return r;
 	}
 	return result<bool>{ true };
-}
-
-/** @internal @copydoc interpreter::held_constant_names @endinternal */
-template <NodeType node>
-std::vector<std::string> interpreter<node>::held_constant_names() const {
-	std::vector<std::string> names = constant_order_;
-	for (const auto& [c, _] : constants_)
-		if (std::string name = uconst_name_and_type<node>(c->get()).first;
-			!name.empty() && std::ranges::find(names, name) == names.end())
-				names.push_back(std::move(name));
-	return names;
-}
-
-/** @internal @copydoc interpreter::with_conditions_on_constants @endinternal */
-template <NodeType node>
-result<tref> interpreter<node>::with_conditions_on_constants(tref fm) const {
-	using tau = tree<node>;
-	result<tref> r;
-	const std::vector<std::string> names
-		= constants_not_held<node>(fm, held_constant_names());
-	if (names.empty()) return r.with_value(fm);
-	// Decided as outside a run: in a step the names are free in each
-	// comparison, and two comparisons could read two values of one.
-	run_values_lift outside;
-	report before = take_pending_report();
-	// A comparison or a quantified formula without a stream, a step or a
-	// call has one truth value for the whole run, a condition on its names.
-	auto has_one_truth = [](tref n) {
-		const auto& t = tau::get(n);
-		return (is_atomic_fm<node>(n) || (t.is(tau::wff)
-				&& (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all))))
-			&& !t.find_top([](tref m) {
-				const auto& x = tau::get(m);
-				return is_io_var<node>(m) || is_temporal_quantifier<node>(m)
-					|| x.is(tau::wff_once) || x.is(tau::wff_historically)
-					|| x.is(tau::constraint) || x.is(tau::ref)
-					|| x.is(tau::capture); })
-			&& std::ranges::all_of(get_free_vars<node>(n), [](tref v) {
-				return tau::get(v).child_is(tau::uconst_name); });
-	};
-	// a part whose condition is not given
-	tref undecided = nullptr;
-	auto read = [&](const auto& self, tref f) -> tref {
-		if (undecided || !block_reading_constant<node>(f, &names)) return f;
-		subtree_map<node, tref> changes;
-		for (tref part : tau::get(f).select_top(has_one_truth)) {
-			if (!block_reading_constant<node>(part, &names)) continue;
-			auto condition = normalize_non_temp<node>(part);
-			if (!condition.has_value() || block_reading_constant<node>(
-				condition.value(), &names))
-			{
-				undecided = part;
-				note_pending_failure(std::move(condition));
-				return f;
-			}
-			changes.emplace(part, condition.value());
-		}
-		if (!changes.empty()) f = rewriter::replace<node>(f, changes);
-		changes.clear();
-		// a value is read as the formula that it is, at any depth
-		for (tref b : tau::get(f).select_top(is_child<node, tau::ba_constant>))
-			if (tref v = map_value_formulas<node>(b, [&](tref g) {
-				return self(self, g); }); v != b) changes.emplace(b, v);
-		return changes.empty() ? f : rewriter::replace<node>(f, changes);
-	};
-	tref given = read(read, fm);
-	report during = take_pending_report();
-	note_pending_report(std::move(before));
-	if (!undecided) return r.with_value(given);
-	r.append(std::move(during));
-	return r.with_error(code::unsupported_operation, "the condition that a "
-		"comparison of values places on an uninterpreted constant the run "
-		"does not hold could not be given",
-		{{label::value, truncate_for_message(TAU_TO_STR(undecided))}});
 }
 
 // Writing out the calls of an input can give a formula or a term over
@@ -6230,90 +5552,6 @@ result<typename node::constant_with_type>
 	return r.with_value(std::move(c));
 }
 
-/** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */
-template <NodeType node>
-tref interpreter<node>::input_definitions_at_the_values(tref as_written,
-	size_t type, const typename node::constant& original) const
-{
-	using tau = tree<node>;
-	if constexpr (pack_has_tau_ba_v<node>) {
-		const assignment<node> chosen = chosen_constants();
-		if (!as_written || chosen.empty()) return nullptr;
-		std::vector<std::string> names;
-		for (const auto& [c, _] : chosen)
-			if (tref u = tau::get(c).find_top(is_uconst<node>))
-				names.push_back(tau::get(u).get_string());
-		const bool in_session = constant_through_a_definition<node>(
-			as_written, nullptr, names) != nullptr;
-		if (!in_session && !block_reading_constant<node>(as_written, &names)
-			&& !tau::get(as_written).find_top([&](tref def) {
-				if (!tau::get(def).is(tau::rec_relation)) return false;
-				for (tref c : constants_deep<node>(def))
-					if (std::ranges::any_of(chosen, [&](const auto& kv) {
-						return tau::subtree_equals(kv.first, c); })) return true;
-				return false;
-			})) return nullptr;
-		// it reads ahead as the text of the value does (parse_tau,
-		// input_with_definitions)
-		tau_constant_shift_scope value_shift(false);
-		tau_spec<node> at_values;
-		tref text = read_chosen_constants_deep<node>(as_written, chosen);
-		if (!at_values.add(text)) return nullptr;
-		// The definitions of the session the input calls, each body at the
-		// run's values, are typed and classified with it, as those of an
-		// input that reads no constant are (input_with_definitions).
-		if (in_session) {
-			rewriter::rules called = registered_definitions_called<node>(
-				as_written, definitions<node>::instance().get_sym_defs());
-			for (auto& [_, body] : called) body = tau::geth(
-				read_chosen_constants_deep<node>(body->get(), chosen));
-			if (!add_called_definitions<node>(at_values, text, called))
-				return nullptr;
-		}
-		auto joined = at_values.get_nso_rr();
-		if (!joined.has_value()) return nullptr;
-		auto applied = nso_rr_apply<node>(joined.value());
-		if (!applied.has_value() || !applied.value()) return nullptr;
-		const tref value = read_chosen_constants_deep<node>(
-			applied.value(), chosen);
-		// A call left would be expanded later with the constant free: one
-		// inside a `{ }` block, or of an indexed definition of the session
-		// when the input defines another index of it. The caller refuses it.
-		if (in_session && constant_through_a_definition<node>(value,
-			nullptr, names)) return nullptr;
-		auto packed = input_tau_value<node>(value, original);
-		if (!packed.has_value()) return nullptr;
-		return build_bf_ba_constant<node>(packed.value(), type);
-	}
-	return nullptr;
-}
-
-/** @internal @copydoc interpreter::input_false_at_the_values @endinternal */
-template <NodeType node>
-tref interpreter<node>::input_false_at_the_values() const {
-	using tau = tree<node>;
-	for (const auto& [read, written] : inputs_as_written_)
-		if (tau::get(read->get()).equals_F()
-			&& tau::get(written->get()).find_top(
-				is_child<node, tau::io_var>)) return written->get();
-	return nullptr;
-}
-
-template <NodeType node>
-tref interpreter<node>::input_as_written(tref fm) const {
-	for (const auto& [read, written] : inputs_as_written_)
-		if (tree<node>::subtree_equals(read->get(), fm))
-			return written->get();
-	// The update reaches here through the update stream, which may give
-	// it in another but equal form: the inputs of this step as written,
-	// all of them, name its streams.
-	if (inputs_as_written_.empty()) return nullptr;
-	trefs all;
-	for (const auto& [_, written] : inputs_as_written_)
-		all.push_back(written->get());
-	return build_wff_and<node>(all);
-}
-
 /** @internal @copydoc interpreter::keep_run_streams @endinternal */
 template <NodeType node>
 void interpreter<node>::keep_run_streams(subtree_map<node, size_t>& outs,
@@ -6352,12 +5590,7 @@ static std::vector<std::pair<tref, size_t>> constants_of_other_type(
 	using tau = tree<node>;
 	std::vector<std::pair<tref, size_t>> other;
 	if (chosen.empty()) return other;
-	auto is_constant = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
-	};
-	for (tref c : tau::get(fm).select_all(is_constant)) {
+	for (tref c : constants_of<node>(fm)) {
 		const auto [name, type] = uconst_name_and_type<node>(c);
 		if (name.empty()) continue;
 		std::optional<size_t> same_name, same_type;
@@ -6587,77 +5820,7 @@ result<typename interpreter<node>::update_plan>
 		update = reads.update;
 	}
 	const htref read_update = tau::geth(update);
-	// read() has put the conditions an input places on the constants it
-	// brings in its value; a formula handed to update() gets them here.
-	{
-		auto by_names = with_conditions_on_constants(update);
-		if (!by_names.has_value()) {
-			report why = std::move(by_names).report();
-			why.demote_errors_to_warnings();
-			r.append(std::move(why));
-			r.warning("no update was performed");
-			last_update.reason = update_refusal::constant;
-			return r;
-		}
-		update = by_names.value();
-	}
-	// A constant is one value for the whole run, chosen once: the update
-	// reads each constant the run has chosen at its value. An update that
-	// agrees with the value is applied; one that contradicts it finds no
-	// revision and is declined. Left as a name, the constant was solved
-	// again with the update and the run went on with another value.
 	const assignment<node> bound = chosen_constants();
-	// The update as given: its streams are streams of the revised run even
-	// where a value drops one from a formula.
-	const tref update_as_given = update;
-	// A constant the update brings is chosen from the update's own text
-	// as written (its input before parsing folded it, whichever step it
-	// came in), not from the run's text, which does not hold its values,
-	// nor from the folded update, whose order of values follows the
-	// session.
-	trefs choice_texts = input_texts_of(update_as_given);
-	choice_texts.push_back(update_as_given);
-	// A `{ }` block of the update's text that reads a constant the update
-	// brings, of finitely many values, was replaced when its input was
-	// read by the condition it places on the constant
-	// (constants_read_by_condition), which the update's choice of the
-	// value reads with the rest. Any other such block is not known to
-	// have given its condition (one of another type may have been decided
-	// with the constant free): the value the update is planned with could
-	// be chosen without it and break the block's requirement. Declined, as
-	// an input whose block reads a constant of the run is refused (read).
-	// So is an update as given that still holds such a block (one that
-	// stands as a value, not compared with 0): no condition replaced it.
-	{
-		const std::vector<std::string> run_names = held_constant_names();
-		std::vector<std::string> brought;
-		for (tref t : choice_texts)
-			for (tref c : constants_deep<node>(t))
-				if (tref u = tau::get(c).find_top(is_uconst<node>)) {
-					std::string n = tau::get(u).get_string();
-					if (std::ranges::find(run_names, n) == run_names.end()
-						&& std::ranges::find(brought, n) == brought.end())
-						brought.push_back(std::move(n));
-				}
-		if (!brought.empty())
-			for (tref t : choice_texts)
-				if (tref block = block_reading_constant<node>(t, &brought);
-					block && (t == update_as_given
-						|| constants_read_by_condition<node>(t,
-							run_names).empty()))
-				{
-					r.warning("a `{ }` block of the update reads an "
-						"uninterpreted constant the update brings, which "
-						"the block was decided without; no update was "
-						"performed",
-						{{label::value,
-							truncate_for_message(TAU_TO_STR(block))}});
-					last_update.reason = update_refusal::constant;
-					return r;
-				}
-	}
-	constant_choice_text_scope<node> choice_text(std::move(choice_texts),
-		true);
 	// A constant of the run named in the update with another type (one
 	// without an annotation gets the default type tau) is a type error, as
 	// a stream of another type is.
@@ -6673,15 +5836,7 @@ result<typename interpreter<node>::update_plan>
 					"the update")}});
 		return r;
 	}
-	{
-		std::vector<std::pair<tref, tref>> read;
-		update = read_chosen_constants<node>(update, bound, &read);
-		update = read_chosen_constants_deep<node>(update, bound);
-		report_read_constants<node>(r, read);
-		if (!read.empty()) LOG_DEBUG << "Update with the constants the run "
-			"has chosen at their values: " << LOG_FM(update);
-	}
-	auto by_game = plan_data_game_update(update_as_given);
+	auto by_game = plan_data_game_update(update);
 	r.append(std::move(by_game).report());
 	if (!by_game.has_value()) return r;
 	by_game.value().read_update = read_update;
@@ -8525,12 +7680,12 @@ result<typename interpreter<node>::update_plan>
 	// The streams of the update are streams of the revised run, also one that the
 	// value of a constant takes out of the formula.
 	const tref as_given = update;
-	// a constant that took its type from a running stream just now reads
-	// its value like the ones plan_update found
+	// Applying the update brings its own constants to the run's depth.
+	// A constant already chosen keeps that value. If the update needs
+	// another value there is no continuation. Nested values stay intact.
 	{
 		std::vector<std::pair<tref, tref>> read;
 		update = read_chosen_constants<node>(update, chosen, &read);
-		update = read_chosen_constants_deep<node>(update, chosen);
 		report_read_constants<node>(r, read);
 	}
 	// A normal form of several ways at once also has what two of them say together, so
@@ -9243,8 +8398,6 @@ result<typename interpreter<node>::update_plan>
 		tref revised, std::string shown) -> std::optional<update_plan>
 	{
 		trefs fms{ revised, as_given };
-		if (tref written = input_as_written(update))
-			fms.push_back(written);
 		auto opened = open_candidate_streams(fms);
 		if (!opened.has_value()) {
 			unopened = std::move(opened).report();
@@ -9407,7 +8560,7 @@ result<typename interpreter<node>::update_plan>
 		// alt with the values of the constants it brings put in, those of
 		// the hidden choices (is_hidden_choice_constant_name) left as
 		// constants: set when it brings one (written_form)
-		tref alt_written = nullptr;
+		tref alt_written = nullptr, before_choices = nullptr;
 		const size_t first_report = failures.size();
 		auto fail_candidate = [&](const char* why) -> result<update_plan> {
 			const code failed = search.fold_failures(first_report);
@@ -9510,20 +8663,17 @@ result<typename interpreter<node>::update_plan>
 			}
 			brought = values_r.value();
 			r.append(std::move(values_r).report());
-			subtree_map<node, tref> values, visible_values;
-			for (const auto& [c, v] : brought) {
+			const auto visible_values = visible_constant_values<node>(brought);
+			assignment<node> values;
+			for (const auto& [c, v] : brought)
 				values.emplace(c->get(), v->get());
-				tref u = tau::get(c->get()).find_top(is_uconst<node>);
-				if (!u || !is_hidden_choice_constant_name(
-					tau::get(u).get_string()))
-						visible_values.emplace(c->get(), v->get());
-			}
 			rebased = rewriter::replace<node>(rebased, values);
 			// the hidden choices are the program's, not the
 			// specification's: `this` reads them as constants again
 			if (visible_values.size() != values.size())
 				alt_written = rewriter::replace<node>(alt,
 					visible_values);
+			if (!visible_values.empty()) before_choices = alt;
 			alt = rewriter::replace<node>(alt, values);
 			if (!constants_of<node>(rebased).empty())
 				return r.with_assert_check_error(code::internal_error,
@@ -9598,6 +8748,7 @@ result<typename interpreter<node>::update_plan>
 		if (!played_by) return refuse_unopened(std::move(*unopened));
 		update_plan plan = std::move(*played_by);
 		if (!brought.empty()) plan.constants = run_constants();
+		if (before_choices) plan.before_choices = tau::geth(whole(before_choices));
 		if (alt_written) {
 			plan.played_choices = tree<node>::geth(alt);
 			plan.written_choices = tree<node>::geth(alt_written);
@@ -9680,6 +8831,65 @@ tref interpreter<node>::written_rules_fm() const {
 	return rules_written_ ? rewriter::replace<node>(
 		read_chosen_constants<node>(rules_written_->get(), constants_), memory)
 		: nullptr;
+}
+
+/** @internal @copydoc interpreter::quoted_after @endinternal */
+template <NodeType node>
+htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) const {
+	// New choices have their whole candidate. A name already held was
+	// read at its value before revision, in both the run and the update.
+	if (plan.before_choices) planned = plan.before_choices->get();
+	if (!planned || constants_.empty()) return plan.before_choices;
+	const tref update = plan.read_update->get();
+	if (!quoted_spec_ && !tau::get(update).find_top(is_uconst<node>))
+		return plan.before_choices;
+	const tref running = quoted_spec_ ? quoted_spec_->get() : current_spec_fm();
+	const auto chosen = visible_constant_values<node>(constants_);
+	if (chosen.empty()) return plan.before_choices;
+	const auto kept = visible_cut_clauses<node>(planned);
+	// A replacement can say the same thing at the run's values. Its
+	// symbols come from the update alone, even in that case.
+	std::set<std::string> replaced;
+	for (const auto& part : plan.revised)
+		if (part.replaced)
+			for (tref o : select_output_vars<node>(part.before->get()))
+				replaced.insert(get_var_name<node>(o));
+	if (plan.one_by_one) for (const auto& g : plan.one_by_one->given)
+		if (g.where && tau::get(g.where).equals_T())
+			replaced.insert(g.rules.begin(), g.rules.end());
+	subtree_set<node> named, plain, covered;
+	// Keep a statement with its symbols only when its specialization
+	// survived whole. A constraint on constants alone can have become T.
+	// Never replace a chosen value by a name. Two distinct statements
+	// can specialize to the same clause, including a literal clause.
+	for (bool old : { true, false }) {
+		tref source = old ? running : on_run_clock<node>(update, time_point);
+		for (tref c : visible_cut_clauses<node>(source)) {
+			if (has_hidden_choice_constant<node>(c)) continue;
+			if (old && !replaced.empty()
+				&& std::ranges::any_of(select_output_vars<node>(c), [&](tref o) {
+					return replaced.contains(get_var_name<node>(o)); })) continue;
+			const tref written = with_played_values(c, true);
+			const tref played = read_chosen_constants<node>(written, chosen);
+			if (played == written) {
+				plain.insert(written);
+				continue;
+			}
+			if (!tau::get(played).equals_T()) {
+				const auto parts = visible_cut_clauses<node>(played);
+				if (parts.empty() || !std::ranges::all_of(parts,
+					[&](tref x) { return kept.contains(x); })) continue;
+				covered.insert(parts.begin(), parts.end());
+			}
+			named.insert(written);
+		}
+	}
+	if (named.empty()) return plan.before_choices;
+	trefs clauses(named.begin(), named.end());
+	for (tref c : kept)
+		if (!covered.contains(c) || plain.contains(c)) clauses.push_back(c);
+	for (tref c : hidden_cut_clauses<node>(planned)) clauses.push_back(c);
+	return tau::geth(build_wff_and<node>(clauses));
 }
 
 /** @internal @copydoc interpreter::update_cost_text @endinternal */
@@ -9779,7 +8989,7 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	// as in step(): the update is read at the run's values (plan_update)
+	// The update is read at the run's values in plan_data_game_update.
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
@@ -9924,17 +9134,12 @@ result<bool> interpreter<node>::update(tref update) {
 		if (term_added && plan->prepared_update) {
 			// the update's clauses with the values of the constants the
 			// revision brought put in, as the candidate holds them
-			assignment<node> brought_values;
-			for (const auto& [c, v] : plan->constants) {
-				tref u = tau::get(c->get()).find_top(is_uconst<node>);
-				if (u && is_hidden_choice_constant_name(
-					tau::get(u).get_string())) continue;
-				brought_values.emplace(c->get(), v->get());
-			}
+			const auto brought_values = visible_constant_values<node>(
+				plan->constants);
 			for (tref c : visible_cut_clauses<node>(
 				plan->prepared_update->get()))
 			{
-				tref as_played = read_chosen_constants_deep<node>(c,
+				tref as_played = read_chosen_constants<node>(c,
 					brought_values);
 				tref found = c;
 				for (tref f : { c, as_played,
@@ -9954,16 +9159,13 @@ result<bool> interpreter<node>::update(tref update) {
 				"and the value is shown as written");
 		}
 	}
-	// What `this` reads (written_form) from the next step on, set now
-	// so that the "Updated specification" line below is the
-	// specification as `this` will show it (spec_as_shown): the terms that
-	// no longer stand for their clauses, the clauses of the new term, the
-	// hidden choices of this revision (those of an earlier one are bound
-	// now).
+	// Prepare the written terms and symbols for the next `this` value
+	// and the hidden choices to open when printing the revision.
 	for (auto& [prefix, why] : unwritable)
 		written_term_unwritable_.emplace(prefix, std::move(why));
 	if (term_added)
 		written_term_clauses_[pending_prefix_] = std::move(term_clauses);
+	quoted_spec_ = quoted_after(written, *plan);
 	choices_written_.clear();
 	if (plan->played_choices && plan->written_choices)
 		choices_written_.emplace_back(plan->played_choices,
@@ -10023,8 +9225,7 @@ result<bool> interpreter<node>::update(tref update) {
 	pending_prefix_.clear();
 	given_ = std::move(given);
 	keep_written_rules(written_rules_after(*plan));
-	// the constants the update brought, printed in the order of its text
-	// (the texts its values were chosen from, plan_update)
+	// The constants the update brought, printed in the order of its text.
 	update_texts.push_back(update);
 	for (const std::string& name
 		: constants_in_text_order<node>(update_texts))
@@ -11243,14 +10444,14 @@ std::string interpreter<node>::current_spec() const {
 
 /** @internal @copydoc interpreter::with_played_values @endinternal */
 template <NodeType node>
-tref interpreter<node>::with_played_values(tref fm, bool decide_clocks) const {
+tref interpreter<node>::with_played_values(tref fm, bool quote) const {
 	if (!fm) return fm;
 	subtree_map<node, tref> played;
 	// Look for clocks on the same walk. A `{ }` block has its own steps.
 	bool clock = false;
 	for (tref v : tau::get(fm).select_top([&](tref x) {
 		const auto& t = tau::get(x);
-		if (decide_clocks && t.is(tau::constraint)) clock = true;
+		if (quote && t.is(tau::constraint)) clock = true;
 		return t.child_is(tau::io_var);
 	})) {
 		if (!is_io_initial<node>(v)) continue;
@@ -11265,25 +10466,13 @@ tref interpreter<node>::with_played_values(tref fm, bool decide_clocks) const {
 			pos)) played.emplace(key, x);
 	}
 	if (!played.empty()) fm = rewriter::replace<node>(fm, played);
-	// The constants at the values the run chose, also inside its `{ }`
-	// blocks, as every input is read (read_input_constants): a revision
-	// stores its parts with them, the spec as first built keeps their
-	// names, and the quote must not depend on whether a revision ran.
-	// Not a hidden choice constant of a compiled union or complement: its
-	// value is the program's choice, which the run plays with and no shown
-	// or compared specification holds (with_choices_written put it back
-	// as a constant, and written_form takes the union over it).
-	assignment<node> chosen;
-	for (const auto& [c, v] : constants_) {
-		tref u = tau::get(c->get()).find_top(is_uconst<node>);
-		if (u && is_hidden_choice_constant_name(tau::get(u).get_string()))
-			continue;
-		chosen.emplace(c->get(), v->get());
-	}
-	fm = read_chosen_constants_deep<node>(fm, chosen);
-	// A fixed step may have been written as a guarded rule. Keep a
-	// boundary that opens a live lookback if this is written back to u.
-	return clock ? with_constraints_decided_from<node>(fm, time_point) : fm;
+	// A quote keeps the constant symbols. A fixed step may have been
+	// written as a guarded rule, so keep a boundary that opens a live
+	// lookback when the quote is written back to u.
+	if (quote) return clock ? with_constraints_decided_from<node>(
+		fm, time_point) : fm;
+	return read_chosen_constants<node>(fm,
+		visible_constant_values<node>(constants_));
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────
@@ -12614,15 +11803,6 @@ void warn_if_update_dropped(interpreter<node>& i,
 	if (auto it = output.find(update_stream); it != output.end()
 		&& !is_update_value_zero<node>(it->second))
 		return; // the update fired; nothing was dropped
-	// A rule that is false at the values the run chose for its constants
-	// arrives as F: said here, where the update planner, which says why it
-	// declines an update, is not asked.
-	if (tref written = i.input_false_at_the_values()) {
-		LOG_WARNING << "An update rule was provided on an input stream: "
-			<< truncate_for_message(TAU_TO_STR(written)) << "; it is false "
-			"at the values the run has chosen for its uninterpreted "
-			"constants; no update was performed\n";
-	}
 	std::set<std::string> rule_inputs;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;

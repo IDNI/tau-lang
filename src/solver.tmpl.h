@@ -6,7 +6,6 @@
 #include <sstream>
 
 #include "ba_reading.h"
-#include "value_parameters.h"
 #include "global_limits.h"
 #include "union_find.h"
 #include "splitter.h"
@@ -204,12 +203,7 @@ result<bool> var_free_holds(tref eq) {
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
-	// A comparison of a tau constant that does not fold to T or F is
-	// undecided, and so is the solution: either the constant's emptiness
-	// is a condition on an uninterpreted constant that cannot be given
-	// (the tau leaf stays), or rebuilding it put that condition in its
-	// place (no tau leaf left, an atom over the constant instead). Taking
-	// it as holding accepted `A = 0` and `A != 0` together.
+	// A ground comparison with a tau value still needs a verdict.
 	if (tau::get(v).equals_T()) return r.with_value(true);
 	if (tau::get(v).equals_F()) return r.with_value(false);
 	auto reads_tau_or_constant = [](tref t) {
@@ -308,34 +302,6 @@ result<solution<node>> lgrs(equality eq) {
 	}
 
 	LOG_TRACE << "lgrs/eq: " << LOG_FM(eq);
-	// The cofactors of a Boolean polynomial must have fixed coefficients.
-	// A value that reads an unknown of the equation is none: there a
-	// decision can still prove that there is no solution. One that reads
-	// other names is a coefficient at each interpretation of them, and the
-	// general solution holds at each, if there is a solution at each.
-	if (const auto inside = parameters_in_values<node>(eq); !inside.empty()) {
-		const trefs unknowns = get_free_vars<node>(eq);
-		if (std::ranges::any_of(inside, [&](tref p) {
-			return subtree_vec_contains<node>(unknowns, tau::trim(p)); }))
-		{
-			TAU_TRY(tref closed, normalize_existential_closure<node>(eq));
-			if (tau::get(closed).equals_F()) return r.with_error(
-				code::unsat, messages::no_solution_found);
-			return r.with_error(code::unsupported_operation,
-				"lgrs needs fixed coefficients. A value in this equation "
-				"reads one of its unknowns. Use solve to find a "
-				"particular solution");
-		}
-		TAU_TRY(tref solvable, normalize_non_temp<node>(
-			tau::build_wff_ex_many(unknowns, eq)));
-		if (tau::get(solvable).equals_F()) return r.with_error(
-			code::unsat, messages::no_solution_found);
-		if (!tau::get(solvable).equals_T()) return r.with_error(
-			code::unsupported_operation, "whether this equation has a "
-			"solution depends on an uninterpreted constant inside a "
-			"value. Use solve to find a particular solution");
-	}
-
 	TAU_TRY(auto s, find_solution<node>(eq));
 	if (!s.has_value()) {
 		LOG_DEBUG << "No particular solution Z, no LGRS";
@@ -1710,7 +1676,7 @@ result<std::optional<solution<node>>> solve_general_system(
 }
 
 template <NodeType node>
-result<solution<node>> solve_plain_form(tref form, solver_options options);
+result<solution<node>> solve_form(tref form, solver_options options);
 
 // Orient a variable equation once, preferring the left side when both
 // sides are names. A point can take only another point.
@@ -1740,30 +1706,6 @@ std::pair<tref, tref> constant_equation(tref clause, bool literal_only = false) 
 	if (!literal_only && (value.child_is(tau::bf_t) || value.child_is(tau::bf_f)))
 		return { v, a };
 	return {};
-}
-
-// Specialize only inside the blocks. The equation stays on the path so
-// its parameter retains its place in the request.
-template <NodeType node>
-static tref specialize_fixed_block_parameters(tref fm,
-	const subtree_set<node>& parameters)
-{
-	using tau = tree<node>;
-	trefs alternatives;
-	for (tref path : expression_paths<node>(fm)) {
-		poll_limits();
-		solution<node> fixed;
-		for (tref clause : get_cnf_wff_clauses<node>(path)) {
-			auto [v, a] = constant_equation<node>(clause);
-			if (v && parameters.contains(tau::get(tau::bf, tau::trim(v)))
-				&& find_ba_type<node>(v) == find_ba_type<node>(a))
-				fixed.emplace(v, a);
-		}
-		path = bind_parameters<node>(path, fixed, true);
-		if (!parameters_in_values<node>(path).empty()) return nullptr;
-		alternatives.push_back(path);
-	}
-	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
 }
 
 inline constexpr std::string_view ambiguous_capture =
@@ -1814,178 +1756,6 @@ tref outside_bounds(tref form, const trefs& bounds) {
 	return tau::build_wff_and(form, tau::build_wff_neg(tau::build_wff_and(bounds)));
 }
 
-// The formula @p form whose blocks read the uninterpreted constants
-// @p parameters, which solve_form found.
-template <NodeType node>
-result<solution<node>> solve_parameter_form(tref form,
-	solver_options options, const subtree_set<node>& parameters)
-{
-	using tau = tree<node>;
-	result<solution<node>> r;
-	trefs ordinary;
-	for (tref v : get_free_vars<node>(form)) {
-		// A free capture is no variable of the answer (beyond_solution):
-		// it stays free in the projection and in the fiber, whose plain
-		// solves give it no value.
-		if (tau::get(v).is(tau::capture)) continue;
-		if (!tau::get(v).is(tau::variable))
-			return solve_plain_form<node>(form, std::move(options));
-		if (!parameters.contains(tau::get(tau::bf, v)))
-			ordinary.push_back(v);
-	}
-	const auto mode = options.mode;
-	const auto any = options.any_solution();
-	auto impossible = [&](tref held) {
-		auto s = solve_plain_form<node>(held, any);
-		return !s.has_value() && report_fails_only_with(s.report(), code::unsat);
-	};
-	const size_t type = find_ba_type<node>(*parameters.begin());
-	auto other_type = [type](tref v) { return find_ba_type<node>(v) != type; };
-	const bool one_type = std::ranges::none_of(parameters, other_type)
-		&& std::ranges::none_of(ordinary, other_type)
-		&& std::ranges::none_of(options.asked_points, other_type);
-	const bool lexicographic = one_type && mode != general
-		&& (pack_type_is_non_aba_omcat<node>(type) || pack_type_has_arith_ops<node>(type));
-	// The extreme over one type is in the order of that type, which for
-	// several points takes the variables as written and for bitvectors
-	// the variable order of the bitvector solver; the parameters first
-	// (below) is another order. A rigid condition on the
-	// parameters inside a block (a guard) makes the block 1 or 0. When
-	// every parameter a block reads is read in such guards, the formula
-	// split on them reads its parameters only outside blocks, where each
-	// is a variable like any other, and the plain solver answers it in the
-	// order of its type.
-	if (mode != solver_mode::general && one_type) {
-		tref exposed = expose_parameter_guards<node>(form, impossible);
-		const auto left = parameters_in_values<node>(exposed);
-		if (left.empty()) return solve_plain_form<node>(exposed, std::move(options));
-		// Solving the parameters first, then the fiber, is another order
-		// than the written one of a lexicographic type; a path that fixes
-		// each parameter a block reads keeps the written order.
-		if (lexicographic) {
-			if (tref fixed = specialize_fixed_block_parameters<node>(
-				exposed, left)) return solve_plain_form<node>(fixed, std::move(options));
-		}
-	}
-	// Eliminate the ordinary variables with the algebra coefficients held
-	// fixed. A comparison of coefficients that depends on a parameter
-	// exposes its condition through the comparison hook of its algebra.
-	tref projection = ordinary.empty() ? form
-		: tau::build_wff_ex_many(ordinary, form);
-	TAU_TRY(projection, normalize_non_temp<node>(projection));
-	projection = expose_parameter_guards<node>(projection, impossible);
-
-	solver_options po{ .splitter_one = options.splitter_one,
-		.mode = mode, .type_id = options.type_id, .ledger = options.ledger };
-	const bool maximum = mode == solver_mode::maximum;
-	// The points asked for order the lexicographic extreme of a point
-	// type: first those the caller asks for, in its order (the order in
-	// which they are written), then any other. The set of parameters
-	// iterates in an order of its hashes, so the others are ordered by
-	// their printed form, which no session changes.
-	for (tref v : options.asked_points)
-		if (parameters.contains(tau::get(tau::bf, v)))
-			po.asked_points.push_back(v);
-	trefs unasked;
-	for (tref p : parameters)
-		if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(p))
-			&& !subtree_vec_contains<node>(po.asked_points, tau::trim(p)))
-			unasked.push_back(tau::trim(p));
-	std::ranges::stable_sort(unasked, [](tref a, tref b) {
-		return tau::get(a).to_str() < tau::get(b).to_str(); });
-	po.asked_points.insert(po.asked_points.end(), unasked.begin(),
-		unasked.end());
-	TAU_TRY(auto assigned, solve_plain_form<node>(projection, std::move(po)));
-	solution<node> values;
-	for (const auto& [key, value] : assigned) {
-		tref p = tau::get(tau::bf, tau::trim(key));
-		if (!parameters.contains(p)) continue;
-		const auto unbound = parameters_in_values<node>(value);
-		// A block that reads the constant it gives a value to, as in
-		// `<:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau`, asks for a
-		// fixed point of a parameterized set of programs; the projection
-		// gives the block itself as the value, which reads <:c>.
-		if (!unbound.empty() || !get_free_vars<node>(value).empty())
-			return r.with_error(code::unsupported_operation,
-				"the value found for an uninterpreted constant reads an "
-				"uninterpreted constant or a variable (a block that reads "
-				"the constant it defines asks for a fixed point), which "
-				"the solver does not decide yet",
-				{{label::value, truncate_for_message(
-					tau::get(tau::trim(key)).to_str() + " = "
-					+ tau::get(value).to_str())}});
-		values.emplace(p, value);
-	}
-	for (tref p : parameters) {
-		if (values.contains(p)) continue;
-		const size_t type = find_ba_type<node>(p);
-		tref value = mode != general && !pack_ends_order<node>(type)
-			? pack_order_end<node>(type, maximum)
-			: maximum ? tau::_1(type) : pack_zero_constant<node>(type);
-		values.emplace(p, value ? value : tau::_0(type));
-	}
-
-	tref fixed = bind_parameters<node>(form, values);
-	std::erase_if(options.asked_points, [&](tref v) {
-		return parameters.contains(tau::get(tau::bf, v)); });
-	auto found = solve_plain_form<node>(fixed, std::move(options));
-	// The parameters solved the projection, so some extension must exist.
-	if (!found.has_value()
-		&& report_fails_only_with(found.report(), code::unsat))
-		return r.with_error(code::internal_error,
-			messages::solution_failed_its_check);
-	TAU_TRY(auto model, std::move(found));
-	overlay_solution<node>(model, values);
-	// Several values of a point type are ordered lexicographically, in
-	// the order they are written, and several bitvectors in the variable
-	// order of the bitvector solver; the model puts the parameters first,
-	// which is neither in general.
-	// In the one-type order a dominator would have to improve the
-	// projection or its fiber when neither reorders the variables.
-	if (mode == general || (one_type && (!lexicographic || ordinary.empty())))
-		return r.with_value(std::move(model));
-
-	// A product extreme must attain both the extreme parameter tuple and
-	// the extreme of its fiber. Decide whether a model in another fiber
-	// violates even one coordinate of that sole possible candidate.
-	fill_free_coordinates<node>(model, ordinary, maximum);
-	auto bounds = product_bounds<node>(model, maximum, [](tref, tref) {});
-	auto other = solve<node>(outside_bounds<node>(form, bounds), any);
-	// Bounding every solution, the model is the product extreme, and so
-	// also the lexicographic one.
-	if (report_fails_only_with(other.report(), code::unsat))
-		return r.with_value(std::move(model));
-	if (!other.has_value()) return other;
-	if (one_type)
-		return r.with_error(code::solver_error, std::string(extreme_message(maximum, true))
-			+ ": the solver of the type orders the variables, and a "
-			"constant read inside a block is solved before them");
-	return r.with_error(code::solver_error, unbounded_rival_message(maximum, false));
-}
-
-template <NodeType node>
-result<solution<node>> solve_form(tref form, solver_options options) {
-	const auto parameters = parameters_in_values<node>(form);
-	if (parameters.empty()) return solve_plain_form<node>(form, std::move(options));
-	// Normalizing a formula whose blocks still read a parameter beside
-	// streams, the comparison hooks note that the block's emptiness has
-	// no condition on the parameter they can give, and leave the atom
-	// (pending_report). The route binds the parameters, and splits on
-	// their conditions, before it answers: an answer decided every atom
-	// it rests on, and those notes are about formulas it went past. They
-	// stay only with a failure other than no solution, which they may
-	// explain. A definite no solution decided every path as well: an atom
-	// left undecided fails with its own error, not unsat.
-	report before = take_pending_report();
-	auto out = solve_parameter_form<node>(form, std::move(options), parameters);
-	report during = take_pending_report();
-	note_pending_report(std::move(before));
-	const bool decided = out.has_value()
-		|| report_fails_only_with(out.report(), code::unsat);
-	if (!decided) note_pending_report(std::move(during));
-	return out;
-}
-
 /**
  * @brief Accepts or rejects a candidate extreme solution: substitutes
  * it into each inequality and checks that the resulting comparison holds.
@@ -2003,9 +1773,8 @@ result<bool> check_extreme_solution(const equation_system<node>& system,
 		<< LOG_VAL(substitution);
 	// We check if the solution satisfies the inequalities of the system
 	for (inequality t : system.second) {
-		tref fixed = bind_parameters<node>(t, substitution);
 		TAU_TRY(bool holds, var_free_holds<node>(
-			rewriter::replace<node>(fixed, substitution)));
+			rewriter::replace<node>(t, substitution)));
 		if (!holds) {
 			LOG_DEBUG << "Extreme solution rejected, it falsifies "
 				<< LOG_FM(t);
@@ -2457,10 +2226,7 @@ static trefs solve_variables(tref fm) {
 			if (!scoped.contains(n)) add(n);
 			return false;
 		}
-		if (tau::get(n).child_is(tau::ba_constant)) {
-			for (tref c : names_of<node>(n)) add(tau::trim(c));
-			return false;
-		}
+		if (tau::get(n).child_is(tau::ba_constant)) return false;
 		if (is_logical_or_functional_quant<node>(n))
 			scoped.insert(tau::trim(n));
 		return true;
@@ -3283,7 +3049,7 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // minimum, since c has no least value.
 //
 template <NodeType node>
-result<solution<node>> solve_plain_form(tref form, solver_options options) {
+result<solution<node>> solve_form(tref form, solver_options options) {
 	using tau = tree<node>;
 	bool whole_extreme = false;
 	const trefs order = arithmetic_extreme_order<node>(form, options);
@@ -3472,9 +3238,7 @@ tref close_free_captures(tref form) {
 // The conjuncts in groups that share no variable, in the order
 // of their first conjunct; empty when there are fewer than two groups or
 // when a conjunct may relate to another beyond its free variables: a
-// stream or a temporal operator (the steps link them), a constant of type
-// tau (an uninterpreted constant inside it is one value everywhere), or a
-// constant of a point type (a named point is one value everywhere). In a
+// stream or temporal operator (the steps link them), or a named point. In a
 // step a stream at a given time is one variable. The choice of a set also
 // reads the generators of its type throughout the condition.
 template <NodeType node>
@@ -3494,8 +3258,8 @@ static std::vector<trefs> independent_conjuncts(const trefs& conjs,
 				joined.join_by(sets, t.get_ba_type(), i);
 			return (is_io_var<node>(n) && (!step || !is_io_initial<node>(n)))
 				|| is_temporal_quantifier<node>(n)
-				|| (t.is_ba_constant() && (is_spec_type<node>(t.get_ba_type())
-					|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
+				|| (t.is_ba_constant()
+					&& pack_type_is_non_aba_omcat<node>(t.get_ba_type()));
 		};
 		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
 		for (tref v : get_free_vars<node>(conjs[i]))

@@ -712,6 +712,12 @@ TEST_SUITE("program_set parameters") {
 		CHECK( nonempty_with_first(e, false) == T );
 		CHECK( nonempty_with_first(e, true) == F );
 	}
+	PS_CASE("a fixed assignment reaches the literal and leaves its value alone") {
+		// With the literal's c fixed to zero, its inner c can still be one.
+		const char* e = "{ <:c>:sbf = 0 && { <:c>:sbf = 1 }:tau != 0 }:tau";
+		CHECK( nonempty_with_first(e, false) == T );
+		CHECK( nonempty_with_first(e, true) == F );
+	}
 	PS_CASE("control: P1 a parameter shared by two leaves is one value in both") {
 		const char* e = "{ always o1[t]:sbf = <:c> }:tau"
 			" & { always o1[t]:sbf != <:c> }:tau";
@@ -978,24 +984,24 @@ TEST_SUITE("program_set parameter compilation") {
 			program_set_with_values<node_t>(expr.value(), built)).empty() );
 	}
 
-	TEST_CASE("a partial assignment reaches every depth of a value") {
+	TEST_CASE("a library assignment stops at the literal depth") {
 		auto expr = program_set_of_term<node_t>(term_of(
 			"{ o1[0]:tau = { o2[0]:tau = { o3[0]:sbf = <:c>:sbf }:tau"
 			" && o4[0]:sbf = <:d>:sbf }:tau && o5[0]:sbf = <:c>:sbf }:tau"));
 		REQUIRE( expr.has_value() );
 		auto params = program_set_parameters<node_t>(expr.value());
-		REQUIRE( params.size() == 2 );
+		REQUIRE( params.size() == 1 );
 		const auto type = params.front().type;
 		subtree_map<node_t, tref> values;
 		values[tau::build_bf_uconst("", "c", type)] = tau::_1(type);
 		auto fixed = program_set_with_values<node_t>(expr.value(), values);
-		auto rest = program_set_parameters<node_t>(fixed);
-		REQUIRE( rest.size() == 1 );
-		CHECK( rest.front().name == ":d" );
-		values[tau::trim(rest.front().constant)] = tau::_0(type);
-		CHECK( program_set_parameters<node_t>(
-			program_set_with_values<node_t>(expr.value(), values)).empty() );
-		CHECK( program_set_parameters<node_t>(expr.value()).size() == 2 );
+		CHECK( program_set_parameters<node_t>(fixed).empty() );
+		REQUIRE( fixed.spec != nullptr );
+		// Nested c survives even though the same spelling was bound above.
+		const auto text = tau::get(fixed.spec).to_str();
+		CHECK( text.find("<:c>") != std::string::npos );
+		CHECK( text.find("<:d>") != std::string::npos );
+		CHECK( program_set_parameters<node_t>(expr.value()).size() == 1 );
 	}
 }
 

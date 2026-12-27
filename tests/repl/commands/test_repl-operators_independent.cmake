@@ -836,8 +836,11 @@ operators_refused(refusals-fall "the variable x of fall stands in the argument"
 # the same through a definition
 operators_refused(refusals-fex_in_definition "variable of a fall or fex"
 	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). valid (fex x:sbf J(x)) = {q}:sbf")
-# one name for an operator and, in the braces of a constant, for an element
-operators_refused(refusals-constant_in_braces "braces of a constant"
+
+# --- depth
+
+# The outer operator can be the zero map. The inner r is an element.
+operators_answer(depth-constant_in_braces T
 	"sat <:r>:hemi<tau,tau>({<:r> = 0}:tau) = 0")
 
 # --- finite
@@ -1714,6 +1717,8 @@ operators_answer(overflow_off-names_definitions_two_types T
 	"overflow off. ff(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x). gg(x:bv[2]) := hemi(x -> x)(x). valid ff({p}:sbf) = {p}:sbf && gg({#b01}:bv[2]) = {#b01}:bv[2]" REQUIRES bv)
 operators_answer(overflow_off-names_braces_value T
 	"overflow off. sat (hemi({p}:sbf -> o1[0])({p}:sbf) = o1[0] && o1[0] != 0 && o1[0] != 1) && ({ex g:hemi<sbf,bv[1]> g({p}:sbf) = {#b1}:bv[1]}:tau = 1)" REQUIRES bv)
+operators_answer(overflow_off-depth_constant_in_braces T
+	"overflow off. sat <:r>:hemi<tau,tau>({<:r> = 0}:tau) = 0")
 operators_answer(overflow_off-finite_01 F
 	"overflow off. valid all h:hemi<bv[1],bv[2]> ex x:bv[1] all y:bv[2] ((y | (y | y)) != 1 -> y = (y ^ y))" REQUIRES bv)
 operators_answer(overflow_off-finite_05 T

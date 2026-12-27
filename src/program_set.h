@@ -80,9 +80,8 @@ struct program_set_negative {
 /**
  * @brief A parameter of a program-set expression: an uninterpreted
  * constant `<:c>` of one of its literals, a constant symbol of the
- * signature that is never quantified. One name at one type is one parameter
- * in every literal it appears in; the same name at another type is another
- * parameter, as the type is part of the constant.
+ * signature. All literals share one symbol and type per name. A value
+ * inside a literal has its own signature at the next depth.
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -245,7 +244,7 @@ std::vector<program_set_parameter<node>> program_set_parameters(
 
 /**
  * @brief The expression with the parameters given in @p values replaced by
- * their values in every literal: the fixed reading of those parameters. A
+ * their values in every literal, leaving nested values unchanged. A
  * key is the constant as a literal holds it (program_set_parameter::constant,
  * or the `bf` that `build_bf_uconst` builds for that name and type); a
  * value is a `bf`. A parameter without a value stays the uninterpreted
@@ -284,7 +283,7 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  *
  * An expression with a symmetric difference is not put in that form, which
  * would hold each operand twice per level. Whether a program is in a
- * literal is a property of the program alone, so each distinct literal gets
+ * literal is a property of the program and its parameter values, so each distinct literal gets
  * one hidden constant `w_ps<n>_m`, a bit (`b = 0 || b = 1`) chosen before
  * step 0, with `(always m[t-1] != 0) -> c` for the clauses c of the
  * literal, and `(always m[t-1] = 0) -> c` for the clauses of its complement

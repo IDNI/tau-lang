@@ -20,7 +20,6 @@
 #include "normal_forms.h"
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
-#include "value_parameters.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -1157,16 +1156,14 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 // The existential closure of n over its free variables and captures. A
 // capture is an unknown as a variable is, and lean_capture_conjunction_sat
 // reads it so; the binders take variables only, so each capture becomes a
-// fresh variable of the type of the term it stands for. The names in
-// @p keep stay free.
+// fresh variable of the type of the term it stands for.
 template <NodeType node>
-tref existential_closure(tref n, const trefs& keep = {}) {
+tref existential_closure(tref n) {
 	using tau = tree<node>;
 	const trefs free_vars = get_free_vars<node>(n);
 	trefs vars;
 	subtree_map<node, tref> fresh;
 	for (tref v : free_vars) {
-		if (subtree_vec_contains<node>(keep, v)) continue;
 		if (!tau::get(v).is(tau::capture)) {
 			vars.push_back(v);
 			continue;
@@ -1188,73 +1185,15 @@ tref existential_closure(tref n, const trefs& keep = {}) {
 	return tau::build_wff_ex_many(vars, n);
 }
 
-// Both the normalizer and the data game close formulas over rigid names.
-// Discard a branch only when its guards are known to be inconsistent.
-template <NodeType node>
-tref expose_closure_guards(tref fm) {
-	return expose_parameter_guards<node>(fm, [](tref held) {
-		auto test = normalize_non_temp<node>(existential_closure<node>(held));
-		return test.has_value() && tree<node>::get(test.value()).equals_F();
-	});
-}
-
-// A binder reaches the visible occurrences of a name only, so a name that a
-// value reads is bound after all others. Binders of one kind commute: the
-// names that no value reads are eliminated first, and `c != 0 && c < A(d)`
-// leaves a condition on A(d), which is one on d. Where that frees no name,
-// the rigid tests are brought out of the values. Each turn leaves fewer
-// names in the values; a name beside a value that reads it may stay there.
-template <NodeType node>
-result<tref> normalize_parameter_closure(tref fm, bool universal) {
-	using tau = tree<node>;
-	auto close = [&](tref f, const trefs& keep) {
-		if (!universal) return existential_closure<node>(f, keep);
-		trefs vars;
-		for (tref v : get_free_vars<node>(f))
-			if (!subtree_vec_contains<node>(keep, v)) vars.push_back(v);
-		return tau::build_wff_all_many(vars, f);
-	};
-	auto names_in_values = [](tref f) {
-		trefs names;
-		for (tref p : parameters_in_values<node>(f, true))
-			names.push_back(tau::trim(p));
-		return names;
-	};
-	result<tref> r;
-	tref rest = fm;
-	for (trefs held = names_in_values(fm); !held.empty();) {
-		TAU_TRY(rest, normalize_non_temp<node>(close(rest, held)));
-		if (tau::get(rest).equals_T() || tau::get(rest).equals_F())
-			return r.with_value(rest);
-		trefs left = names_in_values(rest);
-		// a label of a value, in a run's step (map_parameters)
-		if (!left.empty() && run_values_depth > 0) {
-			rest = fm;
-			break;
-		}
-		if (left.size() >= held.size()) {
-			TAU_TRY(rest, normalize_non_temp<node>(
-				expose_closure_guards<node>(rest)));
-			left = names_in_values(rest);
-		}
-		if (left.size() >= held.size())
-			return r.with_error(code::unsupported_operation,
-				"a value still depends on an uninterpreted constant "
-				"after eliminating the other variables");
-		held = std::move(left);
-	}
-	TAU_TRY(rest, normalize_non_temp<node>(close(rest, {})));
-	return r.with_value(rest);
-}
-
 template <NodeType node>
 result<tref> normalize_existential_closure(tref fm) {
-	return normalize_parameter_closure<node>(fm, false);
+	return normalize_non_temp<node>(existential_closure<node>(fm));
 }
 
 template <NodeType node>
 result<tref> normalize_universal_closure(tref fm) {
-	return normalize_parameter_closure<node>(fm, true);
+	return normalize_non_temp<node>(
+		tree<node>::build_wff_all_many(get_free_vars<node>(fm), fm));
 }
 
 template <NodeType node, bool sat>
@@ -1972,32 +1911,6 @@ result<bool> is_nso_impl(tref n1, tref n2) {
 		get_free_vars<node>(tau::build_wff_imply(n1, n2));
 	std::vector<trefs> groups =
 		group_by_shared_vars<node>(both, all_vars);
-	// An uninterpreted constant inside a tau constant is no free variable
-	// of it, yet it is the constant read outside: the groups that hold a
-	// tau constant or read a constant may share one, and are one group.
-	auto rigid = [](tref c) {
-		return tau::get(c).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return is_uconst<node>(n) || (t.is_ba_constant()
-				&& is_spec_type<node>(t.get_ba_type()));
-		}) != nullptr;
-	};
-	if (groups.size() > 1 && std::ranges::any_of(both, [](tref c) {
-			return tau::get(c).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is_ba_constant()
-					&& is_spec_type<node>(t.get_ba_type());
-			}) != nullptr; }))
-	{
-		std::vector<trefs> kept;
-		trefs shared;
-		for (auto& g : groups)
-			if (std::ranges::any_of(g, rigid))
-				shared.insert(shared.end(), g.begin(), g.end());
-			else kept.push_back(std::move(g));
-		if (!shared.empty()) kept.push_back(std::move(shared));
-		groups = std::move(kept);
-	}
 	LOG_DEBUG << "Implication decided per connected component (GitHub #82), "
 		"components: " << LOG_VAL(groups.size());
 	std::vector<trefs> group_ante(groups.size()), group_cons(groups.size());

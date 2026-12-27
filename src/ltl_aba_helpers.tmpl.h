@@ -5,8 +5,6 @@
 #ifndef __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_HELPERS_TMPL_H__
 
-#include "value_parameters.h"
-
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -62,16 +60,6 @@ static bool has_io_var(tref n) {
 template <NodeType node>
 static bool reads_constant(tref n) {
 	return tree<node>::get(n).find_top(is_uconst<node>) != nullptr;
-}
-
-// Whether a `{ }` block that @p n holds reads an uninterpreted constant, at
-// any depth of nested blocks (`o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0)
-// }:tau != 0`). A block is one node of the tree, so reads_constant does not
-// see the constants it reads, and a closure over the variables of @p n does
-// not bind them.
-template <NodeType node>
-bool reads_constant_in_block(tref n) {
-	return !parameters_in_values<node>(n, true).empty();
 }
 
 // A comparison that reads constants and no stream, such as `<:c> = 0`: a
@@ -1580,7 +1568,7 @@ result<std::string> skeleton_wff_with_testers(
 			if (!p2.empty()) return r.with_value(p2);
 			// Every entry of the pipeline expands a data quantifier over
 			// time of finitely many values (eliminate_quantifiers_over_time
-			// in normalize, is_ltl_aba_realizable, game_constants_condition,
+			// in normalize, is_ltl_aba_realizable, ltl_constants_condition,
 			// ltl_to_safety_formula_full and solve_ltl_aba): one here is
 			// Tau's own error.
 			if (is_finite_quantifier_over_time<node>(n))

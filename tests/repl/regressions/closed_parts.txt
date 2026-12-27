@@ -108,10 +108,9 @@ the_parameter_remains_after_elimination
 	> qelim (ex x:bv[1] (x = <:c>:bv[1] && x = 0)) && (all y:bv[1] ex z:bv[1] y = z)
 	> valid (%1) <-> (<:c>:bv[1] = 0)
 
-# README, Uninterpreted constants. At c = 0 the block is empty.
-# For every other value the first conjunct fails.
-the_same_parameter_inside_a_tau_value
-	right F
+# At depth one c can be 1, independently of the outer 0.
+the_parameter_inside_a_tau_value_has_its_own_depth
+	right T
 	> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
 
 # The README's variable rule applies before simplifying a false sibling.

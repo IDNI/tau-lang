@@ -249,7 +249,7 @@ std::string bound_uconst_message(tref c, const char* where) {
 	return "The constant "
 		+ TAU_TO_STR(tau::get(tau::variable, tau::get(c).first()))
 		+ " cannot be bound " + where + ": a constant is a symbol of "
-		"the signature and names one object everywhere. Use a variable.";
+		"the signature and names one object at its depth. Use a variable.";
 }
 
 template <NodeType node>
@@ -1665,15 +1665,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// ex h, all h over operators, and what is applied in their scope,
 		// before the functions, whose arguments may hold an application.
-		// The braces of constants are read by the inference below.
-		second_order::operator_constants applied;
-		const bool operators = second_order::uses_operators<node>(transformed);
-		if (operators || second_order::operator_constants::any_outside()) {
+		if (second_order::uses_operators<node>(transformed)) {
 			TAU_TRY(transformed,
 				second_order::constant_operators<node>(transformed,
 					options.operator_facts));
-		}
-		if (operators) {
 			TAU_TRY(transformed,
 				second_order::link_operators<node>(transformed));
 		}

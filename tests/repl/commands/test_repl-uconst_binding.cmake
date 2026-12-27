@@ -1,6 +1,6 @@
 #
 # An uninterpreted constant <:c> is a symbol of the signature: one name is one
-# object everywhere, so no quantifier and no definition parameter can bind it.
+# object at its depth, so no quantifier and no definition parameter can bind it.
 # Before the refusal, a binder made a second object of the same name and the
 # first three cases answered T.
 #

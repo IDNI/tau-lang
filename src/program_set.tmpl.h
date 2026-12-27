@@ -389,10 +389,7 @@ void distinct_literals(const program_set_expr<node>& e, std::set<tref>& out) {
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
-// details"). The condition of such a constant on its uninterpreted
-// constants (tau_zero_condition) decides it as the literal of a set of
-// programs; that literal keeps the reading of the zero test, and is not
-// refused as one that a program plays from step 0 (prepare_literal).
+// details"). Such a literal can read the past (prepare_literal).
 // Every decision of a value of type tau sets it (floating_literals_scope),
 // `realizable x` as `x != 0` does.
 inline thread_local bool zero_test_literal = false;

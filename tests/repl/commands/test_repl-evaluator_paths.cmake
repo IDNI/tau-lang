@@ -43,11 +43,11 @@ add_multiline_repl_test(evaluator_paths-run_dropped_updates_name_all_rule_inputs
 	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:tau = i9[t]:tau && o2[t]:tau = i2[t]:tau && o3[t]:tau = this[t]:tau).\\no4[t] = 1.\\no5[t] = 0.\\nq\\n"
 	FAIL_REGEX "Error|input stream this|on input stream i9 but.*on input stream i2 but")
 
-# A rule that becomes false at the chosen constants has its own warning.
+# Both inputs hold rules. Neither is lifted, since u is explicitly zero.
 add_multiline_repl_test(evaluator_paths-run_dropped_update_beside_false_rule
-	"it is false at the values the run has chosen for its uninterpreted constants.*on input stream i2 but the update stream u solved to 0"
+	"on input stream i1 but the update stream u solved to 0.*on input stream i2 but the update stream u solved to 0"
 	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:sbf = <:c> && o2[t]:tau = i1[t]:tau && o3[t]:tau = i2[t]:tau).\\nG(o4[t]:sbf = <:c> && <:c>:sbf != 0).\\nG(o5[t]:sbf = 1).\\nq\\n"
-	FAIL_REGEX "Error|on input stream i1 but")
+	FAIL_REGEX "Error|on input stream i2 but.*on input stream i1 but")
 
 # A run waiting for its first input holds no binding yet. The command
 # after it is on the same REPL line: -e ends a run that waits for a console

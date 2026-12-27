@@ -68,6 +68,8 @@ difference. The following rules keep a hit interchangeable with the computation.
 
 **A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
 is a decision of its own, asked in the middle of another one, and its answer is kept.
+The programs of that value choose their constants. A run that has already
+chosen a value for the same name at another depth can use the same answer.
 `own_question_scope`, which every operation of the algebra holds, sets aside what the
 decision around it switched on: bounds on the work of a quick attempt, readings of the first
 steps, widths. Without it the first one to ask would decide what the memo says to all others.
@@ -188,11 +190,6 @@ An interrupted question must remain distinguishable from a completed one.
   which the session met the names.** Its hash, its place in an order and what is chosen from it
   go by the names and do not depend on it. Building the diagram again in the order of the names
   can make it exponentially larger, so that a value that prints today would not.
-- **A constant of type `tau` that reads an uninterpreted constant** is read by its condition on
-  that constant, but inside a step of a run as it stands (`run_values_depth`). The memos of the
-  normal forms and of the verdicts do not tell the two apart. The hooks apply the reading when the atom is built,
-  before a memo is asked, so the two meet in one row only where a pass builds such an atom
-  itself.
 - The data game still sizes tables from the memory left
   (`data_game_bdd_caps`). That can affect which pass supplies a strategy
   or whether a machine is available.

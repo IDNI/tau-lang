@@ -1437,9 +1437,9 @@ inline void count_abstraction_strategy(report& rep) {
 	rep.count("ltl_abstraction_strategy", (size_t) 1);
 }
 
-// A run needs a winning assignment. An exact question needs all of them.
+/** @internal @copydoc ltl_constants_condition @endinternal */
 template <NodeType node>
-result<tref> game_constants_condition(tref fm, bool exact)
+result<tref> ltl_constants_condition(tref fm)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1460,7 +1460,7 @@ result<tref> game_constants_condition(tref fm, bool exact)
 		tref as_constants = output_reads_before_start_as_constants<node>(
 			inputs_before_start_as_outputs<node>(fm), &before);
 		if (!before.empty()) {
-			TAU_TRY(tref w, game_constants_condition<node>(as_constants, exact));
+			TAU_TRY(tref w, ltl_constants_condition<node>(as_constants));
 			TAU_TRY(tref condition,
 				some_values_before_start<node>(w, before));
 			return r.with_value(condition);
@@ -1469,21 +1469,15 @@ result<tref> game_constants_condition(tref fm, bool exact)
 	// the identities is_ltl_aba_realizable applies first (as it reads the
 	// formula, ltl_decided_formula: at step 0, no implicit always)
 	bool_carrier_scope<node> carrier(fm);
-	// The exact set of values over finite traces, asked for a constant of
-	// type tau, is that of the direct route, which reads the end of the
-	// trace. The identities hold over infinite traces, and the games below
-	// play those. Without @p exact a run asks, which follows infinite traces.
-	const bool finite = exact && ltl_finite_routing();
-	if (ltl_past_over_future_rewrite && !finite)
+	if (ltl_past_over_future_rewrite)
 		fm = rewrite_past_over_future<node>(fm, true);
 	// The game of the verdict, where the direct fixpoint route decides it:
 	// exact, and read without ltlsynt.
-	if (exact || !ltl_finite_routing()) {
+	if (!ltl_finite_routing()) {
 		TAU_TRY(auto direct, fixpoint_route_constants<node>(
-			flatten_always_conjuncts<node>(fm), exact));
+			flatten_always_conjuncts<node>(fm)));
 		if (direct) return r.with_value(*direct);
 	}
-	if (finite) return r.with_value(nullptr);
 	// A past tester over a future operand that reads an input, given to
 	// the system, must predict the inputs: its game is won only for some
 	// of the values the exact game is won for, and its loss proves
@@ -1524,11 +1518,9 @@ result<tref> game_constants_condition(tref fm, bool exact)
 	};
 	auto game = play();
 	if (!game) return r;
-	// A win of the system's testers stands against a loss with hidden
-	// testers, but cannot give the exact set. Keep the hidden game in
-	// scope through the reading of its strategy and condition.
+	// Keep the hidden game in scope while reading its strategy.
 	std::optional<scoped_value<bool>> hidden;
-	if (bounded && (exact || game->verdict != realizable)) {
+	if (bounded && game->verdict != realizable) {
 		hidden.emplace(ltl_past_testers_by_environment, true);
 		auto upper = play();
 		// With two undecided games, report the hidden game's missing
@@ -1537,8 +1529,7 @@ result<tref> game_constants_condition(tref fm, bool exact)
 			&& !upper->no_arena) upper->no_arena.swap(game->no_arena);
 		set_aside(*game);
 		if (!upper) return r;
-		if (upper->verdict == unrealizable && game->verdict != realizable)
-			return r.with_value(tau::_F());
+		if (upper->verdict == unrealizable) return r.with_value(tau::_F());
 		if (upper->verdict != realizable && game->verdict != undecided) {
 			set_aside(*upper);
 			return r.with_value(nullptr);
@@ -1557,20 +1548,8 @@ result<tref> game_constants_condition(tref fm, bool exact)
 			"from its class codes or rigid regions: " << LOG_FM(cond);
 		return r.with_value(cond);
 	}
-	TAU_TRY(tref condition, won_game_condition<node>(game->won.get(), exact));
+	TAU_TRY(tref condition, won_game_condition<node>(game->won.get()));
 	return r.with_value(condition);
-}
-
-/** @internal @copydoc ltl_constants_condition @endinternal */
-template <NodeType node>
-result<tref> ltl_constants_condition(tref fm) {
-	return game_constants_condition<node>(fm, false);
-}
-
-/** @internal @copydoc ltl_data_game_constants_condition @endinternal */
-template <NodeType node>
-result<tref> ltl_data_game_constants_condition(tref fm) {
-	return game_constants_condition<node>(fm, true);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────

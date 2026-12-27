@@ -3,11 +3,15 @@
  * @brief `tau_ba<BAs...>` — the Boolean algebra of type tau, whose elements
  * are sets of programs.
  *
- * A value `{ S }:tau` is the set of programs that realize S. The algebra is
- * the one of these sets: `|` is the union (`|||`), `&` the intersection
- * (`&&&`), `'` the complement (`-`, the programs that do not realize S,
- * which is not `{ !S }`), `^` the symmetric difference. Zero is the empty
- * set (S unrealizable), one the set of every program (S valid), and two
+ * A value `{ S }:tau` is the set of programs that realize S. A program
+ * includes a choice for each constant symbol at S's depth, fixed before
+ * the first input. The operands of a set operation share those choices.
+ * A symbol in a value that S reads belongs to the next depth.
+ *
+ * The operations are `|` for union (`|||`), `&` for intersection (`&&&`),
+ * `'` for complement (`-`, the programs that do not realize S) and `^`
+ * for symmetric difference. Zero is the empty set (S unrealizable),
+ * one the set of every program (S valid), and two
  * values are equal when the same programs realize them. The connectives of
  * formulas (`&&`, `||`, `!`, the temporal operators) act inside a
  * specification only. The universe of programs is fixed: a program may read
@@ -225,13 +229,11 @@ struct tau_ba {
 	tau_ba<BAs...> operator^(const tau_ba<BAs...>& other) const;
 
 	/**
-	 * @brief Checks if the set is empty. Of a literal, its normalized spec
-	 * is unrealizable: no program meets it on every input, the inputs
-	 * chosen by the environment (is_tau_formula_sat decides it: despite its
-	 * name, this realizability, not the existence of a trace). Of an
-	 * expression, its compiled expression is unrealizable
-	 * (api::program_set_realizable). The result reports why on a decision
-	 * failure.
+	 * @brief Checks if the set is empty. For a literal, is_tau_formula_sat
+	 * asks whether some choice of constants and a strategy meet the
+	 * specification on every input. An expression can require a decision
+	 * on its compilation (api::program_set_realizable). The set is empty
+	 * when no such program exists. A failed decision reports why.
 	 *
 	 * Memoized by main tree when the element has no recurrence relations;
 	 * obeys `ba_component_factoring`.
@@ -240,10 +242,10 @@ struct tau_ba {
 
 	/**
 	 * @brief Checks if the set holds every program, i.e. its complement is
-	 * empty. Of a literal, its normalized spec is valid over traces (a
-	 * program can produce any one trace); of an expression, the compiled
-	 * complement is unrealizable. The result reports why on a decision
-	 * failure.
+	 * empty. A literal must be valid on every trace for every choice of
+	 * its constants, since a program can produce any one trace. For an
+	 * expression the compiled complement must be unrealizable. A failed
+	 * decision reports why.
 	 *
 	 * Memoized by main tree when the element has no recurrence relations;
 	 * obeys `ba_component_factoring`.
@@ -390,8 +392,7 @@ bool operator!=(const bool& b, const tau_ba<BAs...>& other);
  * (tau_ba::run_update, tau_ba::written_relative).
  *
  * @tparam BAs Variadic template parameters.
- * @param x The element @p term stands for, as the term of @p x with another
- * value of a constant in its literals.
+ * @param x The element whose marks the result keeps.
  * @param term The term.
  * @return The element, or the report of a term that is none over constants of
  * type tau.

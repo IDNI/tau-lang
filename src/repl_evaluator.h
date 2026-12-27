@@ -728,9 +728,8 @@ private:
 		/// The texts it came from as the user wrote them: the command that
 		/// stored it, and the texts of the entries that command referred to.
 		/// A stored result is folded and normalized, in an order that follows
-		/// the session; a `run` of a history reference chooses the values of
-		/// its uninterpreted constants from these texts and checks their `{ }`
-		/// blocks (constant_choice_texts).
+		/// the session. A `run` of a history reference uses these texts
+		/// to choose its depth-zero constants (constant_choice_texts).
 		htrefs texts;
 		/// A result derived from a relative read may have lost the comparison
 		/// that says what happens at a missing step. Keep it under the trace

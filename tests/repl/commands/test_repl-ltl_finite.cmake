@@ -192,18 +192,15 @@ ltl_semantics_pair(realizable_stream_equal_to_constant
 ltl_semantics_pair(valid_stream_equal_to_constant_is_zero
 	"valid G (o2[t]:tau = ${_ends} -> o2[t] = 0)" F T)
 
-# The last step of a finite trace holds o1 = c and o1 != 0, so the constant has
-# a program exactly where c is not 0; over infinite traces at every c. A bv[1]
-# constant is read at each value, an sbf one by the game that holds it.
+# Choose c = 1 and always write 1 on finite and infinite traces.
 set(_ends_at_c "{ G F o1[t]:TYPE = <:c>:TYPE && G F o1[t]:TYPE != 0 }:tau")
 string(REPLACE "TYPE" "bv[1]" _ends_at_bit "${_ends_at_c}")
 string(REPLACE "TYPE" "sbf" _ends_at_sbf "${_ends_at_c}")
 ltl_semantics_pair(stream_equal_to_constant_at_zero
-	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] = 0)" T F)
+	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] = 0)" T T)
 ltl_semantics_pair(stream_equal_to_constant_at_one
 	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] != 0)" T T)
-# finite_condition(<name> <question> <infinite T|F> <finite T|F>): over finite
-# traces the direct route alone gives the values of an sbf constant.
+# The same checks with a constant of type sbf.
 function(finite_condition name cmd infinite finite)
 	foreach(_semantics infinite finite)
 		add_repl_test(ltl_finite-${name}-${_semantics} "${cmd}"
@@ -214,16 +211,16 @@ function(finite_condition name cmd infinite finite)
 	endforeach()
 endfunction()
 finite_condition(condition_constant_is_zero
-	"sat ${_ends_at_sbf} = 0 && o2[0]:sbf = 0" F T)
+	"sat ${_ends_at_sbf} = 0 && o2[0]:sbf = 0" F F)
 finite_condition(condition_stream_at_zero
-	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf = 0)" T F)
+	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf = 0)" T T)
 finite_condition(condition_stream_at_nonzero
 	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf != 0)" T T)
 # an input that can be 1 leaves only d = 0
 set(_guards_d "{ G (i1[t]:sbf & <:d>:sbf = 0) }:tau")
 finite_condition(condition_over_an_input_can_hold
 	"realizable G (o2[t]:tau = ${_guards_d} && o2[t] != 0)" T T)
-finite_condition(condition_over_an_input_can_fail "sat ${_guards_d} = 0" T T)
+finite_condition(condition_over_an_input_is_nonempty "sat ${_guards_d} = 0" F F)
 
 # finite_in_order(<name> <question> <T|F> <question> <F|T>): the two questions
 # in both orders. No question changes the answer to the next one.

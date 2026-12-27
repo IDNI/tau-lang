@@ -135,7 +135,7 @@ enum class update_refusal : uint8_t {
 	type,             ///< it gives a stream or a constant of the run another type
 	open_time,        ///< it reads a time t outside every temporal operator
 	free_variable,    ///< it has a free variable
-	constant,         ///< a `{ }` block of it reads a constant it brings
+	constant,         ///< reserved for compatibility with earlier reports
 	history,          ///< it reads a step the run does not have
 	unsat,            ///< no trace satisfies it
 	restricts_inputs, ///< a statement of it constrains input streams alone
@@ -614,9 +614,6 @@ struct run_fixed {
 	/// (bool_carrier_type); every entry of the run reopens its scope, so the
 	/// hidden 0/1 streams keep one type from the build to the last step.
 	size_t bool_carrier_ = 0;
-	/// The uninterpreted constants of the text the run was given, typed as
-	/// written there (value_text_constant).
-	std::vector<htref> text_constants_;
 	/// The formula the run was given, when it plays one that implies it
 	/// (with_undecided_parts_as), else empty. The played one does not hold
 	/// what was written beside it, so no update revises it (plan_update),
@@ -683,8 +680,7 @@ struct rule_ways {
 };
 
 /// @brief The specification a run plays and what was computed with it. An update
-/// replaces it; a step changes only the constants an input brings, and the far
-/// parts it takes back to their step-by-step form.
+/// replaces it. A step takes far parts back to their step-by-step form.
 template <NodeType node>
 struct run_revision {
 	using tau = tree<node>;
@@ -779,6 +775,10 @@ struct run_revision {
 	/// order the chosen values are printed in, whatever order the solver
 	/// or a partition of the specification gives them.
 	std::vector<std::string> constant_order_;
+	/// The symbolic specification for `this` when the game plays a
+	/// specialization of it. Kept separately from the player's formula
+	/// so a revision and a step always use the choices already made.
+	htref quoted_spec_;
 	/// The rules of the running specification as written, its definitions
 	/// applied, for a revision rule by rule. The normal form of the
 	/// specification says the same and can define one output by another
@@ -892,16 +892,11 @@ struct run_call {
 	/// Whether work on the run is under way that is taken back unless it is
 	/// done whole (interpreter::whole_or_nothing).
 	bool unfinished_ = false;
-	/// The inputs of the current step whose value was built from their text
-	/// (input_definitions_at_the_values), each with its main as written.
-	std::vector<std::pair<htref, htref>> inputs_from_text_;
 	/// Each tau-typed input of this step that names an uninterpreted
 	/// constant, as read() built it, with the main formula of its text as
-	/// written (no construction hook run). Cleared with inputs_from_text_,
-	/// after step() has moved it to run_input_texts_.
+	/// written (no construction hook run). Cleared after step() has moved
+	/// it to run_input_texts_.
 	std::vector<std::pair<htref, htref>> inputs_texts_;
-	/// The tau inputs of the current step as read and as written.
-	std::vector<std::pair<htref, htref>> inputs_as_written_;
 	/// The hidden streams update_specification registered in ctx for the
 	/// update it returned last, pending_update_, until update() commits
 	/// that update; dropped otherwise
@@ -976,14 +971,11 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
-	using run_call<node>::inputs_from_text_;
 	using run_call<node>::inputs_texts_;
-	using run_call<node>::inputs_as_written_;
 	using run_streams<node>::inputs;
 	using run_streams<node>::outputs;
 private:
 	using run_fixed<node>::bool_carrier_;
-	using run_fixed<node>::text_constants_;
 	using run_revision<node>::spec_revision_;
 	using run_revision<node>::update_compiles_;
 	using run_revision<node>::written_terms_;
@@ -1001,6 +993,7 @@ private:
 	using run_revision<node>::quoted_inputs_;
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
+	using run_revision<node>::quoted_spec_;
 	using run_revision<node>::rules_written_;
 	using run_revision<node>::stream_since_;
 	using run_step<node>::formula_time_point;
@@ -1531,26 +1524,10 @@ public:
 	/// formula, they give it as the run reads it.
 	assignment<node> chosen_constants() const;
 
-	/// @brief The value of an input as the run reads it: each
-	/// uninterpreted constant it names, inside its `{ }` blocks too, at
-	/// the value the run chose.
+	/// @brief Read a named point at the run's value. A tau input keeps
+	/// its own symbols, and its text determines the printing order if
+	/// it becomes an update.
 	result<tref> read_input_constants(tref value);
-
-	/// @brief The names of the constants of the run: those its text reads
-	/// and those it has a value for.
-	std::vector<std::string> held_constant_names() const;
-
-	/// @brief @p fm, an input of type tau or an update, with each comparison
-	/// of values in it that has no stream and reads a constant the run does
-	/// not hold written as the condition it places on that constant,
-	/// however the values are joined (`&`, `|`, `'`, `^`), compared (`=`,
-	/// `<=`, `!=`) or quantified, and in the values inside @p fm too. The
-	/// name has one value in the whole of an input or an update, so this
-	/// is asked before a step or a revision reads @p fm: there each
-	/// comparison would be decided with a value of the name of its own.
-	/// @p fm itself when no value in it reads such a constant; an error
-	/// when a condition cannot be given.
-	result<tref> with_conditions_on_constants(tref fm) const;
 
 	/// @brief The value the run has chosen for @p point, the uninterpreted
 	/// constant a named point is (`<:c>` of a point type, named_point_of):
@@ -1560,14 +1537,6 @@ public:
 	/// and the run has no value for it (unsupported_operation), or when
 	/// the run has no constant of that name (invalid_argument).
 	result<tref> named_point_value(tref point) const;
-
-	/// @brief Whether the run can read the tau-typed input whose text as
-	/// written is @p as_written (local definitions and main formula): a
-	/// code::type_error naming the constant and both types when it names
-	/// a constant the run has chosen with another type, and an error when
-	/// it names one the specification reads that the run has no value for.
-	/// read() refuses such an input and asks for another; the run goes on.
-	result<bool> check_input_constants(tref as_written) const;
 
 	/// @brief Whether the update @p typed gives each stream of the run the
 	/// type the run gives it: a code::type_error naming the first stream it
@@ -1622,48 +1591,11 @@ public:
 	result<typename node::constant_with_type> input_with_definitions(
 		const std::string& line, typename node::constant_with_type c) const;
 
-	/// @brief The value of the tau-typed input whose text as written is
-	/// @p as_written, when a local definition of it, a `{ }` block of it
-	/// or a definition of the session it calls reads a constant the run
-	/// has chosen: the text with the values in it, in its blocks too, and
-	/// its definitions and those of the session applied, their bodies at
-	/// the values. The value parsed from the line keeps its definitions
-	/// apart from its main formula, where no reader of the value finds
-	/// the constant, decides its blocks with the constant free, and calls
-	/// the definitions of the session only when the step applies them.
-	/// nullptr when none reads one, when the input reads a constant the
-	/// run has no value for, or when the text does not build.
-	tref input_definitions_at_the_values(tref as_written, size_t type,
-		const typename node::constant& original) const;
-
-	/// @brief The text as written of an input of the current step that is
-	/// false as the run reads it (its constants at the run's values) and
-	/// names a stream as written; nullptr when there is none.
-	tref input_false_at_the_values() const;
 	/// The texts as written of the inputs @p fm came from
 	/// (run_input_texts_): the one the run read as @p fm, else those that
 	/// name an uninterpreted constant @p fm reads, in the order they came.
 	/// Read for the order of values only, never for streams.
 	trefs input_texts_of(tref fm) const;
-
-	/// @brief The input @p fm came from as written, before the run's values
-	/// of its constants were put in it (read_input_constants); nullptr
-	/// when @p fm is no such input of the current step.
-	tref input_as_written(tref fm) const;
-
-	/// @brief Choose a value for @p var, an uninterpreted constant an input
-	/// names before the run has chosen it, and keep it. This case is not
-	/// decided yet; the value is 0 of its type, as for a constant
-	/// a specification leaves free. The one place that choice is made.
-	result<bool> choose_constant_at_first_sight(tref var);
-
-	/// @brief Give @p c, a constant an input names, its type's default when
-	/// the run's text names it (text_constants_) and the run has no value
-	/// of that name: construction folded it away before the run was set
-	/// up, so no part of the specification reads it, and setup gives such
-	/// a constant that default. Typed as the text types it. Whether it was
-	/// given a value now.
-	result<bool> value_text_constant(tref c);
 
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
@@ -1810,10 +1742,9 @@ public:
 	/// choices of the last revision as constants again
 	/// (with_choices_written), the values the run played at its fixed
 	/// steps and the clocks decided from now on (with_played_values),
-	/// re-wrapped in always, then
-	/// written_form. The one path for all of them, so `this` and the
-	/// printed specification agree. nullptr with @p why set when there is
-	/// no exact written form (see written_form).
+	/// re-wrapped in always, then written_form. For `this`, @p fm carries
+	/// the user constants (quoted_spec_). nullptr with @p why set when
+	/// there is no exact written form (see written_form).
 	tref spec_as_shown(tref fm, std::string& why) const;
 	/// Whether choices or hidden streams require printing @p fm as a value.
 	bool shows_as_value(tref fm) const;
@@ -1895,13 +1826,15 @@ private:
 		/// (is_hidden_choice_constant_name): as played, their values put
 		/// in, and as written, them left as constants (written_form).
 		htref played_choices, written_choices;
+		/// The accepted candidate before choosing any new user constants.
+		htref before_choices;
 		/// What the update leaves in several ways (run_revision::open_ways_).
 		std::vector<rule_ways> ways;
-		/// The update as the data game's revision read it (prepared at
-		/// the step it takes effect at), before any value was put in.
+		/// The update on the clock of the run with held constants in
+		/// place, before choosing the values of any new constants.
 		htref prepared_update;
-		/// The typed statements on the update's own clock, before
-		/// conditions on the constants are added.
+		/// The typed statements on the update's own clock, with the
+		/// constants as written.
 		htref read_update;
 		/// The same with its rules as they are written (written_rules_after).
 		htref written_update;
@@ -1949,6 +1882,9 @@ private:
 	/// those of the outputs that nothing changed, and what the update makes of
 	/// the others where it says so by their rules.
 	tref written_rules_after(const update_plan& plan) const;
+	/// The retained statements of the run and its update with their
+	/// constant names, for `this`. Empty if none has a name to keep.
+	htref quoted_after(tref planned, const update_plan& plan) const;
 	/// @brief What the update of @p plan costs, for the lines under
 	/// "Updated specification": the steps at which old rules give way to
 	/// the new one, the outputs without a rule there, and the outputs whose
@@ -1957,10 +1893,8 @@ private:
 	std::string update_cost_text(const update_plan& plan) const;
 	update_plan make_update_plan(candidate_streams&& cs,
 		std::string&& spec_str);
-	/// @brief What update() does before the revision is planned: the update
-	/// typed as the run types its streams, its conditions on constants put
-	/// in, the constants the run has chosen read at their values; then
-	/// plan_data_game_update.
+	/// @brief Type the update against the run and check its reads.
+	/// plan_data_game_update then gives it the run's constant values.
 	/// @return The plan, or a structured error/warning report.
 	result<update_plan> plan_update(tref update);
 	/// @p update with each stream it leaves without a type at the one the run
@@ -2027,16 +1961,11 @@ private:
 	/// @brief @p fm with the value the run played at each of its fixed
 	/// steps: one before `time_point`, or an input of `time_point` the step
 	/// has read, from memory, else from history_. A `{ }` block keeps the
-	/// steps it names. Each uninterpreted constant the run chose is read
-	/// at its value, inside the `{ }` blocks too. The `this` stream quotes
-	/// the running spec so, at every step, whether or not a revision
-	/// substituted them before. A hidden choice constant
-	/// (is_hidden_choice_constant_name) stays a constant: its value is
-	/// the program's choice, kept for running only, and never shown or
-	/// compared as part of the specification (with_choices_written,
-	/// written_form). With @p decide_clocks also quote guarded statements
-	/// as they hold from the current step on.
-	tref with_played_values(tref fm, bool decide_clocks = false) const;
+	/// steps and constants it names. With @p quote, keep the symbols
+	/// of the specification and decide clocks from the current step on.
+	/// Otherwise put in the run's values of its constants, leaving hidden
+	/// choices for written_form to take the union over.
+	tref with_played_values(tref fm, bool quote = false) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
 	/// i.e. strongest, position); every preference tier is kept. The value

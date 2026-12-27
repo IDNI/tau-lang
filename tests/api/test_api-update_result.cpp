@@ -660,9 +660,7 @@ TEST_SUITE("the result of an update") {
 		both("always o5[t]:sbf = 0", applied(1));
 	}
 
-	// A `{ }` block of the rule that reads a constant is decided in one way
-	// by the two: a run reads it at the constant's value, and outside a run
-	// it is replaced by its condition on the constant.
+	// Both operations test the value at its own depth.
 	TEST_CASE("can_extend reads a block over a constant as update does") {
 		for (const std::string rule : {
 			"always o5[t]:sbf = 1 && { <:c>:sbf = 0 }:tau != 0",

@@ -439,9 +439,17 @@ literal does: `{A} | {A}` is the update `A`. A set that is decided by itself has
 where a read of the step before says nothing (`constant_at_step_zero`). Compiled so for an
 update, `o2[t] = o2[t-1]` in a union left o2 free at the first step (`prepare_literal`, `in_run`).
 
-**`this[t]` holds the running specification with the values already played put in.**
-Otherwise a specification that writes itself back (`u[t] = this[t]`) would ask for
-step 0 again.
+**`this[t]` holds the running specification with the stream values already
+played put in.** Otherwise a specification that writes itself back
+(`u[t] = this[t]`) would ask for step 0 again. Its constant symbols remain
+in the text. When `u[t]` and `this[t]` are compared as values, the `<:c>`
+in each is the same symbol at depth one. An occurrence in `o1[t] = <:c>`
+in the running formula is at depth zero.
+
+Applying `u[t]` makes its specification part of the run. Its outermost
+`<:c>` then refers to the running program's constant and takes the value
+the program has already chosen for it, if any. A value nested inside the
+update keeps its own symbols.
 
 **The answer is one of four words** (`none`, `applied`, `unchanged`, `refused`) with a
 reason. Before, a program had to guess from `u = F` or from text on the console

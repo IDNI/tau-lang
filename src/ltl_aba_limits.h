@@ -397,8 +397,8 @@ inline std::string ltl_export_strategy_param;
 inline std::string ltl_export_strategy_file_param;
 
 /// Whether a decision prints: the line with its verdict, its fixpoints, its
-/// strategy (`ltl-export-strategy` and its file) and the warning of a capped
-/// consistency walk. A question asked beside a decision turns it off
+/// strategy (`ltl-export-strategy` and its file), the constants of a run and the
+/// warning of a capped consistency walk. A question asked beside a decision turns it off
 /// (inner_question_scope): what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
@@ -762,13 +762,12 @@ inline thread_local bool semantic_operators_allowed = true;
 /// ba_types_inference.tmpl.h); `types` is what that typing gives each
 /// stream, by name, tau for a stream nothing types. While it runs
 /// (`typing`), a constant of type tau is not read: its body takes part as a
-/// tree of its own. Then each constant is read with `types`, once in each
-/// mode it stands in (parse_tau), and its value kept in `read` for the rest
-/// of the command's typing. A proof that runs meanwhile has a session of its
-/// own and none of this (private_session_scope).
+/// tree of its own. The reader caches each source in its mode and at
+/// its depth, since a sibling can supply a type at that depth.
 struct tau_stream_typing {
 	bool keep_value_syntax = false;
 	bool typing = false;
+	size_t body_depth = 0; ///< Relative depth in the joint stream typing.
 	/// whether the next constant read is one read on its own, whose streams the
 	/// session records (typing_on_its_own)
 	bool on_its_own = false;
@@ -779,7 +778,7 @@ struct tau_stream_typing {
 	/// source text, whether it is read as a stream value, and the settings it
 	/// is read in, `overflow off`, the rounding and `charvar`: one command can
 	/// hold one text in two of them, and `x + {1}` means another element in each
-	using read_key = std::tuple<std::string, bool, bool, int, bool>;
+	using read_key = std::tuple<std::string, bool, bool, int, bool, size_t>;
 	std::map<read_key, std::shared_ptr<const void>> read;
 };
 

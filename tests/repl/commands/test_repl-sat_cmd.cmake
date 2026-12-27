@@ -739,364 +739,292 @@ add_repl_test(sat_cmd-bv_widened_plain_interval
 	"sat {1}:bv[4] <= <:x>:bv[4] <= {3}:bv[4] && <:x> = {2}:bv[4]" ": T"
 	FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
 
-# An uninterpreted constant inside a tau constant is the constant outside it:
-# once its value is fixed the block is empty or not, and that is a condition
-# on the value, which the formula around the block reads.
-add_repl_test(sat_cmd-block_condition_reaches_the_formula
-	"sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_empty_block
-	"sat { <:c>:sbf != 0 }:tau = 0" ": T" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_nested_block
-	"sat <:c>:sbf = 0 && {{ <:c>:sbf != 0 }:tau != 0 }:tau != 0" ": F" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_complement
-	"sat <:c>:sbf = 0 && { <:c>:sbf = 0 }:tau' != 0" ": F" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_two_blocks
-	"sat { <:c>:sbf != 0 }:tau != 0 && { <:c>:sbf = 0 }:tau != 0" ": F" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_two_blocks_meet
-	"sat {<:c>:sbf = 1}:tau | {<:c>:sbf = 0}:tau = 0" ": T" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_definition_body
-	"sat <:d>:sbf != 0 && { g(x:sbf) := x = <:d>. g(0:sbf) }:tau != 0" ": F" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_bv
-	"sat <:c>:bv[2] = {1}:bv[2] && { <:c>:bv[2] > {2}:bv[2] }:tau != 0" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-block_condition_qlt
-	"sat <:c>:qlt = {1}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0" ": F" REQUIRES qlt)
-add_repl_test(sat_cmd-block_condition_tau
-	"sat <:c>:tau = 0 && { <:c>:tau != 0 }:tau != 0" ": F")
-add_repl_test(sat_cmd-block_condition_valid
+# An inner c can be nonzero even with c = 0 outside. Each nonemptiness
+# question admits a witness of its own. A union contains both alternatives.
+add_repl_test(sat_cmd-block_depth_reaches_the_formula
+	"sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_empty_block
+	"sat { <:c>:sbf != 0 }:tau = 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_nested_block
+	"sat <:c>:sbf = 0 && {{ <:c>:sbf != 0 }:tau != 0 }:tau != 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_complement
+	"sat <:c>:sbf = 0 && { <:c>:sbf = 0 }:tau' != 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_two_blocks
+	"sat { <:c>:sbf != 0 }:tau != 0 && { <:c>:sbf = 0 }:tau != 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_two_blocks_union
+	"sat {<:c>:sbf = 1}:tau | {<:c>:sbf = 0}:tau = 0" ": F" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_definition_body
+	"sat <:d>:sbf != 0 && { g(x:sbf) := x = <:d>. g(0:sbf) }:tau != 0" ": T" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_bv
+	"sat <:c>:bv[2] = {1}:bv[2] && { <:c>:bv[2] > {2}:bv[2] }:tau != 0" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-block_depth_qlt
+	"sat <:c>:qlt = {1}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0" ": T" REQUIRES qlt)
+add_repl_test(sat_cmd-block_depth_tau
+	"sat <:c>:tau = 0 && { <:c>:tau != 0 }:tau != 0" ": T")
+add_repl_test(sat_cmd-block_depth_valid
 	"valid { <:c>:sbf != 0 }:tau != 0 || <:c>:sbf = 0" ": T" REQUIRES sbf)
-# A block that reads only the constant is nonempty exactly for the values
-# at which it holds, so it is not nonempty for every value: F, where devel
-# and the named-values branch answer T (item I's case, written as the
-# design lead wrote it). Its mirror, sat {<:c>:sbf != 0} = 0, is
-# block_condition_empty_block above.
-add_repl_test(sat_cmd-block_condition_valid_nonempty_block
-	"valid {<:c>:sbf = 0} != 0" "%1: F[\r\n]"
-	FAIL_REGEX "%1: T|Error|Assert|Abort|Segmentation" REQUIRES sbf)
-# control, T on devel too: the block is nonempty, or c is not 0
-add_repl_test(sat_cmd-block_condition_valid_nonempty_block_or_other_value_control
+# Choosing c = 0 inside suffices even for valid.
+add_repl_test(sat_cmd-block_depth_valid_nonempty_block
+	"valid {<:c>:sbf = 0} != 0" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assert|Abort|Segmentation" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_valid_nonempty_block_or_other_value_control
 	"valid { <:c>:sbf = 0 }:tau != 0 || <:c>:sbf != 0" "%1: T[\r\n]"
 	FAIL_REGEX "%1: F|Error|Assert|Abort|Segmentation" REQUIRES sbf)
-# A block without streams is 1 or 0 by its formula at the constant's value,
-# so a comparison that reads it is the case split on that formula: at c = 0
-# the block below is 1, at c != 0 it is 0, so it never equals c.
-add_repl_test(sat_cmd-block_condition_constant_equals_its_block
-	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F")
-add_repl_test(sat_cmd-block_condition_tau_one
-	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F")
-add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
+# The outer c can name the very set described by the block.
+add_repl_test(sat_cmd-block_depth_constant_equals_its_block
+	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": T")
+add_repl_test(sat_cmd-block_depth_tau_one
+	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": T")
+add_repl_test(sat_cmd-block_depth_constant_differs_from_its_block
 	"sat <:c>:tau != { <:c>:tau = 0 }:tau" ": T")
-add_repl_test(sat_cmd-block_condition_inside_a_term
+add_repl_test(sat_cmd-block_depth_inside_a_term
 	"sat <:c>:sbf = 0 && ({ <:c>:sbf != 0 }:tau | <:d>:tau) = 1 && <:d>:tau = 0" ": F"
 	REQUIRES sbf)
-# Eliminating x exposes the block's condition on c. Any occurrence of c
-# outside the block still denotes that same value.
-add_repl_test(sat_cmd-block_condition_with_free_tau_variable
+# Choose x = 1 to leave the nonempty set alone.
+add_repl_test(sat_cmd-block_depth_with_free_tau_variable
 	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_with_free_tau_variable_shared_constant
+add_repl_test(sat_cmd-block_depth_with_free_tau_variable_separate_constants
 	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0)"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_depth_with_free_tau_variable_validity
 	"valid all x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0)"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-# A fixpoint implication over a block that reads a constant holds for every
-# value of the constant or not at all: d = 1 serves, so the search reaches
-# its fixpoint instead of leaving the condition on d undecided.
+# An inner d = 1 allows o2 = 1, so o1 can always write this set.
 add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_in_block
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-# The constant read outside the block is the one read inside: at d = 0 the
-# block is empty.
-add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_shared_with_block
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_outside_block
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau) && <:d>:sbf = 0"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
 	"valid G(o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau) -> F"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-# Over finite traces too the block has a program at d = 0. Where the game on
-# codes cannot class it, the game on formulas decides: the codes' UNKNOWN is
-# no answer beside that verdict.
 add_repl_test(sat_cmd-finite_rigid_constant_in_block_no_superseded_unknown
 	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau))"
 	"%1: T" FLAGS --ltl-semantics finite
 	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-# Every finite trace has a first step, where i1 can be 1: the block has no
-# program unless d = 0, as over infinite traces.
-add_repl_test(sat_cmd-block_condition_validity_finite
+# Choosing d = 0 masks every input on finite and infinite traces.
+add_repl_test(sat_cmd-block_depth_validity_finite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"%1: F" FLAGS --ltl-semantics finite
-	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-add_repl_test(sat_cmd-block_condition_validity_infinite
+	"%1: T" FLAGS --ltl-semantics finite
+	FAIL_REGEX "%1: F|UNKNOWN|not supported yet|Error|Assert|Abort" REQUIRES sbf ltlsynt)
+add_repl_test(sat_cmd-block_depth_validity_infinite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-# A stream equated to a block that reads only a constant takes the block's
-# value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
-# and not nonzero. Devel decides the block apart from x and answers T. The
-# interpreter's negative_rel_pos reads o1[2] = { <:x> = 0 } the same way.
-add_repl_test(sat_cmd-block_condition_stream_equals_a_block
-	"sat o1[2] = {<:x> = 0} && <:x> != 0 && o1[2] != 0" "%1: F[\r\n]"
-	FAIL_REGEX "%1: T|Error|Assert|Abort|Segmentation")
-# A block whose streams are nonempty for every value leaves the condition of
-# its other part.
-add_repl_test(sat_cmd-block_condition_beside_streams
-	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 1" ": F"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
+# Even with x nonzero outside, the set stored in o1[2] contains x = 0.
+add_repl_test(sat_cmd-block_depth_stream_equals_a_block
+	"sat o1[2] = {<:x> = 0} && <:x> != 0 && o1[2] != 0" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assert|Abort|Segmentation")
+add_repl_test(sat_cmd-block_depth_beside_streams
+	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 1" ": T"
 	REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_beside_streams_met
+add_repl_test(sat_cmd-block_depth_beside_streams_met
 	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 0" ": T"
 	REQUIRES ltlsynt sbf)
-# A block that reads the constant together with an input is nonempty for some
-# values only (here c = 0). sbf has infinitely many values, so the data game
-# of the block, which holds the constant rigid, gives the values it has a
-# program for: F at c = 1 (it was UNKNOWN), never the T a value chosen for
-# the block alone would give. Control: T at c = 0.
-add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game
+# The inner choice c = 0 works with either outer value.
+add_repl_test(sat_cmd-block_depth_with_streams_by_the_data_game
 	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1"
-	"%1: F[\r\n]"
-	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game_met
+add_repl_test(sat_cmd-block_depth_with_streams_by_the_data_game_met
 	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "%1: F|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
-# Whether such a block is nonempty for every value of the constant is asked
-# from outside the logic (nonempty_for_every_value): the constant is stood in
-# for by an input read at the current step, then at step 0, and T when either
-# is realizable. Over bv[2], `o1 = c` has a program for every c, so the block
-# places no condition. `o1 > c` has none for c = 3, and the block is read
-# at each value of c: F (at c = 3 the block is empty).
-add_repl_test(sat_cmd-block_condition_bv_nonempty_for_every_value
+# With c = 0 in the value, writing 1 beats it even when the outer c is 3.
+add_repl_test(sat_cmd-block_depth_bv_nonempty_for_every_value
 	"sat { always (o1[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-add_repl_test(sat_cmd-block_condition_bv_nonempty_for_some_values_unknown
+add_repl_test(sat_cmd-block_depth_bv_nonempty_for_some_values
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# a sometimes that needs c != 0 has no program for c = 0
-add_repl_test(sat_cmd-block_condition_sometimes_nonempty_for_some_values_unknown
+add_repl_test(sat_cmd-block_depth_sometimes_nonempty_for_some_values
 	"sat { sometimes (o1[t]:sbf = <:c>:sbf && o1[t]:sbf != 0) }:tau != 0 && <:c>:sbf = 0"
-	"%1: F" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: T" FAIL_REGEX "%1: F|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
-# Blocks that need the value fixed over time: a read at the current step
-# cannot show them nonempty for every value, the read at step 0 does (T on
-# e17aff8af too; 3c75b011c, with the current step only, gave UNKNOWN).
-add_repl_test(sat_cmd-block_condition_fixed_step_nonempty_for_every_value
+add_repl_test(sat_cmd-block_depth_fixed_step_nonempty_for_every_value
 	"sat { o1[0]:bv[2] = <:c>:bv[2] }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-add_repl_test(sat_cmd-block_condition_lag_nonempty_for_every_value
+add_repl_test(sat_cmd-block_depth_lag_nonempty_for_every_value
 	"sat { always (o1[t-1]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# A user's stream whose name begins like the stand-ins keeps its own
-# declaration (3c75b011c hid every session name `i__every...`, and the
-# output became an input: UNKNOWN; e17aff8af: T).
-add_multiline_repl_test(sat_cmd-block_condition_user_stream_named_like_a_stand_in
+# Stream declarations remain local to the session.
+add_multiline_repl_test(sat_cmd-block_depth_user_stream_named_like_a_stand_in
 	"%1: T[\r\n]"
 	STDIN "i__everything:bv[2] := out console.\nsat { always (i__everything[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
 	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
-# The stand-in is hidden from a session declaration of its name: declared an
-# output, i__every0 would be the system's, and `o1 > i__every0` realizable
-# (T), where c = 3 has no program.
-add_multiline_repl_test(sat_cmd-block_condition_session_output_named_as_the_stand_in
-	"%1: F[\r\n]"
+add_multiline_repl_test(sat_cmd-block_depth_session_output_named_as_the_stand_in
+	"%1: T[\r\n]"
 	STDIN "i__every0:bv[2] := out console.\nsat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
-	FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
-# The stand-in avoids a stream the block reads: named i__every0 too, it would
-# make `i__every0 = c` hold at every step (T), where c = 3 has no program.
-add_repl_test(sat_cmd-block_condition_stand_in_avoids_a_read_stream
+	FAIL_REGEX "%1: F|UNKNOWN|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_depth_stand_in_avoids_a_read_stream
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2] || i__every0[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# The data game gives that block the condition c = 0, which solve meets.
-add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
+# Solving a true closed comparison gives the empty assignment.
+add_repl_test(solver_cmd-block_depth_with_streams_is_no_unsat
 	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0"
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
-	FAIL_REGEX "no solution|not supported yet|UNKNOWN|rror" REQUIRES ltlsynt sbf)
+	"solution: [{][\r\n]+[}]"
+	FAIL_REGEX "no solution|:= |UNKNOWN|rror" REQUIRES ltlsynt sbf)
 add_repl_test(normalize_cmd-block_condition
-	"normalize <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
-add_repl_test(solver_cmd-block_condition_no_solution
-	"solve <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "no solution"
+	"normalize <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "<:c>:sbf = 0" REQUIRES sbf)
+add_repl_test(solver_cmd-block_depth_outer_solution
+	"solve <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" "<:c>:sbf := [{] 0 [}]"
 	NO_FAIL_REGEX REQUIRES sbf)
-add_repl_test(solver_cmd-block_condition_chooses_the_constant
-	"solve { <:c>:sbf != 0 }:tau != 0" "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 0 \\}|rror" REQUIRES sbf)
-add_repl_test(run_cmd-block_condition_refuses_the_run
+add_repl_test(solver_cmd-block_depth_closed_comparison
+	"solve { <:c>:sbf != 0 }:tau != 0" "solution: [{][\r\n]+[}]"
+	FAIL_REGEX ":= |no solution|rror" REQUIRES sbf)
+add_repl_test(run_cmd-block_depth_run_uses_outer_value
 	"run 2 steps G(o1[t]:sbf = <:c>:sbf && <:c> = 1 && {<:c>:sbf = 0}:tau != 0)"
-	"unsat" NO_FAIL_REGEX REQUIRES sbf)
+	"o1[[]1[]] := 1" FAIL_REGEX "unsat|UNKNOWN|rror" REQUIRES sbf)
 
-# A constant read in the body of a session definition is read by the block
-# that calls it, and a changed definition gives the block its new condition.
-add_multiline_repl_test(sat_cmd-block_condition_through_a_definition
+# A definition contributes its constants at the depth of the call.
+add_multiline_repl_test(sat_cmd-block_depth_through_a_definition
 	"%1: F"
 	STDIN "p(x:sbf) := x = <:c>:sbf.\\nsat {p(0:sbf)}:tau != 0 && {<:c>:sbf = 0}:tau = 0\\nq\\n"
 	FAIL_REGEX "%1: T|rror" REQUIRES sbf)
-add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
+add_multiline_repl_test(sat_cmd-block_depth_after_a_redefinition
 	"%[0-9]+: T.*%[0-9]+: T"
 	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES sbf)
-# Over finite traces every trace has step 0, where `o1[t-1] != o1[t]` is true
-# and c != 0 is asked: the block is empty exactly at c = 0.
-add_repl_test(sat_cmd-block_condition_finite_asked_at_step_0
-	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": T"
+# Take c = 1 and alternate the outputs, starting at an arbitrary bit.
+add_repl_test(sat_cmd-block_depth_finite_asked_at_step_0
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_finite_away_from_it
+add_repl_test(sat_cmd-block_depth_finite_away_from_it
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0 && <:c>:sbf = 1" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_qlt_game_unknown
+add_repl_test(sat_cmd-block_depth_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
-# A qlt constant has infinitely many values but finitely many order types
-# over the ends of the block's constants and 0: the block is read at one
-# value of each. `o1 > c && o1 < 2` has a program exactly for c < 2, so the
-# block is empty for c = 2 and above: F at c > 2, T at c < 2, never the
-# refusal.
-add_repl_test(sat_cmd-block_condition_qlt_cells_empty_above
+# Take c = 0 and o1 = 1 below 2. A larger outer c is independent.
+# Thus the implication from nonemptiness to outer c < 2 fails.
+add_repl_test(sat_cmd-block_depth_qlt_cells_outer_above
 	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
-add_repl_test(sat_cmd-block_condition_qlt_cells_empty_at_the_end
+add_repl_test(sat_cmd-block_depth_qlt_cells_outer_at_the_end
 	"sat <:c>:qlt = {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
-add_repl_test(sat_cmd-block_condition_qlt_cells_nonempty_below
+add_repl_test(sat_cmd-block_depth_qlt_cells_nonempty_below
 	"sat <:c>:qlt < {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
-# the condition is c >= 2, whatever value c takes
-add_repl_test(sat_cmd-block_condition_qlt_cells_valid
+add_repl_test(sat_cmd-block_depth_qlt_cells_valid
 	"valid { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 || <:c>:qlt < {2}:qlt"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
-# a sometimes beside the constant: a program exists exactly when c > 1
-add_repl_test(sat_cmd-block_condition_qlt_cells_sometimes
+add_repl_test(sat_cmd-block_depth_qlt_cells_sometimes
 	"sat <:c>:qlt > {1}:qlt && { sometimes (o1[t]:qlt < <:c>:qlt && o1[t]:qlt > {1}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
-# A qlt constant beside an sbf constant: the qlt one is read at one value of
-# each order type, and at each the sbf one gets the condition its own routes
-# give. `o2 = d` has a program for every d, and `o1 > c && o1 < 2` exactly
-# for c < 2: the block is empty exactly for c >= 2, whatever d is. F at
-# c > 2, T at c < 2, never the refusal.
+# Add another output, or mask all inputs with d = 0, to the same witness.
 set(_qlt_sbf_block "{ always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf) }:tau")
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_empty_above
+add_repl_test(sat_cmd-block_depth_qlt_beside_sbf_outer_above
 	"sat <:c>:qlt > {2}:qlt && ${_qlt_sbf_block} != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt sbf)
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_nonempty_below
+add_repl_test(sat_cmd-block_depth_qlt_beside_sbf_nonempty_below
 	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 0 && ${_qlt_sbf_block} != 0"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt sbf)
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_valid
+add_repl_test(sat_cmd-block_depth_qlt_beside_sbf_valid
 	"valid ${_qlt_sbf_block} = 0 || <:c>:qlt < {2}:qlt"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
-	REQUIRES ltlsynt qlt sbf)
-# `i3 & d = 0` beside it is kept by no program at d != 0, so the block is
-# empty unless d = 0 and c < 2: F at d = 1, whatever c is, or the refusal
-# where the data game gives no exact condition on d; never T.
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_input
-	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 1 && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"%1: F[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
-	REQUIRES ltlsynt qlt sbf)
-# control: with the sbf constant replaced by a value, every constant is
-# read value by value, as before: F at c > 2.
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_control_value
-	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = 0) }:tau != 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt sbf)
-# control: no stream, no temporal operator, so no game; F as before
-add_repl_test(sat_cmd-block_condition_qlt_cells_control_no_time
+add_repl_test(sat_cmd-block_depth_qlt_beside_sbf_input
+	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 1 && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_depth_qlt_beside_sbf_control_value
+	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = 0) }:tau != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_depth_qlt_cells_control_no_time
 	"sat <:c>:qlt < {2}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES qlt)
-# A constant of a finite type has finitely many values, so the block is read
-# at each of them: over bv[2], four. `o1 > c` has a program for c = 0, 1, 2
-# and none for c = 3, so the block is empty exactly at c = 3: F there and T
-# at c = 2, never the refusal.
-add_repl_test(sat_cmd-block_condition_bv_values_empty_at_the_last
+# Inner c = 0 and o1 = 1 work even with outer c = 3.
+add_repl_test(sat_cmd-block_depth_bv_values_outer_at_the_last
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-add_repl_test(sat_cmd-block_condition_bv_values_nonempty_at_another
+add_repl_test(sat_cmd-block_depth_bv_values_nonempty_at_another
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# A rigid operand of a temporal operator is the same at every step: T U P
-# is P, so lifting the block's condition leaves no game to decide it.
-add_repl_test(sat_cmd-block_condition_qlt_until_lifted
+# The inner c can equal 2. The outer until then has right operand T.
+add_repl_test(sat_cmd-block_depth_qlt_until_lifted
 	"sat T U ({ <:c>:qlt = {2}:qlt }:tau != 0)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
 add_repl_test(sat_cmd-rigid_until_is_its_right_operand
 	"sat T U (<:c>:qlt = {2}:qlt)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
-# Determinism: the second query of the redefinition case, alone in a fresh
-# session, answers as it does after the history above.
-add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
+add_multiline_repl_test(sat_cmd-block_depth_definition_fresh_session
 	"%1: T"
 	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
-# A definition that reads an input inside a block makes the block's
-# complement a set of programs over inputs. No program forces G(i1 = c), for
-# any c: the complement is nonempty at every value, shown with the constant
-# an input fixed at step 0 in the compiled term. T, never the F of the
-# negation of the formula, nor the refusal.
-add_repl_test(sat_cmd-block_condition_definition_reads_an_input
+# No program forces an input to equal a fixed constant. Its complement is full.
+add_repl_test(sat_cmd-block_depth_definition_reads_an_input
 	"sat <:c>:sbf = 0 && { p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf) }:tau' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-# The same complement written without a definition.
-add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
+add_repl_test(sat_cmd-block_depth_complement_over_inputs_every_value
 	"sat <:c>:sbf = 0 && { G(i1[t]:sbf = <:c>:sbf) }:tau' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-# control: a complement over inputs that is empty at c = 0 only (there
-# G(i1 & c = 0) holds on every trace) has no condition over sbf: F.
-add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
+# At inner c = 1 an input can be 1, so the complement is nonempty.
+add_repl_test(sat_cmd-block_depth_complement_over_inputs_some_values
 	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) }:tau' != 0"
-	"%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
 # These blocks held the old semantic negation `-` (a negated realizability
 # verdict) inside a constant of type tau. `-` is now the complement of a
 # set of programs (`{ S }:tau'`), allowed only at the top level of a
 # specification or of a constant's body, never under `&&` as here (see
 # test_repl-semantic_operators), so each is still refused.
-add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value_refused
+add_repl_test(sat_cmd-block_depth_semantic_negation_true_at_every_value_refused
 	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value_refused
+add_repl_test(sat_cmd-block_depth_semantic_negation_false_at_every_value_refused
 	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_refused
+add_repl_test(sat_cmd-block_depth_semantic_negation_depends_on_the_value_refused
 	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false_refused
+add_repl_test(sat_cmd-block_depth_semantic_negation_depends_on_the_value_false_refused
 	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named_refused
+add_repl_test(sat_cmd-block_depth_semantic_negation_finite_named_refused
 	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-add_repl_test(sat_cmd-block_condition_term_literal_branches_named_refused
+add_repl_test(sat_cmd-block_depth_term_literal_branches_named_refused
 	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau' != 0"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
-# control: the same block with the operand itself in place of its negation
-# is nonempty at c = 0 only, so at c = 1 it is empty: F.
-add_repl_test(sat_cmd-block_condition_semantic_negation_operand_control
+# The inner c can be zero while the outer c is one.
+add_repl_test(sat_cmd-block_depth_semantic_negation_operand_control
 	"sat { G(o1[t]:sbf = <:c>:sbf) && G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0 && <:c>:sbf = 1"
-	"%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|UNKNOWN|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
@@ -1119,49 +1047,35 @@ add_multiline_repl_test(sat_cmd-rigid_fold_keeps_a_capture_operand
 	"%1: T U [$]X[\r\n]"
 	STDIN "n T U $X\\nq\\n"
 	FAIL_REGEX "%1: [$]X[\r\n]|rror|Assert|Abort")
-# Two blocks whose streams meet the constant: their answers are T and F
-# (specializing at the shared value decides them), not given yet. Each test
-# accepts the right verdict or the refusal that names the dependency, and
-# fails on the wrong verdict at any history number and on an error.
-add_repl_test(sat_cmd-block_condition_streams_meet_the_constant_refused
+# The mask is nonempty. The two output sets differ at inner c = 0.
+add_repl_test(sat_cmd-block_depth_streams_meet_the_constant
 	"sat {G(i1[t]:sbf & <:c> = 0)}:tau != 0"
-	"%[0-9]+: T[\r\n]|depends on the value of an uninterpreted constant"
+	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_equal_blocks_at_a_value_refused
+add_repl_test(sat_cmd-block_depth_equal_blocks_at_a_value
 	"sat <:c>:sbf = 0 && {G o1[t]:sbf = <:c>}:tau = {G o1[t]:sbf = 1}:tau"
-	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
+	"%[0-9]+: F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-# A run reads its inputs at the values it chose (the named values,
-# realizable_cmd-run_input_reads_the_chosen_constant), also a constant read
-# only in the body of a rule of the value: at c = 0 the value p(0) is
-# `0 != 0`, F, and o1[0] is 1; then F gives 1 and T gives 0. (The block
-# branch alone refused the value and asked again: no o1[0] from it.)
-add_multiline_repl_test(run_cmd-input_reads_the_run_constant_in_a_rule
-	"o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 0[\r\n]"
+# The input calls p(0), nonempty at its own c = 1, followed by F and T.
+add_multiline_repl_test(run_cmd-input_reads_its_own_constant_in_a_rule
+	"o1[[]0[]] := 0[\r\n].*o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := <:c>:sbf != x. p(0:sbf).\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+	FAIL_REGEX "which this run has chosen|o1[[]0[]] := 1|Assert|Abort" REQUIRES sbf bv)
 # A constant passed only to an argument the rule ignores is not read: the
 # value is T, a nonempty set, and o1[0] is 0.
 add_multiline_repl_test(run_cmd-input_passes_the_run_constant_to_an_unused_argument
 	"o1\\[0\\] := 0[\r\n]"
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(x:sbf) := T. p(<:c>:sbf).\\nq\\nq\\n"
 	FAIL_REGEX "which this run has chosen|o1\\[0\\] := 1|Assert|Abort" REQUIRES sbf bv)
-# The every-value proof's held inputs are its own: a session declaration of
-# one of its names (`w_ps0_p_c`) does not reach the proof. At c = 1 no
-# program keeps i1 & c at 0: the answer is F or the refusal, never T.
-add_multiline_repl_test(sat_cmd-every_value_proof_ignores_a_session_stream
-	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
+# The inner choice of c = 0 is independent of every session name.
+add_multiline_repl_test(sat_cmd-block_ignores_a_session_stream
+	"%[0-9]+: T[\r\n]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0 && <:c>:sbf = 1\\nq\\n"
-	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
-# A session cannot declare a stream of the proof's names (`w_` is
-# reserved), and a verdict refuses one as run does
-# (test_repl-refuses_like_run.cmake), so no command after the proof reads
-# one: the realizable command is refused by the name and gives no F. The
-# query before is T or the refusal; the pattern reads what follows the
-# last command.
-add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
+# The reserved prefix is still refused in a user stream.
+add_multiline_repl_test(sat_cmd-block_keeps_the_session_stream
 	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*Stream name uses a reserved internal prefix [(]name=w_ps0_p_c[)]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
@@ -1174,8 +1088,6 @@ add_multiline_repl_test(run_cmd-input_that_denotes_no_constant_is_read
 # A history reference typed as a run's tau input is the formula it holds:
 # %1 is F and gives 1; T gives 0. Read raw, %1 was a formula no
 # normalization could decide (the named values alone: UNKNOWN, no o1[0]).
-# (An entry that names the run's constant prints it without its type, so
-# the expanded value names a constant of type tau, which the run refuses.)
 add_multiline_repl_test(run_cmd-input_history_reference_is_expanded
 	"o1\\[0\\] := 1[\r\n][^~]*o1\\[1\\] := 0[\r\n]"
 	STDIN "{a}:sbf = {b}:sbf\\nrun 2 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nT.\\nq\\nq\\n"
@@ -1194,14 +1106,11 @@ add_multiline_repl_test(run_cmd-input_history_reference_stays_with_the_input
 	"o1\\[0\\] := 0[\r\n][^~]*<:a>(:bv\\[2\\])? := 0[\r\n][^~]*o2\\[0\\] := 0[\r\n]"
 	STDIN "<:b>:bv[2] = <:b>:bv[2] && <:a>:bv[2] = <:a>:bv[2]\\nrun 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nrun 1 step G (o2[t]:bv[2] = <:a>:bv[2]) && <:a>:bv[2] != <:b>:bv[2]\\nq\\n"
 	FAIL_REGEX "o2\\[0\\] := [{] 1|<:b>(:bv\\[2\\])? := 0|Assert|Abort" REQUIRES sbf bv)
-# A refused member refuses its whole tuple row: the corrected row is read
-# for every member, and o1[0] is 1. The member names the run's constant with
-# another type (tau, the default), which the run refuses; the named values
-# alone repeated the refusal for the corrected row (its cached row).
-add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
-	"with another type than the run's[^~]*o1\\[0\\] := 1[\r\n]"
+# The first tuple row is well typed. Its tau-valued field is nonempty.
+add_multiline_repl_test(run_cmd-input_tuple_row_has_own_constants
+	"o1[[]0[]] := 0[\r\n]"
 	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:tau != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+	FAIL_REGEX "o1[[]0[]] := 1|Assert|Abort" REQUIRES sbf bv)
 
 # Two tau constants that define the same name differently keep their
 # definitions apart: each reads its own. Their rules were merged into one
@@ -1343,15 +1252,14 @@ add_repl_test(sat_cmd-safety_route_game_falls_back
 	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-safety_route_game_falls_back_shared_constant
 	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0)"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort"
 	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)
 
-# At d=0 the block is nonempty, and elsewhere it is empty. Requiring
-# c=d makes the equality impossible even with two different names.
+# The two outer names may both equal the set on the right.
 foreach(_route on off)
 	add_repl_test(sat_cmd-one_parameter_through_equality_${_route}
 		"set ltl-fixpoint-route ${_route}. sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:d>:tau = 0) }:tau && <:c>:tau = <:d>:tau"
-		"%1: F[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+		"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
 endforeach()
 # Without the equality choose d=0 and c the set of constant-zero outputs.
 add_repl_test(sat_cmd-independent_parameter_in_coefficient

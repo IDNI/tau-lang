@@ -453,10 +453,9 @@ add_repl_test(program_set-parameter_read_by_the_program
 	"realizable ${_equal_c} != 0" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 program_set_verdict(parameter_shared_by_two_leaves
 	"realizable ${_equal_c} & { always o1[t]:sbf != <:c> }:tau != 0" F)
-# The constant outside and inside the block is one symbol: the set is
-# empty exactly when c != 1, which some value satisfies.
+# Inner c = 1 admits a program, so the set cannot be empty.
 add_repl_test(program_set-parameter_constant_one_some_value
-	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" "%1: T\n"
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" "%1: F\n"
 	NO_TRACE REQUIRES sbf)
 add_repl_test(program_set-parameter_constant_one_fixed_value
 	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0 && <:c>:sbf = 1" "%1: F\n"
@@ -747,11 +746,8 @@ add_repl_test(program_set-join_distributes_over_meet
 	"valid ((${_dist_a} & ${_dist_b}) | ${_dist_c}) = ((${_dist_a} | ${_dist_c}) & (${_dist_b} | ${_dist_c}))"
 	": T[\r\n]" NO_TRACE FAIL_REGEX "${_dist_fail}" REQUIRES ltlsynt)
 
-# A block that reads uninterpreted constants together with streams is decided
-# by the data game: its second disjunct is realizable exactly when c != d, so
-# the block is not 0 for every pair of constants and the answer is F. No
-# refusal for the constant is printed (it was once printed for each
-# comparison and emptiness test that reached it, and later once).
+# The data game can choose c = 1 and d = 0 and keep o2 at 0.
+# The second disjunct therefore gives this block a program.
 add_repl_test(program_set-uconst_block_decided_by_data_game
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = <:d>:bv[1] && <:c>:bv[1] != <:d>:bv[1])}:tau = 0"
 	"%1: F[\r\n]" FLAGS -c false -B false NO_TRACE
@@ -1306,9 +1302,8 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 	endforeach()
 endif()
 
-# An uninterpreted constant at a fixed step beside a past operator, with no
-# future operator in the constant: the part is read at step 0, and so is the
-# input that stands for the constant when a program for its every value is asked.
+# A fixed step beside a past operator. The program can copy its own c
+# at the specified time and meet the past obligation at step 0.
 foreach(_case "once|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
 	"once_untyped|T|sat|(o1[0] = <:c>) && (O o2[t] = 1)|!="
 	"historically|T|sat|(o1[0]:sbf = <:c>:sbf) && (H o2[t]:sbf = 1)|!="
@@ -1332,31 +1327,28 @@ foreach(_case "once|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
 		FAIL_REGEX "rror|must be scoped|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
 endforeach()
 
-# B(c) is the set of programs writing c. The programs writing B(c)
-# all write B(d) exactly when c=d. With different bits the constant
-# program writing c is in B(c) and outside B(d).
+# The inner values differ at c = 0, d = 1 even when outer c and d agree.
 foreach(_route runs streams both)
 	add_repl_test(program_set-nested_parameters_${_route}
 		"set program-set-route ${_route}. valid ({o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = <:d>:bv[1]}:tau}:tau' = 0) <-> <:c>:bv[1] = <:d>:bv[1]"
-		"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
+		"%1: F[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
 endforeach()
 
-# A name read by a local definition is the same parameter as in its call.
+# A value involving c differs from the value for a fixed 1, even through a call.
 add_repl_test(program_set-nested_parameter_in_local_definition
 	"solve {o1[0]:tau = {p() := o2[0]:bv[1] = <:c>:bv[1]. p()}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau != 0"
-	"<:c>(:bv\\[1\\])? := [{] 1 [}]:bv\\[1\\]"
+	"no solution" FAIL_REGEX ":= |UNKNOWN"
 	FLAGS --benchmarks=false NO_TRACE REQUIRES bv)
 
-# The parameter-free operand supplies the endpoint that singles out 7.
+# The same distinction holds between the symbol and a fixed rational.
 add_repl_test(program_set-nested_order_endpoint
 	"solve {o1[0]:tau = {o2[0]:qlt = <:c>:qlt}:tau}:tau & {o1[0]:tau = {o2[0]:qlt = {7}:qlt}:tau}:tau != 0"
-	"<:c>(:qlt)? := [{] 7 [}]:qlt" FLAGS --benchmarks=false NO_TRACE REQUIRES qlt)
+	"no solution" FAIL_REGEX ":= |UNKNOWN" FLAGS --benchmarks=false NO_TRACE REQUIRES qlt)
 
-# Even without a finite list of c's, o1 can write the required value
-# at every step. At c=0 the two requirements on o1 below are identical.
+# o1 can always write the whole inner value. Outer c cannot specialize it.
 add_repl_test(program_set-nested_parameter_repeated_output
 	"sat { G o1[t]:tau = { G o2[t]:tau = <:c>:tau }:tau }:tau != 0"
 	"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE)
 add_repl_test(program_set-nested_parameter_fixed_outside
 	"sat {o1[0]:tau = {o2[0]:sbf = <:c>:sbf}:tau}:tau & {o1[0]:tau = {o2[0]:sbf = 0}:tau}:tau' != 0 && <:c>:sbf = 0"
-	"%1: F[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES sbf)
+	"%1: T[\r\n]" FLAGS --benchmarks=false NO_TRACE REQUIRES sbf)

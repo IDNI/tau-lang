@@ -1326,12 +1326,12 @@ add_repl_test(normalize_cmd-equations_rewritten_one_way
 add_repl_test(normalize_cmd-comparison_of_another_type_decided_with_its_quantifier
 	"n ex z:sbf ex u:bv[3] all a:bv[3] (u < { 5 }:bv[3] && ((a * a) < u || z = 0 && a !< u))"
 	"%1: T[\r\n]" NO_TRACE REQUIRES bv)
-add_repl_test(normalize_cmd-eliminated_disequation_of_a_constant_is_its_condition
+add_repl_test(normalize_cmd-eliminated_disequation_of_a_constant_is_true
 	"n ex y:tau ({always <:c>:sbf = 0}:tau = y && y != 0)"
-	"%1: <:c>:sbf = 0[\r\n]" NO_TRACE)
-add_repl_test(normalize_cmd-condition_of_a_constant_meets_the_other_conjuncts
+	"%1: T[\r\n]" NO_TRACE)
+add_repl_test(normalize_cmd-outer_constant_is_the_only_condition
 	"n ex z:sbf (z = <:c>:sbf && {always <:c>:sbf = 0}:tau != 0 && z != 0)"
-	"%1: F[\r\n]" NO_TRACE)
+	"%1: <:c>:sbf != 0[\r\n]" NO_TRACE)
 
 # With no rule for g[0] the steps are g[0](x), !g[0](x) && x = 0, g[0](x) && x = 0,
 # ...: at x = 0 they go round whatever g[0] is, so the call is its fallback.

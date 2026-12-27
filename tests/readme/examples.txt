@@ -655,8 +655,9 @@
 = T
 
 > solve x:tau != 0 && x < { always o1[t]:sbf = <:c>:sbf }:tau
-~ solution: { <:c>:sbf := { 0 }:sbf
-~ x := (
+~ solution: { x :=
+~ <:c>:sbf
+! <:c>:sbf :=
 
 > valid { always o1[t]:sbf = 0 }:tau = { always o1[t]:sbf = 0 && always o__split1[t]:tau = 0 }:tau
 = F
@@ -675,9 +676,21 @@
 [Parameters]
 
 > n { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
-= <:c>:sbf = 0
+= T
 
 > realizable always (i1[t]:sbf & <:c>:sbf = 0)
+= T
+
+> realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf != 0
+= F
+
+> realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf = 0
+= T
+
+> realizable { always (i1[t]:sbf & <:c> = 0) }:tau != 0
+= T
+
+> realizable { always o1[t]:sbf = <:c> }:tau != 0
 = T
 
 [Satisfiability]
@@ -2015,7 +2028,29 @@
 = T
 
 > sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
-= F
+= T
+
+> n { <:c>:sbf = 0 }:tau != 0
+= T
+
+> valid { <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf = 1 }:tau != 0 && ({ <:c>:sbf = 0 }:tau & { <:c>:sbf = 1 }:tau) = 0
+= T
+
+> valid { <:c>:sbf = 0 }:tau | { <:c>:sbf != 0 }:tau = 1
+= T
+
+> sat <:c>:tau & { G (o1[t]:tau & <:c>:tau = 0) }:tau != 0
+= T
+
+> run 1 steps G (o2[t]:tau = { G (o3[t]:sbf = <:c>:sbf) }:tau)
+~ o2[0] :=
+~ <:c>:sbf
+! <:c>:sbf :=
+* needs ltlsynt
+
+> run 3 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = { G (o2[t]:sbf = <:c>:sbf) }:tau)
+~ o2[1] := 1
+* needs ltlsynt
 
 > sat <:c>:sbf = 0
 + sat <:c>:bv[1] = 0 && <:c> = 1
@@ -2023,34 +2058,34 @@
 ~ 2: F
 
 > sat { <:c>:sbf != 0 }:tau = 0
-= T
+= F
 
 > sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0
-= F
+= T
 
 > sat <:c>:tau = { <:c>:tau = 0 }:tau
-= F
+= T
 
 > sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
-= F
+= T
 
 > sat <:e>:tau = { G (o1[t]:sbf = <:c>:sbf) }:tau
 = T
 
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 && <:c>:qlt = {2}:qlt
-= T
+= F
 
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 && <:c>:qlt = {1}:qlt
 = F
 
 + sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = {a}:sbf
-= F
+= T
 
 + run 2 steps o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
 ~ too open
 
 + run 2 steps G(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)
-~ <:c>:sbf := 0
+! <:c>:sbf :=
 ~ o1[1] :=
 
 + valid (T U (<:c>:qlt = {2}:qlt)) <-> <:c>:qlt = {2}:qlt
@@ -2060,7 +2095,8 @@
 = F
 
 + run 1 steps (G o1[t]:sbf = 0) && { <:c>:bv[8] != {0}:bv[8] }:tau != 0
-~ <:c>:bv[8] := { 1 }:bv[8]
+! <:c>:bv[8] :=
+~ o1[0] := 0
 
 + run 1 steps (G o1[t]:sbf = 0) && <:c>:sbf != 0 && <:c> != {a}:sbf
 ~ <:c>:sbf := 1
@@ -2850,6 +2886,30 @@
 
 > solve --min (x:sbf != 0 && x <= {a}:sbf)
 ~ Solutions exist, but no minimum solution was found
+
+> solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))
+~ no least solution
+
+> p() := <:s>:bv[1] != <:r>:bv[1]
+> solve --min (p())
+~ <:s>
+~ := { 0 }:bv[1]
+~ <:r>
+~ := { 1 }:bv[1]
+
+> solve --max (x:sbf = 1 || y:sbf = 1)
+~ x := { 1 }:sbf
+~ y := { 1 }:sbf
+
+> lgrs x:tau = { G o1[t]:sbf = <:c>:sbf }:tau
+~ x :=
+~ <:c>:sbf
+! <:c>:sbf :=
+
+> lgrs <:c>:tau = { G o1[t] = 0 && <:c>:tau = 0 }:tau
+~ <:c>
+~ :=
+~ o1[t]
 
 + solve --min x = y
 ~ put the formula in parentheses to pass an option
@@ -3968,13 +4028,13 @@
 ~ Goo
 
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt >= {2}:qlt
-= F
+= T
 
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt < {2}:qlt
 = T
 
 + sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf != 0
-= F
+= T
 
 + sat ex x:qlt (x != 0 && x = {0}:qlt)
 = F
@@ -4054,16 +4114,16 @@
 ~ o1[2] := 1
 
 + run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != 0 && <:c> != {a}:sbf }:tau != 0
-~ <:c>:sbf := 1
+~ <:c>:sbf := 0
 
 + run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != {0}:sbf }:tau != 0
-~ <:c>:sbf := 1
+~ <:c>:sbf := 0
 
 + run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != 0 && <:c> != 1 }:tau != 0
-~ <:c>:sbf := { x1' }:sbf
+~ <:c>:sbf := 0
 
 + run 1 steps G(o1[t]:bv[8] = <:c>:bv[8]) && { <:c>:bv[8] != {0}:bv[8] }:tau != 0
-~ <:c>:bv[8] := { 1 }:bv[8]
+~ <:c>:bv[8] := 0
 
 + valid always ([t = 0] -> o1[t]:sbf != o1[t-1*]:sbf)
 = F

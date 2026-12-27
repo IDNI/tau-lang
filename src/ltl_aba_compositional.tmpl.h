@@ -15,12 +15,10 @@ namespace idni::tau_lang {
 
 // The names in @p fm that stand for one value through the whole
 // specification: its uninterpreted constants, its free variables and the
-// named constants of a dense order. nullopt when a constant holds an
-// uninterpreted constant inside, which no part can be told apart by.
+// named constants of a dense order. nullopt if its endpoints are unknown.
 template <NodeType node>
 static std::optional<std::set<std::string>> rigid_names(tref fm) {
 	using tau = tree<node>;
-	if (reads_constant_in_block<node>(fm)) return std::nullopt;
 	std::set<std::string> names;
 	for (tref u : tau::get(fm).select_all(is_uconst<node>))
 		names.insert(tau::get(u).to_str());

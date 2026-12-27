@@ -69,61 +69,6 @@ static size_t comparison_ba_type(const tree<node>& a1, const tree<node>& a2) {
 	return pack_type_is_non_aba_omcat<node>(tr) ? tr : tl;
 }
 
-// The case split of the comparison @p atom on the first constant it reads
-// that is 0 or 1 by a condition P on the uninterpreted constants
-// (ba_has_one_condition): `(P && atom[1]) || (!P && atom[0])`. Nullopt when
-// the comparison reads no such constant; a failed condition leaves the
-// comparison as it is, with the report. A constant that is not converted yet (BA
-// constant id 0) says nothing here: the comparison is built again with its value.
-template <NodeType node>
-static std::optional<tref> split_on_two_valued_constant(tref atom) {
-	using tau = tree<node>;
-	for (tref b : tau::get(atom).select_all(
-		is_child<node, tau::ba_constant>))
-	{
-		const auto& c = tau::get(b)[0];
-		if (!c.get_ba_constant_id()) continue;
-		auto oc = std::visit([](const auto& a)
-			-> result<std::optional<tref>>
-		{
-			using BA = std::decay_t<decltype(a)>;
-			if constexpr (ba_has_one_condition<node, BA>)
-				return ba_descriptor<BA, node>::one_condition(a);
-			else return result<std::optional<tref>>{
-				std::optional<tref>{} };
-		}, *c.get_ba_constant_shared());
-		if (!oc.has_value()) {
-			note_pending_failure(std::move(oc));
-			continue;
-		}
-		tref p = oc.value().value_or(nullptr);
-		if (!p) continue;
-		const size_t type = tau::get(b).get_ba_type();
-		tref one = rewriter::replace<node>(atom, b, tau::_1(type));
-		tref zero = rewriter::replace<node>(atom, b, tau::_0(type));
-		return tau::build_wff_or(tau::build_wff_and(p, one),
-			tau::build_wff_and(tau::build_wff_neg(p), zero));
-	}
-	return std::nullopt;
-}
-
-// split_on_two_valued_constant of the comparison being built, when one of
-// its operands holds a constant.
-template <NodeType node>
-std::optional<tref> split_comparison(const node& v, const tref* ch,
-	size_t len)
-{
-	using tau = tree<node>;
-	auto has_constant = [](tref t) {
-		return tau::get(t).find_top(is_child<node, tau::ba_constant>)
-			!= nullptr; };
-	const auto& op = tau::get(ch[0]);
-	if (op.children_size() < 2 || !(has_constant(op.first())
-		|| has_constant(op.second()))) return std::nullopt;
-	return split_on_two_valued_constant<node>(
-		tau::get_raw(v, ch, len));
-}
-
 /** @internal @copydoc get_hook::wff @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff(const node& v, const tref* ch, size_t len, tref r) {
@@ -497,19 +442,6 @@ tref get_hook<node>::wff_ctn(const node& v, const tref* ch, size_t len, tref r) 
 	}
 }
 
-// The condition on the uninterpreted constants under which the constant @p c
-// is zero (ba_has_zero_condition): nullopt when its value reads none.
-template <NodeType node>
-static result<std::optional<tref>> constant_zero_condition(const auto& c) {
-	return std::visit([](const auto& a) -> result<std::optional<tref>> {
-		using BA = std::decay_t<decltype(a)>;
-		if constexpr (ba_has_zero_condition<node, BA>)
-			return ba_descriptor<BA, node>::zero_condition(a);
-		else return result<std::optional<tref>>{
-			std::optional<tref>{} };
-	}, c);
-}
-
 /** @internal @copydoc get_hook::wff_equality @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_equality(const node& v, const tref* ch, size_t len,
@@ -521,10 +453,6 @@ tref get_hook<node>::wff_equality(const node& v, const tref* ch, size_t len,
 		HOOK_LOGGING(applied("X = Y of two types ::= X = Y.");)
 		return tau::get_raw(v, ch, len, r);
 	}
-	// A constant that is 0 or 1 by a condition on the uninterpreted
-	// constants: the case split on that condition.
-	if (auto split = split_comparison<node>(v, ch, len))
-		return tau::get(*split, r);
 
 	const auto& a = arg1(ch);
 	const auto& b = arg2(ch);
@@ -552,16 +480,6 @@ tref get_hook<node>::wff_equality(const node& v, const tref* ch, size_t len,
 	if (b.is(tau::bf_f) && of_algebra(a)) {
 		HOOK_LOGGING(applied("{c} = 0 ::= T or F");)
 		const auto c = a.get_ba_constant();
-		// A constant reading an uninterpreted constant is zero under a
-		// condition on its value, which takes the place of the atom; a
-		// condition that cannot be given leaves the atom, with the report.
-		auto zc = constant_zero_condition<node>(c);
-		if (!zc.has_value()) {
-			note_pending_failure(std::move(zc));
-			return tau::get_raw(v, ch, len, r);
-		}
-		if (tref cond = zc.value().value_or(nullptr); cond)
-			return tau::get(eq ? cond : tau::build_wff_neg(cond), r);
 		// An undecided constant leaves the atom, and a reason its answer must
 		// give with the report (note_pending_undecided_reason); another failure
 		// is reported by the decision that reaches the atom.

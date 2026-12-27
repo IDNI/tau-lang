@@ -365,8 +365,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	bool read_kinds(tref n) {
 		constants.clear();
 		const trefs calls = tau::get(n).select_all(is<node, tau::op_call>);
-		// A text inside braces can mention an outer constant without applying it.
-		if (calls.empty()) return operator_constants::any_outside();
+		if (calls.empty()) return false;
 		for (tref x : calls) {
 			if (!tau::get(x).child_is(tau::uconst_name)) continue;
 			tref type = annotation(x);
@@ -405,8 +404,6 @@ struct constant_operator_pass : operator_syntax<node> {
 				fail("the operator " + shown(tau::get(x)[0].get_string())
 					+ " has the type " + base::type_text(type)
 					+ " as well, which is not that of an operator");
-		if (auto* o = operator_constants::in_force; o)
-			for (const auto& [name, k] : constants) o->names.insert(name);
 		return true;
 	}
 
@@ -414,13 +411,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	/// parenthesis is an operator applied, or a factor beside another.
 	tref replaced(tref n) {
 		const auto& t = tau::get(n);
-		if (!t.has_child()) {
-			if (t.is(tau::uconst_name)
-				&& operator_constants::outside(t.get_string()))
-					fail("the operator " + shown(t.get_string()) + " stands in "
-						"the braces of a constant, which is not supported yet");
-			return n;
-		}
+		if (!t.has_child()) return n;
 		if (t.is(tau::variable) && t.child_is(tau::uconst_name)
 			&& constants.contains(t[0].get_string()))
 				fail("the operator " + shown(t[0].get_string()) + " stands where "

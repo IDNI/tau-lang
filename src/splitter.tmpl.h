@@ -295,9 +295,7 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 // @p avoid reads, n the least such. A program may write any output, also
 // one a specification does not name. A test of such a stream splits the set
 // of programs of a value of type tau (tau_ba.tmpl.h splitter()), and the
-// traces of a formula. An uninterpreted constant does not: it is one symbol of the
-// signature in every constant, and once its value is fixed a test of it
-// holds of every program or of none. The name is a function of @p avoid
+// traces of a formula. The name is a function of @p avoid
 // alone, never of what the session declared or read before (determinism).
 // The `o__split<n>` streams are ordinary output streams (engine_streams.h):
 // a user may name one, and a printed split typed back names the same

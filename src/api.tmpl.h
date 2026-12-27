@@ -3313,8 +3313,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
 		{
-			tref fixed = bind_parameters<node>(
-				canonize_quantifier_ids<node>(a), r.value());
+			tref fixed = canonize_quantifier_ids<node>(a);
 			auto held = normalize_non_temp<node>(
 				rewriter::replace<node>(fixed, r.value()));
 			result<subtree_map<node, tref>> out;
@@ -3343,8 +3342,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 			// solver left without a value may have any.
 			tref put = second_order::put_functions<node>(asked, values);
 			TAU_TRY(put, bind_solve_captures<node>(put));
-			put = bind_parameters<node>(
-				close_free_captures<node>(put), values);
+			put = close_free_captures<node>(put);
 			put = rewriter::replace<node>(put, values);
 			for (tref v : trefs(get_free_vars<node>(put)))
 				if (tree<node>::get(v).is(tree<node>::variable))
@@ -4017,10 +4015,7 @@ result<interpreter<node>> interpreter_from_formula(tref spec,
 		// Assign the remaps into the global io_context only after every
 		// validation step succeeds, so a failed call leaves it unchanged.
 		auto& ctx = *definitions<node>::instance().get_io_context();
-		// The specification as the caller gave it, before the hooks
-		// rebuild it: the values of its uninterpreted constants
-		// are chosen from this text, and a `{ }` block that reads one is
-		// still in it (constant_choice_texts).
+		// Print the chosen constants in their order before folding.
 		constant_choice_text_scope<node> choice_text(spec);
 		// Before the hooks rewrite the time constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
@@ -4087,11 +4082,7 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 		warn_implicit_always<node>(written, r);
 		TAU_TRY([[maybe_unused]] bool closed,
 			open_specification_refusal<node>(written));
-		// The values of the uninterpreted constants are chosen from the
-		// specification as written, and a `{ }` block that reads one is
-		// still in it: a specification file and the string entry reach
-		// here with nothing folded yet (constant_choice_texts). A caller
-		// that has the text itself (the REPL's run) gave it already.
+		// Keep the written order unless the REPL already supplied it.
 		constant_choice_text_scope<node> choice_text(written);
 		TAU_TRY([[maybe_unused]] bool named,
 			reserved_stream_refusal<node>(written));

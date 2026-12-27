@@ -51,9 +51,8 @@ add_repl_test(lgrs_cmd-disequation_refused "lgrs x:sbf != 0"
 	"lgrs takes one equation between Boolean terms" NO_TRACE
 	FAIL_REGEX "${_lgrs_shape_fail}")
 
-# Here c=0 solves the equation. The right side changes with c, so a
-# reproductive solution for a polynomial with fixed coefficients is unsafe.
-add_repl_test(lgrs_cmd-refuses_dependent_coefficient
+# The outer c takes the fixed coefficient. Inner c remains in its text.
+add_repl_test(lgrs_cmd-constant_equals_a_coefficient
 	"lgrs <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau != 0) }:tau"
-	"lgrs needs fixed coefficients" FAIL_REGEX ":=|no solution"
+	"<:c>(:tau)? := [^\r\n]*<:c>" FAIL_REGEX "no solution|UNKNOWN"
 	FLAGS --benchmarks=false NO_TRACE REQUIRES bv)

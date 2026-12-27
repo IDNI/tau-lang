@@ -418,9 +418,10 @@ both in turn, so one of the two has to be won alone. It does not hold
 - where A reads another step: the outputs so far can keep a value from being refuted;
 - for `all y ex x always A`, where the same outputs serve every y.
 
-Both questions are asked in one place (`question_without_time`), of a formula without a
-free variable and without a name inside a constant, and only for a verdict alone
-(`verdict_without_game`): a strategy that is asked for beside it comes from a game.
+Both questions are asked in one place (`question_without_time`), of a formula
+without free variables or rigid names at its depth. A stored value can have
+names of its own. This route gives a verdict alone (`verdict_without_game`).
+A strategy that is asked for beside it comes from a game.
 
 **A finite trace is ended where that wins.** The system can end the trace
 at step 0. The full game still tracks a copy of an input read at step 3,

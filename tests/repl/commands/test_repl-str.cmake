@@ -212,11 +212,10 @@ add_multiline_repl_test(str-run_refuses_a_bare_word
 
 # ---- sets of programs --------------------------------------------------------
 
-# A program gives the constant at every step and never "a": there is one unless
-# the constant is "a", so the set is empty at that one string.
+# Always output "b" with inner c = "b".
 add_repl_test(str-a_program_set_over_a_constant
 	"n { always (o1[t]:str = <:c>:str && o1[t]:str != { \\\"a\\\" }:str) }:tau = 0"
-	"<:c>:str = { \"a\" }:str" FAIL_REGEX "${_str_fail}" NO_TRACE REQUIRES str)
+	"%1: F" FAIL_REGEX "${_str_fail}" NO_TRACE REQUIRES str)
 
 # ---- text around a string ----------------------------------------------------
 

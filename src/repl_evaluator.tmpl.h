@@ -1388,16 +1388,11 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		result<interpreter<node>> gi;
 		{
 			auto s = setup_rep.open("setup");
-			// The values of the uninterpreted constants are chosen
-			// from the specification as written (determinism: the
-			// text decides, not the order normalization leaves), and
-			// its `{ }` blocks are checked there. A history reference
-			// stands for the texts its entry came from (current_->texts):
-			// the stored result is folded, and ordered by the session.
-			// Those texts come first: a reference inside a formula
-			// (`(%1) && ...`) is read as the printed form of the stored
-			// result, whose order of values follows the session, and the
-			// texts the entry came from must decide before it. Then the
+			// Choose the run's depth-zero constants in written order.
+			// A history reference stands for its entry's original texts,
+			// since folding can reorder values according to the session.
+			// A reference inside a formula (`(%1) && ...`) is read as the
+			// printed result. Consult the entry's texts first, then the
 			// command as typed, then the specification read from it.
 			trefs texts;
 			for (size_t i = 1; i < current_->texts.size(); ++i)
@@ -5111,14 +5106,14 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 	case tau::sat_sym: out
 		<< "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
 		   "a tau formula is satisfiable if for all possible inputs there exist time compatible outputs at each\n"
-		   "point in time; an uninterpreted constant <:x> has one value, chosen before the first step\n"
+		   "point in time. Each <:x> has one value at its depth, chosen before the first step\n"
 		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		   "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		   "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		   "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
 		   "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n"
 		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations, Uninterpreted constants)\n\n"
+		   "cases that are not decided (Known LTL limitations)\n\n"
 		   "usage:\n"
 		   "  sat <rr>                checks the given tau formula with additional predicate and function definitions for satisfiability\n"
 		   "  sat <tau>               checks the given tau formula for satisfiability\n"
@@ -5135,7 +5130,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
 		   "a free variable is refused: quantify it (all x ...) or write <:x>\n"
 		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations, Uninterpreted constants)\n\n"
+		   "cases that are not decided (Known LTL limitations)\n\n"
 		   "usage:\n"
 		   "  valid <rr>              checks the given tau formula with additional predicate and function definitions for validity\n"
 		   "  valid <tau>             checks the given tau formula for validity\n"
@@ -5150,7 +5145,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "at some point in time, whatever the values of the uninterpreted constants\n"
 		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations, Uninterpreted constants)\n\n"
+		   "cases that are not decided (Known LTL limitations)\n\n"
 		   "usage:\n"
 		   "  unsat <rr>              checks the given tau formula with additional predicate and function definitions for unsatisfiability\n"
 		   "  unsat <tau>             checks the given tau formula for unsatisfiability\n"
@@ -5163,7 +5158,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "every possible sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		   "(an always part at every step, a sometimes part at some step)\n"
 		   "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations, Uninterpreted constants)\n\n"
+		   "cases that are not decided (Known LTL limitations)\n\n"
 		   "usage:\n"
 		   "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
 		   "  realizable <tau>             checks the given tau formula for realizability\n"
@@ -5178,7 +5173,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
 		   "sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		   "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations, Uninterpreted constants)\n\n"
+		   "cases that are not decided (Known LTL limitations)\n\n"
 		   "usage:\n"
 		   "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
 		   "  unrealizable <tau>             checks the given tau formula for unrealizability\n"

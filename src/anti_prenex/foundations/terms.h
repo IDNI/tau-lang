@@ -377,10 +377,9 @@ tref simplify_term(tref t, regime rg = regime::plain);
  * arithmetic spelling, and the backed regime meets no width-1 arithmetic
  * operator (Debug-asserted).
  *
- * A CONDITION: what the construction hooks made of a comparison with a
- * program that reads uninterpreted constants is a formula over them, no atom
- * (§3). It comes back operators normalised and in NNF, a `¬` over it inside; a
- * caller that needs a literal asks for one.
+ * If a rewrite puts a compound formula in place of a literal, return
+ * it with operators normalised and in NNF. A caller that needs a literal
+ * checks the result.
  *
  * Beyond the arithmetic spelling and the conversion the atom is NEVER
  * reshaped, neither writes an equation in zero form, and `norm_equation`
@@ -563,7 +562,7 @@ bool is_accepted_linear(tref c, const block& X);
 } // namespace idni::tau_lang::anti_prenexing
 
 #include "terms.tmpl.h"
-// `simplify_atom` brings a CONDITION into the normal form that file defines.
+// `simplify_atom` puts compound results in NNF.
 #include "../normalisers/nnf.h"
 
 #endif // __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__TERMS_H__

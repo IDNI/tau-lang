@@ -117,14 +117,13 @@ add_repl_test(tau_boolean_laws-both_ways_of_a_copier_outside_a_constant
 	"set program-set-route both. sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0"
 	"%1: T[\r\n]" FAIL_REGEX "${_tbl_fail}|%1: F" REQUIRES ltlsynt)
 
-# A set that is empty for some values of a constant: the runs give the values
-# it holds a program for, in one game. The constant has one value throughout,
-# also under a union, whose sets hold programs at different values.
+# The mask admits c = 0 and the output difference admits c = 1.
+# Neither choice constrains the c beside the value.
 foreach(_route streams runs)
 	set(_flags FLAGS --program-set-route ${_route})
 	add_repl_test(tau_boolean_laws-constant_bounds_an_input-${_route}
 		"sat { always (i1[t]:sbf & <:c>:sbf) = 0 }:tau != 0 && <:c>:sbf != 0"
-		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
 		REQUIRES ltlsynt)
 	add_repl_test(tau_boolean_laws-constant_zero_frees_the_input-${_route}
 		"sat { always (i1[t]:sbf & <:c>:sbf) = 0 }:tau != 0 && <:c>:sbf = 0"
@@ -132,7 +131,7 @@ foreach(_route streams runs)
 		REQUIRES ltlsynt)
 	add_repl_test(tau_boolean_laws-constant_output_outside_zero-${_route}
 		"sat { always o1[t]:sbf = <:c>:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0 && <:c>:sbf = 0"
-		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
 		REQUIRES ltlsynt)
 	add_repl_test(tau_boolean_laws-constant_output_outside_zero_else-${_route}
 		"valid { always o1[t]:sbf = <:c>:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0 || <:c>:sbf = 0"
@@ -142,10 +141,10 @@ foreach(_route streams runs)
 		"valid ({ always (i1[t]:bv[1] & <:c>:bv[1]) = 0 }:tau | { always (i1[t]:bv[1] & <:c>:bv[1]') = 0 }:tau) != 0"
 		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
 		REQUIRES ltlsynt)
-	# of an atomless type, a constant between 0 and 1 leaves both sets empty
+	# The union is nonempty even though some c belong to neither side.
 	add_repl_test(tau_boolean_laws-union_and_a_constant_between-${_route}
 		"valid ({ always (i1[t]:sbf & <:c>:sbf) = 0 }:tau | { always (i1[t]:sbf & <:c>:sbf') = 0 }:tau) != 0"
-		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
+		"%1: T[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: F"
 		REQUIRES ltlsynt)
 endforeach()
 

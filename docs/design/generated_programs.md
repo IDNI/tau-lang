@@ -113,9 +113,10 @@ text could read back as another tree of the same set.
 - Both build their program from the same normal form (`normalizer_keeping_parts`). Two
   normal forms of a specification are equivalent, but what it leaves open could be played
   in two ways.
-- A table holds the uninterpreted constants with the values `run` chose, which it chooses
-  from the specification as written. They are in the machine already; the program shows them
-  as `run` does, and an input of type tau that names one is read at its value. When `run`
+- A table holds the depth-zero constants with the values `run` chose from the
+  specification as written. They are in the machine already and the program
+  shows them as `run` does. Inputs and outputs of type `tau` retain the
+  constant symbols of the specifications they carry. When `run`
   gave one no value, because no part of the specification reads it, the program solves each
   step. When `run` builds no program and the table is that of the deciding game,
   `gen` names the chosen values in a warning and the program does not show them.

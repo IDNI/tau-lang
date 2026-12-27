@@ -15,12 +15,13 @@ negated_plain_rule_that_reads_ahead_is_run
 	right text o1\[[123]\] := 1
 	> run 4 steps !(always o1[t+1]:bv[1] = 0) && o1[0]:bv[1] = 1
 
-# The constant is 1, so the value is the union of "o1 = 1" and "o1 = 0",
-# neither 0 nor 1.
+# The union still reads inner c. A constant-zero stream witnesses membership.
 union_of_values_that_reads_a_constant
-	right text o5\[0\] :=
+	right text o5\[0\] := [^\n]*<:c>
 	right text o5\[1\] :=
 	right no o5\[0\] := [01TF]\n
+	right text <:c>:bv\[1\] := 1\n
+	right no <:c>:bv\[1\] := 0
 	right ends
 	> run 2 steps o5[0]:tau = ({ o1[t]:bv[1] = <:c>:bv[1] }:tau | { o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1
 
@@ -100,13 +101,11 @@ value_different_from_one_with_a_name_inside_a_value
 	> <:c> != 0
 	> <:c> = 0
 
-# <:c> is one value in the whole of an input. The programs that write c on o5
-# and those that write 2 there have one in common, are the same, or lie below
-# each other only where c is 2, and the second conjunct says whether it is. So o4
-# is 1 where the input holds a program, and 0 where no value of c is left.
-# The same holds of <:d>, which has infinitely many values to be a.
+# Writing c and writing 2 overlap at inner c = 2, but neither set
+# includes the other. The outer equality on c is independent. The same
+# reasoning applies to d and a. The indicator reports each input in order.
 input_that_joins_two_values_reads_one_value_of_their_name
-	right o4 0 1 0 1 1 0 1 0 0 0 0 1
+	right o4 1 1 0 0 0 0 0 1 1 1 1 0
 	> run 12 steps G (i1[t]:tau != 0 -> o4[t]:bv[1] = 1) && G (i1[t]:tau = 0 -> o4[t]:bv[1] = 0)
 	> {G (o5[t]:bv[2] = <:c>:bv[2])}:tau & {G (o5[t]:bv[2] = {2})}:tau != 0 && <:c>:bv[2] = {1}
 	> {G (o5[t]:bv[2] = <:c>:bv[2])}:tau & {G (o5[t]:bv[2] = {2})}:tau != 0 && <:c>:bv[2] = {2}
@@ -121,11 +120,9 @@ input_that_joins_two_values_reads_one_value_of_their_name
 	> {G (o7[t]:sbf = <:d>:sbf)}:tau & {G (o7[t]:sbf = {a})}:tau != 0 && <:d>:sbf = 0
 	> {G (o7[t]:sbf = <:d>:sbf)}:tau <= {G (o7[t]:sbf = {a})}:tau && <:d>:sbf = {a}
 
-# The same through an output: o3 has to lie below both sets and not be empty, so c
-# is 2, and the input asks for 1. No program is left in it.
+# The intersection itself works for o3 with outer c = 1.
 input_that_joins_two_values_through_an_output_reads_one_value_of_their_name
-	open
-	right o4 0 0
+	right o4 1 0
 	> run 2 steps G (i1[t]:tau != 0 -> o4[t]:bv[1] = 1) && G (i1[t]:tau = 0 -> o4[t]:bv[1] = 0)
 	> G (o3[t]:tau != 0 && o3[t]:tau <= {G (o5[t]:bv[2] = <:c>:bv[2])}:tau && o3[t]:tau <= {G (o5[t]:bv[2] = {2})}:tau) && <:c>:bv[2] = {1}
 	> F

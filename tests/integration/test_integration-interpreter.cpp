@@ -430,12 +430,10 @@ TEST_SUITE("Execution") {
 				"always o3[t]:tau = o2[-2]:tau o1[-1]:tau",
 			}, { "F" }, { "F" }
 		};
-		// A block that reads only constants is 1 or 0 by their values (one
-		// value of a constant in the whole formula): o1[2] = { <:x> = 0 }
-		// is a condition on x, the run takes x := 0 and y := 0 (the least
-		// values), and both blocks are 1. On devel o3 was the block
-		// `<:y> = 0 && <:x> = 0`, each constant read apart from the run.
-		std::vector<strings> o3_expected = { { "T" }, { "T" } };
+		// The two stored values keep their symbols. Their meet is the
+		// set of programs whose own x and y are both zero.
+		std::vector<strings> o3_expected(2, strings{
+			"<:y> = 0 && <:x> = 0", "<:x> = 0 && <:y> = 0" });
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto o3 = std::make_shared<vector_output_stream>();

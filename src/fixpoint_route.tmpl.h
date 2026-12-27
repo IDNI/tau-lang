@@ -1051,7 +1051,7 @@ public:
 			|| tau::get(fm).find_top([](tref n) {
 				return tau::get(n).is(tau::ref)
 					|| tau::get(n).is(tau::capture); })) return fm;
-		// a name inside a constant, which the question cannot bind
+		// A dense-order endpoint that this question cannot bind.
 		auto names = rigid_names<node>(fm);
 		if (!names) return fm;
 		for (tref v : tau::get(fm).get_free_vars())
@@ -1459,7 +1459,7 @@ tref chosen_in_front(tref fm, trefs& chosen, int_t& ids) {
 //
 // The condition, on the formula in negation normal form with its quantifiers
 // moved in where they commute. The system chooses all it reads, from step 0 on
-// (plain_reads), nothing is read ahead and no constant holds a name. It is
+// (plain_reads), nothing is read ahead and no point has a named endpoint. It is
 // a disjunction of such formulas, or `ex x` over one, or a conjunction of
 // - rules: `always` over conjuncts that each read one step `t-k`, or none;
 // - statements over fixed steps, also below an `always`, asked at late steps;
@@ -1732,7 +1732,7 @@ inline bool verdict_without_game(int_t start_time) {
 template <NodeType node>
 tref question_without_time(tref fm, bool& exact) {
 	if (!tree<node>::get(fm).is(tree<node>::wff)) return nullptr;
-	// A free variable or a name inside a constant is one value for all parts.
+	// A free variable or a named endpoint has one value for all parts.
 	if (const auto rigid = rigid_names<node>(fm); !rigid || !rigid->empty())
 		return nullptr;
 	// The reads change under the binders, the widths of the atoms stay.
@@ -2297,7 +2297,7 @@ result<data_game_verdict> winner_on_runs(const game<node>& g) {
 // The values of the constants the system wins @p g for, F when for none, and
 // nullopt when the game does not give them: not decided, or no condition.
 template <NodeType node>
-result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
+result<std::optional<tref>> condition_of(const game<node>& g) {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
 	std::shared_ptr<data_game_strategy<node>> won;
@@ -2310,14 +2310,14 @@ result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 	if (*v == data_game_verdict::unrealizable) return r.with_value(tau::_F());
 	tref values = nullptr;
 	if (condition) values = condition->get();
-	else { TAU_TRY(values, won_game_condition<node>(won.get(), exact)); }
+	else { TAU_TRY(values, won_game_condition<node>(won.get())); }
 	return r.with_value(values ? std::optional(values) : std::nullopt);
 }
 
 // The values of the constants the game of @p fm is won for, and nullopt when
 // it does not give them.
 template <NodeType node>
-result<std::optional<tref>> won_for(tref fm, bool exact) {
+result<std::optional<tref>> won_for(tref fm) {
 	result<std::optional<tref>> r;
 	const auto g = take_game<node>(r, fm, game_of<node>(fm, 0));
 	if (!g) return r.with_value(std::nullopt);
@@ -2325,7 +2325,7 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	// that hold their end (game_of), as in play
 	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
-	auto w = condition_of<node>(*g, exact);
+	auto w = condition_of<node>(*g);
 	if (!w.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be decided", fm, std::move(w).report());
@@ -2763,9 +2763,6 @@ result<T> on_runs(const std::vector<program_set_part>& parts, T missing) {
 	} else {
 		const bool reads = std::ranges::any_of(g->atoms, [](const auto& a) {
 			return reads_constant<node>(a.first); });
-		if (std::ranges::any_of(g->atoms, [](const auto& a) {
-			return reads_constant_in_block<node>(a.first); }))
-				return left("a value in it reads a constant");
 		auto w = reads ? condition_of<node>(*g, true)
 			: winner_on_runs<node>(*g).and_then([](data_game_verdict v) {
 				return result<T>{ v == data_game_verdict::undecided ? T{}
@@ -3000,7 +2997,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 
 /** @internal @copydoc fixpoint_route_constants @endinternal */
 template <NodeType node>
-result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
+result<std::optional<tref>> fixpoint_route_constants(tref fm) {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
 	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
@@ -3012,7 +3009,7 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	if (games.size() == 1 || fr::every_game_made<node>(games, true)) {
 		values = tau::_T();
 		for (tref part : games) {
-			TAU_TRY(const auto won, fr::won_for<node>(part, exact));
+			TAU_TRY(const auto won, fr::won_for<node>(part));
 			if (!won) { values = std::nullopt; break; }
 			values = tau::build_wff_and(*values, *won);
 			if (tau::get(*values).equals_F()) break;

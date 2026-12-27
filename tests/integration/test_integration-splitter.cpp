@@ -385,10 +385,8 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		auto [fm, s] = get_nso_rr_tau_splitter(src, splitter_type::upper, true);
 		CHECK(fm != nullptr);
 		CHECK(s != nullptr);
-		// The bad splitter conjoins a test of an output stream the
-		// formula does not read, never a fresh uninterpreted constant: a
-		// constant is one value of the signature, and a test of it holds
-		// of every program or of none.
+		// The bad splitter conjoins a test of a fresh output.
+		// It preserves the signature at this depth.
 		auto s_str = tau::get(s).to_str();
 		CHECK(s_str.starts_with("<:split1> = 0 && o__split1[t]"));
 		trefs names = tau::get(s).select_top(is<node_t, tau::uconst_name>);

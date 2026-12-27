@@ -301,14 +301,13 @@ two_type_verdict(bare_term_realizability_is_nonzero
 	"sat ${_tts_bare} != 0" 1 T)
 two_type_verdict(bare_term_realizability_is_not_zero
 	"sat ${_tts_bare} = 0" 1 F)
-# A run plays a block that reads an uninterpreted constant: the value of
-# the constant is chosen from those the game is won for, every value here,
-# so c takes its default 0, and the block is played with it.
+# A run cannot force an input to equal its inner c, so the block is empty. The
+# output is the block: as it was written, or 0.
 set(_tts_block_value "always (o2[t]:tau = { G(i1[t]:sbf = <:c>:sbf) }:tau)")
-set(_tts_block_value_fail "block of the specification|rror|UNKNOWN|unsat|Assertion|Segmentation")
+set(_tts_block_value_fail "<:c>(:sbf)? :=|rror|UNKNOWN|unsat|Assertion|Segmentation")
 add_repl_test(two_type_split-run_of_a_formula_plays_a_block_value
 	"i1:sbf := in console. run 1 steps ${_tts_block_value}"
-	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
+	"o2[[]0[]] *:= (F|0|always i1[[]t[]]:sbf = <:c>:sbf)[\r\n]"
 	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
 # Wrapping the block changes it into a value. Nothing is played.
 add_repl_test(two_type_split-run_of_a_tau_term_does_not_play_it

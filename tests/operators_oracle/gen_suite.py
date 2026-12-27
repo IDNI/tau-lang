@@ -430,8 +430,8 @@ refused('fall', 'fall x h(x) is the meet of all values, not of those at 0 and 1'
         "valid (fall x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x')) = 1", 'the variable x of fall stands in the argument')
 refused('fex_in_definition', 'the same through a definition',
         "J(x) := hemi({p}:sbf -> {q}:sbf)(x). valid (fex x:sbf J(x)) = {q}:sbf", 'variable of a fall or fex')
-refused('constant_in_braces', 'one name for an operator and, in the braces of a constant, for an element',
-        'sat <:r>:hemi<tau,tau>({<:r> = 0}:tau) = 0', 'braces of a constant')
+by_reason('depth', 'constant_in_braces', 'The outer operator can be the zero map. The inner r is an element.',
+          'sat <:r>:hemi<tau,tau>({<:r> = 0}:tau) = 0', 'T')
 
 # --- random sentences -----------------------------------------------------------------------------------------------------
 class Maker:

@@ -551,11 +551,10 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out);
  * verdict fixpoint_route_realizable gives there.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
- * @param exact Give only a condition that is exactly that set of values.
  * @return The condition, or nullopt when the route does not give one.
  */
 template <NodeType node>
-result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact);
+result<std::optional<tref>> fixpoint_route_constants(tref fm);
 
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
@@ -576,21 +575,6 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact);
  */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
-
-/**
- * @brief ltl_constants_condition, given only where it is exactly the set of
- * values of the uninterpreted constants of @p fm for which @p fm is
- * realizable: the condition of the data game decided on class codes or on
- * regions that hold the constants rigid, or read off its won region at the
- * start. Over finite traces the game of the direct
- * fixpoint route alone gives it (fixpoint_route_constants).
- * @tparam node Tree node type.
- * @param fm Formula the game decides.
- * @return The condition, `F` when the game is lost for every value, or
- * nullptr when the data game gives no exact condition.
- */
-template <NodeType node>
-result<tref> ltl_data_game_constants_condition(tref fm);
 
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 

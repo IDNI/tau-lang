@@ -619,9 +619,6 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// registered as `run` registers them: outputs a program never prints
 	// (is_excluded_output).
 	bool hidden_streams = false;
-	// the values of the constants are chosen from the text `run` chooses
-	// them from (make_interpreter)
-	constant_choice_text_scope<Node> choice_text(fm);
 	if (tau::get(fm).is(tau::bf)) {
 		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
 		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
@@ -650,16 +647,9 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// the hidden 0/1 streams in the carrier the spec's types name, as in
 	// the run (make_interpreter)
 	bool_carrier_scope<Node> carrier(fm);
-	// A `{ }` block left reading a constant (block_left_reading_constant)
-	// takes the value of the constant as `run` gives it: the game reads the
-	// condition the block places on the constant, and the value is put
-	// into the block too (make_interpreter).
-	const bool in_block = block_left_reading_constant<Node>(fm) != nullptr;
-	auto reads_constants = [&](tref f) {
-		return tau::get(f).find_top(is_uconst<Node>)
-			|| (in_block && block_reading_constant<Node>(f));
-	};
-	if (reads_constants(fm)) {
+	// Only the constants of this specification are chosen. A value
+	// it contains keeps its own symbols, as in interpreter::play.
+	if (tau::get(fm).find_top(is_uconst<Node>)) {
 		// The values `run` plays the spec with: chosen once, before the
 		// first step, from those the game is won for.
 		auto cond_r = ltl_constants_condition<Node>(fm);
@@ -678,7 +668,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			r.append(std::move(rep));
 		}
 		auto values = r.merge_take(choose_constant_values<Node>(cond,
-			in_block ? constants_deep<Node>(fm) : constants_of<Node>(fm)));
+			constants_of<Node>(fm)));
 		if (!values) return r;
 		subtree_map<Node, tref> put;
 		std::string chosen;
@@ -692,10 +682,9 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 				+ tau::get(c->get()).to_str() + " := "
 				+ tau::get(v->get()).to_str();
 		}
-		fm = in_block ? read_chosen_constants_deep<Node>(fm, put)
-			: rewriter::replace<Node>(fm, put);
+		fm = rewriter::replace<Node>(fm, put);
 		// choose_constant_values gives every constant a value
-		if (reads_constants(fm))
+		if (tau::get(fm).find_top(is_uconst<Node>))
 			return r.with_error(code::internal_error, "an uninterpreted "
 				"constant of the spec got no value before the first step");
 		if (!chosen.empty()) r.warning(
@@ -848,17 +837,16 @@ inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
 
 // The uninterpreted constants of the specification @p written with the values
 // @p run chose, in the order of the text. An unsupported_operation error for
-// one that has no value, which the run gives it when an input names it, and
-// for a value its algebra does not write.
+// one that has no value or for a value its algebra does not write.
 template <NodeType Node>
 result<std::vector<program_desc::chosen_constant>> constants_of_run(
-	const interpreter<Node>& run, tref written)
+	const interpreter<Node>& run, tref written, bool program_set)
 {
 	result<std::vector<program_desc::chosen_constant>> r;
 	std::vector<program_desc::chosen_constant> out;
 	const assignment<Node> chosen = run.chosen_constants();
 	for (const std::string& name
-		: constants_in_text_order<Node>(trefs{ written }))
+		: constants_in_text_order<Node>(trefs{ written }, program_set))
 	{
 		const size_t before = out.size();
 		for (const auto& [c, v] : chosen) {
@@ -990,9 +978,7 @@ result<codegen_result> gen_spec(
 	TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<Node>(spec_tree));
 	// as written, for the outputs `run` prints
 	const tref written = spec_tree;
-	// The values of the uninterpreted constants are chosen from this text,
-	// as `run` chooses them (get_interpreter): the rewriting below changes
-	// the order in which the constants stand.
+	// Print the chosen values in the order of the text, as `run` does.
 	constant_choice_text_scope<Node> choice_text(written);
 	// Started at step 0, as `run` starts it.
 	TAU_TRY(spec_tree, run_tree<Node>(spec_tree, true));
@@ -1076,7 +1062,8 @@ result<codegen_result> gen_spec(
 			if (!why) {
 				sol = *cached;
 				run_unasked = run.last_unasked_step();
-				constants = compile_detail::constants_of_run<Node>(run, written);
+				constants = compile_detail::constants_of_run<Node>(run, written,
+					tree<Node>::get(fm).is(tree<Node>::bf));
 			} else if (table) {
 				r.warning(verb + ": " + why + ", so the program follows `run`",
 					{{label::value, std::to_string(edges)}});

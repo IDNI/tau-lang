@@ -1755,16 +1755,15 @@ least_solution_takes_the_names_of_a_recurrence_in_the_order_of_its_text
 	> g[n](x:bv[1]) := <:u>:bv[1] = <:u>:bv[1] && g[n-1](x)
 	> solve --min g[2](<:t>:bv[1])
 
-# The same where the call stands in a value: s = s && G o3[t] = 0 can be kept for
-# every s, so s takes the least value and r the other one.
-least_solution_takes_the_names_of_a_definition_called_in_a_value
-	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
-	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
+# Inside the value p uses a separate s. Outside, r comes first.
+least_solution_ignores_the_names_of_a_definition_called_in_a_value
+	right text <:s>(:[a-z]+(\[1\])?)? := \{ 1 \}
+	right text <:r>(:[a-z]+(\[1\])?)? := \{ 0 \}
 	> p() := <:s>:bv[1] = <:s>:bv[1] && G o3[t]:sbf = 0
 	> solve --min ({p()}:tau != 0 && <:r>:bv[1] != <:s>:bv[1])
 
-least_solution_names_what_only_a_definition_called_in_a_value_names
-	right text <:s>(:[a-z]+(\[1\])?)? := \{ 0 \}
+least_solution_ignores_what_only_a_definition_called_in_a_value_names
+	right no <:s>(:bv\[1\])? :=
 	right text <:r>(:[a-z]+(\[1\])?)? := \{ 1 \}
 	> p() := <:s>:bv[1] = <:s>:bv[1] && G o3[t]:sbf = 0
 	> solve --min ({p()}:tau != 0 && <:r>:bv[1] = {1}:bv[1])
@@ -4492,10 +4491,9 @@ constant_of_a_replaced_definition_on_the_same_line
 	right T
 	> p() := <:c>:sbf = 0. p() := <:c>:bv[1] = 0. sat p() && <:c>:bv[1] = 0
 
-# The local base case leaves the stored step in force. In the step and
-# in the braces c is a bit, so it cannot differ from both zero and one.
+# Outer c is a bit. The untyped c in braces can be a proper tau value.
 constant_of_a_stored_step_beside_a_local_base_case
-	right F
+	right T
 	> p[n]() := <:c>:bv[1] = 0
 	> sat p[0]() := T. p[1]() && { <:c> != 0 && <:c> != 1 }:tau != 0
 

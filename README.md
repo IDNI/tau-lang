@@ -468,9 +468,9 @@ carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written into it (`sbf`,
 `bv`, `int`, `float`, `qlt` and `qint` constants can), unless the specification revises itself through
 `u` or reads itself through `this`; otherwise the program executes the embedded
-specification as `run` does, and a warning says why. A program that carries the machine of `run` holds the uninterpreted
-constants with the values `run` chooses before its first step, and prints them as `run`
-does. When `run` builds no
+specification as `run` does, and a warning says why. A program that carries
+the machine of `run` fixes and prints the depth-zero constants of its
+specification just as `run` does before its first step. When `run` builds no
 program for the spec, the program carries the machine of the strategy of the
 game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
 with a warning: a specification with semantic operators (`-`, `&&&`, `|||`) is compiled as `run` compiles it, and
@@ -1648,9 +1648,8 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 the two routes can be compared. The pipeline still uses the direct game for
 the program of plain `always` statements and for a clause of un-nested `always`
 and `sometimes` statements. Over finite traces the pipeline refuses
-a read ahead inside `S`, `T`, `once` or `historically`, and a question that needs the
-values of a constant `<:c>` of infinitely many values at which a constant of type
-`tau` that reads it is 0. The direct route alone answers them.
+a read ahead inside `S`, `T`, `once` or `historically`. The direct route
+alone answers such questions.
 
 ### Realizability algorithm
 
@@ -1740,12 +1739,12 @@ Its result does not decide a formula with dependent comparisons.
    distinct comparisons, a quantifier around some counting as one
    (`o2[t]:sbf = {X}:sbf`: a code stands for one
    satisfiable valuation of those comparisons, its *class*, and an output
-   takes any value of its class; a comparison may read uninterpreted
-   constants, also inside a `{ }` block, as in
-   `o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0`, and a class then
-   exists under a condition on the constants, here `<:c>:sbf = 0`, which
-   holds or fails for the whole play, as a comparison of constants alone
-   does), or has an atomless type (`sbf`, `qint`, `hsb`, `tau`) read through
+   takes any value of its class. A comparison can read a constant of the
+   specification. For example, `o1[t]:sbf & <:c>:sbf != 0` is possible
+   exactly when `<:c>:sbf != 0`, a condition fixed for the whole play.
+   In `o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0` the constant
+   belongs to the block. The comparison is possible with `o1[t] = 1`,
+   since an inner program can choose 0), or has an atomless type (`sbf`, `qint`, `hsb`, `tau`) read through
    comparisons of terms (`o1[t] = o1[t-1] | i1[t]`, `o1[t] & i1[t] != 0`),
    where at most 8 values are read together (a code then says which cells of
    the Venn diagram of those values are empty), a region is a BDD over codes of those
@@ -2934,8 +2933,7 @@ moving one, more intersections than `program-set-max-disjuncts`) is answered by
 the compiled specification. With `streams`, the default, Tau searches the runs
 too where only `ltlsynt` could decide that specification: where a value reads an
 earlier step beside an input. With `both`, each way answers whether an
-expression is empty, and a difference is an internal error; the values of a
-constant for which it is empty are then found as with `streams`. A run,
+expression is empty, and a difference is an internal error. A run,
 `explain` and `tau gen` always use the compiled specification, since they need
 the program itself.
 
@@ -2946,9 +2944,10 @@ the intersections is, and empty when each of them is. So `(A ||| B) &&& C` is
 decided as `A &&& C`, then `B &&& C`, each a game with no selector. When one of
 them gives no verdict and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), the whole compiled
-specification decides. An uninterpreted constant has one value for the whole
-set, which the system chooses: a value that gives the union a program gives one
-of the intersections one. An expression none of whose operands reads an input,
+specification decides. Each member of the set fixes one value for each
+uninterpreted constant at that depth. A program in the union belongs to
+one of the intersections with the same choices of constants. An expression
+none of whose operands reads an input,
 with no two complements in one intersection, is then decided as the plain
 combination of the specifications: there `-` is the negation and `|||` the
 disjunction. The inputs a session declares and no operand reads change no
@@ -3051,12 +3050,12 @@ The stream has to be an output, because the program chooses its values. A
 condition on a new input, such as `always i__split<n>[t] = 0`, holds of no
 program, since the environment chooses inputs, and it would give 0.
 
-An uninterpreted constant does not split. `<:c>` is one symbol of the
-signature, the same in every constant, and its value belongs to the model,
-not to the program. Once its value is fixed, a condition on `<:c>` holds of
-every program or of none, so it gives `x` or 0 and never a part strictly
-between them. `solve x:tau != 0 && x < { always o1[t]:sbf = <:c>:sbf }:tau`
-splits with `o__split1`, and chooses `<:c>:sbf := { 0 }:sbf`.
+A constant inside the set can distinguish its members. For example,
+`{ always o1[t]:sbf = <:c>:sbf }:tau` contains programs with `<:c> = 0`
+and programs with `<:c> = 1`. Testing whether the first output is 0
+gives a nonempty proper subset.
+`solve x:tau != 0 && x < { always o1[t]:sbf = <:c>:sbf }:tau` gives a
+value for `x` alone, keeping `<:c>` symbolic in the set.
 
 Over infinite traces, the default, the guard is
 `always o__split<n>[t]:tau = 0`, as above. Over finite traces
@@ -3123,20 +3122,31 @@ sequence never reaches 0.
 
 ### Parameters
 
-An uninterpreted constant `<:c>` inside a value of type tau, or in an
-operand of a semantic operator, is a parameter of the expression. It is a
-constant symbol of the signature, as it is anywhere else, and it is never
-quantified, neither by the program nor by the environment. One name is one
-constant in every value and operand of the expression. The decision reads
-it as it reads the uninterpreted constants of any specification:
-`{ always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0` normalizes to
-`<:c>:sbf = 0`, the condition under which
-`realizable always (i1[t]:sbf & <:c>:sbf = 0)` is `T`. Through the C++ API
-the parameters can be given values: `api::program_set_realizable(term, values)`
-substitutes them in every constant before deciding, with
-`program_set_with_values`, and `program_set_compile` lists the parameters
-(`parameters`, each with its name, its type and the constant to key the
-value by). `ltl` names each parameter.
+Each specification has its own parameters, the uninterpreted constants
+at its depth. The program chooses their values before the first input
+and keeps them throughout the play. A semantic operator combines sets
+over the same parameters. In a block, the choice belongs to the programs
+in that set (see [Uninterpreted constants](#uninterpreted-constants)).
+
+For example, `realizable always (i1[t]:sbf & <:c>:sbf = 0)` gives T by
+choosing 0. The rest of the same specification can constrain that choice.
+`realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf != 0` gives F
+because the input can be 1.
+`realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf = 0` gives T.
+
+`n { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0` gives T. The program
+inside the block can choose 0. For the same reason
+`realizable { always (i1[t]:sbf & <:c> = 0) }:tau != 0` gives T.
+`realizable { always o1[t]:sbf = <:c> }:tau != 0` also gives T, since
+a program can always write the value it chose. There is no option to
+ask for every value of the parameter.
+
+A C++ caller can supply values explicitly. `api::program_set_realizable(term, values)`
+uses `program_set_with_values` to substitute them in the specifications of
+the set expression before deciding it. This stops at values nested in a
+literal. `program_set_compile` lists the
+parameters (`parameters`, each with its name, its type and the constant to
+key the value by). `ltl` names each parameter.
 
 ## **Satisfiability and execution**
 
@@ -3256,14 +3266,11 @@ A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
 that gives no verdict, say; see [Realizability
 algorithm](#realizability-algorithm)), or the `time-limit` or `memory-limit`
-of the command (see [Time and memory limits](#time-and-memory-limits)). A
-verdict that cannot be decided is reported as UNKNOWN (an error, never a T
-or F answer) only in the cases this README names as not decided: a data quantifier around a
-temporal operator that no rule decides (see [Known LTL
-limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
-on an uninterpreted constant is not computed (see [Uninterpreted
-constants](#uninterpreted-constants)). With `normalize-timeout` set, a command that needs
-an elimination stopped by it answers UNKNOWN too, naming that limit. A call of a function or predicate
+of the command (see [Time and memory limits](#time-and-memory-limits)).
+A data quantifier around a temporal operator that no rule decides gives
+UNKNOWN, an error (see [Known LTL limitations](#known-ltl-limitations)).
+With `normalize-timeout` set, a command that needs an elimination stopped
+by it answers UNKNOWN too, naming that limit. A call of a function or predicate
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).
@@ -3838,6 +3845,9 @@ at least once in the command:
 This is how a description logic is written: a class is an element, a role a constant
 of type `hemi`, "has some `r` in `x`" is `<:r>(x)`, "has all its `r` in `x`" is
 `<:r>(x')'`, and "every `a` is a `b`" is `a <= b`.
+
+A name in braces is another constant than the same name outside, so a map and an
+element there can share it.
 
 Two statements can share such a constant though neither says what it is, also under
 temporal operators. Each of these two is realizable, their conjunction is not:
@@ -5768,163 +5778,134 @@ the remaining elements and functions free.
 
 ### Uninterpreted constants
 
-Finally, we also have uninterpreted constants. An uninterpreted constant is a
-constant symbol of the signature, not a variable: nothing quantifies it over
-its values, neither existentially nor universally. Binding one is refused:
-`ex <:c>:sbf ...`, `all <:c>:sbf ...` (and `fex`, `fall`) and a definition head with
-`<:c>` as a parameter (`p(<:c>) := ...`) give the error "The constant <:c>
-cannot be bound by a quantifier" (or "as a parameter of a definition"); use a
-variable.
+An uninterpreted constant is a symbol of the signature. Only variables
+can be bound. `ex <:c>:sbf ...`, `all <:c>:sbf ...` (also `fex` and `fall`)
+and a definition head with `<:c>` as a parameter (`p(<:c>) := ...`)
+give the error "The constant <:c> cannot be bound by a quantifier"
+(or "as a parameter of a definition"). Use a variable instead.
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
 The names on both sides of the colon together name the constant, so
 `<foo:c>` and `<:c>` are two different constants. Neither name is a type:
 `<y:sbf>` is the constant named `y:sbf`, typed by its context like
 any other term (`<y:sbf> = {1}:bv[8]` makes it a `bv[8]`), and a type, when
 given, follows the `>`, as in `<:c>:sbf`.
-The appearance of an uninterpreted constant within a Tau specification keeps the specification
-closed. Note that when executing a specification containing uninterpreted constants
-they are currently assigned a default value in a suitable way and the specification
-is then executed with those assignments. A named point `{c}:qlt` of the type
-`qlt` is the constant `<:c>:qlt` (see the type `qlt` below).
+An uninterpreted constant leaves the specification closed. A named point
+`{c}:qlt` is another spelling of `<:c>:qlt` (see the type `qlt` below).
 
-An uninterpreted constant is one symbol for the whole query: inside a
-constant of type tau, at any depth and in the bodies of its definitions, it
-denotes the value it denotes outside. Once that value is fixed, a tau
-constant that reads it is empty or not, so `{ <:c>:sbf != 0 }:tau != 0`
-says `<:c> != 0`, and the formula around the block reads it as that
-condition:
+**One signature at each depth.** Outside all blocks the depth is zero.
+Entering a `{ S }:tau` block adds one. A name at the same depth denotes one
+symbol, in however many blocks it occurs. At another depth it denotes a
+different symbol with a type of its own. Count from where a definition is
+called or a history entry is inserted, as if its text were written there.
+
+A value `{ S }:tau` is zero exactly when no program realizes `S`. As in a
+specification on its own, the program chooses the values of its constants
+once, before the first input. This puts no condition on a constant outside
+the block. In both questions below, a program can choose 1 for the inner
+`<:c>`.
 
 ```
 tau> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
-%1: F
+%1: T
 tau> sat { <:c>:sbf != 0 }:tau = 0
-%2: T
+%2: F
 ```
 
-It has one type too. An untyped use inside a block takes the type the
-formula around it, another block or a definition the command calls gives
-the same name, as an untyped use in an atom takes the atom's type: in
-`sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0` the constant is
-a `bv[1]` inside the block, which no value makes nonempty, so the answer is
-F. Two different types for one name, in a block or out of it, are a type
-error. The type holds in one command: the commands of one input line may
-give one name different types, as `sat <:c>:sbf = 0. sat <:c>:bv[1] = 0`
-does.
+Think of a member of a program set as a program together with its choice
+of constants. Two nonemptiness questions may have different witnesses.
+An intersection needs one member that belongs to both sets. Thus
+`n { <:c>:sbf = 0 }:tau != 0` gives T, and so does the single question
 
-A block that reads no stream, no time point and no temporal operator is 1
-when its formula holds at the value of the constant and 0 otherwise, so a comparison that reads it is the case split on
-that formula: `<:c>:tau = { <:c>:tau = 0 }:tau` is unsatisfiable, since the
-block is 1 at `<:c> = 0` and 0 at every other value.
+```
+tau> valid { <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf = 1 }:tau != 0 && ({ <:c>:sbf = 0 }:tau & { <:c>:sbf = 1 }:tau) = 0
+%1: T
+```
 
-The same case split applies to a condition on the constant alone inside
-a temporal formula. For example,
-`sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau` gives F.
-At zero the block contains the program that always writes zero. At every
-other value the block is empty. Neither case gives equality.
+No single choice makes the same constant both 0 and 1. Taking the two
+complementary cases covers every choice, so
+`valid { <:c>:sbf = 0 }:tau | { <:c>:sbf != 0 }:tau = 1` gives T.
 
-A constant beside a block that reads another constant is decided with that
-block as a value: `sat <:e>:tau = { G (o1[t]:sbf = <:c>:sbf) }:tau` gives T, as
-some `<:e>` equals the block whatever `<:c>` is. A constant beside a block that
-reads this constant, as in
-`sat <:c>:tau & { G (o1[t]:tau & <:c>:tau = 0) }:tau != 0`, gets no verdict
-where the case split above does not decide it.
+At one depth, a type supplied by one block also types the same name in
+another block. Two types for one symbol are an error. In
+`sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0` the outer
+bit can be 1. The inner constant defaults to `tau` and can be a nonempty
+proper set, so the answer is T. Types are local to the command. Even on
+one input line, `sat <:c>:sbf = 0. sat <:c>:bv[1] = 0` uses two types.
 
-A value written to a stream can itself read the constant. For example,
-in `{ o1[0]:tau = { o2[0]:bv[1] = <:b>:bv[1] }:tau }:tau` the inner
-value uses the same bit as the rest of the query. The two values obtained
-by putting 0 and 1 for that bit cover every possibility.
+An outer constant can itself equal the set described by a block.
+`sat <:c>:tau = { <:c>:tau = 0 }:tau` and
+`sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau` both give T,
+as does `sat <:e>:tau = { G (o1[t]:sbf = <:c>:sbf) }:tau`.
+In `sat <:c>:tau & { G (o1[t]:tau & <:c>:tau = 0) }:tau != 0` choose
+the outer constant to be 1 and the inner constant to be 0.
 
-For a block with streams, the condition is computed for the part without
-streams, and
-for a block whose part with streams is nonempty for every value of the
-constant or for none. A block that reads the constant together with
-streams and is nonempty for some values only gets its condition too: over
-a type with finitely many values (a bitvector narrower than 64
-bits while `bv-widening` is off) the part with streams is decided at each
-value; over `qlt`, at one value of each order type the constant takes over
-the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
-o1[t]:qlt < {2}:qlt) }:tau` is empty exactly for `<:c>:qlt >= {2}:qlt`);
-over `str`, at each string and constant the block names and at one other string;
-and over any other type, a bitvector under `bv-widening` among them
-(`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`),
-the data game of that part, which holds the constant at one value for the
-whole play, gives the values it has a program for. A `qlt` constant beside
-a constant of another type with infinitely many values is read at one value
-of each of its order types, and at each the other constant gets its
-condition as above. Where none of these
-gives an exact condition, the block is not supported yet: a decision that
-needs its condition answers `UNKNOWN`, its message naming the step that
-gave none. A run whose specification keeps
-such a block, or a block that reads a constant beside an output
-(`o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0`), plays the
-game of the specification: the game reads the condition the block places
-on the constant as the condition of a class, the run takes the values of
-the constants from those the game is won for, puts them into the blocks
-too, and plays the specification with them (here `<:c>:sbf := 0`). An update is declined when
-a block that reads a constant the update brings is compared with a stream, or when that
-constant has a type with infinitely many values. Neither is a condition given
-where the part with streams reads a constant of a type with infinitely
-many values, or a `qlt` constant whose
-order types are not listed: there the answer is `UNKNOWN` too. Any other
-constant of a type with infinitely many values is held as one value fixed
-at step 0 on every path. A complement or union of sets over inputs that reads it
-is decided as above, when it is nonempty for every value or by the
-condition of its data game.
+The same rule applies at every depth. In
+`{ o1[0]:tau = { o2[0]:bv[1] = <:b>:bv[1] }:tau }:tau` the value written
+to `o1` contains the symbol `<:b>` at depth two. It describes the programs
+whose first output on `o2` equals their chosen bit.
+
+The type of the constant makes no difference to the rule. In
+`sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt >= {2}:qlt`
+the inner program can choose 0 and always write 1, while the outer
+constant can be 2.
 
 A formula that reads no stream, no time point and no definition, only
 constants, has one value at every step: `U`, `R`, `S` and `T` of such
 operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
 `<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
 
-A constant is one value for the whole run, which a run fixes once,
-before the first input (one folded out of the specification, see below,
-when an input first names it). A specification the game decides, one with a
-liveness part or another full LTL operator, keeps each constant as one
-symbol: the game is decided for every value of the constants at once, and
-`realizable` asks whether some value lets the system win.
-`(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
-unrealizable, since no one value is both 0 and 1. `run` chooses the values
-before the first step, from those the game is won for, prints them
-(`<:c> := ...`) and plays the specification with them.
-The values are chosen as those of the outputs are (see
-[Execution](#execution)), in the order of the names, with the conditions of the
-blocks of the specification in them: `run` of a specification with
-`{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the first number that is left,
-`{ 1 }:bv[8]`. Over `sbf` and `tau`, whose values have no order
-of their own, a constant takes its type's zero when the conditions allow
-it, else the least value where there is one, else the greatest that their equations
-leave: `<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and with
-`<:c> & {a}:sbf = 0` beside it, `{ a' }:sbf`. Where that is not allowed, a new part of what
-the equations leave free is taken out of it, and then taken alone (over `tau` first the
-parts that the constants of the conditions give, since a new one tests a stream of Tau's own):
+A run chooses values for the constants of its own specification, once,
+before the first input. The data game keeps each such constant fixed for
+the whole play. `realizable` asks whether some choice lets the system win.
+For example,
+`realizable (G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)`
+gives F, since no one value is both 0 and 1. `run` prints its choices
+(`<:c> := ...`) and plays the specification with them. A constant inside a
+value stays there. In
+`run 1 steps (G o1[t]:sbf = 0) && { <:c>:bv[8] != {0}:bv[8] }:tau != 0`
+the block has a program with `<:c> = 1`, so the run writes 0 to `o1` and
+has no constant of its own to assign.
+
+The run chooses values in the order of the names as it does for outputs
+(see [Execution](#execution)). Over `sbf` and `tau`, a constant takes its
+type's zero when the conditions allow it, else the least value where there
+is one, else the greatest the equations leave.
+`<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c>:sbf := 1`, and with
+`<:c> & {a}:sbf = 0` beside it, `{ a' }:sbf`. If that choice fails, the
+run splits off a new part of what the equations leave free and tries
+the remainder, then the part alone. Over `tau` it first tries the parts
+the constants of the conditions give, since a new one tests a stream of
+Tau's own. For example,
 `<:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != 1` gives
 `<:c> := { x1' }:sbf`. Otherwise it is a value that Tau's solver finds. Which one that
 is follows from the conditions as they are written, so it is the same in every run, and
-means nothing else. A run reads its inputs
-and updates at the values
-it has chosen, each constant of the specification at its value, one that
-no part of it constrains at its type's default. A constant that only the
-text of the run names, because normalization folded it out of the
-specification, takes that default when an input of type `tau` first names it, and keeps
-it for the rest of the run (a named point typed to a `qlt` stream is refused then, see
-[`qlt`](#qlt--ω-categorical-dense-linear-order)). A constant keeps the type the run gives it:
-an input or update that names it with another type, `tau` when it gives
-none, is refused with a type error that names the constant and both types,
-such as `<:c>:tau in the input, <:c>:sbf in the run`. A `{ }` block of an input
-that reads a constant of the run is decided at the run's value, and so is
-a definition of the session that an input calls. A constant that the run does not
-hold has one value in the whole of the input that names it. A comparison of values, one of
-which reads it inside its braces, is the condition that it places on the constant, however
-the values are joined, unless it also reads a stream outside the braces. As an update,
+means nothing else.
+
+A `tau` value on a stream keeps its constants, including when a definition
+supplies the value or the run prints it. For example, in
+`run 1 steps G (o2[t]:tau = { G (o3[t]:sbf = <:c>:sbf) }:tau)`
+the output contains `<:c>`. There is no assignment to `<:c>` in the run.
+The value `this[t]` gives the running specification with its constant
+symbols intact, even after the run has chosen their values.
+
+Inside the logic, `u[t]` and `this[t]` are both values. Their specifications
+use the same depth-one symbols. In `u[t] = { G (o2[t]:sbf = <:c>:sbf) }:tau && o1[t]:sbf = <:c>:sbf`
+the two written occurrences of `<:c>` are at different depths. Applying
+an update is a separate step. Revision takes the specification in `u[t]`
+to depth zero, where its `<:c>` now has the type and value of the running
+program's `<:c>`. For example, in
+`run 3 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = { G (o2[t]:sbf = <:c>:sbf) }:tau)`
+the update prints with `<:c>` in it and `o2[1]` is 1.
+
+A block inside the applied update is still a value. In the update
 `{ G o3[t]:bv[2] = <:c>:bv[2] }:tau & { G o3[t]:bv[2] = {2} }:tau != 0 && G o2[t]:bv[2] = <:c>:bv[2]`
-gives `<:c>:bv[2] := { 2 }:bv[2]` and plays `o2 = 2`. An input for which such a condition
-cannot be given is refused, and asked for again. A constant that an update
-of a run of the game brings is chosen once, at the revision, in the same
-way, from the values the game of the revised specification, played from
-that step, is won for, and the run keeps it. An update whose game is lost
-for every value is unsat; one whose game is not won from the values already
-played with the value chosen is not performed, since other values are not
-tried.
+the intersection is nonempty because its `<:c>` can be 2. That leaves
+the `<:c>` read by `o2` unconstrained. When an update introduces a new
+constant into a run of the game, the run chooses its value once at revision,
+from the values that win the revised game from that step. The run keeps
+its earlier choices. An update whose game is lost for every value is
+unsatisfiable. If the run cannot perform the revision with the values
+already chosen, it leaves the update unapplied.
 
 ## **Type system**
 
@@ -6175,7 +6156,7 @@ alone does, as for `always i1[t]:qlt < {1}:qlt`.
 
 A named constant `{c}:qlt` is the uninterpreted constant `<:c>:qlt` (see
 [Uninterpreted constants](#uninterpreted-constants)): one rational, a
-constant symbol whose value belongs to the model, and printed `<:c>:qlt`
+constant symbol at its depth, printed `<:c>:qlt`
 (a name that starts with `_`, which `<...>` does not take, prints as
 `{ _x }:qlt`).
 The two spellings name one constant, and two names may be the same
@@ -6198,7 +6179,7 @@ a `qlt` stream is the value the run has chosen for `<:c>:qlt`: with
 writes `o1[0] := 3`.  The run chooses nothing for such an input.  An
 input that names a point the run cannot read is refused, and the input
 is asked for again: a name the run has as a constant of another type
-(one name is one constant of one type), a name of the specification that
+(at depth zero), a name of the specification that
 normalization folded away, which the run has no value for, and a name
 the run has no constant of.
 An `output-prefer` value is read the same way: `--output-prefer o1=c`
@@ -6591,8 +6572,8 @@ If we have no type information, the default type `tau` is assumed.
 An argument of a predicate call that is a bare `0` or `1` takes the type of
 the definition's parameter at its position (see
 [Functions and predicates](#functions-and-predicates)), and an uninterpreted
-constant has one type in a whole command or program, inside its constants of
-type tau too (see [Uninterpreted constants](#uninterpreted-constants)).
+constant has one type at each depth of nesting in the command or program
+(see [Uninterpreted constants](#uninterpreted-constants)).
 
 ### Examples
 
@@ -7108,11 +7089,10 @@ before it can still be `applied`. The reasons of a refusal are:
 | `unsat` | holds in no trace | `always (o2[t] = 0 && o2[t] = 1)` |
 | `restricts-inputs` | has a statement about inputs alone, which no program chooses | `always i7[t]:sbf = 0` |
 | `unrealizable` | holds in some trace, but no choice of the outputs keeps it for every input | `always o5[t]:sbf = i7[t+1]:sbf` |
-| `type` | gives a stream or a constant of the run another type | `always o1[t]:sbf = 1`, where `o1` is of type `tau` |
+| `type` | gives a stream or a depth-zero constant of the run another type on application | `always o1[t]:sbf = 1`, where `o1` is of type `tau` |
 | `open-time` | reads a time `t` outside every temporal operator | `o1[t] = 1` |
 | `free-variable` | has a free variable | `always o1[t] = x` |
 | `history` | reads a step the run does not have | `o1[-9] = 1` at step 3, or `always o5[t]:sbf = i7[t-1]:sbf` with a new `i7` |
-| `constant` | has a `{ }` block that reads a constant the update itself brings | |
 | `not-taken` | could be kept, but the specification gave `u` the value 0 | a rule on `i0` at a step with `i1[t] = 0`, in a run of `always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])` |
 | `parse` | is no formula | `always o1[t] = (` |
 | `failed` | was not decided; the report has the error | |
@@ -7169,8 +7149,9 @@ annotates it with another type is refused with a type error that names the strea
 `run always (u[t] = i1[t] && o1[t]:sbf = 0)`, the input `always o1[t] = 1` for `i1[0]` is applied, its
 `o1` being the run's `sbf` stream; `always o1[t]:tau = 1` is refused with `o1:tau in the input, o1:sbf
 in the run`, and the step asks for the input again. The API's `update` and `can_extend`
-type a revision the same way. An uninterpreted constant of the run keeps its type too
-(see [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)).
+type a revision the same way. On application, a constant at the top level of the
+update must agree in type with the same name in the run. A constant inside a
+nested value has its own type (see [Uninterpreted constants](#uninterpreted-constants)).
 
 An update is a specification, so its time `t` must stand under a temporal operator as well. The input
 `o1[t] = 1` for `i1[0]` is refused as too open, with the error the API's `update` gives, and no update is
@@ -7181,9 +7162,10 @@ in the leaves of `-`, `&&&` and `|||`. Before any of its constants is read, a co
 is typed once together with the bodies of all its constants, so that a stream has one type in all of
 them. A type the session gives a stream binds, as in any command, also a declaration earlier on the same
 line: the text of the command (its formula or any constant, at any depth) types only the streams the
-session leaves untyped, and a stream nothing types is of type `tau`. Each constant is then read once,
-with those types. Each command of an input line is typed so against the session as the commands before
-it left it. The types that inference finds last for the rest of the line: a question on one line does not
+session leaves untyped, and a stream nothing types is of type `tau`. A block is then read
+with those stream types and the constant types at its depth. Each command of an input
+line is typed against the session as the commands before it left it.
+The types that inference finds last for the rest of the line: a question on one line does not
 type the streams of the next line. A declaration of a stream and a definition that reads it keep theirs. In
 `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
 `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
@@ -8512,14 +8494,15 @@ variables and its free functions, the applied names that have no definition (see
   and its model is checked against every atom before it is printed. A `qlt`
   variable always gets one point (see the `qlt` section).
 
-  The first appearance of a name counts even inside a value, before
-  simplification. For example,
+  Only the unknowns of the outer equation count, in their order before
+  simplification. In
   `solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))`
-  minimizes `<:s>` first and gives `<:s> = 0`, `x = 1`. A call counts as the
-  text of its definition: after `p() := <:s>:bv[1] != <:r>:bv[1]`,
-  `solve --min (p())` minimizes `<:s>` first, as that text does. A name appearing
-  only inside a value also counts, so a string there rules out both
-  `--min` and `--max`. An extreme solution gives every coordinate, even
+  the first alternative holds because the inner `<:s>` can be 1. This leaves
+  `x` free to take any rational, so there is no least solution. A call
+  counts where its definition is written out. After
+  `p() := <:s>:bv[1] != <:r>:bv[1]`, `solve --min (p())` minimizes `<:s>`
+  first, giving it 0 and `<:r>` 1. A string named only inside a value
+  places no restriction on `--min` or `--max`. An extreme solution gives every coordinate, even
   one left free by the chosen alternative. For example,
   `solve --max (x:sbf = 1 || y:sbf = 1)` gives both variables the value 1.
 
@@ -8538,15 +8521,12 @@ before `lgrs` sees its variables, and `T` gives an empty solution block: every
 value is a solution. Any other formula is refused, since `lgrs` takes one
 equation between Boolean terms (not `x:sbf = 0 && y:sbf = 0`, nor a
 disequation), and so is an equation of a type that is not a Boolean algebra,
-such as `qlt`. The cofactor method used by `lgrs` requires fixed
-coefficients. When a value in the equation reads an unknown of the equation, as in
-`<:c>:tau = { G o1[t] = 0 && <:c>:tau = 0 }:tau`,
-`lgrs` first checks whether the equation is unsatisfiable. If so, it
-reports no solution. Otherwise it refuses the dependent coefficient.
-A name that only a value reads is part of a coefficient: `lgrs x:tau = { G o1[t]:sbf = <:c>:sbf }:tau`
-gives that value for `x`, whatever `<:c>` is. Where only some values of such a name leave a
-solution, the equation is refused.
-Use `solve` to ask for a particular solution.
+such as `qlt`. A value of type `tau` in the equation is a fixed coefficient.
+For example, `lgrs x:tau = { G o1[t]:sbf = <:c>:sbf }:tau` gives that
+value for `x`, with the symbol `<:c>` in it. Even in
+`lgrs <:c>:tau = { G o1[t] = 0 && <:c>:tau = 0 }:tau` the two occurrences
+of `<:c>` are at different depths, so the solution assigns the whole block
+to the outer `<:c>`. Use `solve` to ask for a particular solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
 the TABA book for details.

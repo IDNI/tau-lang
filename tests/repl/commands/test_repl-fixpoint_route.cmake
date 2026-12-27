@@ -301,7 +301,7 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 			"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"sat ${_lost} || ${_text}\""
 			"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F")
 	endforeach()
-	# with the default options: the route leaves a constant inside a value
+	# with the default options: i2 = 0 and i1 = 0 defeat both disjuncts
 	add_raw_repl_test(fixpoint_route-disjunct_beside_a_constant_in_a_value_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"sat (G i2[t]:tau & { G (i9[t]:sbf & <:c>:sbf = 0) }:tau = o1[t]:tau) && (G o1[t] != 0) || i1[0]:sbf = 1\""
 		": F"

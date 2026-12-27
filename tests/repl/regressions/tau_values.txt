@@ -536,31 +536,30 @@ value_of_a_specification_that_no_program_meets
 	right F
 	> realizable { always i1[t]:bv[1] = 1 }:tau != 0
 
-# The bit is either 0 or 1. In the first case the first set is the
-# second, and in the other it is the third. There is nothing left.
-nested_bit_cannot_escape_both_values
-	right F
+# The inner set correlates its output with its own c. Its value differs
+# from each constant-output set. Writing it escapes both alternatives.
+nested_bit_escapes_both_values
+	right T
 	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' & {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau' != 0
 
-# The same two cases cover every program in the left operand.
-nested_bit_gives_a_cover
-	right T
+# Thus the two constant-output sets do not cover the first value.
+nested_bit_escapes_the_cover
+	right F
 	> valid {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau <= ({o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau | {o1[0]:tau = {o2[0]:bv[1] = 1}:tau}:tau)
 
-# At c=0 the two sets are identical. A program cannot be in just one.
+# Outer c cannot specialize the set written on o1.
 nested_bit_fixed_outside_a_difference
-	right F
+	right T
 	> sat {o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau' != 0 && <:c>:bv[1] = 0
 
-# Choose c=0, output the set of programs writing zero, and copy i1 to o3.
-# Adding the copy does not prevent the two requirements on o1 from agreeing.
+# Even with a copy alongside it, a single output cannot be both sets.
 nested_bit_with_independent_copy
-	right T
+	right F
 	> sat {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0
 
-# The same model must be available to solve. The bit is uniquely zero.
+# The same contradiction has no solution.
 solve_nested_bit_with_independent_copy
-	right text <:c>(:bv\[1\])? := \{ 0 \}
+	right text no solution
 	> solve {(o1[0]:tau = {o2[0]:bv[1] = <:c>:bv[1]}:tau && o3[0]:bv[1] = i1[0]:bv[1])}:tau & {o1[0]:tau = {o2[0]:bv[1] = 0}:tau}:tau != 0
 
 # The programs that keep o1 empty form a nonempty proper part. A printed
@@ -570,52 +569,48 @@ split_of_a_value_prints_a_non_string
 	right no :str = [01]
 	> solve x:tau != 0 && x < { G o1[t]:str != { "a" }:str }:tau
 
-# The first coordinate written is s. At s = 0 the second arm fixes x = 1.
-# The unbounded x at s = 1 cannot improve a smaller first coordinate.
+# The first disjunct holds with inner s = 1. Outer x is unbounded below.
 minimum_forgets_first_occurrence_inside_braces
-	right text x := [{] 1 [}]:qlt
-	right text <:s>(:qlt)? := [{] 0 [}]:qlt
+	right text no least solution
 	> solve --min ({ <:s>:qlt = 1 }:tau != 0 || (x:qlt = 1 && <:s>:qlt = 0))
 
-# Every rational s admits the constant output s. The rationals have no least point.
+# The comparison is true and there are no outer unknowns.
 minimum_loses_the_only_rational_in_a_block
-	right text no least solution
+	right text solution: [{]
+	right no :=
 	> solve --min ({ G o1[t]:qlt = <:s>:qlt }:tau != 0)
 
-# The only possible s is "a". Even then str admits no order for --max.
+# The only unknown is x, fixed to a nonempty value by the equation.
 maximum_misses_the_string_inside_a_value
-	right text no order
+	right text x := [^\n]*<:s>:str
+	right no <:s>:str :=
 	> solve --max (x:tau = { G (o1[t]:str = <:s>:str && o1[t]:str = { "a" }:str) }:tau && x != 0)
 
-# Both s values admit the constant output s. The lexicographically smaller
-# pair in the written order (s,x) is (0,1).
+# The outer order is x then s. The least pair is (0,1).
 bit_minimum_reads_the_outer_variable_first
-	right text x := [{] 1 [}]:bv\[1\]
-	right text <:s>(:bv\[1\])? := [{] 0 [}]:bv\[1\]
+	right text x := [{] 0 [}]:bv\[1\]
+	right text <:s>(:bv\[1\])? := [{] 1 [}]:bv\[1\]
 	> solve --min ({ G o1[t]:bv[1] = <:s>:bv[1] }:tau != 0 && ((x:bv[1] = 0 && <:s>:bv[1] = 1) || (x = 1 && <:s> = 0)))
 
-# The block admits a program for every s. Its largest two-bit value is 3.
+# The constant output s witnesses nonemptiness with no outer unknowns.
 maximum_loses_the_only_bitvector_in_a_block
-	right text <:s>(:bv\[2\])? := [{] 3 [}]:bv\[2\]
+	right text solution: [{]
+	right no :=
 	> solve --max ({ G o1[t]:bv[2] = <:s>:bv[2] }:tau != 0)
 
-# At c = 0 the right side contains the program that always outputs zero.
-# At every nonzero c it is empty. No c is a fixed point, so there cannot
-# be a reproductive solution.
+# The coefficient is independent of the unknown. Assign the whole block.
 lgrs_treats_a_block_reading_its_unknown_as_a_coefficient
-	right text no solution
-	right no <:c>(:tau)? :=
+	right text <:c>(:tau)? := [^\n]*<:c>
 	> lgrs <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
 
-# A single c is used in both places. At zero the block is nonempty,
-# and at any nonzero c it is empty.
+# Use the same assignment for sat.
 sat_separates_a_parameter_from_its_own_block
-	right F
+	right T
 	> sat <:c>:tau = { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
 
-# The complement of the impossible equality above holds at every c.
+# The same assignment refutes the disequality.
 valid_separates_a_parameter_from_its_own_block
-	right T
+	right F
 	> valid <:c>:tau != { G (o1[t]:bv[1] = 0 && <:c>:tau = 0) }:tau
 
 # The block reads another constant than the one beside it. For any c the
@@ -639,15 +634,14 @@ constant_met_with_a_block_that_reads_another
 	right T
 	> sat <:c>:tau & { G (o1[t]:tau & <:d>:tau = 0) }:tau != 0
 
-# At d = 0 nothing written to o1 meets d, so the block is 0 whatever c is.
+# At inner d = 1 write 1 on o1. The outer d can be zero.
 constant_met_with_a_block_that_another_makes_empty
-	right F
+	right T
 	> sat <:c>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = 0
 
-# Two turns: e is read by no block, d by one that e stands beside, c by one
-# that d stands beside. With c = 1 the inner block is 0, and so is d.
+# Choose e = 1 and d equal to the second block. Inner d can be 1.
 constants_that_wait_for_each_other_beside_blocks
-	right F
+	right T
 	> sat <:e>:tau & { G (o1[t]:tau & <:d>:tau != 0) }:tau != 0 && <:d>:tau = { G (o2[t]:bv[1] = 0 && <:c>:bv[1] = 0) }:tau && <:c>:bv[1] = 1
 
 # The run needs a value of e and one of c, and only c is seen in o1.
@@ -679,9 +673,9 @@ general_solution_that_leaves_out_a_set_with_a_name
 	right text x := 
 	> lgrs x:tau & {G o1[t]:sbf = <:c>:sbf}:tau = 0
 
-# At c = 0 there is a solution, and at every other value none.
+# At inner c = 1 the left side contains a program excluded by the right.
 general_solution_that_only_some_values_of_a_name_have
-	right refused
+	right text no solution
 	> lgrs x:tau | {G o1[t]:sbf = <:c>:sbf}:tau = {G o1[t]:sbf = 0}:tau
 
 # Whatever the name is, some program writes that value.
@@ -706,13 +700,13 @@ value_with_a_name_written_beside_an_input_is_not_0
 	right F
 	> sat {G (o1[t]:tau = {G o2[t]:sbf = <:c>:sbf}:tau && o1[t]:tau = 0 && o3[t]:sbf = i1[t]:sbf)}:tau != 0
 
-# The inner set is empty exactly where c is not 0.
+# The inner set contains the pair c = 0 and output zero.
 value_with_a_name_that_a_condition_on_it_empties
-	right F
+	right T
 	> sat {G (o1[t]:tau = {G (o2[t]:sbf = 0 && <:c>:sbf = 0)}:tau && o1[t]:tau != 0 && o3[t]:sbf = i1[t]:sbf)}:tau != 0 && <:c>:sbf = 1
 
 run_that_writes_a_value_with_a_name_two_levels_deep
-	right text o1\[1\] := 
+	right text o1\[1\] := [^\n]*<:c>
 	> run 2 steps G (o1[t]:tau = {G (o2[t]:tau = {G o3[t]:sbf = <:c>:sbf}:tau && o5[t]:sbf = i1[t]:sbf)}:tau) && G (o4[t]:sbf = <:c>:sbf) && G (o4[t]:sbf = {b}) && G o1[t] != 0
 
 # %1 is the set of the programs that keep o1 = 0, and that set is not empty. The line with %1

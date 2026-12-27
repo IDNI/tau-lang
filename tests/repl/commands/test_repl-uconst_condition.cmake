@@ -1,11 +1,5 @@
-#
-# A program that reads uninterpreted constants is 0 or not with their values,
-# so comparing it with 0 is a condition on them, and the condition may have
-# several parts: { always (o2[t] = <:c> && <:c> = { 5 }) } != 0 is <:c> = 5,
-# over qlt spelled with < on both sides. A variable or stream replaced by such a
-# program makes the condition of a comparison that was one atom. The program
-# ended with a segmentation fault there.
-#
+# The assigned value is nonempty for a choice at its own depth.
+# An outer condition can still fail, including under quantifiers.
 
 include(add_repl_test)
 
@@ -34,17 +28,17 @@ uconst_condition(without_braces T
 	"sat o2[0]:qlt = <:c>:qlt && <:c>:qlt = <:d>:qlt && <:d>:qlt = { 5 }:qlt" qlt)
 
 # A variable replaced by it: propagated, or eliminated.
-uconst_condition(propagated T
+uconst_condition(propagated F
 	"valid all x:tau ((x = ${_point} && x != 0) <-> (x = ${_point} && <:c>:qlt = { 5 }:qlt))" qlt)
-uconst_condition(eliminated T
+uconst_condition(eliminated F
 	"valid (ex x:tau (x = ${_two} && x != 0)) <-> (<:c>:sbf = 0 || <:d>:sbf = 0)" sbf)
-uconst_condition(eliminated_universal T
+uconst_condition(eliminated_universal F
 	"valid (all x:tau (x = ${_two} -> x = 0)) <-> (<:c>:sbf != 0 && <:d>:sbf != 0)" sbf)
-uconst_condition(eliminated_beside_a_variable T
+uconst_condition(eliminated_beside_a_variable F
 	"valid (ex y:tau (y = 0 && (ex x:tau ((x | y) = ${_two} && !(x = 0))))) <-> (<:c>:sbf = 0 || <:d>:sbf = 0)" sbf)
 
 # The comparison below a disjunction and below a negation.
-uconst_condition(in_a_disjunction T
+uconst_condition(in_a_disjunction F
 	"valid all y:sbf ((ex x:tau (x = ${_two} && (x = 0 || y = 0))) <-> (<:c>:sbf != 0 && <:d>:sbf != 0 || y = 0))" sbf)
-uconst_condition(under_a_negation T
+uconst_condition(under_a_negation F
 	"valid all y:sbf ((ex x:tau (x = ${_bits} && !(y = 0 && x = 0))) <-> (<:c>:bv[2] = { 1 }:bv[2] || <:d>:bv[2] = 0 || y != 0))" bv sbf)

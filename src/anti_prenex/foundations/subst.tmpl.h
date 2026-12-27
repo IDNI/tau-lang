@@ -101,8 +101,7 @@ struct subst_var_hooks {
 	typename tree<node>::hook_target named;
 };
 
-/// @p condition is set when a rewritten atom became a CONDITION (§3), a formula
-/// where a literal stood.
+/// Set @p condition when a rewrite puts a compound formula in place of a literal.
 template <NodeType node>
 subst_var_hooks<node> resimplify_rewritten(regime rg, bool& condition) {
 	using tau = tree<node>;

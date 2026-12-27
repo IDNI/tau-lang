@@ -1956,29 +1956,28 @@ foreach(_case "called|p() := always o2[t]:bv[2] <= o3[t+1]:bv[2]|p()"
 		FAIL_REGEX "no update was performed|no program|rror|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
-# An input of type tau that reads a constant the run has chosen through a definition
-# of the session is the input with the body written out: the body is typed with it,
-# and a stream both name is one stream.
+# A definition is expanded in the input. The streams it names agree with
+# those in the input, and its constants are chosen there.
 foreach(_case
 	"signed|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {-1}:int[4]|F"
-	"signed_met|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {1}:int[4]|always"
+	"signed_met|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {1}:int[4]|always[^\r\n]*<:c>"
 	"order|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_2_1}|F"
-	"order_met|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_1_2}|always"
+	"order_met|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_1_2}|always[^\r\n]*<:c>"
 	"typed|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|F"
-	"typed_met|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = 0|always"
+	"typed_met|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = 0|always[^\r\n]*<:c>"
 	"ahead|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = {1}:bv[2]|F"
-	"ahead_met|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|always"
-	"same_stream|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 1|F"
-	"same_stream_met|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 0|always"
-	"argument|p(x) := x = <:c>:sbf|p(o9[0]:sbf) && o9[0]:sbf = 1|F"
-	"indexed|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 1|F"
-	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
-	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
-	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
+	"ahead_met|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|always[^\r\n]*<:c>"
+	"same_stream|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 1|always[^\r\n]*<:c>"
+	"same_stream_met|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 0|always[^\r\n]*<:c>"
+	"argument|p(x) := x = <:c>:sbf|p(o9[0]:sbf) && o9[0]:sbf = 1|always[^\r\n]*<:c>"
+	"indexed|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 1|always[^\r\n]*<:c>"
+	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always[^\r\n]*<:c>"
+	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|always[^\r\n]*<:c>"
+	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|always[^\r\n]*<:c>"
 	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F"
 	# the input's own p(x) has the call without an index
 	"own_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = 0. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F"
-	"own_with_the_constant_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = <:c>:sbf. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|F")
+	"own_with_the_constant_beside_a_recurrence|p[0](x:sbf) := x = 1. p[n](x:sbf) := p[n-1](x)|p(x:sbf) := x = <:c>:sbf. p[2](1:sbf) && p(o9[0]:sbf) && o9[0]:sbf = 1|always[^\r\n]*<:c>")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _def)
@@ -1990,11 +1989,10 @@ foreach(_case
 		FAIL_REGEX "Failed to read step input|rror|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
-# A call that stands within braces, or takes the input's own definition for one index, is read
-# with the value of the constant as well. No program has o9 = 0 with o9 = 1, or with !(o9 = 0).
+# Inside the nested block choose c = 1. Both blocks are nonempty.
 foreach(_case
-	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau|o7\\[0\\]:tau = 0"
-	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau|o7\\[0\\]:tau = 0"
+	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau|o7\\[0\\]:tau = [^\r\n]*<:c>:sbf[^\r\n]*"
+	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau|o7\\[0\\]:tau = [^\r\n]*<:c>:sbf[^\r\n]*"
 	"index_of_its_own|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[0](x:sbf) := x = 1. p[2](o9[0]:sbf) && o9[0]:sbf = 1|o9\\[0\\]:sbf = 1")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)

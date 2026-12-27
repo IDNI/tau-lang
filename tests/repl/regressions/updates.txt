@@ -209,29 +209,28 @@ update_with_a_name_that_reads_ahead_is_performed
 	> F
 	> F
 
-# The programs that write c on o3 and those that write 2 there have one in
-# common only where c is 2. So the update brings c = 2, and o2 is c.
+# Inner c = 2 witnesses the meet. At application the lifted c defaults to 0.
 update_that_joins_two_values_brings_one_value_of_their_name
-	right o2 x 2 2
-	right text <:c>(:bv\[2\])? := \{ 2 \}
+	right o2 x 0 0
+	right text <:c>(:bv\[2\])? := 0
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)
 	> {G (o3[t]:bv[2] = <:c>:bv[2])}:tau & {G (o3[t]:bv[2] = {2})}:tau != 0 && G (o2[t]:bv[2] = <:c>:bv[2])
 	> F
 	> F
 
-# Every program that writes c on o3 writes 2 there only where c is 2.
+# At inner c = 0 the left set includes a program excluded by the right.
 update_with_one_value_below_another_brings_one_value_of_their_name
-	right o2 x 2 2
-	right text <:c>(:bv\[2\])? := \{ 2 \}
+	right o1 0 0 0
+	right no o2\[[12]\] +:=
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)
 	> {G (o3[t]:bv[2] = <:c>:bv[2])}:tau <= {G (o3[t]:bv[2] = {2})}:tau && G (o2[t]:bv[2] = <:c>:bv[2])
 	> F
 	> F
 
-# A set x below both, and not empty, is there only where c is 2.
+# The meet itself works as x. The lifted c still defaults to 0.
 update_with_a_part_of_two_values_brings_one_value_of_their_name
-	right o2 x 2 2
-	right text <:c>(:bv\[2\])? := \{ 2 \}
+	right o2 x 0 0
+	right text <:c>(:bv\[2\])? := 0
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)
 	> (ex x:tau (x != 0 && x <= {G (o3[t]:bv[2] = <:c>:bv[2])}:tau && x <= {G (o3[t]:bv[2] = {2})}:tau)) && G (o2[t]:bv[2] = <:c>:bv[2])
 	> F

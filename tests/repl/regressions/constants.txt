@@ -1,0 +1,366 @@
+# A constant symbol <:c> is its name together with its depth of nesting: outside all blocks depth 0,
+# inside one block depth 1, and so on. The same name at the same depth is one symbol, in however many
+# blocks; at another depth it is another symbol. Whether a value of type tau is 0 is a question about
+# the value alone: the constants inside it are its own.
+
+outside_and_inside_are_two
+	right T
+	> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
+
+two_blocks_with_the_same_constant_are_equal
+	right T
+	> valid { <:c>:sbf = 0 }:tau = { <:c>:sbf = 0 }:tau
+
+one_symbol_in_two_blocks_that_meet
+	right F
+	> sat { <:c>:sbf = 0 }:tau & { <:c>:sbf != 0 }:tau != 0
+
+one_symbol_in_two_blocks_that_join
+	right T
+	> valid { <:c>:sbf = 0 }:tau | { <:c>:sbf != 0 }:tau = 1
+
+each_of_two_blocks_is_nonempty
+	right T
+	> valid { <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf != 0 }:tau != 0
+
+two_names_are_two_symbols_inside_too
+	right F
+	> sat { always o1[t]:sbf = <:c>:sbf }:tau = { always o1[t]:sbf = <:d>:sbf }:tau
+
+# The inner c is a constant of its own, so the outer one is a value like any other.
+constant_equal_to_a_block_with_its_name
+	right T
+	> sat <:c>:tau = { <:c>:tau = 0 }:tau
+
+solved_by_a_block_with_its_name
+	right text <:c>(:tau)? := [^\n]*o1\[t\](:tau)? = <:c>
+	> solve <:c>:tau = { always (o1[t]:tau = <:c>:tau) }:tau
+
+one_name_with_two_types_at_two_depths
+	right T
+	> sat <:c>:sbf = 0 && { <:c>:bv[8] = {3}:bv[8] }:tau != 0
+
+depth_one_and_depth_two
+	right T
+	> sat { <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0 }:tau != 0
+
+block_at_depth_two_is_nonempty_by_itself
+	right F
+	> sat { <:c>:sbf = 0 && { <:c>:sbf = 0 }:tau = 0 }:tau != 0
+
+# Left: c is 0. Right: a block inside is nonempty, which is true.
+equation_and_the_block_that_says_it_is_nonempty
+	right F
+	> sat { <:c>:sbf = 0 }:tau = { { <:c>:sbf = 0 }:tau != 0 }:tau
+
+emptiness_does_not_depend_on_the_constant_outside
+	right F
+	> sat <:c>:sbf = 0 && { <:c>:sbf = 0 }:tau = 0
+
+block_that_a_constant_makes_true_is_nonempty
+	right T
+	> valid { <:c>:sbf != 0 }:tau != 0
+
+specification_and_its_own_block
+	right T
+	> realizable G (o1[t]:sbf = <:c>:sbf && { G (o1[t]:sbf = <:c>:sbf && <:c>:sbf != 0) }:tau != 0) && <:c>:sbf = 0
+
+# A run gives values to its own constants. One inside a value stays in the value: the value is a set
+# of pairs of a value of the constants inside it and a program, and it keeps its text (a derivation
+# from "sig per depth", not a sentence of his). The block puts an output in it, so that the value is
+# neither 0 nor 1: no program makes an input equal a constant at every step, and such a value is 0.
+input_cannot_be_made_equal_to_a_constant_at_every_step
+	right T
+	> valid { G (i1[t]:sbf = <:c>:sbf) }:tau = 0
+
+run_leaves_the_constant_of_a_value
+	needs ltlsynt
+	right text o2\[0\](:tau)? := [^\n]*<:c>
+	right no <:c>(:sbf)? :=
+	> run 1 steps G (o2[t]:tau = { G (o3[t]:sbf = <:c>:sbf) }:tau)
+	> q
+
+run_gives_a_value_to_its_own_constant_only
+	needs ltlsynt
+	right text o1\[0\](:sbf)? := 1
+	right text o2\[0\](:tau)? := [^\n]*<:c>
+	> run 1 steps G (o1[t]:sbf = <:c>:sbf && o1[t]:sbf = 1 && o2[t]:tau = { G (o3[t]:sbf = <:c>:sbf) }:tau)
+	> q
+
+set_that_is_run_and_a_block_inside_it
+	needs ltlsynt
+	right text o1\[1\](:tau)? :=
+	right no <:c>(:sbf)? :=
+	> run 2 steps (always (o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)) &&& T
+	> q
+
+# As before: the program chooses the constant before the first input.
+program_masks_every_input_by_its_constant
+	right T
+	> valid { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
+
+specification_masks_every_input_by_its_constant
+	right T
+	> realizable always (i1[t]:sbf & <:c>:sbf = 0)
+
+constant_in_a_value_of_a_stream_and_outside_are_two
+	right T
+	> realizable <:c>:sbf = 0 && G (o1[t]:sbf = <:c>:sbf && o3[t]:tau = { G (o2[t]:sbf = <:c>:sbf) && <:c>:sbf = 1 }:tau && o3[t]:tau != 0)
+
+# The values u[t] and this[t] stand at one depth, so their constants are one symbol: the running
+# specification says that it is 1.
+constant_in_this_and_in_a_block_are_one
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (o2[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:sbf = 0 }:tau = 0))
+	> q
+
+# Inside the two values c is one symbol. The update requires 0 and the
+# quoted rule requires 1. Their intersection is empty, so o2 is 1.
+constant_of_a_written_block_is_compared_with_this
+	needs ltlsynt
+	right o2 1
+	> run 1 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = { G (o3[t]:sbf = 0) && <:c>:sbf = 0 }:tau) && G (o2[t]:bv[1] = 1 <-> (u[t]:tau & this[t]:tau = 0))
+	> q
+
+# The running specification as a value has the constant in it, not the value that the run gave it.
+this_keeps_the_constant_as_a_symbol
+	needs ltlsynt
+	right text o3\[0\](:tau)? := [^\n]*<:c>
+	> run 2 steps G (o1[t]:sbf = <:c>:sbf) && G (o3[t]:tau = this[t])
+	> q
+
+# The step at which an update is applied lifts it to depth 0. From then on its constant is the one of
+# the running specification, with the value that the run has given it.
+applied_update_speaks_of_the_running_constant
+	needs ltlsynt
+	right o1 1 1 1 1
+	right o2 x 1 1 1
+	> run 4 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = { G (o2[t]:sbf = <:c>:sbf) }:tau)
+	> q
+
+value_of_the_update_itself_keeps_its_constant
+	needs ltlsynt
+	right text u\[0\](:tau)? +:= [^\n]*<:c>
+	right o2 x 1 1
+	> run 3 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = { G (o2[t]:sbf = <:c>:sbf) }:tau)
+	> q
+
+applied_update_that_came_on_a_stream
+	needs ltlsynt
+	right o2 x 1 1 1
+	> i0 : tau := in console
+	> run 4 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (u[t] = i0[t])
+	> { G (o2[t]:sbf = <:c>:sbf) }:tau
+	> F
+	> F
+	> F
+
+# The running specification is written out as a value and read back before the update comes.
+applied_update_after_the_specification_was_written_back
+	needs ltlsynt
+	right o2 x x x 1 1
+	> i0 : tau := in console
+	> run 5 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf) && G (i0[t]:tau != 0 ? u[t] = i0[t] : u[t] = this[t])
+	> F
+	> F
+	> { G (o2[t]:sbf = <:c>:sbf) }:tau
+	> F
+	> F
+
+# Choose 0 outside and 1 inside, so writing 0 at the start works.
+step_depth_start
+	right T
+	> sat <:c>:bv[1] = 0 && { o1[0]:bv[1] < <:c>:bv[1] }:tau != 0
+
+# The input can be 1, so the inner c must be 0 and the outer c can be 1.
+step_depth_input
+	right T
+	> sat <:c>:sbf != 0 && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0
+
+# A depth-one c of 1 permits the start at 1 even when the depth-zero c is 0.
+step_depth_valid
+	right F
+	> valid ({ o1[0]:bv[1] = 1 && (always o1[t]:bv[1] = <:c>:bv[1]) }:tau != 0) <-> <:c>:bv[1] = 1
+
+# At step 0 the two values must be equal. A program with c = 0 and
+# o2[0] = 1 is in the first and outside the second, so they differ.
+step_depth_value_written_to_a_stream
+	right F
+	> sat { <:c>:bv[1] = 0 && o1[0]:tau = { o2[0]:bv[1] = 1 }:tau && (always (o1[t]:tau = { o2[0]:bv[1] = <:c>:bv[1] }:tau && o3[t]:bv[1] = i3[t]:bv[1])) }:tau != 0
+
+# Each comparison with 0 speaks of one value alone: the first holds a program with c = 0, the second
+# one with c = 1. That the two blocks have one symbol shows only where the values are combined.
+step_siblings_are_nonempty_each_by_itself
+	right T
+	> sat { <:c>:bv[1] = 0 }:tau != 0 && { o1[0]:bv[1] < <:c>:bv[1] }:tau != 0
+
+# Combined they have one symbol: c = 0 leaves no output below it.
+step_siblings_share_the_bit_in_their_meet
+	right F
+	> sat { <:c>:bv[1] = 0 }:tau & { o1[0]:bv[1] < <:c>:bv[1] }:tau != 0
+
+# The two inner sets require opposite first outputs for the same depth-two bit, so o1
+# cannot equal both.
+step_siblings_inside_a_value_share_the_bit
+	right F
+	> sat { o1[0]:tau = { o2[0]:bv[1] = <:c>:bv[1] }:tau && (always o1[t]:tau = { o2[0]:bv[1] != <:c>:bv[1] }:tau) }:tau != 0
+
+# Separately each block has a witness. In their meet the witnesses would
+# have to agree, even when both comparisons also occur in the question.
+sibling_values_separately_and_together
+	right T
+	> valid { <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf = 1 }:tau != 0 && ({ <:c>:sbf = 0 }:tau & { <:c>:sbf = 1 }:tau) = 0
+
+# Choosing c = 1 for the second output constraint leaves a nonempty
+# intersection. The outer c is 0. No equality of the two sets is required.
+step_depth_values_intersect_on_a_stream
+	right T
+	> sat { <:c>:bv[1] = 0 && o1[0]:tau = { o2[0]:bv[1] = 1 }:tau && (always (o1[t]:tau & { o2[0]:bv[1] = <:c>:bv[1] }:tau != 0 && o3[t]:bv[1] = i3[t]:bv[1])) }:tau != 0
+
+# At depth 0 the program chooses a single mask before any input. Only
+# zero masks the input 1.
+outer_mask_forced_nonzero
+	right F
+	> realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf != 0
+
+outer_mask_allowed_zero
+	right T
+	> realizable (always (i1[t]:sbf & <:c>:sbf = 0)) && <:c>:sbf = 0
+
+# Each of these literals has a program. For the mask choose 0, for
+# the copy output repeat the chosen value.
+inner_mask_chooses_zero
+	right T
+	> realizable { always (i1[t]:sbf & <:c> = 0) }:tau != 0
+
+inner_output_repeats_its_constant
+	right T
+	> realizable { always o1[t]:sbf = <:c> }:tau != 0
+
+# A constant test never changes over time. Choosing 2 satisfies it now.
+rigid_until_inside_a_block
+	right T
+	> realizable { T U (<:c>:qlt = {2}:qlt) }:tau != 0
+
+# Identical source text is typed at both depths. There is an sbf element
+# strictly between 0 and 1, and no such element of bv[1].
+same_source_cached_at_two_depths
+	right T
+	> sat { <:c>:sbf = 0 }:tau != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0 && { { <:c>:bv[1] = 0 }:tau != 0 && { <:c> != 0 && <:c> != 1 }:tau = 0 }:tau != 0
+
+# The rule is a test of c at its call. At this depth setting c to 1
+# makes the block nonempty, regardless of the shallower sbf choice.
+definition_constant_at_the_call
+	right T
+	> p() := <:c>:bv[1] = 1
+	> sat <:c>:sbf = 0 && { p() }:tau != 0
+
+# At this call the sibling supplies the other half of a contradiction.
+definition_and_sibling_share_a_constant
+	right T
+	> p() := <:c>:bv[1] = 1
+	> valid { p() }:tau & { <:c>:bv[1] = 0 }:tau = 0
+
+# The stream delivers a value. Even though the run chose 0, an output
+# that echoes it must still print a block with the symbol in it.
+echo_input_preserves_its_constant
+	needs ltlsynt
+	right o1 0 0
+	right text o2\[0\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> run 2 steps <:c>:sbf = 0 && G (o1[t]:sbf = <:c>:sbf && o2[t]:tau = i0[t]:tau)
+	> { G (o3[t]:sbf = <:c>:sbf) }:tau
+	> F
+
+# The stream value has a different type for c. It is not being applied.
+echo_input_has_a_signature_of_its_own
+	needs ltlsynt
+	right o1 1 1
+	right text o2\[0\](:tau)? +:= [^\n]*<:c>:bv\[2\]
+	> i0 : tau := in console
+	> run 2 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && o2[t]:tau = i0[t]:tau)
+	> { G (o3[t]:bv[2] = <:c>:bv[2]) }:tau
+	> F
+
+# Each of the two values is nonempty and their meet is empty. The
+# written block and input therefore agree on the identity of c.
+input_and_written_value_share_a_symbol
+	needs ltlsynt
+	right o1 1 0
+	> i0 : tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 1 <-> (i0[t]:tau != 0 && i0[t]:tau & { <:c>:sbf = 0 }:tau = 0))
+	> { <:c>:sbf = 1 }:tau
+	> { <:c>:sbf = 0 }:tau
+
+# Revision introduces d at depth 0. The output follows the choice, while
+# the quote at the next step contains the symbol.
+this_after_an_update_introduces_a_constant
+	needs ltlsynt
+	right o2 x 1 1
+	right text o3\[1\](:tau)? +:= [^\n]*<:d>
+	> i0 : tau := in console
+	> run 3 steps G (o3[t]:tau = this[t] && u[t] = i0[t])
+	> { <:d>:sbf = 1 && G (o2[t]:sbf = <:d>:sbf) }:tau
+	> F
+	> F
+
+# Adding an unrelated output keeps the old rule and its constant in this.
+this_keeps_a_constant_after_an_unrelated_update
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 0 0
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> run 3 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && o3[t]:tau = this[t] && u[t] = i0[t])
+	> { G (o2[t]:sbf = 0) }:tau
+	> F
+	> F
+
+# Only the rule being applied moves up one level. Its output o2 sees the
+# held 1, and its output o3 still carries a value containing a symbol.
+applied_update_leaves_its_nested_value_alone
+	needs ltlsynt
+	right o2 x 1 1
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> run 3 steps <:c>:sbf = 1 && G (o1[t]:sbf = <:c>:sbf && u[t] = i0[t])
+	> { G (o2[t]:sbf = <:c>:sbf && o3[t]:tau = { G (o4[t]:sbf = <:c>:sbf) }:tau) }:tau
+	> F
+	> F
+
+# Insert the earlier formula under braces. The inserted c can be 1
+# while the c in the enclosing question is the bit 0.
+history_formula_takes_the_depth_of_insertion
+	right T
+	> <:c>:sbf = 1
+	> sat <:c>:bv[1] = 0 && { %1 }:tau != 0
+
+# In the intersection the inserted and written uses have the same depth.
+history_formula_shares_the_sibling_signature
+	right T
+	> <:c>:sbf = 1
+	> valid { %1 }:tau & { <:c>:sbf = 0 }:tau = 0
+
+# A test of a rigid name cuts the universe into two proper parts. If
+# either were reduced to a Boolean before taking the complement, these
+# nonemptiness questions could not both hold.
+a_constant_and_its_complement_are_proper_parts
+	right T
+	> valid { <:c>:sbf = 0 }:tau != 0 && { <:c>:sbf = 0 }:tau' != 0 && { <:c>:sbf = 0 }:tau' = { <:c>:sbf != 0 }:tau
+
+# The two sets differ even though both contain programs. With the
+# chosen inner bit 0, the output 1 witnesses their difference.
+equal_nonemptiness_does_not_make_sets_equal
+	right F
+	> sat <:c>:bv[1] = 1 && { o1[0]:bv[1] = <:c>:bv[1] }:tau = { o1[0]:bv[1] = 1 }:tau
+
+# The input can contain an intensionally different description of the
+# same set. Negating the rigid predicate and complementing its set agree.
+input_complement_keeps_the_rigid_name
+	needs ltlsynt
+	right o2 1 0
+	> i0 : tau := in console
+	> run 2 steps G (o2[t]:bv[1] = 1 <-> (i0[t]:tau = { <:c>:sbf != 0 }:tau))
+	> { <:c>:sbf = 0 }:tau'
+	> T

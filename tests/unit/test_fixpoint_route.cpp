@@ -746,7 +746,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0.")
 			== fixpoint_verdict::realizable);
 		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau = 0.")
-			== fixpoint_verdict::realizable);
+			== fixpoint_verdict::unrealizable);
 		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0"
 			" && { always i1[t]:sbf & <:d>:sbf = 0 }:tau = 0.")
 			== fixpoint_verdict::unrealizable);
@@ -871,8 +871,8 @@ TEST_SUITE("fixpoint route: strategies") {
 TEST_SUITE("fixpoint route: values of the constants") {
 
 	// The condition on the constants of @p spec that the route gives.
-	tref constants_of_spec(const char* spec, bool exact = false) {
-		auto v = fixpoint_route_constants<node_t>(prepared(spec), exact);
+	tref constants_of_spec(const char* spec) {
+		auto v = fixpoint_route_constants<node_t>(prepared(spec));
 		REQUIRE(v.has_value());
 		REQUIRE_MESSAGE(v.value().has_value(), spec);
 		return *v.value();
@@ -894,12 +894,10 @@ TEST_SUITE("fixpoint route: values of the constants") {
 
 	TEST_CASE_FIXTURE(own_session, "one value for the whole run") {
 		const size_t sbf = get_ba_type_id<node_t>(sbf_type<node_t>());
-		for (bool exact : { false, true }) {
-			tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
-				" && (always sometimes o1[t] = 1).", exact);
-			CHECK(holds_at(c, tau::_1(sbf)));
-			CHECK(!holds_at(c, tau::_0(sbf)));
-		}
+		tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
+			" && (always sometimes o1[t] = 1).");
+		CHECK(holds_at(c, tau::_1(sbf)));
+		CHECK(!holds_at(c, tau::_0(sbf)));
 	}
 
 	TEST_CASE_FIXTURE(own_session, "no value wins") {
@@ -920,7 +918,7 @@ TEST_SUITE("fixpoint route: values of the constants") {
 
 	TEST_CASE_FIXTURE(own_session, "the pipeline answers what the route does not take") {
 		auto v = fixpoint_route_constants<node_t>(spec_main(
-			"always (o1[t]:sbf = <:c> && o2[t]:sbf = x:sbf)."), false);
+			"always (o1[t]:sbf = <:c> && o2[t]:sbf = x:sbf)."));
 		REQUIRE(v.has_value());
 		CHECK(!v.value().has_value());
 	}

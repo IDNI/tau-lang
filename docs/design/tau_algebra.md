@@ -107,55 +107,30 @@ it first tries the outputs the value already reads. Only when none serves it use
 fresh output `o__split<n>`, since a stream that `S` does not read is free in every
 program of `S`. Such a stream becomes part of the value, is printed and can be read
 back. `n` depends on the formulas alone, so a split is the same in every session.
-Each test uses points supplied by the stream type. In particular a string
-test needs a string literal even when the implementation uses a bit to
-distinguish two strings.
+The splitter tries points supplied by the stream type, then literals the
+specification names. A string test needs a string literal even when the
+implementation uses a bit to distinguish two strings.
 
-**A parameter crosses the boundary of a value.** A stored specification
-has its own streams and bound variables. Its named constants belong to the
-surrounding question. The walk in `value_parameters.h` enters each stored
-formula through its algebra descriptor, both to collect those names and
-to put their values in simultaneously. A program set specializes all its
-literals with one assignment before asking about the programs in them.
-An input to one program cannot stand for a parameter in another.
+**Each depth has its own signature.** The symbol `<:c>` is identified by its
+name and its depth. The specification outside all blocks is at depth zero.
+Each `{ S }:tau` adds one depth. At that depth all occurrences of `<:c>`,
+even in separate blocks, have the same type and denote the same symbol.
+An occurrence one level further in may have a different type.
 
-Inside a step or an update of a run the walk stays outside the values, since what it finds
-would become an unknown that the step solves for. So what a value says of a name has to be
-settled before. The run puts in the constants that it holds. A name that it does not hold has
-one value in the whole of the input or the update that brings it. Each comparison there that
-has no stream and reads such a name inside a value is written as the condition that it places
-on the name (`interpreter::with_conditions_on_constants`), however the values are joined,
-compared or quantified, and also in a value inside the value. This is done when an input is
-read, and for a formula that is handed to `update`. An input whose condition cannot be given
-is refused. An update chooses the constant with these conditions, and one that still holds the
-name inside a value is declined. A name that is then left in the value of an input is a label
-of that value: the step compares the value and does not look for the name.
+A program chooses its constants once, before the first input. Consider
+`A = { <:c>:sbf = 0 }:tau` and `B = { <:c>:sbf != 0 }:tau`. A program
+that chooses zero belongs to A. One that chooses one belongs to B.
+Thus `A != 0` and `B != 0` both hold. No program can make both choices,
+so `A & B = 0`, and every program makes one of them, so `A | B = 1`.
+All four answers are independent of any `<:c>` in the surrounding question.
+The splitter can use the same distinction. For
+`{ always o1[t]:sbf = <:c>:sbf }:tau`, the programs that always write zero
+on `o1` form a proper nonempty subset.
 
-The construction hooks give this condition only where a value stands alone in a comparison,
-because they do not join constants (`fuse_constants` does, in the normalizer). Left to the
-step, `{A} & {B} != 0` would be decided with a value of the name of its own, and the rest of
-the input would read another one. A comparison through an output, as in
-`G (o3[t] != 0 && o3[t] <= {A} && o3[t] <= {B})`, is not written as a condition: the
-emptiness of such an input is still decided with the name free in each comparison.
-
-For an output-only condition at step zero, or one always clause reading
-only current outputs, eliminate the outputs with the parameters free.
-The comparisons of the values written to those outputs still need their
-own conditions. Only after that projection may the decision read the
-parts of a value with the parameters already accounted for. When the
-projection does not apply, put a constant of its own in the place of each
-value inside, one for each distinct value. At each interpretation of its names such a
-value is one element, so the condition on these constants, asked at the values,
-is the condition on the names, and most often no value matters at all: a program can write
-any element. Only then use the joint assignments of the parameters,
-including points named in other stored values when forming order cells.
-
-Before closing a formula over parameters, eliminate the ordinary variables
-with the parameters held fixed. A test on the parameters alone has the same
-truth value at every step. Split on it and replace it throughout the stored
-formulas in each branch. A binder in the outer tree can close a name only
-once all its occurrences are visible there. A coefficient that reads an
-unknown of the equation cannot be used as a fixed coefficient in a reproductive solution.
+The walks in `value_parameters.h` stop at values. A library caller can fix
+parameters with `program_set_realizable(term, values)`. This puts the same
+assignment into every literal of the set. Values nested in those literals
+keep their own symbols.
 
 **A value is kept as written.** Even a value that is equal to 0 or 1 is printed and
 revised as its own text. `tau` has infinitely many elements, and an update "if the
@@ -226,8 +201,8 @@ program likes: writing the first steps out needs a bound on how far back is read
 different things as updates (README, [Pointwise revision
 details](../../README.md#pointwise-revision-details)).
 
-`run { S }:tau` plays S from a past of the program's choice, made once before the
-first input. The compilation gives it as hidden uninterpreted constants
+When the interpreter runs a set of programs, the program chooses a past once
+before the first input. The compilation gives it as hidden uninterpreted constants
 (`past_as_constants`). A decision keeps the reads as they are, and an update finds
 there what the run has played.
 
@@ -254,8 +229,10 @@ specification for the rest. An expression that reads no input, with at most one
 complement in each intersection, is a plain combination of formulas. With two
 complements it is not: see the fixed universe above (`decision_awaits_inputs`).
 
-An intersection whose operands share no output is nonempty when each of them is, so
-each is asked alone, and the zero test remembers the verdicts. A run of
+Over infinite traces, operands of an intersection that share no output and no
+choice before the first input can be asked separately. A common constant or a
+common read of a past step keeps operands together. The zero test remembers
+the verdicts. A run of
 `o1[t] != 0 && o1[t] < o1[t-1]` is the reason: its value at step `n` is an intersection
 of about `n` sets, a new question each time, with one new part. For the parts to be the
 same question at every step, a part is asked with the inputs of the fixed universe that
@@ -282,10 +259,12 @@ typed with it as one text before the call is written out (`apply_definitions_in_
 What `a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
 write the second when there is no type.
 
-An input of a run is a constant too. The definitions of the session it calls are joined
-to it and typed and classified with it (`input_with_definitions`), also where they read a
-constant the run has chosen, whose value then stands in their bodies
-(`input_definitions_at_the_values`).
+A definition brings its constants to the depth of the call, as a history
+reference brings them to the depth where it is inserted. An input of type
+`tau` keeps its own symbols. The definitions of the session it calls are
+joined to it and typed and classified with it (`input_with_definitions`).
+Only applying an [update](revision.md) brings its outermost constants to
+the depth of the running specification.
 
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
@@ -320,9 +299,6 @@ decides nothing except in that last case.
   constant was 0 at the command and not 0 inside a decision, and memos kept either.
   For the same reason it holds an `own_question_scope`, which sets aside the bounds and
   readings of the decision around it ([same_answer.md](same_answer.md)).
-  The values of `<:c>` at which a constant is 0 over finite traces come from the game
-  that gives the verdict there (`fixpoint_route_constants`), never from one over
-  infinite traces; where it gives none, the condition is refused.
 - A stream of a constant has the type the constant gives it, also where the session has
   another. During a step the session is the run, and the specification typed for an update
   may hold a stream of the run at another type; the update is compared before it is
@@ -360,12 +336,10 @@ decides nothing except in that last case.
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and
   `<=` between values always decide the sets.
-- The splitter tries three values on an output, 0, 1 and one between them, and not the
-  values that the specification names. `{ always (o1[t] = {a} || o1[t] = {b}) }:tau` gets
-  a new stream, although its programs that keep `o1` at `{b}` are a proper part.
 
 ## Where it is checked
 
+`tests/repl/regressions/constants.txt` (constant symbols by depth),
 `test_repl-program_set.cmake`, `test_repl-program_set_note_table.cmake` and
 `test_repl-tau_value_laws_at_the_start.cmake` (the algebra's laws), `test_repl-atomless.cmake`,
 `tests/unit/test_program_set.cpp`,

@@ -58,12 +58,11 @@ add_multiline_repl_test(qlt_named_input-the_data_game_reads_the_chosen_value
 	STDIN "disable benchmarks\\nrun 2 steps G (o1[t]:qlt >= i1[t]:qlt && o1[t]:qlt <= i1[t]:qlt) && G F (o2[t]:qlt > {5}:qlt) && <:c>:qlt = {3}:qlt.\\n{1}:qlt\\nc\\nq\\n"
 	FAIL_REGEX "${_point_fail}|no solution|cannot compare|o1\\[1\\] := c" REQUIRES qlt ltlsynt)
 
-# A tau input of the same step that names <:c>:qlt reads the same value as
-# the qlt input c.
-add_multiline_repl_test(qlt_named_input-a_tau_input_reads_the_same_value
-	"o1\\[0\\] := (T|\\{ 1 \\}:qlt < \\{ 2 \\}:qlt)[\r\n].*o2\\[0\\] := 1[\r\n]"
+# The qlt input names the chosen point. The tau input retains its own c.
+add_multiline_repl_test(qlt_named_input-a_tau_input_keeps_the_symbol
+	"o1[[]0[]] := [^\r\n]*<:c>:qlt[^\r\n]*[\r\n].*o2[[]0[]] := 1[\r\n]"
 	STDIN "disable benchmarks\\nrun 1 steps G (o1[t]:tau = i1[t]:tau && o2[t]:qlt = i2[t]:qlt && <:c>:qlt = {1}:qlt).\\n<:c>:qlt < {2}:qlt\\nc\\nq\\n"
-	FAIL_REGEX "${_point_fail}|o[12]\\[0\\] := <:c>|o[12]\\[0\\] := c[\r\n]"
+	FAIL_REGEX "${_point_fail}|o2\\[0\\] := <:c>|o2\\[0\\] := c[\r\n]"
 	REQUIRES qlt)
 
 # A name the run has no constant of is refused and asked for again; the

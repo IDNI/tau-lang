@@ -55,10 +55,6 @@ struct messages {
 	static constexpr sv program_set_literal_before_start_refused
 		= "program-set literal is a specification its programs play "
 		  "from step 0";
-	static constexpr sv tau_constant_condition_refused
-		= "depends on the value of an uninterpreted constant it reads "
-		  "together with streams; this condition on the constant is not "
-		  "supported yet";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "
@@ -212,19 +208,13 @@ inline bool has_nested_tau_refusal(const report& rep) {
 }
 
 /// @brief The message of the tau constant refusal waiting in
-/// @ref pending_report, if one does (names_tau_constant_refusal), or of the
-/// refusal of a condition on an uninterpreted constant that a tau constant
-/// reads (messages::tau_constant_condition_refused), which the comparison
-/// hooks leave there when they keep the atom; its lines are then marked
+/// @ref pending_report, if one does (names_tau_constant_refusal). Mark it
 /// printed, as the caller's own error carries the message in their place.
 inline std::optional<std::string> take_nested_tau_refusal_message() {
 	std::optional<std::string> msg;
 	for (auto& n : pending_report().nodes())
 		if (diag::is_error(n.tag)
-			&& (names_tau_constant_refusal(pending_report().str(n.key))
-				|| pending_report().str(n.key).find(
-					messages::tau_constant_condition_refused)
-						!= std::string::npos))
+			&& names_tau_constant_refusal(pending_report().str(n.key)))
 		{
 			if (!msg) msg = std::string(pending_report().str(n.key));
 			n.printed = true;

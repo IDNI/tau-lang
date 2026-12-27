@@ -1,13 +1,10 @@
 #
-# Runs whose outputs are tau values strictly between 0 and 1: the value tests
-# a stream of its own (tau_bad_splitter), not a fresh uninterpreted constant.
-# Kept apart from test_repl-run_cmd.cmake, which other branches extend.
+# Splitting a tau value by a stream of its own remains deterministic.
 #
 
 include(add_repl_test)
 
-# An output of type tau strictly between 0 and 1 tests a stream of its own,
-# not a fresh uninterpreted constant (which would make it 0 or 1).
+# The existing splitter uses a fresh stream.
 add_repl_test(run_cmd-tau_output_between_0_and_1_tests_a_stream
 	"run 2 steps G(o1[t]:tau != 0 && o1[t]:tau != 1)"
 	"o1\\[1\\] := [^<\r\n]*[\r\n]" FAIL_REGEX "<:split|rror")
@@ -28,18 +25,16 @@ add_multiline_repl_test(run_cmd-tau_value_between_0_and_1_after_realizable
 	STDIN "realizable ${_tau_split_spec}\\nrun 1 step ${_tau_split_spec}\\nq\\n"
 	FAIL_REGEX "<:split|o__split[02-9]|rror" REQUIRES ltlsynt)
 
-# A value that is a union or a complement of `{ }` constants is one value also
-# where a constant in it reads `<:c>`: the run puts the value of <:c> in and
-# plays on.
+# A union containing c keeps that symbol in the output.
 set(_tau_reads_c "{ o1[t]:bv[1] = <:c>:bv[1] }:tau")
 set(_tau_no_value "No Boolean algebra element|program-set literal|rror")
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant
 	"run 2 steps o5[0]:tau = (${_tau_reads_c} | { o1[t]:bv[1] = 0 }:tau) && <:c>:bv[1] = 1"
-	"o5\\[0\\] := [^\r\n]+[\r\n].*o5\\[1\\] := "
+	"o5\\[0\\] := [^\r\n]*<:c>[^\r\n]*[\r\n].*o5\\[1\\] := "
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant_at_every_step
 	"run 2 steps (always o5[t]:tau = (${_tau_reads_c} | { o1[t]:bv[1] = 0 }:tau)) && <:c>:bv[1] = 1"
-	"o5\\[0\\] := [^\r\n]+[\r\n].*o5\\[1\\] := "
+	"o5\\[0\\] := [^\r\n]*<:c>[^\r\n]*[\r\n].*o5\\[1\\] := "
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 # As an update it is in force from step 1 on: o1 is 1 or 2 there, of the four
 # values of its type, and the side with the first of them is played.
@@ -51,9 +46,7 @@ add_repl_test(run_cmd-tau_complement_with_a_chosen_constant_as_an_update
 	"run 2 steps u[0] = ${_tau_reads_c}' && <:c>:bv[1] = 0"
 	"o1\\[1\\] := [01][\r\n]"
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
-# A rule that keeps an output below a set reads the complement of that set: with
-# <:d> chosen, with its value given, below a union, and below a set that the value
-# leaves without a condition. The last case has no constant and is the control.
+# The set itself is a witness. Outer d has no effect on that choice.
 foreach(_case
 	"chosen|{ G(o2[t]:sbf & <:d>:sbf != 0) }:tau|T"
 	"given|{ G(o2[t]:sbf & <:d>:sbf != 0) }:tau|<:d>:sbf = 1"

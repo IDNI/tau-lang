@@ -102,28 +102,6 @@ inline constexpr const char* value_prefix = "@v";
 inline constexpr const char* domain_suffix = "@d";
 inline constexpr const char* range_suffix = "@r";
 
-/// The constants that a text applies as operators, while it is read: the braces
-/// of a constant in it are a text of their own, linked in its scope.
-struct operator_constants {
-	std::set<std::string> names;
-	const scoped_value<operator_constants*> around{ in_force, this };
-	/// Does a text around the one being read apply @p name?
-	static bool outside(const std::string& name) {
-		for (auto* o = in_force ? in_force->around.outer : nullptr; o;
-			o = o->around.outer)
-			if (o->names.contains(name)) return true;
-		return false;
-	}
-	/// Does a text around the one being read apply any?
-	static bool any_outside() {
-		for (auto* o = in_force ? in_force->around.outer : nullptr; o;
-			o = o->around.outer)
-			if (!o->names.empty()) return true;
-		return false;
-	}
-	static inline thread_local operator_constants* in_force = nullptr;
-};
-
 /// Is the variable @p v the name of an operator's value?
 template <NodeType node>
 bool names_value(tref v);
