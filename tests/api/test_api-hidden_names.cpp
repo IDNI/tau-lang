@@ -166,8 +166,8 @@ TEST_SUITE("the hidden streams of a run") {
 		CHECK(hidden_of(session).empty());
 		give(i, "F");
 		CHECK(hidden_of(session).empty());
-		// a run of a term is compiled as a whole
-		run_t whole = built("{ always o5[t]:sbf = i5[t]:sbf }:tau'.");
+		// a run of a complement is compiled as a whole
+		run_t whole = built("- (always o5[t]:sbf = i5[t]:sbf).");
 		CHECK(!hidden_of(whole.ctx).empty());
 		CHECK(hidden_of(session).empty());
 		give(whole, "F");
@@ -184,8 +184,8 @@ TEST_SUITE("the hidden streams of a run") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		tau_api::reset_definitions();
-		run_t whole = built("{ always o5[t]:sbf = 0 }:tau "
-			"| { always o6[t]:sbf = 0 }:tau.");
+		run_t whole = built("(always o5[t]:sbf = 0) "
+			"||| (always o6[t]:sbf = 0).");
 		const std::string first = give(whole, "F") + give(whole, "F");
 		auto again = tau_api::reset_interpreter(whole);
 		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
