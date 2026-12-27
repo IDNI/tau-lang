@@ -3657,10 +3657,10 @@ solution: {
 
 The number of arguments and the algebra are read from the formula, or written, as
 under a quantifier: at an application, `f(0):sbf`, or on the function itself,
-`f:bf<sbf>[1->1](0)`. The same holds for several arguments, as in
-`f(x, y):sbf`, `f:bf<sbf>[2->1](x, y)` or `f:bf<sbf>[2->1] = g`. When nothing
-says the algebra, as in `solve f(0) = 1`, the command is refused and says what to
-write.
+`f:bf<sbf>[1->1](0)`. The same holds for several arguments, as in `f(x, y):sbf`,
+`f:bf<sbf>[2->1](x, y)` or `f:bf<sbf>[2->1] = g`, and both can stand together, as in
+`f:bf<sbf>[1->1](0):sbf`. When nothing says the algebra, as in `solve f(0) = 1`, the
+command is refused and says what to write.
 
 What `ex` or `all` binds is not solved for, a function as little as an element:
 

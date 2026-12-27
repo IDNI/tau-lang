@@ -296,6 +296,41 @@ typed_stream_applied_to_two_arguments_and_complemented
 	right T
 	> valid i1[0]:sbf(0,1)' = (i1[0]:sbf(0,1))'
 
+# The type behind the arguments is that of the value, as in f(0):sbf.
+typed_name_applied_with_the_type_of_its_value
+	right T
+	> valid (all a:sbf a:sbf(0):sbf = a(0)) && (all a:sbf a:sbf(0,1):sbf = a(0,1))
+
+typed_function_applied_with_the_type_of_its_value
+	right F
+	> sat ex f:bf<sbf>[2->1] all x (f:bf<sbf>[2->1](x,0):sbf = x && f(1,0) = 0)
+
+typed_function_over_bits_applied_with_the_type_of_its_value
+	right T
+	> valid all f:bf<bv[2]>[1->1] f:bf<bv[2]>[1->1](0):bv[2] = f(0)
+
+typed_stream_applied_with_the_type_of_its_value
+	right F
+	> sat G (o1[t]:sbf(0):sbf = {x2}:sbf && o1[t]:sbf(0,1):sbf = 0)
+
+typed_member_applied_with_the_type_of_its_value
+	right F
+	> sat type P = {a:sbf, b:sbf}. ex x:P (x.a:sbf(0):sbf = 1 && x.a:sbf(0) = 0)
+
+complement_behind_the_type_of_a_value
+	right T
+	> valid all a:sbf a:sbf(0):sbf' = a(0)'
+
+element_without_arguments_before_the_type_of_a_value
+	right refused
+	right text x:bv\[2\] is an element, applied to arguments
+	> valid all x:bv[2] x:bv[2](1):bv[2] = x
+
+type_of_a_value_that_contradicts_the_type_of_the_name
+	right refused
+	right text Incompatible type information in f
+	> sat ex f:bf<sbf>[1->1] f:bf<sbf>[1->1](0):bv[2] = 0
+
 typed_member_of_a_stream_applied_to_two_arguments
 	right F
 	> sat G (o1[t].a:sbf(0) = {x2}:sbf && o1[t].a:sbf(0,1) = 0)

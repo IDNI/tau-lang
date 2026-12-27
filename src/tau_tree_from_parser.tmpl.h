@@ -1389,8 +1389,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					const tref args = typed ? ch[1]
 						: get(ref_args, get(ref_arg, ch[2]));
 					// With one argument it is a product until linking says
-					// that the name takes arguments.
-					if (typed && get(args).children_size() == 1
+					// that the name takes arguments. No product has the type
+					// of its value behind it.
+					const tref value = typed && ch.size() > 2 ? ch[2] : nullptr;
+					if (typed && !value && get(args).children_size() == 1
 						&& !get(args)[0][0].child_is(bf_tuple))
 					{
 						x = get(node(bf_and, second_order::adjacent_product),
@@ -1407,7 +1409,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (get(parts[1]).is(tau_parser::member_path))
 						for (tref m : get(parts[1]).children())
 							name += "." + get(m).get_string();
-					trefs f{ get(ref, build_sym(name), args) };
+					trefs call{ build_sym(name), args };
+					if (value) call.push_back(value);
+					trefs f{ get(ref, call) };
 					if (typed) f.push_back(stream ? v
 						: get(variable, build_var_name(name), parts.back()));
 					x = get(bf_ref, f);

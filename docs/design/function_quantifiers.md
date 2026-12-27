@@ -348,8 +348,10 @@ its step before its type, so every application of it carries the type. One rule 
 grammar (`applied_name`) reads a name, a stream or a member of a tuple with its type
 before any number of arguments, and the name of a type ends where its letters end: a
 product without a separator could end it at any letter, and read `a:s & bf(0)`. Behind
-such a name a product needs its `&` or a space, except before the brace of a constant.
-With one argument the tree keeps the product, marked, since `x:bv[8](y)` is one. The
+a type that ends with its name a product needs its `&` or a space, except before the
+brace of a constant; behind a size, as in `f(x):bv[8](y)`, it needs none.
+With one argument the tree keeps the product, marked, since `x:bv[8](y)` is one; with
+the type of the value behind it, `a:sbf(0):sbf`, it is an application at once. The
 linker asks one place (`takes_arguments`) whether the name takes arguments, for `a(0)`,
 `a:sbf(0)`, `(a:sbf)(0)` and `a:sbf(0, 1)` alike. A parameter is an element, so
 applying it determines its algebra when the head leaves it out. The first argument of
