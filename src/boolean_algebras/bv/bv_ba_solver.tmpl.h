@@ -1257,76 +1257,34 @@ inline cvc5::Term bv_share_named_values(const cvc5::Term& question) {
 	return done.at(question);
 }
 
-/// The longest turn cvc5 gets on a closed question as it stands, and the longest
-/// with the hint, before it gets one on the negation (bv_check_sat_or_negation).
-inline constexpr std::chrono::seconds bv_question_turn{ 1 };
-/// The longest turn cvc5 gets on that negation.
-inline constexpr std::chrono::seconds bv_negation_turn{ 10 };
-/// Under a deadline no turn is longer than the time left divided by this.
-inline constexpr int bv_turn_share = 4;
-
-/**
- * @brief The verdict of the closed, quantified @p question by a turn of cvc5
- * on it and, when that turn is cut off, one on it with the values it names as a
- * hint (bv_share_named_values) and then one on its negation.
- *
- * cvc5 shows a quantified formula unsatisfiable by finitely many instances. To
- * show one satisfiable it has to know that no instance is left to try, and its
- * search may never end there. A closed formula is true or false, so it or its
- * negation is unsatisfiable: `ex x all y ...` that cvc5 does not decide in
- * minutes it may decide in milliseconds as `all x ex y ...`.
- * @param question A translated, Boolean cvc5 term without a free constant.
- * @param alternating Whether its quantifiers alternate (the alternation gate
- * of `config_cvc5_solver`). The negation is asked behind the gate in any case:
- * under a negation `ex` is `all`, which `has_alternating_quantifiers` does not
- * count.
- * @param holding Makes a new solver that holds the given term, behind the gate
- * or not.
- * @param deadline When the question's own time is up; a limit of the command
- * bounds every turn too (bv_check_sat).
- * @return What cvc5 says of @p question in its own turn, its unknown included;
- * else the verdict with the hint, or that of the negation; nullopt when no turn
- * gave one, and the question is then still to be asked without a turn. No
- * budget is noted: a turn is no limit of the user's.
- */
+// A resource-limited quantified search can say SAT without a model.
+// Trust only a refutation, in either polarity of a closed question. The
+// caller supplies the same user deadline for every attempt. A null result
+// of ask means that deadline or a failure stopped the entire question.
+// If the turns alone ran out, return no verdict and leave the unrestricted
+// decision available.
 inline std::optional<bv_sat_status> bv_check_sat_or_negation(
-	const cvc5::Term& question, bool alternating,
-	const std::function<std::unique_ptr<cvc5_solver>(const cvc5::Term&,
-		bool)>& holding,
-	std::chrono::steady_clock::time_point deadline,
-	diag::report& failure = pending_report())
+	const cvc5::Term& question, bool alternating, const auto& ask,
+	bool quick = false, bool both_signs = true)
 {
-	using clock = std::chrono::steady_clock;
-	// nullopt when the turn was cut off
-	auto turn = [&](const cvc5::Term& asked, bool gate,
-		clock::duration longest) -> std::optional<bv_sat_status>
-	{
-		const auto end = bv_check_deadline(deadline);
-		const auto now = clock::now();
-		if (end != clock::time_point::max())
-			longest = std::min(longest, (end - now) / bv_turn_share);
-		time_budget_handled scope;
-		bool cut = false;
-		const auto status = bv_check_sat(*holding(asked, gate),
-			now + longest, cut, false,
-			[&] { return holding(asked, gate); }, failure);
-		// the report of a child killed at the end of its turn
-		(void) take_time_budget_report();
-		return cut ? std::nullopt : std::optional(status);
-	};
-	if (const auto own = turn(question, alternating, bv_question_turn))
-		return own;
-	if (const auto hinted = turn(bv_share_named_values(question), alternating,
-			bv_question_turn); hinted && (*hinted != bv_sat_status::unknown
-				|| failure.has_error()))
-		return hinted;
-	const auto other = turn(make_term_not(question), true, bv_negation_turn);
-	if (failure.has_error()) return bv_sat_status::unknown;
-	if (!other || *other == bv_sat_status::unknown) return std::nullopt;
-	const bool holds = *other == bv_sat_status::unsat;
-	LOG_DEBUG << "Verdict of cvc5 on the negation of the question: "
-		<< (holds ? "unsat" : "sat");
-	return holds ? bv_sat_status::sat : bv_sat_status::unsat;
+	using enum bv_sat_status;
+	const size_t units = quick ? bv_quick_units : bv_question_units;
+	auto own = ask(question, alternating, units);
+	if (!own) return unknown;
+	if (*own == unsat) return unsat;
+	if (!both_signs) return std::nullopt;
+	if (!quick) {
+		auto hinted = ask(bv_share_named_values(question), alternating, units);
+		if (!hinted) return unknown;
+		if (*hinted == unsat) return unsat;
+	}
+	// A negation can introduce an alternation that the original gate
+	// did not count.
+	auto other = ask(make_term_not(question), true,
+		quick ? bv_quick_units : bv_negation_units);
+	if (!other) return unknown;
+	if (*other == unsat) return sat;
+	return std::nullopt;
 }
 
 // Count the circuit after translation, where the operations of a float are
@@ -1554,32 +1512,31 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// times larger on bv[64] stress. The engine construction cost per
 	// query is the price of the non-incremental option set, which is the
 	// larger win.
-	auto holding = [set, qf, quick](const cvc5::Term& term, bool gate) {
-		check_limits();
-		auto s = std::make_unique<cvc5_solver>();
-		if (qf) config_cvc5_solver_quantifier_free(*s);
-		else config_cvc5_solver(*s, true, gate, set);
-		if (quick) s->setOption("rlimit", std::to_string(bv_quick_units));
-		s->assertFormula(term);
-		return s;
+	auto ask = [&](const cvc5::Term& term, bool gate, size_t units)
+		-> std::optional<bv_sat_status>
+	{
+		auto holding = [&] {
+			check_limits();
+			auto s = std::make_unique<cvc5_solver>();
+			if (qf) config_cvc5_solver_quantifier_free(*s);
+			else config_cvc5_solver(*s, true, gate, set);
+			if (units) s->setOption("rlimit", std::to_string(units));
+			s->assertFormula(term);
+			return s;
+		};
+		const auto v = bv_check_sat(*holding(), deadline, ran_out, own_bound,
+			std::cref(holding), rep.report());
+		if (ran_out || rep.has_error()) return std::nullopt;
+		return v;
 	};
-	auto ask = [&](const cvc5::Term& term) {
-		auto again = [&] { return holding(term, alternating); };
-		return bv_check_sat(*again(), deadline, ran_out, own_bound,
-			std::cref(again), rep.report());
-	};
-	std::optional<bv_sat_status> in_turns;
 	if (qf) ++bv_quantifier_free_decisions;
-	else if (quick) {
-		// A bounded quantified search may say sat without a model.
-		// Only a refutation counts, in either polarity of a closed question.
-		if (small) {
-			if (ask(question) == bv_sat_status::unsat) return memo(bv_sat_status::unsat);
-			if (rep.has_error()) return rep;
-			if (!ran_out && both_signs && ask(question.notTerm()) == bv_sat_status::unsat)
-				return memo(bv_sat_status::sat);
-			if (rep.has_error()) return rep;
-		}
+	else if (small && (quick || (!linear && both_signs))) {
+		const auto in_turns = bv_check_sat_or_negation(question, alternating,
+			ask, quick, both_signs);
+		if (rep.has_error()) return rep;
+		if (in_turns) return memo(in_turns);
+	}
+	if (quick && !qf) {
 		// Circuit size limits the uncounted setup of cvc5. A table has
 		// its own bound. At widths where even a product fits, try the
 		// ordinary table once before eliminating, without growing it.
@@ -1587,10 +1544,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			if (auto v = bits(std::min(bits_width, cvc5_bitblast_product_width),
 				bv_bitblast_max_nodes, false)) return memo(v);
 		return memo(bv_sat_status::unknown);
-	} else if (!linear && both_signs)
-		in_turns = bv_check_sat_or_negation(question, alternating, holding,
-			deadline, rep.report());
-	const auto result = in_turns ? *in_turns : ask(question);
+	}
+	const auto result = ask(question, alternating, quick ? bv_quick_units : 0)
+		.value_or(bv_sat_status::unknown);
 	if (rep.has_error()) return rep;
 	LOG_DEBUG << "Verdict of cvc5" << (qf ? " on the quantifier-free matrix" : "")
 		<< ": " << (result == bv_sat_status::sat ? "sat"

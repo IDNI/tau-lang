@@ -818,6 +818,14 @@ The direct route normalizes the closed question here. A bounded data game
 uses the same fold with only its remaining quick questions. Distribution
 for a connected region with several owners is separate from independence.
 
+The bit-vector owner counts cvc5 work with `rlimit` on each fresh solver.
+For a closed quantified question the quick search gets 2¹⁶ units per
+sign. The full search tries the question and its instantiation hint for
+four such allowances each, then its negation for forty. Only UNSAT proves
+anything in a counted quantified search. On the negation it proves T.
+An exhausted allowance leaves the original unrestricted check available.
+All attempts share the user's deadline for that owner decision.
+
 Phase order is fixed as given. `NORMALIZE_OPERATORS` runs early in phase 1,
 so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
 (inv. 4), and every atom is spelled by `SIMPLIFY_ATOM` in that form.

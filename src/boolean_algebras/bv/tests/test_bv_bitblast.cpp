@@ -507,14 +507,19 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			for (const cvc5::Term& x : v) q = make_term_forall(x, q);
 			return q;
 		};
-		auto holding = [](const cvc5::Term& asked, bool gate) {
-			auto s = std::make_unique<cvc5_solver>();
-			config_cvc5_solver(*s, true, gate);
-			s->assertFormula(asked);
-			return s;
-		};
 		auto decide = [&](const cvc5::Term& q, clock::time_point deadline) {
-			return bv_check_sat_or_negation(q, true, holding, deadline);
+			auto ask = [&](const cvc5::Term& asked, bool gate, size_t units)
+				-> std::optional<bv_sat_status> {
+				cvc5_solver solver;
+				config_cvc5_solver(solver, true, gate);
+				solver.setOption("rlimit", std::to_string(units));
+				solver.assertFormula(asked);
+				bool cut = false;
+				auto v = bv_check_sat(solver, deadline, cut);
+				if (cut) return std::nullopt;
+				return v;
+			};
+			return bv_check_sat_or_negation(q, true, ask);
 		};
 		const auto never = clock::time_point::max();
 		using status = std::optional<bv_sat_status>;
@@ -528,12 +533,35 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			== status(bv_sat_status::unsat) );
 		CHECK( decide(question(true), never)
 			== status(bv_sat_status::sat) );
-		// a passed deadline leaves both turns no time, and the question to
-		// the caller; a turn cut off is no budget of the user's
-		CHECK( decide(make_term_not(question(false)),
-			clock::now() - std::chrono::seconds(1)) == status() );
 		CHECK( take_time_budget_exhausted().empty() );
+		// Only the user's deadline ends the question and records a cutoff.
+		CHECK( decide(make_term_not(question(false)),
+			clock::now() - std::chrono::seconds(1)) == status(bv_sat_status::unknown) );
+		CHECK( !take_time_budget_exhausted().empty() );
 		take_time_budget_report();
+	}
+
+	TEST_CASE("counted turns need a refutation even after a reported sat") {
+		const auto x = make_bitvector_var(bv_sort(4), "x");
+		const auto q = make_term_forall(x, make_term_less(x, x));
+		std::vector<size_t> work;
+		auto ask = [&](const cvc5::Term&, bool, size_t units) {
+			work.push_back(units);
+			return std::optional{ bv_sat_status::sat };
+		};
+		CHECK_FALSE(bv_check_sat_or_negation(q, false, ask).has_value());
+		CHECK((work == std::vector<size_t>{ bv_question_units,
+			bv_question_units, bv_negation_units }));
+		work.clear();
+		CHECK_FALSE(bv_check_sat_or_negation(q, false, ask, true).has_value());
+		CHECK((work == std::vector<size_t>{ bv_quick_units, bv_quick_units }));
+		work.clear();
+		auto cut = [&](const cvc5::Term&, bool, size_t units) {
+			work.push_back(units);
+			return std::optional<bv_sat_status>{};
+		};
+		CHECK(bv_check_sat_or_negation(q, false, cut) == bv_sat_status::unknown);
+		CHECK(work.size() == 1);
 	}
 
 	// No bound of tau's own ends that last attempt undecided: the product
