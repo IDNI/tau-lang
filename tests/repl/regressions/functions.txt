@@ -1702,3 +1702,17 @@ three_disjoint_values_not_0_have_two_bits_only
 two_values_not_0_inside_an_element_with_one_bit
 	right F
 	> valid all y:bv[2] (y = 0 || (ex f:bf<bv[2]>[1->1] (f(0) & f(1) = 0 && f(0) & y != 0 && f(1) & y != 0)))
+
+# The function 1 is 1 at every argument: `1(b1)` cannot be typed.
+function_equal_to_1_is_printed_as_it_can_be_typed
+	right text f:bf<sbf>\[1->1\]\(b1\) = 1\n
+	> f:bf<sbf>[1->1] = 1
+
+# f takes a function, here the constant 1, and gives one, which is taken at 0.
+function_of_a_function_in_a_definition_is_printed_as_it_can_be_typed
+	right text d\(f:bf<sbf>\[2->1\]\) := \(f\(1, 0\) = 0\)
+	> d(f:bf<bf<sbf>[1->1]>[1->1]) := (f(1))(0) = 0.
+
+function_of_a_function_in_a_definition_means_what_it_prints
+	right T
+	> d(f:bf<bf<sbf>[1->1]>[1->1]) := (f(1))(0) = 0. valid all g:bf<sbf>[2->1] (d(g) <-> g(1, 0) = 0)

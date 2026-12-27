@@ -815,6 +815,32 @@ tref with_written_sign_calls(tref n) {
 	return pre_order<node>(n).apply_unique(as_call);
 }
 
+// @p n with the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
+// is no text that can be typed. The tree keeps the argument, with its types and its
+// reads, until resolve_values.
+template <NodeType node>
+tref with_functions_0_and_1_as_values(tref n) {
+	using tau = tree<node>;
+	auto value = [](tref x) -> tref {
+		const auto& t = tau::get(x);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return nullptr;
+		const tref call = t[0].first();
+		if (!second_order::is_application<node>(call)
+			|| tau::get(call)[0].get_string() != second_order::apply_value)
+				return nullptr;
+		const auto& f = tau::get(second_order::call_arguments<node>(call)[0]);
+		return f.child_is(tau::bf_t) ? tau::_1(t.get_ba_type())
+			: f.child_is(tau::bf_f) ? tau::_0(t.get_ba_type()) : nullptr;
+	};
+	if (!tau::get(n).find_top([&value](tref x) { return value(x) != nullptr; })) return n;
+	use_hooks_guard<node> hooks_off(false);
+	auto put_in = [&value](tref x) {
+		const tref v = value(x);
+		return v ? v : x;
+	};
+	return pre_order<node>(n).apply_unique(put_in);
+}
+
 namespace print_syntax {
 
 // The walk opens each scope on entry and closes it on leave. write
@@ -2401,9 +2427,13 @@ struct printer : tau_parser_nonterminals {
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
 std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
-	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
-		return get(with_written_sign_calls<node>(pack_raise_readings<node>(
-			this->get()))).print(os, true);
+	if (!as_is) {
+		tref shown = with_functions_0_and_1_as_values<node>(this->get());
+		if (pretty_printer_read_back_types || pretty_printer_all_types)
+			shown = with_written_sign_calls<node>(
+				pack_raise_readings<node>(shown));
+		return get(shown).print(os, true);
+	}
 
 	print_syntax::printer<node> p(os, get());
 	auto enter = [&](tref r, tref parent) { return p.on_enter(r, parent); };
