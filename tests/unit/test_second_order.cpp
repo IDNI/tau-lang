@@ -640,6 +640,43 @@ TEST_SUITE("second order") {
 			CHECK_FALSE(x.gave_up);
 		}
 	}
+	TEST_CASE("the number of private places can reach a word and named rows still fit") {
+		// 2^r bits for the joint values, one further bit for two named rows.
+		// With r = 32 even the joint values alone need more than 33 places.
+		struct example { unsigned r, k, keep; bool named; };
+		const example cases[] = { { 5, 33, 32, false }, { 5, 34, 33, true },
+			{ 6, 65, 64, false }, { 6, 66, 65, true }, { 32, 33, 33, false } };
+		for (const auto& [r, k, keep, named] : cases) {
+			INFO("side places ", r, ", private places ", k);
+			mask_constants c(1);
+			ir g(c);
+			ops op(g);
+			const vid f = g.new_fn("f", k + r);
+			const tid z = g.var(g.new_var("z"));
+			vids X;
+			for (unsigned i = 0; i < k; ++i) X.push_back(g.new_var("x"));
+			auto at = [&](std::vector<tid> args) {
+				args.insert(args.end(), r, z);
+				return g.app(f, std::move(args)); };
+			const auto tuple = each(X, [&](vid v) { return g.var(v); });
+			fid phi = g.all(X, g.eq0(at(tuple)));
+			if (named) for (tid b : { g.zero(), g.one() })
+				phi = g.conj(phi, g.eq0(at(std::vector<tid>(k, b))));
+			const auto reduced = own_variables(g, op).run({ f }, phi);
+			REQUIRE(reduced.has_value() == (keep < k));
+			if (!reduced) continue;
+			std::vector<tid> args(k, g.zero());
+			std::set<tid> expected;
+			if (named) for (tid b : { g.zero(), g.one() }) {
+				args[0] = b; // codes 0 and 1, including zero high bits
+				expected.insert(at(args));
+			}
+			for (unsigned j = 0; j < keep; ++j) args[j] = g.var(X[j]);
+			expected.insert(at(args));
+			const auto calls = op.apps_of(*reduced, { f });
+			CHECK(std::set<tid>(calls.begin(), calls.end()) == expected);
+		}
+	}
 	TEST_CASE("sentences with known answers") {
 		// each one is a mistake some rule could make
 		struct known { const char* what; bool one, two; std::function<fid(ir&)> make; };

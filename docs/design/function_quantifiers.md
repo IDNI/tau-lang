@@ -177,11 +177,14 @@ argument tuples of the same function.
 **A function applied to variables of its own needs one argument.** In
 `all x1, x2 ex y1, y2 (f(x1,x2) ^ f(y1,y2)) = 1` nothing but the set of all values of f
 counts, and that lies between the meet and the join of its coefficients. A function of
-one argument has every such pair. With n functions on the same variables it is the
-joint values that count, and n arguments give them all; rows that are named, `f(0,1)`,
-take a few more (`so_own`). With r arguments more, whatever stands there, f counts as
-2^r functions, one for each combination of 0 and 1 in them. The rest of the arguments
-become 0, so none of them has to be opened. The rule comes before an `ex` in front is
+one argument has every such pair. The functions must be fixed before the tuples
+are quantified. The variables of a tuple occur only together at the chosen places.
+With r more arguments, f counts as 2^r functions, one for each combination of 0
+and 1 there. For n functions counted this way, reserve one block of 2^n rows for
+their joint values and enough further blocks for the named rows such as `f(0,1)`.
+`so_own` adds the bits for the block number to the n bits within a block. It
+never needs to represent 2^n in a machine word. Unneeded
+arguments become 0. The rule comes before an `ex` in front is
 taken away, since that `ex` can be the quantifier of such variables.
 
 **Values that follow from each other are not written out** (`so_closure`). In

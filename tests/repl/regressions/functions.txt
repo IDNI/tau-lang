@@ -1592,6 +1592,16 @@ function_of_its_own_value_reaches_its_complement_8
 	right T
 	> sat ex f:bf<sbf>[9->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,f(y1,y2,y3,y4,y5,y6,y7,y8,0)) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,f(x1,x2,x3,x4,x5,x6,x7,x8,0))) = 1
 
+# Projection on x1 works with y1 = x1' for every z, even when the five side slots cost 32 bits.
+own_five_repeated_slots_and_thirty_three_private_ones
+	right T
+	> sat ex f:bf<sbf>[38->1] all z,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33:sbf ex y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20,y21,y22,y23,y24,y25,y26,y27,y28,y29,y30,y31,y32,y33:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,z,z,z,z,z) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20,y21,y22,y23,y24,y25,y26,y27,y28,y29,y30,y31,y32,y33,z,z,z,z,z)) = 1
+
+# The selector chooses x1 = a or x2 = b, so two private bits suffice for all four pairs.
+own_thirty_two_side_slots_and_thirty_three_private_ones
+	right T
+	> sat ex f:bf<sbf>[65->1] all z,a,b:sbf ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,0,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z) = a && f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,1,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z) = b)
+
 # p is forced to 1. The least values of g are then 0 at 0 and p at 1.
 horn_solve_reads_the_parameter_in_the_witness
 	right ends
