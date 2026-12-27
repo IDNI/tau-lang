@@ -1293,60 +1293,11 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(result == "11 00 11 ");
 	}
 
-	// Both positional atoms sit inside an implication -- an implication of
-	// purely-positional atoms is a hoistable Boolean shape (max-position
-	// hoisting): the whole conjunct's k_max is max(1,3)=3, the input
-	// reference relativizes to a lookback (i[t-2]), and the two conjuncts
-	// (this branch and its complement) guard the same k_max step, so the
-	// strategy branches there on the input AP.
-	TEST_CASE("branching example: an implication of positional atoms hoists "
-	          "and branches at k_max on the input AP") {
-		tref fm = parse_wff_or_fail("((i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {1})) "
-		              "&& (!(i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {2}))");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		MESSAGE("branching example automaton state count: ", sol->aut.num_states);
-		// No X-placement, ever; the counter's own bits carry the schedule.
-		CHECK(sol->skeleton.find("X(p") == std::string::npos);
-		CHECK(sol->skeleton.find("o__ltl_ctr") != std::string::npos);
-
-		auto d = build_program_desc<node_t>(*sol, "branch");
-		REQUIRE(d.has_value());
-		CHECK(d->needs_tau_link);
-		CHECK(d->highest_initial_pos == 3);
-
-		// Exactly one state branches (more than one outgoing edge): the
-		// k_max step, decided by the input AP -- everywhere else the
-		// counter's own deterministic recurrence is the only transition.
-		size_t branch_state = 0, branch_count = 0;
-		for (size_t s = 0; s < d->num_states; ++s)
-			if (d->edges[s].size() > 1) { ++branch_count; branch_state = s; }
-		REQUIRE(branch_count == 1);
-		REQUIRE(d->edges[branch_state].size() == 2);
-
-		// Both branch edges write "o", with distinct witnesses -- the
-		// per-branch values {1} and {2} the spec asked for.
-		std::vector<std::string> exprs;
-		for (auto& e : d->edges[branch_state]) {
-			REQUIRE(e.witness_ctors.size() == 1);
-			CHECK(e.witness_ctors[0].first == "o");
-			exprs.push_back(e.witness_ctors[0].second);
-		}
-		CHECK(exprs[0] != exprs[1]);
-		CHECK((has(exprs[0], "\"1\"") || has(exprs[1], "\"1\"")));
-		CHECK((has(exprs[0], "\"2\"") || has(exprs[1], "\"2\"")));
-	}
-
-	// Runs the branching spec through a real interpreter for both input
-	// values, then walks program_desc's strategy with the same matching
-	// logic the emitted step() uses, and confirms the edge reached at
-	// k_max carries the same witness constant the interpreter produced.
+	// A run writes the value that the branch of the input asks for. The compiled
+	// program is compared with it over codegen_specs/branch_on_a_number.tau and
+	// branch_on_another_number.tau (test_codegen_parity.cpp).
 #ifdef TAU_PACK_HAS_BA_BV
-	TEST_CASE("branching example: artifact program_desc matches the "
-	          "interpreter's per-branch output") {
+	TEST_CASE("branching example: a run writes the value of the branch") {
 		const char* spec_text =
 		    "((i[1]:bv[2] = {1}:bv[2]) -> (o[3]:bv[2] = {1}:bv[2])) && "
 		    "((i[1]:bv[2] != {1}:bv[2]) -> (o[3]:bv[2] = {2}:bv[2])).";
@@ -1373,63 +1324,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		std::string interp_2 = interpret_branch("2");  // i[1] != 1
 		MESSAGE("interpreter o[3] when i[1]=1: ", interp_1);
 		MESSAGE("interpreter o[3] when i[1]!=1: ", interp_2);
-		CHECK(interp_1 != interp_2);
-
-		tref fm = parse_wff_or_fail("((i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {1})) "
-		              "&& (!(i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {2}))");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "branch_match");
-		REQUIRE(d.has_value());
-		REQUIRE(d->inputs.size() == 1);
-
-		codegen::strategy strat;
-		strat.num_states = d->num_states;
-		strat.initial_state = d->initial_state;
-		strat.num_inputs = d->inputs.size();
-		strat.edges.resize(d->num_states);
-		for (size_t s = 0; s < d->num_states; ++s)
-			for (auto& e : d->edges[s])
-				strat.edges[s].push_back({e.guard, e.dst});
-
-		// The counter's own recurrence is input-independent everywhere
-		// except the branch state, so walking with a fixed input value the
-		// whole way reaches k_max deterministically either way.
-		auto witness_at_k3 = [&](bool i_is_one) -> const edge_desc* {
-			bool ap[1] = { i_is_one };
-			size_t state = strat.initial_state;
-			const edge_desc* last = nullptr;
-			for (int t = 0; t <= 3; ++t) {
-				auto* e = codegen::strategy_step(strat, state, ap);
-				REQUIRE(e != nullptr);
-				for (auto& de : d->edges[state])
-					if (de.dst == e->dst && de.guard == e->guard) { last = &de; break; }
-				state = e->dst;
-			}
-			return last;
-		};
-
-		const edge_desc* edge_1 = witness_at_k3(true);
-		const edge_desc* edge_2 = witness_at_k3(false);
-		REQUIRE(edge_1 != nullptr);
-		REQUIRE(edge_2 != nullptr);
-		REQUIRE(edge_1->witness_ctors.size() == 1);
-		REQUIRE(edge_2->witness_ctors.size() == 1);
-		CHECK(edge_1->witness_ctors[0].first == "o");
-		CHECK(edge_2->witness_ctors[0].first == "o");
-		// the witness spells the number without the braces of a run value
-		auto number = [](std::string v) {
-			std::erase_if(v, [](char c) {
-				return c == '{' || c == '}' || c == ' '; });
-			return v;
-		};
-		CHECK(has(edge_1->witness_ctors[0].second,
-			"\"" + number(interp_1) + "\""));
-		CHECK(has(edge_2->witness_ctors[0].second,
-			"\"" + number(interp_2) + "\""));
+		CHECK(has(interp_1, "1"));
+		CHECK(has(interp_2, "2"));
 	}
 #endif // TAU_PACK_HAS_BA_BV
 

@@ -646,13 +646,21 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 
 	TEST_CASE("an LTL run of a shape the skeleton has no proposition for") {
 		auto i = tau_api::get_interpreter(
-			"always (all x (sometimes i51[t] = x)).");
+			"always (all x (sometimes o51[t] = x)).");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(),
 			code::unsupported_operation));
 		// the skeleton's refusal itself, not another unsupported operation
 		CHECK(nodes_named(i.report(),
 			tau_lang::messages::quantifier_around_time) == 1);
+	}
+
+	// An input can keep one value for ever, so it never takes another one.
+	TEST_CASE("an LTL run that needs every value of an input is refuted") {
+		auto i = tau_api::get_interpreter(
+			"always (all x (sometimes i51[t] = x)).");
+		CHECK(!i.has_value());
+		CHECK(report_has_code(i.report(), code::unsat));
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV

@@ -899,7 +899,8 @@ if (TAU_BUILD_UNIT_TESTS)
 			AND NOT CMAKE_CROSSCOMPILING)
 		foreach(_tau_fixture accumulator_own_past ltl_lookback_depth2
 				ltl_multiio_dual_mirror mixed_input_output_qlt
-				warm_up_tautology tuple_streams)
+				warm_up_tautology tuple_streams branch_on_a_number
+				branch_on_another_number)
 			_tau_add_codegen_run_parity(${_tau_fixture}
 				"compile+run vs interpreter over the codegen_specs corpus"
 				${_tau_fixture})
