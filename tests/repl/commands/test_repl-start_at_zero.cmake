@@ -816,7 +816,7 @@ add_repl_test(start_at_zero-deep_lookback_that_cannot_be_met
 	"%1: F[\r\n]" FAIL_REGEX "not supported|%1: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(start_at_zero-deep_lookback_without_a_sample_is_refused
 	"run 1 steps always o1[t]:bv[1] = o1[t-17000]:bv[1]"
-	"the read o1\\[t-17000\\][^ ]* at step 0 is a read before step 0"
+	"the reads o1\\[t-17000\\][^ ]* at steps 0 to 16999 are reads before step 0"
 	TIMEOUT 60 REQUIRES bv)
 add_repl_test(start_at_zero-deep_lookback_ends_at_the_time_limit
 	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"

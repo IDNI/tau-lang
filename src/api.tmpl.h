@@ -7,6 +7,7 @@
 #include <cctype>
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 
 #include "api.h"
@@ -3663,20 +3664,36 @@ struct open_read_bounds {
 				matters_here = !unchanged;
 			}
 		}
-		std::vector<std::string> names;
+		// A read far back is before step 0 at thousands of steps. Three
+		// and more in a row are named by the first and the last.
+		std::map<std::string, std::set<long long>> steps;
 		long long deepest = 0;
 		for (const auto& m : reads) if (matters.at(m.read)) {
-			names.push_back(m.read + " at step " + std::to_string(m.step));
+			steps[m.read].insert(m.step);
 			deepest = std::max(deepest, m.lookback);
+		}
+		const bool one = steps.size() == 1 && steps.begin()->second.size() == 1;
+		std::vector<std::string> names;
+		for (const auto& m : reads) {
+			auto& at = steps[m.read];
+			while (!at.empty()) {
+				const long long first = *at.begin();
+				long long next = first;
+				while (at.erase(next)) ++next;
+				if (next - first > 2) names.push_back(m.read + " at steps "
+					+ std::to_string(first) + " to " + std::to_string(next - 1));
+				else for (long long s = first; s < next; ++s)
+					names.push_back(m.read + " at step " + std::to_string(s));
+			}
 		}
 		std::string text;
 		for (size_t i = 0; i < names.size(); ++i)
 			text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
-		return r.with_error(code::unsupported_operation, (names.size() == 1
+		return r.with_error(code::unsupported_operation, (one
 			? "the read " + text + " is a read before step 0"
 			: "the reads " + text + " are reads before step 0")
 			+ ", and the formula can depend on "
-			+ (names.size() == 1 ? "it" : "them") + " there: every "
+			+ (one ? "it" : "them") + " there: every "
 			"statement starts at step 0, and a stream has no value "
 			"before it. " + cover_read_advice<node>(written, deepest));
 	}
