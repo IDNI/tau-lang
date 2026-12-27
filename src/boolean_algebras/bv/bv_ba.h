@@ -208,7 +208,8 @@ inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
  * two unbounded strategies agree on unsat). Callers treat a definite answer
  * as truth, so a bounded run here would silently corrupt results. The counted
  * turns (bv_check_sat_or_negation) have such a limit and read a `sat` as no
- * answer when the limit was reached (bv_verdict_of).
+ * answer when the limit was reached (bv_verdict_of). Under `nested_qe` there are no
+ * such turns: the units do not tell there whether a search was cut short.
  *
  * @param solver Reference to a cvc5::Solver instance to be configured.
  * @param decision_only The caller will only read the checkSat verdict --

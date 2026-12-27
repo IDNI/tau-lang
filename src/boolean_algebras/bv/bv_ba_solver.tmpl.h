@@ -848,12 +848,15 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
 
 /// What the result @p r of @p solver's checkSat says. A search that its allowance
 /// (`rlimit`) cut short can report a plain `sat` of a question that has no model:
-/// unknown. One that ended before is the search without an allowance.
+/// unknown. One that ended before is the search without an allowance. Nested
+/// elimination can lose a part of its search while units are left, and then either
+/// answer can be wrong: with an allowance it says nothing.
 inline bv_sat_status bv_verdict_of(const cvc5::Solver& solver, const cvc5::Result& r) {
 	const auto v = bv_status_of(r);
-	if (v != bv_sat_status::sat) return v;
 	const auto units = std::stoull(solver.getOption("rlimit"));
-	return units && static_cast<uint64_t>(solver.getStatistics()
+	if (!units) return v;
+	if (solver.getOption("cegqi-nested-qe") == "true") return bv_sat_status::unknown;
+	return v == bv_sat_status::sat && static_cast<uint64_t>(solver.getStatistics()
 			.get("resource::resourceUnitsUsed").getInt()) >= units
 		? bv_sat_status::unknown : v;
 }
@@ -1478,7 +1481,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		return v;
 	};
 	if (qf) ++bv_quantifier_free_decisions;
-	else if (small && (quick || (!linear && both_signs))) {
+	else if (small && set != cvc5_option_set::nested_qe && (quick || both_signs)) {
 		const auto in_turns = bv_check_sat_or_negation(question, alternating,
 			ask, quick, both_signs);
 		if (rep.has_error()) return rep;

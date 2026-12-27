@@ -611,6 +611,28 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			s.assertFormula(closed);
 			CHECK(bv_verdict_of(s, s.checkSat()) != bv_sat_status::sat);
 		}
+		// ex v0 all v1 ex v2 all v3 (v1 | (v3 ^ v2) = (v3 + v2) ^ (v2 & 2)):
+		// false, since at v1 = 1 the lowest bit on the left is 1, and the one on
+		// the right changes with v3.
+		// Under nested elimination cvc5 says sat at some allowances near 600
+		// and has used less than 100 units then.
+		const auto two = bv_sort(2);
+		v.clear();
+		for (int i = 0; i < 4; ++i)
+			v.push_back(make_bitvector_var(two, "u" + std::to_string(i)));
+		const auto nested = make_term_exists(v[0], make_term_forall(v[1],
+			make_term_exists(v[2], make_term_forall(v[3], make_term_equal(
+				make_bitvector_or(v[1], make_bitvector_xor(v[3], v[2])),
+				make_bitvector_xor(make_bitvector_add(v[3], v[2]),
+					make_bitvector_and(v[2], cvc5_term_manager.mkBitVector(2, 2))))))));
+		for (size_t units = 0; units <= 1024; units += 4) {
+			cvc5_solver s;
+			config_cvc5_solver(s, true, true, cvc5_option_set::nested_qe);
+			s.setOption("rlimit", std::to_string(units));
+			s.assertFormula(nested);
+			CHECK(bv_verdict_of(s, s.checkSat())
+				== (units ? bv_sat_status::unknown : bv_sat_status::unsat));
+		}
 	}
 
 	// No bound of tau's own ends that last attempt undecided: the product
