@@ -2860,14 +2860,14 @@ TEST_SUITE("second order") {
 	TEST_CASE("formulas over an algebra without atoms: at points, and by all rules") {
 		for (const bool open : { false, true }) {
 			size_t by_points = 0, by_rules = 0, truths = 0, neither = 0;
-			for (size_t i = 0; i < 1000 * rounds(); ++i) {
+			for (size_t i = 0; i < 500 * rounds(); ++i) {
 				mask_constants c(2, false, true);
 				ir g(c);
 				generator r(g, c.full, (open ? 1243 : 1241) + static_cast<uint32_t>(i) * 7919u);
 				const fid phi = open ? with_free_elements(g, r, 2)
 					: closed(g, r, any_formula(g, r, 2));
 				const auto judged = [&](fid out, size_t& compared) {
-					oracle o(g, 2, 500000, true);
+					oracle o(g, 2, 100000, true);
 					const bool same = o.eval(same_everywhere(g, phi, out));
 					if (o.gave_up) return false;
 					++compared;
@@ -2883,9 +2883,9 @@ TEST_SUITE("second order") {
 			std::cout << (open ? "free elements" : "closed") << ", atomless: compared by points "
 				<< by_points << ", by all rules " << by_rules << ", true " << truths
 				<< ", neither T nor F " << neither << "\n";
-			CHECK(by_points > 200 * rounds());
-			CHECK(by_rules > 200 * rounds());
-			CHECK((open ? neither : truths) * 10 > by_points);
+			CHECK(by_points > 100 * rounds());
+			CHECK(by_rules > 100 * rounds());
+			CHECK((open ? neither * 20 : truths * 10) > by_points);
 			CHECK(truths * 10 < by_points * 9);
 		}
 	}

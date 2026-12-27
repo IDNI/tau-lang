@@ -351,6 +351,7 @@ TEST_CASE("agrees with brute force over B = 2^3") {
 TEST_CASE("sentences at points, over two atoms and over an algebra without any") {
 	const std::vector<std::pair<unsigned, bool>> algebras{ { 2, false }, { 1, true }, { 2, true } };
 	for (const auto& [W, no_atoms] : algebras) {
+		const std::string over = "W = " + std::to_string(W) + (no_atoms ? ", no atoms: " : ": ");
 		size_t compared = 0, truths = 0;
 		for (uint32_t i = 0; i < 400; ++i) {
 			so::test::mask_constants C(W, false, no_atoms);
@@ -368,11 +369,9 @@ TEST_CASE("sentences at points, over two atoms and over an algebra without any")
 			if (!got || O.gave_up) continue;
 			++compared;
 			truths += truth;
-			CHECK_MESSAGE(*got == (truth ? I.T() : I.F()), "W = ", W,
-				no_atoms ? ", no atoms: " : ": ", I.str(phi));
+			CHECK_MESSAGE(*got == (truth ? I.T() : I.F()), over, I.str(phi));
 		}
-		MESSAGE("at points, W = " << W << (no_atoms ? ", no atoms: " : ": ")
-			<< compared << " sentences (" << truths << " true)");
+		MESSAGE("at points, " << over << compared << " sentences (" << truths << " true)");
 		CHECK(compared > 200);
 		CHECK(truths * 10 > compared);
 		CHECK(truths * 10 < compared * 9);
