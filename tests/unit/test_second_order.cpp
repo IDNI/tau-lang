@@ -557,6 +557,89 @@ TEST_SUITE("second order") {
 		CHECK(t.truths > 0);
 		CHECK(t.falses > 0);
 	}
+	TEST_CASE("functions with more arguments beside variables of their own") {
+		struct known { const char* what; bool truth, less; std::function<fid(ir&)> make; };
+		// f applied to n variables of their own, and to what stands behind them
+		auto tuple = [](ir& g, size_t n) {
+			std::vector<vid> X;
+			for (size_t i = 0; i < n; ++i) X.push_back(g.new_var("x"));
+			return X; };
+		auto at = [](ir& g, vid f, const std::vector<vid>& X, tid s, bool front = false) {
+			std::vector<tid> to = each(X, [&](vid v) { return g.var(v); });
+			to.insert(front ? to.begin() : to.end(), s);
+			return g.app(f, to); };
+		const std::vector<known> all{
+		{ "all z, X ex Y f(X,z) ^ f(Y,z) = 1: f = x1", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), z = g.new_var("z");
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f }, g.all({ z }, g.all(X, g.ex(Y, g.eq0(g.neg(
+					g.xr(at(g, f, X, g.var(z)), at(g, f, Y, g.var(z))))))))); } },
+		{ "all z, X ex Y f(X,z) & f(Y,z)' != 0: the meet is a value for each z", false, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), z = g.new_var("z");
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f }, g.all({ z }, g.all(X, g.ex(Y, g.ne0(
+					g.conj(at(g, f, X, g.var(z)), g.neg(at(g, f, Y, g.var(z))))))))); } },
+		{ "all X ex Y f(X,f(Y,0)) ^ f(Y,f(X,0)) = 1: f = x1 & s'", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5);
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f }, g.all(X, g.ex(Y, g.eq0(g.neg(g.xr(
+					at(g, f, X, at(g, f, Y, g.zero())),
+					at(g, f, Y, at(g, f, X, g.zero())))))))); } },
+		{ "all X, Y f(X,f(Y,0)) ^ f(Y,f(X,0)) = 1: X can be Y", false, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5);
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f }, g.all(X, g.all(Y, g.eq0(g.neg(g.xr(
+					at(g, f, X, at(g, f, Y, g.zero())),
+					at(g, f, Y, at(g, f, X, g.zero())))))))); } },
+		{ "all z, X, Y f(X,z) ^ f(Y,z) = 1: X can be Y", false, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), z = g.new_var("z");
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				std::vector<vid> one{ z };
+				one.insert(one.end(), X.begin(), X.end());
+				one.insert(one.end(), Y.begin(), Y.end());
+				return g.ex({ f }, g.all(one, g.eq0(g.neg(g.xr(
+					at(g, f, X, g.var(z)), at(g, f, Y, g.var(z))))))); } },
+		{ "f(X,1) and h(1,X) at other places reach their complements together", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), h = g.new_fn("h", 5);
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f, h }, g.all(X, g.ex(Y, g.eq0(g.neg(g.conj(
+					g.xr(at(g, f, X, g.one()), at(g, f, Y, g.one())),
+					g.xr(at(g, h, X, g.one(), true), at(g, h, Y, g.one(), true)))))))); } },
+		{ "all X ex Y f(X,x1) ^ f(Y,x1) = 1: x1 stands beside X too", true, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 4);
+				const auto X = tuple(g, 3), Y = tuple(g, 3);
+				return g.ex({ f }, g.all(X, g.ex(Y, g.eq0(g.neg(g.xr(
+					at(g, f, X, g.var(X[0])), at(g, f, Y, g.var(X[0])))))))); } },
+		{ "all X ex Y f(X,x1 & z) ^ f(Y,z) = 1: x1 stands inside a term beside X", true, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), z = g.new_var("z");
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.all({ z }, g.ex({ f }, g.all(X, g.ex(Y, g.eq0(g.neg(g.xr(
+					at(g, f, X, g.conj(g.var(X[0]), g.var(z))),
+					at(g, f, Y, g.var(z))))))))); } },
+		{ "all X ex Y f(X,h(x1)) ^ f(Y,0) = 1: x1 stands in another function", true, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 5), h = g.new_fn("h", 1);
+				const auto X = tuple(g, 4), Y = tuple(g, 4);
+				return g.ex({ f, h }, g.all(X, g.ex(Y, g.eq0(g.neg(g.xr(
+					at(g, f, X, g.app(h, { g.var(X[0]) })),
+					at(g, f, Y, g.zero()))))))); } } };
+		for (const known& k : all) for (unsigned w : { 1u, 2u }) {
+			INFO(k.what, ", W=", w);
+			mask_constants c(w);
+			ir g(c);
+			const fid phi = k.make(g);
+			elimination_options o = only(false, false, false, false, false, false);
+			o.own = true;
+			eliminator alone(g, o);
+			alone.eliminate_all(phi);
+			CHECK((alone.st.own > 0) == k.less);
+			if (!k.less) continue; // many arguments for the other rules
+			const fid r = eliminator(g).eliminate_all(phi);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK(x.eval(r) == k.truth);
+			CHECK_FALSE(x.gave_up);
+		}
+	}
 	TEST_CASE("sentences with known answers") {
 		// each one is a mistake some rule could make
 		struct known { const char* what; bool one, two; std::function<fid(ir&)> make; };

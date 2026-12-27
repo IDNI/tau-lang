@@ -33,6 +33,7 @@ the work is to do better than writing out 2^k elements.
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_closure` | equations whose values follow from each other, `f(x) <= f(step(x))`: no variable opened, no coefficient written |
+| `so_own` | functions applied to variables of their own: few arguments are enough |
 | `so_inner` | functions of functions over an atomless algebra: the arguments that all have alike are left out |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
@@ -178,9 +179,10 @@ argument tuples of the same function.
 counts, and that lies between the meet and the join of its coefficients. A function of
 one argument has every such pair. With n functions on the same variables it is the
 joint values that count, and n arguments give them all; rows that are named, `f(0,1)`,
-take a few more (`own_variables`). The rest of the arguments become 0, so none of them
-has to be opened. The rule comes before an `ex` in front is taken away, since that
-`ex` can be the quantifier of such variables.
+take a few more (`so_own`). With r arguments more, whatever stands there, f counts as
+2^r functions, one for each combination of 0 and 1 in them. The rest of the arguments
+become 0, so none of them has to be opened. The rule comes before an `ex` in front is
+taken away, since that `ex` can be the quantifier of such variables.
 
 **Values that follow from each other are not written out** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one

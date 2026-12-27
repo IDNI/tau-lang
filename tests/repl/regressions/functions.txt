@@ -1567,6 +1567,21 @@ two_functions_reach_their_complements_together_8
 	right F
 	> sat ex f:bf<sbf>[8->1] ex g:bf<sbf>[8->1] ((all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf ((f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8)) & (g(x1,x2,x3,x4,x5,x6,x7,x8) ^ g(y1,y2,y3,y4,y5,y6,y7,y8))) = 1) && (all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) & g(x1,x2,x3,x4,x5,x6,x7,x8)') = 0) && (ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8)' & g(x1,x2,x3,x4,x5,x6,x7,x8)) = 1))
 
+# f = x1, whatever z is: the eight arguments beside z are variables of their own.
+function_reaches_its_complement_for_each_z_8
+	right T
+	> sat ex f:bf<sbf>[9->1] all z:sbf all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,z) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,z)) = 1
+
+# For each z the meet of the coefficients is a value of f(.., z).
+function_without_a_least_value_for_each_z_8
+	right F
+	> sat ex f:bf<sbf>[9->1] all z:sbf all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,z) & f(y1,y2,y3,y4,y5,y6,y7,y8,z)') != 0
+
+# f = x1 & s': with y1 = x1' the two values are x1 and x1'. A value of f stands in the last argument.
+function_of_its_own_value_reaches_its_complement_8
+	right T
+	> sat ex f:bf<sbf>[9->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,f(y1,y2,y3,y4,y5,y6,y7,y8,0)) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,f(x1,x2,x3,x4,x5,x6,x7,x8,0))) = 1
+
 # p is forced to 1. The least values of g are then 0 at 0 and p at 1.
 horn_solve_reads_the_parameter_in_the_witness
 	right ends

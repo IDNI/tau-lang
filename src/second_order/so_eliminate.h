@@ -18,9 +18,8 @@
  *
  *   Horn clauses  one tuple per function, at most one positive literal per
  *                 clause (or the dual): use the common corner and its neighbours.
- *   own variables n functions are applied to bitstrings and to tuples of variables
- *                 that stand nowhere else: as many arguments as tell those
- *                 bitstrings and 2^n more apart are enough.
+ *   own variables functions are applied to bitstrings and to tuples of variables
+ *                 that stand nowhere else: few arguments are enough (so_own.h).
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
  *   dropped       phi is all v psi, and v fills the same places of every
@@ -106,6 +105,7 @@
 #include "so_closure.h"
 #include "so_horn.h"
 #include "so_inner.h"
+#include "so_own.h"
 #include "so_rules.h"
 
 namespace idni::tau_lang::second_order {
@@ -218,7 +218,7 @@ struct eliminator {
 			{ "narrowing", &E::narrowing },
 			{ "parts", &E::parts },
 			// needs the quantifier of its variables, which may be an ex in front
-			{ "own variables", &E::gives<&E::own_variables, again>, &O::own },
+			{ "own variables", &E::gives<&E::own, again>, &O::own },
 			{ "ex in front", &E::below_ex },
 			{ "constant", &E::gives<&E::constant, again>, &O::constant },
 			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
@@ -511,84 +511,10 @@ private:
 
 	// --- own variables ---------------------------------------------------------------------
 
-	/// phi with 0 for the arguments that functions applied to variables of their own
-	/// do not need. Let f_1..f_n be applied to bitstrings, the set C, and to tuples X
-	/// bound by one quantifier, whose variables stand nowhere else. The values that
-	/// (f_1(X), .., f_n(X)) takes are given by the join, for each of the 2^n
-	/// combinations of 0 and 1, of the part of the algebra where some row of
-	/// coefficients is that combination. So phi depends on these joins and on the rows C
-	/// only, and functions of m arguments reach the same when 2^m >= |C| + 2^n.
-	std::optional<fid> own_variables(const vidset& F, fid phi) {
-		using row = std::vector<tid>;
-		auto bitstring = [&](const row& t) {
-			return std::ranges::all_of(t, [&](tid c) {
-				return c == g.zero() || c == g.one(); });
-		};
-		vidset fs;
-		for (vid f : F) if (g.vars[f].arity > 1) fs.insert(f);
-		const vidset bound = op.bound_in(phi);
-		for (tid a : op.apps_of(phi, fs))
-			if (!bitstring(g.t(a).ch) && !tuple_of(a, bound)) fs.erase(g.t(a).a);
-		if (fs.empty()) return std::nullopt;
-
-		binders_apart names(g, op);
-		phi = names.run(phi);
-		// a function that is bound once more inside is another one there
-		std::erase_if(fs, [&](vid f) { return names.shared.contains(f); });
-		std::map<vid, fid> binder;
-		std::map<row, vidset> tuples; // with the functions applied to each
-		vidset outside = names.shared;
-		g.visit(phi, [&](fid x) {
-			for (vid v : g.f(x).vars) binder[v] = x;
-			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
-				const tnode& n = g.t(t);
-				if (n.k == tk::var) outside.insert(n.a);
-				if (n.k != tk::app || !fs.contains(n.a) || bitstring(n.ch)) return true;
-				tuples[n.ch].insert(n.a);
-				return false;
-			});
-			return true;
-		});
-		auto own = [&](const row& t) {
-			return std::ranges::all_of(t, [&](tid c) {
-				const vid v = g.t(c).a;
-				return binder.contains(v) && binder[v] == binder[g.t(t[0]).a]
-					&& !g.is_fn(v) && !outside.contains(v)
-					&& !op.hidden_in_leaf(phi, { v })
-					&& std::ranges::count_if(tuples, [&](const auto& u) {
-						return std::ranges::find(u.first, c) != u.first.end(); }) == 1;
-			});
-		};
-		for (const auto& [t, heads] : tuples) {
-			// the functions that share tuples with these, and all their tuples
-			vidset with = heads;
-			for (size_t n = 0; n != with.size(); ) {
-				n = with.size();
-				for (const auto& [u, hs] : tuples)
-					if (op.meets(hs, with)) with.insert(hs.begin(), hs.end());
-			}
-			const size_t k = t.size(), n = with.size();
-			if (n >= std::min<size_t>(k, 63) || !std::ranges::all_of(tuples, [&](const auto& u) {
-				return !op.meets(u.second, with) || own(u.first); })) continue;
-			std::map<row, size_t> C;
-			for (tid a : op.apps_of(phi, with)) if (bitstring(g.t(a).ch))
-				C.try_emplace(g.t(a).ch, C.size());
-			const size_t m = std::bit_width(C.size() + (size_t(1) << n) - 1);
-			if (m >= k) continue;
-			++st.own;
-			return g.over_terms(phi, once<tid>([&](tid x, auto& self) -> tid {
-				const vid f = g.t(x).a;
-				if (g.t(x).k != tk::app || !with.contains(f)) return g.over(x, self);
-				row at = g.t(x).ch;
-				const auto c = C.find(at);
-				for (size_t i = 0; i < k; ++i)
-					if (i >= m) at[i] = g.zero();
-					else if (c != C.end())
-						at[i] = c->second >> i & 1 ? g.one() : g.zero();
-				return g.app(f, at);
-			}));
-		}
-		return std::nullopt;
+	std::optional<fid> own(const vidset& F, fid phi) {
+		const auto r = own_variables(g, op).run(F, phi);
+		st.own += r.has_value();
+		return r;
 	}
 
 	// --- dropped ---------------------------------------------------------------------------
