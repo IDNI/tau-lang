@@ -1425,6 +1425,81 @@ typed_t_of_a_quantifier_types_no_other_t
 	> p(x:sbf) := x = 0
 	> n (ex t:sbf t = 0) && G p(t)
 
+# The f of the quantifier is no call of the definition f, whatever its name is.
+bound_function_with_the_name_of_a_definition_takes_the_time
+	right T
+	> f(x:sbf):sbf := x'
+	> n ex f:sbf G f(t) = 0
+
+# g(t) is no value either, as t' is none.
+time_applied_by_a_bound_function_is_no_argument_of_a_definition
+	right refused
+	right text time t cannot be an argument of a definition
+	> p(x:sbf) := x = 0
+	> n ex g:sbf G p(g(t))
+
+time_is_no_argument_of_a_definition_that_applies_a_bound_function_to_it
+	right refused
+	right text time t cannot be an argument of a definition
+	> q(x:sbf) := ex f:sbf f(x) = 0
+	> n G q(t)
+
+time_is_no_argument_of_a_definition_beside_a_bound_function_of_its_name
+	right refused
+	right text time t cannot be an argument of a definition
+	> f(x:sbf):sbf := x'
+	> n (ex f:sbf G f(o1[t]:sbf) = 0) && G f(t) = 0
+
+time_is_no_argument_of_a_definition_inside_a_bound_function
+	right refused
+	right text time t cannot be an argument of a definition
+	> s(x:sbf):sbf := x'
+	> n ex f:sbf G f(s(t)) = 0
+
+# With an index it is the definition, also where a quantifier binds the name.
+time_is_no_argument_of_an_indexed_call_beside_a_bound_function_of_its_name
+	right refused
+	right text time t cannot be an argument of a definition
+	> f[0](x:sbf):sbf := x'
+	> f[n](x:sbf):sbf := f[n-1](x)
+	> n ex f:sbf G f[0](t) = 0
+
+time_is_no_argument_of_a_fixed_point
+	right refused
+	right text time t cannot be an argument of a definition
+	> f[0](x) := x = 0
+	> f[n](x) := f[n-1](x)
+	> n G f(t)
+
+time_is_the_argument_of_a_fixed_point_that_reads_with_it
+	right T
+	> f[0](k) := o1[k]:sbf = 0
+	> f[n](k) := f[n-1](k)
+	> valid (always f(t)) <-> (always o1[t]:sbf = 0)
+
+# The index k binds no call of the definition k.
+time_is_no_argument_of_a_recurrence_whose_index_has_the_name_of_a_function
+	right refused
+	right text time t cannot be an argument of a definition
+	> k(x:sbf):sbf := x'
+	> n f[0](x:sbf) := T. f[k](x:sbf) := k(x) = 0 && f[k-1](x). G f[1](t).
+
+# f(t) calls the definition without an index, and the recurrence stands beside it.
+time_is_the_argument_of_a_definition_beside_a_recurrence_of_its_name
+	right T
+	> f[0](x:sbf) := x = 0
+	> f[n](x:sbf) := f[n-1](x)
+	> f(k) := o1[k]:sbf = 0
+	> valid (always (f(t) && f[0](0))) <-> (always o1[t]:sbf = 0)
+
+# r has no definition, but s takes the time inside its argument.
+time_is_no_argument_behind_a_call_without_a_definition
+	right refused
+	right text time t cannot be an argument of a definition
+	> s(x:sbf):sbf := x'
+	> d(x:sbf) := r(s(x))
+	> n G (d(t) && s(t) = 0)
+
 type_of_a_stream_read_at_t_is_no_type_of_t
 	right refused
 	right text time t cannot be an argument of a definition

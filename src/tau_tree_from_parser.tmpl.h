@@ -848,7 +848,8 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 // the time itself and takes `t`. A free `t` that is written with a type anywhere in
 // @p root, one that a quantifier binds and a parameter `t` of a definition are
 // variables like any other. A definition whose body is not known here, one of the
-// text around a constant, is not judged.
+// text around a constant, is not judged. The functions of @p root are linked, so a
+// call of a name that is bound around it is an application and no ref.
 template <NodeType node>
 tref call_of_the_time(tref root) {
 	using tau = tree<node>;
@@ -872,7 +873,8 @@ tref call_of_the_time(tref root) {
 		return named_t(n) && tau::get(n).children_size() > 1;
 	};
 	// In a history entry the type is in the node. A reserved one can be the default,
-	// and one in the arguments of a function that of the call: nobody wrote them.
+	// and one in the arguments of a function that of the call: neither shows that
+	// it was written.
 	auto stored_t = [&named_t](tref n) {
 		const size_t type = tau::get(n).get_ba_type();
 		return named_t(n) && type && !is_reserved_ba_type<node>(type);
@@ -883,7 +885,10 @@ tref call_of_the_time(tref root) {
 	if (tau::get(root).find_top_until(written_t, no_value)
 		|| tau::get(root).find_top_until(stored_t, [&no_value](tref n) {
 			return no_value(n) || is<node, tau::bf_ref>(n); })) return nullptr;
-	const call_definitions<node> defs = definitions_read_by_calls<node>(root);
+	struct definition { rr_sig sig; tref head, body; };
+	std::vector<definition> defs;
+	for (const auto& [head, body] : definitions_read_by_calls<node>(root))
+		defs.push_back({ get_rr_sig<node>(head), head, body });
 	// The variable that the argument @p a is, or nullptr for a larger term.
 	auto variable_of = [](tref a) -> tref {
 		while (is<node, tau::bf>(a)) a = tau::get(a).first();
@@ -892,25 +897,33 @@ tref call_of_the_time(tref root) {
 	// Whether @p n has the variable @p name as a value. A call has it so if a
 	// definition it calls has the parameter in that place so.
 	std::set<std::pair<size_t, size_t>> asked; // definition and place
+	auto places = [](tref n, const std::string& name) {
+		return tau::get(n).select_top([&name](tref x) {
+			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
+				|| binds_name<node>(x, name); });
+	};
 	std::function<bool(tref, const std::string&)> has_value =
 		[&](tref n, const std::string& name) {
-		for (tref u : tau::get(n).select_top([&name](tref x) {
-			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
-				|| binds_name<node>(x, name); }))
-		{
+		for (tref u : places(n, name)) {
 			if (is_variable_named<node>(u, name)) return true;
 			if (!is<node, tau::ref>(u)) continue;
 			const trefs args = call_arguments<node>(u);
 			for (size_t i = 0; i < args.size(); ++i) {
-				if (!has_value(args[i], name)) continue;
+				bool given = false;
+				for (tref x : places(args[i], name)) {
+					if (is_variable_named<node>(x, name)) given = true;
+					// the call inside takes it, whatever stands around that
+					else if (has_value(x, name)) return true;
+				}
+				if (!given) continue;
+				const rr_sig sig = find_called(defs, get_rr_sig<node>(u));
 				for (size_t d = 0; d < defs.size(); ++d) {
-					if (get_rr_sig<node>(defs[d].first) != get_rr_sig<node>(u))
-						continue;
+					if (defs[d].sig != sig) continue;
 					if (!variable_of(args[i])) return true;
 					if (!asked.emplace(d, i).second) continue;
-					const tref x = variable_of(call_arguments<node>(defs[d].first)[i]);
+					const tref x = variable_of(call_arguments<node>(defs[d].head)[i]);
 					if (x && tau::get(x).child_is(tau::var_name) && has_value(
-						defs[d].second, tau::get(x)[0].get_string()))
+						defs[d].body, tau::get(x)[0].get_string()))
 							return true;
 				}
 			}
@@ -920,7 +933,7 @@ tref call_of_the_time(tref root) {
 	tref found = nullptr;
 	auto outside_binders = [&binds_t](tref n) { return !binds_t(n); };
 	auto called = [&](tref n) {
-		if (takes_time(n) && has_value(n, "t")) found = n;
+		if (is<node, tau::ref>(n) && has_value(n, "t")) found = n;
 		return n;
 	};
 	auto over_time = [&](tref n) {
@@ -1537,11 +1550,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		definitions_around = &own;
 		TAU_TRY(transformed,
 			with_operations<node>(transformed, shared, own, storing));
-		if (tref call = call_of_the_time<node>(transformed); call) {
-			r.error(code::type_error, time_as_argument,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-			return r;
-		}
 		if (options.as_written) {
 			const tref text = spread ? written : transformed;
 			*options.as_written = written_like_applications
@@ -1570,6 +1578,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		TAU_TRY(transformed,
 			second_order::link_functions<node>(transformed,
 				options.asks_functions, options.definition_heads));
+		if (tref call = call_of_the_time<node>(transformed); call) {
+			r.error(code::type_error, time_as_argument,
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+			return r;
+		}
 		if (written_like_applications)
 			transformed = second_order::plain_products<node>(transformed);
 
