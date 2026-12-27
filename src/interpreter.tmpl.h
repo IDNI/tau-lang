@@ -4488,8 +4488,8 @@ static tref bind_steps_from(tref fm, const int_t from);
 // all that is asked; the others are not asked at that step, and @p left_out holds
 // them. In a choice between statements each side is written out by itself. With
 // @p goals so is a goal: `F (o1[t] != o1[t-1])` from step 2 on, after
-// o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`. Where an always
-// statement nests a temporal operator, a first step counts at
+// o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`. Where a
+// conjunct nests a temporal operator, a first step counts at
 // later ones too, so each comparison is written out in its place: `O (i2[t-1] = 1)` as
 // `O ([t = 2] || i2[t-1] = 1 && [t >= 3])`. nullptr when nothing looks back, a goal does
 // without @p goals or nests a temporal operator, the value of an output is missing, or a
@@ -4613,18 +4613,17 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 			if (get_deepest_lookback<node>(st) == 0) return st;
 			if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
 		}
-		tref body = tau::trim2(st);
-		if (goal_body_nests_temporal<node>(body)) {
-			body = comparisons_written_out(body);
-			if (!body) return nullptr;
-			changed = true;
-			if (!whole) return tau::build_wff_always(body);
-			bodies[i] = { body };
-			return st;
-		}
+		const tref body = tau::trim2(st);
 		trefs out;
 		for (tref c : conjuncts_of(body)) {
 			const int_t k = get_deepest_lookback<node>(c);
+			if (k > 0 && goal_body_nests_temporal<node>(c)) {
+				c = comparisons_written_out(c);
+				if (!c) return nullptr;
+				changed = true;
+				out.push_back(c);
+				continue;
+			}
 			// one its time constraints leave out there says nothing then
 			bool says = false;
 			for (int_t u = from; !says && u < from + k; ++u)
