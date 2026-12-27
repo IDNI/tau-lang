@@ -66,9 +66,10 @@ specification_and_its_own_block
 	> realizable G (o1[t]:sbf = <:c>:sbf && { G (o1[t]:sbf = <:c>:sbf && <:c>:sbf != 0) }:tau != 0) && <:c>:sbf = 0
 
 # A run gives values to its own constants. One inside a value stays in the value: the value is a set
-# of pairs of a value of the constants inside it and a program, and it keeps its text (a derivation
-# from "sig per depth", not a sentence of his). The block puts an output in it, so that the value is
-# neither 0 nor 1: no program makes an input equal a constant at every step, and such a value is 0.
+# of pairs of a value of the constants inside it and a program, and it keeps its text, since a
+# constant inside braces is another symbol than one of the same name outside them. The block puts an
+# output in it, so that the value is neither 0 nor 1: no program makes an input equal a constant at
+# every step, and such a value is 0.
 input_cannot_be_made_equal_to_a_constant_at_every_step
 	right T
 	> valid { G (i1[t]:sbf = <:c>:sbf) }:tau = 0
