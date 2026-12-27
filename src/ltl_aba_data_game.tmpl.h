@@ -430,31 +430,38 @@ static tref separate_groups(tref f) {
 	return bind(bind, body);
 }
 
-// A region in a bounded pass spends one question per connected part.
-// In a full pass normalization owns the same fold and its fallbacks.
+// The truth of the closed question `q`, nullopt when undecided. With `owned`
+// the owner of the region's type is asked first, for each connected part
+// whole: a game asks hundreds of different questions, and eliminating in each
+// would ask the owner about every clause. In a bounded pass, with
+// `quick_left`, each part takes one of the questions left and little work.
+// Normalization holds the same fold and eliminates: it comes first for other
+// questions, and here for what the owner leaves open.
 template <NodeType node>
 static std::optional<bool> region_truth(tref q, report& rep,
-	size_t* quick_left = nullptr)
+	bool owned = false, size_t* quick_left = nullptr)
 {
 	using tau = tree<node>;
 	using namespace anti_prenexing;
 	if (!q || !get_free_vars<node>(q).empty()) return std::nullopt;
-	if (!quick_left) {
+	if (!owned) {
 		const auto v = normalized_truth<node>(q, rep);
 		if (v || rep.has_error() || !time_budget_exhausted().empty()) return v;
 	}
 	if (!one_closed_group<node>(q)) {
 		q = separate_groups<node>(to_nnf<node>(canonicalise_binder_ids<node>(q)));
 		if (!q) return std::nullopt;
-		if (!quick_left) return normalized_truth<node>(q, rep);
+		if (!owned) return normalized_truth<node>(q, rep);
 	}
-	if (!quick_left) return std::nullopt;
+	if (!owned) return std::nullopt;
+	report why;
 	const auto ask_part = [&](tref c) {
 		const auto tid = anti_prenex_detail::closed_owner<node>(c);
-		if (!tid || !*quick_left) return c;
-		--*quick_left;
-		auto v = pack_decide_closed<node>(tid, c, closed_decision::quick);
-		if (!v.has_value()) rep.append(std::move(v).report());
+		if (!tid || (quick_left && !*quick_left)) return c;
+		if (quick_left) --*quick_left;
+		auto v = pack_decide_closed<node>(tid, c, quick_left
+			? closed_decision::quick : closed_decision::plain);
+		if (!v.has_value()) why.append(std::move(v).report());
 		else if (v.value()) return *v.value() ? tau::_T() : tau::_F();
 		return c;
 	};
@@ -462,7 +469,12 @@ static std::optional<bool> region_truth(tref q, report& rep,
 		in_independent_parts<node>(canonicalise_binder_ids<node>(q)), ask_part);
 	if (tau::get(v).equals_T()) return true;
 	if (tau::get(v).equals_F()) return false;
-	return std::nullopt;
+	std::optional<bool> out;
+	if (!quick_left && time_budget_exhausted().empty())
+		out = normalized_truth<node>(q, rep);
+	// A failed owner matters only where normalization leaves the question open.
+	if (!out) rep.append(std::move(why));
+	return out;
 }
 
 // The comparisons `v[t] < v[t-1]` and `v[t] > v[t-1]` of the streams v of a
@@ -649,7 +661,7 @@ struct formula_regions {
 	}
 
 	std::optional<bool> decide(tref q) {
-		return region_truth<node>(q, rep,
+		return region_truth<node>(q, rep, closed_type.has_value(),
 			quick_left ? &*quick_left : nullptr);
 	}
 	// `op` on both texts of its regions, once where they are one.
@@ -7976,7 +7988,7 @@ protected:
 
 	std::optional<bool> decide(tref q) override {
 		poll_limits();
-		return region_truth<node>(q, rep);
+		return region_truth<node>(q, rep, true);
 	}
 
 	// A model of `q`, whose free variables are outputs, from the solver of
