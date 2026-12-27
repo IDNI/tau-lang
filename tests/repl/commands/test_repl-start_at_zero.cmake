@@ -416,7 +416,7 @@ add_repl_test(start_at_zero-called_body_covers_its_read
 	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
 add_repl_test(start_at_zero-called_body_uncovered_read
 	"p(x) := o1[t-1] = x. realizable G p(0)"
-	"o1\\[t-1\\] at step 0 is a read before step 0"
+	"o1\\[t-1\\]:tau at step 0 is a read before step 0"
 	FAIL_REGEX "${_zero_verdict}")
 # A function whose body reads back, through another definition.
 add_repl_test(start_at_zero-called_function_reads_back
@@ -621,7 +621,7 @@ add_repl_test(start_at_zero-call_argument_reads_back
 # it is typed in place of the call
 add_repl_test(start_at_zero-call_argument_uncovered_read
 	"p() := G o5[t-1] = 0. sat p()"
-	"the read o5\\[t-1\\] at step 0 is a read before step 0"
+	"the read o5\\[t-1\\]:tau at step 0 is a read before step 0"
 	FAIL_REGEX "${_zero_verdict}")
 # a body that reads t outside every temporal operator is too open where it is
 # called so, also beside a read back: it is not read at step 0 only

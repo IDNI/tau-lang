@@ -792,8 +792,8 @@
 + sat all a:sbf ((ex f:sbf f(0) = a) <-> a(0) = a(1))
 = T
 
-+ valid a:sbf(0) = a(0, {x2}:sbf)
-= T
++ valid all a:sbf a(0) = a(0, {x2}:sbf)
+~ a is applied to 2 and to 1 arguments
 
 > realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)
 = F
