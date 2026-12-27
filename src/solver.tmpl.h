@@ -3483,28 +3483,15 @@ static std::vector<trefs> independent_conjuncts(const trefs& conjs,
 {
 	using tau = tree<node>;
 	if (conjs.size() < 2) return {};
-	std::vector<size_t> parent(conjs.size());
-	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-	auto root = [&](size_t i) {
-		while (parent[i] != i) i = parent[i] = parent[parent[i]];
-		return i;
-	};
+	index_groups joined(conjs.size());
 	std::map<std::string, size_t> first_of;
 	std::map<size_t, size_t> sets;
 	for (size_t i = 0; i < conjs.size(); ++i) {
-		auto join = [&](auto& first, const auto& key) {
-			auto [it, fresh] = first.try_emplace(key, i);
-			if (fresh) return;
-			const size_t a = root(i), b = root(it->second);
-			// the smaller index stays the root: groups keep the order
-			// of their first conjunct
-			if (a < b) parent[b] = a; else parent[a] = b;
-		};
 		auto links_otherwise = [&](tref n) {
 			const auto& t = tau::get(n);
 			if (step && (t.is(tau::variable) || t.is_ba_constant())
 				&& pack_type_is_atomless<node>(t.get_ba_type()))
-				join(sets, t.get_ba_type());
+				joined.join_by(sets, t.get_ba_type(), i);
 			return (is_io_var<node>(n) && (!step || !is_io_initial<node>(n)))
 				|| is_temporal_quantifier<node>(n)
 				|| (t.is_ba_constant() && (is_spec_type<node>(t.get_ba_type())
@@ -3512,21 +3499,16 @@ static std::vector<trefs> independent_conjuncts(const trefs& conjs,
 		};
 		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
 		for (tref v : get_free_vars<node>(conjs[i]))
-			join(first_of, variable_key<node>(v));
+			joined.join_by(first_of, variable_key<node>(v), i);
 	}
-	std::vector<trefs> groups;
-	std::map<size_t, size_t> group_of;
-	for (size_t i = 0; i < conjs.size(); ++i) {
-		auto [it, fresh] = group_of.emplace(root(i), groups.size());
-		if (fresh) groups.emplace_back();
-		groups[it->second].push_back(conjs[i]);
-	}
+	std::vector<trefs> groups = joined.split(conjs);
 	if (groups.size() < 2) return {};
+	const std::vector<size_t> group_of = joined.numbers();
 	asked.resize(groups.size());
 	for (tref v : request) {
 		auto it = first_of.find(variable_key<node>(step ? tau::trim(v) : v));
 		if (it == first_of.end()) return {};
-		asked[group_of.at(root(it->second))].push_back(v);
+		asked[group_of[it->second]].push_back(v);
 	}
 	return groups;
 }

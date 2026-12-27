@@ -6,6 +6,8 @@
 #ifndef __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
 #define __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
 
+#include "union_find.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -575,18 +577,15 @@ bool time_constraints_stand_apart(tref fm) {
 		return tau::get(f).find_top(is_temporal_quantifier<node>)
 			!= nullptr;
 	};
-	// a statement, the group it belongs to, whether it is plain and
-	// whether it has a time constraint
-	struct statement { size_t group; bool plain, timed; };
+	// a statement, whether it is plain and whether it has a time constraint
+	struct statement { bool plain, timed; };
 	std::vector<statement> statements;
-	std::map<std::string, size_t> group_of_name;
-	auto find = [&](size_t g) {
-		while (statements[g].group != g) g = statements[g].group;
-		return g;
-	};
+	index_groups joined;
+	std::map<std::string, size_t> first_with;
 	auto add = [&](tref f, bool plain) {
 		const size_t id = statements.size();
-		statements.push_back({ id, plain, has_constraint(f) });
+		statements.push_back({ plain, has_constraint(f) });
+		joined.up.push_back(id);
 		std::set<std::string> names;
 		const auto& t = tau::get(f);
 		for (tref v : t.select_top(is_child<node, tau::io_var>))
@@ -596,10 +595,7 @@ bool time_constraints_stand_apart(tref fm) {
 				names.insert("v:" + tau::get(v).to_str());
 		for (tref u : t.select_all(is_uconst<node>))
 			names.insert("c:" + tau::get(u).to_str());
-		for (const std::string& n : names) {
-			auto [it, fresh] = group_of_name.emplace(n, id);
-			if (!fresh) statements[find(it->second)].group = find(id);
-		}
+		for (const std::string& n : names) joined.join_by(first_with, n, id);
 	};
 	for (tref c : get_cnf_wff_clauses<node>(fm)) {
 		const auto& t = tau::get(c);
@@ -612,8 +608,8 @@ bool time_constraints_stand_apart(tref fm) {
 	// a group with a time constraint and a statement that is not plain
 	std::set<size_t> timed, not_plain;
 	for (size_t i = 0; i < statements.size(); ++i) {
-		if (statements[i].timed) timed.insert(find(i));
-		if (!statements[i].plain) not_plain.insert(find(i));
+		if (statements[i].timed) timed.insert(joined.root(i));
+		if (!statements[i].plain) not_plain.insert(joined.root(i));
 	}
 	return std::ranges::none_of(timed, [&](size_t g) {
 		return not_plain.contains(g); });

@@ -45,11 +45,11 @@
 #include <algorithm>
 #include <functional>
 #include <map>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "tau_tree.h"
+#include "union_find.h"
 #include "second_order/so_link_operators.h"
 
 namespace idni::tau_lang {
@@ -124,12 +124,7 @@ trefs members_of(tref t, bool one) {
 /// in the order of @p ms. A member that reads no joining variable is a group.
 template <NodeType node>
 std::vector<trefs> joined_members(const trefs& ms, const joins_fn& joins) {
-	std::vector<size_t> up(ms.size());
-	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
-	auto root = [&up](size_t i) {
-		while (up[i] != i) i = up[i] = up[up[i]];
-		return i;
-	};
+	index_groups joined(ms.size());
 	std::map<std::pair<size_t, size_t>, size_t> first_of;
 	for (size_t i = 0; i < ms.size(); ++i) {
 		std::vector<joining> js;
@@ -139,24 +134,10 @@ std::vector<trefs> joined_members(const trefs& ms, const joins_fn& joins) {
 			level = std::max(level, js.back().level);
 		}
 		if (level == 0) continue;
-		for (const joining& j : js) if (j.level == level) {
-			const auto [it, fresh] = first_of.try_emplace(
-				{ j.level, j.group }, i);
-			if (fresh) continue;
-			// The earlier member is the root: it keeps the order.
-			const size_t a = root(it->second), b = root(i);
-			up[std::max(a, b)] = std::min(a, b);
-		}
+		for (const joining& j : js) if (j.level == level)
+			joined.join_by(first_of, std::pair{ j.level, j.group }, i);
 	}
-	std::vector<trefs> groups;
-	std::unordered_map<size_t, size_t> of_root;
-	for (size_t i = 0; i < ms.size(); ++i) {
-		const auto [it, fresh]
-			= of_root.try_emplace(root(i), groups.size());
-		if (fresh) groups.emplace_back();
-		groups[it->second].push_back(ms[i]);
-	}
-	return groups;
+	return joined.split(ms);
 }
 
 } // namespace independent_parts_detail

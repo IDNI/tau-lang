@@ -20,10 +20,10 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_OPS_H__
 
 #include <functional>
-#include <numeric>
 #include <span>
 
 #include "so_ir.h"
+#include "../union_find.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -362,20 +362,12 @@ struct ops {
 	/// The formulas @p ms in groups that share no variable of V. One without any is
 	/// a group of its own.
 	std::vector<std::vector<fid>> grouped(const std::vector<fid>& ms, const vidset& V) {
-		std::vector<size_t> root(ms.size());
-		std::iota(root.begin(), root.end(), size_t(0));
-		auto find = [&](size_t i) {
-			while (root[i] != i) i = root[i] = root[root[i]];
-			return i;
-		};
+		index_groups joined(ms.size());
 		std::map<vid, size_t> first;
 		for (size_t i = 0; i < ms.size(); ++i)
-			for (vid v : g.fv(ms[i])) if (V.contains(v)) {
-				const auto [it, fresh] = first.try_emplace(v, i);
-				if (!fresh) root[find(i)] = find(it->second);
-			}
+			for (vid v : g.fv(ms[i])) if (V.contains(v)) joined.join_by(first, v, i);
 		std::map<size_t, std::vector<fid>> by;
-		for (size_t i = 0; i < ms.size(); ++i) by[find(i)].push_back(ms[i]);
+		for (size_t i = 0; i < ms.size(); ++i) by[joined.root(i)].push_back(ms[i]);
 		std::vector<std::vector<fid>> out;
 		for (auto& [_, m] : by) out.push_back(std::move(m));
 		return out;

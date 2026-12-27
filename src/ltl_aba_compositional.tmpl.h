@@ -6,6 +6,8 @@
 #ifndef __IDNI__TAU__LTL_ABA_COMPOSITIONAL_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_COMPOSITIONAL_TMPL_H__
 
+#include "union_find.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -165,18 +167,10 @@ trefs ltl_output_groups(tref fm) {
 	}
 	// The pieces joined by a shared output or a shared constant; inputs join
 	// none.
-	std::vector<size_t> parent(pieces.size());
-	std::iota(parent.begin(), parent.end(), 0);
-	auto find = [&](size_t i) {
-		while (parent[i] != i) i = parent[i] = parent[parent[i]];
-		return i;
-	};
-	std::map<std::string, size_t> owner;
+	index_groups joined(pieces.size());
+	std::map<std::string, size_t> first_with;
 	for (size_t i = 0; i < pieces.size(); ++i) {
-		auto join = [&](auto&& key) {
-			auto [it, fresh] = owner.try_emplace(std::forward<decltype(key)>(key), i);
-			if (!fresh) parent[find(i)] = find(it->second);
-		};
+		auto join = [&](const std::string& key) { joined.join_by(first_with, key, i); };
 		for (tref v : io_vars(pieces[i].fm))
 			if (!tau::get(v).is_input_variable()) join(get_var_name<node>(v));
 		const auto rigid = rigid_names<node>(pieces[i].fm);
@@ -184,7 +178,7 @@ trefs ltl_output_groups(tref fm) {
 		for (const auto& name : *rigid) join(" " + name); // no stream has this key
 	}
 	std::map<size_t, std::vector<size_t>> groups;
-	for (size_t i = 0; i < pieces.size(); ++i) groups[find(i)].push_back(i);
+	for (size_t i = 0; i < pieces.size(); ++i) groups[joined.root(i)].push_back(i);
 	if (groups.size() < 2) return {};
 	use_hooks_guard<node> hooks_off(false);
 	trefs out;

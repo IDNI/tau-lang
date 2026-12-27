@@ -9,13 +9,13 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__STR__STR_SOLVER_TMPL_H__
 
 #include <algorithm>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "solver_types.h"
 #include "tau_diagnostics.h"
+#include "union_find.h"
 #include "boolean_algebras/str/str_ba_hooks_ext.tmpl.h"
 
 namespace idni::tau_lang {
@@ -98,17 +98,12 @@ result<std::optional<solution<node>>> str_solve(
 			.emplace_back(*x, *y);
 	}
 	const size_t n = terms.size();
-	std::vector<size_t> up(n);
-	std::iota(up.begin(), up.end(), size_t{0});
-	auto root = [&](size_t i) {
-		while (up[i] != i) i = up[i] = up[up[i]];
-		return i;
-	};
-	for (auto [a, b] : equal) up[root(a)] = root(b);
+	index_groups same(n);
+	for (auto [a, b] : equal) same.join(a, b);
 	std::vector<std::optional<std::string>> value(n);
 	std::vector<const std::string*> name(n, nullptr);
 	for (size_t i = 0; i < n; ++i) {
-		const size_t c = root(i);
+		const size_t c = same.root(i);
 		if (terms[i].literal) {
 			if (value[c] && value[c] != terms[i].literal)
 				return r.with_value(std::nullopt);
@@ -118,14 +113,14 @@ result<std::optional<solution<node>>> str_solve(
 	}
 	std::vector<std::vector<size_t>> apart(n);
 	for (auto [a, b] : unequal) {
-		a = root(a), b = root(b);
+		a = same.root(a), b = same.root(b);
 		if (a == b) return r.with_value(std::nullopt);
 		apart[a].push_back(b);
 		apart[b].push_back(a);
 	}
 	std::vector<size_t> open;
 	for (size_t i = 0; i < n; ++i)
-		if (root(i) == i && !value[i]) open.push_back(i);
+		if (same.root(i) == i && !value[i]) open.push_back(i);
 	std::ranges::sort(open, [&](size_t a, size_t b) {
 		return *name[a] < *name[b]; });
 	for (size_t c : open) {
@@ -136,7 +131,7 @@ result<std::optional<solution<node>>> str_solve(
 	solution<node> model;
 	for (size_t i = 0; i < n; ++i)
 		if (!terms[i].literal) model[terms[i].t] = str_constant<node>(
-			*value[root(i)], options.type_id);
+			*value[same.root(i)], options.type_id);
 	return r.with_value(std::move(model));
 }
 

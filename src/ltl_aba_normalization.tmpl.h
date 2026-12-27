@@ -5,6 +5,8 @@
 #ifndef __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
 
+#include "union_find.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -400,19 +402,12 @@ std::vector<size_t> independence_classes(const trefs& fs) {
 			cls[i] = find_ba_type<node>(fs[i]);
 		return cls;
 	}
-	std::vector<size_t> up(fs.size());
-	for (size_t i = 0; i < fs.size(); ++i) up[i] = i;
-	auto find = [&](size_t i) {
-		while (up[i] != i) i = up[i] = up[up[i]];
-		return i;
-	};
-	std::map<std::string, size_t> owner;
+	index_groups joined(fs.size());
+	std::map<std::string, size_t> first_with;
 	for (size_t i = 0; i < fs.size(); ++i)
-		for (const auto& n : formula_value_names<node>(fs[i])) {
-			auto [it, fresh] = owner.try_emplace(n, i);
-			if (!fresh) up[find(i)] = find(it->second);
-		}
-	for (size_t i = 0; i < fs.size(); ++i) cls[i] = find(i);
+		for (const auto& n : formula_value_names<node>(fs[i]))
+			joined.join_by(first_with, n, i);
+	for (size_t i = 0; i < fs.size(); ++i) cls[i] = joined.root(i);
 	return cls;
 }
 

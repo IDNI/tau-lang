@@ -21,6 +21,7 @@
 #include "ltl_aba_limits.h"
 #include "engine_streams.h"
 #include "reset_hooks.h"
+#include "union_find.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "extractors"
@@ -1523,39 +1524,15 @@ const trefs& get_free_vars(tref n) {
  */
 template <NodeType node>
 std::vector<trefs> group_by_shared_vars(const trefs& fms, const trefs& vars) {
-	const size_t n = fms.size();
-	// Union-find over formula indices, keyed through the variables.
-	std::vector<size_t> parent(n);
-	for (size_t i = 0; i < n; ++i) parent[i] = i;
-	auto find = [&](size_t i) {
-		while (parent[i] != i) i = parent[i] = parent[parent[i]];
-		return i;
-	};
-	auto unite = [&](size_t a, size_t b) {
-		a = find(a), b = find(b);
-		if (a != b) parent[std::max(a, b)] = std::min(a, b);
-	};
+	index_groups joined(fms.size());
 	// Membership by content, not a binary search: callers hand in e.g. a
 	// quantifier block in binder order, which is not sorted.
 	const subtree_unordered_set<node> links(vars.begin(), vars.end());
 	subtree_unordered_map<node, size_t> first_owner;
-	for (size_t i = 0; i < n; ++i)
-		for (tref v : get_free_vars<node>(fms[i])) {
-			if (!links.contains(v)) continue;
-			auto [it, fresh] = first_owner.emplace(v, i);
-			if (!fresh) unite(it->second, i);
-		}
-	std::vector<trefs> groups;
-	std::vector<size_t> group_of(n, std::numeric_limits<size_t>::max());
-	for (size_t i = 0; i < n; ++i) {
-		const size_t r = find(i);
-		if (group_of[r] == std::numeric_limits<size_t>::max()) {
-			group_of[r] = groups.size();
-			groups.emplace_back();
-		}
-		groups[group_of[r]].push_back(fms[i]);
-	}
-	return groups;
+	for (size_t i = 0; i < fms.size(); ++i)
+		for (tref v : get_free_vars<node>(fms[i]))
+			if (links.contains(v)) joined.join_by(first_owner, v, i);
+	return joined.split(fms);
 }
 
 /**

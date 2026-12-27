@@ -6,7 +6,8 @@
  *
  * Provides `union_find`, `union_find_by_less`, `scoped_less`, and
  * `scoped_union_find` — supporting equality propagation and scope-aware
- * disjoint-set operations used by the simplification passes.
+ * disjoint-set operations used by the simplification passes — and
+ * `index_groups` for the numbers 0 to n-1.
  */
 
 #ifndef __IDNI__TAU__UNION_FIND_H__
@@ -16,12 +17,56 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace idni::tau_lang {
 
+/// The numbers 0 to n-1 in groups, at first each one alone.
+struct index_groups {
+	std::vector<size_t> up;
+
+	explicit index_groups(size_t n = 0) : up(n) {
+		std::iota(up.begin(), up.end(), size_t{ 0 });
+	}
+	/// The number that stands for the group of @p i.
+	size_t root(size_t i) {
+		while (up[i] != i) i = up[i] = up[up[i]];
+		return i;
+	}
+	/// Joins the groups of @p i and @p j under the root of @p j.
+	void join(size_t i, size_t j) { up[root(i)] = root(j); }
+	/// Joins @p i with the first number that came with @p key, which the map
+	/// @p first remembers.
+	void join_by(auto& first, const auto& key, size_t i) {
+		const auto [it, fresh] = first.try_emplace(key, i);
+		if (!fresh) join(i, it->second);
+	}
+	/// The group of each number, the groups counted in the order of their first members.
+	std::vector<size_t> numbers() {
+		std::vector<size_t> out(up.size()), number(up.size(), up.size());
+		size_t count = 0;
+		for (size_t i = 0; i < up.size(); ++i) {
+			size_t& g = number[root(i)];
+			if (g == up.size()) g = count++;
+			out[i] = g;
+		}
+		return out;
+	}
+	/// @p members, one for each number, in these groups (numbers).
+	template <typename T>
+	std::vector<std::vector<T>> split(const std::vector<T>& members) {
+		std::vector<std::vector<T>> out;
+		const std::vector<size_t> of = numbers();
+		for (size_t i = 0; i < of.size(); ++i) {
+			if (of[i] == out.size()) out.emplace_back();
+			out[of[i]].push_back(members[i]);
+		}
+		return out;
+	}
+};
 
 /**
  * @brief Base disjoint-set: an element -> parent map with path

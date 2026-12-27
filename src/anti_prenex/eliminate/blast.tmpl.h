@@ -60,11 +60,11 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #include "blast.h"
+#include "union_find.h"
 
 #include <algorithm>
 #include <chrono>
 #include <map>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -518,17 +518,12 @@ sweep_bdd sweeper<node>::scheduled_product(const std::vector<sweep_bdd>& bs,
 		}
 	}
 	// The components, by union-find over the members holding each bit.
-	std::vector<size_t> root(bs.size());
-	std::iota(root.begin(), root.end(), size_t{ 0 });
-	auto find = [&root](size_t m) {
-		while (root[m] != m) m = root[m] = root[root[m]];
-		return m;
-	};
+	index_groups joined(bs.size());
 	std::vector<size_t> holder(bits.size(), bs.size());
 	for (size_t m = 0; m < bs.size(); ++m)
 		for (const size_t b : held[m])
 			if (holder[b] == bs.size()) holder[b] = m;
-			else root[find(m)] = find(holder[b]);
+			else joined.join(m, holder[b]);
 	// A member holding no bit of `bits` stands beside the products.
 	std::vector<sweep_bdd> parts;
 	std::vector<std::vector<size_t>> comps;
@@ -538,7 +533,7 @@ sweep_bdd sweeper<node>::scheduled_product(const std::vector<sweep_bdd>& bs,
 			parts.push_back(bs[m]);
 			continue;
 		}
-		size_t& c = comp_of[find(m)];
+		size_t& c = comp_of[joined.root(m)];
 		if (c == bs.size()) c = comps.size(), comps.emplace_back();
 		comps[c].push_back(m);
 	}
