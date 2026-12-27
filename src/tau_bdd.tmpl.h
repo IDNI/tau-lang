@@ -1348,9 +1348,9 @@ template<NodeType node>
 size_t tau_term_bdd_handle<node>::key_of(tref tau_node) {
 	using tau = tree<node>;
 	const tau& t = tau::get(tau_node);
-	if (t.is(tau::BDD_ID)) return t.data();
+	if (t.is(tau::BDD_ID)) return static_cast<size_t>(t.data());
 	DBG(assert(t.is(tau::bf) && t.child_is(tau::BDD_ID)));
-	return tau::get(t.first()).data();
+	return static_cast<size_t>(tau::get(t.first()).data());
 }
 
 /** @internal @copydoc tau_term_bdd_handle::to_tau_term(size_t) const @endinternal */

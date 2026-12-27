@@ -459,7 +459,7 @@ void join_builder<node, conj>::result_pass::index_step2(size_t i) {
 	const hash_lcrs_tref<node> content_hash;
 	auto mixed = [](std::uint64_t h) {
 		h *= idni::grcprime;
-		return h ^ (h >> 29);
+		return static_cast<size_t>(h ^ (h >> 29));
 	};
 	size_t sum = 0;
 	for (tref p : ps) sum += content_hash(p);

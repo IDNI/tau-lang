@@ -180,7 +180,8 @@ std::weak_ordering node<BAs...>::operator<=>(const node& that) const {
 	// does not. Interning makes one (BDD, type) one live node.
 	if (nt == type::BDD_ID && data != that.data) {
 		const auto& u = tau_term_bdd_handle<node>::U;
-		const auto a = u.at(data).get(), b = u.at(that.data).get();
+		const auto a = u.at(static_cast<size_t>(data)).get(),
+			b = u.at(static_cast<size_t>(that.data)).get();
 		return a < b ? std::weak_ordering::less
 			: b < a ? std::weak_ordering::greater
 			: std::weak_ordering::equivalent;
@@ -331,7 +332,7 @@ uint64_t node<BAs...>::hashit() const {
 	// By its BDD, not by the id it carries, which depends on process history.
 	else if (nt == type::BDD_ID)
 		hash_combine(seed, std::hash<tau_term_bdd_handle<node>>{}(
-			tau_term_bdd_handle<node>::U.at(data)));
+			tau_term_bdd_handle<node>::U.at(static_cast<size_t>(data))));
 	else hash_combine(seed, static_cast<std::uint64_t>(data));
 	return seed;
 }
