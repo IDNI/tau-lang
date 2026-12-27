@@ -896,8 +896,8 @@ tref call_of_the_time(tref root) {
 	};
 	// Whether @p n has the variable @p name as a value. A call has it so if a
 	// definition it calls has the parameter in that place so. What a bound function
-	// is applied to in the @p body of a definition is a value too. In the text itself
-	// `g(t)` is one, and only `t` is none.
+	// or an operator is applied to in the @p body of a definition is a value too. In
+	// the text itself `g(t)` is one, and only `t` is none.
 	std::set<std::pair<size_t, size_t>> asked; // definition and place
 	auto places = [](tref n, const std::string& name) {
 		return tau::get(n).select_top([&name](tref x) {
@@ -917,7 +917,9 @@ tref call_of_the_time(tref root) {
 					else if (has_value(x, name, body)) return true;
 				}
 				if (!given) continue;
-				if (is<node, tau::application>(u)) {
+				if (is<node, tau::application>(u)
+					|| second_order::is_operator_call<node>(u))
+				{
 					if (body) return true;
 					continue;
 				}

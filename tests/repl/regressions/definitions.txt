@@ -1443,6 +1443,12 @@ value_of_a_bound_function_with_the_name_of_a_definition_is_an_argument
 	> p(x:sbf) := x = 0
 	> n ex f:sbf G p(f(t))
 
+time_is_no_argument_of_a_definition_that_applies_an_operator_to_it
+	right refused
+	right text time t cannot be an argument of a definition
+	> k(x:sbf):sbf := hemi(1:sbf -> 1:sbf)(x)
+	> n G k(t) = 0
+
 time_is_no_argument_inside_the_value_of_a_bound_function
 	right refused
 	right text time t cannot be an argument of a definition
