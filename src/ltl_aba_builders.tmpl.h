@@ -700,12 +700,15 @@ struct data_game_attempts {
 			|| play(data_game_pass::formulas)
 			|| play(data_game_pass::rebuilt);
 		for (auto& tried : failures) {
-			if (by_data) {
-				hide_superseded_unknowns(tried);
-				hide_replaced_route_configuration(tried);
+			if (by_data) hide_superseded_unknowns(tried);
+			if (verdict && !by_data && !exact) {
+				r.append(std::move(tried));
+				continue;
 			}
-			if (verdict && !by_data && !exact) r.append(std::move(tried));
-			else reject("the data game could not be built", std::move(tried));
+			// the synthesis over the abstraction names a tool that is
+			// missing for both, where nothing answers without it
+			hide_replaced_route_configuration(tried);
+			reject("the data game could not be built", std::move(tried));
 		}
 		return by_data;
 	}
@@ -723,6 +726,7 @@ struct data_game_attempts {
 		if (exact && !made.has_value() && play_formula()) {
 			report tried = std::move(made).report();
 			hide_superseded_unknowns(tried);
+			hide_replaced_route_configuration(tried);
 			ltlsynt_strategy_refusals_hidden(tried);
 			reject(verdict ? "the abstraction gave no verdict"
 				: "ltlsynt gave no strategy to play over the exact abstraction",

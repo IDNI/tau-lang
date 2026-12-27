@@ -155,9 +155,9 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 
-# An ltlsynt that fails, or prints a strategy that is no HOA automaton
-# (tests/repl/stubs), gives the default path no verdict, and the data game
-# no game; each error stays in the report. A formula that reads no input is
+# An ltlsynt that fails, or prints a game that is no HOA automaton
+# (tests/repl/stubs), gives the default path no verdict; its error stays in
+# the report. A formula that reads no input is
 # then decided by its satisfiability (T), whose program `run` cannot build
 # with no strategy: the self-check does not run, and the verdict stands with
 # a warning that says so, not as Tau contradicting itself (ebf48f83b). One
@@ -168,13 +168,13 @@ set(_qlt_stub_sat_fail "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend 
 set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: the program of this verdict could not be built: [^\n]*\n.*%1: T")
 add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"internal error: ltlsynt exited without a verdict\n.*${_qlt_stub_sat_unchecked}"
+	"internal error: ltlsynt printed no game\n.*${_qlt_stub_sat_unchecked}"
 	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*${_qlt_stub_sat_unchecked}"
+	"the synthesis game HOA is not a HOA automaton[^\n]*\ninternal error: the game ltlsynt printed is not one tau reads\n.*${_qlt_stub_sat_unchecked}"
 	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_input_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:qlt > i1[t]:qlt))\""
-	"internal error: the strategy ltlsynt printed is not one tau reads"
+	"internal error: the game ltlsynt printed is not one tau reads"
 	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)

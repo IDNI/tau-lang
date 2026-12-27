@@ -202,17 +202,19 @@ add_repl_test(evaluator_paths-instantiate_duplicate_variable
 # When ltlsynt gives no verdict, `valid`, `sat` and `ltl` answer with the
 # error that says so, and add no line of their own after it: a command that
 # asks another passes its error on. Each case asks for the cause (the stub
-# exits 2) followed by that error, and refuses a verdict.
+# exits 2) followed by that error, and refuses a verdict. `ltl` asks for a
+# strategy, the decisions for the game that the data is played on.
 set(_exit2 "the command exited with an unexpected code \\(exit code=2[^\n]*\ninternal error: ltlsynt exited without a verdict")
+set(_exit2_game "the command exited with an unexpected code \\(exit code=2[^\n]*\nltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game")
 set(_exit2_fail "UNKNOWN|no verdict is given|synthesis backend failed|Aborted|core dumped")
 add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-	"${_exit2}"
+	"${_exit2_game}"
 	FAIL_REGEX "%[0-9]+: [TF]|validity of this full-LTL formula could not be decided|${_exit2_fail}"
 	REQUIRES shstub)
 add_raw_repl_test(evaluator_paths-sat_full_ltl_without_verdict
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-	"${_exit2}"
+	"${_exit2_game}"
 	FAIL_REGEX "%[0-9]+: [TF]|${_exit2_fail}" REQUIRES shstub)
 # The stub stops the trace at the skeleton. The only answer is the error
 # from ltlsynt, even though setting o1 to zero would meet the goal.
@@ -229,7 +231,7 @@ add_raw_repl_test(evaluator_paths-ltl_full_ltl_without_verdict
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_from_spot_bin
 		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-		"${_exit2}"
+		"${_exit2_game}"
 		FAIL_REGEX "%[0-9]+: [TF]|${_exit2_fail}" REQUIRES shstub)
 	# spot-bin comes before PATH: the failing stub on PATH is not run
 	if(TAU_SPOT_BIN AND NOT WIN32)
