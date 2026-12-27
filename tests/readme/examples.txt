@@ -346,7 +346,7 @@
 > sat always o1[t+1] = o1[t]
 = T
 
-> sat always ([t > 16999] -> o1[t]:bv[1] = o1[t-17000]:bv[1])
++ sat always ([t > 16999] -> o1[t]:bv[1] = o1[t-17000]:bv[1])
 = T
 
 > sat (always o1[t+1] = 1) && (always sometimes o2[t-2] = 0) && o1[2] = 0
@@ -3732,7 +3732,7 @@
 ~ o1[2] := 5
 ~ o1[3] := 5
 
-> realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
++ realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
 = T
 
 + valid (G o1[t] = 0 && o2[0] = 0) <-> ((G o1[t] = 0) && o2[0] = 0)
