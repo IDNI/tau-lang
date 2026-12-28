@@ -438,44 +438,38 @@ using definition_names = std::set<std::pair<std::string, size_t>>;
 
 namespace declared_names_detail {
 
-/// The end of the group in brackets that opens at @p open, one past its closing
-/// bracket, and the number of its parts between commas; the end is npos where
-/// the group does not close. A masked constant still fills an argument.
-inline std::pair<size_t, size_t> group(const std::string& text, size_t open) {
-	size_t depth = 0, parts = 0;
-	for (size_t i = open; i < text.size(); ++i) switch (text[i]) {
-	case '(': case '[': case '{':
-		if (depth == 1 && !parts) parts = 1;
-		++depth;
-		break;
-	case ')': case ']': case '}': if (--depth == 0) return { i + 1, parts }; break;
-	case ',': if (depth == 1) ++parts; break;
-	default: if (!parts && !blank(text[i])) parts = 1;
-	}
-	return { std::string::npos, parts };
-}
-
 /// Calls @p found for each call in @p text of a name that @p named accepts, with
 /// the place of the name, the name, its number of arguments and whether `:=`
-/// follows, so that it is the head of a definition.
+/// follows, so that it is the head of a definition. Report groups as they
+/// close. Each comma belongs to just the innermost open group.
 inline void named_calls(const std::string& text, auto named, auto found,
 	size_t until = std::string::npos) {
-	for (size_t open = text.find('('); open < until;
-		open = text.find('(', open + 1))
-	{
-		// the index of a recurrence stands before the arguments
-		size_t name_end = open;
-		if (open > 0 && text[open - 1] == ']') {
-			name_end = text.rfind('[', open);
-			if (name_end == text.npos) continue;
-		}
-		const size_t at = back(text, name_end, in_word);
-		const std::string_view name(text.data() + at, name_end - at);
-		if (!named(name)) continue;
-		auto [end, arguments] = group(text, open);
-		if (end == text.npos) continue;
-		// a head may have a type: `neg(x:bv[8]):bv[8] := x`
-		found(at, name, arguments, states_word(text, past(text, end, blank)));
+	if (std::string_view(text).substr(0, until).find('(') == text.npos) return;
+	struct group { size_t name_end, parts = 0; };
+	std::vector<group> stack;
+	size_t index = text.npos;
+	for (size_t i = 0; i < text.size(); ++i) {
+		if (i >= until && stack.empty()) break;
+		const char c = text[i];
+		if (c == '(' || c == '[' || c == '{') {
+			// A masked constant or an empty tuple still fills an argument.
+			if (!stack.empty() && !stack.back().parts) stack.back().parts = 1;
+			if (c == '[') index = i;
+			// The index of a recurrence stands before the arguments.
+			const size_t end = i && text[i - 1] == ']' ? index : i;
+			stack.push_back({ c == '(' && i < until ? end : text.npos });
+		} else if (stack.empty()) continue;
+		else if (c == ')' || c == ']' || c == '}') {
+			const auto [end, parts] = stack.back();
+			stack.pop_back();
+			if (end == text.npos) continue;
+			const size_t at = back(text, end, in_word);
+			const std::string_view name(text.data() + at, end - at);
+			// A head may have a type: `neg(x:bv[8]):bv[8] := x`.
+			if (named(name)) found(at, name, parts,
+				states_word(text, past(text, i + 1, blank)));
+		} else if (c == ',') ++stack.back().parts;
+		else if (!stack.back().parts && !blank(c)) stack.back().parts = 1;
 	}
 }
 

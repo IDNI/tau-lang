@@ -289,3 +289,25 @@ TEST_CASE("a variable that starts like an operator") {
 		"# G2 = 1", "{ G2 = 1 }:tau", "ex x Gun = x" })
 			CHECK( variables(s) == s );
 }
+
+TEST_CASE("nested calls close once each, with only their own commas") {
+	const size_t depth = 10000;
+	const std::string prefix = "i1:bv[3] := in console. sat ";
+	std::string line = prefix;
+	for (size_t i = 0; i < depth; ++i) line += "neg(";
+	line += "Fun[2]((x,y),{2}:bv[3])";
+	line.append(depth, ')');
+	const declared_names_detail::outside_constants source(line);
+	size_t remaining = depth + 1;
+	bool in_order = true;
+	declared_names_detail::named_calls(source.text, needs_definition_first,
+		[&](size_t at, std::string_view, size_t parts, bool head) {
+			// The indexed call finishes first, then each unary neg.
+			if (!remaining) { in_order = false; return; }
+			--remaining;
+			if (head || parts != (remaining == depth ? 2u : 1u)
+				|| at != prefix.size() + 4 * remaining) in_order = false;
+		});
+	CHECK(in_order);
+	CHECK(remaining == 0);
+}

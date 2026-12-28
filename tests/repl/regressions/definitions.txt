@@ -5549,3 +5549,8 @@ bare_zero_keeps_a_typed_head_declared_before_the_pair
 	> type P = {a:sbf, b:sbf}
 	> k(x:sbf, y:P) := x = y.a
 	> sat ex z:bv[2] (z = {2}:bv[2] && k(z, 0))
+
+# Two modular opposites restore 2, independently of the stream declaration.
+a_declaration_makes_nested_builtin_calls_rescan_their_arguments
+	right T
+	> i1:bv[3] := in console. sat neg(neg({2}:bv[3])) = {2}:bv[3]
