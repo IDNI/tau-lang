@@ -242,6 +242,15 @@ void append_pending_report(result<T>& r) {
 	r.append(std::move(pending));
 }
 
+/// @brief Appends @p rep to @p r with its errors as warnings: what it reports did not
+/// decide the answer of @p r.
+/// @tparam R A report, or a result whose report takes it.
+template <typename R>
+void append_as_warnings(R& r, report&& rep) {
+	rep.demote_errors_to_warnings();
+	r.append(std::move(rep));
+}
+
 /// @brief Ends @p r, into which a decision that gave no verdict was merged:
 /// the error of that decision says why, and is passed on alone, with no line
 /// of the caller's own after it. A decision that gave neither a verdict nor

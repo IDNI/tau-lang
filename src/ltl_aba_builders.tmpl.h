@@ -494,9 +494,7 @@ static bool atom_takes_both_values(tref atom, R& r) {
 		auto checked = aba_existential_feasibility<node>(f);
 		const bool yes = checked.has_value() && checked.value().has_value()
 			&& *checked.value();
-		report rep = std::move(checked).report();
-		rep.demote_errors_to_warnings();
-		r.append(std::move(rep));
+		append_as_warnings(r, std::move(checked).report());
 		return yes;
 	};
 	return proven(atom) && proven(tau::build_wff_neg(atom));
@@ -2208,9 +2206,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				// only describes how `run` executes it, so a formula the
 				// encoding does not cover cannot turn it into an error.
 				auto sc = r.open("execution strategy not built");
-				report cand = std::move(full).report();
-				cand.demote_errors_to_warnings();
-				r.append(std::move(cand));
+				append_as_warnings(r, std::move(full).report());
 				out << "\nThe strategy is not executable\n";
 			} else {
 				auto& [safety, machine] = full.value();

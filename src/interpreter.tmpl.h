@@ -2334,11 +2334,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 				"computed (the data game over formulas does not decide "
 				"the specification), so it cannot be executed");
 		}
-		{
-			report rep = std::move(cond_r).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
-		}
+		append_as_warnings(r, std::move(cond_r).report());
 		// every constant of the specification gets a value; one the
 		// condition leaves free gets its type's default
 		TAU_TRY(game_constants, choose_constant_values<node>(cond,
@@ -2872,9 +2868,7 @@ result<tref> computed_step_value(tref value) {
 		for (const auto& [v, c] : solved.value())
 			if (tau::subtree_equals(v, var) && is_step_value<node>(c))
 				value = c;
-	report asked = std::move(solved).report();
-	asked.demote_errors_to_warnings();
-	r.append(std::move(asked));
+	append_as_warnings(r, std::move(solved).report());
 	return r.with_value(value);
 }
 
@@ -3589,9 +3583,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 						"cannot read; the preference is dropped",
 						{{label::name, p.stream},
 						 {label::value, truncate_for_message(p.value)}});
-					report why = std::move(read).report();
-					why.demote_errors_to_warnings();
-					r.append(std::move(why));
+					append_as_warnings(r, std::move(read).report());
 				}
 			}
 	output_prefer_constants_scope<node> prefer_values(
@@ -7311,9 +7303,7 @@ struct interpreter<node>::update_candidates {
 				add(out, { side.value().first, kind::pointwise });
 				add(out, { side.value().second, kind::pointwise });
 			}
-			report rep = std::move(side).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
+			append_as_warnings(r, std::move(side).report());
 		}
 		add(out, { rules.second, kind::pointwise });
 		return r.with_value(std::move(out));
@@ -8123,9 +8113,7 @@ result<typename interpreter<node>::update_plan>
 						inputs_as_outputs<node>(continuation));
 					// what is not decided can go on
 					goes_on = !both.has_value() || both.value();
-					report rep = std::move(both).report();
-					rep.demote_errors_to_warnings();
-					r.append(std::move(rep));
+					append_as_warnings(r, std::move(both).report());
 				}
 			if (goes_on) for (size_t i : broken | std::views::reverse)
 				asks.erase(asks.begin() + static_cast<std::ptrdiff_t>(i));
@@ -8534,9 +8522,7 @@ result<typename interpreter<node>::update_plan>
 					build_wff_always<node>(after));
 				if (!now) return false;
 				const bool yes = now->has_value() && now->value();
-				report rep = std::move(*now).report();
-				rep.demote_errors_to_warnings();
-				r.append(std::move(rep));
+				append_as_warnings(r, std::move(*now).report());
 				return yes;
 			});
 	};
@@ -8647,11 +8633,7 @@ result<typename interpreter<node>::update_plan>
 				if (passed_over(why)) continue;
 				return fail_candidate(why);
 			}
-			{
-				report rep = std::move(cond_r).report();
-				rep.demote_errors_to_warnings();
-				r.append(std::move(rep));
-			}
+			append_as_warnings(r, std::move(cond_r).report());
 			auto values_r = choose_constant_values<node>(cond, fresh);
 			if (!values_r.has_value()) {
 				// no values meet the condition: a refutation; any other

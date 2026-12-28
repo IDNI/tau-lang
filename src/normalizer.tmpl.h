@@ -2534,9 +2534,7 @@ result<tref> normalize_ba_terms(tref fm) {
 		if (nt.has_value()) return *r.merge_take(std::move(nt));
 		// The term kept as written is still equivalent, so a constant its
 		// algebra cannot normalize is a warning here and not an error.
-		report failed = std::move(nt).report();
-		failed.demote_errors_to_warnings();
-		r.append(std::move(failed));
+		append_as_warnings(r, std::move(nt).report());
 		return n;
 	};
 	// Stops at the root of each term, so normalize_term sees every term whole.

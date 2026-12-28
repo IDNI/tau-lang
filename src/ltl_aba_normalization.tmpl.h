@@ -317,9 +317,7 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 						tree<node>::get(v).get_ba_type());
 					std::string type_s = nm.has_value()
 						? nm.value() : std::string("INVALID");
-					report cand = std::move(nm).report();
-					cand.demote_errors_to_warnings();
-					r.append(std::move(cand));
+					append_as_warnings(r, std::move(nm).report());
 					TAU_LOG_WARNING << "[ltl_aba] a " << type_s
 						<< " output atom is taken as feasible: the "
 						"algebra declares its outputs always "

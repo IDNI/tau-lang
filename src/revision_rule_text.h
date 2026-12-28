@@ -439,8 +439,7 @@ void on_regions(const trefs& rules, report& rep, auto&& ask) {
 	const data_arena<node> no_game;
 	auto on = [&](auto&& regions) {
 		ask(regions);
-		regions.rep().demote_errors_to_warnings();
-		rep.append(std::move(regions.rep()));
+		append_as_warnings(rep, std::move(regions.rep()));
 		return !regions.failed;
 	};
 	// values that are only compared are numbered first, which an order of choice
@@ -449,8 +448,7 @@ void on_regions(const trefs& rules, report& rep, auto&& ask) {
 		size_t depth = 0;
 		report constants;
 		const auto w = window_of_rules<node>(rules, depth, constants, numbers);
-		constants.demote_errors_to_warnings();
-		rep.append(std::move(constants));
+		append_as_warnings(rep, std::move(constants));
 		if (!w) continue;
 		if (w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
 			: on(rule_codes<node, cell_regions>(no_game, *w, depth))) return;

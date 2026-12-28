@@ -8913,8 +8913,7 @@ result<data_game_verdict> solve_data_game_once(
 		return r.with_value(data_game_verdict::undecided);
 	}
 	// the game is decided: a decider that lost is only history
-	drops.demote_errors_to_warnings();
-	r.append(std::move(drops));
+	append_as_warnings(r, std::move(drops));
 	return r.with_value(*wins ? data_game_verdict::realizable
 		: data_game_verdict::unrealizable);
 }

@@ -662,11 +662,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 				: "the game that decides the spec gives no values of its "
 					"uninterpreted constants to play with");
 		}
-		{
-			report rep = std::move(cond_r).report();
-			rep.demote_errors_to_warnings();
-			r.append(std::move(rep));
-		}
+		append_as_warnings(r, std::move(cond_r).report());
 		auto values = r.merge_take(choose_constant_values<Node>(cond,
 			constants_of<Node>(fm)));
 		if (!values) return r;
@@ -1012,8 +1008,7 @@ result<codegen_result> gen_spec(
 		auto sc = r.open(messages::rejected_candidate);
 		r.warning(verb + ": " + why + ", so the program follows `run`",
 			{{label::value, truncate_for_message(spec_src)}});
-		cand.demote_errors_to_warnings();
-		r.append(std::move(cand));
+		append_as_warnings(r, std::move(cand));
 	};
 	if (machine) {
 		auto played = compile_detail::bit_machine<Node>(spec_src);
