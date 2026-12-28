@@ -3618,6 +3618,8 @@ result<bool> check_spec_time(tref input) {
 			|| tau::get(n).is(tau::ref);
 	};
 	if (tref read = tau::get(fm).find_top_until(reads_time, closes)) {
+		// A refused formula never reaches the warnings of prepare_decision.
+		warn_next_operator_names<node>(spec, r);
 		// The value of a recurrence over finite traces also reads which steps
 		// exist: the message names a read of the text.
 		if (tref written = tau::get(fm).find_top_until([&](tref n) {
@@ -3705,8 +3707,8 @@ result<interpreter<node>> interpreter_from_formula(tref spec,
 		constant_choice_text_scope<node> choice_text(spec);
 		// Before the hooks rewrite the time constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
-		warn_next_operator_names<node>(spec, r);
 		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
+		warn_next_operator_names<node>(spec, r);
 		// the parse warned about a formula with a future operator
 		// (warn_implicit_always_of_input)
 		if (!tau::get(spec).find_top(is_future_temporal_quantifier<node>))

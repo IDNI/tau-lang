@@ -1,3 +1,18 @@
+# X is a variable, so it leaves t unbound. A forward index reads the next step.
+next_operator_x_gets_the_forward_index_hint_under_sat
+	right refused
+	right text Time t occurs outside a temporal operator
+	right text X is not an operator
+	right text forward
+	> sat X o1[t]:sbf = 0
+
+next_operator_x_gets_the_forward_index_hint_under_realizable
+	right refused
+	right text Time t occurs outside a temporal operator
+	right text X is not an operator
+	right text forward
+	> realizable X o1[t]:sbf = 0
+
 # A bitvector takes no arguments. The product needs a separate factor.
 number_with_its_type_before_brackets_is_no_product
 	right refused
