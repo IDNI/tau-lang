@@ -1497,9 +1497,16 @@ static bool holds_goal(tref fm) {
 // beside the update, in streams of its own, and at one of its steps all of this is true
 // of it. Any step of a run can have been played, inputs too. So an input that is read
 // there is an output, which is the input from the first step of the update on.
+// The shortest run, of `back` steps, is all on the trace. A past operator and the clock
+// of the run read it there, so none of this is needed.
 template <NodeType node>
 struct after_any_run {
 	using tau = tree<node>;
+
+	explicit after_any_run(bool shortest) : shortest(shortest) {}
+
+	// Whether the updates can tell a longer run from the shortest one.
+	bool tell_length = false;
 
 	// One of the updates that are asked together, before any of them is written.
 	void add(tref fm) {
@@ -1514,8 +1521,16 @@ struct after_any_run {
 				? -get_io_time_point<node>(v) : get_io_var_shift<node>(v));
 			back = std::max(back, s.back);
 		}
+		for (tref p : tau::get(fm).select_top(is_child_past_quantifier<node>)) {
+			tell_length = true;
+			if (shortest) for (tref v : tau::get(p).select_top(
+				is_child<node, tau::io_var>))
+					streams.at(get_var_name<node>(v)).whole = true;
+		}
 		for (tref w : tau::get(fm).select_top(is_child<node, tau::constraint>)) {
 			if (!run_clock(w)) continue;
+			tell_length = true;
+			if (shortest) continue;
 			const tref c = tau::get(w)[0].get();
 			int_t n = constraint_numeral<node>(c);
 			if (ctn_holds_at<node>(c, n) != ctn_holds_at<node>(c, n + 1)) ++n;
@@ -1549,7 +1564,7 @@ struct after_any_run {
 			if (s.in_run) for (int_t j = 0; j < s.back; ++j)
 				once.push_back(from(j, equal(ago(named(s.read, "run_"), j),
 					at_step(x, back - 1 - j))));
-			if (one_run) for (int_t j = 1; j <= s.back; ++j)
+			if (one_run) for (int_t j = 1; j <= (s.whole ? back : s.back); ++j)
 				alike.push_back(on_every_input(
 					tau::get(tau::bf, at_step(x, back - j))));
 		}
@@ -1602,7 +1617,9 @@ private:
 		tref read = nullptr; // one of its reads
 		int_t back = 0;      // how many steps of the run are read
 		bool in_run = false; // whether a past operator reads it there
+		bool whole = false;  // the same for the shortest run, on the trace
 	};
+	const bool shortest;
 	std::map<std::string, stream> streams; // of the updates, by their names
 	std::string mark = "o__update_";
 	int_t back = 1;
@@ -1664,7 +1681,7 @@ private:
 		return read_of_output<node>(v, mark + prefix + get_var_name<node>(v)); }
 	// Whether the stream is an input that is read in the run.
 	static bool is_replaced(const stream& s) {
-		return s.back && is_input_stream<node>(s.read); }
+		return (s.back || s.whole) && is_input_stream<node>(s.read); }
 
 	// @p n, a formula at the first step of the update, as one at step 0 of the trace.
 	tref at_first_step(tref n) {
@@ -1687,11 +1704,12 @@ private:
 		tref x = n;
 		if (is_child<node>(n, tau::io_var)) x = read(n);
 		else if (is_child<node>(n, tau::constraint))
-			x = run_clock(n) ? on_run_counter(tau::get(n)[0].get())
-				: shift_time_constraints<node>(n, back);
+			x = !run_clock(n) ? shift_time_constraints<node>(n, back)
+				: shortest ? on_clock_of_trace(n)
+				: on_run_counter(tau::get(n)[0].get());
 		else x = rewrite_children<node>(n,
 			[this](tref c, size_t) { return on_trace(c); });
-		if (is_child_past_quantifier<node>(n)) {
+		if (!shortest && is_child_past_quantifier<node>(n)) {
 			// before the update it is what it was at the last step of the run
 			const auto& op = tau::get(x)[0];
 			x = tau::get(tau::wff, tau::get(op.value, op.first(),
@@ -1720,23 +1738,26 @@ private:
 			end_is_read = true;
 		}
 		const int_t last = last_fixed_step<node>(p);
-		trefs cases;
-		for (size_t c = 0; c >> later.size() == 0; ++c) {
+		subtree_map<node, bool> holds;
+		// the case that @p holds says, or the two for the next of these operators
+		auto cases = [&](auto& self, size_t i) -> tref {
+			if (i < later.size()) {
+				holds.insert_or_assign(later[i], true);
+				const tref yes = self(self, i + 1);
+				holds.insert_or_assign(later[i], false);
+				return tau::build_wff_conditional(at_first[i], yes,
+					self(self, i + 1));
+			}
+			check_limits();
 			const tref sample = value_at("said_" + std::to_string(ends.size()),
 				last < 0 ? 0 : last + back);
 			if (last < 0) said_before.push_back(sample);
-			trefs here{ is_one(sample) };
-			subtree_map<node, bool> holds;
-			for (size_t i = 0; i < later.size(); ++i) {
-				const bool yes = (c >> i) & 1;
-				holds.emplace(later[i], yes);
-				here.push_back(yes ? at_first[i] : tau::build_wff_neg(at_first[i]));
-			}
 			subtree_map<node, tref> done;
-			ends.push_back(tau::build_wff_equiv(here[0], in_run(p, holds, done)));
-			cases.push_back(tau::build_wff_and(here));
-		}
-		return tau::build_wff_or(cases);
+			ends.push_back(tau::build_wff_equiv(is_one(sample),
+				in_run(p, holds, done)));
+			return is_one(sample);
+		};
+		return cases(cases, 0);
 	}
 
 	// Whether the run that is played beside the update has ended before this step.
@@ -1758,8 +1779,7 @@ private:
 			}
 		} else if (is_child<node>(n, tau::constraint)) {
 			// a step of the run is before every step that the update counts
-			if (tref clock = run_clock(n)) x = rewriter::replace<node>(n, clock,
-				tau::get(tau::ctnvar, std::string("t")));
+			if (run_clock(n)) x = on_clock_of_trace(n);
 			else x = ctn_holds_at<node>(tau::get(n)[0].get(), -1)
 				? tau::_T() : tau::_F();
 		} else x = rewrite_children<node>(n,
@@ -1776,6 +1796,12 @@ private:
 	// The clock of the run in the time constraint @p w, nullptr when it has another.
 	static tref run_clock(tref w) {
 		return tau::get(w).find_top(is_clock_of_run<node>); }
+
+	// The constraint @p w on the clock of a run that begins with the trace.
+	static tref on_clock_of_trace(tref w) {
+		return rewriter::replace<node>(w, run_clock(w),
+			tau::get(tau::ctnvar, std::string("t")));
+	}
 
 	// The digit @p i of the counter @p name one step after the last. It goes up by one and
 	// stays at its largest value.
@@ -1834,18 +1860,19 @@ static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test) 
 	return r.with_value(false);
 }
 
-// Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
-// (after_any_run). False too when this fails.
+// Whether the update @p x, or with @p one its complement, has a program after one of the
+// runs of @p updates. Nothing when this fails.
 template <typename... BAs>
-static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
+static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
+	after_any_run<typename tau_ba<BAs...>::node>& updates)
+{
 	using element = tau_ba<BAs...>;
 	using node = typename element::node;
 	using tau = tree<node>;
-	after_any_run<node> updates;
 	std::optional<element> set;
 	if (is_expression(x)) {
 		auto spelled = with_calls_expanded(x);
-		if (!spelled.has_value() || !is_expression(spelled.value())) return false;
+		if (!spelled.has_value() || !is_expression(spelled.value())) return {};
 		const tref term = element_term_tree(spelled.value());
 		any_literal<BAs...>(term, [&updates](const element& e) {
 			updates.add(element_main(e));
@@ -1853,7 +1880,7 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		}, /*check_type=*/false);
 		auto after = value_of_term<BAs...>(term, [&updates](const element& e) {
 			return result<element>{}.with_value(element(updates(element_main(e)))); });
-		if (!after.has_value()) return false;
+		if (!after.has_value()) return {};
 		set.emplace(std::move(after.value()));
 	} else {
 		const tref main = expanded_main(x);
@@ -1880,7 +1907,24 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		TAU_TRY(const bool after_none, none(updates.rules(true)));
 		return r.with_value(!after_none);
 	};
-	return !any_intersection(one ? ~*set : *set, has_program).value_or(true);
+	const auto some = any_intersection(one ? ~*set : *set, has_program);
+	if (!some.has_value()) return {};
+	return some.value();
+}
+
+// Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
+// (after_any_run). False too when this fails. One that has a program after the shortest
+// run is not 0. Longer runs are asked where it has none and can tell them apart.
+template <typename... BAs>
+static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	after_any_run<node> shortest(true);
+	auto some = has_program_after(x, one, shortest);
+	if (shortest.tell_length && !some.value_or(false)) {
+		after_any_run<node> any(false);
+		some = has_program_after(x, one, any);
+	}
+	return !some.value_or(true);
 }
 
 // Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
