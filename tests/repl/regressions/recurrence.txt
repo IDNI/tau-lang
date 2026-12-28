@@ -408,6 +408,33 @@ two_comparisons_told_apart_by_an_argument
 	right text it cannot be told yet
 	> r[0](x:bv[1]) := o1[t-1]:bv[4] = {1}. r[1](x:bv[1]) := (x = 0 && o1[t-1]:bv[4] = {1}) || (x != 0 && o1[t-1]:bv[4] = {1}). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
 
+# The arguments choose the rule of a call, too: the even round is h[3](x, x), and the odd one takes
+# the comparison from one call at x = 0 and from the other one at x = 1.
+two_calls_of_a_comparison_told_apart_by_the_rule_that_the_arguments_choose
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[4] = {1}. h[n](u:bv[1], v:bv[1]) := F
+	> r[0](x:bv[1]) := h[3](x, x). r[1](x:bv[1]) := h[3](x, 0:bv[1]) || h[2](x, 1:bv[1]). r[n](x:bv[1]) := r[n-2](x)
+	> sat G ([t > 0] -> r(0:bv[1]))
+
+# The rules of the recurrence itself: the odd round has the comparison from one call at equal
+# arguments and from the other one at different ones.
+two_calls_of_a_comparison_in_two_rules_of_one_round
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1]()
+	> r[0](x:bv[1], y:bv[1]) := q[3](). r[1](x:bv[1], x:bv[1]) := q[3](). r[1](x:bv[1], y:bv[1]) := q[2](). r[n](x:bv[1], y:bv[1]) := r[n-2](x, y)
+	> sat G ([t > 0] -> r(0:bv[1], 0:bv[1]))
+
+# One call, whose arguments choose the rule: the comparison stands in one place.
+comparison_of_one_call_whose_arguments_choose_the_rule
+	right T
+	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[4] = {1}. h[n](u:bv[1], v:bv[1]) := F
+	> r[0](x:bv[1]) := h[3](x, 0:bv[1]). r[n](x:bv[1]) := r[n-1](x)
+	> sat G ([t > 0] -> r(0:bv[1]))
+
 # The conditions on x are all joined to the comparison, or it has to meet them all: then x
 # tells none of its places from another one.
 round_that_grows_with_a_comparison_of_its_argument
