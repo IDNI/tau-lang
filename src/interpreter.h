@@ -1346,12 +1346,9 @@ public:
 	/// @brief @p value, a value of u, with each read of a step before the
 	/// update (`o1[-1]`) in a literal of its union or complement at the value
 	/// the run played there.
-	/// @p lost gets each specification that depends on a value the run does not
-	/// have, with the text that refuses an update of it alone. It is no side of a
-	/// union, and the update is refused where nothing else is left
-	/// (update_refusal::history).
-	result<tref> with_steps_before(tref value,
-		subtree_map<node, report>& lost);
+	/// @return The value, or nullptr with a warning when the run does not
+	/// have one of them: the update is refused (update_refusal::history).
+	result<tref> with_steps_before(tref value);
 
 	/**
 	 * @brief The next step that reads an input, if it is one of the @p within steps
