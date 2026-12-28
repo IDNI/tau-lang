@@ -111,6 +111,39 @@ name in the body needs the substitution after the body has been built.
 left open, the message says how to write the cases in the body. The search
 for a fixed point can keep track of the cases across rounds, as described below.
 
+## The type of a definition
+
+```
+foo(x, y) := x.    solve x:sbf = foo(1, 0)      foo is a function of type sbf
+                   sat foo(b:bv[4], 0) = 0      refused, with both calls
+```
+
+A definition has one type, a function one for its parameters and its result. What its text
+leaves open its calls give. `types_from_calls` holds this rule. It reads each typed call of a
+text, gives the definition the type of the call, or says that another call gave it a
+different one.
+`infer_ba_types_region` asks it after each of its rounds. A definition that has just
+taken a type is typed in the next round, and with it the calls in its own body, so a type
+goes from definition to definition whatever the order they stand in. The rounds go on while
+one takes a type, and there are only as many as there are places without one. The default
+type comes last, and is a type like the others.
+
+Two calls can stand in two commands. The types that calls gave to the definitions of the
+session are therefore kept beside them (`definitions::types_taken`), each with its call,
+which the error names. The rule reads them first. Three things keep them right:
+
+- They belong to what the session states (`definitions::state`), not to every rule that is
+  in the table while a command runs, which are those of its text, too.
+- A definition written anew forgets them.
+- What is refused gives none: the inference of a text and the command of a session each
+  take back what was added since they began.
+
+A type is taken when a command reaches a definition, not when a definition that calls it is
+stated: `g(x:sbf) := h(x)` leaves `h` open until `g` is used.
+
+The definitions keep their text. The types taken go into the head only where a definition is
+typed and in the list that the user sees.
+
 ## The text of a formula with calls
 
 ```

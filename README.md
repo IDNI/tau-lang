@@ -443,9 +443,9 @@ a specification given to the API, for an update, for a rule on an input stream
 `{ always o1[t] = 0. always o2[t] = 1. }:tau`; there a `.` between two statements
 is followed by a space or a new line. **On a line of the REPL a `.` ends the
 command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
-own: write `run A && B`. A definition has the types its own text gives it, not those
-of its calls: without `: sbf`, `flip` would be a function of type `tau`, and the call
-`flip(i1[t])` a type error. The number one over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a
+own: write `run A && B`. Without `: sbf`, `flip` would take its type from its call, and be
+of type `sbf` as well (see [The type of a definition](#the-type-of-a-definition)).
+The number one over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a
 bare `1` is the top of the type, all bits set, which is 255 there (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)).
 
@@ -5046,7 +5046,8 @@ chain(x,y,z) := x < y && y < z
 An argument written as a bare `0` or `1` has the type of the parameter it is
 passed to, as an untyped constant in an atomic formula has the type of the
 atom. With `peq(a:sbf, b:sbf) := a = b`, the call `peq(x:sbf, 1)` is
-`x:sbf = 1`. A parameter without a type, or typed `tau`, reads it as `tau`.
+`x:sbf = 1`. A parameter typed `tau` reads it as `tau`, and so does one that neither the
+definition nor a call gives a type.
 An annotated constant keeps its own type: `peq(x:sbf, 1:bv[4])` is refused,
 as `x:sbf = 1:bv[4]` is.
 
@@ -5935,6 +5936,25 @@ q[n](x : sbf, y : tau) := ...
 
 In general, if no type information is present, the default type `tau` is assumed. A
 function bound by `ex` or `all` has no default (see [Types](#types)).
+
+#### The type of a definition
+
+A definition has one type: a function one for all its parameters and its result, a
+predicate one for each parameter. What its text leaves open it takes from its calls.
+After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. Two calls at
+two types are refused, in one command and in two, with an error that names both:
+`foo(b:bv[4], 0) = b` is a type error from then on. The type goes on to what the
+definition calls. After `h(x) := x'` and `g(x) := h(x)`, `g(a:sbf) = a'` gives `sbf` to
+`g` and to `h`. A command that uses a definition and gives it no type gives it the default
+type `tau`, which it keeps, too.
+
+`defs` shows the type that a definition has taken. A definition that is written anew starts
+without one, and a command that is refused gives none. The same holds for the definitions
+registered through the API.
+
+Only a tuple stands for more than one type: it is its members, one argument for each. With
+`type P = {a:sbf, b:bv[4]}` and `q(x, y) := x = 0 && y = 0`, the calls `q(p)` over `p:P` and
+`q(a:sbf, b:bv[4])` are the same.
 
 A call of a predicate takes no type from its definition: an argument that its
 context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
