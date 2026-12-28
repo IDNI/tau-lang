@@ -1148,19 +1148,12 @@ std::string with_names_marked(const std::string& text,
 		std::move(before), cli);
 }
 
-
-// The facts a call needs beyond its own subtree. The definitions stay in
-// scope while the constants of this text are read.
+// The facts a call needs beyond its own subtree.
 template <NodeType node>
 struct parsed_calls {
 	using tau = tree<node>;
 	declared_name_set operations;
 	bool marked_products = false;
-	definition_names own;
-
-	tref plain(tref fm) const {
-		return marked_products ? second_order::plain_products<node>(fm) : fm;
-	}
 
 	result<tref> link(tref fm, const typename tau::get_options& options, bool storing) {
 		result<tref> r;
@@ -1202,6 +1195,17 @@ struct parsed_calls {
 			return r.with_error(code::type_error, value_as_time,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 		return r.with_value(plain(fm));
+	}
+
+private:
+	// A constant reads its own text during inference. Restore the outer
+	// definitions before destroying this text's set.
+	definition_names own;
+	const scoped_value<const definition_names*> around{
+		definitions_around, definitions_around };
+
+	tref plain(tref fm) const {
+		return marked_products ? second_order::plain_products<node>(fm) : fm;
 	}
 };
 
@@ -1651,160 +1655,111 @@ result<tref> read_input_time(tref input, tref as_typed,
 	return r.with_value(fragment ? input : fm);
 }
 
+// A type alias in a cast has been resolved by now. Check the operators
+// even when the caller will supply types later.
+template <NodeType node>
+result<void> check_parsed_operators(tref fm) {
+	using tau = tree<node>;
+	result<void> r;
+	if (fm) for (tref c : tau::get(fm).select_all(is<node, tau::bf_cast>)) {
+		tref dest = get_ba_type_tree<node>(tau::get(c).get_ba_type());
+		if (!dest) continue; // An invalid id reports at the boundary.
+		const std::string name = tau::get(dest)[0].get_string();
+		if (!pack_owns_ba_type_name<node>(name))
+			return r.with_error(code::type_error, "unknown type in cast",
+				{{label::name, name}, {label::expected, node::ba::types_joined()}});
+	}
+	TAU_TRY([[maybe_unused]] bool allowed, check_semantic_operators<node>(fm));
+	return r;
+}
+
 /** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
 template <NodeType node>
 result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
 	result<tref> r;
 	parsed_calls<node> calls;
-	const scoped_value around{ definitions_around, definitions_around };
-	tref transformed = nullptr;
+	tref fm = nullptr;
 	{
 		// A comparison can wait for an enclosing text. Leave hooks off
 		// through the time checks, then restore them before reget.
 		use_hooks_guard<node> hooks_off(false);
-		transformed = parse_tree_reader<node>(options, r, calls).read(ptr);
+		fm = parse_tree_reader<node>(options, r, calls).read(ptr);
 		if (r.has_error()) return r;
-		if (!transformed) return r.with_value(nullptr);
-		const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
+		if (!fm) return r.with_value(nullptr);
+		const bool storing = ptr.is(cli) && ptr.children_size() == 1
 			&& ptr.first_tree().children_size() == 1
-			&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
-		TAU_TRY(transformed, calls.link(transformed, options, storing));
+			&& ptr.first_tree().first_tree().is(history_store_cmd);
+		TAU_TRY(fm, calls.link(fm, options, storing));
+		TAU_TRY_VOID(check_parsed_operators<node>(fm));
 
-		// Reject a cast to a type the configured pack does not have and
-		// no declaration aliased away: '(x) y' also parses as an implicit
-		// and, and an unowned type left in the tree would defer the
-		// complaint to somewhere unrecognizable.
-		if (transformed) for (tref c : tree<node>::get(transformed)
-			.select_all(tau_lang::is<node, tree<node>::bf_cast>))
-		{
-			tref type_tree = tau_lang::get_ba_type_tree<node>(
-				tree<node>::get(c).get_ba_type());
-			if (!type_tree) continue; // an invalid id reports at the boundary
-			std::string tname = tree<node>::get(type_tree)[0].get_string();
-			if (pack_owns_ba_type_name<node>(tname)) continue;
-			r.error(code::type_error, "unknown type in cast",
-				{{label::name, tname},
-				 {label::expected, node::ba::types_joined()}});
-			return r;
-		}
-
-		// -, &&& and ||| over specifications: the inference makes them
-		// the sets of programs they stand for (with_program_sets)
-		TAU_TRY([[maybe_unused]] bool allowed,
-			check_semantic_operators<node>(transformed));
-
-		// the tree get_options::before_shift receives
 		tref as_typed = nullptr;
 		if (options.infer_ba_types) {
-			// the constants of the text are read while it is typed
-			const text_around_scope text(transformed);
-			auto inferred = infer_ba_types<node>(transformed,
+			// A constant reads its text during inference. The report also
+			// tells inference which warnings have already been given.
+			const text_around_scope text(fm);
+			auto [inferred, scope] = infer_ba_types<node>(fm,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,
-					.diagnostics = &r.report(),
-					.comparisons_wait = true,
-					.as_typed = options.before_shift
-						? &as_typed : nullptr });
-			transformed = inferred.first;
-			// If type inference failed: its own error says why; this
-			// one is only for an inference that failed without one
-			if (!transformed) {
-				if (!r.report().has_error()) r.error(code::type_error,
+					.diagnostics = &r.report(), .comparisons_wait = true,
+					.as_typed = options.before_shift ? &as_typed : nullptr });
+			if (!inferred) {
+				if (!r.has_error()) r.error(code::type_error,
 					"type inference produced no tree");
 				return r;
 			}
-			// a function that solve is asked for is bound by nothing, so
-			// the inference has left its algebra open
-			if (const std::string wrong
-				= second_order::function_error<node>(transformed);
-				!wrong.empty())
-			{
-				r.error(code::type_error, wrong);
-				return r;
-			}
-			// the names of the values of operators are of this text
-			std::erase_if(inferred.second, [](const auto& e) {
+			fm = inferred;
+			if (auto wrong = second_order::function_error<node>(fm); !wrong.empty())
+				return r.with_error(code::type_error, wrong);
+
+			// The names of operator values belong only to this text.
+			std::erase_if(scope, [](const auto& e) {
 				return second_order::names_value<node>(e.first); });
 			if (options.context) {
-				TAU_TRY_VOID(
-					options.context->update_types(inferred.second));
+				TAU_TRY_VOID(options.context->update_types(scope));
 			}
-			if (options.global_scope)
-				*options.global_scope = std::move(inferred.second);
-			// A term as the main part of a spec stands for a
-			// specification only when it is a combination of
-			// constants of type tau, the set of programs it denotes;
-			// any other term stands where a formula must be.
-			using tt = tau::traverser;
-			if (tref sp = tau::get(transformed).is(tau::spec)
-					? transformed
-					: (tt(transformed) | tau::spec | tt::ref))
-			{
-				tref term = tt(sp) | tau::main | tau::bf | tt::ref;
-				if (term && (!is_spec_type<node>(
-						tau::get(term).get_ba_type())
-					|| tau::get(term).find_top(
-						tau_lang::is<node, tau::variable>)))
-				{
-					r.error(code::type_error,
-						messages::term_is_no_specification);
-					return r;
-				}
-			}
-		}
+			if (options.global_scope) *options.global_scope = std::move(scope);
 
-		TAU_TRY(transformed, read_input_time<node>(transformed, as_typed, options));
+			// Only a closed term denoting a set of programs can be a specification.
+			const auto sp = get(fm).is(spec) ? tt(fm) : tt(fm) | spec;
+			const tref term = sp | main | bf | tt::ref;
+			if (term && (!is_spec_type<node>(get(term).get_ba_type())
+				|| get(term).find_top(tau_lang::is<node, variable>)))
+				return r.with_error(code::type_error, messages::term_is_no_specification);
+		}
+		TAU_TRY(fm, read_input_time<node>(fm, as_typed, options));
 	}
-	const bool waits = options.infer_ba_types && options.reget_with_hooks
-		&& waits_for_expansion<node>(transformed);
-	if (options.reget_with_hooks)
-		transformed = reget_read_now<node>(transformed);
+
+	// Renaming rebuilds the ancestors of a bound variable. It must not
+	// fold just that part of a text requested without simplification.
+	const bool rename_without_hooks = !options.reget_with_hooks
+		|| (options.infer_ba_types && waits_for_expansion<node>(fm));
+	if (options.reget_with_hooks) fm = reget_read_now<node>(fm);
 
 #ifdef DEBUG
-	// Check that all term nodes have been typed. NOTE: unqualified
-	// lookup here resolves to the WIDE member tree::is_term_nt, not the
-	// narrow namespace-scope free function -- and that is load-bearing:
-	// qualifying the call to the narrow set makes the assert fire on
-	// ordinary qlt parses (e.g. `always o1[t] > {0}:qlt`), because atoms
-	// the narrow set classifies as terms are legitimately still untyped at
-	// this stage. The invariant actually enforced is the member set's.
-	auto check = [](tref n) {
-		if (is_term_nt(tau::get(n).value.nt)
-			&& !tau::get(n).is(tau::capture)) {
-			if (tau::get(n).get_ba_type() == 0) {
+	if (options.infer_ba_types && options.reget_with_hooks && options.use_default_types) {
+		auto check = [](tref n) {
+			const auto& t = get(n);
+			// Use the full term set, including arithmetic and functional operators.
+			if (tau::is_term_nt(t.value.nt) && !t.is(capture) && !t.get_ba_type()) {
 				LOG_ERROR << "Untyped term node: " << LOG_FM(n);
 				assert(false);
 			}
-		}
-		return true;
-	};
-	auto visit = [](tref n) {
-		if (tau::get(n).is(tau::offset)) return false;
-		return true;
-	};
-	if (options.infer_ba_types && options.reget_with_hooks &&
-		options.use_default_types) pre_order<node>(transformed)
-						.visit(check, visit, identity);
+			return true;
+		};
+		auto visit = [](tref n) { return !get(n).is(offset); };
+		pre_order<node>(fm).visit(check, visit, identity);
+	}
 #endif
 
-	// As final step, convert the bound variables to a canonical numbered representation
-	// This only makes sense in combination with type inference since
-	// otherwise quantified variables cannot be correctly caught.
-	// The renaming rebuilds every node above a bound variable, so it runs
-	// with the hooks only when the parse asked for them: a parse without
-	// them (the REPL's) would otherwise fold what is under a quantifier and
-	// nothing else, before the types are known (`ex v (v & v = z)` became
-	// `ex v (v = z)`, and a later substitution of a qlt point for z met no
-	// meet to refuse).
 	if (options.infer_ba_types) {
 		std::optional<use_hooks_guard<node>> hooks_off;
-		if (!options.reget_with_hooks || waits) hooks_off.emplace(false);
-		const tref written = transformed;
-		transformed = canonize_quantifier_ids<node>(transformed);
-		second_order::keep_written_names<node>(written, transformed);
+		if (rename_without_hooks) hooks_off.emplace(false);
+		const tref written = fm;
+		fm = canonize_quantifier_ids<node>(fm);
+		second_order::keep_written_names<node>(written, fm);
 	}
-	LOG_TRACE << "get/transformed: " << LOG_VAL(transformed);
-	return r.with_value(transformed);
+	LOG_TRACE << "get/transformed: " << LOG_VAL(fm);
+	return r.with_value(fm);
 }
 
 /** @internal @copydoc tree::get(const tau_parser::tree&, get_options&&) @endinternal */
