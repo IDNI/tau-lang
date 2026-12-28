@@ -251,6 +251,18 @@ advice_one_operator_for_each_member
 	> sat ex h, k:hemi<sbf,sbf> ex x:P h(x.a) | k(x.b) = 1
 	> sat ex f:bf<sbf>[2->1] ex x:P f(x.a, x.b) = 1
 
+advice_equivalence_of_other_languages
+	right text %[0-9]+: T
+	right text equivalence is written `<->`, and less or equal `<=`
+	> valid all x:sbf ((x = 0) <-> (x' = 1))
+	> valid all x:sbf ((x = 0) <=> (x' = 1))
+
+advice_empty_string
+	right text %[0-9]+: T
+	right text a string is missing here: write "" for the empty string
+	> sat ex x:str x = { "" }:str
+	> sat ex x:str x = { }:str
+
 advice_equation_of_a_tuple_in_parentheses
 	right text %[0-9]+: T
 	right text beside a temporal operator an equation that begins with a tuple stands in parentheses

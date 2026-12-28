@@ -481,6 +481,8 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "implication is written `->`, and greater or equal `>=`");
 		CHECK(hint_at("sat always (pay[t] =< buy@[t])")
 			== "less or equal is written `<=`");
+		CHECK(hint_at("sat always (pay[t] = 1 <@=> buy[t] = 1)")
+			== "equivalence is written `<->`, and less or equal `<=`");
 		CHECK(hint_at("sat always (pay[t] <@> 1)")
 			== "`<>` is the operator `sometimes`; not equal is written "
 				"`!=`");
