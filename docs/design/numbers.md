@@ -156,14 +156,14 @@ as itself under every mode.
 
 **Formats** have 3 to 15 exponent bits and a precision of 2 to 113, at most
 `2^(e-1) - 1`. Outside that bound a format is degenerate: the square root of a number can
-be subnormal, and solvers were found to be wrong there. `exp`, `sin` and the like are left
+be subnormal, and a solver can give a wrong answer there. `exp`, `sin` and the like are left
 out: libraries round them differently, so there is no one answer.
 
 ## Overflow
 
-`overflow on` wraps at the declared width. `overflow off` makes the width part of the
-type: a sum is one bit wider than its widest operand, and bits are dropped only by a cast
-that is written.
+`overflow on` wraps at the declared width. Under `overflow off`,
+`exact_width` adds a carry bit to a sum only if both operands have
+positive width. A written cast can narrow the result.
 
 An annotation such as `{1}:int` fixes the family even when its width is to be
 inferred. The segment that holds a variable, constant or binder keeps that
@@ -179,9 +179,9 @@ give the parameter eight bits. When the outer scope updates its variables
 it leaves the names bound in each head to the definition's scope, just as
 it leaves a quantified name to its quantifier.
 
-`x - y` can be negative, so under `overflow off` it is an `int`. In `-100` the minus gives the
-sign, and the number is one without: `x:int[8] = -100` takes a `bv[7]`. `{100}:int` says that
-it has a sign, so `x:int[8] = -{100}:int` asks for an `int[7]` that is 100, and is refused.
+For signed differences and the width of a numeral under unary minus see
+[Typed widths](../../README.md#typed-widths-overflow-off). `behind_minus`
+applies only to a numeral without its own signed type.
 `x << y` has no fixed width, so a shift takes a written number only
 (`>>` too). A partial cast in a join or meet must be defined for every
 value of the bound variable.
@@ -211,25 +211,21 @@ zero.
 For a mark that is left, `division_readings` gives the result a name at the step
 and inside the binders its operands need. At a nonzero divisor the name stands
 for the ordinary result. At zero the result is unknown. Equal typed operands
-at the same step agree for each operation. Two reads can meet at one step only, as
-`o1[t]` and `o1[3]` do at 3: they are tied there. Two statements can speak of one
-step, so before the names are given `F a && G b` is read as `F (a && b) && G b`, and
-two of `always` as one. Two goals are one where the clocks leave both the same single
-step. Goals that something else holds at one step stay apart, and a question that hangs
-on it is refused: to ask them together takes a case for each set of goals that one step
-can meet. The decision asks first for
-every possible value, then if needed for some value. Different answers
-require the user to specify the zero case.
+at the same step agree for each operation. In particular `o1[t]` and
+`o1[3]` name the same sample at step 3.
 
-That equal operands agree takes a tie for each two divisions, and with a tie
-each divisor in `x / (x / (x / ...))` is asked beside all others: 31 divisions
-took 8 s. Few answers hang on it. So the question without ties is asked first.
-What holds for every choice of the numbers holds where equal divisions share
-theirs, and what holds for none fails there too. Only what is still open is asked
-with the ties, and so is a question that shows a strategy, since that has to be
-the strategy of the question itself. One number for each dividend, tied where
-dividends are equal, was tried by hand: it is as fast for one dividend, and
-saves a quarter where each division has its own.
+`division_reader::in_one_scope` groups statements with open divisions
+and no temporal operator in their bodies. It combines invariants and
+groups goals by their sole possible step when the clocks determine one.
+For `F a && G b` it includes `b` at the witness of `a` if the operations
+match and the combined invariant has no lookback. Under negation the
+same grouping applies to failures. Goals forced together by data alone
+can remain separate.
+
+`decide_divisions` first tries independent results to avoid pairwise
+equalities between nested divisions. If the bounds disagree, it uses
+the equalities where available. A strategy must respect them from the
+start. If the bounds still disagree, the user must specify the zero case.
 
 Both readings are asked in two places. A formula is asked where it is decided, a
 command before any of its routes, since a normal form keeps no mark. A value of

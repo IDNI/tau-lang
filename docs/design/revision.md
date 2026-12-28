@@ -382,8 +382,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A goal may read an earlier step (`goal_looks_back`). After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
   the update. A goal once met stays met.
-- Whether an update is 0 or 1 whatever the run played is one question
-  (`after_any_run`). Its trace holds the last steps of a run, as many as are read back
+- The tests for 0 and 1 use `after_any_run` on the set and its
+  complement respectively. Its trace holds the last steps of a run, as many as are read back
   and one at least, and then the update, so the fixed steps and the clock of the update
   are those of the trace, moved. An input that is read back is an output there, since
   any value can have been played. What a past operator said at the last step of the run

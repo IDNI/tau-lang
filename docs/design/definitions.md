@@ -81,13 +81,19 @@ becoming a call of a later `neg` while a separate written call takes that
 definition. The outer history line still needs the printing check for an
 entry that would show a written call and a sign under the same name.
 
-Specificity compares the number of distinct index variables first, fewer
-first. Among ties, the larger argument pattern wins. Its size is the number
-of nodes in the argument terms minus the number of distinct parameters.
+Before expansion, `adt_callee::parameters` prefers a match by written
+parameter to a match by member. A bare 0 or 1 can fill a whole tuple.
+Among equally good matches at different expanded arities the later
+declaration decides how many members to supply.
 
-The most specific rule whose head has the name and the types of the call, at an index from
-which its body can be built, and whose repeated parameters stand at equal arguments.
-`rule_of` tells it from the call and the set of rules alone. It answers
+After expansion, specificity compares the number of distinct index
+variables first, fewer first. Among ties, the larger argument pattern
+wins. Its size is the number of nodes in the argument terms minus the
+number of distinct parameters. Remaining ties favor the earlier rule.
+
+`rule_of` looks for the most specific rule with the name and types of
+the call, an applicable index and equal arguments at repeated parameters.
+It answers
 
 - `takes`: with the body;
 - `no`: no rule does, and the call stays, since a definition given later may;
@@ -433,12 +439,12 @@ What the repeat says is told before any value is chosen:
 1. one relation over the whole repeat: the fixed point;
 2. steps that hold the fixed point itself, as `r[n]() := !r[n-1]() || r()`: an error, since the
    loop hangs on the value that is asked for;
-3. steps that call a name without a definition: nothing is known of the loop.
+3. steps where a missing definition can change the answer.
    `p[n]() := !p[n-1]() || q()` from `T` alternates while `q()` is F and stays `T` while it is T.
-   The call stays as it was written, with its fallback, since the name can get a definition.
-   It is a loop all the same where two rounds differ whatever the name means. A rule that
-   is missing could read each stream that the rounds read, so its call has a value of its
-   own at each sample, and one value for all arguments it is not given;
+   The fixed point call keeps its fallback until the definition is available.
+   A missing rule may read a stream. At a given sample, equal arguments of
+   the same call must give the same value. If two rounds of the repeat
+   differ for every interpretation, case 4 applies;
 4. several distinct rounds in a loop, which has a first round, a last round and a default.
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an

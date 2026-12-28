@@ -111,8 +111,9 @@ verdict. On agreement either bound gives the same answer.
 **The two clocks on an update.** A guard for a starred read of a step
 already played counts from the beginning of the run. On `u` this is
 `[run < 1]` for a read one step back. When that value is read as an
-update, `on_run_clock` leaves the number on `run` alone and
-adds the step of the update to the numbers on every other clock.
+update, `on_run_clock` changes the name `run` to `t` without moving
+its threshold. It adds the step the update takes effect at to other
+thresholds and to fixed stream positions.
 
 **Constants of type `tau` keep floating.** A read before the start of a
 constant is a value of the past, which a program of the constant chooses.
@@ -222,15 +223,19 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   has no say and is not counted. Rounds that go on side by side, as those of
   `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need bases that say the same then, and rules
   between them that do: one truth value does not tell `A && A` from `A || A`. Else
-  the calls at written numbers are written out (`with_calls_at_numbers_written_out`), and the text
-  is refused only where one still comes back, as each step of the recurrence brings it again
-  (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
-  `r[n]() := r[n-1]() && r[n-2]()`, need nothing of the kind: they only fall or only grow. Two rounds are the same where they
-  differ only in which of the samples they hold. `agreement` first takes the samples in the order of the
-  rules and then tries every other way to match them. It leaves one as soon as the rounds differ where the
-  comparisons that are not matched yet all hold, or where they all fail. This tells `A <-> A` from its negation at
-  once, though each of them can hold and can fail. Of the samples that can be exchanged in a round
-  without a change of what it says, as those of `A && A && A`, one is tried for all.
+  calls at fixed indices are expanded (`with_calls_at_numbers_written_out`).
+  If sharing a truth value still fails the check in
+  `read_of_several_comparisons`, Tau refuses the fixed point.
+  Rounds such as `r[n]() := r[n-1]() && r[n-2]()` can only decrease once
+  this rule applies, so they need no check for parallel sequences.
+- `agreement` matches occurrences of each comparison between rounds,
+  in rule order first. It accepts a matching where the rounds agree at
+  all tuples and no unmatched occurrence matters. `agree_in_some_way`
+  discards a partial matching if the rounds differ with all remaining
+  comparisons true or with all false. This distinguishes `A <-> A` from
+  its negation even when the two occurrences of A have independent values.
+  Of the occurrences that can be exchanged in a round without a change of what it
+  says, as those of `A && A && A`, one is tried for all.
   A clock in a rule is part of the round. One around the call is read only once the fixed point is
   found, so the rounds are compared at each step, also at those that it leaves out.
 - Written out, a call can hold millions of comparisons: `q[40]` under
@@ -243,7 +248,9 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   way, each as often. Rounds that agree so are the same. Rounds of which one can hold where
   the other cannot are not, and neither are two that can each come down to one formula, in
   two forms (`are_two_forms`): a hundred million comparisons joined by `&&`, and as many
-  joined by `||`. Only where none of this shows is each comparison asked for itself.
+  joined by `||`. Where none of this shows, the parts that
+  join nothing but missing comparisons get their truth values without the formula around
+  them, and only then is each comparison asked for itself.
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

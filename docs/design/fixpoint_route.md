@@ -379,20 +379,21 @@ The one-step game and the question about a quantified number collect plain
 the last rule first. Both a window of outputs and an input followed by an
 output use `close_step` to bind the reads of the step.
 
-**Where no `always` carries a value on there is no game** (`closed_question`). Without an
-input, and when each `always` reads one step, the steps fall into parts: every step owes
-the rules, a `sometimes` holds somewhere exactly when the steps it reads can have values
-that meet it and the rules, and the statements over fixed steps are one part. Each part is
-a question without time, and the numbers quantified over time stay in front: `ex n always
-(o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
-The check does not enumerate the values of the type.
+**Independent steps** (`closed_question`). For a verdict from step 0
+on infinite traces, `question_without_time` excludes free names and
+named endpoints. `plain_reads` excludes inputs, calls, uninterpreted
+constants, values of type `tau`, past operators, starred reads, reads
+ahead and fixed reads before step 0. Each invariant must constrain
+one relative step at a time. Statements over fixed steps are checked
+together. The check keeps quantifiers around the parts they govern,
+without enumerating the values of the type.
 
-What can hold at one late step can hold again and again, since no step binds a later one. The
-values of a type can be listed one after the other, and a list in which each returns without
-end serves all of them. So `always` around such a `sometimes`, also with quantifiers between
-them or around both, asks what the `sometimes` asks: `all x ex y always sometimes A(x, y, o1[t])`
-is `all x ex y ex v A(x, y, v)`. `sometimes always A` is a rule from some step on, and goes to the
-game.
+`event_window` accepts a goal with no fixed read whose clock tests
+are weakest late (`weakest_late`). For existence of a trace, such a
+goal can recur arbitrarily often. `somewhere` also accepts `always`
+around these goals, with conjunctions, disjunctions and quantifiers
+between the operators or around both. `sometimes always A` with a
+stream in A requires a lasting rule and falls outside this check.
 
 In the fragment where the system can place a witness arbitrarily late,
 the check can ask for `sometimes A` in place of
@@ -451,7 +452,7 @@ first could likewise prevent the smaller automaton from deciding in time.
 
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
 game of `G ([t > 47] -> o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each
-value of a window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps
+value of a window of 48 bits. Step t is compared with the steps
 t-24 and t-48 alone. The distances between the steps that one conjunct reads have a
 greatest common divisor, 24 here, and steps with another remainder never meet: the formula
 is 24 formulas, one for each remainder, that share no value of a stream. Each is the same

@@ -317,25 +317,29 @@ gives values to the free names. `n` and `qelim` leave them free. In
 `g(0) & g(1) = 0`. The same elimination handles applied elements of type sbf
 (`CALLS_AT_CORNERS` in [anti_prenex.md](../../anti_prenex.md)).
 
-**A name with neither a definition nor a type is asked twice.** First its call is one
-letter, since a definition given later can say anything of it, and a comparison of two
-values of a recurrence must not take it for a Boolean function. An answer in which no
-quantifier stays over such a call holds for every definition. Where one would stay, the
-name takes the type of its calls and is the free function that `f:bf<sbf>[1->1]` writes
-(`with_types_from_calls`), and the answer says so by the type it shows. Two other ways were
-tried. Taking every such call for a Boolean function from the start called two rounds of a
-recurrence equal that a later definition tells apart. Leaving the quantifier in the answer
-with a warning gave the user a formula that no other command could use. A definition given
-later is asked whether it is a Boolean function where the entry of the history is used
-(`functions_as_defined`), as only the entry has taken it for one.
+**A name with neither a definition nor a type.** Initially each call is
+one letter. Assuming a Boolean function immediately can equate two
+rounds of a recurrence that a later definition distinguishes.
+`with_types_from_calls` retries for one name at a time if a quantifier
+remains over an argument and its scope contains no temporal operator.
+It checks all calls of that name together. When an answer in history
+uses a free function that now has a definition, `functions_as_defined`
+checks that definition against the Boolean function type.
+
+`calls_at_corners` records the argument positions reached by bound
+elements. Equal terms and complements share a choice. When fewer
+bound elements than distinct terms occur and only Boolean operations
+act on those elements, it can split on the elements instead. A call
+without bound elements need not open a larger table than its companions.
 
 **A name with a definition is called, never solved for.** This holds for any number of
 arguments, so that `f(x)` has one meaning in a session. A call with the wrong number
 stays the error it is in every other command, and does not turn into an unknown.
 
-**A free function has no default algebra.** An element that nothing types is of type
-`tau`. A function would then be answered over an algebra that nobody named, and `f(0) = 1`
-has an answer in each of them. The message says what to write.
+**A function variable has no default algebra.** `solve f(0) = 1` is
+refused. The retry in `with_types_from_calls` happens later in
+normalization, after an element can already have the default type
+`tau`. In `n all x ex y f(x,y) = 0` those arguments supply the algebra.
 
 **`f < g` means less at every argument.** `f <= g` is `all x f(x) <= g(x)`, and
 `<` is read the same way, so it says more than `f <= g && f != g`. Functions with
@@ -414,8 +418,9 @@ function nothing is written twice, and they leave one by one.
   bound name is an application or an error, never a call of a definition.
 - A function type written on a free name or inferred by comparison holds for the
   expression. The linker reads its applications as it does under a quantifier.
-  The printer puts the type on the first free application so the text gives back
-  the algebra and arity. Only `solve` marks a function to give it a value even
+  The printer puts a non-default type on the first free application.
+  For `tau` the result annotation can follow the argument list.
+  Only `solve` marks a function to give it a value even
   when simplification drops the last application.
 - After expansion at the corners the applications can be leaves of a term
   BDD. A single equation or inequation over a finite algebra goes through

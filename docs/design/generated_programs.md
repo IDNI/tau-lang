@@ -43,12 +43,10 @@ writes the table.
 ## Why it is done this way
 
 **A program is data.** Everything a program does is a function of the library,
-compiled once with it; `main.cpp` holds what differs between two programs, and
-`program_main.h` declares only plain structures and functions. The C++ compiler needs
-a tenth of a second and 24 MB for it. A `main.cpp` that includes `tau.h` makes the
-compiler read the engine's 284 headers and instantiate its templates again for each
-program: more than a minute, and more than 2 GB of memory. Declaring those templates
-`extern` does not help enough, because most of the time goes into reading them.
+compiled once with it. `main.cpp` holds what differs between two programs, and
+`program_main.h` declares only plain structures and functions. Including
+`tau.h` would make the compiler read the engine headers for every
+program even with `extern` template declarations.
 
 So `program_main.h` must include no other header of tau. The case
 `gen_verb-program_includes_no_engine` checks the program, and a program that needs a new
@@ -103,8 +101,9 @@ Where the notation is exact and no option changes its reading, it can be the tex
 qint.
 
 **An algebra may decline.** Without the two functions, or for a constant they do not
-write, the machine cannot be written and the program solves each step. It is slower to
-start and needs what `run` needs, and it is right. So does hsb: its elements are formulas
+write, the machine cannot be written. When `run` has a program, the
+artifact solves each step. When only the game of the verdict has a
+strategy, generation fails. The hsb algebra declines because its elements are formulas
 that are equal when they are the same tree, and options decide how a formula folds, so a
 text could read back as another tree of the same set.
 
@@ -156,8 +155,10 @@ text could read back as another tree of the same set.
 
 ## What is missing
 
-- hsb, tau and nlang write no constants, and qint none whose literal is thousands of
-  characters long, so a specification with one of them in an atom is solved at each step.
+- `hsb`, `tau` and `nlang` write no constants. `str` writes single strings.
+  The `qint` descriptor refuses text longer than half
+  `parse_tree_min_max_depth` (5,000 characters) so the program can parse
+  it on the smallest supported stack.
 - The variables of sbf get their order from the first constant that names them. A later
   constant that suits another order can take many more nodes in the program than in the
   process that wrote it.

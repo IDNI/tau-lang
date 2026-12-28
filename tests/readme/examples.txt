@@ -436,6 +436,19 @@
 > realizable all x:sbf always sometimes o1[t]:sbf = x
 = T
 
+> realizable G(all x:sbf F(o1[t]:sbf = x))
+= T
+
++ run 2 steps G(all x:sbf F(o1[t]:sbf = x))
+~ not executable: it is realizable
+! no rule decides
+
++ realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = i1[t]:sbf))
+= T
+
++ realizable G (all x:tau F (o1[t]:tau = x))
+~ no rule decides
+
 > realizable ex n:sbf always (o1[t]:sbf | n) = 1
 = T
 
@@ -1398,6 +1411,27 @@
 [Typed widths: overflow off]
 
 > overflow off
++ sat ex x:int[8] x = -100
+= T
+
+> overflow off
++ sat ex x:int[8] x = -{100}:int
+~ does not fit
+
+> overflow off
++ sat {255}:bv[8] + (0 / 0) <= {255}:bv[8]
+~ write the type of its divisor
+
+> overflow off
++ p(x:bv[8]) := x = {255}:bv[8]
++ sat p({255}:bv[8] + (0 / {1}:bv[3]))
+= T
+
+> overflow off
++ sat F ([t = 3] && o1[t]:bv[3] % 0:bv[3] != o1[3]:bv[3] % 0:bv[3])
+= F
+
+> overflow off
 > n (bv) y:bv[8] = x:bv[4]
 ~ Incompatible type information
 
@@ -1459,8 +1493,8 @@
 ~ is not determined: write its type
 
 > overflow off
-> sat x:bv[8] + y:bv[8] = z:bv[8]
-~ have widths 9 and 8
++ valid all x:bv[8] x + 0 = x
+= T
 
 > overflow off
 + sat ex x, y, z x:bv[8] + y:bv[8] = z:bv[8]
@@ -1506,7 +1540,7 @@
 ~ divides by a term that can be 0, where it has no value
 
 > overflow off
-> sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
++ valid all x:int[8] x - 0 = x
 = T
 
 > overflow off
@@ -1661,6 +1695,32 @@
 = F
 
 [Functions and predicates]
+
+> n ex x:sbf f(x) = 0
+~ f:bf<sbf>[1->1](
+~ = 0
+! quantifier stays
+
++ n all x ex y f(x,y) = 0
+~ ):tau
+! :bf<tau>
+! quantifier stays
+
++ n (ex b:sbf g(b) = a) <-> (((a & g(0)' & g(1)') | (a' & g(0) & g(1))) = 0)
+= T
+
++ n ((fex b:sbf g(b)) = a) <-> ((g(0) | g(1)) = a)
+= T
+
++ n ((fall b:sbf g(b)) = a) <-> ((g(0) & g(1)) = a)
+= T
+
++ n ex b:sbf p(b)
+~ no definition applies to it
+
+> normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))
+~ no definition applies to it
+! %1:
 
 > union(x, y, z) : sbf := x | y | z
 + n union(a, b, a)
@@ -1891,6 +1951,33 @@
 = T
 
 [Known recurrence relation limitations]
+
++ r[0]() := T
++ r[1]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1})
++ r[n]() := r[n-2]()
++ sat G ([t > 0] -> r())
+= F
+
++ r[0]() := T
++ r[1]() := [t < 1] || o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] != {1}
++ r[n]() := r[n-2]()
++ sat G ([t > 0] -> r())
+= T
+
++ q[0]() := o1[t-1]:bv[4] = {1}
++ q[n]() := q[n-1]()
++ r[0]() := q[3]()
++ s[0]() := q[3]()
++ r[n]() := s[n-1]() && q[2]()
++ s[n]() := r[n-1]() || q[2]()
++ sat G ([t > 0] -> r())
+~ calls bring a comparison with this value of an earlier step
+
++ p[0](x:bv[1]) := T
++ p[1](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0))
++ p[n](x:bv[1]) := p[n-2](o1[t-1]:bv[1])
++ sat G ([t > 0] -> p(o2[t]:bv[1]))
+~ a rule of a recurrence gives a value of an earlier step
 
 > g[0](x:sbf) := F
 > g[n](x:sbf) := T
@@ -2141,6 +2228,10 @@
 ~ <:c>:sbf := { x1' }:sbf
 
 [Available types]
+
+> p(x) := ex y y = x'
+> valid all a:sbf p(a)
+= T
 
 > p(x : sbf) := x = 0
 > n p(a)
@@ -2469,6 +2560,13 @@
 
 [Tuples]
 
++ type P = {a:sbf, b:sbf, c:sbf}
++ k(x:sbf) := x = 0
++ k[0](x:P) := x.c = 1
++ k[n](x:P) := k[n-1](x)
++ sat k(1)
+= T
+
 > valid all x:sbf, y:sbf ((x, y) = (y, x) <-> x = y)
 = T
 
@@ -2663,9 +2761,6 @@
 > explicit G o1[t-1] = 0
 ~ always o1[t] = 0.
 
-> explicit G o1[t-1] = 0
-~ always o1[t] = 0.
-
 > explicit (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
 ~ always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1]).
 
@@ -2814,6 +2909,21 @@
 = x:bv[8] = 1
 
 [Memory related commands]
+
++ neg(<:c>:int[4]) = {3}:int[4]
++ neg(x:int[4]):int[4] := x
++ sat (%1) && <:c>:int[4] = {3}:int[4]
+= T
+
++ -<:c>:int[4] = {3}:int[4]
++ neg(x:int[4]):int[4] := x
++ sat (%1) && <:c>:int[4] = {3}:int[4]
+= F
+
++ neg(<:c>:int[4]) = -<:d>:int[4]
++ neg(x:int[4]):int[4] := x
++ sat %1
+~ type the formula again
 
 > n always o1[t+1]:bv[1] = 0
 > sat (%1 && o1[0]:bv[1] = 1)
@@ -3318,6 +3428,24 @@
 ~ o2[0] := 3
 
 [Updates, claim by claim]
+
++ i1:tau := in console
++ run 3 steps always u[t] = i1[t]
+< always (o3[t]:bv[1] = 1 && ([run < 1] -> o9[t-1]:bv[1] = 1))
+< F
+< F
+~ o3[1] := 1
+~ o3[2] := 1
+! no update was performed
+
++ i1:tau := in console
++ run 3 steps always u[t] = i1[t]
+< always (o3[t]:bv[1] = 1 && ([t < 1] -> o9[t-1]:bv[1] = 1))
+< F
+< F
+~ o9[t-1]
+~ no update was performed
+! Updated specification
 
 + run 2 steps always (u[t] = i1[t] && o1[t]:sbf = 0)
 < G (o1[t] = {3}:bv[16])

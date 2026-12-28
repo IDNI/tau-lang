@@ -480,12 +480,11 @@ the user than in the tests.
     place of x gives F. Without inputs the test for an existential outside
     every temporal operator is exact. Under an operator, a single choice
     for all steps gives a stronger test for `ex` and a weaker one for `all`.
-    Several values are given only where something reads them. In `all x ex y all z always
-    sometimes A(x, y) && o5[t] = z` every comparison with x reads y too and was put to a
-    value. Copies for x would only give z more values than its comparisons call for, all
-    kept in one game. One copy is kept where it is T or F, and without inputs under an
-    outermost quantifier: in it the next quantifier stands outermost, and its value is a
-    move there.
+    For a universal choice `with_undecided_parts_as` can try one more
+    input than there are comparisons with the variable. If no comparison
+    still reads the first input after substitution, it makes no further
+    copies. It keeps that first copy if it is T or F or if the outermost
+    choice on a single trace exposes another quantifier as a first move.
   - *Clocks that end the operators.* `all z F ([t < 2] && o1[t] = z)` is
     `all z (o1[0] = z || o1[1] = z)`, a quantifier over fixed steps. Where all of these
     questions leave a formula open, its steps are written out up to the last of its

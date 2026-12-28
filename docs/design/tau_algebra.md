@@ -137,19 +137,16 @@ input does this, the output must do that" must not turn into `T` because some te
 called it true. "The same element" is decided by the two trees being one, not by a
 decision that they are equal.
 
-An update with a past operator or a starred lookback has no decision inside a run at all:
-whether it has a program depends on the steps before it, which the run knows and the element does not
-(`run_update`). So has one that a step before can meet, `F (o1[t] != o1[t-1])`: from
-step 0 fewer steps can meet it, and with `G (o1[t] = 0)` it would be 0. The same holds for the constants
-that an update hands to `u` in turn, at any depth (`with_updates_marked`). One that has no
-program after any run, or every program, is 0 or 1 as any other element. An `always`
-needs no such care. Asked from step 0 it asks less, so where it has no program there it
-has none after the steps of any run. For `same_as_written`, two literals must have
-the same normal form and two terms must have the same tree and local rules. That is
-needed at each step: `u[t] = i1[t]` compares the
-text that was typed with the value the step committed for `u`, its normal form. Where
-the two counted as different, an output the rules leave open got no value, since every
-value broke `u[t] = i1[t]`, and the run ended.
+`with_updates_marked` follows values passed to `u`, including constants
+passed on by another update. For a marked value (`run_update`),
+`tau_ba::decide` accepts a zero or one shown by `run_normalizes_to`
+or established across histories by `same_after_any_run`. See
+[revision](revision.md) for the conditions and the use of the actual past.
+
+When comparing the two sides of `u[t] = i1[t]`, `same_as_written` can
+recognize the value the step committed for `u` as the one typed for `i1`.
+It compares normal forms for literals and trees and local rules for
+expressions. A mismatch leaves equality open.
 
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
@@ -192,15 +189,12 @@ first input. The compilation gives it as hidden uninterpreted constants
 (`past_as_constants`). A decision keeps the reads as they are, and an update finds there
 what the run has played.
 
-An update uses the history the run has played. Values that agree for
-every past and have no past operators ask the same as updates when
-the run has the steps they read.
-
-A past operator (`O`, `H`, `S`, `T`) starts at step 0 in a constant.
-In an update it can refer to the steps already played.
-`{ always O (o1[t] = 1) }` and `{ o1[0] = 1 }` are equal. After
-`o1 = 1` they ask for different things as updates (see
-[Pointwise revision details](../../README.md#pointwise-revision-details)).
+For a value carried to `u`, `read_with_run` distinguishes the test for
+0 or 1 after every nonempty history from revision after the steps
+actually played. A past operator, the clock `run` or a starred lookback
+can distinguish updates whose constants agree from step 0 for every
+past. See [revision.md](revision.md) and the example in
+[Pointwise revision details](../../README.md#pointwise-revision-details).
 
 A decision on a constant may choose values before step 0.
 `sat { always (o1[t] = o1[t-1] && o3[t] = o1[t-1]) }:tau != 0` asks

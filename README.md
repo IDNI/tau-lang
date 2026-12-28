@@ -64,39 +64,25 @@
 9. [The C++ API and language bindings](#the-c-api-and-language-bindings)
 10. [The Theory behind the Tau Language](#the-theory-behind-the-tau-language)
 11. [Known issues](#known-issues)
-12. [Future work](#future-work)
-13. [Submitting issues](#submitting-issues)
-14. [License](#license)
-15. [Authors](#authors)
-16. [Contributors](#contributors)
+12. [Submitting issues](#submitting-issues)
+13. [License](#license)
+14. [Authors](#authors)
+15. [Contributors](#contributors)
 
 
 # **Introduction**
 
-Tau language is an expressive, decidable and executable formal software specification
-language. It allows for specifying software in a declarative logical manner. Imagine
-programming by writing only the tests, and automatically getting a working program
-which passes all the tests, meeting the specified requirements.
+Tau is a language for executable formal specifications. A specification
+states conditions on streams of inputs and outputs. Tau can check whether
+a program can meet those conditions for every input and, when it finds
+a strategy it can execute, run the program.
 
-Tau programs are capable of deductive reasoning over their own code and anything
-else written in Tau. Specifications can hold their own conditions for change, which
-is useful for control and safety as requirements can hold over time. A program can
-take just a new requirement as an update, and output a specification that satisfies
-the new requirement and the current specification, according to the specification’s
-conditions for change.
+Specifications can themselves be stream values. A running program can
+accept an update and keep the older requirements wherever they agree
+with it. See [Pointwise revision](#pointwise-revision).
 
-Tau language is particularly useful for self-reasoning, controlled updates and safety,
-simplified maintenance and concurrent collaborative specification.
-
-To go to the quick start [click here](#quick-start).
-
-To go to the installation guide [click here](#installing-the-tau-language-framework).
-
-For viewing known issues, future work and how to submit issues, [click here](#known-issues).
-
-For visiting the theory behind the Tau Language [click here](#the-theory-behind-the-tau-language).
-
-See the [submitting issues](#submitting-issues) section if you want to submit a report.
+[Install Tau](#installing-the-tau-language-framework) or start with the
+[quick start](#quick-start).
 
 
 # **Installing the Tau Language Framework**
@@ -215,8 +201,7 @@ On Linux the module loads GMP and libcurl from the system (`libgmp.so.10`,
 ## **Compiling the source code**
 
 To compile the source code you need a C++ compiler supporting C++23: GCC 13.3
-or newer, or Clang 19 or newer (Clang 18 crashes while instantiating the tree
-pack in `src/instantiate_pack.cpp`). On macOS the presets build with AppleClang,
+or newer, or Clang 19 or newer. On macOS the presets build with AppleClang,
 and the MSVC presets with the clang-cl of Visual Studio: tau does not build
 with cl.exe, which cannot compile cvc5. You also need CMake 3.28 or newer.
 `tau compile` builds against the tau SDK of the
@@ -318,7 +303,7 @@ To build and run the test suites:
 
 To build the Python bindings (see
 [The C++ API and language bindings](#the-c-api-and-language-bindings)), you
-need CPython 3.14 exactly, with nanobind installed in that interpreter.
+need the selected CPython version (3.14 by default) with nanobind installed.
 `./dev dep-python-venv` builds such an interpreter in `~/.tau/py314`, where
 `./dev preset` finds it; `TAU_PYTHON` names another interpreter:
 
@@ -464,22 +449,28 @@ program to the requested path. By default the program follows `run` when
 `run` can build a program. Where a
 finite machine of the data game's strategy plays in each of its cases the value that
 `run` takes there, the program
-carries that machine if it has at most `--compile-max-table-edges` edges (400
-by default) and every constant of its atoms can be written into it (`sbf`,
-`bv`, `int`, `float`, `qlt` and `qint` constants can), unless the specification revises itself through
-`u` or reads itself through `this`; otherwise the program executes the embedded
-specification as `run` does, and a warning says why. A program that carries
+carries that machine if it has at most `--compile-max-table-edges` table
+entries (400 by default) and the table can represent all its tests and
+outputs. A table can hold `sbf`, `bv`, `int`, `float` and `qlt` constants,
+single strings and `qint` constants whose printed form has at most 5,000
+characters. A program that revises itself through `u`, reads `this` or
+cannot use such a table executes the embedded specification as `run`
+does. A warning says why. A program that carries
 the machine of `run` fixes and prints the depth-zero constants of its
-specification just as `run` does before its first step. When `run` builds no
-program for the spec, the program carries the machine of the strategy of the
-game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
-with a warning: a specification with semantic operators (`-`, `&&&`, `|||`) is compiled as `run` compiles it, and
-the values of its uninterpreted constants are chosen in the same way and named in a warning of `gen`,
-not by the program;
-with no such machine, `gen` answers as `realizable` does: an
-unrealizable spec is UNREALIZABLE, a decision without a verdict gives its own
-error, which names its cause, and a realizable one gets an error that names
-why no strategy can be played.
+specification just as `run` does before its first step.
+
+When `run` builds no program, `gen` can still use the machine from the
+game that decided the specification. Any positive table limit permits
+this machine at any size. Zero forbids it. The same translation of
+`-`, `&&&` and `|||` and the same choice of uninterpreted constants
+apply as in `run`. In this case `gen` reports the choices in a warning.
+If the machine cannot be written, generation fails. Without a machine,
+`gen` reports UNREALIZABLE, the reason there was no verdict, or why
+the realizable specification has no strategy it can play.
+
+Each data game move counts as one table entry. For a Spot edge the
+table counts each alternative in the guard separately, one per
+conjunction of tests.
 
 ```sh
 # 1. Write a spec (mirror-input example).
@@ -564,9 +555,7 @@ A spec the `--aiger` export refuses, a pack whose bit type is not `bv[1]`,
 or a machine with more edges than `--compile-max-table-edges` gets the program
 that follows `run`, with a warning that names the reason. `tau gen` and
 `tau compile` print the warnings of a successful build, with or without
-`--machine`. The tests run each machine program, on fixed and on seeded random
-inputs, and check its trace against the spec
-(`tests/repl/check_compile_machine.cmake`).
+`--machine`.
 
 `tau compile -` reads the spec from stdin. With no `-o`, it writes the
 artifact to `a.build/` and the program to `a.out` (`a.exe` for Windows). With
@@ -649,48 +638,27 @@ it reached, no verdict from the synthesis backend (a missing tool such as
 `ltlsynt`, or an internal error), or, in the cases named as not decided
 (see [Satisfiability](#satisfiability)), an UNKNOWN that says why.
 The global options, the limits among them, are given before the verb
-(`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
-refused the same way.
+(`tau --time-limit 120 compile spec.tau`).
 
-Full worked example: `examples/reactive_program/` (the `Makefile` runs
-`tau compile`; its `main.cpp` documents the shape of the emitted
-`tau_program` class, which the library API `build_program_desc` +
-`emit_program` in `src/cpp_codegen.h` produces over its `program.tau`, as
-`tests/unit/test_cpp_codegen_program_desc.cpp` does to build and run it).
+In [the reactive program example](examples/reactive_program/) the
+Makefile runs `tau compile` and the C++ driver shows how to use the
+`tau_program` class.
 `examples/ask_check_again/` is a program that decides what to ask a language model next
 (see [str](#str--strings-compared-for-equality)): its host runs it interpreted or compiled.
 
-**Correctness**: synthesis produces a program whose behaviour is consistent
-with the spec on every input trace.  Unrealizable specs are rejected up front.
-
-Pointwise revision (PWR) happens before code generation: a spec already
-produced by PWR can be compiled and stepped like any other realizable spec.
-A spec whose tau-typed update stream `u` revises it while it runs is
-executed by the program as `run` executes it, revisions included.
+A specification already revised can be compiled like any other.
+A program that revises itself through `u` executes the embedded
+specification as `run` does, revisions included.
 
 See the [command-line reference](#command-line-interface) for the `tau`
 options.
 
 ---
 
-To start using the Tau Language, download the latest release from the
-[GitHub page](https://github.com/IDNI/tau-lang/releases/tag/v0.8.6). Once
-you have downloaded and installed the executable (see the Section
-[Installing the Tau Language Framework](#installing-the-tau-language-framework)), you can run
-it from the command line by typing `tau`.
-
-The programming model underlying the Tau Language is fully declarative. You
-specify, possibly only very implicitly, how the current and previous inputs and
-outputs are related, at each point of time. As a result, you do not write a program
-in the Tau Language, but a specification which effectively represents all programs that
-meet this specification. Once you run a specification, you actually run one
-automatically-chosen representative program from that set.
-
-In the scope of the Tau Language, a specification is [satisfiable](#satisfiability-and-execution),
-loosely speaking, if for all inputs, at each point in time, there exist outputs,
-that do not depend on future inputs while matching the specification.
-Implied from this definition is that all satisfiable specifications run
-indefinitely no matter what the inputs are.
+After [installation](#installing-the-tau-language-framework), type
+`tau` to open the REPL. A specification describes a set of programs.
+When you [run](#satisfiability-and-execution) it, Tau chooses one
+program from that set if it can build a strategy.
 
 For example, the following specification:
 
@@ -794,28 +762,15 @@ and workings.
 
 # **The Tau Language**
 
-The core idea of the Tau Language is to specify how current and previous inputs and outputs of a program
-are related over time, using the first-order theory of finite and infinite atomless Boolean algebras
-extended with a time dimension, represented by the natural numbers starting at 0. It was carefully crafted around being purely logical,
-allowing efficient and decidable satisfiability checking, while being executable,
-yielding a framework to enable program synthesis.
+A specification relates inputs and outputs at steps numbered from 0.
+For example, `G([t > 0] -> o1[t] & o1[t-1] & i1[t] = 0)` requires
+the current output, the preceding output and the current input to
+have empty intersection at every step after the first.
 
-For example, you can write `G([t > 0] -> o1[t] & o1[t-1] & i1[t] = 0)`
-which means that the current output `o1[t]`, the previous output `o1[t-1]`, and the current input `i1[t]`,
-have to have an empty intersection. The set-theoretic perspective of Boolean algebra
-is given by Stone's representation theorem for Boolean algebras. More concretely,
-when a Tau specification is treated as a Boolean algebra element,
-it can be seen as a set of all programs that admit that specification, and the Boolean
-operations are the set-theoretic union/intersection and complementation.
-
-A key feature is the ability of checking satisfiability of Tau specifications within Tau specifications
-using the theory of Boolean equations and an abstraction of specifications to Boolean algebra elements.
-This enables, in particular, a novel approach to software updates. A specification which is currently
-executed, can take as an input an arbitrary new Tau specification, seen as an update, check if the proposed new specification is
-satisfiable and incorporate the update into the existing specification using an operation we call pointwise revision.
-Section [Pointwise revision](#pointwise-revision) provides a more detailed introduction to this feature and how to use it.
-
-The following is a general introduction to using the Tau language.
+A specification can itself be a value of the Boolean algebra of
+[sets of programs](#program-level-combination-of-specifications).
+A running program can check such a value before accepting it as an
+[update](#pointwise-revision).
 
 ## **Tau specifications**
 
@@ -1947,7 +1902,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
-| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. A term of type tau with more is taken apart until no part has more; a specification with more is decided as one (0 = never split). |
+| `program-set-max-disjuncts` | 64 | Maximum number of intersections to form at once when distributing a union. Zero disables this expansion. See [Program-level combination of specifications](#program-level-combination-of-specifications). |
 | `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
 | `max-cover-products` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |
@@ -2182,7 +2137,7 @@ declares `nlang-http-timeout`
 each answer cache of the oracle, a full cache is emptied, default 65536, 0 =
 no cap) and `nlang-max-tokens` (tokens per
 reply of an Anthropic model, default 16000, and 0 means the default). The options of `bv` are listed
-under [the command line options](#tau--interpreter-and-repl). The tau algebra
+under [REPL options](#repl-options). The tau algebra
 uses the prefix `ba-`: `ba-component-factoring` and `ba-decision-pins`.
 `qlt-t3-cap` reads `TAU_QLT_T3_CAP`, and `bv-blastdepth` reads
 `TAU_BV_BLASTDEPTH`, by the same rule.
@@ -2194,12 +2149,12 @@ The limits of the engine:
 | `spec-size-warn` | 0 (off) |
 | `revision-history-steps` | 32 (0 = every step) |
 | `revision-by-rule` | off |
-| `block-max-splits` | 0 (unlimited). Has no effect. |
-| `block-max-rounds` | 0 (unlimited). Has no effect. |
+| `block-max-splits` | 0 (no effect) |
+| `block-max-rounds` | 0 (no effect) |
 | `ba-decision-pins` | 4096 (0 = none) |
-| `cqe-max-clauses` | 0 (unlimited). Has no effect. |
+| `cqe-max-clauses` | 0 (no effect) |
 | `lgrs-max-vars` | 8 |
-| `block-squeeze-cap` | 64 (0 = unlimited). Has no effect. |
+| `block-squeeze-cap` | 64 (no effect) |
 | `max-def-passes` | 0 (no effect) |
 | `max-enum-steps` | 0 (no effect) |
 | `max-probe-steps` | 0 (no effect) |
@@ -2426,11 +2381,8 @@ left: each comparison says itself whether the step it reads exists (see
    `p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1` is `F`.
    The same rule applies at a given recurrence index. Without an index,
    Tau calculates the fixed point first and checks the resulting formula.
-   Two calls that bring one comparison into a round of it are two comparisons,
-   as in the text written out. Two rounds are the same when one is the other with its
-   comparisons exchanged. Tau refuses the text where the two would need different truth
-   values and each step of the recurrence brings the comparison again, or a call in an
-   argument decides which rule brings it.
+   For missing reads in the rounds see
+   [Known recurrence relation limitations](#known-recurrence-relation-limitations).
    The surrounding formula can supply the type of a stream in the body.
 10. **Refused as not supported yet** beside a read back: a quantifier with a
    temporal operator in its scope whose value no step names.
@@ -2540,14 +2492,22 @@ it then has no effect.
     all inputs of a step, outputs that meet the body. This rule gives a verdict and no
     strategy: with `ltl-witness`, `ltl-export-strategy` or `explain`, and with
     `ltl-fixpoint-route off`, a formula that no other rule settles is refused.
-  - No `always` carries a value from one step to the next, there is no input, no value is
-    of type `tau`, and below the quantifier each stream is read directly under a
-    `sometimes`, not under a `sometimes always`:
+  - On infinite traces the direct route can decide goals that can be met
+    arbitrarily late. This rule gives a verdict from step 0 without a request
+    for a strategy. It requires a closed formula with no inputs, uninterpreted
+    constants, values of type `tau`, past operators or starred reads.
+    Each invariant must constrain only one step at a time. A goal can read
+    several relative steps, with no fixed read or deadline. These conditions
+    apply after normalization. Quantifiers can surround `sometimes` or
+    `always sometimes`, or stand between the two operators.
     `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`, and so is
-    `realizable all x:sbf always sometimes o1[t]:sbf = x`. An element of `sbf` is written
-    as a finite formula, so a program can list them all, one after the other, and
-    one list in which each element comes back without end serves every `x`.
-    `run` cannot build a program for these specifications.
+    `realizable all x:sbf always sometimes o1[t]:sbf = x`. The elements
+    of `sbf` are countable. Putting the quantifier between the operators
+    also works. `realizable G(all x:sbf F(o1[t]:sbf = x))` is `T`.
+    The same rule applies to `qlt`, `qint` and `str`. It can apply to
+    one [independent part](#compositional-synthesis) even when another
+    reads an input. It does not cover `sometimes always`.
+    For these examples `run` reports "not executable: it is realizable".
   - Time constraints end every temporal operator in its scope, over infinite traces. The
     steps that they leave are written out. So no program meets
     `all z:sbf sometimes ([t < 2] && o1[t]:sbf = z)`, as two steps show no more than two
@@ -2616,9 +2576,8 @@ it then has no effect.
   fixed step of a bitvector of at most `ltl-fixed-step-split-max-bits`
   bits (2 by default) is split into its values instead, one case per
   value; a wider one, or one of any other type, reads its held copy. The
-  split repeats its latches and the testers of `S` and `T` for each value:
-  `ltlsynt` can take minutes on a 2-bit one, where the held copy takes
-  about a second, which is why infinite traces never split.
+  split repeats its latches and the testers of `S` and `T` for each value.
+  Infinite traces always use the held copy.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
@@ -2643,8 +2602,7 @@ it then has no effect.
   level, so an input whose parse tree, before the parser shapes it, has more
   levels than the stack of the thread that reads it holds is refused with a
   parse error that says it is nested too deeply and names the limit, before
-  it overflows the stack.  The limit follows the stack that thread has left
-  (`parse_tree_max_depth()` in `src/parse_tree_depth.h`): half of it, at
+  it overflows the stack. The limit uses half the thread's remaining stack at
   about 400 bytes a level, and never fewer than 10000 levels.  The `tau`
   executable, and a program `tau compile` builds, reads on a thread with a
   stack of 1 GiB (an eighth of an address-space limit at most; the main
@@ -2929,14 +2887,21 @@ an internal error. A run,
 `explain` and `tau gen` always use the compiled specification, since they need
 the program itself.
 
-A union in an expression with no `^` is decided part by part. The expression is
-brought to a union of intersections, with its complements at the literals, each
-read over the inputs of the whole expression. The set is nonempty when one of
-the intersections is, and empty when each of them is. So `(A ||| B) &&& C` is
-decided as `A &&& C`, then `B &&& C`, each a game with no selector. When one of
-them gives no verdict and none has a program, or the union has more than
-`program-set-max-disjuncts` of them (64 by default), the whole compiled
-specification decides. Each member of the set fixes one value for each
+For a verdict Tau can distribute a union over an intersection. For
+example, `(A ||| B) &&& C` has a program if either `A &&& C` or `B &&& C`
+has one. Both use the inputs of the whole expression. A symmetric
+difference also splits into two parts, one for each operand alone.
+If no part gives a program and a part gives no verdict, Tau can try
+the compiled specification.
+
+`program-set-max-disjuncts` limits how many intersections Tau forms
+at once (64 by default). Above the limit a specification is compiled
+as a whole. When testing a term of type `tau` for emptiness, Tau can
+split a union inside a product and apply the limit again to each part.
+Zero disables distribution by this option. Tau can still test the sides
+of a union separately and split independent operands.
+
+Each member of the set fixes one value for each
 uninterpreted constant at that depth. A program in the union belongs to
 one of the intersections with the same choices of constants. An expression
 none of whose operands reads an input,
@@ -2994,12 +2959,11 @@ Through the C++ API, `api::program_set_realizable` says whether a term of
 type tau is nonzero, and `api::program_set_compile` gives the compiled
 specification and the names of its hidden streams.
 
-The splitter compares specifications by trace implication. When every trace
+Pointwise revision can compare specifications by trace implication. When every trace
 of `S1` satisfies `S2`, every program that realizes `S1` realizes `S2`, so
 `{ S1 }:tau <= { S2 }:tau`; the converse does not hold. The pointwise revision
 asks this for the steps to come, after any steps before
-([Pointwise revision details](#pointwise-revision-details)), and no game is
-played at each update.
+([Pointwise revision details](#pointwise-revision-details)).
 `{ always o1[t]:sbf = 1 }:tau <= { always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) }:tau`
 is `T`. Without the constraint it is `F`: after a past with `o1[-1] = 0` the right
 one asks `o1[0] = 0`.
@@ -3177,23 +3141,20 @@ key the value by). `ltl` names each parameter.
 
 ### Satisfiability
 
-The notion of satisfiability in the Tau language is non-standard and conceptually defined in such a way
-that a satisfiable Tau specification can be executed indefinitely regardless of the
-inputs given to the specification. In particular, a specification is unsatisfiable
-if a particular sequence of inputs would result in a contradictory situation.
+A specification is satisfiable if one strategy meets it for every
+input sequence. At each step the environment chooses the inputs first.
+The strategy can use those inputs and the steps already played to
+choose the outputs. It cannot depend on later inputs. This order of
+the universal input and existential output quantifiers is called
+*time-compatibility*.
 
-This notion of satisfiability is achieved by a certain quantification pattern of
-streams, which we call *time-compatibility*. More precisely, all input streams are quantified
-universally and all output streams are quantified existentially in such a way that
-1. the ordering of
-   quantifiers is increasing with respect to the time step to which the quantified variable refers and
-2. the outputs always depend on the inputs in a given step.
+By default the strategy must meet the specification on infinite traces.
+On [finite traces](#finite-traces-ltlf) it must also choose an end.
+A positive verdict need not supply an executable strategy. See
+[Known LTL limitations](#known-ltl-limitations).
 
-More informally, we can think of the phrase that _for all input,
-there exists output at each point in time such that the Tau specification
-can be satisfied_ (in the standard sense).
-
-The following example shows the explained quantification pattern of a step after step 1 for the Tau specification `G(o1[t] = i1[t] && ([t > 1] -> (i1[t-2] = 1 -> o2[t-1] = 1)))`:
+For `G(o1[t] = i1[t] && ([t > 1] -> (i1[t-2] = 1 -> o2[t-1] = 1)))`
+the order of the values used at a step after step 1 is
 ```
 all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 )
 ```
@@ -3215,9 +3176,6 @@ the pin as an assumption, `(G(i1[2] = …)) -> (…)`, makes it a condition on
 the environment instead: the guarantees have to hold only on the runs where
 the input takes that value.
 
-This explanation of satisfiability neglects the fact that a contradiction can, in fact, occur only
-after a specification is executed for a certain number of steps. The entire procedure is, hence, (much) more involved.
-Further resources concerning the details can be found in the [theory section](#the-theory-behind-the-tau-language).
 
 A specification without a temporal operator that reads `t` is refused as too
 open; no implicit `always` is read into it. Write the `always` yourself, with a
@@ -3519,8 +3477,9 @@ applications and comparisons determine them.
 `f:bf<sbf>[1->1]`, and 0 or 1 for `f:sbf[1]`. What cannot be read from the formula has
 to be written, as in `ex f:bf<sbf>[2->1]` or after an application, as in
 `f(x, y):sbf`: a command is refused when nothing gives the
-number of arguments of a function or its algebra. A function has no default
-algebra, unlike an element, which is of type `tau` when nothing types it. Refused
+number of arguments of a function or its algebra. A function variable has
+no default algebra. Untyped elements default to `tau`. They can supply
+that type when [normalizing an unresolved call](#functions-and-predicates). Refused
 as well is a function that is applied to different numbers of arguments, compared
 with an element, or written with a type other than the one it is bound with. A
 declared type stands for its definition here as well: with `type A = sbf`,
@@ -3675,8 +3634,10 @@ their values at every argument.
 ### `solve`
 
 `solve` gives values to what is free in its argument, to the variables and to the
-functions. A name that is applied, that no quantifier binds and that has no
-definition is a free function. Its value is printed like a definition, with the
+functions. An unbound name with no definition, used as a term with
+arguments, is a free function. This requires at least one argument
+and no index or `fallback`. An undefined predicate is refused.
+The value of a free function is printed like a definition, with the
 arguments `x1`, `x2`, .... For example, `solve all x:sbf f(x) = x'` prints
 
 ```
@@ -4543,14 +4504,14 @@ syntax:
 | a variable, stream or constant of type `bv[n]` or `int[n]` | `n`                                  |
 | an untyped constant                     | the width its position gives; an error when none does   |
 | the untyped literal `0` where nothing gives a width | 0: it is the zero of whatever it meets      |
-| `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
+| `a + b`                                 | `max(W(a), W(b)) + 1` if both widths are positive, otherwise the larger width |
 | `a * b`                                 | `W(a) + W(b)`                                           |
 | `a << k`, `k` a written constant        | `W(a) + k`                                              |
 | `a >> k`, `k` a written constant        | `W(a)`                                                  |
 | `a / b`                                 | `W(a)`                                                  |
 | `a % b`                                 | `W(b)`                                                  |
 | `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
-| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one         |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the common width of the operands |
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening zero-extends |
 | `(bv) a`                                | `W(a)`, also beside a side of another width: `(bv) y:bv[8] = x:bv[4]` is refused (write the width, `(bv[4]) y:bv[8] = x:bv[4]`; under `overflow on` it narrows `y` to 4 bits) |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
@@ -4573,7 +4534,7 @@ the `int[m+1]` that holds the same numbers:
 
 | Term                                    | Type                                                    |
 |-----------------------------------------|---------------------------------------------------------|
-| `a - b`, both `bv` or both `int`        | `int[max(W(a), W(b)) + 1]`                              |
+| `a - b`, both `bv` or both `int`        | `int[max(W(a), W(b)) + 1]` if either width is positive, except that an `int` minus a widthless zero keeps its width. Two widthless zeros supply no width. |
 | `a + b`, `a * b`, both `int`            | an `int` of the width in the table above                |
 | `-a`, `neg(a)`; `abs(a)`, `a` an `int`  | `int[W(a) + 1]`                                         |
 | `a / b`, both `int`                     | `int[W(a) + 1]`: the least number divided by -1 needs the bit |
@@ -4591,6 +4552,10 @@ overflow off. valid all x:int[8] (x + {1}:int[8] > (int[9]) x)   T
 
 An operation is as wide inside a difference as it is alone: `0 << {3}` has 3 bits
 in `(0 << {3}) - {1}:bv[2]` too, which is an `int[4]`.
+
+In `x:int[8] = -100` the minus supplies the sign, leaving seven bits for
+the unsigned number 100. In `x:int[8] = -{100}:int` the number itself
+must fit in seven **signed** bits. For the least value write `{-128}:int[8]`.
 
 `min`, `max`, the Boolean operators and the sides of a comparison need operands
 of one family. Floating-point arithmetic keeps its type, so its operands and its
@@ -4643,19 +4608,29 @@ These are type errors, each with what to write instead:
 * a width over the widest bitvector type, `bv[65535]`.
 
 **Division and remainder by zero.** Under `overflow off`, the result of
-`x / 0` or `x % 0` can be any number of its result type. The bare `0` in `0 / y`
-has no bits of its own, so the type is that of the place, as in `x = 0 / y`,
-and where the place gives none, as in `x + 0 / y`, that of `y`. Equal operands of
+`x / 0` or `x % 0` can be any number of its result type. Equal operands of
 the same types give the same quotient at a step, and likewise the same
 remainder. The two operations are independent. The choice can change at
 the next step.
+
+The tables give `0 / y` the width of the bare zero. A comparison such
+as `x = 0 / y` can supply that width. Where no width is supplied, as in
+`x + (0 / y)`, Tau reserves the width of `y` for the quotient and allows
+for a carry in the sum. A divisor known to be nonzero, such as
+`{1}:bv[3]` or `y | {1}:bv[3]`, leaves the quotient at zero bits.
+Likewise, if the remainder `x % 0` has no width from its context,
+it needs the width of `x`. If neither operand supplies a width either,
+give the divisor a type.
 
 A quotient at zero is compared within one choice of the quantified variables.
 A text whose answer hangs on the same division at two values of a quantified
 variable is refused, such as
 `sat all x:bv[2] (x / {0}:bv[2] != 0 && x' / {0}:bv[2] = 0)`.
 
-Tau answers a question when the answer is independent of that choice.
+At a given step a fixed read and a moving read of the same sample agree.
+Two goals whose clock tests force that same step also share the choice.
+Tau can still refuse a question if only the data force the goals to
+coincide. A verdict requires the same answer for all choices.
 For example, `sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]` is refused. Negating
 the comparison still leaves the choice open. Comparing the quotient
 with itself by equality holds for every choice.
@@ -4687,7 +4662,8 @@ every quotient.
 A value of type `tau` is a set of programs on its own, and the text around it
 cannot cover zero inside it. One that depends on a quotient at zero, such as
 `{ {5}:bv[3] / 0 = 0 }:tau`, is refused where a comparison asks for it, also when
-it is typed in during a run. As an update it is not applied.
+it is typed in during a run. If it reaches revision as an update, the
+update is refused and the run continues.
 
 A cast from a floating-point type still needs a number that fits the
 target type at every value of a join or meet (see [Floating point](#floating-point)).
@@ -4706,10 +4682,17 @@ for what was typed, also in the braces of a constant and beside `-`, `&&&` and `
 though over infinite traces it is shown with its reads ahead moved back. The entry
 itself does not change. Its variables stay its own: a quantifier written around `%1`
 does not bind them, and a name read under `charvar off` stays one name in a formula.
-A call in it such as `neg(x)` means the function of that name once one is defined. Other
-operators are shown as such a call, too, but are none: `-x` and `x ^ {-0.0}:f16` as `neg(x)`,
-`x < {0.0}:f16` as `signbit(x)`. Where a text with one of them has to be read again beside a
-definition of that name, the reference is refused.
+If you typed `neg(x)`, a later definition of `neg` with one argument
+applies to that call. A minus in `-x` remains a minus. Tau may display
+`-x` and `x ^ {-0.0}:f16` as `neg(x)`, and `x < {0.0}:f16` as
+`signbit(x)`. Display alone changes nothing. When a new definition
+or a mode change requires rereading the text, Tau can no longer
+distinguish some of these operations. For example, after a definition
+of `neg`, a stored equality between `neg(x)` and `-y` can display
+two calls of `neg` where you typed one. Tau then refuses the
+reference and asks you to type the formula again. For a free
+function in a stored answer see
+[Functions and predicates](#functions-and-predicates).
 
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the
@@ -5061,18 +5044,10 @@ wraps at 64 bits and it is `F`). Otherwise a
 shift whose exact width does not fit in 64 bits is past the cap, and its
 error gives no width.
 
-**Cost.** The mode is inert — identical performance — when off. When on,
-a ground or lightly-quantified spec runs about as fast as the default mode;
-widening one atom's arithmetic by a few dozen extra bits is cheap for CVC5.
-Quantified nonlinear arithmetic is a different story: doubling the width of
-a product inside a quantifier can turn a query that is answered into an
-intractable one, e.g.
-`valid all x all y ((x:bv[64]*y:bv[64])/y = x || y = {0}:bv[64])` answers in
-a few seconds in the default mode but does not finish in five minutes
-once widened to bv[128]. The mode is at its best for executable specs and
-ground or lightly-quantified reasoning; deep quantified nonlinear
-arithmetic may need the cap, or restructuring the specification, to stay
-tractable.
+**Cost.** Widening a product under a quantifier can make the decision
+expensive. For example, in
+`valid all x all y ((x:bv[64]*y:bv[64])/y = x || y = {0}:bv[64])`
+the product grows to 128 bits. The width cap also applies under quantifiers.
 
 The guard idioms from the previous section are for the default mode. With the
 exact mode on, the constant threshold and the two forms of the subtraction stay
@@ -5200,12 +5175,13 @@ on equal ones, and `valid all y q(y)` is `T`. In the steps of a fixed point such
 is brought to its value first: `k[n](x) := g[n](k[n-1](x), 1)` beside `g[n](x, x) := 1` takes
 `g[n](x, x)` at each step at which `k` was 1 at the step before.
 
-When the heads of two rules take a call, the more specific head applies,
+After [tuple arguments](#tuples) have been expanded, the more specific
+of two matching heads applies,
 whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
 before `h(x, y)`. In general the head with fewer index variables applies
-(`f[n,n](x)` before `f[n,m](x)`), then the head that repeats more parameters,
-and on a tie the one defined first. Neither the order of the definitions nor the order in which the calls of
-a formula are written out has another say in it.
+(`f[n,n](x)` before `f[n,m](x)`), then the larger argument pattern.
+Count each part of the pattern except the first occurrence of each
+parameter. On a tie the rule defined first applies.
 
 Every command that decides a formula (`sat`,
 `unsat`, `valid`, `lgrs`, `realizable`, `unrealizable`,
@@ -5220,37 +5196,43 @@ message names both ways out: define `f`, or bind it as a function with `ex f` or
 `all f`. A direct cycle can report "a call of a definition comes back to
 itself with the same arguments, so it has no value". An unresolved call
 can instead report that its definition "needs the value that it defines".
-`solve` refuses such a call only where the name has definitions of
-another form, where the call stands as a formula, and where it has an index, a
-fallback or no arguments; any other applied name without a definition is a free
-function there, one of the unknowns. A function given its own type, as in
+An unknown name can instead be a free function in
+[`solve`](#solve). A definition of the same name with the wrong
+number of arguments still makes the call an error.
+A function given its own type, as in
 `g:bf<sbf>[1->1](b)`, is already a variable.
 
-`normalize` and `qelim` eliminate a quantified element from the arguments of a
-function that has no definition. It is a Boolean function of its arguments, given by its
-values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
-So `qelim ex b:sbf g(b) = a` says that a lies between the meet and the
-join of the two values. Repeated arguments and their complements share one choice.
-For example, `g(x,x')` needs only `g(0,1)` and `g(1,0)`. Several Boolean terms in
-one tuple can also depend on just one quantified element. At `x = 0` and `x = 1`,
-`g(x & a,x & b)` reads `g(0,0)` and `g(a,b)`. A single argument needs at most two
-values however many elements it holds. Every further choice that does not follow
-from the others doubles the number of values in the answer.
+For `normalize` and `qelim`, a call without a type or definition initially
+stands for one letter. If a quantifier would remain over an argument
+and its scope contains no temporal operator, Tau tries again with the
+name as a free Boolean function. All its calls must agree on one number
+of arguments and one Boolean algebra for arguments and result. The name
+cannot also stand for an ordinary variable. A predicate or a function
+over an order such as `qlt` needs a definition for this step.
+An equation can remove the quantifier before this is needed.
+For example, `ex b:sbf (p(b) && b = a:sbf)` becomes `p(a)`.
+A moving read cannot be substituted this way into a predicate whose
+definition could read the argument at other steps. Without a definition
+of `k`, `normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))` is refused.
 
-The name of such a function needs no type of its own: where a quantifier would stay over
-its argument otherwise, it takes the type of its calls. The first call shows a
+For the values that determine a Boolean function see
+[What the functions are](#what-the-functions-are).
+For example, `qelim ex b:sbf g(b) = a` says that `a` lies between the meet
+and the join of `g(0)` and `g(1)`. Repeated arguments and complements
+share one choice. For `g(x,x')` the two calls are `g(0,1)` and `g(1,0)`.
+For `g(x & a,x & b)` they are `g(0,0)` and `g(a,b)`. Each independent
+choice doubles the number of combinations before simplification.
+
+The first call in the answer shows a
 non-default type on the name. For example, `n ex x:sbf f(x) = 0` gives
-`f:bf<sbf>[1->1](0)f(1) = 0`. Over `tau` the name stays bare. If nothing else
-supplies the algebra for `solve`, one call states it after the arguments,
-as in `f(0):tau & f(1) = 0`.
-Refused are calls of one name at two types or with different numbers of arguments, a type
-that is no Boolean algebra, such as `qlt`, and a predicate, which its truth at 0 and 1
-does not give. Then define the name first. Any other call without a definition is taken as
-one letter.
+`f:bf<sbf>[1->1](0)f(1) = 0`, up to the order of the factors.
+Over `tau` the name stays bare and a call can show the type after its
+arguments, as in `f(0):tau & f(1) = 0`. This supplies the type if you
+pass the answer to `solve`.
 
-A definition of the name that is given later applies to `%1` as well. Where the name took
-its type from the calls, the definition has to be a Boolean function of the same type, as
-the answer speaks of one. `f(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)` applies an operator
+A later definition also applies when you reuse an answer such as `%1`.
+For a free function in that answer the definition must be a Boolean
+function of the same type. `f(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)` applies an operator
 to its argument, and `f(x:bv[4]):bv[4] := x + {3}` does arithmetic, so with one of them
 `%1` is refused, and the question is to be typed again.
 
@@ -5315,7 +5297,7 @@ its head: `f(x) := r[n](x)` is refused with "Definition cannot use the relative
 offset: its head declares no offset to bind it", so give the head an offset,
 `f[n](x) := r[n](x)`, or use a fixed index.
 A relative index can match where its steps back stay at 0 or above. The
-most specific matching head wins, with the first winning a tie. A needed
+[usual order of heads](#functions-and-predicates) applies. A needed
 cycle with the same arguments is refused, as when `f[n]` calls `g[n]` and
 `g[n]` calls `f[n]`, or with `f[n](x) := f[0](x)` and no separate base case.
 A rule may call its own index with different arguments. With
@@ -5324,13 +5306,11 @@ and `n f({3}:bv[8])` give `T`. Expansion can also continue indefinitely.
 Set `time-limit` or `memory-limit` to bound the command.
 `-P, --max-def-passes` is retired and has no effect.
 
-Furthermore, we support the calculation of a fixpoint of a defined recurrence relation during normalization.
-The syntax is to call a defined recurrence relation as
+To ask for a fixed point during normalization, omit the index.
 ```
 name "(" [ term ("," term)* ] ")" [":" type] [ "fallback" fp_fallback ]
 ```
-hence, omitting the `index`. For example, using the recurrence relation `h` from above,
-we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,z,w)`.
+For example, for the recurrence `h` above, type `normalize h(x,y,z,w)`.
 A definition without an index can have the name and the number of arguments of a
 recurrence. The one stated later then has the calls without an index: `h(x) := ...` after
 `h[0](x)` and `h[n](x)` takes them from the recurrence, which keeps the calls with an index,
@@ -5418,8 +5398,8 @@ T, T, x = 1, T, ..., a loop. A call that no rule rewrites past the rules of
 fixed indexes, such as one of a relation with no rules, has a value of its own
 at each index, which the definitions leave open: when the values of the call
 do not depend on it (`f[0](x) := T` and `f[n](x) := f[n-1](x) || u[n](x)`
-give T), the enumeration decides as before, and when they do, it stops with
-an error that names it. A call a rule makes may have several indexes that
+give T), the enumeration decides as before. Otherwise the rule above for
+missing definitions applies. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
 `normalize f(Y)` gives `Y = 0`. An index merely passed on can be
@@ -5435,8 +5415,6 @@ A comparison that needs a missing read follows the same rules as when
 written outside the recurrence. Over finite traces this includes reads
 past the last step. Over infinite traces a required read before step 0
 can leave the formula without a value.
-A rule that gives the value of an earlier step to a call with an index, as in
-`p[n](x) := p[n-1](o1[t-1])`, is refused when a command asks for its fixed point.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -5445,18 +5423,41 @@ predicates. For example:
 normalize h(x,y,z,w) fallback last
 ```
 
-Tau places no limit on the number of rounds it enumerates. With finitely many places
-in the state and finitely many values at each place, a state must repeat.
+Tau places no limit on the number of rounds it enumerates. The command's
+time and memory limits still apply.
 The result is a **partial fixed point**. If the requested relation stays
 the same throughout the repeat, it is the answer, even if a relation it
 calls keeps changing. Otherwise the loop selects the fallback.
 The values need no order.
 
-It should be noted that recurrence relations in the Tau language are a conservative extension,
-meaning that they do not add to the general expressiveness.
-
 ### Known recurrence relation limitations
 
+- **Missing reads in a round.** On infinite traces each occurrence of a
+  comparison that lacks a sample has its own unknown truth value at that
+  step. This includes copies introduced by calls. Expanding a connective
+  such as `<->` preserves the truth value of each original occurrence.
+  For each assignment to uninterpreted constants, Tau may pair copies
+  of the *same* comparison in any order between two rounds. One pairing
+  must work for all argument tuples for that assignment. An unpaired
+  copy must have no effect.
+  A clock guard can make a copy irrelevant at every step that lacks the sample.
+  A guard around the fixed point call does not guard the comparisons in
+  its rules. Normalizing a call on its own has no first step and assumes
+  the samples exist. It can therefore find a fixed point where deciding
+  a specification finds a loop.
+
+  Tau expands calls at fixed indices where it can. If recursive calls still
+  bring several copies into a round, Tau can refuse the fixed point even
+  before deciding the surrounding formula. This can happen when the copies
+  can affect the answer in opposite directions, when a call in an argument
+  selects between copies, or when parallel sequences of rounds use them differently
+  (for example the even and odd rounds of `r[n]() := r[n-2]()`). The
+  message begins "calls bring a comparison with this value of an earlier step".
+  A rule that passes an earlier sample to an indexed call, as in
+  `p[n](x) := p[n-1](o1[t-1])`, can also prevent the calculation. The
+  message begins "a rule of a recurrence gives a value of an earlier step".
+  On finite traces a recurrence cannot take a missing read as an argument,
+  even through a function.
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and
   `g[n](x:sbf) := T` the call `g[<:c>](0:sbf)` is refused. The proposed reading
   gives `<:c>` one index for the whole query. Then `sat` would ask whether
@@ -5464,10 +5465,12 @@ meaning that they do not add to the general expressiveness.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
-  (such as `g[0](x)` of a recurrence with no base rule). First the comparison
-  tries the calls as values of their own, as constant functions, as projections
-  onto one argument and as loops, whose value the `fallback` of each call
-  says. Where none of these settles it a call of a
+  (such as `g[0](x)` of a recurrence with no base rule). With no quantifier
+  or temporal operator in either value, agreement even with an independent
+  value for each distinct call suffices. Where no rule fixes the relation
+  at particular arguments, Tau also looks for a difference using constant
+  functions, projections onto one argument and, for calls without an index,
+  loops with the stated `fallback`. If this fails, a call of a
   function is read as a Boolean function of its arguments,
   `g(x) = g(0)x' | g(1)x`, with any values at the corners `g(0)` and `g(1)`.
   That is done when every such call is of a function (not of a
@@ -5482,9 +5485,8 @@ meaning that they do not add to the general expressiveness.
   `g[0](0:sbf) g[0](1)'`. When nothing settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
   resolves, and no meaning of those calls tried tells them apart" (or "the
-  equivalence ..."), which names the two values and the reason the calls
-  are not read exactly. This is a gap in Tau, not an error in the
-  formula.
+  equivalence ..."). The message names the two values and, if the
+  comparison at 0 and 1 was inapplicable, says why.
 
 ## **Constants**
 
@@ -5839,7 +5841,7 @@ In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mea
 same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
 and `all x sometimes ...`, one value for all steps, are decided for a type with
 finitely many values, such as `bv[2]` (where Tau finds no shorter way it tries every
-value, which can take minutes for a type of 16 values or more), and for any type
+value), and for any type
 where the formula names the value: in `ex x (x != 0 && always o1[t] = x)` it is
 the value of `o1`, which keeps it from step 0 on, and in `ex x always o1[t] ^ x = o2[t]`,
 or with `+` over numbers whose sums wrap, what `o1` and `o2` leave for it. Where it
@@ -6121,9 +6123,10 @@ programs (see
 { always i1[t]:bv[1] = 0 }:tau'          # every program: none keeps an input at 0
 ```
 
-A value is 0 when its specification is unrealizable and 1 when it is
-valid. Two values are equal when the same programs realize them, so
-deciding a comparison of tau values plays a synthesis game. The formula
+A specification gives 0 when it is unrealizable and 1 when it is
+valid. Two values are equal when they contain the same programs.
+For values carried to `u`, see [Pointwise revision details](#pointwise-revision-details).
+The formula
 connectives are not operations of this algebra. With them and the zero of
 unrealizability, tau values are no Boolean algebra:
 `{ always i1[t]:bv[1] = 0 }:tau` and `{ sometimes i1[t]:bv[1] != 0 }:tau`
@@ -6508,9 +6511,6 @@ Inside `{...}:hsb`, `&`, `|` and `~` combine constraints; every `&`/`|`
 combination must be parenthesised.  The same combinations are also available
 through the Boolean algebra operations at the formula level.
 
-The test suite (`src/boolean_algebras/hsb/tests/test_hsb.cpp`) covers halfspace construction, cell feasibility,
-complement closure, splitter, Boolean combinations, parser, dispatcher
-integration, and LTL(hsb) realizability.
 
 #### `nlang` — Natural Language Boolean Algebra (experimental)
 
@@ -6665,7 +6665,8 @@ error if those uses require incompatible types.
   depth of nesting in the command or program.
 
 Tau applies defaults after inference. The default for an ordinary variable
-or stream is `tau`. A bound function needs a type (see [Types](#types)).
+or stream is `tau`. For a bound function the formula must determine
+the algebra and the number of arguments (see [Types](#types)).
 
 ### Examples
 
@@ -6771,6 +6772,12 @@ argument, or as a member of another tuple. It is compared by position with any
 tuple of the same number of members; two tuples of declared types must also agree
 in the names of their members. As an argument a tuple counts as its members, in
 their order: for `X:Point`, `f(X)`, `f((X.a, X.b))` and `f(X.a, X.b)` are the same.
+When choosing how to expand a bare `0` or `1`, Tau prefers a head that
+takes the arguments as written to one that takes their members separately.
+If the literal fits both a scalar and a tuple parameter, the later
+matching declaration decides its shape, even for a fixed point call.
+The other arguments must still fit their parameters.
+
 Beside a temporal operator an equation that begins with a written tuple stands in
 parentheses, as in `G ((x, y) = z)`, since `G(x, y)` is a call.
 
@@ -7456,10 +7463,11 @@ demand on its own first step, `o1[1] = 0`, and the counter starts again.
 **The time of an update.** An update written at step `s` holds from step `s+1` on, which is its step 0: its
 `o1[0]` is `o1[s+1]`, and its `[t > 3]` begins to hold at step `s+5`. The running specification keeps its
 own clock, and the revised one is printed on that clock.
-- In a time constraint of an update, `run` counts from the start of the run.
-  For example, `[run < 1]` holds only at the run's step 0, while `[t < 1]` holds
-  at the update's step 0. A starred read of a step already played can appear on
-  `u` as `[run < 1] || o5[t] = o5[t-1]`.
+- In a time constraint, `run` counts from the start of the run. At the
+  update's step 0, `t` is 0 and `run` is `s+1`. Thus `[run < 1]` is
+  already false, while `[t < 1]` still holds. In a specification or a
+  constant evaluated from step 0 the clocks agree. A starred read of a
+  step already played can appear on `u` as `[run < 1] || o5[t] = o5[t-1]`.
 - `o1[-k]` is the value at step `s+1-k`: `o1[-1]` is the value of the step that wrote the update.
 - A rule that looks back reads the values the run played, and does not wait: `always o1[t] = i1[t-1]` asks
   `o1[s+1] = i1[s]`, and `always o1[t]:bv[2] != o1[t-1]:bv[2]` asks `o1[s+1] != o1[s]`.
@@ -7492,7 +7500,10 @@ Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
 - A star makes the comparison true there, and `!=`, its negation, false: `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is
   that same update when `i5` is new, and reads `i5[s]` at step `s+1` when the run has it. So does a starred
   fixed step, `o1[-3*]`. A starred lookback is refused in a value that `u` takes at a later step
-  (`u[t] = i1[t-1]`), in one written in braces, in a complement or in a symmetric difference.
+  (`u[t] = i1[t-1]`), in a complement or in a symmetric difference.
+  In a constant or definition the [restrictions on starred reads](#streams)
+  apply. To guard a one-step lookback there, write
+  `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]`.
 - An input at a step that did not read it can have had any value, and a rule that looks back at it is asked
   for each of them: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
   fits them all, an update is refused, as `G (o1[t]:bv[1] = i2[t-1]:bv[1])` is there, and a running rule asks
@@ -7525,21 +7536,28 @@ one the program chooses: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` 
 starts at step 0 there, so `{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau` are equal, and after
 `o1[0] = 1` only the second one, as an update, asks for 1 again.
 
-A value that flows into `u` is read as an update and not decided from step 0, when it has a past operator, a
-starred lookback, the clock `run` or a goal that a step before can meet, as `F (o1[t] != o1[t-1])`. That holds for a
-typed value, for one that the specification has itself, as in
-`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau`, and for one that an update holds in turn, as a constant
-that it gives to `u`. In a constant of the specification or of a definition a starred lookback is refused, or it is the
-plain one where that stands beside it. Write `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]` there for
-`o3[t]:bv[1] = o2[t-1*]:bv[1]`.
-A specification can compare such a value with a rule
-that has to last, as `i1[t] <= { G (o1[t]:bv[1] = 0) }:tau`. Then the comparison is true where the statements of
-the value imply the rule whatever the run played before. So a rule with a past operator, as
+For a value that flows into `u`, a comparison with 0 asks whether **no**
+program meets it after **any** nonempty history. A comparison with 1
+asks whether **every** program meets it after **every** such history.
+All parts of an intersection share the same history. Revision then
+asks whether the update fits the steps actually played. These rules
+apply to input values, to constants in the specification and to
+constants an update itself passes to `u`.
+
+The distinction matters for past operators, the clock `run`, starred
+lookbacks, rules such as `G ([t = 0] -> o1[t] = o2[t-1])` and goals
+such as `F (o1[t] != o1[t-1])` that the first step can meet using
+the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0
+because the next input can be 0. As an update,
+`{ G (O (i2[t]:bv[1] = 1)) }:tau` is nonzero because the input may
+already have been 1.
+
+In `i1[t] <= { G (o1[t]:bv[1] = 0) }:tau`, inclusion must hold after
+every such history. A rule with a past operator, such as
 `{ G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`, lets an update through that repeats that statement, and one that
 says `G (o1[t]:bv[1] = 0)`. It keeps `G (o2[t]:bv[1] = 0)` out, which implies it from step 0, and not after a step
 with `o2 = 1`.
-Such a value is 0 where no program meets it, whatever the run played before. So `{ G (i2[t]:bv[1] = 1) }:tau` is 0,
-as the input can be 0 at the next step, and `{ G (O (i2[t]:bv[1] = 1)) }:tau` is not: the input may have been 1 before.
+
 Only in an update and in such a constant can a stream be read at a fixed step before step 0: `sat`,
 `run` and the other commands refuse `o1[-1]` with "the stream position o1[-1]:tau is before step 0, which no run plays".
 
@@ -7627,7 +7645,7 @@ The general options are the following:
 | -l, --license      | show the license                                        |
 | -v, --version      | show the version of the executable                      |
 | -V, --charvar      | char-as-variable short form (enabled by default)        |
-| -B, --preprocessing | master switch for BA-specific preprocessing passes, e.g. bv predicate blasting (disabled by default). Has no effect. |
+| -B, --preprocessing | no effect (off by default) |
 | -K, --ba-component-factoring | decide tau-algebra constants per support component (enabled by default) |
 | -S, --severity     | severity level (trace/debug/info/warning/error); default `info` |
 | -I, --indenting    | indent formulas in output                               |
@@ -7653,7 +7671,7 @@ Whereas the REPL specific options are:
 | --error-quits      | quit at the first line that fails, with exit code 1    |
 | -X, --legacy-repl  | use the legacy terminal REPL instead of the FTXUI one  |
 | -x, --experimental | print the experimental-features warning at start; no feature depends on it at present |
-| -d, --debug        | debug mode (builds with `DEBUG`: devel and debug)      |
+| -d, --debug        | debug mode (on by default in devel and debug builds, unavailable without `DEBUG`) |
 
 and the options of the engine: its limits, which bound its iterative
 searches, and its switches. The table names each default;
@@ -7673,12 +7691,12 @@ over the variable:
 |     --revision-history-steps  | played steps kept for revisions (default 32, 0 keeps all). An update that needs an older step is refused |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
-| -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
-| -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
+| -p, --block-max-splits        | no effect (default 0) |
+| -r, --block-max-rounds        | no effect (default 0) |
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
-| -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited). Has no effect. |
+| -Q, --cqe-max-clauses         | no effect (default 0) |
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
-| -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 64; 0 = unlimited). Has no effect. |
+| -z, --block-squeeze-cap       | no effect (default 64) |
 | -P, --max-def-passes          | no effect: time-limit and memory-limit bound definition expansion (default 0) |
 | -E, --max-enum-steps          | no effect: time-limit and memory-limit bound the enumeration of recurrence relations (default 0) |
 | -M, --max-probe-steps         | no effect (default 0) |
@@ -7692,7 +7710,7 @@ over the variable:
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --update-time-limit       | seconds an update of a run may take; one that takes longer is refused, and the run goes on (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
-| -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A`, `B` and `D` have no effect (default `auto`) |
+| -L, --ltl-alg                 | deprecated, `A`, `B` and `D` have no effect (default `auto`) |
 | -D, --ltl-refinement-rounds   | no effect (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a step without a solution, or run answering that there is no program is an internal error; where the program cannot be built for another reason, or the formula looks back as many steps or more, the verdict stands unchecked, with a warning (default 0 = no check; the tests run with 64) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
@@ -7701,7 +7719,7 @@ over the variable:
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | under `overflow on`, warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect (default 0) |
-|     --program-set-max-disjuncts | most intersections a specification with `|||` is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
+|     --program-set-max-disjuncts | bound on distributing a union, see [Program-level combination of specifications](#program-level-combination-of-specifications) |
 |     --ltl-max-observations    | no effect (default 0) |
 |     --ltl-mealy-max-states    | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-mealy-max-edges     | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
@@ -7728,58 +7746,11 @@ over the variable:
 |     --log-max-nodes           | most nodes of a formula a debug or trace line prints; a larger one prints as its size (default 10000; 0 = unlimited) |
 |     --lean-decide-crosscheck  | re-decide the lean constant tests through the full normalization and report a disagreement |
 
-Beyond these, each Boolean algebra in the configured pack (`-DTAU_BAS=`, see
-"Selecting Boolean algebras" above) may declare CLI options of its own,
-addressed `--<ba>-<option>` (`--ba-<option>` for the tau algebra), and present when that BA is part of the build. bv, for instance, declares `--bv-blasting` (bv's own
-predicate-blasting switch, enabled by default. Has no effect.), `--bv-blastdepth` (cap
-blast-block re-entry nesting in anti-prenexing, 0 = unlimited. Has no effect.),
-`--bv-case-split` (bitvector case split of quantified variables tested
-against constants, enabled by default. Has no effect.), `--bv-case-split-max-tests` (cap
-the constants a quantified bitvector variable may be tested against for the
-case split, 0 = unlimited. Has no effect.), `--bv-case-split-max-growth` (cap the nodes the
-case split may build, as a multiple of the formula it splits; 16 by default,
-0 = unlimited. Has no effect.), `--bv-definitional-elimination` (eliminate
-existentially quantified bitvector variables that a total definition in
-their scope determines, before the case split; on by default. Has no effect.) with its
-caps `--bv-defelim-max-clauses`, `--bv-defelim-max-atoms`,
-`--bv-defelim-max-subset` and `--bv-defelim-max-rounds` (flattened clauses
-per conjunct, guard atoms per propositional check, clause-subset size and
-rounds per block; defaults 16, 18, 4 and 256, `0` = unlimited except for
-the atoms, where `0` = 30 and a value above 30 is refused. Has no effect.),
-`--bv-quantifier-free-decision` (decide a closed bitvector formula whose binders are all of one kind quantifier-free,
-on by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
-blasting may build before it declines; 500000 by default, `0` = unlimited. Has no effect.),
-`--bv-bitblast-max-width` (the widest bitvector a question may hold to be
-decided on the bits of its values instead of by the solver; 16 by default,
-`0` leaves every question to the solver; a question with `fex` or `fall` is
-tried on the bits at any width), `--bv-bitblast-max-nodes` (the BDD
-nodes a question over bitvectors of at most `--bv-bitblast-max-width` bits
-may keep in use at once when Tau decides it on the bits of its values, before
-the solver takes it instead; 1048576 by default, `0`
-leaves every question to the solver), `--bv-bitblast-qf-max-nodes` (the BDD
-nodes the quantifier-free matrix of a closed question may keep in use at
-once when Tau decides it on the bits of its values, before the solver takes
-the matrix; 16384 by default, `0` leaves every matrix to the solver),
-`--bv-solve-timeout` (the most seconds
-a bitvector question may take, on the bits of its values and in the solver,
-which then stops it at the limit; a question stopped there has no answer, so
-the command asking it gives none and reports the limit,
-`bitvector time limit reached (bv-solve-timeout, N s)`; 0 by default, which
-sets no limit), `--bv-widening` (exact, widened bitvector arithmetic
-instead of modular wraparound, off by default) and the retired
-`--bv-max-width` (no effect: widening computes up to the widest bitvector
-type, `bv[65535]`). Each option `--bv-<option>` reads
-`TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
-`--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
-`--bv-case-split-max-growth`,
-`--bv-definitional-elimination`, the four `--bv-defelim-max-*` caps,
-`--bv-quantifier-free-decision`, `--bv-blasting-max-nodes`,
-`--bv-bitblast-max-width`, `--bv-bitblast-max-nodes`,
-`--bv-bitblast-qf-max-nodes`, `--bv-solve-timeout`, `--bv-widening` and
-`--bv-max-width` are not
-recognized options at all. The options of `qlt` and `hsb` are listed in
-[Options and the environment](#options-and-the-environment), and those of
-`nlang` in [its section](#nlang--natural-language-boolean-algebra-experimental).
+Each algebra in the selected pack can add command-line options.
+Prefix the names in [REPL options](#repl-options) with `--`, as in
+`--bv-bitblast-max-width 16`. Tau refuses options of an algebra absent
+from the pack. For the corresponding `TAU_BV_<OPTION>` variables,
+see [Options and the environment](#options-and-the-environment).
 
 ## `tau gen` (`tau codegen`) and `tau compile` — synthesis-to-executable compiler
 
@@ -7822,9 +7793,8 @@ A nonempty `TAU_OUTPUT_PREFER` switches even a table program to running the
 embedded specification. This can require `ltlsynt` or fail if `run` cannot
 build a program.
 
-A table (`build_program_desc`, and `make_table_provider` in
-`src/table_step_provider.h`, which plays one in the interpreter) picks each
-step's outputs from the edge that step takes. It plays the strategy of the
+A table picks each step's outputs from the edge taken at that step.
+It plays the strategy of the
 abstraction only when every claim an edge makes about the outputs can be met
 at that step whatever the inputs and the earlier values are, and the parts of
 the spec all start at the same step. A choice now can matter later. For
@@ -8046,12 +8016,7 @@ that type.
 * `charvar`: Can be on/off. Controls usage of character variables in the
 REPL. It is on by default.
 
-* `preprocessing`: Can be on/off. Master switch for the BA-specific
-preprocessing passes, for example the predicate blasting of bv (see below).
-Off disables them, whatever their own setting. The case split and the
-definitional elimination of bv are not among them: `bv-case-split` and
-`bv-definitional-elimination` alone switch those. It is off by default.
-Has no effect.
+* `preprocessing` is off by default. It is kept for compatibility and has no effect.
 
 * `ba-component-factoring`: Can be on/off. Controls support-component
 factoring of the tau-algebra constant tests: a constant whose clauses share no
@@ -8081,37 +8046,31 @@ it, and there it is on by default.
 and an empty text is `auto`. `A`, `B` and `D` are accepted, print a
 one-time warning and have no effect: the default routing decides.
 
-The other session options are counts. They take a number through
-`set <option> <n>`. A number past what a count can hold is refused, never
-wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
+Use `set <option> <n>` for a count. Tau refuses a number outside the
+range of the count. Within that range, `time-limit` and `memory-limit`
+cap a larger value at their ceiling,
 `ltl-fixed-step-split-max-bits` refuses a value above 16,
 and `ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` one above
-30. `0` means unlimited, except where
-the entry below says otherwise: `spec-size-warn` reads `0` as off,
-`ba-decision-pins` as none, `gc-min-size` as no floor,
-`ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` as 30,
-`ltl-self-check-steps` as no check,
-`compile-max-table-edges`
-as none, and `bv-max-width` as 65535.
+30. A zero count usually removes the limit. In particular,
+`revision-history-steps` then keeps every step. Zero disables
+`spec-size-warn`, `ba-decision-pins` and `ltl-self-check-steps`.
+Setting `compile-max-table-edges` to zero disables tables.
+For `program-set-max-disjuncts` see
+[Program-level combination of specifications](#program-level-combination-of-specifications).
+Zero sets no floor for `gc-min-size` and means 30 for `ltl-max-game-aps`,
+`qlt-t3-cap` and `bv-defelim-max-atoms`, and 65535 for `bv-max-width`.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
-reads its variable `TAU_<NAME>` at start, and `get` shows the stored value,
-which is the value in force.
-The counts:
+reads its variable `TAU_<NAME>` at start. `get` shows the stored value,
+including for options kept for compatibility.
 
-* `block-max-splits`: per-block Boole-decomposition split budget in
-anti-prenexing. Unlimited by default. Has no effect.
-
-* `block-max-rounds`: anti-prenexing quantifier-block driver round cap.
-Unlimited by default. Has no effect.
+* `block-max-splits`, `block-max-rounds` and `cqe-max-clauses` are kept
+  for compatibility. They default to 0 and have no effect.
 
 * `ba-decision-pins`: how many decided tau-algebra rows keep their key tree
 alive across the step sweep of the interpreter, oldest released first. 4096 by
 default. `0` disables the pinning (a raw count, not "unlimited"), and `get`
 shows it as `none`.
-
-* `cqe-max-clauses`: cap on the DNF clauses complete quantifier elimination
-may distribute one scope into. Unlimited by default. Has no effect.
 
 * `lgrs-max-vars`: above this many distinct variables, a partition of pure
 bitvector equalities goes to the solver. It is not squeezed per width and
@@ -8119,9 +8078,7 @@ given a ground solution algebraically, by a Boole expansion that is
 exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
 
-* `block-squeeze-cap`: operand-set size above which block squeezing
-declines and the general elimination runs instead. 64 by default; 0 is
-unlimited. Has no effect.
+* `block-squeeze-cap` is kept for compatibility. It defaults to 64 and has no effect.
 
 * `max-def-passes`: no effect. Definition expansion has no cap of its own:
 `time-limit` and `memory-limit` bound it. 0 by default.
@@ -8153,10 +8110,9 @@ off by default.
 
 * `revision-history-steps` sets how many played steps a run keeps for
   [revisions](#pointwise-revision-details). The default is 32. Use 0 to keep
-  all steps. An update is refused if it names an
-  older step or depends on one through a lookback or past operator. Set the
-  limit before the run drops the steps you need. Increasing it cannot restore
-  them. The run carries the values of its own past operators forward.
+  all steps. An update is refused if it depends on an older step. Raising
+  the limit cannot restore discarded steps. The run carries the values
+  of its own past operators forward.
 
 * `output-prefer`: soft preferences on the outputs of each step, as
 `stream=value` entries separated by commas, the first the strongest. A value
@@ -8267,9 +8223,8 @@ an `int[n]` divided by -1, and with `bv-widening` a subtraction below 0 or a shi
 
 * `ltl-max-observations` is kept for compatibility. It defaults to 0 and has no effect.
 
-* `program-set-max-disjuncts`: the most intersections a specification
-with `|||` is decided as, one by one. 64 by default. An
-expression with more is decided as one specification. 0 = never split.
+* `program-set-max-disjuncts` controls distribution of a union.
+See [Program-level combination of specifications](#program-level-combination-of-specifications).
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: no effect. The Mealy view of
 the strategy `tau gen` / `tau compile` build a program from is not bounded, and
@@ -8334,11 +8289,9 @@ unlimited. A larger formula prints as `<formula of more than N nodes>`, so a
 log line over a blasted formula, whose shared subterms unfold exponentially,
 stays fast.
 
-A change of a count, of `preprocessing` or of an option of an algebra between
-two queries drops the verdict memos. The next `sat`/`realizable` is then
-decided under the new budgets, not answered from the old ones. A retired
-count with no effect, such as `ltl-refinement-rounds`, is not one of them:
-changing it keeps the memos and the synthesis caches.
+Changing a setting that affects a decision can clear cached verdicts.
+For example, the next `sat` or `realizable` uses the new solver budget.
+Changing `ltl-refinement-rounds` preserves those verdicts.
 
 Each Boolean algebra in the pack can declare options of its own, named
 `<ba>-<option>` (`ba-<option>` for the tau algebra, whose options are listed
@@ -8347,49 +8300,38 @@ above). They exist when that BA is part of the build, and
 The options of `qlt` and `hsb` are listed in
 [Options and the environment](#options-and-the-environment), and those of
 `nlang` in [its section](#nlang--natural-language-boolean-algebra-experimental).
-bv, for example, declares:
+The bitvector options below also work on the command line with a
+`--` prefix. The following settings are accepted for compatibility.
+They have no effect on the decision.
 
-* `bv-blasting`: its own predicate-blasting switch. On by default, but it
-works only while the master `preprocessing` above is also on. Has no effect.
-* `bv-blastdepth`: blast-block re-entry nesting cap in anti-prenexing.
-Unlimited by default. Has no effect.
-* `bv-case-split`: the bitvector case split. A quantified bitvector variable
-that occurs only in comparisons against constants of its type is eliminated
-by one witness per cell those constants cut the domain into, before any
-quantifier block forms. On by default. Has no effect.
-* `bv-case-split-max-tests`: cap on the constants a quantified bitvector
-variable may be tested against for the case split. Unlimited by default.
-Has no effect.
-* `bv-case-split-max-growth`: cap on the nodes the case split may build, as a
-multiple of the formula it splits. Variables tested in one shared condition
-multiply each other's cells, so past the cap a variable is left to the rest
-of the pipeline. 16 by default, 0 = unlimited. Has no effect.
-* `bv-definitional-elimination`: substitute an existentially quantified
-bitvector variable that a total definition in its scope determines -- a bare
-equation, or clauses `D_i || x = c_i` whose guards cover every case -- where
-it is read, and drop its binder, before the case split. On by default.
-Has no effect.
-* `bv-defelim-max-clauses`, `bv-defelim-max-atoms`, `bv-defelim-max-subset`
-and `bv-defelim-max-rounds`: the caps of that elimination, on the flattened
-clauses per conjunct, the guard atoms per propositional check, the
-clause-subset size and the rounds per block. 16, 18, 4 and 256 by default,
-0 = unlimited, except for the atoms, where 0 = 30 and a value above 30 is
-refused. Has no effect.
-* `bv-quantifier-free-decision`: decide a closed bitvector formula whose
-binders are all of one kind without quantifiers. On by default.
-* `bv-blasting-max-nodes`: the BDD nodes one predicate blasting may build
-before it declines. 500000 by default, 0 = unlimited. Has no effect.
-* `bv-bitblast-max-width`: the widest bitvector a question may hold to be
-decided on its bits. 16 by default. 0 leaves every question to the solver.
-A question with `fex` or `fall` is tried on its bits at any width, within
-`bv-bitblast-max-nodes`: the solver often cannot decide one.
-* `bv-bitblast-max-nodes`: the BDD budget, in nodes in use at once, of the
-decision on the bits of values of at most `bv-bitblast-max-width` bits.
-1048576 by default. 0 leaves every question to the solver.
-* `bv-bitblast-qf-max-nodes`: the BDD budget, in nodes in use at once, of
-the decision on the bits of the quantifier-free matrix of a closed question,
-before the solver takes the matrix. 16384 by default. 0 leaves every
-matrix to the solver.
+| Option | Default |
+|---|---|
+| `bv-blasting`, `bv-case-split`, `bv-definitional-elimination` | on |
+| `bv-blastdepth`, `bv-case-split-max-tests` | 0 |
+| `bv-case-split-max-growth`, `bv-defelim-max-clauses` | 16 |
+| `bv-defelim-max-atoms` | 18 (0 means 30, values above 30 are refused) |
+| `bv-defelim-max-subset` | 4 |
+| `bv-defelim-max-rounds` | 256 |
+| `bv-blasting-max-nodes` | 500000 |
+| `bv-max-width` | 65535 (`set bv-max-width 0` restores this value) |
+
+The next settings control the solver and arithmetic.
+
+* `bv-quantifier-free-decision` lets Tau decide a closed formula whose
+  binders are all of one kind by testing its quantifier-free body. It is on by default.
+* `bv-bitblast-max-width` limits the width of values in the first
+  attempt to decide a question on its bits. The default is 16. Zero
+  skips this attempt. With a positive limit a formula containing `fex`
+  or `fall` can be tried at any width.
+* `bv-bitblast-max-nodes` sets the initial budget of decision diagram
+  nodes in use at once (1048576 by default). Zero skips this attempt.
+  A question with alternating quantifiers or `fex` or `fall` can get
+  a larger table before the solver takes it.
+* `bv-bitblast-qf-max-nodes` sets a separate node budget for a closed
+  formula's quantifier-free body (16384 by default). Zero leaves the
+  body to the solver. If the solver returns unknown on a quantified
+  question without reaching a limit, Tau can retry on the bits at any
+  width, even beyond the initial node budget.
 * `bv-solve-timeout`: the most seconds a bitvector question may take, on its
 bits and in the solver. Past it the command that asks it gives no answer and
 reports the limit: `bitvector time limit reached (bv-solve-timeout, N s)`.
@@ -8397,9 +8339,6 @@ reports the limit: `bitvector time limit reached (bv-solve-timeout, N s)`.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
 Off by default.
-* `bv-max-width`: no effect. Widening computes up to the widest bitvector
-type, `bv[65535]`, and a width past it is an error. 65535 by default; `set
-bv-max-width 0` sets that again.
 
 In a session built without bv, `set bv-blasting off` is an error
 (`Unknown option`) and changes nothing.
@@ -9434,8 +9373,6 @@ algebra the WebAssembly build leaves out. A command whose answer needs
 looks back when only its game decides it, such as
 `solve x:tau != 0 && x < {G o1[t-1] = 1}:tau`. `normalize` leaves a constant
 of type `tau` whose zero test needs the game undecided, with the same message.
-[`bindings/js/tests/budgets.js`](bindings/js/tests/budgets.js) calls each
-setter the module binds.
 
 On Linux arm64 the binding builds and tests both natively and by cross
 compilation with `./dev preset release-arm64-all`, which runs its tests under
@@ -9452,7 +9389,7 @@ Windows x86_64 and arm64 (MSVC), one for each of CPython 3.14 and 3.15.
 
 # **Known issues**
 
-This is a short list of known issues that will be fixed in a subsequent release:
+* See [Known LTL limitations](#known-ltl-limitations) for temporal formulas that can remain undecided.
 
 * Simplification and performance:
   * Equalities between variables are propagated only through plain
@@ -9477,28 +9414,8 @@ This is a short list of known issues that will be fixed in a subsequent release:
     refuse it ("i1, o1 are free variables").
 * The WebAssembly build has no `bv`, `hsb` or `nlang` type, cannot run
   `ltlsynt`, and its `tau compile` builds no program.
-
-
-# **Future work**
-
-* **Performance**: faster normalization and satisfiability checking of Tau
-  specifications, including the normalization of Boolean functions and of
-  Boolean equations.
-* **General Boolean functions** as stream values and results of definitions.
-  A function can already be bound by `ex` or `all`, occur free, be an unknown
-  of `solve` or serve as a parameter of a definition (see
-  [Quantifiers over Boolean functions](#quantifiers-over-boolean-functions)).
-* **Term algebras**: support for term algebras (theory of trees) as a concrete
-  domain — decidable ω-categorical theories admitting quantifier elimination.
-* **`qint`**: extend the reactive-synthesis oracle over `qint`.
-* **Boolean-function quantifiers in LTL synthesis**: `fall` and `fex` over
-  arithmetic inside temporal formulas.
-* **Pointwise revision**: more refined ways of building the revised
-  specification.
-* **`nlang` in WebAssembly**: an HTTP transport for the `nlang` oracle in the
-  WebAssembly build, which leaves `nlang` out because curl has no wasm port.
-* **Compile times**: extend the explicit template instantiations of
-  `src/instantiate_pack.cpp` to more of the heavy pipeline templates.
+* For limits on function arguments and results see
+  [What is not supported](#what-is-not-supported).
 
 # **Submitting issues**
 
