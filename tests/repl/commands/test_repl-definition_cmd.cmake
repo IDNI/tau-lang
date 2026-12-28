@@ -1572,6 +1572,12 @@ add_multiline_repl_test(definitions-own_function_in_a_constant_asked_before_it
 	STDIN "sat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nsat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nq\\n"
 	FAIL_REGEX "rror|failed")
 
+# The same recurrence as in rounds_with_an_operator.txt, from a file.
+add_raw_repl_test(definitions-call_in_a_constant_beside_a_temporal_operator_recurrence_in_a_file
+	"d=$(mktemp -d) && printf '%s' \"dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x). (G o2[t]:sbf = 1) && { dim[2](1:sbf) && F o1[t]:sbf = 1 }:tau != 0.\" > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null 2>&1; rm -rf $d"
+	"temporal operator always [(]G[)] in indexed rule dim\\[0\\]"
+	FAIL_REGEX "o2\\[0\\] :=" REQUIRES hostfs ltlsynt)
+
 # A call in a constant beside a temporal operator is scoped by what its body says,
 # wherever the definition stands: in the command, in a file, on the line or before.
 foreach(_case

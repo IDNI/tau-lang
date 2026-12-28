@@ -317,6 +317,66 @@ explicit_refuses_recurrence_with_implicit_always
 	right text temporal operator sometimes .F. in indexed rule h.0.
 	> explicit h[0](x):=[t<1] && F [t<1]. h[n](x):=h[n-1](x). F h[1](0)
 
+recurrence_means_its_body_historically
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf)
+
+recurrence_means_its_body_historically_beside_always
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)
+
+recurrence_means_its_body_historically_false_start
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(1:sbf) && (G o9[t]:sbf = 0)
+
+recurrence_means_its_body_since
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := ((o7[t]:sbf = x) S (o8[t]:sbf = 1)) && h[n-1](x). h(0:sbf)
+
+recurrence_means_its_body_since_beside_always
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := ((o7[t]:sbf = x) S (o8[t]:sbf = 1)) && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)
+
+recurrence_means_its_body_since_false_start
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := ((o7[t]:sbf = x) S (o8[t]:sbf = 1)) && h[n-1](x). h(1:sbf) && (G o9[t]:sbf = 0)
+
+recurrence_means_its_body_always
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := (G (o7[t]:sbf = x)) && h[n-1](x). h(0:sbf)
+
+recurrence_means_its_body_always_beside_always
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := (G (o7[t]:sbf = x)) && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)
+
+recurrence_means_its_body_always_false_start
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := (G (o7[t]:sbf = x)) && h[n-1](x). h(1:sbf) && (G o9[t]:sbf = 0)
+
+call_in_a_constant_beside_a_temporal_operator_recurrence_in_the_command
+	right refused
+	right text temporal operator always .G. in indexed rule dim.0.
+	> sat dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x). { dim[2](1:sbf) && F o1[t]:sbf = 1 }:tau != 0
+
+call_in_a_constant_beside_a_temporal_operator_recurrence_in_the_command_without_a_program
+	right refused
+	right text temporal operator always .G. in indexed rule dim.0.
+	> sat dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x). { dim[2](1:sbf) && F o1[t]:sbf = 0 }:tau != 0
+
+call_in_a_constant_beside_a_temporal_operator_recurrence_same_line
+	right refused
+	right text temporal operator always .G. in indexed rule dim.0.
+	> dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x). sat { dim[2](1:sbf) && F o1[t]:sbf = 1 }:tau != 0
+
 # --- rounds that were compared over the traces ---------------------------------------------------
 
 recurrence_always_of_a_time_constraint
