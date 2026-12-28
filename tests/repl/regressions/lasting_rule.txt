@@ -885,3 +885,12 @@ update_is_below_a_rule_by_the_part_that_only_a_later_step_meets
 	> run 2 steps always (((i1[t] <= { (always ([run >= 3])) || (always (o2[t]:bv[1] = 1)) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ([run >= 3])
 	> F
+
+# The run played o2 = 1 at its last step. So `O` holds exactly when i2 = 1 comes, whatever comes. The
+# input decides that, and no output can say at the first step of the update which it will be.
+update_with_an_eventuality_that_only_the_input_decides_after_the_run
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))
+	> F
