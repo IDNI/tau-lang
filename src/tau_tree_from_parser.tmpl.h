@@ -8,6 +8,7 @@
 #include <map>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
+#include <vector>
 
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
@@ -27,7 +28,7 @@ namespace idni::tau_lang {
 template <NodeType node>
 bool open_time_fragment(tref fm, bool stored = false) {
 	using tau = tree<node>;
-	if (!fm || !tau::get(fm).find_top_until([stored](tref n) {
+	return fm && tau::get(fm).find_top_until([stored](tref n) {
 		const auto& t = tau::get(n);
 		// The scope a call needs depends on the definition at use.
 		if (stored && t.is(tau::ref)) return true;
@@ -37,73 +38,66 @@ bool open_time_fragment(tref fm, bool stored = false) {
 		return !off || !tau::get(off).has_child() || !tau::get(off)[0].is_integer();
 	}, [](tref n) {
 		return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::ba_constant);
-	})) return false;
-	return true;
+	});
 }
 
-// @p fm, a REPL line, with the formula of each command that stores it in the
-// history with its time open (open_time_fragment) written under `always`,
-// for the checks of the parse only. A stored formula is a term, not a
-// specification: it gets its time scope where a command uses it (`always
-// %1`, or a formula around it), and the refusal of a time t outside every
-// temporal operator and the warning about a part read at step 0 only are
-// made where a command decides or runs it. Under `always` every part of it
-// is scoped, and every other check reads it as written. The line keeps the
-// command as typed (tree::get, history_lookup). Commands are rebuilt by
-// position: the same formula as an argument of a decision is left as is.
+// A formula can also occur in a decision on the same line. Its time is
+// open only in the command storing it, so remember command positions.
 template <NodeType node>
-tref stored_fragments_under_always(tref fm) {
+std::vector<size_t> stored_fragments(tref fm) {
 	using tau = tree<node>;
-	if (!fm || !tau::get(fm).is(tau::cli)) return fm;
-	trefs commands = tau::get(fm).get_children();
-	bool changed = false;
-	for (tref& c : commands) {
+	std::vector<size_t> positions;
+	if (!fm || !tau::get(fm).is(tau::cli)) return positions;
+	size_t i = 0;
+	for (tref c : tau::get(fm).children()) {
 		const auto& cmd = tau::get(c);
-		if (!cmd.child_is(tau::history_store_cmd)
-			|| !cmd[0].child_is(tau::wff)
-			|| !open_time_fragment<node>(c, true)) continue;
-		trefs store = cmd[0].get_children();
-		store[0] = tau::build_wff_always(store[0]);
-		trefs parts = cmd.get_children();
-		parts[0] = tau::get(cmd[0].value, store);
-		c = tau::get(cmd.value, parts);
-		changed = true;
+		if (cmd.child_is(tau::history_store_cmd) && cmd[0].child_is(tau::wff)
+			&& open_time_fragment<node>(c, true)) positions.push_back(i);
+		++i;
 	}
-	return changed ? tau::get(tau::cli, commands) : fm;
+	return positions;
 }
 
-// The REPL line @p shifted, whose forward references are shifted, with each
-// command that gives its formula back or stores it read again from @p typed, the
-// line before the shift, with its quantifiers as written
-// (quantified_values_as_written). The checks of the parse are made on the line
-// shifted whole, so such a command is refused as the others are. Commands are
-// rebuilt by position: the same formula as an argument of a decision is left as
-// is.
 template <NodeType node>
-result<tref> with_quantifiers_given_back(tref typed, tref shifted) {
+tref stored_fragments_under_always(tref fm, const std::vector<size_t>& positions) {
+	using tau = tree<node>;
+	if (positions.empty()) return fm;
+	trefs commands = tau::get(fm).get_children();
+	for (size_t i : positions) {
+		const auto& cmd = tau::get(commands[i]);
+		commands[i] = tau::get(cmd.value, tau::get(cmd[0].value,
+			tau::build_wff_always(cmd[0].first())));
+	}
+	return tau::get(tau::cli, commands);
+}
+
+// Checks use the shifted form even for a structural command. Keeping a
+// value under once, for example, can introduce a refused weak lookback.
+// For the returned text shift only the reads the user actually wrote.
+template <NodeType node>
+result<tref> with_quantifiers_given_back(tref typed, tref checked) {
 	using tau = tree<node>;
 	result<tref> r;
-	if (!tau::get(typed).is(tau::cli)) return r.with_value(shifted);
-	const defer_past_forward_shift_scope defer;
-	const start_reads_at_zero_scope zero;
-	const quantified_values_as_written_scope as_written;
-	const auto gives_back = is<node>({ tau::history_store_cmd,
-		tau::subst_cmd, tau::inst_cmd, tau::select_cmd,
-		tau::subformulas_cmd, tau::whatis_cmd });
-	trefs commands = tau::get(shifted).get_children();
-	bool changed = false;
-	for (size_t i = 0; i < commands.size(); ++i) {
-		const auto& cmd = tau::get(typed)[i];
-		if (!cmd.has_child() || !gives_back(cmd.first())
+	trefs commands;
+	const auto& line = tau::get(typed);
+	for (size_t i = 0, n = line.children_size(); i < n; ++i) {
+		const auto& cmd = line[i];
+		if (!cmd.has_child() || !is<node>(cmd.first(), {
+			tau::history_store_cmd, tau::subst_cmd, tau::inst_cmd,
+			tau::select_cmd, tau::subformulas_cmd, tau::whatis_cmd })
 			|| !cmd.find_top(is_quantifier_over_time<node>)) continue;
-		auto again = shift_forward_references<node>(
-			tau::get(tau::cli, trefs{ cmd.get() }));
-		// its warnings are those of the line shifted whole
-		if (!again.has_value()) return again;
-		commands[i] = tau::get(again.value()).first();
-		changed = true;
+		const defer_past_forward_shift_scope defer;
+		const start_reads_at_zero_scope zero;
+		const quantified_values_as_written_scope as_written;
+		auto shown = shift_forward_references<node>(
+			n == 1 ? typed : tau::get(tau::cli, cmd.get()));
+		// The check already reported the warnings.
+		if (!shown.has_value()) return shown;
+		if (n == 1) return r.with_value(shown.value());
+		if (commands.empty()) commands = tau::get(checked).get_children();
+		commands[i] = tau::get(shown.value()).first();
 	}
-	return r.with_value(changed ? tau::get(tau::cli, commands) : shifted);
+	return r.with_value(commands.empty() ? checked : tau::get(tau::cli, commands));
 }
 
 /// The parse-tree wrappers for a formula, including operands of a disjunction.
@@ -1799,27 +1793,23 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			&& open_time_fragment<node>(transformed) ? transformed : nullptr;
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
-		// No implicit always: a conjunct without a future operator is read
-		// at step 0, as written, and the warning suggests `always`. A time
-		// t outside every temporal operator is refused (check_spec_time
-		// above, and the scoping check below). A fragment gets its time
-		// scope where it is used (`always (%1)`): it is checked with its
-		// bare conjuncts beside a future operator under `always`, and given
-		// back as written (below). A formula a REPL line stores in the
-		// history is checked under `always` as a whole, and stored as
-		// written (stored_fragments_under_always): it is refused only
-		// where a command decides or runs it.
+		// A bare conjunct stays at step zero. A fragment gets its time
+		// scope at use, so only the checked copy needs one here.
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
-		auto scoped = [&](tref fm) {
-			return fragment ? scope_bare_clauses<node>(fm)
-				: options.history_lookup
-					? stored_fragments_under_always<node>(fm) : fm;
+		auto stores = [&](tref fm) {
+			return options.history_lookup ? stored_fragments<node>(fm)
+				: std::vector<size_t>{};
 		};
-		transformed = scoped(transformed);
+		const auto wrapped = stores(before_scope);
+		auto scoped = [&](tref fm, const std::vector<size_t>& positions) {
+			return fragment ? scope_bare_clauses<node>(fm)
+				: stored_fragments_under_always<node>(fm, positions);
+		};
+		transformed = scoped(transformed, wrapped);
 		if (options.before_shift)
 			*options.before_shift = as_typed && as_typed != before_scope
-				? scoped(unnest_nested_always<node>(as_typed))
+				? scoped(unnest_nested_always<node>(as_typed), stores(as_typed))
 				: transformed;
 		const tref unshifted = transformed;
 		// the start at step 0 writes calls out, and the index is gone then
@@ -1853,57 +1843,37 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					transformed, options.context));
 			}
 		}
-		//Check for semantic errors in expression
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
-		if (sem_error) {
-			r.error(code::type_error,
-				messages::formula_has_semantic_error);
-			return r;
-		}
+		if (sem_error) return r.with_error(code::type_error,
+			messages::formula_has_semantic_error);
 
-		if (options.history_lookup) {
+		if (options.history_lookup && tau::get(unshifted).is(tau::cli)) {
 			const tref checked = transformed;
 			TAU_TRY(transformed, with_quantifiers_given_back<node>(
-				unshifted, transformed));
-			// `whatis` takes a specification: the constants of one read
-			// again call its definitions once more. Those of the other
-			// commands call none that is left.
+				unshifted, checked));
+			// A specification returned by whatis can refer to its
+			// definitions inside a constant.
 			if constexpr (pack_has_tau_ba_v<node>) {
 				if (transformed != checked) {
-					TAU_TRY(transformed,
-						expand_enclosing_definitions<node>(
-							transformed, options.context));
+					TAU_TRY(transformed, expand_enclosing_definitions<node>(
+						transformed, options.context));
 				}
 			}
 		}
 
-		// A stored formula can acquire its temporal scope at the use of %1.
-		// Keep the typed command after checking it, before any shift of its
-		// free time indices.
-		if (options.history_lookup && before_scope != transformed
-			&& tau::get(before_scope).is(tau::cli))
-		{
-			const auto& input = tau::get(before_scope);
-			trefs commands = tau::get(transformed).get_children();
-			trefs typed = options.before_shift && as_typed
-				? tau::get(*options.before_shift).get_children() : trefs{};
-			bool changed = false;
-			for (size_t i = 0; i < commands.size(); ++i) {
-				const auto& cmd = input[i];
-				if (!cmd.child_is(tau::history_store_cmd)
-					|| !cmd[0].child_is(tau::wff)
-					|| !open_time_fragment<node>(cmd.get(), true)) continue;
-				commands[i] = cmd.get();
-				if (i < typed.size())
-					typed[i] = tau::get(as_typed)[i].get();
-				changed = true;
-			}
-			if (changed) transformed = tau::get(tau::cli, commands);
-			if (changed && !typed.empty())
-				*options.before_shift = tau::get(tau::cli, typed);
+		// A stored fragment also keeps its free time indices, in both
+		// the entry and the typed copy used by a later command.
+		if (!wrapped.empty() && before_scope != transformed) {
+			auto restore = [&](tref& line, tref input) {
+				trefs commands = tau::get(line).get_children();
+				for (size_t i : wrapped)
+					if (i < commands.size()) commands[i] = tau::get(input)[i].get();
+				line = tau::get(tau::cli, commands);
+			};
+			restore(transformed, before_scope);
+			if (options.before_shift && as_typed)
+				restore(*options.before_shift, as_typed);
 		}
-		// Validate the complete input above, then give a fragment back
-		// without shifting its written positions.
 		if (fragment) transformed = fragment;
 	}
 	const bool waits = waits_for_expansion<node>(transformed);
