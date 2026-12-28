@@ -4468,7 +4468,8 @@ part of the program, not an option of the tool:
   the statements may not: a directive after the first statement is refused;
 * in a tau constant, it is the first part inside the braces:
   `{ overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau`. A constant
-  without one is read in the mode where the constant stands.
+  without one is read in the mode where the constant stands. A constant typed
+  in another mode than the one in force is shown with its directive.
 
 A formula, a definition or a constant is typed once, when it is read. The
 result carries its widths and no mode, so a definition made under

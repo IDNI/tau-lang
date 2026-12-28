@@ -769,6 +769,9 @@ struct print_read_back_types_scope : scoped_value<bool> {
 	print_read_back_types_scope()
 		: scoped_value(pretty_printer_read_back_types, true) {}
 };
+/// Whether what is printed can be typed again, and is no key.
+inline bool print_reads_back() {
+	return pretty_printer_all_types || pretty_printer_read_back_types; }
 
 /** @internal @copydoc type_error_text @endinternal */
 template <NodeType node>
@@ -1272,7 +1275,7 @@ struct printer : tau_parser_nonterminals {
 	using names = std::vector<const std::string*>;
 	names scope_binders;
 	void collect_names() {
-		const bool types = pretty_printer_read_back_types || pretty_printer_all_types;
+		const bool types = print_reads_back();
 		auto collect = [&](tref n) {
 			const auto& t = get(n);
 			if (t.is(application) || second_order::is_given_function<node>(n))
@@ -1359,7 +1362,7 @@ struct printer : tau_parser_nonterminals {
 	// has no surrounding atom. An argument can have its own scope too.
 	enum class arguments : unsigned char { shared, independent, operands };
 	bool open_type_scope(tref r, size_t nt, tref parent, size_t pnt, arguments args) {
-		if (!pretty_printer_all_types && !pretty_printer_read_back_types) return false;
+		if (!print_reads_back()) return false;
 		bool operand = false, standalone = false;
 		if (nt == bf && !pretty_printer_all_types) {
 			standalone = !parent || pnt == main || pnt == history_store_cmd
@@ -1783,11 +1786,11 @@ struct printer : tau_parser_nonterminals {
 		out("{ ");
 		if (src) out(tau::get(src).get_string());
 		else {
-			// A specification says first the modes it was typed in, for the
-			// parser, where others are in force around it.
+			// A specification says first the modes it was typed in, where
+			// others are in force around it.
 			const arithmetic_modes around;
 			arithmetic_modes own = around;
-			if (pretty_printer_all_types) std::visit([&](const auto& v) {
+			if (print_reads_back()) std::visit([&](const auto& v) {
 				if constexpr (requires { v.term; v.nso_rr; }) {
 					if (v.nso_rr.main) note_modes<node>(v.nso_rr.main->get(), own);
 					for (const auto& rule : v.nso_rr.rec_relations)
@@ -2442,7 +2445,7 @@ template <NodeType node>
 std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	if (!as_is) {
 		tref shown = with_functions_0_and_1_as_values<node>(this->get());
-		if (pretty_printer_read_back_types || pretty_printer_all_types)
+		if (print_reads_back())
 			shown = with_written_sign_calls<node>(
 				pack_raise_readings<node>(shown));
 		return get(shown).print(os, true);
