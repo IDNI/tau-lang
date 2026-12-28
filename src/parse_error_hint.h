@@ -218,7 +218,8 @@ inline live_text scan_live_text(std::string_view s) {
 
 /// The refusal of the time `t` as the value of a parameter.
 inline constexpr const char* time_as_argument = "The time t cannot be an argument of "
-	"a definition or a function in a value position. Pass a read such as p(o1[t]:sbf). A time "
+	"a definition or a function in a value position: the time t is no value. Write a stream "
+	"at it, as in f[t], or pass a read such as p(o1[t]:sbf). A time "
 	"parameter used only in brackets can take t, as in off(n) := o1[n] = 0 "
 	"and always off(t). A time constraint can use t directly, as in [t >= 1].";
 
@@ -1131,7 +1132,10 @@ struct syntax_at_stop {
 		if (pair == "//" || pair == "/*" || (c == '/' && one_of(next, "/*")))
 			return "a comment starts with `#`";
 		if (c == ';') return "a statement ends with `.`, not with `;`";
-		if (pair == "=>" && prev2 == '<')
+		if (c == '}' && before.ends_with('{') && t.substr(stop, 5) == "}:str"
+			&& !in_word(byte_at(t, stop + 5)))
+			return "a string is missing here: write \"\" for the empty string";
+		if ((pair == "=>" && prev2 == '<') || (prev == '<' && t.substr(stop, 2) == "=>"))
 			return "equivalence is written `<->`, and less or equal `<=`";
 		if (pair == "==" && !one_of(prev2, ":!<>"))
 			return "equality is written with one `=`, as in `x = 1`";
