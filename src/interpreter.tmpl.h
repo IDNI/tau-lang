@@ -3582,10 +3582,19 @@ interpreter<node>::take_step_(const assignment<node>& values,
 		TAU_TRY(memory[var], read_input_constants(value));
 	}
 	// The values of the steps before, too: since the last update a stream can flow into u.
-	if constexpr (pack_has_tau_ba_v<node>)
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (const tref beside = current_spec_fm(); beside != carried_beside_)
+			carried_.clear(), carried_beside_ = beside;
+		assignment<node> carried;
 		for (auto& [var, value] : memory)
-			if (is_tau_type<node>(tau::get(value).get_ba_type()))
-				value = carried_update(var, value, carriers);
+			if (is_tau_type<node>(tau::get(value).get_ba_type())) {
+				const auto before = carried_.find(var);
+				if (before == carried_.end() || before->second != value)
+					value = carried_update(var, value, carriers);
+				carried.emplace(var, value);
+			}
+		carried_ = std::move(carried);
+	}
 	input_readings_.clear();
 
 	if (!has_this) has_this = std::ranges::any_of(inputs,
@@ -3847,6 +3856,8 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 	// note) and the raw atom trefs of the cached Mealy solution, which
 	// nothing else anchors.
 	for (auto& [k, v] : last_outputs_) { keep.insert(k); keep.insert(v); }
+	for (auto& [k, v] : carried_) { keep.insert(k); keep.insert(v); }
+	if (carried_beside_) keep.insert(carried_beside_);
 	if (cached_solution) {
 		for (const auto& [atom, _] : cached_solution->atoms)
 			keep.insert(atom);

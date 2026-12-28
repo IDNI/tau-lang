@@ -835,6 +835,11 @@ struct run_step {
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
+	/// The values of type tau in `memory` as the last step handed them on
+	/// (carried_update) beside the specification carried_beside_. Each is made
+	/// once for as long as that specification runs.
+	assignment<node> carried_;
+	tref carried_beside_ = nullptr;
 	/// The values committed at the steps the run keeps
 	/// (revision_history_steps): the run a revision reads
 	/// (record_history, read_history).
@@ -974,6 +979,8 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::offered_rules;
 	using run_step<node>::run_input_texts_;
 	using run_step<node>::memory;
+	using run_step<node>::carried_;
+	using run_step<node>::carried_beside_;
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
