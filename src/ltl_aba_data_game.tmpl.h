@@ -6036,6 +6036,16 @@ protected:
 		return r.with_value(eval((this->v[i].picks == 1 ? moves : labels)[i][j], *bits));
 	}
 
+	// The error of a step that cannot tell the values of @p win apart: of the value that
+	// has no verdict of its own, where there is one.
+	template <typename T>
+	static result<T> not_compared(result<T> r, const window& win) {
+		for (const auto& values : win) for (tref x : values)
+			if (x && merge_constant_failure<node>(x, r)) return r;
+		return r.with_error(code::solver_error,
+			"the data game strategy cannot compare the values");
+	}
+
 	// The variables that `f` reads beside those `bits` know, -1 for an unknown one:
 	// of a table that remembers forty values a step looks at one way through it.
 	std::set<uint32_t> read_beside(data_bdd::id f, const std::vector<int>& bits)
@@ -6069,8 +6079,7 @@ protected:
 			if (first == read.end()
 				|| *first > g.cells.var(set_cells::outputs, count - 1)) continue;
 			TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
-			if (!known) return r.with_error(code::solver_error,
-				"the data game strategy cannot compare the values");
+			if (!known) return not_compared(std::move(r), win);
 			const size_t from = g.cells.values[set_cells::inputs];
 			for (size_t c = 0; c < count; ++c) {
 				const auto v = g.cells.var(set_cells::outputs, c);
@@ -6103,8 +6112,7 @@ protected:
 		result<tref> r;
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
-		if (!known) return r.with_error(code::solver_error,
-			"the data game strategy cannot compare the values");
+		if (!known) return not_compared(std::move(r), win);
 		const auto& ws = w.streams[s];
 		if (ws.modular || !ws.individual())
 			return left_in_words(i, win, s, x, *known);
@@ -6179,8 +6187,7 @@ protected:
 			for (size_t k = 1; k <= w.depth; ++k) if (!win[s][k])
 				slots.emplace_back(s, k, this->before_var(s, k, streams[s].tid));
 		TAU_TRY(auto codes, encode(win, true));
-		if (!codes) return r.with_error(code::solver_error,
-			"the data game strategy cannot compare the values");
+		if (!codes) return not_compared(std::move(r), win);
 		if (!settle_start(*codes, open_slots(win))) return r.with_value(false);
 		if (!slots.empty()) {
 			TAU_TRY(tref win_bits, decode(*codes, win, slots));
