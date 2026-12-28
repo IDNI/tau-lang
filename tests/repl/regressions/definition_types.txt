@@ -3,7 +3,8 @@
 # and two calls at two types are refused, in one command and in two. Only a tuple stands
 # for its members, whatever their types are. The type tau is given last, to what no
 # call types.
-# ../check_regressions.cmake says how a question is written and asked.
+# ../check_regressions.cmake says how a question is written and asked. A result that is the
+# same as the one before it has the same number.
 
 # ---- a function takes the type of its call ----
 
@@ -41,19 +42,19 @@ open_functions_that_call_each_other
 	> h(x) := x'
 	> g(x) := h(x)
 	> f(x) := g(x)
-	> valid f(y:sbf) = y'
+	> valid all y:sbf f(y) = y'
 
 open_functions_that_call_each_other_broken
 	right F
 	> h(x) := x'
 	> g(x) := h(x)
 	> f(x) := g(x)
-	> valid f(y:sbf) = y
+	> valid all y:sbf f(y) = y
 
 # The calls stand before the definitions they reach.
 open_functions_in_one_text
 	right T
-	> valid f(x) := g(x). g(x) := h(x). h(x) := x'. f(y:sbf) = y'
+	> valid f(x) := g(x). g(x) := h(x). h(x) := x'. all y:sbf f(y) = y'
 
 open_function_in_a_run
 	right o1 1 1
@@ -95,53 +96,54 @@ open_recurrence_takes_the_type_of_its_call
 	right T
 	> f[0](x) := x
 	> f[n](x) := f[n-1](x)'
-	> valid f[3](y:sbf) = y'
+	> valid all y:sbf f[3](y) = y'
 
 open_recurrence_takes_the_type_of_its_call_broken
 	right F
 	> f[0](x) := x
 	> f[n](x) := f[n-1](x)'
-	> valid f[3](y:sbf) = y
+	> valid all y:sbf f[3](y) = y
 
 open_recurrence_at_its_fixed_point
 	right T
 	> g[0](x) := x
 	> g[n](x) := g[n-1](x) & x
-	> valid g(y:sbf) = y
+	> valid all y:sbf g(y) = y
 
 # ---- so does a predicate, each of its parameters from its own argument ----
 
 open_predicate_takes_the_type_of_its_call
 	right T
 	> q(x) := x = 0
-	> valid q(y:sbf) <-> y = 0
+	> valid all y:sbf (q(y) <-> y = 0)
 
 open_predicate_takes_the_type_of_its_call_broken
 	right F
 	> q(x) := x = 0
-	> valid q(y:sbf) <-> y = 1
+	> valid all y:sbf (q(y) <-> y = 1)
 
 open_parameters_of_two_types
 	right T
 	> q(x,y) := x = 0 && y = 1
-	> valid q(a:sbf, b:bv[4]) <-> (a = 0 && b = 1)
+	> valid all a:sbf all b:bv[4] (q(a, b) <-> (a = 0 && b = 1))
 
 open_parameter_beside_a_typed_one
 	right T
 	> q(x:sbf,y) := x = 0 && y = 1
-	> valid q(a:sbf, b:bv[4]) <-> (a = 0 && b = 1)
+	> valid all a:sbf all b:bv[4] (q(a, b) <-> (a = 0 && b = 1))
 
 # The body gives both parameters one type, the call gives them two.
 open_parameters_of_one_type_called_at_two
 	right refused
+	right text Incompatible type information
 	> q(x,y) := x = y
-	> sat q(a:sbf, b:bv[4])
+	> sat ex a:sbf ex b:bv[4] q(a, b)
 
 open_predicate_hands_its_type_on
 	right T
 	> r(x) := x = 0
 	> q(x) := r(x)
-	> valid q(y:bv[4]) <-> y = 0
+	> valid all y:bv[4] (q(y) <-> y = 0)
 
 # Everything is hard-typed: a parameter that is handed on to a typed one is no mismatch
 # where the definition stands. Its type is that of the call.
@@ -149,19 +151,20 @@ open_predicate_hands_its_parameter_to_a_typed_one
 	right T
 	> r(x:sbf) := x = 0
 	> q(x) := r(x)
-	> valid q(y:sbf) <-> y = 0
+	> valid all y:sbf (q(y) <-> y = 0)
 
 open_predicate_hands_a_parameter_of_another_type_to_a_typed_one
 	right refused
+	right text argument of type tau where the definition .* takes sbf
 	> r(x:sbf) := x = 0
 	> q(x) := r(x)
-	> sat q(y:tau)
+	> sat ex y:tau q(y)
 
 open_recurrence_of_a_predicate
 	right T
 	> w[0](x) := x = 0
 	> w[n](x) := w[n-1](x)
-	> valid w[2](y:sbf) <-> y = 0
+	> valid all y:sbf (w[2](y) <-> y = 0)
 
 open_predicate_in_a_run
 	right o1 0 0
@@ -185,133 +188,142 @@ call_in_the_argument_of_a_predicate_broken
 
 function_at_two_types_in_one_command
 	right refused
-	right text foo\(a.*foo\(b|foo\(b.*foo\(a
+	right text a definition has one type: the call foo\(.* gives foo the type .*, and the call foo\(
+	right text the type sbf.*the type bv\[4\]|the type bv\[4\].*the type sbf
 	right no written anew
 	> foo(x,y) := x
-	> sat foo(a:sbf,0) = 0 && foo(b:bv[4],0) = 0
+	> sat ex a:sbf ex b:bv[4] (foo(a,0) = 0 && foo(b,0) = 0)
 
 # The refusal says how the definition is free of the type an earlier command gave it.
 function_at_two_types_in_two_commands
 	right text %1: T
-	right text earlier call foo\(a.*foo\(b.*; foo takes another type once it is written anew
-	right no %2:
+	right text the earlier call foo\(.* the type sbf, and the call foo\(.* the type bv\[4\]
+	right text ; foo takes another type once it is written anew
+	right no %1: T.*%[0-9]+: [TF]
 	> foo(x,y) := x
-	> valid foo(a:sbf,0) = a
-	> valid foo(b:bv[4],0) = b
+	> valid all a:sbf foo(a,0) = a
+	> valid all b:bv[4] foo(b,0) = b
 
 predicate_at_two_types_in_one_command
 	right refused
-	right text q\(a.*q\(b|q\(b.*q\(a
+	right text a definition has one type: the call q\(.* gives q the type .*, and the call q\(
+	right text the type sbf.*the type bv\[4\]|the type bv\[4\].*the type sbf
 	> q(x) := x = 0
-	> sat q(a:sbf) && q(b:bv[4])
+	> sat ex a:sbf ex b:bv[4] (q(a) && q(b))
 
 predicate_at_two_types_in_two_commands
 	right text %1: T
-	right text earlier call q\(a.*q\(b.*; q takes another type once it is written anew
-	right no %2:
+	right text the earlier call q\(.* the type sbf, and the call q\(.* the type bv\[4\]
+	right text ; q takes another type once it is written anew
+	right no %1: T.*%[0-9]+: [TF]
 	> q(x) := x = 0
-	> sat q(a:sbf)
-	> sat q(b:bv[4])
+	> sat ex a:sbf q(a)
+	> sat ex b:bv[4] q(b)
 
 recurrence_at_two_types_in_two_commands
 	right text %1: T
-	right no %2:
+	right text ; w takes another type once it is written anew
+	right no %1: T.*%[0-9]+: [TF]
 	> w[0](x) := x = 0
 	> w[n](x) := w[n-1](x)
-	> sat w[1](a:sbf)
-	> sat w[2](b:bv[4])
+	> sat ex a:sbf w[1](a)
+	> sat ex b:bv[4] w[2](b)
 
 # The type goes on to what the function calls: h is of type sbf by the first command.
 function_typed_through_another_at_two_types
 	right text %1: T
-	right no %2:
+	right text ; h takes another type once it is written anew
+	right no %1: T.*%[0-9]+: [TF]
 	> h(x) := x'
 	> g(x) := h(x)
-	> valid g(a:sbf) = a'
-	> valid h(b:bv[4]) = b'
+	> valid all a:sbf g(a) = a'
+	> valid all b:bv[4] h(b) = b'
 
 function_at_two_types_inside_a_constant_and_outside
 	right refused
+	right text a definition has one type
 	> foo(x) := x
-	> sat { G o1[t]:sbf = foo(1) }:tau != 0 && foo(b:bv[4]) = 0
+	> sat { G o1[t]:sbf = foo(1) }:tau != 0 && (ex b:bv[4] foo(b) = 0)
 
 # Everything is hard-typed, and the default type is a type like the others: no call types
 # the first command, so foo is of type tau, and stays it.
 function_of_the_default_type_has_that_type
 	right text %1: T
-	right text earlier call foo\(a.* the type tau, .*foo\(b.* the type sbf; foo takes another
-	right no %2:
+	right text the earlier call foo\(.* the type tau, and the call foo\(.* the type sbf; foo takes
+	right no %1: T.*%[0-9]+: [TF]
 	> foo(x) := x
-	> valid foo(a) = a
-	> valid foo(b:sbf) = b
+	> valid all a foo(a) = a
+	> valid all b:sbf foo(b) = b
 
 predicate_of_the_default_type_has_that_type
 	right text %1: T
-	right no %2:
+	right text the earlier call q\(.* the type tau, and the call q\(.* the type sbf; q takes
+	right no %1: T.*%[0-9]+: [TF]
 	> q(x) := x = 0
-	> sat q(a)
-	> sat q(b:sbf)
+	> sat ex a q(a)
+	> sat ex b:sbf q(b)
 
 # A definition takes its type when a command uses it, not when another definition calls
 # it. So h is of type bv[8] first, and then g gives it sbf.
 definition_takes_its_type_when_it_is_used
 	right text %1: T
-	right text h\(b.*h\(x
-	right no %2:
+	right text the earlier call h\(.* the type bv\[8\], and the call h\(.* the type sbf
+	right no %1: T.*%[0-9]+: [TF]
 	> h(x) := x'
 	> g(x):sbf := h(x)
-	> valid h(b:bv[8]) = b'
-	> valid g(a) = a'
+	> valid all b:bv[8] h(b) = b'
+	> valid all a:sbf g(a) = a'
 
 # ---- one type in as many commands as there are ----
 
 function_at_one_type_in_two_commands
-	right text %1: T.*%2: T
+	right text %1: T.*%1: T
 	> foo(x) := x'
-	> valid foo(a:sbf) = a'
-	> valid foo(b:sbf) = b'
+	> valid all a:sbf foo(a) = a'
+	> valid all b:sbf foo(b) = b'
 
 predicate_at_one_type_in_two_commands
 	right text %1: T.*%2: F
 	> q(x) := x = 0
-	> sat q(a:sbf)
-	> sat q(b:sbf) && b = 1
+	> sat ex a:sbf q(a)
+	> sat ex b:sbf (q(b) && b = 1)
 
 # A command that is refused gives no type.
 refused_command_gives_no_type
+	right text a definition has one type
 	right text %1: T
 	> foo(x) := x
-	> sat foo(a:sbf) = 0 && foo(b:bv[4]) = 0
-	> valid foo(c:bv[4]) = c
+	> sat ex a:sbf ex b:bv[4] (foo(a) = 0 && foo(b) = 0)
+	> valid all c:bv[4] foo(c) = c
 
 # ---- written anew it starts afresh ----
 
 function_written_anew_takes_another_type
-	right text %1: T.*%2: T
+	right text %1: T.*%1: T
 	> foo(x) := x
-	> valid foo(a:sbf) = a
+	> valid all a:sbf foo(a) = a
 	> foo(x) := x
-	> valid foo(b:bv[4]) = b
+	> valid all b:bv[4] foo(b) = b
 
 predicate_written_anew_takes_another_type
-	right text %1: T.*%2: T
+	right text %1: T.*%1: T
 	> q(x) := x = 0
-	> sat q(a:sbf)
+	> sat ex a:sbf q(a)
 	> q(x) := x = 0
-	> sat q(b:bv[4])
+	> sat ex b:bv[4] q(b)
 
 # ---- the list of the definitions shows the type a definition has taken ----
 
 list_shows_the_type_a_function_has_taken
 	right text \[1\] foo\(x[^=]*:sbf[^=]*:=
 	> foo(x) := x'
-	> sat foo(a:sbf) = 0
+	> sat ex a:sbf foo(a) = 0
 	> defs
 
 list_shows_the_type_a_predicate_has_taken
 	right text \[1\] q\(x:sbf, ?y:bv\[4\]\) :=
 	> q(x,y) := x = 0 && y = 0
-	> sat q(a:sbf, b:bv[4])
+	> sat ex a:sbf ex b:bv[4] q(a, b)
 	> defs
 
 list_shows_no_type_before_a_call
@@ -322,11 +334,11 @@ list_shows_no_type_before_a_call
 # ---- a tuple stands for its members ----
 
 tuple_and_its_members_are_one_call
-	right text %1: T.*%2: T
+	right text %1: T.*%1: T
 	> type P = {a:sbf, b:bv[4]}
 	> q(x,y) := x = 0 && y = 0
 	> sat ex p:P q(p)
-	> sat q(a:sbf, b:bv[4])
+	> sat ex a:sbf ex b:bv[4] q(a, b)
 
 # Each parameter takes the type of its member.
 tuple_gives_each_parameter_its_type
@@ -344,6 +356,7 @@ tuple_gives_each_parameter_its_type_broken
 # A call through a tuple is refused where the call with its members is.
 tuple_with_a_member_of_another_type
 	right refused
+	right text argument of type sbf where the definition .* takes bv\[4\]
 	> type P = {a:sbf, b:bv[4]}
 	> q(x:bv[4],y:bv[4]) := x = 0 && y = 0
 	> sat ex X:P q(X)

@@ -114,8 +114,8 @@ for a fixed point can keep track of the cases across rounds, as described below.
 ## The type of a definition
 
 ```
-foo(x, y) := x.    solve x:sbf = foo(1, 0)      foo is a function of type sbf
-                   sat foo(b:bv[4], 0) = 0      refused, with both calls
+foo(x, y) := x.    solve x:sbf = foo(1, 0)               foo is a function of type sbf
+                   valid all b:bv[4] foo(b, 0) = b       refused, with both calls
 ```
 
 A definition has one type, a function one for its parameters and its result. What its text

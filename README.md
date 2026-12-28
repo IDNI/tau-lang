@@ -5943,18 +5943,18 @@ A definition has one type: a function one for all its parameters and its result,
 predicate one for each parameter. What its text leaves open it takes from its calls.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. Two calls at
 two types are refused, in one command and in two, with an error that names both:
-`foo(b:bv[4], 0) = b` is a type error from then on. The type goes on to what the
-definition calls. After `h(x) := x'` and `g(x) := h(x)`, `g(a:sbf) = a'` gives `sbf` to
-`g` and to `h`. A command that uses a definition and gives it no type gives it the default
-type `tau`, which it keeps, too.
+`valid all b:bv[4] foo(b, 0) = b` is a type error from then on. The type goes on to what
+the definition calls. After `h(x) := x'` and `g(x) := h(x)`, `valid all a:sbf g(a) = a'`
+gives `sbf` to `g` and to `h`. A command that uses a definition and gives it no type gives
+it the default type `tau`, which it keeps, too.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. The same holds for the definitions
 registered through the API.
 
 Only a tuple stands for more than one type: it is its members, one argument for each. With
-`type P = {a:sbf, b:bv[4]}` and `q(x, y) := x = 0 && y = 0`, the calls `q(p)` over `p:P` and
-`q(a:sbf, b:bv[4])` are the same.
+`type P = {a:sbf, b:bv[4]}` and `q(x, y) := x = 0 && y = 0`, `sat ex p:P q(p)` and
+`sat ex a:sbf ex b:bv[4] q(a, b)` ask the same.
 
 A call of a predicate takes no type from its definition: an argument that its
 context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
