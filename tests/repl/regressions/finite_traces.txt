@@ -125,3 +125,11 @@ finite_equal_past_the_end_negated_is_true
 	flags --ltl-semantics finite
 	right T
 	> sat G (!(o1[t+1]:bv[1] = 0))
+
+# The warning names the part that was typed, and no stream that Tau adds for the end of
+# the trace.
+warning_on_a_part_at_step_0_names_the_streams_that_were_typed
+	right T
+	right text at step 0 only[^_]*o1\[1\]:bv\[1\] = 0\)
+	> set ltl-semantics finite
+	> sat (historically o1[t]:bv[1] = 1) && o1[1]:bv[1] = 0

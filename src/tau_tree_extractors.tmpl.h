@@ -3470,7 +3470,8 @@ std::optional<std::pair<std::string, std::string>>
 	if (cs.empty()) return {};
 	std::string value;
 	for (tref c : cs)
-		value += (value.empty() ? "" : "; ") + TAU_TO_STR(c);
+		value += (value.empty() ? "" : "; ")
+			+ TAU_TO_STR(without_ltl_guards<node>(c));
 	const bool one = cs.size() == 1;
 	return std::make_pair(std::string(one
 		? "a part with no future temporal operator: Tau reads it at "
