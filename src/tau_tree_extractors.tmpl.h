@@ -2322,80 +2322,65 @@ trefs operands_at_every_step(tref scope, bool some) {
 	return out;
 }
 
-// What @p scope says of the value @p var in `G scope`, and with @p some in
-// `F scope`: the v of an operand `var = v` of the conjunction @p scope (of an
-// operand `var != v` of the disjunction), and @p rest, the other operands.
-// `G (x = v && rest)` says that x is v now and that v keeps this value, so the
-// value is read off the current step anywhere in it. The v is one that
-// one_step_later takes, and the rest reads x at no earlier step and in no
-// predicate call, or it does not change in time, as every one must without
-// @p keep. A v that reads ahead is taken over infinite traces: `ex x G (o1[t+1]
-// = x)` is `G (o1[t+2] = o1[t+1])`, which is delayed as any rule is, where the
-// quantifier would be written out over the values of x. nullptr without one.
+// A predicate call may read its argument at any step.
 template <NodeType node>
-tref kept_value(tref scope, tref var, bool some, bool keep, trefs& rest) {
+bool reads_beyond(tref var, tref o, bool so_far) {
 	using tau = tree<node>;
-	const trefs ops = operands_at_every_step<node>(scope, some);
-	for (const bool constant : { true, false }) for (tref o : ops) {
-		const tref v = value_of<node>(o, var, some, scope);
-		if (!v || changes_in_time<node>(v) == constant) continue;
-		rest.clear();
-		for (tref p : ops) if (p != o) rest.push_back(p);
-		// where the starred read is missing every value fits, not v
-		if (can_miss_a_step<node>(v, true) && std::any_of(rest.begin(),
-			rest.end(), [var](tref p) {
-				return occurs_free<node>(var, p); })) continue;
-		if (constant) return v;
-		if (!keep) continue;
-		const trefs reads = tau::get(v).select_top(
-			is_child<node, tau::io_var>);
-		// the latest step v reads
-		std::optional<int_t> latest;
-		for (tref x : reads) if (!is_io_initial<node>(x))
-			latest = std::max(latest.value_or(steps_ahead<node>(x)),
-				steps_ahead<node>(x));
-		if (!latest || *latest < 0
-			|| (*latest > 0 && ltl_finite_routing())
-			|| tau::get(v).find_top(is<node, tau::ref>)) continue;
-		if (std::none_of(rest.begin(), rest.end(), [&](tref p) {
-			return occurs_below<node>(var, p, [](tref n) {
-				const tau& t = tau::get(n);
-				return t.is(tau::wff_since) || t.is(tau::wff_trigger)
-					|| t.is(tau::wff_once)
-					|| t.is(tau::wff_historically)
-					|| t.is(tau::wff_ref); });
-		})) return v;
-	}
-	return nullptr;
+	return occurs_below<node>(var, o, [so_far](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::wff_ref) || (so_far
+			? is_future_temporal_quantifier<node>(n)
+			: t.is(tau::wff_since) || t.is(tau::wff_trigger)
+				|| t.is(tau::wff_once) || t.is(tau::wff_historically)); });
 }
 
-// The same of `historically scope`, with @p some of `once scope`: `x = v` at every
-// step so far says that x is v now and that v had this value at every step before.
-// The value is read off a step so far, so the rest reads x at no later one. The v
-// reads the current step alone, where no read is missing, or no step at all.
+// A read ahead can be delayed like any rule over infinite traces.
 template <NodeType node>
-tref kept_value_so_far(tref scope, tref var, bool some, bool keep, trefs& rest)
+bool can_keep_from_now(tref v) {
+	using tau = tree<node>;
+	std::optional<int_t> latest;
+	for (tref x : tau::get(v).select_top(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(x)) {
+			const int_t at = steps_ahead<node>(x);
+			if (!latest || at > *latest) latest = at;
+		}
+	return latest && *latest >= 0 && (*latest == 0 || !ltl_finite_routing())
+		&& !tau::get(v).find_top(is<node, tau::ref>);
+}
+
+// `G (x = v && rest)` says that x is v now and v keeps this value from now
+// on. With @p so_far, `historically` keeps it through the current step. The
+// other operands may read x only where v keeps its value. Without @p keep
+// only a constant will do. With @p some use the dual `F (x != v || rest)`
+// or `once`.
+template <NodeType node>
+tref kept_value(tref scope, tref var, bool some, bool keep, bool so_far,
+	trefs& rest)
 {
 	using tau = tree<node>;
 	trefs ops;
-	chain_operands<node>(scope, some ? tau::wff_or : tau::wff_and, ops);
+	if (so_far)
+		chain_operands<node>(scope, some ? tau::wff_or : tau::wff_and, ops);
+	else ops = operands_at_every_step<node>(scope, some);
 	for (const bool constant : { true, false }) for (tref o : ops) {
 		const tref v = value_of<node>(o, var, some, scope);
-		if (!v || changes_in_time<node>(v) == constant
-			|| (!constant && !keep) || can_miss_a_step<node>(v, true)
-			|| can_miss_a_step<node>(v, false)
+		if (!v || changes_in_time<node>(v) == constant || (!constant && !keep))
+			continue;
+		const bool weak = can_miss_a_step<node>(v, true);
+		// one_step_earlier needs the current step or a fixed step that exists.
+		if (so_far && (weak || can_miss_a_step<node>(v, false)
 			|| tau::get(v).find_top([](tref n) {
-				return tau::get(n).is(tau::ref)
-					|| (is_child<node, tau::io_var>(n)
-						&& !is_io_initial<node>(n)
-						&& steps_ahead<node>(n) != 0); })) continue;
+				return is_child<node, tau::io_var>(n) && !is_io_initial<node>(n)
+					&& steps_ahead<node>(n) != 0; }))) continue;
 		rest.clear();
 		for (tref p : ops) if (p != o) rest.push_back(p);
-		if (constant || std::none_of(rest.begin(), rest.end(), [&](tref p) {
-			return occurs_below<node>(var, p, [](tref n) {
-				return is_future_temporal_quantifier<node>(n)
-					|| tau::get(n).is(tau::wff_ref); });
-		})) return v;
+		// Where the starred read is missing every value fits.
+		if (weak && std::ranges::any_of(rest, [var](tref p) {
+			return occurs_free<node>(var, p); })) continue;
+		if (constant) return v;
+		if (!so_far && !can_keep_from_now<node>(v)) continue;
+		if (std::ranges::none_of(rest, [&](tref p) {
+			return reads_beyond<node>(var, p, so_far); })) return v;
 	}
 	return nullptr;
 }
@@ -2452,9 +2437,7 @@ tref with_value_now(tref fm, tref var, tref s, bool keep) {
 		: some || head == tau::wff_always ? t[0].first() : nullptr;
 	if (!scope) return nullptr;
 	trefs rest;
-	const tref v = so_far
-		? kept_value_so_far<node>(scope, var, some, keep, rest)
-		: kept_value<node>(scope, var, some, keep, rest);
+	const tref v = kept_value<node>(scope, var, some, keep, so_far, rest);
 	if (!v || (can_miss_a_step<node>(v, true) && !tau::subtree_equals(s, v)))
 		return nullptr;
 	auto compare = [some](tref l, tref r) {
@@ -2477,7 +2460,7 @@ tref with_value_now(tref fm, tref var, tref s, bool keep) {
 
 // `ex var` over the conjunction of @p ops, or `all var` over their disjunction,
 // without the quantifier when an operand says what the value is: `var = s`, or
-// a `G` or a `historically` that keeps it (kept_value, kept_value_so_far); dually
+// a `G` or a `historically` that keeps it (kept_value); dually
 // for `all`. nullptr otherwise. The
 // `G` operands are read as one, so that what they say of each other's values
 // stays in the scope of a `G`. Where a `G` keeps the value, it is v at every step from
@@ -2505,15 +2488,6 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 		? tau::build_wff_sometimes(join(kept))
 		: tau::build_wff_always(join(kept)));
 	const tref scope = join(ops);
-	// Whether @p o reads the variable at steps that a value is not kept at.
-	auto beyond = [var](tref o, bool so_far) {
-		return occurs_below<node>(var, o, [so_far](tref n) {
-			const tau& t = tau::get(n);
-			return t.is(tau::wff_ref) || (so_far
-				? is_future_temporal_quantifier<node>(n)
-				: t.is(tau::wff_since) || t.is(tau::wff_trigger)
-					|| t.is(tau::wff_once)
-					|| t.is(tau::wff_historically)); }); };
 	// the value @p s that the operand @p by gives: by a comparison at the
 	// current step, or kept from this step on, or at every step so far
 	enum class given { now, kept, so_far };
@@ -2528,7 +2502,7 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 			: tau::build_wff_ex(var, by, false));
 		for (tref o : ops) if (kept_in_g || o != by) {
 			out.push_back(kept_in_g && o != by
-					&& !beyond(o, how == given::so_far)
+					&& !reads_beyond<node>(var, o, how == given::so_far)
 				? put_value<node>(o, var, tau::trim(s))
 				: with_value_now<node>(o, var, s, keep));
 			if (!out.back()) return nullptr;
@@ -2544,9 +2518,8 @@ tref without_known_value(bool all, tref var, const trefs& operands, bool keep) {
 		const tref so_far = past_scope<node>(o, all);
 		if (!keeps(o) && !so_far) continue;
 		trefs rest;
-		const tref s = so_far
-			? kept_value_so_far<node>(so_far, var, all, keep, rest)
-			: kept_value<node>(tau::get(o)[0].first(), var, all, keep, rest);
+		const tref s = kept_value<node>(so_far ? so_far : tau::get(o)[0].first(),
+			var, all, keep, so_far != nullptr, rest);
 		if (!s || !can_replace<node>(s, var, scope)) continue;
 		if (const tref out = with(s, o, so_far ? given::so_far
 			: given::kept)) return out;
@@ -2592,26 +2565,29 @@ tref with_part(tref fm, tref part, tref value) {
 		static_cast<typename node::type>(nt), ops));
 }
 
-// The two ways @p fm, an equivalence, an exclusive or or a conditional, can hold:
-// `c ? a : b` is `(c && a) || (!c && b)`, and with @p all
-// `(!c || a) && (c || b)`, so that the quantifier of the question distributes over
-// it; `a <-> b` is `a ? b : !b`. nullptr for any other formula.
+// `c ? a : b` as two cases for ex or two rules for all, so the quantifier
+// distributes over them.
+template <NodeType node>
+tref two_ways(tref c, tref a, tref b, bool all) {
+	using tau = tree<node>;
+	const tref other = tau::build_wff_neg(c);
+	return all ? tau::build_wff_and(tau::build_wff_or(other, a),
+			tau::build_wff_or(c, b))
+		: tau::build_wff_or(tau::build_wff_and(c, a),
+			tau::build_wff_and(other, b));
+}
+
+// `a <-> b` is `a ? b : !b`, exclusive or the opposite choice.
 template <NodeType node>
 tref two_ways(tref fm, bool all) {
 	using tau = tree<node>;
 	const tau& t = tau::get(fm);
+	if (t.child_is(tau::wff_conditional)) return two_ways<node>(
+		t[0].first(), t[0].second(), t[0].child(2), all);
 	const bool equal = t.child_is(tau::wff_equiv);
-	if (!equal && !t.child_is(tau::wff_xor)
-		&& !t.child_is(tau::wff_conditional)) return nullptr;
-	auto no = [](tref n) { return tau::build_wff_neg(n); };
-	const tref c = t[0].child(0), a = t[0].child(1);
-	const bool choice = t.child_is(tau::wff_conditional);
-	const tref yes = choice || equal ? a : no(a);
-	const tref other = choice ? t[0].child(2) : equal ? no(a) : a;
-	return all ? tau::build_wff_and(tau::build_wff_or(no(c), yes),
-			tau::build_wff_or(c, other))
-		: tau::build_wff_or(tau::build_wff_and(c, yes),
-			tau::build_wff_and(no(c), other));
+	if (!equal && !t.child_is(tau::wff_xor)) return nullptr;
+	const tref c = t[0].first(), a = t[0].second(), b = tau::build_wff_neg(a);
+	return two_ways<node>(c, equal ? a : b, equal ? b : a, all);
 }
 
 } // namespace quantifiers_over_time_detail
@@ -5087,19 +5063,34 @@ static tref local_values_written(tref f) {
 	return beside.empty() ? tau::_T() : all_of_them<node>(beside);
 }
 
-// The choice `c ? a : b` @p choice, or its negation with @p negate, as the rules
-// `c -> a` and `!c -> b`.
+// A missing guard imposes no condition on the step.
 template <NodeType node>
-static tref choice_as_rules(tref choice, bool negate) {
+struct step_requirements {
 	using tau = tree<node>;
-	const auto& t = tau::get(choice);
-	auto branch = [&](size_t i) { return negate
-		? tau::build_wff_neg(t.child(i)) : t.child(i); };
-	tref c = t.child(0);
-	return tau::build_wff_and(
-		tau::build_wff_or(tau::build_wff_neg(c), branch(1)),
-		tau::build_wff_or(c, branch(2)));
-}
+	using value = std::pair<tref, tref>;
+	static tref both(tref a, tref b) {
+		return a && b ? tau::build_wff_and(a, b) : a ? a : b;
+	}
+	static tref either(tref a, tref b) {
+		return a && b ? tau::build_wff_or(a, b) : nullptr;
+	}
+	static value neg(value a) { return { a.second, a.first }; }
+	static value conj(value a, value b) {
+		return { both(a.first, b.first), either(a.second, b.second) };
+	}
+	// Keep the order of the guards in `a <- b` as `a || !b`.
+	bool reverse;
+	value disj(value a, value b) const {
+		if (reverse) std::swap(a, b);
+		return { either(a.first, b.first), both(a.second, b.second) };
+	}
+	static value ite(value c, value a, value b) {
+		auto rule = [c](tref x, tref y) {
+			return both(either(c.second, x), either(c.first, y)); };
+		return { rule(a.first, b.first), rule(a.second, b.second) };
+	}
+	static value iff(value a, value b) { return ite(a, b, neg(b)); }
+};
 
 // What the formula @p m asks of the step alone, and what its negation asks: its time
 // constraints, with every comparison left open. nullptr where it asks nothing. One
@@ -5110,43 +5101,15 @@ static std::pair<tref, tref> asked_of_the_step(tref m) {
 	tref o = zero_op<node>(m);
 	if (!o) return { nullptr, nullptr };
 	const auto& t = tau::get(o);
-	auto both = [](tref a, tref b) {
-		return a && b ? tau::build_wff_and(a, b) : a ? a : b; };
-	auto either = [](tref a, tref b) -> tref {
-		return a && b ? tau::build_wff_or(a, b) : nullptr; };
 	auto of = [&t](size_t i) { return asked_of_the_step<node>(t.child(i)); };
 	if (t.is(tau::wff_t)) return { nullptr, tau::_F() };
 	if (t.is(tau::wff_f)) return { tau::_F(), nullptr };
 	if (t.is(tau::constraint)) return { m, tau::build_wff_neg(m) };
 	if (t.is(tau::wff_all) || t.is(tau::wff_ex))
 		return of(t.children_size() - 1);
-	if (t.is(tau::wff_neg)) {
-		const auto [a, not_a] = of(0);
-		return { not_a, a };
-	}
-	if (t.is(tau::wff_conditional)) {
-		const auto [c, not_c] = of(0);
-		const auto [a, not_a] = of(1);
-		const auto [b, not_b] = of(2);
-		return { both(either(not_c, a), either(c, b)),
-			both(either(not_c, not_a), either(c, not_b)) };
-	}
-	if (!is<node>({ tau::wff_and, tau::wff_or, tau::wff_imply,
-		tau::wff_rimply, tau::wff_equiv, tau::wff_xor })(o))
-			return { nullptr, nullptr };
-	auto [a, not_a] = of(0);
-	auto [b, not_b] = of(1);
-	if (t.is(tau::wff_and)) return { both(a, b), either(not_a, not_b) };
-	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
-		tref same = both(either(not_a, b), either(a, not_b));
-		tref apart = both(either(not_a, not_b), either(a, b));
-		return t.is(tau::wff_equiv) ? std::pair{ same, apart }
-			: std::pair{ apart, same };
-	}
-	// `a -> b` is `!a || b`
-	if (t.is(tau::wff_imply)) std::swap(a, not_a);
-	if (t.is(tau::wff_rimply)) std::swap(b, not_b);
-	return { either(a, b), both(not_a, not_b) };
+	if (!tau_lang::is_connective(t.value.nt)) return { nullptr, nullptr };
+	return connective_value(t.value.nt,
+		step_requirements<node>{ t.is(tau::wff_rimply) }, of);
 }
 
 // The parts @p parts of the conjunction @p m, each to be read without the others:
@@ -5236,7 +5199,8 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 	}
 	if (t.is(tau::wff_conditional)) {
 		trefs parts = parts_by_reads_ahead<node>(
-			choice_as_rules<node>(o, negate));
+			quantifiers_over_time_detail::two_ways<node>(t.first(),
+				negated(t.second(), negate), negated(t.child(2), negate), true));
 		return parts.size() > 1 ? parts : whole;
 	}
 	if (t.is(tau::wff_ex) && !negate) {
