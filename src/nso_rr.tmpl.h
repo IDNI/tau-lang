@@ -2033,11 +2033,13 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	size_t deepest = 0;
 	for (const auto& [own, _] : reads)
 		deepest = std::max(deepest, static_cast<size_t>(get_io_var_shift<node>(own)));
-	// the missing sample of the comparison @p t, written by with_missing_samples
+	// The missing sample of the comparison A that @p t holds as with_missing_samples
+	// writes it: `[t >= k] && A || ![t >= k] && own = 0` (build_wff_conditional).
 	auto sample_of = [&reads](const tau& t) -> tref {
-		if (!t.is(tau::wff_conditional)
-			|| !tau::get(t.third()).child_is(tau::bf_eq)) return nullptr;
-		const tref own = tau::get(t.third())[0][0].first();
+		if (!t.is(tau::wff_or)) return nullptr;
+		const auto& missing = t[1][0];
+		if (!missing.is(tau::wff_and) || !missing[1].child_is(tau::bf_eq)) return nullptr;
+		const tref own = missing[1][0][0].first();
 		return reads.contains(own) ? own : nullptr;
 	};
 	// Whether @p n reads an argument of its rule, or a variable bound around it, at a step
