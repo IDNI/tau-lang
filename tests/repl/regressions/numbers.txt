@@ -2092,6 +2092,32 @@ minus_before_a_bare_zero_without_a_type_under_overflow_off
 	right F
 	> overflow off. sat -0 = 0
 
+# The minus gives the sign, so the number behind it is one without: 100 fits bv[7] and not int[7].
+number_behind_a_minus_under_overflow_off
+	right T
+	> overflow off. sat ex x:int[8] x = -5
+
+order_with_a_number_behind_a_minus_under_overflow_off
+	right T
+	> overflow off. valid all x:int[8] (x < -100 <-> x <= {-101})
+
+run_with_a_number_behind_a_minus_under_overflow_off
+	right text o1\[0\] := -5
+	> overflow off. run 1 steps always o1[t]:int[8] = -5
+
+number_behind_a_minus_in_a_sum_under_overflow_off
+	right T
+	> overflow off. sat {3}:int[8] + -200 = {-197}:int[10]
+
+number_behind_a_minus_that_the_type_does_not_hold_under_overflow_off
+	right refused
+	right text \{-128\}
+	> overflow off. sat ex x:int[8] x = -128
+
+minus_before_a_number_of_a_floating_type_under_overflow_off
+	right T
+	> overflow off. sat ex x:f16 x = -1.5
+
 # The definition says no type, and the call gives one.
 minus_in_a_definition_without_a_type
 	right T
