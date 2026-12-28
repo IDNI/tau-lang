@@ -1675,6 +1675,35 @@ bool tau_term_bdd_handle<node>::operator!=(const tau_term_bdd_handle& other) con
 	return !(*this == other);
 }
 
+// Registers @p cache, the lists of variables under roots of diagrams, with the
+// collectors. The keys are nodes of the BDD store and the values Tau trefs, so
+// each side goes to the collector of its own store. The create_cache of one
+// store would mark the other's trefs as its own nodes, or not look into the
+// lists at all, and the next sweep of the tree would free what they name.
+template <NodeType node>
+static bool sweep_with_both_stores(std::unordered_map<tref, trefs>& cache) {
+	using tbdd = tau_term_bdd<node>;
+	{
+		std::unique_lock lock(tbdd::mutex());
+		tbdd::gc_callbacks.push_back(
+			[&cache](const std::unordered_set<tref>& kept) {
+				std::erase_if(cache, [&](const auto& e) {
+					return !kept.contains(e.first); });
+			});
+	}
+	// the variables may be sibling-trimmed copies no atom holds
+	std::unique_lock lock(bintree<node>::mutex());
+	bintree<node>::gc_expand_callbacks.push_back(
+		[&cache](const std::unordered_set<tref>& reached,
+			std::unordered_set<tref>& mark)
+		{
+			for (const auto& [_, vars] : cache)
+				for (tref v : vars)
+					if (!reached.contains(v)) mark.insert(v);
+		});
+	return true;
+}
+
 /** @internal @copydoc tau_term_bdd_handle::get_free_tau_vars(tref) @endinternal */
 template<NodeType node>
 const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
@@ -1683,33 +1712,8 @@ const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
 	// The cache stores the free-vars vectors directly. It is unconditional
 	// (not gated by TAU_CACHE) because the returned reference needs stable
 	// storage.
-	// The keys are nodes of the BDD store and the values Tau trefs, so each
-	// side registers with the collector of its own store: create_cache on
-	// one store would mark the other's trefs as its own nodes.
 	static bdd_fv_cache_t cache;
-	static const bool registered = [] {
-		{
-			std::unique_lock lock(tbdd::mutex());
-			tbdd::gc_callbacks.push_back(
-				[](const std::unordered_set<tref>& kept) {
-					std::erase_if(cache, [&](const auto& e) {
-						return !kept.contains(e.first); });
-				});
-		}
-		{
-			// the variables may be sibling-trimmed copies no atom holds
-			std::unique_lock lock(bintree<node>::mutex());
-			bintree<node>::gc_expand_callbacks.push_back(
-				[](const std::unordered_set<tref>& reached,
-					std::unordered_set<tref>& mark)
-				{
-					for (const auto& [_, vars] : cache)
-						for (tref v : vars)
-							if (!reached.contains(v)) mark.insert(v);
-				});
-		}
-		return true;
-	}();
+	static const bool registered = sweep_with_both_stores<node>(cache);
 	(void)registered;
 	if (auto it = cache.find(bdd_tref); it != cache.end())
 		return it->second;
@@ -1748,8 +1752,9 @@ template<NodeType node>
 const trefs& tau_term_bdd_handle<node>::get_free_leaf_vars(tref bdd_tref) {
 	static const trefs no_free_vars{};
 	if (!bdd_tref) return no_free_vars;
-	static bdd_fv_cache_t& cache =
-		tbdd::template create_cache<bdd_fv_cache_t>();
+	static bdd_fv_cache_t cache;
+	static const bool registered = sweep_with_both_stores<node>(cache);
+	(void)registered;
 	if (auto it = cache.find(bdd_tref); it != cache.end())
 		return it->second;
 	auto [it, _] = cache.emplace(bdd_tref,
