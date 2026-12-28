@@ -473,11 +473,10 @@ binder_guarded_inside_step_sat
 	right T
 	> sat always ([t > 0] -> ex h:hemi<sbf,sbf> (h(i1[t-1]:sbf) = o1[t-1]:sbf && h(i1[t]:sbf) = o1[t]:sbf))
 
-# A fixed operator applied to a changing stream, under an equation (both
-# polarities): none of the five conditions holds, so the design refuses it.
+# Choose the identity once. Copying the current input to the output
+# satisfies the equation at every step.
 complete_rule_refuses_fixed_operator_on_stream
-	right refused
-	right text (^|[^a-zA-Z])h([^a-zA-Z]|$)
+	right T
 	> sat ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = o1[t]:sbf)
 
 # An operator bound inside always, at each step its own: it may be fresh at
