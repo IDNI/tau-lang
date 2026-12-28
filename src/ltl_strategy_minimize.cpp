@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "ltl_aba_result.h"
 #include "ltl_strategy_minimize.h"
+#include "partition_refinement.h"
 
 namespace idni::tau_lang::strategy_minimize_detail {
 
@@ -140,8 +141,8 @@ hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 
 	// the union of a set of truth tables, given by its sorted ids, is made
 	// once, however many rounds meet it
-	std::unordered_map<std::vector<size_t>, size_t, words_hash<size_t>>
-		unions;
+	using signatures = std::unordered_map<std::vector<size_t>, size_t, words_hash<size_t>>;
+	signatures unions;
 	auto union_of = [&](const std::vector<size_t>& parts) {
 		auto [it, fresh] = unions.try_emplace(parts, table_of.size());
 		if (!fresh) return it->second;
@@ -159,70 +160,54 @@ hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 	// Moore refinement from a single class: a state's signature is, for each
 	// class it moves to, the union of its guards into that class
 	std::vector<size_t> cls(aut.num_states, 0);
-	size_t classes = 1;
-	for (;;) {
-		std::unordered_map<std::vector<size_t>, size_t,
-			words_hash<size_t>> ids;
-		std::vector<size_t> next(aut.num_states, 0);
-		std::vector<std::pair<size_t, size_t>> hits;
-		std::vector<size_t> parts;
-		for (size_t s : order) {
-			// the rounds are as many as the longest chain of states
-			// with distinct futures: the limits of the command bound them
-			poll_limits();
-			hits.clear();
-			for (size_t k = 0; k < groups[s].size(); ++k)
-				hits.emplace_back(cls[groups[s][k].dst], k);
-			std::sort(hits.begin(), hits.end());
-			// the signature: the class of s, then per class moved to its
-			// number of values and the values
-			std::vector<size_t> sig{ cls[s] };
-			for (size_t i = 0; i < hits.size();) {
-				parts.clear();
-				size_t j = i;
-				for (; j < hits.size() && hits[j].first == hits[i].first;
-					++j)
-					parts.insert(parts.end(),
-						groups[s][hits[j].second].val.begin(),
-						groups[s][hits[j].second].val.end());
-				std::sort(parts.begin(), parts.end());
-				parts.erase(std::unique(parts.begin(), parts.end()),
-					parts.end());
-				if (by_table && parts.size() > 1)
-					parts.assign(1, union_of(parts));
-				sig.push_back(hits[i].first);
-				sig.push_back(parts.size());
-				sig.insert(sig.end(), parts.begin(), parts.end());
-				i = j;
+	std::vector<std::pair<size_t, size_t>> hits;
+	std::vector<size_t> parts;
+	const size_t classes = refine_blocks<signatures>(cls, 1, order, [&](size_t s) {
+		// the rounds are as many as the longest chain of states with distinct
+		// futures: the limits of the command bound them
+		poll_limits();
+		hits.clear();
+		for (size_t k = 0; k < groups[s].size(); ++k)
+			hits.emplace_back(cls[groups[s][k].dst], k);
+		std::sort(hits.begin(), hits.end());
+		// the class of s, then for each class moved to its number of values
+		// and the values
+		std::vector<size_t> sig{ cls[s] };
+		for (size_t i = 0; i < hits.size();) {
+			parts.clear();
+			size_t j = i;
+			for (; j < hits.size() && hits[j].first == hits[i].first; ++j) {
+				const auto& values = groups[s][hits[j].second].val;
+				parts.insert(parts.end(), values.begin(), values.end());
 			}
-			auto it = ids.try_emplace(std::move(sig), ids.size()).first;
-			next[s] = it->second;
+			std::sort(parts.begin(), parts.end());
+			parts.erase(std::unique(parts.begin(), parts.end()), parts.end());
+			if (by_table && parts.size() > 1)
+				parts.assign(1, union_of(parts));
+			sig.push_back(hits[i].first);
+			sig.push_back(parts.size());
+			sig.insert(sig.end(), parts.begin(), parts.end());
+			i = j;
 		}
-		const size_t count = ids.size();
-		cls = std::move(next);
-		if (count == classes) break;
-		classes = count;
-	}
-
-	// number the classes by their first state in breadth-first order
-	std::vector<size_t> id(classes, SIZE_MAX), rep;
-	for (size_t s : order) if (id[cls[s]] == SIZE_MAX)
-		id[cls[s]] = rep.size(), rep.push_back(s);
+		return sig;
+	});
 
 	hoa_automaton q;
-	q.num_states = rep.size();
+	q.num_states = classes;
 	q.initial_state = 0;
 	q.aps = aut.aps;
-	q.edges.assign(q.num_states, {});
-	q.state_accepting.assign(q.num_states, false);
-	for (size_t c = 0; c < rep.size(); ++c) {
+	q.edges.reserve(classes);
+	q.state_accepting.assign(classes, false);
+	for (size_t s : order) {
+		if (cls[s] < q.edges.size()) continue;
+		auto& edges = q.edges.emplace_back();
 		std::set<std::pair<std::string, size_t>> kept;
-		for (size_t k = 0; k < aut.edges[rep[c]].size(); ++k) {
-			if (!taken[rep[c]][k]) continue;
-			const auto& e = aut.edges[rep[c]][k];
-			size_t dst = id[cls[e.dst]];
+		for (size_t k = 0; k < aut.edges[s].size(); ++k) {
+			if (!taken[s][k]) continue;
+			const auto& e = aut.edges[s][k];
+			size_t dst = cls[e.dst];
 			if (kept.emplace(e.guard_label, dst).second)
-				q.edges[c].push_back(hoa_edge{ e.guard_label, dst, false });
+				edges.push_back(hoa_edge{ e.guard_label, dst, false });
 		}
 	}
 	return q;

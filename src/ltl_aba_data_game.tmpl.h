@@ -5,6 +5,7 @@
 #ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
+#include "partition_refinement.h"
 #include "union_find.h"
 #include "value_parameters.h"
 
@@ -5271,28 +5272,6 @@ struct code_strategy : data_game_strategy<node> {
 	bool build_mealy(size_t max_states, size_t max_edges,
 		const std::vector<int>* from = nullptr);
 
-	// Split in vertex order. A game names a class by its first vertex,
-	// a published machine numbers the classes consecutively.
-	template <typename Edges>
-	bool refine_blocks(std::vector<size_t>& block, size_t count,
-		bool compact, Edges edges_of)
-	{
-		for (;;) {
-			std::map<std::pair<size_t, decltype(edges_of(size_t{}))>, size_t> ids;
-			std::vector<size_t> next(block.size());
-			for (size_t i = 0; i < block.size(); ++i) {
-				auto to = edges_of(i);
-				std::ranges::sort(to);
-				next[i] = ids.try_emplace({ block[i], std::move(to) },
-					compact ? ids.size() : i).first->second;
-			}
-			if (!compact && bdd.full) return false;
-			block = std::move(next);
-			if (ids.size() == count) return true;
-			count = ids.size();
-		}
-	}
-
 	// Makes the vertices from which the play goes on alike one, and the labels and
 	// moves that lead to one vertex one. An input that only tells such vertices apart
 	// is then not read, and the view has no states for them.
@@ -5300,8 +5279,8 @@ struct code_strategy : data_game_strategy<node> {
 		auto& v = this->v;
 		using edge_list = std::vector<std::pair<size_t, data_bdd::id>>;
 		std::vector<size_t> of(v.size());
-		// the edges of a vertex by the class they lead to, in their order
-		auto edges = [&](size_t i) {
+		// Only the signature ignores edge order. Play keeps the order of the moves.
+		auto edges = [&](size_t i, bool signature = true) {
 			edge_list out;
 			for (size_t j = 0; j < v[i].dst.size(); ++j) {
 				const data_bdd::id f = v[i].picks < 0 ? data_bdd::T
@@ -5316,14 +5295,15 @@ struct code_strategy : data_game_strategy<node> {
 				for (auto& [_, f] : out) f = equalities.separate(bdd, w, f);
 				std::erase_if(out, [](const auto& e) { return e.second == data_bdd::F; });
 			}
+			if (signature) std::ranges::sort(out);
 			return out;
 		};
 		// at first one class for each player, and each sink by itself
 		for (size_t i = 0; i < v.size(); ++i) of[i] = v[i].picks < 0
 			&& this->follow(i) == i ? 3 + i : static_cast<size_t>(v[i].picks + 1);
-		if (!refine_blocks(of, 0, false, edges)) return;
+		if (!refine_by_moves(of, 0, edges, false, bdd.full)) return;
 		std::vector<edge_list> all;
-		for (size_t i = 0; i < v.size(); ++i) all.push_back(edges(i));
+		for (size_t i = 0; i < v.size(); ++i) all.push_back(edges(i, false));
 		for (size_t i = 0; i < v.size(); ++i) {
 			v[i].dst.clear();
 			std::vector<data_bdd::id> fs;
@@ -7232,19 +7212,17 @@ struct code_strategy<node>::mealy_builder {
 
 	// minimization: states that ask for the same inputs, with the same edges into
 	// the same blocks
-	std::vector<size_t> minimize() {
-		std::vector<size_t> block(states.size(), 0);
-		std::map<std::vector<bool>, size_t> askings;
-		for (size_t q = 0; q < states.size(); ++q)
-			block[q] = askings.emplace(asked_at[q], askings.size()).first->second;
+	size_t minimize(std::vector<size_t>& block) {
+		const size_t askings = initial_blocks(block,
+			[&](size_t q) -> const auto& { return asked_at[q]; });
 		using guard = std::vector<std::pair<size_t, int8_t>>;
-		game.refine_blocks(block, askings.size(), true, [&](size_t q) {
+		return refine_by_moves(block, askings, [&](size_t q) {
 			std::vector<std::tuple<guard, std::vector<size_t>, size_t>> sig;
 			for (const auto& e : edges[q])
 				sig.emplace_back(guard(e.guard.begin(), e.guard.end()), e.out, block[e.dst]);
+			std::ranges::sort(sig);
 			return sig;
 		});
-		return block;
 	}
 
 	struct mealy_edge {
@@ -7383,13 +7361,13 @@ struct code_strategy<node>::mealy_builder {
 		return true;
 	}
 
-	bool publish(const std::vector<size_t>& block) {
+	bool publish() {
+		std::vector<size_t> block(states.size());
+		const size_t blocks = minimize(block);
 		auto view = std::make_shared<ltl_aba_solution<node>>();
 		auto& sol = *view;
 		sol.data_game = true;
 		sol.lookback = (int_t)d;
-		size_t blocks = 0;
-		for (size_t b : block) blocks = std::max(blocks, b + 1);
 		sol.aut.num_states = blocks;
 		sol.aut.initial_state = block[first];
 		sol.aut.edges.resize(blocks);
@@ -7433,7 +7411,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	build.scan_reads();
 	build.find_comparisons();
 	if (!build.start_at(from) || !build.discover_states()) return false;
-	return build.publish(build.minimize());
+	return build.publish();
 }
 
 // The strategy of a game played on formula_regions.

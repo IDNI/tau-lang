@@ -62,6 +62,7 @@
 #include <vector>
 
 #include "backends/bdds/data_bdd.h"
+#include "partition_refinement.h"
 
 namespace idni::tau_lang {
 
@@ -3287,31 +3288,20 @@ private:
 	// The game with one vertex for all that play alike: the same player and
 	// priority, and the same labels to vertices that play alike.
 	reduced_arena quotient(reduced_arena a, std::vector<size_t>& starts) {
-		using signature = std::pair<size_t,
-			std::vector<std::pair<size_t, int>>>;
 		settle(a, starts);
 		while (true) {
 			const size_t n = a.v.size();
 			const auto level = levels(a, components_of(a));
 			std::vector<size_t> group(n);
-			size_t groups = 0;
-			auto split = [&](auto signature_of) {
-				std::map<decltype(signature_of(size_t{})), size_t> ids;
-				std::vector<size_t> next(n);
-				for (size_t x = 0; x < n; ++x)
-					next[x] = ids.try_emplace(signature_of(x), ids.size())
-						.first->second;
-				const bool finer = ids.size() > groups;
-				groups = ids.size(), group = std::move(next);
-				return finer;
-			};
-			split([&](size_t x) { return std::tuple(std::min<size_t>(x, 2),
-				a.v[x].system, level[x], a.v[x].bits); });
-			while (split([&](size_t x) { tick();
-				return signature{ group[x], moves(a, x, group) }; }));
+			const size_t initial = initial_blocks(group, [&](size_t x) {
+				return std::tuple(std::min<size_t>(x, 2), a.v[x].system, level[x], a.v[x].bits);
+			});
+			const size_t groups = refine_by_moves(group, initial, [&](size_t x) {
+				tick();
+				return moves(a, x, group);
+			});
 			reduced_arena q;
 			q.v.reserve(groups);
-			// A group gets its number on its first occurrence.
 			for (size_t x = 0; x < n; ++x) {
 				if (group[x] < q.v.size()) continue;
 				auto& v = q.v.emplace_back();
