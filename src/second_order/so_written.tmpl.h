@@ -24,10 +24,8 @@ struct step_definer {
 
 	static bool is_step(tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return false;
-		const auto& r = tau::get(t[0].first());
-		return r.is(tau::ref) && r.child_is(tau::sym)
-			&& r[0].get_string() == apply_step;
+		return t.is(tau::bf) && t.child_is(tau::bf_ref)
+			&& is_step_call<node>(t[0].first());
 	}
 	static bool has_step(tref n) { return tau::get(n).find_top(is_step); }
 
@@ -43,10 +41,7 @@ struct step_definer {
 
 	/// Does @p n hold the variable @p v?
 	static bool mentions(tref n, tref v) {
-		const std::string name = get_var_name<node>(v);
-		return tau::get(n).find_top([&](tref x) {
-			return tau::get(x).is(tau::variable)
-				&& get_var_name<node>(x) == name; }) != nullptr;
+		return operator_linker<node>::mentions(n, get_var_name<node>(v));
 	}
 	/// Is an operator applied to the variable of a fall or fex around it? The
 	/// name of its value stands outside the term.
@@ -64,16 +59,9 @@ struct step_definer {
 	/// bound around it, and with them those defined by one of these.
 	template <typename P>
 	static tref bound(tref w, std::vector<value>& named, size_t from, const P& pick) {
-		std::vector<value> here, stay;
-		for (size_t i = from; i < named.size(); ++i)
-			(pick(named[i]) || std::ranges::any_of(here, [&](const value& x) {
-				return mentions(named[i].says, x.v); })
-					? here : stay).push_back(named[i]);
-		named.resize(from);
-		named.insert(named.end(), stay.begin(), stay.end());
-		for (size_t i = here.size(); i-- > 0; ) w = tau::build_wff_ex(here[i].v,
-			tau::build_wff_and(here[i].says, w), false);
-		return w;
+		return bind_values<node>(w, named, from, pick, [](const value& v, tref body) {
+			return tau::build_wff_ex(v.v, tau::build_wff_and(v.says, body), false);
+		});
 	}
 	/// v = @step(p1, a1, ..., t), the parts z_i of the union bound in it.
 	tref definition(tref v, tref step) {

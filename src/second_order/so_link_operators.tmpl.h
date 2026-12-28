@@ -1717,6 +1717,34 @@ struct trace_bounds : operator_syntax<node> {
 	}
 };
 
+/// Names are introduced after the names in their definitions. Bind the
+/// selected suffix entries and their dependants here, in reverse order.
+/// Compact the others in place so they can be bound farther out.
+template <NodeType node, typename Value>
+tref bind_values(tref w, std::vector<Value>& values, size_t from,
+	const auto& pick, const auto& bind)
+{
+	using tau = tree<node>;
+	std::vector<Value> here;
+	std::set<size_t> names;
+	auto uses = [&](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::variable) && t.child_is(tau::var_name)
+			&& names.contains(t[0].get_string_id());
+	};
+	size_t keep = from;
+	for (size_t i = from; i < values.size(); ++i) {
+		const auto& v = values[i];
+		if (pick(v) || (!names.empty() && tau::get(v.says).find_top(uses))) {
+			names.insert(tau::get(v.v)[0].get_string_id());
+			here.push_back(v);
+		} else values[keep++] = v;
+	}
+	values.resize(keep);
+	for (size_t i = here.size(); i-- > 0; ) w = bind(here[i], w);
+	return w;
+}
+
 /// The operators that are bound or written.
 template <NodeType node>
 struct operator_linker : operator_syntax<node> {
@@ -2054,28 +2082,14 @@ struct operator_linker : operator_syntax<node> {
 	/// them bound around it: those that @p bound_here holds of, and those
 	/// defined by one of these. What later ones use is bound outside.
 	tref with_values(tref w, size_t from, const auto& bound_here) {
-		std::vector<value> here;
-		std::set<size_t> names;
-		size_t keep = from;
-		auto uses = [&](tref x) { return tau::get(x).is(tau::var_name)
-			&& names.contains(tau::get(x).get_string_id()); };
-		for (size_t i = from; i < values.size(); ++i) {
-			const auto& v = values[i];
-			if (bound_here(v) || (!names.empty() && tau::get(v.says).find_top(uses))) {
-				names.insert(tau::get(v.v)[0].get_string_id());
-				here.push_back(v);
-			} else values[keep++] = v;
-		}
-		values.resize(keep);
 		// The conjunction carries the mark of condition_of_comparison: what
 		// says reads is read by the comparisons in w that use the name, which
 		// decides them where a step does not exist (comparison_reads).
 		const node both(tau::wff_and);
 		const node marked(both.nt, both.data, both.term, both.ba_type, 1);
-		for (size_t i = here.size(); i-- > 0; )
-			w = make(tau::wff_ex, here[i].v,
-				tau::get(tau::wff, tau::get(marked, here[i].says, w)));
-		return w;
+		return bind_values<node>(w, values, from, bound_here, [&](const value& v, tref body) {
+			return make(tau::wff_ex, v.v, tau::get(tau::wff, tau::get(marked, v.says, body)));
+		});
 	}
 	tref with_all_values(tref w, size_t from) {
 		return with_values(w, from, [](const value&) { return true; }); }
