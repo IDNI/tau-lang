@@ -350,7 +350,6 @@ TAU_PACK_INST(24038763, 19745, idni::diagnostics::result<std::pair<long const*, 
 TAU_PACK_INST(3204668709, 8605, idni::diagnostics::result<std::pair<long const*, std::optional<idni::tau_lang::ltl_aba_solution<TAU_PACK_NODE>>>> idni::tau_lang::ltl_to_safety_formula_full<TAU_PACK_NODE>(long const*, std::shared_ptr<idni::tau_lang::data_game_strategy<TAU_PACK_NODE>>*, bool, bool*, bool))
 TAU_PACK_INST(2338581822, 2290, std::vector<std::pair<std::string, std::string>, std::allocator<std::pair<std::string, std::string>>> idni::tau_lang::ltlsynt_legend_of<TAU_PACK_NODE>(std::vector<std::pair<long const*, std::string>, std::allocator<std::pair<long const*, std::string>>> const&))
 TAU_PACK_INST(815109635, 63114, std::optional<idni::tau_lang::code_window> idni::tau_lang::make_code_window<TAU_PACK_NODE>(std::vector<std::pair<long const*, std::string>, std::allocator<std::pair<long const*, std::string>>> const&, idni::diagnostics::report&, bool, bool))
-TAU_PACK_INST(4168767627, 22321, idni::diagnostics::result<long const*> idni::tau_lang::mealy_as_safety_formula<TAU_PACK_NODE>(idni::tau_lang::ltl_aba_solution<TAU_PACK_NODE> const&))
 TAU_PACK_INST(1307985880, 4960, long const* idni::tau_lang::merge_clause_always_statements<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(565037590, 2530, idni::diagnostics::result<long const*> idni::tau_lang::minterm_coefficient_value<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(3287680955, 1414, idni::diagnostics::result<bool> idni::tau_lang::minterm_is_zero<TAU_PACK_NODE>(idni::tau_lang::tree<TAU_PACK_NODE> const&))

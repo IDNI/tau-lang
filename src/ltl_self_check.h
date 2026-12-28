@@ -331,9 +331,8 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 /// violates, or a refutation where the verdict promises a program: `run`
 /// answers that none exists, or a step of the program that no value of the
 /// outputs keeps it. Each is Tau contradicting itself. A program or a step
-/// that failed for any other reason (a question left undecided, a strategy
-/// too large to execute, a tool or a setting that is missing) says nothing
-/// against the verdict: the check then leaves a warning, and a time or memory
+/// that failed for any other reason (a question left undecided, a tool or a
+/// setting that is missing) says nothing against the verdict: the check then leaves a warning, and a time or memory
 /// limit the user set gives that limit's own error.
 struct self_check_finding {
 	/// true: the program has no step @ref step; false: a clause is violated
@@ -536,7 +535,7 @@ public:
  * the user set (@ref self_check_detail::user_limit_met), the tree store
  * counting under the memory limit, is the answer then, with its own error. Any
  * other failure (what `run` leaves undecided, a program or a setting that is
- * missing, a strategy too large to execute) ends the check with a warning that
+ * missing) ends the check with a warning that
  * says why, and from which step on the verdict is not checked. A clause the
  * steps taken before already violate is a finding in each case.
  * Where @p verdict_by_parts says that the verdict was decided part by part, on

@@ -775,20 +775,11 @@ result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
  * `o__ltl_ms<i>__` hold the state in binary (mealy_state_bits).
  * @tparam node Tree node type.
  * @param sol Strategy solution to encode.
- * @param max_depth The most nodes from the root to a leaf of the encoding,
- * before and after its normalization (see @ref ltl_executable_max_depth).
- * @param max_width The most operands of one conjunction or disjunction of
- * the encoding, before and after its normalization (see
- * @ref ltl_executable_max_width).
  * @return The safety formula `always(phi)`; an error for an edge to a state
- * the automaton does not have, a body that does not normalize, or an
- * encoding deeper or wider than those bounds (code::out_of_range, with the
- * reason in @ref ltl_strategy_not_executable).
+ * the automaton does not have or a body that does not normalize.
  */
 template <NodeType node>
-static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
-	size_t max_depth = ltl_executable_max_depth,
-	size_t max_width = ltl_executable_max_width);
+static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol);
 
 /**
  * @brief Convert a realizable LTL formula to a tau-lang safety formula

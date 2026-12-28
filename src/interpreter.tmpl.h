@@ -2014,15 +2014,6 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	return r.with_value(std::move(chosen));
 }
 
-// The message of a build or a step that failed because a strategy encoding
-// is too large to execute, from @p rep, which holds the refusal
-// (strategy_refusal_in); empty when it holds none.
-inline std::string encoding_too_large_message(const report& rep) {
-	const std::string why = ::idni::tau_lang::strategy_refusal_in(rep);
-	if (why.empty()) return {};
-	return why + std::string(::idni::tau_lang::strategy_too_large_marker);
-}
-
 // On an infinite trace from zero, F(C(t) && o[t] = i[t]) holds
 // exactly when o[k] = i[k] if C selects just k. The allowed clock
 // comparisons are intervals. Their intersection contains only k iff
@@ -2473,14 +2464,11 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// a formula for the steps says that a strategy exists, though the game on it
 	// gives no player
 	const bool exists = !gave_up && full.value().first;
-	const std::string too_large = failed == code::out_of_range
-		? encoding_too_large_message(full.report()) : std::string{};
 	r.append(std::move(full).report());
-	const std::string no_strategy = "Tau specification is not executable: "
-		+ (too_large.empty() ? "no strategy was synthesised (see "
-			"`realizable`)" : too_large);
+	const std::string_view no_strategy = "Tau specification is not executable: "
+		"no strategy was synthesised (see `realizable`)";
 	if (unrealizable) return r.with_assert_check_error(code::unsat,
-		gave_up ? std::string_view(no_strategy) : goal ? unrealizable_run
+		gave_up ? no_strategy : goal ? unrealizable_run
 			: "Tau specification is unsat");
 	return no_verdict(failed == code::unsat ? code::solver_error : failed,
 		gave_up || goal || exists ? no_strategy : "UNKNOWN: whether the Tau "
@@ -2997,14 +2985,6 @@ struct data_game_step_provider : step_provider<node> {
 			if (unrealizable_after_reset) return r.with_error(code::unsat,
 				"after the reset, the revised specification is "
 				"unrealizable from step 0");
-			// a strategy whose encoding is too large to execute
-			if (const std::string too_large
-				= encoding_too_large_message(r.report());
-				!too_large.empty()
-				&& last_error_code(r.report()) == code::out_of_range)
-					return r.with_error(code::out_of_range, "after the "
-						"reset, the revised specification is not "
-						"executable from step 0: " + too_large);
 			return r.with_error(last_error_code(r.report())
 					.value_or(code::solver_error),
 				"after the reset, the data game does not decide the "
@@ -8646,18 +8626,12 @@ result<typename interpreter<node>::update_plan>
 		const char* const reason = "the data game found no strategy and "
 			"did not refute the revision";
 		if (!full.has_value() || !next) {
-			// a strategy whose encoding is too large to execute
-			// (encode_mealy_as_safety) says so, with its size
-			const std::string too_large = full.has_value()
-				? std::string{} : encoding_too_large_message(full.report());
 			failures.emplace_back(alt, std::move(full).report());
 			// The values brought are among those this game is won for:
 			// a loss with them is no refutation.
 			if (!game.unrealizable || !brought.empty()) {
-				const std::string why = too_large.empty()
-					? std::string(reason) : too_large;
-				if (passed_over(why.c_str())) continue;
-				return fail_candidate(why.c_str());
+				if (passed_over(reason)) continue;
+				return fail_candidate(reason);
 			}
 			refuted.insert(given);
 			r.info("the revised specification is not realizable from the "
@@ -10432,16 +10406,10 @@ result<void> interpreter<node>::reset() {
 						&& restart->unsolved_after_reset)
 					{
 						r.append(std::move(restart->reset_report));
-						// a strategy too large to execute says so
-						const std::string too_large =
-							restart->unrealizable_after_reset ? std::string{}
-							: encoding_too_large_message(r.report());
 						return r.with_error(restart->unrealizable_after_reset
 							? code::unsat : last_error_code(r.report())
 								.value_or(code::solver_error),
-							"cannot restart the revised output groups "
-							"together" + (too_large.empty() ? std::string{}
-								: ": " + too_large));
+							"cannot restart the revised output groups together");
 					}
 				}
 				break;

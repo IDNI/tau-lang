@@ -1460,28 +1460,21 @@ TEST_SUITE("Strategy execution: a clone of a provider") {
 	}
 }
 
-// The strategy of the abstraction runs as a safety formula only within the
-// bounds that guard the stack (ltl_executable_max_depth). Past them it is
-// no answer while the data game on formulas gives the strategy to play: the
-// run plays that one, whichever of the encoder and the interpreter refused
-// the formula. The data game is asked before the abstraction, so a case that
-// needs the safety formula of the abstraction plays the game on codes alone
-// (data_game_test_no_formulas).
-TEST_SUITE("Strategy execution: a strategy too large to encode") {
+// The strategy of the abstraction has a safety formula, and a run plays its
+// machine. The data game is asked before the abstraction, so a case that needs
+// the formula plays the game on codes alone (data_game_test_no_formulas).
+TEST_SUITE("Strategy execution: the formula of a strategy") {
 
-	// The node table of the codes and the depth bound, restored when a case
-	// ends.
-	struct encoding_bounds {
+	// The node table of the codes, restored when a case ends.
+	struct codes_alone {
 		size_t nodes = data_game_test_max_nodes;
-		size_t depth = ltl_executable_max_depth;
 		bool no_formulas = data_game_test_no_formulas;
 		bool direct = ltl_fixpoint_route_param;
 		// the direct fixpoint route encodes no strategy
-		encoding_bounds() { ltl_fixpoint_route_param = false; }
-		~encoding_bounds() {
+		codes_alone() { ltl_fixpoint_route_param = false; }
+		~codes_alone() {
 			ltl_fixpoint_route_param = direct;
 			data_game_test_max_nodes = nodes;
-			ltl_executable_max_depth = depth;
 			data_game_test_no_formulas = no_formulas;
 		}
 	};
@@ -1506,14 +1499,14 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		return made.value().plays_data_game();
 	}
 
-	// Within the bounds the strategy of the abstraction has a safety formula,
-	// which `ltl` prints; `run` plays the game on its machine (README, Direct
-	// fixpoint route: `run` plays the game for every specification).
-	TEST_CASE("[EXEC-ENC-01] a strategy within the bounds has a safety "
+	// `ltl` prints the safety formula; `run` plays the game on the machine
+	// (README, Direct fixpoint route: `run` plays the game for every
+	// specification).
+	TEST_CASE("[EXEC-ENC-01] the strategy of the abstraction has a safety "
 		"formula, and a run plays the game on its machine"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		encoding_bounds restore;
+		codes_alone restore;
 		data_game_test_max_nodes = 1;
 		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
@@ -1529,50 +1522,6 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		REQUIRE(full.has_value());
 		CHECK(strategy != nullptr);
 		CHECK(std::get<0>(full.value()) == nullptr);
-		CHECK(run_plays_data_game());
-	}
-
-	// Before, the encoder's refusal was the answer: "Tau specification is
-	// not executable: ... it is too large to execute".
-	TEST_CASE("[EXEC-ENC-02] a strategy the encoder refuses plays the data "
-		"game" * doctest::skip(!ltlsynt_available()))
-	{
-		encoding_bounds restore;
-		data_game_test_max_nodes = 1;
-		ltl_executable_max_depth = 2;
-		tref fm = spec_main(granted);
-		REQUIRE(fm != nullptr);
-		std::shared_ptr<data_game_strategy<node_t>> strategy;
-		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
-			false);
-		INFO(messages_of(full.report()));
-		REQUIRE(full.has_value());
-		CHECK(strategy != nullptr);
-		CHECK(std::get<0>(full.value()) == nullptr);
-		CHECK(run_plays_data_game());
-	}
-
-	// A bound one node below the depth of the safety formula the encoder
-	// gives: a run needs no such formula, and plays the game.
-	TEST_CASE("[EXEC-ENC-03] a safety formula one node too deep plays the "
-		"data game" * doctest::skip(!ltlsynt_available()))
-	{
-		encoding_bounds restore;
-		data_game_test_max_nodes = 1;
-		data_game_test_no_formulas = true;
-		tref fm = spec_main(granted);
-		REQUIRE(fm != nullptr);
-		auto full = ltl_to_safety_formula_full<node_t>(fm, nullptr);
-		INFO(messages_of(full.report()));
-		REQUIRE(full.has_value());
-		const tref safety = std::get<0>(full.value());
-		REQUIRE(safety != nullptr);
-		const size_t depth = formula_depth_upto<node_t>(safety,
-			ltl_executable_max_depth);
-		REQUIRE(depth > 2);
-		REQUIRE(depth <= ltl_executable_max_depth);
-		ltl_executable_max_depth = depth - 1;
-		data_game_test_no_formulas = false;
 		CHECK(run_plays_data_game());
 	}
 }

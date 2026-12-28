@@ -688,10 +688,9 @@ add_repl_test(ltl_features-assume_guarantee_response_realizable
 # and the verdict takes seconds, well within the timeout. Its strategy has
 # about 145 states. Their one-hot encoding, a left fold of 10,440
 # exclusions, overflowed the stack after the verdict was printed; in binary
-# they take 8 state bits and the encoding fits the bounds that guard the
-# stack (ltl_executable_max_depth, ltl_executable_max_width), so the
-# self-check runs the program of the verdict and finds nothing: no warning
-# that it did not run or stopped, no finding, no crash.
+# they take 8 state bits. So the self-check runs the program of the verdict
+# and finds nothing: no warning that it did not run or stopped, no finding,
+# no crash.
 set(_tau_arbiter_self_check_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|self-check did not run|self-check stopped at step|contradicts itself|Segmentation fault|core dumped|Aborted")
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G(!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"

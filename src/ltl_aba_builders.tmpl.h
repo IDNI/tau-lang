@@ -1555,8 +1555,8 @@ result<tref> ltl_constants_condition(tref fm)
 // The conjunction (@p conj) or disjunction of @p fms as a balanced tree, T or
 // F when there are none: its depth grows with the logarithm of their number.
 // A left fold of the k(k-1)/2 exclusions of a one-hot constraint was that
-// many levels deep, and the recursive walks of the normalizer overflowed the
-// stack on it (the self-check of a 145-state strategy ended with SIGSEGV).
+// many levels deep, and the recursive walks of the normalizer overflowed a
+// stack of 8 MiB on it.
 template <NodeType node>
 tref build_balanced(std::vector<tref> fms, bool conj) {
 	using tau = tree<node>;
@@ -1571,119 +1571,6 @@ tref build_balanced(std::vector<tref> fms, bool conj) {
 		fms.resize(next);
 	}
 	return fms.front();
-}
-
-// Measure each distinct node once, bottom up, without recursion. Keep
-// depth and width as separate passes so depth has priority on refusal
-// and the table holds only one number per node.
-template <NodeType node, typename Measure>
-static size_t formula_measure_upto(tref fm, size_t cap, Measure measure) {
-	std::unordered_map<tref, size_t> sizes;
-	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
-	size_t largest = 0;
-	while (!todo.empty()) {
-		auto [n, expanded] = todo.back();
-		todo.pop_back();
-		if (sizes.contains(n)) continue;
-		const auto& t = tree<node>::get(n);
-		if (!expanded) {
-			todo.emplace_back(n, true);
-			for (tref c : t.children())
-				if (!sizes.contains(c)) todo.emplace_back(c, false);
-			continue;
-		}
-		const size_t value = measure(t, sizes);
-		if (value > cap) return cap + 1;
-		sizes.emplace(n, value);
-		largest = std::max(largest, value);
-	}
-	return largest;
-}
-
-template <NodeType node>
-static size_t formula_depth_upto(tref fm, size_t cap) {
-	return formula_measure_upto<node>(fm, cap, [](const auto& t, auto& height) {
-		size_t h = 0;
-		for (tref c : t.children()) h = std::max(h, height[c]);
-		return h + 1;
-	});
-}
-
-// Count through nested junctions of the same kind. The normalizer may
-// fold their operands into a chain as deep as their number.
-template <NodeType node>
-static size_t widest_junction_upto(tref fm, size_t cap) {
-	using tau = tree<node>;
-	auto kind = [](const tau& t) {
-		if (!t.is(tau::wff)) return 0;
-		return t.child_is(tau::wff_and) ? 1 : t.child_is(tau::wff_or) ? 2 : 0;
-	};
-	return formula_measure_upto<node>(fm, cap, [&](const tau& t, auto& width) {
-		const int k = kind(t);
-		if (!k) return size_t{ 1 };
-		size_t w = 0;
-		for (tref c : t[0].children())
-			w += kind(tau::get(c)) == k ? width[c] : 1;
-		return w;
-	});
-}
-
-// Whether @p fm, a part @p what of the encoding of a strategy of @p states
-// states, is refused for execution: deeper than @p max_depth nodes, or with
-// a conjunction or disjunction of more than @p max_width operands
-// (ltl_executable_max_depth, ltl_executable_max_width). Measured without
-// recursion, before anything that recurses walks it: the normalizer's
-// intermediates cannot be measured from here, so the width of its input is
-// bounded too. A refusal leaves its reason in ltl_strategy_not_executable.
-template <NodeType node>
-bool strategy_formula_refused(tref fm, size_t states,
-	size_t max_depth, size_t max_width, const char* what)
-{
-	const size_t d = formula_depth_upto<node>(fm, max_depth);
-	const size_t w = d > max_depth ? 0
-		: widest_junction_upto<node>(fm, max_width);
-	if (d <= max_depth && w <= max_width) return false;
-	ltl_strategy_not_executable = "the strategy of "
-		+ std::to_string(states) + (states == 1 ? " state" : " states")
-		+ " encodes into a formula "
-		+ (d > max_depth ? "more than " + std::to_string(max_depth)
-				+ " nodes deep "
-			: "with a conjunction or disjunction of more than "
-				+ std::to_string(max_width) + " operands ") + what;
-	LOG_DEBUG << "Strategy not executed: " << ltl_strategy_not_executable;
-	return true;
-}
-
-// What ends the message of every refusal of strategy_formula_refused, by
-// which strategy_refusal_in finds one in a report.
-inline constexpr std::string_view strategy_too_large_marker
-	= "; it is too large to execute";
-
-// The message of a strategy encoding refused by strategy_formula_refused.
-inline std::string strategy_too_large_message() {
-	return ltl_strategy_not_executable
-		+ std::string(strategy_too_large_marker);
-}
-
-// Why a strategy encoding of the build or step that @p rep reports was
-// refused for its size: the text of the latest error of code out_of_range
-// that ends with strategy_too_large_marker, from "the strategy of" up to the
-// marker; empty when there is none. Read from the report itself, so the
-// refusal of an encoding that a later one replaced, or of another build,
-// is never taken for this one.
-inline std::string strategy_refusal_in(const report& rep) {
-	const auto& ns = rep.nodes();
-	for (size_t k = ns.size(); k-- > 0; ) {
-		if (ns[k].tag != code::out_of_range) continue;
-		std::string text = rep.format_message(k);
-		const size_t end = text.find(strategy_too_large_marker);
-		if (end == std::string::npos) continue;
-		text.resize(end);
-		if (const size_t from = text.find("the strategy of ");
-			from != std::string::npos) text.erase(0, from);
-		return text;
-	}
-	return {};
 }
 
 // The number of state bits of a strategy of @p k states: the least m with
@@ -1795,31 +1682,17 @@ static result<std::vector<std::pair<tref, bool>>>
 
 /** @internal @copydoc encode_mealy_as_safety @endinternal */
 template <NodeType node>
-static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
-	size_t max_depth, size_t max_width)
-{
+static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol) {
 	using tau = tree<node>;
 	result<tref> r;
 	const auto& aut = sol.aut;
 	const size_t k = aut.num_states;
-	auto refused = [&](tref fm, const char* what) {
-		return strategy_formula_refused<node>(fm, k, max_depth, max_width, what);
-	};
-	auto too_large = [&] {
-		return r.with_error(code::out_of_range, strategy_too_large_message());
-	};
-	// Both the normalizer and the interpreter walk the body recursively.
-	auto finish = [&](tref encoded, size_t bits) -> result<tref> {
-		if (refused(encoded, "before its normalization")) return too_large();
-		auto body = r.merge_take(normalize_non_temp<node>(encoded));
-		if (!body) return std::move(r);
-		if (refused(*body, "after its normalization")) return too_large();
-		if (bits) {
-			LOG_DEBUG << "Strategy of " << k << " states encoded with "
-				<< bits << " binary state bits, always body: " << LOG_FM(*body);
-		} else LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
-			"always body " << LOG_FM(*body);
-		return r.with_value(tau::build_wff_always(*body));
+	auto finish = [&](tref encoded) -> result<tref> {
+		result<tref> r;
+		TAU_TRY(tref body, normalize_non_temp<node>(encoded));
+		LOG_DEBUG << "Strategy of " << k << " states, always body: "
+			<< LOG_FM(body);
+		return r.with_value(tau::build_wff_always(body));
 	};
 
 	// With one state the self-loop guards alone give the always body.
@@ -1829,16 +1702,14 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 			return r.with_error(code::invalid_state,
 				"the single-state strategy has no outgoing edge; the "
 				"automaton is degraded and cannot be executed");
-		ltl_strategy_not_executable.clear();
 		std::vector<tref> guards;
 		guards.reserve(aut.edges[0].size());
 		for (const auto& e : aut.edges[0]) {
 			TAU_TRY(tref guard, guard_to_aba<node>(e.guard_label, aut.aps, sol.atoms));
-			if (refused(guard, "in the guard of an edge")) return too_large();
 			TAU_TRY(tref normal, normalize_non_temp<node>(guard));
 			guards.push_back(normal);
 		}
-		return finish(build_balanced<node>(std::move(guards), false), 0);
+		return finish(build_balanced<node>(std::move(guards), false));
 	}
 
 	// The state bits, which hold the state in binary
@@ -1871,7 +1742,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 	// balanced trees. A state without an entry in the edges has no edges;
 	// entries past the k states name no state and are never reached (every
 	// edge and the initial state are below k), so they are not encoded.
-	ltl_strategy_not_executable.clear();
 	static const std::vector<hoa_edge> no_edges;
 	std::vector<tref> rules;
 	rules.reserve(k);
@@ -1888,9 +1758,6 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 					{{label::actual, e.dst}, {label::limit, k}});
 			TAU_TRY(tref guard_fm, guard_to_aba<node>(
 			    e.guard_label, aut.aps, sol.atoms));
-			// measured before the replacement walks it
-			if (refused(guard_fm, "in the guard of an edge"))
-				return too_large();
 			if (!hoisted.empty())
 				guard_fm = rewriter::replace<node>(guard_fm, hoisted);
 			tref next_d = mealy_state_is<node>(sv, e.dst, 0);
@@ -1909,16 +1776,7 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 	}
 	tref trans = build_balanced<node>(std::move(rules), true);
 
-	return finish(tau::build_wff_and(kept, tau::build_wff_and(valid, trans)),
-		sv.size());
-}
-
-template <NodeType node>
-result<tref> mealy_as_safety_formula(const ltl_aba_solution<node>& sol) {
-	if (sol.aut.num_states > 1)
-		LOG_DEBUG << "Multi-state strategy (" << sol.aut.num_states
-			<< " states): encoding it with auxiliary binary state bits";
-	return encode_mealy_as_safety<node>(sol);
+	return finish(tau::build_wff_and(kept, tau::build_wff_and(valid, trans)));
 }
 
 // The strategy of @p fm, the formula ltl_to_safety_formula_full plays
@@ -2027,9 +1885,9 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (!data_strategy || !*data_strategy) {
 		if (sol.atoms.empty() || !sol.aut.num_states) safety = tau::_T();
 		else {
-			auto encoded = mealy_as_safety_formula<node>(sol);
-			// Exact synthesis went first. A refused encoding may still
-			// have playable moves in the game of the formula.
+			auto encoded = encode_mealy_as_safety<node>(sol);
+			// Exact synthesis went first. A machine that has no such
+			// formula may still have playable moves in the game of the formula.
 			if (!encoded.has_value() && attempts.exact && attempts.play_formula()) {
 				attempts.reject("the strategy of the abstraction cannot run as a "
 					"safety formula", std::move(encoded).report());
@@ -2215,7 +2073,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				if (data && machine && !machine->atoms.empty()
 					&& machine->aut.num_states)
 				{
-					auto said = mealy_as_safety_formula<node>(*machine);
+					auto said = encode_mealy_as_safety<node>(*machine);
 					if (said.has_value())
 						safety = said.value(), data = nullptr;
 				}
