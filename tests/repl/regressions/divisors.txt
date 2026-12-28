@@ -554,17 +554,17 @@ quotient_by_0_is_no_number_for_the_case_of_another_quotient
 
 # nnf moves negations inwards and keeps each comparison, so it can lose nothing about a divisor 0.
 negation_normal_form_keeps_a_quotient_whose_divisor_can_be_0
-	right text %1: x:bv\[4\]/y:bv\[4\] != [{] 3 [}]
+	right text %1: <:x>:bv\[4\]/<:y>:bv\[4\] != [{] 3 [}]
 	right text %2: T
 	right no kept as typed
-	> overflow off. nnf !(x:bv[4] / y:bv[4] = {3}:bv[4])
-	> sat ex x:bv[4] ex y:bv[4] (%1 && y != 0)
+	> overflow off. nnf !(<:x>:bv[4] / <:y>:bv[4] = {3}:bv[4])
+	> sat %1 && <:y>:bv[4] != 0
 
 entry_of_a_negation_normal_form_is_refused_at_a_divisor_0
 	right refused
 	right text the divisor can be 0
-	> overflow off. nnf !(x:bv[4] / y:bv[4] = {3}:bv[4])
-	> sat ex x:bv[4] ex y:bv[4] (%1 && y = 0)
+	> overflow off. nnf !(<:x>:bv[4] / <:y>:bv[4] = {3}:bv[4])
+	> sat %1 && <:y>:bv[4] = 0
 
 # What is kept as typed is shown as typed, without the types that the rule gives the operands.
 kept_formula_with_a_divisor_that_can_be_0_is_shown_as_typed
