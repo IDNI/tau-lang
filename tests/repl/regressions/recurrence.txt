@@ -348,3 +348,18 @@ read_given_to_a_definition_that_folds_it_away_in_a_round
 guarded_read_given_to_a_definition_in_a_round
 	right T
 	> h(y:bv[1], x:bv[1]) := (y & 0) = x. r[0]() := T. r[1]() := [t < 1] || (all x:bv[1] (h(o1[t-1]:bv[1], x) <-> x = 0)). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# A rule gives the read to an indexed call. The comparison that lacks the sample at step 0
+# shows only once the rounds are done, so the text is refused.
+read_given_to_an_indexed_call_in_a_round
+	right text gives a value of an earlier step
+	> s[0](y:bv[1], x:bv[1]) := (y & 0) = x. s[n](y:bv[1], x:bv[1]) := s[n-1](y, x). r[0]() := T. r[1]() := all x:bv[1] (s[3](o1[t-1]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+read_that_a_recurrence_gives_to_itself
+	right text gives a value of an earlier step
+	> p[0](x:bv[1]) := T. p[1](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0)). p[n](x:bv[1]) := p[n-2](o1[t-1]:bv[1]). sat G ([t > 0] -> p(o2[t]:bv[1]))
+
+# The way out that the message names: a stream has the value.
+stream_with_the_earlier_value_in_an_indexed_call
+	right T
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o3[t]:sbf). sat G ([t > 0] -> (o3[t]:sbf = o1[t-1]:sbf && p(o2[t]:sbf)))
