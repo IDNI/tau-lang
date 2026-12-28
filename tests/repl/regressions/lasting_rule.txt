@@ -617,3 +617,60 @@ empty_update_with_a_goal_that_reads_an_input_back
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (i2[t]:bv[1] = 1 && (sometimes (o3[t]:bv[1] != i4[t-1]:bv[1])))
 	> F
+
+# An update counts `run` from the start of the run. Taken at step 1 it is never asked at a step
+# with run < 1, so nothing depends on the step before o9 began.
+update_whose_missing_read_stands_behind_an_expired_clock
+	right o3 x 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps always u[t] = i1[t]
+	> always (o3[t]:bv[1] = 1 && ([run < 1] -> o9[t-1]:bv[1] = 1))
+	> F
+	> F
+
+# At step 1 of the run this one asks for it.
+update_whose_missing_read_stands_behind_a_clock_that_is_still_on
+	right text o9\[t-1\]
+	right text no update was performed
+	right no Updated specification
+	> i1:tau := in console
+	> run 3 steps always u[t] = i1[t]
+	> always (o3[t]:bv[1] = 1 && ([run < 2] -> o9[t-1]:bv[1] = 1))
+	> F
+	> F
+
+# A past operator reads the steps played: the run had o2 = 1 at its step 0.
+update_with_the_clock_of_the_run_under_a_past_operator
+	right o3 x 1 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 1)
+	> always (o3[t]:bv[1] = 1 <-> (O ([run < 1] && o2[t]:bv[1] = 1)))
+	> F
+	> F
+
+# From step 1 of the run on, the goal beside o1 can no longer be met, so the command asks for
+# o1 = 0 and for o1 = 1.
+lasting_rule_fresh_lookback_cannot_restart_run
+	right o1 x 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1)))) }:tau
+	> run 3 steps always (ok[t] = k() && (o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1))) && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> (always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1))) && ([t > 0] -> o9[t-1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1
+	> F
+	> F
+
+# The guard of the read of o9 has expired, and the other read back is o2[0] = 1.
+lasting_rule_run_guard_has_expired_before_missing_read
+	right o1 0 0 0
+	right o3 x 1 1
+	right o4 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) }:tau
+	> run 3 steps always (ok[t] = k() && (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) && o3[t]:bv[1] = 1 && o4[t]:bv[1] = o2[t-1]:bv[1] && ([run < 1] -> o9[t-1]:bv[1] = 1))
+	> F
+	> F
