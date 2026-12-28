@@ -35,21 +35,29 @@ struct read_constant {
 
 namespace text_detail {
 
-/// 2^k.
-inline big_int two_to(std::size_t k) {
-	return big_int::pow(2, static_cast<unsigned>(k)); }
+/// num / den, with den > 0.
+struct fraction {
+	big_int num, den = 1;
+};
 
-/// The value num / den > 0 rounded to nearest, ties to even, in the format
-/// @p f, with the sign @p s; exact receives whether nothing was rounded.
-inline numbers::word rounded(const format& f, bool s, const big_int& num,
-	const big_int& den, bool& exact)
+/// @p x times @p base to the power @p e.
+inline fraction scaled(fraction x, int base, long long e) {
+	(e < 0 ? x.den : x.num) *= big_int::pow(base,
+		static_cast<std::size_t>(e < 0 ? -e : e));
+	return x;
+}
+
+/// The value @p x > 0 rounded to nearest, ties to even, in the format @p f,
+/// with the sign @p s; exact receives whether nothing was rounded.
+inline numbers::word rounded(const format& f, bool s, const fraction& x,
+	bool& exact)
 {
 	// exponents far past those of the format need not be held exactly: the
 	// core works with a few bits more than the format's own
 	const core<numbers> c(f);
-	const auto nb = static_cast<long long>(num.bit_width());
-	const auto db = static_cast<long long>(den.bit_width());
-	long long exp = nb - db; // 2^(exp - 1) < num / den < 2^(exp + 1)
+	const auto nb = static_cast<long long>(x.num.bit_width());
+	const auto db = static_cast<long long>(x.den.bit_width());
+	long long exp = nb - db; // 2^(exp - 1) < x < 2^(exp + 1)
 	const auto bias = static_cast<long long>(f.bias());
 	const auto reach = bias + static_cast<long long>(f.p) + 4;
 	exact = false;
@@ -58,11 +66,8 @@ inline numbers::word rounded(const format& f, bool s, const big_int& num,
 	// w digits of the quotient after the first, and one for the rest
 	const long long w = static_cast<long long>(f.p) + 3;
 	const long long shift = w - exp;
-	const big_int n = shift > 0 ? num * two_to(static_cast<std::size_t>(shift))
-		: num;
-	const big_int d = shift < 0 ? den * two_to(static_cast<std::size_t>(-shift))
-		: den;
-	const auto [q, rem] = divmod(n, d);
+	const fraction digits = scaled(x, 2, shift);
+	const auto [q, rem] = divmod(digits.num, digits.den);
 	const numbers::word sig(q.bit_width(), q.magnitude());
 	exp = static_cast<long long>(sig.n) - 1 - shift;
 	core<numbers>::number v{ s, numbers::word(),
@@ -149,12 +154,9 @@ inline read_constant read_float(std::string_view s, const format& f) {
 	// a scale past every format is cut, which keeps the value past it
 	const long long most = 40000 + 4 * static_cast<long long>(mantissa.size());
 	scale = std::max(-most, std::min(most, scale));
-	const big_int base = hex ? 2 : 10;
-	const big_int factor = big_int::pow(base,
-		static_cast<unsigned>(scale < 0 ? -scale : scale));
 	bool exact = false;
-	const auto v = scale < 0 ? rounded(f, neg, *num, factor, exact)
-		: rounded(f, neg, *num * factor, big_int(1), exact);
+	const auto v = rounded(f, neg, scaled({ *num }, hex ? 2 : 10, scale),
+		exact);
 	if (hex && !exact) return wrong("`" + std::string(s) + "` is not exact in "
 		+ type);
 	if (c.is_infinite(v)) return wrong("`" + std::string(s) + "` is beyond "
@@ -174,25 +176,20 @@ inline std::string print_float(const numbers::word& x, const format& f) {
 	const std::string minus = c.sign(x) ? "-" : "";
 	if (c.is_infinite(x)) return minus + "inf";
 	if (c.is_zero(x)) return minus + "0.0";
-	// |x| = num / den exactly
 	const auto biased = numbers::extract(x, f.width() - 2, f.fraction()).limb[0];
 	// For a subnormal the bit above the fraction is already zero.
 	numbers::word sig(f.p, x.limb);
 	if (biased) sig.set(f.fraction());
-	big_int num = big_int::from_limbs(std::move(sig.limb));
-	const long long exp = static_cast<long long>(biased ? biased : 1)
-		- static_cast<long long>(f.bias())
-		- static_cast<long long>(f.fraction());
-	big_int den = 1;
-	(exp < 0 ? den : num) *= two_to(static_cast<std::size_t>(
-		exp < 0 ? -exp : exp));
+	// |x| exactly
+	const fraction value = scaled({ big_int::from_limbs(std::move(sig.limb)) },
+		2, static_cast<long long>(biased ? biased : 1)
+			- static_cast<long long>(f.bias())
+			- static_cast<long long>(f.fraction()));
 	// ten = floor(log10 |x|)
-	long long ten = static_cast<long long>(num.to_string().size())
-		- static_cast<long long>(den.to_string().size());
-	auto power10 = [](long long k) {
-		return big_int::pow10(static_cast<std::size_t>(k)); };
-	if ((ten < 0 ? num * power10(-ten) : num)
-		< (ten > 0 ? den * power10(ten) : den)) --ten;
+	long long ten = static_cast<long long>(value.num.to_string().size())
+		- static_cast<long long>(value.den.to_string().size());
+	const fraction lead = scaled(value, 10, -ten);
+	if (lead.num < lead.den) --ten;
 	const numbers::word positive = c.magnitude(x);
 	for (long long k = 1; ; ++k) {
 		// The decimals that read back as |x| are an interval around it, so if one of
@@ -201,16 +198,14 @@ inline std::string print_float(const numbers::word& x, const format& f) {
 		// power of two the interval reaches half as far down as up, and the nearer
 		// one can lie outside it while the other lies inside.
 		const long long shift = k - 1 - ten;
-		const big_int n = shift > 0 ? num * power10(shift) : num;
-		const big_int d = shift < 0 ? den * power10(-shift) : den;
+		const auto [n, d] = scaled(value, 10, shift);
 		const auto [below, rem] = divmod(n, d);
 		const big_int above = below + 1, twice = rem * 2;
 		const bool up = d < twice || (d == twice && below.is_odd());
 		auto reads_back = [&](const big_int& q) {
 			bool exact = false;
-			return (shift > 0 ? rounded(f, false, q, power10(shift), exact)
-				: rounded(f, false, q * power10(-shift), big_int(1), exact))
-					== positive;
+			return rounded(f, false, scaled({ q }, 10, -shift), exact)
+				== positive;
 		};
 		const big_int& nearer = up ? above : below;
 		const big_int& other = up ? below : above;
