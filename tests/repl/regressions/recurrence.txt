@@ -311,3 +311,25 @@ read_in_the_argument_of_an_odd_round
 guarded_odd_round_is_the_even_one
 	right T
 	> r[0]() := T. r[1]() := [t < 1] || (all x:bv[1] (((o1[t-1]:bv[1] & 0) = x) <-> (x = 0))). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# A starred read of a step before 0 makes `<=` and `!=` false on bv, as every negated
+# comparison, and `=` true. A round folds `x <= {2}` to `x < {3}`, which is no negation.
+# Here round 1 repeats round 0: both are false at step 0 and the same after it.
+starred_not_above_in_equal_rounds
+	right T
+	> r[0]() := o1[t-1*]:bv[4] <= {2}. r[1]() := [t > 0] && o1[t-1*]:bv[4] <= {2}. r[n]() := r[n-2](). sat F r()
+
+# Round 1 is false at step 0 alone, where round 0 is true: the rounds go round.
+starred_inequality_that_folds_away_in_a_round
+	right F
+	> r[0]() := T. r[1]() := o1[t-1*]:bv[4] != o1[t-1*]:bv[4] + {1}. r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# Round 1 is true at step 0 alone, where round 0 is false: the call takes its fallback.
+starred_equality_that_folds_away_in_a_round
+	right T
+	> r[0]() := F. r[1]() := o1[t-1*]:bv[4] = o1[t-1*]:bv[4] + {1}. r[n]() := r[n-2](). sat G ([t > 0] -> (r() fallback T))
+
+# At step 0 the starred `!=` is false for every x, so round 1 is true at every step.
+starred_inequality_with_and_zero_in_a_round
+	right T
+	> r[0]() := T. r[1]() := all x:bv[1] (((o1[t-1*]:bv[1] & 0) != x) -> (x != 0)). r[n]() := r[n-2](). sat G ([t > 0] -> r())
