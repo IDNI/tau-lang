@@ -540,8 +540,14 @@ private:
 	bool read_entry_now(size_t pos);
 	/// @brief Whether the text of @p entry calls an operation by the name and the number
 	/// of arguments of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree
-	/// of an entry read before that definition still holds the operation.
+	/// of an entry read before that definition still holds the operation. A `-` is no
+	/// call, though the entry prints it as `neg(x)` (history_entry::signs).
 	bool calls_defined_operation(const history_entry& entry) const;
+	/// @brief The text of @p entry (entry_text) for a line that is read with the
+	/// definitions there are now.
+	/// @return None, with the error printed, when it writes another operator as a call of
+	/// `neg` or `abs` and the name has a definition.
+	std::optional<std::string> text_read_now(const history_entry& entry) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
@@ -762,6 +768,13 @@ private:
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;
+		/// What the texts it came from hold: a call of `neg`, one of `abs`, and a minus
+		/// as in `-x` or `0 - x`. Once typed all three can be one tree, which prints as
+		/// a call.
+		struct sign_writing {
+			bool neg, abs, minus;
+			bool operator==(const sign_writing&) const = default;
+		} signs;
 	};
 	/// What a command answers with a formula or a term.
 	struct history_answer {

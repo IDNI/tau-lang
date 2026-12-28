@@ -739,14 +739,19 @@ inline bool names_operation(std::string_view name) {
 			&float_core::named_operation::name);
 }
 
+/// The data of the operator of -a, where neg(a) and abs(a) have 1: it is no call of a
+/// function neg that the session defines later (repl_evaluator::entry_of).
+inline constexpr size_t written_minus = 2;
+
 /// -a and neg(a) are 0 - a and abs(a) is max(a, 0 - a). The data of the operator marks it
 /// as such until the tree is typed: abs of an unsigned value is refused then, and -a on
 /// type tau is the complement.
 template <NodeType node>
-tref sign_operation(tref a, bool magnitude) {
+tref sign_operation(tref a, bool magnitude, bool minus = false) {
 	using tau = tree<node>;
 	const tref zero = tau::get(tau::bf, tau::get(node(tau::bf_f, 0, false, 0)));
-	const tref opposite = tau::get(node(tau::bf_sub, 1, false, 0), trefs{ zero, a });
+	const tref opposite = tau::get(node(tau::bf_sub, minus ? written_minus : 1, false, 0),
+		trefs{ zero, a });
 	return magnitude ? tau::get(node(tau::bf_max, 1, false, 0),
 		trefs{ a, tau::get(tau::bf, opposite) }) : opposite;
 }
@@ -1424,7 +1429,7 @@ private:
 			r.error(code::invalid_argument, "put the term behind the - in "
 				"parentheses", {{label::value, "-" + truncate_for_message(
 					TAU_TO_STR(a))}});
-		return sign_operation<node>(a, false);
+		return sign_operation<node>(a, false, true);
 	}
 
 	void warn_letters(const parsed& p) {
