@@ -384,8 +384,6 @@ add_repl_test(second_order-solve_any
 add_repl_test(second_order-solve_history
 	"nnf f(0:sbf) = 1 && f(1) = 0. solve %"
 	"f\\(x1\\) := x1'" NO_TRACE)
-# Still, the entry has no type for the 1 beside f, and solve refuses it.
-tau_repl_open(second_order-solve_history)
 add_repl_test(second_order-solve_history_everywhere
 	"nnf all x:sbf f(x) = x'. solve % && y = f(0)"
 	"y := { 1 }:sbf" FAIL_REGEX "Error|no solution|unresolved" NO_TRACE)
