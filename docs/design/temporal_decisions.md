@@ -101,10 +101,17 @@ reader as `start_from`. Formula regions substitute the values and codes
 intersect with the equalities to those values before projecting the history
 away. Each later move still has to answer every input.
 
-A region is held in one of two forms: a decision diagram over codes when each stream
-has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
-through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
-tried once more with wider bounds.
+The window, the supplied history and the strategy number streams by
+first occurrence. `window_builder` collects the comparisons and quantifiers
+before choosing codes. One comparison that needs the bits of a word can
+change the representation of every stream of that type. Conditions on
+constants are ordered by formula content before the diagram gets its
+variables, since that order affects the printed answer.
+
+A region can use a decision diagram when every stream has a code. The
+first window admits small types, bitvectors up to 16 bits, dense orders,
+values read through equality alone and sets represented by Venn cells.
+Formula regions can take a game the codes leave open.
 
 The 16 bits keep products and long counters out of the first try. Where the values are
 only compared for equality with each other and for their order with constants, neither can
@@ -274,11 +281,12 @@ independently, the abstraction is exact. Solving it first saves minutes
 on a conjunction of seven requests and answers. A revision still asks the
 data game first because the plan it prints and revises depends on that game.
 
-Otherwise Tau tries codes, then formula regions, then codes rebuilt
-without the initial table bounds. A win can still need another attempt
-to obtain moves. If the formula gives no moves, a run can use the game
-on the edges of a machine from `ltlsynt`. A win supplies moves. A loss
-disqualifies only that machine.
+For one arena, `data_game_search` tries codes, then formula regions,
+then codes rebuilt without the initial table bounds. A caller with another
+route to try can defer the rebuild. Compiling a program requires codes and
+can go straight to the wider window. A run can also try the edges of a
+machine from `ltlsynt`. A win supplies moves. A loss disqualifies only that
+machine.
 
 An equality on outputs still open can be read as one test or bit by bit.
 `on_codes` starts with the bits for a Mealy view and with one test otherwise.
@@ -292,23 +300,22 @@ If a past tester would have to predict inputs, Tau tries it as the system's
 output first. A win suffices for a verdict or a run. Otherwise Tau hides
 the tester from the system and requires its definition of the environment.
 
-**Codes and formulas take turns.** A game that both forms of a region can hold is
-tried in turns: codes in a small table, formulas with a small budget of work, then
-both with four times as much, up to the table of full size. Each form is minutes
-slower than the other on some games (an order in which a step compares many values
-with each other fills any table, arbiters make formulas explode), and the formula does
-not tell beforehand which it is. The
-budgets count table nodes and formula sizes, not seconds, so that every machine
-takes the same way, and no answer depends on them: both forms are exact. Games with
-bitvector arithmetic have one such turn: there the work of a formula is done inside a
-solver, which is asked a few questions of little work each once a table of the second
-size is full, and the table of full size comes next. The price is paid by a game that needs a large
-table: the smaller tables before it are begun anew each time, and with the formulas'
-turns between them cost about as much again (a delay of ten steps that the
-environment wins: 8 s in place of 4 s).
+**Codes and formulas take turns.** An order with many comparisons can
+fill a table, while an arbiter can make formula regions grow rapidly.
+Where work is visible, the game alternates a small table with a small
+formula budget, multiplying each by four up to the full table. Table
+sizes and formula sizes determine the turns, not seconds, so every machine
+takes the same way. No answer depends on them: both forms are exact.
+Each table starts fresh.
+Formula regions resume with the eliminations already done. When the
+cost lies inside an arithmetic solver, quick closed questions get one
+turn after the second table. Repeating them would ask the same questions.
 
-A caller that needs moves can retry a known win for its strategy alone.
-The verdict stands even if the moves do not fit.
+A verdict pass keeps only the initial region. A win can still need
+another pass to record moves. Running out of room for moves preserves
+the verdict. A closed question that gives no model can settle a loss
+for a caller who needs a program. A win conditional on constants needs
+their values before the game can give the moves.
 
 **A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
 and "another one", and which it is, or whether two are equal, is a question about all runs of a
@@ -321,10 +328,22 @@ to ask for inputs and to decide which values need codes. The regions are exact
 for every assignment of codes, so a region that ignores a slot holds whatever
 value stands there.
 
-**Every fixpoint ends, so there is no limit on rounds.** The game compares regions by
-their values, never by their text. Over the streams and constants of a
-formula there are only finitely many sets that formulas can define. `nlang` has no such
-bound, since a language model need not answer as one algebra.
+**A round counts only new positions.** The solver reads priorities, moves
+and opening layers from the arena. Only the system needs a table of moves,
+and only when recording a strategy. An attractor can settle the start early.
+For a strategy the moves from the goals and through the opening must then
+agree with those of the full game.
+
+Each recursive search keeps its own regions and recorded moves alive
+across BDD collections. If a step fills the table, it restores the old
+moves before collecting. A retry needs more than twice the space the
+step started with and at most three quarters of the table still live.
+
+A region grows only by a nonempty difference. The window has finitely many
+distinguishable sets of positions. Bitvectors have finite domains, a dense
+order has finitely many order types among the constants, and Boolean
+elimination uses coefficients from the finite algebra the constants generate.
+So the rounds end. An external oracle such as `nlang` need not have this property.
 
 **A program must come nearer to its goal, not only stay winning.** From a position where
 `F (o1[t] = 1)` can still be met, "stay where the goal can be met" is satisfied by never
@@ -341,11 +360,14 @@ preference puts a goal off for ever. The interpreter plays these moves even when
 strategy has a Mealy view. The view gives one move per case for display, export and
 compilation. A compiled program plays its own table.
 
-**A step asks only for the inputs that something reads.** An input is asked for at a step
-where a label or a move depends on it, or where a vertex that the play can come to reads it
-later, as far back as the window goes (`data_game_strategy::direct_reads`). It is looked up on
-the vertices, not on the atoms of the formula: once a goal is met, the input it compares with
-is no longer asked for.
+**A step asks only for the inputs it reads.** `direct_reads` looks at
+the current vertices and follows reachable vertices as far ahead as
+the window can remember. A future read requires the input now. For a
+read at the current step alone, the values already played may make the
+input irrelevant. After a goal is met the strategy can stop asking for
+its inputs. In arena order, `take_edge` takes the first matching input
+label and then, once the outputs have values, the first matching
+winning move.
 
 For a set the dependence test gives the cells where changing that input
 changes a label or move. The vertex keeps this condition. At a read the

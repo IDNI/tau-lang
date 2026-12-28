@@ -19,6 +19,10 @@
 
 namespace idni::tau_lang {
 
+/// A solution, an exhausted path (nullopt), or a failure to decide it.
+template <NodeType node>
+using path_result = result<std::optional<solution<node>>>;
+
 /// Above this many distinct variables, a partition of pure equalities over
 /// an arithmetic type (bitvectors) is handed to the pack solver instead of
 /// being squeezed per width and given a ground solution by
@@ -53,7 +57,7 @@ inline size_t overlap_bdd_disagreements = 0;
  * report of a failed reduction otherwise.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> find_solution(equality eq);
+path_result<node> find_solution(equality eq);
 
 /**
  * @brief Löwenheim's general reproductive solution of the given equality.
@@ -86,7 +90,7 @@ result<solution<node>> lgrs(equality equality);
  * error if a coefficient cannot be evaluated or a BA splitter fails.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> solve_minterm_system(
+path_result<node> solve_minterm_system(
 	const minterm_system<node>& system, const solver_options& options);
 
 /**
@@ -106,7 +110,7 @@ result<std::optional<solution<node>>> solve_minterm_system(
  * error when a row is not a disequality, or from a BA splitter.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> solve_inequality_system(
+path_result<node> solve_inequality_system(
 	const inequality_system<node>& system, const solver_options& options);
 
 /**
@@ -128,7 +132,7 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * value that fails its check gives an error.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> solve_inequality_system_atomless(
+path_result<node> solve_inequality_system_atomless(
 	const inequality_system<node>& system, const solver_options& options);
 
 /**
@@ -146,7 +150,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
  * splitter.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> solve_system(
+path_result<node> solve_system(
 	const equation_system<node>& system, const solver_options& options);
 
 /**
@@ -169,7 +173,7 @@ result<std::optional<solution<node>>> solve_system(
  * model fails an atom.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> solve(const equations<node>& eqs,
+path_result<node> solve(const equations<node>& eqs,
 					const solver_options& options);
 
 /**
@@ -205,7 +209,7 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term);
  */
 template <NodeType node>
 void normalize_and_add_assignment(subtree_map<node, tref>& var_assignments,
-tref var, tref term);
+	tref var, tref term);
 
 // ------------------------------------------------------------
 // result-based API
