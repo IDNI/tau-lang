@@ -285,10 +285,10 @@ TEST_SUITE("the result of an update") {
 		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
 	}
 
-	// The step played last settles the past operator. The run no longer has
-	// the o5 that the goal reads at its first steps, which a goal can miss.
-	// Neither changes what [run < 1] asks for when the run starts again.
-	TEST_CASE("an expired clock counts again after a reset of a run that "
+	// The step played last settles the past operator. With the goal, which can miss
+	// the steps of o5 that the run no longer has, the reads of the update are asked
+	// for a second time. After either the star says that step 0 has no step before.
+	TEST_CASE("a starred read has no value again after a reset of a run that "
 		"keeps one step" * doctest::skip(!ltlsynt_available()))
 	{
 		struct restore_steps {
@@ -296,16 +296,28 @@ TEST_SUITE("the result of an update") {
 			~restore_steps() { tau_api::set_revision_history_steps(steps); }
 		} restore;
 		tau_api::set_revision_history_steps(1);
-		auto run = router::make();
-		run.give("always o5[t]:sbf = i7[t]:sbf.");
-		run.give("F.");
-		run.give("F.");
-		CHECK_UPDATE(run.give("(always (o6[t]:sbf = 1 && (O (o5[-1]:sbf = 0)) && "
-			"([run < 1] -> o6[t-1]:sbf = 1))) && (sometimes (always "
-			"(o7[t]:sbf = 1 || o5[t-3]:sbf = 1))).").update, applied(1));
-		auto reset = run.i.reset();
-		REQUIRE_FALSE(reset.has_value());
-		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
+		for (const char* goal : { "", " && (sometimes (always "
+			"(o7[t]:sbf = 1 || o5[t-3]:sbf = 1)))" })
+		{
+			CAPTURE(goal);
+			auto run = router::make();
+			run.give("always o5[t]:sbf = i7[t]:sbf.");
+			run.give("F.");
+			run.give("F.");
+			CHECK_UPDATE(run.give("(always (o6[t]:sbf = o5[t-1*]:sbf && "
+				"(O (o5[-1]:sbf = 0))))" + std::string(goal) + ".").update,
+				applied(1));
+			auto reset = run.i.reset();
+			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			std::string o6;
+			for (const char* i7 : { "1", "0" }) {
+				auto done = tau_api::take_step(run.i,
+					{ { "i0", "F." }, { "i7", i7 } });
+				REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+				o6 = run.output(done.value(), "o6");
+			}
+			CHECK(o6 == "1");
+		}
 	}
 
 	TEST_CASE("a reset refuses a rule that needs the output before step 0") {
