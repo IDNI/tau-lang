@@ -293,12 +293,11 @@ foreach(_case IN ITEMS
 endforeach()
 
 # The two questions have a bounded work: these were refused at once before there were
-# any, and may not run on now. The answers are F and T. The first is refused
-# today: the open question `union_with_one_side_that_holds` of
-# ../regressions/time.txt.
+# any, and may not run on now. The answers are F and T: in the first the second side of
+# the || holds with o1 = 1 and o2 = 1 at every step.
 add_repl_test(undecided_part-bounded_many_propositions
 	"valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))"
-	"no rule decides this quantifier around a temporal operator" FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
+	"%1: F" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(undecided_part-bounded_long_formula
 	"realizable (sometimes ((o1[t+2]:sbf = o1[t+1]:sbf) || (all x:sbf ((always (sometimes (((o1[t+1]:sbf = x) && (o2[t+2]:bv[1] != o2[t]:bv[1])) <- (([t >= 2]) && (o1[t-2]:sbf != x))))) && (always (sometimes (x != o1[t]:sbf))))))) && (always (o1[t]:sbf = 0)) && (always ((o2[t]:bv[1] = 0) || (sometimes (o2[t+2]:bv[1] != 1)))) && (o1[1]:sbf = 0) && (o1[2]:sbf = 0)"
 	"%1: T" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES bv)

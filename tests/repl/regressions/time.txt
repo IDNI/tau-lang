@@ -1374,7 +1374,6 @@ clause_of_a_revision_that_no_value_before_step_0_changes
 # The second side of the || holds with o1 = 1 and o2 = 1 at every step, so what
 # is negated is satisfiable.
 union_with_one_side_that_holds
-	open
 	right F
 	needs ltlsynt
 	> valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))
