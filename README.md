@@ -6940,7 +6940,10 @@ covers its read, and so do `G ([t > 0] && ...)`, `G ([t < 1] || ...)` and
 `always ([t > 0] -> sometimes o1[t-1] = 0)`, since a future operator and a
 quantifier keep the bound. A past operator does not keep it, because its
 operand is read at earlier steps: write the guard inside it, as in
-`G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
+`G H ([t > 0] -> o1[t-1] = 0)`. At the steps before the guard, `->` is true and
+`&&` is false: `F ([t > 0] -> o1[t-1] = 1)` holds at step 0 already, while
+`F ([t > 0] && o1[t-1] = 1)` needs a step whose value is 1. Fixed positions
+(`o1[3]`), reads at `t`
 and forward reads (`o1[t+1]`) need no cover. All time variables name the
 same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
 negation `-φ` is a specification of its own: its reads are covered only by

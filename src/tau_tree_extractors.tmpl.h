@@ -5680,15 +5680,19 @@ static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
 // them @p k steps back: the time constraint that covers them. A constraint
 // around a since or an until covers no read inside it, which is read at other
 // steps than the operator, so a formula with one is told where to write it.
+// `->` alone would let a `sometimes` hold at a step it leaves out, so the
+// message says what each of the two forms is there.
 template <NodeType node>
 std::string cover_read_advice(tref fm, long long k) {
-	std::string m = "Cover the read with a time constraint, as in [t > "
-		+ std::to_string(k - 1) + "] -> ...";
+	const std::string later = "[t > " + std::to_string(k - 1) + "]";
+	std::string m = "Cover the read with a time constraint, as in " + later
+		+ " -> ...";
 	if (fm && has_binary_temporal<node>(fm))
 		m += ", written beside the read: inside the operand of a "
 			"since, once or until that holds it, not around the "
 			"operator";
-	return m;
+	return m + ". That is true at the steps before, and " + later
+		+ " && ... is false there";
 }
 
 // The refusal of the read before step 0 @p open, which decides @p statement.
