@@ -2018,7 +2018,7 @@ struct comparison_places {
 // or that a rule reaches again by calling itself, is written more than once, and each has
 // a truth value of its own at a missing sample. The rules @p rules have one for all of them
 // (with_missing_samples, @p reads), which is right where they are one to the round
-// (comparison_places::are_one). Rounds that go on side by side need the same bases, too.
+// (comparison_places::are_one). Rounds that go on side by side have to be alike, too.
 // A place where a clock tells the truth at each step that lacks the sample, as in
 // `[t < 1] || A`, is none.
 template <NodeType node>
@@ -2159,10 +2159,12 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		for (const auto& c : body.calls) ends_of(c.say);
 	}
 
-	// The bases, by their rules, from which rounds go on side by side: r[0] and r[1] under
-	// `r[n]() := r[n-2]()`, and those of relations that take turns. One truth value for
-	// several places does not tell `A && A` in one of them from `A || A` in the other.
-	std::vector<std::vector<size_t>> side_by_side;
+	// The rules of rounds that go on side by side and are not alike. Side by side go those
+	// from r[0] and from r[1] under `r[n]() := r[n-2]()`, and those of relations that take
+	// turns. They are alike where the bases say the same and the rules that go on do. One
+	// truth value for several places does not tell `A && A` in one of them from `A || A` in
+	// the other.
+	std::vector<std::vector<size_t>> unlike;
 	std::vector<rr_sig> path;
 	std::set<rr_sig> entered;
 	auto letter_in_index = [](tref ref) {
@@ -2186,19 +2188,45 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				return tau::subtree_equals(x, y); }) > 1));
 		return letters;
 	};
-	// Whether the rule @p k gives each index to the call @p ref as its head has it, or one
+	// The indexes that the rule @p k gives the call @p ref, by how much each is less than the
+	// one of the head: none where another one stands there.
+	auto steps_down = [&](size_t k, tref ref) {
+		const trefs head = indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get())),
+			next = indexes_of(ref);
+		std::vector<std::optional<size_t>> down(head.size());
+		for (size_t j = 0; j < std::min(head.size(), next.size()); ++j) {
+			const auto& x = tau::get(next[j]);
+			const bool less = x.is(tau::shift);
+			if (tau::subtree_equals(head[j], less ? x.first() : next[j]))
+				down[j] = less ? static_cast<size_t>(get_payload_int<node>(x[1])) : 0;
+		}
+		return down;
+	};
+	// Whether each index of the call @p ref is that of the head of the rule @p k, or one
 	// less: the rounds stand in one row then. After `r[n, 0]() := r[n-1, 1]()` or
 	// `r[n, k, m]() := r[n-1, m, k]()` they go on side by side.
 	auto in_one_row = [&](size_t k, tref ref) {
-		const trefs head = indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get())),
-			next = indexes_of(ref);
-		for (size_t j = 0; j < head.size(); ++j) {
-			const auto& x = tau::get(next[j]);
-			const bool less = x.is(tau::shift);
-			if (!tau::subtree_equals(head[j], less ? x.first() : next[j])
-				|| (less && get_payload_int<node>(x[1]) > 1)) return false;
-		}
-		return true;
+		return std::ranges::all_of(steps_down(k, ref),
+			[](const auto& down) { return down.value_or(2) <= 1; });
+	};
+	// What the rule @p k says of its round: its text, with each call that @p goes_on written
+	// alike. None where it reads an index of its head that one of @p moved is: the
+	// k of `r[0, k]() := b[k]()` is another number in each of the rounds side by side.
+	auto says = [&](size_t k, auto&& goes_on, const std::set<size_t>& moved) -> tref {
+		use_hooks_guard<node> hooks_off(false);
+		auto as_round = [&](tref n) -> tref {
+			if (!is<node, tau::ref>(n) || !goes_on(n)) return n;
+			trefs ch;
+			for (tref c : tau::get(n).children()) if (!is<node, tau::offsets>(c))
+				ch.push_back(is<node, tau::sym>(c) ? tau::get(tau::sym, "round") : c);
+			return tau::get(tau::get(n).value, ch);
+		};
+		const tref said = pre_order<node>(texts[k]).apply_unique(as_round);
+		const trefs head = indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get()));
+		return std::ranges::any_of(moved, [&](size_t j) {
+			return j < head.size() && is<node, tau::capture>(head[j])
+				&& tau::get(said).find_top([&](tref n) {
+					return tau::subtree_equals(n, head[j]); }); }) ? nullptr : said;
 	};
 	auto follow = [&](auto& self, const rr_sig& sig) -> void {
 		const auto it = rules.by_call.find(sig);
@@ -2212,29 +2240,49 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 			const auto from = std::ranges::find(path, to);
 			if (from == path.end()) { self(self, to); continue; }
 			if (to == sig && in_one_row(i, ref)) continue;
-			auto& bases = side_by_side.emplace_back();
 			const auto round = std::ranges::subrange(from, path.end());
-			auto goes_on = [&](size_t k) {
-				return std::ranges::any_of(tau::get(rules.rules[k].rule.second->get())
-					.select_all(is<node, tau::ref>), [&](tref next) {
-						return std::ranges::contains(round, get_rr_sig<node>(next))
-							&& letter_in_index(next); }); };
+			auto goes_on = [&](tref next) {
+				return std::ranges::contains(round, get_rr_sig<node>(next))
+					&& letter_in_index(next); };
+			std::vector<size_t> bases, going_on;
+			std::set<size_t> moved;
+			for (const rr_sig& x : round) {
+				const std::vector<size_t>& own = rules.by_call.find(x)->second;
+				for (size_t k : own) for (tref next : tau::get(texts[k])
+					.select_all(is<node, tau::ref>)) if (goes_on(next))
+				{
+					if (!std::ranges::contains(going_on, k)) going_on.push_back(k);
+					const auto down = steps_down(k, next);
+					for (size_t j = 0; j < down.size(); ++j)
+						if (!down[j]) moved.insert(j);
+				}
+			}
 			// A base has a number for an index that is a letter in a rule that goes
 			// on. A letter that no round moves, the k of `r[0, k]`, changes nothing.
 			for (const rr_sig& x : round) {
 				const std::vector<size_t>& own = rules.by_call.find(x)->second;
 				std::vector<bool> moves(x.offset_arity);
-				for (size_t k : own) if (goes_on(k)) {
+				for (size_t k : own) if (std::ranges::contains(going_on, k)) {
 					const std::vector<bool> letters = letters_in_head(k, false);
 					for (size_t j = 0; j < letters.size(); ++j)
 						if (letters[j]) moves[j] = true;
 				}
 				for (size_t k : own) {
-					const std::vector<bool> letters = letters_in_head(k, !goes_on(k));
+					const std::vector<bool> letters = letters_in_head(k,
+						!std::ranges::contains(going_on, k));
 					for (size_t j = 0; j < letters.size(); ++j)
 						if (moves[j] && !letters[j]) { bases.push_back(k); break; }
 				}
 			}
+			auto alike = [&](const std::vector<size_t>& ks) {
+				const tref first = ks.empty() ? nullptr : says(ks[0], goes_on, moved);
+				return std::ranges::all_of(ks, [&](size_t k) {
+					const tref said = says(k, goes_on, moved);
+					return said && first && tau::subtree_equals(said, first); });
+			};
+			if (alike(bases) && alike(going_on)) continue;
+			bases.insert(bases.end(), going_on.begin(), going_on.end());
+			unlike.push_back(std::move(bases));
 		}
 		path.pop_back();
 	};
@@ -2278,11 +2326,9 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				in[k] = x;
 			}
 		}
-		for (const auto& bases : side_by_side)
-			if (std::ranges::any_of(bases, [&](size_t k) { return at({ k }).count > 1; })
-				&& std::ranges::any_of(bases, [&](size_t k) {
-					return !tau::subtree_equals(texts[k], texts[bases[0]]); }))
-						return reads.find(sample.own)->second;
+		for (const auto& own : unlike)
+			if (std::ranges::any_of(own, [&](size_t k) { return at({ k }).count > 1; }))
+				return reads.find(sample.own)->second;
 		// The rounds are compared at every step, whatever clock stands beside the call.
 		for (tref ref : tau::get(main).select_all(is<node, tau::ref>)) {
 			const rr_sig sig = get_rr_sig<node>(ref);
