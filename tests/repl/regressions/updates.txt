@@ -6606,3 +6606,19 @@ a_starred_read_under_a_past_operator_keeps_the_steps_that_were_read
 	> F
 	> F
 	> 1
+
+# The player that starts at step 1 toggles the initial 1. At step 2
+# the new rule for o2 reads across that start, first the 1 at step 0
+# and then the 0 at step 1. The clock of o3 still counts from step 0.
+a_second_update_reads_both_sides_of_the_first_players_start
+	right o1 1 0 1 0
+	right o2 0 0 1 0
+	right o3 0 0 1 1
+	right no no update was performed
+	> set ltl-compositional on
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0) && G (([t < 2] -> o3[t]:bv[1] = 0) && ([t > 1] -> o3[t]:bv[1] = 1))
+	> G (o1[t]:bv[1] != o1[t-1]:bv[1])
+	> G (o2[t]:bv[1] = o1[t-2]:bv[1])
+	> F
+	> F

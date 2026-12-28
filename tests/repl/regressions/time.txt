@@ -3274,3 +3274,42 @@ starred_and_plain_reads_of_one_quantified_equality
 	right refused
 	right text at step 0 is a read before step 0
 	> sat always (ex x:bv[1] (((o1[t-1*]:bv[1] ^ o2[t-1]:bv[1]) = x) && x != 0 && (sometimes o3[t]:bv[1] = 0)))
+
+# On the all-one trace both calls are true after step 0. At step 0
+# their written comparisons can agree or disagree independently.
+two_calls_give_the_two_sides_of_an_equivalence_their_own_missing_reads
+	right refused
+	right text is a read before step 0
+	> previous() := o1[t-1]:bv[1] = 1
+	> sat (G previous()) <-> (G previous())
+
+# The XOR is 0 at step 0 and 1 at step 1. No single x can equal both.
+value_kept_across_two_offsets_changes_at_the_second_step
+	right F
+	> sat (ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t+1]:bv[1]))) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 0 && o1[1]:bv[1] = 0 && o2[2]:bv[1] = 1
+
+# No value of x makes the equality true at the last step.
+value_kept_across_two_offsets_needs_the_plain_next_step
+	flags --ltl-semantics finite
+	right F
+	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t+1]:bv[1]))
+
+# A one-step trace suffices. The starred next read makes the equality
+# true there for either choice of x.
+value_kept_across_two_offsets_allows_a_missing_starred_next_step
+	flags --ltl-semantics finite
+	right T
+	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t+1*]:bv[1]))
+
+# The first rule fails on the last step. The second runs forever,
+# and its guard covers the only missing read of the all-zero trace.
+two_decisions_switch_trace_semantics_on_one_line
+	flags --ltl-semantics finite
+	right text %[0-9]+: F.*%[0-9]+: T
+	> sat G (o1[t+1]:bv[1] = 0). set ltl-semantics infinite. sat (G ([t > 0] -> o2[t-1]:bv[1] = 0)) && (G o2[t+1]:bv[1] = 0)
+
+# The first rule holds on the all-zero trace. The second contradicts
+# the fixed value of o2[0] when the starred read reaches it at step 2.
+two_commands_keep_their_own_starred_starts
+	right text %[0-9]+: T.*%[0-9]+: F
+	> sat G (o1[t-1*]:bv[1] = 0). sat (G o2[t-2*]:bv[1] = 0) && o2[0]:bv[1] = 1
