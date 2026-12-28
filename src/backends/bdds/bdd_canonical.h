@@ -24,9 +24,9 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <type_traits>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -74,159 +74,93 @@ namespace bdd_canonical_detail {
 template <typename H>
 std::optional<int_t> top_atom(const H& L, const H& U) {
 	std::set<int_t> vs = L->get_vars();
-	for (int_t v : U->get_vars()) vs.insert(v);
+	if (&L != &U) for (int_t v : U->get_vars()) vs.insert(v);
 	if (vs.empty()) return std::nullopt;
 	return *std::min_element(vs.begin(), vs.end(), canonical_var_less);
 }
 
 using cover_t = std::vector<std::vector<int_t>>;
 
-// --- the cover of a function of few atoms, on its truth table ---------------
-// A function of the atoms 0..n-1 (the support of the value, in canonical
-// order) is its truth table: bit r is the value at row r, whose bit i is the
-// value of atom i. Nothing here builds a decision-diagram node.
-
-// Supports up to this many atoms are covered on truth tables (4096 rows).
+// Up to 12 atoms the truth table fits in 64 words and printing needs no
+// shared BDD nodes. Bit i of a row selects atom i+1 in name order. Repeat
+// short tables to fill a word so that complement needs no padding mask.
 inline constexpr size_t table_max_atoms = 12;
 
 struct table {
 	std::vector<uint64_t> w;
+	bool operator==(const table&) const = default;
 	auto operator<=>(const table&) const = default;
+
+	friend bool operator==(const table& t, bool b) {
+		const uint64_t word = b ? ~uint64_t(0) : 0;
+		return std::all_of(t.w.begin(), t.w.end(),
+			[word](uint64_t x) { return x == word; });
+	}
+	friend table operator~(table t) {
+		for (auto& x : t.w) x = ~x;
+		return t;
+	}
+	friend table operator&(table a, const table& b) {
+		for (size_t i = 0; i < a.w.size(); ++i) a.w[i] &= b.w[i];
+		return a;
+	}
+	friend table operator|(table a, const table& b) {
+		for (size_t i = 0; i < a.w.size(); ++i) a.w[i] |= b.w[i];
+		return a;
+	}
+
+	// Rows with bit i clear within a word. Higher bits select whole words.
+	static constexpr uint64_t low[] = {
+		0x5555555555555555ULL, 0x3333333333333333ULL, 0x0F0F0F0F0F0F0F0FULL,
+		0x00FF00FF00FF00FFULL, 0x0000FFFF0000FFFFULL, 0x00000000FFFFFFFFULL };
+
+	uint64_t restricted_word(size_t k, size_t i, bool high) const {
+		if (i >= 6) {
+			const size_t m = size_t(1) << (i - 6);
+			return w[high ? (k | m) : (k & ~m)];
+		}
+		const uint64_t x = w[k] & (high ? ~low[i] : low[i]);
+		return x | (high ? x >> (1u << i) : x << (1u << i));
+	}
 };
 
-// The table operations work on whole 64-bit words; below 6 atoms the one
-// word holds 2^n rows, and the bits above them stay 0.
-inline size_t t_rows(size_t n) { return size_t(1) << n; }
-inline uint64_t t_last_mask(size_t n) {
-	return n >= 6 ? ~uint64_t(0) : (uint64_t(1) << t_rows(n)) - 1;
+// An atom is absent exactly when fixing it to zero leaves every row alone.
+inline std::optional<int_t> top_atom(const table& L, const table& U,
+	size_t first = 0)
+{
+	for (size_t i = first; (size_t(1) << i) < L.w.size() * 64; ++i)
+		for (size_t k = 0; k < L.w.size(); ++k)
+			if (L.restricted_word(k, i, false) != L.w[k]
+				|| (&L != &U && U.restricted_word(k, i, false) != U.w[k]))
+				return static_cast<int_t>(i + 1);
+	return std::nullopt;
 }
-// the rows whose bit i (i < 6) is 0, within a word
-inline constexpr uint64_t t_low_rows[6] = {
-	0x5555555555555555ULL, 0x3333333333333333ULL, 0x0F0F0F0F0F0F0F0FULL,
-	0x00FF00FF00FF00FFULL, 0x0000FFFF0000FFFFULL, 0x00000000FFFFFFFFULL };
-inline void t_set(table& t, size_t r) { t.w[r >> 6] |= uint64_t(1) << (r & 63); }
-inline table t_empty(size_t n) {
-	return table{ std::vector<uint64_t>((t_rows(n) + 63) / 64, 0) };
-}
-inline table t_full(size_t n) {
-	table t{ std::vector<uint64_t>((t_rows(n) + 63) / 64, ~uint64_t(0)) };
-	t.w.back() &= t_last_mask(n);
-	return t;
-}
-inline bool t_is_zero(const table& t) {
-	return std::all_of(t.w.begin(), t.w.end(), [](uint64_t x) { return x == 0; });
-}
-inline table t_and(const table& a, const table& b) {
-	table r = a;
-	for (size_t i = 0; i < r.w.size(); ++i) r.w[i] &= b.w[i];
-	return r;
-}
-inline table t_or(const table& a, const table& b) {
-	table r = a;
-	for (size_t i = 0; i < r.w.size(); ++i) r.w[i] |= b.w[i];
-	return r;
-}
-inline table t_not(const table& a, size_t n) {
-	table r = a;
-	for (auto& x : r.w) x = ~x;
-	r.w.back() &= t_last_mask(n);
-	return r;
-}
-// the cofactor at atom i := b, as a table over the same atoms: every row
-// takes the value of the row with bit i set to b
-inline table t_cofactor(const table& t, size_t n, size_t i, bool b) {
-	table r = t;
-	if (i < 6) {
-		const uint64_t lo = t_low_rows[i], hi = ~lo;
-		const unsigned s = 1u << i;
-		for (auto& x : r.w)
-			x = b ? (x & hi) | ((x & hi) >> s) : (x & lo) | ((x & lo) << s);
-		r.w.back() &= t_last_mask(n);
-	} else {
-		const size_t m = size_t(1) << (i - 6);
-		for (size_t k = 0; k < r.w.size(); ++k)
-			r.w[k] = t.w[b ? (k | m) : (k & ~m)];
-	}
-	return r;
-}
-inline table t_literal(size_t n, size_t i) {
-	table r = t_empty(n);
+
+inline table cofactor(const table& f, int_t x, bool high) {
+	table r = f;
 	for (size_t k = 0; k < r.w.size(); ++k)
-		r.w[k] = i < 6 ? ~t_low_rows[i]
-			: ((k >> (i - 6)) & 1) != 0 ? ~uint64_t(0) : 0;
-	r.w.back() &= t_last_mask(n);
+		r.w[k] = f.restricted_word(k, static_cast<size_t>(x - 1), high);
 	return r;
 }
 
-using table_memo = std::map<std::pair<table, table>, std::pair<table, cover_t>>;
-
-// Minato-Morreale on truth tables, splitting on the first atom (in the
-// canonical order) that L or U depends on; `one` is t_full(n).
-inline table isop_table(const table& L, const table& U, size_t n,
-	const table& one, cover_t& out, table_memo& memo)
-{
-	if (t_is_zero(L)) return L;
-	if (U == one) { out.emplace_back(); return U; }
-	if (auto it = memo.find({ L, U }); it != memo.end()) {
-		out.insert(out.end(), it->second.second.begin(),
-			it->second.second.end());
-		return it->second.first;
-	}
-	size_t x = n;
-	table L0, L1, U0, U1;
-	for (size_t i = 0; i < n; ++i) {
-		L0 = t_cofactor(L, n, i, false);
-		L1 = t_cofactor(L, n, i, true);
-		U0 = t_cofactor(U, n, i, false);
-		U1 = t_cofactor(U, n, i, true);
-		if (L0 != L1 || U0 != U1) { x = i; break; }
-	}
-	// L <= U, L != 0 and U != 1 leave an atom one of them depends on
-	if (x == n) return L;
-	cover_t c0, c1, cd;
-	const table R0 = isop_table(t_and(L0, t_not(U1, n)), U0, n, one, c0, memo);
-	const table R1 = isop_table(t_and(L1, t_not(U0, n)), U1, n, one, c1, memo);
-	const table Rd = isop_table(t_or(t_and(L0, t_not(R0, n)),
-		t_and(L1, t_not(R1, n))), t_and(U0, U1), n, one, cd, memo);
-	const table xv = t_literal(n, x);
-	const table R = t_or(t_or(t_and(t_not(xv, n), R0), t_and(xv, R1)), Rd);
-	cover_t cover;
-	// atoms are numbered here; atom x becomes -(x+1) / x+1 and is mapped to
-	// its variable by the caller
-	const int_t lit = (int_t) x + 1;
-	for (auto& c : c0) { c.insert(c.begin(), -lit); cover.push_back(std::move(c)); }
-	for (auto& c : c1) { c.insert(c.begin(), lit); cover.push_back(std::move(c)); }
-	for (auto& c : cd) cover.push_back(std::move(c));
-	out.insert(out.end(), cover.begin(), cover.end());
-	memo.emplace(std::make_pair(L, U), std::make_pair(R, std::move(cover)));
-	return R;
+template <typename H>
+H cofactor(const H& f, int_t x, bool high) {
+	const size_t v = static_cast<size_t>(x);
+	return high ? f->sub1(v) : f->sub0(v);
 }
 
-// The paths to 1 of the diagram of t with the atoms in canonical order, the
-// high branch first, appended to `out`; false when there are more than
-// `budget` (out is then incomplete).
-inline bool table_paths(const table& t, size_t n, size_t k, const table& one,
-	std::vector<int_t>& cur, cover_t& out, size_t budget)
-{
-	if (t_is_zero(t)) return true;
-	if (t == one) {
-		if (out.size() >= budget) return false;
-		out.push_back(cur);
-		return true;
-	}
-	for (size_t i = k; i < n; ++i) {
-		const table h = t_cofactor(t, n, i, true);
-		const table l = t_cofactor(t, n, i, false);
-		if (h == l) continue;
-		const int_t lit = (int_t) i + 1;
-		cur.push_back(lit);
-		if (!table_paths(h, n, i + 1, one, cur, out, budget)) return false;
-		cur.back() = -lit;
-		if (!table_paths(l, n, i + 1, one, cur, out, budget)) return false;
-		cur.pop_back();
-		return true;
-	}
-	return true;
+inline table literal(const table& f, int_t x) {
+	const size_t i = static_cast<size_t>(x - 1);
+	table r = f;
+	for (size_t k = 0; k < r.w.size(); ++k)
+		r.w[k] = i < 6 ? ~table::low[i]
+			: ((k >> (i - 6)) & 1) != 0 ? ~uint64_t(0) : 0;
+	return r;
+}
+
+template <typename H>
+H literal(const H&, int_t x) {
+	return H::element_type::bit(true, static_cast<uint_t>(x));
 }
 
 inline size_t literal_count(const cover_t& c) {
@@ -242,171 +176,137 @@ inline bool smaller(const cover_t& paths, const cover_t& cover) {
 		&& literal_count(paths) < literal_count(cover));
 }
 
-// The cover of f over its atoms in canonical order, on f's truth table
-// (read with eval, which builds no node).
-template <typename H>
-cover_t table_cover(const H& f, const std::vector<int_t>& atoms) {
-	const size_t n = atoms.size();
-	table t = t_empty(n);
-	using leaf = std::remove_cvref_t<decltype(f->get_uelim())>;
-	std::map<int_t, leaf> m;
-	for (size_t x = 0; x < t_rows(n); ++x) {
-		for (size_t i = 0; i < n; ++i) m[atoms[i]] = leaf(((x >> i) & 1) != 0);
-		if (f->eval(m) == true) t_set(t, x);
-	}
-	const table one = t_full(n);
-	cover_t out;
-	table_memo memo;
-	isop_table(t, t, n, one, out, memo);
-	cover_t paths;
-	std::vector<int_t> cur;
-	if (table_paths(t, n, 0, one, cur, paths, out.size())
-		&& smaller(paths, out)) out = std::move(paths);
-	for (auto& c : out)
-		for (int_t& l : c)
-			l = l > 0 ? atoms[(size_t) l - 1] : -atoms[(size_t) (-l) - 1];
-	return out;
-}
-
-// --- the cover of a function of more atoms, on the engine's diagram ---------
-// Above table_max_atoms the truth table is too large. The same two covers
-// are then computed on the handles: the atom to split on is still the first
-// in the canonical order that the functions depend on, but every cofactor,
-// conjunction and complement is taken on the engine's own diagram (in the
-// order of ids), so no diagram in name order is built and the clauses depend
-// only on the function and the names of its atoms. The steps build nodes in
-// the shared table, which the next collection frees once no handle holds
-// them; each step polls the limits of the command (global_limits.h), so a
-// large print ends at the time or memory limit like any other work.
-
-// The most clauses a cover of more than table_max_atoms atoms may have; the
-// printer tries the dual or Shannon form above it. The same
-// bound as the printer's on the engine's clauses (bdd_print_dnf_clauses): a
-// value whose clauses are more prints in Shannon form, which is far shorter
-// than the clauses of, say, a parity.
 inline constexpr size_t diagram_max_clauses = 256;
 
 template <typename H>
-struct diagram_entry {
-	// L and U keep their handles, and so the keys' addresses, alive
-	H L, U, R;
-	cover_t cover;
-};
-
-template <typename H>
 struct diagram_state {
-	// by the addresses of the interned handles of L and U: one function has
-	// one handle, and comparing hbdd by value would split on names
-	std::map<std::pair<const void*, const void*>, diagram_entry<H>> memo;
-	// the clauses of the final cover so far: every clause a step emits,
-	// at a leaf or from the memo, ends up in it
+	// Keep the handles alive and compare their identities. Comparing
+	// handles by value could itself split on names.
+	using bounds = std::pair<H, H>;
+	struct less {
+		bool operator()(const bounds& a, const bounds& b) const {
+			if constexpr (std::is_same_v<H, table>) return a < b;
+			else return std::pair{ a.first.get(), a.second.get() }
+				< std::pair{ b.first.get(), b.second.get() };
+		}
+	};
+	std::map<bounds, std::pair<H, cover_t>, less> memo;
+	// Each clause emitted at a leaf or from the memo reaches the final cover.
 	size_t clauses = 0;
-	size_t budget = diagram_max_clauses;
+	bool add_clauses(size_t count) {
+		if constexpr (std::is_same_v<H, table>) return true;
+		return (clauses += count) <= diagram_max_clauses;
+	}
 };
 
-// Minato-Morreale on the engine's diagram, as isop_table, with the literals
-// the variables themselves; R gets the function the cover denotes. False
-// when the cover has more than s.budget clauses (out is then incomplete).
+// Minato-Morreale in name order. R is the function the cover denotes.
+// False if the cover exceeds the budget.
 template <typename H>
 bool isop_diagram(const H& L, const H& U, H& R, cover_t& out,
 	diagram_state<H>& s)
 {
-	poll_limits();
-	if (L->is_zero()) { R = L; return true; }
-	if (U->is_one()) {
-		if (++s.clauses > s.budget) return false;
+	if constexpr (!std::is_same_v<H, table>) poll_limits();
+	if (L == false) { R = L; return true; }
+	if (U == true) {
+		if (!s.add_clauses(1)) return false;
 		out.emplace_back();
 		R = U;
 		return true;
 	}
-	if (auto it = s.memo.find({ L.get(), U.get() }); it != s.memo.end()) {
-		const cover_t& c = it->second.cover;
-		if ((s.clauses += c.size()) > s.budget) return false;
-		out.insert(out.end(), c.begin(), c.end());
-		R = it->second.R;
+	auto key = std::pair{ L, U };
+	if (auto it = s.memo.find(key); it != s.memo.end()) {
+		const auto& [value, cover] = it->second;
+		if (!s.add_clauses(cover.size())) return false;
+		out = cover;
+		R = value;
 		return true;
 	}
-	// L <= U, L != 0 and U != 1 leave an atom one of them depends on
-	const std::optional<int_t> top = top_atom(L, U);
+	const auto top = top_atom(L, U);
 	if (!top) { R = L; return true; }
 	const int_t x = *top;
-	const size_t v = (size_t) x;
-	const H L0 = L->sub0(v), L1 = L->sub1(v);
-	const H U0 = U->sub0(v), U1 = U->sub1(v);
+	const H L0 = cofactor(L, x, false), L1 = cofactor(L, x, true);
+	const H U0 = cofactor(U, x, false), U1 = cofactor(U, x, true);
 	cover_t c0, c1, cd;
 	H R0, R1, Rd;
 	if (!isop_diagram(L0 & ~U1, U0, R0, c0, s)) return false;
 	if (!isop_diagram(L1 & ~U0, U1, R1, c1, s)) return false;
 	if (!isop_diagram((L0 & ~R0) | (L1 & ~R1), U0 & U1, Rd, cd, s))
 		return false;
-	const H xv = H::element_type::bit(true, (uint_t) x);
+	const H xv = literal(L, x);
 	R = (~xv & R0) | (xv & R1) | Rd;
-	cover_t cover;
-	for (auto& c : c0) { c.insert(c.begin(), -x); cover.push_back(std::move(c)); }
-	for (auto& c : c1) { c.insert(c.begin(), x); cover.push_back(std::move(c)); }
-	for (auto& c : cd) cover.push_back(std::move(c));
-	out.insert(out.end(), cover.begin(), cover.end());
-	s.memo.emplace(std::make_pair(L.get(), U.get()),
-		diagram_entry<H>{ L, U, R, std::move(cover) });
+	out.reserve(c0.size() + c1.size() + cd.size());
+	for (auto& c : c0) { c.insert(c.begin(), -x); out.push_back(std::move(c)); }
+	for (auto& c : c1) { c.insert(c.begin(), x); out.push_back(std::move(c)); }
+	for (auto& c : cd) out.push_back(std::move(c));
+	s.memo.emplace(std::move(key), std::make_pair(R, out));
 	return true;
 }
 
-// The paths to 1 of the diagram of f with the atoms in canonical order, the
-// high branch first, appended to `out`, as table_paths: each branch is a
-// cofactor on the engine's diagram. False when there are more than `budget`
-// (out is then incomplete).
+// The paths to 1 in name order, high branch first.
 template <typename H>
 bool diagram_paths(const H& f, std::vector<int_t>& cur, cover_t& out,
 	size_t budget)
 {
-	poll_limits();
-	if (f->is_zero()) return true;
-	if (f->is_one()) {
+	if constexpr (!std::is_same_v<H, table>) poll_limits();
+	if (f == false) return true;
+	if (f == true) {
 		if (out.size() >= budget) return false;
 		out.push_back(cur);
 		return true;
 	}
-	const std::optional<int_t> top = top_atom(f, f);
+	std::optional<int_t> top;
+	if constexpr (std::is_same_v<H, table>)
+		top = top_atom(f, f, cur.empty() ? 0 : lit_var(cur.back()));
+	else top = top_atom(f, f);
 	if (!top) return true;
 	const int_t x = *top;
 	cur.push_back(x);
-	if (!diagram_paths(f->sub1((size_t) x), cur, out, budget)) return false;
+	if (!diagram_paths(cofactor(f, x, true), cur, out, budget)) return false;
 	cur.back() = -x;
-	if (!diagram_paths(f->sub0((size_t) x), cur, out, budget)) return false;
+	if (!diagram_paths(cofactor(f, x, false), cur, out, budget)) return false;
 	cur.pop_back();
 	return true;
 }
 
-// The cover of f (not constant) on the engine's diagram, chosen between the
-// irredundant cover and the paths as table_cover chooses; nullopt when both
-// have more than diagram_max_clauses clauses, or when the node table ran
-// full meanwhile (bdd_node_table_exhausted: the steps answered F, and the
-// flag stays up for the boundary to report).
 template <typename H>
 std::optional<cover_t> diagram_cover(const H& f) {
 	diagram_state<H> s;
-	cover_t out;
+	cover_t out, paths;
 	H R;
 	const bool fits = isop_diagram(f, f, R, out, s);
-	cover_t paths;
 	std::vector<int_t> cur;
 	const bool paths_fit = diagram_paths(f, cur, paths,
 		fits ? out.size() : diagram_max_clauses);
-	if (bdd_node_table_exhausted) return std::nullopt;
+	if (!std::is_same_v<H, table> && bdd_node_table_exhausted)
+		return std::nullopt;
 	if (paths_fit && (!fits || smaller(paths, out))) return paths;
 	if (fits) return out;
 	return std::nullopt;
 }
 
-// diagram_cover(f) for f (not constant) as the cube of its leading literals
-// (leading_cube: each a literal every implicant of f holds) and the function
-// g below them, which depends on none of their atoms. On f, every step of
-// both procedures does what it does on g, and a split on one of these atoms
-// has a side that is 0 and adds the literal to the clauses of the other: the
-// covers of f are those of g with the literals added, as many clauses and
-// each in the canonical order. So g is covered and the literals are merged
-// into its clauses; a conjunction of many atoms is not split atom by atom,
-// each split reading the support of what is left.
+template <typename H>
+cover_t table_cover(const H& f, const std::vector<int_t>& atoms) {
+	const size_t rows = size_t(1) << atoms.size();
+	table t{ std::vector<uint64_t>((rows + 63) / 64) };
+	using leaf = std::remove_cvref_t<decltype(f->get_uelim())>;
+	std::map<int_t, leaf> m;
+	for (size_t x = 0; x < rows; ++x) {
+		for (size_t i = 0; i < atoms.size(); ++i)
+			m[atoms[i]] = leaf(((x >> i) & 1) != 0);
+		if (f->eval(m) == true) t.w[x >> 6] |= uint64_t(1) << (x & 63);
+	}
+	for (size_t n = rows; n < 64; n *= 2) t.w[0] |= t.w[0] << n;
+	auto out = *diagram_cover(t);
+	for (auto& c : out)
+		for (int_t& l : c) {
+			const int_t v = atoms[lit_var(l) - 1];
+			l = l > 0 ? v : -v;
+		}
+	return out;
+}
+
+// Both covers need every leading literal in every clause. Take them in
+// one walk so a long conjunction needs no support scan per literal.
 template <typename H>
 std::optional<cover_t> diagram_cover_split(const H& f) {
 	auto [cube, g] = f->leading_cube();
@@ -463,9 +363,8 @@ std::optional<cover_t> diagram_cover_split(const H& f) {
  * covered on its truth table, which builds no node of the decision-diagram
  * table, whatever the number of clauses. A function of more atoms is covered
  * by the same procedure on the engine's diagram (diagram_cover): it splits on
- * the atoms in canonical order but takes every cofactor on the diagram the
- * engine already has, so it builds nodes in the shared table (in the engine's
- * order, never a diagram in name order) and polls the limits of the command.
+ * the atoms in canonical order but takes every cofactor on the shared
+ * diagram in the engine's order and polls the limits of the command.
  * nullopt for such a function when both covers have more than
  * bdd_canonical_detail::diagram_max_clauses (256) clauses, or when the node
  * table ran full. The printer then tries the dual or Shannon form.
@@ -499,7 +398,7 @@ std::optional<std::vector<std::vector<int_t>>> canonical_cover(const H& f) {
  *
  * It builds cofactors in the shared node table and has no memo, so its cost
  * can grow exponentially with the number of atoms, and on a full table its
- * result is unreliable. Nothing calls it yet.
+ * result is unreliable.
  */
 template <typename H>
 int canonical_compare(const H& f, const H& g) {
