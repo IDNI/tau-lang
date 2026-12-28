@@ -356,6 +356,11 @@ public:
 	/// The steps before every one reads alike.
 	int steps() const { return from_.empty() ? 0 : from_.back(); }
 	size_t flags() const { return flags_.size(); }
+	/// Those of them that follow what the formula still asks, where no rule applies.
+	size_t following_flags() const {
+		return std::count_if(flag_ids_.begin(), flag_ids_.end(), [&](const auto& f) {
+			return own_flags_.contains(f.first.first); });
+	}
 
 private:
 	L& l_;

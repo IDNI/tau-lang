@@ -1355,7 +1355,8 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			auto g = game_on_formulas<node>(*a, by_worst ? *worst_l : l);
 			if (by_worst) g.at_worst = std::move(at_worst);
 			LOG_DEBUG << "Fixpoint route game: " << f.steps()
-				<< " first steps, " << f.flags() << " flags, "
+				<< " first steps, " << f.flags() << " flags ("
+				<< f.following_flags() << " where no rule applies), "
 				<< g.arena.v.size() << " vertices, " << g.atoms.size()
 				<< " atoms";
 			return r.with_value(std::move(g));
