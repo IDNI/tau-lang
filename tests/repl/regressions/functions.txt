@@ -36,13 +36,10 @@ qelim_eliminates_an_argument_of_a_free_function
 	right text %1: f:bf<sbf>\[1->1\]\(0\)[ &]*f\(1\) = 0|%1: f:bf<sbf>\[1->1\]\(1\)[ &]*f\(0\) = 0
 	> qelim ex x:sbf f:bf<sbf>[1->1](x) = 0
 
-# The type of the argument is not the type of f: a definition of f can still make it an
-# operator, which its values at 0 and 1 do not give. With the type of f written the
-# quantifier goes (normalize_eliminates_an_argument_of_a_free_function).
+# f takes its type from its argument.
 normalize_infers_a_free_function_from_its_argument
 	right ends
-	right text a quantifier stays, since the call in its scope has no definition
-	right text %1: ex [^\n]*f\(b1\) = 0
+	right text %1: f(:bf<sbf>\[1->1\])?\([01](:sbf)?\)[ &]*f\([01](:sbf)?\) = 0
 	> n ex x:sbf f(x) = 0
 
 # Where a and b agree, g has the same value at both, so f(b) must vanish there.
@@ -59,11 +56,11 @@ qelim_infers_a_bound_function_from_its_calls
 	right no %1: [^\n]*(ex |all |g\()
 	> qelim ex g (g(a) = f:bf<sbf>[1->1](b) && g(b) = 0)
 
-# The types of b and of the value do not say which function f is. Only a definition, a
-# quantifier or a type of its own makes it one.
-qelim_refuses_a_free_function_without_a_type
-	right refused
-	right text no definition applies to it.*value=f\(b
+# The free f takes its type from its calls as well.
+qelim_infers_a_free_function_from_its_calls
+	right ends
+	right text %1: [^\n]*f(:bf<sbf>\[1->1\])?\(b
+	right no %1: [^\n]*(ex |all |g\()
 	> qelim ex g (g(a) = f(b:sbf) && g(b) = 0)
 
 # Only the first argument varies. The second keeps the same inner call.

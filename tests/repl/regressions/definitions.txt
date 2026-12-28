@@ -3552,29 +3552,21 @@ argument_of_a_call_with_a_fallback_stays_there
 	right no q\(0
 	> n q(y:sbf):sbf fallback 0
 
-# Over sbf q can be an operator, whose values at 0 and 1 do not give it.
-argument_of_a_call_over_sbf_stays_there
-	right text %1: q\(y
-	right no q\(0
+# Over sbf q is a Boolean function, which its values at 0 and 1 give.
+argument_of_a_call_over_sbf_is_read_at_0_and_1
+	right text %1: [^\n]*q\(0
+	right no %1: [^\n]*q\(y
 	> n q(y:sbf):sbf
 
-minterms_of_a_call_over_sbf_keep_it
-	right text %1: [^\n]*q\(y
-	right no q\([01]
+minterms_of_a_call_over_sbf_read_it_at_0_and_1
+	right text %1: [^\n]*q\([01]
+	right no %1: [^\n]*q\(y
 	> mnf q(y:sbf):sbf & q(y') = 0
 
-call_over_sbf_has_no_bounds_in_onf
-	right text %1: [^\n]*q\(y
-	right no q\([01]
+call_over_sbf_has_its_bounds_in_onf
+	right text %1: [^\n]*q\([01]
+	right no %1: [^\n]*q\(y
 	> onf y q(y:sbf):sbf = 0
-
-# This is right for the definition too. By the values at 0 and 1 it was F: they say that
-# q(b) is b, and the image of a letter is 0 or 1.
-quantifier_over_the_argument_of_a_call_waits_for_the_definition
-	right T
-	> normalize all b:sbf (q(b) = 0 || q(b) = 1)
-	> q(x:sbf):sbf := hemi(1 -> 1)(x)
-	> valid %1
 
 # The first round and the others are the same for a Boolean function q. For hemi(1 -> 1)
 # they are q(y) and y. Neither a constant nor the argument in place of q tells them apart.

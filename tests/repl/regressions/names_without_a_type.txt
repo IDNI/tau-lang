@@ -1,0 +1,168 @@
+# Calls of a name with neither a definition nor a type. The name takes its type from its
+# calls, as a definition without one does, and over sbf and tau it is a Boolean function,
+# which its values at 0 and 1 give. So a quantifier over an argument is eliminated. Where
+# the values at 0 and 1 do not decide, the question is a type error that says what to
+# write. No quantifier is left with a warning.
+
+# Every x has a y with f(x, y) = 0: the meet of the two values over y is 0 at both ends of x.
+quantifiers_over_the_arguments_of_a_bare_name
+	right ends
+	right text %1: (f\(1(:tau)?, 1(:tau)?\) ?f\(1(:tau)?, 0(:tau)?\)|f\(1(:tau)?, 0(:tau)?\) ?f\(1(:tau)?, 1(:tau)?\)|f\(0(:tau)?, 1(:tau)?\) ?f\(0(:tau)?, 0(:tau)?\)|f\(0(:tau)?, 0(:tau)?\) ?f\(0(:tau)?, 1(:tau)?\))\|f\([01](:tau)?, [01](:tau)?\) ?f\([01](:tau)?, [01](:tau)?\) = 0\n
+	right no quantifier stays
+	> n all x ex y f(x,y) = 0
+
+quantifiers_over_the_arguments_of_a_bare_name_say_the_same
+	right T
+	> n (all x ex y f(x,y) = 0) <-> ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
+
+quantifiers_over_the_arguments_of_a_bare_name_in_the_other_order
+	right T
+	> n (ex y all x f(x,y) = 0) <-> (((f(0,0) | f(1,0)) & (f(0,1) | f(1,1))) = 0)
+
+qelim_of_quantifiers_over_the_arguments_of_a_bare_name
+	right ends
+	right text %1: [^\n]*f\(
+	right no %1: [^\n]*(ex |all )
+	> qelim all x ex y f(x,y) = 0
+
+qelim_of_quantifiers_over_a_bare_name_says_the_same
+	right T
+	> qelim all x ex y f(x,y) = 0
+	> n (%1) <-> ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
+
+mnf_of_quantifiers_over_a_bare_name_says_the_same
+	right T
+	> mnf all x ex y f(x,y) = 0
+	> n (%1) <-> ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
+
+onf_of_quantifiers_over_a_bare_name_says_the_same
+	right T
+	> onf z z:tau = 0 && (all x ex y f(x,y) = 0)
+	> n (%1) <-> z:tau = 0 && ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
+
+# The same with the type written, as it is without.
+quantifiers_over_the_arguments_of_a_typed_name
+	right T
+	> n (all x:sbf ex y:sbf f:bf<sbf>[2->1](x,y) = 0) <-> ((f:bf<sbf>[2->1](0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
+
+# Three bare names, and arguments that hold two quantified elements.
+three_bare_names_in_one_question
+	right ends
+	right text %1: [^\n]*f\(
+	right no %1: [^\n]*(ex |all )
+	right no quantifier stays
+	> n (all x ex y f(x,y) = 0 || (g(x,y) = 0 && h(x,y) != 0)) && !(all y0 all y1 ex x f(x,y1 x ^ y0' x) = 0 && (g(x,y1 x ^ y0' x) != 0 && h(x,y1 x ^ y0' x) = 0))
+
+# ---- the values of bare names over sbf: the answers of so_indep_calls, without the types ----
+
+bare_name_value_at_some_element
+	right T
+	> n (ex b:sbf g(b) = a) <-> (((a & g(0)' & g(1)') | (a' & g(0) & g(1))) = 0)
+
+bare_name_value_at_some_element_wrongly
+	right no %1: [TF]\n
+	right text %1: [^\n]*g\(
+	> n (ex b:sbf g(b) = a) <-> (((a & g(0)') | (a' & g(0))) = 0)
+
+bare_name_that_is_0_everywhere
+	right T
+	> n (all b:sbf g(b) = 0) <-> ((g(0) | g(1)) = 0)
+
+bare_name_that_is_not_0_somewhere
+	right T
+	> n (ex b:sbf g(b) != 0) <-> ((g(0) | g(1)) != 0)
+
+bare_name_beside_an_element_that_is_not_0
+	right T
+	> n (ex b:sbf (g(b, c) = 0 && b != 0)) <-> ((g(0, c) & g(1, c)) = 0 && g(1, c)' != 0)
+
+bare_name_under_two_kinds_of_quantifier
+	right T
+	> n (all b:sbf ex d:sbf g(b, d) = a) <-> ((((g(0, 0) ^ a) & (g(0, 1) ^ a)) | ((g(1, 0) ^ a) & (g(1, 1) ^ a))) = 0)
+
+bare_name_at_a_union
+	right T
+	> n (ex b:sbf g(b | c) = a) <-> (((a & g(c)' & g(1)') | (a' & g(c) & g(1))) = 0)
+
+bare_name_beside_another_one
+	right T
+	> n (ex b:sbf (g(b) = a && h(b) = 0)) <-> ((((g(0) ^ a) | h(0)) & ((g(1) ^ a) | h(1))) = 0)
+
+bare_name_at_its_own_value
+	right T
+	> n (ex b:sbf g(g(b)) = a) <-> (((a & g(g(0))' & g(g(1))') | (a' & g(g(0)) & g(g(1)))) = 0)
+
+join_of_a_bare_name
+	right T
+	> n ((fex b:sbf g(b)) = a) <-> ((g(0) | g(1)) = a)
+
+meet_of_a_bare_name
+	right T
+	> n ((fall b:sbf g(b)) = a) <-> ((g(0) & g(1)) = a)
+
+# ---- a definition given afterwards ----
+
+# x & y' = 0 holds with y = 1.
+bare_name_defined_afterwards_as_a_function
+	right T
+	> n all x ex y f(x,y) = 0
+	> f(x:tau, y:tau):tau := x & y'
+	> valid %1
+
+# x = 0 fails at x = 1, whatever y is.
+bare_name_defined_afterwards_as_its_first_argument
+	right F
+	> n all x ex y f(x,y) = 0
+	> f(x:tau, y:tau):tau := x
+	> valid %1
+
+# By its values at 0 and 1 q(b) is b, and the entry is F. The image of a letter under
+# hemi(1 -> 1) is 0 or 1, and the question is T. So the entry does not speak of this q.
+bare_name_defined_afterwards_as_an_operator
+	right refused
+	right text [^a-z]q[^a-z]
+	> normalize all b:sbf (q(b) = 0 || q(b) = 1)
+	> q(x:sbf):sbf := hemi(1 -> 1)(x)
+	> valid %1
+
+# With the definition first there is nothing to take from the calls.
+operator_defined_before_its_call
+	right T
+	> q(x:sbf):sbf := hemi(1 -> 1)(x)
+	> valid all b:sbf (q(b) = 0 || q(b) = 1)
+
+# ---- where the values at 0 and 1 do not decide ----
+
+bare_name_at_two_types
+	right refused
+	right text [^a-z]f[^a-z]
+	> n (ex x:sbf f(x) = 0) && (ex y:bv[4] f(y) = 0)
+
+# f(y) = y + {3} is 0 at {13}, and its values at 0 and 1, {3} and {2}, share a bit.
+quantifier_over_the_argument_of_a_bare_name_over_bit_vectors
+	right refused
+	right text f:bf<bv\[4\]>\[1->1\]
+	right no quantifier stays
+	> n ex y:bv[4] f(y) = 0
+
+qelim_over_the_argument_of_a_bare_name_over_bit_vectors
+	right refused
+	right text f:bf<bv\[4\]>\[1->1\]
+	> qelim ex y:bv[4] f(y) = 0
+
+quantifier_over_the_argument_of_a_typed_name_over_bit_vectors
+	right T
+	> n (ex y:bv[4] f:bf<bv[4]>[1->1](y) = 0) <-> ((f:bf<bv[4]>[1->1](0) & f:bf<bv[4]>[1->1](1)) = 0)
+
+# A predicate is not given by its truth at 0 and 1, whatever the type of its argument is.
+quantifier_over_the_argument_of_a_bare_predicate
+	right refused
+	right text no definition applies to it
+	right no quantifier stays
+	> n ex b:sbf p(b)
+
+# Where an equation gives the element, no value of p at 0 or 1 is needed.
+bare_predicate_at_an_element_that_an_equation_gives
+	right text %1: [^\n]*p\(a
+	right no %1: [^\n]*(ex |all )
+	> n ex b:sbf (p(b) && b = a:sbf)

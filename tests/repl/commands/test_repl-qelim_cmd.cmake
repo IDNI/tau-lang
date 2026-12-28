@@ -69,8 +69,7 @@ add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
 # A quantified element in an argument of a free function: the call is read by its
 # values at 0 and 1. The family of these questions is in
 # test_repl-second_order_independent_calls.cmake; here is what stands around it.
-# A name with neither a definition nor a type is one letter, and its quantifier waits
-# for the definition: here g(b) is every part of {p}.
+# A definition given later says what the values are: g(0) = 0 and g(1) = {p}.
 add_repl_test(qelim_cmd-call_defined_later
 	"n ex b:sbf g(b):sbf = a. g(x:sbf):sbf := x & {p}:sbf. n (%1) <-> ((a & {p'}:sbf) = 0)"
 	"%2: T[\r\n]" NO_TRACE)
@@ -96,18 +95,17 @@ add_repl_test(qelim_cmd-call_in_a_term_beside_the_variable
 # a letter it does not and is 0, so that its values at 0 and 1 would give 1
 add_repl_test(qelim_cmd-call_in_a_term_of_a_recurrence
 	"g[0](x:sbf):sbf := 0. g[n](x:sbf):sbf := g[n-1](x)' | x'. n fex b:sbf g(b)" "%1: 0(:sbf)?[\r\n]" NO_TRACE)
-# What stays: the call of a name with neither a definition nor a type, and a table of
-# 2^7 values is not written.
-add_repl_test(qelim_cmd-call_without_a_type_stays
-	"n ex b:sbf g(b):sbf = a"
-	"a quantifier stays, since the call in its scope has no definition.*%1: ex b1:sbf g\\(b1\\) = a[\r\n]")
-add_repl_test(qelim_cmd-call_of_a_predicate_stays
-	"n ex b:sbf p(b)" "%1: ex b1:sbf p\\(b1\\)[\r\n]")
-add_repl_test(qelim_cmd-call_with_a_fallback_stays
-	"n ex b:sbf (g(b):sbf fallback 0) = a" "%1: ex b1:sbf \\(g\\(b1\\) fallback 0\\) = a[\r\n]")
-add_repl_test(qelim_cmd-call_over_bitvectors_stays
-	"n ex b:bv[4] g(b):bv[4] = a" "%1: ex b1:bv\\[4\\] [^\r\n]*g\\(b1\\)"
+add_repl_test(qelim_cmd-call_without_a_type
+	"n ex b:sbf g(b):sbf = a" "%1: [^\r\n]*g\\([01]" FAIL_REGEX "%1: [^\r\n]*ex b|a quantifier stays|Error")
+# What the values at 0 and 1 do not decide is refused, with what to write.
+add_repl_test(qelim_cmd-call_of_a_predicate
+	"n ex b:sbf p(b)" "no definition applies to it" FAIL_REGEX "%1:")
+add_repl_test(qelim_cmd-call_with_a_fallback
+	"n ex b:sbf (g(b):sbf fallback 0) = a" "no definition applies to it" FAIL_REGEX "%1:")
+add_repl_test(qelim_cmd-call_over_bitvectors
+	"n ex b:bv[4] g(b):bv[4] = a" "g:bf<bv\\[4\\]>\\[1->1\\]" FAIL_REGEX "%1:"
 	REQUIRES bv)
+# A table of 2^7 values is not written.
 add_repl_test(qelim_cmd-call_with_seven_elements_stays
 	"n ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g:bf<sbf>[7->1](b1, b2, b3, b4, b5, b6, b7) = a"
 	"%1: ex b[^\r\n]*g:bf<sbf>\\[7->1\\]\\((b[1-7], )+b[1-7]\\) = a[\r\n]")
