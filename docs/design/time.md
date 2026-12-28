@@ -213,7 +213,8 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   it can find a fixed point where `sat` finds none.
   A definition without an index that a body calls with a value of another step is
   expanded in the body first (`with_definitions_in_bodies_expanded`), over infinite
-  traces too. Over finite ones a recurrence
+  traces too. A rule that gives one to a call with an index is refused there
+  (`call_given_an_earlier_step`). Over finite ones a recurrence
   called with one, or with a function that reads one, is refused: the comparisons its
   argument stands in are seen only once the rounds are done. To calculate it, a round
   would carry for each argument whether the step it reads exists.

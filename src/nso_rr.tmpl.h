@@ -1999,6 +1999,20 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 	return r.with_value(transform_ref_args_to_captures<node>(out));
 }
 
+// The first call in the rules @p rules that is given a read of an earlier step, or
+// nullptr. The comparison that lacks this sample is in the rules of the call, where only
+// the parameter shows. A call in a comparison reads the sample there.
+template <NodeType node>
+static tref call_given_an_earlier_step(const rewriter::rules& rules) {
+	using tau = tree<node>;
+	for (const auto& [_, body] : rules)
+		for (tref n : tau::get(body->get()).select_top([](tref x) {
+			return is_read_comparison<node>(x) || is<node, tau::ref>(x); }))
+				if (tau::get(n).is(tau::ref) && !second_order::is_application<node>(n)
+					&& get_deepest_lookback<node>(n) > 0) return n;
+	return nullptr;
+}
+
 // As calls_written_out, for a formula over infinite traces, with the value in place of
 // each call that asks for a fixed point, one that a body or a value brings in too. The
 // fixed points come first, as in the evaluation: a call beside one can have no say
@@ -2026,6 +2040,14 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 				// a read that a rule gives to a definition is in its comparisons
 				TAU_TRY(rounds, with_definitions_in_bodies_expanded<node>(
 					defs, *rules_of<node>(rounds.rec_relations)));
+				if (tref call = call_given_an_earlier_step<node>(rounds.rec_relations))
+					return r.with_error(code::unsupported_operation,
+						"a rule of a recurrence gives a value of an earlier step "
+						"(x[t-1]) to this call, and its fixed point is not computed "
+						"yet for a value that is missing at the first steps: write "
+						"the value to a stream, as in [t > 0] -> y[t] = x[t-1], and "
+						"give the call that stream", {{label::value,
+							truncate_for_message(TAU_TO_STR(call))}});
 				rounds.rec_relations = with_missing_samples<node>(
 					std::move(rounds.rec_relations), reads);
 			}
