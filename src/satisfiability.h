@@ -65,12 +65,15 @@ inline constexpr int_t continuation_schedule_min_run = 32;
  * statements that compare steps far apart, as seen without the steps between
  * them. Asked from step 0 over infinite traces.
  * @param fm A conjunction of statements.
+ * @param played With `true`, what the events ask at that step, a statement over fixed
+ * steps: a program of it is one of @p fm. Left as it is where the answer passed over an
+ * alternative.
  * @return `false` when inputs that stay constant prevent an event, `true` when
  * the outputs meet all events at one step, whatever its inputs are, nothing
  * otherwise.
  */
 template <NodeType node>
-std::optional<bool> events_at_one_step(tref fm);
+std::optional<bool> events_at_one_step(tref fm, tref* played = nullptr);
 
 /// A scope of work that may be dropped: the bitvector time budget that runs out in it
 /// and the pending reports it adds are kept from the boundary of the unit of work then.

@@ -338,7 +338,7 @@ bool constant_input_prevents(tref body) {
 
 /** @internal @copydoc events_at_one_step @endinternal */
 template <NodeType node>
-std::optional<bool> events_at_one_step(tref fm) {
+std::optional<bool> events_at_one_step(tref fm, tref* played) {
 	using tau = tree<node>;
 	if (!comparison_spans_steps<node>(fm)) return std::nullopt;
 	// Whether one step does not show that a program meets @p f: it is not plain
@@ -356,13 +356,14 @@ std::optional<bool> events_at_one_step(tref fm) {
 			return tau::get(v).child_is(tau::io_var); });
 	};
 	trefs bodies;
+	bool whole = true;
 	for (tref event : get_cnf_wff_clauses<node>(fm)) {
 		if (!tau::get(event).child_is(tau::wff_sometimes))
 			return std::nullopt;
 		const tref body = tau::trim2(event);
 		if (constant_input_prevents<node>(body)) return false;
 		trefs own = get_dnf_wff_clauses<node>(body);
-		std::erase_if(own, needs_more);
+		if (std::erase_if(own, needs_more)) whole = false;
 		if (own.empty()) return std::nullopt;
 		bodies.push_back(tau::build_wff_or(own));
 	}
@@ -379,9 +380,12 @@ std::optional<bool> events_at_one_step(tref fm) {
 		const int_t step = static_cast<int_t>(at_step);
 		auto at = fm_at_time_point<node>(all, vars, step);
 		if (!at.has_value()) return std::nullopt;
-		const auto sat = is_run_satisfiable_by_steps<node>(
-			{ constraints_at<node>(at.value(), step) });
-		if (sat.has_value() && sat.value()) return true;
+		const tref there = constraints_at<node>(at.value(), step);
+		const auto sat = is_run_satisfiable_by_steps<node>({ there });
+		if (!sat.has_value() || !sat.value()) continue;
+		// an alternative that is left out can be all that a program meets
+		if (played && whole) *played = there;
+		return true;
 	}
 	// no such step says nothing: the events can hold at different ones
 	return std::nullopt;

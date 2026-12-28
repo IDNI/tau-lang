@@ -2112,12 +2112,30 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
+// What a program of @p fm is asked: where the outputs meet its events at one step, what
+// the events ask there, else @p fm. The game of the events would carry their values over
+// all steps up to a far one.
+template <NodeType node>
+tref program_question(tref fm, int_t start_time) {
+	tref there = nullptr;
+	if (verdict_without_game(start_time) && !ltl_finite_routing())
+		events_at_one_step<node>(fm, &there);
+	return there ? there : fm;
+}
+
 template <NodeType node>
 result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
 	std::optional<game<node>>* played)
 {
 	result<fixpoint_verdict> r;
+	if (strategy) if (const tref there = program_question<node>(fm, start_time);
+		there != fm)
+	{
+		TAU_TRY(const fixpoint_verdict v, play_game<node>(there, start_time,
+			strategy, needs_machine, played, false));
+		if (v == fixpoint_verdict::realizable) return r.with_value(v);
+	}
 	const bool verdict_alone = !strategy && !needs_machine && !played
 		&& verdict_without_game(start_time);
 	auto by_game = [&] { return play_game<node>(fm, start_time,
@@ -2365,8 +2383,9 @@ bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 				|| question_without_time<node>(part, exact)))
 					return true;
 		// a failure is reported by the decision, which asks again
-		const auto g = game_of<node>(part, start_time, false, {},
-			true, program);
+		const auto g = game_of<node>(program
+			? program_question<node>(part, start_time) : part,
+			start_time, false, {}, true, program);
 		return g.has_value() && g.value().has_value();
 	});
 }
