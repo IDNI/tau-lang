@@ -399,13 +399,14 @@ An update written at step s holds from step s+1, which is its own step 0.
   are left to the longer runs: one run for all of them on the trace is one game with the
   states of them all.
 - A value that only looks back is asked from step 0 first, which is the smaller
-  question: if it has a program there, it has one after some run. That does not hold for
-  a past operator or for the clock `run`. At step 0 no step was played, and before an
-  update one was at least. `{ sometimes [run < 1] }` has a program from step 0 and
-  none as an update.
-  It holds for a past operator where the value reads no input and no clock, and each
-  stream at its own step alone: such a value says the same when the first step is played
-  twice (`first_step_can_come_twice`).
+  question: where one trace decides it (`step_zero_tells`), it has a program after some
+  run if it has one there. Two complements in one intersection are broken on two traces,
+  which can begin with different steps from step 0 and have one run before them in an
+  update. It does not hold for the clock `run`, nor for every past operator: at step 0 no
+  step was played, and before an update one was at least. `{ sometimes [run < 1] }` has a
+  program from step 0 and none as an update. It holds for a past operator where the value
+  reads no input and no clock, and each stream at its own step alone: such a value says
+  the same when the first step is played twice (`first_step_can_come_twice`).
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from
