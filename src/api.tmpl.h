@@ -3439,6 +3439,7 @@ result<division_bounds> division_readings(tref fm, tref written) {
 	};
 	std::vector<word> words;
 	size_t next = 0;
+	bool tied = true, ties = false;
 	const trefs open = tau::get(fm).select_all(is_open_division<node>);
 	std::function<ends(tref, bool)> visit = [&](tref w, bool enter) -> ends {
 		if (!has_division<node>(w)) return pair(w, w);
@@ -3473,6 +3474,8 @@ result<division_bounds> division_readings(tref fm, tref written) {
 					if (tau::subtree_equals(b, u.term)) return u.value;
 					if (!(op.value == tau::get(u.term)[0].value) || steps(b) != steps(u.term)
 						|| type(x) != type(u.x) || type(d) != type(u.d)) continue;
+					ties = true;
+					if (!tied) continue;
 					tref tie = logic::disj(logic::neg(logic::conj(tau::build_bf_eq(x, u.x),
 						tau::build_bf_eq(d, u.d))), tau::build_bf_eq(q, u.q));
 					allowed = allowed ? logic::conj(allowed, tie) : tie;
@@ -3511,20 +3514,30 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		}
 		return p;
 	};
-	auto p = visit(fm, true);
-	auto finish = [](tref f) {
-		return canonize_quantifier_ids<node>(unmark_division<node>(f));
+	auto readings = [&]() -> result<std::pair<tref, tref>> {
+		result<std::pair<tref, tref>> r;
+		auto finish = [](tref f) {
+			return canonize_quantifier_ids<node>(unmark_division<node>(f));
+		};
+		const auto p = visit(fm, true);
+		tref low = finish(p.least.fm), high = finish(p.greatest.fm);
+		// New comparisons on signed operands need the same lowering as
+		// the original comparison. Finite traces lower them with their reads.
+		if (!ltl_finite_routing() || reads_as_written) {
+			const bool shared = low == high;
+			TAU_TRY(low, pack_lower_readings<node>(low));
+			if (shared) high = low;
+			else { TAU_TRY(high, pack_lower_readings<node>(high)); }
+		}
+		return r.with_value({ low, high });
 	};
-	division_bounds out{ finish(p.least.fm), finish(p.greatest.fm), {} };
-	// New comparisons on signed operands need the same lowering as
-	// the original comparison. Finite traces lower them with their reads.
-	if (!ltl_finite_routing() || reads_as_written) {
-		const bool shared = out.low == out.high;
-		TAU_TRY(out.low, pack_lower_readings<node>(out.low));
-		if (shared) out.high = out.low;
-		else { TAU_TRY(out.high, pack_lower_readings<node>(out.high)); }
-	}
+	division_bounds out;
+	TAU_TRY(std::tie(out.low, out.high), readings());
 	if (out.low == out.high) return r.with_value(std::move(out));
+	if (ties) {
+		tied = false;
+		TAU_TRY(std::tie(out.free_low, out.free_high), readings());
+	}
 	// What is left is named as the user wrote it: a tree as it is read has the names of its
 	// bound variables and the types that the typing gave.
 	auto divisions = [](tref f) {
@@ -3634,15 +3647,15 @@ bool keep_division(tref& fm, result<tref>& r) {
 	auto readings = division_readings<node>(fm);
 	if (readings.has_value()) {
 		const auto& p = readings.value();
-		auto agree = [&] {
-			if (p.low == p.high) return true;
+		auto agree = [&](tref low, tref high) {
+			if (low == high) return true;
 			auto same = has_temporal_operator<node>(fm)
-				? read_orders_agree<node>(p.low, p.high)
+				? read_orders_agree<node>(low, high)
 				: is_non_temp_nso_unsat<node>(
-					reget_canonized<node>(logic::conj(p.high, logic::neg(p.low))));
+					reget_canonized<node>(logic::conj(high, logic::neg(low))));
 			return same.has_value() && same.value();
 		};
-		if (agree()) {
+		if ((p.free_low && agree(p.free_low, p.free_high)) || agree(p.low, p.high)) {
 			fm = unmark_division<node>(fm);
 			return false;
 		}

@@ -200,6 +200,16 @@ at the same step agree for each operation. The decision asks first for
 every possible value, then if needed for some value. Different answers
 require the user to specify the zero case.
 
+That equal operands agree takes a tie for each two divisions, and with a tie
+each divisor in `x / (x / (x / ...))` is asked beside all others: 31 divisions
+took 8 s. Few answers hang on it. So the question without ties is asked first.
+What holds for every choice of the numbers holds where equal divisions share
+theirs, and what holds for none fails there too. Only what is still open is asked
+with the ties, and so is a question that shows a strategy, since that has to be
+the strategy of the question itself. One number for each dividend, tied where
+dividends are equal, was tried by hand: it is as fast for one dividend, and
+saves a quarter where each division has its own.
+
 Both readings are asked in two places. A formula is asked where it is decided, a
 command before any of its routes, since a normal form keeps no mark. A value of
 type tau is asked where the value is decided (`settled_divisions`): it is one

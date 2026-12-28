@@ -230,9 +230,12 @@ tref without_covered_divisions(tref fm) {
 	return rewriter::replace<node>(fm, whole);
 }
 
+// What a formula says for every quotient by 0, and for some. The free ones let equal
+// divisions differ, and are nullptr where no two can be equal.
 struct division_bounds {
 	tref low, high;
 	std::string why;
+	tref free_low = nullptr, free_high = nullptr;
 };
 
 template <NodeType node>
@@ -242,6 +245,17 @@ template <NodeType node>
 result<bool> decide_divisions(tref fm, auto&& ask, tref written = nullptr) {
 	result<bool> r;
 	TAU_TRY(auto p, division_readings<node>(fm, written));
+	// What holds for all numbers holds for those that are equal for equal divisions, and
+	// what fails for each choice fails for them. Few answers hang on this equality, and it
+	// takes a tie for each pair of divisions: `x / (x / (x / ...))` is asked without them
+	// first. A strategy has to be the one of the question itself.
+	if (p.free_low && !ltlsynt_outputs_asked()) {
+		const inner_question_scope quiet;
+		auto low = ask(p.free_low);
+		if (low.has_value() && low.value()) return low;
+		auto high = ask(p.free_high);
+		if (high.has_value() && !high.value()) return high;
+	}
 	auto low = ask(p.low);
 	if (p.low == p.high || !low.has_value() || low.value()) return low;
 	auto high = ask(p.high);
