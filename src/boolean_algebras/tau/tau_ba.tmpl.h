@@ -1511,10 +1511,14 @@ struct after_any_run {
 		return at_first_step(has_temporal<node>(fm) ? fm : tau::build_wff_always(fm));
 	}
 
-	// What the streams say that it adds.
-	tref rules() const {
+	// What the streams say that it adds. A program could choose the run by the first input it
+	// sees. That gives nothing where all its traces have to meet the update. But two
+	// complements in one intersection are broken on two inputs, and each could take a run of
+	// its own: with @p one_run what was played before is one for every input.
+	tref rules(bool one_run) const {
 		use_hooks_guard<node> hooks_off(false);
-		trefs always, once = ends;
+		trefs always, once = ends, alike;
+		if (one_run) for (tref x : said_before) alike.push_back(on_every_input(x));
 		for (const auto& [_, s] : streams) {
 			const tref x = is_replaced(s) ? named(s.read, "input_") : s.read;
 			if (is_replaced(s))
@@ -1523,9 +1527,14 @@ struct after_any_run {
 			if (s.in_run) for (int_t j = 0; j < s.back; ++j)
 				once.push_back(from(j, equal(ago(named(s.read, "run_"), j),
 					at_step(x, back - 1 - j))));
+			if (one_run) for (int_t j = 1; j <= s.back; ++j)
+				alike.push_back(on_every_input(
+					tau::get(tau::bf, at_step(x, back - j))));
 		}
 		for (size_t i = 0; i < digits; ++i) {
 			always.push_back(from(back, counts("clock_", i)));
+			if (one_run) alike.push_back(on_every_input(
+				value_at("clock_" + std::to_string(i), back - 1)));
 			if (ends.empty()) continue;
 			const std::string digit = std::to_string(i);
 			always.push_back(from(1, counts("steps_", i)));
@@ -1540,9 +1549,9 @@ struct after_any_run {
 			once.push_back(bit("ended"));
 			once.push_back(tau::build_wff_neg(after_end()));
 		}
-		tref all = tau::_T();
-		if (!always.empty())
-			all = tau::build_wff_always(tau::build_wff_and(always));
+		tref all = tau::build_wff_and(alike);
+		if (!always.empty()) all = tau::build_wff_and(all,
+			tau::build_wff_always(tau::build_wff_and(always)));
 		if (!once.empty()) all = tau::build_wff_and(all,
 			tau::build_wff_sometimes(tau::build_wff_and(once)));
 		return all;
@@ -1559,6 +1568,7 @@ private:
 	int_t back = 1;
 	size_t digits = 0; // of the counter for the clock of the run
 	trefs ends;        // what is true at the last step of the run
+	trefs said_before; // what past operators said there, whatever the update plays
 	bool end_is_read = false; // whether something in them asks which step that is
 	subtree_map<node, tref> written; // the parts of the updates on the trace
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -1587,8 +1597,18 @@ private:
 			? tau::build_out_var_at_t_minus(mark + name, ago, bit_type)
 			: tau::build_out_var_at_t(build_var_name<node>(mark + name), bit_type));
 	}
+	tref value_at(const std::string& name, int_t n) const {
+		return tau::build_out_var_at_n(mark + name, n, bit_type); }
 	tref bit_at(const std::string& name, int_t n) const {
-		return is_one(tau::build_out_var_at_n(mark + name, n, bit_type)); }
+		return is_one(value_at(name, n)); }
+
+	// The value @p x of a stream at a fixed step is that of a constant.
+	static tref on_every_input(tref x) {
+		const auto& v = tau::get(x)[0];
+		return tau::build_bf_eq(x, tau::build_bf_uconst("", "_w_ps_d_run_"
+			+ std::to_string(get_io_time_point<node>(v.get())) + "_"
+			+ get_var_name<node>(v.get()), v.get_ba_type()));
+	}
 
 	// The read @p v @p steps ago, at step @p n, or of the output @p prefix and its name.
 	static tref ago(tref v, int_t steps) {
@@ -1664,8 +1684,10 @@ private:
 		const int_t last = last_fixed_step<node>(p);
 		trefs cases;
 		for (size_t c = 0; c >> later.size() == 0; ++c) {
-			trefs here{ bit_at("said_" + std::to_string(ends.size()),
-				last < 0 ? 0 : last + back) };
+			const tref sample = value_at("said_" + std::to_string(ends.size()),
+				last < 0 ? 0 : last + back);
+			if (last < 0) said_before.push_back(sample);
+			trefs here{ is_one(sample) };
 			subtree_map<node, bool> holds;
 			for (size_t i = 0; i < later.size(); ++i) {
 				const bool yes = (c >> i) & 1;
@@ -1779,7 +1801,8 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		updates.add(main);
 		set.emplace(updates(main));
 	}
-	return (element(updates.rules()) & (one ? ~*set : *set)) == false;
+	return (element(updates.rules(decision_awaits_inputs(*set, one)))
+		& (one ? ~*set : *set)) == false;
 }
 
 // Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
