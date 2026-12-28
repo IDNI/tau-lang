@@ -722,7 +722,7 @@ TEST_SUITE("AreNsoEquivalentAndIsNsoImpl") {
 }
 
 // NF-9: reduce_paths and join_paths (dense 0/1/2 path-vector reduction, used
-// by bf_reduced_dnf/assign_and_reduce) had no direct unit test; they were
+// by bf_reduced_dnf) had no direct unit test; they were
 // only exercised indirectly through the BfReducedDNF suite. `2` denotes an
 // irrelevant/don't-care variable position.
 TEST_SUITE("ReducePathsAndJoinPaths") {
@@ -1394,7 +1394,7 @@ TEST_SUITE("BfReducedDNF") {
 
 	TEST_CASE("make_paths_disjoint=true: ac|a'b'c preserves disjoint paths") {
 		// ac | a'b'c:
-		//   assign_and_reduce produces paths [a=1,b=*,c=1] and [a=0,b=0,c=1].
+		//   the ways to 1 are [a=1,b=*,c=1] and [a=0,b=0,c=1].
 		//   reduce_paths cannot merge them because the b=* entry blocks the
 		//   2-incompatibility rule in reduce_paths.
 		//   join_paths CAN merge them via the subset rule:
@@ -1418,9 +1418,8 @@ TEST_SUITE("BfReducedDNF") {
 
 	// The odd-parity function of n variables, as its 2^(n-1) minterms.
 	// No two minterms differ in one literal and none subsumes another, so
-	// the reduction keeps every path: the paths of the coefficient 1 are
-	// merged one by one at the 2^n leaves of assign_and_reduce, and the
-	// result has exactly 2^(n-1) terms.
+	// the reduction keeps every path, and the result has exactly 2^(n-1)
+	// terms.
 	static std::string odd_parity_minterms(size_t n) {
 		std::string s;
 		for (size_t m = 0; m < (size_t{1} << n); ++m) {
@@ -1443,10 +1442,9 @@ TEST_SUITE("BfReducedDNF") {
 			is<node_t, tau::bf_or>).size() + 1;
 	}
 
-	// The cost is dominated by the work at each leaf (normalize_ba, to_dnf
-	// and reduce), not by merging the paths, so no timing tells the hashed
-	// merge from the scan at this size; the timeout only bounds the whole
-	// enumeration generously, and the term counts pin the result.
+	// No timing tells the hashed merge from the scan at this size; the timeout
+	// only bounds the whole enumeration generously, and the term counts pin the
+	// result.
 	TEST_CASE("many paths of one coefficient are all kept"
 		* doctest::timeout(120))
 	{
@@ -1454,6 +1452,113 @@ TEST_SUITE("BfReducedDNF") {
 	}
 	TEST_CASE("few paths of one coefficient are all kept") {
 		CHECK( reduced_terms(odd_parity_minterms(3)) == 4 );
+	}
+	TEST_CASE("a parity written with ^ has the same terms") {
+		CHECK( reduced_terms("a^b^c = 0.") == 4 );
+		CHECK( reduced_terms("a^b^c^d^e^f^g^h^i^j^k^l = 0.") == 2048 );
+	}
+
+	// Two parities of the same variables, joined from the left and from the right,
+	// differ nowhere. There are 2^22 ways to see it and few cofactors.
+	TEST_CASE("a term over 22 variables that is 0 is reduced by its cofactors"
+		* doctest::timeout(60))
+	{
+		tref left = nullptr, right = nullptr;
+		const std::string names = "abcdefghjklmnpqrsvwxyz";
+		for (size_t k = 0; k < names.size(); ++k) {
+			tref x = parse_bf_or_fail(names.substr(k, 1) + ":sbf"),
+				y = parse_bf_or_fail(names.substr(names.size() - 1 - k, 1)
+					+ ":sbf");
+			left = left ? tau::build_bf_xor(left, x) : x;
+			right = right ? tau::build_bf_xor(y, right) : y;
+		}
+		auto reduced = bf_reduced_dnf<node_t>(tau::build_bf_xor(left, right));
+		REQUIRE( reduced.has_value() );
+		CHECK( tau::get(reduced.value()).equals_0() );
+	}
+
+	// The reduced form with every way to a coefficient walked for itself, 1
+	// before 0 at each variable.
+	static tref reduced_way_by_way(tref fm) {
+		trefs vars = tau::get(fm).select_top(is_child<node_t, tau::variable>);
+		std::ranges::sort(vars, lex_var_comp<node_t>);
+		subtree_map<node_t, resolving_paths> ways;
+		tref whole = nullptr;
+		std::vector<int_t> way(vars.size(), 2);
+		auto walk = [&](auto& self, tref f, size_t p) -> void {
+			while (p < vars.size() && !tau::get(f).find_top([&](tref n) {
+				return tau::subtree_equals(n, vars[p]); })) ++p;
+			if (p == vars.size()) {
+				// no variable is left, so this is the coefficient alone
+				auto c = bf_reduced_dnf<node_t>(f);
+				REQUIRE( c.has_value() );
+				if (std::ranges::all_of(way, [](int_t v) { return v == 2; }))
+					whole = c.value();
+				else if (!tau::get(c.value()).equals_0()
+					&& ways[c.value()].add(way)
+						== resolving_paths::added::constant) whole = c.value();
+				return;
+			}
+			const size_t type = find_ba_type<node_t>(vars[p]);
+			tref one = rewriter::replace<node_t>(f, vars[p], tau::_1(type));
+			tref zero = rewriter::replace<node_t>(f, vars[p], tau::_0(type));
+			const bool same = tau::subtree_equals(one, zero);
+			way[p] = same ? 2 : 1;
+			self(self, one, p + 1);
+			if (!same) way[p] = -1, self(self, zero, p + 1);
+			way[p] = 2;
+		};
+		walk(walk, fm, 0);
+		if (whole) return whole;
+		if (ways.empty()) return tau::_0(find_ba_type<node_t>(fm));
+		tref out = nullptr;
+		for (auto& [coefficient, resolved] : ways) {
+			auto paths = resolved.take();
+			join_paths(paths);
+			for (const auto& path : paths) {
+				tref part = nullptr;
+				for (size_t k = 0; k < vars.size(); ++k) {
+					if (path[k] == 2) continue;
+					tref literal = path[k] == 1 ? vars[k]
+						: tau::build_bf_neg(vars[k]);
+					part = part ? tau::build_bf_and(part, literal) : literal;
+				}
+				if (!tau::get(coefficient).equals_1())
+					part = tau::build_bf_and(coefficient, part);
+				out = out ? tau::build_bf_or(out, part) : part;
+			}
+		}
+		return out;
+	}
+
+	TEST_CASE("ways that share their cofactors give the form of each way walked "
+		"for itself")
+	{
+		trefs leaves;
+		for (const char* leaf : { "a:sbf", "b:sbf", "c:sbf", "d:sbf", "e:sbf",
+			"{x}:sbf", "{y}:sbf" }) leaves.push_back(parse_bf_or_fail(leaf));
+		std::mt19937 rng(1229);
+		size_t several = 0;
+		for (size_t trial = 0; trial < 400; ++trial) {
+			auto term = [&](auto& self, size_t size) -> tref {
+				tref t = nullptr;
+				if (size == 1) t = leaves[rng() % leaves.size()];
+				else {
+					const size_t first = 1 + rng() % (size - 1);
+					tref x = self(self, first), y = self(self, size - first);
+					t = rng() % 2 ? tau::build_bf_and(x, y)
+						: tau::build_bf_or(x, y);
+				}
+				return rng() % 3 ? t : tau::build_bf_neg(t);
+			};
+			tref fm = term(term, 2 + rng() % 12);
+			auto reduced = bf_reduced_dnf<node_t>(fm);
+			REQUIRE( reduced.has_value() );
+			CAPTURE( tau::get(fm).to_str() );
+			CHECK( tau::subtree_equals(reduced.value(), reduced_way_by_way(fm)) );
+			if (tau::get(reduced.value()).find_top(is<node_t, tau::bf_or>)) ++several;
+		}
+		CHECK( several > 0 );
 	}
 }
 
