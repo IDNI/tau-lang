@@ -9227,31 +9227,47 @@ result<typename interpreter<node>::update_plan>
 			[&](const auto& g) { return prior_of(g, fm); });
 		return play();
 	};
-	// Whether a candidate keeping running goals is won as the loop below
-	// decides the candidate it plays: its data game is won, from the values
-	// already played when the run has every value it reads. So a goal the
-	// played values rule out is given up here, and one they keep is kept, not
-	// decided in the candidate assembled from the goals kept.
-	// False also when the game does not decide it, or the candidate is
-	// not one it decides directly (one that reads a fixed step the run has
-	// no value of, or one that brings an uninterpreted constant). A goal it
-	// keeps is then given up, as the candidate without the running goals
-	// gives them all up.
-	auto goal_game_won = [&](tref fm) {
-		tref rebased = pwr_moved_in_time<node>(played(fm), -time_point);
-		if (!rebased) return false;
-		if (ltl_past_over_future_rewrite)
-			rebased = rewrite_past_over_future<node>(rebased, true);
-		if (!constants_of<node>(rebased).empty()) return false;
-		std::shared_ptr<data_game_strategy<node>> won;
+	// Only a candidate we may install tries to eliminate an unread input.
+	// A goal probe gives up if it cannot play the formula directly.
+	auto on_game_clock = [&](tref& fm, tref* unread = nullptr) {
+		tref moved = pwr_moved_in_time<node>(fm, -time_point, unread);
+		if (!moved && unread) {
+			tref known = for_every_unread_input<node>(fm,
+				time_point, oldest_kept_step());
+			if (known != fm) {
+				fm = known;
+				moved = pwr_moved_in_time<node>(fm, -time_point, unread);
+			}
+		}
+		// The past operators have already read the run. Identities at the
+		// start hold again here, even where a lookback reads a played value.
+		return moved && ltl_past_over_future_rewrite
+			? rewrite_past_over_future<node>(moved, true) : moved;
+	};
+	struct candidate_game {
+		std::shared_ptr<data_game_strategy<node>> strategy;
 		bool unrealizable = false;
-		const auto game = from_here(rebased, [&] {
-			return ltl_to_safety_formula_full<node>(rebased, &won, true,
-				&unrealizable); });
-		if (!game.has_value() || !won || unrealizable) return false;
-		if (time_point == 0) return true;
-		const auto started = start_game(*won, rebased);
-		return !started || (started->has_value() && started->value());
+		std::optional<result<bool>> start;
+	};
+	// A probe must win from the same values as the candidate we install.
+	// The solver reads them while choosing moves, then the player starts
+	// with them. A missing window leaves the game's own start in place.
+	auto solve_game = [&](tref fm, candidate_game& game) {
+		auto full = from_here(fm, [&] {
+			return ltl_to_safety_formula_full<node>(fm, &game.strategy,
+				true, &game.unrealizable); });
+		if (time_point > 0 && full.has_value() && game.strategy)
+			game.start = start_game(*game.strategy, fm);
+		return full;
+	};
+	auto goal_game_won = [&](tref fm) {
+		fm = played(fm);
+		tref rebased = on_game_clock(fm);
+		if (!rebased || !constants_of<node>(rebased).empty()) return false;
+		candidate_game game;
+		auto full = solve_game(rebased, game);
+		return full.has_value() && game.strategy && !game.unrealizable
+			&& (!game.start || (game.start->has_value() && game.start->value()));
 	};
 	// The update with its rules as they are written, on the clock of the run: its normal
 	// form says `o1 = 0 && o2 = 0` where they say `o1 = 0 && o2 = o1`.
@@ -9623,16 +9639,7 @@ result<typename interpreter<node>::update_plan>
 		// The game counts from this step. Both fixed reads and time
 		// constraints move back, e.g. [t > 3] becomes [t > 1] at step 2.
 		tref rebase_unread = nullptr;
-		tref rebased = pwr_moved_in_time<node>(alt, -time_point, &rebase_unread);
-		if (!rebased) {
-			// an input no step read as nothing depended on it
-			if (tref known = for_every_unread_input<node>(alt,
-				(int_t)time_point, oldest_kept_step()); known != alt)
-			{
-				alt = known;
-				rebased = pwr_moved_in_time<node>(alt, -time_point, &rebase_unread);
-			}
-		}
+		tref rebased = on_game_clock(alt, &rebase_unread);
 		if (!rebased) {
 			// a step the run no longer keeps (revision_history_steps)
 			// is named, as read_history names it
@@ -9656,14 +9663,6 @@ result<typename interpreter<node>::update_plan>
 			if (passed_over(why)) continue;
 			return fail_candidate(why);
 		}
-		// The game plays the formula its decision decided: from this
-		// step, as a specification from step 0, with the past operators
-		// over future operands an identity removes rewritten away. A
-		// lookback reads the values the run played before this step, and
-		// no past operator reads a step before it, so the identities that
-		// hold at step 0 hold here whatever the clause looks back to.
-		if (ltl_past_over_future_rewrite)
-			rebased = rewrite_past_over_future<node>(rebased, true);
 		// A constant the candidate brings is one value for the rest of
 		// the run, chosen once, now, as make_interpreter chooses those of
 		// a run: from the values the game of the candidate, played from
@@ -9751,11 +9750,9 @@ result<typename interpreter<node>::update_plan>
 			all.insert(all.end(), brought.begin(), brought.end());
 			return all;
 		};
-		std::shared_ptr<data_game_strategy<node>> next;
-		bool unrealizable = false;
-		auto full = from_here(rebased, [&] {
-			return ltl_to_safety_formula_full<node>(rebased, &next, true,
-				&unrealizable); });
+		candidate_game game;
+		auto full = solve_game(rebased, game);
+		auto& next = game.strategy;
 		const char* const reason = "the data game found no strategy and "
 			"did not refute the revision";
 		if (!full.has_value() || !next) {
@@ -9766,7 +9763,7 @@ result<typename interpreter<node>::update_plan>
 			failures.emplace_back(alt, std::move(full).report());
 			// The values brought are among those this game is won for:
 			// a loss with them is no refutation.
-			if (!unrealizable || !brought.empty()) {
+			if (!game.unrealizable || !brought.empty()) {
 				const std::string why = too_large.empty()
 					? std::string(reason) : too_large;
 				if (passed_over(why.c_str())) continue;
@@ -9784,14 +9781,8 @@ result<typename interpreter<node>::update_plan>
 				"the run has no value of; it asks nothing at that step",
 				{{label::value, truncate_for_message(hidden_free_text<node>(
 					build_wff_and<node>(it->second)))}});
-		// The revised specification holds from the revision step on, and
-		// the game starts from the values already played: a candidate
-		// whose game is lost from them is refuted, never played from
-		// values of its own instead. Only when the run has no value of a
-		// step the game reads (one older than the steps it keeps) does the
-		// revised specification restart.
 		if (time_point > 0) {
-			auto start = start_game(*next, rebased);
+			auto& start = game.start;
 			if (!start)
 				r.info("the revised specification reads a step the run "
 					"has no value of; it restarts, its game starting from "
