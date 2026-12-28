@@ -59,7 +59,13 @@ decides the negation of its formula: the pass starts that one, with the
 negation moved into its statements, and negates the result back.
 
 **Check the truth on each trace before giving a verdict.** Every open
-comparison has a known polarity. With W the weakest reading and S the
+comparison has a known polarity. An operand of `<->` or `^^`, or the condition
+of `? :`, is read once in each polarity: `a <-> b` is `(a && b) || (!a && !b)`,
+and `c ? a : b` is `(c && a) || (!c && b) || (a && b)`, whose last part says that
+the choice of c does not matter where a and b both hold (`zero_both_ways`). Where a
+temporal operator reads one comparison at several steps in both polarities, the
+two readings can lie further apart than the choices do. Then a formula can be
+refused that no choice changes, and no verdict is wrong. With W the weakest reading and S the
 strongest, every choice lies between them, and the choices agree on every
 trace exactly when `S || !W` is valid. That is checked whether the
 specification is realizable or not.

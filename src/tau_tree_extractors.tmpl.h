@@ -5754,9 +5754,10 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //     Under `||`, write out the early instances of `F B` through K-1 and
 //     expand U, R or W with zero_unroll.
 // - In a formula that only decisions and runs
-//   take, a comparison that still reads before step 0 at a fixed step,
-//   where its polarity is known, becomes a mark (zero_open_mark) instead
-//   of a refusal. The command uses a bound only after open_read_bounds
+//   take, a comparison that still reads before step 0 at a fixed step
+//   becomes a mark of its polarity (zero_open_mark) instead of a refusal,
+//   under `<->`, `^^` and in the condition of `? :` one of each polarity
+//   (zero_both_ways). The command uses a bound only after open_read_bounds
 //   has checked that the two bounds agree on every trace.
 // - A formula with no temporal operator is an invariant B, started as the body
 //   of `G B` is.
@@ -5861,16 +5862,41 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 		m.empty() ? w : rewriter::replace<node>(w, m), nullptr };
 }
 
+// The connective @p nt, `<->`, `^^` or `? :`, which neither grows nor falls with some
+// operand, written so that every open comparison in it has a polarity: of(i, true) is
+// the operand i read where the whole grows with it, of(i, false) where it falls. The
+// weakest reading is then what some choice of the open comparisons gives, and the
+// strongest what every choice gives. For `c ? a : b` that takes `a && b` too: where
+// both hold, the choice of c does not matter.
+template <NodeType node, typename operand_t>
+zero_value zero_both_ways(size_t nt, const operand_t& of) {
+	using tau = tree<node>;
+	const zero_value x = of(0, true), y = of(1, true),
+		not_x = zero_not<node>(of(0, false));
+	if (nt == tau::wff_conditional) {
+		const zero_value z = of(2, true);
+		return zero_or<node>(zero_and<node>(y, z), zero_or<node>(
+			zero_and<node>(x, y), zero_and<node>(not_x, z)));
+	}
+	const zero_value not_y = zero_not<node>(of(1, false));
+	const bool same = nt == tau::wff_equiv;
+	return zero_or<node>(zero_and<node>(x, same ? y : not_y),
+		zero_and<node>(not_x, same ? not_y : y));
+}
+
+// The operands zero_both_ways has read at one step, each with its polarity, so that
+// each level of a chain of `<->` is read once.
+using zero_operands = std::map<std::pair<tref, bool>, zero_value>;
 
 // The formula @p w, free of temporal operators, at the fixed step @p u, with
 // its time constraints evaluated and T and F folded away. With @p mark a
-// comparison that stays open becomes a mark (zero_atom) where its polarity
-// is known, @p positive for @p w itself: through `!`, `&&`, `||`, `->`,
-// `<-`, the branches of `?:` and a quantifier. Under `<->`, `^` and the
-// condition of `?:` it stays open. @p missing as in zero_atom.
+// comparison that stays open becomes a mark (zero_atom), read with the polarity
+// @p positive for @p w itself. Under `<->`, `^^` and in the condition of `? :` it
+// has both (zero_both_ways). @p missing as in zero_atom.
 template <NodeType node>
 zero_value zero_at(tref w, int_t u, bool mark = false,
-	bool positive = true, const step_missing* missing = nullptr)
+	bool positive = true, const step_missing* missing = nullptr,
+	zero_operands* seen = nullptr)
 {
 	using tau = tree<node>;
 	using zv = zero_value;
@@ -5882,13 +5908,23 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 	// the operand i read with the polarity of w, negated with `flip`
 	auto at = [&](size_t i, bool flip = false) {
 		return zero_at<node>(ot.child(i), u, mark, positive != flip,
-			missing); };
+			missing, seen); };
 	// an operand of no single polarity
 	auto at_open = [&](size_t i) {
 		return zero_at<node>(ot.child(i), u, false, true, missing); };
 	auto as_fm = [](const zv& x) {
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
+	};
+	auto both_ways = [&] {
+		zero_operands own;
+		const scoped_value operands{ seen, seen ? seen : &own };
+		return zero_both_ways<node>(ot.value.nt, [&](size_t i, bool up) {
+			const auto key = std::make_pair(ot.child(i), positive == up);
+			if (auto it = seen->find(key); it != seen->end())
+				return it->second;
+			return seen->emplace(key, at(i, !up)).first->second;
+		});
 	};
 	// a connective whose operands are neither T nor F: kept, unless one of
 	// them is open
@@ -5926,12 +5962,15 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 		if ((a.kind == zv::t_v || a.kind == zv::f_v)
 			&& (b.kind == zv::t_v || b.kind == zv::f_v))
 			return (a.kind == b.kind) == eq ? yes : no;
+		if (mark && (a.kind == zv::open_v || b.kind == zv::open_v))
+			return both_ways();
 		return keep({ a, b });
 	}
 	if (ot.is(tau::wff_conditional)) {
 		const zv c = at_open(0);
 		if (c.kind == zv::t_v) return at(1);
 		if (c.kind == zv::f_v) return at(2);
+		if (mark && c.kind == zv::open_v) return both_ways();
 		return keep({ c, at(1), at(2) });
 	}
 	if (ot.is(tau::wff_all) || ot.is(tau::wff_ex)) {
@@ -6096,8 +6135,7 @@ template <NodeType node>
 struct zero_unroll {
 	using tau = tree<node>;
 	using zv = zero_value;
-	// the polarity a comparison is read with; `no_mark` where it has none
-	// or stays open
+	// the polarity a comparison is read with; `no_mark` where it stays open
 	enum polarity_t { negative, positive, no_mark };
 
 	const int_t K;
@@ -6161,9 +6199,14 @@ private:
 	// index of the operand and its polarity.
 	template <typename operand_t>
 	zv connective(const tau& t, polarity_t p, const operand_t& of) {
-		return connective_value(t.value.nt, *this, [&](size_t i) {
-			const int way = operand_way(t.value.nt, i);
+		const size_t nt = t.value.nt;
+		const zv x = connective_value(nt, *this, [&](size_t i) {
+			const int way = operand_way(nt, i);
 			return of(i, way > 0 ? p : way < 0 ? flip(p) : no_mark); });
+		if (x.kind != zv::open_v || p == no_mark || operand_way(nt, 0) != 0)
+			return x;
+		return zero_both_ways<node>(nt, [&](size_t i, bool up) {
+			return of(i, up ? p : flip(p)); });
 	}
 	// `G F a` and `F G a`: on infinite traces the same at every step
 	static bool is_recurrence(const tau& t) {

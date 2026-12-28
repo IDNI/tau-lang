@@ -2384,9 +2384,8 @@ left: each comparison says itself whether the step it reads exists (see
    So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
    && o1[t] != o1[t-1]))` is `T`.
 7. **A missing sample in a run or a decision.** A comparison that still
-   reads a missing sample at a fixed step after the folding of 2, where
-   it is read under `!`, `&&`,
-   `||`, `->` or a quantifier, keeps a truth value of its own there. The
+   reads a missing sample at a fixed step after the folding of 2 keeps a
+   truth value of its own there. The
    command checks whether any choice of those values changes the truth
    of the specification on even one trace. If it does, the command refuses
    the specification and names the reads that matter. Otherwise all choices
@@ -2402,6 +2401,8 @@ left: each comparison says itself whether the step it reads exists (see
    is `F`. `valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)`
    is `T`. Both `sat !(always o1[t] = o1[t-1])` and
    `valid (always o1[t-1] = 0) -> o2[0] = 1` are refused.
+   `sat always (o1[t]:sbf = 0 <-> o1[t-1]:sbf = 0)` is refused, too, and with
+   `&& (always o2[t]:sbf = 0) && o2[0]:sbf = 1` beside it the answer is `F`.
 
    A verdict on a history reference uses the same check. A core or an
    `after` query requires the remaining reads to be settled.

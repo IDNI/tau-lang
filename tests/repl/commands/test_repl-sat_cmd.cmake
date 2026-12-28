@@ -157,8 +157,22 @@ add_repl_test(sat_cmd-issue144_unsat_sometimes_atom "unsat sometimes o1[t] = 1" 
 # The verdict of an unsatisfiable temporal bv spec must not depend
 # on its stream names (the bv definitional elimination keeps the readers of a
 # definition it reuses from an earlier round)
-add_repl_test(sat_cmd-issue143_o1_o2 "sat always ([t > 1] -> (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t]))))" ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue143_o2_o1 "sat always ([t > 1] -> (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t]))))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue143_o1_o2_from_step_2 "sat always ([t > 1] -> (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t]))))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue143_o2_o1_from_step_2 "sat always ([t > 1] -> (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t]))))" ": F" TIMEOUT 60)
+# From step 2 on every read is there, and no trace meets the body at all of these steps:
+# o2 keeps one value and o1 differs from it, so the sides of `<->` differ at step 3. The
+# comparisons before step 0, two of them under `<->`, change nothing.
+add_repl_test(sat_cmd-issue143_o1_o2 "sat always (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t])))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue143_o2_o1 "sat always (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t])))" ": F" TIMEOUT 60)
+
+# A read before step 0 under `<->`, `^^` or in the condition of `? :` is refused where its
+# truth matters on a trace, and else the answer is the one of every choice.
+add_repl_test(sat_cmd-read_before_start_under_equivalence "sat always (o1[t]:sbf = 0 <-> o1[t-1]:sbf = 0)" "o1\\[t-1\\][^\n]*before step 0")
+add_repl_test(sat_cmd-read_before_start_under_equivalence_beside_a_contradiction "sat (always (o1[t]:sbf = 0 <-> o1[t-1]:sbf = 0)) && (always o2[t]:sbf = 0) && o2[0]:sbf = 1" ": F")
+add_repl_test(sat_cmd-read_before_start_under_xor_that_excuses_nothing "sat always ((o1[t-1]:bv[1] = 0 ^^ o2[t]:bv[1] = 0) -> (o3[t]:bv[1] = 0 || o3[t]:bv[1] = 1))" ": T")
+add_repl_test(sat_cmd-read_before_start_in_a_condition "sat always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 1 : o2[t]:bv[1] = 0)" "o1\\[t-1\\][^\n]*before step 0")
+add_repl_test(sat_cmd-read_before_start_in_a_condition_with_equal_branches "sat always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 1 : o2[t]:bv[1] != 0)" ": T")
+add_repl_test(sat_cmd-read_before_start_beside_a_goal_under_equivalence "sat (always ((sometimes o1[t]:bv[1] = 1) <-> o2[t-1]:bv[1] = 1)) && (always o3[t]:bv[1] = 0) && o3[0]:bv[1] = 1" ": F" REQUIRES ltlsynt)
 
 # A sometimes target behind a delay chain of three or more stages is reached
 # only after the initial segment the flag search covers directly, so the
