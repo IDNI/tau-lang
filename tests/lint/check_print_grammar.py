@@ -66,7 +66,7 @@ leaves = set("""
     bf_t bf_f wff_t wff_f bf_ref wff_ref expr_ref ref q_vars bare_term
     bf_opposite bf_abs wff_once wff_historically bf_parenthesis wff_parenthesis
     bf_cast_oprnd bf_neg_oprnd sub_operand bf_nosep_or_capture wff_temporal_lhs
-    tuple_eq tuple_neq
+    tuple_eq tuple_neq tuple_first
 """.split())
 table_body = printer.split("constexpr production of(")[1].split("default:")[0]
 bindings = set(re.findall(r"case (\w+):", table_body))

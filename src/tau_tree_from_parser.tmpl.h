@@ -119,7 +119,7 @@ inline constexpr auto tree_symbol = [] {
 	std::array<size_t, size_t{1} << tau_parser_data::nt_bits> of{};
 	for (size_t i = 0; i < of.size(); ++i) of[i] = i;
 	for (auto nt : { wff_nsem, wff_or_operand, wff_or_rhs, wff_or_tail, and_item,
-		tuple_wff })
+		tuple_wff, tuple_first })
 		of[nt] = wff;
 	for (auto nt : { bf_add_level, bf_mul_level, bf_nor_level, bf_xnor_level,
 		bf_nand_level, bf_or_level, bf_xor_level, bf_xor_first, bf_and_level,
@@ -136,6 +136,8 @@ inline constexpr auto tree_symbol = [] {
 	of[bare_number] = source;
 	of[bare_neg] = bf_neg;
 	of[bare_and] = of[bf_and_nosep] = of[minus_nosep] = bf_and;
+	of[tuple_and] = wff_and;
+	of[tuple_xor] = wff_xor;
 	of[tuple_eq] = bf_eq;
 	of[tuple_neq] = bf_neq;
 	of[applied_name] = variable;

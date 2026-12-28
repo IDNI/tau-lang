@@ -1166,14 +1166,23 @@ struct syntax_at_stop {
 			return "a tuple as `(x, y)` is a side of `=` and `!=`, an argument or a "
 				"member of another tuple: no operation takes one, and a function "
 				"stands right before its parenthesis, as in `f(x, y)`";
-		// `G (x, y) = z`: `G(x, y) = z` holds a call
+		// `G (x, y) = z` stops at the comma, since `G(x, y) = z` holds a call, and
+		// `(x, y) = z U p()` behind the equation.
+		const char* in_parentheses = "beside a temporal operator an equation that begins "
+			"with a tuple stands in parentheses, as in `G ((x, y) = z)`";
+		if (c == ',' && kind == '(' && !named && !has_comparison(t, from, stop)) {
+			const auto left = trimmed_to(t, bracket);
+			const size_t after = blanks(t, bracket_end(t, stop) + 1);
+			if ((temporal_operator(last_word(left))
+					|| one_of(trailing_operator(left), { "[]", "<>" }))
+				&& (byte_at(t, after) == '=' || t.substr(after, 2) == "!="))
+				return in_parentheses;
+		}
 		const size_t equal = before.rfind('=');
 		if (equal == t.npos || equal <= begin
 			|| !ends_with_tuple(trimmed_to(t, t[equal - 1] == '!' ? equal - 1 : equal))) return {};
 		for (size_t i = begin; auto w = next_standing_word(t, i, stop); )
-			if (temporal_operator(w.in(t)))
-				return "beside a temporal operator an equation that begins with a "
-					"tuple stands in parentheses, as in `G ((x, y) = z)`";
+			if (temporal_operator(w.in(t))) return in_parentheses;
 		return {};
 	}
 

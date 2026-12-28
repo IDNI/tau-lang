@@ -907,21 +907,13 @@ ref_arg                => bf_tuple.
 bf_eq                  => bf _ '='  _ bf_tuple.
 bf_neq                 => bf _ "!=" _ bf_tuple.
 # On the left it needs parentheses beside a temporal word: `G(x, y) = z` and
-# `p() S(x, y) = z` hold calls. So it is no wff_or_operand, which such a word takes.
+# `p() S(x, y) = z` hold calls. So it is no wff_or_operand, which such a word takes,
+# and neither is a formula that begins with it (see tuple_first at the end).
 tuple_eq               => bf_tuple _ '='  _ tuple_member.
 tuple_neq              => bf_tuple _ "!=" _ tuple_member.
 # Below a connective it is a formula as any other operand is (is_parsed_wff).
 tuple_wff              => tuple_eq | tuple_neq.
-wff[general]           => tuple_eq | tuple_neq.
 wff_neg                => '!' _ tuple_wff.
-wff_and[general]       => (wff_or_operand & ~wff_and) _ "&&" _ tuple_wff
-                        | tuple_wff _ "&&" _ (wff_or_operand | tuple_wff).
-wff_xor                => (wff_or_operand & ~wff_xor) _ "^^" _ tuple_wff
-                        | tuple_wff _ "^^" _ (wff_or_operand | tuple_wff).
-wff_or                 => tuple_wff _ "||" _ wff_or_rhs.
-wff_or_rhs             => tuple_eq | tuple_neq.
-wff_or_tail            => tuple_eq | tuple_neq.
-wff_scoped_or          => tuple_wff _ "||" _ wff_nsem.
 @inline tuple_member.
 # A name with its type, a stream and a member of a tuple too, applied to what stands
 # in the parentheses behind it: `f:bf<B>[2->1](x, y)`, `a:sbf(0)`, `o1[t]:sbf(0, 1)`.
@@ -965,7 +957,8 @@ wff_joined_trigger     => wff_temporal_lhs (("T" | "trigger") _ | __ ("T" | "tri
 wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
                         & ~wff_weak_until & ~wff_since & ~wff_trigger
                         & ~wff_joined_until & ~wff_joined_release & ~wff_joined_weak_until
-                        & ~wff_joined_since & ~wff_joined_trigger.
+                        & ~wff_joined_since & ~wff_joined_trigger
+                        & ~wff_xor & ~wff_and.
 
 # The `-` of a term, `-x`, is 0 - x on a type of numbers and the complement on type
 # tau. It binds as a cast does: `-x & y` is `(-x) & y`. As a number without braces, such
@@ -1003,7 +996,6 @@ lt_operand             => __ bf | bf & ~minus_text.
 # specification is asked, as in `sat -p(x)`, it is the complement of one.
 expr_ref               => minus_operand.
 wff_ref                => expr_ref & ~minus_operand.
-wff_nsem               => tuple_eq | tuple_neq.
 
 # The `-` of a specification: none where the text is a formula without it, which then
 # starts with the `-` of a term and has an operator behind its first operand. Only such
@@ -1022,3 +1014,21 @@ semantic_operand       => __ (wff & ~wff_sem_or & ~wff_sem_and)
                         | wff_nsem & ~minus_text
                         | wff & ~wff_sem_or & ~wff_sem_and & ~infix_formula.
 @inline semantic_minus, semantic_operand.
+
+# A formula with no || outside parentheses that begins with an equation of a written
+# tuple, as `(x, y) = z && p()`. The connectives take it and a temporal word does not:
+# `G q() && p()` is `(G q()) && p()`, so `G (x, y) = z && p()` cannot be
+# `G ((x, y) = z && p())`. The tree holds tuple_and and tuple_xor as wff_and and wff_xor.
+tuple_first            => tuple_xor | tuple_and | tuple_eq | tuple_neq.
+tuple_xor              => (tuple_first & ~tuple_xor) _ "^^" _ (wff_or_operand | tuple_first).
+tuple_and[general]     => tuple_wff _ "&&" _ (wff_or_operand | tuple_first).
+wff[general]           => tuple_first.
+wff_nsem               => tuple_first.
+wff_and[general]       => (wff_or_operand & ~wff_and) _ "&&" _ tuple_first.
+wff_xor                => (wff_or_operand & ~wff_xor) _ "^^" _ tuple_first.
+wff_or                 => tuple_first _ "||" _ wff_or_rhs.
+wff_or_rhs             => tuple_first.
+wff_or_tail            => tuple_first.
+wff_scoped_or          => tuple_first _ "||" _ wff_nsem.
+@inline wff > tuple_first, wff_nsem > tuple_first, wff_or_rhs > tuple_first,
+        wff_or_tail > tuple_first.
