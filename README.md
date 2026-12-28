@@ -544,7 +544,8 @@ circuit. Plain `always` statements still use the direct route with
 bits of its streams. The spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
 `'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
 `&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
-written. A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
+written. A circuit that gives one of its outputs no value is not written either.
+A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
 With `--ltl-self-check-steps N`, Tau also plays the final circuit from either
 route for N steps on generated inputs. If the trace violates the specification,
 Tau reports the step and writes no circuit. This check is off by default.

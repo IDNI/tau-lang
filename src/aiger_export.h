@@ -25,6 +25,7 @@
 #ifndef __IDNI__TAU__AIGER_EXPORT_H__
 #define __IDNI__TAU__AIGER_EXPORT_H__
 
+#include <algorithm>
 #include <charconv>
 #include <functional>
 #include <map>
@@ -258,7 +259,8 @@ inline size_t symbol_index(const std::string& line, size_t space) {
 // each symbol that is a proposition of `stream_of` replaced by the name of
 // its stream. The symbol table runs from the gates to the comment line `c`;
 // every line after that one is a comment. After the kept outputs comes one
-// that is always 0 for each stream of `free`.
+// that is always 0 for each stream of `free`. An error where an output of `keep`
+// has no value in the circuit, or two.
 inline result<std::string> keep_outputs(const std::string& aag,
 	const std::set<std::string>& keep,
 	const std::map<std::string, std::string>& stream_of = {},
@@ -304,6 +306,16 @@ inline result<std::string> keep_outputs(const std::string& aag,
 				"the AIGER circuit of ltlsynt has a malformed output symbol",
 				{{label::value, truncate_for_message(l)}});
 		names[idx] = stream(l.substr(sp + 1));
+	}
+	for (const auto& name : keep) {
+		const auto values = std::ranges::count(names, name);
+		// a bookkeeping stream can have none in the circuit
+		if (values > 1 || (!values && !name.starts_with("_")))
+			return r.with_error(code::solver_error, values
+				? "the AIGER circuit names the output " + name
+					+ " more than once; nothing is written"
+				: "the AIGER circuit gives no value to the output " + name
+					+ "; nothing is written");
 	}
 	std::vector<size_t> kept;
 	for (size_t k = 0; k < no; ++k) if (keep.contains(names[k])) kept.push_back(k);
@@ -844,22 +856,9 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 	for (const auto& name : in_streams) bit.emplace(name, false);
 	for (const auto* player : { &c, &w })
 		for (const auto& name : player->input_names) bit.emplace(name, false);
-	// A missing output leaves its clauses open on every step. Count by
-	// name so the first duplicate reported stays in lexical order. Bookkeeping
-	// streams, whose names start with `_`, are no outputs of the circuit
-	// written (aiger_of): they take their values from the whole circuit.
-	std::map<std::string, size_t> written;
-	for (const auto& name : c.output_names) ++written[name];
-	for (const auto& [name, count] : written)
-		if (!name.empty() && count > 1) return r.with_error(code::solver_error,
-			"the AIGER circuit names the output " + name
-			+ " more than once; nothing is written");
-	for (const auto& [name, type] : types)
-		if (!in_streams.contains(name) && !name.starts_with("_")
-			&& !is_reserved_stream_name(name) && !written.contains(name))
-			return r.with_error(code::solver_error,
-				"the AIGER circuit gives no value to the output " + name
-				+ "; nothing is written");
+	// a stream that the circuit written leaves out has its value in the whole one
+	const std::set<std::string> written(c.output_names.begin(),
+		c.output_names.end());
 	const int_t steps = static_cast<int_t>(ltl_self_check_steps());
 	std::mt19937 rng(0x5e1fc4ec);
 	sc::trace<node> tr;
