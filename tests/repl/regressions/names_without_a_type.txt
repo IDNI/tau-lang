@@ -195,6 +195,13 @@ bare_name_over_bit_vectors_defined_afterwards_by_a_sum
 	> f(x:bv[4]):bv[4] := x + {3}
 	> sat %1
 
+# Here the sum does not hold the argument, and f is a Boolean function of it: f(0) is 0.
+bare_name_over_bit_vectors_defined_afterwards_beside_a_sum
+	right T
+	> n ex y:bv[4] f(y) = 0
+	> f(x:bv[4]):bv[4] := x & (<:c>:bv[4] + {3}:bv[4])
+	> valid %1
+
 # hemi takes only the values 0 and 1, so the question holds of it. The entry has the values
 # at 0 and 1 alone, which do not give an operator.
 bare_name_defined_afterwards_by_an_operator
