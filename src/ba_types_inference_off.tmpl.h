@@ -584,6 +584,10 @@ struct term_typer {
 		bool arithmetic = false;
 		/// A cast without a width follows the width of its operand.
 		bool bare_cast = false;
+		/// The written number behind a minus, as 5 in `-5`: the minus gives the
+		/// sign, so the number is one without. int[8] holds -100 as the opposite of
+		/// a bv[7], and as that of no int[7].
+		bool behind_minus = false;
 		/// The operands that compute this segment. A right shift shares
 		/// its operand's segment, so it adds no link.
 		std::vector<size_t> inputs;
@@ -988,6 +992,11 @@ struct term_typer {
 			if (!wrapping) add_con({ arithmetic_of<tau>(nt), s, f.a,
 				shift ? f.a : f.b, itm(self).amount, self });
 			else if (shift) shifts.push_back(self);
+			if (!wrapping && itm(self).opposite()) {
+				const item& operand = itm(itm(self).ch[1]);
+				segs[find(f.b)].behind_minus = operand.kind == i_const
+					&& literal_level(operand.bf).has_value();
+			}
 			return self;
 		}
 		case i_cast: {
@@ -1668,11 +1677,19 @@ struct term_typer {
 				todo.insert(todo.end(), group.inputs.begin(), group.inputs.end());
 		}
 		for (size_t x : leaves) {
-			segs[x].type = family;
+			segs[x].type = segs[x].behind_minus ? without_sign(family) : family;
 			guessed |= segs[x].name && (guess
 				|| (x != find(to) && reads_signed(family)));
 		}
 		return !leaves.empty();
+	}
+
+	/// The family of the numbers without a sign in the algebra of @p family. A type
+	/// whose arithmetic keeps it has one reading.
+	size_t without_sign(size_t family) {
+		if (!reads_signed(family) || pack_keeps_type<node>(family)) return family;
+		const auto t = pack_type_of_reading<node>(family, false, 1);
+		return t ? family_of(*t) : family;
 	}
 
 	bool incompatible(const con& c, size_t expected, size_t found,
@@ -1723,7 +1740,8 @@ struct term_typer {
 		// What the result says of an open operand (README, Signed results):
 		// an unsigned one has unsigned operands, and a signed sum, product,
 		// quotient or remainder a signed one, which beside an unsigned one
-		// is the open one. A difference is signed whatever they are.
+		// is the open one. A difference is signed whatever they are, and says
+		// only of the number in `-5` what it is.
 		// Otherwise it reads like the operand beside it: known where the
 		// two have one reading, a guess elsewhere.
 		const size_t t = segs[r].type;
@@ -1734,7 +1752,8 @@ struct term_typer {
 		const bool of_result = one_reading || !reads_signed(t);
 		bool changed = false;
 		if (of_result || unsigned_beside(b)) changed |= give_family(t, a);
-		if (of_result || unsigned_beside(a)) changed |= give_family(t, b);
+		if (of_result || unsigned_beside(a) || segs[b].behind_minus)
+			changed |= give_family(t, b);
 		changed |= give_family(segs[a].type, b, false, !one_reading);
 		changed |= give_family(segs[b].type, a, false, !one_reading);
 		const auto wa = width(a), wb = width(b);
@@ -1932,6 +1951,12 @@ struct term_typer {
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
 		case i_const: {
 			auto value = read_constant_as<node>(it.inner, t);
+			// `-128` is outside int[8], and not 128 outside bv[7]
+			if (const auto w = off_width<node>(t); w && segs[find(it.seg)].behind_minus
+				&& std::holds_alternative<parse_error>(value))
+					if (const auto own = pack_type_of_reading<node>(t, true,
+						static_cast<unsigned short>(*w + 1)))
+							value = read_constant_as<node>(it.inner, *own);
 			if (take_error(err, value)) return nullptr;
 			return wrap(std::get<tref>(value), t);
 		}
