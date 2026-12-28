@@ -213,13 +213,14 @@ inline live_text scan_live_text(std::string_view s) {
 
 /// The refusal of the time `t` as the value of a parameter.
 inline constexpr const char* time_as_argument = "The time t cannot be an argument of "
-	"a definition. Pass a stream read with its type, such as p(o1[t]:sbf), or write "
-	"a time constraint such as [t >= 1].";
+	"a definition in a value position. Pass a read such as p(o1[t]:sbf). A time "
+	"parameter used only in brackets can take t, as in off(n) := o1[n] = 0 "
+	"and always off(t). A time constraint can use t directly, as in [t >= 1].";
 
 /// The refusal of a value for a parameter or an index that is the time.
 inline constexpr const char* value_as_time = "A parameter or an index in the brackets "
-	"of a read or of a time constraint is the time, and takes no value. Write the step "
-	"into the brackets, such as o1[0], or give the time t to a parameter.";
+	"of a read or of a time constraint is the time, and takes no value. Give the time t to "
+	"such a parameter, or write a fixed step into the brackets, as in o1[0].";
 
 /// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
 /// its variables are single letters (option charvar) and it holds a word of

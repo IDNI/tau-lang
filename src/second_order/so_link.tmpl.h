@@ -1284,9 +1284,10 @@ struct linker : function_syntax<node> {
 		// `type F = bf<sbf>[1->1]` names a type of functions
 		if (t.is(tau::type_def) && !t.find_top(is<node, tau::tuple>)) return n;
 		if (t.is(tau::type) && t.get_string() == "bf") fail("the type "
-			+ type_text(n) + " is for the functions of ex and all and the "
-			"parameters of a definition: a stream, the value of a definition or "
-			"a member of a tuple over functions is not supported yet");
+			+ type_text(n) + " is for the functions of ex and all, for free "
+			"functions and for the parameters of a definition: a stream, the "
+			"value of a definition or a member of a tuple over functions is "
+			"not supported yet");
 		return t.has_child() ? map_children<node>(n, child) : n;
 	}
 
@@ -1295,7 +1296,7 @@ struct linker : function_syntax<node> {
 		const std::string name = name_of(v);
 		return !name.empty() ? has_definition(name)
 			: text(v) + " has a type of functions, " + type_text(annotation(v))
-				+ ", which is for the variables of ex and all";
+				+ ", which can annotate a bound or free function or a parameter of a definition";
 	}
 	static std::string has_definition(const std::string& name) {
 		return name + " has a definition, so it is called, as in " + name

@@ -4797,7 +4797,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  run or r                execute a Tau formula as a program\n"
 		   "  stop                    clear the stored run session\n"
 		   "  memory                  print the current run session's memory (variable-to-value map)\n"
-		   "  ltl                     print the full LTL(ABA) translation pipeline\n\n"
+		   "  ltl                     show how Tau reached the verdict\n\n"
 
 		   "Logical procedures:\n"
 		   "  normalize or n          normalize a Tau expression\n"
@@ -4828,7 +4828,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 
 		   "Inspection commands:\n"
 		   "  whatis                  show the inferred type of a Tau expression\n"
-		   "  explicit                write the start of each statement into a specification\n"
+		   "  explicit                write the starts of earlier versions into a specification\n"
 		   "  explicit_valid          the same, reading the specification as valid does\n\n"
 
 		   "Substitution and instantiation command:\n"
@@ -4948,32 +4948,25 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "putting back the selection it came from (the pattern holds it)\n";
 		break;
 	case tau::ltl_sym: out
-		<< "the ltl command prints the full LTL(ABA) translation pipeline\n\n"
+		<< "ltl shows how Tau reached the verdict\n\n"
 		   "usage:\n"
-		   "  ltl <formula>           print the translation pipeline for the given LTL(ABA) formula\n"
-		   "  ltl E != 0              print the pipeline for nonemptiness of the set of programs E\n"
-		   "  ltl <repl_history>      print the pipeline for the formula at the given history position\n\n"
-		   "pipeline steps shown:\n"
-		   "  - data atom extraction: which ABA subformulas map to propositional variables\n"
-		   "    (S and T are compiled to temporal testers first)\n"
-		   "  - input/output classification of each proposition\n"
-		   "  - LTL skeleton sent to ltlsynt\n"
-		   "  - the first ltlsynt round: the HOA strategy automaton (states, edges with guards)\n"
-		   "  - ABA oracle feasibility check for each strategy edge\n"
-		   "  - the verdict of `realizable`, and whether the propositions or the data game decide it\n"
-		   "  - how `run` executes it: the safety formula, or the strategy of the data game\n\n";
+		   "  ltl <formula>           explain the verdict for a formula\n"
+		   "  ltl E != 0              explain nonemptiness of the set of programs E\n"
+		   "  ltl <repl_history>      explain the formula at the given history position\n\n"
+		   "The direct route shows the comparisons, game and available strategy.\n"
+		   "The LTL route shows the atoms and skeleton and, when available, the\n"
+		   "strategy automaton and edge checks. The output also describes execution.\n\n";
 		break;
 	case tau::run_sym: out
 		<< "the run command executes a Tau formula as a program\n\n"
-		   "run automatically chooses a single program from the set of programs satisfying a given Tau formula\n"
-		   "and executes it in such a way that in each step (starting at 0) each input variable reads a value from the specified stream\n"
-		   "and then a value is written into each specified output stream such that the Tau formula being executed is satisfied\n\n"
+		   "run chooses one program satisfying the formula. Starting at step 0, each step\n"
+		   "asks for the inputs it needs, then writes the outputs.\n\n"
 		   "usage:\n"
 		   "  run <tau>               execute the given Tau formula\n"
 		   "  run S                   for {S}:tau write the specification S without the braces\n"
 		   "  run <repl_history>      execute the Tau formula stored at the specified repl history position\n"
-		   "  run N steps <tau>       execute the given formula for exactly N steps\n"
-		   "  run N steps             continue the stored run for N more steps\n"
+		   "  run N steps <tau>       execute the given formula for up to N steps\n"
+		   "  run N steps             continue the stored run for up to N more steps\n"
 		   "  run                     continue the stored run (until it ends or needs input)\n"
 		   "  stop                    discard the stored run session\n"
 		   "  memory                  print the stored run session's current memory\n\n"
@@ -5014,7 +5007,7 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 	case tau::overflow_sym: out
 		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
 		   "usage:\n"
-		   "  overflow on             arithmetic wraps at the declared width (1 + 3 = 0 in bv[2])\n"
+		   "  overflow on             arithmetic wraps at the width: {1}:bv[2] + {3}:bv[2] = 0\n"
 		   "  overflow off            typed widths: a sum is one bit wider than its widest\n"
 		   "                          operand, a product as wide as its operands together,\n"
 		   "                          nothing wraps, comparing different widths is a type\n"
@@ -5043,7 +5036,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  --max, --maximum                   computes a maximum solution of the system of equations\n"
 		   "  --<type>                           uses the specified type for the solution ("
 		<< node::ba::types_joined() << ")\n\n"
-		   "every value of the assignment is a constant (lgrs gives the reproductive solution)\n"
+		   "solve gives one solution. An element receives a value and a function can receive\n"
+		   "a definition in its arguments. lgrs gives a reproductive solution.\n"
 		   "a name that is applied and has no definition is a function to solve for, with a\n"
 		   "value in its arguments x1, x2, ...: solve all x:sbf f(x) = x' gives f(x1) := x1'\n"
 		   "with an option, put the formula in parentheses: solve --min (x = y)\n\n";
@@ -5056,15 +5050,15 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		break;
 	case tau::explicit_valid_sym:
 	case tau::explicit_sym: out
-		<< "the explicit command prints a specification with the step each of its\n"
-		   "statements starts at today written into it: a guard [t > k-1] or a\n"
-		   "forward shift of every stream offset, so that no stream is read at a\n"
-		   "step before 0 (see Lookback initialization in the README)\n\n"
+		<< "the explicit command prints a specification with the step each of its statements\n"
+		   "started at in earlier versions, its deepest lookback, written into it: a guard\n"
+		   "[t > k-1] or a forward shift of every stream offset.\n"
+		   "Decisions and runs now start at step 0. See Lookback initialization in the README.\n\n"
 		   "usage:\n"
 		   "  explicit <tau>           prints the given specification rewritten\n"
 		   "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n\n"
-		   "explicit reads the specification as sat, realizable and run read it;\n"
-		   "explicit_valid reads it as valid does, by the clauses of its negation\n\n"
+		   "explicit migrates the formula as written. explicit_valid migrates the former\n"
+		   "validity reading through the negation.\n\n"
 		   "a formula that calls a definition (of the specification or stored,\n"
 		   "a recurrence too) is refused: expand the calls by hand, or write the\n"
 		   "formula without them\n";
@@ -5088,8 +5082,9 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		break;
 	case tau::sat_sym: out
 		<< "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
-		   "a tau formula is satisfiable if for all possible inputs there exist time compatible outputs at each\n"
-		   "point in time. Each <:x> has one value at its depth, chosen before the first step\n"
+		   "sat asks whether one program can satisfy the formula for every input sequence.\n"
+		   "It chooses the value of each <:x> at its depth before step 0 and can use inputs\n"
+		   "only through the current step.\n"
 		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		   "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		   "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
@@ -5124,8 +5119,9 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		break;
 	case tau::unsat_sym: out
 		<< "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
-		   "a tau formula is unsatisfiable if there exist inputs such that there are no time compatible outputs\n"
-		   "at some point in time, whatever the values of the uninterpreted constants\n"
+		   "unsat asks whether no program can satisfy the formula for every input sequence.\n"
+		   "A program chooses constants before step 0 and can use inputs only through the\n"
+		   "current step.\n"
 		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
 		   "cases that are not decided (Known LTL limitations)\n\n"
@@ -5175,9 +5171,10 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		break;
 	case tau::explain_sym: out
 		<< "the explain command says why a Tau specification is unrealizable: it prints the\n"
-		   "unrealizable core, then the environment's winning strategy against the core (the\n"
-		   "counter-strategy): a Moore machine over the atoms it names when ltlsynt decided\n"
-		   "the core, any inputs when the core is unsatisfiable, and otherwise why there is none\n\n"
+		   "unrealizable core. When no trace satisfies it, the command\n"
+		   "reports `any inputs`. Otherwise it prints an environment strategy when available\n"
+		   "or explains why none can be displayed. A strategy from ltlsynt is a Moore\n"
+		   "machine over the named atoms.\n\n"
 		   "usage:\n"
 		   "  explain <tau>                    explains the given specification\n"
 		   "  explain E != 0                   explains why the set E of type tau is empty\n"
@@ -5229,13 +5226,14 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  A <match> that does not occur in <input> is reported with a warning\n\n";
 		break;
 	case tau::inst_sym: out
-		<< "the instantiate command instantiates one or more variables in a Tau formula with the specified terms\n\n"
+		<< "instantiate replaces one or more variables in a Tau formula or term. Each\n"
+		   "replacement is a term.\n\n"
 		   "usage:\n"
 		   "  instantiate <input> '[' <variable> / <value> ']'\n"
 		   "  instantiate <input> '[' <variable> / <value> , <variable> / <value> , ... ']'\n"
 		   "  instantiate <input> '[' ... ']' '[' ... ']' ...\n\n"
 		   "where:\n"
-		   "  <input> is the Tau term to instantiate in\n"
+		   "  <input> is the Tau formula or term in which to substitute\n"
 		   "  <variable> is the variable to be instantiated\n"
 		   "  <value> is the Tau term to instantiate with\n\n"
 		   "  Pairs and bracket groups behave exactly as in the substitute command: the pairs\n"

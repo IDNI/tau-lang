@@ -2171,12 +2171,8 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		// G is an LTL operator too: what the normalized formula lacks is
 		// one that needs the game. It said "Formula has no LTL operators"
 		// for `G(...)`.
-		out << "After normalization the formula has no temporal operator "
-			"other than G (always): it goes to the safety pipeline, "
-			"without a game\n";
-		// Fall through to the existing safety pipeline. An error here
-		// (e.g. is_clause_sat's multiple-sometimes refusal) is
-		// undecided, not a decided UNREALIZABLE.
+		out << "After normalization this is a safety question. The verdict follows.\n";
+		// Pass on any error without assigning a verdict.
 		auto sat_r = decide ? decide()
 			: is_tau_formula_sat<node>(fm, 0, false);
 		if (!sat_r.has_value()) {
