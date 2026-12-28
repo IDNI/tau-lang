@@ -2898,7 +2898,12 @@ struct index_relation {
 			auto [it, fresh] = done.try_emplace(std::move(start), false);
 			if (fresh) {
 				check_limits();
-				path.push_back({ &it->second, calls_of(it->first) });
+				// No index moves here: a negative one is written, and no
+				// rule takes that call.
+				const bool taken = std::ranges::none_of(it->first.second,
+					[](int64_t n) { return n < 0; });
+				path.push_back({ &it->second,
+					taken ? calls_of(it->first) : std::vector<state_t>{} });
 			} else if (!it->second) return true;
 			while (!path.empty() && path.back().todo.empty()) {
 				*path.back().finished = true;
