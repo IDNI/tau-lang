@@ -2469,16 +2469,44 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		if (const rr_sig* rounds = rules.fixed_point(get_rr_sig<node>(ref)))
 			follow(follow, *rounds);
 
+	// The rules that take what is left by one before them that takes some arguments only,
+	// as `r[1](x, x)` does, at an index that both can have. Behind `r[1](x, y)`, which takes
+	// all the others, nothing is left at 1 for `r[n](x, y)`.
+	std::vector<bool> takes_the_rest(rules.rules.size());
+	std::map<rr_sig, std::vector<size_t>> open; // those that leave some, by relation
+	for (size_t k = 0; k < rules.rules.size(); ++k) {
+		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
+		if (!head) continue;
+		const trefs own = indexes_of(head);
+		const std::vector<bool> letters = letters_in_head(k, true);
+		// whether this rule can have an index of the rule @p j, or with @p each has them all
+		auto meets = [&](size_t j, bool each) {
+			const trefs other = indexes_of(unwrap_to_ref<node>(
+				rules.rules[j].rule.first->get()));
+			for (size_t p = 0; p < own.size(); ++p) {
+				const bool letter = each ? letters[p] : is<node, tau::capture>(own[p])
+					|| is<node, tau::capture>(other[p]);
+				if (!letter && (is<node, tau::capture>(own[p])
+					|| !tau::subtree_equals(own[p], other[p]))) return false;
+			}
+			return true;
+		};
+		std::vector<size_t>& before = open[get_rr_sig<node>(head)];
+		takes_the_rest[k] = std::ranges::any_of(before,
+			[&](size_t j) { return meets(j, false); });
+		if (!bodies[k].takes_any) before.push_back(k);
+		else std::erase_if(before, [&](size_t j) { return meets(j, true); });
+	}
+
 	for (size_t i = 0; i < rules.rules.size(); ++i)
 		for (const auto& sample : bodies[i].samples)
 			for (size_t step : steps)
 	{
 		if (step >= missing_until(sample.own)) break;
 		if (!has_step(sample.say, step)) continue;
-		// Its places in each body with the calls written out. A head that takes some
-		// arguments only, as `r[n](x, x)`, leaves the others to the rules behind it.
-		// So a round can hold the bodies of several rules, and the arguments choose
-		// among them as the condition of a `? :` does.
+		// Its places in each body with the calls written out. A round can hold the
+		// bodies of several rules (takes_the_rest), and the arguments choose among them
+		// as the condition of a `? :` does.
 		std::vector<comparison_places> held(bodies.size()), in = held;
 		for (size_t k = 0; k < bodies.size(); ++k) for (const auto& x : bodies[k].samples)
 			if (tau::subtree_equals(x.own, sample.own) && has_step(x.say, step))
@@ -2487,8 +2515,9 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 			comparison_places x;
 			bool chosen = false;
 			for (size_t k : taken) {
-				x = x.with(in[k].with(held[k], true), chosen);
-				chosen = chosen || (taken.size() > 1 && !bodies[k].takes_any);
+				const bool several = taken.size() > 1;
+				x = x.with(in[k].with(held[k], true), several && takes_the_rest[k]);
+				chosen = chosen || (several && !bodies[k].takes_any);
 			}
 			return chosen ? x.in({ 1, 1, true, true }) : x;
 		};
