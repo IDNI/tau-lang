@@ -2154,7 +2154,8 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 			expansion_round round;
 			expansion_pass<node> pass(rules, round);
 			pass.largest_id = largest_id;
-			const auto taken = pass.rule_of(n);
+			std::vector<size_t> branches;
+			const auto taken = pass.rule_of(n, false, reading_back ? &branches : nullptr);
 			if (taken.fit != rule_fit::takes) break;
 			largest_id = pass.largest_id;
 			n = taken.body;
@@ -2166,13 +2167,28 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 
 // The rules @p rules with the calls at written numbers in their bodies written out, those
 // that can lack a sample. Any other says at each step what its text says, however long
-// that is: q[32] under `q[n]() := q[n-1]() && q[n-2]()`.
+// that is: q[32] under `q[n]() := q[n-1]() && q[n-2]()`. Where the arguments of a call
+// choose its rule, the bodies stand under conditions on them.
 template <NodeType node>
 static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) {
+	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false); // a comparison with the read stays whole
 	const auto by = rules_of<node>(rules);
-	for (auto& [_, body] : rules) body = tree<node>::geth(
-		calls_at_numbers_written_out<node>(*by, body->get(), true));
+	for (auto& [head, body] : rules) {
+		// a condition compares variables: one for each parameter, that nobody can type
+		subtree_map<node, tref> named, parameter;
+		if (tref ref = unwrap_to_ref<node>(head->get()))
+			for (tref p : second_order::call_arguments<node>(ref))
+				if (tau::get(p).child_is(tau::capture) && !named.contains(p)) {
+					const tref x = tau::build_bf_variable("parameter "
+						+ std::to_string(named.size()),
+						tau::get(p).get_ba_type());
+					named.emplace(p, x);
+					parameter.emplace(x, p);
+				}
+		body = tau::geth(rewriter::replace<node>(calls_at_numbers_written_out<node>(*by,
+			rewriter::replace<node>(body->get(), named), true), parameter));
+	}
 	return rules;
 }
 

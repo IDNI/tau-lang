@@ -2429,8 +2429,8 @@ left: each comparison says itself whether the step it reads exists (see
    Two calls that bring one comparison into a round of it are two comparisons,
    as in the text written out. Two rounds are the same when one is the other with its
    comparisons exchanged. Tau refuses the text where the two would need different truth
-   values and each step of the recurrence brings the comparison again, or the arguments
-   of a call choose the rule that brings it.
+   values and each step of the recurrence brings the comparison again, or a call in an
+   argument decides which rule brings it.
    The surrounding formula can supply the type of a stream in the body.
 10. **Refused as not supported yet** beside a read back: a quantifier with a
    temporal operator in its scope whose value no step names.
