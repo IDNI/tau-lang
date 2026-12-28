@@ -474,14 +474,18 @@ private:
 			return std::nullopt;
 		x = bits_alone(x);
 		const slot a = *read.begin(), z = *read.rbegin();
-		auto type = [&](const slot& s) {
-			return codes->w.streams[at[s.stream]].tid; };
-		if (read.size() == 2 && type(a) == type(z)) {
-			const region alike = bit_circuits::same(bdd, bits_of(a), bits_of(z));
-			if (x == alike)
-				return piece{ tau::build_bf_eq(value(a), value(z)), 1 };
-			if (x == bdd.neg(alike))
-				return piece{ tau::build_bf_neq(value(a), value(z)), 1 };
+		auto of = [&](const slot& s) -> const auto& {
+			return codes->w.streams[at[s.stream]]; };
+		if (read.size() == 2 && of(a).tid == of(z).tid) {
+			// the diagram of the equality is small where the bits stand together
+			const bool tied = of(a).group == of(z).group;
+			const region alike = tied
+				? bit_circuits::same(bdd, bits_of(a), bits_of(z)) : bottom();
+			for (bool out : { false, true })
+				if (tied ? x == (out ? bdd.neg(alike) : alike)
+					: says_equal(out ? bdd.neg(x) : x, a, z)) return piece{ out
+						? tau::build_bf_neq(value(a), value(z))
+						: tau::build_bf_eq(value(a), value(z)), 1 };
 		}
 		if (std::ranges::any_of(read, [&](const slot& s) { return is_numbered(s); })) {
 			for (uint64_t n = 0; read.size() == 1 && n < named(a); ++n)
@@ -491,7 +495,7 @@ private:
 						: tau::build_bf_eq(value(a), number(a, n)), 1 };
 			return std::nullopt;
 		}
-		if (read.size() == 1 && codes->w.streams[at[a.stream]].modular)
+		if (read.size() == 1 && of(a).modular)
 			for (bool out : { false, true })
 				if (auto r = range(a, out ? bdd.neg(x) : x)) {
 					if (out) r->fm = tau::build_wff_neg(r->fm);
@@ -503,6 +507,16 @@ private:
 				return r;
 			}
 		return std::nullopt;
+	}
+	// Whether `x`, which reads no other value, says that `a` and `z` are equal: no bit
+	// differs, and each value of `a` is there. For two values that no comparison ties
+	// `x` itself is asked: the diagram of their equality doubles with each bit.
+	bool says_equal(region x, const slot& a, const slot& z) {
+		const auto v = bits_of(a), w = bits_of(z);
+		for (size_t b = 0; b < v.size(); ++b)
+			if (bdd.conj(x, bdd.exor(v[b], w[b])) != data_bdd::F) return false;
+		return over(x, true, [&](size_t stream, size_t k) {
+			return slot{ stream, k } == z; }) == data_bdd::T;
 	}
 	std::optional<piece> fixed_bits(region of) {
 		region x = of;

@@ -1604,3 +1604,53 @@ one_dividend_31_deep_at_8_bits
 	flags --time-limit 5
 	> overflow off
 	> valid <:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / {1}:bv[8])))))))))))))))))))))))))))))) = <:x> || <:x> = 0
+
+# The rule of step k - 1 holds at step k and is replaced then: o4 is k where i1 is 0, at the
+# even steps, else k + 100. Each update costs what the rule says, not the 2^24 values of i1.
+forty_updates_on_an_amount_of_24_bits
+	right o4 x 101 2 103 4 105 6 107 8 109 10 111 12 113 14 115 16 117 18 119 20 121 22 123 24 125 26 127 28 129 30 131 32 133 34 135 36 137 38 139 40
+	input i1 0 1 0 3 0 5 0 7 0 9 0 11 0 13 0 15 0 17 0 19 0 21 0 23 0 25 0 27 0 29 0 31 0 33 0 35 0 37 0 39 0
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 41 steps always u[t] = i0[t]
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {1}:bv[24] : o4[t]:bv[24] = {101}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {2}:bv[24] : o4[t]:bv[24] = {102}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {3}:bv[24] : o4[t]:bv[24] = {103}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {4}:bv[24] : o4[t]:bv[24] = {104}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {5}:bv[24] : o4[t]:bv[24] = {105}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {6}:bv[24] : o4[t]:bv[24] = {106}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {7}:bv[24] : o4[t]:bv[24] = {107}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {8}:bv[24] : o4[t]:bv[24] = {108}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {9}:bv[24] : o4[t]:bv[24] = {109}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {10}:bv[24] : o4[t]:bv[24] = {110}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {11}:bv[24] : o4[t]:bv[24] = {111}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {12}:bv[24] : o4[t]:bv[24] = {112}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {13}:bv[24] : o4[t]:bv[24] = {113}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {14}:bv[24] : o4[t]:bv[24] = {114}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {15}:bv[24] : o4[t]:bv[24] = {115}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {16}:bv[24] : o4[t]:bv[24] = {116}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {17}:bv[24] : o4[t]:bv[24] = {117}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {18}:bv[24] : o4[t]:bv[24] = {118}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {19}:bv[24] : o4[t]:bv[24] = {119}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {20}:bv[24] : o4[t]:bv[24] = {120}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {21}:bv[24] : o4[t]:bv[24] = {121}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {22}:bv[24] : o4[t]:bv[24] = {122}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {23}:bv[24] : o4[t]:bv[24] = {123}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {24}:bv[24] : o4[t]:bv[24] = {124}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {25}:bv[24] : o4[t]:bv[24] = {125}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {26}:bv[24] : o4[t]:bv[24] = {126}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {27}:bv[24] : o4[t]:bv[24] = {127}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {28}:bv[24] : o4[t]:bv[24] = {128}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {29}:bv[24] : o4[t]:bv[24] = {129}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {30}:bv[24] : o4[t]:bv[24] = {130}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {31}:bv[24] : o4[t]:bv[24] = {131}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {32}:bv[24] : o4[t]:bv[24] = {132}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {33}:bv[24] : o4[t]:bv[24] = {133}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {34}:bv[24] : o4[t]:bv[24] = {134}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {35}:bv[24] : o4[t]:bv[24] = {135}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {36}:bv[24] : o4[t]:bv[24] = {136}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {37}:bv[24] : o4[t]:bv[24] = {137}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {38}:bv[24] : o4[t]:bv[24] = {138}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {39}:bv[24] : o4[t]:bv[24] = {139}:bv[24])
+	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {40}:bv[24] : o4[t]:bv[24] = {140}:bv[24])
+	> F

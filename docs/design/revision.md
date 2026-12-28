@@ -123,7 +123,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   depends on what is played, and each round looks one step further. The result is said
   in the comparisons of the two rules where they are enough, else in bits, and is read back
   before it is used. Formulas take over where the diagram of the bits gets too large, as
-  with products of wide numbers.
+  with products of wide numbers. Whether a region is an equality of two values is told by
+  the diagram of that equality only where their bits stand together: at two steps of one stream,
+  or where comparisons tie the two streams. Else the region itself is asked (`says_equal`): the diagram of the equality has
+  about 3 * 2^n nodes at n bits then, where that of `i1[t] = 0 ? o4[t] = 0 : o4[t] = 1` has
+  about 2 * n.
 - **Sets.** `src/set_cells.h` represents a region by the empty and nonempty
   cells of the Venn diagram, with one variable per cell. Eliminating an
   output projects the region onto the remaining values. The rules are
