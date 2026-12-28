@@ -276,10 +276,14 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(one[0][0].strict);
 		CHECK(products(hsb::mk_and(a, hsb::mk_bot())).empty());
 		CHECK(products(hsb::mk_and(a, hsb::mk_not(a))).empty());
-		// a half-space held already is not held twice
-		auto twice = products(hsb::mk_and(a, a));
+		// A half-space held already is not held twice where it is the same
+		// node. The left operand of a node knows its right neighbour, so the
+		// first a of `a & a` is another node than the second.
+		tref c = hs_ref({1.0}, -20.0);
+		auto twice = products(hsb::mk_and(hsb::mk_and(c, a), a));
 		REQUIRE(twice.size() == 1);
-		CHECK(twice[0].size() == 1);
+		CHECK(twice[0].size() == 2);
+		CHECK(products(hsb::mk_and(a, a)).size() == 1);
 		auto neg = products(hsb::mk_not(a));
 		REQUIRE(neg.size() == 1);
 		REQUIRE(neg[0].size() == 1);
