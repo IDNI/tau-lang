@@ -87,6 +87,27 @@ add_compile_same_test(compile_types-qlt_sometimes
 	"(always o1[t]:qlt = i1[t]:qlt) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt = {7}:qlt))."
 	INPUT "1~1/2~-3" EXPECT "o1[0] := 1~o1[1] := 1/2~o1[2] := -3"
 	KIND TABLE)
+# o2 equals the input and o1 is below it. A table writes 0 for an output of an order type
+# only where every value of it is right, wherever the other outputs stand: 0 is not below
+# o2 = -5.
+add_compile_same_test(compile_types-qlt_below_a_later_output
+	"(always (o1[t]:qlt < o2[t]:qlt && o2[t]:qlt <= i1[t]:qlt && i1[t]:qlt <= o2[t]:qlt)) && (sometimes (o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
+	INPUT "-5~1~-3" EXPECT "o2[0] := -5~o2[1] := 1~o2[2] := -3")
+# The same without a goal.
+add_compile_same_test(compile_types-qlt_below_a_later_output_always
+	"always (o1[t]:qlt < o2[t]:qlt && o2[t]:qlt <= i3[t]:qlt && i3[t]:qlt <= o2[t]:qlt)."
+	INPUT "-5~1~-3" EXPECT "o2[0] := -5~o2[1] := 1~o2[2] := -3")
+add_compile_same_test(compile_types-qlt_below_one_of_two_inputs
+	"(always (o1[t]:qlt < o2[t]:qlt && (i2[t]:bv[1] = 1 -> o2[t]:qlt = i1[t]:qlt) && (i2[t]:bv[1] = 0 -> o2[t]:qlt = i3[t]:qlt))) && (sometimes (o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
+	INPUT "0~0~0~0~0~0" EXPECT "o2[0] := 0")
+# The rule between the two outputs written last, so that o2 is placed before o1.
+add_compile_same_test(compile_types-qlt_below_an_earlier_output
+	"(always (o2[t]:qlt <= i1[t]:qlt && i1[t]:qlt <= o2[t]:qlt && o1[t]:qlt < o2[t]:qlt)) && (sometimes (o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
+	INPUT "-5~1~-3" EXPECT "o2[0] := -5~o2[1] := 1~o2[2] := -3")
+# Each output can have any value beside one of the other that is not 0. Both cannot be 0.
+add_compile_same_test(compile_types-qlt_not_both_zero
+	"(always (o1[t]:qlt != 0 || o2[t]:qlt != 0 || i1[t]:qlt > {3}:qlt)) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
+	INPUT "-5~1~4")
 # Copy the first point twice, then the second point. The current
 # input alone gives the wrong answer after the first step.
 add_compile_same_test(compile_types-qlt_previous_point

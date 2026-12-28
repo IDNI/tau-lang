@@ -1693,3 +1693,11 @@ request_for_32_eventual_goals
 	> i1:bv[1] := in file("i1")
 	> run 2 steps G ((i33[t]:bv[1] = 1) -> ((i1[t]:bv[1] = 1) U (F (o1[t]:bv[1] = 1) && F (o2[t]:bv[1] = 1) && F (o3[t]:bv[1] = 1) && F (o4[t]:bv[1] = 1) && F (o5[t]:bv[1] = 1) && F (o6[t]:bv[1] = 1) && F (o7[t]:bv[1] = 1) && F (o8[t]:bv[1] = 1) && F (o9[t]:bv[1] = 1) && F (o10[t]:bv[1] = 1) && F (o11[t]:bv[1] = 1) && F (o12[t]:bv[1] = 1) && F (o13[t]:bv[1] = 1) && F (o14[t]:bv[1] = 1) && F (o15[t]:bv[1] = 1) && F (o16[t]:bv[1] = 1) && F (o17[t]:bv[1] = 1) && F (o18[t]:bv[1] = 1) && F (o19[t]:bv[1] = 1) && F (o20[t]:bv[1] = 1) && F (o21[t]:bv[1] = 1) && F (o22[t]:bv[1] = 1) && F (o23[t]:bv[1] = 1) && F (o24[t]:bv[1] = 1) && F (o25[t]:bv[1] = 1) && F (o26[t]:bv[1] = 1) && F (o27[t]:bv[1] = 1) && F (o28[t]:bv[1] = 1) && F (o29[t]:bv[1] = 1) && F (o30[t]:bv[1] = 1) && F (o31[t]:bv[1] = 1) && F (o32[t]:bv[1] = 1))))
 	> stop
+
+# o2 is the input and o1 is below it: at -5 neither 0 nor a number above it is a value of o1.
+output_below_an_output_that_follows_the_input
+	right o2 -5 1 -3
+	right no o1\[0\] := [0-9]
+	input i1 -5 1 -3
+	> i1 : qlt := in file("i1")
+	> run 3 steps (always (o1[t]:qlt < o2[t]:qlt && o2[t]:qlt <= i1[t]:qlt && i1[t]:qlt <= o2[t]:qlt)) && (sometimes (o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))
