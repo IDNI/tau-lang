@@ -2797,8 +2797,10 @@ std::vector<call_index> indexes_of_ref(tref ref) {
 template <NodeType node>
 struct index_relation {
 	using tau = tree<node>;
-	// In the fixed point walk -1-d denotes the moving index less d.
-	// It exceeds every fixed number and admits every written shift.
+	// In the fixed point walk moving_index - d denotes the moving index less d.
+	// It exceeds every number that a text writes and admits every written shift.
+	static constexpr int64_t moving_index = int64_t{ 1 } << 62;
+	static bool moves(int64_t k) { return k > std::numeric_limits<int_t>::max(); }
 	using numbers_t = std::vector<int64_t>;
 	using variables_t = std::map<uint64_t, int64_t>;
 
@@ -2845,7 +2847,7 @@ struct index_relation {
 		for (const call& c : r.calls) for (const call_index& i : c.at)
 			if (i.kind == call_index::relative) {
 				auto it = v.find(i.name);
-				if (it != v.end() && it->second >= 0 && it->second < i.value) return {};
+				if (it != v.end() && it->second < i.value) return {};
 			}
 		return v;
 	}
@@ -2898,12 +2900,7 @@ struct index_relation {
 			auto [it, fresh] = done.try_emplace(std::move(start), false);
 			if (fresh) {
 				check_limits();
-				// No index moves here: a negative one is written, and no
-				// rule takes that call.
-				const bool taken = std::ranges::none_of(it->first.second,
-					[](int64_t n) { return n < 0; });
-				path.push_back({ &it->second,
-					taken ? calls_of(it->first) : std::vector<state_t>{} });
+				path.push_back({ &it->second, calls_of(it->first) });
 			} else if (!it->second) return true;
 			while (!path.empty() && path.back().todo.empty()) {
 				*path.back().finished = true;
@@ -3177,8 +3174,10 @@ struct recurrence_values {
 		result<void> r;
 		if (!max_shift) return r.with_value();
 		using state = typename index_relation<node>::state_t;
+		constexpr int64_t moving_index = index_relation<node>::moving_index;
+		auto moves = index_relation<node>::moves;
 		state start{ get_rr_sig<node>(main_at(0)), std::vector<int64_t>(arity) };
-		start.second[0] = -1;
+		start.second[0] = moving_index;
 		std::vector<state> todo{ start };
 		std::set<state> seen{ start }, shapes;
 		uint64_t pairs = 0;
@@ -3192,24 +3191,24 @@ struct recurrence_values {
 				size_t first = 0, last = 0, moving = 0;
 				for (size_t j = 0; j < at.size(); ++j) {
 					if (unused.contains({ sig, j })) at[j] = 0;
-					if (at[j] >= 0) continue;
-					shifted |= at[j] < -1;
+					if (!moves(at[j])) continue;
+					shifted |= at[j] < moving_index;
 					if (shifted && !several) return r.with_value();
 					if (!moving || at[j] > lead) { first = j; lead = at[j]; }
 					if (!moving || at[j] < at[last]) last = j;
 					++moving;
 				}
 				if (!moving) continue;
-				for (auto& k : at) if (k < 0) k -= lead + 1;
+				for (auto& k : at) if (moves(k)) k += moving_index - lead;
 				if (!seen.insert(call).second) continue;
 				// Trace a difference back to the copy that began it. Each
 				// ordered pair can add at most max_shift. More requires
 				// revisiting a pair with a different difference.
 				if (moving > 1) {
 					auto shape = call;
-					for (auto& k : shape.second) if (k < 0) k = -1;
+					for (auto& k : shape.second) if (moves(k)) k = moving_index;
 					if (shapes.insert(shape).second) pairs += moving * (moving - 1);
-					if (uint64_t(-1 - at[last]) > pairs * max_shift)
+					if (uint64_t(moving_index - at[last]) > pairs * max_shift)
 						return r.with_error(code::unsupported_operation,
 							"in " + dict(sig.name) + ", index " + std::to_string(first + 1)
 							+ " and index " + std::to_string(last + 1)
