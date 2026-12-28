@@ -2847,43 +2847,15 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	return r.with_value(fm);
 }
 
-// Folds constants out of quantifiers, negations and the binary connectives:
-// ex x T = all x T = T, ex x F = all x F = F, !T = F, !F = T, plus the usual
-// T/F identities for && and ||. Such residues can be left behind by
-// substitution based eliminations, which rebuild nodes without running the
-// construction hooks.
+// Substitution based eliminations rebuild nodes without running the construction
+// hooks. The hooks fold everything but a quantifier over T or F, and fold again
+// what stands around one that goes.
 /** @internal @copydoc fold_trivial_quantifiers @endinternal */
 template <NodeType node>
 tref fold_trivial_quantifiers(tref fm) {
-	using tau = tree<node>;
-	auto f = [](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff)) return n;
-		const auto& c = t[0];
-		// !T → F, !F → T
-		if (c.is(tau::wff_neg)) {
-			tref b = c.first();
-			if (tau::get(b).equals_T()) return tau::_F();
-			if (tau::get(b).equals_F()) return tau::_T();
-		}
-		// Boolean identities: T/F with && and ||
-		if (c.is(tau::wff_and)) {
-			tref l = c.first(), r = c.second();
-			if (tau::get(l).equals_T()) return r;
-			if (tau::get(r).equals_T()) return l;
-			if (tau::get(l).equals_F() || tau::get(r).equals_F())
-				return tau::_F();
-		}
-		if (c.is(tau::wff_or)) {
-			tref l = c.first(), r = c.second();
-			if (tau::get(l).equals_T() || tau::get(r).equals_T())
-				return tau::_T();
-			if (tau::get(l).equals_F()) return r;
-			if (tau::get(r).equals_F()) return l;
-		}
-		return fold_constant_scope<node>(n);
-	};
-	return post_order<node>(fm).apply_unique(f);
+	use_hooks_guard<node> hooks_on(true);
+	return post_order<node>(tree<node>::reget(fm)).apply_unique(
+		fold_constant_scope<node>);
 }
 
 template <NodeType node>
@@ -3121,11 +3093,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 			"quantifier/temporal normalization failed");
 	}
 	LOG_DEBUG << "Normalized quantifier and temporal layers: " << LOG_FM(fm);
-	// Substitution based eliminations rebuild nodes without running the
-	// construction hooks, so trivially foldable residues (constant
-	// equations, quantifiers over T/F...) may survive; rebuild with hooks
-	// and fold the remaining trivial quantifiers.
-	fm = fold_trivial_quantifiers<node>(tau::reget(fm));
+	fm = fold_trivial_quantifiers<node>(fm);
 	// Apply present function/predicate definitions
 	{
 		auto sg = r.open("expand_definitions");

@@ -162,16 +162,11 @@ template <NodeType node>
 tref normalize_or_keep(auto& r, tref fm, std::string_view why);
 
 /**
- * @brief Fold trivial quantifiers and Boolean identities in a WFF.
+ * @brief Fold trivial quantifiers and what the construction hooks fold in a WFF.
  *
- * Simplifies, bottom-up:
- *   - `ex x T → T`, `ex x F → F`, `all x T → T`, `all x F → F`
- *   - `!T → F`, `!F → T`
- *   - `T && A → A`, `A && T → A`, `F && A → F`, `A && F → F`
- *   - `T || A → T`, `A || T → T`, `F || A → A`, `A || F → A`
- *
- * Such residues are left by substitution-based eliminations, which rebuild
- * nodes without running the construction hooks.
+ * Builds the formula again with the hooks on, and takes `ex x` and `all x` off
+ * `T` and `F`, bottom-up. Such residues are left by substitution-based
+ * eliminations, which rebuild nodes without running the hooks.
  * @tparam node Tree node type.
  * @param fm Formula to simplify.
  * @return Simplified formula.
