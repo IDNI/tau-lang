@@ -1,10 +1,6 @@
 ![The TAU logo](/docs/images/tau_logo.svg)
 
-Tau advances formal methods by removing coding from the process, while expanding its industrial capability, reliability and ease of maintenance. Tau enables you to automatically create the most complex, provably correct software, by simply writing sentences about what you want the software to do.
-
-Tau Language is able to embed and extend the most powerful decidable knowledge representation languages, logics, and Boolean algebras to describe states in the specification.
-
-This document covers general remarks for the development and testing of the Tau Language and the Tau Language API.
+This guide covers building and testing Tau and its API. For the language and command line see the [README](README.md).
 
 # General remarks
 
@@ -36,35 +32,36 @@ Check the `README.md` for full platform-specific instructions, and the "Build Co
 
 `devel` is the unoptimized build for quick checks, into `build/devel/`. It builds with `-O0 -DDEBUG -g0`: `assert()` and every `DBG(...)` block stay live, the `LOG_ENABLED_CHANNELS` list of `src/logging.h` applies as with `-DTAU_LOG_CHANNELS=ON`, and the binary runs slowly. Like `release`, it caches costly computations (`TAU_CACHE=ON`) and builds no benchmarks.
 
-The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn caching off (`TAU_CACHE=OFF`). They exist for gdb sessions only: never build, test or verify with them.
+The `debug` presets use `-O0 -DDEBUG -ggdb3` in `build/debug/` and keep the default `TAU_CACHE=ON`. Reserve them for gdb sessions.
 
 ## Other build types
 
-- **`RelWithDebInfo`** (`./dev preset relwithdebinfo`, into `build/relwithdebinfo/`) — `-O3 -DNDEBUG -g`, enables `TAU_CACHE`, builds benchmarks.
+- **`RelWithDebInfo`** (`./dev preset relwithdebinfo`, into `build/relwithdebinfo/`) uses `-O3 -DNDEBUG -g`. Like the other native presets it keeps caching on and leaves benchmark tests off by default.
 - **`Coverage`** (the `coverage` preset: gcc, into `build/coverage-gcc/`) — instruments with `--coverage` and builds every test suite. `./dev coverage` builds it, runs its tests and writes the `lcov`/`genhtml` report into `build/coverage-gcc/coverage/`.
 
 ## Useful CMake options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `TAU_BUILD_TESTS` | OFF | Build all test targets (unit, integration, API, REPL) |
+| `TAU_BUILD_TESTS` | OFF | Build unit, integration, API and REPL tests |
+| `TAU_BUILD_BENCHMARK` | OFF | Build the executable and include benchmark tests |
 | `TAU_BUILD_EXECUTABLE` | ON (if nothing else selected) | Build the `tau` REPL/interpreter |
 | `TAU_BUILD_STATIC_LIBRARY` | OFF | Build `libTAU.a` in the default build and install the tau SDK (`libTAU.a`, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>` |
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
 | `TAU_USE_CCACHE` | ON | Use ccache for faster rebuilds |
 | `TAU_PACK_SHARDS` | 8 or 0 | Compile the engine's templates once, in this many units; `0` compiles them in one unit and again in every unit that uses them. A build with C++ tests compiles one more unit for each small set of algebras that suites use. By default 8 on 64-bit Linux with the default algebras, with gcc or in optimized builds with clang, else 0 |
-| `TAU_SPLIT_HEADERS` | OFF | For a folder in which the engine is changed and built again and again; with `TAU_PACK_SHARDS`, clang and Python 3: compile each larger function template of the engine in one unit only, so that a change inside a function rebuilds one unit instead of nearly all. The build does the cutting (`cmake/tau-split.cmake`); a new function needs no entry anywhere |
-| `TAU_TEST_PCH` | ON with clang and gcc | Precompile the headers every C++ suite includes first |
+| `TAU_SPLIT_HEADERS` | OFF | With pack shards, clang and Python 3, compile eligible large templates separately. See [Build Commands](AGENTS.md#build-commands) for exclusions and rebuilds. |
+| `TAU_TEST_PCH` | ON with clang and gcc outside MSVC and Emscripten | Precompile the headers every C++ suite includes first |
 | `TAU_ADDRESS_SANITIZER` | OFF | Build with ASan |
 | `TAU_LOG_CHANNELS` | OFF | Enable debug/trace logging channels |
 
 # Executables
 
-The following executables are built from `src/CMakeLists.txt`:
+The `tau` executable includes the compiler.
 
 - **`tau`** — the main REPL and interpreter. Reads specs from files or stdin, runs the interactive REPL with command history, normalization, satisfiability checking, and specification execution.
-- **`tau compile`** — the ahead-of-time compiler is a verb of the `tau` binary, not a separate executable. `tau compile spec.tau [-o exe] [-c c++-compiler]` synthesizes the spec, emits `spec.tau.build/` (a driver `main.cpp` plus a `CMakeLists.txt` that finds the tau SDK, by default the running tau's, and links `TAU::TAU`) and builds a standalone executable that steps the strategy like `tau spec.tau` does. Emitting a C++ header with the synthesized class is the library API (`build_program_desc` + `emit_program`, `src/cpp_codegen.h`).
+- **`tau compile`** synthesizes a strategy and builds a standalone executable. See [Generate and compile a spec](README.md#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile) for artifact paths and compiler selection. To emit a C++ header with the synthesized class, use `build_program_desc` and `emit_program` in `src/cpp_codegen.h`.
 
 # Testing
 
