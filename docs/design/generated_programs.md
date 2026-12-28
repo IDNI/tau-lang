@@ -60,10 +60,12 @@ again for each program. The project that `tau gen` writes says `-fno-lto`. An ar
 that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
 `-ffat-lto-objects`) leaves no choice, and there the link compiles the engine.
 
-**Edges are numbers in one array.** The generated code stores one record
-per edge and uses the same lookup code for all of them. A compiler reads an array of
-any length at once, but optimizes a function with one statement per edge in a time that
-grows faster than the number of edges.
+**Each guard cube gives one table edge.** A move of the data game already
+has one cube. A Spot label can give several, all counted toward the limit.
+`table_layout` orders the inputs, step guards and flag outputs once. When
+two flags test the same bit against zero and one, either test can supply
+the bit for both slots. The executable stores the edges in one numeric
+array because optimizing one statement per edge takes superlinear time.
 
 **The library class plays a fixed table in place.** The executable reads its
 variable-length records once to set up the interpreter, including atoms that need

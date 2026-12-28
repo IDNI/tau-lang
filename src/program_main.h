@@ -91,6 +91,8 @@ struct tuple_stream {
 	list<tuple_member> members;
 };
 
+struct term_content;
+
 /// @brief The terms of a table program, filled by table::terms once the
 /// types are there. An edge names an atom and a value by the order in which
 /// they were added here, from 0.
@@ -106,9 +108,9 @@ public:
 	/// chose it; added in the order the specification names them.
 	void constant(const char* name, std::size_t type, tref value);
 private:
-	friend struct term_table_access;
-	explicit term_table(void* content) : content_(content) {}
-	void* content_;
+	friend struct term_content;
+	explicit term_table(term_content* content) : content_(content) {}
+	term_content* content_;
 };
 
 /**

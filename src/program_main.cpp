@@ -15,11 +15,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,13 +64,13 @@ public:
 	// an option that only prints something, or a bad one.
 	std::optional<int> start(int argc, char** argv, const settings& s) {
 		auto& repo = idni::options();
-		auto init = tau_init<node_t>();
-		init.print_pending();
-		if (!init.has_value()) return 1;
-		auto declared = declare_program_options(repo,
-			tau_artifact_option_set, tau_artifact_surfaces);
-		declared.print_pending();
-		if (!declared.has_value()) return 1;
+		auto ok = [](auto&& step) {
+			step.print_pending();
+			return step.has_value();
+		};
+		if (!ok(tau_init<node_t>())) return 1;
+		if (!ok(declare_program_options(repo,
+			tau_artifact_option_set, tau_artifact_surfaces))) return 1;
 		// the repository keeps a reference to it; the hook runs on each
 		// write, so parse_args() sets the filter
 		static auto severity = boost::log::trivial::info;
@@ -83,12 +83,9 @@ public:
 		if (!s.charvar) api<node_t>::set_charvar(false);
 		bound.print_pending();
 		if (bound.has_error()) return 1;
-		auto env = repo.load_env("TAU_");
-		env.print_pending();
-		if (!env.has_value()) return 1;
+		if (!ok(repo.load_env("TAU_"))) return 1;
 		auto parsed = repo.parse_args(argc, argv, artifact_args_config);
-		parsed.print_pending();
-		if (!parsed.has_value()) return 1;
+		if (!ok(parsed)) return 1;
 		if (!parsed.value().inputs.empty()) {
 			std::cerr << "program takes no input file: "
 				<< parsed.value().inputs.front() << "\n";
@@ -110,7 +107,7 @@ public:
 
 	// Runs the interpreter that @p make builds as `tau FILE` does. Returns the
 	// exit code.
-	int play(const std::function<result<interpreter<node_t>>()>& make) {
+	int play(auto make) {
 		run_to_end<node_t> run(benchmarks_);
 		return run.play(make(), quit_on_idle_);
 	}
@@ -191,55 +188,43 @@ io_context<node_t> streams_of(const table& t) {
 	return ctx;
 }
 
+} // namespace
+
+// The generated file sees only the four builders, never the engine types.
 struct term_content {
 	std::vector<std::pair<std::string, tref>> atoms, values;
 	trefs history;
 	std::vector<std::pair<tref, tref>> constants;
-};
 
-} // namespace
-
-// The one way into a term_table's content, whose type the header leaves out.
-struct term_table_access {
-	static term_table over(term_content& c) { return term_table(&c); }
-	static term_content& of(term_table& t) {
-		return *static_cast<term_content*>(t.content_);
+	explicit term_content(const table& t) {
+		term_table terms(this);
+		t.terms(terms);
 	}
 };
 
 void term_table::atom(const char* prop, tref formula) {
-	term_table_access::of(*this).atoms.emplace_back(prop, formula);
+	content_->atoms.emplace_back(prop, formula);
 }
 
 void term_table::value(const char* name, tref constant) {
-	term_table_access::of(*this).values.emplace_back(name, constant);
+	content_->values.emplace_back(name, constant);
 }
 
 void term_table::history(tref formula) {
-	term_table_access::of(*this).history.push_back(formula);
+	content_->history.push_back(formula);
 }
 
 void term_table::constant(const char* name, std::size_t type, tref value) {
 	using tau = tree<node_t>;
-	term_table_access::of(*this).constants.emplace_back(tau::get(tau::bf,
+	content_->constants.emplace_back(tau::get(tau::bf,
 		tau::get_typed(tau::variable,
 			tau::get(tau::uconst_name, std::string(name)), type)), value);
 }
 
 namespace {
 
-// Plays the embedded specification as `run` does.
-int play_spec(driver& d, const settings& s) {
-	return d.play([&] {
-		return api<node_t>::get_interpreter(std::string(s.spec)); });
-}
-
-int play_table(int argc, char** argv, const settings& s, const table& t) {
+int play_table(driver& d, const settings& s, const table& t) {
 	using tau = tree<node_t>;
-	driver d;
-	if (auto code = d.start(argc, argv, s)) return *code;
-	// a wish chooses among all moves, and a table has one for each case
-	if (!output_prefer_param.empty()) return play_spec(d, s);
 	if (!replay_types(t.types)) return 2;
 	const auto ctx = streams_of(t);
 	// The text of a value of type tau can name any stream of the
@@ -257,10 +242,7 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	// interpreter built below
 	bool_carrier_scope<node_t> carrier(t.bool_carrier);
 
-	term_content terms;
-	term_table filled = term_table_access::over(terms);
-	t.terms(filled);
-
+	term_content terms(t);
 	codegen::strategy strat;
 	strat.num_states = t.states;
 	strat.initial_state = t.initial_state;
@@ -268,22 +250,34 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	strat.edges.resize(t.states);
 	std::vector<std::vector<trefs>> templates(t.states);
 	std::vector<std::vector<std::vector<bool>>> is_counter(t.states);
-	std::vector<std::vector<std::vector<std::pair<std::string, tref>>>>
-		witnesses(t.states);
+	std::vector<std::vector<decltype(terms.values)>> witnesses(t.states);
 	const size_t guard_size = strat.num_inputs + t.flag_outputs.size;
 	for (const std::int32_t* at = t.edges.begin(); at != t.edges.end(); ) {
 		const size_t from = static_cast<size_t>(*at++);
-		codegen::edge e;
+		auto& e = strat.edges[from].emplace_back();
 		e.dst = static_cast<size_t>(*at++);
+		e.guard.reserve(guard_size);
 		for (size_t k = 0; k < guard_size; ++k)
 			e.guard.push_back(static_cast<std::int8_t>(*at++));
-		strat.edges[from].push_back(std::move(e));
-		auto& w = witnesses[from].emplace_back();
-		for (std::int32_t n = *at++; n > 0; --n)
-			w.push_back(terms.values[static_cast<size_t>(*at++)]);
-		auto& solved = templates[from].emplace_back();
-		auto& counter = is_counter[from].emplace_back();
-		for (std::int32_t n = *at++; n > 0; --n, ++at) {
+		// A missing tail of an edge list is empty. Grow it only up to the
+		// last edge with a value or a template, keeping the guard's index.
+		auto here = [&](auto& rows) -> auto& {
+			auto& row = rows[from];
+			row.resize(strat.edges[from].size());
+			return row.back();
+		};
+		if (std::int32_t n = *at++; n > 0) {
+			auto& w = here(witnesses);
+			w.reserve(static_cast<size_t>(n));
+			for (; n > 0; --n)
+				w.push_back(terms.values[static_cast<size_t>(*at++)]);
+		}
+		std::int32_t n = *at++;
+		if (n <= 0) continue;
+		auto& solved = here(templates);
+		auto& counter = here(is_counter);
+		solved.reserve(static_cast<size_t>(n));
+		for (; n > 0; --n, ++at) {
 			tref atom = terms.atoms[static_cast<size_t>(*at / 4)].second;
 			solved.push_back(*at & 1 ? tau::build_wff_neg(atom) : atom);
 			counter.push_back((*at & 2) != 0);
@@ -338,20 +332,24 @@ int play_table(int argc, char** argv, const settings& s, const table& t) {
 	});
 }
 
-int solve_spec(int argc, char** argv, const settings& s) {
-	driver d;
-	if (auto code = d.start(argc, argv, s)) return *code;
-	return play_spec(d, s);
+[[noreturn]] void execute(int argc, char** argv, const settings& s, const table* t) {
+	leave(on_own_stack([&] {
+		driver d;
+		if (auto code = d.start(argc, argv, s)) return *code;
+		// A preference chooses among all moves. A table has one for each case.
+		if (t && output_prefer_param.empty()) return play_table(d, s, *t);
+		return d.play([&] { return api<node_t>::get_interpreter(std::string(s.spec)); });
+	}));
 }
 
 } // namespace
 
 int run_table(int argc, char** argv, const settings& s, const table& t) {
-	leave(on_own_stack([&] { return play_table(argc, argv, s, t); }));
+	execute(argc, argv, s, &t);
 }
 
 int run_spec(int argc, char** argv, const settings& s) {
-	leave(on_own_stack([&] { return solve_spec(argc, argv, s); }));
+	execute(argc, argv, s, nullptr);
 }
 
 tref constant(const char* family, int param, const char* text) {

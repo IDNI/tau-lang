@@ -10,20 +10,9 @@
 #include "tau_diagnostics.h"
 #include "ltl_aba_limits.h"
 #include "hoa_scan.h"
-#include <cerrno>
-#include <climits>
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-
-#include <algorithm>
-#include <cassert>
-#include <cctype>
-#include <cstdio>
-#include <functional>
-#include <map>
 #include <optional>
-#include <set>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>

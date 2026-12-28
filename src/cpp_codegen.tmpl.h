@@ -62,14 +62,8 @@ inline bool is_cpp_reserved_word(const std::string& name) {
 	return words.contains(name);
 }
 
-// The cubes of an edge label (`hoa_label::to_dnf`), one generated edge each.
-//
-// LG-4: Spot prints strategy edge labels as sums of products, so a label
-// may carry '|' and parentheses; reading it conjunct by conjunct would pick
-// a wrong AP or widen the guard to `true`. Every cube of the label is an
-// edge, whatever their number; a label that does not read is an error,
-// never an omitted edge: a program or a table that lacks a transition of
-// the strategy does not play it.
+// Spot prints sums of products. Splitting at '&' can widen a guard to
+// true. Dropping an unreadable label would lose a move of the strategy.
 inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 	result<hoa_label::dnf> r;
 	auto cubes = hoa_label::to_dnf(text);
@@ -79,11 +73,10 @@ inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 	return r.with_value(std::move(*cubes));
 }
 
-// The number of edges the table of @p aut has: one per cube of every edge
-// label, as table_layout::build_edges walks them. A label may print as a sum of
-// products, so this is not the number of HOA edges; a bound on the size of
-// a table counts what the table holds. A label that does not read counts as
-// one, and the build of the table reports it.
+// A table holds one edge per cube. The data game's write_automaton emits
+// one conjunction of distinct input tests and positive output claims per
+// move. Spot labels can have any number of cubes. Count an unreadable
+// label as one and let the table builder report it.
 inline size_t table_edge_count(const hoa_automaton& aut) {
 	size_t n = 0;
 	for (size_t s = 0; s < aut.num_states && s < aut.edges.size(); ++s)
@@ -91,6 +84,14 @@ inline size_t table_edge_count(const hoa_automaton& aut) {
 			auto cubes = hoa_label::to_dnf(e.guard_label);
 			n += cubes ? cubes->size() : 1;
 		}
+	return n;
+}
+
+template <NodeType node>
+size_t table_edge_count(const ltl_aba_solution<node>& sol) {
+	if (!sol.data_game) return table_edge_count(sol.aut);
+	size_t n = 0;
+	for (const auto& row : sol.aut.edges) n += row.size();
 	return n;
 }
 
@@ -126,18 +127,9 @@ const tree<node>* assigned_term(tref atom_ref) {
 	return nullptr;
 }
 
-// Whether a carrier-typed output atom is a flag, and if so whether its guard
-// slot is the complement of its prop (true) or the prop itself (false).
-// A flag output's guard slot is written into the variable as-is
-// (table_step_provider, emit_program), so a carrier-typed output atom is a
-// flag only when its prop's truth decides the variable's value: `var = 1`
-// (false: the slot is the value), `var = 0` (true: the slot is the value's
-// complement, and the table flips it so writers never see the
-// difference), or a synthesis-internal state bit (o__ltl_ms*, o__ltl_s*),
-// whose atoms are built as `var = 1`. nullopt for any other carrier atom
-// (`var = x`), which takes the witness path. The atom reaches here
-// canonicalised: bf_eq over two bf children, a constant one being a typed
-// bf_t or bf_f.
+// A flag slot writes the bit directly. The canonical equality to bf_t
+// (including a synthesis state bit) gives its value, equality to bf_f
+// gives its complement. Other comparisons like var = x need a witness.
 template <NodeType node>
 std::optional<bool> carrier_flag_negated(tref atom_ref, tref io_var_ref) {
 	using tau = tree<node>;
@@ -207,14 +199,9 @@ bool atom_fixes_output(tref atom_ref, field_kind kind) {
 		|| c->child_is(tau::bf_t));
 }
 
-// Snapshot the emitting process's full ba-type registry, in id order, as
-// replayable recipes: a reserved builder, a pack family (+param), or a bare
-// syntactic type tree. The program replays every entry and checks its
-// id, so each numeric type id baked anywhere in the desc resolves to the
-// same type in the artifact -- static initialization registers types before
-// main in both processes, in an order neither controls, and only a full
-// replay-with-assert makes the numbering portable. An unsupported_operation
-// error names a type none of the three recipes rebuilds.
+// Static initialization can register types in a different order before
+// each main. Replay the whole registry by id and check each id so even
+// a type used only in a nested term keeps its meaning.
 template <NodeType node>
 result<std::vector<ba_type_entry>> snapshot_ba_type_registry() {
 	using namespace ba_types_detail;
@@ -465,9 +452,9 @@ struct table_layout {
 	std::map<std::string, table_prop> props;
 	std::vector<std::pair<size_t, bool>> slots;
 	std::vector<std::pair<std::string, tref>> inputs, witnesses;
-	// for each flag, the stream it is written to, and the stream whose
-	// value its slot is ("" for the truth of another atom)
-	std::vector<std::string> flags, flag_streams, templates;
+	std::vector<std::string> flags, templates;
+	// Slots whose literals decide the same stream, after polarity reversal.
+	std::map<std::string_view, std::vector<size_t>> flag_slots;
 
 	explicit table_layout(const hoa_automaton& a) : aut(a) {
 		for (size_t i = 0; i < a.aps.size(); ++i)
@@ -478,6 +465,21 @@ struct table_layout {
 		auto& p = props[name];
 		slots.emplace_back(p.index, negate);
 		return p;
+	}
+
+	std::vector<std::int8_t> guard(const std::vector<std::int8_t>& bits) const {
+		std::vector<std::int8_t> g;
+		g.reserve(slots.size());
+		for (auto [index, flip] : slots)
+			g.push_back(static_cast<std::int8_t>(flip ? -bits[index] : bits[index]));
+		// If a cube decides o = 1 but leaves o = 0 free, both slots
+		// still write the same bit. Only fill the free ones.
+		for (const auto& [name, group] : flag_slots) {
+			std::int8_t value = 0;
+			for (auto k : group) if (g[k]) value = g[k];
+			for (auto k : group) if (!g[k]) g[k] = value;
+		}
+		return g;
 	}
 
 	// Index a cube once. In guard order a missing literal stays free and
@@ -506,20 +508,7 @@ struct table_layout {
 					}
 					auto& edge = rows[s].emplace_back();
 					edge.dst = e.dst;
-					edge.guard.reserve(slots.size());
-					for (auto [index, flip] : slots)
-						edge.guard.push_back(static_cast<std::int8_t>(
-							flip ? -bits[index] : bits[index]));
-					// Two flags of one stream hold its one value. A cube that
-					// decides one of them can leave the other free.
-					std::int8_t* flag = edge.guard.data()
-						+ (edge.guard.size() - flag_streams.size());
-					std::map<std::string_view, std::int8_t> decided;
-					for (size_t k = 0; k < flag_streams.size(); ++k)
-						if (flag[k]) decided[flag_streams[k]] = flag[k];
-					for (size_t k = 0; k < flag_streams.size(); ++k)
-						if (!flag[k] && !flag_streams[k].empty())
-							flag[k] = decided[flag_streams[k]];
+					edge.guard = guard(bits);
 					if constexpr (with_values) {
 						TAU_TRY_VOID(values(s, edge, outputs));
 					}
@@ -693,7 +682,7 @@ result<void> program_fields(const ltl_aba_solution<node>& sol,
 
 	// A stream with even one template is solved with all its atoms.
 	// Within each kind the first occurrence fixes the field order.
-	std::set<std::string> solved, baked;
+	std::set<std::string_view> solved, baked;
 	for (const auto& name : sol.output_props)
 		for (const auto& v : props[name].template_vars)
 			if (solved.insert(v).second) table.templates.push_back(v);
@@ -754,11 +743,13 @@ result<void> prepare_table(const ltl_aba_solution<node>& sol,
 		}
 		if (p.kind != field_kind::flag) continue;
 		// Only a comparison of one variable with zero flips its slot.
+		if (p.negated && !p.name.empty())
+			table.flag_slots[p.name].push_back(table.slots.size());
 		table.slot(name, p.negated.value_or(false));
 		table.flags.push_back(p.name);
-		table.flag_streams.push_back(p.negated ? p.name : "");
 		if (program) program->outputs.push_back({name, sanitize(name)});
 	}
+	std::erase_if(table.flag_slots, [](const auto& g) { return g.second.size() == 1; });
 	if (program) {
 		for (const auto& [name, var] : table.witnesses)
 			program->outputs.push_back({name, sanitize(name), field_kind::witness});
@@ -1037,10 +1028,11 @@ struct class_table {
 	std::vector<const edge_desc*> data;
 
 	class_table(const program_desc& d, size_t matched, bool revisable) {
+		if (revisable) return; // the original rows are already in play order
 		const size_t states = std::min(d.num_states, d.edges.size());
 		size_t count = 0;
 		for (size_t s = 0; s < states; ++s) count += d.edges[s].size();
-		if (!revisable && count) {
+		if (count) {
 			for (size_t n = count / d.num_states; n > 1 && bits < matched; n /= 2)
 				++bits;
 			for (size_t s = 0; s < states && bits; ++s)
@@ -1065,15 +1057,25 @@ struct class_table {
 			for (auto i = d.edges[s].rbegin(); i != d.edges[s].rend(); ++i)
 				data[--first[row(s, *i)]] = &*i;
 		// Equal totals alone leave room for a duplicate and a missing key.
-		direct = !revisable && bits == matched && first.size() == count + 1
+		direct = bits == matched && first.size() == count + 1
 			&& std::adjacent_find(first.begin(), first.end()) == first.end();
 	}
 };
 
 inline void emit_strategy(const program_desc& d, const class_table& t,
-	size_t matched, size_t slots, bool revisable, std::ostream& out)
+	size_t slots, bool revisable, std::ostream& out)
 {
-	if (revisable) out << R"(	int revision_count_ = 0;
+	const size_t matched = d.matched_slots();
+	auto transition = [&](const edge_desc& e, size_t end) {
+		out << "{{";
+		for (size_t k = t.bits; k < end; ++k) {
+			if (k != t.bits) out << ",";
+			out << e.slot(k);
+		}
+		out << "}, " << e.dst << "}";
+	};
+	if (revisable) {
+		out << R"(	int revision_count_ = 0;
 	strategy_type strat_ = load_initial_strategy();
 	static strategy_type load_initial_strategy() {
 		strategy_type strat_;
@@ -1082,34 +1084,32 @@ inline void emit_strategy(const program_desc& d, const class_table& t,
 		"\t\tstrat_.edges.resize(" << d.num_states << ");\n"
 		"\t\tstrat_.aps = program_aps();\n"
 		"\t\tstrat_.num_states = " << d.num_states << ";\n";
-	else {
-		out << "\t\tstatic constexpr tau_codegen_detail::fixed_strategy<" << t.bits
-			<< ", " << matched << ", " << slots - t.bits << ", "
-			<< (t.direct ? 0 : t.first.size() - 1) << ", " << t.data.size()
-			<< "> strat_ = {" << d.num_states << ", {{";
-		if (!t.direct) for (size_t i : t.first) out << i << ",";
-		out << "}, {";
-		if (slots == t.bits && std::ranges::all_of(t.data,
-			[](const auto* e) { return !e->dst; })) {
-			out << "}}};\n";
-			return;
-		}
-		out << "\n";
-	}
-	for (size_t s = 0; s + 1 < t.first.size(); ++s)
-		for (size_t i = t.first[s]; i < t.first[s + 1]; ++i) {
-			const auto& e = *t.data[i];
-			if (revisable) out << "\t\tstrat_.edges[" << s << "].push_back(";
-			else out << "\t\t\t";
-			out << "{{";
-			const size_t n = revisable ? std::max(slots, e.guard.size()) : slots;
-			for (size_t k = t.bits; k < n; ++k) {
-				if (k != t.bits) out << ",";
-				out << (k < e.guard.size() ? int{e.guard[k]} : 0);
+		for (size_t s = 0; s < d.num_states && s < d.edges.size(); ++s)
+			for (const auto& e : d.edges[s]) {
+				out << "\t\tstrat_.edges[" << s << "].push_back(";
+				transition(e, std::max(slots, e.guard.size()));
+				out << ");\n";
 			}
-			out << "}, " << e.dst << (revisable ? "});\n" : "},\n");
+		out << "\t\treturn strat_;\n\t}\n";
+		return;
+	}
+	out << "\t\tstatic constexpr tau_codegen_detail::fixed_strategy<" << t.bits
+		<< ", " << matched << ", " << slots - t.bits << ", "
+		<< (t.direct ? 0 : t.first.size() - 1) << ", " << t.data.size()
+		<< "> strat_ = {" << d.num_states << ", {{";
+	if (!t.direct) for (size_t i : t.first) out << i << ",";
+	out << "}, {";
+	if (slots != t.bits || std::ranges::any_of(t.data,
+		[](const auto* e) { return e->dst != 0; })) {
+		out << "\n";
+		for (const auto* e : t.data) {
+			out << "\t\t\t";
+			transition(*e, slots);
+			out << ",\n";
 		}
-	out << (revisable ? "\t\treturn strat_;\n\t}\n" : "\t\t}}};\n");
+		out << "\t\t";
+	}
+	out << "}}};\n";
 }
 
 // Zero leaves an omitted output at its default. Each other number selects
@@ -1160,7 +1160,7 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	using namespace codegen_detail;
 	result<bool> r;
 
-	const size_t matched = d.inputs.size() + d.step_guard_ks.size();
+	const size_t matched = d.matched_slots();
 
 	// The standalone step() reads its atoms from step `lookback` on, with
 	// no values before step 0; a Mealy view reading earlier steps from
@@ -1201,7 +1201,7 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 
 	// Distinct propositions may have the same sanitized C++ name.
 	for (const auto* fields : {&d.inputs, &d.outputs}) {
-		std::set<std::string> seen;
+		std::set<std::string_view> seen;
 		if (fields == &d.outputs) seen.insert("ok");
 		for (const auto& f : *fields)
 			if (is_cpp_reserved_word(f.cpp_name)
@@ -1253,7 +1253,7 @@ using tref = ::idni::tref;
 	const class_table t(d, matched, revisable);
 	if (revisable) out << revision_api;
 	out << "\n\toutputs step(const inputs& in) noexcept {\n\t\toutputs o;\n";
-	if (!revisable) emit_strategy(d, t, matched, matched + nflag, revisable, out);
+	if (!revisable) emit_strategy(d, t, matched + nflag, false, out);
 	if (d.inputs.empty()) out << "\t\t(void)in;\n";
 	if (matched) out << "\t\tbool ap[" << matched << "];\n";
 	size_t slot = 0;
@@ -1273,7 +1273,7 @@ using tref = ::idni::tref;
 	out << "\t\treturn o;\n\t}\n\nprivate:\n"
 		"\tstd::size_t state_ = " << d.initial_state << ";\n";
 	if (!d.step_guard_ks.empty()) out << "\tstd::size_t step_ = 0;\n";
-	if (revisable) emit_strategy(d, t, matched, matched + nflag, revisable, out);
+	if (revisable) emit_strategy(d, t, matched + nflag, true, out);
 	out << "};\n";
 	return r.with_assert_check_value(true);
 }

@@ -81,6 +81,8 @@ struct field_desc {
 struct edge_desc {
 	/// One literal per slot: 1 true, -1 false, 0 either.
 	std::vector<std::int8_t> guard;
+	/// A shorter guard leaves its remaining slots free.
+	int slot(size_t k) const { return k < guard.size() ? guard[k] : 0; }
 	/// destination state
 	size_t dst = 0;
 	/// (output prop, C++ expression of type tref) per witness output.
@@ -186,6 +188,7 @@ struct program_desc {
 	// step_guard_prop), matched like an extra input, never an output --
 	// its value (step >= k) is the artifact's own to compute.
 	std::vector<int_t> step_guard_ks;
+	size_t matched_slots() const { return inputs.size() + step_guard_ks.size(); }
 	// Artifact surface: numeric ba-type ids are the emitting process's own,
 	// made valid in the artifact by replaying ba_type_table (the full
 	// registry snapshot) before anything else.

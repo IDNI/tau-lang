@@ -29,6 +29,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "tlsf_parser.generated.h"
@@ -47,14 +48,19 @@ inline size_t nt_of(tref n) { return ptree::get(n).get_nt(); }
 
 inline trefs children(tref n) { return ptree::get(n).get_children(); }
 
-// The children of n that are nonterminals of kind k, at any depth below
-// nodes of other kinds.
-inline void collect(tref n, size_t k, trefs& out) {
-	for (tref c : children(n)) {
-		if (ptree::get(c).is_t()) continue;
-		if (nt_of(c) == k) out.push_back(c);
-		else collect(c, k, out);
-	}
+// The outermost matches in text order. Sections and syntax errors are
+// outside formulas, so a search for them can skip even a very deep formula.
+inline trefs collect(tref n, size_t kind) {
+	trefs found;
+	auto visit = [&](auto&& self, tref parent) -> void {
+		for (tref c : children(parent)) {
+			if (ptree::get(c).is_t()) continue;
+			if (nt_of(c) == kind) found.push_back(c);
+			else if (nt_of(c) != nt::fm) self(self, c);
+		}
+	};
+	visit(visit, n);
+	return found;
 }
 
 // The text "line N: " that starts a message about the text at byte pos.
@@ -70,15 +76,17 @@ inline std::string on_line(const std::string& text, tref n) {
 	return on_line(text, ptree::get(n).value.second[0]);
 }
 
-// The message of a syntax error at byte loc of text: its line and column,
-// and the character found there.
+inline std::string at_column(const std::string& text, size_t pos) {
+	const auto bol = pos ? text.rfind('\n', pos - 1) : std::string::npos;
+	auto at = on_line(text, pos);
+	at.insert(at.size() - 2, ", column "
+		+ std::to_string(bol == std::string::npos ? pos + 1 : pos - bol));
+	return at;
+}
+
+// The message of a syntax error at byte loc of text.
 inline std::string syntax_error(const std::string& text, size_t loc) {
-	if (loc > text.size()) loc = text.size();
-	const size_t bol = text.rfind('\n', loc == 0 ? 0 : loc - 1);
-	const size_t col = loc == 0 || bol == std::string::npos ? loc + 1
-		: loc - bol;
-	std::string at = on_line(text, loc);
-	at.insert(at.size() - 2, ", column " + std::to_string(col));
+	loc = std::min(loc, text.size());
 	std::string found;
 	if (loc == text.size()) found = "the end of the file";
 	else if (text[loc] == '\n' || text[loc] == '\r')
@@ -91,29 +99,9 @@ inline std::string syntax_error(const std::string& text, size_t loc) {
 			++n;
 		found = "'" + text.substr(loc, n) + "'";
 	}
-	return at + "the file is not a TLSF basic specification: unexpected "
+	return at_column(text, loc)
+		+ "the file is not a TLSF basic specification: unexpected "
 		+ found;
-}
-
-// Whether the formula n reads a signal.
-inline bool reads_signal(tref n) {
-	if (nt_of(n) == nt::ident) return true;
-	for (tref c : children(n))
-		if (!ptree::get(c).is_t() && reads_signal(c)) return true;
-	return false;
-}
-
-// Whether the formula n holds an operator over time, X aside, which only
-// reads a later step.
-inline bool reads_over_time(tref n) {
-	switch (nt_of(n)) {
-	case nt::f_until: case nt::f_release: case nt::f_weak_until:
-	case nt::f_always: case nt::f_sometimes: return true;
-	default: break;
-	}
-	for (tref c : children(n))
-		if (!ptree::get(c).is_t() && reads_over_time(c)) return true;
-	return false;
 }
 
 // Whether c can stand in a TLSF name.
@@ -180,12 +168,8 @@ inline size_t glued_operator(const std::string& text, size_t pos) {
 
 // The message about the operator letter at byte g that touches a name.
 inline std::string glued_message(const std::string& text, size_t g) {
-	const size_t bol = g == 0 ? std::string::npos : text.rfind('\n', g - 1);
-	std::string at = on_line(text, g);
-	at.insert(at.size() - 2, ", column "
-		+ std::to_string(bol == std::string::npos ? g + 1 : g - bol));
-	return at + "the operator " + text[g] + " touches a name, and TLSF reads "
-		"letters and digits side by side as one name";
+	return at_column(text, g) + "the operator " + text[g]
+		+ " touches a name, and TLSF reads letters and digits side by side as one name";
 }
 
 // The TLSF sign of a binary operator, nullptr for any other node kind.
@@ -218,17 +202,19 @@ inline tref open_binary(tref n) {
 	return n;
 }
 
+inline bool temporal_binary(size_t k) {
+	return k == nt::f_until || k == nt::f_release || k == nt::f_weak_until;
+}
+
 // Whether TLSF groups the operator `outer` and the operator `inner` of its
 // left or right operand, written without parentheses, the other way round.
 // In TLSF the binary operators bind, tightest first, as && || (-> <->) W U R,
 // with -> and <-> on one level; all but &&, || and R group to the right. Here
 // U, R and W bind tightest, the usual order of temporal logic.
 inline bool grouped_otherwise(size_t outer, size_t inner, bool left) {
-	auto temporal = [](size_t k) { return k == nt::f_until
-		|| k == nt::f_release || k == nt::f_weak_until; };
-	if (!temporal(inner)) return outer == nt::f_equiv
+	if (!temporal_binary(inner)) return outer == nt::f_equiv
 		&& inner == nt::f_imply && left;
-	if (!temporal(outer)) return true;
+	if (!temporal_binary(outer)) return true;
 	auto level = [](size_t k) {
 		return k == nt::f_weak_until ? 0 : k == nt::f_until ? 1 : 2; };
 	return level(inner) > level(outer)
@@ -237,136 +223,115 @@ inline bool grouped_otherwise(size_t outer, size_t inner, bool left) {
 
 // The name of the identifier n as the text writes it.
 inline std::string ident_of(const std::string& text, tref n) {
-	trefs names;
-	if (nt_of(n) == nt::name) names.push_back(n);
-	else collect(n, nt::name, names);
-	if (names.empty()) return {};
-	const size_t from = ptree::get(names[0]).value.second[0];
-	const size_t to = ptree::get(names[0]).value.second[1];
-	return text.substr(from, to - from);
+	if (nt_of(n) != nt::ident && nt_of(n) != nt::name) {
+		const auto names = collect(n, nt::name);
+		if (names.empty()) return {};
+		n = names.front();
+	}
+	const auto& range = ptree::get(n).value.second;
+	return text.substr(range[0], range[1] - range[0]);
 }
 
-struct converter {
-	std::set<std::string> inputs, outputs;
-	// the TLSF text, for the line of a message
-	const std::string* text = nullptr;
-	// set while the formula of fixed steps under construction has its
-	// `always`
-	bool fixed = false;
-	// The text of n read `ahead` steps later, under a temporal operator
-	// when `temporal`. Tau joins a formula of fixed steps to a temporal one
-	// only as a conjunct, so outside a temporal operator each largest
-	// formula that reads signals at fixed steps only is written under
-	// `always`, which says the same of a formula with one value for the
-	// whole run.
-	result<std::string> fm(tref n, int_t ahead, bool temporal) {
-		result<std::string> r;
-		if (!temporal && !fixed && reads_signal(n)
-			&& !reads_over_time(n))
-		{
-			fixed = true;
-			auto s = fm(n, ahead, false);
-			fixed = false;
-			if (!s.has_value()) return s;
-			return r.with_value("(always " + s.value() + ")");
-		}
-		auto sub = [&](size_t i, int_t a, bool tm) -> result<std::string> {
-			trefs fs;
-			for (tref c : children(n)) if (!ptree::get(c).is_t())
-				fs.push_back(c);
-			if (i >= fs.size()) {
-				result<std::string> e;
-				return e.with_error(code::parse_error,
-					on_line(*text, n) + "a TLSF formula is incomplete");
-			}
-			return fm(fs[i], a, tm);
-		};
-		auto bin = [&](const char* op, bool tm) -> result<std::string> {
-			result<std::string> r;
-			TAU_TRY(auto a, sub(0, ahead, tm));
-			TAU_TRY(auto b, sub(1, ahead, tm));
-			return r.with_value("(" + a + " " + op + " " + b + ")");
-		};
-		auto un = [&](const char* op, bool tm) -> result<std::string> {
-			result<std::string> r;
-			TAU_TRY(auto a, sub(0, ahead, tm));
-			return r.with_value("(" + std::string(op) + " " + a + ")");
-		};
-		if (const char* sign = binary_sign(nt_of(n))) {
-			bool left = true;
-			for (tref c : children(n)) if (!ptree::get(c).is_t()) {
-				tref o = open_binary(c);
-				if (o && grouped_otherwise(nt_of(n), nt_of(o), left))
-					return r.with_error(code::parse_error,
-						on_line(*text, o) + "the operators "
-						+ sign + " and " + binary_sign(nt_of(o))
-						+ " stand side by side without parentheses, "
-						"and TLSF groups them otherwise than usual: "
-						"U, R and W bind weaker there than any other "
-						"operator, and -> and <-> bind alike; write "
-						"the parentheses");
-				left = false;
-			}
-		}
-		switch (nt_of(n)) {
-		case nt::fm: case nt::imp: case nt::disj: case nt::conj:
-		case nt::temp: case nt::unary: return sub(0, ahead, temporal);
-		case nt::f_equiv: return bin("<->", temporal);
-		case nt::f_imply: return bin("->", temporal);
-		case nt::f_or: return bin("||", temporal);
-		case nt::f_and: return bin("&&", temporal);
-		case nt::f_until: return bin("U", true);
-		case nt::f_release: return bin("R", true);
-		case nt::f_weak_until: return bin("W", true);
-		case nt::f_not: return un("!", temporal);
-		case nt::f_always: return un("always", true);
-		case nt::f_sometimes: return un("sometimes", true);
-		case nt::f_next: return sub(0, ahead + 1, temporal);
-		case nt::f_true: return r.with_value("T");
-		case nt::f_false: return r.with_value("F");
-		case nt::ident: {
-			const std::string a = ident_of(*text, n);
-			if (!inputs.contains(a) && !outputs.contains(a))
-				return r.with_error(code::parse_error,
-					on_line(*text, n) + "signal " + a + " is not "
-					"declared: the TLSF formula names a signal that is "
-					"neither an input nor an output",
-					{{label::name, a}});
-			const std::string at = !temporal ? std::to_string(ahead)
-				: ahead ? "t+" + std::to_string(ahead) : "t";
-			return r.with_value("(" + a + "[" + at + "]:bv[1] = 1)");
-		}
-		default: break;
-		}
-		return sub(0, ahead, temporal);
+// A fixed-step formula has one value for the whole run. Tau only joins
+// it directly to a temporal formula as a conjunct. Wrap the largest such
+// formula in always where it meets a temporal sibling or ends a clause.
+struct formula {
+	enum scope { constant, fixed, temporal };
+	std::string text;
+	scope reads;
+
+	void finish() {
+		if (reads == fixed) text = "(always " + std::move(text) + ")";
 	}
 };
 
-// The names Tau reads as operators or constants, which a stream cannot take.
-inline bool reserved(const std::string& s) {
-	static const std::set<std::string> words{ "T", "F", "G", "U", "R", "W",
+struct converter {
+	const std::string& text;
+	std::set<std::string> inputs;
+	std::map<std::string, tref> outputs; // first declaration for diagnostics
+
+	// The formula n read `ahead` steps later, at the time t when `temporal`
+	// and at a fixed step otherwise.
+	result<formula> fm(tref n, int_t ahead, bool temporal) const {
+		result<formula> r;
+		const size_t k = nt_of(n);
+		if (k == nt::f_true || k == nt::f_false)
+			return r.with_value(formula{ k == nt::f_true ? "T" : "F",
+				temporal ? formula::temporal : formula::constant });
+		if (k == nt::ident) {
+			const auto a = ident_of(text, n);
+			if (!inputs.contains(a) && !outputs.contains(a))
+				return r.with_error(code::parse_error,
+					on_line(text, n) + "signal " + a + " is not "
+					"declared: the TLSF formula names a signal that is "
+					"neither an input nor an output", {{label::name, a}});
+			const std::string at = !temporal ? std::to_string(ahead)
+				: ahead ? "t+" + std::to_string(ahead) : "t";
+			return r.with_value(formula{ "(" + a + "[" + at + "]:bv[1] = 1)",
+				temporal ? formula::temporal : formula::fixed });
+		}
+
+		auto args = children(n);
+		std::erase_if(args, [](tref c) { return ptree::get(c).is_t(); });
+		const char* sign = binary_sign(k);
+		if (sign) for (size_t i = 0; i < args.size(); ++i) {
+			tref o = open_binary(args[i]);
+			if (o && grouped_otherwise(k, nt_of(o), i == 0))
+				return r.with_error(code::parse_error,
+					on_line(text, o) + "the operators "
+					+ sign + " and " + binary_sign(nt_of(o))
+					+ " stand side by side without parentheses, "
+					"and TLSF groups them otherwise than usual: "
+					"U, R and W bind weaker there than any other "
+					"operator, and -> and <-> bind alike; write "
+					"the parentheses");
+		}
+		if (args.empty() || (sign && args.size() < 2))
+			return r.with_error(code::parse_error,
+				on_line(text, n) + "a TLSF formula is incomplete");
+		// X only changes the offset. G, F, U, R and W bind the time t.
+		if (k == nt::f_next) ++ahead;
+		temporal = temporal || temporal_binary(k) || k == nt::f_always
+			|| k == nt::f_sometimes;
+		const char* prefix = k == nt::f_not ? "!" : k == nt::f_always
+			? "always" : k == nt::f_sometimes ? "sometimes" : nullptr;
+		if (!sign && !prefix) return fm(args[0], ahead, temporal);
+		TAU_TRY(auto a, fm(args[0], ahead, temporal));
+		if (prefix) {
+			a.text = "(" + std::string(prefix) + " " + std::move(a.text) + ")";
+			return r.with_value(std::move(a));
+		}
+		TAU_TRY(auto b, fm(args[1], ahead, temporal));
+		const auto reads = std::max(a.reads, b.reads);
+		if (reads == formula::temporal) {
+			a.finish();
+			b.finish();
+		}
+		return r.with_value(formula{
+			"(" + std::move(a.text) + " " + sign + " " + b.text + ")", reads });
+	}
+};
+
+// Go[t] and oncereq[t] would read as G o[t] and once req[t].
+inline const char* invalid_signal(const std::string& s) {
+	static const std::set<std::string_view> words{ "T", "F", "G", "U", "R", "W",
 		"S", "O", "H", "always", "sometimes", "once",
 		"historically", "until", "since", "trigger", "release", "ex", "all",
 		"this", "u" };
-	return words.contains(s);
-}
-
-// Whether Tau reads the name as a prefix operator applied to the rest of it:
-// `Go[t]` is `G o[t]` there.
-inline bool read_as_operator(const std::string& s) {
-	return s.size() > 1 && std::string_view("GFOH").find(s[0])
-		!= std::string_view::npos;
-}
-
-// Whether the name starts with a word Tau reads as a prefix operator, with or
-// without a space after it: `oncereq[t]` is `once req[t]` there.
-inline bool starts_with_operator_word(const std::string& s) {
-	static const char* words[] = { "always", "sometimes", "once",
-		"historically" };
-	for (const char* w : words)
-		if (s.size() > std::string_view(w).size()
-			&& s.starts_with(w)) return true;
-	return false;
+	if (words.contains(s)) return "a TLSF signal is named like a Tau operator";
+	if (s.size() > 1 && std::string_view("GFOH").find(s[0]) != std::string_view::npos)
+		return "a TLSF signal starts with a letter that Tau reads "
+			"as an operator (G, F, O or H) before the rest "
+			"of the name; rename the signal";
+	for (const char* op : { "always", "sometimes", "once", "historically" })
+		if (s.starts_with(op))
+			return "a TLSF signal starts with a word that Tau reads as "
+				"an operator (always, sometimes, once or historically) "
+				"before the rest of the name; rename the signal";
+	if (is_reserved_stream_name(s))
+		return "a TLSF signal bears a name Tau keeps for its own "
+			"streams; rename the signal";
+	return nullptr;
 }
 
 } // namespace tlsf_detail
@@ -416,16 +381,14 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 	// the first in the text of an unknown section and a signal or a
 	// formula without its ';', at the end of a section or before another
 	{
-		trefs bad;
-		for (size_t k : { static_cast<size_t>(nt::unknown_section),
-				static_cast<size_t>(nt::bare_signal),
-				static_cast<size_t>(nt::last_fm),
-				static_cast<size_t>(nt::bare_fm) })
-			collect(root, k, bad);
+		tref b = nullptr;
 		auto start = [](tref n) { return ptree::get(n).value.second[0]; };
-		if (!bad.empty()) {
-			tref b = *std::min_element(bad.begin(), bad.end(),
-				[&](tref x, tref y) { return start(x) < start(y); });
+		constexpr size_t bad[] = { nt::unknown_section, nt::bare_signal,
+			nt::last_fm, nt::bare_fm };
+		for (size_t k : bad)
+			for (tref n : collect(root, k))
+				if (!b || start(n) < start(b)) b = n;
+		if (b) {
 			if (nt_of(b) == nt::unknown_section) {
 				const std::string a = ident_of(text, b);
 				return r.with_error(code::parse_error, on_line(text, b)
@@ -457,78 +420,36 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 				at + "missing ';' after the last formula of a section");
 		}
 	}
-	trefs sems;
-	collect(root, nt::semantics, sems);
-	for (tref s : sems) {
-		trefs ids;
-		collect(s, nt::ident, ids);
-		for (tref i : ids) if (ident_of(text, i) != "Mealy")
-			return r.with_error(code::unsupported_operation,
-				on_line(text, i)
-				+ "tau imports TLSF with Mealy semantics only",
-				{{label::value, ident_of(text, i)}});
-	}
-	// SEMANTICS and TARGET are independent: a Mealy specification can ask
-	// for a Moore implementation, whose output cannot see the current input
-	trefs targets;
-	collect(root, nt::target, targets);
-	for (tref t : targets) {
-		trefs ids;
-		collect(t, nt::ident, ids);
-		for (tref i : ids) if (ident_of(text, i) != "Mealy")
-			return r.with_error(code::unsupported_operation,
-				on_line(text, i)
-				+ "tau imports TLSF with a Mealy target only",
-				{{label::value, ident_of(text, i)}});
-	}
-	converter cv;
-	cv.text = &text;
-	// the first declaration of each output, for the line of a message
-	std::map<std::string, tref> output_at;
-	auto signals = [&](size_t kind, std::set<std::string>& into,
-		std::map<std::string, tref>* at) -> result<void>
-	{
-		result<void> rv;
-		trefs secs;
-		collect(root, kind, secs);
-		for (tref sec : secs) {
-			trefs ids;
-			collect(sec, nt::ident, ids);
-			for (tref i : ids) {
-				const std::string a = ident_of(text, i);
-				const std::string ln = on_line(text, i);
-				if (reserved(a)) return rv.with_error(
-					code::unsupported_operation,
-					ln + "a TLSF signal is named like a Tau operator",
-					{{label::name, a}});
-				if (read_as_operator(a)) return rv.with_error(
-					code::unsupported_operation,
-					ln + "a TLSF signal starts with a letter that Tau reads "
-					"as an operator (G, F, O or H) before the rest "
-					"of the name; rename the signal",
-					{{label::name, a}});
-				if (starts_with_operator_word(a)) return rv.with_error(
-					code::unsupported_operation,
-					ln + "a TLSF signal starts with a word that Tau reads as "
-					"an operator (always, sometimes, once or historically) "
-					"before the rest of the name; rename the signal",
-					{{label::name, a}});
-				if (is_reserved_stream_name(a)) return rv.with_error(
-					code::unsupported_operation,
-					ln + "a TLSF signal bears a name Tau keeps for its own "
-					"streams; rename the signal", {{label::name, a}});
-				into.insert(a);
-				if (at) at->emplace(a, i);
+	// SEMANTICS and TARGET are independent. A Moore implementation
+	// cannot see the current input even for a Mealy specification.
+	constexpr size_t info[] = { nt::semantics, nt::target };
+	for (size_t kind : info)
+		for (tref s : collect(root, kind))
+			for (tref i : collect(s, nt::ident)) {
+				const auto a = ident_of(text, i);
+				if (a != "Mealy") return r.with_error(code::unsupported_operation,
+					on_line(text, i) + (kind == nt::semantics
+						? "tau imports TLSF with Mealy semantics only"
+						: "tau imports TLSF with a Mealy target only"),
+					{{label::value, a}});
 			}
-		}
-		return rv;
-	};
-	TAU_TRY_VOID(signals(nt::inputs, cv.inputs, nullptr));
-	TAU_TRY_VOID(signals(nt::outputs, cv.outputs, &output_at));
-	// TLSF declares the inputs and the outputs as two disjoint sets
-	for (const auto& a : cv.outputs)
+
+	converter cv{ text, {}, {} };
+	constexpr size_t declarations[] = { nt::inputs, nt::outputs };
+	for (size_t kind : declarations)
+		for (tref sec : collect(root, kind))
+			for (tref i : collect(sec, nt::ident)) {
+				const auto a = ident_of(text, i);
+				if (auto why = invalid_signal(a))
+					return r.with_error(code::unsupported_operation,
+						on_line(text, i) + why, {{label::name, a}});
+				if (kind == nt::inputs) cv.inputs.insert(a);
+				else cv.outputs.emplace(a, i);
+			}
+	// TLSF declares the inputs and the outputs as two disjoint sets.
+	for (const auto& [a, at] : cv.outputs)
 		if (cv.inputs.contains(a)) return r.with_error(code::parse_error,
-			on_line(text, output_at.at(a)) + "a TLSF signal is declared both as an input and as an "
+			on_line(text, at) + "a TLSF signal is declared both as an input and as an "
 			"output", {{label::name, a}});
 	// the formulas of the sections of `kind`, read under `always` when
 	// `temporal`
@@ -536,13 +457,11 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		-> result<std::vector<std::string>>
 	{
 		result<std::vector<std::string>> r;
-		trefs secs, fms;
-		collect(root, kind, secs);
-		for (tref sec : secs) collect(sec, nt::fm, fms);
 		std::vector<std::string> out;
-		for (tref f : fms) {
-			TAU_TRY(auto s, cv.fm(f, 0, temporal));
-			out.push_back(s);
+		for (tref sec : collect(root, kind)) for (tref f : collect(sec, nt::fm)) {
+			TAU_TRY(auto a, cv.fm(f, 0, temporal));
+			a.finish();
+			out.push_back(std::move(a.text));
 		}
 		return r.with_value(std::move(out));
 	};
@@ -571,7 +490,7 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		main = conj(initially) + " -> (" + main + ")";
 	std::string spec;
 	for (const auto& a : cv.inputs) spec += a + " : bv[1] := in console.\n";
-	for (const auto& a : cv.outputs) spec += a + " : bv[1] := out console.\n";
+	for (const auto& [a, at] : cv.outputs) spec += a + " : bv[1] := out console.\n";
 	spec += main + "\n";
 	return r.with_value(spec);
 }
