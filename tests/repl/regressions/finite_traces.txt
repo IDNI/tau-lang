@@ -140,3 +140,21 @@ a_finite_choice_and_a_goal_share_the_end
 	flags --ltl-semantics finite
 	right F
 	> realizable ((G [t <= 0]) || (G (o1[t]:bv[1] = i1[t]:bv[1]))) && (G (o1[t]:bv[1] = 0)) && (F ([t > 0] && o2[t]:bv[1] = 1))
+
+# No nonempty finite trace has a step before step 0, so the plain equation is
+# false there for every x.
+value_kept_from_a_plain_read_of_the_step_before
+	flags --ltl-semantics finite
+	right F
+	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t-1]:bv[1]))
+
+# The dual: at step 0 every x differs from what is not there.
+value_that_some_step_differs_from_with_a_plain_read_of_the_step_before
+	flags --ltl-semantics finite
+	right T
+	> valid all x:bv[1] F !(x = (o1[t]:bv[1] ^ o2[t-1]:bv[1]))
+
+value_kept_from_a_starred_read_of_the_step_before
+	flags --ltl-semantics finite
+	right T
+	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t-1*]:bv[1]))
