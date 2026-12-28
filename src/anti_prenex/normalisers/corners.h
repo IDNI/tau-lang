@@ -30,15 +30,8 @@ bool has_corners(ba_type_id type);
 
 namespace corners_detail {
 
-/// Each argument reads a bit of the smaller table, possibly inverted.
-/// A constant reads no bit.
 template <NodeType node>
-struct choices {
-	trefs terms;
-	std::vector<std::pair<size_t, bool>> places;
-
-	explicit choices(const trefs& args);
-};
+struct choices;
 
 } // namespace corners_detail
 

@@ -30,22 +30,36 @@ bool has_corners(ba_type_id type) {
 
 namespace corners_detail {
 
+/// The different terms among some arguments: each argument reads a bit of the
+/// table over them, possibly inverted. A constant reads no bit.
 template <NodeType node>
-choices<node>::choices(const trefs& args) {
-	using tau = tree<node>;
-	subtree_map<node, size_t> index;
-	for (tref a : args) {
-		const auto [key, flipped] = path_sweep_level<node, false>::canon(a);
-		const auto& t = tau::get(key);
-		if (t.equals_0() || t.equals_1()) {
-			places.emplace_back(args.size(), t.equals_1() != flipped);
-			continue;
+struct choices {
+	trefs terms;
+	std::vector<std::pair<size_t, bool>> places;
+
+	explicit choices(const trefs& args) {
+		using tau = tree<node>;
+		using level = path_sweep_level<node, false>;
+		subtree_map<node, std::pair<size_t, bool>> index;
+		for (tref a : args) {
+			const auto [key, flipped] = level::canon(a);
+			const auto& t = tau::get(key);
+			if (t.equals_0() || t.equals_1()) {
+				places.emplace_back(args.size(), t.equals_1() != flipped);
+				continue;
+			}
+			const auto [it, fresh] = index.try_emplace(key, terms.size(), false);
+			const auto [place, inverted] = it->second;
+			places.emplace_back(place, inverted != flipped);
+			if (!fresh) continue;
+			terms.push_back(tau::trim_right_sibling(key));
+			// simplify_term writes the complement of x & y as x' | y'
+			const auto [other, negated] = level::canon(
+				simplify_term<node>(tau::build_bf_neg(key)));
+			index.try_emplace(other, place, !negated);
 		}
-		const auto [it, fresh] = index.try_emplace(key, terms.size());
-		if (fresh) terms.push_back(tau::trim_right_sibling(key));
-		places.emplace_back(it->second, flipped);
 	}
-}
+};
 
 } // namespace corners_detail
 
@@ -148,7 +162,8 @@ tref calls_at_corners(tref phi) {
 		const trefs args = arguments<node>(n);
 		const auto positions = readable<node>(n, args, outside);
 		if (positions.empty()) continue;
-		const size_t count = std::ranges::count_if(get_free_vars<node>(n), bound_here);
+		const auto count = static_cast<size_t>(
+			std::ranges::count_if(get_free_vars<node>(n), bound_here));
 		if (!count) continue;
 		auto& f = reached[called<node>(n, args, positions)];
 		f.elements = std::max(f.elements, count);
