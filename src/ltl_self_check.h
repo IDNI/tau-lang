@@ -13,11 +13,13 @@
 #ifndef __IDNI__TAU__LTL_SELF_CHECK_H__
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
-#include <algorithm>
+#include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine_streams.h"
@@ -47,6 +49,9 @@ struct trace {
 	std::map<std::pair<std::string, int_t>, htref> values;
 	int_t length = 0;
 	assignment<node> constants;
+	// A run may already have supplied inputs beyond its last completed
+	// step. Only a prefix of a longer trace hides every later row.
+	bool prefix_only = false;
 };
 
 // Whether fm reads an uninterpreted constant the run has given no value:
@@ -56,8 +61,8 @@ template <NodeType node>
 bool reads_free_constant(tref fm, const trace<node>& tr) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_uconst<node>)) return false;
-	tref bound = tr.constants.empty() ? fm
-		: rewriter::replace<node>(fm, tr.constants);
+	if (tr.constants.empty()) return true;
+	tref bound = rewriter::replace<node>(fm, tr.constants);
 	return tau::get(bound).find_top(is_uconst<node>) != nullptr;
 }
 
@@ -68,6 +73,12 @@ bool reads_free_constant(tref fm, const trace<node>& tr) {
 // answer, and those whose decision gave none.
 struct eval_memo : std::map<std::pair<tref, int_t>, tv> {
 	size_t decided = 0, undecided = 0;
+
+	tv read(tv value) {
+		if (value == tv::open) ++undecided;
+		else ++decided;
+		return value;
+	}
 };
 
 // The check's interpreter reads and writes memory only: every stream of the
@@ -82,12 +93,11 @@ template <NodeType node>
 struct memory_streams_scope {
 	definitions<node>& defs;
 	typename definitions<node>::snapshot saved;
-	io_context<node>& ctx;
 	interpreter_options options;
 	memory_streams_scope()
-		: defs(definitions<node>::instance()), saved(defs.save()),
-		ctx(*defs.get_io_context())
+		: defs(definitions<node>::instance()), saved(defs.save())
 	{
+		auto& ctx = *defs.get_io_context();
 		for (const auto& [v, _] : ctx.inputs)
 			options.input_remaps[get_var_name<node>(v->get())]
 				= std::make_shared<vector_input_stream>();
@@ -121,29 +131,17 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// has no value for is read whole, below: its comparisons read one
 	// value of the constant, and split up each would choose its own
 	// (`<:c> = 0 && <:c> = 1` read as true).
-	const bool whole = !n.find_top(is_child_temporal_quantifier<node>)
-		&& reads_free_constant<node>(fm, tr);
+	const bool temporal = n.find_top(is_child_temporal_quantifier<node>) != nullptr;
+	const bool whole = !temporal && reads_free_constant<node>(fm, tr);
 	const auto& op = n[0];
 	auto sub = [&](size_t i, int_t at) {
 		return eval<node>(op.child(i), at, tr, memo);
 	};
-	// The disjunction over the steps u of "left up to u, right at u", of the
-	// negated operands when @p negated. A step whose right side is open may
-	// already meet it, so a later failure of the left side decides nothing.
-	auto until = [&](bool negated) {
-		auto side = [&](size_t i, int_t at) {
-			tv v = sub(i, at);
-			return negated ? tv_not(v) : v;
-		};
-		tv met = tv::f, before = tv::t;
-		for (int_t u = t; u < tr.length; ++u) {
-			met = tv_or(met, tv_and(before, side(1, u)));
-			if (met == tv::t) return tv::t;
-			before = tv_and(before, side(0, u));
-			if (before == tv::f) return met;
-		}
-		return tv::open;
-	};
+	// Release and trigger are until and since with both operands and
+	// the result negated. The memo always holds the actual result.
+	const bool negated = op.is(tau::wff_release) || op.is(tau::wff_trigger);
+	auto dual = [negated](tv v) { return negated ? tv_not(v) : v; };
+	auto side = [&](size_t i, int_t at) { return dual(sub(i, at)); };
 	if (!whole) switch (op.get_type()) {
 	case tau::wff_neg: return tv_not(sub(0, t));
 	case tau::wff_and: case tau::wff_or: {
@@ -206,38 +204,35 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 			memo[{ fm, w }] = v;
 		return v;
 	}
-	case tau::wff_until: case tau::wff_weak_until:
-		return until(false);
-	case tau::wff_release:
-		return tv_not(until(true));
+	case tau::wff_until: case tau::wff_weak_until: case tau::wff_release: {
+		// An open right side may already meet the until. A later
+		// failure of the left side then leaves it open.
+		tv met = tv::f, before = tv::t;
+		for (int_t u = t; u < tr.length; ++u) {
+			met = tv_or(met, tv_and(before, side(1, u)));
+			if (met == tv::t) return dual(met);
+			before = tv_and(before, side(0, u));
+			if (before == tv::f) return dual(met);
+		}
+		return tv::open;
+	}
 	case tau::wff_since: case tau::wff_trigger: {
-		// φ S ψ: ψ at some step k <= t and φ after it; φ T ψ is
-		// !(!φ S !ψ)
-		const bool trig = op.get_type() == tau::wff_trigger;
-		auto lit = [&](size_t i, int_t at) {
-			tv v = sub(i, at);
-			return trig ? tv_not(v) : v;
-		};
-		// the value at a step follows from the value one step before:
-		// start after the latest step the memo holds, and keep each one
-		tv s = tv::f;
+		// The value at a step follows from the value one step before.
+		// Start after the latest step the memo holds, and keep each one.
 		int_t u = t;
 		while (u > 0 && !memo.contains({ fm, u - 1 })) --u;
-		if (u > 0) {
-			const tv prev = memo.at({ fm, u - 1 });
-			s = trig ? tv_not(prev) : prev;
-		}
+		tv s = u > 0 ? dual(memo.at({ fm, u - 1 })) : tv::f;
 		for (; u <= t; ++u) {
-			s = tv_or(lit(1, u), tv_and(lit(0, u), s));
-			memo[{ fm, u }] = trig ? tv_not(s) : s;
+			s = tv_or(side(1, u), tv_and(side(0, u), s));
+			memo[{ fm, u }] = dual(s);
 		}
-		return trig ? tv_not(s) : s;
+		return dual(s);
 	}
 	default: break;
 	}
 	// a formula without a temporal operator: its streams and time
 	// constraints read at step t
-	if (n.find_top(is_child_temporal_quantifier<node>)) return tv::open;
+	if (temporal) return tv::open;
 	// With arithmetic widening on, an atom's meaning depends on its shape
 	// (bv_widening.h, widen_atom): an equation with a stream on one side
 	// keeps the low bits of the other side, one between two terms
@@ -262,7 +257,10 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
-		if (at < 0 || it == tr.values.end()) { missing = true; continue; }
+		if (at < 0 || (tr.prefix_only && at >= tr.length) || it == tr.values.end()) {
+			missing = true;
+			continue;
+		}
 		tref value = it->second->get();
 		if (widening && pack_type_has_arith_ops<node>(
 				tau::get(value).get_ba_type()))
@@ -275,14 +273,9 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// the constants at the values the run chose
 	for (const auto& [c, v] : tr.constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
-	if (tau::get(ground).equals_T() || tau::get(ground).equals_F()) {
-		++memo.decided;
-		return tau::get(ground).equals_T() ? tv::t : tv::f;
-	}
-	if (missing) {
-		++memo.undecided;
-		return tv::open;
-	}
+	if (tau::get(ground).equals_T()) return memo.read(tv::t);
+	if (tau::get(ground).equals_F()) return memo.read(tv::f);
+	if (missing) return memo.read(tv::open);
 	// the pinned streams read as the decision reads them
 	auto pinned = [&](tref f) {
 		if (pins.empty()) return f;
@@ -291,29 +284,14 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 		return tau::build_wff_and(all);
 	};
 	auto sat = is_non_temp_nso_satisfiable<node>(pinned(ground));
-	if (!sat.has_value()) {
-		++memo.undecided;
-		return tv::open;
-	}
-	if (!sat.value()) {
-		++memo.decided;
-		return tv::f;
-	}
-	// A constant without a value is one value for the whole run, not one
-	// per comparison: the part is true when it holds for every value,
-	// false when for none, and open otherwise.
-	if (!tau::get(ground).find_top(is_uconst<node>)) {
-		++memo.decided;
-		return tv::t;
-	}
+	if (!sat.has_value()) return memo.read(tv::open);
+	if (!sat.value()) return memo.read(tv::f);
+	// A free constant has one value for the whole run. The part is
+	// true only if no choice of that value refutes it.
+	if (!tau::get(ground).find_top(is_uconst<node>)) return memo.read(tv::t);
 	auto refuted = is_non_temp_nso_satisfiable<node>(
 		pinned(tau::build_wff_neg(ground)));
-	if (!refuted.has_value() || refuted.value()) {
-		++memo.undecided;
-		return tv::open;
-	}
-	++memo.decided;
-	return tv::t;
+	return memo.read(refuted.has_value() && !refuted.value() ? tv::t : tv::open);
 }
 
 // fm's value at step t of tr.
@@ -324,6 +302,95 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	memo[{ fm, t }] = v;
 	return v;
 }
+
+inline constexpr unsigned input_seed = 0x5e1fc4ec;
+
+// One draw per value, independent of type. Its low bit also supplies
+// the inputs of the AIGER check. Keep the extra choices local to a run.
+template <NodeType node>
+class input_draw {
+	using tau = tree<node>;
+	std::mt19937 rng{input_seed};
+	std::map<size_t, std::vector<htref>> middles;
+
+	// An atomless input can distinguish a strategy that only works
+	// on 0 and 1. Try a middle value, its complement and two parts.
+	// For tau use programs constraining one or both of two streams: some
+	// program realizes each, and not every one. A user may name these
+	// streams too (engine_streams.h).
+	const std::vector<htref>& middle_values(size_t type) {
+		auto [it, fresh] = middles.try_emplace(type);
+		auto& out = it->second;
+		if (!fresh || !pack_type_is_atomless<node>(type)) return out;
+		tref type_tree = get_ba_type_tree<node>(type);
+		auto keep = [&out, type](tref v) {
+			if (!v || tau::get(v).get_ba_type() != type) return false;
+			if (tau::get(v).equals_0() || tau::get(v).equals_1())
+				return false;
+			for (const htref& h : out) if (h->get() == v) return false;
+			out.push_back(tau::geth(v));
+			return true;
+		};
+		if (is_tau_type<node>(type)) {
+			for (const char* s : { "bv[1]", "tau" }) {
+				const std::string x = std::string("o__chk1[t]:") + s;
+				const std::string y = std::string("o__chk2[t]:") + s;
+				const std::string forms[] = {
+					"always " + x + " = 0", "always " + x + " = 1",
+					"always (" + x + " = 0 && " + y + " = 0)",
+					"always " + y + " = 0" };
+				std::vector<tref> built;
+				for (const auto& f : forms) {
+					auto c = ba_constants<node>::get_input(
+						"{" + f + "}", type_tree);
+					if (!c.has_value()) break;
+					built.push_back(build_bf_ba_constant<node>(
+						c.value().first, type));
+				}
+				if (built.size() < std::size(forms)) continue;
+				for (tref v : built) keep(v);
+				break;
+			}
+			return out;
+		}
+		tref m = node::ba::splitter_one(type_tree);
+		if (!keep(m)) return out;
+		if (auto neg = normalize_ba<node>(tau::build_bf_neg(m));
+			neg.has_value()) keep(neg.value());
+		using tt = tau::traverser;
+		tref held = tt(m) | tau::ba_constant | tt::ref;
+		if (!held) return out;
+		auto part = tau_splitter(tau::get(held));
+		if (!part.has_value() || part.value() == m) return out;
+		if (!keep(part.value())) return out;
+		if (auto rest = normalize_ba<node>(tau::build_bf_and(m,
+			tau::build_bf_neg(part.value()))); rest.has_value())
+				keep(rest.value());
+		return out;
+	}
+
+public:
+	tref operator()(size_t type) {
+		// A qlt stream reads points 0 and 1, whereas the algebra's
+		// 0 and 1 are the empty set and the whole line.
+		const auto drawn = rng();
+		const bool one = drawn & 1;
+		if (auto name = get_ba_type_name<node>(type);
+			name.has_value() && (name.value() == "qlt"
+				|| name.value() == ":qlt"))
+		{
+			auto c = ba_constants<node>::get_input(one ? "1" : "0",
+				get_ba_type_tree<node>(type));
+			if (c.has_value())
+				return build_bf_ba_constant<node>(c.value().first, type);
+		}
+		// every other value of an atomless input is a middle one
+		if (const auto& mid = middle_values(type);
+			!mid.empty() && ((drawn >> 1) & 1))
+				return mid[(drawn >> 2) % mid.size()]->get();
+		return one ? tau::_1(type) : tau::_0(type);
+	}
+};
 
 } // namespace self_check_detail
 
@@ -400,8 +467,7 @@ inline std::string failure_text(const report& rep) {
 /// only for a question past the time the user gave it (bv-solve-timeout);
 /// a child that ended without an answer notes none and is an internal
 /// error (bv_bounded_verdict).
-template <NodeType node>
-bool user_limit_met(const report& rep) {
+inline bool user_limit_met(const report& rep) {
 	return report_has_attr(rep, label::timeout)
 		|| !time_budget_exhausted().empty()
 		|| limits_scope::reached() != limit_kind::none;
@@ -640,7 +706,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// the warning of a check that ended with nothing found
 	std::string unchecked;
 	auto failed = [&](int_t step, bool not_made, const report& rep) {
-		if (user_limit_met<node>(rep)) {
+		if (user_limit_met(rep)) {
 			limit.append(report(rep));
 			return;
 		}
@@ -668,14 +734,13 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		// quantifier over a fixed step. `run` plays such a part inside a
 		// game part (make_interpreter), whose program may then be refused
 		// where the program of each part is not.
-		static thread_local bool checking_parts = false;
-		const trefs parts = verdict_by_parts && !checking_parts
+		// Each part below is checked without verdict_by_parts.
+		const trefs parts = verdict_by_parts
 			&& !compiled_program_set && keep_target && !limit.has_error()
 			&& last_error_code(interp.report()) == code::unsupported_operation
 			&& realizability_has_game_operators<node>(keep_target->get())
 				? ltl_output_groups<node>(keep_target->get()) : trefs{};
 		if (parts.size() < 2) return ended();
-		const scoped_value by_parts{ checking_parts, true };
 		std::vector<htref> keep_parts;
 		for (tref part : parts) keep_parts.push_back(tau::geth(part));
 		for (const htref& part : keep_parts) {
@@ -701,107 +766,11 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	i.sweeps_near_memory_limit = false;
 	i.announce_no_output = false;
 	trace<node> tr;
-	std::mt19937 rng(0x5e1fc4ec);
-	// The values strictly between 0 and 1 an input of an atomless type
-	// (sbf, qint, hsb, tau) is also drawn from, built once per type. With
-	// 0 and 1 alone a strategy is never played on a value a two-element
-	// algebra does not have: a branch on `i1 != 0 && i1 != 1`, a split of
-	// an input, an output that must copy one of two distinct inputs. The
-	// values are related as a strategy may tell them apart: m, a value
-	// disjoint from m, a proper part of m, and one independent of m.
-	// - sbf, qint, hsb: m the type's splitter of 1 (splitter_one), its
-	//   complement, the type's own split of m, and m without that split.
-	// - tau: literals over output streams of their own, kept as written:
-	//   `{always o__chk1[t]:bv[1] = 0}:tau`, the same stream at 1 (no
-	//   program realizes both), both streams at 0 (a proper part: fewer
-	//   programs), and the second stream alone at 0. Each is realized by
-	//   some program and not by every one. The streams are `:tau` when
-	//   the build has no bv.
-	// A value that cannot be built is left out; a type with none is drawn
-	// at 0 and 1 only, as a finite type always is.
-	std::map<size_t, std::vector<htref>> middles;
-	auto middle_values = [&middles](size_t type)
-		-> const std::vector<htref>&
-	{
-		if (auto it = middles.find(type); it != middles.end())
-			return it->second;
-		std::vector<htref>& out = middles[type];
-		if (!pack_type_is_atomless<node>(type)) return out;
-		tref type_tree = get_ba_type_tree<node>(type);
-		auto keep = [&out, type](tref v) {
-			if (!v || tau::get(v).get_ba_type() != type) return false;
-			if (tau::get(v).equals_0() || tau::get(v).equals_1())
-				return false;
-			for (const htref& h : out) if (h->get() == v) return false;
-			out.push_back(tau::geth(v));
-			return true;
-		};
-		if (is_tau_type<node>(type)) {
-			const std::string forms[] = {
-				"always o__chk1[t]:S = 0",
-				"always o__chk1[t]:S = 1",
-				"always (o__chk1[t]:S = 0 && o__chk2[t]:S = 0)",
-				"always o__chk2[t]:S = 0" };
-			for (const char* s : { "bv[1]", "tau" }) {
-				std::vector<tref> built;
-				for (std::string f : forms) {
-					for (size_t at; (at = f.find(":S")) != f.npos;)
-						f.replace(at, 2, std::string(":") + s);
-					// over the self-check's own output
-					// streams o__chk<n>, ordinary streams a
-					// user may name too (engine_streams.h)
-					auto c = ba_constants<node>::get_input(
-						"{" + f + "}", type_tree);
-					if (!c.has_value()) break;
-					built.push_back(build_bf_ba_constant<node>(
-						c.value().first, type));
-				}
-				if (built.size() < std::size(forms)) continue;
-				for (tref v : built) keep(v);
-				break;
-			}
-			return out;
-		}
-		tref m = node::ba::splitter_one(type_tree);
-		if (!keep(m)) return out;
-		if (auto neg = normalize_ba<node>(tau::build_bf_neg(m));
-			neg.has_value()) keep(neg.value());
-		using tt = tau::traverser;
-		tref held = tt(m) | tau::ba_constant | tt::ref;
-		if (!held) return out;
-		auto part = tau_splitter(tau::get(held));
-		if (!part.has_value() || part.value() == m) return out;
-		if (!keep(part.value())) return out;
-		if (auto rest = normalize_ba<node>(tau::build_bf_and(m,
-			tau::build_bf_neg(part.value()))); rest.has_value())
-				keep(rest.value());
-		return out;
-	};
-	// One input value, drawn from the seed: 0 or 1 of the type, and for an
-	// atomless type also one of its middle values above. One number is
-	// drawn per value whatever the type, and its lowest bit picks 0 or 1
-	// as before, so the draws of the other inputs, and every draw of a
-	// finite type, stay what they were. A qlt stream holds points, which
-	// `run` reads a typed 0 or 1 as, while the algebra's 0 and 1 are the
-	// empty set and the whole line, which no step of the program reads: a
-	// qlt input takes the point.
-	auto draw = [&rng, &middle_values](size_t type) -> tref {
-		const auto drawn = rng();
-		const bool one = drawn & 1;
-		if (auto name = get_ba_type_name<node>(type);
-			name.has_value() && (name.value() == "qlt"
-				|| name.value() == ":qlt"))
-		{
-			auto c = ba_constants<node>::get_input(one ? "1" : "0",
-				get_ba_type_tree<node>(type));
-			if (c.has_value())
-				return build_bf_ba_constant<node>(c.value().first, type);
-		}
-		// every other value of an atomless input is a middle one
-		if (const auto& mid = middle_values(type);
-			!mid.empty() && ((drawn >> 1) & 1))
-				return mid[(drawn >> 2) % mid.size()]->get();
-		return one ? tau::_1(type) : tau::_0(type);
+	input_draw<node> draw;
+	auto input_named = [&i](const std::string& name) -> tref {
+		for (const auto& [v, _] : i.ctx.inputs)
+			if (get_var_name<node>(v->get()) == name) return v->get();
+		return nullptr;
 	};
 	for (size_t k = 0; k < steps; ++k) {
 		// the trees held here cannot survive a sweep, so the store only
@@ -813,32 +782,23 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			break;
 		}
 		assignment<node> values;
-		for (const auto& in : needed.value()) {
-			tref var = nullptr;
-			for (const auto& [v, _] : i.ctx.inputs)
-				if (get_var_name<node>(v->get()) == in.name) {
-					var = v->get();
-					break;
-				}
-			if (!var) break;
-			const size_t type = i.ctx.type_of(var);
+		auto give = [&](const std::string& name, int_t at, size_t type) {
 			tref c = draw(type);
-			values[build_in_var_at_n<node>(in.name,
-				static_cast<int_t>(in.time_point), type)] = c;
-			tr.values[{ in.name, static_cast<int_t>(in.time_point) }]
-				= tau::geth(c);
+			values[build_in_var_at_n<node>(name, at, type)] = c;
+			tr.values[{ name, at }] = tau::geth(c);
+		};
+		for (const auto& in : needed.value()) {
+			tref var = input_named(in.name);
+			if (!var) break;
+			give(in.name, static_cast<int_t>(in.time_point), i.ctx.type_of(var));
 		}
 		// The inputs of the universe of programs that a compiled value of
 		// type tau adds are asked of no caller. A program of the value
 		// meets it on every path of them, so they are drawn as well.
 		for (const auto& [v, _] : i.ctx.inputs) {
 			const std::string& name = get_var_name<node>(v->get());
-			if (!is_universe_input_name(name)) continue;
-			const size_t type = i.ctx.type_of(v->get());
-			tref c = draw(type);
-			values[build_in_var_at_n<node>(name, i.time_point, type)] = c;
-			tr.values[{ name, static_cast<int_t>(i.time_point) }]
-				= tau::geth(c);
+			if (is_universe_input_name(name))
+				give(name, i.time_point, i.ctx.type_of(v->get()));
 		}
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
@@ -862,10 +822,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			// output of the program: taken, it would replace the input
 			// the program read, and the clauses would be read on inputs
 			// it never got, where a wrong program could pass.
-			if (std::ranges::any_of(i.ctx.inputs, [&key](const auto& in) {
-				return get_var_name<node>(in.first->get())
-					== get_var_name<node>(key); }))
-						continue;
+			if (input_named(get_var_name<node>(key))) continue;
 			const int_t at = get_io_time_point<node>(key);
 			if (at >= 0) tr.values[{ get_var_name<node>(out), at }]
 				= tau::geth(val);
@@ -890,7 +847,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// The conjuncts of the formula the decision decides (first_violated_clause).
 	if (!target.has_value()) {
 		// a user limit met here is no finding either
-		if (user_limit_met<node>(target.report()) || limit.has_error()) {
+		if (user_limit_met(target.report()) || limit.has_error()) {
 			limit.append(std::move(target.report()));
 			return ended();
 		}
@@ -913,21 +870,14 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// step.
 	tr.constants = i.chosen_constants();
 	eval_memo memo;
-	// how many reads the check decided, and how many it could not
-	auto counted = [&]() -> decltype(r)& {
-		if (memo.decided)
-			r.report().count("self_check_reads", memo.decided);
-		if (memo.undecided) r.report().count(
-			"self_check_reads_undecided", memo.undecided);
-		return r;
-	};
-	if (tref c = first_violated_clause<node>(spec, tr, memo))
-		return counted().with_value(self_check_finding{ false,
-			tr.length,
-			std::string("the run of ")
-			+ std::to_string(tr.length) + " steps violates "
-			+ truncate_for_message(TAU_TO_STR(c)) });
-	counted();
+	tref clause = first_violated_clause<node>(spec, tr, memo);
+	if (memo.decided) r.report().count("self_check_reads", memo.decided);
+	if (memo.undecided)
+		r.report().count("self_check_reads_undecided", memo.undecided);
+	if (clause)
+		return r.with_value(self_check_finding{ false, tr.length,
+			"the run of " + std::to_string(tr.length) + " steps violates "
+			+ truncate_for_message(TAU_TO_STR(clause)) });
 	return ended();
 }
 

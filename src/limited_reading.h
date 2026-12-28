@@ -57,14 +57,13 @@ namespace idni::tau_lang {
  */
 class limited_reading_buf : public std::streambuf {
 public:
+	// The get area stays empty, so every character goes through the
+	// cursor selected by underflow or uflow.
 	limited_reading_buf(const std::string& text, std::function<bool()> due)
 		: due_(std::move(due)), text_(text.data()),
-		  end_(static_cast<off_type>(text.size()))
-	{
-		// no get area: each character comes through underflow or uflow,
-		// which know which of the two readings asks for it
-		setg(nullptr, nullptr, nullptr);
-	}
+		  end_(static_cast<off_type>(text.size())) {}
+	std::istream stream{this};
+
 	/// Apply the same input boundaries as a parse from memory. The SDK's
 	/// stream reader has no length cap and recognizes only one sentinel.
 	/// End the buffer at the first boundary, then use real EOF for all
@@ -147,25 +146,19 @@ private:
 class limited_reading {
 public:
 	explicit limited_reading(const std::string& text,
-		std::function<bool()> due = {}) : text_(text)
-	{
-		if (!due) return;
-		due_ = std::move(due);
-		buf_.emplace(text_, due_);
-		stream_.emplace(&*buf_);
-	}
+		std::function<bool()> due = {})
+		: text_(text), due_(std::move(due)) { restart(); }
 	limited_reading(const limited_reading&) = delete;
 	limited_reading& operator=(const limited_reading&) = delete;
 
 	/// Parses the text with @p parser and @p opts.
 	template <typename Parser>
 	auto parse(Parser& parser, typename Parser::parse_options opts) {
-		if (!stream_) return parser.parse(text_.c_str(), text_.size(),
-			opts);
+		if (!buf_) return parser.parse(text_.c_str(), text_.size(), opts);
 		buf_->bound_input(opts.max_length, opts.eof);
 		opts.max_length = 0;
 		opts.eof = std::char_traits<char>::eof();
-		return parser.parse(*stream_, opts);
+		return parser.parse(buf_->stream, opts);
 	}
 	/// Whether the parse stopped reading before the end of the text.
 	bool stopped() const { return buf_ && buf_->stopped(); }
@@ -173,18 +166,12 @@ public:
 	const std::string& text() const { return text_; }
 	/// Reads the text again from its start, for another parse of it. The
 	/// result of an earlier parse must not be read after this.
-	void restart() {
-		if (!buf_) return;
-		stream_.reset();
-		buf_.emplace(text_, due_);
-		stream_.emplace(&*buf_);
-	}
+	void restart() { if (due_) buf_.emplace(text_, due_); }
 
 private:
 	const std::string& text_;
 	std::function<bool()> due_;
 	std::optional<limited_reading_buf> buf_;
-	std::optional<std::istream> stream_;
 };
 
 /// What a parse asks at each character to stop at @p deadline; nothing
@@ -236,7 +223,7 @@ std::invoke_result_t<F> within_reading_deadline(
 /// the parser reads the text from its own characters.
 inline std::function<bool()> command_limits_due() {
 	if (!limits_watched()) return {};
-	return [] { return limits_due(); };
+	return limits_due;
 }
 
 /// Answers the limit that stopped the reading of @p text (limit_reached),

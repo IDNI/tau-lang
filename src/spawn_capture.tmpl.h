@@ -5,11 +5,7 @@
 
 #include "spawn_capture.h" // Only for IDE resolution, not really needed.
 
-#undef LOG_CHANNEL_NAME
-#define LOG_CHANNEL_NAME "spawn_capture"
-
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -19,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #if defined(__EMSCRIPTEN__)
 // no process model
@@ -47,52 +44,39 @@ extern char** environ;
 #include "child_processes.h"
 #include "global_limits.h"
 #include "self_exe_path.h"
+#include "logging.h"
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "spawn_capture"
 
 namespace idni::tau_lang {
 
-// A package installs the Spot tools in <prefix>/libexec/tau/spot. tau is in
-// <prefix>/bin, or at the root of a macOS package.
-inline std::vector<std::string> spot_package_dirs() {
-	std::string self = self_exe_path();
+#if defined(__EMSCRIPTEN__)
+inline std::string spot_tool_path(const std::string&) { return {}; }
+#else
+// The package carries patched tools. Prefer them to PATH unless spot-bin
+// overrides them. The executable is in bin or at the root of a macOS package.
+inline std::string find_in_spot_dirs(const auto& search) {
+	if (!spot_bin_param.empty())
+		if (auto p = search(spot_bin_param); !p.empty()) return p;
+	const auto self = self_exe_path();
 	if (self.empty()) return {};
 	namespace fs = std::filesystem;
-	fs::path exe_dir = fs::path(self).parent_path();
-	return { (exe_dir / ".." / "libexec" / "tau" / "spot").lexically_normal().string(),
-		(exe_dir / "libexec" / "tau" / "spot").string() };
+	const auto dir = fs::path(self).parent_path();
+	const auto tools = fs::path("libexec") / "tau" / "spot";
+	auto p = search((dir / ".." / tools).lexically_normal().string());
+	return p.empty() ? search((dir / tools).string()) : p;
 }
 
-#if defined(__EMSCRIPTEN__)
-// No process model: no tool is ever run.
-inline std::string spot_tool_path(const std::string&) { return {}; }
-#elif !defined(_WIN32) || defined(__CYGWIN__)
-// The file spawn_capture runs for the tool @p name: a name with a slash as
-// it is, else the first executable `name` in spot-bin, in the Spot folder of
-// a package, then on PATH as posix_spawnp reads it (an empty entry is the
-// current folder). Empty when there is none.
-inline std::string spot_tool_path(const std::string& name) {
-	auto runs = [](const std::string& f) {
-		std::error_code ec;
-		return ::access(f.c_str(), X_OK) == 0
-			&& !std::filesystem::is_directory(f, ec);
-	};
-	if (name.find('/') != std::string::npos)
-		return runs(name) ? name : std::string();
-	std::vector<std::string> dirs;
-	if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
-	for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
-	const char* env = std::getenv("PATH");
-	const std::string path = env ? env : "/bin:/usr/bin";
+inline std::string find_on_path(const std::string& path, char sep,
+	const auto& search)
+{
 	for (size_t start = 0; ; ) {
-		const size_t sep = path.find(':', start);
-		std::string dir = path.substr(start,
-			sep == std::string::npos ? std::string::npos : sep - start);
-		dirs.push_back(dir.empty() ? std::string(".") : std::move(dir));
-		if (sep == std::string::npos) break;
-		start = sep + 1;
+		const auto end = path.find(sep, start);
+		auto p = search(path.substr(start, end - start));
+		if (!p.empty() || end == std::string::npos) return p;
+		start = end + 1;
 	}
-	for (const auto& dir : dirs)
-		if (runs(dir + "/" + name)) return dir + "/" + name;
-	return {};
 }
 #endif
 
@@ -103,16 +87,7 @@ inline std::string spawn_output_text(const std::string& out) {
 		: truncate_for_message(out);
 }
 
-// The bound of the watchdog in milliseconds, 0 for none: the milliseconds of
-// the options when they are set, else the whole seconds of the call.
-inline int64_t spawn_timeout_ms(int timeout_sec, const spawn_options& opts) {
-	if (opts.timeout_ms > 0) return opts.timeout_ms;
-	return timeout_sec > 0 ? int64_t{ timeout_sec } * 1000 : 0;
-}
-
-// Wakes the timeout watchdog the moment the child's output is drained, so
-// the caller, which joins the watchdog before reaping the child, never waits
-// out a polling interval after every spawn.
+// Wake the watchdog on exit, so joining it costs no polling interval.
 struct spawn_watchdog_stop {
 	// True when the time ran out with no stop().
 	bool wait_for(std::chrono::milliseconds d) {
@@ -129,15 +104,6 @@ private:
 	bool stopped_ = false;
 };
 
-// The report of a child ended because the work beside it made its answer
-// unnecessary (spawn_options::meanwhile).
-inline result<std::string> spawn_not_needed(result<std::string>&& r,
-	const std::string& name)
-{
-	return std::move(r).with_error(code::runtime_error, "the command was ended: "
-		"its answer is not needed any more", {{label::name, name}});
-}
-
 // The work of the caller while the child runs, its own (spawn_options::meanwhile) or that
 // of the question that started it (work_beside_tools); true when the child's answer is
 // not needed any more.
@@ -148,6 +114,13 @@ inline bool worked_meanwhile(const spawn_options& opts,
 	const scoped_value beside{ work_beside_tools, nullptr };
 	return beside.outer && (*beside.outer)(ended);
 }
+
+#ifndef __EMSCRIPTEN__
+struct spawned_child;
+inline result<std::string> capture_child(spawned_child& child,
+	const std::string& name, int timeout_sec,
+	const std::function<bool(int)>& exit_ok, const spawn_options& opts);
+#endif
 
 // ── spawn_capture ────────────────────────────────────────────────────────
 
@@ -192,70 +165,64 @@ inline std::string win_quote_arg(const std::string& arg) {
 	return out + '"';
 }
 
-// spot-bin first (the store package's bin dir, set by configure), then the
-// Spot folder of a package, then PATH. Never link Spot; only exec
-// ltlsynt/autfilt/ltlfilt/ltl2tgba. SearchPathA with a null base searches the current
-// directory before PATH, so the walk is explicit: an ltlsynt.exe dropped
-// beside tau must not be picked up. A @p name with a path separator is
-// taken as is. Writes the full path into @p exe (size @p exe_sz) and returns
-// true when found; false when not found or the path does not fit.
-inline bool win_find_exe(const std::string& name, char* exe, DWORD exe_sz) {
-	if (name.find_first_of("\\/") != std::string::npos) {
-		if (GetFileAttributesA(name.c_str()) == INVALID_FILE_ATTRIBUTES)
-			return false;
-		if (name.size() >= exe_sz) return false;
-		memcpy(exe, name.c_str(), name.size() + 1);
-		return true;
-	}
-	bool ends_exe = name.size() >= 4
-		&& name.compare(name.size() - 4, 4, ".exe") == 0;
-	auto search_in = [&](const std::string& dir) -> bool {
-		if (dir.empty()) return false;
-		std::string full = dir;
-		if (full.back() != '\\' && full.back() != '/')
-			full += '\\';
-		full += name;
-		if (!ends_exe) full += ".exe";
-		if (GetFileAttributesA(full.c_str()) == INVALID_FILE_ATTRIBUTES)
-			return false;
-		if (full.size() >= exe_sz) return false;
-		memcpy(exe, full.c_str(), full.size() + 1);
-		return true;
+// Spot is never linked, for its licence: its tools run as programs of their own.
+// SearchPathA would also try the current directory before PATH, and an ltlsynt.exe
+// dropped beside tau must not be picked up. Walk the directories explicitly and
+// ignore empty entries on Windows.
+inline std::string spot_tool_path(const std::string& name) {
+	auto found = [](const std::string& file) {
+		return file.size() < MAX_PATH
+			&& GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES
+				? file : std::string{};
 	};
-	auto env_var = [](const char* var, std::string& out) -> bool {
-		DWORD need = GetEnvironmentVariableA(var, nullptr, 0);
-		if (need == 0) return false;
-		std::vector<char> buf(need);
-		if (!GetEnvironmentVariableA(var, buf.data(), need)) return false;
-		out.assign(buf.data(), need - 1);
-		return true;
+	if (name.find_first_of("\\/") != std::string::npos) return found(name);
+	const auto exe = name.ends_with(".exe") ? name : name + ".exe";
+	auto search = [&](std::string dir) -> std::string {
+		if (dir.empty()) return {};
+		if (dir.back() != '\\' && dir.back() != '/') dir += '\\';
+		return found(dir + exe);
 	};
-	if (search_in(spot_bin_param)) return true;
-	for (const auto& dir : spot_package_dirs())
-		if (search_in(dir)) return true;
-	std::string path;
-	if (env_var("PATH", path)) {
-		size_t start = 0;
-		for (;;) {
-			size_t sep = path.find(';', start);
-			std::string dir = path.substr(start,
-				sep == std::string::npos ? std::string::npos
-					: sep - start);
-			if (search_in(dir)) return true;
-			if (sep == std::string::npos) break;
-			start = sep + 1;
-		}
-	}
-	return false;
+	if (auto p = find_in_spot_dirs(search); !p.empty()) return p;
+	const DWORD size = GetEnvironmentVariableA("PATH", nullptr, 0);
+	std::string path(size, '\0');
+	if (!size || !GetEnvironmentVariableA("PATH", path.data(), size)) return {};
+	path.pop_back();
+	return find_on_path(path, ';', search);
 }
 
-// The file spawn_capture runs for the tool @p name (win_find_exe); empty
-// when there is none.
-inline std::string spot_tool_path(const std::string& name) {
-	char exe[MAX_PATH];
-	return win_find_exe(name, exe, MAX_PATH) ? std::string(exe)
-		: std::string();
-}
+struct spawned_child {
+	HANDLE proc, job, pipe;
+
+	uint64_t bytes() const { return windows_private_bytes(proc); }
+	bool expire(spawn_watchdog_stop&) const {
+		return job ? TerminateJobObject(job, 128 + 15)
+			: TerminateProcess(proc, 128 + 15);
+	}
+	void kill_now() const {
+		if (!job || !TerminateJobObject(job, 128 + 15))
+			TerminateProcess(proc, 128 + 15);
+	}
+	bool ready() const {
+		DWORD n = 0;
+		// a pipe whose writers are gone cannot be looked into
+		return !PeekNamedPipe(pipe, nullptr, 0, nullptr, &n, nullptr) || n > 0;
+	}
+	void drain(std::string& out) const {
+		char buf[4096];
+		DWORD n;
+		while (ReadFile(pipe, buf, sizeof(buf), &n, nullptr) && n)
+			out.append(buf, n);
+	}
+	void close_pipe() const { CloseHandle(pipe); }
+	void wait() const { WaitForSingleObject(proc, INFINITE); }
+	std::optional<DWORD> reap() const {
+		if (job) CloseHandle(job); // ends any descendants
+		DWORD ec = 0;
+		GetExitCodeProcess(proc, &ec);
+		CloseHandle(proc);
+		return ec;
+	}
+};
 
 inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	int timeout_sec, std::function<bool(int)> exit_ok,
@@ -267,8 +234,8 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		return r.with_error(code::invalid_argument,
 			"spawn_capture requires a non-empty argv");
 
-	char exe[MAX_PATH];
-	if (!win_find_exe(argv[0], exe, MAX_PATH))
+	const auto exe = spot_tool_path(argv[0]);
+	if (exe.empty())
 		return r.with_error(code::not_found,
 			"the command was not found",
 			{{label::name, argv[0]}});
@@ -381,10 +348,8 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 
 	PROCESS_INFORMATION pi{};
-	std::vector<char> cl(cmdline.begin(), cmdline.end());
-	cl.push_back('\0');
 	// Suspended until it is in the job, so it starts nothing outside it.
-	BOOL ok = CreateProcessA(exe, cl.data(), nullptr, nullptr, TRUE,
+	BOOL ok = CreateProcessA(exe.c_str(), cmdline.data(), nullptr, nullptr, TRUE,
 		CREATE_NO_WINDOW | CREATE_SUSPENDED
 			| (listed ? EXTENDED_STARTUPINFO_PRESENT : 0),
 		nullptr, nullptr, &si.StartupInfo, &pi);
@@ -407,124 +372,8 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	ResumeThread(pi.hThread);
 	CloseHandle(pi.hThread);
 
-	// The watchdog ends the child at its own timeout, or when the command
-	// reaches a limit (global_limits.h): it checks those every 50 ms.
-	spawn_watchdog_stop done;
-	std::atomic<bool> watchdog_fired{false};
-	std::atomic<limit_kind> stopped_for{limit_kind::none};
-	std::thread killer;
-	const child_limits command = child_limits::of_command();
-	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
-	if (timeout_ms > 0 || command.bound()) {
-		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, job, timeout_ms, command, &done,
-			&watchdog_fired, &stopped_for]()
-		{
-			using clock = std::chrono::steady_clock;
-			const auto own = clock::now()
-				+ std::chrono::milliseconds(timeout_ms);
-			const auto step = command.bound()
-				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(timeout_ms);
-			// the whole tree of the child when it is in its job
-			auto terminate = [&] {
-				return job ? TerminateJobObject(job, 128 + 15)
-					: TerminateProcess(proc, 128 + 15);
-			};
-			for (;;) {
-				if (!done.wait_for(step)) return;
-				// nothing may leave this thread: a measure that fails
-				// for want of memory reaches the memory limit
-				limit_kind k = limit_kind::none;
-				try {
-					k = command.check(command.memory
-						? windows_private_bytes(proc) : 0);
-				} catch (...) {
-					if (command.memory) k = limit_kind::memory;
-				}
-				if (k != limit_kind::none) {
-					if (terminate()) stopped_for.store(k);
-					return;
-				}
-				if (timeout_ms > 0 && clock::now() >= own) {
-					if (terminate()) watchdog_fired.store(true);
-					return;
-				}
-			}
-		});
-	}
-
-	std::string out;
-	char buf[4096];
-	DWORD got = 0;
-	bool unneeded = false;
-	try {
-		// a pipe whose writers are gone cannot be looked into
-		if (worked_meanwhile(opts, [&] {
-			DWORD ready = 0;
-			return !PeekNamedPipe(rd, nullptr, 0, nullptr, &ready, nullptr)
-				|| ready > 0; }))
-		{
-			unneeded = true;
-			if (!job || !TerminateJobObject(job, 128 + 15))
-				TerminateProcess(pi.hProcess, 128 + 15);
-		}
-		for (;;) {
-			if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr)
-				|| got == 0)
-				break;
-			out.append(buf, buf + got);
-		}
-	} catch (...) {
-		// the output does not fit, or the work beside the child ended with
-		// an exception: the child ends, with its job, and the watchdog with it
-		if (!job || !TerminateJobObject(job, 128 + 15))
-			TerminateProcess(pi.hProcess, 128 + 15);
-		CloseHandle(rd);
-		done.stop();
-		if (killer.joinable()) killer.join();
-		WaitForSingleObject(pi.hProcess, INFINITE);
-		if (job) CloseHandle(job);
-		CloseHandle(pi.hProcess);
-		throw;
-	}
-	CloseHandle(rd);
-
-	// A child may close its stdout and keep running, so the watchdog stays
-	// up until it has exited; the process handle keeps its id reserved.
-	WaitForSingleObject(pi.hProcess, INFINITE);
-	done.stop();
-	if (killer.joinable()) killer.join();
-	// ends what the child left running in the job
-	if (job) CloseHandle(job);
-	DWORD ec = 0;
-	GetExitCodeProcess(pi.hProcess, &ec);
-	CloseHandle(pi.hProcess);
-	// MinGW Spot writes text-mode CRLF; the HOA and line parsers want LF.
-	out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
-	LOG_DEBUG << "Subprocess " << argv[0] << " exited with status " << ec
-		<< ", " << out.size() << " bytes on stdout";
-
-	// the flag, not the code: a child may exit 143 on its own
-	int exit_code = (int)ec;
-	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
-		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
-			<< limit_message(k);
-		reach_limit(k);
-	}
-	if (unneeded) return spawn_not_needed(std::move(r), argv[0]);
-	if (watchdog_fired.load())
-		return r.with_error(code::runtime_error,
-			"the command was killed by the timeout watchdog",
-			{{label::exit_code, exit_code},
-			 {label::timeout, timeout_sec},
-			 {label::value, spawn_output_text(out)}});
-	if (!exit_ok(exit_code))
-		return r.with_error(code::runtime_error,
-			"the command exited with an unexpected code",
-			{{label::exit_code, exit_code},
-			 {label::value, spawn_output_text(out)}});
-	return r.with_value(std::move(out));
+	spawned_child child{ pi.hProcess, job, rd };
+	return capture_child(child, argv[0], timeout_sec, exit_ok, opts);
 }
 
 #else // POSIX
@@ -543,26 +392,40 @@ inline std::optional<rlimit> raise_stack_limit() {
 	return own;
 }
 
-#ifdef __linux__
-/// The full path of @p name: as it is when it holds a '/', else the first
-/// executable of that name in a directory of PATH; empty when none.
-inline std::string linux_find_exe(const std::string& name) {
-	if (name.find('/') != std::string::npos) return name;
-	const char* env = std::getenv("PATH");
-	std::string path = env ? env : "/usr/local/bin:/usr/bin:/bin";
-	for (size_t start = 0; ; ) {
-		size_t sep = path.find(':', start);
-		std::string dir = path.substr(start,
-			sep == std::string::npos ? std::string::npos : sep - start);
-		std::string full = (dir.empty() ? std::string(".") : dir) + "/" + name;
-		if (::access(full.c_str(), X_OK) == 0) return full;
-		if (sep == std::string::npos) return {};
-		start = sep + 1;
-	}
+// A probe needs a file. For a launch let exec report its own errors,
+// including a directory with search permission and an explicit bad path.
+inline std::string posix_tool(const std::string& file, bool probe) {
+	std::error_code ec;
+	if (::access(file.c_str(), X_OK) != 0) return {};
+	if (probe && std::filesystem::is_directory(file, ec)) return {};
+	return file;
 }
 
+inline std::string spot_local_tool(const std::string& name, bool probe) {
+	if (name.find('/') != std::string::npos) return {};
+	return find_in_spot_dirs([&](const std::string& dir) {
+		return posix_tool(dir + "/" + name, probe);
+	});
+}
+
+inline std::string posix_path_tool(const std::string& name, bool probe) {
+	const char* path = std::getenv("PATH");
+	if (!path) path = probe ? "/bin:/usr/bin" : "/usr/local/bin:/usr/bin:/bin";
+	return find_on_path(path, ':', [&](const std::string& dir) {
+		// POSIX counts an empty entry as the current directory.
+		return posix_tool((dir.empty() ? "." : dir) + "/" + name, probe);
+	});
+}
+
+inline std::string spot_tool_path(const std::string& name) {
+	if (name.find('/') != std::string::npos) return posix_tool(name, true);
+	auto local = spot_local_tool(name, true);
+	return local.empty() ? posix_path_tool(name, true) : local;
+}
+
+#ifdef __linux__
 /// Starts @p cargv as the leader of a new process group with stdout on the
-/// pipe, stderr on @p err_fd, the pipe (@p merge) or /dev/null, and stdin on
+/// pipe, stderr on @p err_fd or /dev/null, and stdin on
 /// @p in_fd when it is open. Unlike posix_spawn it sets a parent-death
 /// signal, so the child dies with tau even when tau is killed by SIGKILL.
 /// The death signal follows the thread that forks, which waits for the
@@ -570,9 +433,11 @@ inline std::string linux_find_exe(const std::string& name) {
 /// only. @p deep_stack is spawn_options::deep_stack. Returns 0, or the errno
 /// of the failed start.
 inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
-	const int pipefd[2], int in_fd, int err_fd, bool merge, bool deep_stack)
+	const int pipefd[2], int in_fd, int err_fd, bool deep_stack)
 {
-	const std::string path = linux_find_exe(cargv[0]);
+	const std::string name = cargv[0];
+	const std::string path = name.find('/') != std::string::npos
+		? name : posix_path_tool(name, false);
 	if (path.empty()) return ENOENT;
 	int status_pipe[2];
 	if (::pipe2(status_pipe, O_CLOEXEC) != 0) return errno;
@@ -605,8 +470,6 @@ inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
 		if (::dup2(pipefd[1], STDOUT_FILENO) < 0) fail(errno);
 		if (err_fd >= 0) {
 			if (::dup2(err_fd, STDERR_FILENO) < 0) fail(errno);
-		} else if (merge) {
-			if (::dup2(pipefd[1], STDERR_FILENO) < 0) fail(errno);
 		} else {
 			const int null_fd = ::open("/dev/null", O_WRONLY);
 			if (null_fd < 0) fail(errno);
@@ -718,6 +581,59 @@ private:
 	int write_end_ = -1;
 };
 
+struct spawned_child {
+	pid_t pid;
+	int pipe;
+	live_child listed;
+#ifndef __linux__
+	// posix_spawn has no parent-death signal.
+	parent_death_guard guard;
+#endif
+	spawned_child(pid_t pid, const int fd[2])
+		: pid(pid), pipe(fd[0]), listed(-pid)
+#ifndef __linux__
+		, guard(pid, { fd[0], fd[1] })
+#endif
+	{}
+
+	uint64_t bytes() const { return child_memory_bytes(pid, false); }
+	void kill_now() const { ::kill(-pid, SIGKILL); }
+	bool expire(spawn_watchdog_stop& done) const {
+		// A tool or a descendant holding the pipe may ignore SIGTERM.
+		::kill(-pid, SIGTERM);
+		if (done.wait_for(std::chrono::seconds(2))) kill_now();
+		return true;
+	}
+	bool ready() const {
+		pollfd p{ pipe, POLLIN, 0 };
+		return ::poll(&p, 1, 0) > 0;
+	}
+	void drain(std::string& out) const {
+		char buf[4096];
+		for (;;) {
+			ssize_t n = ::read(pipe, buf, sizeof(buf));
+			if (n > 0) out.append(buf, static_cast<size_t>(n));
+			else if (n == 0 || errno != EINTR) return;
+		}
+	}
+	void close_pipe() const { ::close(pipe); }
+	void wait() const {
+		siginfo_t exited{};
+		while (::waitid(P_PID, static_cast<id_t>(pid), &exited,
+			WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+	}
+	std::optional<int> reap() {
+		listed.release();
+#ifndef __linux__
+		guard.release();
+#endif
+		int status = 0;
+		while (::waitpid(pid, &status, 0) < 0)
+			if (errno != EINTR) return std::nullopt;
+		return status;
+	}
+};
+
 inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	int timeout_sec, std::function<bool(int)> exit_ok,
 	const spawn_options& opts)
@@ -741,31 +657,25 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		if (in_fd >= 0) ::close(in_fd);
 		if (err_fd >= 0) ::close(err_fd);
 	};
+	auto file_error = [&](const char* stream, const std::string& path)
+		-> result<std::string>
+	{
+		const int e = errno;
+		close_files();
+		::close(pipefd[0]); ::close(pipefd[1]);
+		return r.with_error(code::io_error,
+			"failed to open the subprocess " + std::string(stream)
+			+ " file (" + std::strerror(e) + ")",
+			{{label::name, "open"}, {label::value, path}});
+	};
 	if (!opts.stdin_path.empty()) {
 		in_fd = ::open(opts.stdin_path.c_str(), O_RDONLY | O_CLOEXEC);
-		if (in_fd < 0) {
-			const int e = errno;
-			::close(pipefd[0]); ::close(pipefd[1]);
-			return r.with_error(code::io_error,
-				"failed to open the subprocess stdin file ("
-				+ std::string(std::strerror(e)) + ")",
-				{{label::name, "open"},
-				 {label::value, opts.stdin_path}});
-		}
+		if (in_fd < 0) return file_error("stdin", opts.stdin_path);
 	}
 	if (!opts.stderr_path.empty()) {
 		err_fd = ::open(opts.stderr_path.c_str(),
 			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-		if (err_fd < 0) {
-			const int e = errno;
-			close_files();
-			::close(pipefd[0]); ::close(pipefd[1]);
-			return r.with_error(code::io_error,
-				"failed to open the subprocess stderr file ("
-				+ std::string(std::strerror(e)) + ")",
-				{{label::name, "open"},
-				 {label::value, opts.stderr_path}});
-		}
+		if (err_fd < 0) return file_error("stderr", opts.stderr_path);
 	}
 
 	std::vector<char*> cargv;
@@ -773,29 +683,18 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	for (const auto& s : argv) cargv.push_back(const_cast<char*>(s.c_str()));
 	cargv.push_back(nullptr);
 
-	// The spot-bin option, which configure exports as TAU_SPOT_BIN for the
-	// store package, and the Spot folder of a package come before PATH: a
-	// host Spot does not carry the patches of the store package.
-	std::string own;
-	if (argv[0].find('/') == std::string::npos) {
-		std::vector<std::string> dirs;
-		if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
-		for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
-		for (const auto& dir : dirs) {
-			std::string full = dir + "/" + argv[0];
-			if (::access(full.c_str(), X_OK) != 0) continue;
-			own = std::move(full);
-			cargv[0] = const_cast<char*>(own.c_str());
-			break;
-		}
-	}
-	// The child leads its own process group, so the watchdog reaches the
-	// processes it starts too: one of them left alive would hold the pipe
-	// open and the read below would wait for it.
+	// Only the package and spot-bin replace argv[0]. A PATH lookup keeps
+	// the bare name, including when posix_spawnp performs the lookup.
+	std::string own = spot_local_tool(argv[0], false);
+	if (!own.empty()) cargv[0] = own.data();
+	const int child_err = err_fd >= 0 ? err_fd
+		: opts.merge_stderr ? pipefd[1] : -1;
+	// Give the child its own process group. A surviving descendant
+	// could otherwise hold the pipe open after a timeout.
 	pid_t pid;
 #ifdef __linux__
-	int rc = linux_spawn_child(pid, cargv, pipefd, in_fd, err_fd,
-		opts.merge_stderr, opts.deep_stack);
+	int rc = linux_spawn_child(pid, cargv, pipefd, in_fd, child_err,
+		opts.deep_stack);
 #else
 	posix_spawn_file_actions_t fa;
 	if (posix_spawn_file_actions_init(&fa) != 0) {
@@ -809,15 +708,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// pipe (merged), or /dev/null; stdin -> the named file. A descriptor
 	// dup2 gives the child does not keep O_CLOEXEC.
 	posix_spawn_file_actions_addclose(&fa, pipefd[0]);
-	posix_spawn_file_actions_adddup2 (&fa, pipefd[1], STDOUT_FILENO);
-	if (err_fd >= 0) {
-		posix_spawn_file_actions_adddup2(&fa, err_fd, STDERR_FILENO);
-	} else if (opts.merge_stderr) {
-		posix_spawn_file_actions_adddup2 (&fa, pipefd[1], STDERR_FILENO);
-	} else {
-		posix_spawn_file_actions_addopen (&fa, STDERR_FILENO, "/dev/null",
-		                                  O_WRONLY, 0);
-	}
+	posix_spawn_file_actions_adddup2(&fa, pipefd[1], STDOUT_FILENO);
+	if (child_err >= 0)
+		posix_spawn_file_actions_adddup2(&fa, child_err, STDERR_FILENO);
+	else posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null",
+		O_WRONLY, 0);
 	posix_spawn_file_actions_addclose(&fa, pipefd[1]);
 	if (in_fd >= 0)
 		posix_spawn_file_actions_adddup2(&fa, in_fd, STDIN_FILENO);
@@ -856,151 +751,120 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			{{label::name, argv[0]}});
 	}
 
-	// The group dies with tau (child_processes.h).
-	live_child listed(-pid);
-#ifndef __linux__
-	// posix_spawn gives no parent-death signal: a SIGKILL of tau would
-	// leave the child running, so a guard ends its group then.
-	parent_death_guard guard(pid, { pipefd[0], pipefd[1] });
-#endif
-
-	// Watchdog thread: after timeout_sec seconds, or when the command
-	// reaches a limit (global_limits.h), which it checks every 50 ms,
-	// SIGTERM the child's process group, and SIGKILL it when it is still
-	// running 2 s later (a child may ignore SIGTERM). The group stays valid
-	// until the child is reaped, which happens only after the watchdog
-	// stops.
-	spawn_watchdog_stop done;
-	std::atomic<bool> fired{false};
-	std::atomic<limit_kind> stopped_for{limit_kind::none};
-	std::thread killer;
-	const child_limits command = child_limits::of_command();
-	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
-	if (timeout_ms > 0 || command.bound()) {
-		killer = std::thread([pid, timeout_ms, command, &done, &fired,
-			&stopped_for]()
-		{
-			using clock = std::chrono::steady_clock;
-			const auto own = clock::now()
-				+ std::chrono::milliseconds(timeout_ms);
-			const auto step = command.bound()
-				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(timeout_ms);
-			for (;;) {
-				if (!done.wait_for(step)) return;
-				// nothing may leave this thread: a measure that fails
-				// for want of memory reaches the memory limit
-				limit_kind k = limit_kind::none;
-				try {
-					k = command.check(command.memory
-						? child_memory_bytes(pid, false) : 0);
-				} catch (...) {
-					if (command.memory) k = limit_kind::memory;
-				}
-				if (k != limit_kind::none) { stopped_for.store(k); break; }
-				if (timeout_ms > 0 && clock::now() >= own) {
-					fired.store(true);
-					break;
-				}
-			}
-			::kill(-pid, SIGTERM);
-			if (done.wait_for(std::chrono::seconds(2)))
-				::kill(-pid, SIGKILL);
-		});
-	}
-
-	// Drain pipe.
-	std::string out;
-	std::array<char, 4096> buf;
-	bool unneeded = false;
-	try {
-		if (worked_meanwhile(opts, [&] {
-			pollfd p{ pipefd[0], POLLIN, 0 };
-			return ::poll(&p, 1, 0) > 0; }))
-		{
-			unneeded = true;
-			::kill(-pid, SIGKILL);
-		}
-		for (;;) {
-			ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
-			if (n > 0) out.append(buf.data(), buf.data() + n);
-			else if (n == 0) break;
-			else if (errno == EINTR) continue;
-			else break;
-		}
-	} catch (...) {
-		// the output does not fit, or the work beside the child ended with
-		// an exception: the child's group ends, the watchdog stops, and the
-		// child is reaped
-		::kill(-pid, SIGKILL);
-		::close(pipefd[0]);
-		done.stop();
-		if (killer.joinable()) killer.join();
-#ifndef __linux__
-		guard.release();
-#endif
-		int st = 0;
-		while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-		throw;
-	}
-	::close(pipefd[0]);
-
-	// A child may close its stdout and keep running, so the watchdog stays
-	// up until the child has exited. It stops BEFORE the child is reaped:
-	// after waitpid returns the pid may already belong to another process,
-	// and a watchdog firing in that window would signal it instead.
-	// waitid with WNOWAIT waits for the exit and leaves the child unreaped.
-	siginfo_t exited{};
-	while (::waitid(P_PID, static_cast<id_t>(pid), &exited,
-		WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
-	done.stop();
-	if (killer.joinable()) killer.join();
-	listed.release();
-#ifndef __linux__
-	guard.release(); // before the reap, while the group id is still ours
-#endif
-	int status = 0, wp;
-	do { wp = ::waitpid(pid, &status, 0); } while (wp < 0 && errno == EINTR);
-	if (wp < 0) {
-		return r.with_error(code::io_error,
-			"failed to wait for the subprocess",
-			{{label::name, "waitpid"}});
-	}
-
-	LOG_DEBUG << "Subprocess " << argv[0] << " exited with status " << status
-		<< ", " << out.size() << " bytes on stdout";
-
-	// the command reached a limit: it ends here, as a whole
-	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
-		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
-			<< limit_message(k);
-		reach_limit(k);
-	}
-	if (unneeded) return spawn_not_needed(std::move(r), argv[0]);
-	if (fired.load())
-		return r.with_error(code::runtime_error,
-			"the command was killed by the timeout watchdog",
-			{{label::exit_code, WIFSIGNALED(status)
-				? 128 + WTERMSIG(status) : WEXITSTATUS(status)},
-			 {label::timeout, timeout_sec},
-			 {label::value, spawn_output_text(out)}});
-	if (WIFSIGNALED(status)) {
-		int exit_code = 128 + WTERMSIG(status);
-		return r.with_error(code::runtime_error,
-			"the command was killed by a signal",
-			{{label::exit_code, exit_code},
-			 {label::value, spawn_output_text(out)}});
-	}
-	int exit_code = WEXITSTATUS(status);
-	if (!exit_ok(exit_code))
-		return r.with_error(code::runtime_error,
-			"the command exited with an unexpected code",
-			{{label::exit_code, exit_code},
-			 {label::value, spawn_output_text(out)}});
-	return r.with_value(std::move(out));
+	spawned_child child(pid, pipefd);
+	return capture_child(child, argv[0], timeout_sec, exit_ok, opts);
 }
 
 #endif // spawn_capture platforms
+
+#ifndef __EMSCRIPTEN__
+// Only the watchdog writes the reason. Joining publishes it to the caller.
+struct spawn_watchdog {
+	spawn_watchdog_stop done;
+	std::thread worker;
+	limit_kind stopped_for = limit_kind::none;
+	bool timed_out = false;
+
+	void start(const spawned_child& child, int timeout_sec, const spawn_options& opts) {
+		using std::chrono::milliseconds;
+		const auto timeout = opts.timeout_ms > 0 ? milliseconds(opts.timeout_ms)
+			: std::chrono::seconds(std::max(timeout_sec, 0));
+		const auto command = command_limits::of_command();
+		if (!timeout.count() && !command.bound()) return;
+		worker = std::thread([this, &child, command, timeout] {
+			using std::chrono::steady_clock;
+			const auto end = steady_clock::now() + timeout;
+			const auto step = command.bound() ? milliseconds(50) : timeout;
+			while (done.wait_for(step)) {
+				limit_kind k = limit_kind::none;
+				try {
+					k = command.check(command.memory ? child.bytes() : 0);
+				} catch (...) {
+					// A failed measurement cannot unwind out of this thread.
+					if (command.memory) k = limit_kind::memory;
+				}
+				if (k == limit_kind::none
+					&& (!timeout.count() || steady_clock::now() < end))
+						continue;
+				if (child.expire(done)) {
+					stopped_for = k;
+					timed_out = k == limit_kind::none;
+				}
+				return;
+			}
+		});
+	}
+
+	void stop() {
+		done.stop();
+		if (worker.joinable()) worker.join();
+	}
+};
+
+// A child can close stdout and keep running. Watch it through exit, then
+// stop the watchdog before reaping it so a reused pid is never signalled.
+inline result<std::string> capture_child(spawned_child& child,
+	const std::string& name, int timeout_sec,
+	const std::function<bool(int)>& exit_ok, const spawn_options& opts)
+{
+	result<std::string> r;
+	spawn_watchdog watch;
+	std::string out;
+	bool unneeded = false;
+	try {
+		watch.start(child, timeout_sec, opts);
+		unneeded = worked_meanwhile(opts, [&] { return child.ready(); });
+		if (unneeded) child.kill_now();
+		child.drain(out);
+	} catch (...) {
+		// the output does not fit, or the work beside the child threw
+		child.kill_now();
+		child.close_pipe();
+		watch.stop();
+		child.wait();
+		child.reap();
+		throw;
+	}
+	child.close_pipe();
+	child.wait();
+	watch.stop();
+	const auto status = child.reap();
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	// MinGW Spot writes CRLF, and the HOA and line parsers expect LF.
+	out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
+	const int exit_code = static_cast<int>(*status);
+	const bool signalled = false;
+#else
+	if (!status) return r.with_error(code::io_error,
+		"failed to wait for the subprocess", {{label::name, "waitpid"}});
+	const bool signalled = WIFSIGNALED(*status);
+	const int exit_code = signalled ? 128 + WTERMSIG(*status)
+		: WEXITSTATUS(*status);
+#endif
+	LOG_DEBUG << "Subprocess " << name << " exited with status " << *status
+		<< ", " << out.size() << " bytes on stdout";
+	if (watch.stopped_for != limit_kind::none) {
+		LOG_DEBUG << "Subprocess " << name << " stopped: "
+			<< limit_message(watch.stopped_for);
+		reach_limit(watch.stopped_for);
+	}
+	if (unneeded) return r.with_error(code::runtime_error,
+		"the command was ended: its answer is not needed any more",
+		{{label::name, name}});
+	// The watchdog, not the exit code, tells a timeout from an exit of 143.
+	if (watch.timed_out)
+		return r.with_error(code::runtime_error,
+			"the command was killed by the timeout watchdog",
+			{{label::exit_code, exit_code}, {label::timeout, timeout_sec},
+			 {label::value, spawn_output_text(out)}});
+	if (signalled || !exit_ok(exit_code))
+		return r.with_error(code::runtime_error, signalled
+			? "the command was killed by a signal"
+			: "the command exited with an unexpected code",
+			{{label::exit_code, exit_code}, {label::value, spawn_output_text(out)}});
+	return r.with_value(std::move(out));
+}
+#endif
 
 } // namespace idni::tau_lang
 

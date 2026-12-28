@@ -11,24 +11,20 @@
 #define LOG_CHANNEL_NAME "spot"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <cctype>
-#include <cerrno>
 #include <chrono>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iomanip>
 #include <initializer_list>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string_view>
-#include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include "utility/temp_file.h"
@@ -93,10 +89,8 @@ static result<std::string> spawn_within(const tool_budget& budget,
 	std::function<bool(int)> exit_ok = [](int c) { return c == 0; })
 {
 	const auto left = budget.left();
-	// spawn_capture refuses an empty argv itself
-	if (left || argv.empty())
-		return spawn_capture(argv, left.value_or(0), std::move(exit_ok),
-			spot_spawn_options());
+	if (left) return spawn_capture(argv, *left, std::move(exit_ok),
+		spot_spawn_options());
 	result<std::string> r;
 	return r.with_error(code::runtime_error, "the command was not started: "
 		+ request_time_limit_reached(budget.seconds),
@@ -407,20 +401,18 @@ bool cut_at_note(std::string& text, std::string_view note) {
 
 // ── the ltlsynt tau runs ─────────────────────────────────────────────────
 
-// A call configure makes to a host ltlsynt before it keeps it
-// (cmake/tau-deps.cmake), and the first line a correct ltlsynt prints.
-// Spot 2.16 to 2.16.3 answers it wrongly without the patch of
-// scripts/dep/common/spot/patches it names. Its arguments start with -f,
-// which no other call of tau passes.
-struct ltlsynt_probe {
-	const char* patch;
-	std::vector<std::string> args;
-	const char* verdict;
-};
-
-static const std::vector<ltlsynt_probe>& ltlsynt_probes() {
-	// without 0001 the strategy breaks its formula: --verify exits with 2
-	static const std::vector<ltlsynt_probe> probes{
+// These are also the configure probes for a host ltlsynt (cmake/tau-deps.cmake).
+// Spot 2.16 to 2.16.3 answers each wrongly without the patch it names, of
+// scripts/dep/common/spot/patches. Only the first needs a strategy, since a correct
+// verdict alone misses the fault. No other call of tau passes -f: the stubs of the
+// tests know a probe by it.
+static result<void> probe_ltlsynt(const std::string& exe, const tool_budget& budget) {
+	struct probe {
+		const char* patch;
+		std::vector<std::string> args;
+		const char* verdict;
+	};
+	static const probe probes[] = {
 		{ "0001", { "-f", "!b & (FGb | (GFc & FG!a) | G(Fa & F!c))",
 			"--outs=a,b,c", "--verify" }, "REALIZABLE" },
 		{ "0002", { "-f", "Ga & !(XGa & XX(0))", "--outs=a",
@@ -431,49 +423,45 @@ static const std::vector<ltlsynt_probe>& ltlsynt_probes() {
 			"--semantics=Moore", "--obligation-synthesis=no",
 			"--realizability" }, "UNREALIZABLE" },
 	};
-	return probes;
-}
-
-// How the ltlsynt at @p exe fails the probes, which share @p budget;
-// nullopt when it answers each as a correct ltlsynt does. @p timed_out is
-// set when the time of the request stopped a probe, or left none for it,
-// which then says nothing about the tool.
-static std::optional<std::string> ltlsynt_probe_failure(
-	const std::string& exe, const tool_budget& budget, bool& timed_out)
-{
-	timed_out = false;
-	for (const auto& p : ltlsynt_probes()) {
+	result<void> r;
+	for (const auto& p : probes) {
 		std::vector<std::string> argv{ exe };
 		argv.insert(argv.end(), p.args.begin(), p.args.end());
-		std::string asked = "`" + p.args[1] + "` with";
-		for (size_t i = 2; i < p.args.size(); ++i) asked += " " + p.args[i];
 		const bool verify = p.args.back() == "--verify";
-		const std::string expected = ", where a correct ltlsynt answers "
-			+ std::string(p.verdict) + (verify ? " and verifies its "
-				"strategy" : "") + " (Spot 2.16 to 2.16.3 does not "
-				"without patch " + p.patch + ")";
 		auto got = spawn_within(budget, argv,
 			[](int c) { return c == 0 || c == 1; });
-		if (!got.has_value()) {
-			timed_out = report_has_attr(got.report(), label::timeout);
-			const auto code = report_attr_value(got.report(),
-				label::exit_code);
-			return (timed_out ? std::string("gives no answer in time")
-				: code ? "exits with code " + std::to_string(*code)
-					+ " and no answer"
-				: std::string("does not run")) + " for " + asked
-				+ expected;
+		std::string why;
+		if (got.has_value()) {
+			std::string out = got.value();
+			auto line = out.substr(0, out.find('\n'));
+			trim_spot_output(line);
+			if (line == p.verdict && (!verify
+				|| cut_at_note(out, "/*Strategy was verified*/"))) continue;
+			why = "answers " + (line.empty() ? std::string("nothing")
+				: truncate_for_message(line));
+		} else {
+			if (report_has_attr(got.report(), label::timeout))
+				return r.with_error(code::solver_error, "ltlsynt was not used: "
+					+ request_time_limit_reached(budget.seconds) + " while the "
+					"ltlsynt at " + exe + " was probed",
+					{{label::name, "ltlsynt"}, {label::path, exe},
+					 {label::timeout, budget.seconds}});
+			const auto status = report_attr_value(got.report(), label::exit_code);
+			why = status ? "exits with code " + std::to_string(*status)
+				+ " and no answer" : "does not run";
 		}
-		std::string out = got.value();
-		std::string line = out.substr(0, out.find('\n'));
-		trim_spot_output(line);
-		if (line == p.verdict && (!verify
-			|| cut_at_note(out, "/*Strategy was verified*/")))
-				continue;
-		return "answers " + (line.empty() ? std::string("nothing")
-			: truncate_for_message(line)) + " for " + asked + expected;
+		why += " for `" + p.args[1] + "` with";
+		for (size_t i = 2; i < p.args.size(); ++i) why += " " + p.args[i];
+		return r.with_error(code::not_found, "configuration error: tau "
+			"does not run the ltlsynt at " + exe + ", which " + why
+			+ ", where a correct ltlsynt answers " + p.verdict
+			+ (verify ? " and verifies its strategy" : "")
+			+ " (Spot 2.16 to 2.16.3 does not without patch " + p.patch
+			+ "); set spot-bin to the folder of a patched Spot, such as the "
+			"one of the Tau package", {{label::name, "ltlsynt"},
+			{label::path, exe}});
 	}
-	return std::nullopt;
+	return r;
 }
 
 // The configuration error of an ltlsynt tau cannot run. A build with no
@@ -491,51 +479,25 @@ static std::string ltlsynt_missing_message() {
 #endif
 }
 
-// The ltlsynt that synthesize and synthesize_game run, when it is one tau
-// trusts with a verdict: found as spawn_capture finds it, and answering
-// the probes (ltlsynt_probes) as a correct ltlsynt does. Otherwise a
-// configuration error (`code::not_found`) naming it. A file that answers
-// the probes is trusted until it changes; one that fails them is probed
-// again at the next call, so a failure that passes (a library installed, a
-// short-lived fault) leaves the process no tool short. The probes share
-// @p budget, the time of the request that needs the tool; a probe it
-// stopped judges nothing, and the request has then reached its time limit
-// (an error with `label::timeout`).
+// Trust a file until it changes. A failed or interrupted probe says
+// nothing about the next request, which gets its own chance to run it.
 static result<void> check_ltlsynt(const tool_budget& budget) {
 	result<void> r;
 	const std::string exe = spot_tool_path("ltlsynt");
 	if (exe.empty())
 		return r.with_error(code::not_found, ltlsynt_missing_message(),
 			{{label::name, "ltlsynt"}});
-	// a file is judged again when it changes
 	std::error_code size_ec, time_ec;
 	const auto size = std::filesystem::file_size(exe, size_ec);
 	const auto changed = std::filesystem::last_write_time(exe, time_ec);
-	const std::string key = exe + '\n'
-		+ std::to_string(size_ec ? 0 : size) + '\n'
-		+ std::to_string(time_ec ? 0 : std::chrono::duration_cast<
-			std::chrono::duration<long long, std::nano>>(
-				changed.time_since_epoch()).count());
-	// the files that answered the probes
+	auto key = std::make_tuple(exe, size_ec ? 0 : size,
+		time_ec ? std::filesystem::file_time_type{} : changed);
 	static std::mutex lock;
-	static std::set<std::string> trusted;
+	static std::set<decltype(key)> trusted;
 	std::lock_guard guard(lock);
 	if (trusted.contains(key)) return r;
-	bool timed_out = false;
-	auto failure = ltlsynt_probe_failure(exe, budget, timed_out);
-	if (timed_out)
-		return r.with_error(code::solver_error, "ltlsynt was not used: "
-			+ request_time_limit_reached(budget.seconds) + " while the "
-			"ltlsynt at " + exe + " was probed",
-			{{label::name, "ltlsynt"}, {label::path, exe},
-			 {label::timeout, budget.seconds}});
-	if (failure)
-		return r.with_error(code::not_found, "configuration error: tau "
-			"does not run the ltlsynt at " + exe + ", which " + *failure
-			+ "; set spot-bin to the folder of a patched Spot, such as the "
-			"one of the Tau package", {{label::name, "ltlsynt"},
-			{label::path, exe}});
-	trusted.insert(key);
+	TAU_TRY_VOID(probe_ltlsynt(exe, budget));
+	trusted.insert(std::move(key));
 	return r;
 }
 
@@ -793,56 +755,51 @@ std::optional<std::vector<std::string>> violation_formulas(
 	return out;
 }
 
-// What the strategy checks give Spot: the graph Tau runs, and the names
-// of the outputs of @p outputs that are in it.
-struct strategy_check_graph {
-	std::string hoa;
-	std::vector<std::string> outputs;
+// Both checks use exactly the graph Tau executes. Spot would also read
+// comments and acceptance marks, and could exclude a run an input forces.
+// The two HOA files given to Spot differ only in their AP names.
+class strategy_check {
+	const std::string& source;
+	const tool_budget budget;
+	std::string graph;
+	std::vector<std::string> aps;
+	size_t names_begin = 0, names_end = 0;
+	result<void> read_graph();
+public:
+	strategy_check(const std::string& hoa, const tool_budget& budget)
+		: source(hoa), budget(budget) {}
+	result<bool> satisfies(const std::string& formula);
+	// Projection consumes the graph.
+	result<bool> answers(const std::vector<std::string>& outs,
+		size_t max_chars = ltlsynt_max_list_chars) &&;
 };
 
-// The strategy @p hoa as Tau runs it: exactly the states and edges that
-// hoa_scan::scan keeps (parse_hoa gives them to the interpreter), written
-// out as HOA with trivial acceptance and no other header item or mark.
-// Spot reads more of the HOA syntax than the scanner (comments, indented
-// edges), and reads its acceptance condition, which Tau does not: the
-// raw text could make the check judge another graph. An empty guard,
-// which the scanner reads as true, is written `t`. With @p outputs the
-// propositions are named a0, a1, ... in the order of the `AP:` item, so
-// that the projection lists depend on how many outputs the graph has,
-// not on their names or on outputs it does not have. Duplicate AP names,
-// invalid HOA, are refused.
-static result<strategy_check_graph> graph_for_strategy_check(
-	const std::string& hoa, const std::vector<std::string>* outputs = nullptr)
-{
-	result<strategy_check_graph> r;
-	TAU_TRY(auto graph, hoa_scan::scan(hoa, "the HOA strategy"));
-	strategy_check_graph checked;
-	std::set<std::string> selected;
-	if (outputs) selected.insert(outputs->begin(), outputs->end());
+result<void> strategy_check::read_graph() {
+	result<void> r;
+	if (!graph.empty()) return r;
+	TAU_TRY(auto aut, hoa_scan::scan(source, "the HOA strategy"));
+	aps = std::move(aut.aps);
 	std::ostringstream text;
-	text << "HOA: v1\nStates: " << graph.num_states << "\nStart: "
-		<< graph.start << "\nAP: " << graph.aps.size();
+	text << "HOA: v1\nStates: " << aut.num_states << "\nStart: "
+		<< aut.start << "\nAP: " << aps.size();
+	names_begin = static_cast<size_t>(text.tellp());
 	std::set<std::string_view> seen;
-	for (size_t i = 0; i < graph.aps.size(); ++i) {
-		const auto& ap = graph.aps[i];
+	for (const auto& ap : aps) {
 		if (!seen.insert(ap).second)
 			return r.with_error(code::parse_error,
 				"duplicate HOA atomic proposition", {{label::name, ap}});
-		if (outputs) {
-			const auto name = "a" + std::to_string(i);
-			text << ' ' << std::quoted(name);
-			if (selected.contains(ap)) checked.outputs.push_back(name);
-		} else text << ' ' << std::quoted(ap);
+		text << ' ' << std::quoted(ap);
 	}
+	names_end = static_cast<size_t>(text.tellp());
 	text << "\nAcceptance: 0 t\n--BODY--\n";
 	// parse_hoa appends the edges of every block of a state, in order
-	std::vector<std::vector<const hoa_scan::state*>> blocks(
-		graph.num_states);
-	for (const auto& state : graph.states) blocks[state.n].push_back(&state);
+	std::vector<std::vector<const hoa_scan::state*>> blocks(aut.num_states);
+	for (const auto& state : aut.states) blocks[state.n].push_back(&state);
 	for (size_t i = 0; i < blocks.size(); ++i) {
 		text << "State: " << i << '\n';
 		for (const auto* block : blocks[i])
 			for (const auto& edge : block->edges) {
+				// the scanner reads an empty guard as true
 				const std::string_view guard(edge.guard);
 				text << '[' << (guard.find_first_not_of(" \t")
 					== std::string_view::npos ? std::string_view("t")
@@ -850,8 +807,8 @@ static result<strategy_check_graph> graph_for_strategy_check(
 			}
 	}
 	text << "--END--\n";
-	checked.hoa = std::move(text).str();
-	return r.with_value(std::move(checked));
+	graph = std::move(text).str();
+	return r;
 }
 
 // autfilt -c exits 1 when it keeps no automata. A strategy must share
@@ -874,10 +831,7 @@ static result<bool> autfilt_check(result<bool> r, const tool_budget& budget,
 	return r.with_value(count == (complete ? "1" : "0"));
 }
 
-// strategy_satisfies within @p budget, which its tools share.
-static result<bool> strategy_satisfies(const std::string& formula,
-	const std::string& hoa, const tool_budget& budget)
-{
+result<bool> strategy_check::satisfies(const std::string& formula) {
 	result<bool> r;
 	TAU_TRY(auto ftmp, fs::temp_file::create("tau_lang", formula + "\n"));
 	TAU_TRY(auto lbt, spawn_within(budget, {"ltlfilt", "--lbt", "-F",
@@ -894,21 +848,15 @@ static result<bool> strategy_satisfies(const std::string& formula,
 	TAU_TRY(auto automata, spawn_within(budget, {"ltl2tgba", "--any",
 		"--low", "--lbt-input", "-F", ctmp.path()}));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
-	// The strategy is run as its graph: the formula Tau executes follows
-	// every edge and reads no acceptance condition, so every run of the
-	// graph must satisfy the formula, and the check is made on the graph
-	// with trivial acceptance. Under a condition such as `Inf(0)` Spot
-	// would leave out the runs that the condition rejects, which an input
-	// can force.
-	TAU_TRY(auto graph, graph_for_strategy_check(hoa));
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph.hoa));
+	TAU_TRY_VOID(read_graph());
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph));
 	return autfilt_check(std::move(r), budget, atmp.path(), stmp.path());
 }
 
 result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, int timeout_sec)
 {
-	return strategy_satisfies(formula, hoa, tool_budget(timeout_sec));
+	return strategy_check(hoa, tool_budget(timeout_sec)).satisfies(formula);
 }
 
 // `--remove-ap=` arguments that name @p names between them, each of at
@@ -927,33 +875,35 @@ std::vector<std::string> remove_ap_arguments(
 	return args;
 }
 
-// strategy_answers_every_input within @p budget, which its tools share.
-// @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
-static result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, const tool_budget& budget,
-	size_t max_chars = ltlsynt_max_list_chars)
+result<bool> strategy_check::answers(const std::vector<std::string>& outs,
+	size_t max_chars) &&
 {
 	result<bool> r;
-	// Two kinds of call: autfilt tests --is-complete on the automaton it
-	// reads, before its transformations, so the projection is made first.
-	// The list of outputs must fit a command line (MAX_ARG_STRLEN on
-	// Linux, the whole line on Windows), as the lists of ltlsynt must
-	// (add_proposition_lists): the outputs go under short names, and a
-	// list still too long for one call is projected away over several.
-	TAU_TRY(auto in, graph_for_strategy_check(hoa, &outs));
-	const auto lists = remove_ap_arguments(in.outputs, max_chars);
-	std::string projected = std::move(in.hoa);
+	TAU_TRY_VOID(read_graph());
+	// Project only outputs present in the graph. Short names keep each
+	// argument within the platform limit even for a single long name.
+	const std::set<std::string_view> selected(outs.begin(), outs.end());
+	std::vector<std::string> outputs;
+	std::string names;
+	for (size_t i = 0; i < aps.size(); ++i) {
+		const auto name = "a" + std::to_string(i);
+		names += " \"" + name + "\"";
+		if (selected.contains(aps[i])) outputs.push_back(name);
+	}
+	graph.replace(names_begin, names_end - names_begin, names);
+	// autfilt tests completeness before its transformations, so the
+	// projection needs a separate call even with a single list.
+	const auto lists = remove_ap_arguments(outputs, max_chars);
 	size_t k = 0;
 	do {
-		TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy",
-			projected));
+		TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph));
 		std::vector<std::string> argv{ "autfilt" };
 		if (k == 0) argv.push_back("--remove-unreachable-states");
 		if (k < lists.size()) argv.push_back(lists[k]);
 		argv.push_back(stmp.path());
-		TAU_TRY(projected, spawn_within(budget, argv));
+		TAU_TRY(graph, spawn_within(budget, argv));
 	} while (++k < lists.size());
-	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
+	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", graph));
 	return autfilt_check(std::move(r), budget, ptmp.path());
 }
 
@@ -961,8 +911,7 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 	const std::vector<std::string>& outs, int timeout_sec,
 	size_t max_chars)
 {
-	return strategy_answers_every_input(hoa, outs, tool_budget(timeout_sec),
-		max_chars);
+	return strategy_check(hoa, tool_budget(timeout_sec)).answers(outs, max_chars);
 }
 
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
@@ -1186,12 +1135,12 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 		if (answered && got.value().realizable) {
 			// A strategy can satisfy its formula by having no run for
 			// an input. Check completeness only after checking its runs.
-			const auto& hoa = got.value().hoa;
-			auto checked = strategy_satisfies(formula, hoa, budget);
+			strategy_check strategy(got.value().hoa, budget);
+			auto checked = strategy.satisfies(formula);
 			const bool inputs = checked.has_value() && checked.value();
 			if (inputs) {
 				r.append(std::move(checked).report());
-				checked = strategy_answers_every_input(hoa, outs, budget);
+				checked = std::move(strategy).answers(outs);
 			}
 			if (!checked.has_value()) {
 				// The same tools would fail on another strategy.

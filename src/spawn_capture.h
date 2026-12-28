@@ -7,6 +7,7 @@
 #ifndef __IDNI__TAU__SPAWN_CAPTURE_H__
 #define __IDNI__TAU__SPAWN_CAPTURE_H__
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>

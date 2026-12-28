@@ -6412,7 +6412,7 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 	// synthesize() spawns "ltlsynt" by name, so driving it needs a real
 	// stub in spot-bin; Windows lacks mkdtemp/chmod, and Emscripten's
 	// spawn_capture never runs a spawned command at all. A stub answers
-	// the probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+	// the probes tau makes before it trusts an ltlsynt (probe_ltlsynt in
 	// src/backends/spot/spot.cpp; only they pass -f) as a correct one.
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 	constexpr const char* lx_probe_answers =

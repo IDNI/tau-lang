@@ -6,7 +6,7 @@
 # over many propositions has. TAU_STUB_WIDE names the HOA widened: `game`
 # (the game of --print-game-hoa), `strategy` (every other HOA), or anything
 # else for both. The probes tau makes before it trusts an ltlsynt
-# (ltlsynt_probes in src/backends/spot/spot.cpp; only they pass -f) are
+# (probe_ltlsynt in src/backends/spot/spot.cpp; only they pass -f) are
 # answered as the real ltlsynt answers them.
 self=$(cd "$(dirname "$0")" && pwd)
 real=

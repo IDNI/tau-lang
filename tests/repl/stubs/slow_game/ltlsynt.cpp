@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 		std::puts("UNREALIZABLE");
 		return 1;
 	}
-	// The probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+	// The probes tau makes before it trusts an ltlsynt (probe_ltlsynt in
 	// src/backends/spot/spot.cpp; only they pass -f) get the answers of
 	// a correct ltlsynt.
 	if (argc > 1 && std::strcmp(argv[1], "-f") == 0) {

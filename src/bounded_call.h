@@ -133,7 +133,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	}
 	const pid_t parent = ::getpid();
 	// the bound of the call, or of the command when that ends first
-	const child_limits command = child_limits::of_command();
+	const command_limits command = command_limits::of_command();
 	const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(
 		clock::time_point::max() - run.start);
 	const auto own = timeout_ms == no_bound_ms

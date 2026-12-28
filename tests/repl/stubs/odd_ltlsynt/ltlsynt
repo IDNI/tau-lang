@@ -39,7 +39,7 @@
 #   lying_input  a game over the first input of --ins= and the first two
 #              outputs of --outs= that the system wins with the first output
 #              false and the second true, whatever the input is
-# The probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+# The probes tau makes before it trusts an ltlsynt (probe_ltlsynt in
 # src/backends/spot/spot.cpp; only they pass -f) go to the real ltlsynt.
 [ "$1" = -f ] && TAU_STUB_LTLSYNT=
 game=no

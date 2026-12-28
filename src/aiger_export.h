@@ -38,8 +38,10 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "ltl_self_check.h"
 #include "machine_circuit.h"
 
 namespace idni::tau_lang {
@@ -57,7 +59,8 @@ struct bits {
 		return "\"" + name + "\"";
 	}
 	std::set<std::string> inputs, outputs;
-	std::map<std::pair<std::string, int_t>, std::string> history;
+	// Every shorter delay is already a link of the longest one.
+	std::map<std::string, int_t> history;
 	/// x[k] at a fixed position: an output that holds x's value at step k
 	/// at every step
 	std::map<std::pair<std::string, int_t>, std::string> fixed;
@@ -78,20 +81,19 @@ struct bits {
 			: name).first->second;
 	}
 
+	static std::string delayed(const std::string& p, int_t k) {
+		return "__h_" + p + "_" + std::to_string(k);
+	}
+
 	std::string at(const std::string& name, bool input, bool absolute, int_t back) {
 		(input ? inputs : outputs).insert(name);
 		const auto& p = prop(name);
 		if (absolute) return fixed.emplace(std::make_pair(name, back),
 			"__f_" + p + "_" + std::to_string(back)).first->second;
 		if (back == 0) return quoted(p);
-		// one entry per step back: a lookback up to the largest index
-		// is valid, so the user's limit must be able to end the fill
-		for (int_t k = 1; k <= back; ++k) {
-			poll_limits();
-			history.emplace(std::make_pair(name, k),
-				"__h_" + p + "_" + std::to_string(k));
-		}
-		return history.at({ name, back });
+		auto& depth = history[name];
+		depth = std::max(depth, back);
+		return delayed(p, back);
 	}
 };
 
@@ -589,14 +591,20 @@ result<bit_game> bit_game_of(tref fm) {
 	// The constraints are appended to the skeleton once, not wrapped around
 	// it one by one: a wrap copies the whole formula and nests it one
 	// parenthesis deeper, which is quadratic for a long lookback.
-	for (const auto& [key, h] : b.history) {
-		poll_limits();
-		const auto& [name, k] = key;
-		const std::string prev = k == 1 ? bits::quoted(b.prop(name))
-			: b.history.at({ name, k - 1 });
-		g.formula += " & G(" + prev + " <-> X(" + h + "))";
+	for (const auto& [name, depth] : b.history) {
+		const auto& p = b.prop(name);
+		std::string prev = bits::quoted(p);
+		for (int_t k = 0; k < depth; ++k) {
+			// a lookback up to the largest index is valid
+			poll_limits();
+			auto h = bits::delayed(p, k + 1);
+			g.formula += " & G(" + prev + " <-> X(" + h + "))";
+			outset.insert(h);
+			prev = std::move(h);
+		}
 	}
 	for (const auto& [key, f] : b.fixed) {
+		outset.insert(f);
 		const auto& [name, k] = key;
 		// X^k, grown by one letter a step, not by prepending
 		g.formula += " & ";
@@ -607,8 +615,6 @@ result<bit_game> bit_game_of(tref fm) {
 	}
 	for (const auto& a : b.inputs) g.ins.push_back(b.prop(a));
 	for (const auto& a : b.outputs) outset.insert(b.prop(a));
-	for (const auto& [_, h] : b.history) outset.insert(h);
-	for (const auto& [_, f] : b.fixed) outset.insert(f);
 	// a stream no atom reads is still an output of the circuit
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		const auto& name = get_var_name<node>(v);
@@ -860,7 +866,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 	const std::set<std::string> written(c.output_names.begin(),
 		c.output_names.end());
 	const int_t steps = static_cast<int_t>(ltl_self_check_steps());
-	std::mt19937 rng(0x5e1fc4ec);
+	std::mt19937 rng(sc::input_seed);
 	sc::trace<node> tr;
 	// a value of an input is the one drawn for it
 	auto put = [&](const std::string& name, int_t at, bool one) {
@@ -886,21 +892,17 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 			}
 		}
 	}
-	tr.length = steps;
+	// Find a short violating prefix. A fixed read past its end must
+	// see a missing value, even though we have played the full trace.
 	const inner_question_scope quiet;
-	sc::eval_memo memo;
-	tref clause = sc::first_violated_clause<node>(spec, tr, memo);
-	if (!clause) return r.with_value(true);
-	// The step that breaks it: a short prefix of the trace that violates a
-	// clause, as the whole trace does, and the clause that prefix violates.
+	tr.prefix_only = true;
 	auto prefix_violated = [&](int_t length) {
-		sc::trace<node> p;
-		for (const auto& [key, v] : tr.values)
-			if (key.second < length) p.values.emplace(key, v);
-		p.length = length;
-		sc::eval_memo m;
-		return sc::first_violated_clause<node>(spec, p, m);
+		tr.length = length;
+		sc::eval_memo memo;
+		return sc::first_violated_clause<node>(spec, tr, memo);
 	};
+	tref clause = prefix_violated(steps);
+	if (!clause) return r.with_value(true);
 	int_t lo = 0, hi = steps;
 	while (hi - lo > 1) {
 		const int_t mid = lo + (hi - lo) / 2;
