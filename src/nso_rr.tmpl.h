@@ -2169,6 +2169,14 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
 		return index && tau::get(index).find_top(is<node, tau::capture>) ? index : nullptr;
 	};
+	auto letters_in_head = [&](size_t k) {
+		using tt = tau::traverser;
+		std::vector<bool> letters;
+		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
+		for (const auto& o : (tt(head) | tau::offsets || tau::offset)())
+			letters.push_back(o[0].is(tau::capture));
+		return letters;
+	};
 	auto follow = [&](auto& self, const rr_sig& sig) -> void {
 		const auto it = rules.by_call.find(sig);
 		if (it == rules.by_call.end() || !entered.insert(sig).second) return;
@@ -2185,10 +2193,27 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				tau::get(index).select_all(is<node, tau::shift>), [](tref shift) {
 					return get_payload_int<node>(tau::get(shift)[1]) > 1; })) continue;
 			auto& bases = side_by_side.emplace_back();
-			for (const rr_sig& x : std::ranges::subrange(from, path.end())) {
+			const auto round = std::ranges::subrange(from, path.end());
+			auto goes_on = [&](size_t k) {
+				return std::ranges::any_of(tau::get(rules.rules[k].rule.second->get())
+					.select_all(is<node, tau::ref>), [&](tref next) {
+						return std::ranges::contains(round, get_rr_sig<node>(next))
+							&& letter_in_index(next); }); };
+			// A base has a number for an index that is a letter in a rule that goes
+			// on. A letter that no round moves, the k of `r[0, k]`, changes nothing.
+			for (const rr_sig& x : round) {
 				const std::vector<size_t>& own = rules.by_call.find(x)->second;
-				for (size_t k : own) if (!letter_in_index(unwrap_to_ref<node>(
-					rules.rules[k].rule.first->get()))) bases.push_back(k);
+				std::vector<bool> moves(x.offset_arity);
+				for (size_t k : own) if (goes_on(k)) {
+					const std::vector<bool> letters = letters_in_head(k);
+					for (size_t j = 0; j < letters.size(); ++j)
+						if (letters[j]) moves[j] = true;
+				}
+				for (size_t k : own) {
+					const std::vector<bool> letters = letters_in_head(k);
+					for (size_t j = 0; j < letters.size(); ++j)
+						if (moves[j] && !letters[j]) { bases.push_back(k); break; }
+				}
 			}
 		}
 		path.pop_back();
