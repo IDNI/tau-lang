@@ -1345,9 +1345,10 @@ public:
 
 	/// @brief @p value, a value of u, with each read of a step before the
 	/// update (`o1[-1]`) in a literal of its union or complement at the value
-	/// the run played there.
-	/// @return The value, or nullptr with a warning when the run does not
-	/// have one of them: the update is refused (update_refusal::history).
+	/// the run played there. A literal that is empty, or holds every program,
+	/// whatever a step the run does not have was, is 0 or 1 (same_for_every_choice).
+	/// @return The value, or nullptr with a warning when another one reads such a
+	/// step at a fixed position: the update is refused (update_refusal::history).
 	result<tref> with_steps_before(tref value);
 
 	/**

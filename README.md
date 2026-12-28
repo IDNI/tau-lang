@@ -7259,7 +7259,8 @@ where their answers differ for the first time, for the least inputs, the side wi
 `o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }` plays `o1 = i1`, since that answers 0
 to the input 0. What a side remembers through a past operator goes on while the run plays another one. Where
 that hangs on an input that no step has read, since the side played did not need it, the next update that
-meets the union drops the side.
+meets the union drops the side. So does a side that no program can keep, whatever the value of a step was that
+the run does not have. Where such a side has programs that depend on that value, the update is refused.
 
 **An update about some steps** is a rule that asks something at these steps only. The running rules give
 way there and hold on: with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` plays 0 once,

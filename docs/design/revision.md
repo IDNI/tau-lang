@@ -198,6 +198,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   program. A side that breaks a rule for good would then go before one that breaks none.
 - Each side is prepared by itself. A normal form of the whole also has what two sides say
   together: 3^n statements for n unions, and none of them says which side it is of.
+- A specification that reads a step the run has no value for is 0 where no program can keep it and
+  1 where every program does, whichever truth its comparisons have there
+  (`same_for_every_choice`). A side that is 0 goes. Any other one leaves the update refused.
 - **A goal of the update** has to be met. Where a program can promise it beside the result,
   nothing gives way for it. Else the older rules do, and only at one step: the update asks
   its goal at the first step at which it can be met for every input

@@ -11910,6 +11910,50 @@ static tref meet_of_literals(const program_set_expr<node>& e) {
 	return drop_repeated_conjuncts<node>(build_wff_and<node>(specs));
 }
 
+// `0` where the specification @p spec of an update has no program, `1` where every
+// program is in it, whichever truth its comparisons with a step before the update have
+// there; nullptr where neither is shown. In negation normal form each comparison, with a
+// `!` it may keep, stands positively, so the specification has the most programs when
+// all of them are true.
+template <NodeType node>
+static tref same_for_every_choice(tref spec) {
+	using tau = tree<node>;
+	// T where another `!` is left over a read: then nothing is shown
+	auto most = [](tref fm) {
+		bool positive = true;
+		auto cover = [&positive](tref n) -> tref {
+			const auto& t = tau::get(n);
+			const bool negated = t.child_is(tau::wff_neg);
+			if (!is_read_comparison<node>(negated ? t[0].first() : n)) {
+				if (negated && t.find_top(is_child<node, tau::io_var>))
+					positive = false;
+				return n;
+			}
+			if (t.find_top([](tref v) {
+				return is_child<node, tau::io_var>(v) && is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) < 0; })) return tau::_T();
+			const int_t k = get_deepest_lookback<node>(n);
+			return k > 0 ? tau::build_wff_imply(zero_after<node>(
+				relative_time_variable<node>(n), k - 1), n) : n;
+		};
+		fm = pre_order<node>(to_nnf<node>(fm)).apply_unique_until_change(
+			cover, visit_wff<node>);
+		return positive ? fm : tau::_T();
+	};
+	auto shown = [](tref fm, auto asked) {
+		const auto packed = node::ba::pack_tau_ba(fm);
+		if (!packed) return false;
+		const auto verdict = asked(*packed);
+		return verdict.has_value() && verdict.value();
+	};
+	const size_t type = get_ba_type_id<node>(tau_type<node>());
+	if (shown(most(spec), [](const auto& x) { return node::ba::is_zero(x); }))
+		return tau::_0(type);
+	if (shown(tau::build_wff_neg(most(tau::build_wff_neg(spec))),
+		[](const auto& x) { return node::ba::is_one(x); })) return tau::_1(type);
+	return nullptr;
+}
+
 /** @internal @copydoc interpreter::with_steps_before @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::with_steps_before(tref value) {
@@ -11931,6 +11975,7 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 		const tref on_run = shift_time_constraints<node>(main,
 			time_point, true);
 		subtree_map<node, tref> played;
+		tref unread = nullptr;
 		for (tref v : tau::get(main).select_top(
 			is_child<node, tau::io_var>))
 		{
@@ -11951,20 +11996,29 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			// the time constraints beside it hold at no step: any value does
 			if (!x && !contains<node>(on_run, v))
 				x = build_bf_f_type<node>(tau::get(v).get_ba_type());
-			if (!x) {
-				r.warning("the update reads " + name + " at step "
-					+ std::to_string(at) + ", a value the run does not "
-					"have; no update was performed",
-					{{label::value, TAU_TO_STR(v)}});
-				last_update = update_result::refused(spec_revision(),
-					update_refusal::history);
-				return r.with_value(nullptr);
+			if (x) played.emplace(tau::get(tau::bf, v), x);
+			else if (!unread) unread = v;
+		}
+		if (!played.empty()) main = rewriter::replace<node>(main, played);
+		TAU_TRY(const tref spec, program_set_detail::expand_literal<node>(main));
+		if (!holds_past_operator<node>(spec)
+			&& (unread || decide_missing_reads_(spec).read))
+			if (tref same = same_for_every_choice<node>(spec)) {
+				literals.emplace(b, same);
+				continue;
 			}
-			played.emplace(tau::get(tau::bf, v), x);
+		if (unread) {
+			r.warning("the update reads " + get_var_name<node>(unread)
+				+ " at step " + std::to_string(time_point
+					+ get_io_time_point<node>(unread))
+				+ ", a value the run does not have; no update was performed",
+				{{label::value, TAU_TO_STR(unread)}});
+			last_update = update_result::refused(spec_revision(),
+				update_refusal::history);
+			return r.with_value(nullptr);
 		}
 		if (played.empty()) continue;
-		tref read = tau_constant_with_main<node>(b,
-			rewriter::replace<node>(main, played));
+		tref read = tau_constant_with_main<node>(b, main);
 		if (!read) return r.with_error(code::internal_error,
 			"the steps an update reads before it could not be put in its "
 			"specification", {{label::value, truncate_for_message(
@@ -12002,7 +12056,12 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// (prepare_update_at_time_point).
 	TAU_TRY(tref read, with_steps_before(value));
 	if (!read) return r.with_value(nullptr);
-	if (read != value) { TAU_TRY(expr, program_set_of_term<node>(read)); }
+	if (read != value) {
+		TAU_TRY(expr, program_set_of_term<node>(read));
+		// one side can be left
+		if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr)))
+			return r.with_value(meet);
+	}
 	std::vector<std::pair<std::string, size_t>> inputs;
 	auto is_in_var = [](tref n) {
 		const auto& tn = tau::get(n);
