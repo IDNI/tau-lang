@@ -90,6 +90,8 @@ step. Once the marks are in place, `negations_moved_in` can copy the operands.
 Moving a quantifier can copy comparisons or merge two. Delaying a rule
 can split it or substitute a local value. If a comparison stays open, both
 passes work on the started formula. Otherwise they can use the typed text.
+Splitting on a part that holds an open comparison puts it into two places, which
+`open_read_bounds` takes apart. So the split also says what both cases say.
 For a quantified value, `value_reads` distinguishes a fixed step that can
 be missing from a relative read that changes with the step. The latest
 relative read determines where a comparison with the next value needs a star.

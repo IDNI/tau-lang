@@ -2546,6 +2546,15 @@ bool is_finite_quantifier_over_time(tref n) {
 			tau::get(n).first());
 }
 
+// Whether a comparison of the started formula @p fm is open (zero_atom).
+template <NodeType node>
+static bool holds_open_mark(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n) && is_numbered_stream_name(
+			get_var_name<node>(n), zero_open_mark_prefix); }) != nullptr;
+}
+
 /** @internal @copydoc commute_quantifiers_over_time @endinternal */
 // Push a binder through operators asking for the same choice of steps
 // or operands. A binder moved inward keeps its id and its enclosing binders.
@@ -2640,8 +2649,12 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 			if (const tref p = part_without<node>(var, body)) {
 				const tref yes = push(nt, var, with_part<node>(body, p, tau::_T()));
 				const tref no = push(nt, var, with_part<node>(body, p, tau::_F()));
-				const tref split = tau::build_wff_or(tau::build_wff_and(p, yes),
+				tref split = tau::build_wff_or(tau::build_wff_and(p, yes),
 					tau::build_wff_and(tau::build_wff_neg(p), no));
+				// The two places of an open comparison are bounded apart
+				// (open_read_bounds), so what both cases say is said beside them.
+				if (holds_open_mark<node>(p)) split = tau::build_wff_or(split,
+					tau::build_wff_and(yes, no));
 				if (split != q) return split;
 			}
 		}
@@ -6742,15 +6755,6 @@ result<tref> delay_and_start(tref fm, bool mark) {
 	if (alone == fm) return r.with_value(fm);
 	// no call is left in it: with one it would be fm
 	return start_reads_at_zero<node>(alone, {}, mark);
-}
-
-// Whether a comparison of the started formula @p fm is open (zero_atom).
-template <NodeType node>
-static bool holds_open_mark(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).find_top([](tref n) {
-		return is_child<node, tau::io_var>(n) && is_numbered_stream_name(
-			get_var_name<node>(n), zero_open_mark_prefix); }) != nullptr;
 }
 
 // Whether the start at step 0 leaves a comparison of the statement @p fm open, which
