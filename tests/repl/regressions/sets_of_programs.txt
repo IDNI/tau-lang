@@ -1075,3 +1075,26 @@ eight_complements_in_one_union
 	right text \nREALIZABLE
 	right no UNREALIZABLE
 	> ltl -(G o1[t]:sbf = i1[t]:sbf) ||| -(G o1[t]:sbf != i1[t]:sbf) ||| -(G o1[t]:sbf = 0) ||| -(G o1[t]:sbf != 0) ||| -(G o1[t]:sbf = 1) ||| -(G o1[t]:sbf != 1) ||| -(G o1[t]:sbf = i1[t]:sbf') ||| -(G o1[t]:sbf != i1[t]:sbf')
+
+# None of these contradicts another one. A program that breaks one of them is enough.
+complements_in_one_union_that_do_not_contradict
+	needs ltlsynt
+	right text \nREALIZABLE
+	right no UNREALIZABLE
+	> ltl -(G o1[t]:sbf = i1[t]:sbf) ||| -(G o2[t]:sbf = i1[t]:sbf) ||| -(G o3[t]:sbf = i1[t]:sbf) ||| -(G o4[t]:sbf = i1[t]:sbf)
+
+# A program is outside A or outside B exactly when some input breaks A && B.
+two_complements_in_a_union_are_one
+	right T
+	> valid {G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau' = {G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t]:bv[1])}:tau'
+
+# The program that copies the input to o1 and writes 0 to o2 is on the left only.
+two_complements_in_a_union_are_not_the_first_one
+	right F
+	> valid {G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau' = {G o1[t]:bv[1] = i1[t]:bv[1]}:tau'
+
+# The copier to o1 and o2 at once is in none of the two complements, and it is no program
+# that writes 0 to o1.
+two_complements_beside_a_third_side_leave_a_program_out
+	right F
+	> valid {G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o1[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau' = 1

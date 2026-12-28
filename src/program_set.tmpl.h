@@ -777,6 +777,35 @@ struct compiler {
 				tau::build_wff_and(a.neg, b.neg)) };
 	}
 
+	// The sides of the union @p e that are no complements, and in @p broken the
+	// specifications of those that are.
+	static void sides_of_union(const expr& e, std::vector<const expr*>& sides,
+		trefs& broken)
+	{
+		if (e.op == kind::set_union)
+			for (const expr& x : e.args) sides_of_union(x, sides, broken);
+		else if (e.op == kind::complement) broken.push_back(e.args[0].spec);
+		else sides.push_back(&e);
+	}
+
+	// @p e in negation normal form, with several complements in a union as one: a
+	// program is in -A | -B exactly when some input breaks A && B. So one prediction
+	// serves them all, and no bit chooses between them.
+	static expr with_joined_complements(const expr& e) {
+		std::vector<const expr*> sides;
+		trefs broken;
+		if (e.op == kind::set_union) sides_of_union(e, sides, broken);
+		if (broken.size() < 2) {
+			expr out = e;
+			for (expr& x : out.args) x = with_joined_complements(x);
+			return out;
+		}
+		expr out = expr::complement(literal_of_statements<node>(broken));
+		for (const expr* x : sides)
+			out = expr::set_union(std::move(out), with_joined_complements(*x));
+		return out;
+	}
+
 	// A formula in negation normal form, or, with ^, a Boolean term
 	// over the membership bits. Number streams in operand order.
 	tref emit(const expr& e) {
@@ -804,7 +833,7 @@ struct compiler {
 	}
 
 	tref formula(const expr& e) {
-		if (!has_xor) return emit(nnf_program_set<node>(e));
+		if (!has_xor) return emit(with_joined_complements(nnf_program_set<node>(e)));
 		if (out.input_free) return plain_pair(e).pos;
 
 		// One bit and at most one prediction per input for each literal,

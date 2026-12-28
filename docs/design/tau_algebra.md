@@ -313,11 +313,12 @@ decides nothing except in that last case.
 ## What is missing
 
 - Every complement over inputs adds a prediction for each input, and every union a
-  bit, so a game that holds several of them grows. The complements of an intersection are
-  asked one by one. They stay together over finite traces, whose end a program chooses
-  once, where `explain` or a strategy export asks for one program of the whole, and in the
-  compiled specification that `run` plays: a union of eight complements over `sbf` takes
-  about a minute there.
+  bit, so a game that holds several of them grows. The complements of a union are one:
+  `-A ||| -B` is `-(A && B)`, since a program is outside A or outside B exactly when some
+  input breaks `A && B`. The complements of an intersection are asked one by one. They stay
+  together over finite traces, whose end a program chooses once, where `explain` or a
+  strategy export asks for one program of the whole, and in the compiled specification that
+  `run` plays.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step
   before step 0, as the first steps of a value that looks back do, written out in one
   formula. That one went to `ltlsynt`, which did not end for two values with a look-back

@@ -135,13 +135,23 @@ TEST_SUITE("program_set compile") {
 		CHECK( contains(s, "w_ps0_b[t]") );
 	}
 
-	TEST_CASE("the complement of an intersection is a union of complements") {
+	TEST_CASE("the complement of an intersection has one prediction") {
 		auto c = compiled_or_fail(expr::complement(expr::intersection(
 			set_of("always o1[t]:sbf = i1[t]:sbf."),
 			set_of("always o1[t]:sbf = 1."))));
-		CHECK( c.negatives.size() == 2 );
+		CHECK( c.negatives.size() == 1 );
+		CHECK( c.selectors.empty() );
+		CHECK( c.hidden.size() == 1 );
+	}
+
+	TEST_CASE("the complements of a union are one, beside its other sides") {
+		auto c = compiled_or_fail(expr::set_union(
+			expr::complement(set_of("always o1[t]:sbf = i1[t]:sbf.")),
+			expr::set_union(set_of("always o1[t]:sbf = 0."),
+				expr::complement(set_of("always o1[t]:sbf = 1.")))));
+		CHECK( c.negatives.size() == 1 );
 		CHECK( c.selectors.size() == 1 );
-		CHECK( c.hidden.size() == 3 );
+		CHECK( c.hidden.size() == 2 );
 	}
 
 	TEST_CASE("a double complement is the literal") {

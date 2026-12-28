@@ -2962,8 +2962,8 @@ formula on each trace (`always !(o1[t] = 1)`, `{ !S }:tau`). `'` on a value of
 type tau, and `-` before a specification, are the complement of a set of
 programs. Every complement of a set over inputs adds one atom per input stream
 to the formula `ltlsynt` decides, and a union adds one, so the game grows with
-each of them: a union of eight complements of a copier already takes `ltlsynt`
-more than a minute. Whether a value is `0` or `1` needs no such formula when no
+each of them. The complements in one union count as one, since `-A ||| -B` is
+`-(A && B)`. Whether a value is `0` or `1` needs no such formula when no
 two of its `{ }` constants share an output stream or an uninterpreted constant:
 it then follows from the constants one by one, however many complements there
 are. A verdict on an intersection with several complements, `X &&& -Y &&& -Z`,
