@@ -2638,14 +2638,25 @@ std::string label_text(tref n, const subtree_map<node, std::string>& name_of,
 	return inside ? "(" + out + ")" : out;
 }
 
+// The names of the atoms in one answer: an atom keeps the name it got first, and a new
+// one gets the next, so a name means one atom in all games and strategies shown.
+struct atom_names {
+	std::map<std::string, std::string> of_text;
+	const std::string& operator()(const std::string& text) {
+		return of_text.emplace(text, "p" + std::to_string(of_text.size()))
+			.first->second;
+	}
+};
+
 // Prints the game @p g.
 template <NodeType node>
-void print_game(const game<node>& g, std::ostream& out) {
+void print_game(const game<node>& g, atom_names& names, std::ostream& out) {
 	subtree_map<node, std::string> name_of;
 	out << "\nData atoms (" << g.atoms.size() << "):\n";
-	for (const auto& [atom, name] : g.atoms) {
-		name_of.emplace(atom, name);
-		out << "  " << name << "  :=  " << atom_text<node>(atom) << "\n";
+	for (const auto& [atom, _] : g.atoms) {
+		const std::string text = atom_text<node>(atom);
+		name_of.emplace(atom, names(text));
+		out << "  " << names(text) << "  :=  " << text << "\n";
 	}
 	const auto& v = g.arena.v;
 	out << "\nGame: " << v.size() << " positions, the play starts at "
@@ -2670,26 +2681,19 @@ void print_game(const game<node>& g, std::ostream& out) {
 	}
 }
 
-// Prints the machine @p m of a winning strategy of the game @p g (print_game). An atom
-// keeps the name it has in the list of the game, and any other gets the next free one:
-// a name means one atom in the whole answer.
+// Prints the machine @p m of a winning strategy.
 template <NodeType node>
-void print_machine(const ltl_aba_solution<node>& m, const game<node>& g,
+void print_machine(const ltl_aba_solution<node>& m, atom_names& names,
 	std::ostream& out)
 {
 	const auto [atoms, before] = machine_legend<node>(m,
 		[](tref x) { return x; });
-	std::map<std::string, std::string> of_text, of_prop;
-	for (const auto& [atom, name] : g.atoms)
-		of_text.emplace(atom_text<node>(atom), name);
-	size_t next = g.atoms.size();
+	std::map<std::string, std::string> of_prop;
 	out << "\nStrategy: " << m.aut.num_states << " state(s), initial state "
 		<< m.aut.initial_state << "\n";
 	for (const auto& [prop, text] : atoms) {
-		const auto [it, fresh] = of_text.emplace(text, "p" + std::to_string(next));
-		next += fresh;
-		of_prop[prop] = it->second;
-		out << "  " << it->second << "  :=  " << text << "\n";
+		of_prop[prop] = names(text);
+		out << "  " << names(text) << "  :=  " << text << "\n";
 	}
 	for (const auto& text : before)
 		out << "  before step 0: " << text << "\n";
@@ -2964,6 +2968,7 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 	const ltl_part_scope parts(games.size() > 1);
 	bool traced = games.size() == 1 || fr::every_game_made<node>(games, true);
 	std::ostringstream text;
+	fr::atom_names names;
 	const machine_chooses_scope chooses;
 	for (size_t i = 0; traced && i < games.size(); ++i) {
 		if (games.size() > 1)
@@ -2980,11 +2985,11 @@ result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
 		}
 		traced = played && v != fixpoint_verdict::not_taken;
 		if (!traced) break;
-		fr::print_game<node>(*played, text);
+		fr::print_game<node>(*played, names, text);
 		if (v == fixpoint_verdict::unrealizable)
 			text << "\nThe environment wins\n";
 		else if (strategy && strategy->view)
-			fr::print_machine<node>(*strategy->view, *played, text);
+			fr::print_machine<node>(*strategy->view, names, text);
 		else text << "\nThe system wins, by a strategy that no finite "
 			"machine was found for\n";
 	}

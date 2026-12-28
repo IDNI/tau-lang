@@ -467,3 +467,10 @@ a_name_of_an_atom_means_the_same_in_the_strategy
 	right text \nREALIZABLE
 	right no p0  :=  o1\[t\]:bv\[8\] != { 3 }.*p0  :=  o1\[t\]:bv\[8\] = 0
 	> ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))
+
+# Two parts that share no output, each with a game and a strategy of its own.
+a_name_of_an_atom_means_the_same_in_every_part
+	flags --ltl-compositional on
+	right text Part 2 of 2
+	right no Part 2 of 2.*\n  p0  :=
+	> ltl (always sometimes o1[t]:bv[1] = i1[t]:bv[1]) && (always (i2[t]:bv[1] = 1 -> (sometimes o2[t]:bv[1] = 1)))
