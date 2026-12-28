@@ -1,0 +1,386 @@
+# Formulas without time, definitions, commands and settings.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# The top of the Boolean type is 1. Printed alone it keeps its type, as 0 does.
+one_prints_with_its_type_for_sbf
+	right text %1: 1:sbf
+	> n 1:sbf
+
+# The sum of two Boolean values is not an operation of the Boolean type, so the
+# REPL refuses it, and says why.
+sbf_refuses_a_sum_with_a_message
+	right refused
+	> n x:sbf + y:sbf
+
+# The self-check of a realizable verdict is off unless the command line or set asks
+# for it, so the option shows 0 among the session options.
+self_check_is_off_by_default
+	right text ltl-self-check-steps[^\n]*0
+	> get
+
+# A term without a type has type tau, and the top of tau is printed as 1.
+bare_one_prints_bare
+	right text %1: 1\n
+	> n 1
+
+# v is also a command word, so a variable named v is printed in parentheses and
+# the printed text reads back as the variable. v | 0 is the variable v.
+variable_v_prints_in_parentheses
+	right text %1: \(v\)
+	> n v | 0
+
+# The option --min takes a parenthesized formula. Written without parentheses,
+# the formula starts with a doubled minus under solve, and the refusal gives the
+# hint to parenthesize it.
+solve_min_without_parentheses_gives_the_hint
+	right refused
+	right text parentheses
+	> solve --min x:sbf = y:sbf
+
+# The double minus here belongs to normalize, not to solve. The solve command
+# that follows runs and gives a solution, and it gets no hint about parentheses.
+solve_hint_only_for_a_double_minus_under_solve
+	right text solution:
+	right no parentheses
+	> normalize --(x:sbf = 0). solve x:sbf = 0
+
+# A plain term, x & y, typed alone is stored as an entry of the history. A semantic
+# operator on it is refused, and the refusal must not advise realizable on the
+# entry: realizable asks about a set of programs, and the entry is a term.
+history_ref_term_entry_gets_no_realizable_advice
+	right refused
+	right no realizable %1
+	> x & y
+	> realizable -%1
+
+# solve --min takes a formula in parentheses. Without them the message says to put
+# the formula in parentheses.
+solve_min_without_parentheses_says_so
+	right text [Pp]arenthes
+	> solve --min x != 0
+
+# sot is a misspelling of set. A line with a bare number after it, as in
+# sot ltl-timeout 30, still gets the hint that says so: the hint for bare numbers
+# comes after the check of misspelled commands and does not take its place.
+misspelled_command_with_a_bare_number_keeps_its_hint
+	right text did you mean .?set
+	> sot ltl-timeout 30
+
+# The statement holds in every atomless algebra: each nonzero x has a nonzero y strictly
+# below it. sbf is atomless, so the answer is T.
+atomless_core_test_holds_for_sbf
+	right T
+	> valid all x:sbf (x != 0 -> ex y:sbf (0 < y && y < x))
+
+# A is an ordinary name now. With A a variable of type sbf, some value of A
+# is 1, so the question is T.
+a_variable_may_be_named_a
+	right T
+	> sat ex A:sbf A = 1
+
+# The same for E: some value of E is 1, so the question is T.
+a_variable_may_be_named_e
+	right T
+	> sat ex E:sbf E = 1
+
+# No time limit is set by default: the option reads 0, which means no limit.
+no_time_limit_is_set_by_default
+	right text time-limit: 0\n
+	> get time-limit
+
+# A time limit that the user sets is read back as set.
+time_limit_set_by_the_user_is_read_back
+	right text time-limit: 5\n
+	> set time-limit 5
+	> get time-limit
+
+# A first-order quantifier has a functional form: "some x has x & a = a" is
+# true for x = 1, and the join of x & a over all x is a.
+first_order_quantifier_has_functional_form
+	right T
+	> valid all a:sbf (ex x:sbf (x & a = a)) <-> ((fex x (x & a)) = a)
+
+# "Some x has x & a = 0" holds for x = 0, but the meet of x & a over x is 0,
+# which equals a only when a = 0. So the two sides differ for a = 1.
+first_order_quantifier_is_not_the_meet
+	right F
+	> valid all a:sbf (ex x:sbf (x & a = 0)) <-> ((fall x (x & a)) = a)
+
+# An applied variable of type sbf is bound as a function. Take f(0) = {x2}:sbf
+# and f(1) = 0: the join of the two values is {x2}:sbf, so the claim holds.
+applied_sbf_variable_is_bound_as_a_function
+	right T
+	> sat ex f:sbf (f(0) | f(1)) = {x2}:sbf
+
+# f(0) never has the letter x1, so f(0) = {x1}:sbf has no solution.
+applied_sbf_variable_takes_letters_as_arguments
+	right F
+	> sat ex f:sbf f(0) = {x1}:sbf
+
+# With no algebra anywhere in f(0) = 1, the algebra of f cannot be read: the
+# solve command is refused and says what to write.
+base_that_nothing_gives_is_refused
+	right refused
+	> solve f(0) = 1
+
+# An element of sbf of fixed arity 1 has the value 0 or 1 at argument 0.
+sbf_of_fixed_arity_is_0_or_1_at_zero
+	right T
+	> valid all f:sbf[1] ((f(0) = 0) || (f(0) = 1))
+
+# The finite algebra sbf[1] has four elements: 0, 1, x1 and x1'.
+sbf_of_arity_one_has_four_elements
+	right T
+	> valid all f:sbf[1] ((f = 0) || (f = 1) || (f = {x1}:sbf) || (f = {x1'}:sbf))
+
+# A variable that is never applied keeps its meaning: x = X has a solution.
+unapplied_sbf_variable_keeps_its_meaning
+	right T
+	> sat ex x:sbf x = {X}:sbf
+
+# The letters x1 and x2 are the first and second argument, not the alphabet:
+# {x2 x1'} is x2 & x1', so at (0, 1) it is 1 & 1 = 1.
+applied_letters_are_taken_by_index
+	right T
+	> valid all f:sbf[2] (f = {x2 x1'}:sbf -> f(0, 1) = 1)
+
+# With the same element, at (1, 0) the value is 0 & 0 = 0, not 1.
+applied_letters_by_index_not_reversed
+	right F
+	> valid all f:sbf[2] (f = {x2 x1'}:sbf -> f(1, 0) = 1)
+
+# E(f) = f & a | f' & b. It is 0 when f & a = 0 and f' & b = 0, that is when
+# f <= a' and b <= f. So E(0) = b, E(1) = a, and E(f) = 0 exactly on the
+# interval b <= f <= a' = E(1)'.
+element_equation_is_zero_exactly_on_the_interval
+	right T
+	> valid all a:sbf all b:sbf all f:sbf (((f & a) | (f' & b)) = {0}:sbf <-> (b <= f && f <= a'))
+
+# With the two bounds swapped the claim is wrong. For a = 1 and b = 0, E(f) = f,
+# which is 0 at f = 0; the swapped condition 1 <= f <= 0' = 1 needs f = 1, so it
+# fails at f = 0.
+element_equation_interval_with_swapped_bounds_is_not_valid
+	right F
+	> valid all a:sbf all b:sbf all f:sbf (((f & a) | (f' & b)) = {0}:sbf <-> (a <= f && f <= b'))
+
+# A function of one argument over sbf may be 0 at an element. The function that
+# is 0 everywhere is then one that is not 1 at x: so "1 at every element" fails
+# for some function, and the universal question is F.
+all_f_leaves_no_function_behind
+	right F
+	> valid all f:sbf[1] all x:sbf (f(x) = 1)
+
+# For every function and every element, the value joined with its complement is
+# 1. This holds for every function: T.
+all_f_complement_law_holds
+	right T
+	> valid all f:sbf[1] all x:sbf (f(x) | f(x)' = 1)
+
+# A function variable applied to two arguments gets arity 2 from its use, and the
+# bigger function g above it exists for every f: T.
+arity_is_inferred_from_application
+	right T
+	> valid all f ex g all x, y f(x,y):sbf <= g(x,y)
+
+# A function variable applied to one argument gets arity 1 from its use: the
+# complement function exists: T.
+arity_one_is_inferred_from_application
+	right T
+	> sat ex f all x f(x):sbf = x'
+
+# A conjunction of two equations, a = 0 and b = 0, is the one equation a | b = 0
+# in any Boolean algebra: both are 0 exactly when their join is 0.
+horn_clause_conjunction_of_equations_is_one_equation
+	right T
+	> valid all a:sbf all b:sbf ((a = {0}:sbf && b = {0}:sbf) <-> (a | b) = {0}:sbf)
+
+# With one positive and one negative equation over any Boolean algebra: the existence
+# of x with x = 0 and g != 0 is the same as g != 0; the right side says that x = 0 has
+# a solution, and that g x' != 0 has one, which at x = 0 is g != 0.
+fund_aba_one_positive_one_negative_holds_in_any_algebra
+	right T
+	> valid all g:sbf ((ex x:sbf (x = {0}:sbf && g != {0}:sbf)) <-> ((ex x:sbf x = {0}:sbf) && (ex x:sbf (g & x') != {0}:sbf)))
+
+# Questions on the hemimorphism, homomorphism and additive elimination conditions,
+# on the finite-column and step forms of an operator, and on the refusal of an
+# operator with a universal over its argument. ../../smallc/tests/repl/check_regressions.cmake
+# says how a question is written and asked.
+# A corrected form of the third clause at its counterexample: f = 0 and g = 1 are
+# constants, so the left side is true (f = 0 and g != 0 for some x) and so is the
+# right side (f = 0 for some x, and f' g = 1 != 0).
+horn_verif_third_form_corrected_at_its_counterexample
+	right T
+	> valid ((ex x:sbf ({0}:sbf = {0}:sbf && {1}:sbf != {0}:sbf)) <-> ((ex x:sbf {0}:sbf = {0}:sbf) && (ex x:sbf (({1}:sbf & x') != {0}:sbf))))
+
+# For every a and b there is an x with the two implications: x = 0 needs a = 0
+# and x = 1 needs b = 0. Over sbf there are infinitely many letters, so when a and
+# b are both nonzero some x lies strictly between 0 and 1 and both conditions
+# are vacuous. So the formula holds for all a and b.
+polarity_must_not_fire_over_atomless_sbf
+	right T
+	> valid all a:sbf all b:sbf (ex x:sbf (((x:sbf = {0}:sbf) -> (a:sbf = {0}:sbf)) && ((x:sbf' = {0}:sbf) -> (b:sbf = {0}:sbf))))
+
+# Nothing binds x.
+free_element_in_sat_is_refused
+	right refused
+	> sat x:sbf = {0}:sbf
+
+# Nothing binds x.
+free_element_in_valid_is_refused
+	right refused
+	> valid x:sbf = {0}:sbf
+
+# In 32-bit floats, 0.1 + 0.2 is 0.3 (the rounded values agree). In 64-bit
+# floats it is not, so the two formats differ.
+float_0_1_plus_0_2_by_width
+	right T
+	> valid {0.1}:float[8,24] + {0.2}:float[8,24] = {0.3}:float[8,24]
+
+# The same sum in 64-bit floats is not 0.3.
+float_0_1_plus_0_2_64_bit_differs
+	right F
+	> valid {0.1}:float[11,53] + {0.2}:float[11,53] = {0.3}:float[11,53]
+
+# The 32-bit float has 8 exponent bits and 24 bits of precision, under that name.
+float_8_24_name_parses
+	right T
+	> valid {1}:float[8,24] = {1}:float[8,24]
+
+# In float[2,3] the sum 0 + 0.25 is not a reliable computation, so the format
+# is refused rather than answered.
+tiny_float_format_refused
+	right refused
+	> valid {0}:float[2,3] + {0.25}:float[2,3] = {0.25}:float[2,3]
+
+# The quantifier binds c, and nothing binds r.
+free_operator_beside_a_bound_element_is_refused
+	right refused
+	> sat ex c:sbf (c != {0}:sbf && r(c) = c')
+
+# The negation puts a universal into the argument of the free operator, which
+# is refused, since the free operator's fragment must stay complement-closed.
+anchoring_negation_refused
+	right refused
+	> sat all c:sbf !(c != {0}:sbf && r(c) = c')
+
+# A free variable in a question that decides or runs: refused, and the
+# message names the variable.
+free_variable_in_sat_is_refused
+	right refused
+	right text x is a free variable
+	> sat x:sbf = 0
+
+# The same variable quantified: x = 0 has an element, so the answer is T.
+free_variable_quantified_in_sat_is_accepted
+	right T
+	> sat ex x x:sbf = 0
+
+# A free variable in valid is refused as well.
+free_variable_in_valid_is_refused
+	right refused
+	> valid x:sbf = 0
+
+# Quantified over all elements, x = 0 is not valid.
+free_variable_quantified_in_valid_is_false
+	right F
+	> valid all x x:sbf = 0
+
+# A type that no declaration gives is an error of the user, and the question
+# is refused.
+unknown_type_is_refused
+	right refused
+	> sat ex x:nosuchtype (x = x)
+
+# An uninterpreted constant is a symbol, not a variable: a quantifier cannot
+# bind it, and the question is refused with the reason.
+uninterpreted_constant_cannot_be_bound_by_a_quantifier
+	right refused
+	right text cannot be bound by a quantifier
+	> sat ex <:c>:sbf (<:c>:sbf = 0)
+
+# The neighbour: an ordinary variable can be bound, and 0 is a witness.
+ordinary_variable_can_be_bound_by_a_quantifier
+	right T
+	> sat ex x:sbf (x = 0)
+
+# In a Boolean algebra x <= y means that x lies inside y. An element and its
+# complement are not comparable when neither is 0, so the order is not total.
+le_is_not_total_on_sbf
+	right F
+	> valid all x:sbf, y:sbf ((x <= y) || (y <= x))
+
+# In a Boolean algebra x <= y is the same as x & y' = 0: x has nothing outside y.
+le_on_sbf_is_disjointness
+	right T
+	> valid all x:sbf, y:sbf ((x <= y) <-> ((x & y') = 0))
+
+# 1 is the top. Over bv[8] it is the number whose bits are all set, so meeting it
+# with x leaves x.
+bare_one_is_top_of_a_bit_vector
+	right T
+	> valid all x:bv[8] (x & 1 = x)
+
+# Type tau has infinitely many elements. Three of them have nothing in common, and
+# none is 0.
+tau_has_three_elements_with_nothing_in_common
+	right T
+	> normalize ex x:tau ex y:tau ex z:tau (x != 0 && y != 0 && z != 0 && (x & y) = 0 && (x & z) = 0 && (y & z) = 0)
+
+# A name of a stream means the same stream in every value. No program keeps o1 at 0
+# and at 1, so the meet is 0.
+streams_of_two_constants_clash
+	right T
+	> normalize ({ always o1[t]:bv[1] = 0 }:tau & { always o1[t]:bv[1] = 1 }:tau) = 0
+
+# The complement of a value has a hidden stream of its own. The complement of the
+# complement is the value again, hidden streams aside.
+complement_of_a_complement_is_the_value
+	right T
+	> normalize { -(-(always o1[t]:bv[1] = i1[t]:bv[1])) }:tau = { always o1[t]:bv[1] = i1[t]:bv[1] }:tau
+
+leading_minus_before_parentheses_negates_the_formula
+	right T
+	> realizable -(o1[0]:bv[1] = 0)
+
+# h(x, x) is for two arguments of the same value, however they are written. y & 1 is
+# y at every y.
+repeated_parameter_is_the_same_by_value_for_every_value
+	right T
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> valid all y:sbf h(y & 1, y)
+
+# The two arguments are equal for some values only, so neither line of h fits every
+# call.
+repeated_parameter_with_arguments_equal_for_some_values_only_is_refused
+	right refused
+	> h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F
+	> valid all y:sbf all z:sbf h(y, z)
+
+# Tuples of functions are compared by position.
+tuple_of_functions_is_compared_by_position
+	right T
+	> valid all g1:bf<sbf>[1->1] all g2:bf<sbf>[1->1] (((g1, g2) = (g2, g1)) <-> g1 = g2)
+
+# A function applied to functions is their composition.
+function_applied_to_functions_is_the_composition
+	right T
+	> valid all f:bf<sbf>[2->1] all g1:bf<sbf>[1->1] all g2:bf<sbf>[1->1] all x:sbf (f(g1, g2)(x) = f(g1(x), g2(x)))
+
+# A constant of type tau in the parenthesized head of a definition is refused:
+# the conflict between two values of the head may show only later, during the
+# run, so Tau does not take such a head.
+definition_with_a_tau_value_in_the_head_is_refused
+	right refused
+	> p({ always o1[t]:sbf = 0 }:tau) := o1[t]:sbf = 0
+
+# Strings are opaque objects with equality only, so an order between two of them
+# has no meaning in the theory and is refused with a message.
+string_order_is_refused
+	right refused
+	> sat ex x:str ex y:str (x < y)
+
+# Equality of strings is in the theory: for any two strings one of them is equal
+# to the other, or they differ, so the question is T.
+string_equality_is_answered
+	right T
+	> valid all x:str all y:str (x = y || y != x)

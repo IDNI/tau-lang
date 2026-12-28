@@ -1,0 +1,170 @@
+# How a text is read. ../check_regressions.cmake says how a question is written and asked.
+#
+# An operator written in letters (U, R, W, S, T, G, F, H, O) is set apart from a name by a space, a
+# bracket or the like, and next to a name without anything between it is part of the name. And a
+# call is application everywhere, never silently the product; a call with fewer arguments than its
+# definition is refused, and `Fun(1)` is never F of un(1).
+
+# Letters of an operator inside and at the end of a name: the name yUT, not y until T.
+name_ending_in_operator_letters_is_one_name
+	right text %1: x = yUT
+	> set charvar off
+	> x = yUT
+
+name_with_operator_letters_inside_is_one_name
+	right text %1: aUb = 0
+	> set charvar off
+	> n aUb = 0
+
+name_ending_in_a_temporal_letter_is_one_name
+	right text %1: xF = 0
+	> set charvar off
+	> n xF = 0
+
+name_beginning_with_the_letters_of_until_release_and_weak_until_is_one_name
+	right text %1: Ux = 0
+	right text %2: Rx = 0
+	right text %3: Wx = 0
+	> set charvar off
+	> n Ux = 0
+	> n Rx = 0
+	> n Wx = 0
+
+call_of_a_name_beginning_with_the_letter_of_always_is_a_call
+	right T
+	> set charvar off
+	> Gp(x:sbf) := x = 0
+	> sat Gp(0)
+
+# Set apart, they are operators: with a space and with a bracket.
+operator_set_apart_by_a_space
+	right T
+	> valid (F o1[t]:sbf = 0) <-> (sometimes o1[t]:sbf = 0)
+
+operator_set_apart_by_a_bracket
+	right T
+	> valid (F(o1[t]:sbf = 0)) <-> (sometimes (o1[t]:sbf = 0))
+
+until_set_apart_by_spaces_between_two_streams
+	right T
+	> set charvar off
+	> valid ((o1[t]:sbf = 0) U (o2[t]:sbf = 1)) -> (sometimes (o2[t]:sbf = 1))
+
+# An operator in letters needs a space or a bracket beside it: a parenthesis sets it apart, and a digit
+# does not, as a letter beside a name does not: `0U` is no until.
+until_set_apart_by_brackets
+	right T
+	> set charvar off
+	> valid (((o1[t]:sbf = 0)U(o2[t]:sbf = 1)) -> (sometimes (o2[t]:sbf = 1)))
+
+until_written_between_two_names_is_one_name
+	right text %1: yuntilz = 0
+	> set charvar off
+	> n yuntilz = 0
+
+# Application. For an element of sbf a(0) is its value at 0, which is 1 for a = 1: the product
+# a & 0 is 0 for every a, and with it both answers would be the other ones.
+element_of_sbf_applied_is_not_a_product
+	right F
+	> valid all a:sbf a(0) = 0
+
+element_of_sbf_applied_can_be_one
+	right T
+	> sat ex a:sbf a(0) = 1
+
+# A bit vector is no function: a call of it is refused, not read as a product.
+element_of_a_bit_vector_applied_is_refused
+	right refused
+	> sat ex a:bv[8] a(1) = 1
+
+element_of_tau_applied_is_refused
+	right refused
+	> valid all a:tau a(0) = 0
+
+element_without_a_known_algebra_applied_is_refused
+	right refused
+	> valid all a a(0) = 0
+
+# A call with fewer arguments than its definition is refused, in every command, and is never
+# the operator F, G or H and a call of the rest of the name.
+call_with_too_few_arguments_in_valid_of_a_name_that_starts_like_historically
+	right refused
+	> Hun(x:sbf, y:sbf):sbf := x
+	> un(x:sbf):sbf := x
+	> valid Hun(1) = 0
+
+call_with_too_few_arguments_of_a_name_that_starts_like_always
+	right refused
+	> Gun(x:sbf, y:sbf):sbf := x
+	> un(x:sbf):sbf := x
+	> sat Gun(1) = 0
+
+call_with_too_few_arguments_under_a_temporal_operator
+	right refused
+	> Fun(x:sbf, y:sbf):sbf := x
+	> realizable G Fun(o1[t]:sbf) = 0
+
+call_with_too_few_arguments_in_a_run
+	right refused
+	> Fun(x:sbf, y:sbf):sbf := x
+	> run 2 steps G Fun(o1[t]:sbf) = 0
+
+call_with_too_few_arguments_in_a_quantifier
+	right refused
+	> Fun(x:sbf, y:sbf):sbf := x
+	> sat all a:sbf Fun(a) = 0
+
+call_with_too_few_arguments_of_a_predicate
+	right refused
+	> p(x:sbf, y:sbf) := x = y
+	> sat p(1)
+
+call_without_arguments_of_a_definition_with_two
+	right refused
+	> Fun(x:sbf, y:sbf):sbf := x
+	> sat Fun() = 0
+
+call_with_too_many_arguments
+	right refused
+	> Fun(x:sbf, y:sbf):sbf := x
+	> sat Fun(1, 0, 1) = 0
+
+# n reads the text and makes no call, but it reads Fun(1) as a call of Fun.
+normalized_call_of_a_name_that_starts_like_sometimes_is_not_split
+	right text %1: [(]?Fun
+	right no F un|[^a-zA-Z]un\(
+	> Fun(x:sbf, y:sbf):sbf := x
+	> n Fun(1) = 0
+
+call_with_all_its_arguments_is_called
+	right T
+	> Fun(x:sbf, y:sbf):sbf := x
+	> sat Fun(0, 1) = 0
+
+# The time is no value of an algebra, so `n always s(t')` is refused with the reason;
+# a definition over the time, s(n) := o1[n] = 0, takes t. That the text names the time is the
+# reason; its words are not asked.
+definition_over_the_time_takes_t
+	right T
+	> s(n) := o1[n]:sbf = 0
+	> valid (always s(t)) <-> (always o1[t]:sbf = 0)
+
+complement_of_the_time_is_refused_by_normalize
+	right refused
+	> s(n) := o1[n]:sbf = 0
+	> n always s(t')
+
+complement_of_the_time_is_refused_in_sat
+	right refused
+	> s(n) := o1[n]:sbf = 0
+	> sat always s(t')
+
+complement_of_the_time_is_refused_in_run
+	right refused
+	> s(n) := o1[n]:sbf = 0
+	> run 2 steps always s(t')
+
+complement_of_the_time_is_refused_in_valid
+	right refused
+	> s(n) := o1[n]:sbf = 0
+	> valid always s(t')

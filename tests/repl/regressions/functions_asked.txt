@@ -1,0 +1,453 @@
+# Quantified functions: which exist, what is left when one is taken away.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Boolean functions of one argument: a function is fixed by its values at 0
+# and 1, since f(x) = f(1) & x | f(0) & x'. So every function of one argument
+# over sbf has this form, and it is not the identity in general.
+bf_fixed_by_its_values_at_zero_and_one
+	right T
+	> valid all f:bf<sbf>[1->1] all x f(x) = (f(1) & x | f(0) & x')
+
+bf_one_argument_is_not_always_the_identity
+	right F
+	> valid all f:bf<sbf>[1->1] all x f(x) = x
+
+# Write f(x) = c x | d x' with c = f(1) and d = f(0). f(1) = 1 gives c = 1,
+# so f(a) = a | d a' = 0 needs a = 0. The statement holds exactly for a = 0.
+bf_value_at_a_forces_a_zero
+	right T
+	> valid all a:sbf (ex f:bf<sbf>[1->1] (f(a) = 0 && f(1) = 1)) <-> a = 0
+
+# Over bv[2] the function with f(0) = 3 and f(1) = 0 is f(x) = 3 & x'. Then
+# f(1) = 3 & 2 = 2 and f(2) = 3 & 1 = 1, so a function with these values exists.
+bf_over_bv_takes_its_values_at_zero_and_one
+	right T
+	> sat ex f:bf<bv[2]>[1->1] (f({1}:bv[2]) = {2}:bv[2] && f({2}:bv[2]) = {1}:bv[2])
+
+# An application may take an application as its argument. f(0) = 0 gives
+# f(f(0)) = f(0) = 0, which is not 1: the formula is false, and it is decided.
+nested_application_of_a_bf_is_decided
+	right F
+	> sat ex f:bf<sbf>[1->1] (f(0) = 0 && f(1) = {1}:sbf && f(f(0)) = {1}:sbf)
+
+# The arguments of one function have one type. Two elements of different
+# algebras as its arguments are a type error, so the command is refused.
+function_arguments_of_two_types_are_refused
+	right refused
+	> sat ex f:bf<sbf>[2->1] f({1}:bv[2], {0}:sbf) = 0
+
+# The function quantifier binds a function and gives a formula. The function
+# f(x) = x' has no fixed point, so for the formula "f(x) != x" it holds at all x.
+function_quantifier_binds_a_formula
+	right T
+	> sat ex f:bf<sbf>[1->1] all x f(x) != x
+
+# The functional quantifiers give a term: the join of the values at 0 and 1
+# is fex x f(x), and their meet is fall x f(x).
+functional_quantifiers_give_join_and_meet_of_the_values
+	right T
+	> valid all f:bf<sbf>[1->1] ((fex x f(x)) = f(0) | f(1) && (fall x f(x)) = f(0) & f(1))
+
+# A function that no quantifier binds is free, and sat refuses a formula
+# with free names.
+free_function_is_refused_by_sat
+	right refused
+	> sat f:bf<sbf>[1->1](0) = 0
+
+# The base of a function is read from its values: the coefficient {1}:sbf
+# gives the base sbf, and a constant function with value 1 at 0 exists.
+base_of_a_bf_is_given_by_its_arguments
+	right T
+	> sat ex f:bf<sbf>[1->1] f(0) = {1}:sbf
+
+# A function of the algebra bf takes any element at 0, so the claim that its
+# value is 0 or 1 at 0 fails for some function.
+bf_value_at_zero_is_any_element
+	right F
+	> valid all f:bf<sbf>[1->1] ((f(0) = 0) || (f(0) = 1))
+
+# A function that takes a function and gives one: the identity on functions
+# of one argument, applied to f, gives f, so the claim holds.
+bf_of_bfs_takes_a_function_and_gives_one
+	right T
+	> sat ex g:bf<bf<sbf>[1->1]>[1->1] all f:bf<sbf>[1->1] g(f) = f
+
+# A function of one argument whose argument and value are functions of two
+# arguments: the identity on them gives g(f) = f, and equal functions agree at
+# all arguments.
+layered_bf_applied_twice
+	right T
+	> sat ex g:bf<bf<sbf>[2->1]>[1->1] all f:bf<sbf>[2->1] g(f) = f
+
+# If f(a) = 0 and f(b) = 1 for some Boolean function, then b = a'. The
+# calculation: with f(x) = c x | d x', c = f(1) and d = f(0), the conditions
+# say b <= c <= a' and b' <= d <= a, which is b = a' in a Boolean algebra.
+pairwise_condition_for_values_of_one_function
+	right T
+	> valid all a:sbf all b:sbf (ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)) <-> b = a'
+
+# The same equivalence with the condition a & b = 0 instead of b = a' is
+# false: for a = b = 0 the two values 0 and 1 at 0 are impossible.
+pairwise_condition_without_its_second_part_fails
+	right F
+	> valid all a:sbf all b:sbf (ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)) <-> a & b = 0
+
+# The equation f(x) = x holds at all x for f = identity.
+one_equation_at_all_arguments_has_a_solution
+	right T
+	> sat ex f:bf<sbf>[1->1] all x f(x) = x
+
+# f(x) = x and f(x) = x' at the same x need x = x' for every x, which is false.
+two_equations_at_all_arguments_contradict
+	right F
+	> sat ex f:bf<sbf>[1->1] all x (f(x) = x && f(x) = x')
+
+# The constant function 0 satisfies f(x) & x = 0 at all x.
+one_atom_is_solved_by_a_constant_function
+	right T
+	> sat ex f:bf<sbf>[1->1] all x (f(x) & x = 0)
+
+# The identity on one-argument sbf[1] functions: f(x) = x for the element x1.
+sbf_of_arity_one_takes_the_identity
+	right T
+	> sat ex f:sbf[1] all x f(x) = x
+
+# A forall over functions is the negation of an exists with the negated
+# condition. The left side is false: f = 0 has f(0) = 0 and f(1) = 0, not 1.
+# The right side is false too: f = 0 is a witness of the exists, so its
+# negation fails. Both sides are false, so the equivalence holds.
+forall_function_is_the_negation_of_exists
+	right T
+	> valid (all f:bf<sbf>[1->1] (f(0) = 0 -> f(1) = 1)) <-> !(ex f:bf<sbf>[1->1] (f(0) = 0 && f(1) != 1))
+
+# The adjoint equation f(x & a) = x for all x: at x = 1 we get f(a) = 1, and
+# at x = a' we get f(0) = a', while x = 0 gives f(0) = 0. So a' = 0, that is
+# a = 1. For a = 1 the identity is a solution.
+adjoint_equation_has_a_solution_only_when_a_is_1
+	right T
+	> valid all a:sbf (ex f:bf<sbf>[1->1] all x f(x & a) = x) <-> a = 1
+
+# A table over two arguments is a Boolean function given by its four values
+# at the arguments 0 and 1. Every such function is the join of its values
+# times the minterms: f(x, y) = f(1,1) x y | f(1,0) x y' | f(0,1) x' y |
+# f(0,0) x' y'. The expansion holds for all x and y.
+tables_are_bfs_by_their_minterms
+	right T
+	> valid all f:bf<sbf>[2->1] all x, y f(x, y) = (f(1, 1) & x & y | f(1, 0) & x & y' | f(0, 1) & x' & y | f(0, 0) & x' & y')
+
+# Without the minterm of (0, 0) the expansion is not the function: at x = y = 0
+# the right side is 0, and f(0, 0) may be 1.
+tables_minus_a_minterm_fails
+	right F
+	> valid all f:bf<sbf>[2->1] all x, y f(x, y) = (f(1, 1) & x & y | f(1, 0) & x & y' | f(0, 1) & x' & y)
+
+# For 0 < P < 1 the function H(x) = c x | d x' with H(0) = 0 has d = 0 and
+# H(P) = c P <= P < 1, so H(P) = 1 is impossible. No Boolean function gives
+# the values of the unit test there.
+unit_test_between_zero_and_one_has_no_bf_solution
+	right T
+	> valid all P:sbf ((P != 0 && P != 1) -> !(ex H:bf<sbf>[1->1] (H(0) = 0 && H(P) = 1)))
+
+# Next to it, at P = 1 the function H(x) = x has H(0) = 0 and H(1) = 1, so the
+# same statement is satisfiable: the condition 0 < P < 1 is what fails.
+unit_test_at_one_has_a_bf_solution
+	right T
+	> valid all P:sbf ((P = 1) -> (ex H:bf<sbf>[1->1] (H(0) = 0 && H(P) = 1)))
+
+# The swap of quantifiers is not exact for a general matrix. The matrix forces
+# f(a) = a for both atoms a and an atom at 1, and no Boolean function does
+# that: f(1) = c and f(0) = d would have to satisfy both atoms at once.
+skolem_swap_fails_for_a_bf_on_two_atoms
+	right F
+	> sat ex f:bf<bv[2]>[1->1] all x (((x != 0) -> (f(x) & x' = 0 && f(x) != 0)) && (x != 1 || f(x) != 1))
+
+# Opening the arguments: f(0) = 1 and f(1) = 0 is one choice of f, so the
+# formula is true. Naming the two values gives two fresh variables, true too.
+open_then_name_example
+	right T
+	> sat ex f:bf<sbf>[1->1] all x f(x) = x'
+
+# f(x) = f(1) x | f(0) x' equals 0 exactly when f(0) <= x <= f(1)'. Such an x
+# exists exactly when f(0) f(1) = 0, so the elimination by the values at 0 and
+# 1 is exact.
+exists_x_zero_iff_disjoint_values
+	right T
+	> valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = 0) <-> (f(0) & f(1) = 0))
+
+# With f(0) and f(1) disjoint and both nonzero there is an x with f(x) = 0,
+# while neither value is 0. The condition f(0) = 0 or f(1) = 0 is too strong.
+exists_x_zero_needs_both_values_disjoint
+	right F
+	> valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = 0) <-> (f(0) = 0 || f(1) = 0))
+
+# Lemma 7.3 for one equation: there is a function f with x & f(x) | x' & f(x)' = 0
+# at every x exactly when for every x there is y with (x & y) | (x' & y') = 0,
+# since that equation says y = x'. Both sides hold: f(x) = x' works.
+skolem_one_equation_holds_for_the_matrix
+	right T
+	> valid (ex f:bf<sbf>[1->1] all x ((x & f(x)) | (x' & f(x)') = 0)) <-> (all x ex y ((x & y) | (x' & y') = 0))
+
+# Questions on Boolean-function quantifiers with one data point or two, the
+# minterm form of a function, the element equation and its interval, and the
+# rung that takes one polarity. ../check_regressions.cmake says how a question
+# is written and asked.
+# Over functions of one argument: f is below g and takes the value 1 at a. Then
+# 1 <= f(a) <= g(a) is needed, so g(a) = 1. Conversely, with g(a) = 1 the
+# function z |-> g(z) & (z <-> a) is below g and takes 1 at a. So the
+# existence holds exactly when g(a) = 1, for every g and every a.
+band_example_one_at_a_point_below_g_exists_exactly_when_g_is_one_there
+	right T
+	> valid all g:bf<sbf>[1->1] all a:sbf ((ex f:bf<sbf>[1->1] (f <= g && f(a:sbf) = {1}:sbf)) <-> g(a:sbf) = {1}:sbf)
+
+# The band z <= f(z) <= z' needs at z = 1 that 1 <= f(1) <= 0, and no value
+# meets both. So no function is in the band: the lower bound lies above the
+# upper bound at 1.
+band_with_lower_above_upper_is_unsatisfiable
+	right F
+	> sat ex f:bf<sbf>[1->1] all x:sbf (x:sbf <= f(x:sbf) && f(x:sbf) <= x:sbf')
+
+# The band z <= f(z) <= 1 holds for f = the identity, since z <= z <= 1 at every
+# z. The identity has f(0) = 0, which is in the band at 0 (0 <= 0 <= 1). So
+# the band with the datum is met.
+band_with_a_datum_inside_it_is_satisfiable
+	right T
+	> sat ex f:bf<sbf>[1->1] (all x:sbf (x:sbf <= f(x:sbf) && f(x:sbf) <= {1}:sbf) && f({0}:sbf) = {0}:sbf)
+
+# The band z <= f(z) puts f(1) at least 1 (at z = 1). The datum f(1) = 0 lies
+# below that, so no function meets both.
+band_datum_below_its_lower_bound_is_unsatisfiable
+	right F
+	> sat ex f:bf<sbf>[1->1] (all x:sbf (x:sbf <= f(x:sbf)) && f({1}:sbf) = {0}:sbf)
+
+# Two data points: f(a) = 1 and f(b) = 0. A Boolean function takes the same
+# value at two arguments that agree at a valuation, so the data need a <-> b = 0
+# everywhere, that is a XOR b = 1. When it holds, b = a' and f(z) = (z <-> a)
+# meets both. When a XOR b is not 1, a and b agree at some valuation and the
+# data cannot both hold. The equivalence is therefore valid.
+band_pairwise_condition_of_two_data_points
+	right T
+	> valid all a:sbf all b:sbf ((ex f:bf<sbf>[1->1] (f(a:sbf) = {1}:sbf && f(b:sbf) = {0}:sbf)) <-> (a:sbf ^ b:sbf) = {1}:sbf)
+
+# A function of one argument is fixed by its values at 0 and 1: f(x) = f(1) x |
+# f(0) x'. Two such functions with the same values at 0 and 1 are equal.
+one_argument_function_is_fixed_by_its_values_at_zero_and_one
+	right T
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] ((f({0}:sbf) = g({0}:sbf) && f({1}:sbf) = g({1}:sbf)) -> f = g)
+
+# A binary function is fixed by its four values at the bitstrings 00, 01, 10
+# and 11, through the minterm form over the four corners.
+two_argument_function_is_fixed_by_its_four_values
+	right T
+	> valid all f:bf<sbf>[2->1] all g:bf<sbf>[2->1] ((f({0}:sbf, {0}:sbf) = g({0}:sbf, {0}:sbf) && f({0}:sbf, {1}:sbf) = g({0}:sbf, {1}:sbf) && f({1}:sbf, {0}:sbf) = g({1}:sbf, {0}:sbf) && f({1}:sbf, {1}:sbf) = g({1}:sbf, {1}:sbf)) -> f = g)
+
+# One polarity: f occurs only as f(x) >= c. The constant f = 1 meets it for every
+# c, since 1 >= c at every x. So the existence holds for every c.
+one_polarity_function_is_the_constant_one
+	right T
+	> valid all c:sbf (ex f:bf<sbf>[1->1] all x:sbf (f(x:sbf) >= c:sbf))
+
+# Mixed polarity: f(a) = x is an equation in which f occurs with both
+# polarities. Some function meets it for all a and x (the constant function x),
+# but the two constants 0 and 1 meet it only when x is 0 or 1. So the
+# claim that f is set to 0 or 1 is not valid here: the biconditional fails for
+# x = a with a neither 0 nor 1.
+mixed_polarity_is_not_set_to_a_constant
+	right F
+	> valid all a:sbf all x:sbf ((ex f:bf<sbf>[1->1] f(a:sbf) = x:sbf) <-> (x:sbf = {0}:sbf || x:sbf = {1}:sbf))
+
+# A function type over sbf is a Boolean algebra: each element joined with its
+# complement is 1, for every element. T.
+bf_over_sbf_is_a_boolean_algebra
+	right T
+	> valid all f:bf<sbf>[1->1] (f | f' = 1)
+
+# In a Boolean algebra no nonzero element meets its complement. So no function
+# meets its complement in a nonzero value: F.
+bf_over_sbf_no_element_meets_its_complement
+	right F
+	> sat ex f:bf<sbf>[1->1] (f & f' != 0)
+
+# No f makes the term 0 for all v and a. With v = 1 and a = 0 the second part is
+# 1 & 1 & f(1,0)', which is 0 only when f(1,0) = 1. With v = 0 and a = 1 the first
+# part is f(1,0), which is 0 only when f(1,0) = 0. So there is no such f: F.
+draft_rule_counterexample_has_no_witness
+	right F
+	> sat ex f:sbf[2] all v:sbf all a:sbf ((v' & a & f(a,v)) | (v & a' & f(v,a)') = 0)
+
+# fex x of a term is the join of its two values at x = 0 and x = 1, which is the
+# least element without x above the term. So it is at most a exactly when every
+# value of the term is at most a, and a is free of x.
+fex_is_the_least_element_above_without_x
+	right T
+	> valid all f:bf<sbf>[1->1] all a:sbf ((fex x f(x:sbf)) <= a <-> (all x:sbf (f(x:sbf) <= a)))
+
+# fall x of a term is the meet of its two values, the greatest element without x
+# below the term. So a is at most it exactly when a is below every value.
+fall_is_the_greatest_element_below_without_x
+	right T
+	> valid all f:bf<sbf>[1->1] all a:sbf ((a <= fall x f(x:sbf)) <-> (all x:sbf (a <= f(x:sbf))))
+
+# The join over x of f(x) | g(x) is the join of the two joins, since the join over
+# x of a sum of two terms is the sum of the joins.
+fex_keeps_joins
+	right T
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] ((fex x (f(x:sbf) | g(x:sbf))) = ((fex x f(x:sbf)) | (fex x g(x:sbf))))
+
+# The join does not keep meets: with f = x and g = x', fex x (x & x') is 0, but
+# (fex x x) & (fex x x') is 1 & 1 = 1.
+fex_does_not_keep_meets
+	right F
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] ((fex x (f(x:sbf) & g(x:sbf))) = ((fex x f(x:sbf)) & (fex x g(x:sbf))))
+
+# solve gives values for the free names. The only function with f(0) = 1 and
+# f(1) = 0 is the complement of its argument.
+solved_function_takes_the_two_values_asked_for
+	right text f\(x1\) := x1'
+	> solve f:bf<sbf>[1->1](0) = 1 && f(1) = 0
+
+# Here f is bound, so there is nothing to solve for.
+solve_gives_no_value_to_a_bound_function
+	right text solution: \{[ \n]*\}
+	> solve ex f:bf<sbf>[1->1] (f(0) = 1 && f(1) = 0)
+
+# A Boolean function of one argument is fixed by its values at 0 and 1: for
+# every x, f(x) = f(1) & x | f(0) & x'.
+boolean_function_is_fixed_by_its_values_at_zero_and_one
+	right T
+	> valid all f:bf<sbf>[1->1] all x:sbf (f(x) = f(1) & x | f(0) & x')
+
+# The functional meet, fall, of a function's values is an element. Here it is
+# the meet of f(0) and f(1), as the function is fixed by those two values.
+functional_join_of_a_function_is_an_element
+	right T
+	> valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
+
+# A function quantifier gives a truth value: all x of f(x) = 0 holds exactly
+# when the join of the values is 0.
+function_quantifier_over_a_formula_beside_the_element_join
+	right T
+	> valid all f:bf<sbf>[1->1] ((all x f(x) = 0) <-> (fex x f(x)) = 0)
+
+# A function variable has one arity: once f is applied to one argument, a
+# formula that applies it to two arguments as well is refused.
+one_function_with_two_arities_is_refused
+	right refused
+	> sat ex f all x (f(x):sbf = x && f(x, x):sbf = x)
+
+# The neighbour of the refused text: the same variable applied to one argument
+# only is accepted, and the identity is a function that meets it.
+one_function_with_one_arity_is_accepted
+	right T
+	> sat ex f all x f(x):sbf = x
+
+# Two function variables in one disjunction over one stream: the answer is
+# reached at once. With f and g both the identity, f(x) | g(x) = x for every x,
+# so the answer is T.
+two_functions_in_one_disjunction_end_with_an_answer
+	right T
+	> sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] all x (f(x) | g(x)) = x
+
+# A function that is quantified and never applied is a first-order matter over its
+# algebra. No element is nonzero at every element, since 0 is one of them, so no
+# function makes the statement hold: F.
+second_order_unapplied_function_is_first_order
+	right F
+	> sat ex f:bf<sbf>[1->1] all x:sbf (x != {0}:sbf)
+
+# The same quantifier with a statement that some element is 0, which every
+# algebra has: the function is never used, so the statement holds: T.
+second_order_unapplied_function_neighbour_is_satisfied
+	right T
+	> sat ex f:bf<sbf>[1->1] ex x:sbf (x = {0}:sbf)
+
+# Two functions of a bit vector of two bits are compared with <= at every
+# argument, as unsigned numbers: 1 is below 2 at both arguments, so f <= g holds.
+# The Boolean order would not give this: 01 is not below 10 there.
+pointwise_leq_between_functions_is_numeric
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (f({0}:bv[2]) = {1}:bv[2] && f({1}:bv[2]) = {1}:bv[2] && g({0}:bv[2]) = {2}:bv[2] && g({1}:bv[2]) = {2}:bv[2] && f <= g)
+
+# The same functions with 2 at argument 1 for f and 1 for g: at that argument
+# 2 is not at most 1 as unsigned numbers, so f <= g fails at one point and is false.
+pointwise_leq_between_functions_fails_at_one_argument
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (f({0}:bv[2]) = {1}:bv[2] && f({1}:bv[2]) = {2}:bv[2] && g({0}:bv[2]) = {2}:bv[2] && g({1}:bv[2]) = {1}:bv[2] && f <= g)
+
+# The order < between functions holds only when it is strict at every argument:
+# here f and g are both 1 at argument 1, so f < g is false, while f <= g holds.
+lt_between_functions_fails_where_one_argument_is_equal
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (f({0}:bv[2]) = {1}:bv[2] && f({1}:bv[2]) = {1}:bv[2] && g({0}:bv[2]) = {2}:bv[2] && g({1}:bv[2]) = {1}:bv[2] && f < g)
+
+# The same functions, strictly below at both arguments (1 < 2 and 1 < 2): f < g holds.
+lt_between_functions_holds_when_strict_at_every_argument
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (f({0}:bv[2]) = {1}:bv[2] && f({1}:bv[2]) = {1}:bv[2] && g({0}:bv[2]) = {2}:bv[2] && g({1}:bv[2]) = {2}:bv[2] && f < g)
+
+# f <= g and f != g together do not make f < g, which asks for f(x) < g(x) at
+# every x: with f(x) = 0 and g(x) = x the two are equal at 0 and differ at 1.
+leq_and_not_equal_do_not_give_lt
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (f <= g && f != g && !(f < g))
+
+# A Boolean function over bv[2] acts on each bit apart: the upper bit of 1 is that
+# of 0, so the upper bits of g(0) and g(1) are the same, and 2 and 1 are no values
+# of one g there. At 3 both bits differ from those of 0.
+values_of_a_function_at_two_numbers_that_share_a_bit
+	right F
+	> sat ex g:bf<bv[2]>[1->1] (g({0}:bv[2]) = {2}:bv[2] && g({1}:bv[2]) = {1}:bv[2])
+
+values_of_a_function_at_two_numbers_that_share_no_bit
+	right T
+	> sat ex g:bf<bv[2]>[1->1] (g({0}:bv[2]) = {2}:bv[2] && g({3}:bv[2]) = {1}:bv[2])
+
+# T(x) op T(x') = T(0) op T(1) holds for the Boolean functions T of x. An operator h alone
+# keeps it, h(x') = h(x)'. With x beside h(x) it fails: h can exchange x and x'.
+an_element_and_its_image_under_a_homomorphism_are_no_function_of_the_element
+	right F
+	> valid (<:x>:sbf & <:r>:hom<sbf,sbf>(<:x>:sbf)) | (<:x>' & <:r>(<:x>')) = 1
+
+difference_of_an_element_and_its_image_under_a_homomorphism
+	right F
+	> valid (<:x>:sbf ^ <:r>:hom<sbf,sbf>(<:x>:sbf)) & (<:x>' ^ <:r>(<:x>')) = 0
+
+symmetric_difference_with_an_element_beside_its_image
+	right F
+	> valid (<:x>:sbf & <:r>:hom<sbf,sbf>(<:x>:sbf)) ^ (<:x>' & <:r>(<:x>')) = 1
+
+value_of_a_homomorphism_at_an_element_and_at_its_complement
+	right T
+	> valid <:r>:hom<sbf,sbf>(<:x>:sbf) | <:r>(<:x>') = 1 && <:r>(<:x>) & <:r>(<:x>') = 0
+
+# f(x, y) op f(x', y') = f(0, x ^ y) op f(1, (x ^ y)'): the lemma for u -> f(u, u ^ x ^ y).
+both_arguments_complemented_together
+	right T
+	> valid all f:bf<sbf>[2->1] all x:sbf all y:sbf (f(x, y) ^ f(x', y')) = (f(0, x ^ y) ^ f(1, (x ^ y)'))
+
+both_arguments_complemented_together_are_not_the_corners
+	right F
+	> valid all f:bf<sbf>[2->1] all x:sbf all y:sbf (f(x, y) ^ f(x', y')) = (f(0, 0) ^ f(1, 1))
+
+# A homomorphism h from the atomless algebra into bv[1] is an ultrafilter U, with
+# h(x) = 1 exactly for the x in U; one into bv[k] is k of them, one for each bit.
+# An ultrafilter has 1 and not 0, exactly one of x and x', and x & y exactly when
+# it has both.
+
+hom_that_tells_two_letters_apart
+	right T
+	> sat ex h:hom<sbf,bv[1]> (h({x}:sbf) = 1 && h({y}:sbf) = 0)
+
+# Every element that is not 0 is in some ultrafilter.
+hom_that_has_a_given_element
+	right T
+	> sat all x:sbf (x != 0 -> ex h:hom<sbf,bv[1]> h(x) = 1)
+
+# Two bits are two ultrafilters: x can be in one of them only.
+hom_into_two_bits_can_differ_in_them
+	right T
+	> sat ex h:hom<sbf,bv[2]> ex x:sbf h(x) = {1}:bv[2]
+
+# h(x') = h(x)'
+hom_that_has_an_element_and_its_complement
+	right F
+	> sat ex h:hom<sbf,bv[1]> (h({x}:sbf) = 1 && h({x}:sbf') = 1)

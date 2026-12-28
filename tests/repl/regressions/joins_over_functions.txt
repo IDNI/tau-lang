@@ -1,0 +1,12 @@
+# fex and fall over all functions of a type: the join and the meet of the values of a term.
+# In a Boolean term a function only chooses, for each cell of its arguments, a value; so the
+# join is reached by one function, and functions into {0, 1} reach it too. Each answer was
+# worked out by trying every function over one and two atoms.
+
+no_function_into_0_and_1_reaches_that_join_for_every_value
+	right F
+	> valid all y:sbf ex f:sbf[1] (f(0) & y | f(0)' & y') = 1
+
+one_function_reaches_that_join_for_every_value
+	right T
+	> valid all y:sbf ex f:bf<sbf>[1->1] (f(0) & y | f(0)' & y') = 1

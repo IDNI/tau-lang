@@ -1,0 +1,838 @@
+# Numbers and types: bit vectors, integers, floating point, fractions, intervals,
+# what a type is written as and what it is found from.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# 1:bv[2] is the top of two-bit vectors, all ones, which is 3. Printed alone it
+# keeps its width, so it is written 1:bv[2].
+typed_one_alone_keeps_its_bitvector_type
+	right text %1: 1:bv\[2\]
+	> n 1:bv[2]
+
+# 0:bv[2] is the bottom of two-bit vectors. Printed alone it keeps its width.
+typed_zero_alone_keeps_its_bitvector_type
+	right text %1: 0:bv\[2\]
+	> n 0:bv[2]
+
+# Every rational has a larger rational, so a bound on one side has a witness.
+qlt_bounded_on_one_side_has_a_witness_above
+	right T
+	> valid all x:qlt ex w:qlt (x < w)
+
+# Every rational has a smaller rational, so a bound on the other side has a witness.
+qlt_bounded_on_one_side_has_a_witness_below
+	right T
+	> valid all x:qlt ex w:qlt (w < x)
+
+# Take w = x: x < x is false, so the claim that every w is below x fails.
+qlt_all_over_one_side_fails_at_equality
+	right F
+	> valid all x:qlt all w:qlt (w < x)
+
+# Between two rationals x < y lies their midpoint (x + y)/2, a rational. If
+# x < y is false, the claim holds without a witness.
+qlt_mixed_sides_have_a_rational_between
+	right T
+	> valid all x:qlt all y:qlt (!(x < y) || ex w:qlt (x < w && w < y))
+
+# Without the order, the claim fails: for x = 2 and y = 1 no w lies strictly
+# between them, and x = y is false.
+qlt_mixed_sides_without_the_order_fail
+	right F
+	> valid all x:qlt all y:qlt (x = y || ex w:qlt (x < w && w < y))
+
+# Half-open intervals [0,1) and [1,2) do not share the point 1, so their meet
+# is empty.
+disjoint_half_open_intervals_meet_in_nothing
+	right T
+	> valid ({[0,1)}:qint & {[1,2)}:qint) = 0
+
+# The operand x + 1 is typed on its own as 8 bits. With x = 100 there is no wrap:
+# the sum is 101, and the cast widens it to 17 bits as 101.
+cast_of_an_untyped_constant_takes_the_operand_type
+	right T
+	> sat ex x:bv[8] ((bv[17]) (x:bv[8] + {1}) = {101}:bv[17])
+
+# The sum wraps at 8 bits, so its values are 0 to 255 and the widened value is
+# never 256. The operand is not computed at 17 bits, so the answer is F.
+cast_of_an_untyped_constant_wraps_at_the_operand_width
+	right F
+	> sat ex x:bv[8] ((bv[17]) (x:bv[8] + {1}) = {256}:bv[17])
+
+# A definition head prints its parameter types, so that the printed text reads
+# back as the same definition: the parameter a is a bit vector of one bit.
+definition_head_prints_its_parameter_types
+	right text p\(a:bv\[1\]
+	> p(a:bv[1], b, c) := a = {1}:bv[1]
+
+# The recurrence g[0,0] calls g[0,1], which is not defined. A call of g[0,0] is
+# refused, and only a command that calls it is refused.
+bad_recurrence_is_refused_where_it_is_called
+	right refused
+	> g[0,0](x:bv[8]) := g[0,1](x)
+	> sat g[0,0]({0}:bv[8])
+
+# A parameter without a type reads as tau. A call with bit-vector arguments does
+# not match such a definition, and the call is refused.
+untyped_parameters_refuse_a_bv_call
+	right refused
+	> quot(a, b) := a / b
+	> sat quot({6}:bv[8], {2}:bv[8]) = {3}:bv[8]
+
+# With typed parameters the same call is decided: 6 divided by 2 is 3.
+typed_parameters_accept_the_bv_call
+	right T
+	> quot(a:bv[8], b:bv[8]) := a / b
+	> sat quot({6}:bv[8], {2}:bv[8]) = {3}:bv[8]
+
+# Under overflow off a comparison with a quotient by 0 is false, so with y = 0
+# no x makes x / y = 0 hold.
+division_by_a_zero_divisor_is_false_under_overflow_off
+	right F
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] (y = 0 && x / y = 0)
+
+# The comparison with the quotient by 0 is false, so its negation holds.
+negated_division_by_a_zero_divisor_is_true_under_overflow_off
+	right T
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] (y = 0 && !(x / y = 0))
+
+# A definition head prints the types of all its parameters, so it reads back the same.
+definition_head_prints_three_typed_parameters
+	right text p\(a:bv\[1\], b:bv\[1\], c:bv\[1\]\)
+	> p(a:bv[1], b:bv[1], c:bv[1]) := a = b
+
+# Without braces `bot` is the meet of three variables b, o and t, which nothing
+# binds; the empty set is written {bot}:qint.
+qint_bare_bot_is_read_as_free_variables
+	right refused
+	> valid bot:qint = {bot}:qint
+
+# For a bit vector the bare 1 is the top element, all bits set: 255 for eight bits.
+# So x < 1 says x < 255 for every x, and the two sides of the equivalence below are
+# the same statement. The statement is valid.
+bare_one_below_is_below_all_bits_set
+	right T
+	> valid all x:bv[8] ((x < 1) <-> (x < {255}:bv[8]))
+
+# A bare number as a call argument, as in h({1}:bv[8], 2), is a number of the
+# parameter's type, eight bits here, as the other bare numbers of bit vectors are.
+# The number one is {1} and 1 < 2, so the answer is T. The line must not stop at a
+# plain Unexpected.
+bare_number_argument_of_a_bit_vector_is_accepted
+	right T
+	right no Unexpected
+	> h(a:bv[8], b:bv[8]) := a < b
+	> normalize h({1}:bv[8], 2)
+
+# In bv[2] the element with bits 01 has no y with 0 < y < it, so the statement fails
+# for it: F.
+atomless_core_test_fails_for_a_finite_bit_vector
+	right F
+	> valid all x:bv[2] (x != 0 -> ex y:bv[2] (0 < y && y < x))
+
+# Over the two-atom algebra bv[2], for each x there is a y with the matrix
+# true: for x = 0 any y; for x = 1 an atom y; for an atom x the element y = x.
+skolem_matrix_holds_for_all_x_some_y_on_two_atoms
+	right T
+	> valid all x:bv[2] ex y:bv[2] (((x != 0) -> (y & x' = 0 && y != 0)) && (x != 1 || y != 1))
+
+# An xhemi on two-bit vectors keeps 0 and XOR. Then 11 = 01 xor 10 must go to
+# 10 xor 01 = 11. Here 11 is sent to 00, so no such map exists: F.
+xhemi_on_bv2_is_gf2_linear_refused_value
+	right F
+	> sat ex h:xhemi<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b10}:bv[2] && h({#b10}:bv[2]) = {#b01}:bv[2] && h({#b11}:bv[2]) = {#b00}:bv[2])
+
+# The swap of the two bits keeps XOR, sends 01 to 10, 10 to 01 and 11 to 11: T.
+xhemi_on_bv2_is_gf2_linear_right_value
+	right T
+	> sat ex h:xhemi<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b10}:bv[2] && h({#b10}:bv[2]) = {#b01}:bv[2] && h({#b11}:bv[2]) = {#b11}:bv[2])
+
+# With one negative, the rule holds in a finite algebra. Take f(x) = x and g(x) = b.
+# The left side says b = 0, since x = 0 is one of the values. The right side says
+# that x is never nonzero, which is false, or that x' b = 0 for all x, which at x = 0
+# is b = 0. Both sides are b = 0, so the equivalence holds for every b.
+horn_one_negative_holds_in_a_finite_algebra
+	right T
+	> valid all b:bv[2] ((all x:bv[2] (x = {0}:bv[2] -> b = {0}:bv[2])) <-> ((all x:bv[2] x != {0}:bv[2]) || (all x:bv[2] ((x' & b) = {0}:bv[2]))))
+
+# In bv[2], 1 xor 2 = 3. An additive map that sends 1 and 2 to 1 must send 3 to
+# 1 xor 1 = 0, so it cannot send 3 to 1.
+xor_relation_carries_to_values
+	right F
+	> sat ex h:xhemi<bv[2],bv[2]> (h({1}:bv[2]) = {1}:bv[2] && h({2}:bv[2]) = {1}:bv[2] && h({3}:bv[2]) = {1}:bv[2])
+
+# The same map with 3 sent to 0 is additive, since 1 xor 2 is 3 and 1 xor 1 is 0.
+xor_consistent_values_are_solvable
+	right T
+	> sat ex h:xhemi<bv[2],bv[2]> (h({1}:bv[2]) = {1}:bv[2] && h({2}:bv[2]) = {1}:bv[2] && h({3}:bv[2]) = {0}:bv[2])
+
+# Over one bit with a = b = 1 both conditions need x = 1 and x = 0 at once, so
+# the existential fails: the same formula is false there.
+polarity_must_not_fire_over_one_bit
+	right F
+	> valid all a:bv[1] all b:bv[1] (ex x:bv[1] (((x = {0}:bv[1]) -> (a = {0}:bv[1])) && ((x' = {0}:bv[1]) -> (b = {0}:bv[1]))))
+
+# Over one bit the formula holds exactly when a = 0 or b = 0: with a = 0 take
+# x = 0, with b = 0 take x = 1, and with both 1 nothing works.
+polarity_equals_a_or_b_over_one_bit
+	right T
+	> valid all a:bv[1] all b:bv[1] ((ex x:bv[1] (((x = {0}:bv[1]) -> (a = {0}:bv[1])) && ((x' = {0}:bv[1]) -> (b = {0}:bv[1])))) <-> (a = {0}:bv[1] || b = {0}:bv[1]))
+
+# An xhemi takes the exclusive or of its values at the two single bits, since
+# x is the exclusive or of its bits and xhemi keeps exclusive or.
+xhemi_over_bits_is_the_xor_of_its_columns
+	right T
+	> valid all h:xhemi<bv[2],bv[2]> all x:bv[2] (h(x:bv[2]) = (h(x:bv[2] & {1}:bv[2]) ^ h(x:bv[2] & {2}:bv[2])))
+
+# As numbers, 1 is below 2 (binary 01 and 10), so the order of bitvectors is
+# numeric and this holds.
+numeric_order_of_bv_values
+	right T
+	> valid {#b01}:bv[2] <= {#b10}:bv[2]
+
+# As Boolean order, a is below b when a & b' = 0. Here 01 & 01 is 01, not 0,
+# so 01 is not below 10 in the Boolean order.
+boolean_order_of_bv_values_is_subset
+	right F
+	> valid ({#b01}:bv[2] & {#b10}:bv[2]') = 0
+
+# In int[4] the bits 1111 are -1, which is below 0 in the signed order.
+signed_order_minus_one_below_zero
+	right T
+	> valid {-1}:int[4] < {0}:int[4]
+
+# The most negative value is below the largest one in the signed order: -8 < 7.
+signed_order_top_bit_flip
+	right T
+	> valid {-8}:int[4] < {7}:int[4]
+
+# The same bits read as unsigned are 15, which is not below 0.
+unsigned_order_of_same_bits
+	right F
+	> valid {#b1111}:bv[4] < {0}:bv[4]
+
+# In a formula a bare 1 on bv is the top, all ones, so x | 1 is 1 for every x.
+bare_one_in_formula_is_top
+	right T
+	> valid all x:bv[4] (x | 1:bv[4]) = 1:bv[4]
+
+# Signed integers over bit vectors: the order of int[n] is the unsigned order
+# after adding half the range to both sides. Checked for all pairs of four-bit
+# words. Adding 8 modulo 16 flips the top bit, which turns the signed order into
+# the unsigned order.
+signed_order_is_unsigned_order_after_offset
+	right T
+	> valid all x:bv[4] all y:bv[4] ((int[4]) x < (int[4]) y <-> (x + {8}:bv[4]) < (y + {8}:bv[4]))
+
+# The same pairs without the offset: the word 1111 is -1 as a signed number,
+# below 0000, but 15 is not below 0 as an unsigned number.
+signed_order_is_not_the_unsigned_order_without_offset
+	right F
+	> valid all x:bv[4] all y:bv[4] ((int[4]) x < (int[4]) y <-> x < y)
+
+# -2 times 2 is -4 exactly, so the equation has a solution.
+signed_linear_equation_with_a_solution
+	right T
+	> sat ex x:int[4] {2}:int[4] * x = {-4}:int[4]
+
+# Twice any four-bit word is even, and -3 is odd in four bits too (its bits
+# 1101 are odd), so no x solves it.
+signed_linear_equation_without_a_solution
+	right F
+	> sat ex x:int[4] {2}:int[4] * x = {-3}:int[4]
+
+# Three-bit signed numbers go from -4 to 3. One is not at least three.
+signed_three_bit_constant_at_least_false
+	right F
+	> sat {1}:int[3] >= {3}:int[3]
+
+# Three is at least one.
+signed_three_bit_constant_at_least_true
+	right T
+	> sat {3}:int[3] >= {1}:int[3]
+
+# The remainder takes the sign of the dividend and its size is the remainder
+# of the magnitudes. So dividing by -2 or by 2 leaves the same remainder for
+# every four-bit signed x.
+remainder_by_minus_two_and_by_two_agree
+	right T
+	> valid all x:int[4] x % {-2} = x % {2}
+
+# In the total order minus infinity is below every finite number, and every
+# finite number is below infinity.
+float_total_order_has_infinities_at_the_ends
+	right T
+	> valid all x:f32 (isfinite(x) -> ({-inf}:f32 < x && x < {inf}:f32))
+
+# A formula that joins atoms over the signed type with Boolean operators is
+# decided like its atoms: here x = 4 is a witness, since 4 is not below 3 and
+# is not -7.
+signed_atoms_joined_by_boolean_operators
+	right T
+	> sat ex x:int[4] (!(x < {3}:int[4]) && !(x = {-7}:int[4]))
+
+# The same with float atoms: x = 2.0 is a witness.
+float_atoms_joined_by_boolean_operators
+	right T
+	> sat ex x:f32 (!(x < {1.0}:f32) && !(x = {0.0}:f32))
+
+# Every bit is 0 for some bit: that is true, so its negation is false.
+negation_of_a_bound_formula_is_false
+	right F
+	> sat !(ex x:bv[1] x = {0}:bv[1])
+
+# Some bit is not 0, namely 1. The negation sits inside the quantifier.
+negation_inside_a_bound_formula_is_true
+	right T
+	> sat ex x:bv[1] !(x = {0}:bv[1])
+
+# Under the default rounding the sum is not 2^24 + 2.
+default_rounding_does_not_give_the_upper_neighbour
+	right F
+	> sat {16777216.0}:f32 + {1.0} = {16777218.0}
+
+# Under widening the sum of x with itself is computed exactly, at 9 bits. For
+# x = 128 it is 128 + 128 = 256, which is above 255, so x = 128 is a witness.
+widening_sum_of_a_byte_with_itself_passes_255
+	flags --bv-widening
+	right T
+	> sat ex x:bv[8] (x + x > {255}:bv[8])
+
+# The same bound, held in a variable: under widening the comparison sees the
+# exact sum, 128 + 128 = 256 > 255 = y, so x = 128 meets it.
+widening_sum_is_above_a_bound_held_in_a_variable
+	flags --bv-widening
+	right T
+	> sat ex x:bv[8] ex y:bv[8] (y = {255}:bv[8] && x + x > y)
+
+# Under widening the shift amount y + y is exact: for y >= 128 it is at least
+# 256. An 8-bit value shifted right by 256 or more is 0, so every y >= 128
+# gives 0 and the shift is never nonzero.
+widening_shift_by_a_doubled_large_amount_is_always_zero
+	flags --bv-widening
+	right F
+	> sat ex x:bv[8] ex y:bv[8] (y >= {128}:bv[8] && x >> (y + y) != {0}:bv[8])
+
+# The neighbour: for y at most 3 the shift is by at most 6 under widening, and
+# x = 64 shifted right by 6 is 1, not 0.
+widening_shift_by_a_small_doubled_amount_can_be_nonzero
+	flags --bv-widening
+	right T
+	> sat ex x:bv[8] ex y:bv[8] (y <= {3}:bv[8] && x >> (y + y) != {0}:bv[8])
+
+# The typed widths make the sides of an equation count: x has 8 bits and y has
+# 4, so y = x is a comparison of different widths and is refused. The cut has
+# to be written out.
+typed_widths_refuse_an_equation_that_cuts_without_a_cast
+	right refused
+	> overflow off. valid all x:bv[8] ex y:bv[4] (y = x)
+
+# With the cast written out, (bv[4]) x keeps the low 4 bits, and such a y
+# always exists.
+typed_widths_accept_the_same_equation_with_an_explicit_cast
+	right T
+	> overflow off. valid all x:bv[8] ex y:bv[4] (y = (bv[4]) x)
+
+# Under the typed widths a sum with the literal 0 has the width of its other
+# side: x + 0 is 8 bits, so it equals x for every x.
+typed_widths_plus_zero_keeps_the_width
+	right T
+	> overflow off. valid all x:bv[8] (x + 0 = x)
+
+# A sum with an untyped constant gives the constant no width, so the term is
+# refused and the user has to write a width.
+typed_widths_sum_with_untyped_constant_is_refused
+	right refused
+	> overflow off. valid all x:bv[8] (x + {3} = x)
+
+# The sum of two 2-bit constants is 3 bits under the typed widths, and its
+# complement is 3 bits too. A comparison with a 2-bit constant is a type error,
+# so the question is refused and not answered F.
+typed_widths_complement_of_a_sum_is_a_type_error
+	right refused
+	> overflow off. sat ({1}:bv[2] + {1}:bv[2])' = {1}:bv[2]
+
+# Under the default wrap-around, 1 + 1 is 2 in two bits, and the complement of
+# 2 in two bits is 3 - 2 = 1, which is {1}:bv[2]. So the question is true.
+wrap_around_complement_of_a_sum_is_one
+	right T
+	> sat ({1}:bv[2] + {1}:bv[2])' = {1}:bv[2]
+
+# An untyped constant takes its width from its position. Here no position
+# gives one, so the user is blamed and the question is refused.
+typed_widths_untyped_constant_without_width_is_refused
+	right refused
+	> overflow off. valid {5} = {5}
+
+# Zero plus zero: the literal 0 has no width of its own, and nothing around it
+# gives one, so the term is refused.
+typed_widths_zero_plus_zero_is_refused
+	right refused
+	> overflow off. valid 0 + 0 = 0
+
+# A qlt constant is one rational. An interval is not a rational, so the
+# comparison is refused, and the message says to use qint for sets.
+qlt_interval_constant_is_refused_and_points_to_qint
+	right refused
+	right text A qlt constant holds one rational
+	right text qint
+	> n {[0,1)}:qlt = x:qlt
+
+# The neighbour: 1/3 is one rational, so the comparison is not refused.
+qlt_rational_constant_is_accepted
+	right text %1:
+	right no A qlt constant
+	> n x:qlt = {1/3}:qlt
+
+# The two ends are integers that differ by 1, both with 30 digits and exact.
+# qlt is dense, so a rational lies strictly between them.
+qlt_arbitrary_precision_rational_is_between_its_neighbours
+	right T
+	> sat ex x:qlt (x > {123456789012345678901234567890}:qlt && x < {123456789012345678901234567891}:qlt)
+
+# Strictly between a number and itself there is no rational.
+qlt_arbitrary_precision_rational_has_no_point_between_equal_ends
+	right F
+	> sat ex x:qlt (x > {123456789012345678901234567890}:qlt && x < {123456789012345678901234567890}:qlt)
+
+# The bare 0 in a sum with a term of width 8 has width 0, so the sum keeps the
+# width 8 of its term. The sum is 200, which fits in 8 bits.
+overflow_off_bare_zero_beside_a_sum_takes_no_width
+	right T
+	> overflow off
+	> sat {200}:bv[8] + 0 = {200}:bv[8]
+
+# Nothing gives the untyped constant a width here, so there is an error and no
+# verdict.
+overflow_off_untyped_constant_without_a_width_is_refused
+	right refused
+	> overflow off
+	> sat {5} = {5}
+
+# Under typed widths a shift is allowed only by a number written in the text.
+# A shift by a variable has no width that the rule can give, so it is refused.
+overflow_off_shift_by_a_variable_is_refused
+	right refused
+	> overflow off
+	> sat ex x:bv[4] ex y:bv[4] (x << y = {0}:bv[4])
+
+# A shift by a written number of 2 makes the width 4 + 2 = 6. Zero shifted is
+# zero, and x = 0 is a witness.
+overflow_off_shift_by_a_written_number_adds_its_count_to_the_width
+	right T
+	> overflow off
+	> sat ex x:bv[4] (x << {2} = {0}:bv[6])
+
+# In the type of rationals a bare 0 is the rational zero, the same value as the
+# braced one: a point equal to 0 is then equal to the rational 0.
+rational_bare_zero_is_the_rational_zero
+	right T
+	> sat ex x:qlt (x = 0 && x = {0}:qlt)
+
+# The same reading, the other way round: a point equal to the bare 0 is not a
+# point that differs from the rational 0.
+rational_bare_zero_is_not_a_nonzero_rational
+	right F
+	> sat ex x:qlt (x = 0 && x != {0}:qlt)
+
+# The intervals of qint form a Boolean algebra: an interval joined with its
+# complement is the whole line, which a bare 1 inside the braces means.
+qint_interval_joined_with_its_complement_is_the_top
+	right T
+	> valid {[0,1)}:qint | {[0,1)}:qint' = {1}:qint
+
+# An interval met with its complement is empty, which a bare 0 inside the
+# braces means.
+qint_interval_met_with_its_complement_is_the_bottom
+	right T
+	> sat {[0,1)}:qint & {[0,1)}:qint' = {0}:qint
+
+# The rationals form a total order: of any two, one is at most the other.
+le_is_total_on_qlt
+	right T
+	> valid all x:qlt, y:qlt ((x <= y) || (y <= x))
+
+# x > y says the same as y < x on the rationals.
+gt_is_the_converse_of_lt_on_qlt
+	right T
+	> valid all x:qlt, y:qlt ((x > y) <-> (y < x))
+
+# x >= y is the negation of x < y on the rationals: exactly one of them holds.
+ge_is_the_negation_of_lt_on_qlt
+	right T
+	> valid all x:qlt, y:qlt ((x >= y) <-> !(x < y))
+
+# x <= y is the negation of x > y on the rationals: exactly one of them holds.
+le_is_the_negation_of_gt_on_qlt
+	right T
+	> valid all x:qlt, y:qlt ((x <= y) <-> !(x > y))
+
+# The top element is not a rational number, so it cannot be a qlt constant. The
+# program refuses the constant and says that a qlt constant holds one rational.
+qlt_top_is_refused
+	right refused
+	right text rational
+	> sat {top}:qlt = {0}:qlt
+
+# The bottom element is not a rational number, so it cannot be a qlt constant.
+qlt_bot_is_refused
+	right refused
+	right text rational
+	> sat {bot}:qlt = {0}:qlt
+
+# The name bottom is the same element as bot, and it is refused in the same way.
+qlt_bottom_is_refused
+	right refused
+	right text rational
+	> sat {bottom}:qlt = {0}:qlt
+
+# With braces the 1 is the number one and not all ones, so it differs from 7 in
+# three bits.
+braces_one_of_a_bitvector_is_the_number_one
+	right T
+	> valid {1}:bv[3] != {7}:bv[3]
+
+# A bit vector is nonzero exactly when one of its bits is 1. Each bit is an
+# equation with a single-bit word, so the nonzero test becomes a disjunction of
+# equations, and both sides agree for every 2-bit value.
+bv_disequation_is_a_disjunction_of_bit_equations
+	right T
+	> valid all x:bv[2] ((x != 0) <-> (((x & {1}:bv[2]) = {1}:bv[2]) || ((x & {2}:bv[2]) = {2}:bv[2])))
+
+# Being equal to one of the single-bit words is not the same as being nonzero: the
+# value 3 is nonzero, but it is neither 1 nor 2, so the two sides differ.
+bv_disequation_is_not_a_disjunction_of_single_word_equations
+	right F
+	> valid all x:bv[2] ((x != 0) <-> (x = {1}:bv[2] || x = {2}:bv[2]))
+
+# The solutions are a rational x with x at least 0 and a bit b equal to 0, or x at
+# least 1 and b equal to 1. Every solution has x at least 0 and b at least 0, so the
+# pair with x = 0 and b = 0 is least in both coordinates at once.
+solve_min_over_different_types_has_a_least_solution
+	right text x := [{] 0 [}]:qlt
+	right text b := [{] 0 [}]:sbf
+	> solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))
+
+# The solutions are (0, 1) and (1, 0). Neither is below the other, so no solution is
+# least in both coordinates at once, and the program says there is no least solution.
+solve_min_over_different_types_with_incomparable_solutions_has_no_least
+	right text no least
+	> solve --min ((x:qlt = {0}:qlt && b:sbf = 1) || (x:qlt = {1}:qlt && b:sbf = 0))
+
+# With `overflow on` numbers wrap.
+overflow_on_wraps_when_asked_for
+	right T
+	> overflow on
+	> sat {1}:bv[2] + {3}:bv[2] = {0}:bv[2]
+
+# Exact: a sum has one bit more, a product the widths together. A written cast drops
+# bits.
+exact_sum_has_one_bit_more
+	right T
+	> overflow off
+	> sat {3}:bv[2] + {3}:bv[2] = {6}:bv[3]
+
+exact_product_has_the_widths_together
+	right T
+	> overflow off
+	> sat {3}:bv[2] * {3}:bv[2] = {9}:bv[4]
+
+exact_product_is_not_equal_to_a_narrower_side
+	right refused
+	> overflow off
+	> sat {3}:bv[2] * {3}:bv[2] = {1}:bv[3]
+
+# The Boolean operators keep the width. The complement of a sum has the width of the
+# sum.
+boolean_operators_keep_the_width
+	right T
+	> overflow off
+	> sat ({1}:bv[2] & {3}:bv[2]) = {1}:bv[2] && ({1}:bv[2] | {2}:bv[2]) = {3}:bv[2] && {1}:bv[2]' = {2}:bv[2]
+
+complement_of_a_sum_has_the_width_of_the_sum
+	right refused
+	> overflow off
+	> sat ({1}:bv[2] + {1}:bv[2])' = {1}:bv[2]
+
+# Two widths in one equation are a type error, also where the narrower side could be
+# extended by zeros.
+two_widths_meet_only_through_a_cast
+	right refused
+	> overflow off
+	> sat {1}:bv[2] = {1}:bv[3]
+
+# An untyped 0 has no bits of its own, so x + 0 has the width of x.
+untyped_zero_adds_no_bit
+	right T
+	> overflow off
+	> sat all x:bv[8] (x + 0 = x)
+
+# An argument wider than the parameter needs a written cast, in both settings of
+# overflow.
+call_with_a_wider_argument_is_refused
+	right refused
+	> f(a:bv[8]) := a'
+	> sat f({300}:bv[9]) = {0}:bv[8]
+
+# A shift is by a number written in the text.
+shift_by_a_variable_is_refused
+	right refused
+	> overflow off
+	> sat ex x:bv[8] ex y:bv[8] ex z:bv[8] (x << y = z)
+
+# A decimal read as the input of a bit vector is that number: 1 is one, not all
+# ones.
+bit_vector_input_one_is_the_number_one
+	right o1 1 7
+	input i1 1 7
+	> i1:bv[8] := in file("i1")
+	> run 2 steps G(o1[t]:bv[8] = i1[t]:bv[8])
+
+# The number one is printed as { 1 }, so that the printed value reads back as itself: a
+# bare 1 is the top of the algebra.
+number_one_is_printed_as_one
+	right text o1\[0\] := \{ 1 \}
+	> run 1 steps G(o1[t]:bv[8] = {1}:bv[8])
+
+# A float is its bits. Two NaNs of different bits are two values, so are the two
+# zeros, and the Boolean operators act on the bits.
+floats_with_other_bits_are_not_equal
+	right F
+	> sat {#x7fc00001}:f32 = {#x7fc00000}:f32
+
+two_zeros_are_two_values
+	right F
+	> sat {0.0}:f32 = {-0.0}:f32
+
+float_boolean_operators_act_on_the_bits
+	right T
+	> sat {#x0000ffff}:f32 & {#x00ffff00}:f32 = {#x0000ff00}:f32
+
+# < on floats is the total order of IEEE 754: -NaN, -inf, negative numbers, -0, +0,
+# positive numbers, +inf, +NaN.
+float_order_puts_the_negative_nan_first
+	right T
+	> sat {#xffc00000}:f32 < {-inf}:f32
+
+float_order_puts_the_positive_nan_last
+	right T
+	> sat {inf}:f32 < {nan}:f32
+
+float_order_puts_minus_zero_below_zero
+	right T
+	> sat {-0.0}:f32 < {0.0}:f32
+
+float_order_is_the_negation_of_its_converse
+	right T
+	> valid all x:float[3,3] all y:float[3,3] (x >= y <-> !(x < y))
+
+# Signed division rounds toward zero, and the remainder has the sign of the dividend.
+# With `overflow on` the quotient keeps the eight bits.
+signed_division_rounds_toward_zero
+	right T
+	> overflow on
+	> sat {-7}:int[8] / {2}:int[8] = {-3}:int[8] && {7}:int[8] / {-2}:int[8] = {-3}:int[8] && {-7}:int[8] / {-2}:int[8] = {3}:int[8]
+
+# Exact: the least number divided by -1 needs a ninth bit, so a quotient of two
+# int[8] has nine.
+signed_division_rounds_toward_zero_exact
+	right T
+	> overflow off
+	> sat {-7}:int[8] / {2}:int[8] = {-3}:int[9] && {7}:int[8] / {-2}:int[8] = {-3}:int[9] && {-7}:int[8] / {-2}:int[8] = {3}:int[9]
+
+signed_remainder_has_the_sign_of_the_dividend
+	right T
+	> sat {-7}:int[8] % {2}:int[8] = {-1}:int[8] && {7}:int[8] % {-2}:int[8] = {1}:int[8]
+
+# int, bit vectors and floats are separate types. A cast converts the value, bits and
+# frombits keep the bits.
+int_and_bit_vector_meet_only_through_a_cast
+	right refused
+	> sat {-1}:int[4] = {15}:bv[4]
+
+cast_to_a_wider_int_keeps_the_number
+	right T
+	> sat (int[16]) {-1}:int[8] = {-1}:int[16]
+
+cast_of_an_int_to_a_float_keeps_the_number
+	right T
+	> sat (f32) {3}:int[8] = {3.0}:f32
+
+cast_of_a_float_to_an_int_drops_the_fraction
+	right T
+	> sat (int[8]) {2.7}:f32 = {2}:int[8] && (int[8]) {-2.7}:f32 = {-2}:int[8]
+
+bits_of_a_float_keep_the_bits
+	right T
+	> sat bits({1.0}:f32) = {#x3f800000}:bv[32] && bits({1.0}:f16) = {#x3c00}:bv[16] && bits({1.0}:f64) = {#x3ff0000000000000}:bv[64]
+
+# float[8,24] is the 32-bit float, the hidden bit counted. f16, f32, f64 and f128 are
+# short names.
+float_names_are_the_formats
+	right T
+	> sat {1.5}:f32 = {1.5}:float[8,24] && {1.5}:f16 = {1.5}:float[5,11] && {1.5}:f64 = {1.5}:float[11,53] && {1.5}:f128 = {1.5}:float[15,113]
+
+# Rounding is to the nearest, ties to even, unless a directive says otherwise. 1/3
+# lies between 0x3eaaaaaa and 0x3eaaaaab, nearer to the upper one.
+rounding_even_is_the_default
+	right T
+	> sat {1.0}:f32 / {3.0}:f32 = {#x3eaaaaab}:f32
+
+rounding_down_takes_the_lower_neighbour
+	right T
+	> rounding down
+	> sat {1.0}:f32 / {3.0}:f32 = {#x3eaaaaaa}:f32
+
+rounding_up_of_a_negative_number_takes_the_one_nearer_to_zero
+	right T
+	> rounding up
+	> sat {-1.0}:f32 / {3.0}:f32 = {#xbeaaaaaa}:f32
+
+rounding_zero_of_a_negative_number_takes_the_one_nearer_to_zero
+	right T
+	> rounding zero
+	> sat {-1.0}:f32 / {3.0}:f32 = {#xbeaaaaaa}:f32
+
+# 0.1 + 0.2 is 0.3 in f32 (0x3e99999a), but not in f16 (0x34cc against 0x34cd) and
+# not in f128. Twice the largest f16 is infinite.
+float_core_f16_sum_of_two_decimals
+	right F
+	> sat {0.1}:f16 + {0.2}:f16 = {0.3}:f16
+
+float_core_f128_sum_of_two_decimals
+	right F
+	> sat {0.1}:f128 + {0.2}:f128 = {0.3}:f128
+
+float_core_f128_exact_sum
+	right T
+	> sat {1.5}:f128 + {2.25}:f128 = {3.75}:f128
+
+float_core_f16_overflows_to_infinity
+	right T
+	> sat {65504.0}:f16 + {65504.0}:f16 = {inf}:f16
+
+# IEEE 754, rounding to nearest: 0 - 0 is +0, and -1 * 0 is -0.
+float_zero_minus_zero_is_plus_zero
+	right T
+	> sat {0.0}:f32 - {0.0}:f32 = {0.0}:f32 && {0.0}:f32 - {0.0}:f32 != {-0.0}:f32
+
+float_minus_one_times_zero_is_minus_zero
+	right T
+	> sat {-1.0}:f32 * {0.0}:f32 = {-0.0}:f32
+
+# solve gives values to the free variables. It gives one to y and says nothing of
+# x.
+solve_gives_the_free_variable_not_the_bound_one
+	right text y := \{ 1 \}:bv\[2\]
+	right no x :=
+	> solve ex x:bv[2] (x = y:bv[2] && y = {1}:bv[2])
+
+# Any solution will do.
+solve_gives_a_solution
+	right text x := \{ 1[1-5] \}:bv\[4\]
+	> solve x:bv[4] > {10}:bv[4]
+
+# Over several variables of type qlt the least solution is the lexicographic one, in
+# the order in which they first appear.
+solve_min_of_two_rationals_is_lexicographic
+	right text x := \{ 1 \}:qlt
+	right text y := \{ 5 \}:qlt
+	> solve --min ((x:qlt = {1}:qlt && y:qlt = {5}:qlt) || (x = {2}:qlt && y = {0}:qlt))
+
+# Over variables of different types the least solution is least in every variable.
+# (0, 3) and (3, 0) have none below both, and the answer says so.
+solve_min_of_two_types_has_no_least_tuple
+	right text no least solution
+	right no UNKNOWN
+	> solve --min ((x:bv[2] = {0}:bv[2] && y:int[3] = {3}:int[3]) || (x = {3}:bv[2] && y = {0}:int[3]))
+
+# A constant of qlt is a rational. Interval sets are qint. A bare 0 is the rational,
+# and the order is dense.
+qlt_interval_constant_is_refused
+	right refused
+	> sat {(0,1)}:qlt = {(0,1)}:qlt
+
+top_of_qlt_is_refused
+	right refused
+	> sat ex x:qlt x = {top}:qlt
+
+qlt_zero_is_the_rational_zero
+	right T
+	> sat ex x:qlt (x = 0 && x < {1}:qlt)
+
+qlt_order_is_dense
+	right T
+	> sat ex x:qlt ({0}:qlt < x && x < {1/2}:qlt)
+
+# qlt is an order and no Boolean algebra, so & is refused, also in x & x.
+qlt_is_not_a_boolean_algebra
+	right refused
+	right text not a Boolean algebra
+	> sat ex x:qlt (x & x = x)
+
+# A point of qlt and an interval set of qint are never compared.
+qlt_point_is_not_a_qint_set
+	right refused
+	> sat ex x:qlt ex s:qint (x = s)
+
+# 2x = 4 over 32 bits has the solution x = 2, so the sentence holds.
+linear_equation_with_a_solution_in_32_bits
+	right T
+	> sat ex x:bv[32] (x * {2}:bv[32] = {4}:bv[32])
+
+# Twice any 32-bit word is even, and 5 is odd, so no x solves 2x = 5.
+linear_equation_without_a_solution_in_32_bits
+	right F
+	> sat ex x:bv[32] (x * {2}:bv[32] = {5}:bv[32])
+
+# x = 2 and y = 5 solve both equations, so the sentence holds; the answer must come at
+# once.
+two_linear_equations_over_32_bits_end
+	right T
+	> sat ex x:bv[32] ex y:bv[32] (x + y = {7}:bv[32] && x * {2}:bv[32] = {4}:bv[32])
+
+# Over four-bit signed numbers, 2x = -4 holds for x = -2 and x = 6, since 12 is -4
+# in that width. With y = 5 the sum x + y is 3 for x = -2, so the question is T.
+# It must end at once.
+linear_arithmetic_two_variables_with_a_solution
+	right T
+	> sat ex x:int[4] ex y:int[4] ({2}:int[4] * x = {-4}:int[4] && x + y = {3}:int[4] && y = {5}:int[4])
+
+# The same system with the sum 4 instead of 3: the sums of the two solutions with
+# y = 5 are 3 and -5, so no x gives 4: F. It must end at once.
+linear_arithmetic_two_variables_neighbour_has_no_solution
+	right F
+	> sat ex x:int[4] ex y:int[4] ({2}:int[4] * x = {-4}:int[4] && x + y = {4}:int[4] && y = {5}:int[4])
+
+# A constant is found by solving, not by trying values: 3 has an inverse modulo 2^32,
+# and the only c with c * 3 = 2999999991 is 999999997.
+constant_far_from_zero_is_found_by_solving
+	right T
+	> sat <:c>:bv[32] * {3}:bv[32] = {2999999991}:bv[32]
+
+# The same as a rule of a program: at every step the output is the constant.
+constant_far_from_zero_is_found_for_a_program
+	right T
+	> realizable always (o1[t]:bv[32] = <:c>:bv[32] && <:c>:bv[32] * {3}:bv[32] = {2999999991}:bv[32])
+
+# Under exact widths a comparison `x = 0 || x' = 0` is kept: it is not true for every x.
+# In bv[2] the value 1 is not 0, and its complement, 2, is not 0 either.
+zero_or_its_complement_zero_is_no_tautology_under_exact_widths
+	right text %1: F
+	right no %2: T
+	> set overflow off
+	> valid all x:bv[2] (x = 0 || x' = 0)
+	> n x:bv[2] = 0 || x' = 0
+
+# x' stands for all ones less x. Over one bit every x is 0 or 1. Over two bits 1 and 2
+# are neither 0 nor all ones, so the disjunction is no tautology.
+zero_or_complement_zero_over_one_bit_holds_with_widening
+	right T
+	> set bv-widening on
+	> n x:bv[1] = 0 || x' = 0
+
+zero_or_complement_zero_over_two_bits_stays_with_widening
+	right text %1: x:bv\[2\] = [01] \|\| x:bv\[2\] = [01]
+	> set bv-widening on
+	> n x:bv[2] = 0 || x' = 0

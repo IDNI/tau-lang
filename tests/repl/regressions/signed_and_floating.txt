@@ -1,0 +1,189 @@
+# Signed integers and floating point over bit vectors. The right answers are those of IEEE 754 and
+# of C++, computed outside Tau (Python's floating point and integer arithmetic).
+
+# A float is its bit pattern, and many patterns are a NaN.
+float_is_its_bit_pattern_and_many_patterns_are_nan
+	right T
+	> sat {#x7fc00001}:f32 != {nan}:f32 && isnan({#x7fc00001}:f32) && isnan({nan}:f32)
+
+# float[e,p] stays the Boolean algebra of its bits: the operators act on the bits.
+boolean_operators_of_a_float_act_on_the_bits
+	right T
+	> sat {#x00ff}:f16 & {#x0f0f}:f16 = {#x000f}:f16
+
+# The order is the total order of IEEE 754: -0.0 lies below 0.0, the C comparison has them equal.
+less_on_floats_is_the_total_order
+	right T
+	> sat {-0.0}:f32 < {0.0}
+
+c_comparison_of_the_two_zeros_is_not_less
+	right F
+	> sat flt({-0.0}:f32, {0.0})
+
+c_equality_of_the_two_zeros_holds
+	right T
+	> sat feq({-0.0}:f32, {0.0})
+
+c_equality_of_nan_with_itself_fails
+	right F
+	> sat feq({nan}:f32, {nan})
+
+greater_or_equal_is_not_less_on_every_pair_of_floats
+	right T
+	> valid all x:float[4,4] all y:float[4,4] (x >= y <-> !(x < y))
+
+# The NaNs with the sign bit lie below -inf, the others above inf.
+negative_nan_lies_below_minus_infinity
+	right T
+	> sat {#xffc00000}:f32 < {-inf}
+
+positive_nan_lies_above_infinity
+	right T
+	> sat {inf}:f32 < {#x7fc00000}
+
+# Signed division rounds toward zero, as in C++: -7 / 2 is -3 and the remainder -1.
+signed_division_rounds_toward_zero_for_a_negative_dividend
+	right T
+	> sat {-7}:int[8] / {2}:int[8] = {-3}:int[8]
+
+signed_division_rounds_toward_zero_for_a_negative_divisor
+	right T
+	> sat {7}:int[8] / {-2}:int[8] = {-3}:int[8]
+
+signed_remainder_follows_the_dividend
+	right T
+	> sat {-7}:int[8] % {2}:int[8] = {-1}:int[8]
+
+# A bare 1 at int[n] or float[e,p] would be all ones, -1 or a NaN: it is refused.
+bare_one_at_a_signed_type_is_refused
+	right refused
+	> sat ex x:int[8] x = 1
+
+bare_one_at_a_float_type_is_refused
+	right refused
+	> sat ex x:f32 x = 1
+
+# int[n] and float[e,p] are separate types, and float[8,24] is the 32-bit float.
+float_8_24_is_f32
+	right T
+	> sat {1.5}:float[8,24] = {1.5}:f32
+
+integer_and_float_meet_only_through_a_cast
+	right refused
+	> sat ex x:int[8] ex y:f32 x = y
+
+# A cast converts the value: 16777217 has 25 bits and rounds to 16777216; the fraction is dropped.
+cast_to_float_converts_the_number
+	right T
+	> sat (f32) {16777217}:int[32] = {16777216.0}
+
+cast_to_integer_drops_the_fraction
+	right T
+	> sat (int[8]) {-2.7}:f32 = {-2}:int[8]
+
+# bits and frombits reinterpret the bits instead: 1.0 is 0x3f800000.
+bits_of_one_are_those_of_ieee
+	right T
+	> sat bits({1.0}:f32) = {#x3f800000}:bv[32]
+
+frombits_reads_the_bits_back
+	right T
+	> sat frombits({#x3f800000}:bv[32]):f32 = {1.0}:f32
+
+# Under overflow off an unsigned and a signed operand meet at the width that holds both: 15 + (-1).
+mixed_sign_sum_promotes_the_unsigned_operand
+	right T
+	> overflow off
+	> sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]
+
+# Rounding is set by a directive: 2^24 + 1 lies between two floats, and each mode picks one.
+rounding_to_nearest_even_is_the_default
+	right T
+	> sat {16777216.0}:f32 + {1.0} = {16777216.0}
+
+rounding_up_takes_the_next_float
+	right T
+	> rounding up. sat {16777216.0}:f32 + {1.0} = {16777218.0}
+
+rounding_down_takes_the_float_below
+	right T
+	> rounding down. sat {16777216.0}:f32 + {1.0} = {16777216.0}
+
+rounding_toward_zero_takes_the_float_below_a_positive_number
+	right T
+	> rounding zero. sat {16777216.0}:f32 + {1.0} = {16777216.0}
+
+rounding_away_takes_the_tie_away_from_zero
+	right T
+	> rounding away. sat {16777216.0}:f32 + {1.0} = {16777218.0}
+
+# The own float core gives the exact result of IEEE 754 for every format, here f32 and f64.
+single_precision_sum_of_a_tenth_and_two_tenths_is_three_tenths
+	right T
+	> sat {0.1}:f32 + {0.2} = {0.3}
+
+double_precision_sum_of_a_tenth_and_two_tenths_is_not_three_tenths
+	right F
+	> sat {0.1}:f64 + {0.2} = {0.3}
+
+division_of_one_by_three_in_single_precision
+	right T
+	> sat {1.0}:f32 / {3.0} = {#x3eaaaaab}:f32
+
+division_by_zero_is_an_infinity_and_never_an_error
+	right T
+	> sat {1.0}:f32 / {0.0} = {inf}
+
+zero_over_zero_is_the_nan
+	right T
+	> sat {0.0}:f32 / {0.0} = {nan}
+
+# The examples of the decisions themselves. Q7: under overflow off the difference of two unsigned values
+# is a signed number one bit wider, and a cast of a signed value to bv[8] keeps its bits.
+difference_of_unsigned_values_is_signed_under_overflow_off
+	right T
+	> overflow off
+	> sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
+
+cast_of_a_negative_number_to_bits
+	right T
+	> overflow off
+	> sat (bv[8]) {-1}:int[4] = {255}:bv[8]
+
+# Q3: the remainder takes the sign of the dividend: 7 = (-2) * (-3) + 1.
+signed_remainder_of_a_positive_dividend_by_a_negative_divisor
+	right T
+	> sat {7}:int[4] % {-3}:int[4] = {1}:int[4]
+
+# Q1: a float is its bit pattern, but an operation whose result is no number gives the one NaN.
+two_nans_give_one_nan
+	right F
+	> sat ex x:f32 ex y:f32 (isnan(x) && isnan(y) && x != y && x + {1.0} != y + {1.0})
+
+two_different_nans_exist
+	right T
+	> sat ex x:f32 ex y:f32 (isnan(x) && isnan(y) && x != y)
+
+# Q2: the order is total.
+float_order_is_total
+	right T
+	> valid all x:f32 all y:f32 (x <= y || y <= x)
+
+# Q8: rounding down takes the float below 1/3, not the nearest one.
+rounding_down_does_not_reach_the_nearest_float_of_a_third
+	right F
+	> rounding down. sat {1.0}:f32 / {3.0} = {#x3eaaaaab}:f32
+
+# Q9: every supported format has the same operations.
+half_precision_sum_with_unknowns
+	right T
+	> sat ex x:f16 ex y:f16 x + y = {1.0}:f16
+
+# Q7 and Q6: a signed and an unsigned value meet through a cast, or through overflow off.
+signed_and_unsigned_value_are_not_compared_without_a_cast
+	right refused
+	> sat {-1}:int[4] < {15}:bv[4]
+
+mixed_sum_is_refused_under_overflow_on
+	right refused
+	> sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]

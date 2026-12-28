@@ -1,0 +1,144 @@
+# Values of type tau all of whose statements speak of one step: step 0, or the step t
+# below an always. Such a value has a program exactly when every input of a step has
+# an output of that step that meets all of them; no other step has a say.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Whatever c is, one first input differs from it and forces two different answers on o1.
+step_one_output_for_start_and_copy
+	right F
+	> sat { o1[0]:bv[1] = <:c>:bv[1] && (always o1[t]:bv[1] = i1[t]:bv[1]) }:tau != 0
+
+# Both outputs may use the current input, so copying it to both satisfies the three
+# clauses for every a.
+step_two_outputs_share_current_input
+	right T
+	> valid { o1[0]:bv[2] = i1[0]:bv[2] && (always o2[t]:bv[2] = i1[t]:bv[2]) && (always (o2[t]:bv[2] != <:a>:bv[2] -> o1[t]:bv[2] = o2[t]:bv[2])) }:tau != 0
+
+# Taking the input equal to a forces a strict gap, and any such gap still contains
+# points after c is removed.
+step_closed_input_bound_needs_an_open_gap
+	right T
+	> valid ({ o1[0]:qlt != <:c>:qlt && (always (i1[t]:qlt <= <:a>:qlt -> o1[t]:qlt > i1[t]:qlt)) && (always o1[t]:qlt < <:b>:qlt) }:tau != 0) <-> ({ <:a>:qlt < <:b>:qlt }:tau != 0)
+
+# The input may equal a, so copying a when it arrives is compatible with avoiding b
+# exactly when a differs from b.
+step_string_input_can_hit_the_named_value
+	right T
+	> valid ({ (always (i1[t]:str = <:a>:str -> o1[t]:str = i1[t]:str)) && (always o1[t]:str != <:b>:str) }:tau != 0) <-> ({ <:a>:str != <:b>:str }:tau != 0)
+
+# Three values cannot exhaust the atomless algebra of simple Boolean functions.
+step_sbf_input_can_avoid_three_values
+	right F
+	> sat { always (i1[t]:sbf = 0 || i1[t]:sbf = 1 || i1[t]:sbf = <:c>:sbf) }:tau != 0
+
+# Each nonempty intersection can be split using a fresh stream, and the empty
+# intersection imposes no demand.
+step_tau_output_can_split_an_input
+	right T
+	> valid { always ((i1[t]:tau & <:a>:tau) != 0 -> (o1[t]:tau != 0 && o1[t]:tau < (i1[t]:tau & <:a>:tau))) }:tau != 0
+
+# The input named this can differ from c even though u can copy it.
+step_this_is_an_input_in_a_value
+	right F
+	> sat { u[0]:tau = <:c>:tau && (always u[t]:tau = this[t]:tau) }:tau != 0
+
+# The witness x can be the current input on each visit, and the output can copy it.
+step_local_existential_follows_input
+	right T
+	> valid { always (ex x:bv[1] (x = i1[t]:bv[1] && o1[t]:bv[1] = (x & <:a>:bv[1]))) }:tau != 0
+
+# The outer binder cannot bind z inside the value, which must be closed.
+step_outer_binder_does_not_close_a_value
+	right refused
+	> sat ex z:sbf { always o1[t]:sbf = (z:sbf & <:a>:sbf) }:tau != 0
+
+# A single program can fail one requirement on one unmentioned input and the other on
+# another.
+step_two_complements_need_different_inputs
+	right T
+	> valid ({ o1[0]:bv[1] = <:a>:bv[1] }:tau' & { o1[0]:bv[1] != <:a>:bv[1] }:tau') != 0
+
+# Neither side can force the visible input, even though their trace disjunction is
+# exhaustive.
+step_union_of_two_impossible_input_tests
+	right F
+	> sat ({ i1[0]:bv[1] = <:a>:bv[1] }:tau | { i1[0]:bv[1] != <:a>:bv[1] }:tau) != 0
+
+# The copier can violate the constant-output requirement on the input different from a.
+step_copier_outside_constant_programs
+	right T
+	> valid ({ o1[0]:bv[1] = i1[0]:bv[1] }:tau & { o1[0]:bv[1] = <:a>:bv[1] }:tau') != 0
+
+# Nonempty need not mean full since the program writing the opposite bit is outside this
+# value.
+step_nonempty_is_not_every_program
+	right F
+	> sat { always o1[t]:bv[1] = <:a>:bv[1] }:tau = 1
+
+# The past input can be chosen to be c before any live input arrives.
+step_past_input_can_equal_a_parameter
+	right T
+	> valid { i1[-1]:bv[1] = <:c>:bv[1] }:tau != 0
+
+# A past choice cannot predict both possible first inputs.
+step_past_input_cannot_copy_the_first_input
+	right F
+	> sat { i1[-1]:bv[1] = <:a>:bv[1] && i1[-1]:bv[1] = i1[0]:bv[1] }:tau != 0
+
+# Choose the opposite bit for the past and alternate from the prescribed start.
+step_previous_output_is_a_different_sample
+	right T
+	> valid { o1[0]:bv[1] = <:a>:bv[1] && (always o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau != 0
+
+# No strictly increasing sequence over four values can continue forever.
+step_a_good_start_can_run_out_of_moves
+	right F
+	> sat { o1[0]:bv[2] = <:a>:bv[2] && (always ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])) }:tau != 0
+
+# The environment can switch between a and its opposite while the start output stays
+# fixed.
+step_fixed_read_and_current_read_in_one_test
+	right F
+	> sat { always ((i1[t]:bv[1] = <:a>:bv[1]) <-> (o1[0]:bv[1] = <:a>:bv[1])) }:tau != 0
+
+# Every finite trace has a last step where the strong forward read fails.
+step_strong_read_at_the_finite_end
+	flags --ltl-semantics finite
+	right F
+	> sat { always o1[t+1]:bv[1] = <:a>:bv[1] }:tau != 0
+
+# The start fixes o1 only once, so it may differ from a at step 1.
+step_eventually_can_wait
+	right T
+	> valid { o1[0]:bv[1] = <:a>:bv[1] && (sometimes o1[t]:bv[1] != <:a>:bv[1]) }:tau != 0
+
+# Waiting changes nothing about the initial sample, which the invariant forces to a.
+step_eventually_on_a_fixed_sample_cannot_wait
+	right F
+	> sat { (sometimes o1[0]:bv[1] != <:a>:bv[1]) && (always o1[t]:bv[1] = <:a>:bv[1]) }:tau != 0
+
+# The second definition requires the opposite of the start, regardless of the previous
+# answer.
+step_redefinition_after_a_winning_question
+	right text %[0-9]+: T.*%[0-9]+: F
+	> p(x:bv[1]) := x = <:a>:bv[1]
+	> sat { o1[0]:bv[1] = <:a>:bv[1] && (always p(o1[t]:bv[1])) }:tau != 0
+	> p(x:bv[1]) := x != <:a>:bv[1]
+	> sat { o1[0]:bv[1] = <:a>:bv[1] && (always p(o1[t]:bv[1])) }:tau != 0
+
+# A bit has no proper nonzero part, while the second line can take a = 1 and write a
+# proper nonzero part.
+step_unrelated_question_does_not_fix_the_type
+	right text %[0-9]+: F.*%[0-9]+: T
+	> sat { always (o1[t]:bv[1] != 0 && o1[t]:bv[1] < <:a>:bv[1]) }:tau != 0
+	> sat { always (o1[t]:sbf != 0 && o1[t]:sbf < <:a>:sbf) }:tau != 0
+
+# The start at 3 works exactly in the two runs where the sum of 3 and 1 wraps to 0.
+step_widening_does_not_reuse_the_modular_condition
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T
+	> set bv-widening off
+	> sat { o1[0]:bv[2] = <:a>:bv[2] && (always o1[t]:bv[2] + {1}:bv[2] = 0) }:tau != 0
+	> set bv-widening on
+	> sat { o1[0]:bv[2] = <:a>:bv[2] && (always o1[t]:bv[2] + {1}:bv[2] = 0) }:tau != 0
+	> set bv-widening off
+	> sat { o1[0]:bv[2] = <:a>:bv[2] && (always o1[t]:bv[2] + {1}:bv[2] = 0) }:tau != 0

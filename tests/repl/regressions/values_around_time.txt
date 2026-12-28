@@ -1,0 +1,682 @@
+# Values around time. A quantifier over a value of an infinite type may enclose a temporal
+# operator only where every Boolean combination of what is accepted is accepted again, so that
+# :tau stays a Boolean algebra. The recurring shapes
+# `always (all x sometimes P)` and `sometimes (ex x always P)`, with P free of time, and what the
+# exchanges of quantifiers with always, sometimes, && and || leave of a quantifier, are such a
+# family; with the other kind of shape nothing decides the combinations. Each question below asks,
+# of one formula f: sat f, sat !f, then whether { f }:tau and its complement are 0, and
+# whether { !f }:tau and its complement are 0. The answers stand in the
+# order of the questions.
+
+# Formula 13: one recurring part.
+closed_family_formula_13
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau' = 0
+
+# Formula 16: one recurring part.
+closed_family_formula_16
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf != x)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf != x)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf != x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf != x))) }:tau' = 0
+
+# Formula 17: one recurring part.
+closed_family_formula_17
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x || o1[t]:sbf != x))) }:tau' = 0
+
+# Formula 18: one recurring part.
+closed_family_formula_18
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf != x))) }:tau' = 0
+
+# Formula 19: one recurring part.
+closed_family_formula_19
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x && x != 0)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x && x != 0)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x && x != 0))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x && x != 0))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x && x != 0))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x && x != 0))) }:tau' = 0
+
+# Formula 20: one recurring part.
+closed_family_formula_20
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x -> o1[t]:sbf = x))) }:tau' = 0
+
+# Formula 21: one recurring part.
+closed_family_formula_21
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf <= x)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf <= x)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf <= x))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf <= x))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf <= x))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf <= x))) }:tau' = 0
+
+# Formula 22: one recurring part.
+closed_family_formula_22
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (x <= o1[t]:sbf)))
+	> sat !(always (all x:sbf sometimes (x <= o1[t]:sbf)))
+	> sat { (always (all x:sbf sometimes (x <= o1[t]:sbf))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (x <= o1[t]:sbf))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (x <= o1[t]:sbf))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (x <= o1[t]:sbf))) }:tau' = 0
+
+# Formula 23: one recurring part.
+closed_family_formula_23
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (all x:sbf sometimes (x < o1[t]:sbf)))
+	> sat !(always (all x:sbf sometimes (x < o1[t]:sbf)))
+	> sat { (always (all x:sbf sometimes (x < o1[t]:sbf))) }:tau = 0
+	> sat { (always (all x:sbf sometimes (x < o1[t]:sbf))) }:tau' = 0
+	> sat { !(always (all x:sbf sometimes (x < o1[t]:sbf))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (x < o1[t]:sbf))) }:tau' = 0
+
+# Formula 26: one recurring part.
+closed_family_formula_26
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y)))
+	> sat !(always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y)))
+	> sat { (always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y))) }:tau = 0
+	> sat { (always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y))) }:tau' = 0
+	> sat { !(always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y))) }:tau = 0
+	> sat { !(always (all x:sbf all y:sbf sometimes (o1[t]:sbf = x && o1[t]:sbf = y))) }:tau' = 0
+
+# Formula 32: plain.
+closed_family_formula_32
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:bv[2] sometimes (o1[t]:bv[2] = x)))
+	> sat !(always (all x:bv[2] sometimes (o1[t]:bv[2] = x)))
+	> sat { (always (all x:bv[2] sometimes (o1[t]:bv[2] = x))) }:tau = 0
+	> sat { (always (all x:bv[2] sometimes (o1[t]:bv[2] = x))) }:tau' = 0
+	> sat { !(always (all x:bv[2] sometimes (o1[t]:bv[2] = x))) }:tau = 0
+	> sat { !(always (all x:bv[2] sometimes (o1[t]:bv[2] = x))) }:tau' = 0
+
+# Formula 33: one recurring part.
+closed_family_formula_33
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0)))
+	> sat !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0)))
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0))) }:tau = 0
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0))) }:tau' = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0))) }:tau = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always (o1[t]:sbf = 0))) }:tau' = 0
+
+# Formula 35: one recurring part.
+closed_family_formula_35
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0)))
+	> sat !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0)))
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0))) }:tau = 0
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0))) }:tau' = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0))) }:tau = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (sometimes always (o1[t]:sbf != 0))) }:tau' = 0
+
+# Formula 40: one recurring part.
+closed_family_formula_40
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat ((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y))))
+	> sat !((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y))))
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y)))) }:tau = 0
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y)))) }:tau' = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y)))) }:tau = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) || (sometimes (ex y:sbf always (o1[t]:sbf != y)))) }:tau' = 0
+
+# Formula 48: one recurring part.
+closed_family_formula_48
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)))
+	> sat !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)))
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) }:tau = 0
+	> sat { ((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) }:tau' = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) }:tau = 0
+	> sat { !((always (all x:sbf sometimes (o1[t]:sbf = x))) && (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) }:tau' = 0
+
+# The seven tests a1 to a7 below are `o1 = x`, `o1 != x`, `o1 = x || o2 = 0`, `o1 = x && o2 = 0`,
+# `o1 = x <-> o2 = x`, `o1 = x -> o2 = 0`, `i1 = x -> o1 = x`, put under each of twelve shapes: a
+# value x of an infinite type under `ex` or `all`, around `always` or `sometimes`, alone or
+# under an outer `always` or `sometimes`. Where the quantifier moves inside (`ex` through
+# `sometimes`, `all` through `always`, and the same under the outer operator) or stands as
+# `always (all x sometimes P)` or `sometimes (ex x always P)`, the formula, its negation and
+# every combination of such formulas have an answer, so they are answered; they are the
+# questions below: sat f, sat !f, whether { f }:tau is 0 and whether { !f }:tau is 0.
+
+# Shape 08: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_08
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (o1[t]:sbf = x))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf = x))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf = x)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf = x)) }:tau = 0
+
+# Shape 09: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_09
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (o1[t]:sbf != x))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf != x))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf != x)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf != x)) }:tau = 0
+
+# Shape 10: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_10
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 11: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_11
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 12: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_12
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)) }:tau = 0
+
+# Shape 13: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_13
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))
+	> sat !(ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))
+	> sat { (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 14: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_14
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))
+	> sat !(ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))
+	> sat { (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)) }:tau = 0
+	> sat { !(ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)) }:tau = 0
+
+# Shape 15: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_15
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf = x))
+	> sat !(all x:sbf always (o1[t]:sbf = x))
+	> sat { (all x:sbf always (o1[t]:sbf = x)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf = x)) }:tau = 0
+
+# Shape 16: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_16
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf != x))
+	> sat !(all x:sbf always (o1[t]:sbf != x))
+	> sat { (all x:sbf always (o1[t]:sbf != x)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf != x)) }:tau = 0
+
+# Shape 17: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_17
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))
+	> sat !(all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))
+	> sat { (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 18: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_18
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))
+	> sat !(all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))
+	> sat { (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 19: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_19
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))
+	> sat !(all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))
+	> sat { (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)) }:tau = 0
+
+# Shape 20: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_20
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))
+	> sat !(all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))
+	> sat { (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)) }:tau = 0
+	> sat { !(all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)) }:tau = 0
+
+# Shape 21: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_21
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))
+	> sat !(all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))
+	> sat { (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)) }:tau = 0
+	> sat { !(all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)) }:tau = 0
+
+# Shape 36: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_36
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf = x)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf = x)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf = x))) }:tau = 0
+
+# Shape 37: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_37
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf != x)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf != x)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+
+# Shape 38: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_38
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 39: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_39
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 40: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_40
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+
+# Shape 41: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_41
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat !(always (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat { (always (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 42: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_42
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (always (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(always (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (always (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+
+# Shape 43: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_43
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf = x)))
+	> sat !(always (all x:sbf always (o1[t]:sbf = x)))
+	> sat { (always (all x:sbf always (o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf = x))) }:tau = 0
+
+# Shape 44: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_44
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf != x)))
+	> sat !(always (all x:sbf always (o1[t]:sbf != x)))
+	> sat { (always (all x:sbf always (o1[t]:sbf != x))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf != x))) }:tau = 0
+
+# Shape 45: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_45
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat !(always (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat { (always (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 46: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_46
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat !(always (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat { (always (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 47: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_47
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat !(always (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat { (always (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+
+# Shape 48: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_48
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat !(always (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat { (always (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 49: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_49
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(always (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (always (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(always (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+
+# Shape 52: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_52
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 55: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_55
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (always (all x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat !(always (all x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat { (always (all x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(always (all x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 57: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_57
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (ex x:sbf always (o1[t]:sbf = x)))
+	> sat !(sometimes (ex x:sbf always (o1[t]:sbf = x)))
+	> sat { (sometimes (ex x:sbf always (o1[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf always (o1[t]:sbf = x))) }:tau = 0
+
+# Shape 60: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_60
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (ex x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat !(sometimes (ex x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat { (sometimes (ex x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 64: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_64
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf = x)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x))) }:tau = 0
+
+# Shape 65: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_65
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf != x)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf != x)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf != x))) }:tau = 0
+
+# Shape 66: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_66
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 67: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_67
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 68: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_68
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+
+# Shape 69: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_69
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat { (sometimes (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 70: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_70
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	> sat (sometimes (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(sometimes (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (sometimes (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (ex x:sbf sometimes (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+
+# Shape 71: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_71
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf = x)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf = x)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf = x))) }:tau = 0
+
+# Shape 72: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_72
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf != x)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf != x)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf != x))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf != x))) }:tau = 0
+
+# Shape 73: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_73
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf = x || o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 74: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_74
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf = x && o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 75: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_75
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf = x <-> o2[t]:sbf = x))) }:tau = 0
+
+# Shape 76: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_76
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat !(sometimes (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0)))
+	> sat { (sometimes (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (o1[t]:sbf = x -> o2[t]:sbf = 0))) }:tau = 0
+
+# Shape 77: the quantifier moves inside, or the part is a recurring one.
+closed_family_shape_77
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	> sat (sometimes (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat !(sometimes (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x)))
+	> sat { (sometimes (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+	> sat { !(sometimes (all x:sbf always (i1[t]:sbf = x -> o1[t]:sbf = x))) }:tau = 0
+
+# The negation of the sentence before, on an input: every value is hit once, at some step. No program makes
+# an input hit anything, so it is F, and it is answered as the sentence before is.
+every_value_hit_once_by_an_input
+	right F
+	> realizable all x:sbf F (i1[t]:sbf = x)
+
+# An input misses some value or takes every one, on each trace.
+input_misses_a_value_or_takes_every_one
+	right T
+	> valid (ex x:sbf G(i1[t]:sbf != x)) || (all x:sbf F(i1[t]:sbf = x))
+
+# No trace does both.
+input_cannot_miss_a_value_and_take_every_one
+	right F
+	> realizable (ex x:sbf G(i1[t]:sbf != x)) && (all x:sbf F(i1[t]:sbf = x))
+
+# A listing input breaks the first and a constant input the second, whatever the
+# program is. So both sets of programs are empty, and so is their union.
+union_of_two_empty_sets_of_programs_is_empty
+	right F
+	> realizable (ex x:sbf G(i1[t]:sbf != x)) ||| (all x:sbf F(i1[t]:sbf = x))
+
+# The same two inputs: no program guarantees either side, so each complement holds
+# every program.
+complements_of_two_empty_sets_hold_every_program
+	right T
+	> valid -(ex x:sbf G(i1[t]:sbf != x)) &&& -(all x:sbf F(i1[t]:sbf = x))
+
+# A listing input defeats every program, so the value is 0.
+value_that_asks_the_input_to_miss_something_is_0
+	right T
+	> sat { (ex x:sbf G(i1[t]:sbf != x)) }:tau = 0
+
+# A constant input defeats every program, so the value is 0.
+value_that_asks_the_input_to_take_everything_is_0
+	right T
+	> sat { (all x:sbf F(i1[t]:sbf = x)) }:tau = 0
+
+# Both values are 0.
+two_values_that_no_program_meets_are_equal
+	right T
+	> sat { (ex x:sbf G(i1[t]:sbf != x)) }:tau = { (all x:sbf F(i1[t]:sbf = x)) }:tau
+
+# Inside one pair of braces the two parts cover every trace, so every program is in
+# the set.
+either_of_the_two_inside_one_pair_of_braces_is_1
+	right T
+	> sat { (ex x:sbf G(i1[t]:sbf != x)) || (all x:sbf F(i1[t]:sbf = x)) }:tau = 1
+
+# Each value is 0 by itself, for another input. Their join is 0, though the
+# disjunction inside one pair of braces is 1.
+join_of_the_two_values_is_0
+	right T
+	> sat ({ (ex x:sbf G(i1[t]:sbf != x)) }:tau | { (all x:sbf F(i1[t]:sbf = x)) }:tau) = 0
+
+# An input that misses nothing takes the value 0 too.
+input_misses_a_value_or_is_0_at_some_step
+	right T
+	> valid (ex x:sbf G(i1[t]:sbf != x)) || (F(i1[t]:sbf = 0))
+
+# An input that never changes misses the complement of its value.
+constant_input_misses_a_value
+	right T
+	> valid (G([t > 0] -> i1[t]:sbf = i1[t-1]:sbf)) -> (ex x:sbf G(i1[t]:sbf != x))
+
+# Copying the input meets the second part, whatever the input does.
+copy_wins_beside_a_missed_value
+	right T
+	> realizable (ex x:sbf G(i1[t]:sbf != x)) || (G(o1[t]:sbf = i1[t]:sbf))
+
+# Copying the input meets the second part, whatever the input does.
+copy_wins_beside_an_input_that_takes_everything
+	right T
+	> realizable (all x:sbf F(i1[t]:sbf = x)) || (G(o1[t]:sbf = i1[t]:sbf))
+
+# Copy the input. An input that misses nothing makes the output 1 once. A constant 0
+# shows that the program does not guarantee it.
+program_wins_by_either_part_without_guaranteeing_the_output
+	right T
+	> realizable ((ex x:sbf G(i1[t]:sbf != x)) || (F(o1[t]:sbf = 1))) &&& -(F(o1[t]:sbf = 1))
+
+# A copier writes 1 when the input is 1.
+copier_is_not_constantly_0
+	right T
+	> realizable (G(o1[t]:sbf = i1[t]:sbf)) &&& -(G(o1[t]:sbf = 0))
+
+# The values of a shrinking input are comparable with each other, and sbf has two
+# that are not.
+input_that_only_shrinks_misses_a_value
+	right T
+	> valid (G([t > 0] -> i1[t]:sbf <= i1[t-1]:sbf)) -> (ex x:sbf G(i1[t]:sbf != x))
+
+# Write the complement of the first input at every step. An input that misses
+# nothing takes that value later.
+output_that_waits_for_the_input_wins
+	right T
+	> realizable (ex x:sbf G(i1[t]:sbf != x)) || (F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))
+
+# An output that stays 0 never takes the value 1.
+output_can_miss_a_value
+	right T
+	> realizable (ex x:sbf G(o1[t]:sbf != x))
+
+# No trace does both.
+output_cannot_take_every_value_and_miss_one
+	right F
+	> realizable (all x:sbf F(o1[t]:sbf = x)) &&& (ex x:sbf G(o1[t]:sbf != x))
+
+# Copy an input that no rule names: when it stays constant a value is missed, and
+# when it lists the values none is.
+program_guarantees_neither_of_the_two
+	right T
+	> realizable -(all x:sbf F(o1[t]:sbf = x)) &&& -(ex x:sbf G(o1[t]:sbf != x))
+
+# An input that stays 0 keeps the copy at 0.
+copier_does_not_take_every_value
+	right F
+	> realizable (G(o1[t]:sbf = i1[t]:sbf)) &&& (all x:sbf F(o1[t]:sbf = x))
+
+# With i2 = 0 at two steps and i1 = 0 and then 1, no x equals i1 at both.
+input_cannot_be_kept_at_one_value_by_another_input
+	right F
+	> realizable (ex x:sbf G((i2[t]:sbf = 0 -> i1[t]:sbf = x) && (i2[t]:sbf != 0 -> i1[t]:sbf != x)))
+
+# x = 0 does it.
+value_0_marks_the_steps_where_another_input_is_0
+	right T
+	> valid (G(i2[t]:sbf = 0 <-> i1[t]:sbf = 0)) -> (ex x:sbf G((i2[t]:sbf = 0 -> i1[t]:sbf = x) && (i2[t]:sbf != 0 -> i1[t]:sbf != x)))
+
+# Let i1 and i2 list all values together: x = 0 marks the step, and i1 misses
+# nothing.
+marked_value_does_not_make_the_input_miss_one
+	right F
+	> valid (ex x:sbf G((i2[t]:sbf = 0 -> i1[t]:sbf = x) && (i2[t]:sbf != 0 -> i1[t]:sbf != x))) -> (ex x:sbf G(i1[t]:sbf != x))
+
+# The same trace: i1 = i2 lists all values and x = 0 marks the step.
+input_that_takes_everything_can_have_a_marked_value
+	right F
+	> valid (all x:sbf F(i1[t]:sbf = x)) -> !(ex x:sbf G((i2[t]:sbf = 0 -> i1[t]:sbf = x) && (i2[t]:sbf != 0 -> i1[t]:sbf != x)))
+
+# Write the complement of the first input at every step. A constant input shows that
+# the match is not guaranteed.
+waiting_for_the_input_wins_without_a_guarantee
+	right T
+	> realizable ((ex x:sbf G(i1[t]:sbf != x)) || (F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))) &&& -(F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))

@@ -1,0 +1,118 @@
+# Single rules of the language, each with the questions that hold it.
+
+# The notation {{ ... }} is a syntax error: :tau is one algebra, and { ... } writes its values.
+double_braces_are_a_syntax_error
+	right refused
+	> n {{ always o1[t]:sbf = 0 }}
+
+# A free variable is refused in sat, unsat and valid: whether some value or every value is meant has
+# to be written, with a quantifier or as a constant <:x>.
+free_variable_is_refused_by_sat
+	right refused
+	> sat x = 0
+
+free_variable_is_refused_by_unsat
+	right refused
+	> unsat x = 0
+
+free_variable_is_refused_by_valid
+	right refused
+	> valid x = 0
+
+# The zero test: { A }:tau = 0 means that A is unrealizable, as a value is the set of the programs
+# that realize it. The statement that o1 is 0 and 1 at every step has no program, and o1 = 0 at every
+# step has one.
+zero_test_of_an_unrealizable_specification_holds
+	right T
+	> sat { (always o1[t]:sbf = 0) && (always o1[t]:sbf = 1) }:tau = 0
+
+zero_test_of_a_realizable_specification_fails
+	right F
+	> sat { always o1[t]:sbf = 0 }:tau = 0
+
+# Values of type tau are one Boolean algebra: `|` between two values is the union of their
+# programs, which is what `|||` writes for specifications.
+union_of_two_values_is_the_value_of_the_semantic_union
+	right T
+	> valid ({ always o1[t]:sbf = 0 }:tau | { always o1[t]:sbf = 1 }:tau) = { (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1) }:tau
+
+# The union of two values is the value of the `|||`, and `||` is not `|||`: with two statements about
+# inputs, a program that may let its choice of side depend on the input satisfies the `||` of them,
+# and no program satisfies either of them alone. So `||` is T and `|||` is F; and as values the
+# union of the two is 0, while the value of the `||` is not.
+or_of_two_specifications_is_realizable
+	right T
+	> sat (always i1[0]:bv[1] = 0) || (always i1[0]:bv[1] = 1)
+
+semantic_or_of_the_same_two_is_not_realizable
+	right F
+	> sat (always i1[0]:bv[1] = 0) ||| (always i1[0]:bv[1] = 1)
+
+union_of_two_unrealizable_values_is_0
+	right T
+	> sat { always i1[0]:bv[1] = 0 }:tau | { always i1[0]:bv[1] = 1 }:tau = 0
+
+value_of_an_or_of_the_same_two_is_not_0
+	right F
+	> sat { (always i1[0]:bv[1] = 0) || (always i1[0]:bv[1] = 1) }:tau = 0
+
+meet_of_two_contradicting_values_is_zero
+	right T
+	> sat { always o1[t]:sbf = 0 }:tau & { always o1[t]:sbf != 0 }:tau = 0
+
+# A semantic operator is allowed only at the top of a specification, never under another operator;
+# `&&&` at the top is allowed. Syntactic operators bind more strongly than semantic ones: a &&& b && c
+# is a &&& (b && c), so that the `|||` below keeps the whole of what follows it.
+semantic_and_at_the_top_is_allowed
+	right T
+	> sat (always o1[t]:sbf = 0) &&& (always o2[t]:sbf = 0)
+
+semantic_or_binds_less_than_and
+	right T
+	> sat (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1) && (always o1[t]:sbf = 0)
+
+semantic_and_under_a_negation_is_refused
+	right refused
+	> sat !((always o1[t]:sbf = 0) &&& (always o1[t]:sbf = 1))
+
+semantic_and_under_always_is_refused
+	right refused
+	> sat always (o1[t]:sbf = 0 &&& o2[t]:sbf = 0)
+
+# A definition inside a command such as sat is local and is forgotten after the command.
+definition_under_a_command_is_forgotten_after_it
+	right text %1: T
+	right no %[0-9]+: [TF].*%[0-9]+: [TF]
+	> sat p(x:sbf) := x = 0. p(0)
+	> sat p(0)
+
+# The head of a definition holds only variables: whether p(0) and p(k) say different things of one
+# value may show only later.
+definition_with_a_constant_head_is_refused
+	right refused
+	> p(0) := F
+
+# A read far back is a read as any other: only the limits that the user sets end a question.
+read_17000_steps_back_is_not_refused
+	right T
+	> sat always ([t >= 17000] -> o1[t-17000]:sbf = 0)
+
+# A definition with a repeated parameter, h(x,x) := T beside h(x,y) := F: the same means the same
+# value, not the same text. 0 and 0 | 0 are written differently and are one value.
+repeated_parameter_means_the_same_value_not_the_same_text
+	right T
+	> sat h(x, x) := T. h(x, y) := F. h(0, 0 | 0)
+
+repeated_parameter_of_two_values_is_the_other_clause
+	right F
+	> sat h(x, x) := T. h(x, y) := F. h(0, 1)
+
+# sat of a specification means realizable: an input cannot be made to be 0 at every step by a
+# program, and an output can be made to be 0 at some step.
+sat_of_a_specification_about_an_input_is_realizability
+	right F
+	> sat always i1[t]:sbf = 0
+
+sat_of_a_specification_about_an_output_is_realizability
+	right T
+	> sat sometimes o1[t]:sbf = 0

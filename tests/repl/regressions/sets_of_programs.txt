@@ -1,0 +1,1051 @@
+# Sets of programs: values of type tau, their operations and comparisons, and the
+# operators |||, &&& and - between specifications.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Questions on history references, typed constants and variables in the
+# printed output, shifts of bitvectors, normalization, and the rationals with
+# bounds on one side or on both. ../check_regressions.cmake says how a question
+# is written and asked.
+# A stored formula used inside a :tau constant means the set of programs it
+# stands for. o1[0] = 1 holds for some program, so that set is not empty, and
+# the comparison with 0 is false.
+history_reference_inside_a_tau_constant_is_substituted
+	right F
+	> n o1[0]:sbf = 1
+	> sat { %1 }:tau = 0
+
+# The same set is not 0, so it is not 0 and the comparison holds.
+history_reference_inside_a_tau_constant_is_not_zero
+	right T
+	> n o1[0]:sbf = 1
+	> sat ({ %1 }:tau) != 0
+
+# The stored formula and the formula written out denote the same set of
+# programs, so the two constants are equal.
+history_reference_in_a_tau_constant_equals_the_formula_written_out
+	right T
+	> n o1[0]:sbf = 1
+	> sat { %1 }:tau = { o1[0]:sbf = 1 }:tau
+
+# Questions on the complement, the meet and the join of specifications (the
+# semantic operators -, &&& and |||): that they are correct, how tightly each
+# binds, and what is refused when they stand under a syntactic operator. Also on
+# the command that asks realizability, on finite traces, on the printing of a
+# run, on Boolean functions with +, and on the braces of a set. ../check_regressions.cmake
+# says how a question is written and asked.
+# The complement of a specification is the set of programs that break it on some
+# input sequence. The copy is the specification that every output equals the
+# input at every step. The program that outputs 0 at every step breaks the copy
+# when the input is 1 at step 0, so the complement of the copy is not empty.
+minus_of_the_copy_is_realizable
+	right T
+	> realizable -(G(o1[t]:sbf = i1[t]:sbf))
+
+# The same complement with the streams left untyped. Without a type a stream has
+# the type tau, the default. The program that outputs the empty set at every step
+# breaks the equation when the input is the full set at step 0, so again the
+# complement is not empty.
+minus_of_the_copy_untyped_is_realizable
+	right T
+	> realizable -(G(o1[t] = i1[t]))
+
+# No program realizes the copy and breaks it on some input, so the meet of the
+# copy and its complement holds no program. An empty set of programs is
+# unrealizable.
+a_set_meets_its_complement_in_nothing
+	right T
+	> unrealizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(o1[t]:sbf = i1[t]:sbf))
+
+# Every program either realizes the copy or breaks it on some input, so the join
+# of the copy and its complement holds every program. That is valid.
+a_set_joined_with_its_complement_is_valid
+	right T
+	> valid G(o1[t]:sbf = i1[t]:sbf) ||| -(G(o1[t]:sbf = i1[t]:sbf))
+
+# The complement of the complement holds the same programs as the set itself. The
+# two sides compile to different hidden streams, and equality holds up to the
+# hidden streams, so the answer is T.
+double_complement_is_the_set_mod_hidden_streams
+	right T
+	> sat { -(-(G(o1[t]:sbf = i1[t]:sbf))) }:tau = { G(o1[t]:sbf = i1[t]:sbf) }:tau
+
+# De Morgan for sets: the complement of a meet is the join of the complements. The
+# copy A and B = "at every step o1 is 1 or i1 is 0" are both met by the copy, so
+# the meet is not empty and the law is not a trivial 0 = 0. Both sides hold the
+# programs outside A or outside B, so they are equal.
+de_morgan_for_the_complement_of_a_meet
+	right T
+	> sat { -(G(o1[t]:sbf = i1[t]:sbf) &&& G(o1[t]:sbf = 1 || i1[t]:sbf = 0)) }:tau = ({ -(G(o1[t]:sbf = i1[t]:sbf)) }:tau | { -(G(o1[t]:sbf = 1 || i1[t]:sbf = 0)) }:tau)
+
+# The program that outputs 1 at every step realizes the first side, so the union
+# of the two sides is not empty.
+a_union_of_two_constant_outputs_is_realizable
+	right T
+	> realizable G(o1[t]:sbf = 1) ||| G(o1[t]:sbf = 0)
+
+# No program outputs 1 at every step and 0 at every step together, so the meet is
+# empty, and an empty set is unrealizable.
+an_intersection_of_two_constant_outputs_is_unrealizable
+	right T
+	> unrealizable G(o1[t]:sbf = 1) &&& G(o1[t]:sbf = 0)
+
+# - binds more loosely than &&, so -(A && B) is the complement of the conjunction.
+# The copy with input 1 at every step never outputs 0, so it breaks the conjunction
+# of the copy and "eventually o1 = 0", and the complement is not empty. The other
+# reading, (-copy) && (eventually o1 = 0), is refused.
+minus_binds_looser_than_and
+	right T
+	> realizable -(G(o1[t]:sbf = i1[t]:sbf)) && F(o1[t]:sbf = 0)
+
+# - binds more tightly than &&&: this is (-(o1[0] = 1)) &&& (o1[0] = 1). A program
+# that realizes o1[0] = 1 outputs 1 at step 0 on every input, so it never breaks
+# that formula. The meet is empty, and realizable is F. The other reading,
+# -((o1[0] = 1) &&& (o1[0] = 1)), is the complement of a set that is not empty, so
+# it would be T.
+minus_binds_tighter_than_meet
+	right F
+	> realizable -(o1[0]:sbf = 1) &&& o1[0]:sbf = 1
+
+# ||| binds more loosely than &&&: this is a ||| (b &&& c), with a = (o1[0] = 1),
+# b = (o1[0] = 0) and c = (i1[0] = 1 <-> o1[0] = 1). The meet b &&& c is empty,
+# since c needs o1[0] to follow i1[0] at step 0 on every input while b fixes o1[0]
+# at 0. So the join is a, which holds programs: T. The other reading,
+# (a ||| b) &&& c, would be F, because c allows no constant output at step 0.
+join_binds_looser_than_meet
+	right T
+	> realizable o1[0]:sbf = 1 ||| o1[0]:sbf = 0 &&& (i1[0]:sbf = 1 <-> o1[0]:sbf = 1)
+
+# A run of a complement plays its compiled specification. The hidden streams are
+# solved at every step and never printed, so the printed text has no w_ps stream.
+# The run stops after two steps by itself.
+run_of_a_complement_prints_no_hidden_stream
+	right no w_ps
+	right ends
+	input i1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 2 steps -(G(o1[t]:bv[1] = i1[t]:bv[1]))
+
+# The set written with its type is not refused. The program that outputs 0 at every
+# step realizes the formula, so the set is not empty and the comparison with 0 is T.
+set_constant_with_its_type_is_not_refused
+	right T
+	> sat { always o1[t]:sbf = 0 }:tau != 0
+
+# The neighbour at the top: the complement of "always o1 = 0" holds the programs
+# that break it on some input, for example the program that outputs 1 at every
+# step. So the set is not empty, and realizable is T.
+top_level_complement_with_always_is_realizable
+	right T
+	> realizable -(always o1[t]:sbf = 0)
+
+# The neighbour with the && inside the complement. The copy with input 1 at every
+# step outputs 1 and so breaks "copy and always 0" on that input. The complement
+# is not empty, so realizable is T.
+complement_of_a_conjunction_is_realizable
+	right T
+	> realizable -(G(o1[t]:sbf = i1[t]:sbf) && G(o1[t]:sbf = 0))
+
+# A semantic operator under a data quantifier is refused.
+semantic_under_a_data_quantifier_is_refused
+	right refused
+	> realizable ex x:sbf -(always o1[t]:sbf = x)
+
+# A semantic operator under always, inside the braces of a constant, is refused.
+semantic_inside_a_constant_under_always_is_refused
+	right refused
+	> sat { always -(o1[t]:sbf = 1) }:tau != 0
+
+# The complement of the specification that holds every program is empty: no program
+# breaks a specification that every program meets. The empty set is unrealizable.
+complement_of_truth_is_empty
+	right T
+	> unrealizable -(T)
+
+# The union of the complement of truth with itself is empty as well.
+empty_complement_joined_with_itself_is_empty
+	right T
+	> unrealizable -(T) ||| -(T)
+
+# The complement of the complement of truth is every program, so valid is T.
+complement_of_the_complement_of_truth_is_every_program
+	right T
+	> valid -(-(T))
+
+# The complement of A0 = (i1[1] = 0 or i1[2] = 1). The environment can make i1[1] = 1
+# and i1[2] = 0, which makes A0 false for every program. So every program breaks A0
+# on that input, the complement is every program, and valid is T. The point's form
+# with G in front is refused now, so the set itself is asked.
+complement_of_a_fixed_step_formula_is_every_program
+	right T
+	> valid -(i1[1]:sbf = 0 || i1[2]:sbf = 1)
+
+# E1 is the copy. E2 is the copy with a conjunct that holds on every input, so E1 and
+# E2 hold the same programs. The programs in exactly one of them form an empty set:
+# the difference is empty, so unrealizable is T.
+equal_specifications_have_an_empty_difference
+	right T
+	> unrealizable (G(o1[t]:sbf = i1[t]:sbf) &&& -(G(o1[t]:sbf = i1[t]:sbf) && G(i1[t]:sbf = i1[t]:sbf))) ||| (-(G(o1[t]:sbf = i1[t]:sbf)) &&& (G(o1[t]:sbf = i1[t]:sbf) && G(i1[t]:sbf = i1[t]:sbf)))
+
+# E1 is the copy and E2 is "always o1 = 0". The copier realizes E1 and breaks E2 on
+# the input 1, so the first part of the difference is not empty, and unrealizable is F.
+different_specifications_have_a_nonempty_difference
+	right F
+	> unrealizable (G(o1[t]:sbf = i1[t]:sbf) &&& -(G(o1[t]:sbf = 0))) ||| (-(G(o1[t]:sbf = i1[t]:sbf)) &&& G(o1[t]:sbf = 0))
+
+# The complements of two specifications that hold the same programs hold the same
+# programs, so the two constants are equal.
+complements_of_equal_specifications_are_equal
+	right T
+	> sat { -(G(o1[t]:sbf = i1[t]:sbf)) }:tau = { -(G(o1[t]:sbf = i1[t]:sbf) && G(i1[t]:sbf = i1[t]:sbf)) }:tau
+
+# A meet of two specifications does not depend on their order, so the two constants
+# are equal.
+meet_commutes_on_infinite_traces
+	right T
+	> sat { G(o1[t]:sbf = i1[t]:sbf) &&& F(o1[t]:sbf = 1) }:tau = { F(o1[t]:sbf = 1) &&& G(o1[t]:sbf = i1[t]:sbf) }:tau
+
+# A join of two specifications does not depend on their order.
+join_commutes
+	right T
+	> sat { G(o1[t]:sbf = 1) ||| F(o1[t]:sbf = 0) }:tau = { F(o1[t]:sbf = 0) ||| G(o1[t]:sbf = 1) }:tau
+
+# The set S and its complement meet in no program, so the meet with a third set is
+# empty, and realizable is F whatever the third set is.
+set_and_its_complement_and_a_third_is_empty
+	right F
+	> realizable {sometimes o2[t]:sbf = 0}:tau & {sometimes o2[t]:sbf = 0}:tau' & {always o1[t]:sbf = o1[t-1]:sbf}:tau != 0
+
+# S is "sometimes o2 = 0 and, when i1 was 1 one step before, o2 = 0 now". The union of
+# S and its complement holds every program, so the complement of that union is empty.
+excluded_middle_of_a_set_is_empty
+	right T
+	> unrealizable ({sometimes o2[t]:sbf = 0 && always (i1[t-1]:sbf = 1 -> o2[t]:sbf = 0)}:tau | {sometimes o2[t]:sbf = 0 && always (i1[t-1]:sbf = 1 -> o2[t]:sbf = 0)}:tau')' != 0
+
+# The same set written in two spellings meets its complement in no program, so the
+# meet is empty.
+same_set_spelled_twice_meets_its_complement_in_nothing
+	right T
+	> unrealizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(i1[t]:sbf = o1[t]:sbf))
+
+# Questions on sets of programs, declared and mentioned inputs, the refusal of
+# reads, printing of definitions and values, recurrences, casts, solve, the
+# top-level rule of the semantic operators, and the strategy of a run.
+# ../check_regressions.cmake says how a question is written and asked.
+# The second set holds only where the first holds too, so no program is in the
+# complement of the first and in the second. The set is empty, whatever the
+# past gives o2 at step 0: the answer does not hang on that read. The two sets
+# are constants, and the past is one for all the constants of a question.
+complement_of_a_set_meets_a_subset_is_empty
+	right F
+	> sat ({ always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf) }:tau' & { always (o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf && o3[t]:sbf = 1) }:tau) != 0
+
+# An input that a command mentions, and that no declaration makes an input, is
+# no input of the set: the two sets have no program in common, so the answer is F.
+mention_of_an_input_changes_no_set_verdict
+	right F
+	> sat i5:sbf = 1
+	> realizable (o1[0]:sbf = 1) &&& (o1[0]:sbf != 1)
+
+# A declared input changes no answer either. The declaration names the stream
+# only; the two sets have no program in common, so the answer is F.
+declared_input_changes_no_set_verdict
+	right F
+	> i5 : sbf := in console
+	> realizable (o1[0]:sbf = 1) &&& (o1[0]:sbf != 1)
+
+# The first set says o3 is 5 at every step, and the second says it is 0 at every
+# step. No program does both, so the answer is F. The second o3 has the type of
+# the first, eight bits; untyped, it would be a stream of tau.
+semops_share_the_type_of_a_stream_in_satisfiability
+	right F
+	> sat always o3[t] = {5}:bv[8] &&& always o3[t] = 0
+
+# The same sets, asked as realizability: no program is in both, so the answer is F.
+semops_share_the_type_of_a_stream_in_realizability
+	right F
+	> realizable always o3[t] = {5}:bv[8] &&& always o3[t] = 0
+
+# o2 is declared as a stream of eight bits. Its two sets are the same set, the
+# programs that always output 5 on o2, so they meet in that set and the answer is T.
+declared_stream_type_serves_the_operands_of_a_semantic_operator
+	right T
+	> o2 : bv[8] := out console
+	> realizable always o2[t] = {5}:bv[8] &&& always o2[t] = {5}:bv[8]
+
+# The operand calls the definition p, which says its argument is 0. The programs
+# where o1 is 0 at step 0 are in both operands, so the answer is T.
+definition_called_inside_an_intersection_is_answered
+	right T
+	> p(x:sbf) := x = 0
+	> realizable p(o1[0]:sbf) &&& (o1[0]:sbf = 0)
+
+# A semantic operator under a syntactic one is refused. The refusal names the
+# operator it refuses, so the text &&& is in it.
+intersection_under_or_is_refused_with_the_operator_named
+	right refused
+	right text &&&
+	> sat (o1[0]:sbf = 1 &&& o2[0]:sbf = 1) || o3[0]:sbf = 1
+
+# Among the semantic operators, &&& binds more strongly than |||. So the first
+# expression is o1 ||| (o2 &&& o3), and it is the same set as the second one.
+semops_precedence_intersection_binds_before_union
+	right T
+	> valid { o1[0]:sbf = 1 ||| o2[0]:sbf = 1 &&& o3[0]:sbf = 1 }:tau = { o1[0]:sbf = 1 ||| (o2[0]:sbf = 1 &&& o3[0]:sbf = 1) }:tau
+
+# The grouping the other way is a different set: a program that outputs 1 at
+# step 0 on o1, and 0 on o3, is in the first and not in the second.
+semops_precedence_union_inside_intersection_is_another_set
+	right F
+	> valid { o1[0]:sbf = 1 ||| o2[0]:sbf = 1 &&& o3[0]:sbf = 1 }:tau = { (o1[0]:sbf = 1 ||| o2[0]:sbf = 1) &&& o3[0]:sbf = 1 }:tau
+
+# The first set holds the programs that copy the input. The second holds every
+# program, since its statement is always true, so the intersection is the first
+# set, and the run gives o1 the values of i1.
+run_of_an_intersection_of_sets_copies_the_input
+	right o1 1 0
+	right ends
+	input i1 1 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps G(o1[t]:bv[1] = i1[t]:bv[1]) &&& G(i1[t]:bv[1] = i1[t]:bv[1])
+
+# A stream used with two types in one set is a type error, so the question is refused.
+stream_with_two_types_in_a_set_is_refused
+	right refused
+	> sat always o3[t]:bv[8] = {5}:bv[8] &&& always o3[t]:sbf = 0
+
+# A stored formula, o1[0] = 1, meets o1[0] != 1 in nothing: the answer is F, the
+# same as with the formula written out.
+stored_formula_under_an_intersection_is_answered_as_written
+	right F
+	> n o1[0]:sbf = 1
+	> realizable %1 &&& (o1[0]:sbf != 1)
+
+# The stored formula says o1 = 0 always. Its complement and the formula meet in
+# nothing, so the answer is F, and the stored formula is not refused under -.
+stored_formula_under_a_minus_is_not_refused
+	right F
+	> n always o1[t]:sbf = 0
+	> realizable -(%1) &&& (always o1[t]:sbf = 0)
+
+# The programs that always output 0 and those that always output 1 meet in nothing.
+intersection_row_keeps_its_set_verdict
+	right F
+	> realizable (always o1[t]:sbf = 0) &&& (always o1[t]:sbf = 1)
+
+# The union of two nonempty sets is nonempty.
+union_row_keeps_its_set_verdict
+	right T
+	> realizable (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
+
+# A complement is nonempty, and the two complements meet in a program that
+# outputs 1 at step 0 for some input and something else for another input. The
+# answer is T. This is the example of the README, which gives T for it.
+complements_of_the_two_values_meet_without_an_input
+	right T
+	> realizable -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
+
+# With a stream declared that no formula reads, a union of two sets is not all
+# programs: a program that copies i1 at step 0 is in neither set. So the answer is F.
+declared_input_leaves_a_union_of_sets_short_of_everything
+	right F
+	> i9 : sbf := in console
+	> sat ({ o1[0]:sbf = 0 }:tau | { o1[0]:sbf != 0 }:tau) = 1
+
+# A bit-vector operator on sets is not defined: the question is refused.
+bitwise_nand_on_sets_is_refused
+	right refused
+	> sat { o1[0]:sbf = 1 }:tau !& { o1[0]:sbf = 0 }:tau
+
+# A semantic operator nested under && is refused, and the refusal says that
+# semantic operators are allowed only at the top level.
+nested_semantic_operator_under_and_says_top_level
+	right refused
+	right text top level
+	> sat (o1[0]:sbf = 1) && -(o2[0]:sbf = 1)
+
+# The same nesting inside the braces of a constant is refused with the same
+# message.
+nested_semantic_operator_inside_braces_says_top_level
+	right refused
+	right text top level
+	> sat { (o1[0]:sbf = 1) && -(o2[0]:sbf = 1) }:tau != 0
+
+# The first operand reads o1 one step back only from step 1 on, since its time
+# constraint covers the read. A program that writes 0 at step 0 and changes later
+# is in the complement of the first operand and in the second, so the answer is T.
+early_read_inside_an_operand_is_covered_there
+	right T
+	> realizable -(always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) &&& (o1[0]:sbf = 0)
+
+# A stream declared and not read by any formula of a set does not stop the
+# split: the two complements share no output. A program that writes 0 on both
+# streams at every step is in both, so the answer is T.
+declared_input_does_not_refuse_a_split_set
+	right T
+	> i9 : sbf := in console
+	> realizable -(o1[0]:sbf = 1) &&& -(o2[0]:sbf = 1)
+
+# A constant with a very long run of spaces inside it, and a semantic operator
+# nested under && in it, is refused with the top level message, and nothing else.
+long_run_of_spaces_in_a_constant_is_refused
+	right refused
+	right text top level
+	> sat { o1[0]:sbf = 1 &&                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        -(o2[0]:sbf = 1) }:tau != 0
+
+# A set of programs written with a member of a record stream is not empty. The
+# program that holds member a at 1 at step 0 is in it, so the constant of the set
+# is not 0 and the answer is T.
+record_member_set_alone_is_not_empty
+	right T
+	> type Point = {a: sbf, b: sbf}
+	> o : Point := out console
+	> sat { o[0].a = 1 }:tau != 0
+
+# A set about member a and a set about member b meet in the program that holds both
+# members at 1 at step 0. The meet is not empty, so the answer is T.
+record_member_sets_over_two_members_meet
+	right T
+	> type Point = {a: sbf, b: sbf}
+	> o : Point := out console
+	> sat ({ o[0].a = 1 }:tau & { o[0].b = 1 }:tau) != 0
+
+# The complement of the set of programs that hold member a at 1 at step 0 contains
+# every program that holds a at 0 there, for example the program that outputs 0
+# for a at every step. That program is not in the set, so the complement is not
+# empty and the answer is T.
+record_member_complement_is_not_empty
+	right T
+	> type Point = {a: sbf, b: sbf}
+	> o : Point := out console
+	> sat { -(o[0].a = 1) }:tau != 0
+
+# With an input i of the same record type declared, the program that copies the
+# member a of i into member a of o at every step is in both complements. For an
+# input with a at 0 it is not in the set of programs whose a is 1 at step 0, so it
+# is in that complement. For an input with a at 1 it is not in the set of programs
+# whose a is not 1 at step 0, so it is in the other complement. The two complements
+# meet, and realizable of their meet is T.
+record_member_complements_of_a_value_and_its_negation_meet_with_an_input
+	right T
+	> type Point = {a: sbf, b: sbf}
+	> i : Point := in console
+	> o : Point := out console
+	> realizable -(o[0].a = 1) &&& -(o[0].a != 1)
+
+# A semantic operator on a set entry is refused, and the message says what to do:
+# give the entry alone as the argument of a command, or write it out to combine it.
+history_ref_set_entry_refusal_says_give_alone_or_write_out
+	right text give the entry alone
+	right text write it out
+	> -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
+	> realizable -%1
+
+# p keeps the value of p[0], which forces its argument to 0, so the call p(o1[0])
+# is the formula o1[0] = 0 and the fallback F is never needed. The fallback reads as
+# far as it can, so the question is (p(o1[0]) fallback F) &&& (o1[0] = 1). The two
+# parts o1[0] = 0 and o1[0] = 1 have no program in common, so the answer is F.
+fallback_reads_with_and_at_the_top_level
+	right F
+	> p[0](x:sbf) := x = 0
+	> p[n](x:sbf) := p[n-1](x)
+	> sat p(o1[0]:sbf) fallback F &&& (o1[0]:sbf = 1)
+
+# The same call with ||| at the top level: (o1[0] = 0) ||| (o1[0] = 1) has a program,
+# for example the one that outputs 0 at step 0, so the answer is T.
+fallback_reads_with_or_at_the_top_level
+	right T
+	> p[0](x:sbf) := x = 0
+	> p[n](x:sbf) := p[n-1](x)
+	> sat p(o1[0]:sbf) fallback F ||| (o1[0]:sbf = 1)
+
+# A fallback takes a term, not a conjunction of formulas. Here the fallback is the
+# formula F &&& (o1[0] = 1) in parentheses, which is refused as nested.
+fallback_of_a_nested_formula_is_refused
+	right refused
+	> p[0](x:sbf) := x = 0
+	> p[n](x:sbf) := p[n-1](x)
+	> sat p(o1[0]:sbf) fallback (F &&& (o1[0]:sbf = 1))
+
+# A definition takes arguments, even when there are none, as in k(). A name with
+# no parentheses, as in q := -(...), is not a definition. The line is a syntax error
+# and is refused.
+definition_without_arguments_is_a_syntax_error
+	right refused
+	right text [Ss]yntax
+	> q := -(o1[0]:bv[1] = 1)
+
+# The constant that says an input is sometimes not 0 is unrealizable: the input that is
+# 0 at every step breaks it for every program. So the value is 0, and sat asks whether
+# the value is not 0, which gives F.
+sat_of_an_unrealizable_tau_constant_is_false
+	right F
+	> sat {sometimes i1[t]:sbf != 0}:tau != 0
+
+# The program that outputs 0 at every step satisfies G(i2 = 1 -> o2 = 0) on every
+# input, so the set of programs is not empty, and sat asks exactly that.
+conditional_is_realized_by_a_program
+	right T
+	> sat {G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau != 0
+
+# A formula that every trace satisfies, here o1 equal to itself at every step, is
+# valid, so every program realizes it: its set is all programs, the value 1.
+tau_one_for_a_valid_formula_is_true
+	right T
+	> valid {always o1[t]:sbf = o1[t]:sbf}:tau = 1
+
+# The program that always outputs 0 breaks always (i1 = 0 || o1 = 1) when the input
+# i1 is 1. So not every program is in the set, and the answer is F.
+tau_one_for_a_formula_a_program_breaks_is_false
+	right F
+	> valid {always (i1[t]:sbf = 0 || o1[t]:sbf = 1)}:tau = 1
+
+# A program that outputs 1 at every step breaks G(i2 = 1 -> o2 = 0) at a step where i2
+# is 1. So the set of the conditional is not all programs: the answer is F.
+tau_one_for_the_conditional_is_false
+	right F
+	> valid {G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau = 1
+
+# The program that outputs 1 at step 0 breaks G(o2 = 0) at step 0, so not every
+# program realizes it: the answer is F.
+tau_one_for_an_output_that_is_always_0_is_false
+	right F
+	> valid {G(o2[t]:sbf = 0)}:tau = 1
+
+# The program that outputs 0 breaks G(o2 = 1) at step 0, so not every program
+# realizes it: the answer is F.
+tau_one_for_an_output_that_is_always_1_is_false
+	right F
+	> valid {G(o2[t]:sbf = 1)}:tau = 1
+
+# G(o2 = 0 || o2 != 0) holds on every trace, so its set is all programs. The set of the
+# conditional is not all programs (see tau_one_for_the_conditional_is_false), so the two
+# sets differ and the answer is F.
+conditional_is_not_the_tautology_as_a_set
+	right F
+	> valid {G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau = {G(o2[t]:sbf = 0 || o2[t]:sbf != 0)}:tau
+
+# The conditional's set is not empty (conditional_is_realized_by_a_program) and is not
+# all programs (tau_one_for_the_conditional_is_false), so it is neither 0 nor 1.
+conditional_is_a_proper_element
+	right T
+	> valid ({G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau != 0 && {G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau != 1)
+
+# The set of programs that always output 0 is not empty, since the program that outputs
+# 0 is in it, and is not all programs, since the program that outputs 1 is not. So it
+# is neither 0 nor 1.
+tau_has_more_than_two_values
+	right T
+	> valid ({always o1[t]:sbf = 0}:tau != 0 && {always o1[t]:sbf = 0}:tau != 1)
+
+# The same statement for the tau type: every nonzero element has a nonzero element
+# strictly below it, so the answer is T.
+atomless_core_test_holds_for_tau
+	right T
+	> valid all x:tau (x != 0 -> ex y:tau (0 < y && y < x))
+
+# The input that is 0 at every step breaks the formula for every program, so no
+# program realizes it: the set is empty, which is the value 0.
+zero_when_unrealizable
+	right T
+	> valid {sometimes i1[t]:sbf != 0}:tau = 0
+
+# B = sometimes i1 != 0 is empty, as zero_when_unrealizable shows, so B = 0. B is not 1,
+# since B is empty and the set of all programs is not. So B = 0 and B = 1 cannot both
+# hold: the negation of their conjunction is valid.
+zero_and_one_at_once_is_false
+	right T
+	> valid !({sometimes i1[t]:sbf != 0}:tau = 0 && {sometimes i1[t]:sbf != 0}:tau = 1)
+
+# A = always i1 = 0 and B = sometimes i1 != 0 are both empty: the input that breaks A,
+# and the input that breaks B, are different inputs, and no program passes either. Two
+# empty sets are equal, so A = B and the answer is T.
+two_empty_sets_are_equal
+	right T
+	> valid {always i1[t]:sbf = 0}:tau = {sometimes i1[t]:sbf != 0}:tau
+
+# A and B are both empty, so their join is empty: the value 0.
+join_of_two_zeros_is_zero
+	right T
+	> valid {always i1[t]:sbf = 0}:tau | {sometimes i1[t]:sbf != 0}:tau = 0
+
+# The join with ||| is the semantic join of two empty sets of programs, which is empty.
+# Not every program realizes it, so valid is F.
+triple_pipe_join_of_the_same_formulas_is_not_valid
+	right F
+	> valid (always i1[t]:sbf = 0) ||| (sometimes i1[t]:sbf != 0)
+
+# A is unrealizable, so no program realizes the meet of A with anything: realizable is F.
+realizable_meet_of_two_unrealizable_formulas_is_false
+	right F
+	> realizable (always i1[t]:sbf = 0) &&& (sometimes i1[t]:sbf != 0)
+
+# A and B are both unrealizable, so no program realizes their join with |||: F.
+realizable_join_of_two_unrealizable_formulas_is_false
+	right F
+	> realizable (always i1[t]:sbf = 0) ||| (sometimes i1[t]:sbf != 0)
+
+# If x is 0 and y is at most x, no program realizes x, so none realizes y either: y is 0.
+# The answer is T.
+anything_below_a_zero_is_zero
+	right T
+	> valid all x:tau all y:tau ((x = 0 && y <= x) -> y = 0)
+
+# Equal values are realized by the same programs, so equality chains: the answer is T.
+equality_of_tau_values_is_transitive
+	right T
+	> valid all x:tau all y:tau all z:tau ((x = y && y = z) -> x = z)
+
+# A is always o1 = 0 and B is always o1 = 1. The join of their sets is the set of
+# programs in either one, which is the set of the formula join: the two sides are equal.
+semantic_join_is_the_join_of_the_formulas
+	right T
+	> valid {always o1[t]:sbf = 0}:tau | {always o1[t]:sbf = 1}:tau = {(always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)}:tau
+
+# A set and its complement share no program, so their meet is the empty set, 0.
+complement_meet_of_a_set_is_zero
+	right T
+	> valid {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 0}:tau' = 0
+
+# A set and its complement together hold every program, so their join is all programs, 1.
+complement_join_of_a_set_is_one
+	right T
+	> valid {always o1[t]:sbf = 0}:tau | {always o1[t]:sbf = 0}:tau' = 1
+
+# o1 equal to 0 at every step, written with a second conjunct that is always true, holds
+# for exactly the same programs, so the two sets are equal.
+equal_programs_give_equal_sets
+	right T
+	> valid {always o1[t]:sbf = 0}:tau = {always (o1[t]:sbf = 0 && o1[t]:sbf = o1[t]:sbf)}:tau
+
+# A program that outputs 0 at every step is in the first set and not in the second, so
+# the sets differ: F.
+different_programs_give_different_sets
+	right F
+	> valid {always o1[t]:sbf = 0}:tau = {always o1[t]:sbf = 1}:tau
+
+# Two sets are equal exactly when their symmetric difference is 0. The equivalence is a law
+# of the algebra, so it is valid: T. Here both sides are F for the two different sets.
+equal_exactly_when_the_difference_is_zero
+	right T
+	> valid ({always o1[t]:sbf = 0}:tau = {always o1[t]:sbf = 1}:tau) <-> ((({always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau') | ({always o1[t]:sbf = 0}:tau' & {always o1[t]:sbf = 1}:tau)) = 0)
+
+# The program that outputs 0 at every step is in the first set. It is not in the second,
+# since it outputs 0 where i2 is 1 and the second set needs 1 there. So the sets differ: F.
+conditional_and_the_same_with_output_1_are_different_sets
+	right F
+	> valid {G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)}:tau = {G(i2[t]:sbf = 1 -> o2[t]:sbf = 1)}:tau
+
+# The program that outputs 0 at every step breaks G(i2 = 1 -> o2 = 1) on an input with
+# i2 = 1, so not every program realizes it: the answer is F.
+conditional_with_output_1_is_not_all_programs
+	right F
+	> valid {G(i2[t]:sbf = 1 -> o2[t]:sbf = 1)}:tau = 1
+
+# One pair of braces round a comparison of tau values is accepted. The inner
+# value { always o1[t]:sbf = 0 }:tau is not 0, since the program that outputs
+# 0 at every step realizes it. So the comparison with 0 is F, the outer
+# constant of F is 0, and sat of 0 is F.
+one_tau_comparison_inside_braces_is_accepted
+	right F
+	> sat { { always o1[t]:sbf = 0 }:tau = 0 }:tau != 0
+
+# Both values are 0. No program keeps i1 at 0 on every input, because the
+# environment may set i1 to 1 at step 0: the first value is 0. No program makes
+# i1 nonzero at some step, because the environment may keep i1 at 0 forever:
+# the second value is 0. The union holds the programs in either of them, and
+# there are none, so the union is 0 and the question is T.
+union_of_two_zeros_of_tau_is_zero
+	right T
+	> sat ({ always i1[t]:sbf = 0 }:tau | { sometimes i1[t]:sbf != 0 }:tau) = 0
+
+# The complement of a set holds the programs that break its specification on
+# some input. The program that copies i1 to o1 at step 0 breaks o1[0] = 1 when
+# i1 is 0, and breaks o1[0] != 1 when i1 is 1. It is in both complements, so
+# the intersection of the two is not empty, and the question "is the
+# intersection empty" has the answer F. Programs may read any input, so the
+# input i1 need not be declared.
+no_program_is_in_both_complements_of_a_bit_test
+	right F
+	> unrealizable -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
+
+# The same program, with o2 also copying the input i9 at step 0, is still in
+# both complements, and it realizes o2[0] = i9[0], which holds on every input.
+# So the intersection with that condition is not empty either: F.
+no_program_is_in_both_complements_with_a_second_output_fixed
+	right F
+	> unrealizable -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1) &&& o2[0]:sbf = i9[0]:sbf
+
+# A specification is realizable when some program realizes it. The environment
+# may keep i1 at 0 on every step, so no program keeps i1 at 0 on every input,
+# and the value { always i1[t]:sbf = 0 }:tau is 0. Realizable of a value asks
+# whether it is not 0: F.
+realizable_of_a_tau_value_that_is_zero_is_false
+	right F
+	> realizable { always i1[t]:sbf = 0 }:tau != 0
+
+# The program that copies i1 to o1 at every step realizes always o1 = i1, so
+# the value is not 0 and realizable is T.
+realizable_of_a_tau_value_that_has_a_program_is_true
+	right T
+	> realizable { always o1[t]:sbf = i1[t]:sbf }:tau != 0
+
+# A value is 1 when every program is in it. The program that outputs 0 at
+# every step breaks this specification when the input is 1 at step 0, so it is
+# not in the value, and the value is not 1: F.
+valid_value_that_a_program_can_break_is_not_one
+	right F
+	> sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1
+
+# Every program realizes T, so the value of T is 1.
+value_of_the_true_specification_is_one
+	right T
+	> sat { T }:tau = 1
+
+# Inside braces the semantic operator ||| is accepted. The program that outputs
+# 0 at every step realizes always o1 = 0, which is one of the two sides, so the
+# union is not empty and sat of it is T.
+semantic_or_inside_braces_is_accepted
+	right T
+	> sat { (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1) }:tau != 0
+
+# The environment may keep i9 at 0 at every step, so no program realizes that
+# i9 is 1 at some step. The value is the empty set of programs: it is 0.
+sometimes_of_an_input_is_zero_as_a_value
+	right T
+	> sat { F(i9[t]:sbf = 1) }:tau = 0
+
+# The value above is 0, so it is not 1: the empty set is not the set of all
+# programs.
+sometimes_of_an_input_is_not_one_as_a_value
+	right F
+	> sat { F(i9[t]:sbf = 1) }:tau = 1
+
+# In a Boolean algebra no element is its own complement, since x = x' gives
+# x = 0 and x = 1 at once, and 0 is not 1 here (some program exists). The
+# question asks whether some x equals B and its complement, for a fixed B: F.
+no_value_is_its_own_complement
+	right F
+	> sat ex x:tau (x = { always o1[t]:sbf = 0 }:tau && x' = { always o1[t]:sbf = 0 }:tau)
+
+# With || in place of && the same quantified question is T: the value x = B
+# satisfies x = B.
+some_value_is_equal_to_or_is_complement_of_a_value
+	right T
+	> sat ex x:tau (x = { always o1[t]:sbf = 0 }:tau || x' = { always o1[t]:sbf = 0 }:tau)
+
+# valid of a value asks whether every program is in it, that is, whether its
+# complement is empty. The program that outputs 1 at step 0 is not in the value,
+# so the complement is not empty and valid is F.
+valid_of_a_tau_value_asks_whether_its_complement_is_empty
+	right F
+	> valid { always o1[t]:sbf = 0 }:tau = 1
+
+# Two constants that name the stream o1 name the same stream. No program outputs
+# 0 and 1 at step 0 at once, so the intersection is empty: the value is 0, and
+# the question is T.
+streams_named_in_two_constants_are_one_stream
+	right T
+	> sat { always o1[t]:sbf = 0 }:tau & { always o1[t]:sbf = 1 }:tau = 0
+
+# With two different streams the intersection is not empty: the program that
+# keeps o1 at 0 and o2 at 1 is in both, so the value is not 0: F.
+streams_named_in_two_constants_differ_when_their_names_differ
+	right F
+	> sat { always o1[t]:sbf = 0 }:tau & { always o2[t]:sbf = 1 }:tau = 0
+
+# A split stream that a printed value names is an ordinary output. The program
+# that outputs 0 at every step keeps o__split1 at 0, so the value is not 0.
+split_stream_typed_back_is_an_ordinary_output
+	right T
+	> sat { always o__split1[t]:sbf = 0 }:tau != 0
+
+# Names that begin with w_ are kept for the engine's own outputs. A question
+# that uses one is refused with a message, also inside braces.
+engine_stream_name_inside_braces_is_refused
+	right refused
+	> sat { always w_x[t]:sbf = 0 }:tau != 0
+
+# The value of always o1 being nonzero has a proper nonzero part: the programs
+# that keep o1 at 1. The splitter tries the stream the value already reads
+# before it adds a new one, so the answer names no new stream.
+part_below_a_value_needs_no_new_stream_when_its_stream_serves
+	right text x :=
+	right no o__split
+	> solve x:tau != 0 && x < {always o1[t]:sbf != 0}:tau
+
+# A set that is empty stays empty when a condition is added. No program realizes
+# always i1 = 0, because the environment may set i1 to 1, so no program realizes
+# that and also o2 = 1 at step 0: the question is unrealizable, T.
+adding_a_condition_keeps_an_empty_set_empty
+	right T
+	> unrealizable (always i1[t]:sbf = 0) &&& (o2[0]:sbf = 1)
+
+# A condition can empty a set that is not empty. The program that keeps o1 at
+# 0 realizes always o1 = 0, but no program realizes that and also has o1 = 1 at
+# step 0, so no program is in both: realizable is F.
+adding_a_condition_can_empty_a_set_that_is_not_empty
+	right F
+	> realizable (always o1[t]:sbf = 0) &&& (o1[0]:sbf = 1)
+
+# Tau after the removal of the path operators and the change of the tau values:
+# a split reuses a stream the value already reads, the engine's check streams
+# are ordinary names, the names A and E are ordinary, the grammar has one level
+# per group of term operators, and the identities of the set operations hold.
+# ../check_regressions.cmake says how a question is written and asked.
+# A stream named o__chk1 in a value is an ordinary output stream. The program
+# that outputs 0 at every step keeps it at 0, so the value is not 0: T.
+check_stream_named_in_a_value_is_an_ordinary_stream
+	right T
+	> sat { always o__chk1[t]:sbf = 0 }:tau != 0
+
+# The join of two values is the value of the semantic disjunction of their
+# specifications: the programs that realize either side are the programs that
+# realize the disjunction, so the question is T.
+union_of_two_values_is_the_semantic_or
+	right T
+	> sat ({ always o1[t]:sbf = 0 }:tau | { always o1[t]:sbf = 1 }:tau) = { (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1) }:tau
+
+# The complement of a value holds the programs outside it, and that is the
+# value of the negated specification, so the question is T.
+complement_of_a_value_is_the_negated_specification
+	right T
+	> sat ({ always o1[t]:sbf = 0 }:tau)' = { -(always o1[t]:sbf = 0) }:tau
+
+# Each value is 0: no program keeps i1 at 0 on every input, since the
+# environment may set i1 to 1, and no program makes i1 nonzero at some step on
+# every input, since the environment may keep i1 at 0. The join of two zeros is
+# 0, so the question is T.
+join_of_two_values_that_are_each_zero_is_zero
+	right T
+	> sat ({ always i1[t]:bv[1] = 0 }:tau | { sometimes i1[t]:bv[1] != 0 }:tau) = 0
+
+# On every trace i1 is 0 at every step, or nonzero at some step, so the
+# disjunction of the two formulas holds on each trace. Every program realizes
+# it, so its value is 1: T.
+disjunction_of_the_two_specifications_is_valid
+	right T
+	> sat { (always i1[t]:bv[1] = 0) || (sometimes i1[t]:bv[1] != 0) }:tau = 1
+
+# Braces round a value of type tau are a syntax error, and a period after the
+# value does not hide them: { {A}:tau. }:tau is refused with a message.
+old_brace_syntax_after_a_period_is_refused
+	right refused
+	> sat { { always o1[t]:sbf = 0 }:tau. }:tau
+
+# tau and sbf are two types as well, in this order and in the other.
+one_stream_tau_and_sbf_on_one_line_is_refused
+	right refused
+	> sat always (o1[t]:tau = 1 && o1[t]:sbf = 0)
+
+one_stream_sbf_and_tau_on_one_line_is_refused
+	right refused
+	> sat always (o1[t]:sbf = 0 && o1[t]:tau = 1)
+
+# A stream of type tau alone is no conflict: o1 equal to 1 (the whole algebra) at
+# every step is realized by the program that always writes 1.
+one_stream_tau_alone_is_accepted
+	right T
+	> sat always o1[t]:tau = 1
+
+# A stream typed sbf in the formula and bv[1] inside a constant on the same line is
+# a type error, as it is when both are in the formula.
+one_stream_sbf_outside_and_bv1_inside_a_constant_is_refused
+	right refused
+	> sat always (o1[t]:sbf = 0 && { always o1[t]:bv[1] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau)
+
+# A stream with no type inside a constant takes the type of the formula around it, so
+# no two types meet and the answer is T: o1 is 0 at every step.
+untyped_stream_inside_a_constant_takes_the_formulas_type
+	right T
+	> sat always (o1[t]:sbf = 0 && { always o1[t] = 0 }:tau = { always o1[t] = 0 }:tau)
+
+# Both sides are the set of programs that keep o1 at 0, and o1 is one stream of type
+# bv[1]; the untyped side takes that type, so the two sides are the same set and the
+# equation holds, with the untyped side first.
+bv1_constant_equal_with_untyped_side_first
+	right T
+	> sat { always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau
+
+# The same equation with the untyped side second.
+bv1_constant_equal_with_untyped_side_second
+	right T
+	> sat { always o1[t]:bv[1] = 0 }:tau = { always o1[t] = 0 }:tau
+
+# The semantic operator &&& joins two specifications at the top of a formula. Here its
+# two parts give o1 two types: a type error.
+one_stream_two_types_under_semantic_and_is_refused
+	right refused
+	> sat always o1[t]:sbf = 0 &&& always o1[t]:bv[1] = 0
+
+# The same with one type. Both parts keep o1 at 0, so the conjunction is realizable.
+one_stream_one_type_under_semantic_and_is_accepted
+	right T
+	> sat always o1[t]:sbf = 0 &&& always o1[t]:sbf = 0
+
+# The semantic operator ||| with two types for o1: a type error.
+one_stream_two_types_under_semantic_or_is_refused
+	right refused
+	> sat always o1[t]:sbf = 0 ||| always o1[t]:bv[1] = 0
+
+# The same with one type. The union of the specification that keeps o1 at 0 and the one
+# that keeps o1 at 1 is realizable, by a program that keeps o1 at 0.
+one_stream_one_type_under_semantic_or_is_accepted
+	right T
+	> sat always o1[t]:sbf = 0 ||| always o1[t]:sbf = 1
+
+# The semantic complement - over a conjunction whose parts give o1 two types: a type error.
+one_stream_two_types_under_semantic_complement_is_refused
+	right refused
+	> sat -(always o1[t]:sbf = 0 && always o1[t]:bv[1] = 0)
+
+# The same with one type. The complement of a specification that keeps o1 at 0 is
+# realized by a program that writes 1 at some step, so the answer is T.
+one_stream_one_type_under_semantic_complement_is_accepted
+	right T
+	> sat -(always o1[t]:sbf = 0 && always o1[t]:sbf = 0)
+
+# A type that a declaration outside a command gives to a stream lasts. The session
+# declares o1 as bv[1], so a constant that types o1 as tau is refused.
+session_bv1_then_tau_constant_is_refused
+	right refused
+	> o1 : bv[1] := out console
+	> sat {always o1[t]:tau = 0}:tau = {always o1[t]:tau = 0}:tau
+
+# Tau is atomless: a nonzero value x has a nonzero part y below it, with y not
+# equal to x. The question is for every value x: T.
+tau_has_no_atom
+	right T
+	> valid all x:tau (x = 0 || ex y:tau (y != 0 && y != x && y & x' = 0))
+
+# The set of programs that realize a formula over the outputs o1 and o2 is
+# not empty here. The streams are read as Boolean elements (sbf).
+# Take o1 = 1, 0, ... and o2 = 1, 0, 0, ... The read o2[t-1] at step 0 is
+# before the start, but once o1[0] = 1 holds at step 0, the disjunction is true
+# whatever that read is, so no choice matters. At step 1 the disjunction holds
+# since o2[0] = 1 is not 0, and once o1[1] = 1 holds because o1[0] = 1. From
+# step 2 on o2[t-1] = 0. So the formula has a realizing run, and the set of
+# realizing programs is not empty.
+past_operator_past_the_first_step_inside_braces_is_not_empty
+	right T
+	> sat {(always (o2[t-1]:sbf = 0 || once o1[t]:sbf = 1)) && o2[0]:sbf = 1 && o1[0]:sbf = 1 && o1[1]:sbf = 0}:tau != 0
+
+# The set is empty when a formula asks o1 to be 1 at every step and 0 at step 1.
+braces_constant_with_a_contradiction_is_empty
+	right F
+	> sat {always (o1[t]:bv[1] = {1}:bv[1]) && o1[1]:bv[1] = {0}:bv[1]}:tau != 0
+
+# In a Boolean algebra of sets of programs a bare 1 is every program: joining
+# any set with 1 gives the set of all programs.
+tau_bare_one_is_every_program
+	right T
+	> valid ({always o1[t]:sbf = i1[t]:sbf}:tau | 1) = {T}:tau
+
+# A bare 0 meets any set of programs in the empty set, which is {F}:tau.
+tau_bare_zero_is_no_program
+	right T
+	> valid ({always o1[t]:sbf = i1[t]:sbf}:tau & 0) = {F}:tau
+
+# The statement that the set is not empty is a formula, and the
+# copying program belongs to the set, so it holds.
+tau_term_compared_with_zero_is_accepted_by_realizable
+	right T
+	> realizable {always o1[t]:bv[1] = i1[t]:bv[1]}:tau != 0
+
+# The complement of a set holds every program that does not satisfy the spec.
+# The program that always outputs 0 does not copy the input on every input
+# sequence, since the input 1 breaks it, so it lies in the complement.
+complement_holds_every_program_outside_the_spec
+	right T
+	> valid {always o1[t]:bv[1] = 0}:tau <= {always o1[t]:bv[1] = i1[t]:bv[1]}:tau'
+
+# The complement is an involution: complementing twice gives back the set.
+complement_of_complement_is_the_same_set
+	right T
+	> valid ({always o1[t]:bv[1] = i1[t]:bv[1]}:tau')' = {always o1[t]:bv[1] = i1[t]:bv[1]}:tau
+
+# The union of two constant sets is the semantic disjunction of their specs.
+union_of_constants_is_the_semantic_disjunction
+	right T
+	> valid {always o1[t]:bv[1] = 0}:tau | {always o1[t]:bv[1] = 1}:tau = {(always o1[t]:bv[1] = 0) ||| (always o1[t]:bv[1] = 1)}:tau
+
+# The syntactic disjunction of two specs is taken per input sequence, not per
+# set. The program whose output is the first input bit held for all steps
+# satisfies the disjunction on every input, since on each input the output is
+# constantly 0 or constantly 1. It satisfies neither disjunct on every input,
+# so the two sets differ.
+syntactic_disjunction_of_specs_is_not_the_semantic_one
+	right F
+	> valid {(always o1[t]:bv[1] = 0) || (always o1[t]:bv[1] = 1)}:tau = {(always o1[t]:bv[1] = 0) ||| (always o1[t]:bv[1] = 1)}:tau
+
+# The semantic minus is the complement of the set of programs.
+semantic_minus_is_the_complement_of_the_set
+	right T
+	> valid {-(always o1[t]:bv[1] = 0)}:tau = {always o1[t]:bv[1] = 0}:tau'
+
+# The syntactic negation of an always is a sometimes, and that is not the
+# complement of the set. The program that outputs its first input bit for all
+# steps keeps the output at 0 on every input with first bit 0, so the
+# negation fails for it, while on the input with first bit 1 the always
+# fails, so it lies in the complement: the two sets differ.
+syntactic_negation_of_a_spec_is_not_the_semantic_complement
+	right F
+	> valid {!(always o1[t]:bv[1] = 0)}:tau = {always o1[t]:bv[1] = 0}:tau'
+
+# Double braces around a spec are no longer a form of a constant: the
+# constant is written with one pair of braces, and the double pair is refused.
+double_braces_around_a_spec_are_refused
+	right refused
+	> sat {{always o1[t]:bv[1] = 0}}:tau != 0
+
+# The neighbour: one pair of braces is the constant, and the set is not empty.
+single_braces_around_a_spec_are_accepted
+	right T
+	> sat {always o1[t]:bv[1] = 0}:tau != 0
+
+# The output must equal the input one step ahead. No program can write it, since
+# the program writes o1 at step t before it sees i1 at step t+1. The set of programs
+# is empty, so the constant is 0, although the specification is satisfiable.
+tau_constant_with_no_program_is_zero
+	right T
+	> valid {always o1[t]:sbf = i1[t+1]:sbf}:tau = 0
+
+# The output copies the input at the same step, which a program can do, so the
+# set of programs is not empty and the constant is not 0.
+tau_constant_with_a_program_is_not_zero
+	right T
+	> valid {always o1[t]:sbf = i1[t]:sbf}:tau != 0
+
+# No program satisfies the output-equals-next-input specification, since the program
+# cannot see the next input. So every program fails it, the programs that fail it
+# are not none, and the complement is realizable.
+complement_of_an_unrealizable_specification_is_realizable
+	right T
+	> realizable -(always o1[t]:sbf = i1[t+1]:sbf)
+
+# Every program satisfies a tautology, so no program fails it: the complement is empty
+# and the specification is unrealizable.
+complement_of_a_tautology_is_unrealizable
+	right F
+	> realizable -(always o1[t]:sbf = o1[t]:sbf)
+
+# A complement and a union of tau values are decided with streams of the system's own. Two values are equal
+# when the same programs are in both, whatever streams of that kind either of them needed.
+# A set is the complement of its complement; the left side needs a prediction twice, the right side none.
+value_equals_the_complement_of_its_complement
+	right T
+	> valid ({ G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau')' = { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau
+
+# The union of a set with itself is the set; the left side needs a choice, the right side none.
+value_equals_its_union_with_itself
+	right T
+	> valid { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau = { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau
+
+# Two complements, each with a prediction of its own: not (A and B) is (not A) or (not B).
+complement_of_a_meet_equals_the_join_of_the_complements
+	right T
+	> valid ({ G (o1[t]:bv[1] = 0) }:tau & { G (o2[t]:bv[1] = i1[t]:bv[1]) }:tau)' = { G (o1[t]:bv[1] = 0) }:tau' | { G (o2[t]:bv[1] = i1[t]:bv[1]) }:tau'
+
+# The program that always copies is in the right side and not in its complement.
+value_differs_from_its_complement
+	right F
+	> sat { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau' = { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau

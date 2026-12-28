@@ -1,0 +1,127 @@
+# Statements over finite traces.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Under finite traces a complement is a set of programs as well. The program that
+# always puts out 0 does not copy an input 1, so the complement is not empty.
+finite_trace_complement_is_answered
+	right T
+	> set ltl-semantics finite
+	> realizable -(G(o1[t]:sbf = i1[t]:sbf))
+
+# The neighbour without a complement is not refused. Under finite traces the copy
+# is realizable: at each step the output is the input, so whatever step the system
+# ends the trace at, the trace meets the copy.
+finite_trace_copier_is_realizable
+	right T
+	> set ltl-semantics finite
+	> realizable G(o1[t]:sbf = i1[t]:sbf)
+
+# On finite traces a set and its complement still meet in no program.
+finite_trace_contradiction_is_empty
+	right T
+	> set ltl-semantics finite
+	> unrealizable G(o1[t]:sbf = i1[t]:sbf) &&& -(G(i1[t]:sbf = o1[t]:sbf))
+
+# On finite traces, the set of "always o2 = 0" and its complement meet in no program,
+# so the meet with "always i1 at one step back is 1" is empty: F.
+finite_trace_always_contradiction_is_not_realizable
+	right F
+	> set ltl-semantics finite
+	> realizable {always o2[t]:sbf = 0}:tau & {always o2[t]:sbf = 0}:tau' & {always i1[t-1]:sbf = 1}:tau != 0
+
+# The same contradiction without any input: the meet is empty, so unrealizable is T.
+finite_trace_always_without_input_is_empty
+	right T
+	> set ltl-semantics finite
+	> unrealizable {always o2[t]:sbf = 0}:tau & {always o2[t]:sbf = 0}:tau' != 0
+
+# The same formula over finite traces. A trace of two steps with o1 = 1, then 0,
+# makes both disjuncts false at step 0, as above. A comparison that reads past
+# the end is false, and that does not matter here.
+valid_past_step_0_lookback_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> valid (O(o1[t]:bv[1] = 0)) || (O(o1[t+1]:bv[1] = o1[t]:bv[1]))
+
+# Over finite traces: a trace of two steps with o1 = 1 at step 0 and o1 = 0 at
+# step 1 satisfies H(o1 = 1) at step 0, since H reads step 0 alone, and it has
+# o1[1] = 0. So the formula holds for that trace, and sat is T.
+sat_past_step_0_fixed_step_over_finite_traces
+	right T
+	> set ltl-semantics finite
+	> sat (H(o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0
+
+# On a finite trace the step after the last one has no value. A plain read
+# there is false, so G(o1[t+1] = 1) fails on every finite trace.
+strong_next_read_is_false_past_the_end_of_a_finite_trace
+	right F
+	> set ltl-semantics finite
+	> sat always o1[t+1] = 1
+
+# The starred read is weak: past the end it is true, so the same statement
+# holds on every finite trace.
+weak_next_read_is_true_past_the_end_of_a_finite_trace
+	right T
+	> set ltl-semantics finite
+	> sat always o1[t+1*] = 1
+
+# A plain read past the end of a finite trace is strong, so the comparison is false
+# there. The last step of every trace reads past it.
+finite_read_past_the_end_is_false
+	flags --ltl-semantics finite
+	right F
+	> sat G (o1[t+1]:bv[1] = 0)
+
+# The starred read is the weak one, true past the end.
+finite_starred_read_past_the_end_is_true
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t+1*]:bv[1] = 0)
+
+# != is the negation of =, so it is true where the read is missing.
+finite_unequal_past_the_end_is_true
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t+1]:bv[1] != 0)
+
+# > is < with its sides exchanged, so it is false at the last step.
+finite_greater_past_the_end_is_false
+	flags --ltl-semantics finite
+	right F
+	> sat G (o1[t+1]:bv[1] > 0)
+
+# >= is the negation of <, so it is true at the last step. Before that o1 = 1 meets
+# it.
+finite_at_least_past_the_end_is_true
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t+1]:bv[1] >= 1)
+
+# The trace has a step 1, so at the last step only the read ahead is missing. The
+# comparison is false in either order.
+finite_strong_read_ahead_beside_a_weak_read_back_is_false
+	flags --ltl-semantics finite
+	right F
+	> sat (F [t = 1]) && G (o1[t-1*]:bv[1] = o2[t+1]:bv[1])
+
+finite_both_weak_reads_are_true_at_the_edges
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t-1*]:bv[1] = o2[t+1*]:bv[1])
+
+# < is false where a read is missing.
+finite_less_past_the_end_is_false
+	flags --ltl-semantics finite
+	right F
+	> sat G (o1[t+1]:bv[1] < 1)
+
+# <= is the negation of >, so it is true at the last step.
+finite_at_most_past_the_end_is_true
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t+1]:bv[1] <= 0)
+
+finite_equal_past_the_end_negated_is_true
+	flags --ltl-semantics finite
+	right T
+	> sat G (!(o1[t+1]:bv[1] = 0))

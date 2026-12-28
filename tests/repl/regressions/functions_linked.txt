@@ -1,0 +1,73 @@
+# Functions and operators over Boolean algebras: a call keeps the definition, the binder,
+# the type and the step it was written with.
+
+# Only the sibling's variable is renamed from h to y in this control.
+# Output 0 once, then 1 forever. The one-bit map is the identity.
+sibling_binder_renamed_control
+	right T
+	> sat h(x:bv[1]) := F (x = 1). p(x:bv[1]) := h(x) && (ex y:bv[1] y = 0). (G p(hemi(1:bv[1] -> 1:bv[1])(o1[t]:bv[1]))) && o1[0] = 0
+
+# A signature constant is the same at both calls, even inside ex c.
+scalar_binder_cannot_rebind_the_constant_argument
+	right F
+	> sat ex f:bf<sbf>[1->1] (f(<:c>:sbf) = 0 && (ex c:sbf f(<:c>) != 0))
+
+# A function quantifier cannot bind a constant of the signature.
+constant_cannot_be_a_function_binder
+	right refused
+	right text cannot be bound
+	> sat ex <:c>:bf<sbf>[1->1] T
+
+# In character mode x1 x1 equals x1. The zero map is a witness.
+finite_argument_character_mode_control
+	right T
+	> set charvar on
+	> sat ex m:bf<sbf[1]>[1->1] m({x1x1}:sbf) = 0
+
+# Every composition of the zero function with itself is zero.
+nested_composition_shape
+	right T
+	> sat ex f:bf<sbf>[1->1] f(f(f(f))) = 0
+
+# A projection on the first argument works. Only two coefficients can be read.
+repeated_arguments_choose_one_bit
+	slow
+	right T
+	> sat ex f:sbf[12] all x:sbf f(x,x,x,x,x,x,x,x,x,x,x,x) = x
+
+# At every valuation the four calls read four distinct coefficients.
+# The function with just its 00 coefficient equal to one works.
+distinct_corners_need_no_pair_conditions
+	right T
+	> qelim ex f:bf<sbf>[2->1] (f(0,0) ^ f(0,1) ^ f(1,0) ^ f(1,1)) = 1
+
+# One control with overlapping tuples. At x=0 both applications coincide.
+symbolic_points_still_need_agreement
+	right F
+	> sat ex f:bf<sbf>[2->1] all x:sbf (f(0,x) ^ f(x,0)) = 1
+
+# The unary projection at zero cannot depend on x1. The unrelated
+# four-argument application can have value 0 regardless.
+unrelated_applications_do_not_share_letter_width
+	right F
+	> sat ex f:sbf (f(0,0,0,0) = 0 && (ex g:sbf g(0) = {x1}:sbf))
+
+# The zero map preserves XOR. These six inputs are independent.
+independent_xor_arguments_need_no_subset_search
+	right T
+	> sat ex h:xhemi<bv[6],bv[1]> (h({1}) = 0 && h({2}) = 0 && h({4}) = 0 && h({8}) = 0 && h({16}) = 0 && h({32}) = 0)
+
+# A hom preserves meets. Two distinct bits are disjoint.
+hom_images_partition_the_range
+	right F
+	> sat <:r>:hom<bv[3],sbf>({1}) & <:r>({4}) != 0
+
+# The identity differs everywhere from successor modulo four.
+declined_decision_is_still_the_same_block
+	right T
+	> qelim ex f:bf<bv[2]>[1->1] all x:bv[2] f(x) != x + {1}:bv[2]
+
+# The identity satisfies the right disjunct for every x.
+decode_finite_constant_once
+	right T
+	> qelim ex f:bf<bv[3]>[1->1] all x:bv[3] (f(x) = {1}:bv[3] || f(x) = x)

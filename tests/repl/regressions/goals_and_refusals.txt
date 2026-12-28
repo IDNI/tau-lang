@@ -1,0 +1,553 @@
+# Two reads in one comparison, comparisons between values, goals that share an output, the end of
+# a finite run, a divisor that is 0, what was played before an update, and texts that are refused.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# After a fall the bit is 0, and it falls again only after a rise. A truth value for the
+# comparison alone would let the input fall at every step.
+one_bit_cannot_fall_at_every_step
+	right T
+	> realizable G F !(i1[t]:bv[1] < i1[t-1]:bv[1])
+
+# The same, asked of the way that Spot begins.
+one_bit_cannot_fall_at_every_step_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable G F !(i1[t]:bv[1] < i1[t-1]:bv[1])
+
+# Four values allow three falls in a row at most.
+two_bits_cannot_fall_at_every_step
+	right T
+	> realizable G F ([t < 1] || i1[t]:bv[2] >= i1[t-1]:bv[2])
+
+# The same, asked of the way that Spot begins.
+two_bits_cannot_fall_at_every_step_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable G F ([t < 1] || i1[t]:bv[2] >= i1[t-1]:bv[2])
+
+# A second fall would need a value below 0.
+one_bit_does_not_fall_twice_in_a_row
+	right T
+	> realizable G ([t < 2] || !(i1[t]:bv[1] < i1[t-1]:bv[1] && i1[t-1]:bv[1] < i1[t-2]:bv[1]))
+
+# The same, asked of the way that Spot begins.
+one_bit_does_not_fall_twice_in_a_row_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable G ([t < 2] || !(i1[t]:bv[1] < i1[t-1]:bv[1] && i1[t-1]:bv[1] < i1[t-2]:bv[1]))
+
+# With 0 written before, no input meets it.
+input_meets_what_was_written_a_step_ago
+	right T
+	> realizable G F ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0)
+
+# The same, asked of the way that Spot begins.
+input_meets_what_was_written_a_step_ago_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable G F ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0)
+
+# The input can be 0 at every step.
+input_is_free_to_miss_what_was_written_a_step_ago
+	right F
+	> realizable F ([t > 0] && (i1[t]:sbf & o1[t-1]:sbf) != 0)
+
+# The same, asked of the way that Spot begins.
+input_is_free_to_miss_what_was_written_a_step_ago_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable F ([t > 0] && (i1[t]:sbf & o1[t-1]:sbf) != 0)
+
+# The output is chosen once, as 0.
+a_kept_output_that_no_input_meets
+	right T
+	> realizable (G ([t < 1] || o1[t]:sbf = o1[t-1]:sbf)) && (G F ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0))
+
+# The same, asked of the way that Spot begins.
+a_kept_output_that_no_input_meets_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable (G ([t < 1] || o1[t]:sbf = o1[t-1]:sbf)) && (G F ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0))
+
+# Each goal is reached once, in any order, and the rule is kept after both.
+always_and_two_goals_one_after_the_other
+	right text %[0-9]+: T.*%[0-9]+: F
+	> realizable (always (o1[t]:sbf = 0 || o1[t]:sbf = 1)) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)
+	> realizable (always ([t < 1] || o1[t]:sbf = o1[t-1]:sbf)) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)
+
+# o1 = 1 is allowed once and leaves no step after it, so the goal is out of reach.
+goal_is_reached_only_where_the_rule_can_be_kept
+	right F
+	> realizable (always ([t < 1] || o1[t-1]:sbf = 0)) && (sometimes o1[t]:sbf = 1)
+
+# Over finite runs a specification is realizable when for every input there is a length at which
+# it holds, as in the tools for LTL over finite traces: the system stops after one step. Over
+# infinite runs it would have to know the next input.
+system_ends_a_finite_run
+	right text %[0-9]+: T.*%[0-9]+: F
+	> set ltl-semantics finite
+	> realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
+	> set ltl-semantics infinite
+	> realizable G(o1[t]:bv[1] = i1[t+1*]:bv[1])
+
+# The input need not meet any value but one.
+every_value_again_and_again_by_an_input
+	right F
+	> realizable all x:sbf G F (i1[t]:sbf = x)
+
+# A program can list the values of a countable algebra one after the other.
+every_value_at_some_step
+	right T
+	> realizable all x:sbf F (o1[t]:sbf = x)
+
+# The inputs can list all values, so none stays away on every run.
+one_value_that_never_comes
+	right F
+	> realizable ex x:sbf G (i1[t]:sbf != x)
+
+# x has to be the first output; over a finite type every value is one more goal.
+quantifier_around_time_that_goes_away_is_answered
+	right text %[0-9]+: T.*%[0-9]+: T
+	> realizable ex x:sbf G (o1[t]:sbf = x)
+	> realizable all x:bv[1] F (o1[t]:bv[1] = x)
+
+# The way to write it out: at a divisor 0 nothing is asked of the output.
+quotient_asked_only_where_the_divisor_is_not_0
+	right text %[0-9]+: T.*%[0-9]+: T
+	> overflow off. realizable always (i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> realizable always (i2[t]:bv[8] = 0 || o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8])
+
+# The way the message names: the text itself says which number stands for the quotient by 0,
+# whichever it is.
+quotient_with_a_value_chosen_for_the_divisor_0
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> overflow off. realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = 0 : o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = {7}:bv[8] : o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = i1[t]:bv[8] : o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8])
+
+# The same written as a disjunction of two cases.
+chosen_value_written_as_two_cases
+	right T
+	> overflow off. realizable always ((i2[t]:bv[8] = 0 && o1[t]:bv[8] = 0) || (i2[t]:bv[8] != 0 && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]))
+
+# With a number for the divisor 0 all laws of the order hold again.
+at_most_and_not_greater_agree_with_a_chosen_value
+	right text %[0-9]+: T.*%[0-9]+: T
+	> overflow off. realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] <= {7}:bv[8] : o1[t]:bv[8] <= i1[t]:bv[8] / i2[t]:bv[8])
+	> realizable always !(i2[t]:bv[8] = 0 ? o1[t]:bv[8] > {7}:bv[8] : o1[t]:bv[8] > i1[t]:bv[8] / i2[t]:bv[8])
+
+# Here the text says that the divisor is never 0. An input can break that, so no program meets it;
+# sat asks for a program too. Not every trace breaks it, so its negation is not valid.
+divisor_that_has_to_be_different_from_0
+	right text %[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> overflow off. realizable always (i2[t]:bv[8] != 0 && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> sat always (i2[t]:bv[8] != 0 && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8])
+	> valid !(always (i2[t]:bv[8] != 0 && o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]))
+
+# A divisor that is written down and is not 0.
+constant_divisor_other_than_0_needs_nothing
+	right text %[0-9]+: T.*%[0-9]+: T
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / {3}:bv[8]
+	> realizable always o1[t]:bv[8] = i1[t]:bv[8] % {3}:bv[8]
+
+# The last bit of the divisor is 1 whatever the input is, so nothing hangs on a quotient by 0.
+divisor_that_can_never_be_0_needs_nothing
+	right T
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / (i2[t]:bv[8] | {1}:bv[8])
+
+# The program chooses the divisor, so it never makes it 0, and nothing hangs on a quotient by 0.
+divisor_that_the_program_keeps_away_from_0
+	right T
+	> overflow off. sat G(o2[t]:bv[4] / o1[t]:bv[4] = {1}:bv[4])
+
+# The number 1 is a divisor that fits, whatever is said of the divisor 0.
+quotient_by_0_that_changes_nothing_is_no_reason_to_refuse
+	right T
+	> overflow off. sat ex y:bv[4] {1}:bv[4] / y = {1}:bv[4]
+
+# Asked for the divisors that are not 0 only.
+quantified_divisor_other_than_0
+	right T
+	> overflow off. valid all y:bv[4] (y != 0 -> {1}:bv[4] / y <= {1}:bv[4])
+
+# A definition asks nothing. With 2 for the divisor the call is the question 5 % 2 = 1.
+definition_with_a_divisor_is_judged_at_its_call
+	right T
+	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
+	> sat p({2}:bv[8], {1}:bv[8])
+
+# Nothing is asked of it, so there is nothing to refuse.
+definition_with_a_divisor_that_nobody_calls
+	right T
+	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
+	> sat always o1[t]:bv[8] = {1}:bv[8]
+
+# Where numbers wrap, the default, division is total: a quotient by 0 is the largest number.
+quotient_by_0_where_numbers_wrap_is_as_before
+	right text %[0-9]+: T.*%[0-9]+: T
+	> realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+	> sat {5}:bv[8] / {0}:bv[8] = {255}:bv[8]
+
+# The step before the update was played and i1 was 1 there, so the first step meets the goal;
+# where it was 0, the input can stay 0.
+goal_met_by_an_input_that_was_played
+	right text %[0-9]+: T.*%[0-9]+: F
+	> realizable F (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+	> realizable F (i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 0
+
+# At its first step the rule reads the step before the update: i1 was 0 there and has to be 1.
+# Where it was 1 the rule holds.
+rule_broken_by_an_input_that_was_played
+	right text %[0-9]+: F.*%[0-9]+: T
+	> realizable G ([t = 0] -> i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 0
+	> realizable G ([t = 0] -> i1[t-1]:bv[1] = 1) after i1[0]:bv[1] = 1
+
+# The same for an output.
+rule_broken_by_an_output_that_was_played
+	right text %[0-9]+: F.*%[0-9]+: T
+	> realizable G ([t = 0] -> o1[t-1]:bv[1] = 1) after o1[0]:bv[1] = 0
+	> realizable G ([t = 0] -> o1[t-1]:bv[1] = 1) after o1[0]:bv[1] = 1
+
+# Write 1 at step 1 alone: then only step 2 asks for the copy, and i1[2] is known there.
+copy_asked_only_at_the_step_where_it_is_known
+	right T
+	> realizable G ([t < 1] || o1[t-1]:bv[1] != o1[1]:bv[1] || i1[t]:bv[1] = o2[2]:bv[1])
+
+# The same, asked of the way that Spot begins.
+copy_asked_only_at_the_step_where_it_is_known_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable G ([t < 1] || o1[t-1]:bv[1] != o1[1]:bv[1] || i1[t]:bv[1] = o2[2]:bv[1])
+
+# That no program is in A is said by unrealizable A != 0: the comparison is then false, and no
+# program meets what is false.
+unrealizable_of_a_value_of_type_tau_is_refused
+	right refused
+	right text != 0
+	> unrealizable { always o1[t]:bv[1] = 1 }:tau
+
+# As for unrealizable.
+unsat_of_a_value_of_type_tau_is_refused
+	right refused
+	right text != 0
+	> unsat { always o1[t]:bv[1] = 1 }:tau
+
+# The first is F, since a program that writes 1 is in the value; the second is T, since no program
+# writes 1 and 0.
+no_program_in_a_value_is_unrealizable_of_the_comparison_with_0
+	right text %[0-9]+: F.*%[0-9]+: T
+	> unrealizable { always o1[t]:bv[1] = 1 }:tau != 0
+	> unrealizable { always (o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0) }:tau != 0
+
+# An algebra without atoms has a smaller element that is not 0 below each one that is not 0, so
+# the output can go down at every step.
+sequence_that_goes_down_for_ever
+	right T
+	> realizable always (o1[t]:sbf != 0 && ([t < 1] || o1[t]:sbf < o1[t-1]:sbf))
+
+# The same played: each value is there, and none is 0.
+sequence_that_goes_down_for_ever_runs
+	right text o1\[3\] :=
+	right no o1\[[0-3]\] := 0
+	> run 4 steps always (o1[t]:sbf != 0 && ([t < 1] || o1[t]:sbf < o1[t-1]:sbf))
+
+# Between 0 and the least of finitely many positive numbers there is one more.
+numbers_that_go_down_below_every_positive_input
+	right T
+	> realizable always (o1[t]:qlt > 0 && ([t < 1] || o1[t]:qlt < o1[t-1]:qlt) && (i1[t]:qlt > 0 -> o1[t]:qlt < i1[t]:qlt))
+
+# Two inputs that have nothing in common leave only 0 below both.
+sets_that_go_down_below_every_input
+	right F
+	> realizable always (o1[t]:sbf != 0 && ([t < 1] || o1[t]:sbf < o1[t-1]:sbf) && (i1[t]:sbf = 0 || o1[t]:sbf < i1[t]:sbf))
+
+# The depth has no bound: the innermost value holds every program, so none of them is 0.
+forty_values_of_type_tau_inside_each_other
+	right T
+	> sat { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { { T }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0 }:tau != 0
+
+# Without the option --error-quits a command that fails does not stop those behind it.
+later_command_of_a_line_runs_after_one_that_fails
+	right text : T
+	> n q(1). n 1 = 1
+
+# One bit falls once and has to rise before it falls again. A system that may set the comparisons
+# as it likes would win by a run that no values give.
+output_cannot_fall_twice_in_a_row
+	right F
+	> realizable F ([t > 1] && o1[t]:bv[1] < o1[t-1]:bv[1] && o1[t-1]:bv[1] < o1[t-2]:bv[1])
+
+# The same, asked of the way that Spot begins.
+output_cannot_fall_twice_in_a_row_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable F ([t > 1] && o1[t]:bv[1] < o1[t-1]:bv[1] && o1[t-1]:bv[1] < o1[t-2]:bv[1])
+
+# No number of two bits lies between 1 and 2.
+no_output_between_two_neighbours
+	right F
+	> realizable F ({1}:bv[2] < o1[t]:bv[2] && o1[t]:bv[2] < {2}:bv[2])
+
+# The same, asked of the way that Spot begins.
+no_output_between_two_neighbours_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable F ({1}:bv[2] < o1[t]:bv[2] && o1[t]:bv[2] < {2}:bv[2])
+
+# With 0 written no input meets it, so the assumption fails and nothing is owed.
+assumption_that_the_system_breaks_with_its_values
+	right T
+	> realizable (G ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) != 0)) -> (G (o2[t]:sbf = 0 && o2[t]:sbf = 1))
+
+# The same, asked of the way that Spot begins.
+assumption_that_the_system_breaks_with_its_values_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable (G ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) != 0)) -> (G (o2[t]:sbf = 0 && o2[t]:sbf = 1))
+
+# The input 0 keeps the assumption whatever is written, and what is owed cannot be met.
+assumption_that_the_input_can_always_keep
+	right F
+	> realizable (G ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0)) -> (G (o2[t]:sbf = 0 && o2[t]:sbf = 1))
+
+# The same, asked of the way that Spot begins.
+assumption_that_the_input_can_always_keep_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable (G ([t < 1] || (i1[t]:sbf & o1[t-1]:sbf) = 0)) -> (G (o2[t]:sbf = 0 && o2[t]:sbf = 1))
+
+# The same for the index of a recurrence: the 2 must not get lost.
+index_of_a_recurrence_given_for_a_step_is_refused
+	right refused
+	> off[n](x) := o1[n]:sbf = x
+	> n off[2](0)
+
+# Here the parameter is a value, and 0 is put for it.
+number_given_for_a_value_is_answered
+	right text o1\[t\]:sbf = 0
+	> off(x:sbf) := o1[t]:sbf = x
+	> n off(0)
+
+# Outside all braces the constant is one of the query: not every value of it makes the
+# specification realizable, and 0 does.
+constant_outside_is_a_condition_still
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> realizable always (i1[t]:sbf & <:c>:sbf) = 0
+	> realizable (always (i1[t]:sbf & <:c>:sbf) = 0) && <:c>:sbf = 0
+	> realizable (always (i1[t]:sbf & <:c>:sbf) = 0) && <:c>:sbf != 0
+
+# Each goal alone needs the output, and by turns both are met again and again.
+two_goals_that_share_an_output_by_turns
+	right T
+	> realizable (G F (o1[t]:sbf = i1[t]:sbf)) && (G F (o1[t]:sbf = i2[t]:sbf))
+
+# The same, asked of the way that Spot begins.
+two_goals_that_share_an_output_by_turns_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable (G F (o1[t]:sbf = i1[t]:sbf)) && (G F (o1[t]:sbf = i2[t]:sbf))
+
+# Each alone is met; the rule leaves nothing for the goal.
+rule_and_goal_that_want_the_same_output_otherwise
+	right F
+	> realizable (G (o1[t]:sbf = i1[t]:sbf)) && (G F (o1[t]:sbf != i1[t]:sbf))
+
+# The same, asked of the way that Spot begins.
+rule_and_goal_that_want_the_same_output_otherwise_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable (G (o1[t]:sbf = i1[t]:sbf)) && (G F (o1[t]:sbf != i1[t]:sbf))
+
+# Each alone is met. An input that is never 0 leaves no step for the 0 once the copy goes on for
+# ever.
+goal_and_a_rule_from_some_step_on_share_an_output
+	right F
+	> realizable (G F (o1[t]:sbf = 0)) && (F G (o1[t]:sbf = i1[t]:sbf))
+
+# The same, asked of the way that Spot begins.
+goal_and_a_rule_from_some_step_on_share_an_output_without_the_direct_route
+	right F
+	> set ltl-fixpoint-route off
+	> realizable (G F (o1[t]:sbf = 0)) && (F G (o1[t]:sbf = i1[t]:sbf))
+
+# Copy whether the input is 0: each promise is owed only where its own assumption comes again and
+# again.
+two_answers_to_an_input_share_an_output
+	right T
+	> realizable ((G F (i1[t]:sbf = 0)) -> (G F (o1[t]:sbf = 0))) && ((G F (i1[t]:sbf != 0)) -> (G F (o1[t]:sbf != 0)))
+
+# The same, asked of the way that Spot begins.
+two_answers_to_an_input_share_an_output_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable ((G F (i1[t]:sbf = 0)) -> (G F (o1[t]:sbf = 0))) && ((G F (i1[t]:sbf != 0)) -> (G F (o1[t]:sbf != 0)))
+
+# The output changes at every step and still meets the three values by turns.
+three_goals_beside_a_rule_share_an_output
+	right T
+	> realizable (G ([t < 1] || o1[t]:bv[2] != o1[t-1]:bv[2])) && (G F (o1[t]:bv[2] = 0)) && (G F (o1[t]:bv[2] = {1}:bv[2])) && (G F (o1[t]:bv[2] = {2}:bv[2]))
+
+# The same, asked of the way that Spot begins.
+three_goals_beside_a_rule_share_an_output_without_the_direct_route
+	right T
+	> set ltl-fixpoint-route off
+	> realizable (G ([t < 1] || o1[t]:bv[2] != o1[t-1]:bv[2])) && (G F (o1[t]:bv[2] = 0)) && (G F (o1[t]:bv[2] = {1}:bv[2])) && (G F (o1[t]:bv[2] = {2}:bv[2]))
+
+# A goal that comes again and again is one of the last step there; the inputs can differ at every
+# step, so no last step meets both.
+two_goals_that_share_an_output_over_finite_runs
+	right F
+	> set ltl-semantics finite
+	> realizable (G F (o1[t]:sbf = i1[t]:sbf)) && (G F (o1[t]:sbf = i2[t]:sbf))
+
+# With an output for each both are met at the last step.
+two_goals_with_outputs_of_their_own_over_finite_runs
+	right T
+	> set ltl-semantics finite
+	> realizable (G F (o1[t]:sbf = i1[t]:sbf)) && (G F (o2[t]:sbf = i2[t]:sbf))
+
+# One step apart they ask for different values, and nothing folds.
+two_names_of_the_time_one_step_apart
+	right text o1\[(n|t)-1\]:sbf = 0
+	> n G (o1[n-1]:sbf = 0 && o1[t]:sbf != 0)
+
+# The same with two plain types.
+stream_with_two_plain_types_in_two_lines_is_refused
+	right refused
+	> s(x:sbf) := o5[t]:bv[2] = 0
+	> sat always (s(0) && o5[t]:sbf = 1)
+
+# r[n] is Pascal's triangle modulo 2 at n, n-1: T exactly where n is a power of two.
+two_indices_with_a_written_index
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> g[0,m]() := T
+	> g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> r[0]() := T
+	> r[n]() := g[n,n-1]()
+	> sat r[4]()
+	> sat r[6]()
+	> sat r[8]()
+	> sat r[9]()
+
+# At m = 2 the rounds are T, T, F, F again and again: a cycle, so F.
+second_index_that_stays_fixed
+	right F
+	> g[0,m]() := T
+	> g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> r[0]() := T
+	> r[n]() := g[n,2]()
+	> sat r()
+
+# Only the second one grows.
+first_index_that_stays_fixed
+	right F
+	> g[0,m]() := T
+	> g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> r[0]() := T
+	> r[n]() := g[2,n]()
+	> sat r()
+
+# g[3, 2] would need g[3, 3], and that g[3, 4]: it never comes to a first round.
+index_that_goes_up_is_refused
+	right refused
+	> g[n,0]() := T
+	> g[n,m]() := g[n,m+1]()
+	> sat g[3,2]()
+
+# README: each call swaps the indices, so their difference only changes sign and stays bounded;
+# the rounds come back.
+two_indices_that_grow_together_with_a_swap
+	right text %[0-9]+: Y[^=]* = 0
+	> g[0,m](Y) := Y = 0
+	> g[n,m](Y) := !g[m,n-1](Y)
+	> f[n](Y) := g[n,n](Y)
+	> normalize f(Y)
+
+# On the diagonal a[n,n] = !a[n-1,n-1]: T, F, T, F, a cycle, so F.
+two_indices_that_go_down_together
+	right F
+	> a[0,m]() := T
+	> a[n,m]() := !a[n-1,m-1]()
+	> b[n]() := a[n,n]()
+	> sat b()
+
+# k has two indices, and one is written.
+too_few_places_are_refused
+	right refused
+	> k[n,0]() := F
+	> k[n,m]() := T
+	> valid k[2]()
+
+# One index is left out by leaving out the brackets.
+empty_brackets_are_refused
+	right refused
+	> v[0]() := T
+	> v[n]() := v[n-1]()
+	> valid v[]()
+
+# With 1 the rule holds at every step, with 0 it breaks at step 0.
+missing_value_without_once_changes_the_truth_and_is_refused
+	right refused
+	> realizable G ([t = 0] <-> ([t = 0] && o6[t-1]:bv[1] = 1))
+
+# It cannot send 1 to 0.
+homomorphism_keeps_1
+	right F
+	> sat ex h:hom<sbf,bv[1]> h(1) = 0
+
+# Below the atom 01 there is only the atom itself and 0. If h sends it to 1, no x below it but 0
+# goes to 0; an atomless algebra would have one.
+homomorphism_of_an_algebra_with_atoms
+	right text %[0-9]+: F.*%[0-9]+: T
+	> sat ex h:hom<bv[2],bv[1]> (h({1}:bv[2]) = 1 && (ex x:bv[2] (x != 0 && (x & {2}:bv[2]) = 0 && h(x) = 0)))
+	> sat ex h:hom<bv[2],bv[1]> (h({1}:bv[2]) = 0 && (ex x:bv[2] (x != 0 && (x & {2}:bv[2]) = 0 && h(x) = 0)))
+
+# Such an operator can send one point to many, and questions of this kind are undecidable in
+# general; the message says so.
+one_hemimorphism_for_all_steps_on_changing_streams_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> always (h(o1[t]:sbf) = o2[t]:sbf && h(o2[t]:sbf) != o1[t]:sbf)
+
+# The hemimorphism that sends every element but 0 to 1 gives 1 at both, and 0 at 0.
+meet_at_a_variable_and_its_complement_under_a_hemimorphism
+	right T
+	> sat ex h:hemi<sbf,sbf> ex x:sbf h(x) & h(x') != h(0) & h(1)
+
+# A homomorphism gives 0 both ways.
+meet_at_a_variable_and_its_complement_under_a_homomorphism
+	right F
+	> sat ex h:hom<sbf,sbf> ex x:sbf h(x) & h(x') != h(0) & h(1)
+
+# A homomorphism can exchange x and its complement; then x & h(x) is 0 at both, and 1 at 1.
+variable_beside_its_image_is_no_function_of_the_variable_alone
+	right T
+	> sat ex h:hom<sbf,sbf> ex x:sbf ((x & h(x)) | (x' & h(x'))) != h(1)
+
+# k is free.
+call_without_a_definition_at_each_step_is_refused
+	right refused
+	> sat F(k():sbf = 0) && F(k():sbf != 0)
+
+# k is free, also where no k would do.
+call_without_a_definition_beside_its_opposite_is_refused
+	right refused
+	> sat k():sbf = 0 && k():sbf != 0
+
+# foo is free, also where the answer does not need it.
+call_without_a_definition_beside_t_is_refused
+	right refused
+	> sat foo(1:sbf):sbf = 0 || T
+
+# Nothing is put in for the call, so nothing is said on g.
+nnf_keeps_a_call_of_a_name_without_a_definition
+	right text %[0-9]+: ex [a-z0-9]+:sbf g\([a-z0-9]+\) = a
+	> nnf ex b:sbf g(b) = a:sbf
+
+# x is the complement of b, so b != 0 says a != 1.
+qelim_of_a_name_with_a_definition
+	right text %[0-9]+: T
+	> g(x:sbf):sbf := x'
+	> valid all a:sbf ((ex b:sbf (g(b) = a && b != 0)) <-> a != 1)

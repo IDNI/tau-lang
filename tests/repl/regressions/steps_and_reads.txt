@@ -1,0 +1,1285 @@
+# What a statement about time says: where it starts, what a read before step 0 or
+# ahead does, how far an operator reaches, goals that come again and again.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# %-1 is the entry one before the last. The last entry is o1[0] = 0, so %-1
+# is o1[0] = 1, and o1[0] = 1 with o1[0] = 1 is satisfiable. If %-1 meant the
+# last entry, o1[0] = 0 with o1[0] = 1 would not be.
+history_minus_one_is_one_before_the_last
+	right T
+	> n o1[0]:sbf = 1
+	> n o1[0]:sbf = 0
+	> sat (%-1 && o1[0]:sbf = 1)
+
+# Shifting a 32-bit value left by 32 moves every bit out, so the result is 0.
+shift_by_the_word_width_is_zero_at_32_bits
+	right T
+	> valid {1}:bv[32] << {32}:bv[32] = {0}:bv[32]
+
+# Every 32-bit value shifted left by 32 moves all its bits out, so the result
+# is 0 whatever the value.
+shift_by_the_word_width_is_zero_for_every_value
+	right T
+	> valid all x:bv[32] (x << {32}:bv[32] = {0}:bv[32])
+
+# Absorption: o1 | (o1 & o2) holds exactly where o1 = 1, so the disjunction
+# is equivalent to o1 = 1. The normalized form may be left unsimplified, but it
+# means the same formula: no program separates the two, so the biconditional
+# is never false and its negation is unsatisfiable.
+normalized_disjunction_means_what_it_was_typed
+	right F
+	> n (o1[0]:sbf | (o1[0]:sbf & o2[0]:sbf)) = 1
+	> sat !((%1) <-> (o1[0]:sbf = 1))
+
+# The same normalized form is about o1 only. Against o2, which is independent
+# of o1, the biconditional fails for some program, so its negation is satisfiable.
+normalized_disjunction_is_not_another_stream
+	right T
+	> n (o1[0]:sbf | (o1[0]:sbf & o2[0]:sbf)) = 1
+	> sat !((%1) <-> (o2[0]:sbf = 1))
+
+# Questions on overflow warnings, cast operands, shifts, guarded reads of the
+# previous step, the printed bit of Boolean constants, and the default of the
+# self-check. ../check_regressions.cmake says how a question is written and asked.
+# A chain of comparisons a <= b <= c is two comparisons. Its middle term is a
+# division whose divisor can be 0. At a step with divisor 0 the quotient is the
+# maximum of the type, and the atom 0 <= quotient is true there, so a run reaches
+# the operation with the atom true, and the check warns that the divisor is 0.
+comparison_chain_warns_at_a_divisor_that_can_be_0
+	right text divisor is 0
+	> realizable always ({0}:bv[24] <= i1[t]:bv[24] / i2[t]:bv[24] <= {16777215}:bv[24])
+
+# The same constraint written as two comparisons. It warns the same way, as it
+# did before the chain was covered.
+two_comparisons_warn_at_a_divisor_that_can_be_0
+	right text divisor is 0
+	> realizable always ({0}:bv[24] <= i1[t]:bv[24] / i2[t]:bv[24] && i1[t]:bv[24] / i2[t]:bv[24] <= {16777215}:bv[24])
+
+# Over two bits the complement of x is 3 - x, and XOR with 2 flips the high bit.
+# So x' ^ 2 = 1 exactly when x' = 3, that is x = 0. The two sides agree at every x.
+xor_of_a_complement_equal_to_one_means_zero
+	right T
+	> valid all x:bv[2] (({1}:bv[2] = x' ^ {2}:bv[2]) <-> x = {0}:bv[2])
+
+# The same shape with x = 1 on the right side fails: x' ^ 2 = 1 holds only at
+# x = 0, so the two sides differ at x = 1 and at x = 0.
+xor_of_a_complement_equal_to_one_does_not_mean_one
+	right F
+	> valid all x:bv[2] ((x' ^ {2}:bv[2] = {1}:bv[2]) <-> x = {1}:bv[2])
+
+# The claim is that at some step after the first, the input read one step back is
+# 1. The guard [t > 0] keeps step 0 out of it. The environment keeps i1 at 0, so no
+# step satisfies the claim, and it is not realizable.
+guarded_eventually_read_is_false_under_infinite_traces
+	right F
+	> realizable F([t > 0] && i1[t-1]:bv[1] = 1)
+
+# Without the guard the read at step 0 is one step before the start, which has no
+# value, so over infinite traces the formula is refused and gets no verdict.
+unguarded_eventually_read_before_the_start_is_refused
+	right refused
+	> realizable F(i1[t-1]:bv[1] = 1)
+
+# A shift by 40 moves every bit of an 8-bit value out, so the result is 0 whatever
+# the value is, since the amount is past the width.
+shift_by_more_than_the_word_width_is_zero
+	right T
+	> valid all x:bv[8] (x << {40}:bv[8] = {0}:bv[8])
+
+# A specification is satisfiable when it is realizable. The copy is realizable, so
+# sat is T.
+sat_of_the_copier_is_true
+	right T
+	> sat G(o1[t]:sbf = i1[t]:sbf)
+
+# valid asks whether no trace violates the copy. A trace with input 1 and output 0
+# at step 0 violates it, so the copy is not valid: F.
+valid_of_the_copier_is_false
+	right F
+	> valid G(o1[t]:sbf = i1[t]:sbf)
+
+# The command realizable is the alias that stays: the copy is realizable, so T.
+realizable_of_the_copier_is_true
+	right T
+	> realizable G(o1[t]:sbf = i1[t]:sbf)
+
+# Boolean functions have no sum: + is refused on a stream of type sbf, so the
+# formula is refused with a message.
+sbf_sum_is_refused
+	right refused
+	> realizable always o1[t]:sbf = i1[t]:sbf + i1[t]:sbf
+
+# The neighbour with the symmetric difference is not refused. A stream xor'ed with
+# itself is 0 at every step, so the output must be 0 at every step, and the program
+# that outputs 0 does that: T.
+sbf_xor_of_a_stream_with_itself_is_zero
+	right T
+	> realizable always o1[t]:sbf = i1[t]:sbf ^ i1[t]:sbf
+
+# Braces around a formula of type tau alone are a syntax error, and the message
+# says to write the set with its type.
+brace_of_a_formula_is_refused
+	right refused
+	> sat {{ always o1[t]:sbf = 0 }} != 0
+
+# Questions on the semantic operators -, &&& and ||| when they stand at the top of a
+# specification: the refusal of one under a syntactic operator, the complement and
+# the meet of specifications, the equality of two specifications by their
+# difference, the commutativity of the meet and the join, a set and its complement,
+# a lookback on an input, and finite traces. ../check_regressions.cmake says how a
+# question is written and asked.
+# A semantic operator under G is refused: it stands below a syntactic operator.
+semantic_under_always_is_refused
+	right refused
+	> realizable G(-(o1[t]:sbf = 1))
+
+# A semantic operator under || is refused.
+semantic_under_or_is_refused
+	right refused
+	> realizable (-(G(o1[t]:sbf = i1[t]:sbf))) || G(o1[t]:sbf = 0)
+
+# A semantic operator under ! is refused.
+semantic_under_not_is_refused
+	right refused
+	> realizable !(-(G(o1[t]:sbf = i1[t]:sbf)))
+
+# A complement under && is refused: the syntactic && stands above it.
+complement_under_and_is_refused
+	right refused
+	> realizable (-(G(o1[t]:sbf = i1[t]:sbf))) && G(o1[t]:sbf = 0)
+
+# The symmetric difference of two sets is the part in exactly one of them, which
+# is a & b' | a' & b. The identity holds for every value of the two streams.
+symmetric_difference_is_the_xor_of_its_sides
+	right T
+	> valid (o1[0]:sbf ^ o2[0]:sbf) = ((o1[0]:sbf & o2[0]:sbf') | (o1[0]:sbf' & o2[0]:sbf))
+
+# The formula reads o1 one step back at step 0, where no value is chosen by the
+# formula, so it is refused. The refusal names that read.
+refusal_names_the_read_it_refuses
+	right refused
+	right text o1\[t-1\]
+	> sat always o1[t]:sbf = o1[t-1]:sbf
+
+# Under overflow off a bare cast that narrows its other operand, here y from
+# eight bits to four, is refused. The refusal is deliberate, so the answer is a
+# refusal and not a verdict.
+bare_cast_that_narrows_is_refused_under_overflow_off
+	right refused
+	> overflow off
+	> sat (bv) y:bv[8] = x:bv[4]
+
+# A semantic operator under a syntactic one is refused, and the refusal says that
+# the operator is allowed only at the top level.
+semantic_operator_under_or_is_refused_at_top_level
+	right refused
+	right text top level
+	> realizable (-(o1[0]:sbf = 1)) || (o2[0]:sbf = 1)
+
+# With the strategy asked for, a realizable formula answers T and gives no
+# internal error. The question does not force ltlsynt to fail; it keeps the
+# normal path of the command under test.
+ltl_witness_verdict_has_no_internal_error
+	right T
+	right no internal error
+	flags --ltl-witness true
+	> realizable G(o1[t]:bv[1] = i1[t]:bv[1])
+
+# A value in braces is itself a set of programs. Braces inside braces are no notation.
+braces_inside_braces_are_refused
+	right refused
+	> sat {{F}}
+
+# A declared stream keeps its type for the rest of the session. The second
+# declaration is refused, and the question after it is asked over 8 bits still.
+declared_stream_keeps_its_type_in_the_session
+	right text %1: T.*%1: T
+	right text Incompatible type information in o1
+	> o1 : bv[8] := out console
+	> sat o1[0]:bv[8] = {1}:bv[8]
+	> o1 : bv[4] := out console
+	> sat o1[0]:bv[8] = {1}:bv[8]
+
+# With the record type declared, the members of o are members of the declared
+# stream. At each step o's member a can be 1 while its member b is 0, so the
+# statement holds at every step and the answer is T.
+record_member_on_a_declared_record_stream_holds_at_each_step
+	right T
+	> type Point = {a: sbf, b: sbf}
+	> o : Point := out console
+	> sat always (o[t].a = 1 && o[t].b = 0)
+
+# The recurrence f adds one to its argument at each step. The argument x is unknown,
+# so the steps do not repeat as written. But over eight bits the value comes back to
+# x after 256 steps, so the steps repeat in value. normalize must find that loop and
+# end, and must not run to the time limit.
+normalize_recurrence_over_unknown_x_ends
+	right text %1: 0:bv
+	right no time limit reached
+	flags --time-limit 10
+	> f[0](x:bv[8]):bv[8] := x
+	> f[n](x:bv[8]):bv[8] := f[n-1](x) + {1}:bv[8]
+	> normalize f(x:bv[8])
+
+# p is defined for one argument and again for two. A call with two arguments is
+# right, so it is answered: o1 = o2 at step 0 has a program, so the answer is T. No
+# note says that the call takes the wrong number of arguments.
+arity_note_absent_when_another_definition_fits
+	right T
+	right no [Tt]akes
+	> p(x:sbf) := x = 0
+	> p(x:sbf, y:sbf) := x = y
+	> sat p(o1[0]:sbf, o2[0]:sbf)
+
+# Braces around a formula written twice were the old spelling of a set of programs.
+# They are a syntax error now, so the question is refused.
+double_braces_around_a_formula_are_refused
+	right refused
+	> sat {{ o1[0]:sbf = 1 }}
+
+# On every trace either i1 is always 0 or it is sometimes not 0, so the formula join with
+# || holds on every trace, and the answer is T.
+double_pipe_join_of_the_two_formulas_is_valid
+	right T
+	> valid (always i1[t]:sbf = 0) || (sometimes i1[t]:sbf != 0)
+
+# The guard [t > 0] keeps the read of the previous step off step 0. A program whose o1 is
+# 0 at every step makes the premise false at every step, so the implication holds on
+# every input: the specification is realizable, T.
+decreasing_meet_spec_is_realizable_in_sbf
+	right T
+	> realizable G([t > 0] -> ((o1[t-1]:sbf & i1[t]:sbf) != 0 -> (o1[t]:sbf = (o1[t-1]:sbf & i1[t]:sbf) && 0 < o2[t]:sbf && o2[t]:sbf < o1[t]:sbf)))
+
+# The same argument in two bits: the program whose o1 is 0 makes the premise false at
+# every step. The answer is T.
+decreasing_meet_spec_is_realizable_in_two_bits
+	right T
+	> realizable G([t > 0] -> ((o1[t-1]:bv[2] & i1[t]:bv[2]) != 0 -> (o1[t]:bv[2] = (o1[t-1]:bv[2] & i1[t]:bv[2]) && 0 < o2[t]:bv[2] && o2[t]:bv[2] < o1[t]:bv[2])))
+
+# The same argument in eight bits: the answer is T. The time limit makes the question also
+# check that bv[8] gives an answer in time.
+decreasing_meet_spec_is_realizable_in_eight_bits
+	flags --time-limit 60
+	right T
+	> realizable G([t > 0] -> ((o1[t-1]:bv[8] & i1[t]:bv[8]) != 0 -> (o1[t]:bv[8] = (o1[t-1]:bv[8] & i1[t]:bv[8]) && 0 < o2[t]:bv[8] && o2[t]:bv[8] < o1[t]:bv[8])))
+
+# The program that outputs 0 at every step satisfies G(i2 = 1 -> o2 = 0) on every input,
+# so the specification is realizable: T.
+realizable_conditional_is_true
+	right T
+	> realizable G(i2[t]:sbf = 1 -> o2[t]:sbf = 0)
+
+# The inputs can keep i2 at 0 forever, and then F(i2 = 1 && o2 != 0) never holds for any
+# program. So the specification is not realizable: F.
+realizable_future_that_no_input_forces_is_false
+	right F
+	> realizable F(i2[t]:sbf = 1 && o2[t]:sbf != 0)
+
+# Not G(p -> q) is the same as F(p and not q) on every trace, so the equivalence holds on
+# every trace: T.
+conditional_is_the_exact_complement_of_the_future_violation
+	right T
+	> valid G(i2[t]:sbf = 1 -> o2[t]:sbf = 0) <-> !F(i2[t]:sbf = 1 && o2[t]:sbf != 0)
+
+# Tau as one Boolean algebra of sets of programs: a term of type tau is the
+# set of the programs that realize its specification, and its operations are
+# the set operations. These questions check the zero, the union, the
+# complement, the splits and the braces that are refused.
+# ../check_regressions.cmake says how a question is written and asked.
+# A term of type tau is written once, as { S }:tau. Two pairs of braces round
+# a specification, {{ S }}, are a syntax error: the question has no verdict,
+# and the message says why.
+braces_round_a_specification_are_a_syntax_error
+	right refused
+	> sat {{ always o1[t]:sbf = 0 }}
+
+# The product binds tighter than the sum, so 1 + 2 * 3 is 1 + 6 = 7 in
+# bitvectors of eight bits, which the question says.
+product_binds_tighter_than_sum_in_terms
+	right T
+	> sat {1}:bv[8] + {2}:bv[8] * {3}:bv[8] = {7}:bv[8]
+
+# Read as (1 + 2) * 3 the same term is 9, so the question "= 9" is F: the
+# grammar does not read the sum first.
+sum_is_not_read_before_product
+	right F
+	> sat {1}:bv[8] + {2}:bv[8] * {3}:bv[8] = {9}:bv[8]
+
+# Bit vectors: a product is done before a sum. Under overflow on, arithmetic wraps
+# at the width, 8 bits here, and 1 + 1 + 2 * 3 * 4 is 1 + 1 + 24, which is 26.
+# Read with the sum first, (1 + 1 + 2 * 3) * 4, it would be 32.
+bv8_product_before_sum_gives_26
+	right T
+	> overflow on
+	> sat {1}:bv[8] + {1}:bv[8] + {2}:bv[8] * {3}:bv[8] * {4}:bv[8] = {26}:bv[8]
+
+# The same sum is not 32, the value the other grouping would give, so the answer is F.
+bv8_product_before_sum_is_not_32
+	right F
+	> overflow on
+	> sat {1}:bv[8] + {1}:bv[8] + {2}:bv[8] * {3}:bv[8] * {4}:bv[8] = {32}:bv[8]
+
+# One stream cannot have two types on one line. Here o1 is sbf in one part of the
+# formula and bv[1] in another, so the line is a type error, and the message names o1.
+one_stream_sbf_and_bv1_on_one_line_is_refused
+	right refused
+	right text Incompatible type information in o1
+	right no Incompatible type information in o1.*Incompatible type information in o1
+	> sat always (o1[t]:sbf = 0 && o1[t]:bv[1] = 0)
+
+# The same stream with one type given twice is no conflict: o1 is 0 at every step.
+one_stream_sbf_twice_on_one_line_is_accepted
+	right T
+	> sat always (o1[t]:sbf = 0 && o1[t]:sbf = 0)
+
+# The order of the two parts does not change the answer: bv[1] first is a type error too.
+one_stream_bv1_and_sbf_on_one_line_is_refused_in_reverse_order
+	right refused
+	right text Incompatible type information in o1
+	> sat always (o1[t]:bv[1] = 0 && o1[t]:sbf = 0)
+
+# A declaration outside a command lasts for the line. With o1 declared bv[1], o1 is 0
+# or 1 at every step, so it is never neither, and the question is F.
+declaration_bv1_then_comparison_on_one_line
+	right F
+	> o1 : bv[1] := out console. sat always (o1[t] != 0 && o1[t] != 1)
+
+# The same two commands on separate lines give the same answer.
+declaration_bv1_then_comparison_on_separate_lines
+	right F
+	> o1 : bv[1] := out console
+	> sat always (o1[t] != 0 && o1[t] != 1)
+
+# The same where the command itself types the stream: the declaration binds, and the
+# command that writes another type is refused.
+session_bv1_then_sbf_in_the_command_is_refused
+	right refused
+	> o1 : bv[1] := out console
+	> sat always o1[t]:sbf = 0
+
+# A refused line changes nothing. After the refused line, o2 is still bv[1], so o2 is
+# 0 or 1 at every step and the question is F.
+refused_line_does_not_change_the_session
+	right F
+	> o2 : bv[1] := out console
+	> sat always (o2[t]:sbf = 0 && o2[t]:bv[1] = 0)
+	> sat always (o2[t] != 0 && o2[t] != 1)
+
+# A fixed step read must not be lost. The output can copy the input at step 0
+# and keep it in later steps: o1[t] = o1[t-1] with o1[0] = i1[0] sets o1 to
+# i1[0] at every step, so the requirement is realizable.
+repeated_fixed_step_read_is_realizable
+	right T
+	> realizable always o1[t]:bv[1] = i1[0]:bv[1]
+
+# Questions on the time of a statement with no future operator, on a comparison
+# of an iff with since, on a time not under a temporal operator, on a since
+# with flags, and on the hemimorphisms. ../check_regressions.cmake says how a
+# question is written and asked.
+# A formula with a past operator and no future one is a statement about step 0
+# only. H (o1 = 0) at the root is o1[0] = 0, so the value at step 1 is free:
+# o1[0] = 0 with o1[1] = 1 is satisfiable. Read at every step, the same formula
+# would also fix o1[1] = 0.
+no_implicit_always_past_formula_reads_step_zero_only
+	right T
+	> sat H (o1[t]:bv[1] = 0) && o1[1]:bv[1] = 1
+
+# Read at step 0, the left side says only that o2 holds at step 0. The right
+# side, always of the same since, says it at every step. Take o1 = 0 at every
+# step and o2 = 1 at step 0 only. The left side holds at step 0. The right side
+# needs at step 1 some step s <= 1 with o2 = 1 and o1 = 1 on (s, 1]; s = 0 fails
+# because o1[1] = 0, and s = 1 fails because o2[1] = 0. So the right side is false
+# at step 0 and the biconditional is false there: the formula is not valid.
+since_on_one_side_of_an_iff_is_read_at_step_zero
+	right F
+	> valid ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) <-> always ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1))
+
+# With always on both sides the two sides say the same at every step, so the
+# biconditional holds on every trace.
+iff_with_always_on_both_sides_is_valid
+	right T
+	> valid always ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) <-> always ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1))
+
+# A time t outside every temporal operator is too open: the formula is refused
+# with its message, before any step is read.
+free_time_outside_every_temporal_operator_is_refused
+	right refused
+	right text Time t occurs outside a temporal operator
+	> sat o1[t]:bv[1] = 1
+
+# The same atom under always is a statement about every step, and holds on a
+# trace where o1 = 1 at every step, so it is satisfiable.
+same_atom_under_always_is_satisfiable
+	right T
+	> sat always o1[t]:bv[1] = 1
+
+# A since inside a statement, with its own flag: o1 = 1 at every step, o2 = 1
+# at step 0 only, and i1 = 1 at every step. At each step t the since has the
+# witness s = 0: o2 holds at 0, and i1 holds on (0, t]. So the first conjunct
+# holds at every step, and the second conjunct, o1 = 1 at some step, holds too.
+# The formula is satisfiable.
+since_with_flags_inside_always_is_satisfiable
+	right T
+	> sat (always ((o1[t]:bv[1] = 1) -> ((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t]:bv[1] = 1)))
+
+# The same statements with o2 = 0 at every step: the since never holds, so the
+# first conjunct forces o1 = 0 at every step, and then o1 = 1 at some step is
+# impossible. The formula is unsatisfiable.
+since_with_flags_and_no_second_input_is_unsatisfiable
+	right F
+	> sat (always ((o1[t]:bv[1] = 1) -> ((i1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t]:bv[1] = 1))) && (always (o2[t]:bv[1] = 0))
+
+# Questions on the step-0 reading of a formula with a past operator alone, on
+# a formula kept in the REPL memory, on a type written on a call, on the function
+# quantifier, on hemimorphisms, homomorphisms, Galois homomorphisms and
+# xhemimorphisms, and on tau being atomless. ../check_regressions.cmake says how a
+# question is written and asked.
+# A past operator with no future operator is a statement about step 0 only. H
+# of a formula asks it at step 0 itself, and nothing at step 1. So o1 = 1 at
+# step 0 and o1 = 0 at step 1 satisfies it: T.
+past_only_formula_is_asked_at_step_0
+	right T
+	> sat H (o1[t]:bv[1] = 1) && o1[1]:bv[1] = 0
+
+# The same statement at step 0 asks o1 = 1 at step 0. With o1 = 0 there,
+# nothing satisfies it: F.
+past_only_formula_at_step_0_fixes_o1_0
+	right F
+	> sat H (o1[t]:bv[1] = 1) && o1[0]:bv[1] = 0
+
+# A formula stored in the REPL memory is decided where it is used. The stored
+# o1 = 1 holds at every step on some trace, so always of it is satisfiable: T.
+repl_entry_is_checked_at_use_with_always
+	right T
+	> o1[t]:bv[1] = 1
+	> sat always %1
+
+# The stored formula reads o1 one step before step 0. Deciding it alone asks
+# about a step before step 0, which does not exist: refused.
+repl_bare_entry_reading_before_step_0_is_refused
+	right refused
+	> o1[t-1]:bv[1] = 1
+	> sat %1
+
+# The definition adds 2 to an 8-bit number, so the call f(x) with the type written
+# on it is x + 2 modulo 256. At x = 255 the sum is 1, so one x gives 1: T.
+typed_call_keeps_its_type
+	right T
+	> sat f(x:bv[8]):bv[8] := x + {2}:bv[8]. ex x:bv[8] (f(x):bv[8] = {1}:bv[8])
+
+# The same call with x = 1 gives 3, not 1, so the two conditions together have no
+# solution: F.
+typed_call_keeps_its_type_neighbour
+	right F
+	> sat f(x:bv[8]):bv[8] := x + {2}:bv[8]. ex x:bv[8] (f(x):bv[8] = {1}:bv[8] && x = {1}:bv[8])
+
+# A data quantifier over a temporal scope takes one value for the whole scope. So
+# o1 cannot be 0 at step 0 and 1 at step 1 while it stays one constant value: F.
+data_quantifier_over_temporal_scope_is_rigid
+	right F
+	> sat (ex x:bv[1] always (o1[t]:bv[1] = x)) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# With the quantifier inside the temporal scope the value may change at each step:
+# the sequence 0, 1, ... is one such run: T.
+data_quantifier_inside_temporal_scope_is_per_step
+	right T
+	> sat (always ex x:bv[1] (o1[t]:bv[1] = x)) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# A realizability question with the two clauses at step 0 only and sometimes o1:
+# o1 can be chosen as 0 at step 0 when i1 is 1, and can be 1 at a later step.
+# So the specification is realizable: T.
+sometimes_output_with_step0_clauses_is_realizable
+	right T
+	> realizable sometimes o1[t]:bv[1] = 1 && (i1[0]:bv[1] = 1 || o1[0]:bv[1] = 1) && (i1[0]:bv[1] = 0 || o1[0]:bv[1] = 0)
+
+# The same two clauses kept at every step: when the input is 1 the output must be 0
+# at that step, so the environment can keep the input at 1 and the output never
+# becomes 1. The specification is unrealizable: F.
+sometimes_output_with_every_step_clauses_is_unrealizable
+	right F
+	> realizable sometimes o1[t]:bv[1] = 1 && always (i1[t]:bv[1] = 1 || o1[t]:bv[1] = 1) && always (i1[t]:bv[1] = 0 || o1[t]:bv[1] = 0)
+
+# A step of the translation. A bare read of t outside every temporal operator is
+# a statement about step 0 only, so the specification is refused as too open.
+step0_bare_read_is_refused_in_a_specification
+	right refused
+	> realizable o1[t]:bv[1] = i1[t]:bv[1]
+
+# The same read inside always is a statement at every step, and the copying
+# program realizes it.
+step0_read_inside_always_is_realizable
+	right T
+	> realizable always o1[t]:bv[1] = i1[t]:bv[1]
+
+# There is no implicit always: a read at t outside every temporal operator is refused,
+# not read as if `always` stood before it.
+step0_no_implicit_always_in_sat
+	right refused
+	> sat (o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)
+
+# always B holds exactly when sometimes (not B) does not hold, which is the
+# translation always B = not event(not B).
+table_always_is_not_sometimes_of_the_negation
+	right T
+	> valid (always o1[t]:bv[1] = 1) <-> !(sometimes o1[t]:bv[1] != 1)
+
+# always sometimes B holds when B holds at infinitely many steps. Here o1 would
+# have to be 1 infinitely often and 0 at every step: impossible.
+table_always_sometimes_is_infinitely_often_not_always_zero
+	right F
+	> sat (always sometimes o1[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)
+
+# sometimes always B holds when B holds from some step on. Then o1 is 1 from some
+# step on, so o1 = 0 cannot hold infinitely often.
+table_sometimes_always_is_eventually_always_against_infinitely_often
+	right F
+	> sat (sometimes always o1[t]:bv[1] = 1) && (always sometimes o1[t]:bv[1] = 0)
+
+# Both infinitely often: o1 alternates between 1 and 0 forever.
+table_always_sometimes_both_values_alternating
+	right T
+	> sat (always sometimes o1[t]:bv[1] = 1) && (always sometimes o1[t]:bv[1] = 0)
+
+# p until q needs q to happen. If o1 is 1 at every step, q = (o1 = 0) never holds.
+table_until_needs_the_right_side_to_happen
+	right F
+	> sat (o2[t]:bv[1] = 1 U o1[t]:bv[1] = 0) && (always o1[t]:bv[1] = 1)
+
+# p until q holds with o2 = 1 forever and o1 = 0 at some step, so it is satisfiable.
+table_until_holds_when_p_holds_before_q
+	right T
+	> sat (o2[t]:bv[1] = 1 U o1[t]:bv[1] = 0) && (always o2[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)
+
+# always (r -> sometimes g) says no request waits forever. With r at every step and
+# g never, a request waits forever: the formula is false.
+table_response_no_request_waits_forever
+	right F
+	> sat (always (o2[t]:bv[1] = 1 -> sometimes o1[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 1) && (always o1[t]:bv[1] = 0)
+
+# With r at every step and g at infinitely many steps, each request is answered in time.
+table_response_answered_request_holds
+	right T
+	> sat (always (o2[t]:bv[1] = 1 -> sometimes o1[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 1) && (always sometimes o1[t]:bv[1] = 1)
+
+# The since flag: a since b is b now, or a now and a at the step before, with
+# nothing before step 0. If b is 0 at every step, the flag stays 0.
+flag_since_never_holds_when_its_right_side_never_does
+	right F
+	> sat always ((o2[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (always o3[t]:bv[1] = 0)
+
+# If b is 1 at every step, the flag is 1 at every step.
+flag_since_holds_when_its_right_side_always_does
+	right T
+	> sat always ((o2[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (always o3[t]:bv[1] = 1)
+
+# An implication whose two sides are the same formula holds at every step, so the
+# formula is realizable by any program. Spot's program must not crash on it.
+spot_equal_sides_implication_is_realizable
+	right T
+	needs ltlsynt
+	> realizable always (i1[t]:bv[1] = 0 -> i1[t]:bv[1] = 0)
+
+# "Once" is a past operator: once A holds at t when A holds at some step up to
+# t. So once of a join is the join of the onces, at every step.
+past_once_join
+	right T
+	> valid always (once (i1[t]:sbf != 0 || i2[t]:sbf != 0) <-> (once (i1[t]:sbf != 0) || once (i2[t]:sbf != 0)))
+
+# No step has a false formula before it, so once of a false formula is false.
+past_once_of_false_is_false
+	right T
+	> valid always !once (i1[t]:sbf = 0 && i1[t]:sbf != 0)
+
+# Once is not a complement-keeping map. Take i1 = 0 at step 0 and 1 at step 1:
+# once (i1 = 0) holds at step 1 by step 0, but once (i1 != 0) is false at step 0
+# and holds at step 1, so its negation is false at step 1. The two sides differ.
+once_does_not_keep_complement
+	right F
+	> valid always (once (i1[t]:sbf = 0) <-> !once (i1[t]:sbf != 0))
+
+# h is bound by nothing and no definition of it applies.
+free_operator_on_a_finite_domain_is_refused
+	right refused
+	> sat always (o1[t]:bv[4] = h(i1[t]:bv[4]))
+
+# The argument is a constant; the operator h is bound by nothing.
+free_operator_at_a_constant_is_refused
+	right refused
+	> sat always (o1[t]:sbf = h(<:c>:sbf) & i1[t]:sbf)
+
+# The neighbour: a stream of sbf values is accepted.
+stream_of_sbf_accepted
+	right T
+	> sat always (o1[t]:sbf = i1[t]:sbf)
+
+# Signed and float numbers over bitvectors, bare 1, the order of bitvectors,
+# sat and realizability, the free operators of a temporal spec, and a few
+# checks of the fixpoint route. ../check_regressions.cmake says how a question
+# is written and asked.
+# Sat asks whether the system can win the game, so an input that the
+# environment may choose is not held to 0.
+sat_of_input_condition_is_realizability
+	right F
+	> sat always (i1[t]:sbf = {0}:sbf)
+
+# The system can keep an output at 0 at every step, so this is satisfiable.
+sat_of_output_condition_is_realizable
+	right T
+	> sat always (o1[t]:sbf = {0}:sbf)
+
+# The bits 1111 read as int[4] are -1, the same carrier of bits.
+int_minus_one_is_all_ones
+	right T
+	> valid {#b1111}:int[4] = {-1}:int[4]
+
+# A bare 1 at int is refused, since it would mean -1 or a NaN.
+bare_one_at_int_refused
+	right refused
+	> valid 1:int[4] = {1}:int[4]
+
+# The same number written with braces is accepted.
+bare_one_at_int_braced_accepted
+	right T
+	> valid {1}:int[4] = {1}:int[4]
+
+# A cast converts the value: the integer 1 becomes the float 1.0.
+cast_converts_value
+	right T
+	> valid (f32) {1}:int[32] = {1}:float[8,24]
+
+# Under overflow off, an unsigned operand is promoted to a signed type one bit
+# wider, so 15 + (-1) is 14 in int[6].
+mixed_promotes_unsigned
+	right T
+	> overflow off
+	> valid {15}:bv[4] + {-1}:int[4] = {14}:int[6]
+
+# A free operator under one polarity in a temporal spec must be written or
+# have a finite domain, so this is refused.
+free_one_polarity_refused
+	right refused
+	> sat always (r(i1[t]:sbf) <= o1[t]:sbf)
+
+# Two one-polarity conditions on a free operator together are the undecidable
+# class, which is refused.
+free_one_polarity_conjunction_refused
+	right refused
+	> sat always (r(i1[t]:sbf) <= o1[t]:sbf && o2[t]:sbf <= r(i1[t]:sbf))
+
+# Two spellings of one condition give the same verdict: the fixpoint route must
+# not treat them as different letters. The question is slow.
+fixpoint_two_spellings_agree
+	right T
+	slow
+	> valid (always (o1[t]:sbf = 0 || o2[t]:sbf = 0)) <-> always (!(!(o1[t]:sbf = 0) && !(o2[t]:sbf = 0)))
+
+# Signed division truncates toward zero, and works on the magnitudes: 3 divided
+# by 2 is 1 and the quotient of two numbers with opposite signs is negative,
+# so -3 / 2 = -1.
+signed_division_on_magnitudes_truncates
+	right T
+	> sat {-3}:int[4] / {2}:int[4] = {-1}:int[4]
+
+# Magnitudes 7 and 2 give 3 and the sign is negative: -7 / 2 = -3.
+signed_division_of_negative_seven
+	right T
+	> sat {-7}:int[4] / {2}:int[4] = {-3}:int[4]
+
+# A floor division would give -2. The magnitude rule does not.
+signed_division_is_not_floor_division
+	right F
+	> sat {-3}:int[4] / {2}:int[4] = {-2}:int[4]
+
+# The same over bv[1], which has two elements: the domain is finite, so the
+# specification is accepted. Output 0 meets it, whatever the operator.
+free_operator_in_a_temporal_spec_over_a_finite_domain_is_accepted
+	right T
+	> sat always o1[t]:bv[1] <= <:r>(i1[t]:bv[1])
+
+# A qlt value kept at 1/2 next to a bit-vector output kept at 1 is realizable
+# by outputs alone: the program writes those values at every step. The
+# program ends.
+qlt_and_bitvector_outputs_are_realizable
+	right T
+	right ends
+	> realizable always (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[4] = {1}:bv[4])
+
+# o1 is 0 at every step, so its value at step 100000 is 0 too; asking it 1 is a
+# contradiction.
+far_fixed_step_contradiction_is_false
+	right F
+	> sat always o1[t]:sbf = 0 && o1[100000]:sbf = 1
+
+# The same far step asked 0 agrees with the stretch before it.
+far_fixed_step_agreement_is_true
+	right T
+	> sat always o1[t]:sbf = 0 && o1[100000]:sbf = 0
+
+# Under overflow off the width of a sum is part of its type. The result of n
+# keeps that exactness, so a later use of it in a question is allowed.
+overflow_off_result_of_n_is_usable_from_history
+	right T
+	> overflow off
+	> n o1[0]:bv[2] + {2}:bv[2] = {3}:bv[3]
+	> sat %1
+
+# Over infinite traces the next step always exists: o1 = 1 everywhere meets it.
+infinite_read_ahead_has_a_value_at_every_step
+	right T
+	> set ltl-semantics infinite
+	> sat G (o1[t+1]:bv[1] = {1}:bv[1])
+
+# Route answers do not depend on earlier questions: the same realizability
+# question gives the same answer after a different one.
+route_answers_do_not_depend_on_earlier_questions
+	right T
+	> realizable always o1[t]:bv[1] = i1[t]:bv[1]
+	> realizable G (o1[t]:bv[1] = i1[t+1]:bv[1])
+	> realizable always o1[t]:bv[1] = i1[t]:bv[1]
+
+# Past operators with no implicit always: a formula that has only past operators
+# speaks of step 0 alone, for a trace of any length.
+# ../check_regressions.cmake says how a question is written and asked.
+# Let o1 be 1 at step 0 and 0 at step 1. At step 0 the first disjunct reads
+# o1[0] = 0, which is false; the second reads o1[1] = o1[0], that is 0 = 1,
+# which is false. So the formula fails at step 0, and it does not hold for
+# every stream: valid is F. Written with `always`, the formula must also hold
+# at every step, and it fails already at step 0, so it stays F.
+valid_past_step_0_lookback_under_explicit_always
+	right F
+	> valid G(O(o1[t]:bv[1] = 0) || O(o1[t+1]:bv[1] = o1[t]:bv[1]))
+
+# Two parts with no temporal operator above them, each split off by &&. At
+# step 0 each H-disjunction reads one value of its stream, and a bit is 0 or
+# 1, so each part holds at step 0 whatever the streams are, and so does the
+# conjunction. Split or not, the answer is T.
+valid_past_step_0_split_conjunction_of_outputs_and_inputs
+	right T
+	> valid (H(o1[t]:bv[1] = 0) || H(o1[t]:bv[1] = 1)) && (H(i1[t]:bv[1] = 0) || H(i1[t]:bv[1] = 1))
+
+# Questions on the bitvector widths, on the time of a specification, on
+# uninterpreted constants, on qlt, on finite traces, on the history and on
+# Boolean functions. ../check_regressions.cmake says how a question is written
+# and asked.
+# A fixed start and a requirement from step 1 on: o1 is 0 at step 0 and 1 from
+# then on, and the trace 0, 1, 1, ... meets both conjuncts. The answer does not
+# depend on which conjunct is written first.
+conjunct_order_fixed_step_first_is_satisfiable
+	right T
+	> sat (o1[0] = 0) && (always o1[t+1] = 1)
+
+# The same two conjuncts in the other order give the same answer.
+conjunct_order_fixed_step_last_is_satisfiable
+	right T
+	> sat (always o1[t+1] = 1) && (o1[0] = 0)
+
+# A complement does not apply to a value of qlt, since a qlt value is one
+# rational. The formula is refused, not decided.
+qlt_complement_in_a_realizability_check_is_refused
+	right refused
+	> realizable always ((o1[t]:qlt)' <= (o1[t]:qlt)')
+
+# The neighbour: a rational is at most itself at every step, so an output that
+# holds a rational is realizable.
+qlt_output_compared_with_itself_is_realizable
+	right T
+	> realizable always o1[t]:qlt <= o1[t]:qlt
+
+# A constant with a written width needs no other width: 5 in three bits equals 5 in three bits.
+typed_widths_untyped_constant_with_width_is_true
+	right T
+	> overflow off. valid {5}:bv[3] = {5}:bv[3]
+
+# Under the default wrap-around, 1 + 3 is 4, which wraps to 0 in two bits.
+wrap_around_one_plus_three_is_zero_in_two_bits
+	right T
+	> valid {1}:bv[2] + {3}:bv[2] = {0}:bv[2]
+
+# The same directive written on the line, in the default mode.
+overflow_on_directive_keeps_wrap_around
+	right T
+	> overflow on. valid {1}:bv[2] + {3}:bv[2] = {0}:bv[2]
+
+# The typed-width directive: 5 - 7 is -2, and the signed 9-bit value -2 is the
+# right side, so the equation holds.
+overflow_off_directive_types_the_widths
+	right T
+	> overflow off. sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
+
+# The read of the previous step is guarded by a time constraint: at step 0 the
+# guard is false, so no read before step 0 is made. Any value of o1 meets it.
+lookback_guarded_by_a_time_constraint_is_accepted
+	right T
+	> sat always ([t > 0] -> o1[t-1] = 0)
+
+# Without a guard the read at step 0 is of a step before the start. Its truth
+# depends on the value chosen for it, so the statement is refused.
+lookback_without_a_guard_is_refused
+	right refused
+	> sat always o1[t-1] = 0
+
+# A fixed start does not guard the read: at step 0 the statement still reads a
+# value before the start, and the answer depends on it, so it is refused.
+lookback_without_a_guard_is_refused_beside_a_fixed_start
+	right refused
+	> sat o1[0] = 1 && always o1[t] = o1[t-1]
+
+# The forward form is accepted. The output at step t + 1 is the input at step
+# t, which the system already knows when it chooses that output.
+forward_read_of_the_input_is_realizable
+	right T
+	> realizable always o1[t+1] = i1[t]
+
+# The output at step t would have to be the input of step t + 1, which the
+# system cannot know yet. The specification is not realizable.
+forward_read_of_the_next_input_is_unrealizable
+	right F
+	> realizable always o1[t] = i1[t+1]
+
+# A constraint at step 0 keeps its meaning: o1 is 0 at step 0 and is 1 at some
+# later step, which a trace with 0, 1, 1, ... meets.
+time_constraint_at_step_zero_is_kept
+	right T
+	> sat (always ([t = 0] -> o1[t] = 0)) && (sometimes always o1[t] = 1)
+
+# The constraint fixes o1 to 0 at step 0, but the other conjunct makes o1 1
+# at every step, including step 0, so no trace meets both.
+time_constraint_at_step_zero_contradicts_all_ones
+	right F
+	> sat (always ([t = 0] -> o1[t] = 0)) && (always o1[t] = 1)
+
+# For any y and z some x makes x + y = z in two bits, so the quantifier is
+# eliminated and the result is true. The output must not keep a quantifier.
+qelim_of_a_bitvector_sum_leaves_no_quantifier
+	right no %1: ex
+	right text %1: T
+	> qelim ex x:bv[2] (x + y:bv[2] = z:bv[2])
+
+# Questions on division and remainder by zero, typed widths, rationals and
+# intervals, the operators between sets of programs, uninterpreted constants,
+# the first step, reads that reach before it, and finite traces.
+# ../check_regressions.cmake says how a question is written and asked.
+# Under typed widths a division by a zero divisor has no value, and an atom
+# that holds such a term is false. Both sides of the equation below have width
+# 8, so the equation is well typed, and the left side has no value.
+overflow_off_division_by_zero_has_no_value
+	right F
+	> overflow off
+	> sat {5}:bv[8] / {0}:bv[8] = {0}:bv[8]
+
+# The atom with the zero divisor is false, so its negation holds.
+overflow_off_negated_division_by_zero_holds
+	right T
+	> overflow off
+	> sat !({5}:bv[8] / {0}:bv[8] = {0}:bv[8])
+
+# A remainder by zero has no value either, so the atom is false although the
+# dividend equals the right side.
+overflow_off_remainder_by_zero_has_no_value
+	right F
+	> overflow off
+	> sat {5}:bv[8] % {0}:bv[8] = {5}:bv[8]
+
+# The neighbour: with a divisor that is not zero the quotient has a value,
+# and 5 divided by 1 is 5.
+overflow_off_division_by_a_nonzero_divisor_has_a_value
+	right T
+	> overflow off
+	> sat {5}:bv[8] / {1}:bv[8] = {5}:bv[8]
+
+# The other side gives the untyped constant the width 8 of its position.
+overflow_off_untyped_constant_takes_the_width_of_its_position
+	right T
+	> overflow off
+	> sat {5}:bv[8] = {5}
+
+# A free variable without ex or all and without :, as in x:bv[8] = {0}:bv[8],
+# is a syntax error: a name written with a colon is the constant.
+free_variable_is_refused
+	right refused
+	> sat x:bv[8] = {0}:bv[8]
+
+# The same with the constant written with its colon: the constant is some
+# value, so the statement holds for a suitable value.
+uninterpreted_constant_written_with_colon_is_accepted
+	right T
+	> sat <:x>:bv[8] = {0}:bv[8]
+
+# An uninterpreted constant is one value for all steps. Here the output is
+# constant and equals the constant, so it cannot be 1 at step 0 and 0 at step 1.
+uninterpreted_constant_is_fixed_over_time
+	right F
+	> sat always o1[t]:bv[1] = <:x>:bv[1] && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
+
+# The neighbour: a constant output may be 1 at every step.
+uninterpreted_constant_fixed_over_time_allows_a_constant_output
+	right T
+	> sat always o1[t]:bv[1] = <:x>:bv[1] && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 1
+
+# In a formula a bare decimal number is taken as it is: 300 fits in 12 bits.
+formula_takes_a_bare_decimal_number
+	right T
+	> sat ex x:bv[12] (x:bv[12] = 300)
+
+# Bits of a bitvector are written in braces inside a formula; the bare
+# hexadecimal form #x12c is refused there.
+formula_refuses_bare_bits
+	right refused
+	> sat ex x:bv[12] (x:bv[12] = #x12c)
+
+# always means at every step, not at one step: the output is 1 at every step,
+# so it cannot be 0 at step 1.
+always_needs_every_step
+	right F
+	> sat G(o1[t]:bv[1] = 1) && o1[1]:bv[1] = 0
+
+# sometimes means at one step at least: the output is 1 at step 0 and 0 at
+# step 1, which meets it.
+sometimes_needs_one_step
+	right T
+	> sat F(o1[t]:bv[1] = 1) && o1[1]:bv[1] = 0
+
+# The until with a time point that is 0 holds at step 0 by its right side, so
+# the statement holds with no condition on the output after that step.
+until_with_a_time_point_holds_at_step_zero
+	right T
+	> sat (o1[t]:bv[1] = 1) U [t = 0]
+
+# Under always the until must hold at every step, and at a step after 0 its
+# right side never holds, so the statement fails.
+always_of_an_until_with_a_time_point_fails
+	right F
+	> sat G((o1[t]:bv[1] = 1) U [t = 0])
+
+# Over finite traces a comparison that reads a step past the end is false, so
+# an equation with a next read fails at the last step of every trace, and the
+# specification is not realizable.
+finite_equality_with_a_read_past_the_end_is_false
+	flags --ltl-semantics finite
+	right F
+	> realizable G(o1[t]:bv[1] = i1[t+1]:bv[1])
+
+# Over finite traces inequality is the negation of equality, so it holds at a
+# step past the end. The system may end the trace after step 0, where the next
+# read is past the end, and then the formula holds.
+finite_inequality_with_a_read_past_the_end_holds
+	flags --ltl-semantics finite
+	right T
+	> realizable G(o1[t]:bv[1] != i1[t+1]:bv[1])
+
+# Over finite traces, at step 0 the read of the step before is missing, so the
+# inequality holds there, and from step 1 on the output 1 makes it hold.
+finite_inequality_with_a_missing_past_step_holds
+	flags --ltl-semantics finite
+	right T
+	> sat G(o1[t-1]:bv[1] != {0}:bv[1])
+
+# Over finite traces the equation with a missing past step is false at step 0,
+# so the formula fails on every trace of at least one step.
+finite_equality_with_a_missing_past_step_fails
+	flags --ltl-semantics finite
+	right F
+	> sat G(o1[t-1]:bv[1] = {0}:bv[1])
+
+# At the steps 0 and 1 the read of o1 falls before step 0, where the equality
+# has no value. Where o1 at the steps 0 and 1 differs from i1 at step 5, the steps
+# 2 and 3 do not satisfy it, and the answer hangs on what is chosen for the two
+# reads without a value: refused.
+sometimes_with_a_read_before_the_start_that_decides_is_refused
+	right refused
+	> sat F(o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])
+
+# With the two steps left out nothing hangs on a choice: o1 at step 0 can be 0
+# where i1 at step 5 is 0.
+sometimes_with_the_steps_before_the_read_left_out_holds
+	right T
+	> sat F(o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4] && [t > 1])
+
+# Under `sometimes` the read at step 0 has no value, but the value 1 at a later
+# step makes the statement true, so the missing step decides nothing and no
+# warning is due. The trace with the value 1 at step 0 and one more step holds.
+no_warning_on_a_plain_read_back_under_sometimes_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	right no [Ww]arning
+	> sat sometimes o1[t-1]:bv[1] = 1
+
+# A starred read back is true where its step is missing, so it decides nothing
+# there and no warning is due. With o1 always 1 the statement holds at every step.
+no_warning_on_a_starred_read_back_under_always_over_finite_traces
+	flags --ltl-semantics finite
+	right T
+	right no [Ww]arning
+	> sat always o1[t-1*]:bv[1] = 1
+
+# A read ahead over an infinite trace always has a value, so no step is missing
+# and no warning is due. With o1 always 1 the statement holds.
+no_warning_on_a_read_ahead_over_infinite_traces
+	right T
+	right no [Ww]arning
+	> sat always o1[t+1]:bv[1] = 1
+
+# On the rationals x <= y is the negation of y < x. Where a value is missing the
+# strict order is false, so the order is true there. At the last step o1[t+1]
+# has no value, and a trace with o1 equal to 0 at every step satisfies the statement.
+le_on_qlt_holds_past_the_end_of_a_trace
+	flags --ltl-semantics finite
+	right T
+	> sat G (o1[t+1]:qlt <= o1[t]:qlt)
+
+# On a Boolean algebra x <= y is x & y' = 0, which is false where a value is
+# missing. At the last step o1[t+1] has no value, so the statement fails there
+# on every trace.
+le_on_sbf_fails_past_the_end_of_a_trace
+	flags --ltl-semantics finite
+	right F
+	> sat G (o1[t+1]:sbf <= o1[t]:sbf)
+
+# The strict order is false where a value is missing, so the statement fails at
+# the last step of every trace.
+lt_fails_past_the_end_of_a_trace
+	flags --ltl-semantics finite
+	right F
+	> sat G (o1[t+1]:qlt < o1[t]:qlt)
+
+# A bare 1 in a bit vector is the top element, all bits set. In three bits that is 7.
+bare_one_of_a_bitvector_is_all_ones
+	right T
+	> valid 1:bv[3] = {7}:bv[3]
+
+# At step 0 the read of step -1 has no value. The two comparisons have different
+# texts, so each has a truth value of its own there. With both false the statement
+# is false at step 0, and with one true it is true: the choice changes the truth,
+# so the specification is refused and not taken as a tautology.
+refused_disjunction_of_a_read_and_its_negation_at_step_0
+	right refused
+	> valid G (o1[t-1]:bv[1] = 0 || o1[t-1]:bv[1] != 0)
+
+# The time constraint keeps the read to steps from 1 on, where it has a value. So the
+# statement is a tautology at every step and is true.
+accepted_disjunction_of_a_covered_read_and_its_negation
+	right T
+	> valid G ([t > 0] -> (o1[t-1]:bv[1] = 0 || o1[t-1]:bv[1] != 0))
+
+# A starred read back is true at step 0, so the first disjunct holds there, and from
+# step 1 on the read has a value and the statement is a tautology. No choice is left,
+# and the statement is true at every step.
+accepted_disjunction_of_a_starred_read_and_its_negation
+	right T
+	> valid G (o1[t-1*]:bv[1] = 0 || o1[t-1*]:bv[1] != 0)
+
+# Like the first refusal, with the comparisons equal to 0 and equal to 1 on one bit.
+# Both can be false at step 0, and then the statement is false there, so the choice
+# changes its truth and the specification is refused.
+refused_disjunction_of_two_comparisons_of_a_missing_step
+	right refused
+	> valid G (o1[t-1]:bv[1] = 0 || o1[t-1]:bv[1] = 1)
+
+# The same statement with the time constraint: step 0 is excluded, every read has a
+# value, and the statement is a tautology, so it is true.
+accepted_disjunction_of_two_comparisons_covered_by_a_guard
+	right T
+	> valid G ([t > 0] -> (o1[t-1]:bv[1] = 0 || o1[t-1]:bv[1] = 1))
+
+# As the first refusal, on the rationals: the less-than and its written negation are
+# two comparisons with their own values at step 0, so the choice changes the truth
+# and the specification is refused.
+refused_disjunction_of_a_read_and_its_not_less_on_qlt
+	right refused
+	> valid G (o1[t-1]:qlt < {0}:qlt || o1[t-1]:qlt !< {0}:qlt)
+
+# The syntactic negation says that at some step the output differs from the next
+# input. The environment can choose each input to equal the output of the step before,
+# so the output never differs from it: the negation is unrealizable.
+syntactic_negation_of_an_unrealizable_specification_is_unrealizable
+	right F
+	> realizable !(always o1[t]:sbf = i1[t+1]:sbf)
+
+# A quantifier outside a temporal operator takes one value for the whole run. The
+# stream is 0 at step 0 and 1 at step 1, so no single value equals it at every step,
+# and the statement is false.
+one_value_under_an_existential_over_time_is_constant
+	right F
+	> sat ex x:bv[1] ((always o1[t]:bv[1] = x) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1)
+
+# The same statement with 1 at both steps: the value 1 serves every step, so the
+# statement holds.
+one_value_under_an_existential_over_time_can_be_1
+	right T
+	> sat ex x:bv[1] ((always o1[t]:bv[1] = x) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 1)
+
+# A stream at a time is not a value that a quantifier can bind, so the statement is
+# refused. A quantifier binds one value fixed through its scope, as the next
+# question does with a data variable.
+streams_are_not_quantified_explicitly
+	right refused
+	> sat ex o1[t]:bv[1] (o1[t]:bv[1] = 0)
+
+# A specification starts at step 0, and o1[0] is that step wherever it is written.
+time_starts_at_step_0_and_step_0_is_absolute
+	right F
+	> sat (o1[0]:bv[1] = 1) && (G (o1[t]:bv[1] = 0))
+
+# [t = 0] is step 0 of the trace, wherever the operator around it starts. At step 5
+# the F ahead cannot reach it. If it meant the step where the F starts, this would be
+# T.
+time_constraint_is_absolute_inside_an_operator
+	right F
+	> sat G (F [t = 0])
+
+# At step 0 the comparison reads a step that is not there and has no value. With 0
+# and with 1 for it the answers differ, so it is refused.
+read_before_step_0_without_a_guard_is_refused_by_sat
+	right refused
+	right text read before step 0
+	> sat G (o1[t-1]:bv[1] = 0)
+
+# Behind the guard nothing reads before step 0.
+read_back_under_a_guard_is_answered
+	right T
+	> sat G ([t > 0] -> o1[t-1]:bv[1] = 0)
+
+# The guard as a conjunct: false at step 0, and at step 1 both parts hold with
+# o1[0] = 1.
+read_back_under_a_strong_guard_is_answered
+	right T
+	> sat F ([t > 0] && o1[t-1]:bv[1] = 1)
+
+# The starred read back is true at step 0. At step 1 it reads a real step 0.
+starred_read_back_is_true_before_step_0
+	right T
+	> sat (o1[0]:bv[1] = 1) && (G (o1[t-1*]:bv[1] = 1))
+
+starred_read_back_meets_a_real_step
+	right F
+	> sat (o1[0]:bv[1] = 0) && (G (o1[t-1*]:bv[1] = 1))
+
+# A specification written as a value counts at every position. One that copies the
+# step before is realizable at a later position, so it is not 0.
+tau_value_that_reads_back_is_not_0
+	right F
+	> sat { always o2[t]:bv[1] = o1[t-1]:bv[1] }:tau = 0
+
+# Nothing binds t. The negation around it is no temporal operator.
+free_time_under_a_negation_is_refused
+	right refused
+	right text outside a temporal operator
+	> sat !(o1[t]:bv[1] = 0)
+
+# For a read before step 0 inside a value the system chooses. Whatever b is there,
+# a & b lies below a.
+conjunction_with_a_read_before_step_0_in_a_constant_lies_below_its_side
+	right T
+	> valid ({o1[t] = 0}:tau & {o2[t-1] = 0}:tau) <= {o1[t] = 0}:tau
+
+conjunction_with_a_read_before_step_0_in_a_constant_lies_below_its_side_typed
+	right T
+	> valid ({o1[t]:bv[1] = 0}:tau & {o2[t-1]:bv[1] = 0}:tau) <= {o1[t]:bv[1] = 0}:tau
+
+# o1 inside the braces is the o1 outside, so it has one type.
+stream_in_a_constant_has_the_type_of_the_stream_outside
+	right refused
+	> sat (G (o1[t]:bv[2] = 1)) && ({ G (o1[t]:bv[1] = 0) }:tau != 0)
+
+# Within one statement a stream has one type.
+stream_has_one_type_in_one_statement
+	right refused
+	> sat (o1[0]:bv[1] = 1) && (o1[1]:bv[2] = 1)
+
+# Any name may be declared as an input or an output.
+streams_with_any_name_when_declared
+	right T
+	> x1:bv[1] := in console
+	> y1:bv[1] := out console
+	> realizable G (y1[t]:bv[1] = x1[t]:bv[1])
+
+# Undeclared, x1 says neither input nor output.
+stream_with_any_name_not_declared_is_refused
+	right refused
+	> sat G (x1[t]:bv[1] = 0)
+
+# Only the time and memory that the user allows are limits. How far away a step is
+# makes no difference.
+read_ten_million_steps_ahead
+	right T
+	> sat (o1[10000000]:bv[1] = 1) && (o1[0]:bv[1] = 0)
+
+# Before step 0 there is no value, and the answer depends on the choice of one, so it
+# is refused.
+fixed_read_before_step_0_is_refused
+	right refused
+	right text before step 0
+	> sat o1[-1]:bv[1] = 0
+
+implication_of_a_read_before_step_0_by_itself_is_refused
+	right refused
+	right text before step 0
+	> valid (o1[-1]:bv[1] = 0) -> (o1[-1]:bv[1] = 0)
+
+# No rule in force names the stream, so its type may change.
+stream_is_retyped_when_no_rule_names_it
+	right T
+	> sat always o1[t]:bv[2] = 1
+	> sat always o1[t]:bv[1] = 0
+
+# The first row of a file is step 0, also where step 0 reads nothing.
+file_row_of_step_0_is_row_1_when_step_0_reads_nothing
+	right o1 x 0 1
+	input i1 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 3 steps always ([t >= 1] -> o1[t]:bv[1] = i1[t]:bv[1])
+
+# An infinite trace has steps after the third.
+infinite_trace_does_not_end_before_a_time_limit
+	right F
+	> sat G [t < 3]
+
+# The last two parts contradict each other whatever the missing value is.
+relative_read_before_step_0_beside_a_contradiction_is_answered
+	right F
+	> sat G ((o1[t-1]:bv[1] = 0) && (o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 1))
+
+relative_read_before_step_0_beside_a_tautology_is_answered
+	right T
+	> valid G ((o1[t-1]:bv[1] = 0) || (o1[t]:bv[1] = 1) || !(o1[t]:bv[1] = 1))
+
+relative_read_before_step_0_realizable_beside_a_tautology
+	right T
+	> realizable G ((o1[t-1]:bv[1] = 0) || (o1[t]:bv[1] = 1) || !(o1[t]:bv[1] = 1))
+
+implication_of_a_relative_read_before_step_0_by_itself
+	right refused
+	right text read before step 0
+	> valid G ((o1[t-1]:bv[1] = 0) -> (o1[t-1]:bv[1] = 0))
+
+# A bare read of a time outside every temporal operator is too open, and a negation does
+# not change that: !(o1[t] = 0) stands for G!(o1[t] = 0), so the formula is refused as
+# too open.
+negated_bare_read_is_refused
+	right refused
+	> realizable !(o1[t]:bv[1] = 0)
+
+# The same formula under G: at every step o1 is not 0, and a program that keeps o1 at 1
+# meets this, so the answer is T.
+negated_read_under_always_is_realizable
+	right T
+	> realizable G !(o1[t]:bv[1] = 0)
+
+# !(o1[t] = 0) under G is the same as G(o1[t] != 0), so the answer is the same: T.
+not_zero_under_always_is_realizable
+	right T
+	> realizable G (o1[t]:bv[1] != 0)
+
+# A rule and the same rule one step later: both ask for the same programs, so the
+# two together are won exactly when the rule is.
+rule_beside_its_copy_one_step_later_is_the_same_rule
+	right T
+	> realizable G (o1[t]:bv[1] = i1[t]:bv[1]) && G ([t > 0] -> o1[t-1]:bv[1] = i1[t-1]:bv[1])
+
+rule_beside_its_copy_one_step_later_loses_with_it
+	right F
+	> realizable G (o1[t]:bv[1] = i1[t+1]:bv[1]) && G ([t > 0] -> o1[t-1]:bv[1] = i1[t]:bv[1])
+
+read_before_step_0_under_a_function_infinite
+	right refused
+	> set ltl-semantics infinite. f(y:sbf):sbf := y | y'. sat G (f(o3[t-1]:sbf):sbf = 1)

@@ -1,0 +1,73 @@
+# What a run plays.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# The formula has one atom, so the abstraction is exact. The only output that
+# meets the rule is the input at each step, so the run gives o1 the values of i1
+# whichever strategy it plays: the question guards the output, not the choice of
+# strategy, which the answer does not show.
+run_copies_input_at_each_step
+	right o1 1 0
+	right ends
+	input i1 1 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps G(o1[t]:bv[1] = i1[t]:bv[1])
+
+# The output is the or of two inputs. Its value at each step is forced, so the run
+# gives o1 the values of i1 or i2: 1 | 0 = 1 at step 0, and 0 | 0 = 0 at step 1.
+run_output_takes_the_or_of_two_inputs
+	right o1 1 0
+	right ends
+	input i1 1 0
+	input i2 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G(o1[t]:bv[1] = i1[t]:bv[1] | i2[t]:bv[1])
+
+# An output that the specification sets equal to an input plays that input's
+# value as written. The input file holds 1 0 1, so o3 plays 1 0 1.
+copied_input_is_played_as_written
+	right o3 1 0 1
+	input i1 1 0 1
+	> i1:sbf := in file("i1")
+	> run 3 steps G(o3[t]:sbf = i1[t]:sbf)
+
+# The output is 0 at step 0. From step 1 on it is the input one step back, and
+# the read is covered by the time constraint. With the input 1 0 1 the output is
+# 0, then 1, then 0.
+lookback_output_plays_the_input_of_the_step_before
+	right o3 0 1 0
+	input i1 1 0 1
+	> i1:sbf := in file("i1")
+	> run 3 steps G ([t = 0] -> o3[t]:sbf = 0) && G ([t > 0] -> o3[t]:sbf = i1[t-1]:sbf)
+
+# An input file holding the value 1 for a bv[24] stream reads as the number one,
+# so the output is 1 and not the all-ones value 16777215.
+bare_one_input_reads_as_one
+	right o1 1
+	input i1 1
+	> i1 : bv[24] := in file("i1")
+	> run 1 steps o1[0]:bv[24] = i1[0]:bv[24]
+
+# A type given to a stream at the prompt lasts; a later command that writes
+# another type for it is refused.
+retype_by_command_refused
+	right refused
+	> i1 : bv[2] := in file("i1")
+	> run 1 steps o1[0]:bv[1] = i1[0]:bv[1]
+
+# A value stored in the history stays there after a run is quit at its
+# prompt. The stored value is T.
+history_entry_survives_a_quit_run
+	right text T
+	right no history is empty
+	> T.
+	> run
+	> q
+	> history %1
+
+# The run follows that echo. With the inputs 1 0 1 1, the output is 1 0 1 1.
+echo_of_the_input_is_played_by_run
+	right o1 1 0 1 1
+	input i1 1 0 1 1
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps always o1[t]:bv[1] = i1[t]:bv[1]

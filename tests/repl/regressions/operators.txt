@@ -1,0 +1,505 @@
+# Operators between algebras (hom, hemi, gh, lh) and what their axioms ask.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# Every hemimorphism sends 0 to 0 by its definition, so the claim holds for all
+# of them, including the ones that are not Boolean homomorphisms.
+hemimorphisms_keep_zero
+	right T
+	> valid all h:hemi<sbf,sbf> (h({0}:sbf) = {0}:sbf)
+
+# A hemimorphism need not keep complements. The constant map to 0 is one: it sends
+# 0 to 0 and joins to joins (0 | 0 = 0), but it sends x' to 0, not to the
+# complement of its value 0. So the claim fails for all x.
+hemimorphisms_need_not_keep_complements
+	right F
+	> valid all h:hemi<sbf,sbf> all x:sbf (h(x:sbf') = (h(x:sbf))')
+
+# A hemimorphism keeps 0 at 0 and joins the values of two arguments into the join
+# of their values. Both are required of every hemi, so the universal question
+# holds: T.
+hemi_keeps_zero_and_joins
+	right T
+	> valid all h:hemi<sbf,sbf> (h(0) = 0 && all x:sbf all y:sbf h(x | y) = h(x) | h(y))
+
+# A hemimorphism must give 0 at 0. A map with a nonzero value there is no hemi:
+# F.
+hemi_with_nonzero_at_zero_does_not_exist
+	right F
+	> sat ex h:hemi<sbf,sbf> h(0) != 0
+
+# A hemimorphism need not keep complements or 1. The map that gives q at every
+# nonzero element and 0 at 0 keeps 0 and joins. It gives q at p, at p' and at
+# 1 = p | p', so the question is T.
+hemi_need_not_keep_complements
+	right T
+	> sat ex h:hemi<sbf,sbf> (h({p}:sbf) = {q}:sbf && h({p'}:sbf) = {q}:sbf && h(1) = {q}:sbf)
+
+# The same map is not a homomorphism: a homomorphism gives 1 at 1, and q is not 1.
+# So F.
+hom_refuses_the_same_map
+	right F
+	> sat ex h:hom<sbf,sbf> (h({p}:sbf) = {q}:sbf && h({p'}:sbf) = {q}:sbf && h(1) = {q}:sbf)
+
+# A hemimorphism need not keep 1. The map that gives 0 everywhere keeps 0 and
+# joins, and gives 0 at 1, which is not 1: T.
+hemi_need_not_keep_one
+	right T
+	> sat ex h:hemi<sbf,sbf> h(1) != 1
+
+# A homomorphism gives 1 at 1 for now: F for a value other than 1 at 1.
+hom_must_keep_one
+	right F
+	> sat ex h:hom<sbf,sbf> h(1) != 1
+
+# A homomorphism keeps complements. For each x, x and x' join to 1 and meet to 0,
+# so h(x) and h(x') join to 1 and meet to 0, which makes h(x') the complement of
+# h(x): T.
+hom_keeps_complements
+	right T
+	> valid all h:hom<sbf,sbf> all x:sbf h(x') = h(x)'
+
+# A Galois homomorphism puts functions in the place of the arguments. Here the
+# first argument becomes x2 and the second x1, so the function x1 & x2' of them
+# becomes x2 & x1': T.
+gh_exchanges_arguments_of_a_function
+	right T
+	> valid ({x2}:sbf, {x1}:sbf):gh({x1 & x2'}:sbf) = {x2 & x1'}:sbf
+
+# Questions on operators between Boolean algebras: their kinds, their domain and
+# range, free and quantified operators, the pairs form, the finite cases, the
+# description-logic dictionary and its TBox, the arity of a function variable,
+# the rigid reading of a data quantifier over a temporal scope, a counterexample to
+# a draft rule, and a realizability verdict of a short specification.
+# ../check_regressions.cmake says how a question is written and asked.
+# A TBox axiom C <= D with C the concept "some successor in p" and D = q: a
+# concept that is not 0 and lies inside q exists, so the question is T.
+alc_tbox_axiom_keeps_a_nonzero_concept
+	right T
+	> sat <:r>:hemi<sbf,sbf>({p}:sbf) != 0 && <:r>:hemi<sbf,sbf>({p}:sbf) <= {q}:sbf
+
+# The same concept, nonzero and inside q, but also disjoint from q: inside q and
+# disjoint from q means 0, which contradicts the nonzero part: F.
+alc_tbox_axiom_that_empties_the_concept
+	right F
+	> sat <:r>:hemi<sbf,sbf>({p}:sbf) != 0 && <:r>:hemi<sbf,sbf>({p}:sbf) <= {q}:sbf && <:r>:hemi<sbf,sbf>({p}:sbf) & {q}:sbf = 0
+
+# The domain of h is sbf, given by x, and its range bv[4], given by y. The map
+# that is 0 everywhere has h(x) = 0 at every x: T.
+range_and_domain_inferred_from_use
+	right T
+	> sat ex h:hemi ex x:sbf ex y:bv[4] (h(x) = y)
+
+# A hemimorphism from bv[4] into sbf may give two disjoint arguments a common
+# value: T.
+hemi_on_bv4_to_sbf_can_share_a_value
+	right T
+	> sat ex h:hemi<bv[4],sbf> h({#b0001}:bv[4]) & h({#b0010}:bv[4]) != 0
+
+# A homomorphism from the two-element algebra into itself keeps both elements. Its
+# only map is the identity, so no value of x has h(x) = x': F.
+hom_on_two_bits_keeps_both_elements
+	right F
+	> sat ex h:hom<bv[1],bv[1]> ex x:bv[1] (h(x) = x')
+
+# A homomorphism on sbf may send an element to its complement: the one that swaps
+# the atoms p and p' sends p to p', so T.
+hom_on_sbf_may_exchange_an_element_with_its_complement
+	right T
+	> sat ex h:hom<sbf,sbf> ex x:sbf (h(x) = x')
+
+# A kind written once, at the binder, is enough: the domain comes from {p} and the
+# range from {q}, both sbf, so some r with r({p}) = {q} exists: T.
+kind_written_once_at_the_binder
+	right T
+	> sat ex r:hemi (r({p}:sbf) = {q}:sbf)
+
+# A hemimorphism need not keep complements: the map that gives q at every nonzero
+# element keeps 0 and joins, and then h(p') = q while h(p)' = q' differs from q.
+# So some hemi has h(x')' different from h(x): T.
+hemi_dual_is_not_its_value
+	right T
+	> sat ex h:hemi<sbf,sbf> ex x:sbf (h(x')' != h(x))
+
+# A homomorphism keeps complements, so the dual of its value at x' is its value at
+# x for every x: T.
+hom_dual_is_its_value
+	right T
+	> valid all h:hom<sbf,sbf> all x:sbf (h(x')' = h(x))
+
+# An operator quantified with all is universal: not every hemimorphism gives 1 at
+# 1 (the map that gives 0 everywhere does not), so the question is F.
+all_operator_quantifier_is_universal
+	right F
+	> sat all h:hemi<sbf,sbf> h(1) = 1
+
+# A free operator in valid is taken for every operator. Every hemimorphism gives 0
+# at 0, so the question is T.
+free_operator_in_valid_is_universal
+	right T
+	> valid <:h>:hemi<sbf,sbf>(0) = 0
+
+# A free operator in sat is taken for some operator. Some hemimorphism gives q at
+# p, so the question is T.
+free_operator_in_sat_is_existential
+	right T
+	> sat <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf
+
+# A pairs form takes the union of the values of the pairs whose block the argument
+# meets. The argument p & q' is inside p and meets no other block, so the value is
+# a: T.
+pairs_form_takes_the_union_of_the_values_met
+	right T
+	> valid hemi({p}:sbf -> {a}:sbf, {q}:sbf -> {b}:sbf)({p & q'}:sbf) = {a}:sbf
+
+# p & q lies below p and below q and is not 0, so it meets both blocks, and the
+# value there is a | b, which is not 0: F.
+pairs_form_at_a_meet_of_two_blocks_is_not_zero
+	right F
+	> valid hemi({p}:sbf -> {a}:sbf, {q}:sbf -> {b}:sbf)({p & q}:sbf) = {0}:sbf
+
+# With the blocks p and p' that partition 1, the argument 1 meets both, so the value
+# is the union a | b: T.
+partition_operator_takes_the_union_of_the_classes_met
+	right T
+	> valid hemi({p}:sbf -> {a}:sbf, {p'}:sbf -> {b}:sbf)(1:sbf) = {a | b}:sbf
+
+# The pairs form is written in a temporal formula: the stream may take the value
+# p at every step, and then the value is a. So the question is T.
+pairs_form_under_a_temporal_operator
+	right T
+	> sat always (hemi({p}:sbf -> {a}:sbf, {p'}:sbf -> {b}:sbf)(o1[t]:sbf) = {a}:sbf)
+
+# At the value 1 the pairs form gives a | b, which is not a when b is not inside a.
+# So the stream cannot take the value 1 at a step and keep the value a: F.
+pairs_form_under_a_temporal_operator_refused_value
+	right F
+	> sat always (hemi({p}:sbf -> {a}:sbf, {p'}:sbf -> {b}:sbf)(o1[t]:sbf) = {a}:sbf && o1[t]:sbf = 1:sbf)
+
+# On bv[2], which has the two atoms 01 and 10, a hemimorphism may give any value to
+# each atom: the wiring 01 to 10 and 10 to 01 is one such hemimorphism: T.
+hemi_on_bv2_takes_any_value_per_atom
+	right T
+	> sat ex h:hemi<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b10}:bv[2] && h({#b10}:bv[2]) = {#b01}:bv[2])
+
+# A hemimorphism gives the union of the values of the atoms below an argument. So
+# with 01 to 10 the value at 11 is 10 | (the value at 10), not 00: F.
+hemi_on_bv2_value_of_the_join_is_forced
+	right F
+	> sat ex h:hemi<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b10}:bv[2] && h({#b11}:bv[2]) = {#b00}:bv[2])
+
+# The swap of the two atoms of bv[2] is a homomorphism: the values of the atoms are
+# disjoint and join to 1: T.
+hom_on_bv2_swaps_atoms_with_disjoint_values
+	right T
+	> sat ex h:hom<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b10}:bv[2] && h({#b10}:bv[2]) = {#b01}:bv[2])
+
+# The values 11 and 11 of the two atoms are not disjoint, so no homomorphism has
+# them: F.
+hom_on_bv2_needs_disjoint_values
+	right F
+	> sat ex h:hom<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b11}:bv[2] && h({#b10}:bv[2]) = {#b11}:bv[2])
+
+# The values 01 and 00 are disjoint but join to 01, not 1, and a homomorphism gives
+# 1 at 1: F.
+hom_on_bv2_needs_union_one
+	right F
+	> sat ex h:hom<bv[2],bv[2]> (h({#b01}:bv[2]) = {#b01}:bv[2] && h({#b10}:bv[2]) = {#b00}:bv[2])
+
+# Questions on the Horn form of elimination, on the temporal translation table,
+# on the reads of step 0, and on the spelling of hemimorphisms and of f:sbf.
+# ../../smallc/tests/repl/check_regressions.cmake says how a question is written and asked.
+# The spelling: a hemimorphism that is not given its range and domain takes them from
+# its use. h(1) = 3 is possible, since h(0) = 0 and h(x) = 3 for every x other than 0
+# is a hemimorphism: the join of two values is nonzero exactly when one of them is.
+hemi_range_and_domain_inferred_from_use
+	right T
+	> sat ex h:hemi h({1}:sbf) = {3}:bv[4]
+
+# A map takes one value at 1, so it cannot take 3 and 4 there at once.
+hemi_takes_one_value_at_one_point
+	right F
+	> sat ex h:hemi<sbf,bv[4]> (h({1}:sbf) = {3}:bv[4] && h({1}:sbf) = {4}:bv[4])
+
+# Over bv[2] the argument 1 is below 3, so a hemimorphism that sends 1 to 3 and 3 to 1
+# would send a smaller value to a larger one. It is monotone, so this fails.
+hemi_union_inclusion_carries_to_values
+	right F
+	> sat ex h:hemi<bv[2],bv[2]> (h({1}:bv[2]) = {3}:bv[2] && h({3}:bv[2]) = {1}:bv[2])
+
+# The identity is a hemimorphism that takes 1 to 1 and 3 to 3.
+hemi_identity_is_a_solution
+	right T
+	> sat ex h:hemi<bv[2],bv[2]> (h({1}:bv[2]) = {1}:bv[2] && h({3}:bv[2]) = {3}:bv[2])
+
+# A hemimorphism sends 0 to 0, so a constraint that sends the argument 0 to 1 is false.
+hemi_zero_is_fixed_at_zero
+	right F
+	> sat ex h:hemi<bv[2],bv[2]> h({0}:bv[2]) = {1}:bv[2]
+
+# Any hemimorphism with h(3) = 1 has h(2) <= h(3) = 1, since it is monotone.
+hmax_bounds_value_at_point_below_the_data
+	right T
+	> valid all h:hemi<bv[2],bv[2]> (h({3}:bv[2]) = {1}:bv[2] -> h({2}:bv[2]) <= {1}:bv[2])
+
+# A homomorphism keeps 1 at 1 and the complement of 0, so it takes the top element
+# of bv[2] to the top element, 3, and not to 2.
+hom_top_is_fixed
+	right F
+	> sat ex h:hom<bv[2],bv[2]> h({3}:bv[2]) = {2}:bv[2]
+
+# The identity is a homomorphism that takes 1 to 1.
+hom_identity_is_a_solution
+	right T
+	> sat ex h:hom<bv[2],bv[2]> h({1}:bv[2]) = {1}:bv[2]
+
+# A hemimorphism on a finite algebra is determined by its values at the atoms: the
+# value at 3 = 1 | 2 is the union of the values at 1 and 2.
+finite_hemi_value_is_union_of_its_atoms
+	right T
+	> valid all h:hemi<bv[2],bv[2]> h({3}:bv[2]) = (h({1}:bv[2]) | h({2}:bv[2]))
+
+# On two bits, the block 01 goes to 10, and x << 1 has the same values: 1 goes to 2,
+# 2 to 0, 3 to 2, and 0 to 0.
+step_hemi_on_two_bit_blocks
+	right T
+	> valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])
+
+# An operator with a universal over one of its arguments, on an atomless domain, is
+# refused as a user error.
+universal_reaching_argument_of_atomless_operator_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:sbf h(x:sbf) = x:sbf
+
+# The same with an existential over the argument is not refused: the identity is a
+# hemimorphism that fixes some element, so the formula holds.
+existential_neighbour_is_not_refused
+	right T
+	> sat ex h:hemi<sbf,sbf> ex x:sbf h(x:sbf) = x:sbf
+
+# Questions on operators over one-bit and two-bit vectors, on the generalized
+# substitutions (gh values) and their tuples, on the arities of a substitution,
+# on the polarity of a quantifier, on the functional quantifiers fex and fall as
+# the least public element above and the greatest below, and on the refusal of
+# a condition on all arguments of an operator. ../check_regressions.cmake says
+# how a question is written and asked.
+# A hom keeps 1: a hom from one bit to sbf sends the bit 1 to the value 1 of sbf,
+# so some hom has this value at 1.
+hom_over_one_bit_keeps_one
+	right T
+	> valid ex h:hom<bv[1],sbf> h({1}:bv[1]) = {1}:sbf
+
+# A hom keeps the complement, so h(0) = h(1)' = 1' = 0 for every hom from one
+# bit. Its value at 0 is therefore never nonzero.
+hom_over_one_bit_has_zero_at_zero
+	right F
+	> sat ex h:hom<bv[1],sbf> h({0}:bv[1]) != 0
+
+# A hemimorphism only keeps 0 and join, so over one bit its value at 1 is free:
+# the zero map is a hemimorphism that sends 1 to 0.
+hemi_over_one_bit_is_free_at_one
+	right T
+	> sat ex h:hemi<bv[1],sbf> h({1}:bv[1]) = {0}:sbf
+
+# Over two bits the value at 3 is the join of all values, since y | 3 = 3 for
+# every y. Taking x = h(3), every h(y) lies in x: h(y) | h(3) = h(y | 3) = h(3),
+# so h(y) & x' = 0 for all y. So a bound above all values always exists.
+hemi_over_two_bits_has_a_bound_above_all_values
+	right T
+	> valid all h:hemi<bv[2],bv[2]> ex x:bv[2] all y:bv[2] ((h(y) & x:bv[2]') = {0}:bv[2])
+
+# The substitution that exchanges the two letters sends x1 | x2 to x2 | x1, so
+# its value is the join of the exchanged letters: a gh keeps joins.
+gh_keeps_join
+	right T
+	> valid ({x2}:sbf, {x1}:sbf):gh({x1 | x2}:sbf) = {x2 | x1}:sbf
+
+# The same exchange sends x1' to x2', so a gh keeps complements as well.
+gh_keeps_complement
+	right T
+	> valid ({x2}:sbf, {x1}:sbf):gh({x1'}:sbf) = {x2'}:sbf
+
+# The tuple has one function, which puts x2 in the place of x1. The letter x3 is
+# no argument of the tuple, so it stays: x1 & x3 becomes x2 & x3.
+s_of_f_keeps_the_letters_beyond_the_functions
+	right T
+	> valid ({x2}:sbf):gh({x1 & x3}:sbf) = {x2 & x3}:sbf
+
+# The same substitution does not exchange x1 and x3: x1 & x3 becomes x2 & x3, and
+# that is not x2 & x1 at all valuations.
+s_of_f_extra_letter_is_not_moved
+	right F
+	> valid ({x2}:sbf):gh({x1 & x3}:sbf) = {x2 & x1}:sbf
+
+# A condition on all arguments of an operator from an infinite algebra is not
+# supported: the operator h below must satisfy it at every pair of arguments.
+universal_condition_on_operator_arguments_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:sbf all y:sbf (h(x & y) = h(x) & h(y))
+
+# A condition with one universal variable, h(x) <= p at all x, is supported:
+# the zero map satisfies it.
+one_universal_condition_on_operator_is_accepted
+	right T
+	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x) <= {p}:sbf)
+
+# An operator applied to its own value under `all` over an infinite algebra: no
+# rule takes such a quantifier away, and the refusal says so. (The map that is 0
+# everywhere shows that the sentence holds.)
+operator_of_its_own_value_under_all_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:sbf (h(h(x:sbf)) <= h(x:sbf))
+
+# With a second operator g that commutes with h, the question is undecidable in
+# general, so the condition on all arguments of two operators is refused.
+q6_with_commutation_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> ex g:hemi<sbf,sbf> (all x:sbf (h(h(x:sbf)) <= h(x:sbf)) && all x:sbf (h(g(x:sbf)) = g(h(x:sbf))))
+
+# The reflexive axiom x <= h(x) at every x forces h(1) to be at least 1. So
+# h(1) = 0 is impossible with it.
+reflexive_axiom_bounds_the_value
+	right F
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf (x:sbf <= h(x:sbf))) && h({1}:sbf) = {0}:sbf)
+
+# At z = 0 the argument is 0 and h(0) = 0 for every hemimorphism, so none is
+# different from 0 at every z.
+no_hemimorphism_is_different_from_zero_everywhere
+	right F
+	> sat ex h:hemi<sbf,sbf> all z:sbf (h(z:sbf & {p}:sbf) != {0}:sbf)
+
+# An operator applied to a universal variable, with the variable outside the
+# application, is not anchored: the equality with a constant is refused.
+all_in_front_of_an_application_is_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x:sbf) = {p}:sbf)
+
+# An application whose argument is bound by an existential is anchored, and
+# such a condition is accepted. The operator sending every nonzero element to 1
+# and 0 to 0 is a hemimorphism, and it sends 1 to 1.
+anchored_application_is_accepted
+	right T
+	> sat ex h:hemi<sbf,sbf> ex x:sbf (h(x:sbf) = {1}:sbf)
+
+# The negation of an anchored statement is accepted as well: the statement
+# above holds, so its negation is false.
+anchored_negation_is_accepted
+	right F
+	> sat !(ex h:hemi<sbf,sbf> ex x:sbf (h(x:sbf) = {1}:sbf))
+
+# The negation of an accepted statement is accepted as well. The zero operator
+# makes the inner statement true, so its negation is false.
+closure_negation_is_accepted
+	right F
+	> sat !(ex h:hemi<sbf,sbf> all x:sbf (h(x:sbf) <= {0}:sbf))
+
+# An operator that is never applied imposes no condition: the statement is the
+# same as if it were absent, and {p} = 0 is false.
+unapplied_hemi_is_vacuous
+	right F
+	> sat ex h:hemi<sbf,sbf> ({p}:sbf = {0}:sbf)
+
+# Over one bit the zero map is a hemimorphism, and every xhemi is a hemimorphism
+# with h(0) = 0. So the xhemi with the same values as h exists for every h.
+finite_domain_operator_pattern_is_accepted
+	right T
+	> valid all h:hemi<bv[1],bv[1]> ex g:xhemi<bv[1],bv[1]> all x:bv[1] (h(x:bv[1]) = g(x:bv[1]))
+
+# Over one bit the zero map has no value 1 anywhere, so for x = 1 there is no y
+# with h(y) = 1. The alternation is therefore false.
+finite_domain_alternation_is_decided
+	right F
+	> valid all h:hemi<bv[1],bv[1]> all x:bv[1] ex y:bv[1] (h(y:bv[1]) = x:bv[1])
+
+# For every s there is a t that gives the same value at x3, namely t = s. So the
+# alternation holds, and the substitution is accepted.
+gh_quantifier_pattern_is_accepted
+	right T
+	> valid all s:gh<bf<sbf>[1->1],bf<sbf>[1->1]> ex t:gh<bf<sbf>[1->1],bf<sbf>[1->1]> (t({x3}:sbf) = s({x3}:sbf))
+
+# A hom keeps joins and complements, so h(s | t') = h(s) | h(t)'.
+hom_commutes_with_join_and_complement
+	right T
+	> valid all h:hom<sbf,sbf> all s:sbf all t:sbf (h(s:sbf | t:sbf') = (h(s:sbf) | h(t:sbf)'))
+
+# A hemimorphism over two bits takes the join of its values at the two single
+# bits, since every x is the join of its bits.
+hemi_over_bits_is_the_or_of_its_columns
+	right T
+	> valid all h:hemi<bv[2],bv[2]> all x:bv[2] (h(x:bv[2]) = (h(x:bv[2] & {1}:bv[2]) | h(x:bv[2] & {2}:bv[2])))
+
+# Over one bit the identity is a hemimorphism, and at the bit 1 it has the value
+# 1. So an anchored application over a finite domain can take any value.
+anchored_operator_with_values_in_a_finite_domain
+	right T
+	> sat ex h:hemi<bv[1],bv[1]> ex x:bv[1] (h(x:bv[1]) = {1}:bv[1])
+
+# Operators between Boolean algebras, written, fixed or fresh, and their
+# refusals. The questions are about the design of operator quantifiers and
+# of written operators; ../check_regressions.cmake says how a question is
+# written and asked.
+# Written operators, hemi(p -> a, q -> b), are unions of the blocks they meet.
+# With the blocks p and p' (the complement) the operator sends x to p when x
+# meets p and to p' when x meets p'. So at p it gives p, and p is not p'.
+written_operator_classes_meet
+	right T
+	> valid hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)({p}:sbf) = {p}:sbf
+
+# The same operator at p gives p, which is not the other block p'.
+written_operator_neighbour_is_not_the_other_class
+	right F
+	> valid hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)({p}:sbf) = {p'}:sbf
+
+# A written operator applied to a changing input is a fixed map at each step,
+# so o1 can be its value at each step: satisfiable.
+written_operator_under_always_sat
+	right T
+	> sat always (o1[t]:sbf = hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)(i1[t]:sbf))
+
+# h is applied to a value that is fixed for two eventualities of different
+# values. One operator would have to carry h(i1[t]) through both. The design
+# refuses this shape, and the refusal is to be a message.
+two_eventualities_through_one_operator_refused
+	right refused
+	> sat ex h:hemi<sbf,sbf> (sometimes (h(i1[t]:sbf) = {p}:sbf) && sometimes (h(i1[t]:sbf) = {q}:sbf))
+
+# A read of the step before 0 inside the binder: at step 0 the value of i1 and o1
+# at step -1 is not there, so the answer hangs on it and the read is refused.
+binder_reads_before_step0_refused
+	right refused
+	> sat always (ex h:hemi<sbf,sbf> (h(i1[t-1]:sbf) = o1[t-1]:sbf && h(i1[t]:sbf) = o1[t]:sbf))
+
+# The same, with the reads under a guard that starts at step 1. The reads are
+# covered. Take h the identity and o1 = i1 at each step: satisfiable.
+binder_guarded_inside_step_sat
+	right T
+	> sat always ([t > 0] -> ex h:hemi<sbf,sbf> (h(i1[t-1]:sbf) = o1[t-1]:sbf && h(i1[t]:sbf) = o1[t]:sbf))
+
+# A fixed operator applied to a changing stream, under an equation (both
+# polarities): none of the five conditions holds, so the design refuses it.
+complete_rule_refuses_fixed_operator_on_stream
+	right refused
+	right text (^|[^a-zA-Z])h([^a-zA-Z]|$)
+	> sat ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = o1[t]:sbf)
+
+# An operator bound inside always, at each step its own: it may be fresh at
+# each step. With h the identity at every step, o1 = i1: satisfiable.
+fresh_operator_inside_always_sat
+	right T
+	> sat always (ex h:hemi<sbf,sbf> (h(i1[t]:sbf) = o1[t]:sbf))
+
+# An operator stream: a stream whose values are operators is refused.
+stream_of_operators_refused
+	right refused
+	> sat always (o1[t]:hemi<sbf,sbf>(i1[t]:sbf) = i1[t]:sbf)
+
+# A free operator is one operator chosen for the whole command. Its argument
+# cannot be an element bound by a quantifier, so this is refused.
+free_operator_on_a_quantified_element_is_refused
+	right refused
+	> valid all x:sbf <:r>:hom<sbf,sbf>(x) = <:r>(x)
+
+# With constants as arguments the identity of a homomorphism holds for every
+# choice of the operator, so the answer is T.
+free_operator_on_constants_is_accepted
+	right T
+	> valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)
