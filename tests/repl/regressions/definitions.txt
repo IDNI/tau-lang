@@ -4594,6 +4594,7 @@ formula_as_the_fallback_of_a_function
 	> f[0](x):sbf := x
 	> f[n](x):sbf := f[n-1](x)'
 	> n f(x):sbf fallback first = 0
+
 # The cast gives add an eight-bit argument. Its source remains the
 # one-bit stream whether or not the read repeats the declaration.
 cast_as_an_argument

@@ -434,7 +434,7 @@ two_quotations_name_both_sources_of_a_constant_type_conflict
 # The 1 at the end of the name is no bit of type tau: the body is a term with a free name.
 braces_around_a_name_that_ends_in_1
 	right refused
-	right text braces around a term of type tau
+	right text is already the set of programs
 	> sat {x1:tau} = 1
 
 # A definition behind the term is no second statement.

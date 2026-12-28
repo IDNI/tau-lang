@@ -992,6 +992,12 @@ guard_over_the_type_of_the_second_output_beside_products
 	right T
 	> realizable always ((i0[t]:bv[8] != 0 -> o1[t]:bv[8] * i0[t]:bv[8] != 0) && (o2[t]:sbf != 0 || o1[t]:bv[8] = 0) && o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8] && o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8] && o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8])
 
+# At 16 bits a step has more codes than the table takes, and is asked in another way.
+guard_over_the_type_of_the_second_output_beside_products_at_16_bits
+	slow
+	right T
+	> realizable always ((i0[t]:bv[16] != 0 -> o1[t]:bv[16] * i0[t]:bv[16] != 0) && (o2[t]:sbf != 0 || o1[t]:bv[16] = 0) && o1[t]:bv[16] * i0[t]:bv[16] >= i0[t]:bv[16] && o1[t]:bv[16] * i1[t]:bv[16] >= i1[t]:bv[16] && o1[t]:bv[16] * i2[t]:bv[16] >= i2[t]:bv[16])
+
 # A run without a goal remembers nothing. The check of the verdict plays it, and asks for a
 # machine with a case for each of the 2^16 values of the inputs.
 product_of_two_inputs_checked_by_its_steps
@@ -1528,6 +1534,7 @@ rule_of_an_output_that_the_older_rule_names_in_vain
 	> G (o2[t]:bv[2] = i1[t]:bv[2])
 	> F
 	> F
+
 # f and g colour the 16 points of 0 and 1 with three colours, and an equation over
 # sbf holds when it holds at these. The number after x is another colour: f = x1, g = 0.
 three_colours_on_a_ring_of_sixteen_points

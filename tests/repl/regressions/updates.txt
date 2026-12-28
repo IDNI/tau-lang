@@ -5237,6 +5237,7 @@ rules_with_an_input_stay_as_written_after_three_updates
 	> G (o1[t]:bv[2] = {2}:bv[2])
 	> G (o1[t]:bv[2] = {3}:bv[2])
 	> F
+
 # 1 and a are what the sides leave, and a is the least.
 sides_that_are_two_sets
 	right o1 0 a a

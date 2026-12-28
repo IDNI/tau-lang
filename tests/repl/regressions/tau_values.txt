@@ -1126,6 +1126,7 @@ xor_of_opposite_tests_of_one_past_output_is_full
 meeting_two_local_predicates_of_one_name_keeps_both_rules
 	right T
 	> sat { p(x:sbf) := x = 0. G p(o1[t]:sbf) }:tau & { p(x:sbf) := x = 1. G p(o2[t]:sbf) }:tau & { G o1[t]:sbf != o2[t]:sbf }:tau != 0
+
 # A value chosen before play can differ from the written constant, even
 # when that constant has the name the game would give the past value.
 past_output_apart_from_a_constant_with_its_name
