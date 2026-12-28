@@ -6,68 +6,105 @@
 [`horn.h`](../../src/anti_prenex/eliminate/horn.h) and
 `solve_two_literals<node>(clause, X)` in
 [`two_literals.h`](../../src/anti_prenex/eliminate/two_literals.h)
-take plain or prepared conjuncts and an ordered nonempty block of distinct
-variables of one Boolean algebra. A successful `element_solution` has an
-X-free `condition` equivalent to the existential closure over X. Its
-`witness` gives terms in block order that work whenever the condition holds.
-Terms can be BDD-backed. An empty tuple means condition only. A false
-condition decides impossibility. `nullopt` leaves the question with the caller.
+take a conjunction of equations `E = 0` and inequations `G ≠ 0` and an
+ordered nonempty block X of distinct variables of one Boolean algebra.
 Neither method is wired into the normalizer.
 
-Write an equality as the vanishing of its failure term E (xor of its sides).
-Leave X-free conjuncts alone. Split a visible join at zero before building
-a joint diagram and retry the original equations if a summand fails.
-For each equation use only the k variables of X it mentions.
+A result holds a `condition` free of X and a `witness`, a tuple of terms in
+block order.
 
-| Method | Recognition on the diagram | Solution for equations |
+* The condition is equivalent to `∃X clause`, for every value of the other
+  variables. Reason: both methods decide the system one cell at a time, and
+  in a Boolean algebra a system of equations holds exactly when it holds in
+  every cell.
+* When the witness is not empty, it satisfies the clause wherever the
+  condition holds. Reason: it is put together from cell solutions, and
+  each piece is a term in the other variables.
+* An empty witness means the condition alone. `nullopt` means the method
+  declines and the caller keeps the question.
+
+## Which systems
+
+| Method | Accepts an equation when | Witness without inequations |
 |---|---|---|
-| Horn | Take the greatest increasing part I(E) and, for each x, the part x′ I(E at x=0). Require their join to cover E. | Start at zero and propagate the increasing bodies to their heads. The least tuple works exactly when every headless part vanishes there. Complementing the unknowns gives dual Horn and the greatest tuple. |
-| Two literals | Accept k ≤ 2 directly. For each pair meet E over all other unknowns and require these parts to cover E. | Each forbidden pair supplies both implications. Close by joining paths and meeting their labels. Opposite directions between a variable and its complement must have disjoint labels. The same closure gives the pointwise first tuple in X order, preferring zero. |
+| Horn | in every cell its solutions are closed under meet (dual: under join) | the least tuple (dual: the greatest) |
+| Two literals | in every cell its solutions are closed under majority | the first tuple in X order, 0 before 1, cell by cell |
 
-Both require pure relative equations with visible decisions for X.
-Points such as `qlt`, mixed blocks, hidden occurrences, uncertified
-covers and dependent formula structure beyond literals can be declined.
-Coverage is per input equation. Combining separate difficult equations into
-a single diagram can expose more cases at the cost of making that diagram.
+Reason for the recognition: these closure properties are exactly what
+makes a set of bit vectors the models of Horn clauses, or of clauses with
+at most two literals. Each equation is tested on its own diagram, so two
+equations that fit only together are declined. A visible join
+`a | b = 0` is first read as `a = 0` and `b = 0`, which spares the diagram
+of the join, and read whole if a summand fails. Reason: such a join
+vanishes exactly when every summand does.
+
+Both methods decline when:
+
+* the type has no corners (`qlt`, `str`): its elements are not cells;
+* a member of X is not a variable, has another type, or repeats;
+* a conjunct that mentions X is not a plain equation or inequation of that
+  type, or hides a member of X inside a leaf, for example under a
+  quantifier over a function: the cells cannot see it;
+* an equation fails the test of the method and is not a fitting join;
+* several inequations remain in `bv[n]` with n > 1 and the rules of the
+  next section do not cover them.
+
+The answer does not depend on the order of the conjuncts, since the least,
+the greatest and the first tuple are each unique. The two-literal witness
+depends on the order of X, as its row in the table says.
 
 ## Inequations
 
-For g ≠ 0 find where the system also admits g = 1 pointwise, using the
-same method or general cofactors. Require this region to be nonzero.
-For one demand, use its tuple there and the base tuple elsewhere.
-Several demands on a single atom must hold together. In atomless algebras
-each demand can be asked separately. Otherwise reuse the independence
-test and the partition and counting method in [`competing.h`](../../src/anti_prenex/eliminate/competing.h).
-Counting takes at most three remaining demands and needs modular words.
-Several remaining demands can give a condition alone. A general term for
-a split cannot be promised even for x ≠ 0 and x′ ≠ 0.
+Let W(G) be the part of the algebra where the system and `G = 1` hold
+together in each cell.
 
-## Cost and choice
+* One inequation: the condition adds `W(G) ≠ 0`, and the witness takes a
+  solution with `G = 1` on W(G) and the plain solution elsewhere. Reason:
+  `G ≠ 0` needs one cell where G is 1. This holds in every algebra.
+* One atom (`bool`, `bv[1]`): all inequations become one, their meet.
+  Reason: there is only one cell, so all must hold in it.
+* Atomless algebras (`sbf`, `tau`, `qint` and the like): the condition asks
+  `W(G) ≠ 0` for each inequation separately; no witness. Reason: below
+  every nonzero element there are as many disjoint nonzero pieces as
+  needed, one for each inequation.
+* Other algebras (`bv[n]`): an inequation that the diagrams show every
+  solution meets is dropped. If for any two of the rest the diagrams show,
+  for every value of the other variables, a cell where every solution makes
+  one of the two equal to 1, each is asked separately; otherwise up to three are decided by counting atoms in each
+  union of their regions. No witness when more than one remains. Reason:
+  in an atomic algebra two inequations may need the same atom. More than
+  three left when the pair test fails, or a type without a word width, are
+  declined.
 
-Let n be the block size, D the largest diagram reached, A the cost of a
-binary apply, and T that of an if-then-else. Memoized calls visit at most
-O(D²) pairs and O(D³) triples respectively, plus leaf algebra and key costs.
-Put Q = O(D A + n log(n+1)) for an abstraction and V = O(D T + n log(n+1))
-for composition, allowing for sorting. These bounds start with diagrams.
-Reading syntax, free-variable sets, zero tests and printing are extra.
-Intermediate diagrams and plain output can grow exponentially.
+A uniform term for several inequations is not promised. Example:
+`a ≤ x && x ≠ 0 && x′ ≠ 0` holds for some x exactly when a ≠ 1 in an
+atomless algebra, yet every term t(a) fails there: at a = t(0)′ it gives 1,
+and when t(0) = 0, at a = 0 it gives 0.
 
-* Horn takes O((k+1) D A) per equation for the sweeps. With r rules,
-  d denials and L body occurrences of unknowns, propagation takes at most
-  n waves, O(n(r V + L) + d V), and O(n + r + d + L) stored references
-  besides diagrams and memo tables. Sparse forward chains can finish in one wave.
-* Two literals takes O(D) cofactor work plus a constant number of applies
-  for k ≤ 2, otherwise O(k² Q) per equation. With p retained parts,
-  closure and extraction use O(n² + p) references and O(n³ A + n² T) time.
-* Each additional atomless demand can cost another solve. General witness
-  extraction on a joined diagram costs O(n V) after building it. Counting
-  m demands uses 2ᵐ − 1 regions and every nonempty subset of each partition.
+## Cost
 
-Prefer a pin or direct abstraction for a small joint diagram when only a
-condition is needed. Avoid the dense matrix for sparse Horn chains. The two
-methods share input, coverage checks, witnesses for demands and counting.
-Horn and two-literal relations are incomparable. Encoding reachability
-itself by Horn rules would introduce quadratic state and cubic rule instances.
-The [function closure](../../src/second_order/so_closure.h) should retain
-its symbolic rows. The explicit matrix can also serve already enumerated
-rows without expanding function tables. See the [proofs and hand-in](../../BUILDER.md).
+Let n be the size of X, D the largest diagram reached, A the cost of a
+binary operation on diagrams and T that of an if-then-else.
+
+* Horn: O((k + 1) D A) per equation over k members of X to read it, then
+  at most n rounds of propagation; after the first, a round evaluates
+  only the rules whose premises changed.
+* Two literals: O(k² · ∀) per equation, where ∀ is one universal
+  abstraction over the other k − 2 members; then O(n³ A + n² T) for the
+  closure of the 2n × 2n table of labels and the witness.
+* Each inequation in an atomless algebra costs one more solve. Counting m
+  inequations uses 2ᵐ − 1 regions and every partition of them.
+
+D and A themselves can double with each member of X. This happens
+in the joint diagram of all equations, which is built for several
+inequations outside atomless algebras and when the method declines an
+inequation, in the projection that then finds its witness, and in the
+universal abstractions of the two-literal parts. Labels and witness terms
+are diagrams over the other variables and can grow with their number.
+No step writes a diagram out as a disjunctive normal form.
+
+## Relation to other code
+
+The [closure of functions](../../src/second_order/so_closure.h) reads the
+same Horn parts and two-value parts of an equation over function values,
+and decides by least functions and by squaring implications.
