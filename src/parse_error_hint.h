@@ -87,26 +87,35 @@ inline bool one_edit_apart(std::string_view a, std::string_view b) {
 		&& a.substr(i + 2) == b.substr(i + 2);
 }
 
-/// The command word one edit away from `word` (three letters or more), or ""
-/// when there is none or `word` is a command word itself.
-inline std::string_view near_command_word(std::string_view word) {
+inline bool is_command_word(std::string_view word) {
+	return word.size() >= 3 && std::ranges::contains(repl_command_words, word);
+}
+
+/// First spelling one edit away from a word already known to be no command.
+inline std::string_view command_correction(std::string_view word) {
 	if (word.size() < 3) return {};
-	if (std::ranges::contains(repl_command_words, word)) return {};
 	for (std::string_view w : repl_command_words)
 		if (one_edit_apart(word, w)) return w;
 	return {};
 }
 
-/// The first word of a command, when an argument follows it.
-struct command_head {
-	size_t begin = 0, end = 0; ///< the word, as offsets of the text
-	bool argument = false;     ///< a space, then what can start an argument
+inline std::string_view near_command_word(std::string_view word) {
+	return is_command_word(word) ? std::string_view{} : command_correction(word);
+}
+
+/// A word as offsets into the original line.
+struct text_word {
+	size_t begin = 0, end = 0;
+	explicit operator bool() const { return end != begin; }
+	std::string_view in(std::string_view t) const { return t.substr(begin, end - begin); }
 };
 
-/// The first word (letters and `_`) of `text`, and whether an argument
-/// follows it. A word followed by an operator, as in `help = 0`, starts a
-/// formula, not a command; `!` starts an argument (`sat !F`) unless it
-/// spells `!=`, `!<` or `!>`.
+struct command_head : text_word {
+	size_t argument = 0; ///< start after horizontal space, zero if absent
+};
+
+// `help = 0` starts a formula. A single ! can start a command argument
+// (`sat !F`), unlike the comparisons !=, !< and !>.
 inline command_head command_head_of(std::string_view text) {
 	using namespace parse_hint_detail;
 	command_head h;
@@ -119,17 +128,17 @@ inline command_head command_head_of(std::string_view text) {
 	const char c = text[n], next = byte_at(text, n + 1);
 	// A possible history reference counts as an argument even when the
 	// grammar reads a remainder, as in `sat %1 = 0`.
-	if (c == '%') h.argument = n + 1 == text.size() || digit(next)
+	bool argument;
+	if (c == '%') argument = n + 1 == text.size() || digit(next)
 		|| next == '-' || horizontal(next);
-	else if (c == '!') h.argument = n + 1 < text.size() && !one_of(next, "=<>");
-	else h.argument = !one_of(c, "=<>&|^+-*/'.:)");
+	else if (c == '!') argument = n + 1 < text.size() && !one_of(next, "=<>");
+	else argument = !one_of(c, "=<>&|^+-*/'.:)");
+	if (argument) h.argument = n;
 	return h;
 }
 
-/// The longest run of word characters, or of white space, in `text`.
-/// std::regex matches a repeated character by recursion, one level per
-/// character, so a regex over a line with a very long run (a million-letter
-/// identifier, a million spaces) overflows the stack.
+// std::regex can use a stack frame per character in a word or a run of
+// spaces, so a very long run overflows the stack.
 inline size_t longest_regex_run(const std::string& text) {
 	using namespace parse_hint_detail;
 	size_t best = 0;
@@ -147,21 +156,15 @@ inline size_t longest_regex_run(const std::string& text) {
 /// read directly from the text still apply.
 inline constexpr size_t hint_regex_max_run = 256;
 
-/// What the parser reported for the input that failed, for
-/// classify_parse_error. A caller that has only the text passes none, and
-/// gets the hints the text alone settles.
 struct parse_failure {
-	/// The offset of the byte where the parser gave up (the size of the
-	/// input when it gave up at its end); npos when not known.
+	/// First unread byte, size at end of input, npos for text alone.
 	size_t offset = std::string::npos;
 };
 
-/// The input as the grammar reads it between its tokens: the text of a
-/// `# comment`, of a quoted string and of a `{ constant }` is written as
-/// spaces (tau.tgf: comment, q_file_name and option_value, ba_constant's
-/// source, where `#` and brackets are text), so what is left holds the
-/// brackets and operators of Tau only. Newlines, the quotes and the braces
-/// stay, and every offset is the input's.
+// Hide comments, string contents and constant bodies from syntax hints, as
+// tau.tgf reads them: comment, q_file_name and option_value, and the source of
+// ba_constant. A backslash in a string is a character like any other.
+// Keep delimiters, newlines and byte offsets for the parser's stop.
 struct live_text {
 	std::string text;
 	/// False when the scan cannot tell what the grammar reads: a byte that
@@ -174,8 +177,6 @@ struct live_text {
 	size_t stray_brace = std::string::npos;
 };
 
-/// @p s scanned the way the grammar reads it (live_text). A backslash in a
-/// string is a character like any other (file_name => (printable & ~'"')+).
 inline live_text scan_live_text(std::string_view s) {
 	live_text l;
 	l.text = s;
@@ -188,10 +189,10 @@ inline live_text scan_live_text(std::string_view s) {
 		const unsigned char c = static_cast<unsigned char>(s[i]);
 		if (c >= 0x80) { l.sure = false, l.text[i++] = ' '; continue; }
 		if (c == '#') {
-			const size_t e = std::min(s.find('\n', i), n);
-			for (size_t k = i; k < e; ++k) if (static_cast<unsigned char>(
-				s[k]) >= 0x80) l.sure = false;
-			blank(i, e), i = e;
+			while (i < n && s[i] != '\n') {
+				if (static_cast<unsigned char>(s[i]) >= 0x80) l.sure = false;
+				l.text[i++] = ' ';
+			}
 		} else if (c == '"') {
 			// A string needs exactly one further quote on its line
 			// for its end to be certain.
@@ -228,36 +229,32 @@ inline constexpr const char* value_as_time = "A parameter or an index in the bra
 	"of a read or of a time constraint is the time, and takes no value. Give the time t to "
 	"such a parameter, or write a fixed step into the brackets, as in o1[0].";
 
-/// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
-/// its variables are single letters (option charvar) and it holds a word of
-/// four letters or more: the word is a product of letters, so two words of the
-/// same letters are one element, and a name is what was probably meant. Digits
-/// belong to the letter before them: `trade1` is t & r & a & d & e1. Empty
-/// for any other constant; shorter words are products somebody may have meant.
-inline std::string letters_constant_note(std::string_view text) {
-	const size_t open = text.find('{'), close = text.rfind('}');
-	if (open == text.npos || close == text.npos || close < open) return {};
+// With charvar on, warn about a word containing four consecutive
+// letters. Shorter words are products somebody may have meant. Digits stay
+// with their letter: trade1 ends in the factor e1.
+inline std::string letters_constant_note(std::string_view body, std::string_view type) {
 	using namespace parse_hint_detail;
-	const size_t colon = blanks(text, close + 1), type = blanks(text, colon + 1);
-	if (byte_at(text, colon) != ':' || text.substr(type, 3) != "sbf"
-		|| blanks(text, type + 3) != text.size()) return {};
-	for (size_t b = open + 1; b < close; ) {
-		if (!letter(text[b])) { ++b; continue; }
-		size_t e = b, row = 0, longest = 0;
-		std::string product;
-		for (; e < close && (letter(text[e]) || digit(text[e])); ++e) {
-			row = letter(text[e]) ? row + 1 : 0;
+	const size_t start = blanks(type, 0);
+	if (type.substr(start, 3) != "sbf" || blanks(type, start + 3) != type.size()) return {};
+	for (size_t i = 0; i < body.size(); ) {
+		if (!letter(body[i])) { ++i; continue; }
+		const size_t begin = i;
+		size_t row = 0, longest = 0;
+		while (i < body.size() && (letter(body[i]) || digit(body[i]))) {
+			row = letter(body[i++]) ? row + 1 : 0;
 			longest = std::max(longest, row);
-			if (letter(text[e]) && e > b) product += " & ";
-			product += text[e];
 		}
-		if (longest >= 4) return "`" + std::string(text.substr(b, e - b))
-			+ "` in an sbf constant is read letter by letter, as " + product
-			+ ", so another word of the same "
-			+ (std::ranges::any_of(product, digit) ? "factors" : "letters")
-			+ " is the same element; `set charvar off` reads a word as one "
-				"name";
-		b = e;
+		if (longest < 4) continue;
+		const auto name = body.substr(begin, i - begin);
+		std::string product;
+		for (char c : name) {
+			if (!product.empty() && letter(c)) product += " & ";
+			product += c;
+		}
+		return "`" + std::string(name) + "` in an sbf constant is read letter by letter, as "
+			+ product + ", so another word of the same "
+			+ (longest == name.size() ? "letters" : "factors")
+			+ " is the same element; `set charvar off` reads a word as one name";
 	}
 	return {};
 }
@@ -446,13 +443,6 @@ inline bool future_word(std::string_view w) {
 }
 
 } // namespace parse_hint_detail
-
-/// A word of a text: its letters, digits and `_`, as offsets of the text.
-struct text_word {
-	size_t begin = 0, end = 0;
-	explicit operator bool() const { return end != 0; }
-	std::string_view in(std::string_view t) const { return t.substr(begin, end - begin); }
-};
 
 /// The words of @p t (live_text::text) that stand for a value or an
 /// operator of their own: not a stream or an indexed definition (`o1[t]`), nor
@@ -1526,13 +1516,13 @@ namespace parse_hint_detail {
 inline std::string command_hint(std::string_view raw, std::string_view text, size_t offset) {
 	const auto h = command_head_of(raw);
 	if (!h.argument || (offset != text.npos && text.find('.', h.end) < offset)) return {};
-	const auto first = raw.substr(h.begin, h.end - h.begin);
+	const auto first = h.in(raw);
 	if (first == "let") return "a definition is written without `let`, as in `f(x) := ...`";
 	auto meant = near_command_word(first);
 	if (meant.empty()) return {};
 	// `sot ltl-timeout 30` asks for set, `sot x-y = 0` for sat.
 	if (one_edit_apart(first, "set")) {
-		const size_t a = past(raw, h.end, horizontal);
+		const size_t a = h.argument;
 		const size_t z = past(raw, a, [](char c) { return letter(c) || digit(c) || c == '-'; });
 		const auto arg = raw.substr(a, z - a);
 		if (arg.contains('-') && letter(arg.front()) && letter(arg.back())

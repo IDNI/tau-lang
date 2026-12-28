@@ -78,139 +78,74 @@ enum class brace_body_kind {
 	/// Anything else: a formula, or the source of a constant of another
 	/// type. The type's own parser decides.
 	other,
-	/// A closed term over constants of type tau: one or more brace groups,
-	/// each without a type or typed `:tau`, joined by `'`, `&`, `|`, `^`,
-	/// parentheses and the constants 0 and 1. Braces around it are a
-	/// syntax error (tau_term_in_braces_hint).
+	/// A closed term over constants of type tau.
 	tau_term,
-	/// Such brace groups beside a name, a stream or a call: braces around
-	/// a term of type tau that is not closed, a syntax error as well.
+	/// A term with a name, stream or uninterpreted constant.
 	open_tau_term
 };
 
-namespace tau_brace_body_detail {
-
-inline bool is_name_char(char c) {
-	return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-}
-
-} // namespace tau_brace_body_detail
-
-/**
- * @brief Reads the body @p body of a pair of braces: a closed term of type
- * tau, such a term that is not closed (both refused by the parse of the
- * constant), or anything else.
- *
- * Only the source text is read, so the answer is the same wherever the
- * constant stands. A formula always reads as `other`: it holds a comparison,
- * a connective of formulas or a temporal operator, none of which is left
- * once the brace groups are removed from a term. So `{ {T} = 1 }`,
- * `{ o1[t]:tau = { G p }:tau }` and `{ {x}:sbf = 0 }` stay formulas.
- */
+// Only the source text is read, so the answer is the same wherever the constant
+// stands. A brace group, typed :tau or not, or a bit typed :tau identifies the type.
+// A comparison or a possible predicate call leaves the decision to the
+// algebra, even in a body beginning with a group, as in `{ {T} = 1 }`.
 inline brace_body_kind classify_brace_body(std::string_view body) {
-	using namespace tau_brace_body_detail;
-	size_t groups = 0;
-	bool names = false;
+	using enum brace_body_kind;
+	auto spaces = [&](size_t i) {
+		while (i < body.size() && std::isspace(static_cast<unsigned char>(body[i]))) ++i;
+		return i;
+	};
+	auto name_end = [&](size_t i) {
+		while (i < body.size() && (body[i] == '_'
+			|| std::isalnum(static_cast<unsigned char>(body[i])))) ++i;
+		return i;
+	};
+	bool has_tau = false, names = false;
 	for (size_t i = 0; i < body.size(); ) {
 		const char c = body[i];
-		if (c == '{') {
-			size_t e = brace_group_end(body, i);
-			if (e == std::string_view::npos) return brace_body_kind::other;
-			i = e;
-			// an annotation of the group: only tau makes it a term of
-			// type tau
-			size_t j = i;
-			while (j < body.size() && std::isspace(
-				static_cast<unsigned char>(body[j]))) ++j;
-			if (j < body.size() && body[j] == ':') {
-				++j;
-				while (j < body.size() && std::isspace(
-					static_cast<unsigned char>(body[j]))) ++j;
-				size_t k = j;
-				while (k < body.size() && is_name_char(body[k])) ++k;
-				if (body.substr(j, k - j) != "tau")
-					return brace_body_kind::other;
-				i = k;
-			}
-			++groups;
-			continue;
-		}
-		// the operators of formulas: a conjunction or disjunction of
-		// formulas, a comparison, a negation, an implication
-		if (body.substr(i, 2) == "&&" || body.substr(i, 2) == "||")
-			return brace_body_kind::other;
-		// a comment runs to the end of its line
 		if (c == '#') {
-			size_t e = body.find('\n', i);
-			if (e == std::string_view::npos) break;
-			i = e + 1;
+			i = body.find('\n', i);
 			continue;
 		}
-		// an uninterpreted constant: a name
 		if (body.substr(i, 2) == "<:") {
-			size_t e = body.find('>', i);
-			if (e == std::string_view::npos)
-				return brace_body_kind::other;
-			names = true;
-			i = e + 1;
-			continue;
-		}
-		if (std::isspace(static_cast<unsigned char>(c)) || c == '\''
-			|| c == '&' || c == '|' || c == '^' || c == '('
-			|| c == ')') { ++i; continue; }
-		if (c == '=' || c == '!' || c == '<' || c == '>' || c == '-'
-			|| c == '?' || c == '.' || c == '%' || c == '+'
-			|| c == '*' || c == '/' || c == '"' || c == '$')
-			return brace_body_kind::other;
-		// 0 and 1 alone, possibly typed :tau; typed, a closed term of
-		// type tau like a brace group
-		if ((c == '0' || c == '1')
-			&& (i + 1 == body.size() || !is_name_char(body[i + 1])))
-		{
+			i = body.find('>', i);
+			if (i == body.npos) return other;
 			++i;
-			size_t j = i;
-			while (j < body.size() && std::isspace(
-				static_cast<unsigned char>(body[j]))) ++j;
-			if (j < body.size() && body[j] == ':') {
-				size_t k = j + 1;
-				while (k < body.size() && std::isspace(
-					static_cast<unsigned char>(body[k]))) ++k;
-				size_t e = k;
-				while (e < body.size() && is_name_char(body[e])) ++e;
-				if (body.substr(k, e - k) != "tau")
-					return brace_body_kind::other;
-				i = e;
-				++groups;
-			}
+			names = true;
 			continue;
 		}
-		// a call: of a predicate the body is a formula, of a function
-		// the term is not closed; the parser of the type decides
-		{
-			size_t k = i;
-			while (k < body.size() && is_name_char(body[k])) ++k;
-			if (k > i) {
-				size_t j = k;
-				while (j < body.size() && std::isspace(
-					static_cast<unsigned char>(body[j]))) ++j;
-				if (j < body.size() && body[j] == '(')
-					return brace_body_kind::other;
-			}
-		}
-		// a name, a stream, a call, a keyword: skip the word and the
-		// brackets, annotations and arguments after it
-		if (is_name_char(c) || c == ':' || c == '[' || c == ']'
-			|| c == ',')
-		{
-			names = true;
+		if (c == '{') {
+			i = brace_group_end(body, i);
+			if (i == body.npos) return other;
+			has_tau = true;
+			i = spaces(i);
+		} else if (const size_t end = name_end(i); end != i) {
+			// A final 0 or 1 can carry :tau even after other letters
+			// (x1:tau). Those letters still make the term open.
+			const bool bit = body[end - 1] == '0' || body[end - 1] == '1';
+			const bool name = !bit || end > i + 1;
+			i = spaces(end);
+			if (name && i < body.size() && body[i] == '(') return other;
+			if (name) names = true;
+			if (!bit) continue;
+		} else {
+			if ((c == '&' || c == '|') && i + 1 < body.size() && body[i + 1] == c)
+				return other;
+			if (std::string_view(":[],").contains(c)) names = true;
+			else if (!std::string_view("'&|^()").contains(c)
+				&& !std::isspace(static_cast<unsigned char>(c))) return other;
 			++i;
 			continue;
 		}
-		return brace_body_kind::other;
+		// The same annotation may follow a group or a bit.
+		if (i < body.size() && body[i] == ':') {
+			const size_t start = spaces(i + 1);
+			i = name_end(start);
+			if (body.substr(start, i - start) != "tau") return other;
+			has_tau = true;
+		}
 	}
-	if (groups == 0) return brace_body_kind::other;
-	return names ? brace_body_kind::open_tau_term
-		: brace_body_kind::tau_term;
+	if (!has_tau) return other;
+	return names ? open_tau_term : tau_term;
 }
 
 /// Whether a `=` stands in @p text outside its brace groups, quoted texts and comments:

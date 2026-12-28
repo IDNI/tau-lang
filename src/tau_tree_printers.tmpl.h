@@ -75,15 +75,16 @@ constexpr production of(size_t nt) {
 		case wff_trigger:      return { level::temporal, " T " };
 		case wff_neg: case wff_semantic_neg:
 		case wff_always: case wff_sometimes: return { level::prefix };
-		case bf_interval: case bf_lteq: return { level::comparison, " <= " };
-		case bf_eq:            return { level::comparison, " = " };
-		case bf_neq:           return { level::comparison, " != " };
+		case bf_interval:
+		case ctn_lteq: case bf_lteq: return { level::comparison, " <= " };
+		case ctn_eq:   case bf_eq:   return { level::comparison, " = " };
+		case ctn_neq:  case bf_neq:  return { level::comparison, " != " };
 		case bf_nlteq:         return { level::comparison, " !<= " };
-		case bf_gt:            return { level::comparison, " > " };
+		case ctn_gt:   case bf_gt:   return { level::comparison, " > " };
 		case bf_ngt:           return { level::comparison, " !> " };
-		case bf_gteq:          return { level::comparison, " >= " };
+		case ctn_gteq: case bf_gteq: return { level::comparison, " >= " };
 		case bf_ngteq:         return { level::comparison, " !>= " };
-		case bf_lt:            return { level::comparison, " < " };
+		case ctn_lt:   case bf_lt:   return { level::comparison, " < " };
 		case bf_nlt:           return { level::comparison, " !< " };
 		case bf_fall:          return { level::universal, "fall " };
 		case bf_fex:           return { level::existential, "fex " };
@@ -147,7 +148,7 @@ inline bool splits(std::string_view name, words candidates, bool whole) {
 		if (name.starts_with(word)) {
 			const auto rest = name.substr(word.size());
 			if (rest.empty()) return whole;
-			if (std::isalpha(static_cast<unsigned char>(rest.front()))) return true;
+			if (declared_names_detail::letter(rest.front())) return true;
 			return (rest.front() == '0' || rest.front() == '1')
 				&& (rest.size() == 1 || is_temporal_word(word));
 		}
@@ -362,55 +363,49 @@ result<bool> serialize_constant(std::stringstream& ss, tref constant,
 	result<bool> r;
 	auto value = tt(constant) | tau::ba_constant;
 	if (!value) {
-		if (auto check = tt(constant) | tau::bf_t; check) {
-			auto one = r.merge_take(node::ba::one(
-				get_ba_type_tree<node>(type)));
-			if (!one) return r;
-			ss << *one;
-		} else if (auto check = tt(constant) | tau::bf_f; check) {
-			auto zero = r.merge_take(node::ba::zero(
-				get_ba_type_tree<node>(type)));
-			if (!zero) return r;
-			ss << *zero;
-		} else return r.with_assert_check_value(false);
-	} else {
-		// written so that an input reads it back as the same value: a BA
-		// whose bare literals mean something else (bv's `1`) says how
-		const auto c = value | tt::ba_constant;
-		// (a number of a type read otherwise than its BA's first type, as
-		// int[n], is written as one: a bare `1` is the number one there)
-		std::ostringstream typed, plain;
-		plain << c;
-		if (pack_print_typed_constant<node>(typed, c, type)
-			&& typed.str() != plain.str()) ss << typed.str();
-		else std::visit([&ss, &c](const auto& a) {
-			using BA = std::decay_t<decltype(a)>;
-			if constexpr (ba_has_print_value<node, BA>)
-				ba_descriptor<BA, node>::print_value(ss, a);
-			else ss << c;
-		}, c);
+		const bool top = bool(tt(constant) | tau::bf_t);
+		if (!top && !(tt(constant) | tau::bf_f))
+			return r.with_assert_check_value(false);
+		const tref ty = get_ba_type_tree<node>(type);
+		TAU_TRY(auto text, top ? node::ba::one(ty) : node::ba::zero(ty));
+		ss << text;
+		return r.with_assert_check_value(true);
 	}
+
+	// A bare 1 can mean all bits set (bv) or the number one (int[n]).
+	// Prefer a distinct typed spelling, then the algebra's input format.
+	const auto c = value | tt::ba_constant;
+	std::ostringstream typed, plain;
+	plain << c;
+	if (pack_print_typed_constant<node>(typed, c, type)
+		&& typed.view() != plain.view()) ss << typed.view();
+	else std::visit([&](const auto& a) {
+		using BA = std::decay_t<decltype(a)>;
+		if constexpr (ba_has_print_value<node, BA>)
+			ba_descriptor<BA, node>::print_value(ss, a);
+		else ss << c;
+	}, c);
 	return r.with_assert_check_value(true);
 }
 
-/**
- * @internal
- * The return type a function definition prints after its head, or nullptr.
- * Type inference takes the annotation of `f(x):bv[2] := ...` off the head and
- * keeps the type in the head's nodes, so the printer has to write it back:
- * without it the definition reads back as a function of the default type,
- * tau. A tau function needs the annotation only where its body is a
- * reference, which without it defines a predicate.
- * @endinternal
- */
+// A direct child, with its siblings intact. An annotation or fallback
+// inside an argument belongs to that argument.
+template <NodeType node>
+tref syntax_child(const tree<node>& t, size_t nt) {
+	for (tref c : t.children()) if (tree<node>::get(c).is(nt)) return c;
+	return nullptr;
+}
+
+// Restore the return type inference took off the head: without it the
+// definition reads back as a function of the default type, tau. Even a function
+// of type tau needs it when its body could be read as a predicate call.
 template <NodeType node>
 tref printed_head_type(tref head, tref body) {
 	using tau = tree<node>;
 	const auto& h = tau::get(head);
 	if (!h.is(tau::bf) || !h.child_is(tau::bf_ref)) return nullptr;
 	// the grammar has the annotation before a fallback
-	for (tref c : h[0][0].children())
-		if (tau::get(c).is(tau::fp_fallback)) return nullptr;
+	if (syntax_child(h[0][0], tau::fp_fallback)) return nullptr;
 	const size_t ty = h.get_ba_type();
 	if (!ty || is_untyped<node>(ty)) return nullptr;
 	if (is_tau_type<node>(ty) && !(tau::get(body).is(tau::bf)
@@ -585,26 +580,26 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 		if (!plain) throw std::bad_alloc();
 		return { std::string(), plain.str() };
 	}
-	// A node is one with what stands beside it: a part is the same wherever it
-	// stands only without that.
+	// The same part can have different right siblings. Count its uses
+	// before deciding which parts to name, children before parents.
 	auto alone = [](tref n) { return tau::trim_right_sibling(n); };
-	// every node once, the parts of one before it
+	struct part {
+		size_t uses = 0, size = 1;
+		std::map<std::pair<std::string, size_t>, tref> variables;
+	};
+	std::unordered_map<tref, part> parts;
 	std::vector<tref> order;
-	std::unordered_map<tref, size_t> uses;
-	std::vector<std::pair<tref, bool>> open{ { alone(fm), false } };
+	const tref root = alone(fm);
+	std::vector<std::pair<tref, bool>> open{ { root, false } };
 	while (!open.empty()) {
 		auto [n, parts_done] = open.back();
 		open.pop_back();
 		if (parts_done) { order.push_back(n); continue; }
-		if (uses[n]++) continue;
+		if (parts[n].uses++) continue;
 		open.emplace_back(n, true);
 		for (tref c : tau::get(n).children())
 			open.emplace_back(alone(c), false);
 	}
-	std::unordered_map<tref, size_t> size;
-	// the variables free in a node, by name and type
-	using variables = std::map<std::pair<std::string, size_t>, tref>;
-	std::unordered_map<tref, variables> free_in;
 	auto key = [](tref v) { return std::pair{ get_var_name<node>(v),
 		tau::get(v).get_ba_type() }; };
 	std::set<std::string> taken;
@@ -618,8 +613,8 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 	std::stringstream ss;
 	for (tref n : order) {
 		const auto& t = tau::get(n);
-		variables& vars = free_in[n];
-		size[n] = 1;
+		auto& p = parts.at(n);
+		auto& vars = p.variables;
 		if (t.is(tau::variable) && !t.child_is(tau::io_var)
 			&& !t.child_is(tau::uconst_name))
 		{
@@ -635,17 +630,15 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 			vars.emplace(std::pair{ text.str(), t.get_ba_type() }, n);
 		}
 		for (tref with_next : t.children()) {
-			const tref c = alone(with_next);
+			const auto& child = parts.at(alone(with_next));
 			// a count past this says no more, and must not run over
-			size[n] = std::min<size_t>(size[n] + size[c], 1000000);
-			if (stream) continue;
-			const variables& of = free_in[c];
-			vars.insert(of.begin(), of.end());
+			p.size = std::min<size_t>(p.size + child.size, 1000000);
+			if (!stream) vars.insert(child.variables.begin(), child.variables.end());
 		}
 		if (is_logical_or_functional_quant<node>(n))
 			vars.erase(key(t.first()));
 		// a short part is written where it stands
-		if (n == alone(fm) || !t.is(tau::wff) || uses[n] < 2 || size[n] < 40)
+		if (n == root || !t.is(tau::wff) || p.uses < 2 || p.size < 40)
 			continue;
 		const std::string name = "part" + std::to_string(named.size() + 1);
 		// The printer names a bound variable anew in every text, so the
@@ -673,7 +666,7 @@ std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 		tau::get(body).print(ss << ") := (") << "). ";
 		named.emplace(n,
 			build_wff_ref<node>(build_ref<node>(name, args)));
-		size[n] = 1 + args.size();
+		p.size = 1 + args.size();
 	}
 	std::stringstream main;
 	tau::get(rewriter::replace<node>(fm, named)).print(main);
@@ -730,13 +723,11 @@ std::ostream& tree<node>::dump(std::ostream& os, tref n, bool subtree) {
 /// letter and digits with charvar on, a letter and letters, digits or `_`
 /// with charvar off (parser/tau.tgf, var_name).
 inline bool is_readable_var_name(const std::string& s, bool charvar) {
-	if (s.empty() || !std::isalpha(static_cast<unsigned char>(s[0]))
-		|| s[0] == 'T' || s[0] == 'F') return false;
-	for (size_t i = 1; i < s.size(); ++i) {
-		const unsigned char c = static_cast<unsigned char>(s[i]);
-		if (charvar ? !std::isdigit(c) : !(std::isalnum(c) || c == '_'))
+	using namespace declared_names_detail;
+	if (s.empty() || !letter(s[0]) || s[0] == 'T' || s[0] == 'F') return false;
+	for (size_t i = 1; i < s.size(); ++i)
+		if (charvar ? !std::isdigit(static_cast<unsigned char>(s[i])) : !in_word(s[i]))
 			return false;
-	}
 	return true;
 }
 
@@ -849,7 +840,6 @@ namespace print_syntax {
 template <NodeType node>
 struct printer : tau_parser_nonterminals {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	static const tau& get(tref r) { return tau::get(r); }
 	std::ostream& os;
 	const tref root;
@@ -973,25 +963,20 @@ struct printer : tau_parser_nonterminals {
 		for (tref ch : c.children()) if (get(ch).is(bf)) r = ch;
 		return r;
 	}
-	// the decimal digits of the constant @p c as it prints (its source or
-	// its value), with the sign of a negative one, empty when it is written
-	// otherwise (`#b...`): a width is only given to a number written in
-	// decimal
-	static auto decimal_text(const tau& c) -> std::string {
-		std::string s;
-		if (tref src = tt(c.get()) | source | tt::ref; src)
-			s = get(src).get_string();
-		else if (c.data() != 0) {
-			std::stringstream ss;
-			print_typed_constant(ss, c.get_ba_constant(),
-				c.get_ba_type());
-			s = ss.str();
-		}
-		while (!s.empty() && s.front() == ' ') s.erase(0, 1);
-		while (!s.empty() && s.back() == ' ') s.pop_back();
-		for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)
-			if (s[i] < '0' || s[i] > '9') return {};
-		return s == "-" ? std::string() : s;
+	// Widths apply only to decimal spellings. Keep a leading minus.
+	static std::string decimal_text(const tau& c) {
+		auto decimal = [](std::string_view text) -> std::string {
+			const auto [s, base] = natural_bits::numeral_digits(text);
+			if (base != 10 || s == "-") return {};
+			for (size_t i = s.starts_with('-') ? 1 : 0; i < s.size(); ++i)
+				if (!declared_names_detail::digit(s[i])) return {};
+			return std::string(s);
+		};
+		if (tref src = syntax_child(c, source)) return decimal(get(src).get_string());
+		if (!c.data()) return {};
+		std::stringstream ss;
+		print_typed_constant(ss, c.get_ba_constant(), c.get_ba_type());
+		return decimal(ss.view());
 	}
 	// Whether @p ref, a child of the operator @p p, is the written amount of a
 	// shift of a signed value. The tree gives it the type of that value, but it is
@@ -1011,8 +996,8 @@ struct printer : tau_parser_nonterminals {
 			// (4 over int[3] has the bits of -4)
 			s = std::to_string((uint64_t{ 1 } << *w)
 				- std::stoull(s.substr(1)));
-		else if (tref src = tt(c.get()) | source | tt::ref; s.empty() && src)
-			s = get(src).get_string();
+		else if (s.empty())
+			if (tref src = syntax_child(c, source)) s = get(src).get_string();
 		return "{ " + s + " }";
 	}
 	// The least width a type like @p ty needs to hold the number written
@@ -1341,8 +1326,7 @@ struct printer : tau_parser_nonterminals {
 			if (n.is(ref_args) || n.is(offsets)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
-				for (tref ch : n.children())
-					if (get(ch).is(typed)) return source_of_type::supplied;
+				if (syntax_child(n, typed)) return source_of_type::supplied;
 				if (!nondefault(n.get_ba_type())) continue;
 				if (c.is(uconst_name) || (c.is(var_name)
 					&& std::ranges::contains(bound, &c.get_string())))
@@ -1639,24 +1623,22 @@ struct printer : tau_parser_nonterminals {
 	static bool open_fallback(const tau& t, production op, level following) {
 		if (op.binding == level::none || op.binding == level::delimited
 			|| !(t[0].is(bf_ref) || t[0].is(wff_ref)) || !t[0].has_child()) return false;
-		for (tref ch : t[0][0].children()) {
-			const auto& fb = get(ch);
-			if (!fb.is(fp_fallback)) continue;
-			if (following != level::none)
-				return op.term() || following == level::temporal
-					|| !fb.has_child() || !(fb[0].is(first_sym) || fb[0].is(last_sym));
-			// At the end, a looser connective can escape the call
-			// and take the surrounding operator as its left operand.
-			if (!fb.child_is(wff)) return false;
-			tref value = fb.first();
-			while (get(value).has_child()) {
-				const auto& outer = get(value)[0];
-				const auto inner = print_syntax::of(outer.get_type());
-				if (!inner.quantifier())
-					return inner.binding != level::none && inner.binding < op.binding;
-				value = outer.second();
-			}
-			return false;
+		const tref child = syntax_child(t[0][0], fp_fallback);
+		if (!child) return false;
+		const auto& fb = get(child);
+		if (following != level::none)
+			return op.term() || following == level::temporal
+				|| !fb.has_child() || !(fb[0].is(first_sym) || fb[0].is(last_sym));
+		// At the end, a looser connective can escape the call
+		// and take the surrounding operator as its left operand.
+		if (!fb.child_is(wff)) return false;
+		tref value = fb.first();
+		while (get(value).has_child()) {
+			const auto& outer = get(value)[0];
+			const auto inner = print_syntax::of(outer.get_type());
+			if (!inner.quantifier())
+				return inner.binding != level::none && inner.binding < op.binding;
+			value = outer.second();
 		}
 		return false;
 	}
@@ -1766,19 +1748,15 @@ struct printer : tau_parser_nonterminals {
 
 	void write_constant(tref ref, const tau& t) {
 		// Braces around a computed tau term would be a syntax error.
-		tref src = tt(ref) | source | tt::ref;
-		bool expression = false;
-		if (!src && is_tau_type<node>(t.get_ba_type()))
-			std::visit([&](const auto& v) {
-				if constexpr (requires {
-					v.term; v.nso_rr; v.is_term_form(); })
-					if (v.is_term_form()) {
-						const auto& tt0 = tau::get(v.term->get());
-						expression = !tt0.child_is(tau::bf_t)
-							&& !tt0.child_is(tau::bf_f);
-					}
-			}, *t.get_ba_constant_shared());
-		if (expression) {
+		const tref src = syntax_child(t, source);
+		auto expression = [](const auto& v) {
+			if (!v.is_term_form()) return false;
+			const auto& term = tau::get(v.term->get());
+			return !term.child_is(tau::bf_t) && !term.child_is(tau::bf_f);
+		};
+		if (!src && is_tau_type<node>(t.get_ba_type())
+			&& with_spec<bool>(t, expression))
+		{
 			out(*t.get_ba_constant_shared());
 			type_end = written;
 			return;
@@ -1790,13 +1768,11 @@ struct printer : tau_parser_nonterminals {
 			// others are in force around it.
 			const arithmetic_modes around;
 			arithmetic_modes own = around;
-			if (print_reads_back()) std::visit([&](const auto& v) {
-				if constexpr (requires { v.term; v.nso_rr; }) {
-					if (v.nso_rr.main) note_modes<node>(v.nso_rr.main->get(), own);
-					for (const auto& rule : v.nso_rr.rec_relations)
-						note_modes<node>(rule.second->get(), own);
-				}
-			}, *t.get_ba_constant_shared());
+			if (print_reads_back()) with_spec(t, [&](const auto& v) {
+				if (v.nso_rr.main) note_modes<node>(v.nso_rr.main->get(), own);
+				for (const auto& rule : v.nso_rr.rec_relations)
+					note_modes<node>(rule.second->get(), own);
+			});
 			if (own.overflow_off != around.overflow_off)
 				out(own.overflow_off ? "overflow off. " : "overflow on. ");
 			if (own.rounding != around.rounding)
@@ -1940,37 +1916,28 @@ struct printer : tau_parser_nonterminals {
 	}
 
 	void write_leaf(const tau& t, size_t nt) {
-		if (tau::is_string_nt(nt)) {
-			const std::string& s = t.get_string();
-			// `<:_x>` does not read back (a name of an
-			// uninterpreted constant starts with a letter):
-			// such a constant is a named qlt point `{_x}`
-			// (constants_as_symbols), printed as one
-			if (nt == uconst_name && s.starts_with(":_"))
-				out("{ " + s.substr(1) + " }");
-			else if (nt == uconst_name) {
-				// A member of a tuple constant (`:c.a`,
-				// adt_flatten_build_flat_var) prints as
-				// `<:c>.a`, which reads back as that member
-				// (adt_flatten_fold_uconst_member).
-				const size_t dot = s.find('.', s.find(':'));
-				if (dot == std::string::npos) out("<" + s + ">");
-				else out("<" + s.substr(0, dot) + ">" + s.substr(dot));
-			}
-			// the name of a file stream reads back in its call
-			else if (nt == file_name) out("file(\"" + s + "\")");
-			else if (nt == sym) {
-				if (second_order::is_application_name(s)) return; // the first argument
-				if (s == second_order::apply_step) out("hemi");
-				else if (tau_stream_typing_in_force && tau_stream_typing_in_force->typing
-					&& tau_body_definition_names.contains(s))
-					out(tau_body_definition_names.at(s));
-				else out(s);
-			}
-			else out(s);
+		if (tau::is_digital_nt(nt)) return out(t.data());
+		if (t.is_integer()) return out(t.get_integer());
+		if (!t.is_string()) return;
+		const auto& s = t.get_string();
+		if (nt == file_name) return out("file(\"" + s + "\")");
+		if (nt == uconst_name) {
+			// A named qlt point reads as {_x}. An uninterpreted
+			// constant must start with a letter, with members outside <>.
+			if (s.starts_with(":_")) return out("{ " + s.substr(1) + " }");
+			const size_t dot = s.find('.', s.find(':'));
+			if (dot == s.npos) return out("<" + s + ">");
+			return out("<" + s.substr(0, dot) + ">" + s.substr(dot));
 		}
-		else if (tau::is_digital_nt(nt)) out(t.data());
-		else if (t.is_integer()) out(t.get_integer());
+		if (nt == sym) {
+			if (second_order::is_application_name(s)) return; // the first argument
+			if (s == second_order::apply_step) return out("hemi");
+			if (tau_stream_typing_in_force && tau_stream_typing_in_force->typing) {
+				const auto it = tau_body_definition_names.find(s);
+				if (it != tau_body_definition_names.end()) return out(it->second);
+			}
+		}
+		out(s);
 	}
 
 	bool on_enter(tref ref, tref parent) {
@@ -2163,7 +2130,7 @@ struct printer : tau_parser_nonterminals {
 	// text leaves a separate path beside it.
 	static bool has_member(const tau& v) {
 		if (!v.has_child()) return false;
-		for (tref c : v.children()) if (get(c).is(member_path)) return true;
+		if (syntax_child(v, member_path)) return true;
 		const auto& head = v[0];
 		const auto& name = head.is(io_var) && head.has_child() ? head[0] : head;
 		return (name.is(var_name) || name.is(uconst_name))
@@ -2198,8 +2165,7 @@ struct printer : tau_parser_nonterminals {
 			|| (!alone && t[0].is(var_name) && has_member(t))
 			|| (print_syntax::of(pnt).quantifier()
 				&& !body_types_binder(get(parent).second(), ref)))) return;
-		for (tref c : t.children()) if (get(c).is(typed)) return;
-		annotate(t.get_ba_type(), free);
+		if (!syntax_child(t, typed)) annotate(t.get_ba_type(), free);
 	}
 
 	void finish_stream(const tau& t, tref parent) {
@@ -2346,12 +2312,6 @@ struct printer : tau_parser_nonterminals {
 			case offset:          if (pnt == io_var) marks("[", "", "]"); break;
 			case shift:           marks("", "-"); break;
 			case fwd_shift:       marks("", "+"); break;
-			case ctn_neq:         marks("", print_syntax::of(bf_neq).sign); break;
-			case ctn_eq:          marks("", print_syntax::of(bf_eq).sign); break;
-			case ctn_gteq:        marks("", print_syntax::of(bf_gteq).sign); break;
-			case ctn_gt:          marks("", print_syntax::of(bf_gt).sign); break;
-			case ctn_lteq:        marks("", print_syntax::of(bf_lteq).sign); break;
-			case ctn_lt:          marks("", print_syntax::of(bf_lt).sign); break;
 			// An operator as typed, before linking (so_link_operators.h).
 			case step_op:         marks("hemi(", ", ", ")"); break;
 			case gh_op:           marks("(", ", ", "):gh"); break;

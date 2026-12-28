@@ -261,23 +261,16 @@ std::pair<tref, const char*> bound_uconst(tref root,
 	return { nullptr, nullptr };
 }
 
-// A reference under @p root that carries both an index and a fixpoint
-// fallback, or nullptr when there is none. A fallback picks an iterate where
-// a fixed point is evaluated, so it belongs to a call written without an
-// index (README, the calculation of a fixpoint); inference rebuilds a
-// fallback call without its index, which would make it another call.
+// A fallback picks an iterate where a fixed point is evaluated, so it belongs
+// to a call written without an index. Inference would discard the index when
+// rebuilding the call.
 template <NodeType node>
 tref indexed_call_with_fallback(tref root) {
 	using tau = tree<node>;
 	return tau::get(root).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::ref)) return false;
-		bool index = false, fallback = false;
-		for (tref c : t.children()) {
-			index = index || tau::get(c).is(tau::offsets);
-			fallback = fallback || tau::get(c).is(tau::fp_fallback);
-		}
-		return index && fallback;
+		return t.is(tau::ref) && syntax_child(t, tau::offsets)
+			&& syntax_child(t, tau::fp_fallback);
 	});
 }
 
@@ -327,37 +320,32 @@ inline constexpr std::string_view several_statements_with_a_term =
 	"Multiple main formulas: a specification of several statements is the "
 	"conjunction of formulas, and a term is none";
 
-// The children @p ch of a specification as those of one with a single main
-// formula: of `A. B.` the conjunction of its statements, as written, each
-// definition that stands between them with the definitions before them.
+// Only spec[loosedot] can add anything after [definitions] main.
+// Later definitions join the earlier ones. A term can stand alone,
+// even with definitions after it, but cannot be a conjunct.
 template <NodeType node>
 result<trefs> join_statements(const trefs& ch) {
 	using tau = tree<node>;
 	result<trefs> r;
-	trefs mains, defs, rest;
-	bool apart = false;
-	for (tref c : ch) {
-		const auto& t = tau::get(c);
-		if (t.is(tau::main)) mains.push_back(c);
-		else if (t.is(tau::definitions))
-			for (tref d : t.get_children()) defs.push_back(d);
-		else if (t.is(tau::rec_relation)) defs.push_back(c), apart = true;
-		else rest.push_back(c);
-	}
-	if (mains.size() < 2 && !apart) return r.with_value(ch);
-	tref whole = nullptr;
-	for (tref m : mains) {
-		tref statement = tau::get(m).first();
-		if (mains.size() > 1 && !tau::get(statement).is(tau::wff))
+	const size_t first = !ch.empty() && tau::get(ch.front()).is(tau::definitions);
+	if (ch.size() <= first + 1) return r.with_value(ch);
+	trefs defs;
+	if (first) defs = tau::get(ch.front()).get_children();
+	tref whole = tau::get(ch[first]).first();
+	for (size_t i = first + 1; i < ch.size(); ++i) {
+		const auto& t = tau::get(ch[i]);
+		if (t.is(tau::rec_relation)) { defs.push_back(ch[i]); continue; }
+		DBG(assert(t.is(tau::main));)
+		const tref next = t.first();
+		for (tref side : { whole, next }) if (!tau::get(side).is(tau::wff))
 			return r.with_error(code::parse_error,
 				several_statements_with_a_term, {{label::value,
-					truncate_for_message(TAU_TO_STR(statement))}});
-		whole = whole ? tau::build_wff_and(whole, statement) : statement;
+					truncate_for_message(TAU_TO_STR(side))}});
+		whole = tau::build_wff_and(whole, next);
 	}
 	trefs joined;
 	if (!defs.empty()) joined.push_back(tau::get(tau::definitions, defs));
-	if (whole) joined.push_back(tau::get(tau::main, whole));
-	joined.insert(joined.end(), rest.begin(), rest.end());
+	joined.push_back(tau::get(tau::main, whole));
 	return r.with_value(std::move(joined));
 }
 
@@ -368,68 +356,61 @@ template <NodeType node>
 result<tref> apply_definitions_in_force(const rr<node>& own,
 	const rewriter::rules& around, constant_reading how = constant_reading::value);
 
-// @p fm with each constant of type tau in it that a definition of @p around takes a call of
-// written out, by the definitions in force there (apply_definitions_in_force). The literals
-// of a set expression and the constants inside a constant are read so too.
+template <NodeType node>
+bool is_program_constant(tref n) {
+	const auto& t = tree<node>::get(n);
+	return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type());
+}
+
+// A call may be inside the text of a quoted specification.
+template <NodeType node>
+bool may_call_definition(tref n) {
+	return tree<node>::get(n).is(tree<node>::ref) || is_program_constant<node>(n);
+}
+
 template <NodeType node>
 result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
 	constant_reading how = constant_reading::enclosing)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	using constant = typename node::constant;
-	auto holds_programs = [](tref n) { return tau::get(n).is_ba_constant()
-		&& is_tau_type<node>(tau::get(n).get_ba_type()); };
-	auto written_out = [&](const auto& v) -> result<std::optional<constant>> {
-		using BA = std::decay_t<decltype(v)>;
-		result<std::optional<constant>> r;
-		if constexpr (is_tau_ba_v<BA>) {
-			if (v.term) {
-				const tref term = v.term->get();
-				TAU_TRY(tref inner,
-					with_enclosing_definitions<node>(term, around, how));
-				if (inner == term) return r.with_value(std::nullopt);
-				TAU_TRY(auto with, tau_with_term(v, inner));
-				return r.with_value(constant(std::in_place_type<BA>,
-					std::move(with)));
-			}
-			if (!v.nso_rr.main || (!tau::get(text_of<node>(v.nso_rr))
-					.find_top(is_calling_constant<node>)
-				&& ((how == constant_reading::enclosing && around.empty())
-					|| !tau::get(v.nso_rr.main)
-					.find_top([&](tref n) {
-						return tau::get(n).is(tau::ref)
-							|| holds_programs(n); }))))
-				return r.with_value(std::nullopt);
-			// as in apply_defs_to_constant
-			use_hooks_guard<node> hooks(how != constant_reading::as_written);
-			tau_constant_shift_scope constant_shift(true);
-			TAU_TRY(tref whole,
-				apply_definitions_in_force<node>(v.nso_rr, around, how));
-			if (!whole) return r.with_value(std::nullopt);
-			return r.with_value(constant(std::in_place_type<BA>,
-				BA(BA{ whole }, false, v.written_relative)));
-		} else return r.with_value(std::nullopt);
+	auto needs_expansion = [&](const rr<node>& own) {
+		if (!own.main) return false;
+		if (tau::get(text_of<node>(own)).find_top(is_calling_constant<node>)) return true;
+		return (how != constant_reading::enclosing || !around.empty())
+			&& tau::get(own.main).find_top(may_call_definition<node>);
 	};
 	subtree_map<node, tref> changes;
-	for (tref c : tau::get(fm).select_all(holds_programs)) {
+	for (tref c : tau::get(fm).select_all(is_program_constant<node>)) {
 		const auto& t = tau::get(c);
 		if (!t.get_ba_constant_id()) continue; // not read yet
-		TAU_TRY(auto value, std::visit(written_out, t.get_ba_constant()));
+		std::optional<typename node::constant> value;
+		auto expand = [&]<class BA>(const BA& v) -> result<void> {
+			result<void> r;
+			if (v.term) {
+				const tref term = v.term->get();
+				TAU_TRY(tref inner, with_enclosing_definitions<node>(term, around, how));
+				if (inner == term) return r;
+				TAU_TRY(auto with, tau_with_term(v, inner));
+				value.emplace(std::in_place_type<BA>, std::move(with));
+			} else if (needs_expansion(v.nso_rr)) {
+				use_hooks_guard<node> hooks(how != constant_reading::as_written);
+				tau_constant_shift_scope constant_shift(true);
+				TAU_TRY(tref whole, apply_definitions_in_force<node>(v.nso_rr, around, how));
+				if (whole) value.emplace(std::in_place_type<BA>,
+					BA{ whole }, false, v.written_relative);
+			}
+			return r;
+		};
+		TAU_TRY_VOID(with_spec<result<void>>(t, expand));
 		if (value) changes[c] = tau::get_ba_constant(*value, t.get_ba_type());
 	}
-	return r.with_value(changes.empty() ? fm
-		: rewriter::replace<node>(fm, changes));
+	return r.with_value(changes.empty() ? fm : rewriter::replace<node>(fm, changes));
 }
 
-// @p root with the calls in the constants of type tau of each specification in it that
-// a definition of that specification takes written out (with_enclosing_definitions). A
-// constant is a leaf of the specification: its definitions reach no call inside it
-// otherwise, and the closure check (has_open_tau_fm_in_constant) would refuse it. The
-// definitions stay the specification's: nothing is registered in the session, and an
-// equal constant in another specification is not rewritten. A constant that is read
-// while the text around it is typed waits for the definitions of that text. In a text
-// that states none, only the constants that hold one that waited are written out.
+// A constant is a leaf. Expand it under its own specification's definitions
+// before checking closure. An equal constant elsewhere can mean something
+// different, and nested texts must wait for the surrounding definitions.
 template <NodeType node>
 result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx,
 	size_t session = 0)
@@ -467,25 +448,22 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx,
 		: rewriter::replace<node>(root, specs));
 }
 
-//------------------------------------------------------------------------------
-// The semantic operators -, &&& and ||| act on
-// sets of programs (complement, intersection, union), where !, && and || act
-// on traces. They are allowed only at the top level of a specification or
-// of a constant's body, above every syntactic operator: a specification is
-// then a semantic expression whose sides are formulas. Each is the
-// operation of type tau on the values of its sides, the sets of programs
-// that realize them: -S is {S}:tau', S1 &&& S2 is {S1}:tau & {S2}:tau and
-// S1 ||| S2 is {S1}:tau | {S2}:tau. The sides are typed as the formulas they
-// are, with the command, so that a stream has one type in the whole
-// specification. Typed, each becomes its constant (with_program_sets), with
-// the definitions of its specification if it calls one, as the constant
-// { defs. side } has them.
+// Each side is typed with its specification so streams have the same
+// type throughout. On the sets of programs realizing the sides, the
+// semantic operators are the Boolean operations of type tau.
+inline constexpr auto program_set_operation(size_t nt) {
+	using enum tau_parser::nonterminal;
+	switch (nt) {
+		case wff_semantic_neg: return bf_neg;
+		case wff_sem_and: return bf_and;
+		case wff_sem_or: return bf_or;
+		default: return nul;
+	}
+}
+
 template <NodeType node>
 bool is_semantic_operator(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	return t.is(tau::wff_semantic_neg) || t.is(tau::wff_sem_and)
-		|| t.is(tau::wff_sem_or);
+	return program_set_operation(tree<node>::get(n).get_type()) != tau_parser::nul;
 }
 
 /// The refusal of a semantic operator below a syntactic one.
@@ -497,55 +475,43 @@ inline const std::string& semantic_operator_nested_message() {
 	return m;
 }
 
-/// The semantic expressions of @p root, each with its specification or nullptr.
-/// An error if a semantic operator stands under another one.
+// Collect the outermost semantic expressions with their enclosing
+// specifications. A syntactic operator anywhere above one forbids it.
 template <NodeType node>
 result<std::vector<std::pair<tref, tref>>> semantic_expressions(tref root) {
 	using tau = tree<node>;
 	result<std::vector<std::pair<tref, tref>>> r;
-	// The top of each semantic expression, a wff whose child is a
-	// semantic operator with only commands, specifications and
-	// other semantic operators above it, with the specification it is the
-	// main of, if any; the first nested one.
 	std::vector<std::pair<tref, tref>> tops;
-	tref spec = nullptr;
 	tref nested = nullptr;
-	auto keeps_top = [](const tau& t) {
-		return t.is(tau::wff) || t.is(tau::spec) || t.is(tau::main)
-			|| t.is(tau::start) || t.is(tau::cli)
-			|| t.is(tau::cli_command) || t.is(tau::sat_cmd)
-			|| t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
-			|| t.is(tau::realizable_cmd)
-			|| t.is(tau::unrealizable_cmd)
-			|| t.is(tau::unrealizable_core_cmd)
-			|| t.is(tau::explain_cmd) || t.is(tau::run_cmd)
-			|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd)
-			|| t.is(tau::explicit_cmd)
-			|| t.is(tau::explicit_valid_cmd);
-	};
-	std::function<void(tref, bool, bool)> walk =
-		[&](tref n, bool top, bool inside) {
-		if (nested) return;
+	enum class place { outside, inside, forbidden };
+	struct scope { tref spec; place at; };
+	std::vector<scope> path{{ nullptr, place::outside }};
+	auto enter = [&](tref n) {
+		if (nested) return false;
 		const auto& t = tau::get(n);
+		auto [spec, at] = path.back();
 		if (is_semantic_operator<node>(n)) {
-			if (!top) { nested = n; return; }
-			for (tref c : t.children()) walk(c, true, true);
-			return;
+			if (at == place::forbidden) { nested = n; return false; }
+			at = place::inside;
+		} else switch (t.get_type()) {
+			case tau::spec: spec = n; break;
+			case tau::wff:
+				if (at == place::outside && t.has_child()
+					&& is_semantic_operator<node>(t.first())) tops.emplace_back(n, spec);
+				break;
+			case tau::main: case tau::start: case tau::cli: case tau::cli_command:
+			case tau::sat_cmd: case tau::unsat_cmd: case tau::valid_cmd:
+			case tau::realizable_cmd: case tau::unrealizable_cmd:
+			case tau::unrealizable_core_cmd: case tau::explain_cmd:
+			case tau::run_cmd: case tau::ltl_cmd: case tau::history_store_cmd:
+			case tau::explicit_cmd: case tau::explicit_valid_cmd: break;
+			default: at = place::forbidden;
 		}
-		if (!inside && top && t.is(tau::wff) && t.has_child()
-			&& is_semantic_operator<node>(t.first()))
-		{
-			tops.emplace_back(n, spec);
-			walk(t.first(), true, true);
-			return;
-		}
-		const bool k = top && keeps_top(t);
-		const tref outer = spec;
-		if (t.is(tau::spec)) spec = n;
-		for (tref c : t.children()) walk(c, k, inside);
-		spec = outer;
+		path.push_back({ spec, at });
+		return true;
 	};
-	walk(root, true, false);
+	auto leave = [&](tref) { path.pop_back(); };
+	pre_order<node>(root).visit(enter, idni::all, leave);
 	if (nested) return r.with_error(code::invalid_argument,
 		semantic_operator_nested_message(),
 		{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
@@ -597,40 +563,31 @@ result<tref> constant_of_specification(tref spec);
 template <NodeType node>
 result<tref> desugar_semantic_operators(tref root, trefs& terms) {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	result<tref> r;
 	TAU_TRY(auto tops, semantic_expressions<node>(root));
 	subtree_map<node, tref> changes;
 	const size_t type = tau_type_id<node>();
 	for (size_t i = 0; i < tops.size(); ++i) {
 		const auto& [top, spec] = tops[i];
-		const tref defs = spec ? tt(spec) | tau::definitions | tt::ref : nullptr;
+		const tref defs = spec ? syntax_child(tau::get(spec), tau::definitions) : nullptr;
 		std::function<result<tref>(tref)> term = [&](tref w) -> result<tref> {
 			result<tref> r;
 			const auto& t = tau::get(w);
 			if (t.child_is(tau::wff)) return term(t.first());
-			if (is_semantic_operator<node>(t.first())) {
-				// the sides are folded as constants are, the term
-				// over them stays as it was written
-				const auto& o = t[0];
+			const auto op = program_set_operation(t[0].get_type());
+			if (op != tau::nul) {
+				// Fold each side, but keep the operations as written.
 				trefs sides;
-				for (tref c : o.children()) {
+				for (tref c : t[0].children()) {
 					TAU_TRY(tref side, term(c));
 					sides.push_back(side);
 				}
 				use_hooks_guard<node> hooks_off(false);
 				return r.with_value(tau::get_typed(tau::bf,
-					tau::get_typed(o.is(tau::wff_semantic_neg)
-						? tau::bf_neg : o.is(tau::wff_sem_and)
-						? tau::bf_and : tau::bf_or, sides, type), type));
+					tau::get_typed(op, sides, type), type));
 			}
 			trefs parts;
-			// a constant of type tau in the side can hold the call
-			if (defs && t.find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::ref) || (t.is_ba_constant()
-					&& is_tau_type<node>(t.get_ba_type())); }))
-			{
+			if (defs && t.find_top(may_call_definition<node>)) {
 				trefs called;
 				for (tref d : tau::get(defs).children())
 					if (tau::get(d).is(tau::rec_relation))
@@ -821,13 +778,8 @@ bool binds_t(tref n) {
 			[](tref v) { return is_variable_named<node>(v, "t"); }));
 }
 
-// @p root with each call of one of @p names, names of builtin operations on numbers, as
-// the operation: neg and abs by sign_operation, one on floating-point values as a
-// bf_float_op or a bf_float_test, bits(x) and frombits(b) as a marked cast. A call that a
-// definition of @p own answers stays, and so does one of a name that a quantifier around
-// it binds, which applies what is bound. When a line only stores a formula (@p storing), a
-// value name in the place of a predicate waits for a definition on a later line. All
-// calls of that signature must agree.
+// Resolve numeric builtins outside binders and user definitions. A stored
+// predicate may be defined later, but all uses of its signature must agree.
 template <NodeType node>
 result<tref> with_operations(tref root, const declared_name_set& names,
 	const definition_names& own, bool storing)
@@ -858,26 +810,26 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 				truncate_for_message(TAU_TO_STR(ref))}});
 			return nullptr;
 		};
-		const std::string has_type = "a call of " + name + " has the type of "
-			"its operands: write the type on one of them";
-		const std::string is_value
-			= name + " gives a value: a term, not a formula";
+		auto refuse_type = [&] { return refuse("a call of " + name + " has the type of "
+			"its operands: write the type on one of them"); };
+		auto refuse_predicate = [&] {
+			return refuse(name + " gives a value: a term, not a formula"); };
 		if (storing && as_term && std::ranges::contains(
 			declared_names_detail::value_operations, name))
 		{
 			const auto [at, fresh] = readings.emplace(
 				std::pair{ name, args.size() }, *as_term);
-			if (!fresh && at->second != *as_term) return refuse(is_value);
+			if (!fresh && at->second != *as_term) return refuse_predicate();
 			if (!*as_term) return nullptr;
 		}
 		if (args.size() == 1 && (name == "neg" || name == "abs")) {
-			if (typed) return refuse(has_type);
-			if (as_term == false) return refuse(is_value);
+			if (typed) return refuse_type();
+			if (as_term == false) return refuse_predicate();
 			return sign_operation<node>(args[0], name == "abs");
 		}
 		if (!pack_owns_ba_type_name<node>("float")) return nullptr;
 		if (args.size() == 1 && (name == "bits" || name == "frombits")) {
-			if (as_term == false) return refuse(is_value);
+			if (as_term == false) return refuse_predicate();
 			// the type is that of the value, or taken from the position
 			const tref type = typed ? typed : tau::get(tau::typed, tau::get(
 				node(tau::type, dict(name == "bits" ? "bv" : "float"))));
@@ -886,9 +838,9 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 		}
 		const auto* op = float_core::find_operation(name, args.size());
 		if (!op) return nullptr;
-		if (typed) return refuse(has_type);
-		if (as_term == op->is_test) return refuse(op->is_test
-			? name + " is true or false: a formula, not a term" : is_value);
+		if (typed) return refuse_type();
+		if (as_term == op->is_test) return op->is_test
+			? refuse(name + " is true or false: a formula, not a term") : refuse_predicate();
 		float_core::call c;
 		c.op = op->op;
 		return tau::get(node(op->is_test ? tau::bf_float_test
@@ -1050,11 +1002,7 @@ struct parameters_of_time {
 	std::set<std::pair<size_t, size_t>> asked{}; // definition and place
 
 	static const std::string* name_of(tref a) { return name_of_argument<node>(a); }
-	static tref indexes(tref n) {
-		for (tref c : tau::get(n).children())
-			if (is<node, tau::offsets>(c)) return c;
-		return nullptr;
-	}
+	static tref indexes(tref n) { return syntax_child(tau::get(n), tau::offsets); }
 	// the arguments of a call and behind them its indexes: a fixed point has none
 	static trefs given(tref n) {
 		trefs all = second_order::call_arguments<node>(n);
@@ -1482,9 +1430,8 @@ private:
 	void warn_letters(const parsed& p) {
 		if (letters_warned || !pretty_printer_charvar || p.children_size() != 2
 			|| !p.first_tree().is(source)) return;
-		// The grammar trims the braces and colon.
-		auto note = letters_constant_note(unmarked("{" + p.first_tree().get_terminals()
-			+ "}:" + p.second_tree().get_terminals()));
+		auto note = letters_constant_note(child(p.first()).get_string(),
+			unmarked(p.second_tree().get_terminals()));
 		if (note.empty()) return;
 		letters_warned = true;
 		r.warning(note);

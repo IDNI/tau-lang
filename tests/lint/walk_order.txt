@@ -93,7 +93,6 @@ COUNTER	1	src/tau_tree_builders.tmpl.h	static uint64_t outside = 0;	for a name a
 ADDR	1	src/tau_tree_extractors.tmpl.h	for (tref w : zero)	into a set that is asked for membership only
 ADDR	1	src/tau_tree_extractors.tmpl.h	for (const auto& [w, n] : taken) {	into a set, each by its own test
 ADDR	1	src/tau_tree_extractors.tmpl.h	trefs in_order(zero.begin(), zero.end());	sorted by content in the next line
-ADDR	1	src/tau_tree_printers.tmpl.h	for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)	no walk over a container: the letters of a number
 ADDR	1	src/tau_tree_traverser.tmpl.h	for (const auto& v : values_) tv.emplace_back(v);	a vector in the order of the walk that found them
 HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : parent) { keep.insert(k); keep.insert(v); }	into a set
 HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : next) { keep.insert(k); keep.insert(v); }	into a set

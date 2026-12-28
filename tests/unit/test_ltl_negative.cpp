@@ -1062,29 +1062,28 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 	}
 
 	TEST_CASE("NEG-HINT-20: a word in an sbf constant") {
-		CHECK(letters_constant_note("{trade}:sbf")
+		CHECK(letters_constant_note("trade", "sbf")
 			== "`trade` in an sbf constant is read letter by letter, as "
 				"t & r & a & d & e, so another word of the same letters "
 				"is the same element; `set charvar off` reads a word as "
 				"one name");
 		// digits belong to the letter before them
-		CHECK(letters_constant_note("{ trade1 }:sbf")
+		CHECK(letters_constant_note(" trade1 ", "sbf")
 			.starts_with("`trade1` in an sbf constant is read letter by "
 				"letter, as t & r & a & d & e1, so another word of the same "
 				"factors is the same element"));
-		CHECK(letters_constant_note("{ x12trade }:sbf")
+		CHECK(letters_constant_note(" x12trade ", "sbf")
 			.starts_with("`x12trade` in an sbf constant is read letter by "
 				"letter, as x12 & t & r & a & d & e, so"));
-		CHECK(letters_constant_note("{ x | staff' } : sbf")
+		CHECK(letters_constant_note(" x | staff' ", " sbf")
 			.starts_with("`staff` in an sbf constant"));
 		// a product somebody may have meant, letters with digits, and
 		// the constants of other algebras
-		CHECK(letters_constant_note("{ xyz | ab }:sbf").empty());
-		CHECK(letters_constant_note("{ a1b2c3d4 }:sbf").empty());
-		CHECK(letters_constant_note("{ it rains }:nlang").empty());
-		CHECK(letters_constant_note("{ always o1[t] = 0 }:tau").empty());
-		CHECK(letters_constant_note("{ trade }").empty());
-		CHECK(letters_constant_note("").empty());
+		CHECK(letters_constant_note(" xyz | ab ", "sbf").empty());
+		CHECK(letters_constant_note(" a1b2c3d4 ", "sbf").empty());
+		CHECK(letters_constant_note(" it rains ", "nlang").empty());
+		CHECK(letters_constant_note(" always o1[t] = 0 ", "tau").empty());
+		CHECK(letters_constant_note("", "sbf").empty());
 	}
 
 	TEST_CASE("NEG-HINT-10: command words") {
