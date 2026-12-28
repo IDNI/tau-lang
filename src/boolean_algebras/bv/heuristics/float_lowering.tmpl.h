@@ -65,12 +65,8 @@ struct builder {
 	tref constant(const word& w) const {
 		return ts::constant(value_of(w), carrier); }
 
-	static tref compare(size_t nt, tref a, tref b) {
-		return tau::get(tau::wff,
-			tau::get(static_cast<typename node::type>(nt), a, b));
-	}
-	static tref less(tref a, tref b) { return compare(tau::bf_lt, a, b); }
-	static tref same(tref a, tref b) { return compare(tau::bf_eq, a, b); }
+	static tref less(tref a, tref b) { return ts::compare(tau::bf_lt, a, b); }
+	static tref same(tref a, tref b) { return ts::compare(tau::bf_eq, a, b); }
 	static tref both(tref a, tref b) { return tau::build_wff_and(a, b); }
 	static tref either(tref a, tref b) { return tau::build_wff_or(a, b); }
 	static tref no(tref a) { return tau::build_wff_neg(a); }
@@ -81,7 +77,6 @@ struct builder {
 	tref below(tref a, const word& c) const { return less(a, constant(c)); }
 	tref above(tref a, const word& c) const { return less(constant(c), a); }
 
-	word minus(const word& w) const { return k.neg(w); }
 	/// The least positive normal number.
 	word least_normal() const {
 		return float_core::numbers::power(f.width(), f.fraction()); }
@@ -109,7 +104,7 @@ struct builder {
 
 	tref is_nan(tref a) const {
 		return either(both(above(a, k.infinity()), below(a, k.sign_mask())),
-			above(a, minus(k.infinity())));
+			above(a, k.neg(k.infinity())));
 	}
 	tref is_zero(tref a) const {
 		return either(same(a, constant(k.zero())),
@@ -118,28 +113,28 @@ struct builder {
 	/// Whether a, without its sign, is from @p low to below @p high.
 	tref magnitude_in(tref a, const word& low, const word& high) const {
 		return either(both(from(a, low), below(a, high)),
-			both(from(a, minus(low)), below(a, minus(high))));
+			both(from(a, k.neg(low)), below(a, k.neg(high))));
 	}
 
 	/// The formula of the test @p op of @p x.
 	tref test(const float_core::call& c, const trefs& x) const {
 		tref a = x[0], b = x.size() > 1 ? x[1] : nullptr;
 		switch (c.op) {
-		case operation::feq: return both(both(no(is_nan(a)), no(is_nan(b))),
-			either(same(a, b), both(is_zero(a), is_zero(b))));
+		case operation::feq:
 		case operation::flt: case operation::fle:
 		case operation::fgt: case operation::fge: {
 			// C excludes NaNs and treats the two zeros as equal.
-			const bool equal = c.op == operation::fle || c.op == operation::fge;
-			const bool greater = c.op == operation::fgt || c.op == operation::fle;
 			tref zeros = both(is_zero(a), is_zero(b));
-			return both(both(no(is_nan(a)), no(is_nan(b))), equal
-				? either(zeros, no(ordered(a, b, greater)))
-				: both(no(zeros), ordered(a, b, greater)));
+			tref numbers = both(no(is_nan(a)), no(is_nan(b)));
+			if (c.op == operation::feq) return both(numbers, either(same(a, b), zeros));
+			const bool greater = c.op == operation::fgt || c.op == operation::fle;
+			tref strict = ordered(a, b, greater);
+			return both(numbers, c.op == operation::fle || c.op == operation::fge
+				? either(zeros, no(strict)) : both(no(zeros), strict));
 		}
 		case operation::isnan: return is_nan(a);
 		case operation::isinf: return either(same(a, constant(k.infinity())),
-			same(a, constant(minus(k.infinity()))));
+			same(a, constant(k.neg(k.infinity()))));
 		case operation::isfinite:
 			return magnitude_in(a, k.zero(), k.infinity());
 		case operation::iszero: return is_zero(a);
@@ -172,12 +167,6 @@ struct builder {
 		return both(ordered(constant(low), a), ordered(a, constant(high)));
 	}
 };
-
-template <NodeType node>
-bool is_order(const tree<node>& o) {
-	return o.is(tree<node>::bf_interval)
-		|| bv_lowering_detail::terms<node>::order_of(o.value.nt);
-}
 
 /// The operation the operator node @p o over a floating-point type is.
 template <NodeType node>
@@ -217,7 +206,7 @@ bool reads_float(const tree<node>& o) {
 	if (o.is(tau::bf_cast)) return o.value.data != cast_lowered
 		&& o.get_ba_type() && (is_float_type_family<node>(type)
 			|| is_float_type_family<node>(o.get_ba_type()));
-	if (is_order<node>(o) || o.is(tau::bf_float_test)
+	if (ts::is_order(o) || o.is(tau::bf_float_test)
 		|| operation_of<node>(o) != operation::none)
 			return float_format<node>(type).has_value();
 	return false;
@@ -230,7 +219,7 @@ bool compares_float_bits(tref x) {
 	using ts = bv_lowering_detail::terms<node>;
 	if (!is_atomic_fm<node>(x)) return false;
 	const auto& o = tau::get(x)[0];
-	if (!float_lowering_detail::is_order<node>(o)) return false;
+	if (!ts::is_order(o)) return false;
 	if (const size_t type = ts::operand_type(o);
 		!type || is_float_type_family<node>(type)) return false;
 	return o.find_top([](tref n) {
@@ -475,8 +464,7 @@ struct float_raiser {
 				todo.insert(todo.end(), ch.rbegin(), ch.rend());
 				continue;
 			}
-			if (!is_order<node>(t) && !t.is(tau::bf_eq)
-				&& !t.is(tau::bf_neq)) return false;
+			if (!ts::comparison(t)) return false;
 			if (++atoms > 24 || t.children_size() != 2) return false;
 			for (tref c : t.children()) {
 				c = tau::trim_right_sibling(c);
@@ -532,8 +520,7 @@ struct float_raiser {
 			return s + ")";
 		}
 		const auto cmp = ts::order_of(t.value.nt);
-		if (t.children_size() != 2
-			|| (!cmp && !t.is(tau::bf_eq) && !t.is(tau::bf_neq)))
+		if (t.children_size() != 2 || (!cmp && !ts::equality(t)))
 			return "?" + std::to_string(reinterpret_cast<std::uintptr_t>(x));
 		// a constant by its digits, any other term by its node
 		auto id = [](tref a) -> std::string {
@@ -658,11 +645,7 @@ std::string float_refusal(const tree<node>& o) {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 	using namespace float_lowering_detail;
-	auto named = [](size_t type) {
-		std::string s = ba_types<node>::name_or_invalid(type);
-		if (!s.empty() && s.front() == ':') s.erase(0, 1);
-		return s;
-	};
+	const auto named = off_type_name<node>;
 	const size_t type = ts::operand_type(o);
 	if (!type) return {};
 	const bool is_float = is_float_type_family<node>(type);
@@ -673,8 +656,7 @@ std::string float_refusal(const tree<node>& o) {
 			"0123456789", 1) == s.npos ? "its operand" : "`" + s + "`"; };
 	// what makes the operand of the operation @p f a floating-point value
 	auto as_float = [&](std::string_view f, size_t operands) {
-		const bool number = is_int_type_family<node>(type)
-			|| is_bv_type_family<node>(type);
+		const bool number = is_bv_type_family<node>(type);
 		return (number ? ": convert it, as in `" : ": write its type, as in `")
 			+ std::string(f) + (number ? "((f32) x" : "(x:f32")
 			+ (operands > 1 ? ", y" : "") + (operands > 2 ? ", z)`" : ")`");
@@ -690,7 +672,6 @@ std::string float_refusal(const tree<node>& o) {
 			ts::type_of(o.second()))) return "a shift count is a written "
 				"number or an unsigned value";
 		return {};
-	case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor: return {};
 	case tau::bf_float_op: case tau::bf_float_test: {
 		const auto c = float_core::call::unpack(o.value.data);
 		if (c.is_typed()) return {};

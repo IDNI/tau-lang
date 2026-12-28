@@ -22,7 +22,7 @@
 // has one type for its parameters and result and cannot do arithmetic.
 
 #include <algorithm>
-#include <charconv>
+#include <bit>
 #include <functional>
 #include <limits>
 #include <map>
@@ -30,8 +30,8 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
-#include <type_traits>
 #include <vector>
 
 #include "global_limits.h"
@@ -91,19 +91,9 @@ struct term_typing_state {
 
 namespace off_detail {
 
-/// The value of a written natural number: decimal, `#x...`/`0x...` or
-/// `#b...`/`0b...`, in either case; nullopt for anything else; a value past size_t reads
-/// as the largest size_t (an amount past any width).
 inline std::optional<size_t> numeral(const std::string& s) {
 	const auto [v, base] = natural_bits::numeral_digits(s);
-	if (v.empty()) return std::nullopt;
-	size_t k = 0;
-	auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
-	if (p != v.data() + v.size()) return std::nullopt;
-	if (ec == std::errc::result_out_of_range)
-		return std::numeric_limits<size_t>::max();
-	if (ec != std::errc{}) return std::nullopt;
-	return k;
+	return natural_bits::bounded_digits(v, base);
 }
 
 } // namespace off_detail
@@ -125,16 +115,20 @@ bool needs_term_types(tref n, bool beside_capture = false) {
 	}) != nullptr;
 }
 
-/// The width of the type @p type: nullopt when it names no width (no
-/// parameterized family, or its bare family).
+/// Only a named type can supply a width. Check the name on the tree
+/// already looked up for its parameters.
+template <NodeType node>
+tref width_type_tree(size_t type) {
+	if (!type) return nullptr;
+	auto t = ba_types<node>::type_tree(type);
+	if (!t.has_value() || !t.value() || is_untyped<node>(t.value())) return nullptr;
+	return t.value();
+}
+
 template <NodeType node>
 std::optional<size_t> off_width(size_t type) {
-	if (!type || is_untyped<node>(type)) return std::nullopt;
-	auto tt = ba_types<node>::type_tree(type);
-	if (!tt.has_value() || !tt.value()) return std::nullopt;
-	auto w = pack_type_width<node>(type, tt.value());
-	if (!w) return std::nullopt;
-	return static_cast<size_t>(*w);
+	if (tref t = width_type_tree<node>(type)) return pack_type_width<node>(type, t);
+	return std::nullopt;
 }
 
 /// True when the type @p type is written with a parameter its family
@@ -142,13 +136,9 @@ std::optional<size_t> off_width(size_t type) {
 template <NodeType node>
 bool off_bad_width(size_t type) {
 	using tau = tree<node>;
-	if (!type || is_untyped<node>(type)) return false;
-	auto tt = ba_types<node>::type_tree(type);
-	if (!tt.has_value() || !tt.value()) return false;
-	if (!tau::get(tt.value()).find_top([](tref x) {
-		return tau::get(x).is(tau::subtype); })) return false;
-	return !pack_type_width<node>(type, tt.value()).has_value()
-		&& pack_type_family_incomplete<node>(type, tt.value());
+	tref t = width_type_tree<node>(type);
+	return t && tau::get(t).find_top(is<node, tau::subtype>)
+		&& !pack_type_width<node>(type, t) && pack_type_family_incomplete<node>(type, t);
 }
 
 /// True when the type @p type is of a family with arithmetic (bv).
@@ -157,42 +147,12 @@ bool off_arith_type(size_t type) {
 	return type && !is_untyped<node>(type) && pack_type_has_arith_ops<node>(type);
 }
 
-/**
- * @brief @p answer, what an elimination or normalization gave about @p fm,
- * with its arithmetic marked exact under `overflow off`, but for operators
- * that @p fm has from a definition made under `overflow on` and that mean
- * something else here; @p answer itself under `overflow on`.
- *
- * The engines build their arithmetic anew (`x + y = z` as `z = y + x`, a
- * written shift as a product), and write some where the question held none
- * (`ex x:bv[4] (a < x && x < b)` as `a + 1 < b` beside `a < b`), without the
- * marks of the width rule: left so,
- * the answer prints as arithmetic of `overflow on`, which `overflow off`
- * reads as another formula or refuses, and cannot be used there. An operator
- * of the answer computes at the width of its type, which is what the mark
- * says of it. Marked, it prints so that `overflow off` reads it back at that
- * value (under a cast to its width where its operands give another, see the
- * printer), and the answer is used as its tree. A cast that widens an operand
- * of an operator, and one of a quotient, remainder or right shift, is marked
- * too: the rule builds both again, so the text leaves them out where it can.
- *
- * How an operator was typed belongs to it, not to the answer: a definition
- * made under `overflow on` brings its own, which have no mark, beside those of
- * the question and those that an engine writes. The mark is right for an
- * unsigned sum, product or shift of either mode, as each computes at the width
- * of its type. It is wrong for a quotient or a remainder, which has a value
- * for the divisor 0 under `overflow on` alone, and for a signed operator
- * whose result may leave its type, since the cast that would say so has no
- * value there under `overflow off`. No engine says whether such an operator
- * is new. So where @p fm holds one without a mark, those of its kind keep what
- * they have, and a history reference reads the text of the answer
- * (note_modes).
- *
- * Under `overflow on` the answer stays as it is: the bits of a signed value
- * are read through a few exact nodes in both modes (lower_bv_readings), which
- * say nothing of the arithmetic around them, and `overflow on` reads each cast
- * as it is written.
- */
+/// Under `overflow off`, mark rebuilt arithmetic and its implicit casts
+/// so the printer preserves the width at which it was computed. An
+/// unmarked quotient, remainder or signed operation that can overflow
+/// may come from a wrapping definition. Its meaning can change at zero
+/// or out of range. The engine cannot tell which occurrences it rebuilt,
+/// so leave that kind alone when the question brings one unmarked.
 template <NodeType node>
 tref off_marked_as(tref fm, tref answer) {
 	using tau = tree<node>;
@@ -208,14 +168,14 @@ tref off_marked_as(tref fm, tref answer) {
 				|| t.is(tau::bf_mul) || t.is(tau::bf_shl))
 			&& has_signed_reading<node>(t.get_ba_type());
 	};
-	// whether the question holds such an operator without a mark
-	auto brings = [&](auto&& kind) {
-		return tau::get(fm).find_top([&](tref x) {
-			const auto& t = tau::get(x);
-			return !t.value.ext && is_op(t) && kind(t); }) != nullptr;
-	};
-	const bool quotients = brings(is_quotient);
-	const bool leaving = brings(may_leave_type);
+	bool quotients = false, leaving = false;
+	tau::get(fm).find_top([&](tref x) {
+		const auto& t = tau::get(x);
+		if (t.value.ext || !is_op(t)) return false;
+		quotients = quotients || is_quotient(t);
+		leaving = leaving || may_leave_type(t);
+		return quotients && leaving;
+	});
 	// whether the operator @p t of the answer is computed as marked
 	auto marks = [&](const tau& t) {
 		return t.value.ext || !((quotients && is_quotient(t))
@@ -329,9 +289,9 @@ std::string off_type_name(size_t type) {
 template <NodeType node>
 std::string off_str(tref t) {
 	std::string s = type_error_text<node>(t);
-	for (const std::string& u : { std::string(":untyped") })
-		for (size_t p; (p = s.find(u)) != std::string::npos; )
-			s.erase(p, u.size());
+	constexpr std::string_view u = ":untyped";
+	for (size_t p; (p = s.find(u)) != std::string::npos; )
+		s.erase(p, u.size());
 	// no text can write the name of an operator's value
 	const std::string name = second_order::value_prefix;
 	for (size_t p; (p = s.find(name)) != std::string::npos; ) {
@@ -384,6 +344,12 @@ struct term_typer {
 		/// The operands that compute this segment. A right shift shares
 		/// its operand's segment, so it adds no link.
 		std::vector<size_t> inputs;
+
+		// Keep the first position that needs a width for the diagnostic.
+		void need_width(tref where = nullptr) {
+			nonzero_leaf = true;
+			if (!culprit) culprit = where;
+		}
 	};
 	std::vector<size_t> up;
 	std::vector<seg_t> segs;
@@ -534,13 +500,9 @@ struct term_typer {
 		const auto& l = b.first_tree();
 		if (l.is(tau::bf_f)) return N{};
 		if (l.is(tau::bf_t)) {
-			// a typed 1 is all ones of its width
 			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
 			if (!w) return std::nullopt;
-			if constexpr (std::is_same_v<N, size_t>)
-				return *w >= std::numeric_limits<size_t>::digits
-					? std::numeric_limits<size_t>::max() : (size_t{1} << *w) - 1;
-			else return natural_bits::all_ones(*w);
+			return natural_bits::all_ones<N>(*w);
 		}
 		if (!l.is(tau::ba_constant)) return std::nullopt;
 		if (l.data() == 0) {
@@ -613,9 +575,8 @@ struct term_typer {
 		auto v = literal_amount(operand);
 		auto w = off_width<node>(l.get_ba_type());
 		if (!v || !w || *v == std::numeric_limits<size_t>::max()) return divisor_value::unknown;
-		if (*w < static_cast<size_t>(std::numeric_limits<size_t>::digits))
-			*v &= (size_t{1} << *w) - 1;
-		return *v ? divisor_value::unknown : divisor_value::zero;
+		return (*v & natural_bits::all_ones<size_t>(*w))
+			? divisor_value::unknown : divisor_value::zero;
 	}
 
 	item& itm(int i) { return items[static_cast<size_t>(i)]; }
@@ -776,8 +737,27 @@ struct term_typer {
 		return std::nullopt;
 	}
 
-	/// Adds the item of @p f, whose operands are read, with its width
-	/// constraint.
+	bool read_amount(item& it, tref count) {
+		auto k = literal_amount(count);
+		if (!k) {
+			fail("`" + off_str<node>(it.bf) + "` shifts by `"
+				+ off_str<node>(count) + "`: under overflow off "
+				"only a constant amount is supported for now. Write "
+				"the amount as one number, as in `x << {2}`");
+			return false;
+		}
+		if (!amount_well_typed(count)) return false;
+		it.amount = *k;
+		if (it.nt == tau::bf_shl && !moved_amounts.empty()) {
+			if (auto level = literal_level(count)) {
+				auto m = moved_amounts.find(*level);
+				if (m != moved_amounts.end()) it.amount = m->second;
+			}
+		}
+		return true;
+	}
+
+	/// All operands have been read. Record the item and its constraint.
 	int read_finish(read_frame& f) {
 		item& it = f.it;
 		const size_t s = it.seg, nt = it.nt;
@@ -785,44 +765,18 @@ struct term_typer {
 		switch (it.kind) {
 		case i_arith: {
 			const bool shift = separate_operand<tau>(nt, 1);
-			if (wrapping) {
-				const int self = add_item(std::move(it));
-				if (shift) shifts.push_back(self);
-				return self;
-			}
-			if (!shift) {
-				const int self = add_item(std::move(it));
-				add_con({ arithmetic_of<tau>(nt), s, f.a, f.b, 0, self });
-				return self;
-			}
-			tref bfn = it.bf;
-			auto k = literal_amount(in.child(1));
-			if (k && !amount_well_typed(in.child(1))) return -1;
-			if (!k) {
-				fail("`" + off_str<node>(bfn) + "` shifts by `"
-					+ off_str<node>(in.child(1)) + "`: under overflow off "
-					"only a constant amount is supported for now. Write "
-					"the amount as one number, as in `x << {2}`");
-				return -1;
-			}
-			// a shift at the top of a sum of the atom typed again by the
-			// digit argument (shift_digits) moves by its new amount
-			if (nt == tau::bf_shl && !moved_amounts.empty())
-				if (auto level = literal_level(in.child(1)); level)
-					if (auto m = moved_amounts.find(*level);
-						m != moved_amounts.end())
-						k = m->second;
-			it.amount = *k;
-			int self = add_item(std::move(it));
-			add_con({ arithmetic_of<tau>(nt), s, f.a, f.a, *k, self });
+			if (shift && !wrapping && !read_amount(it, in.second())) return -1;
+			const int self = add_item(std::move(it));
+			if (!wrapping) add_con({ arithmetic_of<tau>(nt), s, f.a,
+				shift ? f.a : f.b, itm(self).amount, self });
+			else if (shift) shifts.push_back(self);
 			return self;
 		}
 		case i_cast: {
 			const size_t ct = in.get_ba_type();
 			if (bad_annotation(ct, it.bf)) return -1;
 			set_type(s, ct, it.bf);
-			if (ct && !type_needs_param<node>(ct))
-				segs[find(s)].nonzero_leaf = true;
+			if (ct && !type_needs_param<node>(ct)) segs[find(s)].need_width();
 			else segs[find(s)].bare_cast = true;
 			const int i = add_item(std::move(it));
 			// Exact casts keep the width of a known source. In wrapping
@@ -875,7 +829,7 @@ struct term_typer {
 			if (!own || is_untyped<node>(own) || bound.contains(k)) continue;
 			size_t s = bound_seg(k);
 			if (s == npos) s = free_segment(k, v);
-			segs[find(s)].nonzero_leaf = true;
+			segs[find(s)].need_width();
 			set_type(s, own, v);
 		}
 	}
@@ -903,7 +857,7 @@ struct term_typer {
 		{
 			it.kind = i_typed;
 			set_type(s, in.get_ba_type(), bfn);
-			segs[find(s)].nonzero_leaf = true;
+			segs[find(s)].need_width();
 			know_variables_of(inner);
 			if (err) return -1;
 			return add_item(std::move(it));
@@ -911,10 +865,8 @@ struct term_typer {
 		if (op == term_operation::boolean || op == term_operation::numeric) {
 			it.kind = i_bool;
 			// A complement of zero still needs its width.
-			if (nt == tau::bf_neg || op == term_operation::numeric) {
-				segs[find(s)].nonzero_leaf = true;
-				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
-			}
+			if (nt == tau::bf_neg || op == term_operation::numeric)
+				segs[find(s)].need_width(bfn);
 			return push_frame(std::move(it));
 		}
 		if (op == term_operation::arithmetic) {
@@ -953,8 +905,7 @@ struct term_typer {
 			if (bad_annotation(own, inner)) return -1;
 			// A missing width leaves the family in force. The segment
 			// unifies it with the other readings of the variable.
-			segs[find(s)].nonzero_leaf = true;
-			if (!segs[find(s)].culprit) segs[find(s)].culprit = inner;
+			segs[find(s)].need_width(inner);
 			// a variable bound by a term quantifier of this term is its
 			// own variable: it shares no group with a free one of the
 			// same name, and the scopes of the walk do not know it
@@ -989,11 +940,8 @@ struct term_typer {
 				it.inner = std::get<tref>(value);
 			}
 			set_type(s, own, inner);
-			if (fixed || it.kind != i_bottom) {
-				auto& group = segs[find(s)];
-				group.nonzero_leaf = true;
-				if (!fixed && !group.culprit) group.culprit = inner;
-			}
+			if (fixed || it.kind != i_bottom)
+				segs[find(s)].need_width(fixed ? nullptr : inner);
 			return add_item(std::move(it));
 		}
 		case tau::bf_cast: {
@@ -1006,7 +954,6 @@ struct term_typer {
 			it.kind = i_call;
 			tref ref = in.first();
 			it.sig = get_rr_sig<node>(ref);
-			segs[find(s)].nonzero_leaf = true;
 			set_type(s, called_function_type<node>(fsyms, st.heads, it.sig),
 				bfn);
 			// A written result type must agree with the declaration
@@ -1015,8 +962,8 @@ struct term_typer {
 			if (bad_annotation(own, ref)) return -1;
 			set_type(s, own, ref);
 			set_type(s, in.get_ba_type(), bfn);
-			if (!segs[find(s)].type && !segs[find(s)].culprit)
-				segs[find(s)].culprit = bfn;
+			auto& group = segs[find(s)];
+			group.need_width(group.type ? nullptr : bfn);
 			auto p = find_called(st.params, it.sig);
 			const auto* ps = p == st.params.end() ? nullptr : &p->second;
 			// the arguments, then the fallback (read_next)
@@ -1243,47 +1190,31 @@ struct term_typer {
 	/// The search for the width of @p g, the one free group left.
 	void solve_one(size_t g, size_t low, size_t high) {
 		const size_t fam = segs[g].type;
-		// Every width a constraint computes from W(g) is a piecewise
-		// linear function of W(g) with integer slopes, whose constant
-		// parts and break points are sums of the term's own constants:
-		// the widths already known, the shift amounts and one bit per
-		// `+`, a known width counted at each operand it is (the two
-		// operands `y:bv[8]` of `x*x = (x*y:bv[8])*y:bv[8]` are one
-		// group, but 2 W(x) = W(x) + 16 adds 8 twice: a bound that
-		// counts the group once misses W(x) = 16). Past their sum B two
-		// sides that differ are distinct linear functions, which do not
-		// meet again, and two sides that agree there agree at every
-		// larger width too. So every solution
-		// is at most B, or else B + 1 and B + 2 are both solutions: the
-		// search up to B + 2 (and the cap) finds whether exactly one
-		// width fits, with no cutoff that could miss a second one.
+		// Beyond the sum of the known widths and increments, two
+		// more candidates distinguish a unique width from a whole
+		// range. Count each use of an operand: x*x = (x*y)*y
+		// with y:bv[8] needs both eights.
 		size_t bound = 2;
-		for (size_t h = 0; h < segs.size(); ++h)
-			if (find(h) == h && resolved(h))
-				if (auto wh = width(h); wh)
-					bound = off_detail::sat_add(bound, *wh);
-		// each use of a known group as an operand adds its width again
-		auto operand = [&](size_t x) {
-			if (resolved(x))
-				if (auto wx = width(x); wx)
-					bound = off_detail::sat_add(bound, *wx);
+		auto count_width = [&](size_t x) {
+			if (auto w = width(x)) bound = off_detail::sat_add(bound, *w);
 		};
+		for (size_t h = 0; h < segs.size(); ++h)
+			if (find(h) == h) count_width(h);
 		for (const auto& c : cons) {
 			if (c.k == c_shl)
 				bound = off_detail::sat_add(bound, c.amount);
 			// At most a carry, a sign bit and a promotion per operation.
 			bound = off_detail::sat_add(bound, 3);
 			if (c.k == c_shr) continue;
-			operand(c.a);
+			count_width(c.a);
 			// a shift has one operand, written twice
-			if (c.k != c_shl) operand(c.b);
+			if (c.k != c_shl) count_width(c.b);
 		}
 		const size_t cap = std::min(high, bound);
 		std::optional<size_t> found;
-		size_t count = 0;
 		const auto saved_up = up;
 		const auto saved_segs = segs;
-		for (size_t w = low; w <= cap && count < 2; ++w) {
+		for (size_t w = low; w <= cap; ++w) {
 			poll_limits();
 			auto t = pack_type_with_width<node>(fam,
 				static_cast<unsigned short>(w));
@@ -1293,12 +1224,13 @@ struct term_typer {
 			bool ok = !err;
 			if (ok) for (size_t h = 0; h < segs.size(); ++h)
 				if (find(h) == h && !resolved(h)) { ok = false; break; }
-			if (ok) { found = w; ++count; }
 			up = saved_up, segs = saved_segs, err.reset();
+			if (!ok) continue;
+			if (found) return;
+			found = *t;
 		}
-		if (count != 1) return;
-		segs[g].type = *pack_type_with_width<node>(fam,
-			static_cast<unsigned short>(*found));
+		if (!found) return;
+		segs[g].type = *found;
 		propagate();
 	}
 
@@ -1526,6 +1458,14 @@ struct term_typer {
 		return !leaves.empty();
 	}
 
+	bool incompatible(const con& c, size_t expected, size_t found,
+			const std::string& hint = {}) {
+		fail("Incompatible type information in " + off_str<node>(itm(c.item).bf)
+			+ ", expected " + ba_types<node>::name_or_invalid(expected)
+			+ ", found " + ba_types<node>::name_or_invalid(found) + hint);
+		return false;
+	}
+
 	/// The family, then the widths, of this operation. Information flows
 	/// back to the operands only where the result determines it.
 	bool step(const con& c) {
@@ -1544,14 +1484,8 @@ struct term_typer {
 				return false;
 			}
 			if (!like) like = t;
-			else if (pack_owner_index<node>(t)
-				!= pack_owner_index<node>(like)) {
-				fail("Incompatible type information in "
-					+ off_str<node>(itm(c.item).bf) + ", expected "
-					+ ba_types<node>::name_or_invalid(like) + ", found "
-					+ ba_types<node>::name_or_invalid(t));
-				return false;
-			}
+			else if (pack_owner_index<node>(t) != pack_owner_index<node>(like))
+				return incompatible(c, like, t);
 		}
 		if (!like) return false;
 		// The family is settled before any width: where one of the three
@@ -1589,21 +1523,17 @@ struct term_typer {
 		const auto wa = width(a), wb = width(b);
 		const bool sa = reads_signed(segs[a].type);
 		const bool sb = reads_signed(segs[b].type);
-		const auto& term = tau::get(itm(c.item).inner);
 		// an operand of width 0 is the number 0, of either reading
 		const bool za = wa && *wa == 0, zb = wb && *wb == 0;
 		if (c.k == c_max && segs[a].type && segs[b].type && sa != sb
 			&& !za && !zb)
 		{
-			fail(term.value.data ? "abs is the magnitude of a signed value, "
-					"and `" + off_str<node>(term.first()) + "` is unsigned"
-				: "Incompatible type information in "
-					+ off_str<node>(itm(c.item).bf) + ", expected "
-					+ ba_types<node>::name_or_invalid(segs[a].type)
-					+ ", found "
-					+ ba_types<node>::name_or_invalid(segs[b].type)
-					+ mixed_readings_hint<node>(segs[a].type,
-						segs[b].type));
+			const auto& term = tau::get(itm(c.item).inner);
+			const size_t x = segs[a].type, y = segs[b].type;
+			if (!term.value.data)
+				return incompatible(c, x, y, mixed_readings_hint<node>(x, y));
+			fail("abs is the magnitude of a signed value, and `"
+				+ off_str<node>(term.first()) + "` is unsigned");
 			return false;
 		}
 		if (wa && wb) {
@@ -1643,13 +1573,7 @@ struct term_typer {
 			const size_t t = segs[x].type;
 			if (!t || type_needs_param<node>(t)) continue;
 			if (!full) full = t;
-			else if (t != full) {
-				fail("Incompatible type information in "
-					+ off_str<node>(itm(c.item).bf) + ", expected "
-					+ ba_types<node>::name_or_invalid(full) + ", found "
-					+ ba_types<node>::name_or_invalid(t));
-				return false;
-			}
+			else if (t != full) return incompatible(c, full, t);
 		}
 		if (!full) return false;
 		bool changed = false;
@@ -1681,14 +1605,17 @@ struct term_typer {
 	// ---- building the typed term -------------------------------------
 
 	size_t type_of(int i) { return segs[find(itm(i).seg)].type; }
-	bool zero_of(int i) {
-		size_t s = find(itm(i).seg);
-		return segs[s].zero
-			&& (!segs[s].type || type_needs_param<node>(segs[s].type));
+	bool width_zero(size_t s) {
+		const auto& g = segs[find(s)];
+		return g.zero && (!g.type || type_needs_param<node>(g.type));
 	}
+	bool zero_of(int i) { return width_zero(itm(i).seg); }
 
 	static tref wrap(tref inner, size_t t) {
 		return tau::get_typed(tau::bf, inner, t);
+	}
+	static tref zero_at(size_t t) {
+		return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
 	}
 	/// The node @p nt of type @p t marked exact (its `ext` bit): built by
 	/// the width rule under `overflow off`. The mark is part of the node,
@@ -1734,7 +1661,7 @@ struct term_typer {
 				zero_guards(index);
 				const size_t t = *want;
 				want.reset();
-				return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+				return zero_at(t);
 			}
 			poll_limits();
 			if (err) return nullptr;
@@ -1911,7 +1838,7 @@ struct term_typer {
 			}
 			return wrap(retyped(it.inner, f.got, t), t);
 		}
-		const bool shift = it.nt == tau::bf_shl || it.nt == tau::bf_shr;
+		const bool shift = separate_operand<tau>(it.nt, 1);
 		if (pack_keeps_type<node>(t)) {
 			// The lowering reports a shift of such a type.
 			if (shift) f.got.push_back(tau::get(it.inner).second());
@@ -1920,7 +1847,7 @@ struct term_typer {
 		const size_t mt = f.operands.value_or(0);
 		if (!mt) {
 			if (zero_of(it.ch[0])) zero_guards(it.ch[0]);
-			return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+			return zero_at(t);
 		}
 		if (shift) {
 			tref k = amount_at(it.amount, mt);
@@ -1957,18 +1884,18 @@ struct term_typer {
 			mt = type_of(d);
 			b = build(d);
 		}
-		if (b) guards_out.push_back(tau::get(tau::wff, tau::get(tau::bf_neq, b,
-			wrap(tau::get(node::ba_typed(tau::bf_f, mt)), mt))));
+		if (b) guards_out.push_back(tau::get(tau::wff,
+			tau::get(tau::bf_neq, b, zero_at(mt))));
 		return empty ? -1 : d;
 	}
 
 	/// The written amount @p k of a shift as a constant of type @p t.
 	tref amount_at(size_t k, size_t t) {
-		if (k == 0) return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+		if (k == 0) return zero_at(t);
 		// The count is unsigned even when stored at a signed working type.
-		const auto bits = natural_bits::of_size(k);
-		const auto text = reads_signed(t) && bits.size() == off_width<node>(t)
-			? "#b" + bits : std::to_string(k);
+		const size_t bits = static_cast<size_t>(std::bit_width(k));
+		const auto text = reads_signed(t) && bits == off_width<node>(t)
+			? "#b" + natural_bits::of_size(k) : std::to_string(k);
 		auto parsed = constant_read_with_hooks<node>(dict(text), t);
 		if (!parsed.has_value() || !parsed.value()) {
 			note_pending_failure(std::move(parsed));
@@ -2140,13 +2067,13 @@ struct term_typer {
 	/// that typing succeeds; else the first error stands.
 	std::pair<tref, bool> type_atom(tref a) {
 		auto first = type_atom_once(a);
-		if (wrapping || !err || !moved_amounts.empty()) return first;
+		if (wrapping || !err) return first;
 		auto moved = shift_digits(a);
 		if (moved.empty()) return first;
 		term_typer again(resolver, fsyms, st, read_only);
 		again.default_type = default_type;
 		again.moved_amounts = std::move(moved);
-		auto second = again.type_atom(a);
+		auto second = again.type_atom_once(a);
 		if (again.err || !second.second) return first;
 		err.reset();
 		guards_out = std::move(again.guards_out);
@@ -2166,10 +2093,7 @@ struct term_typer {
 			sides.push_back(s);
 		}
 		if (!finish_types()) return { a, false };
-		size_t t = segs[find(top_seg)].type;
-		const bool zero = segs[find(top_seg)].zero
-			&& (!t || type_needs_param<node>(t));
-		if (zero) t = top_zero_type();
+		const size_t t = width_zero(top_seg) ? top_zero_type() : segs[find(top_seg)].type;
 		trefs ch;
 		for (int s : sides) {
 			tref e = build(s, t);
@@ -2250,169 +2174,61 @@ struct term_typer {
 
 	// ---- shifts by huge written amounts: the digit argument ---------
 
-	/// For an atom typed again by type_atom: the amount each shift at the
-	/// top of a sum moves by instead of its written one, by the written
-	/// one. Empty in a first typing.
-	std::map<natural_bits::natural, size_t, natural_bits::order>
-		moved_amounts;
+	natural_bits::level_map moved_amounts;
 
-	/// Whether @p t is the untyped literal `0`: the value 0, of width 0,
-	/// which adds no bit to a sum.
-	static bool untyped_zero(tref t) {
-		const auto& b = tau::get(t);
-		if (!b.is(tau::bf) || b.children_size() != 1) return false;
-		const auto& l = b.first_tree();
-		if (!l.is(tau::bf_f)) return false;
-		const size_t ty = get_effective_ba_type<node>(l.get());
-		return !ty || is_untyped<node>(ty);
-	}
+	// Only the untyped zero has width zero. Each coefficient must type
+	// independently of the widths that moving its shift will change.
+	struct digit_reader {
+		term_typer& typer;
+		trefs factors;
+		static constexpr bool source_order = true;
 
-	/**
-	 * @brief The amounts the shifts by written amounts at the top of the
-	 * sums of the atom @p a can move by instead, with the truth of the
-	 * atom and its typing kept; empty when none moves or the atom has
-	 * another shape.
-	 *
-	 * Each side is read as a sum of summands, through `+` and
-	 * parentheses; an untyped `0` is no summand. A summand `u << k` with
-	 * a written amount `k` is at level `k`, and so is a product, through
-	 * `*` and parentheses, of such a shift and other factors; its
-	 * coefficient is `u` times the other factors. Any other summand is at
-	 * level 0. Each factor of a coefficient and each summand at level 0
-	 * must hold no cast, call or term quantifier and type on its own,
-	 * from its annotations and the types known already, at a width of at
-	 * least 1 bit; a coefficient is as wide as its factors together. The
-	 * widest coefficient or summand at level 0 is `w` bits wide, and `n`
-	 * is the most summands a side has.
-	 *
-	 * The values. Under `overflow off` every value is the exact number,
-	 * so a side is `sum_i C_i 2^(k_i)` over its levels, with every `C_i`,
-	 * the summands of one level, below `2^(w + n)`. Let `G = w + n + 2`.
-	 * Levels closer than `G` form a cluster, which ends below a gap of `G`
-	 * or more: all the levels below a cluster sum to less than the power
-	 * of 2 of its lowest level, so every side is a number in a mixed radix
-	 * whose digits are its clusters, and comparing two sides, by `=`,
-	 * `!=`, an order or an interval, compares their digits from the top.
-	 * Moving every gap of `G` or more down to `G` keeps each digit and
-	 * that order: the atom says the same (natural_bits::moved_levels).
-	 *
-	 * The typing. A side whose highest level is in a lower cluster than
-	 * that of another side is narrower than it, before the move and after
-	 * (at most `w + n - 1` bits over its highest level, against at least 1
-	 * bit over the lowest level of the higher cluster): a width conflict
-	 * either way. Sides whose highest levels share the top cluster are all
-	 * wider by the move of that cluster than they are after it, as at
-	 * every `+` the operand holding a summand of the top cluster is the
-	 * wider one, a product is as wide as its factors together, and an
-	 * operand of width 0 stays so: their widths agree after the move
-	 * exactly when they agree before it. Everything else keeps its width.
-	 * So the atom types after the move exactly when it types before it,
-	 * given the room, and its variables take the same types.
-	 *
-	 * The levels are compared as the numbers they are, past size_t too
-	 * (natural_bits). A shift by a moved amount inside a coefficient or a
-	 * summand at level 0 would move with it (amounts are moved by their
-	 * value): no amount moves then.
-	 */
-	std::map<natural_bits::natural, size_t, natural_bits::order>
-		shift_digits(tref a)
-	{
-		using natural = natural_bits::natural;
-		const std::map<natural, size_t, natural_bits::order> none;
-
-		struct summand {
-			std::vector<tref> factors; // of the coefficient, or the summand
-			natural level;             // k, or 0
-			bool shifted;              // whether at the level of a shift
-		};
-		std::vector<summand> summands;
-		size_t most_on_a_side = 1;
-		for (tref side : tau::get(a).children()) {
-			size_t count = 0;
-			std::vector<tref> todo{ side };
-			while (!todo.empty()) {
-				poll_limits();
-				tref t = todo.back();
-				todo.pop_back();
-				const auto& b = tau::get(t);
-				if (!b.is(tau::bf) || b.children_size() != 1) return none;
-				const auto& op = b.first_tree();
-				if (op.is(tau::bf_add) || op.is(tau::bf_parenthesis)) {
-					for (size_t i = op.children_size(); i-- > 0; )
-						todo.push_back(op.child(i));
-					continue;
-				}
-				if (untyped_zero(t)) continue;
-				++count;
-				// the factors of the summand, and those that are shifts by
-				// a written amount
-				std::vector<tref> factors, fs{ t };
-				std::vector<std::pair<tref, natural>> levels;
-				while (!fs.empty()) {
-					tref f = fs.back();
-					fs.pop_back();
-					const auto& fb = tau::get(f);
-					if (!fb.is(tau::bf) || fb.children_size() != 1)
-						return none;
-					const auto& fo = fb.first_tree();
-					if (fo.is(tau::bf_mul) || fo.is(tau::bf_parenthesis)) {
-						for (size_t i = fo.children_size(); i-- > 0; )
-							fs.push_back(fo.child(i));
-						continue;
-					}
-					if (fo.is(tau::bf_shl) && fo.children_size() == 2)
-						if (auto k = literal_level(fo.child(1))) {
-							levels.emplace_back(fo.child(0), std::move(*k));
-							continue;
-						}
-					factors.push_back(f);
-				}
-				if (levels.size() == 1) {
-					factors.push_back(levels.front().first);
-					summands.push_back({ std::move(factors),
-						std::move(levels.front().second), true });
-				} else summands.push_back({ { t }, natural{}, false });
-			}
-			most_on_a_side = std::max(most_on_a_side, count);
+		bool accept(const tau& b, size_t nt) const {
+			if (nt == tau::bf_add) poll_limits();
+			return b.is(tau::bf) && b.children_size() == 1;
 		}
-		// every factor of a coefficient and every summand at level 0 is a
-		// number of a width of its own
-		size_t widest = 0;
-		std::set<natural, natural_bits::order> levels;
-		for (const auto& s : summands) {
-			size_t width = 0;
-			for (tref f : s.factors) {
-				if (tau::get(f).find_top([](tref x) {
-					const auto& xt = tau::get(x);
-					return xt.is(tau::bf_cast) || xt.is(tau::bf_ref)
-						|| xt.is(tau::bf_fall) || xt.is(tau::bf_fex); }))
-					return none;
-				term_typer alone(resolver, fsyms, st, true);
-				auto [typed, ok] = alone.type_term(f, 0);
-				(void)typed;
-				if (!ok || alone.err || alone.operand_zero) return none;
-				const size_t t = alone.segs[alone.find(alone.top_seg)].type;
-				auto w = off_width<node>(t);
-				if (!w || *w == 0 || reads_signed(t)
-					|| !off_arith_type<node>(t)) return none;
-				width = off_detail::sat_add(width, *w);
-			}
-			widest = std::max(widest, width);
-			if (s.shifted) levels.insert(s.level);
+		bool fixed(const tau&) const { return false; }
+		bool zero(const tau& op) const {
+			if (!op.is(tau::bf_f)) return false;
+			const size_t t = get_effective_ba_type<node>(op.get());
+			return !t || is_untyped<node>(t);
 		}
-		const size_t gap_kept = off_detail::sat_add(
-			off_detail::sat_add(widest, most_on_a_side), 2);
-		auto moved = natural_bits::moved_levels(levels, gap_kept);
-		if (moved.empty()) return none;
-		for (const auto& s : summands)
-			for (tref f : s.factors)
-				if (tau::get(f).find_top([&](tref x) {
-					const auto& xt = tau::get(x);
-					if (!xt.is(tau::bf_shl) || xt.children_size() != 2)
-						return false;
-					auto k = literal_level(xt.child(1));
-					return k && moved.contains(*k); }))
-					return none;
+		bool level(const tau& op, std::optional<natural_bits::natural>& k) const {
+			if (op.children_size() == 2) k = typer.literal_level(op.second());
+			return true;
+		}
+		std::optional<size_t> width(tref f) {
+			if (tau::get(f).find_top([](tref x) {
+				const auto& t = tau::get(x);
+				return t.is(tau::bf_cast) || t.is(tau::bf_ref)
+					|| t.is(tau::bf_fall) || t.is(tau::bf_fex); }))
+				return std::nullopt;
+			term_typer alone(typer.resolver, typer.fsyms, typer.st, true);
+			if (!alone.type_term(f, 0).second || alone.err || alone.operand_zero)
+				return std::nullopt;
+			const size_t t = alone.segs[alone.find(alone.top_seg)].type;
+			auto w = off_width<node>(t);
+			if (!w || !*w || reads_signed(t) || !off_arith_type<node>(t))
+				return std::nullopt;
+			factors.push_back(f);
+			return w;
+		}
+	};
+
+	natural_bits::level_map shift_digits(tref a) {
+		const auto& n = tau::get(a);
+		digit_reader digits{ *this, {} };
+		auto moved = natural_bits::shift_levels(n, n.children_size(), 0, digits);
+		if (moved.empty()) return {};
+		// Retyping replaces amounts by value, so a moved amount must
+		// never occur inside a coefficient.
+		for (tref f : digits.factors)
+			if (tau::get(f).find_top([&](tref x) {
+				const auto& op = tau::get(x);
+				if (!op.is(tau::bf_shl) || op.children_size() != 2) return false;
+				auto k = literal_level(op.second());
+				return k && moved.contains(*k); }))
+				return {};
 		return moved;
 	}
 };

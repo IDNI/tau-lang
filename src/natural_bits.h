@@ -16,6 +16,8 @@
 #ifndef __IDNI__TAU__NATURAL_BITS_H__
 #define __IDNI__TAU__NATURAL_BITS_H__
 
+#include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <limits>
 #include <map>
@@ -23,7 +25,12 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
+
+#include "arithmetic_width.h"
+#include "boolean_algebras/big_int.h"
 
 namespace idni::tau_lang::natural_bits {
 
@@ -38,15 +45,21 @@ inline natural trimmed(std::string_view bits) {
 	return natural(bits.substr(i));
 }
 
-/// The number @p v.
+/// The number @p v, without padding.
 inline natural of_size(size_t v) {
-	natural reversed;
-	for (; v; v >>= 1) reversed.push_back((v & 1) ? '1' : '0');
-	return natural(reversed.rbegin(), reversed.rend());
+	if (!v) return {};
+	char bits[std::numeric_limits<size_t>::digits];
+	return natural(bits, std::to_chars(bits, bits + sizeof bits, v, 2).ptr);
 }
 
-/// `2^w - 1`.
-inline natural all_ones(size_t w) { return natural(w, '1'); }
+/// A typed top is 2^w - 1. A machine word needs only its low bits.
+template<class N = natural>
+inline N all_ones(size_t w) {
+	if constexpr (std::is_same_v<N, size_t>)
+		return w >= std::numeric_limits<size_t>::digits
+			? std::numeric_limits<size_t>::max() : (size_t{1} << w) - 1;
+	else return natural(w, '1');
+}
 
 /// Whether @p a is less than @p b.
 inline bool less(const natural& a, const natural& b) {
@@ -96,6 +109,18 @@ inline std::pair<std::string_view, int> numeral_digits(std::string_view v) {
 	return { v, 10 };
 }
 
+/// For widths and shift counts every number past size_t is already
+/// past the widest type. Invalid digits still have to be refused.
+inline std::optional<size_t> bounded_digits(std::string_view v, int base) {
+	if (v.empty()) return std::nullopt;
+	size_t k = 0;
+	const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), k, base);
+	if (p != v.data() + v.size()) return std::nullopt;
+	if (ec == std::errc::result_out_of_range) return std::numeric_limits<size_t>::max();
+	if (ec != std::errc{}) return std::nullopt;
+	return k;
+}
+
 /// The value of a written natural number of any size, nullopt for other text.
 inline std::optional<natural> of_numeral(const std::string& s) {
 	const auto [v, base] = numeral_digits(s);
@@ -117,45 +142,28 @@ inline std::optional<natural> of_numeral(const std::string& s) {
 		}
 		return trimmed(bits);
 	}
-	for (char c : v) if (c < '0' || c > '9') return std::nullopt;
-	// halve the decimal digits until nothing is left, collecting the
-	// remainders, the least significant bit first
-	std::string digits(v);
-	while (!digits.empty()) {
-		std::string half;
-		int rem = 0;
-		for (char c : digits) {
-			const int cur = rem * 10 + (c - '0');
-			rem = cur % 2;
-			if (!half.empty() || cur / 2 != 0)
-				half.push_back(static_cast<char>('0' + cur / 2));
-		}
-		bits.push_back(static_cast<char>('0' + rem));
-		digits = std::move(half);
-	}
-	return trimmed(natural(bits.rbegin(), bits.rend()));
+	// Most printed numbers fit a word. At saturation the level needs
+	// all the digits, including those above the machine word.
+	const auto k = bounded_digits(v, 10);
+	if (!k) return std::nullopt;
+	if (*k < std::numeric_limits<size_t>::max()) return of_size(*k);
+	const auto value = big_int::from_digits(v);
+	if (!value) return std::nullopt;
+	const auto limbs = value->magnitude();
+	bits.assign(value->bit_width(), '0');
+	for (size_t i = 0; i < bits.size(); ++i)
+		if ((limbs[i / 32] >> (i % 32)) & 1) bits[bits.size() - 1 - i] = '1';
+	return bits;
 }
 
-/**
- * @brief The digit argument's move of the levels of an atom's shifts.
- *
- * The levels are the amounts of the shifts `u << k` at the top of the sums
- * of an atom's sides, every other summand being at level 0. With every
- * coefficient `u` and every summand at level 0 below `2^w`, and at most `n`
- * summands on a side, levels `G = w + n + 2` or more apart split each side
- * into the digits of a mixed radix, which the comparisons of the atom
- * compare from the top: moving each gap of `G` or more down to `G` keeps
- * each digit and their order.
- *
- * @param levels The levels, in their order.
- * @param gap_kept `G`.
- * @return The new level of each level that moves; empty when none moves or
- * a new level would pass `size_t`.
- */
-inline std::map<natural, size_t, order> moved_levels(
-	const std::set<natural, order>& levels, size_t gap_kept)
+using level_map = std::map<natural, size_t, order>;
+
+/// Only levels that move have an entry. No move if a new level would
+/// still be past size_t.
+inline level_map moved_levels(const std::set<natural, order>& levels,
+	size_t gap_kept)
 {
-	std::map<natural, size_t, order> moved;
+	level_map moved;
 	const natural kept = of_size(gap_kept);
 	natural old_below;
 	size_t new_below = 0;
@@ -165,11 +173,85 @@ inline std::map<natural, size_t, order> moved_levels(
 		if (step > std::numeric_limits<size_t>::max() - new_below)
 			return {};
 		const size_t to = new_below + step;
-		if (of_size(to) != k) moved.emplace(k, to);
+		// Once a gap shrinks, every higher level moves with it.
+		if (!moved.empty() || less(kept, gap)) moved.emplace(k, to);
 		old_below = k;
 		new_below = to;
 	}
 	return moved;
+}
+
+// A single shifted factor gives a summand its level. Otherwise the whole
+// summand is the coefficient at level zero. Gaps of w + n + 2 bits separate
+// digits even with carries from n summands of w bits. Closing larger gaps
+// to that size keeps the digits and their order.
+template<class Tau, class Reader>
+level_map shift_levels(const Tau& atom, size_t nsides, size_t widest, Reader& read) {
+	using ref = decltype(atom.get());
+	using off_detail::sat_add;
+	std::set<natural, order> levels;
+	size_t most = 1;
+	// Keep the order in which the caller reads types and reports errors.
+	auto parts = [&](ref root, size_t nt, auto visit) {
+		std::vector<ref> todo{ root };
+		while (!todo.empty()) {
+			ref t = todo.back();
+			todo.pop_back();
+			const auto& b = Tau::get(t);
+			if (!read.accept(b, nt)) return false;
+			const auto& op = b.first_tree();
+			if (op.is(Tau::bf_parenthesis) || (op.is(nt) && !read.fixed(op))) {
+				const size_t n = op.children_size();
+				for (size_t i = 0; i < n; ++i)
+					todo.push_back(op.child(read.source_order ? n - 1 - i : i));
+			} else if (!visit(t, op)) return false;
+		}
+		return true;
+	};
+	auto coefficient = [&](ref t) {
+		std::vector<ref> factors;
+		size_t shifts = 0;
+		ref operand = nullptr;
+		natural level;
+		auto factor = [&](ref f, const Tau& op) {
+			if (op.is(Tau::bf_shl) && !read.fixed(op)) {
+				std::optional<natural> k;
+				if (!read.level(op, k)) return false;
+				if (k) {
+					++shifts;
+					operand = op.first();
+					level = std::move(*k);
+					return true;
+				}
+			}
+			factors.push_back(f);
+			return true;
+		};
+		if (!parts(t, Tau::bf_mul, factor)) return false;
+		if (shifts == 1) {
+			levels.insert(std::move(level));
+			factors.push_back(operand);
+		} else factors = { t };
+		size_t bound = 0;
+		for (ref f : factors) {
+			auto w = read.width(f);
+			if (!w) return false;
+			bound = sat_add(bound, *w);
+		}
+		widest = std::max(widest, bound);
+		return true;
+	};
+	for (size_t i = 0; i < nsides; ++i) {
+		size_t count = 0;
+		auto summand = [&](ref t, const Tau& op) {
+			if (read.zero(op)) return true;
+			++count;
+			return coefficient(t);
+		};
+		if (!parts(atom.child(i), Tau::bf_add, summand)) return {};
+		most = std::max(most, count);
+	}
+	return moved_levels(levels, sat_add(sat_add(widest, most), 2));
 }
 
 } // namespace idni::tau_lang::natural_bits

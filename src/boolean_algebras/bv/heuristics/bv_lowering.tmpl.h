@@ -6,6 +6,9 @@
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "bv_lowering.h"               // Only for IDE resolution, not really needed.
 #include "float_lowering.h"
+#include "arithmetic_width.h"
+#include "ba_types_inference.h"
+#include "natural_bits.h"
 #include "overflow_mode.h"
 
 #include <algorithm>
@@ -16,6 +19,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace idni::tau_lang {
@@ -48,24 +52,29 @@ struct terms {
 		}
 	}
 
-	/// The type of the term @p t.
-	static size_t type_of(tref t) {
-		const auto& b = tau::get(t);
-		if (const size_t ty = b.get_ba_type(); ty) return ty;
-		return b.has_child() ? b.first_tree().get_ba_type() : 0;
+	static bool is_order(const tau& o) {
+		return o.is(tau::bf_interval) || order_of(o.value.nt);
 	}
+	static bool equality(const tau& o) {
+		return o.is(tau::bf_eq) || o.is(tau::bf_neq);
+	}
+	static bool comparison(const tau& o) { return equality(o) || is_order(o); }
+
+	static tref compare(size_t nt, tref a, tref b) {
+		return tau::get(tau::wff,
+			tau::get(static_cast<typename node::type>(nt), a, b));
+	}
+
+	static size_t type_of(tref t) { return bv_operator_type<node>(tau::get(t)); }
 
 	static size_t operand_type(const tau& o) {
 		return o.has_child() && o.first_tree().is(tau::bf) ? type_of(o.first()) : 0;
 	}
 
-	/// The width of the type @p type, 0 when it has none.
+	/// The descriptor checks the family and the range of its parameter.
 	static size_t width(size_t type) {
-		if (!type || !is_bv_type_family<node>(type)) return 0;
-		tref tt = ba_types<node>::type_tree_or_null(type);
-		if (!tt) return 0;
-		const auto w = ba_descriptor<bv, node>::type_param(tt);
-		return w ? *w : 0;
+		tref tt = width_type_tree<node>(type);
+		return tt ? ba_descriptor<bv, node>::type_param(tt).value_or(0) : 0;
 	}
 
 	/// The operator node of the term @p t.
@@ -88,8 +97,8 @@ struct terms {
 		if (c.is(tau::bf_f)) return make_bitvector_bottom_elem(n);
 		if (c.is(tau::bf_t)) return make_bitvector_top_elem(n);
 		if (!c.is(tau::ba_constant) || c.data() == 0) return std::nullopt;
-		const auto k = c.get_ba_constant();
-		const bv* v = std::get_if<bv>(&k);
+		const auto k = c.get_ba_constant_shared();
+		const bv* v = std::get_if<bv>(k.get());
 		if (!v) return std::nullopt;
 		const bv r = v->isBitVectorValue() ? *v : normalize_bv(*v);
 		if (!r.isBitVectorValue()) return std::nullopt;
@@ -208,10 +217,10 @@ bool reads_sign(const tree<node>& o) {
 	using tau = tree<node>;
 	using ts = terms<node>;
 	switch (o.value.nt) {
-	case tau::bf_interval: case tau::bf_cast: case tau::bf_shr:
+	case tau::bf_cast: case tau::bf_shr:
 	case tau::bf_min: case tau::bf_max: case tau::bf_div: case tau::bf_mod:
 		break;
-	default: if (!ts::order_of(o.value.nt)) return false;
+	default: if (!ts::is_order(o)) return false;
 	}
 	const size_t type = ts::operand_type(o);
 	if (!type || !is_int_type_family<node>(type)) return false;
@@ -293,8 +302,7 @@ tref lower_int_comparison(size_t nt, tref l, tref r) {
 	// A formula read as written keeps a comparison that is always true, and
 	// the streams and variables in it.
 	use_hooks_guard<node> hooks_as_called(as_called);
-	return tau::get(tau::wff, tau::get(static_cast<typename node::type>(nt),
-		a, b));
+	return ts::compare(nt, a, b);
 }
 
 /** @internal @copydoc lower_int_extension @endinternal */
@@ -340,11 +348,8 @@ tref int_symbol(tref symbol, bool fold) {
 		if (const auto k = ts::value(count)) {
 			// the top bit fills whatever is shifted in, so an amount
 			// past the width is as good as n - 1
-			const std::string digits = k->getBitVectorValue(2);
-			size_t by = 0;
-			for (char d : digits)
-				by = std::min(2 * by + (d == '1'), n);
-			by = std::min(by, n - 1);
+			const auto amount = natural_bits::bounded_digits(k->getBitVectorValue(2), 2);
+			const size_t by = std::min(amount.value_or(n), n - 1);
 			if (!by) return a;
 			tref u = ts::op(tau::bf_shr, { ts::order_code(a),
 				ts::constant(make_bitvector_value(n, by), carrier) },
@@ -516,11 +521,11 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 		return type && bv_lowering_detail::is_read_apart<node>(type)
 			&& ts::width(type); };
 	if (!fm || !tau::get(fm).find_top(signed_node)) return fm;
-	// a term kept as a BDD is not walked here
-	if (tau::get(fm).find_top(is<node, tau::BDD_ID>)) return fm;
-	// a call that is not expanded keeps its arguments and its type: the
-	// definition that may still come has them
-	if (tau::get(fm).find_top(is<node, tau::ref>)) return fm;
+	// A BDD hides its terms. An unexpanded call still needs the types
+	// of its definition. Neither can be retyped here.
+	if (tau::get(fm).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::BDD_ID) || t.is(tau::ref); })) return fm;
 	auto lowered = lower_bv_readings<node>(fm);
 	if (!lowered.has_value()) return fm; // the caller's own reading reports
 	auto unsigned_type = [](size_t type) {
@@ -652,9 +657,7 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			if (tref v = binder(t[0]))
 				return ts::cast(bv_written_view<node>(as_read(x,
 					tau::get(v).get_ba_type()).first, written), ts::type_of(x));
-		if (t.is(tau::wff) && (t.child_is(tau::bf_eq)
-			|| t.child_is(tau::bf_neq))
-			&& is_bv_type_family<node>(ts::type_of(t[0].first()))
+		if (t.is(tau::wff) && t.has_child() && ts::equality(t[0])
 			&& ts::width(ts::type_of(t[0].first())))
 		{
 			size_t type = written_type(t[0].first());
@@ -663,10 +666,9 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 				auto [l, ml] = as_read(t[0].first(), type);
 				auto [r, mr] = as_read(t[0].second(), type);
 				// (the terms under a cast are rebuilt already)
-				if (ml || mr) return tau::get(tau::wff, tau::get(
-					static_cast<typename node::type>(t[0].value.nt),
+				if (ml || mr) return ts::compare(t[0].value.nt,
 					bv_written_view<node>(l, written),
-					bv_written_view<node>(r, written)));
+					bv_written_view<node>(r, written));
 			}
 		}
 		tref n = rebuild();
@@ -1047,7 +1049,7 @@ struct raiser {
 				&& ts::width(ts::type_of(ts::op_of(a).first())) + 1
 					== ts::width(type)) a = arg(a, 0);
 			else own = int_type_id<node>(std::min<size_t>(
-				ts::width(type) + 1, 0xffff));
+				ts::width(type) + 1, bv_type_max_width));
 		}
 		tref call = build_bf_ref<node>(build_ref<node>("neg", { a }), own);
 		return own == type ? call : ts::cast(call, type);
@@ -1155,15 +1157,10 @@ struct raiser {
 	static tref unmarked(tref fm) {
 		return rewrite<node>(fm, [](tref x, const auto& rebuild) {
 			const auto& v = tau::get(x).value;
-			if (v.ext) switch (v.nt) {
-			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
-			case tau::bf_min: case tau::bf_max: case tau::bf_div:
-			case tau::bf_mod: case tau::bf_shl: case tau::bf_shr:
-			case tau::bf_cast: {
+			if (v.ext && (v.nt == tau::bf_cast
+				|| arithmetic_of<tau>(v.nt) != arithmetic_op::c_none)) {
 				const node plain(v.nt, v.data, v.term, v.ba_type);
 				return rebuild(&plain);
-			}
-			default: break;
 			}
 			return rebuild();
 		});
@@ -1233,7 +1230,7 @@ tref raise_bv_readings(tref fm) {
 			return tau::get_raw(t.value, &op, 1);
 		};
 		if (t.is(tau::wff)) {
-			const bool eq = o.is(tau::bf_eq) || o.is(tau::bf_neq);
+			const bool eq = ts::equality(o);
 			if (!eq && !ts::order_of(o.value.nt)) return x;
 			const auto [l, r] = raiser::comparison(
 				raiser::arg(x, 0), raiser::arg(x, 1), eq);

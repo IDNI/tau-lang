@@ -45,10 +45,23 @@
 
 namespace idni::tau_lang {
 
+/// Widths in the bitvector family have a 16-bit type parameter.
+inline constexpr size_t bv_type_max_width = 0xffff;
+
+/// A term or operator built without its type inherits the first child's.
+template <NodeType node>
+size_t bv_operator_type(const tree<node>& op) {
+	const size_t type = op.get_ba_type();
+	return type || !op.has_child() ? type : op.first_tree().get_ba_type();
+}
+
+namespace bv_lowering_detail {
+template <NodeType node> struct terms;
+template <NodeType node> bool is_read_apart(size_t type);
+
 /// Whether the operator node @p o has `int[n]` operands and a meaning that
 /// depends on the sign. Declared here for the hooks, which are defined before
 /// it when this header is the first one included.
-namespace bv_lowering_detail {
 template <NodeType node>
 bool reads_sign(const tree<node>& o);
 }
