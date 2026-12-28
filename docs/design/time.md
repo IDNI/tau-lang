@@ -229,7 +229,8 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   differ only in which of the samples they hold. `agreement` first takes the samples in the order of the
   rules and then tries every other way to match them. It leaves one as soon as the rounds differ where the
   comparisons that are not matched yet all hold, or where they all fail. This tells `A <-> A` from its negation at
-  once, though each of them can hold and can fail.
+  once, though each of them can hold and can fail. Of the samples that can be exchanged in a round
+  without a change of what it says, as those of `A && A && A`, one is tried for all.
 - Written out, a call can hold millions of comparisons: `q[40]` under
   `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
   with one truth value for each formula that joins nothing but such comparisons (`missing_forms`). Two of these are one

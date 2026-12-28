@@ -3992,8 +3992,22 @@ struct recurrence_values {
 		return r.with_value(guard);
 	}
 
+	// Whether the round @p a says the same with its missing samples @p x and @p y exchanged.
+	result<bool> same_exchanged(const round_t& a, tref x, tref y) const {
+		result<bool> r;
+		const subtree_map<node, tref> exchanged{ { x, y }, { y, x } };
+		for (size_t p = first_compared(a); p < a.size(); ++p) {
+			const tref v = values[p].reps[a[p]];
+			TAU_TRY(const tref same, equal_where(v,
+				rewriter::replace<node>(v, exchanged), values[p].kind, false));
+			if (!tau::get(same).equals_T()) return r.with_value(false);
+		}
+		return r.with_value(true);
+	}
+
 	// The same for all ways together to match the samples @p open that are left. A sample
-	// that has none to be matched with must not count.
+	// that has none to be matched with must not count. Of those that the round does not
+	// tell apart, as in `A && A && A`, one is tried for all.
 	result<tref> agree_in_some_way(const round_t& a, const round_t& b,
 		subtree_map<node, tref> names, open_samples open) const
 	{
@@ -4009,8 +4023,13 @@ struct recurrence_values {
 		const tref x = next->second[few].front();
 		next->second[few].erase(next->second[few].begin());
 		same = tau::_F();
+		trefs tried;
 		for (size_t i = 0; i < many.size(); ++i) {
 			const tref y = many[i];
+			if (std::ranges::any_of(tried, [&](tref z) {
+				return same_exchanged(few ? a : b, y, z).value_or(false); }))
+					continue;
+			tried.push_back(y);
 			many.erase(many.begin() + static_cast<std::ptrdiff_t>(i));
 			names[few ? y : x] = few ? x : y;
 			TAU_TRY(const tref way, agree_in_some_way(a, b, names, open));
