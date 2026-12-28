@@ -6036,15 +6036,19 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	if (reads_past && oldest_kept_step() > 0
 		&& !holds_past_operator<node>(prepared))
 	{
-		const int_t start = (int_t)time_point;
-		const tref asked = shift_time_constraints<node>(prepared, -start);
+		// Its clocks count on the run already. They are asked by that name, which keeps
+		// one that has expired in the text (decide_missing_reads_).
+		subtree_map<node, tref> clocks;
+		for (tref c : tau::get(prepared).select_top(is<node, tau::ctnvar>))
+			clocks.emplace(c, tau::get(tau::ctnvar, std::string(run_time_variable)));
+		const tref asked = rewriter::replace<node>(prepared, clocks);
 		const decided_reads reads = decide_missing_reads_(asked);
 		if (reads.read) {
 			refuse_missing_read_(r.report(), asked, reads);
 			return r.with_value(nullptr);
 		}
-		if (reads.update != asked) prepared =
-			shift_time_constraints<node>(reads.update, start);
+		if (reads.update != asked) prepared = shift_time_constraints<node>(
+			reads.update, (int_t)time_point, true);
 	}
 	return r.with_value(prepared);
 }
