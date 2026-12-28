@@ -7,7 +7,7 @@
  * `SUBSUME_NEGATIVES`, `FINITE_TIER2`, and the closing that `FINITE_QUERY`
  * and `SOLVE_ARITHMETIC` share.
  *
- * THROUGH ONE NEGATIVE IT IS THE ATOMLESS MATHEMATICS, exact in every
+ * THROUGH ONE UNMET NEGATIVE IT IS THE ATOMLESS MATHEMATICS, exact in every
  * Boolean algebra — the tier-1 lemma
  *
  *     ∃X.( f = 0 ∧ g ≠ 0 )  ≡  ∀_X f = 0 ∧ ∃_X f′·g ≠ 0
@@ -84,7 +84,8 @@ struct subsume_result {
 /**
  * @brief §7 `SUBSUME_NEGATIVES(f, clause, X, ctx)`: term-order subsumption
  * among the single negatives and the flat trees, modulo the positive part
- * @p f; skipped above `ctx.subsume_max` literals. Costs no precision.
+ * @p f. First discard those already met at every zero of @p f. Only the
+ * pairwise scan is skipped above `ctx.subsume_max` remaining literals.
  *
  * `gᵢ ⊑ gⱼ` relates two terms of one value type `τ`: it is `f′·gᵢ·gⱼ′ = 0`
  * with `f` the union of `τ`'s positives, `0` when it has none; under `f = 0`
@@ -168,15 +169,14 @@ tref finite_tier2(const trefs& conjuncts, const block& X, ctx<node>& c);
 /**
  * @brief §7 `ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx)`: a formula
  * equivalent to `∃X.⋀conjuncts` over a finite type whose term language is
- * pure — the atomless mathematics through one negative, the query engine
- * from two.
+ * pure — the atomless mathematics through one unmet negative, the query
+ * engine for competition.
  *
  * The method contract (§7) holds on entry, as for the atomless method.
  * FREEZE what the engine cannot read; SQUEEZE and SUBSUME the rest; `pos`,
  * one atom per component, implied by the clause, so its `F` decides. Then by
- * the clause's shape: with no unit and no LINEAR conjunct, at most one
- * negative that is a literal or a flat tree is TIER 0–1, its conditions
- * exact; one NESTED tree with literal members at its root is the MIDDLE
+ * the clause's parts: `horn_parts` projects the independent negatives.
+ * One NESTED tree with literal members at its root is the MIDDLE
  * TIER, those literals decided exactly and the rest one query; everything
  * else is TIER 2.
  *

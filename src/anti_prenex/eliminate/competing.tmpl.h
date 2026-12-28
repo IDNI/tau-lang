@@ -19,6 +19,7 @@
 #include "../../boolean_algebras/ba_pack_traits.h"
 #include "../../heuristics/modular_word.h"
 #include "atomless.h"
+#include "horn.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -91,10 +92,12 @@ struct counter {
 		if (u == tbdd::T) return _T<node>();
 		tref t = thandle::convert_to_tau_terms(
 			thandle::convert_to_tau_node_or_term(thandle(u), type));
-		const tref one = pack_modular_constant<node>(type,
-			modular_word(width, 1).to_bits());
-		for (; n > 1; --n)
-			t = tau::build_bf_and(t, build_bf_sub<node>(t, one));
+		if (n > 1) {
+			const tref one = pack_modular_constant<node>(type,
+				modular_word(width, 1).to_bits());
+			for (; n > 1; --n)
+				t = tau::build_bf_and(t, build_bf_sub<node>(t, one));
+		}
 		return tau::build_wff_neg(build_bf_eq_0<node>(t));
 	}
 
@@ -113,23 +116,36 @@ struct counter {
 			if (find_ba_type<node>(h) != type
 				|| atomless_detail::leaf_hides<node>(h, X)) return {};
 			(is_negated_equation<node>(l) ? gs : fs).push_back(
-				tbdd::build_bdd(h));
+				terms_detail::bdd_of<node>(h));
 		}
-		if (gs.size() > inequations_max) return {};
 		const ref f = tbdd::bdd_or_many(std::move(fs));
-		// `C_S` for every `S`, by its mask; `C_∅` is where `f` has a zero.
+		// Distribution can put a literal beside an equation for the first
+		// time. Only rows with no guaranteed witness need a partition.
+		if (f != tbdd::F && gs.size() > 1)
+			std::erase_if(gs, [&](ref g) { return already_met<node>(f, g, type); });
+		const bool independent = at_most_one_unmet<node>(f, gs, X, type);
+		if (!independent && gs.size() > inequations_max) return {};
+		const ref bad = tbdd::bdd_all(f, X);
+		if (bad == tbdd::T) return _F<node>();
+		if (bad != tbdd::F) out = tau::build_wff_and(out,
+			build_bf_eq_0<node>(thandle::convert_to_tau_terms(
+				thandle::convert_to_tau_node_or_term(thandle(bad), type))));
+		trefs xs = X;
+		const ref allowed = tbdd::bdd_not(f);
+		if (independent) {
+			for (ref g : gs)
+				out = tau::build_wff_and(out, at_least(
+					tbdd::bdd_ex(tbdd::bdd_and(allowed, g), xs), 1));
+			return out;
+		}
+		// A tuple witnessing a group must still be a zero of f.
 		std::vector<ref> C(size_t{1} << gs.size());
-		for (size_t S = 0; S < C.size(); ++S) {
-			ref h = tbdd::bdd_not(f);
+		for (size_t S = 1; S < C.size(); ++S) {
+			ref h = allowed;
 			for (size_t i = 0; i < gs.size(); ++i)
 				if (S >> i & 1) h = tbdd::bdd_and(h, gs[i]);
-			trefs xs(X.begin(), X.end());
 			C[S] = tbdd::bdd_ex(h, xs);
 		}
-		if (C[0] != tbdd::T) out = tau::build_wff_and(out,
-			build_bf_eq_0<node>(thandle::convert_to_tau_terms(
-				thandle::convert_to_tau_node_or_term(
-					thandle(tbdd::bdd_not(C[0])), type))));
 		tref some = _F<node>();
 		for (const std::vector<size_t>& P : partitions(gs.size())) {
 			tref all = _T<node>();

@@ -8,15 +8,15 @@
  * `∃` distributes over the variable-disjoint parts of a clause, so every part
  * is judged on its own:
  *
- * - ONE NEGATIVE, a literal or a flat tree, beside any number of positives:
- *   the tier-1 lemma of §7, exact in any Boolean algebra. Several negatives of
- *   a clause that share no variable are each a one-negative part.
+ * - AT MOST ONE UNMET NEGATIVE at each value of the parameters. A literal
+ *   or a flat tree alone is the tier-1 lemma of §7. Each literal with
+ *   ∀_X(f ∪ g) ≠ 0 already holds at every zero of f, even for a tuple X.
  * - SEVERAL NEGATIVES THAT DO NOT COMPETE: a variable all of them want on one
  *   side leaves by the same mathematics (`witness/common_choice.h`), however
  *   many they are, and what is left can be a one-negative part.
  *
- * Two negatives that compete — `x ≠ 0 ∧ x′ ≠ 0` asks for two atoms — count the
- * elements of the algebra; nothing here touches them.
+ * Two remaining negatives can still compete for atoms. The residual keeps
+ * the equation, since a tuple outside its forced part need not be a zero.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__HORN_H__
@@ -36,6 +36,19 @@
 #include "conditions.h"
 
 namespace idni::tau_lang::anti_prenexing {
+
+/// Does `f = 0` guarantee `g ≠ 0` for every value of the parameters?
+/// The meet of the leaves of `f ∪ g` takes the meet over X and the
+/// parameters together. An inconclusive test leaves the literal in place.
+template <NodeType node>
+bool already_met(typename tau_term_bdd<node>::ref f,
+	typename tau_term_bdd<node>::ref g, ba_type_id type);
+
+/// Can the remaining inequations be projected one by one, even when
+/// which of them is met depends on the parameters?
+template <NodeType node>
+bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
+	const typename tau_term_bdd<node>::refs& gs, const block& X, ba_type_id type);
 
 /// §7 `ELIMINATE_BLOCK` and the pure finite method, for what a step here
 /// leaves; eliminate_block.h and pure_finite.h document them.

@@ -107,14 +107,26 @@ bool pure_finite_opaque(tref conjunct, const block& X,
 namespace pure_finite_detail {
 
 /// A negative's term as `SUBSUME_NEGATIVES` tests it: its BDD `g`, its
-/// value type, and `f′` of that type, the complement of its positives.
+/// value type, and the union `f` of its type's positives.
 template <NodeType node>
 struct subsumed_term {
 	using ref = typename tau_term_bdd<node>::ref;
 	ref g;
 	ba_type_id type;
-	ref fn;
+	ref f;
 };
+
+/// Each width has its own equation, the empty union when none was given.
+template <NodeType node>
+subsumed_term<node> term_of_literal(tref l, const trefs& f) {
+	using tbdd = tau_term_bdd<node>;
+	const tref g = term_of<node>(l, regime::backed);
+	const auto type = find_ba_type<node>(g);
+	const auto it = std::ranges::find_if(f, [type](tref t) {
+		return find_ba_type<node>(t) == type; });
+	return { terms_detail::bdd_of<node>(g), type,
+		it == f.end() ? tbdd::F : terms_detail::bdd_of<node>(*it) };
+}
 
 /**
  * @brief `SUBSUME_NEGATIVES`' scan, its three rules in the spec's order.
@@ -131,23 +143,10 @@ void subsume_scan(const trefs& f, std::vector<trefs>& lits, trefs& out) {
 	using thandle = term_handle<node>;
 	using term = subsumed_term<node>;
 	using terms_t = std::vector<term>;
-	// `f′` per value type; a type without a positive has `f = 0`, `f′ = 1`.
-	std::vector<std::pair<ba_type_id, typename tbdd::ref>> fns;
-	for (tref fk : f)
-		fns.emplace_back(find_ba_type<node>(fk),
-			tbdd::bdd_not(tbdd::build_bdd(fk)));
-	auto term_of_literal = [&fns](tref l) {
-		const tref g = term_of<node>(l, regime::backed);
-		const ba_type_id type = find_ba_type<node>(g);
-		const auto it = std::ranges::find(fns, type,
-			&std::pair<ba_type_id, typename tbdd::ref>::first);
-		return term{ tbdd::build_bdd(g), type,
-			it == fns.end() ? tbdd::T : it->second };
-	};
 	// `f′·gᵢ·gⱼ′` is derived, so its node test's sweep is dropped.
 	auto below = [](const term& gi, const term& gj) {
 		if (gi.type != gj.type) return false;
-		const auto t = tbdd::bdd_and(tbdd::bdd_and(gi.fn, gi.g),
+		const auto t = tbdd::bdd_and(tbdd::bdd_and(tbdd::bdd_not(gi.f), gi.g),
 			tbdd::bdd_not(gj.g));
 		return node_test<node>(thandle::convert_to_tau_node_or_term(
 			thandle(t), gi.type), node_question::zero)
@@ -166,7 +165,7 @@ void subsume_scan(const trefs& f, std::vector<trefs>& lits, trefs& out) {
 	std::vector<terms_t> terms(lits.size());
 	for (size_t i = 0; i < lits.size(); ++i)
 		for (tref l : lits[i])
-			terms[i].push_back(term_of_literal(l));
+			terms[i].push_back(term_of_literal<node>(l, f));
 	// Inside a flat tree, a disjunction, the smaller member goes.
 	std::vector<size_t> trees;
 	for (size_t i = 0; i < lits.size(); ++i) {
@@ -232,19 +231,33 @@ subsume_result<node> subsume_negatives(const trefs& f, const trefs& conjuncts,
 				|| is_negative_tree<node>(m))
 			&& !is_accepted_linear<node>(m, X);
 	};
-	// The gate counts the literals over the singles and the flat trees.
 	std::vector<trefs> lits(conjuncts.size());
-	size_t count = 0;
+	size_t count = 0, negatives = 0;
 	for (size_t i = 0; i < conjuncts.size(); ++i) {
 		if (!negative(conjuncts[i])) continue;
+		++negatives;
 		if (is_negated_equation<node>(conjuncts[i]))
 			lits[i] = { conjuncts[i] };
 		else if (is_flat_tree<node>(conjuncts[i]))
 			lits[i] = members<node>(conjuncts[i]);
 		count += lits[i].size();
 	}
+	// A flat tree is a disjunction, so one guaranteed member retires it.
+	// A lone negative already has its projection, with no competition.
 	trefs out = conjuncts;
-	if (count <= c.subsume_max)
+	if (negatives > 1 && !f.empty()) {
+		auto met = [&f](tref l) {
+			const auto t = pure_finite_detail::term_of_literal<node>(l, f);
+			return t.f != tau_term_bdd<node>::F && already_met<node>(t.f, t.g, t.type);
+		};
+		for (size_t i = 0; i < lits.size(); ++i) {
+			if (!std::ranges::any_of(lits[i], met)) continue;
+			count -= lits[i].size();
+			out[i] = nullptr;
+			lits[i].clear();
+		}
+	}
+	if (count > 1 && count <= c.subsume_max)
 		pure_finite_detail::subsume_scan<node>(f, lits, out);
 	// Gated or not, `X` keeps what still occurs, in its own order.
 	subsume_result<node> r;
@@ -379,34 +392,19 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	if (const std::optional<tref> h = horn_parts<node>(sb.conjuncts, sb.X,
 		s.comps, c))
 			return simplified_and_join<node>(trefs{ fr.frozen, pos, *h });
-	// 4. A unit or a LINEAR conjunct does not factor: tier 2 whatever
-	// else.
+	// 4. Parts with a single literal or flat tree went through HORN_PART.
+	// Only a nested tree can still have a literal to project on its own.
 	const bool swallowed = std::ranges::any_of(sb.conjuncts, [&sb](tref m) {
 		return is_child_quantifier<node>(m)
 			|| is_accepted_linear<node>(m, sb.X); });
 	const trefs& negs = sb.negatives;
 	if (!swallowed && negs.empty())
 		return simplified_and_join<node>(trefs{ fr.frozen, pos });
-	if (!swallowed && negs.size() == 1) {
-		const tref n = negs[0];
-		// TIERS 0–1: a flat tree's condition is the ∨-join of its
-		// literals' conditions.
-		if (is_literal<node>(n) || is_flat_tree<node>(n)) {
-			const tref neg = is_negative_tree<node>(n)
-				? tree_condition<node>(n, s.comps, sb.X, c)
-				: negative_condition<node>(
-					term_of<node>(n, regime::backed),
-					s.comps, sb.X, c);
-			if (tau::get(neg).equals_F()) return _F<node>();
-			return simplified_and_join<node>(
-				trefs{ fr.frozen, pos, neg });
-		}
-		// 4′. THE MIDDLE TIER.
-		if (const tref r = pure_finite_detail::middle_tier<node>(n,
+	if (!swallowed && negs.size() == 1)
+		if (const tref r = pure_finite_detail::middle_tier<node>(negs.front(),
 			sb.conjuncts, sb.X, s.comps, c))
 			return simplified_and_join<node>(
 				trefs{ fr.frozen, pos, r });
-	}
 	// 5. TIER 2; `pos` stands beside it for the parts it already decides.
 	return simplified_and_join<node>(trefs{ fr.frozen, pos,
 		finite_tier2<node>(sb.conjuncts, sb.X, c) });

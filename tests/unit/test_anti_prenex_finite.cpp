@@ -17,7 +17,8 @@
 // fixtures holding a chain are built with the library's chain constructor,
 // the rest are parsed.
 //
-// THE ORACLE is the solver: `bv_equivalent(a, b)` holds when the
+// The tests of forced bits enumerate unsigned words. Elsewhere the oracle
+// is the solver: `bv_equivalent(a, b)` holds when the
 // exclusive-or of the two FINISHED formulas is unsatisfiable, its free
 // variables read existentially. A reference and a chain are beyond it: those
 // claims are structural.
@@ -29,11 +30,16 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "test_anti_prenex_helpers.h"
+#include "anti_prenex/anti_prenex.h"
 #include "anti_prenex/eliminate/finite.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
+#include "anti_prenex/eliminate/competing.h"
 #include "anti_prenex/driver/driver.h"
+#include "anti_prenex/push/fast_paths.h"
+#include "solver.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 
 using namespace idni::tau_lang;
@@ -216,6 +222,148 @@ const char* const joint =
 } // namespace
 
 TEST_SUITE("anti_prenex/eliminate/finite") {
+
+// Evaluate the projection on every pair of coefficient values. The expected
+// answer is computed on unsigned words, enumerating the original unknowns.
+static void check_projection(tref got, size_t width, auto expected) {
+	REQUIRE(binder_count(got) == 0);
+	const size_t type = bv_type_id<node_t>(width);
+	const tref a = tau::build_bf_variable("a", type);
+	const tref b = tau::build_bf_variable("b", type);
+	const size_t end = size_t{1} << width;
+	for (size_t i = 0; i < end; ++i) for (size_t j = 0; j < end; ++j) {
+		CAPTURE(width);
+		CAPTURE(i);
+		CAPTURE(j);
+		tref at = tau::get(got).substitute(a, pack_value_constant<node_t>(type, i));
+		at = tau::get(at).substitute(b, pack_value_constant<node_t>(type, j));
+		const auto& answer = tau::get(fuse_constants<node_t>(at));
+		CHECK((expected(i, j) ? answer.equals_T() : answer.equals_F()));
+	}
+}
+
+TEST_CASE("Only the last inequation needs a choice, even without subsumption") {
+	const solver_turns_guard off;
+	fixture f = make("ex x:bv[4] ((x' & {3}:bv[4]) = 0 "
+		"&& !((x & {5}:bv[4]) = 0) && !((x & {10}:bv[4]) = 0) "
+		"&& !((x' & a:bv[4]) = 0)).");
+	f.c.subsume_max = 0;
+	f.c.qbf_open_node_max = 1;
+	const auto before = ap::taint_count<node_t>();
+	const tref got = ap::eliminate_pure_finite_clause<node_t>(f.conjuncts, f.P, f.c);
+	CHECK(ap::taint_count<node_t>() == before);
+	check_structure(got, f);
+	check_projection(finished(got), 4, [](size_t a, size_t) {
+		for (size_t x = 0; x < 16; ++x)
+			if (!(~x & 3) && (x & 5) && (x & 10) && (~x & a)) return true;
+		return false;
+	});
+}
+
+TEST_CASE("When every request is met the equation must still have a zero") {
+	fixture f = make("ex x:bv[4] (((x' & {3}:bv[4]) | (x & a:bv[4])) = 0 "
+		"&& (!((x & {5}:bv[4]) = 0) || !((x' & b:bv[4]) = 0)) "
+		"&& !((x & {10}:bv[4]) = 0)).");
+	const tref got = ap::eliminate_pure_finite_clause<node_t>(f.conjuncts, f.P, f.c);
+	check_projection(finished(got), 4, [](size_t a, size_t b) {
+		for (size_t x = 0; x < 16; ++x)
+			if (!((~x & 3) | (x & a)) && ((x & 5) || (~x & b)) && (x & 10))
+				return true;
+		return false;
+	});
+}
+
+TEST_CASE("Which inequation still needs a choice depends on a") {
+	// Each pair covers one fixed bit between them, respectively 1, 2
+	// and 4. No row has a fixed witness of its own for all a.
+	fixture f = make("ex x:bv[4] ((x' & {7}:bv[4]) = 0 "
+		"&& !((x & ((a:bv[4] & {3}:bv[4]) | {8}:bv[4])) = 0) "
+		"&& !(((x & a' & {1}:bv[4]) | (x & a & {4}:bv[4]) | (x' & {8}:bv[4])) = 0) "
+		"&& !(((x & a' & {6}:bv[4]) | (x & b:bv[4] & {8}:bv[4])) = 0)).");
+	const tref got = ap::eliminate_pure_finite_clause<node_t>(f.conjuncts, f.P, f.c);
+	auto expected = [](size_t a, size_t b) {
+		for (size_t x = 0; x < 16; ++x)
+			if (!(~x & 7) && (x & ((a & 3) | 8))
+				&& ((x & ~a & 1) | (x & a & 4) | (~x & 8))
+				&& ((x & ~a & 6) | (x & b & 8))) return true;
+		return false;
+	};
+	check_projection(finished(got), 4, expected);
+	const tref counted = ap::count_competing<node_t>(f.quantified);
+	CHECK_FALSE(holds(counted, tau::bf_sub));
+	check_projection(counted, 4, expected);
+}
+
+TEST_CASE("A symbolic forced part may vanish, including under all") {
+	for (size_t width = 1; width <= 4; ++width) {
+		const std::string type = ":bv[" + std::to_string(width) + "]";
+		for (bool dual : { false, true }) {
+			const std::string src = (dual ? "all x" : "ex x") + type
+				+ (dual ? " !(" : " (") + "(x' & a" + type
+				+ ") = 0 && (x & b" + type + ") != 0 && (x' & b) != 0).";
+			const auto r = ap::anti_prenex<node_t>(parse(src.c_str()));
+			REQUIRE(r.has_value());
+			const tref got = ap::count_competing<node_t>(r.value());
+			check_projection(got, width, [=](size_t a, size_t b) {
+				for (size_t x = 0; x < (size_t{1} << width); ++x)
+					if (!(~x & a) && (x & b) && (~x & b)) return !dual;
+				return dual;
+			});
+		}
+	}
+}
+
+TEST_CASE("Only two of four inequations compete and the tuple must stay disjoint") {
+	const tref in = parse("ex x:bv[4] ex y:bv[4] (((x' & {3}:bv[4]) | (x & y)) = 0 "
+		"&& (x & {5}:bv[4]) != 0 && (x & {10}:bv[4]) != 0 "
+		"&& (x & a:bv[4] & {12}:bv[4]) != 0 && (y & b:bv[4]) != 0).");
+	check_projection(ap::count_competing<node_t>(in), 4, [](size_t a, size_t b) {
+		for (size_t x = 0; x < 16; ++x) for (size_t y = 0; y < 16; ++y)
+			if (!((~x & 3) | (x & y)) && (x & 5) && (x & 10)
+				&& (x & a & 12) && (y & b)) return true;
+		return false;
+	});
+}
+
+TEST_CASE("solve returns a value that extends to a zero of the original equation") {
+	const tref in = parse("ex x:bv[4] ((x' & {3}:bv[4]) = 0 "
+		"&& (x & {5}:bv[4]) != 0 && (x & {10}:bv[4]) != 0 && (x' & a:bv[4]) != 0).");
+	for (auto mode : { solver_mode::general, solver_mode::minimum, solver_mode::maximum }) {
+		auto s = solve<node_t>(in, { .mode = mode });
+		REQUIRE(s.has_value());
+		REQUIRE(s.value().size() == 1);
+		const tref at = rewriter::replace<node_t>(in, s.value());
+		CHECK(get_free_vars<node_t>(at).empty());
+		// Put the answer back, then try all sixteen extensions.
+		REQUIRE(is_child_quantifier<node_t>(at));
+		const size_t type = bv_type_id<node_t>(4);
+		const tref x = tau::get_typed(tau::bf,
+			tau::trim_right_sibling(ap::binder_var<node_t>(at)), type);
+		const tref body = ap::binder_body<node_t>(at);
+		bool found = false;
+		for (size_t v = 0; v < 16; ++v) {
+			const tref t = tau::get(body).substitute(x,
+				pack_value_constant<node_t>(type, v));
+			found |= tau::get(fuse_constants<node_t>(t)).equals_T();
+		}
+		CHECK(found);
+	}
+}
+
+TEST_CASE("solve puts both choices on the two free bits") {
+	const tref in = parse("(x:bv[4]' & {3}:bv[4]) = 0 && (x & {5}:bv[4]) != 0 "
+		"&& (x & {10}:bv[4]) != 0 && (x & {12}:bv[4]) != 0 && (x' & {12}:bv[4]) != 0.");
+	auto s = solve<node_t>(in, solver_options{});
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().size() == 1);
+	// Exactly 7 and 11 satisfy all five tests.
+	const auto bits = pack_modular_bits<node_t>(bv_type_id<node_t>(4),
+		s.value().begin()->second);
+	REQUIRE(bits.has_value());
+	CHECK((*bits == "0111" || *bits == "1011"));
+	const tref at = rewriter::replace<node_t>(in, s.value());
+	CHECK(tau::get(fuse_constants<node_t>(at)).equals_T());
+}
 
 // --- opaque? ----------------------------------------------------------------------
 
@@ -822,6 +970,54 @@ TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
 		CHECK(same(ap::decide_closed_finite_unit<node_t>(u, f.c), u));
 	}
 }
+
+// Run these two cases in separate processes for cold tables. For at most
+// six variables the first word of patterns holds every corner equally often.
+// The low half of each pair of runs is the cofactor with variable i off.
+static void influence_trial(bool score) {
+	for (size_t n = 3; n <= 6; ++n) {
+		std::string prefix, terms, rows;
+		for (size_t i = 1; i < n; ++i) {
+			const std::string x = "x" + std::to_string(i);
+			prefix += "ex " + x + ":bv[2] ";
+			if (i > 1) terms += " | ";
+			terms += x;
+			rows += " && !((" + x + " & " + (i == 1 ? "a" : "b") + ":bv[2]) = 0)";
+		}
+		const auto src = prefix + "ex z:bv[2] ((z & (" + terms + ")) = 0" + rows + ").";
+		fixture f = make(src.c_str());
+		const auto s = ap::squeeze<node_t>(f.conjuncts, f.P, f.c);
+		REQUIRE(s.comps.size() == 1);
+		auto order = f.P;
+		if (score) {
+			ap::fast_paths_detail::patterns<node_t> p{ &f.P, {}, {} };
+			const auto t = p.of(tb::build_bdd(s.comps.front().F));
+			REQUIRE(t.low == t.up);
+			const uint64_t word = t.low.front();
+			size_t best = 0;
+			int high = -1;
+			for (size_t i = 0; i < n; ++i) {
+				const size_t step = size_t{1} << i;
+				const uint64_t low = ~uint64_t{0} / ((uint64_t{1} << step) + 1);
+				const int count = std::popcount((word ^ (word >> step)) & low);
+				if (count > high) best = i, high = count;
+			}
+			// z changes the equation in every context except all zeros.
+			REQUIRE(best == n - 1);
+			const auto at = order.begin() + static_cast<std::ptrdiff_t>(best);
+			std::rotate(order.begin(), at, at + 1);
+		}
+		const auto got = ap::eliminate_uncontested<node_t>(s.conjuncts, order, f.c);
+		REQUIRE(got.has_value());
+		// Choose z = 0 and every other word full.
+		check_projection(finished(*got), 2, [](size_t a, size_t b) {
+			return a != 0 && b != 0;
+		});
+	}
+}
+
+TEST_CASE("Common choice in binder order") { influence_trial(false); }
+TEST_CASE("Common choice with highest influence first") { influence_trial(true); }
 
 } // TEST_SUITE
 

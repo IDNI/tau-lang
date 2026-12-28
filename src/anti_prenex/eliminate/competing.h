@@ -49,9 +49,10 @@ namespace idni::tau_lang::anti_prenexing {
  * binders replaced by its quantifier-free form, where the run is open, over
  * variables of one type with modular arithmetic, its body is quantifier-free,
  * every atom holding a variable of the run is an equation pure relative to it
- * with no such variable hidden in a leaf of its diagram,
- * and no DNF clause holds more than three inequations with one. A `∀` run is
- * read as `¬∃¬`. Anything else comes back as it is.
+ * with no such variable hidden in a leaf of its diagram, and each DNF clause
+ * projects by pairs or has at most three inequations left to count after
+ * removing those implied by its equations. A `∀` run is read as `¬∃¬`.
+ * Anything else comes back as it is.
  *
  * @param phi a formula in plain terms, as `ANTI_PRENEX` returns it
  * @return in the same spelling; @p phi itself when nothing is replaced

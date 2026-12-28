@@ -17,6 +17,39 @@
 namespace idni::tau_lang::anti_prenexing {
 
 template <NodeType node>
+bool already_met(typename tau_term_bdd<node>::ref f,
+	typename tau_term_bdd<node>::ref g, ba_type_id type)
+{
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	const auto h = tbdd::bdd_or(f, g);
+	if (h == tbdd::T || h == tbdd::F) return h == tbdd::T;
+	return node_test<node>(thandle::convert_to_tau_node_or_term(
+		thandle(h), type), node_question::nonzero).is(node_question::nonzero);
+}
+
+/// Wᵢ = ∀_X(f ∪ gᵢ) can vanish for some parameters. Two rows can both
+/// need a choice only where Wᵢ ∪ Wⱼ = 0. Each pair can use a different bit.
+template <NodeType node>
+bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
+	const typename tau_term_bdd<node>::refs& gs, const block& X, ba_type_id type)
+{
+	using tbdd = tau_term_bdd<node>;
+	if (gs.size() <= 1) return true;
+	if (f == tbdd::F) return false;
+	typename tbdd::refs prior;
+	for (const auto g : gs) {
+		const auto w = tbdd::bdd_all(tbdd::bdd_or(f, g), X);
+		// Unconditionally met rows have already gone.
+		if (w == tbdd::F) return false;
+		for (const auto v : prior)
+			if (!already_met<node>(v, w, type)) return false;
+		prior.push_back(w);
+	}
+	return true;
+}
+
+template <NodeType node>
 std::optional<tref> eliminate_uncontested(const trefs& conjuncts, const block& X,
 	ctx<node>& c)
 {
@@ -57,15 +90,38 @@ std::optional<tref> horn_part(const part<node>& p,
 		if (!is_child<node>(m, tree<node>::bf_eq)
 			|| is_accepted_linear<node>(m, p.vars))
 				others.push_back(m);
+	auto condition = [&](tref n) {
+		return negative_condition<node>(term_of<node>(n, regime::backed),
+			comps, p.vars, c);
+	};
 	if (others.size() == 1 && !is_accepted_linear<node>(others[0], p.vars)) {
 		const tref n = others[0];
-		if (is_negated_equation<node>(n))
-			return negative_condition<node>(
-				term_of<node>(n, regime::backed), comps, p.vars, c);
-		if (is_negative_tree<node>(n) && is_flat_tree<node>(n))
-			return tree_condition<node>(n, comps, p.vars, c);
+		if (is_negated_equation<node>(n)) return condition(n);
+		if (is_flat_tree<node>(n)) return tree_condition<node>(n, comps, p.vars, c);
 	}
-	return eliminate_uncontested<node>(p.conjuncts, p.vars, c);
+	if (auto r = eliminate_uncontested<node>(p.conjuncts, p.vars, c)) return r;
+	if (others.size() < 2 || comps.empty() || p.vars.empty()
+		|| others.size() == p.conjuncts.size()) return std::nullopt;
+	using tbdd = tau_term_bdd<node>;
+	const auto type = find_ba_type<node>(p.vars.front());
+	typename tbdd::refs fs, gs;
+	for (const auto& k : comps)
+		if (find_ba_type<node>(k.F) == type && fv_meets<node>(k.F, p.vars))
+			fs.push_back(terms_detail::bdd_of<node>(k.F));
+	if (fs.empty()) return std::nullopt;
+	for (tref n : others) {
+		if (!is_negated_equation<node>(n) || is_accepted_linear<node>(n, p.vars))
+			return std::nullopt;
+		const tref g = term_of<node>(n, regime::backed);
+		if (find_ba_type<node>(g) != type) return std::nullopt;
+		gs.push_back(terms_detail::bdd_of<node>(g));
+	}
+	if (!at_most_one_unmet<node>(tbdd::bdd_or_many(std::move(fs)), gs,
+		p.vars, type)) return std::nullopt;
+	join_builder<node, true> neg;
+	for (tref n : others)
+		if (neg.insert(condition(n))) break;
+	return neg.result();
 }
 
 template <NodeType node>
