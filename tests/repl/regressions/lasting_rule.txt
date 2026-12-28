@@ -809,3 +809,47 @@ update_symmetric_difference_of_eight_past_tests
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
+
+# Set o2 to 1 now and cycle o3 through all 16 words, so once has its witness from now on.
+update_once_over_sixteen_future_witnesses
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> G (O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] = x))))
+	> F
+
+# The same cycle through 64 words meets every eventuality, independently of the size of a machine word.
+update_once_over_a_machine_word_of_future_witnesses
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> G (O (o2[t]:bv[1] = 1 && (all x:bv[6] F (o3[t]:bv[6] = x))))
+	> F
+
+# A run with o3 always 0 meets both the distant read and never having seen 1.
+update_once_fills_the_gap_to_one_distant_read
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always !(O (o3[t]:bv[1] = 1))) && o3[-1024]:bv[1] = 0
+	> F
+
+# No program can force any input low from step 2 on. All seven right sides hold with zero outputs, leaving o6 free.
+clocked_unions_only_the_last_intersection_has_a_program
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> ({ G ([run >= 2] -> i2[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau) & ({ G ([run >= 2] -> i9[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o9[t]:bv[1] = 0) }:tau)
+	> F
+
+# Choose x = 0 and keep o2 at 0. Every word AND zero is zero, so o4 is free, as is o6.
+update_quantifier_drops_a_stream_only_while_collecting_names
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G (O (o2[t]:bv[1] = 0))) && (ex x:bv[2] G ((o4[t]:bv[2] & x) = 0))
+	> F
