@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <type_traits>
+#include <utility>
 
 #include "api.h"
 #include "typed_line_note.h"
@@ -990,6 +991,7 @@ void type_then_fold(result<tref>& r) {
 				tau::get(built).to_str())}});
 		return;
 	}
+	if (has_division<node>(typed)) { r = typed; return; }
 	// A result its text does not type in full is returned as built, not
 	// folded, as the REPL keeps it: the hooks would fold an untyped `x & x`
 	// as a Boolean meet, and a later substitution that makes x a qlt point
@@ -1111,6 +1113,9 @@ template <NodeType node>
 rewriter::rules registered_definitions_called(tref fm,
 	const rewriter::rules& registered);
 
+template <NodeType node>
+bool keep_division(tref& fm, result<tref>& r);
+
 // A normal form of @p expr: simplified with the registered definitions it
 // calls (join_registered_definitions), its definitions applied, then
 // @p on_wff for a formula and @p on_bf for a term; @p name names the form
@@ -1124,6 +1129,7 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
+	if (keep_division<node>(a, r)) return r.with_value(a);
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
 	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }
@@ -1147,6 +1153,7 @@ result<tref> api<node>::boole_normal_form(tref expr) {
 		TAU_TRY(auto simplified, simplify(
 			join_registered_definitions<node>(expr)));
 		TAU_TRY(auto applied, apply_all_defs(simplified));
+		if (keep_division<node>(applied, r)) return r.with_value(applied);
 		TAU_TRY(tref b, tau_lang::boole_normal_form<node>(
 			eliminate_functional_quantifiers<node>(applied)));
 		if (!b) r.error(code::internal_error, "Boole normal form conversion failed");
@@ -1205,6 +1212,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
+		if (keep_division<node>(a, r)) return r.with_value(a);
 		TAU_TRY(tref o, tau_lang::onf<node>(a, var));
 		if (!o) r.error(code::internal_error, "ONF conversion failed");
 		else    r = fuse_constants<node>(o);
@@ -1306,6 +1314,7 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 		<< LOG_VAL(definitions<node>::instance().get_sym_defs());
 
 	TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
+	if (keep_division<node>(fm, r)) return r.with_value(fm);
 	TAU_TRY(auto nso_rr, get_nso_rr(fm));
 	if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -1386,6 +1395,7 @@ result<tref> reduce_quantifiers(tref fm, bool eliminate) {
 			TAU_TRY(fm, api<node>::apply_all_defs(fm));
 			TAU_TRY(fm, refuse_unresolved_calls<node>(fm));
 		}
+		if (keep_division<node>(fm, r)) return r.with_value(fm);
 		// Inversion uses the written arithmetic, so widen first. Widening
 		// needs each constant in one piece.
 		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
@@ -2345,7 +2355,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 		auto decide = [&](tref f) {
 			return realizability ? decide_realizable(f) : decide_sat(f);
 		};
-		auto whole = set ? program_set_realizable(set) : decide(fm);
+		auto whole = set ? program_set_realizable(set) : decide_divisions<node>(fm, decide);
 		const std::optional<bool> decided = whole.has_value()
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
@@ -2375,7 +2385,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 				// The whole formula already gave its warnings and trace.
 				quiet_implicit_always quiet;
 				const inner_question_scope no_output;
-				return decide(part);
+				return decide_divisions<node>(part, decide);
 			}();
 			if (!v.has_value()) {
 				const std::string kind = set ? "sets" : "conjuncts";
@@ -2402,7 +2412,8 @@ result<bool> api<node>::valid(tref fm, bool started) {
 		if (tau_term_of<node>(fm)) {
 			result<bool> r;
 			TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, true));
-			TAU_TRY(bool every, decide_valid(fm));
+			TAU_TRY(bool every, decide_divisions<node>(fm,
+				[](tref f) { return decide_valid(f); }));
 			return r.with_assert_check_value(every);
 		}
 		return verdict_of_tree<node>(fm, started, tree_question::valid, [](tref e) {
@@ -2733,7 +2744,14 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 				if (text == typed) break;
 			}
 		}
-		TAU_TRY(auto s, api<node>::solve(fm, mode, vars));
+		TAU_TRY(auto p, division_readings<node>(fm, written));
+		auto solution = api<node>::solve(p.low, mode, vars);
+		if (p.low != p.high && !solution.has_value()
+			&& last_error_code(solution.report()) == code::unsat) {
+			solution = api<node>::solve(p.high, mode, vars);
+			if (solution.has_value()) return r.with_error(code::type_error, p.why);
+		}
+		TAU_TRY(auto s, std::move(solution));
 		return r.with_value(std::move(s));
 	});
 }
@@ -3230,6 +3248,284 @@ struct open_read_bounds {
 	}
 };
 
+template <NodeType node>
+tref unmark_division(tref f) {
+	using tau = tree<node>;
+	auto strip = [](tref b) {
+		const auto& t = tau::get(b);
+		return t.is(tau::bf) && t.has_child() && division_operand<node>(t.first())
+			? t[0].first() : b;
+	};
+	return post_order<node>(f).apply_unique(strip);
+}
+
+// In one step the unknown is a word, so the two occurrences in
+// x / y = z || x / y != z must agree. Name each division just inside
+// the last binder it reads. An unrelated existential can then match it.
+template <NodeType node>
+result<division_bounds> division_readings(tref fm, tref written) {
+	using tau = tree<node>;
+	using logic = formula_algebra<node>;
+	using ends = typename open_read_bounds<node>::ends;
+	result<division_bounds> r;
+	const division_bounds same{ fm, fm, {} };
+	if (!fm || (!has_division<node>(fm) && std::ranges::none_of(
+		definitions_read_by_calls<node>(fm),
+		[](const auto& rule) { return has_division<node>(rule.second); })))
+		return r.with_value(same);
+	use_hooks_guard<node> hooks_off(false);
+	const auto& t = tau::get(fm);
+	if (t.is(tau::spec) || t.is(tau::start) || t.find_top(is<node, tau::ref>)) {
+		TAU_TRY(fm, api<node>::apply_all_defs(fm));
+	}
+	// A tau constant denotes a set of programs. Both readings must
+	// give the same set before it can stand for a value.
+	if constexpr (pack_has_tau_ba_v<node>) {
+		for (tref c : tau::get(fm).select_top(is<node, tau::ba_constant>)) {
+			if (!has_division<node>(c)) continue;
+			TAU_TRY(tref body, program_set_detail::spec_of_constant<node>(
+				tau::get(c).get_ba_constant()));
+			TAU_TRY(auto inner, division_readings<node>(body));
+			if (inner.low != inner.high) {
+				TAU_TRY(bool equal, read_orders_agree<node>(inner.low, inner.high));
+				if (!equal) return r.with_error(code::type_error, inner.why);
+			}
+		}
+	}
+	if (!tau::get(fm).is(tau::wff) || !tau::get(fm).find_top(division_operand<node>))
+		return r.with_value(same);
+
+	auto steps = [](tref b) {
+		std::set<std::pair<bool, int_t>> at;
+		for (tref v : tau::get(b).select_top(is_child<node, tau::io_var>)) {
+			const bool fixed = is_io_initial<node>(v);
+			at.emplace(fixed, fixed ? get_io_time_point<node>(v) : steps_ahead<node>(v));
+		}
+		if (at.empty()) at.emplace(false, 0);
+		return at;
+	};
+	auto operand = [](tref x) -> tref {
+		tref p = tau::get(x).find_top(division_operand<node>);
+		return p ? tau::get(p).first() : nullptr;
+	};
+	auto divides = [](tref o) {
+		const auto& op = tau::get(o);
+		return op.value.ext && (op.is(tau::bf_div) || op.is(tau::bf_mod));
+	};
+	auto pair = [](tref l, tref h) {
+		return ends{ { zero_value::formula_v, l }, { zero_value::formula_v, h } };
+	};
+	// A clock test has a truth value independent of the word. Keep it
+	// outside the data quantifier for the temporal solver.
+	auto bind = [](auto&& self, bool all, tref v, tref f) -> tref {
+		if (tref c = tau::get(f).find_top(is_child<node, tau::constraint>))
+			return logic::disj(
+				logic::conj(c, self(self, all, v, rewriter::replace<node>(f, c, tau::_T()))),
+				logic::conj(logic::neg(c), self(self, all, v,
+					rewriter::replace<node>(f, c, tau::_F()))));
+		return all ? tau::build_wff_all(v, f, false) : tau::build_wff_ex(v, f, false);
+	};
+	auto type = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.child_is(tau::bf_cast) && t[0].value.ext
+			? t[0][0].get_ba_type() : t.get_ba_type();
+	};
+	// A shifted sample must stay inside the comparison that decides
+	// what to do before step zero. Vary only the bits at a zero divisor.
+	auto shifted = [](tref b, tref q) {
+		const auto& op = tau::get(b)[0];
+		const size_t t = op.get_ba_type(), width = pack_modular_width<node>(t);
+		const size_t bits = pack_type_of_reading<node>(t, false,
+			static_cast<unsigned short>(width)).value_or(t);
+		auto cast = [&](tref x, size_t to) {
+			return bits == t ? x : tau::get_typed(tau::bf,
+				tau::get_typed(tau::bf_cast, x, to), to);
+		};
+		auto term = [](size_t nt, const trefs& ch, size_t ty) {
+			return tau::get_typed(tau::bf, tau::get(node(nt, 0, true, ty, 1), ch), ty);
+		};
+		tref one = pack_modular_constant<node>(bits, std::string(width - 1, '0') + "1");
+		tref nz = term(tau::bf_min, { cast(op.second(), bits), one }, bits);
+		tref mask = term(tau::bf_neg, { term(tau::bf_sub, { tau::_0(bits), nz }, bits) }, bits);
+		tref delta = term(tau::bf_and, { q, cast(mask, t) }, t);
+		return term(tau::bf_xor, { b, delta }, t);
+	};
+	struct word { tref term, x, d, q, allowed, value; };
+	std::vector<word> words;
+	size_t next = 0;
+	tref example = nullptr;
+	std::function<ends(tref, bool)> visit = [&](tref w, bool enter) -> ends {
+		if (!has_division<node>(w)) return pair(w, w);
+		const bool timed = enter && cached_find_top<node>(w, [](tref n) {
+			return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::wff_once)
+				|| tau::get(n).is(tau::wff_historically);
+		});
+		const size_t first = words.size();
+		if (enter && !timed) {
+			const auto outside = get_free_vars<node>(w);
+			auto replace = [&](tref b) -> tref {
+				const auto& bf = tau::get(b);
+				if (!bf.is(tau::bf) || !bf.has_child() || !divides(bf.first())) return b;
+				const auto& op = bf[0];
+				tref d = operand(op.second()), x = operand(op.first());
+				if (!d || !x || nonzero_word<node>(d)) return b;
+				for (tref v : get_free_vars<node>(b))
+					if (tau::get(v).is(tau::variable)
+						&& !get_var_name<node>(v).starts_with("@quotient")
+						&& !subtree_vec_contains<node>(outside, v)) return b;
+				// Signed lowering divides magnitudes. Compare the operands
+				// before the sign was taken, including their types.
+				tref q = tau::build_bf_variable("@quotient" + std::to_string(next++),
+					op.get_ba_type());
+				tref value = q, allowed = nullptr;
+				if (bf.find_top([](tref n) {
+					const auto& v = tau::get(n);
+					return v.is(tau::io_var) && v.children_size() > 1
+						&& (is_io_initial<node>(n) || is_io_shift<node>(n) || is_io_ahead<node>(n));
+				})) value = shifted(unmark_division<node>(b), q);
+				else if (!tau::get(d).equals_0()) allowed = logic::disj(
+					tau::build_bf_eq_0(d), tau::build_bf_eq(q, b));
+				for (const auto& u : words) {
+					if (tau::subtree_equals(b, u.term)) return u.value;
+					if (!(op.value == tau::get(u.term)[0].value) || steps(b) != steps(u.term)
+						|| type(x) != type(u.x) || type(d) != type(u.d)) continue;
+					tref tie = logic::disj(logic::neg(logic::conj(tau::build_bf_eq(x, u.x),
+						tau::build_bf_eq(d, u.d))), tau::build_bf_eq(q, u.q));
+					allowed = allowed ? logic::conj(allowed, tie) : tie;
+				}
+				// For the hint prefer a divisor without a written zero test.
+				if (!example || !tau::get(fm).find_top([&](tref n) {
+					const auto& g = tau::get(n);
+					if (!g.is(tau::bf_eq) && !g.is(tau::bf_neq)) return false;
+					return (g[0].equals_0() && tau::subtree_equals(g.second(), d))
+						|| (g[1].equals_0() && tau::subtree_equals(g.first(), d));
+				})) example = bf.first();
+				words.push_back({ b, x, d, q, allowed, value });
+				return value;
+			};
+			w = post_order<node>(w).apply_unique(replace);
+		}
+		const auto& op = tau::get(w)[0];
+		const bool scope = timed || op.is(tau::wff_all) || op.is(tau::wff_ex);
+		auto p = pair(w, w);
+		if (has_division<node>(w) && (scope || is_connective(op.value.nt))) {
+			trefs lo = op.get_children(), hi = lo;
+			for (size_t i = 0; i < lo.size(); ++i) if (tau::get(lo[i]).is(tau::wff)) {
+				auto part = visit(lo[i], scope);
+				lo[i] = part.least.fm;
+				hi[i] = part.greatest.fm;
+			}
+			if (is_connective(op.value.nt) && lo != hi)
+				p = connective_value(op.value.nt, p, [&](size_t i) { return pair(lo[i], hi[i]); });
+			else p = pair(tau::get(tau::wff, tau::get(op.value, lo)),
+				tau::get(tau::wff, tau::get(op.value, hi)));
+		} else if (tau::get(w).find_top(is_functional_quantifier<node>)) {
+			// A formula cannot bind a word inside a meet or join. Where
+			// a local divisor can vanish, leave its comparison open.
+			for (tref g : term_domains<node>(w, [&](tref n) -> tref {
+				if (!divides(n)) return nullptr;
+				tref d = operand(tau::get(n).second());
+				if (!d || !operand(tau::get(n).first()) || nonzero_word<node>(d)) return nullptr;
+				example = n;
+				return logic::neg(tau::build_bf_eq_0(d));
+			})) p = pair(logic::conj(g, p.least.fm), logic::disj(logic::neg(g), p.greatest.fm));
+		}
+		while (words.size() > first) {
+			tref q = words.back().q, allowed = words.back().allowed;
+			words.pop_back();
+			tref v = tau::get(q).first(), l = p.least.fm, h = p.greatest.fm;
+			if (allowed) {
+				l = logic::disj(logic::neg(allowed), l);
+				h = logic::conj(allowed, h);
+			}
+			p = pair(bind(bind, true, v, l), bind(bind, false, v, h));
+		}
+		return p;
+	};
+	auto p = visit(fm, true);
+	auto finish = [](tref f) {
+		return canonize_quantifier_ids<node>(unmark_division<node>(f));
+	};
+	division_bounds out{ finish(p.least.fm), finish(p.greatest.fm), {} };
+	// New comparisons on signed operands need the same lowering as
+	// the original comparison. Finite traces lower them with their reads.
+	if (!ltl_finite_routing() || reads_as_written) {
+		const bool shared = out.low == out.high;
+		TAU_TRY(out.low, pack_lower_readings<node>(out.low));
+		if (shared) out.high = out.low;
+		else { TAU_TRY(out.high, pack_lower_readings<node>(out.high)); }
+	}
+	if (example) {
+		tref x = operand(tau::get(example).first()), d = operand(tau::get(example).second());
+		std::string context;
+		if (written) {
+			auto ops = tau::get(written).select_all([&](tref n) {
+				return tau::get(n).is(tau::get(example).get_type()); });
+			if (ops.size() == 1) {
+				example = ops.front();
+				x = tau::trim_right_sibling(tau::get(example).first());
+				d = tau::get(example).second();
+			} else if (tref call = tau::get(written).find_top(is<node, tau::ref>))
+				context = "In `" + tau::get(call).to_str() + "`, ";
+		}
+		const auto show = [](tref b) {
+			return off_str<node>(with_written_sign_calls<node>(b));
+		};
+		const std::string divisor = show(d);
+		out.why = context + "under overflow off the divisor can be 0 in `"
+			+ show(x) + (tau::get(example).is(tau::bf_div) ? " / " : " % ")
+			+ divisor + "`. The answer depends on its value, chosen anew at each step. "
+			"Cover that case with `" + divisor + " = 0 ? T : (...)`, for example "
+			"`realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])`.";
+	}
+	return r.with_value(std::move(out));
+}
+
+
+// A program must work for every possible word. If even the weaker
+// formula loses, keep the ordinary explanation of that loss.
+template <NodeType node>
+result<tref> robust_program(tref fm, tref written = nullptr) {
+	result<tref> r;
+	TAU_TRY(auto p, division_readings<node>(fm, written));
+	if (p.low != p.high) {
+		const inner_question_scope quiet;
+		TAU_TRY(bool works, api<node>::realizable(p.low, true));
+		if (!works) {
+			TAU_TRY(bool possible, api<node>::realizable(p.high, true));
+			if (possible) return r.with_error(code::type_error, p.why);
+		}
+	}
+	return r.with_value(p.low);
+}
+
+// A normal form can later be used with any assignment.
+template <NodeType node>
+bool keep_division(tref& fm, result<tref>& r) {
+	if (!has_division<node>(fm)) return false;
+	const inner_question_scope quiet;
+	using logic = formula_algebra<node>;
+	auto readings = division_readings<node>(fm);
+	if (readings.has_value()) {
+		const auto& p = readings.value();
+		auto agree = [&] {
+			if (p.low == p.high) return true;
+			auto same = has_temporal_operator<node>(fm)
+				? read_orders_agree<node>(p.low, p.high)
+				: is_non_temp_nso_unsat<node>(
+					reget_canonized<node>(logic::conj(p.high, logic::neg(p.low))));
+			return same.has_value() && same.value();
+		};
+		if (agree()) {
+			fm = unmark_division<node>(fm);
+			return false;
+		}
+	}
+	r.warning("the formula is kept as typed because a divisor can be 0 "
+		"and its context can still cover that case");
+	return true;
+}
+
 // The specification @p read gives, started at step 0, with its bounds. @p written gives
 // it unstarted. An API call can run within a command. Its marks live only until the
 // specification has been read and must leave the command's marks intact.
@@ -3315,6 +3611,9 @@ result<tref> decision_input(tref spec, bool started) {
 			? (tt(typed) | tau::main | tau::wff | tt::ref) : typed);
 }
 
+// Source names precede binder numbering and signed lowering.
+inline thread_local tref division_source = nullptr;
+
 template <NodeType node, typename F>
 result<bool> verdict_of_tree(tref fm, bool started, tree_question question, F&& decide) {
 	result<bool> r;
@@ -3322,10 +3621,19 @@ result<bool> verdict_of_tree(tref fm, bool started, tree_question question, F&& 
 	// realizability also asks about free variables in the program of run.
 	TAU_TRY([[maybe_unused]] bool accepted,
 		api<node>::run_accepts(fm, question == tree_question::realizable));
-	TAU_TRY(bool v, started ? decide(fm) : verdict_from_zero<node>(
+	auto ask = [&](tref f) {
+		// A strategy of the weaker reading alone must not be exported.
+		bool first = true;
+		return decide_divisions<node>(f, [&](tref reading) {
+			if (std::exchange(first, false)) return decide(reading);
+			strategy_export_scope discard;
+			return decide(reading);
+		}, division_source);
+	};
+	TAU_TRY(bool v, started ? ask(fm) : verdict_from_zero<node>(
 		question == tree_question::valid,
 		[&] { return decision_input<node>(fm, false); },
-		[&] { return fm; }, decide));
+		[&] { return fm; }, ask));
 	return r.with_assert_check_value(v);
 }
 
@@ -3353,6 +3661,7 @@ result<tref> run_tree(tref spec, bool started) {
 	if (!started) {
 		TAU_TRY(spec, run_program<node>::start(spec));
 	}
+	TAU_TRY(spec, robust_program<node>(spec));
 	tref built = reget_canonized<node>(spec);
 	if (!built) return r.with_error(code::internal_error,
 		"simplification failed (reget)");

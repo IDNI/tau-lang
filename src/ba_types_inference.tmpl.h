@@ -1618,9 +1618,9 @@ tref pending_order(tref op) {
 // reduce to true before the value can be stored or folded.
 template <NodeType node>
 std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
-		bool zero_divisor, bool partial_cast) {
+		bool cast) {
 	using tau = tree<node>;
-	bool zero = zero_divisor, open = false;
+	bool zero = false, open = false;
 	for (tref g : guards) {
 		if (tau::get(g).find_top([](tref x) {
 			const auto& xt = tau::get(x);
@@ -1639,7 +1639,6 @@ std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
 		if (v.equals_F()) zero = true;
 		else if (!v.equals_T()) open = true;
 	}
-	const bool cast = partial_cast && !zero_divisor;
 	if (zero) return width_error{ "`"
 		+ off_str<node>(n) + (cast ? "` casts a number to a type "
 		"that does not hold it" : "` divides by 0")
@@ -1651,6 +1650,33 @@ std::optional<width_error> standalone_term_error(tref n, const trefs& guards,
 		+ ", where it has no value; a term on its own cannot say so "
 		"(overflow off). Write it inside a formula" };
 	return std::nullopt;
+}
+
+// A join or meet needs every operand. Close its conditions over the
+// variables it binds, from the inside out.
+template <NodeType node>
+trefs term_domains(tref n, auto condition) {
+	using tau = tree<node>;
+	trefs guards;
+	std::vector<size_t> starts;
+	auto down = [&](tref x) {
+		if (tref g = condition(x)) guards.push_back(g);
+		if (is_functional_quantifier<node>(x)) starts.push_back(guards.size());
+		return true;
+	};
+	auto up = [&](tref x) {
+		if (!is_functional_quantifier<node>(x)) return;
+		const auto& q = tau::get(x);
+		for (size_t j = q.children_size() - 1; j > 0; --j)
+			for (tref v : q[j - 1].select_all_until(
+					is<node, tau::variable>, is<node, tau::offset>))
+				for (size_t i = starts.back(); i < guards.size(); ++i)
+					guards[i] = condition_under_binder<node>(v, guards[i]);
+		starts.pop_back();
+	};
+	auto visit = [](tref) { return true; };
+	pre_order<node>(n).visit(down, visit, up);
+	return guards;
 }
 
 // A call has supplied the operands of the casts in its body. Place
@@ -1673,31 +1699,13 @@ result<tref> guard_partial_casts(tref fm) {
 	};
 	bool missing = false;
 	auto conditions = [&](tref n) {
-		trefs guards;
-		std::vector<size_t> starts;
-		auto down = [&](tref x) {
+		return term_domains<node>(n, [&](tref x) -> tref {
+			if (!is_partial_cast<node>(x)) return nullptr;
 			const auto& a = tau::get(x);
-			if (is_partial_cast<node>(x)) {
-				tref g = pack_cast_guard<node>(a.first(), a.get_ba_type());
-				if (g) guards.push_back(g);
-				else missing = true;
-			}
-			if (is_functional_quantifier<node>(x)) starts.push_back(guards.size());
-			return true;
-		};
-		auto up = [&](tref x) {
-			if (!is_functional_quantifier<node>(x)) return;
-			const auto& q = tau::get(x);
-			for (size_t j = q.children_size() - 1; j > 0; --j)
-				for (tref v : q[j - 1].select_all_until(
-						is<node, tau::variable>, is<node, tau::offset>))
-					for (size_t i = starts.back(); i < guards.size(); ++i)
-						guards[i] = condition_under_binder<node>(v, guards[i]);
-			starts.pop_back();
-		};
-		auto visit = [](tref) { return true; };
-		pre_order<node>(n).visit(down, visit, up);
-		return guards;
+			tref g = pack_cast_guard<node>(a.first(), a.get_ba_type());
+			if (!g) missing = true;
+			return g;
+		});
 	};
 	auto guard = [&](tref n) {
 		const auto& t = tau::get(n);
@@ -1712,7 +1720,7 @@ result<tref> guard_partial_casts(tref fm) {
 	if (tau::get(fm).is(tau::bf)) {
 		trefs guards = conditions(fm);
 		for (tref& g : guards) g = post_order<node>(g).apply_unique(release);
-		if (auto e = standalone_term_error<node>(fm, guards, false, true))
+		if (auto e = standalone_term_error<node>(fm, guards, true))
 			return r.with_error(code::type_error, e->message);
 		fm = post_order<node>(fm).apply_unique(release);
 	} else fm = post_order<node>(fm).apply_unique(guard);
@@ -3665,6 +3673,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			tref args = nullptr, bool infer = true) -> tref {
 		const auto& t = tau::get(where);
 		const bool atom = inference_atom<node>(t.get_type());
+		ty.standalone = !atom && !args && !ty.function_body;
 		auto [typed, ok] = atom ? ty.type_atom(where)
 			: ty.type_term(args ? t.first() : where, required, infer);
 		if (ty.err) {
@@ -3681,7 +3690,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				gs.push_back(condition_of_comparison<node>(g));
 		} else
 			take_error(error, standalone_term_error<node>(where, ty.guards_out,
-				ty.zero_divisor, ty.partial_cast));
+				ty.partial_cast));
 		return typed;
 	};
 	// Rebuild the list in order. Identical arguments share a tree, but
@@ -3976,7 +3985,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		switch (nt) {
 			case tau::rec_relation: {
 				// a predicate body that is a bare call is no formula yet:
-				// the conditions of the divisions in its arguments wait for
+				// the conditions of the casts in its arguments wait for
 				// the formula update_predicate_rr wraps it in
 				auto body_guards = take_guards(t.child(1));
 				const bool functional = is_functional_relation<node>(

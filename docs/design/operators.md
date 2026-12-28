@@ -250,11 +250,11 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - The name of a value is bound as far out as the variables in its definition allow. Below a
   quantifier over an operator it would be a bound variable in the arguments of that operator, and
   a formula that is accepted would be refused.
-- Under `overflow off` an atom is false where a divisor in it is 0 or a cast in it has no value, and
-  its negation true. So a value whose definition holds `/`, `%` or a cast is bound at its atom, not
-  further out, and the value of a block that holds one gets a name of its own: its divisor counts
-  also where the block does not meet the argument. The mode is not known when names are given, so
-  this is done in both. Below `all h` such a value is a bound variable in the arguments of h.
+- A value containing `/`, `%` or a cast is named at its comparison in either mode.
+  Under `overflow off`, a cast that has no value makes the atom false. A quotient
+  or remainder at zero is an unknown number. In particular a block disjoint from
+  the argument contributes zero for every possible image. Below `all h` a name
+  introduced here is a bound variable in the arguments of `h`.
 - A name that this pass makes holds a character that no text can hold, and it carries its type.
   The operator in the fact about a constant is the exception: a side of `&&&` and `|||` is printed
   and read again, so that operator is called `h1`, or the first `h2`, `h3`, ... that the command

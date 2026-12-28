@@ -219,10 +219,14 @@ def g_widths(g):
                 i = res.index(pick)
                 cases.append(('sat x:%s %s y:%s = %s && x = %s && y = %s' % (
                     tname(a), op, tname(b), lit(pick, t), lit(vals[i]['x'], a), lit(vals[i]['y'], b)), True))
-            # no pair of operands gives a value the oracle does not list
+            # No defined result has an absent value. At zero any word could.
             absent = [v for v in O.values(t) if v not in res]
             if absent:
-                cases.append(('sat x:%s %s y:%s = %s' % (tname(a), op, tname(b), lit(rnd.choice(absent), t)), False))
+                question = 'sat x:%s %s y:%s = %s' % (tname(a), op, tname(b), lit(rnd.choice(absent), t))
+                if op in ('/', '%'):
+                    g.refuse('%s_open_%d' % (nm, len(cases)), 'overflow off. ' + question, 'the divisor can be 0')
+                    question += ' && y != 0'
+                cases.append((question, False))
         cases[0] = ('overflow off. ' + cases[0][0], cases[0][1])
         g.batch(nm, [(c if c.startswith('overflow') else 'overflow off. ' + c, v) for c, v in cases], 4)
     cases = []
@@ -254,11 +258,10 @@ def g_widths(g):
                     op, tname(a), tname(b), lit(O.value(e, env, {'x': p, 'y': q}, True), r),
                     lit(p, a), lit(q, b)), True))
     g.batch('min_max', cases, 4)
-    g.note('A zero divisor has no value: the atom is false and its negation true.')
-    g.verdicts('zero_divisor', [
-        ('overflow off. sat y:int[4] = 0 && x:int[4] / y = 0', False),
-        ('overflow off. sat y:int[4] = 0 && !(x:int[4] / y = 0)', True),
-        ('overflow off. sat y:int[4] = 0 && x:int[4] % y = x', False)])
+    g.note('At y = 0 either truth value is possible, also under negation.')
+    for slug, atom in [('equal', 'x:int[4] / y = 0'), ('negated', '!(x:int[4] / y = 0)'),
+                       ('remainder', 'x:int[4] % y = x')]:
+        g.refuse('zero_divisor_' + slug, 'overflow off. sat y:int[4] = 0 && ' + atom, 'the divisor can be 0')
     g.note("Under overflow on a zero divisor has the value of SMT-LIB's signed operators.")
     g.verdicts('zero_divisor_on', [
         ('valid all x:int[4] (x >= 0 -> x / {0} = {-1})', True),
@@ -269,6 +272,50 @@ def g_widths(g):
 # --------------------------------------------------------------------------
 # random closed formulas
 # --------------------------------------------------------------------------
+
+def outcomes(f, env, prefix):
+    """Enumerate the unknown numbers as soon as both operands have values."""
+    level = {name: i + 1 for i, (_, name) in enumerate(prefix)}
+    terms = [[] for _ in range(len(prefix) + 1)]
+
+    def collect(e):
+        for x in e[1:]:
+            if isinstance(x, tuple):
+                collect(x)
+        if e[0] in ('/', '%'):
+            i = max((level[n] for n in O.names(e)), default=0)
+            if e not in terms[i]:
+                terms[i].append(e)
+
+    collect(f)
+    if not any(terms):
+        return None
+
+    def replace(e, known):
+        if not isinstance(e, tuple) or e in known:
+            return known.get(e, e)
+        return tuple(replace(x, known) for x in e)
+
+    def visit(i, j, vals, known, choices, quantify):
+        if j < len(terms[i]):
+            op = terms[i][j]
+            _, a, b = replace(op, known)
+            if O.value(b, env, vals, True):
+                return visit(i, j + 1, vals, known, choices, quantify)
+            t = O.type_of(op, env, True)
+            key = op[0], O.type_of(a, env, True), O.value(a, env, vals, True), O.type_of(b, env, True)
+            possible = [choices[key]] if key in choices else O.values(t)
+            return quantify(visit(i, j + 1, vals, {**known, op: ('const', v, t)},
+                                  {**choices, key: v}, quantify) for v in possible)
+        if i == len(prefix):
+            return O.holds(replace(f, known), env, vals, True)
+        kind, name = prefix[i]
+        binder = all if kind == 'all' else any
+        return binder(visit(i + 1, 0, {**vals, name: v}, known, choices, quantify)
+                      for v in O.values(env[name]))
+
+    return {visit(0, 0, {}, {}, {}, q) for q in (all, any)}
+
 
 class Random:
     def __init__(self, seed, off):
@@ -340,7 +387,7 @@ class Random:
         prefix = [(self.r.choice(('all', 'ex')), n) for n in used]
         q = ' '.join('%s %s:%s' % (k, n, tname(env[n])) for k, n in prefix)
         return ('%s %s%s' % (self.r.choice(('sat', 'valid')), q + ' ' if q else '', O.ftext(f)),
-                O.closed(prefix, env, f, self.off))
+                O.closed(prefix, env, f, self.off), outcomes(f, env, prefix) if self.off else None)
 
 
 def random_group(off, seed, n):
@@ -352,14 +399,19 @@ def random_group(off, seed, n):
         balance = {True: 0, False: 0}
         i = 0
         while i < n:
-            c, v = R.closed()
+            # Balance the same seeded sample by a fixed reading. The answer
+            # to a question with division comes from enumerating its words.
+            c, v, answers = R.closed()
             if not c.split(' ', 1)[1].startswith(('all', 'ex')) and R.r.random() < 0.8:
                 continue                  # a formula of constants alone, mostly skipped
             if balance[v] > n * 0.6:
                 continue
             balance[v] += 1
             i += 1
-            g.verdicts('%03d' % i, [(head + c, v)])
+            if answers and len(answers) > 1:
+                g.refuse('%03d' % i, head + c, 'the divisor can be 0')
+            else:
+                g.verdicts('%03d' % i, [(head + c, next(iter(answers)) if answers else v)])
     return build
 
 

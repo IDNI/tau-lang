@@ -61,8 +61,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		|| !tau::get(spec).find_top(is_child<node, tau::io_var>))
 			return keep_checks();
 	// Under widening a subtraction below 0 and a shift that loses bits are
-	// the cases the overflow-free widths do not cover; a division or a
-	// remainder by 0 has no exact value in either mode.
+	// the cases the overflow-free widths do not cover. Exact divisions
+	// are already covered by the question.
 	const bool widening = pack_widening_active<node>();
 	struct check {
 		tref hit;          // the operation's case, conjoined with its atom
@@ -132,6 +132,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			tref op = written_ops[i];
 			const auto& o = tau::get(op);
 			if (o.children_size() != 2) continue;
+			if (o.value.ext && (o.is(tau::bf_div) || o.is(tau::bf_mod))) continue;
 			tref a = o.child(0), b = o.child(1);
 			tref wa = paired ? tau::get(wide_ops[i]).child(0) : a;
 			tref wb = paired ? tau::get(wide_ops[i]).child(1) : b;
@@ -195,7 +196,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			// The least number of a signed type has no opposite in it, so
 			// its quotient by -1 wraps, unless it is computed a bit wider
 			// (the exact mark, `overflow off`).
-			if (!is_signed || o.value.ext || o.get_type() != tau::bf_div)
+			if (!is_signed || o.get_type() != tau::bf_div)
 				continue;
 			const size_t n = pack_modular_width<node>(type);
 			if (!n) continue;

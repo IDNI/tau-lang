@@ -12,14 +12,13 @@
 // operators with their conversions. The resolver carries what we learned
 // about names to other atoms. Unsolved terms can wait for another round.
 //
-// Division and remainder: under `overflow off` `a / b` and `a % b` have no
-// value when b is 0, so the atom holding them is false and its negation
-// true. The atom gets the conjunct `b != 0` for each divisor it holds,
-// placed by the enclosing formula node; a cast to a type that may not hold the
-// number gives its condition the same way. A term quantifier has a value where
-// its body has one at every value of the variable, so a condition that reads
-// the variable leaves it under `all`. A function under `overflow off`
-// has one type for its parameters and result and cannot do arithmetic.
+// A division by zero stands for an unknown word in a formula. Keep the
+// operands until calls and binders have supplied their context. A cast
+// to a type that may not hold the number gives a condition on the atom.
+// A term quantifier needs its body at every value of the variable.
+// A condition that reads the variable leaves it under `all`.
+// A function under `overflow off` has one type for its parameters
+// and result and cannot do arithmetic.
 
 #include <algorithm>
 #include <bit>
@@ -39,6 +38,70 @@
 #include "overflow_mode.h"
 
 namespace idni::tau_lang {
+
+// A literal, a widening extension or a union with a set bit can
+// discharge the zero case before the question is known.
+template <NodeType node>
+bool nonzero_word(tref word) {
+	using tau = tree<node>;
+	const auto& t = tau::get(word);
+	if (t.equals_1()) return true;
+	if (t.child_is(tau::ba_constant) && t[0].get_ba_constant_id())
+		return !node::ba::is_syntactic_zero(t[0].get_ba_constant());
+	if (t.child_is(tau::bf_cast) && t[0].value.ext
+		&& pack_modular_width<node>(t.get_ba_type())
+			>= pack_modular_width<node>(t[0][0].get_ba_type()))
+		return nonzero_word<node>(t[0].first());
+	return t.child_is(tau::bf_or) && (nonzero_word<node>(t[0].first())
+		|| nonzero_word<node>(t[0].second()));
+}
+
+template <NodeType node>
+bool division_operand(tref x) {
+	const auto& t = tree<node>::get(x);
+	return t.is(tree<node>::bf_parenthesis) && t.value.ext;
+}
+
+// Only a typed operation carries the mark. A saved formula keeps its
+// meaning even after the overflow setting changes.
+template <NodeType node>
+bool has_division(tref fm) {
+	return fm && cached_find_top<node>(fm, [](tref x) {
+		if (division_operand<node>(x)) return true;
+		if constexpr (!pack_has_tau_ba_v<node>) return false;
+		const auto& t = tree<node>::get(x);
+		if (!t.is(tree<node>::ba_constant) || !t.get_ba_constant_id()
+			|| !is_spec_type<node>(t.get_ba_type())) return false;
+		return std::visit([](const auto& v) {
+			if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
+				if (v.term) return has_division<node>(v.term->get());
+				if (v.nso_rr.main && has_division<node>(v.nso_rr.main->get())) return true;
+				for (const auto& rule : v.nso_rr.rec_relations)
+					if (has_division<node>(rule.second->get())) return true;
+			}
+			return false;
+		}, t.get_ba_constant());
+	});
+}
+
+struct division_bounds {
+	tref low, high;
+	std::string why;
+};
+
+template <NodeType node>
+result<division_bounds> division_readings(tref fm, tref written = nullptr);
+
+template <NodeType node>
+result<bool> decide_divisions(tref fm, auto&& ask, tref written = nullptr) {
+	result<bool> r;
+	TAU_TRY(auto p, division_readings<node>(fm, written));
+	auto low = ask(p.low);
+	if (p.low == p.high || !low.has_value() || low.value()) return low;
+	auto high = ask(p.high);
+	if (!high.has_value() || !high.value()) return high;
+	return r.with_error(code::type_error, p.why);
+}
 
 /// The type that the call @p call gave a definition whose text leaves it open: its parameter
 /// at @p place, counted from 1, or at the place 0 a function, which has one type for its
@@ -430,8 +493,8 @@ struct term_typer {
 	}
 	/// The term type_term types.
 	tref top_bf = nullptr;
-	/// A divisor that is the constant 0 was met.
-	bool zero_divisor = false;
+	/// A term on its own has no formula to bind an unknown in.
+	bool standalone = false;
 	/// A cast whose type may not hold the number was met.
 	bool partial_cast = false;
 	/// The type given to a segment nothing types and no arithmetic
@@ -491,7 +554,7 @@ struct term_typer {
 
 	// ---- reading the term ------------------------------------------
 
-	/// Read the literal at this position. Widths and divisors need only a
+	/// Read the literal at this position. Widths need only a
 	/// machine word, while comparing shift levels needs every digit.
 	template<class N>
 	std::optional<N> literal(tref bfn, std::optional<N> (*number)(const std::string&)) {
@@ -552,31 +615,6 @@ struct term_typer {
 		fail("Unable to parse " + off_str<node>(l.get())
 			+ " as a constant of type " + off_type_name<node>(own));
 		return false;
-	}
-
-	// Only a written nonzero number discharges a divisor guard. A cast
-	// can establish zero by truncation, but otherwise keeps its guard.
-	enum class divisor_value { unknown, zero, nonzero };
-	divisor_value divisor_of(tref bfn) {
-		const auto& b = tau::get(bfn);
-		if (!b.is(tau::bf) || b.children_size() != 1) return divisor_value::unknown;
-		const auto& l = b.first_tree();
-		if (l.is(tau::bf_f)) return divisor_value::zero;
-		if (l.is(tau::ba_constant)) {
-			auto v = literal_amount(bfn);
-			return !v ? divisor_value::unknown : *v ? divisor_value::nonzero : divisor_value::zero;
-		}
-		if (!l.is(tau::bf_cast) || l.children_size() != 1) return divisor_value::unknown;
-		tref operand = l.first();
-		if (divisor_of(operand) == divisor_value::zero) return divisor_value::zero;
-		const auto& o = tau::get(operand);
-		if (!o.is(tau::bf) || o.children_size() != 1
-			|| !(o.child_is(tau::ba_constant) || o.child_is(tau::bf_t))) return divisor_value::unknown;
-		auto v = literal_amount(operand);
-		auto w = off_width<node>(l.get_ba_type());
-		if (!v || !w || *v == std::numeric_limits<size_t>::max()) return divisor_value::unknown;
-		return (*v & natural_bits::all_ones<size_t>(*w))
-			? divisor_value::unknown : divisor_value::zero;
 	}
 
 	item& itm(int i) { return items[static_cast<size_t>(i)]; }
@@ -1640,7 +1678,7 @@ struct term_typer {
 		return wrap(retyped(inner, { bfn }, t), t);
 	}
 
-	/// The divisors met, at their working type, for the guards.
+	/// Cast conditions, and nonzero divisors of standalone terms.
 	trefs guards_out;
 
 	struct emit_frame {
@@ -1649,6 +1687,7 @@ struct term_typer {
 		size_t count, next = 0;
 		std::optional<size_t> operands{}; // absent for operands at their own type
 		size_t guards_before = 0;
+		bool shifted_out = false;
 		trefs got{};
 	};
 
@@ -1657,8 +1696,8 @@ struct term_typer {
 	tref build(int i, std::optional<size_t> want = {}) {
 		std::vector<emit_frame> stack;
 		auto open = [&](int index) -> std::optional<tref> {
-			if (want && zero_of(index)) {
-				zero_guards(index);
+			if (want && zero_of(index) && !tau::get(itm(index).bf).find_top(
+					is<node>({ tau::bf_div, tau::bf_mod }))) {
 				const size_t t = *want;
 				want.reset();
 				return zero_at(t);
@@ -1708,7 +1747,7 @@ struct term_typer {
 	// A finished leaf (nullptr on failure), or an open frame for its children.
 	std::optional<tref> build_plan(emit_frame& f) {
 		auto& it = itm(f.i);
-		const size_t t = type_of(f.i);
+		const size_t t = f.want && zero_of(f.i) ? *f.want : type_of(f.i);
 		switch (it.kind) {
 		case i_typed: return it.bf;
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
@@ -1723,7 +1762,7 @@ struct term_typer {
 		case i_bool: f.operands = t; break;
 		case i_arith: return plan_arith(f, t);
 		case i_cast:
-			if (zero_of(it.ch[0])) f.operands = t;
+			if (zero_of(it.ch[0])) f.operands = division_type(it.ch[0], t);
 			break;
 		case i_call: break;
 		case i_quant: {
@@ -1759,7 +1798,7 @@ struct term_typer {
 	/// The item of @p f with all operands built.
 	tref build_close(emit_frame& f) {
 		item& it = itm(f.i);
-		const size_t t = type_of(f.i);
+		const size_t t = f.want && zero_of(f.i) ? *f.want : type_of(f.i);
 		switch (it.kind) {
 		case i_bool:
 			return wrap(retyped(it.inner, f.got, t), t);
@@ -1802,14 +1841,15 @@ struct term_typer {
 			if (it.literal_count) f.count = 1;
 			return std::nullopt;
 		}
-		f.operands = it.work ? it.work : t;
+		f.operands = it.work ? it.work : division_type(f.i, t);
 		if (it.nt == tau::bf_shr && !pack_keeps_type<node>(t)) {
 			const size_t w = width(it.seg).value_or(0);
 			if (reads_signed(t) && w) it.amount = std::min(it.amount, w - 1);
 			else if (it.amount >= w) {
 				// All bits shift out. Keep the operand's conditions.
-				f.operands.reset();
-				if (zero_of(it.ch[0])) f.count = 0;
+				f.shifted_out = true;
+				if (!zero_of(it.ch[0])) f.operands.reset();
+				else if (!standalone) f.count = 0;
 			}
 		}
 		return std::nullopt;
@@ -1845,48 +1885,29 @@ struct term_typer {
 			return wrap(retyped(it.inner, f.got, t), t);
 		}
 		const size_t mt = f.operands.value_or(0);
-		if (!mt) {
-			if (zero_of(it.ch[0])) zero_guards(it.ch[0]);
-			return zero_at(t);
-		}
+		if (f.shifted_out) return zero_at(t);
 		if (shift) {
 			tref k = amount_at(it.amount, mt);
 			if (!k) return nullptr;
 			f.got.push_back(k);
 		}
-		if (it.divides()) add_guard(it.ch[1], f.got[1], mt);
+		if (it.divides() && !nonzero_word<node>(f.got[1])) {
+			if (standalone) guards_out.push_back(tau::build_bf_neq(f.got[1], zero_at(mt)));
+			// A call can supply a literal zero. Keep both operands
+			// through constant folding and the conversion to magnitudes
+			// of a signed division. The question removes the parentheses.
+			else for (tref& x : f.got) x = wrap(exact(tau::bf_parenthesis, { x }, mt), mt);
+		}
 		tref op = wrap(exact(it.nt, f.got, mt), mt);
 		return mt == t ? op : cast_to(op, t);
 	}
 
-	/// A term of width 0 is built as the zero, but a division in it still
-	/// has no value when its divisor is 0.
-	void zero_guards(int i) {
-		if (i < 0) return;
-		const item& it = itm(i);
-		const size_t first = guards_out.size();
-		// A divisor built for its guard already brought its own conditions.
-		int built = it.divides() ? add_guard(it.ch[1]) : -1;
-		for (int c : it.ch) if (c != built) zero_guards(c);
-		if (it.kind == i_quant) close_guards(it, type_of(i), first);
-	}
-
-	// A width-zero parent supplies no working operand. Build just the
-	// divisor if its value is needed, and keep visiting a width-zero one.
-	int add_guard(int d, tref b = nullptr, size_t mt = 0) {
-		const bool empty = zero_of(d);
-		const auto value = empty ? divisor_value::zero : divisor_of(itm(d).bf);
-		if (value == divisor_value::nonzero) return d;
-		if (value == divisor_value::zero) {
-			zero_divisor = true;
-			if (!b) guards_out.push_back(tau::_F());
-		} else if (!b) {
-			mt = type_of(d);
-			b = build(d);
-		}
-		if (b) guards_out.push_back(tau::get(tau::wff,
-			tau::get(tau::bf_neq, b, zero_at(mt))));
-		return empty ? -1 : d;
+	// A bare zero contributes no bits. The other operand still has
+	// a width, even when the result would have none.
+	size_t division_type(int i, size_t otherwise) {
+		if (itm(i).divides() && zero_of(i))
+			for (int c : itm(i).ch) if (!zero_of(c)) return type_of(c);
+		return otherwise;
 	}
 
 	/// The written amount @p k of a shift as a constant of type @p t.
@@ -2077,7 +2098,6 @@ struct term_typer {
 		if (again.err || !second.second) return first;
 		err.reset();
 		guards_out = std::move(again.guards_out);
-		zero_divisor = again.zero_divisor;
 		partial_cast = again.partial_cast;
 		return second;
 	}
@@ -2093,7 +2113,14 @@ struct term_typer {
 			sides.push_back(s);
 		}
 		if (!finish_types()) return { a, false };
-		const size_t t = width_zero(top_seg) ? top_zero_type() : segs[find(top_seg)].type;
+		size_t t = segs[find(top_seg)].type;
+		if (width_zero(top_seg)) {
+			t = top_zero_type();
+			for (int i : sides) if (itm(i).divides()) {
+				t = division_type(i, t);
+				break;
+			}
+		}
 		trefs ch;
 		for (int s : sides) {
 			tref e = build(s, t);

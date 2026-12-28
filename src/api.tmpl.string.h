@@ -362,6 +362,7 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
+	TAU_TRY(fm, robust_program<node>(fm));
 	// The formula realizable decides (realizability_target, whose checks
 	// of the spec as written are made above), so that the circuit and the
 	// machine read it as realizable and run do, normalized, not merely

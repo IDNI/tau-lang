@@ -179,12 +179,19 @@ give the parameter eight bits. When the outer scope updates its variables
 it leaves the names bound in each head to the definition's scope, just as
 it leaves a quantified name to its quantifier.
 
-**The question behind every rule is: when does the formula have a model over the
-integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has
-no value, so an atom that holds it is false. `fex x t` is the join of `t` over all values
-of `x`, so it has a value where `t` has one at each of them: a condition that reads `x`
-leaves the quantifier as `all x` of it. `x << y` has no fixed width, so a shift
-takes a written number only (`>>` too).
+`x - y` can be negative, so under `overflow off` it is an `int`.
+`x << y` has no fixed width, so a shift takes a written number only
+(`>>` too). A partial cast in a join or meet must be defined for every
+value of the bound variable.
+
+**Division at zero.** In an exact formula the typer keeps the operands
+of `/` and `%` across folding and signed lowering. After calls are expanded,
+`division_readings` gives each result a name at the step and inside the
+binders its operands need. At a nonzero divisor the name stands for the
+ordinary result. At zero the result is unknown. Equal typed operands
+at the same step agree for each operation. The decision asks first for
+every possible value, then if needed for some value. Different answers
+require the user to specify the zero case.
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
 specification means. It must travel with the specification and not with the command
@@ -195,12 +202,10 @@ and the rounding in the key.
 **A definition from the other mode brings its own operators into an answer.** The mark
 (`ext`) says that an operator computes at the width of its type. For an unsigned sum,
 product or shift that is right in either mode, so an answer under `overflow off` marks
-them all, and they print under a cast to their width. A quotient or a remainder has a
-value for the divisor 0 under `overflow on` only, and a signed sum that leaves its type
-has one there only. Those keep what they have, whatever stands beside them
-(`off_marked_as`). Marking or not marking the whole answer by what the question holds
-was the first form, and wrong both ways: one exact sum made such a quotient look exact,
-and one wrapping sum left the others without their widths.
+them all, and they print under a cast to their width. At zero the result of a wrapping division
+is fixed and the result of an exact division is unknown. Each division,
+remainder and signed sum keeps the mode in which it was typed
+(`off_marked_as`).
 
 The older option `bv-widening` computes the arithmetic of an atom at a sufficient width
 and cuts the result once. The direct route widens the atoms with the streams in place.

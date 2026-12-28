@@ -1771,7 +1771,21 @@ result<bool> compare_rounds(tref v, tref w, auto compare) {
 
 template <NodeType node>
 result<bool> are_rounds_equal(tref v, tref w) {
-	return compare_rounds<node>(v, w, are_nso_equivalent<node>);
+	using tau = tree<node>;
+	if (tau::subtree_equals(v, w)) return result<bool>{}.with_value(true);
+	if (!has_division<node>(v) && !has_division<node>(w))
+		return compare_rounds<node>(v, w, are_nso_equivalent<node>);
+	// Do not stop a recurrence on an equality that holds for just
+	// one choice of a quotient. Resolve the names of both rounds first.
+	return same_over_unresolved_calls<node>(v, w, "equivalence", [](tref a, tref b) {
+		tref same = tau::build_wff_equiv(a, b);
+		if (tau::get(same).find_top(is<node, tau::ref>))
+			return result<bool>{}.with_error(code::unsupported_operation,
+				"a call still has no value in a round whose divisor can be 0");
+		return decide_divisions<node>(same, [](tref f) {
+			return compare_rounds<node>(f, tau::_T(), are_nso_equivalent<node>);
+		});
+	});
 }
 
 // Whether @p same holds for one of @p previous. A question left open is the answer
@@ -3635,7 +3649,7 @@ struct recurrence_values {
 		auto width = [](tref n) {
 			return pack_modular_width<node>(tau::get(n).get_ba_type()); };
 		std::array<subtree_map<node, tref>, 3> to;
-		if (!tau::get(v).is(tau::bf) || !width(v)
+		if (!tau::get(v).is(tau::bf) || !width(v) || has_division<node>(v)
 			|| tau::get(v).find_top(is_logical_or_functional_quant<node>)) return {};
 		for (tref n : tau::get(v).select_top(is_value)) {
 			const size_t type = tau::get(n).get_ba_type();
@@ -3690,6 +3704,8 @@ struct recurrence_values {
 			if (differ_at_a_place(at, of.at[c])) continue;
 			auto same = of.kind == tau::wff
 				? are_rounds_equal<node>(v, of.reps[c])
+				: has_division<node>(v) || has_division<node>(of.reps[c])
+				? are_rounds_equal<node>(tau::build_bf_eq(v, of.reps[c]), tau::_T())
 				: are_bf_equal<node>(v, of.reps[c]);
 			if (same.has_value()) {
 				if (*r.merge_take(std::move(same))) {
@@ -4385,7 +4401,8 @@ private:
 	// The round reads streams and tests the clock at the step of its caller.
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
-		if (kind != tau::wff && holds_fixed_point_term(step)) return r.with_value(step);
+		if (has_division<node>(step) || (kind != tau::wff && holds_fixed_point_term(step)))
+			return r.with_value(step);
 		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
 			: has_temp_var<node>(step) ? normalize_non_temp<node>(step)
 			: normalize<node>(step),

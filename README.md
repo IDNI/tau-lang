@@ -4343,13 +4343,14 @@ always ( ( i2[t]:bv[24] != { #x000000 }:bv[24] && o1[t]:bv[24] = ( i1[t]:bv[24] 
 Here `1200 / 3` gives `400` as usual, while a zero divisor gives `0` — the
 spec author's own choice — instead of the inherited `16777215`.
 
-Under `overflow off` a zero divisor gives no value, and the atom that holds
-it is false (see [Typed widths: `overflow off`](#typed-widths-overflow-off)).
+Under `overflow off`, Tau refuses a question if the answer depends on
+the value of a quotient or remainder at zero. See
+[Typed widths: `overflow off`](#typed-widths-overflow-off).
 
 ### Overflow warnings
 
-A value without an exact meaning is never an error, but a specification
-that relies on one is flagged. After `realizable` or `unrealizable` in the
+Under `overflow on`, Tau warns about reachable operations with no exact
+result. After `realizable` or `unrealizable` in the
 REPL, and after the string `realizable` and `unrealizable` of the C++ API,
 Tau warns once per operation of the specification that a run reaches
 without an exact value (the Python bindings give no overflow warning):
@@ -4615,25 +4616,40 @@ These are type errors, each with what to write instead:
   under a cast. Under `overflow on` a shift by a variable stays as it was;
 * a width over the widest bitvector type, `bv[65535]`.
 
-**Division and remainder by zero.** `x / 0` and `x % 0` have no value.
-Under `overflow off` an atom that holds a division or a remainder is true
-only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
-is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
-The same holds for an argument of a predicate, for an operator between Boolean
-algebras (its blocks, the values it gives them and its argument), and inside the
-body of a predicate, whose atoms are typed as any other. A term on its own (`n 0 /
-x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
-and so can be 0, is an error: it has no formula to be false in. Write it
-inside a formula. Under `overflow on` the machine results stay.
+**Division and remainder by zero.** Under `overflow off`, the result of
+`x / 0` or `x % 0` can be any number of its result type. Equal operands of
+the same types give the same quotient at a step, and likewise the same
+remainder. The two operations are independent. The choice can change at
+the next step.
 
-`fex x t` and `fall x t` are the join and the meet of `t` over all values of
-`x`, so they have a value where `t` has one at every value of `x`.
-`(fex x:bv[2] ({3}:bv[2] / x)) = {3}:bv[2]` is false, as there is no quotient for
-`x = 0`; with the divisor `x | {1}:bv[2]`, which is never 0, it is true. The same
-holds for a cast from a floating-point type, which has no value where the
-number does not fit (see [Floating point](#floating-point)):
-`(fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]` is true, as each of the four numbers
-comes back.
+Tau answers a question when the answer is independent of that choice.
+For example, `sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]` is refused. Negating
+the comparison still leaves the choice open. Comparing the quotient
+with itself by equality holds for every choice.
+
+A controller asked to output `i1[t] / i2[t]` needs to know what to do when
+`i2[t]` is zero. To require output zero in that case, write
+
+```
+realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])
+```
+
+Give the streams their bitvector types in their declarations or at their
+first uses. Replace `o1[t] = 0` with `T` to allow any output at zero.
+A nonzero divisor such as `x | {1}:bv[2]` needs no extra case.
+
+The question includes the bodies of the predicates it calls. An unused
+argument can have an unknown value. For a join `fex x t` or meet `fall x t`,
+cover a divisor that can vanish at a value of `x` before relying on the
+comparison. A term on its own, such as `n 0 / x:bv[2]`, has no surrounding
+formula to cover zero and is refused. A formula kept in history can still
+be used in a question that covers zero. When simplification could lose
+that choice, `n` and `qelim` keep the typed formula and say why.
+
+A cast from a floating-point type still needs a number that fits the
+target type at every value of a join or meet (see [Floating point](#floating-point)).
+For example, `(fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]` holds because
+all four numbers survive the round trip.
 
 **History.** A history reference stands for the text of its entry. A line that
 uses `%1` means what it would mean with that text in parentheses, typed under the
@@ -5550,8 +5566,8 @@ read lack a step, [their order can matter](#reads-before-step-0-and-the-explicit
 is, and `G(o1[t] != o1[t-1*])` is `F`. On a total order such as `bv` or `qlt`,
 `<=` and `>=` negate `>` and `<`. An interval is its two comparisons, each with
 its own reads, and a test of floating-point values (`signbit(o1[t-1*])`) is
-true there like `=`. Under `overflow off` the condition that a divisor is not 0
-belongs to its comparison, so `o2[t] / o1[t-1*] = 1` is true at step 0. For a
+true there like `=`. The star decides the whole comparison, so
+`o2[t] / o1[t-1*] = 1` is true at step 0 even under `overflow off`. For a
 comparison that holds at the steps `t < k`, write them:
 `[t < 1] || o1[t] != o1[t-1]`. A formula that `sat`,
 `realizable`, `run` or another decision takes over infinite traces reads
@@ -7574,7 +7590,7 @@ over the variable:
 |     --ltl-max-game-aps        | no effect: the product game it capped is removed (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
-|     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
+|     --overflow-warnings       | under `overflow on`, warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect (default 0) |
 |     --program-set-max-disjuncts | most intersections a specification with `|||` is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
 |     --ltl-max-observations    | no effect (default 0) |
@@ -8134,7 +8150,7 @@ is refused.
 conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.
 
-* `overflow-warnings`: Can be on/off. Warns after a realizability check where
+* `overflow-warnings`: Can be on/off. Under `overflow on`, warns after a realizability check where
 a run reaches an operation without an exact value: a division by 0, the least number of
 an `int[n]` divided by -1, and with `bv-widening` a subtraction below 0 or a shift that loses bits. On by default.
 

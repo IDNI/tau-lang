@@ -726,7 +726,7 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool run,
 	}
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
-	if (failure) spec.keep_as_written();
+	if (failure || has_division<node>(arg)) spec.keep_as_written();
 	if (!add_session_defs(spec, arg, failure)) return nullptr;
 	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
@@ -967,7 +967,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			tref val = stripped ? tau::trim(typed_as(by, tau::get(tau::bf, key)))
 				: typed_as(by, key);
 			// Check exact arithmetic before folding can hide a type
-			// mismatch. A new division would lack the divisor guard.
+			// mismatch.
 			if (opt.overflow_off) {
 				const size_t kt = find_ba_type<node>(key), vt = find_ba_type<node>(val);
 				if (kt && vt && kt != vt && !is_untyped<node>(kt)
@@ -980,12 +980,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 							"the replacement's type differs from the type of what it replaces");
 					}
 				}
-				if (tau::get(val).find_top([](tref x) {
-					return tau::get(x).is(tau::bf_div) || tau::get(x).is(tau::bf_mod); }))
-					return reject(code::type_error, val,
-						"Substitution rejected: under overflow off a replacement may not "
-						"divide, since the formula it goes into has no condition "
-						"that the divisor is not 0");
 			}
 			return changes.emplace(key, val).second || reject(code::invalid_argument,
 				key, t.is(tau::inst_cmd)
@@ -1393,6 +1387,9 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 		return;
 	}
 
+	auto program = robust_program<node>(value, current_->written);
+	if (!report_result(program)) return;
+	value = program.value();
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
 	// A term of type tau, a set of programs, is explained through its
@@ -3785,6 +3782,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	} local_rules(command_type != tau::def_rr_cmd
 		&& command_type != tau::reset_cmd);
 	if (stopped == limit_kind::none) try {
+	const scoped_value source{ division_source, current_->written };
 	auto convert = [&](idni::diagnostics::result<tref> (*fn)(tref)) {
 		if (tref v = get_any(command[1].get()))
 			result = expression_result(fn(v));

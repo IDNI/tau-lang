@@ -337,17 +337,18 @@ by_reason(N, 'divisor_argument', 'the value is 0 or p where x is not 0',
           f'{OFF}sat !(all x:bv[2] (x = 0 || hemi({{#b10}}:bv[2] -> {{p}}:sbf)({DIV}x) <= {{p}}:sbf))', 'F')
 by_reason(N, 'divisor_block', 'the same for a remainder in the block',
           f'{OFF}sat !(all x:bv[2] (x = 0 || hemi({{#b10}}:bv[2] % x -> {{p}}:sbf)({{#b01}}:bv[2]) <= {{p}}:sbf))', 'F')
-by_reason(N, 'divisor_value', 'an atom with a divisor 0 is false, also where the block does not meet the argument',
-          f'{OFF}sat ex c:bv[2] (c = 0 && {VALUE} = 0)', 'F')
-by_reason(N, 'divisor_value_negated', 'and its negation true', f'{OFF}sat ex c:bv[2] (c = 0 && !({VALUE} = 0))', 'T')
+by_reason(N, 'divisor_value', '01 misses 10 for every value of its image',
+          f'{OFF}sat ex c:bv[2] (c = 0 && {VALUE} = 0)', 'T')
+by_reason(N, 'divisor_value_negated', 'the image of 01 is always zero',
+          f'{OFF}sat ex c:bv[2] (c = 0 && !({VALUE} = 0))', 'F')
 by_reason(N, 'divisor_value_overflow_on', 'every division has a value there, and 10 does not meet 01',
           f'sat ex c:bv[2] (c = 0 && {VALUE} = 0)', 'T')
 by_reason(N, 'divisor_value_not_zero', '10 / 01 is 10, and 10 meets 11',
           f'{OFF}sat ex c:bv[2] (c = {{#b01}}:bv[2] && hemi({{#b10}}:bv[2] -> {DIV}c)({{#b11}}:bv[2]) = {{#b10}}:bv[2])', 'T')
-by_reason(N, 'divisor_in_predicate', 'the call is an atom', f'P(x:bv[2]) := x = x. {OFF}sat ex c:bv[2] (c = 0 && P({VALUE}))', 'F')
-by_reason(N, 'divisor_stream', 'the input can be 0',
-          f'{OFF}realizable always (o1[t]:bv[2] = hemi({{#b10}}:bv[2] -> {DIV}i1[t]:bv[2])({{#b01}}:bv[2]))', 'F')
-by_reason(N, 'divisor_stream_guarded', 'and is asked only where it is not',
+by_reason(N, 'divisor_in_predicate', 'the predicate compares a value with itself', f'P(x:bv[2]) := x = x. {OFF}sat ex c:bv[2] (c = 0 && P({VALUE}))', 'T')
+by_reason(N, 'divisor_stream', 'output zero works for every image of 10',
+          f'{OFF}realizable always (o1[t]:bv[2] = hemi({{#b10}}:bv[2] -> {DIV}i1[t]:bv[2])({{#b01}}:bv[2]))', 'T')
+by_reason(N, 'divisor_stream_guarded', 'the zero case leaves the output free',
           f'{OFF}realizable always (i1[t]:bv[2] = 0 || o1[t]:bv[2] = hemi({{#b10}}:bv[2] -> {DIV}i1[t])({{#b01}}:bv[2]))', 'T')
 by_reason(N, 'divisor_constant_operator', '1 is the largest argument',
           f'{OFF}valid all x:bv[2] (x = 0 || <:r>:hemi<bv[2],sbf>({DIV}x) <= <:r>({{#b11}}:bv[2]))', 'T')

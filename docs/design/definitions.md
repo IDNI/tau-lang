@@ -333,7 +333,9 @@ so it reads the indexes in the order of the expansion rules.
 `calculate_fixed_point` follows the first index, with the others at zero.
 One round is the requested relation at that index, over all argument tuples.
 Two rounds agree when their formulas are logically equivalent or their
-terms equal at every tuple. The state also holds the earlier rounds and
+terms equal at every tuple. Under `overflow off` the comparison includes
+every possible quotient and remainder at zero. If agreement depends on
+one of them, Tau refuses the question. The state also holds the earlier rounds and
 the values of helpers that the next round can read. When the state repeats,
 `recurrence_values::search` checks the rounds of the requested relation
 throughout the period. A helper can still change while that relation stays

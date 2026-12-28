@@ -5751,7 +5751,8 @@ result<typename interpreter<node>::update_plan>
 			"of steps that do not exist decided: " << LOG_FM(reads.update);
 		update = reads.update;
 	}
-	const htref read_update = tau::geth(update);
+	TAU_TRY(auto readings, division_readings<node>(update));
+	const htref read_update = tau::geth(readings.low);
 	const assignment<node> bound = chosen_constants();
 	// A constant of the run named in the update with another type (one
 	// without an annotation gets the default type tau) is a type error, as
@@ -5768,7 +5769,20 @@ result<typename interpreter<node>::update_plan>
 					"the update")}});
 		return r;
 	}
-	auto by_game = plan_data_game_update(update);
+	auto by_game = plan_data_game_update(readings.low);
+	if (readings.low != readings.high && !by_game.has_value() && !by_game.has_error()) {
+		auto rejection = last_update;
+		auto possible = plan_data_game_update(readings.high);
+		last_update = rejection;
+		if (possible.has_value()) {
+			r.warning("The update is not applied.");
+			return r.with_error(code::type_error, readings.why);
+		}
+		if (possible.has_error()) {
+			r.append(std::move(possible).report());
+			return r;
+		}
+	}
 	r.append(std::move(by_game).report());
 	if (!by_game.has_value()) return r;
 	by_game.value().read_update = read_update;
