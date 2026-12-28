@@ -510,6 +510,15 @@ definition_in_a_split_text_called_in_a_constant_of_it
 	right T
 	> sat { overflow off. foo(x) := x. { G o1[t]:sbf = foo(1) }:tau != 0 }:tau != 0
 
+# The constant is read before foo is known, and names what it calls foo with.
+definition_in_a_split_text_called_with_a_name_in_a_constant_of_it
+	right T
+	> sat { overflow off. foo(x) := x'. { G ex y (y = 1 && o1[t]:sbf = foo(y)) }:tau != 0 }:tau != 0
+
+definition_in_a_split_text_called_with_a_name_in_a_constant_of_it_broken
+	right F
+	> sat { overflow off. foo(x) := x'. { G ex y (y = 1 && o1[t]:sbf = foo(y) && o1[t] = 1) }:tau != 0 }:tau != 0
+
 definition_of_the_session_called_in_a_split_text
 	right T
 	> foo(x) := x

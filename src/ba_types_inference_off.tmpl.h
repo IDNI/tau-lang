@@ -464,6 +464,9 @@ struct term_typer {
 	/// The type given to a segment nothing types and no arithmetic
 	/// touches, in the last round with defaults on; 0 for none.
 	size_t default_type = 0;
+	/// The arguments of the calls to functions that no text in reach defines, each with
+	/// its call.
+	std::vector<std::pair<size_t, size_t>> apart;
 	static bool reads_signed(size_t t) { return has_signed_reading<node>(t); }
 
 	/// The type @p t without its colon, for a message.
@@ -726,7 +729,10 @@ struct term_typer {
 				if (!wrapping && !f.ps && !has_ba_type<node>(ref)
 					&& !second_order::is_application<node>(ref)
 					&& !second_order::is_operator_call<node>(ref))
-					return std::pair{ at.first(), new_seg() };
+				{
+					apart.emplace_back(new_seg(), s);
+					return std::pair{ at.first(), apart.back().first };
+				}
 				if (!wrapping && f.ps && resolved(s)) {
 					// Keep the parameter position for a width diagnostic.
 					const size_t as = new_seg();
@@ -1991,9 +1997,29 @@ struct term_typer {
 	/// What rests on a guess waits for the other uses of the name.
 	bool waits() const { return guessed && st.round < st.counts; }
 
+	/// A function has one type for its parameters and its result (types_from_calls),
+	/// so a call gives it to its arguments and they to the call. A sum gives the call
+	/// none: the parameter can be wider.
+	void guess_apart() {
+		auto take = [&](size_t to, size_t from) {
+			const size_t type = segs[find(from)].type;
+			auto& group = segs[find(to)];
+			if (group.type || !type || !resolved(from)) return;
+			group.type = type;
+			guessed = true;
+		};
+		for (const auto& [argument, call] : apart | std::views::reverse)
+			if (!produced(argument)) take(call, argument);
+		for (const auto& [argument, call] : apart) take(argument, call);
+	}
+
 	// All links and names are known before the first operand is rebuilt.
 	bool finish_types() {
 		solve();
+		if (!err && !apart.empty()) {
+			guess_apart();
+			if (guessed) solve();
+		}
 		if (err) {
 			if (waits()) err.reset();
 			return false;
