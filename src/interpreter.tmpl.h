@@ -2624,9 +2624,8 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			propagated.emplace(vbf, cbf);
 			// The definition holds by itself. Substituted into, it would
 			// compare the constant with its own folded form, and two
-			// spellings of an update that the run reads by its
-			// normalization alone (tau_ba::run_update) are not known to
-			// be equal.
+			// spellings of an update that the run carries
+			// (tau_ba::run_update) are not always known to be equal.
 			defined.emplace(x, tau::_T());
 		}
 		if (consts.empty()) break;

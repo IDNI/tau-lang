@@ -277,8 +277,8 @@ struct tau_ba {
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
 	 * (interpreter::read_history). So inside a run (run_update_scope)
-	 * it is read by its normalization alone: none of its paths is
-	 * decided, it is 0 or 1 only when that normalization is F or T, and
+	 * it is 0 or 1 only where it is so whatever the run played before
+	 * (tau_ba::decide): none of its paths is decided from step 0, and
 	 * its complement keeps the negation in place. The Boolean operations
 	 * keep the mark. Every other element, a tau value of a run that flows
 	 * into no update among them, is decided as a specification is, from

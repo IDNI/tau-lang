@@ -369,7 +369,7 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `always ([t = 0] -> o1[t] = o2[t-1])` as an update asks for the
   previous output at step s+1. As a constant of type tau it is T, since every
   program chooses the value before step 0 ([time.md](time.md)). A value that flows
-  into the update stream and is T only for that reason is read by its normal form
+  into the update stream and is T only for that reason is read as an update
   (`asks_before_its_lookback`), so that the update is not T and void. A union, a
   complement or a symmetric difference is read so when one of its operands is.
   Calls are expanded. The checks for
@@ -381,7 +381,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   step 0 is so whatever the run played is asked with as many free steps before it
   as it looks back (`after_free_steps`). Where it reads an input back, the bounds of
   `formula_after_any_run` are asked. When the bounds do not decide, the value
-  counts as neither 0 nor 1.
+  counts as neither 0 nor 1. A value with a past operator or with the clock `run`
+  is asked as an update that begins at any step, after any steps of a run
+  (`begun_at_any_step`): a stream that the program sets says from which step on its
+  statements count.
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from
