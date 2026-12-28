@@ -1108,6 +1108,34 @@ constant_with_the_mode_that_wraps_of_the_history_under_overflow_off
 	> rounding up
 	> sat %1
 
+# What is shown can be typed again: without the directive it would be another constant.
+constant_with_its_own_mode_is_shown_with_it
+	right text %1: \{ overflow off\. o1\[0\]
+	> {overflow off. o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+
+constant_with_the_mode_that_wraps_is_shown_with_it
+	right text %1: \{ overflow on\. o1\[0\]
+	> overflow off
+	> {overflow on. o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+
+constant_with_its_own_rounding_is_shown_with_it
+	right text %1: \{ rounding up\. o1\[0\]
+	> {rounding up. o1[0]:f16 + {1.0}:f16 = {2050.0}:f16}:tau = 0
+
+# The mode in force around it needs no word.
+constant_in_the_mode_in_force_is_shown_without_it
+	right text %1: \{ o1\[0\]
+	> overflow off
+	> {o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+
+# Typed under `overflow off` and shown where `overflow on` is in force.
+constant_of_the_history_is_shown_with_the_mode_it_was_typed_in
+	right text %1[^\n]*: \{ overflow off\. o1\[0\]
+	> overflow off
+	> {o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+	> overflow on
+	> history %1
+
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.
 minimum_omits_other_disjunct_coordinate
