@@ -34,7 +34,6 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_INNER_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_INNER_H__
 
-#include <bit>
 #include "so_ops.h"
 
 namespace idni::tau_lang::second_order {
@@ -113,7 +112,7 @@ private:
 		size_t spare = places.size() - tail.size();
 		for (const auto& [_, f] : without) {
 			const unsigned k = g.vars[f].arity;
-			if (!spare || k >= static_cast<unsigned>(std::bit_width(spare - 1)))
+			if (!spare || !high_bits(spare - 1, k))
 				return std::nullopt;
 			spare -= size_t(1) << k;
 		}

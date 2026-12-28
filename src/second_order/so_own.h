@@ -20,7 +20,6 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_OWN_H__
 
 #include <bit>
-#include <limits>
 
 #include "so_ops.h"
 
@@ -190,9 +189,6 @@ private:
 		}
 		return r;
 	}
-	static size_t high(size_t x, size_t bits) {
-		return bits < std::numeric_limits<size_t>::digits ? x >> bits : 0;
-	}
 	/// phi with fewer of the k arguments that u says, and that the functions have which
 	/// share tuples with that one, directly or not.
 	std::optional<fid> with_fewer(fid phi, const use& u, size_t k) {
@@ -216,14 +212,14 @@ private:
 		for (const use& w : with) {
 			const size_t r = others(w);
 			// A saving requires n + 2^r < k. Test before shifting.
-			if (r >= static_cast<size_t>(std::bit_width(k - n - 1))
+			if (!high_bits(k - n - 1, r)
 				|| !places.emplace(w.first, &w.second).second) return std::nullopt;
 			n += size_t(1) << r;
 			for (const row& c : named[w]) C.try_emplace(c, C.size());
 		}
 		// In blocks of 2^n rows we need one for the patterns and ceil(|C| / 2^n)
 		// for the named rows. Only the block count has to fit in a word.
-		const size_t blocks = C.empty() ? 0 : 1 + high(C.size() - 1, n);
+		const size_t blocks = C.empty() ? 0 : 1 + high_bits(C.size() - 1, n);
 		const size_t extra = static_cast<size_t>(std::bit_width(blocks));
 		if (extra >= k - n) return std::nullopt;
 		const size_t m = n + extra;
@@ -236,7 +232,7 @@ private:
 			for (size_t j = 0; j < k; ++j)
 				if (j >= m) to[(*p->second)[j]] = g.zero();
 				else if (c != C.end())
-					to[(*p->second)[j]] = high(c->second, j) & 1 ? g.one() : g.zero();
+					to[(*p->second)[j]] = high_bits(c->second, j) & 1 ? g.one() : g.zero();
 			return g.app(p->first, to);
 		}));
 	}

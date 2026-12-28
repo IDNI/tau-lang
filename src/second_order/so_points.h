@@ -6,10 +6,15 @@
 #include <bit>
 #include <cstddef>
 #include <functional>
-#include <optional>
+#include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 namespace idni::tau_lang::second_order {
+
+inline size_t high_bits(size_t value, size_t count) {
+	return count < static_cast<size_t>(std::bit_width(value)) ? value >> count : 0;
+}
 
 /// The points of a table, first argument changing fastest. Only the index
 /// into a table actually written out needs to fit in a machine word.
@@ -19,9 +24,7 @@ struct point {
 	size_t index = 0;
 	bool more = true;
 
-	size_t tail(size_t n) const {
-		return n < static_cast<size_t>(std::bit_width(index)) ? index >> n : 0;
-	}
+	size_t tail(size_t n) const { return high_bits(index, n); }
 	explicit operator bool() const { return more; }
 	void operator++() {
 		++index;
@@ -33,30 +36,37 @@ struct point {
 	}
 };
 
-/// Read a Boolean function at args by its values at the corners. An argument already at
-/// 0 or 1 reaches only one half of the table, and so does one that is the @p same as one
-/// read before it: at every corner the two are one bit.
+/// Read a Boolean function at args by its values at the corners. An
+/// argument already at 0 or 1 reaches only one half of the table. At
+/// each point of the algebra equal arguments choose the same bit.
 template <typename Terms, typename Bit, typename Join, typename Value,
-	typename Same = std::equal_to<>>
-auto at_corners(const Terms& args, Bit bit, Join join, Value value, Same same = {}) {
+	typename Key = std::identity, typename Stop = std::nullptr_t>
+auto at_corners(const Terms& args, Bit bit, Join join, Value value,
+	Key key = {}, Stop stop = nullptr)
+{
 	std::vector<bool> bits(args.size());
-	auto read = [&](auto& self, size_t i) -> typename Terms::value_type {
-		if (!i) return value(bits);
-		const auto x = args[--i];
-		std::optional<bool> known = bit(x);
-		for (size_t j = i + 1; !known && j < args.size(); ++j)
-			if (same(args[j], x)) known = static_cast<bool>(bits[j]);
-		if (known) {
-			bits[i] = *known;
-			return self(self, i);
+	std::unordered_map<typename Terms::value_type, size_t> index;
+	std::vector<size_t> first, next(args.size(), args.size());
+	for (size_t i = args.size(); i-- > 0; ) {
+		if (auto b = bit(args[i]); b.has_value()) {
+			bits[i] = *b;
+			continue;
 		}
-		bits[i] = false;
-		const auto lo = self(self, i);
-		bits[i] = true;
-		const auto hi = self(self, i);
-		return join(x, lo, hi);
+		const auto [it, fresh] = index.try_emplace(key(args[i]), i);
+		if (fresh) first.push_back(i);
+		else next[it->second] = i, it->second = i;
+	}
+	auto read = [&](auto& self, size_t i) -> typename Terms::value_type {
+		if constexpr (!std::is_same_v<Stop, std::nullptr_t>)
+			if (auto r = stop(first.size())) return *r;
+		if (i == first.size()) return value(bits);
+		for (size_t j = first[i]; j < args.size(); j = next[j]) bits[j] = false;
+		const auto lo = self(self, i + 1);
+		for (size_t j = first[i]; j < args.size(); j = next[j]) bits[j] = true;
+		const auto hi = self(self, i + 1);
+		return join(args[first[i]], lo, hi);
 	};
-	return read(read, args.size());
+	return read(read, 0);
 }
 
 } // namespace idni::tau_lang::second_order
