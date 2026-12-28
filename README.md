@@ -1947,7 +1947,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
-| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
+| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. A term of type tau with more is taken apart until no part has more; a specification with more is decided as one (0 = never split). |
 | `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
 | `max-cover-products` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |

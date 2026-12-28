@@ -257,6 +257,13 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized = nullptr);
 
 template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> union_sides(const tau_ba<BAs...>& x,
+	std::vector<tau_ba<BAs...>>& sides, bool of_operands = false);
+
+static result<bool> decide_all(result<bool> r, const auto& all, auto test);
+
+template <typename... BAs>
 struct term_function;
 
 template <typename... BAs>
@@ -1159,7 +1166,8 @@ private:
 
 // Whether the set of programs of the term @p key is empty: read off the
 // literals where they are independent (emptiness_of_independent_literals).
-// Otherwise the term is
+// A union of more intersections than program-set-max-disjuncts, which would go into
+// one game, is taken apart side by side until each is within it. Otherwise the term is
 // compiled, its literals floating (floating_literals_scope), and the
 // compiled specification decided (api::program_set_realizable). Memoized
 // by the term; the memo is one of
@@ -1180,6 +1188,18 @@ result<bool> term_is_zero(tref key) {
 		emptiness_of_independent_literals<BAs...>(key))
 			return r.with_value(verdicts.keep(key, *empty));
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
+	if (const size_t most = program_set_max_disjuncts_param; most > 0
+		&& program_set_intersections<node>(expr, most).empty())
+	{
+		std::vector<tau_ba<BAs...>> sides;
+		TAU_TRY(auto set, tau_ba_detail::value_of_term<BAs...>(key));
+		TAU_TRY_VOID(tau_ba_detail::union_sides(set, sides, true));
+		if (!sides.empty()) {
+			TAU_TRY(const bool none, tau_ba_detail::decide_all(result<bool>{},
+				sides, [](const auto& side) { return side.is_zero(); }));
+			return r.with_value(verdicts.keep(key, none));
+		}
+	}
 	const tau_ba_detail::literal_stream_types_scope<node> own_types(expr);
 	tau_ba_detail::floating_literals_scope floating;
 	// A run that takes a part of its last value at every step asks about a
@@ -1514,11 +1534,13 @@ struct after_any_run {
 	// What the streams say that it adds. A program could choose the run by the first input it
 	// sees. That gives nothing where all its traces have to meet the update. But two
 	// complements in one intersection are broken on two inputs, and each could take a run of
-	// its own: with @p one_run what was played before is one for every input.
-	tref rules(bool one_run) const {
+	// its own: with @p one_run what was played before is one for every input. With @p said
+	// it is a run after which just these samples of past operators are 1.
+	tref rules(bool one_run, const subtree_set<node>* said = nullptr) const {
 		use_hooks_guard<node> hooks_off(false);
 		trefs always, once = ends, alike;
-		if (one_run) for (tref x : said_before) alike.push_back(on_every_input(x));
+		if (one_run) for (tref x : said_before) alike.push_back(!said ? on_every_input(x)
+			: said->contains(x) ? is_one(x) : tau::build_wff_neg(is_one(x)));
 		for (const auto& [_, s] : streams) {
 			const tref x = is_replaced(s) ? named(s.read, "input_") : s.read;
 			if (is_replaced(s))
@@ -1555,6 +1577,24 @@ struct after_any_run {
 		if (!once.empty()) all = tau::build_wff_and(all,
 			tau::build_wff_sometimes(tau::build_wff_and(once)));
 		return all;
+	}
+
+	// Adds to @p said the samples of past operators that the update @p fm, or with @p way -1
+	// its complement, is easier to meet with at 1.
+	void add_wished(tref fm, int way, subtree_set<node>& said) const {
+		use_hooks_guard<node> hooks_off(false);
+		subtree_map<node, tref> sample;
+		for (tref x : said_before) sample.emplace(is_one(x), x);
+		std::set<std::pair<tref, int>> seen;
+		auto walk = [&](auto& self, tref n, int grows) -> void {
+			if (!seen.emplace(n, grows).second) return;
+			const auto& t = tau::get(n);
+			if (auto it = sample.find(n); it != sample.end()) {
+				if (grows > 0) said.insert(it->second);
+			} else for (size_t i = 0; i < t.children_size(); ++i)
+				self(self, t.child(i), grows * operand_way(t.value.nt, i));
+		};
+		walk(walk, fm, way);
 	}
 
 private:
@@ -1772,12 +1812,33 @@ private:
 	}
 };
 
+// Whether @p test holds for one of the intersections whose union @p x is. Each is made
+// when it is asked: a symmetric difference of n sets is a union of 2^(n-1) of them.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test) {
+	result<bool> r;
+	std::vector<tau_ba<BAs...>> sides;
+	if (is_expression(x)) {
+		TAU_TRY_VOID(union_sides(x, sides, true));
+	}
+	if (sides.empty()) return test(x);
+	for (const auto& side : sides) {
+		check_limits();
+		TAU_TRY(const bool holds, any_intersection(side, test));
+		if (holds) return r.with_value(true);
+	}
+	return r.with_value(false);
+}
+
 // Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) as an update too,
 // whatever the run played before (after_any_run). False too when this fails.
 template <typename... BAs>
 static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using element = tau_ba<BAs...>;
-	after_any_run<typename element::node> updates;
+	using node = typename element::node;
+	using tau = tree<node>;
+	after_any_run<node> updates;
 	std::optional<element> set;
 	if (is_expression(x)) {
 		auto spelled = with_calls_expanded(x);
@@ -1796,8 +1857,27 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		updates.add(main);
 		set.emplace(updates(main));
 	}
-	return (element(updates.rules(decision_awaits_inputs(*set, one)))
-		& (one ? ~*set : *set)) == false;
+	auto has_program = [&](const element& y) -> result<bool> {
+		result<bool> r;
+		auto none = [&y](tref rules) { return (element(rules) & y).is_zero(); };
+		// A run for each input: then each complement is asked on its own.
+		TAU_TRY(const bool never, none(updates.rules(false)));
+		if (never || !decision_awaits_inputs(y, false)) return r.with_value(!never);
+		// It has a program too where it has one after the run that suits each operand
+		// best. That run is fixed, so each complement is asked on its own again.
+		subtree_set<node> said;
+		for (tref o : get_cnf_bf_clauses<node>(element_term_tree(y)))
+			any_literal<BAs...>(o, [&](const element& e) {
+				updates.add_wished(element_main(e),
+					tau::get(o).child_is(tau::bf_neg) ? -1 : 1, said);
+				return false;
+			}, /*check_type=*/false);
+		TAU_TRY(const bool not_after_it, none(updates.rules(true, &said)));
+		if (!not_after_it) return r.with_value(true);
+		TAU_TRY(const bool after_none, none(updates.rules(true)));
+		return r.with_value(!after_none);
+	};
+	return !any_intersection(one ? ~*set : *set, has_program).value_or(true);
 }
 
 // Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
@@ -1852,11 +1932,12 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 // | (a & c')`: each has one statement to break, where the whole can ask for
 // a game over all of them. They come shortest first, as one that is not empty
 // ends the question. Any other intersection is not taken apart: a program can
-// leave two sets on different inputs, which no single trace shows.
+// leave two sets on different inputs, which no single trace shows. With
+// @p of_operands one with a union among its operands is, `a & (b ^ c)`, too.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<void> union_sides(const tau_ba<BAs...>& x,
-	std::vector<tau_ba<BAs...>>& sides)
+	std::vector<tau_ba<BAs...>>& sides, bool of_operands)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
@@ -1866,6 +1947,19 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 	if (tau::get(t).child_is(tau::bf_and)) {
 		// the first complement of an intersection beside the other operands
 		trefs operands = get_cnf_bf_clauses<node>(t);
+		// adds @p side, one of the operand i, with the other operands
+		auto add_beside = [&](tau_ba<BAs...> side, size_t i) -> result<void> {
+			result<void> r;
+			std::optional<tau_ba<BAs...>> all(std::move(side));
+			for (size_t k = 0; k < operands.size(); ++k) {
+				if (k == i) continue;
+				TAU_TRY(auto o, value_of_term<BAs...>(
+					operands[k]));
+				all.emplace(o & *all);
+			}
+			sides.push_back(std::move(*all));
+			return r;
+		};
 		for (size_t i = 0; i < operands.size(); ++i) {
 			if (!tau::get(operands[i]).child_is(tau::bf_neg)) continue;
 			std::vector<tau_ba<BAs...>> parts;
@@ -1880,17 +1974,18 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 					.size(), k);
 			std::ranges::sort(order);
 			for (const auto& next : order) {
-				std::optional<tau_ba<BAs...>> side(
-					~parts[next.second]);
-				for (size_t k = 0; k < operands.size(); ++k) {
-					if (k == i) continue;
-					TAU_TRY(auto o, value_of_term<BAs...>(
-						operands[k]));
-					side.emplace(o & *side);
-				}
-				sides.push_back(std::move(*side));
+				TAU_TRY_VOID(add_beside(~parts[next.second], i));
 			}
 			return r;
+		}
+		for (size_t i = 0; of_operands && i < operands.size(); ++i) {
+			std::vector<tau_ba<BAs...>> of_one;
+			TAU_TRY(auto operand, value_of_term<BAs...>(operands[i]));
+			TAU_TRY_VOID(union_sides(operand, of_one));
+			for (const auto& side : of_one) {
+				TAU_TRY_VOID(add_beside(side, i));
+			}
+			if (!of_one.empty()) return r;
 		}
 		return r;
 	}
