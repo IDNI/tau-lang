@@ -29,8 +29,8 @@
  *   only where its siblings fail, the right side of `->` only where the
  *   left holds, the left side only where the right fails (`<-` mirrored),
  *   the branches of `c ? a : b` only where `c` holds, resp. fails. What a
- *   sibling's truth (or falsity) says about t is computed with a polarity
- *   bit through `!`, `&&`, `||`, `->`, `<-`, `<->`, `^^`, `?:`, `all`,
+ *   sibling's truth and falsity say about t is computed in one descent
+ *   through `!`, `&&`, `||`, `->`, `<-`, `<->`, `^^`, `?:`, `all`,
  *   `ex`, `T` and `F` (truth_steps). `!` itself does not
  *   change where its operand matters, so it passes L on.
  * - the future operators (`G`, `F`, `U`, `R`, `W`) and the
@@ -125,11 +125,9 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec);
  * value. Name the first call. This covers local and stored definitions
  * and recurrences. Keep unused definitions as written.
  *
- * Refused besides: a definition that a call reaches and that reads back or
- * holds a past operator, a `{ }` constant that reads back (the specification it holds reads a
- * stream before the current step, `x[t-k]` with k > 0, in its main formula,
- * in a definition that formula calls or in a constant inside them, even
- * when a guard covers the read under the former rule), a
+ * Also refuse a `{ }` constant whose main formula, or a constant inside
+ * it, reads a stream before the current step (`x[t-k]` with k > 0), even
+ * when a guard covers the read under the former rule. Refuse a
  * statement under `<->`, `^^`, `?:`, a quantifier or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a

@@ -50,7 +50,7 @@ HASH	1	src/bounded_cache.h	iterator begin() { return map_.begin(); }	the map has
 HASH	1	src/bounded_cache.h	const_iterator begin() const { return map_.begin(); }	the map has the order the key gives it
 CLOCK	1	src/bounded_call.h	-	a limit the user sets; the share of it a route may take (docs/design/same_answer.md)
 RANDOM	1	src/bounded_call.h	-	the child asks whether its parent still lives
-ADDR	1	src/early_time.tmpl.h	for (tref c : tau_read) other.erase(c);	deletes from a set
+ADDR	1	src/early_time.tmpl.h	for (tref c : tau_read) input.other.erase(c);	deletes from a set
 CLOCK	1	src/global_limits.h	-	the limits the user sets
 HASH	1	src/heuristics/syntactic_path_simplification.tmpl.h	for (const auto& [t, r] : ranges) if (on(list, t)) add_range(t, r);	what is collected is sorted after the walk
 ADDR	1	src/interpreter.h	for (D* d : objects()) f(*d);	each interpreter is treated alone
