@@ -50,7 +50,6 @@ The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn
 | `TAU_BUILD_TESTS` | OFF | Build all test targets (unit, integration, API, REPL) |
 | `TAU_BUILD_EXECUTABLE` | ON (if nothing else selected) | Build the `tau` REPL/interpreter |
 | `TAU_BUILD_STATIC_LIBRARY` | OFF | Build `libTAU.a` in the default build and install the tau SDK (`libTAU.a`, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>` |
-| `TAU_BUILD_SHARED_LIBRARY` | OFF | Build `libTAU.so` |
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
 | `TAU_USE_CCACHE` | ON | Use ccache for faster rebuilds |

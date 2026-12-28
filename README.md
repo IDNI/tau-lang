@@ -544,7 +544,9 @@ bits of its streams. The spec's atoms must then compare bits (`=`, `!=`, `<`, `<
 `'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
 `&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
 written. Tau also refuses a circuit that omits a required output or names it twice.
-A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
+A fixed position `x[k]` is read when the run reaches step k, as by `realizable`. Where the
+circuit is made from the strategy of `ltlsynt`, an input at a fixed position after step 0
+is refused.
 With `--ltl-self-check-steps N`, Tau also plays the final circuit from either
 route for N steps on generated inputs. If the trace violates the specification,
 Tau reports the step and writes no circuit. This check is off by default.
@@ -3014,12 +3016,13 @@ What `-x` is depends on the type of `x`:
 | `bv[n]`, `int[n]`         | `0 - x`                               | `-128:int[8]`, as 128 is no such number: write `{-128}` |
 | `float[e,p]`, `f16`, ...  | `x` with the other sign, `-0.0` for `0.0` too |                             |
 | `tau`                     | the complement, `x'`                  |                                     |
-| `sbf`, `qlt` and the others | none                                | `-x`, as `x - y` is: the complement is `x'` |
+| `sbf`, `qlt` and the others | none                                | `-x`, as `x - y` is. The complement is `x'`; `qlt` and `str` have none |
 
 A bare `1` is the top of its type and no number (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)), behind a `-` too: `-1` is refused at
 `int[n]`, where it is written `{-1}`, is the number 1 at `bv[n]`, with a warning, and is `0`
-at `tau`. Any other number needs no braces, as in `-5` and `-0.5`. A quantified term, a call
+at `tau`. On `qlt` a bare `1` is the number one, and a negative number stands in braces.
+Elsewhere any other number needs none, as in `-5` and `-0.5`. A quantified term, a call
 with a `fallback` and a variable with the name of a temporal operator stand in parentheses
 behind a `-`, as in `-(fex x f(x))` and `-(G)`. Two `-` before a term do not touch: write
 `- -x` or `-(-x)`, and `y - -x`. `<-` is always the arrow of two formulas, so `x < -y`
@@ -4127,8 +4130,8 @@ atom, else the width of its operand: `(bv) x:bv[4] = y:bv[8]` is
 `(bv[8]) x:bv[4] = y`, and `(bv) x:bv[4] = 0` is `x = 0`.
 
 The cast operand must be a parenthesized term, a constant, a variable, a
-function call, a `min` or `max` call, `0`, `1`, a negation, a functional
-quantifier or another cast; wrap anything else in parentheses. An operand is
+function call, a `min` or `max` call, `0`, `1`, a negation, a term with a `-` before
+it, a functional quantifier or another cast; wrap anything else in parentheses. An operand is
 typed on its own, and each variable in it needs its type written,
 `(bv[8]) (x:bv[4] & z:bv[4])`: a bare `0` with nothing else to type it takes the width of
 the cast (`(bv[8]) 0` is `0:bv[8]`), while a bare `1`, the top of its width,
@@ -4151,7 +4154,8 @@ the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
 
 **Constants.** A decimal is the number, with a minus sign when it is negative,
 and must be in the range of the type, `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
-needs no braces, as in `x:int[4] < 7`. Write negative constants in braces. Binary
+needs no braces, as in `x:int[4] < 7`, and a negative one from `-2` down needs none either,
+but for the least number of the type, `{-8}:int[4]`. Binary
 and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
 number 0. A bare `1` would be the top of the algebra, all ones, which is the
 number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
@@ -5422,19 +5426,19 @@ meaning that they do not add to the general expressiveness.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
-  (such as `g[0](x)` of a recurrence with no base rule). A call of a
+  (such as `g[0](x)` of a recurrence with no base rule). First a call of a
   function is read as a Boolean function of its arguments,
   `g(x) = g(0)x' | g(1)x`, with any values at the corners `g(0)` and `g(1)`.
-  This is exact, and decides, when every such call is of a function (not of a
+  That is done when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with at most 6
   arguments, each of the call's own type and holding no call, and without a
   `fallback`, when the values contain no quantifier, and when no rule
-  fixes the relation at some arguments. Over a type with arithmetic (`bv`),
-  whose functions need not be Boolean, it decides only that two values
-  differ. So with
+  fixes the relation at some arguments. Two values that differ so are
+  different. Where they agree nothing is decided, since a definition can
+  apply an operator or arithmetic to an argument. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
-  `g[0](0:sbf) g[0](1)'`. Outside that fragment the comparison tries the
+  `g[0](0:sbf) g[0](1)'`. Then the comparison tries the
   calls as values of their own, as constant functions, as projections
   onto one argument and as loops, whose value the `fallback` of each call
   says; when none of these settles it, the command stops with
@@ -8350,7 +8354,7 @@ stream's type or its family.
 stream variable. The output variable can write values to the console or into a
 file.
 
-In both cases `<name>` is any stream name and `<type>` is a type of the pack (`tau`, `sbf`, `bv[n]`, `int[n]`, `float[e,p]`, `qint`, `qlt`, `hsb`, `nlang`) or an abstract data type
+In both cases `<name>` is any stream name and `<type>` is a type of the pack (`tau`, `sbf`, `bv[n]`, `int[n]`, `float[e,p]`, `qint`, `qlt`, `hsb`, `str`, `nlang`) or an abstract data type
 (see [Streams](#streams) and [Type system](#type-system)). If the type is omitted
 the stream is left untyped and its type is inferred on use. For example:
 
