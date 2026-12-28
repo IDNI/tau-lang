@@ -386,7 +386,7 @@ def build(R):
       'Outside Horn - test whether {1} is an atom in bv[2]', doc=True,
       verb='valid')
     V('capacity_two_atoms_bv2',
-      "Outside Horn - test whether {3} is an atom in bv[2]",
+      "all x:bv[2] (((x & {3}:bv[2]) = 0) || ((x' & {3}:bv[2]) = 0))",
       'outside Horn: {3} has two atoms below it, x = {1} splits it', doc=False, verb='valid')
     V('capacity_atomless',
       "all x:sbf (((x & {p}:sbf) = 0) || ((x' & {p}:sbf) = 0))",
