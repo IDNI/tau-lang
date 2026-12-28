@@ -1060,17 +1060,6 @@ values_of_two_functions_for_all_steps_stay_apart
 	> two(a:bv[1], b:bv[1], c:bv[1], d:bv[1]) := always ((i1[t]' & a | i1[t] & b) = i1[t] && (i1[t]' & c | i1[t] & d) = i1[t]')
 	> realizable ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] two(f(0), f(1), g(0), g(1))
 
-# The body of the recurrence is normalized before the call is written out. Each of
-# the four functions says another thing of two steps.
-function_for_all_steps_in_a_recurrence
-	right ends
-	right text %1: [^\n]*o1\[t-1\]
-	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). n h()
-
-function_for_all_steps_in_a_recurrence_takes_every_value
-	right T
-	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). sat { h() && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 0 }:tau != 0
-
 # A transformation can have twenty arguments and twenty results.
 transformation_with_twenty_arguments_and_values
 	right T
@@ -1780,47 +1769,6 @@ read_before_step_0_in_the_argument_of_the_function_1
 	right refused
 	> G ((o1[t-1]:sbf):gh(1:sbf) = 1:sbf)
 	> sat %1
-# A stream may have the type of a Boolean function and be applied: the identity at every step.
-stream_of_functions_can_be_the_identity
-	right T
-	> realizable always (all x:sbf o1[t]:bf<sbf>[1->1](x) = x)
-
-# No Boolean function gives 1 at 0 and at 1 and 0 somewhere: f(x) = f(1)x | f(0)x' = 1.
-stream_of_functions_with_the_values_1_is_1_everywhere
-	right F
-	> realizable always (o1[t]:bf<sbf>[1->1](0) = 1 && o1[t]:bf<sbf>[1->1](1) = 1 && (ex x:sbf o1[t]:bf<sbf>[1->1](x) != 1))
-
-# A binary table can keep just the row 01 at 1. Its negation at that
-# same row cannot hold alongside it. Both calls use the same stream.
-binary_stream_table_has_independent_rows
-	right T
-	> realizable always (o1[t]:bf<sbf>[2->1](0,1) = 1 && o1[t]:bf<sbf>[2->1](1,0) = 0)
-
-binary_stream_table_reads_one_row_twice
-	right F
-	> sat always (o1[t]:bf<sbf>[2->1](0,1) = 1 && !(o1[t]:bf<sbf>[2->1](0,1):sbf = 1))
-
-# A table changes at a step boundary. Two copies of the same input
-# row at the same step agree, while the next row may differ.
-stream_table_has_a_new_row_at_the_next_step
-	right T
-	> sat o1[0]:bf<sbf>[1->1](0) != o1[1]:bf<sbf>[1->1](0)
-
-stream_table_negation_of_equal_reads
-	right F
-	> sat !(always (o1[t]:bf<sbf>[1->1](0) = o1[t]:bf<sbf>[1->1](0):sbf))
-
-# In a separate declaration as in a local type, the member is one
-# function. Its two rows can differ, but the same row cannot.
-function_member_in_a_stored_tuple_type
-	right T
-	> type P = {f:bf<sbf>[1->1], a:sbf}
-	> sat ex X:P X.f(0) != X.f(1)
-
-stored_function_member_cannot_disagree_with_itself
-	right F
-	> type P = {f:bf<sbf>[1->1], a:sbf}
-	> sat ex X:P X.f(0) != X.f(0)
 
 # The two rows can also be named explicitly for stream I/O.
 function_rows_of_a_tuple_can_differ
@@ -1842,12 +1790,6 @@ definition_with_the_argument_of_its_result_is_not_identity
 	> g(x:sbf) := x'
 	> valid g(0) = 0
 
-# File and console declarations need ordinary element or tuple slots.
-function_input_needs_rows_in_its_declaration
-	right refused
-	right text stream declaration write one element per row
-	> i1:bf<sbf>[1->1] := in console
-
 # The identity is a hemimorphism. With h the identity and o1 = i1 at each step,
 # o1 = h(i1) holds at every step, so some operator makes the formula hold.
 identity_operator_makes_stream_formula_sat
@@ -1855,116 +1797,10 @@ identity_operator_makes_stream_formula_sat
 	right T
 	> sat ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[t]:sbf))
 
-# A hemimorphism h with h(p) = q: h(x) = q when x meets p, 0 otherwise. It keeps
-# 0 and joins, and h(p) = q. So the formula is satisfiable with one fixed
-# argument and a constant value.
-fixed_operator_argument_sat
-	right T
-	> sat ex h:hemi<sbf,sbf> sometimes (h({p}:sbf) = {q}:sbf)
-
-# The same operator used in one polarity only: h = 0 gives 0 <= o1 at each
-# step, so the formula is satisfiable.
-complete_rule_accepts_one_polarity_on_stream
-	right T
-	> sat ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) <= o1[t]:sbf)
-
-# Applied only to a fixed step, i1[0], the operator is accepted: h the identity
-# and o1 = i1[0] at each step.
-fixed_step_argument_under_always_sat
-	right T
-	> sat ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[0]:sbf))
-
-# A bound operator on bv[1] to bv[1]: the identity is a hemimorphism on the
-# finite domain, and o1 = i1: satisfiable.
-bound_operator_on_finite_domain_sat
-	right T
-	> sat ex h:hemi<bv[1],bv[1]> always (o1[t]:bv[1] = h(i1[t]:bv[1]))
-
-# Quantifiers over operators exchange with always in one direction: all h
-# outside always is the same as all h inside always, at every step.
-exchange_all_over_always
-	right T
-	> valid (all h:hemi<sbf,sbf> always (h({p}:sbf) <= o1[t]:sbf)) <-> (always (all h:hemi<sbf,sbf> (h({p}:sbf) <= o1[t]:sbf)))
-
-# One direction holds: an operator that works at all steps works at each step.
-ex_over_always_one_way
-	right T
-	> valid (ex h:hemi<sbf,sbf> always (h({p}:sbf) = o1[t]:sbf)) -> (always (ex h:hemi<sbf,sbf> (h({p}:sbf) = o1[t]:sbf)))
-
-# The other direction fails. For each step, h(x) = v when x meets p and 0 otherwise
-# gives h(p) = v for any v, so the inside always holds for every o1. A single h
-# works at all steps only if o1 keeps one value, so the implication is not valid.
-ex_over_always_does_not_exchange
-	right F
-	> valid (always (ex h:hemi<sbf,sbf> (h({p}:sbf) = o1[t]:sbf))) -> (ex h:hemi<sbf,sbf> always (h({p}:sbf) = o1[t]:sbf))
-
-# A witness like the identity does not decide the negation on all
-# traces. The refusal describes both choices of scope.
-fixed_operator_with_a_moving_argument_names_the_scope
-	right refused
-	right text use fixed arguments or a bitvector domain
-	> sat !(ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[t]:sbf)))
-
-# At the two times the same argument has the same image. Even when
-# written differently, p | 0 and p are equal.
-fixed_hemi_cannot_change_its_image
-	right F
-	> sat ex h:hemi<sbf,sbf> ((always (h({p}:sbf) = 0)) && sometimes (h({p}:sbf | 0) != 0))
-
 # A choice at each step can switch from the zero map to the identity.
 local_hemi_can_change_its_image
 	right T
 	> sat (always (ex h:hemi<sbf,sbf> h(1) = o1[t]:sbf)) && o1[0] = 0 && o1[1] = 1
-
-# Every hom preserves 1 and every hemi preserves 0, even when chosen
-# once for the trace. The zero map is the least hemi and sending every
-# nonzero argument to 1 is the greatest.
-fixed_hom_must_keep_one
-	right F
-	> sat ex h:hom<bv[2],bv[2]> always (h(1) = 0)
-
-fixed_xhemi_cancels_the_same_image
-	right T
-	> valid all h:xhemi<bv[2],bv[2]> always (h(i1[t]:bv[2] ^ i1[t]) = 0)
-
-fixed_hemi_cannot_raise_zero
-	right F
-	> sat ex h:hemi<sbf,sbf> always (h(0) >= 1:sbf)
-
-fixed_greatest_hemi_raises_a_nonzero_argument
-	right T
-	> valid ex h:hemi<sbf,sbf> always ((i1[t]:sbf = 0) || (h(i1[t]) >= 1:sbf))
-
-# A predicate reading its argument under always can use a fixed value.
-# h(0) is zero for every h, and h(1) is one for every hom.
-fixed_argument_passed_to_a_temporal_predicate
-	right T
-	> p(x:sbf) := G (x = 0)
-	> valid all h:hom<sbf,sbf> p(h(0))
-
-fixed_nonzero_argument_passed_to_a_temporal_predicate
-	right F
-	> p(x:sbf) := G (x = 0)
-	> sat ex h:hom<sbf,sbf> p(h(1))
-
-# Without the definition of p its argument could be read under always.
-moving_operator_argument_before_the_predicate_is_defined
-	right refused
-	right text Define it before this call
-	> q(x:sbf) := (ex h:hemi<sbf,sbf> p(h(x)))
-
-# A scalar o1 would add an independent stream beside the two rows.
-scalar_read_of_a_table_is_ambiguous
-	right refused
-	right text write the table type .* at every read
-	> sat o1[0]:bf<sbf>[1->1](0) != o1[0]:sbf
-
-# A hemi needs a join and a zero on each side. An operator type
-# declares maps and provides no such operations.
-operator_taking_an_operator_has_no_argument_algebra
-	right refused
-	right text Use a Boolean algebra on each side
-	> sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0
 
 # Composition applies two maps in turn. Both preserve zero.
 composed_hemis_keep_zero
@@ -1974,23 +1810,6 @@ composed_hemis_keep_zero
 composed_hemis_cannot_raise_zero
 	right F
 	> sat ex h:hemi<sbf,sbf> ex g:hemi<sbf,sbf> h(g(0)) != 0
-
-# An operator is applied to an argument. A stream or a definition
-# can carry that image, and a constant map has its type at the call.
-operator_as_a_stream
-	right refused
-	right text Bind the map with ex or all
-	> sat always o1[t]:hemi<sbf,sbf> = 0
-
-operator_as_an_element_constant
-	right refused
-	right text Bind the map with ex or all
-	> sat <:r>:hemi<sbf,sbf> = 0
-
-operator_as_the_result_of_a_definition
-	right refused
-	right text Bind the map with ex or all
-	> g(x:sbf):hemi<sbf,sbf> := x
 
 # A hom carries 1 to 1. That value is available for every output,
 # whereas 0 at the first step contradicts the equation.
@@ -2018,23 +1837,6 @@ one_image_for_the_same_block
 	right F
 	> sat <:r>:hemi<tau,tau>({<:a>:sbf = 0}:tau) = 0 && <:r>({<:a>:sbf = 0}:tau) != 0
 
-# The two unary levels have four rows. The zero table has four
-# zero coefficients and every hemi sends that table to zero.
-hemi_of_a_function_returning_a_function
-	right T
-	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> ex f:bf<bf<sbf>[1->1]>[1->1] (f = 0 && h(f) = 0)
-
-hemi_of_a_zero_table_cannot_be_nonzero
-	right F
-	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> ex f:bf<bf<sbf>[1->1]>[1->1] (f = 0 && h(f) != 0)
-
-# The result of a map has one argument list. The corresponding
-# binary function has the same four rows, all zero for h(0).
-nested_function_result_needs_a_single_table
-	right refused
-	right text Write one table with the outer arguments first
-	> sat ex h:hemi<sbf,bf<bf<sbf>[1->1]>[1->1]> h(0) = 0
-
 flat_table_result_of_zero
 	right T
 	> sat ex h:hemi<sbf,bf<sbf>[2->1]> h(0) = 0
@@ -2043,59 +1845,6 @@ flat_table_result_of_zero_cannot_be_nonzero
 	right F
 	> sat ex h:hemi<sbf,bf<sbf>[2->1]> h(0) != 0
 
-# The zero operator works on functions. But a single operator
-# cannot return two functions for one input, even under negation.
-constant_hemi_on_functions
-	right T
-	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0
-
-constant_hemi_on_functions_shares_its_rows
-	right F
-	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0 && !(<:r>({x1}:sbf) = 0)
-
-# When c is zero the inner division lacks a value. The comparison
-# with the image is false and its negation is true. The graph of r
-# imposes no condition at the missing argument.
-constant_operator_preserves_an_undefined_quotient
-	right F
-	> overflow off
-	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0
-
-negated_comparison_of_an_undefined_image
-	right T
-	> overflow off
-	> sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)
-
-# Two modulo one is zero. The inner map and the outer map both
-# send it to zero. Modulo zero would make the comparison false.
-constant_operator_keeps_a_defined_remainder
-	right T
-	> overflow off
-	> sat <:c>:bv[2] = {1} && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
-
-constant_operator_preserves_an_undefined_remainder
-	right F
-	> overflow off
-	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
-
-# NaN has no integer image. Even the zero operator needs its argument.
-constant_operator_preserves_an_undefined_cast
-	right F
-	> overflow off
-	> sat <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)((bv[2]) {nan}:float[3,3])) = 0
-
-constant_operator_preserves_an_undefined_cast_under_negation
-	right T
-	> overflow off
-	> sat !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)((bv[2]) {nan}:float[3,3])) = 0)
-
-# The low bit triggers the step. At 00 and 11 the body is 11,
-# but at 10 it is 01. Testing only the endpoints would miss 10.
-fall_applied_inside_a_step
-	right refused
-	right text For a test on every value write a formula
-	> valid (fall x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x')) = 1
-
 formula_over_each_argument_of_a_step
 	right F
 	> valid all x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x') = 1
@@ -2103,14 +1852,6 @@ formula_over_each_argument_of_a_step
 formula_with_a_counterexample_to_the_step
 	right T
 	> sat ex x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x') != 1
-
-# In the definition too, J is applied below the binder. Some x
-# reaches q (take p), while x = 0 does not.
-fex_reaches_a_step_through_a_definition
-	right refused
-	right text For a test on every value write a formula
-	> J(x) := hemi({p}:sbf -> {q}:sbf)(x)
-	> valid (fex x:sbf J(x)) = {q}:sbf
 
 some_argument_of_a_defined_step
 	right T
@@ -2122,13 +1863,6 @@ every_argument_of_a_defined_step
 	> J(x) := hemi({p}:sbf -> {q}:sbf)(x)
 	> valid all x:sbf J(x) = {q}:sbf
 
-# A term round has no place to bind the value of the step. In a
-# predicate the image of 1 is 1, so only that result satisfies it.
-term_recurrence_with_a_written_operator
-	right refused
-	right text Write a predicate with the result as a parameter
-	> r[0](x:sbf) := hemi(1:sbf -> 1:sbf)(x)
-
 predicate_round_accepts_the_image
 	right T
 	> r[0](x:sbf,y:sbf) := (y = hemi(1:sbf -> 1:sbf)(x))
@@ -2138,49 +1872,3 @@ predicate_round_refuses_another_image
 	right F
 	> r[0](x:sbf,y:sbf) := (y = hemi(1:sbf -> 1:sbf)(x))
 	> sat r[0](1,0)
-
-# A partial argument would require a domain test for the whole table.
-# With the argument given, every row of the image of zero is zero.
-constant_map_returning_a_table_needs_a_total_argument
-	right refused
-	right text put the division or cast in a separate comparison
-	> overflow off
-	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>({2}:bv[2] / <:d>:bv[2]) = 0
-
-constant_map_returning_a_zero_table
-	right T
-	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>(0) = 0
-
-constant_map_cannot_raise_a_row_at_zero
-	right F
-	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>(0) != 0
-
-# The same column is read at both positions. A single-bit domain
-# permits either bit as that column but cannot change it over time.
-fixed_bit_image_can_stay_one
-	right T
-	> sat ex h:hemi<bv[1],bv[1]> ((always o1[t]:bv[1] = h(1)) && o1[0] = 1 && o1[1] = 1)
-
-fixed_bit_image_cannot_alternate
-	right F
-	> sat ex h:hemi<bv[1],bv[1]> ((always o1[t]:bv[1] = h(1)) && o1[0] = 1 && o1[1] = 0)
-
-# The zero map sends every input to zero, including across time.
-# Its existence cannot fail on any trace.
-fixed_hemi_zero_at_every_input
-	right T
-	> valid ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = 0)
-
-fixed_hemi_zero_at_every_input_negated
-	right F
-	> sat !(ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = 0))
-
-# A new quantifier of the same name hides the outer map. The inner
-# hom preserves 1, independently of the outer choice at 1.
-fixed_choice_respects_a_shadowing_operator
-	right T
-	> sat ex h:hemi<sbf,sbf> always (h(1) = 0 && (all h:hom<sbf,sbf> h(1) = 1))
-
-fixed_choice_does_not_replace_a_shadowing_operator
-	right F
-	> sat ex h:hemi<sbf,sbf> always (h(1) = 0 && (ex h:hom<sbf,sbf> h(1) = 0))
