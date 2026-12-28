@@ -190,10 +190,14 @@ value of the bound variable.
 width of `x`, and `0 / y` has none either. That is right for the number 0, and at `y = 0` the
 quotient can be any other. So the widths are settled by the table first, and a second
 pass, operands first, gives each term the type that holds its numbers
-(`hold_numbers`): `0 / y` that of `y` where its place gives it none, and what is computed
-from it what the table says for that. The sides of a comparison meet at the type that holds both. To give `0 / y`
-the width of `y` in the table itself was not taken: `x:bv[8] + (0 / y) = z:bv[8]` would
-be refused for its widths also where `y` is not 0.
+(`hold_numbers`). Where its place gives the quotient no width, a divisor known to
+be nonzero leaves it at zero bits. The same check as for a division mark
+(`nonzero_word`) recognizes a written nonzero number or a set bit in a union.
+Thus even the widest word can take `0 / {1}:bv[1]` as a summand. A divisor that
+can vanish gives the quotient its own width, so adding it can require a carry.
+The sides of a comparison meet at the type that holds both. Giving the quotient
+that extra width in the table itself would reject `x:bv[8] + (0 / y) = z:bv[8]`
+even where a condition covers the case of zero.
 
 **Division at zero.** In an exact formula the typer keeps the operands
 of `/` and `%` across folding and signed lowering, each with a mark. The mark

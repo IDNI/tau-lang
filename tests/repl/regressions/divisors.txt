@@ -875,3 +875,22 @@ minterm_form_leaves_the_zero_case_for_the_question
 	right text the divisor can be 0
 	> overflow off. mnf <:x>:bv[4] / <:y>:bv[4] = {3}:bv[4]
 	> sat %1 && <:y>:bv[4] = 0
+# Dividing a bare zero by one adds no carry bit to the widest word.
+zero_quotient_by_one_needs_no_carry
+	right T
+	> overflow off. sat {1}:bv[65535] + (0 / {1}:bv[1]) = {1}:bv[65535]
+
+# The divisor is nonzero and the product with the zero quotient stays zero.
+zero_quotient_by_a_written_word_takes_no_factor_bits
+	right T
+	> overflow off. sat (0 / {#b101}:bv[3]) * {1}:bv[65535] = {0}:bv[65535]
+
+# The signed divisor -2 is nonzero and the signed sum stays one.
+zero_quotient_by_a_negative_number_needs_no_carry
+	right T
+	> overflow off. sat {1}:int[65535] + (0 / {-2}:int[3]) = {1}:int[65535]
+
+# The low bit of the divisor is set for every y so the quotient contributes no carry.
+zero_quotient_by_a_word_with_a_set_bit_needs_no_carry
+	right T
+	> overflow off. sat all y:bv[3] ({1}:bv[65535] + (0 / (y | {1}:bv[3])) = {1}:bv[65535])

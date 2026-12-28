@@ -642,6 +642,8 @@ struct term_typer {
 		std::vector<int> ch;  // the items of the operands
 		size_t amount = 0;    // a literal shift amount
 		bool literal_count = false;
+		/// A word with no calls or conditions to keep if its value is unused.
+		bool plain_word = false;
 		/// The type that holds each number the term can be, or 0 where that is the
 		/// zero of any type, and the wider one at which to divide (hold_numbers).
 		size_t held = 0, work = 0;
@@ -1830,8 +1832,12 @@ struct term_typer {
 			poll_limits();
 			it.held = width_zero(it.seg) ? 0 : segs[find(it.seg)].type;
 			if (wrapping) continue;
+			it.plain_word = it.kind == i_const || it.kind == i_top
+				|| it.kind == i_bottom || it.kind == i_var;
 			if (it.kind == i_arith) hold_result(it);
 			else if (it.kind == i_bool) {
+				it.plain_word = std::ranges::all_of(it.ch,
+					[this](int c) { return itm(c).plain_word; });
 				// A complement is taken in the bits of its place.
 				if (it.nt == tau::bf_or || it.nt == tau::bf_and || it.nt == tau::bf_xor)
 					for (int c : it.ch) it.held = common_type(it.held, itm(c).held);
@@ -1852,9 +1858,20 @@ struct term_typer {
 			return word_type{ off_width<node>(t).value_or(0), reads_signed(t) }; };
 		const auto plan = exact_width(arithmetic_of<tau>(it.nt), word(a), word(b), it.amount);
 		if (!width_allowed(like, it.bf, plan.work)) return;
-		// `0 / y` and `x % 0` with a bare 0 have no bits in the width table. In a place
-		// that gives them no type they are numbers of the other operand's.
-		const size_t bits = it.held || plan.result.width ? plan.result.width : plan.work;
+		size_t bits = plan.result.width;
+		if (!bits && !it.held && it.divides()) {
+			// The working width belongs to the result only when the divisor
+			// can vanish. A known zero needs no bits in the enclosing operation.
+			auto& divisor = itm(it.ch.back());
+			if (b && divisor.plain_word) {
+				const tref d = build(it.ch.back());
+				if (!d || nonzero_word<node>(d)) return;
+				// Keep the checked operand for the division at its working type.
+				divisor.bf = d;
+				divisor.kind = i_typed;
+			}
+			bits = plan.work;
+		}
 		if (bits) it.held = pack_type_of_reading<node>(like, plan.result.is_signed,
 			static_cast<unsigned short>(bits)).value_or(it.held);
 		// A quotient or remainder can need more bits to hold an operand than to return

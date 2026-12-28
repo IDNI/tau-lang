@@ -2230,6 +2230,13 @@ bool infers_bf(const std::string& src) {
 
 TEST_SUITE("ba_types_inference: type conflicts are rejected") {
 
+	TEST_CASE("a zero quotient needs no carry unless its divisor can vanish") {
+		overflow_mode_scope exact(true);
+		CHECK( infers_wff("x:bv[65535] + (0 / {1}:bv[3]) = z:bv[65535]") );
+		CHECK( infers_wff("x:bv[65535] + (0 / (y:bv[3] | {1})) = z:bv[65535]") );
+		CHECK_FALSE( infers_wff("x:bv[65535] + (0 / {0}:bv[3]) = z:bv[65535]") );
+	}
+
 	// Two different BA families on the two sides of one equation.
 	TEST_CASE("conflicting families across an equation") {
 		CHECK( !infers_wff("x:bv[8] = y:sbf") );
