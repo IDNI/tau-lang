@@ -2342,10 +2342,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	}
 	if (!game_constants.empty()) {
 		spec_with_constants = spec;
-		subtree_map<node, tref> values;
-		for (const auto& [c, v] : game_constants)
-			values.emplace(c->get(), v->get());
-		spec = rewriter::replace<node>(spec, values);
+		spec = read_chosen_constants<node>(spec, game_constants);
 		LOG_DEBUG << "The specification the run plays, with the "
 			"values of its constants: " << LOG_FM(spec);
 	}
@@ -8658,17 +8655,14 @@ result<typename interpreter<node>::update_plan>
 			brought = values_r.value();
 			r.append(std::move(values_r).report());
 			const auto visible_values = visible_constant_values<node>(brought);
-			assignment<node> values;
-			for (const auto& [c, v] : brought)
-				values.emplace(c->get(), v->get());
-			rebased = rewriter::replace<node>(rebased, values);
+			rebased = read_chosen_constants<node>(rebased, brought);
 			// the hidden choices are the program's, not the
 			// specification's: `this` reads them as constants again
-			if (visible_values.size() != values.size())
-				alt_written = rewriter::replace<node>(alt,
+			if (visible_values.size() != brought.size())
+				alt_written = read_chosen_constants<node>(alt,
 					visible_values);
 			if (!visible_values.empty()) before_choices = alt;
-			alt = rewriter::replace<node>(alt, values);
+			alt = read_chosen_constants<node>(alt, brought);
 			if (!constants_of<node>(rebased).empty())
 				return r.with_assert_check_error(code::internal_error,
 					"an uninterpreted constant the revision brings got "

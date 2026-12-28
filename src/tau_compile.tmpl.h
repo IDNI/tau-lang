@@ -666,19 +666,15 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 		auto values = r.merge_take(choose_constant_values<Node>(cond,
 			constants_of<Node>(fm)));
 		if (!values) return r;
-		subtree_map<Node, tref> put;
 		std::string chosen;
 		for (const auto& [c, v] : *values) {
-			put.emplace(c->get(), v->get());
 			// a choice of a compiled value of type tau is never shown
-			if (tref u = tau::get(c->get()).find_top(is_uconst<Node>);
-				u && is_hidden_choice_constant_name(
-					tau::get(u).get_string())) continue;
+			if (has_hidden_choice_constant<Node>(c->get())) continue;
 			chosen += (chosen.empty() ? "" : ", ")
 				+ tau::get(c->get()).to_str() + " := "
 				+ tau::get(v->get()).to_str();
 		}
-		fm = rewriter::replace<Node>(fm, put);
+		fm = read_chosen_constants<Node>(fm, *values);
 		// choose_constant_values gives every constant a value
 		if (tau::get(fm).find_top(is_uconst<Node>))
 			return r.with_error(code::internal_error, "an uninterpreted "
