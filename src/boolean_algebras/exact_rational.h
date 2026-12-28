@@ -66,7 +66,10 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 		} else break;
 	}
 	if (digits.empty()) return std::nullopt;
-	constexpr long long most = std::numeric_limits<long long>::max() / 16;
+	// on a target of 32 bits the exponent has to fit the size of a number too
+	constexpr long long most = std::min<long long>(
+		std::numeric_limits<long long>::max() / 16,
+		std::numeric_limits<std::ptrdiff_t>::max());
 	long long exp = 0;
 	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
 		++i;
