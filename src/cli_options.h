@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,32 +28,32 @@
 
 namespace idni::tau_lang {
 
-/// The `severity` words: `trace`, `debug`, `info`, `warning` and `error`.
-/// Any other word is an error. Each level reads back as its own word.
+// A successful option step can carry warnings. Print them before
+// reading the next source of settings.
+inline bool option_step_ok(auto&& step) {
+	step.print_pending();
+	return step.has_value();
+}
+
 struct severity_codec {
 	using level = boost::log::trivial::severity_level;
+	static constexpr std::pair<level, const char*> words[] = {
+		{ level::trace, "trace" }, { level::debug, "debug" },
+		{ level::info, "info" }, { level::warning, "warning" },
+		{ level::error, "error" }
+	};
 	option_value to_value(level s) const {
-		switch (s) {
-		case boost::log::trivial::trace: return std::string("trace");
-		case boost::log::trivial::debug: return std::string("debug");
-		case boost::log::trivial::info: return std::string("info");
-		case boost::log::trivial::warning: return std::string("warning");
-		case boost::log::trivial::error: return std::string("error");
-		// fatal, the one level left, which no word sets
-		default: return std::string("fatal");
-		}
+		for (auto [value, name] : words)
+			if (s == value) return std::string(name);
+		return std::string("fatal");
 	}
 	result<level> from_value(const option_value& v) const {
 		result<level> r;
 		const auto* text = std::get_if<std::string>(&v);
 		if (!text) return r.with_error(code::type_error,
 			parser_strings::messages::option_value_kind);
-		if (*text == "trace") return r.with_value(boost::log::trivial::trace);
-		if (*text == "debug") return r.with_value(boost::log::trivial::debug);
-		if (*text == "info") return r.with_value(boost::log::trivial::info);
-		if (*text == "warning")
-			return r.with_value(boost::log::trivial::warning);
-		if (*text == "error") return r.with_value(boost::log::trivial::error);
+		for (auto [value, name] : words)
+			if (*text == name) return r.with_value(value);
 		// the refusal names the words the option takes
 		return r.with_error(code::invalid_argument,
 			parser_strings::messages::option_bad_value,
@@ -252,7 +253,7 @@ inline const option_set tau_artifact_option_set = [] {
 		tau_cli_option_set.options.begin() + tau_artifact_shared_options);
 	for (auto& o : set.options)
 		if (o.name == "benchmarks")
-			o.fallback = false, o.help = "print benchmarks";
+			o.fallback = false;
 	set.options.push_back({ "print-spec", "global", false,
 		"print the Tau specification of this program", {}, false });
 	return set;

@@ -36,10 +36,8 @@ auto lift_htref_value(const T& v) {
 // invalid_argument error.
 template <NodeType node, typename F, typename... H>
 auto lift_htref(F&& f, const H&... handles) {
-	using value_t = typename std::invoke_result_t<F,
-		std::conditional_t<true, tref, H>...>::value_type;
-	using lifted_t = decltype(lift_htref_value<node>(
-		std::declval<value_t>()));
+	using value_t = typename decltype(f(handles->get()...))::value_type;
+	using lifted_t = decltype(lift_htref_value<node>(std::declval<value_t>()));
 	return with_budget<node>([&]() -> result<lifted_t> {
 		if ((!handles || ...)) {
 			result<lifted_t> r;

@@ -167,39 +167,49 @@ tref constant(const char* family, int param, const char* text);
 
 tref build_true();
 tref build_false();
-tref build_wff_neg(tref x);
-tref build_wff_and(tref l, tref r);
-tref build_wff_or(tref l, tref r);
 
-tref build_bf_eq(tref l, tref r);
-tref build_bf_neq(tref l, tref r);
-tref build_bf_lt(tref l, tref r);
-tref build_bf_nlt(tref l, tref r);
-tref build_bf_lteq(tref l, tref r);
-tref build_bf_nlteq(tref l, tref r);
-tref build_bf_gt(tref l, tref r);
-tref build_bf_ngt(tref l, tref r);
-tref build_bf_gteq(tref l, tref r);
-tref build_bf_ngteq(tref l, tref r);
+// List the builders once. A generated program sees declarations.
+// The library supplies the two forwarding bodies for its own pack.
+#ifndef TAU_PROGRAM_UNARY
+#define TAU_PROGRAM_UNARY(name) tref name(tref x);
+#define TAU_PROGRAM_BINARY(name) tref name(tref l, tref r);
+#endif
+
+TAU_PROGRAM_UNARY(build_wff_neg)
+TAU_PROGRAM_BINARY(build_wff_and)
+TAU_PROGRAM_BINARY(build_wff_or)
+TAU_PROGRAM_BINARY(build_bf_eq)
+TAU_PROGRAM_BINARY(build_bf_neq)
+TAU_PROGRAM_BINARY(build_bf_lt)
+TAU_PROGRAM_BINARY(build_bf_nlt)
+TAU_PROGRAM_BINARY(build_bf_lteq)
+TAU_PROGRAM_BINARY(build_bf_nlteq)
+TAU_PROGRAM_BINARY(build_bf_gt)
+TAU_PROGRAM_BINARY(build_bf_ngt)
+TAU_PROGRAM_BINARY(build_bf_gteq)
+TAU_PROGRAM_BINARY(build_bf_ngteq)
+TAU_PROGRAM_UNARY(build_bf_neg)
+TAU_PROGRAM_BINARY(build_bf_and)
+TAU_PROGRAM_BINARY(build_bf_or)
+TAU_PROGRAM_BINARY(build_bf_xor)
+TAU_PROGRAM_BINARY(build_bf_nand)
+TAU_PROGRAM_BINARY(build_bf_nor)
+TAU_PROGRAM_BINARY(build_bf_xnor)
+TAU_PROGRAM_BINARY(build_bf_shl)
+TAU_PROGRAM_BINARY(build_bf_shr)
+TAU_PROGRAM_BINARY(build_bf_add)
+TAU_PROGRAM_BINARY(build_bf_sub)
+TAU_PROGRAM_BINARY(build_bf_mul)
+TAU_PROGRAM_BINARY(build_bf_div)
+TAU_PROGRAM_BINARY(build_bf_mod)
+TAU_PROGRAM_BINARY(build_bf_min)
+TAU_PROGRAM_BINARY(build_bf_max)
+
+#undef TAU_PROGRAM_UNARY
+#undef TAU_PROGRAM_BINARY
 
 tref build_bf_t_type(std::size_t type);
 tref build_bf_f_type(std::size_t type);
-tref build_bf_neg(tref x);
-tref build_bf_and(tref l, tref r);
-tref build_bf_or(tref l, tref r);
-tref build_bf_xor(tref l, tref r);
-tref build_bf_nand(tref l, tref r);
-tref build_bf_nor(tref l, tref r);
-tref build_bf_xnor(tref l, tref r);
-tref build_bf_shl(tref l, tref r);
-tref build_bf_shr(tref l, tref r);
-tref build_bf_add(tref l, tref r);
-tref build_bf_sub(tref l, tref r);
-tref build_bf_mul(tref l, tref r);
-tref build_bf_div(tref l, tref r);
-tref build_bf_mod(tref l, tref r);
-tref build_bf_min(tref l, tref r);
-tref build_bf_max(tref l, tref r);
 tref build_bf_cast(tref x, std::size_t type);
 tref build_bf_float_op(std::uint64_t data, std::initializer_list<tref> xs,
 	std::size_t type);

@@ -9,7 +9,6 @@
 #include "cpp_codegen.h"
 #include "cli_options.h"
 #include "own_stack.h"
-#include "program_main.h"
 #include "run_to_end.h"
 
 #include <algorithm>
@@ -41,6 +40,13 @@ extern template struct api<tau_pack::node_t>;
 } // namespace idni::tau_lang
 #endif
 
+// Only this translation unit instantiates the builders of the program.
+#define TAU_PROGRAM_UNARY(name) \
+	tref name(tref x) { return tau_lang::name<tau_pack::node_t>(x); }
+#define TAU_PROGRAM_BINARY(name) \
+	tref name(tref l, tref r) { return tau_lang::name<tau_pack::node_t>(l, r); }
+#include "program_main.h"
+
 namespace idni::tau_lang::program {
 
 using node_t = tau_pack::node_t;
@@ -64,13 +70,9 @@ public:
 	// an option that only prints something, or a bad one.
 	std::optional<int> start(int argc, char** argv, const settings& s) {
 		auto& repo = idni::options();
-		auto ok = [](auto&& step) {
-			step.print_pending();
-			return step.has_value();
-		};
-		if (!ok(tau_init<node_t>())) return 1;
-		if (!ok(declare_program_options(repo,
-			tau_artifact_option_set, tau_artifact_surfaces))) return 1;
+		if (!option_step_ok(tau_init<node_t>())
+			|| !option_step_ok(declare_program_options(repo,
+				tau_artifact_option_set, tau_artifact_surfaces))) return 1;
 		// the repository keeps a reference to it; the hook runs on each
 		// write, so parse_args() sets the filter
 		static auto severity = boost::log::trivial::info;
@@ -83,9 +85,9 @@ public:
 		if (!s.charvar) api<node_t>::set_charvar(false);
 		bound.print_pending();
 		if (bound.has_error()) return 1;
-		if (!ok(repo.load_env("TAU_"))) return 1;
+		if (!option_step_ok(repo.load_env("TAU_"))) return 1;
 		auto parsed = repo.parse_args(argc, argv, artifact_args_config);
-		if (!ok(parsed)) return 1;
+		if (!option_step_ok(parsed)) return 1;
 		if (!parsed.value().inputs.empty()) {
 			std::cerr << "program takes no input file: "
 				<< parsed.value().inputs.front() << "\n";
@@ -364,44 +366,6 @@ tref constant(const char* family, int param, const char* text) {
 
 tref build_true() { return tree<node_t>::_T(); }
 tref build_false() { return tree<node_t>::_F(); }
-
-#define TAU_PROGRAM_UNARY(name) \
-	tref name(tref x) { return tau_lang::name<node_t>(x); }
-#define TAU_PROGRAM_BINARY(name) \
-	tref name(tref l, tref r) { return tau_lang::name<node_t>(l, r); }
-
-TAU_PROGRAM_UNARY(build_wff_neg)
-TAU_PROGRAM_BINARY(build_wff_and)
-TAU_PROGRAM_BINARY(build_wff_or)
-TAU_PROGRAM_BINARY(build_bf_eq)
-TAU_PROGRAM_BINARY(build_bf_neq)
-TAU_PROGRAM_BINARY(build_bf_lt)
-TAU_PROGRAM_BINARY(build_bf_nlt)
-TAU_PROGRAM_BINARY(build_bf_lteq)
-TAU_PROGRAM_BINARY(build_bf_nlteq)
-TAU_PROGRAM_BINARY(build_bf_gt)
-TAU_PROGRAM_BINARY(build_bf_ngt)
-TAU_PROGRAM_BINARY(build_bf_gteq)
-TAU_PROGRAM_BINARY(build_bf_ngteq)
-TAU_PROGRAM_UNARY(build_bf_neg)
-TAU_PROGRAM_BINARY(build_bf_and)
-TAU_PROGRAM_BINARY(build_bf_or)
-TAU_PROGRAM_BINARY(build_bf_xor)
-TAU_PROGRAM_BINARY(build_bf_nand)
-TAU_PROGRAM_BINARY(build_bf_nor)
-TAU_PROGRAM_BINARY(build_bf_xnor)
-TAU_PROGRAM_BINARY(build_bf_shl)
-TAU_PROGRAM_BINARY(build_bf_shr)
-TAU_PROGRAM_BINARY(build_bf_add)
-TAU_PROGRAM_BINARY(build_bf_sub)
-TAU_PROGRAM_BINARY(build_bf_mul)
-TAU_PROGRAM_BINARY(build_bf_div)
-TAU_PROGRAM_BINARY(build_bf_mod)
-TAU_PROGRAM_BINARY(build_bf_min)
-TAU_PROGRAM_BINARY(build_bf_max)
-
-#undef TAU_PROGRAM_UNARY
-#undef TAU_PROGRAM_BINARY
 
 tref build_bf_t_type(std::size_t type) {
 	return tau_lang::build_bf_t_type<node_t>(type);

@@ -118,12 +118,12 @@ template <NodeType node>
 ///   - **Solving** — find variable assignments satisfying a formula
 ///   - **Execution** — construct an interpreter and step through it
 ///
-/// Every group provides three overload families:
+/// The three common overload families are
 ///   1. **string** — accepts/returns `std::string` (convenience layer)
 ///   2. **tref** — operates on raw tree pointers (zero-copy, not GC-safe)
 ///   3. **htref** — operates on shared-pointer handles (GC-safe)
 ///
-/// Every method returns a `result<T>` carrying either the value or a
+/// Operations that can fail return a `result<T>` carrying the value and a
 /// structured diagnostics report (see `tau_diagnostics.h`). A call during
 /// which a bdd node table fills returns an error and no value
 /// (`messages::bdd_node_table_exhausted`); the next call runs normally
@@ -140,462 +140,211 @@ struct api {
 	// -----------------------------------------------------------------------
 	// Global options
 	// -----------------------------------------------------------------------
+	// Each getter returns the effective setting. Unlimited counts read
+	// back as zero. Retired settings have no effect.
+	// Out-of-range placement and method values select the default.
 	/// Switch between single-char variable names ("charvar" mode, e.g. x, y)
 	/// and multi-char variable names ("var" mode, e.g. foo, bar).
 	/// Affects the tau grammar, every BA of the pack that declares a
 	/// charvar switch, and the pretty printer.
 	static void set_charvar(bool state);
-	/**
-	 * @brief Retired: the switch of the rewriting of an algebra's arithmetic
-	 * before quantifiers were eliminated (`preprocessing` in
-	 * heuristics/preprocess_placement.h) has no effect.
-	 */
+	static bool get_charvar();
+	/// Retired arithmetic preprocessing switch.
 	static void set_preprocessing(bool state);
-	/**
-	 * @brief Retired: where that rewriting ran (see `preprocess_site`) has no
-	 * effect.
-	 *
-	 * 0 = `per_leaf` (default), 1 = `per_block`,
-	 * 2 = `per_formula`. An out-of-range value clamps to the default.
-	 */
+	static bool get_preprocessing();
+	/// Retired preprocess_site. 0 (default) per leaf, 1 per block, 2 per formula.
 	static void set_preprocess_placement(int site);
-	/**
-	 * @brief Retired: what was done with a rewritten formula (see
-	 * `preprocess_mode`) has no effect.
-	 *
-	 * 0 = `anti_prenex_result` (default), 1 = `defer`. An out-of-range value
-	 * clamps to the default.
-	 */
+	static int get_preprocess_placement();
+	/// Retired preprocess_mode. 0 (default) anti_prenex_result, 1 defer.
 	static void set_preprocess_method(int mode);
-	/**
-	 * @brief Retired: where the elimination of quantifiers could query cvc5
-	 * (see `solver_site`) has no effect.
-	 *
-	 * 0 = `eager` (default), 1 = `per_closed_block`,
-	 * 2 = `per_formula`. An out-of-range value clamps to the default.
-	 */
+	static int get_preprocess_method();
+	/// Retired solver_site. 0 (default) eager, 1 per closed block, 2 per formula.
 	static void set_solver_placement(int site);
-	/**
-	 * @brief Select the cvc5 option set (see `cvc5_option_set`).
-	 *
-	 * Values follow the `cvc5_option_set` enumerators; an out-of-range
-	 * value selects the default `ext_rewrite_no_models`. A change clears
-	 * the verdicts of `bv_formula_sat_status`: `semantic_options_fingerprint`
-	 * mixes the option set in.
-	 */
+	static int get_solver_placement();
+	/// Select a cvc5_option_set. Out-of-range values select ext_rewrite_no_models.
+	/// A change clears cached solver verdicts.
 	static void set_cvc5_options(int set);
-	/**
-	 * @brief Retired: the limit of the Boole splits of one block has no
-	 * effect. 0 = unlimited (the default).
-	 */
+	static int get_cvc5_options();
+	/// Retired limit on Boole splits per block. Default 0.
 	static void set_block_max_splits(size_t n);
-	/**
-	 * @brief Retired: the limit of the rounds over the blocks of a formula has
-	 * no effect. 0 = unlimited (the default).
-	 */
+	static size_t get_block_max_splits();
+	/// Retired limit on rounds over blocks. Default 0.
 	static void set_block_max_rounds(size_t n);
-	/**
-	 * @brief Retired: the limit of the clauses one scope could be distributed
-	 * into has no effect. 0 = unlimited (the default).
-	 */
+	static size_t get_block_max_rounds();
+	/// Retired limit on clauses per scope. Default 0.
 	static void set_cqe_max_clauses(size_t n);
-	/**
-	 * @brief Above this many distinct variables a pure-equality bitvector
-	 * partition goes to the pack solver instead of being squeezed per width
-	 * and solved algebraically (`find_solution`), whose Boole expansion is
-	 * exponential in them (default 8; 0 = unlimited).
-	 */
+	static size_t get_cqe_max_clauses();
+	/// Above this many distinct variables a pure equality bitvector partition
+	/// goes to the pack solver. Boole expansion is exponential in the count.
+	/// Default 8, zero for unlimited.
 	static void set_lgrs_max_vars(size_t n);
-	/**
-	 * @brief Retired: the limit of the nesting of the rewriting into
-	 * predicates has no effect. 0 = unlimited (the default). Environment
-	 * fallback `TAU_BV_BLASTDEPTH`.
-	 */
+	static size_t get_lgrs_max_vars();
+	/// Retired nesting limit (TAU_BV_BLASTDEPTH). Default 0.
 	static void set_max_blast_reentry_depth(size_t n);
-	/**
-	 * @brief Retired: the limit of the disjuncts a conjunction could be
-	 * multiplied into has no effect. Default 64, 0 = unlimited.
-	 */
+	static size_t get_max_blast_reentry_depth();
+	/// Retired limit on disjuncts after distribution. Default 64.
 	static void set_block_squeeze_cap(size_t n);
-	/**
-	 * @brief Retired: the option of the definition-expansion passes has
-	 * no effect; the expansion is not capped. Default 0.
-	 */
+	static size_t get_block_squeeze_cap();
+	/// Retired limit on definition expansion passes. Default 0.
 	static void set_max_def_passes(size_t n);
-	/**
-	 * @brief Retired: the option of the recurrence-relation enumeration
-	 * steps has no effect; the enumeration is not capped. Default 0.
-	 */
+	static size_t get_max_def_passes();
+	/// Retired limit on recurrence enumeration. Default 0.
 	static void set_max_enum_steps(size_t n);
-	/**
-	 * @brief Retired: the option of the untyped saturation probe of a
-	 * residual recurrence reference has no effect; the check is a
-	 * one-step match that always ends. Default 0 (no effect).
-	 */
+	static size_t get_max_enum_steps();
+	/// Retired limit on probes of residual calls. Default 0.
 	static void set_max_probe_steps(size_t n);
-	/**
-	 * @brief Retired: the option of the rewrite-to-fixpoint rounds of
-	 * `repeat_all` and `repeat_each` has no effect; the rewriting is not
-	 * capped. Default 0.
-	 */
+	static size_t get_max_probe_steps();
+	/// Retired limit on rewrite rounds. Default 0.
 	static void set_max_rewrite_rounds(size_t n);
-	/**
-	 * @brief Tree-node count floor before the interpreter's gc may
-	 * trigger. Default 256, a tuned value rather than a cap; 0 = no floor,
-	 * only the growth factor decides.
-	 */
+	static size_t get_max_rewrite_rounds();
+	/// Minimum tree count for a growth-triggered sweep. Default 256, zero
+	/// to use the growth factor alone.
 	static void set_gc_min_size(size_t n);
-	/**
-	 * @brief Growth factor of the interpreter's adaptive gc trigger; a
-	 * sweep fires when the node count grew by this factor since the last
-	 * sweep. Default 1.5; <= 0 turns off the growth-triggered sweeps (a store
-	 * near the memory limit still sweeps).
-	 */
+	static size_t get_gc_min_size();
+	/// Sweep when the tree count grows by this factor since the last sweep.
+	/// Default 1.5. Nonpositive values disable only growth-triggered sweeps.
 	static void set_gc_growth_factor(double f);
-	/**
-	 * @brief The time limit of a command, in seconds; 0 sets none, the
-	 * default (`time_limit_param`, global_limits.h). A command is an api
-	 * call made outside any other, a REPL command, the setup of a run or
-	 * one of its steps; the Spot tools and solver processes it starts get
-	 * what is left of it. A command that reaches it fails with the error
-	 * "time limit reached" and gives no verdict. Values above a year
-	 * clamp.
-	 */
+	static double get_gc_growth_factor();
+	/// Seconds per outer API call, REPL command, run setup or step, including
+	/// its child processes. Expiration gives "time limit reached" and no verdict.
+	/// Default 0 for no limit. Values above one year clamp to one year.
 	static void set_time_limit(size_t seconds);
-	/**
-	 * @brief The time an update of a run may take, in seconds; 0 sets none,
-	 * the default (`update_time_limit_param`, global_limits.h). One that
-	 * takes longer is refused (`update_refusal::failed`), and the step it
-	 * came with is taken. Values above a year clamp.
-	 */
+	static size_t get_time_limit();
+	/// Seconds per update. A timeout refuses the update (update_refusal::failed)
+	/// and the step proceeds. Default 0 for no limit, maximum one year.
 	static void set_update_time_limit(size_t seconds);
-	/**
-	 * @brief The memory limit of a command, in MB; 0 sets none, the
-	 * default (`memory_limit_param`, global_limits.h). It bounds what
-	 * the command adds to the memory of the process, the interned tree
-	 * store included, and all of the processes it runs; a command that reaches it fails with the error
-	 * "memory limit reached" and gives no verdict, as does one where an
-	 * allocation fails (with no limit set, "the machine ran out of
-	 * memory").
-	 */
+	static size_t get_update_time_limit();
+	/// Additional MB per command, including the tree store and child processes.
+	/// Default 0 for no limit. Exceeding it gives "memory limit reached" and
+	/// no verdict. Allocation failure without a limit gives "the machine ran
+	/// out of memory".
 	static void set_memory_limit(size_t megabytes);
+	static size_t get_memory_limit();
 	/// Live interned tree node count.
 	static size_t tref_count();
-	/**
-	 * @brief Warn when an updated specification exceeds this many printed
-	 * characters; 0 = off (default).
-	 */
+	/// Warn above this many printed characters after an update. Default 0 (off).
 	static void set_spec_size_warn(size_t n);
-	/**
-	 * @brief The played steps a run keeps for its revisions: an update
-	 * that reads an older step performs no update; 0 = every step,
-	 * default 32.
-	 */
+	static size_t get_spec_size_warn();
+	/// Played steps kept for revisions. An update that reads an older step
+	/// performs no update. Default 32, zero for every step.
 	static void set_revision_history_steps(size_t n);
-	/**
-	 * @brief Retired: the option of the ∀∃-synthesis checks the k-ary
-	 * consistency-subset walk may spend per atom group (LT-17) has no
-	 * effect; the walk is not capped. Default 0.
-	 */
+	static size_t get_revision_history_steps();
+	/// Retired limit on consistency subsets per atom group. Default 0.
 	static void set_max_consistency_subsets(size_t n);
-	/**
-	 * @brief Bound the string-keyed synthesis caches and the verdict memos
-	 * keyed on a start time (FIFO eviction); default 4096 entries,
-	 * 0 = unbounded.
-	 */
+	static size_t get_max_consistency_subsets();
+	/// FIFO bound on string-keyed synthesis caches and verdict memos keyed
+	/// on a start time. Default 4096 entries, zero for unbounded.
 	static void set_cache_bound(size_t n);
-	/**
-	 * @brief Retired: the option has no effect. The expansion of products
-	 * that it bounded is gone. Default 0.
-	 */
+	static size_t get_cache_bound();
+	/// Retired limit on mixed-type coverage products. Default 0.
 	static void set_max_cover_products(size_t n);
-	/**
-	 * @brief Set the deprecated synthesis algorithm choice
-	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
-	 * reads as `auto` too. `"A"`, `"B"` and `"D"` print a one-time
-	 * warning and have no effect: the default routing decides.
-	 * Case-insensitive; an unrecognised value is reported once and read
-	 * as `auto`.
-	 */
+	static size_t get_max_cover_products();
+	/// Deprecated, case insensitive. Empty means "auto". "A", "B" and "D"
+	/// warn once and leave routing automatic. An unknown value is reported
+	/// once and reads back as "auto".
 	static void set_ltl_algorithm(const std::string& alg);
-	/**
-	 * @brief Choose what one proposition of an LTL skeleton stands for
-	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
-	 * comparison over a stream; `"subformulas"`, one data subformula, a
-	 * largest subformula without a temporal operator; `"hybrid"`, the
-	 * default, a data subformula none of whose comparisons, or their
-	 * negations, another proposition holds, and its comparisons otherwise.
-	 * @param mode `"atoms"`, `"subformulas"` or `"hybrid"`.
-	 * @return An error for any other word, which leaves the mode as it was.
-	 */
+	static std::string get_ltl_algorithm();
+	/// Use one proposition per comparison ("atoms") or per largest
+	/// non-temporal subformula ("subformulas"). The default "hybrid" splits
+	/// a subformula into comparisons if another proposition holds one of
+	/// them or its negation. Any other word fails and leaves the mode intact.
 	static result<void> set_ltl_propositions(const std::string& mode);
-	/**
-	 * @brief Retired: the option of the ABA-oracle refinement rounds of a
-	 * realizability check (`ltl_max_refinement_rounds_param`) has no effect;
-	 * the refinement is not capped. Default 0.
-	 */
+	static std::string get_ltl_propositions();
+	/// Retired limit on ABA refinement rounds. Default 0.
 	static void set_ltl_max_refinement_rounds(size_t n);
-	/**
-	 * @brief Steps of the run that checks a realizable or satisfiable
-	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
-	 * a step without a solution, or `run` answering that no program exists
-	 * makes the answer an internal error (Tau contradicts itself); a time
-	 * or memory limit met during the check gives its own error, and
-	 * anything else that ends the check leaves the verdict unchecked, with
-	 * a warning. 0 = no check, the default (the tests run with 64).
-	 */
+	static size_t get_ltl_max_refinement_rounds();
+	/// Steps played to check a positive verdict. A violated clause, missing
+	/// solution or refusal for unrealizability is an internal error. Limits
+	/// give their own errors. Other interruptions leave the verdict unchecked
+	/// with a warning. Default 0 (off).
 	static void set_ltl_self_check_steps(size_t n);
-	/**
-	 * @brief Most states of a strategy of ltlsynt, after the minimisation
-	 * of `ltl-minimize-strategy` (`ltl_strategy_max_states_param`). Above
-	 * it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy
-	 * still above it is used, with a warning: the verdict never depends on
-	 * it. Default 0 = no bound.
-	 */
+	static size_t get_ltl_self_check_steps();
+	/// Above this many states after minimisation, retry ltlsynt with
+	/// --simplify=bwoa-sat. A larger strategy is used with a warning.
+	/// Default 0 for no bound.
 	static void set_ltl_strategy_max_states(size_t n);
-	/**
-	 * @brief Over finite traces only: widest bitvector whose later fixed
-	 * step, compared with step t inside since or trigger, is split into its
-	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one, and any
-	 * other type, reads a held copy there, as every such fixed step does
-	 * over infinite traces. Default 2, 0 = never split, read as at most 16.
-	 */
+	static size_t get_ltl_strategy_max_states();
+	/// Over finite traces, split a later fixed step compared with t inside
+	/// since or trigger into values up to this bitvector width. Use a held
+	/// copy otherwise. Default 2, zero for no split, maximum 16.
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
-	/**
-	 * @brief Retired: `ltl-max-game-aps` (`ltl_max_game_aps_param`) has
-	 * no effect; the product game it capped is gone.
-	 * Default 30, which is also the most; 0 reads 30.
-	 */
+	static size_t get_ltl_fixed_step_split_max_bits();
+	/// Retired product game limit. Default and maximum 30. Zero reads as 30.
 	static void set_ltl_max_game_aps(size_t n);
-	/**
-	 * @brief Retired: the option of the strategy paths the multi-step window
-	 * oracle examines per check (`ltl_window_max_paths_param`) has no effect;
-	 * the walk is not capped. Default 0.
-	 */
+	static size_t get_ltl_max_game_aps();
+	/// Retired limit on paths per window. Default 0.
 	static void set_ltl_window_max_paths(size_t n);
-	/**
-	 * @brief Most intersections a program-set expression with a union is
-	 * decided as, one by one (`program_set_max_disjuncts_param`); past it
-	 * the expression is decided as one specification. Default 64,
-	 * 0 = never split.
-	 */
+	static size_t get_ltl_window_max_paths();
+	/// Above this many intersections decide a union as one specification.
+	/// Default 64, zero to always keep the union whole.
 	static void set_program_set_max_disjuncts(size_t n);
-	/**
-	 * @brief Retired: the option of the observation props whose impossible
-	 * joint values the synthesis skeleton assumes away
-	 * (`ltl_max_observations_param`) has no effect; they are not capped.
-	 * Default 0.
-	 */
+	static size_t get_program_set_max_disjuncts();
+	/// Retired limit on observation propositions. Default 0.
 	static void set_ltl_max_observations(size_t n);
-	/**
-	 * @brief Retired: the options of the bounds of the Mealy view a
-	 * data-game strategy is played through (`data_game_mealy_max_states` /
-	 * `data_game_mealy_max_edges`) have no effect; the view of a program's
-	 * strategy is not bounded. Default 0.
-	 */
+	static size_t get_ltl_max_observations();
+	/// Retired limits on the Mealy view of a data game. Both default to 0.
 	static void set_ltl_mealy_max_states(size_t n);
-	/// @copydoc set_ltl_mealy_max_states
+	static size_t get_ltl_mealy_max_states();
 	static void set_ltl_mealy_max_edges(size_t n);
-	/**
-	 * @brief Most edges of a Mealy view `tau gen` / `tau compile` carries
-	 * as a table (`compile_max_table_edges`); a larger strategy is solved
-	 * as the program runs. 0 carries none. Default 400.
-	 */
+	static size_t get_ltl_mealy_max_edges();
+	/// Maximum edges in a generated strategy table. Larger strategies are
+	/// solved at run time. Default 400, zero to omit every table.
 	static void set_compile_max_table_edges(size_t n);
-	/**
-	 * @brief Retired: the option of the seconds the cmake build of
-	 * `tau compile` may take (`compile_build_timeout`) has no effect; the
-	 * build ends by itself or at the time or memory limit of the command.
-	 * Default 0.
-	 */
+	static size_t get_compile_max_table_edges();
+	/// Retired build timeout. Default 0. Command limits still apply.
 	static void set_compile_build_timeout(size_t seconds);
-	/**
-	 * @brief Seconds one quantifier elimination may take, whoever asks for
-	 * it: a normalization, `qelim` or the API
-	 * (`anti_prenexing::time_limit_sec`). Past it a quantifier left makes
-	 * a normalization answer UNKNOWN, and `qelim` and the API return it
-	 * with a warning. Default 0, 0 = no limit.
-	 */
+	static size_t get_compile_build_timeout();
+	/// Seconds per quantifier elimination. After a timeout a remaining
+	/// quantifier gives UNKNOWN in normalization and a warning in qelim
+	/// and the API. Default 0 for no limit.
 	static void set_normalize_timeout(size_t seconds);
-	/**
-	 * @brief Cap on the BDD nodes the syntactic variable simplification
-	 * builds to tell whether a Boolean function depends on a variable
-	 * (`bf_dependence_max_nodes`); past it the question is left open.
-	 * Default 65536, 0 = unlimited.
-	 */
+	static size_t get_normalize_timeout();
+	/// BDD node cap for testing dependence on a variable during syntactic
+	/// simplification. Beyond it the question stays open. Default 65536,
+	/// zero for unlimited.
 	static void set_bf_dependence_max_nodes(size_t n);
-	/**
-	 * @brief Most nodes of a formula a debug or trace line prints
-	 * (`log_max_nodes`), counting a shared subterm once per occurrence; a
-	 * larger formula prints as its size. Default 10000, 0 = unlimited.
-	 */
+	static size_t get_bf_dependence_max_nodes();
+	/// Maximum formula size on a debug or trace line, counting occurrences.
+	/// Larger formulas print as sizes. Default 10000, zero for unlimited.
 	static void set_log_max_nodes(size_t n);
-	/**
-	 * @brief Deprecated, no effect: set `pwr-semantic` (see
-	 * `pwr_semantic_fallback`); OFF by default. Turning it on prints a
-	 * one-time warning; the default fast-mode revision revises.
-	 */
+	static size_t get_log_max_nodes();
+	/// Deprecated, off by default. Turning on pwr-semantic warns once and
+	/// leaves revision unchanged.
 	static void set_pwr_semantic_fallback(bool on);
-	/**
-	 * @brief Decide and run the parts of a conjunction that share no
-	 * output each for itself (`ltl_compositional_param`); OFF by default.
-	 */
+	static bool get_pwr_semantic_fallback();
+	/// Decide and run conjuncts with disjoint outputs separately. Default off.
 	static void set_ltl_compositional(bool on);
-	/**
-	 * @brief Merge the bisimilar states of each strategy ltlsynt returns
-	 * (`ltl_minimize_strategy_param`); OFF by default.
-	 */
+	static bool get_ltl_compositional();
+	/// Merge bisimilar states in each strategy from ltlsynt. Default off.
 	static void set_ltl_minimize_strategy(bool on);
-	/**
-	 * @brief Check each strategy ltlsynt returns against its formula and
-	 * ask its other constructions when it does not satisfy it
-	 * (`ltl_verify_strategy_param`); OFF by default.
-	 */
+	static bool get_ltl_minimize_strategy();
+	/// Check each ltlsynt strategy against its formula and try other
+	/// constructions on failure. Default off.
 	static void set_ltl_verify_strategy(bool on);
-	/**
-	 * @brief Propagate the constants a step formula determines before its
-	 * paths are enumerated (`interpreter::definitional_propagation`); ON
-	 * by default.
-	 */
+	static bool get_ltl_verify_strategy();
+	/// Propagate constants before enumerating paths of a step. Default on.
 	static void set_step_definitional_propagation(bool on);
-	/**
-	 * @brief Revise a specification that defines its outputs one after the
-	 * other rule by rule (`interpreter::revision_by_rule`); OFF by default.
-	 */
+	static bool get_step_definitional_propagation();
+	/// Revise successive output definitions rule by rule. Default off.
 	static void set_revision_by_rule(bool on);
+	static bool get_revision_by_rule();
 	/// Enable or disable indented pretty-printing of tree output.
 	static void set_indenting(bool state);
-	/// Enable or disable support-component factoring of the Tau-BA
-	/// constant/valid tests (tau_ba.tmpl.h). On by default, and the option
-	/// `ba-component-factoring` writes the same field. A pack without tau
-	/// ignores it.
+	static bool get_indenting();
+	/// Factor independent components for Tau-BA constant and validity
+	/// checks (`ba-component-factoring`). Default on, always false without tau.
 	static void set_ba_component_factoring(bool state);
-	/// Cap the decided Tau-BA rows whose key tree is kept alive across the
-	/// interpreter's sweep, oldest released first (0 = no pinning;
-	/// tau_ba.h). Default 4096; the option `ba-decision-pins` writes the
-	/// same field.
-	/// A pack without tau ignores it.
+	static bool get_ba_component_factoring();
+	/// Keep this many Tau-BA decision keys alive across a sweep, releasing
+	/// the oldest first (`ba-decision-pins`). Default 4096, zero disables
+	/// pinning. A pack without tau ignores it and returns zero.
 	static void set_ba_decision_pins(size_t n);
-
-	// -----------------------------------------------------------------------
-	// Runtime limits read back
-	// -----------------------------------------------------------------------
-	// Each getter returns the effective value of the limit its setter of the
-	// same name sets. A cap reads 0 when unlimited, as its setter takes it.
-	// Each line names the default and what 0 reads as.
-	/// The value set by `set_block_max_splits`, which has no effect
-	/// (default and 0 = unlimited).
-	static size_t get_block_max_splits();
-	/// The value set by `set_block_max_rounds`, which has no effect
-	/// (default and 0 = unlimited).
-	static size_t get_block_max_rounds();
-	/// The value set by `set_cqe_max_clauses`, which has no effect
-	/// (default and 0 = unlimited).
-	static size_t get_cqe_max_clauses();
-	/// The effective variable count above which a bitvector equality partition
-	/// goes to the pack solver (default 8, 0 = unlimited).
-	static size_t get_lgrs_max_vars();
-	/// The value set by `set_max_blast_reentry_depth`, which has no effect
-	/// (`TAU_BV_BLASTDEPTH`; default and 0 = unlimited).
-	static size_t get_max_blast_reentry_depth();
-	/// The value set by `set_block_squeeze_cap`, which has no effect
-	/// (default 64, 0 = unlimited).
-	static size_t get_block_squeeze_cap();
-	/// The value set by `set_max_def_passes`, which has no effect
-	/// (default 0).
-	static size_t get_max_def_passes();
-	/// The value set by `set_max_enum_steps`, which has no effect
-	/// (default 0).
-	static size_t get_max_enum_steps();
-	/// The value set by `set_max_probe_steps`, which has no effect
-	/// (default 10000).
-	static size_t get_max_probe_steps();
-	/// The value set by `set_max_rewrite_rounds`, which has no effect
-	/// (default 0).
-	static size_t get_max_rewrite_rounds();
-	/// The effective interpreter gc's tree-node floor
-	/// (default 256, 0 = no floor).
-	static size_t get_gc_min_size();
-	/// The effective interpreter gc's growth factor
-	/// (default 1.5, <= 0 = no growth-triggered sweep).
-	static double get_gc_growth_factor();
-	/// The time limit of a command in seconds (default 0 = none).
-	static size_t get_time_limit();
-	/// Seconds an update of a run may take (`update-time-limit`).
-	static size_t get_update_time_limit();
-	/// The memory limit of a command in MB (default 0 = none).
-	static size_t get_memory_limit();
-	/// The effective updated-spec size warning threshold
-	/// (default and 0 = off).
-	static size_t get_spec_size_warn();
-	/// The effective number of played steps a run keeps for its
-	/// revisions (default 32, 0 = every step).
-	static size_t get_revision_history_steps();
-	/// The effective consistency-subset check cap per atom group
-	/// (default 4096, 0 = unlimited).
-	static size_t get_max_consistency_subsets();
-	/// The effective bound of the string-keyed synthesis caches and the
-	/// verdict memos keyed on a start time (default 4096, 0 = unbounded).
-	static size_t get_cache_bound();
-	/// The value the retired option holds (default 0).
-	static size_t get_max_cover_products();
-	/// The effective deprecated synthesis algorithm choice (default and an
-	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
-	static std::string get_ltl_algorithm();
-	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
-	/// `"subformulas"` or `"hybrid"` (default).
-	static std::string get_ltl_propositions();
-	/// The effective ABA-oracle refinement round cap
-	/// (default 64, 0 = unlimited).
-	static size_t get_ltl_max_refinement_rounds();
-	/// The steps of the self-check of a realizable verdict (default 0, off).
-	static size_t get_ltl_self_check_steps();
-	/// The bound on the states of a strategy (default 0 = no bound).
-	static size_t get_ltl_strategy_max_states();
-	/// The widest bitvector a fixed step is split for (default 2).
-	static size_t get_ltl_fixed_step_split_max_bits();
-	/// The value of the retired `ltl-max-game-aps` (default 30; no effect).
-	static size_t get_ltl_max_game_aps();
-	/// The effective window oracle's path cap
-	/// (default 4096, 0 = unlimited).
-	static size_t get_ltl_window_max_paths();
-	/// The most intersections a program-set union is decided as
-	/// (default 64, 0 = never split).
-	static size_t get_program_set_max_disjuncts();
-	/// The value of the retired observation prop cap (default 0).
-	static size_t get_ltl_max_observations();
-	/// The value of the retired Mealy view state bound (default 0).
-	static size_t get_ltl_mealy_max_states();
-	/// The value of the retired Mealy view edge bound (default 0).
-	static size_t get_ltl_mealy_max_edges();
-	/// The effective Mealy table edge bound of `tau gen` / `tau compile`
-	/// (default 400, 0 = no table).
-	static size_t get_compile_max_table_edges();
-	/// The value of the retired build timeout option of `tau compile`; it
-	/// has no effect (default 0).
-	static size_t get_compile_build_timeout();
-	/// The effective time limit of the quantifier elimination of one
-	/// normalization in seconds (default 0, 0 = no limit).
-	static size_t get_normalize_timeout();
-	/// The effective BDD node cap of the variable-dependence test
-	/// (default 65536, 0 = unlimited).
-	static size_t get_bf_dependence_max_nodes();
-	/// The node cap of a formula in a log line (default 10000,
-	/// 0 = unlimited).
-	static size_t get_log_max_nodes();
-	/// The Tau-BA decision pin cap (`ba-decision-pins`; default
-	/// 4096, 0 = no pinning; 0 in a pack without tau).
 	static size_t get_ba_decision_pins();
 
-	/// A numeric runtime limit addressed by name, as the bindings enumerate
-	/// them: `name` is its setter's and getter's name without the `set_` /
-	/// `get_` prefix.
+	/// The bindings address each count by its name without the prefix.
 	struct count_limit {
-		/// Setter/getter name without the prefix.
 		const char* name;
-		/// The `set_<name>` setter.
 		void (*set)(size_t);
-		/// The `get_<name>` getter.
 		size_t (*get)();
 	};
 	/// Every numeric runtime limit with a `size_t` setter and getter above,
@@ -604,12 +353,15 @@ struct api {
 	static std::span<const count_limit> count_limits();
 	/// Enable or disable ANSI color highlighting in pretty-printed output.
 	static void set_highlighting(bool state);
+	static bool get_highlighting();
 	/// Print the type of every variable and constant in pretty-printed
 	/// output (`print-types` of the command line and the REPL).
 	static void set_print_types(bool state);
+	static bool get_print_types();
 	/// Enable or disable ANSI colour in engine output, the same switch
 	/// the CLI exposes as --color. Off makes diagnostics plain text.
 	static void set_colors(bool state);
+	static bool get_colors();
 	/// Whether the engine may use the standard streams of the process: its
 	/// messages are printed, an output stream without a remap prints its
 	/// values and an input stream without one asks for them on the console.
@@ -619,7 +371,6 @@ struct api {
 	/// (code::invalid_state), and each message goes to the handler of
 	/// set_message_handler(), or nowhere without one.
 	static void set_console(bool on);
-	/// The value set_console() set.
 	static bool get_console();
 	/// The function that takes the messages of the engine, by severity,
 	/// while the console is off (set_console). It runs inside the call that
@@ -628,48 +379,6 @@ struct api {
 	/// Set the Boost.Log severity threshold. Messages below this level
 	/// are suppressed.
 	static void set_severity(severity_level level);
-
-	// -----------------------------------------------------------------------
-	// Switches and modes read back
-	// -----------------------------------------------------------------------
-	// Each getter returns the value its setter of the same name sets.
-	/// Whether variable names are single characters (`charvar`).
-	static bool get_charvar();
-	/// The value of `preprocessing` (no effect).
-	static bool get_preprocessing();
-	/// The value set by `set_preprocess_placement` (no effect).
-	static int get_preprocess_placement();
-	/// The value set by `set_preprocess_method` (no effect).
-	static int get_preprocess_method();
-	/// The value set by `set_solver_placement` (no effect).
-	static int get_solver_placement();
-	/// The cvc5 option set, as `set_cvc5_options` takes it.
-	static int get_cvc5_options();
-	/// The value of the deprecated `pwr-semantic` (no effect).
-	static bool get_pwr_semantic_fallback();
-	/// Compositional LTL synthesis (`ltl-compositional`).
-	static bool get_ltl_compositional();
-	/// Minimization of a synthesized strategy (`ltl-minimize-strategy`).
-	static bool get_ltl_minimize_strategy();
-	/// Verification of a synthesized strategy (`ltl-verify-strategy`).
-	static bool get_ltl_verify_strategy();
-	/// Definitional propagation in a step
-	/// (`step-definitional-propagation`).
-	static bool get_step_definitional_propagation();
-	/// Revision rule by rule (`revision-by-rule`).
-	static bool get_revision_by_rule();
-	/// Indented pretty-printing (`indenting`).
-	static bool get_indenting();
-	/// Tau-BA component factoring (`ba-component-factoring`); false in a
-	/// pack without tau.
-	static bool get_ba_component_factoring();
-	/// ANSI color highlighting of pretty-printed output (`highlighting`).
-	static bool get_highlighting();
-	/// Whether pretty-printed output carries every type (`print-types`).
-	static bool get_print_types();
-	/// ANSI colour in engine output (`color`).
-	static bool get_colors();
-	/// The Boost.Log severity threshold.
 	static severity_level get_severity();
 
 	// -----------------------------------------------------------------------
@@ -1147,28 +856,20 @@ struct api {
 	 */
 	static result<bool> decide_realizable(tref spec);
 	/**
-	 * @brief Whether `run` takes @p spec as far as the errors of the user
-	 * go that it refuses a specification for before it builds a program
-	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
-	 * main formula and every definition given with it, called or not,
-	 * that bears a name Tau keeps for its own streams, and a free
-	 * variable: with @p normal_form one that the normal form `run` builds
-	 * its program from leaves free, else one of @p spec as it is written.
+	 * @brief Check the user's specification before a decision.
 	 *
-	 * realizable() and unsat_core() of realizability ask with the normal
-	 * form, sat(), valid(), valid_spec() and unsat_core() of
-	 * satisfiability without: they decide formulas `run` need not take.
-	 * Each asks once, of the input the user gave, and refuses such a
-	 * specification before it decides it, with the error `run` gives: the
-	 * same code (invalid_argument) and offending name. Every stream of
-	 * @p spec is read as the
-	 * user's: what Tau builds of the input (a program set's compiled
-	 * specification) is decided by decide_realizable() and its kin,
-	 * unchecked. A term of type tau (the set of programs it denotes),
-	 * which `run` reads itself, is taken.
-	 * The REPL's `ltl` asks both before it explains a specification.
-	 * @return true; `run`'s error for a refused specification, and the
-	 * error `run` gives where it cannot build that normal form.
+	 * Check reserved stream names even in unused definitions. Check time
+	 * scope and reads before step zero. For realizability, including its
+	 * unsat_core(), @p normal_form also checks for free variables in the
+	 * program `run` prepares. For sat(), valid(), valid_spec() and the core
+	 * of satisfiability, check free variables as written. The REPL's `ltl`
+	 * asks both before explaining a specification.
+	 *
+	 * A term of type tau denotes a set of programs and passes this check.
+	 * The compiled specification can contain Tau's own stream names, so
+	 * decide_realizable() takes it without repeating the user's checks.
+	 * @return True on success. A refusal carries the error of `run`,
+	 * including any failure to build the required normal form.
 	 */
 	static result<bool> run_accepts(tref spec, bool normal_form);
 	/**
