@@ -204,6 +204,21 @@ bare_name_over_an_order
 	right no quantifier stays
 	> n ex y:qlt f(y) = {0}:qlt
 
+# Signed and floating numbers are bit patterns, and a function over them is one over the bits.
+quantifier_over_the_argument_of_a_bare_name_over_signed_numbers
+	right ends
+	right text %1: [^\n]*f[^\n]* = 0\n
+	right no quantifier stays
+	right no %1: [^\n]*ex[ ]
+	> n ex y:int[4] f(y) = 0
+
+quantifier_over_the_argument_of_a_bare_name_over_floating_numbers
+	right ends
+	right text %1: [^\n]*f[^\n]* = 0\n
+	right no quantifier stays
+	right no %1: [^\n]*ex[ ]
+	> n ex y:f16 f(y) = 0
+
 quantifier_over_the_argument_of_a_typed_name_over_bit_vectors
 	right T
 	> n (ex y:bv[4] f:bf<bv[4]>[1->1](y) = 0) <-> ((f:bf<bv[4]>[1->1](0) & f:bf<bv[4]>[1->1](1)) = 0)
