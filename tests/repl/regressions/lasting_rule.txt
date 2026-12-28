@@ -486,6 +486,40 @@ update_that_waits_for_the_first_step_of_the_run_is_empty
 	> sometimes ([run < 1] && o2[t]:bv[1] = 1)
 	> F
 
+# In an update the clock of the run is past 0, so every program is in the set and none outside.
+# From step 0 every program is outside.
+complement_of_a_set_that_only_the_first_step_of_the_run_breaks_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { always (![run < 1]) }:tau'
+	> F
+
+# The same with a formula beside the clock.
+complement_of_a_set_that_a_rule_on_the_first_step_of_the_run_breaks_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { always (!(((((o2[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)) -> ((o2[t]:bv[1] = 1) S (o2[t]:bv[1] = 1))) -> !(i2[t]:bv[1] = 1)) && [run < 1])) }:tau'
+	> F
+
+# No program is outside the first set, whatever the second one asks for.
+update_outside_two_sets_of_which_the_clock_of_the_run_fills_one_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> ({ always (([t < 2] -> [run >= 1])) }:tau' & { always (([t < 1] -> ((!(i2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0)) || !(o2[t-1]:bv[1] = 0)))) }:tau')
+	> F
+
+# Every program is in the first set, so none is outside it: where i2 was 0 one step back and o2
+# is 0 now, `(o2 = 0) S (i2 = 0)` holds. Only at step 0 there is no step back that says so.
+update_outside_a_set_that_its_past_operator_fills_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> ({ always (([t < 2] -> (((i2[t-1]:bv[1] = 1) || (o2[t]:bv[1] = 1)) || ((o2[t]:bv[1] = 0) S (i2[t]:bv[1] = 0))))) }:tau' & ({ always (([t < 1] -> (((O (o2[t]:bv[1] = 1)) && !(o2[t-1]:bv[1] = 0)) -> [run = 3]))) }:tau ^ { always (([t < 2] -> ((O (o2[t]:bv[1] = 1)) || [run = 3]))) }:tau'))
+	> F
+
 # An update can be the second step of the run, where the clock is 1.
 update_that_waits_for_the_second_step_of_the_run_is_not_empty
 	right o1 0 1
