@@ -5315,6 +5315,46 @@ history_entry_with_a_minus_and_a_neg_defined_later
 	> neg(x:int[4]):int[4] := x
 	> sat %1
 
+history_entry_calls_a_neg_of_a_float_defined_later
+	right T
+	> neg(<:c>:f16) = {2.0}:f16
+	> neg(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {2.0}:f16
+
+# The xor changes the sign bit and is shown as a call of neg, but it was not typed as one.
+history_entry_with_a_neg_and_a_changed_sign_bit_beside_a_neg_defined_later
+	right refused
+	right text type the formula again
+	> neg(<:c>:f16) = {2.0}:f16 && (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
+	> neg(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {2.0}:f16 && <:d>:f16 = {-2.0}:f16
+
+history_entry_with_a_changed_sign_bit_alone_beside_a_neg_defined_later
+	right T
+	> (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
+	> neg(x:f16):f16 := x
+	> sat (%1) && <:d>:f16 = {-2.0}:f16
+
+history_entry_with_a_cleared_sign_bit_beside_an_abs_defined_later
+	right T
+	> abs(<:c>:f16) = {2.0}:f16 && (<:d>:f16 & {-0.0}:f16') = {2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {2.0}:f16 && <:d>:f16 = {-2.0}:f16
+
+# The numbers below 0.0 are those with the sign bit, so the order is shown as signbit(...).
+history_entry_with_an_order_below_0_beside_a_signbit_defined_later
+	right T
+	> <:d>:f16 < {0.0}:f16
+	> signbit(x:f16) := x = {1.0}:f16
+	> sat (%1) && <:d>:f16 = {-1.0}:f16
+
+# In the answer of dnf one typed call stands twice. Each is a call of the function.
+history_entry_of_a_normal_form_that_repeats_a_call
+	right T
+	> Foo(x:sbf) := x = 0
+	> dnf (Foo(<:a>:sbf) || <:b>:sbf = 0) && (<:c>:sbf = 0 || <:d>:sbf = 0)
+	> sat (%1) && <:b>:sbf = 1
+
 # The other mode reads the text again.
 history_entry_with_a_minus_read_in_another_mode_beside_a_neg
 	right refused
