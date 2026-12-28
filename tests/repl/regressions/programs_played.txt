@@ -71,3 +71,33 @@ echo_of_the_input_is_played_by_run
 	input i1 1 0 1 1
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps always o1[t]:bv[1] = i1[t]:bv[1]
+
+# Values below 3, from 3 to 6, and above 6 force (1,0), (0,0) and (0,1).
+# The fourth pattern of two bits has to stand for one of these too.
+three_ranges_of_a_wide_input
+	right o1 1 0 0 0
+	right o2 0 0 0 1
+	input i1 2 3 6 7
+	> i1 : bv[32] := in file("i1")
+	> run 4 steps G (o1[t]:bv[1] = 1 <-> i1[t]:bv[32] < {3}:bv[32]) && G (o2[t]:bv[1] = 1 <-> i1[t]:bv[32] > {6}:bv[32])
+
+# No one threshold can put the same number on both sides in one play.
+one_threshold_for_both_classes
+	right F
+	> realizable G (o1[t]:bv[32] = {5}:bv[32]) && F (o1[t] < <:c>:bv[32]) && F (o1[t] >= <:c>:bv[32])
+
+# A proper set and its complement are distinct and neither is 0 or 1.
+# After two changes the same set returns.
+complement_pair_returns_after_two_steps
+	right F
+	> realizable G (o1[t]:sbf != 0 && o1[t] != 1) && G (o1[t+1] = o1[t]') && F (o1[t+2] != o1[t])
+
+# One cut suffices for i1 alone. The comparison of o1 and i2 needs
+# both values. Below the cut copy the second input, elsewhere play 7.
+one_cut_beside_a_copy_of_the_same_width
+	right o1 5 7 11 7
+	input i1 2 3 0 4
+	input i2 5 8 11 12
+	> i1 : bv[24] := in file("i1")
+	> i2 : bv[24] := in file("i2")
+	> run 4 steps G (i1[t]:bv[24] < {3}:bv[24] ? o1[t]:bv[24] = i2[t]:bv[24] : o1[t]:bv[24] = {7}:bv[24])
