@@ -430,3 +430,16 @@ two_quotations_name_both_sources_of_a_constant_type_conflict
 	right text :sbf in
 	right text :bv\[2\] in
 	> sat { <:c>:sbf = 0 }:tau != 0 && { <:c>:bv[2] = 1 }:tau != 0
+
+# The 1 at the end of the name is no bit of type tau: the body is a term with a free name.
+braces_around_a_name_that_ends_in_1
+	right refused
+	right text braces around a term of type tau
+	> sat {x1:tau} = 1
+
+# A definition behind the term is no second statement.
+braces_around_a_term_before_a_definition
+	right refused
+	right text is already the set of programs
+	right no Multiple main formulas
+	> normalize { { always o1[t]:bv[1] = 0 }:tau. g(x:bv[1]) := x = 0. }:tau != 0
