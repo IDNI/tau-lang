@@ -200,7 +200,7 @@ struct node_hash {
 /// (the head of an application, or one recorded inside a leaf).
 using varset = std::set<vid>;
 using vids = std::vector<vid>;
-using vidset = std::set<vid>;
+using vidset = varset;
 
 /**
  * @brief The IR store: variables, hash-consed terms and formulas, and their
@@ -356,8 +356,9 @@ struct ir {
 	/// The exponent t^s = AND_l (t_l + s_l)': the Boolean value that the two
 	/// argument tuples are equal.
 	tid exponent(const std::vector<tid>& t, const std::vector<tid>& s) {
+		if (t.size() != s.size()) return zero_;
 		tid r = one_;
-		for (size_t l = 0; l < t.size() && l < s.size(); ++l)
+		for (size_t l = 0; l < t.size(); ++l)
 			r = conj(r, neg(xr(t[l], s[l])));
 		return r;
 	}
@@ -446,8 +447,9 @@ struct ir {
 		if (body == T_ || body == F_) return body;
 		const varset& s = fv(body);
 		std::vector<vid> kept;
+		std::unordered_set<vid> seen;
 		for (vid v : vs)
-			if (s.contains(v) && std::find(kept.begin(), kept.end(), v) == kept.end())
+			if (s.contains(v) && (vs.size() == 1 || seen.insert(v).second))
 				kept.push_back(v);
 		if (kept.empty()) return body;
 		// one block: a quantifier of the same kind right below merges in
@@ -492,8 +494,8 @@ struct ir {
 	tid over(tid x, Fn&& fn, const bool& stop = go_on) {
 		const tnode& n = terms[x];
 		if (n.k == tk::app) {
-			const std::vector<tid> at = each(n.ch, fn);
-			return stop ? x : app(n.a, at);
+			std::vector<tid> at = each(n.ch, fn);
+			return stop ? x : app(n.a, std::move(at));
 		}
 		if (n.ch.empty()) return x;
 		const tid a = fn(n.ch[0]), b = n.k == tk::neg ? a : fn(n.ch[1]);
@@ -524,51 +526,52 @@ struct ir {
 	const std::vector<tid>& parts(tid x) const { return terms[x].ch; }
 	const std::vector<fid>& parts(fid x) const { return formulas[x.v].ch; }
 	/// fn of each node of @p x, itself included, a node before its parts and the
-	/// last part first. What stands below a node is left out where fn says false.
+	/// last part first. False prunes a subtree. Setting stop ends the walk.
 	template <typename Id, typename Fn>
-	void visit(Id x, Fn&& fn) const {
+	void visit(Id x, Fn&& fn, const bool& stop = go_on) const {
 		std::unordered_set<Id, id_hash> seen;
 		std::vector<Id> todo{ x };
-		while (!todo.empty()) {
+		while (!stop && !todo.empty()) {
 			const Id y = todo.back();
 			todo.pop_back();
-			if (seen.insert(y).second && fn(y))
+			if (seen.insert(y).second && fn(y) && !stop)
 				todo.insert(todo.end(), parts(y).begin(), parts(y).end());
 		}
 	}
 
 	// --- free variables (cached) ---------------------------------------------
 
+	// Cache requested roots and shared children. Accumulate an unshared
+	// chain directly into the caller's set, without retaining its prefixes.
 	const varset& fv_t(tid x) {
-		if (auto it = tfv.find(x); it != tfv.end()) return it->second;
-		varset s;
-		const tnode& n = terms[x];
-		switch (n.k) {
-		case tk::var: s.insert(n.a); break;
-		case tk::leaf: s = leaf_fv[n.a]; break;
-		case tk::app: s.insert(n.a); [[fallthrough]];
-		default:
-			for (tid c : n.ch) { const varset& cs = fv_t(c); s.insert(cs.begin(), cs.end()); }
-		}
-		return tfv.emplace(x, std::move(s)).first->second;
+		auto [it, fresh] = tfv.try_emplace(x);
+		varset& s = it->second;
+		if (fresh) gather(x, s, true);
+		return s;
 	}
 	const varset& fv(fid x) {
-		if (auto it = ffv.find(x); it != ffv.end()) return it->second;
-		varset s;
-		const fnode& n = formulas[x.v];
-		switch (n.k) {
-		case fk::eq0: case fk::ne0: s = fv_t(n.a); break;
-		case fk::opaque: s = opaque_fv[n.a]; break;
-		case fk::conj: case fk::disj:
-			for (fid c : n.ch) { const varset& cs = fv(c); s.insert(cs.begin(), cs.end()); }
-			break;
-		case fk::ex: case fk::all:
-			s = fv(n.ch[0]);
-			for (vid v : n.vars) s.erase(v);
-			break;
-		default: break;
+		const fnode& root = f(x);
+		if (root.is_atom()) return fv_t(root.a);
+		auto [it, fresh] = ffv.try_emplace(x);
+		varset& s = it->second;
+		if (!fresh) return s;
+		if (root.binds()) {
+			s = fv(root.ch[0]);
+			for (vid v : root.vars) s.erase(v);
+			return s;
 		}
-		return ffv.emplace(x, std::move(s)).first->second;
+		std::vector<fid> todo{ x };
+		while (!todo.empty()) {
+			const fid a = todo.back();
+			todo.pop_back();
+			const fnode& n = f(a);
+			if (a != x && (n.binds() || fuses[a.v] > 1 || ffv.contains(a)))
+				include(s, fv(a));
+			else if (n.k == fk::opaque) include(s, opaque_fv[n.a]);
+			else if (n.is_atom()) gather(n.a, s);
+			else todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+		return s;
 	}
 	bool mentions(fid x, vid v) { return fv(x).contains(v); }
 	bool mentions_t(tid x, vid v) { return fv_t(x).contains(v); }
@@ -623,24 +626,61 @@ struct ir {
 private:
 	tid zero_ = 0, one_ = 0;
 	fid T_{}, F_{};
-	std::unordered_map<tnode, tid, node_hash> tmap;
-	std::unordered_map<fnode, fid, node_hash> fmap;
+	using node_hash_index = std::unordered_multimap<size_t, uint32_t>;
+	node_hash_index tmap, fmap;
+	std::vector<uint8_t> tuses, fuses; // number of parents, saturated at two
 	std::unordered_map<tid, varset> tfv;
 	std::unordered_map<fid, varset, id_hash> ffv;
 	std::unordered_map<fid, fid, id_hash> neg_memo;
 
+	static void include(varset& s, const varset& from) {
+		s.insert(from.begin(), from.end());
+	}
+	void gather(tid x, varset& s, bool root = false) {
+		std::vector<tid> todo{ x };
+		while (!todo.empty()) {
+			const tid a = todo.back();
+			todo.pop_back();
+			if ((!root || a != x) && (tuses[a] > 1 || tfv.contains(a))) {
+				include(s, fv_t(a));
+				continue;
+			}
+			const tnode& n = t(a);
+			if (n.k == tk::leaf) include(s, leaf_fv[n.a]);
+			if (n.k == tk::var || n.k == tk::app) s.insert(n.a);
+			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+	}
+	static void used(uint8_t& n) { if (n < 2) ++n; }
+
+	// The deque owns each node. Hash collisions compare its full contents.
+	template <typename Node>
+	static uint32_t intern(Node n, std::deque<Node>& nodes, node_hash_index& ids) {
+		const size_t hash = node_hash{}(n);
+		const auto [begin, end] = ids.equal_range(hash);
+		for (auto it = begin; it != end; ++it)
+			if (nodes[it->second] == n) return it->second;
+		const auto id = static_cast<uint32_t>(nodes.size());
+		nodes.push_back(std::move(n));
+		ids.emplace(hash, id);
+		return id;
+	}
 	tid mk_t(tnode n) {
-		if (auto it = tmap.find(n); it != tmap.end()) return it->second;
-		terms.push_back(n);
-		const tid id = static_cast<tid>(terms.size() - 1);
-		tmap.emplace(std::move(n), id);
+		const tid id = intern(std::move(n), terms, tmap);
+		if (id == tuses.size()) {
+			tuses.push_back(0);
+			for (tid c : terms[id].ch) used(tuses[c]);
+		}
 		return id;
 	}
 	fid mk_f(fnode n) {
-		if (auto it = fmap.find(n); it != fmap.end()) return it->second;
-		formulas.push_back(n);
-		const fid id{ static_cast<uint32_t>(formulas.size() - 1) };
-		fmap.emplace(std::move(n), id);
+		const fid id{ intern(std::move(n), formulas, fmap) };
+		if (id.v == fuses.size()) {
+			fuses.push_back(0);
+			const fnode& a = f(id);
+			for (fid c : a.ch) used(fuses[c.v]);
+			if (a.is_atom()) used(tuses[a.a]);
+		}
 		return id;
 	}
 	bool is_neg_of(tid x, tid y) const {
