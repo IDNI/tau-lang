@@ -65,12 +65,13 @@ second_tuple_type_below_a_binder_of_a_member_is_refused
 	> type Q = {a:sbf}
 	> sat ex x:P (x.b = 0 && (ex x.a x:Q = 1))
 
-# README 3517. Only the inner f is applied. The constant-one function works.
+# README, "Quantifiers over functions": a name is what the quantifier binds. Only the
+# inner f is applied. The constant-one function works.
 tuple_binder_with_a_nested_function_of_the_same_name
 	right T
 	> sat type P = {a:sbf, b:sbf}. ex f:P (ex f:bf<sbf>[1->1] f(0) = 1)
 
-# README 3738. The call in d applies its function parameter to one argument.
+# The call in d applies its function parameter to one argument.
 function_parameter_uses_its_own_arity_beside_a_tuple_definition
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -78,7 +79,8 @@ function_parameter_uses_its_own_arity_beside_a_tuple_definition
 	> d(f:bf<sbf>[1->1]) := f(0) = 1
 	> sat ex g:bf<sbf>[1->1] d(g)
 
-# README 3513-3519. The alias denotes a unary function here too.
+# A declared type stands for its definition. The alias denotes a unary function here
+# too.
 bound_function_through_an_alias_hides_a_tuple_definition
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -86,7 +88,7 @@ bound_function_through_an_alias_hides_a_tuple_definition
 	> f(x:P) := x.a = 0
 	> sat ex f:U f(0) = 1
 
-# README 3587-3599. Two results still require both inputs.
+# Two results still require both inputs.
 bound_transformation_takes_no_arguments_from_a_tuple_definition
 	right refused
 	right text f takes 2 argument\(s\), but is applied to 1
@@ -94,7 +96,7 @@ bound_transformation_takes_no_arguments_from_a_tuple_definition
 	> f(x:P) := x.a = 0
 	> sat ex f:bf<sbf>[2->2] f(0) = (0, 0)
 
-# README 6744-6752. The inner x has no p and hence no p.a.
+# The inner x has no p and hence no p.a.
 a_member_of_a_member_cannot_reach_past_a_scalar_binder
 	right refused
 	right text x[.]p[.]a
@@ -102,14 +104,14 @@ a_member_of_a_member_cannot_reach_past_a_scalar_binder
 	> type L = {p:P}
 	> sat ex x:L (x.p.a = 1 && (ex x:sbf x.p.a = 1))
 
-# README 6758-6768. The annotation types the outer x even below ex x.a,
-# so both occurrences of b refer to one value. It cannot be both 0 and 1.
+# The annotation types the outer x even below ex x.a, so both occurrences of b refer to
+# one value. It cannot be both 0 and 1.
 a_tuple_annotation_under_a_member_binder_types_its_siblings
 	right F
 	> type P = {a:sbf, b:sbf}
 	> sat ex x (x.b = 0 && (ex x.a x:P = 1))
 
-# README 6758-6768. No binder of x intervenes, even at depth two.
+# No binder of x intervenes, even at depth two.
 a_member_of_a_member_does_not_allow_a_second_type_for_its_root
 	right refused
 	right text conflicting type annotations for a variable .*name=x
@@ -118,8 +120,8 @@ a_member_of_a_member_does_not_allow_a_second_type_for_its_root
 	> type Q = {p:P}
 	> sat ex x:L (x.b = 0 && (ex x.p.a x:Q = 1))
 
-# README 6051, 6824-6834. The stream and constant each give two sbf
-# arguments to the replacement. Both values can be 0.
+# A tuple as an argument counts as its members. The stream and constant each give two
+# sbf arguments to the replacement. Both values can be 0.
 a_tuple_stream_supplies_the_two_parameters_of_the_replacement
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -137,8 +139,8 @@ a_tuple_constant_supplies_the_two_parameters_of_the_replacement
 	> k(u:sbf, v:sbf) := u = v
 	> sat k(<:c>:R)
 
-# docs/design/definitions.md 260. Only the first command sees the local
-# definition. In the next command f takes a and b again, and a can be 0.
+# A definition of a command never reaches the session. Only the first command sees the
+# local definition. In the next command f takes a and b again, and a can be 0.
 a_local_tuple_parameter_does_not_replace_the_session_parameter
 	right text %[0-9]+: T.*%[0-9]+: T
 	right no does not have the members
@@ -148,17 +150,17 @@ a_local_tuple_parameter_does_not_replace_the_session_parameter
 	> sat f(y:R) := y.c = 1. f(1)
 	> sat ex x:P f(x)
 
-# README 7478-7483, 6837. The definition of f in the same specification
-# can follow its call. The 0 in h gives f the pair (0, 0).
+# The definition of f in the same specification can follow its call. The 0 in h gives f
+# the pair (0, 0).
 a_later_tuple_parameter_types_a_zero_in_an_earlier_definition
 	right T
 	> type P = {a:sbf, b:sbf}
 	> sat h() := f(0). f(x:P) := x.a = 0. h()
 
-# docs/design/definitions.md 43 and README 6830. The two definitions have
-# two and three arguments. X supplies the two of the first one. As in
-# adt-control-zero_for_a_later_scalar_parameter, a bare 0 still uses
-# the last head written with one parameter. Its third member is 0.
+# A name with two numbers of arguments is two definitions. The two definitions have two
+# and three arguments. X supplies the two of the first one. As in
+# adt-control-zero_for_a_later_scalar_parameter, a bare 0 still uses the last head
+# written with one parameter. Its third member is 0.
 two_definitions_written_with_one_tuple_each_keep_their_own_members
 	right text %[0-9]+: T.*%[0-9]+: F
 	right no does not have the members
@@ -169,8 +171,8 @@ two_definitions_written_with_one_tuple_each_keep_their_own_members
 	> sat ex X:P f(X)
 	> sat f(0)
 
-# README 6824-6834. The one-argument definition takes f(0), but a pair
-# still calls the first definition, which requires a and b.
+# The one-argument definition takes f(0), but a pair still calls the first definition,
+# which requires a and b.
 a_scalar_overload_does_not_discard_the_members_of_a_tuple_parameter
 	right refused
 	right text a tuple argument does not have the members .*name=f
@@ -180,8 +182,10 @@ a_scalar_overload_does_not_discard_the_members_of_a_tuple_parameter
 	> f(y:sbf) := y = 1
 	> sat ex X:R f(X)
 
-# README 5301-5304, 6833-6838. The later recurrence takes the call.
-# Its tuple stands second. With X.b = 1 its fixed point X.b = 0 is false.
+# README, "Functions and predicates": the recurrence stated later has the calls without
+# an index, and "Errors and re-declaration": tuples must stand where the definition has
+# tuple parameters. The later recurrence takes the call. Its tuple stands second. With
+# X.b = 1 its fixed point X.b = 0 is false.
 the_tuple_of_a_fixed_point_stands_where_the_recurrence_takes_it
 	right F
 	> type P = {a:sbf, b:sbf}
@@ -199,8 +203,9 @@ the_replaced_unindexed_definition_cannot_move_a_tuple_argument
 	> k[n](x:sbf, y:P) := k[n-1](x, y)
 	> sat ex X:P k(X, 0)
 
-# README 5301-5304. The recurrence keeps k[0], but k without an index
-# now takes two scalars. It cannot get its second argument from k[0].
+# The definition stated last has the calls without an index. The recurrence keeps k[0],
+# but k without an index now takes two scalars. It cannot get its second argument from
+# k[0].
 a_later_ordinary_definition_does_not_borrow_the_recurrence_tuple
 	right refused
 	right text takes 2 argument\(s\), the call gives 1
@@ -210,8 +215,8 @@ a_later_ordinary_definition_does_not_borrow_the_recurrence_tuple
 	> k(u:sbf, v:sbf) := u = 0
 	> sat k(0)
 
-# README 6051-6053. Passing X is passing X.c and X.d. The first is an
-# sbf and the replacement takes a bv[4] there. The old names do not matter.
+# Passing X is passing X.c and X.d. The first is an sbf and the replacement takes a
+# bv[4] there. The old names do not matter.
 the_replacement_itself_decides_which_member_has_the_wrong_type
 	right refused
 	right text argument of type sbf where the definition .* takes bv\[4\]
