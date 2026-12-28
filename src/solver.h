@@ -214,32 +214,26 @@ tref var, tref term);
 /**
  * @brief Solves the given tau form.
  *
- * Normalizes @p form and solves its DNF clauses one by one, after reading
- * off the single-variable assignments of each and partitioning its atoms
- * by type. A mixed-type extreme satisfies the formula and bounds every
- * solution in every coordinate. In general mode the first clause with a
- * solution answers. In single-type minimum and maximum modes every
- * clause is solved and the answer is one no
- * other clause's extreme lies strictly below (above), then the answer is
- * checked against the whole formula: while it has a solution strictly
- * beyond the answer, in the order of each variable's type, the answer
- * moves to the extreme of those. In general mode a pure-equality bitvector
- * clause gets a ground zero of each equation, so every value is a constant
- * a caller can commit as a model (min and max of a bitvector go to its
- * theory solver); `lgrs` returns the reproductive solution instead. Reads
- * `lgrs_max_vars`.
+ * General mode solves independent conjuncts separately and takes the
+ * first successful path of each. Each path supplies assignments and
+ * systems of equations grouped by type. Pure bitvector equalities within
+ * `lgrs_max_vars` get ground solutions by algebraic elimination.
+ *
+ * Minimum and maximum answer for the free variables, including requested
+ * coordinates lost to simplification. A single point or arithmetic type
+ * uses the written tuple order when supplied. For Boolean algebras we
+ * seek a solution with no strict improvement in the coordinate order.
+ * A candidate from one path must pass the check against the whole formula.
+ * With several types the candidate must bound every solution in every
+ * coordinate. An incomparable solution rules it out.
  * @tparam node Tree node type.
- * @param form The tau form to solve; `always`/`sometimes` wrappers of an
- * atom are accepted, the full-LTL operators are not.
- * @param options The solver options; `type_id` is set per partition.
- * @return The solution. Errors: `code::unsat` alone when no clause has a
- * solution; `code::solver_error` when a point solver cannot decide;
- * `code::internal_error` when a value built failed its own check (no
- * `code::unsat` then) or a point solver's model fails an atom;
- * `code::unsupported_operation` for a
- * full-LTL operator or a clause the solver cannot handle;
- * `code::invalid_argument` for a null @p form; `code::internal_error` when
- * normalization fails.
+ * @param form The formula to solve. Atoms may have `always` or `sometimes` wrappers.
+ * @param options The solver options. Each partition sets its own `type_id`.
+ * @return A solution, `code::unsat` for a refutation, or the diagnostic
+ * that prevented an answer. Missing an extreme on a satisfiable formula
+ * gives `code::solver_error`. A null formula gives `code::invalid_argument`,
+ * a full-LTL operator or unsupported clause gives `code::unsupported_operation`,
+ * and a failed model check or normalization gives `code::internal_error`.
  */
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options);

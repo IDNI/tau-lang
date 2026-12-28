@@ -90,7 +90,7 @@ it names, `1` included, since programs send decimals.
 
 ## Which solution plain `solve` prints
 
-`solve_paths` leaves equations of an arithmetic type together. Reading `x = t` as an
+`solve_path` leaves equations of an arithmetic type together. Reading `x = t` as an
 assignment first would give every input of `t` left free by the other equations all
 ones. Instead, `solve_arithmetic_partition` substitutes known constants, then chooses
 how to solve what remains. Pure equalities within `lgrs-max-vars` start with all

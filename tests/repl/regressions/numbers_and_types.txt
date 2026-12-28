@@ -836,3 +836,36 @@ zero_or_complement_zero_over_two_bits_stays_with_widening
 	right text %1: x:bv\[2\] = [01] \|\| x:bv\[2\] = [01]
 	> set bv-widening on
 	> n x:bv[2] = 0 || x' = 0
+
+# Both equalities hold at every value. The greatest pair is (3, 1).
+solve_product_keeps_both_coordinates_when_every_atom_folds
+	right text x := [{] 3 [}]:bv\[2\]
+	right text b := [{] 1 [}]:sbf
+	> solve --max (x:bv[2] = x && b:sbf = b)
+
+# The disequality fails for all four values. No choice of b can repair it.
+solve_product_false_has_no_candidate_even_with_free_endpoints
+	right text [Nn]o solution
+	right no := |no minimum|no least
+	> solve --min (x:bv[2] != x && b:sbf = b)
+
+# The second alternative permits x = 1 with any b, including its least value.
+solve_product_absent_group_can_attain_its_endpoint
+	right text x := [{] 1 [}]:bv\[2\]
+	right text b := [{] 0 [}]:sbf
+	> solve --min ((x:bv[2] = {2}:bv[2] && b:sbf = 0) || x = {1}:bv[2])
+
+# Twice a two-bit word is even. This refutes the path independently of
+# the comparison of the capture with words of two different widths.
+solve_product_empty_part_refutes_an_unread_path
+	right text [Nn]o solution
+	right no := |cannot read|no maximum|no greatest
+	> solve --max (x:bv[4] > {13}:bv[4] && x < $a && $a != {0}:bv[8] && z:bv[2] + z = {1}:bv[2])
+
+# The bound x can be 3 independently of the free x. The first free name
+# is y, whose least value is 0. The least different x is then 1.
+solve_lexicographic_order_starts_with_the_first_free_occurrence
+	right text y := [{] 0 [}]:bv\[2\]
+	right text x := [{] 1 [}]:bv\[2\]
+	right no x := [{] 3 [}]|no least|no minimum
+	> solve --min ((ex x:bv[2] (x = {3}:bv[2])) && y:bv[2] != x:bv[2])
