@@ -6384,6 +6384,43 @@ an_update_that_copies_an_input_not_read
 	> F
 	> F
 
+# Two steps back the read has no value at the first two steps of the update: a guard for the
+# first one alone would be refused again.
+an_update_that_copies_an_input_not_read_two_steps_back
+	right text no update was performed
+	right text the run did not read it
+	right text as in \[t > 1\] ->
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 3] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G (o4[t]:bv[1] = i5[t-2]:bv[1])
+	> F
+	> F
+
+an_update_that_copies_an_input_not_read_two_steps_back_guarded
+	right o4 x x x x 0 1
+	right no no update was performed
+	> i0 : tau := in console
+	> i5 : bv[1] := in console
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> o4 : bv[1] := out console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 3] -> o2[t]:bv[1] = i5[t]:bv[1])
+	> F
+	> G ([t > 1] -> o4[t]:bv[1] = i5[t-2]:bv[1])
+	> F
+	> 0
+	> F
+	> 1
+	> F
+	> 0
+	> F
+	> 1
+
 an_update_that_copies_an_input_not_read_with_goals
 	right text no update was performed
 	right text the run did not read it

@@ -111,6 +111,11 @@ set(_once_five_back "G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O(o1[t-5]:bv[8] = { 4 }:b
 revision_history_relative(once_beyond "${_keep_3}" "" "${_once_five_back}"
 	"guard the read inside the past operator, as in O\\(\\[t >= 2\\] && [^\n]*\n.*no update was performed.*Execution step: 10"
 	"Updated specification|o2\\[[0-9]+\\] :=")
+# At a fixed step no guard helps: the update is refused by the number of the step.
+revision_history_relative(once_fixed "${_keep_3}" ""
+	"G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O(o1[-5]:bv[8] = { 4 }:bv[8]))"
+	"the update reads step 2, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\); no update was performed"
+	"guard the read|Updated specification|o2\\[[0-9]+\\] :=")
 revision_history_relative(once_guarded "${_keep_3}" ""
 	"G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O([t >= 2] && o1[t-5]:bv[8] = { 4 }:bv[8]))"
 	"o2\\[9\\] := 1\n.*o2\\[10\\] := 1"
