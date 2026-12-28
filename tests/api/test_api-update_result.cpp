@@ -273,6 +273,18 @@ TEST_SUITE("the result of an update") {
 		step("0", "1");
 	}
 
+	// No step after the update has run < 1, so nothing asks for the step
+	// before o6 began. A run that starts again has such a step.
+	TEST_CASE("a clock of the run that has expired counts again after a reset") {
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		CHECK_UPDATE(run.give("always (o6[t]:sbf = o5[t-1*]:sbf && "
+			"([run < 1] -> o6[t-1]:sbf = 1)).").update, applied(1));
+		auto reset = run.i.reset();
+		REQUIRE_FALSE(reset.has_value());
+		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
+	}
+
 	TEST_CASE("a reset refuses a rule that needs the output before step 0") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
