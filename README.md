@@ -4651,7 +4651,8 @@ cover a divisor that can vanish at a value of `x` before relying on the
 comparison. A term on its own, such as `n 0 / x:bv[2]`, has no surrounding
 formula to cover zero and is refused. A formula kept in history can still
 be used in a question that covers zero. When simplification could lose
-that choice, `n` and `qelim` keep the typed formula and say why. `solve --min`
+that choice, `n`, `qelim` and the normal forms other than `nnf`, which keeps
+each comparison, keep the typed formula and say why. `solve --min`
 and `solve --max` answer where the least or greatest solution is the same for
 every quotient.
 

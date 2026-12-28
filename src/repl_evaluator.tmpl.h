@@ -162,11 +162,16 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 }
 
 /// The whole text of @p fm, without definitions of the parts it repeats
-/// (tree::to_str): it stands inside another line.
+/// (tree::to_str): it stands inside another line. A mark on a division
+/// (division_operand) is no text and would keep the casts of its operands visible.
 template <NodeType node>
 std::string text_in_place(tref fm) {
+	const tref bare = [&] {
+		use_hooks_guard<node> hooks_off(false); // a quotient of constants stays one
+		return unmark_division<node>(fm);
+	}();
 	std::stringstream ss;
-	tree<node>::get(fm).print(ss);
+	tree<node>::get(bare).print(ss);
 	// a stream that finds no memory notes it and drops the rest
 	if (!ss) throw std::bad_alloc();
 	return ss.str();

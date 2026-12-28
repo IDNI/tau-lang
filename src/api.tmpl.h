@@ -1119,17 +1119,18 @@ bool keep_division(tref& fm, result<tref>& r);
 // A normal form of @p expr: simplified with the registered definitions it
 // calls (join_registered_definitions), its definitions applied, then
 // @p on_wff for a formula and @p on_bf for a term; @p name names the form
-// in the error a null result gives.
+// in the error a null result gives. A form that @p keeps_comparisons loses no
+// quotient whose divisor can be 0.
 template <NodeType node, typename W, typename B>
 result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
-	std::string_view name)
+	std::string_view name, bool keeps_comparisons = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
-	if (keep_division<node>(a, r)) return r.with_value(a);
+	if (!keeps_comparisons && keep_division<node>(a, r)) return r.with_value(a);
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
 	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }
@@ -1195,7 +1196,7 @@ result<tref> api<node>::nnf(tref expr) {
 			[](tref a) { return result<tref>(to_nnf<node>(a)); },
 			[](tref a) {
 				return result<tref>(push_negation_in<node, false>(a));
-			}, "NNF");
+			}, "NNF", true);
 	});
 }
 
