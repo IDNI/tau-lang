@@ -137,10 +137,10 @@ predicate_named_neg_without_a_type
 	> neg(x:sbf) := x = 0
 	> sat neg(o1[0]:sbf)
 
-# The argument is a number and the definition has the type tau: refused, not
-# answered by the built-in neg.
+# The call gives g the type bv[8], and g gives it to neg: 2 + 3 = 5, where the built-in
+# neg gives 254.
 function_without_types_calls_a_later_neg
-	right refused
+	right text %1: \{ 5 \}:bv\[8\]
 	> g(x) := neg(x). neg(x) := x + {3}. n g({2}:bv[8])
 
 # g calls the neg that is defined after it: 2 + 3 = 5, where the built-in neg
@@ -3575,15 +3575,26 @@ recurrence_with_a_complement_of_a_number_in_a_constant_broken
 	> r[n]() := r[n-1]()
 	> sat { (G r()) && o1[0]:bv[2] = {1}:bv[2] }:tau != 0
 
-# A definition has the types of its own text. k is of type tau, in braces as outside them.
+# The text of k leaves its type open, and the comparison gives it, in braces as outside
+# them. A type that the text gives stays.
+function_without_a_type_beside_sbf_in_a_constant
+	right T
+	> k() := 1
+	> sat { o1[0]:sbf = k() }:tau != 0
+
+function_without_a_type_beside_sbf
+	right T
+	> k() := 1
+	> sat o1[0]:sbf = k()
+
 function_of_type_tau_beside_sbf_in_a_constant
 	right refused
-	> k() := 1
+	> k():tau := 1
 	> sat { o1[0]:sbf = k() }:tau != 0
 
 function_of_type_tau_beside_sbf
 	right refused
-	> k() := 1
+	> k():tau := 1
 	> sat o1[0]:sbf = k()
 
 # The definitions of a command go before those of the session in every constant of it, at

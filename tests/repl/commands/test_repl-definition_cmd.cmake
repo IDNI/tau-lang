@@ -121,17 +121,17 @@ set_tests_properties("test_repl-definitions-rr_case_type_mismatch_fixpoint" PROP
 # A call whose argument types can never match its definition's parameter
 # types used to be left silently unexpanded (the rules simply never fired);
 # it is now rejected at assembly time with an error naming both sides. An
-# untyped parameter or argument counts as tau -- that is how rule matching
-# treats it -- so only a genuinely unmatchable pairing errors.
+# parameter whose definition gives it no type takes that of its calls, so only
+# one that is typed can disagree.
 add_repl_test(definitions-call_arg_type_mismatch
 	"pr2(u) := (u:sbf = 0). n pr2(z:tau)"
 	"disagrees with" NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-call_arg_type_mismatch" PROPERTIES TIMEOUT 60)
 # The whole-tuple form of the same defect (demo_4.4 territory): the Point
-# flattens into sbf members, but the definition's second parameter is
-# untyped (= tau), so the call could never match.
+# flattens into sbf members, but the definition's second parameter is of type
+# tau, so the call could never match.
 add_repl_test(definitions-whole_tuple_call_arg_type_mismatch
-	"origin(u,v) := (u:sbf = 0 && v = 0). type Point = {a: sbf, b: sbf}. n (p:Point = p) && origin(p)"
+	"origin(u,v:tau) := (u:sbf = 0 && v = 0). type Point = {a: sbf, b: sbf}. n (p:Point = p) && origin(p)"
 	"disagrees with" NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-whole_tuple_call_arg_type_mismatch" PROPERTIES TIMEOUT 60)
 # A definition whose call can never match a definition already given is
@@ -1693,8 +1693,8 @@ add_multiline_repl_test(definitions-untyped_body_in_a_constant_of_an_update
 	"Updated specification.*o1\\[1\\] +:= F"
 	STDIN "p() := G o1[t] = 0\\nrun 3 steps G(u[t] = i1[t]) && G(o4[t]:sbf = 0)\\n{ p() }:tau & { G o1[t] = 0 }:tau\\nF\\nq\\nq\\n"
 	FAIL_REGEX "failed|no update was performed" REQUIRES ltlsynt)
-# a function without arguments has the type its own text gives it, tau where it gives
-# none, whatever the call stands beside
+# a function without arguments has the type its own text gives it, else that of what the
+# call stands beside, tau where that has none
 foreach(_name k neg_k dim)
 	foreach(_case "default|o1[t]|" "sbf|o1[t]:sbf|:sbf" "tau|o1[t]:tau|")
 		string(REPLACE "|" ";" _case "${_case}")
@@ -1732,7 +1732,7 @@ foreach(_case "outside|o1[0]:sbf = k()" "inside|{ o1[0]:sbf = k() }:tau != 0")
 	list(GET _case 0 _name)
 	list(GET _case 1 _question)
 	add_repl_test(definitions-function_of_type_tau_beside_sbf_refused_${_name}
-		"k() := 1. sat ${_question}" "Incompatible type information in k"
+		"k():tau := 1. sat ${_question}" "Incompatible type information in k"
 		NO_TRACE FAIL_REGEX "%1: ")
 endforeach()
 
