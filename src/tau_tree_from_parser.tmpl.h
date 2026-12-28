@@ -62,16 +62,25 @@ std::vector<size_t> stored_fragments(tref fm) {
 }
 
 template <NodeType node>
-tref stored_fragments_under_always(tref fm, const std::vector<size_t>& positions) {
+tref map_stored_fragments(tref fm, const std::vector<size_t>& positions,
+	const auto& replace)
+{
 	using tau = tree<node>;
 	if (positions.empty()) return fm;
 	trefs commands = tau::get(fm).get_children();
-	for (size_t i : positions) {
-		const auto& cmd = tau::get(commands[i]);
-		commands[i] = tau::get(cmd.value, tau::get(cmd[0].value,
-			tau::build_wff_always(cmd[0].first())));
-	}
+	for (size_t i : positions)
+		if (i < commands.size()) commands[i] = replace(i, commands[i]);
 	return tau::get(tau::cli, commands);
+}
+
+template <NodeType node>
+tref stored_fragments_under_always(tref fm, const std::vector<size_t>& positions) {
+	using tau = tree<node>;
+	return map_stored_fragments<node>(fm, positions, [](size_t, tref n) {
+		const auto& cmd = tau::get(n);
+		return tau::get(cmd.value, tau::get(cmd[0].value,
+			tau::build_wff_always(cmd[0].first())));
+	});
 }
 
 // Checks use the shifted form even for a structural command. Keeping a
@@ -1550,6 +1559,98 @@ private:
 	}
 };
 
+// A decision starts at step zero. Check the original offsets first,
+// since writing out a call can remove its index.
+template <NodeType node>
+result<tref> shift_and_check_input(tref unshifted,
+	const typename tree<node>::get_options& options)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(bool negative, has_negative_offset<node>(unshifted));
+	if (negative) return r.with_error(code::type_error,
+		messages::formula_has_semantic_error);
+
+	tref fm = unshifted;
+	{
+		std::optional<defer_past_forward_shift_scope> defer;
+		if (options.defer_past_forward_shift) defer.emplace();
+		std::optional<start_reads_at_zero_scope> zero;
+		if (options.check_spec_time && options.start_at_zero) zero.emplace();
+		// Inference will guard comparisons and shift each side of a
+		// semantic operator when its types are known.
+		std::optional<reads_untyped_scope> untyped;
+		if (!options.infer_ba_types) untyped.emplace();
+		if (options.infer_ba_types || !tau::get(fm).find_top(is_semantic_operator<node>)) {
+			TAU_TRY(fm, shift_forward_references<node>(fm));
+		}
+	}
+
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (options.infer_ba_types) {
+			TAU_TRY(fm, expand_enclosing_definitions<node>(fm, options.context));
+		}
+	}
+	TAU_TRY(bool invalid, has_semantic_error<node>(fm));
+	if (invalid) return r.with_error(code::type_error,
+		messages::formula_has_semantic_error);
+
+	if (!options.history_lookup || !tau::get(unshifted).is(tau::cli))
+		return r.with_value(fm);
+	TAU_TRY(tref shown, with_quantifiers_given_back<node>(unshifted, fm));
+	// A specification returned by whatis can itself refer to its
+	// definitions inside a constant.
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (shown != fm) {
+			TAU_TRY(shown, expand_enclosing_definitions<node>(shown, options.context));
+		}
+	}
+	return r.with_value(shown);
+}
+
+// Check an open fragment under a time binder, then give back its free
+// indices. The typed copy kept for the next command needs them too.
+template <NodeType node>
+result<tref> read_input_time(tref input, tref as_typed,
+	const typename tree<node>::get_options& options)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	if (options.check_spec_time) {
+		for (tref spec : input_specifications<node>(input)) {
+			TAU_TRY([[maybe_unused]] bool bound, options.check_spec_time(spec));
+		}
+		TAU_TRY([[maybe_unused]] bool written_bound,
+			check_spec_time_written_out<node>(input, options.check_spec_time));
+	}
+
+	const bool fragment = options.keep_free_time && open_time_fragment<node>(input);
+	auto scope = [&](tref fm, std::vector<size_t>& positions, bool warn) {
+		const tref flat = unnest_nested_always<node>(fm);
+		if (warn && !fragment) warn_implicit_always_of_input<node>(flat, r);
+		if (options.history_lookup) positions = stored_fragments<node>(fm);
+		return fragment ? scope_bare_clauses<node>(flat)
+			: stored_fragments_under_always<node>(flat, positions);
+	};
+	std::vector<size_t> wrapped;
+	const tref unshifted = scope(input, wrapped, options.warn_implicit_always);
+	if (options.before_shift) {
+		std::vector<size_t> other;
+		*options.before_shift = as_typed && as_typed != input
+			? scope(as_typed, other, false) : unshifted;
+	}
+	TAU_TRY(tref fm, shift_and_check_input<node>(unshifted, options));
+	if (!wrapped.empty() && input != fm) {
+		auto restore = [&](tref& line, tref original) {
+			line = map_stored_fragments<node>(line, wrapped,
+				[original](size_t i, tref) { return tau::get(original)[i].get(); });
+		};
+		restore(fm, input);
+		if (options.before_shift && as_typed) restore(*options.before_shift, as_typed);
+	}
+	return r.with_value(fragment ? input : fm);
+}
+
 /** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
 template <NodeType node>
 result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
@@ -1652,106 +1753,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 		}
 
-		if (options.check_spec_time) {
-			// as written, each specification run with the definitions
-			// registered now
-			for (tref spec : input_specifications<node>(transformed)) {
-				TAU_TRY([[maybe_unused]] bool bound, options.check_spec_time(spec));
-			}
-			// and, in a REPL command, with the calls written out, as the
-			// formula typed with each call replaced by its body is
-			TAU_TRY([[maybe_unused]] bool written_bound,
-				check_spec_time_written_out<node>(transformed,
-					options.check_spec_time));
-		}
-
-		const tref before_scope = transformed;
-		const tref fragment = options.keep_free_time
-			&& open_time_fragment<node>(transformed) ? transformed : nullptr;
-		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
-		transformed = unnest_nested_always<node>(transformed);
-		// A bare conjunct stays at step zero. A fragment gets its time
-		// scope at use, so only the checked copy needs one here.
-		if (options.warn_implicit_always && !fragment)
-			warn_implicit_always_of_input<node>(transformed, r);
-		auto stores = [&](tref fm) {
-			return options.history_lookup ? stored_fragments<node>(fm)
-				: std::vector<size_t>{};
-		};
-		const auto wrapped = stores(before_scope);
-		auto scoped = [&](tref fm, const std::vector<size_t>& positions) {
-			return fragment ? scope_bare_clauses<node>(fm)
-				: stored_fragments_under_always<node>(fm, positions);
-		};
-		transformed = scoped(transformed, wrapped);
-		if (options.before_shift)
-			*options.before_shift = as_typed && as_typed != before_scope
-				? scoped(unnest_nested_always<node>(as_typed), stores(as_typed))
-				: transformed;
-		const tref unshifted = transformed;
-		// the start at step 0 writes calls out, and the index is gone then
-		TAU_TRY(const bool below_0, has_negative_offset<node>(transformed));
-		if (below_0) return r.with_error(code::type_error,
-			messages::formula_has_semantic_error);
-		{
-			std::optional<defer_past_forward_shift_scope> defer;
-			if (options.defer_past_forward_shift) defer.emplace();
-			// a formula a decision or a run takes starts at step 0
-			std::optional<start_reads_at_zero_scope> zero;
-			if (options.check_spec_time && options.start_at_zero)
-				zero.emplace();
-			// without types `<=` can be a negated comparison or none: the
-			// inference that comes later guards it
-			std::optional<reads_untyped_scope> untyped;
-			if (!options.infer_ba_types) untyped.emplace();
-			// a side of -, &&& or ||| that waits for its types is moved
-			// by itself (constant_of_specification)
-			if (options.infer_ba_types || !tau::get(transformed)
-				.find_top(is_semantic_operator<node>))
-			{
-				TAU_TRY(transformed,
-					shift_forward_references<node>(transformed));
-			}
-		}
-
-		if constexpr (pack_has_tau_ba_v<node>) {
-			if (options.infer_ba_types) {
-				TAU_TRY(transformed, expand_enclosing_definitions<node>(
-					transformed, options.context));
-			}
-		}
-		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
-		if (sem_error) return r.with_error(code::type_error,
-			messages::formula_has_semantic_error);
-
-		if (options.history_lookup && tau::get(unshifted).is(tau::cli)) {
-			const tref checked = transformed;
-			TAU_TRY(transformed, with_quantifiers_given_back<node>(
-				unshifted, checked));
-			// A specification returned by whatis can refer to its
-			// definitions inside a constant.
-			if constexpr (pack_has_tau_ba_v<node>) {
-				if (transformed != checked) {
-					TAU_TRY(transformed, expand_enclosing_definitions<node>(
-						transformed, options.context));
-				}
-			}
-		}
-
-		// A stored fragment also keeps its free time indices, in both
-		// the entry and the typed copy used by a later command.
-		if (!wrapped.empty() && before_scope != transformed) {
-			auto restore = [&](tref& line, tref input) {
-				trefs commands = tau::get(line).get_children();
-				for (size_t i : wrapped)
-					if (i < commands.size()) commands[i] = tau::get(input)[i].get();
-				line = tau::get(tau::cli, commands);
-			};
-			restore(transformed, before_scope);
-			if (options.before_shift && as_typed)
-				restore(*options.before_shift, as_typed);
-		}
-		if (fragment) transformed = fragment;
+		TAU_TRY(transformed, read_input_time<node>(transformed, as_typed, options));
 	}
 	const bool waits = options.infer_ba_types && options.reget_with_hooks
 		&& waits_for_expansion<node>(transformed);
