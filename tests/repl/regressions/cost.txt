@@ -1544,7 +1544,8 @@ three_colours_for_points_that_all_differ_beside_a_constant
 	right T
 	> valid all a:sbf ((ex f:bf<sbf>[4->1] ex g:bf<sbf>[4->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all y1:sbf all y2:sbf all y3:sbf all y4:sbf ((((f(x1, x2, x3, x4) & g(x1, x2, x3, x4)) | (((x1 ^ y1) | (x2 ^ y2) | (x3 ^ y3) | (x4 ^ y4)) & (f(x1, x2, x3, x4) ^ f(y1, y2, y3, y4))' & (g(x1, x2, x3, x4) ^ g(y1, y2, y3, y4))')) & (a ^ {x}:sbf)) = 0)) <-> a = {x}:sbf)
 
-# The missing comparisons on one side of a `<->` are one choice, not one at every step.
+# The missing comparisons on one side of a `<->` are all at their least or all at their
+# greatest: none of them is a value in the question whether they matter.
 forty_missing_reads_on_one_side_of_an_equivalence
 	right refused
 	right text o1\[t-40\][^\n]* at steps 0 to 39
@@ -1556,3 +1557,10 @@ hundred_missing_reads_on_one_side_of_an_equivalence
 	right text o1\[t-100\][^\n]* at steps 0 to 99
 	flags --time-limit 2
 	> sat (G (o1[t]:bv[1] = o1[t-100])) <-> (F (o2[t]:bv[1] = 1))
+
+# Three missing comparisons on each side.
+statements_with_missing_reads_two_steps_apart_on_both_sides_of_an_equivalence
+	right refused
+	right text o2\[t-1\][^\n]* at step 0
+	flags --time-limit 2
+	> valid (G !((G o2[t]:bv[1] = 1) && (G (o2[t]:bv[1] = 1 || o1[t-2]:bv[1] = 0)) && (F o2[t-1]:bv[1] = 0))) <-> (G !((G o2[t]:bv[1] = 1) && (G (o2[t]:bv[1] = 1 || o1[t-2]:bv[1] = 0)) && (F o2[t-1]:bv[1] = 0)))

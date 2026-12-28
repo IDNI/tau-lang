@@ -2898,6 +2898,13 @@ one_missing_read_in_a_condition_under_sometimes
 	right T
 	> valid F ((O ([t = 0] && o6[t-1]:bv[1] = 1)) ? [t = 0] : [t > 0])
 
+# With c the value of o3[-1] = 1 the text is c ? T : o1[0] = 1, which hangs on c where
+# o1[0] is 0.
+missing_read_in_a_condition_with_one_branch_that_holds_anyway
+	right refused
+	right text o3\[t-1\][^\n]* at step 0
+	> valid (F (o3[t-1]:bv[1] = 1 && [t = 0])) ? ((F o1[t]:bv[1] = 1) || (G o1[t]:bv[1] = 0)) : (o1[0]:bv[1] = 1)
+
 missing_reads_in_a_condition_that_decides_nothing
 	right T
 	> valid (G (o3[t]:bv[1] = o3[t-1])) ? ((F o1[t]:bv[1] = 1) || (G o1[t]:bv[1] = 0)) : ((G o1[t]:bv[1] = 0) || (F o1[t]:bv[1] = 1))

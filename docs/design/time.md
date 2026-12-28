@@ -68,13 +68,15 @@ of an open comparison gets one mark per step. Copies of that occurrence share it
 For a positive occurrence the weak reading W takes T and the strong reading S takes F. A
 negative occurrence reverses the choices. A mark of mixed polarity, as under `<->` and in
 the condition of `? :`, has an independent truth value in each reading. Where such an
-operand is a statement of its own, all its marks are one choice (`zero_open_mark::operand`):
-the operand grows or falls with each of them, so all weak or all strong gives every truth
-value that any choice gives it. A value for each mark would make the question grow with the
-square of the lookback. The check asks
-whether `S || !W` is valid, whether the specification is realizable or not. The question is
-about twice as long as the text, since no connective is written out for it: written as
-`(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.
+operand is a statement of its own, it grows or falls with each of its marks. Then
+`a <-> b` is `(a && b) || (!a && !b)`, and W takes the weak `a` in the first part and the
+strong one under the negation, S the other way round (`open_read_bounds::ends`). Each side
+has marks of its own, so W is T and S is F exactly where some choice makes the sides equal
+and another does not. No mark is left in the question, and a chain of `<->` shares its
+parts. One free truth value for each mark or for each side costs an elimination at every
+step of the lookback. For `c ? a : b` the part `a && b` stands beside `c && a` and
+`!c && b`: it is what no choice in `c` changes. The check asks
+whether `S || !W` is valid, whether the specification is realizable or not.
 
 A comparison is what the user typed. A test like `feq(x, y)` is several comparisons over
 the bits, and `x / y = z` has a condition beside it under `overflow off`. So a formula

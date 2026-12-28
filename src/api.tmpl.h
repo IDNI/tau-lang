@@ -3008,10 +3008,59 @@ struct open_read_bounds {
 		tref variable;
 		int way; // zero_open_mark::way
 		std::string read;
-		size_t operand;
 	};
 	std::vector<choice> choices;
 	std::vector<zero_open_mark> reads;
+
+	// The least and the greatest value of a formula on a trace over the choices of its
+	// marks. A negation swaps the two. So a side of `<->` is at its least in one place
+	// and at its greatest in another: some choice gives it each of them, and no mark
+	// stands on both sides.
+	struct ends {
+		zero_value least, greatest;
+		static ends neg(const ends& x) {
+			return { zero_not<node>(x.greatest), zero_not<node>(x.least) }; }
+		static ends join(const ends& x, const ends& y, bool any) {
+			return { zero_join<node>(x.least, y.least, any),
+				zero_join<node>(x.greatest, y.greatest, any) }; }
+		static ends conj(const ends& x, const ends& y) { return join(x, y, false); }
+		static ends disj(const ends& x, const ends& y) { return join(x, y, true); }
+	};
+
+	// The ends of @p f over the choices of the marks @p open. Each part is visited once.
+	static ends ends_of(tref f, const subtree_set<node>& open,
+		std::map<tref, ends>& done)
+	{
+		if (auto it = done.find(f); it != done.end()) return it->second;
+		auto as_it_is = [](tref n) {
+			const zero_value x{ zero_value::formula_v, n };
+			return ends{ x, x }; };
+		tref o = op_of<node>(f);
+		const auto& t = tau::get(o ? o : f);
+		ends x = as_it_is(f);
+		std::vector<ends> ch;
+		bool marked = false, same = true;
+		for (tref c : t.children()) {
+			const bool term = tau::get(c).is(tau::bf);
+			marked = marked || (term && tau::get(c).find_top([&open](tref n) {
+				return open.contains(n); }));
+			ch.push_back(term ? as_it_is(c) : ends_of(c, open, done));
+			same = same && ch.back().least.fm == c && ch.back().greatest.fm == c;
+		}
+		// every operator that is no connective grows with its operands
+		auto with = [&](zero_value ends::*end) {
+			trefs parts;
+			for (const ends& c : ch)
+				parts.push_back((c.*end).template as_formula<node>());
+			tref n = tau::get(t.value, parts);
+			return zero_value{ zero_value::formula_v, o ? tau::get(tau::wff, n) : n };
+		};
+		if (marked) x = { { zero_value::f_v }, { zero_value::t_v } };
+		else if (!same) x = is_connective(t.value.nt)
+			? connective_value(t.value.nt, x, [&ch](size_t i) { return ch[i]; })
+			: ends{ with(&ends::least), with(&ends::greatest) };
+		return done.emplace(f, x).first->second;
+	}
 
 	// @p started holds the marks from @p first on, @p as_written none of them.
 	result<void> bind(tref started, tref as_written, size_t first = 0) {
@@ -3043,7 +3092,7 @@ struct open_read_bounds {
 			const size_t type = tau::get(b).get_ba_type();
 			low[b] = m.way > 0 ? tau::_0(type) : tau::_1(type);
 			high[b] = m.way < 0 ? tau::_0(type) : tau::_1(type);
-			choices.push_back({ b, m.way, m.read, m.operand });
+			choices.push_back({ b, m.way, m.read });
 		}
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3097,32 +3146,27 @@ struct open_read_bounds {
 		// other comparisons have one free truth value on the trace in both
 		// formulas. One with which the formula neither grows nor falls has no
 		// least and no greatest choice, but a free value in each of the two.
-		// The marks of one operand are a single choice: it is T or F on a
-		// trace, and what any choice gives, all at the least or all at the
-		// greatest give too.
 		auto unchanged = [&](const std::string* read) {
 			tref lo, hi;
 			{
 				use_hooks_guard<node> hooks_off(false);
 				subtree_map<node, tref> low, high;
-				std::map<std::pair<size_t, bool>, tref> operands;
+				subtree_set<node> open;
 				for (const auto& c : choices) {
-					const size_t type = tau::get(c.variable).get_ba_type();
 					const bool varies = !read || c.read == *read;
-					auto end = [&](bool greatest) -> tref {
-						if (!c.way) return free(type);
-						if (!c.operand) return greatest == (c.way > 0)
-							? tau::_1(type) : tau::_0(type);
-						tref& x = operands[{ c.operand, greatest }];
-						if (!x) x = free(type);
-						return c.way > 0 ? x : tau::build_bf_neg(x);
-					};
-					low[c.variable] = varies ? end(false) : free(type);
-					high[c.variable] = varies ? end(true)
-						: low[c.variable];
+					if (varies && c.way) { open.insert(c.variable); continue; }
+					const size_t type = tau::get(c.variable).get_ba_type();
+					low[c.variable] = free(type);
+					high[c.variable] = varies ? free(type) : low[c.variable];
 				}
-				lo = rewriter::replace<node>(fm, low);
-				hi = rewriter::replace<node>(fm, high);
+				auto with = [&](const auto& values, zero_value ends::*end) {
+					std::map<tref, ends> done;
+					return (ends_of(values.empty() ? fm
+						: rewriter::replace<node>(fm, values), open,
+						done).*end).template as_formula<node>();
+				};
+				lo = with(low, &ends::least);
+				hi = with(high, &ends::greatest);
 			}
 			return same(lo, hi);
 		};

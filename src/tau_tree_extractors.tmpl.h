@@ -6535,7 +6535,7 @@ static trefs written_conjuncts(tref fm) {
 // disjunctions as they are, each other statement by zero_start_leaf. An operand of
 // `<->`, `^^` or `? :` is started once, as the statement that it is, and then stands
 // wherever the connective needs it. The marks of one that is needed both ways have
-// their sign in that operand.
+// their sign in that operand (open_read_bounds::ends).
 template <NodeType node>
 result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	bool mark)
@@ -6559,25 +6559,22 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 		{
 			const auto& t = tau::get(o);
 			std::vector<zero_value> operands;
+			size_t in_first = zero_open_marks.size();
 			for (size_t i = 0; i < t.children_size(); ++i) {
-				const size_t marks = zero_open_marks.size();
 				TAU_TRY(tref x, zero_start_statements<node>(
 					t.child(i), K, true, mark));
-				if (operand_way(t.value.nt, i) == 0) {
-					// those of an operand inside keep theirs
-					size_t operand = 0;
-					for (size_t m = marks; m < zero_open_marks.size(); ++m)
-						if (auto& made = zero_open_marks[m]; !made.operand)
-							made.operand = operand ? operand
-								: (operand = m + 1);
-				}
+				if (i == 0) in_first = zero_open_marks.size() - in_first;
 				operands.push_back({ x == tau::_T() ? zero_value::t_v
 					: x == tau::_F() ? zero_value::f_v
 					: zero_value::formula_v, x });
 			}
-			const zero_value x = connective_value(t.value.nt,
+			zero_value x = connective_value(t.value.nt,
 				zero_unroll<node>(c, K, false),
 				[&](size_t i) { return operands[i]; });
+			// What both branches say holds whatever the marks of the condition
+			// are. open_read_bounds takes the condition and its negation apart.
+			if (in_first && t.is(tau::wff_conditional)) x = zero_join<node>(x,
+				zero_join<node>(operands[1], operands[2], false), true);
 			// its statements occur positively again
 			if (x.kind != zero_value::t_v) out.push_back(
 				zero_nnf<node>(x.as_formula<node>(), false));

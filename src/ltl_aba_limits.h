@@ -827,12 +827,11 @@ struct zero_open_mark {
 	std::string read;      ///< the read before step 0, as written
 	long long step = 0;    ///< the step it is read at
 	int way = 1;           ///< 1 where the formula grows with the comparison, -1 where
-	                       ///< it falls, 0 where it does neither (`<->`, `^^`, `? :`)
+	                       ///< it falls, 0 where it does neither (`<->`, `^^`, `? :`).
+	                       ///< In a statement on one side of these it is said of that
+	                       ///< statement
 	std::string name;      ///< the mark's stream, `o__zero_<n>`
 	long long lookback = 0; ///< how many steps back it reads
-	/// Not 0 in an operand of a `<->` or `^^` or in the condition of a `? :`: that
-	/// operand. `way` is said of it then, not of the formula.
-	size_t operand = 0;
 };
 
 /// The marks the parse of the current command line made, in the order the
