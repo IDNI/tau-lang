@@ -638,10 +638,8 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			&& static_cast<int_t>(step) > start_time)
 				cuts.insert(static_cast<int_t>(step));
 	};
-	auto constraints = [&](tref fm) {
-		return tau::get(fm).select_top(is<node, tau::constraint>); };
 	auto cut_at_constraints = [&](tref fm) {
-		for (tref c : constraints(fm))
+		for (tref c : tau::get(fm).select_top(is<node, tau::constraint>))
 			for (const auto& [lo, hi] : et::constraint_steps<node>(c).iv) {
 				cut(lo);
 				if (hi != early_time_never) cut(hi + 1);
@@ -706,14 +704,8 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			where = tau::build_wff_ctn_eq(tv, num(at));
 		} else {
 			auto here = [&](tref fm) {
-				subtree_map<node, tref> m;
-				for (tref c : constraints(fm))
-					m[c] = tau::get(et::has_step(
-						et::constraint_steps<node>(c),
-						static_cast<size_t>(at))
-							? tau::_T() : tau::_F()).first();
-				return m.empty() ? fm : tau::reget(
-					rewriter::replace<node>(fm, m));
+				const tref x = constraints_at<node>(fm, at);
+				return x == fm ? fm : tau::reget(x);
 			};
 			psi = here(update);
 			TAU_TRY(holds, pwr_exists_current_outputs<node>(
