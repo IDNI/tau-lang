@@ -68,12 +68,6 @@ inline step_set complement(const step_set& x) {
 	return r;
 }
 
-// The steps from the first step of x on: an operator asked at a step of x
-// asks its operand there and later.
-inline step_set upward(const step_set& x) {
-	return x.iv.empty() ? x : step_set{ { { x.min(), early_time_never } } };
-}
-
 // ── trees ──────────────────────────────────────────────────────────────────
 
 using tau_lang::op_of;
@@ -177,42 +171,38 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.is(tau::io_var)) { f(n, C.min()); return; }
-	if (t.is(tau::wff) && !enter(n, C)) return;
 	if (t.is(tau::ba_constant) || t.is(tau::history)
 		|| t.is(tau::constraint)) return;
-	if (t.is(tau::wff)) {
-		tref o = op_of<node>(n);
-		if (!o) return;
-		const auto& ot = tau::get(o);
-		auto go = [&](size_t i, const step_set& s) {
-			if (i < ot.children_size())
-				walk<node>(ot.child(i), s, stop_at_past, f, enter, played);
-		};
-		// A semantic operand is a specification with its own start.
-		if (is_semantic_operator<node>(o)) return;
-		if (is_past_op(ot.value.nt)) {
-			if (stop_at_past) return;
-			// [t = 0] -> (a S b) asks only b, at 0.
-			for (size_t i = 0; i < ot.children_size(); ++i) {
-				step_set earlier;
-				if (!C.iv.empty()) earlier.add(past_start(i, played), C.iv.back().second);
-				go(i, earlier);
-			}
-		} else if (is_future_op(ot.value.nt)) {
-			const auto later = upward(C);
-			for (size_t i = 0; i < ot.children_size(); ++i) go(i, later);
-		} else for (size_t i = 0; i < ot.children_size(); ++i)
-			go(i, matters_at<node>(ot, i, C));
+	auto go = [&](tref c, const step_set& steps) {
+		walk<node>(c, steps, stop_at_past, f, enter, played); };
+	if (!t.is(tau::wff)) {
+		for (tref c : t.children()) go(c, C);
 		return;
 	}
-	for (tref c : t.get_children())
-		walk<node>(c, C, stop_at_past, f, enter, played);
-}
-
-template <NodeType node, typename F>
-void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
-	auto enter = [](tref, const step_set&) { return true; };
-	walk<node>(n, C, stop_at_past, f, enter, false);
+	if (!enter(n, C)) return;
+	// A semantic operand is a specification with its own start.
+	tref o = op_of<node>(n);
+	if (!o || is_semantic_operator<node>(o)) return;
+	const auto& op = tau::get(o);
+	if (is_future_op(op.value.nt)) {
+		// A future operator can ask both operands from the first step on.
+		step_set later;
+		if (!C.iv.empty()) later.add(C.min(), early_time_never);
+		for (tref c : op.children()) go(c, later);
+		return;
+	}
+	if (is_past_op(op.value.nt)) {
+		if (stop_at_past) return;
+		// [t = 0] -> (a S b) asks only b, at 0.
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			step_set earlier;
+			if (!C.iv.empty()) earlier.add(past_start(i, played), C.iv.back().second);
+			go(op.child(i), earlier);
+		}
+		return;
+	}
+	for (size_t i = 0; i < op.children_size(); ++i)
+		go(op.child(i), matters_at<node>(op, i, C));
 }
 
 // Of every read, even a covered one. No sets of steps are needed to find it.
@@ -228,15 +218,12 @@ size_t deepest_lookback(tref n) {
 	return k;
 }
 
-// The name of the time variable of the first relative read under n, `t`
-// when there is none.
+// The printed guard uses the first shift's clock, or t without a shift.
 template <NodeType node>
 std::string time_var(tref n) {
 	using tau = tree<node>;
 	tref sh = tau::get(n).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::shift) || t.is(tau::fwd_shift);
-	});
+		return is<node>(x, { tau::shift, tau::fwd_shift }); });
 	if (sh) {
 		tref vn = tau::get(sh).find_top(is<node, tau::var_name>);
 		if (vn) return tau::get(vn).get_string();
@@ -272,37 +259,40 @@ tref under_guard(tref g, tref b, bool universal) {
 	return wff_of<node>(tau::wff_imply, { g, b });
 }
 
-// Whether every stream offset of s can move forward: no time constraint,
-// no fixed position, no past operator (a forward read beside S or T is
-// refused), no definition call (its body is not seen here).
+// A shift moves relative reads together, including those under future
+// operators. A fixed initializer must say the same at every step.
+// Neither can depend on a clock, a hidden body or a past operator
+// (a forward read beside S or T is refused).
+enum class offsets { relative, fixed };
+
 template <NodeType node>
-bool shiftable(tref s) {
+bool reads_only(tref s, offsets kind) {
 	using tau = tree<node>;
-	return !tau::get(s).find_top([](tref x) {
+	return !tau::get(s).find_top([fixed = kind == offsets::fixed](tref x) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
-			|| is_past_op(t.value.nt)) return true;
-		if (t.is(tau::io_var) && t.children_size() > 1
-			&& t[1].has_child() && (t[1][0].is(tau::integer)
-				|| t[1][0].is(tau::capture))) return true;
-		return false;
+			|| is_past_op(t.value.nt) || (fixed && is_future_op(t.value.nt))) return true;
+		return t.is(tau::io_var) && t.children_size() > 1 && t[1].has_child()
+			&& (t[1][0].is_integer() != fixed || t[1][0].is(tau::capture));
 	});
 }
 
-// Whether s reads no stream at a relative position (`x[t]`, `x[t-k]`,
-// `x[t+k]`); fixed positions `x[3]` do not count.
+// A clock in an alternative needs a relative read to carry its start
+// when delayed. A fixed step or capture supplies none.
 template <NodeType node>
-bool reads_no_relative_stream(tref s) {
+bool unanchored_clock(tref s) {
 	using tau = tree<node>;
-	return !tau::get(s).find_top([](tref x) {
+	bool clock = false;
+	auto relative = [&clock](tref x) {
 		const auto& t = tau::get(x);
+		if (t.is(tau::constraint)) clock = true;
 		return t.is(tau::io_var) && t.children_size() > 1
-			&& t[1].has_child() && !t[1][0].is(tau::integer)
-			&& !t[1][0].is(tau::capture);
-	});
+			&& t[1].has_child() && !t[1][0].is_integer() && !t[1][0].is(tau::capture);
+	};
+	return !tau::get(s).find_top(relative) && clock;
 }
 
-// s, which is shiftable, with every read moved d steps forward.
+// s with every read moved d steps forward. It has relative reads only (reads_only).
 template <NodeType node>
 tref shift_forward(tref s, size_t d) {
 	return d == 0 ? s : with_reads<node>(s, [d](tref v) {
@@ -340,25 +330,10 @@ tref guard_past(tref w) {
 	});
 }
 
-// Whether a conjunct reads no relative stream and no time constraint, so
-// that it says the same at every step (a fixed initializer `o2[0] = 0`).
-// A `{ }` constant is a value, the same at every step: `o2[0] = { 1 }:sbf`
-// is a fixed initializer as `o2[0] = 1` is, and the engine asks both from
-// step 0 on (a constant that reads back is refused before).
-template <NodeType node>
-bool step_free(tref w) {
-	using tau = tree<node>;
-	return !tau::get(w).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
-			|| is_temporal_op(t.value.nt)) return true;
-		return t.is(tau::io_var) && t.children_size() > 1
-			&& t[1].has_child() && !t[1][0].is(tau::integer);
-	});
-}
-
 // Fixed initializers in a top-level G still apply at step 0. The step
-// counter of the data game cannot encode them under the guard.
+// counter of the data game cannot encode them under the guard. A constant
+// that reads back was refused earlier, so `o2[0] = { 1 }:sbf` is as fixed
+// as `o2[0] = 1`.
 template <NodeType node>
 tref always_from(tref s, size_t k, bool split = false) {
 	using tau = tree<node>;
@@ -370,7 +345,7 @@ tref always_from(tref s, size_t k, bool split = false) {
 	if (!split) return guarded(b);
 	trefs fixed, rest;
 	for (tref c : written_conjuncts<node>(b))
-		(step_free<node>(c) ? fixed : rest).push_back(c);
+		(reads_only<node>(c, offsets::fixed) ? fixed : rest).push_back(c);
 	if (rest.empty()) return s;
 	if (fixed.empty()) return guarded(b);
 	auto all = [](const trefs& xs) {
@@ -423,7 +398,8 @@ tref start(tref s, bool together, bool top, bool pos, const plan& p) {
 	using tau = tree<node>;
 	const size_t k = together ? p.K : deepest_lookback<node>(s);
 	if (!k) return s;
-	if (together ? p.all_shift : top && !p.no_shift && shiftable<node>(s))
+	if (together ? p.all_shift
+		: top && !p.no_shift && reads_only<node>(s, offsets::relative))
 		return shift_forward<node>(s, k);
 	const auto& op = tau::get(op_of<node>(s));
 	if (op.is(tau::wff_always)) return always_from<node>(s, k, together && top);
@@ -457,6 +433,7 @@ tref visit(tref w, bool pos, position where, plan& p,
 	if (!has_future_op<node>(w)) {
 		if (top || where == position::validity)
 			return p.rebuild ? start<node>(w, false, top, pos, p) : w;
+		if (p.rebuild) return w;
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
 		else if (disj) starts = { 0, 0 };
@@ -465,9 +442,7 @@ tref visit(tref w, bool pos, position where, plan& p,
 	if (is_future_op(ot.value.nt)) {
 		const bool always = ot.is(pos ? tau::wff_always : tau::wff_sometimes);
 		if (p.rebuild) return start<node>(w, always && !disj, top, pos, p);
-		if (disj && reads_no_relative_stream<node>(w)
-			&& tau::get(w).find_top(is<node, tau::constraint>))
-			p.unanchored.push_back(w);
+		if (disj && unanchored_clock<node>(w)) p.unanchored.push_back(w);
 		if (always) {
 			const size_t k = deepest_lookback<node>(w);
 			if (disj) starts = { k, k };
@@ -475,7 +450,8 @@ tref visit(tref w, bool pos, position where, plan& p,
 				p.has_always = true;
 				p.K = std::max(p.K, k);
 				p.all_shift = p.all_shift && top && ot.is(tau::wff_always)
-					&& !has_future_op<node>(ot.first()) && shiftable<node>(w);
+					&& !has_future_op<node>(ot.first())
+					&& reads_only<node>(w, offsets::relative);
 			}
 		}
 		return w;
@@ -495,9 +471,9 @@ tref visit(tref w, bool pos, position where, plan& p,
 	const bool conjunctive = ot.is(tau::wff_neg) || ot.is(tau::wff_and) == pos;
 	if (!conjunctive) where = position::alternative;
 	else if (top && !ot.is(tau::wff_and)) where = position::joined;
-	if (conjunctive && disj && !ot.is(tau::wff_neg)) {
+	if (!p.rebuild && conjunctive && disj && !ot.is(tau::wff_neg)) {
 		size_t with = 0;
-		for (tref c : ot.get_children())
+		for (tref c : ot.children())
 			if (tau::get(c).is(tau::wff) && has_future_op<node>(c)) ++with;
 		if (with > 1) p.refuse("two statements in one alternative of a "
 			"disjunction");
@@ -513,14 +489,11 @@ tref visit(tref w, bool pos, position where, plan& p,
 
 // fm with the start of each statement written in, or the reason it is not
 // rewritten.
-// game_route: a binary temporal operator lets a negated sometimes
-// start separately from the always part.
 // guard_only: no statement is shifted, every start is written as a guard.
 // types: the types of the streams by name, for a formula as written.
 template <NodeType node>
 std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
-	bool game_route, bool guard_only = false,
-	const std::map<std::string, size_t>* types = nullptr)
+	bool guard_only, const std::map<std::string, size_t>* types)
 {
 	using tau = tree<node>;
 	// over finite traces every statement is asked from step 0 on, and each
@@ -541,7 +514,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	if (!p.refused.empty()) return { fm, p.refused };
 	// With a binary temporal operator even a nested negated F can
 	// start separately from the invariants.
-	if (game_route && has_negated_sometimes<node>(fm, pos ? 1 : -1)
+	if (has_binary_temporal<node>(fm) && has_negated_sometimes<node>(fm, pos ? 1 : -1)
 		&& deepest_lookback<node>(fm) > 0)
 		return { fm, "a negated sometimes beside an until, release, "
 			"weak_until or past operator, in a formula that reads back: "
@@ -552,7 +525,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 		"they start together" };
 	// Delaying a shared alternative can move another statement's
 	// start or separate its reads from a fixed step.
-	if (!starts.empty() && (p.shared || !shiftable<node>(fm))
+	if (!starts.empty() && (p.shared || !reads_only<node>(fm, offsets::relative))
 		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
 		return { fm, "a forward read beside an always statement in an "
 			"alternative of a disjunction: today's engine moves the start "
@@ -666,7 +639,7 @@ struct explicit_input {
 			if (t.is(tau::io_var) && lookback_of<node>(n)) constant_reads_back = true;
 		} else if (is_past_op(t.value.nt)) where = place::past;
 		else if (where == place::past && is_future_op(t.value.nt)) future_in_past = true;
-		for (tref c : t.get_children())
+		for (tref c : t.children())
 			if (tref r = first_call(c, where)) return r;
 		return nullptr;
 	}
@@ -749,7 +722,8 @@ std::vector<early_time_read> uncovered_reads(tref spec,
 				if (k > 0 && first < k)
 					out.push_back({ v, st, k, first });
 			};
-			walk<node>(st, intersect(prefix, suffix[i + 1]), false, f);
+			auto enter = [](tref, const step_set&) { return true; };
+			walk<node>(st, intersect(prefix, suffix[i + 1]), false, f, enter, false);
 			poll_limits();
 			prefix = intersect(prefix, own[i]);
 		}
@@ -818,8 +792,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 		fms.push_back(operand);
 	} else formulas_of<node>(spec, fms);
 	for (tref fm : fms) {
-		auto [n, why] = rewrite_main<node>(fm, !op && as_valid,
-			has_binary_temporal<node>(fm), op != nullptr, &types);
+		auto [n, why] = rewrite_main<node>(fm, !op && as_valid, op != nullptr, &types);
 		if (!why.empty()) return refused(why);
 		if (op) {
 			auto left = uncovered_reads<node>(n, {});
