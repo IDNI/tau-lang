@@ -652,3 +652,16 @@ one_step_an_input_alone_and_below_a_quantifier_sat
 one_step_an_input_alone_and_below_all
 	right F
 	> realizable always ((i1[t]:sbf = 0 -> o1[t]:bv[2] = {1}) && (i1[t]:sbf != 0 -> (all z:sbf z & i1[t]:sbf != 0) && o1[t]:bv[2] = {0}))
+
+# An input that stays 0 never reaches 1. The prompt explains that sat asks it of every input sequence.
+eventual_input_bit_has_the_prompt_hint
+	right F
+	right text ask that every input sequence reaches
+	> sat sometimes i1[t]:bv[1] = 1
+
+# With machine arithmetic the output can copy the quotient. The input can also make the divisor 0,
+# so the outer question warns about it.
+copying_a_quotient_warns_at_the_prompt
+	right T
+	right text overflow: the divisor is 0
+	> realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]

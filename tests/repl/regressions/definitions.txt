@@ -5385,3 +5385,14 @@ history_entry_with_a_minus_in_the_braces_of_a_constant_beside_a_neg
 	> G (o1[t]:int[4] = -o2[t]:int[4])
 	> neg(x:int[4]):int[4] := x
 	> sat { %1 }:tau != 0
+
+# The two parameters bind both names. The output copies the input at every step.
+realizable_with_a_closed_equality_definition
+	right T
+	> realizable p(x:sbf, y:sbf) := x = y. G p(o1[t]:sbf, i1[t]:sbf)
+
+# y is no parameter, so it stays free in the body that the call brings in.
+realizable_names_the_free_variable_in_a_called_body
+	right refused
+	right text y is a free variable
+	> realizable p(x:sbf) := x = y:sbf. G p(o1[t]:sbf)

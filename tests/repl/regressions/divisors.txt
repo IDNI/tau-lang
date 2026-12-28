@@ -862,3 +862,16 @@ one_quotient_in_two_goals_at_two_steps
 	right refused
 	right text the divisor can be 0
 	> overflow off. sat (F ([t = 0] && o1[t]:bv[3] / 0:bv[3] = 0)) && (F ([t = 1] && o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
+
+# At the witness of F the one quotient would be 2 and differ from 2, whatever its value.
+one_goal_uses_the_quotient_of_both_invariants
+	right F
+	> overflow off. sat (G (o1[t]:bv[3] / 0:bv[3] != {1}:bv[3])) && (G (o1[t]:bv[3] / 0:bv[3] != {2}:bv[3])) && (F (o1[t]:bv[3] / 0:bv[3] = {2}:bv[3]))
+
+# mnf keeps a quotient whose divisor can be 0 as typed, so the entry leaves the case of 0 open.
+minterm_form_leaves_the_zero_case_for_the_question
+	right refused
+	right text kept as typed
+	right text the divisor can be 0
+	> overflow off. mnf <:x>:bv[4] / <:y>:bv[4] = {3}:bv[4]
+	> sat %1 && <:y>:bv[4] = 0
