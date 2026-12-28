@@ -151,3 +151,18 @@ choice_of_nine_pairs_that_an_element_separates
 choice_of_nine_pairs_without_the_last
 	right F
 	> valid all a:sbf all b:sbf all c:sbf all d:sbf all e:sbf ((ex x:sbf ((x & a) | (x' & b) = 0 || (x & a) | (x' & c) = 0 || (x & a) | (x' & d) = 0 || (x & a) | (x' & e) = 0 || (x & b) | (x' & c) = 0 || (x & b) | (x' & d) = 0 || (x & b) | (x' & e) = 0 || (x & c) | (x' & d) = 0 || (x & c) | (x' & e) = 0)) <-> (a & b = 0 || a & c = 0 || a & d = 0 || a & e = 0 || b & c = 0 || b & d = 0 || b & e = 0 || c & d = 0))
+
+# The right side cannot end the until at step 0. No o1[0] equals every x.
+universal_value_on_the_left_of_until
+	right F
+	> sat (all x:sbf ((o1[t]:sbf = x) U (o2[t]:sbf = 1))) && o2[0]:sbf = 0
+
+# The right side holds at step 0. Choosing x = o1[0] releases it there.
+existential_value_on_the_left_of_release
+	right T
+	> sat (ex x:sbf ((o1[t]:sbf = x) R (o2[t]:sbf = 1))) && o2[0]:sbf = 1 && o2[1]:sbf = 0
+
+# At step 1 the right side must hold for every x, even if the left holds.
+universal_value_on_the_right_of_trigger
+	right F
+	> sat G ([t = 1] -> (all x:sbf ((o1[t]:sbf = 1) T (o2[t]:sbf = x))))

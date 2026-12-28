@@ -2216,3 +2216,14 @@ constant_on_which_a_goal_with_products_hangs
 constant_that_loses_the_goal_with_products
 	right F
 	> set ltl-fixpoint-route off. realizable (<:c>:bv[2] = {1} || <:c>:bv[2] = {2}) && (((o3[t]:bv[2] = 0) U ((o2[t]:bv[2] * o2[t]:bv[2]) + <:c>:bv[2] < i1[t]:bv[2])) || G F (i1[t]:bv[2] = 0))
+
+# At step 0 the choice takes the second branch, which the negation forbids.
+negated_choice_keeps_the_branch_without_a_delay
+	right F
+	> sat (G !(o3[t]:bv[1] = 1 ? o1[t+1]:bv[1] = 1 : o2[t]:bv[1] = 1)) && o3[0]:bv[1] = 0 && o2[0]:bv[1] = 1
+
+# At step 0 the premise on the right holds and the conclusion fails.
+# This forces o3[0] to be 0 regardless of the missing sample. All zeros work.
+reverse_implication_covers_a_read_back_beside_a_delay
+	right T
+	> sat G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <- ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))

@@ -5404,3 +5404,12 @@ family_of_values_after_a_formula_of_its_name
 formula_after_a_family_of_values_inside_a_constant
 	right T
 	> sat { v[0]():sbf := {a}:sbf. v[n]():sbf := v[n-1](). v() := T. v() }:tau' = 0
+
+# The new head already disagrees with the base case. Reject it before
+# checking the call in its body, which also takes the wrong type.
+recurrence_case_conflict_precedes_the_call_in_its_body
+	right text the cases of a recurrence disagree on their argument types
+	right no the call disagrees with the argument types of its definition
+	> p(x:sbf) := x = 0
+	> q[0](x:sbf) := x = 0
+	> q[n](x:tau) := p(x)
