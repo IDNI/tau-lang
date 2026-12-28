@@ -947,6 +947,30 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(warnings_of(r.report()).find("self-check did not run")
 			== std::string::npos);
 	}
+
+	// The check plays a program of its own after the verdict. A decision
+	// that knew of it could answer what a user, who has it off, is refused.
+	TEST_CASE("[EXEC-SC-06] a decision is the same with the self-check and "
+		"without" * doctest::skip(!ltlsynt_available()))
+	{
+		exec_sc_options restore;
+		for (const char* spec : { request_granted, counter,
+			"G(o2[t]:bv[3] = i2[t+1]:bv[3])" })
+		{
+			INFO(std::string(spec));
+			auto fm = api<node_t>::get_formula(spec);
+			REQUIRE(fm.has_value());
+			std::vector<bool> verdicts;
+			for (size_t steps : { size_t{ 0 }, size_t{ 64 } }) {
+				api<node_t>::set_ltl_self_check_steps(steps);
+				auto r = api<node_t>::realizable(fm.value());
+				INFO(messages_of(r.report()));
+				REQUIRE(r.has_value());
+				verdicts.push_back(r.value());
+			}
+			CHECK(verdicts[0] == verdicts[1]);
+		}
+	}
 }
 
 // The self-check reads a formula at a step of a trace that has no row for a
