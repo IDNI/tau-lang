@@ -6101,6 +6101,30 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
+	// Covering the class of 2&3 asks for a choice of one negated literal
+	// from each feasible class: 2^20 choices for the twenty pairs below.
+	// One of them shows an input class that no feasible product serves,
+	// and where 1 and !1 stand beside the pairs, these two alone refute
+	// them all. Either answer needs a few choices, wherever the pairs stand.
+	TEST_CASE("[GF-35] the choices of a joint cover are not written down") {
+		std::string text = "(i1[t]:qlt = {1/4}:qlt) && (i2[t]:sbf = {X}:sbf)"
+			" && (o1[t]:qlt < {0}:qlt) && (o1[t]:qlt > {1}:qlt)";
+		std::string pairs;
+		for (size_t ap = 4; ap < 44; ap += 2) {
+			for (size_t i : { ap, ap + 1 })
+				text += " && (i" + std::to_string(i) + "[t]:sbf = 0)";
+			pairs += " | " + std::to_string(ap) + "&"
+				+ std::to_string(ap + 1) + "&!2";
+		}
+		auto atoms = extract_data_atoms<node_t>(parse_wff_or_fail(text));
+		REQUIRE(atoms.size() == 44);
+		std::vector<std::string> aps;
+		for (auto& [f, name] : atoms) aps.push_back(name);
+		CHECK_FALSE(guard_feasible("2&3" + pairs, aps, atoms));
+		CHECK(guard_feasible("2&3" + pairs + " | 1&!2 | !1&!2", aps, atoms));
+		CHECK(guard_feasible("2&3 | 1&!2 | !1&!2" + pairs, aps, atoms));
+	}
+
 	// ── LA-13 / LA-N6: `!` before a group or constant; absurd AP index ──
 	//
 	// `parse_atom` accepted `!` only in front of digits: `!(...)` returned

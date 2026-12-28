@@ -401,6 +401,47 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(is_hsb_zero(s & ~x));      // P2
 		CHECK(!is_hsb_zero(x & ~s));     // P3
 	}
+
+	// (a | b) & (c | d) has the products a&c, a&d, b&c and b&d in this
+	// order. a&c is empty, so a&d = [-10, 0) is the one that is split.
+	TEST_CASE("the first product with a point is split") {
+		const hsb a = make_hs({1.0}, 0.0), b = make_hs({1.0}, -20.0);
+		const hsb c = make_hs({-1.0}, 5.0), d = make_hs({-1.0}, -10.0);
+		REQUIRE(is_hsb_zero(a & c));
+		const hsb x = (a | b) & (c | d);
+		check_partition(x);
+		const hsb s = hsb_splitter(x, splitter_type::lower);
+		CHECK(!is_hsb_zero(a & d & s));
+		CHECK(!is_hsb_zero(a & d & ~s));
+		CHECK(is_hsb_zero(b & c & s));
+	}
+
+	// 24 factors of two sides each have 2^24 products. The first has a
+	// point, and no other one is needed.
+	TEST_CASE("a product of sums is split without its other products") {
+		hsb x = hsb::top();
+		for (size_t i = 0; i < 24; ++i) {
+			std::vector<double> up(i + 1, 0.0), down(i + 1, 0.0);
+			up[i] = 1.0, down[i] = -1.0;
+			x = x & (make_hs(up, 1.0) | make_hs(down, 1.0));
+		}
+		check_partition(x);
+	}
+
+	// Below `a` every product is empty, since the last factor is ~a. The
+	// 2^24 choices between the two do not have to be tried to see it.
+	TEST_CASE("a choice that a later factor refutes is given up at once") {
+		const hsb a = make_hs({1.0}, 0.0), b = make_hs({0.0, 1.0}, 0.0);
+		hsb x = a | b;
+		for (size_t i = 2; i < 26; ++i) {
+			std::vector<double> up(i + 1, 0.0), down(i + 1, 0.0);
+			up[i] = 1.0, down[i] = -1.0;
+			x = x & (make_hs(up, 1.0) | make_hs(down, 1.0));
+		}
+		x = x & ~a;
+		check_partition(x);
+		CHECK(is_hsb_zero(hsb_splitter(x, splitter_type::lower) & a));
+	}
 }
 
 // =============================================================================
