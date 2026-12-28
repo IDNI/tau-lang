@@ -2942,6 +2942,28 @@ missing_reads_inside_and_beside_an_inner_equivalence
 	right refused
 	> sat ((((G (o1[t-1]:bv[1] = 1)) <-> (G o3[t]:bv[1] = 1)) && (F (o2[t-1]:bv[1] = 0))) <-> (G o4[t]:bv[1] = 1)) && (G o1[t]:bv[1] = 1) && (G o2[t]:bv[1] = 1) && (F o3[t]:bv[1] = 0)
 
+# A `<->` or `^^` inside a side does not grow with its comparisons. With b and c the
+# values at step 0, the left side is b <-> c: one value for both would always make it T.
+missing_reads_under_an_equivalence_inside_a_side
+	right refused
+	> sat ((G ((o1[t-1]:bv[1] = 1) <-> (o2[t-1]:bv[1] = 1))) <-> (G o3[t]:bv[1] = 1)) && (G o1[t]:bv[1] = 1) && (G o2[t]:bv[1] = 1) && (F o3[t]:bv[1] = 0)
+
+# The left side is b ^^ c: one value for both would always make it F.
+missing_reads_on_the_two_sides_of_an_inner_difference
+	right refused
+	> sat (((G (o1[t-1]:bv[1] = 1)) ^^ (G (o2[t-1]:bv[1] = 1))) <-> (G o3[t]:bv[1] = 1)) && (G o1[t]:bv[1] = 1) && (G o2[t]:bv[1] = 1) && (G o3[t]:bv[1] = 1)
+
+# From step 1 on the left side is false, whatever b and c are.
+missing_reads_under_an_equivalence_in_a_side_that_is_false_anyway
+	right T
+	> sat ((G ((o1[t-1]:bv[1] = 1) <-> (o2[t-1]:bv[1] = 1))) <-> (G o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 1 && o2[0]:bv[1] = 0 && (F o3[t]:bv[1] = 0)
+
+# The side holds a comparison with a sign, b, beside two without one, c and d: it is
+# b && (c <-> d) at step 0, T and F by the choice.
+missing_reads_with_and_without_a_sign_in_one_side
+	right refused
+	> sat ((G (o1[t-1]:bv[1] = 1 && ((o2[t-1]:bv[1] = 1) <-> (o4[t-1]:bv[1] = 1)))) <-> (G o3[t]:bv[1] = 1)) && (G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (F o3[t]:bv[1] = 0)
+
 # Written twice they are two values, and the choice decides.
 two_missing_reads_in_two_equivalences_under_sometimes
 	right refused
