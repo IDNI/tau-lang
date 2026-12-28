@@ -2247,7 +2247,24 @@ struct operator_linker : operator_syntax<node> {
 				&& q.find_top(is<node, tau::io_var>)) moving = n;
 			return refuse();
 		}
-		return rec(map.bind(body, q.get_type()));
+		return in_place_of(n, map.bind(body, q.get_type()));
+	}
+
+	/// Reads @p w, made from the quantifier @p n. The caller can replace a
+	/// binder of @p n, not one of @p w: the same one where @p n has it, for
+	/// another can have its name, else the one of its name over time.
+	tref in_place_of(tref n, tref w) {
+		const tref earlier = std::exchange(moving, nullptr);
+		tref out = rec(w);
+		const tref found = std::exchange(moving, earlier);
+		if (!found) return out;
+		moving = tau::get(n).find_top([&](tref q) {
+			return tau::subtree_equals(q, found); });
+		if (!moving) moving = tau::get(n).find_top([&](tref q) {
+			return is_quantifier<node>(q) && tau::subtree_equals(
+					tau::get(q).first(), tau::get(found).first())
+				&& tau::get(q).find_top(trace_bounds<node>::temporal); });
+		return out;
 	}
 
 	/// The quantifier @p n, over an operator or not.
@@ -2263,16 +2280,8 @@ struct operator_linker : operator_syntax<node> {
 			if (!tau::get(w).is(tau::wff)) w = tau::get(tau::wff, w);
 			w = make(tau::wff_or, with_all_values(w, from), tau::_T());
 			mode = reading::cases;
-			const tref earlier = std::exchange(moving, nullptr);
-			tref cases = rec(m);
+			tref cases = in_place_of(n, m);
 			mode = outer;
-			// The caller can replace a binder of the text, not one of a case.
-			moving = !moving ? earlier : tau::get(n).find_top(
-				[v = tau::get(moving).first()](tref q) {
-					return is_quantifier<node>(q)
-						&& tau::subtree_equals(tau::get(q).first(), v)
-						&& tau::get(q).find_top(
-							trace_bounds<node>::temporal); });
 			return make(tau::wff_and, w, cases);
 		}
 		const auto& t = tau::get(n);
@@ -2287,11 +2296,7 @@ struct operator_linker : operator_syntax<node> {
 				const auto& w = tau::get(t.second());
 				if (w.child_is(t.is(tau::wff_ex) ? tau::wff_sometimes : tau::wff_always)) {
 					tref inner = make(t.get_type(), t.first(), w[0].first());
-					tref out = rec(tau::get(tau::wff, tau::get(w[0].value, inner)));
-					// The binder the caller can replace is the original one.
-					if (moving && tau::subtree_equals(moving, tau::get(inner).first()))
-						moving = n;
-					return out;
+					return in_place_of(n, tau::get(tau::wff, tau::get(w[0].value, inner)));
 				}
 				// For crisp tables bound_by already binds just the columns,
 				// substitution or kernel at this quantifier.

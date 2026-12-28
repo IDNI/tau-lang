@@ -95,6 +95,22 @@ two_operators_and_an_equality_for_all_steps
 	right T
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = 0))
 
+# f = 0 and g(x) = x. The zero map is found for f, and g still spans the steps.
+an_operator_for_all_steps_inside_one_that_only_shrinks
+	right T
+	> sat ex f:hemi<sbf,sbf> ex g:hemi<sbf,sbf> always (f(i1[t]:sbf) = 0 && g(i1[t]) = i1[t])
+
+# f = 0. The first k takes a to b and c to d, and o1 stays b. The second k is
+# another operator, the identity.
+two_operators_of_one_name_inside_one_that_only_shrinks
+	right T
+	> sat ex f:hemi<sbf,sbf> ((always (f(i1[t]:sbf) = 0)) && (ex k:hemi<sbf,sbf> ((k({a}:sbf) = {b}:sbf) && (k({c}:sbf) = {d}:sbf) && (always (o1[t]:sbf = k({a}:sbf))))) && (ex k:hemi<sbf,sbf> always (k(i1[t]:sbf) = i1[t])))
+
+# The outer h takes a to b and c to d. The inner one hides it and is the identity.
+an_operator_for_all_steps_that_hides_another
+	right T
+	> sat ex h:hemi<sbf,sbf> ((h({a}:sbf) = {b}:sbf) && (h({c}:sbf) = {d}:sbf) && (ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = i1[t])))
+
 # f = g = 0 and h(x) = x: 0 lies below 0, and 0 below x.
 three_operators_and_an_equality_for_all_steps
 	right T
