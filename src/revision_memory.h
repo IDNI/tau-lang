@@ -19,7 +19,6 @@
 #include <array>
 #include <iterator>
 #include <numeric>
-#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -170,17 +169,9 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 {
 	using tau = tree<node>;
 	using region = typename R::region;
-	auto same = [&](const region& x, const region& y) {
-		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); };
-	auto without = [&](region x, auto&& which) {
-		for (size_t k = 0; k < r.step_outputs(); ++k)
-			if (which(k)) x = r.output(x, k, true);
-		return x;
-	};
-	auto is_bit = [&](size_t k) {
-		return memory.names.contains(r.name_of_output(k)); };
-	typename revision_rule<R>::steps of_bits;
-	for (const auto& x : memory.asks) of_bits.emplace_back(r.said(x.asks), x.steps);
+	step_choices choices{ r };
+	const auto hidden = memory.among(r);
+	const auto of_bits = said_steps(r, memory.asks);
 
 	// the statements about the outputs of a part, those of the update apart
 	auto statements_about = [&](const auto& outputs) {
@@ -196,8 +187,7 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 				return tau::subtree_equals(c, d); })) to.push_back(c); };
 		for (const auto* rule : { &older, &by }) for (const auto& x : *rule)
 			for (tref c : get_cnf_wff_clauses<node>(x.asks)) {
-				if (!std::ranges::all_of(tau::get(c).select_top(
-					is_child<node, tau::io_var>), about_these)) continue;
+				if (!std::ranges::all_of(rule_reads<node>(c), about_these)) continue;
 				const region said = r.said(c);
 				if (std::ranges::all_of(of_bits, [&](const auto& x) {
 					return r.empty(r.minus(x.asks, said)); })) continue;
@@ -213,27 +203,22 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	};
 	add_starts(of_bits);
 	for (const auto& p : parts) add_starts(p.asks);
-	auto asked_at = [](const auto& asks, size_t step) {
-		auto it = asks.begin();
-		while (std::next(it) != asks.end() && step >= it->times)
-			step -= it->times, ++it;
-		return it->asks;
-	};
 	// a part of bits alone comes first: the others tell all of it
 	std::vector<size_t> order(parts.size());
 	std::iota(order.begin(), order.end(), size_t{ 0 });
 	std::ranges::stable_partition(order, [&](size_t i) {
-		return std::ranges::all_of(parts[i].outputs, is_bit); });
+		return std::ranges::includes(hidden, parts[i].outputs); });
 	std::vector<std::array<trefs, 3>> statements;
 	for (const auto& p : parts) statements.push_back(statements_about(p.outputs));
 
 	std::vector<std::vector<asked_steps>> out(parts.size());
 	for (auto start = starts.rbegin(); start != starts.rend(); ++start) {
-		const region bits = asked_at(of_bits, *start);
+		const size_t times = start == starts.rbegin() ? 1 : *std::prev(start) - *start;
+		const region bits = rule_cursor(of_bits, *start).at->asks;
 		std::vector<region> asks;
 		region all = bits;
 		for (const auto& p : parts) {
-			asks.push_back(asked_at(p.asks, *start));
+			asks.push_back(rule_cursor(p.asks, *start).at->asks);
 			all = r.conj(all, asks.back());
 		}
 		for (size_t i : order) {
@@ -241,46 +226,43 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 			for (size_t j = 0; j < parts.size(); ++j)
 				if (j != i) beside = r.conj(beside, asks[j]);
 			auto fits = [&](const region& x) {
-				return same(r.conj(x, beside), all); };
-			std::optional<std::pair<size_t, tref>> best;
+				return choices.same(r.conj(x, beside), all); };
+			rule_text<node> best;
 			auto offer = [&](const region& x) {
 				if (!fits(x)) return;
 				const tref f = r.shown(x);
-				const size_t size = tau::get(f).select_all(
-					is_aba_comparison<node>).size();
-				if (!best || size < best->first) best.emplace(size, f);
+				best.offer({ f, rule_text<node>::compared_in(f) });
 			};
 			// the text of the steps after these, where it says it here too
-			if (!out[i].empty() && fits(r.said(out[i].front().asks)))
-				best.emplace(0, out[i].front().asks);
+			if (!out[i].empty() && fits(r.said(out[i].back().asks)))
+				best.fm = out[i].back().asks;
 			else {
-				auto of_others = [&](size_t k) {
-					return !parts[i].outputs.contains(k); };
+				std::set<size_t> others, omit = hidden;
+				for (size_t k = 0; k < r.step_outputs(); ++k)
+					if (!parts[i].outputs.contains(k) && !hidden.contains(k))
+						others.insert(k), omit.insert(k);
 				for (const trefs& clauses : statements[i]) {
 					const region was = r.said(build_wff_and<node>(clauses)),
 						now = r.conj(was, beside), there = r.outputs(r.disj(
 							r.minus(now, all), r.minus(all, now)), true);
-					for (const region& x : { without(all, [&](size_t k) {
-						return of_others(k) || is_bit(k); }), asks[i] })
+					for (const region& x : { choices.for_some(all, omit), asks[i] })
 							offer(r.disj(r.minus(was, there), r.conj(x, there)));
 				}
-				region x = without(all, [&](size_t k) {
-					return of_others(k) && !is_bit(k); });
+				region x = choices.for_some(all, others);
 				for (size_t k = 0; k < r.past_outputs(); ++k)
 					if (region y = r.past(x, k); fits(y)) x = y;
-				for (size_t k = 0; k < r.step_outputs(); ++k) if (is_bit(k))
+				for (size_t k : hidden)
 					if (region y = r.output(x, k, true); fits(y)) x = y;
 				if (region y = r.inputs(x, true); fits(y)) x = y;
 				offer(x), offer(asks[i]);
 			}
-			asks[i] = r.said(best->second);
-			if (!out[i].empty() && tau::subtree_equals(best->second,
-				out[i].front().asks))
-					out[i].front().steps += *std::prev(start) - *start;
-			else out[i].insert(out[i].begin(), { best->second,
-				start == starts.rbegin() ? 1 : *std::prev(start) - *start });
+			asks[i] = r.said(best.fm);
+			if (!out[i].empty() && tau::subtree_equals(best.fm, out[i].back().asks))
+				out[i].back().steps += times;
+			else out[i].push_back({ best.fm, times });
 		}
 	}
+	for (auto& stages : out) std::ranges::reverse(stages);
 	return out;
 }
 

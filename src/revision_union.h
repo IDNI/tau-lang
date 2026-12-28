@@ -83,47 +83,37 @@ std::optional<std::vector<std::pair<trefs, size_t>>> side_by_side(
 	const std::vector<std::vector<asked_steps>>& rules, const int_t start,
 	const value_before& played, const bool outputs)
 {
-	using tau = tree<node>;
 	auto reads = [&](tref f) {
-		trefs vs = tau::get(f).select_top(is_child<node, tau::io_var>);
-		std::erase_if(vs, [&](tref v) {
-			return !outputs && !is_input_stream<node>(v); });
+		trefs vs = rule_reads<node>(f);
+		if (!outputs) std::erase_if(vs, std::not_fn(is_input_stream<node>));
 		return vs;
 	};
 	int_t reach = 0;
 	for (const auto& rule : rules) for (const auto& x : rule)
-		for (tref v : reads(x.asks))
-			reach = std::max(reach, get_io_var_shift<node>(v));
+		reach = std::max(reach, get_max_shift<node>(reads(x.asks)));
 	std::vector<std::pair<trefs, size_t>> out;
-	// per rule, its stage and the steps of it that are over
-	std::vector<std::pair<size_t, size_t>> at(rules.size());
+	std::vector<rule_cursor<asked_steps>> cursors;
+	cursors.reserve(rules.size());
+	for (const auto& rule : rules) cursors.emplace_back(rule);
 	for (int_t n = 0;; ) {
 		trefs asks;
-		size_t steps = n < reach ? 1 : 0;
-		for (size_t i = 0; i < rules.size(); ++i) {
-			const asked_steps& x = rules[i][at[i].first];
+		size_t steps = n < reach ? 1 : SIZE_MAX;
+		for (const auto& c : cursors) {
+			const tref f = c.at->asks;
 			subtree_map<node, tref> known;
-			for (tref v : reads(x.asks))
+			for (tref v : reads(f))
 				if (const int_t back = get_io_var_shift<node>(v); back > n) {
 					const tref value = played(v, start + n - back);
 					if (!value) return std::nullopt;
 					known.emplace(v, value);
 				}
-			asks.push_back(known.empty() ? x.asks
-				: rewriter::replace<node>(x.asks, known));
-			if (at[i].first + 1 == rules[i].size()) continue;
-			const size_t left = x.steps - at[i].second;
-			steps = steps ? std::min(steps, left) : left;
+			asks.push_back(known.empty() ? f : rewriter::replace<node>(f, known));
+			steps = std::min(steps, c.left());
 		}
-		out.emplace_back(std::move(asks), steps ? steps : 1);
-		if (!steps) return out;
+		out.emplace_back(std::move(asks), steps == SIZE_MAX ? 1 : steps);
+		if (steps == SIZE_MAX) return out;
 		n += static_cast<int_t>(steps);
-		for (size_t i = 0; i < rules.size(); ++i) {
-			auto& [stage, over] = at[i];
-			if (stage + 1 < rules[i].size()
-				&& (over += steps) == rules[i][stage].steps)
-					++stage, over = 0;
-		}
+		for (auto& c : cursors) c.advance(steps);
 	}
 }
 
@@ -216,7 +206,7 @@ result<std::optional<way_pairs>> nearest_ways(
 	for (const auto* rules : { &older, &by }) for (const auto& rule : *rules) {
 		int_t from = 0;
 		for (const auto& x : rule) {
-			for (tref v : tau::get(x.asks).select_top(is_child<node, tau::io_var>)) {
+			for (tref v : rule_reads<node>(x.asks)) {
 				if (is_input_stream<node>(v)) continue;
 				for (int_t k = 0; k < get_io_var_shift<node>(v) - from; ++k) {
 					const tref value = played(v, start - 1 - k);
@@ -240,20 +230,15 @@ result<std::optional<way_pairs>> nearest_ways(
 	trefs all = seen;
 	for (const auto* asks : { &*before, &*after })
 		for (const auto& x : *asks) all.push_back(x.asks);
-	std::optional<way_pairs> left;
-	on_regions<node>(all, r.report(), [&](auto& regions) {
+	return r.with_value(on_regions<node>(all, r.report(),
+		[&](auto& regions) -> std::optional<way_pairs> {
 		std::set<size_t> choices;
 		for (size_t k = 0; k < regions.step_outputs(); ++k)
 			if (const auto& name = regions.name_of_output(k);
 				name.starts_with(ran) || name.starts_with(side))
 					choices.insert(k);
 		revision_rule of(regions, choices, memory.among(regions));
-		auto lasting = [&](const std::vector<asked_steps>& asks) {
-			typename decltype(of)::steps said;
-			for (const auto& x : asks)
-				said.emplace_back(regions.said(x.asks), x.steps);
-			return of.lasting(said);
-		};
+		auto lasting = [&](const auto& asks) { return of.lasting(said_steps(regions, asks)); };
 		// a way that has no step after the values played is still open: it asks
 		// nothing of the step just played
 		auto older_steps = lasting(*before);
@@ -264,16 +249,16 @@ result<std::optional<way_pairs>> nearest_ways(
 		for (const auto& p : of.revised(of.parts(older_steps),
 			of.parts(lasting(*after))))
 			now = regions.conj(now, p.asks.front().asks);
-		left.emplace();
+		way_pairs left;
 		for (size_t i = 0; i < older.size(); ++i)
 			for (size_t j = 0; j < by.size(); ++j)
 				if (!regions.empty(regions.conj(now, regions.said(
 					build_wff_and<node>(is(ran, older.size(), i),
 						is(side, by.size(), j))))))
-							left->emplace_back(i, j);
-		if (regions.failed) left.reset();
-	});
-	return r.with_value(std::move(left));
+							left.emplace_back(i, j);
+		if (regions.failed) return std::nullopt;
+		return left;
+	}));
 }
 
 /// Which of @p ways a run from step @p start on plays, when all of them leave as much:
@@ -288,7 +273,7 @@ std::vector<size_t> first_answering(
 	const value_before& played, const trefs& wishes,
 	const bits_of_memory& memory, report& rep)
 {
-	std::vector<size_t> all(ways.size()), left;
+	std::vector<size_t> all(ways.size());
 	std::iota(all.begin(), all.end(), size_t{ 0 });
 	for (tref wish : wishes) ways.push_back({ { wish } });
 	const auto rows = side_by_side<node>(ways, start, played, true);
@@ -296,22 +281,18 @@ std::vector<size_t> first_answering(
 	trefs asked;
 	for (const auto& [asks, _] : *rows)
 		asked.insert(asked.end(), asks.begin(), asks.end());
-	on_regions<node>(asked, rep, [&](auto& r) {
+	auto chosen = on_regions<node>(asked, rep, [&](auto& r) {
 		using region = decltype(r.top());
-		left = all;
+		step_choices choices{ r };
+		auto left = all;
 		std::vector<std::vector<region>> first;
 		const std::set<size_t> bits = memory.among(r);
-		auto without_bits = [&](region x) {
-			for (size_t k : bits) x = r.output(x, k, true);
-			return x;
-		};
 		auto answer = [&](region x, const trefs& asks) {
-			for (size_t i = all.size(); i < asks.size(); ++i) {
-				const region met = r.conj(x, r.said(asks[i]));
-				x = r.disj(met, r.minus(x, r.outputs(met, true)));
-			}
-			return bits.empty() ? r.first_outputs(x) : r.conj(x,
-				without_bits(r.first_outputs(without_bits(x))));
+			for (size_t i = all.size(); i < asks.size(); ++i)
+				x = choices.prefer(x, r.conj(x, r.said(asks[i])));
+			if (bits.empty()) return r.first_outputs(x);
+			const region chosen = r.first_outputs(choices.for_some(x, bits));
+			return r.conj(x, choices.for_some(chosen, bits));
 		};
 		for (const auto& [asks, _] : *rows) {
 			first.emplace_back();
@@ -342,21 +323,22 @@ std::vector<size_t> first_answering(
 						any = r.disj(any, r.conj(at, first[row][i]));
 					any = answer(any, (*rows)[row].first);
 					if (!std::erase_if(left, [&](size_t i) {
-						return r.empty(r.conj(first[row][i], any)); })) return;
+						return r.empty(r.conj(first[row][i], any)); })) return left;
 				}
-				if (left.size() == 1) return;
+				if (left.size() == 1) return left;
 				before = r.after(r.conj(before, first[row][left[0]]));
 				if (n) --n;
 				++since;
-				if (r.empty(r.minus(before, once)) && r.empty(r.minus(once, before)))
-				{
-					if (last) return;
+				if (choices.same(before, once)) {
+					if (last) return left;
 					n %= since;
 				} else if (since == look) once = before, since = 0, look *= 2;
 			}
 		}
+		return left;
 	});
-	return left.empty() ? all : left;
+	if (chosen.empty()) return all;
+	return chosen;
 }
 
 /// What stays of rules with several ways, the way the run goes on with first.
