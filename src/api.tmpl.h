@@ -3465,26 +3465,43 @@ result<division_bounds> division_readings(tref fm, tref written) {
 	};
 	auto show = [](tref b) {
 		return off_str<node>(with_written_sign_calls<node>(tau::trim_right_sibling(b))); };
-	std::string context, left, divisor;
+	// The comparison that holds the division @p source, as the user can type it in its place:
+	// where the divisor @p d is 0 the side without a division gets a value of its own.
+	auto with_zero_case = [&](tref source, tref d) -> std::string {
+		tref comparison = tau::get(written).find_top([&](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff) && t[0].children_size() == 2
+				&& t[0][0].is(tau::bf) && t[0][1].is(tau::bf)
+				&& t.find_top([&](tref x) { return x == source; }) != nullptr; });
+		if (comparison && !tau::get(comparison).find_top(is_functional_quantifier<node>))
+			for (tref side : tau::get(comparison)[0].get_children())
+				if (divisions(side).empty()) return "(" + show(d) + " = 0 ? "
+					+ show(side) + " = 0 : " + show(comparison) + ")";
+		return {};
+	};
+	std::string context, left, typed;
 	std::set<std::string> named;
+	bool written_0 = true;
 	for (tref op : open) {
 		const auto& o = tau::get(op);
 		tref x = marked_operand<node>(o.first()), d = marked_operand<node>(o.second());
-		const bool written_0 = zero_word<node>(d);
+		const bool is_0 = zero_word<node>(d);
+		written_0 = written_0 && is_0;
 		if (tref source = source_of(op)) {
 			x = tau::get(source).first();
 			d = tau::get(source).second();
+			if (!is_0 && typed.empty()) typed = with_zero_case(source, d);
 		} else if (tref call = written ? tau::get(written).find_top(is<node, tau::ref>)
 			: nullptr) context = "In `" + tau::get(call).to_str() + "`, ";
 		const std::string text = "`" + show(x) + (o.is(tau::bf_div) ? " / " : " % ")
 			+ show(d) + "`";
 		if (named.insert(text).second) left += (left.empty() ? "" : " or in ") + text;
-		if (divisor.empty() && !written_0) divisor = show(d);
 	}
+	if (!typed.empty()) typed = ": write `" + typed + "` in place of the comparison";
 	out.why = context + "under overflow off the divisor can be 0 in " + left
-		+ ". The answer depends on its value, chosen anew at each step. " + (divisor.empty()
+		+ ". The answer depends on its value, chosen anew at each step. " + (written_0
 		? "A division by 0 has no value of its own."
-		: "Write what holds there, `" + divisor + " = 0 ? ... : ...`, for example "
+		: "Say what holds there" + typed + ", as in "
 			"`realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])`.");
 	return r.with_value(std::move(out));
 }
