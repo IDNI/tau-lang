@@ -173,24 +173,30 @@ add_repl_test(quantifier_under_temporal-reference_witness_stays_off_inner_always
 # on. So a witness that reads a stream at a relative time does not go into
 # the call. It did, and the normal form was `always k(o1[t]:sbf)`, which with
 # that definition admits o1 = 0, 1, 1, ... while the formula keeps o1
-# constant.
+# constant. With no definition of k the quantifier cannot be eliminated, and
+# the text is refused.
 add_repl_test(quantifier_under_temporal-witness_stays_out_of_predicate_call
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"
-	"%1: always \\(ex b1 [^\r\n]*k\\(b1\\)"
-	NO_TRACE FAIL_REGEX "k\\(o1\\[t\\]" "Error")
+	"no definition applies to it \\(value=k\\(b1\\)\\)"
+	NO_TRACE FAIL_REGEX "k\\(o1\\[t\\]|%1:" "Error")
 add_repl_test(quantifier_under_temporal-lookback_witness_stays_out_of_predicate_call
 	"normalize G(ex x:bv[8] (o1[t-1]:bv[8] = x && k(x)))"
-	"%1: always \\(ex b1 [^\r\n]*k\\(b1\\)"
-	NO_TRACE FAIL_REGEX "k\\(o1\\[t-1\\]" "Error")
-# The normal form stored before the definition, used after it: o1 is
-# constant, so it is not 0 and then 1. `\0451` is the history reference
-# `%1` (the payload goes through printf).
+	"no definition applies to it \\(value=k\\(b1\\)\\)"
+	NO_TRACE FAIL_REGEX "k\\(o1\\[t-1\\]|%1:" "Error")
+# With the definition o1 is constant, so it is not 0 and then 1. Typed before
+# the definition, the text leaves no entry in the history that a later line can
+# use. `\0451` is the history reference `%1` (the payload goes through printf).
+add_multiline_repl_test(quantifier_under_temporal-call_defined_first_sat_not_true
+	"%1: F[\r\n]"
+	"k(y:sbf) := G(o1[t]:sbf = y)"
+	"sat G(ex x:sbf (x = o1[t]:sbf && k(x))) && o1[0]:sbf = 0 && o1[1]:sbf = 1"
+	FAIL_REGEX "%1: T|could not be decided|UNKNOWN" "Error" TIMEOUT 120)
 add_multiline_repl_test(quantifier_under_temporal-call_defined_later_sat_not_true
-	"%2: F[\r\n]"
+	"no definition applies to it \\(value=k\\(b1\\)\\).*History location does not exist"
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"
 	"k(y:sbf) := G(o1[t]:sbf = y)"
 	"sat \\0451 && o1[0]:sbf = 0 && o1[1]:sbf = 1"
-	FAIL_REGEX "%2: T|could not be decided|UNKNOWN" "Error" TIMEOUT 120)
+	FAIL_REGEX "%[12]: |could not be decided|UNKNOWN" "Error" TIMEOUT 120)
 # Control: a function body is a term, read at the step of the call, so the
 # witness goes into a function call.
 add_repl_test(quantifier_under_temporal-control_witness_into_function_call
@@ -487,10 +493,12 @@ add_multiline_repl_test(quantifier_under_temporal-value_into_a_predicate_call_ke
 	"%[0-9]+: T[\r\n]" "${_r}"
 	"realizable G(ex x:sbf (x = o1[t]:sbf && r(x) && G(o2[t]:sbf = 0)))"
 	FAIL_REGEX "%[0-9]+: F|Error" TIMEOUT 60)
-# The same where the call is not defined yet when its formula is stored.
+# Where the call is not defined yet the quantifier over its argument cannot be
+# eliminated, and nothing is stored.
 add_multiline_repl_test(quantifier_under_temporal-value_into_a_later_predicate_call
-	"%[0-9]+: F[\r\n]" "normalize G(${_from_input})" "${_r}" "realizable %1"
-	FAIL_REGEX "%[0-9]+: T[\r\n]|Error" TIMEOUT 60)
+	"no definition applies to it \\(value=r\\(b1\\)\\).*History location does not exist"
+	"normalize G(${_from_input})" "${_r}" "realizable %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]|Error" TIMEOUT 60)
 # A definition that reads the current step only keeps its answers.
 add_multiline_repl_test(quantifier_under_temporal-value_into_a_call_of_this_step
 	"%[0-9]+: T[\r\n]" "none(x:sbf) := x = 0"

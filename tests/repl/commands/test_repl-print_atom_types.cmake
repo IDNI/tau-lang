@@ -102,7 +102,11 @@ add_repl_test(print_atom_types-arguments_of_a_function
 # call over tau prints none
 add_repl_test(print_atom_types-bound_argument_typed_once
 	"n ex y:bv[4] p(y, x:bv[4])"
-	"%1: ex b1:bv[[]4[]] p[(]b1, x:bv[[]4[]][)][\r\n]"
+	"no definition applies to it [(]value=p[(]b1, x[)][)]"
+	FAIL_REGEX "Error|b1:bv.4. [^p]*b1:bv|%1:" REQUIRES bv)
+add_repl_test(print_atom_types-bound_argument_typed_once_in_a_definition
+	"s(x:bv[4]) := ex y:bv[4] p(y, x)"
+	"s[(]x:bv[[]4[]][)] := [(]?ex b1:bv[[]4[]] p[(]b1, x[)]"
 	FAIL_REGEX "Error|b1:bv.4. [^p]*b1:bv" REQUIRES bv)
 add_repl_test(print_atom_types-control-call_in_a_definition
 	"r(a:bv[2]) := q(a) && a = {1}. n q(x) && h(y) = 0"

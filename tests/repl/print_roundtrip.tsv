@@ -251,7 +251,8 @@ ok	w		p(x:sbf)
 known undefined-call n:equiv	w		p(x:sbf, y:bv[4]) && y = 0
 ok	w		p(1:bv[4])
 ok	w		p(h(x:bv[4]))		h:bf<bv[4]>[1->1]
-ok	w		ex x p(x:sbf)
+# without a definition of p the quantifier stays, and n refuses it
+ok	w		ex x p(x:sbf)	echo dnf
 ok	b		h(x:sbf)		h:bf<sbf>[1->1]
 # a comparison of signed numbers without its sum
 ok	w		x:int[8] + { 100 }:int[8] < 0
