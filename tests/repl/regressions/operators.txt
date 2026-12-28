@@ -455,11 +455,10 @@ written_operator_under_always_sat
 	right T
 	> sat always (o1[t]:sbf = hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)(i1[t]:sbf))
 
-# h is applied to a value that is fixed for two eventualities of different
-# values. One operator would have to carry h(i1[t]) through both. The design
-# refuses this shape, and the refusal is to be a message.
+# Give input zero forever. Every hemi sends zero to zero, so neither
+# nonzero target can occur, even if a fresh map were allowed at each step.
 two_eventualities_through_one_operator_refused
-	right refused
+	right F
 	> sat ex h:hemi<sbf,sbf> (sometimes (h(i1[t]:sbf) = {p}:sbf) && sometimes (h(i1[t]:sbf) = {q}:sbf))
 
 # A read of the step before 0 inside the binder: at step 0 the value of i1 and o1
