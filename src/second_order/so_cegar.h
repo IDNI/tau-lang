@@ -10,17 +10,18 @@
  * over B = 2^m, m = `D.width`, for any quantifier prefix: element and
  * function quantifiers in any order and at any place of the negation normal
  * form, nested under conjunctions and disjunctions. It answers true or
- * false, or `nullopt` when the budget runs out or the sentence holds
- * something the method does not read (below).
+ * false, or `nullopt` when the budget runs out or translation reaches
+ * something the method does not read. A constant can cut a junction short.
  *
  * BIT BY BIT. B = 2^m is the product of m copies of {0, 1} and every
  * operation of a term acts on each copy alone: bit i of t' & s, of t | s
  * and of t ^ s is the same operation on bit i of t and s, and bit i of an
  * application f(t_1, ..., t_k) = U_a f(a) t^a is bit i of the minterm
  * coefficient f(a) at a = (bit i of t_1, ..., bit i of t_k). So an element
- * variable is m Boolean variables, a k-ary function variable is its 2^k
- * minterm coefficients, m Boolean variables each (one each for the 0/1
- * coefficients of an sbf[k] variable), and an atom t = 0 is the conjunction
+ * variable is m Boolean variables. A function gets the bits of its
+ * coefficients as applications reach them, in its own block even when
+ * first read in a later one (one bit shared across the width for an
+ * sbf[k] coefficient). An atom t = 0 is the conjunction
  * over the bits i of "bit i of t is 0" (t != 0 the disjunction). The
  * sentence becomes a quantified Boolean formula whose matrix is an
  * and-inverter graph (AIG). The bits are NOT independent: one quantifier
@@ -60,7 +61,7 @@
  * or one poll of the SAT solver's terminator (every few conflicts and
  * decisions). The count is deterministic. When it is spent, `nullopt`.
  *
- * NOT READ (the answer is then `nullopt`): `D.width == 0`; an opaque
+ * UNSUPPORTED WHEN REACHED (then `nullopt`): `D.width == 0`; an opaque
  * leaf or an opaque atom; a function variable used as an element (as `tk::var`;
  * the elimination rewrites such uses into applications first); an
  * application whose number of arguments differs from the arity; a variable
@@ -78,6 +79,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "so_ir.h"
 
@@ -121,16 +123,17 @@ struct aig {
 	budget& B;
 	std::vector<node> nodes;
 
-	static uint32_t neg(uint32_t x) { return x ^ 1u; }
+	static uint32_t neg(uint32_t x) { return x == NIL ? NIL : x ^ 1u; }
 	bool is_input(uint32_t n) const { return nodes[n].a == NIL; }
 
 	/// A fresh input; returns its positive literal.
 	uint32_t input() {
-		B.spend();
+		if (!B.spend()) return NIL;
 		nodes.push_back({ NIL, NIL });
 		return 2u * static_cast<uint32_t>(nodes.size() - 1);
 	}
 	uint32_t mk_and(uint32_t x, uint32_t y) {
+		if (B.out) return NIL;
 		if (x == F || y == F) return F;
 		if (x == T) return y;
 		if (y == T) return x;
@@ -139,7 +142,7 @@ struct aig {
 		if (x > y) std::swap(x, y);
 		const uint64_t key = (static_cast<uint64_t>(x) << 32) | y;
 		if (auto it = strash.find(key); it != strash.end()) return 2u * it->second;
-		B.spend();
+		if (!B.spend()) return NIL;
 		nodes.push_back({ x, y });
 		const uint32_t n = static_cast<uint32_t>(nodes.size() - 1);
 		strash.emplace(key, n);
@@ -147,39 +150,47 @@ struct aig {
 	}
 	uint32_t mk_or(uint32_t x, uint32_t y) { return neg(mk_and(neg(x), neg(y))); }
 	uint32_t mk_xor(uint32_t x, uint32_t y) {
-		return mk_or(mk_and(x, neg(y)), mk_and(neg(x), y));
+		const auto a = mk_and(x, neg(y));
+		return mk_or(a, mk_and(neg(x), y));
 	}
 	uint32_t mk_ite(uint32_t s, uint32_t t, uint32_t e) {
 		if (t == e) return t;
-		return mk_or(mk_and(s, t), mk_and(neg(s), e));
+		const auto a = mk_and(s, t);
+		return mk_or(a, mk_and(neg(s), e));
 	}
 
-	/// The copy of @p root in which each input in @p map (input node ->
-	/// literal) is replaced; other inputs stay. Iterative, memoized.
+	/// Both copying and encoding need children before parents. Visiting
+	/// a node can append to nodes, so take its two literals by value.
+	void postorder(uint32_t root, auto& done, auto visit) {
+		if (done.contains(root)) return;
+		std::vector<uint32_t> st{ root };
+		while (!st.empty() && !B.out) {
+			const auto n = st.back();
+			if (done.contains(n)) { st.pop_back(); continue; }
+			const node nd = nodes[n];
+			if (n && !is_input(n)) {
+				const uint32_t a = nd.a >> 1, b = nd.b >> 1;
+				if (!done.contains(a)) st.push_back(a);
+				if (!done.contains(b)) st.push_back(b);
+				if (st.back() != n) continue;
+			}
+			st.pop_back();
+			visit(n, nd);
+		}
+	}
+
+	/// Copy with inputs in map replaced by literals. Other inputs stay.
 	uint32_t subst(uint32_t root, const std::unordered_map<uint32_t, uint32_t>& map) {
-		std::unordered_map<uint32_t, uint32_t> memo; // node -> literal of its copy
-		auto lit_of = [&](uint32_t l) { return memo.at(l >> 1) ^ (l & 1u); };
-		std::vector<uint32_t> st{ root >> 1 };
-		while (!st.empty()) {
-			const uint32_t n = st.back();
-			if (memo.contains(n)) { st.pop_back(); continue; }
-			if (n == 0) { memo.emplace(0, F); st.pop_back(); continue; }
-			if (is_input(n)) {
+		std::unordered_map<uint32_t, uint32_t> memo;
+		auto lit = [&](uint32_t l) { return memo.at(l >> 1) ^ (l & 1u); };
+		postorder(root >> 1, memo, [&](uint32_t n, node nd) {
+			if (!n) memo.emplace(n, F);
+			else if (is_input(n)) {
 				auto it = map.find(n);
 				memo.emplace(n, it == map.end() ? 2u * n : it->second);
-				st.pop_back();
-				continue;
-			}
-			const node nd = nodes[n];
-			const uint32_t a = nd.a >> 1, b = nd.b >> 1;
-			const bool ra = memo.contains(a), rb = memo.contains(b);
-			if (!ra) st.push_back(a);
-			if (!rb) st.push_back(b);
-			if (!ra || !rb) continue;
-			st.pop_back();
-			memo.emplace(n, mk_and(lit_of(nd.a), lit_of(nd.b)));
-		}
-		return lit_of(root);
+			} else memo.emplace(n, mk_and(lit(nd.a), lit(nd.b)));
+		});
+		return B.out ? NIL : lit(root);
 	}
 
 private:
@@ -246,27 +257,15 @@ private:
 		s.add(0);
 	}
 	void encode(uint32_t root) {
-		if (var.contains(root)) return;
-		std::vector<uint32_t> st{ root };
-		while (!st.empty()) {
-			const uint32_t n = st.back();
-			if (var.contains(n)) { st.pop_back(); continue; }
-			if (A.is_input(n)) { var.emplace(n, ++nv); st.pop_back(); continue; }
-			// an AND node: its arguments are never constants (folded)
-			const aig::node nd = A.nodes[n];
-			const uint32_t a = nd.a >> 1, b = nd.b >> 1;
-			const bool ra = var.contains(a), rb = var.contains(b);
-			if (!ra) st.push_back(a);
-			if (!rb) st.push_back(b);
-			if (!ra || !rb) continue;
-			st.pop_back();
+		A.postorder(root, var, [&](uint32_t n, aig::node nd) {
 			const int v = ++nv;
 			var.emplace(n, v);
+			if (A.is_input(n)) return;
 			const int x = slit(nd.a), y = slit(nd.b);
 			clause({ -v, x });
 			clause({ -v, y });
 			clause({ v, -x, -y });
-		}
+		});
 	}
 };
 
@@ -276,48 +275,45 @@ private:
  * block are the values of outer blocks, given to `solve`.
  */
 struct game {
-	game(aig& a, budget& b, std::vector<std::vector<uint32_t>> bl, uint32_t mx)
-		: A(a), B(b), blocks(std::move(bl)), matrix(mx) {}
+	using prefix = std::span<const std::vector<uint32_t>>;
+	game(aig& a, budget& b, prefix bl, uint32_t mx)
+		: A(a), B(b), blocks(bl), matrix(mx) {}
 
 	aig& A;
 	budget& B;
-	std::vector<std::vector<uint32_t>> blocks;
+	prefix blocks; // the sentence or the enclosing abstraction owns the prefix
 	uint32_t matrix;
 
 	/// Whether the first player wins under @p params; its winning move on
 	/// blocks[0] in @p move. nullopt: budget spent.
-	std::optional<bool> solve(const assignment& params, std::vector<bool>* move) {
+	std::optional<bool> solve(assignment& params, std::vector<bool>* move) {
 		if (B.out) return std::nullopt;
 		if (blocks.size() <= 1) return solve_base(params, move);
-		if (!check) {
-			check = std::make_unique<game>(A, B,
-				std::vector<std::vector<uint32_t>>(blocks.begin() + 1, blocks.end()),
-				aig::neg(matrix));
-		}
+		if (!check) check = std::make_unique<game>(A, B, blocks.subspan(1), aig::neg(matrix));
 		const std::vector<uint32_t>& X = blocks[0];
 		for (;;) {
 			// --- a candidate that beats every counter-move found so far
 			std::vector<bool> tau(X.size(), false);
-			if (!copies.empty()) {
+			if (abs || !copies.empty()) {
 				if (blocks.size() <= 3) {
 					const int r = abs->solve(params);
 					if (r == 0) return std::nullopt;
 					if (r == 20) return false;
 					for (size_t i = 0; i < X.size(); ++i) tau[i] = abs->value(X[i]);
 				} else {
-					game G = abstraction();
 					std::vector<bool> m2;
-					auto r = G.solve(params, &m2);
+					auto r = abstraction(params, m2);
 					if (!r) return std::nullopt;
 					if (!*r) return false;
 					for (size_t i = 0; i < X.size(); ++i) tau[i] = m2[i];
 				}
 			}
 			// --- can the opponent beat it?
-			assignment p2 = params;
-			for (size_t i = 0; i < X.size(); ++i) p2.emplace_back(X[i], tau[i]);
+			const size_t outer = params.size();
+			for (size_t i = 0; i < X.size(); ++i) params.emplace_back(X[i], tau[i]);
 			std::vector<bool> mu;
-			auto r = check->solve(p2, &mu);
+			auto r = check->solve(params, &mu);
+			params.resize(outer);
 			if (!r) return std::nullopt;
 			if (!*r) {
 				if (move) *move = std::move(tau);
@@ -360,23 +356,25 @@ private:
 		for (size_t i = 0; i < blocks[1].size(); ++i)
 			map.emplace(blocks[1][i], mu[i] ? aig::T : aig::F);
 		copy c;
-		c.fresh.resize(blocks.size());
+		const bool deep = blocks.size() > 3;
+		if (deep) c.fresh.resize(blocks.size());
 		for (size_t l = 2; l < blocks.size(); ++l)
 			for (uint32_t n : blocks[l]) {
 				const uint32_t x = A.input();
+				if (B.out) return;
 				map.emplace(n, x);
-				c.fresh[l].push_back(x >> 1);
+				if (deep) c.fresh[l].push_back(x >> 1);
 			}
 		c.root = A.subst(matrix, map);
-		if (blocks.size() <= 3) {
+		if (B.out) return;
+		if (!deep) {
 			if (!abs) abs = std::make_unique<sat>(A, B);
 			abs->add_root(c.root);
-		}
-		copies.push_back(std::move(c));
+		} else copies.push_back(std::move(c));
 	}
 
 	/// The abstraction as a game of blocks.size() - 2 blocks.
-	game abstraction() {
+	std::optional<bool> abstraction(assignment& params, std::vector<bool>& move) {
 		std::vector<std::vector<uint32_t>> bl(blocks.size() - 2);
 		bl[0] = blocks[0];
 		uint32_t mx = aig::T;
@@ -386,8 +384,9 @@ private:
 				dst.insert(dst.end(), c.fresh[l].begin(), c.fresh[l].end());
 			}
 			mx = A.mk_and(mx, c.root);
+			if (B.out) return std::nullopt;
 		}
-		return game(A, B, std::move(bl), mx);
+		return game(A, B, bl, mx).solve(params, &move);
 	}
 };
 
@@ -404,15 +403,21 @@ struct translator {
 
 	uint32_t sentence(const std::vector<vid>& F, fid phi) {
 		levels.assign(1, {});
-		for (vid v : F)
+		for (vid v : F) {
 			if (!env.contains(v)) bind(v, 0);
+			if (fail) return aig::NIL;
+		}
 		return formula(phi, 0);
 	}
 
 private:
 	struct binding {
+		// An element's bits, or the initial consecutive coefficient bits
+		// of a function (argument zero fastest, then the output bit).
 		std::vector<uint32_t> lits;
 		uint32_t serial = 0;
+		unsigned level = 0;
+		std::map<std::vector<bool>, uint32_t> rows;
 	};
 	std::unordered_map<vid, binding> env;
 	uint32_t serials = 0;
@@ -420,30 +425,22 @@ private:
 	std::map<std::pair<uint32_t, std::vector<uint32_t>>, uint32_t> fmemo;
 	std::unordered_map<fid, bool, id_hash> binder_memo;
 
+	uint32_t input(unsigned level) {
+		const uint32_t x = A.input();
+		if (A.B.out) fail = true;
+		else levels[level].push_back(x >> 1);
+		return x;
+	}
 	void bind(vid v, unsigned level) {
-		const var_info& vi = I.vars[v];
-		size_t n = m;
-		if (vi.fn) {
-			// Each input costs one unit, even before the first gate.
-			n = vi.bool_coeffs ? 1 : m;
-			for (unsigned i = 0; i < vi.arity; ++i) {
-				if (n > A.B.left / 2 || n > SIZE_MAX / 2) {
-					fail = true;
-					return;
-				}
-				n *= 2;
-			}
-		}
 		binding b;
 		b.serial = ++serials;
-		b.lits.reserve(n);
-		for (size_t i = 0; i < n && !A.B.out; ++i) {
-			const uint32_t l = A.input();
-			b.lits.push_back(l);
-			levels[level].push_back(l >> 1);
+		b.level = level;
+		if (!I.is_fn(v)) {
+			if (m > A.B.left) { A.B.spend(m); fail = true; return; }
+			b.lits.reserve(m);
+			for (unsigned i = 0; i < m; ++i) b.lits.push_back(input(level));
 		}
-		if (A.B.out) { fail = true; return; }
-		env[v] = std::move(b);
+		env.insert_or_assign(v, std::move(b));
 	}
 
 	/// The bindings the free variables of a node have here.
@@ -459,7 +456,7 @@ private:
 
 	bool has_binder(fid x) {
 		if (auto it = binder_memo.find(x); it != binder_memo.end()) return it->second;
-		const fnode n = I.f(x);
+		const fnode& n = I.f(x);
 		bool r = n.k == fk::ex || n.k == fk::all;
 		if (!r && (n.k == fk::conj || n.k == fk::disj))
 			for (fid c : n.ch) if (has_binder(c)) { r = true; break; }
@@ -467,26 +464,65 @@ private:
 		return r;
 	}
 
-	/// Bit i of f(args) for the minterm coefficients in @p b.
-	uint32_t mux(const binding& b, bool boolc,
-		const std::vector<std::vector<uint32_t>>& args, unsigned i,
-		size_t j, size_t a)
-	{
-		if (j == args.size()) return b.lits[boolc ? a : a * m + i];
-		const uint32_t s = args[j][i];
-		if (s == aig::F) return mux(b, boolc, args, i, j + 1, a);
-		if (s == aig::T) return mux(b, boolc, args, i, j + 1, a | (size_t(1) << j));
-		return A.mk_ite(s, mux(b, boolc, args, i, j + 1, a | (size_t(1) << j)),
-			mux(b, boolc, args, i, j + 1, a));
+	/// Equal argument literals make one choice. The complete corner
+	/// and the output bit identify a coefficient across all applications.
+	uint32_t mux(binding& b, const std::vector<uint32_t>& args, unsigned bit) {
+		auto fixed = [](uint32_t x) -> std::optional<bool> {
+			if (x <= aig::T) return x == aig::T;
+			return {};
+		};
+		auto select = [&](uint32_t x, uint32_t lo, uint32_t hi) {
+			return fail || A.B.out ? aig::NIL : A.mk_ite(x, hi, lo);
+		};
+		// Each of the 2^d distinct corners costs at least one input,
+		// including those already allocated for this binding.
+		const uint64_t room = A.B.left + b.rows.size() + b.lits.size();
+		const auto width = static_cast<size_t>(std::bit_width(room));
+		bool full = false;
+		auto stop = [&](size_t d) -> std::optional<uint32_t> {
+			full = d == args.size();
+			if (!A.B.out && d < width) return {};
+			fail = true;
+			return aig::NIL;
+		};
+		size_t ordinal = 0;
+		const size_t k = args.size();
+		const bool fits = k < static_cast<size_t>(std::bit_width(size_t(-1)))
+			&& bit <= high_bits(size_t(-1), k);
+		auto value = [&](const std::vector<bool>& row) {
+			// A full walk is in table order. Keep consecutive inputs in
+			// a vector until the first gap, without hashing a key per row.
+			if (fits && (full || !b.lits.empty())) {
+				size_t i = bit;
+				if (full) i = (i << k) | ordinal++;
+				else for (size_t j = k; j-- > 0; ) i = (i << 1) | row[j];
+				if (i < b.lits.size()) return b.lits[i];
+				if (i == b.lits.size() && b.rows.empty()) {
+					const auto x = input(b.level);
+					if (!fail) b.lits.push_back(x);
+					return x;
+				}
+			}
+			// Sparse or wider than a machine word. The fixed-width
+			// suffix is zero throughout for a bit coefficient.
+			auto key = row;
+			for (unsigned i = 0; i < static_cast<unsigned>(std::bit_width(m - 1)); ++i)
+				key.push_back(((bit >> i) & 1u) != 0);
+			auto [it, fresh] = b.rows.try_emplace(std::move(key));
+			if (fresh) it->second = input(b.level);
+			return it->second;
+		};
+		return at_corners(args, fixed, select, value, std::identity{}, stop);
 	}
 
-	/// The m bits of a term.
-	std::vector<uint32_t> term(tid x) {
-		std::vector<uint32_t> r(m, aig::F);
-		if (fail) return r;
+	/// The m bits of a term. Entries in tmemo stay put during recursion.
+	const std::vector<uint32_t>& term(tid x) {
+		static const std::vector<uint32_t> none;
+		if (fail) return none;
 		auto key = std::make_pair(x, signature(I.fv_t(x)));
 		if (auto it = tmemo.find(key); it != tmemo.end()) return it->second;
-		const tnode n = I.t(x);
+		const tnode& n = I.t(x);
+		std::vector<uint32_t> r(m, aig::F);
 		switch (n.k) {
 		case tk::zero: break;
 		case tk::one: r.assign(m, aig::T); break;
@@ -497,17 +533,21 @@ private:
 			break;
 		}
 		case tk::cst:
+			if (!D.bit) { fail = true; break; }
 			for (unsigned i = 0; i < m; ++i) r[i] = D.bit(n.a, i) ? aig::T : aig::F;
 			break;
 		case tk::leaf: fail = true; break;
 		case tk::neg: {
-			auto c = term(n.ch[0]);
+			const auto& c = term(n.ch[0]);
+			if (fail) break;
 			for (unsigned i = 0; i < m; ++i) r[i] = aig::neg(c[i]);
 			break;
 		}
 		case tk::conj: case tk::disj: case tk::xr: {
-			auto c = term(n.ch[0]), d = term(n.ch[1]);
-			for (unsigned i = 0; i < m; ++i)
+			const auto& c = term(n.ch[0]);
+			const auto& d = term(n.ch[1]);
+			if (fail) break;
+			for (unsigned i = 0; i < m && !A.B.out; ++i)
 				r[i] = n.k == tk::conj ? A.mk_and(c[i], d[i])
 					: n.k == tk::disj ? A.mk_or(c[i], d[i]) : A.mk_xor(c[i], d[i]);
 			break;
@@ -516,57 +556,53 @@ private:
 			auto it = env.find(n.a);
 			if (!I.is_fn(n.a) || it == env.end()
 				|| n.ch.size() != I.vars[n.a].arity) { fail = true; break; }
-			std::vector<std::vector<uint32_t>> args;
-			for (tid c : n.ch) args.push_back(term(c));
-			if (fail) break;
-			const binding& b = env.at(n.a);
-			const bool boolc = I.vars[n.a].bool_coeffs;
-			for (unsigned i = 0; i < m; ++i) r[i] = mux(b, boolc, args, i, 0, 0);
+			std::vector<const std::vector<uint32_t>*> args;
+			for (tid c : n.ch) {
+				args.push_back(&term(c));
+				if (fail) return none;
+			}
+			std::vector<uint32_t> at(args.size());
+			for (unsigned i = 0; i < m && !fail && !A.B.out; ++i) {
+				for (size_t j = 0; j < args.size(); ++j) at[j] = (*args[j])[i];
+				r[i] = mux(it->second, at, I.vars[n.a].bool_coeffs ? 0 : i);
+			}
 			break;
 		}
 		}
 		if (A.B.out) fail = true;
-		if (!fail) tmemo.emplace(std::move(key), r);
-		return r;
+		if (fail) return none;
+		return tmemo.emplace(std::move(key), std::move(r)).first->second;
 	}
 
 	/// The matrix literal of a formula whose binders join the blocks from
 	/// @p level on (even levels existential).
 	uint32_t formula(fid x, unsigned level) {
-		if (fail) return aig::F;
+		if (fail) return aig::NIL;
 		const bool shared = !has_binder(x);
 		std::pair<uint32_t, std::vector<uint32_t>> key;
 		if (shared) {
 			key = { x.v, signature(I.fv(x)) };
 			if (auto it = fmemo.find(key); it != fmemo.end()) return it->second;
 		}
-		const fnode n = I.f(x);
+		const fnode& n = I.f(x);
 		uint32_t r = aig::F;
 		switch (n.k) {
 		case fk::t: r = aig::T; break;
 		case fk::f: r = aig::F; break;
-		case fk::eq0: {
-			r = aig::T;
-			for (uint32_t b : term(n.a)) r = A.mk_and(r, aig::neg(b));
-			break;
-		}
-		case fk::ne0: {
-			r = aig::F;
-			for (uint32_t b : term(n.a)) r = A.mk_or(r, b);
-			break;
-		}
-		case fk::conj:
-			r = aig::T;
-			for (fid c : n.ch) {
-				r = A.mk_and(r, formula(c, level));
-				if (r == aig::F || fail) break;
+		case fk::eq0: case fk::ne0:
+			for (uint32_t bit : term(n.a)) {
+				r = A.mk_or(r, bit);
+				if (A.B.out || r == aig::T) break;
 			}
+			if (n.k == fk::eq0) r = aig::neg(r);
 			break;
-		case fk::disj:
-			r = aig::F;
+		case fk::conj: case fk::disj:
+			r = n.k == fk::conj ? aig::T : aig::F;
 			for (fid c : n.ch) {
-				r = A.mk_or(r, formula(c, level));
-				if (r == aig::T || fail) break;
+				const auto part = formula(c, level);
+				if (fail) break;
+				r = n.k == fk::conj ? A.mk_and(r, part) : A.mk_or(r, part);
+				if (A.B.out || r == (n.k == fk::conj ? aig::F : aig::T)) break;
 			}
 			break;
 		case fk::ex: case fk::all: {
@@ -577,12 +613,13 @@ private:
 			for (vid v : n.vars) {
 				auto it = env.find(v);
 				saved.emplace_back(v, it == env.end() ? std::nullopt
-					: std::optional<binding>(it->second));
+					: std::optional<binding>(std::move(it->second)));
 				bind(v, lv);
+				if (fail) break;
 			}
 			r = formula(n.ch[0], lv);
 			for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
-				if (it->second) env[it->first] = *it->second;
+				if (it->second) env[it->first] = std::move(*it->second);
 				else env.erase(it->first);
 			}
 			break;
@@ -602,8 +639,7 @@ private:
  * @brief Decides the closed sentence `ex F phi` over the algebra @p D, for any
  * prefix inside @p phi.
  * @return true or false; nullopt when the @p left work units, of which it takes
- * what it spends, are not enough or the sentence holds what the method does not
- * read (see the file comment).
+ * what it spends, are not enough or translation reaches an unsupported node.
  */
 inline std::optional<bool> cegar_decide(ir& I, const std::vector<vid>& F,
 	fid phi, uint64_t& left, const digits& D)
@@ -621,29 +657,32 @@ inline std::optional<bool> cegar_decide(ir& I, const std::vector<vid>& F,
 	} spent{ left };
 	budget& B = spent.B;
 	aig A(B);
-	translator tr(I, A, D);
-	uint32_t matrix = tr.sentence(F, phi);
-	if (tr.fail || B.out) return std::nullopt;
-	// the blocks by alternation, empty ones dropped and neighbours merged
+	uint32_t matrix;
 	std::vector<std::vector<uint32_t>> blocks;
-	bool first_exists = true, have = false, last_exists = true;
-	for (size_t l = 0; l < tr.levels.size(); ++l) {
-		if (tr.levels[l].empty()) continue;
-		const bool ex = l % 2 == 0;
-		if (have && ex == last_exists)
-			blocks.back().insert(blocks.back().end(),
-				tr.levels[l].begin(), tr.levels[l].end());
-		else {
-			if (!have) first_exists = ex;
-			blocks.push_back(tr.levels[l]);
+	bool first_exists = true, last_exists = true;
+	{
+		translator tr(I, A, D);
+		matrix = tr.sentence(F, phi);
+		if (tr.fail || B.out) return std::nullopt;
+		// Drop empty levels and merge neighbours before releasing the translation.
+		for (size_t l = 0; l < tr.levels.size(); ++l) {
+			if (tr.levels[l].empty()) continue;
+			const bool ex = l % 2 == 0;
+			if (!blocks.empty() && ex == last_exists)
+				blocks.back().insert(blocks.back().end(),
+					tr.levels[l].begin(), tr.levels[l].end());
+			else {
+				if (blocks.empty()) first_exists = ex;
+				blocks.push_back(std::move(tr.levels[l]));
+			}
+			last_exists = ex;
 		}
-		have = true;
-		last_exists = ex;
 	}
 	// the first player wants the matrix true: negate for a universal one
 	if (!first_exists) matrix = aig::neg(matrix);
-	game G(A, B, std::move(blocks), matrix);
-	auto r = G.solve({}, nullptr);
+	game G(A, B, blocks, matrix);
+	assignment params;
+	auto r = G.solve(params, nullptr);
 	if (!r) return std::nullopt;
 	return first_exists ? *r : !*r;
 #endif
